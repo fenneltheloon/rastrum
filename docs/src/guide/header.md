@@ -1,0 +1,28 @@
+# Score header
+
+Header fields go at the top level of the main file:
+
+```rastrum
+title "Sonatina"
+subtitle "for flute and piano"
+composer "A. Composer"
+arranger "arr. B. Arranger"
+lyricist "C. Poet"
+opus "Op. 12"
+dedication "for D."
+copyright "© 2026"
+part flute { c4 d e f | g1 }
+```
+
+| Field | Placement |
+|---|---|
+| `title`, `subtitle`, `dedication` | centred above the music |
+| `composer`, `arranger`, `opus` | right |
+| `lyricist`, `poet`, `instrument` | left, in italics |
+| `copyright` | foot of the first page |
+| `piece`, `date`, `source`, `tagline` | stored in the output's `header` for your own layouts |
+
+The title block can be turned off with `page.title-block: false`. Its sizes are
+`text.title-size`, `text.subtitle-size` and `text.header-size` (in points).
+Embedded scores (the Typst `score` function) leave the header out unless you
+pass `header: true`.

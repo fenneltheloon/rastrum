@@ -1,0 +1,32 @@
+# Articulations and ornaments
+
+The four common articulations have one-character shorthands written directly
+after the note (after any duration):
+
+| Shorthand | Command | Mark |
+|---|---|---|
+| `*` | `\staccato` | staccato |
+| `_` | `\tenuto` | tenuto |
+| `>` | `\accent` | accent |
+| `^` | `\marcato` | marcato |
+
+```rastrum
+part violin { c4* d_ e> f^ | g8*> a* b_ c* d2^ }
+```
+
+Other marks are commands:
+
+```rastrum
+part violin { c4\staccatissimo d\fermata e\trill f\turn | g\mordent a\prall b\upbow c\downbow | d\harmonic e\open f\stopped g\snap | a2\breath b\caesura }
+```
+
+Articulations go on the notehead side, away from the stem. Fermatas, ornaments
+and bowings go above the staff. Placement distances and glyph size are set by
+the `articulations` style group:
+
+```rastrum
+style { articulations.scale: 1.5 }
+part violin { c4* d> e^ f\fermata }
+```
+
+See the [command reference](../reference/commands.md#articulations) for the full list.

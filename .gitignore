@@ -3,3 +3,4 @@
 *.png
 examples/*.parts/
 _*.typ
+docs/book/

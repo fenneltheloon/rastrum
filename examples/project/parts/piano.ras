@@ -1,0 +1,4 @@
+part piano {
+  staff { <b d>2. | <d g>2. | <b e>2. | <c d f#>2. | <d g>2. | <c e g>2. | <a c e>2. | <b d g>2. |. }
+  staff { g,2. | b2. | e,2. | d2. | g2. | c,2. | a2. | g2. |. }
+}

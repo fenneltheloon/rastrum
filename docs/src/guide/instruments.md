@@ -1,0 +1,35 @@
+# Instruments and transposition
+
+Every part names an instrument. The instrument sets:
+
+- the full and short names
+- the clef (or clefs, for multi-staff instruments)
+- the transposition
+- the usual range (notes outside it give a warning)
+- the number of staff lines
+- the family, used for brackets and condensing
+
+```rastrum
+part clarinet { c4 d e f | g1 }
+part horn     { c4 d e f | g1 }
+part viola    { c4 d e f | g1 }
+```
+
+All three parts above are entered at the same concert pitches. The clarinet in
+B♭ is written a major second higher, with a key signature to match. The horn in
+F is written a fifth higher, without a key signature (the convention for horns).
+The viola reads alto clef.
+
+## Concert-pitch scores
+
+Write `transpose concert` at the top level, pass `--transpose concert` on the
+command line, or use `transpose: "concert"` in Typst to engrave every part at
+sounding pitch. Octave-transposing instruments, such as piccolo, guitar and
+double bass, keep their octave transposition, as is customary.
+
+## The instrument list
+
+More than a hundred instruments are built in, from the orchestra, bands, jazz,
+popular music, choirs and traditions around the world. Run
+`rastrum instruments` to search them, or see the
+[instrument reference](../reference/instruments.md).

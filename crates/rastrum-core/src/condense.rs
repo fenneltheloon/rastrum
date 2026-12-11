@@ -1,0 +1,417 @@
+//! Condensing: several players of the same instrument share one staff.
+//!
+//! Each bar of a condensed group is engraved in one of these modes, chosen by
+//! comparing the players' music in that bar (following common orchestral
+//! practice, as in Dorico's condensing):
+//!
+//! * **rest** – nobody plays: one set of rests.
+//! * **solo** – one player plays: their music alone, labelled `1.` / `2.` when
+//!   the player changes.
+//! * **unison** – all players play the same notes: one line, labelled `a2`.
+//! * **chords** – same rhythm, different pitches: chords on shared stems.
+//! * **voices** – independent lines: player 1 stems up, player 2 stems down.
+//!
+//! Groups of more than two players are condensed only when every bar fits one
+//! of the first four modes (or has at most two active players).
+
+use std::collections::HashMap;
+
+use crate::model::{Dir, EvKind, Event, Hairpin, Part, Score, Staff, Tuplet, Voice};
+use crate::pitch::Frac;
+use crate::style::Style;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Mode {
+    Rest,
+    Solo(usize),
+    Unison,
+    Chord,
+    Voices(usize, usize),
+}
+
+pub fn condense(score: &mut Score, style: &Style) {
+    let groups = find_groups(score, style);
+    if groups.iter().all(|g| g.len() < 2) {
+        return;
+    }
+    let old_parts = std::mem::take(&mut score.parts);
+    let old_staves = std::mem::take(&mut score.staves);
+    let mut done = vec![false; old_parts.len()];
+    for pi in 0..old_parts.len() {
+        if done[pi] {
+            continue;
+        }
+        let group = groups.iter().find(|g| g.first() == Some(&pi)).cloned().unwrap_or_else(|| vec![pi]);
+        let merged = if group.len() > 1 { merge(&old_parts, &old_staves, &group, style, score.measures.len()) } else { None };
+        let new_index = score.parts.len();
+        match merged {
+            Some((mut part, mut staff)) => {
+                for &g in &group {
+                    done[g] = true;
+                }
+                staff.part = new_index;
+                part.staves = score.staves.len()..score.staves.len() + 1;
+                score.staves.push(staff);
+                score.parts.push(part);
+            }
+            None => {
+                done[pi] = true;
+                let p = &old_parts[pi];
+                let first = score.staves.len();
+                for st in &old_staves[p.staves.clone()] {
+                    let mut st = st.clone();
+                    st.part = new_index;
+                    score.staves.push(st);
+                }
+                let mut p = p.clone();
+                p.staves = first..score.staves.len();
+                score.parts.push(p);
+            }
+        }
+    }
+}
+
+/// Groups of part indices to condense (each sorted by score order).
+fn find_groups(score: &Score, style: &Style) -> Vec<Vec<usize>> {
+    let cs = &style.condense;
+    let parts = &score.parts;
+    let mut used = vec![false; parts.len()];
+    let mut groups: Vec<Vec<usize>> = vec![];
+    // Explicit groups first.
+    for g in &cs.groups {
+        let mut idx: Vec<usize> = g
+            .iter()
+            .filter_map(|id| {
+                parts.iter().enumerate().position(|(i, p)| {
+                    !used[i] && (p.name == *id || p.short == *id || p.instrument.id == id.as_str() || i.to_string() == *id)
+                })
+            })
+            .collect();
+        idx.sort();
+        idx.dedup();
+        if idx.len() > 1 {
+            for &i in &idx {
+                used[i] = true;
+            }
+            groups.push(idx);
+        }
+    }
+    if !cs.pair_same_instruments {
+        return groups;
+    }
+    // Runs of the same instrument.
+    let excluded = |p: &Part| {
+        let fam = format!("{:?}", p.family).to_lowercase();
+        cs.exclude_families.iter().any(|f| f.eq_ignore_ascii_case(&fam) || (f == "plucked-strings" && fam == "pluckedstrings"))
+    };
+    let mut i = 0;
+    while i < parts.len() {
+        if used[i] || excluded(&parts[i]) || parts[i].staves.len() != 1 {
+            i += 1;
+            continue;
+        }
+        let mut j = i;
+        while j + 1 < parts.len() && !used[j + 1] && parts[j + 1].instrument.id == parts[i].instrument.id && parts[j + 1].staves.len() == 1 {
+            j += 1;
+        }
+        let run: Vec<usize> = (i..=j).collect();
+        if run.len() > 1 {
+            let max = cs.max_players.max(2) as usize;
+            if run.len() == 4 && parts[i].instrument.id == "horn" && cs.horn_pairing.replace(' ', "") == "1.3,2.4" {
+                groups.push(vec![run[0], run[2]]);
+                groups.push(vec![run[1], run[3]]);
+            } else {
+                for chunk in run.chunks(max) {
+                    groups.push(chunk.to_vec());
+                }
+            }
+        }
+        i = j + 1;
+    }
+    groups
+}
+
+fn measure_events(v: &Voice, m: usize) -> Vec<usize> {
+    v.events.iter().enumerate().filter(|(_, e)| e.measure == m).map(|(i, _)| i).collect()
+}
+
+fn rhythm(v: &Voice, idx: &[usize]) -> Vec<(Frac, Frac, bool, Option<usize>)> {
+    idx.iter()
+        .filter(|&&i| v.events[i].kind != EvKind::Skip)
+        .map(|&i| {
+            let e = &v.events[i];
+            (e.time, e.dur, e.kind == EvKind::Note, e.tuplet.map(|_| 1))
+        })
+        .collect()
+}
+
+fn pitches(v: &Voice, idx: &[usize]) -> Vec<Vec<i32>> {
+    idx.iter().map(|&i| v.events[i].heads.iter().map(|h| h.written.semitones()).collect()).collect()
+}
+
+/// Merge the parts of `group` into one part with one staff, or `None` if the
+/// music cannot be condensed.
+fn merge(parts: &[Part], staves: &[Staff], group: &[usize], style: &Style, nmeasures: usize) -> Option<(Part, Staff)> {
+    let players: Vec<&Staff> = group.iter().map(|&p| &staves[parts[p].staves.start]).collect();
+    if players.iter().any(|s| s.voices.len() != 1) {
+        return None;
+    }
+    let bar_starts: Vec<Frac> = players[0].bars.iter().map(|b| b.start).collect();
+    if players.iter().any(|s| s.bars.iter().map(|b| b.start).collect::<Vec<_>>() != bar_starts) {
+        return None;
+    }
+    let voices: Vec<&Voice> = players.iter().map(|s| &s.voices[0]).collect();
+
+    // Choose a mode per measure.
+    let mut modes = vec![];
+    for m in 0..nmeasures {
+        let idx: Vec<Vec<usize>> = voices.iter().map(|v| measure_events(v, m)).collect();
+        let playing: Vec<usize> = (0..voices.len()).filter(|&p| idx[p].iter().any(|&i| voices[p].events[i].kind == EvKind::Note)).collect();
+        let mode = match playing.len() {
+            0 => Mode::Rest,
+            1 => Mode::Solo(playing[0]),
+            n => {
+                let r0 = rhythm(voices[playing[0]], &idx[playing[0]]);
+                let same_rhythm = playing.iter().all(|&p| rhythm(voices[p], &idx[p]) == r0) && n == voices.len();
+                let p0 = pitches(voices[playing[0]], &idx[playing[0]]);
+                if same_rhythm && playing.iter().all(|&p| pitches(voices[p], &idx[p]) == p0) {
+                    Mode::Unison
+                } else if same_rhythm && style.condense.chords && no_crossing(&voices, &idx, &playing) {
+                    Mode::Chord
+                } else if n == 2 {
+                    Mode::Voices(playing[0], playing[1])
+                } else {
+                    return None;
+                }
+            }
+        };
+        modes.push(mode);
+    }
+
+    let labels: Vec<String> = group.iter().enumerate().map(|(k, &p)| player_number(&parts[p].name).unwrap_or(k + 1).to_string()).collect();
+    let mut out = vec![Voice::default(), Voice::default()];
+    // (player, src event) → (dst voice, dst event)
+    let mut map: HashMap<(usize, usize), (usize, usize)> = HashMap::new();
+    let mut prev_label: Option<String> = None;
+    for (m, mode) in modes.iter().enumerate() {
+        let idx: Vec<Vec<usize>> = voices.iter().map(|v| measure_events(v, m)).collect();
+        let Some(&first) = idx[0].first() else { continue };
+        let m_start = voices[0].events[first].time;
+        let m_end = idx[0].last().map(|&i| voices[0].events[i].end()).unwrap_or(m_start);
+        let (label, primary, secondary): (Option<String>, usize, Option<usize>) = match *mode {
+            Mode::Rest => (None, 0, None),
+            Mode::Solo(p) => (style.condense.player_labels.then(|| format!("{}.", labels[p])), p, None),
+            Mode::Unison => (Some(style.condense.unison_label.clone()), 0, None),
+            Mode::Chord => (Some(labels.join(".") + "."), 0, None),
+            Mode::Voices(a, b) => (Some(labels.join(".") + "."), a, Some(b)),
+        };
+        // Copy the primary player's events into voice 0.
+        let mut first_copied = None;
+        for &i in &idx[primary] {
+            let mut e = voices[primary].events[i].clone();
+            e.stem = if secondary.is_some() { Some(Dir::Up) } else { None };
+            if *mode == Mode::Chord {
+                for (p, pidx) in idx.iter().enumerate() {
+                    if p == primary {
+                        continue;
+                    }
+                    if let Some(&j) = pidx.iter().find(|&&j| voices[p].events[j].time == e.time) {
+                        let other = &voices[p].events[j];
+                        for h in &other.heads {
+                            if !e.heads.iter().any(|x| x.written == h.written) {
+                                e.heads.push(h.clone());
+                            }
+                        }
+                        for a in &other.arts {
+                            if !e.arts.contains(a) {
+                                e.arts.push(*a);
+                            }
+                        }
+                        map.insert((p, j), (0, out[0].events.len()));
+                    }
+                }
+                e.heads.sort_by_key(|h| h.pos);
+            }
+            map.insert((primary, i), (0, out[0].events.len()));
+            first_copied.get_or_insert(out[0].events.len());
+            out[0].events.push(e);
+        }
+        if *mode == Mode::Unison {
+            for (p, pidx) in idx.iter().enumerate() {
+                for (k, &j) in pidx.iter().enumerate() {
+                    if p != primary {
+                        if let Some(&(_, d)) = idx[primary].get(k).and_then(|&pi| map.get(&(primary, pi))) {
+                            map.insert((p, j), (0, d));
+                        }
+                    }
+                }
+            }
+        }
+        // Voice 1: the second player, or an invisible spacer.
+        match secondary {
+            Some(b) => {
+                for &i in &idx[b] {
+                    let mut e = voices[b].events[i].clone();
+                    e.stem = Some(Dir::Down);
+                    // The same dynamic is printed once.
+                    if let Some(a) = out[0].events.iter().rev().find(|x| x.time == e.time) {
+                        e.dynamics.retain(|d| !a.dynamics.contains(d));
+                    }
+                    map.insert((b, i), (1, out[1].events.len()));
+                    out[1].events.push(e);
+                }
+            }
+            None => {
+                let mut s = Event::new(m_start, m_end - m_start, 1, 0, EvKind::Skip, Default::default());
+                s.measure = m;
+                s.bar = voices[0].events[first].bar;
+                out[1].events.push(s);
+            }
+        }
+        // Label where the arrangement changes (not for rests).
+        if *mode != Mode::Rest {
+            let show = match (&label, &prev_label) {
+                (Some(l), Some(p)) => l != p,
+                (Some(_), None) => !(matches!(mode, Mode::Chord | Mode::Voices(..)) && m == 0),
+                _ => false,
+            };
+            if show {
+                if let (Some(l), Some(fc)) = (&label, first_copied) {
+                    if !matches!(mode, Mode::Chord | Mode::Voices(..)) || prev_label.is_some() {
+                        out[0].events[fc].labels.push(l.clone());
+                    }
+                }
+            }
+            prev_label = label;
+        }
+    }
+
+    // Spans: keep those whose ends land in the same voice.
+    for (p, v) in voices.iter().enumerate() {
+        for &(a, b) in &v.slurs {
+            if let (Some(&(va, ea)), Some(&(vb, eb))) = (map.get(&(p, a)), map.get(&(p, b))) {
+                if va == vb && ea < eb && !out[va].slurs.contains(&(ea, eb)) {
+                    out[va].slurs.push((ea, eb));
+                }
+            }
+        }
+        for h in &v.hairpins {
+            if let (Some(&(va, ea)), Some(&(vb, eb))) = (map.get(&(p, h.start)), map.get(&(p, h.end))) {
+                if va == vb && ea < eb && !out[va].hairpins.iter().any(|x| x.start == ea && x.end == eb) {
+                    out[va].hairpins.push(Hairpin { start: ea, end: eb, cresc: h.cresc });
+                }
+            }
+        }
+        for (ti, t) in v.tuplets.iter().enumerate() {
+            let mapped: Vec<(usize, usize)> = (t.first..=t.last).filter_map(|i| map.get(&(p, i)).copied()).collect();
+            if mapped.len() != t.last - t.first + 1 || mapped.iter().any(|m| m.0 != mapped[0].0) {
+                continue;
+            }
+            let dv = mapped[0].0;
+            let (f, l) = (mapped[0].1, mapped.last().unwrap().1);
+            if out[dv].tuplets.iter().any(|x| x.first == f) {
+                continue;
+            }
+            let nt = out[dv].tuplets.len();
+            out[dv].tuplets.push(Tuplet { num: t.num, den: t.den, first: f, last: l });
+            for e in &mut out[dv].events[f..=l] {
+                if e.tuplet.is_some() {
+                    e.tuplet = Some(nt);
+                }
+            }
+            let _ = ti;
+        }
+    }
+    // Events whose tuplet was not carried over lose their tuplet reference.
+    for v in &mut out {
+        let valid: Vec<(usize, usize)> = v.tuplets.iter().map(|t| (t.first, t.last)).collect();
+        for (i, e) in v.events.iter_mut().enumerate() {
+            if e.tuplet.is_some() && !valid.iter().any(|&(f, l)| i >= f && i <= l) {
+                e.tuplet = None;
+            }
+        }
+    }
+
+    let base = &parts[group[0]];
+    let nums = labels.join(".");
+    let name = format!("{} {}", strip_number(&base.name), nums);
+    let short = format!("{} {}", strip_number(&base.short), nums);
+    let mut staff = players[0].clone();
+    staff.voices = out;
+    Some((Part { name, short, ..base.clone() }, staff))
+}
+
+/// The players' pitches never cross (each player at or below the previous).
+fn no_crossing(voices: &[&Voice], idx: &[Vec<usize>], playing: &[usize]) -> bool {
+    for w in playing.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        for (&i, &j) in idx[a].iter().zip(idx[b].iter()) {
+            let lo_a = voices[a].events[i].heads.iter().map(|h| h.written.semitones()).min();
+            let hi_b = voices[b].events[j].heads.iter().map(|h| h.written.semitones()).max();
+            if let (Some(x), Some(y)) = (lo_a, hi_b) {
+                if y > x {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
+fn player_number(name: &str) -> Option<usize> {
+    name.rsplit(' ').next()?.trim_end_matches('.').parse().ok()
+}
+
+fn strip_number(name: &str) -> String {
+    match name.rsplit_once(' ') {
+        Some((head, tail)) if tail.trim_end_matches('.').parse::<usize>().is_ok() => head.to_string(),
+        _ => name.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{engrave, Options};
+    use serde_json::json;
+
+    fn condensed(src: &str) -> crate::model::Score {
+        let (doc, mut diags, sources) = crate::parser::parse(src);
+        let opts = Options { style: json!({"condense.enabled": true}), ..Default::default() };
+        let style = crate::resolve_style(&doc, &sources, &opts, &mut diags);
+        crate::model::build(&sources, &doc, &opts, &style, &mut diags)
+    }
+
+    #[test]
+    fn pairs_merge_with_modes() {
+        let s = condensed(
+            "part horn \"Horn 1\" { c4 d e f | g1 | c4 d e f | R | }\n\
+             part horn \"Horn 2\" { c4 d e f | R  | a,4 b c d | e1 | }\n\
+             part trumpet { c1 | d | e | f | }",
+        );
+        assert_eq!(s.parts.len(), 2);
+        assert_eq!(s.parts[0].name, "Horn 1.2");
+        let v0 = &s.staves[0].voices[0];
+        // Bar 1 unison → a2 label; bar 2 → "1."; bar 3 chords; bar 4 → "2."
+        let labels: Vec<_> = v0.events.iter().flat_map(|e| e.labels.clone()).collect();
+        assert_eq!(labels, vec!["a2", "1.", "1.2.", "2."]);
+        // Chords in bar 3: two heads per event.
+        let bar3: Vec<_> = v0.events.iter().filter(|e| e.measure == 2).collect();
+        assert!(bar3.iter().all(|e| e.heads.len() == 2));
+    }
+
+    #[test]
+    fn independent_lines_become_voices() {
+        let s = condensed("part flute \"Flute 1\" { c'4 d e f }\npart flute \"Flute 2\" { a2 g }");
+        assert_eq!(s.staves.len(), 1);
+        assert_eq!(s.staves[0].voices[1].events.len(), 2);
+        assert!(s.staves[0].voices[1].events.iter().all(|e| e.stem == Some(crate::model::Dir::Down)));
+    }
+
+    #[test]
+    fn strings_are_not_condensed() {
+        let s = condensed("part violin { c1 }\npart violin { c1 }");
+        assert_eq!(s.staves.len(), 2);
+        let out = engrave("style { condense.enabled: true }\npart violin { c1 }\npart violin { c1 }", &Options::default()).unwrap();
+        assert_eq!(out.systems[0].staves.len(), 2);
+    }
+}

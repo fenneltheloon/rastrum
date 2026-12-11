@@ -6,7 +6,7 @@ subtitle "from the Notebook for Anna Magdalena Bach"
 composer "Christian Petzold (1677–1733)"
 key g major
 time 3/4
-tempo "Allegretto" 4=112
+tempo "Allegretto" (4=112)
 
 part piano {
   staff {

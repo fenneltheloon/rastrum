@@ -1,0 +1,71 @@
+# Rust library
+
+The `rastrum-core` crate contains the whole engraver.
+
+```rust
+use rastrum_core::{engrave, Options};
+
+let src = r#"key g major
+part violin { g4 a b c | d1 }"#;
+let out = engrave(src, &Options::default()).expect("no errors");
+for sys in &out.systems {
+    println!("system {}×{} staff spaces", sys.width, sys.height);
+}
+let svg = out.to_combined_svg(4.0, 8.0); // standalone SVG of all systems
+```
+
+## Functions
+
+| Function | Purpose |
+|---|---|
+| `engrave(src, &Options) -> Result<Output, Vec<Diagnostic>>` | engrave a self-contained source |
+| `engrave_project(src, loader, &Options)` | the same, resolving `include`s through `loader` |
+| `check(src)`, `check_project(src, loader)` | diagnostics without engraving |
+| `missing_includes(src, &files)` | included paths not yet in `files` (for hosts without file access) |
+| `resolve_style(&doc, &sources, &opts, &mut diags) -> Style` | the effective style for a parsed document |
+| `page_for(&style, &opts, staves) -> PageOut` | page geometry and line width |
+| `parser::parse(src)`, `parser::parse_project(src, loader)` | the syntax tree |
+| `model::build(...)` | the semantic score (pitches, bars, voices, spans) |
+| `layout::engrave(...)` | spacing, line breaking and drawing |
+| `Style::docs()`, `Style::keys()`, `Style::resolve(layers)` | the style system |
+| `commands::COMMANDS`, `instruments::INSTRUMENTS` | the command and instrument tables |
+
+A loader is any `&dyn Fn(&str) -> Result<String, String>`. It receives paths
+relative to the main file's folder, already normalised (`parts/../x.ras` →
+`x.ras`).
+
+## `Options`
+
+| Field | Meaning |
+|---|---|
+| `width: Option<f64>` | system width in staff spaces; overrides the page |
+| `line_width_mm: Option<f64>` | system width in millimetres; the staff size comes from the style |
+| `transpose: Option<String>` | `"written"` or `"concert"` |
+| `parts: Option<Vec<String>>` | only these parts (index, instrument id or name) |
+| `embed_text: bool` | also write `<text>` elements into each system's SVG |
+| `style: serde_json::Value` | style overrides (dotted or nested) |
+
+`Options` deserialises from JSON with kebab-case keys, which is how the Typst
+plugin receives it.
+
+## The output
+
+```text
+Output
+├── width                 line width used, in staff spaces
+├── systems[]
+│   ├── width, height     in staff spaces
+│   ├── svg               the music (paths only; glyphs as <defs>)
+│   ├── texts[]           { x, y (baseline), text, size, anchor, style, role }
+│   ├── staves[]          y of each staff's middle line (NaN when hidden)
+│   └── measures          first and last bar number
+├── header                title, composer, …
+├── parts[]               part names
+├── page                  { width_mm, height_mm (null = auto), margin_*_mm,
+│                           staff_space_mm, line_width, fit_width }
+├── style                 the effective style (all groups)
+└── diagnostics[]         { severity, message, file, start, end, line, column }
+```
+
+All coordinates are in staff spaces, with the origin at the top-left of the
+system. Multiply by the staff space (`page.staff_space_mm`) for physical sizes.

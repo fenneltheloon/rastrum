@@ -42,14 +42,91 @@ pub struct SystemOut {
     pub measures: (i32, i32),
 }
 
+/// Resolved page geometry (from the style's page settings).
+#[derive(Clone, Debug, Serialize)]
+pub struct PageOut {
+    /// Paper size in mm; `None` = fit to the content (`auto`).
+    pub width_mm: Option<f64>,
+    pub height_mm: Option<f64>,
+    pub margin_top_mm: f64,
+    pub margin_right_mm: f64,
+    pub margin_bottom_mm: f64,
+    pub margin_left_mm: f64,
+    /// Staff space (rastral size) in mm.
+    pub staff_space_mm: f64,
+    /// Width available to each system, in staff spaces.
+    pub line_width: f64,
+    /// Systems are as wide as their content (auto page width).
+    pub fit_width: bool,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct Output {
-    /// Requested system width, in staff spaces.
+    /// System width used for line breaking, in staff spaces.
     pub width: f64,
     pub systems: Vec<SystemOut>,
     pub header: serde_json::Map<String, serde_json::Value>,
     pub parts: Vec<String>,
+    pub page: PageOut,
+    /// The effective style (defaults + score + host overrides).
+    pub style: crate::style::Style,
     pub diagnostics: Vec<Diagnostic>,
+}
+
+impl Output {
+    /// All systems stacked into one standalone SVG with embedded text, `gap`
+    /// staff spaces apart, `scale` output units per staff space. Used for the
+    /// documentation and quick previews.
+    pub fn to_combined_svg(&self, gap: f64, scale: f64) -> String {
+        let width = self.systems.iter().map(|s| s.width).fold(0.0, f64::max);
+        let mut y = 0.0;
+        let mut defs = BTreeSet::new();
+        let mut body = String::new();
+        for sys in &self.systems {
+            if let Some((d, rest)) = sys.svg.split_once("<defs>").and_then(|x| x.1.split_once("</defs>")) {
+                for p in d.split("/>").filter(|p| !p.is_empty()) {
+                    defs.insert(format!("{p}/>"));
+                }
+                let inner = rest.strip_suffix("</svg>").unwrap_or(rest);
+                write!(body, r#"<g transform="translate(0 {})">{inner}"#, f(y)).unwrap();
+            }
+            body.push_str(&text_elements(&sys.texts, &self.style.text.font));
+            body.push_str("</g>");
+            y += sys.height + gap;
+        }
+        let height = (y - gap).max(1.0);
+        let mut s = String::new();
+        write!(
+            s,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 {} {}" width="{}" height="{}"><defs>"#,
+            f(width), f(height), f(width * scale), f(height * scale)
+        )
+        .unwrap();
+        for d in defs {
+            s.push_str(&d);
+        }
+        s.push_str("</defs>");
+        s.push_str(&body);
+        s.push_str("</svg>");
+        s
+    }
+}
+
+/// `<text>` elements for text items (for standalone SVG).
+pub fn text_elements(texts: &[TextItem], font: &str) -> String {
+    let mut s = String::new();
+    write!(s, r##"<g font-family="{}, serif" fill="#000">"##, escape(font)).unwrap();
+    for t in texts {
+        let style = match t.style {
+            "italic" => r#" font-style="italic""#,
+            "bold" => r#" font-weight="bold""#,
+            "bold-italic" => r#" font-weight="bold" font-style="italic""#,
+            _ => "",
+        };
+        write!(s, r#"<text x="{}" y="{}" font-size="{}" text-anchor="{}"{style}>{}</text>"#, f(t.x), f(t.y), f(t.size), t.anchor, escape(&t.text)).unwrap();
+    }
+    s.push_str("</g>");
+    s
 }
 
 #[derive(Clone, Debug)]
@@ -59,6 +136,7 @@ pub enum El {
     Rect { x: f64, y: f64, w: f64, h: f64, stroke: Option<f64> },
     Path { d: String },
     Poly { pts: Vec<(f64, f64)> },
+    Ellipse { cx: f64, cy: f64, rx: f64, ry: f64, stroke: f64 },
 }
 
 #[derive(Clone, Debug, Default)]
@@ -72,19 +150,32 @@ pub struct Canvas {
 }
 
 /// Estimated advance width of text, in staff spaces.
+/// Estimated advance width of text, in staff spaces. Calibrated for Noto
+/// Serif (slightly wide for narrower fonts, the safe direction for spacing).
+/// Advance widths (in em) of printable ASCII in Noto Serif, the default text
+/// font, measured from the font files. Used to estimate text extents for
+/// layout; the host sets the actual text.
+mod noto_widths {
+    pub const REGULAR: [f32; 95] = [0.26, 0.332, 0.408, 0.559, 0.559, 0.896, 0.742, 0.22, 0.346, 0.346, 0.5, 0.559, 0.25, 0.31, 0.25, 0.288, 0.559, 0.559, 0.559, 0.559, 0.559, 0.559, 0.559, 0.559, 0.559, 0.559, 0.286, 0.286, 0.559, 0.559, 0.559, 0.474, 0.921, 0.705, 0.654, 0.614, 0.727, 0.623, 0.59, 0.714, 0.793, 0.367, 0.357, 0.7, 0.623, 0.938, 0.763, 0.742, 0.604, 0.742, 0.656, 0.544, 0.613, 0.717, 0.675, 1.047, 0.66, 0.625, 0.592, 0.36, 0.288, 0.36, 0.559, 0.459, 0.274, 0.563, 0.614, 0.492, 0.614, 0.535, 0.369, 0.538, 0.635, 0.32, 0.3, 0.585, 0.31, 0.945, 0.645, 0.577, 0.614, 0.614, 0.471, 0.451, 0.352, 0.635, 0.579, 0.862, 0.578, 0.565, 0.511, 0.428, 0.559, 0.428, 0.559];
+    pub const BOLD: [f32; 95] = [0.26, 0.382, 0.509, 0.565, 0.565, 0.906, 0.801, 0.29, 0.401, 0.401, 0.502, 0.565, 0.294, 0.31, 0.294, 0.288, 0.565, 0.565, 0.565, 0.565, 0.565, 0.565, 0.565, 0.565, 0.565, 0.565, 0.304, 0.304, 0.565, 0.565, 0.565, 0.55, 0.921, 0.753, 0.672, 0.669, 0.767, 0.653, 0.621, 0.77, 0.819, 0.401, 0.396, 0.734, 0.654, 0.952, 0.788, 0.787, 0.638, 0.787, 0.712, 0.579, 0.653, 0.747, 0.698, 1.067, 0.733, 0.693, 0.667, 0.415, 0.288, 0.415, 0.559, 0.459, 0.334, 0.6, 0.649, 0.527, 0.649, 0.572, 0.407, 0.56, 0.667, 0.352, 0.345, 0.637, 0.352, 0.986, 0.667, 0.614, 0.645, 0.648, 0.523, 0.481, 0.405, 0.667, 0.606, 0.856, 0.646, 0.579, 0.529, 0.442, 0.565, 0.442, 0.565];
+}
+
+/// Estimated width of `s` at `size` (staff spaces) in the default text font.
 pub fn text_width(s: &str, size: f64, bold: bool) -> f64 {
-    let mut w = 0.0;
-    for c in s.chars() {
-        w += match c {
-            'i' | 'l' | 'j' | '\'' | '.' | ',' | ':' | ';' | '!' | '|' | 'I' => 0.28,
-            'f' | 't' | 'r' | ' ' | '-' | '(' | ')' => 0.36,
-            'm' | 'w' | 'M' | 'W' => 0.8,
-            c if c.is_uppercase() => 0.66,
-            '♭' | '♯' | '♮' => 0.45,
-            _ => 0.5,
-        };
-    }
-    w * size * if bold { 1.08 } else { 1.0 }
+    let table = if bold { &noto_widths::BOLD } else { &noto_widths::REGULAR };
+    let w: f64 = s
+        .chars()
+        .map(|c| match c as u32 {
+            32..=126 => table[(c as usize) - 32] as f64,
+            0x2013 => 0.5,
+            0x2014 => 1.0,
+            0x2018 | 0x2019 => 0.26,
+            0x266D..=0x266F => 0.45,
+            _ if c.is_lowercase() => 0.57,
+            _ => 0.68,
+        })
+        .sum();
+    w * size
 }
 
 impl Canvas {
@@ -127,6 +218,11 @@ impl Canvas {
     pub fn stroke_rect(&mut self, x: f64, y: f64, w: f64, h: f64, t: f64) {
         self.grow(x, y, x + w, y + h);
         self.els.push(El::Rect { x, y, w, h, stroke: Some(t) });
+    }
+
+    pub fn stroke_ellipse(&mut self, cx: f64, cy: f64, rx: f64, ry: f64, t: f64) {
+        self.grow(cx - rx, cy - ry, cx + rx, cy + ry);
+        self.els.push(El::Ellipse { cx, cy, rx, ry, stroke: t });
     }
 
     pub fn poly(&mut self, pts: Vec<(f64, f64)>) {
@@ -185,6 +281,7 @@ impl Canvas {
                 El::Rect { x, y, w, h, stroke } => El::Rect { x: x + dx, y: y + dy, w, h, stroke },
                 El::Path { d } => El::Path { d: translate_path(&d, dx, dy) },
                 El::Poly { pts } => El::Poly { pts: pts.into_iter().map(|(x, y)| (x + dx, y + dy)).collect() },
+                El::Ellipse { cx, cy, rx, ry, stroke } => El::Ellipse { cx: cx + dx, cy: cy + dy, rx, ry, stroke },
             });
         }
         for mut t in other.texts {
@@ -195,7 +292,7 @@ impl Canvas {
     }
 
     /// Serialize to SVG. `top`/`height` define the vertical viewport.
-    pub fn to_svg(&self, width: f64, top: f64, height: f64, embed_text: bool) -> String {
+    pub fn to_svg(&self, width: f64, top: f64, height: f64, embed_text: bool, font: &str) -> String {
         let mut used = BTreeSet::new();
         for el in &self.els {
             if let El::Glyph { g, .. } = el {
@@ -246,6 +343,12 @@ impl Canvas {
                     .unwrap(),
                 },
                 El::Path { d } => write!(s, r#"<path d="{d}"/>"#).unwrap(),
+                El::Ellipse { cx, cy, rx, ry, stroke } => write!(
+                    s,
+                    r##"<ellipse cx="{}" cy="{}" rx="{}" ry="{}" fill="none" stroke="#000" stroke-width="{}"/>"##,
+                    f(*cx), f(*cy), f(*rx), f(*ry), f(*stroke)
+                )
+                .unwrap(),
                 El::Poly { pts } => {
                     s.push_str("<polygon points=\"");
                     for (i, (x, y)) in pts.iter().enumerate() {
@@ -260,22 +363,7 @@ impl Canvas {
         }
         s.push_str("</g>");
         if embed_text {
-            s.push_str(r##"<g font-family="serif" fill="#000">"##);
-            for t in &self.texts {
-                let style = match t.style {
-                    "italic" => r#" font-style="italic""#,
-                    "bold" => r#" font-weight="bold""#,
-                    "bold-italic" => r#" font-weight="bold" font-style="italic""#,
-                    _ => "",
-                };
-                write!(
-                    s,
-                    r#"<text x="{}" y="{}" font-size="{}" text-anchor="{}"{style}>{}</text>"#,
-                    f(t.x), f(t.y), f(t.size), t.anchor, escape(&t.text)
-                )
-                .unwrap();
-            }
-            s.push_str("</g>");
+            s.push_str(&text_elements(&self.texts, font));
         }
         s.push_str("</svg>");
         s

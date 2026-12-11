@@ -1,0 +1,58 @@
+# Summary
+
+[Introduction](introduction.md)
+
+# Getting started
+
+- [Installation](getting-started/installation.md)
+- [Your first score](getting-started/first-score.md)
+
+# The language
+
+- [Notes, rests and durations](guide/notes.md)
+- [Pitch, octaves and accidentals](guide/pitch.md)
+- [Bars and barlines](guide/bars.md)
+- [Chords](guide/chords.md)
+- [Articulations and ornaments](guide/articulations.md)
+- [Dynamics and hairpins](guide/dynamics.md)
+- [Slurs and ties](guide/slurs.md)
+- [Beaming](guide/beaming.md)
+- [Tuplets](guide/tuplets.md)
+- [Grace notes](guide/grace-notes.md)
+- [Keys, meters and polymeter](guide/keys-and-meters.md)
+- [Clefs and ottavas](guide/clefs.md)
+- [Parts, staves and voices](guide/parts.md)
+- [Instruments and transposition](guide/instruments.md)
+- [Percussion](guide/percussion.md)
+- [Lyrics](guide/lyrics.md)
+- [Chord symbols](guide/chord-symbols.md)
+- [Text, tempo and rehearsal marks](guide/marks.md)
+- [Repeats and endings](guide/repeats.md)
+- [Variables](guide/variables.md)
+- [Multi-file projects](guide/multi-file.md)
+- [Score header](guide/header.md)
+
+# Layout and engraving
+
+- [The style system](layout/style.md)
+- [Pages and paper sizes](layout/pages.md)
+- [Spacing and line breaks](layout/spacing.md)
+- [Condensed scores](layout/condensing.md)
+- [Part extraction](layout/parts.md)
+- [Text and fonts](layout/text.md)
+
+# Using Rastrum
+
+- [Command line](integration/cli.md)
+- [Typst package](integration/typst.md)
+- [Rust library](integration/rust.md)
+- [Documentation preprocessor](integration/mdbook.md)
+
+# Reference
+
+- [Style settings](reference/style.md)
+- [Commands](reference/commands.md)
+- [Instruments](reference/instruments.md)
+- [Paper sizes](reference/papers.md)
+- [Syntax summary](reference/syntax.md)
+- [Diagnostics](reference/diagnostics.md)

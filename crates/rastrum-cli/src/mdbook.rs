@@ -1,0 +1,335 @@
+//! `rastrum mdbook`: an mdbook preprocessor that keeps the documentation in
+//! step with the engraver.
+//!
+//! - ```` ```rastrum ```` code blocks are engraved and the result is inserted
+//!   under the source as inline SVG. Options follow the language, separated by
+//!   commas: `hide-source`, `no-render`, `fail` (the example is meant to
+//!   produce errors; they are shown instead of music), `width=120mm` (line
+//!   width, default 150mm), `file=path.ras` (the block defines a file that
+//!   later blocks on the page can `include`; it is shown, not engraved).
+//! - `{{#rastrum style-reference}}` (optionally followed by a group key),
+//!   `{{#rastrum commands}}` (optionally a category), `{{#rastrum instruments}}`,
+//!   `{{#rastrum papers}}`, `{{#rastrum cli-help}}` and `{{#rastrum version}}`
+//!   expand to tables generated from the engraver's own registries.
+//!
+//! Configure in `book.toml`:
+//!
+//! ```toml
+//! [preprocessor.rastrum]
+//! command = "cargo run -q -p rastrum-cli -- mdbook"
+//! ```
+
+use std::collections::HashMap;
+use std::io::Read;
+
+use serde_json::Value;
+
+pub fn run(_query: Option<&str>) -> Result<(), String> {
+    let argv: Vec<String> = std::env::args().collect();
+    if argv.get(2).map(String::as_str) == Some("supports") {
+        // Inline SVG only makes sense for HTML output.
+        let renderer = argv.get(3).map(String::as_str).unwrap_or("");
+        return if renderer == "html" || renderer == "markdown" { Ok(()) } else { Err(String::new()) };
+    }
+    let mut input = String::new();
+    std::io::stdin().read_to_string(&mut input).map_err(|e| e.to_string())?;
+    let v: Value = serde_json::from_str(&input).map_err(|e| format!("mdbook: invalid input: {e}"))?;
+    let mut book = v.get(1).cloned().ok_or("mdbook: expected [context, book]")?;
+    let mut errors = Vec::new();
+    walk(&mut book, &mut errors);
+    if !errors.is_empty() {
+        return Err(errors.join("\n"));
+    }
+    println!("{}", serde_json::to_string(&book).map_err(|e| e.to_string())?);
+    Ok(())
+}
+
+/// Visit every chapter (any object with `content` and `sub_items`).
+fn walk(v: &mut Value, errors: &mut Vec<String>) {
+    match v {
+        Value::Object(m) => {
+            if m.contains_key("sub_items") {
+                let name = m.get("name").and_then(Value::as_str).unwrap_or("?").to_string();
+                if let Some(Value::String(c)) = m.get_mut("content") {
+                    match process(c) {
+                        Ok(out) => *c = out,
+                        Err(e) => errors.push(format!("in chapter “{name}”: {e}")),
+                    }
+                }
+            }
+            for (_, x) in m.iter_mut() {
+                walk(x, errors);
+            }
+        }
+        Value::Array(a) => {
+            for x in a {
+                walk(x, errors);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Expand placeholders and render rastrum blocks in one chapter.
+pub fn process(md: &str) -> Result<String, String> {
+    let mut out = String::new();
+    let mut files: HashMap<String, String> = HashMap::new();
+    let mut lines = md.lines().peekable();
+    let mut in_other_fence: Option<String> = None;
+    while let Some(line) = lines.next() {
+        let trimmed = line.trim_start();
+        if let Some(fence) = &in_other_fence {
+            out.push_str(line);
+            out.push('\n');
+            if trimmed.starts_with(fence.as_str()) && trimmed.trim_start_matches('`').trim().is_empty() {
+                in_other_fence = None;
+            }
+            continue;
+        }
+        if trimmed.starts_with("```") {
+            let ticks: String = trimmed.chars().take_while(|&c| c == '`').collect();
+            let info = trimmed[ticks.len()..].trim();
+            let lang = info.split([',', ' ']).next().unwrap_or("");
+            if lang == "rastrum" || lang == "ras" {
+                let mut body = String::new();
+                for l in lines.by_ref() {
+                    if l.trim_start().starts_with(ticks.as_str()) && l.trim().trim_start_matches('`').is_empty() {
+                        break;
+                    }
+                    body.push_str(l);
+                    body.push('\n');
+                }
+                out.push_str(&example(info, &body, &mut files)?);
+                continue;
+            }
+            in_other_fence = Some(ticks);
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        }
+        out.push_str(&expand_placeholders(line)?);
+        out.push('\n');
+    }
+    Ok(out)
+}
+
+/// Expand every `{{#rastrum …}}` on a line. `\{{#rastrum …}}` is left as
+/// literal text (without the backslash), for documenting the placeholders.
+fn expand_placeholders(line: &str) -> Result<String, String> {
+    const OPEN: &str = "{{#rastrum ";
+    let mut out = String::new();
+    let mut rest = line;
+    while let Some(start) = rest.find(OPEN) {
+        let Some(len) = rest[start..].find("}}") else { break };
+        let escaped = start > 0 && rest.as_bytes()[start - 1] == b'\\';
+        if escaped {
+            out.push_str(&rest[..start - 1]);
+            out.push_str(&rest[start..start + len + 2]);
+            rest = &rest[start + len + 2..];
+            continue;
+        }
+        out.push_str(&rest[..start]);
+        let inner = rest[start + OPEN.len()..start + len].trim();
+        let (what, arg) = match inner.split_once(char::is_whitespace) {
+            Some((w, a)) => (w, Some(a.trim())),
+            None => (inner, None),
+        };
+        out.push_str(&match what {
+            "style-reference" => style_reference(arg),
+            "commands" => commands_reference(arg),
+            "instruments" => instruments_reference(arg),
+            "papers" => papers_reference(),
+            "cli-help" => format!("```text\n{}```", crate::HELP),
+            "version" => env!("CARGO_PKG_VERSION").to_string(),
+            other => return Err(format!("unknown placeholder `{{{{#rastrum {other}}}}}`")),
+        });
+        rest = &rest[start + len + 2..];
+    }
+    out.push_str(rest);
+    Ok(out)
+}
+
+fn esc_cell(s: &str) -> String {
+    s.replace('|', "\\|").replace('\n', " ")
+}
+
+fn html_escape(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
+fn example(info: &str, body: &str, files: &mut HashMap<String, String>) -> Result<String, String> {
+    let mut hide_source = false;
+    let mut render = true;
+    let mut expect_fail = false;
+    let mut width = "150mm".to_string();
+    let mut file = None;
+    for opt in info.split(',').skip(1).map(str::trim) {
+        match opt.split_once('=') {
+            Some(("width", w)) => width = w.to_string(),
+            Some(("file", f)) => file = Some(f.to_string()),
+            None if opt == "hide-source" => hide_source = true,
+            None if opt == "no-render" => render = false,
+            None if opt == "fail" => expect_fail = true,
+            _ if opt.is_empty() => {}
+            _ => return Err(format!("unknown rastrum block option `{opt}`")),
+        }
+    }
+    let mut out = String::new();
+    if let Some(f) = &file {
+        files.insert(f.clone(), body.to_string());
+        out.push_str(&format!("<div class=\"rastrum-file\">{}</div>\n\n", html_escape(f)));
+        render = false;
+    }
+    if !hide_source {
+        out.push_str("```rastrum\n");
+        out.push_str(body);
+        out.push_str("```\n");
+    }
+    if !render {
+        return Ok(out);
+    }
+    let opts = rastrum_core::Options {
+        style: serde_json::json!({ "page.size": "auto", "page.auto-width": width }),
+        ..Default::default()
+    };
+    let loader = |p: &str| files.get(p).cloned().ok_or_else(|| format!("`{p}` is not defined on this page (add a block with `file={p}`)"));
+    let result = rastrum_core::engrave_project(body, &loader, &opts);
+    match (result, expect_fail) {
+        (Ok(o), false) => {
+            let svg = o.to_combined_svg(o.style.page.system_gap + 1.5, 7.0).replace("\n\n", "\n");
+            out.push_str(&format!("\n<div class=\"rastrum-output\">{svg}</div>\n"));
+            let warnings: Vec<String> = o.diagnostics.iter().map(|d| d.to_string()).collect();
+            if !warnings.is_empty() {
+                out.push_str(&format!("\n<pre class=\"rastrum-diagnostics\">{}</pre>\n", html_escape(&warnings.join("\n"))));
+            }
+        }
+        (Err(d), true) => {
+            let msgs: Vec<String> = d.iter().map(|d| d.to_string()).collect();
+            out.push_str(&format!("\n<pre class=\"rastrum-diagnostics\">{}</pre>\n", html_escape(&msgs.join("\n"))));
+        }
+        (Ok(_), true) => return Err(format!("example marked `fail` engraved without errors:\n{body}")),
+        (Err(d), false) => {
+            let msgs: Vec<String> = d.iter().map(|d| d.to_string()).collect();
+            return Err(format!("example failed to engrave:\n{body}\n{}", msgs.join("\n")));
+        }
+    }
+    Ok(out)
+}
+
+pub fn style_reference(group: Option<&str>) -> String {
+    let mut s = String::new();
+    for g in rastrum_core::Style::docs() {
+        if group.map_or(false, |k| k != g.key) {
+            continue;
+        }
+        if group.is_none() {
+            s.push_str(&format!("### {} (`{}`)\n\n", g.title, g.key));
+        }
+        s.push_str(&format!("{}\n\n| Setting | Type | Default | Description |\n|---|---|---|---|\n", g.doc));
+        for st in &g.settings {
+            let default = match &st.default {
+                Value::String(x) if x.is_empty() => "*(empty)*".to_string(),
+                Value::String(x) => format!("`{x}`"),
+                other => format!("`{other}`"),
+            };
+            s.push_str(&format!("| `{}` | `{}` | {} | {} |\n", st.key, st.ty, esc_cell(&default), esc_cell(st.doc)));
+        }
+        s.push('\n');
+    }
+    s
+}
+
+pub fn commands_reference(category: Option<&str>) -> String {
+    let all = rastrum_core::commands::COMMANDS;
+    let mut cats: Vec<&str> = vec![];
+    for c in all {
+        if !cats.contains(&c.category) {
+            cats.push(c.category);
+        }
+    }
+    let mut s = String::new();
+    for cat in cats {
+        if category.map_or(false, |k| !k.eq_ignore_ascii_case(cat)) {
+            continue;
+        }
+        if category.is_none() {
+            s.push_str(&format!("## {cat}\n\n"));
+        }
+        s.push_str("| Command | Arguments | Description | Example |\n|---|---|---|---|\n");
+        for c in all.iter().filter(|c| c.category == cat) {
+            let names: Vec<String> = c.names.iter().map(|n| format!("`\\{n}`")).collect();
+            s.push_str(&format!(
+                "| {} | {} | {} | {} |\n",
+                names.join(", "),
+                if c.args.is_empty() { String::new() } else { format!("`{}`", esc_cell(c.args)) },
+                esc_cell(c.doc),
+                if c.example.is_empty() { String::new() } else { format!("`{}`", esc_cell(c.example)) }
+            ));
+        }
+        s.push('\n');
+    }
+    s
+}
+
+pub fn instruments_reference(family: Option<&str>) -> String {
+    let mut s = String::from("| Id | Name | Short | Family | Staves | Transposition | Aliases |\n|---|---|---|---|---|---|---|\n");
+    for i in rastrum_core::instruments::INSTRUMENTS {
+        let fam = format!("{:?}", i.family).to_lowercase();
+        if family.map_or(false, |f| f != fam) {
+            continue;
+        }
+        s.push_str(&format!(
+            "| `{}` | {} | {} | {} | {} | {} | {} |\n",
+            i.id,
+            i.name,
+            i.short,
+            fam,
+            i.clefs.len(),
+            crate::transposition_name(i.transposition),
+            i.aliases.iter().map(|a| format!("`{a}`")).collect::<Vec<_>>().join(", ")
+        ));
+    }
+    s
+}
+
+pub fn papers_reference() -> String {
+    let mut s = String::from("| Name | Width | Height |\n|---|---|---|\n");
+    for (name, w, h) in rastrum_core::style::PAPERS {
+        s.push_str(&format!("| `{name}` | {w} mm | {h} mm |\n"));
+    }
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn renders_blocks_and_placeholders() {
+        let md = "# T\n\n```rastrum\npart flute { c4 d e f }\n```\n\n{{#rastrum style-reference beams}}\n\n```toml\n```rastrum\n```\n";
+        let out = process(md).unwrap();
+        assert!(out.contains("<div class=\"rastrum-output\"><svg"));
+        assert!(out.contains("`beams.thickness`"));
+        assert!(out.contains("```toml\n```rastrum\n```"));
+    }
+
+    #[test]
+    fn escaped_placeholders_stay_literal() {
+        let out = process("`\\{{#rastrum papers}}` and {{#rastrum version}}\n").unwrap();
+        assert!(out.starts_with("`{{#rastrum papers}}` and 0."), "{out}");
+    }
+
+    #[test]
+    fn virtual_files_can_be_included() {
+        let md = "```rastrum,file=horn.ras\nc4 d e f\n```\n\n```rastrum\npart horn { include \"horn.ras\" }\n```\n";
+        let out = process(md).unwrap();
+        assert!(out.contains("rastrum-file"));
+        assert!(out.contains("<svg"));
+    }
+
+    #[test]
+    fn failing_examples_must_fail() {
+        assert!(process("```rastrum,fail\npart flute { c4 \\bogus }\n```\n").unwrap().contains("rastrum-diagnostics"));
+        assert!(process("```rastrum\npart flute { c4 \\bogus }\n```\n").is_err());
+    }
+}

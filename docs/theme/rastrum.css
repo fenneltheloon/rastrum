@@ -1,0 +1,30 @@
+@font-face { font-family: "Noto Serif"; src: url("fonts/NotoSerif-Regular.ttf"); font-weight: normal; font-style: normal; }
+@font-face { font-family: "Noto Serif"; src: url("fonts/NotoSerif-Italic.ttf"); font-weight: normal; font-style: italic; }
+@font-face { font-family: "Noto Serif"; src: url("fonts/NotoSerif-Bold.ttf"); font-weight: bold; font-style: normal; }
+@font-face { font-family: "Noto Serif"; src: url("fonts/NotoSerif-BoldItalic.ttf"); font-weight: bold; font-style: italic; }
+
+/* Engraved examples: always black on white, even in dark themes. */
+.rastrum-output {
+  background: #fff;
+  border: 1px solid var(--quote-border, #ddd);
+  border-radius: 4px;
+  padding: 12px 16px;
+  margin: -0.6em 0 1.4em;
+  overflow-x: auto;
+}
+.rastrum-output svg { max-width: 100%; height: auto; display: block; }
+.rastrum-file {
+  font-family: var(--mono-font, monospace);
+  font-size: 0.85em;
+  color: var(--sidebar-fg, #666);
+  margin-bottom: -0.8em;
+}
+.rastrum-file::before { content: "📄 "; }
+pre.rastrum-diagnostics {
+  background: #fff4f4;
+  color: #8a1f11;
+  border-left: 3px solid #d33;
+  padding: 8px 12px;
+  margin-top: -0.6em;
+  white-space: pre-wrap;
+}

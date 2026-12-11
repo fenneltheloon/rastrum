@@ -3,7 +3,7 @@
 // or `rastrum compile article.typ` (package bundled as @local/rastrum:0.1.0).
 #import "/typst/rastrum/lib.typ": score, rastrum-blocks, engrave
 
-#set page(paper: "a5", margin: 15mm)
+#set page(paper: "a4", margin: 15mm)
 #set text(font: "Libertinus Serif", size: 10pt)
 #show: rastrum-blocks
 
@@ -17,9 +17,10 @@ time 4/4
 part flute { d4 e f g | a b c d | (d c b a) | g f e d |. }
 ```
 
-Score text inherits the document's fonts, so lyrics follow your `set text` rules:
+Score text is set by Typst in Noto Serif by default; pass `font:` (or the
+`text.font` style setting) to match your document:
 
-#score(staff-space: 1.5mm, ```rastrum
+#score(staff-space: 1.5mm, font: "Libertinus Serif", ```rastrum
 key d dorian
 time 3/4
 part soprano {

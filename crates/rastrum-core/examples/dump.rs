@@ -5,7 +5,7 @@ fn main() {
     let src = std::fs::read_to_string(&args[1]).unwrap();
     let mut opts = rastrum_core::Options::default();
     opts.embed_text = true;
-    if let Some(w) = args.get(3) { opts.width = w.parse().unwrap(); }
+    if let Some(w) = args.get(3) { opts.width = Some(w.parse().unwrap()); }
     match rastrum_core::engrave(&src, &opts) {
         Ok(out) => {
             for d in &out.diagnostics { eprintln!("{d}"); }

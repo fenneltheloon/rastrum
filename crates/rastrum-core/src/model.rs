@@ -1,11 +1,19 @@
-//! Semantic model: resolves relative pitches, durations, measures, ties across
+//! Semantic model: resolves relative pitches, durations, bars, ties across
 //! barlines, transposition, staff positions, accidentals and lyric alignment.
+//!
+//! Time and key signatures belong to parts. A `time`/`key` at the top level or
+//! in `global { … }` applies to every part; one written inside a part applies
+//! to that part's staves only. Each staff therefore has its own [`Bar`]s. The
+//! score's [`Measure`]s are the stretches between barlines that *all* staves
+//! share; when every part uses the same meter they are simply the bars.
 
 use std::collections::HashMap;
 
 use crate::ast::{self, Articulation, BarType, Command, Item, Span, TempoSpec, TimeSpec};
 use crate::instruments::{self, ClefKind, Family, Instrument, Notehead, StaffGrouping};
 use crate::pitch::{Frac, Interval, Key, Mode, Pitch};
+use crate::source::Sources;
+use crate::style::Style;
 use crate::{Diagnostic, Options};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,14 +47,19 @@ impl TimeSig {
         }
     }
     /// Beat boundaries used for beaming, as offsets within the measure.
-    pub fn beam_groups(&self) -> Vec<Frac> {
+    /// `custom` (from `\beamgroups`) overrides the meter's own grouping.
+    pub fn beam_groups(&self, custom: &[u32]) -> Vec<Frac> {
         let unit = Frac::new(1, self.den as i64);
         let mut out = vec![];
         let mut t = Frac::ZERO;
-        if !self.groups.is_empty() {
-            for g in &self.groups {
+        let explicit = if !custom.is_empty() { custom } else { &self.groups[..] };
+        if !explicit.is_empty() {
+            for g in explicit {
                 t = t + unit * Frac::int(*g as i64);
                 out.push(t);
+            }
+            if t < self.len() {
+                out.push(self.len());
             }
             return out;
         }
@@ -61,7 +74,7 @@ impl TimeSig {
             let mut groups = vec![];
             let mut rem = n;
             while rem > 0 {
-                let g = if rem == 3 || rem == 5 && groups.is_empty() && false { 3 } else if rem >= 4 || rem == 2 { 2 } else { rem };
+                let g = if rem == 3 { 3 } else if rem >= 4 || rem == 2 { 2 } else { rem };
                 groups.push(g);
                 rem -= g;
             }
@@ -147,10 +160,18 @@ pub struct Event {
     pub arts: Vec<Articulation>,
     pub dynamics: Vec<String>,
     pub texts: Vec<(String, bool)>,
+    /// Condensing labels (`1.`, `2.`, `a2`), drawn above.
+    pub labels: Vec<String>,
     pub chord_symbol: Option<String>,
     pub tuplet: Option<usize>,
     pub beam_start: bool,
     pub beam_end: bool,
+    /// `\nobeam`: exclude from automatic beams.
+    pub no_beam: bool,
+    /// Automatic beaming enabled for this event (`\autobeam`).
+    pub auto_beam: bool,
+    /// `\beamgroups` in effect (empty = meter default).
+    pub beat_groups: Vec<u32>,
     pub stem: Option<Dir>,
     pub lyrics: Vec<Option<Lyric>>,
     pub graces: Vec<GraceNote>,
@@ -158,12 +179,15 @@ pub struct Event {
     pub ottava: i8,
     /// This event continues a tie from the previous one.
     pub tie_in: bool,
+    /// Index of the score measure (layout unit) containing this event.
     pub measure: usize,
+    /// Index of the staff's own bar containing this event.
+    pub bar: usize,
     pub span: Span,
 }
 
 impl Event {
-    fn new(time: Frac, dur: Frac, log: u8, dots: u8, kind: EvKind, span: Span) -> Event {
+    pub(crate) fn new(time: Frac, dur: Frac, log: u8, dots: u8, kind: EvKind, span: Span) -> Event {
         Event {
             time,
             dur,
@@ -174,10 +198,14 @@ impl Event {
             arts: vec![],
             dynamics: vec![],
             texts: vec![],
+            labels: vec![],
             chord_symbol: None,
             tuplet: None,
             beam_start: false,
             beam_end: false,
+            no_beam: false,
+            auto_beam: true,
+            beat_groups: vec![],
             stem: None,
             lyrics: vec![],
             graces: vec![],
@@ -185,6 +213,7 @@ impl Event {
             ottava: 0,
             tie_in: false,
             measure: 0,
+            bar: 0,
             span,
         }
     }
@@ -219,6 +248,28 @@ pub struct Voice {
     pub hairpins: Vec<Hairpin>,
 }
 
+/// One bar of one part (all staves of a part share their bars).
+#[derive(Clone, Debug)]
+pub struct Bar {
+    pub start: Frac,
+    pub len: Frac,
+    pub time: TimeSig,
+    pub show_time: bool,
+    /// Concert key in effect.
+    pub key: Key,
+    pub key_change: bool,
+    pub bar_end: BarType,
+    pub repeat_start: bool,
+    pub number: i32,
+    pub pickup: bool,
+}
+
+impl Bar {
+    pub fn end(&self) -> Frac {
+        self.start + self.len
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Staff {
     pub part: usize,
@@ -226,7 +277,9 @@ pub struct Staff {
     pub lines: u8,
     pub percussion: bool,
     pub clefs: Vec<(Frac, ClefKind)>,
-    /// Written key per measure.
+    /// This staff's bars.
+    pub bars: Vec<Bar>,
+    /// Written key per bar.
     pub keys: Vec<Key>,
     pub voices: Vec<Voice>,
     pub verses: usize,
@@ -242,6 +295,14 @@ impl Staff {
         }
         c
     }
+    /// Index of the bar containing `t`.
+    pub fn bar_at(&self, t: Frac) -> usize {
+        bar_index(&self.bars, t)
+    }
+    /// Written key at `t`.
+    pub fn key_at(&self, t: Frac) -> Key {
+        self.keys.get(self.bar_at(t)).copied().unwrap_or_default()
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -254,21 +315,27 @@ pub struct Part {
     pub staves: std::ops::Range<usize>,
 }
 
+/// A stretch of music between barlines shared by every staff: the unit of
+/// horizontal layout and line breaking.
 #[derive(Clone, Debug)]
 pub struct Measure {
     pub start: Frac,
     pub len: Frac,
+    /// Time signature of the top staff's bar at the start.
     pub time: TimeSig,
+    /// Some staff shows a time signature at the start.
     pub show_time: bool,
-    /// Concert key in effect.
-    pub key: Key,
+    /// Some staff changes key at the start.
     pub key_change: bool,
     pub bar_end: BarType,
     pub repeat_start: bool,
     pub break_after: bool,
+    /// Number of the top staff's bar at the start.
     pub number: i32,
     pub pickup: bool,
     pub volta: Option<String>,
+    /// Every staff's bar starts here and ends with this measure.
+    pub aligned: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -303,17 +370,14 @@ impl Score {
 
 // ── builder ──────────────────────────────────────────────────────────────
 
-#[derive(Default)]
-struct Timeline {
+/// Time and key signature changes for one scope (global or one part).
+#[derive(Clone, Default)]
+struct TimeKeys {
     times: Vec<(Frac, TimeSig)>,
     keys: Vec<(Frac, Key)>,
-    partial: Option<Frac>,
-    marks: Vec<(Frac, Mark)>,
-    breaks: Vec<Frac>,
-    voltas: Vec<(Frac, String)>,
 }
 
-impl Timeline {
+impl TimeKeys {
     fn time_at(&self, t: Frac) -> TimeSig {
         let mut s = self.times[0].1.clone();
         for (tt, sig) in &self.times {
@@ -342,10 +406,10 @@ impl Timeline {
         self.keys.push((t, k));
         self.keys.sort_by(|a, b| a.0.cmp(&b.0));
     }
-    /// Length of the measure starting at `t` (given the pickup).
-    fn measure_len_at(&self, t: Frac) -> Frac {
+    /// Length of the bar starting at `t` (given the pickup).
+    fn bar_len_at(&self, t: Frac, partial: Option<Frac>) -> Frac {
         if t.is_zero() {
-            if let Some(p) = self.partial {
+            if let Some(p) = partial {
                 return p;
             }
         }
@@ -353,21 +417,30 @@ impl Timeline {
     }
 }
 
+/// Score-wide events: pickup, marks, breaks, voltas.
+#[derive(Default)]
+struct Timeline {
+    partial: Option<Frac>,
+    marks: Vec<(Frac, Mark)>,
+    breaks: Vec<Frac>,
+    voltas: Vec<(Frac, String)>,
+}
+
 struct Ctx<'a> {
-    src: &'a str,
+    sources: &'a Sources,
     diags: &'a mut Vec<Diagnostic>,
 }
 
 impl Ctx<'_> {
     fn warn(&mut self, span: Span, msg: impl Into<String>) {
-        self.diags.push(Diagnostic::warning(self.src, span, msg));
+        self.diags.push(Diagnostic::warning(self.sources, span, msg));
     }
     fn error(&mut self, span: Span, msg: impl Into<String>) {
-        self.diags.push(Diagnostic::error(self.src, span, msg));
+        self.diags.push(Diagnostic::error(self.sources, span, msg));
     }
 }
 
-fn dur_value(log: u8, dots: u8) -> Frac {
+pub(crate) fn dur_value(log: u8, dots: u8) -> Frac {
     // log 0 = breve (2), 1 = whole, 2 = half, ...
     let base = Frac::new(2, 1 << log);
     let mut total = base;
@@ -426,6 +499,7 @@ fn resolve_relative(prev: Pitch, step: u8, alter: i8, marks: i8) -> Pitch {
 struct VoiceBuilder<'a, 'b> {
     cx: &'a mut Ctx<'b>,
     tl: &'a mut Timeline,
+    tk: &'a mut TimeKeys,
     time: Frac,
     last: ast::Duration,
     prev: Pitch,
@@ -443,6 +517,8 @@ struct VoiceBuilder<'a, 'b> {
     clefs: Vec<(Frac, ClefKind)>,
     bars: Vec<(Frac, BarType, Span)>,
     ottava: i8,
+    auto_beam: bool,
+    beat_groups: Vec<u32>,
     drum_lines: Option<u8>,
     part_name: String,
 }
@@ -466,16 +542,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
             if i == 0 {
                 self.prev = p;
             }
-            heads.push(Head {
-                pitch: p,
-                written: p,
-                pos: 0,
-                accidental: None,
-                cautionary: spec.cautionary,
-                force: spec.force_accidental,
-                tie: false,
-                head: Notehead::Normal,
-            });
+            heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: spec.cautionary, force: spec.force_accidental, tie: false, head: Notehead::Normal });
         }
         heads
     }
@@ -483,6 +550,8 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
     fn push_event(&mut self, mut ev: Event) {
         ev.stem = self.stem;
         ev.ottava = self.ottava;
+        ev.auto_beam = self.auto_beam;
+        ev.beat_groups = self.beat_groups.clone();
         if let Some(s) = self.pending_symbol.take() {
             ev.chord_symbol = Some(s);
         }
@@ -532,6 +601,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
             Command::TextBelow(t) => ev.texts.push((t, false)),
             Command::Pedal => ev.pedal = Some(true),
             Command::PedalUp => ev.pedal = Some(false),
+            Command::NoBeam => ev.no_beam = true,
             Command::HairpinCresc(ref id) | Command::HairpinDim(ref id) => {
                 let cresc = matches!(cmd, Command::HairpinCresc(_));
                 let id = id.clone();
@@ -593,14 +663,14 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     ev.arts = arts.clone();
                     self.push_event(ev);
                 }
-                Item::Skip { dur, span } => {
+                Item::Skip { dur, count, span } => {
                     let (log, dots, v) = self.duration(*dur);
-                    let ev = Event::new(self.time, v, log, dots, EvKind::Skip, *span);
+                    let ev = Event::new(self.time, v * Frac::int(*count as i64), log, dots, EvKind::Skip, *span);
                     self.push_event(ev);
                 }
                 Item::MeasureRest { count, span } => {
                     for _ in 0..*count {
-                        let len = self.tl.measure_len_at(self.time);
+                        let len = self.tk.bar_len_at(self.time, self.tl.partial);
                         let ev = Event::new(self.time, len, 1, 0, EvKind::MeasureRest, *span);
                         self.push_event(ev);
                     }
@@ -685,10 +755,10 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
         match cmd {
             Command::Key { tonic, mode } => {
                 let k = Key { tonic: Pitch::new(tonic.step, tonic.alter, 4), mode };
-                self.tl.set_key(self.time, k);
+                self.tk.set_key(self.time, k);
             }
-            Command::KeyNone => self.tl.set_key(self.time, Key::open()),
-            Command::Time(spec) => self.tl.set_time(self.time, TimeSig::from_spec(&spec)),
+            Command::KeyNone => self.tk.set_key(self.time, Key::open()),
+            Command::Time(spec) => self.tk.set_time(self.time, TimeSig::from_spec(&spec)),
             Command::Clef(name) => {
                 if let Some(c) = ClefKind::parse(&name) {
                     self.clefs.retain(|(t, _)| *t != self.time);
@@ -703,14 +773,8 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     self.cx.warn(span, "\\partial is only allowed at the beginning");
                 }
             }
-            Command::Rehearsal(s) => {
-                let label = s.unwrap_or_else(|| {
-                    let n = self.tl.marks.iter().filter(|m| matches!(m.1, Mark::Rehearsal(_))).count();
-                    let letters: Vec<char> = ('A'..='Z').filter(|c| *c != 'I').collect();
-                    letters[n % letters.len()].to_string()
-                });
-                self.tl.marks.push((self.time, Mark::Rehearsal(label)));
-            }
+            // Empty label = automatic; numbered once the bars are known.
+            Command::Rehearsal(s) => self.tl.marks.push((self.time, Mark::Rehearsal(s.unwrap_or_default()))),
             Command::Segno => self.tl.marks.push((self.time, Mark::Segno)),
             Command::Coda => self.tl.marks.push((self.time, Mark::Coda)),
             Command::Break => self.tl.breaks.push(self.time),
@@ -719,6 +783,8 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
             Command::StemDown => self.stem = Some(Dir::Down),
             Command::StemAuto => self.stem = None,
             Command::Ottava(n) => self.ottava = n,
+            Command::AutoBeam(on) => self.auto_beam = on,
+            Command::BeamGroups(g) => self.beat_groups = g,
             Command::Transpose(_) => self.cx.warn(span, "`transpose` must appear at the top level"),
             Command::Var(_) => {}
             other => self.attach(other, span),
@@ -726,28 +792,97 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
     }
 }
 
-pub fn build(src: &str, doc: &ast::Document, opts: &Options, diags: &mut Vec<Diagnostic>) -> Score {
-    let mut cx = Ctx { src, diags };
-    let mut tl = Timeline {
-        times: vec![(Frac::ZERO, TimeSig::new(4, 4))],
-        keys: vec![(Frac::ZERO, Key::default())],
-        ..Default::default()
-    };
+fn new_builder<'a, 'b>(cx: &'a mut Ctx<'b>, tl: &'a mut Timeline, tk: &'a mut TimeKeys, reference: Pitch, part_name: String) -> VoiceBuilder<'a, 'b> {
+    VoiceBuilder {
+        cx,
+        tl,
+        tk,
+        time: Frac::ZERO,
+        last: ast::Duration { log: 3, dots: 0 },
+        prev: reference,
+        factor: Frac::int(1),
+        voice: Voice::default(),
+        pending_symbol: None,
+        pending_slurs: vec![],
+        pending_beam: false,
+        pending_graces: vec![],
+        pending_cmds: vec![],
+        open_slurs: vec![],
+        open_hairpins: vec![],
+        stem: None,
+        clefs: vec![],
+        bars: vec![],
+        ottava: 0,
+        auto_beam: true,
+        beat_groups: vec![],
+        drum_lines: None,
+        part_name,
+    }
+}
+
+/// Bars for one part's time/key changes, covering at least up to `end`.
+fn compute_bars(tk: &TimeKeys, partial: Option<Frac>, end: Frac) -> Vec<Bar> {
+    let mut bars: Vec<Bar> = vec![];
+    let mut t = Frac::ZERO;
+    let mut number = if partial.is_some() { 0 } else { 1 };
+    loop {
+        let sig = tk.time_at(t);
+        let mut len = tk.bar_len_at(t, partial);
+        // A time change strictly inside this bar truncates it.
+        if let Some((ct, _)) = tk.times.iter().find(|(ct, _)| *ct > t && *ct < t + len) {
+            len = *ct - t;
+        }
+        let key = tk.key_at(t);
+        let prev = bars.last();
+        bars.push(Bar {
+            start: t,
+            len,
+            show_time: prev.map_or(true, |p| p.time != sig),
+            time: sig,
+            key_change: prev.map_or(false, |p| p.key != key),
+            key,
+            bar_end: BarType::Single,
+            repeat_start: false,
+            number,
+            pickup: t.is_zero() && partial.is_some(),
+        });
+        number += 1;
+        t = t + len;
+        if t >= end || bars.len() > 100_000 {
+            break;
+        }
+    }
+    bars
+}
+
+pub fn build(sources: &Sources, doc: &ast::Document, opts: &Options, style: &Style, diags: &mut Vec<Diagnostic>) -> Score {
+    let mut cx = Ctx { sources, diags };
+    let mut tl = Timeline::default();
+    let mut global_tk = TimeKeys { times: vec![(Frac::ZERO, TimeSig::new(4, 4))], keys: vec![(Frac::ZERO, Key::default())] };
     let mut concert = false;
 
     // Top-level directives.
     for item in &doc.globals {
         if let Item::Cmd { cmd, span } = item {
             match cmd {
-                Command::Key { tonic, mode } => tl.set_key(Frac::ZERO, Key { tonic: Pitch::new(tonic.step, tonic.alter, 4), mode: *mode }),
-                Command::KeyNone => tl.set_key(Frac::ZERO, Key::open()),
-                Command::Time(spec) => tl.set_time(Frac::ZERO, TimeSig::from_spec(spec)),
+                Command::Key { tonic, mode } => global_tk.set_key(Frac::ZERO, Key { tonic: Pitch::new(tonic.step, tonic.alter, 4), mode: *mode }),
+                Command::KeyNone => global_tk.set_key(Frac::ZERO, Key::open()),
+                Command::Time(spec) => global_tk.set_time(Frac::ZERO, TimeSig::from_spec(spec)),
                 Command::Tempo(t) => tl.marks.push((Frac::ZERO, Mark::Tempo(t.clone()))),
                 Command::Partial(d) => tl.partial = Some(dur_value(d.log, d.dots)),
                 Command::Transpose(w) => concert = w == "concert",
                 Command::Clef(_) => cx.warn(*span, "a top-level clef has no effect; put \\clef inside a part"),
                 _ => {}
             }
+        }
+    }
+    // The `global { … }` timeline: structural commands for every part.
+    if !doc.global_music.is_empty() {
+        let mut vb = new_builder(&mut cx, &mut tl, &mut global_tk, Pitch::new(6, 0, 4), "global".into());
+        vb.run(&doc.global_music);
+        if vb.voice.events.iter().any(|e| e.kind == EvKind::Note) {
+            let span = vb.voice.events.iter().find(|e| e.kind == EvKind::Note).unwrap().span;
+            vb.cx.warn(span, "notes in `global { … }` are ignored; use spacers like `s1*8` to move through time");
         }
     }
     if let Some(t) = &opts.transpose {
@@ -758,6 +893,7 @@ pub fn build(src: &str, doc: &ast::Document, opts: &Options, diags: &mut Vec<Dia
     let mut parts = Vec::new();
     let mut staves: Vec<Staff> = Vec::new();
     let mut transpositions: Vec<Interval> = Vec::new();
+    let mut part_tks: Vec<TimeKeys> = Vec::new();
     let mut staff_bars: Vec<(usize, Vec<(Frac, BarType, Span)>)> = Vec::new();
 
     for (pi, pdef) in doc.parts.iter().enumerate() {
@@ -776,6 +912,7 @@ pub fn build(src: &str, doc: &ast::Document, opts: &Options, diags: &mut Vec<Dia
         let short = pdef.short_name.clone().unwrap_or_else(|| if known { inst.short.to_string() } else { name.clone() });
         let part_index = parts.len();
         let first_staff = staves.len();
+        let mut tk = global_tk.clone();
 
         let transposition = if concert {
             // Concert scores keep octave-transposing instruments at their written octave.
@@ -796,30 +933,10 @@ pub fn build(src: &str, doc: &ast::Document, opts: &Options, diags: &mut Vec<Dia
             let mut voices = Vec::new();
             let mut clefs = vec![(Frac::ZERO, clef)];
             let mut bars = Vec::new();
-            let nvoices = sdef.voices.len();
-            for (vi, items) in sdef.voices.iter().enumerate() {
-                let mut vb = VoiceBuilder {
-                    cx: &mut cx,
-                    tl: &mut tl,
-                    time: Frac::ZERO,
-                    last: ast::Duration { log: 3, dots: 0 },
-                    prev: reference,
-                    factor: Frac::int(1),
-                    voice: Voice::default(),
-                    pending_symbol: None,
-                    pending_slurs: vec![],
-                    pending_beam: false,
-                    pending_graces: vec![],
-                    pending_cmds: vec![],
-                    open_slurs: vec![],
-                    open_hairpins: vec![],
-                    stem: if nvoices > 1 { Some(if vi % 2 == 0 { Dir::Up } else { Dir::Down }) } else { None },
-                    clefs: clefs.clone(),
-                    bars: vec![],
-                    ottava: 0,
-                    drum_lines: if inst.percussion { Some(inst.staff_lines) } else { None },
-                    part_name: name.clone(),
-                };
+            for items in sdef.voices.iter() {
+                let mut vb = new_builder(&mut cx, &mut tl, &mut tk, reference, name.clone());
+                vb.clefs = clefs.clone();
+                vb.drum_lines = if inst.percussion { Some(inst.staff_lines) } else { None };
                 vb.run(items);
                 for (_, start, cresc) in std::mem::take(&mut vb.open_hairpins) {
                     let end = vb.voice.events.len().saturating_sub(1);
@@ -841,12 +958,12 @@ pub fn build(src: &str, doc: &ast::Document, opts: &Options, diags: &mut Vec<Dia
                 lines: inst.staff_lines,
                 percussion: inst.percussion,
                 clefs,
+                bars: vec![],
                 keys: vec![],
                 voices,
                 verses: sdef.lyrics.len(),
             });
             let staff = staves.last_mut().unwrap();
-            // Lyrics.
             for (verse, syls) in sdef.lyrics.iter().enumerate() {
                 if let Some(v0) = staff.voices.get_mut(0) {
                     assign_lyrics(v0, verse, sdef.lyrics.len(), syls);
@@ -858,18 +975,12 @@ pub fn build(src: &str, doc: &ast::Document, opts: &Options, diags: &mut Vec<Dia
             cx.warn(pdef.span, format!("part `{}` has no music", name));
             continue;
         }
-        parts.push(Part {
-            name,
-            short,
-            instrument: inst,
-            family: inst.family,
-            grouping: inst.grouping,
-            staves: first_staff..staves.len(),
-        });
+        parts.push(Part { name, short, instrument: inst, family: inst.family, grouping: inst.grouping, staves: first_staff..staves.len() });
         transpositions.push(transposition);
+        part_tks.push(tk);
     }
 
-    // ── measures ──
+    // ── bars per part ──
     let mut end = Frac::ZERO;
     for st in &staves {
         for v in &st.voices {
@@ -878,131 +989,123 @@ pub fn build(src: &str, doc: &ast::Document, opts: &Options, diags: &mut Vec<Dia
             }
         }
     }
-    let mut measures: Vec<Measure> = Vec::new();
-    let mut t = Frac::ZERO;
-    let mut number = if tl.partial.is_some() { 0 } else { 1 };
-    loop {
-        let sig = tl.time_at(t);
-        let mut len = tl.measure_len_at(t);
-        // A time change strictly inside this measure truncates it.
-        if let Some((ct, _)) = tl.times.iter().find(|(ct, _)| *ct > t && *ct < t + len) {
-            len = *ct - t;
-        }
-        let key = tl.key_at(t);
-        let prev = measures.last();
-        let show_time = prev.map_or(true, |p| p.time != sig);
-        let key_change = prev.map_or(false, |p| p.key != key);
-        measures.push(Measure {
-            start: t,
-            len,
-            time: sig,
-            show_time,
-            key,
-            key_change,
-            bar_end: BarType::Single,
-            repeat_start: false,
-            break_after: false,
-            number,
-            pickup: t.is_zero() && tl.partial.is_some(),
-            volta: None,
-        });
-        number += 1;
-        t = t + len;
-        if t >= end {
-            break;
-        }
-        if measures.len() > 100_000 {
-            break;
-        }
+    let part_bars: Vec<Vec<Bar>> = if parts.is_empty() {
+        vec![]
+    } else {
+        part_tks.iter().map(|tk| compute_bars(tk, tl.partial, end)).collect()
+    };
+    for st in &mut staves {
+        st.bars = part_bars[st.part].clone();
     }
-    let last = measures.len() - 1;
-    measures[last].bar_end = BarType::Final;
 
-    // Bar lines and bar checks.
+    // Barlines and bar checks, per staff (shared with the staff's part).
     for (si, bars) in &staff_bars {
+        let part = staves[*si].part;
         for (bt, kind, span) in bars {
-            let mi = measures.iter().position(|m| m.start == *bt);
-            let me = measures.iter().position(|m| m.start + m.len == *bt);
+            let pb = &staves[*si].bars;
+            let mi = pb.iter().position(|m| m.start == *bt);
+            let me = pb.iter().position(|m| m.end() == *bt);
             if mi.is_none() && me.is_none() && *bt > Frac::ZERO {
-                cx.warn(*span, format!("bar check failed: `|` falls inside measure {} (staff {})", measures[measures_at(&measures, *bt)].number, si + 1));
+                let n = pb[bar_index(pb, *bt)].number;
+                cx.warn(*span, format!("bar check failed: `|` falls inside bar {n} ({})", parts[part].name));
                 continue;
             }
-            match kind {
-                BarType::RepeatStart => {
-                    if let Some(i) = mi {
-                        measures[i].repeat_start = true;
+            for st in staves.iter_mut().filter(|s| s.part == part) {
+                match kind {
+                    BarType::RepeatStart => {
+                        if let Some(i) = mi {
+                            st.bars[i].repeat_start = true;
+                        }
                     }
-                }
-                BarType::RepeatBoth => {
-                    if let Some(i) = mi {
-                        measures[i].repeat_start = true;
+                    BarType::RepeatBoth => {
+                        if let Some(i) = mi {
+                            st.bars[i].repeat_start = true;
+                        }
+                        if let Some(i) = me {
+                            st.bars[i].bar_end = BarType::RepeatEnd;
+                        }
                     }
-                    if let Some(i) = me {
-                        measures[i].bar_end = BarType::RepeatEnd;
-                    }
-                }
-                BarType::Single => {}
-                k => {
-                    if let Some(i) = me {
-                        measures[i].bar_end = *k;
+                    BarType::Single => {}
+                    k => {
+                        if let Some(i) = me {
+                            st.bars[i].bar_end = *k;
+                        }
                     }
                 }
             }
         }
     }
-    for b in &tl.breaks {
-        if let Some(i) = measures.iter().position(|m| m.start + m.len == *b) {
-            measures[i].break_after = true;
-        } else {
-            let i = measures_at(&measures, *b);
-            if i > 0 {
-                measures[i - 1].break_after = true;
-            }
+    for st in &mut staves {
+        let last = st.bars.len() - 1;
+        if st.bars[last].bar_end == BarType::Single {
+            st.bars[last].bar_end = BarType::Final;
         }
     }
-    for (vt, label) in &tl.voltas {
-        let i = measures_at(&measures, *vt);
-        measures[i].volta = Some(label.clone());
+
+    // ── score measures: stretches between barlines common to all parts ──
+    // Barline kinds were written to the staves; read the parts' bars back from them.
+    let part_bars: Vec<Vec<Bar>> = (0..part_bars.len())
+        .map(|pi| staves.iter().find(|s| s.part == pi).map(|s| s.bars.clone()).unwrap_or_else(|| part_bars[pi].clone()))
+        .collect();
+    let measures = common_measures(&staves, &part_bars, end, &tl);
+
+    // Rehearsal marks without a label are numbered in order.
+    let mut marks = std::mem::take(&mut tl.marks);
+    marks.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut n_auto = 0;
+    for (t, m) in &mut marks {
+        if let Mark::Rehearsal(label) = m {
+            if label.is_empty() {
+                *label = match style.marks.rehearsal_sequence.as_str() {
+                    "numbers" => (n_auto + 1).to_string(),
+                    "bar-numbers" | "measures" => measures[measure_index(&measures, *t)].number.to_string(),
+                    _ => {
+                        let letters: Vec<char> = ('A'..='Z').filter(|c| *c != 'I' || !style.marks.rehearsal_skip_i).collect();
+                        let k = n_auto % letters.len();
+                        let rep = n_auto / letters.len() + 1;
+                        letters[k].to_string().repeat(rep)
+                    }
+                };
+                n_auto += 1;
+            }
+        }
     }
 
     // ── per staff post-processing ──
-    for (si, staff) in staves.iter_mut().enumerate() {
+    for staff in staves.iter_mut() {
         let part = &parts[staff.part];
         let trans = transpositions[staff.part];
-        // Split events across barlines.
         for v in &mut staff.voices {
-            split_at_barlines(v, &measures);
+            split_at_barlines(v, &staff.bars);
         }
-        // Written keys per measure.
-        staff.keys = measures
+        // Written keys per bar.
+        staff.keys = staff
+            .bars
             .iter()
-            .map(|m| {
+            .map(|b| {
                 if staff.percussion || !part.instrument.key_signature {
                     Key::open()
-                } else if m.key.mode == Mode::None {
-                    m.key
+                } else if b.key.mode == Mode::None {
+                    b.key
                 } else {
-                    m.key.transpose(trans.neg())
+                    b.key.transpose(trans.neg())
                 }
             })
             .collect();
-        // Written pitches and staff positions.
         let clefs = staff.clefs.clone();
-        let clef_at = |t: Frac| {
-            let mut c = clefs[0].1;
-            for (ct, k) in &clefs {
-                if *ct <= t {
-                    c = *k;
-                }
-            }
-            c
-        };
+        let bars = staff.bars.clone();
         for v in &mut staff.voices {
             for e in &mut v.events {
-                e.measure = measures_at(&measures, e.time);
-                let clef = clef_at(e.time);
+                e.measure = measure_index(&measures, e.time);
+                e.bar = bar_index(&bars, e.time);
                 if staff.percussion {
                     continue;
+                }
+                let mut clef = clefs[0].1;
+                for (ct, k) in &clefs {
+                    if *ct <= e.time {
+                        clef = *k;
+                    }
                 }
                 let ott = e.ottava;
                 for h in e.heads.iter_mut().chain(e.graces.iter_mut().flat_map(|g| g.heads.iter_mut())) {
@@ -1017,9 +1120,8 @@ pub fn build(src: &str, doc: &ast::Document, opts: &Options, diags: &mut Vec<Dia
             }
         }
         if !staff.percussion {
-            compute_accidentals(staff, &measures);
+            compute_accidentals(staff);
         }
-        let _ = si;
     }
 
     // Range warnings (sounding pitch).
@@ -1042,17 +1144,105 @@ pub fn build(src: &str, doc: &ast::Document, opts: &Options, diags: &mut Vec<Dia
         }
     }
 
-    Score { header: doc.header.clone(), parts, staves, measures, marks: tl.marks, concert }
+    let mut score = Score { header: doc.header.clone(), parts, staves, measures, marks, concert };
+    if style.condense.enabled {
+        crate::condense::condense(&mut score, style);
+    }
+    score
 }
 
-fn measures_at(measures: &[Measure], t: Frac) -> usize {
+/// Score measures from the parts' bars: one per bar when every part shares its
+/// barlines, otherwise one per stretch between barlines common to all parts.
+fn common_measures(staves: &[Staff], part_bars: &[Vec<Bar>], end: Frac, tl: &Timeline) -> Vec<Measure> {
+    if part_bars.is_empty() {
+        return vec![Measure {
+            start: Frac::ZERO,
+            len: Frac::int(1),
+            time: TimeSig::new(4, 4),
+            show_time: true,
+            key_change: false,
+            bar_end: BarType::Final,
+            repeat_start: false,
+            break_after: false,
+            number: 1,
+            pickup: false,
+            volta: None,
+            aligned: true,
+        }];
+    }
+    // Barline times present in every part.
+    let mut common: Vec<Frac> = part_bars[0].iter().map(|b| b.start).collect();
+    for pb in &part_bars[1..] {
+        common.retain(|t| pb.iter().any(|b| b.start == *t));
+    }
+    let last_end = part_bars.iter().map(|pb| pb.last().unwrap().end()).max().unwrap_or(end);
+    let top = &part_bars[staves.first().map_or(0, |s| s.part)];
+    let mut measures: Vec<Measure> = vec![];
+    for (i, &t) in common.iter().enumerate() {
+        let next = common.get(i + 1).copied().unwrap_or(last_end);
+        let tb = &top[bar_index(top, t)];
+        let starts: Vec<&Bar> = part_bars.iter().map(|pb| &pb[bar_index(pb, t)]).collect();
+        let aligned = part_bars.iter().all(|pb| {
+            let b = &pb[bar_index(pb, t)];
+            b.start == t && b.end() == next
+        });
+        // The barline at the end: the strongest kind any part writes there.
+        let mut bar_end = BarType::Single;
+        for pb in part_bars {
+            if let Some(b) = pb.iter().find(|b| b.end() == next) {
+                if b.bar_end != BarType::Single && bar_end == BarType::Single {
+                    bar_end = b.bar_end;
+                }
+            }
+        }
+        measures.push(Measure {
+            start: t,
+            len: next - t,
+            time: tb.time.clone(),
+            show_time: starts.iter().any(|b| b.show_time),
+            key_change: starts.iter().any(|b| b.key_change),
+            bar_end,
+            repeat_start: starts.iter().any(|b| b.repeat_start),
+            break_after: false,
+            number: tb.number,
+            pickup: tb.pickup,
+            volta: None,
+            aligned,
+        });
+    }
+    // Repeat starts and ends must be shared by all parts at aligned barlines.
+    for b in &tl.breaks {
+        if let Some(i) = measures.iter().position(|m| m.start + m.len == *b) {
+            measures[i].break_after = true;
+        } else {
+            let i = measure_index(&measures, *b);
+            if i > 0 {
+                measures[i - 1].break_after = true;
+            }
+        }
+    }
+    for (vt, label) in &tl.voltas {
+        let i = measure_index(&measures, *vt);
+        measures[i].volta = Some(label.clone());
+    }
+    measures
+}
+
+pub fn measure_index(measures: &[Measure], t: Frac) -> usize {
     match measures.binary_search_by(|m| m.start.cmp(&t)) {
         Ok(i) => i,
         Err(i) => i.saturating_sub(1),
     }
 }
 
-fn title_case(s: &str) -> String {
+pub fn bar_index(bars: &[Bar], t: Frac) -> usize {
+    match bars.binary_search_by(|m| m.start.cmp(&t)) {
+        Ok(i) => i,
+        Err(i) => i.saturating_sub(1),
+    }
+}
+
+pub(crate) fn title_case(s: &str) -> String {
     s.split(['-', '_'])
         .map(|w| {
             let mut c = w.chars();
@@ -1066,16 +1256,16 @@ fn title_case(s: &str) -> String {
 }
 
 /// Split notes and rests that cross barlines into tied pieces.
-fn split_at_barlines(v: &mut Voice, measures: &[Measure]) {
+fn split_at_barlines(v: &mut Voice, bars: &[Bar]) {
     let old = std::mem::take(&mut v.events);
     let mut first_of = Vec::with_capacity(old.len());
     let mut last_of = Vec::with_capacity(old.len());
     let mut out: Vec<Event> = Vec::with_capacity(old.len());
     for e in old {
         first_of.push(out.len());
-        let mi = measures_at(measures, e.time);
-        let m_end = measures[mi].start + measures[mi].len;
-        if e.end() <= m_end || e.tuplet.is_some() || e.kind == EvKind::MeasureRest || e.dur.is_zero() {
+        let bi = bar_index(bars, e.time);
+        let b_end = bars[bi].end();
+        if e.end() <= b_end || e.tuplet.is_some() || e.kind == EvKind::MeasureRest || e.dur.is_zero() {
             out.push(e);
             last_of.push(out.len() - 1);
             continue;
@@ -1085,10 +1275,9 @@ fn split_at_barlines(v: &mut Voice, measures: &[Measure]) {
         let mut first = true;
         let end = e.end();
         while t < end {
-            let mi = measures_at(measures, t);
-            let m_end = measures[mi].start + measures[mi].len;
-            let seg_end = end.min(m_end);
-            let pieces = decompose(seg_end - t);
+            let bi = bar_index(bars, t);
+            let seg_end = end.min(bars[bi].end());
+            let pieces = if e.kind == EvKind::Skip { vec![(e.log, e.dots, seg_end - t)] } else { decompose(seg_end - t) };
             for (log, dots, val) in pieces {
                 let mut piece = e.clone();
                 piece.time = t;
@@ -1100,6 +1289,7 @@ fn split_at_barlines(v: &mut Voice, measures: &[Measure]) {
                     piece.chord_symbol = None;
                     piece.dynamics.clear();
                     piece.texts.clear();
+                    piece.labels.clear();
                     piece.graces.clear();
                     piece.arts.retain(|a| matches!(a, Articulation::Fermata));
                     piece.lyrics.iter_mut().for_each(|l| *l = None);
@@ -1134,10 +1324,17 @@ fn split_at_barlines(v: &mut Voice, measures: &[Measure]) {
         t.first = first_of[t.first];
         t.last = last_of[t.last];
     }
+    for e in &mut out {
+        for l in e.lyrics.iter_mut().flatten() {
+            if let Some(u) = l.extend_until {
+                l.extend_until = Some(last_of[u]);
+            }
+        }
+    }
     v.events = out;
 }
 
-fn compute_accidentals(staff: &mut Staff, measures: &[Measure]) {
+fn compute_accidentals(staff: &mut Staff) {
     // Gather (time, voice, event) in time order across voices.
     let mut order: Vec<(Frac, usize, usize)> = vec![];
     for (vi, v) in staff.voices.iter().enumerate() {
@@ -1147,19 +1344,19 @@ fn compute_accidentals(staff: &mut Staff, measures: &[Measure]) {
     }
     order.sort();
     let mut state: HashMap<i32, i8> = HashMap::new();
-    let mut cur_measure = usize::MAX;
+    let mut cur_bar = usize::MAX;
     for (_, vi, ei) in order {
-        let mi = staff.voices[vi].events[ei].measure;
-        if mi != cur_measure {
+        let bi = staff.voices[vi].events[ei].bar;
+        if bi != cur_bar {
             state.clear();
-            cur_measure = mi;
+            cur_bar = bi;
         }
-        let key = staff.keys[mi];
+        let key = staff.keys[bi];
         let e = &mut staff.voices[vi].events[ei];
         let tie_in = e.tie_in;
         for g in &mut e.graces {
             for h in &mut g.heads {
-                apply_acc(h, &mut state, key, false);
+                apply_acc(h, &mut state, key);
             }
         }
         // Within a chord, each distinct pitch is checked against the state before the chord.
@@ -1187,13 +1384,12 @@ fn compute_accidentals(staff: &mut Staff, measures: &[Measure]) {
             }
         }
     }
-    let _ = measures;
 }
 
-fn apply_acc(h: &mut Head, state: &mut HashMap<i32, i8>, key: Key, tie_in: bool) {
+fn apply_acc(h: &mut Head, state: &mut HashMap<i32, i8>, key: Key) {
     let d = h.written.diatonic();
     let expected = *state.get(&d).unwrap_or(&key.alter_for(h.written.step));
-    if !tie_in && (h.written.alter != expected || h.force || h.cautionary) {
+    if h.written.alter != expected || h.force || h.cautionary {
         h.accidental = Some(h.written.alter);
     }
     state.insert(d, h.written.alter);
@@ -1254,8 +1450,8 @@ mod tests {
     use super::*;
 
     fn build_src(src: &str) -> (Score, Vec<Diagnostic>) {
-        let (doc, mut diags) = crate::parser::parse(src);
-        let s = build(src, &doc, &Options::default(), &mut diags);
+        let (doc, mut diags, sources) = crate::parser::parse(src);
+        let s = build(&sources, &doc, &Options::default(), &Style::default(), &mut diags);
         (s, diags)
     }
 
@@ -1325,5 +1521,44 @@ mod tests {
     fn lyrics_ignore_bar_checks() {
         let (s, _) = build_src("part soprano { c4 d e f | g1 | lyrics { a b c d | e } }");
         assert_eq!(s.staves[0].voices[0].events[4].lyrics[0].as_ref().unwrap().text, "e");
+    }
+
+    #[test]
+    fn time_in_part_is_local() {
+        // Same bar length, different meters: barlines align.
+        let (s, d) = build_src("time 3/4\npart flute { c4 d e | f g a }\npart violin { \\time 6/8 c8 d e f g a | b c d e f g }");
+        assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
+        assert_eq!(s.measures.len(), 2);
+        assert!(s.measures.iter().all(|m| m.aligned));
+        assert_eq!(s.staves[1].bars[0].time, TimeSig::new(6, 8));
+        assert_eq!(s.staves[0].bars[0].time, TimeSig::new(3, 4));
+    }
+
+    #[test]
+    fn polymeter_measures_span_common_barlines() {
+        // 3/4 against 4/4: barlines coincide every 3 bars of 4/4 (12 beats).
+        let (s, d) = build_src("part flute { \\time 3/4 c4 d e | f g a | b c d | e f g | }\npart violin { c4 d e f | g a b c | d e f g | }");
+        assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
+        assert_eq!(s.measures.len(), 1);
+        assert!(!s.measures[0].aligned);
+        assert_eq!(s.staves[0].bars.len(), 4);
+        assert_eq!(s.staves[1].bars.len(), 3);
+    }
+
+    #[test]
+    fn global_block_and_skip_multiplier() {
+        let (s, d) = build_src("global { s1*2 \\time 3/4 \\mark }\npart flute { c1 | d | e2. | }");
+        assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
+        assert_eq!(s.measures[2].time, TimeSig::new(3, 4));
+        assert!(matches!(&s.marks[0].1, Mark::Rehearsal(l) if l == "A"));
+    }
+
+    #[test]
+    fn barline_kinds_reach_score_measures() {
+        let (s, d) = build_src("time 3/4\npart piano { staff { c4 d e | f2. :| } staff { c2. | c2. | } }\npart flute { c2. | d2. }");
+        assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
+        assert_eq!(s.measures[1].bar_end, BarType::RepeatEnd);
+        let (s, _) = build_src("part flute { c1 | d1 }");
+        assert_eq!(s.measures[1].bar_end, BarType::Final);
     }
 }

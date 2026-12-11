@@ -20,10 +20,24 @@ const PKG_LIB: &str = include_str!("../../../typst/rastrum/lib.typ");
 const PKG_TOML: &str = include_str!("../../../typst/rastrum/typst.toml");
 const PKG_WASM: &[u8] = include_bytes!("../../../typst/rastrum/rastrum.wasm");
 
+/// Noto Serif, Rastrum's default text font, embedded so scores look the same everywhere.
+const NOTO_SERIF: [&[u8]; 4] = [
+    include_bytes!("../../../assets/fonts/noto-serif/NotoSerif-Regular.ttf"),
+    include_bytes!("../../../assets/fonts/noto-serif/NotoSerif-Italic.ttf"),
+    include_bytes!("../../../assets/fonts/noto-serif/NotoSerif-Bold.ttf"),
+    include_bytes!("../../../assets/fonts/noto-serif/NotoSerif-BoldItalic.ttf"),
+];
+
 fn fonts() -> &'static FontStore {
     static FONTS: OnceLock<FontStore> = OnceLock::new();
     FONTS.get_or_init(|| {
         let mut store = FontStore::new();
+        for data in NOTO_SERIF {
+            store.extend(Font::iter(Bytes::new(data)).map(|f| {
+                let info = f.info().clone();
+                (f, info)
+            }));
+        }
         store.extend(typst_kit::fonts::embedded());
         store.extend(typst_kit::fonts::system());
         store

@@ -1,0 +1,12 @@
+// A score split over several files: each part lives in parts/, lyrics in
+// lyrics/, and the house style in house.style. Paths are relative to this file.
+title "Evening Song"
+composer "Rastrum example"
+key g major
+time 3/4
+tempo "Gently" (4=80)
+
+style { include "house.style" }
+
+include "parts/soprano.ras"
+include "parts/piano.ras"

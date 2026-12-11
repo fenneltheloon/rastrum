@@ -14,7 +14,19 @@ pub struct Document {
     pub header: Vec<(String, String)>,
     /// Top-level directives applying to every part (`key`, `time`, `tempo`, …).
     pub globals: Vec<Item>,
+    /// The `global { … }` block: a timeline of spacers and structural commands
+    /// (time, key, marks, breaks) that applies to every part.
+    pub global_music: Vec<Item>,
+    /// Settings from `style { … }` blocks, as dotted keys (`beams.thickness`).
+    pub style: Vec<StyleEntry>,
     pub parts: Vec<PartDef>,
+}
+
+#[derive(Clone, Debug)]
+pub struct StyleEntry {
+    pub key: String,
+    pub value: serde_json::Value,
+    pub span: Span,
 }
 
 #[derive(Clone, Debug)]
@@ -141,6 +153,8 @@ pub struct TempoSpec {
     pub text: Option<String>,
     pub beat: Option<Duration>,
     pub bpm: Option<String>,
+    /// Written as `(4=120)`: print the metronome mark in parentheses.
+    pub paren: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -170,9 +184,16 @@ pub enum Command {
     StemAuto,
     Volta(String),
     Transpose(String),
-    /// User-defined variable reference (`\motif`).
+    /// Unknown `\name` (reported as an error by the parser).
     Var(String),
     Ottava(i8),
+    /// `\nobeam`: keep the preceding note out of automatic beams.
+    NoBeam,
+    /// `\autobeam on|off`: switch automatic beaming for this voice.
+    AutoBeam(bool),
+    /// `\beamgroups 3+3+2`: beat grouping for automatic beams, in units of the
+    /// time signature's denominator (empty = back to the meter's default).
+    BeamGroups(Vec<u32>),
 }
 
 #[derive(Clone, Debug)]
@@ -194,8 +215,8 @@ pub enum Item {
         arts: Vec<Articulation>,
         span: Span,
     },
-    /// Spacer: takes time but draws nothing.
-    Skip { dur: Option<Duration>, span: Span },
+    /// Spacer: takes time but draws nothing. `s1*8` repeats it `count` times.
+    Skip { dur: Option<Duration>, count: u32, span: Span },
     /// Full-measure rest(s): `R` or `R*4`.
     MeasureRest { count: u32, span: Span },
     Bar { kind: BarType, span: Span },

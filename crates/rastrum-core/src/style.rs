@@ -1,0 +1,550 @@
+//! Engraving style: every layout, notation and engraving setting in one tree.
+//!
+//! Settings come from (lowest to highest priority) the built-in defaults, the
+//! score's `style { … }` blocks, and the host's overrides (Typst `style:`
+//! argument, `rastrum --set key=value`). Keys are dotted and kebab-case:
+//! `beams.thickness`, `bar-numbers.show`, `page.size`.
+//!
+//! Every group is declared with [`style_group!`], which also records each
+//! setting's type, default and description. The documentation's style
+//! reference is generated from that table, so it never goes out of date.
+//!
+//! Lengths are in staff spaces unless the description says otherwise.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+/// Documentation for one setting.
+#[derive(Clone, Debug, Serialize)]
+pub struct SettingDoc {
+    pub key: String,
+    pub ty: &'static str,
+    pub default: Value,
+    pub doc: &'static str,
+}
+
+/// Documentation for one group of settings.
+#[derive(Clone, Debug, Serialize)]
+pub struct GroupDoc {
+    pub key: &'static str,
+    pub title: &'static str,
+    pub doc: &'static str,
+    pub settings: Vec<SettingDoc>,
+}
+
+fn kebab(s: &str) -> String {
+    s.replace('_', "-")
+}
+
+macro_rules! style_group {
+    ($name:ident, $key:literal, $title:literal, $doc:literal { $( $field:ident : $ty:ty = $default:expr ; $fdoc:literal )* }) => {
+        #[doc = $doc]
+        #[derive(Clone, Debug, Serialize, Deserialize)]
+        #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
+        pub struct $name { $( #[doc = $fdoc] pub $field: $ty, )* }
+        impl Default for $name {
+            fn default() -> Self { $name { $( $field: $default, )* } }
+        }
+        impl $name {
+            pub fn group_doc() -> GroupDoc {
+                let d = Self::default();
+                GroupDoc {
+                    key: $key,
+                    title: $title,
+                    doc: $doc,
+                    settings: vec![ $( SettingDoc {
+                        key: format!("{}.{}", $key, kebab(stringify!($field))),
+                        ty: stringify!($ty),
+                        default: serde_json::to_value(&d.$field).unwrap_or(Value::Null),
+                        doc: $fdoc,
+                    }, )* ],
+                }
+            }
+        }
+    };
+}
+
+fn s(v: &str) -> String {
+    v.to_string()
+}
+
+style_group!(PageStyle, "page", "Page", "Paper, margins and the size of the music on the page. Used by the CLI and by `score-document`; the engraver itself only needs the resulting line width." {
+    size: String = s("a4"); "Paper size: a named size (`a4`, `a5`, `a3`, `us-letter`/`letter`, `us-legal`/`legal`, `us-tabloid`/`tabloid`, `iso-b4`/`b4`, `jis-b5`, `concert` (9×12 in), `part` (9.5×12.5 in), … — see the paper size reference), `auto` (the page shrinks to fit the music, for snippets), or a custom size such as `210mm x 297mm`, `9in x 12in` or `180mm x auto`."
+    orientation: String = s("portrait"); "`portrait` or `landscape`."
+    width: String = s(""); "Overrides the paper width: a length (`180mm`, `7in`, `500pt`) or `auto` to fit the widest system (systems then break only at `\\break`)."
+    height: String = s(""); "Overrides the paper height: a length or `auto` to fit all systems on one page."
+    margin_top: String = s("15mm"); "Top margin (a length)."
+    margin_bottom: String = s("18mm"); "Bottom margin."
+    margin_left: String = s("15mm"); "Left margin."
+    margin_right: String = s("15mm"); "Right margin."
+    staff_space: String = s("auto"); "Distance between two staff lines (the rastral size). `auto` picks a size from the number of staves: 1.75mm for up to 4 staves, 1.5mm for up to 8, 1.25mm for up to 14, else 1.1mm. A 5-line staff is 4 spaces tall."
+    system_gap: f64 = 4.0; "Extra vertical space between systems."
+    page_numbers: bool = true; "Print page numbers (from page 2)."
+    title_block: bool = true; "Typeset the title, subtitle, composer and other header fields above the first system."
+    auto_width: String = s("170mm"); "Width used when `page.width` (or `page.size`) is `auto` and the music has no explicit line breaks that make it narrower. Use `none` for a single unbroken system."
+});
+
+style_group!(TextStyle, "text", "Text", "Fonts and sizes for every kind of text. Sizes are in staff spaces (1 staff space at the default 1.75mm rastral size ≈ 5pt)." {
+    font: String = s("Noto Serif"); "Font family for all score text (titles, lyrics, expressions, names, tempo marks). Falls back to Libertinus Serif when missing."
+    lyric_font: String = s(""); "Font for lyrics; empty = `text.font`."
+    chord_font: String = s(""); "Font for chord symbols; empty = `text.font`."
+    title_size: f64 = 22.0; "Title size in points."
+    subtitle_size: f64 = 14.0; "Subtitle size in points."
+    header_size: f64 = 11.0; "Composer, lyricist, arranger and opus size in points."
+    lyric_size: f64 = 2.1; "Lyrics."
+    chord_size: f64 = 2.4; "Chord symbols."
+    expression_size: f64 = 2.0; "Text above/below notes (`\\text`, `\\textbelow`) and ottava labels."
+    tempo_size: f64 = 2.3; "Tempo marks."
+    name_size: f64 = 2.1; "Instrument names at the start of systems."
+    rehearsal_size: f64 = 2.4; "Rehearsal marks."
+    volta_size: f64 = 1.8; "Volta (ending) labels."
+    label_size: f64 = 1.9; "Player labels in condensed staves (`1.`, `2.`, `a2`)."
+});
+
+style_group!(StaffStyle, "staves", "Staves", "Staff lines, vertical spacing and which staves are shown." {
+    line_thickness: f64 = 0.11; "Thickness of staff lines."
+    gap: f64 = 6.5; "Minimum distance between the outer lines of staves of different parts."
+    gap_within_part: f64 = 5.0; "Minimum distance between staves of the same instrument (piano, harp, organ)."
+    clearance: f64 = 1.0; "Minimum clearance between the notation of neighbouring staves."
+    ledger_line_thickness: f64 = 0.16; "Ledger line thickness."
+    ledger_line_extension: f64 = 0.4; "How far ledger lines extend beyond the notehead on each side."
+    hide_empty: bool = false; "Hide staves that only contain rests in a system (also turned on by `condense.enabled`)."
+    hide_empty_first_system: bool = false; "Also hide empty staves on the first system (normally all instruments are shown there)."
+});
+
+style_group!(NoteStyle, "notes", "Notes", "Noteheads, stems, dots, accidentals and voices." {
+    notehead_scale: f64 = 1.08; "Size of noteheads relative to the font's design size (1.0 = exactly one staff space tall)."
+    stem_thickness: f64 = 0.12; "Stem thickness."
+    stem_length: f64 = 3.5; "Normal stem length, measured from the notehead centre."
+    dot_scale: f64 = 1.2; "Size of augmentation dots."
+    dot_gap: f64 = 0.35; "Space between a notehead and its first dot."
+    accidental_scale: f64 = 1.0; "Size of accidentals."
+    accidental_gap: f64 = 0.22; "Space between an accidental and its notehead."
+    grace_scale: f64 = 0.62; "Size of grace notes relative to normal notes."
+    voice_offset: bool = true; "Offset noteheads of different voices horizontally when they would collide (seconds, crossing voices, unisons of different note values)."
+    rest_avoidance: bool = true; "Move rests of one voice vertically out of the way of another voice's notes."
+});
+
+style_group!(BeamStyle, "beams", "Beams", "Automatic and manual beaming, and beam geometry." {
+    auto: bool = true; "Beam notes automatically by beat. Use `\\autobeam off`, `[ ]` and `\\nobeam` to control individual passages."
+    thickness: f64 = 0.5; "Beam thickness."
+    spacing: f64 = 0.25; "Gap between stacked beams (16ths, 32nds)."
+    max_slope: f64 = 1.0; "Largest vertical rise of a beam over its whole length."
+    min_stem: f64 = 3.0; "Shortest stem allowed under a beam."
+    join_tuplets: bool = false; "Allow automatic beams to continue from one tuplet into the next (normally each tuplet gets its own beam)."
+    sixteenths_by_beat: bool = true; "In 4/4 and 2/2, split beams of 16ths and shorter at each quarter-note beat."
+    grace_beams: bool = true; "Beam consecutive grace notes (eighths and shorter) together."
+    beam_over_rests: bool = false; "Continue automatic beams across rests inside a beat."
+});
+
+style_group!(SlurStyle, "slurs", "Slurs and ties", "Shape and thickness of slurs and ties." {
+    midpoint_thickness: f64 = 0.22; "Slur thickness in the middle."
+    endpoint_thickness: f64 = 0.07; "Slur thickness at the ends."
+    min_height: f64 = 0.9; "Lowest slur arch."
+    max_height: f64 = 2.8; "Highest slur arch before obstacles are taken into account."
+    height_ratio: f64 = 0.12; "Arch height as a proportion of the slur's length."
+    clearance: f64 = 0.5; "Space kept between a slur and the notes, stems and beams under it."
+    nested_gap: f64 = 1.0; "Extra distance for each slur nested inside another."
+    tie_midpoint_thickness: f64 = 0.22; "Tie thickness in the middle."
+    tie_endpoint_thickness: f64 = 0.07; "Tie thickness at the ends."
+    tie_gap: f64 = 0.15; "Gap between a tie's end and the notehead."
+});
+
+style_group!(ArticulationStyle, "articulations", "Articulations", "Articulations, ornaments and fermatas." {
+    scale: f64 = 1.25; "Size of articulation and ornament glyphs."
+    gap: f64 = 0.55; "Distance from the notehead (or stem end) to the nearest articulation."
+    stack_gap: f64 = 0.35; "Gap between stacked articulations."
+    staff_padding: f64 = 1.0; "Minimum distance of ornaments and fermatas from the staff."
+});
+
+style_group!(DynamicStyle, "dynamics", "Dynamics and hairpins", "Dynamics, hairpins and pedal marks." {
+    scale: f64 = 1.0; "Size of dynamic glyphs."
+    staff_distance: f64 = 3.0; "Distance from the middle of the staff to the dynamics line (beyond the outer staff line)."
+    note_clearance: f64 = 1.9; "Minimum distance between the dynamics line and the notes."
+    vocal_above: bool = true; "Place dynamics above vocal staves, where they cannot clash with lyrics."
+    hairpin_thickness: f64 = 0.16; "Hairpin line thickness."
+    hairpin_opening: f64 = 1.1; "Height of a hairpin's open end."
+    hairpin_gap: f64 = 0.9; "Gap between two hairpins that meet on the same note, and between a hairpin and a dynamic."
+    hairpin_lane_gap: f64 = 1.6; "Vertical distance between overlapping (named) hairpins."
+});
+
+style_group!(BarlineStyle, "barlines", "Barlines", "Barline thickness and how barlines connect staves." {
+    thin_thickness: f64 = 0.16; "Normal barline thickness."
+    thick_thickness: f64 = 0.5; "Thick (final, repeat) barline thickness."
+    separation: f64 = 0.4; "Gap between the two lines of a double barline."
+    repeat_dot_separation: f64 = 0.16; "Gap between repeat dots and the barline."
+    connect: String = s("groups"); "Barlines through staves: `groups` (through bracketed families and multi-staff instruments), `all` (through the whole system), `parts` (through each instrument's staves only) or `none`."
+    double_before_key_change: bool = true; "Draw a double barline before a key change."
+    padding: f64 = 1.1; "Space between a barline and the first note after it."
+});
+
+style_group!(BracketStyle, "brackets", "Brackets and braces", "Brackets for instrument families and braces for multi-staff instruments." {
+    show: bool = true; "Draw brackets around families (woodwinds, brass, strings, voices…)."
+    thickness: f64 = 0.6; "Bracket thickness."
+    brace_width: f64 = 1.0; "Width of the brace of a grand staff."
+    by_family: bool = true; "Group consecutive parts of the same family under one bracket."
+});
+
+style_group!(BarNumberStyle, "bar-numbers", "Bar numbers", "Which bar numbers are shown and how." {
+    show: String = s("system"); "`system` (at the start of each system except the first), `interval` (every `bar-numbers.interval` bars), `all` (every bar) or `none`."
+    interval: u32 = 5; "Interval for `show: interval`."
+    size: f64 = 2.0; "Text size."
+    style: String = s("italic"); "`normal`, `italic`, `bold` or `bold-italic`."
+    enclosure: String = s("none"); "`none`, `box` or `circle`."
+    staves: String = s("top"); "`top` (above the top staff) or `all` (above every staff)."
+});
+
+style_group!(NameStyle, "names", "Instrument names", "Instrument names at the start of systems." {
+    show: String = s("full-then-short"); "`full-then-short`, `full`, `short` or `none`."
+    single_part: bool = true; "Show the name when the score has only one part."
+});
+
+style_group!(TupletStyle, "tuplets", "Tuplets", "Tuplet brackets and numbers." {
+    bracket: String = s("auto"); "`auto` (only when the tuplet is not exactly one beam), `always` or `never`."
+    number: String = s("number"); "`number` (3), `ratio` (3:2) or `none`."
+    bracket_thickness: f64 = 0.16; "Bracket line thickness."
+});
+
+style_group!(RestStyle, "rests", "Rests", "Full-bar and multi-bar rests." {
+    multi_rests: String = s("auto"); "Combine consecutive empty bars into multi-bar rests: `auto` (in single-part scores and extracted parts), `on` or `off`."
+    multi_rest_width: f64 = 14.0; "Width of a multi-bar rest."
+});
+
+style_group!(SpacingStyle, "spacing", "Horizontal spacing", "Note spacing, justification and line breaking." {
+    factor: f64 = 1.0; "Overall spacing multiplier (larger is looser)."
+    quarter: f64 = 4.0; "Space after a quarter note before justification."
+    ratio: f64 = 1.38; "How much more space a note gets than one of half its value."
+    min_gap: f64 = 0.45; "Minimum gap between the ink of neighbouring notes."
+    justify: String = s("auto"); "`auto` (justify all systems; the last only when it is at least `spacing.last-system-fill` full), `all`, `ragged` (never stretch) or `ragged-last`."
+    last_system_fill: f64 = 0.65; "In `auto` mode, how full the last system must be to be stretched."
+});
+
+style_group!(MarkStyle, "marks", "Tempo and rehearsal marks", "Tempo marks, rehearsal marks, segno and coda." {
+    tempo_bold: bool = true; "Set tempo text in bold."
+    metronome_scale: f64 = 0.85; "Size of the note in metronome marks."
+    rehearsal_enclosure: String = s("box"); "`box`, `circle` or `none`."
+    rehearsal_sequence: String = s("letters"); "Automatic `\\mark` labels: `letters` (A, B, … skipping I), `numbers` or `bar-numbers`."
+    rehearsal_skip_i: bool = true; "Skip the letter I in automatic rehearsal letters."
+});
+
+style_group!(LyricStyle, "lyrics", "Lyrics", "Placement of lyrics." {
+    distance: f64 = 2.6; "Distance from the lowest notation to the first line of lyrics."
+    line_height: f64 = 1.25; "Distance between verses, relative to the lyric size."
+    hyphen_width: f64 = 0.6; "Length of hyphens between syllables."
+    extender_thickness: f64 = 0.16; "Thickness of melisma extender lines."
+});
+
+style_group!(CondenseStyle, "condense", "Condensing", "Condensed scores: several players of the same instrument share a staff, and staves that are empty in a system are hidden. Follows common practice: pairs of like instruments are combined; identical lines become one line marked `a2`; when only one player plays it is labelled `1.` or `2.`; lines with the same rhythm become chords; independent lines become two voices (player 1 stems up, player 2 stems down)." {
+    enabled: bool = false; "Turn condensing on."
+    pair_same_instruments: bool = true; "Automatically condense consecutive parts with the same instrument (two flutes, four horns, …)."
+    max_players: u32 = 2; "Largest number of players per condensed staff."
+    horn_pairing: String = s("1.2,3.4"); "How four horns are paired: `1.2,3.4` or `1.3,2.4` (high and low horns)."
+    groups: Vec<Vec<String>> = vec![]; "Explicit groups of parts to condense, by instrument id, name or index, e.g. `[[\"Horn 1\", \"Horn 3\"], [\"Horn 2\", \"Horn 4\"]]`. Parts in an explicit group must be consecutive."
+    exclude_families: Vec<String> = vec![s("strings"), s("voice"), s("keyboard"), s("percussion")]; "Families never condensed automatically."
+    chords: bool = true; "Combine lines with identical rhythm into chords on one stem."
+    unison_label: String = s("a2"); "Label for passages where all players play the same notes (`a2`, `a 2`, `unis.`)."
+    player_labels: bool = true; "Label passages played by one player (`1.`, `2.`)."
+    hide_empty_staves: bool = true; "Hide staves that are empty in a system (first system excepted, unless `staves.hide-empty-first-system`)."
+});
+
+/// The complete style.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
+pub struct Style {
+    pub page: PageStyle,
+    pub text: TextStyle,
+    pub staves: StaffStyle,
+    pub notes: NoteStyle,
+    pub beams: BeamStyle,
+    pub slurs: SlurStyle,
+    pub articulations: ArticulationStyle,
+    pub dynamics: DynamicStyle,
+    pub barlines: BarlineStyle,
+    pub brackets: BracketStyle,
+    pub bar_numbers: BarNumberStyle,
+    pub names: NameStyle,
+    pub tuplets: TupletStyle,
+    pub rests: RestStyle,
+    pub spacing: SpacingStyle,
+    pub marks: MarkStyle,
+    pub lyrics: LyricStyle,
+    pub condense: CondenseStyle,
+}
+
+impl Style {
+    /// Documentation of every setting, grouped.
+    pub fn docs() -> Vec<GroupDoc> {
+        vec![
+            PageStyle::group_doc(),
+            TextStyle::group_doc(),
+            StaffStyle::group_doc(),
+            NoteStyle::group_doc(),
+            BeamStyle::group_doc(),
+            SlurStyle::group_doc(),
+            ArticulationStyle::group_doc(),
+            DynamicStyle::group_doc(),
+            BarlineStyle::group_doc(),
+            BracketStyle::group_doc(),
+            BarNumberStyle::group_doc(),
+            NameStyle::group_doc(),
+            TupletStyle::group_doc(),
+            RestStyle::group_doc(),
+            SpacingStyle::group_doc(),
+            MarkStyle::group_doc(),
+            LyricStyle::group_doc(),
+            CondenseStyle::group_doc(),
+        ]
+    }
+
+    /// All valid dotted keys.
+    pub fn keys() -> Vec<String> {
+        Self::docs().into_iter().flat_map(|g| g.settings.into_iter().map(|s| s.key)).collect()
+    }
+
+    /// Build a style from defaults plus layers of overrides. Each layer is a
+    /// JSON object, either nested (`{"beams": {"thickness": 0.6}}`) or with
+    /// dotted keys (`{"beams.thickness": 0.6}`). Returns the style and a list of
+    /// problems (unknown keys, wrong types).
+    pub fn resolve(layers: &[&Value]) -> (Style, Vec<String>) {
+        let mut problems = vec![];
+        let mut merged = serde_json::to_value(Style::default()).unwrap();
+        let known = Self::keys();
+        for layer in layers {
+            let Some(obj) = layer.as_object() else {
+                if !layer.is_null() {
+                    problems.push("style overrides must be a dictionary".into());
+                }
+                continue;
+            };
+            for (k, v) in flatten(obj) {
+                if !known.contains(&k) {
+                    problems.push(unknown_key_message(&k, &known));
+                    continue;
+                }
+                let (group, field) = k.split_once('.').unwrap();
+                let slot = &mut merged[group][field];
+                *slot = coerce(v, slot);
+            }
+        }
+        match serde_json::from_value::<Style>(merged) {
+            Ok(st) => (st, problems),
+            Err(e) => {
+                problems.push(format!("invalid style value: {e}"));
+                (Style::default(), problems)
+            }
+        }
+    }
+
+    /// Staff space in mm, if fixed (`page.staff-space` not `auto`).
+    pub fn staff_space_mm(&self) -> Option<f64> {
+        parse_length_mm(&self.page.staff_space)
+    }
+
+    /// Page size in mm (width, height); `None` means auto.
+    pub fn page_size_mm(&self) -> (Option<f64>, Option<f64>) {
+        let (mut w, mut h) = paper_size_mm(&self.page.size).unwrap_or((Some(210.0), Some(297.0)));
+        if self.page.orientation == "landscape" {
+            std::mem::swap(&mut w, &mut h);
+        }
+        if !self.page.width.is_empty() {
+            w = parse_length_mm(&self.page.width);
+        }
+        if !self.page.height.is_empty() {
+            h = parse_length_mm(&self.page.height);
+        }
+        (w, h)
+    }
+
+    pub fn margins_mm(&self) -> (f64, f64, f64, f64) {
+        let p = |s: &str, d: f64| parse_length_mm(s).unwrap_or(d);
+        (p(&self.page.margin_top, 15.0), p(&self.page.margin_right, 15.0), p(&self.page.margin_bottom, 18.0), p(&self.page.margin_left, 15.0))
+    }
+}
+
+fn unknown_key_message(k: &str, known: &[String]) -> String {
+    let best = known.iter().min_by_key(|c| edit_distance(c, k)).filter(|c| edit_distance(c, k) <= 4);
+    match best {
+        Some(b) => format!("unknown style setting `{k}` (did you mean `{b}`?)"),
+        None => format!("unknown style setting `{k}` (see the style reference for all settings)"),
+    }
+}
+
+fn edit_distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut cur = vec![i + 1];
+        for (j, cb) in b.iter().enumerate() {
+            let v = (prev[j] + (ca != *cb) as usize).min(prev[j + 1] + 1).min(cur[j] + 1);
+            cur.push(v);
+        }
+        prev = cur;
+    }
+    prev[b.len()]
+}
+
+/// Flatten nested objects into dotted kebab-case keys (one level of groups).
+fn flatten(obj: &Map<String, Value>) -> Vec<(String, Value)> {
+    let mut out = vec![];
+    for (k, v) in obj {
+        let k = k.replace('_', "-");
+        match v {
+            Value::Object(inner) if !k.contains('.') => {
+                for (ik, iv) in inner {
+                    out.push((format!("{k}.{}", ik.replace('_', "-")), iv.clone()));
+                }
+            }
+            _ => out.push((k, v.clone())),
+        }
+    }
+    out
+}
+
+/// Convert a value written loosely (bare words, numbers as strings, lengths)
+/// to the type of the current default.
+fn coerce(v: Value, current: &Value) -> Value {
+    match (current, &v) {
+        (Value::Number(_), Value::String(s)) => s.trim().parse::<f64>().map(Value::from).unwrap_or(v),
+        (Value::Bool(_), Value::String(s)) => match s.as_str() {
+            "true" | "on" | "yes" => Value::Bool(true),
+            "false" | "off" | "no" => Value::Bool(false),
+            _ => v,
+        },
+        (Value::String(_), Value::Number(n)) => Value::String(n.to_string()),
+        (Value::String(_), Value::Bool(b)) => Value::String(b.to_string()),
+        (Value::Array(_), Value::String(s)) => {
+            Value::Array(s.split(',').map(|x| Value::String(x.trim().to_string())).filter(|x| x != "").collect())
+        }
+        _ => v,
+    }
+}
+
+/// Parse a length (`15mm`, `1.5cm`, `0.75in`, `12pt`, bare number = mm) into mm.
+/// Returns `None` for `auto` or unparsable input.
+pub fn parse_length_mm(s: &str) -> Option<f64> {
+    let s = s.trim();
+    if s.is_empty() || s == "auto" || s == "none" {
+        return None;
+    }
+    let units = [("mm", 1.0), ("cm", 10.0), ("in", 25.4), ("pt", 25.4 / 72.0)];
+    for (u, f) in units {
+        if let Some(n) = s.strip_suffix(u) {
+            return n.trim().parse::<f64>().ok().map(|v| v * f);
+        }
+    }
+    s.parse::<f64>().ok()
+}
+
+/// Known paper sizes in mm (width × height, portrait). Names follow Typst.
+pub const PAPERS: &[(&str, f64, f64)] = &[
+    ("a0", 841.0, 1189.0),
+    ("a1", 594.0, 841.0),
+    ("a2", 420.0, 594.0),
+    ("a3", 297.0, 420.0),
+    ("a4", 210.0, 297.0),
+    ("a5", 148.0, 210.0),
+    ("a6", 105.0, 148.0),
+    ("iso-b3", 353.0, 500.0),
+    ("iso-b4", 250.0, 353.0),
+    ("iso-b5", 176.0, 250.0),
+    ("jis-b4", 257.0, 364.0),
+    ("jis-b5", 182.0, 257.0),
+    ("us-letter", 215.9, 279.4),
+    ("us-legal", 215.9, 355.6),
+    ("us-tabloid", 279.4, 431.8),
+    ("us-executive", 184.15, 266.7),
+    ("us-statement", 139.7, 215.9),
+    ("us-business-card", 88.9, 50.8),
+    ("presentation-16-9", 297.0, 167.0625),
+    ("presentation-4-3", 280.0, 210.0),
+    ("concert", 228.6, 304.8),
+    ("part", 241.3, 317.5),
+];
+
+/// Short aliases for paper names.
+pub fn paper_alias(name: &str) -> &str {
+    match name {
+        "letter" => "us-letter",
+        "legal" => "us-legal",
+        "tabloid" | "ledger" => "us-tabloid",
+        "executive" => "us-executive",
+        "statement" => "us-statement",
+        "b3" => "iso-b3",
+        "b4" => "iso-b4",
+        "b5" => "iso-b5",
+        "9x12" => "concert",
+        "9.5x12.5" => "part",
+        other => other,
+    }
+}
+
+/// Size of a paper name or a custom `W x H` size, in mm (`None` = auto).
+pub fn paper_size_mm(spec: &str) -> Option<(Option<f64>, Option<f64>)> {
+    let spec = spec.trim().to_ascii_lowercase();
+    if spec == "auto" {
+        return Some((None, None));
+    }
+    let name = paper_alias(&spec);
+    if let Some((_, w, h)) = PAPERS.iter().find(|p| p.0 == name) {
+        return Some((Some(*w), Some(*h)));
+    }
+    let (a, b) = spec.split_once(['x', '×', '*'])?;
+    let dim = |t: &str| -> Option<Option<f64>> {
+        let t = t.trim();
+        if t == "auto" { Some(None) } else { parse_length_mm(t).map(Some) }
+    };
+    Some((dim(a)?, dim(b)?))
+}
+
+/// Conventional rastral size (staff space in mm) for a score with `staves` staves.
+pub fn auto_staff_space(staves: usize) -> f64 {
+    match staves {
+        0..=4 => 1.75,
+        5..=8 => 1.5,
+        9..=14 => 1.25,
+        _ => 1.1,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn layers_and_coercion() {
+        let a = json!({"beams.thickness": "0.6", "bar-numbers": {"show": "interval", "interval": 4}});
+        let b = json!({"beams": {"thickness": 0.7}, "condense.enabled": "on"});
+        let (st, problems) = Style::resolve(&[&a, &b]);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(st.beams.thickness, 0.7);
+        assert_eq!(st.bar_numbers.show, "interval");
+        assert_eq!(st.bar_numbers.interval, 4);
+        assert!(st.condense.enabled);
+    }
+
+    #[test]
+    fn unknown_keys_suggest() {
+        let a = json!({"beams.thicknes": 1});
+        let (_, problems) = Style::resolve(&[&a]);
+        assert!(problems[0].contains("beams.thickness"), "{problems:?}");
+    }
+
+    #[test]
+    fn papers() {
+        assert_eq!(paper_size_mm("letter"), Some((Some(215.9), Some(279.4))));
+        assert_eq!(paper_size_mm("auto"), Some((None, None)));
+        assert_eq!(paper_size_mm("180mm x auto"), Some((Some(180.0), None)));
+        let w = paper_size_mm("9in x 12in").unwrap().0.unwrap();
+        assert!((w - 228.6).abs() < 1e-9);
+    }
+
+    #[test]
+    fn every_setting_documented() {
+        for g in Style::docs() {
+            for s in g.settings {
+                assert!(!s.doc.is_empty(), "{} lacks documentation", s.key);
+            }
+        }
+    }
+}

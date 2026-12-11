@@ -1,0 +1,106 @@
+# Typst package
+
+```typst
+#import "@local/rastrum:0.1.0": score, rastrum-blocks
+```
+
+## Functions
+
+### `score`
+
+Engraves a score and places it in the document, filling the available width.
+
+```typst
+#score(
+  source,               // str | raw block | bytes: the Rastrum source
+  staff-space: auto,    // length: staff size; auto = the style's page.staff-space
+  width: auto,          // length: system width; auto = available width
+  header: false,        // bool: typeset the title block from the header fields
+  system-gap: auto,     // length: space between systems; auto = page.system-gap
+  style: (:),           // dictionary: style overrides
+  styles: default-styles, // dictionary: text() arguments per text role
+  font: auto,           // str | array: font for all text; auto = text.font
+  loader: none,         // function: path => read(path), for includes
+  files: (:),           // dictionary: path → text, preloaded includes
+  transpose: none,      // "written" | "concert"
+  parts: none,          // array: only these parts (index, id or name)
+)
+```
+
+Systems are separate blocks, so a long score breaks across pages like text.
+Examples:
+
+```typst
+#score(read("minuet.ras"))
+#score(read("orchestra.ras"), transpose: "concert", staff-space: 1.2mm)
+#score(read("song/score.ras"), loader: p => read("song/" + p))
+#score(```rastrum
+  key g major
+  part violin { g4 a b c | d1 }
+```, style: ("bar-numbers.show": "none"))
+```
+
+### `rastrum-blocks`
+
+A show rule that engraves every ```` ```rastrum ```` (or ```` ```ras ````) raw
+block. Extra arguments are passed to `score`:
+
+```typst
+#show: rastrum-blocks
+#show: rastrum-blocks.with(style: ("text.font": "EB Garamond"))
+```
+
+### `score-document`
+
+A complete standalone document: page setup from the style, title block and
+music. Use it as the whole content of a `.typ` file:
+
+```typst
+#import "@local/rastrum:0.1.0": score-document
+#score-document(read("score.ras"), paper: "us-letter", style: ("condense.enabled": true))
+```
+
+Arguments: `source`, `paper` (sets `page.size`), `landscape` (bool), `style`,
+`font`, `loader`, `files`, plus `transpose` and `parts`.
+
+### `engrave`
+
+Runs the engraver and returns the raw result as a dictionary (see
+[the output format](rust.md#the-output)). Use it to build your own layouts:
+exercise sheets, flash cards, analysis with annotations.
+
+```typst
+#let data = engrave(read("etude.ras"), line-width: 120mm)
+#for sys in data.systems [ #render-system(sys, staff-space: staff-space-of(data), style: data.style) ]
+```
+
+Arguments: `source`, `width` (staff spaces), `line-width` (length), `style`,
+`transpose`, `parts`, `loader`, `files`.
+
+### Building blocks
+
+| Function | Purpose |
+|---|---|
+| `render-system(sys, staff-space:, styles:, font:, style:)` | one system as a box |
+| `render-systems(data, staff-space: auto, system-gap: auto, styles:, font:)` | all systems as blocks |
+| `staff-space-of(data)` | the staff space an engraving was made for |
+| `title-block(header, style:, font:)` | the title block |
+| `engraved-document(data, font:, styles:, system-gap:)` | page setup + title + systems from engraving data |
+| `load-includes(source, loader:, files:)` | collect all included files |
+| `check(source, loader:, files:)` | diagnostics as an array of dictionaries |
+| `style-docs()` | every style setting (key, type, default, description) |
+| `commands()` | every music command |
+| `instruments()` | every built-in instrument |
+| `default-styles` | the default per-role text arguments |
+
+## Text roles
+
+Each text item has a role. `styles` maps a role to extra `text()` arguments:
+`lyric`, `chord`, `name`, `tempo`, `expression`, `measure-number`, `rehearsal`,
+`tuplet`, `ottava`, `volta`, `label`.
+
+## Errors
+
+If a score has errors, compilation stops with a Typst error that lists each
+problem with its line, column and file. Warnings are available from `check(…)`
+and in `engrave(…).diagnostics`.

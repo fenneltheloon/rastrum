@@ -4,12 +4,16 @@
 //! compiler; `.typ` documents can also be compiled, with the Rastrum package
 //! available as `@local/rastrum:0.1.0` (and `@preview/rastrum:0.1.0`).
 
+mod mdbook;
 mod world;
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use rastrum_core::{Diagnostic, Options, Severity};
+use serde_json::{Map, Value};
 
 const HELP: &str = "\
 rastrum — a modern music engraver built on Typst
@@ -18,21 +22,30 @@ USAGE:
   rastrum compile <input.ras|input.typ> [-o <output>] [options]
   rastrum parts   <input.ras> [-o <dir>] [options]   one file per part
   rastrum check   <input.ras>                       report errors and warnings
-  rastrum engrave <input.ras> [--width <staff spaces>] raw engraving as JSON
+  rastrum engrave <input.ras> [options]             raw engraving as JSON
+  rastrum svg     <input.ras> [-o out.svg]          standalone SVG of all systems
+  rastrum style   [<search>] [--json]               list every style setting
+  rastrum commands [<search>] [--json]              list every music command
   rastrum instruments [<search>]                    list instrument defaults
   rastrum new <file.ras> [--instruments a,b,c]      start a new score
+  rastrum mdbook                                    mdbook preprocessor (see docs)
 
 OPTIONS:
   -o, --output <path>        output file (.pdf, .svg or .png); default: input with .pdf
   -f, --format <fmt>         pdf | svg | png (default: from output extension)
-  --paper <name>             a4, a3, b4, letter, legal, tabloid (default a4)
+  --paper <size>             a4 (default), a3, a5, letter, legal, tabloid, b4, …
+                             any Typst paper name; a custom size like `230mm x 305mm`
+                             or `9in x 12in`; or `auto` to fit the page to the music
   --landscape                rotate the paper
-  --staff-space <mm>         distance between staff lines (default: by staff count,
-                             1.75 for up to 4 staves down to 1.1 for large scores)
+  --staff-space <mm>         distance between staff lines (default: by staff count)
+  --set <key>=<value>        override a style setting (repeatable), e.g.
+                             --set beams.thickness=0.6 --set bar-numbers.show=all
+  --condensed                condense like instruments onto shared staves and
+                             hide empty staves (style `condense.enabled`)
   --transpose <mode>         written (default) or concert
   --part <name>              only engrave this part (repeatable)
-  --spacing <factor>         horizontal spacing multiplier (default 1.0)
-  --font <name>              text font for titles and lyrics
+  --font <name>              text font (style `text.font`, default Noto Serif)
+  --width <staff spaces>     system width, overriding the page
   --ppi <n>                  resolution for PNG output (default 144)
   --root <dir>               project root for .typ files (default: input's folder)
 ";
@@ -43,48 +56,66 @@ struct Args {
     input: Option<PathBuf>,
     output: Option<PathBuf>,
     format: Option<String>,
-    paper: String,
-    landscape: bool,
-    staff_space: f64,
-    staff_space_auto: bool,
+    style: Map<String, Value>,
     transpose: Option<String>,
     parts: Vec<String>,
-    spacing: f64,
-    font: Option<String>,
     ppi: f64,
     width: Option<f64>,
     root: Option<PathBuf>,
     instruments: Vec<String>,
     query: Option<String>,
+    json: bool,
 }
 
-fn parse_args() -> Result<Args, String> {
-    let mut it = std::env::args().skip(1);
-    let mut a = Args { paper: "a4".into(), staff_space: 1.75, staff_space_auto: true, spacing: 1.0, ppi: 144.0, ..Default::default() };
+/// A `--set` value: JSON when it parses as JSON (numbers, booleans, arrays), else a string.
+fn set_value(v: &str) -> Value {
+    serde_json::from_str(v).unwrap_or_else(|_| Value::String(v.to_string()))
+}
+
+fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
+    let mut it = argv;
+    let mut a = Args { ppi: 144.0, ..Default::default() };
     a.cmd = it.next().unwrap_or_else(|| "help".into());
     while let Some(arg) = it.next() {
         let mut val = |name: &str| it.next().ok_or_else(|| format!("missing value for {name}"));
         match arg.as_str() {
             "-o" | "--output" => a.output = Some(val(&arg)?.into()),
             "-f" | "--format" => a.format = Some(val(&arg)?),
-            "--paper" => a.paper = val(&arg)?,
-            "--landscape" => a.landscape = true,
+            "--paper" => {
+                let p = val(&arg)?;
+                a.style.insert("page.size".into(), Value::String(p));
+            }
+            "--landscape" => {
+                a.style.insert("page.orientation".into(), "landscape".into());
+            }
             "--staff-space" => {
-                a.staff_space = val(&arg)?.trim_end_matches("mm").parse().map_err(|_| "bad --staff-space")?;
-                a.staff_space_auto = false;
+                let v = val(&arg)?;
+                let v = if v.chars().last().map_or(false, |c| c.is_ascii_digit()) { format!("{v}mm") } else { v };
+                a.style.insert("page.staff-space".into(), Value::String(v));
+            }
+            "--set" => {
+                let kv = val(&arg)?;
+                let (k, v) = kv.split_once('=').ok_or_else(|| format!("--set expects key=value, got `{kv}`"))?;
+                a.style.insert(k.trim().to_string(), set_value(v.trim()));
+            }
+            "--condensed" => {
+                a.style.insert("condense.enabled".into(), Value::Bool(true));
+            }
+            "--font" => {
+                let f = val(&arg)?;
+                a.style.insert("text.font".into(), Value::String(f));
             }
             "--transpose" => a.transpose = Some(val(&arg)?),
             "--part" => a.parts.push(val(&arg)?),
-            "--spacing" => a.spacing = val(&arg)?.parse().map_err(|_| "bad --spacing")?,
-            "--font" => a.font = Some(val(&arg)?),
             "--ppi" => a.ppi = val(&arg)?.parse().map_err(|_| "bad --ppi")?,
             "--width" => a.width = Some(val(&arg)?.parse().map_err(|_| "bad --width")?),
             "--root" => a.root = Some(val(&arg)?.into()),
             "--instruments" => a.instruments = val(&arg)?.split(',').map(|s| s.trim().to_string()).collect(),
+            "--json" => a.json = true,
             "-h" | "--help" => a.cmd = "help".into(),
             s if s.starts_with('-') => return Err(format!("unknown option {s}")),
             s => {
-                if a.input.is_none() && a.cmd != "instruments" {
+                if a.input.is_none() && !matches!(a.cmd.as_str(), "instruments" | "inst" | "style" | "commands" | "mdbook") {
                     a.input = Some(s.into());
                 } else {
                     a.query = Some(s.into());
@@ -96,7 +127,7 @@ fn parse_args() -> Result<Args, String> {
 }
 
 fn main() -> ExitCode {
-    let args = match parse_args() {
+    let args = match parse_args(std::env::args().skip(1)) {
         Ok(a) => a,
         Err(e) => {
             eprintln!("error: {e}\n\n{HELP}");
@@ -108,11 +139,15 @@ fn main() -> ExitCode {
         "parts" => parts(&args),
         "check" => check(&args),
         "engrave" => engrave_json(&args),
+        "svg" => svg(&args),
+        "style" => style_list(&args),
+        "commands" => commands_list(&args),
         "instruments" | "inst" => {
-            instruments(args.query.as_deref().or(args.input.as_ref().and_then(|p| p.to_str())));
+            instruments(args.query.as_deref());
             Ok(())
         }
         "new" => new_score(&args),
+        "mdbook" => mdbook::run(args.query.as_deref()),
         "help" | "--help" | "-h" => {
             print!("{HELP}");
             Ok(())
@@ -134,63 +169,74 @@ fn main() -> ExitCode {
     }
 }
 
-fn input(args: &Args) -> Result<(PathBuf, String), String> {
-    let path = args.input.clone().ok_or("missing input file")?;
-    let src = std::fs::read_to_string(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    Ok((path, src))
+/// A loaded project: the main file plus every file it included.
+struct Project {
+    path: PathBuf,
+    src: String,
+    files: RefCell<HashMap<String, String>>,
 }
 
-/// Print diagnostics with a source excerpt. Returns true if any were errors.
-fn report(path: &Path, src: &str, diags: &[Diagnostic]) -> bool {
-    let mut errors = false;
-    for d in diags {
-        let kind = match d.severity {
-            Severity::Error => {
-                errors = true;
-                "\x1b[1;31merror\x1b[0m"
-            }
-            Severity::Warning => "\x1b[1;33mwarning\x1b[0m",
-        };
-        eprintln!("{kind}: {}", d.message);
-        eprintln!("  \x1b[34m-->\x1b[0m {}:{}:{}", path.display(), d.line, d.column);
-        if let Some(line) = src.lines().nth(d.line - 1) {
-            let width = (d.end.saturating_sub(d.start)).clamp(1, line.len().saturating_sub(d.column - 1).max(1));
-            eprintln!("   \x1b[34m|\x1b[0m {line}");
-            eprintln!("   \x1b[34m|\x1b[0m {}{}", " ".repeat(d.column - 1), "^".repeat(width));
-        }
+impl Project {
+    fn open(args: &Args) -> Result<Project, String> {
+        let path = args.input.clone().ok_or("missing input file")?;
+        let src = std::fs::read_to_string(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        Ok(Project { path, src, files: RefCell::new(HashMap::new()) })
     }
-    errors
+
+    fn dir(&self) -> PathBuf {
+        self.path.parent().filter(|p| !p.as_os_str().is_empty()).map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("."))
+    }
+
+    /// Read an included file (path relative to the main file's folder).
+    fn load(&self, rel: &str) -> Result<String, String> {
+        if let Some(t) = self.files.borrow().get(rel) {
+            return Ok(t.clone());
+        }
+        let p = self.dir().join(rel);
+        let text = std::fs::read_to_string(&p).map_err(|e| format!("cannot read {}: {e}", p.display()))?;
+        self.files.borrow_mut().insert(rel.to_string(), text.clone());
+        Ok(text)
+    }
+
+    fn engrave(&self, opts: &Options) -> Result<rastrum_core::Output, Vec<Diagnostic>> {
+        rastrum_core::engrave_project(&self.src, &|p: &str| self.load(p), opts)
+    }
+
+    /// Print diagnostics with a source excerpt. Returns true if any were errors.
+    fn report(&self, diags: &[Diagnostic]) -> bool {
+        let mut errors = false;
+        for d in diags {
+            let kind = match d.severity {
+                Severity::Error => {
+                    errors = true;
+                    "\x1b[1;31merror\x1b[0m"
+                }
+                Severity::Warning => "\x1b[1;33mwarning\x1b[0m",
+            };
+            let (shown, text) = if d.file.is_empty() {
+                (self.path.display().to_string(), Some(self.src.clone()))
+            } else {
+                (self.dir().join(&d.file).display().to_string(), self.files.borrow().get(&d.file).cloned())
+            };
+            eprintln!("{kind}: {}", d.message);
+            eprintln!("  \x1b[34m-->\x1b[0m {shown}:{}:{}", d.line, d.column);
+            if let Some(line) = text.as_deref().and_then(|t| t.lines().nth(d.line.saturating_sub(1))) {
+                let col = d.column.max(1);
+                let width = (d.end.saturating_sub(d.start)).clamp(1, line.len().saturating_sub(col - 1).max(1));
+                eprintln!("   \x1b[34m|\x1b[0m {line}");
+                eprintln!("   \x1b[34m|\x1b[0m {}{}", " ".repeat(col - 1), "^".repeat(width));
+            }
+        }
+        errors
+    }
 }
 
-#[allow(dead_code)] // height kept for future page-fit heuristics
-struct Paper {
-    w: f64,
-    h: f64,
-}
-
-fn paper(name: &str, landscape: bool) -> Result<Paper, String> {
-    let (w, h) = match name.to_ascii_lowercase().as_str() {
-        "a4" => (210.0, 297.0),
-        "a3" => (297.0, 420.0),
-        "a5" => (148.0, 210.0),
-        "b4" => (250.0, 353.0),
-        "letter" | "us-letter" => (215.9, 279.4),
-        "legal" | "us-legal" => (215.9, 355.6),
-        "tabloid" => (279.4, 431.8),
-        "concert" | "9x12" => (228.6, 304.8),
-        other => return Err(format!("unknown paper `{other}`")),
-    };
-    Ok(if landscape { Paper { w: h, h: w } } else { Paper { w, h } })
-}
-
-const MARGIN_X: f64 = 15.0;
-
-fn engrave_opts(args: &Args, paper: &Paper) -> Options {
+fn engrave_opts(args: &Args) -> Options {
     Options {
-        width: args.width.unwrap_or((paper.w - 2.0 * MARGIN_X) / args.staff_space),
+        width: args.width,
         transpose: args.transpose.clone(),
         parts: if args.parts.is_empty() { None } else { Some(args.parts.clone()) },
-        spacing: args.spacing,
+        style: Value::Object(args.style.clone()),
         ..Default::default()
     }
 }
@@ -199,77 +245,29 @@ fn output_format(args: &Args, out: &Path) -> String {
     args.format.clone().unwrap_or_else(|| out.extension().and_then(|e| e.to_str()).unwrap_or("pdf").to_ascii_lowercase())
 }
 
-/// Conventional rastral size for a score with `staves` staves (in mm).
-pub fn auto_staff_space(staves: usize) -> f64 {
-    match staves {
-        0..=4 => 1.75,
-        5..=8 => 1.5,
-        9..=14 => 1.25,
-        _ => 1.1,
-    }
-}
-
-fn typeset_ras(args: &Args, path: &Path, src: &str, opts: &Options, out: &Path) -> Result<(), String> {
-    let p = paper(&args.paper, args.landscape)?;
-    let mut args = args.clone();
-    let mut opts = opts.clone();
-    if args.staff_space_auto {
-        if let Ok(probe) = rastrum_core::engrave(src, &opts) {
-            let n = probe.systems.first().map_or(1, |s| s.staves.len());
-            args.staff_space = auto_staff_space(n);
-            if args.width.is_none() {
-                opts.width = (p.w - 2.0 * MARGIN_X) / args.staff_space;
-            }
-        }
-    }
-    let args = &args;
-    let opts = &opts;
-    let engraved = match rastrum_core::engrave(src, opts) {
+fn typeset_ras(args: &Args, project: &Project, opts: &Options, out: &Path) -> Result<(), String> {
+    let engraved = match project.engrave(opts) {
         Ok(o) => o,
         Err(diags) => {
-            report(path, src, &diags);
+            project.report(&diags);
             return Err(String::new());
         }
     };
-    report(path, src, &engraved.diagnostics);
+    project.report(&engraved.diagnostics);
     let json = serde_json::to_vec(&engraved).map_err(|e| e.to_string())?;
-    let font = match &args.font {
-        Some(f) => format!("(\"{}\", \"Libertinus Serif\")", f.replace('"', "")),
-        None => "(\"Libertinus Serif\", \"New Computer Modern\")".into(),
-    };
-    let main = format!(
-        "#import \"@local/rastrum:0.1.0\": engraved-document\n\
-         #engraved-document(json(\"/__rastrum__.json\"), paper: \"{}\", flipped: {}, staff-space: {}mm, \
-         font: {font}, margin: (x: {MARGIN_X}mm, top: 15mm, bottom: 18mm))\n",
-        paper_typst_name(&args.paper),
-        args.landscape,
-        args.staff_space,
-    );
-    let _ = p;
-    let root = path.parent().map(Path::to_path_buf).unwrap_or_default();
-    let mut w = world::RWorld::new(root, main, true);
+    let main = "#import \"@local/rastrum:0.1.0\": engraved-document\n#engraved-document(json(\"/__rastrum__.json\"))\n".to_string();
+    let mut w = world::RWorld::new(project.dir(), main, true);
     w.add_project_file("/__rastrum__.json", json);
     let doc = w.compile()?;
     export(&doc, out, &output_format(args, out), args.ppi)
 }
 
-fn paper_typst_name(p: &str) -> String {
-    match p.to_ascii_lowercase().as_str() {
-        "letter" => "us-letter".into(),
-        "legal" => "us-legal".into(),
-        "tabloid" => "us-tabloid".into(),
-        "b4" => "iso-b4".into(),
-        "concert" | "9x12" => "us-letter".into(),
-        o => o.into(),
-    }
-}
-
 fn compile(args: &Args) -> Result<(), String> {
-    let (path, src) = input(args)?;
+    let path = args.input.clone().ok_or("missing input file")?;
     let out = args.output.clone().unwrap_or_else(|| path.with_extension(args.format.as_deref().unwrap_or("pdf")));
     let is_typ = path.extension().map_or(false, |e| e == "typ");
     if is_typ {
-        let root = args.root.clone().or_else(|| path.parent().map(Path::to_path_buf)).unwrap_or_default();
+        let root = args.root.clone().or_else(|| path.parent().filter(|p| !p.as_os_str().is_empty()).map(Path::to_path_buf)).unwrap_or_else(|| PathBuf::from("."));
         let root = std::fs::canonicalize(&root).unwrap_or(root);
         let abs = std::fs::canonicalize(&path).map_err(|e| e.to_string())?;
         let mut w = world::RWorld::new(root.clone(), String::new(), false);
@@ -277,66 +275,132 @@ fn compile(args: &Args) -> Result<(), String> {
         let doc = w.compile()?;
         export(&doc, &out, &output_format(args, &out), args.ppi)?;
     } else {
-        let p = paper(&args.paper, args.landscape)?;
-        let opts = engrave_opts(args, &p);
-        typeset_ras(args, &path, &src, &opts, &out)?;
+        let project = Project::open(args)?;
+        typeset_ras(args, &project, &engrave_opts(args), &out)?;
     }
     eprintln!("wrote {}", out.display());
     Ok(())
 }
 
 fn parts(args: &Args) -> Result<(), String> {
-    let (path, src) = input(args)?;
-    let (doc, diags) = rastrum_core::parser::parse(&src);
-    if report(&path, &src, &diags) {
-        return Err(String::new());
-    }
-    let dir = args.output.clone().unwrap_or_else(|| path.with_extension("parts"));
+    let project = Project::open(args)?;
+    let names = match project.engrave(&engrave_opts(args)) {
+        Ok(o) => o.parts,
+        Err(diags) => {
+            project.report(&diags);
+            return Err(String::new());
+        }
+    };
+    let dir = args.output.clone().unwrap_or_else(|| project.path.with_extension("parts"));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let fmt = args.format.clone().unwrap_or_else(|| "pdf".into());
-    let p = paper(&args.paper, args.landscape)?;
-    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("score").to_string();
-    for (i, part) in doc.parts.iter().enumerate() {
-        let mut opts = engrave_opts(args, &p);
+    let stem = project.path.file_stem().and_then(|s| s.to_str()).unwrap_or("score").to_string();
+    for (i, label) in names.iter().enumerate() {
+        let mut opts = engrave_opts(args);
         opts.parts = Some(vec![i.to_string()]);
-        opts.condense_rests = Some(true);
-        let label = part.name.clone().unwrap_or_else(|| part.instrument.clone());
+        // Parts are never condensed and always use multi-bar rests (unless the user says otherwise).
+        if let Value::Object(m) = &mut opts.style {
+            m.insert("condense.enabled".into(), Value::Bool(false));
+            m.entry("rests.multi-rests").or_insert(Value::String("on".into()));
+        }
         let slug: String = label.chars().map(|c| if c.is_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
         let out = dir.join(format!("{stem}-{:02}-{slug}.{fmt}", i + 1));
-        typeset_ras(args, &path, &src, &opts, &out)?;
+        typeset_ras(args, &project, &opts, &out)?;
         eprintln!("wrote {}", out.display());
     }
     Ok(())
 }
 
 fn check(args: &Args) -> Result<(), String> {
-    let (path, src) = input(args)?;
-    let diags = rastrum_core::check(&src);
-    let errors = report(&path, &src, &diags);
-    if errors {
+    let project = Project::open(args)?;
+    let diags = rastrum_core::check_project(&project.src, &|p: &str| project.load(p));
+    if project.report(&diags) {
         Err(String::new())
     } else {
         if diags.is_empty() {
-            eprintln!("{}: ok", path.display());
+            eprintln!("{}: ok", project.path.display());
         }
         Ok(())
     }
 }
 
 fn engrave_json(args: &Args) -> Result<(), String> {
-    let (path, src) = input(args)?;
-    let p = paper(&args.paper, args.landscape)?;
-    let opts = engrave_opts(args, &p);
-    match rastrum_core::engrave(&src, &opts) {
+    let project = Project::open(args)?;
+    match project.engrave(&engrave_opts(args)) {
         Ok(out) => {
             println!("{}", serde_json::to_string_pretty(&out).map_err(|e| e.to_string())?);
             Ok(())
         }
         Err(d) => {
-            report(&path, &src, &d);
+            project.report(&d);
             Err(String::new())
         }
     }
+}
+
+fn svg(args: &Args) -> Result<(), String> {
+    let project = Project::open(args)?;
+    let out = project.engrave(&engrave_opts(args)).map_err(|d| {
+        project.report(&d);
+        String::new()
+    })?;
+    project.report(&out.diagnostics);
+    let svg = out.to_combined_svg(out.style.page.system_gap + 2.0, 8.0);
+    match &args.output {
+        Some(p) => {
+            std::fs::write(p, svg).map_err(|e| e.to_string())?;
+            eprintln!("wrote {}", p.display());
+        }
+        None => print!("{svg}"),
+    }
+    Ok(())
+}
+
+fn style_list(args: &Args) -> Result<(), String> {
+    let docs = rastrum_core::Style::docs();
+    if args.json {
+        println!("{}", serde_json::to_string_pretty(&docs).map_err(|e| e.to_string())?);
+        return Ok(());
+    }
+    let q = args.query.as_deref().map(str::to_ascii_lowercase);
+    for g in docs {
+        let settings: Vec<_> = g
+            .settings
+            .iter()
+            .filter(|s| q.as_ref().map_or(true, |q| s.key.contains(q.as_str()) || s.doc.to_ascii_lowercase().contains(q.as_str())))
+            .collect();
+        if settings.is_empty() {
+            continue;
+        }
+        println!("\x1b[1m{}\x1b[0m ({})", g.title, g.key);
+        for s in settings {
+            println!("  {:<36} {:<8} = {}", s.key, s.ty, s.default);
+            println!("      {}", s.doc);
+        }
+        println!();
+    }
+    Ok(())
+}
+
+fn commands_list(args: &Args) -> Result<(), String> {
+    let all = rastrum_core::commands::COMMANDS;
+    if args.json {
+        println!("{}", serde_json::to_string_pretty(all).map_err(|e| e.to_string())?);
+        return Ok(());
+    }
+    let q = args.query.as_deref().map(str::to_ascii_lowercase);
+    for c in all {
+        let hay = format!("{} {} {}", c.names.join(" "), c.category, c.doc).to_ascii_lowercase();
+        if q.as_ref().map_or(false, |q| !hay.contains(q.as_str())) {
+            continue;
+        }
+        let names: Vec<String> = c.names.iter().map(|n| format!("\\{n}")).collect();
+        println!("{:<28} {:<14} {}", format!("{} {}", names[0], c.args), c.category, c.doc);
+        if names.len() > 1 {
+            println!("{:<28} {:<14} aliases: {}", "", "", names[1..].join(", "));
+        }
+    }
+    Ok(())
 }
 
 fn instruments(query: Option<&str>) {
@@ -362,15 +426,17 @@ fn instruments(query: Option<&str>) {
                 other => format!("{other:?}").to_lowercase(),
             })
             .collect();
-        let t = i.transposition;
-        let trans = if t.is_unison() {
-            "—".to_string()
-        } else if let Some(o) = t.octaves() {
-            format!("{} 8ve{}", if o > 0 { "+" } else { "−" }, if o.abs() > 1 { format!(" ×{}", o.abs()) } else { String::new() })
-        } else {
-            interval_name(t)
-        };
-        println!("{:<22} {:<24} {:<22} {:<16} {}", i.id, i.name, clefs.join(" + "), trans, i.tradition);
+        println!("{:<22} {:<24} {:<22} {:<16} {}", i.id, i.name, clefs.join(" + "), transposition_name(i.transposition), i.tradition);
+    }
+}
+
+pub fn transposition_name(t: rastrum_core::pitch::Interval) -> String {
+    if t.is_unison() {
+        "—".to_string()
+    } else if let Some(o) = t.octaves() {
+        format!("{} 8ve{}", if o > 0 { "+" } else { "−" }, if o.abs() > 1 { format!(" ×{}", o.abs()) } else { String::new() })
+    } else {
+        interval_name(t)
     }
 }
 
@@ -396,7 +462,7 @@ fn new_score(args: &Args) -> Result<(), String> {
     }
     let insts = if args.instruments.is_empty() { vec!["piano".to_string()] } else { args.instruments.clone() };
     let title = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Untitled").replace(['-', '_'], " ");
-    let mut s = format!("title \"{title}\"\ncomposer \"\"\nkey c major\ntime 4/4\ntempo \"Moderato\" 4=96\n\n");
+    let mut s = format!("title \"{title}\"\ncomposer \"\"\nkey c major\ntime 4/4\ntempo \"Moderato\"\n\n");
     for id in &insts {
         let inst = rastrum_core::instruments::lookup(id).ok_or_else(|| format!("unknown instrument `{id}` (see `rastrum instruments`)"))?;
         if inst.clefs.len() > 1 {
@@ -455,4 +521,18 @@ fn export(doc: &typst_layout::PagedDocument, out: &Path, fmt: &str, ppi: f64) ->
         other => return Err(format!("unsupported format `{other}` (pdf, svg, png)")),
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn set_values_are_typed() {
+        let a = parse_args(["compile", "x.ras", "--set", "beams.thickness=0.6", "--set", "bar-numbers.show=all", "--paper", "auto", "--condensed"].iter().map(|s| s.to_string())).unwrap();
+        assert_eq!(a.style["beams.thickness"], serde_json::json!(0.6));
+        assert_eq!(a.style["bar-numbers.show"], serde_json::json!("all"));
+        assert_eq!(a.style["page.size"], serde_json::json!("auto"));
+        assert_eq!(a.style["condense.enabled"], serde_json::json!(true));
+    }
 }

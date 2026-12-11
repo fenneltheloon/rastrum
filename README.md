@@ -9,7 +9,7 @@ title "Minuet in G"
 composer "Christian Petzold"
 key g major
 time 3/4
-tempo "Allegretto" 4=112
+tempo "Allegretto" (4=112)
 
 part piano {
   staff { d4\p g,8( a b c) | d4 g,* g* | e'4( c8 d e f#) | g4 g,* g* | }
@@ -21,8 +21,11 @@ part piano {
 
 ```sh
 cargo build --release -p rastrum-cli          # builds target/release/rastrum
-rastrum compile examples/minuet.ras           # → examples/minuet.pdf
+rastrum compile examples/minuet.ras           # → examples/minuet.pdf (A4)
 rastrum compile score.ras -o score.png        # pdf | svg | png
+rastrum compile motif.ras --paper auto -o motif.svg   # page fits the music
+rastrum compile score.ras --condensed --set bar-numbers.show=all
+rastrum style beams                           # list style settings
 rastrum parts examples/orchestra.ras          # one transposed PDF per part
 rastrum check score.ras                       # errors & warnings with source excerpts
 rastrum instruments sax                       # browse instrument defaults
@@ -103,7 +106,10 @@ time 4/4
 tempo "Andante" 4=72
 transpose concert            // engrave in concert pitch (default: written)
 
-let motif = { c8 d e f }     // reusable music: insert with \motif
+let motif = { c8 d e f }     // reusable music: insert with #motif
+include "parts/horn.ras"     // multi-file projects (also inside parts, lyrics, style)
+global { s1*8 \key a major } // score-wide changes; `\time`/`\key` inside a part are local to it
+style { beams.thickness: 0.6; page.size: letter }   // any engraving setting
 
 part violin "Violin I" "Vln. I" { … }      // instrument id, optional full and short names
 part piano {
@@ -137,6 +143,28 @@ Run `rastrum instruments` for the full table. Some examples:
 
 Drum kit names on a 5-line staff: `bd sn ss hh hho hhp ride rb cr spl ch tomh tomm ft ftl cb tamb cl wb`.
 On 1- or 2-line staves: `x`/`tone`, `hi`/`slap`, `lo`/`bass`, `mute`, `rim`.
+
+## Documentation
+
+The full manual is an mdbook in `docs/`: every notation concept with worked
+examples (engraved from source at build time), layout and style guides, and
+references for every style setting, command and instrument, generated from the
+code so they never fall out of date.
+
+```sh
+cargo install mdbook
+cd docs && mdbook serve
+```
+
+Highlights:
+
+* **Style system**: 125 settings in 18 groups (`page`, `text`, `beams`, `slurs`, `dynamics`, `condense`, …), set in `style { }` blocks, with `--set key=value`, or Typst's `style:` argument.
+* **Pages**: A4 by default; any named paper (`letter`, `a3`, `concert`, …), a custom `230mm x 305mm`, or `auto` to fit the page to the music.
+* **Text**: Noto Serif by default (`text.font`), embedded in the CLI.
+* **Polymeter**: time and key signatures belong to parts; barlines align where meters coincide.
+* **Condensed scores**: `condense.enabled` pairs like instruments (a2, 1., 2., chords or voices) and hides empty staves.
+* **Multi-file projects**: `include` parts, lyrics and house styles.
+* **Beaming**: automatic by meter, `[ ]` manual beams, `\nobeam`, `\autobeam off`, `\beamgroups 3+3+2`.
 
 ## Architecture
 
