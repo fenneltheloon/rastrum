@@ -1,0 +1,213 @@
+//! Syntax tree for Rastrum source files.
+
+use crate::pitch::Mode;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Span {
+    pub start: usize,
+    pub end: usize,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Document {
+    /// Header fields (`title "…"`, `composer "…"`, …) in order.
+    pub header: Vec<(String, String)>,
+    /// Top-level directives applying to every part (`key`, `time`, `tempo`, …).
+    pub globals: Vec<Item>,
+    pub parts: Vec<PartDef>,
+}
+
+#[derive(Clone, Debug)]
+pub struct PartDef {
+    pub instrument: String,
+    pub name: Option<String>,
+    pub short_name: Option<String>,
+    pub staves: Vec<StaffDef>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct StaffDef {
+    pub voices: Vec<Vec<Item>>,
+    /// Verses of lyrics, each attached to the first voice.
+    pub lyrics: Vec<Vec<Syllable>>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub struct Syllable {
+    pub text: String,
+    /// `foo-`: hyphen to the next syllable.
+    pub hyphen: bool,
+    /// `_`: no syllable, extend the previous one (melisma).
+    pub skip: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Accidental {
+    DoubleFlat,
+    Flat,
+    Natural,
+    Sharp,
+    DoubleSharp,
+}
+
+#[derive(Clone, Debug)]
+pub struct PitchSpec {
+    /// 0 = c … 6 = b
+    pub step: u8,
+    pub alter: i8,
+    /// Octave marks: +1 per `'`, -1 per `,`.
+    pub octave_marks: i8,
+    /// `!`: always print the accidental.
+    pub force_accidental: bool,
+    /// `?`: print a cautionary accidental in parentheses.
+    pub cautionary: bool,
+    /// Drum name, for percussion staves.
+    pub drum: Option<String>,
+    pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Duration {
+    /// 0 = breve, 1 = whole, 2 = half, 3 = quarter, 4 = eighth …
+    /// stored as the denominator exponent + 1 (breve = 0).
+    pub log: u8,
+    pub dots: u8,
+}
+
+impl Duration {
+    pub fn denominator_to_log(d: u32) -> Option<u8> {
+        Some(match d {
+            0 => 0,
+            1 => 1,
+            2 => 2,
+            4 => 3,
+            8 => 4,
+            16 => 5,
+            32 => 6,
+            64 => 7,
+            128 => 8,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Articulation {
+    Staccato,
+    Tenuto,
+    Marcato,
+    Accent,
+    Staccatissimo,
+    Fermata,
+    Trill,
+    Turn,
+    Mordent,
+    Prall,
+    UpBow,
+    DownBow,
+    Harmonic,
+    Open,
+    Stopped,
+    Snap,
+    Breath,
+    Caesura,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BarType {
+    Single,
+    Double,
+    Final,
+    RepeatStart,
+    RepeatEnd,
+    RepeatBoth,
+    Dashed,
+    Invisible,
+}
+
+#[derive(Clone, Debug)]
+pub enum TimeSpec {
+    Fraction(u32, u32),
+    /// Additive meter, e.g. 3+2+2/8.
+    Additive(Vec<u32>, u32),
+    Common,
+    Cut,
+}
+
+#[derive(Clone, Debug)]
+pub struct TempoSpec {
+    pub text: Option<String>,
+    pub beat: Option<Duration>,
+    pub bpm: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub enum Command {
+    Key { tonic: PitchSpec, mode: Mode },
+    KeyNone,
+    Time(TimeSpec),
+    Clef(String),
+    Tempo(TempoSpec),
+    Partial(Duration),
+    Dynamic(String),
+    /// Hairpins carry an optional name (`\<@a`) so several can overlap.
+    HairpinCresc(Option<String>),
+    HairpinDim(Option<String>),
+    HairpinEnd(Option<String>),
+    Articulation(Articulation),
+    TextAbove(String),
+    TextBelow(String),
+    Rehearsal(Option<String>),
+    Segno,
+    Coda,
+    Pedal,
+    PedalUp,
+    Break,
+    StemUp,
+    StemDown,
+    StemAuto,
+    Volta(String),
+    Transpose(String),
+    /// User-defined variable reference (`\motif`).
+    Var(String),
+    Ottava(i8),
+}
+
+#[derive(Clone, Debug)]
+pub enum Item {
+    Note {
+        pitch: PitchSpec,
+        dur: Option<Duration>,
+        arts: Vec<Articulation>,
+        span: Span,
+    },
+    Chord {
+        pitches: Vec<PitchSpec>,
+        dur: Option<Duration>,
+        arts: Vec<Articulation>,
+        span: Span,
+    },
+    Rest {
+        dur: Option<Duration>,
+        arts: Vec<Articulation>,
+        span: Span,
+    },
+    /// Spacer: takes time but draws nothing.
+    Skip { dur: Option<Duration>, span: Span },
+    /// Full-measure rest(s): `R` or `R*4`.
+    MeasureRest { count: u32, span: Span },
+    Bar { kind: BarType, span: Span },
+    /// `(`; `postfix` when written directly after a note (`c4(`), which then starts the slur.
+    /// Optional `id` (`(@a` … `)@a`) lets slurs overlap instead of nesting.
+    SlurStart { postfix: bool, id: Option<String> },
+    SlurEnd { id: Option<String> },
+    BeamStart { postfix: bool },
+    BeamEnd,
+    Tie,
+    ChordSymbol(String),
+    Tuplet { num: u32, den: u32, items: Vec<Item>, span: Span },
+    Grace { items: Vec<Item>, slash: bool },
+    Cmd { cmd: Command, span: Span },
+}

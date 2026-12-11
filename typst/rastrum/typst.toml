@@ -1,0 +1,10 @@
+[package]
+name = "rastrum"
+version = "0.1.0"
+entrypoint = "lib.typ"
+authors = ["Rastrum contributors"]
+license = "Apache-2.0"
+description = "Music engraving for Typst: a clean music markup language with SMuFL (Bravura) output."
+keywords = ["music", "notation", "score", "engraving", "smufl"]
+categories = ["visualization"]
+exclude = []

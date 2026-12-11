@@ -1,0 +1,26 @@
+{
+  "name": "rastrum",
+  "displayName": "Rastrum",
+  "description": "Syntax highlighting for the Rastrum music markup language",
+  "version": "0.1.0",
+  "publisher": "rastrum",
+  "engines": { "vscode": "^1.80.0" },
+  "categories": ["Programming Languages"],
+  "contributes": {
+    "languages": [{
+      "id": "rastrum",
+      "aliases": ["Rastrum", "rastrum"],
+      "extensions": [".ras"],
+      "configuration": "./language-configuration.json"
+    }],
+    "grammars": [
+      { "language": "rastrum", "scopeName": "source.rastrum", "path": "./syntaxes/rastrum.tmLanguage.json" },
+      {
+        "scopeName": "markup.rastrum.typst-injection",
+        "path": "./syntaxes/typst-injection.json",
+        "injectTo": ["source.typst"],
+        "embeddedLanguages": { "meta.embedded.block.rastrum": "rastrum" }
+      }
+    ]
+  }
+}

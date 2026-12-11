@@ -1,0 +1,24 @@
+// Pop/rock band: vocal with lyrics, electric guitar (treble 8vb clef),
+// bass guitar (sounds an octave lower than written), and drum kit in two voices.
+title "Rastrum Rock"
+composer "Rastrum example"
+key e minor
+time 4/4
+tempo "Driving" 4=120
+
+part voice "Vocals" "Voc." {
+  r4 e8 e g4 a8 b~ | b2 r | r4 e,8 e g4 b8 a~ | a1 |
+  lyrics { I've been wait- ing so | long for the morn- ing light }
+}
+part electric-guitar {
+  "Em" <e b' e>4 r8 <e b' e> r4 <e b' e> | "C" <c g' c>4 r8 <c g' c> r4 <c g' c> |
+  "G" <g d' g>4 r8 <g d' g> r4 <g d' g> | "D" <d a' d>2 <d a' d> |
+}
+part bass-guitar {
+  e8 e e e e e e e | c c c c c c c c | g g g g g g g g | d' d d d d4 d |
+}
+part drums {
+  voice { cr8 hh <hh sn> hh hh hh <hh sn> hh | hh hh <hh sn> hh hh hh <hh sn> hh |
+          hh hh <hh sn> hh hh hh <hh sn> hh | hh hh <hh sn> hh <sn tomh>16 sn tomh tomm ft ft ft ft | }
+  voice { bd4 r8 bd bd4 r | bd4 r8 bd bd4 r | bd4 r8 bd bd4 r | bd4 r bd2 | }
+}

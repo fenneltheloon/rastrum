@@ -1,0 +1,5 @@
+/target
+*.pdf
+*.png
+examples/*.parts/
+_*.typ

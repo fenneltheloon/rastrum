@@ -1,0 +1,194 @@
+# Rastrum
+
+A music markup language and engraving engine written in Rust and built on Typst.
+Scores can be embedded in any Typst document or typeset as standalone PDF, SVG or PNG.
+Notation is drawn with the SMuFL font [Bravura](https://github.com/steinbergmedia/bravura).
+
+```rastrum
+title "Minuet in G"
+composer "Christian Petzold"
+key g major
+time 3/4
+tempo "Allegretto" 4=112
+
+part piano {
+  staff { d4\p g,8( a b c) | d4 g,* g* | e'4( c8 d e f#) | g4 g,* g* | }
+  staff { <g, b d>2 a4 | b2. | c2. | b2. | }
+}
+```
+
+## Quick start
+
+```sh
+cargo build --release -p rastrum-cli          # builds target/release/rastrum
+rastrum compile examples/minuet.ras           # → examples/minuet.pdf
+rastrum compile score.ras -o score.png        # pdf | svg | png
+rastrum parts examples/orchestra.ras          # one transposed PDF per part
+rastrum check score.ras                       # errors & warnings with source excerpts
+rastrum instruments sax                       # browse instrument defaults
+rastrum new quartet.ras --instruments violin,violin,viola,cello
+```
+
+In a Typst document (copy or symlink `typst/rastrum` to your local package directory as `rastrum/0.1.0`):
+
+```typst
+#import "@local/rastrum:0.1.0": score, rastrum-blocks
+
+#score(read("minuet.ras"))                 // fills the available width
+#score(staff-space: 1.5mm, transpose: "concert", read("orchestra.ras"))
+
+#show: rastrum-blocks                       // render ```rastrum raw blocks as scores
+```
+
+`rastrum compile doc.typ` also works. The CLI bundles the package as `@local/rastrum:0.1.0`.
+
+## The language
+
+### Notes
+
+| Write | Meaning |
+|---|---|
+| `c d e f g a b` | pitch names |
+| `#` `b` `x` `bb` `n` | sharp, flat, double sharp, double flat, forced natural: `f#`, `bb` (B♭), `ebb`, `cx`, `bn` |
+| `!` `?` | always show the accidental / show a cautionary one in parentheses: `f#!`, `bb?` |
+| `'` `,` | octave up / down from the relative choice (see below) |
+| `1 2 4 8 16 32 64 128`, `0` | duration (`0` is a breve); dots follow: `4.` `8..` |
+| `*` `_` `^` `>` | staccato, tenuto, marcato, accent: `c4*>` |
+| `r4` `R` `R*4` `s4` | rest, full-measure rest, four measures of rest, invisible spacer |
+| `<c e g>2` | chord |
+| `~` | tie: `c2~ c8` |
+| `(` `)` | slur: `(c d e)` or LilyPond-style `c( d e)` |
+| `[` `]` | manual beam |
+| `|` `||` `|.` `|:` `:|` `:|:` `|!` | barlines; `|` is also a bar check |
+| `"Cmaj7"` | chord symbol attached to the next note (`b`/`#` render as ♭/♯) |
+| `3{ c8 d e }`, `5:4{ … }` | tuplets (`\tuplet 3/2 { … }` also works) |
+
+Durations carry forward, so `c4 d e f` is four quarter notes.
+Pitches are **relative**: each note goes to the octave closest to the previous note, and `'`/`,` shift from there.
+The first note of a staff is placed relative to the middle line of the instrument's clef.
+Input is always in **concert pitch**. Transposing instruments are written transposed automatically.
+
+### Named (overlapping) slurs and hairpins
+
+Plain `(` `)` slurs nest. Give spans a name with `@` to overlap them freely:
+
+```rastrum
+(@phrase c4 (d e) f | g a b c )@phrase     // a phrase mark over two inner slurs
+(@a e4 (@b f g )@a a )@b                   // two crossing slurs
+c4\<@x d e\<@y f | g a\!@y b c\!@x          // overlapping hairpins, stacked in lanes
+```
+
+A dynamic such as `\f` ends only the unnamed hairpin. Named hairpins end with `\!@name`,
+or when another hairpin with the same name starts.
+
+### Commands (after a note unless noted)
+
+* Dynamics: `\ppp … \fff \fp \sf \sfz \sffz \rfz \fz \n`
+* Hairpins: `\<`, `\>`, `\!` (or `\cresc`, `\dim`)
+* Articulations and ornaments: `\fermata \staccatissimo \trill \turn \mordent \prall \upbow \downbow \harmonic \open \stopped \snap \breath \caesura`
+* Text: `\text "dolce"` (above), `\textbelow "pizz."`
+* Pedal: `\ped`, `\pedup`
+* Structure (placed where they occur): `\key d major`, `\time 6/8`, `\time 3+2+2/8`, `\time common`, `\clef bass`, `\tempo "Allegro" 4.=120`, `\partial 4`, `\mark` (auto letters) or `\mark "B"`, `\volta 1`, `\segno`, `\coda`, `\break`, `\ottava 1` / `\ottava 0`
+* Voices: `\stemup`, `\stemdown`, `\stemauto`
+* Grace notes: `\grace { e16 f# }`, `\acciaccatura e8`
+
+Keys take any mode: `major minor dorian phrygian lydian mixolydian locrian`, or `none`.
+
+### Structure
+
+```rastrum
+title "…"  subtitle "…"  composer "…"  arranger "…"  lyricist "…"  opus "…"  copyright "…"
+key bb major
+time 4/4
+tempo "Andante" 4=72
+transpose concert            // engrave in concert pitch (default: written)
+
+let motif = { c8 d e f }     // reusable music: insert with \motif
+
+part violin "Violin I" "Vln. I" { … }      // instrument id, optional full and short names
+part piano {
+  staff { voice { … } voice { … } }        // two voices: stems up / down
+  staff { \clef bass … }
+}
+part soprano {
+  c4 d e f |
+  lyrics { Glo- ri- a _ in ex- cel- sis }  // `-` hyphenates, `_` skips a note (melisma)
+  lyrics { second verse … }
+}
+part drums {
+  voice { hh8 hh <hh sn> hh hh hh <hh sn> hh }
+  voice { bd4 r8 bd bd4 r }
+}
+```
+
+Notes inside a slur get no syllable, and an extender line is drawn after them.
+Bar lines inside `lyrics` are ignored, so you can use them to keep your place.
+
+### Instruments
+
+There are over 100 instruments with default clefs, transpositions, ranges (out-of-range notes produce a warning), staff counts and family brackets.
+Run `rastrum instruments` for the full table. Some examples:
+
+* **Orchestral**: `piccolo` (+8ve), `flute`, `oboe`, `english-horn` (−P5), `clarinet` (B♭), `clarinet-a`, `bass-clarinet`, `bassoon`, `horn` (F, no key signature), `trumpet` (B♭), `trombone`, `tuba`, `timpani`, `glockenspiel` (+2 8ves), `xylophone`, `harp`, `celesta`, `violin`, `viola` (alto clef), `cello`, `double-bass` (−8ve)
+* **Jazz**: `alto-sax` (−M6), `tenor-sax` (−M9), `baritone-sax` (−M13), `flugelhorn`, `vibraphone`, `jazz-guitar`, `upright-bass`, `drums`
+* **Popular**: `voice`, `electric-guitar` (treble 8vb clef), `bass-guitar` (−8ve), `keyboard`, `synth`, `drums`
+* **Choral**: `soprano`, `mezzo-soprano`, `alto`, `tenor` (treble 8vb), `baritone`, `bass`. Vocal staves place dynamics above the staff to keep them clear of lyrics.
+* **World**: `sitar`, `bansuri`, `tabla` (2-line staff, bols `dha ge na tin ka`), `oud`, `qanun`, `ney`, `erhu`, `pipa`, `guzheng`, `koto`, `shakuhachi`, `shamisen`, `gayageum`, `djembe`, `kora`, `mbira`, `steelpan`, `congas`, `cajon`, `charango`, `bouzouki`, `tin-whistle` (+8ve), `bagpipes` (no key signature), `bodhran`, `hardanger-fiddle`, `didgeridoo`, …
+
+Drum kit names on a 5-line staff: `bd sn ss hh hho hhp ride rb cr spl ch tomh tomm ft ftl cb tamb cl wb`.
+On 1- or 2-line staves: `x`/`tone`, `hi`/`slap`, `lo`/`bass`, `mute`, `rim`.
+
+## Architecture
+
+```
+crates/rastrum-core     parser → semantic model → engraver → SVG + text overlays
+  build.rs              extracts Bravura outlines + SMuFL metadata into a compact table
+  src/parser.rs         hand-written parser with line/column diagnostics
+  src/model.rs          relative pitch, measures, ties across barlines, transposition,
+                        accidentals, lyric alignment, named spans
+  src/layout.rs         spacing, line breaking, justification, stems, beams, slurs,
+                        ties, tuplets, dynamics, hairpins, lyrics, brackets, …
+  src/instruments.rs    instrument and drum-map database
+crates/rastrum-plugin   Typst WebAssembly plugin (wasm-minimal-protocol, no extra deps)
+crates/rastrum-cli      `rastrum` binary; embeds the Typst compiler for PDF/SVG/PNG
+typst/rastrum           the Typst package (lib.typ + rastrum.wasm)
+```
+
+The engraver returns **one SVG per system**, plus positioned **text items** (lyrics, chord symbols, names, tempo marks, …).
+Typst places the systems as separate blocks, so long scores break across pages naturally.
+Text is set with the document's own fonts, and each text item has a `role` that you can style:
+
+```typst
+#score(read("song.ras"), styles: (chord: (font: "Inter", weight: "bold"), lyric: (style: "italic")))
+```
+
+`engrave(src, width: …)` returns the raw engraving (`systems`, `header`, `parts`, `diagnostics`).
+Use it to build your own layouts, such as two-column exercises, flash cards or analysis overlays.
+
+### Rebuilding the plugin
+
+```sh
+rustup target add wasm32-unknown-unknown
+./scripts/build-plugin.sh                  # rebuilds typst/rastrum/rastrum.wasm
+cargo build -p rastrum-cli                 # the CLI embeds the package at build time
+```
+
+## Status and roadmap
+
+Working now: everything shown in `examples/` (piano, chorale with verses, lead sheet, orchestra with transposed parts, rock band with drum kit, world instruments, tuplets, grace notes, ottavas, voltas, repeats, multi-measure rests in parts).
+
+Planned:
+- cross-staff beaming
+- guitar tablature
+- slash and rhythm notation
+- tremolos
+- cue notes
+- courtesy key/time signatures at line ends
+- MIDI and MusicXML export
+- a watch mode and an LSP for editors
+- collision avoidance between dynamics and lyrics in dense passages
+
+## License
+
+Code: Apache-2.0. Bravura is licensed under the SIL Open Font License (`assets/bravura/OFL.txt`).
+Only outlines and metrics of the glyphs used are embedded in the build.

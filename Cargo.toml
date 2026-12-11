@@ -1,0 +1,14 @@
+[workspace]
+resolver = "2"
+members = ["crates/rastrum-core", "crates/rastrum-plugin", "crates/rastrum-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+
+[profile.release.package.rastrum-plugin]
+opt-level = "s"
+
+[profile.release]
+lto = "thin"

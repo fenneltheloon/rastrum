@@ -1,0 +1,20 @@
+[package]
+name = "rastrum-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Command-line compiler for Rastrum scores, built on the Typst compiler"
+
+[[bin]]
+name = "rastrum"
+path = "src/main.rs"
+
+[dependencies]
+rastrum-core = { path = "../rastrum-core" }
+serde_json = "1.0.157"
+typst = "0.15.1"
+typst-kit = { version = "0.15.1", features = ["embedded-fonts", "scan-fonts"] }
+typst-layout = "0.15.1"
+typst-pdf = "0.15.1"
+typst-render = "0.15.1"
+typst-svg = "0.15.1"

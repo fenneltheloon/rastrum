@@ -1,0 +1,13 @@
+[package]
+name = "rastrum-plugin"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Typst WebAssembly plugin wrapping the Rastrum engraver"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+rastrum-core = { path = "../rastrum-core" }
+serde_json = "1"

@@ -1,0 +1,296 @@
+//! Pitches, intervals, keys and rational durations.
+
+use std::cmp::Ordering;
+use std::fmt;
+use std::ops::{Add, Div, Mul, Sub};
+
+/// Exact rational number used for musical time (in whole notes).
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+pub struct Frac {
+    pub n: i64,
+    pub d: i64,
+}
+
+fn gcd(a: i64, b: i64) -> i64 {
+    let (mut a, mut b) = (a.abs(), b.abs());
+    while b != 0 {
+        let t = a % b;
+        a = b;
+        b = t;
+    }
+    a.max(1)
+}
+
+impl Frac {
+    pub const ZERO: Frac = Frac { n: 0, d: 1 };
+    pub fn new(n: i64, d: i64) -> Frac {
+        assert!(d != 0, "zero denominator");
+        let g = gcd(n, d);
+        let s = if d < 0 { -1 } else { 1 };
+        Frac { n: s * n / g, d: s * d / g }
+    }
+    pub fn int(n: i64) -> Frac {
+        Frac { n, d: 1 }
+    }
+    pub fn f64(self) -> f64 {
+        self.n as f64 / self.d as f64
+    }
+    pub fn is_zero(self) -> bool {
+        self.n == 0
+    }
+    pub fn floor_div(self, other: Frac) -> i64 {
+        let q = self / other;
+        q.n.div_euclid(q.d)
+    }
+}
+
+impl Add for Frac {
+    type Output = Frac;
+    fn add(self, o: Frac) -> Frac {
+        Frac::new(self.n * o.d + o.n * self.d, self.d * o.d)
+    }
+}
+impl Sub for Frac {
+    type Output = Frac;
+    fn sub(self, o: Frac) -> Frac {
+        Frac::new(self.n * o.d - o.n * self.d, self.d * o.d)
+    }
+}
+impl Mul for Frac {
+    type Output = Frac;
+    fn mul(self, o: Frac) -> Frac {
+        Frac::new(self.n * o.n, self.d * o.d)
+    }
+}
+impl Div for Frac {
+    type Output = Frac;
+    fn div(self, o: Frac) -> Frac {
+        Frac::new(self.n * o.d, self.d * o.n)
+    }
+}
+impl PartialOrd for Frac {
+    fn partial_cmp(&self, o: &Frac) -> Option<Ordering> {
+        Some(self.cmp(o))
+    }
+}
+impl Ord for Frac {
+    fn cmp(&self, o: &Frac) -> Ordering {
+        (self.n as i128 * o.d as i128).cmp(&(o.n as i128 * self.d as i128))
+    }
+}
+impl fmt::Display for Frac {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        if self.d == 1 { write!(f, "{}", self.n) } else { write!(f, "{}/{}", self.n, self.d) }
+    }
+}
+
+/// Diatonic step: 0 = C … 6 = B.
+pub const STEP_NAMES: [char; 7] = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
+const STEP_SEMIS: [i32; 7] = [0, 2, 4, 5, 7, 9, 11];
+
+/// A spelled pitch. Octave numbering is scientific (C4 = middle C).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Pitch {
+    pub step: u8,
+    pub alter: i8,
+    pub octave: i8,
+}
+
+impl Pitch {
+    pub fn new(step: u8, alter: i8, octave: i8) -> Pitch {
+        Pitch { step, alter, octave }
+    }
+    /// Diatonic index: octave * 7 + step.
+    pub fn diatonic(self) -> i32 {
+        self.octave as i32 * 7 + self.step as i32
+    }
+    pub fn from_diatonic(d: i32, alter: i8) -> Pitch {
+        Pitch { step: d.rem_euclid(7) as u8, alter, octave: d.div_euclid(7) as i8 }
+    }
+    /// MIDI-style semitone number (C4 = 60).
+    pub fn semitones(self) -> i32 {
+        (self.octave as i32 + 1) * 12 + STEP_SEMIS[self.step as usize] + self.alter as i32
+    }
+    pub fn transpose(self, iv: Interval) -> Pitch {
+        let d = self.diatonic() + iv.steps;
+        let natural = Pitch::from_diatonic(d, 0);
+        let target = self.semitones() + iv.semis;
+        let alter = target - natural.semitones();
+        Pitch { alter: alter as i8, ..natural }
+    }
+    /// Position on the circle of fifths of this pitch class (C = 0, G = 1, F = -1).
+    pub fn fifths(self) -> i32 {
+        const F: [i32; 7] = [0, 2, 4, -1, 1, 3, 5];
+        F[self.step as usize] + 7 * self.alter as i32
+    }
+    pub fn name(self) -> String {
+        let acc = match self.alter {
+            -2 => "bb",
+            -1 => "b",
+            1 => "#",
+            2 => "x",
+            _ => "",
+        };
+        format!("{}{}{}", STEP_NAMES[self.step as usize].to_ascii_lowercase(), acc, self.octave)
+    }
+}
+
+/// A spelled interval: diatonic steps plus chromatic semitones.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub struct Interval {
+    pub steps: i32,
+    pub semis: i32,
+}
+
+impl Interval {
+    pub const UNISON: Interval = Interval { steps: 0, semis: 0 };
+    pub const fn new(steps: i32, semis: i32) -> Interval {
+        Interval { steps, semis }
+    }
+    pub fn neg(self) -> Interval {
+        Interval { steps: -self.steps, semis: -self.semis }
+    }
+    pub fn add(self, o: Interval) -> Interval {
+        Interval { steps: self.steps + o.steps, semis: self.semis + o.semis }
+    }
+    pub fn is_unison(self) -> bool {
+        self.steps == 0 && self.semis == 0
+    }
+    /// Interval from `a` up to `b`.
+    pub fn between(a: Pitch, b: Pitch) -> Interval {
+        Interval { steps: b.diatonic() - a.diatonic(), semis: b.semitones() - a.semitones() }
+    }
+    /// Pure octave shifts only (e.g. guitar, piccolo).
+    pub fn octaves(self) -> Option<i32> {
+        if self.steps % 7 == 0 && self.semis == self.steps / 7 * 12 { Some(self.steps / 7) } else { None }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Mode {
+    Major,
+    Minor,
+    Dorian,
+    Phrygian,
+    Lydian,
+    Mixolydian,
+    Locrian,
+    /// No key signature (open key / atonal).
+    None,
+}
+
+impl Mode {
+    pub fn parse(s: &str) -> Option<Mode> {
+        Some(match s {
+            "major" | "maj" | "ionian" => Mode::Major,
+            "minor" | "min" | "aeolian" => Mode::Minor,
+            "dorian" => Mode::Dorian,
+            "phrygian" => Mode::Phrygian,
+            "lydian" => Mode::Lydian,
+            "mixolydian" => Mode::Mixolydian,
+            "locrian" => Mode::Locrian,
+            _ => return None,
+        })
+    }
+    fn offset(self) -> i32 {
+        match self {
+            Mode::Major | Mode::None => 0,
+            Mode::Minor => -3,
+            Mode::Dorian => -2,
+            Mode::Phrygian => -4,
+            Mode::Lydian => 1,
+            Mode::Mixolydian => -1,
+            Mode::Locrian => -5,
+        }
+    }
+}
+
+/// A key signature.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Key {
+    pub tonic: Pitch,
+    pub mode: Mode,
+}
+
+impl Default for Key {
+    fn default() -> Self {
+        Key { tonic: Pitch::new(0, 0, 4), mode: Mode::Major }
+    }
+}
+
+/// Order in which sharps are added to key signatures (F C G D A E B).
+pub const SHARP_ORDER: [u8; 7] = [3, 0, 4, 1, 5, 2, 6];
+/// Order in which flats are added (B E A D G C F).
+pub const FLAT_ORDER: [u8; 7] = [6, 2, 5, 1, 4, 0, 3];
+
+impl Key {
+    pub fn open() -> Key {
+        Key { tonic: Pitch::new(0, 0, 4), mode: Mode::None }
+    }
+    /// Number of sharps (positive) or flats (negative).
+    pub fn fifths(self) -> i32 {
+        if self.mode == Mode::None {
+            return 0;
+        }
+        self.tonic.fifths() + self.mode.offset()
+    }
+    /// Alteration the key signature applies to a diatonic step.
+    pub fn alter_for(self, step: u8) -> i8 {
+        let f = self.fifths();
+        let mut alter = 0i8;
+        // Keys beyond 7 sharps/flats produce double accidentals.
+        for i in 0..f.unsigned_abs() as usize {
+            let order = if f > 0 { SHARP_ORDER } else { FLAT_ORDER };
+            if order[i % 7] == step {
+                alter += if f > 0 { 1 } else { -1 };
+            }
+        }
+        alter
+    }
+    pub fn transpose(self, iv: Interval) -> Key {
+        if self.mode == Mode::None {
+            return self;
+        }
+        let mut k = Key { tonic: self.tonic.transpose(iv), mode: self.mode };
+        // Respell enharmonically to keep the signature readable (≤ 7 accidentals).
+        let f = k.fifths();
+        if f > 7 {
+            k.tonic = k.tonic.transpose(Interval::new(1, 0)); // e.g. G# → Ab (dim 2nd up)
+        } else if f < -7 {
+            k.tonic = k.tonic.transpose(Interval::new(-1, 0));
+        }
+        k
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn transpose_major_second() {
+        let c = Pitch::new(0, 0, 4);
+        let d = c.transpose(Interval::new(1, 2));
+        assert_eq!(d, Pitch::new(1, 0, 4));
+        let bb = Pitch::new(6, -1, 3);
+        assert_eq!(bb.transpose(Interval::new(1, 2)), Pitch::new(0, 0, 4));
+        let fs = Pitch::new(3, 1, 4);
+        assert_eq!(fs.transpose(Interval::new(1, 2)), Pitch::new(4, 1, 4));
+    }
+    #[test]
+    fn keys() {
+        let d_major = Key { tonic: Pitch::new(1, 0, 4), mode: Mode::Major };
+        assert_eq!(d_major.fifths(), 2);
+        assert_eq!(d_major.alter_for(3), 1);
+        assert_eq!(d_major.alter_for(0), 1);
+        let g_minor = Key { tonic: Pitch::new(4, 0, 4), mode: Mode::Minor };
+        assert_eq!(g_minor.fifths(), -2);
+        // Concert Eb major for a Bb instrument becomes F major.
+        let eb = Key { tonic: Pitch::new(2, -1, 4), mode: Mode::Major };
+        assert_eq!(eb.transpose(Interval::new(1, 2)).fifths(), -1);
+    }
+    #[test]
+    fn frac() {
+        assert_eq!(Frac::new(1, 4) + Frac::new(1, 8), Frac::new(3, 8));
+        assert!(Frac::new(1, 3) < Frac::new(1, 2));
+    }
+}

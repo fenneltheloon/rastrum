@@ -1,0 +1,13 @@
+{
+  "scopeName": "markup.rastrum.typst-injection",
+  "injectionSelector": "L:source.typst",
+  "patterns": [
+    {
+      "begin": "(```)(rastrum|ras)\\b",
+      "end": "```",
+      "beginCaptures": { "1": { "name": "punctuation.definition.raw.typst" }, "2": { "name": "fenced_code.block.language" } },
+      "contentName": "meta.embedded.block.rastrum",
+      "patterns": [{ "include": "source.rastrum" }]
+    }
+  ]
+}
