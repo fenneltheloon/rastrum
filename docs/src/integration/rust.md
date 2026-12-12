@@ -41,9 +41,13 @@ relative to the main file's folder, already normalised (`parts/../x.ras` →
 | `width: Option<f64>` | system width in staff spaces; overrides the page |
 | `line_width_mm: Option<f64>` | system width in millimetres; the staff size comes from the style |
 | `transpose: Option<String>` | `"written"` or `"concert"` |
-| `parts: Option<Vec<String>>` | only these parts (index, instrument id or name) |
+| `parts: Option<Vec<String>>` | a smaller full score of these parts (label, index, instrument id or name) |
+| `part: Option<String>` | the part score of the part with this label: `parts { … }` settings and cues apply |
 | `embed_text: bool` | also write `<text>` elements into each system's SVG |
 | `style: serde_json::Value` | style overrides (dotted or nested) |
+
+`rastrum_core::part_score_labels(src, loader)` lists the labels of the parts
+that get a part score without engraving anything.
 
 `Options` deserialises from JSON with kebab-case keys, which is how the Typst
 plugin receives it.
@@ -60,7 +64,9 @@ Output
 │   ├── staves[]          y of each staff's middle line (NaN when hidden)
 │   └── measures          first and last bar number
 ├── header                title, composer, …
-├── parts[]               part names
+├── parts[]               names of the engraved parts
+├── labels[]              labels of every part in the project
+├── part_scores[]         labels of the parts that get a part score
 ├── page                  { width_mm, height_mm (null = auto), margin_*_mm,
 │                           staff_space_mm, line_width, fit_width }
 ├── style                 the effective style (all groups)

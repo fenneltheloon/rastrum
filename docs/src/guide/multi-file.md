@@ -71,3 +71,11 @@ files yourself: `files: ("parts/flute.ras": read("parts/flute.ras"))`.
 
 `rastrum compile score.ras` reads included files from disk relative to
 `score.ras`. `rastrum check` reports problems across all of them.
+
+## Full score and part scores
+
+A project written this way gives the full score and a part score for every
+player: `rastrum build score.ras`. `score { … }` and `parts { … }` blocks set the
+page size, header and style for each, and parts can [cue](cues.md) each other
+across files, since cues refer to parts by label rather than by file. See
+[Full score and part scores](../layout/parts.md).

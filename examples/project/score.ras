@@ -1,5 +1,6 @@
 // A score split over several files: each part lives in parts/, lyrics in
 // lyrics/, and the house style in house.style. Paths are relative to this file.
+// `rastrum build score.ras` writes the full score and a part score per part.
 title "Evening Song"
 composer "Rastrum example"
 #key(g, major)
@@ -8,5 +9,12 @@ composer "Rastrum example"
 
 style { include "house.style" }
 
+include "parts/flute.ras"
 include "parts/soprano.ras"
 include "parts/piano.ras"
+
+// The full score on A4; the part scores on A5 with bar numbers on every bar.
+score { style { page.size: a4 } }
+parts {
+  style { page.size: a5; bar-numbers.show: all }
+}

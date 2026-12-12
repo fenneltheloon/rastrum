@@ -26,7 +26,9 @@ rastrum compile score.ras -o score.png        # pdf | svg | png
 rastrum compile motif.ras --paper auto -o motif.svg   # page fits the music
 rastrum compile score.ras --condensed --set bar-numbers.show=all
 rastrum style beams                           # list style settings
-rastrum parts examples/orchestra.ras          # one transposed PDF per part
+rastrum build examples/project/score.ras      # full score + one part score per part
+rastrum compile score.ras --part horn1        # one part score
+rastrum parts examples/orchestra.ras          # every part score
 rastrum check score.ras                       # errors & warnings with source excerpts
 rastrum instruments sax                       # browse instrument defaults
 rastrum new quartet.ras --instruments violin,violin,viola,cello
@@ -111,7 +113,8 @@ include "parts/horn.ras"     // multi-file projects (also inside parts, lyrics, 
 global { s1*8 #key(a, major) } // score-wide changes; `#time`/`#key` inside a part are local to it
 style { beams.thickness: 0.6; page.size: letter }   // any engraving setting
 
-part <violin> "Violin I" "Vln. I" { … }      // instrument id, optional full and short names
+part <violin1> "Violin I" "Vln. I" { … }     // label: instrument id + optional number; full and short names
+part <horn> { R*4 | #cue(part: violin1)[R*2] | c1 }   // cue: the violin's notes, read live, small over the rests
 part <piano> {
   staff { voice { … } voice { … } }        // two voices: stems up / down
   staff { #clef(bass) … }
@@ -125,6 +128,11 @@ part <drums> {
   voice { hh8 hh <hh sn> hh hh hh <hh sn> hh }
   voice { bd4 r8 bd bd4 r }
 }
+
+score { #transpose(concert) style { page.size: a3 } }   // full-score settings
+parts { style { page.size: a4 } }                        // part-score settings
+parts(part: horn) { subtitle "Horn in F" }               // one part score
+// #only(in: parts)[#break] keeps commands in the part scores only
 ```
 
 Notes inside a slur get no syllable, and an extender line is drawn after them.
@@ -203,14 +211,13 @@ cargo build -p rastrum-cli                 # the CLI embeds the package at build
 
 ## Status and roadmap
 
-Working now: everything shown in `examples/` (piano, chorale with verses, lead sheet, orchestra with transposed parts, rock band with drum kit, world instruments, tuplets, grace notes, ottavas, voltas, repeats, multi-measure rests in parts).
+Working now: everything shown in `examples/` (piano, chorale with verses, lead sheet, orchestra with transposed parts, rock band with drum kit, world instruments, tuplets, grace notes, ottavas, voltas, repeats, multi-measure rests in parts, part scores with live cues).
 
 Planned:
 - cross-staff beaming
 - guitar tablature
 - slash and rhythm notation
 - tremolos
-- cue notes
 - courtesy key/time signatures at line ends
 - MIDI and MusicXML export
 - a watch mode and an LSP for editors

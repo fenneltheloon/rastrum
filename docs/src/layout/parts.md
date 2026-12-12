@@ -1,25 +1,109 @@
-# Part extraction
+# Full score and part scores
+
+One project gives both the full score and a part score for every player. You
+write each part once, and Rastrum builds every output from the same files:
 
 ```sh
-rastrum parts score.ras            # → score.parts/score-01-flute.pdf, …
-rastrum parts score.ras -f png -o parts/
+rastrum build score.ras        # score.pdf and score.parts/<label>.pdf for every part
 ```
 
-Each part is engraved on its own pages:
+Part scores are engraved:
 
-- at written pitch, unless you add `--transpose concert`
+- at written pitch, unless the score uses `#transpose(concert)`
 - uncondensed
-- with consecutive empty bars combined into multi-bar rests (`rests.multi-rests: on`)
+- with consecutive empty bars combined into multi-bar rests
+- with the part's [cues](../guide/cues.md)
 
-All other settings come from the score, so a house style applies to the parts
-too. Override per run with `--set`.
+Everything else comes from the main file, so a house style applies to the parts
+too. Each part score is named after its [label](../guide/parts.md#labels):
+`part <horn1> "Horn 1" { … }` becomes `score.parts/horn1.pdf`.
 
-In Typst, engrave a single part with `parts: ("Flute 1",)`, or with
-`parts: (0,)` by index:
+## Settings per output
+
+Two optional top-level blocks change one kind of output. They hold what the top
+level of a file holds, apart from music: header fields, `style { … }`, and
+top-level commands such as `#transpose(concert)`.
+
+```rastrum,no-render
+title "Chorale"
+style { include "house.style" }
+include "parts/winds.ras"
+include "parts/strings.ras"
+
+score {                         // the full score only
+  #transpose(concert)
+  style { page.size: a3; bar-numbers.show: all }
+}
+
+parts {                         // every part score
+  style { page.size: a4; page.staff-space: 1.75mm }
+}
+
+parts(part: horn1) {            // one part score, on top of the block above
+  subtitle "Horn in F 1"
+  style { page.size: letter }
+}
+```
+
+Settings stack from general to specific:
+
+1. the main file (and what it includes)
+2. `score { … }`, or for part scores `parts { … }`
+3. `parts(part: label) { … }`
+4. `--set` on the command line, or `style:` in Typst
+
+`parts(only: (oboe, horn1, horn2)) { … }` applies its settings to those parts
+and limits the part scores to them. With no `only:` anywhere, every part gets a
+part score. These blocks take named arguments only, and every label must name a
+part:
+
+```rastrum,fail
+part <oboe> { c1 }
+parts(only: (oboe, hron)) { style { page.size: a5 } }
+```
+
+## Score-only and part-only marks
+
+`#only(in: parts)[…]` keeps commands in the part scores and drops them from the
+full score; `#only(in: score)[…]` does the opposite. Use it for line breaks and
+page-turn notes in parts, or marks that only make sense in the score:
+
+```rastrum,part=trumpet
+#time(4/4)
+part <trumpet> { c4 d e f | g1 #only(in: parts)[#break] | e4 d c d | c1 |. }
+```
+
+Only commands may go inside, never notes or rests, so the score and the parts
+always have the same bars.
+
+## On the command line
+
+```sh
+rastrum build score.ras                     # full score + every part score
+rastrum build score.ras -o out/score.pdf    # out/score.pdf + out/score.parts/
+rastrum compile score.ras --part horn1      # one part score
+rastrum parts score.ras                     # every part score, into score.parts/
+rastrum parts score.ras --part oboe --part horn1 -o parts/
+rastrum compile score.ras --only oboe --only horn1   # a full score of two parts
+```
+
+## In Typst
+
+`part:` engraves a part score, and `part-scores` typesets every part score of a
+project in one document, each starting on a new page with its own title block
+and page numbers:
 
 ```typst
-#score(read("score.ras"), parts: ("Horn 1",), style: ("rests.multi-rests": "on"))
+#import "@local/rastrum:0.1.0": score, part-scores, part-labels
+
+#score(read("score.ras"), loader: path => read(path), part: "horn1")
+
+#part-scores(read("score.ras"), loader: path => read(path), paper: "a4")
+#part-labels(read("score.ras"), loader: path => read(path))   // ("oboe", "horn1", …)
 ```
+
+`parts: ("oboe", "horn1")` is different: it engraves a smaller full score of just
+those parts, without the part settings or cues.
 
 ## Multi-bar rests
 
@@ -30,4 +114,5 @@ part <trumpet> { c4 d e f | R*12 | g1 }
 ```
 
 `rests.multi-rests` is `auto` by default. Auto turns multi-bar rests on for
-single-part scores and extracted parts, and off in full scores.
+single-part scores and part scores, and off in full scores. Bars with a cue
+in them are never folded into a multi-bar rest.
