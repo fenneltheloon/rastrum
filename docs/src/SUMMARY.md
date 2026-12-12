@@ -38,6 +38,7 @@
 - [The style system](layout/style.md)
 - [Pages and paper sizes](layout/pages.md)
 - [Spacing and line breaks](layout/spacing.md)
+- [Accidentals and cautionaries](layout/accidentals.md)
 - [Condensed scores](layout/condensing.md)
 - [Full score and part scores](layout/parts.md)
 - [Text and fonts](layout/text.md)

@@ -1,0 +1,735 @@
+//! Which accidentals are printed, and which notes get cautionary ones.
+//!
+//! The rules follow the `accidentals`, `cautionary`, `modernist` and
+//! `second-viennese` style groups. One staff is processed at a time, in time
+//! order across its voices: grace notes before the notes they lead to, and a
+//! trill's upper note right after the note that carries the trill.
+//!
+//! Two maps drive every rule. `seen` holds, for each staff position (diatonic
+//! index, so one octave), the last alteration written there in the current
+//! bar and where it came from; `prev` holds the positions the previous bar
+//! left altered against its key. Under common practice `seen` is also the
+//! accidental state that decides which accidentals are required.
+
+use std::collections::{HashMap, HashSet};
+
+use crate::ast::Articulation;
+use crate::model::{EvKind, Head, Staff};
+use crate::pitch::Pitch;
+use crate::style::Style;
+
+/// How a cautionary is shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Caution {
+    None,
+    Paren,
+    Show,
+}
+
+impl Caution {
+    fn parse(s: &str) -> Caution {
+        match s {
+            "show" => Caution::Show,
+            "parentheses" => Caution::Paren,
+            _ => Caution::None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Rule {
+    Common,
+    Viennese,
+    /// Modernist; `true` when accidentals persist to the end of the bar.
+    Modernist(bool),
+}
+
+/// What wrote an alteration at a position.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Source {
+    Note,
+    Grace,
+    Trill,
+    /// Reserved for cue notes (`cautionary.after-cue`).
+    #[allow(dead_code)]
+    Cue,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Mark {
+    pitch: Pitch,
+    voice: usize,
+    src: Source,
+    /// An accidental was printed for it.
+    shown: bool,
+    /// Order of the note on the staff, to look at what was played after it.
+    seq: usize,
+}
+
+struct Settings {
+    rule: Rule,
+    archaic: bool,
+    trill_key_interval: bool,
+    other_octave: Caution,
+    next_bar: Caution,
+    next_bar_other_octave: Caution,
+    next_bar_first: Caution,
+    restate: bool,
+    after_grace: Caution,
+    after_trill: Caution,
+    after_cue: Caution,
+    key_change: Caution,
+    restate_after_cancellation: bool,
+    after_enharmonic: bool,
+    augmented_diminished: Caution,
+    suppress_other_voices: bool,
+    /// Modernist: restate a note repeated straight away.
+    immediate_always: bool,
+    /// Modernist / Second Viennese: restate repeats within a beamed group.
+    beamed_always: bool,
+    /// Second Viennese: restate repeats anywhere in the bar.
+    bar_always: bool,
+    cancel_conflicting: bool,
+    same_octave: Caution,
+}
+
+impl Settings {
+    fn new(style: &Style) -> Settings {
+        let c = &style.cautionary;
+        let m = &style.modernist;
+        let v = &style.second_viennese;
+        let rule = match style.accidentals.duration.as_str() {
+            "second-viennese" => Rule::Viennese,
+            "modernist" => Rule::Modernist(m.persist == "bar"),
+            _ => Rule::Common,
+        };
+        let mut s = Settings {
+            rule,
+            archaic: style.accidentals.double_cancellation == "archaic",
+            trill_key_interval: style.accidentals.trill_key_interval,
+            other_octave: Caution::parse(&c.other_octave),
+            next_bar: Caution::parse(&c.next_bar),
+            next_bar_other_octave: Caution::parse(&c.next_bar_other_octave),
+            next_bar_first: Caution::parse(&c.next_bar_first),
+            restate: c.restate,
+            after_grace: Caution::parse(&c.after_grace),
+            after_trill: Caution::parse(&c.after_trill),
+            after_cue: Caution::parse(&c.after_cue),
+            key_change: Caution::parse(&c.key_change),
+            restate_after_cancellation: c.restate_after_cancellation,
+            after_enharmonic: c.after_enharmonic,
+            augmented_diminished: Caution::parse(&c.augmented_diminished),
+            suppress_other_voices: c.suppress_other_voices,
+            immediate_always: true,
+            beamed_always: true,
+            bar_always: true,
+            cancel_conflicting: false,
+            same_octave: Caution::None,
+        };
+        match rule {
+            Rule::Common => {}
+            Rule::Modernist(persist_bar) => {
+                // The common-practice reminders do not apply; the modernist ones do.
+                s.other_octave = Caution::parse(&m.other_octave);
+                s.next_bar = Caution::parse(&m.next_bar);
+                s.next_bar_other_octave = Caution::parse(&m.next_bar_other_octave);
+                s.same_octave = Caution::parse(&m.same_octave);
+                s.next_bar_first = Caution::None;
+                s.after_grace = Caution::None;
+                s.after_trill = Caution::None;
+                s.after_cue = Caution::None;
+                s.key_change = Caution::None;
+                s.restate_after_cancellation = false;
+                s.augmented_diminished = Caution::None;
+                s.suppress_other_voices = true;
+                if !persist_bar {
+                    s.immediate_always = m.immediate_repeats != "after-change";
+                    s.beamed_always = m.beamed_repeats != "once";
+                    s.cancel_conflicting = m.cancel_conflicting;
+                }
+            }
+            Rule::Viennese => {
+                s.bar_always = v.bar_repeats != "once";
+                if s.bar_always {
+                    s.immediate_always = v.immediate_repeats != "after-change";
+                    s.beamed_always = v.beamed_repeats != "once";
+                }
+            }
+        }
+        s
+    }
+
+    /// Accidentals last to the end of the bar.
+    fn persists(&self) -> bool {
+        matches!(self.rule, Rule::Common | Rule::Modernist(true))
+    }
+}
+
+/// Is the interval between two pitches augmented or diminished? Unisons,
+/// octaves and tritones (augmented fourths, diminished fifths) do not count.
+fn augmented_or_diminished(a: Pitch, b: Pitch) -> bool {
+    let (lo, hi) = if (a.diatonic(), a.semitones()) <= (b.diatonic(), b.semitones()) { (a, b) } else { (b, a) };
+    let steps = hi.diatonic() - lo.diatonic();
+    if steps <= 0 {
+        return false;
+    }
+    let n = steps % 7;
+    let s = hi.semitones() - lo.semitones() - 12 * (steps / 7);
+    match n {
+        0 => false,
+        3 | 4 => {
+            let perfect = if n == 3 { 5 } else { 7 };
+            s != perfect && s != 6
+        }
+        _ => {
+            let (minor, major) = match n {
+                1 => (1, 2),
+                2 => (3, 4),
+                5 => (8, 9),
+                _ => (10, 11),
+            };
+            s < minor || s > major
+        }
+    }
+}
+
+fn pc(p: Pitch) -> i32 {
+    p.semitones().rem_euclid(12)
+}
+
+/// Work out the printed accidentals of every note on a (pitched) staff.
+pub(crate) fn compute(staff: &mut Staff, style: &Style) {
+    let cfg = Settings::new(style);
+
+    // Beamed groups per voice: event index → group number.
+    let mut beam_of: Vec<HashMap<usize, usize>> = vec![];
+    for vi in 0..staff.voices.len() {
+        let mut m = HashMap::new();
+        if !cfg.beamed_always {
+            for (gi, g) in crate::layout::beam_event_groups(staff, vi, &style.beams).into_iter().enumerate() {
+                for ei in g {
+                    m.insert(ei, gi);
+                }
+            }
+        }
+        beam_of.push(m);
+    }
+
+    // Visit order: by time; at one time grace notes first, then notes.
+    let mut order: Vec<(crate::pitch::Frac, u8, usize, usize)> = vec![];
+    for (vi, v) in staff.voices.iter().enumerate() {
+        for (ei, e) in v.events.iter().enumerate() {
+            if !e.graces.is_empty() {
+                order.push((e.time, 0, vi, ei));
+            }
+            order.push((e.time, 1, vi, ei));
+        }
+    }
+    order.sort();
+
+    let mut seq = 0usize;
+    let mut cur_bar = usize::MAX;
+    let mut seen: HashMap<i32, Mark> = HashMap::new();
+    let mut prev: HashMap<i32, Mark> = HashMap::new();
+    // Positions where a note got a reminder (cautionary) this bar.
+    let mut stated: HashSet<i32> = HashSet::new();
+    // Letters (steps) already played this bar.
+    let mut letters: HashSet<u8> = HashSet::new();
+    // Every pitch played, for the enharmonic rule.
+    let mut sounded: Vec<(usize, i32, u8)> = vec![];
+    // Written pitches already printed this bar (Second Viennese `once`).
+    let mut bar_pitches: HashSet<(i32, i8)> = HashSet::new();
+    let mut beam_pitches: HashMap<(usize, usize), HashSet<(i32, i8)>> = HashMap::new();
+    // Last note event of each voice.
+    let mut last_note: Vec<Option<usize>> = vec![None; staff.voices.len()];
+
+    for (_, phase, vi, ei) in order {
+        let bi = staff.voices[vi].events[ei].bar;
+        if bi != cur_bar {
+            // What the bar that just ended left altered against its key.
+            prev.clear();
+            if cur_bar != usize::MAX && bi == cur_bar + 1 {
+                let old_key = staff.keys[cur_bar];
+                for (d, m) in &seen {
+                    if m.pitch.alter != old_key.alter_for(m.pitch.step) {
+                        prev.insert(*d, *m);
+                    }
+                }
+            }
+            seen.clear();
+            stated.clear();
+            letters.clear();
+            bar_pitches.clear();
+            cur_bar = bi;
+        }
+        let key = staff.keys[bi];
+        // Key change at the start of this bar: the key it replaced.
+        let old_key = (staff.bars[bi].key_change && bi > 0).then(|| staff.keys[bi - 1]);
+
+        let expected = |seen: &HashMap<i32, Mark>, p: Pitch| -> i8 {
+            match seen.get(&p.diatonic()) {
+                Some(m) if cfg.persists() => m.pitch.alter,
+                _ => key.alter_for(p.step),
+            }
+        };
+        // The alteration a new accidental replaces (for archaic cancellation).
+        let replaced = |seen: &HashMap<i32, Mark>, p: Pitch| -> i8 { seen.get(&p.diatonic()).map_or(key.alter_for(p.step), |m| m.pitch.alter) };
+
+        if phase == 0 {
+            // Grace notes: they set the state like notes, without reminders.
+            let mut graces = std::mem::take(&mut staff.voices[vi].events[ei].graces);
+            for g in &mut graces {
+                for h in &mut g.heads {
+                    let p = h.written;
+                    let required = match cfg.rule {
+                        Rule::Viennese => true,
+                        Rule::Modernist(false) => p.alter != key.alter_for(p.step),
+                        _ => p.alter != expected(&seen, p),
+                    };
+                    let show = required || h.force || h.ask_cautionary;
+                    set_head(h, show, h.ask_cautionary, cfg.archaic && show && p.alter.abs() == 1 && replaced(&seen, p) == 2 * p.alter);
+                    seq += 1;
+                    seen.insert(p.diatonic(), Mark { pitch: p, voice: vi, src: Source::Grace, shown: show, seq });
+                    sounded.push((seq, pc(p), p.step));
+                    letters.insert(p.step);
+                }
+            }
+            staff.voices[vi].events[ei].graces = graces;
+            continue;
+        }
+
+        let e = &staff.voices[vi].events[ei];
+        if e.kind != EvKind::Note || e.heads.is_empty() {
+            continue;
+        }
+        let tie_in = e.tie_in;
+        // The note before in this voice, within the bar.
+        let prev_heads: Vec<Pitch> = last_note[vi]
+            .map(|pi| &staff.voices[vi].events[pi])
+            .filter(|pe| pe.bar == bi)
+            .map(|pe| pe.heads.iter().map(|h| h.written).collect())
+            .unwrap_or_default();
+        let beam = beam_of[vi].get(&ei).copied();
+        let before = seen.clone();
+        let n = e.heads.len();
+        // (show, parentheses, archaic natural, is a reminder) per head.
+        let mut decisions: Vec<(bool, bool, bool, bool)> = Vec::with_capacity(n);
+        for h in &e.heads {
+            if tie_in {
+                decisions.push((false, false, false, false));
+                continue;
+            }
+            let p = h.written;
+            let d = p.diatonic();
+            let same_pitch = |q: &Pitch| q.diatonic() == d && q.alter == p.alter;
+            let prior = before.get(&d);
+
+            // Required accidentals.
+            let required = match cfg.rule {
+                Rule::Common | Rule::Modernist(true) => p.alter != expected(&before, p),
+                Rule::Modernist(false) | Rule::Viennese => {
+                    let base = cfg.rule == Rule::Viennese || p.alter != key.alter_for(p.step);
+                    let repeat_in_bar = !cfg.bar_always && bar_pitches.contains(&(d, p.alter));
+                    let immediate = !cfg.immediate_always && prev_heads.iter().any(same_pitch);
+                    let in_beam = beam.map_or(false, |g| beam_pitches.get(&(vi, g)).map_or(false, |s| s.contains(&(d, p.alter))));
+                    base && !repeat_in_bar && !immediate && !(in_beam && !cfg.beamed_always)
+                }
+            };
+
+            // Cautionary reminders, strongest wins.
+            let mut caution = Caution::None;
+            if !required && cfg.rule != Rule::Viennese {
+                // An earlier alteration still to be reminded of, unless an
+                // enharmonic equivalent of it has been played since.
+                let live = |m: &Mark| cfg.after_enharmonic || !sounded.iter().any(|&(s, c, st)| s > m.seq && c == pc(m.pitch) && st != m.pitch.step);
+                let mut reasons = Caution::None;
+                // Same position, earlier in the bar, other alteration (modernist).
+                if let Some(m) = prior {
+                    if m.pitch.alter != p.alter && live(m) {
+                        reasons = reasons.max(cfg.same_octave);
+                    }
+                }
+                // Other octaves earlier in the bar.
+                for (d2, m) in &before {
+                    if *d2 != d && m.pitch.step == p.step && m.pitch.alter != p.alter && live(m) {
+                        reasons = reasons.max(cfg.other_octave);
+                    }
+                }
+                // After grace notes, trills and cues that introduced this alteration.
+                if let Some(m) = prior {
+                    if m.pitch.alter == p.alter && m.shown {
+                        reasons = reasons.max(match m.src {
+                            Source::Grace => cfg.after_grace,
+                            Source::Trill => cfg.after_trill,
+                            Source::Cue => cfg.after_cue,
+                            Source::Note => Caution::None,
+                        });
+                        if m.src == Source::Note && m.voice != vi && !cfg.suppress_other_voices {
+                            reasons = reasons.max(Caution::Show);
+                        }
+                    }
+                }
+                // The bar before.
+                let unchanged = prior.map_or(true, |m| m.pitch.alter == p.alter);
+                if unchanged {
+                    let mut next = Caution::None;
+                    if let Some(m) = prev.get(&d) {
+                        if m.pitch.alter != p.alter && live(m) {
+                            next = next.max(cfg.next_bar);
+                        }
+                    }
+                    let other = prev.iter().any(|(d2, m)| *d2 != d && m.pitch.step == p.step && m.pitch.alter != p.alter && live(m));
+                    if other {
+                        next = next.max(cfg.next_bar_other_octave);
+                    }
+                    if cfg.next_bar_first != Caution::None {
+                        // Only the first note of the letter, in any octave.
+                        let any = prev.values().any(|m| m.pitch.step == p.step && m.pitch.alter != p.alter && live(m));
+                        next = if any && !letters.contains(&p.step) { cfg.next_bar_first } else { Caution::None };
+                    }
+                    reasons = reasons.max(next);
+                    // A change of key at the start of the bar.
+                    if let Some(old) = old_key {
+                        if old.alter_for(p.step) != key.alter_for(p.step) {
+                            let mode = if old.shows_cancellation(key) {
+                                if cfg.restate_after_cancellation { cfg.key_change.max(Caution::Paren) } else { Caution::None }
+                            } else {
+                                cfg.key_change
+                            };
+                            reasons = reasons.max(mode);
+                        }
+                    }
+                }
+                // A reminder is given once per position and bar.
+                if !stated.contains(&d) || cfg.restate {
+                    caution = reasons;
+                }
+                // Modernist: cancel a conflicting accidental on the note before.
+                if cfg.cancel_conflicting && prev_heads.iter().any(|q| q.step == p.step && q.alter != p.alter) {
+                    caution = caution.max(Caution::Show);
+                }
+            }
+            let show = required || h.force || h.ask_cautionary || caution != Caution::None;
+            let paren = h.ask_cautionary || (!required && !h.force && caution == Caution::Paren);
+            let natural = cfg.archaic && show && p.alter.abs() == 1 && replaced(&before, p) == 2 * p.alter;
+            decisions.push((show, paren, natural, !required && !h.force && !h.ask_cautionary && caution != Caution::None));
+        }
+
+        let e = &mut staff.voices[vi].events[ei];
+        let mut reminded = vec![];
+        for (h, (show, paren, natural, reminder)) in e.heads.iter_mut().zip(decisions) {
+            set_head(h, show, paren, natural);
+            if reminder {
+                reminded.push(h.written.diatonic());
+            }
+        }
+        stated.extend(reminded);
+        // The same letter at two alterations in one chord: show both.
+        for i in 0..n {
+            for j in 0..n {
+                if i != j && e.heads[i].written.diatonic() == e.heads[j].written.diatonic() && e.heads[i].written.alter != e.heads[j].written.alter && e.heads[i].accidental.is_none() {
+                    let a = e.heads[i].written.alter;
+                    e.heads[i].accidental = Some(a);
+                }
+            }
+        }
+        if !tie_in {
+            for h in &e.heads {
+                let p = h.written;
+                seq += 1;
+                seen.insert(p.diatonic(), Mark { pitch: p, voice: vi, src: Source::Note, shown: h.accidental.is_some(), seq });
+                if h.accidental.is_some() {
+                    bar_pitches.insert((p.diatonic(), p.alter));
+                    if let Some(g) = beam {
+                        beam_pitches.entry((vi, g)).or_default().insert((p.diatonic(), p.alter));
+                    }
+                }
+                sounded.push((seq, pc(p), p.step));
+                letters.insert(p.step);
+            }
+        }
+
+        // The trill's upper note.
+        if e.arts.contains(&Articulation::Trill) {
+            let top = e.heads.last().unwrap().written;
+            let du = top.diatonic() + 1;
+            let natural_upper = Pitch::from_diatonic(du, 0);
+            let in_key = key.alter_for(natural_upper.step);
+            let expect = match seen.get(&du) {
+                Some(m) if cfg.persists() => m.pitch.alter,
+                _ => in_key,
+            };
+            let given = e.trill_upper.map(|u| u.alter);
+            let alter = given.unwrap_or(expect);
+            let differs = given.is_some() && alter != expect;
+            let in_key_shown = cfg.trill_key_interval && alter == in_key && alter != 0;
+            e.trill_acc = (differs || in_key_shown).then_some(alter);
+            if differs {
+                seq += 1;
+                let up = Pitch { alter, ..natural_upper };
+                seen.insert(du, Mark { pitch: up, voice: vi, src: Source::Trill, shown: true, seq });
+                sounded.push((seq, pc(up), up.step));
+            }
+        }
+        if !tie_in {
+            last_note[vi] = Some(ei);
+        }
+    }
+
+    if cfg.rule == Rule::Common && cfg.augmented_diminished != Caution::None {
+        augmented_diminished_pass(staff, cfg.augmented_diminished);
+    }
+}
+
+fn set_head(h: &mut Head, show: bool, paren: bool, natural: bool) {
+    h.accidental = show.then_some(h.written.alter);
+    h.cautionary = show && paren;
+    h.natural_prefix = show && natural;
+}
+
+/// Reminders on notes forming augmented or diminished intervals with a note
+/// that shows an accidental: one sounding with it on the staff, or the note
+/// before it in the same voice.
+fn augmented_diminished_pass(staff: &mut Staff, mode: Caution) {
+    let mut add: Vec<(usize, usize, usize)> = vec![];
+    for (vi, v) in staff.voices.iter().enumerate() {
+        let mut prev: Option<usize> = None;
+        for (ei, e) in v.events.iter().enumerate() {
+            if e.kind != EvKind::Note {
+                continue;
+            }
+            let mut partners: Vec<&Head> = vec![];
+            for (ovi, ov) in staff.voices.iter().enumerate() {
+                for oe in &ov.events {
+                    if oe.kind == EvKind::Note && oe.bar == e.bar && oe.time <= e.time && e.time < oe.end() && !(ovi == vi && std::ptr::eq(oe, e)) {
+                        partners.extend(oe.heads.iter());
+                    }
+                }
+            }
+            partners.extend(e.heads.iter());
+            if let Some(pi) = prev {
+                if v.events[pi].bar == e.bar {
+                    partners.extend(v.events[pi].heads.iter());
+                }
+            }
+            if !e.tie_in {
+                for (hi, h) in e.heads.iter().enumerate() {
+                    if h.accidental.is_none() && partners.iter().any(|q| q.accidental.is_some() && augmented_or_diminished(h.written, q.written)) {
+                        add.push((vi, ei, hi));
+                    }
+                }
+            }
+            prev = Some(ei);
+        }
+    }
+    for (vi, ei, hi) in add {
+        let h = &mut staff.voices[vi].events[ei].heads[hi];
+        set_head(h, true, mode == Caution::Paren, false);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{build, Score};
+    use serde_json::json;
+
+    fn score(src: &str, style: serde_json::Value) -> Score {
+        let (doc, mut diags, sources) = crate::parser::parse(src);
+        let (st, problems) = Style::resolve(&[&style]);
+        assert!(problems.is_empty(), "{problems:?}");
+        let s = build(&sources, &doc, &crate::Options::default(), &st, &mut diags);
+        assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
+        s
+    }
+
+    /// Each note of the first voice as `f#4:#`: written pitch, then what is
+    /// printed (`-` nothing, `(n)` in parentheses, a leading `n` for an
+    /// archaic natural).
+    fn marks(src: &str, style: serde_json::Value) -> Vec<String> {
+        let s = score(src, style);
+        let mut out = vec![];
+        for e in &s.staves[0].voices[0].events {
+            for h in &e.heads {
+                let a = match h.accidental {
+                    None => "-".to_string(),
+                    Some(a) => {
+                        let g = match a {
+                            -2 => "bb",
+                            -1 => "b",
+                            1 => "#",
+                            2 => "x",
+                            _ => "n",
+                        };
+                        let g = if h.natural_prefix { format!("n{g}") } else { g.to_string() };
+                        if h.cautionary { format!("({g})") } else { g }
+                    }
+                };
+                out.push(format!("{}:{a}", h.written.name()));
+            }
+        }
+        out
+    }
+
+    fn m(src: &str) -> Vec<String> {
+        marks(src, json!({}))
+    }
+
+    #[test]
+    fn common_practice_defaults() {
+        // Same octave, same bar: no reminder needed after the bar's own accidental.
+        assert_eq!(m("part <violin> { f#4 g f# f }"), ["f#4:#", "g4:-", "f#4:-", "f4:n"]);
+        // Other octave in the same bar.
+        assert_eq!(m("#time(2/4) part <violin> { f#4 f' }"), ["f#4:#", "f5:n"]);
+        // Same and other octave in the next bar.
+        assert_eq!(m("#time(2/4) part <violin> { f#4 g | a f }")[3], "f4:n");
+        assert_eq!(m("#time(2/4) part <violin> { f#4 g | a f' }")[3], "f5:n");
+        // A reminder is given once per position and bar.
+        assert_eq!(m("#time(3/4) part <violin> { f#4 g a | f a f }"), ["f#4:#", "g4:-", "a4:-", "f4:n", "a4:-", "f4:-"]);
+        // Two bars later: no reminder.
+        assert_eq!(m("#time(2/4) part <violin> { f#4 g | a2 | f2 }")[3], "f4:-");
+    }
+
+    #[test]
+    fn cautionary_modes() {
+        let src = "#time(2/4) part <violin> { f#4 g | a f }";
+        assert_eq!(marks(src, json!({"cautionary.next-bar": "parentheses"}))[3], "f4:(n)");
+        assert_eq!(marks(src, json!({"cautionary.next-bar": "none"}))[3], "f4:-");
+        // Restate on later notes in the bar.
+        let src = "#time(3/4) part <violin> { f#4 g a | f a f }";
+        assert_eq!(marks(src, json!({"cautionary.restate": true}))[5], "f4:n");
+        // First note of the letter only, in any octave.
+        let src = "#time(2/4) part <violin> { f#4 g | f f' }";
+        assert_eq!(m(src)[2..], ["f4:n", "f5:n"]);
+        assert_eq!(marks(src, json!({"cautionary.next-bar-first": "parentheses"}))[2..], ["f4:(n)", "f5:-"]);
+    }
+
+    #[test]
+    fn grace_trill_and_voices() {
+        // A grace note's accidental lasts the bar; the reminder is optional.
+        let src = "#time(2/4) part <violin> { #grace[e16 f# g] a4 f# }";
+        assert_eq!(m(src)[1], "f#5:-");
+        assert_eq!(marks(src, json!({"cautionary.after-grace": "show"}))[1], "f#5:#");
+        // A trill's interval: ♭ above the sign, then a reminder on D♭.
+        let src = "#key(eb, major) #time(2/4) part <violin> { c4#trill(upper: flat) db }";
+        let s = score(src, json!({}));
+        assert_eq!(s.staves[0].voices[0].events[0].trill_acc, Some(-1));
+        assert_eq!(m(src)[1], "db5:b");
+        assert_eq!(marks(src, json!({"cautionary.after-trill": "none"}))[1], "db5:-");
+        // A trill on F♯ in E major: G♯ is in the key, shown only on request.
+        let src = "#key(e, major) part <violin> { e4 f#4#trill g# }";
+        let s = score(src, json!({}));
+        assert_eq!(s.staves[0].voices[0].events[1].trill_acc, None);
+        let s = score(src, json!({"accidentals.trill-key-interval": true}));
+        assert_eq!(s.staves[0].voices[0].events[1].trill_acc, Some(1));
+        // Same pitch in another voice: no reminder unless asked for.
+        let src = "part <piano> { voice { f#4 r f# r } voice { r f r f# } }";
+        let s = score(src, json!({}));
+        let lower: Vec<_> = s.staves[0].voices[1].events.iter().flat_map(|e| e.heads.iter().map(|h| h.accidental)).collect();
+        assert_eq!(lower, [Some(0), None]);
+        let src = "part <piano> { voice { f#4 r2. } voice { r f# r2 } }";
+        let lower = |st| score(src, st).staves[0].voices[1].events.iter().flat_map(|e| e.heads.iter().map(|h| h.accidental)).collect::<Vec<_>>();
+        assert_eq!(lower(json!({})), [None]);
+        assert_eq!(lower(json!({"cautionary.suppress-other-voices": false})), [Some(1)]);
+    }
+
+    #[test]
+    fn key_changes() {
+        // E♭ major to D major: B and A changed letter alteration.
+        let src = "#key(eb, major) part <violin> { g4 ab bb c | #key(d, major) d b a f }";
+        assert_eq!(m(src)[4..], ["d5:-", "b4:-", "a4:-", "f4:n"]);
+        assert_eq!(marks(src, json!({"cautionary.key-change": "show"}))[4..], ["d5:-", "b4:n", "a4:n", "f4:n"]);
+        // To C major the signature cancels with naturals: reminders only on request.
+        let src = "#key(ab, major) part <violin> { ab4 bb c db | #key(c, major) a b c d }";
+        assert_eq!(m(src)[4..], ["a4:-", "b4:-", "c5:-", "d5:-"]);
+        assert_eq!(marks(src, json!({"cautionary.restate-after-cancellation": true}))[4..], ["a4:(n)", "b4:(n)", "c5:-", "d5:(n)"]);
+    }
+
+    #[test]
+    fn enharmonic_and_intervals() {
+        let src = "#time(3/4) part <violin> { f4 eb bb | r a# b }";
+        assert_eq!(m(src)[4], "b3:n");
+        assert_eq!(marks(src, json!({"cautionary.after-enharmonic": false}))[4], "b3:-");
+        // A♯ and D together: D forms a diminished fourth.
+        let src = "part <violin> { <a# d>4 }";
+        assert_eq!(m(src), ["a#4:#", "d5:-"]);
+        assert_eq!(marks(src, json!({"cautionary.augmented-diminished": "parentheses"})), ["a#4:#", "d5:(n)"]);
+    }
+
+    #[test]
+    fn archaic_cancellation() {
+        assert_eq!(m("part <violin> { fx4 f# }"), ["fx4:x", "f#4:#"]);
+        assert_eq!(marks("part <violin> { fx4 f# ebb' eb }", json!({"accidentals.double-cancellation": "archaic"})), ["fx4:x", "f#4:n#", "ebb5:bb", "eb5:nb"]);
+    }
+
+    #[test]
+    fn modernist() {
+        let st = || json!({"accidentals.duration": "modernist"});
+        // One note only; naturals that only cancel are left out.
+        assert_eq!(marks("part <violin> { c#4 c d# c }", st()), ["c#5:#", "c5:-", "d#5:#", "c5:-"]);
+        // Key-signature notes show nothing.
+        assert_eq!(marks("#key(g, major) part <violin> { f#4 f# f }", st()), ["f#4:-", "f#4:-", "f4:n"]);
+        assert_eq!(marks("part <violin> { bb4 bb a bb }", st()), ["bb4:b", "bb4:b", "a4:-", "bb4:b"]);
+        let after = json!({"accidentals.duration": "modernist", "modernist.immediate-repeats": "after-change"});
+        assert_eq!(marks("part <violin> { bb4 bb a bb }", after), ["bb4:b", "bb4:-", "a4:-", "bb4:b"]);
+        // Repeats are counted within a bar.
+        let after = json!({"accidentals.duration": "modernist", "modernist.immediate-repeats": "after-change"});
+        assert_eq!(marks("#time(2/4) part <violin> { a4 bb | bb2 }", after), ["a4:-", "bb4:b", "bb4:b"]);
+        let beams = json!({"accidentals.duration": "modernist", "modernist.beamed-repeats": "once"});
+        assert_eq!(marks("part <violin> { bb8 bb a bb c# c# c# eb }", beams), ["bb4:b", "bb4:-", "a4:-", "bb4:-", "c#5:#", "c#5:-", "c#5:-", "eb5:b"]);
+        let cancel = json!({"accidentals.duration": "modernist", "modernist.cancel-conflicting": true});
+        assert_eq!(marks("part <violin> { c#4 c bb b }", cancel), ["c#5:#", "c5:n", "bb4:b", "b4:n"]);
+        let caution = json!({"accidentals.duration": "modernist", "modernist.same-octave": "parentheses"});
+        assert_eq!(marks("part <violin> { f#4 g f }", caution), ["f#4:#", "g4:-", "f4:(n)"]);
+        // Persisting to the end of the bar.
+        let bar = json!({"accidentals.duration": "modernist", "modernist.persist": "bar"});
+        assert_eq!(marks("part <violin> { c#4 c d# d# }", bar), ["c#5:#", "c5:n", "d#5:#", "d#5:-"]);
+    }
+
+    #[test]
+    fn second_viennese() {
+        let st = || json!({"accidentals.duration": "second-viennese"});
+        assert_eq!(marks("#key(g, major) part <violin> { c4 f# g c }", st()), ["c5:n", "f#5:#", "g5:n", "c6:n"]);
+        let once = json!({"accidentals.duration": "second-viennese", "second-viennese.bar-repeats": "once"});
+        assert_eq!(marks("part <violin> { c4 f# g c, }", once), ["c5:n", "f#5:#", "g5:n", "c5:-"]);
+        let imm = json!({"accidentals.duration": "second-viennese", "second-viennese.immediate-repeats": "after-change"});
+        assert_eq!(marks("part <violin> { c#4 c# d c# }", imm), ["c#5:#", "c#5:-", "d5:n", "c#5:#"]);
+    }
+
+    #[test]
+    fn transposition_spelling() {
+        // Concert B major on a B♭ clarinet: written D♭ major, not C♯ major.
+        let s = score("#key(b, major) part <clarinet> { b4 }", json!({}));
+        assert_eq!(s.staves[0].keys[0].fifths(), -5);
+        assert_eq!(s.staves[0].voices[0].events[0].heads[0].written.name(), "db5");
+        let s = score("#key(b, major) part <clarinet> { b4 }", json!({"transposition.fewer-key-accidentals": false}));
+        assert_eq!(s.staves[0].keys[0].fifths(), 7);
+        assert_eq!(s.staves[0].voices[0].events[0].heads[0].written.name(), "c#5");
+        // Concert E♯ would be written F𝄪: respelled G.
+        let s = score("part <clarinet> { e#4 }", json!({}));
+        assert_eq!(s.staves[0].voices[0].events[0].heads[0].written.step, 4);
+        let s = score("part <clarinet> { e#4 }", json!({"transposition.simpler-accidentals": false}));
+        assert_eq!(s.staves[0].voices[0].events[0].heads[0].written.alter, 2);
+    }
+
+    fn p(step: u8, alter: i8, octave: i8) -> Pitch {
+        Pitch::new(step, alter, octave)
+    }
+
+    #[test]
+    fn interval_qualities() {
+        // A♯4–D5: diminished fourth.
+        assert!(augmented_or_diminished(p(5, 1, 4), p(1, 0, 5)));
+        // D♭4–B4: augmented sixth.
+        assert!(augmented_or_diminished(p(1, -1, 4), p(6, 0, 4)));
+        // A♯4 down to G4: diminished third.
+        assert!(augmented_or_diminished(p(5, 1, 4), p(4, 0, 4)));
+        // F♯5–C5: diminished fifth, a tritone: not counted.
+        assert!(!augmented_or_diminished(p(3, 1, 5), p(0, 0, 5)));
+        // Major and minor intervals, octaves and unisons.
+        assert!(!augmented_or_diminished(p(4, 0, 4), p(3, 1, 5)));
+        assert!(!augmented_or_diminished(p(0, 0, 4), p(0, 1, 5)));
+        assert!(!augmented_or_diminished(p(0, 0, 4), p(0, 1, 4)));
+        assert!(!augmented_or_diminished(p(2, 0, 4), p(0, 0, 5)));
+    }
+}

@@ -172,6 +172,7 @@ Highlights:
 * **Polymeter**: time and key signatures belong to parts; meters with the same number of beats (3/4 and 9/8, 4/4 and 12/8) line up bar for bar, others where their barlines coincide (`polymeter.align`).
 * **Condensed scores**: `condense.enabled` pairs like instruments (a2, 1., 2., chords or voices) and hides empty staves.
 * **Multi-file projects**: `include` parts, lyrics and house styles.
+* **Accidentals**: common-practice, Second Viennese School or modernist duration rules, with cautionary accidentals (plain or in parentheses) for every common case, trill intervals and split-stem altered unisons. See `accidentals`, `cautionary` and related style groups.
 * **Beaming**: automatic by meter, `[ ]` manual beams, `#nobeam`, `#autobeam(off)`, `#beamgroups(3+3+2)`.
 
 ## Architecture
@@ -181,7 +182,9 @@ crates/rastrum-core     parser → semantic model → engraver → SVG + text ov
   build.rs              extracts Bravura outlines + SMuFL metadata into a compact table
   src/parser.rs         hand-written parser with line/column diagnostics
   src/model.rs          relative pitch, measures, ties across barlines, transposition,
-                        accidentals, lyric alignment, named spans
+                        lyric alignment, named spans
+  src/accidentals.rs    printed and cautionary accidentals (common practice,
+                        Second Viennese School, modernist)
   src/layout.rs         spacing, line breaking, justification, stems, beams, slurs,
                         ties, tuplets, dynamics, hairpins, lyrics, brackets, …
   src/instruments.rs    instrument and drum-map database

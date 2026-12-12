@@ -97,6 +97,28 @@ fn acc_glyph(alter: i8) -> &'static str {
     }
 }
 
+/// Gap between the natural and the accidental of an archaic cancellation.
+const NATURAL_GAP: f64 = 0.08;
+
+/// Width of a head's printed accidental: the glyph, an archaic natural in
+/// front of it and parentheses around it.
+fn acc_width(h: &crate::model::Head, asc: f64) -> f64 {
+    let Some(alter) = h.accidental else { return 0.0 };
+    acc_lead(h, asc) + glyph(acc_glyph(alter)).width() * asc + if h.cautionary { glyph("accidentalParensRight").width() * asc } else { 0.0 }
+}
+
+/// Distance from the left edge of a head's accidental to the accidental glyph.
+fn acc_lead(h: &crate::model::Head, asc: f64) -> f64 {
+    let mut l = 0.0;
+    if h.natural_prefix {
+        l += glyph("accidentalNatural").width() * asc + NATURAL_GAP;
+    }
+    if h.cautionary {
+        l += glyph("accidentalParensLeft").width() * asc;
+    }
+    l
+}
+
 fn art_glyph(a: Articulation, above: bool) -> Option<&'static str> {
     use Articulation::*;
     Some(match (a, above) {
@@ -145,6 +167,12 @@ struct Shape {
     head_w: f64,
     /// Horizontal offset to avoid another voice's notes.
     x_off: f64,
+    /// Altered unisons on a split stem: the head sits on a branch to the
+    /// right (1) or left (-1) of the stem.
+    split: Vec<i8>,
+    /// The accidental sits right in front of its own head, between the two
+    /// notes of an altered unison, instead of in the accidental columns.
+    gap_acc: Vec<bool>,
 }
 
 #[derive(Clone, Debug)]
@@ -381,110 +409,8 @@ impl<'a> Engraver<'a> {
     fn beam_groups(&self, si: usize, vi: usize) -> Vec<BeamGroup> {
         let st = &self.s.staves[si];
         let v = &st.voices[vi];
-        let bs = &self.st.beams;
-        let mut groups: Vec<Vec<usize>> = vec![];
-        let mut cur: Vec<usize> = vec![];
-        let mut manual = false;
-        let mut cur_beat: i64 = -1;
-        let mut cur_bar = usize::MAX;
-        let flush = |cur: &mut Vec<usize>, groups: &mut Vec<Vec<usize>>| {
-            // Trailing rests never end a beam.
-            while cur.last().map_or(false, |&i| v.events[i].kind != EvKind::Note) {
-                cur.pop();
-            }
-            if cur.len() > 1 {
-                groups.push(std::mem::take(cur));
-            }
-            cur.clear();
-        };
-        for (ei, e) in v.events.iter().enumerate() {
-            if manual {
-                cur.push(ei);
-                if e.beam_end {
-                    manual = false;
-                    groups.push(std::mem::take(&mut cur));
-                }
-                continue;
-            }
-            if e.bar != cur_bar {
-                flush(&mut cur, &mut groups);
-                cur_bar = e.bar;
-            }
-            if e.beam_start {
-                flush(&mut cur, &mut groups);
-                cur = vec![ei];
-                manual = !e.beam_end;
-                continue;
-            }
-            let beamable = e.kind == EvKind::Note && e.log >= 4 && !e.no_beam && e.auto_beam && bs.auto;
-            let rest_inside = bs.beam_over_rests && e.kind == EvKind::Rest && e.log >= 4 && !cur.is_empty();
-            if !beamable && !rest_inside {
-                flush(&mut cur, &mut groups);
-                continue;
-            }
-            // Each tuplet gets its own beam unless asked otherwise.
-            if let Some(&last) = cur.last() {
-                let lt = v.events[last].tuplet;
-                if lt != e.tuplet && (lt.is_some() || e.tuplet.is_some()) && !bs.join_tuplets {
-                    flush(&mut cur, &mut groups);
-                }
-            }
-            let bar = &st.bars[e.bar];
-            // Tuplet members are grouped by the tuplet's start time.
-            let t = match e.tuplet {
-                Some(ti) => v.events[v.tuplets[ti].first].time,
-                None => e.time,
-            };
-            // Beats are measured in written time (undo polymeter scaling).
-            let off = (t - bar.start) / bar.scale;
-            let mut bounds = bar.time.beam_groups(&e.beat_groups);
-            if bar.pickup {
-                // Align pickup beats to the end of the bar.
-                let shift = bar.time.len() - bar.len / bar.scale;
-                bounds = bounds.into_iter().map(|b| b - shift).collect();
-            }
-            let beat = bounds.iter().filter(|b| **b <= off).count() as i64;
-            if !cur.is_empty() && beat != cur_beat {
-                let same_tuplet = e.tuplet.is_some() && e.tuplet == v.events[*cur.last().unwrap()].tuplet;
-                if !same_tuplet {
-                    flush(&mut cur, &mut groups);
-                }
-            }
-            cur_beat = beat;
-            cur.push(ei);
-        }
-        flush(&mut cur, &mut groups);
-        // In 4/4 & 2/2, sixteenths beam by quarter-beat: split half-bar groups.
-        let mut out = vec![];
-        for g in groups {
-            let e0 = &v.events[g[0]];
-            let bar = &st.bars[e0.bar];
-            let has16 = g.iter().any(|&i| v.events[i].log >= 5);
-            let is_manual = e0.beam_start;
-            if bs.sixteenths_by_beat && has16 && !is_manual && bar.time.groups.is_empty() && e0.beat_groups.is_empty() && bar.time.den <= 4 && e0.tuplet.is_none() {
-                let q = Frac::new(1, 4);
-                let mut sub: Vec<usize> = vec![];
-                let mut last_beat = -1;
-                for &i in &g {
-                    let beat = ((v.events[i].time - bar.start) / bar.scale).floor_div(q);
-                    if !sub.is_empty() && beat != last_beat {
-                        if sub.len() > 1 {
-                            out.push(std::mem::take(&mut sub));
-                        }
-                        sub.clear();
-                    }
-                    last_beat = beat;
-                    sub.push(i);
-                }
-                if sub.len() > 1 {
-                    out.push(sub);
-                }
-            } else {
-                out.push(g);
-            }
-        }
-        out.into_iter()
-            .filter(|g| g.iter().filter(|&&i| v.events[i].kind == EvKind::Note).count() > 1)
+        beam_event_groups(st, vi, &self.st.beams)
+            .into_iter()
             .map(|g| {
                 let forced = g.iter().find_map(|&i| v.events[i].stem);
                 let m = v.events[g[0]].measure;
@@ -564,21 +490,60 @@ impl<'a> Engraver<'a> {
                 }
             }
         }
-        let min_dx = sh.head_dx.iter().cloned().fold(0.0, f64::min);
+        // Altered unisons (A♮ and A♯ in one chord).
+        let asc = self.st.notes.accidental_scale * k;
+        sh.split = vec![0; n];
+        sh.gap_acc = vec![false; n];
+        if n > 1 {
+            let acs = &self.st.accidentals;
+            let single = acs.altered_unisons == "single-stem";
+            let alternate = acs.altered_unison_chords == "alternate";
+            let shift = w - self.st.notes.stem_thickness;
+            let mut pairs = 0;
+            for i in 1..n {
+                let (a, b) = (&e.heads[i - 1], &e.heads[i]);
+                if a.pos != b.pos || a.written.alter == b.written.alter {
+                    continue;
+                }
+                sh.head_dx[i - 1] = 0.0;
+                if single {
+                    sh.head_dx[i] = if dir == Dir::Up { shift } else { -shift };
+                } else {
+                    // The second accidental goes between the two heads.
+                    let gap = b.accidental.map_or(0.3, |_| acc_width(b, asc) + 2.0 * self.st.notes.accidental_gap);
+                    sh.gap_acc[i] = b.accidental.is_some();
+                    if !alternate || pairs % 2 == 0 {
+                        sh.head_dx[i] = w + gap;
+                        sh.split[i] = 1;
+                    } else {
+                        // To the left: placed after the accidental columns below.
+                        sh.gap_acc[i] = false;
+                        sh.head_dx[i] = 0.0;
+                        sh.split[i - 1] = -1;
+                    }
+                }
+                pairs += 1;
+            }
+        }
+        let moved_left = |i: usize| sh.split[i] == -1;
+        let min_dx = (0..n).filter(|&i| !moved_left(i)).map(|i| sh.head_dx[i]).fold(0.0, f64::min);
         let max_dx = sh.head_dx.iter().cloned().fold(0.0, f64::max);
         // Accidentals: stack in columns from the top down.
-        let asc = self.st.notes.accidental_scale * k;
         sh.acc_dx = vec![None; n];
         let mut columns: Vec<(f64, Vec<i32>)> = vec![]; // (width, positions)
         let mut left = -min_dx;
         let mut col_of = vec![usize::MAX; n];
         for i in (0..n).rev() {
             let h = &e.heads[i];
-            let Some(alter) = h.accidental else { continue };
-            let mut aw = glyph(acc_glyph(alter)).width() * asc;
-            if h.cautionary {
-                aw += (glyph("accidentalParensLeft").width() + glyph("accidentalParensRight").width()) * asc;
+            if h.accidental.is_none() || moved_left(i) {
+                continue;
             }
+            if sh.gap_acc[i] {
+                let ax = sh.head_dx[i] - self.st.notes.accidental_gap - acc_width(h, asc);
+                sh.acc_dx[i] = Some(ax + acc_lead(h, asc));
+                continue;
+            }
+            let aw = acc_width(h, asc);
             let ci = match columns.iter().position(|(_, poss)| poss.iter().all(|p| (p - h.pos).abs() >= 6)) {
                 Some(ci) => ci,
                 None => {
@@ -602,17 +567,29 @@ impl<'a> Engraver<'a> {
                 continue;
             }
             let h = &e.heads[i];
-            let gw = glyph(acc_glyph(h.accidental.unwrap())).width() * asc;
             let colw = columns[col_of[i]].0;
             // right-align within the column
-            let mut ax = col_x[col_of[i]] + colw - gw;
-            if h.cautionary {
-                ax -= glyph("accidentalParensRight").width() * asc;
-            }
-            sh.acc_dx[i] = Some(ax);
+            let ax = col_x[col_of[i]] + colw - acc_width(h, asc);
+            sh.acc_dx[i] = Some(ax + acc_lead(h, asc));
         }
         if !columns.is_empty() {
             left = left.max(-x - 0.12);
+        }
+        // Altered unisons moved to the left of the stem go beyond the
+        // accidentals of the chord, with their own accidentals further left.
+        if (0..n).any(moved_left) {
+            let edge = if columns.is_empty() { min_dx - self.st.notes.accidental_gap } else { x + 0.12 - self.st.notes.accidental_gap };
+            for i in (0..n).filter(|&i| moved_left(i)) {
+                let h = &e.heads[i];
+                sh.head_dx[i] = edge - w;
+                let mut l = sh.head_dx[i];
+                if h.accidental.is_some() {
+                    let ax = sh.head_dx[i] - self.st.notes.accidental_gap - acc_width(h, asc);
+                    sh.acc_dx[i] = Some(ax + acc_lead(h, asc));
+                    l = ax;
+                }
+                left = left.max(-l);
+            }
         }
         // Grace notes sit to the left.
         if !e.graces.is_empty() {
@@ -1756,7 +1733,7 @@ impl<'a> Engraver<'a> {
         // Cancel with naturals when moving to C / open key.
         if let Some(p) = prev {
             let pf = p.fifths();
-            if f == 0 && pf != 0 {
+            if p.shows_cancellation(key) {
                 for i in 0..pf.unsigned_abs().min(7) as usize {
                     let (step, sharp) = if pf > 0 { (SHARP_ORDER[i], true) } else { (FLAT_ORDER[i], false) };
                     c.glyph("accidentalNatural", x, ypos(place(step, sharp)));
@@ -1881,13 +1858,17 @@ impl<'a> Engraver<'a> {
             if let Some(Some(ax)) = sh.acc_dx.get(i) {
                 let ag = acc_glyph(h.accidental.unwrap_or(0));
                 let ax = x + ax;
+                // Archaic cancellation: a natural in front (inside any parentheses).
+                let mut lx = ax;
+                if h.natural_prefix {
+                    lx -= glyph("accidentalNatural").width() * asc + NATURAL_GAP;
+                    c.glyph_scaled("accidentalNatural", lx, ypos(h.pos), asc, asc);
+                }
+                c.glyph_scaled(ag, ax, ypos(h.pos), asc, asc);
                 if h.cautionary {
                     let pl = glyph("accidentalParensLeft");
-                    c.glyph_scaled("accidentalParensLeft", ax - pl.width() * asc, ypos(h.pos), asc, asc);
-                    c.glyph_scaled(ag, ax, ypos(h.pos), asc, asc);
+                    c.glyph_scaled("accidentalParensLeft", lx - pl.width() * asc, ypos(h.pos), asc, asc);
                     c.glyph_scaled("accidentalParensRight", ax + glyph(ag).width() * asc, ypos(h.pos), asc, asc);
-                } else {
-                    c.glyph_scaled(ag, ax, ypos(h.pos), asc, asc);
                 }
             }
             if e.dots > 0 {
@@ -1900,6 +1881,26 @@ impl<'a> Engraver<'a> {
                     for d in 0..e.dots {
                         c.glyph_scaled("augmentationDot", x + sh.dot_x + d as f64 * 0.5 * ds, ypos(dp), ds, ds);
                     }
+                }
+            }
+        }
+        // Branches of a split stem to altered unisons beside the chord.
+        if let Some(dir) = sh.stem {
+            if e.log >= 2 && sh.split.iter().any(|&s| s != 0) {
+                let (sx, _, _) = self.stem_geometry(x, e, dir);
+                for (i, h) in e.heads.iter().enumerate() {
+                    if sh.split.get(i).copied().unwrap_or(0) == 0 {
+                        continue;
+                    }
+                    let y = ypos(h.pos);
+                    let hx = x + sh.head_dx[i];
+                    // To the head's corner nearest the stem's side.
+                    let near = if dir == Dir::Down && sh.split[i] > 0 { hx + 0.08 } else { hx + w - 0.08 };
+                    let (from, to) = match dir {
+                        Dir::Up => ((sx, y - 2.0), (near, y - 0.25)),
+                        Dir::Down => ((sx, y + 2.0), (near, y + 0.25)),
+                    };
+                    c.line(from.0, from.1, to.0, to.1, ns.stem_thickness);
                 }
             }
         }
@@ -2112,6 +2113,18 @@ impl<'a> Engraver<'a> {
                 let gy = if above { y_far + b1.min(0.0) } else { y_far + b3 };
                 c.glyph_scaled(gn, gx, gy, sc, sc);
                 y_far += if above { -(hgt + a_st.stack_gap) } else { hgt + a_st.stack_gap };
+                // The trill's interval: the upper note's accidental, small, beyond the sign.
+                if let (Articulation::Trill, Some(alter)) = (a, e.trill_acc) {
+                    let ag = acc_glyph(alter);
+                    let s = 0.65 * sc;
+                    let g = glyph(ag);
+                    let (a0, a1, a2, a3) = (g.bbox[0] * s, g.bbox[1] * s, g.bbox[2] * s, g.bbox[3] * s);
+                    let ax = cx - (a2 - a0) / 2.0 - a0;
+                    y_far += if above { a_st.stack_gap - 0.1 } else { -(a_st.stack_gap - 0.1) };
+                    let ay = if above { y_far + a1 } else { y_far + a3 };
+                    c.glyph_scaled(ag, ax, ay, s, s);
+                    y_far += if above { -(a3 - a1 + a_st.stack_gap) } else { a3 - a1 + a_st.stack_gap };
+                }
             }
         }
     }
@@ -3016,4 +3029,113 @@ pub fn chord_text(s: &str) -> String {
         }
     }
     out
+}
+
+/// Events of voice `vi` grouped under automatic and manual beams (each group
+/// holds at least two notes). Shared with the accidental rules, which treat
+/// beamed groups specially.
+pub(crate) fn beam_event_groups(st: &Staff, vi: usize, bs: &crate::style::BeamStyle) -> Vec<Vec<usize>> {
+    let v = &st.voices[vi];
+    let mut groups: Vec<Vec<usize>> = vec![];
+    let mut cur: Vec<usize> = vec![];
+    let mut manual = false;
+    let mut cur_beat: i64 = -1;
+    let mut cur_bar = usize::MAX;
+    let flush = |cur: &mut Vec<usize>, groups: &mut Vec<Vec<usize>>| {
+        // Trailing rests never end a beam.
+        while cur.last().map_or(false, |&i| v.events[i].kind != EvKind::Note) {
+            cur.pop();
+        }
+        if cur.len() > 1 {
+            groups.push(std::mem::take(cur));
+        }
+        cur.clear();
+    };
+    for (ei, e) in v.events.iter().enumerate() {
+        if manual {
+            cur.push(ei);
+            if e.beam_end {
+                manual = false;
+                groups.push(std::mem::take(&mut cur));
+            }
+            continue;
+        }
+        if e.bar != cur_bar {
+            flush(&mut cur, &mut groups);
+            cur_bar = e.bar;
+        }
+        if e.beam_start {
+            flush(&mut cur, &mut groups);
+            cur = vec![ei];
+            manual = !e.beam_end;
+            continue;
+        }
+        let beamable = e.kind == EvKind::Note && e.log >= 4 && !e.no_beam && e.auto_beam && bs.auto;
+        let rest_inside = bs.beam_over_rests && e.kind == EvKind::Rest && e.log >= 4 && !cur.is_empty();
+        if !beamable && !rest_inside {
+            flush(&mut cur, &mut groups);
+            continue;
+        }
+        // Each tuplet gets its own beam unless asked otherwise.
+        if let Some(&last) = cur.last() {
+            let lt = v.events[last].tuplet;
+            if lt != e.tuplet && (lt.is_some() || e.tuplet.is_some()) && !bs.join_tuplets {
+                flush(&mut cur, &mut groups);
+            }
+        }
+        let bar = &st.bars[e.bar];
+        // Tuplet members are grouped by the tuplet's start time.
+        let t = match e.tuplet {
+            Some(ti) => v.events[v.tuplets[ti].first].time,
+            None => e.time,
+        };
+        // Beats are measured in written time (undo polymeter scaling).
+        let off = (t - bar.start) / bar.scale;
+        let mut bounds = bar.time.beam_groups(&e.beat_groups);
+        if bar.pickup {
+            // Align pickup beats to the end of the bar.
+            let shift = bar.time.len() - bar.len / bar.scale;
+            bounds = bounds.into_iter().map(|b| b - shift).collect();
+        }
+        let beat = bounds.iter().filter(|b| **b <= off).count() as i64;
+        if !cur.is_empty() && beat != cur_beat {
+            let same_tuplet = e.tuplet.is_some() && e.tuplet == v.events[*cur.last().unwrap()].tuplet;
+            if !same_tuplet {
+                flush(&mut cur, &mut groups);
+            }
+        }
+        cur_beat = beat;
+        cur.push(ei);
+    }
+    flush(&mut cur, &mut groups);
+    // In 4/4 & 2/2, sixteenths beam by quarter-beat: split half-bar groups.
+    let mut out = vec![];
+    for g in groups {
+        let e0 = &v.events[g[0]];
+        let bar = &st.bars[e0.bar];
+        let has16 = g.iter().any(|&i| v.events[i].log >= 5);
+        let is_manual = e0.beam_start;
+        if bs.sixteenths_by_beat && has16 && !is_manual && bar.time.groups.is_empty() && e0.beat_groups.is_empty() && bar.time.den <= 4 && e0.tuplet.is_none() {
+            let q = Frac::new(1, 4);
+            let mut sub: Vec<usize> = vec![];
+            let mut last_beat = -1;
+            for &i in &g {
+                let beat = ((v.events[i].time - bar.start) / bar.scale).floor_div(q);
+                if !sub.is_empty() && beat != last_beat {
+                    if sub.len() > 1 {
+                        out.push(std::mem::take(&mut sub));
+                    }
+                    sub.clear();
+                }
+                last_beat = beat;
+                sub.push(i);
+            }
+            if sub.len() > 1 {
+                out.push(sub);
+            }
+        } else {
+            out.push(g);
+        }
+    }
+    out.into_iter().filter(|g| g.iter().filter(|&&i| v.events[i].kind == EvKind::Note).count() > 1).collect()
 }

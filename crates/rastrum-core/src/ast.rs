@@ -200,6 +200,8 @@ pub enum Command {
     HairpinDim(Option<String>),
     HairpinEnd(Option<String>),
     Articulation(Articulation),
+    /// `#trill(upper: flat)`: a trill whose upper note has this alteration (concert pitch).
+    Trill(i8),
     TextAbove(String),
     TextBelow(String),
     /// `#mark`, `#mark[B]`, `#mark(enclosure: circle)[Coda]`.

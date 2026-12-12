@@ -20,6 +20,12 @@ B♭ is written a major second higher, with a key signature to match. The horn i
 F is written a fifth higher, without a key signature (the convention for horns).
 The viola reads alto clef.
 
+Written keys and notes are spelled for easy reading: concert B major on a
+clarinet in B♭ is written in D♭ major (five flats) rather than C♯ major (seven
+sharps), and a note that would come out as a double sharp or double flat is
+respelled. Both are settings of the `transposition` group (see
+[Transposing instruments](../layout/accidentals.md#transposing-instruments)).
+
 ## Concert-pitch scores
 
 Write `#transpose(concert)` at the top level, pass `--transpose concert` on the

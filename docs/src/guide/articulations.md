@@ -20,6 +20,17 @@ Other marks are commands:
 part <violin> { c4#staccatissimo d#fermata e#trill f#turn | g#mordent a#prall b#upbow c#downbow | d#harmonic e#open f#stopped g#snap | a2#breath b#caesura }
 ```
 
+A trill goes to the next note of the scale. To trill to another note, give the
+upper note's accidental, which is printed above the sign:
+
+```rastrum
+#key(f, major)
+part <violin> { c4#trill(upper: sharp) d g4#trill(upper: flat) a }
+```
+
+See [Trills](../layout/accidentals.md#trills) for the style setting that also
+shows key-signature intervals.
+
 Articulations go on the notehead side, away from the stem. Fermatas, ornaments
 and bowings go above the staff. Placement distances and glyph size are set by
 the `articulations` style group:

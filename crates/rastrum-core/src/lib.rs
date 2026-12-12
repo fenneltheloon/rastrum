@@ -8,6 +8,7 @@
 //! [`engrave_project`]. All engraving settings live in [`style::Style`], which
 //! the score's `style { … }` blocks and [`Options::style`] override.
 
+mod accidentals;
 pub mod ast;
 pub mod commands;
 pub mod glyphs;
