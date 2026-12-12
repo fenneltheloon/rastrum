@@ -1409,6 +1409,14 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
             let prefs = FretPrefs { max_span: style.tab.max_span.min(12) as u8, prefer_open: style.tab.prefer_open_strings };
             for v in staves[first_staff].voices.iter_mut().filter(|v| !v.cue) {
                 assign_frets(v, fr, prefs);
+                for e in &v.events {
+                    for h in e.heads.iter().chain(e.graces.iter().flat_map(|g| g.heads.iter())) {
+                        if h.fret.is_none() && !h.dead {
+                            let on = h.string.map(|s| format!(" on string {s}")).unwrap_or_default();
+                            cx.warn(e.span, format!("{} cannot be played{on} with this tuning and capo, together with the other notes of the chord; the tab shows `?`", h.pitch.name()));
+                        }
+                    }
+                }
             }
             let show = tab_show.clone().unwrap_or_else(|| style.tab.show.clone());
             let strings = fr.tuning_at(Frac::ZERO).map(|t| t.len() as u8).unwrap_or(6);
@@ -1526,7 +1534,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
     let part_bars: Vec<Vec<Bar>> = (0..part_bars.len())
         .map(|pi| staves.iter().find(|s| s.part == pi).map(|s| s.bars.clone()).unwrap_or_else(|| part_bars[pi].clone()))
         .collect();
-    let measures = common_measures(&staves, &part_bars, end, &tl);
+    let mut measures = common_measures(&staves, &part_bars, end, &tl);
 
     // Rehearsal marks without a label are numbered in order.
     let mut marks = std::mem::take(&mut tl.marks);
@@ -1679,6 +1687,20 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                             cx.warn(e.span, format!("{} is outside the usual range of {}", h.pitch.name(), part.name));
                         }
                     }
+                }
+            }
+        }
+    }
+
+    // A capo change can change the written key without the concert key
+    // changing: show the new key signature there.
+    for st in staves.iter_mut().filter(|st| parts[st.part].frets.is_some() && st.tab.is_none()) {
+        for i in 1..st.bars.len() {
+            if st.keys[i] != st.keys[i - 1] && !st.bars[i].key_change {
+                st.bars[i].key_change = true;
+                let mi = measure_index(&measures, st.bars[i].start);
+                if measures[mi].start == st.bars[i].start {
+                    measures[mi].key_change = true;
                 }
             }
         }

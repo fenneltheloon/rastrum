@@ -327,14 +327,16 @@ fn chord_candidates(tuning: &Tuning, ev: &FretEvent, prefs: FretPrefs) -> Vec<(f
     // Notes that cannot be played are left out of the search and come back as None.
     let playable: Vec<usize> = (0..options.len()).filter(|&i| !options[i].is_empty()).collect();
     let mut out = Vec::new();
-    let mut current: Vec<Fretting> = Vec::new();
+    // Each note takes a string of its own. When the chord cannot be played
+    // whole, notes may be left out (at a high cost) so the rest still are.
     fn walk(
         k: usize,
         playable: &[usize],
         options: &[Vec<Fretting>],
-        current: &mut Vec<Fretting>,
-        out: &mut Vec<Vec<Fretting>>,
+        current: &mut Vec<Option<Fretting>>,
+        out: &mut Vec<Vec<Option<Fretting>>>,
         limit: usize,
+        allow_drop: bool,
     ) {
         if out.len() >= limit {
             return;
@@ -344,24 +346,35 @@ fn chord_candidates(tuning: &Tuning, ev: &FretEvent, prefs: FretPrefs) -> Vec<(f
             return;
         }
         for f in &options[playable[k]] {
-            if current.iter().any(|c| c.string == f.string) {
+            if current.iter().flatten().any(|c| c.string == f.string) {
                 continue;
             }
-            current.push(*f);
-            walk(k + 1, playable, options, current, out, limit);
+            current.push(Some(*f));
+            walk(k + 1, playable, options, current, out, limit, allow_drop);
+            current.pop();
+        }
+        if allow_drop {
+            current.push(None);
+            walk(k + 1, playable, options, current, out, limit, allow_drop);
             current.pop();
         }
     }
     let mut combos = Vec::new();
-    walk(0, &playable, &options, &mut current, &mut combos, 4096);
+    walk(0, &playable, &options, &mut Vec::new(), &mut combos, 4096, false);
+    if combos.is_empty() {
+        walk(0, &playable, &options, &mut Vec::new(), &mut combos, 4096, true);
+        combos.retain(|c| c.iter().any(|f| f.is_some()));
+    }
     for combo in combos {
-        let stopped: Vec<u8> = combo.iter().map(|f| f.fret).filter(|&f| f > 0).collect();
+        let dropped = combo.iter().filter(|f| f.is_none()).count();
+        let combo: Vec<Option<Fretting>> = combo;
+        let stopped: Vec<u8> = combo.iter().flatten().map(|f| f.fret).filter(|&f| f > 0).collect();
         let (lo, hi) = (stopped.iter().min().copied(), stopped.iter().max().copied());
         let span = match (lo, hi) {
             (Some(l), Some(h)) => h - l,
             _ => 0,
         };
-        let mut cost = 0.0;
+        let mut cost = dropped as f64 * 100.0;
         if span > prefs.max_span {
             cost += 20.0 + (span - prefs.max_span) as f64 * 10.0;
         }
@@ -374,7 +387,7 @@ fn chord_candidates(tuning: &Tuning, ev: &FretEvent, prefs: FretPrefs) -> Vec<(f
         if let Some(h) = hi {
             cost += h as f64 * 0.15;
         }
-        for f in &combo {
+        for f in combo.iter().flatten() {
             if f.fret == 0 && !prefs.prefer_open {
                 cost += 1.0;
             }
@@ -390,7 +403,7 @@ fn chord_candidates(tuning: &Tuning, ev: &FretEvent, prefs: FretPrefs) -> Vec<(f
         }
         let mut result: Vec<FretResult> = vec![None; ev.notes.len()];
         for (k, f) in playable.iter().zip(combo) {
-            result[*k] = Some(f);
+            result[*k] = f;
         }
         out.push((cost, pos, result));
     }
@@ -466,6 +479,10 @@ mod tests {
         // #position(7): A4 at fret 10 on string 2 rather than 5 on string 1.
         let ev = FretEvent { notes: vec![(semi("A4"), None)], position: Some(7), capo: 0 };
         assert_eq!(assign(&t, &[ev], FretPrefs::default())[0][0], Some(Fretting { string: 2, fret: 10 }));
+        // When two notes need the same string, one is left out.
+        let ev = FretEvent { notes: vec![(semi("E2"), None), (semi("F2"), None)], ..Default::default() };
+        let r = assign(&t, &[ev], FretPrefs::default());
+        assert_eq!(r[0].iter().filter(|f| f.is_some()).count(), 1);
         // Out of range notes come back as None.
         let ev = FretEvent { notes: vec![(semi("C2"), None)], ..Default::default() };
         assert_eq!(assign(&t, &[ev], FretPrefs::default())[0][0], None);

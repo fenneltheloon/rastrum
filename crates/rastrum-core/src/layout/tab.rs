@@ -373,8 +373,9 @@ impl<'a> Engraver<'a> {
             c.text(cx, f.y + size * 0.36, f.label.clone(), size, "middle", "normal", "tab");
             if tab.rhythms && e.dots > 0 && ts.dots == "next-to-notes" {
                 let ds = self.st.notes.dot_scale;
+                let right = enclosure.map_or(cx + f.w / 2.0, |e| e.2.max(cx + f.w / 2.0));
                 for d in 0..e.dots {
-                    c.glyph_scaled("augmentationDot", cx + f.w / 2.0 + 0.25 + d as f64 * 0.5 * ds, f.y - self.tab_spacing(si) / 2.0, ds, ds);
+                    c.glyph_scaled("augmentationDot", right + 0.25 + d as f64 * 0.5 * ds, f.y - self.tab_spacing(si) / 2.0, ds, ds);
                 }
             }
         }
@@ -573,8 +574,22 @@ impl<'a> Engraver<'a> {
             }
             labels.push((self.x_of(plan, *t, s.measure_at(*t)), capo_text(*n)));
         }
+        // Labels at the same place share a line.
+        labels.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut merged: Vec<(f64, String)> = vec![];
         for (x, l) in labels {
-            c.text(x, top, l, size, "start", "normal", "tuning");
+            match merged.last_mut() {
+                Some(m) if (m.0 - x).abs() < 0.01 => {
+                    m.1.push_str("   ");
+                    m.1.push_str(&l);
+                }
+                _ => merged.push((x, l)),
+            }
+        }
+        let x_end = self.unit_end_x(plan, plan.units.end - 1);
+        for (x, l) in merged {
+            let w = text_width(&l, size, false);
+            c.text(x.min(x_end - w).max(x0), top, l, size, "start", "normal", "tuning");
         }
     }
 }

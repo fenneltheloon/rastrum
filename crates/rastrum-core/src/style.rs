@@ -551,6 +551,18 @@ fn check_choices(merged: &mut Value, problems: &mut Vec<String>) {
     for (key, allowed) in CHOICES {
         let (group, field) = key.split_once('.').unwrap();
         let v = &mut merged[group][field];
+        // `on`/`off` read as booleans; keep them as words where words are expected.
+        let b = v.as_bool().or_else(|| match v.as_str() {
+            Some("true") => Some(true),
+            Some("false") => Some(false),
+            _ => None,
+        });
+        if let Some(b) = b {
+            let w = if b { "on" } else { "off" };
+            if allowed.contains(&w) {
+                *v = Value::String(w.into());
+            }
+        }
         let ok = v.as_str().map_or(false, |s| allowed.contains(&s));
         if !ok {
             let shown = v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string());
