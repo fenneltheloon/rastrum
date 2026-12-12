@@ -189,7 +189,7 @@ pub struct Event {
     pub kind: EvKind,
     pub heads: Vec<Head>,
     pub arts: Vec<Articulation>,
-    /// `#trill(flat)`: the trill's upper note, when its accidental was given
+    /// `#trill(upper: flat)`: the trill's upper note, when its accidental was given
     /// (concert pitch until transposed, then written pitch).
     pub trill_upper: Option<Pitch>,
     /// Accidental to print above the trill sign.

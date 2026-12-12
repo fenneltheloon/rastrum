@@ -25,7 +25,7 @@ upper note's accidental, which is printed above the sign:
 
 ```rastrum
 #key(f, major)
-part violin { c4#trill(sharp) d g4#trill(flat) a }
+part violin { c4#trill(upper: sharp) d g4#trill(upper: flat) a }
 ```
 
 See [Trills](../layout/accidentals.md#trills) for the style setting that also

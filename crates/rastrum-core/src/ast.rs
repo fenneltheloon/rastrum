@@ -171,7 +171,7 @@ pub enum Command {
     HairpinDim(Option<String>),
     HairpinEnd(Option<String>),
     Articulation(Articulation),
-    /// `#trill(flat)`: a trill whose upper note has this alteration (concert pitch).
+    /// `#trill(upper: flat)`: a trill whose upper note has this alteration (concert pitch).
     Trill(i8),
     TextAbove(String),
     TextBelow(String),

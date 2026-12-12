@@ -611,7 +611,7 @@ mod tests {
         assert_eq!(m(src)[1], "f#5:-");
         assert_eq!(marks(src, json!({"cautionary.after-grace": "show"}))[1], "f#5:#");
         // A trill's interval: ♭ above the sign, then a reminder on D♭.
-        let src = "#key(eb, major) #time(2/4) part violin { c4#trill(flat) db }";
+        let src = "#key(eb, major) #time(2/4) part violin { c4#trill(upper: flat) db }";
         let s = score(src, json!({}));
         assert_eq!(s.staves[0].voices[0].events[0].trill_acc, Some(-1));
         assert_eq!(m(src)[1], "db5:b");

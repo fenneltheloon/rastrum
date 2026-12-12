@@ -125,7 +125,7 @@ the bar like any other. The next note at that pitch can get a reminder of it:
 style { cautionary.after-grace: show }
 #key(eb, major)
 #time(2/4)
-part sketch { #grace[e16 f# g] a4 f# | c4#trill(flat) db }
+part sketch { #grace[e16 f# g] a4 f# | c4#trill(upper: flat) db }
 ```
 
 `cautionary.after-cue` is reserved for cue notes: it takes effect once cues are
@@ -258,8 +258,8 @@ part sketch { fx4 f# ebb' eb }
 
 A trill's upper note is the next note of the scale, as the key signature and
 earlier accidentals make it. To trill to another note, give the upper note's
-accidental: `#trill(flat)`, `#trill(sharp)`, `#trill(natural)` (or `b`, `#`,
-`n`, `x`, `bb`). The accidental is printed above the trill sign when it differs
+accidental with the named argument `upper`: `#trill(upper: flat)`,
+`#trill(upper: sharp)`, `#trill(upper: natural)` (or `b`, `#`, `n`, `x`, `bb`). The accidental is printed above the trill sign when it differs
 from what the key and the bar would give.
 
 When the key signature alters the upper note, nothing is printed by default.
@@ -268,7 +268,7 @@ Set `accidentals.trill-key-interval: true` to print it anyway:
 ```rastrum
 style { accidentals.trill-key-interval: true }
 #key(e, major)
-part sketch { e4 f#4#trill g# c#4#trill(natural) }
+part sketch { e4 f#4#trill g# c#4#trill(upper: natural) }
 ```
 
 ## Altered unisons
