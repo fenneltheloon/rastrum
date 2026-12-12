@@ -161,7 +161,7 @@ Highlights:
 * **Style system**: 125 settings in 18 groups (`page`, `text`, `beams`, `slurs`, `dynamics`, `condense`, …), set in `style { }` blocks, with `--set key=value`, or Typst's `style:` argument.
 * **Pages**: A4 by default; any named paper (`letter`, `a3`, `concert`, …), a custom `230mm x 305mm`, or `auto` to fit the page to the music.
 * **Text**: Noto Serif by default (`text.font`), embedded in the CLI.
-* **Polymeter**: time and key signatures belong to parts; barlines align where meters coincide.
+* **Polymeter**: time and key signatures belong to parts; meters with the same number of beats (3/4 and 9/8, 4/4 and 12/8) line up bar for bar, others where their barlines coincide (`polymeter.align`).
 * **Condensed scores**: `condense.enabled` pairs like instruments (a2, 1., 2., chords or voices) and hides empty staves.
 * **Multi-file projects**: `include` parts, lyrics and house styles.
 * **Beaming**: automatic by meter, `[ ]` manual beams, `#nobeam`, `#autobeam(off)`, `#beamgroups(3+3+2)`.

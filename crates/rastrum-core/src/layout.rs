@@ -390,11 +390,12 @@ impl<'a> Engraver<'a> {
                 Some(ti) => v.events[v.tuplets[ti].first].time,
                 None => e.time,
             };
-            let off = t - bar.start;
+            // Beats are measured in written time (undo polymeter scaling).
+            let off = (t - bar.start) / bar.scale;
             let mut bounds = bar.time.beam_groups(&e.beat_groups);
             if bar.pickup {
                 // Align pickup beats to the end of the bar.
-                let shift = bar.time.len() - bar.len;
+                let shift = bar.time.len() - bar.len / bar.scale;
                 bounds = bounds.into_iter().map(|b| b - shift).collect();
             }
             let beat = bounds.iter().filter(|b| **b <= off).count() as i64;
@@ -420,7 +421,7 @@ impl<'a> Engraver<'a> {
                 let mut sub: Vec<usize> = vec![];
                 let mut last_beat = -1;
                 for &i in &g {
-                    let beat = (v.events[i].time - bar.start).floor_div(q);
+                    let beat = ((v.events[i].time - bar.start) / bar.scale).floor_div(q);
                     if !sub.is_empty() && beat != last_beat {
                         if sub.len() > 1 {
                             out.push(std::mem::take(&mut sub));

@@ -6,6 +6,11 @@
 //! to that part's staves only. Each staff therefore has its own [`Bar`]s. The
 //! score's [`Measure`]s are the stretches between barlines that *all* staves
 //! share; when every part uses the same meter they are simply the bars.
+//!
+//! Polymeter alignment (`polymeter.align`): the first part sets the pulse. A
+//! bar of another part whose meter has the same number of evenly spaced beats
+//! (9/8 against 3/4) is scaled to the top part's bar length, so event times
+//! are in *score time*; [`Bar::scale`] converts back to written values.
 
 use std::collections::HashMap;
 
@@ -46,6 +51,26 @@ impl TimeSig {
             TimeSpec::Cut => TimeSig { symbol: Some(TimeSymbol::Cut), ..TimeSig::new(2, 2) },
         }
     }
+    /// Number of main beats in the bar, if they are evenly spaced: 3/4 and 9/8
+    /// have 3, 4/4 and 12/8 have 4, 2/2 and 6/8 have 2. Irregular meters
+    /// (5/8, 7/8, 3+2+2/8) have uneven beats and give `None`.
+    pub fn even_beats(&self) -> Option<u32> {
+        if !self.groups.is_empty() {
+            let g0 = self.groups[0];
+            return self.groups.iter().all(|&g| g == g0).then_some(self.groups.len() as u32);
+        }
+        let (n, d) = (self.num, self.den);
+        if n % 3 == 0 && n >= 6 {
+            Some(n / 3)
+        } else if d >= 8 && n == 3 {
+            Some(1)
+        } else if d >= 8 && n > 4 {
+            None
+        } else {
+            Some(n)
+        }
+    }
+
     /// Beat boundaries used for beaming, as offsets within the measure.
     /// `custom` (from `\beamgroups`) overrides the meter's own grouping.
     pub fn beam_groups(&self, custom: &[u32]) -> Vec<Frac> {
@@ -262,6 +287,10 @@ pub struct Bar {
     pub repeat_start: bool,
     pub number: i32,
     pub pickup: bool,
+    /// Score time per written time: not 1 when polymeter alignment stretches
+    /// or compresses this bar to fit the top part's bar (a 9/8 bar against
+    /// 3/4 has scale 2/3). Event times and durations are in score time.
+    pub scale: Frac,
 }
 
 impl Bar {
@@ -376,6 +405,26 @@ impl Score {
 struct TimeKeys {
     times: Vec<(Frac, TimeSig)>,
     keys: Vec<(Frac, Key)>,
+    /// Polymeter alignment: the mode and the reference (top) part's meters.
+    align: Option<(Align, Vec<(Frac, TimeSig)>)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Align {
+    Beats,
+    Bars,
+}
+
+/// Score time per written time for a bar in `part` against a `reference` bar.
+fn meter_scale(mode: Align, part: &TimeSig, reference: &TimeSig) -> Frac {
+    if part.len() == reference.len() {
+        return Frac::int(1);
+    }
+    let fits = match mode {
+        Align::Bars => true,
+        Align::Beats => matches!((part.even_beats(), reference.even_beats()), (Some(a), Some(b)) if a == b),
+    };
+    if fits { reference.len() / part.len() } else { Frac::int(1) }
 }
 
 impl TimeKeys {
@@ -397,6 +446,21 @@ impl TimeKeys {
         }
         k
     }
+    /// Score time per written time at `t` (see [`Bar::scale`]).
+    fn scale_at(&self, t: Frac) -> Frac {
+        match &self.align {
+            Some((mode, reference)) => {
+                let mut r = &reference[0].1;
+                for (rt, sig) in reference {
+                    if *rt <= t {
+                        r = sig;
+                    }
+                }
+                meter_scale(*mode, &self.time_at(t), r)
+            }
+            None => Frac::int(1),
+        }
+    }
     fn set_time(&mut self, t: Frac, sig: TimeSig) {
         self.times.retain(|(tt, _)| *tt != t);
         self.times.push((t, sig));
@@ -414,7 +478,7 @@ impl TimeKeys {
                 return p;
             }
         }
-        self.time_at(t).len()
+        self.time_at(t).len() * self.scale_at(t)
     }
 }
 
@@ -576,7 +640,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
         if let Some(d) = d {
             self.last = d;
         }
-        let v = dur_value(self.last.log, self.last.dots) * self.factor;
+        let v = dur_value(self.last.log, self.last.dots) * self.factor * self.tk.scale_at(self.time);
         (self.last.log, self.last.dots, v)
     }
 
@@ -845,6 +909,7 @@ fn compute_bars(tk: &TimeKeys, partial: Option<Frac>, end: Frac) -> Vec<Bar> {
             repeat_start: false,
             number,
             pickup: t.is_zero() && partial.is_some(),
+            scale: tk.scale_at(t),
         });
         number += 1;
         t = t + len;
@@ -858,7 +923,16 @@ fn compute_bars(tk: &TimeKeys, partial: Option<Frac>, end: Frac) -> Vec<Bar> {
 pub fn build(sources: &Sources, doc: &ast::Document, opts: &Options, style: &Style, diags: &mut Vec<Diagnostic>) -> Score {
     let mut cx = Ctx { sources, diags };
     let mut tl = Timeline::default();
-    let mut global_tk = TimeKeys { times: vec![(Frac::ZERO, TimeSig::new(4, 4))], keys: vec![(Frac::ZERO, Key::default())] };
+    let mut global_tk = TimeKeys { times: vec![(Frac::ZERO, TimeSig::new(4, 4))], keys: vec![(Frac::ZERO, Key::default())], align: None };
+    let align = match style.polymeter.align.as_str() {
+        "beats" => Some(Align::Beats),
+        "bars" => Some(Align::Bars),
+        "none" => None,
+        other => {
+            cx.warn(Span::default(), format!("unknown `polymeter.align` value `{other}` (expected `beats`, `bars` or `none`)"));
+            Some(Align::Beats)
+        }
+    };
     let mut concert = false;
 
     // Top-level directives.
@@ -913,6 +987,10 @@ pub fn build(sources: &Sources, doc: &ast::Document, opts: &Options, style: &Sty
         let part_index = parts.len();
         let first_staff = staves.len();
         let mut tk = global_tk.clone();
+        // The first part sets the pulse; the others line up with it.
+        if let (Some(mode), Some(reference)) = (align, part_tks.first()) {
+            tk.align = Some((mode, reference.times.clone()));
+        }
 
         let transposition = if concert {
             // Concert scores keep octave-transposing instruments at their written octave.
@@ -1284,7 +1362,13 @@ fn split_at_barlines(v: &mut Voice, bars: &[Bar]) {
         while t < end {
             let bi = bar_index(bars, t);
             let seg_end = end.min(bars[bi].end());
-            let pieces = if e.kind == EvKind::Skip { vec![(e.log, e.dots, seg_end - t)] } else { decompose(seg_end - t) };
+            // Note values are written values: undo the bar's polymeter scale.
+            let scale = bars[bi].scale;
+            let pieces = if e.kind == EvKind::Skip {
+                vec![(e.log, e.dots, seg_end - t)]
+            } else {
+                decompose((seg_end - t) / scale).into_iter().map(|(l, d, v)| (l, d, v * scale)).collect()
+            };
             for (log, dots, val) in pieces {
                 let mut piece = e.clone();
                 piece.time = t;
@@ -1550,6 +1634,57 @@ mod tests {
         assert!(!s.measures[0].aligned);
         assert_eq!(s.staves[0].bars.len(), 4);
         assert_eq!(s.staves[1].bars.len(), 3);
+    }
+
+    fn build_styled(src: &str, align: &str) -> (Score, Vec<Diagnostic>) {
+        let (doc, mut diags, sources) = crate::parser::parse(src);
+        let (style, _) = Style::resolve(&[&serde_json::json!({ "polymeter.align": align })]);
+        let s = build(&sources, &doc, &Options::default(), &style, &mut diags);
+        (s, diags)
+    }
+
+    #[test]
+    fn even_beats() {
+        let b = |n, d| TimeSig::new(n, d).even_beats();
+        assert_eq!((b(3, 4), b(9, 8), b(4, 4), b(12, 8), b(6, 8), b(2, 2), b(3, 8)), (Some(3), Some(3), Some(4), Some(4), Some(2), Some(2), Some(1)));
+        assert_eq!((b(5, 8), b(7, 8)), (None, None));
+        let add = |g: Vec<u32>| TimeSig { num: g.iter().sum(), den: 8, groups: g, symbol: None }.even_beats();
+        assert_eq!((add(vec![3, 2, 2]), add(vec![2, 2, 2])), (None, Some(3)));
+    }
+
+    #[test]
+    fn polymeter_aligns_equal_beats() {
+        // 3/4 against 9/8: three beats each, so the bars line up.
+        let src = "part flute { #time(3/4) c4 d e | f2. | }\npart clarinet { #time(9/8) c8 d e f e d c d e | c4. g a | }";
+        let (s, d) = build_src(src);
+        assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
+        assert_eq!(s.measures.len(), 2);
+        assert!(s.measures.iter().all(|m| m.aligned));
+        let cl = &s.staves[1];
+        assert_eq!(cl.bars[0].scale, Frac::new(2, 3));
+        // A written dotted quarter lasts a beat (a quarter) of score time.
+        let e = &cl.voices[0].events[9];
+        assert_eq!((e.log, e.dots, e.dur, e.time), (3, 1, Frac::new(1, 4), Frac::new(3, 4)));
+        // 4/4 against 12/8, with a tie across the barline keeping its written values.
+        let (s, _) = build_src("part violin { c1 | c1 | }\npart cello { #time(12/8) c2. c2. ~ | c2. c2. | }");
+        assert_eq!(s.measures.len(), 2);
+        assert!(s.staves[1].voices[0].events.iter().all(|e| e.log == 2 && e.dots == 1));
+        // `none` keeps note values: 9/8 bars are longer than 3/4 bars.
+        let (s, _) = build_styled(src, "none");
+        assert_eq!(s.staves[1].bars[0].len, Frac::new(9, 8));
+        assert_eq!(s.measures.len(), 1);
+    }
+
+    #[test]
+    fn polymeter_beats_need_same_count_unless_bars() {
+        let src = "part flute { #time(3/4) c4 d e | f2. | }\npart cello { c4 d e f | g1 | }";
+        let (s, _) = build_src(src);
+        assert_eq!(s.staves[1].bars[0].len, Frac::int(1));
+        let (s, _) = build_styled(src, "bars");
+        assert_eq!(s.staves[1].bars[0].len, Frac::new(3, 4));
+        assert!(s.measures.iter().all(|m| m.aligned));
+        // The top part is never scaled.
+        assert_eq!(s.staves[0].bars[0].scale, Frac::int(1));
     }
 
     #[test]

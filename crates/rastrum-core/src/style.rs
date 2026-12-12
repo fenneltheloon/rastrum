@@ -234,6 +234,10 @@ style_group!(LyricStyle, "lyrics", "Lyrics", "Placement of lyrics." {
     extender_thickness: f64 = 0.16; "Thickness of melisma extender lines."
 });
 
+style_group!(PolymeterStyle, "polymeter", "Polymeter", "How parts in different meters line up. The top part sets the pulse: another part's bars are stretched or compressed to fit the top part's bars when the setting allows it, so its notes are spaced against the top part as if they were tuplets (without brackets)." {
+    align: String = s("beats"); "`beats`: bars with the same number of evenly spaced main beats line up, whatever the subdivision (3/4 with 9/8, 4/4 with 12/8, 2/4 with 6/8); `bars`: every bar lines up with the top part's bar, whatever its meter (3/4 against 4/4 becomes three against four); `none`: note values keep their length in every part, and barlines line up only where the bars really coincide."
+});
+
 style_group!(CondenseStyle, "condense", "Condensing", "Condensed scores: several players of the same instrument share a staff, and staves that are empty in a system are hidden. Follows common practice: pairs of like instruments are combined; identical lines become one line marked `a2`; when only one player plays it is labelled `1.` or `2.`; lines with the same rhythm become chords; independent lines become two voices (player 1 stems up, player 2 stems down)." {
     enabled: bool = false; "Turn condensing on."
     pair_same_instruments: bool = true; "Automatically condense consecutive parts with the same instrument (two flutes, four horns, …)."
@@ -268,6 +272,7 @@ pub struct Style {
     pub spacing: SpacingStyle,
     pub marks: MarkStyle,
     pub lyrics: LyricStyle,
+    pub polymeter: PolymeterStyle,
     pub condense: CondenseStyle,
 }
 
@@ -292,6 +297,7 @@ impl Style {
             SpacingStyle::group_doc(),
             MarkStyle::group_doc(),
             LyricStyle::group_doc(),
+            PolymeterStyle::group_doc(),
             CondenseStyle::group_doc(),
         ]
     }
