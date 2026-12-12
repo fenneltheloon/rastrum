@@ -18,17 +18,31 @@
       "captures": { "1": { "name": "keyword.control.rastrum" }, "2": { "name": "variable.other.rastrum" } }
     },
     { "name": "keyword.control.block.rastrum", "match": "\\b(staff|voice|lyrics)(?=\\s*\\{)" },
-    { "name": "keyword.other.directive.rastrum", "match": "^\\s*(key|time|tempo|partial|transpose)\\b" },
     { "name": "string.quoted.double.rastrum", "begin": "\"", "end": "\"", "patterns": [{ "name": "constant.character.escape.rastrum", "match": "\\\\." }] },
-    { "name": "support.function.dynamic.rastrum", "match": "\\\\(p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|fp|fz|rfz?|sfzp|n|pf)\\b" },
-    { "name": "support.function.hairpin.rastrum", "match": "\\\\[<>!](@[A-Za-z0-9_-]+)?" },
-    { "name": "support.function.command.rastrum", "match": "\\\\[A-Za-z][A-Za-z0-9-]*" },
+    { "name": "support.function.hairpin.rastrum", "match": "#[<>!](@[A-Za-z0-9_-]+)?" },
+    { "name": "support.function.dynamic.rastrum", "match": "#(p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|fp|fz|rfz?|sfzp|n|pf)\\b(?![(\\[])" },
+    {
+      "begin": "(#)(text|markup|above|textbelow|below|expr|mark|rehearsal|tempo|volta|ending)(?=[(\\[])",
+      "beginCaptures": { "1": { "name": "support.function.command.rastrum" }, "2": { "name": "support.function.command.rastrum" } },
+      "end": "(?<=\\])|(?=\\s)",
+      "patterns": [
+        { "include": "#arguments" },
+        { "name": "string.unquoted.content.rastrum", "begin": "\\[", "end": "\\]", "patterns": [{ "name": "constant.character.escape.rastrum", "match": "\\\\." }] }
+      ]
+    },
+    {
+      "begin": "(#[A-Za-z0-9][A-Za-z0-9-]*)(?=\\()",
+      "beginCaptures": { "1": { "name": "support.function.command.rastrum" } },
+      "end": "(?<=\\))",
+      "patterns": [{ "include": "#arguments" }]
+    },
+    { "name": "support.function.command.rastrum", "match": "#[A-Za-z0-9][A-Za-z0-9-]*" },
     { "name": "entity.name.tag.span.rastrum", "match": "[()](@[A-Za-z0-9_-]+)?" },
     { "name": "keyword.operator.barline.rastrum", "match": ":?\\|[:.|!]?|:\\|" },
     { "name": "constant.numeric.tuplet.rastrum", "match": "\\b\\d+(?::\\d+|/\\d+)?(?=\\{)" },
     { "name": "markup.italic.rest.rastrum", "match": "\\b[rRs](?:\\d+\\.*)?(?:\\*\\d+)?\\b" },
     {
-      "match": "\\b([a-g])((?:#|x|b|n)*)([!?]*)([',]*)((?:\\d+)?\\.*)([*_^>]*)",
+      "match": "\\b([a-g])((?:#(?![A-Za-z<])|x|b|n)*)([!?]*)([',]*)((?:\\d+)?\\.*)([*_^>]*)",
       "captures": {
         "1": { "name": "variable.parameter.pitch.rastrum" },
         "2": { "name": "constant.character.accidental.rastrum" },
@@ -38,5 +52,17 @@
       }
     },
     { "name": "keyword.operator.tie.rastrum", "match": "~" }
-  ]
+  ],
+  "repository": {
+    "arguments": {
+      "begin": "\\(",
+      "end": "\\)",
+      "patterns": [
+        { "name": "string.quoted.double.rastrum", "begin": "\"", "end": "\"", "patterns": [{ "name": "constant.character.escape.rastrum", "match": "\\\\." }] },
+        { "match": "([A-Za-z][A-Za-z0-9_-]*)\\s*(:)", "captures": { "1": { "name": "variable.parameter.option.rastrum" }, "2": { "name": "punctuation.separator.rastrum" } } },
+        { "name": "constant.language.rastrum", "match": "\\b(true|false|on|off|none|auto|default)\\b" },
+        { "name": "constant.numeric.rastrum", "match": "-?\\d+(?:[/+=.:-]\\d*)*" }
+      ]
+    }
+  }
 }

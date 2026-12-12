@@ -22,7 +22,7 @@ The viola reads alto clef.
 
 ## Concert-pitch scores
 
-Write `transpose concert` at the top level, pass `--transpose concert` on the
+Write `#transpose(concert)` at the top level, pass `--transpose concert` on the
 command line, or use `transpose: "concert"` in Typst to engrave every part at
 sounding pitch. Octave-transposing instruments, such as piccolo, guitar and
 double bass, keep their octave transposition, as is customary.

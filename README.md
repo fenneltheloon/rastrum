@@ -7,12 +7,12 @@ Notation is drawn with the SMuFL font [Bravura](https://github.com/steinbergmedi
 ```rastrum
 title "Minuet in G"
 composer "Christian Petzold"
-key g major
-time 3/4
-tempo "Allegretto" (4=112)
+#key(g, major)
+#time(3/4)
+#tempo(4=112, parens: true)[Allegretto]
 
 part piano {
-  staff { d4\p g,8( a b c) | d4 g,* g* | e'4( c8 d e f#) | g4 g,* g* | }
+  staff { d4#p g,8( a b c) | d4 g,* g* | e'4( c8 d e f#) | g4 g,* g* | }
   staff { <g, b d>2 a4 | b2. | c2. | b2. | }
 }
 ```
@@ -64,7 +64,7 @@ In a Typst document (copy or symlink `typst/rastrum` to your local package direc
 | `[` `]` | manual beam |
 | `|` `||` `|.` `|:` `:|` `:|:` `|!` | barlines; `|` is also a bar check |
 | `"Cmaj7"` | chord symbol attached to the next note (`b`/`#` render as ♭/♯) |
-| `3{ c8 d e }`, `5:4{ … }` | tuplets (`\tuplet 3/2 { … }` also works) |
+| `3{ c8 d e }`, `5:4{ … }` | tuplets (`#tuplet(3/2)[ … ]` also works) |
 
 Durations carry forward, so `c4 d e f` is four quarter notes.
 Pitches are **relative**: each note goes to the octave closest to the previous note, and `'`/`,` shift from there.
@@ -78,22 +78,22 @@ Plain `(` `)` slurs nest. Give spans a name with `@` to overlap them freely:
 ```rastrum
 (@phrase c4 (d e) f | g a b c )@phrase     // a phrase mark over two inner slurs
 (@a e4 (@b f g )@a a )@b                   // two crossing slurs
-c4\<@x d e\<@y f | g a\!@y b c\!@x          // overlapping hairpins, stacked in lanes
+c4#<@x d e#<@y f | g a#!@y b c#!@x          // overlapping hairpins, stacked in lanes
 ```
 
-A dynamic such as `\f` ends only the unnamed hairpin. Named hairpins end with `\!@name`,
+A dynamic such as `#f` ends only the unnamed hairpin. Named hairpins end with `#!@name`,
 or when another hairpin with the same name starts.
 
 ### Commands (after a note unless noted)
 
-* Dynamics: `\ppp … \fff \fp \sf \sfz \sffz \rfz \fz \n`
-* Hairpins: `\<`, `\>`, `\!` (or `\cresc`, `\dim`)
-* Articulations and ornaments: `\fermata \staccatissimo \trill \turn \mordent \prall \upbow \downbow \harmonic \open \stopped \snap \breath \caesura`
-* Text: `\text "dolce"` (above), `\textbelow "pizz."`
-* Pedal: `\ped`, `\pedup`
-* Structure (placed where they occur): `\key d major`, `\time 6/8`, `\time 3+2+2/8`, `\time common`, `\clef bass`, `\tempo "Allegro" 4.=120`, `\partial 4`, `\mark` (auto letters) or `\mark "B"`, `\volta 1`, `\segno`, `\coda`, `\break`, `\ottava 1` / `\ottava 0`
-* Voices: `\stemup`, `\stemdown`, `\stemauto`
-* Grace notes: `\grace { e16 f# }`, `\acciaccatura e8`
+* Dynamics: `#ppp … #fff #fp #sf #sfz #sffz #rfz #fz #n`
+* Hairpins: `#<`, `#>`, `#!` (or `#cresc`, `#dim`)
+* Articulations and ornaments: `#fermata #staccatissimo #trill #turn #mordent #prall #upbow #downbow #harmonic #open #stopped #snap #breath #caesura`
+* Text: `#text[dolce]` (above), `#textbelow[pizz.]`
+* Pedal: `#ped`, `#pedup`
+* Structure (placed where they occur): `#key(d, major)`, `#time(6/8)`, `#time(3+2+2/8)`, `#time(common)`, `#clef(bass)`, `#tempo(4.=120)[Allegro]`, `#partial(4)`, `#mark` (auto letters) or `#mark[B]`, `#volta(1)`, `#segno`, `#coda`, `#break`, `#ottava(1)` / `#ottava(0)`
+* Voices: `#stemup`, `#stemdown`, `#stemauto`
+* Grace notes: `#grace[e16 f#]`, `#acciaccatura[e8]`
 
 Keys take any mode: `major minor dorian phrygian lydian mixolydian locrian`, or `none`.
 
@@ -101,20 +101,20 @@ Keys take any mode: `major minor dorian phrygian lydian mixolydian locrian`, or 
 
 ```rastrum
 title "…"  subtitle "…"  composer "…"  arranger "…"  lyricist "…"  opus "…"  copyright "…"
-key bb major
-time 4/4
-tempo "Andante" 4=72
-transpose concert            // engrave in concert pitch (default: written)
+#key(bb, major)
+#time(4/4)
+#tempo(4=72)[Andante]
+#transpose(concert)            // engrave in concert pitch (default: written)
 
 let motif = { c8 d e f }     // reusable music: insert with #motif
 include "parts/horn.ras"     // multi-file projects (also inside parts, lyrics, style)
-global { s1*8 \key a major } // score-wide changes; `\time`/`\key` inside a part are local to it
+global { s1*8 #key(a, major) } // score-wide changes; `#time`/`#key` inside a part are local to it
 style { beams.thickness: 0.6; page.size: letter }   // any engraving setting
 
 part violin "Violin I" "Vln. I" { … }      // instrument id, optional full and short names
 part piano {
   staff { voice { … } voice { … } }        // two voices: stems up / down
-  staff { \clef bass … }
+  staff { #clef(bass) … }
 }
 part soprano {
   c4 d e f |
@@ -164,7 +164,7 @@ Highlights:
 * **Polymeter**: time and key signatures belong to parts; barlines align where meters coincide.
 * **Condensed scores**: `condense.enabled` pairs like instruments (a2, 1., 2., chords or voices) and hides empty staves.
 * **Multi-file projects**: `include` parts, lyrics and house styles.
-* **Beaming**: automatic by meter, `[ ]` manual beams, `\nobeam`, `\autobeam off`, `\beamgroups 3+3+2`.
+* **Beaming**: automatic by meter, `[ ]` manual beams, `#nobeam`, `#autobeam(off)`, `#beamgroups(3+3+2)`.
 
 ## Architecture
 

@@ -2,9 +2,9 @@
 // lyrics/, and the house style in house.style. Paths are relative to this file.
 title "Evening Song"
 composer "Rastrum example"
-key g major
-time 3/4
-tempo "Gently" (4=80)
+#key(g, major)
+#time(3/4)
+#tempo(4=80, parens: true)[Gently]
 
 style { include "house.style" }
 

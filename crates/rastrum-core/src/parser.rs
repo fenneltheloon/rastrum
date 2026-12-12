@@ -23,6 +23,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::ast::*;
+use crate::commands::{self, CommandDoc};
 use crate::instruments;
 use crate::pitch::Mode;
 use crate::source::{self, Loader, Sources};
@@ -33,10 +34,7 @@ pub const HEADER_KEYS: &[&str] = &[
     "dedication", "piece", "instrument", "date", "source", "tagline",
 ];
 
-pub const DYNAMICS: &[&str] = &[
-    "pppppp", "ppppp", "pppp", "ppp", "pp", "p", "mp", "mf", "f", "ff", "fff", "ffff", "fffff",
-    "ffffff", "sf", "sfz", "sffz", "sfp", "sfpp", "fp", "fz", "rf", "rfz", "sfzp", "n", "pf",
-];
+pub use crate::commands::DYNAMICS;
 
 /// Parse a single self-contained source (includes are reported as errors).
 pub fn parse(src: &str) -> (Document, Vec<Diagnostic>, Sources) {
@@ -297,11 +295,31 @@ impl<'l> Parser<'l> {
                 break;
             }
             let start = self.pos;
-            let backslash = self.eat('\\');
+            if self.peek() == Some('#') {
+                // `#key(…)`, `#time(…)`, … at the top level apply to every part.
+                self.bump();
+                let w = self.ident();
+                self.pos = start;
+                match commands::lookup(&w) {
+                    Some((c, _)) if c.scope.top_level() => {
+                        let mut items = Vec::new();
+                        self.hash_top_level(&mut items);
+                        doc.globals.extend(items);
+                        continue;
+                    }
+                    Some(_) => {
+                        self.pos = start + 1 + w.len();
+                        self.skip_call_syntax();
+                        self.error(start, format!("`#{w}` works only in music, not at the top level: put it inside a part, or in `global {{ … }}` to apply it to every part"));
+                        continue;
+                    }
+                    None => {}
+                }
+            }
             let word = self.ident();
             if word.is_empty() {
                 // Music at the top level without a part: treat as an implicit part.
-                if !backslash && self.looks_like_music() {
+                if self.looks_like_music() {
                     self.implicit_part(doc, start);
                     continue;
                 }
@@ -346,10 +364,10 @@ impl<'l> Parser<'l> {
                     }
                     self.style_block(doc, "", End::Char('}'));
                 }
-                "key" | "time" | "tempo" | "partial" | "transpose" | "clef" => {
-                    if let Some(cmd) = self.command_args(&word, start) {
-                        doc.globals.push(Item::Cmd { cmd, span: self.sp(start) });
-                    }
+                w if commands::lookup(w).is_some_and(|(c, _)| c.scope.top_level()) => {
+                    let end = self.rest().find('\n').map_or(self.src.len(), |i| self.pos + i);
+                    self.error(start, format!("`{word}` is a command: write it with `#`, e.g. `#key(d, major)`, `#time(3/4)`, `#tempo(4=120)[Allegro]`"));
+                    self.pos = end;
                 }
                 _ => {
                     // Possibly bare music at top level starting with a note name.
@@ -357,8 +375,8 @@ impl<'l> Parser<'l> {
                     if self.looks_like_music() {
                         self.implicit_part(doc, start);
                     } else {
-                        self.pos = start + word.len() + backslash as usize;
-                        self.error(start, format!("unknown top-level keyword `{word}` (expected part, let, include, global, style, key, time, tempo or a header field like title)"));
+                        self.pos = start + word.len();
+                        self.error(start, format!("unknown top-level keyword `{word}` (expected part, let, include, global, style, a command like `#key(…)` or a header field like title)"));
                     }
                 }
             }
@@ -395,6 +413,9 @@ impl<'l> Parser<'l> {
         if name.is_empty() || !self.eat('=') {
             self.error(start, "expected `let name = { … }`");
             return;
+        }
+        if commands::is_command(&name) {
+            self.error(start, format!("`{name}` is a built-in command (`#{name}`), so it cannot be a variable name; choose another"));
         }
         self.skip_ws();
         if !self.eat('{') {
@@ -767,16 +788,22 @@ impl<'l> Parser<'l> {
     fn music_seq(&mut self, end: End) -> Vec<Item> {
         let start = self.pos;
         let mut items = Vec::new();
+        // Inside `[ … ]` content, manual beams `[ ]` nest.
+        let mut beams = 0;
         loop {
             self.skip_ws();
             if self.at_eof() {
-                if let End::Char(_) = end {
-                    self.error(start, "missing closing `}`");
+                if let End::Char(c) = end {
+                    self.error(start.saturating_sub(1), format!("missing closing `{c}`"));
                 }
                 break;
             }
             if let End::Char(c) = end {
-                if self.eat(c) {
+                if c == ']' && self.peek() == Some('[') {
+                    beams += 1;
+                } else if c == ']' && self.peek() == Some(']') && beams > 0 {
+                    beams -= 1;
+                } else if self.eat(c) {
                     break;
                 }
             }
@@ -866,24 +893,24 @@ impl<'l> Parser<'l> {
                 let inner = self.music_seq(End::Char('}'));
                 items.extend(inner);
             }
-            '#' => {
-                // Variable reference: `#motif`.
+            '#' => self.hash(items),
+            '\\' => {
+                // The old LilyPond-style `\name`: point to the new spelling.
                 self.bump();
                 let name = self.ident();
-                if name.is_empty() {
-                    self.error(start, "expected a variable name after `#` (e.g. `#motif`); sharps are written after the note: `f#`");
-                    return;
-                }
-                match self.vars.get(&name) {
-                    Some(body) => items.extend(body.clone()),
-                    None => {
-                        let known: Vec<&str> = self.vars.keys().map(|k| k.as_str()).collect();
-                        let hint = if known.is_empty() { String::new() } else { format!(" (defined: {})", known.join(", ")) };
-                        self.error(start, format!("unknown variable `#{name}`: define it first with `let {name} = {{ … }}`{hint}"));
+                let target = if name.is_empty() {
+                    match self.peek() {
+                        Some(c @ ('<' | '>' | '!')) => {
+                            self.bump();
+                            c.to_string()
+                        }
+                        _ => String::new(),
                     }
-                }
+                } else {
+                    name
+                };
+                self.error(start, format!("commands start with `#`, not `\\`: write `#{target}` (with arguments in parentheses and text in brackets, e.g. `#key(d, major)`, `#mark[A]`)"));
             }
-            '\\' => self.command(items),
             '0'..='9' => {
                 // Tuplet: 3{ … }, 3:2{ … } or 3/2{ … }
                 let num = self.number().unwrap_or(3);
@@ -941,7 +968,7 @@ impl<'l> Parser<'l> {
                     if w.is_empty() {
                         self.bump();
                     }
-                    let hint = if self.drum_lines.is_some() { "unknown drum name" } else { "expected a note (a–g), rest (r), or command (\\…)" };
+                    let hint = if self.drum_lines.is_some() { "unknown drum name" } else { "expected a note (a–g), rest (r) or command (#…)" };
                     self.error(start, format!("{hint}: `{w}`"));
                 }
             },
@@ -959,7 +986,7 @@ impl<'l> Parser<'l> {
             let id = self.ident();
             if id.is_empty() {
                 let p = self.pos;
-                self.error(p.saturating_sub(1), "expected a name after `@`, e.g. `(@a` or `\\<@a`");
+                self.error(p.saturating_sub(1), "expected a name after `@`, e.g. `(@a` or `#<@a`");
                 return None;
             }
             Some(id)
@@ -1045,6 +1072,9 @@ impl<'l> Parser<'l> {
         let mut force = false;
         loop {
             match self.peek() {
+                // `f##p`, `f#<`, `f#!@a`: a `#` followed by a letter, `<`, or `>`/`!` with a
+                // name starts a command, not a sharp (`f#>` and `f#!` stay accidentals).
+                Some('#') if self.next_is_word_char(1) || self.peek_at(1) == Some('<') || matches!(self.peek_at(1), Some('>' | '!')) && self.peek_at(2) == Some('@') => break,
                 Some('#') => alter += 1,
                 Some('x') => alter += 2,
                 Some('b') => alter -= 1,
@@ -1111,327 +1141,657 @@ impl<'l> Parser<'l> {
         v
     }
 
-    fn command(&mut self, items: &mut Vec<Item>) {
+    // ── commands: `#name`, `#name(args)`, `#name[content]`, `#name(args)[content]` ──
+
+    /// After `#` at the start of a token: a command, a variable or a hairpin shorthand.
+    fn hash(&mut self, items: &mut Vec<Item>) {
+        self.hash_in(items, false)
+    }
+
+    /// A command at the top level of a file (it applies to every part).
+    fn hash_top_level(&mut self, items: &mut Vec<Item>) {
+        self.hash_in(items, true)
+    }
+
+    fn hash_in(&mut self, items: &mut Vec<Item>, top_level: bool) {
         let start = self.pos;
-        self.bump(); // backslash
-        let sp_start = start;
-        let push = |p: &Self, items: &mut Vec<Item>, cmd: Command| {
-            items.push(Item::Cmd { cmd, span: p.sp(sp_start) });
+        self.bump(); // '#'
+        let name = match self.peek() {
+            Some(c @ ('<' | '>' | '!')) => {
+                self.bump();
+                c.to_string()
+            }
+            _ => self.ident(),
         };
-        match self.peek() {
-            Some('<') => {
-                self.bump();
-                let id = self.span_id();
-                push(self, items, Command::HairpinCresc(id));
-                return;
-            }
-            Some('>') => {
-                self.bump();
-                let id = self.span_id();
-                push(self, items, Command::HairpinDim(id));
-                return;
-            }
-            Some('!') => {
-                self.bump();
-                let id = self.span_id();
-                push(self, items, Command::HairpinEnd(id));
-                return;
-            }
-            _ => {}
-        }
-        let name = self.ident();
         if name.is_empty() {
-            self.error(start, "expected a command name after `\\`");
+            self.error(start, "expected a command or variable name after `#` (e.g. `#p`, `#mark[A]`, `#motif`); sharps are written right after the note: `f#`");
             return;
         }
-        if DYNAMICS.contains(&name.as_str()) {
-            push(self, items, Command::Dynamic(name));
+        if let Some(body) = self.vars.get(&name) {
+            items.extend(body.clone());
             return;
         }
-        let art = match name.as_str() {
-            "staccato" => Some(Articulation::Staccato),
-            "tenuto" => Some(Articulation::Tenuto),
-            "marcato" => Some(Articulation::Marcato),
-            "accent" => Some(Articulation::Accent),
-            "staccatissimo" => Some(Articulation::Staccatissimo),
-            "fermata" => Some(Articulation::Fermata),
-            "trill" | "tr" => Some(Articulation::Trill),
-            "turn" => Some(Articulation::Turn),
-            "mordent" => Some(Articulation::Mordent),
-            "prall" => Some(Articulation::Prall),
-            "upbow" => Some(Articulation::UpBow),
-            "downbow" => Some(Articulation::DownBow),
-            "harmonic" | "flageolet" => Some(Articulation::Harmonic),
-            "open" => Some(Articulation::Open),
-            "stopped" => Some(Articulation::Stopped),
-            "snap" | "snappizz" => Some(Articulation::Snap),
-            "breath" | "breathe" => Some(Articulation::Breath),
-            "caesura" => Some(Articulation::Caesura),
-            _ => None,
+        let Some((entry, canonical)) = commands::lookup(&name) else {
+            self.skip_call_syntax();
+            let hint = crate::commands::suggest(&name).map(|s| format!(" (did you mean `#{s}`?)")).unwrap_or_default();
+            let known: Vec<&str> = self.vars.keys().map(|k| k.as_str()).collect();
+            let vars = if known.is_empty() { String::new() } else { format!("; variables defined so far: {}", known.join(", ")) };
+            self.error(start, format!("unknown command or variable `#{name}`{hint}{vars}. Define variables with `let {name} = {{ … }}` before using them"));
+            return;
         };
-        if let Some(a) = art {
-            push(self, items, Command::Articulation(a));
+        if !top_level && !entry.scope.in_music() {
+            self.skip_call_syntax();
+            self.error(start, format!("`#{name}` only works at the top level of a file, outside any part"));
             return;
         }
-        match name.as_str() {
-            "tuplet" | "times" => {
-                self.skip_ws();
-                let num = self.number().unwrap_or(3);
-                let den = if self.eat('/') || self.eat(':') { self.number() } else { None }.unwrap_or_else(|| default_tuplet_den(num));
-                self.skip_ws();
-                if !self.eat('{') {
-                    self.error(start, "expected `{` after \\tuplet n/m");
-                    return;
-                }
-                let inner = self.music_seq(End::Char('}'));
-                items.push(Item::Tuplet { num, den, items: inner, span: self.sp(start) });
-            }
-            "grace" | "acciaccatura" | "appoggiatura" | "slashed-grace" => {
-                self.skip_ws();
-                let inner = if self.eat('{') {
-                    self.music_seq(End::Char('}'))
-                } else {
-                    let mut v = Vec::new();
-                    self.music_item(&mut v);
-                    v
-                };
-                items.push(Item::Grace { items: inner, slash: name == "acciaccatura" || name == "slashed-grace" });
-            }
-            _ => {
-                if let Some(cmd) = self.command_args(&name, start) {
-                    if let Command::Var(v) = &cmd {
-                        if self.vars.contains_key(v) {
-                            self.error(start, format!("variables are inserted with `#`: write `#{v}` instead of `\\{v}`"));
-                        } else {
-                            let hint = crate::commands::suggest(v).map(|s| format!(" (did you mean `\\{s}`?)")).unwrap_or_default();
-                            self.error(start, format!("unknown command `\\{v}`{hint}"));
+        let canonical = canonical.to_string();
+        let call = self.call(entry);
+        self.check_args(&name, &call, entry);
+        if let Some(item) = self.build_command(&canonical, &name, call, start) {
+            items.push(item);
+        }
+    }
+
+    /// Skip `(…)` and `[…]` right after an unknown name, so one typo gives one error.
+    fn skip_call_syntax(&mut self) {
+        for (open, close) in [('(', ')'), ('[', ']')] {
+            if self.peek() == Some(open) {
+                let mut depth = 0;
+                while let Some(c) = self.bump() {
+                    if c == open {
+                        depth += 1;
+                    } else if c == close {
+                        depth -= 1;
+                        if depth == 0 {
+                            break;
                         }
-                    } else {
-                        push(self, items, cmd);
                     }
                 }
             }
         }
     }
 
-    /// Parse the arguments of a named directive. Shared by top-level and in-music use.
-    fn command_args(&mut self, name: &str, start: usize) -> Option<Command> {
-        let cmd = match name {
-            "key" => {
-                self.skip_ws();
-                let ps = self.pos;
-                if self.eat_str("none") || self.eat_str("open") || self.eat_str("atonal") {
-                    return Some(Command::KeyNone);
+    /// Parse the argument list and content block of a command, as its shape allows.
+    /// `(` and `[` count only directly after the name (no space), as in Typst;
+    /// commands without arguments leave them alone, so `c4#p( d e)` starts a slur.
+    fn call(&mut self, entry: &CommandDoc) -> Call {
+        let mut call = Call::default();
+        if matches!(entry.name(), "cresc" | "dim" | "!") && self.peek() == Some('@') {
+            call.span_id = self.span_id();
+        }
+        if entry.takes_args() && self.peek() == Some('(') {
+            self.bump();
+            self.arg_list(&mut call.args);
+        }
+        if entry.body != commands::Body::None && self.peek() == Some('[') {
+            let open = self.pos;
+            self.bump();
+            call.body = Some(match entry.body {
+                commands::Body::Text => Content::Text(self.text_block(open)),
+                _ => Content::Music(self.music_seq(End::Char(']'))),
+            });
+        }
+        call
+    }
+
+    /// Arguments after `(`: `value` or `name: value`, separated by commas.
+    fn arg_list(&mut self, out: &mut Vec<Arg>) {
+        let open = self.pos.saturating_sub(1);
+        loop {
+            self.skip_ws();
+            if self.eat(')') {
+                return;
+            }
+            if self.at_eof() {
+                self.error(open, "missing `)` after the arguments");
+                return;
+            }
+            let s = self.pos;
+            let mut name = None;
+            if matches!(self.peek(), Some(c) if c.is_ascii_alphabetic()) {
+                let w = self.ident();
+                self.skip_inline_ws();
+                if self.peek() == Some(':') {
+                    self.bump();
+                    self.skip_ws();
+                    name = Some(w);
+                } else {
+                    self.pos = s;
                 }
-                let saved = self.drum_lines.take();
-                let tonic = self.pitch();
-                self.drum_lines = saved;
-                let Some(tonic) = tonic else {
-                    self.error(ps, "expected a key, e.g. `key d major` or `key f# minor`");
+            }
+            let vs = self.pos;
+            let arg = if self.peek() == Some('"') {
+                let text = self.string().unwrap_or_default();
+                Arg { name, start: vs, end: self.pos, text, quoted: true }
+            } else {
+                let mut depth = 0i32;
+                while let Some(c) = self.peek() {
+                    match c {
+                        '(' | '[' | '{' => depth += 1,
+                        ')' | ']' | '}' if depth == 0 => break,
+                        ')' | ']' | '}' => depth -= 1,
+                        ',' if depth == 0 => break,
+                        _ => {}
+                    }
+                    self.bump();
+                }
+                let raw = self.src[vs..self.pos].trim_end().to_string();
+                Arg { name, start: vs, end: vs + raw.len(), text: raw, quoted: false }
+            };
+            if arg.text.is_empty() && !arg.quoted {
+                self.error(s, "expected a value");
+            }
+            out.push(arg);
+            self.skip_ws();
+            if self.eat(',') {
+                continue;
+            }
+            if self.eat(')') {
+                return;
+            }
+            let p = self.pos;
+            if self.at_eof() {
+                self.error(open, "missing `)` after the arguments");
+                return;
+            }
+            self.bump();
+            self.error(p, "expected `,` or `)` in the argument list");
+        }
+    }
+
+    /// Text content after `[`, up to the matching `]`. Brackets nest; `\]`, `\[`
+    /// and `\\` are escapes.
+    fn text_block(&mut self, open: usize) -> String {
+        let mut s = String::new();
+        let mut depth = 0;
+        loop {
+            match self.bump() {
+                None => {
+                    self.error(open, "missing `]` after the content");
+                    break;
+                }
+                Some('\\') => {
+                    if let Some(c) = self.bump() {
+                        s.push(if c == 'n' { '\n' } else { c });
+                    }
+                }
+                Some('[') => {
+                    depth += 1;
+                    s.push('[');
+                }
+                Some(']') if depth == 0 => break,
+                Some(']') => {
+                    depth -= 1;
+                    s.push(']');
+                }
+                Some(c) => s.push(c),
+            }
+        }
+        s.trim().to_string()
+    }
+
+    /// Run a sub-parser over an argument's source text; it must consume all of it.
+    fn sub<T>(&mut self, a: &Arg, f: impl FnOnce(&mut Self) -> Option<T>) -> Option<T> {
+        if a.quoted {
+            return None;
+        }
+        let saved = self.pos;
+        // Parse a truncated copy of the source so nothing past the value (`,`, `)`) is read.
+        let cut: Rc<str> = Rc::from(&self.src[..a.end]);
+        let full = std::mem::replace(&mut self.src, cut);
+        self.pos = a.start;
+        let r = f(self);
+        self.skip_inline_ws();
+        let ok = self.pos == a.end;
+        self.src = full;
+        self.pos = saved;
+        if ok {
+            r
+        } else {
+            None
+        }
+    }
+
+    fn arg_error(&mut self, a: &Arg, msg: impl Into<String>) {
+        let span = Span { start: a.start + self.base, end: a.end.max(a.start + 1) + self.base };
+        self.diags.push(Diagnostic::error(&self.sources, span, msg));
+    }
+
+    /// Check the arguments against the command table; report the rest.
+    fn check_args(&mut self, name: &str, call: &Call, entry: &CommandDoc) {
+        let max = entry.positional().count();
+        let mut n = 0;
+        for a in &call.args {
+            match &a.name {
+                Some(k) if entry.param(k).is_none() => {
+                    let keys: Vec<&str> = entry.params.iter().map(|p| p.name).collect();
+                    let valid = if keys.is_empty() { "it takes no options".to_string() } else { format!("valid: {}", keys.join(", ")) };
+                    let a = a.clone();
+                    self.arg_error(&a, format!("`#{name}` has no option `{k}` ({valid})"));
+                }
+                Some(_) => {}
+                None => {
+                    n += 1;
+                    if n > max {
+                        let a = a.clone();
+                        self.arg_error(&a, format!("too many arguments: `{}` takes {max}", entry.signature()));
+                    }
+                }
+            }
+        }
+    }
+
+    fn bool_arg(&mut self, a: &Arg) -> Option<bool> {
+        match a.text.as_str() {
+            "true" | "on" | "yes" => Some(true),
+            "false" | "off" | "no" => Some(false),
+            _ => {
+                self.arg_error(a, format!("expected `true` or `false`, found `{}`", a.text));
+                None
+            }
+        }
+    }
+
+    /// Text from the content block, or else from the first positional argument.
+    fn text_of(call: &Call, param: &str) -> Option<String> {
+        match &call.body {
+            Some(Content::Text(t)) => Some(t.clone()),
+            _ => call.get(0, param).map(|a| a.text.clone()),
+        }
+    }
+
+    fn music_of(&mut self, name: &str, call: &mut Call, start: usize, example: &str) -> Option<Vec<Item>> {
+        match call.body.take() {
+            Some(Content::Music(m)) => Some(m),
+            _ => {
+                self.error(start, format!("`#{name}` needs music in brackets, e.g. `{example}`"));
+                None
+            }
+        }
+    }
+
+    /// Turn a parsed call into an item.
+    /// `name` is the canonical name from the command table, `written` the name as written.
+    fn build_command(&mut self, name: &str, written: &str, mut call: Call, start: usize) -> Option<Item> {
+        if DYNAMICS.contains(&name) {
+            return Some(self.cmd(Command::Dynamic(name.to_string()), start));
+        }
+        if let Some(a) = articulation_named(name) {
+            return Some(self.cmd(Command::Articulation(a), start));
+        }
+        let cmd = match name {
+            "tuplet" => {
+                let (num, den) = match call.get(0, "ratio").cloned() {
+                    Some(a) => match self.sub(&a, |p| {
+                        let n = p.number()?;
+                        let d = if p.eat('/') || p.eat(':') { Some(p.number()?) } else { None };
+                        Some((n, d))
+                    }) {
+                        Some((n, d)) if n > 0 && d != Some(0) => (n, d.unwrap_or_else(|| default_tuplet_den(n))),
+                        _ => {
+                            self.arg_error(&a, "expected a ratio like `3/2` (three in the time of two) or a number like `3`");
+                            (3, 2)
+                        }
+                    },
+                    None => (3, 2),
+                };
+                let inner = self.music_of(written, &mut call, start, "#tuplet(3/2)[c8 d e]")?;
+                return Some(Item::Tuplet { num, den, items: inner, span: self.sp(start) });
+            }
+            "grace" | "acciaccatura" | "appoggiatura" => {
+                let mut slash = name == "acciaccatura";
+                if let Some(a) = call.named("slash").cloned() {
+                    slash = self.bool_arg(&a).unwrap_or(slash);
+                }
+                let inner = self.music_of(written, &mut call, start, "#grace[d16 e]")?;
+                return Some(Item::Grace { items: inner, slash });
+            }
+            "cresc" | "dim" | "!" => {
+                let id = call.span_id.clone().or_else(|| call.get(0, "id").map(|a| a.text.clone()));
+                match name {
+                    "cresc" => Command::HairpinCresc(id),
+                    "dim" => Command::HairpinDim(id),
+                    _ => Command::HairpinEnd(id),
+                }
+            }
+            "key" => {
+                let Some(a) = call.get(0, "tonic").cloned() else {
+                    self.error(start, "expected a key, e.g. `#key(d, major)`, `#key(f#, minor)` or `#key(none)`");
                     return None;
                 };
-                self.skip_inline_ws();
-                let ms = self.pos;
-                let mode_word = self.ident();
-                let mode = if mode_word.is_empty() {
-                    Mode::Major
+                if matches!(a.text.as_str(), "none" | "open" | "atonal") {
+                    Command::KeyNone
                 } else {
-                    match Mode::parse(&mode_word) {
-                        Some(m) => m,
-                        None => {
-                            // Not a mode: leave the word for whatever follows.
-                            self.pos = ms;
-                            Mode::Major
-                        }
-                    }
-                };
-                Command::Key { tonic, mode }
-            }
-            "time" => {
-                self.skip_ws();
-                let ts = self.pos;
-                if self.eat_str("common") || (self.peek() == Some('C') && self.peek_at(1) != Some('|') && {
-                    self.bump();
-                    true
-                }) {
-                    Command::Time(TimeSpec::Common)
-                } else if self.eat_str("cut") || self.eat_str("C|") {
-                    Command::Time(TimeSpec::Cut)
-                } else {
-                    let mut nums = vec![];
-                    while let Some(n) = self.number() {
-                        nums.push(n);
-                        if !self.eat('+') {
-                            break;
-                        }
-                    }
-                    if nums.is_empty() || !self.eat('/') {
-                        self.error(ts, "expected a time signature like `3/4`, `6/8`, `2+3/8`, `common` or `cut`");
-                        return None;
-                    }
-                    let Some(den) = self.number() else {
-                        self.error(ts, "expected a denominator in the time signature");
+                    // `#key(d, major)`; `#key(d major)` is accepted too.
+                    let parsed = self.sub(&a, |p| {
+                        let saved = p.drum_lines.take();
+                        let t = p.pitch();
+                        p.drum_lines = saved;
+                        p.skip_inline_ws();
+                        let ms = p.pos;
+                        let w = p.ident();
+                        Some((t?, if w.is_empty() { None } else { Some((w, ms)) }))
+                    });
+                    let Some((tonic, inline_mode)) = parsed else {
+                        self.arg_error(&a, format!("`{}` is not a key: write the tonic like a note, e.g. `d`, `f#`, `bb`", a.text));
                         return None;
                     };
-                    if !den.is_power_of_two() || den > 128 {
-                        self.error(ts, format!("time signature denominator {den} is not a note value (1, 2, 4, 8, 16, 32, 64)"));
+                    let mode_arg = call.get(1, "mode").cloned();
+                    let word = inline_mode.map(|(w, _)| w).or(mode_arg.as_ref().map(|m| m.text.clone()));
+                    let mode = match word {
+                        None => Mode::Major,
+                        Some(w) => match Mode::parse(&w) {
+                            Some(m) => m,
+                            None => {
+                                let target = mode_arg.unwrap_or(a);
+                                self.arg_error(&target, format!("unknown mode `{w}` (major, minor, dorian, phrygian, lydian, mixolydian, locrian)"));
+                                Mode::Major
+                            }
+                        },
+                    };
+                    Command::Key { tonic, mode }
+                }
+            }
+            "time" => {
+                let Some(a) = call.get(0, "meter").cloned() else {
+                    self.error(start, "expected a time signature, e.g. `#time(3/4)`, `#time(2+3/8)`, `#time(common)`");
+                    return None;
+                };
+                let ts = match a.text.as_str() {
+                    "common" | "C" => Some(TimeSpec::Common),
+                    "cut" | "C|" => Some(TimeSpec::Cut),
+                    _ => self.sub(&a, |p| p.time_fraction()),
+                };
+                match ts {
+                    Some(TimeSpec::Fraction(_, d)) | Some(TimeSpec::Additive(_, d)) if !d.is_power_of_two() || d > 128 => {
+                        self.arg_error(&a, format!("time signature denominator {d} is not a note value (1, 2, 4, 8, 16, 32, 64)"));
                         return None;
                     }
-                    if nums.len() == 1 {
-                        Command::Time(TimeSpec::Fraction(nums[0], den))
-                    } else {
-                        Command::Time(TimeSpec::Additive(nums, den))
+                    Some(ts) => Command::Time(ts),
+                    None => {
+                        self.arg_error(&a, "expected a time signature like `3/4`, `6/8`, `2+3/8`, `common` or `cut`");
+                        return None;
                     }
                 }
             }
             "clef" => {
-                self.skip_ws();
-                let s = self.pos;
-                let c = if self.peek() == Some('"') { self.string().unwrap_or_default() } else { self.ident() };
-                if crate::instruments::ClefKind::parse(&c).is_none() {
-                    self.error(s, format!("unknown clef `{c}` (treble, bass, alto, tenor, treble_8, bass_8, percussion, …)"));
+                let Some(a) = call.get(0, "name").cloned() else {
+                    self.error(start, "expected a clef, e.g. `#clef(bass)`");
+                    return None;
+                };
+                if crate::instruments::ClefKind::parse(&a.text).is_none() {
+                    self.arg_error(&a, format!("unknown clef `{}` (treble, bass, alto, tenor, treble_8, bass_8, percussion, …)", a.text));
                     return None;
                 }
-                Command::Clef(c)
+                Command::Clef(a.text)
             }
             "tempo" => {
-                self.skip_ws();
-                let text = self.string();
-                self.skip_inline_ws();
-                let save = self.pos;
-                let paren = self.eat('(');
-                if paren {
-                    self.skip_inline_ws();
-                }
-                let mut beat = None;
-                let mut bpm = None;
-                if let Some(d) = self.duration() {
-                    self.skip_inline_ws();
-                    if self.eat('=') {
-                        self.skip_inline_ws();
-                        let s = self.pos;
-                        while matches!(self.peek(), Some(c) if c.is_ascii_digit() || c == '-' || c == '–' || c == '~' || c == '.') {
-                            self.bump();
-                        }
-                        beat = Some(d);
-                        bpm = Some(self.src[s..self.pos].trim_end_matches('.').to_string());
+                let mut tp = TempoSpec { text: None, beat: None, bpm: None, paren: false };
+                for a in call.args.clone() {
+                    match a.name.as_deref() {
+                        None | Some("metronome") => match self.sub(&a, |p| p.metronome()) {
+                            Some((beat, bpm)) => {
+                                tp.beat = Some(beat);
+                                tp.bpm = Some(bpm);
+                            }
+                            None => self.arg_error(&a, "expected a metronome mark like `4=120`, `4.=60` or `2=80-88`"),
+                        },
+                        Some("text") => tp.text = Some(a.text),
+                        Some("beat") => match self.sub(&a, |p| p.duration()) {
+                            Some(d) => tp.beat = Some(d),
+                            None => self.arg_error(&a, "expected a note value like `4` or `4.`"),
+                        },
+                        Some("bpm") => tp.bpm = Some(a.text),
+                        Some("parens") => tp.paren = self.bool_arg(&a).unwrap_or(false),
+                        _ => {}
                     }
                 }
-                if beat.is_none() {
-                    self.pos = save;
-                } else if paren {
-                    self.skip_inline_ws();
-                    if !self.eat(')') {
-                        self.error(save, "missing `)` after the metronome mark");
-                    }
+                if let Some(Content::Text(t)) = call.body.take() {
+                    tp.text = Some(t);
                 }
-                if text.is_none() && beat.is_none() {
-                    self.error(start, "expected `tempo \"Allegro\"`, `tempo 4=120`, `tempo \"Allegro\" (4=120)` or both");
+                if tp.bpm.is_some() && tp.beat.is_none() {
+                    tp.beat = Some(Duration { log: 3, dots: 0 });
+                }
+                if tp.beat.is_some() && tp.bpm.is_none() {
+                    self.error(start, "a metronome mark needs `bpm:` as well as `beat:`");
+                    tp.beat = None;
+                }
+                if tp.text.is_none() && tp.beat.is_none() {
+                    self.error(start, "expected `#tempo[Allegro]`, `#tempo(4=120)` or `#tempo(4=120)[Allegro]`");
                     return None;
                 }
-                Command::Tempo(TempoSpec { text, beat, bpm, paren: paren && beat.is_some() })
+                tp.paren &= tp.beat.is_some();
+                Command::Tempo(tp)
             }
-            "partial" | "pickup" | "anacrusis" => {
-                self.skip_ws();
-                match self.duration() {
+            "partial" => {
+                let d = call.get(0, "length").cloned().and_then(|a| self.sub(&a, |p| p.duration()));
+                match d {
                     Some(d) => Command::Partial(d),
                     None => {
-                        self.error(start, "expected a duration after \\partial, e.g. `\\partial 4`");
+                        self.error(start, format!("expected a note value, e.g. `#{written}(4)` for a quarter-note pickup"));
                         return None;
                     }
                 }
             }
             "transpose" => {
-                self.skip_ws();
-                let w = self.ident();
-                if w != "written" && w != "concert" {
-                    self.error(start, "expected `transpose written` or `transpose concert`");
+                match call.get(0, "pitch").map(|a| a.text.as_str()) {
+                    Some(w @ ("written" | "concert")) => Command::Transpose(w.to_string()),
+                    _ => {
+                        self.error(start, "expected `#transpose(written)` or `#transpose(concert)`");
+                        return None;
+                    }
+                }
+            }
+            "text" | "textbelow" => {
+                let mut below = name == "textbelow";
+                if let Some(a) = call.named("below").cloned() {
+                    below = self.bool_arg(&a).unwrap_or(below);
+                }
+                let Some(t) = Self::text_of(&call, "text") else {
+                    self.error(start, format!("`#{written}` needs text, e.g. `#{written}[dolce]`"));
                     return None;
-                }
-                Command::Transpose(w)
-            }
-            "text" | "markup" | "above" => {
-                self.skip_ws();
-                Command::TextAbove(self.string().unwrap_or_default())
-            }
-            "textbelow" | "below" | "expr" => {
-                self.skip_ws();
-                Command::TextBelow(self.string().unwrap_or_default())
-            }
-            "mark" | "rehearsal" => {
-                self.skip_inline_ws();
-                Command::Rehearsal(self.string())
-            }
-            "volta" | "ending" => {
-                self.skip_ws();
-                let s = if self.peek() == Some('"') {
-                    self.string().unwrap_or_default()
-                } else {
-                    self.number().map(|n| format!("{n}.")).unwrap_or_default()
                 };
-                Command::Volta(s)
+                if below {
+                    Command::TextBelow(t)
+                } else {
+                    Command::TextAbove(t)
+                }
             }
-            "ottava" | "8va" | "8vb" | "15ma" | "loco" => {
-                let n = match name {
-                    "8va" => 1,
-                    "8vb" => -1,
-                    "15ma" => 2,
-                    "loco" => 0,
+            "mark" => {
+                let enclosure = match call.named("enclosure").cloned() {
+                    Some(a) if matches!(a.text.as_str(), "box" | "circle" | "none") => Some(a.text),
+                    Some(a) => {
+                        self.arg_error(&a, format!("unknown enclosure `{}` (box, circle or none)", a.text));
+                        None
+                    }
+                    None => None,
+                };
+                Command::Rehearsal { label: Self::text_of(&call, "label").filter(|t| !t.is_empty()), enclosure }
+            }
+            "volta" => {
+                let label = match (&call.body, call.get(0, "number")) {
+                    (Some(Content::Text(t)), _) => t.clone(),
+                    (_, Some(a)) if !a.quoted && a.text.chars().all(|c| c.is_ascii_digit()) => format!("{}.", a.text),
+                    (_, Some(a)) => a.text.clone(),
                     _ => {
-                        self.skip_ws();
-                        let neg = self.eat('-');
-                        let v = self.number().unwrap_or(0) as i8;
-                        if neg { -v } else { v }
+                        self.error(start, "expected an ending number or label: `#volta(1)` or `#volta[1.–3.]`");
+                        return None;
                     }
                 };
-                Command::Ottava(n)
+                Command::Volta(label)
             }
+            "ottava" => {
+                let n = call.get(0, "octaves").and_then(|a| a.text.parse::<i8>().ok());
+                match n {
+                    Some(n) if (-2..=2).contains(&n) => Command::Ottava(n),
+                    _ => {
+                        self.error(start, "expected `#ottava(1)` (8va), `#ottava(-1)` (8vb), `#ottava(2)` (15ma) or `#ottava(0)` (end)");
+                        return None;
+                    }
+                }
+            }
+            "8va" => Command::Ottava(1),
+            "8vb" => Command::Ottava(-1),
+            "15ma" => Command::Ottava(2),
+            "loco" => Command::Ottava(0),
             "autobeam" => {
-                self.skip_ws();
-                let s = self.pos;
-                match self.ident().as_str() {
-                    "on" | "true" => Command::AutoBeam(true),
-                    "off" | "false" => Command::AutoBeam(false),
-                    _ => {
-                        self.error(s, "expected `\\autobeam on` or `\\autobeam off`");
+                match call.get(0, "on").cloned() {
+                    Some(a) => Command::AutoBeam(self.bool_arg(&a)?),
+                    None => {
+                        self.error(start, "expected `#autobeam(on)` or `#autobeam(off)`");
                         return None;
                     }
                 }
             }
-            "beamgroups" | "beaming" => {
-                self.skip_ws();
-                if self.eat_str("default") || self.eat_str("auto") {
-                    Command::BeamGroups(vec![])
-                } else {
-                    let mut g = vec![];
-                    while let Some(n) = self.number() {
-                        g.push(n);
-                        if !self.eat('+') {
-                            break;
+            "beamgroups" => {
+                let a = call.get(0, "groups").cloned();
+                let groups = match &a {
+                    Some(a) if matches!(a.text.as_str(), "default" | "auto") => Some(vec![]),
+                    Some(a) => self.sub(a, |p| {
+                        let mut g = vec![];
+                        while let Some(n) = p.number() {
+                            g.push(n);
+                            if !p.eat('+') {
+                                break;
+                            }
                         }
-                    }
-                    if g.is_empty() || g.contains(&0) {
-                        self.error(start, "expected beat groups like `\\beamgroups 3+3+2` or `\\beamgroups default`");
+                        (!g.is_empty() && !g.contains(&0)).then_some(g)
+                    }),
+                    None => None,
+                };
+                match groups {
+                    Some(g) => Command::BeamGroups(g),
+                    None => {
+                        self.error(start, "expected beat groups like `#beamgroups(3+3+2)` or `#beamgroups(default)`");
                         return None;
                     }
-                    Command::BeamGroups(g)
+                }
+            }
+            "stem" => {
+                match call.get(0, "direction").map(|a| a.text.as_str()) {
+                    Some("up") => Command::StemUp,
+                    Some("down") => Command::StemDown,
+                    Some("auto") => Command::StemAuto,
+                    _ => {
+                        self.error(start, "expected `#stem(up)`, `#stem(down)` or `#stem(auto)`");
+                        return None;
+                    }
                 }
             }
             "nobeam" => Command::NoBeam,
             "segno" => Command::Segno,
             "coda" => Command::Coda,
-            "ped" | "pedal" | "sustainOn" => Command::Pedal,
-            "pedup" | "unped" | "sustainOff" => Command::PedalUp,
-            "break" | "linebreak" => Command::Break,
-            "stemup" | "voiceOne" => Command::StemUp,
-            "stemdown" | "voiceTwo" => Command::StemDown,
-            "stemauto" | "oneVoice" => Command::StemAuto,
-            "cresc" => Command::HairpinCresc(self.span_id()),
-            "dim" | "decresc" => Command::HairpinDim(self.span_id()),
-            other => Command::Var(other.to_string()),
+            "ped" => Command::Pedal,
+            "pedup" => Command::PedalUp,
+            "break" => Command::Break,
+            "stemup" => Command::StemUp,
+            "stemdown" => Command::StemDown,
+            "stemauto" => Command::StemAuto,
+            other => {
+                // The command table lists it, but nothing here implements it.
+                self.error(start, format!("internal error: `#{other}` is in the command table but not implemented"));
+                return None;
+            }
         };
-        Some(cmd)
+        Some(self.cmd(cmd, start))
     }
+
+    fn cmd(&self, cmd: Command, start: usize) -> Item {
+        Item::Cmd { cmd, span: self.sp(start) }
+    }
+
+    /// `n/d` or `a+b+…/d`.
+    fn time_fraction(&mut self) -> Option<TimeSpec> {
+        let mut nums = vec![];
+        while let Some(n) = self.number() {
+            nums.push(n);
+            if !self.eat('+') {
+                break;
+            }
+        }
+        if nums.is_empty() || !self.eat('/') {
+            return None;
+        }
+        let den = self.number()?;
+        Some(if nums.len() == 1 { TimeSpec::Fraction(nums[0], den) } else { TimeSpec::Additive(nums, den) })
+    }
+
+    /// `4=120`, `4.=60`, `2 = 80-88`.
+    fn metronome(&mut self) -> Option<(Duration, String)> {
+        let d = self.duration()?;
+        self.skip_inline_ws();
+        if !self.eat('=') {
+            return None;
+        }
+        self.skip_inline_ws();
+        let s = self.pos;
+        while matches!(self.peek(), Some(c) if c.is_ascii_digit() || c == '-' || c == '–' || c == '~' || c == '.') {
+            self.bump();
+        }
+        let bpm = self.src[s..self.pos].trim_end_matches('.').to_string();
+        (!bpm.is_empty()).then_some((d, bpm))
+    }
+}
+
+/// One argument of a command call.
+#[derive(Clone, Debug)]
+struct Arg {
+    name: Option<String>,
+    /// Source range of the value (local to the current file).
+    start: usize,
+    end: usize,
+    text: String,
+    quoted: bool,
+}
+
+enum Content {
+    Text(String),
+    Music(Vec<Item>),
+}
+
+#[derive(Default)]
+struct Call {
+    args: Vec<Arg>,
+    body: Option<Content>,
+    /// `@name` after a hairpin command.
+    span_id: Option<String>,
+}
+
+impl Call {
+    /// A positional parameter, given by position or by name.
+    fn get(&self, i: usize, name: &str) -> Option<&Arg> {
+        self.named(name).or_else(|| self.positional(i))
+    }
+    fn positional(&self, i: usize) -> Option<&Arg> {
+        self.args.iter().filter(|a| a.name.is_none()).nth(i)
+    }
+    fn named(&self, key: &str) -> Option<&Arg> {
+        self.args.iter().find(|a| a.name.as_deref() == Some(key))
+    }
+}
+
+fn articulation_named(name: &str) -> Option<Articulation> {
+    Some(match name {
+        "staccato" => Articulation::Staccato,
+        "tenuto" => Articulation::Tenuto,
+        "marcato" => Articulation::Marcato,
+        "accent" => Articulation::Accent,
+        "staccatissimo" => Articulation::Staccatissimo,
+        "fermata" => Articulation::Fermata,
+        "trill" => Articulation::Trill,
+        "turn" => Articulation::Turn,
+        "mordent" => Articulation::Mordent,
+        "prall" => Articulation::Prall,
+        "upbow" => Articulation::UpBow,
+        "downbow" => Articulation::DownBow,
+        "harmonic" => Articulation::Harmonic,
+        "open" => Articulation::Open,
+        "stopped" => Articulation::Stopped,
+        "snap" => Articulation::Snap,
+        "breath" => Articulation::Breath,
+        "caesura" => Articulation::Caesura,
+        _ => return None,
+    })
 }
 
 #[derive(Default)]
@@ -1504,8 +1864,8 @@ mod tests {
     fn structure() {
         let src = r#"
             title "Test"
-            key d major
-            time 3/4
+            #key(d, major)
+            #time(3/4)
             let motif = { d8 e f# }
             part piano "Piano" {
               staff { #motif <d f# a>4 | }
@@ -1536,7 +1896,7 @@ mod tests {
 
     #[test]
     fn tempo_parentheses() {
-        let (doc, _, _) = parse("tempo \"Allegretto\" (4=112)\ntempo \"Allegro\" 4=120\npart flute { c1 }");
+        let (doc, _, _) = parse("#tempo(4=112, parens: true)[Allegretto]\n#tempo(4=120)[Allegro]\npart flute { c1 }");
         let t: Vec<bool> = doc
             .globals
             .iter()
@@ -1580,7 +1940,7 @@ mod tests {
 
     #[test]
     fn include_errors_name_the_file() {
-        let files: HashMap<&str, &str> = HashMap::from([("a.ras", "part flute { c4 \\bogus }")]);
+        let files: HashMap<&str, &str> = HashMap::from([("a.ras", "part flute { c4 #bogus }")]);
         let loader = |p: &str| files.get(p).map(|s| s.to_string()).ok_or_else(|| "not found".to_string());
         let (_, diags, _) = parse_project("include \"a.ras\"\ninclude \"missing.ras\"", &loader);
         assert_eq!(diags.len(), 2, "{diags:?}");
@@ -1591,7 +1951,7 @@ mod tests {
 
     #[test]
     fn skip_multiplier_and_beam_commands() {
-        let items = notes("part flute { s1*8 c8 d\\nobeam \\autobeam off \\beamgroups 3+3+2 }");
+        let items = notes("part flute { s1*8 c8 d#nobeam #autobeam(off) #beamgroups(3+3+2) }");
         assert!(matches!(items[0], Item::Skip { count: 8, .. }));
         assert!(items.iter().any(|i| matches!(i, Item::Cmd { cmd: Command::BeamGroups(g), .. } if g == &vec![3, 3, 2])));
     }

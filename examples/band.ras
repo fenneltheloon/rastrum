@@ -2,9 +2,9 @@
 // bass guitar (sounds an octave lower than written), and drum kit in two voices.
 title "Rastrum Rock"
 composer "Rastrum example"
-key e minor
-time 4/4
-tempo "Driving" 4=120
+#key(e, minor)
+#time(4/4)
+#tempo(4=120)[Driving]
 
 part voice "Vocals" "Voc." {
   r4 e8 e g4 a8 b~ | b2 r | r4 e,8 e g4 b8 a~ | a1 |

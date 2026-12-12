@@ -5,8 +5,8 @@ Create a file called `hello.ras`:
 ```rastrum
 title "Hello"
 composer "Me"
-key g major
-time 4/4
+#key(g, major)
+#time(4/4)
 
 part violin { g4 a b c | d2 b | c4 b a g | a1 |. }
 ```
@@ -21,7 +21,7 @@ rastrum compile hello.ras -o hello.png
 The pieces of the file:
 
 - **Header fields** (`title`, `composer`, …) appear in the title block.
-- **`key` and `time`** at the top level apply to every part.
+- **`#key` and `#time`** at the top level apply to every part.
 - **`part violin { … }`** creates a part played by a violin. The instrument id
   sets the clef, the name, the range and the transposition.
 - **The music** is a list of notes. `g4` is a G quarter note. Durations carry
@@ -31,8 +31,8 @@ The pieces of the file:
 ## Adding a second instrument
 
 ```rastrum
-key g major
-time 4/4
+#key(g, major)
+#time(4/4)
 
 part violin { g4 a b c | d2 b | c4 b a g | a1 |. }
 part cello  { g2 d | g2 b | c2 a | d1 |. }
@@ -51,8 +51,8 @@ style {
   bar-numbers.show: all
   notes.notehead-scale: 1.15
 }
-key g major
-time 4/4
+#key(g, major)
+#time(4/4)
 part violin { g4 a b c | d2 b | c4 b a g | a1 |. }
 ```
 
@@ -67,11 +67,11 @@ rastrum check hello.ras
 ```
 
 ```rastrum,fail
-time 4/4
-part flute { c4 d e f | g a b c | c1\fermatta }
+#time(4/4)
+part flute { c4 d e f | g a b c | c1#fermatta }
 ```
 
 Problems are reported with their position and, where possible, a suggestion.
-In this example `\fermatta` is misspelt. Warnings, such as a bar that is too
+In this example `#fermatta` is misspelt. Warnings, such as a bar that is too
 short or a note outside the instrument's range, are reported without stopping
 the engraving.

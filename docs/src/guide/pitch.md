@@ -19,7 +19,7 @@ which accidentals to print from the key signature and the accidentals earlier
 in the bar:
 
 ```rastrum
-key d major
+#key(d, major)
 part violin { d4 e f# g | f g f# e | d e f#! g | f#? e d2 }
 ```
 

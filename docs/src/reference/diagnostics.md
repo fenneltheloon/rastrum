@@ -11,12 +11,11 @@ Each diagnostic has a file, a line, a column and a byte range. Where possible
 the message includes a suggestion:
 
 ```rastrum,fail
-part violin { c4\stacato d e f }
+part violin { c4#stacato d e f }
 ```
 
 ```rastrum,fail
-let theme = { c4 d e f }
-part violin { \theme }
+part violin { c4\p d e f\fermata }
 ```
 
 ```rastrum,fail
@@ -24,7 +23,7 @@ part violin { c4 d e f | include "missing.ras" }
 ```
 
 ```rastrum
-time 3/4
+#time(3/4)
 style { bar-number.show: all }
 part violin { c4 d e f | g2. }
 ```

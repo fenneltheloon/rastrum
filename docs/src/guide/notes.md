@@ -33,7 +33,7 @@ part flute { c4. d8 e4.. f16 | g2. r4 }
 | `s1*8` | eight bars of spacer (useful in `global { }` blocks) |
 
 ```rastrum
-time 3/4
+#time(3/4)
 part oboe { c4 r d | R | r8 e f4 r | R*2 | g2. }
 ```
 
@@ -57,6 +57,6 @@ rest. In a score the empty bars are shown individually. In a part (see
 into one multi-bar rest, according to the style setting `rests.multi-rests`.
 
 ```rastrum
-time 4/4
+#time(4/4)
 part trumpet { c4 d e f | R*6 | g1 }
 ```

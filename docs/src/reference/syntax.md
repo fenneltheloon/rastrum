@@ -5,14 +5,14 @@
 ```text
 // comment
 title "…"   subtitle "…"   composer "…"   …     header fields
-key d major                                     score-wide key
-time 3/4                                        score-wide meter
-tempo "Allegro" (4=120)                         tempo mark
-transpose concert                               concert-pitch score
+#key(d, major)                                  score-wide key
+#time(3/4)                                      score-wide meter
+#tempo(4=120, parens: true)[Allegro]            tempo mark
+#transpose(concert)                             concert-pitch score
 style { group.setting: value  group { setting: value; … } }
 let name = { music }                            variable
 include "path"                                  another file
-global { s1*4 \key a major \mark }              score-wide changes over time
+global { s1*4 #key(a, major) #mark }            score-wide changes over time
 part <instrument> ["Full name"] ["Short"] {
   music                                         single staff, single voice
   lyrics { syl- la- bles }
@@ -38,8 +38,8 @@ part <instrument> ["Full name"] ["Short"] {
 | `[` `]` | manual beam |
 | `3{ … }` `5:4{ … }` | tuplet |
 | `*` `_` `>` `^` | staccato, tenuto, accent, marcato |
-| `\command` | see [Commands](commands.md) |
-| `\<` `\>` `\!` / `\<@n` `\!@n` | hairpins / named hairpins |
+| `#name`, `#name(args)`, `#name[content]`, `#name(args)[content]` | commands, see [Commands](commands.md) |
+| `#<` `#>` `#!` / `#<@n` `#!@n` | hairpins / named hairpins |
 | `"Cmaj7"` | chord symbol |
 | `#name` | insert a variable |
 | `\|` `\|\|` `\|.` `\|:` `:\|` `:\|:` `\|!` | barlines |

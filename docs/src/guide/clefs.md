@@ -1,9 +1,9 @@
 # Clefs and ottavas
 
-Every instrument has a default clef. Change it with `\clef`:
+Every instrument has a default clef. Change it with `#clef`:
 
 ```rastrum
-part cello { c4 d e f | \clef tenor g a b c | \clef treble d e f g | \clef bass c,,1 }
+part cello { c4 d e f | #clef(tenor) g a b c | #clef(treble) d e f g | #clef(bass) c,,1 }
 ```
 
 Available clefs: `treble`, `bass`, `alto`, `tenor`, `soprano`, `mezzosoprano`,
@@ -16,10 +16,10 @@ written.
 
 ## Ottava lines
 
-`\ottava 1` starts an 8va line and `\ottava 0` ends it. `\ottava -1` gives an
-8vb, and `\ottava 2` and `\ottava -2` give 15ma and 15mb. Keep writing the
+`#ottava(1)` starts an 8va line and `#ottava(0)` ends it. `#ottava(-1)` gives an
+8vb, and `#ottava(2)` and `#ottava(-2)` give 15ma and 15mb. Keep writing the
 pitches you mean. Under the line they are drawn an octave lower (or higher):
 
 ```rastrum
-part flute { c''4 d e f \ottava 1 | g a b c | d1 \ottava 0 | c,,4 d e f }
+part flute { c''4 d e f #ottava(1) | g a b c | d1 #ottava(0) | c,,4 d e f }
 ```

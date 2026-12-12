@@ -255,20 +255,49 @@ pub fn commands_reference(category: Option<&str>) -> String {
         if category.is_none() {
             s.push_str(&format!("## {cat}\n\n"));
         }
-        s.push_str("| Command | Arguments | Description | Example |\n|---|---|---|---|\n");
+        s.push_str("| Command | Where | Description | Example |\n|---|---|---|---|\n");
         for c in all.iter().filter(|c| c.category == cat) {
-            let names: Vec<String> = c.names.iter().map(|n| format!("`\\{n}`")).collect();
             s.push_str(&format!(
                 "| {} | {} | {} | {} |\n",
-                names.join(", "),
-                if c.args.is_empty() { String::new() } else { format!("`{}`", esc_cell(c.args)) },
-                esc_cell(c.doc),
+                command_cell(c),
+                c.scope.describe(),
+                description_cell(c),
                 if c.example.is_empty() { String::new() } else { format!("`{}`", esc_cell(c.example)) }
             ));
         }
         s.push('\n');
     }
     s
+}
+
+/// The signature, then any aliases.
+fn command_cell(c: &rastrum_core::commands::CommandDoc) -> String {
+    let mut cell = format!("`{}`", esc_cell(&c.signature()));
+    let aliases: Vec<String> = c.names[1..].iter().map(|n| if *n == "…" { "…".to_string() } else { format!("`#{n}`") }).collect();
+    if !aliases.is_empty() {
+        cell.push_str(&format!("<br>also {}", aliases.join(", ")));
+    }
+    cell
+}
+
+/// The description, then one line per parameter.
+fn description_cell(c: &rastrum_core::commands::CommandDoc) -> String {
+    use rastrum_core::commands::{Body, ParamKind};
+    let mut cell = esc_cell(c.doc);
+    for p in c.params {
+        let kind = match p.kind {
+            ParamKind::Required => "",
+            ParamKind::Optional => ", optional",
+            ParamKind::Named => ", named",
+        };
+        cell.push_str(&format!("<br>**`{}`** (`{}`{kind}): {}", p.name, esc_cell(p.values), esc_cell(p.doc)));
+    }
+    match c.body {
+        Body::Text => cell.push_str(&format!("<br>**`[{}]`**: text in brackets.", c.body_label)),
+        Body::Music => cell.push_str(&format!("<br>**`[{}]`**: music in brackets.", c.body_label)),
+        Body::None => {}
+    }
+    cell
 }
 
 pub fn instruments_reference(family: Option<&str>) -> String {
@@ -329,7 +358,7 @@ mod tests {
 
     #[test]
     fn failing_examples_must_fail() {
-        assert!(process("```rastrum,fail\npart flute { c4 \\bogus }\n```\n").unwrap().contains("rastrum-diagnostics"));
-        assert!(process("```rastrum\npart flute { c4 \\bogus }\n```\n").is_err());
+        assert!(process("```rastrum,fail\npart flute { c4 #bogus }\n```\n").unwrap().contains("rastrum-diagnostics"));
+        assert!(process("```rastrum\npart flute { c4 #bogus }\n```\n").is_err());
     }
 }

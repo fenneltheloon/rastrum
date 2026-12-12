@@ -35,7 +35,7 @@ Examples:
 #score(read("orchestra.ras"), transpose: "concert", staff-space: 1.2mm)
 #score(read("song/score.ras"), loader: p => read("song/" + p))
 #score(```rastrum
-  key g major
+  #key(g, major)
   part violin { g4 a b c | d1 }
 ```, style: ("bar-numbers.show": "none"))
 ```

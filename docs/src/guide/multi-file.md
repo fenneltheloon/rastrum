@@ -35,7 +35,7 @@ slurs.max-height: 2.4
 
 ```rastrum,file=parts/soprano.ras
 part soprano {
-  d4\mp g a | b2 a4 | g4( a) b | a2. |
+  d4#mp g a | b2 a4 | g4( a) b | a2. |
   lyrics include "../lyrics/verse1.txt"
 }
 ```
@@ -46,8 +46,8 @@ Now the day is | o- ver, | night is draw- | ing
 
 ```rastrum
 title "Evening Song"
-key g major
-time 3/4
+#key(g, major)
+#time(3/4)
 style { include "house.style" }
 include "parts/soprano.ras"
 ```

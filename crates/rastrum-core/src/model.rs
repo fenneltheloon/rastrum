@@ -341,7 +341,8 @@ pub struct Measure {
 #[derive(Clone, Debug)]
 pub enum Mark {
     Tempo(TempoSpec),
-    Rehearsal(String),
+    /// Label and, if given on the mark itself, its enclosure (box, circle, none).
+    Rehearsal(String, Option<String>),
     Segno,
     Coda,
 }
@@ -621,7 +622,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 }
                 None => {
                     let name = id.map(|i| format!("@{i}")).unwrap_or_default();
-                    self.cx.warn(span, format!("`\\!{name}` without a matching open hairpin"))
+                    self.cx.warn(span, format!("`#!{name}` without a matching open hairpin"))
                 }
             },
             _ => {}
@@ -770,11 +771,11 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 if self.time.is_zero() {
                     self.tl.partial = Some(dur_value(d.log, d.dots));
                 } else {
-                    self.cx.warn(span, "\\partial is only allowed at the beginning");
+                    self.cx.warn(span, "#partial is only allowed at the beginning");
                 }
             }
             // Empty label = automatic; numbered once the bars are known.
-            Command::Rehearsal(s) => self.tl.marks.push((self.time, Mark::Rehearsal(s.unwrap_or_default()))),
+            Command::Rehearsal { label, enclosure } => self.tl.marks.push((self.time, Mark::Rehearsal(label.clone().unwrap_or_default(), enclosure.clone()))),
             Command::Segno => self.tl.marks.push((self.time, Mark::Segno)),
             Command::Coda => self.tl.marks.push((self.time, Mark::Coda)),
             Command::Break => self.tl.breaks.push(self.time),
@@ -786,7 +787,6 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
             Command::AutoBeam(on) => self.auto_beam = on,
             Command::BeamGroups(g) => self.beat_groups = g,
             Command::Transpose(_) => self.cx.warn(span, "`transpose` must appear at the top level"),
-            Command::Var(_) => {}
             other => self.attach(other, span),
         }
     }
@@ -871,7 +871,7 @@ pub fn build(sources: &Sources, doc: &ast::Document, opts: &Options, style: &Sty
                 Command::Tempo(t) => tl.marks.push((Frac::ZERO, Mark::Tempo(t.clone()))),
                 Command::Partial(d) => tl.partial = Some(dur_value(d.log, d.dots)),
                 Command::Transpose(w) => concert = w == "concert",
-                Command::Clef(_) => cx.warn(*span, "a top-level clef has no effect; put \\clef inside a part"),
+                Command::Clef(_) => cx.warn(*span, "a top-level clef has no effect; put #clef(…) inside a part"),
                 _ => {}
             }
         }
@@ -1054,7 +1054,7 @@ pub fn build(sources: &Sources, doc: &ast::Document, opts: &Options, style: &Sty
     marks.sort_by(|a, b| a.0.cmp(&b.0));
     let mut n_auto = 0;
     for (t, m) in &mut marks {
-        if let Mark::Rehearsal(label) = m {
+        if let Mark::Rehearsal(label, _) = m {
             if label.is_empty() {
                 *label = match style.marks.rehearsal_sequence.as_str() {
                     "numbers" => (n_auto + 1).to_string(),
@@ -1465,7 +1465,7 @@ mod tests {
 
     #[test]
     fn measures_and_ties() {
-        let (s, _) = build_src("time 3/4 \n part flute { c2 d2 e2 }");
+        let (s, _) = build_src("#time(3/4) \n part flute { c2 d2 e2 }");
         assert_eq!(s.measures.len(), 2);
         let ev = &s.staves[0].voices[0].events;
         // d2 crosses the barline: split into quarter + quarter tied.
@@ -1476,7 +1476,7 @@ mod tests {
 
     #[test]
     fn transposition_and_accidentals() {
-        let (s, _) = build_src("key f major\npart clarinet { f4 bb a g# | g }");
+        let (s, _) = build_src("#key(f, major)\npart clarinet { f4 bb a g# | g }");
         let st = &s.staves[0];
         assert_eq!(st.keys[0].fifths(), 1); // concert F → written G major
         let ev = &st.voices[0].events;
@@ -1498,7 +1498,7 @@ mod tests {
 
     #[test]
     fn named_overlapping_spans() {
-        let (s, d) = build_src("part violin { (@a c4 (@b d )@a e )@b f\\<@x g\\<@y a\\!@x b\\!@y }");
+        let (s, d) = build_src("part violin { (@a c4 (@b d )@a e )@b f#<@x g#<@y a#!@x b#!@y }");
         assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
         let v = &s.staves[0].voices[0];
         let mut slurs = v.slurs.clone();
@@ -1526,7 +1526,7 @@ mod tests {
     #[test]
     fn time_in_part_is_local() {
         // Same bar length, different meters: barlines align.
-        let (s, d) = build_src("time 3/4\npart flute { c4 d e | f g a }\npart violin { \\time 6/8 c8 d e f g a | b c d e f g }");
+        let (s, d) = build_src("#time(3/4)\npart flute { c4 d e | f g a }\npart violin { #time(6/8) c8 d e f g a | b c d e f g }");
         assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
         assert_eq!(s.measures.len(), 2);
         assert!(s.measures.iter().all(|m| m.aligned));
@@ -1537,7 +1537,7 @@ mod tests {
     #[test]
     fn polymeter_measures_span_common_barlines() {
         // 3/4 against 4/4: barlines coincide every 3 bars of 4/4 (12 beats).
-        let (s, d) = build_src("part flute { \\time 3/4 c4 d e | f g a | b c d | e f g | }\npart violin { c4 d e f | g a b c | d e f g | }");
+        let (s, d) = build_src("part flute { #time(3/4) c4 d e | f g a | b c d | e f g | }\npart violin { c4 d e f | g a b c | d e f g | }");
         assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
         assert_eq!(s.measures.len(), 1);
         assert!(!s.measures[0].aligned);
@@ -1547,15 +1547,15 @@ mod tests {
 
     #[test]
     fn global_block_and_skip_multiplier() {
-        let (s, d) = build_src("global { s1*2 \\time 3/4 \\mark }\npart flute { c1 | d | e2. | }");
+        let (s, d) = build_src("global { s1*2 #time(3/4) #mark }\npart flute { c1 | d | e2. | }");
         assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
         assert_eq!(s.measures[2].time, TimeSig::new(3, 4));
-        assert!(matches!(&s.marks[0].1, Mark::Rehearsal(l) if l == "A"));
+        assert!(matches!(&s.marks[0].1, Mark::Rehearsal(l, _) if l == "A"));
     }
 
     #[test]
     fn barline_kinds_reach_score_measures() {
-        let (s, d) = build_src("time 3/4\npart piano { staff { c4 d e | f2. :| } staff { c2. | c2. | } }\npart flute { c2. | d2. }");
+        let (s, d) = build_src("#time(3/4)\npart piano { staff { c4 d e | f2. :| } staff { c2. | c2. | } }\npart flute { c2. | d2. }");
         assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
         assert_eq!(s.measures[1].bar_end, BarType::RepeatEnd);
         let (s, _) = build_src("part flute { c1 | d1 }");

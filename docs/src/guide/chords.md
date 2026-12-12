@@ -13,7 +13,7 @@ the chord's *first* note.
 Accidentals, ties and articulations work as on single notes:
 
 ```rastrum
-key a major
+#key(a, major)
 part piano { <a c# e>4* <b d f#>> <c# e a>2~ | <c# e a>1 }
 ```
 

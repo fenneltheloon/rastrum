@@ -2633,7 +2633,7 @@ impl<'a> Engraver<'a> {
         let top = c.min_y.min(-half) - 1.0;
         let mut marks: Vec<&(Frac, Mark)> = s.marks.iter().collect();
         // Rehearsal marks first so tempo text follows them.
-        marks.sort_by_key(|(t, m)| (*t, !matches!(m, Mark::Rehearsal(_))));
+        marks.sort_by_key(|(t, m)| (*t, !matches!(m, Mark::Rehearsal(..))));
         let mut cursor: Option<(Frac, f64)> = None;
         // Marks that would overlap an earlier one move up a row.
         let mut rows: Vec<f64> = vec![];
@@ -2691,11 +2691,11 @@ impl<'a> Engraver<'a> {
                         c.text(tx + 0.1, y, s, size * 0.9, "start", "normal", "tempo");
                     }
                 }
-                Mark::Rehearsal(label) => {
+                Mark::Rehearsal(label, enclosure) => {
                     let size = ts.rehearsal_size;
                     let y = top - 0.8;
                     let w = text_width(label, size, true);
-                    match ms.rehearsal_enclosure.as_str() {
+                    match enclosure.as_deref().unwrap_or(ms.rehearsal_enclosure.as_str()) {
                         "circle" => {
                             // A circle for one or two characters, an ellipse for longer labels.
                             let ry = size * 0.62;
@@ -2734,7 +2734,7 @@ impl<'a> Engraver<'a> {
                 }
                 w
             }
-            Mark::Rehearsal(l) => text_width(l, ts.rehearsal_size, true) + 1.0,
+            Mark::Rehearsal(l, _) => text_width(l, ts.rehearsal_size, true) + 1.0,
             Mark::Segno => glyph("segno").width(),
             Mark::Coda => glyph("coda").width(),
         }

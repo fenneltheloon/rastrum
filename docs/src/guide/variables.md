@@ -17,10 +17,10 @@ let cell = { c8( d e c) }
 part flute { #cell #cell | e8( f g4) e8( f g4) }
 ```
 
-The backslash is for commands only. If you write `\motif` for a variable,
-Rastrum tells you to use `#motif`:
+Variables and commands share the `#` sign, so a variable cannot have the name
+of a command. Rastrum tells you when it does:
 
 ```rastrum,fail
-let motif = { c8 d e f }
-part violin { \motif }
+let turn = { c8 d e f }
+part violin { #turn }
 ```

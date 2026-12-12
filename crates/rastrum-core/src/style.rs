@@ -71,7 +71,7 @@ fn s(v: &str) -> String {
 style_group!(PageStyle, "page", "Page", "Paper, margins and the size of the music on the page. Used by the CLI and by `score-document`; the engraver itself only needs the resulting line width." {
     size: String = s("a4"); "Paper size: a named size (`a4`, `a5`, `a3`, `us-letter`/`letter`, `us-legal`/`legal`, `us-tabloid`/`tabloid`, `iso-b4`/`b4`, `jis-b5`, `concert` (9×12 in), `part` (9.5×12.5 in), … — see the paper size reference), `auto` (the page shrinks to fit the music, for snippets), or a custom size such as `210mm x 297mm`, `9in x 12in` or `180mm x auto`."
     orientation: String = s("portrait"); "`portrait` or `landscape`."
-    width: String = s(""); "Overrides the paper width: a length (`180mm`, `7in`, `500pt`) or `auto` to fit the widest system (systems then break only at `\\break`)."
+    width: String = s(""); "Overrides the paper width: a length (`180mm`, `7in`, `500pt`) or `auto` to fit the widest system (systems then break only at `#break`)."
     height: String = s(""); "Overrides the paper height: a length or `auto` to fit all systems on one page."
     margin_top: String = s("15mm"); "Top margin (a length)."
     margin_bottom: String = s("18mm"); "Bottom margin."
@@ -93,7 +93,7 @@ style_group!(TextStyle, "text", "Text", "Fonts and sizes for every kind of text.
     header_size: f64 = 11.0; "Composer, lyricist, arranger and opus size in points."
     lyric_size: f64 = 2.1; "Lyrics."
     chord_size: f64 = 2.4; "Chord symbols."
-    expression_size: f64 = 2.0; "Text above/below notes (`\\text`, `\\textbelow`) and ottava labels."
+    expression_size: f64 = 2.0; "Text above/below notes (`#text`, `#textbelow`) and ottava labels."
     tempo_size: f64 = 2.3; "Tempo marks."
     name_size: f64 = 2.1; "Instrument names at the start of systems."
     rehearsal_size: f64 = 2.4; "Rehearsal marks."
@@ -126,7 +126,7 @@ style_group!(NoteStyle, "notes", "Notes", "Noteheads, stems, dots, accidentals a
 });
 
 style_group!(BeamStyle, "beams", "Beams", "Automatic and manual beaming, and beam geometry." {
-    auto: bool = true; "Beam notes automatically by beat. Use `\\autobeam off`, `[ ]` and `\\nobeam` to control individual passages."
+    auto: bool = true; "Beam notes automatically by beat. Use `#autobeam(off)`, `[ ]` and `#nobeam` to control individual passages."
     thickness: f64 = 0.5; "Beam thickness."
     spacing: f64 = 0.25; "Gap between stacked beams (16ths, 32nds)."
     max_slope: f64 = 1.0; "Largest vertical rise of a beam over its whole length."
@@ -223,7 +223,7 @@ style_group!(MarkStyle, "marks", "Tempo and rehearsal marks", "Tempo marks, rehe
     tempo_bold: bool = true; "Set tempo text in bold."
     metronome_scale: f64 = 0.85; "Size of the note in metronome marks."
     rehearsal_enclosure: String = s("box"); "`box`, `circle` or `none`."
-    rehearsal_sequence: String = s("letters"); "Automatic `\\mark` labels: `letters` (A, B, … skipping I), `numbers` or `bar-numbers`."
+    rehearsal_sequence: String = s("letters"); "Automatic `#mark` labels: `letters` (A, B, … skipping I), `numbers` or `bar-numbers`."
     rehearsal_skip_i: bool = true; "Skip the letter I in automatic rehearsal letters."
 });
 

@@ -8,7 +8,7 @@ warning that names the bar and the part. Bar checks are optional, but they catch
 most rhythm mistakes.
 
 ```rastrum
-time 3/4
+#time(3/4)
 part flute { c4 d e | f2. | g4 a b | c2. }
 ```
 
@@ -33,11 +33,11 @@ before a key change unless `barlines.double-before-key-change` is off.
 
 ## System breaks
 
-`\break` forces a new system after the current bar. Otherwise systems are
+`#break` forces a new system after the current bar. Otherwise systems are
 broken to balance their fullness. See [Spacing and line breaks](../layout/spacing.md).
 
 ```rastrum
-part flute { c4 d e f | g1 \break | a4 g f e | d1 }
+part flute { c4 d e f | g1 #break | a4 g f e | d1 }
 ```
 
 ## Bar numbers

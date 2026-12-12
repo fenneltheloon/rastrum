@@ -4,7 +4,7 @@ Lyrics go in a `lyrics { … }` block inside the part, after the music. Each
 `lyrics` block is one verse:
 
 ```rastrum
-time 3/4
+#time(3/4)
 part soprano {
   g'4 a b | c2 b4 | a4( g) a | g2. |
   lyrics { Glo- ri- a | in ex- cel- | sis De- | o }

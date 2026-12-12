@@ -13,7 +13,7 @@ The Dorian mode is a minor scale with a raised sixth. Here it is on D,
 engraved inline from a raw block:
 
 ```rastrum
-time 4/4
+#time(4/4)
 part flute { d4 e f g | a b c d | (d c b a) | g f e d |. }
 ```
 
@@ -21,8 +21,8 @@ Score text is set by Typst in Noto Serif by default; pass `font:` (or the
 `text.font` style setting) to match your document:
 
 #score(staff-space: 1.5mm, font: "Libertinus Serif", ```rastrum
-key d dorian
-time 3/4
+#key(d, dorian)
+#time(3/4)
 part soprano {
   d4 e f | g2 a4 | b2. |.
   lyrics { Ky- ri- e | e- lei- | son. }

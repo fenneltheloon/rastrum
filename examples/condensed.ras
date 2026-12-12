@@ -4,9 +4,9 @@
 // Staves that are empty for a whole system are hidden after the first system.
 title "Condensed Winds"
 composer "Rastrum example"
-key f major
-time 4/4
-tempo "Andante" 4=76
+#key(f, major)
+#time(4/4)
+#tempo(4=76)[Andante]
 
 style {
   condense.enabled: true
@@ -14,13 +14,13 @@ style {
   condense.horn-pairing: "1.3,2.4"
 }
 
-part flute "Flute 1"    { c'4\mf d e f | g2 g | a4 g f e | f1 | c4 d e f | g1 | f1 | f1 |. }
-part flute "Flute 2"    { a'4\mf bb c d | e2 e | f4 e d c | c1 | r1 | r1 | c1 | a1 |. }
-part clarinet "Clarinet 1" { f2\p g | a1 | bb2 a | g1 | r1 | r1 | r1 | r1 |. }
-part clarinet "Clarinet 2" { f2\p g | a1 | bb2 a | g1 | r1 | r1 | r1 | r1 |. }
-part horn "Horn 1" { c1\p | c | d | c | r1 | r1 | r1 | c1 |. }
-part horn "Horn 2" { a1\p | a | bb | a | r1 | r1 | r1 | a1 |. }
-part horn "Horn 3" { f,1\p | f | f | e | r1 | r1 | r1 | f1 |. }
-part horn "Horn 4" { c,1\p | c | bb | c | r1 | r1 | r1 | f,1 |. }
-part violin "Violin I" { f'4\p g a bb | c1 | c4 bb a g | a1 | a4 bb c d | e1 | f1 | f1 |. }
-part cello { f,1\p | e | d | c | f | c | f | f |. }
+part flute "Flute 1"    { c'4#mf d e f | g2 g | a4 g f e | f1 | c4 d e f | g1 | f1 | f1 |. }
+part flute "Flute 2"    { a'4#mf bb c d | e2 e | f4 e d c | c1 | r1 | r1 | c1 | a1 |. }
+part clarinet "Clarinet 1" { f2#p g | a1 | bb2 a | g1 | r1 | r1 | r1 | r1 |. }
+part clarinet "Clarinet 2" { f2#p g | a1 | bb2 a | g1 | r1 | r1 | r1 | r1 |. }
+part horn "Horn 1" { c1#p | c | d | c | r1 | r1 | r1 | c1 |. }
+part horn "Horn 2" { a1#p | a | bb | a | r1 | r1 | r1 | a1 |. }
+part horn "Horn 3" { f,1#p | f | f | e | r1 | r1 | r1 | f1 |. }
+part horn "Horn 4" { c,1#p | c | bb | c | r1 | r1 | r1 | f,1 |. }
+part violin "Violin I" { f'4#p g a bb | c1 | c4 bb a g | a1 | a4 bb c d | e1 | f1 | f1 |. }
+part cello { f,1#p | e | d | c | f | c | f | f |. }

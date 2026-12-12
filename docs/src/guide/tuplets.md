@@ -1,7 +1,7 @@
 # Tuplets
 
 `3{ … }` plays three notes in the time of two. Write `n:m{ … }` for any other
-ratio, or the long form `\tuplet n/m { … }`:
+ratio, or the long form `#tuplet(n/m)[ … ]`:
 
 ```rastrum
 part flute { 3{ c8 d e } 3{ f g a } b2 | 5:4{ c16 b a g f } e4 3{ d4 c b } }

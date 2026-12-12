@@ -16,7 +16,7 @@ Each name sets the staff position and the notehead. Write hands and feet as two
 voices:
 
 ```rastrum
-time 4/4
+#time(4/4)
 part drums {
   voice { hh8 hh <hh sn> hh hh hh <hh sn> hh | cr8 hh <hh sn> hh <sn tomh>16 sn tomh tomm ft4 }
   voice { bd4 r8 bd bd4 r | bd4 r bd2 }

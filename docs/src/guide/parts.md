@@ -44,8 +44,8 @@ part piano {
 ```
 
 Where only one voice has notes, for example while the other rests with spacers,
-its stems follow the normal rules. Force a direction with `\stemup`,
-`\stemdown` and `\stemauto`.
+its stems follow the normal rules. Force a direction with `#stemup`,
+`#stemdown` and `#stemauto`.
 
 Voices that touch or cross are offset as follows:
 

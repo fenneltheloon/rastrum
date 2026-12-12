@@ -5,7 +5,7 @@
 A dynamic is a command after the note it belongs to:
 
 ```rastrum
-part violin { c4\pp d\p e\mp f\mf | g\f a\ff b\fff c\sfz | d\fp e\sf f\rfz g\n }
+part violin { c4#pp d#p e#mp f#mf | g#f a#ff b#fff c#sfz | d#fp e#sf f#rfz g#n }
 ```
 
 Any combination from `pppppp` to `ffffff` works, as do `sf`, `sfz`, `sffz`,
@@ -17,18 +17,26 @@ this off with `dynamics.vocal-above: false`.
 
 ## Hairpins
 
-`\<` starts a crescendo and `\>` a diminuendo, at the preceding note. The
-hairpin ends at the next dynamic, at `\!`, or where the next hairpin starts:
+`#<` starts a crescendo and `#>` a diminuendo, at the preceding note. The
+hairpin ends at the next dynamic, at `#!`, or where the next hairpin starts:
 
 ```rastrum
-part violin { c4\p\< d e f | g1\f | g4\> f e d | c1\! }
+part violin { c4#p#< d e f | g1#f | g4#> f e d | c1#! }
 ```
+
+`#cresc` and `#dim` are spelled-out names for `#<` and `#>`.
+
+Right after a note name, `#` is a sharp. A `#` followed by a letter or `<`
+always starts a command, so `f#p` and `f#<` work as expected. But `f#>` is
+f♯ with an accent and `f#!` is a forced f♯. To put a diminuendo or a hairpin
+end on such a note, give the note a duration (`f4#>`), add a space (`f #>`),
+or write `#dim`.
 
 When one hairpin ends on the note where the next begins, a small gap separates
 them. They never touch. Set its size with `dynamics.hairpin-gap`:
 
 ```rastrum
-part violin { c2\< d | e\> d | c1\! }
+part violin { c2#< d | e2#> d | c1#! }
 ```
 
 Hairpins that cross a system break are drawn open at the break, so the reader
@@ -37,11 +45,11 @@ can see they continue.
 ## Overlapping hairpins
 
 Give a hairpin a name with `@name` to let it overlap others. Named hairpins end
-with `\!@name`, or when another hairpin with the same name starts. Overlapping
+with `#!@name`, or when another hairpin with the same name starts. Overlapping
 hairpins are stacked in lanes:
 
 ```rastrum
-part violin { c4\<@long d e\<@short f | g a\!@short b c\!@long }
+part violin { c4#<@long d e#<@short f | g a#!@short b c#!@long }
 ```
 
 ## Style settings
@@ -58,5 +66,5 @@ part violin { c4\<@long d e\<@short f | g a\!@short b c\!@long }
 
 ```rastrum
 style { dynamics { scale: 1.3; hairpin-opening: 1.6 } }
-part violin { c2\p\< d | e1\f }
+part violin { c2#p#< d | e1#f }
 ```

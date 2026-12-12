@@ -166,14 +166,15 @@ pub enum Command {
     Tempo(TempoSpec),
     Partial(Duration),
     Dynamic(String),
-    /// Hairpins carry an optional name (`\<@a`) so several can overlap.
+    /// Hairpins carry an optional name (`#<@a`) so several can overlap.
     HairpinCresc(Option<String>),
     HairpinDim(Option<String>),
     HairpinEnd(Option<String>),
     Articulation(Articulation),
     TextAbove(String),
     TextBelow(String),
-    Rehearsal(Option<String>),
+    /// `#mark`, `#mark[B]`, `#mark(enclosure: circle)[Coda]`.
+    Rehearsal { label: Option<String>, enclosure: Option<String> },
     Segno,
     Coda,
     Pedal,
@@ -184,14 +185,12 @@ pub enum Command {
     StemAuto,
     Volta(String),
     Transpose(String),
-    /// Unknown `\name` (reported as an error by the parser).
-    Var(String),
-    Ottava(i8),
-    /// `\nobeam`: keep the preceding note out of automatic beams.
+        Ottava(i8),
+    /// `#nobeam`: keep the preceding note out of automatic beams.
     NoBeam,
-    /// `\autobeam on|off`: switch automatic beaming for this voice.
+    /// `#autobeam(on|off)`: switch automatic beaming for this voice.
     AutoBeam(bool),
-    /// `\beamgroups 3+3+2`: beat grouping for automatic beams, in units of the
+    /// `#beamgroups(3+3+2)`: beat grouping for automatic beams, in units of the
     /// time signature's denominator (empty = back to the meter's default).
     BeamGroups(Vec<u32>),
 }

@@ -1,85 +1,333 @@
-//! Registry of `\commands`: names, arguments and documentation. The parser
-//! uses it for suggestions on typos; the documentation's command reference is
-//! generated from it, and a test checks that every example in it parses.
+//! The command table: the single description of every `#command`.
+//!
+//! The parser looks commands up here: which names and aliases exist, where
+//! they may appear, which arguments they take (positional and named, by
+//! name), and whether they take text or music in brackets. The documentation's
+//! command reference, `rastrum commands` and the Typst `commands()` function
+//! are all generated from it. What a command *does* is implemented in
+//! `parser::build_command`; a test checks that every entry is implemented and
+//! that its example parses.
 
-use serde::Serialize;
+use serde::{Serialize, Serializer};
 
-#[derive(Clone, Debug, Serialize)]
-pub struct CommandDoc {
-    /// Canonical name first, then aliases.
-    pub names: &'static [&'static str],
-    pub args: &'static str,
-    pub category: &'static str,
+/// Where a command may appear and what it applies to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Scope {
+    /// Written after a note; applies to that note.
+    Note,
+    /// In music; takes effect where it appears.
+    Here,
+    /// In music (that part or voice from there on) or at the top level (every part).
+    Anywhere,
+    /// Only at the top level.
+    TopLevel,
+}
+
+impl Scope {
+    pub fn describe(self) -> &'static str {
+        match self {
+            Scope::Note => "after a note",
+            Scope::Here => "in music",
+            Scope::Anywhere => "in music or at the top level",
+            Scope::TopLevel => "top level only",
+        }
+    }
+    /// True if the command may be written at the top level of a file.
+    pub fn top_level(self) -> bool {
+        matches!(self, Scope::Anywhere | Scope::TopLevel)
+    }
+    /// True if the command may be written inside music.
+    pub fn in_music(self) -> bool {
+        self != Scope::TopLevel
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ParamKind {
+    /// Positional and required (may also be given by name).
+    Required,
+    /// Positional and optional (may also be given by name).
+    Optional,
+    /// Only by name: `name: value`.
+    Named,
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct Param {
+    pub name: &'static str,
+    pub kind: ParamKind,
+    /// The accepted values, for people: `box | circle | none`, `bool`, `duration`.
+    pub values: &'static str,
     pub doc: &'static str,
-    /// A short music example (inside a part) using the command.
+}
+
+/// What a command takes in brackets after its name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Body {
+    None,
+    /// `[some text]`
+    Text,
+    /// `[c8 d e]`
+    Music,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct CommandDoc {
+    /// Canonical name first, then aliases that behave identically.
+    pub names: &'static [&'static str],
+    pub category: &'static str,
+    pub scope: Scope,
+    pub params: &'static [Param],
+    pub body: Body,
+    /// What the bracketed content is, for the signature: `text`, `notes`, `label`.
+    pub body_label: &'static str,
+    pub doc: &'static str,
+    /// A short example. For music scopes it is music inside a part; for
+    /// top-level commands it is a line at the top of a file.
     pub example: &'static str,
 }
 
-const fn c(names: &'static [&'static str], args: &'static str, category: &'static str, doc: &'static str, example: &'static str) -> CommandDoc {
-    CommandDoc { names, args, category, doc, example }
+impl CommandDoc {
+    pub fn name(&self) -> &'static str {
+        self.names[0]
+    }
+
+    pub fn param(&self, name: &str) -> Option<&'static Param> {
+        self.params.iter().find(|p| p.name == name)
+    }
+
+    pub fn positional(&self) -> impl Iterator<Item = &'static Param> {
+        self.params.iter().filter(|p| p.kind != ParamKind::Named)
+    }
+
+    pub fn takes_args(&self) -> bool {
+        !self.params.is_empty()
+    }
+
+    /// Typst-style signature: `#mark(label, enclosure: box | circle | none)[label]`.
+    pub fn signature(&self) -> String {
+        let mut s = format!("#{}", self.name());
+        if self.takes_args() {
+            let parts: Vec<String> = self
+                .params
+                .iter()
+                .map(|p| match p.kind {
+                    ParamKind::Required => p.name.to_string(),
+                    ParamKind::Optional => format!("{}?", p.name),
+                    ParamKind::Named => format!("{}: {}", p.name, p.values),
+                })
+                .collect();
+            s.push_str(&format!("({})", parts.join(", ")));
+        }
+        if self.body != Body::None {
+            s.push_str(&format!("[{}]", self.body_label));
+        }
+        s
+    }
+
+    const fn new(names: &'static [&'static str], category: &'static str, scope: Scope, doc: &'static str, example: &'static str) -> Self {
+        CommandDoc { names, category, scope, params: &[], body: Body::None, body_label: "", doc, example }
+    }
+    const fn params(mut self, params: &'static [Param]) -> Self {
+        self.params = params;
+        self
+    }
+    const fn text(mut self, label: &'static str) -> Self {
+        self.body = Body::Text;
+        self.body_label = label;
+        self
+    }
+    const fn music(mut self, label: &'static str) -> Self {
+        self.body = Body::Music;
+        self.body_label = label;
+        self
+    }
 }
 
-pub const COMMANDS: &[CommandDoc] = &[
-    // Dynamics
-    c(&["p", "pp", "ppp", "mp", "mf", "f", "ff", "fff", "fp", "sf", "sfz", "sffz", "sfp", "fz", "rf", "rfz", "n", "…"], "", "Dynamics",
-      "A dynamic under the preceding note (above it on vocal staves). Any combination from pppppp to ffffff, plus sf, sfz, sffz, sfp, sfpp, fp, fz, rf, rfz, sfzp, n (niente) and pf. A dynamic also ends an unnamed hairpin.",
-      "c4\\p d e\\mf f\\sfz"),
-    c(&["<", "cresc"], "[@name]", "Dynamics", "Start a crescendo hairpin at the preceding note. A name (`\\<@a`) lets several hairpins overlap.", "c4\\< d e f\\f"),
-    c(&[">", "dim", "decresc"], "[@name]", "Dynamics", "Start a diminuendo hairpin at the preceding note.", "c4\\> d e f\\p"),
-    c(&["!"], "[@name]", "Dynamics", "End the hairpin (unnamed, or the one with this name) at the preceding note.", "c4\\< d e\\! f"),
-    // Articulations
-    c(&["staccato"], "", "Articulations", "Staccato dot (shorthand: `*` after the note).", "c4\\staccato d*"),
-    c(&["tenuto"], "", "Articulations", "Tenuto line (shorthand: `_`).", "c4\\tenuto d_"),
-    c(&["accent"], "", "Articulations", "Accent (shorthand: `>`).", "c4\\accent d>"),
-    c(&["marcato"], "", "Articulations", "Marcato (shorthand: `^`).", "c4\\marcato d^"),
-    c(&["staccatissimo"], "", "Articulations", "Staccatissimo wedge.", "c4\\staccatissimo d"),
-    c(&["fermata"], "", "Articulations", "Fermata over the note or rest.", "c2 d\\fermata"),
-    c(&["trill", "tr"], "", "Ornaments", "Trill sign.", "c2\\trill d"),
-    c(&["turn"], "", "Ornaments", "Turn.", "c2\\turn d"),
-    c(&["mordent"], "", "Ornaments", "Mordent.", "c2\\mordent d"),
-    c(&["prall"], "", "Ornaments", "Short trill (pralltriller).", "c2\\prall d"),
-    c(&["upbow"], "", "Techniques", "Up-bow.", "c4\\upbow d\\downbow"),
-    c(&["downbow"], "", "Techniques", "Down-bow.", "c4\\downbow d"),
-    c(&["harmonic", "flageolet"], "", "Techniques", "Harmonic circle.", "c4\\harmonic d"),
-    c(&["open"], "", "Techniques", "Open (brass).", "c4\\open d\\stopped"),
-    c(&["stopped"], "", "Techniques", "Stopped (+).", "c4\\stopped d"),
-    c(&["snap", "snappizz"], "", "Techniques", "Snap (Bartók) pizzicato.", "c4\\snap d"),
-    c(&["breath", "breathe"], "", "Techniques", "Breath mark after the note.", "c2\\breath d"),
-    c(&["caesura"], "", "Techniques", "Caesura after the note.", "c2\\caesura d"),
-    // Text
-    c(&["text", "markup", "above"], "\"text\"", "Text", "Italic text above the preceding note.", "c4\\text \"dolce\" d e f"),
-    c(&["textbelow", "below", "expr"], "\"text\"", "Text", "Italic text below the preceding note.", "c4\\textbelow \"pizz.\" d e f"),
-    c(&["ped", "pedal", "sustainOn"], "", "Text", "Sustain pedal down at the preceding note.", "c2\\ped d\\pedup"),
-    c(&["pedup", "unped", "sustainOff"], "", "Text", "Sustain pedal up.", "c2\\ped d\\pedup"),
-    // Structure
-    c(&["key"], "<tonic> [mode] | none", "Structure", "Key signature from this point. Inside a part it affects that part only; at the top level or in `global { }` it affects every part. Modes: major, minor, dorian, phrygian, lydian, mixolydian, locrian.", "c4 d e f | \\key d major d e f# g"),
-    c(&["time"], "<n>/<d> | <a>+<b>/<d> | common | cut", "Structure", "Time signature from this point. Inside a part it affects that part only (staves may have different meters); at the top level or in `global { }` it affects every part.", "\\time 3/4 c4 d e | \\time 6/8 c8 d e f g a"),
-    c(&["clef"], "<name>", "Structure", "Clef change: treble, bass, alto, tenor, soprano, mezzosoprano, baritone, treble_8, treble^8, treble^15, bass_8, bass^8, percussion.", "c4 d e f | \\clef bass c,4 b a g"),
-    c(&["tempo"], "[\"text\"] [<dur>=<bpm> | (<dur>=<bpm>)]", "Structure", "Tempo mark. The metronome mark is printed in parentheses only when written in parentheses: `\\tempo \"Allegro\" (4=120)`.", "\\tempo \"Andante\" 4=72 c4 d e f"),
-    c(&["partial", "pickup", "anacrusis"], "<duration>", "Structure", "Pickup bar of the given length (at the very start).", "\\partial 4 g4 | c d e f"),
-    c(&["mark", "rehearsal"], "[\"label\"]", "Structure", "Rehearsal mark: automatic (A, B, C…) or with the given label.", "\\mark c1 | \\mark \"X\" d1"),
-    c(&["segno"], "", "Structure", "Segno sign.", "\\segno c1"),
-    c(&["coda"], "", "Structure", "Coda sign.", "\\coda c1"),
-    c(&["volta", "ending"], "<n> | \"label\"", "Structure", "Volta bracket (first/second ending) starting at this bar.", "|: c1 | \\volta 1 d1 :| \\volta 2 e1 |."),
-    c(&["break", "linebreak"], "", "Structure", "Force a system break at the next barline.", "c1 | \\break d1"),
-    c(&["ottava", "8va", "8vb", "15ma", "loco"], "<n>", "Structure", "Ottava line: `\\ottava 1` (8va), `-1` (8vb), `2` (15ma), `0` ends it. Pitches stay as written in the input; the notes are drawn an octave lower under the line.", "\\ottava 1 c''4 d e f \\ottava 0 g1"),
-    c(&["transpose"], "written | concert", "Structure", "Top level only: engrave transposing instruments at written pitch (default) or concert pitch.", ""),
-    // Voices & beams
-    c(&["stemup", "voiceOne"], "", "Voices and beams", "Force stems up.", "\\stemup c4 d e f"),
-    c(&["stemdown", "voiceTwo"], "", "Voices and beams", "Force stems down.", "\\stemdown c4 d e f"),
-    c(&["stemauto", "oneVoice"], "", "Voices and beams", "Automatic stem direction again.", "\\stemup c4 d \\stemauto e f"),
-    c(&["nobeam"], "", "Voices and beams", "Keep the preceding note out of automatic beams.", "c8 d\\nobeam e f g a b c"),
-    c(&["autobeam"], "on | off", "Voices and beams", "Switch automatic beaming for this voice. With it off, only `[ ]` beams are drawn.", "\\autobeam off c8 d [e f g] a b c"),
-    c(&["beamgroups"], "<a>+<b>+… | default", "Voices and beams", "Beat grouping for automatic beams in this voice, in units of the time signature's denominator: `\\beamgroups 3+3+2` in 8/8.", "\\time 8/8 \\beamgroups 3+3+2 c8 d e f g a b c"),
-    c(&["grace"], "{ notes } | note", "Voices and beams", "Grace notes before the next note (consecutive eighths are beamed).", "c4 \\grace { d16 e } f4 g a"),
-    c(&["acciaccatura", "slashed-grace"], "{ notes } | note", "Voices and beams", "Slashed grace note(s).", "c4 \\acciaccatura d8 e4 f g"),
-    c(&["appoggiatura"], "{ notes } | note", "Voices and beams", "Unslashed grace note(s).", "c4 \\appoggiatura d8 e4 f g"),
-    c(&["tuplet", "times"], "<n>/<m> { notes }", "Voices and beams", "Tuplet: n notes in the time of m (shorthand `3{ … }`, `5:4{ … }`).", "\\tuplet 3/2 { c8 d e } f4 g a"),
+impl Serialize for CommandDoc {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        struct View<'a> {
+            names: &'a [&'a str],
+            signature: String,
+            category: &'a str,
+            scope: Scope,
+            params: &'a [Param],
+            body: Body,
+            doc: &'a str,
+            example: &'a str,
+        }
+        View {
+            names: self.names,
+            signature: self.signature(),
+            category: self.category,
+            scope: self.scope,
+            params: self.params,
+            body: self.body,
+            doc: self.doc,
+            example: self.example,
+        }
+        .serialize(s)
+    }
+}
+
+const fn req(name: &'static str, values: &'static str, doc: &'static str) -> Param {
+    Param { name, kind: ParamKind::Required, values, doc }
+}
+const fn opt(name: &'static str, values: &'static str, doc: &'static str) -> Param {
+    Param { name, kind: ParamKind::Optional, values, doc }
+}
+const fn named(name: &'static str, values: &'static str, doc: &'static str) -> Param {
+    Param { name, kind: ParamKind::Named, values, doc }
+}
+
+/// Every dynamic the parser accepts as `#name`.
+pub const DYNAMICS: &[&str] = &[
+    "pppppp", "ppppp", "pppp", "ppp", "pp", "p", "mp", "mf", "f", "ff", "fff", "ffff", "fffff",
+    "ffffff", "sf", "sfz", "sffz", "sfp", "sfpp", "fp", "fz", "rf", "rfz", "sfzp", "n", "pf",
 ];
+
+use Scope::*;
+type C = CommandDoc;
+
+const HAIRPIN_ID: &[Param] = &[opt("id", "name", "Name the hairpin so it can overlap others; same as writing `@name` after the command.")];
+
+pub const COMMANDS: &[CommandDoc] = &[
+    // ── Dynamics ──
+    C::new(&["p", "pp", "ppp", "mp", "mf", "f", "ff", "fff", "fp", "sf", "sfz", "sffz", "sfp", "fz", "rf", "rfz", "n", "…"], "Dynamics", Note,
+        "A dynamic under the preceding note (above it on vocal staves). Any combination from pppppp to ffffff, plus sf, sfz, sffz, sfp, sfpp, fp, fz, rf, rfz, sfzp, n (niente) and pf. A dynamic also ends an unnamed hairpin.",
+        "c4#p d e#mf f#sfz"),
+    C::new(&["cresc", "<"], "Dynamics", Note, "Start a crescendo hairpin at the preceding note. A name (`#<@a`) lets several hairpins overlap.", "c4#< d e f#f").params(HAIRPIN_ID),
+    C::new(&["dim", ">", "decresc"], "Dynamics", Note, "Start a diminuendo hairpin at the preceding note.", "c4#> d e f#p").params(HAIRPIN_ID),
+    C::new(&["!"], "Dynamics", Note, "End the hairpin (unnamed, or the one named with `#!@a`) at the preceding note.", "c4#< d e#! f").params(HAIRPIN_ID),
+    // ── Articulations ──
+    C::new(&["staccato"], "Articulations", Note, "Staccato dot (shorthand: `*` after the note).", "c4#staccato d*"),
+    C::new(&["tenuto"], "Articulations", Note, "Tenuto line (shorthand: `_`).", "c4#tenuto d_"),
+    C::new(&["accent"], "Articulations", Note, "Accent (shorthand: `>`).", "c4#accent d>"),
+    C::new(&["marcato"], "Articulations", Note, "Marcato (shorthand: `^`).", "c4#marcato d^"),
+    C::new(&["staccatissimo"], "Articulations", Note, "Staccatissimo wedge.", "c4#staccatissimo d"),
+    C::new(&["fermata"], "Articulations", Note, "Fermata over the note or rest.", "c2 d#fermata"),
+    // ── Ornaments ──
+    C::new(&["trill", "tr"], "Ornaments", Note, "Trill sign.", "c2#trill d"),
+    C::new(&["turn"], "Ornaments", Note, "Turn.", "c2#turn d"),
+    C::new(&["mordent"], "Ornaments", Note, "Mordent.", "c2#mordent d"),
+    C::new(&["prall"], "Ornaments", Note, "Short trill (pralltriller).", "c2#prall d"),
+    // ── Techniques ──
+    C::new(&["upbow"], "Techniques", Note, "Up-bow.", "c4#upbow d#downbow"),
+    C::new(&["downbow"], "Techniques", Note, "Down-bow.", "c4#downbow d"),
+    C::new(&["harmonic", "flageolet"], "Techniques", Note, "Harmonic circle.", "c4#harmonic d"),
+    C::new(&["open"], "Techniques", Note, "Open (brass).", "c4#open d#stopped"),
+    C::new(&["stopped"], "Techniques", Note, "Stopped (+).", "c4#stopped d"),
+    C::new(&["snap", "snappizz"], "Techniques", Note, "Snap (Bartók) pizzicato.", "c4#snap d"),
+    C::new(&["breath", "breathe"], "Techniques", Note, "Breath mark after the note.", "c2#breath d"),
+    C::new(&["caesura"], "Techniques", Note, "Caesura after the note.", "c2#caesura d"),
+    // ── Text ──
+    C::new(&["text", "markup", "above"], "Text", Note, "Italic text above the preceding note. The text goes in brackets, or quoted as the first argument.",
+        "c4#text[dolce] d e#text(below: true)[pizz.] f")
+        .params(&[opt("text", "string", "The text, if not given in brackets."), named("below", "bool", "Put the text below the staff. Default `false`.")])
+        .text("text"),
+    C::new(&["textbelow", "below", "expr"], "Text", Note, "Italic text below the preceding note.", "c4#textbelow[pizz.] d e f")
+        .params(&[opt("text", "string", "The text, if not given in brackets.")])
+        .text("text"),
+    C::new(&["ped", "pedal", "sustainOn"], "Text", Note, "Sustain pedal down at the preceding note.", "c2#ped d#pedup"),
+    C::new(&["pedup", "unped", "sustainOff"], "Text", Note, "Sustain pedal up.", "c2#ped d#pedup"),
+    // ── Structure ──
+    C::new(&["key"], "Structure", Anywhere,
+        "Key signature from this point. Inside a part it affects that part only; at the top level or in `global { }` it affects every part.",
+        "c4 d e f | #key(d, major) d e f# g")
+        .params(&[
+            req("tonic", "pitch | none", "The tonic, written like a note (`d`, `f#`, `bb`); `none` removes the key signature."),
+            opt("mode", "major | minor | dorian | phrygian | lydian | mixolydian | locrian", "Default `major`."),
+        ]),
+    C::new(&["time"], "Structure", Anywhere,
+        "Time signature from this point. Inside a part it affects that part only (staves may have different meters); at the top level or in `global { }` it affects every part.",
+        "#time(3/4) c4 d e | #time(6/8) c8 d e f g a")
+        .params(&[req("meter", "n/d | a+b/d | common | cut", "`3/4`, `6/8`, additive `2+2+3/8`, or the symbols `common` (C) and `cut` (¢).")]),
+    C::new(&["clef"], "Structure", Here, "Clef change.", "c4 d e f | #clef(bass) c,4 b a g")
+        .params(&[req("name", "clef", "treble, bass, alto, tenor, soprano, mezzosoprano, baritone, treble_8, treble^8, treble^15, bass_8, bass^8, percussion.")]),
+    C::new(&["tempo"], "Structure", Anywhere, "Tempo mark: text, a metronome mark or both.",
+        "#tempo(4=72)[Andante] c4 d e f | #tempo(4=60, parens: true)[Meno mosso] g1")
+        .params(&[
+            opt("metronome", "beat=bpm", "Metronome mark: `4=120`, `4.=60`, `2=80-88`."),
+            named("text", "string", "The text, if not given in brackets."),
+            named("beat", "duration", "The beat of the metronome mark, instead of `beat=bpm`."),
+            named("bpm", "number | range", "The speed of the metronome mark, instead of `beat=bpm`."),
+            named("parens", "bool", "Print the metronome mark in parentheses. Default `false`."),
+        ])
+        .text("text"),
+    C::new(&["partial", "pickup", "anacrusis"], "Structure", Anywhere, "Pickup bar of the given length, at the very start.", "#partial(4) g4 | c d e f")
+        .params(&[req("length", "duration", "The length of the pickup: `4`, `8`, `4.`.")]),
+    C::new(&["mark", "rehearsal"], "Structure", Here, "Rehearsal mark: automatic (A, B, C…) or with the given label.",
+        "#mark c1 | #mark[X] d1 | #mark(enclosure: circle)[Coda] e1")
+        .params(&[
+            opt("label", "string", "The label, if not given in brackets. Without one, the next automatic label is used."),
+            named("enclosure", "box | circle | none", "Overrides the `marks.rehearsal-enclosure` style for this mark."),
+        ])
+        .text("label"),
+    C::new(&["segno"], "Structure", Here, "Segno sign.", "#segno c1"),
+    C::new(&["coda"], "Structure", Here, "Coda sign.", "#coda c1"),
+    C::new(&["volta", "ending"], "Structure", Here, "Volta bracket (first/second ending) starting at this bar.", "|: c1 | #volta(1) d1 :| #volta(2) e1 |.")
+        .params(&[opt("number", "number | string", "The ending number (`1` prints \"1.\"), or a label such as `\"1.–3.\"`.")])
+        .text("label"),
+    C::new(&["break", "linebreak"], "Structure", Here, "Force a system break at the next barline.", "c1 | #break d1"),
+    C::new(&["ottava"], "Structure", Here,
+        "Ottava line. Pitches stay as written in the input; the notes are drawn an octave lower under the line.",
+        "#ottava(1) c''4 d e f #ottava(0) g1")
+        .params(&[req("octaves", "-2 … 2", "`1` 8va, `-1` 8vb, `2` 15ma, `-2` 15mb, `0` ends the line.")]),
+    C::new(&["8va"], "Structure", Here, "Shorthand for `#ottava(1)`.", "#8va c''4 d e f #loco g1"),
+    C::new(&["8vb"], "Structure", Here, "Shorthand for `#ottava(-1)`.", "#8vb c4 d e f #loco g1"),
+    C::new(&["15ma"], "Structure", Here, "Shorthand for `#ottava(2)`.", "#15ma c'''4 d e f #loco g1"),
+    C::new(&["loco"], "Structure", Here, "Shorthand for `#ottava(0)`: end the ottava line.", "#8va c''4 d e f #loco g1"),
+    C::new(&["transpose"], "Structure", TopLevel, "Engrave transposing instruments at written pitch (default) or concert pitch.", "#transpose(concert)")
+        .params(&[req("pitch", "written | concert", "`written` (default) or `concert`.")]),
+    // ── Voices and beams ──
+    C::new(&["stem"], "Voices and beams", Here, "Stem direction from here on.", "#stem(up) c4 d #stem(auto) e f")
+        .params(&[req("direction", "up | down | auto", "`auto` restores the default.")]),
+    C::new(&["stemup", "voiceOne"], "Voices and beams", Here, "Shorthand for `#stem(up)`.", "#stemup c4 d e f"),
+    C::new(&["stemdown", "voiceTwo"], "Voices and beams", Here, "Shorthand for `#stem(down)`.", "#stemdown c4 d e f"),
+    C::new(&["stemauto", "oneVoice"], "Voices and beams", Here, "Shorthand for `#stem(auto)`.", "#stemup c4 d #stemauto e f"),
+    C::new(&["nobeam"], "Voices and beams", Note, "Keep the preceding note out of automatic beams.", "c8 d#nobeam e f g a b c"),
+    C::new(&["autobeam"], "Voices and beams", Here, "Switch automatic beaming for this voice. With it off, only `[ ]` beams are drawn.", "#autobeam(off) c8 d [e f g] a b c")
+        .params(&[req("on", "bool", "`on`/`true` or `off`/`false`.")]),
+    C::new(&["beamgroups", "beaming"], "Voices and beams", Here,
+        "Beat grouping for automatic beams in this voice, in units of the time signature's denominator.",
+        "#time(8/8) #beamgroups(3+3+2) c8 d e f g a b c")
+        .params(&[req("groups", "a+b+… | default", "For example `3+3+2` in 8/8; `default` restores the meter's grouping.")]),
+    C::new(&["grace"], "Voices and beams", Here, "Grace notes before the next note (consecutive eighths are beamed).", "c4 #grace[d16 e] f4 g a")
+        .params(&[named("slash", "bool", "Draw a slash through the first stem. Default `false`.")])
+        .music("notes"),
+    C::new(&["acciaccatura", "slashed-grace"], "Voices and beams", Here, "Slashed grace note(s).", "c4 #acciaccatura[d8] e4 f g").music("notes"),
+    C::new(&["appoggiatura"], "Voices and beams", Here, "Unslashed grace note(s).", "c4 #appoggiatura[d8] e4 f g").music("notes"),
+    C::new(&["tuplet", "times"], "Voices and beams", Here, "Tuplet: n notes in the time of m (shorthand `3{ … }`, `5:4{ … }`).", "#tuplet(3/2)[c8 d e] f4 g a")
+        .params(&[opt("ratio", "n/m | n", "`3/2` is three in the time of two. A single number takes the usual ratio: 3→3/2, 5→5/4. Default `3/2`.")])
+        .music("notes"),
+];
+
+/// The dynamics entry (its names list is only a sample of `DYNAMICS`).
+fn dynamics_entry() -> &'static CommandDoc {
+    &COMMANDS[0]
+}
+
+/// Look a command up by any of its names. Returns the entry and the name to
+/// dispatch on: the canonical name, or for dynamics the dynamic itself.
+pub fn lookup(name: &str) -> Option<(&'static CommandDoc, &str)> {
+    if DYNAMICS.contains(&name) {
+        return Some((dynamics_entry(), name));
+    }
+    COMMANDS.iter().find(|c| c.names.contains(&name) && name != "…").map(|c| (c, c.name()))
+}
+
+/// True if `name` is a command (so it cannot be a variable name).
+pub fn is_command(name: &str) -> bool {
+    lookup(name).is_some()
+}
 
 /// All command names (including aliases).
 pub fn all_names() -> impl Iterator<Item = &'static str> {
-    COMMANDS.iter().flat_map(|c| c.names.iter().copied()).filter(|n| *n != "…")
+    COMMANDS.iter().flat_map(|c| c.names.iter().copied()).filter(|n| *n != "…").chain(DYNAMICS.iter().copied())
 }
 
 /// Suggest the closest known command for a misspelled one.
@@ -105,4 +353,65 @@ fn distance(a: &str, b: &str) -> usize {
         prev = cur;
     }
     prev[b.len()]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every entry is implemented by the parser and its example parses cleanly.
+    #[test]
+    fn every_example_parses() {
+        for c in COMMANDS {
+            assert!(!c.example.is_empty(), "#{} has no example", c.name());
+            let src = if c.scope == Scope::TopLevel { format!("{}\npart flute {{ c1 }}", c.example) } else { format!("part flute {{ {} }}", c.example) };
+            let (_, diags, _) = crate::parser::parse(&src);
+            let errors: Vec<_> = diags.iter().filter(|d| d.is_error()).map(|d| &d.message).collect();
+            assert!(errors.is_empty(), "example of #{} fails: {src}\n{errors:?}", c.name());
+            let names: Vec<&str> = if c.category == "Dynamics" && c.name() == "p" { vec!["p"] } else { c.names.to_vec() };
+            assert!(names.iter().any(|n| c.example.contains(&format!("#{n}"))), "example of #{} does not use it", c.name());
+        }
+    }
+
+    /// Every name, alias and dynamic reaches the parser's implementation.
+    #[test]
+    fn every_name_is_implemented() {
+        for n in all_names() {
+            let (c, _) = lookup(n).unwrap();
+            let mut src = format!("#{n}");
+            for p in c.positional().filter(|p| p.kind == ParamKind::Required) {
+                let v = match p.name {
+                    "tonic" => "d",
+                    "meter" => "3/4",
+                    "name" => "bass",
+                    "length" => "4",
+                    "octaves" => "1",
+                    "pitch" => "concert",
+                    "direction" => "up",
+                    "on" => "off",
+                    "groups" => "2+2",
+                    other => panic!("no sample value for parameter `{other}`"),
+                };
+                src = format!("#{n}({v})");
+            }
+            match c.body {
+                Body::Text => src.push_str("[x]"),
+                Body::Music => src.push_str("[c8 d e]"),
+                Body::None => {}
+            }
+            let full = if c.scope == Scope::TopLevel { format!("{src}\npart flute {{ c1 }}") } else { format!("part flute {{ c4{src} d }}") };
+            let (_, diags, _) = crate::parser::parse(&full);
+            let errors: Vec<_> = diags.iter().filter(|d| d.is_error()).map(|d| &d.message).collect();
+            assert!(errors.is_empty(), "#{n}: {full}\n{errors:?}");
+        }
+    }
+
+    #[test]
+    fn signatures() {
+        assert_eq!(lookup("mark").unwrap().0.signature(), "#mark(label?, enclosure: box | circle | none)[label]");
+        assert_eq!(lookup("fermata").unwrap().0.signature(), "#fermata");
+        assert_eq!(lookup("decresc").unwrap().1, "dim");
+        assert_eq!(lookup("<").unwrap().0.signature(), "#cresc(id?)");
+        assert_eq!(lookup("sfz").unwrap().1, "sfz");
+    }
 }

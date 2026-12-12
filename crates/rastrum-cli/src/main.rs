@@ -394,11 +394,24 @@ fn commands_list(args: &Args) -> Result<(), String> {
         if q.as_ref().map_or(false, |q| !hay.contains(q.as_str())) {
             continue;
         }
-        let names: Vec<String> = c.names.iter().map(|n| format!("\\{n}")).collect();
-        println!("{:<28} {:<14} {}", format!("{} {}", names[0], c.args), c.category, c.doc);
-        if names.len() > 1 {
-            println!("{:<28} {:<14} aliases: {}", "", "", names[1..].join(", "));
+        let names: Vec<String> = c.names.iter().map(|n| format!("#{n}")).collect();
+        println!("{}    [{}; {}]", c.signature(), c.category, c.scope.describe());
+        println!("    {}", c.doc);
+        for p in c.params {
+            let kind = match p.kind {
+                rastrum_core::commands::ParamKind::Required => "",
+                rastrum_core::commands::ParamKind::Optional => ", optional",
+                rastrum_core::commands::ParamKind::Named => ", named",
+            };
+            println!("    {} ({}{kind}): {}", p.name, p.values, p.doc);
         }
+        if names.len() > 1 {
+            println!("    also: {}", names[1..].join(", "));
+        }
+        if !c.example.is_empty() {
+            println!("    e.g.  {}", c.example);
+        }
+        println!();
     }
     Ok(())
 }
@@ -462,7 +475,7 @@ fn new_score(args: &Args) -> Result<(), String> {
     }
     let insts = if args.instruments.is_empty() { vec!["piano".to_string()] } else { args.instruments.clone() };
     let title = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Untitled").replace(['-', '_'], " ");
-    let mut s = format!("title \"{title}\"\ncomposer \"\"\nkey c major\ntime 4/4\ntempo \"Moderato\"\n\n");
+    let mut s = format!("title \"{title}\"\ncomposer \"\"\n#key(c, major)\n#time(4/4)\n#tempo[Moderato]\n\n");
     for id in &insts {
         let inst = rastrum_core::instruments::lookup(id).ok_or_else(|| format!("unknown instrument `{id}` (see `rastrum instruments`)"))?;
         if inst.clefs.len() > 1 {
