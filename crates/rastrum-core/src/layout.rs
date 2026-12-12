@@ -18,6 +18,9 @@ use crate::render::{text_width, Canvas, Output, PageOut, SystemOut};
 use crate::style::Style;
 use crate::Options;
 
+/// Space between a clef change drawn before a barline and the barline.
+const CLEF_CHANGE_GAP: f64 = 0.6;
+
 fn ypos(pos: i32) -> f64 {
     -(pos as f64) / 2.0
 }
@@ -926,6 +929,16 @@ impl<'a> Engraver<'a> {
                 }
             } else {
                 gap = gap.max(cols[i].2 + 1.0).max(cols[i].3 + 0.3).max(chord_end - x + 0.8 - pad);
+                // A clef change at the next barline is drawn before it: make room.
+                let clef_w = s
+                    .staves
+                    .iter()
+                    .flat_map(|st| st.clefs.iter().filter(|(t, _)| *t == end && !t.is_zero()))
+                    .map(|(_, c)| glyph(c.change_glyph()).width())
+                    .fold(0.0, f64::max);
+                if clef_w > 0.0 {
+                    gap += clef_w + CLEF_CHANGE_GAP + 0.4;
+                }
                 if matches!(s.measures[u.last].bar_end, BarType::RepeatEnd | BarType::RepeatBoth) {
                     gap += 1.0;
                 }
@@ -1639,7 +1652,18 @@ impl<'a> Engraver<'a> {
             let info = clef.info();
             let ex = self.x_of(plan, *t, mi);
             let g = clef.change_glyph();
-            let gx = if s.measures[mi].start == *t { ex - glyph(g).width() - 1.2 } else { ex - glyph(g).width() - 0.8 - self.max_left_at(si, *t) };
+            let gx = if s.measures[mi].start == *t {
+                // Before the barline, clear of it.
+                let ui = self.unit_of_measure[mi];
+                let bar_x = if self.units[ui].first == mi && ui > plan.units.start {
+                    plan.unit_x[ui - plan.units.start] - self.units[ui].change_width
+                } else {
+                    ex - 1.2 + CLEF_CHANGE_GAP
+                };
+                bar_x - glyph(g).width() - CLEF_CHANGE_GAP
+            } else {
+                ex - glyph(g).width() - 0.8 - self.max_left_at(si, *t)
+            };
             c.glyph(g, gx, ypos(info.glyph_pos));
         }
 
