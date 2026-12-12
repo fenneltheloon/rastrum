@@ -33,21 +33,22 @@ same.
 
 ## What a cue includes
 
-Everything that belongs to the notes is included by default. Switch a kind off
-for the whole score in the `cues` style group, or for one cue with a named
-argument of the same name:
+Everything that belongs to the notes is included by default, except dynamics
+and hairpins, which would read as instructions to the player. Switch a kind on
+or off for the whole score in the `cues` style group, or for one cue with a
+named argument of the same name:
 
 ```rastrum,part=flute
-style { cues.dynamics: off }
+style { cues.chord-symbols: off }
 #time(4/4)
 part <clarinet> { c4#mf( d e f) | g4*> g* a8( g f e) | c1 }
-part <flute> { #cue(part: clarinet)[R] | #cue(part: clarinet, slurs: false, articulations: false, label: "Cl. solo")[R] | c1 }
+part <flute> { #cue(part: clarinet, dynamics: on)[R] | #cue(part: clarinet, slurs: false, articulations: false, label: "Cl. solo")[R] | c1 }
 ```
 
 | Setting | Default | Covers |
 |---|---|---|
 | `cues.articulations` | on | staccato, accents, tenuto, fermatas, ornaments, bowings |
-| `cues.dynamics` | on | dynamics and hairpins |
+| `cues.dynamics` | off | dynamics and hairpins |
 | `cues.slurs` | on | slurs and phrase marks (ties are always kept) |
 | `cues.beams` | on | the cued part's manual beams |
 | `cues.tuplets` | on | tuplet brackets and numbers |

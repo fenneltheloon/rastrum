@@ -253,7 +253,7 @@ style_group!(CondenseStyle, "condense", "Condensing", "Condensed scores: several
 
 style_group!(CueStyle, "cues", "Cues", "Cue notes in part scores (`#cue(part: oboe)[R*2]`): what they include, how big they are and how they are transposed. Any setting can also be given to one cue as a named argument (`#cue(part: oboe, slurs: false)`)." {
     articulations: bool = true; "Include articulations, ornaments, fermatas and bowings."
-    dynamics: bool = true; "Include dynamics and hairpins."
+    dynamics: bool = false; "Include dynamics and hairpins."
     slurs: bool = true; "Include slurs and phrase marks. Ties are always kept."
     beams: bool = true; "Keep the cued part's manual beams; `false` beams the cue by the meter."
     tuplets: bool = true; "Include tuplet brackets and numbers."

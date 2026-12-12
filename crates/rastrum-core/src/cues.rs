@@ -362,6 +362,13 @@ part <clarinet> { #cue(part: cello)[R] | c1 }";
         assert!(v.slurs.is_empty());
         assert!(v.events.iter().all(|e| e.dynamics.is_empty()));
         assert!(v.events.iter().any(|e| !e.arts.is_empty()));
+        // Dynamics are off by default and can be switched on per cue.
+        let (s, _) = build(&src.replace("slurs: false, dynamics: off", "slurs: false"), Some("flute"));
+        let v = s.staves[0].voices.iter().find(|v| v.cue).unwrap();
+        assert!(v.events.iter().all(|e| e.dynamics.is_empty()));
+        let (s, _) = build(&src.replace("dynamics: off", "dynamics: on"), Some("flute"));
+        let v = s.staves[0].voices.iter().find(|v| v.cue).unwrap();
+        assert!(v.events.iter().any(|e| !e.dynamics.is_empty()));
         let (s, _) = build(&src.replace("slurs: false, dynamics: off", "label: none"), Some("flute"));
         let v = s.staves[0].voices.iter().find(|v| v.cue).unwrap();
         assert_eq!(v.slurs.len(), 1);
