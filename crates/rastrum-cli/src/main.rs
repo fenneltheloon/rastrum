@@ -20,7 +20,8 @@ rastrum — a modern music engraver built on Typst
 
 USAGE:
   rastrum compile <input.ras|input.typ> [-o <output>] [options]
-  rastrum parts   <input.ras> [-o <dir>] [options]   one file per part
+  rastrum build   <input.ras> [-o <score.pdf>] [options]   full score and every part score
+  rastrum parts   <input.ras> [-o <dir>] [options]   one part score per part
   rastrum check   <input.ras>                       report errors and warnings
   rastrum engrave <input.ras> [options]             raw engraving as JSON
   rastrum svg     <input.ras> [-o out.svg]          standalone SVG of all systems
@@ -43,7 +44,9 @@ OPTIONS:
   --condensed                condense like instruments onto shared staves and
                              hide empty staves (style `condense.enabled`)
   --transpose <mode>         written (default) or concert
-  --part <name>              only engrave this part (repeatable)
+  --part <label>             engrave the part score of this part (`compile`), or only
+                             these parts (`parts`, `build`; repeatable)
+  --only <label>             a full score of only these parts (repeatable)
   --font <name>              text font (style `text.font`, default Noto Serif)
   --width <staff spaces>     system width, overriding the page
   --ppi <n>                  resolution for PNG output (default 144)
@@ -58,7 +61,10 @@ struct Args {
     format: Option<String>,
     style: Map<String, Value>,
     transpose: Option<String>,
+    /// `--part`: part scores to engrave.
     parts: Vec<String>,
+    /// `--only`: parts to include in a smaller full score.
+    only: Vec<String>,
     ppi: f64,
     width: Option<f64>,
     root: Option<PathBuf>,
@@ -107,6 +113,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
             }
             "--transpose" => a.transpose = Some(val(&arg)?),
             "--part" => a.parts.push(val(&arg)?),
+            "--only" => a.only.push(val(&arg)?),
             "--ppi" => a.ppi = val(&arg)?.parse().map_err(|_| "bad --ppi")?,
             "--width" => a.width = Some(val(&arg)?.parse().map_err(|_| "bad --width")?),
             "--root" => a.root = Some(val(&arg)?.into()),
@@ -136,7 +143,8 @@ fn main() -> ExitCode {
     };
     let result = match args.cmd.as_str() {
         "compile" | "c" => compile(&args),
-        "parts" => parts(&args),
+        "parts" => parts(&args).map(|_| ()),
+        "build" => build(&args),
         "check" => check(&args),
         "engrave" => engrave_json(&args),
         "svg" => svg(&args),
@@ -235,7 +243,8 @@ fn engrave_opts(args: &Args) -> Options {
     Options {
         width: args.width,
         transpose: args.transpose.clone(),
-        parts: if args.parts.is_empty() { None } else { Some(args.parts.clone()) },
+        parts: if args.only.is_empty() { None } else { Some(args.only.clone()) },
+        part: args.parts.first().cloned(),
         style: Value::Object(args.style.clone()),
         ..Default::default()
     }
@@ -275,6 +284,9 @@ fn compile(args: &Args) -> Result<(), String> {
         let doc = w.compile()?;
         export(&doc, &out, &output_format(args, &out), args.ppi)?;
     } else {
+        if args.parts.len() > 1 {
+            return Err("`compile` engraves one part score at a time; use `rastrum parts` for several".into());
+        }
         let project = Project::open(args)?;
         typeset_ras(args, &project, &engrave_opts(args), &out)?;
     }
@@ -282,32 +294,47 @@ fn compile(args: &Args) -> Result<(), String> {
     Ok(())
 }
 
-fn parts(args: &Args) -> Result<(), String> {
+/// One part score per part (or per `--part`), into `<input>.parts/` or `-o <dir>`.
+fn parts(args: &Args) -> Result<PathBuf, String> {
     let project = Project::open(args)?;
-    let names = match project.engrave(&engrave_opts(args)) {
-        Ok(o) => o.parts,
+    let mut probe = engrave_opts(args);
+    probe.part = None;
+    let labels = match project.engrave(&probe) {
+        Ok(o) => o.part_scores,
         Err(diags) => {
             project.report(&diags);
             return Err(String::new());
         }
     };
-    let dir = args.output.clone().unwrap_or_else(|| project.path.with_extension("parts"));
+    let labels = if args.parts.is_empty() { labels } else { args.parts.clone() };
+    let dir = match (args.cmd.as_str(), &args.output) {
+        ("parts", Some(o)) => o.clone(),
+        ("build", Some(o)) => o.with_extension("parts"),
+        _ => project.path.with_extension("parts"),
+    };
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let fmt = args.format.clone().unwrap_or_else(|| "pdf".into());
-    let stem = project.path.file_stem().and_then(|s| s.to_str()).unwrap_or("score").to_string();
-    for (i, label) in names.iter().enumerate() {
+    for label in &labels {
         let mut opts = engrave_opts(args);
-        opts.parts = Some(vec![i.to_string()]);
-        // Parts are never condensed and always use multi-bar rests (unless the user says otherwise).
-        if let Value::Object(m) = &mut opts.style {
-            m.insert("condense.enabled".into(), Value::Bool(false));
-            m.entry("rests.multi-rests").or_insert(Value::String("on".into()));
-        }
-        let slug: String = label.chars().map(|c| if c.is_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
-        let out = dir.join(format!("{stem}-{:02}-{slug}.{fmt}", i + 1));
+        opts.part = Some(label.clone());
+        let out = dir.join(format!("{label}.{fmt}"));
         typeset_ras(args, &project, &opts, &out)?;
         eprintln!("wrote {}", out.display());
     }
+    Ok(dir)
+}
+
+/// The full score and every part score.
+fn build(args: &Args) -> Result<(), String> {
+    let path = args.input.clone().ok_or("missing input file")?;
+    let fmt = args.format.clone().unwrap_or_else(|| "pdf".into());
+    let out = args.output.clone().unwrap_or_else(|| path.with_extension(&fmt));
+    let project = Project::open(args)?;
+    let mut opts = engrave_opts(args);
+    opts.part = None;
+    typeset_ras(args, &project, &opts, &out)?;
+    eprintln!("wrote {}", out.display());
+    parts(args)?;
     Ok(())
 }
 

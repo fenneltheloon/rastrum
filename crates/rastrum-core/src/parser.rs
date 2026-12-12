@@ -347,6 +347,7 @@ impl<'l> Parser<'l> {
                     }
                 }
                 "let" => self.let_binding(start),
+                "score" | "parts" if self.at_output_block(&word) => self.output_block(doc, &word, start),
                 "global" => {
                     self.skip_ws();
                     if !self.eat('{') {
@@ -378,6 +379,159 @@ impl<'l> Parser<'l> {
                         self.pos = start + word.len();
                         self.error(start, format!("unknown top-level keyword `{word}` (expected part, let, include, global, style, a command like `#key(…)` or a header field like title)"));
                     }
+                }
+            }
+        }
+    }
+
+    // ── output blocks: `score { … }`, `parts { … }`, `parts(part: horn) { … }` ──
+
+    /// After the word `score` or `parts`: is a block (or `parts(…)`) next?
+    fn at_output_block(&self, word: &str) -> bool {
+        let r = self.rest();
+        (word == "parts" && r.starts_with('(')) || r.trim_start().starts_with('{')
+    }
+
+    fn output_block(&mut self, doc: &mut Document, word: &str, start: usize) {
+        let mut target = if word == "score" { OutputTarget::Score } else { OutputTarget::Parts { only: None } };
+        if word == "parts" && self.eat('(') {
+            let mut args = vec![];
+            self.arg_list(&mut args);
+            let mut chosen: Option<&'static str> = None;
+            for a in args {
+                let key = a.name.clone();
+                match key.as_deref() {
+                    Some(k @ ("part" | "only")) => {
+                        if let Some(prev) = chosen.filter(|p| *p != k) {
+                            self.arg_error(&a, format!("`parts(…)` takes either `part:` or `only:`, not both (already given `{prev}:`)"));
+                            continue;
+                        }
+                        let list = self.handle_list(&a);
+                        if k == "part" {
+                            chosen = Some("part");
+                            match list.as_slice() {
+                                [(h, sp)] => target = OutputTarget::Part(h.clone(), *sp),
+                                _ => self.arg_error(&a, "`part:` names one part, e.g. `parts(part: horn) { … }`; for several, use `only: (oboe, horn)`"),
+                            }
+                        } else {
+                            chosen = Some("only");
+                            target = OutputTarget::Parts { only: Some(list) };
+                        }
+                    }
+                    Some(k) => {
+                        let k = k.to_string();
+                        self.arg_error(&a, format!("`parts(…)` has no option `{k}` (valid: part, only)"));
+                    }
+                    None => {
+                        let t = a.text.clone();
+                        self.arg_error(&a, format!("`parts(…)` takes named arguments only: write `parts(part: {t}) {{ … }}`"));
+                    }
+                }
+            }
+        }
+        self.skip_ws();
+        if !self.eat('{') {
+            self.error(start, format!("expected `{{` after `{word}`"));
+            return;
+        }
+        let mut inner = Document::default();
+        self.output_body(&mut inner, start, word, End::Char('}'));
+        doc.outputs.push(OutputBlock { target, header: inner.header, globals: inner.globals, style: inner.style, span: self.sp(start) });
+    }
+
+    /// Part labels in an argument: `horn` or `(oboe, horn)`, with their spans.
+    fn handle_list(&mut self, a: &Arg) -> Vec<(String, Span)> {
+        let mut out = vec![];
+        let text = &self.src[a.start..a.end];
+        let mut i = 0;
+        let bytes: Vec<char> = text.chars().collect();
+        let mut off = 0;
+        while i < bytes.len() {
+            let c = bytes[i];
+            if is_ident_char(c) {
+                let s = off;
+                let mut w = String::new();
+                while i < bytes.len() && is_ident_char(bytes[i]) {
+                    w.push(bytes[i]);
+                    off += bytes[i].len_utf8();
+                    i += 1;
+                }
+                out.push((w, Span { start: self.base + a.start + s, end: self.base + a.start + off }));
+                continue;
+            }
+            if !matches!(c, '(' | ')' | ',' | ' ' | '\t' | '\n' | '\r') {
+                let sp = Span { start: self.base + a.start + off, end: self.base + a.start + off + c.len_utf8() };
+                self.diags.push(Diagnostic::error(&self.sources, sp, format!("unexpected `{c}` in a list of parts; write part labels without brackets, e.g. `(oboe, horn1)`")));
+            }
+            off += c.len_utf8();
+            i += 1;
+        }
+        if out.is_empty() {
+            self.arg_error(a, "expected part labels, e.g. `horn` or `(oboe, horn)`");
+        }
+        out
+    }
+
+    /// The inside of an output block: header fields, `style { … }`, top-level commands, includes.
+    fn output_body(&mut self, doc: &mut Document, start: usize, word: &str, end: End) {
+        loop {
+            self.skip_ws();
+            if self.at_eof() {
+                if end != End::Eof {
+                    self.error(start, format!("unterminated `{word}` block (missing `}}`)"));
+                }
+                return;
+            }
+            if end == End::Char('}') && self.eat('}') {
+                return;
+            }
+            let s = self.pos;
+            if self.peek() == Some('#') {
+                self.bump();
+                let w = self.ident();
+                self.pos = s;
+                match commands::lookup(&w) {
+                    Some((c, _)) if c.scope.top_level() => {
+                        let mut items = Vec::new();
+                        self.hash_top_level(&mut items);
+                        doc.globals.extend(items);
+                    }
+                    _ => {
+                        self.pos = s + 1 + w.len();
+                        self.skip_call_syntax();
+                        self.error(s, format!("`#{w}` cannot go in a `{word}` block: only top-level commands such as `#transpose(concert)` can"));
+                    }
+                }
+                continue;
+            }
+            let w = self.ident();
+            match w.as_str() {
+                k if HEADER_KEYS.contains(&k) => {
+                    self.skip_ws();
+                    match self.string() {
+                        Some(v) => doc.header.push((w.clone(), v)),
+                        None => self.error(s, format!("expected a quoted string after `{w}`")),
+                    }
+                }
+                "style" | "layout" | "settings" => {
+                    self.skip_ws();
+                    if self.eat('{') {
+                        self.style_block(doc, "", End::Char('}'));
+                    } else {
+                        self.error(s, "expected `{` after `style`");
+                    }
+                }
+                "include" => {
+                    if let Some(saved) = self.enter_include(s) {
+                        self.output_body(doc, 0, word, End::Eof);
+                        self.leave_include(saved);
+                    }
+                }
+                _ => {
+                    if w.is_empty() {
+                        self.bump();
+                    }
+                    self.error(s, format!("a `{word}` block holds header fields (`subtitle \"…\"`), `style {{ … }}` and top-level commands such as `#transpose(concert)`"));
                 }
             }
         }
@@ -828,7 +982,7 @@ impl<'l> Parser<'l> {
             if end == End::TopLevel {
                 // Top-level implicit music stops at a top-level keyword.
                 let r = self.rest();
-                if ["part ", "title ", "composer ", "let ", "include ", "style ", "global "].iter().any(|k| r.starts_with(k)) {
+                if ["part ", "title ", "composer ", "let ", "include ", "style ", "global ", "score ", "score{", "parts ", "parts{", "parts("].iter().any(|k| r.starts_with(k)) {
                     break;
                 }
             }
@@ -1388,6 +1542,11 @@ impl<'l> Parser<'l> {
                     self.arg_error(&a, format!("`#{name}` has no option `{k}` ({valid})"));
                 }
                 Some(_) => {}
+                None if max == 0 && !entry.params.is_empty() => {
+                    let a = a.clone();
+                    let first = entry.params[0].name;
+                    self.arg_error(&a, format!("`#{name}` takes named arguments only: write `#{name}({first}: {})`", a.text));
+                }
                 None => {
                     n += 1;
                     if n > max {
@@ -1695,6 +1854,84 @@ impl<'l> Parser<'l> {
                         return None;
                     }
                 }
+            }
+            "only" => {
+                let parts = match call.named("in").cloned() {
+                    Some(a) => match a.text.as_str() {
+                        "parts" | "part" => true,
+                        "score" => false,
+                        other => {
+                            let other = other.to_string();
+                            self.arg_error(&a, format!("unknown output `{other}` (score or parts)"));
+                            return None;
+                        }
+                    },
+                    None => {
+                        self.error(start, "`#only` needs the output it applies to: `#only(in: parts)[…]` or `#only(in: score)[…]`");
+                        return None;
+                    }
+                };
+                let items = self.music_of(written, &mut call, start, "#only(in: parts)[#break]")?;
+                if items.iter().any(|i| !matches!(i, Item::Cmd { .. })) {
+                    self.error(start, "only commands can go in `#only[…]` (no notes or rests), so the score and the parts keep the same length");
+                    return None;
+                }
+                return Some(Item::Only { parts, items, span: self.sp(start) });
+            }
+            "cue" => {
+                let Some(pa) = call.named("part").cloned() else {
+                    self.error(start, "`#cue` needs the part to cue: `#cue(part: oboe)[R*2]`");
+                    return None;
+                };
+                if pa.quoted || pa.text.is_empty() || !pa.text.chars().all(is_ident_char) {
+                    self.arg_error(&pa, format!("`{}` is not a part label: write the label without brackets, e.g. `part: violin1`", pa.text));
+                    return None;
+                }
+                let mut cue = CueSpec { part: pa.text.clone(), part_span: Span { start: pa.start + self.base, end: pa.end + self.base }, staff: None, voice: None, overrides: vec![] };
+                for a in call.args.clone() {
+                    let Some(k) = a.name.clone() else { continue };
+                    match k.as_str() {
+                        "part" => {}
+                        "staff" | "voice" => match a.text.parse::<u32>() {
+                            Ok(n) if n >= 1 => {
+                                if k == "staff" {
+                                    cue.staff = Some(n)
+                                } else {
+                                    cue.voice = Some(n)
+                                }
+                            }
+                            _ => self.arg_error(&a, format!("expected a {k} number counted from 1, e.g. `{k}: 2`")),
+                        },
+                        "articulations" | "dynamics" | "slurs" | "beams" | "tuplets" | "text" | "lyrics" | "chord-symbols" | "grace-notes" => {
+                            if let Some(b) = self.bool_arg(&a) {
+                                cue.overrides.push((k, serde_json::Value::Bool(b)));
+                            }
+                        }
+                        "octave" => match a.text.parse::<i64>() {
+                            Ok(n) => cue.overrides.push((k, serde_json::Value::from(n))),
+                            Err(_) => self.arg_error(&a, "expected a whole number of octaves, e.g. `octave: -1`"),
+                        },
+                        "size" => match a.text.parse::<f64>() {
+                            Ok(n) if n > 0.0 => cue.overrides.push((k, serde_json::Value::from(n))),
+                            _ => self.arg_error(&a, "expected a size relative to normal notes, e.g. `size: 0.7`"),
+                        },
+                        "clef" => match a.text.as_str() {
+                            "source" | "host" => cue.overrides.push((k, serde_json::Value::String(a.text.clone()))),
+                            _ => self.arg_error(&a, format!("unknown cue clef `{}` (source or host)", a.text)),
+                        },
+                        "transpose" => {
+                            if crate::style::cue_transpose_valid(&a.text) {
+                                cue.overrides.push((k, serde_json::Value::String(a.text.clone())));
+                            } else {
+                                self.arg_error(&a, format!("unknown cue transposition `{}` (auto, host, concert, written, or an interval such as `-P8` or `M2`)", a.text));
+                            }
+                        }
+                        "label" => cue.overrides.push((k, serde_json::Value::String(a.text.clone()))),
+                        _ => {}
+                    }
+                }
+                let items = self.music_of(written, &mut call, start, "#cue(part: oboe)[R*2]")?;
+                return Some(Item::Cue { cue, items, span: self.sp(start) });
             }
             "nobeam" => Command::NoBeam,
             "segno" => Command::Segno,

@@ -204,6 +204,9 @@ pub struct Event {
     pub ottava: i8,
     /// This event continues a tie from the previous one.
     pub tie_in: bool,
+    /// A cue note: its size relative to normal notes. Its written pitch is
+    /// set when the cue is made and kept as is.
+    pub cue: Option<f64>,
     /// Index of the score measure (layout unit) containing this event.
     pub measure: usize,
     /// Index of the staff's own bar containing this event.
@@ -237,6 +240,7 @@ impl Event {
             pedal: None,
             ottava: 0,
             tie_in: false,
+            cue: None,
             measure: 0,
             bar: 0,
             span,
@@ -271,6 +275,8 @@ pub struct Voice {
     pub tuplets: Vec<Tuplet>,
     pub slurs: Vec<(usize, usize)>,
     pub hairpins: Vec<Hairpin>,
+    /// A voice of cue notes, added over the part's own music (`#cue`).
+    pub cue: bool,
 }
 
 /// One bar of one part (all staves of a part share their bars).
@@ -496,6 +502,19 @@ struct Timeline {
 struct Ctx<'a> {
     sources: &'a Sources,
     diags: &'a mut Vec<Diagnostic>,
+    /// Engraving a part score (`#only(in: parts)` applies), not the full score.
+    part_score: bool,
+    /// Every part's label, for checking `#cue(part: …)`.
+    handles: Vec<String>,
+}
+
+/// A `#cue` as written: where it is and what it shows.
+#[derive(Clone, Debug)]
+pub(crate) struct CueReq {
+    pub start: Frac,
+    pub end: Frac,
+    pub spec: ast::CueSpec,
+    pub span: Span,
 }
 
 impl Ctx<'_> {
@@ -588,6 +607,9 @@ struct VoiceBuilder<'a, 'b> {
     beat_groups: Vec<u32>,
     drum_lines: Option<u8>,
     part_name: String,
+    /// The label of the part being built.
+    handle: String,
+    cues: Vec<CueReq>,
 }
 
 impl<'a, 'b> VoiceBuilder<'a, 'b> {
@@ -814,6 +836,26 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     }
                 }
                 Item::Cmd { cmd, span } => self.command(cmd.clone(), *span),
+                Item::Only { parts, items, .. } => {
+                    if *parts == self.cx.part_score {
+                        self.run(items);
+                    }
+                }
+                Item::Cue { cue, items, span } => {
+                    let start = self.time;
+                    self.run(items);
+                    if cue.part == self.handle {
+                        self.cx.error(cue.part_span, format!("a part cannot cue itself (`{}`)", cue.part));
+                    } else if !self.cx.handles.contains(&cue.part) {
+                        let hint = closest(&cue.part, &self.cx.handles).map(|h| format!(" (did you mean `{h}`?)")).unwrap_or_default();
+                        let all = self.cx.handles.join(", ");
+                        self.cx.error(cue.part_span, format!("no part is labelled `<{}>`{hint}; the parts are: {all}", cue.part));
+                    } else if self.time > start {
+                        self.cues.push(CueReq { start, end: self.time, spec: cue.clone(), span: *span });
+                    } else {
+                        self.cx.warn(*span, "an empty `#cue[…]` shows nothing: put the music it covers in the brackets, e.g. `#cue(part: oboe)[R*2]`");
+                    }
+                }
             }
         }
     }
@@ -883,7 +925,21 @@ fn new_builder<'a, 'b>(cx: &'a mut Ctx<'b>, tl: &'a mut Timeline, tk: &'a mut Ti
         beat_groups: vec![],
         drum_lines: None,
         part_name,
+        handle: String::new(),
+        cues: vec![],
     }
+}
+
+/// The label in `options` closest to `name`, for "did you mean" hints.
+fn closest<'s>(name: &str, options: &'s [String]) -> Option<&'s str> {
+    let mut best: Option<(&str, usize)> = None;
+    for o in options {
+        let d = crate::commands::distance(o, name);
+        if best.map_or(true, |b| d < b.1) {
+            best = Some((o, d));
+        }
+    }
+    best.filter(|b| b.1 <= 2.max(name.len() / 3)).map(|b| b.0)
 }
 
 /// Bars for one part's time/key changes, covering at least up to `end`.
@@ -923,7 +979,26 @@ fn compute_bars(tk: &TimeKeys, partial: Option<Frac>, end: Frac) -> Vec<Bar> {
 }
 
 pub fn build(sources: &Sources, doc: &ast::Document, opts: &Options, style: &Style, diags: &mut Vec<Diagnostic>) -> Score {
-    let mut cx = Ctx { sources, diags };
+    build_inner(sources, doc, opts, style, diags, true)
+}
+
+/// The transposition a part is written in: its instrument's, or in a concert
+/// score only its octave displacement.
+pub(crate) fn used_transposition(inst: &Instrument, concert: bool) -> Interval {
+    if concert {
+        // Concert scores keep octave-transposing instruments at their written octave.
+        match inst.transposition.octaves() {
+            Some(_) => inst.transposition,
+            None => Interval::UNISON,
+        }
+    } else {
+        inst.transposition
+    }
+}
+
+fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &Style, diags: &mut Vec<Diagnostic>, with_cues: bool) -> Score {
+    let part_score = opts.part.is_some();
+    let mut cx = Ctx { sources, diags, part_score, handles: doc.parts.iter().map(|p| p.handle.clone()).collect() };
     let mut tl = Timeline::default();
     let mut global_tk = TimeKeys { times: vec![(Frac::ZERO, TimeSig::new(4, 4))], keys: vec![(Frac::ZERO, Key::default())], align: None };
     let align = match style.polymeter.align.as_str() {
@@ -971,6 +1046,7 @@ pub fn build(sources: &Sources, doc: &ast::Document, opts: &Options, style: &Sty
     let mut transpositions: Vec<Interval> = Vec::new();
     let mut part_tks: Vec<TimeKeys> = Vec::new();
     let mut staff_bars: Vec<(usize, Vec<(Frac, BarType, Span)>)> = Vec::new();
+    let mut cue_reqs: Vec<(usize, CueReq)> = Vec::new();
 
     // Part labels are unique across the project.
     for (pi, pdef) in doc.parts.iter().enumerate() {
@@ -1006,15 +1082,7 @@ pub fn build(sources: &Sources, doc: &ast::Document, opts: &Options, style: &Sty
             tk.align = Some((mode, reference.times.clone()));
         }
 
-        let transposition = if concert {
-            // Concert scores keep octave-transposing instruments at their written octave.
-            match inst.transposition.octaves() {
-                Some(_) => inst.transposition,
-                None => Interval::UNISON,
-            }
-        } else {
-            inst.transposition
-        };
+        let transposition = used_transposition(inst, concert);
 
         for (si, sdef) in pdef.staves.iter().enumerate() {
             let clef = *inst.clefs.get(si).unwrap_or(inst.clefs.last().unwrap());
@@ -1027,6 +1095,7 @@ pub fn build(sources: &Sources, doc: &ast::Document, opts: &Options, style: &Sty
             let mut bars = Vec::new();
             for items in sdef.voices.iter() {
                 let mut vb = new_builder(&mut cx, &mut tl, &mut tk, reference, name.clone());
+                vb.handle = pdef.handle.clone();
                 vb.clefs = clefs.clone();
                 vb.drum_lines = if inst.percussion { Some(inst.staff_lines) } else { None };
                 vb.run(items);
@@ -1042,6 +1111,8 @@ pub fn build(sources: &Sources, doc: &ast::Document, opts: &Options, style: &Sty
                 }
                 clefs = vb.clefs.clone();
                 bars.extend(vb.bars.drain(..));
+                let staff_index = staves.len();
+                cue_reqs.extend(vb.cues.drain(..).map(|c| (staff_index, c)));
                 voices.push(vb.voice);
             }
             staves.push(Staff {
@@ -1170,6 +1241,21 @@ pub fn build(sources: &Sources, doc: &ast::Document, opts: &Options, style: &Sty
         }
     }
 
+    // ── cues: the cued parts' notes, as extra voices ──
+    let show_cues = with_cues && (part_score || style.cues.in_score);
+    if show_cues && !cue_reqs.is_empty() {
+        // The cued parts may not be in this engraving (a part score): build
+        // the whole score, without cues or condensing, and read them from it.
+        let mut full_opts = opts.clone();
+        full_opts.parts = None;
+        full_opts.part = None;
+        let mut full_style = style.clone();
+        full_style.condense.enabled = false;
+        let mut scratch = vec![];
+        let full = build_inner(sources, doc, &full_opts, &full_style, &mut scratch, false);
+        crate::cues::insert(&mut staves, &parts, &transpositions, cue_reqs, &full, concert, style, &mut |sp, m| cx.warn(sp, m));
+    }
+
     // ── per staff post-processing ──
     for staff in staves.iter_mut() {
         let part = &parts[staff.part];
@@ -1207,7 +1293,13 @@ pub fn build(sources: &Sources, doc: &ast::Document, opts: &Options, style: &Sty
                     }
                 }
                 let ott = e.ottava;
+                let cue = e.cue.is_some();
                 for h in e.heads.iter_mut().chain(e.graces.iter_mut().flat_map(|g| g.heads.iter_mut())) {
+                    if cue {
+                        // Cue notes were given their written pitch when the cue was made.
+                        h.pos = h.written.diatonic() - clef.info().middle;
+                        continue;
+                    }
                     let mut w = h.pitch.transpose(trans.neg());
                     if ott != 0 {
                         w = w.transpose(Interval::new(-7 * ott as i32, -12 * ott as i32));
@@ -1230,7 +1322,7 @@ pub fn build(sources: &Sources, doc: &ast::Document, opts: &Options, style: &Sty
             if st.percussion {
                 continue;
             }
-            for v in &st.voices {
+            for v in st.voices.iter().filter(|v| !v.cue) {
                 for e in &v.events {
                     for h in &e.heads {
                         let s = h.pitch.semitones();

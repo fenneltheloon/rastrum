@@ -21,6 +21,7 @@ pub mod source;
 pub mod style;
 
 mod condense;
+mod cues;
 
 use serde::{Deserialize, Serialize};
 
@@ -92,8 +93,12 @@ pub struct Options {
     pub line_width_mm: Option<f64>,
     /// Override the score's `transpose` setting: "written" or "concert".
     pub transpose: Option<String>,
-    /// Render only these parts (by index or instrument id / name), e.g. for part extraction.
+    /// Render only these parts (by label, index, instrument id or name), as a
+    /// smaller full score.
     pub parts: Option<Vec<String>>,
+    /// Engrave the part score of the part with this label: the score's
+    /// `parts { … }` settings apply, and its cues are drawn.
+    pub part: Option<String>,
     /// Embed text as `<text>` elements in the SVG (for standalone SVG use).
     pub embed_text: bool,
     /// Style overrides, applied over the score's own `style { … }` blocks.
@@ -103,7 +108,7 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { width: None, line_width_mm: None, transpose: None, parts: None, embed_text: false, style: serde_json::Value::Null }
+        Options { width: None, line_width_mm: None, transpose: None, parts: None, part: None, embed_text: false, style: serde_json::Value::Null }
     }
 }
 
@@ -122,6 +127,11 @@ pub fn engrave_project(src: &str, loader: Loader, opts: &Options) -> Result<Outp
     if diags.iter().any(|d| d.is_error()) {
         return Err(diags);
     }
+    check_outputs(&doc, &sources, &mut diags);
+    let Some((doc, opts)) = for_output(&doc, &sources, opts, &mut diags) else {
+        return Err(diags);
+    };
+    let opts = &opts;
     let style = resolve_style(&doc, &sources, opts, &mut diags);
     let score = model::build(&sources, &doc, opts, &style, &mut diags);
     if diags.iter().any(|d| d.is_error()) {
@@ -129,8 +139,104 @@ pub fn engrave_project(src: &str, loader: Loader, opts: &Options) -> Result<Outp
     }
     let page = page_for(&style, opts, score.staves.len());
     let mut out = layout::engrave(&score, &style, &page, opts);
+    out.labels = doc.parts.iter().map(|p| p.handle.clone()).collect();
+    out.part_scores = part_scores(&doc);
     out.diagnostics = diags;
     Ok(out)
+}
+
+/// Labels of the parts of a project that get a part score, without engraving.
+pub fn part_score_labels(src: &str, loader: Loader) -> Result<Vec<String>, Vec<Diagnostic>> {
+    let (doc, mut diags, sources) = parser::parse_project(src, loader);
+    check_outputs(&doc, &sources, &mut diags);
+    if diags.iter().any(|d| d.is_error()) {
+        return Err(diags);
+    }
+    Ok(part_scores(&doc))
+}
+
+/// Labels of the parts that get a part score: every part, unless
+/// `parts(only: …)` blocks name some.
+pub fn part_scores(doc: &ast::Document) -> Vec<String> {
+    let mut only: Option<Vec<String>> = None;
+    for b in &doc.outputs {
+        if let ast::OutputTarget::Parts { only: Some(list) } = &b.target {
+            let o = only.get_or_insert_with(Vec::new);
+            for (h, _) in list {
+                if !o.contains(h) {
+                    o.push(h.clone());
+                }
+            }
+        }
+    }
+    doc.parts.iter().map(|p| p.handle.clone()).filter(|h| only.as_ref().map_or(true, |o| o.contains(h))).collect()
+}
+
+/// Every part label used by `parts(…)` blocks must name a part.
+fn check_outputs(doc: &ast::Document, sources: &Sources, diags: &mut Vec<Diagnostic>) {
+    let handles: Vec<String> = doc.parts.iter().map(|p| p.handle.clone()).collect();
+    for b in &doc.outputs {
+        let list: Vec<(String, ast::Span)> = match &b.target {
+            ast::OutputTarget::Part(h, sp) => vec![(h.clone(), *sp)],
+            ast::OutputTarget::Parts { only: Some(l) } => l.clone(),
+            _ => vec![],
+        };
+        for (h, sp) in list {
+            if !handles.contains(&h) {
+                diags.push(Diagnostic::error(sources, sp, format!("no part is labelled `<{h}>`; the parts are: {}", handles.join(", "))));
+            }
+        }
+    }
+}
+
+/// The document and options for one output: the full score, or with
+/// `opts.part` set, that part's part score. Applies the matching `score` /
+/// `parts` blocks over the main file's header, top-level commands and style.
+fn for_output(doc: &ast::Document, sources: &Sources, opts: &Options, diags: &mut Vec<Diagnostic>) -> Option<(ast::Document, Options)> {
+    let mut d = doc.clone();
+    let mut o = opts.clone();
+    let apply = |d: &mut ast::Document, b: &ast::OutputBlock| {
+        for (k, v) in &b.header {
+            match d.header.iter_mut().find(|(hk, _)| hk == k) {
+                Some(slot) => slot.1 = v.clone(),
+                None => d.header.push((k.clone(), v.clone())),
+            }
+        }
+        d.globals.extend(b.globals.iter().cloned());
+        d.style.extend(b.style.iter().cloned());
+    };
+    match &opts.part {
+        None => {
+            for b in doc.outputs.iter().filter(|b| b.target == ast::OutputTarget::Score) {
+                apply(&mut d, b);
+            }
+        }
+        Some(h) => {
+            if !doc.parts.iter().any(|p| &p.handle == h) {
+                let all: Vec<&str> = doc.parts.iter().map(|p| p.handle.as_str()).collect();
+                diags.push(Diagnostic::error(sources, ast::Span::default(), format!("no part is labelled `<{h}>`; the parts are: {}", all.join(", "))));
+                return None;
+            }
+            // Part scores are never condensed and combine empty bars into multi-bar rests.
+            for (k, v) in [("condense.enabled", serde_json::Value::Bool(false)), ("rests.multi-rests", serde_json::Value::String("on".into()))] {
+                d.style.push(ast::StyleEntry { key: k.into(), value: v, span: ast::Span::default() });
+            }
+            for b in &doc.outputs {
+                if let ast::OutputTarget::Parts { only } = &b.target {
+                    if only.as_ref().map_or(true, |l| l.iter().any(|(x, _)| x == h)) {
+                        apply(&mut d, b);
+                    }
+                }
+            }
+            for b in &doc.outputs {
+                if matches!(&b.target, ast::OutputTarget::Part(x, _) if x == h) {
+                    apply(&mut d, b);
+                }
+            }
+            o.parts = Some(vec![h.clone()]);
+        }
+    }
+    Some((d, o))
 }
 
 /// Resolve the effective style: defaults, then the score's `style` blocks,
@@ -195,6 +301,7 @@ pub fn check_project(src: &str, loader: Loader) -> Vec<Diagnostic> {
     if diags.iter().any(|d| d.is_error()) {
         return diags;
     }
+    check_outputs(&doc, &sources, &mut diags);
     let opts = Options::default();
     let style = resolve_style(&doc, &sources, &opts, &mut diags);
     let _ = model::build(&sources, &doc, &opts, &style, &mut diags);

@@ -251,6 +251,28 @@ style_group!(CondenseStyle, "condense", "Condensing", "Condensed scores: several
     hide_empty_staves: bool = true; "Hide staves that are empty in a system (first system excepted, unless `staves.hide-empty-first-system`)."
 });
 
+style_group!(CueStyle, "cues", "Cues", "Cue notes in part scores (`#cue(part: oboe)[R*2]`): what they include, how big they are and how they are transposed. Any setting can also be given to one cue as a named argument (`#cue(part: oboe, slurs: false)`)." {
+    articulations: bool = true; "Include articulations, ornaments, fermatas and bowings."
+    dynamics: bool = true; "Include dynamics and hairpins."
+    slurs: bool = true; "Include slurs and phrase marks. Ties are always kept."
+    beams: bool = true; "Keep the cued part's manual beams; `false` beams the cue by the meter."
+    tuplets: bool = true; "Include tuplet brackets and numbers."
+    text: bool = false; "Include text above and below notes (`#text[…]`)."
+    lyrics: bool = false; "Include the lyrics of a sung part."
+    chord_symbols: bool = false; "Include chord symbols."
+    grace_notes: bool = true; "Include grace notes."
+    label: String = s("short"); "The name above the cue: `short` (the cued part's short name), `full`, `none`, or any other text."
+    size: f64 = 0.7; "Size of cue notes relative to normal notes."
+    in_score: bool = false; "Also draw cues in the full score. Normally they appear in part scores only."
+    transpose: String = s("auto"); "Pitch of the cue. `auto`: in the transposition of the part showing the cue, except that an instrument that transposes by octaves only (piccolo, double bass) appears as its own part writes it. `host`: always the showing part's transposition. `concert`: sounding pitch. `written`: as the cued part writes it. An interval such as `-P8` or `M2`: concert pitch moved by that interval."
+    clef: String = s("source"); "`source`: the cue is drawn in the cued part's clef, with a clef change before and after it. `host`: in the clef of the part showing it, moved by octaves to stay near the staff."
+});
+
+/// True if `v` is a valid `cues.transpose` value.
+pub fn cue_transpose_valid(v: &str) -> bool {
+    matches!(v, "auto" | "host" | "concert" | "written") || crate::pitch::Interval::parse(v).is_some()
+}
+
 /// The complete style.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
@@ -274,6 +296,7 @@ pub struct Style {
     pub lyrics: LyricStyle,
     pub polymeter: PolymeterStyle,
     pub condense: CondenseStyle,
+    pub cues: CueStyle,
 }
 
 impl Style {
@@ -299,6 +322,7 @@ impl Style {
             LyricStyle::group_doc(),
             PolymeterStyle::group_doc(),
             CondenseStyle::group_doc(),
+            CueStyle::group_doc(),
         ]
     }
 

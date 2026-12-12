@@ -20,6 +20,30 @@ pub struct Document {
     /// Settings from `style { … }` blocks, as dotted keys (`beams.thickness`).
     pub style: Vec<StyleEntry>,
     pub parts: Vec<PartDef>,
+    /// `score { … }`, `parts { … }` and `parts(part: horn) { … }` blocks, in order.
+    pub outputs: Vec<OutputBlock>,
+}
+
+/// Which output a `score`/`parts` block, or an `#only`, applies to.
+#[derive(Clone, Debug, PartialEq)]
+pub enum OutputTarget {
+    /// `score { … }`: the full score.
+    Score,
+    /// `parts { … }` or `parts(only: (oboe, horn)) { … }`: every part score, or those listed.
+    Parts { only: Option<Vec<(String, Span)>> },
+    /// `parts(part: horn) { … }`: one part score.
+    Part(String, Span),
+}
+
+/// Settings for one kind of output: header fields, top-level commands and
+/// style entries that apply on top of the main file's when building it.
+#[derive(Clone, Debug)]
+pub struct OutputBlock {
+    pub target: OutputTarget,
+    pub header: Vec<(String, String)>,
+    pub globals: Vec<Item>,
+    pub style: Vec<StyleEntry>,
+    pub span: Span,
 }
 
 #[derive(Clone, Debug)]
@@ -234,5 +258,24 @@ pub enum Item {
     ChordSymbol(String),
     Tuplet { num: u32, den: u32, items: Vec<Item>, span: Span },
     Grace { items: Vec<Item>, slash: bool },
+    /// `#only(in: parts)[…]`: commands kept only in the full score (`parts` false)
+    /// or only in part scores (`parts` true).
+    Only { parts: bool, items: Vec<Item>, span: Span },
+    /// `#cue(part: oboe)[R*2]`: the host's own music for the span, with the
+    /// cued part's notes shown small above it.
+    Cue { cue: CueSpec, items: Vec<Item>, span: Span },
     Cmd { cmd: Command, span: Span },
+}
+
+/// What a `#cue` shows: which part, and per-cue overrides of the `cues` style.
+#[derive(Clone, Debug)]
+pub struct CueSpec {
+    /// The cued part's label.
+    pub part: String,
+    pub part_span: Span,
+    /// 1-based staff and voice of the cued part (default: the first).
+    pub staff: Option<u32>,
+    pub voice: Option<u32>,
+    /// Overrides of `cues.*` settings for this cue (`slurs: false`, `transpose: concert`).
+    pub overrides: Vec<(String, serde_json::Value)>,
 }

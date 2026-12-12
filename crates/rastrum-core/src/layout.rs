@@ -220,6 +220,8 @@ pub fn engrave(score: &Score, style: &Style, page: &PageOut, opts: &Options) -> 
         systems: vec![],
         header: score.header.iter().map(|(k, v)| (k.clone(), serde_json::Value::String(v.clone()))).collect(),
         parts: score.parts.iter().map(|p| p.name.clone()).collect(),
+        labels: vec![],
+        part_scores: vec![],
         page: page.clone(),
         style: style.clone(),
         diagnostics: vec![],
@@ -258,6 +260,26 @@ impl<'a> Engraver<'a> {
 
     fn multi(&self, si: usize, m: usize) -> bool {
         self.active[si].iter().filter(|v| v.get(m).copied().unwrap_or(false)).count() > 1
+    }
+
+    /// Does voice `vi` take the upper position (stems up, rests high) where
+    /// several voices share the staff? Cue notes always do, and push the
+    /// part's own voices down; otherwise odd voices are lower.
+    fn upper(&self, si: usize, vi: usize, m: usize) -> bool {
+        let st = &self.s.staves[si];
+        if st.voices[vi].cue {
+            return true;
+        }
+        let cue_here = st.voices.iter().enumerate().any(|(i, v)| v.cue && self.active[si][i].get(m).copied().unwrap_or(false));
+        if cue_here {
+            return false;
+        }
+        vi % 2 == 0
+    }
+
+    /// Size of an event relative to normal notes (cue notes are smaller).
+    fn k(e: &Event) -> f64 {
+        e.cue.unwrap_or(1.0)
     }
 
     // ── voice activity ──────────────────────────────────────────────────
@@ -323,7 +345,7 @@ impl<'a> Engraver<'a> {
             return d;
         }
         if self.multi(si, e.measure) {
-            return if vi % 2 == 0 { Dir::Up } else { Dir::Down };
+            return if self.upper(si, vi, e.measure) { Dir::Up } else { Dir::Down };
         }
         if st.percussion && st.lines == 5 {
             return Dir::Up;
@@ -446,7 +468,7 @@ impl<'a> Engraver<'a> {
                 let dir = if let Some(d) = forced {
                     d
                 } else if self.multi(si, m) {
-                    if vi % 2 == 0 { Dir::Up } else { Dir::Down }
+                    if self.upper(si, vi, m) { Dir::Up } else { Dir::Down }
                 } else if st.percussion && st.lines == 5 {
                     Dir::Up
                 } else {
@@ -461,8 +483,9 @@ impl<'a> Engraver<'a> {
 
     fn shape_event(&self, si: usize, vi: usize, e: &Event, sh: &mut Shape) {
         let st = &self.s.staves[si];
+        let k = Self::k(e);
         let w = self.head_w(e.log.max(2).min(3).max(e.log.min(3)));
-        sh.head_w = self.head_w(e.log);
+        sh.head_w = self.head_w(e.log) * k;
         let _ = w;
         let multi = self.multi(si, e.measure);
         match e.kind {
@@ -471,7 +494,7 @@ impl<'a> Engraver<'a> {
                 let g = glyph(rest_glyph(e.log));
                 sh.left = 0.0;
                 sh.right = g.width() + if e.dots > 0 { 0.5 + 0.5 * e.dots as f64 } else { 0.0 };
-                sh.rest_pos = if multi { if vi % 2 == 0 { 4 } else { -4 } } else { 0 };
+                sh.rest_pos = if multi { if self.upper(si, vi, e.measure) { 4 } else { -4 } } else { 0 };
                 if e.log <= 1 {
                     sh.rest_pos += 2;
                 }
@@ -482,7 +505,7 @@ impl<'a> Engraver<'a> {
             }
             EvKind::MeasureRest => {
                 sh.right = 1.0;
-                sh.rest_pos = 2 + if multi { if vi % 2 == 0 { 4 } else { -4 } } else { 0 };
+                sh.rest_pos = 2 + if multi { if self.upper(si, vi, e.measure) { 4 } else { -4 } } else { 0 };
                 return;
             }
             EvKind::Skip => return,
@@ -521,7 +544,7 @@ impl<'a> Engraver<'a> {
         let min_dx = sh.head_dx.iter().cloned().fold(0.0, f64::min);
         let max_dx = sh.head_dx.iter().cloned().fold(0.0, f64::max);
         // Accidentals: stack in columns from the top down.
-        let asc = self.st.notes.accidental_scale;
+        let asc = self.st.notes.accidental_scale * k;
         sh.acc_dx = vec![None; n];
         let mut columns: Vec<(f64, Vec<i32>)> = vec![]; // (width, positions)
         let mut left = -min_dx;
@@ -574,11 +597,11 @@ impl<'a> Engraver<'a> {
         }
         sh.left = left;
         let head_right = max_dx + w;
-        let dots_w = 0.5 * self.st.notes.dot_scale;
-        sh.dot_x = head_right + self.st.notes.dot_gap;
-        sh.right = head_right + if e.dots > 0 { self.st.notes.dot_gap + dots_w * e.dots as f64 } else { 0.0 };
+        let dots_w = 0.5 * self.st.notes.dot_scale * k;
+        sh.dot_x = head_right + self.st.notes.dot_gap * k;
+        sh.right = head_right + if e.dots > 0 { self.st.notes.dot_gap * k + dots_w * e.dots as f64 } else { 0.0 };
         if dir == Dir::Up && e.log >= 4 && sh.beam.is_none() {
-            sh.right = sh.right.max(w + 1.0); // flag
+            sh.right = sh.right.max(w + 1.0 * k); // flag
             if e.dots > 0 {
                 sh.dot_x = sh.dot_x.max(w + 0.9);
                 sh.right = sh.dot_x + dots_w * e.dots as f64;
@@ -587,7 +610,7 @@ impl<'a> Engraver<'a> {
     }
 
     fn grace_width(&self, e: &Event) -> f64 {
-        let gs = self.st.notes.grace_scale;
+        let gs = self.st.notes.grace_scale * Self::k(e);
         let step = self.head_w(3) * gs + 0.45;
         e.graces.len() as f64 * step + 0.5
     }
@@ -604,8 +627,9 @@ impl<'a> Engraver<'a> {
             }
         }
         for evs in at.values() {
-            let up = evs.iter().find(|&&(vi, ei)| self.shapes[si][vi][ei].stem == Some(Dir::Up) || (self.shapes[si][vi][ei].stem.is_none() && vi % 2 == 0));
-            let down = evs.iter().find(|&&(vi, ei)| self.shapes[si][vi][ei].stem == Some(Dir::Down) || (self.shapes[si][vi][ei].stem.is_none() && vi % 2 == 1));
+            let upper = |vi: usize, ei: usize| self.upper(si, vi, st.voices[vi].events[ei].measure);
+            let up = evs.iter().find(|&&(vi, ei)| self.shapes[si][vi][ei].stem == Some(Dir::Up) || (self.shapes[si][vi][ei].stem.is_none() && upper(vi, ei)));
+            let down = evs.iter().find(|&&(vi, ei)| self.shapes[si][vi][ei].stem == Some(Dir::Down) || (self.shapes[si][vi][ei].stem.is_none() && !upper(vi, ei)));
             let (Some(&(uv, ue)), Some(&(lv, le))) = (up, down) else { continue };
             if uv == lv {
                 continue;
@@ -662,7 +686,7 @@ impl<'a> Engraver<'a> {
                 if !matches!(e.kind, EvKind::Rest | EvKind::MeasureRest) || !self.multi(si, e.measure) || st.lines < 5 {
                     continue;
                 }
-                let upper = vi % 2 == 0;
+                let upper = self.upper(si, vi, e.measure);
                 // Obstacles: other voices' notes in the same column (or bar, for bar rests).
                 let mut hi = i32::MIN;
                 let mut lo = i32::MAX;
@@ -1760,7 +1784,8 @@ impl<'a> Engraver<'a> {
         let st = &self.s.staves[si];
         let ns = &self.st.notes;
         let w = sh.head_w;
-        let hs = self.hs;
+        let k = Self::k(e);
+        let hs = self.hs * k;
         let top_line = staff_half_height(st) as i32 * 2;
         let ledger_t = self.st.staves.ledger_line_thickness;
         // Ledger lines.
@@ -1769,7 +1794,7 @@ impl<'a> Engraver<'a> {
             let lo = e.heads.iter().map(|h| h.pos).min().unwrap_or(0);
             let min_dx = sh.head_dx.iter().cloned().fold(0.0, f64::min);
             let max_dx = sh.head_dx.iter().cloned().fold(0.0, f64::max);
-            let ext = self.st.staves.ledger_line_extension;
+            let ext = self.st.staves.ledger_line_extension * k;
             let mut p = top_line + 2;
             while p <= hi {
                 c.line(x + min_dx - ext, ypos(p), x + max_dx + w + ext, ypos(p), ledger_t);
@@ -1782,8 +1807,8 @@ impl<'a> Engraver<'a> {
             }
         }
         // Heads, accidentals, dots.
-        let asc = ns.accidental_scale;
-        let ds = ns.dot_scale;
+        let asc = ns.accidental_scale * k;
+        let ds = ns.dot_scale * k;
         let mut dot_positions: Vec<i32> = vec![];
         for (i, h) in e.heads.iter().enumerate() {
             let g = head_glyph(e.log, h.head);
@@ -1820,7 +1845,7 @@ impl<'a> Engraver<'a> {
                 let (sx, y0, y1) = self.stem_geometry(x, e, dir);
                 c.line(sx, y0, sx, y1, ns.stem_thickness);
                 if let Some(fg) = flag_glyph(e.log, dir == Dir::Up) {
-                    c.glyph(fg, sx - ns.stem_thickness / 2.0, y1);
+                    c.glyph_scaled(fg, sx - ns.stem_thickness / 2.0, y1, k, k);
                 }
             }
         }
@@ -1832,7 +1857,7 @@ impl<'a> Engraver<'a> {
 
     fn draw_graces(&self, c: &mut Canvas, x: f64, e: &Event, sh: &Shape, top_line: i32) {
         let ns = &self.st.notes;
-        let gs = ns.grace_scale;
+        let gs = ns.grace_scale * Self::k(e);
         let n = e.graces.len();
         let hw = glyph("noteheadBlack").width() * self.hs * gs;
         let step = hw + 0.45;
@@ -1909,12 +1934,13 @@ impl<'a> Engraver<'a> {
     /// Returns (stem x, y at notehead end, y at free end) for an unbeamed stem.
     fn stem_geometry(&self, x: f64, e: &Event, dir: Dir) -> (f64, f64, f64) {
         let t = self.st.notes.stem_thickness;
-        let hs = self.hs;
+        let k = Self::k(e);
+        let hs = self.hs * k;
         let hg = glyph(head_glyph(e.log, e.heads.first().map(|h| h.head).unwrap_or_default()));
         let hi = e.heads.iter().map(|h| h.pos).max().unwrap_or(0);
         let lo = e.heads.iter().map(|h| h.pos).min().unwrap_or(0);
-        let len = self.st.notes.stem_length;
-        let extra = match e.log {
+        let len = self.st.notes.stem_length * k;
+        let extra = k * match e.log {
             6 => 0.5,
             7 => 1.0,
             l if l >= 8 => 1.5,
@@ -1951,7 +1977,7 @@ impl<'a> Engraver<'a> {
         }
         let st = &self.s.staves[si];
         let a_st = &self.st.articulations;
-        let sc = a_st.scale;
+        let sc = a_st.scale * Self::k(e);
         let half = staff_half_height(st);
         let hi = e.heads.iter().map(|h| h.pos).max().unwrap_or(sh.rest_pos);
         let lo = e.heads.iter().map(|h| h.pos).min().unwrap_or(sh.rest_pos);
@@ -2051,6 +2077,7 @@ impl<'a> Engraver<'a> {
                 pts.push((i, sx, y0, far));
             }
             let levels = evs.iter().map(|&i| v.events[i].log.saturating_sub(3)).max().unwrap_or(1);
+            let k = Self::k(&v.events[evs[0]]);
             let (xa, xb) = (pts[0].1, pts.last().unwrap().1);
             let (fa, fb) = (pts[0].3, pts.last().unwrap().3);
             let mut slope_total = ((fb - fa) * 0.5).clamp(-bs.max_slope, bs.max_slope);
@@ -2060,7 +2087,7 @@ impl<'a> Engraver<'a> {
                 slope_total = 0.0;
             }
             let slope = if xb > xa { slope_total / (xb - xa) } else { 0.0 };
-            let min_len = bs.min_stem.max(self.st.notes.stem_length - 0.25) + (bs.thickness + bs.spacing) * (levels as f64 - 1.0);
+            let min_len = k * (bs.min_stem.max(self.st.notes.stem_length - 0.25) + (bs.thickness + bs.spacing) * (levels as f64 - 1.0));
             let mut b = if up { f64::INFINITY } else { f64::NEG_INFINITY };
             for p in &pts {
                 let need = if up { p.3 - min_len } else { p.3 + min_len };
@@ -2093,8 +2120,9 @@ impl<'a> Engraver<'a> {
         let stem_t = self.st.notes.stem_thickness;
         for line in lines.iter().flatten() {
             let (bl, stems) = line;
-            let th = bs.thickness;
-            let gap = th + bs.spacing;
+            let kz = stems.first().map_or(1.0, |s| Self::k(&v.events[s.0]));
+            let th = bs.thickness * kz;
+            let gap = th + bs.spacing * kz;
             let dir_in = if bl.up { 1.0 } else { -1.0 };
             for &(_, sx, y0) in stems {
                 c.line(sx, y0, sx, bl.y(sx), stem_t);
@@ -2117,7 +2145,7 @@ impl<'a> Engraver<'a> {
                     let (x1, x2) = if start == end {
                         // Partial beam (hook).
                         let px = stems[start].1;
-                        let hook = 1.1;
+                        let hook = 1.1 * kz;
                         let left = if start == evs.len() - 1 {
                             true
                         } else if start == 0 {
@@ -2379,6 +2407,7 @@ impl<'a> Engraver<'a> {
                 }
                 let x = self.ex(plan, si, vi, ei);
                 let w = self.shapes[si][vi][ei].head_w;
+                let dsc = dsc * Self::k(e);
                 let total: f64 = e.dynamics.iter().map(|d| dynamic_width(d) * dsc + 0.4).sum::<f64>() - 0.4;
                 let mut dx = (x + w / 2.0 - total / 2.0).max(dyn_right + 0.5);
                 dyn_right = dx + total;
