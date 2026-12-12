@@ -335,7 +335,7 @@ mod tests {
 
     #[test]
     fn renders_blocks_and_placeholders() {
-        let md = "# T\n\n```rastrum\npart flute { c4 d e f }\n```\n\n{{#rastrum style-reference beams}}\n\n```toml\n```rastrum\n```\n";
+        let md = "# T\n\n```rastrum\npart <flute> { c4 d e f }\n```\n\n{{#rastrum style-reference beams}}\n\n```toml\n```rastrum\n```\n";
         let out = process(md).unwrap();
         assert!(out.contains("<div class=\"rastrum-output\"><svg"));
         assert!(out.contains("`beams.thickness`"));
@@ -350,7 +350,7 @@ mod tests {
 
     #[test]
     fn virtual_files_can_be_included() {
-        let md = "```rastrum,file=horn.ras\nc4 d e f\n```\n\n```rastrum\npart horn { include \"horn.ras\" }\n```\n";
+        let md = "```rastrum,file=horn.ras\nc4 d e f\n```\n\n```rastrum\npart <horn> { include \"horn.ras\" }\n```\n";
         let out = process(md).unwrap();
         assert!(out.contains("rastrum-file"));
         assert!(out.contains("<svg"));
@@ -358,7 +358,7 @@ mod tests {
 
     #[test]
     fn failing_examples_must_fail() {
-        assert!(process("```rastrum,fail\npart flute { c4 #bogus }\n```\n").unwrap().contains("rastrum-diagnostics"));
-        assert!(process("```rastrum\npart flute { c4 #bogus }\n```\n").is_err());
+        assert!(process("```rastrum,fail\npart <flute> { c4 #bogus }\n```\n").unwrap().contains("rastrum-diagnostics"));
+        assert!(process("```rastrum\npart <flute> { c4 #bogus }\n```\n").is_err());
     }
 }

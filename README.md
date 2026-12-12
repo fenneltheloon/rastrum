@@ -11,7 +11,7 @@ composer "Christian Petzold"
 #time(3/4)
 #tempo(4=112, parens: true)[Allegretto]
 
-part piano {
+part <piano> {
   staff { d4#p g,8( a b c) | d4 g,* g* | e'4( c8 d e f#) | g4 g,* g* | }
   staff { <g, b d>2 a4 | b2. | c2. | b2. | }
 }
@@ -111,17 +111,17 @@ include "parts/horn.ras"     // multi-file projects (also inside parts, lyrics, 
 global { s1*8 #key(a, major) } // score-wide changes; `#time`/`#key` inside a part are local to it
 style { beams.thickness: 0.6; page.size: letter }   // any engraving setting
 
-part violin "Violin I" "Vln. I" { … }      // instrument id, optional full and short names
-part piano {
+part <violin> "Violin I" "Vln. I" { … }      // instrument id, optional full and short names
+part <piano> {
   staff { voice { … } voice { … } }        // two voices: stems up / down
   staff { #clef(bass) … }
 }
-part soprano {
+part <soprano> {
   c4 d e f |
   lyrics { Glo- ri- a _ in ex- cel- sis }  // `-` hyphenates, `_` skips a note (melisma)
   lyrics { second verse … }
 }
-part drums {
+part <drums> {
   voice { hh8 hh <hh sn> hh hh hh <hh sn> hh }
   voice { bd4 r8 bd bd4 r }
 }

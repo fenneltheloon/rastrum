@@ -31,6 +31,11 @@ pub struct StyleEntry {
 
 #[derive(Clone, Debug)]
 pub struct PartDef {
+    /// The part's label, `<violin1>`: unique in the project. Cues and output
+    /// settings refer to the part by it.
+    pub handle: String,
+    pub handle_span: Span,
+    /// The instrument id: the handle without its trailing number.
     pub instrument: String,
     pub name: Option<String>,
     pub short_name: Option<String>,

@@ -6,7 +6,7 @@
 //   #score(```rastrum
 //     #key(g, major)
 //     #time(3/4)
-//     part violin { d4 g,8 a b c | d4 g, g | }
+//     part <violin> { d4 g,8 a b c | d4 g, g | }
 //   ```)
 //
 // The engraver runs as a WebAssembly plugin and returns one SVG per system.

@@ -11,13 +11,13 @@ after the note (after any duration):
 | `^` | `#marcato` | marcato |
 
 ```rastrum
-part violin { c4* d_ e> f^ | g8*> a* b_ c* d2^ }
+part <violin> { c4* d_ e> f^ | g8*> a* b_ c* d2^ }
 ```
 
 Other marks are commands:
 
 ```rastrum
-part violin { c4#staccatissimo d#fermata e#trill f#turn | g#mordent a#prall b#upbow c#downbow | d#harmonic e#open f#stopped g#snap | a2#breath b#caesura }
+part <violin> { c4#staccatissimo d#fermata e#trill f#turn | g#mordent a#prall b#upbow c#downbow | d#harmonic e#open f#stopped g#snap | a2#breath b#caesura }
 ```
 
 Articulations go on the notehead side, away from the stem. Fermatas, ornaments
@@ -26,7 +26,7 @@ the `articulations` style group:
 
 ```rastrum
 style { articulations.scale: 1.5 }
-part violin { c4* d> e^ f#fermata }
+part <violin> { c4* d> e^ f#fermata }
 ```
 
 See the [command reference](../reference/commands.md#articulations) for the full list.

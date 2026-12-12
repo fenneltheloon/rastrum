@@ -13,17 +13,17 @@ Eighth notes and shorter are beamed automatically by beat:
 
 ```rastrum
 #time(4/4)
-part flute { c8 d e f g a b c | c16 b a g f e d c c8 d e f }
+part <flute> { c8 d e f g a b c | c16 b a g f e d c c8 d e f }
 ```
 
 ```rastrum
 #time(6/8)
-part flute { c8 d e f g a | b4 c8 d4. }
+part <flute> { c8 d e f g a | b4 c8 d4. }
 ```
 
 ```rastrum
 #time(2+2+3/8)
-part flute { c8 d e f g a b | c b a g f e d }
+part <flute> { c8 d e f g a b | c b a g f e d }
 ```
 
 Rests end a beam unless `beams.beam-over-rests` is on. Each tuplet gets its own
@@ -36,7 +36,7 @@ groups. `[` goes after the first note and `]` after the last:
 
 ```rastrum
 #time(4/4)
-part flute { c8[ d e f] g[ a b c] | c8[ d e] f g4 a }
+part <flute> { c8[ d e f] g[ a b c] | c8[ d e] f g4 a }
 ```
 
 ## Breaking and switching off beams
@@ -46,7 +46,7 @@ automatic beaming off for a voice, so only `[ ]` beams are drawn (common in
 vocal music). `#autobeam(on)` switches it back on.
 
 ```rastrum
-part flute { c8 d#nobeam e f g a b c | #autobeam(off) c8 d e f [g a b c] }
+part <flute> { c8 d#nobeam e f g a b c | #autobeam(off) c8 d e f [g a b c] }
 ```
 
 ## Custom beat groups
@@ -56,7 +56,7 @@ signature's denominator. `#beamgroups(default)` restores the meter's grouping.
 
 ```rastrum
 #time(8/8)
-part flute { #beamgroups(3+3+2) c8 d e f g a b c | #beamgroups(default) c d e f g a b c }
+part <flute> { #beamgroups(3+3+2) c8 d e f g a b c | #beamgroups(default) c d e f g a b c }
 ```
 
 ## Style settings

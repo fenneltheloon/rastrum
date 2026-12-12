@@ -10,9 +10,10 @@
       "captures": { "1": { "name": "keyword.other.header.rastrum" } }
     },
     {
-      "match": "\\b(part)\\s+([a-z][a-z0-9-]*)",
-      "captures": { "1": { "name": "keyword.control.rastrum" }, "2": { "name": "entity.name.type.instrument.rastrum" } }
+      "match": "\\b(part)\\s+(<)([a-z][a-z0-9-]*)(>)",
+      "captures": { "1": { "name": "keyword.control.rastrum" }, "2": { "name": "punctuation.definition.label.rastrum" }, "3": { "name": "entity.name.type.instrument.rastrum" }, "4": { "name": "punctuation.definition.label.rastrum" } }
     },
+    { "name": "keyword.control.output.rastrum", "match": "^\\s*(score|parts)\\b(?=\\s*[({])" },
     {
       "match": "\\b(let)\\s+([A-Za-z][A-Za-z0-9_-]*)",
       "captures": { "1": { "name": "keyword.control.rastrum" }, "2": { "name": "variable.other.rastrum" } }

@@ -8,7 +8,7 @@
 //!
 //! let motif = { d8 e f# }
 //!
-//! part violin {
+//! part <violin> {
 //!   d'4 g,8 a b c | #motif g4 |
 //! }
 //! include "parts/cello.ras"
@@ -387,6 +387,8 @@ impl<'l> Parser<'l> {
         let items = self.music_seq(End::TopLevel);
         let span = self.sp(start);
         doc.parts.push(PartDef {
+            handle: "voice".into(),
+            handle_span: span,
             instrument: "voice".into(),
             name: Some(String::new()),
             short_name: None,
@@ -538,11 +540,27 @@ impl<'l> Parser<'l> {
     // ── parts and staves ───────────────────────────────────────────────
     fn part(&mut self, start: usize) -> Option<PartDef> {
         self.skip_ws();
-        let instrument = self.ident();
-        if instrument.is_empty() {
-            self.error(start, "expected an instrument after `part`, e.g. `part violin { … }`");
+        let hs = self.pos;
+        let handle = if self.eat('<') {
+            let h = self.ident();
+            if !self.eat('>') {
+                self.error(hs, "expected `>` to close the part's label, e.g. `part <violin1> { … }`");
+            }
+            h
+        } else {
+            // The old `part violin { … }`: point to the new spelling, then carry on.
+            let h = self.ident();
+            if !h.is_empty() {
+                self.error(hs, format!("label the part with its instrument in angle brackets: `part <{h}>`"));
+            }
+            h
+        };
+        let handle_span = self.sp(hs);
+        if handle.is_empty() {
+            self.error(start, "expected a label after `part`, e.g. `part <violin> { … }` or `part <violin1> \"Violin I\" { … }`");
             return None;
         }
+        let instrument = instruments::instrument_of_handle(&handle).to_string();
         let inst = instruments::lookup(&instrument);
         if inst.is_none() {
             let span = self.sp(start);
@@ -574,7 +592,7 @@ impl<'l> Parser<'l> {
             }
         }
         self.drum_lines = None;
-        Some(PartDef { instrument, name, short_name, staves, span: self.sp(start) })
+        Some(PartDef { handle, handle_span, instrument, name, short_name, staves, span: self.sp(start) })
     }
 
     fn part_body(&mut self, body: &mut PartBody, start: usize, end: End) {
@@ -1825,7 +1843,7 @@ mod tests {
 
     #[test]
     fn basic_notes() {
-        let items = notes("part violin { c4 d8. eb16 f#2 bb, a'' }");
+        let items = notes("part <violin> { c4 d8. eb16 f#2 bb, a'' }");
         assert_eq!(items.len(), 6);
         match &items[2] {
             Item::Note { pitch, dur, .. } => {
@@ -1843,7 +1861,7 @@ mod tests {
 
     #[test]
     fn articulations_and_double_accidentals() {
-        let items = notes("part flute { cx4*> dbb8_^ }");
+        let items = notes("part <flute> { cx4*> dbb8_^ }");
         match &items[0] {
             Item::Note { pitch, arts, .. } => {
                 assert_eq!(pitch.alter, 2);
@@ -1867,12 +1885,12 @@ mod tests {
             #key(d, major)
             #time(3/4)
             let motif = { d8 e f# }
-            part piano "Piano" {
+            part <piano> "Piano" {
               staff { #motif <d f# a>4 | }
               staff { d,2. | }
             }
-            part soprano { a4( b) c | lyrics { Glo- ri- a } }
-            part drums { hh8 hh sn4 bd }
+            part <soprano> { a4( b) c | lyrics { Glo- ri- a } }
+            part <drums> { hh8 hh sn4 bd }
         "#;
         let (doc, diags, _) = parse(src);
         assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
@@ -1890,13 +1908,13 @@ mod tests {
 
     #[test]
     fn backslash_variable_is_an_error_with_hint() {
-        let (_, diags, _) = parse("let m = { c4 }\npart violin { \\m }");
+        let (_, diags, _) = parse("let m = { c4 }\npart <violin> { \\m }");
         assert!(diags.iter().any(|d| d.is_error() && d.message.contains("#m")), "{diags:?}");
     }
 
     #[test]
     fn tempo_parentheses() {
-        let (doc, _, _) = parse("#tempo(4=112, parens: true)[Allegretto]\n#tempo(4=120)[Allegro]\npart flute { c1 }");
+        let (doc, _, _) = parse("#tempo(4=112, parens: true)[Allegretto]\n#tempo(4=120)[Allegro]\npart <flute> { c1 }");
         let t: Vec<bool> = doc
             .globals
             .iter()
@@ -1910,7 +1928,7 @@ mod tests {
 
     #[test]
     fn style_blocks() {
-        let src = "style {\n beams.thickness: 0.6\n bar-numbers { show: interval; interval: 4 }\n page.size: 210mm x 297mm\n condense.groups: [[\"Horn 1\", \"Horn 3\"]]\n}\npart flute { c1 }";
+        let src = "style {\n beams.thickness: 0.6\n bar-numbers { show: interval; interval: 4 }\n page.size: 210mm x 297mm\n condense.groups: [[\"Horn 1\", \"Horn 3\"]]\n}\npart <flute> { c1 }";
         let (doc, diags, _) = parse(src);
         assert!(diags.is_empty(), "{diags:?}");
         let keys: Vec<&str> = doc.style.iter().map(|e| e.key.as_str()).collect();
@@ -1922,13 +1940,13 @@ mod tests {
     #[test]
     fn includes_in_every_context() {
         let files: HashMap<&str, &str> = HashMap::from([
-            ("parts/horn.ras", "part horn { include \"horn-music.ras\" }"),
+            ("parts/horn.ras", "part <horn> { include \"horn-music.ras\" }"),
             ("parts/horn-music.ras", "c4 d e f | g1"),
             ("lyrics/v1.txt", "Glo- ri- a"),
             ("house.style", "beams.thickness: 0.6"),
         ]);
         let loader = |p: &str| files.get(p).map(|s| s.to_string()).ok_or_else(|| "not found".to_string());
-        let src = "style { include \"house.style\" }\ninclude \"parts/horn.ras\"\npart soprano { c4 d e | lyrics include \"lyrics/v1.txt\" }";
+        let src = "style { include \"house.style\" }\ninclude \"parts/horn.ras\"\npart <soprano> { c4 d e | lyrics include \"lyrics/v1.txt\" }";
         let (doc, diags, sources) = parse_project(src, &loader);
         assert!(diags.is_empty(), "{diags:?}");
         assert_eq!(doc.style.len(), 1);
@@ -1940,18 +1958,18 @@ mod tests {
 
     #[test]
     fn include_errors_name_the_file() {
-        let files: HashMap<&str, &str> = HashMap::from([("a.ras", "part flute { c4 #bogus }")]);
+        let files: HashMap<&str, &str> = HashMap::from([("a.ras", "part <flute> { c4 #bogus }")]);
         let loader = |p: &str| files.get(p).map(|s| s.to_string()).ok_or_else(|| "not found".to_string());
         let (_, diags, _) = parse_project("include \"a.ras\"\ninclude \"missing.ras\"", &loader);
         assert_eq!(diags.len(), 2, "{diags:?}");
         assert_eq!(diags[0].file, "a.ras");
-        assert_eq!((diags[0].line, diags[0].column), (1, 17));
+        assert_eq!((diags[0].line, diags[0].column), (1, 19));
         assert!(diags[1].message.contains("missing.ras"));
     }
 
     #[test]
     fn skip_multiplier_and_beam_commands() {
-        let items = notes("part flute { s1*8 c8 d#nobeam #autobeam(off) #beamgroups(3+3+2) }");
+        let items = notes("part <flute> { s1*8 c8 d#nobeam #autobeam(off) #beamgroups(3+3+2) }");
         assert!(matches!(items[0], Item::Skip { count: 8, .. }));
         assert!(items.iter().any(|i| matches!(i, Item::Cmd { cmd: Command::BeamGroups(g), .. } if g == &vec![3, 3, 2])));
     }

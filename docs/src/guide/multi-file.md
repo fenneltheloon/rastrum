@@ -10,7 +10,7 @@ include other files.
 | Where | Example | The file contains |
 |---|---|---|
 | top level | `include "parts/flute.ras"` | parts, header fields, variables |
-| part body | `part horn { include "horn.ras" }` | music, staves, lyrics |
+| part body | `part <horn> { include "horn.ras" }` | music, staves, lyrics |
 | music | `c4 d include "motif.ras" e f` | music |
 | lyrics | `lyrics include "verse1.txt"` | syllables |
 | style block | `style { include "house.style" }` | style settings |
@@ -34,7 +34,7 @@ slurs.max-height: 2.4
 ```
 
 ```rastrum,file=parts/soprano.ras
-part soprano {
+part <soprano> {
   d4#mp g a | b2 a4 | g4( a) b | a2. |
   lyrics include "../lyrics/verse1.txt"
 }

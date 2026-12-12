@@ -7,11 +7,11 @@ come an optional full name and an optional short name, which are used on later
 systems:
 
 ```rastrum
-part violin "Violin I" "Vln. I" { c4 d e f | g1 }
-part violin "Violin II" "Vln. II" { a,4 b c d | e1 }
+part <violin1> "Violin I" "Vln. I" { c4 d e f | g1 }
+part <violin2> "Violin II" "Vln. II" { a,4 b c d | e1 }
 ```
 
-An empty name, `part voice "" { … }`, hides the name entirely: useful for lead
+An empty name, `part <voice> "" { … }`, hides the name entirely: useful for lead
 sheets. Names follow the `names` style group: full then short (the default),
 always full, always short, or none.
 
@@ -21,7 +21,7 @@ An instrument with more than one staff, such as piano, harp or organ, has one
 `staff { … }` block per staff. They are joined by a brace:
 
 ```rastrum
-part piano {
+part <piano> {
   staff { c4 d e f | g1 }
   staff { c2 g | c1 }
 }
@@ -35,7 +35,7 @@ Rests are moved out of the way, and notes that would collide are offset
 horizontally:
 
 ```rastrum
-part piano {
+part <piano> {
   staff {
     voice { e2 f4 g | a2 g | c1 }
     voice { c2 d4 b | c4 e d b | c1 }
@@ -65,8 +65,8 @@ settings:
 
 ```rastrum
 style { barlines.connect: all; brackets.by-family: false }
-part flute  { c4 d e f }
-part oboe   { c4 d e f }
-part violin { c4 d e f }
-part cello  { c4 d e f }
+part <flute>  { c4 d e f }
+part <oboe>   { c4 d e f }
+part <violin> { c4 d e f }
+part <cello>  { c4 d e f }
 ```

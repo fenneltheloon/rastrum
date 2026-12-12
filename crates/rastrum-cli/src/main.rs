@@ -476,18 +476,24 @@ fn new_score(args: &Args) -> Result<(), String> {
     let insts = if args.instruments.is_empty() { vec!["piano".to_string()] } else { args.instruments.clone() };
     let title = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Untitled").replace(['-', '_'], " ");
     let mut s = format!("title \"{title}\"\ncomposer \"\"\n#key(c, major)\n#time(4/4)\n#tempo[Moderato]\n\n");
+    let mut seen: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
     for id in &insts {
         let inst = rastrum_core::instruments::lookup(id).ok_or_else(|| format!("unknown instrument `{id}` (see `rastrum instruments`)"))?;
+        // Labels are unique: number instruments that appear more than once.
+        let total = insts.iter().filter(|i| rastrum_core::instruments::lookup(i).map(|x| x.id) == Some(inst.id)).count();
+        let n = seen.entry(inst.id).or_default();
+        *n += 1;
+        let label = if total > 1 { format!("{}{}", inst.id, n) } else { inst.id.to_string() };
         if inst.clefs.len() > 1 {
-            s.push_str(&format!("part {} {{\n", inst.id));
+            s.push_str(&format!("part <{label}> {{\n"));
             for _ in inst.clefs {
                 s.push_str("  staff { c4 d e f | g1 |. }\n");
             }
             s.push_str("}\n\n");
         } else if inst.percussion {
-            s.push_str(&format!("part {} {{\n  {}\n}}\n\n", inst.id, if inst.staff_lines >= 5 { "hh8 hh <hh sn> hh hh hh <hh sn> hh | <cr bd>1 |." } else { "x4 x x x | x1 |." }));
+            s.push_str(&format!("part <{label}> {{\n  {}\n}}\n\n", if inst.staff_lines >= 5 { "hh8 hh <hh sn> hh hh hh <hh sn> hh | <cr bd>1 |." } else { "x4 x x x | x1 |." }));
         } else {
-            s.push_str(&format!("part {} {{\n  c4 d e f | g1 |.\n}}\n\n", inst.id));
+            s.push_str(&format!("part <{label}> {{\n  c4 d e f | g1 |.\n}}\n\n"));
         }
     }
     std::fs::write(&path, s).map_err(|e| e.to_string())?;

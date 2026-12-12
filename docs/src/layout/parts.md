@@ -26,7 +26,7 @@ In Typst, engrave a single part with `parts: ("Flute 1",)`, or with
 ```rastrum
 style { rests.multi-rests: on }
 #time(4/4)
-part trumpet { c4 d e f | R*12 | g1 }
+part <trumpet> { c4 d e f | R*12 | g1 }
 ```
 
 `rests.multi-rests` is `auto` by default. Auto turns multi-bar rests on for

@@ -6,7 +6,7 @@
 barlines and system breaks are handled for you:
 
 ```rastrum
-part flute { c2 d~ | d4 e f2~ | f1 }
+part <flute> { c2 d~ | d4 e f2~ | f1 }
 ```
 
 Rastrum splits notes that cross a barline into tied notes. You can write a
@@ -15,7 +15,7 @@ half note on beat 4, and it will be engraved as two tied quarters.
 A `~` after a chord ties every note that continues in the next chord:
 
 ```rastrum
-part piano { <c e g>2~ <c e g>4 <d f a> | <c e g>2~ <c f a> }
+part <piano> { <c e g>2~ <c e g>4 <d f a> | <c e g>2~ <c f a> }
 ```
 
 ## Slurs
@@ -23,7 +23,7 @@ part piano { <c e g>2~ <c e g>4 <d f a> | <c e g>2~ <c f a> }
 Put `(` after the first note and `)` after the last:
 
 ```rastrum
-part violin { c4( d e f) | g( f e d) | c1 }
+part <violin> { c4( d e f) | g( f e d) | c1 }
 ```
 
 You may also write the `(` before the first note, as in `(c d e f)`.
@@ -33,7 +33,7 @@ the end of the stem when the stem points toward the slur. Over beamed notes the
 slur clears the beam. Slurs arch higher to pass over notes in between.
 
 ```rastrum
-part violin { c8( d e f g a b c) | c( b a g f e d c) }
+part <violin> { c8( d e f g a b c) | c( b a g f e d c) }
 ```
 
 ## Nested and overlapping slurs
@@ -41,13 +41,13 @@ part violin { c8( d e f g a b c) | c( b a g f e d c) }
 Slurs nest, which gives a phrase mark over shorter slurs:
 
 ```rastrum
-part violin { c4( d( e) f | g( a) b c) }
+part <violin> { c4( d( e) f | g( a) b c) }
 ```
 
 Name slurs with `@name` to let them overlap in any way:
 
 ```rastrum
-part violin { (@phrase c4 (d e) f | g a b c )@phrase | (@a e4 (@b f g )@a a )@b }
+part <violin> { (@phrase c4 (d e) f | g a b c )@phrase | (@a e4 (@b f g )@a a )@b }
 ```
 
 ## Style settings
@@ -59,5 +59,5 @@ See the [reference](../reference/style.md).
 
 ```rastrum
 style { slurs { midpoint-thickness: 0.3; height-ratio: 0.2 } }
-part violin { c4( d e f) | g( f e d) }
+part <violin> { c4( d e f) | g( f e d) }
 ```

@@ -364,6 +364,13 @@ pub static INSTRUMENTS: &[Instrument] = &[
     inst("contrabass-clarinet", &[], "Contrabass Clarinet", "Cb. Cl.", Woodwind, "orchestral", &[Treble], Interval::new(-15, -26), (22, 65)),
 ];
 
+/// The instrument id in a part label: the label without its trailing number
+/// (`violin1` → `violin`, `alto-sax2` → `alto-sax`). No built-in id ends in a digit.
+pub fn instrument_of_handle(handle: &str) -> &str {
+    let t = handle.trim_end_matches(|c: char| c.is_ascii_digit());
+    if t.is_empty() { handle } else { t }
+}
+
 pub fn lookup(id: &str) -> Option<&'static Instrument> {
     let id = id.to_ascii_lowercase().replace('_', "-");
     INSTRUMENTS
@@ -435,6 +442,19 @@ pub fn lookup_drum(name: &str, lines: u8) -> Option<&'static DrumNote> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn no_id_ends_in_a_digit() {
+        // Part labels drop a trailing number to find the instrument.
+        for i in INSTRUMENTS {
+            for n in std::iter::once(&i.id).chain(i.aliases.iter()) {
+                assert!(!n.ends_with(|c: char| c.is_ascii_digit()), "{n}");
+            }
+        }
+        assert_eq!(instrument_of_handle("violin2"), "violin");
+        assert_eq!(instrument_of_handle("alto-sax12"), "alto-sax");
+        assert_eq!(instrument_of_handle("horn"), "horn");
+    }
+
     #[test]
     fn lookups() {
         assert_eq!(lookup("Clarinet").unwrap().id, "clarinet");

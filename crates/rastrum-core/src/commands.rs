@@ -364,7 +364,7 @@ mod tests {
     fn every_example_parses() {
         for c in COMMANDS {
             assert!(!c.example.is_empty(), "#{} has no example", c.name());
-            let src = if c.scope == Scope::TopLevel { format!("{}\npart flute {{ c1 }}", c.example) } else { format!("part flute {{ {} }}", c.example) };
+            let src = if c.scope == Scope::TopLevel { format!("{}\npart <flute> {{ c1 }}", c.example) } else { format!("part <flute> {{ {} }}", c.example) };
             let (_, diags, _) = crate::parser::parse(&src);
             let errors: Vec<_> = diags.iter().filter(|d| d.is_error()).map(|d| &d.message).collect();
             assert!(errors.is_empty(), "example of #{} fails: {src}\n{errors:?}", c.name());
@@ -399,7 +399,7 @@ mod tests {
                 Body::Music => src.push_str("[c8 d e]"),
                 Body::None => {}
             }
-            let full = if c.scope == Scope::TopLevel { format!("{src}\npart flute {{ c1 }}") } else { format!("part flute {{ c4{src} d }}") };
+            let full = if c.scope == Scope::TopLevel { format!("{src}\npart <flute> {{ c1 }}") } else { format!("part <flute> {{ c4{src} d }}") };
             let (_, diags, _) = crate::parser::parse(&full);
             let errors: Vec<_> = diags.iter().filter(|d| d.is_error()).map(|d| &d.message).collect();
             assert!(errors.is_empty(), "#{n}: {full}\n{errors:?}");

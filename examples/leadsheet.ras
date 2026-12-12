@@ -6,7 +6,7 @@ composer "Rastrum example"
 #time(4/4)
 #tempo(4=132)[Medium Swing]
 
-part voice "" {
+part <voice> "" {
   |: "F7" c8 a f ab~ ab2 | "Bb7" bb8 ab f d f2 | "F7" c'8 a f ab~ ab2 | "F7" r4 a8 c eb d c a |
   "Bb7" bb4 d f8 ab~ ab4 | "Bb7" f4. d8 bb4 r | "F7" a8 c f a~ a2 | "D7" f#4 d c a |
   "Gm7" bb4 d8 f~ f2 | "C7" e4 g bb a8 g | "F7" f2 "D7" f#2 | "Gm7" g4 bb "C7" c bb :|

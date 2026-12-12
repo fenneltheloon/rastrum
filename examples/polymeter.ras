@@ -7,6 +7,6 @@ composer "Rastrum example"
 #key(c, major)
 #tempo[Allegro]
 
-part flute { #time(3/4) g'4 a b | c2 g4 | e4 f g | c,2. | g'4 a b | c2 g4 | e4 f g | c,2. |. }
-part clarinet { #time(6/8) e'8 d c e d c | g'4. e | c8 d e f e d | c4. g | e'8 d c e d c | g'4. e | c8 d e f e d | c2. |. }
-part cello { #time(4/4) c4 g c g | a e a e | f c f c | g' d g d | c g' c, g' | c1 |. }
+part <flute> { #time(3/4) g'4 a b | c2 g4 | e4 f g | c,2. | g'4 a b | c2 g4 | e4 f g | c,2. |. }
+part <clarinet> { #time(6/8) e'8 d c e d c | g'4. e | c8 d e f e d | c4. g | e'8 d c e d c | g'4. e | c8 d e f e d | c2. |. }
+part <cello> { #time(4/4) c4 g c g | a e a e | f c f c | g' d g d | c g' c, g' | c1 |. }
