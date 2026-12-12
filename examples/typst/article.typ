@@ -14,7 +14,7 @@ engraved inline from a raw block:
 
 ```rastrum
 #time(4/4)
-part flute { d4 e f g | a b c d | (d c b a) | g f e d |. }
+part <flute> { d4 e f g | a b c d | (d c b a) | g f e d |. }
 ```
 
 Score text is set by Typst in Noto Serif by default; pass `font:` (or the
@@ -23,12 +23,12 @@ Score text is set by Typst in Noto Serif by default; pass `font:` (or the
 #score(staff-space: 1.5mm, font: "Libertinus Serif", ```rastrum
 #key(d, dorian)
 #time(3/4)
-part soprano {
+part <soprano> {
   d4 e f | g2 a4 | b2. |.
   lyrics { Ky- ri- e | e- lei- | son. }
 }
 ```)
 
-#let data = engrave("part violin { c4 d e f | g1 }", width: 60.0)
+#let data = engrave("part <violin> { c4 d e f | g1 }", width: 60.0)
 The engraver can also be queried directly: that phrase needs
 #data.systems.len() system and spans measures #data.systems.first().measures.at(0)–#data.systems.first().measures.at(1).

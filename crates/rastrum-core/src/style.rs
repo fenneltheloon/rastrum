@@ -298,6 +298,39 @@ style_group!(CondenseStyle, "condense", "Condensing", "Condensed scores: several
     hide_empty_staves: bool = true; "Hide staves that are empty in a system (first system excepted, unless `staves.hide-empty-first-system`)."
 });
 
+style_group!(CueStyle, "cues", "Cues", "Cue notes in part scores (`#cue(part: oboe)[R*2]`): what they include, how big they are and how they are transposed. Any setting can also be given to one cue as a named argument (`#cue(part: oboe, slurs: false)`)." {
+    articulations: bool = true; "Include articulations: staccato, tenuto, accents, marcato, breath marks and caesuras."
+    ornaments: bool = true; "Include trills, turns and mordents."
+    techniques: bool = true; "Include playing techniques that change the sound: harmonics, open and stopped notes, snap pizzicato, and technique words such as *pizz.*, *arco* or *con sord.* even when `text` is off. Bowings are always left out: they only matter to the cued player."
+    fermatas: bool = false; "Include fermatas."
+    dynamics: bool = false; "Include dynamics and hairpins."
+    slurs: bool = true; "Include slurs and phrase marks. Ties are always kept."
+    beams: bool = true; "Keep the cued part's manual beams; `false` beams the cue by the meter."
+    tuplets: bool = true; "Include tuplet brackets and numbers."
+    text: bool = false; "Include text above and below notes (`#text[…]`)."
+    lyrics: bool = true; "Include the lyrics of a sung part."
+    chord_symbols: bool = false; "Include chord symbols."
+    grace_notes: bool = true; "Include grace notes."
+    lines: bool = false; "Include horizontal lines, such as pedal lines."
+    label: String = s("short"); "The name on the cue: `short` (the cued part's short name), `full`, `none`, or any other text."
+    label_placement: String = s("stem"); "`stem`: the label goes on the side of the cue's stems, above a cue with stems up and below one with stems down. `above`: always above the staff."
+    label_pitch: bool = false; "Keep the instrument's pitch in the label (`B♭ Cl.`, `Horn in F`, or `F Hn.` for a short name without one). Off, the label names the instrument only (`Cl.`, `Hn.`)."
+    label_octave: bool = true; "Add `8va` or `8vb` to the label when the cue is drawn an octave away from where it sounds, as a piccolo or contrabassoon cue is."
+    label_staff_gap: f64 = 1.0; "Minimum distance from the cue label to the outermost staff line, in staff spaces."
+    label_gap: f64 = 0.5; "Minimum distance from the cue label to the cue's notes, stems and other items, in staff spaces."
+    end_label: String = s(""); "Text put on the showing part's first note after the cue, such as `Play`. Empty: none."
+    size: f64 = 0.75; "Size of cue notes relative to normal notes."
+    in_score: bool = false; "Also draw cues in the full score. Normally they appear in part scores only."
+    transpose: String = s("auto"); "Pitch of the cue. `auto`: in the transposition of the part showing the cue, except that an instrument that transposes by octaves only (piccolo, double bass) appears as its own part writes it. `host`: always the showing part's transposition. `concert`: sounding pitch. `written`: as the cued part writes it. An interval such as `-P8` or `M2`: concert pitch moved by that interval."
+    clef: String = s("source"); "`source`: the cue is drawn in the cued part's clef, with a clef change before and after it. `host`: in the clef of the part showing it, moved by octaves to stay near the staff."
+    clef_position: String = s("before"); "Where the clef change goes when a cue starts at a barline: `before` the barline, as is usual, or `after` it, to show that the clef belongs to the cue."
+});
+
+/// True if `v` is a valid `cues.transpose` value.
+pub fn cue_transpose_valid(v: &str) -> bool {
+    matches!(v, "auto" | "host" | "concert" | "written") || crate::pitch::Interval::parse(v).is_some()
+}
+
 /// The complete style.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
@@ -326,6 +359,7 @@ pub struct Style {
     pub lyrics: LyricStyle,
     pub polymeter: PolymeterStyle,
     pub condense: CondenseStyle,
+    pub cues: CueStyle,
 }
 
 impl Style {
@@ -356,6 +390,7 @@ impl Style {
             LyricStyle::group_doc(),
             PolymeterStyle::group_doc(),
             CondenseStyle::group_doc(),
+            CueStyle::group_doc(),
         ]
     }
 

@@ -6,7 +6,9 @@
 //!   commas: `hide-source`, `no-render`, `fail` (the example is meant to
 //!   produce errors; they are shown instead of music), `width=120mm` (line
 //!   width, default 150mm), `file=path.ras` (the block defines a file that
-//!   later blocks on the page can `include`; it is shown, not engraved).
+//!   later blocks on the page can `include`; it is shown, not engraved),
+//!   `part=horn` (engrave the part score of the part labelled `horn`, with
+//!   its cues, instead of the full score).
 //! - `{{#rastrum style-reference}}` (optionally followed by a group key),
 //!   `{{#rastrum commands}}` (optionally a category), `{{#rastrum instruments}}`,
 //!   `{{#rastrum papers}}`, `{{#rastrum cli-help}}` and `{{#rastrum version}}`
@@ -163,9 +165,11 @@ fn example(info: &str, body: &str, files: &mut HashMap<String, String>) -> Resul
     let mut expect_fail = false;
     let mut width = "150mm".to_string();
     let mut file = None;
+    let mut part = None;
     for opt in info.split(',').skip(1).map(str::trim) {
         match opt.split_once('=') {
             Some(("width", w)) => width = w.to_string(),
+            Some(("part", p)) => part = Some(p.to_string()),
             Some(("file", f)) => file = Some(f.to_string()),
             None if opt == "hide-source" => hide_source = true,
             None if opt == "no-render" => render = false,
@@ -190,6 +194,7 @@ fn example(info: &str, body: &str, files: &mut HashMap<String, String>) -> Resul
     }
     let opts = rastrum_core::Options {
         style: serde_json::json!({ "page.size": "auto", "page.auto-width": width }),
+        part,
         ..Default::default()
     };
     let loader = |p: &str| files.get(p).cloned().ok_or_else(|| format!("`{p}` is not defined on this page (add a block with `file={p}`)"));
@@ -335,7 +340,7 @@ mod tests {
 
     #[test]
     fn renders_blocks_and_placeholders() {
-        let md = "# T\n\n```rastrum\npart flute { c4 d e f }\n```\n\n{{#rastrum style-reference beams}}\n\n```toml\n```rastrum\n```\n";
+        let md = "# T\n\n```rastrum\npart <flute> { c4 d e f }\n```\n\n{{#rastrum style-reference beams}}\n\n```toml\n```rastrum\n```\n";
         let out = process(md).unwrap();
         assert!(out.contains("<div class=\"rastrum-output\"><svg"));
         assert!(out.contains("`beams.thickness`"));
@@ -350,7 +355,7 @@ mod tests {
 
     #[test]
     fn virtual_files_can_be_included() {
-        let md = "```rastrum,file=horn.ras\nc4 d e f\n```\n\n```rastrum\npart horn { include \"horn.ras\" }\n```\n";
+        let md = "```rastrum,file=horn.ras\nc4 d e f\n```\n\n```rastrum\npart <horn> { include \"horn.ras\" }\n```\n";
         let out = process(md).unwrap();
         assert!(out.contains("rastrum-file"));
         assert!(out.contains("<svg"));
@@ -358,7 +363,7 @@ mod tests {
 
     #[test]
     fn failing_examples_must_fail() {
-        assert!(process("```rastrum,fail\npart flute { c4 #bogus }\n```\n").unwrap().contains("rastrum-diagnostics"));
-        assert!(process("```rastrum\npart flute { c4 #bogus }\n```\n").is_err());
+        assert!(process("```rastrum,fail\npart <flute> { c4 #bogus }\n```\n").unwrap().contains("rastrum-diagnostics"));
+        assert!(process("```rastrum\npart <flute> { c4 #bogus }\n```\n").is_err());
     }
 }

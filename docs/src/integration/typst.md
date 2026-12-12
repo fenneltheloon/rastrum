@@ -23,7 +23,8 @@ Engraves a score and places it in the document, filling the available width.
   loader: none,         // function: path => read(path), for includes
   files: (:),           // dictionary: path → text, preloaded includes
   transpose: none,      // "written" | "concert"
-  parts: none,          // array: only these parts (index, id or name)
+  parts: none,          // array: a smaller full score of these parts (labels, indices or names)
+  part: none,           // str: the part score of the part with this label, with its cues
 )
 ```
 
@@ -34,9 +35,10 @@ Examples:
 #score(read("minuet.ras"))
 #score(read("orchestra.ras"), transpose: "concert", staff-space: 1.2mm)
 #score(read("song/score.ras"), loader: p => read("song/" + p))
+#score(read("orchestra.ras"), part: "horn1")   // the horn 1 part score
 #score(```rastrum
   #key(g, major)
-  part violin { g4 a b c | d1 }
+  part <violin> { g4 a b c | d1 }
 ```, style: ("bar-numbers.show": "none"))
 ```
 
@@ -61,7 +63,27 @@ music. Use it as the whole content of a `.typ` file:
 ```
 
 Arguments: `source`, `paper` (sets `page.size`), `landscape` (bool), `style`,
-`font`, `loader`, `files`, plus `transpose` and `parts`.
+`font`, `loader`, `files`, plus `transpose`, `parts` and `part`.
+
+### `part-scores`
+
+Every part score of a project in one document, each starting on a new page with
+its own page setup, title block and page numbers. The score's `parts { … }`
+settings apply, and each part shows its [cues](../guide/cues.md).
+
+```typst
+#import "@local/rastrum:0.1.0": part-scores
+#part-scores(read("score.ras"), loader: path => read(path), paper: "a4")
+#part-scores(read("score.ras"), loader: path => read(path), parts: ("oboe", "horn1"))
+```
+
+Arguments: `source`, `parts` (labels; `auto` for every part that gets a part
+score), `paper`, `style`, `font`, `loader`, `files`, plus `transpose`.
+
+### `part-labels`
+
+The labels of the parts that get a part score, in score order: every part, or
+those named by the score's `parts(only: …)` blocks.
 
 ### `engrave`
 
@@ -75,7 +97,7 @@ exercise sheets, flash cards, analysis with annotations.
 ```
 
 Arguments: `source`, `width` (staff spaces), `line-width` (length), `style`,
-`transpose`, `parts`, `loader`, `files`.
+`transpose`, `parts`, `part`, `loader`, `files`.
 
 ### Building blocks
 

@@ -11,6 +11,7 @@
 //!   include paths (relative to the main file) to their text.
 //! - `missing(src, files)`: JSON list of included paths not in `files` yet.
 //! - `check(src, files)`: diagnostics as JSON.
+//! - `part_scores(src, files)`: JSON list of the labels of parts that get a part score.
 //! - `instruments()`, `style_docs()`, `commands()`, `version()`.
 
 use std::collections::HashMap;
@@ -89,6 +90,15 @@ pub fn check_impl(src: &[u8], files: &[u8]) -> Result<Vec<u8>, String> {
     serde_json::to_vec(&rastrum_core::check_project(utf8(src)?, &loader)).map_err(|e| e.to_string())
 }
 
+pub fn part_scores_impl(src: &[u8], files: &[u8]) -> Result<Vec<u8>, String> {
+    let files = files_of(files)?;
+    let loader = |p: &str| files.get(p).cloned().ok_or_else(|| format!("file `{p}` was not provided"));
+    match rastrum_core::part_score_labels(utf8(src)?, &loader) {
+        Ok(labels) => serde_json::to_vec(&labels).map_err(|e| e.to_string()),
+        Err(diags) => Err(format_errors(&diags)),
+    }
+}
+
 pub fn instruments_impl() -> Result<Vec<u8>, String> {
     let list: Vec<serde_json::Value> = rastrum_core::instruments::INSTRUMENTS
         .iter()
@@ -135,6 +145,13 @@ pub extern "C" fn missing(src_len: usize, files_len: usize) -> i32 {
 pub extern "C" fn check(src_len: usize, files_len: usize) -> i32 {
     let a = args(&[src_len, files_len]);
     reply(check_impl(&a[0], &a[1]))
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn part_scores(src_len: usize, files_len: usize) -> i32 {
+    let a = args(&[src_len, files_len]);
+    reply(part_scores_impl(&a[0], &a[1]))
 }
 
 #[cfg(target_arch = "wasm32")]

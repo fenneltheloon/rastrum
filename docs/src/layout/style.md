@@ -17,7 +17,7 @@ style {
   bar-numbers { show: all; enclosure: box }
   text.font: "Libertinus Serif"
 }
-part flute { c8 d e f g a b c | c1 }
+part <flute> { c8 d e f g a b c | c1 }
 ```
 
 Keys are written `group.setting`. A group can also be opened as a block, with
@@ -60,7 +60,7 @@ the closest valid key. The rest of the style still applies:
 
 ```rastrum
 style { beams.thicknes: 0.6 }
-part flute { c8 d e f g a b c }
+part <flute> { c8 d e f g a b c }
 ```
 
 ## Units

@@ -23,6 +23,7 @@
 - [Clefs and ottavas](guide/clefs.md)
 - [Parts, staves and voices](guide/parts.md)
 - [Instruments and transposition](guide/instruments.md)
+- [Cues](guide/cues.md)
 - [Percussion](guide/percussion.md)
 - [Lyrics](guide/lyrics.md)
 - [Chord symbols](guide/chord-symbols.md)
@@ -39,7 +40,7 @@
 - [Spacing and line breaks](layout/spacing.md)
 - [Accidentals and cautionaries](layout/accidentals.md)
 - [Condensed scores](layout/condensing.md)
-- [Part extraction](layout/parts.md)
+- [Full score and part scores](layout/parts.md)
 - [Text and fonts](layout/text.md)
 
 # Using Rastrum

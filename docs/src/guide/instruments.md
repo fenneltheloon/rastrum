@@ -10,9 +10,9 @@ Every part names an instrument. The instrument sets:
 - the family, used for brackets and condensing
 
 ```rastrum
-part clarinet { c4 d e f | g1 }
-part horn     { c4 d e f | g1 }
-part viola    { c4 d e f | g1 }
+part <clarinet> { c4 d e f | g1 }
+part <horn>     { c4 d e f | g1 }
+part <viola>    { c4 d e f | g1 }
 ```
 
 All three parts above are entered at the same concert pitches. The clarinet in
@@ -42,8 +42,8 @@ concert pitch. It has no usual range, so it never gives range warnings, and it
 shows no instrument name unless you give the part one.
 
 ```rastrum
-part sketch-treble { c''4 d e f | g1 }
-part sketch-bass "Bass line" { c,,4 b a g | c1 }
+part <sketch-treble> { c''4 d e f | g1 }
+part <sketch-bass> "Bass line" { c,,4 b a g | c1 }
 ```
 
 ## The instrument list

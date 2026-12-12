@@ -305,6 +305,46 @@ pub const COMMANDS: &[CommandDoc] = &[
     C::new(&["tuplet", "times"], "Voices and beams", Here, "Tuplet: n notes in the time of m (shorthand `3{ … }`, `5:4{ … }`).", "#tuplet(3/2)[c8 d e] f4 g a")
         .params(&[opt("ratio", "n/m | n", "`3/2` is three in the time of two. A single number takes the usual ratio: 3→3/2, 5→5/4. Default `3/2`.")])
         .music("notes"),
+    // ── Parts and cues ──
+    C::new(&["cue"], "Parts and cues", Here,
+        "A cue: the bracketed music is this part's own (usually rests); over it, the notes another part plays at the same time are drawn small, labelled with that part's name. The cue reads the other part's music when the score is engraved, so it always matches. Cues appear in part scores only, unless `cues.in-score` is on. Named arguments only, in any order; every `cues` style setting can be given to one cue.",
+        "R | #cue(part: oboe)[R] | c1")
+        .params(&[
+            named("part", "part label", "The part to cue, by its label: `oboe`, `violin1`. Required."),
+            named("staff", "number", "The staff of a multi-staff part, from 1. Default 1."),
+            named("voice", "number", "The voice on that staff, from 1. Default 1."),
+            named("articulations", "bool", "Overrides `cues.articulations`."),
+            named("ornaments", "bool", "Overrides `cues.ornaments`."),
+            named("techniques", "bool", "Overrides `cues.techniques`."),
+            named("fermatas", "bool", "Overrides `cues.fermatas`."),
+            named("dynamics", "bool", "Overrides `cues.dynamics`."),
+            named("slurs", "bool", "Overrides `cues.slurs`."),
+            named("beams", "bool", "Overrides `cues.beams`."),
+            named("tuplets", "bool", "Overrides `cues.tuplets`."),
+            named("text", "bool", "Overrides `cues.text`."),
+            named("lyrics", "bool", "Overrides `cues.lyrics`."),
+            named("chord-symbols", "bool", "Overrides `cues.chord-symbols`."),
+            named("grace-notes", "bool", "Overrides `cues.grace-notes`."),
+            named("lines", "bool", "Overrides `cues.lines`."),
+            named("label", "short | full | none | text", "Overrides `cues.label`."),
+            named("label-placement", "stem | above", "Overrides `cues.label-placement`."),
+            named("label-pitch", "bool", "Overrides `cues.label-pitch`."),
+            named("label-octave", "bool", "Overrides `cues.label-octave`."),
+            named("label-staff-gap", "number", "Overrides `cues.label-staff-gap`."),
+            named("label-gap", "number", "Overrides `cues.label-gap`."),
+            named("end-label", "text", "Overrides `cues.end-label`, e.g. `end-label: Play`."),
+            named("size", "number", "Overrides `cues.size`."),
+            named("transpose", "auto | host | concert | written | interval", "Overrides `cues.transpose`."),
+            named("clef", "source | host", "Overrides `cues.clef`."),
+            named("clef-position", "before | after", "Overrides `cues.clef-position`."),
+            named("octave", "number", "Moves this cue by whole octaves, e.g. `-1`."),
+        ])
+        .music("music"),
+    C::new(&["only"], "Parts and cues", Here,
+        "Commands that apply to one kind of output only: line breaks, page-turn texts or labels for the part scores, or marks for the full score. The brackets may hold commands only, no notes or rests.",
+        "c1 #only(in: parts)[#break] d1")
+        .params(&[named("in", "score | parts", "The output the commands apply to. Required.")])
+        .music("commands"),
 ];
 
 /// The dynamics entry (its names list is only a sample of `DYNAMICS`).
@@ -343,7 +383,7 @@ pub fn suggest(name: &str) -> Option<&'static str> {
     best.filter(|b| b.1 <= 2 && name.len() > 2).map(|b| b.0)
 }
 
-fn distance(a: &str, b: &str) -> usize {
+pub(crate) fn distance(a: &str, b: &str) -> usize {
     let b: Vec<char> = b.chars().collect();
     let mut prev: Vec<usize> = (0..=b.len()).collect();
     for (i, ca) in a.chars().enumerate() {
@@ -365,7 +405,7 @@ mod tests {
     fn every_example_parses() {
         for c in COMMANDS {
             assert!(!c.example.is_empty(), "#{} has no example", c.name());
-            let src = if c.scope == Scope::TopLevel { format!("{}\npart flute {{ c1 }}", c.example) } else { format!("part flute {{ {} }}", c.example) };
+            let src = if c.scope == Scope::TopLevel { format!("{}\npart <flute> {{ c1 }}", c.example) } else { format!("part <flute> {{ {} }}", c.example) };
             let (_, diags, _) = crate::parser::parse(&src);
             let errors: Vec<_> = diags.iter().filter(|d| d.is_error()).map(|d| &d.message).collect();
             assert!(errors.is_empty(), "example of #{} fails: {src}\n{errors:?}", c.name());
@@ -395,12 +435,19 @@ mod tests {
                 };
                 src = format!("#{n}({v})");
             }
+            // Commands with required named arguments.
+            match n {
+                "cue" => src = "#cue(part: oboe)".into(),
+                "only" => src = "#only(in: parts)".into(),
+                _ => {}
+            }
             match c.body {
                 Body::Text => src.push_str("[x]"),
+                Body::Music if n == "only" => src.push_str("[#break]"),
                 Body::Music => src.push_str("[c8 d e]"),
                 Body::None => {}
             }
-            let full = if c.scope == Scope::TopLevel { format!("{src}\npart flute {{ c1 }}") } else { format!("part flute {{ c4{src} d }}") };
+            let full = if c.scope == Scope::TopLevel { format!("{src}\npart <flute> {{ c1 }}") } else { format!("part <flute> {{ c4{src} d }}") };
             let (_, diags, _) = crate::parser::parse(&full);
             let errors: Vec<_> = diags.iter().filter(|d| d.is_error()).map(|d| &d.message).collect();
             assert!(errors.is_empty(), "#{n}: {full}\n{errors:?}");

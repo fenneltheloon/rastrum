@@ -11,7 +11,7 @@ lyricist "C. Poet"
 opus "Op. 12"
 dedication "for D."
 copyright "© 2026"
-part flute { c4 d e f | g1 }
+part <flute> { c4 d e f | g1 }
 ```
 
 | Field | Placement |

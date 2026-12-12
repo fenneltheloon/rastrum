@@ -3,7 +3,7 @@
 Write the notes of a chord between `<` and `>`, followed by the duration:
 
 ```rastrum
-part piano { <c e g>4 <d f a> <e g b>2 | <c e g c>1 }
+part <piano> { <c e g>4 <d f a> <e g b>2 | <c e g c>1 }
 ```
 
 Inside a chord each note is relative to the one before it, so chords are
@@ -14,7 +14,7 @@ Accidentals, ties and articulations work as on single notes:
 
 ```rastrum
 #key(a, major)
-part piano { <a c# e>4* <b d f#>> <c# e a>2~ | <c# e a>1 }
+part <piano> { <a c# e>4* <b d f#>> <c# e a>2~ | <c# e a>1 }
 ```
 
 Rastrum handles the details of chord engraving:

@@ -3,7 +3,7 @@
 Every instrument has a default clef. Change it with `#clef`:
 
 ```rastrum
-part cello { c4 d e f | #clef(tenor) g a b c | #clef(treble) d e f g | #clef(bass) c,,1 }
+part <cello> { c4 d e f | #clef(tenor) g a b c | #clef(treble) d e f g | #clef(bass) c,,1 }
 ```
 
 Available clefs: `treble`, `bass`, `alto`, `tenor`, `soprano`, `mezzosoprano`,
@@ -11,7 +11,8 @@ Available clefs: `treble`, `bass`, `alto`, `tenor`, `soprano`, `mezzosoprano`,
 `bass_8`, `bass^8`, `percussion`.
 
 A clef change in the middle of a system is drawn smaller, before the barline or
-note where it applies. Pitches are unaffected: clefs change only how notes are
+note where it applies. At a barline it sits in the space the bar before leaves
+for it, clear of the barline. Pitches are unaffected: clefs change only how notes are
 written.
 
 ## Ottava lines
@@ -21,5 +22,5 @@ written.
 pitches you mean. Under the line they are drawn an octave lower (or higher):
 
 ```rastrum
-part flute { g'4 a b c #ottava(1) | d e f g | a1 #ottava(0) | c,4 d e f }
+part <flute> { g'4 a b c #ottava(1) | d e f g | a1 #ottava(0) | c,4 d e f }
 ```

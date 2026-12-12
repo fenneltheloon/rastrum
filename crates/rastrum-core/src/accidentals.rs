@@ -578,28 +578,28 @@ mod tests {
     #[test]
     fn common_practice_defaults() {
         // Same octave, same bar: no reminder needed after the bar's own accidental.
-        assert_eq!(m("part violin { f#4 g f# f }"), ["f#4:#", "g4:-", "f#4:-", "f4:n"]);
+        assert_eq!(m("part <violin> { f#4 g f# f }"), ["f#4:#", "g4:-", "f#4:-", "f4:n"]);
         // Other octave in the same bar.
-        assert_eq!(m("#time(2/4) part violin { f#4 f' }"), ["f#4:#", "f5:n"]);
+        assert_eq!(m("#time(2/4) part <violin> { f#4 f' }"), ["f#4:#", "f5:n"]);
         // Same and other octave in the next bar.
-        assert_eq!(m("#time(2/4) part violin { f#4 g | a f }")[3], "f4:n");
-        assert_eq!(m("#time(2/4) part violin { f#4 g | a f' }")[3], "f5:n");
+        assert_eq!(m("#time(2/4) part <violin> { f#4 g | a f }")[3], "f4:n");
+        assert_eq!(m("#time(2/4) part <violin> { f#4 g | a f' }")[3], "f5:n");
         // A reminder is given once per position and bar.
-        assert_eq!(m("#time(3/4) part violin { f#4 g a | f a f }"), ["f#4:#", "g4:-", "a4:-", "f4:n", "a4:-", "f4:-"]);
+        assert_eq!(m("#time(3/4) part <violin> { f#4 g a | f a f }"), ["f#4:#", "g4:-", "a4:-", "f4:n", "a4:-", "f4:-"]);
         // Two bars later: no reminder.
-        assert_eq!(m("#time(2/4) part violin { f#4 g | a2 | f2 }")[3], "f4:-");
+        assert_eq!(m("#time(2/4) part <violin> { f#4 g | a2 | f2 }")[3], "f4:-");
     }
 
     #[test]
     fn cautionary_modes() {
-        let src = "#time(2/4) part violin { f#4 g | a f }";
+        let src = "#time(2/4) part <violin> { f#4 g | a f }";
         assert_eq!(marks(src, json!({"cautionary.next-bar": "parentheses"}))[3], "f4:(n)");
         assert_eq!(marks(src, json!({"cautionary.next-bar": "none"}))[3], "f4:-");
         // Restate on later notes in the bar.
-        let src = "#time(3/4) part violin { f#4 g a | f a f }";
+        let src = "#time(3/4) part <violin> { f#4 g a | f a f }";
         assert_eq!(marks(src, json!({"cautionary.restate": true}))[5], "f4:n");
         // First note of the letter only, in any octave.
-        let src = "#time(2/4) part violin { f#4 g | f f' }";
+        let src = "#time(2/4) part <violin> { f#4 g | f f' }";
         assert_eq!(m(src)[2..], ["f4:n", "f5:n"]);
         assert_eq!(marks(src, json!({"cautionary.next-bar-first": "parentheses"}))[2..], ["f4:(n)", "f5:-"]);
     }
@@ -607,27 +607,27 @@ mod tests {
     #[test]
     fn grace_trill_and_voices() {
         // A grace note's accidental lasts the bar; the reminder is optional.
-        let src = "#time(2/4) part violin { #grace[e16 f# g] a4 f# }";
+        let src = "#time(2/4) part <violin> { #grace[e16 f# g] a4 f# }";
         assert_eq!(m(src)[1], "f#5:-");
         assert_eq!(marks(src, json!({"cautionary.after-grace": "show"}))[1], "f#5:#");
         // A trill's interval: ♭ above the sign, then a reminder on D♭.
-        let src = "#key(eb, major) #time(2/4) part violin { c4#trill(upper: flat) db }";
+        let src = "#key(eb, major) #time(2/4) part <violin> { c4#trill(upper: flat) db }";
         let s = score(src, json!({}));
         assert_eq!(s.staves[0].voices[0].events[0].trill_acc, Some(-1));
         assert_eq!(m(src)[1], "db5:b");
         assert_eq!(marks(src, json!({"cautionary.after-trill": "none"}))[1], "db5:-");
         // A trill on F♯ in E major: G♯ is in the key, shown only on request.
-        let src = "#key(e, major) part violin { e4 f#4#trill g# }";
+        let src = "#key(e, major) part <violin> { e4 f#4#trill g# }";
         let s = score(src, json!({}));
         assert_eq!(s.staves[0].voices[0].events[1].trill_acc, None);
         let s = score(src, json!({"accidentals.trill-key-interval": true}));
         assert_eq!(s.staves[0].voices[0].events[1].trill_acc, Some(1));
         // Same pitch in another voice: no reminder unless asked for.
-        let src = "part piano { voice { f#4 r f# r } voice { r f r f# } }";
+        let src = "part <piano> { voice { f#4 r f# r } voice { r f r f# } }";
         let s = score(src, json!({}));
         let lower: Vec<_> = s.staves[0].voices[1].events.iter().flat_map(|e| e.heads.iter().map(|h| h.accidental)).collect();
         assert_eq!(lower, [Some(0), None]);
-        let src = "part piano { voice { f#4 r2. } voice { r f# r2 } }";
+        let src = "part <piano> { voice { f#4 r2. } voice { r f# r2 } }";
         let lower = |st| score(src, st).staves[0].voices[1].events.iter().flat_map(|e| e.heads.iter().map(|h| h.accidental)).collect::<Vec<_>>();
         assert_eq!(lower(json!({})), [None]);
         assert_eq!(lower(json!({"cautionary.suppress-other-voices": false})), [Some(1)]);
@@ -636,79 +636,79 @@ mod tests {
     #[test]
     fn key_changes() {
         // E♭ major to D major: B and A changed letter alteration.
-        let src = "#key(eb, major) part violin { g4 ab bb c | #key(d, major) d b a f }";
+        let src = "#key(eb, major) part <violin> { g4 ab bb c | #key(d, major) d b a f }";
         assert_eq!(m(src)[4..], ["d5:-", "b4:-", "a4:-", "f4:n"]);
         assert_eq!(marks(src, json!({"cautionary.key-change": "show"}))[4..], ["d5:-", "b4:n", "a4:n", "f4:n"]);
         // To C major the signature cancels with naturals: reminders only on request.
-        let src = "#key(ab, major) part violin { ab4 bb c db | #key(c, major) a b c d }";
+        let src = "#key(ab, major) part <violin> { ab4 bb c db | #key(c, major) a b c d }";
         assert_eq!(m(src)[4..], ["a4:-", "b4:-", "c5:-", "d5:-"]);
         assert_eq!(marks(src, json!({"cautionary.restate-after-cancellation": true}))[4..], ["a4:(n)", "b4:(n)", "c5:-", "d5:(n)"]);
     }
 
     #[test]
     fn enharmonic_and_intervals() {
-        let src = "#time(3/4) part violin { f4 eb bb | r a# b }";
+        let src = "#time(3/4) part <violin> { f4 eb bb | r a# b }";
         assert_eq!(m(src)[4], "b3:n");
         assert_eq!(marks(src, json!({"cautionary.after-enharmonic": false}))[4], "b3:-");
         // A♯ and D together: D forms a diminished fourth.
-        let src = "part violin { <a# d>4 }";
+        let src = "part <violin> { <a# d>4 }";
         assert_eq!(m(src), ["a#4:#", "d5:-"]);
         assert_eq!(marks(src, json!({"cautionary.augmented-diminished": "parentheses"})), ["a#4:#", "d5:(n)"]);
     }
 
     #[test]
     fn archaic_cancellation() {
-        assert_eq!(m("part violin { fx4 f# }"), ["fx4:x", "f#4:#"]);
-        assert_eq!(marks("part violin { fx4 f# ebb' eb }", json!({"accidentals.double-cancellation": "archaic"})), ["fx4:x", "f#4:n#", "ebb5:bb", "eb5:nb"]);
+        assert_eq!(m("part <violin> { fx4 f# }"), ["fx4:x", "f#4:#"]);
+        assert_eq!(marks("part <violin> { fx4 f# ebb' eb }", json!({"accidentals.double-cancellation": "archaic"})), ["fx4:x", "f#4:n#", "ebb5:bb", "eb5:nb"]);
     }
 
     #[test]
     fn modernist() {
         let st = || json!({"accidentals.duration": "modernist"});
         // One note only; naturals that only cancel are left out.
-        assert_eq!(marks("part violin { c#4 c d# c }", st()), ["c#5:#", "c5:-", "d#5:#", "c5:-"]);
+        assert_eq!(marks("part <violin> { c#4 c d# c }", st()), ["c#5:#", "c5:-", "d#5:#", "c5:-"]);
         // Key-signature notes show nothing.
-        assert_eq!(marks("#key(g, major) part violin { f#4 f# f }", st()), ["f#4:-", "f#4:-", "f4:n"]);
-        assert_eq!(marks("part violin { bb4 bb a bb }", st()), ["bb4:b", "bb4:b", "a4:-", "bb4:b"]);
+        assert_eq!(marks("#key(g, major) part <violin> { f#4 f# f }", st()), ["f#4:-", "f#4:-", "f4:n"]);
+        assert_eq!(marks("part <violin> { bb4 bb a bb }", st()), ["bb4:b", "bb4:b", "a4:-", "bb4:b"]);
         let after = json!({"accidentals.duration": "modernist", "modernist.immediate-repeats": "after-change"});
-        assert_eq!(marks("part violin { bb4 bb a bb }", after), ["bb4:b", "bb4:-", "a4:-", "bb4:b"]);
+        assert_eq!(marks("part <violin> { bb4 bb a bb }", after), ["bb4:b", "bb4:-", "a4:-", "bb4:b"]);
         // Repeats are counted within a bar.
         let after = json!({"accidentals.duration": "modernist", "modernist.immediate-repeats": "after-change"});
-        assert_eq!(marks("#time(2/4) part violin { a4 bb | bb2 }", after), ["a4:-", "bb4:b", "bb4:b"]);
+        assert_eq!(marks("#time(2/4) part <violin> { a4 bb | bb2 }", after), ["a4:-", "bb4:b", "bb4:b"]);
         let beams = json!({"accidentals.duration": "modernist", "modernist.beamed-repeats": "once"});
-        assert_eq!(marks("part violin { bb8 bb a bb c# c# c# eb }", beams), ["bb4:b", "bb4:-", "a4:-", "bb4:-", "c#5:#", "c#5:-", "c#5:-", "eb5:b"]);
+        assert_eq!(marks("part <violin> { bb8 bb a bb c# c# c# eb }", beams), ["bb4:b", "bb4:-", "a4:-", "bb4:-", "c#5:#", "c#5:-", "c#5:-", "eb5:b"]);
         let cancel = json!({"accidentals.duration": "modernist", "modernist.cancel-conflicting": true});
-        assert_eq!(marks("part violin { c#4 c bb b }", cancel), ["c#5:#", "c5:n", "bb4:b", "b4:n"]);
+        assert_eq!(marks("part <violin> { c#4 c bb b }", cancel), ["c#5:#", "c5:n", "bb4:b", "b4:n"]);
         let caution = json!({"accidentals.duration": "modernist", "modernist.same-octave": "parentheses"});
-        assert_eq!(marks("part violin { f#4 g f }", caution), ["f#4:#", "g4:-", "f4:(n)"]);
+        assert_eq!(marks("part <violin> { f#4 g f }", caution), ["f#4:#", "g4:-", "f4:(n)"]);
         // Persisting to the end of the bar.
         let bar = json!({"accidentals.duration": "modernist", "modernist.persist": "bar"});
-        assert_eq!(marks("part violin { c#4 c d# d# }", bar), ["c#5:#", "c5:n", "d#5:#", "d#5:-"]);
+        assert_eq!(marks("part <violin> { c#4 c d# d# }", bar), ["c#5:#", "c5:n", "d#5:#", "d#5:-"]);
     }
 
     #[test]
     fn second_viennese() {
         let st = || json!({"accidentals.duration": "second-viennese"});
-        assert_eq!(marks("#key(g, major) part violin { c4 f# g c }", st()), ["c5:n", "f#5:#", "g5:n", "c6:n"]);
+        assert_eq!(marks("#key(g, major) part <violin> { c4 f# g c }", st()), ["c5:n", "f#5:#", "g5:n", "c6:n"]);
         let once = json!({"accidentals.duration": "second-viennese", "second-viennese.bar-repeats": "once"});
-        assert_eq!(marks("part violin { c4 f# g c, }", once), ["c5:n", "f#5:#", "g5:n", "c5:-"]);
+        assert_eq!(marks("part <violin> { c4 f# g c, }", once), ["c5:n", "f#5:#", "g5:n", "c5:-"]);
         let imm = json!({"accidentals.duration": "second-viennese", "second-viennese.immediate-repeats": "after-change"});
-        assert_eq!(marks("part violin { c#4 c# d c# }", imm), ["c#5:#", "c#5:-", "d5:n", "c#5:#"]);
+        assert_eq!(marks("part <violin> { c#4 c# d c# }", imm), ["c#5:#", "c#5:-", "d5:n", "c#5:#"]);
     }
 
     #[test]
     fn transposition_spelling() {
         // Concert B major on a B♭ clarinet: written D♭ major, not C♯ major.
-        let s = score("#key(b, major) part clarinet { b4 }", json!({}));
+        let s = score("#key(b, major) part <clarinet> { b4 }", json!({}));
         assert_eq!(s.staves[0].keys[0].fifths(), -5);
         assert_eq!(s.staves[0].voices[0].events[0].heads[0].written.name(), "db5");
-        let s = score("#key(b, major) part clarinet { b4 }", json!({"transposition.fewer-key-accidentals": false}));
+        let s = score("#key(b, major) part <clarinet> { b4 }", json!({"transposition.fewer-key-accidentals": false}));
         assert_eq!(s.staves[0].keys[0].fifths(), 7);
         assert_eq!(s.staves[0].voices[0].events[0].heads[0].written.name(), "c#5");
         // Concert E♯ would be written F𝄪: respelled G.
-        let s = score("part clarinet { e#4 }", json!({}));
+        let s = score("part <clarinet> { e#4 }", json!({}));
         assert_eq!(s.staves[0].voices[0].events[0].heads[0].written.step, 4);
-        let s = score("part clarinet { e#4 }", json!({"transposition.simpler-accidentals": false}));
+        let s = score("part <clarinet> { e#4 }", json!({"transposition.simpler-accidentals": false}));
         assert_eq!(s.staves[0].voices[0].events[0].heads[0].written.alter, 2);
     }
 

@@ -171,6 +171,36 @@ impl Interval {
     pub fn between(a: Pitch, b: Pitch) -> Interval {
         Interval { steps: b.diatonic() - a.diatonic(), semis: b.semitones() - a.semitones() }
     }
+    /// Parse an interval name: an optional sign, a quality (`P`, `M`, `m`,
+    /// `A`, `d`) and a number: `P8`, `-P8`, `M2`, `+m3`, `-M9`.
+    pub fn parse(s: &str) -> Option<Interval> {
+        let s = s.trim();
+        let (down, rest) = match s.strip_prefix('-').or_else(|| s.strip_prefix('−')) {
+            Some(r) => (true, r),
+            None => (false, s.strip_prefix('+').unwrap_or(s)),
+        };
+        let mut chars = rest.chars();
+        let q = chars.next()?;
+        let n: i32 = chars.as_str().parse().ok()?;
+        if n < 1 {
+            return None;
+        }
+        let steps = n - 1;
+        let simple = steps % 7;
+        const MAJOR: [i32; 7] = [0, 2, 4, 5, 7, 9, 11];
+        let perfect = matches!(simple, 0 | 3 | 4);
+        let base = MAJOR[simple as usize] + 12 * (steps / 7);
+        let semis = match (q, perfect) {
+            ('P', true) | ('M', false) => base,
+            ('m', false) => base - 1,
+            ('A', _) => base + 1,
+            ('d', true) => base - 1,
+            ('d', false) => base - 2,
+            _ => return None,
+        };
+        let iv = Interval { steps, semis };
+        Some(if down { iv.neg() } else { iv })
+    }
     /// Pure octave shifts only (e.g. guitar, piccolo).
     pub fn octaves(self) -> Option<i32> {
         if self.steps % 7 == 0 && self.semis == self.steps / 7 * 12 { Some(self.steps / 7) } else { None }

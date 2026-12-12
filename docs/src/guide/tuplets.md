@@ -4,7 +4,7 @@
 ratio, or the long form `#tuplet(n/m)[ … ]`:
 
 ```rastrum
-part flute { 3{ c8 d e } 3{ f g a } b2 | 5:4{ c16 b a g f } e4 3{ d4 c b } }
+part <flute> { 3{ c8 d e } 3{ f g a } b2 | 5:4{ c16 b a g f } e4 3{ d4 c b } }
 ```
 
 Each tuplet is beamed on its own by default, even when two tuplets fall in the
@@ -15,7 +15,7 @@ is printed. Other tuplets, such as quarter-note triplets, get a bracket.
 
 ```rastrum
 style { tuplets { bracket: always; number: ratio } }
-part flute { 3{ c8 d e } 3{ f4 g a } }
+part <flute> { 3{ c8 d e } 3{ f4 g a } }
 ```
 
 | Setting | Values |

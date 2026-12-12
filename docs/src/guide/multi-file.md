@@ -10,7 +10,7 @@ include other files.
 | Where | Example | The file contains |
 |---|---|---|
 | top level | `include "parts/flute.ras"` | parts, header fields, variables |
-| part body | `part horn { include "horn.ras" }` | music, staves, lyrics |
+| part body | `part <horn> { include "horn.ras" }` | music, staves, lyrics |
 | music | `c4 d include "motif.ras" e f` | music |
 | lyrics | `lyrics include "verse1.txt"` | syllables |
 | style block | `style { include "house.style" }` | style settings |
@@ -34,7 +34,7 @@ slurs.max-height: 2.4
 ```
 
 ```rastrum,file=parts/soprano.ras
-part soprano {
+part <soprano> {
   d4#mp g a | b2 a4 | g4( a) b | a2. |
   lyrics include "../lyrics/verse1.txt"
 }
@@ -71,3 +71,11 @@ files yourself: `files: ("parts/flute.ras": read("parts/flute.ras"))`.
 
 `rastrum compile score.ras` reads included files from disk relative to
 `score.ras`. `rastrum check` reports problems across all of them.
+
+## Full score and part scores
+
+A project written this way gives the full score and a part score for every
+player: `rastrum build score.ras`. `score { … }` and `parts { … }` blocks set the
+page size, header and style for each, and parts can [cue](cues.md) each other
+across files, since cues refer to parts by label rather than by file. See
+[Full score and part scores](../layout/parts.md).

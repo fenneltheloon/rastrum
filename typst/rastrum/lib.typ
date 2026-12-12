@@ -6,7 +6,7 @@
 //   #score(```rastrum
 //     #key(g, major)
 //     #time(3/4)
-//     part violin { d4 g,8 a b c | d4 g, g | }
+//     part <violin> { d4 g,8 a b c | d4 g, g | }
 //   ```)
 //
 // The engraver runs as a WebAssembly plugin and returns one SVG per system.
@@ -71,7 +71,9 @@
 /// - line-width: system width as a length; the staff size comes from the style.
 /// - style: style overrides (dotted keys or nested dictionaries).
 /// - transpose: "written" or "concert".
-/// - parts: only engrave these parts (indices, ids or names).
+/// - parts: only engrave these parts, as a smaller full score (labels, indices or names).
+/// - part: engrave the part score of the part with this label (`"violin1"`):
+///   the score's `parts { … }` settings apply and its cues are drawn.
 /// - loader / files: for scores that `include` other files.
 #let engrave(
   source,
@@ -80,6 +82,7 @@
   style: (:),
   transpose: none,
   parts: none,
+  part: none,
   loader: none,
   files: (:),
 ) = {
@@ -90,6 +93,7 @@
   if line-width != none { opts.insert("line-width-mm", line-width / 1mm) }
   if transpose != none { opts.insert("transpose", transpose) }
   if parts != none { opts.insert("parts", parts.map(str)) }
+  if part != none { opts.insert("part", str(part)) }
   json(_plugin().render(bytes(src), bytes(json.encode(opts)), bytes(json.encode(files))))
 }
 
@@ -98,6 +102,14 @@
   let src = _to-string(source)
   let files = load-includes(src, loader: loader, files: files)
   json(_plugin().check(bytes(src), bytes(json.encode(files))))
+}
+
+/// Labels of the parts that get a part score: every part, or those named by
+/// the score's `parts(only: …)` blocks.
+#let part-labels(source, loader: none, files: (:)) = {
+  let src = _to-string(source)
+  let files = load-includes(src, loader: loader, files: files)
+  json(_plugin().part_scores(bytes(src), bytes(json.encode(files))))
 }
 
 /// Every style setting with its type, default and description.
@@ -305,4 +317,29 @@
   if landscape == true { st.insert("page.orientation", "landscape") }
   let data = engrave(source, style: st, loader: loader, files: files, ..options)
   engraved-document(data, font: font)
+}
+
+/// Every part score of a project in one document, each starting on a new page
+/// with its own page setup, title block and page numbers.
+///
+/// - parts: the labels to typeset; `auto` for every part that gets a part score.
+#let part-scores(
+  source,
+  parts: auto,
+  paper: none,
+  style: (:),
+  font: auto,
+  loader: none,
+  files: (:),
+  ..options,
+) = {
+  let src = _to-string(source)
+  let files = load-includes(src, loader: loader, files: files)
+  let labels = if parts == auto { part-labels(src, files: files) } else { parts }
+  let st = style
+  if paper != none { st.insert("page.size", paper) }
+  for label in labels {
+    counter(page).update(1)
+    engraved-document(engrave(src, part: label, style: st, files: files, ..options), font: font)
+  }
 }

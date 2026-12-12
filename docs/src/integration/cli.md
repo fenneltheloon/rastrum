@@ -22,10 +22,21 @@ rastrum compile score.ras --set spacing.factor=1.2 --set text.font="EB Garamond"
 rastrum compile article.typ
 ```
 
+`--part horn1` engraves the part score of the part labelled `horn1` instead
+of the full score, and `--only oboe --only horn1` a full score of just those
+parts.
+
+## `rastrum build`
+
+Writes the full score and every part score: `score.pdf`, and
+`score.parts/<label>.pdf` for each part. With `-o out/score.pdf` the part scores
+go to `out/score.parts/`. See [Full score and part scores](../layout/parts.md).
+
 ## `rastrum parts`
 
-Writes one file per part into a folder (default `<score>.parts/`). See
-[Part extraction](../layout/parts.md).
+Writes the part scores only, one file per part, into a folder (default
+`<score>.parts/`, or `-o <dir>`). Each file is named after the part's label.
+`--part` (repeatable) picks which parts.
 
 ## `rastrum check`
 

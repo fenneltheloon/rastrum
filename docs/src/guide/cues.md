@@ -1,0 +1,161 @@
+# Cues
+
+A cue shows a player what another part plays while they rest, in small notes
+over their own rests. In Rastrum a cue is not a copy: it names the part, and the
+notes are read from that part each time the score is engraved. Change the oboe
+part and every oboe cue changes with it.
+
+```rastrum,part=horn
+#key(f, major)
+#time(4/4)
+part <oboe> { f4#p( g a bb) | c2.#< bb8 a | g1#f | R | f1 |. }
+part <horn> "Horn in F" { R | R | #cue(part: oboe)[R] | R | c1 |. }
+```
+
+The brackets hold the horn's own music for the span the cue covers, usually
+rests. Their length sets the cue's length. Over them, the notes the oboe plays
+in the same bars are drawn at three-quarter size, labelled with the oboe's short
+name, and the horn's rests move out of the way. The music above is the
+horn's part score; in the full score the cue is left out.
+
+- `part:` takes the cued part's [label](parts.md#labels). A misspelt label is an
+  error that suggests the right one, and a part cannot cue itself.
+- Only notes that lie wholly inside the span are shown. Where the cued part
+  rests, the cue shows nothing.
+- `staff:` and `voice:` pick a staff and voice of the cued part, counted from 1:
+  `#cue(part: piano, staff: 2)`. The default is the first of each.
+- A cue copies only the cued part's own music, never its cues.
+- Bars with a cue in them are never folded into a multi-bar rest.
+
+`#cue` takes named arguments only, in any order:
+`#cue(part: oboe, slurs: false)` and `#cue(slurs: false, part: oboe)` are the
+same.
+
+## What a cue includes
+
+What helps the player hear the cue is included by default: articulations,
+ornaments, slurs, playing techniques and lyrics. What would read as an
+instruction to the player is left out: dynamics, fermatas, text and lines.
+Switch a kind on or off for the whole score in the `cues` style group, or for
+one cue with a named argument of the same name:
+
+```rastrum,part=flute
+style { cues.chord-symbols: off }
+#time(4/4)
+part <clarinet> { c4#mf( d e f) | g4*> g* a8( g f e) | c1 }
+part <flute> { #cue(part: clarinet, dynamics: on)[R] | #cue(part: clarinet, slurs: false, articulations: false, label: "Cl. solo")[R] | c1 }
+```
+
+| Setting | Default | Covers |
+|---|---|---|
+| `cues.articulations` | on | staccato, tenuto, accents, marcato, breath marks, caesuras |
+| `cues.ornaments` | on | trills, turns, mordents |
+| `cues.techniques` | on | harmonics, open and stopped, snap pizzicato, and technique words |
+| `cues.fermatas` | off | fermatas |
+| `cues.dynamics` | off | dynamics and hairpins |
+| `cues.slurs` | on | slurs and phrase marks (ties are always kept) |
+| `cues.beams` | on | the cued part's manual beams |
+| `cues.tuplets` | on | tuplet brackets and numbers |
+| `cues.grace-notes` | on | grace notes |
+| `cues.text` | off | text above and below notes, other than technique words |
+| `cues.lyrics` | on | lyrics of a sung part |
+| `cues.chord-symbols` | off | chord symbols |
+| `cues.lines` | off | horizontal lines, such as pedal lines |
+| `cues.size` | 0.75 | size of cue notes |
+| `cues.in-score` | off | also draw cues in the full score |
+
+Technique words are texts such as *pizz.*, *arco*, *con sord.*, *sul pont.*,
+*col legno* or *flz.*: they follow `cues.techniques` even while `cues.text` is
+off, because they change what the player hears. Bowings (up-bow, down-bow) are
+always left out, since they only matter to the cued player.
+
+Key and time signatures, tempo and rehearsal marks never come from a cue: the
+part showing it already has them.
+
+## Stems and the label
+
+A cue takes the side of the staff where its notes lie. When the part showing
+it rests, a cue whose notes sit mostly at or above the middle line has its
+stems up and pushes the rests down; a lower cue has its stems down and pushes
+them up. When the part plays during the cue, the cue goes above it if its notes
+are higher on average, and below if lower.
+
+The label (the cued part's name) goes on the same side as the stems, so a low
+cue is labelled below the staff. `cues.label-placement: above` keeps every
+label above the staff.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `cues.label` | `short` | `short`, `full`, `none`, or any text |
+| `cues.label-placement` | `stem` | `stem` (the stems' side) or `above` |
+| `cues.label-pitch` | off | keep the instrument's pitch: `E♭ Cl.`, `Horn in F`, `F Hn.` |
+| `cues.label-octave` | on | add `8va` or `8vb` when the cue is drawn an octave from where it sounds |
+| `cues.label-staff-gap` | 1 | least distance from the label to the outermost staff line, in spaces |
+| `cues.label-gap` | 0.5 | least distance from the label to the cue's notes, stems and slurs |
+| `cues.end-label` | empty | text on the part's own next entry after the cue, such as `Play` |
+
+With `cues.label-pitch` off, the label names the instrument only: a cue of the
+E♭ clarinet reads *Cl.*, of the horn *Hn.* or, with `label: full`, *Horn*. On,
+the pitch is kept, or added in front of a short name that lacks it (*F Hn.*).
+
+`cues.label-octave` marks a cue that reads at a different octave from where it
+sounds: a piccolo cue drawn as the piccolo writes it is labelled *Picc. 8va*, a
+contrabassoon cue *Cbsn. 8vb*. Moving a cue with `octave:` or into the host's
+clef counts too, so `#cue(part: contrabassoon, octave: 1)` reads *Cbsn. 15mb*.
+
+```rastrum,part=violin
+#time(4/4)
+part <piccolo> { R | g'4( a b c) | R*3 }
+part <cello> { R*2 | c,4#text[pizz.] e g c | e1 | R }
+part <violin> { c'1 | #cue(part: piccolo)[R] | #cue(part: cello, end-label: Play)[R*2] | c1 |. }
+```
+
+## Pitch and clef
+
+By default a cue is written in the transposition of the part that shows it, so
+the player reads it in their own key, and in the cued instrument's clef:
+
+1. If the cued instrument transposes by octaves only (piccolo, double bass,
+   guitar, contrabassoon), the cue starts from the notes as its own part writes
+   them; otherwise from concert pitch.
+2. If the part showing the cue transposes by anything other than whole octaves
+   (horn in F, clarinet in B♭, alto sax), the cue is transposed exactly as that
+   part's own notes are, under its key signature.
+3. A part that transposes by whole octaves, or not at all, adds no shift.
+4. The cue uses the clef the cued part uses at that point, including its clef
+   changes. A clef change is added before the cue and the part's own clef is
+   restored after it.
+
+| Part showing the cue | Cued part | Sounding | Cue shows | Clef |
+|---|---|---|---|---|
+| Horn in F | Oboe | A4 | E5 | treble |
+| Clarinet in B♭ | Cello | C3 | D3 | bass |
+| Double bass | Cello | C3 | C3 | bass |
+| Cello | Double bass | C2 | C3, as the bass part writes it | bass |
+| Flute | Piccolo | C7 | C6, as the piccolo part writes it | treble |
+| Clarinet in B♭ | Double bass | C2 | D3: the bass's written C3, up a step | bass |
+
+```rastrum,part=clarinet
+#key(f, major)
+part <cello> { f,1 | f4( g a bb) | c1 }
+part <clarinet> "Clarinet in B♭" { c1 | #cue(part: cello)[R] | f1 }
+```
+
+Change this with `cues.transpose`, for the score or per cue:
+
+| `cues.transpose` | The cue is written |
+|---|---|
+| `auto` (default) | by the rules above |
+| `host` | always in the showing part's transposition, octaves included |
+| `concert` | at sounding pitch |
+| `written` | as the cued part writes it |
+| an interval: `-P8`, `M2`, `+m3` | at concert pitch moved by that interval |
+
+`cues.clef: host` writes the cue in the showing part's clef instead, moved by
+octaves so it sits near the staff.
+
+When a cue starts at a barline and needs a clef change, the clef goes before
+the barline, as is usual. `cues.clef-position: after` puts it after the
+barline instead, so the player sees that the clef belongs to the cue and not to
+their own music. `octave:` moves one cue by hand:
+`#cue(part: cello, clef: host, octave: 1)`.

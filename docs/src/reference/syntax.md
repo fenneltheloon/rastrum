@@ -13,11 +13,15 @@ style { group.setting: value  group { setting: value; … } }
 let name = { music }                            variable
 include "path"                                  another file
 global { s1*4 #key(a, major) #mark }            score-wide changes over time
-part <instrument> ["Full name"] ["Short"] {
+part <label> ["Full name"] ["Short"] {         label: instrument id + optional number
   music                                         single staff, single voice
   lyrics { syl- la- bles }
   staff { voice { … } voice { … } }             several staves / voices
 }
+score { header, style { … }, #commands }        full-score settings
+parts { … }                                     settings for every part score
+parts(part: horn1) { … }                        settings for one part score
+parts(only: (oboe, horn1)) { … }                only these parts get part scores
 ```
 
 ## Music
@@ -42,4 +46,6 @@ part <instrument> ["Full name"] ["Short"] {
 | `#<` `#>` `#!` / `#<@n` `#!@n` | hairpins / named hairpins |
 | `"Cmaj7"` | chord symbol |
 | `#name` | insert a variable |
+| `#cue(part: oboe)[R*2]` | cue another part over this part's rests, see [Cues](../guide/cues.md) |
+| `#only(in: parts)[#break]` | commands for part scores (or `in: score`) only |
 | `\|` `\|\|` `\|.` `\|:` `:\|` `:\|:` `\|!` | barlines |
