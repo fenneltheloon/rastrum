@@ -1902,7 +1902,8 @@ impl<'l> Parser<'l> {
                             }
                             _ => self.arg_error(&a, format!("expected a {k} number counted from 1, e.g. `{k}: 2`")),
                         },
-                        "articulations" | "dynamics" | "slurs" | "beams" | "tuplets" | "text" | "lyrics" | "chord-symbols" | "grace-notes" => {
+                        "articulations" | "ornaments" | "techniques" | "fermatas" | "dynamics" | "slurs" | "beams" | "tuplets" | "text" | "lyrics"
+                        | "chord-symbols" | "grace-notes" | "lines" | "label-pitch" | "label-octave" => {
                             if let Some(b) = self.bool_arg(&a) {
                                 cue.overrides.push((k, serde_json::Value::Bool(b)));
                             }
@@ -1915,6 +1916,19 @@ impl<'l> Parser<'l> {
                             Ok(n) if n > 0.0 => cue.overrides.push((k, serde_json::Value::from(n))),
                             _ => self.arg_error(&a, "expected a size relative to normal notes, e.g. `size: 0.7`"),
                         },
+                        "label-staff-gap" | "label-gap" => match a.text.parse::<f64>() {
+                            Ok(n) if n >= 0.0 => cue.overrides.push((k, serde_json::Value::from(n))),
+                            _ => self.arg_error(&a, format!("expected a distance in staff spaces, e.g. `{k}: 1`")),
+                        },
+                        "label-placement" => match a.text.as_str() {
+                            "stem" | "above" => cue.overrides.push((k, serde_json::Value::String(a.text.clone()))),
+                            _ => self.arg_error(&a, format!("unknown cue label placement `{}` (stem or above)", a.text)),
+                        },
+                        "clef-position" => match a.text.as_str() {
+                            "before" | "after" => cue.overrides.push((k, serde_json::Value::String(a.text.clone()))),
+                            _ => self.arg_error(&a, format!("unknown cue clef position `{}` (before or after)", a.text)),
+                        },
+                        "end-label" => cue.overrides.push((k, serde_json::Value::String(a.text.clone()))),
                         "clef" => match a.text.as_str() {
                             "source" | "host" => cue.overrides.push((k, serde_json::Value::String(a.text.clone()))),
                             _ => self.arg_error(&a, format!("unknown cue clef `{}` (source or host)", a.text)),

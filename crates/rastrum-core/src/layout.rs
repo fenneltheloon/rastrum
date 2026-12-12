@@ -196,6 +196,8 @@ struct Engraver<'a> {
     unit_of_measure: Vec<usize>,
     /// [staff][voice][measure]: the voice has visible content there.
     active: Vec<Vec<Vec<bool>>>,
+    /// Per staff and measure: the stem direction of a cue there (up = true).
+    cue_up: Vec<Vec<Option<bool>>>,
     /// Notehead scale.
     hs: f64,
 }
@@ -212,6 +214,7 @@ pub fn engrave(score: &Score, style: &Style, page: &PageOut, opts: &Options) -> 
         units: vec![],
         unit_of_measure: vec![],
         active: vec![],
+        cue_up: vec![],
         hs: style.notes.notehead_scale,
     };
     e.compute_activity();
@@ -266,16 +269,17 @@ impl<'a> Engraver<'a> {
     }
 
     /// Does voice `vi` take the upper position (stems up, rests high) where
-    /// several voices share the staff? Cue notes always do, and push the
-    /// part's own voices down; otherwise odd voices are lower.
+    /// several voices share the staff? A cue takes the side its stems point
+    /// to and pushes the part's own voices to the other; otherwise odd voices
+    /// are lower.
     fn upper(&self, si: usize, vi: usize, m: usize) -> bool {
         let st = &self.s.staves[si];
+        let cue_up = self.cue_up.get(si).and_then(|c| c.get(m)).copied().flatten();
         if st.voices[vi].cue {
-            return true;
+            return cue_up.unwrap_or(true);
         }
-        let cue_here = st.voices.iter().enumerate().any(|(i, v)| v.cue && self.active[si][i].get(m).copied().unwrap_or(false));
-        if cue_here {
-            return false;
+        if let Some(up) = cue_up {
+            return !up;
         }
         vi % 2 == 0
     }
@@ -305,6 +309,22 @@ impl<'a> Engraver<'a> {
                         a
                     })
                     .collect()
+            })
+            .collect();
+        self.cue_up = self
+            .s
+            .staves
+            .iter()
+            .map(|st| {
+                let mut a = vec![None; nm];
+                for v in st.voices.iter().filter(|v| v.cue) {
+                    for e in &v.events {
+                        if e.kind == EvKind::Note && e.measure < nm && a[e.measure].is_none() {
+                            a[e.measure] = Some(e.stem != Some(Dir::Down));
+                        }
+                    }
+                }
+                a
             })
             .collect();
     }
@@ -933,7 +953,7 @@ impl<'a> Engraver<'a> {
                 let clef_w = s
                     .staves
                     .iter()
-                    .flat_map(|st| st.clefs.iter().filter(|(t, _)| *t == end && !t.is_zero()))
+                    .flat_map(|st| st.clefs.iter().filter(|(t, _)| *t == end && !t.is_zero() && !st.clefs_after.contains(t)))
                     .map(|(_, c)| glyph(c.change_glyph()).width())
                     .fold(0.0, f64::max);
                 if clef_w > 0.0 {
@@ -959,7 +979,23 @@ impl<'a> Engraver<'a> {
         if m.show_time && u.first > 0 {
             cw += self.max_time_width(m.start) + 1.0;
         }
+        cw += self.clef_after_width(m.start);
         u.change_width = cw;
+    }
+
+    /// Room for clef changes drawn after the barline at `t` (cue clefs).
+    fn clef_after_width(&self, t: Frac) -> f64 {
+        if t.is_zero() {
+            return 0.0;
+        }
+        let w = self
+            .s
+            .staves
+            .iter()
+            .flat_map(|st| st.clefs.iter().filter(|(ct, _)| *ct == t && st.clefs_after.contains(ct)))
+            .map(|(_, c)| glyph(c.change_glyph()).width())
+            .fold(0.0, f64::max);
+        if w > 0.0 { w + CLEF_CHANGE_GAP + 0.4 } else { 0.0 }
     }
 
     /// Widest time signature any staff shows at `t`.
@@ -1609,7 +1645,7 @@ impl<'a> Engraver<'a> {
         for ui in plan.units.clone().skip(1) {
             let u = &self.units[ui];
             let m = &s.measures[u.first];
-            let mut cx = plan.unit_x[ui - plan.units.start] - u.change_width + 0.5;
+            let mut cx = plan.unit_x[ui - plan.units.start] - u.change_width + 0.5 + self.clef_after_width(m.start);
             let bi = st.bar_at(m.start);
             let b = &st.bars[bi];
             if m.key_change {
@@ -1652,7 +1688,11 @@ impl<'a> Engraver<'a> {
             let info = clef.info();
             let ex = self.x_of(plan, *t, mi);
             let g = clef.change_glyph();
-            let gx = if s.measures[mi].start == *t {
+            let first_of_unit = self.units[self.unit_of_measure[mi]].first == mi && self.unit_of_measure[mi] > plan.units.start;
+            let gx = if s.measures[mi].start == *t && st.clefs_after.contains(t) && first_of_unit {
+                // After the barline (a cue's clef), before any key or time change.
+                plan.unit_x[self.unit_of_measure[mi] - plan.units.start] - self.units[self.unit_of_measure[mi]].change_width + 0.5
+            } else if s.measures[mi].start == *t {
                 // Before the barline, clear of it.
                 let ui = self.unit_of_measure[mi];
                 let bar_x = if self.units[ui].first == mi && ui > plan.units.start {
@@ -2413,6 +2453,8 @@ impl<'a> Engraver<'a> {
         let vocal = part.family == Family::Voice || st.verses > 0;
         let in_sys = |m: usize| m >= m_first && m <= m_last;
 
+        self.draw_cue_labels(c, plan, si, m_first, m_last);
+
         // Current extents of notation (before annotations).
         let note_top = c.min_y.min(-half);
         let note_bot = c.max_y.max(half);
@@ -2651,6 +2693,76 @@ impl<'a> Engraver<'a> {
         // System-level marks on the top visible staff only.
         if is_top {
             self.draw_system_marks(c, plan, m_first, m_last, x0, half);
+        }
+    }
+
+    /// Cue labels: above or below the cue's first notes, clear of the staff by
+    /// `cues.label-staff-gap` and of the cue's notes, stems, articulations
+    /// and slurs by `cues.label-gap`.
+    fn draw_cue_labels(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, m_first: usize, m_last: usize) {
+        let st = &self.s.staves[si];
+        let half = staff_half_height(st).max(1.0);
+        let cs = &self.st.cues;
+        let size = self.st.text.label_size;
+        let in_sys = |m: usize| m >= m_first && m <= m_last;
+        for (vi, v) in st.voices.iter().enumerate() {
+            if !v.cue || !v.events.iter().any(|e| e.cue_label.is_some() && in_sys(e.measure)) {
+                continue;
+            }
+            let lines = self.beam_lines(plan, si, vi, m_first, m_last);
+            for (ei, e) in v.events.iter().enumerate() {
+                let Some((label, above)) = &e.cue_label else { continue };
+                if !in_sys(e.measure) {
+                    continue;
+                }
+                let x = self.ex(plan, si, vi, ei);
+                let w = text_width(label, size, false);
+                // The extent of the cue's own notation under the label.
+                let (mut top, mut bot) = (f64::INFINITY, f64::NEG_INFINITY);
+                for (ej, f) in v.events.iter().enumerate().skip(ei) {
+                    if !in_sys(f.measure) {
+                        break;
+                    }
+                    let fx = self.ex(plan, si, vi, ej);
+                    if fx > x + w + 0.3 {
+                        break;
+                    }
+                    if f.kind != EvKind::Note || f.heads.is_empty() {
+                        continue;
+                    }
+                    let k = Self::k(f);
+                    let hi = f.heads.iter().map(|h| h.pos).max().unwrap_or(0);
+                    let lo = f.heads.iter().map(|h| h.pos).min().unwrap_or(0);
+                    top = top.min(ypos(hi) - 0.5 * k);
+                    bot = bot.max(ypos(lo) + 0.5 * k);
+                    let sh = &self.shapes[si][vi][ej];
+                    if let Some(dir) = sh.stem.filter(|_| f.log >= 1) {
+                        let y1 = self.tip(&lines, si, vi, ej).unwrap_or_else(|| self.stem_geometry(fx, f, dir).2);
+                        top = top.min(y1);
+                        bot = bot.max(y1);
+                    }
+                    if !f.arts.is_empty() {
+                        if *above {
+                            top -= 1.0 * k;
+                        } else {
+                            bot += 1.0 * k;
+                        }
+                    }
+                    if v.slurs.iter().any(|&(a, b)| a <= ej && ej <= b && b > a) {
+                        if *above {
+                            top -= 1.2 * k;
+                        } else {
+                            bot += 1.2 * k;
+                        }
+                    }
+                }
+                let y = if *above {
+                    (-half - cs.label_staff_gap).min(top - cs.label_gap) - size * 0.25
+                } else {
+                    (half + cs.label_staff_gap).max(bot + cs.label_gap) + size * 0.75
+                };
+                c.text(x, y, label.clone(), size, "start", "normal", "cue-label");
+            }
         }
     }
 

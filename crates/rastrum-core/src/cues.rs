@@ -8,9 +8,9 @@
 
 use serde_json::Value;
 
-use crate::ast::Span;
+use crate::ast::{Articulation, Span};
 use crate::instruments::ClefKind;
-use crate::model::{used_transposition, CueReq, EvKind, Event, Hairpin, Part, Score, Staff, Tuplet, Voice};
+use crate::model::{used_transposition, CueReq, Dir, EvKind, Event, Hairpin, Part, Score, Staff, Tuplet, Voice};
 use crate::pitch::{Frac, Interval, Pitch};
 use crate::style::{CueStyle, Style};
 
@@ -50,6 +50,108 @@ pub(crate) fn cue_pitch(pitch: Pitch, mode: &str, host: Interval, source: Interv
     }
 }
 
+/// Is this articulation kept in a cue with these settings?
+fn keep_articulation(a: Articulation, set: &CueStyle) -> bool {
+    use Articulation::*;
+    match a {
+        Fermata => set.fermatas,
+        Trill | Turn | Mordent | Prall => set.ornaments,
+        // Bowings only matter to the cued player.
+        UpBow | DownBow => false,
+        Harmonic | Open | Stopped | Snap => set.techniques,
+        Staccato | Tenuto | Marcato | Accent | Staccatissimo | Breath | Caesura => set.articulations,
+    }
+}
+
+/// Does this text name a playing technique (*pizz.*, *arco*, *con sord.*)?
+pub(crate) fn is_technique(text: &str) -> bool {
+    const WORDS: &[&str] = &[
+        "pizz", "arco", "con sord", "senza sord", "col legno", "c.l.", "sul pont", "sul tasto", "s.p.", "s.t.", "ord", "norm", "nat",
+        "spicc", "trem", "flz", "flatt", "flutter", "mute", "muted", "open", "stopped", "harm", "l.v.", "secco", "bisb", "étouffé",
+        "sord", "naturale", "slap", "half valve",
+    ];
+    let t = text.trim().to_lowercase();
+    WORDS.iter().any(|w| t == *w || (t.starts_with(w) && !t[w.len()..].starts_with(|c: char| c.is_alphabetic())) || (t.starts_with(w) && w.len() >= 4))
+}
+
+/// `true` if the instrument name already says its pitch (`Horn in F`, `E♭ Cl.`).
+fn pitch_span(name: &str) -> Option<(usize, usize)> {
+    let note = |s: &str| -> Option<usize> {
+        let mut it = s.char_indices();
+        let (_, c) = it.next()?;
+        if !('A'..='G').contains(&c) {
+            return None;
+        }
+        let mut end = c.len_utf8();
+        if let Some((i, a)) = it.next() {
+            if a == '♭' || a == '♯' {
+                end = i + a.len_utf8();
+            }
+        }
+        let rest = &s[end..];
+        (rest.is_empty() || rest.starts_with(' ')).then_some(end)
+    };
+    if let Some(i) = name.find(" in ") {
+        if let Some(n) = note(&name[i + 4..]) {
+            return Some((i, i + 4 + n));
+        }
+    }
+    if let Some(n) = note(name) {
+        if name[n..].starts_with(' ') {
+            return Some((0, n + 1));
+        }
+    }
+    None
+}
+
+/// The pitch an instrument is "in" (`F` for a horn), from its transposition.
+fn pitch_letter(trans: Interval) -> Option<String> {
+    if trans.octaves().is_some() {
+        return None;
+    }
+    let p = Pitch::new(0, 0, 4).transpose(trans);
+    let acc = match p.alter {
+        -2 => "𝄫",
+        -1 => "♭",
+        1 => "♯",
+        2 => "𝄪",
+        _ => "",
+    };
+    Some(format!("{}{acc}", ['C', 'D', 'E', 'F', 'G', 'A', 'B'][p.step as usize]))
+}
+
+/// The label of a cue, from the settings: the part's name, with or without
+/// its pitch, and `8va`/`8vb` when the cue is drawn `octaves` away from
+/// where it sounds.
+fn cue_label(set: &CueStyle, part: &Part, trans: Interval, octaves: i32) -> Option<String> {
+    let name = match set.label.as_str() {
+        "short" => if part.short.is_empty() { part.name.clone() } else { part.short.clone() },
+        "full" => part.name.clone(),
+        "none" | "" => return None,
+        other => return Some(other.to_string()),
+    };
+    let mut name = match (set.label_pitch, pitch_span(&name)) {
+        (false, Some((a, b))) => format!("{}{}", &name[..a], &name[b..]),
+        (true, None) => match pitch_letter(trans) {
+            Some(p) => format!("{p} {name}"),
+            None => name,
+        },
+        _ => name,
+    };
+    if set.label_octave && octaves != 0 {
+        name.push(' ');
+        name.push_str(match octaves {
+            1 => "8va",
+            -1 => "8vb",
+            2 => "15ma",
+            -2 => "15mb",
+            n if n > 0 => "22ma",
+            _ => "22mb",
+        });
+    }
+    (!name.is_empty()).then_some(name)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn insert(
     staves: &mut [Staff],
@@ -75,6 +177,7 @@ pub(crate) fn insert(
         let mut voice = Voice { cue: true, ..Voice::default() };
         let mut cursor = Frac::ZERO;
         let mut clef_changes: Vec<(Frac, ClefKind)> = vec![];
+        let mut clef_after: Vec<Frac> = vec![];
         for (_, req) in &reqs[i..j] {
             if req.start < cursor {
                 warn(req.span, "this cue overlaps the cue before it on the same staff; it is left out".into());
@@ -109,19 +212,17 @@ pub(crate) fn insert(
                 }
                 let mut ev = e.clone();
                 ev.cue = Some(set.size);
-                ev.stem = Some(crate::model::Dir::Up);
                 ev.ottava = 0;
                 ev.labels.clear();
-                ev.pedal = None;
-                if !set.articulations {
-                    ev.arts.clear();
+                if !set.lines {
+                    ev.pedal = None;
                 }
+                ev.arts.retain(|a| keep_articulation(*a, &set));
                 if !set.dynamics {
                     ev.dynamics.clear();
                 }
-                if !set.text {
-                    ev.texts.clear();
-                }
+                // Technique words follow `techniques`; other text follows `text`.
+                ev.texts.retain(|(t, _)| if is_technique(t) { set.techniques } else { set.text });
                 if !set.chord_symbols {
                     ev.chord_symbol = None;
                 }
@@ -164,6 +265,7 @@ pub(crate) fn insert(
                 }
             }
             // Clef: the cued part's, or the host's moved by octaves to sit near the staff.
+            let mut shift = 0;
             if set.clef == "host" {
                 let mid = |t: Frac| {
                     let mut c = host_clefs[0].1;
@@ -176,7 +278,7 @@ pub(crate) fn insert(
                 };
                 let n: i32 = picked.iter().map(|e| e.heads.len() as i32).sum();
                 let sum: i32 = picked.iter().flat_map(|e| e.heads.iter().map(move |h| h.written.diatonic() - mid(e.time))).sum();
-                let shift = if n > 0 && (sum / n).abs() > 6 { -((sum as f64 / n as f64) / 7.0).round() as i32 } else { 0 };
+                shift = if n > 0 && (sum / n).abs() > 6 { -((sum as f64 / n as f64) / 7.0).round() as i32 } else { 0 };
                 if shift != 0 {
                     for e in &mut picked {
                         for h in e.heads.iter_mut().chain(e.graces.iter_mut().flat_map(|g| g.heads.iter_mut())) {
@@ -198,6 +300,9 @@ pub(crate) fn insert(
                 let mut changed = first != host_at(req.start);
                 if changed {
                     clef_changes.push((req.start, first));
+                    if set.clef_position == "after" {
+                        clef_after.push(req.start);
+                    }
                 }
                 for (t, c) in &src_staff.clefs {
                     if *t > req.start && *t < req.end {
@@ -209,15 +314,40 @@ pub(crate) fn insert(
                     clef_changes.push((req.end, host_at(req.end)));
                 }
             }
-            // Label above the first cue note.
-            let label = match set.label.as_str() {
-                "short" => Some(if src_part.short.is_empty() { src_part.name.clone() } else { src_part.short.clone() }),
-                "full" => Some(src_part.name.clone()),
-                "none" | "" => None,
-                other => Some(other.to_string()),
-            };
-            if let Some(l) = label.filter(|l| !l.is_empty()) {
-                picked[0].texts.insert(0, (l, true));
+            // Stems up, over the part's own music, unless the cue lies lower:
+            // below the part's notes, or below the middle line where it rests.
+            let clef_for = |t: Frac| if set.clef == "host" { clef_in(&host_clefs, t) } else { src_staff.clef_at(t) };
+            let mean = |v: &[(i32, i32)]| v.iter().map(|x| x.0).sum::<i32>() as f64 / v.len().max(1) as f64;
+            let cue_pos: Vec<(i32, i32)> = picked
+                .iter()
+                .flat_map(|e| { let m = clef_for(e.time).info().middle; e.heads.iter().map(move |h| (h.written.diatonic() - m, 0)) })
+                .collect();
+            let host_pos: Vec<(i32, i32)> = staves[si]
+                .voices
+                .iter()
+                .filter(|v| !v.cue)
+                .flat_map(|v| v.events.iter())
+                .filter(|e| e.kind == EvKind::Note && e.time < req.end && e.end() > req.start)
+                .flat_map(|e| { let m = clef_in(&host_clefs, e.time).info().middle; e.heads.iter().map(move |h| (h.pitch.transpose(host_trans.neg()).diatonic() - m, 0)) })
+                .collect();
+            let up = if host_pos.is_empty() { mean(&cue_pos) >= 0.0 } else { mean(&cue_pos) >= mean(&host_pos) };
+            for e in &mut picked {
+                e.stem = Some(if up { Dir::Up } else { Dir::Down });
+            }
+            // The label, on the stem side (or always above).
+            let mode = set.transpose.as_str();
+            let mut octaves = -octave - shift;
+            if matches!(mode, "auto" | "written") {
+                octaves += src_trans.octaves().unwrap_or(0);
+            }
+            if let Some(l) = cue_label(&set, src_part, src_trans, octaves) {
+                picked[0].cue_label = Some((l, up || set.label_placement == "above"));
+            }
+            // A label on the part's own next entry, such as "Play".
+            if !set.end_label.is_empty() {
+                if let Some(e) = staves[si].voices.iter_mut().filter(|v| !v.cue).flat_map(|v| v.events.iter_mut()).filter(|e| e.kind == EvKind::Note && e.time >= req.end).min_by_key(|e| e.time) {
+                    e.labels.insert(0, set.end_label.clone());
+                }
             }
 
             // Into the cue voice, with spacers in the gaps.
@@ -281,11 +411,23 @@ pub(crate) fn insert(
                 }
             }
             staff.clefs = kept;
+            staff.clefs_after.extend(clef_after);
             staff.voices.push(voice);
         }
         let _ = parts;
         i = j;
     }
+}
+
+/// The clef in force at `t`.
+fn clef_in(clefs: &[(Frac, ClefKind)], t: Frac) -> ClefKind {
+    let mut c = clefs[0].1;
+    for (ct, k) in clefs {
+        if *ct <= t {
+            c = *k;
+        }
+    }
+    c
 }
 
 #[cfg(test)]
@@ -331,7 +473,7 @@ part <clarinet> { #cue(part: cello)[R] | c1 }";
         assert_eq!(cue_names(&horn), vec!["d6"]);
         let v = horn.staves[0].voices.iter().find(|v| v.cue).unwrap();
         let first = v.events.iter().find(|e| e.kind == EvKind::Note).unwrap();
-        assert_eq!(first.texts[0].0, "Ob.");
+        assert_eq!(first.cue_label.as_ref().unwrap().0, "Ob.");
         assert!(first.cue.is_some());
         // Also in the score, when asked.
         let (full, _) = build(&format!("style {{ cues.in-score: on }}\n{BAND}"), None);
@@ -372,7 +514,95 @@ part <clarinet> { #cue(part: cello)[R] | c1 }";
         let (s, _) = build(&src.replace("slurs: false, dynamics: off", "label: none"), Some("flute"));
         let v = s.staves[0].voices.iter().find(|v| v.cue).unwrap();
         assert_eq!(v.slurs.len(), 1);
-        assert!(v.events.iter().all(|e| e.texts.is_empty()));
+        assert!(v.events.iter().all(|e| e.cue_label.is_none()));
+    }
+
+    fn cue_voice(s: &Score) -> &Voice {
+        s.staves[0].voices.iter().find(|v| v.cue).expect("a cue voice")
+    }
+
+    #[test]
+    fn cue_notation_defaults() {
+        use Articulation::*;
+        let src = "part <violin1> { g4#trill#fermata#upbow#harmonic#text[pizz.] b*#text[dolce] d'#> f }
+part <flute> { #cue(part: violin1)[R] }";
+        let (s, d) = build(src, Some("flute"));
+        assert!(errors(&d).is_empty(), "{d:?}");
+        let v = cue_voice(&s);
+        let n: Vec<&Event> = v.events.iter().filter(|e| e.kind == EvKind::Note).collect();
+        // Ornaments and techniques in, fermatas and bowings out.
+        assert_eq!(n[0].arts, vec![Trill, Harmonic]);
+        assert_eq!(n[0].texts.iter().map(|t| t.0.as_str()).collect::<Vec<_>>(), vec!["pizz."]);
+        assert!(n[1].texts.is_empty());
+        assert_eq!(n[1].arts, vec![Staccato]);
+        assert_eq!(n[0].cue, Some(0.75));
+        let (s, _) = build(&src.replace("violin1)", "violin1, ornaments: off, techniques: off, fermatas: on, text: on)"), Some("flute"));
+        let n: Vec<&Event> = cue_voice(&s).events.iter().filter(|e| e.kind == EvKind::Note).collect();
+        assert_eq!(n[0].arts, vec![Fermata]);
+        assert!(n[0].texts.is_empty());
+        assert_eq!(n[1].texts[0].0, "dolce");
+        // Lyrics are in by default.
+        let (s, _) = build("part <soprano> { c4 d e f lyrics { Glo- ri- a, oh } }\npart <flute> { #cue(part: soprano)[R] }", Some("flute"));
+        assert!(cue_voice(&s).events.iter().any(|e| !e.lyrics.is_empty()));
+    }
+
+    #[test]
+    fn cue_direction_and_label() {
+        // A low cue over a resting part points its stems down, label below.
+        let (s, d) = build("part <cello> { c,4 d e f }\npart <violin> { #cue(part: cello)[R] }", Some("violin"));
+        assert!(errors(&d).is_empty(), "{d:?}");
+        let v = cue_voice(&s);
+        assert!(v.events.iter().filter(|e| e.kind == EvKind::Note).all(|e| e.stem == Some(Dir::Down)));
+        let first = v.events.iter().find(|e| e.kind == EvKind::Note).unwrap();
+        assert_eq!(first.cue_label, Some(("Vc.".to_string(), false)));
+        // `label-placement: above` keeps it above.
+        let (s, _) = build("part <cello> { c,4 d e f }\npart <violin> { #cue(part: cello, label-placement: above)[R] }", Some("violin"));
+        assert!(cue_voice(&s).events[0].cue_label.as_ref().unwrap().1);
+        // A high cue goes up.
+        let (s, _) = build("part <oboe> { c''4 d e f }\npart <violin> { #cue(part: oboe)[R] }", Some("violin"));
+        assert!(cue_voice(&s).events.iter().filter(|e| e.kind == EvKind::Note).all(|e| e.stem == Some(Dir::Up)));
+    }
+
+    fn label_of(src: &str, part: &str) -> Option<String> {
+        let (s, d) = build(src, Some(part));
+        assert!(errors(&d).is_empty(), "{d:?}");
+        cue_voice(&s).events.iter().find_map(|e| e.cue_label.as_ref().map(|l| l.0.clone()))
+    }
+
+    #[test]
+    fn cue_label_pitch_and_octave() {
+        let src = "part <clarinet-eb> { c''1 }\npart <horn> { c''1 }\npart <piccolo> { c'''1 }\npart <contrabassoon> { c1 }
+part <oboe> { #cue(part: XX)[R] }";
+        // Pitch left out by default, and added back on request.
+        assert_eq!(label_of(&src.replace("XX", "clarinet-eb"), "oboe").as_deref(), Some("Cl."));
+        assert_eq!(label_of(&src.replace("XX", "clarinet-eb, label-pitch: on"), "oboe").as_deref(), Some("E♭ Cl."));
+        assert_eq!(label_of(&src.replace("XX", "horn, label-pitch: on"), "oboe").as_deref(), Some("F Hn."));
+        assert_eq!(label_of(&src.replace("XX", "horn, label: full"), "oboe").as_deref(), Some("Horn"));
+        assert_eq!(label_of(&src.replace("XX", "horn, label: full, label-pitch: on"), "oboe").as_deref(), Some("Horn in F"));
+        // Octave-transposing instruments, drawn as written, say so.
+        assert_eq!(label_of(&src.replace("XX", "piccolo"), "oboe").as_deref(), Some("Picc. 8va"));
+        assert_eq!(label_of(&src.replace("XX", "contrabassoon"), "oboe").as_deref(), Some("Cbsn. 8vb"));
+        assert_eq!(label_of(&src.replace("XX", "contrabassoon, octave: 1"), "oboe").as_deref(), Some("Cbsn. 15mb"));
+        assert_eq!(label_of(&src.replace("XX", "piccolo, label-octave: off"), "oboe").as_deref(), Some("Picc."));
+        assert_eq!(label_of(&src.replace("XX", "piccolo, transpose: concert"), "oboe").as_deref(), Some("Picc."));
+    }
+
+    #[test]
+    fn cue_end_label_and_clef_position() {
+        let src = "part <cello> { c,1 | d }\npart <flute> { #cue(part: cello)[R] | c''1 }";
+        let (s, _) = build(src, Some("flute"));
+        assert!(s.staves[0].voices[0].events.iter().all(|e| e.labels.is_empty()));
+        assert!(s.staves[0].clefs_after.is_empty());
+        let (s, d) = build(&src.replace("cello)", "cello, end-label: Play)"), Some("flute"));
+        assert!(errors(&d).is_empty(), "{d:?}");
+        let host = &s.staves[0].voices[0];
+        assert_eq!(host.events.iter().find(|e| e.kind == EvKind::Note).unwrap().labels, vec!["Play".to_string()]);
+        let src2 = "part <cello> { c,1 | d | e }\npart <flute> { c''1 | #cue(part: cello, clef-position: after)[R] | c''1 }";
+        let (s, d) = build(src2, Some("flute"));
+        assert!(errors(&d).is_empty(), "{d:?}");
+        assert_eq!(s.staves[0].clefs_after, vec![Frac::int(1)]);
+        let (_, d) = build(&src2.replace("after", "middle"), Some("flute"));
+        assert!(errors(&d).iter().any(|m| m.contains("before or after")), "{d:?}");
     }
 
     #[test]

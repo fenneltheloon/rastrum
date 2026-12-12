@@ -207,6 +207,8 @@ pub struct Event {
     /// A cue note: its size relative to normal notes. Its written pitch is
     /// set when the cue is made and kept as is.
     pub cue: Option<f64>,
+    /// The label on a cue (its instrument name), and whether it goes above.
+    pub cue_label: Option<(String, bool)>,
     /// Index of the score measure (layout unit) containing this event.
     pub measure: usize,
     /// Index of the staff's own bar containing this event.
@@ -241,6 +243,7 @@ impl Event {
             ottava: 0,
             tie_in: false,
             cue: None,
+            cue_label: None,
             measure: 0,
             bar: 0,
             span,
@@ -318,6 +321,9 @@ pub struct Staff {
     pub keys: Vec<Key>,
     pub voices: Vec<Voice>,
     pub verses: usize,
+    /// Times of clef changes, at a barline, that are drawn after the barline
+    /// instead of before it (cue clefs with `cues.clef-position: after`).
+    pub clefs_after: Vec<Frac>,
 }
 
 impl Staff {
@@ -1125,6 +1131,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 keys: vec![],
                 voices,
                 verses: sdef.lyrics.len(),
+                clefs_after: vec![],
             });
             let staff = staves.last_mut().unwrap();
             for (verse, syls) in sdef.lyrics.iter().enumerate() {
