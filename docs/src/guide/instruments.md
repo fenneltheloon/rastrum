@@ -33,6 +33,13 @@ command line, or use `transpose: "concert"` in Typst to engrave every part at
 sounding pitch. Octave-transposing instruments, such as piccolo, guitar and
 double bass, keep their octave transposition, as is customary.
 
+## Fretted instruments
+
+Guitars, bass guitar, ukulele, mandolin, banjo, bouzouki and lute also know
+their strings. They can be shown as notation, tablature or both, entered either
+way, and given other tunings and capos: see [Fretted instruments and
+tablature](tablature.md).
+
 ## Sketch staves
 
 For a sketch, an exercise, or music not tied to one instrument, use a sketch

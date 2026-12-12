@@ -256,8 +256,8 @@ pub type FretResult = Option<Fretting>;
 /// string can reach come back as `None`.
 pub fn assign(tuning: &Tuning, events: &[FretEvent], prefs: FretPrefs) -> Vec<Vec<FretResult>> {
     const MAX_CANDIDATES: usize = 48;
-    // Candidate fingerings per event: (cost, hand position, frettings).
-    let per_event: Vec<Vec<(f64, f64, Vec<FretResult>)>> = events
+    // Candidate fingerings per event: (cost, lowest and highest stopped fret, frettings).
+    let per_event: Vec<Vec<(f64, f64, f64, Vec<FretResult>)>> = events
         .iter()
         .map(|ev| {
             let mut c = chord_candidates(tuning, ev, prefs);
@@ -271,15 +271,18 @@ pub fn assign(tuning: &Tuning, events: &[FretEvent], prefs: FretPrefs) -> Vec<Ve
     let mut best: Vec<Vec<(f64, usize)>> = Vec::with_capacity(events.len());
     for (i, cands) in per_event.iter().enumerate() {
         let mut row = Vec::with_capacity(cands.len());
-        for (cost, pos, _) in cands {
+        for (cost, pos, hi, _) in cands {
             if i == 0 || per_event[i - 1].is_empty() {
                 row.push((*cost, usize::MAX));
                 continue;
             }
             let prev = &per_event[i - 1];
             let (mut bc, mut bj) = (f64::INFINITY, 0);
-            for (j, (_, ppos, _)) in prev.iter().enumerate() {
-                let move_cost = if pos.is_nan() || ppos.is_nan() { 0.0 } else { (pos - ppos).abs() * 0.6 };
+            for (j, (_, ppos, _, _)) in prev.iter().enumerate() {
+                // Notes under the hand where it already is cost nothing; a
+                // shift costs a little, more the further it goes.
+                let span = prefs.max_span.max(1) as f64;
+                let move_cost = if pos.is_nan() || ppos.is_nan() || (*pos >= *ppos && *hi <= ppos + span - 1.0) { 0.0 } else { 0.2 + (pos - ppos).abs() * 0.1 };
                 let c = best[i - 1][j].0 + move_cost;
                 if c < bc {
                     bc = c;
@@ -304,7 +307,7 @@ pub fn assign(tuning: &Tuning, events: &[FretEvent], prefs: FretPrefs) -> Vec<Ve
             Some(k) if k != usize::MAX => k,
             _ => (0..best[i].len()).min_by(|&a, &b| best[i][a].0.total_cmp(&best[i][b].0)).unwrap(),
         };
-        out[i] = per_event[i][k].2.clone();
+        out[i] = per_event[i][k].3.clone();
         pick = Some(best[i][k].1);
     }
     out
@@ -312,7 +315,7 @@ pub fn assign(tuning: &Tuning, events: &[FretEvent], prefs: FretPrefs) -> Vec<Ve
 
 /// Every playable fingering of one event, with its own cost and the hand
 /// position it implies (`NaN` when every note is open).
-fn chord_candidates(tuning: &Tuning, ev: &FretEvent, prefs: FretPrefs) -> Vec<(f64, f64, Vec<FretResult>)> {
+fn chord_candidates(tuning: &Tuning, ev: &FretEvent, prefs: FretPrefs) -> Vec<(f64, f64, f64, Vec<FretResult>)> {
     let options: Vec<Vec<Fretting>> = ev
         .notes
         .iter()
@@ -383,9 +386,10 @@ fn chord_candidates(tuning: &Tuning, ev: &FretEvent, prefs: FretPrefs) -> Vec<(f
             Some(l) => l as f64,
             None => f64::NAN,
         };
-        // Lower on the neck is easier to read and play.
+        // Lower on the neck is easier to read and play, and the high frets
+        // are kept for when they are needed.
         if let Some(h) = hi {
-            cost += h as f64 * 0.15;
+            cost += h as f64 * 0.1 + (h as f64 - 5.0).max(0.0) * 0.3;
         }
         for f in combo.iter().flatten() {
             if f.fret == 0 && !prefs.prefer_open {
@@ -405,7 +409,7 @@ fn chord_candidates(tuning: &Tuning, ev: &FretEvent, prefs: FretPrefs) -> Vec<(f
         for (k, f) in playable.iter().zip(combo) {
             result[*k] = f;
         }
-        out.push((cost, pos, result));
+        out.push((cost, pos, hi.map_or(f64::NAN, |h| h as f64), result));
     }
     out
 }
@@ -465,6 +469,10 @@ mod tests {
         let r = assign(&t, &[ev], FretPrefs::default());
         let got: Vec<_> = r[0].iter().map(|f| f.map(|f| (f.string, f.fret)).unwrap()).collect();
         assert_eq!(got, vec![(5, 3), (4, 2), (3, 0), (2, 1), (1, 0)]);
+        // A melody climbs one string before it jumps up the neck.
+        let evs: Vec<FretEvent> = ["E4", "G4", "B4", "E5"].iter().map(|s| FretEvent { notes: vec![(semi(s), None)], ..Default::default() }).collect();
+        let r = assign(&t, &evs, FretPrefs::default());
+        assert_eq!(r[1][0], Some(Fretting { string: 1, fret: 3 }), "{r:?}");
         // A scale stays in first position.
         let evs: Vec<FretEvent> = ["G3", "A3", "B3", "C4", "D4"].iter().map(|s| FretEvent { notes: vec![(semi(s), None)], ..Default::default() }).collect();
         let r = assign(&t, &evs, FretPrefs::default());

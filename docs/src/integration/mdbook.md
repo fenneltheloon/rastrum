@@ -42,6 +42,7 @@ the build with a message naming the chapter. Broken examples can't be published.
 | `\{{#rastrum instruments}}` | every instrument |
 | `\{{#rastrum instruments brass}}` | one family |
 | `\{{#rastrum papers}}` | paper sizes |
+| `\{{#rastrum tunings}}` | tuning presets of fretted instruments |
 | `\{{#rastrum cli-help}}` | the CLI's help text |
 | `\{{#rastrum version}}` | the version |
 
