@@ -125,6 +125,53 @@ style_group!(NoteStyle, "notes", "Notes", "Noteheads, stems, dots, accidentals a
     rest_avoidance: bool = true; "Move rests of one voice vertically out of the way of another voice's notes."
 });
 
+style_group!(AccidentalStyle, "accidentals", "Accidentals", "Which accidentals are printed: how long an accidental lasts, how double accidentals are cancelled, trill intervals and altered unisons. Cautionary accidentals have their own groups: `cautionary` (common practice), `modernist` and `second-viennese`." {
+    duration: String = s("common-practice"); "How long an accidental lasts. `common-practice`: until the end of the bar, at that staff position only (one octave), for every voice on the staff; key-signature notes need no accidental. `second-viennese`: one note only, and every note shows an accidental, naturals and key-signature notes included (see `second-viennese`). `modernist`: one note only; every note that differs from the key signature shows an accidental, and naturals that only cancel an earlier accidental are left out (see `modernist`)."
+    double_cancellation: String = s("modern"); "A single sharp or flat after a double one at the same position: `modern` prints just the new accidental (♯ after 𝄪); `archaic` puts a natural in front of it (♮♯ after 𝄪)."
+    trill_key_interval: bool = false; "Print the accidental of a trill's upper note above the trill sign even when the key signature already alters that note (the upper note of a trill on F♯ in E major is G♯)."
+    altered_unisons: String = s("split-stem"); "A chord with the same note at two alterations (A♮ and A♯): `split-stem` puts the second note beside the first, with its accidental between them, on a short branch of the stem; `single-stem` puts both noteheads on one stem, side by side, with both accidentals in front."
+    altered_unison_chords: String = s("one-side"); "A chord with more than one altered unison: `one-side` puts every second note on the same side of the stem; `alternate` places them on alternate sides."
+});
+
+style_group!(CautionaryStyle, "cautionary", "Cautionary accidentals", "Cautionary (courtesy) accidentals under the `common-practice` duration rule. Each `none | show | parentheses` setting decides whether the reminder is left out, printed like any accidental, or printed in parentheses. A note that needs a real accidental always gets it; these settings only add reminders on notes that need none. `?` after a note always asks for a cautionary in parentheses, and `!` for a plain accidental." {
+    other_octave: String = s("show"); "A note in another octave than an accidental earlier in the bar (F♯4 then F5 gets ♮): `none`, `show` or `parentheses`."
+    next_bar: String = s("show"); "A note in the bar after an accidental, at the same octave (F♯4, then F4 in the next bar gets ♮)."
+    next_bar_other_octave: String = s("show"); "A note in the bar after an accidental, in another octave."
+    next_bar_first: String = s("none"); "Only the first note of that letter name in the next bar, in any octave, gets the reminder. `none` turns this off (the two `next-bar` settings apply); `show` or `parentheses` takes precedence over them and leaves out later reminders on that letter in the bar."
+    restate: bool = false; "Repeat a cautionary on later notes at the same position in the bar. Normally a note gets a reminder only the first time."
+    after_grace: String = s("none"); "A note after a grace note that introduced an accidental, at the grace note's pitch."
+    after_trill: String = s("show"); "A note after a trill whose interval introduced an accidental, at the trill's upper note."
+    after_cue: String = s("show"); "A note after a cue that introduced an accidental. Reserved for cues: it takes effect once cue notes exist."
+    key_change: String = s("none"); "Notes in the bar after a change of key signature whose letter changed alteration (B♭ in E♭ major, then B in D major gets ♮)."
+    mid_bar_key_change: String = s("none"); "Notes after a key change in the middle of a bar. Reserved: key changes currently take effect at the next barline."
+    restate_after_cancellation: bool = false; "When a key change prints cancellation naturals (to C major or an open key), also give the following notes of those letters a cautionary: in the style of `cautionary.key-change`, or in parentheses when that is `none`."
+    after_enharmonic: bool = true; "Keep a reminder on a note even when an enharmonic equivalent of the earlier accidental has been played since (B♭, then A♯, then B still gets ♮). `false` drops it."
+    augmented_diminished: String = s("none"); "A note without an accidental that forms an augmented or diminished interval with a note that has one, sounding with it on the staff or just before it in the same voice (tritones excepted)."
+    suppress_other_voices: bool = true; "Leave out reminders on a note that repeats the pitch and octave of an accidental in another voice of the staff. `false` gives such notes a cautionary, which helps in complex music for one player across voices."
+});
+
+style_group!(ModernistStyle, "modernist", "Modernist accidentals", "Options for the `modernist` duration rule (`accidentals.duration: modernist`)." {
+    persist: String = s("note"); "`note`: an accidental applies to one note only; `bar`: it lasts to the end of the bar, at that position, like common practice."
+    immediate_repeats: String = s("always"); "A note repeated straight away in the same voice: `always` restates its accidental; `after-change` restates it only after a different pitch. Only with `persist: note`."
+    beamed_repeats: String = s("always"); "Repeated notes within a beamed group: `always` restates the accidental; `once` prints it on the first note of the group only. Only with `persist: note`."
+    cancel_conflicting: bool = false; "Print a natural on a note right after a note of the same letter with a different accidental (C♯ then C gets ♮). Only with `persist: note`."
+    same_octave: String = s("none"); "Cautionary on a note at the same position as an earlier accidental in the bar: `none`, `show` or `parentheses`."
+    other_octave: String = s("none"); "Cautionary on a note in another octave than an earlier accidental in the bar."
+    next_bar: String = s("none"); "Cautionary on a note in the bar after an accidental, at the same octave."
+    next_bar_other_octave: String = s("none"); "Cautionary on a note in the bar after an accidental, in another octave."
+});
+
+style_group!(SecondVienneseStyle, "second-viennese", "Second Viennese School accidentals", "Options for the `second-viennese` duration rule (`accidentals.duration: second-viennese`), where every note shows an accidental." {
+    bar_repeats: String = s("always"); "A note that repeats a pitch from earlier in the bar: `always` restates the accidental; `once` prints it the first time in the bar only."
+    immediate_repeats: String = s("always"); "A note repeated straight away in the same voice: `always` or `after-change` (only after a different pitch). Only with `bar-repeats: always`."
+    beamed_repeats: String = s("always"); "Repeated notes within a beamed group: `always` or `once` (first note of the group only). Only with `bar-repeats: always`."
+});
+
+style_group!(TranspositionStyle, "transposition", "Transposition", "Spelling of transposing instruments' written parts." {
+    fewer_key_accidentals: bool = true; "Use the enharmonic key signature with fewer accidentals (D♭ major rather than C♯ major). Notes are respelled to match. Ties (F♯ and G♭ major) keep the plain transposition. `false` respells only keys beyond seven sharps or flats."
+    simpler_accidentals: bool = true; "Respell written notes that come out with a double sharp or double flat after transposition (F𝄪 becomes G) when the concert pitch had none."
+});
+
 style_group!(BeamStyle, "beams", "Beams", "Automatic and manual beaming, and beam geometry." {
     auto: bool = true; "Beam notes automatically by beat. Use `#autobeam(off)`, `[ ]` and `#nobeam` to control individual passages."
     thickness: f64 = 0.5; "Beam thickness."
@@ -259,6 +306,11 @@ pub struct Style {
     pub text: TextStyle,
     pub staves: StaffStyle,
     pub notes: NoteStyle,
+    pub accidentals: AccidentalStyle,
+    pub cautionary: CautionaryStyle,
+    pub modernist: ModernistStyle,
+    pub second_viennese: SecondVienneseStyle,
+    pub transposition: TranspositionStyle,
     pub beams: BeamStyle,
     pub slurs: SlurStyle,
     pub articulations: ArticulationStyle,
@@ -284,6 +336,11 @@ impl Style {
             TextStyle::group_doc(),
             StaffStyle::group_doc(),
             NoteStyle::group_doc(),
+            AccidentalStyle::group_doc(),
+            CautionaryStyle::group_doc(),
+            ModernistStyle::group_doc(),
+            SecondVienneseStyle::group_doc(),
+            TranspositionStyle::group_doc(),
             BeamStyle::group_doc(),
             SlurStyle::group_doc(),
             ArticulationStyle::group_doc(),
@@ -332,6 +389,7 @@ impl Style {
                 *slot = coerce(v, slot);
             }
         }
+        check_choices(&mut merged, &mut problems);
         match serde_json::from_value::<Style>(merged) {
             Ok(st) => (st, problems),
             Err(e) => {
@@ -364,6 +422,51 @@ impl Style {
     pub fn margins_mm(&self) -> (f64, f64, f64, f64) {
         let p = |s: &str, d: f64| parse_length_mm(s).unwrap_or(d);
         (p(&self.page.margin_top, 15.0), p(&self.page.margin_right, 15.0), p(&self.page.margin_bottom, 18.0), p(&self.page.margin_left, 15.0))
+    }
+}
+
+const CAUTION: &[&str] = &["none", "show", "parentheses"];
+
+/// Settings that take one of a fixed set of words, with the accepted words.
+pub const CHOICES: &[(&str, &[&str])] = &[
+    ("accidentals.duration", &["common-practice", "second-viennese", "modernist"]),
+    ("accidentals.double-cancellation", &["modern", "archaic"]),
+    ("accidentals.altered-unisons", &["split-stem", "single-stem"]),
+    ("accidentals.altered-unison-chords", &["one-side", "alternate"]),
+    ("cautionary.other-octave", CAUTION),
+    ("cautionary.next-bar", CAUTION),
+    ("cautionary.next-bar-other-octave", CAUTION),
+    ("cautionary.next-bar-first", CAUTION),
+    ("cautionary.after-grace", CAUTION),
+    ("cautionary.after-trill", CAUTION),
+    ("cautionary.after-cue", CAUTION),
+    ("cautionary.key-change", CAUTION),
+    ("cautionary.mid-bar-key-change", CAUTION),
+    ("cautionary.augmented-diminished", CAUTION),
+    ("modernist.persist", &["note", "bar"]),
+    ("modernist.immediate-repeats", &["always", "after-change"]),
+    ("modernist.beamed-repeats", &["always", "once"]),
+    ("modernist.same-octave", CAUTION),
+    ("modernist.other-octave", CAUTION),
+    ("modernist.next-bar", CAUTION),
+    ("modernist.next-bar-other-octave", CAUTION),
+    ("second-viennese.bar-repeats", &["always", "once"]),
+    ("second-viennese.immediate-repeats", &["always", "after-change"]),
+    ("second-viennese.beamed-repeats", &["always", "once"]),
+];
+
+/// Reset settings with an unknown word to their default, with a warning.
+fn check_choices(merged: &mut Value, problems: &mut Vec<String>) {
+    let defaults = serde_json::to_value(Style::default()).unwrap();
+    for (key, allowed) in CHOICES {
+        let (group, field) = key.split_once('.').unwrap();
+        let v = &mut merged[group][field];
+        let ok = v.as_str().map_or(false, |s| allowed.contains(&s));
+        if !ok {
+            let shown = v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string());
+            problems.push(format!("unknown value `{shown}` for `{key}` (expected {})", allowed.iter().map(|a| format!("`{a}`")).collect::<Vec<_>>().join(", ")));
+            *v = defaults[group][field].clone();
+        }
     }
 }
 
@@ -534,6 +637,22 @@ mod tests {
         let a = json!({"beams.thicknes": 1});
         let (_, problems) = Style::resolve(&[&a]);
         assert!(problems[0].contains("beams.thickness"), "{problems:?}");
+    }
+
+    #[test]
+    fn choices_checked() {
+        let a = json!({"accidentals.duration": "modernist", "cautionary.next-bar": "parens"});
+        let (st, problems) = Style::resolve(&[&a]);
+        assert_eq!(st.accidentals.duration, "modernist");
+        assert_eq!(st.cautionary.next_bar, "show");
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("parentheses"), "{problems:?}");
+        // Every choice names a real setting whose default is allowed.
+        let d = serde_json::to_value(Style::default()).unwrap();
+        for (key, allowed) in CHOICES {
+            let (g, f) = key.split_once('.').unwrap();
+            assert!(allowed.contains(&d[g][f].as_str().unwrap()), "{key}");
+        }
     }
 
     #[test]

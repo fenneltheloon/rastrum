@@ -211,7 +211,8 @@ pub const COMMANDS: &[CommandDoc] = &[
     C::new(&["staccatissimo"], "Articulations", Note, "Staccatissimo wedge.", "c4#staccatissimo d"),
     C::new(&["fermata"], "Articulations", Note, "Fermata over the note or rest.", "c2 d#fermata"),
     // ── Ornaments ──
-    C::new(&["trill", "tr"], "Ornaments", Note, "Trill sign.", "c2#trill d"),
+    C::new(&["trill", "tr"], "Ornaments", Note, "Trill sign. The upper note is the next note of the scale, as the key signature and earlier accidentals make it; give its accidental to change it, which prints that accidental above the sign.", "c2#trill d#trill(upper: flat) c")
+        .params(&[opt("upper", "flat | sharp | natural | double-sharp | double-flat", "Accidental of the upper note, in concert pitch. Also `b`, `#`, `n`, `x`, `bb`.")]),
     C::new(&["turn"], "Ornaments", Note, "Turn.", "c2#turn d"),
     C::new(&["mordent"], "Ornaments", Note, "Mordent.", "c2#mordent d"),
     C::new(&["prall"], "Ornaments", Note, "Short trill (pralltriller).", "c2#prall d"),
