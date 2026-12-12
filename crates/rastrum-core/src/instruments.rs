@@ -101,6 +101,8 @@ pub enum Family {
     Strings,
     Rhythm,
     World,
+    /// Sketch staves: a bare staff in a given clef, with no range and no name.
+    Sketch,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -122,8 +124,9 @@ pub struct Instrument {
     pub clefs: &'static [ClefKind],
     /// Written → sounding interval.
     pub transposition: Interval,
-    /// Sounding range (low, high) in MIDI note numbers.
-    pub range: (i32, i32),
+    /// Usual sounding range (low, high) in MIDI note numbers. `None` for
+    /// sketch staves and unpitched percussion, which are never range-checked.
+    pub range: Option<(i32, i32)>,
     pub staff_lines: u8,
     pub percussion: bool,
     /// Whether this instrument conventionally uses key signatures.
@@ -132,6 +135,10 @@ pub struct Instrument {
 }
 
 impl Instrument {
+    /// Whether this is a sketch staff (no range, no default name on the score).
+    pub fn is_sketch(&self) -> bool {
+        self.family == Family::Sketch
+    }
     /// Sounding pitch at the middle line of the given staff; used as the
     /// starting reference for relative octave entry.
     pub fn reference_pitch(&self, staff: usize) -> Pitch {
@@ -185,7 +192,7 @@ const fn inst(
         tradition,
         clefs,
         transposition,
-        range,
+        range: Some(range),
         staff_lines: 5,
         percussion: false,
         key_signature: true,
@@ -203,12 +210,18 @@ const fn perc(id: &'static str, aliases: &'static [&'static str], name: &'static
         tradition,
         clefs: &[ClefKind::Percussion],
         transposition: P1,
-        range: (0, 127),
+        range: None,
         staff_lines: lines,
         percussion: true,
         key_signature: false,
         grouping: Single,
     }
+}
+
+/// A sketch staff: one staff in the given clef, at concert pitch, with no
+/// usual range (so no range warnings) and no instrument name on the score.
+const fn sketch(id: &'static str, aliases: &'static [&'static str], name: &'static str, clef: &'static [ClefKind]) -> Instrument {
+    Instrument { range: None, ..inst(id, aliases, name, "", Sketch, "sketch", clef, P1, (0, 127)) }
 }
 
 const fn no_key(mut i: Instrument) -> Instrument {
@@ -343,6 +356,11 @@ pub static INSTRUMENTS: &[Instrument] = &[
     inst("didgeridoo", &["didjeridu"], "Didgeridoo", "Didj.", World, "Aboriginal Australian", &[Bass], P1, (31, 55)),
     inst("concertina", &[], "Concertina", "Conc.", World, "folk", &[Treble], P1, (55, 96)),
     inst("pan-flute", &["panpipes", "nai"], "Pan Flute", "Pan Fl.", World, "Romanian/Andean", &[Treble], P1, (60, 96)),
+    // ── Sketch staves (no range, no name) ───────────────────────────────
+    sketch("sketch-treble", &["sketch", "treble-staff"], "Sketch (treble clef)", &[Treble]),
+    sketch("sketch-bass", &["bass-staff"], "Sketch (bass clef)", &[Bass]),
+    sketch("sketch-alto", &["alto-staff"], "Sketch (alto clef)", &[Alto]),
+    sketch("sketch-tenor", &["tenor-staff"], "Sketch (tenor clef)", &[ClefKind::Tenor]),
     inst("contrabass-clarinet", &[], "Contrabass Clarinet", "Cb. Cl.", Woodwind, "orchestral", &[Treble], Interval::new(-15, -26), (22, 65)),
 ];
 
@@ -424,6 +442,15 @@ mod tests {
         assert_eq!(lookup("alto-sax").unwrap().transposition, DOWN_M6);
         let ids: std::collections::HashSet<_> = INSTRUMENTS.iter().map(|i| i.id).collect();
         assert_eq!(ids.len(), INSTRUMENTS.len(), "duplicate instrument ids");
+    }
+    #[test]
+    fn sketch_staves() {
+        for (id, clef) in [("sketch-treble", ClefKind::Treble), ("sketch-bass", ClefKind::Bass), ("sketch-alto", ClefKind::Alto), ("sketch-tenor", ClefKind::Tenor)] {
+            let i = lookup(id).unwrap();
+            assert!(i.is_sketch() && i.range.is_none() && !i.transposing(), "{id}");
+            assert_eq!(i.clefs, &[clef]);
+        }
+        assert_eq!(lookup("sketch").unwrap().id, "sketch-treble");
     }
     #[test]
     fn reference_pitches() {

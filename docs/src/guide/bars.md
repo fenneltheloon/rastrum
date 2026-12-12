@@ -25,7 +25,7 @@ part flute { c4 d e | f2. | g4 a b | c2. }
 | `\|!` | dashed |
 
 ```rastrum
-part flute { c4 d e f || g a b c |! d e f g |: a b c d :|: e d c b :| c1 |. }
+part flute { c4 d e f || g a b c |! b a g f |: e d c d :|: e f g a :| g1 |. }
 ```
 
 A score with no final barline gets one automatically. A double barline is drawn

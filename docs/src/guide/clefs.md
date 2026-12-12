@@ -21,5 +21,5 @@ written.
 pitches you mean. Under the line they are drawn an octave lower (or higher):
 
 ```rastrum
-part flute { c''4 d e f #ottava(1) | g a b c | d1 #ottava(0) | c,,4 d e f }
+part flute { g'4 a b c #ottava(1) | d e f g | a1 #ottava(0) | c,4 d e f }
 ```

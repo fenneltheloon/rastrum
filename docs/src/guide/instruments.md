@@ -27,6 +27,19 @@ command line, or use `transpose: "concert"` in Typst to engrave every part at
 sounding pitch. Octave-transposing instruments, such as piccolo, guitar and
 double bass, keep their octave transposition, as is customary.
 
+## Sketch staves
+
+For a sketch, an exercise, or music not tied to one instrument, use a sketch
+staff: `sketch-treble`, `sketch-bass`, `sketch-alto` or `sketch-tenor` (`sketch`
+is short for `sketch-treble`). A sketch staff is a single staff in that clef, at
+concert pitch. It has no usual range, so it never gives range warnings, and it
+shows no instrument name unless you give the part one.
+
+```rastrum
+part sketch-treble { c''4 d e f | g1 }
+part sketch-bass "Bass line" { c,,4 b a g | c1 }
+```
+
 ## The instrument list
 
 More than a hundred instruments are built in, from the orchestra, bands, jazz,

@@ -975,6 +975,13 @@ pub fn build(sources: &Sources, doc: &ast::Document, opts: &Options, style: &Sty
             cx.warn(pdef.span, format!("part `{}` has no music", name));
             continue;
         }
+        // Sketch staves are unlabelled unless the part names itself; `name`
+        // stays as is above so diagnostics can still say which part.
+        let (name, short) = if known && inst.is_sketch() && pdef.name.is_none() {
+            (String::new(), pdef.short_name.clone().unwrap_or_default())
+        } else {
+            (name, short)
+        };
         parts.push(Part { name, short, instrument: inst, family: inst.family, grouping: inst.grouping, staves: first_staff..staves.len() });
         transpositions.push(transposition);
         part_tks.push(tk);
@@ -1007,7 +1014,7 @@ pub fn build(sources: &Sources, doc: &ast::Document, opts: &Options, style: &Sty
             let me = pb.iter().position(|m| m.end() == *bt);
             if mi.is_none() && me.is_none() && *bt > Frac::ZERO {
                 let n = pb[bar_index(pb, *bt)].number;
-                cx.warn(*span, format!("bar check failed: `|` falls inside bar {n} ({})", parts[part].name));
+                cx.warn(*span, format!("bar check failed: `|` falls inside bar {n} ({})", if parts[part].name.is_empty() { parts[part].instrument.name } else { &parts[part].name }));
                 continue;
             }
             for st in staves.iter_mut().filter(|s| s.part == part) {
@@ -1126,7 +1133,7 @@ pub fn build(sources: &Sources, doc: &ast::Document, opts: &Options, style: &Sty
 
     // Range warnings (sounding pitch).
     for part in &parts {
-        let (lo, hi) = part.instrument.range;
+        let Some((lo, hi)) = part.instrument.range else { continue };
         for st in &staves[part.staves.clone()] {
             if st.percussion {
                 continue;

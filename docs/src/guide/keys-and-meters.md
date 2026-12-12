@@ -4,7 +4,7 @@
 
 ```rastrum
 #key(eb, major)
-part flute { eb4 f g ab | #key(e, major) e, f# g# a | #key(c, minor) c, d eb f | #key(none) c, d e f }
+part flute { eb4 f g ab | #key(e, major) e, f# g# a | #key(c, minor) c, d eb f | #key(none) c d e f }
 ```
 
 `#key` takes a tonic and a mode: `major` (the default), `minor`, `dorian`,
