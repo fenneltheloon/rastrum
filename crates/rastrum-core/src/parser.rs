@@ -86,8 +86,8 @@ struct Parser<'l> {
     loader: Loader<'l>,
     /// Files being included (for cycle detection).
     stack: Vec<String>,
-    /// Where the last command in music ended, so `#p#<` (two commands) is not
-    /// taken for a command touching a note.
+    /// Where the last command in music ended, to word the error for `#p#<`
+    /// (two commands with no space) apart from `c4#p`.
     cmd_end: usize,
 }
 
@@ -1331,7 +1331,8 @@ impl<'l> Parser<'l> {
 
     fn hash_in(&mut self, items: &mut Vec<Item>, top_level: bool) {
         let start = self.pos;
-        let touches_before = !top_level && self.attached_to_previous(start) && self.cmd_end != start;
+        let touches_before = !top_level && self.attached_to_previous(start);
+        let after_cmd = self.cmd_end == start;
         self.hash_call(items, top_level);
         if top_level || self.pos <= start {
             return;
@@ -1345,11 +1346,17 @@ impl<'l> Parser<'l> {
                 .find(|&(_, c)| c.is_whitespace() || "({[|\"".contains(c))
                 .map_or(0, |(i, c)| i + c.len_utf8());
             let tok = &self.src[tok_start..start];
+            // For `c4 #p#<`, show only the command before: `#p #<`.
+            let tok = if after_cmd { tok.rsplit_once(' ').map_or(tok, |(_, t)| t) } else { tok };
             let sharp = match (tok.chars().last(), cmd.chars().nth(1)) {
                 (Some('a'..='g'), Some(c)) if c.is_ascii_alphabetic() || c == '<' => format!(" (or `{tok}# {cmd}` for a sharp)"),
                 _ => String::new(),
             };
-            let msg = format!("put a space between a note and a command: write `{tok} {cmd}`{sharp}");
+            let msg = if after_cmd {
+                format!("put a space between two commands: write `{tok} {cmd}`")
+            } else {
+                format!("put a space between a note and a command: write `{tok} {cmd}`{sharp}")
+            };
             self.error(start, msg);
         }
         if matches!(self.peek(), Some('a'..='g' | 'r' | 'R' | 's' | '<')) {
@@ -2283,12 +2290,15 @@ mod tests {
             assert!(errs.iter().any(|m| m.contains(want)), "{want}: {errs:?}");
         }
         assert_eq!(errs.len(), 4, "{errs:?}");
+        let (_, diags, _) = parse("part <flute> { c4 #p#< d }");
+        let errs: Vec<&str> = diags.iter().filter(|d| d.is_error()).map(|d| d.message.as_str()).collect();
+        assert_eq!(errs, ["put a space between two commands: write `#p #<`"]);
     }
 
     #[test]
     fn spaced_commands_parse() {
-        // Two commands may touch each other; brackets need no space.
-        let items = notes("part <flute> { f#4 #p#< g f#!> #! [a8 #p( b)] { #mark c } }");
+        // Brackets need no space.
+        let items = notes("part <flute> { f#4 #p #< g f#!> #! [a8 #p( b)] { #mark c } }");
         let n = items.iter().filter(|i| matches!(i, Item::Note { .. })).count();
         assert_eq!(n, 6);
     }

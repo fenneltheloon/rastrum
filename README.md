@@ -88,7 +88,7 @@ or when another hairpin with the same name starts.
 
 ### Commands (after a note unless noted)
 
-Put whitespace between a note and a command: `c4 #p`, `f# #fermata`. Right after a note name, `#` is always a sharp.
+Put whitespace between a note and a command, and between two commands: `c4 #p #<`, `f# #fermata`. Right after a note name, `#` is always a sharp.
 
 * Dynamics: `#ppp … #fff #fp #sf #sfz #sffz #rfz #fz #n`
 * Hairpins: `#<`, `#>`, `#!` (or `#cresc`, `#dim`)

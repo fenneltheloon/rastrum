@@ -3,9 +3,9 @@
 Commands start with `#` and apply to the preceding note, unless the
 description says they take effect where they appear. A command and a note are
 separate objects, so put whitespace between them: `c4 #p`, `f# #fermata`,
-`#mark[A] c1`. (`c4#p` is an error that shows the spaced spelling.) Commands
-may touch each other (`c4 #p#<`) and brackets (`[a8 #p( b)]`). Their syntax
-follows Typst's function calls:
+`#mark[A] c1`. Two commands are separated the same way: `c4 #p #<`. (`c4#p`
+and `#p#<` are errors that show the spaced spelling.) Commands may touch
+brackets: `[a8 #p( b)]`. Their syntax follows Typst's function calls:
 
 | Form | Example |
 |---|---|
