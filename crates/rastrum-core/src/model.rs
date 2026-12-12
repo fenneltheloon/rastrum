@@ -1681,7 +1681,7 @@ mod tests {
 
     #[test]
     fn named_overlapping_spans() {
-        let (s, d) = build_src("part <violin> { (@a c4 (@b d )@a e )@b f#<@x g#<@y a#!@x b#!@y }");
+        let (s, d) = build_src("part <violin> { (@a c4 (@b d )@a e )@b f #<@x g #<@y a #!@x b #!@y }");
         assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
         let v = &s.staves[0].voices[0];
         let mut slurs = v.slurs.clone();

@@ -55,6 +55,7 @@ pub fn parse_project(src: &str, loader: Loader) -> (Document, Vec<Diagnostic>, S
         drum_lines: None,
         loader,
         stack: vec![],
+        cmd_end: usize::MAX,
     };
     let mut doc = Document::default();
     p.top_level(&mut doc);
@@ -85,6 +86,9 @@ struct Parser<'l> {
     loader: Loader<'l>,
     /// Files being included (for cycle detection).
     stack: Vec<String>,
+    /// Where the last command in music ended, so `#p#<` (two commands) is not
+    /// taken for a command touching a note.
+    cmd_end: usize,
 }
 
 fn is_ident_char(c: char) -> bool {
@@ -1327,6 +1331,36 @@ impl<'l> Parser<'l> {
 
     fn hash_in(&mut self, items: &mut Vec<Item>, top_level: bool) {
         let start = self.pos;
+        let touches_before = !top_level && self.attached_to_previous(start) && self.cmd_end != start;
+        self.hash_call(items, top_level);
+        if top_level || self.pos <= start {
+            return;
+        }
+        let cmd = self.src[start..self.pos].to_string();
+        if touches_before {
+            // The token the command is glued to, e.g. `c4` in `c4#p`.
+            let tok_start = self.src[..start]
+                .char_indices()
+                .rev()
+                .find(|&(_, c)| c.is_whitespace() || "({[|\"".contains(c))
+                .map_or(0, |(i, c)| i + c.len_utf8());
+            let tok = &self.src[tok_start..start];
+            let sharp = match (tok.chars().last(), cmd.chars().nth(1)) {
+                (Some('a'..='g'), Some(c)) if c.is_ascii_alphabetic() || c == '<' => format!(" (or `{tok}# {cmd}` for a sharp)"),
+                _ => String::new(),
+            };
+            let msg = format!("put a space between a note and a command: write `{tok} {cmd}`{sharp}");
+            self.error(start, msg);
+        }
+        if matches!(self.peek(), Some('a'..='g' | 'r' | 'R' | 's' | '<')) {
+            let next: String = self.rest().chars().take_while(|c| !c.is_whitespace()).collect();
+            self.error(start, format!("put a space between a command and the next note: write `{cmd} {next}`"));
+        }
+        self.cmd_end = self.pos;
+    }
+
+    fn hash_call(&mut self, items: &mut Vec<Item>, top_level: bool) {
+        let start = self.pos;
         self.bump(); // '#'
         let name = match self.peek() {
             Some(c @ ('<' | '>' | '!')) => {
@@ -2236,8 +2270,26 @@ mod tests {
 
     #[test]
     fn skip_multiplier_and_beam_commands() {
-        let items = notes("part <flute> { s1*8 c8 d#nobeam #autobeam(off) #beamgroups(3+3+2) }");
+        let items = notes("part <flute> { s1*8 c8 d #nobeam #autobeam(off) #beamgroups(3+3+2) }");
         assert!(matches!(items[0], Item::Skip { count: 8, .. }));
         assert!(items.iter().any(|i| matches!(i, Item::Cmd { cmd: Command::BeamGroups(g), .. } if g == &vec![3, 3, 2])));
+    }
+
+    #[test]
+    fn commands_need_space_from_notes() {
+        let (_, diags, _) = parse("part <flute> { c4#p d4#< e f#text[x] | #mark[A]g1 }");
+        let errs: Vec<&str> = diags.iter().filter(|d| d.is_error()).map(|d| d.message.as_str()).collect();
+        for want in ["write `c4 #p`", "write `d4 #<`", "write `f #text[x]` (or `f# #text[x]` for a sharp)", "write `#mark[A] g1`"] {
+            assert!(errs.iter().any(|m| m.contains(want)), "{want}: {errs:?}");
+        }
+        assert_eq!(errs.len(), 4, "{errs:?}");
+    }
+
+    #[test]
+    fn spaced_commands_parse() {
+        // Two commands may touch each other; brackets need no space.
+        let items = notes("part <flute> { f#4 #p#< g f#!> #! [a8 #p( b)] { #mark c } }");
+        let n = items.iter().filter(|i| matches!(i, Item::Note { .. })).count();
+        assert_eq!(n, 6);
     }
 }

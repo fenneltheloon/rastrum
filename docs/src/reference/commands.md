@@ -1,8 +1,11 @@
 # Commands
 
 Commands start with `#` and apply to the preceding note, unless the
-description says they take effect where they appear. Their syntax follows
-Typst's function calls:
+description says they take effect where they appear. A command and a note are
+separate objects, so put whitespace between them: `c4 #p`, `f# #fermata`,
+`#mark[A] c1`. (`c4#p` is an error that shows the spaced spelling.) Commands
+may touch each other (`c4 #p#<`) and brackets (`[a8 #p( b)]`). Their syntax
+follows Typst's function calls:
 
 | Form | Example |
 |---|---|
@@ -15,7 +18,7 @@ Arguments are separated by commas. Named arguments (`enclosure: circle`)
 override a style setting for that one instance. Text arguments may be quoted
 (`#text("dolce")`). As in Typst, the parentheses and brackets must follow the
 name directly, without a space. Commands that take no arguments leave a
-following `(` or `[` alone, so `c4#p( d e)` starts a slur and `c8#p[ d e]` a
+following `(` or `[` alone, so `c4 #p( d e)` starts a slur and `c8 #p[ d e]` a
 beam. In text content, write `\]` for a literal `]`.
 
 An unknown name, or a misspelt one, is an error with a suggestion. The old

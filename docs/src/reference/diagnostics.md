@@ -11,7 +11,7 @@ Each diagnostic has a file, a line, a column and a byte range. Where possible
 the message includes a suggestion:
 
 ```rastrum,fail
-part <violin> { c4#stacato d e f }
+part <violin> { c4 #stacato d e f }
 ```
 
 ```rastrum,fail

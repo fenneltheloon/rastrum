@@ -42,7 +42,7 @@ parts(only: (oboe, horn1)) { … }                only these parts get part scor
 | `[` `]` | manual beam |
 | `3{ … }` `5:4{ … }` | tuplet |
 | `*` `_` `>` `^` | staccato, tenuto, accent, marcato |
-| `#name`, `#name(args)`, `#name[content]`, `#name(args)[content]` | commands, see [Commands](commands.md) |
+| `#name`, `#name(args)`, `#name[content]`, `#name(args)[content]` | commands, separated from notes by whitespace (`c4 #p`), see [Commands](commands.md) |
 | `#<` `#>` `#!` / `#<@n` `#!@n` | hairpins / named hairpins |
 | `"Cmaj7"` | chord symbol |
 | `#name` | insert a variable |

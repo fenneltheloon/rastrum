@@ -9,10 +9,10 @@ with `condense.enabled: true`, or `--condensed` on the command line.
 style { condense.enabled: true }
 #key(f, major)
 #time(4/4)
-part <flute1> "Flute 1" { c'4#mf d e f | g2 g | a4 g f e | f1 | c4 d e f | g1 }
-part <flute2> "Flute 2" { a4#mf bb c d | e2 e | f4 e d c | c1 | R*2 }
-part <clarinet1> "Clarinet 1" { f2#p g | a1 | bb2 a | g1 | c,4 d e f | g1 }
-part <clarinet2> "Clarinet 2" { f2#p g | a1 | bb2 a | g1 | a4 bb c b | c1 }
+part <flute1> "Flute 1" { c'4 #mf d e f | g2 g | a4 g f e | f1 | c4 d e f | g1 }
+part <flute2> "Flute 2" { a4 #mf bb c d | e2 e | f4 e d c | c1 | R*2 }
+part <clarinet1> "Clarinet 1" { f2 #p g | a1 | bb2 a | g1 | c,4 d e f | g1 }
+part <clarinet2> "Clarinet 2" { f2 #p g | a1 | bb2 a | g1 | a4 bb c b | c1 }
 part <violin> { f4 g a bb | c1 | c4 bb a g | a1 | R*2 }
 ```
 
