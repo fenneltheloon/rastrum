@@ -142,6 +142,10 @@ pub enum El {
     Path { d: String },
     Poly { pts: Vec<(f64, f64)> },
     Ellipse { cx: f64, cy: f64, rx: f64, ry: f64, stroke: f64 },
+    /// A white rectangle that hides what is under it (staff lines behind fret numbers).
+    Erase { x: f64, y: f64, w: f64, h: f64 },
+    /// An outlined rectangle with rounded corners.
+    RoundRect { x: f64, y: f64, w: f64, h: f64, r: f64, stroke: f64 },
 }
 
 #[derive(Clone, Debug, Default)]
@@ -230,6 +234,15 @@ impl Canvas {
         self.els.push(El::Ellipse { cx, cy, rx, ry, stroke: t });
     }
 
+    pub fn erase(&mut self, x: f64, y: f64, w: f64, h: f64) {
+        self.els.push(El::Erase { x, y, w, h });
+    }
+
+    pub fn stroke_round_rect(&mut self, x: f64, y: f64, w: f64, h: f64, r: f64, t: f64) {
+        self.grow(x, y, x + w, y + h);
+        self.els.push(El::RoundRect { x, y, w, h, r, stroke: t });
+    }
+
     pub fn poly(&mut self, pts: Vec<(f64, f64)>) {
         for p in &pts {
             self.grow(p.0, p.1, p.0, p.1);
@@ -287,6 +300,8 @@ impl Canvas {
                 El::Path { d } => El::Path { d: translate_path(&d, dx, dy) },
                 El::Poly { pts } => El::Poly { pts: pts.into_iter().map(|(x, y)| (x + dx, y + dy)).collect() },
                 El::Ellipse { cx, cy, rx, ry, stroke } => El::Ellipse { cx: cx + dx, cy: cy + dy, rx, ry, stroke },
+                El::Erase { x, y, w, h } => El::Erase { x: x + dx, y: y + dy, w, h },
+                El::RoundRect { x, y, w, h, r, stroke } => El::RoundRect { x: x + dx, y: y + dy, w, h, r, stroke },
             });
         }
         for mut t in other.texts {
@@ -352,6 +367,13 @@ impl Canvas {
                     s,
                     r##"<ellipse cx="{}" cy="{}" rx="{}" ry="{}" fill="none" stroke="#000" stroke-width="{}"/>"##,
                     f(*cx), f(*cy), f(*rx), f(*ry), f(*stroke)
+                )
+                .unwrap(),
+                El::Erase { x, y, w, h } => write!(s, r##"<rect x="{}" y="{}" width="{}" height="{}" fill="#fff"/>"##, f(*x), f(*y), f(*w), f(*h)).unwrap(),
+                El::RoundRect { x, y, w, h, r, stroke } => write!(
+                    s,
+                    r##"<rect x="{}" y="{}" width="{}" height="{}" rx="{}" fill="none" stroke="#000" stroke-width="{}"/>"##,
+                    f(*x), f(*y), f(*w), f(*h), f(*r), f(*stroke)
                 )
                 .unwrap(),
                 El::Poly { pts } => {

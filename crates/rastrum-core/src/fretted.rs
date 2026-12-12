@@ -235,7 +235,7 @@ impl Default for FretPrefs {
 }
 
 /// One moment to fret: the semitones sounding together, each with a string
-/// forced by the score (`c4/5`) or left to the engine, and the hand position
+/// forced by the score (`c4s5`) or left to the engine, and the hand position
 /// asked for with `#position`.
 #[derive(Clone, Debug, Default)]
 pub struct FretEvent {

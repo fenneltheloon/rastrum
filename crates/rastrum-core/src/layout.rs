@@ -18,6 +18,8 @@ use crate::render::{text_width, Canvas, Output, PageOut, SystemOut};
 use crate::style::Style;
 use crate::Options;
 
+mod tab;
+
 /// Space between a clef change drawn before a barline and the barline.
 const CLEF_CHANGE_GAP: f64 = 0.6;
 
@@ -379,7 +381,9 @@ impl<'a> Engraver<'a> {
                     self.shapes[si][vi][ei] = sh;
                 }
             }
-            if st.voices.len() > 1 {
+            if st.tab.is_some() {
+                self.tab_shapes(si);
+            } else if st.voices.len() > 1 {
                 if self.st.notes.voice_offset {
                     self.voice_collisions(si);
                 }
@@ -1461,7 +1465,10 @@ impl<'a> Engraver<'a> {
         let dsep = bs.repeat_dot_separation;
         let dots = |c: &mut Canvas, x: f64| {
             for (i, st) in staves.iter().enumerate() {
-                if st.lines >= 5 {
+                if let Some(t) = &st.tab {
+                    c.glyph("repeatDot", x, mids[i] - t.line_spacing);
+                    c.glyph("repeatDot", x, mids[i] + t.line_spacing);
+                } else if st.lines >= 5 {
                     c.glyph("repeatDot", x, mids[i] - 0.5);
                     c.glyph("repeatDot", x, mids[i] + 0.5);
                 }
@@ -1567,31 +1574,9 @@ impl<'a> Engraver<'a> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn draw_staff(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, sys_index: usize, m_first: usize, m_last: usize, x0: f64, x_end: f64, is_top: bool) {
+    fn draw_bar_numbers(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, sys_index: usize, m_first: usize, x0: f64, is_top: bool) {
         let s = self.s;
         let st = &s.staves[si];
-        // Staff lines.
-        for p in staff_line_positions(st.lines) {
-            c.line(x0, ypos(p), x_end, ypos(p), self.st.staves.line_thickness);
-        }
-        // Prefix: clef, key, time.
-        let m0 = &s.measures[m_first];
-        let pf = self.prefix(plan.units.start, sys_index == 0);
-        let clef = st.clef_at(m0.start);
-        let ci = clef.info();
-        c.glyph(ci.glyph, x0 + pf.clef_x, ypos(ci.glyph_pos));
-        let key = st.key_at(m0.start);
-        if key.fifths() != 0 {
-            self.draw_key(c, x0 + pf.key_x, key, None, clef);
-        }
-        let b0 = &st.bars[st.bar_at(m0.start)];
-        if sys_index == 0 || (b0.show_time && b0.start == m0.start) {
-            let tw = self.max_time_width(m0.start);
-            let w = time_sig_width(&b0.time);
-            self.draw_time(c, x0 + pf.time_x + (tw - w) / 2.0, &b0.time);
-        }
-
-        // Bar numbers.
         let half = staff_half_height(st);
         if (is_top || self.st.bar_numbers.staves == "all") && self.st.bar_numbers.show != "none" {
             let y = -half.max(2.0) - 1.6;
@@ -1617,6 +1602,41 @@ impl<'a> Engraver<'a> {
                 }
             }
         }
+
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_staff(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, sys_index: usize, m_first: usize, m_last: usize, x0: f64, x_end: f64, is_top: bool) {
+        let s = self.s;
+        let st = &s.staves[si];
+        self.draw_fret_labels(c, plan, si, sys_index, m_first, m_last, x0);
+        if st.tab.is_some() {
+            self.draw_tab_staff(c, plan, si, sys_index, m_first, m_last, x0, x_end, is_top);
+            return;
+        }
+        // Staff lines.
+        for p in staff_line_positions(st.lines) {
+            c.line(x0, ypos(p), x_end, ypos(p), self.st.staves.line_thickness);
+        }
+        // Prefix: clef, key, time.
+        let m0 = &s.measures[m_first];
+        let pf = self.prefix(plan.units.start, sys_index == 0);
+        let clef = st.clef_at(m0.start);
+        let ci = clef.info();
+        c.glyph(ci.glyph, x0 + pf.clef_x, ypos(ci.glyph_pos));
+        let key = st.key_at(m0.start);
+        if key.fifths() != 0 {
+            self.draw_key(c, x0 + pf.key_x, key, None, clef);
+        }
+        let b0 = &st.bars[st.bar_at(m0.start)];
+        if sys_index == 0 || (b0.show_time && b0.start == m0.start) {
+            let tw = self.max_time_width(m0.start);
+            let w = time_sig_width(&b0.time);
+            self.draw_time(c, x0 + pf.time_x + (tw - w) / 2.0, &b0.time);
+        }
+
+        // Bar numbers.
+        self.draw_bar_numbers(c, plan, si, sys_index, m_first, x0, is_top);
 
         // Mid-system key/time changes.
         for ui in plan.units.clone().skip(1) {
@@ -2948,6 +2968,9 @@ fn staff_line_positions(lines: u8) -> Vec<i32> {
 }
 
 fn staff_half_height(st: &Staff) -> f64 {
+    if let Some(t) = &st.tab {
+        return (t.strings.max(1) as f64 - 1.0) / 2.0 * t.line_spacing;
+    }
     let ps = staff_line_positions(st.lines);
     ps.iter().map(|p| p.abs()).max().unwrap_or(0) as f64 / 2.0
 }
