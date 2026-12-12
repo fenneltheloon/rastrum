@@ -118,6 +118,17 @@ impl Pitch {
         let alter = target - natural.semitones();
         Pitch { alter: alter as i8, ..natural }
     }
+    /// The enharmonic spelling with the fewest accidentals at the nearest
+    /// letter (F𝄪 → G, E𝄫 → D, B♯ stays B♯).
+    pub fn simplified(self) -> Pitch {
+        if self.alter.abs() < 2 {
+            return self;
+        }
+        let dir = self.alter.signum() as i32;
+        let other = Pitch::from_diatonic(self.diatonic() + dir, 0);
+        let alter = self.semitones() - other.semitones();
+        if alter.abs() < self.alter.abs() as i32 { Pitch { alter: alter as i8, ..other } } else { self }
+    }
     /// Position on the circle of fifths of this pitch class (C = 0, G = 1, F = -1).
     pub fn fifths(self) -> i32 {
         const F: [i32; 7] = [0, 2, 4, -1, 1, 3, 5];
@@ -247,19 +258,35 @@ impl Key {
         }
         alter
     }
+    /// Changing from this key to `new` prints cancellation naturals (the new
+    /// key has no sharps or flats and this one had some).
+    pub fn shows_cancellation(self, new: Key) -> bool {
+        new.fifths() == 0 && self.fifths() != 0
+    }
     pub fn transpose(self, iv: Interval) -> Key {
+        self.transpose_spelled(iv, false).0
+    }
+    /// Transpose, then respell enharmonically to keep the signature readable:
+    /// always beyond seven sharps or flats, and with `fewer` whenever the
+    /// other spelling has fewer accidentals (C♯ major → D♭ major). Returns the
+    /// key and the respelling (a diminished second, or unison), which notes in
+    /// the key must follow.
+    pub fn transpose_spelled(self, iv: Interval, fewer: bool) -> (Key, Interval) {
         if self.mode == Mode::None {
-            return self;
+            return (self, Interval::UNISON);
         }
-        let mut k = Key { tonic: self.tonic.transpose(iv), mode: self.mode };
-        // Respell enharmonically to keep the signature readable (≤ 7 accidentals).
+        let k = Key { tonic: self.tonic.transpose(iv), mode: self.mode };
         let f = k.fifths();
-        if f > 7 {
-            k.tonic = k.tonic.transpose(Interval::new(1, 0)); // e.g. G# → Ab (dim 2nd up)
-        } else if f < -7 {
-            k.tonic = k.tonic.transpose(Interval::new(-1, 0));
-        }
-        k
+        // A diminished second up (G♯ → A♭) moves 12 fifths flatwards.
+        let limit = if fewer { 6 } else { 7 };
+        let respell = if f > limit {
+            Interval::new(1, 0)
+        } else if f < -limit {
+            Interval::new(-1, 0)
+        } else {
+            Interval::UNISON
+        };
+        (Key { tonic: k.tonic.transpose(respell), mode: k.mode }, respell)
     }
 }
 
@@ -287,6 +314,26 @@ mod tests {
         // Concert Eb major for a Bb instrument becomes F major.
         let eb = Key { tonic: Pitch::new(2, -1, 4), mode: Mode::Major };
         assert_eq!(eb.transpose(Interval::new(1, 2)).fifths(), -1);
+    }
+    #[test]
+    fn respelled_keys() {
+        // Concert B major for a B♭ instrument: C♯ major (7♯) or D♭ major (5♭).
+        let b = Key { tonic: Pitch::new(6, 0, 4), mode: Mode::Major };
+        let up = Interval::new(1, 2);
+        assert_eq!(b.transpose_spelled(up, false).0.fifths(), 7);
+        let (k, respell) = b.transpose_spelled(up, true);
+        assert_eq!(k.fifths(), -5);
+        assert_eq!(Pitch::new(0, 1, 4).transpose(respell), Pitch::new(1, -1, 4));
+        // F♯ and G♭ have six each: no change.
+        let e = Key { tonic: Pitch::new(2, 0, 4), mode: Mode::Major };
+        assert_eq!(e.transpose_spelled(up, true).0.fifths(), 6);
+    }
+    #[test]
+    fn simplified() {
+        assert_eq!(Pitch::new(3, 2, 4).simplified(), Pitch::new(4, 0, 4));
+        assert_eq!(Pitch::new(2, -2, 4).simplified(), Pitch::new(1, 0, 4));
+        assert_eq!(Pitch::new(0, -2, 4).simplified(), Pitch::new(6, -1, 3));
+        assert_eq!(Pitch::new(6, 1, 4).simplified(), Pitch::new(6, 1, 4));
     }
     #[test]
     fn frac() {

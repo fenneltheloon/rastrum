@@ -1416,6 +1416,22 @@ impl<'l> Parser<'l> {
         if DYNAMICS.contains(&name) {
             return Some(self.cmd(Command::Dynamic(name.to_string()), start));
         }
+        if name == "trill" {
+            if let Some(a) = call.get(0, "upper").cloned() {
+                let alter = match a.text.as_str() {
+                    "flat" | "b" | "♭" => -1,
+                    "sharp" | "#" | "♯" => 1,
+                    "natural" | "n" | "♮" => 0,
+                    "double-sharp" | "x" | "𝄪" => 2,
+                    "double-flat" | "bb" | "𝄫" => -2,
+                    _ => {
+                        self.arg_error(&a, "expected the upper note's accidental: `flat`, `sharp`, `natural`, `double-sharp` or `double-flat`");
+                        return Some(self.cmd(Command::Articulation(Articulation::Trill), start));
+                    }
+                };
+                return Some(self.cmd(Command::Trill(alter), start));
+            }
+        }
         if let Some(a) = articulation_named(name) {
             return Some(self.cmd(Command::Articulation(a), start));
         }

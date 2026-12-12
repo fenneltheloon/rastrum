@@ -1,0 +1,331 @@
+# Accidentals and cautionaries
+
+You write the pitch you mean (see [Pitch, octaves and accidentals](../guide/pitch.md)),
+and Rastrum decides which accidentals to print. How long an accidental lasts,
+which notes get a cautionary (courtesy) accidental, and how altered unisons and
+trills are drawn are all style settings, in five groups:
+
+| Group | What it controls |
+|---|---|
+| `accidentals` | the duration rule, double-accidental cancellation, trill intervals, altered unisons |
+| `cautionary` | cautionary accidentals under the common-practice rule |
+| `modernist` | options for the modernist rule |
+| `second-viennese` | options for the Second Viennese School rule |
+| `transposition` | spelling of transposing instruments' parts |
+
+Settings that take a word (`none`, `show`, `parentheses`, …) accept only the
+words listed for them. Any other word gives a warning, and the default is used.
+
+Two marks on a single note always win over the rules: `!` prints the accidental
+(`f#!`), and `?` prints a cautionary in parentheses (`f?`).
+
+## Duration rule
+
+`accidentals.duration` sets how long an accidental lasts.
+
+| Value | Rule |
+|---|---|
+| `common-practice` (default) | An accidental applies to every later note at the same staff position (in one octave only) until the end of the bar, in every voice on the staff. Notes in the key signature need no accidental. |
+| `second-viennese` | An accidental applies to one note only, and every note shows one: naturals and key-signature notes included. |
+| `modernist` | An accidental applies to one note only. Every note that differs from the key signature shows one. Naturals that would only cancel an earlier accidental are left out, and key-signature notes show none. |
+
+The same music under each rule:
+
+```rastrum
+#key(g, major)
+part sketch { g4 f c# c | d c# f# f# | g1 }
+```
+
+```rastrum
+style { accidentals.duration: second-viennese }
+#key(g, major)
+part sketch { g4 f c# c | d c# f# f# | g1 }
+```
+
+```rastrum
+style { accidentals.duration: modernist }
+#key(g, major)
+part sketch { g4 f c# c | d c# f# f# | g1 }
+```
+
+Under common practice, the F♯ in the second bar gets a cautionary sharp because
+the bar before had an F natural. Cautionaries are described next.
+
+## Cautionary accidentals
+
+Under the `common-practice` rule, a note that needs no accidental can still get
+a reminder. Most settings in the `cautionary` group take one of three words:
+
+- `none`: no reminder
+- `show`: a reminder printed like any accidental
+- `parentheses`: a reminder in parentheses
+
+A note that needs a real accidental always gets one. A reminder is given only
+on the first note at that position in the bar, unless `cautionary.restate` is
+`true`.
+
+| Setting | Default | The note that gets the reminder |
+|---|---|---|
+| `other-octave` | `show` | another octave than an accidental earlier in the bar |
+| `next-bar` | `show` | the bar after an accidental, same octave |
+| `next-bar-other-octave` | `show` | the bar after an accidental, another octave |
+| `next-bar-first` | `none` | only the first note of that letter in the next bar, any octave (see below) |
+| `after-grace` | `none` | after a grace note that introduced an accidental |
+| `after-trill` | `show` | after a trill whose interval introduced an accidental |
+| `after-cue` | `show` | after a cue that introduced an accidental |
+| `key-change` | `none` | the bar after a key change, on letters whose alteration changed |
+| `mid-bar-key-change` | `none` | after a key change in the middle of a bar |
+| `augmented-diminished` | `none` | a note forming an augmented or diminished interval |
+
+Reminders in the same bar and in the next bar, with the defaults:
+
+```rastrum
+#time(2/4)
+part sketch { f#4 f' | g, f | a f' | b2 }
+```
+
+The same music with reminders in parentheses:
+
+```rastrum
+style { cautionary { other-octave: parentheses; next-bar: parentheses; next-bar-other-octave: parentheses } }
+#time(2/4)
+part sketch { f#4 f' | g, f | a f' | b2 }
+```
+
+### First note of the letter in the next bar
+
+When `cautionary.next-bar-first` is `show` or `parentheses`, it takes precedence
+over the two `next-bar` settings: only the first note of the letter in the
+following bar gets a reminder, in whichever octave it comes, and later notes of
+that letter in the bar get none.
+
+```rastrum
+style { cautionary.next-bar-first: parentheses }
+#time(2/4)
+part sketch { f#4 g | f f' }
+```
+
+### Restating reminders
+
+By default a reminder is given once per position and bar. With
+`cautionary.restate: true` every later note there gets it again:
+
+```rastrum
+style { cautionary.restate: true }
+#time(3/4)
+part sketch { f#4 g a | f a f }
+```
+
+### After grace notes, trills and cues
+
+An accidental on a grace note, or in a trill's interval, lasts to the end of
+the bar like any other. The next note at that pitch can get a reminder of it:
+
+```rastrum
+style { cautionary.after-grace: show }
+#key(eb, major)
+#time(2/4)
+part sketch { #grace[e16 f# g] a4 f# | c4#trill(flat) db }
+```
+
+`cautionary.after-cue` is reserved for cue notes: it takes effect once cues are
+part of Rastrum, so a house style can already set it.
+
+### Key changes
+
+`cautionary.key-change` gives reminders in the bar after a key change, on the
+letters whose alteration the change affected:
+
+```rastrum
+style { cautionary.key-change: parentheses }
+#key(eb, major)
+part sketch { g4 ab bb c | #key(d, major) d b a f }
+```
+
+A change to C major (or to no key) prints naturals to cancel the old signature.
+Those naturals are reminder enough. To give the following notes cautionaries as
+well, set `cautionary.restate-after-cancellation: true`. The reminders then
+follow `cautionary.key-change`, or use parentheses when that is `none`.
+
+```rastrum
+style { cautionary.restate-after-cancellation: true }
+#key(ab, major)
+part sketch { ab4 bb c db | #key(c, major) a b c d }
+```
+
+`cautionary.mid-bar-key-change` is reserved: a key change currently takes
+effect at the next barline.
+
+### Enharmonic equivalents
+
+A reminder stays even when an enharmonic equivalent of the earlier accidental
+has been played since. Here the B gets a natural although A♯ (the same key as
+B♭) came in between. Set `cautionary.after-enharmonic: false` to leave such
+reminders out.
+
+```rastrum
+#time(3/4)
+part sketch { f4 eb bb | r a# b }
+```
+
+### Augmented and diminished intervals
+
+With `cautionary.augmented-diminished`, a note without an accidental gets a
+reminder when it forms an augmented or diminished interval with a note that
+has one: sounding with it on the staff, or just before it in the same voice.
+Tritones are common enough to be left out.
+
+```rastrum
+style { cautionary.augmented-diminished: parentheses }
+part sketch { <a# d>4 <f# g,> <c' f,>8 e, <db b'>4 }
+```
+
+### Other voices
+
+Accidentals apply to every voice on the staff, so a note repeating the pitch of
+another voice's accidental needs none. In complex music for one player, a
+reminder can still help: set `cautionary.suppress-other-voices: false`.
+
+```rastrum
+style { cautionary.suppress-other-voices: false }
+part sketch {
+  voice { f#'4 g a b }
+  voice { d4 e f# d }
+}
+```
+
+## Modernist options
+
+With `accidentals.duration: modernist`, the `modernist` group applies instead
+of `cautionary`.
+
+`modernist.persist` is `note` (default: an accidental applies to one note) or
+`bar` (it lasts to the end of the bar, at that position). The next three
+options only take effect with `persist: note`:
+
+- `immediate-repeats`: `always` (default) restates the accidental of a note
+  repeated straight away; `after-change` restates it only after a different pitch.
+- `beamed-repeats`: `always` (default), or `once` to print it only on the first
+  of the repeated notes in a beamed group.
+- `cancel-conflicting`: `true` prints a natural on a note right after a note of
+  the same letter with a different accidental. Default `false`.
+
+```rastrum
+style { accidentals.duration: modernist; modernist { immediate-repeats: after-change; beamed-repeats: once; cancel-conflicting: true } }
+part sketch { bb4 bb a bb | bb8 bb a bb c# c# c# eb | c#4 c bb b }
+```
+
+Cautionaries under the modernist rule, all `none` by default:
+`modernist.same-octave`, `modernist.other-octave`, `modernist.next-bar` and
+`modernist.next-bar-other-octave`.
+
+```rastrum
+style { accidentals.duration: modernist; modernist { same-octave: parentheses; next-bar: show } }
+#time(2/4)
+part sketch { f#4 f | f# g | a f }
+```
+
+## Second Viennese School options
+
+With `accidentals.duration: second-viennese`, every note shows an accidental,
+with these exceptions:
+
+- `second-viennese.bar-repeats`: `always` (default) restates the accidental of
+  a pitch repeated anywhere in the bar; `once` prints it the first time only.
+- `second-viennese.immediate-repeats`: `always` (default) or `after-change`.
+- `second-viennese.beamed-repeats`: `always` (default) or `once`.
+
+The last two only take effect when `bar-repeats` is `always`.
+
+```rastrum
+style { accidentals.duration: second-viennese; second-viennese.bar-repeats: once }
+#time(7/8)
+part sketch { c8 f# g, c gb d' eb, }
+```
+
+## Double accidentals
+
+After a double sharp or double flat, a single sharp or flat at the same
+position is printed on its own by default (`accidentals.double-cancellation:
+modern`). The `archaic` style puts a natural in front of it:
+
+```rastrum
+style { accidentals.double-cancellation: archaic }
+part sketch { fx4 f# ebb' eb }
+```
+
+## Trills
+
+A trill's upper note is the next note of the scale, as the key signature and
+earlier accidentals make it. To trill to another note, give the upper note's
+accidental: `#trill(flat)`, `#trill(sharp)`, `#trill(natural)` (or `b`, `#`,
+`n`, `x`, `bb`). The accidental is printed above the trill sign when it differs
+from what the key and the bar would give.
+
+When the key signature alters the upper note, nothing is printed by default.
+Set `accidentals.trill-key-interval: true` to print it anyway:
+
+```rastrum
+style { accidentals.trill-key-interval: true }
+#key(e, major)
+part sketch { e4 f#4#trill g# c#4#trill(natural) }
+```
+
+## Altered unisons
+
+A chord can hold the same letter at two alterations, such as A and A♯.
+`accidentals.altered-unisons` sets how they are drawn:
+
+- `split-stem` (default): the second note sits beside the first on a short
+  branch of the stem, with its accidental between them.
+- `single-stem`: both noteheads sit on one stem, side by side, with both
+  accidentals in front.
+
+```rastrum
+part sketch { <a a#>2 <e e#>4 <g, gb> }
+```
+
+```rastrum
+style { accidentals.altered-unisons: single-stem }
+part sketch { <a a#>2 <e e#>4 <g, gb> }
+```
+
+When a chord has more than one altered unison, `accidentals.altered-unison-chords`
+puts the extra notes all on one side of the stem (`one-side`, default) or on
+alternate sides (`alternate`):
+
+```rastrum
+style { accidentals.altered-unison-chords: alternate }
+part sketch { <bb b db d>2 <e, e# g g#> }
+```
+
+## Transposing instruments
+
+Written parts for transposing instruments are spelled with the `transposition`
+group:
+
+- `transposition.fewer-key-accidentals` (default `true`): use the enharmonic key
+  signature with fewer accidentals. Concert B major for a clarinet in B♭ is
+  written in D♭ major (five flats) rather than C♯ major (seven sharps), and the
+  notes are respelled to match. With `false`, keys are respelled only beyond
+  seven sharps or flats.
+- `transposition.simpler-accidentals` (default `true`): a written note that
+  comes out with a double sharp or double flat, when the concert pitch had none,
+  is respelled (F𝄪 becomes G).
+
+```rastrum
+#key(b, major)
+part clarinet { b4 c# d# e | f# g# a# b }
+```
+
+## All settings
+
+{{#rastrum style-reference accidentals}}
+
+{{#rastrum style-reference cautionary}}
+
+{{#rastrum style-reference modernist}}
+
+{{#rastrum style-reference second-viennese}}
+
+{{#rastrum style-reference transposition}}

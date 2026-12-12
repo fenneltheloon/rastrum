@@ -23,6 +23,13 @@ in the bar:
 part violin { d4 e f# g | f g f# e | d e f#! g | f#? e d2 }
 ```
 
+By default an accidental lasts until the end of the bar, and Rastrum adds
+cautionary accidentals where common practice expects them (the F♯ in the
+second bar above reminds the player of the F natural before it). The duration
+rule (common practice, Second Viennese School or modernist) and every kind of
+cautionary are style settings: see
+[Accidentals and cautionaries](../layout/accidentals.md).
+
 ## Relative octaves
 
 Pitches are **relative**. Each note goes to the octave closest to the previous

@@ -12,7 +12,6 @@
 //! (9/8 against 3/4) is scaled to the top part's bar length, so event times
 //! are in *score time*; [`Bar::scale`] converts back to written values.
 
-use std::collections::HashMap;
 
 use crate::ast::{self, Articulation, BarType, Command, Item, Span, TempoSpec, TimeSpec};
 use crate::instruments::{self, ClefKind, Family, Instrument, Notehead, StaffGrouping};
@@ -153,7 +152,14 @@ pub struct Head {
     pub pos: i32,
     /// Accidental to print (alteration), if any.
     pub accidental: Option<i8>,
+    /// Draw the accidental in parentheses (a cautionary written `?`, or an
+    /// automatic one set to `parentheses`).
     pub cautionary: bool,
+    /// Put a natural before the accidental (archaic cancellation of a double
+    /// accidental: ♮♯ after 𝄪).
+    pub natural_prefix: bool,
+    /// `?` was written: always print a cautionary in parentheses.
+    pub ask_cautionary: bool,
     pub force: bool,
     pub tie: bool,
     pub head: Notehead,
@@ -183,6 +189,11 @@ pub struct Event {
     pub kind: EvKind,
     pub heads: Vec<Head>,
     pub arts: Vec<Articulation>,
+    /// `#trill(flat)`: the trill's upper note, when its accidental was given
+    /// (concert pitch until transposed, then written pitch).
+    pub trill_upper: Option<Pitch>,
+    /// Accidental to print above the trill sign.
+    pub trill_acc: Option<i8>,
     pub dynamics: Vec<String>,
     pub texts: Vec<(String, bool)>,
     /// Condensing labels (`1.`, `2.`, `a2`), drawn above.
@@ -221,6 +232,8 @@ impl Event {
             kind,
             heads: vec![],
             arts: vec![],
+            trill_upper: None,
+            trill_acc: None,
             dynamics: vec![],
             texts: vec![],
             labels: vec![],
@@ -598,7 +611,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 if let Some(d) = instruments::lookup_drum(name, lines) {
                     let pos = if lines == 2 { d.pos * 2 } else { d.pos };
                     let p = Pitch::from_diatonic(34 + pos, 0);
-                    heads.push(Head { pitch: p, written: p, pos, accidental: None, cautionary: false, force: false, tie: false, head: d.head });
+                    heads.push(Head { pitch: p, written: p, pos, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, tie: false, head: d.head });
                     continue;
                 }
             }
@@ -607,7 +620,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
             if i == 0 {
                 self.prev = p;
             }
-            heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: spec.cautionary, force: spec.force_accidental, tie: false, head: Notehead::Normal });
+            heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: spec.cautionary, force: spec.force_accidental, tie: false, head: Notehead::Normal });
         }
         heads
     }
@@ -662,6 +675,15 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 }
             }
             Command::Articulation(a) => ev.arts.push(a),
+            Command::Trill(alter) => {
+                if !ev.arts.contains(&Articulation::Trill) {
+                    ev.arts.push(Articulation::Trill);
+                }
+                // The upper note is the next step above the highest note.
+                if let Some(top) = ev.heads.iter().max_by_key(|h| h.pitch.diatonic()) {
+                    ev.trill_upper = Some(Pitch::from_diatonic(top.pitch.diatonic() + 1, alter));
+                }
+            }
             Command::TextAbove(t) => ev.texts.push((t, true)),
             Command::TextBelow(t) => ev.texts.push((t, false)),
             Command::Pedal => ev.pedal = Some(true),
@@ -1163,20 +1185,33 @@ pub fn build(sources: &Sources, doc: &ast::Document, opts: &Options, style: &Sty
         for v in &mut staff.voices {
             split_at_barlines(v, &staff.bars);
         }
-        // Written keys per bar.
+        // Written keys per bar, and the interval that takes concert pitch to
+        // written pitch there (the instrument's transposition plus any
+        // enharmonic respelling of the key, which the notes follow).
+        let transposing = !trans.is_unison();
+        let mut written_iv: Vec<Interval> = vec![];
         staff.keys = staff
             .bars
             .iter()
             .map(|b| {
                 if staff.percussion || !part.instrument.key_signature {
+                    written_iv.push(trans.neg());
                     Key::open()
-                } else if b.key.mode == Mode::None {
+                } else if b.key.mode == Mode::None || !transposing {
+                    written_iv.push(trans.neg());
                     b.key
                 } else {
-                    b.key.transpose(trans.neg())
+                    let (k, respell) = b.key.transpose_spelled(trans.neg(), style.transposition.fewer_key_accidentals);
+                    written_iv.push(trans.neg().add(respell));
+                    k
                 }
             })
             .collect();
+        let simplify = transposing && style.transposition.simpler_accidentals;
+        let to_written = |p: Pitch, iv: Interval| -> Pitch {
+            let w = p.transpose(iv);
+            if simplify && w.alter.abs() >= 2 && p.alter.abs() < 2 { w.simplified() } else { w }
+        };
         let clefs = staff.clefs.clone();
         let bars = staff.bars.clone();
         for v in &mut staff.voices {
@@ -1193,19 +1228,24 @@ pub fn build(sources: &Sources, doc: &ast::Document, opts: &Options, style: &Sty
                     }
                 }
                 let ott = e.ottava;
+                let iv = written_iv[e.bar];
+                if let Some(u) = e.trill_upper {
+                    e.trill_upper = Some(to_written(u, iv));
+                }
                 for h in e.heads.iter_mut().chain(e.graces.iter_mut().flat_map(|g| g.heads.iter_mut())) {
-                    let mut w = h.pitch.transpose(trans.neg());
+                    let mut w = to_written(h.pitch, iv);
                     if ott != 0 {
                         w = w.transpose(Interval::new(-7 * ott as i32, -12 * ott as i32));
                     }
                     h.written = w;
                     h.pos = w.diatonic() - clef.info().middle;
                 }
-                e.heads.sort_by_key(|h| h.pos);
+                // Altered unisons: the lower alteration first.
+                e.heads.sort_by_key(|h| (h.pos, h.written.alter));
             }
         }
         if !staff.percussion {
-            compute_accidentals(staff);
+            crate::accidentals::compute(staff, style);
         }
     }
 
@@ -1423,67 +1463,6 @@ fn split_at_barlines(v: &mut Voice, bars: &[Bar]) {
         }
     }
     v.events = out;
-}
-
-fn compute_accidentals(staff: &mut Staff) {
-    // Gather (time, voice, event) in time order across voices.
-    let mut order: Vec<(Frac, usize, usize)> = vec![];
-    for (vi, v) in staff.voices.iter().enumerate() {
-        for (ei, e) in v.events.iter().enumerate() {
-            order.push((e.time, vi, ei));
-        }
-    }
-    order.sort();
-    let mut state: HashMap<i32, i8> = HashMap::new();
-    let mut cur_bar = usize::MAX;
-    for (_, vi, ei) in order {
-        let bi = staff.voices[vi].events[ei].bar;
-        if bi != cur_bar {
-            state.clear();
-            cur_bar = bi;
-        }
-        let key = staff.keys[bi];
-        let e = &mut staff.voices[vi].events[ei];
-        let tie_in = e.tie_in;
-        for g in &mut e.graces {
-            for h in &mut g.heads {
-                apply_acc(h, &mut state, key);
-            }
-        }
-        // Within a chord, each distinct pitch is checked against the state before the chord.
-        let before = state.clone();
-        for h in &mut e.heads {
-            let d = h.written.diatonic();
-            let expected = *before.get(&d).unwrap_or(&key.alter_for(h.written.step));
-            if tie_in {
-                h.accidental = None;
-                continue;
-            }
-            if h.written.alter != expected || h.force || h.cautionary {
-                h.accidental = Some(h.written.alter);
-            }
-            state.insert(d, h.written.alter);
-        }
-        // Same step with different alterations within one chord: show both.
-        let n = e.heads.len();
-        for i in 0..n {
-            for j in 0..n {
-                if i != j && e.heads[i].written.diatonic() == e.heads[j].written.diatonic() && e.heads[i].written.alter != e.heads[j].written.alter {
-                    let a = e.heads[i].written.alter;
-                    e.heads[i].accidental = Some(a);
-                }
-            }
-        }
-    }
-}
-
-fn apply_acc(h: &mut Head, state: &mut HashMap<i32, i8>, key: Key) {
-    let d = h.written.diatonic();
-    let expected = *state.get(&d).unwrap_or(&key.alter_for(h.written.step));
-    if h.written.alter != expected || h.force || h.cautionary {
-        h.accidental = Some(h.written.alter);
-    }
-    state.insert(d, h.written.alter);
 }
 
 fn assign_lyrics(v: &mut Voice, verse: usize, verses: usize, syls: &[ast::Syllable]) {
