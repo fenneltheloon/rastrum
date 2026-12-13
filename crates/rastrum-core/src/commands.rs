@@ -226,11 +226,11 @@ const HAIRPIN_ID: &[Param] = &[opt("id", "name", "Name the hairpin so it can ove
 pub const COMMANDS: &[CommandDoc] = &[
     // ── Dynamics ──
     C::new(&["p", "pp", "ppp", "mp", "mf", "f", "ff", "fff", "fp", "sf", "sfz", "sffz", "sfp", "fz", "rf", "rfz", "n", "…"], "Dynamics", Note,
-        "A dynamic under the preceding note (above it on vocal staves), written without `#` as a word of its own: `c4 p`. Any combination from pppppp to ffffff, plus sf, sfz, sffz, sfp, sfpp, fp, fz, rf, rfz, sfzp, n (niente) and pf. Forte alone is `#f`, since a lone `f` is the note F. A dynamic also ends an unnamed hairpin. Shorthands join a dynamic and a hairpin: `p<` and `mf>` start a hairpin on the dynamic, `!f` ends the open hairpin on it. The `#p` spelling works too.",
-        "c4 p d e mf f #f g sfz"),
-    C::new(&["cresc", "<"], "Dynamics", Note, "Start a crescendo hairpin at the preceding note, written `<` on its own (or `#cresc`). A name (`<@a`) lets several hairpins overlap.", "c4 < d e f ff").params(HAIRPIN_ID),
-    C::new(&["dim", ">", "decresc"], "Dynamics", Note, "Start a diminuendo hairpin at the preceding note, written `>` on its own (or `#dim`).", "c4 > d e f p").params(HAIRPIN_ID),
-    C::new(&["!"], "Dynamics", Note, "End the hairpin (unnamed, or the one named with `!@a`) at the preceding note, written `!` on its own (or `#!`).", "c4 < d e ! f").params(HAIRPIN_ID),
+        "A dynamic under its note (above it on vocal staves), attached to the note with `-`: `c4-p`, `c4-f`. Any combination from pppppp to ffffff, plus sf, sfz, sffz, sfp, sfpp, fp, fz, rf, rfz, sfzp, n (niente) and pf. A dynamic also ends an unnamed hairpin. Shorthands join a dynamic and a hairpin: `-p<` and `-mf>` start a hairpin on the dynamic, `-!f` ends the open hairpin on it. Several attach in a row: `c4-f-<`. The command form `#p` works too.",
+        "c4-p d e-mf f-f g-sfz"),
+    C::new(&["cresc", "<"], "Dynamics", Note, "Start a crescendo hairpin at its note, attached with `-` (or `#cresc`). A name (`c4-<@a`) lets several hairpins overlap.", "c4-< d e f-ff").params(HAIRPIN_ID),
+    C::new(&["dim", ">", "decresc"], "Dynamics", Note, "Start a diminuendo hairpin at its note, attached with `-` (or `#dim`).", "c4-> d e f-p").params(HAIRPIN_ID),
+    C::new(&["!"], "Dynamics", Note, "End the hairpin (unnamed, or the one named with `-!@a`) at its note, attached with `-`.", "c4-< d e-! f").params(HAIRPIN_ID),
     // ── Articulations ──
     C::new(&["staccato"], "Articulations", Note, "Staccato dot (shorthand: `*` after the note).", "c4 #staccato d*"),
     C::new(&["tenuto"], "Articulations", Note, "Tenuto line (shorthand: `_`).", "c4 #tenuto d_"),
@@ -556,7 +556,7 @@ mod tests {
             assert!(errors.is_empty(), "example of #{} fails: {src}\n{errors:?}", c.name());
             let names: Vec<&str> = if c.category == "Dynamics" && c.name() == "p" { vec!["p"] } else { c.names.to_vec() };
             // Dynamics and hairpins are written bare.
-            let used = |n: &str| if c.category == "Dynamics" { c.example.split_whitespace().any(|w| w == n) } else { c.example.contains(&format!("#{n}")) };
+            let used = |n: &str| if c.category == "Dynamics" { c.example.contains(&format!("-{n}")) } else { c.example.contains(&format!("#{n}")) };
             assert!(names.iter().any(|n| used(n)), "example of #{} does not use it", c.name());
         }
     }

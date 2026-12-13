@@ -1559,6 +1559,7 @@ impl<'l> Parser<'l> {
             return;
         }
         match c {
+            '-' => self.attached_mark(items, start),
             '|' | ':' => {
                 if let Some(kind) = self.barline() {
                     items.push(Item::Bar { kind, span: self.sp(start) });
@@ -1736,9 +1737,64 @@ impl<'l> Parser<'l> {
         }
     }
 
-    /// Dynamics and hairpins written without `#`: `p`, `mf`, `fp<`, `<`, `>`,
-    /// `!`, `!f`, each a token of its own (`<@a` names a hairpin). A lone `f`
-    /// is the note F; forte alone is `#f`.
+    /// A dynamic or hairpin attached to its note with `-`: `c4-p`, `c4-f`,
+    /// `c4-mf<`, `c4-<`, `c4->`, `c4-!`, `c4-!pp`, named with `@`: `c4-<@a`.
+    /// Several may follow each other: `c4-f-<`.
+    fn attached_mark(&mut self, items: &mut Vec<Item>, start: usize) {
+        fn ends(s: &str) -> bool {
+            s.is_empty() || s.starts_with(|c: char| c.is_whitespace() || "()[]|@#-~".contains(c)) || s.starts_with("//")
+        }
+        self.bump(); // '-'
+        let r = self.rest();
+        let word = r.find(|c: char| !c.is_ascii_alphabetic()).unwrap_or(r.len());
+        let (end_hairpin, dynamic, hairpin, len) = match r.chars().next() {
+            Some('!') => {
+                let w = r[1..].find(|c: char| !c.is_ascii_alphabetic()).unwrap_or(r.len() - 1);
+                let d = &r[1..1 + w];
+                if w == 0 {
+                    (true, None, None, 1)
+                } else if DYNAMICS.contains(&d) {
+                    (true, Some(d.to_string()), None, 1 + w)
+                } else {
+                    (false, None, None, 0)
+                }
+            }
+            Some(c @ ('<' | '>')) => (false, None, Some(c == '<'), 1),
+            Some(_) if word > 0 && DYNAMICS.contains(&&r[..word]) => {
+                let d = r[..word].to_string();
+                match r[word..].chars().next() {
+                    Some(c @ ('<' | '>')) => (false, Some(d), Some(c == '<'), word + 1),
+                    _ => (false, Some(d), None, word),
+                }
+            }
+            _ => (false, None, None, 0),
+        };
+        if len == 0 {
+            let tok: String = r.chars().take_while(|c| !c.is_whitespace()).collect();
+            self.pos += tok.len();
+            self.error(start, format!("after `-` comes a dynamic or a hairpin, e.g. `c4-p`, `c4-mf<`, `c4-!`; got `-{tok}`"));
+            return;
+        }
+        self.pos += len;
+        let id = self.span_id();
+        if !ends(self.rest()) {
+            let tok: String = self.rest().chars().take_while(|c| !c.is_whitespace()).collect();
+            self.error(start, format!("unexpected `{tok}` after `{}`", &self.src[start..self.pos]));
+        }
+        if end_hairpin {
+            items.push(self.cmd(Command::HairpinEnd(id.clone()), start));
+        }
+        if let Some(d) = dynamic {
+            items.push(self.cmd(Command::Dynamic(d), start));
+        }
+        if let Some(cresc) = hairpin {
+            items.push(self.cmd(if cresc { Command::HairpinCresc(id) } else { Command::HairpinDim(id) }, start));
+        }
+        self.cmd_end = self.pos;
+    }
+
+    /// Dynamics and hairpins written as words of their own (`p`, `fp<`, `<`,
+    /// `!`): an error that shows the attached spelling, `c4-p`.
     fn bare_dynamic(&mut self, items: &mut Vec<Item>, start: usize) -> bool {
         fn ends(s: &str) -> bool {
             s.is_empty() || s.starts_with(|c: char| c.is_whitespace() || "()[]|@#".contains(c)) || s.starts_with("//")
@@ -1776,13 +1832,10 @@ impl<'l> Parser<'l> {
             }
             _ => return false,
         };
-        let touches = self.attached_to_previous(start);
         self.pos += len;
         let id = self.span_id();
-        if touches {
-            let tok = self.src[start..self.pos].to_string();
-            self.error(start, format!("put a space before `{tok}`: dynamics and hairpins are separate from the note"));
-        }
+        let tok = self.src[start..self.pos].to_string();
+        self.error(start, format!("attach a dynamic or hairpin to its note with `-`: `c4-{tok}`"));
         if end_hairpin {
             items.push(self.cmd(Command::HairpinEnd(id.clone()), start));
         }
@@ -1908,7 +1961,17 @@ impl<'l> Parser<'l> {
                     break;
                 }
             }
-            let word = self.src[self.pos..end].to_string();
+            let mut word = self.src[self.pos..end].to_string();
+            // `hh-p`: the drum, then a dynamic attached with `-`.
+            while instruments::lookup_drum(&word, lines).is_none() {
+                match word.rfind('-') {
+                    Some(i) => {
+                        word.truncate(i);
+                        end = self.pos + i;
+                    }
+                    None => break,
+                }
+            }
             if instruments::lookup_drum(&word, lines).is_some() {
                 self.pos = end;
                 return Some(PitchSpec {
@@ -2220,7 +2283,7 @@ impl<'l> Parser<'l> {
         if DYNAMICS.contains(&name) && self.peek() == Some('!') {
             // `#f!` would put the dynamic before the hairpin's end: they coincide, so `#!f`.
             self.bump();
-            self.error(start, format!("write `!{name}` to end a hairpin on a dynamic: the hairpin ends where the dynamic is, so the `!` comes first"));
+            self.error(start, format!("write `-!{name}` to end a hairpin on a dynamic: the hairpin ends where the dynamic is, so the `!` comes first"));
             let id = self.span_id();
             items.push(self.cmd(Command::HairpinEnd(id), start));
             items.push(self.cmd(Command::Dynamic(name.to_string()), start));
@@ -3240,15 +3303,15 @@ mod tests {
         let (_, diags, _) = parse("#part(<flute>)[ c4 #p#< d ]");
         let errs: Vec<&str> = diags.iter().filter(|d| d.is_error()).map(|d| d.message.as_str()).collect();
         assert_eq!(errs, ["put a space between two commands: write `#p #<`"]);
-        let (_, diags, _) = parse("#part(<flute>)[ c4 p#< d ]");
+        let (_, diags, _) = parse("#part(<flute>)[ c4-p#< d ]");
         let errs: Vec<&str> = diags.iter().filter(|d| d.is_error()).map(|d| d.message.as_str()).collect();
-        assert_eq!(errs, ["put a space between two commands: write `p #<`"]);
+        assert_eq!(errs, ["put a space between two commands: write `c4-p #<`"]);
     }
 
     #[test]
     fn spaced_commands_parse() {
         // Brackets need no space.
-        let items = notes("#part(<flute>)[ f#4 p < g f#!> ! [a8 p( b)] #tuplet(3)[mark c8 d e] ]");
+        let items = notes("#part(<flute>)[ f#4-p-< g f#!>-! [a8-p( b)] #tuplet(3)[mark c8 d e] ]");
         let n = items.iter().filter(|i| matches!(i, Item::Note { .. })).count();
         assert_eq!(n, 5);
         assert!(matches!(items.last(), Some(Item::Tuplet { items, .. }) if items.len() == 4));
@@ -3281,20 +3344,26 @@ mod tests {
         let cmds = |src: &str| -> Vec<String> {
             notes(src).iter().filter_map(|i| if let Item::Cmd { cmd, .. } = i { Some(format!("{cmd:?}")) } else { None }).collect()
         };
-        assert_eq!(cmds("#part(<violin>)[ c4 p< d e f !f ]"), ["Dynamic(\"p\")", "HairpinCresc(None)", "HairpinEnd(None)", "Dynamic(\"f\")"]);
-        assert_eq!(cmds("#part(<violin>)[ c4 mf>@a d !pp@a ]"), ["Dynamic(\"mf\")", "HairpinDim(Some(\"a\"))", "HairpinEnd(Some(\"a\"))", "Dynamic(\"pp\")"]);
-        // `#f!` points to `!f`.
-        let (_, diags, _) = parse("#part(<violin>)[ c4 < d #f! ]");
-        assert!(diags.iter().any(|d| d.is_error() && d.message.contains("write `!f`")), "{diags:?}");
+        assert_eq!(cmds("#part(<violin>)[ c4-p< d e f-!f ]"), ["Dynamic(\"p\")", "HairpinCresc(None)", "HairpinEnd(None)", "Dynamic(\"f\")"]);
+        assert_eq!(cmds("#part(<violin>)[ c4-mf>@a d-!pp@a ]"), ["Dynamic(\"mf\")", "HairpinDim(Some(\"a\"))", "HairpinEnd(Some(\"a\"))", "Dynamic(\"pp\")"]);
+        // `#f!` points to `-!f`.
+        let (_, diags, _) = parse("#part(<violin>)[ c4-< d #f! ]");
+        assert!(diags.iter().any(|d| d.is_error() && d.message.contains("write `-!f`")), "{diags:?}");
         // No hairpin-first form: `#<f` is a hairpin glued to the note f.
-        let (_, diags, _) = parse("#part(<violin>)[ c4 < d #<f ]");
+        let (_, diags, _) = parse("#part(<violin>)[ c4-< d #<f ]");
         assert!(diags.iter().any(|d| d.is_error() && d.message.contains("write `#< f`")), "{diags:?}");
-        // Bare and `#` spellings are the same; a lone `f` is the note F.
-        assert_eq!(cmds("#part(<violin>)[ a4 fp< b c d | e2 ! ]"), ["Dynamic(\"fp\")", "HairpinCresc(None)", "HairpinEnd(None)"]);
-        assert_eq!(cmds("#part(<violin>)[ a4 p #< b #f #! ]"), ["Dynamic(\"p\")", "HairpinCresc(None)", "Dynamic(\"f\")", "HairpinEnd(None)"]);
+        // Attached and `#` spellings are the same; a lone `f` is always the note F.
+        assert_eq!(cmds("#part(<violin>)[ a4-fp< b c d | e2-! ]"), ["Dynamic(\"fp\")", "HairpinCresc(None)", "HairpinEnd(None)"]);
+        assert_eq!(cmds("#part(<violin>)[ a4-p #< b-f #! ]"), ["Dynamic(\"p\")", "HairpinCresc(None)", "Dynamic(\"f\")", "HairpinEnd(None)"]);
         assert_eq!(notes("#part(<violin>)[ a4 f g ]").len(), 3);
-        let (_, diags, _) = parse("#part(<violin>)[ c4p d ]");
-        assert!(diags.iter().any(|d| d.is_error() && d.message.contains("put a space before `p`")), "{diags:?}");
+        assert_eq!(cmds("#part(<violin>)[ c4-f-< d e f-ff ]"), ["Dynamic(\"f\")", "HairpinCresc(None)", "Dynamic(\"ff\")"]);
+        let (doc, diags, _) = parse("#part(<drums>)[ hh4-p bd-< sn ]");
+        assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
+        assert_eq!(doc.parts[0].staves[0].voices[0].len(), 5);
+        for (src, want) in [("#part(<violin>)[ c4 p d ]", "`c4-p`"), ("#part(<violin>)[ c4 ! ]", "`c4-!`"), ("#part(<violin>)[ c4-x ]", "after `-` comes a dynamic")] {
+            let (_, diags, _) = parse(src);
+            assert!(diags.iter().any(|d| d.is_error() && d.message.contains(want)), "{src}: {diags:?}");
+        }
         // Commands without arguments or content drop `#`, like symbols in Typst math.
         assert_eq!(cmds("#part(<violin>)[ c4 fermata d mark e #mark[B] f segno ]").len(), 4);
         assert_eq!(notes("#part(<violin>)[ c4 fermata bb ]").iter().filter(|i| matches!(i, Item::Note { .. })).count(), 2);

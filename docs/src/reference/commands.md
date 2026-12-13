@@ -7,18 +7,22 @@ given neither is written bare, like a symbol in Typst's math mode:
 
 | Form | Example |
 |---|---|
-| `name` | `fermata`, `mark`, `segno`, `break`, `p`, `mf<`, `<`, `!` |
+| `name` | `fermata`, `mark`, `segno`, `break` |
 | `#name(arguments)` | `#key(d, major)`, `#time(3/4)`, `#clef(bass)` |
 | `#name[content]` | `#text[dolce]`, `#mark[B]`, `#grace[d16 e]` |
 | `#name(arguments)[content]` | `#mark(enclosure: circle)[Coda]`, `#tuplet(3:2)[c8 d e]` |
 
 A bare command is a word of its own, separated from notes and other commands by
-whitespace: `c4 fermata`, `f# fermata`, `#mark[A] c1`, `c4 p <`. (`c4fermata`,
-`c4#p` and `#p#<` are errors that show the spaced spelling.) A word that is a
-note keeps meaning the note: a lone `f` is the note F, so forte alone is `#f`.
-On a percussion staff a drum name such as `open` is the drum. Writing `#` on a
-command without arguments is allowed too (`#fermata`). Commands may touch
-brackets: `[a8 p( b)]`.
+whitespace: `c4 fermata`, `f# fermata`, `#mark[A] c1`. (`c4fermata` and
+`#p#<` are errors that show the spaced spelling.) A word that is a note keeps
+meaning the note, and on a percussion staff a drum name such as `open` is the
+drum. Writing `#` on a command without arguments is allowed too (`#fermata`).
+Commands may touch brackets: `[a8 fermata( b)]`.
+
+Dynamics and hairpins attach to their note with `-` instead: `c4-p`, `c4-f`,
+`c4-mf<`, `c4-<`, `e2-!`, `c4-f-<`. The `-` sets them apart from notes, so
+`c4-f` is forte while `c4 f` is two notes. See
+[Dynamics and hairpins](../guide/dynamics.md).
 
 Arguments are separated by commas. Named arguments (`enclosure: circle`)
 override a style setting for that one instance. Text arguments may be quoted
