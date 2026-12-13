@@ -1220,8 +1220,8 @@ impl<'a> Engraver<'a> {
                 } else {
                     slack * slack * 10.0 + 1.0
                 };
-                // Even numbers of bars per system read more easily (phrases
-                // are usually 2, 4 or 8 bars long).
+                // Between layouts that are about as evenly full, prefer even
+                // numbers of bars per system (phrases are usually 2, 4 or 8 bars).
                 let bars = self.units[j].last - self.units[i].first + 1;
                 let cost = cost + if bars % 2 == 1 { self.st.spacing.odd_bars_penalty } else { 0.0 };
                 if best[end].is_finite() && cost + best[end] < best[i] {
