@@ -226,6 +226,8 @@ struct Springs {
     times: Vec<(Frac, f64)>,
     /// Offset of the first column from the unit's start (not stretched).
     lead: f64,
+    /// Further room after the barline that stretches with the notes.
+    lead_gap: f64,
     /// Ideal space after each column (the last one: to the barline).
     gaps: Vec<f64>,
     /// Minimum distances: (from column, to column or `gaps.len()` for the barline, distance).
@@ -255,7 +257,7 @@ impl Springs {
         let n = self.gaps.len();
         let mut gaps: Vec<f64> = self.gaps.iter().map(|g| g * s).collect();
         let pos = |gaps: &[f64]| {
-            let mut x = vec![self.lead; n + 1];
+            let mut x = vec![self.lead + self.lead_gap * s; n + 1];
             for k in 0..n {
                 x[k + 1] = x[k] + gaps[k];
             }
@@ -1014,6 +1016,9 @@ impl<'a> Engraver<'a> {
                 self.ideal_space(shortest) * (delta / shortest).f64()
             };
         }
+        // Room after the barline grows with the spacing of the notes, so the
+        // first note does not look crowded against it in a loose measure.
+        let lead_gap = if only_measure_rests { 0.0 } else { self.st.spacing.after_barline * gaps[0] };
         let min_gap = self.st.spacing.min_gap;
         let mut mins: Vec<(usize, usize, f64)> = vec![];
         // Notes (with their accidentals, dots, …) must not touch.
@@ -1073,7 +1078,7 @@ impl<'a> Engraver<'a> {
             .iter()
             .map(|c| (c.0, note_left.iter().find(|x| x.0 == c.0).map_or(0.0, |x| x.1)))
             .collect();
-        u.springs = Some(Springs { times, lead, gaps, mins, tail });
+        u.springs = Some(Springs { times, lead, lead_gap, gaps, mins, tail });
         // Key / time changes at the start of the measure (drawn when not at a system start).
         let mut cw = 0.0;
         if m.key_change {
@@ -3336,7 +3341,7 @@ mod spacing_tests {
     use crate::pitch::Frac;
 
     fn eighths(mins: Vec<(usize, usize, f64)>) -> Springs {
-        Springs { times: (0..8).map(|i| (Frac::new(i, 8), 0.0)).collect(), lead: 1.0, gaps: vec![3.0; 8], mins, tail: 0.0 }
+        Springs { times: (0..8).map(|i| (Frac::new(i, 8), 0.0)).collect(), lead: 1.0, lead_gap: 0.0, gaps: vec![3.0; 8], mins, tail: 0.0 }
     }
 
     fn steps(sp: &Springs, s: f64) -> Vec<f64> {

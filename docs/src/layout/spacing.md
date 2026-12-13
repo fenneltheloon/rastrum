@@ -19,6 +19,11 @@ spacing of the whole system is widened evenly until they fit, up to
 room from the gaps it spans, in proportion to their size. Set
 `spacing.max-stretch: 1` to give extra room only where it is needed.
 
+After a barline the first note gets `barlines.padding` plus a share of its own
+space (`spacing.after-barline`, 0.3 by default), so the room after the barline
+grows with the spacing of the measure and the first note does not look crowded
+against it.
+
 ```rastrum
 part <voice> {
   c8 d e f g4 a8 b
