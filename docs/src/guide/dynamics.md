@@ -26,14 +26,13 @@ part <violin> { c4 #p #< d e f | g1 #f | g4 #> f e d | c1 #! }
 
 `#cresc` and `#dim` are spelled-out names for `#<` and `#>`.
 
-A dynamic and a hairpin on the same note can be written as one command. With
-the dynamic first, the hairpin starts there: `#p<` is `#p #<` and `#mf>` is
-`#mf #>`. With the hairpin sign first, the open hairpin ends on that dynamic:
-`#<f` and `#>pp` end a crescendo on *f* and a diminuendo on *pp*. Every dynamic
-works in both orders, and a name can follow (`#p<@a`, `#<f@a`):
+A dynamic and a hairpin on the same note can be written as one command.
+`#p<` is `#p #<` and `#mf>` is `#mf #>`: the hairpin starts on the dynamic.
+`#!f` is `#! #f`: the open hairpin ends on the dynamic. Every dynamic works,
+and a name can follow (`#p<@a`, `#!f@a`):
 
 ```rastrum
-part <violin> { c4 #p< d e f | g2 #<f #> e4 d | c d e f | g1 #>pp }
+part <violin> { c4 #p< d e f | g2 #!f #> e4 d | c d e f | g1 #!pp }
 ```
 
 A command is always separated from its note by a space, so `#` right after a

@@ -1409,21 +1409,21 @@ impl<'l> Parser<'l> {
     }
 
     /// Shorthands that join a dynamic and a hairpin in one command: `#p<` and
-    /// `#mf>` (the dynamic, then a hairpin starting at the same note), `#<f` and
-    /// `#>mp` (the open hairpin ends at the note, on that dynamic). A name may
-    /// follow: `#p<@a`, `#<f@a`. Returns false if `name` is not such a shorthand.
+    /// `#mf>` (the dynamic, then a hairpin starting at the same note), and `#!f`
+    /// (the open hairpin ends at the note, on that dynamic). A name may follow:
+    /// `#p<@a`, `#!f@a`. Returns false if `name` is not such a shorthand.
     fn dynamic_hairpin(&mut self, name: &str, start: usize, items: &mut Vec<Item>) -> bool {
         let (dynamic, cresc, starts) = if DYNAMICS.contains(&name) && matches!(self.peek(), Some('<' | '>')) {
             let c = self.bump() == Some('<');
             (name.to_string(), c, true)
-        } else if matches!(name, "<" | ">") && self.next_is_word_char(0) {
+        } else if name == "!" && self.next_is_word_char(0) {
             let save = self.pos;
             let d = self.ident();
             if !DYNAMICS.contains(&d.as_str()) {
                 self.pos = save;
                 return false;
             }
-            (d, name == "<", false)
+            (d, false, false)
         } else {
             return false;
         };
@@ -2343,9 +2343,12 @@ mod tests {
         let cmds = |src: &str| -> Vec<String> {
             notes(src).iter().filter_map(|i| if let Item::Cmd { cmd, .. } = i { Some(format!("{cmd:?}")) } else { None }).collect()
         };
-        assert_eq!(cmds("part <violin> { c4 #p< d e f #<f }"), ["Dynamic(\"p\")", "HairpinCresc(None)", "HairpinEnd(None)", "Dynamic(\"f\")"]);
-        assert_eq!(cmds("part <violin> { c4 #mf>@a d #>pp@a }"), ["Dynamic(\"mf\")", "HairpinDim(Some(\"a\"))", "HairpinEnd(Some(\"a\"))", "Dynamic(\"pp\")"]);
-        // Not a dynamic after the hairpin: the usual error for a glued note.
+        assert_eq!(cmds("part <violin> { c4 #p< d e f #!f }"), ["Dynamic(\"p\")", "HairpinCresc(None)", "HairpinEnd(None)", "Dynamic(\"f\")"]);
+        assert_eq!(cmds("part <violin> { c4 #mf>@a d #!pp@a }"), ["Dynamic(\"mf\")", "HairpinDim(Some(\"a\"))", "HairpinEnd(Some(\"a\"))", "Dynamic(\"pp\")"]);
+        // No hairpin-first form: `#<f` is a hairpin glued to the note f.
+        let (_, diags, _) = parse("part <violin> { c4 #< d #<f }");
+        assert!(diags.iter().any(|d| d.is_error() && d.message.contains("write `#< f`")), "{diags:?}");
+        // Not a dynamic after `#!` or `#<`: the usual error for a glued note.
         let (_, diags, _) = parse("part <violin> { c4 #<d e }");
         assert!(diags.iter().any(|d| d.is_error() && d.message.contains("write `#< d`")), "{diags:?}");
     }
