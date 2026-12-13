@@ -112,6 +112,9 @@ impl PartDef {
 #[derive(Clone, Debug, Default)]
 pub struct StaffDef {
     pub voices: Vec<Vec<Item>>,
+    /// `#dynamics[ … ]` lines: spacers carrying marks. They join `voices`,
+    /// after the staff's own voices, when the staff is finished.
+    pub dynamics: Vec<Vec<Item>>,
     /// Verses of lyrics, each attached to the first voice.
     pub lyrics: Vec<Vec<Syllable>>,
     pub span: Span,

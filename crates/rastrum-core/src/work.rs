@@ -251,7 +251,7 @@ fn build_all(doc: &Document, sources: &Sources, opts: &Options, diags: &mut Vec<
                     for t in &tacet_players {
                         let span = t.span;
                         let skip = Item::Skip { dur: Some(ast::Duration { log: 8, dots: 0 }), count, span };
-                        dd.parts.push(PartDef { staves: vec![StaffDef { voices: vec![vec![skip]], lyrics: vec![], span }], ..t.clone() });
+                        dd.parts.push(PartDef { staves: vec![StaffDef { voices: vec![vec![skip]], lyrics: vec![], dynamics: vec![], span }], ..t.clone() });
                         oo.tacet_staves.push(t.handle.clone());
                     }
                     let order = |h: &str| roster.iter().position(|p| p.handle == h).unwrap_or(usize::MAX);

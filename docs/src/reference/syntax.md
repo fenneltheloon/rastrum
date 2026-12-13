@@ -21,6 +21,7 @@ commands (blocks).
 #part(<label>, name: "Full name", short: "Short")[   label: instrument id + optional number
   music                                         single staff, single voice
   #lyrics[ syl- la- bles ]
+  #dynamics[ s2 s2-< | s1-f ]                   marks where no note starts
   #staff[ #voice[ … ] #voice[ … ] ]             several staves / voices
 ]
 #part(<label>, name: "Full name")               player list entry (works with movements)

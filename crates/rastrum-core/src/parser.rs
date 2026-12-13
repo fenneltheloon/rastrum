@@ -39,7 +39,7 @@ pub const HEADER_KEYS: &[&str] = &[
 /// `#staff[…]`, `#global[…]`, `#let`, `#include`, …. Header fields
 /// ([`HEADER_KEYS`]) are commands of the same kind: `#title[…]`.
 pub const STRUCTURE: &[&str] = &[
-    "part", "staff", "voice", "lyrics", "global", "movement", "tacet", "let", "include", "style", "score", "parts",
+    "part", "staff", "voice", "dynamics", "lyrics", "global", "movement", "tacet", "let", "include", "style", "score", "parts",
 ];
 
 /// The command spelling of an old bare statement, for the error message:
@@ -599,7 +599,7 @@ impl<'l> Parser<'l> {
                 continue;
             }
             match word.as_str() {
-                w if HEADER_KEYS.contains(&w) || (STRUCTURE.contains(&w) && !matches!(w, "staff" | "voice" | "lyrics")) => {
+                w if HEADER_KEYS.contains(&w) || (STRUCTURE.contains(&w) && !matches!(w, "staff" | "voice" | "dynamics" | "lyrics")) => {
                     let w = w.to_string();
                     if matches!(w.as_str(), "score" | "parts") && !self.at_output_block(&w) {
                         self.pos = start;
@@ -693,7 +693,7 @@ impl<'l> Parser<'l> {
                     self.style_block(doc, "", End::Char(c));
                 }
             }
-            "staff" | "voice" | "lyrics" => {
+            "staff" | "voice" | "dynamics" | "lyrics" => {
                 self.skip_call_syntax();
                 self.error(start, format!("`#{word}[ … ]` goes inside a part: `#part(<piano>)[ #{word}[ … ] ]`"));
             }
@@ -864,7 +864,7 @@ impl<'l> Parser<'l> {
             instrument: "voice".into(),
             name: Some(String::new()),
             short_name: None,
-            staves: vec![StaffDef { voices: vec![items], lyrics: vec![], span }],
+            staves: vec![StaffDef { voices: vec![items], lyrics: vec![], dynamics: vec![], span }],
             span,
         });
     }
@@ -1099,6 +1099,13 @@ impl<'l> Parser<'l> {
         if !body.implicit_voice.is_empty() {
             implicit.voices.insert(0, body.implicit_voice);
         }
+        if !implicit.dynamics.is_empty() {
+            if implicit.voices.is_empty() && !staves.is_empty() {
+                self.error(start, "this part has staves: put each `#dynamics[ … ]` inside the `#staff[ … ]` it belongs to");
+            } else {
+                implicit.voices.append(&mut implicit.dynamics);
+            }
+        }
         if !implicit.voices.is_empty() {
             implicit.span = self.sp(start);
             staves.insert(0, implicit);
@@ -1309,6 +1316,11 @@ impl<'l> Parser<'l> {
                         body.implicit.voices.push(v);
                     }
                 }
+                Some("dynamics") => {
+                    if let Some(v) = self.dynamics_line(s) {
+                        body.implicit.dynamics.push(v);
+                    }
+                }
                 Some("lyrics") => {
                     let l = self.lyrics(s);
                     body.implicit.lyrics.push(l);
@@ -1321,10 +1333,10 @@ impl<'l> Parser<'l> {
         }
     }
 
-    /// `#staff`, `#voice` or `#lyrics` next (consumed, with any old bare
+    /// `#staff`, `#voice`, `#dynamics` or `#lyrics` next (consumed, with any old bare
     /// spelling reported): the word.
     fn block_word(&mut self) -> Option<&'static str> {
-        for w in ["staff", "voice", "lyrics"] {
+        for w in ["staff", "voice", "dynamics", "lyrics"] {
             if self.at_hash(w) {
                 self.pos += 1 + w.len();
                 return Some(w);
@@ -1344,9 +1356,9 @@ impl<'l> Parser<'l> {
         None
     }
 
-    /// True if `#staff`, `#voice` or `#lyrics` (or an old bare spelling) is next.
+    /// True if `#staff`, `#voice`, `#dynamics` or `#lyrics` (or an old bare spelling) is next.
     fn at_block_word(&self) -> bool {
-        ["staff", "voice", "lyrics"].iter().any(|w| {
+        self.at_hash("dynamics") || ["staff", "voice", "lyrics"].iter().any(|w| {
             self.at_hash(w) || {
                 let rest = self.rest();
                 rest.starts_with(w) && {
@@ -1369,6 +1381,7 @@ impl<'l> Parser<'l> {
         if !implicit.is_empty() {
             st.voices.insert(0, implicit);
         }
+        st.voices.append(&mut st.dynamics);
         st.span = self.sp(start);
         st
     }
@@ -1399,6 +1412,11 @@ impl<'l> Parser<'l> {
                         st.voices.push(self.music_seq(End::Char(c)));
                     }
                 }
+                Some("dynamics") => {
+                    if let Some(v) = self.dynamics_line(s) {
+                        st.dynamics.push(v);
+                    }
+                }
                 Some("lyrics") => {
                     st.lyrics.push(self.lyrics(s));
                 }
@@ -1409,6 +1427,37 @@ impl<'l> Parser<'l> {
                 }
                 None => implicit.extend(self.music_seq_until_block(end)),
             }
+        }
+    }
+
+    /// After `#dynamics`: `[ … ]`, a line of spacers that carries dynamics,
+    /// hairpins and other marks at beats where the staff's notes have no
+    /// onset: `#dynamics[ s2 s2-< | s1-f ]`. It is a voice of spacers, so it
+    /// never changes stems or rests.
+    fn dynamics_line(&mut self, start: usize) -> Option<Vec<Item>> {
+        let c = self.open_body(start, "dynamics")?;
+        let items = self.music_seq(End::Char(c));
+        let whole = self.sp(start);
+        self.check_dynamics_line(&items, whole);
+        Some(items)
+    }
+
+    fn check_dynamics_line(&mut self, items: &[Item], whole: Span) {
+        for it in items {
+            let span = match it {
+                Item::Note { span, .. } | Item::Chord { span, .. } | Item::Rest { span, .. } | Item::MeasureRest { span, .. } => *span,
+                Item::Tuplet { items, .. } => {
+                    self.check_dynamics_line(items, whole);
+                    continue;
+                }
+                Item::Grace { .. } | Item::Cue { .. } => whole,
+                _ => continue,
+            };
+            self.diags.push(Diagnostic::error(
+                &self.sources,
+                span,
+                "a dynamics line holds spacers, not notes or rests: `#dynamics[ s2 s2-< | s1-f ]`",
+            ));
         }
     }
 
@@ -2234,7 +2283,7 @@ impl<'l> Parser<'l> {
         if STRUCTURE.contains(&name.as_str()) || HEADER_KEYS.contains(&name.as_str()) {
             self.skip_call_syntax();
             let place = match name.as_str() {
-                "staff" | "voice" | "lyrics" => "directly inside a `#part[ … ]` (a voice or lyrics may also go in a `#staff[ … ]`)",
+                "staff" | "voice" | "dynamics" | "lyrics" => "directly inside a `#part[ … ]` (a voice, dynamics line or lyrics may also go in a `#staff[ … ]`)",
                 _ => "at the top level of a file or movement, not in music",
             };
             self.error(start, format!("`#{name}` goes {place}"));
@@ -3336,6 +3385,28 @@ mod tests {
             let (_, diags, _) = parse(src);
             let errors: Vec<_> = diags.iter().filter(|d| d.is_error()).map(|d| d.message.clone()).collect();
             assert!(errors.len() == 1 && errors[0].contains(hint), "{src}: {errors:?}");
+        }
+    }
+
+    #[test]
+    fn dynamics_line() {
+        // Marks where the notes have no onset: a line of spacers, after the staff's voices.
+        let (doc, diags, _) = parse("#part(<violin>)[ #dynamics[ s2 s2-< | s1-f ] c1 | d1 ]");
+        assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
+        let v = &doc.parts[0].staves[0].voices;
+        assert_eq!(v.len(), 2);
+        assert!(matches!(v[0][0], Item::Note { .. }));
+        assert!(matches!(v[1][0], Item::Skip { .. }));
+        let (doc, diags, _) = parse("#part(<piano>)[ #staff[ #dynamics[ s2 s-p ] #voice[ c1 ] ] #staff[ c,1 ] ]");
+        assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
+        assert!(matches!(doc.parts[0].staves[0].voices[1][0], Item::Skip { .. }));
+        for (src, want) in [
+            ("#part(<violin>)[ c1 #dynamics[ s2 c2-< ] ]", "holds spacers, not notes"),
+            ("#part(<piano>)[ #staff[ c1 ] #dynamics[ s1-p ] ]", "inside the `#staff[ … ]`"),
+            ("#part(<violin>)[ c1 #voice[ #dynamics[ s1-p ] ] ]", "`#dynamics` goes directly inside"),
+        ] {
+            let (_, diags, _) = parse(src);
+            assert!(diags.iter().any(|d| d.is_error() && d.message.contains(want)), "{src}: {diags:?}");
         }
     }
 

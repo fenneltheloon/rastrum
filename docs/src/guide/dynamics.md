@@ -64,6 +64,32 @@ hairpins are stacked in lanes:
 #part(<violin>)[ c4-<@long d e-<@short f | g a-!@short b c-!@long ]
 ```
 
+## Marks between notes
+
+Sometimes a dynamic or hairpin belongs to a beat where no note starts, such as
+a crescendo that begins halfway through a whole note. Write those marks on a
+dynamics line: `#dynamics[ … ]` holds spacers that keep time beside the staff's
+notes, and the marks attach to the spacers like they attach to notes:
+
+```rastrum
+#part(<violin>)[ c1 | d1 |. #dynamics[ s2 s2-< | s1-f ] ]
+```
+
+The line can go anywhere in the part's body. It never changes stems or rests,
+and its marks sit on the staff's usual dynamics line. It holds only spacers,
+bars and marks: a note or rest in it is an error. In a part with several
+staves, put it inside the `#staff[ … ]` it belongs to:
+
+```rastrum
+#part(<piano>)[
+  #staff[ c2 e | g1 #dynamics[ s2-p s2-< | s1-mf ] ]
+  #staff[ c1 | c ]
+]
+```
+
+A dynamics line can be as sparse as the music needs: `s1*3 s2 s2-<` waits
+three bars, then starts a crescendo on beat 3 of the fourth.
+
 ## Style settings
 
 | Setting | Effect |

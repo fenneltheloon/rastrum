@@ -428,6 +428,11 @@ pub const COMMANDS: &[CommandDoc] = &[
         "#part(<flute>)[ #voice[ e2 f ] #voice[ c2 d ] ]")
         .at("in a part or staff")
         .music("music"),
+    C::new(&["dynamics"], "Blocks and header", Structure,
+        "A line of spacers beside the staff's notes that carries dynamics, hairpins and other marks at beats where no note starts: `s2-<` starts a hairpin halfway through a whole note. It never changes stems or rests.",
+        "#part(<violin>)[ c1 | d1 #dynamics[ s2 s2-< | s1-f ] ]")
+        .at("in a part or staff")
+        .music("spacers"),
     C::new(&["lyrics"], "Blocks and header", Structure,
         "One verse of lyrics, set under the first voice. `syl-` continues a word, `_` skips a note, `|` is ignored; `#include \"verse.txt\"` reads the syllables from a file.",
         "#part(<soprano>)[ c4 d e #lyrics[ Glo- ri- a ] ]")
