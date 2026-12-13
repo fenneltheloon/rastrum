@@ -138,7 +138,8 @@ Arguments: `source`, `width` (staff spaces), `line-width` (length), `style`,
 
 Each text item has a role. `styles` maps a role to extra `text()` arguments:
 `lyric`, `chord`, `name`, `tempo`, `expression`, `measure-number`, `rehearsal`,
-`tuplet`, `ottava`, `volta`, `label`.
+`tuplet`, `ottava`, `volta`, `label`, `tab` (tablature fret numbers, set in
+`text.tab-font`) and `tuning` (tuning and capo labels).
 
 ## Errors
 

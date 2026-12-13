@@ -13,6 +13,7 @@
 //! are in *score time*; [`Bar::scale`] converts back to written values.
 
 
+use crate::fretted::{FretEvent, FretPrefs, Fretting, Tuning};
 use crate::ast::{self, Articulation, BarType, Command, Item, Span, TempoSpec, TimeSpec};
 use crate::instruments::{self, ClefKind, Family, Instrument, Notehead, StaffGrouping};
 use crate::pitch::{Frac, Interval, Key, Mode, Pitch};
@@ -163,6 +164,13 @@ pub struct Head {
     pub force: bool,
     pub tie: bool,
     pub head: Notehead,
+    /// The string asked for in the score (`c4s5`, or a tab note's string).
+    pub string: Option<u8>,
+    /// Fretted instruments: the string and fret the note is played at,
+    /// counted from the capo. `None` when no string can reach it.
+    pub fret: Option<Fretting>,
+    /// A dead (muted) note: `x` in tab, a cross notehead in notation.
+    pub dead: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -337,6 +345,58 @@ pub struct Staff {
     /// Times of clef changes, at a barline, that are drawn after the barline
     /// instead of before it (cue clefs with `cues.clef-position: after`).
     pub clefs_after: Vec<Frac>,
+    /// A tablature staff: its strings, and whether it shows rhythms.
+    pub tab: Option<TabStaff>,
+}
+
+/// What makes a staff a tablature staff.
+#[derive(Clone, Debug)]
+pub struct TabStaff {
+    /// Number of lines: the strings of the first tuning.
+    pub strings: u8,
+    /// Draw stems, beams, flags and dots (and rests).
+    pub rhythms: bool,
+    /// Shown alone, without a notation staff above it.
+    pub alone: bool,
+    /// Distance between strings, in staff spaces.
+    pub line_spacing: f64,
+}
+
+/// Tunings, capos and hand positions of a fretted part over time.
+#[derive(Clone, Debug, Default)]
+pub struct Frets {
+    pub tunings: Vec<(Frac, Tuning)>,
+    pub capos: Vec<(Frac, u8)>,
+    pub positions: Vec<(Frac, Option<u8>)>,
+    /// The instrument's standard tuning, to tell when another is in use.
+    pub standard: Option<Tuning>,
+}
+
+impl Frets {
+    fn at<T: Clone>(list: &[(Frac, T)], t: Frac, default: T) -> T {
+        let mut v = default;
+        for (lt, x) in list {
+            if *lt <= t {
+                v = x.clone();
+            }
+        }
+        v
+    }
+    pub fn tuning_at(&self, t: Frac) -> Option<Tuning> {
+        let mut v = self.standard.clone();
+        for (lt, x) in &self.tunings {
+            if *lt <= t {
+                v = Some(x.clone());
+            }
+        }
+        v
+    }
+    pub fn capo_at(&self, t: Frac) -> u8 {
+        Self::at(&self.capos, t, 0)
+    }
+    pub fn position_at(&self, t: Frac) -> Option<u8> {
+        Self::at(&self.positions, t, None)
+    }
 }
 
 impl Staff {
@@ -369,6 +429,8 @@ pub struct Part {
     pub family: Family,
     pub grouping: StaffGrouping,
     pub staves: std::ops::Range<usize>,
+    /// A fretted instrument's tunings and capos.
+    pub frets: Option<Frets>,
     /// A player who is tacet in this movement, shown on its first system only
     /// (`movements.first-system: all`).
     pub tacet: bool,
@@ -593,6 +655,81 @@ pub fn decompose(mut d: Frac) -> Vec<(u8, u8, Frac)> {
     out
 }
 
+/// The interval a capo on `fret` raises the strings by, spelled as players
+/// name it (capo 3 is a minor third).
+fn capo_interval(fret: u8) -> Interval {
+    const STEPS: [i32; 12] = [0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6];
+    let f = fret as i32;
+    Interval::new(STEPS[(f % 12) as usize] + 7 * (f / 12), f)
+}
+
+/// Choose strings and frets for every note and grace note of a voice.
+fn assign_frets(v: &mut Voice, fr: &Frets, prefs: FretPrefs) {
+    // The events to fret, in order: (event, grace index or None).
+    let mut keys: Vec<(usize, Option<usize>)> = vec![];
+    let mut evs: Vec<FretEvent> = vec![];
+    let mut tunings: Vec<Tuning> = vec![];
+    for (ei, e) in v.events.iter().enumerate() {
+        if e.kind != EvKind::Note {
+            continue;
+        }
+        let Some(tuning) = fr.tuning_at(e.time) else { continue };
+        let capo = fr.capo_at(e.time);
+        let position = fr.position_at(e.time);
+        let mut push = |heads: &[Head], key: (usize, Option<usize>)| {
+            keys.push(key);
+            evs.push(FretEvent { notes: heads.iter().map(|h| (h.pitch.semitones(), h.string)).collect(), position, capo });
+            tunings.push(tuning.clone());
+        };
+        for (gi, g) in e.graces.iter().enumerate() {
+            push(&g.heads, (ei, Some(gi)));
+        }
+        push(&e.heads, (ei, None));
+    }
+    // Runs with one tuning are assigned together.
+    let mut start = 0;
+    while start < evs.len() {
+        let mut end = start + 1;
+        while end < evs.len() && tunings[end] == tunings[start] {
+            end += 1;
+        }
+        let res = crate::fretted::assign(&tunings[start], &evs[start..end], prefs);
+        for (k, r) in res.into_iter().enumerate() {
+            let (ei, gi) = keys[start + k];
+            let heads = match gi {
+                Some(gi) => &mut v.events[ei].graces[gi].heads,
+                None => &mut v.events[ei].heads,
+            };
+            for (h, f) in heads.iter_mut().zip(r) {
+                h.fret = f;
+            }
+        }
+        start = end;
+    }
+    // A tied note stays on its string.
+    for ei in 1..v.events.len() {
+        let (a, b) = v.events.split_at_mut(ei);
+        let prev = &a[ei - 1];
+        for h in &mut b[0].heads {
+            if let Some(p) = prev.heads.iter().find(|p| p.tie && p.pitch.semitones() == h.pitch.semitones()) {
+                if p.fret.is_some() {
+                    h.fret = p.fret;
+                }
+            }
+        }
+    }
+}
+
+/// Spell a MIDI semitone number with sharps or with flats.
+pub(crate) fn spell_semitones(semis: i32, sharps: bool) -> Pitch {
+    // (step, alter) per pitch class.
+    const SHARP: [(u8, i8); 12] = [(0, 0), (0, 1), (1, 0), (1, 1), (2, 0), (3, 0), (3, 1), (4, 0), (4, 1), (5, 0), (5, 1), (6, 0)];
+    const FLAT: [(u8, i8); 12] = [(0, 0), (1, -1), (1, 0), (2, -1), (2, 0), (3, 0), (4, -1), (4, 0), (5, -1), (5, 0), (6, -1), (6, 0)];
+    let pc = semis.rem_euclid(12) as usize;
+    let (step, alter) = if sharps { SHARP[pc] } else { FLAT[pc] };
+    Pitch::new(step, alter, (semis.div_euclid(12) - 1) as i8)
+}
+
 fn resolve_relative(prev: Pitch, step: u8, alter: i8, marks: i8) -> Pitch {
     let prev_d = prev.diatonic();
     let mut d = prev.octave as i32 * 7 + step as i32;
@@ -634,6 +771,13 @@ struct VoiceBuilder<'a, 'b> {
     /// The label of the part being built.
     handle: String,
     cues: Vec<CueReq>,
+    /// Fretted instruments: tunings, capos and positions so far.
+    frets: Option<Frets>,
+    /// The instrument id, for tuning presets.
+    instrument: String,
+    /// `#tab(show: …, rhythms: …)`.
+    tab_show: Option<String>,
+    tab_rhythms: Option<String>,
 }
 
 impl<'a, 'b> VoiceBuilder<'a, 'b> {
@@ -646,18 +790,54 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 if let Some(d) = instruments::lookup_drum(name, lines) {
                     let pos = if lines == 2 { d.pos * 2 } else { d.pos };
                     let p = Pitch::from_diatonic(34 + pos, 0);
-                    heads.push(Head { pitch: p, written: p, pos, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, tie: false, head: d.head });
+                    heads.push(Head { pitch: p, written: p, pos, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, tie: false, head: d.head, string: None, fret: None, dead: false });
                     continue;
                 }
+            }
+            if let Some(fret) = spec.tab {
+                let string = spec.string.unwrap_or(1);
+                let Some(p) = self.tab_pitch(fret, string, spec.span) else { continue };
+                reference = p;
+                if i == 0 {
+                    self.prev = p;
+                }
+                let dead = fret.is_none();
+                let head = if dead { Notehead::X } else { Notehead::Normal };
+                heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, tie: false, head, string: Some(string), fret: None, dead });
+                continue;
             }
             let p = resolve_relative(reference, spec.step, spec.alter, spec.octave_marks);
             reference = p;
             if i == 0 {
                 self.prev = p;
             }
-            heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: spec.cautionary, force: spec.force_accidental, tie: false, head: Notehead::Normal });
+            if spec.string.is_some() && self.frets.is_none() {
+                self.cx.warn(spec.span, format!("`s{}` chooses a string, but {} has no strings to choose from", spec.string.unwrap(), self.part_name));
+            }
+            heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: spec.cautionary, force: spec.force_accidental, tie: false, head: Notehead::Normal, string: spec.string, fret: None, dead: false });
         }
         heads
+    }
+
+    /// The sounding pitch of a tab note, spelled for the key.
+    fn tab_pitch(&mut self, fret: Option<u8>, string: u8, span: Span) -> Option<Pitch> {
+        let Some(frets) = &self.frets else {
+            self.cx.error(span, format!("tab notes need a fretted instrument, and {} has no strings", self.part_name));
+            return None;
+        };
+        let tuning = frets.tuning_at(self.time)?;
+        let capo = frets.capo_at(self.time);
+        if string as usize > tuning.len() {
+            self.cx.error(span, format!("string {string} does not exist: {} has {} strings", self.part_name, tuning.len()));
+            return None;
+        }
+        let semis = tuning.semitones(Fretting { string, fret: fret.unwrap_or(0) }, capo)?;
+        let physical = fret.unwrap_or(0) as i32 + capo.max(tuning.strings[string as usize - 1].first_fret) as i32;
+        if physical > tuning.frets as i32 {
+            self.cx.warn(span, format!("fret {} is past the end of the fingerboard ({} frets)", fret.unwrap_or(0), tuning.frets));
+        }
+        let sharps = self.tk.key_at(self.time).fifths() >= 0;
+        Some(spell_semitones(semis, sharps))
     }
 
     fn push_event(&mut self, mut ev: Event) {
@@ -930,6 +1110,53 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
             // Handled for the whole movement when the work is assembled.
             Command::Attacca(_) => {}
             Command::Transpose(_) => self.cx.warn(span, "`transpose` must appear at the top level"),
+            Command::Tab { show, rhythms } => {
+                if self.frets.is_none() {
+                    self.cx.warn(span, format!("`#tab` applies to fretted instruments, and {} is not one", self.part_name));
+                }
+                if show.is_some() {
+                    self.tab_show = show;
+                }
+                if rhythms.is_some() {
+                    self.tab_rhythms = rhythms;
+                }
+            }
+            Command::Tuning { preset, strings, span: tspan } => {
+                let Some(frets) = self.frets.as_mut() else {
+                    self.cx.warn(span, format!("`#tuning` applies to fretted instruments, and {} is not one", self.part_name));
+                    return;
+                };
+                let frets_n = frets.standard.as_ref().map(|t| t.frets).unwrap_or(24);
+                let inst = self.instrument.clone();
+                let tuning = match (preset, strings) {
+                    (_, Some(st)) => Tuning::parse(&st, frets_n).map_err(|e| format!("in `#tuning(strings: …)`: {e}")),
+                    (Some(name), None) => crate::fretted::preset(&inst, &name).ok_or_else(|| {
+                        format!("no tuning called `{name}` for {}; the presets are: {}", self.part_name, crate::fretted::preset_names(&inst).join(", "))
+                    }),
+                    _ => Err("expected a preset or strings".into()),
+                };
+                match tuning {
+                    Ok(t) => {
+                        let frets = self.frets.as_mut().unwrap();
+                        frets.tunings.retain(|(tt, _)| *tt != self.time);
+                        frets.tunings.push((self.time, t));
+                    }
+                    Err(e) => self.cx.error(tspan, e),
+                }
+            }
+            Command::Capo(n) => match self.frets.as_mut() {
+                Some(f) => {
+                    f.capos.retain(|(t, _)| *t != self.time);
+                    f.capos.push((self.time, n));
+                }
+                None => self.cx.warn(span, format!("`#capo` applies to fretted instruments, and {} is not one", self.part_name)),
+            },
+            Command::Position(p) => {
+                if let Some(f) = self.frets.as_mut() {
+                    f.positions.retain(|(t, _)| *t != self.time);
+                    f.positions.push((self.time, p));
+                }
+            }
             other => self.attach(other, span),
         }
     }
@@ -962,6 +1189,10 @@ fn new_builder<'a, 'b>(cx: &'a mut Ctx<'b>, tl: &'a mut Timeline, tk: &'a mut Ti
         part_name,
         handle: String::new(),
         cues: vec![],
+        frets: None,
+        instrument: String::new(),
+        tab_show: None,
+        tab_rhythms: None,
     }
 }
 
@@ -1118,6 +1349,9 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         }
 
         let transposition = used_transposition(inst, concert);
+        let mut frets = crate::fretted::is_fretted(inst.id).then(|| Frets { standard: crate::fretted::standard_tuning(inst.id), ..Default::default() });
+        let mut tab_show: Option<String> = None;
+        let mut tab_rhythms: Option<String> = None;
 
         for (si, sdef) in pdef.staves.iter().enumerate() {
             let clef = *inst.clefs.get(si).unwrap_or(inst.clefs.last().unwrap());
@@ -1133,7 +1367,12 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 vb.handle = pdef.handle.clone();
                 vb.clefs = clefs.clone();
                 vb.drum_lines = if inst.percussion { Some(inst.staff_lines) } else { None };
+                vb.frets = frets.take();
+                vb.instrument = inst.id.to_string();
                 vb.run(items);
+                frets = vb.frets.take();
+                tab_show = vb.tab_show.take().or(tab_show);
+                tab_rhythms = vb.tab_rhythms.take().or(tab_rhythms);
                 for (_, start, cresc) in std::mem::take(&mut vb.open_hairpins) {
                     let end = vb.voice.events.len().saturating_sub(1);
                     if end > start {
@@ -1161,6 +1400,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 voices,
                 verses: sdef.lyrics.len(),
                 clefs_after: vec![],
+                tab: None,
             });
             let staff = staves.last_mut().unwrap();
             for (verse, syls) in sdef.lyrics.iter().enumerate() {
@@ -1169,6 +1409,54 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 }
             }
             staff_bars.push((staves.len() - 1, bars));
+        }
+        // Fretted instruments: choose strings and frets, then add or swap in
+        // the tab staff.
+        if let (Some(fr), true) = (&frets, staves.len() > first_staff) {
+            let prefs = FretPrefs { max_span: style.tab.max_span.min(12) as u8, prefer_open: style.tab.prefer_open_strings };
+            for v in staves[first_staff].voices.iter_mut().filter(|v| !v.cue) {
+                assign_frets(v, fr, prefs);
+                for e in &v.events {
+                    for h in e.heads.iter().chain(e.graces.iter().flat_map(|g| g.heads.iter())) {
+                        if h.fret.is_none() && !h.dead {
+                            let on = h.string.map(|s| format!(" on string {s}")).unwrap_or_default();
+                            cx.warn(e.span, format!("{} cannot be played{on} with this tuning and capo, together with the other notes of the chord; the tab shows `?`", h.pitch.name()));
+                        }
+                    }
+                }
+            }
+            let show = tab_show.clone().unwrap_or_else(|| style.tab.show.clone());
+            let strings = fr.tuning_at(Frac::ZERO).map(|t| t.len() as u8).unwrap_or(6);
+            let rhythms = |alone: bool| match tab_rhythms.as_deref().unwrap_or(style.tab.rhythms.as_str()) {
+                "on" => true,
+                "off" => false,
+                _ => alone,
+            };
+            match show.as_str() {
+                "notation" => {}
+                "tab" => {
+                    let st = &mut staves[first_staff];
+                    st.tab = Some(TabStaff { strings, rhythms: rhythms(true), alone: true, line_spacing: style.tab.line_spacing });
+                    st.clefs = vec![(Frac::ZERO, ClefKind::Tab)];
+                    st.lines = strings;
+                }
+                _ => {
+                    let mut st = staves[first_staff].clone();
+                    st.index_in_part = staves.len() - first_staff;
+                    st.tab = Some(TabStaff { strings, rhythms: rhythms(false), alone: false, line_spacing: style.tab.line_spacing });
+                    st.clefs = vec![(Frac::ZERO, ClefKind::Tab)];
+                    st.lines = strings;
+                    st.verses = 0;
+                    for v in &mut st.voices {
+                        for e in &mut v.events {
+                            e.lyrics.clear();
+                        }
+                    }
+                    let bars = staff_bars.iter().find(|(i, _)| *i == first_staff).map(|(_, b)| b.clone()).unwrap_or_default();
+                    staves.push(st);
+                    staff_bars.push((staves.len() - 1, bars));
+                }
+            }
         }
         if staves.len() == first_staff {
             cx.warn(pdef.span, format!("part `{}` has no music", name));
@@ -1181,7 +1469,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         } else {
             (name, short)
         };
-        parts.push(Part { handle: pdef.handle.clone(), name, short, instrument: inst, family: inst.family, grouping: inst.grouping, staves: first_staff..staves.len(), tacet: opts.tacet_staves.contains(&pdef.handle) });
+        parts.push(Part { handle: pdef.handle.clone(), name, short, instrument: inst, family: inst.family, grouping: inst.grouping, staves: first_staff..staves.len(), tacet: opts.tacet_staves.contains(&pdef.handle), frets: frets.clone() });
         transpositions.push(transposition);
         part_tks.push(tk);
     }
@@ -1306,13 +1594,24 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         // Written keys per bar, and the interval that takes concert pitch to
         // written pitch there (the instrument's transposition plus any
         // enharmonic respelling of the key, which the notes follow).
-        let transposing = !trans.is_unison();
+        // A capo writes the notation as if the capo were the nut.
+        let capo_iv = |t: Frac| -> Interval {
+            match &part.frets {
+                Some(fr) if style.capo.notation == "transposed" => capo_interval(fr.capo_at(t)),
+                _ => Interval::UNISON,
+            }
+        };
         let mut written_iv: Vec<Interval> = vec![];
         staff.keys = staff
             .bars
             .iter()
             .map(|b| {
-                if staff.percussion || !part.instrument.key_signature {
+                let trans = trans.add(capo_iv(b.start));
+                let transposing = !trans.is_unison();
+                if staff.tab.is_some() {
+                    written_iv.push(trans.neg());
+                    Key::open()
+                } else if staff.percussion || !part.instrument.key_signature {
                     written_iv.push(trans.neg());
                     Key::open()
                 } else if b.key.mode == Mode::None || !transposing {
@@ -1325,7 +1624,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 }
             })
             .collect();
-        let simplify = transposing && style.transposition.simpler_accidentals;
+        let simplify = style.transposition.simpler_accidentals && written_iv.iter().any(|iv| !iv.is_unison());
         let to_written = |p: Pitch, iv: Interval| -> Pitch {
             let w = p.transpose(iv);
             if simplify && w.alter.abs() >= 2 && p.alter.abs() < 2 { w.simplified() } else { w }
@@ -1337,6 +1636,17 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 e.measure = measure_index(&measures, e.time);
                 e.bar = bar_index(&bars, e.time);
                 if staff.percussion {
+                    continue;
+                }
+                if let Some(tab) = &staff.tab {
+                    // Tab: one line per string, string 1 at the top.
+                    let n = tab.strings as i32;
+                    for h in e.heads.iter_mut().chain(e.graces.iter_mut().flat_map(|g| g.heads.iter_mut())) {
+                        let s = h.fret.map(|f| f.string).or(h.string).unwrap_or(1) as i32;
+                        h.pos = (n - 1) - 2 * (s - 1);
+                        h.accidental = None;
+                    }
+                    e.heads.sort_by_key(|h| h.pos);
                     continue;
                 }
                 let mut clef = clefs[0].1;
@@ -1368,7 +1678,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 e.heads.sort_by_key(|h| (h.pos, h.written.alter));
             }
         }
-        if !staff.percussion {
+        if !staff.percussion && staff.tab.is_none() {
             crate::accidentals::compute(staff, style);
         }
     }
@@ -1377,7 +1687,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
     for part in &parts {
         let Some((lo, hi)) = part.instrument.range else { continue };
         for st in &staves[part.staves.clone()] {
-            if st.percussion {
+            if st.percussion || st.tab.is_some() {
                 continue;
             }
             for v in st.voices.iter().filter(|v| !v.cue) {
@@ -1394,6 +1704,20 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
     }
 
     let auto_marks = n_auto - opts.first_mark;
+    // A capo change can change the written key without the concert key
+    // changing: show the new key signature there.
+    for st in staves.iter_mut().filter(|st| parts[st.part].frets.is_some() && st.tab.is_none()) {
+        for i in 1..st.bars.len() {
+            if st.keys[i] != st.keys[i - 1] && !st.bars[i].key_change {
+                st.bars[i].key_change = true;
+                let mi = measure_index(&measures, st.bars[i].start);
+                if measures[mi].start == st.bars[i].start {
+                    measures[mi].key_change = true;
+                }
+            }
+        }
+    }
+
     let mut score = Score { header: doc.header.clone(), parts, staves, measures, marks, concert, auto_marks };
     if style.condense.enabled {
         crate::condense::condense(&mut score, style);

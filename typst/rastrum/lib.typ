@@ -23,7 +23,7 @@
 #let _plugin() = plugin("rastrum.wasm")
 
 /// Extra `text()` arguments per text role. Roles: lyric, chord, name, tempo,
-/// expression, measure-number, rehearsal, tuplet, ottava, volta, label.
+/// expression, measure-number, rehearsal, tuplet, ottava, volta, label, tab (fret numbers), tuning (tuning and capo labels).
 #let default-styles = (
   lyric: (:),
   chord: (weight: "regular"),
@@ -35,6 +35,8 @@
   ottava: (:),
   volta: (:),
   label: (:),
+  tab: (:),
+  tuning: (:),
 )
 
 #let _to-string(source) = {
@@ -137,9 +139,13 @@
 #let _fonts(st, role) = {
   let t = if st == none { (:) } else { st.at("text", default: (:)) }
   let base = t.at("font", default: "Noto Serif")
-  let special = if role == "lyric" { t.at("lyric-font", default: "") } else if role == "chord" { t.at("chord-font", default: "") } else { "" }
+  let special = if role == "lyric" { t.at("lyric-font", default: "") } else if role == "chord" { t.at("chord-font", default: "") } else if role == "tab" { t.at("tab-font", default: "Noto Sans") } else { "" }
   let first = if special != "" { special } else { base }
-  (first, base, "Noto Serif", "Libertinus Serif", "New Computer Modern")
+  if role == "tab" {
+    (first, "Noto Sans", "DejaVu Sans", base, "Noto Serif", "Libertinus Serif")
+  } else {
+    (first, base, "Noto Serif", "Libertinus Serif", "New Computer Modern")
+  }
 }
 
 #let _text-item(t, sp, styles, font, st) = {

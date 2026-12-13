@@ -11,6 +11,7 @@
 mod accidentals;
 pub mod ast;
 pub mod commands;
+pub mod fretted;
 pub mod glyphs;
 pub mod instruments;
 pub mod layout;

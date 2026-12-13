@@ -148,7 +148,19 @@ pub struct PitchSpec {
     pub cautionary: bool,
     /// Drum name, for percussion staves.
     pub drum: Option<String>,
+    /// The string to play the note on, counted from the highest (`c4s5`, or
+    /// the `s4` of a tab note).
+    pub string: Option<u8>,
+    /// A tab note (`2s4`, `xs5`): the fret, or `None` for a dead note. Its
+    /// pitch comes from the tuning and capo.
+    pub tab: Option<Option<u8>>,
     pub span: Span,
+}
+
+impl PitchSpec {
+    pub fn is_tab(&self) -> bool {
+        self.tab.is_some()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -268,6 +280,15 @@ pub enum Command {
     /// `#beamgroups(3+3+2)`: beat grouping for automatic beams, in units of the
     /// time signature's denominator (empty = back to the meter's default).
     BeamGroups(Vec<u32>),
+    /// `#tab(show: both)`: which staves a fretted part shows, and whether
+    /// its tab staff has rhythms.
+    Tab { show: Option<String>, rhythms: Option<String> },
+    /// `#tuning(preset: drop-d)` / `#tuning(strings: "D2 A2 D3 G3 B3 E4")`.
+    Tuning { preset: Option<String>, strings: Option<String>, span: Span },
+    /// `#capo(fret: 2)`; 0 takes it off.
+    Capo(u8),
+    /// `#position(fret: 5)`: prefer frets around this one; `None` = automatic.
+    Position(Option<u8>),
 }
 
 #[derive(Clone, Debug)]

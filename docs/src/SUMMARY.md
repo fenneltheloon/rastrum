@@ -24,6 +24,7 @@
 - [Parts, staves and voices](guide/parts.md)
 - [Instruments and transposition](guide/instruments.md)
 - [Cues](guide/cues.md)
+- [Fretted instruments and tablature](guide/tablature.md)
 - [Percussion](guide/percussion.md)
 - [Lyrics](guide/lyrics.md)
 - [Chord symbols](guide/chord-symbols.md)
