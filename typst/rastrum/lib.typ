@@ -23,13 +23,14 @@
 #let _plugin() = plugin("rastrum.wasm")
 
 /// Extra `text()` arguments per text role. Roles: lyric, chord, name, tempo,
-/// expression, measure-number, rehearsal, tuplet, ottava, volta, label, tab (fret numbers), tuning (tuning and capo labels).
+/// expression (staff text), system-text, measure-number, rehearsal, tuplet, ottava, volta, label, tab (fret numbers), tuning (tuning and capo labels).
 #let default-styles = (
   lyric: (:),
   chord: (weight: "regular"),
   name: (:),
   tempo: (:),
   expression: (:),
+  system-text: (:),
   measure-number: (:),
   rehearsal: (:),
   ottava: (:),
@@ -66,7 +67,7 @@
 }
 
 /// Run the engraver and return its raw output as a dictionary:
-/// `(width, systems: ((width, height, svg, texts, staves, measures), ..),
+/// `(width, systems: ((width, height, svg, texts, staves, measures, dynamics), ..),
 ///   header, parts, page, style, diagnostics)`.
 ///
 /// - width: system width in staff spaces (overrides everything else).
@@ -148,14 +149,33 @@
   }
 }
 
-#let _text-item(t, sp, styles, font, st) = {
+/// A dynamic for markup text (`#p`), from the system's `dynamics`, at the
+/// score's staff space so it matches the dynamics on the staves.
+#let _inline-dynamic(g, sp) = {
+  // The ink may hang past the origin and the advance (the tail of a `p`):
+  // place it there and keep the advance for the text after it.
+  h(g.left * sp)
+  // A zero-height box on the baseline, so the glyph does not change the
+  // line's height (text items are placed by their baseline).
+  box(width: g.ink * sp, height: 0pt, place(top + left, dy: -g.ascent * sp,
+    image(bytes(g.svg), format: "svg", width: g.ink * sp, height: (g.ascent + g.descent) * sp)))
+  h((g.width - g.left - g.ink) * sp)
+}
+
+#let _text-item(t, sp, styles, font, st, dynamics: (:)) = {
   let style = if t.style == "italic" or t.style == "bold-italic" { "italic" } else { "normal" }
   let weight = if t.style == "bold" or t.style == "bold-italic" { "bold" } else { "regular" }
   let extra = styles.at(t.role, default: (:))
   let args = (size: t.size * sp, style: style, weight: weight, top-edge: "baseline", bottom-edge: "baseline")
   args.insert("font", if font != auto { font } else { _fonts(st, t.role) })
   for (k, v) in extra { args.insert(k, v) }
-  let body = text(..args, t.text)
+  // Staff and system text is Typst markup, with its own `text()` arguments.
+  let markup = t.at("markup", default: false)
+  let own = t.at("args", default: "")
+  if own != "" { for (k, v) in eval("(" + own + ",)") { args.insert(k, v) } }
+  let scope = (:)
+  for (name, g) in dynamics { scope.insert(name, _inline-dynamic(g, sp)) }
+  let body = text(..args, if markup { eval(t.text, mode: "markup", scope: scope) } else { t.text })
   if t.anchor == "start" {
     place(top + left, dx: t.x * sp, dy: t.y * sp, body)
   } else {
@@ -173,7 +193,7 @@
   let sp = staff-space
   box(width: sys.width * sp, height: sys.height * sp, {
     place(top + left, image(bytes(sys.svg), format: "svg", width: sys.width * sp, height: sys.height * sp))
-    for t in sys.texts { _text-item(t, sp, styles, font, style) }
+    for t in sys.texts { _text-item(t, sp, styles, font, style, dynamics: sys.at("dynamics", default: (:))) }
   })
 }
 
