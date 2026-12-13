@@ -22,9 +22,6 @@ pub struct Document {
     pub parts: Vec<PartDef>,
     /// `#score[ … ]`, `#parts[ … ]` and `#parts(@horn)[ … ]` blocks, in order.
     pub outputs: Vec<OutputBlock>,
-    /// The player list: `#part(label, name: "Name")` with no body, at the top level of
-    /// a work with movements.
-    pub players: Vec<PartDef>,
     /// `#movement(handle, title: "Name")[ … ]` blocks, in order. Empty for a work of
     /// one movement written without them.
     pub movements: Vec<Movement>,
@@ -44,8 +41,6 @@ pub struct Movement {
     /// The movement's own header fields, commands, `global`, style, parts and
     /// output blocks.
     pub doc: Document,
-    /// Players who do not play in this movement: `#tacet(@viola, @violin2)`.
-    pub tacet: Vec<(String, Span)>,
     pub span: Span,
 }
 
@@ -237,6 +232,48 @@ pub enum TimeSpec {
     Cut,
 }
 
+/// Where a text goes: `^` above, `_` below, `-` automatic.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Placement {
+    Above,
+    Below,
+    #[default]
+    Auto,
+}
+
+/// A text size as written in `#markup(size: …)`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TextSize {
+    Pt(f64),
+    Mm(f64),
+    /// Relative to the default size for this kind of text.
+    Em(f64),
+}
+
+/// Text attached to the music: a plain string (`c4^"dolce"`), or Typst
+/// markup (`#markup[*sub.* #p]`) that Typst evaluates.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Markup {
+    /// The text: printed as it is, or Typst markup when `markup` is set.
+    pub text: String,
+    /// `text` is Typst markup (content in `#markup[…]` brackets).
+    pub markup: bool,
+    pub placement: Placement,
+    /// `Some(true)`: system text (above or below the whole system);
+    /// `Some(false)`: staff text; `None`: from where it is written
+    /// (`#global[ … ]` gives system text, a part gives staff text).
+    pub system: Option<bool>,
+    /// Horizontal alignment to the note: "start", "middle" or "end".
+    pub anchor: &'static str,
+    pub size: Option<TextSize>,
+    /// Italic / bold, from `style:` / `weight:`; `None`: upright, regular.
+    pub italic: Option<bool>,
+    pub bold: Option<bool>,
+    /// Other named arguments for Typst's `text()`, as Typst source
+    /// (`fill: red, tracking: 0.5pt`).
+    pub args: String,
+}
+
 #[derive(Clone, Debug)]
 pub struct TempoSpec {
     pub text: Option<String>,
@@ -262,8 +299,9 @@ pub enum Command {
     Articulation(Articulation),
     /// `#trill(upper: flat)`: a trill whose upper note has this alteration (concert pitch).
     Trill(i8),
-    TextAbove(String),
-    TextBelow(String),
+    /// Staff or system text: `^"dolce"`, `_"pizz."`, `-"text"`,
+    /// `#markup(placement: above, size: 12pt)[*con fuoco*]`.
+    Markup(Markup),
     /// `#mark`, `#mark[B]`, `#mark(enclosure: circle)[Coda]`.
     Rehearsal { label: Option<String>, enclosure: Option<String> },
     Segno,

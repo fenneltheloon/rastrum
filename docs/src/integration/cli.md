@@ -87,7 +87,7 @@ rastrum new quartet.ras --instruments violin,violin,viola,cello
 ```
 
 With `--movements`, it creates a project folder for a work in several
-movements, with `rastrum.toml`, a main file with the player list, and one file
+movements, with `rastrum.toml`, a main file, and one file
 per movement (`--layout by-movement`, the default) or per player and movement
 (`--layout by-player`):
 

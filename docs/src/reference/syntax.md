@@ -24,15 +24,13 @@ commands (blocks).
   #dynamics(place: above)[ s2 s2-< | s1-f ]     marks where no note starts
   #staff[ #voices[ … ][ … ] ]                   several staves / voices
 ]
-#part(label, name: "Full name")               player list entry (works with movements)
-#movement(handle, title: "Full name")[        one movement: what the top level holds
-  #tacet(@label, @label)                      players who sit it out
-  #include "parts/<label>/2.ras"                one file per player of the list
+#movement(handle, title: "Full name")[          one movement: what the top level holds
+  #part(cello)[ #include "parts/cello/2.ras" ]  its players; anyone else is tacet
 ]
 #score[ header fields, #style[ … ], #commands ] full-score settings
 #parts[ … ]                                     settings for every part score
-#parts(@horn1)[ … ]                        settings for one part score
-#parts(@oboe, @horn1)[ … ]                only these parts get part scores
+#parts(@horn1)[ … ]                             settings for one part score
+#parts(@oboe, @horn1)[ … ]                      only these parts get part scores
 ```
 
 ## Structural commands
@@ -68,6 +66,8 @@ always matches the parser; the [command reference](commands.md) has them too.
 | `c4-<` `c4->` `c4-!` / `c4-<@n` `c4-!@n` | hairpins / named hairpins |
 | `c4-p<` `c4-mf>` / `c4-!f` / `c4-f-<` | a dynamic that starts a hairpin / a hairpin that ends on a dynamic / several marks |
 | `"Cmaj7"` | chord symbol |
+| `c4^"dolce"` `c4_"pizz."` `c4-"text"` | staff text above, below, placed automatically, attached to the note (system text in `#global[ … ]`); Typst markup, see [Staff and system text](../guide/text.md) |
+| `#markup(options)[text]` | text with options: `placement`, `system`, `align`, `size` and Typst `text()` arguments |
 | `#name` | insert a variable |
 | `#cue(@oboe)[R*2]` | cue another part over this part's rests, see [Cues](../guide/cues.md) |
 | `#only(in: parts)[break]` | commands for part scores (or `in: score`) only |

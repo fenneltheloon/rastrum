@@ -86,7 +86,7 @@ fn legacy_hint(word: &str, head: &str) -> String {
                 format!("#movement({})[ … ]", args.join(", "))
             }
         }
-        "tacet" => format!("#tacet({})", if labels.is_empty() { "@label".into() } else { labels.iter().map(|l| format!("@{l}")).collect::<Vec<_>>().join(", ") }),
+        "tacet" => "no `#tacet`: leave out the part of a player who does not play".into(),
         "include" => format!("#include \"{}\"", strings.first().map_or("file.ras", |s| s.as_str())),
         "let" => {
             let name = head.split('=').next().unwrap_or("name").trim();
@@ -125,12 +125,9 @@ pub fn parse_project(src: &str, loader: Loader) -> (Document, Vec<Diagnostic>, S
         loader,
         stack: vec![],
         cmd_end: usize::MAX,
-        players: vec![],
         in_movement: false,
         movement_count: 0,
         cur_part: None,
-        mv_tacet: vec![],
-        mv_patterns: vec![],
         outer_vars: None,
         global_span: None,
         owners: vec![],
@@ -170,19 +167,12 @@ struct Parser<'l> {
     /// Where the last command in music ended, to word the error for `#p#<`
     /// (two commands with no space) apart from `c4#p`.
     cmd_end: usize,
-    /// Labels of the player list, in order.
-    players: Vec<String>,
     /// Inside a `#movement[ … ]` block.
     in_movement: bool,
     /// Movements started so far (the index of the next one).
     movement_count: usize,
     /// Label of the part being parsed, if any.
     cur_part: Option<String>,
-    /// The current movement's `#tacet(@…)` labels.
-    mv_tacet: Vec<(String, Span)>,
-    /// The current movement's `#include "…<label>…"`: pattern, file it
-    /// was written in, span.
-    mv_patterns: Vec<(String, String, Span)>,
     /// Work-level variable names, while inside a movement.
     outer_vars: Option<Vec<String>>,
     /// Where a work-level `#global[ … ]` was written.
@@ -667,20 +657,17 @@ impl<'l> Parser<'l> {
                 if let Some(p) = self.part(start) {
                     if p.has_music() {
                         doc.parts.push(p);
-                    } else if self.in_movement {
-                        let h = p.handle.clone();
-                        self.error(start, format!("a part inside a movement needs its music: `#part({h})[ … ]`; if it does not play in this movement, write `#tacet(@{h})`"));
                     } else {
-                        if self.players.contains(&p.handle) {
-                            self.diags.push(Diagnostic::error(&self.sources, p.handle_span, format!("`@{}` is already in the player list", p.handle)));
-                        }
-                        self.players.push(p.handle.clone());
-                        doc.players.push(p);
+                        let h = p.handle.clone();
+                        self.error(start, format!("a part needs its music: `#part({h})[ … ]`; a work in movements finds its players in each movement, so there is no player list"));
                     }
                 }
             }
             "movement" => self.movement(doc, start),
-            "tacet" => self.tacet(start),
+            "tacet" => {
+                self.skip_call_syntax();
+                self.error(start, "a player is tacet in every movement that has no `#part` for them: leave the part out, no `#tacet` needed");
+            }
             "include" => {
                 self.skip_ws();
                 let path_start = self.pos;
@@ -688,12 +675,8 @@ impl<'l> Parser<'l> {
                 self.pos = path_start;
                 if is_pattern {
                     let pat = self.string().unwrap_or_default();
-                    let span = self.sp(start);
-                    if !self.in_movement {
-                        self.error(start, "an `#include` with `<label>` in its path reads one file per player, so it goes inside a `#movement[ … ]`");
-                    } else {
-                        self.mv_patterns.push((pat, self.file.clone(), span));
-                    }
+                    let eg = pat.replace("<label>", "cello");
+                    self.error(start, format!("include each player's file in their part, so the movement knows who plays: `#part(cello)[ #include \"{eg}\" ]`"));
                 } else if let Some(saved) = self.enter_include(start) {
                     self.top_level_in(doc, End::Eof);
                     self.leave_include(saved);
@@ -1078,7 +1061,7 @@ impl<'l> Parser<'l> {
 
     // ── parts and staves ───────────────────────────────────────────────
     /// After `#part`: `(label, name: "…", short: "…")`, then the body `[ … ]`,
-    /// or nothing for an entry of the player list.
+    /// or nothing (an error the caller reports).
     fn part(&mut self, start: usize) -> Option<PartDef> {
         let args = self.struct_args();
         let (mut label, mut name, mut short_name, mut given) = (None, None, None, None);
@@ -1129,7 +1112,7 @@ impl<'l> Parser<'l> {
         let save = self.pos;
         self.skip_ws();
         if !matches!(self.peek(), Some('[' | '{')) {
-            // No body: an entry of the player list.
+            // No body: the caller reports it.
             self.pos = save;
             return Some(PartDef { handle, handle_span, instrument, instrument_span, name, short_name, staves: vec![], span: self.sp(start) });
         }
@@ -1228,96 +1211,22 @@ impl<'l> Parser<'l> {
         self.outer_vars = Some(work_vars.keys().cloned().collect());
         let mut inner = Document::default();
         self.top_level_in(&mut inner, End::Char(close));
-        let tacet = std::mem::take(&mut self.mv_tacet);
-        for (pat, from, span) in std::mem::take(&mut self.mv_patterns) {
-            self.include_parts(&mut inner, &tacet, &pat, &from, span);
-        }
-        for (h, sp) in &tacet {
-            if inner.parts.iter().any(|p| &p.handle == h) {
-                self.diags.push(Diagnostic::error(&self.sources, *sp, format!("`@{h}` is marked tacet but has music in this movement")));
-            }
-        }
-        if !inner.players.is_empty() {
-            for p in std::mem::take(&mut inner.players) {
-                self.diags.push(Diagnostic::error(&self.sources, p.span, "the player list goes at the top level of the work, before the movements"));
-            }
-        }
         self.vars = work_vars;
         self.outer_vars = None;
         self.in_movement = false;
         let title = title.or_else(|| inner.header.iter().find(|(k, _)| k == "title").map(|(_, v)| v.clone()));
         inner.header.retain(|(k, _)| k != "title");
-        doc.movements.push(Movement { handle, title, doc: inner, tacet, span: self.sp(start) });
+        doc.movements.push(Movement { handle, title, doc: inner, span: self.sp(start) });
     }
 
-    /// After `#tacet`: `(@label, …)`.
-    fn tacet(&mut self, start: usize) {
-        if !self.in_movement {
-            self.error(start, "`#tacet(@label)` goes inside a `#movement[ … ]`");
-        }
-        let args = self.struct_args();
-        if args.is_empty() {
-            self.error(start, "expected the players who do not play, e.g. `#tacet(@violin2, @viola)`");
-        }
-        for a in &args {
-            if let Some(name) = &a.name {
-                let name = name.clone();
-                self.arg_error(a, format!("`#tacet` takes only players, not `{name}:`; e.g. `#tacet(@violin2, @viola)`"));
-                continue;
-            }
-            if let Some((h, sp)) = self.ref_arg(a, "#tacet(@LABEL)") {
-                if self.in_movement {
-                    self.mv_tacet.push((h, sp));
-                }
-            }
-        }
-    }
-
-    /// `#include "…<label>…"` in a movement: one file per player of the list, each the
-    /// body of that player's part.
-    fn include_parts(&mut self, inner: &mut Document, tacet: &[(String, Span)], pat: &str, from: &str, span: Span) {
-        if self.players.is_empty() {
-            self.diags.push(Diagnostic::error(&self.sources, span, "an `#include` with `<label>` reads one file per player, so it needs a player list: write `#part(label, name: \"Name\")` (with no body) for each player at the top of the work"));
-            return;
-        }
-        for h in self.players.clone() {
-            if tacet.iter().any(|t| t.0 == h) || inner.parts.iter().any(|p| p.handle == h) {
-                continue;
-            }
-            let name = source::resolve(from, &pat.replace("<label>", &h));
-            if self.stack.contains(&name) || name == self.file {
-                self.diags.push(Diagnostic::error(&self.sources, span, format!("`{name}` includes itself (include cycle)")));
-                continue;
-            }
-            match (self.loader)(&name) {
-                Err(e) => {
-                    self.diags.push(Diagnostic::error(&self.sources, span, format!("cannot read `{name}` for `@{h}` ({e}); if it does not play in this movement, write `#tacet(@{h})`")));
-                }
-                Ok(text) => {
-                    let outer = self.cur_part.replace(h.clone());
-                    let saved = self.switch_to(&name, text);
-                    self.cur_part = outer;
-                    self.stack.push(name.clone());
-                    let instrument = instruments::instrument_of_handle(&h).to_string();
-                    let p = self.part_with_body(h.clone(), span, instrument, None, None, 0, End::Eof);
-                    self.leave_include(saved);
-                    inner.parts.push(p);
-                }
-            }
-        }
-    }
-
-    /// Checks that need the whole work: where music, the player list and
-    /// `global` may go, and that every label in a movement is a player.
+    /// Checks that need the whole work: where music and
+    /// `global` may go, movement handles, and likely typos in labels.
     fn check_work(&mut self, doc: &Document) {
         if doc.movements.is_empty() {
-            for p in &doc.players {
-                self.diags.push(Diagnostic::error(&self.sources, p.span, format!("`#part({})` has no music: add its body `[ … ]`, or, in a work with movements, put its music in the `#movement[ … ]` blocks", p.handle)));
-            }
             return;
         }
         for p in &doc.parts {
-            self.diags.push(Diagnostic::error(&self.sources, p.span, format!("this work has movements, so music belongs inside a `#movement[ … ]`; to list `@{}` as a player of every movement, leave out its body `[ … ]`", p.handle)));
+            self.diags.push(Diagnostic::error(&self.sources, p.span, format!("this work has movements, so `#part({})[ … ]` goes inside each `#movement[ … ]` it plays in", p.handle)));
         }
         if let Some(sp) = self.global_span {
             self.diags.push(Diagnostic::error(&self.sources, sp, "this work has movements, so `#global[ … ]` goes inside a movement: its spacers count that movement's bars"));
@@ -1327,28 +1236,36 @@ impl<'l> Parser<'l> {
             if let Some((h, sp)) = &m.handle {
                 if seen.contains(&h.as_str()) {
                     self.diags.push(Diagnostic::error(&self.sources, *sp, format!("two movements have the handle `{h}`")));
-                } else if self.players.contains(h) || doc.movements.iter().any(|m| m.doc.parts.iter().any(|p| &p.handle == h)) {
+                } else if doc.movements.iter().any(|m| m.doc.parts.iter().any(|p| &p.handle == h)) {
                     self.diags.push(Diagnostic::error(&self.sources, *sp, format!("`{h}` is a part label; give the movement a different handle")));
                 }
                 seen.push(h);
             }
         }
-        if self.players.is_empty() {
-            return;
-        }
-        let players = self.players.clone();
-        let check = |p: &mut Self, h: &str, sp: Span| {
-            if !players.iter().any(|x| x == h) {
-                let hint = closest(h, &players).map(|c| format!(" (did you mean `@{c}`?)")).unwrap_or_default();
-                p.diags.push(Diagnostic::error(&p.sources, sp, format!("`@{h}` is not in the player list{hint}; the players are: {}", players.join(", "))));
+        // A label in only one movement that is close to another label is
+        // probably a typo (`vilin1` for `violin1`).
+        let labels: Vec<String> = {
+            let mut v: Vec<String> = vec![];
+            for m in &doc.movements {
+                for p in &m.doc.parts {
+                    if !v.contains(&p.handle) {
+                        v.push(p.handle.clone());
+                    }
+                }
             }
+            v
         };
         for m in &doc.movements {
             for part in &m.doc.parts {
-                check(self, &part.handle, part.handle_span);
-            }
-            for (h, sp) in &m.tacet {
-                check(self, h, *sp);
+                let count = doc.movements.iter().filter(|o| o.doc.parts.iter().any(|p| p.handle == part.handle)).count();
+                if count > 1 {
+                    continue;
+                }
+                let others: Vec<String> = labels.iter().filter(|l| **l != part.handle).cloned().collect();
+                if let Some(c) = closest(&part.handle, &others) {
+                    let h = &part.handle;
+                    self.diags.push(Diagnostic::warning(&self.sources, part.handle_span, format!("`{h}` plays in no other movement; did you mean `{c}`?")));
+                }
             }
         }
     }
@@ -1719,6 +1636,7 @@ impl<'l> Parser<'l> {
             return;
         }
         match c {
+            '^' | '_' | '-' if self.at_text_prefix() => self.placed_text(items),
             '-' => self.attached_mark(items, start),
             '|' | ':' => {
                 if let Some(kind) = self.barline() {
@@ -1937,7 +1855,8 @@ impl<'l> Parser<'l> {
         }
         self.pos += len;
         let id = self.span_id();
-        if !ends(self.rest()) {
+        // Text may follow on the same note: `c4-f^"dolce"`.
+        if !ends(self.rest()) && !self.at_text_prefix() {
             let tok: String = self.rest().chars().take_while(|c| !c.is_whitespace()).collect();
             self.error(start, format!("unexpected `{tok}` after `{}`", &self.src[start..self.pos]));
         }
@@ -2312,6 +2231,10 @@ impl<'l> Parser<'l> {
     fn articulations(&mut self) -> Vec<Articulation> {
         let mut v = Vec::new();
         loop {
+            if matches!(self.peek(), Some('^' | '_')) && self.at_text_prefix() {
+                // `c4^"dolce"`: text attached to the note; `music_item` reads it.
+                break;
+            }
             let a = match self.peek() {
                 Some('*') => Articulation::Staccato,
                 Some('_') => Articulation::Tenuto,
@@ -2429,6 +2352,23 @@ impl<'l> Parser<'l> {
         }
         if let Some(body) = self.vars.get(&name) {
             items.extend(body.clone());
+            return;
+        }
+        if matches!(name.as_str(), "textbelow" | "above" | "below" | "expr") {
+            let mut call = Call::default();
+            if self.peek() == Some('(') {
+                self.bump();
+                self.arg_list(&mut call.args);
+            }
+            let text = if self.peek() == Some('[') {
+                let open = self.pos;
+                self.bump();
+                self.markup_block(open)
+            } else {
+                call.positional(0).map(|a| a.text.clone()).unwrap_or_else(|| "pizz.".into())
+            };
+            let p = if name == "above" { '^' } else { '_' };
+            self.error(start, format!("`#{name}` is gone: text goes {} with `{p}\"{text}\"` (or `#markup(placement: {})[{text}]`)", if p == '^' { "above" } else { "below" }, if p == '^' { "above" } else { "below" }));
             return;
         }
         let Some((entry, canonical)) = commands::lookup(&name) else {
@@ -2581,6 +2521,7 @@ impl<'l> Parser<'l> {
             let open = self.pos;
             self.bump();
             call.body = Some(match entry.body {
+                commands::Body::Text if entry.name() == "markup" => Content::Text(self.markup_block(open)),
                 commands::Body::Text => Content::Text(self.text_block(open)),
                 _ => Content::Music(self.music_seq(End::Char(']'))),
             });
@@ -2651,6 +2592,107 @@ impl<'l> Parser<'l> {
             self.bump();
             self.error(p, "expected `,` or `)` in the argument list");
         }
+    }
+
+    /// At `^"`, `_"` or `-"` (or the same before `#markup` / `#text`): a text shorthand.
+    fn at_text_prefix(&self) -> bool {
+        let r = self.rest();
+        let Some(c) = r.chars().next() else { return false };
+        if !matches!(c, '^' | '_' | '-') {
+            return false;
+        }
+        let after = &r[1..];
+        let is_cmd = |kw: &str| after.strip_prefix('#').and_then(|a| a.strip_prefix(kw)).is_some_and(|a| !a.starts_with(is_ident_char));
+        after.starts_with('"') || is_cmd("markup") || is_cmd("text")
+    }
+
+    /// `^"text"` (above), `_"text"` (below), `-"text"` (automatic), or the
+    /// same prefixes before `#markup(…)[…]`, attached to the note before:
+    /// `c4^"dolce"`. `c4^` and `c4_` without a quote or `#markup` stay
+    /// marcato and tenuto.
+    fn placed_text(&mut self, items: &mut Vec<Item>) {
+        let start = self.pos;
+        let prefix = self.bump().unwrap_or('-');
+        let placement = match prefix {
+            '^' => Placement::Above,
+            '_' => Placement::Below,
+            _ => Placement::Auto,
+        };
+        // After a note, or after the note's previous text (`c4^"a"_"b"`).
+        let glued = self.attached_to_previous(start) || self.src[..start].ends_with('"');
+        if self.peek() == Some('"') {
+            // A quoted string is plain text, as in Typst; markup goes in `#markup[…]`.
+            let text = self.string().unwrap_or_default();
+            if text.trim().is_empty() {
+                self.error(start, format!("empty text: write the text in the quotes, e.g. `{prefix}\"dolce\"`"));
+            } else {
+                items.push(self.cmd(Command::Markup(Markup { text, placement, ..Markup::default() }), start));
+            }
+        } else {
+            let n = items.len();
+            self.hash_call(items, false);
+            if let Some(Item::Cmd { cmd: Command::Markup(m), .. }) = items.get_mut(n) {
+                if m.placement != Placement::Auto && m.placement != placement {
+                    self.error(start, format!("`{prefix}` and `placement:` disagree; keep one of them"));
+                } else {
+                    m.placement = placement;
+                }
+            }
+        }
+        let written = self.src[start..self.pos].to_string();
+        if !glued {
+            // Text is attached to its note, like a dynamic: `c4^"dolce"`.
+            let before = self.src[..start].trim_end();
+            let tok_start = before
+                .char_indices()
+                .rev()
+                .find(|&(_, c)| c.is_whitespace() || "({[|".contains(c))
+                .map_or(0, |(i, c)| i + c.len_utf8());
+            let tok = &before[tok_start..];
+            let msg = if tok.is_empty() {
+                format!("text attaches to the note before it: write it right after the note, as in `c4{written}`")
+            } else {
+                format!("attach text to its note, without a space: write `{tok}{written}`")
+            };
+            self.error(start, msg);
+        }
+        if matches!(self.peek(), Some('a'..='g' | 'r' | 'R' | 's' | '<')) {
+            let next: String = self.rest().chars().take_while(|c| !c.is_whitespace()).collect();
+            self.error(start, format!("put a space between text and the next note: write `{written} {next}`"));
+        }
+        self.cmd_end = self.pos;
+    }
+
+    /// Typst markup after `[`, up to the matching `]`. Brackets nest, and
+    /// backslash escapes are kept as they are (Typst reads `\]` as a bracket).
+    fn markup_block(&mut self, open: usize) -> String {
+        let mut s = String::new();
+        let mut depth = 0;
+        loop {
+            match self.bump() {
+                None => {
+                    self.error(open, "missing `]` after the content");
+                    break;
+                }
+                Some('\\') => {
+                    s.push('\\');
+                    if let Some(c) = self.bump() {
+                        s.push(c);
+                    }
+                }
+                Some('[') => {
+                    depth += 1;
+                    s.push('[');
+                }
+                Some(']') if depth == 0 => break,
+                Some(']') => {
+                    depth -= 1;
+                    s.push(']');
+                }
+                Some(c) => s.push(c),
+            }
+        }
+        s.trim().to_string()
     }
 
     /// Text content after `[`, up to the matching `]`. Brackets nest; `\]`, `\[`
@@ -2980,20 +3022,24 @@ impl<'l> Parser<'l> {
                     }
                 }
             }
-            "text" | "textbelow" => {
-                let mut below = name == "textbelow";
-                if let Some(a) = call.named("below").cloned() {
-                    below = self.bool_arg(&a).unwrap_or(below);
+            "markup" => {
+                // `#markup(options)[content]`: parentheses hold options only.
+                if let Some(a) = call.positional(0).cloned() {
+                    let shown = if a.quoted { format!("\"{}\"", a.text) } else { a.text.clone() };
+                    self.arg_error(&a, format!("`#{written}` takes its text in brackets, not in parentheses: write `#{written}[{}]` (or `c4^{shown}` for plain text)", a.text));
                 }
-                let Some(t) = Self::text_of(&call, "text") else {
-                    self.error(start, format!("`#{written}` needs text, e.g. `#{written}[dolce]`"));
-                    return None;
+                let text = match &call.body {
+                    Some(Content::Text(t)) if !t.trim().is_empty() => t.clone(),
+                    _ => {
+                        if call.positional(0).is_none() {
+                            self.error(start, format!("`#{written}` needs text in brackets, e.g. `#{written}[_dolce_]` (or plain text with `c4^\"dolce\"`)"));
+                        }
+                        return None;
+                    }
                 };
-                if below {
-                    Command::TextBelow(t)
-                } else {
-                    Command::TextAbove(t)
-                }
+                let mut m = self.markup_options(&call, text);
+                m.markup = true;
+                Command::Markup(m)
             }
             "mark" => {
                 let enclosure = match call.named("enclosure").cloned() {
@@ -3238,6 +3284,51 @@ impl<'l> Parser<'l> {
         Some(self.cmd(cmd, start))
     }
 
+    /// The options of `#markup(…)`: placement and layout options for Rastrum,
+    /// the rest as Typst `text()` arguments.
+    fn markup_options(&mut self, call: &Call, text: String) -> Markup {
+        let mut m = Markup { text, ..Markup::default() };
+        let mut args: Vec<String> = vec![];
+        for a in call.args.iter().filter(|a| a.name.is_some()).cloned().collect::<Vec<_>>() {
+            let k = a.name.as_deref().unwrap_or("");
+            let v = a.text.as_str();
+            match k {
+                "placement" => match v {
+                    "above" => m.placement = Placement::Above,
+                    "below" => m.placement = Placement::Below,
+                    "auto" => m.placement = Placement::Auto,
+                    _ => self.arg_error(&a, format!("unknown placement `{v}` (above, below or auto)")),
+                },
+                "system" => m.system = self.bool_arg(&a),
+                "align" => match v {
+                    "start" | "left" => m.anchor = "start",
+                    "center" | "centre" | "middle" => m.anchor = "middle",
+                    "end" | "right" => m.anchor = "end",
+                    _ => self.arg_error(&a, format!("unknown alignment `{v}` (start, center or end)")),
+                },
+                "size" => match parse_text_size(v) {
+                    Some(sz) => m.size = Some(sz),
+                    None => self.arg_error(&a, format!("expected a size like `11pt`, `4mm` or `1.2em`, found `{v}`")),
+                },
+                "style" => match v {
+                    "italic" | "oblique" => m.italic = Some(true),
+                    "normal" => m.italic = Some(false),
+                    _ => self.arg_error(&a, format!("unknown style `{v}` (normal, italic or oblique)")),
+                },
+                "weight" if matches!(v, "bold" | "regular" | "normal") => m.bold = Some(v == "bold"),
+                _ => {
+                    // A Typst `text()` argument. Quote plain words where Typst wants a string.
+                    let wants_string = matches!(k, "weight" | "font" | "lang" | "region" | "number-type");
+                    let plain = !v.is_empty() && !v.starts_with(['(', '"']) && !v.starts_with(|c: char| c.is_ascii_digit());
+                    let value = if a.quoted || (wants_string && plain) { typst_string(v) } else { v.to_string() };
+                    args.push(format!("{k}: {value}"));
+                }
+            }
+        }
+        m.args = args.join(", ");
+        m
+    }
+
     fn cmd(&self, cmd: Command, start: usize) -> Item {
         Item::Cmd { cmd, span: self.sp(start) }
     }
@@ -3312,6 +3403,26 @@ impl Call {
     }
 }
 
+/// `11pt`, `4mm`, `1.2em` (a bare number is points).
+fn parse_text_size(v: &str) -> Option<TextSize> {
+    let v = v.trim();
+    let num = |s: &str| s.trim().parse::<f64>().ok().filter(|n| *n > 0.0);
+    if let Some(n) = v.strip_suffix("pt") {
+        num(n).map(TextSize::Pt)
+    } else if let Some(n) = v.strip_suffix("mm") {
+        num(n).map(TextSize::Mm)
+    } else if let Some(n) = v.strip_suffix("em") {
+        num(n).map(TextSize::Em)
+    } else {
+        num(v).map(TextSize::Pt)
+    }
+}
+
+/// A Typst string literal.
+fn typst_string(s: &str) -> String {
+    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
 fn articulation_named(name: &str) -> Option<Articulation> {
     Some(match name {
         "staccato" => Articulation::Staccato,
@@ -3370,6 +3481,67 @@ mod tests {
         let (doc, diags, _) = parse(src);
         assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
         doc.parts[0].staves[0].voices[0].clone()
+    }
+
+    fn markups(items: &[Item]) -> Vec<Markup> {
+        items.iter().filter_map(|i| match i { Item::Cmd { cmd: Command::Markup(m), .. } => Some(m.clone()), _ => None }).collect()
+    }
+
+    fn error_messages(src: &str) -> Vec<String> {
+        let (_, diags, _) = parse(src);
+        diags.iter().filter(|d| d.is_error()).map(|d| d.message.clone()).collect()
+    }
+
+    #[test]
+    fn text_shorthands() {
+        let items = notes(r#"#part(violin)[ c4^"dolce" d__"pizz." e-"*sub.* p" f^ ]"#);
+        let m = markups(&items);
+        assert_eq!(m.len(), 3);
+        assert_eq!((m[0].text.as_str(), m[0].placement), ("dolce", Placement::Above));
+        let two = markups(&notes(r#"#part(violin)[ <c e>4^"a"_"b" r4-"c" c8[ d]^"d" e4-f^"e" f^"f"-p g_#markup[g]-< a-! ]"#));
+        assert_eq!(two.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(), ["a", "b", "c", "d", "e", "f", "g"]);
+        assert_eq!((m[1].text.as_str(), m[1].placement), ("pizz.", Placement::Below));
+        assert_eq!((m[2].text.as_str(), m[2].placement), ("*sub.* p", Placement::Auto));
+        // `d_` (before its text) and `f^` are still tenuto and marcato.
+        let arts: Vec<_> = items.iter().filter_map(|i| match i { Item::Note { arts, .. } if !arts.is_empty() => Some(arts[0]), _ => None }).collect();
+        assert_eq!(arts, vec![Articulation::Tenuto, Articulation::Marcato]);
+    }
+
+    #[test]
+    fn text_keeps_typst_escapes() {
+        let m = markups(&notes(r#"#part(violin)[ c4^"a \"b\" *c*" d #markup[x \] #text(fill: red)[y]]  ]"#));
+        // Quoted text is plain; bracketed text is Typst markup, escapes kept.
+        assert_eq!((m[0].text.as_str(), m[0].markup), (r#"a "b" *c*"#, false));
+        assert_eq!((m[1].text.as_str(), m[1].markup), (r"x \] #text(fill: red)[y]", true));
+    }
+
+    #[test]
+    fn markup_options() {
+        let items = notes(r#"#part(violin)[ c4 #markup(placement: below, system: true, align: center, size: 9pt, style: normal, weight: "bold", fill: red, font: Libertinus Serif)[solo] d_#markup(tracking: 1pt)[x] ]"#);
+        let m = markups(&items);
+        assert_eq!(m[0].placement, Placement::Below);
+        assert_eq!(m[0].system, Some(true));
+        assert_eq!(m[0].anchor, "middle");
+        assert_eq!(m[0].size, Some(TextSize::Pt(9.0)));
+        assert_eq!((m[0].italic, m[0].bold), (Some(false), Some(true)));
+        assert_eq!(m[0].args, r#"fill: red, font: "Libertinus Serif""#);
+        assert_eq!((m[1].placement, m[1].args.as_str()), (Placement::Below, "tracking: 1pt"));
+    }
+
+    #[test]
+    fn text_errors() {
+        let e = error_messages(r#"#part(violin)[ c4 ^"dolce" d_"x"e f^#markup(placement: below)[y] f #markup(size: big)[z] #markup("w") #textbelow[pizz.] ]"#);
+        let want = [
+            r#"write `c4^"dolce"`"#,
+            r#"write `_"x" e`"#,
+            "`^` and `placement:` disagree",
+            "expected a size like",
+            "`#markup` takes its text in brackets, not in parentheses: write `#markup[w]`",
+            r#"`#textbelow` is gone: text goes below with `_"pizz."`"#,
+        ];
+        for w in want {
+            assert!(e.iter().any(|m| m.contains(w)), "no error containing {w:?} in {e:?}");
+        }
     }
 
     #[test]

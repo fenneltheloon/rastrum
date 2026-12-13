@@ -68,7 +68,7 @@ part. This suits writing a movement at a time.
 ```text
 quartet/
 ├── rastrum.toml
-├── score.ras          title, player list, house style
+├── score.ras          title, house style, the movements
 ├── 1-allegro.ras      #movement(allegro, title: "Allegro")[ … every part … ]
 └── 2-adagio.ras
 ```
@@ -76,8 +76,8 @@ quartet/
 ```rastrum,file=1-allegro.ras
 #movement(allegro, title: "Allegro")[
   #time(4/4)
-  #part(violin)[ c''2 g | c1 |. ]
-  #part(cello)[ c,1 | c |. ]
+  #part(violin, name: "Violin")[ c''2 g | c1 |. ]
+  #part(cello, name: "Violoncello")[ c,1 | c |. ]
 ]
 ```
 
@@ -91,8 +91,6 @@ quartet/
 
 ```rastrum
 #title[Duo]
-#part(violin, name: "Violin")
-#part(cello, name: "Violoncello")
 #include "1-allegro.ras"
 #include "2-adagio.ras"
 ```
@@ -113,8 +111,8 @@ quartet/
     └── cello/     1.ras  2.ras  3.ras
 ```
 
-An `#include` whose path contains `<label>`, inside a movement, reads one file per player of the
-[player list](movements.md#the-player-list-optional):
+Each movement includes every player's file in that player's part, so the
+movement knows who plays; a player with no part in it is tacet:
 
 ```rastrum,file=parts/violin/2.ras
 e''2. | d |.
@@ -125,28 +123,20 @@ c2. | e |.
 ```
 
 ```rastrum
-#part(violin, name: "Violin")
-#part(cello, name: "Violoncello")
-#part(viola, name: "Viola")
 #movement(adagio, title: "Adagio")[
   #time(3/4)
-  #tacet(@viola)
-  #include "parts/<label>/2.ras"
+  #part(violin, name: "Violin")[ #include "parts/violin/2.ras" ]
+  #part(cello, name: "Violoncello")[ #include "parts/cello/2.ras" ]
 ]
 ```
 
-- For each player on the list, Rastrum puts the label in place of `<label>`,
-  reads that file and treats its contents as `#part(label)[ … ]`. The file
-  holds only that player's music, staves and lyrics.
-- It needs a player list, since the labels come from it.
-- Players named in `#tacet(@…)` for that movement are skipped. Any other missing
-  file is an error that names the path and suggests `#tacet(@viola)`. A missing
-  file never silently means tacet: that would hide a misnamed file, and Typst
-  cannot test whether a file exists.
-- A player can also be written out in full in the movement, instead of from the
-  pattern.
-- The pattern works in folder names, file names or both:
-  `"2-adagio/<label>.ras"` reads files laid out by movement.
+- The file holds only that player's music, staves and lyrics.
+- A missing file is an error that names the path, so a misnamed file never
+  silently makes a player tacet.
+- A player can also be written out in full in the movement, instead of from a
+  file.
+- Any layout works: `#include "2-adagio/viola.ras"` reads files laid out by
+  movement.
 
 ## The project file
 
@@ -157,7 +147,6 @@ notation stays in `.ras` files.
 [project]
 main = "score.ras"            # the main file
 output = "build/"             # where build and parts write (optional)
-require-player-list = true    # works with movements must list their players (optional)
 ```
 
 With it:
@@ -166,8 +155,8 @@ With it:
   no file. They look for `rastrum.toml` in the current folder and its parents,
   as `cargo` and `typst` do, so they work from any subfolder.
 - Compiling a file that the main file includes engraves it in context.
-  `rastrum compile 2-adagio.ras` engraves movement II with the work's player
-  list and style, and `rastrum compile parts/viola/3.ras` engraves the viola
+  `rastrum compile 2-adagio.ras` engraves movement II with the work's players
+  and style, and `rastrum compile parts/viola/3.ras` engraves the viola
   part of movement III. Errors are reported as for the whole project. Without
   a project file, compiling an included file on its own works as before.
 - `build` writes to `output`: `build/score.pdf` and `build/score.parts/`.
@@ -178,7 +167,8 @@ file of the project changes, until you stop it with Ctrl-C.
 ## Starting a project
 
 `rastrum new` with `--movements` creates the folder, `rastrum.toml`, a main
-file with the player list, and the movement or part files:
+file, and the movement or part files. The first movement gives every player's
+names:
 
 ```sh
 rastrum new quartet --instruments violin,violin,viola,cello \
@@ -192,9 +182,7 @@ one file per movement, is the default.
 ## In Typst
 
 Typst plugins cannot read files themselves. Pass a loader, defined in *your*
-document so paths resolve next to it. An `#include` with `<label>` goes through the
-loader like any other include, since the player list and `#tacet` lines make every path
-known in advance:
+document so paths resolve next to it. Every `#include` goes through the loader:
 
 ```typst
 #score(read("score.ras"), loader: path => read(path))
