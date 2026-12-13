@@ -431,6 +431,9 @@ pub struct Part {
     pub staves: std::ops::Range<usize>,
     /// A fretted instrument's tunings and capos.
     pub frets: Option<Frets>,
+    /// A player who is tacet in this movement, shown on its first system only
+    /// (`movements.first-system: all`).
+    pub tacet: bool,
 }
 
 /// A stretch of music between barlines shared by every staff: the unit of
@@ -473,6 +476,8 @@ pub struct Score {
     pub measures: Vec<Measure>,
     pub marks: Vec<(Frac, Mark)>,
     pub concert: bool,
+    /// Automatic rehearsal marks (`#mark` without a label) in the score.
+    pub auto_marks: usize,
 }
 
 impl Score {
@@ -1102,6 +1107,8 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
             Command::Ottava(n) => self.ottava = n,
             Command::AutoBeam(on) => self.auto_beam = on,
             Command::BeamGroups(g) => self.beat_groups = g,
+            // Handled for the whole movement when the work is assembled.
+            Command::Attacca(_) => {}
             Command::Transpose(_) => self.cx.warn(span, "`transpose` must appear at the top level"),
             Command::Tab { show, rhythms } => {
                 if self.frets.is_none() {
@@ -1190,7 +1197,7 @@ fn new_builder<'a, 'b>(cx: &'a mut Ctx<'b>, tl: &'a mut Timeline, tk: &'a mut Ti
 }
 
 /// The label in `options` closest to `name`, for "did you mean" hints.
-fn closest<'s>(name: &str, options: &'s [String]) -> Option<&'s str> {
+pub(crate) fn closest<'s>(name: &str, options: &'s [String]) -> Option<&'s str> {
     let mut best: Option<(&str, usize)> = None;
     for o in options {
         let d = crate::commands::distance(o, name);
@@ -1462,7 +1469,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         } else {
             (name, short)
         };
-        parts.push(Part { handle: pdef.handle.clone(), name, short, instrument: inst, family: inst.family, grouping: inst.grouping, staves: first_staff..staves.len(), frets: frets.clone() });
+        parts.push(Part { handle: pdef.handle.clone(), name, short, instrument: inst, family: inst.family, grouping: inst.grouping, staves: first_staff..staves.len(), tacet: opts.tacet_staves.contains(&pdef.handle), frets: frets.clone() });
         transpositions.push(transposition);
         part_tks.push(tk);
     }
@@ -1535,11 +1542,15 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         .map(|pi| staves.iter().find(|s| s.part == pi).map(|s| s.bars.clone()).unwrap_or_else(|| part_bars[pi].clone()))
         .collect();
     let mut measures = common_measures(&staves, &part_bars, end, &tl);
+    // In a work with movements, bar numbers may run on from the movement before.
+    for m in measures.iter_mut() {
+        m.number += opts.first_bar;
+    }
 
     // Rehearsal marks without a label are numbered in order.
     let mut marks = std::mem::take(&mut tl.marks);
     marks.sort_by(|a, b| a.0.cmp(&b.0));
-    let mut n_auto = 0;
+    let mut n_auto = opts.first_mark;
     for (t, m) in &mut marks {
         if let Mark::Rehearsal(label, _) = m {
             if label.is_empty() {
@@ -1692,6 +1703,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         }
     }
 
+    let auto_marks = n_auto - opts.first_mark;
     // A capo change can change the written key without the concert key
     // changing: show the new key signature there.
     for st in staves.iter_mut().filter(|st| parts[st.part].frets.is_some() && st.tab.is_none()) {
@@ -1706,7 +1718,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         }
     }
 
-    let mut score = Score { header: doc.header.clone(), parts, staves, measures, marks, concert };
+    let mut score = Score { header: doc.header.clone(), parts, staves, measures, marks, concert, auto_marks };
     if style.condense.enabled {
         crate::condense::condense(&mut score, style);
     }

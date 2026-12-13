@@ -12,6 +12,7 @@
 //! - `missing(src, files)`: JSON list of included paths not in `files` yet.
 //! - `check(src, files)`: diagnostics as JSON.
 //! - `part_scores(src, files)`: JSON list of the labels of parts that get a part score.
+//! - `movement_titles(src, files)`: JSON list of the movements' titles (`null` for none).
 //! - `instruments()`, `style_docs()`, `commands()`, `version()`.
 
 use std::collections::HashMap;
@@ -99,6 +100,15 @@ pub fn part_scores_impl(src: &[u8], files: &[u8]) -> Result<Vec<u8>, String> {
     }
 }
 
+pub fn movement_titles_impl(src: &[u8], files: &[u8]) -> Result<Vec<u8>, String> {
+    let files = files_of(files)?;
+    let loader = |p: &str| files.get(p).cloned().ok_or_else(|| format!("file `{p}` was not provided"));
+    match rastrum_core::movement_titles(utf8(src)?, &loader) {
+        Ok(titles) => serde_json::to_vec(&titles).map_err(|e| e.to_string()),
+        Err(diags) => Err(format_errors(&diags)),
+    }
+}
+
 pub fn instruments_impl() -> Result<Vec<u8>, String> {
     let list: Vec<serde_json::Value> = rastrum_core::instruments::INSTRUMENTS
         .iter()
@@ -152,6 +162,13 @@ pub extern "C" fn check(src_len: usize, files_len: usize) -> i32 {
 pub extern "C" fn part_scores(src_len: usize, files_len: usize) -> i32 {
     let a = args(&[src_len, files_len]);
     reply(part_scores_impl(&a[0], &a[1]))
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn movement_titles(src_len: usize, files_len: usize) -> i32 {
+    let a = args(&[src_len, files_len]);
+    reply(movement_titles_impl(&a[0], &a[1]))
 }
 
 #[cfg(target_arch = "wasm32")]

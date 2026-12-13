@@ -240,6 +240,7 @@ style_group!(BarNumberStyle, "bar-numbers", "Bar numbers", "Which bar numbers ar
     style: String = s("italic"); "`normal`, `italic`, `bold` or `bold-italic`."
     enclosure: String = s("none"); "`none`, `box` or `circle`."
     staves: String = s("top"); "`top` (above the top staff) or `all` (above every staff)."
+    restart: String = s("movement"); "In a work with movements: `movement` (each movement starts again from bar 1) or `never` (bar numbers run on through the work)."
 });
 
 style_group!(NameStyle, "names", "Instrument names", "Instrument names at the start of systems." {
@@ -273,6 +274,7 @@ style_group!(MarkStyle, "marks", "Tempo and rehearsal marks", "Tempo marks, rehe
     rehearsal_enclosure: String = s("box"); "`box`, `circle` or `none`."
     rehearsal_sequence: String = s("letters"); "Automatic `#mark` labels: `letters` (A, B, … skipping I), `numbers` or `bar-numbers`."
     rehearsal_skip_i: bool = true; "Skip the letter I in automatic rehearsal letters."
+    rehearsal_restart: String = s("movement"); "In a work with movements: `movement` (automatic rehearsal marks start again from A in each movement) or `never` (they run on through the work)."
 });
 
 style_group!(LyricStyle, "lyrics", "Lyrics", "Placement of lyrics." {
@@ -325,6 +327,19 @@ style_group!(CueStyle, "cues", "Cues", "Cue notes in part scores (`#cue(part: ob
     transpose: String = s("auto"); "Pitch of the cue. `auto`: in the transposition of the part showing the cue, except that an instrument that transposes by octaves only (piccolo, double bass) appears as its own part writes it. `host`: always the showing part's transposition. `concert`: sounding pitch. `written`: as the cued part writes it. An interval such as `-P8` or `M2`: concert pitch moved by that interval."
     clef: String = s("source"); "`source`: the cue is drawn in the cued part's clef, with a clef change before and after it. `host`: in the clef of the part showing it, moved by octaves to stay near the staff."
     clef_position: String = s("before"); "Where the clef change goes when a cue starts at a barline: `before` the barline, as is usual, or `after` it, to show that the clef belongs to the cue."
+});
+
+style_group!(MovementStyle, "movements", "Movements", "Works in several movements (`movement <adagio> \"Adagio\" { … }`): headings, where movements start, which staves the first system shows, and tacet movements in part scores." {
+    numbers: String = s("roman"); "Number in the heading: `roman` (I. Allegro), `arabic` (1. Allegro) or `none` (Allegro)."
+    start: String = s("auto"); "Where a movement starts: `auto` (a new page in the full score, a new system under the heading in part scores), `system`, `page` or `odd-page`. `#attacca` keeps the next movement on the same page."
+    heading_align: String = s("left"); "Heading alignment: `left` or `center`."
+    heading_size: f64 = 13.0; "Heading text size, in points."
+    gap: f64 = 4.0; "Extra space above a heading that starts in the middle of a page, in staff spaces."
+    first_system: String = s("playing"); "Staves on a movement's first system: `playing` (every player with music in the movement), `all` (every player in the work, with *tacet* on the staves of those who sit it out) or `sounding` (only staves with notes on that system)."
+    tacet_list: bool = false; "Print a line above a movement's first system naming the players who are tacet in it."
+    tacet: String = s("line"); "A tacet movement in a part score: `line` (a heading and the word *tacet*) or `omit` (nothing)."
+    tacet_text: String = s("tacet"); "The word for a movement a player sits out."
+    attacca_text: String = s("attacca"); "Text that `#attacca` prints when given none."
 });
 
 style_group!(TabStyle, "tab", "Tablature", "Fretted instruments: which staves they show, how strings and frets are chosen, and how tablature is drawn. Fret numbers use `text.tab-font`." {
@@ -401,6 +416,7 @@ pub struct Style {
     pub cues: CueStyle,
     pub tab: TabStyle,
     pub capo: CapoStyle,
+    pub movements: MovementStyle,
 }
 
 impl Style {
@@ -434,6 +450,7 @@ impl Style {
             CueStyle::group_doc(),
             TabStyle::group_doc(),
             CapoStyle::group_doc(),
+            MovementStyle::group_doc(),
         ]
     }
 

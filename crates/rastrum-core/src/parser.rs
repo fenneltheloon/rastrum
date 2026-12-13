@@ -26,6 +26,7 @@ use crate::ast::*;
 use crate::commands::{self, CommandDoc};
 use crate::instruments;
 use crate::pitch::Mode;
+use crate::model::closest;
 use crate::source::{self, Loader, Sources};
 use crate::Diagnostic;
 
@@ -55,9 +56,20 @@ pub fn parse_project(src: &str, loader: Loader) -> (Document, Vec<Diagnostic>, S
         drum_lines: None,
         loader,
         stack: vec![],
+        players: vec![],
+        in_movement: false,
+        movement_count: 0,
+        cur_part: None,
+        mv_tacet: vec![],
+        mv_patterns: vec![],
+        outer_vars: None,
+        global_span: None,
+        owners: vec![],
     };
     let mut doc = Document::default();
-    p.top_level(&mut doc);
+    p.top_level_in(&mut doc, End::Eof);
+    p.check_work(&doc);
+    doc.file_owners = std::mem::take(&mut p.owners);
     (doc, p.diags, p.sources)
 }
 
@@ -85,6 +97,25 @@ struct Parser<'l> {
     loader: Loader<'l>,
     /// Files being included (for cycle detection).
     stack: Vec<String>,
+    /// Labels of the player list, in order.
+    players: Vec<String>,
+    /// Inside a `movement { … }` block.
+    in_movement: bool,
+    /// Movements started so far (the index of the next one).
+    movement_count: usize,
+    /// Label of the part being parsed, if any.
+    cur_part: Option<String>,
+    /// The current movement's `tacet <…>` labels.
+    mv_tacet: Vec<(String, Span)>,
+    /// The current movement's `include parts "…<label>…"`: pattern, file it
+    /// was written in, span.
+    mv_patterns: Vec<(String, String, Span)>,
+    /// Work-level variable names, while inside a movement.
+    outer_vars: Option<Vec<String>>,
+    /// Where a work-level `global { … }` was written.
+    global_span: Option<Span>,
+    /// Which movement and part each included file belongs to.
+    owners: Vec<FileOwner>,
 }
 
 fn is_ident_char(c: char) -> bool {
@@ -268,6 +299,13 @@ impl<'l> Parser<'l> {
                 return None;
             }
         };
+        Some(self.switch_to(&name, text))
+    }
+
+    /// Continue parsing in another file (already loaded); `leave_include` returns.
+    fn switch_to(&mut self, name: &str, text: String) -> Saved {
+        let name = name.to_string();
+        self.owners.push(FileOwner { file: name.clone(), movement: self.in_movement.then(|| self.movement_count - 1), part: self.cur_part.clone() });
         let idx = self.sources.add(&name, text.clone());
         let saved = Saved { src: self.src.clone(), base: self.base, file: std::mem::take(&mut self.file), pos: self.pos };
         self.stack.push(name.clone());
@@ -275,7 +313,7 @@ impl<'l> Parser<'l> {
         self.base = self.sources.files[idx].base;
         self.file = name;
         self.pos = 0;
-        Some(saved)
+        saved
     }
 
     fn leave_include(&mut self, s: Saved) {
@@ -287,11 +325,19 @@ impl<'l> Parser<'l> {
     }
 
     // ── document level ─────────────────────────────────────────────────
-    /// Top-level statements until the end of the current file.
-    fn top_level(&mut self, doc: &mut Document) {
+    /// Top-level statements until `end`: the end of the current file, or the
+    /// `}` closing a movement.
+    fn top_level_in(&mut self, doc: &mut Document, end: End) {
+        let open = self.pos.saturating_sub(1);
         loop {
             self.skip_ws();
             if self.at_eof() {
+                if end != End::Eof {
+                    self.error(open, "unterminated movement (missing `}`)");
+                }
+                break;
+            }
+            if end == End::Char('}') && self.eat('}') {
                 break;
             }
             let start = self.pos;
@@ -337,18 +383,50 @@ impl<'l> Parser<'l> {
                 }
                 "part" => {
                     if let Some(p) = self.part(start) {
-                        doc.parts.push(p);
+                        if p.has_music() {
+                            doc.parts.push(p);
+                        } else if self.in_movement {
+                            let h = p.handle.clone();
+                            self.error(start, format!("a part inside a movement needs its music: `part <{h}> {{ … }}`; if it does not play in this movement, write `tacet <{h}>`"));
+                        } else {
+                            if self.players.contains(&p.handle) {
+                                self.diags.push(Diagnostic::error(&self.sources, p.handle_span, format!("`<{}>` is already in the player list", p.handle)));
+                            }
+                            self.players.push(p.handle.clone());
+                            doc.players.push(p);
+                        }
                     }
                 }
+                "movement" => self.movement(doc, start),
+                "tacet" => self.tacet(start),
                 "include" => {
-                    if let Some(saved) = self.enter_include(start) {
-                        self.top_level(doc);
+                    self.skip_ws();
+                    if self.at_keyword("parts") {
+                        self.pos += "parts".len();
+                        self.skip_ws();
+                        let Some(pat) = self.string() else {
+                            self.error(start, "expected a quoted path after `include parts`, e.g. `include parts \"parts/<label>/2.ras\"`");
+                            continue;
+                        };
+                        let span = self.sp(start);
+                        if !self.in_movement {
+                            self.error(start, "`include parts` goes inside a `movement { … }`");
+                        } else if !pat.contains("<label>") {
+                            self.error(start, format!("write `<label>` in the path where each player's label goes, e.g. `include parts \"parts/<label>/2.ras\"` (got \"{pat}\")"));
+                        } else {
+                            self.mv_patterns.push((pat, self.file.clone(), span));
+                        }
+                    } else if let Some(saved) = self.enter_include(start) {
+                        self.top_level_in(doc, End::Eof);
                         self.leave_include(saved);
                     }
                 }
                 "let" => self.let_binding(start),
                 "score" | "parts" if self.at_output_block(&word) => self.output_block(doc, &word, start),
                 "global" => {
+                    if !self.in_movement {
+                        self.global_span.get_or_insert(self.sp(start));
+                    }
                     self.skip_ws();
                     if !self.eat('{') {
                         self.error(start, "expected `{` after `global`");
@@ -377,7 +455,7 @@ impl<'l> Parser<'l> {
                         self.implicit_part(doc, start);
                     } else {
                         self.pos = start + word.len();
-                        self.error(start, format!("unknown top-level keyword `{word}` (expected part, let, include, global, style, a command like `#key(…)` or a header field like title)"));
+                        self.error(start, format!("unknown top-level keyword `{word}` (expected part, movement, let, include, global, style, a command like `#key(…)` or a header field like title)"));
                     }
                 }
             }
@@ -573,6 +651,9 @@ impl<'l> Parser<'l> {
         if commands::is_command(&name) {
             self.error(start, format!("`{name}` is a built-in command (`#{name}`), so it cannot be a variable name; choose another"));
         }
+        if self.outer_vars.as_ref().is_some_and(|o| o.contains(&name)) {
+            self.error(start, format!("`{name}` is already a variable of the whole work; give this movement's variable another name"));
+        }
         self.skip_ws();
         if !self.eat('{') {
             self.error(start, "expected `{` after `let name =`");
@@ -727,11 +808,22 @@ impl<'l> Parser<'l> {
         let short_name = self.string();
         self.skip_ws();
         if !self.eat('{') {
-            self.error(start, "expected `{` to open the part body");
-            return None;
+            // No body: an entry of the player list.
+            self.drum_lines = None;
+            return Some(PartDef { handle, handle_span, instrument, name, short_name, staves: vec![], span: self.sp(start) });
         }
+        Some(self.part_with_body(handle, handle_span, instrument, name, short_name, start, End::Char('}')))
+    }
+
+    /// The body of a part, up to `end`, as a part definition.
+    #[allow(clippy::too_many_arguments)]
+    fn part_with_body(&mut self, handle: String, handle_span: Span, instrument: String, name: Option<String>, short_name: Option<String>, start: usize, end: End) -> PartDef {
+        let inst = instruments::lookup(&instrument);
+        self.drum_lines = inst.filter(|i| i.percussion).map(|i| i.staff_lines);
+        let outer_part = self.cur_part.replace(handle.clone());
         let mut body = PartBody::default();
-        self.part_body(&mut body, start, End::Char('}'));
+        self.part_body(&mut body, start, end);
+        self.cur_part = outer_part;
         let mut staves = body.staves;
         let mut implicit = body.implicit;
         if !body.implicit_voice.is_empty() {
@@ -746,7 +838,175 @@ impl<'l> Parser<'l> {
             }
         }
         self.drum_lines = None;
-        Some(PartDef { handle, handle_span, instrument, name, short_name, staves, span: self.sp(start) })
+        PartDef { handle, handle_span, instrument, name, short_name, staves, span: self.sp(start) }
+    }
+
+    // ── movements ──────────────────────────────────────────────────────
+    /// After `movement`: `[<handle>] ["Name"] { … }`.
+    fn movement(&mut self, doc: &mut Document, start: usize) {
+        self.skip_ws();
+        let hs = self.pos;
+        let mut handle = None;
+        if self.eat('<') {
+            let h = self.ident();
+            if !self.eat('>') {
+                self.error(hs, "expected `>` to close the movement's handle, e.g. `movement <adagio> \"Adagio\" { … }`");
+            }
+            if h.is_empty() {
+                self.error(hs, "expected a handle in the angle brackets, e.g. `movement <adagio>`");
+            } else {
+                handle = Some((h, self.sp(hs)));
+            }
+        }
+        self.skip_ws();
+        let title = self.string();
+        self.skip_ws();
+        if !self.eat('{') {
+            self.error(start, "expected `{` to open the movement, e.g. `movement <adagio> \"Adagio\" { … }`");
+            return;
+        }
+        if self.in_movement {
+            self.error(start, "movements do not nest: close the movement before starting the next one");
+            let mut junk = Document::default();
+            self.top_level_in(&mut junk, End::Char('}'));
+            return;
+        }
+        self.movement_count += 1;
+        self.in_movement = true;
+        let work_vars = self.vars.clone();
+        self.outer_vars = Some(work_vars.keys().cloned().collect());
+        let mut inner = Document::default();
+        self.top_level_in(&mut inner, End::Char('}'));
+        let tacet = std::mem::take(&mut self.mv_tacet);
+        for (pat, from, span) in std::mem::take(&mut self.mv_patterns) {
+            self.include_parts(&mut inner, &tacet, &pat, &from, span);
+        }
+        for (h, sp) in &tacet {
+            if inner.parts.iter().any(|p| &p.handle == h) {
+                self.diags.push(Diagnostic::error(&self.sources, *sp, format!("`<{h}>` is marked tacet but has music in this movement")));
+            }
+        }
+        if !inner.players.is_empty() {
+            for p in std::mem::take(&mut inner.players) {
+                self.diags.push(Diagnostic::error(&self.sources, p.span, "the player list goes at the top level of the work, before the movements"));
+            }
+        }
+        self.vars = work_vars;
+        self.outer_vars = None;
+        self.in_movement = false;
+        let title = title.or_else(|| inner.header.iter().find(|(k, _)| k == "title").map(|(_, v)| v.clone()));
+        inner.header.retain(|(k, _)| k != "title");
+        doc.movements.push(Movement { handle, title, doc: inner, tacet, span: self.sp(start) });
+    }
+
+    /// After `tacet`: one or more `<label>`s.
+    fn tacet(&mut self, start: usize) {
+        if !self.in_movement {
+            self.error(start, "`tacet <label>` goes inside a `movement { … }`");
+        }
+        let mut any = false;
+        loop {
+            let save = self.pos;
+            self.skip_ws();
+            let hs = self.pos;
+            if !self.eat('<') {
+                self.pos = save;
+                break;
+            }
+            let h = self.ident();
+            if !self.eat('>') || h.is_empty() {
+                self.error(hs, "expected a part label in angle brackets, e.g. `tacet <viola>`");
+                break;
+            }
+            any = true;
+            let sp = self.sp(hs);
+            if self.in_movement {
+                self.mv_tacet.push((h, sp));
+            }
+        }
+        if !any {
+            self.error(start, "expected the labels of the players who do not play, e.g. `tacet <violin2> <viola>`");
+        }
+    }
+
+    /// `include parts "…<label>…"`: one file per player of the list, each the
+    /// body of that player's part.
+    fn include_parts(&mut self, inner: &mut Document, tacet: &[(String, Span)], pat: &str, from: &str, span: Span) {
+        if self.players.is_empty() {
+            self.diags.push(Diagnostic::error(&self.sources, span, "`include parts` reads one file per player, so it needs a player list: write `part <label> \"Name\"` (with no `{ … }`) for each player at the top of the work"));
+            return;
+        }
+        for h in self.players.clone() {
+            if tacet.iter().any(|t| t.0 == h) || inner.parts.iter().any(|p| p.handle == h) {
+                continue;
+            }
+            let name = source::resolve(from, &pat.replace("<label>", &h));
+            if self.stack.contains(&name) || name == self.file {
+                self.diags.push(Diagnostic::error(&self.sources, span, format!("`{name}` includes itself (include cycle)")));
+                continue;
+            }
+            match (self.loader)(&name) {
+                Err(e) => {
+                    self.diags.push(Diagnostic::error(&self.sources, span, format!("cannot read `{name}` for `<{h}>` ({e}); if it does not play in this movement, write `tacet <{h}>`")));
+                }
+                Ok(text) => {
+                    let outer = self.cur_part.replace(h.clone());
+                    let saved = self.switch_to(&name, text);
+                    self.cur_part = outer;
+                    self.stack.push(name.clone());
+                    let instrument = instruments::instrument_of_handle(&h).to_string();
+                    let p = self.part_with_body(h.clone(), span, instrument, None, None, 0, End::Eof);
+                    self.leave_include(saved);
+                    inner.parts.push(p);
+                }
+            }
+        }
+    }
+
+    /// Checks that need the whole work: where music, the player list and
+    /// `global` may go, and that every label in a movement is a player.
+    fn check_work(&mut self, doc: &Document) {
+        if doc.movements.is_empty() {
+            for p in &doc.players {
+                self.diags.push(Diagnostic::error(&self.sources, p.span, format!("`part <{}>` has no music: add `{{ … }}`, or, in a work with movements, put its music in the `movement {{ … }}` blocks", p.handle)));
+            }
+            return;
+        }
+        for p in &doc.parts {
+            self.diags.push(Diagnostic::error(&self.sources, p.span, format!("this work has movements, so music belongs inside a `movement {{ … }}`; to list `<{}>` as a player of every movement, leave out its `{{ … }}`", p.handle)));
+        }
+        if let Some(sp) = self.global_span {
+            self.diags.push(Diagnostic::error(&self.sources, sp, "this work has movements, so `global { … }` goes inside a movement: its spacers count that movement's bars"));
+        }
+        let mut seen: Vec<&str> = vec![];
+        for m in &doc.movements {
+            if let Some((h, sp)) = &m.handle {
+                if seen.contains(&h.as_str()) {
+                    self.diags.push(Diagnostic::error(&self.sources, *sp, format!("two movements have the handle `<{h}>`")));
+                } else if self.players.contains(h) || doc.movements.iter().any(|m| m.doc.parts.iter().any(|p| &p.handle == h)) {
+                    self.diags.push(Diagnostic::error(&self.sources, *sp, format!("`<{h}>` is a part label; give the movement a different handle")));
+                }
+                seen.push(h);
+            }
+        }
+        if self.players.is_empty() {
+            return;
+        }
+        let players = self.players.clone();
+        let check = |p: &mut Self, h: &str, sp: Span| {
+            if !players.iter().any(|x| x == h) {
+                let hint = closest(h, &players).map(|c| format!(" (did you mean `<{c}>`?)")).unwrap_or_default();
+                p.diags.push(Diagnostic::error(&p.sources, sp, format!("`<{h}>` is not in the player list{hint}; the players are: {}", players.join(", "))));
+            }
+        };
+        for m in &doc.movements {
+            for part in &m.doc.parts {
+                check(self, &part.handle, part.handle_span);
+            }
+            for (h, sp) in &m.tacet {
+                check(self, h, *sp);
+            }
+        }
     }
 
     fn part_body(&mut self, body: &mut PartBody, start: usize, end: End) {
@@ -2127,6 +2387,7 @@ impl<'l> Parser<'l> {
                 return Some(Item::Cue { cue, items, span: self.sp(start) });
             }
             "nobeam" => Command::NoBeam,
+            "attacca" => Command::Attacca(Self::text_of(&call, "text").filter(|t| !t.is_empty())),
             "segno" => Command::Segno,
             "coda" => Command::Coda,
             "ped" => Command::Pedal,

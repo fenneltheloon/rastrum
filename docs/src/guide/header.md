@@ -22,6 +22,10 @@ part <flute> { c4 d e f | g1 }
 | `copyright` | foot of the first page |
 | `piece`, `date`, `source`, `tagline` | stored in the output's `header` for your own layouts |
 
+In a work with [movements](movements.md), the header fields at the top of the
+work make the title block, and the same fields inside a movement make its
+heading: a song's poet, a piece's composer, a movement's subtitle.
+
 The title block can be turned off with `page.title-block: false`. Its sizes are
 `text.title-size`, `text.subtitle-size` and `text.header-size` (in points).
 Embedded scores (the Typst `score` function) leave the header out unless you

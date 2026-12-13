@@ -18,6 +18,11 @@ part <label> ["Full name"] ["Short"] {         label: instrument id + optional n
   lyrics { syl- la- bles }
   staff { voice { … } voice { … } }             several staves / voices
 }
+part <label> ["Full name"] ["Short"]            player list entry (works with movements)
+movement [<handle>] ["Full name"] {             one movement: what the top level holds
+  tacet <label> <label>                         players who sit it out
+  include parts "parts/<label>/2.ras"           one file per player of the list
+}
 score { header, style { … }, #commands }        full-score settings
 parts { … }                                     settings for every part score
 parts(part: horn1) { … }                        settings for one part score
@@ -52,4 +57,5 @@ parts(only: (oboe, horn1)) { … }                only these parts get part scor
 | `#cue(part: oboe)[R*2]` | cue another part over this part's rests, see [Cues](../guide/cues.md) |
 | `#only(in: parts)[#break]` | commands for part scores (or `in: score`) only |
 | `#tab(show: tab)` `#tuning(preset: drop-d)` `#capo(fret: 2)` `#position(fret: 5)` | staves, tuning, capo and hand position of a fretted part |
+| `#attacca`, `#attacca[attacca subito]` | go straight on to the next [movement](../guide/movements.md#attacca) |
 | `\|` `\|\|` `\|.` `\|:` `:\|` `:\|:` `\|!` | barlines |

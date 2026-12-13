@@ -37,6 +37,7 @@ part <flute> { #mark c1 | d1 | #mark e1 | #mark[Coda] f1 }
 | `marks.rehearsal-sequence` | `letters` (A–Z, AA, AB, …), `numbers`, `bar-numbers` |
 | `marks.rehearsal-skip-i` | leave out the letter I (traditional) |
 | `marks.rehearsal-enclosure` | `box`, `circle`, `none` |
+| `marks.rehearsal-restart` | in a work with [movements](movements.md): `movement` (start again from A) or `never` |
 
 ## Segno and coda
 

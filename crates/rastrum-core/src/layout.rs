@@ -260,6 +260,7 @@ pub fn engrave(score: &Score, style: &Style, page: &PageOut, opts: &Options) -> 
         part_scores: vec![],
         page: page.clone(),
         style: style.clone(),
+        movements: vec![],
         diagnostics: vec![],
     };
     for (i, sys) in systems.iter().enumerate() {
@@ -1196,10 +1197,18 @@ impl<'a> Engraver<'a> {
         let s = self.s;
         let hide = self.st.staves.hide_empty || (self.st.condense.enabled && self.st.condense.hide_empty_staves);
         let mut vis = vec![true; s.staves.len()];
+        // Tacet players shown for the movement's first system only.
+        if sys_index > 0 {
+            for p in s.parts.iter().filter(|p| p.tacet) {
+                for si in p.staves.clone() {
+                    vis[si] = false;
+                }
+            }
+        }
         if !hide || (sys_index == 0 && !self.st.staves.hide_empty_first_system) || s.parts.len() < 2 {
             return vis;
         }
-        for p in &s.parts {
+        for p in s.parts.iter().filter(|p| !p.tacet) {
             let empty = s.staves[p.staves.clone()].iter().all(|st| {
                 st.voices.iter().all(|v| v.events.iter().filter(|e| e.measure >= m_first && e.measure <= m_last).all(|e| e.kind != EvKind::Note))
             });
@@ -1337,6 +1346,10 @@ impl<'a> Engraver<'a> {
             let cy = (top + bot) / 2.0 + size * 0.33 - (lines.len() as f64 - 1.0) * size * 0.6;
             for (li, line) in lines.iter().enumerate() {
                 sys.text(x0 - self.bracket_space() - 1.0, cy + li as f64 * size * 1.2, *line, size, "end", "normal", "name");
+            }
+            if p.tacet && sys_index == 0 {
+                let x = x0 + (x_end - x0) / 2.0;
+                sys.text(x, (top + bot) / 2.0 + 0.7, self.st.movements.tacet_text.clone(), self.st.text.name_size, "middle", "italic", "expression");
             }
         }
 

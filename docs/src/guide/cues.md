@@ -25,6 +25,8 @@ horn's part score; in the full score the cue is left out.
 - `staff:` and `voice:` pick a staff and voice of the cued part, counted from 1:
   `#cue(part: piano, staff: 2)`. The default is the first of each.
 - A cue copies only the cued part's own music, never its cues.
+- In a work with [movements](movements.md), a cue reads the cued part in the
+  same movement. Cueing a player who is tacet there is an error.
 - Bars with a cue in them are never folded into a multi-bar rest.
 
 `#cue` takes named arguments only, in any order:

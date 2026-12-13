@@ -50,4 +50,6 @@ style { bar-numbers { show: all; enclosure: box } }
 part <flute> { c4 d e f | g1 | a4 g f e | d1 }
 ```
 
-Pickup bars are numbered 0, so the first full bar is bar 1.
+Pickup bars are numbered 0, so the first full bar is bar 1. In a work with
+[movements](movements.md), each movement starts again from bar 1 unless
+`bar-numbers.restart` is `never`.
