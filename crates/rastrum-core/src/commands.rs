@@ -429,9 +429,10 @@ pub const COMMANDS: &[CommandDoc] = &[
         .at("in a part or staff")
         .music("music"),
     C::new(&["dynamics"], "Blocks and header", Structure,
-        "A line of spacers beside the staff's notes that carries dynamics, hairpins and other marks at beats where no note starts: `s2-<` starts a hairpin halfway through a whole note. It never changes stems or rests.",
-        "#part(<violin>)[ c1 | d1 #dynamics[ s2 s2-< | s1-f ] ]")
-        .at("in a part or staff")
+        "A line of spacers that runs beside the music from where it is written and carries dynamics, hairpins and other marks at beats where no note starts. In music it starts at that point; outside the music of a part or staff, at the start. It never changes stems or rests.",
+        "#part(<violin>)[ #dynamics[ s2 s2-< | s1-f ] c1 | d1 ]")
+        .at("in music, a part or a staff")
+        .params(&[opt("place", "above | below | auto", "Where its marks go: above or below the staff, or `auto` (the default): where the staff's dynamics go.")])
         .music("spacers"),
     C::new(&["lyrics"], "Blocks and header", Structure,
         "One verse of lyrics, set under the first voice. `syl-` continues a word, `_` skips a note, `|` is ignored; `#include \"verse.txt\"` reads the syllables from a file.",

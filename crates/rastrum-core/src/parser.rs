@@ -101,6 +101,11 @@ fn legacy_hint(word: &str, head: &str) -> String {
 pub use crate::commands::DYNAMICS;
 
 /// Parse a single self-contained source (includes are reported as errors).
+/// Music that is nothing but `#dynamics[ … ]` lines (and no notes of its own).
+fn only_lines(items: &[Item]) -> bool {
+    !items.is_empty() && items.iter().all(|i| matches!(i, Item::DynamicsLine { .. }))
+}
+
 pub fn parse(src: &str) -> (Document, Vec<Diagnostic>, Sources) {
     parse_project(src, &source::no_loader)
 }
@@ -1096,7 +1101,10 @@ impl<'l> Parser<'l> {
         self.cur_part = outer_part;
         let mut staves = body.staves;
         let mut implicit = body.implicit;
-        if !body.implicit_voice.is_empty() {
+        if only_lines(&body.implicit_voice) {
+            // Dynamics lines outside any music: they follow the voices.
+            implicit.dynamics.extend(body.implicit_voice.into_iter().map(|l| vec![l]));
+        } else if !body.implicit_voice.is_empty() {
             implicit.voices.insert(0, body.implicit_voice);
         }
         if !implicit.dynamics.is_empty() {
@@ -1316,11 +1324,6 @@ impl<'l> Parser<'l> {
                         body.implicit.voices.push(v);
                     }
                 }
-                Some("dynamics") => {
-                    if let Some(v) = self.dynamics_line(s) {
-                        body.implicit.dynamics.push(v);
-                    }
-                }
                 Some("lyrics") => {
                     let l = self.lyrics(s);
                     body.implicit.lyrics.push(l);
@@ -1333,10 +1336,10 @@ impl<'l> Parser<'l> {
         }
     }
 
-    /// `#staff`, `#voice`, `#dynamics` or `#lyrics` next (consumed, with any old bare
+    /// `#staff`, `#voice` or `#lyrics` next (consumed, with any old bare
     /// spelling reported): the word.
     fn block_word(&mut self) -> Option<&'static str> {
-        for w in ["staff", "voice", "dynamics", "lyrics"] {
+        for w in ["staff", "voice", "lyrics"] {
             if self.at_hash(w) {
                 self.pos += 1 + w.len();
                 return Some(w);
@@ -1356,9 +1359,9 @@ impl<'l> Parser<'l> {
         None
     }
 
-    /// True if `#staff`, `#voice`, `#dynamics` or `#lyrics` (or an old bare spelling) is next.
+    /// True if `#staff`, `#voice` or `#lyrics` (or an old bare spelling) is next.
     fn at_block_word(&self) -> bool {
-        self.at_hash("dynamics") || ["staff", "voice", "lyrics"].iter().any(|w| {
+        ["staff", "voice", "lyrics"].iter().any(|w| {
             self.at_hash(w) || {
                 let rest = self.rest();
                 rest.starts_with(w) && {
@@ -1378,7 +1381,9 @@ impl<'l> Parser<'l> {
         let Some(close) = self.open_body(start, "staff") else { return st };
         let mut implicit: Vec<Item> = Vec::new();
         self.staff_body(&mut st, &mut implicit, start, End::Char(close));
-        if !implicit.is_empty() {
+        if only_lines(&implicit) {
+            st.dynamics.extend(implicit.into_iter().map(|l| vec![l]));
+        } else if !implicit.is_empty() {
             st.voices.insert(0, implicit);
         }
         st.voices.append(&mut st.dynamics);
@@ -1412,11 +1417,6 @@ impl<'l> Parser<'l> {
                         st.voices.push(self.music_seq(End::Char(c)));
                     }
                 }
-                Some("dynamics") => {
-                    if let Some(v) = self.dynamics_line(s) {
-                        st.dynamics.push(v);
-                    }
-                }
                 Some("lyrics") => {
                     st.lyrics.push(self.lyrics(s));
                 }
@@ -1430,16 +1430,38 @@ impl<'l> Parser<'l> {
         }
     }
 
-    /// After `#dynamics`: `[ … ]`, a line of spacers that carries dynamics,
-    /// hairpins and other marks at beats where the staff's notes have no
-    /// onset: `#dynamics[ s2 s2-< | s1-f ]`. It is a voice of spacers, so it
-    /// never changes stems or rests.
-    fn dynamics_line(&mut self, start: usize) -> Option<Vec<Item>> {
+    /// After `#dynamics`: `(place: above)[ … ]`, a line of spacers that
+    /// carries dynamics, hairpins and other marks at beats where the staff's
+    /// notes have no onset: `#dynamics[ s2 s2-< | s1-f ]`. It runs beside the
+    /// music from where it is written (inside a part or staff: from the
+    /// start), as a voice of spacers, so it never changes stems or rests.
+    fn dynamics_line(&mut self, start: usize) -> Option<Item> {
+        let args = if self.peek() == Some('(') { self.struct_args() } else { vec![] };
+        let mut place = None;
+        for a in &args {
+            match (a.name.as_deref(), a.text.trim()) {
+                (Some("place"), "above") => place = Some(true),
+                (Some("place"), "below") => place = Some(false),
+                (Some("place"), "auto") => place = None,
+                (Some("place"), v) => {
+                    let v = v.to_string();
+                    self.arg_error(a, format!("`place` is `above`, `below` or `auto`, not `{v}`"));
+                }
+                (None, v) => {
+                    let v = v.to_string();
+                    self.arg_error(a, format!("name the option: `#dynamics(place: {v})[ … ]`"));
+                }
+                (Some(k), _) => {
+                    let k = k.to_string();
+                    self.arg_error(a, format!("`#dynamics` has no option `{k}` (valid: place)"));
+                }
+            }
+        }
         let c = self.open_body(start, "dynamics")?;
         let items = self.music_seq(End::Char(c));
         let whole = self.sp(start);
         self.check_dynamics_line(&items, whole);
-        Some(items)
+        Some(Item::DynamicsLine { place, items, span: whole })
     }
 
     fn check_dynamics_line(&mut self, items: &[Item], whole: Span) {
@@ -1451,6 +1473,10 @@ impl<'l> Parser<'l> {
                     continue;
                 }
                 Item::Grace { .. } | Item::Cue { .. } => whole,
+                Item::DynamicsLine { span, .. } => {
+                    self.diags.push(Diagnostic::error(&self.sources, *span, "dynamics lines do not nest"));
+                    continue;
+                }
                 _ => continue,
             };
             self.diags.push(Diagnostic::error(
@@ -2280,10 +2306,17 @@ impl<'l> Parser<'l> {
         if !top_level && self.dynamic_hairpin(&name, start, items) {
             return;
         }
+        if name == "dynamics" && !top_level {
+            // Inline: a dynamics line from this point in the music.
+            if let Some(line) = self.dynamics_line(start) {
+                items.push(line);
+            }
+            return;
+        }
         if STRUCTURE.contains(&name.as_str()) || HEADER_KEYS.contains(&name.as_str()) {
             self.skip_call_syntax();
             let place = match name.as_str() {
-                "staff" | "voice" | "dynamics" | "lyrics" => "directly inside a `#part[ … ]` (a voice, dynamics line or lyrics may also go in a `#staff[ … ]`)",
+                "staff" | "voice" | "lyrics" => "directly inside a `#part[ … ]` (a voice or lyrics may also go in a `#staff[ … ]`)",
                 _ => "at the top level of a file or movement, not in music",
             };
             self.error(start, format!("`#{name}` goes {place}"));
@@ -3390,20 +3423,28 @@ mod tests {
 
     #[test]
     fn dynamics_line() {
-        // Marks where the notes have no onset: a line of spacers, after the staff's voices.
-        let (doc, diags, _) = parse("#part(<violin>)[ #dynamics[ s2 s2-< | s1-f ] c1 | d1 ]");
+        // Marks where the notes have no onset: spacers that run beside the music.
+        let line = |i: &Item| matches!(i, Item::DynamicsLine { .. });
+        // Inline, from where it is written.
+        let (doc, diags, _) = parse("#part(<violin>)[ c1 #dynamics(place: above)[ s2 s2-< | s1-f ] | d1 ]");
+        assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
+        let v = &doc.parts[0].staves[0].voices;
+        assert_eq!(v.len(), 1);
+        assert!(matches!(&v[0][1], Item::DynamicsLine { place: Some(true), items, .. } if matches!(items[0], Item::Skip { .. })));
+        // Outside any music: its own voice, after the staff's voices.
+        let (doc, diags, _) = parse("#part(<piano>)[ #staff[ #dynamics[ s2 s-p ] #voice[ c1 ] ] #staff[ c,1 ] ]");
         assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
         let v = &doc.parts[0].staves[0].voices;
         assert_eq!(v.len(), 2);
-        assert!(matches!(v[0][0], Item::Note { .. }));
-        assert!(matches!(v[1][0], Item::Skip { .. }));
-        let (doc, diags, _) = parse("#part(<piano>)[ #staff[ #dynamics[ s2 s-p ] #voice[ c1 ] ] #staff[ c,1 ] ]");
-        assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
-        assert!(matches!(doc.parts[0].staves[0].voices[1][0], Item::Skip { .. }));
+        assert!(matches!(v[0][0], Item::Note { .. }) && line(&v[1][0]));
+        let (doc, _, _) = parse("#part(<violin>)[ #voice[ e1 ] #voice[ c1 ] #dynamics[ s1-p ] ]");
+        assert!(line(&doc.parts[0].staves[0].voices[2][0]));
         for (src, want) in [
             ("#part(<violin>)[ c1 #dynamics[ s2 c2-< ] ]", "holds spacers, not notes"),
             ("#part(<piano>)[ #staff[ c1 ] #dynamics[ s1-p ] ]", "inside the `#staff[ … ]`"),
-            ("#part(<violin>)[ c1 #voice[ #dynamics[ s1-p ] ] ]", "`#dynamics` goes directly inside"),
+            ("#part(<violin>)[ c1 #dynamics(place: left)[ s1-p ] ]", "`above`, `below` or `auto`"),
+            ("#part(<violin>)[ c1 #dynamics(above)[ s1-p ] ]", "`#dynamics(place: above)"),
+            ("#part(<violin>)[ #dynamics[ s1 #dynamics[ s1-p ] ] c1 ]", "do not nest"),
         ] {
             let (_, diags, _) = parse(src);
             assert!(diags.iter().any(|d| d.is_error() && d.message.contains(want)), "{src}: {diags:?}");

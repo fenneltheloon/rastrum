@@ -335,6 +335,10 @@ pub enum Item {
     /// cued part's notes shown small above it.
     Cue { cue: CueSpec, items: Vec<Item>, span: Span },
     Cmd { cmd: Command, span: Span },
+    /// `#dynamics(place: above)[ s2 s2-< | s1-f ]`: spacers that carry marks,
+    /// running beside the music from where the line is written. `place` is
+    /// `Some(true)` above the staff, `Some(false)` below, `None` the staff's default.
+    DynamicsLine { place: Option<bool>, items: Vec<Item>, span: Span },
 }
 
 /// What a `#cue` shows: which part, and per-cue overrides of the `cues` style.

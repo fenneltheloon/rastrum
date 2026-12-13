@@ -68,27 +68,42 @@ hairpins are stacked in lanes:
 
 Sometimes a dynamic or hairpin belongs to a beat where no note starts, such as
 a crescendo that begins halfway through a whole note. Write those marks on a
-dynamics line: `#dynamics[ … ]` holds spacers that keep time beside the staff's
-notes, and the marks attach to the spacers like they attach to notes:
+dynamics line: `#dynamics[ … ]` holds spacers that keep time beside the
+staff's notes, and the marks attach to the spacers like they attach to notes:
 
 ```rastrum
-#part(<violin>)[ c1 | d1 |. #dynamics[ s2 s2-< | s1-f ] ]
+#part(<violin>)[ #dynamics[ s2 s2-< | s1-f ] c1 | d1 |. ]
 ```
 
-The line can go anywhere in the part's body. It never changes stems or rests,
-and its marks sit on the staff's usual dynamics line. It holds only spacers,
-bars and marks: a note or rest in it is an error. In a part with several
-staves, put it inside the `#staff[ … ]` it belongs to:
+A dynamics line starts where it is written, so it can cover just a bar or two
+in the middle of the music. Here it starts after the half note, and its
+crescendo begins on beat 4:
+
+```rastrum
+#part(<violin>)[ c4 d e f | g2 #dynamics[ s4 s4-< | s1-f ] a2 | b1 | c1 |. ]
+```
+
+Written outside the music of a part or staff, next to its `#voice`s, the line
+starts at the beginning. In a part with several staves, put it inside the
+`#staff[ … ]` it belongs to:
 
 ```rastrum
 #part(<piano>)[
-  #staff[ c2 e | g1 #dynamics[ s2-p s2-< | s1-mf ] ]
-  #staff[ c1 | c ]
+  #staff[ c2 e | g1 ]
+  #staff[ c1 | c #dynamics[ s2-p s2-< | s1-mf ] ]
 ]
 ```
 
-A dynamics line can be as sparse as the music needs: `s1*3 s2 s2-<` waits
-three bars, then starts a crescendo on beat 3 of the fourth.
+`place` chooses the side of the staff: `above`, `below`, or `auto` (the
+default), which puts the marks where the staff's dynamics go:
+
+```rastrum
+#part(<violin>)[ #dynamics(place: above)[ s2 s2-< | s1-f ] c1 | d1 |. ]
+```
+
+A dynamics line never changes stems or rests. It holds only spacers, bars and
+marks: a note or rest in it is an error. A hairpin in it needs its end in the
+same line, a dynamic or `-!`.
 
 ## Style settings
 
