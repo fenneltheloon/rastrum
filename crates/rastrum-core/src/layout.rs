@@ -1362,7 +1362,14 @@ impl<'a> Engraver<'a> {
         let mut norm = Canvas::new();
         norm.append(sys, 0.0, -top);
         let svg = norm.to_svg(width, 0.0, height, self.o.embed_text, &self.st.text.font);
+        let mut dynamics = std::collections::BTreeMap::new();
+        for t in norm.texts.iter().filter(|t| t.markup) {
+            for d in crate::render::markup_dynamics(&t.text) {
+                dynamics.entry(d.to_string()).or_insert_with(|| inline_dynamic(d, self.st.dynamics.scale));
+            }
+        }
         SystemOut {
+            dynamics,
             width,
             height,
             svg,
@@ -3186,6 +3193,17 @@ fn dynamic_width(d: &str) -> f64 {
     dynamic_glyphs(d).iter().map(|g| glyph(g).advance).sum()
 }
 
+/// A dynamic as a small standalone SVG, for `#p` in staff and system text.
+fn inline_dynamic(d: &str, scale: f64) -> crate::render::InlineGlyphs {
+    let mut c = Canvas::new();
+    let width = draw_dynamic(&mut c, d, 0.0, 0.0, scale);
+    let gs = dynamic_glyphs(d);
+    let ascent = gs.iter().map(|g| glyph(g).bbox[3]).fold(0.0, f64::max) * scale;
+    let descent = gs.iter().map(|g| -glyph(g).bbox[1]).fold(0.0, f64::max) * scale;
+    let svg = c.to_svg(width, -ascent, ascent + descent, false, "");
+    crate::render::InlineGlyphs { svg, width, ascent, descent }
+}
+
 fn draw_dynamic(c: &mut Canvas, d: &str, mut x: f64, y: f64, scale: f64) -> f64 {
     for g in dynamic_glyphs(d) {
         c.glyph_scaled(g, x, y, scale, scale);
@@ -3346,6 +3364,16 @@ mod tests {
         assert_eq!((fine.role, attacca.role), ("system-text", "system-text"));
         // Below the system: under the cello staff, not the violin.
         assert!(attacca.y > pizz.y + 4.0, "{} vs {}", attacca.y, pizz.y);
+    }
+
+    #[test]
+    fn dynamics_in_markup() {
+        let out = engrave(r##"#part(<violin>)[ c'4_"*sub.* #p" d_"#mf espr. \#f" e f ]"##, &Options::default()).unwrap();
+        let names: Vec<&str> = out.systems[0].dynamics.keys().map(|k| k.as_str()).collect();
+        assert_eq!(names, ["mf", "p"]);
+        let p = &out.systems[0].dynamics["p"];
+        assert!(p.svg.contains("dynamicPiano") || p.svg.contains("<path"));
+        assert!(p.width > 0.0 && p.ascent > 0.0 && p.descent > 0.0);
     }
 
     #[test]

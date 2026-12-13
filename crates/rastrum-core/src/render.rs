@@ -37,6 +37,17 @@ pub struct TextItem {
     pub args: String,
 }
 
+/// A dynamic (`p`, `sfz`) for use inside staff or system text (`#p` in
+/// markup): SMuFL glyphs as an SVG, measured in staff spaces from the
+/// baseline.
+#[derive(Clone, Debug, Serialize)]
+pub struct InlineGlyphs {
+    pub svg: String,
+    pub width: f64,
+    pub ascent: f64,
+    pub descent: f64,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct SystemOut {
     pub width: f64,
@@ -47,6 +58,9 @@ pub struct SystemOut {
     pub staves: Vec<f64>,
     /// First and last measure numbers in this system.
     pub measures: (i32, i32),
+    /// Dynamics that this system's markup texts name (`#p`), by name.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub dynamics: std::collections::BTreeMap<String, InlineGlyphs>,
 }
 
 /// Resolved page geometry (from the style's page settings).
@@ -239,7 +253,16 @@ pub fn markup_plain(s: &str) -> String {
             }
             '*' | '_' | '[' | ']' | '`' => {}
             '#' if chars.peek().is_some_and(|c| c.is_ascii_alphabetic()) => {
-                // `#name`, `#name.field`, then any `(…)` arguments.
+                // `#name`, `#name.field`, then any `(…)` arguments. A dynamic
+                // (`#p`) is printed, about as wide as its letters.
+                let mut name = String::new();
+                while chars.peek().is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')) {
+                    name.push(chars.next().unwrap());
+                }
+                if crate::commands::DYNAMICS.contains(&name.as_str()) {
+                    out.push_str(&name);
+                    continue;
+                }
                 while chars.peek().is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')) {
                     chars.next();
                 }
@@ -553,4 +576,28 @@ fn translate_path(d: &str, dx: f64, dy: f64) -> String {
         out.push(' ');
     }
     out.trim_end().to_string()
+}
+
+/// The dynamics named as `#p`, `#sfz` … in Typst markup.
+pub fn markup_dynamics(s: &str) -> Vec<&str> {
+    let mut out = vec![];
+    let b = s.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'#' && (i == 0 || b[i - 1] != b'\\') {
+            let start = i + 1;
+            let mut j = start;
+            while j < b.len() && (b[j].is_ascii_alphanumeric() || b[j] == b'-' || b[j] == b'_') {
+                j += 1;
+            }
+            let name = &s[start..j];
+            if crate::commands::DYNAMICS.contains(&name) && !out.contains(&name) {
+                out.push(name);
+            }
+            i = j.max(i + 1);
+        } else {
+            i += 1;
+        }
+    }
+    out
 }

@@ -68,7 +68,7 @@ Inside the quotes or brackets everything is Typst markup:
 
 | Write | Result |
 |---|---|
-| `^"*sub.* p"` | **sub.** p |
+| `^"*sub.* #p"` | **sub.** and a piano dynamic (see below) |
 | `^"poco _a_ poco"` | the *a* upright: emphasis toggles italics in italic text |
 | `^"#smallcaps[Solo]"` | small capitals |
 | `^"#text(fill: red)[tutti]"` | coloured text |
@@ -78,6 +78,18 @@ In quotes, `\"` is a quote mark. Every other backslash goes to Typst unchanged.
 
 ```rastrum
 #part(<flute>)[ c4^"#smallcaps[Solo]" d e f | g_"*sub.* _p_" a b c | d1^"#text(fill: red)[tutti]" ]
+```
+
+## Dynamics in text
+
+A dynamic inside text, as in *sub.* **p** or *cresc. poco a poco* … **f**,
+is written like a Typst variable: `#p`, `#mf`, `#sfz`. It is drawn with the
+same music-font glyphs as the dynamics under the staff, at the same size,
+sitting on the text's baseline. Any dynamic Rastrum knows works (`#pp`, `#fp`,
+`#sfzp`, `#n`, …); `\#p` is a literal `#p`.
+
+```rastrum
+#part(<cello>)[ c4_"*sub.* #p" d e f | g1_"#mf _espressivo_" | c,1_"poco a poco #f" ]
 ```
 
 If the markup itself has an error (an unknown function, an unclosed

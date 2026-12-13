@@ -67,7 +67,7 @@
 }
 
 /// Run the engraver and return its raw output as a dictionary:
-/// `(width, systems: ((width, height, svg, texts, staves, measures), ..),
+/// `(width, systems: ((width, height, svg, texts, staves, measures, dynamics), ..),
 ///   header, parts, page, style, diagnostics)`.
 ///
 /// - width: system width in staff spaces (overrides everything else).
@@ -149,7 +149,14 @@
   }
 }
 
-#let _text-item(t, sp, styles, font, st) = {
+/// A dynamic for markup text (`#p`), from the system's `dynamics`, at the
+/// score's staff space so it matches the dynamics on the staves.
+#let _inline-dynamic(g, sp) = box(
+  baseline: g.descent * sp,
+  image(bytes(g.svg), format: "svg", width: g.width * sp, height: (g.ascent + g.descent) * sp),
+)
+
+#let _text-item(t, sp, styles, font, st, dynamics: (:)) = {
   let style = if t.style == "italic" or t.style == "bold-italic" { "italic" } else { "normal" }
   let weight = if t.style == "bold" or t.style == "bold-italic" { "bold" } else { "regular" }
   let extra = styles.at(t.role, default: (:))
@@ -160,7 +167,9 @@
   let markup = t.at("markup", default: false)
   let own = t.at("args", default: "")
   if own != "" { for (k, v) in eval("(" + own + ",)") { args.insert(k, v) } }
-  let body = text(..args, if markup { eval(t.text, mode: "markup") } else { t.text })
+  let scope = (:)
+  for (name, g) in dynamics { scope.insert(name, _inline-dynamic(g, sp)) }
+  let body = text(..args, if markup { eval(t.text, mode: "markup", scope: scope) } else { t.text })
   if t.anchor == "start" {
     place(top + left, dx: t.x * sp, dy: t.y * sp, body)
   } else {
@@ -178,7 +187,7 @@
   let sp = staff-space
   box(width: sys.width * sp, height: sys.height * sp, {
     place(top + left, image(bytes(sys.svg), format: "svg", width: sys.width * sp, height: sys.height * sp))
-    for t in sys.texts { _text-item(t, sp, styles, font, style) }
+    for t in sys.texts { _text-item(t, sp, styles, font, style, dynamics: sys.at("dynamics", default: (:))) }
   })
 }
 
