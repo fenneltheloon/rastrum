@@ -237,14 +237,14 @@ pub const COMMANDS: &[CommandDoc] = &[
     C::new(&["pedup", "unped", "sustainOff"], "Text", Note, "Sustain pedal up.", "c2 #ped d #pedup"),
     // ── Structure ──
     C::new(&["key"], "Structure", Anywhere,
-        "Key signature from this point. Inside a part it affects that part only; at the top level or in `global { }` it affects every part.",
+        "Key signature from this point. Inside a part it affects that part only; at the top level or in `#global[ … ]` it affects every part.",
         "c4 d e f | #key(d, major) d e f# g")
         .params(&[
             req("tonic", "pitch | none", "The tonic, written like a note (`d`, `f#`, `bb`); `none` removes the key signature."),
             opt("mode", "major | minor | dorian | phrygian | lydian | mixolydian | locrian", "Default `major`."),
         ]),
     C::new(&["time"], "Structure", Anywhere,
-        "Time signature from this point. Inside a part it affects that part only (staves may have different meters); at the top level or in `global { }` it affects every part.",
+        "Time signature from this point. Inside a part it affects that part only (staves may have different meters); at the top level or in `#global[ … ]` it affects every part.",
         "#time(3/4) c4 d e | #time(6/8) c8 d e f g a")
         .params(&[req("meter", "n/d | a+b/d | common | cut", "`3/4`, `6/8`, additive `2+2+3/8`, or the symbols `common` (C) and `cut` (¢).")]),
     C::new(&["clef"], "Structure", Here, "Clef change.", "c4 d e f | #clef(bass) c,4 b a g")
@@ -433,7 +433,7 @@ mod tests {
     fn every_example_parses() {
         for c in COMMANDS {
             assert!(!c.example.is_empty(), "#{} has no example", c.name());
-            let src = if c.scope == Scope::TopLevel { format!("{}\npart <flute> {{ c1 }}", c.example) } else { format!("part <flute> {{ {} }}", c.example) };
+            let src = if c.scope == Scope::TopLevel { format!("{}\n#part(<flute>)[ c1 ]", c.example) } else { format!("#part(<flute>)[ {} ]", c.example) };
             let (_, diags, _) = crate::parser::parse(&src);
             let errors: Vec<_> = diags.iter().filter(|d| d.is_error()).map(|d| &d.message).collect();
             assert!(errors.is_empty(), "example of #{} fails: {src}\n{errors:?}", c.name());
@@ -478,7 +478,7 @@ mod tests {
                 Body::Music => src.push_str("[c8 d e]"),
                 Body::None => {}
             }
-            let full = if c.scope == Scope::TopLevel { format!("{src}\npart <flute> {{ c1 }}") } else { format!("part <flute> {{ c4 {src} d }}") };
+            let full = if c.scope == Scope::TopLevel { format!("{src}\n#part(<flute>)[ c1 ]") } else { format!("#part(<flute>)[ c4 {src} d ]") };
             let (_, diags, _) = crate::parser::parse(&full);
             let errors: Vec<_> = diags.iter().filter(|d| d.is_error()).map(|d| &d.message).collect();
             assert!(errors.is_empty(), "#{n}: {full}\n{errors:?}");

@@ -20,7 +20,7 @@ in the bar:
 
 ```rastrum
 #key(d, major)
-part <violin> { d4 e f# g | f g f# e | d e f#! g | f#? e d2 }
+#part(<violin>)[ d4 e f# g | f g f# e | d e f#! g | f#? e d2 ]
 ```
 
 By default an accidental lasts until the end of the bar, and Rastrum adds
@@ -36,14 +36,14 @@ Pitches are **relative**. Each note goes to the octave closest to the previous
 note, so a scale or melody needs no octave marks at all:
 
 ```rastrum
-part <flute> { c4 d e f | g a b c | b a g f | e d c2 }
+#part(<flute>)[ c4 d e f | g a b c | b a g f | e d c2 ]
 ```
 
 `'` moves a note an octave higher than the closest choice, and `,` an octave
 lower. Write several for larger jumps (`c''`, `g,,`):
 
 ```rastrum
-part <violin> { c4 c' c, c | g g' g,, g' }
+#part(<violin>)[ c4 c' c, c | g g' g,, g' ]
 ```
 
 The first note of each staff is placed relative to the middle line of the

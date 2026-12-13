@@ -11,7 +11,7 @@ two staves share one set of notes, so you only enter the music once:
 
 ```rastrum
 #time(4/4)
-part <guitar> { e4 g b e | <e,,, b' e g# b e>1 |. }
+#part(<guitar>)[ e4 g b e | <e,,, b' e g# b e>1 |. ]
 ```
 
 `#tab(show: …)` chooses the staves for one part: `both`, `notation` or `tab`.
@@ -21,10 +21,10 @@ scores](../layout/parts.md).
 
 ```rastrum
 #time(4/4)
-part <electric-guitar> {
+#part(<electric-guitar>)[
   #tab(show: tab)
   e,8 g a b d4 e | <e, b' e>1 |.
-}
+]
 ```
 
 A tab staff shown on its own has rhythms: stems, beams, flags, rhythm dots and
@@ -48,9 +48,9 @@ dead note.
 
 ```rastrum
 #time(4/4)
-part <guitar> {
+#part(<guitar>)[
   3s5 8 2s4 0s3 1s2 0s1 1s2 0s3 2s4 | <3s5 2s4 0s3 1s2 0s1>2 xs5 4 xs5 |.
-}
+]
 ```
 
 Tab notes take their pitch from the tuning and the capo, so they are drawn in
@@ -65,7 +65,7 @@ duration. (With a space, `c4 s3` is a note followed by a spacer.)
 
 ```rastrum
 #time(4/4)
-part <guitar> { e4 g b4s3 e | e4s2 b g e |. }
+#part(<guitar>)[ e4 g b4s3 e | e4s2 b g e |. ]
 ```
 
 You can also group tab notes in a `tab { … }` block, if that reads better.
@@ -78,7 +78,7 @@ a string given (`c4s3`, or a tab note) always keeps it.
 
 ```rastrum
 #time(4/4)
-part <guitar> { #tab(show: tab) a4 b c d | #position(fret: 7) a4 b c d |. }
+#part(<guitar>)[ #tab(show: tab) a4 b c d | #position(fret: 7) a4 b c d |. ]
 ```
 
 If no string can play a note (out of range, or because the other notes of the
@@ -102,7 +102,7 @@ tuning where it happens. `tab.tuning-label` switches these labels off.
 
 ```rastrum
 #time(4/4)
-part <guitar> { #tuning(preset: drop-d) d,4 a' d f | <d, a' d f a d>1 |. }
+#part(<guitar>)[ #tuning(preset: drop-d) d,4 a' d f | <d, a' d f a d>1 |. ]
 ```
 
 {{#rastrum tunings}}
@@ -126,7 +126,7 @@ Pitches are always entered at sounding pitch, like every other part.
 ```rastrum
 #time(4/4)
 #key(d, major)
-part <guitar> { #capo(fret: 2) d4 f# a d | <d,, a' d f#>1 |. }
+#part(<guitar>)[ #capo(fret: 2) d4 f# a d | <d,, a' d f#>1 |. ]
 ```
 
 `capo.label` switches the label off, and `capo.roman` chooses between
@@ -162,6 +162,6 @@ lists them all. Fret numbers use `text.tab-font` (Noto Sans by default).
 
 ```rastrum
 #time(3/4)
-style { tab.enclosures: ellipse; tab.ties: parentheses-with-ties; tab.dots: next-to-notes }
-part <guitar> { #tab(show: tab) <g, d' g b>2.~ | <g d' g b>4 a8 b c4 | d2. |. }
+#style[ tab.enclosures: ellipse; tab.ties: parentheses-with-ties; tab.dots: next-to-notes ]
+#part(<guitar>)[ #tab(show: tab) <g, d' g b>2.~ | <g d' g b>4 a8 b c4 | d2. |. ]
 ```

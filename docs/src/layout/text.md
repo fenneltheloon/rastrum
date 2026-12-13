@@ -5,9 +5,9 @@ expressions, chord symbols) uses **Noto Serif** by default. Change it with
 `text.font`:
 
 ```rastrum
-style { text.font: "Libertinus Serif" }
+#style[ text.font: "Libertinus Serif" ]
 #tempo[Andante]
-part <violin> { c4 #text[dolce] d e f | g1 }
+#part(<violin>)[ c4 #text[dolce] d e f | g1 ]
 ```
 
 `text.lyric-font` and `text.chord-font` set separate fonts for lyrics and chord

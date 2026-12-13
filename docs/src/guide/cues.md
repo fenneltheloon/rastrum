@@ -8,8 +8,8 @@ part and every oboe cue changes with it.
 ```rastrum,part=horn
 #key(f, major)
 #time(4/4)
-part <oboe> { f4 #p( g a bb) | c2. #< bb8 a | g1 #f | R | f1 |. }
-part <horn> "Horn in F" { R | R | #cue(part: oboe)[R] | R | c1 |. }
+#part(<oboe>)[ f4 #p( g a bb) | c2. #< bb8 a | g1 #f | R | f1 |. ]
+#part(<horn>, name: "Horn in F")[ R | R | #cue(part: oboe)[R] | R | c1 |. ]
 ```
 
 The brackets hold the horn's own music for the span the cue covers, usually
@@ -42,10 +42,10 @@ Switch a kind on or off for the whole score in the `cues` style group, or for
 one cue with a named argument of the same name:
 
 ```rastrum,part=flute
-style { cues.chord-symbols: off }
+#style[ cues.chord-symbols: off ]
 #time(4/4)
-part <clarinet> { c4 #mf( d e f) | g4*> g* a8( g f e) | c1 }
-part <flute> { #cue(part: clarinet, dynamics: on)[R] | #cue(part: clarinet, slurs: false, articulations: false, label: "Cl. solo")[R] | c1 }
+#part(<clarinet>)[ c4 #mf( d e f) | g4*> g* a8( g f e) | c1 ]
+#part(<flute>)[ #cue(part: clarinet, dynamics: on)[R] | #cue(part: clarinet, slurs: false, articulations: false, label: "Cl. solo")[R] | c1 ]
 ```
 
 | Setting | Default | Covers |
@@ -107,9 +107,9 @@ clef counts too, so `#cue(part: contrabassoon, octave: 1)` reads *Cbsn. 15mb*.
 
 ```rastrum,part=violin
 #time(4/4)
-part <piccolo> { R | g'4( a b c) | R*3 }
-part <cello> { R*2 | c,4 #text[pizz.] e g c | e1 | R }
-part <violin> { c'1 | #cue(part: piccolo)[R] | #cue(part: cello, end-label: Play)[R*2] | c1 |. }
+#part(<piccolo>)[ R | g'4( a b c) | R*3 ]
+#part(<cello>)[ R*2 | c,4 #text[pizz.] e g c | e1 | R ]
+#part(<violin>)[ c'1 | #cue(part: piccolo)[R] | #cue(part: cello, end-label: Play)[R*2] | c1 |. ]
 ```
 
 ## Pitch and clef
@@ -139,8 +139,8 @@ the player reads it in their own key, and in the cued instrument's clef:
 
 ```rastrum,part=clarinet
 #key(f, major)
-part <cello> { f,1 | f4( g a bb) | c1 }
-part <clarinet> "Clarinet in B♭" { c1 | #cue(part: cello)[R] | f1 }
+#part(<cello>)[ f,1 | f4( g a bb) | c1 ]
+#part(<clarinet>, name: "Clarinet in B♭")[ c1 | #cue(part: cello)[R] | f1 ]
 ```
 
 Change this with `cues.transpose`, for the score or per cue:

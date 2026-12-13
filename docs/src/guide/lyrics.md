@@ -1,15 +1,15 @@
 # Lyrics
 
-Lyrics go in a `lyrics { … }` block inside the part, after the music. Each
-`lyrics` block is one verse:
+Lyrics go in a `#lyrics[ … ]` block inside the part, after the music. Each
+`#lyrics` block is one verse:
 
 ```rastrum
 #time(3/4)
-part <soprano> {
+#part(<soprano>)[
   g'4 a b | c2 b4 | a4( g) a | g2. |
-  lyrics { Glo- ri- a | in ex- cel- | sis De- | o }
-  lyrics { Peace on earth | and good will | to all | men }
-}
+  #lyrics[ Glo- ri- a | in ex- cel- | sis De- | o ]
+  #lyrics[ Peace on earth | and good will | to all | men ]
+]
 ```
 
 | Write | Meaning |
@@ -28,7 +28,7 @@ between syllables and left out when the space is too narrow.
 Lyrics can live in their own file. See [Multi-file projects](multi-file.md):
 
 ```text
-lyrics include "lyrics/verse2.txt"
+#lyrics[#include "lyrics/verse2.txt"]
 ```
 
 Lyric size, font and spacing are controlled by `text.lyric-size`,

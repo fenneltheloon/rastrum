@@ -26,7 +26,7 @@ music below it as inline SVG. Options follow the language name, separated by com
 | `no-render` | show only the source |
 | `width=120mm` | maximum line width (default 150mm; systems are as wide as their content) |
 | `fail` | the example must produce errors; they are shown instead of music |
-| `file=path` | the block defines a file that later blocks on the page can `include`. It is shown, not engraved |
+| `file=path` | the block defines a file that later blocks on the page can `#include`. It is shown, not engraved |
 
 An example that fails unexpectedly, or a `fail` example that succeeds, stops
 the build with a message naming the chapter. Broken examples can't be published.

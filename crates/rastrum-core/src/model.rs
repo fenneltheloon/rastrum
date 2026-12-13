@@ -2,7 +2,7 @@
 //! barlines, transposition, staff positions, accidentals and lyric alignment.
 //!
 //! Time and key signatures belong to parts. A `time`/`key` at the top level or
-//! in `global { … }` applies to every part; one written inside a part applies
+//! in `#global[ … ]` applies to every part; one written inside a part applies
 //! to that part's staves only. Each staff therefore has its own [`Bar`]s. The
 //! score's [`Measure`]s are the stretches between barlines that *all* staves
 //! share; when every part uses the same meter they are simply the bars.
@@ -1293,13 +1293,13 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
             }
         }
     }
-    // The `global { … }` timeline: structural commands for every part.
+    // The `#global[ … ]` timeline: structural commands for every part.
     if !doc.global_music.is_empty() {
         let mut vb = new_builder(&mut cx, &mut tl, &mut global_tk, Pitch::new(6, 0, 4), "global".into());
         vb.run(&doc.global_music);
         if vb.voice.events.iter().any(|e| e.kind == EvKind::Note) {
             let span = vb.voice.events.iter().find(|e| e.kind == EvKind::Note).unwrap().span;
-            vb.cx.warn(span, "notes in `global { … }` are ignored; use spacers like `s1*8` to move through time");
+            vb.cx.warn(span, "notes in `#global[ … ]` are ignored; use spacers like `s1*8` to move through time");
         }
     }
     if let Some(t) = &opts.transpose {
@@ -1976,7 +1976,7 @@ mod tests {
 
     #[test]
     fn relative_pitch() {
-        let (s, _) = build_src("part <violin> { c4 e g c' b, }");
+        let (s, _) = build_src("#part(<violin>)[ c4 e g c' b, ]");
         let ev = &s.staves[0].voices[0].events;
         let names: Vec<_> = ev.iter().map(|e| e.heads[0].pitch.name()).collect();
         assert_eq!(names, vec!["c5", "e5", "g5", "c7", "b5"]);
@@ -1984,7 +1984,7 @@ mod tests {
 
     #[test]
     fn measures_and_ties() {
-        let (s, _) = build_src("#time(3/4) \n part <flute> { c2 d2 e2 }");
+        let (s, _) = build_src("#time(3/4) \n #part(<flute>)[ c2 d2 e2 ]");
         assert_eq!(s.measures.len(), 2);
         let ev = &s.staves[0].voices[0].events;
         // d2 crosses the barline: split into quarter + quarter tied.
@@ -1995,7 +1995,7 @@ mod tests {
 
     #[test]
     fn transposition_and_accidentals() {
-        let (s, _) = build_src("#key(f, major)\npart <clarinet> { f4 bb a g# | g }");
+        let (s, _) = build_src("#key(f, major)\n#part(<clarinet>)[ f4 bb a g# | g ]");
         let st = &s.staves[0];
         assert_eq!(st.keys[0].fifths(), 1); // concert F → written G major
         let ev = &st.voices[0].events;
@@ -2007,7 +2007,7 @@ mod tests {
 
     #[test]
     fn lyrics_melisma() {
-        let (s, _) = build_src("part <soprano> { c4 (d e) f | lyrics { Glo- ri- a } }");
+        let (s, _) = build_src("#part(<soprano>)[ c4 (d e) f | #lyrics[ Glo- ri- a ] ]");
         let ev = &s.staves[0].voices[0].events;
         assert_eq!(ev[0].lyrics[0].as_ref().unwrap().text, "Glo");
         assert_eq!(ev[1].lyrics[0].as_ref().unwrap().text, "ri");
@@ -2017,7 +2017,7 @@ mod tests {
 
     #[test]
     fn named_overlapping_spans() {
-        let (s, d) = build_src("part <violin> { (@a c4 (@b d )@a e )@b f #<@x g #<@y a #!@x b #!@y }");
+        let (s, d) = build_src("#part(<violin>)[ (@a c4 (@b d )@a e )@b f #<@x g #<@y a #!@x b #!@y ]");
         assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
         let v = &s.staves[0].voices[0];
         let mut slurs = v.slurs.clone();
@@ -2030,7 +2030,7 @@ mod tests {
 
     #[test]
     fn unnamed_slurs_nest_and_postfix() {
-        let (s, _) = build_src("part <violin> { c4( (d e) f) g( a) }");
+        let (s, _) = build_src("#part(<violin>)[ c4( (d e) f) g( a) ]");
         let mut slurs = s.staves[0].voices[0].slurs.clone();
         slurs.sort();
         assert_eq!(slurs, vec![(0, 3), (1, 2), (4, 5)]);
@@ -2038,14 +2038,14 @@ mod tests {
 
     #[test]
     fn lyrics_ignore_bar_checks() {
-        let (s, _) = build_src("part <soprano> { c4 d e f | g1 | lyrics { a b c d | e } }");
+        let (s, _) = build_src("#part(<soprano>)[ c4 d e f | g1 | #lyrics[ a b c d | e ] ]");
         assert_eq!(s.staves[0].voices[0].events[4].lyrics[0].as_ref().unwrap().text, "e");
     }
 
     #[test]
     fn time_in_part_is_local() {
         // Same bar length, different meters: barlines align.
-        let (s, d) = build_src("#time(3/4)\npart <flute> { c4 d e | f g a }\npart <violin> { #time(6/8) c8 d e f g a | b c d e f g }");
+        let (s, d) = build_src("#time(3/4)\n#part(<flute>)[ c4 d e | f g a ]\n#part(<violin>)[ #time(6/8) c8 d e f g a | b c d e f g ]");
         assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
         assert_eq!(s.measures.len(), 2);
         assert!(s.measures.iter().all(|m| m.aligned));
@@ -2056,7 +2056,7 @@ mod tests {
     #[test]
     fn polymeter_measures_span_common_barlines() {
         // 3/4 against 4/4: barlines coincide every 3 bars of 4/4 (12 beats).
-        let (s, d) = build_src("part <flute> { #time(3/4) c4 d e | f g a | b c d | e f g | }\npart <violin> { c4 d e f | g a b c | d e f g | }");
+        let (s, d) = build_src("#part(<flute>)[ #time(3/4) c4 d e | f g a | b c d | e f g | ]\n#part(<violin>)[ c4 d e f | g a b c | d e f g | ]");
         assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
         assert_eq!(s.measures.len(), 1);
         assert!(!s.measures[0].aligned);
@@ -2083,7 +2083,7 @@ mod tests {
     #[test]
     fn polymeter_aligns_equal_beats() {
         // 3/4 against 9/8: three beats each, so the bars line up.
-        let src = "part <flute> { #time(3/4) c4 d e | f2. | }\npart <clarinet> { #time(9/8) c8 d e f e d c d e | c4. g a | }";
+        let src = "#part(<flute>)[ #time(3/4) c4 d e | f2. | ]\n#part(<clarinet>)[ #time(9/8) c8 d e f e d c d e | c4. g a | ]";
         let (s, d) = build_src(src);
         assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
         assert_eq!(s.measures.len(), 2);
@@ -2094,7 +2094,7 @@ mod tests {
         let e = &cl.voices[0].events[9];
         assert_eq!((e.log, e.dots, e.dur, e.time), (3, 1, Frac::new(1, 4), Frac::new(3, 4)));
         // 4/4 against 12/8, with a tie across the barline keeping its written values.
-        let (s, _) = build_src("part <violin> { c1 | c1 | }\npart <cello> { #time(12/8) c2. c2. ~ | c2. c2. | }");
+        let (s, _) = build_src("#part(<violin>)[ c1 | c1 | ]\n#part(<cello>)[ #time(12/8) c2. c2. ~ | c2. c2. | ]");
         assert_eq!(s.measures.len(), 2);
         assert!(s.staves[1].voices[0].events.iter().all(|e| e.log == 2 && e.dots == 1));
         // `none` keeps note values: 9/8 bars are longer than 3/4 bars.
@@ -2105,7 +2105,7 @@ mod tests {
 
     #[test]
     fn polymeter_beats_need_same_count_unless_bars() {
-        let src = "part <flute> { #time(3/4) c4 d e | f2. | }\npart <cello> { c4 d e f | g1 | }";
+        let src = "#part(<flute>)[ #time(3/4) c4 d e | f2. | ]\n#part(<cello>)[ c4 d e f | g1 | ]";
         let (s, _) = build_src(src);
         assert_eq!(s.staves[1].bars[0].len, Frac::int(1));
         let (s, _) = build_styled(src, "bars");
@@ -2117,7 +2117,7 @@ mod tests {
 
     #[test]
     fn global_block_and_skip_multiplier() {
-        let (s, d) = build_src("global { s1*2 #time(3/4) #mark }\npart <flute> { c1 | d | e2. | }");
+        let (s, d) = build_src("#global[ s1*2 #time(3/4) #mark ]\n#part(<flute>)[ c1 | d | e2. | ]");
         assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
         assert_eq!(s.measures[2].time, TimeSig::new(3, 4));
         assert!(matches!(&s.marks[0].1, Mark::Rehearsal(l, _) if l == "A"));
@@ -2125,10 +2125,10 @@ mod tests {
 
     #[test]
     fn barline_kinds_reach_score_measures() {
-        let (s, d) = build_src("#time(3/4)\npart <piano> { staff { c4 d e | f2. :| } staff { c2. | c2. | } }\npart <flute> { c2. | d2. }");
+        let (s, d) = build_src("#time(3/4)\n#part(<piano>)[ #staff[ c4 d e | f2. :| ] #staff[ c2. | c2. | ] ]\n#part(<flute>)[ c2. | d2. ]");
         assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
         assert_eq!(s.measures[1].bar_end, BarType::RepeatEnd);
-        let (s, _) = build_src("part <flute> { c1 | d1 }");
+        let (s, _) = build_src("#part(<flute>)[ c1 | d1 ]");
         assert_eq!(s.measures[1].bar_end, BarType::Final);
     }
 }

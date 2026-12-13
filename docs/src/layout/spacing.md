@@ -8,13 +8,13 @@ half its length, starting from `spacing.quarter` for a quarter note. The
 get the room they need, and spacing is kept in step across all staves.
 
 ```rastrum
-style { spacing.factor: 1.4 }
-part <flute> { c4 d8 e f16 g a b c2 }
+#style[ spacing.factor: 1.4 ]
+#part(<flute>)[ c4 d8 e f16 g a b c2 ]
 ```
 
 ```rastrum
-style { spacing { factor: 0.8; ratio: 1.25 } }
-part <flute> { c4 d8 e f16 g a b c2 }
+#style[ spacing { factor: 0.8; ratio: 1.25 } ]
+#part(<flute>)[ c4 d8 e f16 g a b c2 ]
 ```
 
 ## Line breaking

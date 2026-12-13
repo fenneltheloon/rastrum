@@ -70,13 +70,13 @@ pub struct Output {
     pub parts: Vec<String>,
     /// Labels of every part in the project (`violin1`), engraved or not.
     pub labels: Vec<String>,
-    /// Labels of the parts that get a part score (see `parts(only: …)`).
+    /// Labels of the parts that get a part score (see `#parts(only: …)`).
     pub part_scores: Vec<String>,
     pub page: PageOut,
     /// The effective style (defaults + score + host overrides).
     pub style: crate::style::Style,
     /// In a work with movements, one entry per engraved movement, in order.
-    /// Empty for a work written without `movement` blocks.
+    /// Empty for a work written without `#movement` blocks.
     pub movements: Vec<MovementOut>,
     pub diagnostics: Vec<Diagnostic>,
 }
@@ -100,7 +100,7 @@ pub struct MovementOut {
     pub start: String,
     /// In a part score: the player does not play in this movement.
     pub tacet: bool,
-    /// Text printed instead of music for a tacet movement (`tacet`).
+    /// Text printed instead of music for a tacet movement (`#tacet`).
     pub tacet_text: String,
     /// A line naming the players who are tacet (`movements.tacet-list`).
     pub tacet_list: Option<String>,

@@ -1,7 +1,7 @@
 //! Engraving style: every layout, notation and engraving setting in one tree.
 //!
 //! Settings come from (lowest to highest priority) the built-in defaults, the
-//! score's `style { … }` blocks, and the host's overrides (Typst `style:`
+//! score's `#style[ … ]` blocks, and the host's overrides (Typst `style:`
 //! argument, `rastrum --set key=value`). Keys are dotted and kebab-case:
 //! `beams.thickness`, `bar-numbers.show`, `page.size`.
 //!
@@ -329,7 +329,7 @@ style_group!(CueStyle, "cues", "Cues", "Cue notes in part scores (`#cue(part: ob
     clef_position: String = s("before"); "Where the clef change goes when a cue starts at a barline: `before` the barline, as is usual, or `after` it, to show that the clef belongs to the cue."
 });
 
-style_group!(MovementStyle, "movements", "Movements", "Works in several movements (`movement <adagio> \"Adagio\" { … }`): headings, where movements start, which staves the first system shows, and tacet movements in part scores." {
+style_group!(MovementStyle, "movements", "Movements", "Works in several movements (`#movement(<adagio>, title: \"Adagio\")[ … ]`): headings, where movements start, which staves the first system shows, and tacet movements in part scores." {
     numbers: String = s("roman"); "Number in the heading: `roman` (I. Allegro), `arabic` (1. Allegro) or `none` (Allegro)."
     start: String = s("auto"); "Where a movement starts: `auto` (a new page in the full score, a new system under the heading in part scores), `system`, `page` or `odd-page`. `#attacca` keeps the next movement on the same page."
     heading_align: String = s("left"); "Heading alignment: `left` or `center`."

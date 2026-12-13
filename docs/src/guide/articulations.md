@@ -11,13 +11,13 @@ after the note (after any duration):
 | `^` | `#marcato` | marcato |
 
 ```rastrum
-part <violin> { c4* d_ e> f^ | g8*> a* b_ c* d2^ }
+#part(<violin>)[ c4* d_ e> f^ | g8*> a* b_ c* d2^ ]
 ```
 
 Other marks are commands:
 
 ```rastrum
-part <violin> { c4 #staccatissimo d #fermata e #trill f #turn | g #mordent a #prall b #upbow c #downbow | d #harmonic e #open f #stopped g #snap | a2 #breath b #caesura }
+#part(<violin>)[ c4 #staccatissimo d #fermata e #trill f #turn | g #mordent a #prall b #upbow c #downbow | d #harmonic e #open f #stopped g #snap | a2 #breath b #caesura ]
 ```
 
 A trill goes to the next note of the scale. To trill to another note, give the
@@ -25,7 +25,7 @@ upper note's accidental, which is printed above the sign:
 
 ```rastrum
 #key(f, major)
-part <violin> { c4 #trill(upper: sharp) d g4 #trill(upper: flat) a }
+#part(<violin>)[ c4 #trill(upper: sharp) d g4 #trill(upper: flat) a ]
 ```
 
 See [Trills](../layout/accidentals.md#trills) for the style setting that also
@@ -36,8 +36,8 @@ and bowings go above the staff. Placement distances and glyph size are set by
 the `articulations` style group:
 
 ```rastrum
-style { articulations.scale: 1.5 }
-part <violin> { c4* d> e^ f #fermata }
+#style[ articulations.scale: 1.5 ]
+#part(<violin>)[ c4* d> e^ f #fermata ]
 ```
 
 See the [command reference](../reference/commands.md#articulations) for the full list.

@@ -5,10 +5,10 @@ The `page` style group sets paper, orientation, margins and the staff size.
 ## Paper
 
 ```text
-style { page.size: a4 }            // the default
-style { page.size: us-letter }     // a named size
-style { page.size: "9in x 12in" }  // custom: width x height
-style { page.size: auto }          // fit the page to the music
+#style[ page.size: a4 ]            // the default
+#style[ page.size: us-letter ]     // a named size
+#style[ page.size: "9in x 12in" ]  // custom: width x height
+#style[ page.size: auto ]          // fit the page to the music
 ```
 
 `page.size` accepts the ISO A and B series, the US sizes and presentation

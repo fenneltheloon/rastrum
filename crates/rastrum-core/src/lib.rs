@@ -4,9 +4,9 @@
 //! (spacing, line breaking, drawing) → [`Output`] (one SVG per system plus text
 //! overlays that the host, usually Typst, places using its own fonts).
 //!
-//! Projects can span several files (`include "path"`); pass a loader to
+//! Projects can span several files (`#include "path"`); pass a loader to
 //! [`engrave_project`]. All engraving settings live in [`style::Style`], which
-//! the score's `style { … }` blocks and [`Options::style`] override.
+//! the score's `#style[ … ]` blocks and [`Options::style`] override.
 
 mod accidentals;
 pub mod ast;
@@ -100,11 +100,11 @@ pub struct Options {
     /// smaller full score.
     pub parts: Option<Vec<String>>,
     /// Engrave the part score of the part with this label: the score's
-    /// `parts { … }` settings apply, and its cues are drawn.
+    /// `#parts[ … ]` settings apply, and its cues are drawn.
     pub part: Option<String>,
     /// Embed text as `<text>` elements in the SVG (for standalone SVG use).
     pub embed_text: bool,
-    /// Style overrides, applied over the score's own `style { … }` blocks.
+    /// Style overrides, applied over the score's own `#style[ … ]` blocks.
     /// Nested (`{"beams": {"thickness": 0.6}}`) or dotted (`{"beams.thickness": 0.6}`).
     pub style: serde_json::Value,
     /// In a work with movements, engrave only these, by handle (`adagio`) or
@@ -192,7 +192,7 @@ pub fn part_score_labels(src: &str, loader: Loader) -> Result<Vec<String>, Vec<D
 }
 
 /// Labels of the parts that get a part score: every part, unless
-/// `parts(only: …)` blocks name some.
+/// `#parts(only: …)` blocks name some.
 pub fn part_scores(doc: &ast::Document) -> Vec<String> {
     let mut only: Option<Vec<String>> = None;
     for b in &doc.outputs {
@@ -222,7 +222,7 @@ pub fn part_scores(doc: &ast::Document) -> Vec<String> {
 }
 
 /// Titles of the movements of a work, in order (empty for a work without
-/// `movement` blocks), without engraving.
+/// `#movement` blocks), without engraving.
 pub fn movement_titles(src: &str, loader: Loader) -> Result<Vec<Option<String>>, Vec<Diagnostic>> {
     let (doc, diags, _) = parser::parse_project(src, loader);
     if diags.iter().any(|d| d.is_error()) {
@@ -231,7 +231,7 @@ pub fn movement_titles(src: &str, loader: Loader) -> Result<Vec<Option<String>>,
     Ok(work::titles(&doc))
 }
 
-/// Every part label used by `parts(…)` blocks must name a part.
+/// Every part label used by `#parts(…)` blocks must name a part.
 pub(crate) fn check_outputs(doc: &ast::Document, sources: &Sources, diags: &mut Vec<Diagnostic>) {
     if !doc.movements.is_empty() {
         let handles: Vec<String> = work::roster(doc).into_iter().map(|p| p.handle).collect();
@@ -242,7 +242,7 @@ pub(crate) fn check_outputs(doc: &ast::Document, sources: &Sources, diags: &mut 
     check_output_blocks(doc.outputs.iter(), &handles, sources, diags);
 }
 
-/// Every part label in these `parts(…)` blocks must be one of `handles`.
+/// Every part label in these `#parts(…)` blocks must be one of `handles`.
 pub(crate) fn check_output_blocks<'a>(outputs: impl Iterator<Item = &'a ast::OutputBlock>, handles: &[String], sources: &Sources, diags: &mut Vec<Diagnostic>) {
     for b in outputs {
         let list: Vec<(String, ast::Span)> = match &b.target {
@@ -406,7 +406,7 @@ pub fn missing_includes(src: &str, files: &std::collections::HashMap<String, Str
 }
 
 /// Where an included file belongs in a project: the movement and part it is
-/// inside, if any. A file that holds a whole `movement { … }` block belongs to
+/// inside, if any. A file that holds a whole `#movement[ … ]` block belongs to
 /// that movement. `None` if the main file does not include it.
 pub fn file_owner(src: &str, loader: Loader, file: &str) -> Option<ast::FileOwner> {
     let (doc, _, sources) = parser::parse_project(src, loader);

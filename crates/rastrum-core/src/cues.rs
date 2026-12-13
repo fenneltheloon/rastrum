@@ -456,10 +456,10 @@ mod tests {
     }
 
     const BAND: &str = "#time(4/4)
-part <oboe> { c4 d e f | g1 }
-part <horn> { R | #cue(part: oboe)[R] }
-part <cello> { c1 | d }
-part <clarinet> { #cue(part: cello)[R] | c1 }";
+#part(<oboe>)[ c4 d e f | g1 ]
+#part(<horn>)[ R | #cue(part: oboe)[R] ]
+#part(<cello>)[ c1 | d ]
+#part(<clarinet>)[ #cue(part: cello)[R] | c1 ]";
 
     #[test]
     fn cues_show_in_part_scores_only() {
@@ -476,7 +476,7 @@ part <clarinet> { #cue(part: cello)[R] | c1 }";
         assert_eq!(first.cue_label.as_ref().unwrap().0, "Ob.");
         assert!(first.cue.is_some());
         // Also in the score, when asked.
-        let (full, _) = build(&format!("style {{ cues.in-score: on }}\n{BAND}"), None);
+        let (full, _) = build(&format!("#style[ cues.in-score: on ]\n{BAND}"), None);
         assert!(full.staves.iter().any(|s| s.voices.iter().any(|v| v.cue)));
     }
 
@@ -497,7 +497,7 @@ part <clarinet> { #cue(part: cello)[R] | c1 }";
 
     #[test]
     fn cue_settings_filter() {
-        let src = "part <oboe> { c4 #p( d#> e f) }\npart <flute> { #cue(part: oboe, slurs: false, dynamics: off)[R] }";
+        let src = "#part(<oboe>)[ c4 #p( d#> e f) ]\n#part(<flute>)[ #cue(part: oboe, slurs: false, dynamics: off)[R] ]";
         let (s, d) = build(src, Some("flute"));
         assert!(errors(&d).is_empty(), "{d:?}");
         let v = s.staves[0].voices.iter().find(|v| v.cue).unwrap();
@@ -524,8 +524,8 @@ part <clarinet> { #cue(part: cello)[R] | c1 }";
     #[test]
     fn cue_notation_defaults() {
         use Articulation::*;
-        let src = "part <violin1> { g4 #trill #fermata #upbow #harmonic #text[pizz.] b* #text[dolce] d' #> f }
-part <flute> { #cue(part: violin1)[R] }";
+        let src = "#part(<violin1>)[ g4 #trill #fermata #upbow #harmonic #text[pizz.] b* #text[dolce] d' #> f ]
+#part(<flute>)[ #cue(part: violin1)[R] ]";
         let (s, d) = build(src, Some("flute"));
         assert!(errors(&d).is_empty(), "{d:?}");
         let v = cue_voice(&s);
@@ -542,24 +542,24 @@ part <flute> { #cue(part: violin1)[R] }";
         assert!(n[0].texts.is_empty());
         assert_eq!(n[1].texts[0].0, "dolce");
         // Lyrics are in by default.
-        let (s, _) = build("part <soprano> { c4 d e f lyrics { Glo- ri- a, oh } }\npart <flute> { #cue(part: soprano)[R] }", Some("flute"));
+        let (s, _) = build("#part(<soprano>)[ c4 d e f #lyrics[ Glo- ri- a, oh ] ]\n#part(<flute>)[ #cue(part: soprano)[R] ]", Some("flute"));
         assert!(cue_voice(&s).events.iter().any(|e| !e.lyrics.is_empty()));
     }
 
     #[test]
     fn cue_direction_and_label() {
         // A low cue over a resting part points its stems down, label below.
-        let (s, d) = build("part <cello> { c,4 d e f }\npart <violin> { #cue(part: cello)[R] }", Some("violin"));
+        let (s, d) = build("#part(<cello>)[ c,4 d e f ]\n#part(<violin>)[ #cue(part: cello)[R] ]", Some("violin"));
         assert!(errors(&d).is_empty(), "{d:?}");
         let v = cue_voice(&s);
         assert!(v.events.iter().filter(|e| e.kind == EvKind::Note).all(|e| e.stem == Some(Dir::Down)));
         let first = v.events.iter().find(|e| e.kind == EvKind::Note).unwrap();
         assert_eq!(first.cue_label, Some(("Vc.".to_string(), false)));
         // `label-placement: above` keeps it above.
-        let (s, _) = build("part <cello> { c,4 d e f }\npart <violin> { #cue(part: cello, label-placement: above)[R] }", Some("violin"));
+        let (s, _) = build("#part(<cello>)[ c,4 d e f ]\n#part(<violin>)[ #cue(part: cello, label-placement: above)[R] ]", Some("violin"));
         assert!(cue_voice(&s).events[0].cue_label.as_ref().unwrap().1);
         // A high cue goes up.
-        let (s, _) = build("part <oboe> { c''4 d e f }\npart <violin> { #cue(part: oboe)[R] }", Some("violin"));
+        let (s, _) = build("#part(<oboe>)[ c''4 d e f ]\n#part(<violin>)[ #cue(part: oboe)[R] ]", Some("violin"));
         assert!(cue_voice(&s).events.iter().filter(|e| e.kind == EvKind::Note).all(|e| e.stem == Some(Dir::Up)));
     }
 
@@ -571,8 +571,8 @@ part <flute> { #cue(part: violin1)[R] }";
 
     #[test]
     fn cue_label_pitch_and_octave() {
-        let src = "part <clarinet-eb> { c''1 }\npart <horn> { c''1 }\npart <piccolo> { c'''1 }\npart <contrabassoon> { c1 }
-part <oboe> { #cue(part: XX)[R] }";
+        let src = "#part(<clarinet-eb>)[ c''1 ]\n#part(<horn>)[ c''1 ]\n#part(<piccolo>)[ c'''1 ]\n#part(<contrabassoon>)[ c1 ]
+#part(<oboe>)[ #cue(part: XX)[R] ]";
         // Pitch left out by default, and added back on request.
         assert_eq!(label_of(&src.replace("XX", "clarinet-eb"), "oboe").as_deref(), Some("Cl."));
         assert_eq!(label_of(&src.replace("XX", "clarinet-eb, label-pitch: on"), "oboe").as_deref(), Some("E♭ Cl."));
@@ -589,7 +589,7 @@ part <oboe> { #cue(part: XX)[R] }";
 
     #[test]
     fn cue_end_label_and_clef_position() {
-        let src = "part <cello> { c,1 | d }\npart <flute> { #cue(part: cello)[R] | c''1 }";
+        let src = "#part(<cello>)[ c,1 | d ]\n#part(<flute>)[ #cue(part: cello)[R] | c''1 ]";
         let (s, _) = build(src, Some("flute"));
         assert!(s.staves[0].voices[0].events.iter().all(|e| e.labels.is_empty()));
         assert!(s.staves[0].clefs_after.is_empty());
@@ -597,7 +597,7 @@ part <oboe> { #cue(part: XX)[R] }";
         assert!(errors(&d).is_empty(), "{d:?}");
         let host = &s.staves[0].voices[0];
         assert_eq!(host.events.iter().find(|e| e.kind == EvKind::Note).unwrap().labels, vec!["Play".to_string()]);
-        let src2 = "part <cello> { c,1 | d | e }\npart <flute> { c''1 | #cue(part: cello, clef-position: after)[R] | c''1 }";
+        let src2 = "#part(<cello>)[ c,1 | d | e ]\n#part(<flute>)[ c''1 | #cue(part: cello, clef-position: after)[R] | c''1 ]";
         let (s, d) = build(src2, Some("flute"));
         assert!(errors(&d).is_empty(), "{d:?}");
         assert_eq!(s.staves[0].clefs_after, vec![Frac::int(1)]);
@@ -607,23 +607,23 @@ part <oboe> { #cue(part: XX)[R] }";
 
     #[test]
     fn cue_mistakes() {
-        let (_, d) = build("part <oboe> { c1 }\npart <horn> { #cue(part: obeo)[R] }", Some("horn"));
+        let (_, d) = build("#part(<oboe>)[ c1 ]\n#part(<horn>)[ #cue(part: obeo)[R] ]", Some("horn"));
         assert!(errors(&d).iter().any(|m| m.contains("did you mean `oboe`")), "{d:?}");
-        let (_, d) = build("part <oboe> { #cue(part: oboe)[R] }", None);
+        let (_, d) = build("#part(<oboe>)[ #cue(part: oboe)[R] ]", None);
         assert!(errors(&d).iter().any(|m| m.contains("cannot cue itself")), "{d:?}");
-        let (doc, d, _) = crate::parser::parse("part <oboe> { c1 }\npart <horn> { #cue(oboe)[R] }");
+        let (doc, d, _) = crate::parser::parse("#part(<oboe>)[ c1 ]\n#part(<horn>)[ #cue(oboe)[R] ]");
         let _ = doc;
         assert!(errors(&d).iter().any(|m| m.contains("named arguments only: write `#cue(part: oboe)`")), "{d:?}");
     }
 
     #[test]
     fn output_blocks_and_only() {
-        let src = "title \"Suite\"
-part <oboe> { c1 #only(in: parts)[#break] d1 }
-part <horn> { c1 | d1 }
-score { subtitle \"Full score\" style { bar-numbers.show: all } }
-parts { style { page.size: a5 } }
-parts(part: horn) { subtitle \"Horn in F\" }";
+        let src = "#title[Suite]
+#part(<oboe>)[ c1 #only(in: parts)[#break] d1 ]
+#part(<horn>)[ c1 | d1 ]
+#score[ #subtitle[Full score] #style[ bar-numbers.show: all ] ]
+#parts[ #style[ page.size: a5 ] ]
+#parts(part: horn)[ #subtitle[Horn in F] ]";
         let (doc, d, sources) = crate::parser::parse(src);
         assert!(errors(&d).is_empty(), "{d:?}");
         let mut diags = vec![];
@@ -643,7 +643,7 @@ parts(part: horn) { subtitle \"Horn in F\" }";
         assert!(oboe.measures.iter().any(|m| m.break_after));
         assert!(!full.measures.iter().any(|m| m.break_after));
         // Unknown labels in output blocks are errors.
-        let (doc, mut d, sources) = crate::parser::parse("part <oboe> { c1 }\nparts(only: (oboe, hron)) { }");
+        let (doc, mut d, sources) = crate::parser::parse("#part(<oboe>)[ c1 ]\n#parts(only: (oboe, hron))[ ]");
         crate::check_outputs(&doc, &sources, &mut d);
         assert!(errors(&d).iter().any(|m| m.contains("`<hron>`")), "{d:?}");
         assert_eq!(crate::part_scores(&doc), vec!["oboe"]);
@@ -651,10 +651,10 @@ parts(part: horn) { subtitle \"Horn in F\" }";
 
     #[test]
     fn duplicate_labels() {
-        let (_, d) = build("part <violin> { c1 }\npart <violin> { c1 }", None);
+        let (_, d) = build("#part(<violin>)[ c1 ]\n#part(<violin>)[ c1 ]", None);
         assert!(errors(&d).iter().any(|m| m.contains("`<violin1>` … `<violin2>`")), "{d:?}");
-        let (_, d, _) = crate::parser::parse("part violin { c1 }");
-        assert!(errors(&d).iter().any(|m| m.contains("`part <violin>`")), "{d:?}");
+        let (_, d, _) = crate::parser::parse("#part(violin)[ c1 ]");
+        assert!(errors(&d).iter().any(|m| m.contains("`<violin>`")), "{d:?}");
     }
 
     fn p(step: u8, alter: i8, octave: i8) -> Pitch {

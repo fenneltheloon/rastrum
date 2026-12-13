@@ -10,22 +10,22 @@ pub struct Span {
 
 #[derive(Clone, Debug, Default)]
 pub struct Document {
-    /// Header fields (`title "…"`, `composer "…"`, …) in order.
+    /// Header fields (`#title[…]`, `#composer[…]`, …) in order.
     pub header: Vec<(String, String)>,
     /// Top-level directives applying to every part (`key`, `time`, `tempo`, …).
     pub globals: Vec<Item>,
-    /// The `global { … }` block: a timeline of spacers and structural commands
+    /// The `#global[ … ]` block: a timeline of spacers and structural commands
     /// (time, key, marks, breaks) that applies to every part.
     pub global_music: Vec<Item>,
-    /// Settings from `style { … }` blocks, as dotted keys (`beams.thickness`).
+    /// Settings from `#style[ … ]` blocks, as dotted keys (`beams.thickness`).
     pub style: Vec<StyleEntry>,
     pub parts: Vec<PartDef>,
-    /// `score { … }`, `parts { … }` and `parts(part: horn) { … }` blocks, in order.
+    /// `#score[ … ]`, `#parts[ … ]` and `#parts(part: horn)[ … ]` blocks, in order.
     pub outputs: Vec<OutputBlock>,
-    /// The player list: `part <label> "Name"` with no body, at the top level of
+    /// The player list: `#part(<label>, name: "Name")` with no body, at the top level of
     /// a work with movements.
     pub players: Vec<PartDef>,
-    /// `movement <handle> "Name" { … }` blocks, in order. Empty for a work of
+    /// `#movement(<handle>, title: "Name")[ … ]` blocks, in order. Empty for a work of
     /// one movement written without them.
     pub movements: Vec<Movement>,
     /// Which movement and part each included file belongs to (for compiling one
@@ -39,12 +39,12 @@ pub struct Document {
 pub struct Movement {
     /// `<adagio>`: how the rest of the project names the movement.
     pub handle: Option<(String, Span)>,
-    /// The full name, printed in the heading (`"Adagio"`, or `title "…"` inside).
+    /// The full name, printed in the heading (`title: "Adagio"`, or `#title[…]` inside).
     pub title: Option<String>,
     /// The movement's own header fields, commands, `global`, style, parts and
     /// output blocks.
     pub doc: Document,
-    /// Players who do not play in this movement: `tacet <viola> <violin2>`.
+    /// Players who do not play in this movement: `#tacet(<viola>, <violin2>)`.
     pub tacet: Vec<(String, Span)>,
     pub span: Span,
 }
@@ -62,11 +62,11 @@ pub struct FileOwner {
 /// Which output a `score`/`parts` block, or an `#only`, applies to.
 #[derive(Clone, Debug, PartialEq)]
 pub enum OutputTarget {
-    /// `score { … }`: the full score.
+    /// `#score[ … ]`: the full score.
     Score,
-    /// `parts { … }` or `parts(only: (oboe, horn)) { … }`: every part score, or those listed.
+    /// `#parts[ … ]` or `#parts(only: (oboe, horn))[ … ]`: every part score, or those listed.
     Parts { only: Option<Vec<(String, Span)>> },
-    /// `parts(part: horn) { … }`: one part score.
+    /// `#parts(part: horn)[ … ]`: one part score.
     Part(String, Span),
 }
 

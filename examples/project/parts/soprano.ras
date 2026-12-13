@@ -1,5 +1,5 @@
-part <soprano> {
+#part(<soprano>)[
   d,4 #mp g a | b2 a4 | g4( a) b | a2. |
   b4 c d | e2 d4 | c4( b) a | g2. |.
-  lyrics include "../lyrics/verse1.txt"
-}
+  #lyrics[#include "../lyrics/verse1.txt"]
+]

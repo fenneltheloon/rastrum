@@ -6,7 +6,7 @@
 //!   commas: `hide-source`, `no-render`, `fail` (the example is meant to
 //!   produce errors; they are shown instead of music), `width=120mm` (line
 //!   width, default 150mm), `file=path.ras` (the block defines a file that
-//!   later blocks on the page can `include`; it is shown, not engraved),
+//!   later blocks on the page can `#include`; it is shown, not engraved),
 //!   `part=horn` (engrave the part score of the part labelled `horn`, with
 //!   its cues, instead of the full score).
 //! - `{{#rastrum style-reference}}` (optionally followed by a group key),
@@ -355,7 +355,7 @@ mod tests {
 
     #[test]
     fn renders_blocks_and_placeholders() {
-        let md = "# T\n\n```rastrum\npart <flute> { c4 d e f }\n```\n\n{{#rastrum style-reference beams}}\n\n```toml\n```rastrum\n```\n";
+        let md = "# T\n\n```rastrum\n#part(<flute>)[ c4 d e f ]\n```\n\n{{#rastrum style-reference beams}}\n\n```toml\n```rastrum\n```\n";
         let out = process(md).unwrap();
         assert!(out.contains("<div class=\"rastrum-output\"><svg"));
         assert!(out.contains("`beams.thickness`"));
@@ -370,7 +370,7 @@ mod tests {
 
     #[test]
     fn virtual_files_can_be_included() {
-        let md = "```rastrum,file=horn.ras\nc4 d e f\n```\n\n```rastrum\npart <horn> { include \"horn.ras\" }\n```\n";
+        let md = "```rastrum,file=horn.ras\nc4 d e f\n```\n\n```rastrum\n#part(<horn>)[ #include \"horn.ras\" ]\n```\n";
         let out = process(md).unwrap();
         assert!(out.contains("rastrum-file"));
         assert!(out.contains("<svg"));
@@ -378,8 +378,8 @@ mod tests {
 
     #[test]
     fn failing_examples_must_fail() {
-        assert!(process("```rastrum,fail\npart <flute> { c4 #bogus }\n```\n").unwrap().contains("rastrum-diagnostics"));
-        assert!(process("```rastrum\npart <flute> { c4 #bogus }\n```\n").is_err());
+        assert!(process("```rastrum,fail\n#part(<flute>)[ c4 #bogus ]\n```\n").unwrap().contains("rastrum-diagnostics"));
+        assert!(process("```rastrum\n#part(<flute>)[ c4 #bogus ]\n```\n").is_err());
     }
 
     #[test]
