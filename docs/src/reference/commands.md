@@ -12,6 +12,12 @@ given neither is written bare, like a symbol in Typst's math mode:
 | `#name[content]` | `#text[dolce]`, `#mark[B]`, `#grace[d16 e]` |
 | `#name(arguments)[content]` | `#mark(enclosure: circle)[Coda]`, `#tuplet(3:2)[c8 d e]` |
 
+Parentheses hold only options; text and music are content and go in brackets.
+`#mark[B]`, `#tempo(4=72)[Andante]` and `#attacca[subito]` are right, and
+`#mark("B")`, `#tempo(text: "Andante")` and `#attacca("subito")` are errors
+that show the bracket form. `#volta(2)` is an ending number, an option; a
+label such as `1.–3.` is content: `#volta[1.–3.]`.
+
 A bare command is a word of its own, separated from notes and other commands by
 whitespace: `c4 fermata`, `f# fermata`, `#mark[A] c1`. (`c4fermata` and
 `#p#<` are errors that show the spaced spelling.) A word that is a note keeps

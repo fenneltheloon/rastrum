@@ -281,7 +281,6 @@ pub const COMMANDS: &[CommandDoc] = &[
         "#tempo(4=72)[Andante] c4 d e f | #tempo(4=60, parens: true)[Meno mosso] g1")
         .params(&[
             opt("metronome", "beat=bpm", "Metronome mark: `4=120`, `4.=60`, `2=80-88`."),
-            named("text", "string", "The text, if not given in brackets."),
             named("beat", "duration", "The beat of the metronome mark, instead of `beat=bpm`."),
             named("bpm", "number | range", "The speed of the metronome mark, instead of `beat=bpm`."),
             named("parens", "bool", "Print the metronome mark in parentheses. Default `false`."),
@@ -289,22 +288,20 @@ pub const COMMANDS: &[CommandDoc] = &[
         .text("text"),
     C::new(&["partial", "pickup", "anacrusis"], "Structure", Anywhere, "Pickup bar of the given length, at the very start.", "#partial(4) g4 | c d e f")
         .params(&[req("length", "duration", "The length of the pickup: `4`, `8`, `4.`.")]),
-    C::new(&["mark", "rehearsal"], "Structure", Here, "Rehearsal mark: automatic (A, B, C…) or with the given label.",
+    C::new(&["mark", "rehearsal"], "Structure", Here, "Rehearsal mark: automatic (A, B, C…), or the label given as content: `#mark[X]`.",
         "#mark c1 | #mark[X] d1 | #mark(enclosure: circle)[Coda] e1")
         .params(&[
-            opt("label", "string", "The label, if not given in brackets. Without one, the next automatic label is used."),
             named("enclosure", "box | circle | none", "Overrides the `marks.rehearsal-enclosure` style for this mark."),
         ])
         .text("label"),
     C::new(&["segno"], "Structure", Here, "Segno sign.", "#segno c1"),
     C::new(&["coda"], "Structure", Here, "Coda sign.", "#coda c1"),
     C::new(&["volta", "ending"], "Structure", Here, "Volta bracket (first/second ending) starting at this bar.", "|: c1 | #volta(1) d1 :| #volta(2) e1 |.")
-        .params(&[opt("number", "number | string", "The ending number (`1` prints \"1.\"), or a label such as `\"1.–3.\"`.")])
+        .params(&[opt("number", "number", "The ending number: `1` prints \"1.\". Give any other label as content: `#volta[1.–3.]`.")])
         .text("label"),
     C::new(&["attacca"], "Structure", Here,
-        "Go straight on to the next movement: prints *attacca* after the movement's last bar and keeps the next movement on the same page. Write it in any one part.",
+        "Go straight on to the next movement: prints *attacca* (or the text given as content, `#attacca[attacca subito]`) after the movement's last bar and keeps the next movement on the same page. Write it in any one part.",
         "c1 |. #attacca")
-        .params(&[opt("text", "string", "The text, if not `attacca` (or give it in brackets: `#attacca[attacca subito]`).")])
         .text("text"),
     C::new(&["break", "linebreak"], "Structure", Here, "Force a system break at the next barline.", "c1 | #break d1"),
     C::new(&["ottava"], "Structure", Here,
@@ -617,7 +614,7 @@ mod tests {
 
     #[test]
     fn signatures() {
-        assert_eq!(lookup("mark").unwrap().0.signature(), "#mark(label?, enclosure: box | circle | none)[label]");
+        assert_eq!(lookup("mark").unwrap().0.signature(), "#mark(enclosure: box | circle | none)[label]");
         assert_eq!(lookup("fermata").unwrap().0.signature(), "#fermata");
         assert_eq!(lookup("decresc").unwrap().1, "dim");
         assert_eq!(lookup("<").unwrap().0.signature(), "#cresc(id?)");

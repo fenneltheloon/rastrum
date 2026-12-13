@@ -2428,6 +2428,10 @@ impl<'l> Parser<'l> {
         if entry.takes_args() && self.peek() == Some('(') {
             self.bump();
             self.arg_list(&mut call.args);
+        } else if entry.body == commands::Body::Text && self.rest().starts_with("(\"") {
+            // `#attacca("subito")`: text in parentheses, where only options go.
+            self.bump();
+            self.arg_list(&mut call.args);
         }
         if entry.body != commands::Body::None && self.peek() == Some('[') {
             let open = self.pos;
@@ -2604,6 +2608,21 @@ impl<'l> Parser<'l> {
     }
 
     /// Text from the content block, or else from the first positional argument.
+    /// The text of a command whose text is content: `#mark[B]`. Parentheses
+    /// hold only options, so text there (`#mark("B")`, `label: "B"`) is an
+    /// error that shows the bracket form; the text is still used.
+    fn content_text(&mut self, call: &Call, written: &str, param: &str) -> Option<String> {
+        let arg = call.get(0, param).cloned();
+        if let Some(a) = &arg {
+            let t = a.text.trim_matches('"').to_string();
+            self.arg_error(a, format!("parentheses hold only options: write the text as content, `#{written}[{t}]`"));
+        }
+        match &call.body {
+            Some(Content::Text(t)) => Some(t.clone()),
+            _ => arg.map(|a| a.text),
+        }
+    }
+
     fn text_of(call: &Call, param: &str) -> Option<String> {
         match &call.body {
             Some(Content::Text(t)) => Some(t.clone()),
@@ -2756,6 +2775,10 @@ impl<'l> Parser<'l> {
                 let mut tp = TempoSpec { text: None, beat: None, bpm: None, paren: false };
                 for a in call.args.clone() {
                     match a.name.as_deref() {
+                        None if a.quoted => {
+                            self.arg_error(&a, format!("parentheses hold only options: write the text as content, `#{written}[{}]`", a.text));
+                            tp.text = Some(a.text);
+                        }
                         None | Some("metronome") => match self.sub(&a, |p| p.metronome()) {
                             Some((beat, bpm)) => {
                                 tp.beat = Some(beat);
@@ -2763,7 +2786,11 @@ impl<'l> Parser<'l> {
                             }
                             None => self.arg_error(&a, "expected a metronome mark like `4=120`, `4.=60` or `2=80-88`"),
                         },
-                        Some("text") => tp.text = Some(a.text),
+                        Some("text") => {
+                            let t = a.text.trim_matches('"').to_string();
+                            self.arg_error(&a, format!("parentheses hold only options: write the text as content, `#{written}[{t}]`"));
+                            tp.text = Some(a.text);
+                        }
                         Some("beat") => match self.sub(&a, |p| p.duration()) {
                             Some(d) => tp.beat = Some(d),
                             None => self.arg_error(&a, "expected a note value like `4` or `4.`"),
@@ -2833,13 +2860,19 @@ impl<'l> Parser<'l> {
                     }
                     None => None,
                 };
-                Command::Rehearsal { label: Self::text_of(&call, "label").filter(|t| !t.is_empty()), enclosure }
+                let label = self.content_text(&call, written, "label").filter(|t| !t.is_empty());
+                Command::Rehearsal { label, enclosure }
             }
             "volta" => {
                 let label = match (&call.body, call.get(0, "number")) {
                     (Some(Content::Text(t)), _) => t.clone(),
                     (_, Some(a)) if !a.quoted && a.text.chars().all(|c| c.is_ascii_digit()) => format!("{}.", a.text),
-                    (_, Some(a)) => a.text.clone(),
+                    (_, Some(a)) => {
+                            let a = a.clone();
+                            let t = a.text.trim_matches('"').to_string();
+                            self.arg_error(&a, format!("the ending number is a whole number, `#{written}(2)`; write a label as content, `#{written}[{t}]`"));
+                            a.text
+                        }
                     _ => {
                         self.error(start, "expected an ending number or label: `#volta(1)` or `#volta[1.–3.]`");
                         return None;
@@ -3042,7 +3075,7 @@ impl<'l> Parser<'l> {
                 return Some(Item::Cue { cue, items, span: self.sp(start) });
             }
             "nobeam" => Command::NoBeam,
-            "attacca" => Command::Attacca(Self::text_of(&call, "text").filter(|t| !t.is_empty())),
+            "attacca" => Command::Attacca(self.content_text(&call, written, "text").filter(|t| !t.is_empty())),
             "segno" => Command::Segno,
             "coda" => Command::Coda,
             "ped" => Command::Pedal,
@@ -3418,6 +3451,26 @@ mod tests {
             let (_, diags, _) = parse(src);
             let errors: Vec<_> = diags.iter().filter(|d| d.is_error()).map(|d| d.message.clone()).collect();
             assert!(errors.len() == 1 && errors[0].contains(hint), "{src}: {errors:?}");
+        }
+    }
+
+    #[test]
+    fn text_is_content_not_an_option() {
+        // Parentheses hold only options; text goes in brackets.
+        for (src, want) in [
+            ("#part(<violin>)[ #mark(\"B\") c1 ]", "`#mark[B]`"),
+            ("#part(<violin>)[ #mark(label: \"B\") c1 ]", "`#mark[B]`"),
+            ("#part(<violin>)[ #tempo(text: \"Allegro\") c1 ]", "`#tempo[Allegro]`"),
+            ("#part(<violin>)[ #tempo(\"Allegro\") c1 ]", "`#tempo[Allegro]`"),
+            ("#part(<violin>)[ c1 |. #attacca(\"subito\") ]", "`#attacca[subito]`"),
+            ("#part(<violin>)[ #volta(\"1.–3.\") c1 ]", "`#volta[1.–3.]`"),
+        ] {
+            let (_, diags, _) = parse(src);
+            assert!(diags.iter().any(|d| d.is_error() && d.message.contains(want)), "{src}: {diags:?}");
+        }
+        for src in ["#part(<violin>)[ #mark(enclosure: circle)[B] #tempo(4=60)[Largo] #volta(2) c1 |. #attacca[subito] ]"] {
+            let (_, diags, _) = parse(src);
+            assert!(diags.iter().all(|d| !d.is_error()), "{src}: {diags:?}");
         }
     }
 
