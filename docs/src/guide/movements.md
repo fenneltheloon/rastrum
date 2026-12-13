@@ -5,7 +5,7 @@ suite, is one project with one title. Each movement goes in a
 `movement { … }` block. `rastrum build` still writes one full score and one part
 score per player, and each part score runs through every movement.
 
-```rastrum
+```rastrum,page
 title "String Quartet No. 1"
 composer "A. Composer"
 
@@ -157,7 +157,7 @@ A player with no part in a movement is *tacet* in it.
 [`include parts`](multi-file.md#one-file-per-player), and is an error for a
 player who has music in that movement.
 
-```rastrum,part=viola
+```rastrum,part=viola,page
 part <violin1> "Violin I"
 part <viola> "Viola"
 movement "Allegro" { part <violin1> { c'1 | d1 |. } part <viola> { c1 | b,1 |. } }

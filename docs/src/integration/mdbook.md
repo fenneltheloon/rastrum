@@ -13,18 +13,39 @@ before = ["links"]   # run before mdbook's own {{#include}} handling
 
 [output.html]
 additional-css = ["theme/rastrum.css"]
+additional-js = ["theme/rastrum.js"]   # optional: click a page to enlarge it
 ```
+
+Copy `theme/rastrum.css` and `theme/rastrum.js` from this book's `docs/theme/`.
 
 ## Engraved examples
 
 Every ```` ```rastrum ```` code block is shown as source, with the engraved
-music below it as inline SVG. Options follow the language name, separated by commas:
+music below it as inline SVG. The music goes through the same Typst
+typesetting as `rastrum compile`, so what you see is the real output: the
+score's fonts (drawn as outlines, so the reader needs none of them installed),
+its title block, and its page layout.
+
+An example is shown in one of two ways:
+
+- **As a snippet**: the music on a page fitted around it, exactly as
+  `rastrum compile --paper auto` writes it. Most examples are shown this way.
+- **On its pages**: whole sheets of the score's paper (A4 unless the example
+  says otherwise), as plain `rastrum compile` writes them, with margins,
+  footer and page breaks, and a caption naming the paper. An example that sets
+  `page.size`, `page.orientation`, `page.width`, `page.height`, a margin,
+  `page.page-numbers` or a `copyright` line is shown this way automatically.
+
+Options follow the language name, separated by commas:
 
 | Option | Effect |
 |---|---|
 | `hide-source` | show only the music |
 | `no-render` | show only the source |
-| `width=120mm` | maximum line width (default 150mm; systems are as wide as their content) |
+| `page` | show the example on its pages |
+| `snippet` | show the example as a snippet, even if it sets the paper |
+| `width=120mm` | a snippet's maximum line width (default 150mm; systems are as wide as their content) |
+| `part=horn` | engrave the part score of the part labelled `horn`, with its cues |
 | `fail` | the example must produce errors; they are shown instead of music |
 | `file=path` | the block defines a file that later blocks on the page can `include`. It is shown, not engraved |
 

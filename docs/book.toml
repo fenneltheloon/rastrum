@@ -16,4 +16,5 @@ before = ["links"]
 
 [output.html]
 additional-css = ["theme/rastrum.css"]
+additional-js = ["theme/rastrum.js"]
 no-section-label = false
