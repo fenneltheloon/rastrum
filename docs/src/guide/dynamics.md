@@ -93,6 +93,13 @@ it inside the `#staff[ … ]` it belongs to:
 ]
 ```
 
+A dynamics line can also be one of the voices of `#voices`, in a block of its
+own. It is still a dynamics line, so it doesn't count as a voice for stems:
+
+```rastrum
+#part(<violin>)[ #voices[ c1 | d1 ][ #dynamics(place: above)[ s2 s2-< | s1-f ] ] | e1 |. ]
+```
+
 `place` chooses the side of the staff: `above`, `below`, or `auto` (the
 default), which puts the marks where the staff's dynamics go:
 

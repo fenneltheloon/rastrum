@@ -988,12 +988,23 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     self.lines.push((Lane::Dynamics { at: self.time, place: *place, span: *span }, items.clone()));
                 }
                 Item::Voices { voices, span } => {
-                    // The first voice goes on in this one; the others start here.
+                    // A block that is only `#dynamics[ … ]` lines is a dynamics
+                    // voice; of the others, the first goes on in this voice and
+                    // the rest start here.
                     let (at, prev) = (self.time, self.prev);
-                    for v in voices.iter().skip(1) {
-                        self.lines.push((Lane::Voice { at, prev, span: *span }, v.clone()));
+                    let only_lines = |v: &Vec<Item>| !v.is_empty() && v.iter().all(|i| matches!(i, Item::DynamicsLine { .. }));
+                    let (lines, music): (Vec<&Vec<Item>>, Vec<&Vec<Item>>) = voices.iter().partition(|v| only_lines(v));
+                    for v in lines {
+                        for item in v {
+                            if let Item::DynamicsLine { place, items, span } = item {
+                                self.lines.push((Lane::Dynamics { at, place: *place, span: *span }, items.clone()));
+                            }
+                        }
                     }
-                    if let Some(first) = voices.first() {
+                    for v in music.iter().skip(1) {
+                        self.lines.push((Lane::Voice { at, prev, span: *span }, (*v).clone()));
+                    }
+                    if let Some(first) = music.first() {
                         self.run(first);
                     }
                 }

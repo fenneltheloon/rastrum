@@ -3509,6 +3509,10 @@ mod tests {
         let (doc, diags, _) = parse("#part(<piano>)[ #staff[\n  #voices[\n    e2 f\n  ][\n    c2 d\n  ][ g,1 ]\n] ]");
         assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
         assert!(matches!(&doc.parts[0].staves[0].voices[0][0], Item::Voices { voices, .. } if voices.len() == 3));
+        // A block may be a dynamics line.
+        let (doc, diags, _) = parse("#part(<violin>)[ #voices[ c1 | d1 ][ #dynamics(place: above)[ s2 s2-< | s1-f ] ] | e1 ]");
+        assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
+        assert!(matches!(&doc.parts[0].staves[0].voices[0][0], Item::Voices { voices, .. } if matches!(voices[1][0], Item::DynamicsLine { place: Some(true), .. })));
         for (src, want) in [
             ("#part(<violin>)[ #voice[ e1 ] #voice[ c1 ] ]", "`#voices[ e2 f ][ c2 d ]`"),
             ("#part(<violin>)[ #voices c1 ]", "expected the voices in brackets"),

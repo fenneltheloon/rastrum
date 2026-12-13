@@ -328,7 +328,7 @@ pub const COMMANDS: &[CommandDoc] = &[
         "#time(8/8) #beamgroups(3+3+2) c8 d e f g a b c")
         .params(&[req("groups", "a+b+… | default", "For example `3+3+2` in 8/8; `default` restores the meter's grouping.")]),
     C::new(&["voices"], "Voices and beams", Here,
-        "Independent lines sharing a staff, one bracketed block each, the blocks touching. It starts where it is written: the first voice carries on the music around it, the others last as long as their blocks. Where both voices have notes the first takes stems up, the second stems down. Music without `#voices` is one voice.",
+        "Independent lines sharing a staff, one bracketed block each, the blocks touching. It starts where it is written: the first voice carries on the music around it, the others last as long as their blocks. Where both voices have notes the first takes stems up, the second stems down. A block may be a `#dynamics[ … ]` line. Music without `#voices` is one voice.",
         "c4 d e f | #voices[ e4 f g a | b1 ][ c4 d e c | d1 ] | c1")
         .music("one block per voice"),
     C::new(&["grace"], "Voices and beams", Here, "Grace notes before the next note (consecutive eighths are beamed).", "c4 #grace[d16 e] f4 g a")
