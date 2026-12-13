@@ -66,7 +66,7 @@ In a Typst document (copy or symlink `typst/rastrum` to your local package direc
 | `[` `]` | manual beam |
 | `|` `||` `|.` `|:` `:|` `:|:` `|!` | barlines; `|` is also a bar check |
 | `"Cmaj7"` | chord symbol attached to the next note (`b`/`#` render as ♭/♯) |
-| `3{ c8 d e }`, `5:4{ … }` | tuplets (`#tuplet(3/2)[ … ]` also works) |
+| `3[ c8 d e ]`, `5:4[ … ]` | tuplets (`#tuplet(3/2)[ … ]` also works) |
 
 Durations carry forward, so `c4 d e f` is four quarter notes.
 Pitches are **relative**: each note goes to the octave closest to the previous note, and `'`/`,` shift from there.

@@ -73,6 +73,6 @@ hairpins are stacked in lanes:
 | `dynamics.hairpin-lane-gap` | distance between stacked hairpins |
 
 ```rastrum
-#style[ dynamics { scale: 1.3; hairpin-opening: 1.6 } ]
+#style[ dynamics: (scale: 1.3, hairpin-opening: 1.6) ]
 #part(<violin>)[ c2 #p #< d | e1 #f ]
 ```

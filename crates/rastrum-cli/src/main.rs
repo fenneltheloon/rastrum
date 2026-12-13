@@ -598,7 +598,7 @@ fn commands_list(args: &Args) -> Result<(), String> {
             continue;
         }
         let names: Vec<String> = c.names.iter().map(|n| format!("#{n}")).collect();
-        println!("{}    [{}; {}]", c.signature(), c.category, c.scope.describe());
+        println!("{}    [{}; {}]", c.signature(), c.category, c.place());
         println!("    {}", c.doc);
         for p in c.params {
             let kind = match p.kind {

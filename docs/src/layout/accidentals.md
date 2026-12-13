@@ -87,7 +87,7 @@ Reminders in the same bar and in the next bar, with the defaults:
 The same music with reminders in parentheses:
 
 ```rastrum
-#style[ cautionary { other-octave: parentheses; next-bar: parentheses; next-bar-other-octave: parentheses } ]
+#style[ cautionary: (other-octave: parentheses, next-bar: parentheses, next-bar-other-octave: parentheses) ]
 #time(2/4)
 #part(<sketch>)[ f#4 f' | g, f | a f' | b2 ]
 ```
@@ -211,7 +211,7 @@ options only take effect with `persist: note`:
   the same letter with a different accidental. Default `false`.
 
 ```rastrum
-#style[ accidentals.duration: modernist; modernist { immediate-repeats: after-change; beamed-repeats: once; cancel-conflicting: true } ]
+#style[ accidentals.duration: modernist; modernist: (immediate-repeats: after-change, beamed-repeats: once, cancel-conflicting: true) ]
 #part(<sketch>)[ bb4 bb a bb | bb8 bb a bb c# c# c# eb | c#4 c bb b ]
 ```
 
@@ -220,7 +220,7 @@ Cautionaries under the modernist rule, all `none` by default:
 `modernist.next-bar-other-octave`.
 
 ```rastrum
-#style[ accidentals.duration: modernist; modernist { same-octave: parentheses; next-bar: show } ]
+#style[ accidentals.duration: modernist; modernist: (same-octave: parentheses, next-bar: show) ]
 #time(2/4)
 #part(<sketch>)[ f#4 f | f# g | a f ]
 ```

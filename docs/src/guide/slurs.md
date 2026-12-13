@@ -58,6 +58,6 @@ clearance from notes and beams, and the gap between tie ends and noteheads.
 See the [reference](../reference/style.md).
 
 ```rastrum
-#style[ slurs { midpoint-thickness: 0.3; height-ratio: 0.2 } ]
+#style[ slurs: (midpoint-thickness: 0.3, height-ratio: 0.2) ]
 #part(<violin>)[ c4( d e f) | g( f e d) ]
 ```

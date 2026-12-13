@@ -951,9 +951,10 @@ impl<'l> Parser<'l> {
                 self.error(start, "expected a setting like `beams.thickness: 0.6`");
                 continue;
             }
-            let full = if prefix.is_empty() { key } else { format!("{prefix}.{key}") };
+            let full = if prefix.is_empty() { key.clone() } else { format!("{prefix}.{key}") };
             self.skip_inline_ws();
             if self.eat('{') {
+                self.error(start, format!("a group of settings is a dictionary, as in Typst: `{key}: (setting: value, …)`"));
                 self.style_block(doc, &full, End::Char('}'));
                 continue;
             }
@@ -962,9 +963,23 @@ impl<'l> Parser<'l> {
                 continue;
             }
             self.skip_inline_ws();
+            if self.at_dictionary() {
+                // `beams: (thickness: 0.6, slope: 1)`: settings of a group.
+                self.bump();
+                self.style_block(doc, &full, End::Char(')'));
+                continue;
+            }
             let value = self.style_value();
             doc.style.push(StyleEntry { key: full, value, span: self.sp(start) });
         }
+    }
+
+    /// True at `(` opening a dictionary, `(key: …`, rather than a list.
+    fn at_dictionary(&self) -> bool {
+        let Some(r) = self.rest().strip_prefix('(') else { return false };
+        let r = r.trim_start();
+        let end = r.find(|c: char| !(is_ident_char(c) || c == '.')).unwrap_or(r.len());
+        end > 0 && !r[..end].starts_with(|c: char| c.is_ascii_digit() || c == '-') && r[end..].trim_start_matches([' ', '\t']).starts_with(':')
     }
 
     fn skip_inline_ws(&mut self) {
@@ -1604,6 +1619,7 @@ impl<'l> Parser<'l> {
             }
             '{' => {
                 self.bump();
+                self.error(start, "braces do not group music; a tuplet is `3[ c8 d e ]`, and blocks are commands such as `#voice[ … ]`");
                 let inner = self.music_seq(End::Char('}'));
                 items.extend(inner);
             }
@@ -1627,15 +1643,20 @@ impl<'l> Parser<'l> {
             }
             '0'..='9' if self.at_tab_note() => self.note(items, start),
             '0'..='9' => {
-                // Tuplet: 3{ … }, 3:2{ … } or 3/2{ … }
+                // Tuplet: 3[ … ], 3:2[ … ] or 3/2[ … ]
                 let num = self.number().unwrap_or(3);
                 let den = if self.eat(':') || self.eat('/') { self.number() } else { None };
                 self.skip_ws();
-                if !self.eat('{') {
-                    self.error(start, "a number in music starts a tuplet: write `3{ c8 d e }` or `5:4{ … }`");
+                let close = if self.eat('[') {
+                    ']'
+                } else if self.eat('{') {
+                    self.error(start, "a tuplet's notes go in square brackets: `3[ c8 d e ]`");
+                    '}'
+                } else {
+                    self.error(start, "a number in music starts a tuplet: write `3[ c8 d e ]` or `5:4[ … ]`");
                     return;
-                }
-                let inner = self.music_seq(End::Char('}'));
+                };
+                let inner = self.music_seq(End::Char(close));
                 let den = den.unwrap_or_else(|| default_tuplet_den(num));
                 items.push(Item::Tuplet { num, den, items: inner, span: self.sp(start) });
             }
@@ -1665,7 +1686,8 @@ impl<'l> Parser<'l> {
                 }
             }
             't' if self.at_keyword("tab") && self.rest()[3..].trim_start().starts_with('{') => {
-                // `tab { 3s5 8 2s4 }`: a group of tab notes (they are allowed anywhere).
+                // The old `tab { 3s5 8 2s4 }`.
+                self.error(start, "a group of tab notes is a command: `#tab[ 3s5 8 2s4 ]`");
                 self.pos += 3;
                 self.skip_ws();
                 self.bump();
@@ -2067,7 +2089,17 @@ impl<'l> Parser<'l> {
             return;
         }
         let canonical = canonical.to_string();
-        let call = self.call(entry);
+        let mut call = self.call(entry);
+        if canonical == "tab" {
+            if let Some(Content::Music(group)) = call.body.take() {
+                // `#tab[3s5 8 2s4]`: a group of tab notes.
+                if !call.args.is_empty() {
+                    self.error(start, "`#tab` takes either settings, `#tab(show: tab)`, or a group of tab notes, `#tab[3s5 2s4]`, not both");
+                }
+                items.extend(group);
+                return;
+            }
+        }
         self.check_args(&name, &call, entry);
         if let Some(item) = self.build_command(&canonical, &name, call, start) {
             items.push(item);
@@ -3038,7 +3070,7 @@ mod tests {
 
     #[test]
     fn style_blocks() {
-        let src = "#style[\n beams.thickness: 0.6\n bar-numbers { show: interval; interval: 4 }\n page.size: 210mm x 297mm\n condense.groups: [[\"Horn 1\", \"Horn 3\"]]\n]\n#part(<flute>)[ c1 ]";
+        let src = "#style[\n beams.thickness: 0.6\n bar-numbers: (show: interval, interval: 4)\n page.size: 210mm x 297mm\n condense.groups: [[\"Horn 1\", \"Horn 3\"]]\n]\n#part(<flute>)[ c1 ]";
         let (doc, diags, _) = parse(src);
         assert!(diags.is_empty(), "{diags:?}");
         let keys: Vec<&str> = doc.style.iter().map(|e| e.key.as_str()).collect();
@@ -3100,9 +3132,32 @@ mod tests {
     #[test]
     fn spaced_commands_parse() {
         // Brackets need no space.
-        let items = notes("#part(<flute>)[ f#4 #p #< g f#!> #! [a8 #p( b)] { #mark c } ]");
+        let items = notes("#part(<flute>)[ f#4 #p #< g f#!> #! [a8 #p( b)] 3[#mark c8 d e] ]");
         let n = items.iter().filter(|i| matches!(i, Item::Note { .. })).count();
-        assert_eq!(n, 6);
+        assert_eq!(n, 5);
+        assert!(matches!(items.last(), Some(Item::Tuplet { items, .. }) if items.len() == 4));
+    }
+
+    #[test]
+    fn tuplets_tab_groups_and_style_dictionaries() {
+        let (doc, diags, _) = parse("#style[ beams: (thickness: 0.6, slope: 1), bar-numbers.show: all ]\n#part(<guitar>)[ 3[ c8 d[ e] ] 5:4[ c16 d e f g ] #tab[ 3s5 2s4 ] ]");
+        assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
+        let keys: Vec<_> = doc.style.iter().map(|e| e.key.as_str()).collect();
+        assert_eq!(keys, ["beams.thickness", "beams.slope", "bar-numbers.show"]);
+        let items = &doc.parts[0].staves[0].voices[0];
+        assert!(matches!(&items[0], Item::Tuplet { num: 3, den: 2, items, .. } if items.len() == 5));
+        assert!(matches!(&items[1], Item::Tuplet { num: 5, den: 4, .. }));
+        assert_eq!(items.len(), 4);
+        for (src, hint) in [
+            ("#part(<flute>)[ 3{ c8 d e } ]", "3[ c8 d e ]"),
+            ("#part(<guitar>)[ tab { 3s5 } ]", "#tab[ 3s5 8 2s4 ]"),
+            ("#style[ beams { thickness: 0.6 } ]", "beams: (setting: value, …)"),
+            ("#part(<flute>)[ { c4 } ]", "braces do not group music"),
+        ] {
+            let (_, diags, _) = parse(src);
+            let errors: Vec<_> = diags.iter().filter(|d| d.is_error()).map(|d| d.message.clone()).collect();
+            assert!(errors.len() == 1 && errors[0].contains(hint), "{src}: {errors:?}");
+        }
     }
 
     #[test]

@@ -14,14 +14,15 @@ generated from the engraver's source, so it is always complete.
 ```rastrum
 #style[
   beams.thickness: 0.6
-  bar-numbers { show: all; enclosure: box }
+  bar-numbers: (show: all, enclosure: box)
   text.font: "Libertinus Serif"
 ]
 #part(<flute>)[ c8 d e f g a b c | c1 ]
 ```
 
-Keys are written `group.setting`. A group can also be opened as a block, with
-settings separated by newlines or `;`. Values are numbers, `true`/`false`,
+Keys are written `group.setting`. A group can also be written as a Typst
+dictionary, `group: (setting: value, …)`. Settings are separated by newlines,
+`,` or `;`. Values are numbers, `true`/`false`,
 quoted strings, bare words (`all`, `a4`), lengths (`12mm`) or lists
 (`[strings, voice]`).
 

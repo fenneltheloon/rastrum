@@ -14,7 +14,7 @@ commands (blocks).
 #time(3/4)                                      score-wide meter
 #tempo(4=120, parens: true)[Allegro]            tempo mark
 #transpose(concert)                             concert-pitch score
-#style[ group.setting: value  group { setting: value; … } ]
+#style[ group.setting: value, group: (setting: value, …) ]
 #let name = [ music ]                           variable
 #include "path"                                  another file
 #global[ s1*4 #key(a, major) #mark ]            score-wide changes over time
@@ -36,20 +36,10 @@ commands (blocks).
 
 ## Structural commands
 
-| Command | Where | Arguments and content |
-|---|---|---|
-| `#title[…]`, `#subtitle[…]`, `#composer[…]`, `#arranger[…]`, `#lyricist[…]`, `#poet[…]`, `#opus[…]`, `#copyright[…]`, `#dedication[…]`, `#instrument[…]`, `#piece[…]`, `#date[…]`, `#source[…]`, `#tagline[…]` | top level, movement, `#score`/`#parts` | the text; `\]` writes a bracket. See [Score header](../guide/header.md) |
-| `#part(label, name:, short:)[music]` | top level, movement | `label`: `<violin1>`; `name`, `short`: quoted strings (may also be given in that order without names); no content: a player-list entry. See [Parts](../guide/parts.md) |
-| `#staff[…]` | part | music, `#voice[…]`, `#lyrics[…]` |
-| `#voice[…]` | part, staff | music |
-| `#lyrics[…]` | part, staff | syllables, or `#include "verse.txt"`. See [Lyrics](../guide/lyrics.md) |
-| `#global[…]` | top level, movement | spacers and structural commands. See [Keys and meters](../guide/keys-and-meters.md) |
-| `#movement(handle, title:)[…]` | top level | both optional; the content holds what a file's top level holds. See [Movements](../guide/movements.md) |
-| `#tacet(label, …)` | movement | the players who do not play |
-| `#let name = [music]` | top level, movement | music to insert with `#name`. See [Variables](../guide/variables.md) |
-| `#include "path"` | anywhere | a file, read where it is written; in a movement, a path with `<label>` reads one file per player. See [Multi-file projects](../guide/multi-file.md) |
-| `#style[…]` | top level, movement, `#score`/`#parts` | `key: value` settings. See [Style](../layout/style.md) |
-| `#score[…]`, `#parts(part:, only:)[…]` | top level, movement | header fields, `#style`, top-level commands. See [Part scores](../layout/parts.md) |
+These come from the same command table as every other command, so this list
+always matches the parser; the [command reference](commands.md) has them too.
+
+{{#rastrum commands Blocks and header}}
 
 ## Music
 
@@ -66,11 +56,11 @@ commands (blocks).
 | `<c e g>4` | chord |
 | `2s4` `2s4 8` `xs5` | tab note: fret 2 on string 4; as an eighth note; a dead note (fretted instruments, see [Tablature](../guide/tablature.md)) |
 | `c4s3` `cs3` | play the note on string 3 |
-| `tab { … }` | a group of tab notes |
+| `#tab[ … ]` | a group of tab notes |
 | `~` | tie |
 | `(` `)` / `(@n` `)@n` | slur / named slur |
 | `[` `]` | manual beam |
-| `3{ … }` `5:4{ … }` | tuplet |
+| `3[ … ]` `5:4[ … ]` | tuplet (long form `#tuplet(5/4)[ … ]`) |
 | `*` `_` `>` `^` | staccato, tenuto, accent, marcato |
 | `#name`, `#name(args)`, `#name[content]`, `#name(args)[content]` | commands, separated from notes and other commands by whitespace (`c4 #p #<`), see [Commands](commands.md) |
 | `#<` `#>` `#!` / `#<@n` `#!@n` | hairpins / named hairpins |

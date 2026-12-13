@@ -68,7 +68,7 @@ duration. (With a space, `c4 s3` is a note followed by a spacer.)
 #part(<guitar>)[ e4 g b4s3 e | e4s2 b g e |. ]
 ```
 
-You can also group tab notes in a `tab { … }` block, if that reads better.
+You can also group tab notes with `#tab[ 3s5 8 2s4 ]`, if that reads better.
 
 ### Hand position
 

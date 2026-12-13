@@ -318,7 +318,7 @@ pub fn commands_reference(category: Option<&str>) -> String {
             s.push_str(&format!(
                 "| {} | {} | {} | {} |\n",
                 command_cell(c),
-                c.scope.describe(),
+                c.place(),
                 description_cell(c),
                 if c.example.is_empty() { String::new() } else { format!("`{}`", esc_cell(c.example)) }
             ));
