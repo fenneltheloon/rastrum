@@ -8,7 +8,13 @@
 //!   width, default 150mm), `file=path.ras` (the block defines a file that
 //!   later blocks on the page can `#include`; it is shown, not engraved),
 //!   `part=horn` (engrave the part score of the part labelled `horn`, with
-//!   its cues, instead of the full score).
+//!   its cues, instead of the full score), `page` (show whole pages on the
+//!   score's paper, as `rastrum compile` writes them) or `snippet` (show the
+//!   music cropped, as `rastrum compile --paper auto`). Without either, an
+//!   example that sets the paper, margins, page numbers or a copyright line
+//!   is shown on its pages and every other example as a snippet. Either way
+//!   the example goes through the same Typst typesetting as the command line,
+//!   so its fonts, title block and layout are the real output.
 //! - `{{#rastrum style-reference}}` (optionally followed by a group key),
 //!   `{{#rastrum commands}}` (optionally a category), `{{#rastrum instruments}}`,
 //!   `{{#rastrum papers}}`, `{{#rastrum cli-help}}` and `{{#rastrum version}}`
@@ -160,6 +166,10 @@ fn html_escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
+/// Settings in an example that only show on a whole page: it is then drawn on
+/// its paper rather than as a snippet.
+const PAGE_SETTINGS: [&str; 7] = ["page.size", "page.orientation", "page.width", "page.height", "page.margin", "page.page-numbers", "copyright"];
+
 fn example(info: &str, body: &str, files: &mut HashMap<String, String>) -> Result<String, String> {
     let mut hide_source = false;
     let mut render = true;
@@ -167,6 +177,7 @@ fn example(info: &str, body: &str, files: &mut HashMap<String, String>) -> Resul
     let mut width = "150mm".to_string();
     let mut file = None;
     let mut part = None;
+    let mut page = None;
     for opt in info.split(',').skip(1).map(str::trim) {
         match opt.split_once('=') {
             Some(("width", w)) => width = w.to_string(),
@@ -175,10 +186,13 @@ fn example(info: &str, body: &str, files: &mut HashMap<String, String>) -> Resul
             None if opt == "hide-source" => hide_source = true,
             None if opt == "no-render" => render = false,
             None if opt == "fail" => expect_fail = true,
+            None if opt == "page" => page = Some(true),
+            None if opt == "snippet" => page = Some(false),
             _ if opt.is_empty() => {}
             _ => return Err(format!("unknown rastrum block option `{opt}`")),
         }
     }
+    let page = page.unwrap_or_else(|| PAGE_SETTINGS.iter().any(|k| body.contains(k)));
     let mut out = String::new();
     if let Some(f) = &file {
         files.insert(f.clone(), body.to_string());
@@ -193,17 +207,18 @@ fn example(info: &str, body: &str, files: &mut HashMap<String, String>) -> Resul
     if !render {
         return Ok(out);
     }
-    let opts = rastrum_core::Options {
-        style: serde_json::json!({ "page.size": "auto", "page.auto-width": width }),
-        part,
-        ..Default::default()
-    };
+    // A snippet is exactly `rastrum compile --paper auto`; a page example is
+    // plain `rastrum compile`, on the score's own paper.
+    let style = if page { serde_json::json!({}) } else { serde_json::json!({ "page.size": "auto", "page.auto-width": width }) };
+    let opts = rastrum_core::Options { style, part, ..Default::default() };
     let loader = |p: &str| files.get(p).cloned().ok_or_else(|| format!("`{p}` is not defined on this page (add a block with `file={p}`)"));
     let result = rastrum_core::engrave_project(body, &loader, &opts);
     match (result, expect_fail) {
         (Ok(o), false) => {
-            let svg = o.to_combined_svg(o.style.page.system_gap + 1.5, 7.0).replace("\n\n", "\n");
-            out.push_str(&format!("\n<div class=\"rastrum-output\">{svg}</div>\n"));
+            let doc = crate::typeset(&o, std::env::temp_dir()).map_err(|e| format!("example failed to typeset:\n{body}\n{e}"))?;
+            out.push('\n');
+            out.push_str(&pages_html(&o, &doc, page));
+            out.push('\n');
             let warnings: Vec<String> = o.diagnostics.iter().map(|d| d.to_string()).collect();
             if !warnings.is_empty() {
                 out.push_str(&format!("\n<pre class=\"rastrum-diagnostics\">{}</pre>\n", html_escape(&warnings.join("\n"))));
@@ -220,6 +235,43 @@ fn example(info: &str, body: &str, files: &mut HashMap<String, String>) -> Resul
         }
     }
     Ok(out)
+}
+
+/// The typeset pages as inline SVG. Typst draws every glyph as an outline, so
+/// the fonts are the score's own whatever the reader has installed. Snippets
+/// are shown as they are; whole pages are drawn as sheets of paper, captioned
+/// with the paper size.
+fn pages_html(o: &rastrum_core::Output, doc: &typst_layout::PagedDocument, page: bool) -> String {
+    let pages = doc.pages();
+    let svg = |p| typst_svg::svg(p, &typst_svg::SvgOptions::default()).replace("\n\n", "\n");
+    if !page {
+        let body: String = pages.iter().map(svg).collect();
+        return format!("<div class=\"rastrum-output\">{body}</div>\n");
+    }
+    let mut s = String::from("<div class=\"rastrum-pages\">");
+    for p in pages {
+        s.push_str(&format!("<figure class=\"rastrum-page\">{}</figure>", svg(p)));
+    }
+    s.push_str("</div>");
+    let size = &o.style.page.size;
+    let (w, h) = (o.page.width_mm, o.page.height_mm);
+    let dims = match (w, h) {
+        (Some(w), Some(h)) => format!("{} × {} mm", fmt_mm(w), fmt_mm(h)),
+        (Some(w), None) => format!("{} mm wide", fmt_mm(w)),
+        _ => "fitted to the music".into(),
+    };
+    let n = pages.len();
+    let named = if size.contains(char::is_whitespace) || size.is_empty() { String::new() } else { format!("<code>{}</code> · ", html_escape(size)) };
+    s.push_str(&format!(
+        "\n<div class=\"rastrum-paper\">{named}{dims} · {n} page{}</div>\n",
+        if n == 1 { "" } else { "s" }
+    ));
+    s
+}
+
+fn fmt_mm(v: f64) -> String {
+    let r = (v * 10.0).round() / 10.0;
+    if r.fract() == 0.0 { format!("{r:.0}") } else { format!("{r:.1}") }
 }
 
 pub fn style_reference(group: Option<&str>) -> String {
@@ -358,6 +410,8 @@ mod tests {
         let md = "# T\n\n```rastrum\n#part(<flute>)[ c4 d e f ]\n```\n\n{{#rastrum style-reference beams}}\n\n```toml\n```rastrum\n```\n";
         let out = process(md).unwrap();
         assert!(out.contains("<div class=\"rastrum-output\"><svg"));
+        let page = process("```rastrum,page\n#title[T]\n#part(<flute>)[ c4 ]\n```\n").unwrap();
+        assert!(page.contains("rastrum-page") && page.contains("<code>a4</code> · 210 × 297 mm · 1 page"), "{page}");
         assert!(out.contains("`beams.thickness`"));
         assert!(out.contains("```toml\n```rastrum\n```"));
     }

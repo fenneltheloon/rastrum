@@ -432,12 +432,19 @@ fn typeset_ras(args: &Args, project: &Project, opts: &Options, out: &Path) -> Re
         }
     };
     project.report(&engraved.diagnostics);
-    let json = serde_json::to_vec(&engraved).map_err(|e| e.to_string())?;
-    let main = "#import \"@local/rastrum:0.1.0\": engraved-document\n#engraved-document(json(\"/__rastrum__.json\"))\n".to_string();
-    let mut w = world::RWorld::new(project.dir(), main, true);
-    w.add_project_file("/__rastrum__.json", json);
-    let doc = w.compile()?;
+    let doc = typeset(&engraved, project.dir())?;
     export(&doc, out, &output_format(args, out), args.ppi)
+}
+
+/// Typeset an engraving as the standalone score document `compile` writes:
+/// its paper and margins, title block, footer and the embedded fonts. The
+/// documentation's examples go through this too, so they match real output.
+pub fn typeset(engraved: &rastrum_core::Output, dir: PathBuf) -> Result<typst_layout::PagedDocument, String> {
+    let json = serde_json::to_vec(engraved).map_err(|e| e.to_string())?;
+    let main = "#import \"@local/rastrum:0.1.0\": engraved-document\n#engraved-document(json(\"/__rastrum__.json\"))\n".to_string();
+    let mut w = world::RWorld::new(dir, main, true);
+    w.add_project_file("/__rastrum__.json", json);
+    w.compile()
 }
 
 fn compile(args: &Args) -> Result<(), String> {

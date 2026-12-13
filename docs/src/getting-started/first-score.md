@@ -2,7 +2,7 @@
 
 Create a file called `hello.ras`:
 
-```rastrum
+```rastrum,page
 #title[Hello]
 #composer[Me]
 #key(g, major)
@@ -11,7 +11,7 @@ Create a file called `hello.ras`:
 #part(<violin>)[ g4 a b c | d2 b | c4 b a g | a1 |. ]
 ```
 
-Compile it:
+Compile it, and you get the page above:
 
 ```sh
 rastrum compile hello.ras          # → hello.pdf on A4 paper

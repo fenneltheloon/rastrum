@@ -75,7 +75,7 @@
 /// - transpose: "written" or "concert".
 /// - parts: only engrave these parts, as a smaller full score (labels, indices or names).
 /// - part: engrave the part score of the part with this label (`"violin1"`):
-///   the score's `parts { … }` settings apply and its cues are drawn.
+///   the score's `#parts[ … ]` settings apply and its cues are drawn.
 /// - movements: in a work with movements, engrave only these, by handle
 ///   (`"adagio"`) or number from 1: `movements: ("adagio", 3)`.
 /// - loader / files: for scores that `include` other files.
@@ -250,11 +250,24 @@
   set text(font: f)
   let get(k) = header.at(k, default: none)
   if header.keys().filter(k => k in ("title", "subtitle", "composer", "lyricist", "poet", "arranger", "opus", "dedication", "instrument")).len() == 0 { return }
-  align(center, {
-    if get("dedication") != none { text(size: size("header-size", 11) * 0.85, style: "italic", get("dedication")); v(0.3em) }
-    if get("title") != none { text(size: size("title-size", 22), weight: "bold", get("title")) }
-    if get("subtitle") != none { v(0.1em); text(size: size("subtitle-size", 14), get("subtitle")) }
-  })
+  // Lines are measured from cap height to baseline, so each gap is the
+  // visible space between two lines, with no paragraph spacing added.
+  let items = ()
+  if get("dedication") != none {
+    items.push(text(size: size("header-size", 11) * 0.85, style: "italic", get("dedication")))
+  }
+  if get("title") != none {
+    if items.len() > 0 { items.push(size("title-size", 22) * 0.55) }
+    items.push(text(size: size("title-size", 22), weight: "bold", get("title")))
+  }
+  if get("subtitle") != none {
+    if items.len() > 0 { items.push(size("subtitle-size", 14) * 0.85) }
+    items.push(text(size: size("subtitle-size", 14), get("subtitle")))
+  }
+  if items.len() > 0 {
+    set text(top-edge: "cap-height", bottom-edge: "baseline")
+    align(center, stack(dir: ttb, ..items))
+  }
   let left-col = (get("lyricist"), get("poet"), get("instrument")).filter(x => x != none)
   let right-col = (get("composer"), get("arranger"), get("opus")).filter(x => x != none)
   if left-col.len() + right-col.len() > 0 {
