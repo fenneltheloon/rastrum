@@ -199,6 +199,9 @@ impl BeamLine {
     }
 }
 
+/// Gap between the noteheads of crossing voices placed side by side.
+const VOICE_SHIFT_GAP: f64 = 0.25;
+
 /// A horizontal unit: a single measure, or several condensed into a multi-measure rest.
 #[derive(Clone, Debug)]
 struct Unit {
@@ -729,8 +732,9 @@ impl<'a> Engraver<'a> {
                 // Unison of the same kind of notehead: shared.
                 continue;
             } else {
-                // Crossing or overlapping voices: the lower voice moves right.
-                (lv, le, right_of(su, eu))
+                // Crossing or overlapping voices: the lower voice moves right,
+                // clear of the upper voice's noteheads.
+                (lv, le, right_of(su, eu) + VOICE_SHIFT_GAP)
             };
             let (other_v, other_e) = if shift_v == uv { (lv, le) } else { (uv, ue) };
             let other_min_acc = self.shapes[si][other_v][other_e].acc_dx.iter().flatten().cloned().fold(f64::INFINITY, f64::min);
@@ -1015,6 +1019,43 @@ impl<'a> Engraver<'a> {
                     .map_or(delta, |d| d.max(delta));
                 self.ideal_space(shortest) * (delta / shortest).f64()
             };
+        }
+        // Notes of the same value in this measure get the same room: one that
+        // another staff subdivides is wider, so its equals widen to match.
+        if !only_measure_rests && self.st.spacing.even_rhythms {
+            let col_at = |t: Frac| if t == end { Some(n) } else { cols.binary_search_by(|c| c.0.cmp(&t)).ok() };
+            let mut by_dur: std::collections::BTreeMap<Frac, Vec<(usize, usize)>> = Default::default();
+            for e in s.staves.iter().flat_map(|st| st.voices.iter()).flat_map(|v| v.events.iter()) {
+                if e.measure != u.first || !matches!(e.kind, EvKind::Note | EvKind::Rest) {
+                    continue;
+                }
+                if let (Some(i), Some(j)) = (col_at(e.time), col_at(e.time + e.dur)) {
+                    if j > i {
+                        let spans = by_dur.entry(e.dur).or_default();
+                        if !spans.contains(&(i, j)) {
+                            spans.push((i, j));
+                        }
+                    }
+                }
+            }
+            // One pass from the duration-based gaps: each stretch of time
+            // widens by the largest factor any note over it needs.
+            let mut factor = vec![1.0f64; n];
+            for spans in by_dur.values().filter(|v| v.len() > 1) {
+                let width = |&(i, j): &(usize, usize)| gaps[i..j].iter().sum::<f64>();
+                let target = spans.iter().map(width).fold(0.0, f64::max);
+                for sp in spans {
+                    let w = width(sp);
+                    if w > 1e-9 {
+                        for f in &mut factor[sp.0..sp.1] {
+                            *f = f.max(target / w);
+                        }
+                    }
+                }
+            }
+            for (g, f) in gaps.iter_mut().zip(&factor) {
+                *g *= f;
+            }
         }
         // Room after the barline grows with the spacing of the notes, so the
         // first note does not look crowded against it in a loose measure.

@@ -10,7 +10,10 @@ Rhythm comes first: notes of the same value get the same space throughout a
 system, whatever the other staves are doing. Each stretch of time between two
 notes gets its share of the space of the shortest note sounding over it, so an
 eighth note gets the room of an eighth even when another staff splits it into
-triplets or holds a long chord over it.
+triplets or holds a long chord over it. Within a measure, notes of the same
+value also get the same room: if another staff subdivides one quarter note, the
+other quarters of that measure widen to match, so the beats stay even
+(`spacing.even-rhythms`, on by default).
 
 Accidentals, dots, grace notes, chord symbols and lyrics still get the room they
 need, but rather than pushing apart only the two notes they sit between, the

@@ -263,6 +263,7 @@ style_group!(SpacingStyle, "spacing", "Horizontal spacing", "Note spacing, justi
     factor: f64 = 1.0; "Overall spacing multiplier (larger is looser)."
     quarter: f64 = 4.0; "Space after a quarter note before justification."
     ratio: f64 = 1.38; "How much more space a note gets than one of half its value."
+    even_rhythms: bool = true; "Give notes of the same value the same room within a measure, even when another staff subdivides some of them."
     min_gap: f64 = 0.45; "Minimum gap between the ink of neighbouring notes."
     after_barline: f64 = 0.15; "Room after a barline beyond `barlines.padding`, as a share of the first note's space, so it stays in proportion to the spacing of the measure."
     max_stretch: f64 = 2.0; "When lyrics, chord symbols or wide notes need more room, the duration-based spacing of the whole system is widened evenly, up to this factor, so equal note values stay equally spaced; beyond it the room is added locally. `1` adds it only locally."
