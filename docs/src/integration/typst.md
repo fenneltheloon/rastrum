@@ -25,6 +25,7 @@ Engraves a score and places it in the document, filling the available width.
   transpose: none,      // "written" | "concert"
   parts: none,          // array: a smaller full score of these parts (labels, indices or names)
   part: none,           // str: the part score of the part with this label, with its cues
+  movements: none,      // array: in a work with movements, only these (handles or numbers)
 )
 ```
 
@@ -63,7 +64,13 @@ music. Use it as the whole content of a `.typ` file:
 ```
 
 Arguments: `source`, `paper` (sets `page.size`), `landscape` (bool), `style`,
-`font`, `loader`, `files`, plus `transpose`, `parts` and `part`.
+`font`, `loader`, `files`, plus `transpose`, `parts`, `part` and `movements`.
+
+In a work with [movements](../guide/movements.md), each movement starts with
+its heading, on a new page where `movements.start` says so. `score` embedded in
+a document never breaks pages: a movement that would start a page starts after
+a gap instead. With a single movement (`movements: ("adagio",)`), `score`
+leaves out its heading unless you pass `header: true`.
 
 ### `part-scores`
 
@@ -85,6 +92,17 @@ score), `paper`, `style`, `font`, `loader`, `files`, plus `transpose`.
 The labels of the parts that get a part score, in score order: every part, or
 those named by the score's `parts(only: …)` blocks.
 
+### `movement-titles`
+
+The full names of a work's movements, in order (`none` for a movement without
+one). Empty for a work without `movement` blocks.
+
+```typst
+#for (i, t) in movement-titles(read("quartet.ras"), loader: p => read(p)).enumerate() [
+  + #t
+]
+```
+
 ### `engrave`
 
 Runs the engraver and returns the raw result as a dictionary (see
@@ -97,14 +115,15 @@ exercise sheets, flash cards, analysis with annotations.
 ```
 
 Arguments: `source`, `width` (staff spaces), `line-width` (length), `style`,
-`transpose`, `parts`, `part`, `loader`, `files`.
+`transpose`, `parts`, `part`, `movements`, `loader`, `files`.
 
 ### Building blocks
 
 | Function | Purpose |
 |---|---|
 | `render-system(sys, staff-space:, styles:, font:, style:)` | one system as a box |
-| `render-systems(data, staff-space: auto, system-gap: auto, styles:, font:)` | all systems as blocks |
+| `render-systems(data, staff-space: auto, system-gap: auto, styles:, font:, page-breaks: false, headings: true)` | all systems as blocks, with movement headings |
+| `movement-heading(m, style:, font:)` | one movement's heading (an entry of `data.movements`) |
 | `staff-space-of(data)` | the staff space an engraving was made for |
 | `title-block(header, style:, font:)` | the title block |
 | `engraved-document(data, font:, styles:, system-gap:)` | page setup + title + systems from engraving data |
@@ -119,7 +138,8 @@ Arguments: `source`, `width` (staff spaces), `line-width` (length), `style`,
 
 Each text item has a role. `styles` maps a role to extra `text()` arguments:
 `lyric`, `chord`, `name`, `tempo`, `expression`, `measure-number`, `rehearsal`,
-`tuplet`, `ottava`, `volta`, `label`.
+`tuplet`, `ottava`, `volta`, `label`, `tab` (tablature fret numbers, set in
+`text.tab-font`) and `tuning` (tuning and capo labels).
 
 ## Errors
 

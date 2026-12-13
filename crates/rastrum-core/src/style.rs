@@ -88,6 +88,7 @@ style_group!(TextStyle, "text", "Text", "Fonts and sizes for every kind of text.
     font: String = s("Noto Serif"); "Font family for all score text (titles, lyrics, expressions, names, tempo marks). Falls back to Libertinus Serif when missing."
     lyric_font: String = s(""); "Font for lyrics; empty = `text.font`."
     chord_font: String = s(""); "Font for chord symbols; empty = `text.font`."
+    tab_font: String = s("Noto Sans"); "Font for tablature fret numbers. Falls back to `text.font` when missing."
     title_size: f64 = 22.0; "Title size in points."
     subtitle_size: f64 = 14.0; "Subtitle size in points."
     header_size: f64 = 11.0; "Composer, lyricist, arranger and opus size in points."
@@ -239,6 +240,7 @@ style_group!(BarNumberStyle, "bar-numbers", "Bar numbers", "Which bar numbers ar
     style: String = s("italic"); "`normal`, `italic`, `bold` or `bold-italic`."
     enclosure: String = s("none"); "`none`, `box` or `circle`."
     staves: String = s("top"); "`top` (above the top staff) or `all` (above every staff)."
+    restart: String = s("movement"); "In a work with movements: `movement` (each movement starts again from bar 1) or `never` (bar numbers run on through the work)."
 });
 
 style_group!(NameStyle, "names", "Instrument names", "Instrument names at the start of systems." {
@@ -272,6 +274,7 @@ style_group!(MarkStyle, "marks", "Tempo and rehearsal marks", "Tempo marks, rehe
     rehearsal_enclosure: String = s("box"); "`box`, `circle` or `none`."
     rehearsal_sequence: String = s("letters"); "Automatic `#mark` labels: `letters` (A, B, … skipping I), `numbers` or `bar-numbers`."
     rehearsal_skip_i: bool = true; "Skip the letter I in automatic rehearsal letters."
+    rehearsal_restart: String = s("movement"); "In a work with movements: `movement` (automatic rehearsal marks start again from A in each movement) or `never` (they run on through the work)."
 });
 
 style_group!(LyricStyle, "lyrics", "Lyrics", "Placement of lyrics." {
@@ -326,6 +329,57 @@ style_group!(CueStyle, "cues", "Cues", "Cue notes in part scores (`#cue(part: ob
     clef_position: String = s("before"); "Where the clef change goes when a cue starts at a barline: `before` the barline, as is usual, or `after` it, to show that the clef belongs to the cue."
 });
 
+style_group!(MovementStyle, "movements", "Movements", "Works in several movements (`movement <adagio> \"Adagio\" { … }`): headings, where movements start, which staves the first system shows, and tacet movements in part scores." {
+    numbers: String = s("roman"); "Number in the heading: `roman` (I. Allegro), `arabic` (1. Allegro) or `none` (Allegro)."
+    start: String = s("auto"); "Where a movement starts: `auto` (a new page in the full score, a new system under the heading in part scores), `system`, `page` or `odd-page`. `#attacca` keeps the next movement on the same page."
+    heading_align: String = s("left"); "Heading alignment: `left` or `center`."
+    heading_size: f64 = 13.0; "Heading text size, in points."
+    gap: f64 = 4.0; "Extra space above a heading that starts in the middle of a page, in staff spaces."
+    first_system: String = s("playing"); "Staves on a movement's first system: `playing` (every player with music in the movement), `all` (every player in the work, with *tacet* on the staves of those who sit it out) or `sounding` (only staves with notes on that system)."
+    tacet_list: bool = false; "Print a line above a movement's first system naming the players who are tacet in it."
+    tacet: String = s("line"); "A tacet movement in a part score: `line` (a heading and the word *tacet*) or `omit` (nothing)."
+    tacet_text: String = s("tacet"); "The word for a movement a player sits out."
+    attacca_text: String = s("attacca"); "Text that `#attacca` prints when given none."
+});
+
+style_group!(TabStyle, "tab", "Tablature", "Fretted instruments: which staves they show, how strings and frets are chosen, and how tablature is drawn. Fret numbers use `text.tab-font`." {
+    show: String = s("both"); "Staves for fretted parts: `both` (notation with a linked tab staff below), `notation` or `tab`. A part can choose with `#tab(show: …)`."
+    rhythms: String = s("auto"); "Rhythms (stems, beams, flags, dots) on the tab staff: `auto` shows them only when tab is shown without notation; `on` or `off`."
+    line_spacing: f64 = 1.5; "Distance between the lines (strings) of a tab staff, in staff spaces."
+    clef: bool = true; "Draw the TAB clef at the start of every system."
+    fret_size: f64 = 1.5; "Size of fret numbers."
+    max_span: u64 = 4; "Widest stretch, in frets, the automatic fret choice allows within one chord."
+    prefer_open_strings: bool = true; "Prefer open strings to the same note stopped on another string."
+    tuning_label: bool = true; "Print a non-standard tuning at the start of the piece (\"6 = D\"), and every tuning change."
+    stem_direction: String = s("up"); "Default stem direction on tab staves: `up` or `down`."
+    stem_end: String = s("outside-staff"); "Where stems start: `outside-staff` (they stand clear of the staff), `outermost-note` (from the fret number nearest the stem's end) or `innermost-note` (through the chord, from the far note)."
+    stem_length: f64 = 3.0; "Minimum distance between the outermost string and the outer end of a stem."
+    stem_staff_gap: f64 = 0.5; "Gap between the outermost string and the inner end of a stem, for `outside-staff`."
+    stem_fret_gap: f64 = 0.125; "Gap between the outside of a fret number and the inner end of a stem, for `outermost-note` and `innermost-note`."
+    stem_enclosure_align: String = s("edge"); "Horizontal alignment of stems on enclosed fret numbers: `edge` (at the side of the enclosure) or `centered`."
+    grace_stems: bool = true; "Draw stems on grace notes when the tab staff has rhythms."
+    grace_scale: f64 = 0.8; "Size of grace-note fret numbers."
+    dots: String = s("outside-staff"); "Rhythm dots: `outside-staff` (beside the stem) or `next-to-notes` (beside the fret numbers)."
+    enclosures: String = s("none"); "Enclosures round notes and chords longer than a quarter note: `none`, `ellipse` or `rounded-rectangle`."
+    single_enclosure: String = s("ellipse"); "Enclosure shape for a single note: `circle` (always round) or `ellipse` (may be wider than tall)."
+    erase_background: bool = true; "Erase the staff lines behind fret numbers."
+    enclosure_thickness: f64 = 0.2; "Thickness of enclosures."
+    ellipse_padding: f64 = 0.0; "Extra padding inside ellipse and circle enclosures."
+    rectangle_padding_x: f64 = 0.3; "Extra horizontal padding inside rounded-rectangle enclosures."
+    rectangle_padding_y: f64 = 0.0; "Extra vertical padding inside rounded-rectangle enclosures."
+    ties: String = s("hide-except-bar-start"); "Tied notes: `show` (fret numbers with ties), `parentheses-with-ties`, `parentheses` (no ties), `hide-except-bar-start` (hidden, but shown in parentheses at the start of a bar), `hide` (fret numbers and ties hidden) or `brackets` (hidden, but shown in square brackets at the start of a bar)."
+    chord_ties: String = s("each"); "Ties in chords: `each` (a tie for every pair of notes) or `single` (one tie for the chord)."
+    tie_style: String = s("solid"); "Ties: `solid` or `dashed`."
+    bracket_thickness: f64 = 0.1667; "Thickness of square brackets round tied fret numbers."
+    bracket_hook: f64 = 0.5; "Length of the hooks of square brackets."
+});
+
+style_group!(CapoStyle, "capo", "Capo", "How a capo changes the notation of fretted instruments. Tab frets always count from the capo." {
+    notation: String = s("transposed"); "`transposed`: notation is written as if the capo were the nut, so shapes read as usual (a capo on 2 writes concert D as C). `sounding`: notation stays at sounding pitch."
+    label: bool = true; "Print the capo (\"Capo II\") at the start and at every change."
+    roman: bool = true; "Number capo frets in Roman numerals (Capo II) rather than Arabic (Capo 2)."
+});
+
 /// True if `v` is a valid `cues.transpose` value.
 pub fn cue_transpose_valid(v: &str) -> bool {
     matches!(v, "auto" | "host" | "concert" | "written") || crate::pitch::Interval::parse(v).is_some()
@@ -360,6 +414,9 @@ pub struct Style {
     pub polymeter: PolymeterStyle,
     pub condense: CondenseStyle,
     pub cues: CueStyle,
+    pub tab: TabStyle,
+    pub capo: CapoStyle,
+    pub movements: MovementStyle,
 }
 
 impl Style {
@@ -391,6 +448,9 @@ impl Style {
             PolymeterStyle::group_doc(),
             CondenseStyle::group_doc(),
             CueStyle::group_doc(),
+            TabStyle::group_doc(),
+            CapoStyle::group_doc(),
+            MovementStyle::group_doc(),
         ]
     }
 
@@ -465,6 +525,18 @@ const CAUTION: &[&str] = &["none", "show", "parentheses"];
 /// Settings that take one of a fixed set of words, with the accepted words.
 pub const CHOICES: &[(&str, &[&str])] = &[
     ("accidentals.duration", &["common-practice", "second-viennese", "modernist"]),
+    ("tab.show", &["both", "notation", "tab"]),
+    ("tab.rhythms", &["auto", "on", "off"]),
+    ("tab.stem-direction", &["up", "down"]),
+    ("tab.stem-end", &["outside-staff", "outermost-note", "innermost-note"]),
+    ("tab.stem-enclosure-align", &["edge", "centered"]),
+    ("tab.dots", &["outside-staff", "next-to-notes"]),
+    ("tab.enclosures", &["none", "ellipse", "rounded-rectangle"]),
+    ("tab.single-enclosure", &["circle", "ellipse"]),
+    ("tab.ties", &["show", "parentheses-with-ties", "parentheses", "hide-except-bar-start", "hide", "brackets"]),
+    ("tab.chord-ties", &["each", "single"]),
+    ("tab.tie-style", &["solid", "dashed"]),
+    ("capo.notation", &["transposed", "sounding"]),
     ("accidentals.double-cancellation", &["modern", "archaic"]),
     ("accidentals.altered-unisons", &["split-stem", "single-stem"]),
     ("accidentals.altered-unison-chords", &["one-side", "alternate"]),
@@ -496,6 +568,18 @@ fn check_choices(merged: &mut Value, problems: &mut Vec<String>) {
     for (key, allowed) in CHOICES {
         let (group, field) = key.split_once('.').unwrap();
         let v = &mut merged[group][field];
+        // `on`/`off` read as booleans; keep them as words where words are expected.
+        let b = v.as_bool().or_else(|| match v.as_str() {
+            Some("true") => Some(true),
+            Some("false") => Some(false),
+            _ => None,
+        });
+        if let Some(b) = b {
+            let w = if b { "on" } else { "off" };
+            if allowed.contains(&w) {
+                *v = Value::String(w.into());
+            }
+        }
         let ok = v.as_str().map_or(false, |s| allowed.contains(&s));
         if !ok {
             let shown = v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string());

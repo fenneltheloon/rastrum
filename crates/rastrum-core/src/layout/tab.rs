@@ -1,0 +1,605 @@
+//! Tablature staves, and the tuning and capo labels of fretted parts.
+//!
+//! A tab staff has one line per string, `tab.line-spacing` apart, string 1 at
+//! the top. Notes are fret numbers on their string's line; with rhythms, stems
+//! stand clear of the staff (or start at the fret numbers), and beams are
+//! horizontal at the stems' outer ends. Every choice follows the `tab` style
+//! group.
+
+use super::{flag_glyph, rest_glyph, staff_half_height, time_sig_width, Engraver, SystemPlan};
+use crate::model::{Dir, EvKind, Event, Head};
+use crate::render::{text_width, Canvas};
+use crate::glyphs::glyph;
+
+/// How a fret number is drawn.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Shown {
+    Plain,
+    Hidden,
+    Parens,
+    Brackets,
+}
+
+/// One fret number as laid out: centre x, line y, width, label.
+struct Fret {
+    y: f64,
+    w: f64,
+    label: String,
+    shown: Shown,
+}
+
+pub(super) fn roman(n: u8) -> String {
+    const R: [(u8, &str); 6] = [(40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")];
+    let mut n = n;
+    let mut s = String::new();
+    for (v, t) in R {
+        while n >= v {
+            s.push_str(t);
+            n -= v;
+        }
+    }
+    s
+}
+
+impl<'a> Engraver<'a> {
+    fn tab_spacing(&self, si: usize) -> f64 {
+        self.s.staves[si].tab.as_ref().map_or(1.0, |t| t.line_spacing)
+    }
+
+    /// y of a head's string line on a tab staff.
+    fn tab_y(&self, si: usize, h: &Head) -> f64 {
+        -(h.pos as f64) / 2.0 * self.tab_spacing(si)
+    }
+
+    fn tab_dir(&self, e: &Event) -> Dir {
+        match e.stem {
+            Some(d) => d,
+            None if self.st.tab.stem_direction == "down" => Dir::Down,
+            None => Dir::Up,
+        }
+    }
+
+    /// The label of a fret number: the fret, `X` for a dead note, `?` when no
+    /// string can play the note.
+    fn fret_label(h: &Head) -> String {
+        if h.dead {
+            "X".into()
+        } else {
+            h.fret.map(|f| f.fret.to_string()).unwrap_or_else(|| "?".into())
+        }
+    }
+
+    /// Whether head `hi` of event `ei` continues a tie from the event before.
+    fn tied_in(&self, si: usize, vi: usize, ei: usize, h: &Head) -> bool {
+        let v = &self.s.staves[si].voices[vi];
+        let Some(prev) = ei.checked_sub(1).map(|i| &v.events[i]) else { return false };
+        prev.kind == EvKind::Note && prev.heads.iter().any(|p| p.tie && p.pitch.semitones() == h.pitch.semitones())
+    }
+
+    fn fret_shown(&self, si: usize, vi: usize, ei: usize, h: &Head) -> Shown {
+        if !self.tied_in(si, vi, ei, h) {
+            return Shown::Plain;
+        }
+        let st = &self.s.staves[si];
+        let e = &st.voices[vi].events[ei];
+        let bar_start = st.bars.get(e.bar).is_some_and(|b| b.start == e.time);
+        match self.st.tab.ties.as_str() {
+            "show" => Shown::Plain,
+            "parentheses-with-ties" | "parentheses" => Shown::Parens,
+            "hide" => Shown::Hidden,
+            "brackets" if bar_start => Shown::Brackets,
+            "hide-except-bar-start" if bar_start => Shown::Parens,
+            _ => Shown::Hidden,
+        }
+    }
+
+    fn fret_text(f: &str, shown: Shown) -> String {
+        match shown {
+            Shown::Parens => format!("({f})"),
+            Shown::Brackets => format!("[{f}]"),
+            _ => f.to_string(),
+        }
+    }
+
+    fn frets_of(&self, si: usize, vi: usize, ei: usize, size: f64) -> Vec<Fret> {
+        let e = &self.s.staves[si].voices[vi].events[ei];
+        e.heads
+            .iter()
+            .map(|h| {
+                let shown = self.fret_shown(si, vi, ei, h);
+                let label = Self::fret_text(&Self::fret_label(h), shown);
+                Fret { y: self.tab_y(si, h), w: text_width(&label, size, false), label, shown }
+            })
+            .collect()
+    }
+
+    // ── shapes ──────────────────────────────────────────────────────────
+    pub(super) fn tab_shapes(&mut self, si: usize) {
+        let st = &self.s.staves[si];
+        let tab = st.tab.as_ref().unwrap();
+        let ts = &self.st.tab;
+        let size = ts.fret_size;
+        for vi in 0..st.voices.len() {
+            for g in &mut self.beams[si][vi] {
+                let first = &st.voices[vi].events[g.events[0]];
+                g.dir = match first.stem {
+                    Some(d) => d,
+                    None if ts.stem_direction == "down" => Dir::Down,
+                    None => Dir::Up,
+                };
+            }
+            for ei in 0..st.voices[vi].events.len() {
+                let e = &st.voices[vi].events[ei];
+                let frets = if e.kind == EvKind::Note { self.frets_of(si, vi, ei, size) } else { vec![] };
+                let dir = self.tab_dir(e);
+                let sh = &mut self.shapes[si][vi][ei];
+                sh.x_off = 0.0;
+                if st.voices[vi].cue {
+                    sh.left = 0.0;
+                    sh.right = 0.0;
+                    continue;
+                }
+                match e.kind {
+                    EvKind::Note => {
+                        let w = frets.iter().map(|f| f.w).fold(0.0, f64::max);
+                        let half_head = sh.head_w / 2.0;
+                        let mut left = (w / 2.0 - half_head).max(0.0) + 0.1;
+                        if !e.graces.is_empty() {
+                            let gs = ts.grace_scale;
+                            let gw: f64 = e.graces.iter().map(|g| g.heads.iter().map(|h| text_width(&Self::fret_label(h), size * gs, false)).fold(0.0, f64::max) + 0.35).sum();
+                            left += gw + 0.3;
+                        }
+                        let mut right = half_head + w / 2.0 + 0.1;
+                        if e.dots > 0 && tab.rhythms {
+                            if ts.dots == "next-to-notes" {
+                                right += 0.3 + 0.5 * e.dots as f64;
+                            } else {
+                                right = right.max(half_head + 0.5 + 0.5 * e.dots as f64);
+                            }
+                        }
+                        if tab.rhythms && e.log >= 4 && sh.beam.is_none() && dir == Dir::Up {
+                            right = right.max(half_head + 1.1);
+                        }
+                        sh.left = left;
+                        sh.right = right;
+                        sh.stem = Some(dir);
+                        sh.acc_dx = vec![None; e.heads.len()];
+                    }
+                    EvKind::Rest if !tab.rhythms => {
+                        sh.left = 0.0;
+                        sh.right = 0.0;
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    // ── drawing ─────────────────────────────────────────────────────────
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn draw_tab_staff(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, sys_index: usize, m_first: usize, m_last: usize, x0: f64, x_end: f64, is_top: bool) {
+        let s = self.s;
+        let st = &s.staves[si];
+        let tab = st.tab.as_ref().unwrap();
+        let ts = &self.st.tab;
+        let sp = tab.line_spacing;
+        let half = staff_half_height(st);
+        for i in 0..tab.strings {
+            let y = -half + i as f64 * sp;
+            c.line(x0, y, x_end, y, self.st.staves.line_thickness);
+        }
+        // TAB clef, sized to the staff.
+        let pf = self.prefix(plan.units.start, sys_index == 0);
+        if ts.clef && tab.strings > 1 {
+            let name = if tab.strings <= 4 { "4stringTabClef" } else { "6stringTabClef" };
+            let g = glyph(name);
+            let gh = g.bbox[3] - g.bbox[1];
+            let k = if gh > 0.0 { (2.0 * half * 0.86 / gh).min(2.0) } else { 1.0 };
+            c.glyph_scaled(name, x0 + pf.clef_x, (g.bbox[1] + g.bbox[3]) / 2.0 * k, k, k);
+        }
+        // Time signatures only when tab stands alone.
+        if tab.alone {
+            let m0 = &s.measures[m_first];
+            let b0 = &st.bars[st.bar_at(m0.start)];
+            if sys_index == 0 || (b0.show_time && b0.start == m0.start) {
+                let tw = self.max_time_width(m0.start);
+                let w = time_sig_width(&b0.time);
+                self.draw_time(c, x0 + pf.time_x + (tw - w) / 2.0, &b0.time);
+            }
+            for ui in plan.units.clone().skip(1) {
+                let u = &self.units[ui];
+                let m = &s.measures[u.first];
+                let b = &st.bars[st.bar_at(m.start)];
+                if b.show_time && b.start == m.start {
+                    let mut cx = plan.unit_x[ui - plan.units.start] - u.change_width + 0.5 + self.clef_after_width(m.start);
+                    if m.key_change {
+                        let maxk = s.staves.iter().map(|o| o.key_at(m.start).fifths().abs()).max().unwrap_or(0);
+                        cx += maxk as f64 * 1.1 + 0.6;
+                    }
+                    let w = time_sig_width(&b.time);
+                    self.draw_time(c, cx + (self.max_time_width(m.start) - w) / 2.0, &b.time);
+                }
+            }
+        }
+        self.draw_bar_numbers(c, plan, si, sys_index, m_first, x0, is_top);
+
+        for (vi, v) in st.voices.iter().enumerate() {
+            if v.cue {
+                continue;
+            }
+            let mut stems: Vec<Option<(f64, f64, f64)>> = vec![None; v.events.len()];
+            for (ei, e) in v.events.iter().enumerate() {
+                if e.measure < m_first || e.measure > m_last {
+                    continue;
+                }
+                stems[ei] = self.draw_tab_event(c, plan, si, vi, ei);
+            }
+            if tab.rhythms {
+                self.draw_tab_beams(c, si, vi, &stems);
+            }
+            self.draw_tab_ties(c, plan, si, vi, m_first, m_last, x_end);
+        }
+        if tab.alone {
+            self.draw_annotations(c, plan, si, m_first, m_last, x0, x_end, is_top);
+        }
+    }
+
+    /// Stem geometry for a tab event: (x, inner y, outer y).
+    fn tab_stem(&self, si: usize, cx: f64, frets: &[Fret], dir: Dir, enclosure: Option<(f64, f64, f64, f64)>) -> (f64, f64, f64) {
+        let ts = &self.st.tab;
+        let half = staff_half_height(&self.s.staves[si]);
+        let size = ts.fret_size;
+        let num_half = size * 0.38;
+        let (top_note, bottom_note) = frets.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |a, f| (a.0.min(f.y), a.1.max(f.y)));
+        let sign = if dir == Dir::Up { -1.0 } else { 1.0 };
+        let edge = sign * half;
+        let inner = match ts.stem_end.as_str() {
+            "outermost-note" if frets.iter().any(|f| f.shown != Shown::Hidden) => {
+                let n = if dir == Dir::Up { top_note } else { bottom_note };
+                n + sign * (num_half + ts.stem_fret_gap)
+            }
+            "innermost-note" if frets.iter().any(|f| f.shown != Shown::Hidden) => {
+                let n = if dir == Dir::Up { bottom_note } else { top_note };
+                n + sign * (num_half + ts.stem_fret_gap)
+            }
+            _ => edge + sign * ts.stem_staff_gap,
+        };
+        // An enclosure keeps the stem outside it.
+        let inner = match enclosure {
+            Some((_, ey0, _, _)) if dir == Dir::Up => inner.min(ey0),
+            Some((_, _, _, ey1)) => inner.max(ey1),
+            None => inner,
+        };
+        let outer = edge + sign * ts.stem_length;
+        let outer = if dir == Dir::Up { outer.min(inner - 1.0) } else { outer.max(inner + 1.0) };
+        let mut x = cx;
+        if let Some((ex0, _, ex1, _)) = enclosure {
+            if ts.stem_enclosure_align == "edge" {
+                x = if dir == Dir::Up { ex1 - 0.3 } else { ex0 + 0.3 };
+            }
+        }
+        (x, inner, outer)
+    }
+
+    /// Draw one event of a tab staff; returns its stem (x, inner, outer) when
+    /// it has one, for beams.
+    fn draw_tab_event(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, vi: usize, ei: usize) -> Option<(f64, f64, f64)> {
+        let st = &self.s.staves[si];
+        let tab = st.tab.as_ref().unwrap();
+        let ts = &self.st.tab;
+        let e = &st.voices[vi].events[ei];
+        let sh = &self.shapes[si][vi][ei];
+        let x = self.ex(plan, si, vi, ei);
+        let cx = x + sh.head_w / 2.0;
+        let half = staff_half_height(st);
+        let dir = self.tab_dir(e);
+        match e.kind {
+            EvKind::Skip => return None,
+            EvKind::Rest => {
+                if tab.rhythms {
+                    let g = rest_glyph(e.log);
+                    let y = if dir == Dir::Up { -half - ts.stem_staff_gap - ts.stem_length * 0.5 } else { half + ts.stem_staff_gap + ts.stem_length * 0.5 };
+                    c.glyph(g, x, y);
+                    for d in 0..e.dots {
+                        c.glyph("augmentationDot", x + glyph(g).width() + 0.35 + d as f64 * 0.5, y - 0.5);
+                    }
+                }
+                return None;
+            }
+            EvKind::MeasureRest => {
+                if tab.alone && tab.rhythms {
+                    self.draw_event(c, plan, si, vi, ei, e, None);
+                }
+                return None;
+            }
+            EvKind::Note => {}
+        }
+        let size = ts.fret_size;
+        let frets = self.frets_of(si, vi, ei, size);
+        let visible: Vec<&Fret> = frets.iter().filter(|f| f.shown != Shown::Hidden).collect();
+        // Enclosures round notes longer than a quarter.
+        let mut enclosure = None;
+        if e.log <= 2 && ts.enclosures != "none" && !visible.is_empty() {
+            let w = visible.iter().map(|f| f.w).fold(0.0, f64::max);
+            let top = visible.iter().map(|f| f.y).fold(f64::INFINITY, f64::min) - size * 0.42;
+            let bot = visible.iter().map(|f| f.y).fold(f64::NEG_INFINITY, f64::max) + size * 0.42;
+            let t = ts.enclosure_thickness;
+            if ts.enclosures == "ellipse" {
+                let mut rx = w / 2.0 + 0.25 + ts.ellipse_padding;
+                let mut ry = (bot - top) / 2.0 + 0.1 + ts.ellipse_padding;
+                if visible.len() == 1 && ts.single_enclosure == "circle" {
+                    rx = rx.max(ry);
+                    ry = rx;
+                }
+                let cy = (top + bot) / 2.0;
+                c.erase(cx - rx, cy - ry, 2.0 * rx, 2.0 * ry);
+                c.stroke_ellipse(cx, cy, rx, ry, t);
+                enclosure = Some((cx - rx, cy - ry, cx + rx, cy + ry));
+            } else {
+                let px = 0.15 + ts.rectangle_padding_x;
+                let py = 0.05 + ts.rectangle_padding_y;
+                let (x0, y0, w0, h0) = (cx - w / 2.0 - px, top - py, w + 2.0 * px, bot - top + 2.0 * py);
+                c.erase(x0, y0, w0, h0);
+                c.stroke_round_rect(x0, y0, w0, h0, (w0 / 2.0).min(0.8), t);
+                enclosure = Some((x0, y0, x0 + w0, y0 + h0));
+            }
+        }
+        // Stem first, so the erased backgrounds of the fret numbers cut it.
+        let mut stem = None;
+        if tab.rhythms && e.log >= 2 {
+            let (sx, inner, outer) = self.tab_stem(si, cx, &frets, dir, enclosure);
+            let t = self.st.notes.stem_thickness;
+            if sh.beam.is_none() {
+                c.line(sx, inner, sx, outer, t);
+                if let Some(fg) = flag_glyph(e.log, dir == Dir::Up) {
+                    c.glyph(fg, sx - t / 2.0, outer);
+                }
+            }
+            stem = Some((sx, inner, outer));
+            // Rhythm dots.
+            if e.dots > 0 && ts.dots != "next-to-notes" {
+                let ds = self.st.notes.dot_scale;
+                let y = if dir == Dir::Up { inner - 0.35 } else { inner + 0.35 };
+                for d in 0..e.dots {
+                    c.glyph_scaled("augmentationDot", sx + 0.35 + d as f64 * 0.5 * ds, y, ds, ds);
+                }
+            }
+        }
+        // Fret numbers.
+        for f in &visible {
+            if ts.erase_background && enclosure.is_none() {
+                c.erase(cx - f.w / 2.0 - 0.1, f.y - size * 0.4, f.w + 0.2, size * 0.8);
+            }
+            c.text(cx, f.y + size * 0.36, f.label.clone(), size, "middle", "normal", "tab");
+            if tab.rhythms && e.dots > 0 && ts.dots == "next-to-notes" {
+                let ds = self.st.notes.dot_scale;
+                let right = enclosure.map_or(cx + f.w / 2.0, |e| e.2.max(cx + f.w / 2.0));
+                for d in 0..e.dots {
+                    c.glyph_scaled("augmentationDot", right + 0.25 + d as f64 * 0.5 * ds, f.y - self.tab_spacing(si) / 2.0, ds, ds);
+                }
+            }
+        }
+        // Grace notes: small fret numbers to the left.
+        if !e.graces.is_empty() {
+            let gs = ts.grace_scale;
+            let gsize = size * gs;
+            let mut gx = cx - visible.iter().map(|f| f.w).fold(0.0, f64::max) / 2.0 - 0.3;
+            for g in e.graces.iter().rev() {
+                let labels: Vec<(f64, String)> = g.heads.iter().map(|h| (self.tab_y(si, h), Self::fret_label(h))).collect();
+                let w = labels.iter().map(|(_, l)| text_width(l, gsize, false)).fold(0.0, f64::max);
+                let gcx = gx - w / 2.0;
+                if tab.rhythms && ts.grace_stems {
+                    let sign = if dir == Dir::Up { -1.0 } else { 1.0 };
+                    let inner = sign * (half + ts.stem_staff_gap);
+                    let outer = inner + sign * ts.stem_length * 0.7;
+                    let t = self.st.notes.stem_thickness * 0.8;
+                    c.line(gcx, inner, gcx, outer, t);
+                    if let Some(fg) = flag_glyph(g.log.max(4), dir == Dir::Up) {
+                        c.glyph_scaled(fg, gcx - t / 2.0, outer, gs * 0.8, gs * 0.8);
+                    }
+                    if g.slash {
+                        c.line(gcx - 0.5, outer - sign * 1.2, gcx + 0.6, outer - sign * 0.4, t);
+                    }
+                }
+                for (y, l) in &labels {
+                    if ts.erase_background {
+                        c.erase(gcx - w / 2.0 - 0.08, y - gsize * 0.4, w + 0.16, gsize * 0.8);
+                    }
+                    c.text(gcx, y + gsize * 0.36, l.clone(), gsize, "middle", "normal", "tab");
+                }
+                gx -= w + 0.35;
+            }
+        }
+        stem
+    }
+
+    /// Horizontal beams at the stems' outer ends.
+    fn draw_tab_beams(&self, c: &mut Canvas, si: usize, vi: usize, stems: &[Option<(f64, f64, f64)>]) {
+        let v = &self.s.staves[si].voices[vi];
+        let bs = &self.st.beams;
+        let t = self.st.notes.stem_thickness;
+        for g in &self.beams[si][vi] {
+            let pts: Vec<(usize, f64, f64)> = g.events.iter().filter_map(|&ei| stems[ei].map(|(x, inner, _)| (ei, x, inner))).collect();
+            if pts.len() < 2 {
+                continue;
+            }
+            let up = g.dir == Dir::Up;
+            let outer = g.events.iter().filter_map(|&ei| stems[ei].map(|s| s.2)).fold(if up { f64::INFINITY } else { f64::NEG_INFINITY }, |a, b| if up { a.min(b) } else { a.max(b) });
+            for &(_, x, inner) in &pts {
+                c.line(x, inner, x, outer, t);
+            }
+            let count = |ei: usize| v.events[ei].log.saturating_sub(3) as usize;
+            let max = pts.iter().map(|p| count(p.0)).max().unwrap_or(1);
+            let gap = bs.thickness + bs.spacing;
+            for level in 0..max {
+                let y = if up { outer + level as f64 * gap } else { outer - level as f64 * gap - bs.thickness };
+                for i in 0..pts.len() {
+                    if count(pts[i].0) <= level {
+                        continue;
+                    }
+                    let next = pts.get(i + 1).filter(|p| count(p.0) > level);
+                    let prev_has = i > 0 && count(pts[i - 1].0) > level;
+                    let (xa, xb) = match next {
+                        Some(n) => (pts[i].1, n.1),
+                        None if prev_has => continue,
+                        None if i + 1 < pts.len() => (pts[i].1, pts[i].1 + 1.0),
+                        None => (pts[i].1 - 1.0, pts[i].1),
+                    };
+                    c.rect(xa - t / 2.0, y, xb - xa + t, bs.thickness);
+                }
+            }
+        }
+    }
+
+    /// Ties between fret numbers, as `tab.ties` asks.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_tab_ties(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, vi: usize, m_first: usize, m_last: usize, x_end: f64) {
+        let ts = &self.st.tab;
+        if !matches!(ts.ties.as_str(), "show" | "parentheses-with-ties") {
+            return;
+        }
+        let v = &self.s.staves[si].voices[vi];
+        let size = ts.fret_size;
+        for (ei, e) in v.events.iter().enumerate() {
+            if e.kind != EvKind::Note || e.measure < m_first || e.measure > m_last {
+                continue;
+            }
+            let Some(next) = v.events.get(ei + 1).filter(|n| n.kind == EvKind::Note) else { continue };
+            let frets = self.frets_of(si, vi, ei, size);
+            let next_frets = if next.measure <= m_last { self.frets_of(si, vi, ei + 1, size) } else { vec![] };
+            let x = self.ex(plan, si, vi, ei) + self.shapes[si][vi][ei].head_w / 2.0;
+            let nx = if next.measure <= m_last { self.ex(plan, si, vi, ei + 1) + self.shapes[si][vi][ei + 1].head_w / 2.0 } else { x_end + 1.0 };
+            let tied: Vec<usize> = (0..e.heads.len()).filter(|&hi| e.heads[hi].tie && next.heads.iter().any(|h| h.pitch.semitones() == e.heads[hi].pitch.semitones())).collect();
+            let single = ts.chord_ties == "single" && tied.len() > 1;
+            for (k, &hi) in tied.iter().enumerate() {
+                if single && k > 0 {
+                    continue;
+                }
+                let f = &frets[hi];
+                let nw = next.heads.iter().position(|h| h.pitch.semitones() == e.heads[hi].pitch.semitones()).and_then(|i| next_frets.get(i)).map_or(0.0, |f| f.w);
+                let x1 = x + f.w / 2.0 + 0.15;
+                let x2 = (nx - nw / 2.0 - 0.15).min(x_end - 0.2);
+                if x2 <= x1 {
+                    continue;
+                }
+                // Below the number; a single chord tie goes over the top note.
+                let (y, bulge) = if single { (f.y - size * 0.45, -0.6) } else { (f.y + size * 0.4, 0.6) };
+                if ts.tie_style == "dashed" {
+                    dashed_arc(c, x1, x2, y, bulge, 0.12);
+                } else {
+                    let ss = &self.st.slurs;
+                    c.curve(x1, y, x2, y, bulge, ss.tie_midpoint_thickness, ss.tie_endpoint_thickness);
+                }
+            }
+        }
+    }
+
+    /// The tuning and capo labels of a fretted part, above its first staff.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn draw_fret_labels(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, sys_index: usize, m_first: usize, m_last: usize, x0: f64) {
+        let s = self.s;
+        let st = &s.staves[si];
+        let part = &s.parts[st.part];
+        let Some(fr) = &part.frets else { return };
+        if part.staves.start != si {
+            return;
+        }
+        let size = self.st.text.expression_size;
+        let top = -staff_half_height(st).max(2.0) - 3.2;
+        let in_sys = |t: crate::pitch::Frac| {
+            let mi = s.measure_at(t);
+            mi >= m_first && mi <= m_last
+        };
+        let mut labels: Vec<(f64, String)> = vec![];
+        let tuning_text = |t: &crate::fretted::Tuning, changed: bool| -> Option<String> {
+            let std = fr.standard.as_ref();
+            if !changed && std == Some(t) {
+                return None;
+            }
+            let names = t.names();
+            let n = names.len();
+            // Strings that differ from standard tuning, as "6 = D"; all of
+            // them when the string count differs.
+            match std {
+                Some(sd) if sd.len() == n => {
+                    let sn = sd.names();
+                    let diff: Vec<String> = (0..n).filter(|&i| names[i] != sn[i] || t.strings[n - 1 - i].open != sd.strings[n - 1 - i].open).map(|i| format!("{} = {}", n - i, names[i])).collect();
+                    if diff.is_empty() {
+                        Some("Standard tuning".into())
+                    } else {
+                        Some(diff.join("  "))
+                    }
+                }
+                _ => Some(format!("Tuning: {}", names.join(" "))),
+            }
+        };
+        let capo_text = |n: u8| -> String {
+            if n == 0 {
+                "Capo off".into()
+            } else if self.st.capo.roman {
+                format!("Capo {}", roman(n))
+            } else {
+                format!("Capo {n}")
+            }
+        };
+        if sys_index == 0 && m_first == 0 {
+            let x = x0 + plan.prefix;
+            let mut parts = vec![];
+            if self.st.tab.tuning_label {
+                if let Some(t) = fr.tuning_at(crate::pitch::Frac::ZERO) {
+                    if let Some(l) = tuning_text(&t, false) {
+                        parts.push(l);
+                    }
+                }
+            }
+            let capo = fr.capo_at(crate::pitch::Frac::ZERO);
+            if self.st.capo.label && capo > 0 {
+                parts.push(capo_text(capo));
+            }
+            if !parts.is_empty() {
+                labels.push((x, parts.join("   ")));
+            }
+        }
+        for (t, tuning) in &fr.tunings {
+            if t.is_zero() || !in_sys(*t) || !self.st.tab.tuning_label {
+                continue;
+            }
+            if let Some(l) = tuning_text(tuning, true) {
+                labels.push((self.x_of(plan, *t, s.measure_at(*t)), l));
+            }
+        }
+        for (t, n) in &fr.capos {
+            if t.is_zero() || !in_sys(*t) || !self.st.capo.label {
+                continue;
+            }
+            labels.push((self.x_of(plan, *t, s.measure_at(*t)), capo_text(*n)));
+        }
+        // Labels at the same place share a line.
+        labels.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut merged: Vec<(f64, String)> = vec![];
+        for (x, l) in labels {
+            match merged.last_mut() {
+                Some(m) if (m.0 - x).abs() < 0.01 => {
+                    m.1.push_str("   ");
+                    m.1.push_str(&l);
+                }
+                _ => merged.push((x, l)),
+            }
+        }
+        let x_end = self.unit_end_x(plan, plan.units.end - 1);
+        for (x, l) in merged {
+            let w = text_width(&l, size, false);
+            c.text(x.min(x_end - w).max(x0), top, l, size, "start", "normal", "tuning");
+        }
+    }
+}
+
+/// A dashed arc from (x1, y) to (x2, y) bulging by `bulge`.
+fn dashed_arc(c: &mut Canvas, x1: f64, x2: f64, y: f64, bulge: f64, t: f64) {
+    let pt = |u: f64| (x1 + (x2 - x1) * u, y + bulge * 4.0 * u * (1.0 - u));
+    let n = (((x2 - x1) / 0.35).round() as usize).max(4);
+    for i in (0..n).step_by(2) {
+        let (a, b) = (pt(i as f64 / n as f64), pt((i + 1) as f64 / n as f64));
+        c.line(a.0, a.1, b.0, b.1, t);
+    }
+}

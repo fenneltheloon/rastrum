@@ -273,6 +273,11 @@ pub const COMMANDS: &[CommandDoc] = &[
     C::new(&["volta", "ending"], "Structure", Here, "Volta bracket (first/second ending) starting at this bar.", "|: c1 | #volta(1) d1 :| #volta(2) e1 |.")
         .params(&[opt("number", "number | string", "The ending number (`1` prints \"1.\"), or a label such as `\"1.–3.\"`.")])
         .text("label"),
+    C::new(&["attacca"], "Structure", Here,
+        "Go straight on to the next movement: prints *attacca* after the movement's last bar and keeps the next movement on the same page. Write it in any one part.",
+        "c1 |. #attacca")
+        .params(&[opt("text", "string", "The text, if not `attacca` (or give it in brackets: `#attacca[attacca subito]`).")])
+        .text("text"),
     C::new(&["break", "linebreak"], "Structure", Here, "Force a system break at the next barline.", "c1 | #break d1"),
     C::new(&["ottava"], "Structure", Here,
         "Ottava line. Pitches stay as written in the input; the notes are drawn an octave lower under the line.",
@@ -305,6 +310,29 @@ pub const COMMANDS: &[CommandDoc] = &[
     C::new(&["tuplet", "times"], "Voices and beams", Here, "Tuplet: n notes in the time of m (shorthand `3{ … }`, `5:4{ … }`).", "#tuplet(3/2)[c8 d e] f4 g a")
         .params(&[opt("ratio", "n/m | n", "`3/2` is three in the time of two. A single number takes the usual ratio: 3→3/2, 5→5/4. Default `3/2`.")])
         .music("notes"),
+    // ── Fretted instruments ──
+    C::new(&["tab", "tablature"], "Fretted instruments", Here,
+        "Which staves a fretted part shows: notation and tablature linked (`both`), `notation` alone or `tab` alone. Applies to the whole part; the default is the style setting `tab.show`.",
+        "#tab(show: tab) c4 e g 1s2")
+        .params(&[
+            named("show", "both | notation | tab", "The staves to show. Overrides `tab.show`."),
+            named("rhythms", "auto | on | off", "Rhythms on the tab staff. Overrides `tab.rhythms`."),
+        ]),
+    C::new(&["tuning"], "Fretted instruments", Here,
+        "The tuning of a fretted part from here on: a named preset, or every string from the lowest up in scientific pitch. A change after the start prints the new tuning above the staff.",
+        "#tuning(preset: drop-d) d,4 a d f")
+        .params(&[
+            named("preset", "standard | drop-d | dadgad | open-g | …", "A named tuning for this instrument; see the tuning list."),
+            named("strings", "string", "Open strings from the lowest up, such as `\"D2 A2 D3 G3 B3 E4\"`. `G4/5` is a string that starts at fret 5, like a banjo's fifth string."),
+        ]),
+    C::new(&["capo"], "Fretted instruments", Here,
+        "Put a capo on (or take it off with `fret: 0`) from here on. Tab frets count from the capo; the notation follows `capo.notation`.",
+        "#capo(fret: 2) a4 b c d #capo(fret: 0) e1")
+        .params(&[named("fret", "number", "The fret the capo is on; `0` takes it off.")]),
+    C::new(&["position"], "Fretted instruments", Here,
+        "Steer the automatic choice of strings and frets toward a hand position from here on; `auto` lets the engine choose freely again.",
+        "#position(fret: 5) a4 b c d #position(fret: auto) e1")
+        .params(&[named("fret", "number | auto", "The lowest fret under the hand.")]),
     // ── Parts and cues ──
     C::new(&["cue"], "Parts and cues", Here,
         "A cue: the bracketed music is this part's own (usually rests); over it, the notes another part plays at the same time are drawn small, labelled with that part's name. The cue reads the other part's music when the score is engraved, so it always matches. Cues appear in part scores only, unless `cues.in-score` is on. Named arguments only, in any order; every `cues` style setting can be given to one cue.",
@@ -439,6 +467,9 @@ mod tests {
             match n {
                 "cue" => src = "#cue(part: oboe)".into(),
                 "only" => src = "#only(in: parts)".into(),
+                "tuning" => src = "#tuning(preset: drop-d)".into(),
+                "capo" => src = "#capo(fret: 2)".into(),
+                "position" => src = "#position(fret: 5)".into(),
                 _ => {}
             }
             match c.body {

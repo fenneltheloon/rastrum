@@ -19,16 +19,18 @@ const HELP: &str = "\
 rastrum — a modern music engraver built on Typst
 
 USAGE:
-  rastrum compile <input.ras|input.typ> [-o <output>] [options]
-  rastrum build   <input.ras> [-o <score.pdf>] [options]   full score and every part score
-  rastrum parts   <input.ras> [-o <dir>] [options]   one part score per part
-  rastrum check   <input.ras>                       report errors and warnings
+  rastrum compile [<input.ras|input.typ>] [-o <output>] [options]
+  rastrum build   [<input.ras>] [-o <score.pdf>] [options]   full score and every part score
+  rastrum parts   [<input.ras>] [-o <dir>] [options]   one part score per part
+  rastrum check   [<input.ras>]                     report errors and warnings
   rastrum engrave <input.ras> [options]             raw engraving as JSON
   rastrum svg     <input.ras> [-o out.svg]          standalone SVG of all systems
   rastrum style   [<search>] [--json]               list every style setting
   rastrum commands [<search>] [--json]              list every music command
   rastrum instruments [<search>]                    list instrument defaults
   rastrum new <file.ras> [--instruments a,b,c]      start a new score
+  rastrum new <folder> --movements \"A,B\" [--layout by-movement|by-player] [--instruments a,b]
+                                                    start a project of several movements
   rastrum mdbook                                    mdbook preprocessor (see docs)
 
 OPTIONS:
@@ -50,7 +52,18 @@ OPTIONS:
   --font <name>              text font (style `text.font`, default Noto Serif)
   --width <staff spaces>     system width, overriding the page
   --ppi <n>                  resolution for PNG output (default 144)
+  --movement <handle|n>      only this movement of a work (repeatable)
+  --watch                    rebuild whenever a file of the project changes
   --root <dir>               project root for .typ files (default: input's folder)
+
+PROJECTS:
+  A rastrum.toml in the current folder or a parent marks a project:
+    [project]
+    main = \"score.ras\"          the main file
+    output = \"build/\"           where build and parts write (optional)
+    require-player-list = true  works with movements must list their players
+  With it, commands need no input file. Compiling a file the main file includes
+  engraves it in context: that movement, or that part of that movement.
 ";
 
 #[derive(Default, Clone)]
@@ -71,6 +84,13 @@ struct Args {
     instruments: Vec<String>,
     query: Option<String>,
     json: bool,
+    /// `--movement`: movements to engrave.
+    movements: Vec<String>,
+    /// `--movements "A,B"` for `new`.
+    new_movements: Vec<String>,
+    layout: Option<String>,
+    watch: bool,
+    require_player_list: bool,
 }
 
 /// A `--set` value: JSON when it parses as JSON (numbers, booleans, arrays), else a string.
@@ -119,6 +139,10 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
             "--root" => a.root = Some(val(&arg)?.into()),
             "--instruments" => a.instruments = val(&arg)?.split(',').map(|s| s.trim().to_string()).collect(),
             "--json" => a.json = true,
+            "--movement" => a.movements.push(val(&arg)?),
+            "--movements" => a.new_movements = val(&arg)?.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
+            "--layout" => a.layout = Some(val(&arg)?),
+            "--watch" | "-w" => a.watch = true,
             "-h" | "--help" => a.cmd = "help".into(),
             s if s.starts_with('-') => return Err(format!("unknown option {s}")),
             s => {
@@ -141,6 +165,21 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let args = match in_project(args) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if args.watch && matches!(args.cmd.as_str(), "compile" | "c" | "build" | "parts") {
+        return watch(&args);
+    }
+    run(&args)
+}
+
+fn run(args: &Args) -> ExitCode {
+    let args = args.clone();
     let result = match args.cmd.as_str() {
         "compile" | "c" => compile(&args),
         "parts" => parts(&args).map(|_| ()),
@@ -246,7 +285,137 @@ fn engrave_opts(args: &Args) -> Options {
         parts: if args.only.is_empty() { None } else { Some(args.only.clone()) },
         part: args.parts.first().cloned(),
         style: Value::Object(args.style.clone()),
+        movements: if args.movements.is_empty() { None } else { Some(args.movements.clone()) },
+        require_player_list: args.require_player_list,
         ..Default::default()
+    }
+}
+
+/// `rastrum.toml`: the project's settings.
+#[derive(serde::Deserialize, Default)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+struct Config {
+    #[serde(default)]
+    project: ProjectConfig,
+}
+
+#[derive(serde::Deserialize, Default)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+struct ProjectConfig {
+    main: Option<PathBuf>,
+    output: Option<PathBuf>,
+    #[serde(default)]
+    require_player_list: bool,
+}
+
+/// The nearest `rastrum.toml` at or above `dir`: its folder and settings.
+fn find_config(dir: &Path) -> Result<Option<(PathBuf, Config)>, String> {
+    let start = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    for d in start.ancestors() {
+        let f = d.join("rastrum.toml");
+        if f.is_file() {
+            let text = std::fs::read_to_string(&f).map_err(|e| format!("cannot read {}: {e}", f.display()))?;
+            let cfg: Config = toml::from_str(&text).map_err(|e| format!("{}: {e}", f.display()))?;
+            return Ok(Some((d.to_path_buf(), cfg)));
+        }
+    }
+    Ok(None)
+}
+
+/// Apply the project around the input, if any: the main file when no input is
+/// given, the output folder, and for a file the main file includes, which
+/// movement and part it is.
+fn in_project(mut a: Args) -> Result<Args, String> {
+    if !matches!(a.cmd.as_str(), "compile" | "c" | "build" | "parts" | "check" | "engrave" | "svg") {
+        return Ok(a);
+    }
+    if a.input.as_ref().is_some_and(|p| p.extension().is_some_and(|e| e == "typ")) {
+        return Ok(a);
+    }
+    let here = match &a.input {
+        Some(p) => p.parent().filter(|d| !d.as_os_str().is_empty()).map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(".")),
+        None => PathBuf::from("."),
+    };
+    let Some((root, cfg)) = find_config(&here)? else {
+        if a.input.is_none() {
+            return Err("missing input file (or a rastrum.toml naming the main file in this folder or a parent)".into());
+        }
+        return Ok(a);
+    };
+    a.require_player_list = cfg.project.require_player_list;
+    let Some(main) = cfg.project.main.map(|m| root.join(m)) else {
+        if a.input.is_none() {
+            return Err(format!("{} does not name the main file: add `main = \"score.ras\"` under [project]", root.join("rastrum.toml").display()));
+        }
+        return Ok(a);
+    };
+    let main = std::fs::canonicalize(&main).map_err(|e| format!("cannot read the main file {}: {e}", main.display()))?;
+    let input = match &a.input {
+        None => main.clone(),
+        Some(p) => std::fs::canonicalize(p).map_err(|e| format!("cannot read {}: {e}", p.display()))?,
+    };
+    if input == main {
+        a.input = Some(main.clone());
+        if a.output.is_none() && a.cmd != "compile" && a.cmd != "c" {
+            if let Some(out) = &cfg.project.output {
+                let stem = main.file_stem().and_then(|s| s.to_str()).unwrap_or("score");
+                a.output = Some(match a.cmd.as_str() {
+                    "parts" => root.join(out).join(format!("{stem}.parts")),
+                    _ => root.join(out).join(format!("{stem}.pdf")),
+                });
+            }
+        }
+        return Ok(a);
+    }
+    // An included file: engrave it in the context of the whole work.
+    let main_dir = main.parent().unwrap_or(Path::new("."));
+    let Ok(rel) = input.strip_prefix(main_dir) else { return Ok(a) };
+    let rel = rel.to_string_lossy().replace('\\', "/");
+    let src = std::fs::read_to_string(&main).map_err(|e| format!("cannot read {}: {e}", main.display()))?;
+    let load = |p: &str| std::fs::read_to_string(main_dir.join(p)).map_err(|e| e.to_string());
+    let Some(owner) = rastrum_core::file_owner(&src, &load, &rel) else { return Ok(a) };
+    eprintln!("{} is part of {}: engraving it in context", rel, main.display());
+    if a.output.is_none() {
+        let fmt = a.format.clone().unwrap_or_else(|| "pdf".into());
+        a.output = Some(input.with_extension(fmt));
+    }
+    a.input = Some(main);
+    if let Some(n) = owner.movement {
+        if a.movements.is_empty() {
+            a.movements.push((n + 1).to_string());
+        }
+    }
+    if let Some(p) = owner.part {
+        if a.parts.is_empty() && matches!(a.cmd.as_str(), "compile" | "c" | "engrave" | "svg") {
+            a.parts.push(p);
+        }
+    }
+    Ok(a)
+}
+
+/// Rebuild whenever a file of the project changes, until interrupted.
+fn watch(args: &Args) -> ExitCode {
+    let Some(input) = args.input.clone() else { return ExitCode::FAILURE };
+    let dir = input.parent().filter(|d| !d.as_os_str().is_empty()).map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("."));
+    let files = |src: &str| -> Vec<PathBuf> {
+        let mut v = vec![input.clone()];
+        let load = |p: &str| std::fs::read_to_string(dir.join(p)).map_err(|e| e.to_string());
+        v.extend(rastrum_core::project_files(src, &load).into_iter().map(|f| dir.join(f)));
+        v
+    };
+    let stamp = |fs: &[PathBuf]| -> Vec<Option<std::time::SystemTime>> { fs.iter().map(|f| std::fs::metadata(f).and_then(|m| m.modified()).ok()).collect() };
+    loop {
+        let _ = run(args);
+        let src = std::fs::read_to_string(&input).unwrap_or_default();
+        let fs = files(&src);
+        let before = stamp(&fs);
+        eprintln!("watching {} file{} (Ctrl-C to stop)", fs.len(), if fs.len() == 1 { "" } else { "s" });
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            if stamp(&fs) != before {
+                break;
+            }
+        }
     }
 }
 
@@ -495,7 +664,49 @@ fn interval_name(iv: rastrum_core::pitch::Interval) -> String {
     format!("{} {}{}", if down { "−" } else { "+" }, quality, steps + 1)
 }
 
+/// Labels for a list of instrument ids: numbered when one appears more than once.
+fn labels_for(insts: &[String]) -> Result<Vec<(String, &'static rastrum_core::instruments::Instrument)>, String> {
+    let mut out = vec![];
+    let mut seen: HashMap<&str, usize> = HashMap::new();
+    for id in insts {
+        let inst = rastrum_core::instruments::lookup(id).ok_or_else(|| format!("unknown instrument `{id}` (see `rastrum instruments`)"))?;
+        let total = insts.iter().filter(|i| rastrum_core::instruments::lookup(i).map(|x| x.id) == Some(inst.id)).count();
+        let n = seen.entry(inst.id).or_default();
+        *n += 1;
+        out.push((if total > 1 { format!("{}{}", inst.id, n) } else { inst.id.to_string() }, inst));
+    }
+    Ok(out)
+}
+
+/// Starting music for a part body, one line per staff, each line indented by `indent`.
+fn starter_music(inst: &rastrum_core::instruments::Instrument, indent: &str) -> String {
+    if inst.clefs.len() > 1 {
+        inst.clefs.iter().map(|_| format!("{indent}staff {{ c4 d e f | g1 |. }}\n")).collect()
+    } else if inst.percussion {
+        format!("{indent}{}\n", if inst.staff_lines >= 5 { "hh8 hh <hh sn> hh hh hh <hh sn> hh | <cr bd>1 |." } else { "x4 x x x | x1 |." })
+    } else {
+        format!("{indent}c4 d e f | g1 |.\n")
+    }
+}
+
+/// A file name or handle from a title: `Allegro con brio` → `allegro-con-brio`.
+fn slug(title: &str) -> String {
+    let mut s = String::new();
+    for c in title.chars() {
+        if c.is_ascii_alphanumeric() {
+            s.push(c.to_ascii_lowercase());
+        } else if !s.ends_with('-') && !s.is_empty() {
+            s.push('-');
+        }
+    }
+    let s = s.trim_end_matches('-').to_string();
+    if s.is_empty() || s.chars().next().is_some_and(|c| c.is_ascii_digit()) { format!("m-{s}") } else { s }
+}
+
 fn new_score(args: &Args) -> Result<(), String> {
+    if !args.new_movements.is_empty() {
+        return new_project(args);
+    }
     let path = args.input.clone().ok_or("usage: rastrum new <file.ras> [--instruments violin,cello]")?;
     if path.exists() {
         return Err(format!("{} already exists", path.display()));
@@ -503,28 +714,65 @@ fn new_score(args: &Args) -> Result<(), String> {
     let insts = if args.instruments.is_empty() { vec!["piano".to_string()] } else { args.instruments.clone() };
     let title = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Untitled").replace(['-', '_'], " ");
     let mut s = format!("title \"{title}\"\ncomposer \"\"\n#key(c, major)\n#time(4/4)\n#tempo[Moderato]\n\n");
-    let mut seen: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
-    for id in &insts {
-        let inst = rastrum_core::instruments::lookup(id).ok_or_else(|| format!("unknown instrument `{id}` (see `rastrum instruments`)"))?;
-        // Labels are unique: number instruments that appear more than once.
-        let total = insts.iter().filter(|i| rastrum_core::instruments::lookup(i).map(|x| x.id) == Some(inst.id)).count();
-        let n = seen.entry(inst.id).or_default();
-        *n += 1;
-        let label = if total > 1 { format!("{}{}", inst.id, n) } else { inst.id.to_string() };
-        if inst.clefs.len() > 1 {
-            s.push_str(&format!("part <{label}> {{\n"));
-            for _ in inst.clefs {
-                s.push_str("  staff { c4 d e f | g1 |. }\n");
-            }
-            s.push_str("}\n\n");
-        } else if inst.percussion {
-            s.push_str(&format!("part <{label}> {{\n  {}\n}}\n\n", if inst.staff_lines >= 5 { "hh8 hh <hh sn> hh hh hh <hh sn> hh | <cr bd>1 |." } else { "x4 x x x | x1 |." }));
-        } else {
-            s.push_str(&format!("part <{label}> {{\n  c4 d e f | g1 |.\n}}\n\n"));
-        }
+    for (label, inst) in labels_for(&insts)? {
+        s.push_str(&format!("part <{label}> {{\n{}}}\n\n", starter_music(inst, "  ")));
     }
     std::fs::write(&path, s).map_err(|e| e.to_string())?;
     eprintln!("created {} — compile with `rastrum compile {}`", path.display(), path.display());
+    Ok(())
+}
+
+/// `rastrum new <folder> --movements "A,B" [--layout by-movement|by-player]`:
+/// a project folder with `rastrum.toml`, a main file with the player list, and
+/// one file per movement or per player and movement.
+fn new_project(args: &Args) -> Result<(), String> {
+    let dir = args.input.clone().ok_or("usage: rastrum new <folder> --movements \"Allegro,Adagio\" [--layout by-movement|by-player]")?;
+    if dir.exists() {
+        return Err(format!("{} already exists", dir.display()));
+    }
+    let by_player = match args.layout.as_deref() {
+        None | Some("by-movement") => false,
+        Some("by-player") => true,
+        Some(other) => return Err(format!("unknown layout `{other}` (by-movement or by-player)")),
+    };
+    let insts = if args.instruments.is_empty() { vec!["piano".to_string()] } else { args.instruments.clone() };
+    let players = labels_for(&insts)?;
+    let title = dir.file_name().and_then(|s| s.to_str()).unwrap_or("Untitled").replace(['-', '_'], " ");
+    let write = |rel: &str, text: String| -> Result<(), String> {
+        let p = dir.join(rel);
+        if let Some(d) = p.parent() {
+            std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+        }
+        std::fs::write(&p, text).map_err(|e| format!("cannot write {}: {e}", p.display()))
+    };
+    write("rastrum.toml", "[project]\nmain = \"score.ras\"\noutput = \"build/\"\n".into())?;
+    let mut main = format!("title \"{title}\"\ncomposer \"\"\n\n// The players, in score order.\n");
+    for (label, inst) in &players {
+        main.push_str(&format!("part <{label}> \"{}\" \"{}\"\n", inst.name, inst.short));
+    }
+    main.push('\n');
+    for (i, name) in args.new_movements.iter().enumerate() {
+        let n = i + 1;
+        let handle = slug(name);
+        let head = format!("movement <{handle}> \"{name}\" {{\n  #key(c, major)\n  #time(4/4)\n");
+        if by_player {
+            main.push_str(&format!("{head}  include parts \"parts/<label>/{n}.ras\"\n}}\n\n"));
+            for (label, inst) in &players {
+                write(&format!("parts/{label}/{n}.ras"), starter_music(inst, ""))?;
+            }
+        } else {
+            let file = format!("{n}-{handle}.ras");
+            let mut m = head;
+            for (label, inst) in &players {
+                m.push_str(&format!("  part <{label}> {{\n{}  }}\n", starter_music(inst, "    ")));
+            }
+            m.push_str("}\n");
+            write(&file, m)?;
+            main.push_str(&format!("include \"{file}\"\n"));
+        }
+    }
+    write("score.ras", main)?;
+    eprintln!("created {}/ — build it with `cd {} && rastrum build`", dir.display(), dir.display());
     Ok(())
 }
 

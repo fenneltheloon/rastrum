@@ -141,6 +141,7 @@ fn expand_placeholders(line: &str) -> Result<String, String> {
             "commands" => commands_reference(arg),
             "instruments" => instruments_reference(arg),
             "papers" => papers_reference(),
+            "tunings" => tunings_reference(),
             "cli-help" => format!("```text\n{}```", crate::HELP),
             "version" => env!("CARGO_PKG_VERSION").to_string(),
             other => return Err(format!("unknown placeholder `{{{{#rastrum {other}}}}}`")),
@@ -326,6 +327,20 @@ pub fn instruments_reference(family: Option<&str>) -> String {
     s
 }
 
+/// Every built-in tuning preset, by instrument.
+pub fn tunings_reference() -> String {
+    let mut s = String::from("| Instruments | Preset | Strings, lowest first |\n|---|---|---|\n");
+    for (fam, name, strings) in rastrum_core::fretted::all_presets() {
+        let users: Vec<String> = rastrum_core::instruments::INSTRUMENTS
+            .iter()
+            .filter(|i| rastrum_core::fretted::family_of(i.id) == Some(*fam))
+            .map(|i| format!("`{}`", i.id))
+            .collect();
+        s.push_str(&format!("| {} | `{name}` | {strings} |\n", users.join(", ")));
+    }
+    s
+}
+
 pub fn papers_reference() -> String {
     let mut s = String::from("| Name | Width | Height |\n|---|---|---|\n");
     for (name, w, h) in rastrum_core::style::PAPERS {
@@ -365,5 +380,24 @@ mod tests {
     fn failing_examples_must_fail() {
         assert!(process("```rastrum,fail\npart <flute> { c4 #bogus }\n```\n").unwrap().contains("rastrum-diagnostics"));
         assert!(process("```rastrum\npart <flute> { c4 #bogus }\n```\n").is_err());
+    }
+
+    #[test]
+    fn every_chapter_engraves() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/src");
+        let mut stack = vec![root];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else if path.extension().is_some_and(|e| e == "md") {
+                    let md = std::fs::read_to_string(&path).unwrap();
+                    if let Err(e) = process(&md) {
+                        panic!("{}: {e}", path.display());
+                    }
+                }
+            }
+        }
     }
 }

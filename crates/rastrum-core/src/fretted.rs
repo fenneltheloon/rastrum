@@ -1,0 +1,498 @@
+//! Fretted instruments: tunings, capos and the choice of string and fret.
+//!
+//! Strings are numbered as players number them: string 1 is the highest
+//! sounding string in standard tuning (the thinnest), and a [`Tuning`] stores
+//! its strings in that order. A capo raises every string it covers; fret
+//! numbers in tablature count from the capo, which reads as fret 0.
+
+use crate::pitch::Pitch;
+
+/// One string of a fretted instrument.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StringDef {
+    /// Open pitch, at sounding pitch.
+    pub open: Pitch,
+    /// The lowest fret the string can be stopped at: 0 for ordinary strings, 5
+    /// for the short fifth string of a five-string banjo, whose open pitch is
+    /// the pitch at its fifth fret.
+    pub first_fret: u8,
+}
+
+/// The strings of a fretted instrument, string 1 first.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tuning {
+    pub strings: Vec<StringDef>,
+    /// The highest fret.
+    pub frets: u8,
+}
+
+/// A note on a string: string number (from 1) and fret, counted from the capo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Fretting {
+    pub string: u8,
+    pub fret: u8,
+}
+
+/// Parse a pitch in scientific notation: `E2`, `F#3`, `Bb1`, `c#4`.
+pub fn parse_scientific(s: &str) -> Option<Pitch> {
+    let mut chars = s.trim().chars().peekable();
+    let step = match chars.next()?.to_ascii_lowercase() {
+        'c' => 0,
+        'd' => 1,
+        'e' => 2,
+        'f' => 3,
+        'g' => 4,
+        'a' => 5,
+        'b' => 6,
+        _ => return None,
+    };
+    let mut alter: i8 = 0;
+    while let Some(&c) = chars.peek() {
+        match c {
+            '#' | '♯' => alter += 1,
+            'b' | '♭' => alter -= 1,
+            'x' | '𝄪' => alter += 2,
+            _ => break,
+        }
+        chars.next();
+    }
+    let rest: String = chars.collect();
+    let octave: i8 = rest.parse().ok()?;
+    Some(Pitch::new(step, alter, octave))
+}
+
+impl Tuning {
+    /// Build a tuning from pitches listed from the lowest string up, as
+    /// players name tunings ("D A D G B E"). A string written with a `/5`
+    /// suffix starts at that fret, like the short string of a banjo.
+    pub fn parse(s: &str, frets: u8) -> Result<Tuning, String> {
+        let mut strings = Vec::new();
+        for word in s.split(|c: char| c.is_whitespace() || c == ',').filter(|w| !w.is_empty()) {
+            let (name, first) = match word.split_once('/') {
+                Some((n, f)) => (n, f.parse::<u8>().map_err(|_| format!("`{word}`: the number after `/` is the fret the string starts at"))?),
+                None => (word, 0),
+            };
+            let open = parse_scientific(name).ok_or_else(|| format!("`{name}` is not a pitch with an octave number, such as E2 or F#3"))?;
+            strings.push(StringDef { open, first_fret: first });
+        }
+        if strings.is_empty() {
+            return Err("a tuning needs at least one string".into());
+        }
+        strings.reverse();
+        Ok(Tuning { strings, frets })
+    }
+
+    pub fn len(&self) -> usize {
+        self.strings.len()
+    }
+
+    /// The open pitch of each string as a short label, lowest string first:
+    /// "D A D G B E".
+    pub fn names(&self) -> Vec<String> {
+        self.strings.iter().rev().map(|s| pitch_class_name(s.open)).collect()
+    }
+
+    /// Sounding semitone of a fretting, with the capo at `capo`.
+    pub fn semitones(&self, f: Fretting, capo: u8) -> Option<i32> {
+        let s = self.strings.get(f.string as usize - 1)?;
+        let physical = capo.max(s.first_fret) as i32 + f.fret as i32;
+        Some(s.open.semitones() + physical - s.first_fret as i32)
+    }
+
+    /// Every way to play the semitone `target` with the capo at `capo`.
+    pub fn candidates(&self, target: i32, capo: u8) -> Vec<Fretting> {
+        let mut out = Vec::new();
+        for (i, s) in self.strings.iter().enumerate() {
+            // Physical fret (from the nut) that sounds the target.
+            let physical = target - s.open.semitones() + s.first_fret as i32;
+            let lowest = capo.max(s.first_fret) as i32;
+            if physical >= lowest && physical <= self.frets as i32 {
+                out.push(Fretting { string: i as u8 + 1, fret: (physical - lowest) as u8 });
+            }
+        }
+        out
+    }
+}
+
+/// "E", "F♯", "B♭": the name of a pitch without its octave, for tuning labels.
+pub fn pitch_class_name(p: Pitch) -> String {
+    let acc = match p.alter {
+        -2 => "𝄫",
+        -1 => "♭",
+        1 => "♯",
+        2 => "𝄪",
+        _ => "",
+    };
+    format!("{}{}", crate::pitch::STEP_NAMES[p.step as usize], acc)
+}
+
+/// Built-in tunings: (instrument, preset name, strings lowest first, frets).
+/// The first preset of each instrument is its standard tuning.
+static PRESETS: &[(&str, &str, &str)] = &[
+    ("guitar", "standard", "E2 A2 D3 G3 B3 E4"),
+    ("guitar", "drop-d", "D2 A2 D3 G3 B3 E4"),
+    ("guitar", "double-drop-d", "D2 A2 D3 G3 B3 D4"),
+    ("guitar", "drop-c", "C2 G2 C3 F3 A3 D4"),
+    ("guitar", "dadgad", "D2 A2 D3 G3 A3 D4"),
+    ("guitar", "open-d", "D2 A2 D3 F#3 A3 D4"),
+    ("guitar", "open-e", "E2 B2 E3 G#3 B3 E4"),
+    ("guitar", "open-g", "D2 G2 D3 G3 B3 D4"),
+    ("guitar", "open-a", "E2 A2 E3 A3 C#4 E4"),
+    ("guitar", "open-c", "C2 G2 C3 G3 C4 E4"),
+    ("guitar", "half-step-down", "Eb2 Ab2 Db3 Gb3 Bb3 Eb4"),
+    ("guitar", "whole-step-down", "D2 G2 C3 F3 A3 D4"),
+    ("guitar", "seven-string", "B1 E2 A2 D3 G3 B3 E4"),
+    ("guitar", "eight-string", "F#1 B1 E2 A2 D3 G3 B3 E4"),
+    ("bass-guitar", "standard", "E1 A1 D2 G2"),
+    ("bass-guitar", "drop-d", "D1 A1 D2 G2"),
+    ("bass-guitar", "half-step-down", "Eb1 Ab1 Db2 Gb2"),
+    ("bass-guitar", "five-string", "B0 E1 A1 D2 G2"),
+    ("bass-guitar", "five-string-high-c", "E1 A1 D2 G2 C3"),
+    ("bass-guitar", "six-string", "B0 E1 A1 D2 G2 C3"),
+    ("ukulele", "standard", "G4 C4 E4 A4"),
+    ("ukulele", "low-g", "G3 C4 E4 A4"),
+    ("ukulele", "d-tuning", "A4 D4 F#4 B4"),
+    ("ukulele", "baritone", "D3 G3 B3 E4"),
+    ("mandolin", "standard", "G3 D4 A4 E5"),
+    ("banjo", "standard", "G4/5 D3 G3 B3 D4"),
+    ("banjo", "open-g", "G4/5 D3 G3 B3 D4"),
+    ("banjo", "double-c", "G4/5 C3 G3 C4 D4"),
+    ("banjo", "open-d", "F#4/5 D3 F#3 A3 D4"),
+    ("banjo", "tenor", "C3 G3 D4 A4"),
+    ("bouzouki", "standard", "G2 D3 A3 D4"),
+    ("bouzouki", "greek", "C3 F3 A3 D4"),
+    ("lute", "standard", "G2 C3 F3 A3 D4 G4"),
+];
+
+/// Number of frets on the fingerboard of a fretted instrument.
+fn fret_count(instrument: &str) -> u8 {
+    match instrument {
+        "guitar" => 24,
+        "bass-guitar" => 24,
+        "ukulele" => 18,
+        "mandolin" => 20,
+        "banjo" => 22,
+        "bouzouki" => 22,
+        "lute" => 10,
+        _ => 24,
+    }
+}
+
+/// The preset family an instrument id uses, if it is fretted.
+pub fn family_of(instrument: &str) -> Option<&'static str> {
+    Some(match instrument {
+        "guitar" | "electric-guitar" | "jazz-guitar" => "guitar",
+        "bass-guitar" => "bass-guitar",
+        "ukulele" => "ukulele",
+        "mandolin" => "mandolin",
+        "banjo" => "banjo",
+        "bouzouki" => "bouzouki",
+        "lute" => "lute",
+        _ => return None,
+    })
+}
+
+pub fn is_fretted(instrument: &str) -> bool {
+    family_of(instrument).is_some()
+}
+
+/// A named tuning for an instrument; `standard` is always available.
+pub fn preset(instrument: &str, name: &str) -> Option<Tuning> {
+    let fam = family_of(instrument)?;
+    let (_, _, s) = PRESETS.iter().find(|(i, n, _)| *i == fam && *n == name)?;
+    Tuning::parse(s, fret_count(fam)).ok()
+}
+
+pub fn standard_tuning(instrument: &str) -> Option<Tuning> {
+    preset(instrument, "standard")
+}
+
+/// Names of every preset for an instrument, for error messages and docs.
+pub fn preset_names(instrument: &str) -> Vec<&'static str> {
+    let Some(fam) = family_of(instrument) else { return Vec::new() };
+    PRESETS.iter().filter(|(i, _, _)| *i == fam).map(|(_, n, _)| *n).collect()
+}
+
+/// Every preset as (instrument family, name, strings lowest first).
+pub fn all_presets() -> &'static [(&'static str, &'static str, &'static str)] {
+    PRESETS
+}
+
+/// Preferences for the automatic choice of strings and frets.
+#[derive(Clone, Copy, Debug)]
+pub struct FretPrefs {
+    /// Widest stretch, in frets, between the lowest and highest stopped note
+    /// of a chord.
+    pub max_span: u8,
+    /// Whether open strings are preferred to the same note stopped.
+    pub prefer_open: bool,
+}
+
+impl Default for FretPrefs {
+    fn default() -> Self {
+        FretPrefs { max_span: 4, prefer_open: true }
+    }
+}
+
+/// One moment to fret: the semitones sounding together, each with a string
+/// forced by the score (`c4s5`) or left to the engine, and the hand position
+/// asked for with `#position`.
+#[derive(Clone, Debug, Default)]
+pub struct FretEvent {
+    pub notes: Vec<(i32, Option<u8>)>,
+    pub position: Option<u8>,
+    pub capo: u8,
+}
+
+/// The engine's answer for one note.
+pub type FretResult = Option<Fretting>;
+
+/// Choose a string and fret for every note of a sequence of events, so that
+/// each chord is playable and the hand moves as little as possible.
+///
+/// Each event's possible fingerings are scored on their own (stretch, height
+/// on the neck, distance from a requested position) and then a shortest path
+/// through the whole sequence adds the cost of moving between them. Notes no
+/// string can reach come back as `None`.
+pub fn assign(tuning: &Tuning, events: &[FretEvent], prefs: FretPrefs) -> Vec<Vec<FretResult>> {
+    const MAX_CANDIDATES: usize = 48;
+    // Candidate fingerings per event: (cost, lowest and highest stopped fret, frettings).
+    let per_event: Vec<Vec<(f64, f64, f64, Vec<FretResult>)>> = events
+        .iter()
+        .map(|ev| {
+            let mut c = chord_candidates(tuning, ev, prefs);
+            c.sort_by(|a, b| a.0.total_cmp(&b.0));
+            c.truncate(MAX_CANDIDATES);
+            c
+        })
+        .collect();
+
+    // Viterbi over hand positions.
+    let mut best: Vec<Vec<(f64, usize)>> = Vec::with_capacity(events.len());
+    for (i, cands) in per_event.iter().enumerate() {
+        let mut row = Vec::with_capacity(cands.len());
+        for (cost, pos, hi, _) in cands {
+            if i == 0 || per_event[i - 1].is_empty() {
+                row.push((*cost, usize::MAX));
+                continue;
+            }
+            let prev = &per_event[i - 1];
+            let (mut bc, mut bj) = (f64::INFINITY, 0);
+            for (j, (_, ppos, _, _)) in prev.iter().enumerate() {
+                // Notes under the hand where it already is cost nothing; a
+                // shift costs a little, more the further it goes.
+                let span = prefs.max_span.max(1) as f64;
+                let move_cost = if pos.is_nan() || ppos.is_nan() || (*pos >= *ppos && *hi <= ppos + span - 1.0) { 0.0 } else { 0.2 + (pos - ppos).abs() * 0.1 };
+                let c = best[i - 1][j].0 + move_cost;
+                if c < bc {
+                    bc = c;
+                    bj = j;
+                }
+            }
+            row.push((bc + cost, bj));
+        }
+        best.push(row);
+    }
+
+    let mut out: Vec<Vec<FretResult>> = events.iter().map(|e| vec![None; e.notes.len()]).collect();
+    let mut i = events.len();
+    let mut pick: Option<usize> = None;
+    while i > 0 {
+        i -= 1;
+        if per_event[i].is_empty() {
+            pick = None;
+            continue;
+        }
+        let k = match pick {
+            Some(k) if k != usize::MAX => k,
+            _ => (0..best[i].len()).min_by(|&a, &b| best[i][a].0.total_cmp(&best[i][b].0)).unwrap(),
+        };
+        out[i] = per_event[i][k].3.clone();
+        pick = Some(best[i][k].1);
+    }
+    out
+}
+
+/// Every playable fingering of one event, with its own cost and the hand
+/// position it implies (`NaN` when every note is open).
+fn chord_candidates(tuning: &Tuning, ev: &FretEvent, prefs: FretPrefs) -> Vec<(f64, f64, f64, Vec<FretResult>)> {
+    let options: Vec<Vec<Fretting>> = ev
+        .notes
+        .iter()
+        .map(|&(semi, forced)| {
+            let all = tuning.candidates(semi, ev.capo);
+            match forced {
+                Some(s) => all.into_iter().filter(|f| f.string == s).collect(),
+                None => all,
+            }
+        })
+        .collect();
+    // Notes that cannot be played are left out of the search and come back as None.
+    let playable: Vec<usize> = (0..options.len()).filter(|&i| !options[i].is_empty()).collect();
+    let mut out = Vec::new();
+    // Each note takes a string of its own. When the chord cannot be played
+    // whole, notes may be left out (at a high cost) so the rest still are.
+    fn walk(
+        k: usize,
+        playable: &[usize],
+        options: &[Vec<Fretting>],
+        current: &mut Vec<Option<Fretting>>,
+        out: &mut Vec<Vec<Option<Fretting>>>,
+        limit: usize,
+        allow_drop: bool,
+    ) {
+        if out.len() >= limit {
+            return;
+        }
+        if k == playable.len() {
+            out.push(current.clone());
+            return;
+        }
+        for f in &options[playable[k]] {
+            if current.iter().flatten().any(|c| c.string == f.string) {
+                continue;
+            }
+            current.push(Some(*f));
+            walk(k + 1, playable, options, current, out, limit, allow_drop);
+            current.pop();
+        }
+        if allow_drop {
+            current.push(None);
+            walk(k + 1, playable, options, current, out, limit, allow_drop);
+            current.pop();
+        }
+    }
+    let mut combos = Vec::new();
+    walk(0, &playable, &options, &mut Vec::new(), &mut combos, 4096, false);
+    if combos.is_empty() {
+        walk(0, &playable, &options, &mut Vec::new(), &mut combos, 4096, true);
+        combos.retain(|c| c.iter().any(|f| f.is_some()));
+    }
+    for combo in combos {
+        let dropped = combo.iter().filter(|f| f.is_none()).count();
+        let combo: Vec<Option<Fretting>> = combo;
+        let stopped: Vec<u8> = combo.iter().flatten().map(|f| f.fret).filter(|&f| f > 0).collect();
+        let (lo, hi) = (stopped.iter().min().copied(), stopped.iter().max().copied());
+        let span = match (lo, hi) {
+            (Some(l), Some(h)) => h - l,
+            _ => 0,
+        };
+        let mut cost = dropped as f64 * 100.0;
+        if span > prefs.max_span {
+            cost += 20.0 + (span - prefs.max_span) as f64 * 10.0;
+        }
+        cost += span as f64 * 0.3;
+        let pos = match lo {
+            Some(l) => l as f64,
+            None => f64::NAN,
+        };
+        // Lower on the neck is easier to read and play, and the high frets
+        // are kept for when they are needed.
+        if let Some(h) = hi {
+            cost += h as f64 * 0.1 + (h as f64 - 5.0).max(0.0) * 0.3;
+        }
+        for f in combo.iter().flatten() {
+            if f.fret == 0 && !prefs.prefer_open {
+                cost += 1.0;
+            }
+            if f.fret == 0 && prefs.prefer_open {
+                cost -= 0.2;
+            }
+        }
+        if let (Some(want), Some(l)) = (ev.position, lo) {
+            // Within the hand at the requested position is free.
+            let w = want as f64;
+            let off = if (l as f64) < w { w - l as f64 } else { ((l as f64) - (w + prefs.max_span as f64 - 1.0)).max(0.0) };
+            cost += off * 3.0;
+        }
+        let mut result: Vec<FretResult> = vec![None; ev.notes.len()];
+        for (k, f) in playable.iter().zip(combo) {
+            result[*k] = f;
+        }
+        out.push((cost, pos, hi.map_or(f64::NAN, |h| h as f64), result));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn semi(s: &str) -> i32 {
+        parse_scientific(s).unwrap().semitones()
+    }
+
+    #[test]
+    fn parse_tunings() {
+        let t = standard_tuning("guitar").unwrap();
+        assert_eq!(t.len(), 6);
+        assert_eq!(t.strings[0].open, Pitch::new(2, 0, 4)); // string 1 = E4
+        assert_eq!(t.names().join(" "), "E A D G B E");
+        assert_eq!(preset("electric-guitar", "drop-d").unwrap().names()[0], "D");
+        assert_eq!(standard_tuning("bass-guitar").unwrap().len(), 4);
+        assert!(Tuning::parse("E2 A2 X3", 24).is_err());
+        assert_eq!(parse_scientific("F#3"), Some(Pitch::new(3, 1, 3)));
+        assert_eq!(parse_scientific("Bb1"), Some(Pitch::new(6, -1, 1)));
+        assert!(standard_tuning("violin").is_none());
+    }
+
+    #[test]
+    fn candidates_and_capo() {
+        let t = standard_tuning("guitar").unwrap();
+        // E4 is open string 1, fret 5 on string 2, 9 on 3, 14 on 4, 19 on 5, 24 on 6.
+        let c = t.candidates(semi("E4"), 0);
+        assert_eq!(c.len(), 6);
+        assert_eq!(c[0], Fretting { string: 1, fret: 0 });
+        // With a capo at 2, F#4 is "open" string 1, and E4 cannot be played there.
+        assert_eq!(t.candidates(semi("F#4"), 2)[0], Fretting { string: 1, fret: 0 });
+        assert!(t.candidates(semi("E4"), 2).iter().all(|f| f.string != 1));
+        assert_eq!(t.semitones(Fretting { string: 1, fret: 0 }, 2), Some(semi("F#4")));
+        assert_eq!(t.semitones(Fretting { string: 6, fret: 3 }, 0), Some(semi("G2")));
+    }
+
+    #[test]
+    fn banjo_short_string() {
+        let t = standard_tuning("banjo").unwrap();
+        assert_eq!(t.strings[4].first_fret, 5);
+        // The open fifth string sounds G4 and is tabbed as 0.
+        assert_eq!(t.semitones(Fretting { string: 5, fret: 0 }, 0), Some(semi("G4")));
+        let on5: Vec<_> = t.candidates(semi("A4"), 0).into_iter().filter(|f| f.string == 5).collect();
+        assert_eq!(on5, vec![Fretting { string: 5, fret: 2 }]);
+        assert!(t.candidates(semi("F4"), 0).iter().all(|f| f.string != 5));
+    }
+
+    #[test]
+    fn open_chords_and_scales() {
+        let t = standard_tuning("guitar").unwrap();
+        // C major chord: C3 E3 G3 C4 E4 → x32010.
+        let ev = FretEvent { notes: ["C3", "E3", "G3", "C4", "E4"].iter().map(|s| (semi(s), None)).collect(), ..Default::default() };
+        let r = assign(&t, &[ev], FretPrefs::default());
+        let got: Vec<_> = r[0].iter().map(|f| f.map(|f| (f.string, f.fret)).unwrap()).collect();
+        assert_eq!(got, vec![(5, 3), (4, 2), (3, 0), (2, 1), (1, 0)]);
+        // A melody climbs one string before it jumps up the neck.
+        let evs: Vec<FretEvent> = ["E4", "G4", "B4", "E5"].iter().map(|s| FretEvent { notes: vec![(semi(s), None)], ..Default::default() }).collect();
+        let r = assign(&t, &evs, FretPrefs::default());
+        assert_eq!(r[1][0], Some(Fretting { string: 1, fret: 3 }), "{r:?}");
+        // A scale stays in first position.
+        let evs: Vec<FretEvent> = ["G3", "A3", "B3", "C4", "D4"].iter().map(|s| FretEvent { notes: vec![(semi(s), None)], ..Default::default() }).collect();
+        let r = assign(&t, &evs, FretPrefs::default());
+        assert!(r.iter().all(|n| n[0].unwrap().fret <= 3), "{r:?}");
+    }
+
+    #[test]
+    fn forced_strings_and_positions() {
+        let t = standard_tuning("guitar").unwrap();
+        let ev = FretEvent { notes: vec![(semi("C4"), Some(3))], ..Default::default() };
+        assert_eq!(assign(&t, &[ev], FretPrefs::default())[0][0], Some(Fretting { string: 3, fret: 5 }));
+        // #position(7): A4 at fret 10 on string 2 rather than 5 on string 1.
+        let ev = FretEvent { notes: vec![(semi("A4"), None)], position: Some(7), capo: 0 };
+        assert_eq!(assign(&t, &[ev], FretPrefs::default())[0][0], Some(Fretting { string: 2, fret: 10 }));
+        // When two notes need the same string, one is left out.
+        let ev = FretEvent { notes: vec![(semi("E2"), None), (semi("F2"), None)], ..Default::default() };
+        let r = assign(&t, &[ev], FretPrefs::default());
+        assert_eq!(r[0].iter().filter(|f| f.is_some()).count(), 1);
+        // Out of range notes come back as None.
+        let ev = FretEvent { notes: vec![(semi("C2"), None)], ..Default::default() };
+        assert_eq!(assign(&t, &[ev], FretPrefs::default())[0][0], None);
+    }
+}

@@ -15,7 +15,9 @@ Part scores are engraved:
 - with the part's [cues](../guide/cues.md)
 
 Everything else comes from the main file, so a house style applies to the parts
-too. Each part score is named after its [label](../guide/parts.md#labels):
+too. In a work with [movements](../guide/movements.md), a part score runs
+through every movement, each under its heading, and prints *tacet* for a
+movement the player sits out. Each part score is named after its [label](../guide/parts.md#labels):
 `part <horn1> "Horn 1" { … }` becomes `score.parts/horn1.pdf`.
 
 ## Settings per output

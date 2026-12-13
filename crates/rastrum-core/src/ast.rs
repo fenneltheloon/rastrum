@@ -22,6 +22,41 @@ pub struct Document {
     pub parts: Vec<PartDef>,
     /// `score { … }`, `parts { … }` and `parts(part: horn) { … }` blocks, in order.
     pub outputs: Vec<OutputBlock>,
+    /// The player list: `part <label> "Name"` with no body, at the top level of
+    /// a work with movements.
+    pub players: Vec<PartDef>,
+    /// `movement <handle> "Name" { … }` blocks, in order. Empty for a work of
+    /// one movement written without them.
+    pub movements: Vec<Movement>,
+    /// Which movement and part each included file belongs to (for compiling one
+    /// file of a project in context).
+    pub file_owners: Vec<FileOwner>,
+}
+
+/// One movement of a work: what the top level of a file holds, for that
+/// movement only.
+#[derive(Clone, Debug, Default)]
+pub struct Movement {
+    /// `<adagio>`: how the rest of the project names the movement.
+    pub handle: Option<(String, Span)>,
+    /// The full name, printed in the heading (`"Adagio"`, or `title "…"` inside).
+    pub title: Option<String>,
+    /// The movement's own header fields, commands, `global`, style, parts and
+    /// output blocks.
+    pub doc: Document,
+    /// Players who do not play in this movement: `tacet <viola> <violin2>`.
+    pub tacet: Vec<(String, Span)>,
+    pub span: Span,
+}
+
+/// An included file and where in the project it was included.
+#[derive(Clone, Debug)]
+pub struct FileOwner {
+    pub file: String,
+    /// Index of the movement it is inside, if any.
+    pub movement: Option<usize>,
+    /// Label of the part it is inside, if any.
+    pub part: Option<String>,
 }
 
 /// Which output a `score`/`parts` block, or an `#only`, applies to.
@@ -67,6 +102,13 @@ pub struct PartDef {
     pub span: Span,
 }
 
+impl PartDef {
+    /// True if the part has any music (a player-list entry has none).
+    pub fn has_music(&self) -> bool {
+        !self.staves.is_empty()
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct StaffDef {
     pub voices: Vec<Vec<Item>>,
@@ -106,7 +148,19 @@ pub struct PitchSpec {
     pub cautionary: bool,
     /// Drum name, for percussion staves.
     pub drum: Option<String>,
+    /// The string to play the note on, counted from the highest (`c4s5`, or
+    /// the `s4` of a tab note).
+    pub string: Option<u8>,
+    /// A tab note (`2s4`, `xs5`): the fret, or `None` for a dead note. Its
+    /// pitch comes from the tuning and capo.
+    pub tab: Option<Option<u8>>,
     pub span: Span,
+}
+
+impl PitchSpec {
+    pub fn is_tab(&self) -> bool {
+        self.tab.is_some()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -221,9 +275,20 @@ pub enum Command {
     NoBeam,
     /// `#autobeam(on|off)`: switch automatic beaming for this voice.
     AutoBeam(bool),
+    /// `#attacca`, `#attacca[attacca subito]`: go straight on to the next movement.
+    Attacca(Option<String>),
     /// `#beamgroups(3+3+2)`: beat grouping for automatic beams, in units of the
     /// time signature's denominator (empty = back to the meter's default).
     BeamGroups(Vec<u32>),
+    /// `#tab(show: both)`: which staves a fretted part shows, and whether
+    /// its tab staff has rhythms.
+    Tab { show: Option<String>, rhythms: Option<String> },
+    /// `#tuning(preset: drop-d)` / `#tuning(strings: "D2 A2 D3 G3 B3 E4")`.
+    Tuning { preset: Option<String>, strings: Option<String>, span: Span },
+    /// `#capo(fret: 2)`; 0 takes it off.
+    Capo(u8),
+    /// `#position(fret: 5)`: prefer frets around this one; `None` = automatic.
+    Position(Option<u8>),
 }
 
 #[derive(Clone, Debug)]

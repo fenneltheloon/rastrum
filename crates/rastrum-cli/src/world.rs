@@ -20,12 +20,14 @@ const PKG_LIB: &str = include_str!("../../../typst/rastrum/lib.typ");
 const PKG_TOML: &str = include_str!("../../../typst/rastrum/typst.toml");
 const PKG_WASM: &[u8] = include_bytes!("../../../typst/rastrum/rastrum.wasm");
 
-/// Noto Serif, Rastrum's default text font, embedded so scores look the same everywhere.
-const NOTO_SERIF: [&[u8]; 4] = [
+/// Noto Serif, Rastrum's default text font, embedded so scores look the same
+/// everywhere, and Noto Sans, the default font for tablature fret numbers.
+const NOTO_SERIF: [&[u8]; 5] = [
     include_bytes!("../../../assets/fonts/noto-serif/NotoSerif-Regular.ttf"),
     include_bytes!("../../../assets/fonts/noto-serif/NotoSerif-Italic.ttf"),
     include_bytes!("../../../assets/fonts/noto-serif/NotoSerif-Bold.ttf"),
     include_bytes!("../../../assets/fonts/noto-serif/NotoSerif-BoldItalic.ttf"),
+    include_bytes!("../../../assets/fonts/noto-sans/NotoSans-Regular.ttf"),
 ];
 
 fn fonts() -> &'static FontStore {
