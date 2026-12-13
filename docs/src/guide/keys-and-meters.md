@@ -36,7 +36,7 @@ rehearsal marks, tempo and breaks. Spacers (`s1*4`) move it through time.
 
 ```rastrum
 #global[
-  s1*2 #key(d, major) #mark s1*2 #time(3/4)
+  s1*2 #key(d, major) mark s1*2 #time(3/4)
 ]
 #part(<flute>)[ c4 d e f | g1 | f#4 e d c# | d1 | d4 e f# ]
 #part(<cello>)[ c1 | c | d | d | d2. ]

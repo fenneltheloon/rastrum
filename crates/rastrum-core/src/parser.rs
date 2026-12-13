@@ -1555,6 +1555,9 @@ impl<'l> Parser<'l> {
     fn music_item(&mut self, items: &mut Vec<Item>) {
         let start = self.pos;
         let Some(c) = self.peek() else { return };
+        if self.bare_dynamic(items, start) {
+            return;
+        }
         match c {
             '|' | ':' => {
                 if let Some(kind) = self.barline() {
@@ -1619,7 +1622,7 @@ impl<'l> Parser<'l> {
             }
             '{' => {
                 self.bump();
-                self.error(start, "braces do not group music; a tuplet is `3[ c8 d e ]`, and blocks are commands such as `#voice[ … ]`");
+                self.error(start, "braces do not group music; a tuplet is `#tuplet(3)[ c8 d e ]`, and blocks are commands such as `#voice[ … ]`");
                 let inner = self.music_seq(End::Char('}'));
                 items.extend(inner);
             }
@@ -1639,23 +1642,27 @@ impl<'l> Parser<'l> {
                 } else {
                     name
                 };
-                self.error(start, format!("commands start with `#`, not `\\`: write `#{target}` (with arguments in parentheses and text in brackets, e.g. `#key(d, major)`, `#mark[A]`)"));
+                let bare = commands::lookup(&target).is_some_and(|(c, _)| !c.takes_args() && c.body == commands::Body::None && target != "f");
+                let spelled = if bare { target.clone() } else { format!("#{target}") };
+                self.error(start, format!("commands are not written with `\\`: write `{spelled}` (a command with arguments or content takes `#`, e.g. `#key(d, major)`, `#mark[A]`)"));
             }
             '0'..='9' if self.at_tab_note() => self.note(items, start),
             '0'..='9' => {
-                // Tuplet: 3[ … ], 3:2[ … ] or 3/2[ … ]
+                // Not music: the old tuplet shorthand `3{ … }` / `3[ … ]`.
                 let num = self.number().unwrap_or(3);
                 let den = if self.eat(':') || self.eat('/') { self.number() } else { None };
+                let ratio = den.map_or(num.to_string(), |d| format!("{num}:{d}"));
                 self.skip_ws();
-                let close = if self.eat('[') {
-                    ']'
-                } else if self.eat('{') {
-                    self.error(start, "a tuplet's notes go in square brackets: `3[ c8 d e ]`");
-                    '}'
-                } else {
-                    self.error(start, "a number in music starts a tuplet: write `3[ c8 d e ]` or `5:4[ … ]`");
-                    return;
+                let close = match self.peek() {
+                    Some('[') => ']',
+                    Some('{') => '}',
+                    _ => {
+                        self.error(start, format!("a number is not music; a tuplet is `#tuplet({ratio})[ c8 d e ]`"));
+                        return;
+                    }
                 };
+                self.bump();
+                self.error(start, format!("a tuplet is a command: write `#tuplet({ratio})[ … ]`"));
                 let inner = self.music_seq(End::Char(close));
                 let den = den.unwrap_or_else(|| default_tuplet_den(num));
                 items.push(Item::Tuplet { num, den, items: inner, span: self.sp(start) });
@@ -1729,6 +1736,105 @@ impl<'l> Parser<'l> {
         }
     }
 
+    /// Dynamics and hairpins written without `#`: `p`, `mf`, `fp<`, `<`, `>`,
+    /// `!`, `!f`, each a token of its own (`<@a` names a hairpin). A lone `f`
+    /// is the note F; forte alone is `#f`.
+    fn bare_dynamic(&mut self, items: &mut Vec<Item>, start: usize) -> bool {
+        fn ends(s: &str) -> bool {
+            s.is_empty() || s.starts_with(|c: char| c.is_whitespace() || "()[]|@#".contains(c)) || s.starts_with("//")
+        }
+        let r = self.rest();
+        let word = |s: &str| -> usize { s.find(|c: char| !c.is_ascii_alphabetic()).unwrap_or(s.len()) };
+        // (dynamic, hairpin: Some(cresc?), ends a hairpin, length)
+        let (dynamic, hairpin, end_hairpin, len): (Option<String>, Option<bool>, bool, usize) = match r.chars().next() {
+            Some('!') => {
+                let w = word(&r[1..]);
+                let d = &r[1..1 + w];
+                if w == 0 && ends(&r[1..]) {
+                    (None, None, true, 1)
+                } else if DYNAMICS.contains(&d) && ends(&r[1 + w..]) {
+                    (Some(d.to_string()), None, true, 1 + w)
+                } else {
+                    return false;
+                }
+            }
+            Some(c @ ('<' | '>')) if ends(&r[1..]) => (None, Some(c == '<'), false, 1),
+            Some(c) if c.is_ascii_alphabetic() => {
+                let w = word(r);
+                let d = &r[..w];
+                if !DYNAMICS.contains(&d) || d == "f" {
+                    return self.bare_command(items, start);
+                }
+                let after = &r[w..];
+                if after.starts_with(['<', '>']) && ends(&after[1..]) {
+                    (Some(d.to_string()), Some(after.starts_with('<')), false, w + 1)
+                } else if ends(after) && !after.starts_with('@') {
+                    (Some(d.to_string()), None, false, w)
+                } else {
+                    return false;
+                }
+            }
+            _ => return false,
+        };
+        let touches = self.attached_to_previous(start);
+        self.pos += len;
+        let id = self.span_id();
+        if touches {
+            let tok = self.src[start..self.pos].to_string();
+            self.error(start, format!("put a space before `{tok}`: dynamics and hairpins are separate from the note"));
+        }
+        if end_hairpin {
+            items.push(self.cmd(Command::HairpinEnd(id.clone()), start));
+        }
+        if let Some(d) = dynamic {
+            items.push(self.cmd(Command::Dynamic(d), start));
+        }
+        if let Some(cresc) = hairpin {
+            items.push(self.cmd(if cresc { Command::HairpinCresc(id) } else { Command::HairpinDim(id) }, start));
+        }
+        self.cmd_end = self.pos;
+        true
+    }
+
+    /// A command written without `#`, as symbols are in Typst's math mode:
+    /// `fermata`, `mark`, `segno`. Only a command given no arguments and no
+    /// content may drop the `#`; a word that is a note (`f`, `bb`) or, on a
+    /// percussion staff, a drum name stays one.
+    fn bare_command(&mut self, items: &mut Vec<Item>, start: usize) -> bool {
+        let r = self.rest();
+        let len = r.find(|c: char| !is_ident_char(c)).unwrap_or(r.len());
+        let name = r[..len].to_string();
+        if STRUCTURE.contains(&name.as_str()) || HEADER_KEYS.contains(&name.as_str()) || is_pitch_word(&name) || (name == "tab" && r[len..].trim_start().starts_with('{')) {
+            return false;
+        }
+        if let Some(lines) = self.drum_lines {
+            if instruments::lookup_drum(&name, lines).is_some() {
+                return false;
+            }
+        }
+        let Some((entry, canonical)) = commands::lookup(&name) else { return false };
+        if !entry.scope.in_music() {
+            return false;
+        }
+        let touches = self.attached_to_previous(start);
+        self.pos += len;
+        let after = self.peek();
+        let wants_args = (after == Some('(') && entry.takes_args()) || (after == Some('[') && entry.body != commands::Body::None);
+        if wants_args {
+            self.error(start, format!("with arguments or content, a command needs its `#`: `#{name}{}…`", after.unwrap()));
+        } else if touches {
+            self.error(start, format!("put a space before `{name}`: it is separate from the note"));
+        }
+        let canonical = canonical.to_string();
+        let call = if wants_args || (matches!(entry.name(), "cresc" | "dim" | "!") && after == Some('@')) { self.call(entry) } else { Call::default() };
+        self.check_args(&name, &call, entry);
+        if let Some(item) = self.build_command(&canonical, &name, call, start) {
+            items.push(item);
+        }
+        self.cmd_end = self.pos;
+        true
+    }
+
     /// A single tab note with its duration and articulations.
     fn note(&mut self, items: &mut Vec<Item>, start: usize) {
         if let Some(pitch) = self.tab_note() {
@@ -1745,7 +1851,7 @@ impl<'l> Parser<'l> {
             let id = self.ident();
             if id.is_empty() {
                 let p = self.pos;
-                self.error(p.saturating_sub(1), "expected a name after `@`, e.g. `(@a` or `#<@a`");
+                self.error(p.saturating_sub(1), "expected a name after `@`, e.g. `(@a` or `<@a`");
                 return None;
             }
             Some(id)
@@ -2056,7 +2162,7 @@ impl<'l> Parser<'l> {
             _ => self.ident(),
         };
         if name.is_empty() {
-            self.error(start, "expected a command or variable name after `#` (e.g. `#p`, `#mark[A]`, `#motif`); sharps are written right after the note: `f#`");
+            self.error(start, "expected a command or variable name after `#` (e.g. `#fermata`, `#mark[A]`, `#motif`); sharps are written right after the note: `f#`");
             return;
         }
         if !top_level && self.dynamic_hairpin(&name, start, items) {
@@ -2114,7 +2220,7 @@ impl<'l> Parser<'l> {
         if DYNAMICS.contains(&name) && self.peek() == Some('!') {
             // `#f!` would put the dynamic before the hairpin's end: they coincide, so `#!f`.
             self.bump();
-            self.error(start, format!("write `#!{name}` to end a hairpin on a dynamic: the hairpin ends where the dynamic is, so the `!` comes first"));
+            self.error(start, format!("write `!{name}` to end a hairpin on a dynamic: the hairpin ends where the dynamic is, so the `!` comes first"));
             let id = self.span_id();
             items.push(self.cmd(Command::HairpinEnd(id), start));
             items.push(self.cmd(Command::Dynamic(name.to_string()), start));
@@ -2405,13 +2511,13 @@ impl<'l> Parser<'l> {
                     }) {
                         Some((n, d)) if n > 0 && d != Some(0) => (n, d.unwrap_or_else(|| default_tuplet_den(n))),
                         _ => {
-                            self.arg_error(&a, "expected a ratio like `3/2` (three in the time of two) or a number like `3`");
+                            self.arg_error(&a, "expected a ratio like `3:2` (three in the time of two) or a number like `3`");
                             (3, 2)
                         }
                     },
                     None => (3, 2),
                 };
-                let inner = self.music_of(written, &mut call, start, "#tuplet(3/2)[c8 d e]")?;
+                let inner = self.music_of(written, &mut call, start, "#tuplet(3:2)[c8 d e]")?;
                 return Some(Item::Tuplet { num, den, items: inner, span: self.sp(start) });
             }
             "grace" | "acciaccatura" | "appoggiatura" => {
@@ -2914,6 +3020,13 @@ struct PartBody {
     implicit_voice: Vec<Item>,
 }
 
+/// True if `w` is a note name with accidentals only (`f`, `bb`, `cn`), so
+/// never a bare command.
+fn is_pitch_word(w: &str) -> bool {
+    let mut cs = w.chars();
+    matches!(cs.next(), Some('a'..='g')) && cs.all(|c| matches!(c, 'b' | 'x' | 'n'))
+}
+
 fn default_tuplet_den(num: u32) -> u32 {
     // Largest power of two below `num` (3→2, 5→4, 6→4, 7→4, 9→8); 2→3 (duplet in compound time).
     if num == 2 {
@@ -3111,7 +3224,7 @@ mod tests {
 
     #[test]
     fn skip_multiplier_and_beam_commands() {
-        let items = notes("#part(<flute>)[ s1*8 c8 d #nobeam #autobeam(off) #beamgroups(3+3+2) ]");
+        let items = notes("#part(<flute>)[ s1*8 c8 d nobeam #autobeam(off) #beamgroups(3+3+2) ]");
         assert!(matches!(items[0], Item::Skip { count: 8, .. }));
         assert!(items.iter().any(|i| matches!(i, Item::Cmd { cmd: Command::BeamGroups(g), .. } if g == &vec![3, 3, 2])));
     }
@@ -3127,12 +3240,15 @@ mod tests {
         let (_, diags, _) = parse("#part(<flute>)[ c4 #p#< d ]");
         let errs: Vec<&str> = diags.iter().filter(|d| d.is_error()).map(|d| d.message.as_str()).collect();
         assert_eq!(errs, ["put a space between two commands: write `#p #<`"]);
+        let (_, diags, _) = parse("#part(<flute>)[ c4 p#< d ]");
+        let errs: Vec<&str> = diags.iter().filter(|d| d.is_error()).map(|d| d.message.as_str()).collect();
+        assert_eq!(errs, ["put a space between two commands: write `p #<`"]);
     }
 
     #[test]
     fn spaced_commands_parse() {
         // Brackets need no space.
-        let items = notes("#part(<flute>)[ f#4 #p #< g f#!> #! [a8 #p( b)] 3[#mark c8 d e] ]");
+        let items = notes("#part(<flute>)[ f#4 p < g f#!> ! [a8 p( b)] #tuplet(3)[mark c8 d e] ]");
         let n = items.iter().filter(|i| matches!(i, Item::Note { .. })).count();
         assert_eq!(n, 5);
         assert!(matches!(items.last(), Some(Item::Tuplet { items, .. }) if items.len() == 4));
@@ -3140,7 +3256,7 @@ mod tests {
 
     #[test]
     fn tuplets_tab_groups_and_style_dictionaries() {
-        let (doc, diags, _) = parse("#style[ beams: (thickness: 0.6, slope: 1), bar-numbers.show: all ]\n#part(<guitar>)[ 3[ c8 d[ e] ] 5:4[ c16 d e f g ] #tab[ 3s5 2s4 ] ]");
+        let (doc, diags, _) = parse("#style[ beams: (thickness: 0.6, slope: 1), bar-numbers.show: all ]\n#part(<guitar>)[ #tuplet(3)[ c8 d[ e] ] #tuplet(5:4)[ c16 d e f g ] #tab[ 3s5 2s4 ] ]");
         assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
         let keys: Vec<_> = doc.style.iter().map(|e| e.key.as_str()).collect();
         assert_eq!(keys, ["beams.thickness", "beams.slope", "bar-numbers.show"]);
@@ -3149,7 +3265,7 @@ mod tests {
         assert!(matches!(&items[1], Item::Tuplet { num: 5, den: 4, .. }));
         assert_eq!(items.len(), 4);
         for (src, hint) in [
-            ("#part(<flute>)[ 3{ c8 d e } ]", "3[ c8 d e ]"),
+            ("#part(<flute>)[ 3{ c8 d e } ]", "#tuplet(3)[ … ]"),
             ("#part(<guitar>)[ tab { 3s5 } ]", "#tab[ 3s5 8 2s4 ]"),
             ("#style[ beams { thickness: 0.6 } ]", "beams: (setting: value, …)"),
             ("#part(<flute>)[ { c4 } ]", "braces do not group music"),
@@ -3165,14 +3281,28 @@ mod tests {
         let cmds = |src: &str| -> Vec<String> {
             notes(src).iter().filter_map(|i| if let Item::Cmd { cmd, .. } = i { Some(format!("{cmd:?}")) } else { None }).collect()
         };
-        assert_eq!(cmds("#part(<violin>)[ c4 #p< d e f #!f ]"), ["Dynamic(\"p\")", "HairpinCresc(None)", "HairpinEnd(None)", "Dynamic(\"f\")"]);
-        assert_eq!(cmds("#part(<violin>)[ c4 #mf>@a d #!pp@a ]"), ["Dynamic(\"mf\")", "HairpinDim(Some(\"a\"))", "HairpinEnd(Some(\"a\"))", "Dynamic(\"pp\")"]);
-        // `#f!` points to `#!f`.
-        let (_, diags, _) = parse("#part(<violin>)[ c4 #< d #f! ]");
-        assert!(diags.iter().any(|d| d.is_error() && d.message.contains("write `#!f`")), "{diags:?}");
+        assert_eq!(cmds("#part(<violin>)[ c4 p< d e f !f ]"), ["Dynamic(\"p\")", "HairpinCresc(None)", "HairpinEnd(None)", "Dynamic(\"f\")"]);
+        assert_eq!(cmds("#part(<violin>)[ c4 mf>@a d !pp@a ]"), ["Dynamic(\"mf\")", "HairpinDim(Some(\"a\"))", "HairpinEnd(Some(\"a\"))", "Dynamic(\"pp\")"]);
+        // `#f!` points to `!f`.
+        let (_, diags, _) = parse("#part(<violin>)[ c4 < d #f! ]");
+        assert!(diags.iter().any(|d| d.is_error() && d.message.contains("write `!f`")), "{diags:?}");
         // No hairpin-first form: `#<f` is a hairpin glued to the note f.
-        let (_, diags, _) = parse("#part(<violin>)[ c4 #< d #<f ]");
+        let (_, diags, _) = parse("#part(<violin>)[ c4 < d #<f ]");
         assert!(diags.iter().any(|d| d.is_error() && d.message.contains("write `#< f`")), "{diags:?}");
+        // Bare and `#` spellings are the same; a lone `f` is the note F.
+        assert_eq!(cmds("#part(<violin>)[ a4 fp< b c d | e2 ! ]"), ["Dynamic(\"fp\")", "HairpinCresc(None)", "HairpinEnd(None)"]);
+        assert_eq!(cmds("#part(<violin>)[ a4 p #< b #f #! ]"), ["Dynamic(\"p\")", "HairpinCresc(None)", "Dynamic(\"f\")", "HairpinEnd(None)"]);
+        assert_eq!(notes("#part(<violin>)[ a4 f g ]").len(), 3);
+        let (_, diags, _) = parse("#part(<violin>)[ c4p d ]");
+        assert!(diags.iter().any(|d| d.is_error() && d.message.contains("put a space before `p`")), "{diags:?}");
+        // Commands without arguments or content drop `#`, like symbols in Typst math.
+        assert_eq!(cmds("#part(<violin>)[ c4 fermata d mark e #mark[B] f segno ]").len(), 4);
+        assert_eq!(notes("#part(<violin>)[ c4 fermata bb ]").iter().filter(|i| matches!(i, Item::Note { .. })).count(), 2);
+        let (_, diags, _) = parse("#part(<violin>)[ c4 mark[B] d ]");
+        assert!(diags.iter().any(|d| d.is_error() && d.message.contains("needs its `#`: `#mark[…`")), "{diags:?}");
+        let (doc, diags, _) = parse("#part(<triangle>)[ open4 x ]");
+        assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
+        assert_eq!(doc.parts[0].staves[0].voices[0].len(), 2);
         // Not a dynamic after `#!` or `#<`: the usual error for a glued note.
         let (_, diags, _) = parse("#part(<violin>)[ c4 #<d e ]");
         assert!(diags.iter().any(|d| d.is_error() && d.message.contains("write `#< d`")), "{diags:?}");

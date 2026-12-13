@@ -5,10 +5,10 @@ after the note (after any duration):
 
 | Shorthand | Command | Mark |
 |---|---|---|
-| `*` | `#staccato` | staccato |
-| `_` | `#tenuto` | tenuto |
-| `>` | `#accent` | accent |
-| `^` | `#marcato` | marcato |
+| `*` | `staccato` | staccato |
+| `_` | `tenuto` | tenuto |
+| `>` | `accent` | accent |
+| `^` | `marcato` | marcato |
 
 ```rastrum
 #part(<violin>)[ c4* d_ e> f^ | g8*> a* b_ c* d2^ ]
@@ -17,7 +17,7 @@ after the note (after any duration):
 Other marks are commands:
 
 ```rastrum
-#part(<violin>)[ c4 #staccatissimo d #fermata e #trill f #turn | g #mordent a #prall b #upbow c #downbow | d #harmonic e #open f #stopped g #snap | a2 #breath b #caesura ]
+#part(<violin>)[ c4 staccatissimo d fermata e trill f turn | g mordent a prall b upbow c downbow | d harmonic e open f stopped g snap | a2 breath b caesura ]
 ```
 
 A trill goes to the next note of the scale. To trill to another note, give the
@@ -37,7 +37,7 @@ the `articulations` style group:
 
 ```rastrum
 #style[ articulations.scale: 1.5 ]
-#part(<violin>)[ c4* d> e^ f #fermata ]
+#part(<violin>)[ c4* d> e^ f fermata ]
 ```
 
 See the [command reference](../reference/commands.md#articulations) for the full list.

@@ -249,7 +249,7 @@ pub enum Command {
     Tempo(TempoSpec),
     Partial(Duration),
     Dynamic(String),
-    /// Hairpins carry an optional name (`#<@a`) so several can overlap.
+    /// Hairpins carry an optional name (`<@a`) so several can overlap.
     HairpinCresc(Option<String>),
     HairpinDim(Option<String>),
     HairpinEnd(Option<String>),

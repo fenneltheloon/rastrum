@@ -29,7 +29,7 @@ The metronome mark is put in parentheses **only** with `parens: true`. Dotted be
 
 ```rastrum
 #style[ marks.rehearsal-enclosure: circle ]
-#part(<flute>)[ #mark c1 | d1 | #mark e1 | #mark[Coda] f1 ]
+#part(<flute>)[ mark c1 | d1 | mark e1 | #mark[Coda] f1 ]
 ```
 
 | Setting | Values |
@@ -42,7 +42,7 @@ The metronome mark is put in parentheses **only** with `parens: true`. Dotted be
 ## Segno and coda
 
 ```rastrum
-#part(<flute>)[ #segno c1 | d1 | #coda e1 ]
+#part(<flute>)[ segno c1 | d1 | coda e1 ]
 ```
 
 ## Expressive text
@@ -59,6 +59,6 @@ puts it below:
 ```rastrum
 #part(<piano>)[
   #staff[ c,4 e g c | b g e c ]
-  #staff[ c2 #ped g #pedup | g2 #ped c #pedup ]
+  #staff[ c2 ped g pedup | g2 ped c pedup ]
 ]
 ```

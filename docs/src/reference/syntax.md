@@ -60,15 +60,16 @@ always matches the parser; the [command reference](commands.md) has them too.
 | `~` | tie |
 | `(` `)` / `(@n` `)@n` | slur / named slur |
 | `[` `]` | manual beam |
-| `3[ … ]` `5:4[ … ]` | tuplet (long form `#tuplet(5/4)[ … ]`) |
+| `#tuplet(3)[ … ]` `#tuplet(5:4)[ … ]` | tuplet |
 | `*` `_` `>` `^` | staccato, tenuto, accent, marcato |
-| `#name`, `#name(args)`, `#name[content]`, `#name(args)[content]` | commands, separated from notes and other commands by whitespace (`c4 #p #<`), see [Commands](commands.md) |
-| `#<` `#>` `#!` / `#<@n` `#!@n` | hairpins / named hairpins |
-| `#p<` `#mf>` / `#!f` | a dynamic that starts a hairpin / a hairpin that ends on a dynamic |
+| `name`, `#name(args)`, `#name[content]`, `#name(args)[content]` | commands: bare when given no arguments or content, as symbols in Typst math; separated from notes and other commands by whitespace (`c4 fermata mark`), see [Commands](commands.md) |
+| `p` `mf` `sfz` … `#f` | dynamics, a word of their own; forte alone is `#f` (a lone `f` is the note) |
+| `<` `>` `!` / `<@n` `!@n` | hairpins / named hairpins |
+| `p<` `mf>` / `!f` | a dynamic that starts a hairpin / a hairpin that ends on a dynamic |
 | `"Cmaj7"` | chord symbol |
 | `#name` | insert a variable |
 | `#cue(part: oboe)[R*2]` | cue another part over this part's rests, see [Cues](../guide/cues.md) |
-| `#only(in: parts)[#break]` | commands for part scores (or `in: score`) only |
+| `#only(in: parts)[break]` | commands for part scores (or `in: score`) only |
 | `#tab(show: tab)` `#tuning(preset: drop-d)` `#capo(fret: 2)` `#position(fret: 5)` | staves, tuning, capo and hand position of a fretted part |
-| `#attacca`, `#attacca[attacca subito]` | go straight on to the next [movement](../guide/movements.md#attacca) |
+| `attacca`, `#attacca[attacca subito]` | go straight on to the next [movement](../guide/movements.md#attacca) |
 | `\|` `\|\|` `\|.` `\|:` `:\|` `:\|:` `\|!` | barlines |

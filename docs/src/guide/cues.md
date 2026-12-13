@@ -8,7 +8,7 @@ part and every oboe cue changes with it.
 ```rastrum,part=horn
 #key(f, major)
 #time(4/4)
-#part(<oboe>)[ f4 #p( g a bb) | c2. #< bb8 a | g1 #f | R | f1 |. ]
+#part(<oboe>)[ f4 p( g a bb) | c2. < bb8 a | g1 #f | R | f1 |. ]
 #part(<horn>, name: "Horn in F")[ R | R | #cue(part: oboe)[R] | R | c1 |. ]
 ```
 
@@ -44,7 +44,7 @@ one cue with a named argument of the same name:
 ```rastrum,part=flute
 #style[ cues.chord-symbols: off ]
 #time(4/4)
-#part(<clarinet>)[ c4 #mf( d e f) | g4*> g* a8( g f e) | c1 ]
+#part(<clarinet>)[ c4 mf( d e f) | g4*> g* a8( g f e) | c1 ]
 #part(<flute>)[ #cue(part: clarinet, dynamics: on)[R] | #cue(part: clarinet, slurs: false, articulations: false, label: "Cl. solo")[R] | c1 ]
 ```
 

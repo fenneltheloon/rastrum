@@ -923,7 +923,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 }
                 None => {
                     let name = id.map(|i| format!("@{i}")).unwrap_or_default();
-                    self.cx.warn(span, format!("`#!{name}` without a matching open hairpin"))
+                    self.cx.warn(span, format!("`!{name}` without a matching open hairpin"))
                 }
             },
             _ => {}
@@ -2017,7 +2017,7 @@ mod tests {
 
     #[test]
     fn named_overlapping_spans() {
-        let (s, d) = build_src("#part(<violin>)[ (@a c4 (@b d )@a e )@b f #<@x g #<@y a #!@x b #!@y ]");
+        let (s, d) = build_src("#part(<violin>)[ (@a c4 (@b d )@a e )@b f <@x g <@y a !@x b !@y ]");
         assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
         let v = &s.staves[0].voices[0];
         let mut slurs = v.slurs.clone();
@@ -2117,7 +2117,7 @@ mod tests {
 
     #[test]
     fn global_block_and_skip_multiplier() {
-        let (s, d) = build_src("#global[ s1*2 #time(3/4) #mark ]\n#part(<flute>)[ c1 | d | e2. | ]");
+        let (s, d) = build_src("#global[ s1*2 #time(3/4) mark ]\n#part(<flute>)[ c1 | d | e2. | ]");
         assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
         assert_eq!(s.measures[2].time, TimeSig::new(3, 4));
         assert!(matches!(&s.marks[0].1, Mark::Rehearsal(l, _) if l == "A"));

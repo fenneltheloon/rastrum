@@ -15,7 +15,7 @@ score per player, and each part score runs through every movement.
   #part(<violin1>, name: "Violin I", short: "Vln. I")[ g'4 g g eb | f2 d | c1 |. ]
   #part(<violin2>, name: "Violin II", short: "Vln. II")[ c1 | b,2 b | c1 |. ]
   #part(<viola>)[ g1 | g2 f | eb1 |. ]
-  #part(<cello>, name: "Violoncello", short: "Vc.")[ c,1 | e2 g | c1 |. #attacca ]
+  #part(<cello>, name: "Violoncello", short: "Vc.")[ c,1 | e2 g | c1 |. attacca ]
 ]
 
 #movement(<adagio>, title: "Adagio")[

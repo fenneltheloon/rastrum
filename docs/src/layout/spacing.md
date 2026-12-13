@@ -21,7 +21,7 @@ get the room they need, and spacing is kept in step across all staves.
 
 Systems are filled to balance them across the whole piece, in the manner of the
 Knuth–Plass line breaker used for text, rather than packing each system as full
-as possible. The last system is not left nearly empty. `#break` forces a break.
+as possible. The last system is not left nearly empty. `break` forces a break.
 
 ## Justification
 

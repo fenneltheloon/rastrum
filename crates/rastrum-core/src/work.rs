@@ -377,15 +377,15 @@ mod tests {
 #part(<cello>)
 #movement(<allegro>, title: "Allegro")[
   #time(4/4)
-  #part(<cello>)[ c,1 | c1 #attacca ]
-  #part(<violin1>)[ #mark c''1 | c1 ]
+  #part(<cello>)[ c,1 | c1 attacca ]
+  #part(<violin1>)[ mark c''1 | c1 ]
   #part(<violin2>)[ c'1 | c1 ]
   #part(<viola>)[ c1 | c1 ]
 ]
 #movement(<adagio>, title: "Adagio")[
   #time(3/4)
   #tacet(<viola>)
-  #part(<violin1>)[ #mark c''2. | c2. | c2. ]
+  #part(<violin1>)[ mark c''2. | c2. | c2. ]
   #part(<violin2>)[ c'2. | c2. | c2. ]
   #part(<cello>)[ #cue(part: violin1)[R] | c,2. | c2. ]
 ]

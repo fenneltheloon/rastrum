@@ -12,7 +12,7 @@ Notation is drawn with the SMuFL font [Bravura](https://github.com/steinbergmedi
 #tempo(4=112, parens: true)[Allegretto]
 
 #part(<piano>)[
-  #staff[ d4 #p g,8( a b c) | d4 g,* g* | e'4( c8 d e f#) | g4 g,* g* | ]
+  #staff[ d4 p g,8( a b c) | d4 g,* g* | e'4( c8 d e f#) | g4 g,* g* | ]
   #staff[ <g, b d>2 a4 | b2. | c2. | b2. | ]
 ]
 ```
@@ -66,7 +66,7 @@ In a Typst document (copy or symlink `typst/rastrum` to your local package direc
 | `[` `]` | manual beam |
 | `|` `||` `|.` `|:` `:|` `:|:` `|!` | barlines; `|` is also a bar check |
 | `"Cmaj7"` | chord symbol attached to the next note (`b`/`#` render as ♭/♯) |
-| `3[ c8 d e ]`, `5:4[ … ]` | tuplets (`#tuplet(3/2)[ … ]` also works) |
+| `#tuplet(3)[ c8 d e ]`, `#tuplet(5:4)[ … ]` | tuplets (`#tuplet(3:2)[ … ]` also works) |
 
 Durations carry forward, so `c4 d e f` is four quarter notes.
 Pitches are **relative**: each note goes to the octave closest to the previous note, and `'`/`,` shift from there.
@@ -80,23 +80,23 @@ Plain `(` `)` slurs nest. Give spans a name with `@` to overlap them freely:
 ```rastrum
 (@phrase c4 (d e) f | g a b c )@phrase     // a phrase mark over two inner slurs
 (@a e4 (@b f g )@a a )@b                   // two crossing slurs
-c4 #<@x d e #<@y f | g a #!@y b c #!@x          // overlapping hairpins, stacked in lanes
+c4 <@x d e <@y f | g a !@y b c !@x              // overlapping hairpins, stacked in lanes
 ```
 
-A dynamic such as `#f` ends only the unnamed hairpin. Named hairpins end with `#!@name`,
+A dynamic such as `ff` ends only the unnamed hairpin. Named hairpins end with `!@name`,
 or when another hairpin with the same name starts.
 
 ### Commands (after a note unless noted)
 
-Put whitespace between a note and a command, and between two commands: `c4 #p #<`, `f# #fermata`. Right after a note name, `#` is always a sharp.
+Put whitespace between a note and a command, and between two commands: `c4 p <`, `f# fermata`. As in Typst's math mode, a command given no arguments or content is written bare (`fermata`, `mark`); one with arguments or content takes `#` (`#mark[B]`, `#key(d, major)`). Right after a note name, `#` is always a sharp.
 
-* Dynamics: `#ppp … #fff #fp #sf #sfz #sffz #rfz #fz #n`
-* Hairpins: `#<`, `#>`, `#!` (or `#cresc`, `#dim`); joined with a dynamic: `#p<` / `#mf>` (start on it), `#!f` (end on it)
-* Articulations and ornaments: `#fermata #staccatissimo #trill #turn #mordent #prall #upbow #downbow #harmonic #open #stopped #snap #breath #caesura`
+* Dynamics, without `#`: `ppp … ff fff fp sf sfz sffz rfz fz n`; forte alone is `#f` (a lone `f` is the note)
+* Hairpins, without `#`: `<`, `>`, `!` (or `#cresc`, `#dim`); joined with a dynamic: `p<` / `mf>` (start on it), `!f` (end on it)
+* Articulations and ornaments: `fermata staccatissimo trill turn mordent prall upbow downbow harmonic open stopped snap breath caesura`
 * Text: `#text[dolce]` (above), `#textbelow[pizz.]`
-* Pedal: `#ped`, `#pedup`
-* Structure (placed where they occur): `#key(d, major)`, `#time(6/8)`, `#time(3+2+2/8)`, `#time(common)`, `#clef(bass)`, `#tempo(4.=120)[Allegro]`, `#partial(4)`, `#mark` (auto letters) or `#mark[B]`, `#volta(1)`, `#segno`, `#coda`, `#break`, `#ottava(1)` / `#ottava(0)`
-* Voices: `#stemup`, `#stemdown`, `#stemauto`
+* Pedal: `ped`, `pedup`
+* Structure (placed where they occur): `#key(d, major)`, `#time(6/8)`, `#time(3+2+2/8)`, `#time(common)`, `#clef(bass)`, `#tempo(4.=120)[Allegro]`, `#partial(4)`, `mark` (auto letters) or `#mark[B]`, `#volta(1)`, `segno`, `coda`, `break`, `#ottava(1)` / `#ottava(0)`
+* Voices: `stemup`, `stemdown`, `stemauto`
 * Grace notes: `#grace[e16 f#]`, `#acciaccatura[e8]`
 
 Keys take any mode: `major minor dorian phrygian lydian mixolydian locrian`, or `none`.
@@ -112,7 +112,7 @@ Keys take any mode: `major minor dorian phrygian lydian mixolydian locrian`, or 
 
 #let motif = [ c8 d e f ]     // reusable music: insert with #motif
 #include "parts/horn.ras"     // multi-file projects (also inside parts, lyrics, style)
-#global[ s1*8 #key(a, major) ] // score-wide changes; `#time`/`#key` inside a part are local to it
+#global[ s1*8 #key(a, major) ] // score-wide changes; `time`/`key` inside a part are local to it
 #style[ beams.thickness: 0.6; page.size: letter ]   // any engraving setting
 
 #part(<violin1>, name: "Violin I", short: "Vln. I")[ … ]     // label: instrument id + optional number; full and short names
@@ -134,7 +134,7 @@ Keys take any mode: `major minor dorian phrygian lydian mixolydian locrian`, or 
 #score[ #transpose(concert) #style[ page.size: a3 ] ]   // full-score settings
 #parts[ #style[ page.size: a4 ] ]                        // part-score settings
 #parts(part: horn)[ #subtitle[Horn in F] ]               // one part score
-// #only(in: parts)[#break] keeps commands in the part scores only
+// #only(in: parts)[break] keeps commands in the part scores only
 
 // A work in movements: an optional player list, then one block per movement.
 #part(<flute>, name: "Flute")                                     // no body: a player of every movement

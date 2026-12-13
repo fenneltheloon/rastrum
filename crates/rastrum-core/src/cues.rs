@@ -497,7 +497,7 @@ mod tests {
 
     #[test]
     fn cue_settings_filter() {
-        let src = "#part(<oboe>)[ c4 #p( d#> e f) ]\n#part(<flute>)[ #cue(part: oboe, slurs: false, dynamics: off)[R] ]";
+        let src = "#part(<oboe>)[ c4 p( d#> e f) ]\n#part(<flute>)[ #cue(part: oboe, slurs: false, dynamics: off)[R] ]";
         let (s, d) = build(src, Some("flute"));
         assert!(errors(&d).is_empty(), "{d:?}");
         let v = s.staves[0].voices.iter().find(|v| v.cue).unwrap();
@@ -524,7 +524,7 @@ mod tests {
     #[test]
     fn cue_notation_defaults() {
         use Articulation::*;
-        let src = "#part(<violin1>)[ g4 #trill #fermata #upbow #harmonic #text[pizz.] b* #text[dolce] d' #> f ]
+        let src = "#part(<violin1>)[ g4 trill fermata upbow harmonic #text[pizz.] b* #text[dolce] d' > f ]
 #part(<flute>)[ #cue(part: violin1)[R] ]";
         let (s, d) = build(src, Some("flute"));
         assert!(errors(&d).is_empty(), "{d:?}");
@@ -619,7 +619,7 @@ mod tests {
     #[test]
     fn output_blocks_and_only() {
         let src = "#title[Suite]
-#part(<oboe>)[ c1 #only(in: parts)[#break] d1 ]
+#part(<oboe>)[ c1 #only(in: parts)[break] d1 ]
 #part(<horn>)[ c1 | d1 ]
 #score[ #subtitle[Full score] #style[ bar-numbers.show: all ] ]
 #parts[ #style[ page.size: a5 ] ]

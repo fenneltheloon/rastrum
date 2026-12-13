@@ -22,5 +22,5 @@ of a command. Rastrum tells you when it does:
 
 ```rastrum,fail
 #let turn = [ c8 d e f ]
-#part(<violin>)[ #turn ]
+#part(<violin>)[ turn ]
 ```

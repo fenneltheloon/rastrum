@@ -617,7 +617,7 @@ mod tests {
         assert_eq!(m(src)[1], "db5:b");
         assert_eq!(marks(src, json!({"cautionary.after-trill": "none"}))[1], "db5:-");
         // A trill on F♯ in E major: G♯ is in the key, shown only on request.
-        let src = "#key(e, major) #part(<violin>)[ e4 f#4 #trill g# ]";
+        let src = "#key(e, major) #part(<violin>)[ e4 f#4 trill g# ]";
         let s = score(src, json!({}));
         assert_eq!(s.staves[0].voices[0].events[1].trill_acc, None);
         let s = score(src, json!({"accidentals.trill-key-interval": true}));

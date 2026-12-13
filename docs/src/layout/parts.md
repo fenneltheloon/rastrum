@@ -72,7 +72,7 @@ page-turn notes in parts, or marks that only make sense in the score:
 
 ```rastrum,part=trumpet,page
 #time(4/4)
-#part(<trumpet>)[ c4 d e f | g1 #only(in: parts)[#break] | e4 d c d | c1 |. ]
+#part(<trumpet>)[ c4 d e f | g1 #only(in: parts)[break] | e4 d c d | c1 |. ]
 ```
 
 Only commands may go inside, never notes or rests, so the score and the parts

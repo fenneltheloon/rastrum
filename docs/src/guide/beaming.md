@@ -41,12 +41,12 @@ groups. `[` goes after the first note and `]` after the last:
 
 ## Breaking and switching off beams
 
-`#nobeam` keeps a note out of automatic beams. `#autobeam(off)` switches
+`nobeam` keeps a note out of automatic beams. `#autobeam(off)` switches
 automatic beaming off for a voice, so only `[ ]` beams are drawn (common in
 vocal music). `#autobeam(on)` switches it back on.
 
 ```rastrum
-#part(<flute>)[ c8 d #nobeam e f g a b c | #autobeam(off) c8 d e f [g a b c] ]
+#part(<flute>)[ c8 d nobeam e f g a b c | #autobeam(off) c8 d e f [g a b c] ]
 ```
 
 ## Custom beat groups

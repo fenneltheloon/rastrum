@@ -268,7 +268,7 @@ Set `accidentals.trill-key-interval: true` to print it anyway:
 ```rastrum
 #style[ accidentals.trill-key-interval: true ]
 #key(e, major)
-#part(<sketch>)[ e4 f#4 #trill g# c#4 #trill(upper: natural) ]
+#part(<sketch>)[ e4 f#4 trill g# c#4 #trill(upper: natural) ]
 ```
 
 ## Altered unisons

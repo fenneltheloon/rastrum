@@ -212,7 +212,7 @@ const fn named(name: &'static str, values: &'static str, doc: &'static str) -> P
     Param { name, kind: ParamKind::Named, values, doc }
 }
 
-/// Every dynamic the parser accepts as `#name`.
+/// Every dynamic the parser accepts, written bare (`p`, `mf`) or as `#name`.
 pub const DYNAMICS: &[&str] = &[
     "pppppp", "ppppp", "pppp", "ppp", "pp", "p", "mp", "mf", "f", "ff", "fff", "ffff", "fffff",
     "ffffff", "sf", "sfz", "sffz", "sfp", "sfpp", "fp", "fz", "rf", "rfz", "sfzp", "n", "pf",
@@ -226,11 +226,11 @@ const HAIRPIN_ID: &[Param] = &[opt("id", "name", "Name the hairpin so it can ove
 pub const COMMANDS: &[CommandDoc] = &[
     // ── Dynamics ──
     C::new(&["p", "pp", "ppp", "mp", "mf", "f", "ff", "fff", "fp", "sf", "sfz", "sffz", "sfp", "fz", "rf", "rfz", "n", "…"], "Dynamics", Note,
-        "A dynamic under the preceding note (above it on vocal staves). Any combination from pppppp to ffffff, plus sf, sfz, sffz, sfp, sfpp, fp, fz, rf, rfz, sfzp, n (niente) and pf. A dynamic also ends an unnamed hairpin. Shorthands join a dynamic and a hairpin: `#p<` and `#mf>` start a hairpin on the dynamic, `#!f` ends the open hairpin on it.",
-        "c4 #p d e #mf f #sfz"),
-    C::new(&["cresc", "<"], "Dynamics", Note, "Start a crescendo hairpin at the preceding note. A name (`#<@a`) lets several hairpins overlap.", "c4 #< d e f #f").params(HAIRPIN_ID),
-    C::new(&["dim", ">", "decresc"], "Dynamics", Note, "Start a diminuendo hairpin at the preceding note.", "c4 #> d e f #p").params(HAIRPIN_ID),
-    C::new(&["!"], "Dynamics", Note, "End the hairpin (unnamed, or the one named with `#!@a`) at the preceding note.", "c4 #< d e #! f").params(HAIRPIN_ID),
+        "A dynamic under the preceding note (above it on vocal staves), written without `#` as a word of its own: `c4 p`. Any combination from pppppp to ffffff, plus sf, sfz, sffz, sfp, sfpp, fp, fz, rf, rfz, sfzp, n (niente) and pf. Forte alone is `#f`, since a lone `f` is the note F. A dynamic also ends an unnamed hairpin. Shorthands join a dynamic and a hairpin: `p<` and `mf>` start a hairpin on the dynamic, `!f` ends the open hairpin on it. The `#p` spelling works too.",
+        "c4 p d e mf f #f g sfz"),
+    C::new(&["cresc", "<"], "Dynamics", Note, "Start a crescendo hairpin at the preceding note, written `<` on its own (or `#cresc`). A name (`<@a`) lets several hairpins overlap.", "c4 < d e f ff").params(HAIRPIN_ID),
+    C::new(&["dim", ">", "decresc"], "Dynamics", Note, "Start a diminuendo hairpin at the preceding note, written `>` on its own (or `#dim`).", "c4 > d e f p").params(HAIRPIN_ID),
+    C::new(&["!"], "Dynamics", Note, "End the hairpin (unnamed, or the one named with `!@a`) at the preceding note, written `!` on its own (or `#!`).", "c4 < d e ! f").params(HAIRPIN_ID),
     // ── Articulations ──
     C::new(&["staccato"], "Articulations", Note, "Staccato dot (shorthand: `*` after the note).", "c4 #staccato d*"),
     C::new(&["tenuto"], "Articulations", Note, "Tenuto line (shorthand: `_`).", "c4 #tenuto d_"),
@@ -335,8 +335,8 @@ pub const COMMANDS: &[CommandDoc] = &[
         .music("notes"),
     C::new(&["acciaccatura", "slashed-grace"], "Voices and beams", Here, "Slashed grace note(s).", "c4 #acciaccatura[d8] e4 f g").music("notes"),
     C::new(&["appoggiatura"], "Voices and beams", Here, "Unslashed grace note(s).", "c4 #appoggiatura[d8] e4 f g").music("notes"),
-    C::new(&["tuplet", "times"], "Voices and beams", Here, "Tuplet: n notes in the time of m (shorthand `3[ … ]`, `5:4[ … ]`). The ratio may be one number: `#tuplet(3)` is three in the time of two.", "#tuplet(3/2)[c8 d e] f4 g a")
-        .params(&[opt("ratio", "n/m | n", "`3/2` is three in the time of two. A single number takes the usual ratio: 3→3/2, 5→5/4. Default `3/2`.")])
+    C::new(&["tuplet", "times"], "Voices and beams", Here, "Tuplet: n notes in the time of m, written `#tuplet(n:m)[ … ]`. The ratio may be one number: `#tuplet(3)` is three in the time of two, `#tuplet(5)` five in the time of four.", "#tuplet(3:2)[c8 d e] #tuplet(3)[f g a] b4")
+        .params(&[opt("ratio", "n:m | n", "`3:2` is three in the time of two (`3/2` works too). A single number takes the usual ratio: 3→3:2, 5→5:4. Default `3:2`.")])
         .music("notes"),
     // ── Fretted instruments ──
     C::new(&["tab", "tablature"], "Fretted instruments", Here,
@@ -555,7 +555,9 @@ mod tests {
             let errors: Vec<_> = diags.iter().filter(|d| d.is_error()).map(|d| &d.message).collect();
             assert!(errors.is_empty(), "example of #{} fails: {src}\n{errors:?}", c.name());
             let names: Vec<&str> = if c.category == "Dynamics" && c.name() == "p" { vec!["p"] } else { c.names.to_vec() };
-            assert!(names.iter().any(|n| c.example.contains(&format!("#{n}"))), "example of #{} does not use it", c.name());
+            // Dynamics and hairpins are written bare.
+            let used = |n: &str| if c.category == "Dynamics" { c.example.split_whitespace().any(|w| w == n) } else { c.example.contains(&format!("#{n}")) };
+            assert!(names.iter().any(|n| used(n)), "example of #{} does not use it", c.name());
         }
     }
 
@@ -596,7 +598,7 @@ mod tests {
             }
             match c.body {
                 Body::Text => src.push_str("[x]"),
-                Body::Music if n == "only" => src.push_str("[#break]"),
+                Body::Music if n == "only" => src.push_str("[break]"),
                 Body::Music => src.push_str("[c8 d e]"),
                 Body::None => {}
             }
