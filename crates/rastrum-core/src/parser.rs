@@ -8,7 +8,7 @@
 //!
 //! #let motif = [ d8 e f# ]
 //!
-//! #part(<violin>)[
+//! #part(violin)[
 //!   d'4 g,8 a b c | #motif g4 |
 //! ]
 //! #include "parts/cello.ras"
@@ -35,7 +35,7 @@ pub const HEADER_KEYS: &[&str] = &[
     "dedication", "piece", "instrument", "date", "source", "tagline",
 ];
 
-/// Commands that structure a file rather than act in music: `#part(<flute>)[…]`,
+/// Commands that structure a file rather than act in music: `#part(flute)[…]`,
 /// `#staff[…]`, `#global[…]`, `#let`, `#include`, …. Header fields
 /// ([`HEADER_KEYS`]) are commands of the same kind: `#title[…]`.
 pub const STRUCTURE: &[&str] = &[
@@ -43,7 +43,7 @@ pub const STRUCTURE: &[&str] = &[
 ];
 
 /// The command spelling of an old bare statement, for the error message:
-/// `part <violin1> "Violin I"` → `#part(<violin1>, name: "Violin I")[ … ]`.
+/// `part <violin1> "Violin I"` → `#part(violin1, name: "Violin I")[ … ]`.
 fn legacy_hint(word: &str, head: &str) -> String {
     let mut strings = vec![];
     let mut labels = vec![];
@@ -56,13 +56,13 @@ fn legacy_hint(word: &str, head: &str) -> String {
             rest = body.get(end + 1..).unwrap_or("");
         } else if c == '<' {
             let end = rest.find('>').map_or(rest.len(), |i| i + 1);
-            labels.push(rest[..end].to_string());
+            labels.push(rest[1..end].trim_end_matches('>').to_string());
             rest = &rest[end..];
         } else {
             rest = &rest[c.len_utf8()..];
         }
     }
-    let label = labels.first().cloned().unwrap_or_else(|| "<label>".into());
+    let label = labels.first().cloned().unwrap_or_else(|| "label".into());
     match word {
         w if HEADER_KEYS.contains(&w) => format!("#{w}[{}]", strings.first().map_or("…", |s| s.as_str())),
         "part" => {
@@ -86,13 +86,13 @@ fn legacy_hint(word: &str, head: &str) -> String {
                 format!("#movement({})[ … ]", args.join(", "))
             }
         }
-        "tacet" => format!("#tacet({})", if labels.is_empty() { "<label>".into() } else { labels.join(", ") }),
+        "tacet" => format!("#tacet({})", if labels.is_empty() { "@label".into() } else { labels.iter().map(|l| format!("@{l}")).collect::<Vec<_>>().join(", ") }),
         "include" => format!("#include \"{}\"", strings.first().map_or("file.ras", |s| s.as_str())),
         "let" => {
             let name = head.split('=').next().unwrap_or("name").trim();
             format!("#let {} = [ … ]", if name.is_empty() { "name" } else { name })
         }
-        "parts" if head.starts_with('(') => format!("#parts{}[ … ]", head.trim()),
+        "parts" if head.starts_with('(') => format!("#parts{}[ … ]", head.trim().replace("part: ", "@")),
         "layout" | "settings" => "#style[ … ]".into(),
         w => format!("#{w}[ … ]"),
     }
@@ -178,7 +178,7 @@ struct Parser<'l> {
     movement_count: usize,
     /// Label of the part being parsed, if any.
     cur_part: Option<String>,
-    /// The current movement's `#tacet(<…>)` labels.
+    /// The current movement's `#tacet(@…)` labels.
     mv_tacet: Vec<(String, Span)>,
     /// The current movement's `#include "…<label>…"`: pattern, file it
     /// was written in, span.
@@ -476,7 +476,7 @@ impl<'l> Parser<'l> {
         None
     }
 
-    /// Arguments of a structural command, if `(` follows: `#part(<flute>, name: "Flute")`.
+    /// Arguments of a structural command, if `(` follows: `#part(flute, name: "Flute")`.
     fn struct_args(&mut self) -> Vec<Arg> {
         let mut args = vec![];
         if self.eat('(') {
@@ -485,23 +485,43 @@ impl<'l> Parser<'l> {
         args
     }
 
-    /// A `<label>` argument: the label and its span.
+    /// A label declared by `#part(violin1)` or `#movement(adagio)`: a bare
+    /// name. The label and its span.
     fn label_arg(&mut self, a: &Arg, example: &str) -> Option<(String, Span)> {
         let t = a.text.trim();
-        let inner = t.strip_prefix('<').and_then(|t| t.strip_suffix('>'));
-        match inner {
-            Some(h) if !h.is_empty() && h.chars().all(is_ident_char) && !a.quoted => Some((h.to_string(), Span { start: a.start + self.base, end: a.end + self.base })),
-            _ => {
-                let bare = t.trim_matches(|c| c == '<' || c == '>' || c == '"');
-                let msg = if !bare.is_empty() && bare.chars().all(is_ident_char) {
-                    format!("write the label in angle brackets: `<{bare}>`, e.g. `{example}`")
-                } else {
-                    format!("expected a label in angle brackets, e.g. `{example}`")
-                };
-                self.arg_error(a, msg);
-                None
-            }
+        let span = Span { start: a.start + self.base, end: a.end + self.base };
+        let bare = t.trim_start_matches('@').trim_start_matches('<').trim_end_matches('>');
+        let ok = !bare.is_empty() && bare.chars().all(is_ident_char) && !a.quoted;
+        if ok && bare == t {
+            return Some((t.to_string(), span));
         }
+        let msg = if !ok {
+            format!("expected a label: a name such as `{example}`")
+        } else if t.starts_with('@') {
+            format!("`{t}` refers to a label; to give one, write it bare: `{}`", example.replace("LABEL", bare))
+        } else {
+            format!("write the label bare, without angle brackets: `{}`", example.replace("LABEL", bare))
+        };
+        self.arg_error(a, msg);
+        ok.then(|| (bare.to_string(), span))
+    }
+
+    /// A reference to a part: `@violin1`. The label and its span.
+    fn ref_arg(&mut self, a: &Arg, example: &str) -> Option<(String, Span)> {
+        let t = a.text.trim();
+        let span = Span { start: a.start + self.base, end: a.end + self.base };
+        let bare = t.trim_start_matches('@').trim_start_matches('<').trim_end_matches('>');
+        let ok = !bare.is_empty() && bare.chars().all(is_ident_char) && !a.quoted;
+        if ok && t.starts_with('@') && &t[1..] == bare {
+            return Some((bare.to_string(), span));
+        }
+        let msg = if ok {
+            format!("refer to the part with `@`: `{}`", example.replace("LABEL", bare))
+        } else {
+            format!("expected a part reference such as `{}`", example.replace("LABEL", "violin1"))
+        };
+        self.arg_error(a, msg);
+        ok.then(|| (bare.to_string(), span))
     }
 
     // ── includes ───────────────────────────────────────────────────────
@@ -633,7 +653,7 @@ impl<'l> Parser<'l> {
             self.implicit_part(doc, start);
         } else {
             self.pos = start + word.len();
-            self.error(start, format!("unknown top-level keyword `{word}` (expected a command such as `#part(<flute>)[ … ]`, `#movement`, `#let`, `#include`, `#global`, `#style`, `#key(…)` or a header field like `#title[…]`)"));
+            self.error(start, format!("unknown top-level keyword `{word}` (expected a command such as `#part(flute)[ … ]`, `#movement`, `#let`, `#include`, `#global`, `#style`, `#key(…)` or a header field like `#title[…]`)"));
         }
     }
 
@@ -652,10 +672,10 @@ impl<'l> Parser<'l> {
                         doc.parts.push(p);
                     } else if self.in_movement {
                         let h = p.handle.clone();
-                        self.error(start, format!("a part inside a movement needs its music: `#part(<{h}>)[ … ]`; if it does not play in this movement, write `#tacet(<{h}>)`"));
+                        self.error(start, format!("a part inside a movement needs its music: `#part({h})[ … ]`; if it does not play in this movement, write `#tacet(@{h})`"));
                     } else {
                         if self.players.contains(&p.handle) {
-                            self.diags.push(Diagnostic::error(&self.sources, p.handle_span, format!("`<{}>` is already in the player list", p.handle)));
+                            self.diags.push(Diagnostic::error(&self.sources, p.handle_span, format!("`@{}` is already in the player list", p.handle)));
                         }
                         self.players.push(p.handle.clone());
                         doc.players.push(p);
@@ -700,13 +720,13 @@ impl<'l> Parser<'l> {
             }
             "staff" | "voice" | "dynamics" | "lyrics" => {
                 self.skip_call_syntax();
-                self.error(start, format!("`#{word}[ … ]` goes inside a part: `#part(<piano>)[ #{word}[ … ] ]`"));
+                self.error(start, format!("`#{word}[ … ]` goes inside a part: `#part(piano)[ #{word}[ … ] ]`"));
             }
             _ => unreachable!("structural command `{word}`"),
         }
     }
 
-    // ── output blocks: `#score[ … ]`, `#parts[ … ]`, `#parts(part: horn)[ … ]` ──
+    // ── output blocks: `#score[ … ]`, `#parts[ … ]`, `#parts(@horn)[ … ]` ──
 
     /// After the word `score` or `parts`: is a block (or `parts(…)`) next?
     fn at_output_block(&self, word: &str) -> bool {
@@ -719,37 +739,27 @@ impl<'l> Parser<'l> {
         if word == "parts" && self.eat('(') {
             let mut args = vec![];
             self.arg_list(&mut args);
-            let mut chosen: Option<&'static str> = None;
+            // `#parts(@horn)[ … ]`: that part; `#parts(@oboe, @horn1)`: those.
+            let mut list = vec![];
             for a in args {
-                let key = a.name.clone();
-                match key.as_deref() {
+                match a.name.as_deref() {
+                    None => list.extend(self.ref_arg(&a, "#parts(@LABEL)[ … ]")),
                     Some(k @ ("part" | "only")) => {
-                        if let Some(prev) = chosen.filter(|p| *p != k) {
-                            self.arg_error(&a, format!("`#parts(…)` takes either `part:` or `only:`, not both (already given `{prev}:`)"));
-                            continue;
-                        }
-                        let list = self.handle_list(&a);
-                        if k == "part" {
-                            chosen = Some("part");
-                            match list.as_slice() {
-                                [(h, sp)] => target = OutputTarget::Part(h.clone(), *sp),
-                                _ => self.arg_error(&a, "`part:` names one part, e.g. `#parts(part: horn)[ … ]`; for several, use `only: (oboe, horn)`"),
-                            }
-                        } else {
-                            chosen = Some("only");
-                            target = OutputTarget::Parts { only: Some(list) };
-                        }
+                        let refs = self.handle_list(&a).into_iter().map(|(h, _)| format!("@{h}")).collect::<Vec<_>>().join(", ");
+                        let k = k.to_string();
+                        self.arg_error(&a, format!("name the parts with `@` instead of `{k}:`: `#parts({refs})[ … ]`"));
                     }
                     Some(k) => {
                         let k = k.to_string();
-                        self.arg_error(&a, format!("`#parts(…)` has no option `{k}` (valid: part, only)"));
-                    }
-                    None => {
-                        let t = a.text.clone();
-                        self.arg_error(&a, format!("`#parts(…)` takes named arguments only: write `#parts(part: {t})[ … ]`"));
+                        self.arg_error(&a, format!("`#parts(…)` takes only parts, `#parts(@horn)`, not `{k}:`"));
                     }
                 }
             }
+            target = match list.len() {
+                0 => target,
+                1 => OutputTarget::Part(list[0].0.clone(), list[0].1),
+                _ => OutputTarget::Parts { only: Some(list) },
+            };
         }
         let Some(close) = self.open_body(start, word) else { return };
         let mut inner = Document::default();
@@ -1039,7 +1049,7 @@ impl<'l> Parser<'l> {
     }
 
     // ── parts and staves ───────────────────────────────────────────────
-    /// After `#part`: `(<label>, name: "…", short: "…")`, then the body `[ … ]`,
+    /// After `#part`: `(label, name: "…", short: "…")`, then the body `[ … ]`,
     /// or nothing for an entry of the player list.
     fn part(&mut self, start: usize) -> Option<PartDef> {
         let args = self.struct_args();
@@ -1054,11 +1064,11 @@ impl<'l> Parser<'l> {
                 }
             };
             match key.as_str() {
-                "label" => label = self.label_arg(a, "#part(<violin1>)[ … ]"),
+                "label" => label = self.label_arg(a, "#part(LABEL)[ … ]"),
                 "name" | "short" if !a.quoted => self.arg_error(a, format!("expected the name in quotes, e.g. `{key}: \"Violin I\"`")),
                 "name" => name = Some(a.text.clone()),
                 "short" => short_name = Some(a.text.clone()),
-                "" => self.arg_error(a, "`#part` takes the label, then `name:` and `short:`, e.g. `#part(<violin1>, name: \"Violin I\", short: \"Vln. I\")`"),
+                "" => self.arg_error(a, "`#part` takes the label, then `name:` and `short:`, e.g. `#part(violin1, name: \"Violin I\", short: \"Vln. I\")`"),
                 k => {
                     let k = k.to_string();
                     self.arg_error(a, format!("`#part` has no option `{k}` (valid: name, short)"));
@@ -1067,7 +1077,7 @@ impl<'l> Parser<'l> {
         }
         let Some((handle, handle_span)) = label else {
             if !args.iter().any(|a| a.name.as_deref() == Some("label") || a.name.is_none()) {
-                self.error(start, "expected the part's label: `#part(<violin>)[ … ]` or `#part(<violin1>, name: \"Violin I\")[ … ]`");
+                self.error(start, "expected the part's label: `#part(violin)[ … ]` or `#part(violin1, name: \"Violin I\")[ … ]`");
             }
             self.skip_ws();
             self.skip_call_syntax();
@@ -1137,10 +1147,10 @@ impl<'l> Parser<'l> {
                 }
             };
             match key.as_str() {
-                "handle" => handle = self.label_arg(a, "#movement(<adagio>, title: \"Adagio\")[ … ]"),
+                "handle" => handle = self.label_arg(a, "#movement(LABEL, title: \"Adagio\")[ … ]"),
                 "title" if !a.quoted => self.arg_error(a, "expected the title in quotes, e.g. `title: \"Adagio\"`"),
                 "title" => title = Some(a.text.clone()),
-                "" => self.arg_error(a, "`#movement` takes a handle and a title: `#movement(<adagio>, title: \"Adagio\")[ … ]`"),
+                "" => self.arg_error(a, "`#movement` takes a handle and a title: `#movement(adagio, title: \"Adagio\")[ … ]`"),
                 k => {
                     let k = k.to_string();
                     self.arg_error(a, format!("`#movement` has no option `{k}` (valid: title)"));
@@ -1166,7 +1176,7 @@ impl<'l> Parser<'l> {
         }
         for (h, sp) in &tacet {
             if inner.parts.iter().any(|p| &p.handle == h) {
-                self.diags.push(Diagnostic::error(&self.sources, *sp, format!("`<{h}>` is marked tacet but has music in this movement")));
+                self.diags.push(Diagnostic::error(&self.sources, *sp, format!("`@{h}` is marked tacet but has music in this movement")));
             }
         }
         if !inner.players.is_empty() {
@@ -1182,22 +1192,22 @@ impl<'l> Parser<'l> {
         doc.movements.push(Movement { handle, title, doc: inner, tacet, span: self.sp(start) });
     }
 
-    /// After `#tacet`: `(<label>, …)`.
+    /// After `#tacet`: `(@label, …)`.
     fn tacet(&mut self, start: usize) {
         if !self.in_movement {
-            self.error(start, "`#tacet(<label>)` goes inside a `#movement[ … ]`");
+            self.error(start, "`#tacet(@label)` goes inside a `#movement[ … ]`");
         }
         let args = self.struct_args();
         if args.is_empty() {
-            self.error(start, "expected the labels of the players who do not play, e.g. `#tacet(<violin2>, <viola>)`");
+            self.error(start, "expected the players who do not play, e.g. `#tacet(@violin2, @viola)`");
         }
         for a in &args {
             if let Some(name) = &a.name {
                 let name = name.clone();
-                self.arg_error(a, format!("`#tacet` takes only labels, not `{name}:`; e.g. `#tacet(<violin2>, <viola>)`"));
+                self.arg_error(a, format!("`#tacet` takes only players, not `{name}:`; e.g. `#tacet(@violin2, @viola)`"));
                 continue;
             }
-            if let Some((h, sp)) = self.label_arg(a, "#tacet(<viola>)") {
+            if let Some((h, sp)) = self.ref_arg(a, "#tacet(@LABEL)") {
                 if self.in_movement {
                     self.mv_tacet.push((h, sp));
                 }
@@ -1209,7 +1219,7 @@ impl<'l> Parser<'l> {
     /// body of that player's part.
     fn include_parts(&mut self, inner: &mut Document, tacet: &[(String, Span)], pat: &str, from: &str, span: Span) {
         if self.players.is_empty() {
-            self.diags.push(Diagnostic::error(&self.sources, span, "an `#include` with `<label>` reads one file per player, so it needs a player list: write `#part(<label>, name: \"Name\")` (with no body) for each player at the top of the work"));
+            self.diags.push(Diagnostic::error(&self.sources, span, "an `#include` with `<label>` reads one file per player, so it needs a player list: write `#part(label, name: \"Name\")` (with no body) for each player at the top of the work"));
             return;
         }
         for h in self.players.clone() {
@@ -1223,7 +1233,7 @@ impl<'l> Parser<'l> {
             }
             match (self.loader)(&name) {
                 Err(e) => {
-                    self.diags.push(Diagnostic::error(&self.sources, span, format!("cannot read `{name}` for `<{h}>` ({e}); if it does not play in this movement, write `#tacet(<{h}>)`")));
+                    self.diags.push(Diagnostic::error(&self.sources, span, format!("cannot read `{name}` for `@{h}` ({e}); if it does not play in this movement, write `#tacet(@{h})`")));
                 }
                 Ok(text) => {
                     let outer = self.cur_part.replace(h.clone());
@@ -1244,12 +1254,12 @@ impl<'l> Parser<'l> {
     fn check_work(&mut self, doc: &Document) {
         if doc.movements.is_empty() {
             for p in &doc.players {
-                self.diags.push(Diagnostic::error(&self.sources, p.span, format!("`#part(<{}>)` has no music: add its body `[ … ]`, or, in a work with movements, put its music in the `#movement[ … ]` blocks", p.handle)));
+                self.diags.push(Diagnostic::error(&self.sources, p.span, format!("`#part({})` has no music: add its body `[ … ]`, or, in a work with movements, put its music in the `#movement[ … ]` blocks", p.handle)));
             }
             return;
         }
         for p in &doc.parts {
-            self.diags.push(Diagnostic::error(&self.sources, p.span, format!("this work has movements, so music belongs inside a `#movement[ … ]`; to list `<{}>` as a player of every movement, leave out its body `[ … ]`", p.handle)));
+            self.diags.push(Diagnostic::error(&self.sources, p.span, format!("this work has movements, so music belongs inside a `#movement[ … ]`; to list `@{}` as a player of every movement, leave out its body `[ … ]`", p.handle)));
         }
         if let Some(sp) = self.global_span {
             self.diags.push(Diagnostic::error(&self.sources, sp, "this work has movements, so `#global[ … ]` goes inside a movement: its spacers count that movement's bars"));
@@ -1258,9 +1268,9 @@ impl<'l> Parser<'l> {
         for m in &doc.movements {
             if let Some((h, sp)) = &m.handle {
                 if seen.contains(&h.as_str()) {
-                    self.diags.push(Diagnostic::error(&self.sources, *sp, format!("two movements have the handle `<{h}>`")));
+                    self.diags.push(Diagnostic::error(&self.sources, *sp, format!("two movements have the handle `{h}`")));
                 } else if self.players.contains(h) || doc.movements.iter().any(|m| m.doc.parts.iter().any(|p| &p.handle == h)) {
-                    self.diags.push(Diagnostic::error(&self.sources, *sp, format!("`<{h}>` is a part label; give the movement a different handle")));
+                    self.diags.push(Diagnostic::error(&self.sources, *sp, format!("`{h}` is a part label; give the movement a different handle")));
                 }
                 seen.push(h);
             }
@@ -1271,8 +1281,8 @@ impl<'l> Parser<'l> {
         let players = self.players.clone();
         let check = |p: &mut Self, h: &str, sp: Span| {
             if !players.iter().any(|x| x == h) {
-                let hint = closest(h, &players).map(|c| format!(" (did you mean `<{c}>`?)")).unwrap_or_default();
-                p.diags.push(Diagnostic::error(&p.sources, sp, format!("`<{h}>` is not in the player list{hint}; the players are: {}", players.join(", "))));
+                let hint = closest(h, &players).map(|c| format!(" (did you mean `@{c}`?)")).unwrap_or_default();
+                p.diags.push(Diagnostic::error(&p.sources, sp, format!("`@{h}` is not in the player list{hint}; the players are: {}", players.join(", "))));
             }
         };
         for m in &doc.movements {
@@ -3159,15 +3169,16 @@ impl<'l> Parser<'l> {
                 return Some(Item::Only { parts, items, span: self.sp(start) });
             }
             "cue" => {
-                let Some(pa) = call.named("part").cloned() else {
-                    self.error(start, "`#cue` needs the part to cue: `#cue(part: oboe)[R*2]`");
+                let Some(pa) = call.positional(0).or_else(|| call.named("part")).cloned() else {
+                    self.error(start, "`#cue` needs the part to cue: `#cue(@oboe)[R*2]`");
                     return None;
                 };
-                if pa.quoted || pa.text.is_empty() || !pa.text.chars().all(is_ident_char) {
-                    self.arg_error(&pa, format!("`{}` is not a part label: write the label without brackets, e.g. `part: violin1`", pa.text));
-                    return None;
+                if pa.name.is_some() {
+                    let t = pa.text.trim_start_matches('@').to_string();
+                    self.arg_error(&pa, format!("name the part with `@`, first: `#cue(@{t})`"));
                 }
-                let mut cue = CueSpec { part: pa.text.clone(), part_span: Span { start: pa.start + self.base, end: pa.end + self.base }, staff: None, voice: None, overrides: vec![] };
+                let (part, part_span) = self.ref_arg(&pa, "#cue(@LABEL)[R*2]")?;
+                let mut cue = CueSpec { part, part_span, staff: None, voice: None, overrides: vec![] };
                 for a in call.args.clone() {
                     let Some(k) = a.name.clone() else { continue };
                     match k.as_str() {
@@ -3224,7 +3235,7 @@ impl<'l> Parser<'l> {
                         _ => {}
                     }
                 }
-                let items = self.music_of(written, &mut call, start, "#cue(part: oboe)[R*2]")?;
+                let items = self.music_of(written, &mut call, start, "#cue(@oboe)[R*2]")?;
                 return Some(Item::Cue { cue, items, span: self.sp(start) });
             }
             "nobeam" => Command::NoBeam,
@@ -3456,11 +3467,11 @@ mod tests {
 
     #[test]
     fn text_shorthands() {
-        let items = notes(r#"#part(<violin>)[ c4^"dolce" d__"pizz." e-"*sub.* p" f^ ]"#);
+        let items = notes(r#"#part(violin)[ c4^"dolce" d__"pizz." e-"*sub.* p" f^ ]"#);
         let m = markups(&items);
         assert_eq!(m.len(), 3);
         assert_eq!((m[0].text.as_str(), m[0].placement), ("dolce", Placement::Above));
-        let two = markups(&notes(r#"#part(<violin>)[ <c e>4^"a"_"b" r4-"c" c8[ d]^"d" e4-f^"e" f^"f"-p g_#markup[g]-< a-! ]"#));
+        let two = markups(&notes(r#"#part(violin)[ <c e>4^"a"_"b" r4-"c" c8[ d]^"d" e4-f^"e" f^"f"-p g_#markup[g]-< a-! ]"#));
         assert_eq!(two.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(), ["a", "b", "c", "d", "e", "f", "g"]);
         assert_eq!((m[1].text.as_str(), m[1].placement), ("pizz.", Placement::Below));
         assert_eq!((m[2].text.as_str(), m[2].placement), ("*sub.* p", Placement::Auto));
@@ -3471,7 +3482,7 @@ mod tests {
 
     #[test]
     fn text_keeps_typst_escapes() {
-        let m = markups(&notes(r#"#part(<violin>)[ c4^"a \"b\" *c*" d #markup[x \] #text(fill: red)[y]]  ]"#));
+        let m = markups(&notes(r#"#part(violin)[ c4^"a \"b\" *c*" d #markup[x \] #text(fill: red)[y]]  ]"#));
         // Quoted text is plain; bracketed text is Typst markup, escapes kept.
         assert_eq!((m[0].text.as_str(), m[0].markup), (r#"a "b" *c*"#, false));
         assert_eq!((m[1].text.as_str(), m[1].markup), (r"x \] #text(fill: red)[y]", true));
@@ -3479,7 +3490,7 @@ mod tests {
 
     #[test]
     fn markup_options() {
-        let items = notes(r#"#part(<violin>)[ c4 #markup(placement: below, system: true, align: center, size: 9pt, style: normal, weight: "bold", fill: red, font: Libertinus Serif)[solo] d_#markup(tracking: 1pt)[x] ]"#);
+        let items = notes(r#"#part(violin)[ c4 #markup(placement: below, system: true, align: center, size: 9pt, style: normal, weight: "bold", fill: red, font: Libertinus Serif)[solo] d_#markup(tracking: 1pt)[x] ]"#);
         let m = markups(&items);
         assert_eq!(m[0].placement, Placement::Below);
         assert_eq!(m[0].system, Some(true));
@@ -3492,7 +3503,7 @@ mod tests {
 
     #[test]
     fn text_errors() {
-        let e = error_messages(r#"#part(<violin>)[ c4 ^"dolce" d_"x"e f^#markup(placement: below)[y] f #markup(size: big)[z] #markup("w") #textbelow[pizz.] ]"#);
+        let e = error_messages(r#"#part(violin)[ c4 ^"dolce" d_"x"e f^#markup(placement: below)[y] f #markup(size: big)[z] #markup("w") #textbelow[pizz.] ]"#);
         let want = [
             r#"write `c4^"dolce"`"#,
             r#"write `_"x" e`"#,
@@ -3508,7 +3519,7 @@ mod tests {
 
     #[test]
     fn basic_notes() {
-        let items = notes("#part(<violin>)[ c4 d8. eb16 f#2 bb, a'' ]");
+        let items = notes("#part(violin)[ c4 d8. eb16 f#2 bb, a'' ]");
         assert_eq!(items.len(), 6);
         match &items[2] {
             Item::Note { pitch, dur, .. } => {
@@ -3526,7 +3537,7 @@ mod tests {
 
     #[test]
     fn articulations_and_double_accidentals() {
-        let items = notes("#part(<flute>)[ cx4*> dbb8_^ ]");
+        let items = notes("#part(flute)[ cx4*> dbb8_^ ]");
         match &items[0] {
             Item::Note { pitch, arts, .. } => {
                 assert_eq!(pitch.alter, 2);
@@ -3550,12 +3561,12 @@ mod tests {
             #key(d, major)
             #time(3/4)
             #let motif = [ d8 e f# ]
-            #part(<piano>, name: "Piano")[
+            #part(piano, name: "Piano")[
               #staff[ #motif <d f# a>4 | ]
               #staff[ d,2. | ]
             ]
-            #part(<soprano>)[ a4( b) c | #lyrics[ Glo- ri- a ] ]
-            #part(<drums>)[ hh8 hh sn4 bd ]
+            #part(soprano)[ a4( b) c | #lyrics[ Glo- ri- a ] ]
+            #part(drums)[ hh8 hh sn4 bd ]
         "#;
         let (doc, diags, _) = parse(src);
         assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
@@ -3575,9 +3586,9 @@ mod tests {
     fn structural_commands() {
         let src = r#"
             #title[Suite \[No. 2\]]
-            #part(<violin1>, name: "Violin I", short: "Vln. I")[ c8[ d] e[ f] | #staff[ g1 ] ]
-            #part(<viola>, "Viola", "Vla.")[ c1 ]
-            #part(<cello>)[ #voices[ c8[ d e f] g2 ][ c1 ] ]
+            #part(violin1, name: "Violin I", short: "Vln. I")[ c8[ d] e[ f] | #staff[ g1 ] ]
+            #part(viola, "Viola", "Vla.")[ c1 ]
+            #part(cello)[ #voices[ c8[ d e f] g2 ][ c1 ] ]
         "#;
         let (doc, diags, _) = parse(src);
         assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
@@ -3594,16 +3605,16 @@ mod tests {
     #[test]
     fn old_structural_spellings_show_the_command() {
         let cases = [
-            ("title \"Minuet\"\n#part(<flute>)[ c1 ]", "#title[Minuet]"),
-            ("part <violin1> \"Violin I\" \"Vln. I\" { c1 }", "#part(<violin1>, name: \"Violin I\", short: \"Vln. I\")[ … ]"),
-            ("let m = { c4 }\n#part(<flute>)[ c1 ]", "#let m = [ … ]"),
-            ("global { s1 }\n#part(<flute>)[ c1 ]", "#global[ … ]"),
-            ("style { page.size: a5 }\n#part(<flute>)[ c1 ]", "#style[ … ]"),
+            ("title \"Minuet\"\n#part(flute)[ c1 ]", "#title[Minuet]"),
+            ("part <violin1> \"Violin I\" \"Vln. I\" { c1 }", "#part(violin1, name: \"Violin I\", short: \"Vln. I\")[ … ]"),
+            ("let m = { c4 }\n#part(flute)[ c1 ]", "#let m = [ … ]"),
+            ("global { s1 }\n#part(flute)[ c1 ]", "#global[ … ]"),
+            ("style { page.size: a5 }\n#part(flute)[ c1 ]", "#style[ … ]"),
             ("include \"a.ras\"", "#include \"a.ras\""),
-            ("movement <adagio> \"Adagio\" { }", "#movement(<adagio>, title: \"Adagio\")[ … ]"),
-            ("#part(<piano>)[ staff { c1 } ]", "#staff[ … ]"),
-            ("#part(<flute>)[ c1 ]\nparts(part: flute) { }", "#parts(part: flute)[ … ]"),
-            ("#part(<flute>) { c1 }", "#part[ … ]"),
+            ("movement <adagio> \"Adagio\" { }", "#movement(adagio, title: \"Adagio\")[ … ]"),
+            ("#part(piano)[ staff { c1 } ]", "#staff[ … ]"),
+            ("#part(flute)[ c1 ]\nparts(part: flute) { }", "#parts(@flute)[ … ]"),
+            ("#part(flute) { c1 }", "#part[ … ]"),
         ];
         for (src, hint) in cases {
             let (_, diags, _) = parse(src);
@@ -3612,7 +3623,7 @@ mod tests {
             assert_eq!(errors.len(), 1, "{src}: {errors:?}");
         }
         // Structural commands in the wrong place.
-        let (_, diags, _) = parse("#part(<flute>)[ c4 #part(<oboe>)[ c1 ] ]");
+        let (_, diags, _) = parse("#part(flute)[ c4 #part(oboe)[ c1 ] ]");
         assert!(diags.iter().any(|d| d.message.contains("`#part` goes at the top level")), "{diags:?}");
         let (_, diags, _) = parse("#let staff = [ c4 ]");
         assert!(diags.iter().any(|d| d.message.contains("`staff` is a built-in command")), "{diags:?}");
@@ -3620,13 +3631,13 @@ mod tests {
 
     #[test]
     fn backslash_variable_is_an_error_with_hint() {
-        let (_, diags, _) = parse("#let m = [ c4 ]\n#part(<violin>)[ \\m ]");
+        let (_, diags, _) = parse("#let m = [ c4 ]\n#part(violin)[ \\m ]");
         assert!(diags.iter().any(|d| d.is_error() && d.message.contains("#m")), "{diags:?}");
     }
 
     #[test]
     fn tempo_parentheses() {
-        let (doc, _, _) = parse("#tempo(4=112, parens: true)[Allegretto]\n#tempo(4=120)[Allegro]\n#part(<flute>)[ c1 ]");
+        let (doc, _, _) = parse("#tempo(4=112, parens: true)[Allegretto]\n#tempo(4=120)[Allegro]\n#part(flute)[ c1 ]");
         let t: Vec<bool> = doc
             .globals
             .iter()
@@ -3640,7 +3651,7 @@ mod tests {
 
     #[test]
     fn style_blocks() {
-        let src = "#style[\n beams.thickness: 0.6\n bar-numbers: (show: interval, interval: 4)\n page.size: 210mm x 297mm\n condense.groups: [[\"Horn 1\", \"Horn 3\"]]\n]\n#part(<flute>)[ c1 ]";
+        let src = "#style[\n beams.thickness: 0.6\n bar-numbers: (show: interval, interval: 4)\n page.size: 210mm x 297mm\n condense.groups: [[\"Horn 1\", \"Horn 3\"]]\n]\n#part(flute)[ c1 ]";
         let (doc, diags, _) = parse(src);
         assert!(diags.is_empty(), "{diags:?}");
         let keys: Vec<&str> = doc.style.iter().map(|e| e.key.as_str()).collect();
@@ -3652,13 +3663,13 @@ mod tests {
     #[test]
     fn includes_in_every_context() {
         let files: HashMap<&str, &str> = HashMap::from([
-            ("parts/horn.ras", "#part(<horn>)[ #include \"horn-music.ras\" ]"),
+            ("parts/horn.ras", "#part(horn)[ #include \"horn-music.ras\" ]"),
             ("parts/horn-music.ras", "c4 d e f | g1"),
             ("lyrics/v1.txt", "Glo- ri- a"),
             ("house.style", "beams.thickness: 0.6"),
         ]);
         let loader = |p: &str| files.get(p).map(|s| s.to_string()).ok_or_else(|| "not found".to_string());
-        let src = "#style[ #include \"house.style\" ]\n#include \"parts/horn.ras\"\n#part(<soprano>)[ c4 d e | #lyrics[#include \"lyrics/v1.txt\"] ]";
+        let src = "#style[ #include \"house.style\" ]\n#include \"parts/horn.ras\"\n#part(soprano)[ c4 d e | #lyrics[#include \"lyrics/v1.txt\"] ]";
         let (doc, diags, sources) = parse_project(src, &loader);
         assert!(diags.is_empty(), "{diags:?}");
         assert_eq!(doc.style.len(), 1);
@@ -3670,34 +3681,34 @@ mod tests {
 
     #[test]
     fn include_errors_name_the_file() {
-        let files: HashMap<&str, &str> = HashMap::from([("a.ras", "#part(<flute>)[ c4 #bogus ]")]);
+        let files: HashMap<&str, &str> = HashMap::from([("a.ras", "#part(flute)[ c4 #bogus ]")]);
         let loader = |p: &str| files.get(p).map(|s| s.to_string()).ok_or_else(|| "not found".to_string());
         let (_, diags, _) = parse_project("#include \"a.ras\"\n#include \"missing.ras\"", &loader);
         assert_eq!(diags.len(), 2, "{diags:?}");
         assert_eq!(diags[0].file, "a.ras");
-        assert_eq!((diags[0].line, diags[0].column), (1, 20));
+        assert_eq!((diags[0].line, diags[0].column), (1, 18));
         assert!(diags[1].message.contains("missing.ras"));
     }
 
     #[test]
     fn skip_multiplier_and_beam_commands() {
-        let items = notes("#part(<flute>)[ s1*8 c8 d nobeam #autobeam(off) #beamgroups(3+3+2) ]");
+        let items = notes("#part(flute)[ s1*8 c8 d nobeam #autobeam(off) #beamgroups(3+3+2) ]");
         assert!(matches!(items[0], Item::Skip { count: 8, .. }));
         assert!(items.iter().any(|i| matches!(i, Item::Cmd { cmd: Command::BeamGroups(g), .. } if g == &vec![3, 3, 2])));
     }
 
     #[test]
     fn commands_need_space_from_notes() {
-        let (_, diags, _) = parse("#part(<flute>)[ c4#p d4#< e f#text[x] | #mark[A]g1 ]");
+        let (_, diags, _) = parse("#part(flute)[ c4#p d4#< e f#text[x] | #mark[A]g1 ]");
         let errs: Vec<&str> = diags.iter().filter(|d| d.is_error()).map(|d| d.message.as_str()).collect();
         for want in ["write `c4 #p`", "write `d4 #<`", "write `f #text[x]` (or `f# #text[x]` for a sharp)", "write `#mark[A] g1`"] {
             assert!(errs.iter().any(|m| m.contains(want)), "{want}: {errs:?}");
         }
         assert_eq!(errs.len(), 4, "{errs:?}");
-        let (_, diags, _) = parse("#part(<flute>)[ c4 #p#< d ]");
+        let (_, diags, _) = parse("#part(flute)[ c4 #p#< d ]");
         let errs: Vec<&str> = diags.iter().filter(|d| d.is_error()).map(|d| d.message.as_str()).collect();
         assert_eq!(errs, ["put a space between two commands: write `#p #<`"]);
-        let (_, diags, _) = parse("#part(<flute>)[ c4-p#< d ]");
+        let (_, diags, _) = parse("#part(flute)[ c4-p#< d ]");
         let errs: Vec<&str> = diags.iter().filter(|d| d.is_error()).map(|d| d.message.as_str()).collect();
         assert_eq!(errs, ["put a space between two commands: write `c4-p #<`"]);
     }
@@ -3705,7 +3716,7 @@ mod tests {
     #[test]
     fn spaced_commands_parse() {
         // Brackets need no space.
-        let items = notes("#part(<flute>)[ f#4-p-< g f#!>-! [a8-p( b)] #tuplet(3)[mark c8 d e] ]");
+        let items = notes("#part(flute)[ f#4-p-< g f#!>-! [a8-p( b)] #tuplet(3)[mark c8 d e] ]");
         let n = items.iter().filter(|i| matches!(i, Item::Note { .. })).count();
         assert_eq!(n, 5);
         assert!(matches!(items.last(), Some(Item::Tuplet { items, .. }) if items.len() == 4));
@@ -3713,7 +3724,7 @@ mod tests {
 
     #[test]
     fn tuplets_tab_groups_and_style_dictionaries() {
-        let (doc, diags, _) = parse("#style[ beams: (thickness: 0.6, slope: 1), bar-numbers.show: all ]\n#part(<guitar>)[ #tuplet(3)[ c8 d[ e] ] #tuplet(5:4)[ c16 d e f g ] #tab[ 3s5 2s4 ] ]");
+        let (doc, diags, _) = parse("#style[ beams: (thickness: 0.6, slope: 1), bar-numbers.show: all ]\n#part(guitar)[ #tuplet(3)[ c8 d[ e] ] #tuplet(5:4)[ c16 d e f g ] #tab[ 3s5 2s4 ] ]");
         assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
         let keys: Vec<_> = doc.style.iter().map(|e| e.key.as_str()).collect();
         assert_eq!(keys, ["beams.thickness", "beams.slope", "bar-numbers.show"]);
@@ -3722,10 +3733,10 @@ mod tests {
         assert!(matches!(&items[1], Item::Tuplet { num: 5, den: 4, .. }));
         assert_eq!(items.len(), 4);
         for (src, hint) in [
-            ("#part(<flute>)[ 3{ c8 d e } ]", "#tuplet(3)[ … ]"),
-            ("#part(<guitar>)[ tab { 3s5 } ]", "#tab[ 3s5 8 2s4 ]"),
+            ("#part(flute)[ 3{ c8 d e } ]", "#tuplet(3)[ … ]"),
+            ("#part(guitar)[ tab { 3s5 } ]", "#tab[ 3s5 8 2s4 ]"),
             ("#style[ beams { thickness: 0.6 } ]", "beams: (setting: value, …)"),
-            ("#part(<flute>)[ { c4 } ]", "braces do not group music"),
+            ("#part(flute)[ { c4 } ]", "braces do not group music"),
         ] {
             let (_, diags, _) = parse(src);
             let errors: Vec<_> = diags.iter().filter(|d| d.is_error()).map(|d| d.message.clone()).collect();
@@ -3737,17 +3748,17 @@ mod tests {
     fn text_is_content_not_an_option() {
         // Parentheses hold only options; text goes in brackets.
         for (src, want) in [
-            ("#part(<violin>)[ #mark(\"B\") c1 ]", "`#mark[B]`"),
-            ("#part(<violin>)[ #mark(label: \"B\") c1 ]", "`#mark[B]`"),
-            ("#part(<violin>)[ #tempo(text: \"Allegro\") c1 ]", "`#tempo[Allegro]`"),
-            ("#part(<violin>)[ #tempo(\"Allegro\") c1 ]", "`#tempo[Allegro]`"),
-            ("#part(<violin>)[ c1 |. #attacca(\"subito\") ]", "`#attacca[subito]`"),
-            ("#part(<violin>)[ #volta(\"1.–3.\") c1 ]", "`#volta[1.–3.]`"),
+            ("#part(violin)[ #mark(\"B\") c1 ]", "`#mark[B]`"),
+            ("#part(violin)[ #mark(label: \"B\") c1 ]", "`#mark[B]`"),
+            ("#part(violin)[ #tempo(text: \"Allegro\") c1 ]", "`#tempo[Allegro]`"),
+            ("#part(violin)[ #tempo(\"Allegro\") c1 ]", "`#tempo[Allegro]`"),
+            ("#part(violin)[ c1 |. #attacca(\"subito\") ]", "`#attacca[subito]`"),
+            ("#part(violin)[ #volta(\"1.–3.\") c1 ]", "`#volta[1.–3.]`"),
         ] {
             let (_, diags, _) = parse(src);
             assert!(diags.iter().any(|d| d.is_error() && d.message.contains(want)), "{src}: {diags:?}");
         }
-        for src in ["#part(<violin>)[ #mark(enclosure: circle)[B] #tempo(4=60)[Largo] #volta(2) c1 |. #attacca[subito] ]"] {
+        for src in ["#part(violin)[ #mark(enclosure: circle)[B] #tempo(4=60)[Largo] #volta(2) c1 |. #attacca[subito] ]"] {
             let (_, diags, _) = parse(src);
             assert!(diags.iter().all(|d| !d.is_error()), "{src}: {diags:?}");
         }
@@ -3756,17 +3767,21 @@ mod tests {
     #[test]
     fn voices_blocks() {
         // One block per voice, touching; music without `#voices` is one voice.
-        let (doc, diags, _) = parse("#part(<violin>)[ c4 d e f | #voices[ e4 f g a ][ c4 d e c ] | c1 ]");
+        let (doc, diags, _) = parse("#part(violin)[ c4 d e f | #voices[ e4 f g a ][ c4 d e c ] | c1 ]");
         assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
         let v = &doc.parts[0].staves[0].voices;
         assert_eq!(v.len(), 1);
         assert!(v[0].iter().any(|i| matches!(i, Item::Voices { voices, .. } if voices.len() == 2)));
-        let (doc, diags, _) = parse("#part(<piano>)[ #staff[\n  #voices[\n    e2 f\n  ][\n    c2 d\n  ][ g,1 ]\n] ]");
+        let (doc, diags, _) = parse("#part(piano)[ #staff[\n  #voices[\n    e2 f\n  ][\n    c2 d\n  ][ g,1 ]\n] ]");
         assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
         assert!(matches!(&doc.parts[0].staves[0].voices[0][0], Item::Voices { voices, .. } if voices.len() == 3));
+        // A block may be a dynamics line.
+        let (doc, diags, _) = parse("#part(violin)[ #voices[ c1 | d1 ][ #dynamics(place: above)[ s2 s2-< | s1-f ] ] | e1 ]");
+        assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
+        assert!(matches!(&doc.parts[0].staves[0].voices[0][0], Item::Voices { voices, .. } if matches!(voices[1][0], Item::DynamicsLine { place: Some(true), .. })));
         for (src, want) in [
-            ("#part(<violin>)[ #voice[ e1 ] #voice[ c1 ] ]", "`#voices[ e2 f ][ c2 d ]`"),
-            ("#part(<violin>)[ #voices c1 ]", "expected the voices in brackets"),
+            ("#part(violin)[ #voice[ e1 ] #voice[ c1 ] ]", "`#voices[ e2 f ][ c2 d ]`"),
+            ("#part(violin)[ #voices c1 ]", "expected the voices in brackets"),
         ] {
             let (_, diags, _) = parse(src);
             assert!(diags.iter().any(|d| d.is_error() && d.message.contains(want)), "{src}: {diags:?}");
@@ -3778,23 +3793,23 @@ mod tests {
         // Marks where the notes have no onset: spacers that run beside the music.
         let line = |i: &Item| matches!(i, Item::DynamicsLine { .. });
         // Inline, from where it is written.
-        let (doc, diags, _) = parse("#part(<violin>)[ c1 #dynamics(place: above)[ s2 s2-< | s1-f ] | d1 ]");
+        let (doc, diags, _) = parse("#part(violin)[ c1 #dynamics(place: above)[ s2 s2-< | s1-f ] | d1 ]");
         assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
         let v = &doc.parts[0].staves[0].voices;
         assert_eq!(v.len(), 1);
         assert!(matches!(&v[0][1], Item::DynamicsLine { place: Some(true), items, .. } if matches!(items[0], Item::Skip { .. })));
         // Written first: from the start of the staff.
-        let (doc, diags, _) = parse("#part(<piano>)[ #staff[ #dynamics[ s2 s-p ] c1 ] #staff[ c,1 ] ]");
+        let (doc, diags, _) = parse("#part(piano)[ #staff[ #dynamics[ s2 s-p ] c1 ] #staff[ c,1 ] ]");
         assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
         let v = &doc.parts[0].staves[0].voices;
         assert_eq!(v.len(), 1);
         assert!(line(&v[0][0]) && matches!(v[0][1], Item::Note { .. }));
         for (src, want) in [
-            ("#part(<violin>)[ c1 #dynamics[ s2 c2-< ] ]", "holds spacers, not notes"),
-            ("#part(<piano>)[ #staff[ c1 ] #dynamics[ s1-p ] ]", "inside the `#staff[ … ]`"),
-            ("#part(<violin>)[ c1 #dynamics(place: left)[ s1-p ] ]", "`above`, `below` or `auto`"),
-            ("#part(<violin>)[ c1 #dynamics(above)[ s1-p ] ]", "`#dynamics(place: above)"),
-            ("#part(<violin>)[ #dynamics[ s1 #dynamics[ s1-p ] ] c1 ]", "do not nest"),
+            ("#part(violin)[ c1 #dynamics[ s2 c2-< ] ]", "holds spacers, not notes"),
+            ("#part(piano)[ #staff[ c1 ] #dynamics[ s1-p ] ]", "inside the `#staff[ … ]`"),
+            ("#part(violin)[ c1 #dynamics(place: left)[ s1-p ] ]", "`above`, `below` or `auto`"),
+            ("#part(violin)[ c1 #dynamics(above)[ s1-p ] ]", "`#dynamics(place: above)"),
+            ("#part(violin)[ #dynamics[ s1 #dynamics[ s1-p ] ] c1 ]", "do not nest"),
         ] {
             let (_, diags, _) = parse(src);
             assert!(diags.iter().any(|d| d.is_error() && d.message.contains(want)), "{src}: {diags:?}");
@@ -3806,36 +3821,36 @@ mod tests {
         let cmds = |src: &str| -> Vec<String> {
             notes(src).iter().filter_map(|i| if let Item::Cmd { cmd, .. } = i { Some(format!("{cmd:?}")) } else { None }).collect()
         };
-        assert_eq!(cmds("#part(<violin>)[ c4-p< d e f-!f ]"), ["Dynamic(\"p\")", "HairpinCresc(None)", "HairpinEnd(None)", "Dynamic(\"f\")"]);
-        assert_eq!(cmds("#part(<violin>)[ c4-mf>@a d-!pp@a ]"), ["Dynamic(\"mf\")", "HairpinDim(Some(\"a\"))", "HairpinEnd(Some(\"a\"))", "Dynamic(\"pp\")"]);
+        assert_eq!(cmds("#part(violin)[ c4-p< d e f-!f ]"), ["Dynamic(\"p\")", "HairpinCresc(None)", "HairpinEnd(None)", "Dynamic(\"f\")"]);
+        assert_eq!(cmds("#part(violin)[ c4-mf>@a d-!pp@a ]"), ["Dynamic(\"mf\")", "HairpinDim(Some(\"a\"))", "HairpinEnd(Some(\"a\"))", "Dynamic(\"pp\")"]);
         // `#f!` points to `-!f`.
-        let (_, diags, _) = parse("#part(<violin>)[ c4-< d #f! ]");
+        let (_, diags, _) = parse("#part(violin)[ c4-< d #f! ]");
         assert!(diags.iter().any(|d| d.is_error() && d.message.contains("write `-!f`")), "{diags:?}");
         // No hairpin-first form: `#<f` is a hairpin glued to the note f.
-        let (_, diags, _) = parse("#part(<violin>)[ c4-< d #<f ]");
+        let (_, diags, _) = parse("#part(violin)[ c4-< d #<f ]");
         assert!(diags.iter().any(|d| d.is_error() && d.message.contains("write `#< f`")), "{diags:?}");
         // Attached and `#` spellings are the same; a lone `f` is always the note F.
-        assert_eq!(cmds("#part(<violin>)[ a4-fp< b c d | e2-! ]"), ["Dynamic(\"fp\")", "HairpinCresc(None)", "HairpinEnd(None)"]);
-        assert_eq!(cmds("#part(<violin>)[ a4-p #< b-f #! ]"), ["Dynamic(\"p\")", "HairpinCresc(None)", "Dynamic(\"f\")", "HairpinEnd(None)"]);
-        assert_eq!(notes("#part(<violin>)[ a4 f g ]").len(), 3);
-        assert_eq!(cmds("#part(<violin>)[ c4-f-< d e f-ff ]"), ["Dynamic(\"f\")", "HairpinCresc(None)", "Dynamic(\"ff\")"]);
-        let (doc, diags, _) = parse("#part(<drums>)[ hh4-p bd-< sn ]");
+        assert_eq!(cmds("#part(violin)[ a4-fp< b c d | e2-! ]"), ["Dynamic(\"fp\")", "HairpinCresc(None)", "HairpinEnd(None)"]);
+        assert_eq!(cmds("#part(violin)[ a4-p #< b-f #! ]"), ["Dynamic(\"p\")", "HairpinCresc(None)", "Dynamic(\"f\")", "HairpinEnd(None)"]);
+        assert_eq!(notes("#part(violin)[ a4 f g ]").len(), 3);
+        assert_eq!(cmds("#part(violin)[ c4-f-< d e f-ff ]"), ["Dynamic(\"f\")", "HairpinCresc(None)", "Dynamic(\"ff\")"]);
+        let (doc, diags, _) = parse("#part(drums)[ hh4-p bd-< sn ]");
         assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
         assert_eq!(doc.parts[0].staves[0].voices[0].len(), 5);
-        for (src, want) in [("#part(<violin>)[ c4 p d ]", "`c4-p`"), ("#part(<violin>)[ c4 ! ]", "`c4-!`"), ("#part(<violin>)[ c4-x ]", "after `-` comes a dynamic")] {
+        for (src, want) in [("#part(violin)[ c4 p d ]", "`c4-p`"), ("#part(violin)[ c4 ! ]", "`c4-!`"), ("#part(violin)[ c4-x ]", "after `-` comes a dynamic")] {
             let (_, diags, _) = parse(src);
             assert!(diags.iter().any(|d| d.is_error() && d.message.contains(want)), "{src}: {diags:?}");
         }
         // Commands without arguments or content drop `#`, like symbols in Typst math.
-        assert_eq!(cmds("#part(<violin>)[ c4 fermata d mark e #mark[B] f segno ]").len(), 4);
-        assert_eq!(notes("#part(<violin>)[ c4 fermata bb ]").iter().filter(|i| matches!(i, Item::Note { .. })).count(), 2);
-        let (_, diags, _) = parse("#part(<violin>)[ c4 mark[B] d ]");
+        assert_eq!(cmds("#part(violin)[ c4 fermata d mark e #mark[B] f segno ]").len(), 4);
+        assert_eq!(notes("#part(violin)[ c4 fermata bb ]").iter().filter(|i| matches!(i, Item::Note { .. })).count(), 2);
+        let (_, diags, _) = parse("#part(violin)[ c4 mark[B] d ]");
         assert!(diags.iter().any(|d| d.is_error() && d.message.contains("needs its `#`: `#mark[…`")), "{diags:?}");
-        let (doc, diags, _) = parse("#part(<triangle>)[ open4 x ]");
+        let (doc, diags, _) = parse("#part(triangle)[ open4 x ]");
         assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
         assert_eq!(doc.parts[0].staves[0].voices[0].len(), 2);
         // Not a dynamic after `#!` or `#<`: the usual error for a glued note.
-        let (_, diags, _) = parse("#part(<violin>)[ c4 #<d e ]");
+        let (_, diags, _) = parse("#part(violin)[ c4 #<d e ]");
         assert!(diags.iter().any(|d| d.is_error() && d.message.contains("write `#< d`")), "{diags:?}");
     }
 }
@@ -3860,11 +3875,11 @@ mod tab_tests {
     #[test]
     fn tab_notes_and_durations() {
         // `2s4 8`: an eighth on fret 2, string 4; `0s3 1s2` carry it on.
-        assert_eq!(notes("#part(<guitar>)[ 2s4 8 0s3 1s2 ]"), vec![(Some(Some(2)), Some(4), Some(4)), (Some(Some(0)), Some(3), None), (Some(Some(1)), Some(2), None)]);
+        assert_eq!(notes("#part(guitar)[ 2s4 8 0s3 1s2 ]"), vec![(Some(Some(2)), Some(4), Some(4)), (Some(Some(0)), Some(3), None), (Some(Some(1)), Some(2), None)]);
         // A dead note with a dotted quarter.
-        assert_eq!(notes("#part(<guitar>)[ xs5 4. ]"), vec![(Some(None), Some(5), Some(3))]);
+        assert_eq!(notes("#part(guitar)[ xs5 4. ]"), vec![(Some(None), Some(5), Some(3))]);
         // `c4s3`: a pitched note on string 3; `c4 s4` is a note and a spacer.
-        assert_eq!(notes("#part(<guitar>)[ c4s3 ]"), vec![(None, Some(3), Some(3))]);
-        assert_eq!(notes("#part(<guitar>)[ c4 s4 ]"), vec![(None, None, Some(3)), (None, None, Some(103))]);
+        assert_eq!(notes("#part(guitar)[ c4s3 ]"), vec![(None, Some(3), Some(3))]);
+        assert_eq!(notes("#part(guitar)[ c4 s4 ]"), vec![(None, None, Some(3)), (None, None, Some(103))]);
     }
 }

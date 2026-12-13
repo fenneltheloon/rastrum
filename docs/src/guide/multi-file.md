@@ -10,7 +10,7 @@ files may include other files.
 | Where | Example | The file contains |
 |---|---|---|
 | top level | `#include "parts/flute.ras"` | parts, header fields, variables |
-| part body | `#part(<horn>)[ #include "horn.ras" ]` | music, staves, lyrics |
+| part body | `#part(horn)[ #include "horn.ras" ]` | music, staves, lyrics |
 | music | `c4 d #include "motif.ras" e f` | music |
 | lyrics | `#lyrics[#include "verse1.txt"]` | syllables |
 | style block | `#style[ #include "house.style" ]` | style settings |
@@ -34,7 +34,7 @@ slurs.max-height: 2.4
 ```
 
 ```rastrum,file=parts/soprano.ras
-#part(<soprano>)[
+#part(soprano)[
   d4-mp g a | b2 a4 | g4( a) b | a2. |
   #lyrics[#include "../lyrics/verse1.txt"]
 ]
@@ -69,30 +69,30 @@ part. This suits writing a movement at a time.
 quartet/
 ├── rastrum.toml
 ├── score.ras          title, player list, house style
-├── 1-allegro.ras      #movement(<allegro>, title: "Allegro")[ … every part … ]
+├── 1-allegro.ras      #movement(allegro, title: "Allegro")[ … every part … ]
 └── 2-adagio.ras
 ```
 
 ```rastrum,file=1-allegro.ras
-#movement(<allegro>, title: "Allegro")[
+#movement(allegro, title: "Allegro")[
   #time(4/4)
-  #part(<violin>)[ c''2 g | c1 |. ]
-  #part(<cello>)[ c,1 | c |. ]
+  #part(violin)[ c''2 g | c1 |. ]
+  #part(cello)[ c,1 | c |. ]
 ]
 ```
 
 ```rastrum,file=2-adagio.ras
-#movement(<adagio>, title: "Adagio")[
+#movement(adagio, title: "Adagio")[
   #time(3/4)
-  #part(<violin>)[ e''2. | d |. ]
-  #part(<cello>)[ c2. | e |. ]
+  #part(violin)[ e''2. | d |. ]
+  #part(cello)[ c2. | e |. ]
 ]
 ```
 
 ```rastrum
 #title[Duo]
-#part(<violin>, name: "Violin")
-#part(<cello>, name: "Violoncello")
+#part(violin, name: "Violin")
+#part(cello, name: "Violoncello")
 #include "1-allegro.ras"
 #include "2-adagio.ras"
 ```
@@ -125,22 +125,22 @@ c2. | e |.
 ```
 
 ```rastrum
-#part(<violin>, name: "Violin")
-#part(<cello>, name: "Violoncello")
-#part(<viola>, name: "Viola")
-#movement(<adagio>, title: "Adagio")[
+#part(violin, name: "Violin")
+#part(cello, name: "Violoncello")
+#part(viola, name: "Viola")
+#movement(adagio, title: "Adagio")[
   #time(3/4)
-  #tacet(<viola>)
+  #tacet(@viola)
   #include "parts/<label>/2.ras"
 ]
 ```
 
 - For each player on the list, Rastrum puts the label in place of `<label>`,
-  reads that file and treats its contents as `#part(<label>)[ … ]`. The file
+  reads that file and treats its contents as `#part(label)[ … ]`. The file
   holds only that player's music, staves and lyrics.
 - It needs a player list, since the labels come from it.
-- Players named in `#tacet(<…>)` for that movement are skipped. Any other missing
-  file is an error that names the path and suggests `#tacet(<viola>)`. A missing
+- Players named in `#tacet(@…)` for that movement are skipped. Any other missing
+  file is an error that names the path and suggests `#tacet(@viola)`. A missing
   file never silently means tacet: that would hide a misnamed file, and Typst
   cannot test whether a file exists.
 - A player can also be written out in full in the movement, instead of from the

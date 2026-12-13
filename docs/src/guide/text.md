@@ -23,7 +23,7 @@ it goes. Like an attached dynamic (`c4-f`), it touches the note, with no space:
 | `c4-"cantabile"` | automatic |
 
 ```rastrum
-#part(<violin>)[ c4^"dolce" d e_"pizz." f | g-"cantabile" a b c | d1^"molto espressivo" ]
+#part(violin)[ c4^"dolce" d e_"pizz." f | g-"cantabile" a b c | d1^"molto espressivo" ]
 ```
 
 The quoted text is printed as it is: `c4^"*a*"` prints the stars. In quotes,
@@ -56,8 +56,8 @@ Where the text is written decides its kind:
 
 ```rastrum
 #global[ s1^"Allegro con brio" s1*2_"attacca" s1^"Fine" ]
-#part(<violin>)[ c4 d e f | g a b c | d e f g | a1 ]
-#part(<cello>)[ c,4 d e f | g a b c | d e f g | a1 ]
+#part(violin)[ c4 d e f | g a b c | d e f g | a1 ]
+#part(cello)[ c,4 d e f | g a b c | d e f g | a1 ]
 ```
 
 System text is set in `text.tempo-size`, staff text in
@@ -84,7 +84,7 @@ unchanged. The parentheses hold options only: the text always goes in the
 brackets (`#markup("dolce")` is an error that shows `#markup[dolce]`).
 
 ```rastrum
-#part(<violin>)[
+#part(violin)[
   c4^#markup[_dolce_] d e f |
   g_#markup(size: 9pt, fill: gray)[_sul tasto_] a b c |
   d1 #markup(placement: above, align: center)[*solo*]
@@ -117,7 +117,7 @@ on the text's baseline. Any dynamic Rastrum knows works (`#pp`, `#fp`,
 `#sfzp`, `#n`, …); `\#p` is a literal `#p`.
 
 ```rastrum
-#part(<cello>)[ c4_#markup[_sub._ #p] d e f | g1_#markup[#mf _espressivo_] | c,1_#markup[_poco a poco_ #f] ]
+#part(cello)[ c4_#markup[_sub._ #p] d e f | g1_#markup[#mf _espressivo_] | c,1_#markup[_poco a poco_ #f] ]
 ```
 
 ## Restyling all text

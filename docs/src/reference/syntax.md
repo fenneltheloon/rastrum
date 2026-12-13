@@ -18,21 +18,21 @@ commands (blocks).
 #let name = [ music ]                           variable
 #include "path"                                  another file
 #global[ s1*4 #key(a, major) #mark ]            score-wide changes over time
-#part(<label>, name: "Full name", short: "Short")[   label: instrument id + optional number
+#part(label, name: "Full name", short: "Short")[   label: instrument id + optional number
   music                                         single staff, single voice
   #lyrics[ syl- la- bles ]
   #dynamics(place: above)[ s2 s2-< | s1-f ]     marks where no note starts
   #staff[ #voices[ … ][ … ] ]                   several staves / voices
 ]
-#part(<label>, name: "Full name")               player list entry (works with movements)
-#movement(<handle>, title: "Full name")[        one movement: what the top level holds
-  #tacet(<label>, <label>)                      players who sit it out
+#part(label, name: "Full name")               player list entry (works with movements)
+#movement(handle, title: "Full name")[        one movement: what the top level holds
+  #tacet(@label, @label)                      players who sit it out
   #include "parts/<label>/2.ras"                one file per player of the list
 ]
 #score[ header fields, #style[ … ], #commands ] full-score settings
 #parts[ … ]                                     settings for every part score
-#parts(part: horn1)[ … ]                        settings for one part score
-#parts(only: (oboe, horn1))[ … ]                only these parts get part scores
+#parts(@horn1)[ … ]                        settings for one part score
+#parts(@oboe, @horn1)[ … ]                only these parts get part scores
 ```
 
 ## Structural commands
@@ -71,7 +71,7 @@ always matches the parser; the [command reference](commands.md) has them too.
 | `c4^"dolce"` `c4_"pizz."` `c4-"text"` | staff text above, below, placed automatically, attached to the note (system text in `#global[ … ]`); Typst markup, see [Staff and system text](../guide/text.md) |
 | `#markup(options)[text]` | text with options: `placement`, `system`, `align`, `size` and Typst `text()` arguments |
 | `#name` | insert a variable |
-| `#cue(part: oboe)[R*2]` | cue another part over this part's rests, see [Cues](../guide/cues.md) |
+| `#cue(@oboe)[R*2]` | cue another part over this part's rests, see [Cues](../guide/cues.md) |
 | `#only(in: parts)[break]` | commands for part scores (or `in: score`) only |
 | `#tab(show: tab)` `#tuning(preset: drop-d)` `#capo(fret: 2)` `#position(fret: 5)` | staves, tuning, capo and hand position of a fretted part |
 | `attacca`, `#attacca[attacca subito]` | go straight on to the next [movement](../guide/movements.md#attacca) |

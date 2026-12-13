@@ -5,7 +5,7 @@ Lyrics go in a `#lyrics[ … ]` block inside the part, after the music. Each
 
 ```rastrum
 #time(3/4)
-#part(<soprano>)[
+#part(soprano)[
   g'4 a b | c2 b4 | a4( g) a | g2. |
   #lyrics[ Glo- ri- a | in ex- cel- | sis De- | o ]
   #lyrics[ Peace on earth | and good will | to all | men ]

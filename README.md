@@ -11,7 +11,7 @@ Notation is drawn with the SMuFL font [Bravura](https://github.com/steinbergmedi
 #time(3/4)
 #tempo(4=112, parens: true)[Allegretto]
 
-#part(<piano>)[
+#part(piano)[
   #staff[ d4-p g,8( a b c) | d4 g,* g* | e'4( c8 d e f#) | g4 g,* g* | ]
   #staff[ <g, b d>2 a4 | b2. | c2. | b2. | ]
 ]
@@ -115,30 +115,30 @@ Keys take any mode: `major minor dorian phrygian lydian mixolydian locrian`, or 
 #global[ s1*8 #key(a, major) ] // score-wide changes; `time`/`key` inside a part are local to it
 #style[ beams.thickness: 0.6; page.size: letter ]   // any engraving setting
 
-#part(<violin1>, name: "Violin I", short: "Vln. I")[ … ]     // label: instrument id + optional number; full and short names
-#part(<horn>)[ R*4 | #cue(part: violin1)[R*2] | c1 ]   // cue: the violin's notes, read live, small over the rests
-#part(<piano>)[
+#part(violin1, name: "Violin I", short: "Vln. I")[ … ]     // label: instrument id + optional number; full and short names
+#part(horn)[ R*4 | #cue(@violin1)[R*2] | c1 ]   // cue: the violin's notes, read live, small over the rests
+#part(piano)[
   #staff[ #voices[ … ][ … ] ]              // two voices: stems up / down
   #staff[ #clef(bass) … ]
 ]
-#part(<soprano>)[
+#part(soprano)[
   c4 d e f |
   #lyrics[ Glo- ri- a _ in ex- cel- sis ]  // `-` hyphenates, `_` skips a note (melisma)
   #lyrics[ second verse … ]
 ]
-#part(<drums>)[
+#part(drums)[
   #voices[ hh8 hh <hh sn> hh hh hh <hh sn> hh ][ bd4 r8 bd bd4 r ]
 ]
 
 #score[ #transpose(concert) #style[ page.size: a3 ] ]   // full-score settings
 #parts[ #style[ page.size: a4 ] ]                        // part-score settings
-#parts(part: horn)[ #subtitle[Horn in F] ]               // one part score
+#parts(@horn)[ #subtitle[Horn in F] ]               // one part score
 // #only(in: parts)[break] keeps commands in the part scores only
 
 // A work in movements: an optional player list, then one block per movement.
-#part(<flute>, name: "Flute")                                     // no body: a player of every movement
-#movement(<adagio>, title: "Adagio")[                             // handle and full name, both optional
-  #tacet(<oboe>)                                           // sits this movement out
+#part(flute, name: "Flute")                                     // no body: a player of every movement
+#movement(adagio, title: "Adagio")[                             // handle and full name, both optional
+  #tacet(@oboe)                                           // sits this movement out
   #include "parts/<label>/2.ras"                    // one file per player
 ]
 ```
@@ -180,7 +180,7 @@ Highlights:
 * **Polymeter**: time and key signatures belong to parts; meters with the same number of beats (3/4 and 9/8, 4/4 and 12/8) line up bar for bar, others where their barlines coincide (`polymeter.align`).
 * **Condensed scores**: `condense.enabled` pairs like instruments (a2, 1., 2., chords or voices) and hides empty staves.
 * **Multi-file projects**: `#include` parts, lyrics and house styles; `#include "parts/<label>/2.ras"` in a movement for one file per player; an optional `rastrum.toml` so every command works from any folder of the project, compiles one included file in context and rebuilds with `--watch`.
-* **Movements**: `#movement(<adagio>, title: "Adagio")[ … ]` blocks with headings, tacet lines in part scores, `#attacca`, and bar numbers that restart or run on.
+* **Movements**: `#movement(adagio, title: "Adagio")[ … ]` blocks with headings, tacet lines in part scores, `#attacca`, and bar numbers that restart or run on.
 * **Accidentals**: common-practice, Second Viennese School or modernist duration rules, with cautionary accidentals (plain or in parentheses) for every common case, trill intervals and split-stem altered unisons. See `accidentals`, `cautionary` and related style groups.
 * **Beaming**: automatic by meter, `[ ]` manual beams, `#nobeam`, `#autobeam(off)`, `#beamgroups(3+3+2)`.
 

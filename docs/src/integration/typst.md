@@ -39,7 +39,7 @@ Examples:
 #score(read("orchestra.ras"), part: "horn1")   // the horn 1 part score
 #score(```rastrum
   #key(g, major)
-  #part(<violin>)[ g4 a b c | d1 ]
+  #part(violin)[ g4 a b c | d1 ]
 ```, style: ("bar-numbers.show": "none"))
 ```
 
@@ -90,7 +90,7 @@ score), `paper`, `style`, `font`, `loader`, `files`, plus `transpose`.
 ### `part-labels`
 
 The labels of the parts that get a part score, in score order: every part, or
-those named by the score's `#parts(only: …)` blocks.
+those named by the score's `#parts(@…, @…)` blocks.
 
 ### `movement-titles`
 

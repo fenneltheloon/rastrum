@@ -11,7 +11,7 @@ avoidance and a style system with well over a hundred settings.
 #time(3/4)
 #tempo(4=112, parens: true)[Allegretto]
 
-#part(<piano>)[
+#part(piano)[
   #staff[ d4-p g,8( a b c) | d4 g,* g* | e'4( c8 d e f#) | g4 g,* g* | ]
   #staff[ <g, b d>2 a4 | b2. | c2. | b2. | ]
 ]

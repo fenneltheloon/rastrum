@@ -32,7 +32,7 @@ Dynamics and hairpins attach to their note with `-` instead: `c4-p`, `c4-f`,
 
 Arguments are separated by commas. Named arguments (`enclosure: circle`)
 override a style setting for that one instance. Text arguments may be quoted
-(`#part(<violin>, name: "Violin I")`). As in Typst, the parentheses and brackets must follow the
+(`#part(violin, name: "Violin I")`). As in Typst, the parentheses and brackets must follow the
 name directly, without a space. Commands that take no arguments leave a
 following `(` or `[` alone, so `c4 ped( d e)` starts a slur and `c8 ped[ d e]`
 a beam. In text content, write `\]` for a literal `]`.

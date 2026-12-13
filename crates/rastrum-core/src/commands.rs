@@ -345,7 +345,7 @@ pub const COMMANDS: &[CommandDoc] = &[
         "#time(8/8) #beamgroups(3+3+2) c8 d e f g a b c")
         .params(&[req("groups", "a+b+… | default", "For example `3+3+2` in 8/8; `default` restores the meter's grouping.")]),
     C::new(&["voices"], "Voices and beams", Here,
-        "Independent lines sharing a staff, one bracketed block each, the blocks touching. It starts where it is written: the first voice carries on the music around it, the others last as long as their blocks. Where both voices have notes the first takes stems up, the second stems down. Music without `#voices` is one voice.",
+        "Independent lines sharing a staff, one bracketed block each, the blocks touching. It starts where it is written: the first voice carries on the music around it, the others last as long as their blocks. Where both voices have notes the first takes stems up, the second stems down. A block may be a `#dynamics[ … ]` line. Music without `#voices` is one voice.",
         "c4 d e f | #voices[ e4 f g a | b1 ][ c4 d e c | d1 ] | c1")
         .music("one block per voice"),
     C::new(&["grace"], "Voices and beams", Here, "Grace notes before the next note (consecutive eighths are beamed).", "c4 #grace[d16 e] f4 g a")
@@ -382,10 +382,10 @@ pub const COMMANDS: &[CommandDoc] = &[
         .params(&[named("fret", "number | auto", "The lowest fret under the hand.")]),
     // ── Parts and cues ──
     C::new(&["cue"], "Parts and cues", Here,
-        "A cue: the bracketed music is this part's own (usually rests); over it, the notes another part plays at the same time are drawn small, labelled with that part's name. The cue reads the other part's music when the score is engraved, so it always matches. Cues appear in part scores only, unless `cues.in-score` is on. Named arguments only, in any order; every `cues` style setting can be given to one cue.",
-        "R | #cue(part: oboe)[R] | c1")
+        "A cue: the bracketed music is this part's own (usually rests); over it, the notes another part plays at the same time are drawn small, labelled with that part's name. The cue reads the other part's music when the score is engraved, so it always matches. Cues appear in part scores only, unless `cues.in-score` is on. The part comes first, then named options in any order; every `cues` style setting can be given to one cue.",
+        "R | #cue(@oboe)[R] | c1")
         .params(&[
-            named("part", "part label", "The part to cue, by its label: `oboe`, `violin1`. Required."),
+            req("part", "@label", "The part to cue: `@oboe`, `@violin1`."),
             named("staff", "number", "The staff of a multi-staff part, from 1. Default 1."),
             named("voice", "number", "The voice on that staff, from 1. Default 1."),
             named("articulations", "bool", "Overrides `cues.articulations`."),
@@ -423,57 +423,57 @@ pub const COMMANDS: &[CommandDoc] = &[
     // ── Blocks and header ──
     C::new(&["title", "subtitle", "composer", "arranger", "lyricist", "poet", "opus", "copyright", "dedication", "piece", "instrument", "date", "source", "tagline"], "Blocks and header", Structure,
         "A header field. At the top of the work it goes in the title block: `title`, `subtitle` and `dedication` centred, `composer`, `arranger` and `opus` right, `lyricist`, `poet` and `instrument` left, `copyright` at the foot of the first page; `piece`, `date`, `source` and `tagline` are kept for your own layouts. Inside a movement it belongs to the movement's heading. Write `\\]` for a literal bracket.",
-        "#title[Sonatina]\n#composer[A. Composer]\n#part(<flute>)[ c1 ]")
+        "#title[Sonatina]\n#composer[A. Composer]\n#part(flute)[ c1 ]")
         .at("top level, movement, `#score`/`#parts`")
         .text("text"),
     C::new(&["part"], "Blocks and header", Structure,
         "A part: one player or section. Without a body it is an entry of the player list of a work in movements.",
-        "#part(<violin1>, name: \"Violin I\", short: \"Vln. I\")[ c4 d e f | g1 ]")
+        "#part(violin1, name: \"Violin I\", short: \"Vln. I\")[ c4 d e f | g1 ]")
         .at("top level, movement")
         .params(&[
-            req("label", "<label>", "The instrument id in angle brackets, optionally numbered: `<violin1>`. Unique in the project; everything else refers to the part by it."),
+            req("label", "label", "The instrument id, optionally numbered: `violin1`. Unique in the project; everything else refers to the part by it, as `@violin1`."),
             opt("name", "string", "The full name, printed before the first system. `\"\"` hides it."),
             opt("short", "string", "The short name, printed before later systems."),
         ])
         .music("music"),
     C::new(&["staff"], "Blocks and header", Structure,
         "One staff of a part with several (piano, harp, organ). Holds music and `#lyrics`.",
-        "#part(<piano>)[ #staff[ c4 d e f ] #staff[ c,1 ] ]")
+        "#part(piano)[ #staff[ c4 d e f ] #staff[ c,1 ] ]")
         .at("in a part")
         .music("music"),
     C::new(&["dynamics"], "Blocks and header", Structure,
         "A line of spacers that runs beside the music from where it is written and carries dynamics, hairpins and other marks at beats where no note starts. Write it first to cover the whole staff. It never changes stems or rests.",
-        "#part(<violin>)[ #dynamics[ s2 s2-< | s1-f ] c1 | d1 ]")
+        "#part(violin)[ #dynamics[ s2 s2-< | s1-f ] c1 | d1 ]")
         .at("in music, a part or a staff")
         .params(&[opt("place", "above | below | auto", "Where its marks go: above or below the staff, or `auto` (the default): where the staff's dynamics go.")])
         .music("spacers"),
     C::new(&["lyrics"], "Blocks and header", Structure,
         "One verse of lyrics, set under the first voice. `syl-` continues a word, `_` skips a note, `|` is ignored; `#include \"verse.txt\"` reads the syllables from a file.",
-        "#part(<soprano>)[ c4 d e #lyrics[ Glo- ri- a ] ]")
+        "#part(soprano)[ c4 d e #lyrics[ Glo- ri- a ] ]")
         .at("in a part or staff")
         .text("syllables"),
     C::new(&["global"], "Blocks and header", Structure,
         "Changes over time that apply to every part: spacers (`s1*4`) and structural commands such as `#key`, `#time`, `#mark` and `#break`.",
-        "#global[ s1*2 #time(3/4) ]\n#part(<flute>)[ c1 | d | e2. ]")
+        "#global[ s1*2 #time(3/4) ]\n#part(flute)[ c1 | d | e2. ]")
         .at("top level, movement")
         .music("spacers and commands"),
     C::new(&["movement"], "Blocks and header", Structure,
         "One movement of a work. Its body holds what the top level of a file holds, for that movement only.",
-        "#movement(<adagio>, title: \"Adagio\")[ #part(<flute>)[ c1 ] ]")
+        "#movement(adagio, title: \"Adagio\")[ #part(flute)[ c1 ] ]")
         .at("top level")
         .params(&[
-            opt("handle", "<handle>", "How the rest of the project names the movement (`--movement adagio`); never printed."),
+            opt("handle", "label", "How the rest of the project names the movement (`--movement adagio`); never printed."),
             opt("title", "string", "The full name, printed in the movement's heading."),
         ])
         .music("top-level content"),
     C::new(&["tacet"], "Blocks and header", Structure,
         "Players of the player list who do not play in this movement.",
-        "#part(<flute>)\n#part(<oboe>)\n#movement[ #tacet(<oboe>) #part(<flute>)[ c1 ] ]")
+        "#part(flute)\n#part(oboe)\n#movement[ #tacet(@oboe) #part(flute)[ c1 ] ]")
         .at("in a movement")
-        .syntax("#tacet(<label>, …)"),
+        .syntax("#tacet(@label, …)"),
     C::new(&["let"], "Blocks and header", Structure,
         "A variable: music inserted with `#name`, each time as a fresh copy.",
-        "#let motif = [ c8 d e f ]\n#part(<flute>)[ #motif #motif ]")
+        "#let motif = [ c8 d e f ]\n#part(flute)[ #motif #motif ]")
         .at("top level, movement")
         .syntax("#let name = [music]"),
     C::new(&["include"], "Blocks and header", Structure,
@@ -483,17 +483,17 @@ pub const COMMANDS: &[CommandDoc] = &[
         .syntax("#include \"path\""),
     C::new(&["style"], "Blocks and header", Structure,
         "Style settings: `group.setting: value`, or a group as a dictionary, `group: (setting: value, …)`.",
-        "#style[ beams: (thickness: 0.6), bar-numbers.show: all ]\n#part(<flute>)[ c1 ]")
+        "#style[ beams: (thickness: 0.6), bar-numbers.show: all ]\n#part(flute)[ c1 ]")
         .at("top level, movement, `#score`/`#parts`")
         .text("settings"),
     C::new(&["score"], "Blocks and header", Structure,
         "Settings for the full score only: header fields, `#style` and top-level commands such as `#transpose(concert)`.",
-        "#score[ #subtitle[Full score] #style[ page.size: a4 ] ]\n#part(<flute>)[ c1 ]")
+        "#score[ #subtitle[Full score] #style[ page.size: a4 ] ]\n#part(flute)[ c1 ]")
         .at("top level, movement")
         .music("settings"),
     C::new(&["parts"], "Blocks and header", Structure,
         "Settings for part scores: every one, one (`part:`) or some (`only:`, which also limits which parts get a part score).",
-        "#parts(part: horn)[ #subtitle[Horn in F] ]\n#part(<horn>)[ c1 ]")
+        "#parts(@horn)[ #subtitle[Horn in F] ]\n#part(horn)[ c1 ]")
         .at("top level, movement")
         .params(&[
             named("part", "part label", "One part score: `part: horn`."),
@@ -562,14 +562,14 @@ mod tests {
             assert!(!c.example.is_empty(), "#{} has no example", c.name());
             if c.scope == Scope::Structure {
                 // A whole file; includes read a one-part file.
-                let loader = |_: &str| Ok::<_, String>("#part(<flute>)[ c1 ]".to_string());
+                let loader = |_: &str| Ok::<_, String>("#part(flute)[ c1 ]".to_string());
                 let (_, diags, _) = crate::parser::parse_project(c.example, &loader);
                 let errors: Vec<_> = diags.iter().filter(|d| d.is_error()).map(|d| &d.message).collect();
                 assert!(errors.is_empty(), "example of #{} fails: {}\n{errors:?}", c.name(), c.example);
                 assert!(c.names.iter().any(|n| c.example.contains(&format!("#{n}"))), "example of #{} does not use it", c.name());
                 continue;
             }
-            let src = if c.scope == Scope::TopLevel { format!("{}\n#part(<flute>)[ c1 ]", c.example) } else { format!("#part(<flute>)[ {} ]", c.example) };
+            let src = if c.scope == Scope::TopLevel { format!("{}\n#part(flute)[ c1 ]", c.example) } else { format!("#part(flute)[ {} ]", c.example) };
             let (_, diags, _) = crate::parser::parse(&src);
             let errors: Vec<_> = diags.iter().filter(|d| d.is_error()).map(|d| &d.message).collect();
             assert!(errors.is_empty(), "example of #{} fails: {src}\n{errors:?}", c.name());
@@ -602,13 +602,14 @@ mod tests {
                     "direction" => "up",
                     "on" => "off",
                     "groups" => "2+2",
+                    "part" => "@oboe",
                     other => panic!("no sample value for parameter `{other}`"),
                 };
                 src = format!("#{n}({v})");
             }
             // Commands with required named arguments.
             match n {
-                "cue" => src = "#cue(part: oboe)".into(),
+                "cue" => src = "#cue(@oboe)".into(),
                 "only" => src = "#only(in: parts)".into(),
                 "tuning" => src = "#tuning(preset: drop-d)".into(),
                 "capo" => src = "#capo(fret: 2)".into(),
@@ -621,7 +622,7 @@ mod tests {
                 Body::Music => src.push_str("[c8 d e]"),
                 Body::None => {}
             }
-            let full = if c.scope == Scope::TopLevel { format!("{src}\n#part(<flute>)[ c1 ]") } else { format!("#part(<flute>)[ c4 {src} d ]") };
+            let full = if c.scope == Scope::TopLevel { format!("{src}\n#part(flute)[ c1 ]") } else { format!("#part(flute)[ c4 {src} d ]") };
             let (_, diags, _) = crate::parser::parse(&full);
             let errors: Vec<_> = diags.iter().filter(|d| d.is_error()).map(|d| &d.message).collect();
             assert!(errors.is_empty(), "#{n}: {full}\n{errors:?}");

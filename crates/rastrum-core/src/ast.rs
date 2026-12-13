@@ -20,12 +20,12 @@ pub struct Document {
     /// Settings from `#style[ … ]` blocks, as dotted keys (`beams.thickness`).
     pub style: Vec<StyleEntry>,
     pub parts: Vec<PartDef>,
-    /// `#score[ … ]`, `#parts[ … ]` and `#parts(part: horn)[ … ]` blocks, in order.
+    /// `#score[ … ]`, `#parts[ … ]` and `#parts(@horn)[ … ]` blocks, in order.
     pub outputs: Vec<OutputBlock>,
-    /// The player list: `#part(<label>, name: "Name")` with no body, at the top level of
+    /// The player list: `#part(label, name: "Name")` with no body, at the top level of
     /// a work with movements.
     pub players: Vec<PartDef>,
-    /// `#movement(<handle>, title: "Name")[ … ]` blocks, in order. Empty for a work of
+    /// `#movement(handle, title: "Name")[ … ]` blocks, in order. Empty for a work of
     /// one movement written without them.
     pub movements: Vec<Movement>,
     /// Which movement and part each included file belongs to (for compiling one
@@ -37,14 +37,14 @@ pub struct Document {
 /// movement only.
 #[derive(Clone, Debug, Default)]
 pub struct Movement {
-    /// `<adagio>`: how the rest of the project names the movement.
+    /// `adagio` in `#movement(adagio)`: how the rest of the project names the movement.
     pub handle: Option<(String, Span)>,
     /// The full name, printed in the heading (`title: "Adagio"`, or `#title[…]` inside).
     pub title: Option<String>,
     /// The movement's own header fields, commands, `global`, style, parts and
     /// output blocks.
     pub doc: Document,
-    /// Players who do not play in this movement: `#tacet(<viola>, <violin2>)`.
+    /// Players who do not play in this movement: `#tacet(@viola, @violin2)`.
     pub tacet: Vec<(String, Span)>,
     pub span: Span,
 }
@@ -64,9 +64,9 @@ pub struct FileOwner {
 pub enum OutputTarget {
     /// `#score[ … ]`: the full score.
     Score,
-    /// `#parts[ … ]` or `#parts(only: (oboe, horn))[ … ]`: every part score, or those listed.
+    /// `#parts[ … ]` or `#parts(@oboe, @horn)[ … ]`: every part score, or those listed.
     Parts { only: Option<Vec<(String, Span)>> },
-    /// `#parts(part: horn)[ … ]`: one part score.
+    /// `#parts(@horn)[ … ]`: one part score.
     Part(String, Span),
 }
 
@@ -90,7 +90,7 @@ pub struct StyleEntry {
 
 #[derive(Clone, Debug)]
 pub struct PartDef {
-    /// The part's label, `<violin1>`: unique in the project. Cues and output
+    /// The part's label, `violin1` in `#part(violin1)`: unique in the project; referred to as `@violin1`. Cues and output
     /// settings refer to the part by it.
     pub handle: String,
     pub handle_span: Span,
@@ -371,7 +371,7 @@ pub enum Item {
     /// `#only(in: parts)[…]`: commands kept only in the full score (`parts` false)
     /// or only in part scores (`parts` true).
     Only { parts: bool, items: Vec<Item>, span: Span },
-    /// `#cue(part: oboe)[R*2]`: the host's own music for the span, with the
+    /// `#cue(@oboe)[R*2]`: the host's own music for the span, with the
     /// cued part's notes shown small above it.
     Cue { cue: CueSpec, items: Vec<Item>, span: Span },
     Cmd { cmd: Command, span: Span },

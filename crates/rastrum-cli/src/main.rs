@@ -722,7 +722,7 @@ fn new_score(args: &Args) -> Result<(), String> {
     let title = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Untitled").replace(['-', '_'], " ");
     let mut s = format!("#title[{title}]\n#composer[]\n#key(c, major)\n#time(4/4)\n#tempo[Moderato]\n\n");
     for (label, inst) in labels_for(&insts)? {
-        s.push_str(&format!("#part(<{label}>)[\n{}]\n\n", starter_music(inst, "  ")));
+        s.push_str(&format!("#part({label})[\n{}]\n\n", starter_music(inst, "  ")));
     }
     std::fs::write(&path, s).map_err(|e| e.to_string())?;
     eprintln!("created {} — compile with `rastrum compile {}`", path.display(), path.display());
@@ -755,13 +755,13 @@ fn new_project(args: &Args) -> Result<(), String> {
     write("rastrum.toml", "[project]\nmain = \"score.ras\"\noutput = \"build/\"\n".into())?;
     let mut main = format!("#title[{title}]\n#composer[]\n\n// The players, in score order.\n");
     for (label, inst) in &players {
-        main.push_str(&format!("#part(<{label}>, name: \"{}\", short: \"{}\")\n", inst.name, inst.short));
+        main.push_str(&format!("#part({label}, name: \"{}\", short: \"{}\")\n", inst.name, inst.short));
     }
     main.push('\n');
     for (i, name) in args.new_movements.iter().enumerate() {
         let n = i + 1;
         let handle = slug(name);
-        let head = format!("#movement(<{handle}>, title: \"{name}\")[\n  #key(c, major)\n  #time(4/4)\n");
+        let head = format!("#movement({handle}, title: \"{name}\")[\n  #key(c, major)\n  #time(4/4)\n");
         if by_player {
             main.push_str(&format!("{head}  #include \"parts/<label>/{n}.ras\"\n]\n\n"));
             for (label, inst) in &players {
@@ -771,7 +771,7 @@ fn new_project(args: &Args) -> Result<(), String> {
             let file = format!("{n}-{handle}.ras");
             let mut m = head;
             for (label, inst) in &players {
-                m.push_str(&format!("  #part(<{label}>)[\n{}  ]\n", starter_music(inst, "    ")));
+                m.push_str(&format!("  #part({label})[\n{}  ]\n", starter_music(inst, "    ")));
             }
             m.push_str("]\n");
             write(&file, m)?;

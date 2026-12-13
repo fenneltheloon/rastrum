@@ -18,7 +18,7 @@ Everything else comes from the main file, so a house style applies to the parts
 too. In a work with [movements](../guide/movements.md), a part score runs
 through every movement, each under its heading, and prints *tacet* for a
 movement the player sits out. Each part score is named after its [label](../guide/parts.md#labels):
-`#part(<horn1>, name: "Horn 1")[ … ]` becomes `score.parts/horn1.pdf`.
+`#part(horn1, name: "Horn 1")[ … ]` becomes `score.parts/horn1.pdf`.
 
 ## Settings per output
 
@@ -41,7 +41,7 @@ top-level commands such as `#transpose(concert)`.
   #style[ page.size: a4; page.staff-space: 1.75mm ]
 ]
 
-#parts(part: horn1)[            // one part score, on top of the block above
+#parts(@horn1)[            // one part score, on top of the block above
   #subtitle[Horn in F 1]
   #style[ page.size: letter ]
 ]
@@ -51,17 +51,17 @@ Settings stack from general to specific:
 
 1. the main file (and what it includes)
 2. `#score[ … ]`, or for part scores `#parts[ … ]`
-3. `#parts(part: label)[ … ]`
+3. `#parts(@label)[ … ]`
 4. `--set` on the command line, or `style:` in Typst
 
-`#parts(only: (oboe, horn1, horn2))[ … ]` applies its settings to those parts
-and limits the part scores to them. With no `only:` anywhere, every part gets a
-part score. These blocks take named arguments only, and every label must name a
-part:
+`#parts(@oboe, @horn1, @horn2)[ … ]` applies its settings to those parts
+and limits the part scores to them. With no such block anywhere, every part
+gets a part score. These blocks take only references to parts, and every
+reference must name a part:
 
 ```rastrum,fail
-#part(<oboe>)[ c1 ]
-#parts(only: (oboe, hron))[ #style[ page.size: a5 ] ]
+#part(oboe)[ c1 ]
+#parts(@oboe, @hron)[ #style[ page.size: a5 ] ]
 ```
 
 ## Score-only and part-only marks
@@ -72,7 +72,7 @@ page-turn notes in parts, or marks that only make sense in the score:
 
 ```rastrum,part=trumpet,page
 #time(4/4)
-#part(<trumpet>)[ c4 d e f | g1 #only(in: parts)[break] | e4 d c d | c1 |. ]
+#part(trumpet)[ c4 d e f | g1 #only(in: parts)[break] | e4 d c d | c1 |. ]
 ```
 
 Only commands may go inside, never notes or rests, so the score and the parts
@@ -112,7 +112,7 @@ those parts, without the part settings or cues.
 ```rastrum
 #style[ rests.multi-rests: on ]
 #time(4/4)
-#part(<trumpet>)[ c4 d e f | R*12 | g1 ]
+#part(trumpet)[ c4 d e f | R*12 | g1 ]
 ```
 
 `rests.multi-rests` is `auto` by default. Auto turns multi-bar rests on for

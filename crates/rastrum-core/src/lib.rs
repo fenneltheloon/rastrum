@@ -252,7 +252,7 @@ pub(crate) fn check_output_blocks<'a>(outputs: impl Iterator<Item = &'a ast::Out
         };
         for (h, sp) in list {
             if !handles.contains(&h) {
-                diags.push(Diagnostic::error(sources, sp, format!("no part is labelled `<{h}>`; the parts are: {}", handles.join(", "))));
+                diags.push(Diagnostic::error(sources, sp, format!("no part is labelled `@{h}`; the parts are: {}", handles.join(", "))));
             }
         }
     }
@@ -283,7 +283,7 @@ pub(crate) fn for_output(doc: &ast::Document, sources: &Sources, opts: &Options,
         Some(h) => {
             if !doc.parts.iter().any(|p| &p.handle == h) {
                 let all: Vec<&str> = doc.parts.iter().map(|p| p.handle.as_str()).collect();
-                diags.push(Diagnostic::error(sources, ast::Span::default(), format!("no part is labelled `<{h}>`; the parts are: {}", all.join(", "))));
+                diags.push(Diagnostic::error(sources, ast::Span::default(), format!("no part is labelled `@{h}`; the parts are: {}", all.join(", "))));
                 return None;
             }
             // Part scores are never condensed and combine empty bars into multi-bar rests.

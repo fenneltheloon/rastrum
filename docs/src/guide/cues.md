@@ -8,8 +8,8 @@ part and every oboe cue changes with it.
 ```rastrum,part=horn
 #key(f, major)
 #time(4/4)
-#part(<oboe>)[ f4-p( g a bb) | c2.-< bb8 a | g1-f | R | f1 |. ]
-#part(<horn>, name: "Horn in F")[ R | R | #cue(part: oboe)[R] | R | c1 |. ]
+#part(oboe)[ f4-p( g a bb) | c2.-< bb8 a | g1-f | R | f1 |. ]
+#part(horn, name: "Horn in F")[ R | R | #cue(@oboe)[R] | R | c1 |. ]
 ```
 
 The brackets hold the horn's own music for the span the cue covers, usually
@@ -23,15 +23,14 @@ horn's part score; in the full score the cue is left out.
 - Only notes that lie wholly inside the span are shown. Where the cued part
   rests, the cue shows nothing.
 - `staff:` and `voice:` pick a staff and voice of the cued part, counted from 1:
-  `#cue(part: piano, staff: 2)`. The default is the first of each.
+  `#cue(@piano, staff: 2)`. The default is the first of each.
 - A cue copies only the cued part's own music, never its cues.
 - In a work with [movements](movements.md), a cue reads the cued part in the
   same movement. Cueing a player who is tacet there is an error.
 - Bars with a cue in them are never folded into a multi-bar rest.
 
-`#cue` takes named arguments only, in any order:
-`#cue(part: oboe, slurs: false)` and `#cue(slurs: false, part: oboe)` are the
-same.
+`#cue` takes the part first, as a reference with `@`, then named options in any
+order: `#cue(@oboe, slurs: false, staff: 1)`.
 
 ## What a cue includes
 
@@ -44,8 +43,8 @@ one cue with a named argument of the same name:
 ```rastrum,part=flute
 #style[ cues.chord-symbols: off ]
 #time(4/4)
-#part(<clarinet>)[ c4-mf( d e f) | g4*> g* a8( g f e) | c1 ]
-#part(<flute>)[ #cue(part: clarinet, dynamics: on)[R] | #cue(part: clarinet, slurs: false, articulations: false, label: "Cl. solo")[R] | c1 ]
+#part(clarinet)[ c4-mf( d e f) | g4*> g* a8( g f e) | c1 ]
+#part(flute)[ #cue(@clarinet, dynamics: on)[R] | #cue(@clarinet, slurs: false, articulations: false, label: "Cl. solo")[R] | c1 ]
 ```
 
 | Setting | Default | Covers |
@@ -103,13 +102,13 @@ the pitch is kept, or added in front of a short name that lacks it (*F Hn.*).
 `cues.label-octave` marks a cue that reads at a different octave from where it
 sounds: a piccolo cue drawn as the piccolo writes it is labelled *Picc. 8va*, a
 contrabassoon cue *Cbsn. 8vb*. Moving a cue with `octave:` or into the host's
-clef counts too, so `#cue(part: contrabassoon, octave: 1)` reads *Cbsn. 15mb*.
+clef counts too, so `#cue(@contrabassoon, octave: 1)` reads *Cbsn. 15mb*.
 
 ```rastrum,part=violin
 #time(4/4)
-#part(<piccolo>)[ R | g'4( a b c) | R*3 ]
-#part(<cello>)[ R*2 | c,4^"pizz." e g c | e1 | R ]
-#part(<violin>)[ c'1 | #cue(part: piccolo)[R] | #cue(part: cello, end-label: Play)[R*2] | c1 |. ]
+#part(piccolo)[ R | g'4( a b c) | R*3 ]
+#part(cello)[ R*2 | c,4^"pizz." e g c | e1 | R ]
+#part(violin)[ c'1 | #cue(@piccolo)[R] | #cue(@cello, end-label: Play)[R*2] | c1 |. ]
 ```
 
 ## Pitch and clef
@@ -139,8 +138,8 @@ the player reads it in their own key, and in the cued instrument's clef:
 
 ```rastrum,part=clarinet
 #key(f, major)
-#part(<cello>)[ f,1 | f4( g a bb) | c1 ]
-#part(<clarinet>, name: "Clarinet in B♭")[ c1 | #cue(part: cello)[R] | f1 ]
+#part(cello)[ f,1 | f4( g a bb) | c1 ]
+#part(clarinet, name: "Clarinet in B♭")[ c1 | #cue(@cello)[R] | f1 ]
 ```
 
 Change this with `cues.transpose`, for the score or per cue:
@@ -160,4 +159,4 @@ When a cue starts at a barline and needs a clef change, the clef goes before
 the barline, as is usual. `cues.clef-position: after` puts it after the
 barline instead, so the player sees that the clef belongs to the cue and not to
 their own music. `octave:` moves one cue by hand:
-`#cue(part: cello, clef: host, octave: 1)`.
+`#cue(@cello, clef: host, octave: 1)`.

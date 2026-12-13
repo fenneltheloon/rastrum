@@ -4,7 +4,7 @@
 
 ```rastrum
 #key(eb, major)
-#part(<flute>)[ eb4 f g ab | #key(e, major) e, f# g# a | #key(c, minor) c, d eb f | #key(none) c d e f ]
+#part(flute)[ eb4 f g ab | #key(e, major) e, f# g# a | #key(c, minor) c, d eb f | #key(none) c d e f ]
 ```
 
 `#key` takes a tonic and a mode: `major` (the default), `minor`, `dorian`,
@@ -17,7 +17,7 @@ use accidentals instead.
 
 ```rastrum
 #time(4/4)
-#part(<flute>)[ c4 d e f | #time(3/4) g a b | #time(6/8) c,8 d e f g a | #time(common) g1 | #time(cut) c2 c ]
+#part(flute)[ c4 d e f | #time(3/4) g a b | #time(6/8) c,8 d e f g a | #time(common) g1 | #time(cut) c2 c ]
 ```
 
 | Write | Meter |
@@ -38,8 +38,8 @@ rehearsal marks, tempo and breaks. Spacers (`s1*4`) move it through time.
 #global[
   s1*2 #key(d, major) mark s1*2 #time(3/4)
 ]
-#part(<flute>)[ c4 d e f | g1 | f#4 e d c# | d1 | d4 e f# ]
-#part(<cello>)[ c1 | c | d | d | d2. ]
+#part(flute)[ c4 d e f | g1 | f#4 e d c# | d1 | d4 e f# ]
+#part(cello)[ c1 | c | d | d | d2. ]
 ```
 
 ## Polymeter
@@ -54,8 +54,8 @@ every part has a barline.
 Meters with the same bar length line up bar for bar, whatever their beats:
 
 ```rastrum
-#part(<flute>)[ #time(3/4) c4 d e | f2. | e4 d c | g2. ]
-#part(<clarinet>)[ #time(6/8) c8 d e f e d | c4. g | a8 b c d c b | c2. ]
+#part(flute)[ #time(3/4) c4 d e | f2. | e4 d c | g2. ]
+#part(clarinet)[ #time(6/8) c8 d e f e d | c4. g | a8 b c d c b | c2. ]
 ```
 
 ### Same beats, different subdivision
@@ -68,8 +68,8 @@ number of evenly spaced main beats**, their bars line up even though the bars
 have different written lengths:
 
 ```rastrum
-#part(<flute>)[ #time(3/4) c4 d e | f8 e d e f g | a2. ]
-#part(<clarinet>)[ #time(9/8) c8 d e f e d c d e | c4. g a | f2. ~ f4. ]
+#part(flute)[ #time(3/4) c4 d e | f8 e d e f g | a2. ]
+#part(clarinet)[ #time(9/8) c8 d e f e d c d e | c4. g a | f2. ~ f4. ]
 ```
 
 The 9/8 part is spaced like triplets against the 3/4 part, but nothing is
@@ -78,15 +78,15 @@ written as a tuplet. Each part reads normally in its own meter.
 The same goes for 4/4 against 12/8, four beats each:
 
 ```rastrum
-#part(<violin>)[ #time(4/4) c4 d e f | g8 a b c d4 c | c1 ]
-#part(<cello>)[ #time(12/8) c8 d e f g a g f e d c b | c4 g8 c4 g8 c4. c4 g8 | c1. ]
+#part(violin)[ #time(4/4) c4 d e f | g8 a b c d4 c | c1 ]
+#part(cello)[ #time(12/8) c8 d e f g a g f e d c b | c4 g8 c4 g8 c4. c4 g8 | c1. ]
 ```
 
 and for 2/4 against 6/8, two beats each:
 
 ```rastrum
-#part(<oboe>)[ #time(2/4) c8 d e f | g4 g | c,2 ]
-#part(<bassoon>)[ #time(6/8) c8 e g c, e g | c4. g | c,2. ]
+#part(oboe)[ #time(2/4) c8 d e f | g4 g | c,2 ]
+#part(bassoon)[ #time(6/8) c8 e g c, e g | c4. g | c,2. ]
 ```
 
 The main beats of a meter are:
@@ -111,8 +111,8 @@ measured in the top part's time, so the pickup below is one beat in both parts:
 
 ```rastrum
 #partial(4)
-#part(<violin>)[ #time(4/4) g4 | c4 d e f | g1 ]
-#part(<cello>)[ #time(12/8) g,4. | c8 d e f g a b c d e d c | c1. ]
+#part(violin)[ #time(4/4) g4 | c4 d e f | g1 ]
+#part(cello)[ #time(12/8) g,4. | c8 d e f g a b c d e d c | c1. ]
 ```
 
 ### Different bar lengths
@@ -121,8 +121,8 @@ When the beats differ, the bars keep their written lengths and line up only
 where they coincide. Here four bars of 3/4 match three bars of 4/4:
 
 ```rastrum
-#part(<flute>)[ #time(3/4) c4 d e | f e d | e f g | c,2. ]
-#part(<cello>)[ #time(4/4) c4 g' c, g' | a, e' a, e' | f, c' f, c' ]
+#part(flute)[ #time(3/4) c4 d e | f e d | e f g | c,2. ]
+#part(cello)[ #time(4/4) c4 g' c, g' | a, e' a, e' | f, c' f, c' ]
 ```
 
 ### The `polymeter.align` setting
@@ -140,8 +140,8 @@ cello fits into one bar of the flute:
 
 ```rastrum
 #style[ polymeter.align: bars ]
-#part(<flute>)[ #time(3/4) c4 d e | f e d | g2. ]
-#part(<cello>)[ #time(4/4) c4 g' c, g' | a, e' a, e' | g,1 ]
+#part(flute)[ #time(3/4) c4 d e | f e d | g2. ]
+#part(cello)[ #time(4/4) c4 g' c, g' | a, e' a, e' | g,1 ]
 ```
 
 With `none`, an eighth note lasts the same in 3/4 and 9/8. The 9/8 bars are
@@ -150,8 +150,8 @@ longer and drift against the 3/4 bars: two bars of 9/8 last as long as three of
 
 ```rastrum
 #style[ polymeter.align: none ]
-#part(<flute>)[ #time(3/4) c4 d e | f e d | e2. | f4 e d | c2. | g2. ]
-#part(<clarinet>)[ #time(9/8) c8 d e f e d c d e | c4. g a | c8 d e f e d c d e | c4. g a ]
+#part(flute)[ #time(3/4) c4 d e | f e d | e2. | f4 e d | c2. | g2. ]
+#part(clarinet)[ #time(9/8) c8 d e f e d c d e | c4. g a | c8 d e f e d c d e | c4. g a ]
 ```
 
 The setting can also be given on the command line
@@ -165,5 +165,5 @@ are numbered 0:
 
 ```rastrum
 #time(3/4)
-#part(<violin>)[ #partial(4) d4 | g2 a4 | b2 ]
+#part(violin)[ #partial(4) d4 | g2 a4 | b2 ]
 ```

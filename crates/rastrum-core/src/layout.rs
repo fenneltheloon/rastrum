@@ -3370,8 +3370,8 @@ mod tests {
     #[test]
     fn staff_and_system_text_are_markup() {
         let src = r#"#global[ s1^#markup[*Fine*]_"attacca" ]
-#part(<violin>)[ c'4^"dolce" d_"pizz." e #markup(fill: red, size: 2em)[x] f ]
-#part(<cello>)[ c,1 ]"#;
+#part(violin)[ c'4^"dolce" d_"pizz." e #markup(fill: red, size: 2em)[x] f ]
+#part(cello)[ c,1 ]"#;
         let t = texts(src, &Options::default());
         let find = |s: &str| t.iter().find(|i| i.text == s).unwrap_or_else(|| panic!("no {s:?} in {t:?}"));
         let (dolce, pizz, x) = (find("dolce"), find("pizz."), find("x"));
@@ -3390,7 +3390,7 @@ mod tests {
 
     #[test]
     fn dynamics_in_markup() {
-        let out = engrave(r##"#part(<violin>)[ c'4_#markup[*sub.* #p] d_#markup[#mf espr. \#f] e_"#sfz" f ]"##, &Options::default()).unwrap();
+        let out = engrave(r##"#part(violin)[ c'4_#markup[*sub.* #p] d_#markup[#mf espr. \#f] e_"#sfz" f ]"##, &Options::default()).unwrap();
         let names: Vec<&str> = out.systems[0].dynamics.keys().map(|k| k.as_str()).collect();
         assert_eq!(names, ["mf", "p"]);
         let p = &out.systems[0].dynamics["p"];
@@ -3401,15 +3401,15 @@ mod tests {
     #[test]
     fn system_text_is_in_every_part() {
         let src = r#"#global[ s1^"Fine" ]
-#part(<violin>)[ c'1 ]
-#part(<cello>)[ c,1 ]"#;
+#part(violin)[ c'1 ]
+#part(cello)[ c,1 ]"#;
         let opts = Options { part: Some("cello".into()), ..Options::default() };
         assert!(texts(src, &opts).iter().any(|t| t.text == "Fine"));
     }
 
     #[test]
     fn nearby_texts_move_out_a_row() {
-        let t = texts(r#"#part(<violin>)[ c'8^"molto espressivo" d^"dolce" e f g2 ]"#, &Options::default());
+        let t = texts(r#"#part(violin)[ c'8^"molto espressivo" d^"dolce" e f g2 ]"#, &Options::default());
         let a = t.iter().find(|i| i.text == "molto espressivo").unwrap();
         let b = t.iter().find(|i| i.text == "dolce").unwrap();
         assert!(b.y < a.y, "the second text goes up a row");
@@ -3417,7 +3417,7 @@ mod tests {
 
     #[test]
     fn lower_voice_text_goes_below() {
-        let t = texts(r#"#part(<violin>)[ #voices[ c''4-"up" d e f ][ c'4-"down" d e f ] ]"#, &Options::default());
+        let t = texts(r#"#part(violin)[ #voices[ c''4-"up" d e f ][ c'4-"down" d e f ] ]"#, &Options::default());
         let up = t.iter().find(|i| i.text == "up").unwrap();
         let down = t.iter().find(|i| i.text == "down").unwrap();
         assert!(up.y < 0.0 && down.y > 0.0);
