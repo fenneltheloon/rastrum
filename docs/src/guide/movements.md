@@ -121,7 +121,11 @@ the first system of a movement names exactly those players.
 
 - A player's names come from the first movement that gives them, so they need
   to be written only once. A movement can change them for itself by giving them
-  again: `#part(clarinet1, name: "Clarinet in A")[ … ]`.
+  again: `#part(clarinet1, name: "Clarinet 1 in A")[ … ]`.
+- A player's starting instrument also comes from the first movement that names
+  one with `instrument:`, and a movement can start the player on another:
+  `#part(clarinet1, instrument: clarinet-a)[ … ]`. See
+  [Players and doublings](doublings.md#in-works-with-movements).
 - Score order is the order of first appearance. A player who first appears in
   a later movement goes after the part written before it in that movement, so a
   piccolo that joins in the finale lands next to the flute rather than at the

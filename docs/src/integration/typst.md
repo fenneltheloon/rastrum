@@ -24,7 +24,7 @@ Engraves a score and places it in the document, filling the available width.
   files: (:),           // dictionary: path → text, preloaded includes
   transpose: none,      // "written" | "concert"
   parts: none,          // array: a smaller full score of these parts (labels, indices or names)
-  part: none,           // str: the part score of the part with this label, with its cues
+  part: none,           // str: the part score with this label (a player's, or several players'), with its cues
   movements: none,      // array: in a work with movements, only these (handles or numbers)
 )
 ```
@@ -89,8 +89,9 @@ score), `paper`, `style`, `font`, `loader`, `files`, plus `transpose`.
 
 ### `part-labels`
 
-The labels of the parts that get a part score, in score order: every part, or
-those named by the score's `#parts(@…, @…)` blocks.
+The labels of the part scores, in score order: one per player, or those named
+by the score's `#parts(@…, @…)` blocks, and one per
+[part score of several players](../layout/parts.md#part-scores-of-several-players).
 
 ### `movement-titles`
 

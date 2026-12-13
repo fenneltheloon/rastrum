@@ -1,6 +1,9 @@
 # Instruments and transposition
 
-Every part names an instrument. The instrument sets:
+Every part names the instrument its player starts on, with `instrument:` or
+through its label (see [Labels](parts.md#labels)), and a player can change
+instrument partway through (see [Players and doublings](doublings.md)). The
+instrument sets:
 
 - the full and short names
 - the clef (or clefs, for multi-staff instruments)

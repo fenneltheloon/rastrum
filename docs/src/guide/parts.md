@@ -1,11 +1,13 @@
 # Parts, staves and voices
 
-## Parts
+## Players and parts
 
-A part is one player or section: `#part(label)[ music ]`. Its first argument
-is its label, a bare name; `name:` gives an optional full name and
-`short:` an optional short name, which is used on later systems. The music goes
-in the square brackets:
+A **player** is a person in the ensemble: the second flautist, the first horn,
+the pianist. A player plays one or more **instruments** over the course of a
+work. A **part** is one player's music: `#part(label)[ music ]`. Its first
+argument is its label, a bare name that names the player; `name:` gives an
+optional full name and `short:` an optional short name, which is used on later
+systems. The music goes in the square brackets:
 
 ```rastrum
 #part(violin1, name: "Violin I", short: "Vln. I")[ c4 d e f | g1 ]
@@ -16,14 +18,27 @@ An empty name, `#part(voice, name: "")[ … ]`, hides the name entirely: useful 
 sheets. Names follow the `names` style group: full then short (the default),
 always full, always short, or none.
 
+`instrument:` says which instrument the player starts on. Without it, the
+label names the instrument (see below). A player can pick up another
+instrument partway through with `#set instrument(…)`; see
+[Players and doublings](doublings.md).
+
+```rastrum
+#part(reed1, name: "Reed 1", instrument: clarinet)[ c4 d e f | g1 ]
+```
+
 ## Labels
 
-The label names the instrument and identifies the part. It is an instrument id
-from the [instrument list](../reference/instruments.md), optionally followed by
-a number: `oboe`, `horn3`, `alto-sax2`. Rastrum drops the number to find
+The label identifies the player. When the part has no `instrument:`, the label
+also names the instrument: it is then an instrument id from the
+[instrument list](../reference/instruments.md), optionally followed by
+a number, such as `oboe`, `horn3` or `alto-sax2`. Rastrum drops the number to find
 the instrument; no instrument id ends in a digit, so this is never ambiguous.
+With `instrument:`, the label can be any name: `reed1`, `perc2`, `doubler`.
+A label that is not an instrument, on a part without `instrument:`, gives a
+warning and a plain treble staff.
 
-Labels are unique across a project, including included files, so two parts of
+Labels are unique across a project, including included files, so two players of
 the same instrument need numbers:
 
 ```rastrum,fail
@@ -31,12 +46,13 @@ the same instrument need numbers:
 #part(violin, name: "Violin II")[ c1 ]
 ```
 
-Everything else refers to a part by its label with `@`, as Typst refers to a
+Everything else refers to a player by their label with `@`, as Typst refers to a
 label: [cues](cues.md)
 (`#cue(@violin1)`), [output settings](../layout/parts.md)
 (`#parts(@violin1)[ … ]`); and, without the `@`, part scores on the command line
 (`--part violin1`, which writes `violin1.pdf`) and in Typst
-(`part: "violin1"`). Renaming a part's display name changes none of these.
+(`part: "violin1"`). Renaming a part's display name, or changing its
+instrument, changes none of these.
 
 The older spellings, such as `part <violin> "Violin I" { … }` or
 `part violin { … }`, are errors that show the command form.

@@ -436,13 +436,14 @@ pub const COMMANDS: &[CommandDoc] = &[
         .at("top level, movement, `#score`/`#parts`")
         .text("text"),
     C::new(&["part"], "Blocks and header", Structure,
-        "A part: one player or section. In a work with movements, each movement holds the parts that play in it; a player with no part in a movement is tacet there. Names given in one movement carry over to the others.",
+        "A part: one player's music. The label names the player; `instrument:` (or the label) names the instrument they start on. In a work with movements, each movement holds the parts that play in it; a player with no part in a movement is tacet there. Names given in one movement carry over to the others.",
         "#part(violin1, name: \"Violin I\", short: \"Vln. I\")[ c4 d e f | g1 ]")
         .at("top level, movement")
         .params(&[
             req("label", "label", "The instrument id, optionally numbered: `violin1`. Unique in the project; everything else refers to the part by it, as `@violin1`."),
             opt("name", "string", "The full name, printed before the first system. `\"\"` hides it."),
             opt("short", "string", "The short name, printed before later systems."),
+            named("instrument", "instrument id", "The instrument the player starts on: `instrument: clarinet-a`. Default: the label without its number. Change it later with `#set instrument(…)`."),
         ])
         .music("music"),
     C::new(&["staff"], "Blocks and header", Structure,
@@ -496,12 +497,13 @@ pub const COMMANDS: &[CommandDoc] = &[
         .at("top level, movement")
         .music("settings"),
     C::new(&["parts"], "Blocks and header", Structure,
-        "Settings for part scores: every one, one (`part:`) or some (`only:`, which also limits which parts get a part score).",
-        "#parts(@horn)[ #subtitle[Horn in F] ]\n#part(horn)[ c1 ]")
-        .at("top level, movement")
+        "Settings for part scores: every one (`#parts[ … ]`), one player's (`#parts(@horn)[ … ]`) or some players' (`#parts(@oboe, @horn)[ … ]`, which also limits which players get a part score). With a new label and `of:`, a part score of its own that holds several players.",
+        "#parts(@horn)[ #subtitle[Horn in F] ]\n#parts(winds, of: (@flute, @horn), name: \"Winds\")\n#part(flute)[ c1 ]\n#part(horn)[ c1 ]")
+        .at("top level, movement (`of:` at the top level only)")
         .params(&[
-            named("part", "part label", "One part score: `part: horn`."),
-            named("only", "(labels)", "These part scores only: `only: (oboe, horn)`."),
+            opt("parts", "@label, … | label", "The players whose part scores the settings apply to; or a new label for a part score of several players."),
+            named("of", "(@label, …)", "The players in a new part score: `of: (@flute1, @flute2)`. They get no part score of their own unless a `#parts(@label)` block names them."),
+            named("name", "string", "The name of a new part score, printed in its title block."),
         ])
         .music("settings"),
 ];

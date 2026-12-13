@@ -75,7 +75,8 @@
 /// - style: style overrides (dotted keys or nested dictionaries).
 /// - transpose: "written" or "concert".
 /// - parts: only engrave these parts, as a smaller full score (labels, indices or names).
-/// - part: engrave the part score of the part with this label (`"violin1"`):
+/// - part: engrave the part score with this label: a player's (`"violin1"`), or a
+///   part score of several players declared with `#parts(label, of: …)`:
 ///   the score's `#parts[ … ]` settings apply and its cues are drawn.
 /// - movements: in a work with movements, engrave only these, by handle
 ///   (`"adagio"`) or number from 1: `movements: ("adagio", 3)`.
@@ -111,8 +112,9 @@
   json(_plugin().check(bytes(src), bytes(json.encode(files))))
 }
 
-/// Labels of the parts that get a part score: every part, or those named by
-/// the score's `parts(only: …)` blocks.
+/// Labels of the part scores, in score order: one per player (or those named
+/// by `#parts(@a, @b)[…]` blocks), and one per part score of several players
+/// (`#parts(label, of: …)`), whose players then get none of their own.
 #let part-labels(source, loader: none, files: (:)) = {
   let src = _to-string(source)
   let files = load-includes(src, loader: loader, files: files)

@@ -1,6 +1,8 @@
 # Full score and part scores
 
-One project gives both the full score and a part score for every player. You
+One project gives both the full score and a part score for every player. Part
+scores are per player, not per instrument: a player who doubles gets one part
+score with all their instruments (see [Players and doublings](../guide/doublings.md)). You
 write each part once, and Rastrum builds every output from the same files:
 
 ```sh
@@ -64,6 +66,37 @@ reference must name a part:
 #parts(@oboe, @hron)[ #style[ page.size: a5 ] ]
 ```
 
+## Part scores of several players
+
+Sometimes several players read from one part: two flutes sharing a stand, the
+horns in a band book, a percussion section. `#parts` with a new label, rather
+than a reference, declares such a part score, and `of:` lists its players:
+
+```rastrum,part=flutes,page
+#title[Shared stand]
+#time(3/4)
+#parts(flutes, of: (@flute1, @flute2), name: "Flutes 1–2")
+#part(flute1, name: "Flute 1", short: "Fl. 1")[ c'4 d e | f2. | R*2 | g4 f e | d2. |. ]
+#part(flute2, name: "Flute 2", short: "Fl. 2")[ a4 b c | d2. | R*2 | e4 d c | b2. |. ]
+#part(oboe)[ e4 f g | a2. | b4 a g | f2. | e2. | d2. |. ]
+```
+
+- The part score is named after its label, like any other: `flutes.pdf`,
+  `--part flutes`, `part: "flutes"` in Typst.
+- Each player gets their own staff, in score order. Add
+  `#style[ condense.enabled: on ]` in its brackets to put them on one staff,
+  [condensed](condensing.md) as in a full score:
+  `#parts(flutes, of: (@flute1, @flute2))[ #style[ condense.enabled: on ] ]`.
+- `name:` is printed in the title block, where a single player's part score
+  shows its `#instrument[…]` header field.
+- The brackets are optional. They hold settings for this part score, as
+  `#parts(@label)[ … ]` does for one player's, and go on top of `#parts[ … ]`.
+- The players no longer get part scores of their own, since they read from the
+  shared one. A player named in a `#parts(@label)[ … ]` block still gets one.
+- In a work with [movements](../guide/movements.md), it is declared at the top
+  level, outside the movements. A movement where none of its players play
+  prints *tacet*; one where only some play shows only their staves.
+
 ## Score-only and part-only marks
 
 `#only(in: parts)[…]` keeps commands in the part scores and drops them from the
@@ -101,7 +134,7 @@ and page numbers:
 #score(read("score.ras"), loader: path => read(path), part: "horn1")
 
 #part-scores(read("score.ras"), loader: path => read(path), paper: "a4")
-#part-labels(read("score.ras"), loader: path => read(path))   // ("oboe", "horn1", …)
+#part-labels(read("score.ras"), loader: path => read(path))   // ("oboe", "horn1", "flutes", …)
 ```
 
 `parts: ("oboe", "horn1")` is different: it engraves a smaller full score of just
