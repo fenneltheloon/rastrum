@@ -369,6 +369,9 @@ pub struct Part {
     pub family: Family,
     pub grouping: StaffGrouping,
     pub staves: std::ops::Range<usize>,
+    /// A player who is tacet in this movement, shown on its first system only
+    /// (`movements.first-system: all`).
+    pub tacet: bool,
 }
 
 /// A stretch of music between barlines shared by every staff: the unit of
@@ -411,6 +414,8 @@ pub struct Score {
     pub measures: Vec<Measure>,
     pub marks: Vec<(Frac, Mark)>,
     pub concert: bool,
+    /// Automatic rehearsal marks (`#mark` without a label) in the score.
+    pub auto_marks: usize,
 }
 
 impl Score {
@@ -922,6 +927,8 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
             Command::Ottava(n) => self.ottava = n,
             Command::AutoBeam(on) => self.auto_beam = on,
             Command::BeamGroups(g) => self.beat_groups = g,
+            // Handled for the whole movement when the work is assembled.
+            Command::Attacca(_) => {}
             Command::Transpose(_) => self.cx.warn(span, "`transpose` must appear at the top level"),
             other => self.attach(other, span),
         }
@@ -959,7 +966,7 @@ fn new_builder<'a, 'b>(cx: &'a mut Ctx<'b>, tl: &'a mut Timeline, tk: &'a mut Ti
 }
 
 /// The label in `options` closest to `name`, for "did you mean" hints.
-fn closest<'s>(name: &str, options: &'s [String]) -> Option<&'s str> {
+pub(crate) fn closest<'s>(name: &str, options: &'s [String]) -> Option<&'s str> {
     let mut best: Option<(&str, usize)> = None;
     for o in options {
         let d = crate::commands::distance(o, name);
@@ -1174,7 +1181,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         } else {
             (name, short)
         };
-        parts.push(Part { handle: pdef.handle.clone(), name, short, instrument: inst, family: inst.family, grouping: inst.grouping, staves: first_staff..staves.len() });
+        parts.push(Part { handle: pdef.handle.clone(), name, short, instrument: inst, family: inst.family, grouping: inst.grouping, staves: first_staff..staves.len(), tacet: opts.tacet_staves.contains(&pdef.handle) });
         transpositions.push(transposition);
         part_tks.push(tk);
     }
@@ -1246,12 +1253,16 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
     let part_bars: Vec<Vec<Bar>> = (0..part_bars.len())
         .map(|pi| staves.iter().find(|s| s.part == pi).map(|s| s.bars.clone()).unwrap_or_else(|| part_bars[pi].clone()))
         .collect();
-    let measures = common_measures(&staves, &part_bars, end, &tl);
+    let mut measures = common_measures(&staves, &part_bars, end, &tl);
+    // In a work with movements, bar numbers may run on from the movement before.
+    for m in measures.iter_mut() {
+        m.number += opts.first_bar;
+    }
 
     // Rehearsal marks without a label are numbered in order.
     let mut marks = std::mem::take(&mut tl.marks);
     marks.sort_by(|a, b| a.0.cmp(&b.0));
-    let mut n_auto = 0;
+    let mut n_auto = opts.first_mark;
     for (t, m) in &mut marks {
         if let Mark::Rehearsal(label, _) = m {
             if label.is_empty() {
@@ -1382,7 +1393,8 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         }
     }
 
-    let mut score = Score { header: doc.header.clone(), parts, staves, measures, marks, concert };
+    let auto_marks = n_auto - opts.first_mark;
+    let mut score = Score { header: doc.header.clone(), parts, staves, measures, marks, concert, auto_marks };
     if style.condense.enabled {
         crate::condense::condense(&mut score, style);
     }

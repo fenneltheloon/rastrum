@@ -273,6 +273,11 @@ pub const COMMANDS: &[CommandDoc] = &[
     C::new(&["volta", "ending"], "Structure", Here, "Volta bracket (first/second ending) starting at this bar.", "|: c1 | #volta(1) d1 :| #volta(2) e1 |.")
         .params(&[opt("number", "number | string", "The ending number (`1` prints \"1.\"), or a label such as `\"1.–3.\"`.")])
         .text("label"),
+    C::new(&["attacca"], "Structure", Here,
+        "Go straight on to the next movement: prints *attacca* after the movement's last bar and keeps the next movement on the same page. Write it in any one part.",
+        "c1 |. #attacca")
+        .params(&[opt("text", "string", "The text, if not `attacca` (or give it in brackets: `#attacca[attacca subito]`).")])
+        .text("text"),
     C::new(&["break", "linebreak"], "Structure", Here, "Force a system break at the next barline.", "c1 | #break d1"),
     C::new(&["ottava"], "Structure", Here,
         "Ottava line. Pitches stay as written in the input; the notes are drawn an octave lower under the line.",

@@ -23,10 +23,11 @@ pub mod style;
 
 mod condense;
 mod cues;
+pub mod work;
 
 use serde::{Deserialize, Serialize};
 
-pub use render::{Output, PageOut, SystemOut, TextItem};
+pub use render::{MovementOut, Output, PageOut, SystemOut, TextItem};
 pub use source::{Loader, Sources};
 pub use style::Style;
 
@@ -105,11 +106,41 @@ pub struct Options {
     /// Style overrides, applied over the score's own `style { … }` blocks.
     /// Nested (`{"beams": {"thickness": 0.6}}`) or dotted (`{"beams.thickness": 0.6}`).
     pub style: serde_json::Value,
+    /// In a work with movements, engrave only these, by handle (`adagio`) or
+    /// number from 1 (`"2"`).
+    pub movements: Option<Vec<String>>,
+    /// A work with movements must have a player list (`require-player-list`
+    /// in `rastrum.toml`).
+    pub require_player_list: bool,
+    /// Set by the engraver for each movement: the number of its first bar,
+    /// less one, when bar numbers run on through the work.
+    #[serde(skip)]
+    pub first_bar: i32,
+    /// Set by the engraver: automatic rehearsal marks already used.
+    #[serde(skip)]
+    pub first_mark: usize,
+    /// Set by the engraver: parts that are tacet in this movement and are
+    /// shown on its first system only.
+    #[serde(skip)]
+    pub tacet_staves: Vec<String>,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { width: None, line_width_mm: None, transpose: None, parts: None, part: None, embed_text: false, style: serde_json::Value::Null }
+        Options {
+            width: None,
+            line_width_mm: None,
+            transpose: None,
+            parts: None,
+            part: None,
+            embed_text: false,
+            style: serde_json::Value::Null,
+            movements: None,
+            require_player_list: false,
+            first_bar: 0,
+            first_mark: 0,
+            tacet_staves: vec![],
+        }
     }
 }
 
@@ -127,6 +158,9 @@ pub fn engrave_project(src: &str, loader: Loader, opts: &Options) -> Result<Outp
     let (doc, mut diags, sources) = parser::parse_project(src, loader);
     if diags.iter().any(|d| d.is_error()) {
         return Err(diags);
+    }
+    if !doc.movements.is_empty() {
+        return work::engrave(&doc, &sources, opts, diags);
     }
     check_outputs(&doc, &sources, &mut diags);
     let Some((doc, opts)) = for_output(&doc, &sources, opts, &mut diags) else {
@@ -170,13 +204,46 @@ pub fn part_scores(doc: &ast::Document) -> Vec<String> {
             }
         }
     }
-    doc.parts.iter().map(|p| p.handle.clone()).filter(|h| only.as_ref().map_or(true, |o| o.contains(h))).collect()
+    for m in &doc.movements {
+        for b in &m.doc.outputs {
+            if let ast::OutputTarget::Parts { only: Some(list) } = &b.target {
+                let o = only.get_or_insert_with(Vec::new);
+                for (h, _) in list {
+                    if !o.contains(h) {
+                        o.push(h.clone());
+                    }
+                }
+            }
+        }
+    }
+    let all: Vec<String> = if doc.movements.is_empty() { doc.parts.iter().map(|p| p.handle.clone()).collect() } else { work::roster(doc).into_iter().map(|p| p.handle).collect() };
+    all.into_iter().filter(|h| only.as_ref().map_or(true, |o| o.contains(h))).collect()
+}
+
+/// Titles of the movements of a work, in order (empty for a work without
+/// `movement` blocks), without engraving.
+pub fn movement_titles(src: &str, loader: Loader) -> Result<Vec<Option<String>>, Vec<Diagnostic>> {
+    let (doc, diags, _) = parser::parse_project(src, loader);
+    if diags.iter().any(|d| d.is_error()) {
+        return Err(diags);
+    }
+    Ok(work::titles(&doc))
 }
 
 /// Every part label used by `parts(…)` blocks must name a part.
-fn check_outputs(doc: &ast::Document, sources: &Sources, diags: &mut Vec<Diagnostic>) {
+pub(crate) fn check_outputs(doc: &ast::Document, sources: &Sources, diags: &mut Vec<Diagnostic>) {
+    if !doc.movements.is_empty() {
+        let handles: Vec<String> = work::roster(doc).into_iter().map(|p| p.handle).collect();
+        check_output_blocks(doc.outputs.iter().chain(doc.movements.iter().flat_map(|m| &m.doc.outputs)), &handles, sources, diags);
+        return;
+    }
     let handles: Vec<String> = doc.parts.iter().map(|p| p.handle.clone()).collect();
-    for b in &doc.outputs {
+    check_output_blocks(doc.outputs.iter(), &handles, sources, diags);
+}
+
+/// Every part label in these `parts(…)` blocks must be one of `handles`.
+pub(crate) fn check_output_blocks<'a>(outputs: impl Iterator<Item = &'a ast::OutputBlock>, handles: &[String], sources: &Sources, diags: &mut Vec<Diagnostic>) {
+    for b in outputs {
         let list: Vec<(String, ast::Span)> = match &b.target {
             ast::OutputTarget::Part(h, sp) => vec![(h.clone(), *sp)],
             ast::OutputTarget::Parts { only: Some(l) } => l.clone(),
@@ -193,7 +260,7 @@ fn check_outputs(doc: &ast::Document, sources: &Sources, diags: &mut Vec<Diagnos
 /// The document and options for one output: the full score, or with
 /// `opts.part` set, that part's part score. Applies the matching `score` /
 /// `parts` blocks over the main file's header, top-level commands and style.
-fn for_output(doc: &ast::Document, sources: &Sources, opts: &Options, diags: &mut Vec<Diagnostic>) -> Option<(ast::Document, Options)> {
+pub(crate) fn for_output(doc: &ast::Document, sources: &Sources, opts: &Options, diags: &mut Vec<Diagnostic>) -> Option<(ast::Document, Options)> {
     let mut d = doc.clone();
     let mut o = opts.clone();
     let apply = |d: &mut ast::Document, b: &ast::OutputBlock| {
@@ -298,14 +365,22 @@ pub fn check(src: &str) -> Vec<Diagnostic> {
 
 /// Parse and check a project without engraving it.
 pub fn check_project(src: &str, loader: Loader) -> Vec<Diagnostic> {
+    check_project_with(src, loader, &Options::default())
+}
+
+/// Parse and check a project with these options (`require_player_list`).
+pub fn check_project_with(src: &str, loader: Loader, opts: &Options) -> Vec<Diagnostic> {
     let (doc, mut diags, sources) = parser::parse_project(src, loader);
     if diags.iter().any(|d| d.is_error()) {
         return diags;
     }
+    if !doc.movements.is_empty() {
+        work::check(&doc, &sources, opts, &mut diags);
+        return diags;
+    }
     check_outputs(&doc, &sources, &mut diags);
-    let opts = Options::default();
-    let style = resolve_style(&doc, &sources, &opts, &mut diags);
-    let _ = model::build(&sources, &doc, &opts, &style, &mut diags);
+    let style = resolve_style(&doc, &sources, opts, &mut diags);
+    let _ = model::build(&sources, &doc, opts, &style, &mut diags);
     diags
 }
 
@@ -327,4 +402,22 @@ pub fn missing_includes(src: &str, files: &std::collections::HashMap<String, Str
     let mut m = missing.into_inner();
     m.dedup();
     m
+}
+
+/// Where an included file belongs in a project: the movement and part it is
+/// inside, if any. A file that holds a whole `movement { … }` block belongs to
+/// that movement. `None` if the main file does not include it.
+pub fn file_owner(src: &str, loader: Loader, file: &str) -> Option<ast::FileOwner> {
+    let (doc, _, sources) = parser::parse_project(src, loader);
+    let mut owner = doc.file_owners.iter().find(|o| o.file == file)?.clone();
+    if owner.movement.is_none() {
+        owner.movement = doc.movements.iter().position(|m| sources.file_of(m.span.start).name == file);
+    }
+    Some(owner)
+}
+
+/// Every file a project includes, relative to the main file's folder.
+pub fn project_files(src: &str, loader: Loader) -> Vec<String> {
+    let (_, _, sources) = parser::parse_project(src, loader);
+    sources.files.iter().skip(1).map(|f| f.name.clone()).collect()
 }

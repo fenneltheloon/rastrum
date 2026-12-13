@@ -70,6 +70,12 @@ Output
 ├── page                  { width_mm, height_mm (null = auto), margin_*_mm,
 │                           staff_space_mm, line_width, fit_width }
 ├── style                 the effective style (all groups)
+├── movements[]           in a work with movements, one per engraved movement:
+│                           { number, handle, title, heading ("II. Adagio"),
+│                             header, first_system, systems, start (none,
+│                             system, page, odd-page), tacet, tacet_text,
+│                             tacet_list, attacca, heading_size,
+│                             heading_align, gap }
 └── diagnostics[]         { severity, message, file, start, end, line, column }
 ```
 

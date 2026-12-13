@@ -30,6 +30,7 @@
 - [Text, tempo and rehearsal marks](guide/marks.md)
 - [Repeats and endings](guide/repeats.md)
 - [Variables](guide/variables.md)
+- [Movements](guide/movements.md)
 - [Multi-file projects](guide/multi-file.md)
 - [Score header](guide/header.md)
 

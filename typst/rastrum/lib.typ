@@ -74,6 +74,8 @@
 /// - parts: only engrave these parts, as a smaller full score (labels, indices or names).
 /// - part: engrave the part score of the part with this label (`"violin1"`):
 ///   the score's `parts { … }` settings apply and its cues are drawn.
+/// - movements: in a work with movements, engrave only these, by handle
+///   (`"adagio"`) or number from 1: `movements: ("adagio", 3)`.
 /// - loader / files: for scores that `include` other files.
 #let engrave(
   source,
@@ -83,6 +85,7 @@
   transpose: none,
   parts: none,
   part: none,
+  movements: none,
   loader: none,
   files: (:),
 ) = {
@@ -94,6 +97,7 @@
   if transpose != none { opts.insert("transpose", transpose) }
   if parts != none { opts.insert("parts", parts.map(str)) }
   if part != none { opts.insert("part", str(part)) }
+  if movements != none { opts.insert("movements", movements.map(str)) }
   json(_plugin().render(bytes(src), bytes(json.encode(opts)), bytes(json.encode(files))))
 }
 
@@ -110,6 +114,14 @@
   let src = _to-string(source)
   let files = load-includes(src, loader: loader, files: files)
   json(_plugin().part_scores(bytes(src), bytes(json.encode(files))))
+}
+
+/// Titles of the movements of a work, in order (`none` for a movement without
+/// a name). Empty for a work without `movement` blocks.
+#let movement-titles(source, loader: none, files: (:)) = {
+  let src = _to-string(source)
+  let files = load-includes(src, loader: loader, files: files)
+  json(_plugin().movement_titles(bytes(src), bytes(json.encode(files))))
 }
 
 /// Every style setting with its type, default and description.
@@ -162,14 +174,64 @@
 /// The staff space an engraving was made for.
 #let staff-space-of(data) = data.page.staff_space_mm * 1mm
 
+/// The heading of a movement: number and name, its own header fields, and
+/// for a tacet movement the word *tacet*.
+#let movement-heading(m, style: none, font: auto) = {
+  let f = if font != auto { font } else { _fonts(style, "title") }
+  set text(font: f)
+  let al = if m.heading_align == "center" { center } else { left }
+  let size = m.heading_size * 1pt
+  let hd = m.header
+  block(above: 0pt, below: 0.8em, {
+    if m.tacet {
+      align(al, [#text(size: size, weight: "bold", m.heading) #h(0.6em) #text(size: size * 0.9, style: "italic", m.tacet_text)])
+    } else if m.heading != "" {
+      align(al, text(size: size, weight: "bold", m.heading))
+    }
+    if "subtitle" in hd { align(al, text(size: size * 0.8, hd.subtitle)) }
+    let l = ("poet", "lyricist").filter(k => k in hd).map(k => text(style: "italic", size: size * 0.7, hd.at(k)))
+    let r = ("composer", "arranger").filter(k => k in hd).map(k => text(size: size * 0.7, hd.at(k)))
+    if l.len() + r.len() > 0 {
+      grid(columns: (1fr, 1fr), align(left, l.join(linebreak())), align(right, r.join(linebreak())))
+    }
+    if m.tacet_list != none { align(al, text(size: size * 0.7, style: "italic", m.tacet_list)) }
+  })
+}
+
 /// Render the systems of an engraving (as returned by `engrave`).
 /// `staff-space` and `system-gap` default to the engraving's style.
-#let render-systems(data, staff-space: auto, system-gap: auto, styles: default-styles, font: auto) = {
+///
+/// In a work with movements, each movement starts with its heading
+/// (`headings: false` leaves them out) and, with `page-breaks: true`, on a new
+/// page where its `movements.start` setting says so.
+#let render-systems(data, staff-space: auto, system-gap: auto, styles: default-styles, font: auto, page-breaks: false, headings: true) = {
   let sp = if staff-space == auto { staff-space-of(data) } else { staff-space }
   let gap = if system-gap == auto { data.style.page.at("system-gap") * sp } else { system-gap }
-  for (i, sys) in data.systems.enumerate() {
-    block(breakable: false, above: if i == 0 { 0pt } else { gap }, below: 0pt,
-      render-system(sys, staff-space: sp, styles: styles, font: font, style: data.style))
+  let mvs = data.at("movements", default: ())
+  let n = data.systems.len()
+  for i in range(n + 1) {
+    let starting = mvs.filter(m => m.first_system == i)
+    let lead = none
+    for m in starting {
+      if page-breaks and m.start == "page" { pagebreak(weak: true) }
+      else if page-breaks and m.start == "odd-page" { pagebreak(weak: true, to: "odd") }
+      else if m.start != "none" { v(m.gap * sp, weak: true) }
+      if m.systems == 0 {
+        if headings { movement-heading(m, style: data.style, font: font) }
+      } else {
+        lead = m
+      }
+    }
+    if i < n {
+      let sys = data.systems.at(i)
+      block(breakable: false, above: if i == 0 or lead != none { 0pt } else { gap }, below: 0pt, {
+        if lead != none and headings { movement-heading(lead, style: data.style, font: font) }
+        render-system(sys, staff-space: sp, styles: styles, font: font, style: data.style)
+      })
+      for m in mvs.filter(m => m.systems > 0 and m.first_system + m.systems - 1 == i and m.attacca != none) {
+        block(width: sys.width * sp, above: 0.4em, below: 0pt, align(right, text(style: "italic", size: 10pt, m.attacca)))
+      }
+    }
   }
 }
 
@@ -229,7 +291,9 @@
   let draw(w) = {
     let data = engrave(src, line-width: w, style: st, files: files, ..options)
     if header { title-block(data.header, style: data.style, font: font) }
-    render-systems(data, system-gap: system-gap, styles: styles, font: font)
+    // A single movement shows its heading only with `header: true`.
+    let headings = header or data.at("movements", default: ()).len() > 1
+    render-systems(data, system-gap: system-gap, styles: styles, font: font, headings: headings)
   }
   if width != auto {
     draw(width)
@@ -296,7 +360,7 @@
   )
   set text(font: if font != auto { font } else { _fonts(st, "body") }, size: 10pt)
   if st.page.at("title-block") { title-block(data.header, style: st, font: font) }
-  render-systems(data, system-gap: system-gap, styles: styles, font: font)
+  render-systems(data, system-gap: system-gap, styles: styles, font: font, page-breaks: true)
 }
 
 /// A complete standalone score document: page setup, title block, systems.

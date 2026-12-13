@@ -1,0 +1,3 @@
+[project]
+main = "score.ras"
+output = "build/"

@@ -1,0 +1,541 @@
+//! Works in several movements.
+//!
+//! Each `movement { … }` block is engraved on its own, as if it were a score of
+//! its own: the work's header fields, top-level commands, style and output
+//! blocks, then the movement's. The movements' systems are then put one after
+//! another, and [`MovementOut`] entries tell the host where each movement
+//! starts, what its heading says and whether it is tacet. Parts keep their
+//! labels across movements, so a part score runs through every movement.
+
+use crate::ast::{self, Command, Document, Item, PartDef, StaffDef};
+use crate::model::{self, Score};
+use crate::render::{MovementOut, Output};
+use crate::source::Sources;
+use crate::style::Style;
+use crate::{instruments, layout, Diagnostic, Options};
+
+/// The players of a work with movements, in score order, with their names:
+/// the player list if there is one, else every label in order of first
+/// appearance. A player who first appears in a later movement goes after the
+/// part written before it in that movement.
+pub fn roster(doc: &Document) -> Vec<PartDef> {
+    let mut r: Vec<PartDef> = doc.players.clone();
+    if !r.is_empty() {
+        return r;
+    }
+    for m in &doc.movements {
+        let parts = &m.doc.parts;
+        for (k, p) in parts.iter().enumerate() {
+            if r.iter().any(|x| x.handle == p.handle) {
+                continue;
+            }
+            let pos_of = |h: &str| r.iter().position(|x| x.handle == h);
+            let pos = (0..k)
+                .rev()
+                .find_map(|j| pos_of(&parts[j].handle).map(|i| i + 1))
+                .or_else(|| (k + 1..parts.len()).find_map(|j| pos_of(&parts[j].handle)))
+                .unwrap_or(r.len());
+            r.insert(pos, PartDef { staves: vec![], ..p.clone() });
+        }
+    }
+    r
+}
+
+/// A player's display name, for the tacet list.
+fn player_name(p: &PartDef) -> String {
+    match &p.name {
+        Some(n) if !n.is_empty() => n.clone(),
+        _ => instruments::lookup(&p.instrument).map(|i| i.name.to_string()).unwrap_or_else(|| model::title_case(&p.instrument)),
+    }
+}
+
+/// `I`, `II`, … `XIV`.
+pub fn roman(mut n: usize) -> String {
+    let table = [(1000, "M"), (900, "CM"), (500, "D"), (400, "CD"), (100, "C"), (90, "XC"), (50, "L"), (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")];
+    let mut s = String::new();
+    for (v, r) in table {
+        while n >= v {
+            s.push_str(r);
+            n -= v;
+        }
+    }
+    s
+}
+
+/// The heading of movement `n` (from 1): `II. Adagio`.
+pub fn heading(n: usize, title: Option<&str>, numbers: &str) -> String {
+    let num = match numbers {
+        "none" => String::new(),
+        "arabic" => format!("{n}."),
+        _ => format!("{}.", roman(n)),
+    };
+    match title {
+        Some(t) if !t.is_empty() && !num.is_empty() => format!("{num} {t}"),
+        Some(t) if !t.is_empty() => t.to_string(),
+        _ => num,
+    }
+}
+
+/// Indices of the movements to engrave: every one, or those `opts.movements`
+/// names by handle or number.
+fn select(doc: &Document, opts: &Options, diags: &mut Vec<Diagnostic>, sources: &Sources) -> Option<Vec<usize>> {
+    let n = doc.movements.len();
+    let Some(sel) = &opts.movements else { return Some((0..n).collect()) };
+    let mut out = vec![];
+    for s in sel {
+        let i = match s.trim().parse::<usize>() {
+            Ok(k) if k >= 1 && k <= n => Some(k - 1),
+            _ => doc.movements.iter().position(|m| m.handle.as_ref().is_some_and(|(h, _)| h == s.trim())),
+        };
+        match i {
+            Some(i) => out.push(i),
+            None => {
+                let handles: Vec<String> = doc.movements.iter().enumerate().map(|(i, m)| m.handle.as_ref().map_or((i + 1).to_string(), |(h, _)| format!("{h} ({})", i + 1))).collect();
+                diags.push(Diagnostic::error(sources, ast::Span::default(), format!("no movement `{s}`: the movements are {}", handles.join(", "))));
+                return None;
+            }
+        }
+    }
+    out.sort_unstable();
+    out.dedup();
+    Some(out)
+}
+
+/// The document one movement is engraved from.
+fn movement_doc(work: &Document, mi: usize, roster: &[PartDef], sources: &Sources, diags: &mut Vec<Diagnostic>) -> Document {
+    let m = &work.movements[mi];
+    let mut d = Document { header: work.header.clone(), ..Default::default() };
+    d.globals = work.globals.iter().chain(&m.doc.globals).cloned().collect();
+    d.global_music = m.doc.global_music.clone();
+    d.style = work.style.clone();
+    for e in &m.doc.style {
+        if e.key.starts_with("page.") || e.key == "page" {
+            diags.push(Diagnostic::warning(sources, e.span, format!("`{}` applies to the whole work, so it is ignored inside a movement: set it at the top level, or in `score {{ … }}` / `parts {{ … }}`", e.key)));
+        } else {
+            d.style.push(e.clone());
+        }
+    }
+    let order = |h: &str| roster.iter().position(|p| p.handle == h).unwrap_or(usize::MAX);
+    let mut parts = m.doc.parts.clone();
+    parts.sort_by_key(|p| order(&p.handle));
+    for p in parts.iter_mut() {
+        if p.name.is_none() && p.short_name.is_none() {
+            if let Some(r) = roster.iter().find(|r| r.handle == p.handle) {
+                p.name = r.name.clone();
+                p.short_name = r.short_name.clone();
+            }
+        }
+    }
+    d.parts = parts;
+    d.outputs = work.outputs.iter().chain(&m.doc.outputs).cloned().collect();
+    d
+}
+
+/// The text of an `#attacca` in the movement's music, if any.
+fn attacca(d: &Document) -> Option<Option<String>> {
+    fn scan(items: &[Item]) -> Option<Option<String>> {
+        items.iter().find_map(|i| match i {
+            Item::Cmd { cmd: Command::Attacca(t), .. } => Some(t.clone()),
+            Item::Tuplet { items, .. } | Item::Grace { items, .. } | Item::Only { items, .. } | Item::Cue { items, .. } => scan(items),
+            _ => None,
+        })
+    }
+    d.parts.iter().flat_map(|p| &p.staves).flat_map(|s| &s.voices).find_map(|v| scan(v))
+}
+
+/// Cues of a movement's parts that name a player who does not play in it.
+fn cue_errors(d: &Document, roster: &[PartDef], number: usize, title: Option<&str>, sources: &Sources, diags: &mut Vec<Diagnostic>) -> bool {
+    fn cues<'a>(items: &'a [Item], out: &mut Vec<&'a ast::CueSpec>) {
+        for i in items {
+            match i {
+                Item::Cue { cue, items, .. } => {
+                    out.push(cue);
+                    cues(items, out);
+                }
+                Item::Tuplet { items, .. } | Item::Grace { items, .. } | Item::Only { items, .. } => cues(items, out),
+                _ => {}
+            }
+        }
+    }
+    let mut all = vec![];
+    for v in d.parts.iter().flat_map(|p| &p.staves).flat_map(|s| &s.voices) {
+        cues(v, &mut all);
+    }
+    let mut any = false;
+    for c in all {
+        if roster.iter().any(|p| p.handle == c.part) && !d.parts.iter().any(|p| p.handle == c.part) {
+            let name = title.map(|t| format!(" (\"{t}\")")).unwrap_or_default();
+            diags.push(Diagnostic::error(sources, c.part_span, format!("`<{}>` does not play in movement {number}{name}, so there is nothing to cue", c.part)));
+            any = true;
+        }
+    }
+    any
+}
+
+/// True if a `--only` selection names this part.
+fn selected(sel: &Option<Vec<String>>, p: &PartDef) -> bool {
+    sel.as_ref().map_or(true, |sel| sel.iter().any(|s| s == &p.handle || s.eq_ignore_ascii_case(&p.instrument) || p.name.as_deref() == Some(s.as_str())))
+}
+
+/// One movement, built.
+struct Built {
+    index: usize,
+    opts: Options,
+    style: Style,
+    /// `None`: the player is tacet in it (part scores).
+    score: Option<Score>,
+    attacca: Option<String>,
+    tacet_list: Option<String>,
+}
+
+/// Build every selected movement's score. Errors go to `diags`.
+fn build_all(doc: &Document, sources: &Sources, opts: &Options, diags: &mut Vec<Diagnostic>) -> Option<(Vec<Built>, Vec<PartDef>)> {
+    let roster = roster(doc);
+    if opts.require_player_list && doc.players.is_empty() {
+        diags.push(Diagnostic::error(sources, ast::Span::default(), "this project requires a player list (`require-player-list` in rastrum.toml): write `part <label> \"Name\"`, with no `{ … }`, for each player at the top of the work"));
+        return None;
+    }
+    let labels: Vec<String> = roster.iter().map(|p| p.handle.clone()).collect();
+    crate::check_outputs(doc, sources, diags);
+    if let Some(h) = &opts.part {
+        if !labels.contains(h) {
+            diags.push(Diagnostic::error(sources, ast::Span::default(), format!("no part is labelled `<{h}>`; the parts are: {}", labels.join(", "))));
+            return None;
+        }
+    }
+    let indices = select(doc, opts, diags, sources)?;
+    let full = opts.part.is_none();
+    let mut out = vec![];
+    let (mut last_bar, mut marks) = (0i32, 0usize);
+    for mi in indices {
+        let mut d = movement_doc(doc, mi, &roster, sources, diags);
+        if full && opts.parts.is_some() && !d.parts.iter().any(|p| selected(&opts.parts, p)) {
+            continue;
+        }
+        if cue_errors(&d, &roster, mi + 1, doc.movements[mi].title.as_deref(), sources, diags) {
+            continue;
+        }
+        let plays = opts.part.as_ref().map_or(true, |h| d.parts.iter().any(|p| &p.handle == h));
+        let attacca_text = attacca(&d);
+        if !plays {
+            // Tacet: only the style matters, for the tacet line.
+            let mut dd = d.clone();
+            dd.parts = roster.iter().filter(|p| Some(&p.handle) == opts.part.as_ref()).cloned().collect();
+            let (dd, oo) = crate::for_output(&dd, sources, opts, diags)?;
+            let style = crate::resolve_style(&dd, sources, &oo, &mut vec![]);
+            out.push(Built { index: mi, opts: oo, style, score: None, attacca: None, tacet_list: None });
+            continue;
+        }
+        let tacet_players: Vec<PartDef> = roster.iter().filter(|r| !d.parts.iter().any(|p| p.handle == r.handle) && selected(&opts.parts, r)).cloned().collect();
+        let (mut dd, mut oo) = crate::for_output(&d, sources, opts, diags)?;
+        let mut style = crate::resolve_style(&dd, sources, &oo, diags);
+        if style.bar_numbers.restart == "never" {
+            oo.first_bar = last_bar;
+        }
+        if style.marks.rehearsal_restart == "never" {
+            oo.first_mark = marks;
+        }
+        if full {
+            match style.movements.first_system.as_str() {
+                "sounding" => {
+                    style.staves.hide_empty = true;
+                    style.staves.hide_empty_first_system = true;
+                }
+                "all" if !tacet_players.is_empty() => {
+                    // Staves for the tacet players, as long as the movement.
+                    let probe = model::build(sources, &dd, &oo, &style, &mut vec![]);
+                    let count = probe.measures.last().map_or(1, |m| {
+                        let end = m.start + m.len;
+                        ((end.n * 128) / end.d.max(1)).max(1) as u32
+                    });
+                    for t in &tacet_players {
+                        let span = t.span;
+                        let skip = Item::Skip { dur: Some(ast::Duration { log: 8, dots: 0 }), count, span };
+                        dd.parts.push(PartDef { staves: vec![StaffDef { voices: vec![vec![skip]], lyrics: vec![], span }], ..t.clone() });
+                        oo.tacet_staves.push(t.handle.clone());
+                    }
+                    let order = |h: &str| roster.iter().position(|p| p.handle == h).unwrap_or(usize::MAX);
+                    dd.parts.sort_by_key(|p| order(&p.handle));
+                    d.parts = dd.parts.clone();
+                }
+                _ => {}
+            }
+        }
+        let score = model::build(sources, &dd, &oo, &style, diags);
+        if let Some(m) = score.measures.last() {
+            last_bar = m.number;
+        }
+        marks += score.auto_marks;
+        let tacet_list = (full && style.movements.tacet_list && !tacet_players.is_empty())
+            .then(|| format!("{} {}", tacet_players.iter().map(player_name).collect::<Vec<_>>().join(", "), style.movements.tacet_text));
+        let attacca = attacca_text.map(|t| t.unwrap_or_else(|| style.movements.attacca_text.clone()));
+        out.push(Built { index: mi, opts: oo, style, score: Some(score), attacca, tacet_list });
+    }
+    Some((out, roster))
+}
+
+/// Engrave a work with movements: every selected movement, one after another.
+pub fn engrave(doc: &Document, sources: &Sources, opts: &Options, mut diags: Vec<Diagnostic>) -> Result<Output, Vec<Diagnostic>> {
+    let Some((built, roster)) = build_all(doc, sources, opts, &mut diags) else { return Err(diags) };
+    if diags.iter().any(|d| d.is_error()) {
+        return Err(diags);
+    }
+    // The work's own settings: header and page.
+    let mut wd = doc.clone();
+    wd.movements.clear();
+    wd.parts = roster.iter().map(|p| PartDef { staves: vec![StaffDef::default()], ..p.clone() }).collect();
+    let (wd, wo) = crate::for_output(&wd, sources, opts, &mut diags).ok_or_else(|| diags.clone())?;
+    let base_style = crate::resolve_style(&wd, sources, &wo, &mut vec![]);
+    // One staff size for the whole work, from its largest movement.
+    let max_staves = built.iter().filter_map(|b| b.score.as_ref()).map(|s| s.staves.len()).max().unwrap_or(1);
+    let page = crate::page_for(&base_style, &wo, max_staves);
+    let mut out = Output {
+        width: page.line_width,
+        systems: vec![],
+        header: wd.header.iter().map(|(k, v)| (k.clone(), serde_json::Value::String(v.clone()))).collect(),
+        parts: vec![],
+        labels: roster.iter().map(|p| p.handle.clone()).collect(),
+        part_scores: crate::part_scores(doc),
+        page: page.clone(),
+        style: base_style,
+        movements: vec![],
+        diagnostics: vec![],
+    };
+    let mut prev_attacca = false;
+    for b in &built {
+        let m = &doc.movements[b.index];
+        let st = &b.style.movements;
+        let tacet = b.score.is_none();
+        if tacet && st.tacet == "omit" {
+            continue;
+        }
+        let first_system = out.systems.len();
+        if let Some(score) = &b.score {
+            let pg = crate::page_for(&b.style, &b.opts, max_staves);
+            let pg = crate::render::PageOut { staff_space_mm: page.staff_space_mm, line_width: page.line_width, ..pg };
+            let o = layout::engrave(score, &b.style, &pg, &b.opts);
+            for p in &o.parts {
+                if !out.parts.contains(p) {
+                    out.parts.push(p.clone());
+                }
+            }
+            out.systems.extend(o.systems);
+        }
+        let start = if out.movements.is_empty() {
+            "none".to_string()
+        } else if prev_attacca {
+            "system".to_string()
+        } else {
+            match st.start.as_str() {
+                "page" | "odd-page" | "system" => st.start.clone(),
+                _ if opts.part.is_some() => "system".into(),
+                _ => "page".into(),
+            }
+        };
+        prev_attacca = b.attacca.is_some();
+        out.movements.push(MovementOut {
+            number: b.index + 1,
+            handle: m.handle.as_ref().map(|h| h.0.clone()),
+            title: m.title.clone(),
+            heading: heading(b.index + 1, m.title.as_deref(), &st.numbers),
+            header: m.doc.header.iter().map(|(k, v)| (k.clone(), serde_json::Value::String(v.clone()))).collect(),
+            first_system,
+            systems: out.systems.len() - first_system,
+            start,
+            tacet,
+            tacet_text: st.tacet_text.clone(),
+            tacet_list: b.tacet_list.clone(),
+            attacca: b.attacca.clone(),
+            heading_size: st.heading_size,
+            heading_align: st.heading_align.clone(),
+            gap: st.gap,
+        });
+    }
+    out.diagnostics = diags;
+    Ok(out)
+}
+
+/// Check a work with movements without engraving it.
+pub fn check(doc: &Document, sources: &Sources, opts: &Options, diags: &mut Vec<Diagnostic>) {
+    let _ = build_all(doc, sources, opts, diags);
+}
+
+/// Titles of the movements, in order (`None` for one without a name).
+pub fn titles(doc: &Document) -> Vec<Option<String>> {
+    doc.movements.iter().map(|m| m.title.clone()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{engrave, engrave_project, Options};
+
+    const WORK: &str = r#"
+title "Quartet"
+part <violin1> "Violin I" "Vln. I"
+part <violin2> "Violin II"
+part <viola>
+part <cello>
+movement <allegro> "Allegro" {
+  #time(4/4)
+  part <cello> { c,1 | c1 #attacca }
+  part <violin1> { #mark c''1 | c1 }
+  part <violin2> { c'1 | c1 }
+  part <viola> { c1 | c1 }
+}
+movement <adagio> "Adagio" {
+  #time(3/4)
+  tacet <viola>
+  part <violin1> { #mark c''2. | c2. | c2. }
+  part <violin2> { c'2. | c2. | c2. }
+  part <cello> { #cue(part: violin1)[R] | c,2. | c2. }
+}
+movement { #time(2/4) part <viola> { c2 } }
+"#;
+
+    fn errors(r: &Result<crate::Output, Vec<crate::Diagnostic>>) -> Vec<String> {
+        match r {
+            Ok(o) => o.diagnostics.iter().filter(|d| d.is_error()).map(|d| d.message.clone()).collect(),
+            Err(d) => d.iter().filter(|d| d.is_error()).map(|d| d.message.clone()).collect(),
+        }
+    }
+
+    #[test]
+    fn full_score_of_a_work() {
+        let out = engrave(WORK, &Options::default()).unwrap();
+        let heads: Vec<&str> = out.movements.iter().map(|m| m.heading.as_str()).collect();
+        assert_eq!(heads, ["I. Allegro", "II. Adagio", "III."]);
+        assert_eq!(out.labels, ["violin1", "violin2", "viola", "cello"]);
+        // Attacca: the next movement follows on the same page; others start a page.
+        assert_eq!(out.movements[0].attacca.as_deref(), Some("attacca"));
+        let starts: Vec<&str> = out.movements.iter().map(|m| m.start.as_str()).collect();
+        assert_eq!(starts, ["none", "system", "page"]);
+        // Bar numbers and rehearsal marks start again in each movement.
+        let m2 = &out.movements[1];
+        assert_eq!(out.systems[m2.first_system].measures.0, 1);
+    }
+
+    #[test]
+    fn part_scores_print_tacet_movements() {
+        let opts = Options { part: Some("viola".into()), ..Default::default() };
+        let out = engrave(WORK, &opts).unwrap();
+        let t: Vec<(bool, usize)> = out.movements.iter().map(|m| (m.tacet, m.systems)).collect();
+        assert_eq!(t[1], (true, 0));
+        assert!(!t[0].0 && !t[2].0);
+        let opts = Options { part: Some("viola".into()), style: serde_json::json!({"movements.tacet": "omit"}), ..Default::default() };
+        assert_eq!(engrave(WORK, &opts).unwrap().movements.len(), 2);
+        // Part scores start a movement on a new system.
+        let opts = Options { part: Some("violin1".into()), ..Default::default() };
+        assert_eq!(engrave(WORK, &opts).unwrap().movements[2].start, "system");
+    }
+
+    #[test]
+    fn choose_movements_by_handle_or_number() {
+        let opts = Options { movements: Some(vec!["adagio".into(), "3".into()]), ..Default::default() };
+        let out = engrave(WORK, &opts).unwrap();
+        assert_eq!(out.movements.iter().map(|m| m.number).collect::<Vec<_>>(), [2, 3]);
+        let opts = Options { movements: Some(vec!["scherzo".into()]), ..Default::default() };
+        assert!(errors(&engrave(WORK, &opts)).iter().any(|e| e.contains("no movement `scherzo`")));
+    }
+
+    #[test]
+    fn numbers_and_marks_can_run_on() {
+        let src = WORK.replace("title \"Quartet\"", "title \"Quartet\"\nstyle { bar-numbers.restart: never; marks.rehearsal-restart: never }");
+        let out = engrave(&src, &Options::default()).unwrap();
+        let m2 = &out.movements[1];
+        assert_eq!(out.systems[m2.first_system].measures.0, 3);
+        let texts: Vec<&str> = out.systems[m2.first_system].texts.iter().filter(|t| t.role == "rehearsal").map(|t| t.text.as_str()).collect();
+        assert_eq!(texts, ["B"]);
+    }
+
+    #[test]
+    fn first_system_options() {
+        let src = WORK.replace("title \"Quartet\"", "title \"Quartet\"\nstyle { movements.first-system: all; movements.tacet-list: on }");
+        let out = engrave(&src, &Options::default()).unwrap();
+        let m2 = &out.movements[1];
+        assert_eq!(out.systems[m2.first_system].staves.len(), 4);
+        assert!(out.systems[m2.first_system].texts.iter().any(|t| t.text == "tacet"));
+        assert_eq!(m2.tacet_list.as_deref(), Some("Viola tacet"));
+    }
+
+    #[test]
+    fn players_are_inferred_without_a_list() {
+        let src = r#"
+movement { part <flute> { c1 } part <cello> { c,1 } }
+movement { part <flute> { c1 } part <oboe> { c1 } part <cello> { c,1 } }
+"#;
+        let out = engrave(src, &Options::default()).unwrap();
+        assert_eq!(out.labels, ["flute", "oboe", "cello"]);
+        let opts = Options { require_player_list: true, ..Default::default() };
+        assert!(errors(&engrave(src, &opts)).iter().any(|e| e.contains("requires a player list")));
+    }
+
+    #[test]
+    fn mistakes_in_works() {
+        let e = errors(&engrave("part <flute> { c1 }\nmovement { part <flute> { c1 } }", &Options::default()));
+        assert!(e.iter().any(|m| m.contains("music belongs inside a `movement")), "{e:?}");
+        let e = errors(&engrave("part <flute> \"Flute\"", &Options::default()));
+        assert!(e.iter().any(|m| m.contains("has no music")), "{e:?}");
+        let e = errors(&engrave("part <violin1>\nmovement { part <vilin1> { c1 } }", &Options::default()));
+        assert!(e.iter().any(|m| m.contains("not in the player list") && m.contains("violin1")), "{e:?}");
+        let e = errors(&engrave("part <flute>\nmovement { tacet <flute> part <flute> { c1 } }", &Options::default()));
+        assert!(e.iter().any(|m| m.contains("marked tacet")), "{e:?}");
+        let e = errors(&engrave("movement { movement { } }", &Options::default()));
+        assert!(e.iter().any(|m| m.contains("do not nest")), "{e:?}");
+        let e = errors(&engrave("global { s1 }\nmovement { part <flute> { c1 } }", &Options::default()));
+        assert!(e.iter().any(|m| m.contains("`global { … }` goes inside a movement")), "{e:?}");
+        let e = errors(&engrave("movement <flute> { part <flute> { c1 } }", &Options::default()));
+        assert!(e.iter().any(|m| m.contains("is a part label")), "{e:?}");
+        let e = errors(&engrave("part <flute>\npart <oboe>\nmovement { part <flute> { c1 } }\nmovement <b> \"Adagio\" { tacet <flute> part <oboe> { #cue(part: flute)[R] } }", &Options::default()));
+        assert_eq!(e, ["`<flute>` does not play in movement 2 (\"Adagio\"), so there is nothing to cue"]);
+    }
+
+    #[test]
+    fn include_parts_reads_one_file_per_player() {
+        let main = r#"
+part <flute>
+part <oboe>
+part <horn>
+movement <one> "One" { include parts "parts/<label>/1.ras" }
+movement <two> "Two" { tacet <horn> include parts "parts/<label>/2.ras" }
+"#;
+        let files: std::collections::HashMap<&str, &str> = [
+            ("parts/flute/1.ras", "c''1"),
+            ("parts/oboe/1.ras", "c''1"),
+            ("parts/horn/1.ras", "c'1"),
+            ("parts/flute/2.ras", "d''1"),
+            ("parts/oboe/2.ras", "d''1"),
+        ]
+        .into_iter()
+        .collect();
+        let loader = |p: &str| files.get(p).map(|s| s.to_string()).ok_or_else(|| "missing".to_string());
+        let out = engrave_project(main, &loader, &Options::default()).unwrap();
+        assert_eq!(out.parts.len(), 3);
+        let opts = Options { part: Some("horn".into()), ..Default::default() };
+        assert!(engrave_project(main, &loader, &opts).unwrap().movements[1].tacet);
+        // A missing file is an error that suggests `tacet`.
+        let main2 = main.replace("tacet <horn> ", "");
+        let e = errors(&engrave_project(&main2, &loader, &Options::default()));
+        assert!(e.iter().any(|m| m.contains("parts/horn/2.ras") && m.contains("tacet <horn>")), "{e:?}");
+        // Which file belongs where, for compiling one file in context.
+        let o = crate::file_owner(main, &loader, "parts/oboe/2.ras").unwrap();
+        assert_eq!((o.movement, o.part.as_deref()), (Some(1), Some("oboe")));
+    }
+
+    #[test]
+    fn variables_are_scoped_to_movements() {
+        let src = "let a = { c4 }\nmovement { let b = { d4 } part <flute> { #a #b c2 } }\nmovement { part <flute> { #a c2. } }";
+        assert!(errors(&engrave(src, &Options::default())).is_empty());
+        let src = "let a = { c4 }\nmovement { let b = { d4 } part <flute> { #a c2. } }\nmovement { part <flute> { #b c2. } }";
+        assert!(!errors(&engrave(src, &Options::default())).is_empty());
+        let src = "let a = { c4 }\nmovement { let a = { d4 } part <flute> { #a c2. } }";
+        assert!(errors(&engrave(src, &Options::default())).iter().any(|m| m.contains("already a variable")));
+    }
+
+    #[test]
+    fn roman_numerals() {
+        assert_eq!(super::roman(4), "IV");
+        assert_eq!(super::roman(14), "XIV");
+        assert_eq!(super::heading(2, Some("Adagio"), "arabic"), "2. Adagio");
+        assert_eq!(super::heading(2, Some("Adagio"), "none"), "Adagio");
+    }
+}

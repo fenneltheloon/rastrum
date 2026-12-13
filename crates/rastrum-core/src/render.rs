@@ -75,7 +75,42 @@ pub struct Output {
     pub page: PageOut,
     /// The effective style (defaults + score + host overrides).
     pub style: crate::style::Style,
+    /// In a work with movements, one entry per engraved movement, in order.
+    /// Empty for a work written without `movement` blocks.
+    pub movements: Vec<MovementOut>,
     pub diagnostics: Vec<Diagnostic>,
+}
+
+/// One movement of an engraved work: its heading and which systems are its.
+#[derive(Clone, Debug, Serialize)]
+pub struct MovementOut {
+    /// Position in the work, from 1.
+    pub number: usize,
+    pub handle: Option<String>,
+    /// The movement's full name (`Adagio`).
+    pub title: Option<String>,
+    /// The heading as printed: number and name (`II. Adagio`).
+    pub heading: String,
+    /// The movement's own header fields (`subtitle`, `composer`, `poet`, …).
+    pub header: serde_json::Map<String, serde_json::Value>,
+    /// Index of its first system in `systems`, and how many it has.
+    pub first_system: usize,
+    pub systems: usize,
+    /// How it starts: `none` (the first), `system`, `page` or `odd-page`.
+    pub start: String,
+    /// In a part score: the player does not play in this movement.
+    pub tacet: bool,
+    /// Text printed instead of music for a tacet movement (`tacet`).
+    pub tacet_text: String,
+    /// A line naming the players who are tacet (`movements.tacet-list`).
+    pub tacet_list: Option<String>,
+    /// Text after the last bar when the movement ends `#attacca`.
+    pub attacca: Option<String>,
+    /// Heading size in points and alignment, from the movement's style.
+    pub heading_size: f64,
+    pub heading_align: String,
+    /// Extra space above the heading when it starts mid-page, in staff spaces.
+    pub gap: f64,
 }
 
 impl Output {
@@ -87,7 +122,24 @@ impl Output {
         let mut y = 0.0;
         let mut defs = BTreeSet::new();
         let mut body = String::new();
-        for sys in &self.systems {
+        let font = escape(&self.style.text.font);
+        for si in 0..=self.systems.len() {
+            // Movement headings above each movement's first system (tacet
+            // movements have none of their own).
+            for m in self.movements.iter().filter(|m| m.first_system == si) {
+                let line = if m.tacet { format!("{} – {}", m.heading, m.tacet_text) } else { m.heading.clone() };
+                if line.is_empty() {
+                    continue;
+                }
+                if y > 0.0 {
+                    y += m.gap;
+                }
+                let size = 3.2;
+                y += size;
+                write!(body, r##"<text x="0" y="{}" font-family="{font}, serif" font-size="{}" font-weight="bold" fill="#000">{}</text>"##, f(y), f(size), escape(&line)).unwrap();
+                y += size * 0.6;
+            }
+            let Some(sys) = self.systems.get(si) else { break };
             if let Some((d, rest)) = sys.svg.split_once("<defs>").and_then(|x| x.1.split_once("</defs>")) {
                 for p in d.split("/>").filter(|p| !p.is_empty()) {
                     defs.insert(format!("{p}/>"));
@@ -98,8 +150,14 @@ impl Output {
             body.push_str(&text_elements(&sys.texts, &self.style.text.font));
             body.push_str("</g>");
             y += sys.height + gap;
+            for m in self.movements.iter().filter(|m| m.systems > 0 && m.first_system + m.systems - 1 == si) {
+                if let Some(t) = &m.attacca {
+                    write!(body, r##"<text x="{}" y="{}" font-family="{font}, serif" font-size="2.2" font-style="italic" text-anchor="end" fill="#000">{}</text>"##, f(sys.width), f(y - gap + 0.5), escape(t)).unwrap();
+                    y += 1.5;
+                }
+            }
         }
-        let height = (y - gap).max(1.0);
+        let height = (y - if self.systems.is_empty() { 0.0 } else { gap }).max(1.0);
         let mut s = String::new();
         write!(
             s,

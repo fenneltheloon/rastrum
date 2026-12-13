@@ -133,6 +133,13 @@ score { #transpose(concert) style { page.size: a3 } }   // full-score settings
 parts { style { page.size: a4 } }                        // part-score settings
 parts(part: horn) { subtitle "Horn in F" }               // one part score
 // #only(in: parts)[#break] keeps commands in the part scores only
+
+// A work in movements: an optional player list, then one block per movement.
+part <flute> "Flute"                                     // no body: a player of every movement
+movement <adagio> "Adagio" {                             // handle and full name, both optional
+  tacet <oboe>                                           // sits this movement out
+  include parts "parts/<label>/2.ras"                    // one file per player
+}
 ```
 
 Notes inside a slur get no syllable, and an extender line is drawn after them.
@@ -171,7 +178,8 @@ Highlights:
 * **Text**: Noto Serif by default (`text.font`), embedded in the CLI.
 * **Polymeter**: time and key signatures belong to parts; meters with the same number of beats (3/4 and 9/8, 4/4 and 12/8) line up bar for bar, others where their barlines coincide (`polymeter.align`).
 * **Condensed scores**: `condense.enabled` pairs like instruments (a2, 1., 2., chords or voices) and hides empty staves.
-* **Multi-file projects**: `include` parts, lyrics and house styles.
+* **Multi-file projects**: `include` parts, lyrics and house styles; `include parts "parts/<label>/2.ras"` for one file per player; an optional `rastrum.toml` so every command works from any folder of the project, compiles one included file in context and rebuilds with `--watch`.
+* **Movements**: `movement <adagio> "Adagio" { … }` blocks with headings, tacet lines in part scores, `#attacca`, and bar numbers that restart or run on.
 * **Accidentals**: common-practice, Second Viennese School or modernist duration rules, with cautionary accidentals (plain or in parentheses) for every common case, trill intervals and split-stem altered unisons. See `accidentals`, `cautionary` and related style groups.
 * **Beaming**: automatic by meter, `[ ]` manual beams, `#nobeam`, `#autobeam(off)`, `#beamgroups(3+3+2)`.
 

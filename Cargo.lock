@@ -1634,7 +1634,9 @@ name = "rastrum-cli"
 version = "0.1.0"
 dependencies = [
  "rastrum-core",
+ "serde",
  "serde_json",
+ "toml",
  "typst",
  "typst-kit",
  "typst-layout",

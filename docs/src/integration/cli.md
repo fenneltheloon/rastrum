@@ -24,7 +24,9 @@ rastrum compile article.typ
 
 `--part horn1` engraves the part score of the part labelled `horn1` instead
 of the full score, and `--only oboe --only horn1` a full score of just those
-parts.
+parts. In a work with [movements](../guide/movements.md), `--movement adagio`
+or `--movement 2` (repeatable, on `compile`, `build` and `parts`) engraves only
+those movements.
 
 ## `rastrum build`
 
@@ -37,6 +39,22 @@ go to `out/score.parts/`. See [Full score and part scores](../layout/parts.md).
 Writes the part scores only, one file per part, into a folder (default
 `<score>.parts/`, or `-o <dir>`). Each file is named after the part's label.
 `--part` (repeatable) picks which parts.
+
+## Projects
+
+In a folder with a `rastrum.toml` (or below one), `compile`, `build`, `parts`,
+`check`, `engrave` and `svg` need no input file: they use the main file it
+names. Compiling a file that the main file includes engraves it in context,
+as that movement or that part of that movement. `build` and `parts` write to
+the project's `output` folder. See
+[Multi-file projects](../guide/multi-file.md#the-project-file).
+
+`--watch` (`-w`) on `compile`, `build` and `parts` rebuilds whenever any file
+of the project changes, until you stop it with Ctrl-C:
+
+```sh
+rastrum build --watch
+```
 
 ## `rastrum check`
 
@@ -66,6 +84,15 @@ Creates a starting file for the given instruments:
 
 ```sh
 rastrum new quartet.ras --instruments violin,violin,viola,cello
+```
+
+With `--movements`, it creates a project folder for a work in several
+movements, with `rastrum.toml`, a main file with the player list, and one file
+per movement (`--layout by-movement`, the default) or per player and movement
+(`--layout by-player`):
+
+```sh
+rastrum new quartet --instruments violin,violin,viola,cello --movements "Allegro,Adagio,Presto"
 ```
 
 ## `rastrum mdbook`
