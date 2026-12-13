@@ -3204,11 +3204,14 @@ fn inline_dynamic(d: &str, scale: f64) -> crate::render::InlineGlyphs {
     // of a `p` hangs left), and the SVG must hold all of the ink.
     let mut probe = Canvas::new();
     let width = draw_dynamic(&mut probe, d, 0.0, 0.0, scale);
-    let (left, right) = (probe.min_x, probe.max_x);
+    // SMuFL bounding boxes are rounded, and the outline can reach a little
+    // past them: pad the SVG so no edge of the ink is cut off.
+    const PAD: f64 = 0.25;
+    let (left, right) = (probe.min_x - PAD, probe.max_x + PAD);
     let mut c = Canvas::new();
     draw_dynamic(&mut c, d, -left, 0.0, scale);
-    let ascent = (-probe.min_y).max(0.0);
-    let descent = probe.max_y.max(0.0);
+    let ascent = (-probe.min_y).max(0.0) + PAD;
+    let descent = probe.max_y.max(0.0) + PAD;
     let svg = c.to_svg(right - left, -ascent, ascent + descent, false, "");
     crate::render::InlineGlyphs { svg, width, left, ink: right - left, ascent, descent }
 }
