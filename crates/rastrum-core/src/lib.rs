@@ -10,7 +10,9 @@
 
 mod accidentals;
 pub mod ast;
+pub mod codes;
 pub mod commands;
+pub mod diagnostic;
 pub mod fretted;
 pub mod glyphs;
 pub mod instruments;
@@ -26,61 +28,12 @@ mod condense;
 mod cues;
 pub mod work;
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 pub use render::{MovementOut, Output, PageOut, SystemOut, TextItem};
+pub use diagnostic::{Diagnostic, Severity};
 pub use source::{Loader, Sources};
 pub use style::Style;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Severity {
-    Error,
-    Warning,
-}
-
-#[derive(Clone, Debug, Serialize)]
-pub struct Diagnostic {
-    pub severity: Severity,
-    pub message: String,
-    /// File the problem is in, relative to the main file ("" = the main file).
-    pub file: String,
-    /// Byte range within that file.
-    pub start: usize,
-    pub end: usize,
-    pub line: usize,
-    pub column: usize,
-}
-
-impl Diagnostic {
-    fn at(sources: &Sources, span: ast::Span, severity: Severity, msg: impl Into<String>) -> Diagnostic {
-        let (file, line, column, start, end) = sources.locate(span.start, span.end);
-        Diagnostic { severity, message: msg.into(), file, start, end, line, column }
-    }
-    pub fn error(sources: &Sources, span: ast::Span, msg: impl Into<String>) -> Diagnostic {
-        Self::at(sources, span, Severity::Error, msg)
-    }
-    pub fn warning(sources: &Sources, span: ast::Span, msg: impl Into<String>) -> Diagnostic {
-        Self::at(sources, span, Severity::Warning, msg)
-    }
-    pub fn is_error(&self) -> bool {
-        self.severity == Severity::Error
-    }
-}
-
-impl std::fmt::Display for Diagnostic {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        let kind = match self.severity {
-            Severity::Error => "error",
-            Severity::Warning => "warning",
-        };
-        if self.file.is_empty() {
-            write!(f, "{}:{}: {kind}: {}", self.line, self.column, self.message)
-        } else {
-            write!(f, "{}:{}:{}: {kind}: {}", self.file, self.line, self.column, self.message)
-        }
-    }
-}
 
 /// Engraving options from the host. Everything about how the music looks is
 /// in `style`; these are the things only the host knows.
@@ -248,7 +201,12 @@ pub(crate) fn check_output_blocks<'a>(outputs: impl Iterator<Item = &'a ast::Out
         };
         for (h, sp) in list {
             if !handles.contains(&h) {
-                diags.push(Diagnostic::error(sources, sp, format!("no part is labelled `@{h}`; the parts are: {}", handles.join(", "))));
+                let near = model::closest(&h, handles).map(str::to_string);
+                let mut e = diagnostic::Builder::push(diags, sources, Diagnostic::error(sources, sp, format!("no part is labelled `@{h}`"))).code(codes::E0108).label("unknown part");
+                if let Some(n) = near {
+                    e = e.suggest(sp, n, "a part with a similar label exists");
+                }
+                e.note(format!("the parts are: {}", handles.join(", ")));
             }
         }
     }
@@ -279,7 +237,7 @@ pub(crate) fn for_output(doc: &ast::Document, sources: &Sources, opts: &Options,
         Some(h) => {
             if !doc.parts.iter().any(|p| &p.handle == h) {
                 let all: Vec<&str> = doc.parts.iter().map(|p| p.handle.as_str()).collect();
-                diags.push(Diagnostic::error(sources, ast::Span::default(), format!("no part is labelled `@{h}`; the parts are: {}", all.join(", "))));
+                diagnostic::Builder::push(diags, sources, Diagnostic::error(sources, ast::Span::default(), format!("no part is labelled `@{h}`"))).code(codes::E0108).note(format!("the parts are: {}", all.join(", ")));
                 return None;
             }
             // Part scores are never condensed and combine empty bars into multi-bar rests.
@@ -325,7 +283,13 @@ pub fn resolve_style(doc: &ast::Document, sources: &Sources, opts: &Options, dia
             .find(|e| p.contains(&format!("`{}`", e.key)))
             .map(|e| e.span)
             .unwrap_or_default();
-        diags.push(Diagnostic::warning(sources, span, p));
+        // "problem; what happens (hint)": the problem leads, the rest is help.
+        let (msg, rest) = p.split_once("; ").map_or((p.clone(), None), |(a, b)| (a.to_string(), Some(b.to_string())));
+        let mut w = diagnostic::Builder::push(diags, sources, Diagnostic::warning(sources, span, msg)).code(codes::W0002);
+        if let Some(r) = rest {
+            w = w.note(r);
+        }
+        let _ = w;
     }
     style
 }

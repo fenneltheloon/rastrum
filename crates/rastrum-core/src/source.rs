@@ -52,7 +52,7 @@ impl Sources {
         let le = end.saturating_sub(f.base).clamp(ls, f.text.len());
         let before = &f.text[..floor_char(&f.text, ls)];
         let line = before.matches('\n').count() + 1;
-        let column = before.rfind('\n').map_or(before.len(), |i| before.len() - i - 1) + 1;
+        let column = before[before.rfind('\n').map_or(0, |i| i + 1)..].chars().count() + 1;
         (f.name.clone(), line, column, ls, le)
     }
 

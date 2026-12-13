@@ -371,6 +371,20 @@ pub fn instrument_of_handle(handle: &str) -> &str {
     if t.is_empty() { handle } else { t }
 }
 
+/// The built-in instrument id closest to a misspelled one, for "did you mean".
+pub fn suggest(id: &str) -> Option<&'static str> {
+    let mut best: Option<(&'static str, usize)> = None;
+    for i in INSTRUMENTS {
+        for n in std::iter::once(&i.id).chain(i.aliases.iter()) {
+            let d = crate::commands::distance(n, id);
+            if best.map_or(true, |b| d < b.1) {
+                best = Some((i.id, d));
+            }
+        }
+    }
+    best.filter(|b| b.1 <= 2.max(id.len() / 4) && id.len() > 2).map(|b| b.0)
+}
+
 pub fn lookup(id: &str) -> Option<&'static Instrument> {
     let id = id.to_ascii_lowercase().replace('_', "-");
     INSTRUMENTS

@@ -12,6 +12,8 @@ use crate::model::{self, Score};
 use crate::render::{MovementOut, Output};
 use crate::source::Sources;
 use crate::style::Style;
+use crate::codes::*;
+use crate::diagnostic::Builder;
 use crate::{instruments, layout, Diagnostic, Options};
 
 /// The players of a work with movements, in score order, with their names:
@@ -98,7 +100,7 @@ fn select(doc: &Document, opts: &Options, diags: &mut Vec<Diagnostic>, sources: 
             Some(i) => out.push(i),
             None => {
                 let handles: Vec<String> = doc.movements.iter().enumerate().map(|(i, m)| m.handle.as_ref().map_or((i + 1).to_string(), |(h, _)| format!("{h} ({})", i + 1))).collect();
-                diags.push(Diagnostic::error(sources, ast::Span::default(), format!("no movement `{s}`: the movements are {}", handles.join(", "))));
+                Builder::push(diags, sources, Diagnostic::error(sources, ast::Span::default(), format!("no movement `{s}`"))).code(E0109).note(format!("the movements are {}", handles.join(", ")));
                 return None;
             }
         }
@@ -117,7 +119,10 @@ fn movement_doc(work: &Document, mi: usize, roster: &[PartDef], sources: &Source
     d.style = work.style.clone();
     for e in &m.doc.style {
         if e.key.starts_with("page.") || e.key == "page" {
-            diags.push(Diagnostic::warning(sources, e.span, format!("`{}` applies to the whole work, so it is ignored inside a movement: set it at the top level, or in `#score[ … ]` / `#parts[ … ]`", e.key)));
+            Builder::push(diags, sources, Diagnostic::warning(sources, e.span, format!("`{}` is ignored inside a movement", e.key)))
+                .code(W0006)
+                .note("it applies to the whole work")
+                .help("set it at the top level, or in `#score[ … ]` / `#parts[ … ]`");
         } else {
             d.style.push(e.clone());
         }
@@ -172,7 +177,7 @@ fn cue_errors(d: &Document, roster: &[PartDef], number: usize, title: Option<&st
     for c in all {
         if roster.iter().any(|p| p.handle == c.part) && !d.parts.iter().any(|p| p.handle == c.part) {
             let name = title.map(|t| format!(" (\"{t}\")")).unwrap_or_default();
-            diags.push(Diagnostic::error(sources, c.part_span, format!("`@{}` does not play in movement {number}{name}, so there is nothing to cue", c.part)));
+            Builder::push(diags, sources, Diagnostic::error(sources, c.part_span, format!("`@{}` does not play in movement {number}{name}", c.part))).code(E0111).label("nothing to cue");
             any = true;
         }
     }
@@ -202,7 +207,7 @@ fn build_all(doc: &Document, sources: &Sources, opts: &Options, diags: &mut Vec<
     crate::check_outputs(doc, sources, diags);
     if let Some(h) = &opts.part {
         if !labels.contains(h) {
-            diags.push(Diagnostic::error(sources, ast::Span::default(), format!("no part is labelled `@{h}`; the parts are: {}", labels.join(", "))));
+            Builder::push(diags, sources, Diagnostic::error(sources, ast::Span::default(), format!("no part is labelled `@{h}`"))).code(E0108).note(format!("the parts are: {}", labels.join(", ")));
             return None;
         }
     }
@@ -392,8 +397,8 @@ mod tests {
 
     fn errors(r: &Result<crate::Output, Vec<crate::Diagnostic>>) -> Vec<String> {
         match r {
-            Ok(o) => o.diagnostics.iter().filter(|d| d.is_error()).map(|d| d.message.clone()).collect(),
-            Err(d) => d.iter().filter(|d| d.is_error()).map(|d| d.message.clone()).collect(),
+            Ok(o) => o.diagnostics.iter().filter(|d| d.is_error()).map(|d| d.full_text()).collect(),
+            Err(d) => d.iter().filter(|d| d.is_error()).map(|d| d.full_text()).collect(),
         }
     }
 
@@ -472,18 +477,18 @@ mod tests {
         let e = errors(&engrave("#part(flute, name: \"Flute\")", &Options::default()));
         assert!(e.iter().any(|m| m.contains("a part needs its music")), "{e:?}");
         let e = errors(&engrave("#movement[ #tacet(@flute) #part(oboe)[ c1 ] ]", &Options::default()));
-        assert!(e.iter().any(|m| m.contains("no `#tacet` needed")), "{e:?}");
+        assert!(e.iter().any(|m| m.contains("there is no `#tacet`")), "{e:?}");
         // A label in one movement only, close to another, is probably a typo.
         let out = engrave("#movement[ #part(violin1)[ c1 ] ]\n#movement[ #part(violin1)[ c1 ] ]\n#movement[ #part(vilin1)[ c1 ] ]", &Options::default()).unwrap();
-        assert!(out.diagnostics.iter().any(|d| !d.is_error() && d.message.contains("did you mean `violin1`")), "{:?}", out.diagnostics);
+        assert!(out.diagnostics.iter().any(|d| !d.is_error() && d.full_text().contains("did you mean `violin1`")), "{:?}", out.diagnostics);
         let e = errors(&engrave("#movement[ #movement[ ] ]", &Options::default()));
         assert!(e.iter().any(|m| m.contains("do not nest")), "{e:?}");
         let e = errors(&engrave("#global[ s1 ]\n#movement[ #part(flute)[ c1 ] ]", &Options::default()));
-        assert!(e.iter().any(|m| m.contains("`#global[ … ]` goes inside a movement")), "{e:?}");
+        assert!(e.iter().any(|m| m.contains("`#global[ … ]` outside the movements")), "{e:?}");
         let e = errors(&engrave("#movement(flute)[ #part(flute)[ c1 ] ]", &Options::default()));
         assert!(e.iter().any(|m| m.contains("is a part label")), "{e:?}");
         let e = errors(&engrave("#movement[ #part(flute)[ c1 ] #part(oboe)[ c1 ] ]\n#movement(b, title: \"Adagio\")[ #part(oboe)[ #cue(@flute)[R] ] ]", &Options::default()));
-        assert_eq!(e, ["`@flute` does not play in movement 2 (\"Adagio\"), so there is nothing to cue"]);
+        assert_eq!(e, ["`@flute` does not play in movement 2 (\"Adagio\") (nothing to cue)"]);
     }
 
     #[test]
