@@ -22,6 +22,15 @@
       "patterns": [{ "include": "#arguments" }]
     },
     { "name": "keyword.control.rastrum", "match": "#(?:part|movement|staff|voices|dynamics|lyrics|global|style|score|parts|include|tacet)\\b" },
+    {
+      "begin": "([\\^_-])(\")",
+      "beginCaptures": { "1": { "name": "keyword.operator.placement.rastrum" }, "2": { "name": "punctuation.definition.string.begin.rastrum" } },
+      "end": "\"",
+      "endCaptures": { "0": { "name": "punctuation.definition.string.end.rastrum" } },
+      "contentName": "string.quoted.double.markup.rastrum",
+      "patterns": [{ "name": "constant.character.escape.rastrum", "match": "\\\\." }]
+    },
+    { "name": "keyword.operator.placement.rastrum", "match": "[\\^_-](?=#(?:markup|text)\\b)" },
     { "name": "string.quoted.double.rastrum", "begin": "\"", "end": "\"", "patterns": [{ "name": "constant.character.escape.rastrum", "match": "\\\\." }] },
     { "name": "support.function.dynamic.rastrum", "match": "-(?:!(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|fp|fz|rfz?|sfzp|n|pf)|(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|fp|fz|rfz?|sfzp|n|pf)[<>]?)(@[A-Za-z0-9_-]+)?" },
     { "name": "support.function.hairpin.rastrum", "match": "-[<>!](@[A-Za-z0-9_-]+)?" },
@@ -29,7 +38,7 @@
     { "name": "support.function.hairpin.rastrum", "match": "#[<>!](@[A-Za-z0-9_-]+)?" },
     { "name": "support.function.dynamic.rastrum", "match": "#(p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|fp|fz|rfz?|sfzp|n|pf)\\b(?![(\\[])" },
     {
-      "begin": "(#)(text|markup|above|textbelow|below|expr|mark|rehearsal|tempo|volta|ending)(?=[(\\[])",
+      "begin": "(#)(markup|text|mark|rehearsal|tempo|volta|ending)(?=[(\\[])",
       "beginCaptures": { "1": { "name": "support.function.command.rastrum" }, "2": { "name": "support.function.command.rastrum" } },
       "end": "(?<=\\])|(?=\\s)",
       "patterns": [
@@ -50,7 +59,7 @@
     { "name": "constant.numeric.tuplet.rastrum", "match": "\\b\\d+(?::\\d+|/\\d+)?(?=\\{)" },
     { "name": "markup.italic.rest.rastrum", "match": "\\b[rRs](?:\\d+\\.*)?(?:\\*\\d+)?\\b" },
     {
-      "match": "\\b([a-g])((?:#(?![A-Za-z<])|x|b|n)*)([!?]*)([',]*)((?:\\d+)?\\.*)([*_^>]*)",
+      "match": "\\b([a-g])((?:#(?![A-Za-z<])|x|b|n)*)([!?]*)([',]*)((?:\\d+)?\\.*)((?:[*>]|[_^](?![\"#]))*)",
       "captures": {
         "1": { "name": "variable.parameter.pitch.rastrum" },
         "2": { "name": "constant.character.accidental.rastrum" },

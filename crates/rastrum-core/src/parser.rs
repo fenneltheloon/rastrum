@@ -1578,6 +1578,7 @@ impl<'l> Parser<'l> {
             return;
         }
         match c {
+            '^' | '_' | '-' if self.at_text_prefix() => self.placed_text(items),
             '-' => self.attached_mark(items, start),
             '|' | ':' => {
                 if let Some(kind) = self.barline() {
@@ -1796,7 +1797,8 @@ impl<'l> Parser<'l> {
         }
         self.pos += len;
         let id = self.span_id();
-        if !ends(self.rest()) {
+        // Text may follow on the same note: `c4-f^"dolce"`.
+        if !ends(self.rest()) && !self.at_text_prefix() {
             let tok: String = self.rest().chars().take_while(|c| !c.is_whitespace()).collect();
             self.error(start, format!("unexpected `{tok}` after `{}`", &self.src[start..self.pos]));
         }
@@ -2171,6 +2173,10 @@ impl<'l> Parser<'l> {
     fn articulations(&mut self) -> Vec<Articulation> {
         let mut v = Vec::new();
         loop {
+            if matches!(self.peek(), Some('^' | '_')) && self.at_text_prefix() {
+                // `c4^"dolce"`: text attached to the note; `music_item` reads it.
+                break;
+            }
             let a = match self.peek() {
                 Some('*') => Articulation::Staccato,
                 Some('_') => Articulation::Tenuto,
@@ -2275,6 +2281,23 @@ impl<'l> Parser<'l> {
         }
         if let Some(body) = self.vars.get(&name) {
             items.extend(body.clone());
+            return;
+        }
+        if matches!(name.as_str(), "textbelow" | "above" | "below" | "expr") {
+            let mut call = Call::default();
+            if self.peek() == Some('(') {
+                self.bump();
+                self.arg_list(&mut call.args);
+            }
+            let text = if self.peek() == Some('[') {
+                let open = self.pos;
+                self.bump();
+                self.markup_block(open)
+            } else {
+                call.positional(0).map(|a| a.text.clone()).unwrap_or_else(|| "pizz.".into())
+            };
+            let p = if name == "above" { '^' } else { '_' };
+            self.error(start, format!("`#{name}` is gone: text goes {} with `{p}\"{text}\"` (or `#markup(placement: {})[{text}]`)", if p == '^' { "above" } else { "below" }, if p == '^' { "above" } else { "below" }));
             return;
         }
         let Some((entry, canonical)) = commands::lookup(&name) else {
@@ -2388,6 +2411,7 @@ impl<'l> Parser<'l> {
             let open = self.pos;
             self.bump();
             call.body = Some(match entry.body {
+                commands::Body::Text if entry.name() == "markup" => Content::Text(self.markup_block(open)),
                 commands::Body::Text => Content::Text(self.text_block(open)),
                 _ => Content::Music(self.music_seq(End::Char(']'))),
             });
@@ -2458,6 +2482,107 @@ impl<'l> Parser<'l> {
             self.bump();
             self.error(p, "expected `,` or `)` in the argument list");
         }
+    }
+
+    /// At `^"`, `_"` or `-"` (or the same before `#markup` / `#text`): a text shorthand.
+    fn at_text_prefix(&self) -> bool {
+        let r = self.rest();
+        let Some(c) = r.chars().next() else { return false };
+        if !matches!(c, '^' | '_' | '-') {
+            return false;
+        }
+        let after = &r[1..];
+        let is_cmd = |kw: &str| after.strip_prefix('#').and_then(|a| a.strip_prefix(kw)).is_some_and(|a| !a.starts_with(is_ident_char));
+        after.starts_with('"') || is_cmd("markup") || is_cmd("text")
+    }
+
+    /// `^"text"` (above), `_"text"` (below), `-"text"` (automatic), or the
+    /// same prefixes before `#markup(…)[…]`, attached to the note before:
+    /// `c4^"dolce"`. `c4^` and `c4_` without a quote or `#markup` stay
+    /// marcato and tenuto.
+    fn placed_text(&mut self, items: &mut Vec<Item>) {
+        let start = self.pos;
+        let prefix = self.bump().unwrap_or('-');
+        let placement = match prefix {
+            '^' => Placement::Above,
+            '_' => Placement::Below,
+            _ => Placement::Auto,
+        };
+        // After a note, or after the note's previous text (`c4^"a"_"b"`).
+        let glued = self.attached_to_previous(start) || self.src[..start].ends_with('"');
+        if self.peek() == Some('"') {
+            // A quoted string is plain text, as in Typst; markup goes in `#markup[…]`.
+            let text = self.string().unwrap_or_default();
+            if text.trim().is_empty() {
+                self.error(start, format!("empty text: write the text in the quotes, e.g. `{prefix}\"dolce\"`"));
+            } else {
+                items.push(self.cmd(Command::Markup(Markup { text, placement, ..Markup::default() }), start));
+            }
+        } else {
+            let n = items.len();
+            self.hash_call(items, false);
+            if let Some(Item::Cmd { cmd: Command::Markup(m), .. }) = items.get_mut(n) {
+                if m.placement != Placement::Auto && m.placement != placement {
+                    self.error(start, format!("`{prefix}` and `placement:` disagree; keep one of them"));
+                } else {
+                    m.placement = placement;
+                }
+            }
+        }
+        let written = self.src[start..self.pos].to_string();
+        if !glued {
+            // Text is attached to its note, like a dynamic: `c4^"dolce"`.
+            let before = self.src[..start].trim_end();
+            let tok_start = before
+                .char_indices()
+                .rev()
+                .find(|&(_, c)| c.is_whitespace() || "({[|".contains(c))
+                .map_or(0, |(i, c)| i + c.len_utf8());
+            let tok = &before[tok_start..];
+            let msg = if tok.is_empty() {
+                format!("text attaches to the note before it: write it right after the note, as in `c4{written}`")
+            } else {
+                format!("attach text to its note, without a space: write `{tok}{written}`")
+            };
+            self.error(start, msg);
+        }
+        if matches!(self.peek(), Some('a'..='g' | 'r' | 'R' | 's' | '<')) {
+            let next: String = self.rest().chars().take_while(|c| !c.is_whitespace()).collect();
+            self.error(start, format!("put a space between text and the next note: write `{written} {next}`"));
+        }
+        self.cmd_end = self.pos;
+    }
+
+    /// Typst markup after `[`, up to the matching `]`. Brackets nest, and
+    /// backslash escapes are kept as they are (Typst reads `\]` as a bracket).
+    fn markup_block(&mut self, open: usize) -> String {
+        let mut s = String::new();
+        let mut depth = 0;
+        loop {
+            match self.bump() {
+                None => {
+                    self.error(open, "missing `]` after the content");
+                    break;
+                }
+                Some('\\') => {
+                    s.push('\\');
+                    if let Some(c) = self.bump() {
+                        s.push(c);
+                    }
+                }
+                Some('[') => {
+                    depth += 1;
+                    s.push('[');
+                }
+                Some(']') if depth == 0 => break,
+                Some(']') => {
+                    depth -= 1;
+                    s.push(']');
+                }
+                Some(c) => s.push(c),
+            }
+        }
+        s.trim().to_string()
     }
 
     /// Text content after `[`, up to the matching `]`. Brackets nest; `\]`, `\[`
@@ -2787,20 +2912,24 @@ impl<'l> Parser<'l> {
                     }
                 }
             }
-            "text" | "textbelow" => {
-                let mut below = name == "textbelow";
-                if let Some(a) = call.named("below").cloned() {
-                    below = self.bool_arg(&a).unwrap_or(below);
+            "markup" => {
+                // `#markup(options)[content]`: parentheses hold options only.
+                if let Some(a) = call.positional(0).cloned() {
+                    let shown = if a.quoted { format!("\"{}\"", a.text) } else { a.text.clone() };
+                    self.arg_error(&a, format!("`#{written}` takes its text in brackets, not in parentheses: write `#{written}[{}]` (or `c4^{shown}` for plain text)", a.text));
                 }
-                let Some(t) = Self::text_of(&call, "text") else {
-                    self.error(start, format!("`#{written}` needs text, e.g. `#{written}[dolce]`"));
-                    return None;
+                let text = match &call.body {
+                    Some(Content::Text(t)) if !t.trim().is_empty() => t.clone(),
+                    _ => {
+                        if call.positional(0).is_none() {
+                            self.error(start, format!("`#{written}` needs text in brackets, e.g. `#{written}[_dolce_]` (or plain text with `c4^\"dolce\"`)"));
+                        }
+                        return None;
+                    }
                 };
-                if below {
-                    Command::TextBelow(t)
-                } else {
-                    Command::TextAbove(t)
-                }
+                let mut m = self.markup_options(&call, text);
+                m.markup = true;
+                Command::Markup(m)
             }
             "mark" => {
                 let enclosure = match call.named("enclosure").cloned() {
@@ -3045,6 +3174,51 @@ impl<'l> Parser<'l> {
         Some(self.cmd(cmd, start))
     }
 
+    /// The options of `#markup(…)`: placement and layout options for Rastrum,
+    /// the rest as Typst `text()` arguments.
+    fn markup_options(&mut self, call: &Call, text: String) -> Markup {
+        let mut m = Markup { text, ..Markup::default() };
+        let mut args: Vec<String> = vec![];
+        for a in call.args.iter().filter(|a| a.name.is_some()).cloned().collect::<Vec<_>>() {
+            let k = a.name.as_deref().unwrap_or("");
+            let v = a.text.as_str();
+            match k {
+                "placement" => match v {
+                    "above" => m.placement = Placement::Above,
+                    "below" => m.placement = Placement::Below,
+                    "auto" => m.placement = Placement::Auto,
+                    _ => self.arg_error(&a, format!("unknown placement `{v}` (above, below or auto)")),
+                },
+                "system" => m.system = self.bool_arg(&a),
+                "align" => match v {
+                    "start" | "left" => m.anchor = "start",
+                    "center" | "centre" | "middle" => m.anchor = "middle",
+                    "end" | "right" => m.anchor = "end",
+                    _ => self.arg_error(&a, format!("unknown alignment `{v}` (start, center or end)")),
+                },
+                "size" => match parse_text_size(v) {
+                    Some(sz) => m.size = Some(sz),
+                    None => self.arg_error(&a, format!("expected a size like `11pt`, `4mm` or `1.2em`, found `{v}`")),
+                },
+                "style" => match v {
+                    "italic" | "oblique" => m.italic = Some(true),
+                    "normal" => m.italic = Some(false),
+                    _ => self.arg_error(&a, format!("unknown style `{v}` (normal, italic or oblique)")),
+                },
+                "weight" if matches!(v, "bold" | "regular" | "normal") => m.bold = Some(v == "bold"),
+                _ => {
+                    // A Typst `text()` argument. Quote plain words where Typst wants a string.
+                    let wants_string = matches!(k, "weight" | "font" | "lang" | "region" | "number-type");
+                    let plain = !v.is_empty() && !v.starts_with(['(', '"']) && !v.starts_with(|c: char| c.is_ascii_digit());
+                    let value = if a.quoted || (wants_string && plain) { typst_string(v) } else { v.to_string() };
+                    args.push(format!("{k}: {value}"));
+                }
+            }
+        }
+        m.args = args.join(", ");
+        m
+    }
+
     fn cmd(&self, cmd: Command, start: usize) -> Item {
         Item::Cmd { cmd, span: self.sp(start) }
     }
@@ -3119,6 +3293,26 @@ impl Call {
     }
 }
 
+/// `11pt`, `4mm`, `1.2em` (a bare number is points).
+fn parse_text_size(v: &str) -> Option<TextSize> {
+    let v = v.trim();
+    let num = |s: &str| s.trim().parse::<f64>().ok().filter(|n| *n > 0.0);
+    if let Some(n) = v.strip_suffix("pt") {
+        num(n).map(TextSize::Pt)
+    } else if let Some(n) = v.strip_suffix("mm") {
+        num(n).map(TextSize::Mm)
+    } else if let Some(n) = v.strip_suffix("em") {
+        num(n).map(TextSize::Em)
+    } else {
+        num(v).map(TextSize::Pt)
+    }
+}
+
+/// A Typst string literal.
+fn typst_string(s: &str) -> String {
+    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
 fn articulation_named(name: &str) -> Option<Articulation> {
     Some(match name {
         "staccato" => Articulation::Staccato,
@@ -3177,6 +3371,67 @@ mod tests {
         let (doc, diags, _) = parse(src);
         assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
         doc.parts[0].staves[0].voices[0].clone()
+    }
+
+    fn markups(items: &[Item]) -> Vec<Markup> {
+        items.iter().filter_map(|i| match i { Item::Cmd { cmd: Command::Markup(m), .. } => Some(m.clone()), _ => None }).collect()
+    }
+
+    fn error_messages(src: &str) -> Vec<String> {
+        let (_, diags, _) = parse(src);
+        diags.iter().filter(|d| d.is_error()).map(|d| d.message.clone()).collect()
+    }
+
+    #[test]
+    fn text_shorthands() {
+        let items = notes(r#"#part(violin)[ c4^"dolce" d__"pizz." e-"*sub.* p" f^ ]"#);
+        let m = markups(&items);
+        assert_eq!(m.len(), 3);
+        assert_eq!((m[0].text.as_str(), m[0].placement), ("dolce", Placement::Above));
+        let two = markups(&notes(r#"#part(violin)[ <c e>4^"a"_"b" r4-"c" c8[ d]^"d" e4-f^"e" f^"f"-p g_#markup[g]-< a-! ]"#));
+        assert_eq!(two.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(), ["a", "b", "c", "d", "e", "f", "g"]);
+        assert_eq!((m[1].text.as_str(), m[1].placement), ("pizz.", Placement::Below));
+        assert_eq!((m[2].text.as_str(), m[2].placement), ("*sub.* p", Placement::Auto));
+        // `d_` (before its text) and `f^` are still tenuto and marcato.
+        let arts: Vec<_> = items.iter().filter_map(|i| match i { Item::Note { arts, .. } if !arts.is_empty() => Some(arts[0]), _ => None }).collect();
+        assert_eq!(arts, vec![Articulation::Tenuto, Articulation::Marcato]);
+    }
+
+    #[test]
+    fn text_keeps_typst_escapes() {
+        let m = markups(&notes(r#"#part(violin)[ c4^"a \"b\" *c*" d #markup[x \] #text(fill: red)[y]]  ]"#));
+        // Quoted text is plain; bracketed text is Typst markup, escapes kept.
+        assert_eq!((m[0].text.as_str(), m[0].markup), (r#"a "b" *c*"#, false));
+        assert_eq!((m[1].text.as_str(), m[1].markup), (r"x \] #text(fill: red)[y]", true));
+    }
+
+    #[test]
+    fn markup_options() {
+        let items = notes(r#"#part(violin)[ c4 #markup(placement: below, system: true, align: center, size: 9pt, style: normal, weight: "bold", fill: red, font: Libertinus Serif)[solo] d_#markup(tracking: 1pt)[x] ]"#);
+        let m = markups(&items);
+        assert_eq!(m[0].placement, Placement::Below);
+        assert_eq!(m[0].system, Some(true));
+        assert_eq!(m[0].anchor, "middle");
+        assert_eq!(m[0].size, Some(TextSize::Pt(9.0)));
+        assert_eq!((m[0].italic, m[0].bold), (Some(false), Some(true)));
+        assert_eq!(m[0].args, r#"fill: red, font: "Libertinus Serif""#);
+        assert_eq!((m[1].placement, m[1].args.as_str()), (Placement::Below, "tracking: 1pt"));
+    }
+
+    #[test]
+    fn text_errors() {
+        let e = error_messages(r#"#part(violin)[ c4 ^"dolce" d_"x"e f^#markup(placement: below)[y] f #markup(size: big)[z] #markup("w") #textbelow[pizz.] ]"#);
+        let want = [
+            r#"write `c4^"dolce"`"#,
+            r#"write `_"x" e`"#,
+            "`^` and `placement:` disagree",
+            "expected a size like",
+            "`#markup` takes its text in brackets, not in parentheses: write `#markup[w]`",
+            r#"`#textbelow` is gone: text goes below with `_"pizz."`"#,
+        ];
+        for w in want {
+            assert!(e.iter().any(|m| m.contains(w)), "no error containing {w:?} in {e:?}");
+        }
     }
 
     #[test]

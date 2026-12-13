@@ -26,8 +26,31 @@ pub struct TextItem {
     /// "normal", "italic", "bold" or "bold-italic".
     pub style: &'static str,
     /// Semantic role, so hosts can style categories: "lyric", "chord", "name",
-    /// "tempo", "expression", "measure-number", "rehearsal", "tuplet", "ottava", "volta".
+    /// "tempo", "expression", "system-text", "measure-number", "rehearsal",
+    /// "tuplet", "ottava", "volta".
     pub role: &'static str,
+    /// `text` is Typst markup (`*bold*`, `_emphasis_`), not plain text.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub markup: bool,
+    /// More named arguments for Typst's `text()`, as Typst source (`fill: red`).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub args: String,
+}
+
+/// A dynamic (`p`, `sfz`) for use inside staff or system text (`#p` in
+/// markup): SMuFL glyphs as an SVG, measured in staff spaces from the
+/// baseline.
+#[derive(Clone, Debug, Serialize)]
+pub struct InlineGlyphs {
+    /// The ink, from `left` to `left + ink`.
+    pub svg: String,
+    /// Advance width: where the text after it starts.
+    pub width: f64,
+    /// Left edge of the ink from the origin (negative when it hangs left).
+    pub left: f64,
+    pub ink: f64,
+    pub ascent: f64,
+    pub descent: f64,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -40,6 +63,9 @@ pub struct SystemOut {
     pub staves: Vec<f64>,
     /// First and last measure numbers in this system.
     pub measures: (i32, i32),
+    /// Dynamics that this system's markup texts name (`#p`), by name.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub dynamics: std::collections::BTreeMap<String, InlineGlyphs>,
 }
 
 /// Resolved page geometry (from the style's page settings).
@@ -186,7 +212,8 @@ pub fn text_elements(texts: &[TextItem], font: &str) -> String {
             "bold-italic" => r#" font-weight="bold" font-style="italic""#,
             _ => "",
         };
-        write!(s, r#"<text x="{}" y="{}" font-size="{}" text-anchor="{}"{style}>{}</text>"#, f(t.x), f(t.y), f(t.size), t.anchor, escape(&t.text)).unwrap();
+        let plain = if t.markup { markup_plain(&t.text) } else { t.text.clone() };
+        write!(s, r#"<text x="{}" y="{}" font-size="{}" text-anchor="{}"{style}>{}</text>"#, f(t.x), f(t.y), f(t.size), t.anchor, escape(&plain)).unwrap();
     }
     s.push_str("</g>");
     s
@@ -216,7 +243,57 @@ pub struct Canvas {
     pub max_x: f64,
 }
 
-/// Estimated advance width of text, in staff spaces.
+/// The visible characters of Typst markup, roughly: what `*strong*`,
+/// `_emph_`, escapes and `#func(…)[…]` calls leave on the page. Used for
+/// width estimates and standalone SVG text.
+pub fn markup_plain(s: &str) -> String {
+    let mut out = String::new();
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => {
+                if let Some(n) = chars.next() {
+                    out.push(n);
+                }
+            }
+            '*' | '_' | '[' | ']' | '`' => {}
+            '#' if chars.peek().is_some_and(|c| c.is_ascii_alphabetic()) => {
+                // `#name`, `#name.field`, then any `(…)` arguments. A dynamic
+                // (`#p`) is printed, about as wide as its letters.
+                let mut name = String::new();
+                while chars.peek().is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')) {
+                    name.push(chars.next().unwrap());
+                }
+                if crate::commands::DYNAMICS.contains(&name.as_str()) {
+                    out.push_str(&name);
+                    continue;
+                }
+                while chars.peek().is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')) {
+                    chars.next();
+                }
+                if chars.peek() == Some(&'(') {
+                    let mut depth = 0;
+                    for c in chars.by_ref() {
+                        match c {
+                            '(' => depth += 1,
+                            ')' => {
+                                depth -= 1;
+                                if depth == 0 {
+                                    break;
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            '~' => out.push(' '),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
 /// Estimated advance width of text, in staff spaces. Calibrated for Noto
 /// Serif (slightly wide for narrower fonts, the safe direction for spacing).
 /// Advance widths (in em) of printable ASCII in Noto Serif, the default text
@@ -336,13 +413,30 @@ impl Canvas {
     pub fn text(&mut self, x: f64, y: f64, text: impl Into<String>, size: f64, anchor: &'static str, style: &'static str, role: &'static str) {
         let text = text.into();
         let w = text_width(&text, size, style.starts_with("bold"));
+        self.grow_text(x, y, w, size, anchor);
+        self.texts.push(TextItem { x, y, text, size, anchor, style, role, markup: false, args: String::new() });
+    }
+
+    /// Staff or system text: plain or Typst markup, with extra `text()`
+    /// arguments. The width of markup is estimated from its visible characters.
+    pub fn markup(&mut self, x: f64, y: f64, text: &str, markup: bool, size: f64, anchor: &'static str, style: &'static str, role: &'static str, args: &str) {
+        let shown = if markup { markup_plain(text) } else { text.to_string() };
+        let w = text_width(&shown, size, style.starts_with("bold"));
+        self.grow_text(x, y, w, size, anchor);
+        if markup && !markup_dynamics(text).is_empty() {
+            // Dynamic glyphs (`#p`) hang further below the baseline than letters.
+            self.grow(x, y, x, y + 0.9);
+        }
+        self.texts.push(TextItem { x, y, text: text.to_string(), size, anchor, style, role, markup, args: args.to_string() });
+    }
+
+    fn grow_text(&mut self, x: f64, y: f64, w: f64, size: f64, anchor: &str) {
         let x0 = match anchor {
             "middle" => x - w / 2.0,
             "end" => x - w,
             _ => x,
         };
         self.grow(x0, y - size * 0.75, x0 + w, y + size * 0.25);
-        self.texts.push(TextItem { x, y, text, size, anchor, style, role });
     }
 
     /// Append another canvas translated by (dx, dy).
@@ -492,4 +586,28 @@ fn translate_path(d: &str, dx: f64, dy: f64) -> String {
         out.push(' ');
     }
     out.trim_end().to_string()
+}
+
+/// The dynamics named as `#p`, `#sfz` … in Typst markup.
+pub fn markup_dynamics(s: &str) -> Vec<&str> {
+    let mut out = vec![];
+    let b = s.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'#' && (i == 0 || b[i - 1] != b'\\') {
+            let start = i + 1;
+            let mut j = start;
+            while j < b.len() && (b[j].is_ascii_alphanumeric() || b[j] == b'-' || b[j] == b'_') {
+                j += 1;
+            }
+            let name = &s[start..j];
+            if crate::commands::DYNAMICS.contains(&name) && !out.contains(&name) {
+                out.push(name);
+            }
+            i = j.max(i + 1);
+        } else {
+            i += 1;
+        }
+    }
+    out
 }

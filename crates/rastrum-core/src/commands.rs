@@ -254,13 +254,30 @@ pub const COMMANDS: &[CommandDoc] = &[
     C::new(&["breath", "breathe"], "Techniques", Note, "Breath mark after the note.", "c2 #breath d"),
     C::new(&["caesura"], "Techniques", Note, "Caesura after the note.", "c2 #caesura d"),
     // ── Text ──
-    C::new(&["text", "markup", "above"], "Text", Note, "Italic text above the preceding note. The text goes in brackets, or quoted as the first argument.",
-        "c4 #text[dolce] d e #text(below: true)[pizz.] f")
-        .params(&[opt("text", "string", "The text, if not given in brackets."), named("below", "bool", "Put the text below the staff. Default `false`.")])
-        .text("text"),
-    C::new(&["textbelow", "below", "expr"], "Text", Note, "Italic text below the preceding note.", "c4 #textbelow[pizz.] d e f")
-        .params(&[opt("text", "string", "The text, if not given in brackets.")])
-        .text("text"),
+    C::new(&["markup", "text"], "Text", Note,
+        "Staff or system text at the preceding note. Bracketed content is Typst markup: `*bold*`, `_emphasis_`, `#smallcaps[…]` and any other Typst markup work, and a dynamic is written `#p`, `#mf`, … and drawn in the music font. Parentheses hold options only; the text goes in the brackets. The shorthand attaches plain text to the note: `c4^\"dolce\"` (above), `c4_\"pizz.\"` (below) or `c4-\"text\"` (automatic); `#markup` attaches the same way, `c4_#markup[_sub._ #p]`, or stands on its own after the note. In a part it is staff text; in `#global[ … ]`, or with `system: true`, it is system text (above the top staff or below the bottom one, in the score and every part). Text is upright and regular unless its options or markup say otherwise. Named arguments other than those below are Typst `text()` arguments, given as Typst values: `fill: red`, `font: \"Libertinus Serif\"`, `tracking: 0.5pt`.",
+        "c4^\"dolce\" d e_\"pizz.\" f | g_#markup[_sub._ #p] a b #markup(placement: above, weight: \"bold\")[solo] c")
+        .params(&[
+            named("placement", "above | below | auto", "Where the text goes. `auto` (the default): above the staff, below it for the lower voice of a staff with several voices; above the system for system text. Also set by a `^`, `_` or `-` prefix."),
+            named("system", "bool", "`true`: system text, printed once above (or below) the whole system and in every part score. Default: system text in `#global[ … ]`, staff text in a part."),
+            named("align", "start | center | end", "How the text lines up with the note: starting at it (the default), centred on it, or ending at it."),
+            named("size", "length", "Text size: `11pt`, `4mm`, or relative to the default, `1.2em`."),
+            named("style", "normal | italic | oblique", "Typst font style. Default `normal`."),
+            named("weight", "regular | bold | …", "Typst font weight, e.g. `\"bold\"` or `600`. Default `regular`."),
+            named("font", "string | array", "Typst font family, e.g. `\"Libertinus Serif\"`."),
+            named("fill", "color", "Typst text colour, e.g. `red`, `rgb(\"#555\")`."),
+            named("stroke", "stroke", "Typst text outline."),
+            named("tracking", "length", "Typst letter spacing."),
+            named("spacing", "length", "Typst word spacing."),
+            named("baseline", "length", "Typst baseline shift."),
+            named("stretch", "ratio", "Typst font stretch."),
+            named("lang", "string", "Typst language code (for hyphenation and quotes)."),
+            named("region", "string", "Typst region code."),
+            named("features", "array | dictionary", "Typst OpenType features."),
+            named("ligatures", "bool", "Typst standard ligatures."),
+            named("number-type", "lining | old-style", "Typst number style."),
+        ])
+        .text("markup"),
     C::new(&["ped", "pedal", "sustainOn"], "Text", Note, "Sustain pedal down at the preceding note.", "c2 #ped d #pedup"),
     C::new(&["pedup", "unped", "sustainOff"], "Text", Note, "Sustain pedal up.", "c2 #ped d #pedup"),
     // ── Structure ──

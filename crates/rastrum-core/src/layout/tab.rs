@@ -177,7 +177,7 @@ impl<'a> Engraver<'a> {
 
     // ── drawing ─────────────────────────────────────────────────────────
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn draw_tab_staff(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, sys_index: usize, m_first: usize, m_last: usize, x0: f64, x_end: f64, is_top: bool) {
+    pub(super) fn draw_tab_staff(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, sys_index: usize, m_first: usize, m_last: usize, x0: f64, x_end: f64, is_top: bool, is_bottom: bool) {
         let s = self.s;
         let st = &s.staves[si];
         let tab = st.tab.as_ref().unwrap();
@@ -240,7 +240,9 @@ impl<'a> Engraver<'a> {
             self.draw_tab_ties(c, plan, si, vi, m_first, m_last, x_end);
         }
         if tab.alone {
-            self.draw_annotations(c, plan, si, m_first, m_last, x0, x_end, is_top);
+            self.draw_annotations(c, plan, si, m_first, m_last, x0, x_end, is_top, is_bottom);
+        } else if is_bottom {
+            self.draw_system_text_below(c, plan, m_first, m_last, x0, staff_half_height(st).max(1.0));
         }
     }
 
