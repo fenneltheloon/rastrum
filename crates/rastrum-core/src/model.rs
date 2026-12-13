@@ -302,6 +302,9 @@ pub struct Voice {
     pub hairpins: Vec<Hairpin>,
     /// A voice of cue notes, added over the part's own music (`#cue`).
     pub cue: bool,
+    /// A `#dynamics[ … ]` line: where its marks go. `Some(true)` above the
+    /// staff, `Some(false)` below, `None` the staff's default.
+    pub dyn_place: Option<bool>,
 }
 
 /// One bar of one part (all staves of a part share their bars).
@@ -763,6 +766,9 @@ struct VoiceBuilder<'a, 'b> {
     open_slurs: Vec<(Option<String>, usize)>,
     /// Open hairpins by name (`None` = the unnamed one).
     open_hairpins: Vec<(Option<String>, usize, bool)>,
+    /// `#dynamics[ … ]` lines and the further voices of `#voices[ … ][ … ]`
+    /// met in this voice, each to be built from where it was written.
+    lines: Vec<(Lane, Vec<Item>)>,
     stem: Option<Dir>,
     clefs: Vec<(Frac, ClefKind)>,
     bars: Vec<(Frac, BarType, Span)>,
@@ -993,6 +999,19 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     }
                 }
                 Item::Bar { kind, span } => self.bars.push((self.time, *kind, *span)),
+                Item::DynamicsLine { place, items, span } => {
+                    self.lines.push((Lane::Dynamics { at: self.time, place: *place, span: *span }, items.clone()));
+                }
+                Item::Voices { voices, span } => {
+                    // The first voice goes on in this one; the others start here.
+                    let (at, prev) = (self.time, self.prev);
+                    for v in voices.iter().skip(1) {
+                        self.lines.push((Lane::Voice { at, prev, span: *span }, v.clone()));
+                    }
+                    if let Some(first) = voices.first() {
+                        self.run(first);
+                    }
+                }
                 Item::SlurStart { postfix: true, id } if !self.voice.events.is_empty() => {
                     self.open_slurs.push((id.clone(), self.voice.events.len() - 1));
                 }
@@ -1177,6 +1196,18 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
     }
 }
 
+/// Where a voice of a staff comes from.
+#[derive(Clone, Copy)]
+enum Lane {
+    /// One of the staff's own voices.
+    Main,
+    /// A voice of `#voices[ … ][ … ]` after the first, from time `at`, its
+    /// relative pitches continuing from `prev`.
+    Voice { at: Frac, prev: Pitch, span: Span },
+    /// A `#dynamics[ … ]` line from time `at`.
+    Dynamics { at: Frac, place: Option<bool>, span: Span },
+}
+
 fn new_builder<'a, 'b>(cx: &'a mut Ctx<'b>, tl: &'a mut Timeline, tk: &'a mut TimeKeys, reference: Pitch, part_name: String) -> VoiceBuilder<'a, 'b> {
     VoiceBuilder {
         cx,
@@ -1194,6 +1225,7 @@ fn new_builder<'a, 'b>(cx: &'a mut Ctx<'b>, tl: &'a mut Timeline, tk: &'a mut Ti
         pending_cmds: vec![],
         open_slurs: vec![],
         open_hairpins: vec![],
+        lines: vec![],
         stem: None,
         clefs: vec![],
         bars: vec![],
@@ -1379,8 +1411,28 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
             let mut voices = Vec::new();
             let mut clefs = vec![(Frac::ZERO, clef)];
             let mut bars = Vec::new();
-            for items in sdef.voices.iter() {
+            // The staff's voices; the further voices of `#voices` and the
+            // dynamics lines start where they were written. Dynamics lines
+            // go last, so the voices keep their places (odd ones lower).
+            let mut queue: std::collections::VecDeque<(Lane, Vec<Item>)> = sdef.voices.iter().map(|items| (Lane::Main, items.clone())).collect();
+            let mut dyn_lines = Vec::new();
+            while let Some((lane, items)) = queue.pop_front() {
+                let items = &items;
                 let mut vb = new_builder(&mut cx, &mut tl, &mut tk, reference, name.clone());
+                let start = match lane {
+                    Lane::Main => None,
+                    Lane::Voice { at, prev, span } => {
+                        vb.prev = prev;
+                        Some((at, span))
+                    }
+                    Lane::Dynamics { at, place, span } => {
+                        vb.voice.dyn_place = place;
+                        Some((at, span))
+                    }
+                };
+                if let Some((at, span)) = start.filter(|(at, _)| *at > Frac::ZERO) {
+                    vb.push_event(Event::new(Frac::ZERO, at, 0, 0, EvKind::Skip, span));
+                }
                 vb.handle = pdef.handle.clone();
                 vb.clefs = clefs.clone();
                 vb.drum_lines = if inst.percussion { Some(inst.staff_lines) } else { None };
@@ -1390,6 +1442,11 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 frets = vb.frets.take();
                 tab_show = vb.tab_show.take().or(tab_show);
                 tab_rhythms = vb.tab_rhythms.take().or(tab_rhythms);
+                queue.extend(std::mem::take(&mut vb.lines));
+                if let (Lane::Dynamics { span, .. }, false) = (lane, vb.open_hairpins.is_empty()) {
+                    vb.cx.warn(span, "a hairpin in a dynamics line needs its end in the same line: a dynamic or `-!`, as in `s2 s2-< | s1-f`");
+                    vb.open_hairpins.clear();
+                }
                 for (_, start, cresc) in std::mem::take(&mut vb.open_hairpins) {
                     let end = vb.voice.events.len().saturating_sub(1);
                     if end > start {
@@ -1404,8 +1461,13 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 bars.extend(vb.bars.drain(..));
                 let staff_index = staves.len();
                 cue_reqs.extend(vb.cues.drain(..).map(|c| (staff_index, c)));
-                voices.push(vb.voice);
+                if matches!(lane, Lane::Dynamics { .. }) {
+                    dyn_lines.push(vb.voice);
+                } else {
+                    voices.push(vb.voice);
+                }
             }
+            voices.extend(dyn_lines);
             staves.push(Staff {
                 part: part_index,
                 index_in_part: si,
@@ -2046,7 +2108,7 @@ mod tests {
 
     #[test]
     fn named_overlapping_spans() {
-        let (s, d) = build_src("#part(<violin>)[ (@a c4 (@b d )@a e )@b f <@x g <@y a !@x b !@y ]");
+        let (s, d) = build_src("#part(<violin>)[ (@a c4 (@b d )@a e )@b f-<@x g-<@y a-!@x b-!@y ]");
         assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
         let v = &s.staves[0].voices[0];
         let mut slurs = v.slurs.clone();

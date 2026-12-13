@@ -2,5 +2,5 @@
 // the soprano part, so it follows any change to the melody.
 #part(<flute>)[
   R*2 | #cue(part: soprano)[R*2] |
-  b4 p( c d) | e2 d4 | c4( b) a | g2. |.
+  b4-p( c d) | e2 d4 | c4( b) a | g2. |.
 ]

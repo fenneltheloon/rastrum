@@ -623,11 +623,11 @@ mod tests {
         let s = score(src, json!({"accidentals.trill-key-interval": true}));
         assert_eq!(s.staves[0].voices[0].events[1].trill_acc, Some(1));
         // Same pitch in another voice: no reminder unless asked for.
-        let src = "#part(<piano>)[ #voice[ f#4 r f# r ] #voice[ r f r f# ] ]";
+        let src = "#part(<piano>)[ #voices[ f#4 r f# r ][ r f r f# ] ]";
         let s = score(src, json!({}));
         let lower: Vec<_> = s.staves[0].voices[1].events.iter().flat_map(|e| e.heads.iter().map(|h| h.accidental)).collect();
         assert_eq!(lower, [Some(0), None]);
-        let src = "#part(<piano>)[ #voice[ f#4 r2. ] #voice[ r f# r2 ] ]";
+        let src = "#part(<piano>)[ #voices[ f#4 r2. ][ r f# r2 ] ]";
         let lower = |st| score(src, st).staves[0].voices[1].events.iter().flat_map(|e| e.heads.iter().map(|h| h.accidental)).collect::<Vec<_>>();
         assert_eq!(lower(json!({})), [None]);
         assert_eq!(lower(json!({"cautionary.suppress-other-voices": false})), [Some(1)]);

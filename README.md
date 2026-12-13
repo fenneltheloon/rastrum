@@ -12,7 +12,7 @@ Notation is drawn with the SMuFL font [Bravura](https://github.com/steinbergmedi
 #tempo(4=112, parens: true)[Allegretto]
 
 #part(<piano>)[
-  #staff[ d4 p g,8( a b c) | d4 g,* g* | e'4( c8 d e f#) | g4 g,* g* | ]
+  #staff[ d4-p g,8( a b c) | d4 g,* g* | e'4( c8 d e f#) | g4 g,* g* | ]
   #staff[ <g, b d>2 a4 | b2. | c2. | b2. | ]
 ]
 ```
@@ -80,18 +80,18 @@ Plain `(` `)` slurs nest. Give spans a name with `@` to overlap them freely:
 ```rastrum
 (@phrase c4 (d e) f | g a b c )@phrase     // a phrase mark over two inner slurs
 (@a e4 (@b f g )@a a )@b                   // two crossing slurs
-c4 <@x d e <@y f | g a !@y b c !@x              // overlapping hairpins, stacked in lanes
+c4-<@x d e-<@y f | g a-!@y b c-!@x             // overlapping hairpins, stacked in lanes
 ```
 
-A dynamic such as `ff` ends only the unnamed hairpin. Named hairpins end with `!@name`,
+A dynamic such as `ff` ends only the unnamed hairpin. Named hairpins end with `-!@name`,
 or when another hairpin with the same name starts.
 
 ### Commands (after a note unless noted)
 
-Put whitespace between a note and a command, and between two commands: `c4 p <`, `f# fermata`. As in Typst's math mode, a command given no arguments or content is written bare (`fermata`, `mark`); one with arguments or content takes `#` (`#mark[B]`, `#key(d, major)`). Right after a note name, `#` is always a sharp.
+Put whitespace between a note and a command, and between two commands: `c4 fermata`, `f# fermata`. Dynamics and hairpins attach to the note with `-`: `c4-p`, `c4-f-<`, `e2-!`. As in Typst's math mode, a command given no arguments or content is written bare (`fermata`, `mark`); one with arguments or content takes `#` (`#mark[B]`, `#key(d, major)`). Right after a note name, `#` is always a sharp.
 
-* Dynamics, without `#`: `ppp … ff fff fp sf sfz sffz rfz fz n`; forte alone is `#f` (a lone `f` is the note)
-* Hairpins, without `#`: `<`, `>`, `!` (or `#cresc`, `#dim`); joined with a dynamic: `p<` / `mf>` (start on it), `!f` (end on it)
+* Dynamics, attached to the note with `-`: `c4-p`, `c4-f`, `-ppp … -fff -fp -sf -sfz -sffz -rfz -fz -n`
+* Hairpins, attached with `-`: `-<`, `->`, `-!` (or `#cresc`, `#dim`); joined with a dynamic: `-p<` / `-mf>` (start on it), `-!f` (end on it); several in a row: `c4-f-<`
 * Articulations and ornaments: `fermata staccatissimo trill turn mordent prall upbow downbow harmonic open stopped snap breath caesura`
 * Staff and system text: `c4^"dolce"` (above), `c4_"pizz."` (below), `c4-"cantabile"` (automatic); Typst markup and options with `#markup`, e.g. `c4_#markup(size: 9pt)[_sub._ #p]`; in `#global[ … ]` it is system text
 * Pedal: `ped`, `pedup`
@@ -118,7 +118,7 @@ Keys take any mode: `major minor dorian phrygian lydian mixolydian locrian`, or 
 #part(<violin1>, name: "Violin I", short: "Vln. I")[ … ]     // label: instrument id + optional number; full and short names
 #part(<horn>)[ R*4 | #cue(part: violin1)[R*2] | c1 ]   // cue: the violin's notes, read live, small over the rests
 #part(<piano>)[
-  #staff[ #voice[ … ] #voice[ … ] ]        // two voices: stems up / down
+  #staff[ #voices[ … ][ … ] ]              // two voices: stems up / down
   #staff[ #clef(bass) … ]
 ]
 #part(<soprano>)[
@@ -127,8 +127,7 @@ Keys take any mode: `major minor dorian phrygian lydian mixolydian locrian`, or 
   #lyrics[ second verse … ]
 ]
 #part(<drums>)[
-  #voice[ hh8 hh <hh sn> hh hh hh <hh sn> hh ]
-  #voice[ bd4 r8 bd bd4 r ]
+  #voices[ hh8 hh <hh sn> hh hh hh <hh sn> hh ][ bd4 r8 bd bd4 r ]
 ]
 
 #score[ #transpose(concert) #style[ page.size: a3 ] ]   // full-score settings

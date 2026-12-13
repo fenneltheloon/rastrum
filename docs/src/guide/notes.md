@@ -43,8 +43,7 @@ second voice enters partway through a bar:
 ```rastrum
 #part(<piano>)[
   #staff[
-    #voice[ e4 f g a | b1 ]
-    #voice[ s2 c,4 d | e1 ]
+    #voices[ e4 f g a | b1 ][ s2 c,4 d | e1 ]
   ]
 ]
 ```

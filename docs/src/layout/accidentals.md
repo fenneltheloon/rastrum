@@ -189,8 +189,7 @@ reminder can still help: set `cautionary.suppress-other-voices: false`.
 ```rastrum
 #style[ cautionary.suppress-other-voices: false ]
 #part(<sketch>)[
-  #voice[ f#'4 g a b ]
-  #voice[ d4 e f# d ]
+  #voices[ f#'4 g a b ][ d4 e f# d ]
 ]
 ```
 

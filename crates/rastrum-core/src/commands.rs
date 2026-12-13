@@ -226,11 +226,11 @@ const HAIRPIN_ID: &[Param] = &[opt("id", "name", "Name the hairpin so it can ove
 pub const COMMANDS: &[CommandDoc] = &[
     // ── Dynamics ──
     C::new(&["p", "pp", "ppp", "mp", "mf", "f", "ff", "fff", "fp", "sf", "sfz", "sffz", "sfp", "fz", "rf", "rfz", "n", "…"], "Dynamics", Note,
-        "A dynamic under the preceding note (above it on vocal staves), written without `#` as a word of its own: `c4 p`. Any combination from pppppp to ffffff, plus sf, sfz, sffz, sfp, sfpp, fp, fz, rf, rfz, sfzp, n (niente) and pf. Forte alone is `#f`, since a lone `f` is the note F. A dynamic also ends an unnamed hairpin. Shorthands join a dynamic and a hairpin: `p<` and `mf>` start a hairpin on the dynamic, `!f` ends the open hairpin on it. The `#p` spelling works too.",
-        "c4 p d e mf f #f g sfz"),
-    C::new(&["cresc", "<"], "Dynamics", Note, "Start a crescendo hairpin at the preceding note, written `<` on its own (or `#cresc`). A name (`<@a`) lets several hairpins overlap.", "c4 < d e f ff").params(HAIRPIN_ID),
-    C::new(&["dim", ">", "decresc"], "Dynamics", Note, "Start a diminuendo hairpin at the preceding note, written `>` on its own (or `#dim`).", "c4 > d e f p").params(HAIRPIN_ID),
-    C::new(&["!"], "Dynamics", Note, "End the hairpin (unnamed, or the one named with `!@a`) at the preceding note, written `!` on its own (or `#!`).", "c4 < d e ! f").params(HAIRPIN_ID),
+        "A dynamic under its note (above it on vocal staves), attached to the note with `-`: `c4-p`, `c4-f`. Any combination from pppppp to ffffff, plus sf, sfz, sffz, sfp, sfpp, fp, fz, rf, rfz, sfzp, n (niente) and pf. A dynamic also ends an unnamed hairpin. Shorthands join a dynamic and a hairpin: `-p<` and `-mf>` start a hairpin on the dynamic, `-!f` ends the open hairpin on it. Several attach in a row: `c4-f-<`. The command form `#p` works too.",
+        "c4-p d e-mf f-f g-sfz"),
+    C::new(&["cresc", "<"], "Dynamics", Note, "Start a crescendo hairpin at its note, attached with `-` (or `#cresc`). A name (`c4-<@a`) lets several hairpins overlap.", "c4-< d e f-ff").params(HAIRPIN_ID),
+    C::new(&["dim", ">", "decresc"], "Dynamics", Note, "Start a diminuendo hairpin at its note, attached with `-` (or `#dim`).", "c4-> d e f-p").params(HAIRPIN_ID),
+    C::new(&["!"], "Dynamics", Note, "End the hairpin (unnamed, or the one named with `-!@a`) at its note, attached with `-`.", "c4-< d e-! f").params(HAIRPIN_ID),
     // ── Articulations ──
     C::new(&["staccato"], "Articulations", Note, "Staccato dot (shorthand: `*` after the note).", "c4 #staccato d*"),
     C::new(&["tenuto"], "Articulations", Note, "Tenuto line (shorthand: `_`).", "c4 #tenuto d_"),
@@ -298,7 +298,6 @@ pub const COMMANDS: &[CommandDoc] = &[
         "#tempo(4=72)[Andante] c4 d e f | #tempo(4=60, parens: true)[Meno mosso] g1")
         .params(&[
             opt("metronome", "beat=bpm", "Metronome mark: `4=120`, `4.=60`, `2=80-88`."),
-            named("text", "string", "The text, if not given in brackets."),
             named("beat", "duration", "The beat of the metronome mark, instead of `beat=bpm`."),
             named("bpm", "number | range", "The speed of the metronome mark, instead of `beat=bpm`."),
             named("parens", "bool", "Print the metronome mark in parentheses. Default `false`."),
@@ -306,22 +305,20 @@ pub const COMMANDS: &[CommandDoc] = &[
         .text("text"),
     C::new(&["partial", "pickup", "anacrusis"], "Structure", Anywhere, "Pickup bar of the given length, at the very start.", "#partial(4) g4 | c d e f")
         .params(&[req("length", "duration", "The length of the pickup: `4`, `8`, `4.`.")]),
-    C::new(&["mark", "rehearsal"], "Structure", Here, "Rehearsal mark: automatic (A, B, C…) or with the given label.",
+    C::new(&["mark", "rehearsal"], "Structure", Here, "Rehearsal mark: automatic (A, B, C…), or the label given as content: `#mark[X]`.",
         "#mark c1 | #mark[X] d1 | #mark(enclosure: circle)[Coda] e1")
         .params(&[
-            opt("label", "string", "The label, if not given in brackets. Without one, the next automatic label is used."),
             named("enclosure", "box | circle | none", "Overrides the `marks.rehearsal-enclosure` style for this mark."),
         ])
         .text("label"),
     C::new(&["segno"], "Structure", Here, "Segno sign.", "#segno c1"),
     C::new(&["coda"], "Structure", Here, "Coda sign.", "#coda c1"),
     C::new(&["volta", "ending"], "Structure", Here, "Volta bracket (first/second ending) starting at this bar.", "|: c1 | #volta(1) d1 :| #volta(2) e1 |.")
-        .params(&[opt("number", "number | string", "The ending number (`1` prints \"1.\"), or a label such as `\"1.–3.\"`.")])
+        .params(&[opt("number", "number", "The ending number: `1` prints \"1.\". Give any other label as content: `#volta[1.–3.]`.")])
         .text("label"),
     C::new(&["attacca"], "Structure", Here,
-        "Go straight on to the next movement: prints *attacca* after the movement's last bar and keeps the next movement on the same page. Write it in any one part.",
+        "Go straight on to the next movement: prints *attacca* (or the text given as content, `#attacca[attacca subito]`) after the movement's last bar and keeps the next movement on the same page. Write it in any one part.",
         "c1 |. #attacca")
-        .params(&[opt("text", "string", "The text, if not `attacca` (or give it in brackets: `#attacca[attacca subito]`).")])
         .text("text"),
     C::new(&["break", "linebreak"], "Structure", Here, "Force a system break at the next barline.", "c1 | #break d1"),
     C::new(&["ottava"], "Structure", Here,
@@ -347,6 +344,10 @@ pub const COMMANDS: &[CommandDoc] = &[
         "Beat grouping for automatic beams in this voice, in units of the time signature's denominator.",
         "#time(8/8) #beamgroups(3+3+2) c8 d e f g a b c")
         .params(&[req("groups", "a+b+… | default", "For example `3+3+2` in 8/8; `default` restores the meter's grouping.")]),
+    C::new(&["voices"], "Voices and beams", Here,
+        "Independent lines sharing a staff, one bracketed block each, the blocks touching. It starts where it is written: the first voice carries on the music around it, the others last as long as their blocks. Where both voices have notes the first takes stems up, the second stems down. Music without `#voices` is one voice.",
+        "c4 d e f | #voices[ e4 f g a | b1 ][ c4 d e c | d1 ] | c1")
+        .music("one block per voice"),
     C::new(&["grace"], "Voices and beams", Here, "Grace notes before the next note (consecutive eighths are beamed).", "c4 #grace[d16 e] f4 g a")
         .params(&[named("slash", "bool", "Draw a slash through the first stem. Default `false`.")])
         .music("notes"),
@@ -436,15 +437,16 @@ pub const COMMANDS: &[CommandDoc] = &[
         ])
         .music("music"),
     C::new(&["staff"], "Blocks and header", Structure,
-        "One staff of a part with several (piano, harp, organ). Holds music, `#voice` and `#lyrics`.",
+        "One staff of a part with several (piano, harp, organ). Holds music and `#lyrics`.",
         "#part(<piano>)[ #staff[ c4 d e f ] #staff[ c,1 ] ]")
         .at("in a part")
         .music("music"),
-    C::new(&["voice"], "Blocks and header", Structure,
-        "One of several independent lines on a staff. The first takes stems up, the second stems down.",
-        "#part(<flute>)[ #voice[ e2 f ] #voice[ c2 d ] ]")
-        .at("in a part or staff")
-        .music("music"),
+    C::new(&["dynamics"], "Blocks and header", Structure,
+        "A line of spacers that runs beside the music from where it is written and carries dynamics, hairpins and other marks at beats where no note starts. Write it first to cover the whole staff. It never changes stems or rests.",
+        "#part(<violin>)[ #dynamics[ s2 s2-< | s1-f ] c1 | d1 ]")
+        .at("in music, a part or a staff")
+        .params(&[opt("place", "above | below | auto", "Where its marks go: above or below the staff, or `auto` (the default): where the staff's dynamics go.")])
+        .music("spacers"),
     C::new(&["lyrics"], "Blocks and header", Structure,
         "One verse of lyrics, set under the first voice. `syl-` continues a word, `_` skips a note, `|` is ignored; `#include \"verse.txt\"` reads the syllables from a file.",
         "#part(<soprano>)[ c4 d e #lyrics[ Glo- ri- a ] ]")
@@ -573,7 +575,7 @@ mod tests {
             assert!(errors.is_empty(), "example of #{} fails: {src}\n{errors:?}", c.name());
             let names: Vec<&str> = if c.category == "Dynamics" && c.name() == "p" { vec!["p"] } else { c.names.to_vec() };
             // Dynamics and hairpins are written bare.
-            let used = |n: &str| if c.category == "Dynamics" { c.example.split_whitespace().any(|w| w == n) } else { c.example.contains(&format!("#{n}")) };
+            let used = |n: &str| if c.category == "Dynamics" { c.example.contains(&format!("-{n}")) } else { c.example.contains(&format!("#{n}")) };
             assert!(names.iter().any(|n| used(n)), "example of #{} does not use it", c.name());
         }
     }
@@ -628,7 +630,7 @@ mod tests {
 
     #[test]
     fn signatures() {
-        assert_eq!(lookup("mark").unwrap().0.signature(), "#mark(label?, enclosure: box | circle | none)[label]");
+        assert_eq!(lookup("mark").unwrap().0.signature(), "#mark(enclosure: box | circle | none)[label]");
         assert_eq!(lookup("fermata").unwrap().0.signature(), "#fermata");
         assert_eq!(lookup("decresc").unwrap().1, "dim");
         assert_eq!(lookup("<").unwrap().0.signature(), "#cresc(id?)");

@@ -33,8 +33,9 @@ The quoted text is printed as it is: `c4^"*a*"` prints the stars. In quotes,
 voice of a staff with two or more voices, whose text goes below. System text
 goes above.
 
-A note can carry several texts, and articulations before them:
-`c4^"dolce"_"pizz."`, `c4>^"marc."`. Texts at the same note stack outwards
+A note can carry several texts, with articulations before them and attached
+dynamics before or after: `c4^"dolce"_"pizz."`, `c4>^"marc."`,
+`c4-p^"dolce"`. Texts at the same note stack outwards
 in the order they are written. A text that would run into an earlier one
 moves out a row, so long texts on nearby notes don't collide.
 
@@ -48,7 +49,7 @@ that shows the attached spelling.
 
 Where the text is written decides its kind:
 
-- In a part (`#part[ … ]`, `#staff[ … ]`, `#voice[ … ]`) it is **staff text**.
+- In a part (`#part[ … ]`, `#staff[ … ]`, `#voices[ … ][ … ]`) it is **staff text**.
 - In `#global[ … ]`, the timeline shared by every part, it is **system text**.
   Move through time there with spacers and attach the text to them
   (`s1*2_"attacca"` is at the start of the two bars):

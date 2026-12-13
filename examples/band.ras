@@ -18,7 +18,10 @@
   e8 e e e e e e e | c c c c c c c c | g g g g g g g g | d' d d d d4 d |
 ]
 #part(<drums>)[
-  #voice[ cr8 hh <hh sn> hh hh hh <hh sn> hh | hh hh <hh sn> hh hh hh <hh sn> hh |
-          hh hh <hh sn> hh hh hh <hh sn> hh | hh hh <hh sn> hh <sn tomh>16 sn tomh tomm ft ft ft ft | ]
-  #voice[ bd4 r8 bd bd4 r | bd4 r8 bd bd4 r | bd4 r8 bd bd4 r | bd4 r bd2 | ]
+  #voices[
+    cr8 hh <hh sn> hh hh hh <hh sn> hh | hh hh <hh sn> hh hh hh <hh sn> hh |
+    hh hh <hh sn> hh hh hh <hh sn> hh | hh hh <hh sn> hh <sn tomh>16 sn tomh tomm ft ft ft ft |
+  ][
+    bd4 r8 bd bd4 r | bd4 r8 bd bd4 r | bd4 r8 bd bd4 r | bd4 r bd2 |
+  ]
 ]

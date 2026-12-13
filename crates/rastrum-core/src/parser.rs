@@ -39,7 +39,7 @@ pub const HEADER_KEYS: &[&str] = &[
 /// `#staff[…]`, `#global[…]`, `#let`, `#include`, …. Header fields
 /// ([`HEADER_KEYS`]) are commands of the same kind: `#title[…]`.
 pub const STRUCTURE: &[&str] = &[
-    "part", "staff", "voice", "lyrics", "global", "movement", "tacet", "let", "include", "style", "score", "parts",
+    "part", "staff", "voice", "dynamics", "lyrics", "global", "movement", "tacet", "let", "include", "style", "score", "parts",
 ];
 
 /// The command spelling of an old bare statement, for the error message:
@@ -101,6 +101,11 @@ fn legacy_hint(word: &str, head: &str) -> String {
 pub use crate::commands::DYNAMICS;
 
 /// Parse a single self-contained source (includes are reported as errors).
+/// Music that is nothing but `#dynamics[ … ]` lines (and no notes of its own).
+fn only_lines(items: &[Item]) -> bool {
+    !items.is_empty() && items.iter().all(|i| matches!(i, Item::DynamicsLine { .. }))
+}
+
 pub fn parse(src: &str) -> (Document, Vec<Diagnostic>, Sources) {
     parse_project(src, &source::no_loader)
 }
@@ -599,7 +604,7 @@ impl<'l> Parser<'l> {
                 continue;
             }
             match word.as_str() {
-                w if HEADER_KEYS.contains(&w) || (STRUCTURE.contains(&w) && !matches!(w, "staff" | "voice" | "lyrics")) => {
+                w if HEADER_KEYS.contains(&w) || (STRUCTURE.contains(&w) && !matches!(w, "staff" | "voice" | "dynamics" | "lyrics")) => {
                     let w = w.to_string();
                     if matches!(w.as_str(), "score" | "parts") && !self.at_output_block(&w) {
                         self.pos = start;
@@ -693,7 +698,7 @@ impl<'l> Parser<'l> {
                     self.style_block(doc, "", End::Char(c));
                 }
             }
-            "staff" | "voice" | "lyrics" => {
+            "staff" | "voice" | "dynamics" | "lyrics" => {
                 self.skip_call_syntax();
                 self.error(start, format!("`#{word}[ … ]` goes inside a part: `#part(<piano>)[ #{word}[ … ] ]`"));
             }
@@ -1096,7 +1101,9 @@ impl<'l> Parser<'l> {
         self.cur_part = outer_part;
         let mut staves = body.staves;
         let mut implicit = body.implicit;
-        if !body.implicit_voice.is_empty() {
+        if only_lines(&body.implicit_voice) && implicit.voices.is_empty() && !staves.is_empty() {
+            self.error(start, "this part has staves: put each `#dynamics[ … ]` inside the `#staff[ … ]` it belongs to");
+        } else if !body.implicit_voice.is_empty() {
             implicit.voices.insert(0, body.implicit_voice);
         }
         if !implicit.voices.is_empty() {
@@ -1304,8 +1311,7 @@ impl<'l> Parser<'l> {
                     body.staves.push(st);
                 }
                 Some("voice") => {
-                    if let Some(c) = self.open_body(s, "voice") {
-                        let v = self.music_seq(End::Char(c));
+                    if let Some(v) = self.old_voice(s) {
                         body.implicit.voices.push(v);
                     }
                 }
@@ -1395,8 +1401,8 @@ impl<'l> Parser<'l> {
             }
             match self.block_word() {
                 Some("voice") => {
-                    if let Some(c) = self.open_body(s, "voice") {
-                        st.voices.push(self.music_seq(End::Char(c)));
+                    if let Some(v) = self.old_voice(s) {
+                        st.voices.push(v);
                     }
                 }
                 Some("lyrics") => {
@@ -1409,6 +1415,92 @@ impl<'l> Parser<'l> {
                 }
                 None => implicit.extend(self.music_seq_until_block(end)),
             }
+        }
+    }
+
+    /// After the old `#voice`: report it, and read its music.
+    fn old_voice(&mut self, start: usize) -> Option<Vec<Item>> {
+        let c = self.open_body(start, "voice")?;
+        self.error(start, "write the voices of a staff together: `#voices[ e2 f ][ c2 d ]`");
+        Some(self.music_seq(End::Char(c)))
+    }
+
+    /// After `#voices`: `[ … ][ … ]`, each block one voice, the blocks
+    /// touching as in Typst.
+    fn voices(&mut self, start: usize) -> Option<Item> {
+        if self.peek() == Some('(') {
+            let args = self.struct_args();
+            for a in &args {
+                self.arg_error(a, "`#voices` has no options yet");
+            }
+        }
+        let mut voices = vec![];
+        while self.peek() == Some('[') {
+            self.bump();
+            voices.push(self.music_seq(End::Char(']')));
+        }
+        if voices.is_empty() {
+            self.error(start, "expected the voices in brackets, one block each: `#voices[ e2 f ][ c2 d ]`");
+            return None;
+        }
+        Some(Item::Voices { voices, span: self.sp(start) })
+    }
+
+    /// After `#dynamics`: `(place: above)[ … ]`, a line of spacers that
+    /// carries dynamics, hairpins and other marks at beats where the staff's
+    /// notes have no onset: `#dynamics[ s2 s2-< | s1-f ]`. It runs beside the
+    /// music from where it is written (inside a part or staff: from the
+    /// start), as a voice of spacers, so it never changes stems or rests.
+    fn dynamics_line(&mut self, start: usize) -> Option<Item> {
+        let args = if self.peek() == Some('(') { self.struct_args() } else { vec![] };
+        let mut place = None;
+        for a in &args {
+            match (a.name.as_deref(), a.text.trim()) {
+                (Some("place"), "above") => place = Some(true),
+                (Some("place"), "below") => place = Some(false),
+                (Some("place"), "auto") => place = None,
+                (Some("place"), v) => {
+                    let v = v.to_string();
+                    self.arg_error(a, format!("`place` is `above`, `below` or `auto`, not `{v}`"));
+                }
+                (None, v) => {
+                    let v = v.to_string();
+                    self.arg_error(a, format!("name the option: `#dynamics(place: {v})[ … ]`"));
+                }
+                (Some(k), _) => {
+                    let k = k.to_string();
+                    self.arg_error(a, format!("`#dynamics` has no option `{k}` (valid: place)"));
+                }
+            }
+        }
+        let c = self.open_body(start, "dynamics")?;
+        let items = self.music_seq(End::Char(c));
+        let whole = self.sp(start);
+        self.check_dynamics_line(&items, whole);
+        Some(Item::DynamicsLine { place, items, span: whole })
+    }
+
+    fn check_dynamics_line(&mut self, items: &[Item], whole: Span) {
+        for it in items {
+            let span = match it {
+                Item::Note { span, .. } | Item::Chord { span, .. } | Item::Rest { span, .. } | Item::MeasureRest { span, .. } => *span,
+                Item::Tuplet { items, .. } => {
+                    self.check_dynamics_line(items, whole);
+                    continue;
+                }
+                Item::Grace { .. } | Item::Cue { .. } => whole,
+                Item::DynamicsLine { span, .. } => {
+                    self.diags.push(Diagnostic::error(&self.sources, *span, "dynamics lines do not nest"));
+                    continue;
+                }
+                Item::Voices { span, .. } => *span,
+                _ => continue,
+            };
+            self.diags.push(Diagnostic::error(
+                &self.sources,
+                span,
+                "a dynamics line holds spacers, not notes or rests: `#dynamics[ s2 s2-< | s1-f ]`",
+            ));
         }
     }
 
@@ -1559,6 +1651,8 @@ impl<'l> Parser<'l> {
             return;
         }
         match c {
+            '^' | '_' | '-' if self.at_text_prefix() => self.placed_text(items),
+            '-' => self.attached_mark(items, start),
             '|' | ':' => {
                 if let Some(kind) = self.barline() {
                     items.push(Item::Bar { kind, span: self.sp(start) });
@@ -1616,7 +1710,6 @@ impl<'l> Parser<'l> {
                 self.bump();
                 items.push(Item::Tie);
             }
-            '^' | '_' | '-' if self.at_text_prefix() => self.placed_text(items),
             '"' => {
                 let s = self.string().unwrap_or_default();
                 items.push(Item::ChordSymbol(s));
@@ -1737,9 +1830,65 @@ impl<'l> Parser<'l> {
         }
     }
 
-    /// Dynamics and hairpins written without `#`: `p`, `mf`, `fp<`, `<`, `>`,
-    /// `!`, `!f`, each a token of its own (`<@a` names a hairpin). A lone `f`
-    /// is the note F; forte alone is `#f`.
+    /// A dynamic or hairpin attached to its note with `-`: `c4-p`, `c4-f`,
+    /// `c4-mf<`, `c4-<`, `c4->`, `c4-!`, `c4-!pp`, named with `@`: `c4-<@a`.
+    /// Several may follow each other: `c4-f-<`.
+    fn attached_mark(&mut self, items: &mut Vec<Item>, start: usize) {
+        fn ends(s: &str) -> bool {
+            s.is_empty() || s.starts_with(|c: char| c.is_whitespace() || "()[]|@#-~".contains(c)) || s.starts_with("//")
+        }
+        self.bump(); // '-'
+        let r = self.rest();
+        let word = r.find(|c: char| !c.is_ascii_alphabetic()).unwrap_or(r.len());
+        let (end_hairpin, dynamic, hairpin, len) = match r.chars().next() {
+            Some('!') => {
+                let w = r[1..].find(|c: char| !c.is_ascii_alphabetic()).unwrap_or(r.len() - 1);
+                let d = &r[1..1 + w];
+                if w == 0 {
+                    (true, None, None, 1)
+                } else if DYNAMICS.contains(&d) {
+                    (true, Some(d.to_string()), None, 1 + w)
+                } else {
+                    (false, None, None, 0)
+                }
+            }
+            Some(c @ ('<' | '>')) => (false, None, Some(c == '<'), 1),
+            Some(_) if word > 0 && DYNAMICS.contains(&&r[..word]) => {
+                let d = r[..word].to_string();
+                match r[word..].chars().next() {
+                    Some(c @ ('<' | '>')) => (false, Some(d), Some(c == '<'), word + 1),
+                    _ => (false, Some(d), None, word),
+                }
+            }
+            _ => (false, None, None, 0),
+        };
+        if len == 0 {
+            let tok: String = r.chars().take_while(|c| !c.is_whitespace()).collect();
+            self.pos += tok.len();
+            self.error(start, format!("after `-` comes a dynamic or a hairpin, e.g. `c4-p`, `c4-mf<`, `c4-!`; got `-{tok}`"));
+            return;
+        }
+        self.pos += len;
+        let id = self.span_id();
+        // Text may follow on the same note: `c4-f^"dolce"`.
+        if !ends(self.rest()) && !self.at_text_prefix() {
+            let tok: String = self.rest().chars().take_while(|c| !c.is_whitespace()).collect();
+            self.error(start, format!("unexpected `{tok}` after `{}`", &self.src[start..self.pos]));
+        }
+        if end_hairpin {
+            items.push(self.cmd(Command::HairpinEnd(id.clone()), start));
+        }
+        if let Some(d) = dynamic {
+            items.push(self.cmd(Command::Dynamic(d), start));
+        }
+        if let Some(cresc) = hairpin {
+            items.push(self.cmd(if cresc { Command::HairpinCresc(id) } else { Command::HairpinDim(id) }, start));
+        }
+        self.cmd_end = self.pos;
+    }
+
+    /// Dynamics and hairpins written as words of their own (`p`, `fp<`, `<`,
+    /// `!`): an error that shows the attached spelling, `c4-p`.
     fn bare_dynamic(&mut self, items: &mut Vec<Item>, start: usize) -> bool {
         fn ends(s: &str) -> bool {
             s.is_empty() || s.starts_with(|c: char| c.is_whitespace() || "()[]|@#".contains(c)) || s.starts_with("//")
@@ -1777,13 +1926,10 @@ impl<'l> Parser<'l> {
             }
             _ => return false,
         };
-        let touches = self.attached_to_previous(start);
         self.pos += len;
         let id = self.span_id();
-        if touches {
-            let tok = self.src[start..self.pos].to_string();
-            self.error(start, format!("put a space before `{tok}`: dynamics and hairpins are separate from the note"));
-        }
+        let tok = self.src[start..self.pos].to_string();
+        self.error(start, format!("attach a dynamic or hairpin to its note with `-`: `c4-{tok}`"));
         if end_hairpin {
             items.push(self.cmd(Command::HairpinEnd(id.clone()), start));
         }
@@ -1909,7 +2055,17 @@ impl<'l> Parser<'l> {
                     break;
                 }
             }
-            let word = self.src[self.pos..end].to_string();
+            let mut word = self.src[self.pos..end].to_string();
+            // `hh-p`: the drum, then a dynamic attached with `-`.
+            while instruments::lookup_drum(&word, lines).is_none() {
+                match word.rfind('-') {
+                    Some(i) => {
+                        word.truncate(i);
+                        end = self.pos + i;
+                    }
+                    None => break,
+                }
+            }
             if instruments::lookup_drum(&word, lines).is_some() {
                 self.pos = end;
                 return Some(PitchSpec {
@@ -2173,10 +2329,24 @@ impl<'l> Parser<'l> {
         if !top_level && self.dynamic_hairpin(&name, start, items) {
             return;
         }
+        if name == "voices" && !top_level {
+            if let Some(v) = self.voices(start) {
+                items.push(v);
+            }
+            return;
+        }
+        if name == "dynamics" && !top_level {
+            // Inline: a dynamics line from this point in the music.
+            if let Some(line) = self.dynamics_line(start) {
+                items.push(line);
+            }
+            return;
+        }
         if STRUCTURE.contains(&name.as_str()) || HEADER_KEYS.contains(&name.as_str()) {
             self.skip_call_syntax();
             let place = match name.as_str() {
-                "staff" | "voice" | "lyrics" => "directly inside a `#part[ … ]` (a voice or lyrics may also go in a `#staff[ … ]`)",
+                "voice" => "nowhere now: write the voices together, `#voices[ e2 f ][ c2 d ]`",
+                "staff" | "lyrics" => "directly inside a `#part[ … ]` (lyrics may also go in a `#staff[ … ]`)",
                 _ => "at the top level of a file or movement, not in music",
             };
             self.error(start, format!("`#{name}` goes {place}"));
@@ -2242,7 +2412,7 @@ impl<'l> Parser<'l> {
         if DYNAMICS.contains(&name) && self.peek() == Some('!') {
             // `#f!` would put the dynamic before the hairpin's end: they coincide, so `#!f`.
             self.bump();
-            self.error(start, format!("write `!{name}` to end a hairpin on a dynamic: the hairpin ends where the dynamic is, so the `!` comes first"));
+            self.error(start, format!("write `-!{name}` to end a hairpin on a dynamic: the hairpin ends where the dynamic is, so the `!` comes first"));
             let id = self.span_id();
             items.push(self.cmd(Command::HairpinEnd(id), start));
             items.push(self.cmd(Command::Dynamic(name.to_string()), start));
@@ -2303,6 +2473,10 @@ impl<'l> Parser<'l> {
             call.span_id = self.span_id();
         }
         if entry.takes_args() && self.peek() == Some('(') {
+            self.bump();
+            self.arg_list(&mut call.args);
+        } else if entry.body == commands::Body::Text && self.rest().starts_with("(\"") {
+            // `#attacca("subito")`: text in parentheses, where only options go.
             self.bump();
             self.arg_list(&mut call.args);
         }
@@ -2583,6 +2757,21 @@ impl<'l> Parser<'l> {
     }
 
     /// Text from the content block, or else from the first positional argument.
+    /// The text of a command whose text is content: `#mark[B]`. Parentheses
+    /// hold only options, so text there (`#mark("B")`, `label: "B"`) is an
+    /// error that shows the bracket form; the text is still used.
+    fn content_text(&mut self, call: &Call, written: &str, param: &str) -> Option<String> {
+        let arg = call.get(0, param).cloned();
+        if let Some(a) = &arg {
+            let t = a.text.trim_matches('"').to_string();
+            self.arg_error(a, format!("parentheses hold only options: write the text as content, `#{written}[{t}]`"));
+        }
+        match &call.body {
+            Some(Content::Text(t)) => Some(t.clone()),
+            _ => arg.map(|a| a.text),
+        }
+    }
+
     fn text_of(call: &Call, param: &str) -> Option<String> {
         match &call.body {
             Some(Content::Text(t)) => Some(t.clone()),
@@ -2735,6 +2924,10 @@ impl<'l> Parser<'l> {
                 let mut tp = TempoSpec { text: None, beat: None, bpm: None, paren: false };
                 for a in call.args.clone() {
                     match a.name.as_deref() {
+                        None if a.quoted => {
+                            self.arg_error(&a, format!("parentheses hold only options: write the text as content, `#{written}[{}]`", a.text));
+                            tp.text = Some(a.text);
+                        }
                         None | Some("metronome") => match self.sub(&a, |p| p.metronome()) {
                             Some((beat, bpm)) => {
                                 tp.beat = Some(beat);
@@ -2742,7 +2935,11 @@ impl<'l> Parser<'l> {
                             }
                             None => self.arg_error(&a, "expected a metronome mark like `4=120`, `4.=60` or `2=80-88`"),
                         },
-                        Some("text") => tp.text = Some(a.text),
+                        Some("text") => {
+                            let t = a.text.trim_matches('"').to_string();
+                            self.arg_error(&a, format!("parentheses hold only options: write the text as content, `#{written}[{t}]`"));
+                            tp.text = Some(a.text);
+                        }
                         Some("beat") => match self.sub(&a, |p| p.duration()) {
                             Some(d) => tp.beat = Some(d),
                             None => self.arg_error(&a, "expected a note value like `4` or `4.`"),
@@ -2816,13 +3013,19 @@ impl<'l> Parser<'l> {
                     }
                     None => None,
                 };
-                Command::Rehearsal { label: Self::text_of(&call, "label").filter(|t| !t.is_empty()), enclosure }
+                let label = self.content_text(&call, written, "label").filter(|t| !t.is_empty());
+                Command::Rehearsal { label, enclosure }
             }
             "volta" => {
                 let label = match (&call.body, call.get(0, "number")) {
                     (Some(Content::Text(t)), _) => t.clone(),
                     (_, Some(a)) if !a.quoted && a.text.chars().all(|c| c.is_ascii_digit()) => format!("{}.", a.text),
-                    (_, Some(a)) => a.text.clone(),
+                    (_, Some(a)) => {
+                            let a = a.clone();
+                            let t = a.text.trim_matches('"').to_string();
+                            self.arg_error(&a, format!("the ending number is a whole number, `#{written}(2)`; write a label as content, `#{written}[{t}]`"));
+                            a.text
+                        }
                     _ => {
                         self.error(start, "expected an ending number or label: `#volta(1)` or `#volta[1.–3.]`");
                         return None;
@@ -3025,7 +3228,7 @@ impl<'l> Parser<'l> {
                 return Some(Item::Cue { cue, items, span: self.sp(start) });
             }
             "nobeam" => Command::NoBeam,
-            "attacca" => Command::Attacca(Self::text_of(&call, "text").filter(|t| !t.is_empty())),
+            "attacca" => Command::Attacca(self.content_text(&call, written, "text").filter(|t| !t.is_empty())),
             "segno" => Command::Segno,
             "coda" => Command::Coda,
             "ped" => Command::Pedal,
@@ -3257,8 +3460,8 @@ mod tests {
         let m = markups(&items);
         assert_eq!(m.len(), 3);
         assert_eq!((m[0].text.as_str(), m[0].placement), ("dolce", Placement::Above));
-        let two = markups(&notes(r#"#part(<violin>)[ <c e>4^"a"_"b" r4-"c" c8[ d]^"d" ]"#));
-        assert_eq!(two.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(), ["a", "b", "c", "d"]);
+        let two = markups(&notes(r#"#part(<violin>)[ <c e>4^"a"_"b" r4-"c" c8[ d]^"d" e4-f^"e" f^"f"-p g_#markup[g]-< a-! ]"#));
+        assert_eq!(two.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(), ["a", "b", "c", "d", "e", "f", "g"]);
         assert_eq!((m[1].text.as_str(), m[1].placement), ("pizz.", Placement::Below));
         assert_eq!((m[2].text.as_str(), m[2].placement), ("*sub.* p", Placement::Auto));
         // `d_` (before its text) and `f^` are still tenuto and marcato.
@@ -3374,7 +3577,7 @@ mod tests {
             #title[Suite \[No. 2\]]
             #part(<violin1>, name: "Violin I", short: "Vln. I")[ c8[ d] e[ f] | #staff[ g1 ] ]
             #part(<viola>, "Viola", "Vla.")[ c1 ]
-            #part(<cello>)[ #voice[ c8[ d e f] g2 ] #voice[ c1 ] ]
+            #part(<cello>)[ #voices[ c8[ d e f] g2 ][ c1 ] ]
         "#;
         let (doc, diags, _) = parse(src);
         assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
@@ -3385,7 +3588,7 @@ mod tests {
         assert_eq!(doc.parts[0].staves.len(), 2);
         assert_eq!(doc.parts[1].short_name.as_deref(), Some("Vla."));
         assert_eq!(doc.parts[2].staves.len(), 1);
-        assert_eq!(doc.parts[2].staves[0].voices.len(), 2);
+        assert!(matches!(&doc.parts[2].staves[0].voices[0][0], Item::Voices { voices, .. } if voices.len() == 2));
     }
 
     #[test]
@@ -3494,15 +3697,15 @@ mod tests {
         let (_, diags, _) = parse("#part(<flute>)[ c4 #p#< d ]");
         let errs: Vec<&str> = diags.iter().filter(|d| d.is_error()).map(|d| d.message.as_str()).collect();
         assert_eq!(errs, ["put a space between two commands: write `#p #<`"]);
-        let (_, diags, _) = parse("#part(<flute>)[ c4 p#< d ]");
+        let (_, diags, _) = parse("#part(<flute>)[ c4-p#< d ]");
         let errs: Vec<&str> = diags.iter().filter(|d| d.is_error()).map(|d| d.message.as_str()).collect();
-        assert_eq!(errs, ["put a space between two commands: write `p #<`"]);
+        assert_eq!(errs, ["put a space between two commands: write `c4-p #<`"]);
     }
 
     #[test]
     fn spaced_commands_parse() {
         // Brackets need no space.
-        let items = notes("#part(<flute>)[ f#4 p < g f#!> ! [a8 p( b)] #tuplet(3)[mark c8 d e] ]");
+        let items = notes("#part(<flute>)[ f#4-p-< g f#!>-! [a8-p( b)] #tuplet(3)[mark c8 d e] ]");
         let n = items.iter().filter(|i| matches!(i, Item::Note { .. })).count();
         assert_eq!(n, 5);
         assert!(matches!(items.last(), Some(Item::Tuplet { items, .. }) if items.len() == 4));
@@ -3531,24 +3734,98 @@ mod tests {
     }
 
     #[test]
+    fn text_is_content_not_an_option() {
+        // Parentheses hold only options; text goes in brackets.
+        for (src, want) in [
+            ("#part(<violin>)[ #mark(\"B\") c1 ]", "`#mark[B]`"),
+            ("#part(<violin>)[ #mark(label: \"B\") c1 ]", "`#mark[B]`"),
+            ("#part(<violin>)[ #tempo(text: \"Allegro\") c1 ]", "`#tempo[Allegro]`"),
+            ("#part(<violin>)[ #tempo(\"Allegro\") c1 ]", "`#tempo[Allegro]`"),
+            ("#part(<violin>)[ c1 |. #attacca(\"subito\") ]", "`#attacca[subito]`"),
+            ("#part(<violin>)[ #volta(\"1.–3.\") c1 ]", "`#volta[1.–3.]`"),
+        ] {
+            let (_, diags, _) = parse(src);
+            assert!(diags.iter().any(|d| d.is_error() && d.message.contains(want)), "{src}: {diags:?}");
+        }
+        for src in ["#part(<violin>)[ #mark(enclosure: circle)[B] #tempo(4=60)[Largo] #volta(2) c1 |. #attacca[subito] ]"] {
+            let (_, diags, _) = parse(src);
+            assert!(diags.iter().all(|d| !d.is_error()), "{src}: {diags:?}");
+        }
+    }
+
+    #[test]
+    fn voices_blocks() {
+        // One block per voice, touching; music without `#voices` is one voice.
+        let (doc, diags, _) = parse("#part(<violin>)[ c4 d e f | #voices[ e4 f g a ][ c4 d e c ] | c1 ]");
+        assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
+        let v = &doc.parts[0].staves[0].voices;
+        assert_eq!(v.len(), 1);
+        assert!(v[0].iter().any(|i| matches!(i, Item::Voices { voices, .. } if voices.len() == 2)));
+        let (doc, diags, _) = parse("#part(<piano>)[ #staff[\n  #voices[\n    e2 f\n  ][\n    c2 d\n  ][ g,1 ]\n] ]");
+        assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
+        assert!(matches!(&doc.parts[0].staves[0].voices[0][0], Item::Voices { voices, .. } if voices.len() == 3));
+        for (src, want) in [
+            ("#part(<violin>)[ #voice[ e1 ] #voice[ c1 ] ]", "`#voices[ e2 f ][ c2 d ]`"),
+            ("#part(<violin>)[ #voices c1 ]", "expected the voices in brackets"),
+        ] {
+            let (_, diags, _) = parse(src);
+            assert!(diags.iter().any(|d| d.is_error() && d.message.contains(want)), "{src}: {diags:?}");
+        }
+    }
+
+    #[test]
+    fn dynamics_line() {
+        // Marks where the notes have no onset: spacers that run beside the music.
+        let line = |i: &Item| matches!(i, Item::DynamicsLine { .. });
+        // Inline, from where it is written.
+        let (doc, diags, _) = parse("#part(<violin>)[ c1 #dynamics(place: above)[ s2 s2-< | s1-f ] | d1 ]");
+        assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
+        let v = &doc.parts[0].staves[0].voices;
+        assert_eq!(v.len(), 1);
+        assert!(matches!(&v[0][1], Item::DynamicsLine { place: Some(true), items, .. } if matches!(items[0], Item::Skip { .. })));
+        // Written first: from the start of the staff.
+        let (doc, diags, _) = parse("#part(<piano>)[ #staff[ #dynamics[ s2 s-p ] c1 ] #staff[ c,1 ] ]");
+        assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
+        let v = &doc.parts[0].staves[0].voices;
+        assert_eq!(v.len(), 1);
+        assert!(line(&v[0][0]) && matches!(v[0][1], Item::Note { .. }));
+        for (src, want) in [
+            ("#part(<violin>)[ c1 #dynamics[ s2 c2-< ] ]", "holds spacers, not notes"),
+            ("#part(<piano>)[ #staff[ c1 ] #dynamics[ s1-p ] ]", "inside the `#staff[ … ]`"),
+            ("#part(<violin>)[ c1 #dynamics(place: left)[ s1-p ] ]", "`above`, `below` or `auto`"),
+            ("#part(<violin>)[ c1 #dynamics(above)[ s1-p ] ]", "`#dynamics(place: above)"),
+            ("#part(<violin>)[ #dynamics[ s1 #dynamics[ s1-p ] ] c1 ]", "do not nest"),
+        ] {
+            let (_, diags, _) = parse(src);
+            assert!(diags.iter().any(|d| d.is_error() && d.message.contains(want)), "{src}: {diags:?}");
+        }
+    }
+
+    #[test]
     fn dynamic_hairpin_shorthands() {
         let cmds = |src: &str| -> Vec<String> {
             notes(src).iter().filter_map(|i| if let Item::Cmd { cmd, .. } = i { Some(format!("{cmd:?}")) } else { None }).collect()
         };
-        assert_eq!(cmds("#part(<violin>)[ c4 p< d e f !f ]"), ["Dynamic(\"p\")", "HairpinCresc(None)", "HairpinEnd(None)", "Dynamic(\"f\")"]);
-        assert_eq!(cmds("#part(<violin>)[ c4 mf>@a d !pp@a ]"), ["Dynamic(\"mf\")", "HairpinDim(Some(\"a\"))", "HairpinEnd(Some(\"a\"))", "Dynamic(\"pp\")"]);
-        // `#f!` points to `!f`.
-        let (_, diags, _) = parse("#part(<violin>)[ c4 < d #f! ]");
-        assert!(diags.iter().any(|d| d.is_error() && d.message.contains("write `!f`")), "{diags:?}");
+        assert_eq!(cmds("#part(<violin>)[ c4-p< d e f-!f ]"), ["Dynamic(\"p\")", "HairpinCresc(None)", "HairpinEnd(None)", "Dynamic(\"f\")"]);
+        assert_eq!(cmds("#part(<violin>)[ c4-mf>@a d-!pp@a ]"), ["Dynamic(\"mf\")", "HairpinDim(Some(\"a\"))", "HairpinEnd(Some(\"a\"))", "Dynamic(\"pp\")"]);
+        // `#f!` points to `-!f`.
+        let (_, diags, _) = parse("#part(<violin>)[ c4-< d #f! ]");
+        assert!(diags.iter().any(|d| d.is_error() && d.message.contains("write `-!f`")), "{diags:?}");
         // No hairpin-first form: `#<f` is a hairpin glued to the note f.
-        let (_, diags, _) = parse("#part(<violin>)[ c4 < d #<f ]");
+        let (_, diags, _) = parse("#part(<violin>)[ c4-< d #<f ]");
         assert!(diags.iter().any(|d| d.is_error() && d.message.contains("write `#< f`")), "{diags:?}");
-        // Bare and `#` spellings are the same; a lone `f` is the note F.
-        assert_eq!(cmds("#part(<violin>)[ a4 fp< b c d | e2 ! ]"), ["Dynamic(\"fp\")", "HairpinCresc(None)", "HairpinEnd(None)"]);
-        assert_eq!(cmds("#part(<violin>)[ a4 p #< b #f #! ]"), ["Dynamic(\"p\")", "HairpinCresc(None)", "Dynamic(\"f\")", "HairpinEnd(None)"]);
+        // Attached and `#` spellings are the same; a lone `f` is always the note F.
+        assert_eq!(cmds("#part(<violin>)[ a4-fp< b c d | e2-! ]"), ["Dynamic(\"fp\")", "HairpinCresc(None)", "HairpinEnd(None)"]);
+        assert_eq!(cmds("#part(<violin>)[ a4-p #< b-f #! ]"), ["Dynamic(\"p\")", "HairpinCresc(None)", "Dynamic(\"f\")", "HairpinEnd(None)"]);
         assert_eq!(notes("#part(<violin>)[ a4 f g ]").len(), 3);
-        let (_, diags, _) = parse("#part(<violin>)[ c4p d ]");
-        assert!(diags.iter().any(|d| d.is_error() && d.message.contains("put a space before `p`")), "{diags:?}");
+        assert_eq!(cmds("#part(<violin>)[ c4-f-< d e f-ff ]"), ["Dynamic(\"f\")", "HairpinCresc(None)", "Dynamic(\"ff\")"]);
+        let (doc, diags, _) = parse("#part(<drums>)[ hh4-p bd-< sn ]");
+        assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
+        assert_eq!(doc.parts[0].staves[0].voices[0].len(), 5);
+        for (src, want) in [("#part(<violin>)[ c4 p d ]", "`c4-p`"), ("#part(<violin>)[ c4 ! ]", "`c4-!`"), ("#part(<violin>)[ c4-x ]", "after `-` comes a dynamic")] {
+            let (_, diags, _) = parse(src);
+            assert!(diags.iter().any(|d| d.is_error() && d.message.contains(want)), "{src}: {diags:?}");
+        }
         // Commands without arguments or content drop `#`, like symbols in Typst math.
         assert_eq!(cmds("#part(<violin>)[ c4 fermata d mark e #mark[B] f segno ]").len(), 4);
         assert_eq!(notes("#part(<violin>)[ c4 fermata bb ]").iter().filter(|i| matches!(i, Item::Note { .. })).count(), 2);

@@ -2514,11 +2514,15 @@ impl<'a> Engraver<'a> {
         let note_bot = c.max_y.max(half);
 
         // Dynamics line: below the staff (above for vocal staves).
-        let dyn_below = !(vocal && dy.vocal_above);
-        let dyn_y = if dyn_below { (half + dy.staff_distance).max(note_bot + dy.note_clearance) } else { (-half - 2.0).min(note_top - 1.2) };
+        // A `#dynamics(place: …)` line chooses its own side.
+        let staff_below = !(vocal && dy.vocal_above);
+        let below_y = (half + dy.staff_distance).max(note_bot + dy.note_clearance);
+        let above_y = (-half - 2.0).min(note_top - 1.2);
         let dsc = dy.scale;
         let mut has_dyn_below = false;
         for (vi, v) in st.voices.iter().enumerate() {
+            let dyn_below = v.dyn_place.map_or(staff_below, |above| !above);
+            let dyn_y = if dyn_below { below_y } else { above_y };
             // Right edge of the previous dynamic: dense dynamics never touch.
             let mut dyn_right = f64::NEG_INFINITY;
             for (ei, e) in v.events.iter().enumerate() {
@@ -2605,7 +2609,7 @@ impl<'a> Engraver<'a> {
         }
 
         // Pedal marks below dynamics.
-        let ped_y = if has_dyn_below { dyn_y + 2.6 } else { (half + 3.0).max(note_bot + 2.0) };
+        let ped_y = if has_dyn_below { below_y + 2.6 } else { (half + 3.0).max(note_bot + 2.0) };
         for (vi, v) in st.voices.iter().enumerate() {
             for (ei, e) in v.events.iter().enumerate() {
                 if !in_sys(e.measure) {
@@ -3413,7 +3417,7 @@ mod tests {
 
     #[test]
     fn lower_voice_text_goes_below() {
-        let t = texts(r#"#part(<violin>)[ #voice[ c''4-"up" d e f ] #voice[ c'4-"down" d e f ] ]"#, &Options::default());
+        let t = texts(r#"#part(<violin>)[ #voices[ c''4-"up" d e f ][ c'4-"down" d e f ] ]"#, &Options::default());
         let up = t.iter().find(|i| i.text == "up").unwrap();
         let down = t.iter().find(|i| i.text == "down").unwrap();
         assert!(up.y < 0.0 && down.y > 0.0);
