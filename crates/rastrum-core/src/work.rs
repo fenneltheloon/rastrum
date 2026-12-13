@@ -44,6 +44,13 @@ pub fn roster(doc: &Document) -> Vec<PartDef> {
         if p.short_name.is_none() {
             p.short_name = parts().find_map(|x| x.short_name.clone());
         }
+        // The starting instrument, from the first movement that names one.
+        if p.instrument_span.is_none() {
+            if let Some(x) = parts().find(|x| x.instrument_span.is_some()) {
+                p.instrument = x.instrument.clone();
+                p.instrument_span = x.instrument_span;
+            }
+        }
     }
     r
 }
@@ -126,6 +133,12 @@ fn movement_doc(work: &Document, mi: usize, roster: &[PartDef], sources: &Source
     let mut parts = m.doc.parts.clone();
     parts.sort_by_key(|p| order(&p.handle));
     for p in parts.iter_mut() {
+        if p.instrument_span.is_none() {
+            if let Some(r) = roster.iter().find(|r| r.handle == p.handle) {
+                p.instrument = r.instrument.clone();
+                p.instrument_span = r.instrument_span;
+            }
+        }
         if p.name.is_none() && p.short_name.is_none() {
             if let Some(r) = roster.iter().find(|r| r.handle == p.handle) {
                 p.name = r.name.clone();
@@ -200,12 +213,16 @@ fn build_all(doc: &Document, sources: &Sources, opts: &Options, diags: &mut Vec<
     let roster = roster(doc);
     let labels: Vec<String> = roster.iter().map(|p| p.handle.clone()).collect();
     crate::check_outputs(doc, sources, diags);
+    let groups: Vec<String> = crate::part_score_groups(doc).into_iter().map(|g| g.0.to_string()).collect();
     if let Some(h) = &opts.part {
-        if !labels.contains(h) {
-            diags.push(Diagnostic::error(sources, ast::Span::default(), format!("no part is labelled `@{h}`; the parts are: {}", labels.join(", "))));
+        if !labels.contains(h) && !groups.contains(h) {
+            let all: Vec<String> = labels.iter().chain(&groups).cloned().collect();
+            diags.push(Diagnostic::error(sources, ast::Span::default(), format!("no part is labelled `@{h}`; the parts are: {}", all.join(", "))));
             return None;
         }
     }
+    // The players in the part score being engraved.
+    let players: Option<Vec<String>> = opts.part.as_ref().map(|h| crate::part_score_players(doc, h));
     let indices = select(doc, opts, diags, sources)?;
     let full = opts.part.is_none();
     let mut out = vec![];
@@ -218,12 +235,12 @@ fn build_all(doc: &Document, sources: &Sources, opts: &Options, diags: &mut Vec<
         if cue_errors(&d, &roster, mi + 1, doc.movements[mi].title.as_deref(), sources, diags) {
             continue;
         }
-        let plays = opts.part.as_ref().map_or(true, |h| d.parts.iter().any(|p| &p.handle == h));
+        let plays = players.as_ref().map_or(true, |pl| d.parts.iter().any(|p| pl.contains(&p.handle)));
         let attacca_text = attacca(&d);
         if !plays {
             // Tacet: only the style matters, for the tacet line.
             let mut dd = d.clone();
-            dd.parts = roster.iter().filter(|p| Some(&p.handle) == opts.part.as_ref()).cloned().collect();
+            dd.parts = roster.iter().filter(|p| players.as_ref().is_some_and(|pl| pl.contains(&p.handle))).cloned().collect();
             let (dd, oo) = crate::for_output(&dd, sources, opts, diags)?;
             let style = crate::resolve_style(&dd, sources, &oo, &mut vec![]);
             out.push(Built { index: mi, opts: oo, style, score: None, attacca: None, tacet_list: None });
@@ -424,6 +441,53 @@ mod tests {
         // Part scores start a movement on a new system.
         let opts = Options { part: Some("violin1".into()), ..Default::default() };
         assert_eq!(engrave(WORK, &opts).unwrap().movements[2].start, "system");
+    }
+
+    const REEDS: &str = r#"#title[Suite]
+#parts(reeds, of: (@reed1, @flute), name: "Reeds")
+#movement(title: "Prelude")[
+  #part(flute)[ c''1 | d1 |. ]
+  #part(reed1, name: "Reed 1", instrument: clarinet)[ c'1 | R | #set instrument(alto-sax) c1 |. ]
+  #part(oboe)[ c''1 | d1 | e1 |. ]
+]
+#movement(title: "Air")[
+  #part(reed1)[ e'1 | d1 |. ]
+  #part(oboe)[ c''1 |. ]
+]
+#movement(title: "Gigue")[
+  #part(reed1, instrument: clarinet-a)[ e'1 | d1 |. ]
+]"#;
+
+    #[test]
+    fn starting_instrument_per_movement() {
+        let doc = crate::parser::parse(REEDS).0;
+        let r = super::roster(&doc);
+        let reed = r.iter().find(|p| p.handle == "reed1").unwrap();
+        assert_eq!((reed.instrument.as_str(), reed.name.as_deref()), ("clarinet", Some("Reed 1")));
+        let out = engrave(REEDS, &Options::default()).unwrap();
+        assert!(out.diagnostics.iter().all(|d| !d.message.contains("not an instrument")), "{:?}", out.diagnostics);
+    }
+
+    #[test]
+    fn part_scores_of_several_players() {
+        let doc = crate::parser::parse(REEDS).0;
+        // The reeds part score replaces reed1's and the flute's.
+        assert_eq!(crate::part_scores(&doc), vec!["reeds", "oboe"]);
+        let opts = Options { part: Some("reeds".into()), ..Default::default() };
+        let out = engrave(REEDS, &opts).unwrap();
+        assert_eq!(out.header.get("instrument").and_then(|v| v.as_str()), Some("Reeds"));
+        let t: Vec<bool> = out.movements.iter().map(|m| m.tacet).collect();
+        assert_eq!(t, [false, false, false]);
+        // Naming a player keeps their own part score too.
+        let src = REEDS.replace("#title[Suite]", "#title[Suite]\n#parts(@flute)[ #style[ page.size: a5 ] ]");
+        assert_eq!(crate::part_scores(&crate::parser::parse(&src).0), vec!["flute", "reeds", "oboe"]);
+        // Errors: an unknown player, a label already in use, a group in a movement.
+        let bad = REEDS.replace("of: (@reed1, @flute)", "of: (@reed1, @flut)");
+        assert!(errors(&engrave(&bad, &Options::default())).iter().any(|e| e.contains("no part is labelled `@flut`")));
+        let bad = REEDS.replace("#parts(reeds,", "#parts(oboe,");
+        assert!(errors(&engrave(&bad, &Options::default())).iter().any(|e| e.contains("already the label of a part")));
+        let bad = REEDS.replace("#part(oboe)[ c''1 |. ]", "#part(oboe)[ c''1 |. ] #parts(x, of: (@oboe))");
+        assert!(errors(&engrave(&bad, &Options::default())).iter().any(|e| e.contains("outside the movements")));
     }
 
     #[test]

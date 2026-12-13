@@ -187,34 +187,65 @@ pub fn part_score_labels(src: &str, loader: Loader) -> Result<Vec<String>, Vec<D
     Ok(part_scores(&doc))
 }
 
-/// Labels of the parts that get a part score: every part, unless
-/// `#parts(only: …)` blocks name some.
+/// The part scores of several players, `#parts(flutes, of: (@flute1, @flute2))`:
+/// each one's label, players and name, in the order written.
+pub(crate) fn part_score_groups(doc: &ast::Document) -> Vec<(&str, Vec<&str>, Option<&str>)> {
+    doc.outputs
+        .iter()
+        .filter_map(|b| match &b.target {
+            ast::OutputTarget::Group { label, of, name, .. } => Some((label.as_str(), of.iter().map(|(h, _)| h.as_str()).collect(), name.as_deref())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The players in the part score labelled `label`: the players of a group,
+/// or the player of that label.
+pub(crate) fn part_score_players(doc: &ast::Document, label: &str) -> Vec<String> {
+    match part_score_groups(doc).into_iter().find(|g| g.0 == label) {
+        Some((_, of, _)) => of.into_iter().map(String::from).collect(),
+        None => vec![label.to_string()],
+    }
+}
+
+/// Labels of the part scores: one per player, unless `#parts(@a, @b)[ … ]`
+/// blocks name some, and one per part score of several players. A player in
+/// such a part score gets no part score of their own unless a `#parts(@…)`
+/// block names them.
 pub fn part_scores(doc: &ast::Document) -> Vec<String> {
     let mut only: Option<Vec<String>> = None;
-    for b in &doc.outputs {
-        if let ast::OutputTarget::Parts { only: Some(list) } = &b.target {
-            let o = only.get_or_insert_with(Vec::new);
-            for (h, _) in list {
-                if !o.contains(h) {
-                    o.push(h.clone());
-                }
-            }
-        }
-    }
-    for m in &doc.movements {
-        for b in &m.doc.outputs {
-            if let ast::OutputTarget::Parts { only: Some(list) } = &b.target {
+    let mut named: Vec<String> = vec![];
+    for b in doc.outputs.iter().chain(doc.movements.iter().flat_map(|m| &m.doc.outputs)) {
+        match &b.target {
+            ast::OutputTarget::Parts { only: Some(list) } => {
                 let o = only.get_or_insert_with(Vec::new);
                 for (h, _) in list {
                     if !o.contains(h) {
                         o.push(h.clone());
                     }
+                    named.push(h.clone());
                 }
             }
+            ast::OutputTarget::Part(h, _) => named.push(h.clone()),
+            _ => {}
         }
     }
+    let groups = part_score_groups(doc);
     let all: Vec<String> = if doc.movements.is_empty() { doc.parts.iter().map(|p| p.handle.clone()).collect() } else { work::roster(doc).into_iter().map(|p| p.handle).collect() };
-    all.into_iter().filter(|h| only.as_ref().map_or(true, |o| o.contains(h))).collect()
+    let mut out = vec![];
+    for h in all {
+        // A part score of several players goes where its first player is.
+        for (label, of, _) in &groups {
+            if of.first() == Some(&h.as_str()) && !out.iter().any(|x: &String| x == label) {
+                out.push(label.to_string());
+            }
+        }
+        let grouped = groups.iter().any(|g| g.1.contains(&h.as_str()));
+        if (!grouped || named.contains(&h)) && only.as_ref().map_or(true, |o| o.contains(&h)) {
+            out.push(h);
+        }
+    }
+    out
 }
 
 /// Titles of the movements of a work, in order (empty for a work without
@@ -229,13 +260,27 @@ pub fn movement_titles(src: &str, loader: Loader) -> Result<Vec<Option<String>>,
 
 /// Every part label used by `#parts(…)` blocks must name a part.
 pub(crate) fn check_outputs(doc: &ast::Document, sources: &Sources, diags: &mut Vec<Diagnostic>) {
-    if !doc.movements.is_empty() {
-        let handles: Vec<String> = work::roster(doc).into_iter().map(|p| p.handle).collect();
-        check_output_blocks(doc.outputs.iter().chain(doc.movements.iter().flat_map(|m| &m.doc.outputs)), &handles, sources, diags);
-        return;
+    let handles: Vec<String> = if doc.movements.is_empty() { doc.parts.iter().map(|p| p.handle.clone()).collect() } else { work::roster(doc).into_iter().map(|p| p.handle).collect() };
+    // Part scores of several players: new labels, made of players.
+    let mut labels = handles.clone();
+    for b in &doc.outputs {
+        if let ast::OutputTarget::Group { label, span, of, .. } = &b.target {
+            if labels.contains(label) {
+                let what = if handles.contains(label) { "a part" } else { "another part score" };
+                diags.push(Diagnostic::error(sources, *span, format!("`{label}` is already the label of {what}: give this part score a label of its own")));
+            } else {
+                labels.push(label.clone());
+            }
+            for (i, (h, sp)) in of.iter().enumerate() {
+                if !handles.contains(h) {
+                    diags.push(Diagnostic::error(sources, *sp, format!("no part is labelled `@{h}`; the parts are: {}", handles.join(", "))));
+                } else if of[..i].iter().any(|(x, _)| x == h) {
+                    diags.push(Diagnostic::error(sources, *sp, format!("`@{h}` is listed twice")));
+                }
+            }
+        }
     }
-    let handles: Vec<String> = doc.parts.iter().map(|p| p.handle.clone()).collect();
-    check_output_blocks(doc.outputs.iter(), &handles, sources, diags);
+    check_output_blocks(doc.outputs.iter().chain(doc.movements.iter().flat_map(|m| &m.doc.outputs)), &labels, sources, diags);
 }
 
 /// Every part label in these `#parts(…)` blocks must be one of `handles`.
@@ -277,10 +322,19 @@ pub(crate) fn for_output(doc: &ast::Document, sources: &Sources, opts: &Options,
             }
         }
         Some(h) => {
-            if !doc.parts.iter().any(|p| &p.handle == h) {
-                let all: Vec<&str> = doc.parts.iter().map(|p| p.handle.as_str()).collect();
+            let players = part_score_players(doc, h);
+            let group = part_score_groups(doc).into_iter().find(|g| g.0 == h).map(|g| g.2.map(String::from));
+            if group.is_none() && !doc.parts.iter().any(|p| &p.handle == h) {
+                let mut all: Vec<&str> = doc.parts.iter().map(|p| p.handle.as_str()).collect();
+                all.extend(part_score_groups(doc).into_iter().map(|g| g.0));
                 diags.push(Diagnostic::error(sources, ast::Span::default(), format!("no part is labelled `@{h}`; the parts are: {}", all.join(", "))));
                 return None;
+            }
+            // A part score of several players shows its name in the title block.
+            if let Some(Some(name)) = &group {
+                if !d.header.iter().any(|(k, _)| k == "instrument") {
+                    d.header.push(("instrument".into(), name.clone()));
+                }
             }
             // Part scores are never condensed and combine empty bars into multi-bar rests.
             for (k, v) in [("condense.enabled", serde_json::Value::Bool(false)), ("rests.multi-rests", serde_json::Value::String("on".into()))] {
@@ -294,11 +348,11 @@ pub(crate) fn for_output(doc: &ast::Document, sources: &Sources, opts: &Options,
                 }
             }
             for b in &doc.outputs {
-                if matches!(&b.target, ast::OutputTarget::Part(x, _) if x == h) {
+                if matches!(&b.target, ast::OutputTarget::Part(x, _) | ast::OutputTarget::Group { label: x, .. } if x == h) {
                     apply(&mut d, b);
                 }
             }
-            o.parts = Some(vec![h.clone()]);
+            o.parts = Some(players);
         }
     }
     Some((d, o))

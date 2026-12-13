@@ -754,6 +754,9 @@ impl<'l> Parser<'l> {
                     if !list.is_empty() {
                         self.error(start, "a part score of several players lists them in `of:`: `#parts(horns, of: (@horn1, @horn2))`");
                     }
+                    if self.in_movement {
+                        self.error(start, format!("a part score of several players spans the whole work: declare `#parts({label}, of: …)` at the top level, outside the movements"));
+                    }
                     OutputTarget::Group { label, span, of, name }
                 }
                 (Some((label, _)), None) => {
@@ -770,6 +773,17 @@ impl<'l> Parser<'l> {
                     _ => OutputTarget::Parts { only: Some(list) },
                 },
             };
+        }
+        if matches!(target, OutputTarget::Group { .. }) {
+            // A part score of several players needs no settings of its own.
+            let save = self.pos;
+            self.skip_ws();
+            let has_body = matches!(self.peek(), Some('[' | '{'));
+            self.pos = save;
+            if !has_body {
+                doc.outputs.push(OutputBlock { target, header: vec![], globals: vec![], style: vec![], span: self.sp(start) });
+                return;
+            }
         }
         let Some(close) = self.open_body(start, word) else { return };
         let mut inner = Document::default();
@@ -1099,13 +1113,6 @@ impl<'l> Parser<'l> {
             Some((id, sp)) => (id, Some(sp)),
             None => {
                 let instrument = instruments::instrument_of_handle(&handle).to_string();
-                if instruments::lookup(&instrument).is_none() {
-                    self.diags.push(Diagnostic::warning(
-                        &self.sources,
-                        handle_span,
-                        format!("`{handle}` is not an instrument, so this part gets a treble-clef staff: name its instrument with `instrument:`, e.g. `#part({handle}, instrument: clarinet)` (run `rastrum instruments` for the list)"),
-                    ));
-                }
                 (instrument, None)
             }
         };
@@ -2334,7 +2341,6 @@ impl<'l> Parser<'l> {
             return;
         }
         if STRUCTURE.contains(&name.as_str()) || HEADER_KEYS.contains(&name.as_str()) {
-            self.skip_call_syntax();
             if name == "instrument" && self.peek() == Some('(') {
                 let call_start = self.pos;
                 self.skip_call_syntax();
@@ -2342,6 +2348,7 @@ impl<'l> Parser<'l> {
                 self.error(start, format!("to change instrument, write `#set instrument{args}`"));
                 return;
             }
+            self.skip_call_syntax();
             let place = match name.as_str() {
                 "voice" => "nowhere now: write the voices together, `#voices[ e2 f ][ c2 d ]`",
                 "staff" | "lyrics" => "directly inside a `#part[ … ]` (lyrics may also go in a `#staff[ … ]`)",

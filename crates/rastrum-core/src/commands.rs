@@ -607,6 +607,7 @@ mod tests {
                     "on" => "off",
                     "groups" => "2+2",
                     "part" => "@oboe",
+                    "id" => "piccolo",
                     other => panic!("no sample value for parameter `{other}`"),
                 };
                 src = format!("#{n}({v})");
