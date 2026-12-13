@@ -93,7 +93,7 @@ Put whitespace between a note and a command, and between two commands: `c4 p <`,
 * Dynamics, without `#`: `ppp … ff fff fp sf sfz sffz rfz fz n`; forte alone is `#f` (a lone `f` is the note)
 * Hairpins, without `#`: `<`, `>`, `!` (or `#cresc`, `#dim`); joined with a dynamic: `p<` / `mf>` (start on it), `!f` (end on it)
 * Articulations and ornaments: `fermata staccatissimo trill turn mordent prall upbow downbow harmonic open stopped snap breath caesura`
-* Staff and system text as Typst markup: `c4^"dolce"` (above), `c4_"pizz."` (below), `c4-"*sub.* p"` (automatic), `#markup(size: 9pt, fill: gray)[sul tasto]`; in `#global[ … ]` it is system text
+* Staff and system text: `c4^"dolce"` (above), `c4_"pizz."` (below), `c4-"cantabile"` (automatic); Typst markup and options with `#markup`, e.g. `c4_#markup(size: 9pt)[_sub._ #p]`; in `#global[ … ]` it is system text
 * Pedal: `ped`, `pedup`
 * Structure (placed where they occur): `#key(d, major)`, `#time(6/8)`, `#time(3+2+2/8)`, `#time(common)`, `#clef(bass)`, `#tempo(4.=120)[Allegro]`, `#partial(4)`, `mark` (auto letters) or `#mark[B]`, `#volta(1)`, `segno`, `coda`, `break`, `#ottava(1)` / `#ottava(0)`
 * Voices: `stemup`, `stemdown`, `stemauto`

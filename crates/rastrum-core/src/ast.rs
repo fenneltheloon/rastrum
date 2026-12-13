@@ -249,12 +249,14 @@ pub enum TextSize {
     Em(f64),
 }
 
-/// Text attached to the music, typeset by Typst as markup (`*bold*`,
-/// `_emphasis_`, `#text(fill: red)[…]`).
+/// Text attached to the music: a plain string (`c4^"dolce"`), or Typst
+/// markup (`#markup[*sub.* #p]`) that Typst evaluates.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Markup {
-    /// Typst markup.
+    /// The text: printed as it is, or Typst markup when `markup` is set.
     pub text: String,
+    /// `text` is Typst markup (content in `#markup[…]` brackets).
+    pub markup: bool,
     pub placement: Placement,
     /// `Some(true)`: system text (above or below the whole system);
     /// `Some(false)`: staff text; `None`: from where it is written
@@ -263,7 +265,7 @@ pub struct Markup {
     /// Horizontal alignment to the note: "start", "middle" or "end".
     pub anchor: &'static str,
     pub size: Option<TextSize>,
-    /// Italic / bold; `None`: the default for staff or system text.
+    /// Italic / bold, from `style:` / `weight:`; `None`: upright, regular.
     pub italic: Option<bool>,
     pub bold: Option<bool>,
     /// Other named arguments for Typst's `text()`, as Typst source

@@ -42,8 +42,13 @@ pub struct TextItem {
 /// baseline.
 #[derive(Clone, Debug, Serialize)]
 pub struct InlineGlyphs {
+    /// The ink, from `left` to `left + ink`.
     pub svg: String,
+    /// Advance width: where the text after it starts.
     pub width: f64,
+    /// Left edge of the ink from the origin (negative when it hangs left).
+    pub left: f64,
+    pub ink: f64,
     pub ascent: f64,
     pub descent: f64,
 }
@@ -412,12 +417,17 @@ impl Canvas {
         self.texts.push(TextItem { x, y, text, size, anchor, style, role, markup: false, args: String::new() });
     }
 
-    /// Typst markup, with extra `text()` arguments. Its width is estimated
-    /// from the visible characters.
-    pub fn markup(&mut self, x: f64, y: f64, text: &str, size: f64, anchor: &'static str, style: &'static str, role: &'static str, args: &str) {
-        let w = text_width(&markup_plain(text), size, style.starts_with("bold"));
+    /// Staff or system text: plain or Typst markup, with extra `text()`
+    /// arguments. The width of markup is estimated from its visible characters.
+    pub fn markup(&mut self, x: f64, y: f64, text: &str, markup: bool, size: f64, anchor: &'static str, style: &'static str, role: &'static str, args: &str) {
+        let shown = if markup { markup_plain(text) } else { text.to_string() };
+        let w = text_width(&shown, size, style.starts_with("bold"));
         self.grow_text(x, y, w, size, anchor);
-        self.texts.push(TextItem { x, y, text: text.to_string(), size, anchor, style, role, markup: true, args: args.to_string() });
+        if markup && !markup_dynamics(text).is_empty() {
+            // Dynamic glyphs (`#p`) hang further below the baseline than letters.
+            self.grow(x, y, x, y + 0.9);
+        }
+        self.texts.push(TextItem { x, y, text: text.to_string(), size, anchor, style, role, markup, args: args.to_string() });
     }
 
     fn grow_text(&mut self, x: f64, y: f64, w: f64, size: f64, anchor: &str) {

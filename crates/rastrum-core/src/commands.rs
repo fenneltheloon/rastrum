@@ -255,16 +255,16 @@ pub const COMMANDS: &[CommandDoc] = &[
     C::new(&["caesura"], "Techniques", Note, "Caesura after the note.", "c2 #caesura d"),
     // ── Text ──
     C::new(&["markup", "text"], "Text", Note,
-        "Staff or system text at the preceding note, typeset by Typst as markup: `*bold*`, `_emphasis_`, `#underline[…]` and any other Typst markup work. A dynamic inside the text is written `#p`, `#mf`, … and drawn in the music font. The usual way to write it is the shorthand attached to the note: `c4^\"dolce\"` (above), `c4_\"pizz.\"` (below) or `c4-\"text\"` (automatic). Use `#markup(…)[…]` for options; it can be attached the same way, `c4_#markup(size: 9pt)[…]`, or stand on its own after the note. In a part it is staff text (italic, by the staff); in `#global[ … ]`, or with `system: true`, it is system text (upright, above the top staff or below the bottom one, in the score and every part). Named arguments other than those below are Typst `text()` arguments, given as Typst values: `fill: red`, `font: \"Libertinus Serif\"`, `tracking: 0.5pt`.",
-        "c4^\"dolce\" d e_\"pizz.\" f | g #markup(placement: above, weight: \"bold\")[solo] a b c")
+        "Staff or system text at the preceding note. Bracketed content is Typst markup: `*bold*`, `_emphasis_`, `#smallcaps[…]` and any other Typst markup work, and a dynamic is written `#p`, `#mf`, … and drawn in the music font. A quoted string is plain text. The shorthand attaches plain text to the note: `c4^\"dolce\"` (above), `c4_\"pizz.\"` (below) or `c4-\"text\"` (automatic); `#markup` attaches the same way, `c4_#markup[_sub._ #p]`, or stands on its own after the note. In a part it is staff text; in `#global[ … ]`, or with `system: true`, it is system text (above the top staff or below the bottom one, in the score and every part). Text is upright and regular unless its options or markup say otherwise. Named arguments other than those below are Typst `text()` arguments, given as Typst values: `fill: red`, `font: \"Libertinus Serif\"`, `tracking: 0.5pt`.",
+        "c4^\"dolce\" d e_\"pizz.\" f | g_#markup[_sub._ #p] a b #markup(placement: above, weight: \"bold\")[solo] c")
         .params(&[
             opt("text", "string", "The text, if not given in brackets."),
             named("placement", "above | below | auto", "Where the text goes. `auto` (the default): above the staff, below it for the lower voice of a staff with several voices; above the system for system text. Also set by a `^`, `_` or `-` prefix."),
             named("system", "bool", "`true`: system text, printed once above (or below) the whole system and in every part score. Default: system text in `#global[ … ]`, staff text in a part."),
             named("align", "start | center | end", "How the text lines up with the note: starting at it (the default), centred on it, or ending at it."),
             named("size", "length", "Text size: `11pt`, `4mm`, or relative to the default, `1.2em`."),
-            named("style", "normal | italic | oblique", "Typst font style. Staff text is italic by default, system text upright."),
-            named("weight", "regular | bold | …", "Typst font weight, e.g. `\"bold\"` or `600`. System text is bold when `marks.tempo-bold` is."),
+            named("style", "normal | italic | oblique", "Typst font style. Default `normal`."),
+            named("weight", "regular | bold | …", "Typst font weight, e.g. `\"bold\"` or `600`. Default `regular`."),
             named("font", "string | array", "Typst font family, e.g. `\"Libertinus Serif\"`."),
             named("fill", "color", "Typst text colour, e.g. `red`, `rgb(\"#555\")`."),
             named("stroke", "stroke", "Typst text outline."),

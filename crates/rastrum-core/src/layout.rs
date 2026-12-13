@@ -2713,9 +2713,9 @@ impl<'a> Engraver<'a> {
             let lower_voice = music_voices.len() > 1 && music_voices.iter().position(|&v| v == vi).is_some_and(|k| k > 0);
             for m in &e.texts {
                 let size = self.markup_size(m, ts.expression_size);
-                let style = markup_style(m, true, false);
+                let style = markup_style(m);
                 let anchor = if m.anchor.is_empty() { "start" } else { m.anchor };
-                let w = text_width(&markup_plain(&m.text), size, style.starts_with("bold"));
+                let w = text_width(&shown_text(m), size, style.starts_with("bold"));
                 let (x0, x1) = span_of(x, w, anchor);
                 let goes_below = match m.placement {
                     Placement::Above => false,
@@ -2724,11 +2724,11 @@ impl<'a> Engraver<'a> {
                 };
                 if goes_below {
                     let (r, y) = below.place(x0, x1, size, row_b);
-                    c.markup(x, y, &m.text, size, anchor, style, "expression", &m.args);
+                    c.markup(x, y, &m.text, m.markup, size, anchor, style, "expression", &m.args);
                     row_b = r + 1;
                 } else {
                     let (r, y) = above.place(x0, x1, size, row_a);
-                    c.markup(x, y, &m.text, size, anchor, style, "expression", &m.args);
+                    c.markup(x, y, &m.text, m.markup, size, anchor, style, "expression", &m.args);
                     row_a = r + 1;
                 }
             }
@@ -2813,12 +2813,12 @@ impl<'a> Engraver<'a> {
             }
             let x = if t == s.measures[mi].start && mi == m_first { x0 } else { self.x_of(plan, t, mi) };
             let size = self.markup_size(m, ts.tempo_size);
-            let style = markup_style(m, false, self.st.marks.tempo_bold);
+            let style = markup_style(m);
             let anchor = if m.anchor.is_empty() { "start" } else { m.anchor };
-            let w = text_width(&markup_plain(&m.text), size, style.starts_with("bold"));
+            let w = text_width(&shown_text(m), size, style.starts_with("bold"));
             let (xa, xb) = span_of(x, w, anchor);
             let (_, y) = rows.place(xa, xb, size, 0);
-            c.markup(x, y, &m.text, size, anchor, style, "system-text", &m.args);
+            c.markup(x, y, &m.text, m.markup, size, anchor, style, "system-text", &m.args);
         }
     }
 
@@ -3010,9 +3010,9 @@ impl<'a> Engraver<'a> {
                 }
                 Mark::Text(m) => {
                     let size = self.markup_size(m, ts.tempo_size);
-                    let style = markup_style(m, false, ms.tempo_bold);
+                    let style = markup_style(m);
                     let anchor = if m.anchor.is_empty() { "start" } else { m.anchor };
-                    c.markup(x, top - 0.6, &m.text, size, anchor, style, "system-text", &m.args);
+                    c.markup(x, top - 0.6, &m.text, m.markup, size, anchor, style, "system-text", &m.args);
                     cursor = Some((*t, x + width + 0.8));
                 }
             }
@@ -3038,21 +3038,26 @@ impl<'a> Engraver<'a> {
             Mark::Coda => glyph("coda").width(),
             Mark::Text(m) => {
                 let size = self.markup_size(m, ts.tempo_size);
-                text_width(&markup_plain(&m.text), size, markup_style(m, false, ms.tempo_bold).starts_with("bold"))
+                text_width(&shown_text(m), size, markup_style(m).starts_with("bold"))
             }
         }
     }
 }
 
-/// The text style of a markup: its own `style:` / `weight:`, else the
-/// default for its kind.
-fn markup_style(m: &Markup, italic: bool, bold: bool) -> &'static str {
-    match (m.italic.unwrap_or(italic), m.bold.unwrap_or(bold)) {
+/// The text style of a staff or system text: upright and regular unless
+/// its `style:` / `weight:` say otherwise.
+fn markup_style(m: &Markup) -> &'static str {
+    match (m.italic.unwrap_or(false), m.bold.unwrap_or(false)) {
         (true, true) => "bold-italic",
         (true, false) => "italic",
         (false, true) => "bold",
         (false, false) => "normal",
     }
+}
+
+/// The characters a staff or system text shows, for its width.
+fn shown_text(m: &Markup) -> String {
+    if m.markup { markup_plain(&m.text) } else { m.text.clone() }
 }
 
 /// Horizontal extent of a text of width `w` anchored at `x`.
@@ -3195,13 +3200,17 @@ fn dynamic_width(d: &str) -> f64 {
 
 /// A dynamic as a small standalone SVG, for `#p` in staff and system text.
 fn inline_dynamic(d: &str, scale: f64) -> crate::render::InlineGlyphs {
+    // Measure first: glyphs reach past their origin and advance (the tail
+    // of a `p` hangs left), and the SVG must hold all of the ink.
+    let mut probe = Canvas::new();
+    let width = draw_dynamic(&mut probe, d, 0.0, 0.0, scale);
+    let (left, right) = (probe.min_x, probe.max_x);
     let mut c = Canvas::new();
-    let width = draw_dynamic(&mut c, d, 0.0, 0.0, scale);
-    let gs = dynamic_glyphs(d);
-    let ascent = gs.iter().map(|g| glyph(g).bbox[3]).fold(0.0, f64::max) * scale;
-    let descent = gs.iter().map(|g| -glyph(g).bbox[1]).fold(0.0, f64::max) * scale;
-    let svg = c.to_svg(width, -ascent, ascent + descent, false, "");
-    crate::render::InlineGlyphs { svg, width, ascent, descent }
+    draw_dynamic(&mut c, d, -left, 0.0, scale);
+    let ascent = (-probe.min_y).max(0.0);
+    let descent = probe.max_y.max(0.0);
+    let svg = c.to_svg(right - left, -ascent, ascent + descent, false, "");
+    crate::render::InlineGlyphs { svg, width, left, ink: right - left, ascent, descent }
 }
 
 fn draw_dynamic(c: &mut Canvas, d: &str, mut x: f64, y: f64, scale: f64) -> f64 {
@@ -3340,6 +3349,10 @@ pub(crate) fn beam_event_groups(st: &Staff, vi: usize, bs: &crate::style::BeamSt
 mod tests {
     use crate::{engrave, Options};
 
+    fn attacca_is_markup(t: &[crate::render::TextItem]) -> bool {
+        t.iter().any(|i| i.text == "attacca" && i.markup)
+    }
+
     /// The texts of the first system, with y relative to its first staff's middle line.
     fn texts(src: &str, opts: &Options) -> Vec<crate::render::TextItem> {
         let out = engrave(src, opts).unwrap_or_else(|d| panic!("{d:?}"));
@@ -3349,17 +3362,19 @@ mod tests {
 
     #[test]
     fn staff_and_system_text_are_markup() {
-        let src = r#"#global[ s1^"*Fine*"_"attacca" ]
+        let src = r#"#global[ s1^#markup[*Fine*]_"attacca" ]
 #part(<violin>)[ c'4^"dolce" d_"pizz." e #markup(fill: red, size: 2em)[x] f ]
 #part(<cello>)[ c,1 ]"#;
         let t = texts(src, &Options::default());
         let find = |s: &str| t.iter().find(|i| i.text == s).unwrap_or_else(|| panic!("no {s:?} in {t:?}"));
         let (dolce, pizz, x) = (find("dolce"), find("pizz."), find("x"));
-        assert!(dolce.markup && dolce.role == "expression" && dolce.style == "italic");
+        // Plain text, upright and regular: nothing in the input asks for more.
+        assert!(!dolce.markup && dolce.role == "expression" && dolce.style == "normal");
         assert!(dolce.y < 0.0 && pizz.y > dolce.y, "above and below");
         assert_eq!(x.args, "fill: red");
         assert!((x.size - 2.0 * dolce.size).abs() < 1e-9);
         let fine = find("*Fine*");
+        assert!(fine.markup && !attacca_is_markup(&t));
         let attacca = find("attacca");
         assert_eq!((fine.role, attacca.role), ("system-text", "system-text"));
         // Below the system: under the cello staff, not the violin.
@@ -3368,7 +3383,7 @@ mod tests {
 
     #[test]
     fn dynamics_in_markup() {
-        let out = engrave(r##"#part(<violin>)[ c'4_"*sub.* #p" d_"#mf espr. \#f" e f ]"##, &Options::default()).unwrap();
+        let out = engrave(r##"#part(<violin>)[ c'4_#markup[*sub.* #p] d_#markup[#mf espr. \#f] e_"#sfz" f ]"##, &Options::default()).unwrap();
         let names: Vec<&str> = out.systems[0].dynamics.keys().map(|k| k.as_str()).collect();
         assert_eq!(names, ["mf", "p"]);
         let p = &out.systems[0].dynamics["p"];

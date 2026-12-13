@@ -2410,7 +2410,8 @@ impl<'l> Parser<'l> {
         // After a note, or after the note's previous text (`c4^"a"_"b"`).
         let glued = self.attached_to_previous(start) || self.src[..start].ends_with('"');
         if self.peek() == Some('"') {
-            let text = self.markup_string();
+            // A quoted string is plain text, as in Typst; markup goes in `#markup[…]`.
+            let text = self.string().unwrap_or_default();
             if text.trim().is_empty() {
                 self.error(start, format!("empty text: write the text in the quotes, e.g. `{prefix}\"dolce\"`"));
             } else {
@@ -2449,32 +2450,6 @@ impl<'l> Parser<'l> {
             self.error(start, format!("put a space between text and the next note: write `{written} {next}`"));
         }
         self.cmd_end = self.pos;
-    }
-
-    /// A quoted string of Typst markup: `\"` is a quote; every other
-    /// backslash escape is kept for Typst (`\*` is a literal star).
-    fn markup_string(&mut self) -> String {
-        let start = self.pos;
-        self.bump(); // '"'
-        let mut s = String::new();
-        loop {
-            match self.bump() {
-                None => {
-                    self.error(start, "unterminated text (missing `\"`)");
-                    return s;
-                }
-                Some('"') => return s,
-                Some('\\') => match self.bump() {
-                    Some('"') => s.push('"'),
-                    Some(c) => {
-                        s.push('\\');
-                        s.push(c);
-                    }
-                    None => {}
-                },
-                Some(c) => s.push(c),
-            }
-        }
     }
 
     /// Typst markup after `[`, up to the matching `]`. Brackets nest, and
@@ -2818,7 +2793,10 @@ impl<'l> Parser<'l> {
                     self.error(start, format!("`#{written}` needs text, e.g. `#{written}[dolce]` (or the shorthand `^\"dolce\"`)"));
                     return None;
                 };
-                Command::Markup(self.markup_options(&call, text))
+                let mut m = self.markup_options(&call, text);
+                // Brackets hold Typst markup; a quoted argument is a plain string.
+                m.markup = matches!(call.body, Some(Content::Text(_)));
+                Command::Markup(m)
             }
             "mark" => {
                 let enclosure = match call.named("enclosure").cloned() {
@@ -3282,9 +3260,11 @@ mod tests {
 
     #[test]
     fn text_keeps_typst_escapes() {
-        let m = markups(&notes(r#"#part(<violin>)[ c4^"a \"b\" \* c" d #markup[x \] #text(fill: red)[y]] ]"#));
-        assert_eq!(m[0].text, r#"a "b" \* c"#);
-        assert_eq!(m[1].text, r"x \] #text(fill: red)[y]");
+        let m = markups(&notes(r#"#part(<violin>)[ c4^"a \"b\" *c*" d #markup[x \] #text(fill: red)[y]] e #markup("*z*") ]"#));
+        // Quoted text is plain; bracketed text is Typst markup, escapes kept.
+        assert_eq!((m[0].text.as_str(), m[0].markup), (r#"a "b" *c*"#, false));
+        assert_eq!((m[1].text.as_str(), m[1].markup), (r"x \] #text(fill: red)[y]", true));
+        assert_eq!((m[2].text.as_str(), m[2].markup), ("*z*", false));
     }
 
     #[test]

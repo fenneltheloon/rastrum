@@ -151,10 +151,13 @@
 
 /// A dynamic for markup text (`#p`), from the system's `dynamics`, at the
 /// score's staff space so it matches the dynamics on the staves.
-#let _inline-dynamic(g, sp) = box(
-  baseline: g.descent * sp,
-  image(bytes(g.svg), format: "svg", width: g.width * sp, height: (g.ascent + g.descent) * sp),
-)
+#let _inline-dynamic(g, sp) = {
+  // The ink may hang past the origin and the advance (the tail of a `p`):
+  // place it there and keep the advance for the text after it.
+  h(g.left * sp)
+  box(baseline: g.descent * sp, image(bytes(g.svg), format: "svg", width: g.ink * sp, height: (g.ascent + g.descent) * sp))
+  h((g.width - g.left - g.ink) * sp)
+}
 
 #let _text-item(t, sp, styles, font, st, dynamics: (:)) = {
   let style = if t.style == "italic" or t.style == "bold-italic" { "italic" } else { "normal" }
