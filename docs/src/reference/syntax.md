@@ -37,6 +37,9 @@ parts(only: (oboe, horn1)) { … }                only these parts get part scor
 | `r` `R` `s` | rest, full-bar rest, spacer |
 | `*n` | multiply a rest or spacer: `R*8`, `s1*4` |
 | `<c e g>4` | chord |
+| `2s4` `2s4 8` `xs5` | tab note: fret 2 on string 4; as an eighth note; a dead note (fretted instruments, see [Tablature](../guide/tablature.md)) |
+| `c4s3` `cs3` | play the note on string 3 |
+| `tab { … }` | a group of tab notes |
 | `~` | tie |
 | `(` `)` / `(@n` `)@n` | slur / named slur |
 | `[` `]` | manual beam |
@@ -48,4 +51,5 @@ parts(only: (oboe, horn1)) { … }                only these parts get part scor
 | `#name` | insert a variable |
 | `#cue(part: oboe)[R*2]` | cue another part over this part's rests, see [Cues](../guide/cues.md) |
 | `#only(in: parts)[#break]` | commands for part scores (or `in: score`) only |
+| `#tab(show: tab)` `#tuning(preset: drop-d)` `#capo(fret: 2)` `#position(fret: 5)` | staves, tuning, capo and hand position of a fretted part |
 | `\|` `\|\|` `\|.` `\|:` `:\|` `:\|:` `\|!` | barlines |

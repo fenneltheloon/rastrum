@@ -1028,7 +1028,7 @@ impl<'l> Parser<'l> {
                         }
                     }
                 }
-                let dur = self.duration();
+                let dur = if pitches.iter().any(|p| p.is_tab()) { self.tab_duration() } else { self.duration() };
                 let arts = self.articulations();
                 items.push(Item::Chord { pitches, dur, arts, span: self.sp(start) });
             }
@@ -1083,6 +1083,7 @@ impl<'l> Parser<'l> {
                 };
                 self.error(start, format!("commands start with `#`, not `\\`: write `#{target}` (with arguments in parentheses and text in brackets, e.g. `#key(d, major)`, `#mark[A]`)"));
             }
+            '0'..='9' if self.at_tab_note() => self.note(items, start),
             '0'..='9' => {
                 // Tuplet: 3{ … }, 3:2{ … } or 3/2{ … }
                 let num = self.number().unwrap_or(3);
@@ -1121,6 +1122,14 @@ impl<'l> Parser<'l> {
                     }
                 }
             }
+            't' if self.at_keyword("tab") && self.rest()[3..].trim_start().starts_with('{') => {
+                // `tab { 3s5 8 2s4 }`: a group of tab notes (they are allowed anywhere).
+                self.pos += 3;
+                self.skip_ws();
+                self.bump();
+                let inner = self.music_seq(End::Char('}'));
+                items.extend(inner);
+            }
             'i' if self.at_keyword("include") => {
                 self.pos += "include".len();
                 if let Some(saved) = self.enter_include(start) {
@@ -1129,9 +1138,14 @@ impl<'l> Parser<'l> {
                     items.extend(inner);
                 }
             }
+            c if c.is_ascii_alphabetic() && self.at_tab_note() => self.note(items, start),
             c if c.is_ascii_alphabetic() => match self.pitch() {
-                Some(pitch) => {
+                Some(mut pitch) => {
                     let dur = self.duration();
+                    // `c4s5`: the string may also follow the duration.
+                    if let Some(s) = self.string_suffix() {
+                        pitch.string = Some(s);
+                    }
                     let arts = self.articulations();
                     items.push(Item::Note { pitch, dur, arts, span: self.sp(start) });
                 }
@@ -1148,6 +1162,15 @@ impl<'l> Parser<'l> {
                 self.bump();
                 self.error(start, format!("unexpected character `{c}`"));
             }
+        }
+    }
+
+    /// A single tab note with its duration and articulations.
+    fn note(&mut self, items: &mut Vec<Item>, start: usize) {
+        if let Some(pitch) = self.tab_note() {
+            let dur = self.tab_duration();
+            let arts = self.articulations();
+            items.push(Item::Note { pitch, dur, arts, span: self.sp(start) });
         }
     }
 
@@ -1225,9 +1248,14 @@ impl<'l> Parser<'l> {
                     force_accidental: false,
                     cautionary: false,
                     drum: Some(word),
+                    string: None,
+                    tab: None,
                     span: self.sp(start),
                 });
             }
+        }
+        if self.at_tab_note() {
+            return self.tab_note();
         }
         let step = match self.peek()? {
             'c' => 0,
@@ -1255,7 +1283,7 @@ impl<'l> Parser<'l> {
             }
             self.bump();
         }
-        if self.next_is_word_char(0) {
+        if self.next_is_word_char(0) && !(self.peek() == Some('s') && self.is_dur_digit(1)) {
             // e.g. `cat` – not a pitch.
             self.pos = start;
             return None;
@@ -1280,7 +1308,98 @@ impl<'l> Parser<'l> {
                 break;
             }
         }
-        Some(PitchSpec { step, alter, octave_marks, force_accidental: force, cautionary, drum: None, span: self.sp(start) })
+        let string = self.string_suffix();
+        Some(PitchSpec { step, alter, octave_marks, force_accidental: force, cautionary, drum: None, string, tab: None, span: self.sp(start) })
+    }
+
+    /// At a tab note: digits or `x`, then `s` and the string's number (`2s4`, `xs5`).
+    fn at_tab_note(&self) -> bool {
+        let r = self.rest().as_bytes();
+        let mut i = 0;
+        if r.first() == Some(&b'x') {
+            i = 1;
+        } else {
+            while i < r.len() && r[i].is_ascii_digit() {
+                i += 1;
+            }
+            if i == 0 {
+                return false;
+            }
+        }
+        r.get(i) == Some(&b's') && r.get(i + 1).is_some_and(|c| c.is_ascii_digit())
+    }
+
+    /// A tab note: `2s4` is fret 2 on string 4, `xs5` a dead note on string 5.
+    fn tab_note(&mut self) -> Option<PitchSpec> {
+        let start = self.pos;
+        let fret = if self.eat('x') {
+            None
+        } else {
+            let n = self.number()?;
+            if n > 36 {
+                self.error(start, format!("fret {n} is higher than any fingerboard"));
+            }
+            Some(n.min(36) as u8)
+        };
+        self.eat('s');
+        let ss = self.pos;
+        let string = self.number().unwrap_or(1);
+        if string == 0 || string > 12 {
+            self.error(ss, "strings are numbered from 1, the highest");
+        }
+        Some(PitchSpec {
+            step: 0,
+            alter: 0,
+            octave_marks: 0,
+            force_accidental: false,
+            cautionary: false,
+            drum: None,
+            string: Some(string.clamp(1, 12) as u8),
+            tab: Some(fret),
+            span: self.sp(start),
+        })
+    }
+
+    /// `s5` right after a pitch or its duration (`c4s5`, `cs5`): play it on
+    /// string 5. With a space, `c4 s5` is a note and a spacer.
+    fn string_suffix(&mut self) -> Option<u8> {
+        if self.peek() == Some('s') && self.is_dur_digit(1) {
+            self.bump();
+            let ss = self.pos;
+            let n = self.number().unwrap_or(1);
+            if n == 0 || n > 12 {
+                self.error(ss, "strings are numbered from 1, the highest");
+            }
+            return Some(n.clamp(1, 12) as u8);
+        }
+        None
+    }
+
+    /// The duration of a tab note, as the next word (`2s4 8`, `2s4 8.`), or
+    /// of a chord of tab notes, directly after it (`<2s4 0s3>8`). Only a
+    /// number standing alone is a duration: `2s4 3s4` is two notes and
+    /// `2s4 3{ … }` a note and a tuplet.
+    fn tab_duration(&mut self) -> Option<Duration> {
+        if self.is_dur_digit(0) {
+            return self.duration();
+        }
+        let save = self.pos;
+        while matches!(self.peek(), Some(' ' | '\t' | '\n' | '\r')) {
+            self.bump();
+        }
+        let digits = self.rest().bytes().take_while(|c| c.is_ascii_digit()).count();
+        if digits == 0 {
+            self.pos = save;
+            return None;
+        }
+        let after = self.rest()[digits..].trim_start_matches('.').chars().next();
+        match after {
+            Some(c) if c.is_ascii_alphanumeric() || matches!(c, '{' | ':' | '/') => {
+                self.pos = save;
+                None
+            }
+            _ => self.duration(),
+        }
     }
 
     fn duration(&mut self) -> Option<Duration> {
@@ -1823,6 +1942,50 @@ impl<'l> Parser<'l> {
                     }
                 }
             }
+            "tab" => {
+                let mut show = None;
+                let mut rhythms = None;
+                if let Some(a) = call.get(0, "show").cloned() {
+                    if matches!(a.text.as_str(), "both" | "notation" | "tab") {
+                        show = Some(a.text);
+                    } else {
+                        self.arg_error(&a, format!("unknown `show` value `{}` (both, notation or tab)", a.text));
+                    }
+                }
+                if let Some(a) = call.named("rhythms").cloned() {
+                    match a.text.as_str() {
+                        "auto" => rhythms = Some("auto".to_string()),
+                        "on" | "true" | "show" => rhythms = Some("on".to_string()),
+                        "off" | "false" | "hide" => rhythms = Some("off".to_string()),
+                        other => self.arg_error(&a, format!("unknown `rhythms` value `{other}` (auto, on or off)")),
+                    }
+                }
+                Command::Tab { show, rhythms }
+            }
+            "tuning" => {
+                let preset = call.get(0, "preset").map(|a| a.text.clone()).filter(|_| call.named("strings").is_none());
+                let strings = call.named("strings").map(|a| a.text.clone());
+                if preset.is_none() && strings.is_none() {
+                    self.error(start, "expected `#tuning(preset: drop-d)` or `#tuning(strings: \"D2 A2 D3 G3 B3 E4\")`");
+                    return None;
+                }
+                Command::Tuning { preset, strings, span: self.sp(start) }
+            }
+            "capo" => match call.get(0, "fret").and_then(|a| a.text.parse::<u8>().ok()) {
+                Some(n) if n <= 24 => Command::Capo(n),
+                _ => {
+                    self.error(start, "expected the capo's fret: `#capo(fret: 2)`, or `#capo(fret: 0)` to take it off");
+                    return None;
+                }
+            },
+            "position" => match call.get(0, "fret").map(|a| a.text.clone()) {
+                Some(t) if t == "auto" => Command::Position(None),
+                Some(t) if t.parse::<u8>().is_ok() => Command::Position(t.parse().ok()),
+                _ => {
+                    self.error(start, "expected a fret: `#position(fret: 5)`, or `#position(fret: auto)`");
+                    return None;
+                }
+            },
             "8va" => Command::Ottava(1),
             "8vb" => Command::Ottava(-1),
             "15ma" => Command::Ottava(2),
@@ -2239,5 +2402,34 @@ mod tests {
         let items = notes("part <flute> { s1*8 c8 d#nobeam #autobeam(off) #beamgroups(3+3+2) }");
         assert!(matches!(items[0], Item::Skip { count: 8, .. }));
         assert!(items.iter().any(|i| matches!(i, Item::Cmd { cmd: Command::BeamGroups(g), .. } if g == &vec![3, 3, 2])));
+    }
+}
+
+#[cfg(test)]
+mod tab_tests {
+    use crate::ast::Item;
+
+    fn notes(src: &str) -> Vec<(Option<Option<u8>>, Option<u8>, Option<u8>)> {
+        let (doc, diags, _) = crate::parser::parse(src);
+        assert!(diags.iter().all(|d| !d.is_error()), "{:?}", diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+        doc.parts[0].staves[0].voices[0]
+            .iter()
+            .filter_map(|i| match i {
+                Item::Note { pitch, dur, .. } => Some((pitch.tab, pitch.string, dur.map(|d| d.log))),
+                Item::Skip { dur, .. } => Some((None, None, dur.map(|d| d.log + 100))),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn tab_notes_and_durations() {
+        // `2s4 8`: an eighth on fret 2, string 4; `0s3 1s2` carry it on.
+        assert_eq!(notes("part <guitar> { 2s4 8 0s3 1s2 }"), vec![(Some(Some(2)), Some(4), Some(4)), (Some(Some(0)), Some(3), None), (Some(Some(1)), Some(2), None)]);
+        // A dead note with a dotted quarter.
+        assert_eq!(notes("part <guitar> { xs5 4. }"), vec![(Some(None), Some(5), Some(3))]);
+        // `c4s3`: a pitched note on string 3; `c4 s4` is a note and a spacer.
+        assert_eq!(notes("part <guitar> { c4s3 }"), vec![(None, Some(3), Some(3))]);
+        assert_eq!(notes("part <guitar> { c4 s4 }"), vec![(None, None, Some(3)), (None, None, Some(103))]);
     }
 }
