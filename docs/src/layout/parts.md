@@ -70,7 +70,7 @@ parts(only: (oboe, hron)) { style { page.size: a5 } }
 full score; `#only(in: score)[…]` does the opposite. Use it for line breaks and
 page-turn notes in parts, or marks that only make sense in the score:
 
-```rastrum,part=trumpet
+```rastrum,part=trumpet,page
 #time(4/4)
 part <trumpet> { c4 d e f | g1 #only(in: parts)[#break] | e4 d c d | c1 |. }
 ```
