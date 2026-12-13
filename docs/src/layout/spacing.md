@@ -46,7 +46,10 @@ part <flute> { c4 d8 e f16 g a b c2 }
 
 Systems are filled to balance them across the whole piece, in the manner of the
 Knuth–Plass line breaker used for text, rather than packing each system as full
-as possible. The last system is not left nearly empty. `#break` forces a break.
+as possible. The last system is not left nearly empty. Systems with an even
+number of bars are preferred, since phrases usually come in 2, 4 or 8 bars:
+`spacing.odd-bars-penalty` sets how strongly (`0` ignores bar counts).
+`#break` forces a break.
 
 ## Justification
 
