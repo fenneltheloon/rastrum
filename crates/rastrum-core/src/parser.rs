@@ -2789,13 +2789,22 @@ impl<'l> Parser<'l> {
                 }
             }
             "markup" => {
-                let Some(text) = Self::text_of(&call, "text").filter(|t| !t.trim().is_empty()) else {
-                    self.error(start, format!("`#{written}` needs text, e.g. `#{written}[dolce]` (or the shorthand `^\"dolce\"`)"));
-                    return None;
+                // `#markup(options)[content]`: parentheses hold options only.
+                if let Some(a) = call.positional(0).cloned() {
+                    let shown = if a.quoted { format!("\"{}\"", a.text) } else { a.text.clone() };
+                    self.arg_error(&a, format!("`#{written}` takes its text in brackets, not in parentheses: write `#{written}[{}]` (or `c4^{shown}` for plain text)", a.text));
+                }
+                let text = match &call.body {
+                    Some(Content::Text(t)) if !t.trim().is_empty() => t.clone(),
+                    _ => {
+                        if call.positional(0).is_none() {
+                            self.error(start, format!("`#{written}` needs text in brackets, e.g. `#{written}[_dolce_]` (or plain text with `c4^\"dolce\"`)"));
+                        }
+                        return None;
+                    }
                 };
                 let mut m = self.markup_options(&call, text);
-                // Brackets hold Typst markup; a quoted argument is a plain string.
-                m.markup = matches!(call.body, Some(Content::Text(_)));
+                m.markup = true;
                 Command::Markup(m)
             }
             "mark" => {
@@ -3043,7 +3052,6 @@ impl<'l> Parser<'l> {
             let k = a.name.as_deref().unwrap_or("");
             let v = a.text.as_str();
             match k {
-                "text" => {}
                 "placement" => match v {
                     "above" => m.placement = Placement::Above,
                     "below" => m.placement = Placement::Below,
@@ -3260,11 +3268,10 @@ mod tests {
 
     #[test]
     fn text_keeps_typst_escapes() {
-        let m = markups(&notes(r#"#part(<violin>)[ c4^"a \"b\" *c*" d #markup[x \] #text(fill: red)[y]] e #markup("*z*") ]"#));
+        let m = markups(&notes(r#"#part(<violin>)[ c4^"a \"b\" *c*" d #markup[x \] #text(fill: red)[y]]  ]"#));
         // Quoted text is plain; bracketed text is Typst markup, escapes kept.
         assert_eq!((m[0].text.as_str(), m[0].markup), (r#"a "b" *c*"#, false));
         assert_eq!((m[1].text.as_str(), m[1].markup), (r"x \] #text(fill: red)[y]", true));
-        assert_eq!((m[2].text.as_str(), m[2].markup), ("*z*", false));
     }
 
     #[test]
@@ -3282,12 +3289,13 @@ mod tests {
 
     #[test]
     fn text_errors() {
-        let e = error_messages(r#"#part(<violin>)[ c4 ^"dolce" d_"x"e f^#markup(placement: below)[y] f #markup(size: big)[z] #textbelow[pizz.] ]"#);
+        let e = error_messages(r#"#part(<violin>)[ c4 ^"dolce" d_"x"e f^#markup(placement: below)[y] f #markup(size: big)[z] #markup("w") #textbelow[pizz.] ]"#);
         let want = [
             r#"write `c4^"dolce"`"#,
             r#"write `_"x" e`"#,
             "`^` and `placement:` disagree",
             "expected a size like",
+            "`#markup` takes its text in brackets, not in parentheses: write `#markup[w]`",
             r#"`#textbelow` is gone: text goes below with `_"pizz."`"#,
         ];
         for w in want {

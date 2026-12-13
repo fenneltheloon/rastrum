@@ -155,7 +155,10 @@
   // The ink may hang past the origin and the advance (the tail of a `p`):
   // place it there and keep the advance for the text after it.
   h(g.left * sp)
-  box(baseline: g.descent * sp, image(bytes(g.svg), format: "svg", width: g.ink * sp, height: (g.ascent + g.descent) * sp))
+  // A zero-height box on the baseline, so the glyph does not change the
+  // line's height (text items are placed by their baseline).
+  box(width: g.ink * sp, height: 0pt, place(top + left, dy: -g.ascent * sp,
+    image(bytes(g.svg), format: "svg", width: g.ink * sp, height: (g.ascent + g.descent) * sp)))
   h((g.width - g.left - g.ink) * sp)
 }
 

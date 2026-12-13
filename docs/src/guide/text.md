@@ -79,8 +79,8 @@ the note (`c4 #markup(placement: below)[…]`). `#text` is another name for it.
 | `c4^#markup[\*]` | a literal `*`: a backslash escapes as in Typst |
 
 Inside the brackets, brackets nest, and every backslash goes to Typst
-unchanged. `#markup("…")` with a quoted string is plain text, like the
-shorthand.
+unchanged. The parentheses hold options only: the text always goes in the
+brackets (`#markup("dolce")` is an error that shows `#markup[dolce]`).
 
 ```rastrum
 #part(<violin>)[
