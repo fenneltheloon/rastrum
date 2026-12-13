@@ -327,6 +327,10 @@ pub const COMMANDS: &[CommandDoc] = &[
         "Beat grouping for automatic beams in this voice, in units of the time signature's denominator.",
         "#time(8/8) #beamgroups(3+3+2) c8 d e f g a b c")
         .params(&[req("groups", "a+b+… | default", "For example `3+3+2` in 8/8; `default` restores the meter's grouping.")]),
+    C::new(&["voices"], "Voices and beams", Here,
+        "Independent lines sharing a staff, one bracketed block each, the blocks touching. It starts where it is written: the first voice carries on the music around it, the others last as long as their blocks. Where both voices have notes the first takes stems up, the second stems down. Music without `#voices` is one voice.",
+        "c4 d e f | #voices[ e4 f g a | b1 ][ c4 d e c | d1 ] | c1")
+        .music("one block per voice"),
     C::new(&["grace"], "Voices and beams", Here, "Grace notes before the next note (consecutive eighths are beamed).", "c4 #grace[d16 e] f4 g a")
         .params(&[named("slash", "bool", "Draw a slash through the first stem. Default `false`.")])
         .music("notes"),
@@ -416,17 +420,12 @@ pub const COMMANDS: &[CommandDoc] = &[
         ])
         .music("music"),
     C::new(&["staff"], "Blocks and header", Structure,
-        "One staff of a part with several (piano, harp, organ). Holds music, `#voice` and `#lyrics`.",
+        "One staff of a part with several (piano, harp, organ). Holds music and `#lyrics`.",
         "#part(<piano>)[ #staff[ c4 d e f ] #staff[ c,1 ] ]")
         .at("in a part")
         .music("music"),
-    C::new(&["voice"], "Blocks and header", Structure,
-        "One of several independent lines on a staff. The first takes stems up, the second stems down.",
-        "#part(<flute>)[ #voice[ e2 f ] #voice[ c2 d ] ]")
-        .at("in a part or staff")
-        .music("music"),
     C::new(&["dynamics"], "Blocks and header", Structure,
-        "A line of spacers that runs beside the music from where it is written and carries dynamics, hairpins and other marks at beats where no note starts. In music it starts at that point; outside the music of a part or staff, at the start. It never changes stems or rests.",
+        "A line of spacers that runs beside the music from where it is written and carries dynamics, hairpins and other marks at beats where no note starts. Write it first to cover the whole staff. It never changes stems or rests.",
         "#part(<violin>)[ #dynamics[ s2 s2-< | s1-f ] c1 | d1 ]")
         .at("in music, a part or a staff")
         .params(&[opt("place", "above | below | auto", "Where its marks go: above or below the staff, or `auto` (the default): where the staff's dynamics go.")])

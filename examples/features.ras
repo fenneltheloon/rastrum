@@ -22,10 +22,13 @@
 ]
 #part(<piano>)[
   #staff[
-    #voice[ <bb d f>2 <c eb g> | <d f bb>1 | r1 | r2 <a c f>2 |
-            <d f# a>1 | <e g b>2 <f# a c#> | <g b d>1 | <f# a d>1 | <d f# a>2. | <e g b>2. | ]
-    #voice[ r4 bb8 c d4 c | bb2 bb | f'4 g a bb | c1 |
-            d1 | r1 | r1 | r1 | r2. | r2. | ]
+    #voices[
+      <bb d f>2 <c eb g> | <d f bb>1 | r1 | r2 <a c f>2 |
+      <d f# a>1 | <e g b>2 <f# a c#> | <g b d>1 | <f# a d>1 | <d f# a>2. | <e g b>2. |
+    ][
+      r4 bb8 c d4 c | bb2 bb | f'4 g a bb | c1 |
+      d1 | r1 | r1 | r1 | r2. | r2. |
+    ]
   ]
   #staff[
     bb,1 | bb1 | eb2 f | f1 |

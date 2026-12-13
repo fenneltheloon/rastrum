@@ -22,7 +22,7 @@ commands (blocks).
   music                                         single staff, single voice
   #lyrics[ syl- la- bles ]
   #dynamics(place: above)[ s2 s2-< | s1-f ]     marks where no note starts
-  #staff[ #voice[ … ] #voice[ … ] ]             several staves / voices
+  #staff[ #voices[ … ][ … ] ]                   several staves / voices
 ]
 #part(<label>, name: "Full name")               player list entry (works with movements)
 #movement(<handle>, title: "Full name")[        one movement: what the top level holds

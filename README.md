@@ -118,7 +118,7 @@ Keys take any mode: `major minor dorian phrygian lydian mixolydian locrian`, or 
 #part(<violin1>, name: "Violin I", short: "Vln. I")[ … ]     // label: instrument id + optional number; full and short names
 #part(<horn>)[ R*4 | #cue(part: violin1)[R*2] | c1 ]   // cue: the violin's notes, read live, small over the rests
 #part(<piano>)[
-  #staff[ #voice[ … ] #voice[ … ] ]        // two voices: stems up / down
+  #staff[ #voices[ … ][ … ] ]              // two voices: stems up / down
   #staff[ #clef(bass) … ]
 ]
 #part(<soprano>)[
@@ -127,8 +127,7 @@ Keys take any mode: `major minor dorian phrygian lydian mixolydian locrian`, or 
   #lyrics[ second verse … ]
 ]
 #part(<drums>)[
-  #voice[ hh8 hh <hh sn> hh hh hh <hh sn> hh ]
-  #voice[ bd4 r8 bd bd4 r ]
+  #voices[ hh8 hh <hh sn> hh hh hh <hh sn> hh ][ bd4 r8 bd bd4 r ]
 ]
 
 #score[ #transpose(concert) #style[ page.size: a3 ] ]   // full-score settings

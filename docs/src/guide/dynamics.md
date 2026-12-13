@@ -83,14 +83,13 @@ crescendo begins on beat 4:
 #part(<violin>)[ c4 d e f | g2 #dynamics[ s4 s4-< | s1-f ] a2 | b1 | c1 |. ]
 ```
 
-Written outside the music of a part or staff, next to its `#voice`s, the line
-starts at the beginning. In a part with several staves, put it inside the
-`#staff[ … ]` it belongs to:
+To cover the whole staff, write it first. In a part with several staves, put
+it inside the `#staff[ … ]` it belongs to:
 
 ```rastrum
 #part(<piano>)[
   #staff[ c2 e | g1 ]
-  #staff[ c1 | c #dynamics[ s2-p s2-< | s1-mf ] ]
+  #staff[ #dynamics[ s2-p s2-< | s1-mf ] c1 | c ]
 ]
 ```
 

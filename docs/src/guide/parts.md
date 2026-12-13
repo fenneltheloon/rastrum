@@ -54,18 +54,26 @@ An instrument with more than one staff, such as piano, harp or organ, has one
 
 ## Voices
 
-Two or more independent lines on one staff go in `#voice[ … ]` blocks. Where
-both voices are active, the first takes stems up and the second stems down.
-Rests are moved out of the way, and notes that would collide are offset
-horizontally:
+Music without `#voices` is one voice. Two or more independent lines on one
+staff go in `#voices[ … ][ … ]`, one bracketed block per voice, the blocks
+touching as in Typst. Where both voices are active, the first takes stems up
+and the second stems down. Rests are moved out of the way, and notes that would
+collide are offset horizontally:
 
 ```rastrum
 #part(<piano>)[
   #staff[
-    #voice[ e2 f4 g | a2 g | c1 ]
-    #voice[ c2 d4 b | c4 e d b | c1 ]
+    #voices[ e2 f4 g | a2 g | c1 ][ c2 d4 b | c4 e d b | c1 ]
   ]
 ]
+```
+
+`#voices` can also go in the middle of the music, for a bar or a passage. It
+starts where it is written; the first voice carries on the music around it, and
+the others last as long as their blocks:
+
+```rastrum
+#part(<violin>)[ c4 d e f | #voices[ e4 f g a | b1 ][ c4 d e c | d1 ] | c1 |. ]
 ```
 
 Where only one voice has notes, for example while the other rests with spacers,

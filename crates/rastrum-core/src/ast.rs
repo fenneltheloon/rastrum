@@ -112,9 +112,6 @@ impl PartDef {
 #[derive(Clone, Debug, Default)]
 pub struct StaffDef {
     pub voices: Vec<Vec<Item>>,
-    /// `#dynamics[ … ]` lines: spacers carrying marks. They join `voices`,
-    /// after the staff's own voices, when the staff is finished.
-    pub dynamics: Vec<Vec<Item>>,
     /// Verses of lyrics, each attached to the first voice.
     pub lyrics: Vec<Vec<Syllable>>,
     pub span: Span,
@@ -339,6 +336,9 @@ pub enum Item {
     /// running beside the music from where the line is written. `place` is
     /// `Some(true)` above the staff, `Some(false)` below, `None` the staff's default.
     DynamicsLine { place: Option<bool>, items: Vec<Item>, span: Span },
+    /// `#voices[ … ][ … ]`: voices sharing the staff from where it is
+    /// written. The first goes on in the enclosing voice.
+    Voices { voices: Vec<Vec<Item>>, span: Span },
 }
 
 /// What a `#cue` shows: which part, and per-cue overrides of the `cues` style.
