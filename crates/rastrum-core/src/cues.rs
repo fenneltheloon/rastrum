@@ -524,7 +524,7 @@ mod tests {
     #[test]
     fn cue_notation_defaults() {
         use Articulation::*;
-        let src = r#"#part(<violin1>)[ g4 trill fermata upbow harmonic ^"pizz." b* ^"dolce" d' > f ]
+        let src = r#"#part(<violin1>)[ g4 trill fermata upbow harmonic^"pizz." b*^"dolce" d' > f ]
 #part(<flute>)[ #cue(part: violin1)[R] ]"#;
         let (s, d) = build(src, Some("flute"));
         assert!(errors(&d).is_empty(), "{d:?}");

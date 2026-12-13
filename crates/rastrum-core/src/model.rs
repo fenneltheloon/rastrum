@@ -1993,8 +1993,8 @@ mod tests {
 
     #[test]
     fn staff_and_system_text() {
-        let (s, d) = build_src(r#"#global[ s1 ^"Fine" ]
-#part(<violin>)[ c4 ^"dolce" d #markup(system: true)[rit.] e f ]"#);
+        let (s, d) = build_src(r#"#global[ s1^"Fine" ]
+#part(<violin>)[ c4^"dolce" d #markup(system: true)[rit.] e f ]"#);
         assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
         let ev = &s.staves[0].voices[0].events;
         assert_eq!(ev[0].texts[0].text, "dolce");

@@ -2091,7 +2091,7 @@ impl<'l> Parser<'l> {
         let mut v = Vec::new();
         loop {
             if matches!(self.peek(), Some('^' | '_')) && self.at_text_prefix() {
-                // `c4^"dolce"`: text glued to the note; `music_item` reports it.
+                // `c4^"dolce"`: text attached to the note; `music_item` reads it.
                 break;
             }
             let a = match self.peek() {
@@ -2396,7 +2396,9 @@ impl<'l> Parser<'l> {
     }
 
     /// `^"text"` (above), `_"text"` (below), `-"text"` (automatic), or the
-    /// same prefixes before `#markup(…)[…]`.
+    /// same prefixes before `#markup(…)[…]`, attached to the note before:
+    /// `c4^"dolce"`. `c4^` and `c4_` without a quote or `#markup` stay
+    /// marcato and tenuto.
     fn placed_text(&mut self, items: &mut Vec<Item>) {
         let start = self.pos;
         let prefix = self.bump().unwrap_or('-');
@@ -2405,7 +2407,8 @@ impl<'l> Parser<'l> {
             '_' => Placement::Below,
             _ => Placement::Auto,
         };
-        let glued = self.attached_to_previous(start);
+        // After a note, or after the note's previous text (`c4^"a"_"b"`).
+        let glued = self.attached_to_previous(start) || self.src[..start].ends_with('"');
         if self.peek() == Some('"') {
             let text = self.markup_string();
             if text.trim().is_empty() {
@@ -2425,19 +2428,21 @@ impl<'l> Parser<'l> {
             }
         }
         let written = self.src[start..self.pos].to_string();
-        if glued {
-            let tok_start = self.src[..start]
+        if !glued {
+            // Text is attached to its note, like a dynamic: `c4^"dolce"`.
+            let before = self.src[..start].trim_end();
+            let tok_start = before
                 .char_indices()
                 .rev()
                 .find(|&(_, c)| c.is_whitespace() || "({[|".contains(c))
                 .map_or(0, |(i, c)| i + c.len_utf8());
-            let tok = self.src[tok_start..start].to_string();
-            let tenuto = match prefix {
-                '^' => " (a marcato is `^` alone: `c4^`)",
-                '_' => " (a tenuto is `_` alone: `c4_`)",
-                _ => "",
+            let tok = &before[tok_start..];
+            let msg = if tok.is_empty() {
+                format!("text attaches to the note before it: write it right after the note, as in `c4{written}`")
+            } else {
+                format!("attach text to its note, without a space: write `{tok}{written}`")
             };
-            self.error(start, format!("put a space between a note and its text: write `{tok} {written}`{tenuto}"));
+            self.error(start, msg);
         }
         if matches!(self.peek(), Some('a'..='g' | 'r' | 'R' | 's' | '<')) {
             let next: String = self.rest().chars().take_while(|c| !c.is_whitespace()).collect();
@@ -3262,27 +3267,29 @@ mod tests {
 
     #[test]
     fn text_shorthands() {
-        let items = notes(r#"#part(<violin>)[ c4 ^"dolce" d_ _"pizz." e -"*sub.* p" f^ ]"#);
+        let items = notes(r#"#part(<violin>)[ c4^"dolce" d__"pizz." e-"*sub.* p" f^ ]"#);
         let m = markups(&items);
         assert_eq!(m.len(), 3);
         assert_eq!((m[0].text.as_str(), m[0].placement), ("dolce", Placement::Above));
+        let two = markups(&notes(r#"#part(<violin>)[ <c e>4^"a"_"b" r4-"c" c8[ d]^"d" ]"#));
+        assert_eq!(two.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(), ["a", "b", "c", "d"]);
         assert_eq!((m[1].text.as_str(), m[1].placement), ("pizz.", Placement::Below));
         assert_eq!((m[2].text.as_str(), m[2].placement), ("*sub.* p", Placement::Auto));
-        // `d_` and `f^` are still tenuto and marcato.
+        // `d_` (before its text) and `f^` are still tenuto and marcato.
         let arts: Vec<_> = items.iter().filter_map(|i| match i { Item::Note { arts, .. } if !arts.is_empty() => Some(arts[0]), _ => None }).collect();
         assert_eq!(arts, vec![Articulation::Tenuto, Articulation::Marcato]);
     }
 
     #[test]
     fn text_keeps_typst_escapes() {
-        let m = markups(&notes(r#"#part(<violin>)[ c4 ^"a \"b\" \* c" d #markup[x \] #text(fill: red)[y]] ]"#));
+        let m = markups(&notes(r#"#part(<violin>)[ c4^"a \"b\" \* c" d #markup[x \] #text(fill: red)[y]] ]"#));
         assert_eq!(m[0].text, r#"a "b" \* c"#);
         assert_eq!(m[1].text, r"x \] #text(fill: red)[y]");
     }
 
     #[test]
     fn markup_options() {
-        let items = notes(r#"#part(<violin>)[ c4 #markup(placement: below, system: true, align: center, size: 9pt, style: normal, weight: "bold", fill: red, font: Libertinus Serif)[solo] d _#markup(tracking: 1pt)[x] ]"#);
+        let items = notes(r#"#part(<violin>)[ c4 #markup(placement: below, system: true, align: center, size: 9pt, style: normal, weight: "bold", fill: red, font: Libertinus Serif)[solo] d_#markup(tracking: 1pt)[x] ]"#);
         let m = markups(&items);
         assert_eq!(m[0].placement, Placement::Below);
         assert_eq!(m[0].system, Some(true));
@@ -3295,9 +3302,9 @@ mod tests {
 
     #[test]
     fn text_errors() {
-        let e = error_messages(r#"#part(<violin>)[ c4^"dolce" d _"x"e ^#markup(placement: below)[y] f #markup(size: big)[z] #textbelow[pizz.] ]"#);
+        let e = error_messages(r#"#part(<violin>)[ c4 ^"dolce" d_"x"e f^#markup(placement: below)[y] f #markup(size: big)[z] #textbelow[pizz.] ]"#);
         let want = [
-            r#"write `c4 ^"dolce"`"#,
+            r#"write `c4^"dolce"`"#,
             r#"write `_"x" e`"#,
             "`^` and `placement:` disagree",
             "expected a size like",

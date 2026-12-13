@@ -40,8 +40,8 @@ music, or also at the top level of a file, where it applies to every part.
 
 The most common marks also have shorthands written directly after the note:
 `*` staccato, `_` tenuto, `>` accent, `^` marcato, `~` tie, `(` `)` slur,
-`[` `]` beam. Text has its own shorthand, a word of its own after the note:
-`^"dolce"` above, `_"pizz."` below, `-"cantabile"` placed automatically (see
+`[` `]` beam. Text has its own shorthand, attached to the note:
+`c4^"dolce"` above, `c4_"pizz."` below, `c4-"cantabile"` placed automatically (see
 [Staff and system text](../guide/text.md)).
 
 {{#rastrum commands}}

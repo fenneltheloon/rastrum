@@ -47,12 +47,12 @@ The metronome mark is put in parentheses **only** with `parens: true`. Dotted be
 
 ## Expressive text
 
-`^"…"` puts text above the preceding note and `_"…"` below it. The text is
+`c4^"…"` puts text above a note and `c4_"…"` below it. The text is
 Typst markup; see [Staff and system text](text.md) for system text and the
 `#markup` command:
 
 ```rastrum
-#part(<violin>)[ c4 ^"dolce" d e f _"pizz." | g1 ]
+#part(<violin>)[ c4^"dolce" d e f_"pizz." | g1 ]
 ```
 
 ## Pedalling
