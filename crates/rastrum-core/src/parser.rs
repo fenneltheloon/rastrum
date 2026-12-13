@@ -253,9 +253,6 @@ impl<'l> Parser<'l> {
         let span = Span { start: start + self.base, end: end + self.base };
         self.diags.push(Diagnostic::error(&self.sources, span, msg));
     }
-    fn warn(&mut self, span: Span, msg: impl Into<String>) {
-        self.diags.push(Diagnostic::warning(&self.sources, span, msg));
-    }
 
     fn skip_ws(&mut self) {
         loop {
@@ -739,11 +736,25 @@ impl<'l> Parser<'l> {
         if word == "parts" && self.eat('(') {
             let mut args = vec![];
             self.arg_list(&mut args);
-            // `#parts(@horn)[ … ]`: that part; `#parts(@oboe, @horn1)`: those.
+            // `#parts(@horn)[ … ]`: that part; `#parts(@oboe, @horn1)`: those;
+            // `#parts(flutes, of: (@flute1, @flute2))`: a part score of several players.
             let mut list = vec![];
+            let mut group: Option<(String, Span)> = None;
+            let (mut of, mut name) = (None, None);
             for a in args {
                 match a.name.as_deref() {
+                    None if group.is_none() && list.is_empty() && !a.quoted && !a.text.trim().starts_with('@') => group = self.label_arg(&a, "#parts(LABEL, of: (@flute1, @flute2))[ … ]"),
                     None => list.extend(self.ref_arg(&a, "#parts(@LABEL)[ … ]")),
+                    Some("of") => {
+                        if !a.text.contains('@') {
+                            let refs = self.handle_list(&a).into_iter().map(|(h, _)| format!("@{h}")).collect::<Vec<_>>().join(", ");
+                            self.arg_error(&a, format!("name the players with `@`: `of: ({refs})`"));
+                        } else {
+                            of = Some(self.handle_list(&a));
+                        }
+                    }
+                    Some("name") if a.quoted => name = Some(a.text.clone()),
+                    Some("name") => self.arg_error(&a, "expected the name in quotes, e.g. `name: \"Flutes 1–2\"`"),
                     Some(k @ ("part" | "only")) => {
                         let refs = self.handle_list(&a).into_iter().map(|(h, _)| format!("@{h}")).collect::<Vec<_>>().join(", ");
                         let k = k.to_string();
@@ -751,14 +762,30 @@ impl<'l> Parser<'l> {
                     }
                     Some(k) => {
                         let k = k.to_string();
-                        self.arg_error(&a, format!("`#parts(…)` takes only parts, `#parts(@horn)`, not `{k}:`"));
+                        self.arg_error(&a, format!("`#parts(…)` takes parts, `#parts(@horn)`, or a new part score of several players, `#parts(horns, of: (@horn1, @horn2), name: \"Horns\")`, not `{k}:`"));
                     }
                 }
             }
-            target = match list.len() {
-                0 => target,
-                1 => OutputTarget::Part(list[0].0.clone(), list[0].1),
-                _ => OutputTarget::Parts { only: Some(list) },
+            target = match (group, of) {
+                (Some((label, span)), Some(of)) => {
+                    if !list.is_empty() {
+                        self.error(start, "a part score of several players lists them in `of:`: `#parts(horns, of: (@horn1, @horn2))`");
+                    }
+                    OutputTarget::Group { label, span, of, name }
+                }
+                (Some((label, _)), None) => {
+                    self.error(start, format!("a new part score needs its players: `#parts({label}, of: (@flute1, @flute2))[ … ]`; for the settings of one player's part score, write `#parts(@{label})[ … ]`"));
+                    return;
+                }
+                (None, Some(_)) => {
+                    self.error(start, "give the new part score a label first: `#parts(flutes, of: (@flute1, @flute2))[ … ]`");
+                    return;
+                }
+                (None, None) => match list.len() {
+                    0 => target,
+                    1 => OutputTarget::Part(list[0].0.clone(), list[0].1),
+                    _ => OutputTarget::Parts { only: Some(list) },
+                },
             };
         }
         let Some(close) = self.open_body(start, word) else { return };
@@ -787,7 +814,7 @@ impl<'l> Parser<'l> {
                 out.push((w, Span { start: self.base + a.start + s, end: self.base + a.start + off }));
                 continue;
             }
-            if !matches!(c, '(' | ')' | ',' | ' ' | '\t' | '\n' | '\r') {
+            if !matches!(c, '(' | ')' | ',' | '@' | ' ' | '\t' | '\n' | '\r') {
                 let sp = Span { start: self.base + a.start + off, end: self.base + a.start + off + c.len_utf8() };
                 self.diags.push(Diagnostic::error(&self.sources, sp, format!("unexpected `{c}` in a list of parts; write part labels without brackets, e.g. `(oboe, horn1)`")));
             }
@@ -877,6 +904,7 @@ impl<'l> Parser<'l> {
             handle: "voice".into(),
             handle_span: span,
             instrument: "voice".into(),
+            instrument_span: None,
             name: Some(String::new()),
             short_name: None,
             staves: vec![StaffDef { voices: vec![items], lyrics: vec![], span }],
@@ -1053,7 +1081,7 @@ impl<'l> Parser<'l> {
     /// or nothing for an entry of the player list.
     fn part(&mut self, start: usize) -> Option<PartDef> {
         let args = self.struct_args();
-        let (mut label, mut name, mut short_name) = (None, None, None);
+        let (mut label, mut name, mut short_name, mut given) = (None, None, None, None);
         let mut n = 0;
         for a in &args {
             let key = match &a.name {
@@ -1068,10 +1096,11 @@ impl<'l> Parser<'l> {
                 "name" | "short" if !a.quoted => self.arg_error(a, format!("expected the name in quotes, e.g. `{key}: \"Violin I\"`")),
                 "name" => name = Some(a.text.clone()),
                 "short" => short_name = Some(a.text.clone()),
-                "" => self.arg_error(a, "`#part` takes the label, then `name:` and `short:`, e.g. `#part(violin1, name: \"Violin I\", short: \"Vln. I\")`"),
+                "instrument" => given = self.instrument_arg(a),
+                "" => self.arg_error(a, "`#part` takes the label, then `name:`, `short:` and `instrument:`, e.g. `#part(violin1, name: \"Violin I\", short: \"Vln. I\")`"),
                 k => {
                     let k = k.to_string();
-                    self.arg_error(a, format!("`#part` has no option `{k}` (valid: name, short)"));
+                    self.arg_error(a, format!("`#part` has no option `{k}` (valid: name, short, instrument)"));
                 }
             }
         }
@@ -1083,21 +1112,50 @@ impl<'l> Parser<'l> {
             self.skip_call_syntax();
             return None;
         };
-        let instrument = instruments::instrument_of_handle(&handle).to_string();
-        let inst = instruments::lookup(&instrument);
-        if inst.is_none() {
-            let span = self.sp(start);
-            self.warn(span, format!("unknown instrument `{instrument}`; using a treble-clef staff (run `rastrum instruments` for the list)"));
-        }
+        let (instrument, instrument_span) = match given {
+            Some((id, sp)) => (id, Some(sp)),
+            None => {
+                let instrument = instruments::instrument_of_handle(&handle).to_string();
+                if instruments::lookup(&instrument).is_none() {
+                    self.diags.push(Diagnostic::warning(
+                        &self.sources,
+                        handle_span,
+                        format!("`{handle}` is not an instrument, so this part gets a treble-clef staff: name its instrument with `instrument:`, e.g. `#part({handle}, instrument: clarinet)` (run `rastrum instruments` for the list)"),
+                    ));
+                }
+                (instrument, None)
+            }
+        };
         let save = self.pos;
         self.skip_ws();
         if !matches!(self.peek(), Some('[' | '{')) {
             // No body: an entry of the player list.
             self.pos = save;
-            return Some(PartDef { handle, handle_span, instrument, name, short_name, staves: vec![], span: self.sp(start) });
+            return Some(PartDef { handle, handle_span, instrument, instrument_span, name, short_name, staves: vec![], span: self.sp(start) });
         }
         let close = self.open_body(start, "part")?;
-        Some(self.part_with_body(handle, handle_span, instrument, name, short_name, start, End::Char(close)))
+        let mut p = self.part_with_body(handle, handle_span, instrument, name, short_name, start, End::Char(close));
+        p.instrument_span = instrument_span;
+        Some(p)
+    }
+
+    /// An instrument id argument, `instrument: clarinet-a` or the first
+    /// argument of `#set instrument(…)`: checked against the instrument list.
+    fn instrument_arg(&mut self, a: &Arg) -> Option<(String, Span)> {
+        let t = a.text.trim();
+        let span = Span { start: a.start + self.base, end: a.end + self.base };
+        if a.quoted || t.is_empty() || !t.chars().all(|c| is_ident_char(c) || c == '_') {
+            self.arg_error(a, "expected an instrument id, written bare: `instrument: clarinet-a` (run `rastrum instruments` for the list)");
+            return None;
+        }
+        match instruments::lookup(t) {
+            Some(i) => Some((i.id.to_string(), span)),
+            None => {
+                let hint = instruments::suggest(t).map(|s| format!(" (did you mean `{s}`?)")).unwrap_or_default();
+                self.arg_error(a, format!("unknown instrument `{t}`{hint}; run `rastrum instruments` for the list"));
+                None
+            }
+        }
     }
 
     /// The body of a part, up to `end`, as a part definition.
@@ -1125,7 +1183,7 @@ impl<'l> Parser<'l> {
             }
         }
         self.drum_lines = None;
-        PartDef { handle, handle_span, instrument, name, short_name, staves, span: self.sp(start) }
+        PartDef { handle, handle_span, instrument, instrument_span: None, name, short_name, staves, span: self.sp(start) }
     }
 
     // ── movements ──────────────────────────────────────────────────────
@@ -2346,8 +2404,21 @@ impl<'l> Parser<'l> {
             }
             return;
         }
+        if name == "set" && !top_level {
+            if let Some(item) = self.set_rule(start) {
+                items.push(item);
+            }
+            return;
+        }
         if STRUCTURE.contains(&name.as_str()) || HEADER_KEYS.contains(&name.as_str()) {
             self.skip_call_syntax();
+            if name == "instrument" && self.peek() == Some('(') {
+                let call_start = self.pos;
+                self.skip_call_syntax();
+                let args = self.src[call_start..self.pos].to_string();
+                self.error(start, format!("to change instrument, write `#set instrument{args}`"));
+                return;
+            }
             let place = match name.as_str() {
                 "voice" => "nowhere now: write the voices together, `#voices[ e2 f ][ c2 d ]`",
                 "staff" | "lyrics" => "directly inside a `#part[ … ]` (lyrics may also go in a `#staff[ … ]`)",
@@ -2389,6 +2460,45 @@ impl<'l> Parser<'l> {
         if let Some(item) = self.build_command(&canonical, &name, call, start) {
             items.push(item);
         }
+    }
+
+    /// After `#set` in music: `#set instrument(piccolo, name: "…", short: "…")`.
+    fn set_rule(&mut self, start: usize) -> Option<Item> {
+        self.skip_inline_ws();
+        let target = self.ident();
+        if target != "instrument" {
+            self.skip_call_syntax();
+            let msg = if target.is_empty() {
+                "expected what to set after `#set`: `#set instrument(piccolo)`".to_string()
+            } else {
+                format!("`#set {target}` is not available: in music, `#set` changes the instrument, `#set instrument(piccolo)` (set rules for other elements are planned, see issue #34)")
+            };
+            self.error(start, msg);
+            return None;
+        }
+        let entry = commands::lookup("set").map(|(c, _)| c)?;
+        if self.peek() != Some('(') {
+            self.error(start, "name the instrument: `#set instrument(piccolo)`");
+            return None;
+        }
+        let call = self.call(entry);
+        self.check_args("set instrument", &call, entry);
+        let Some(a) = call.get(0, "id").cloned() else {
+            self.error(start, "name the instrument: `#set instrument(piccolo)`");
+            return None;
+        };
+        let (id, _) = self.instrument_arg(&a)?;
+        let mut text = |key: &str| -> Option<String> {
+            let a = call.named(key)?.clone();
+            if !a.quoted {
+                self.arg_error(&a, format!("expected the name in quotes, e.g. `{key}: \"Piccolo\"`"));
+                return None;
+            }
+            Some(a.text)
+        };
+        let name = text("name");
+        let short = text("short");
+        Some(self.cmd(Command::SetInstrument { id, name, short }, start))
     }
 
     /// Shorthands that join a dynamic and a hairpin in one command: `#p<` and

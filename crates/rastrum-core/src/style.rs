@@ -380,6 +380,12 @@ style_group!(CapoStyle, "capo", "Capo", "How a capo changes the notation of fret
     roman: bool = true; "Number capo frets in Roman numerals (Capo II) rather than Arabic (Capo 2)."
 });
 
+style_group!(InstrumentStyle, "instruments", "Instrument changes", "What a part shows where the player changes instrument with `#set instrument(…)`." {
+    change_warning: bool = true; "Print a warning in the rests before the change, so the player has time to pick up the new instrument."
+    change_text: String = s("To {name}"); "The warning's text. `{name}` is the new instrument's full name and `{short}` its short name: `\"Muta in {name}\"`, `\"Take {short}\"`."
+    change_label: bool = true; "Print the new instrument's name above its first note."
+});
+
 /// True if `v` is a valid `cues.transpose` value.
 pub fn cue_transpose_valid(v: &str) -> bool {
     matches!(v, "auto" | "host" | "concert" | "written") || crate::pitch::Interval::parse(v).is_some()
@@ -416,6 +422,7 @@ pub struct Style {
     pub cues: CueStyle,
     pub tab: TabStyle,
     pub capo: CapoStyle,
+    pub instruments: InstrumentStyle,
     pub movements: MovementStyle,
 }
 
@@ -450,6 +457,7 @@ impl Style {
             CueStyle::group_doc(),
             TabStyle::group_doc(),
             CapoStyle::group_doc(),
+            InstrumentStyle::group_doc(),
             MovementStyle::group_doc(),
         ]
     }

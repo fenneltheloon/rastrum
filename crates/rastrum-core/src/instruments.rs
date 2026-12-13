@@ -379,6 +379,18 @@ pub fn lookup(id: &str) -> Option<&'static Instrument> {
         .or_else(|| INSTRUMENTS.iter().find(|i| i.aliases.contains(&id.as_str())))
 }
 
+/// The closest instrument id to a misspelled one.
+pub fn suggest(id: &str) -> Option<&'static str> {
+    let id = id.to_ascii_lowercase();
+    let id = id.as_str();
+    INSTRUMENTS
+        .iter()
+        .flat_map(|i| std::iter::once(i.id).chain(i.aliases.iter().copied()).map(move |n| (i.id, crate::commands::distance(n, id))))
+        .min_by_key(|(_, d)| *d)
+        .filter(|(_, d)| *d <= 2 && id.len() > 2)
+        .map(|(i, _)| i)
+}
+
 /// A drum/percussion instrument mapped onto a staff.
 #[derive(Clone, Copy, Debug)]
 pub struct DrumNote {

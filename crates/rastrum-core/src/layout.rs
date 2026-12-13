@@ -986,25 +986,31 @@ impl<'a> Engraver<'a> {
     }
 
     // ── line breaking ───────────────────────────────────────────────────
-    fn name_of(&self, p: &crate::model::Part, first: bool) -> Option<String> {
+    fn name_of(&self, p: &crate::model::Part, first: bool, t: Frac) -> Option<String> {
         let show = self.st.names.show.as_str();
         if show == "none" || (self.s.parts.len() == 1 && (!self.st.names.single_part || !first)) {
             return None;
         }
+        // After an instrument change, the new instrument's names.
+        let (full, short) = p.names_at(t);
         let n = match show {
-            "full" => &p.name,
-            "short" => &p.short,
-            _ => if first { &p.name } else { &p.short },
+            "full" => full,
+            "short" => short,
+            _ => if first { full } else { short },
         };
-        if n.is_empty() { None } else { Some(n.clone()) }
+        if n.is_empty() { None } else { Some(n.to_string()) }
     }
 
     fn names_width(&self, first: bool) -> f64 {
         let mut w: f64 = 0.0;
         for p in &self.s.parts {
-            if let Some(name) = self.name_of(p, first) {
-                for line in name.split('\n') {
-                    w = w.max(text_width(line, self.st.text.name_size, false));
+            // Any system may start after an instrument change.
+            let times = std::iter::once(Frac::ZERO).chain(if first { vec![] } else { p.changes.iter().map(|c| c.time).collect() });
+            for t in times {
+                if let Some(name) = self.name_of(p, first, t) {
+                    for line in name.split('\n') {
+                        w = w.max(text_width(line, self.st.text.name_size, false));
+                    }
                 }
             }
         }
@@ -1334,7 +1340,7 @@ impl<'a> Engraver<'a> {
         self.draw_barlines(&mut sys, plan, &mids, &vis, x0);
         self.draw_brackets(&mut sys, &mids, &vis, x0);
         for p in &s.parts {
-            let Some(name) = self.name_of(p, sys_index == 0) else { continue };
+            let Some(name) = self.name_of(p, sys_index == 0, s.measures[first_unit.first].start) else { continue };
             let shown: Vec<usize> = p.staves.clone().filter(|&i| vis[i]).collect();
             if shown.is_empty() {
                 continue;

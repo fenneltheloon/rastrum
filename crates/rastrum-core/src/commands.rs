@@ -398,6 +398,15 @@ pub const COMMANDS: &[CommandDoc] = &[
             named("octave", "number", "Moves this cue by whole octaves, e.g. `-1`."),
         ])
         .music("music"),
+    C::new(&["set"], "Parts and cues", Here,
+        "A set rule. In music, `#set instrument(…)` changes the player's instrument from here on: transposition, clef, key signature, range and the name on later systems. The part shows \"To Piccolo\" in the rests before the change and the new instrument's name at its first note. It must keep the number of staves and the kind of staff.",
+        "c''4 d e f | r1 | #set instrument(piccolo) g4 a b c")
+        .params(&[
+            req("id", "instrument id", "The new instrument: `piccolo`, `clarinet-a`, `cor-anglais`."),
+            named("name", "string", "The full name from here on (default: the instrument's)."),
+            named("short", "string", "The short name on later systems (default: the instrument's)."),
+        ])
+        .syntax("#set instrument(id, name: \"…\", short: \"…\")"),
     C::new(&["only"], "Parts and cues", Here,
         "Commands that apply to one kind of output only: line breaks, page-turn texts or labels for the part scores, or marks for the full score. The brackets may hold commands only, no notes or rests.",
         "c1 #only(in: parts)[#break] d1")
@@ -593,6 +602,7 @@ mod tests {
             // Commands with required named arguments.
             match n {
                 "cue" => src = "#cue(@oboe)".into(),
+                "set" => src = "#set instrument(piccolo)".into(),
                 "only" => src = "#only(in: parts)".into(),
                 "tuning" => src = "#tuning(preset: drop-d)".into(),
                 "capo" => src = "#capo(fret: 2)".into(),
