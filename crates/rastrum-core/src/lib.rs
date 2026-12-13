@@ -110,9 +110,6 @@ pub struct Options {
     /// In a work with movements, engrave only these, by handle (`adagio`) or
     /// number from 1 (`"2"`).
     pub movements: Option<Vec<String>>,
-    /// A work with movements must have a player list (`require-player-list`
-    /// in `rastrum.toml`).
-    pub require_player_list: bool,
     /// Set by the engraver for each movement: the number of its first bar,
     /// less one, when bar numbers run on through the work.
     #[serde(skip)]
@@ -137,7 +134,6 @@ impl Default for Options {
             embed_text: false,
             style: serde_json::Value::Null,
             movements: None,
-            require_player_list: false,
             first_bar: 0,
             first_mark: 0,
             tacet_staves: vec![],
@@ -369,7 +365,7 @@ pub fn check_project(src: &str, loader: Loader) -> Vec<Diagnostic> {
     check_project_with(src, loader, &Options::default())
 }
 
-/// Parse and check a project with these options (`require_player_list`).
+/// Parse and check a project with these options.
 pub fn check_project_with(src: &str, loader: Loader, opts: &Options) -> Vec<Diagnostic> {
     let (doc, mut diags, sources) = parser::parse_project(src, loader);
     if diags.iter().any(|d| d.is_error()) {

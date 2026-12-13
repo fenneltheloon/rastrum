@@ -135,11 +135,9 @@ Keys take any mode: `major minor dorian phrygian lydian mixolydian locrian`, or 
 #parts(@horn)[ #subtitle[Horn in F] ]               // one part score
 // #only(in: parts)[break] keeps commands in the part scores only
 
-// A work in movements: an optional player list, then one block per movement.
-#part(flute, name: "Flute")                                     // no body: a player of every movement
+// A work in movements: each movement holds the parts that play in it.
 #movement(adagio, title: "Adagio")[                             // handle and full name, both optional
-  #tacet(@oboe)                                           // sits this movement out
-  #include "parts/<label>/2.ras"                    // one file per player
+  #part(flute)[ #include "parts/flute/2.ras" ]                  // one file per player; anyone missing is tacet
 ]
 ```
 
@@ -179,7 +177,7 @@ Highlights:
 * **Text**: Noto Serif by default (`text.font`), embedded in the CLI.
 * **Polymeter**: time and key signatures belong to parts; meters with the same number of beats (3/4 and 9/8, 4/4 and 12/8) line up bar for bar, others where their barlines coincide (`polymeter.align`).
 * **Condensed scores**: `condense.enabled` pairs like instruments (a2, 1., 2., chords or voices) and hides empty staves.
-* **Multi-file projects**: `#include` parts, lyrics and house styles; `#include "parts/<label>/2.ras"` in a movement for one file per player; an optional `rastrum.toml` so every command works from any folder of the project, compiles one included file in context and rebuilds with `--watch`.
+* **Multi-file projects**: `#include` parts, lyrics and house styles; `#part(flute)[ #include "parts/flute/2.ras" ]` in a movement for one file per player; an optional `rastrum.toml` so every command works from any folder of the project, compiles one included file in context and rebuilds with `--watch`.
 * **Movements**: `#movement(adagio, title: "Adagio")[ … ]` blocks with headings, tacet lines in part scores, `#attacca`, and bar numbers that restart or run on.
 * **Accidentals**: common-practice, Second Viennese School or modernist duration rules, with cautionary accidentals (plain or in parentheses) for every common case, trill intervals and split-stem altered unisons. See `accidentals`, `cautionary` and related style groups.
 * **Beaming**: automatic by meter, `[ ]` manual beams, `#nobeam`, `#autobeam(off)`, `#beamgroups(3+3+2)`.

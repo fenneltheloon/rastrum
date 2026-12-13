@@ -24,15 +24,13 @@ commands (blocks).
   #dynamics(place: above)[ s2 s2-< | s1-f ]     marks where no note starts
   #staff[ #voices[ … ][ … ] ]                   several staves / voices
 ]
-#part(label, name: "Full name")               player list entry (works with movements)
-#movement(handle, title: "Full name")[        one movement: what the top level holds
-  #tacet(@label, @label)                      players who sit it out
-  #include "parts/<label>/2.ras"                one file per player of the list
+#movement(handle, title: "Full name")[          one movement: what the top level holds
+  #part(cello)[ #include "parts/cello/2.ras" ]  its players; anyone else is tacet
 ]
 #score[ header fields, #style[ … ], #commands ] full-score settings
 #parts[ … ]                                     settings for every part score
-#parts(@horn1)[ … ]                        settings for one part score
-#parts(@oboe, @horn1)[ … ]                only these parts get part scores
+#parts(@horn1)[ … ]                             settings for one part score
+#parts(@oboe, @horn1)[ … ]                      only these parts get part scores
 ```
 
 ## Structural commands

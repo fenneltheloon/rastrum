@@ -410,7 +410,7 @@ pub const COMMANDS: &[CommandDoc] = &[
         .at("top level, movement, `#score`/`#parts`")
         .text("text"),
     C::new(&["part"], "Blocks and header", Structure,
-        "A part: one player or section. Without a body it is an entry of the player list of a work in movements.",
+        "A part: one player or section. In a work with movements, each movement holds the parts that play in it; a player with no part in a movement is tacet there. Names given in one movement carry over to the others.",
         "#part(violin1, name: \"Violin I\", short: \"Vln. I\")[ c4 d e f | g1 ]")
         .at("top level, movement")
         .params(&[
@@ -449,18 +449,13 @@ pub const COMMANDS: &[CommandDoc] = &[
             opt("title", "string", "The full name, printed in the movement's heading."),
         ])
         .music("top-level content"),
-    C::new(&["tacet"], "Blocks and header", Structure,
-        "Players of the player list who do not play in this movement.",
-        "#part(flute)\n#part(oboe)\n#movement[ #tacet(@oboe) #part(flute)[ c1 ] ]")
-        .at("in a movement")
-        .syntax("#tacet(@label, …)"),
     C::new(&["let"], "Blocks and header", Structure,
         "A variable: music inserted with `#name`, each time as a fresh copy.",
         "#let motif = [ c8 d e f ]\n#part(flute)[ #motif #motif ]")
         .at("top level, movement")
         .syntax("#let name = [music]"),
     C::new(&["include"], "Blocks and header", Structure,
-        "Read a file where it is written, relative to the file that contains the `#include`. Inside a movement, a path with `<label>` reads one file per player of the player list, each as that player's part.",
+        "Read a file where it is written, relative to the file that contains the `#include`. Inside a part, the file is that part's music: `#part(cello)[ #include \"parts/cello/2.ras\" ]`.",
         "#include \"parts/flute.ras\"")
         .at("anywhere")
         .syntax("#include \"path\""),

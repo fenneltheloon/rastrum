@@ -34,8 +34,7 @@ the same instrument need numbers:
 Everything else refers to a part by its label with `@`, as Typst refers to a
 label: [cues](cues.md)
 (`#cue(@violin1)`), [output settings](../layout/parts.md)
-(`#parts(@violin1)[ … ]`), [tacet lines](movements.md) (`#tacet(@violin1)`);
-and, without the `@`, part scores on the command line
+(`#parts(@violin1)[ … ]`); and, without the `@`, part scores on the command line
 (`--part violin1`, which writes `violin1.pdf`) and in Typst
 (`part: "violin1"`). Renaming a part's display name changes none of these.
 

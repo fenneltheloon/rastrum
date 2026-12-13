@@ -100,7 +100,7 @@ pub struct MovementOut {
     pub start: String,
     /// In a part score: the player does not play in this movement.
     pub tacet: bool,
-    /// Text printed instead of music for a tacet movement (`#tacet`).
+    /// Text printed instead of music for a tacet movement (a movement with no part for this player).
     pub tacet_text: String,
     /// A line naming the players who are tacet (`movements.tacet-list`).
     pub tacet_list: Option<String>,

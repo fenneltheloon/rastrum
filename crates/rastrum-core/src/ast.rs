@@ -22,9 +22,6 @@ pub struct Document {
     pub parts: Vec<PartDef>,
     /// `#score[ … ]`, `#parts[ … ]` and `#parts(@horn)[ … ]` blocks, in order.
     pub outputs: Vec<OutputBlock>,
-    /// The player list: `#part(label, name: "Name")` with no body, at the top level of
-    /// a work with movements.
-    pub players: Vec<PartDef>,
     /// `#movement(handle, title: "Name")[ … ]` blocks, in order. Empty for a work of
     /// one movement written without them.
     pub movements: Vec<Movement>,
@@ -44,8 +41,6 @@ pub struct Movement {
     /// The movement's own header fields, commands, `global`, style, parts and
     /// output blocks.
     pub doc: Document,
-    /// Players who do not play in this movement: `#tacet(@viola, @violin2)`.
-    pub tacet: Vec<(String, Span)>,
     pub span: Span,
 }
 

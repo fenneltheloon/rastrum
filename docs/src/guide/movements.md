@@ -102,44 +102,32 @@ movements is the same player, so they get one part score, and
 [cues](cues.md), `#parts(@violin1)`, `--part violin1` and Typst's
 `part: "violin1"` all work as for a single movement.
 
-### The player list (optional)
+### Which players play, and in what order
 
-A `#part` without a body, at the top level of the work, lists a player: their
-label, names, and place in score order.
+There is no player list: each movement's `#part`s say who plays in it, and
+the first system of a movement names exactly those players.
 
 ```rastrum
 #title[Divertimento]
-#part(flute, name: "Flute", short: "Fl.")
-#part(oboe, name: "Oboe", short: "Ob.")
-#part(horn1, name: "Horn in F", short: "Hn.")
-
 #movement(title: "Allegro")[
-  #part(horn1)[ c'2 g | c1 |. ]
-  #part(flute)[ e'2 d | c1 |. ]
+  #part(flute, name: "Flute", short: "Fl.")[ e'2 d | c1 |. ]
+  #part(horn1, name: "Horn in F", short: "Hn.")[ c'2 g | c1 |. ]
 ]
 #movement(title: "Romanze")[
-  #part(oboe)[ a'2 b | c1 |. ]
   #part(flute)[ c'1 | c |. ]
+  #part(oboe, name: "Oboe", short: "Ob.")[ a'2 b | c1 |. ]
 ]
 ```
 
-With a player list:
-
-- Score order follows the list in every movement, whatever order the parts are
-  written in inside a movement.
-- A part in a movement that is not on the list is an error that suggests the
-  closest label, which catches `#part(vilin1)` in the third movement.
-- Names come from the list. A movement can change a player's names for itself
-  by giving them again: `#part(clarinet1, name: "Clarinet in A")[ … ]`.
-
-Without a list, everything is inferred from the part labels as written. A
-player's names come from where they first appear, and score order is the order
-of first appearance. A player who first appears in a later movement goes after
-the part written before it in that movement, so a piccolo that joins in the
-finale lands next to the flute rather than at the bottom.
-
-A project that wants every label checked can require the list in its
-[project file](multi-file.md#the-project-file): `require-player-list = true`.
+- A player's names come from the first movement that gives them, so they need
+  to be written only once. A movement can change them for itself by giving them
+  again: `#part(clarinet1, name: "Clarinet in A")[ … ]`.
+- Score order is the order of first appearance. A player who first appears in
+  a later movement goes after the part written before it in that movement, so a
+  piccolo that joins in the finale lands next to the flute rather than at the
+  bottom. Above, the oboe goes between the flute and the horn.
+- A label that appears in only one movement and is close to another label gets
+  a warning, which catches `#part(vilin1)` in the third movement.
 
 ### Tacet
 
@@ -153,15 +141,12 @@ A player with no part in a movement is *tacet* in it.
 - A part that is present but only rests (`#part(viola)[ R*48 ]`) is not tacet:
   it is engraved as written, as a multi-bar rest.
 
-`#tacet(@violin2, @viola)` inside a movement says so outright. It is needed
-with [one file per player](multi-file.md#one-file-per-player), and is an error for a
-player who has music in that movement.
-
 ```rastrum,part=viola,page
-#part(violin1, name: "Violin I")
-#part(viola, name: "Viola")
-#movement(title: "Allegro")[ #part(violin1)[ c'1 | d1 |. ] #part(viola)[ c1 | b,1 |. ] ]
-#movement(title: "Adagio")[ #tacet(@viola) #part(violin1)[ e'1 |. ] ]
+#movement(title: "Allegro")[
+  #part(violin1, name: "Violin I")[ c'1 | d1 |. ]
+  #part(viola, name: "Viola")[ c1 | b,1 |. ]
+]
+#movement(title: "Adagio")[ #part(violin1)[ e'1 |. ] ]
 #movement(title: "Presto")[ #part(violin1)[ c'1 |. ] #part(viola)[ c1 |. ] ]
 ```
 
@@ -173,8 +158,6 @@ second movement, in those bars. Cueing a player who is tacet in that movement
 is an error, and a cue cannot reach into another movement.
 
 ```rastrum,fail
-#part(flute)
-#part(oboe)
 #movement[ #part(flute)[ c'1 ] #part(oboe)[ c'1 ] ]
 #movement(title: "Adagio")[ #part(oboe)[ #cue(@flute)[R] ] ]
 ```
@@ -199,9 +182,7 @@ the tacet players, such as *Trombones 1–3, Tuba tacet*. It goes well with
 
 ```rastrum
 #style[ movements.first-system: all ]
-#part(flute, name: "Flute")
-#part(oboe, name: "Oboe")
-#movement(title: "Allegro")[ #part(flute)[ c'1 |. ] #part(oboe)[ a'1 |. ] ]
+#movement(title: "Allegro")[ #part(flute, name: "Flute")[ c'1 |. ] #part(oboe, name: "Oboe")[ a'1 |. ] ]
 #movement(title: "Air")[ #part(flute)[ e'1 | d1 |. ] ]
 ```
 

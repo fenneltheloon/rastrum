@@ -61,7 +61,6 @@ PROJECTS:
     [project]
     main = \"score.ras\"          the main file
     output = \"build/\"           where build and parts write (optional)
-    require-player-list = true  works with movements must list their players
   With it, commands need no input file. Compiling a file the main file includes
   engraves it in context: that movement, or that part of that movement.
 ";
@@ -90,7 +89,6 @@ struct Args {
     new_movements: Vec<String>,
     layout: Option<String>,
     watch: bool,
-    require_player_list: bool,
 }
 
 /// A `--set` value: JSON when it parses as JSON (numbers, booleans, arrays), else a string.
@@ -286,7 +284,6 @@ fn engrave_opts(args: &Args) -> Options {
         part: args.parts.first().cloned(),
         style: Value::Object(args.style.clone()),
         movements: if args.movements.is_empty() { None } else { Some(args.movements.clone()) },
-        require_player_list: args.require_player_list,
         ..Default::default()
     }
 }
@@ -304,8 +301,6 @@ struct Config {
 struct ProjectConfig {
     main: Option<PathBuf>,
     output: Option<PathBuf>,
-    #[serde(default)]
-    require_player_list: bool,
 }
 
 /// The nearest `rastrum.toml` at or above `dir`: its folder and settings.
@@ -342,7 +337,6 @@ fn in_project(mut a: Args) -> Result<Args, String> {
         }
         return Ok(a);
     };
-    a.require_player_list = cfg.project.require_player_list;
     let Some(main) = cfg.project.main.map(|m| root.join(m)) else {
         if a.input.is_none() {
             return Err(format!("{} does not name the main file: add `main = \"score.ras\"` under [project]", root.join("rastrum.toml").display()));
@@ -730,7 +724,7 @@ fn new_score(args: &Args) -> Result<(), String> {
 }
 
 /// `rastrum new <folder> --movements "A,B" [--layout by-movement|by-player]`:
-/// a project folder with `rastrum.toml`, a main file with the player list, and
+/// a project folder with `rastrum.toml`, a main file, and
 /// one file per movement or per player and movement.
 fn new_project(args: &Args) -> Result<(), String> {
     let dir = args.input.clone().ok_or("usage: rastrum new <folder> --movements \"Allegro,Adagio\" [--layout by-movement|by-player]")?;
@@ -753,25 +747,32 @@ fn new_project(args: &Args) -> Result<(), String> {
         std::fs::write(&p, text).map_err(|e| format!("cannot write {}: {e}", p.display()))
     };
     write("rastrum.toml", "[project]\nmain = \"score.ras\"\noutput = \"build/\"\n".into())?;
-    let mut main = format!("#title[{title}]\n#composer[]\n\n// The players, in score order.\n");
-    for (label, inst) in &players {
-        main.push_str(&format!("#part({label}, name: \"{}\", short: \"{}\")\n", inst.name, inst.short));
-    }
-    main.push('\n');
+    let mut main = format!("#title[{title}]\n#composer[]\n\n");
+    // Each movement names its players; the first gives their names. A player
+    // with no part in a movement is tacet there.
     for (i, name) in args.new_movements.iter().enumerate() {
         let n = i + 1;
         let handle = slug(name);
         let head = format!("#movement({handle}, title: \"{name}\")[\n  #key(c, major)\n  #time(4/4)\n");
+        let part = |label: &str, inst: &rastrum_core::instruments::Instrument| -> String {
+            if n == 1 {
+                format!("#part({label}, name: \"{}\", short: \"{}\")", inst.name, inst.short)
+            } else {
+                format!("#part({label})")
+            }
+        };
         if by_player {
-            main.push_str(&format!("{head}  #include \"parts/<label>/{n}.ras\"\n]\n\n"));
+            let mut m = head;
             for (label, inst) in &players {
+                m.push_str(&format!("  {}[ #include \"parts/{label}/{n}.ras\" ]\n", part(label, inst)));
                 write(&format!("parts/{label}/{n}.ras"), starter_music(inst, ""))?;
             }
+            main.push_str(&format!("{m}]\n\n"));
         } else {
             let file = format!("{n}-{handle}.ras");
             let mut m = head;
             for (label, inst) in &players {
-                m.push_str(&format!("  #part({label})[\n{}  ]\n", starter_music(inst, "    ")));
+                m.push_str(&format!("  {}[\n{}  ]\n", part(label, inst), starter_music(inst, "    ")));
             }
             m.push_str("]\n");
             write(&file, m)?;

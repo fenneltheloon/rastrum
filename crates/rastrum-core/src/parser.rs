@@ -86,7 +86,7 @@ fn legacy_hint(word: &str, head: &str) -> String {
                 format!("#movement({})[ … ]", args.join(", "))
             }
         }
-        "tacet" => format!("#tacet({})", if labels.is_empty() { "@label".into() } else { labels.iter().map(|l| format!("@{l}")).collect::<Vec<_>>().join(", ") }),
+        "tacet" => "no `#tacet`: leave out the part of a player who does not play".into(),
         "include" => format!("#include \"{}\"", strings.first().map_or("file.ras", |s| s.as_str())),
         "let" => {
             let name = head.split('=').next().unwrap_or("name").trim();
@@ -125,12 +125,9 @@ pub fn parse_project(src: &str, loader: Loader) -> (Document, Vec<Diagnostic>, S
         loader,
         stack: vec![],
         cmd_end: usize::MAX,
-        players: vec![],
         in_movement: false,
         movement_count: 0,
         cur_part: None,
-        mv_tacet: vec![],
-        mv_patterns: vec![],
         outer_vars: None,
         global_span: None,
         owners: vec![],
@@ -170,19 +167,12 @@ struct Parser<'l> {
     /// Where the last command in music ended, to word the error for `#p#<`
     /// (two commands with no space) apart from `c4#p`.
     cmd_end: usize,
-    /// Labels of the player list, in order.
-    players: Vec<String>,
     /// Inside a `#movement[ … ]` block.
     in_movement: bool,
     /// Movements started so far (the index of the next one).
     movement_count: usize,
     /// Label of the part being parsed, if any.
     cur_part: Option<String>,
-    /// The current movement's `#tacet(@…)` labels.
-    mv_tacet: Vec<(String, Span)>,
-    /// The current movement's `#include "…<label>…"`: pattern, file it
-    /// was written in, span.
-    mv_patterns: Vec<(String, String, Span)>,
     /// Work-level variable names, while inside a movement.
     outer_vars: Option<Vec<String>>,
     /// Where a work-level `#global[ … ]` was written.
@@ -670,20 +660,17 @@ impl<'l> Parser<'l> {
                 if let Some(p) = self.part(start) {
                     if p.has_music() {
                         doc.parts.push(p);
-                    } else if self.in_movement {
-                        let h = p.handle.clone();
-                        self.error(start, format!("a part inside a movement needs its music: `#part({h})[ … ]`; if it does not play in this movement, write `#tacet(@{h})`"));
                     } else {
-                        if self.players.contains(&p.handle) {
-                            self.diags.push(Diagnostic::error(&self.sources, p.handle_span, format!("`@{}` is already in the player list", p.handle)));
-                        }
-                        self.players.push(p.handle.clone());
-                        doc.players.push(p);
+                        let h = p.handle.clone();
+                        self.error(start, format!("a part needs its music: `#part({h})[ … ]`; a work in movements finds its players in each movement, so there is no player list"));
                     }
                 }
             }
             "movement" => self.movement(doc, start),
-            "tacet" => self.tacet(start),
+            "tacet" => {
+                self.skip_call_syntax();
+                self.error(start, "a player is tacet in every movement that has no `#part` for them: leave the part out, no `#tacet` needed");
+            }
             "include" => {
                 self.skip_ws();
                 let path_start = self.pos;
@@ -691,12 +678,8 @@ impl<'l> Parser<'l> {
                 self.pos = path_start;
                 if is_pattern {
                     let pat = self.string().unwrap_or_default();
-                    let span = self.sp(start);
-                    if !self.in_movement {
-                        self.error(start, "an `#include` with `<label>` in its path reads one file per player, so it goes inside a `#movement[ … ]`");
-                    } else {
-                        self.mv_patterns.push((pat, self.file.clone(), span));
-                    }
+                    let eg = pat.replace("<label>", "cello");
+                    self.error(start, format!("include each player's file in their part, so the movement knows who plays: `#part(cello)[ #include \"{eg}\" ]`"));
                 } else if let Some(saved) = self.enter_include(start) {
                     self.top_level_in(doc, End::Eof);
                     self.leave_include(saved);
@@ -1050,7 +1033,7 @@ impl<'l> Parser<'l> {
 
     // ── parts and staves ───────────────────────────────────────────────
     /// After `#part`: `(label, name: "…", short: "…")`, then the body `[ … ]`,
-    /// or nothing for an entry of the player list.
+    /// or nothing (an error the caller reports).
     fn part(&mut self, start: usize) -> Option<PartDef> {
         let args = self.struct_args();
         let (mut label, mut name, mut short_name) = (None, None, None);
@@ -1092,7 +1075,7 @@ impl<'l> Parser<'l> {
         let save = self.pos;
         self.skip_ws();
         if !matches!(self.peek(), Some('[' | '{')) {
-            // No body: an entry of the player list.
+            // No body: the caller reports it.
             self.pos = save;
             return Some(PartDef { handle, handle_span, instrument, name, short_name, staves: vec![], span: self.sp(start) });
         }
@@ -1170,96 +1153,22 @@ impl<'l> Parser<'l> {
         self.outer_vars = Some(work_vars.keys().cloned().collect());
         let mut inner = Document::default();
         self.top_level_in(&mut inner, End::Char(close));
-        let tacet = std::mem::take(&mut self.mv_tacet);
-        for (pat, from, span) in std::mem::take(&mut self.mv_patterns) {
-            self.include_parts(&mut inner, &tacet, &pat, &from, span);
-        }
-        for (h, sp) in &tacet {
-            if inner.parts.iter().any(|p| &p.handle == h) {
-                self.diags.push(Diagnostic::error(&self.sources, *sp, format!("`@{h}` is marked tacet but has music in this movement")));
-            }
-        }
-        if !inner.players.is_empty() {
-            for p in std::mem::take(&mut inner.players) {
-                self.diags.push(Diagnostic::error(&self.sources, p.span, "the player list goes at the top level of the work, before the movements"));
-            }
-        }
         self.vars = work_vars;
         self.outer_vars = None;
         self.in_movement = false;
         let title = title.or_else(|| inner.header.iter().find(|(k, _)| k == "title").map(|(_, v)| v.clone()));
         inner.header.retain(|(k, _)| k != "title");
-        doc.movements.push(Movement { handle, title, doc: inner, tacet, span: self.sp(start) });
+        doc.movements.push(Movement { handle, title, doc: inner, span: self.sp(start) });
     }
 
-    /// After `#tacet`: `(@label, …)`.
-    fn tacet(&mut self, start: usize) {
-        if !self.in_movement {
-            self.error(start, "`#tacet(@label)` goes inside a `#movement[ … ]`");
-        }
-        let args = self.struct_args();
-        if args.is_empty() {
-            self.error(start, "expected the players who do not play, e.g. `#tacet(@violin2, @viola)`");
-        }
-        for a in &args {
-            if let Some(name) = &a.name {
-                let name = name.clone();
-                self.arg_error(a, format!("`#tacet` takes only players, not `{name}:`; e.g. `#tacet(@violin2, @viola)`"));
-                continue;
-            }
-            if let Some((h, sp)) = self.ref_arg(a, "#tacet(@LABEL)") {
-                if self.in_movement {
-                    self.mv_tacet.push((h, sp));
-                }
-            }
-        }
-    }
-
-    /// `#include "…<label>…"` in a movement: one file per player of the list, each the
-    /// body of that player's part.
-    fn include_parts(&mut self, inner: &mut Document, tacet: &[(String, Span)], pat: &str, from: &str, span: Span) {
-        if self.players.is_empty() {
-            self.diags.push(Diagnostic::error(&self.sources, span, "an `#include` with `<label>` reads one file per player, so it needs a player list: write `#part(label, name: \"Name\")` (with no body) for each player at the top of the work"));
-            return;
-        }
-        for h in self.players.clone() {
-            if tacet.iter().any(|t| t.0 == h) || inner.parts.iter().any(|p| p.handle == h) {
-                continue;
-            }
-            let name = source::resolve(from, &pat.replace("<label>", &h));
-            if self.stack.contains(&name) || name == self.file {
-                self.diags.push(Diagnostic::error(&self.sources, span, format!("`{name}` includes itself (include cycle)")));
-                continue;
-            }
-            match (self.loader)(&name) {
-                Err(e) => {
-                    self.diags.push(Diagnostic::error(&self.sources, span, format!("cannot read `{name}` for `@{h}` ({e}); if it does not play in this movement, write `#tacet(@{h})`")));
-                }
-                Ok(text) => {
-                    let outer = self.cur_part.replace(h.clone());
-                    let saved = self.switch_to(&name, text);
-                    self.cur_part = outer;
-                    self.stack.push(name.clone());
-                    let instrument = instruments::instrument_of_handle(&h).to_string();
-                    let p = self.part_with_body(h.clone(), span, instrument, None, None, 0, End::Eof);
-                    self.leave_include(saved);
-                    inner.parts.push(p);
-                }
-            }
-        }
-    }
-
-    /// Checks that need the whole work: where music, the player list and
-    /// `global` may go, and that every label in a movement is a player.
+    /// Checks that need the whole work: where music and
+    /// `global` may go, movement handles, and likely typos in labels.
     fn check_work(&mut self, doc: &Document) {
         if doc.movements.is_empty() {
-            for p in &doc.players {
-                self.diags.push(Diagnostic::error(&self.sources, p.span, format!("`#part({})` has no music: add its body `[ … ]`, or, in a work with movements, put its music in the `#movement[ … ]` blocks", p.handle)));
-            }
             return;
         }
         for p in &doc.parts {
-            self.diags.push(Diagnostic::error(&self.sources, p.span, format!("this work has movements, so music belongs inside a `#movement[ … ]`; to list `@{}` as a player of every movement, leave out its body `[ … ]`", p.handle)));
+            self.diags.push(Diagnostic::error(&self.sources, p.span, format!("this work has movements, so `#part({})[ … ]` goes inside each `#movement[ … ]` it plays in", p.handle)));
         }
         if let Some(sp) = self.global_span {
             self.diags.push(Diagnostic::error(&self.sources, sp, "this work has movements, so `#global[ … ]` goes inside a movement: its spacers count that movement's bars"));
@@ -1269,28 +1178,36 @@ impl<'l> Parser<'l> {
             if let Some((h, sp)) = &m.handle {
                 if seen.contains(&h.as_str()) {
                     self.diags.push(Diagnostic::error(&self.sources, *sp, format!("two movements have the handle `{h}`")));
-                } else if self.players.contains(h) || doc.movements.iter().any(|m| m.doc.parts.iter().any(|p| &p.handle == h)) {
+                } else if doc.movements.iter().any(|m| m.doc.parts.iter().any(|p| &p.handle == h)) {
                     self.diags.push(Diagnostic::error(&self.sources, *sp, format!("`{h}` is a part label; give the movement a different handle")));
                 }
                 seen.push(h);
             }
         }
-        if self.players.is_empty() {
-            return;
-        }
-        let players = self.players.clone();
-        let check = |p: &mut Self, h: &str, sp: Span| {
-            if !players.iter().any(|x| x == h) {
-                let hint = closest(h, &players).map(|c| format!(" (did you mean `@{c}`?)")).unwrap_or_default();
-                p.diags.push(Diagnostic::error(&p.sources, sp, format!("`@{h}` is not in the player list{hint}; the players are: {}", players.join(", "))));
+        // A label in only one movement that is close to another label is
+        // probably a typo (`vilin1` for `violin1`).
+        let labels: Vec<String> = {
+            let mut v: Vec<String> = vec![];
+            for m in &doc.movements {
+                for p in &m.doc.parts {
+                    if !v.contains(&p.handle) {
+                        v.push(p.handle.clone());
+                    }
+                }
             }
+            v
         };
         for m in &doc.movements {
             for part in &m.doc.parts {
-                check(self, &part.handle, part.handle_span);
-            }
-            for (h, sp) in &m.tacet {
-                check(self, h, *sp);
+                let count = doc.movements.iter().filter(|o| o.doc.parts.iter().any(|p| p.handle == part.handle)).count();
+                if count > 1 {
+                    continue;
+                }
+                let others: Vec<String> = labels.iter().filter(|l| **l != part.handle).cloned().collect();
+                if let Some(c) = closest(&part.handle, &others) {
+                    let h = &part.handle;
+                    self.diags.push(Diagnostic::warning(&self.sources, part.handle_span, format!("`{h}` plays in no other movement; did you mean `{c}`?")));
+                }
             }
         }
     }

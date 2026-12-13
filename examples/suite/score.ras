@@ -1,25 +1,24 @@
-// A work in movements, one file per player and movement: parts/<label>/<n>.ras.
+// A work in movements, one file per player and movement: parts/<player>/<n>.ras.
+// Each movement lists the parts that play in it; the flute has no part in the
+// Air, so it is tacet there.
 // From this folder: `rastrum build` writes build/score.pdf and a part score per
 // player; `rastrum compile parts/cello/2.ras` engraves just the cello in the Air.
 #title[Little Suite]
 #composer[Rastrum example]
 
-// The players, in score order.
-#part(flute, name: "Flute", short: "Fl.")
-#part(cello, name: "Violoncello", short: "Vc.")
-#part(piano, name: "Piano", short: "Pno.")
-
 #movement(prelude, title: "Prelude")[
   #key(g, major)
   #time(4/4)
   #tempo(4=96)[Allegretto]
-  #include "parts/<label>/1.ras"
+  #part(flute, name: "Flute", short: "Fl.")[ #include "parts/flute/1.ras" ]
+  #part(cello, name: "Violoncello", short: "Vc.")[ #include "parts/cello/1.ras" ]
+  #part(piano, name: "Piano", short: "Pno.")[ #include "parts/piano/1.ras" ]
 ]
 
 #movement(air, title: "Air")[
   #key(d, major)
   #time(3/4)
   #tempo[Andante]
-  #tacet(@flute)
-  #include "parts/<label>/2.ras"
+  #part(cello)[ #include "parts/cello/2.ras" ]
+  #part(piano)[ #include "parts/piano/2.ras" ]
 ]
