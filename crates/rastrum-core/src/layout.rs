@@ -199,6 +199,9 @@ impl BeamLine {
     }
 }
 
+/// Gap between the noteheads of crossing voices placed side by side.
+const VOICE_SHIFT_GAP: f64 = 0.25;
+
 /// A horizontal unit: a single measure, or several condensed into a multi-measure rest.
 #[derive(Clone, Debug)]
 struct Unit {
@@ -212,6 +215,76 @@ struct Unit {
     width: f64,
     /// Extra width at the start for key/time changes.
     change_width: f64,
+    /// How the columns are placed at a given stretch (none for multi-bar rests).
+    springs: Option<Springs>,
+    /// The stretch of the duration-based spacing this unit needs so that its
+    /// text and notes fit without local adjustments (at most `spacing.max-stretch`).
+    stretch: f64,
+}
+
+/// Duration-based spacing of one unit, plus the room its contents need.
+#[derive(Clone, Debug)]
+struct Springs {
+    /// Column times and the left extent of the notes in each.
+    times: Vec<(Frac, f64)>,
+    /// Offset of the first column from the unit's start (not stretched).
+    lead: f64,
+    /// Further room after the barline that stretches with the notes.
+    lead_gap: f64,
+    /// Ideal space after each column (the last one: to the barline).
+    gaps: Vec<f64>,
+    /// Minimum distances: (from column, to column or `gaps.len()` for the barline, distance).
+    mins: Vec<(usize, usize, f64)>,
+    /// Fixed room after the content (clef changes, repeat signs).
+    tail: f64,
+}
+
+impl Springs {
+    /// The stretch at which every minimum distance is met by stretching the
+    /// ideal spacing evenly.
+    fn needed_stretch(&self) -> f64 {
+        let mut s: f64 = 1.0;
+        for &(i, j, d) in &self.mins {
+            let ideal: f64 = self.gaps[i..j].iter().sum();
+            if ideal > 1e-9 {
+                s = s.max(d / ideal);
+            }
+        }
+        s
+    }
+
+    /// Column offsets and unit width with the ideal spacing stretched by `s`.
+    /// A minimum distance still not met widens the gaps it spans in
+    /// proportion to their ideal size, so equal durations stay equal.
+    fn place(&self, s: f64) -> (Vec<(Frac, f64, f64)>, f64) {
+        let n = self.gaps.len();
+        let mut gaps: Vec<f64> = self.gaps.iter().map(|g| g * s).collect();
+        let pos = |gaps: &[f64]| {
+            let mut x = vec![self.lead + self.lead_gap * s; n + 1];
+            for k in 0..n {
+                x[k + 1] = x[k] + gaps[k];
+            }
+            x
+        };
+        let mut x = pos(&gaps);
+        for j in 1..=n {
+            for &(i, jj, d) in &self.mins {
+                if jj != j {
+                    continue;
+                }
+                let short = d - (x[j] - x[i]);
+                if short > 1e-9 {
+                    let ideal: f64 = self.gaps[i..j].iter().sum();
+                    for k in i..j {
+                        gaps[k] += if ideal > 1e-9 { short * self.gaps[k] / ideal } else { short / (j - i) as f64 };
+                    }
+                    x = pos(&gaps);
+                }
+            }
+        }
+        let cols = self.times.iter().zip(&x).map(|(&(t, nl), &x)| (t, x, nl)).collect();
+        (cols, x[n] + self.tail)
+    }
 }
 
 struct Engraver<'a> {
@@ -279,6 +352,9 @@ struct SystemPlan {
     indent: f64,
     scale: f64,
     unit_x: Vec<f64>,
+    /// Per unit of the system: column positions and width before justification.
+    cols: Vec<Vec<(Frac, f64, f64)>>,
+    widths: Vec<f64>,
 }
 
 /// Horizontal layout of the clef / key / time prefix at a system start.
@@ -656,8 +732,9 @@ impl<'a> Engraver<'a> {
                 // Unison of the same kind of notehead: shared.
                 continue;
             } else {
-                // Crossing or overlapping voices: the lower voice moves right.
-                (lv, le, right_of(su, eu))
+                // Crossing or overlapping voices: the lower voice moves right,
+                // clear of the upper voice's noteheads.
+                (lv, le, right_of(su, eu) + VOICE_SHIFT_GAP)
             };
             let (other_v, other_e) = if shift_v == uv { (lv, le) } else { (uv, ue) };
             let other_min_acc = self.shapes[si][other_v][other_e].acc_dx.iter().flatten().cloned().fold(f64::INFINITY, f64::min);
@@ -795,8 +872,12 @@ impl<'a> Engraver<'a> {
             for m in i..=j {
                 self.unit_of_measure[m] = ui;
             }
-            let mut unit = Unit { first: i, last: j, multirest, cols: vec![], width: 0.0, change_width: 0.0 };
+            let mut unit = Unit { first: i, last: j, multirest, cols: vec![], width: 0.0, change_width: 0.0, springs: None, stretch: 1.0 };
             self.space_unit(&mut unit);
+            if let Some(sp) = &unit.springs {
+                unit.stretch = sp.needed_stretch().min(self.st.spacing.max_stretch.max(1.0));
+                (unit.cols, unit.width) = sp.place(unit.stretch);
+            }
             self.units.push(unit);
             i = j + 1;
         }
@@ -859,6 +940,8 @@ impl<'a> Engraver<'a> {
             Err(i) => cols.insert(i, (t, l, r, ly, cw)),
         };
         let mut only_measure_rests = true;
+        // Syllables of each lyric line (staff, verse): time and half-width.
+        let mut lyric_lines: std::collections::BTreeMap<(usize, usize), Vec<(Frac, f64)>> = Default::default();
         for (si, st) in s.staves.iter().enumerate() {
             for (vi, v) in st.voices.iter().enumerate() {
                 for (ei, e) in v.events.iter().enumerate() {
@@ -874,8 +957,11 @@ impl<'a> Engraver<'a> {
                     }
                     let sh = &self.shapes[si][vi][ei];
                     let mut ly: f64 = 0.0;
-                    for l in e.lyrics.iter().flatten() {
-                        ly = ly.max(text_width(&l.text, lyric_size, false) / 2.0 + if l.hyphen { 0.6 } else { 0.2 });
+                    for (verse, l) in e.lyrics.iter().enumerate() {
+                        let Some(l) = l else { continue };
+                        let half = text_width(&l.text, lyric_size, false) / 2.0 + if l.hyphen { 0.6 } else { 0.2 };
+                        ly = ly.max(half);
+                        lyric_lines.entry((si, verse)).or_default().push((e.time, half));
                     }
                     let cw = e.chord_symbol.as_ref().map_or(0.0, |cs| text_width(&chord_text(cs), chord_size, false));
                     let mut left = sh.left;
@@ -900,55 +986,140 @@ impl<'a> Engraver<'a> {
         }
         let end = m.start + m.len;
         let pad = self.st.barlines.padding;
-        let mut x = pad + cols[0].1;
+        let n = cols.len();
+        let col_of = |t: Frac| cols.binary_search_by(|c| c.0.cmp(&t)).ok();
+        let mut lead = pad + cols[0].1;
         if cols[0].3 > 0.0 {
-            x = x.max(cols[0].3 - 0.6);
+            lead = lead.max(cols[0].3 - 0.6);
         }
         if m.repeat_start && u.first > 0 {
-            x += 1.2;
+            lead += 1.2;
         }
-        let min_gap = self.st.spacing.min_gap;
-        let mut out = vec![];
-        // Right edge of the last chord symbol: the next one must start after it.
-        let mut chord_end = f64::NEG_INFINITY;
-        for i in 0..cols.len() {
-            if cols[i].4 > 0.0 {
-                x = x.max(chord_end + 0.8);
-                chord_end = x + cols[i].4;
-            }
-            let nl = note_left.iter().find(|c| c.0 == cols[i].0).map_or(0.0, |c| c.1);
-            out.push((cols[i].0, x, nl));
-            let next_t = if i + 1 < cols.len() { cols[i + 1].0 } else { end };
-            let mut gap = self.ideal_space(next_t - cols[i].0);
-            if only_measure_rests {
-                gap = self.ideal_space(m.len).max(8.0);
-            }
-            if i + 1 < cols.len() {
-                gap = gap.max(cols[i].2 + cols[i + 1].1 + min_gap);
-                let lyr = cols[i].3 + cols[i + 1].3;
-                if lyr > 0.0 && cols[i].3 > 0.0 && cols[i + 1].3 > 0.0 {
-                    gap = gap.max(lyr + 0.3);
-                }
+        // Ideal space by duration: each stretch of time between columns gets
+        // its share of the space of the shortest note sounding there, so a
+        // note's space does not depend on how other staves divide its time.
+        let mut gaps = vec![0.0; n];
+        for i in 0..n {
+            let t = cols[i].0;
+            let next_t = if i + 1 < n { cols[i + 1].0 } else { end };
+            let delta = next_t - t;
+            gaps[i] = if only_measure_rests {
+                self.ideal_space(m.len).max(8.0)
+            } else if delta <= Frac::ZERO {
+                0.0
             } else {
-                gap = gap.max(cols[i].2 + 1.0).max(cols[i].3 + 0.3).max(chord_end - x + 0.8 - pad);
-                // A clef change at the next barline is drawn before it: make room.
-                let clef_w = s
+                let shortest = s
                     .staves
                     .iter()
-                    .flat_map(|st| st.clefs.iter().filter(|(t, _)| *t == end && !t.is_zero() && !st.clefs_after.contains(t)))
-                    .map(|(_, c)| glyph(c.change_glyph()).width())
-                    .fold(0.0, f64::max);
-                if clef_w > 0.0 {
-                    gap += clef_w + CLEF_CHANGE_GAP + 0.4;
+                    .flat_map(|st| st.voices.iter())
+                    .flat_map(|v| v.events.iter())
+                    .filter(|e| e.measure == u.first && e.kind != EvKind::Skip && e.time <= t && t < e.time + e.dur)
+                    .map(|e| e.dur)
+                    .min()
+                    .map_or(delta, |d| d.max(delta));
+                self.ideal_space(shortest) * (delta / shortest).f64()
+            };
+        }
+        // Notes of the same value in this measure get the same room: one that
+        // another staff subdivides is wider, so its equals widen to match.
+        if !only_measure_rests && self.st.spacing.even_rhythms {
+            let col_at = |t: Frac| if t == end { Some(n) } else { cols.binary_search_by(|c| c.0.cmp(&t)).ok() };
+            let mut by_dur: std::collections::BTreeMap<Frac, Vec<(usize, usize)>> = Default::default();
+            for e in s.staves.iter().flat_map(|st| st.voices.iter()).flat_map(|v| v.events.iter()) {
+                if e.measure != u.first || !matches!(e.kind, EvKind::Note | EvKind::Rest) {
+                    continue;
                 }
-                if matches!(s.measures[u.last].bar_end, BarType::RepeatEnd | BarType::RepeatBoth) {
-                    gap += 1.0;
+                if let (Some(i), Some(j)) = (col_at(e.time), col_at(e.time + e.dur)) {
+                    if j > i {
+                        let spans = by_dur.entry(e.dur).or_default();
+                        if !spans.contains(&(i, j)) {
+                            spans.push((i, j));
+                        }
+                    }
                 }
             }
-            x += gap;
+            // One pass from the duration-based gaps: each stretch of time
+            // widens by the largest factor any note over it needs.
+            let mut factor = vec![1.0f64; n];
+            for spans in by_dur.values().filter(|v| v.len() > 1) {
+                let width = |&(i, j): &(usize, usize)| gaps[i..j].iter().sum::<f64>();
+                let target = spans.iter().map(width).fold(0.0, f64::max);
+                for sp in spans {
+                    let w = width(sp);
+                    if w > 1e-9 {
+                        for f in &mut factor[sp.0..sp.1] {
+                            *f = f.max(target / w);
+                        }
+                    }
+                }
+            }
+            for (g, f) in gaps.iter_mut().zip(&factor) {
+                *g *= f;
+            }
         }
-        u.cols = out;
-        u.width = x;
+        // Room after the barline grows with the spacing of the notes, so the
+        // first note does not look crowded against it in a loose measure.
+        let lead_gap = if only_measure_rests { 0.0 } else { self.st.spacing.after_barline * gaps[0] };
+        let min_gap = self.st.spacing.min_gap;
+        let mut mins: Vec<(usize, usize, f64)> = vec![];
+        // Notes (with their accidentals, dots, …) must not touch.
+        for i in 0..n {
+            if i + 1 < n {
+                mins.push((i, i + 1, cols[i].2 + cols[i + 1].1 + min_gap));
+            } else {
+                mins.push((i, n, cols[i].2 + 1.0));
+            }
+        }
+        // Consecutive syllables of a lyric line.
+        for list in lyric_lines.values_mut() {
+            list.sort_by(|a, b| a.0.cmp(&b.0));
+            list.dedup_by(|b, a| {
+                let same = a.0 == b.0;
+                if same {
+                    a.1 = a.1.max(b.1);
+                }
+                same
+            });
+            for w in list.windows(2) {
+                if let (Some(i), Some(j)) = (col_of(w[0].0), col_of(w[1].0)) {
+                    if j > i {
+                        mins.push((i, j, w[0].1 + w[1].1 + 0.3));
+                    }
+                }
+            }
+            if let Some(&(t, ly)) = list.last() {
+                if let Some(i) = col_of(t) {
+                    mins.push((i, n, ly + 0.3));
+                }
+            }
+        }
+        // Consecutive chord symbols (left-aligned on their notes).
+        let chords: Vec<usize> = (0..n).filter(|&i| cols[i].4 > 0.0).collect();
+        for w in chords.windows(2) {
+            mins.push((w[0], w[1], cols[w[0]].4 + 0.8));
+        }
+        if let Some(&i) = chords.last() {
+            mins.push((i, n, cols[i].4 + 0.8 - pad));
+        }
+        let mut tail = 0.0;
+        // A clef change at the next barline is drawn before it: make room.
+        let clef_w = s
+            .staves
+            .iter()
+            .flat_map(|st| st.clefs.iter().filter(|(t, _)| *t == end && !t.is_zero() && !st.clefs_after.contains(t)))
+            .map(|(_, c)| glyph(c.change_glyph()).width())
+            .fold(0.0, f64::max);
+        if clef_w > 0.0 {
+            tail += clef_w + CLEF_CHANGE_GAP + 0.4;
+        }
+        if matches!(s.measures[u.last].bar_end, BarType::RepeatEnd | BarType::RepeatBoth) {
+            tail += 1.0;
+        }
+        let times = cols
+            .iter()
+            .map(|c| (c.0, note_left.iter().find(|x| x.0 == c.0).map_or(0.0, |x| x.1)))
+            .collect();
+        u.springs = Some(Springs { times, lead, lead_gap, gaps, mins, tail });
         // Key / time changes at the start of the measure (drawn when not at a system start).
         let mut cw = 0.0;
         if m.key_change {
@@ -1090,6 +1261,10 @@ impl<'a> Engraver<'a> {
                 } else {
                     slack * slack * 10.0 + 1.0
                 };
+                // Between layouts that are about as evenly full, prefer even
+                // numbers of bars per system (phrases are usually 2, 4 or 8 bars).
+                let bars = self.units[j].last - self.units[i].first + 1;
+                let cost = cost + if bars % 2 == 1 { self.st.spacing.odd_bars_penalty } else { 0.0 };
                 if best[end].is_finite() && cost + best[end] < best[i] {
                     best[i] = cost + best[end];
                     next[i] = end;
@@ -1142,10 +1317,39 @@ impl<'a> Engraver<'a> {
                 }
             }
             let last_system = j >= n;
-            let natural = used;
             let only_system = last_system && plans.is_empty();
             let fill = self.st.spacing.last_system_fill;
-            let auto_ragged = if only_system { natural < avail * fill.min(0.35) } else { natural < avail * fill };
+            // Space the whole system at one stretch, so equal durations get
+            // equal room in every measure; narrow it again if that overflows.
+            let max_stretch = self.units[i..j].iter().map(|u| u.stretch).fold(1.0, f64::max);
+            let place = |s: f64| -> (Vec<Vec<(Frac, f64, f64)>>, Vec<f64>) {
+                self.units[i..j]
+                    .iter()
+                    .map(|u| match &u.springs {
+                        Some(sp) => sp.place(s),
+                        None => (u.cols.clone(), u.width),
+                    })
+                    .unzip()
+            };
+            let changes: f64 = (i + 1..j).map(|k| self.units[k].change_width).sum();
+            let total_at = |w: &[f64]| w.iter().sum::<f64>() + changes;
+            let (mut cols, mut widths) = place(max_stretch);
+            if total_at(&widths) > avail && max_stretch > 1.0 {
+                let (mut lo, mut hi) = (1.0, max_stretch);
+                for _ in 0..24 {
+                    let mid = (lo + hi) / 2.0;
+                    if total_at(&place(mid).1) > avail {
+                        hi = mid;
+                    } else {
+                        lo = mid;
+                    }
+                }
+                (cols, widths) = place(lo);
+            }
+            // Whether the last system is full enough to stretch goes by the
+            // measures' own widths, as used for line breaking.
+            let auto_ragged = if only_system { used < avail * fill.min(0.35) } else { used < avail * fill };
+            let natural = total_at(&widths);
             let ragged = self.page.fit_width
                 || match self.justify_mode() {
                     "ragged" => true,
@@ -1161,9 +1365,9 @@ impl<'a> Engraver<'a> {
                 let cw = if k > i { u.change_width } else { 0.0 };
                 x += cw;
                 unit_x.push(x);
-                x += u.width * scale;
+                x += widths[k - i] * scale;
             }
-            plans.push(SystemPlan { units: i..j, first, prefix, indent, scale, unit_x });
+            plans.push(SystemPlan { units: i..j, first, prefix, indent, scale, unit_x, cols, widths });
             i = j;
         }
         plans
@@ -1228,19 +1432,19 @@ impl<'a> Engraver<'a> {
     fn x_of(&self, plan: &SystemPlan, t: Frac, measure: usize) -> f64 {
         let ui = self.unit_of_measure[measure];
         let k = ui - plan.units.start;
-        let u = &self.units[ui];
+        let cols = &plan.cols[k];
         let base = plan.unit_x[k];
-        match u.cols.binary_search_by(|c| c.0.cmp(&t)) {
-            Ok(i) => base + u.cols[i].1 * plan.scale,
+        match cols.binary_search_by(|c| c.0.cmp(&t)) {
+            Ok(i) => base + cols[i].1 * plan.scale,
             Err(i) => {
                 // Interpolate between columns (for marks between notes).
                 if i == 0 {
-                    base + u.cols[0].1 * plan.scale
-                } else if i >= u.cols.len() {
-                    base + u.cols.last().unwrap().1 * plan.scale
+                    base + cols[0].1 * plan.scale
+                } else if i >= cols.len() {
+                    base + cols.last().unwrap().1 * plan.scale
                 } else {
-                    let (t0, x0, _) = u.cols[i - 1];
-                    let (t1, x1, _) = u.cols[i];
+                    let (t0, x0, _) = cols[i - 1];
+                    let (t1, x1, _) = cols[i];
                     let r = ((t - t0) / (t1 - t0)).f64();
                     base + (x0 + (x1 - x0) * r) * plan.scale
                 }
@@ -1256,14 +1460,14 @@ impl<'a> Engraver<'a> {
 
     fn unit_end_x(&self, plan: &SystemPlan, ui: usize) -> f64 {
         let k = ui - plan.units.start;
-        plan.unit_x[k] + self.units[ui].width * plan.scale
+        plan.unit_x[k] + plan.widths[k] * plan.scale
     }
 
     /// x of a barline of a single staff at `t` inside measure `mi`.
     fn inner_bar_x(&self, plan: &SystemPlan, t: Frac, mi: usize) -> f64 {
-        let u = &self.units[self.unit_of_measure[mi]];
+        let ui = self.unit_of_measure[mi];
         let extra = self.inner_bars(mi).iter().find(|x| x.0 == t).map_or(0.0, |x| x.1);
-        let nl = u.cols.iter().find(|c| c.0 == t).map_or(0.0, |c| c.2);
+        let nl = plan.cols[ui - plan.units.start].iter().find(|c| c.0 == t).map_or(0.0, |c| c.2);
         self.x_of(plan, t, mi) - nl - extra + 0.5
     }
 
@@ -3174,4 +3378,41 @@ pub(crate) fn beam_event_groups(st: &Staff, vi: usize, bs: &crate::style::BeamSt
         }
     }
     out.into_iter().filter(|g| g.iter().filter(|&&i| v.events[i].kind == EvKind::Note).count() > 1).collect()
+}
+
+#[cfg(test)]
+mod spacing_tests {
+    use super::Springs;
+    use crate::pitch::Frac;
+
+    fn eighths(mins: Vec<(usize, usize, f64)>) -> Springs {
+        Springs { times: (0..8).map(|i| (Frac::new(i, 8), 0.0)).collect(), lead: 1.0, lead_gap: 0.0, gaps: vec![3.0; 8], mins, tail: 0.0 }
+    }
+
+    fn steps(sp: &Springs, s: f64) -> Vec<f64> {
+        let (cols, w) = sp.place(s);
+        let mut x: Vec<f64> = cols.iter().map(|c| c.1).collect();
+        x.push(w);
+        x.windows(2).map(|w| w[1] - w[0]).collect()
+    }
+
+    #[test]
+    fn wide_text_stretches_evenly() {
+        // Lyrics needing 4 between two eighths: the whole unit widens at s = 4/3.
+        let sp = eighths(vec![(2, 3, 4.0)]);
+        let s = sp.needed_stretch();
+        assert!((s - 4.0 / 3.0).abs() < 1e-9);
+        for g in steps(&sp, s) {
+            assert!((g - 4.0).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn capped_stretch_spreads_over_the_span() {
+        // A syllable pair two gaps apart needing 10: both gaps grow alike.
+        let sp = eighths(vec![(2, 4, 10.0)]);
+        let g = steps(&sp, 1.0);
+        assert!((g[2] - 5.0).abs() < 1e-9 && (g[3] - 5.0).abs() < 1e-9);
+        assert!((g[0] - 3.0).abs() < 1e-9 && (g[7] - 3.0).abs() < 1e-9);
+    }
 }
