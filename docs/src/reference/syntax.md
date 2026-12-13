@@ -37,7 +37,7 @@ parts(only: (oboe, horn1)) { … }                only these parts get part scor
 | `r` `R` `s` | rest, full-bar rest, spacer |
 | `*n` | multiply a rest or spacer: `R*8`, `s1*4` |
 | `<c e g>4` | chord |
-| `2s4` `2s4:8` `xs5` | tab note: fret 2 on string 4; with a duration; a dead note (fretted instruments, see [Tablature](../guide/tablature.md)) |
+| `2s4` `2s4 8` `xs5` | tab note: fret 2 on string 4; as an eighth note; a dead note (fretted instruments, see [Tablature](../guide/tablature.md)) |
 | `c4s3` `cs3` | play the note on string 3 |
 | `tab { … }` | a group of tab notes |
 | `~` | tie |

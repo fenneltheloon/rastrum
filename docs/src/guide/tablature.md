@@ -40,21 +40,22 @@ moves as little as possible from note to note.
 
 **As tablature.** Write the fret, `s` and the string: `2s4` is the second fret
 on the fourth string. Strings are numbered from the highest, so on a guitar
-string 1 is the high E. The duration goes after a colon, and it carries on to
-the next notes like any duration: `2s4:8 0s3 2s3` is three eighths. A chord of
+string 1 is the high E. The duration is the next word, a number standing on its
+own, and it carries on to the next notes like any duration: `2s4 8 0s3 2s3` is
+three eighths. A chord of
 tab notes takes its duration after the `>`, as usual. `x` instead of a fret is a
 dead note.
 
 ```rastrum
 #time(4/4)
 part <guitar> {
-  3s5:8 2s4 0s3 1s2 0s1 1s2 0s3 2s4 | <3s5 2s4 0s3 1s2 0s1>2 xs5:4 xs5 |.
+  3s5 8 2s4 0s3 1s2 0s1 1s2 0s3 2s4 | <3s5 2s4 0s3 1s2 0s1>2 xs5 4 xs5 |.
 }
 ```
 
 Tab notes take their pitch from the tuning and the capo, so they are drawn in
-the notation too. A note and its duration are one word: `2s4` is a tab note,
-while `2 s4` is a half note followed by a quarter spacer.
+the notation too. Whitespace matters: `2s4` is a tab note, while `2 s4` is a
+half note followed by a quarter spacer.
 
 **Both at once.** Tab notes can go anywhere a fretted part has notes, so you can
 enter most of the music as notation and fix only a few places. To keep a

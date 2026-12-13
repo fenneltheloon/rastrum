@@ -1123,7 +1123,7 @@ impl<'l> Parser<'l> {
                 }
             }
             't' if self.at_keyword("tab") && self.rest()[3..].trim_start().starts_with('{') => {
-                // `tab { 3s5:8 2s4 }`: a group of tab notes (they are allowed anywhere).
+                // `tab { 3s5 8 2s4 }`: a group of tab notes (they are allowed anywhere).
                 self.pos += 3;
                 self.skip_ws();
                 self.bump();
@@ -1375,17 +1375,31 @@ impl<'l> Parser<'l> {
         None
     }
 
-    /// The duration of a tab note, after a colon (`2s4:8`), or of a chord
-    /// of tab notes, directly after it (`<2s4 0s3>8`).
+    /// The duration of a tab note, as the next word (`2s4 8`, `2s4 8.`), or
+    /// of a chord of tab notes, directly after it (`<2s4 0s3>8`). Only a
+    /// number standing alone is a duration: `2s4 3s4` is two notes and
+    /// `2s4 3{ … }` a note and a tuplet.
     fn tab_duration(&mut self) -> Option<Duration> {
         if self.is_dur_digit(0) {
             return self.duration();
         }
-        if self.peek() == Some(':') && self.is_dur_digit(1) {
+        let save = self.pos;
+        while matches!(self.peek(), Some(' ' | '\t' | '\n' | '\r')) {
             self.bump();
-            return self.duration();
         }
-        None
+        let digits = self.rest().bytes().take_while(|c| c.is_ascii_digit()).count();
+        if digits == 0 {
+            self.pos = save;
+            return None;
+        }
+        let after = self.rest()[digits..].trim_start_matches('.').chars().next();
+        match after {
+            Some(c) if c.is_ascii_alphanumeric() || matches!(c, '{' | ':' | '/') => {
+                self.pos = save;
+                None
+            }
+            _ => self.duration(),
+        }
     }
 
     fn duration(&mut self) -> Option<Duration> {
@@ -2388,5 +2402,34 @@ mod tests {
         let items = notes("part <flute> { s1*8 c8 d#nobeam #autobeam(off) #beamgroups(3+3+2) }");
         assert!(matches!(items[0], Item::Skip { count: 8, .. }));
         assert!(items.iter().any(|i| matches!(i, Item::Cmd { cmd: Command::BeamGroups(g), .. } if g == &vec![3, 3, 2])));
+    }
+}
+
+#[cfg(test)]
+mod tab_tests {
+    use crate::ast::Item;
+
+    fn notes(src: &str) -> Vec<(Option<Option<u8>>, Option<u8>, Option<u8>)> {
+        let (doc, diags, _) = crate::parser::parse(src);
+        assert!(diags.iter().all(|d| !d.is_error()), "{:?}", diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+        doc.parts[0].staves[0].voices[0]
+            .iter()
+            .filter_map(|i| match i {
+                Item::Note { pitch, dur, .. } => Some((pitch.tab, pitch.string, dur.map(|d| d.log))),
+                Item::Skip { dur, .. } => Some((None, None, dur.map(|d| d.log + 100))),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn tab_notes_and_durations() {
+        // `2s4 8`: an eighth on fret 2, string 4; `0s3 1s2` carry it on.
+        assert_eq!(notes("part <guitar> { 2s4 8 0s3 1s2 }"), vec![(Some(Some(2)), Some(4), Some(4)), (Some(Some(0)), Some(3), None), (Some(Some(1)), Some(2), None)]);
+        // A dead note with a dotted quarter.
+        assert_eq!(notes("part <guitar> { xs5 4. }"), vec![(Some(None), Some(5), Some(3))]);
+        // `c4s3`: a pitched note on string 3; `c4 s4` is a note and a spacer.
+        assert_eq!(notes("part <guitar> { c4s3 }"), vec![(None, Some(3), Some(3))]);
+        assert_eq!(notes("part <guitar> { c4 s4 }"), vec![(None, None, Some(3)), (None, None, Some(103))]);
     }
 }
