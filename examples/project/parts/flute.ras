@@ -1,6 +1,6 @@
 // The flute enters in bar 5. Its first four bars cue the soprano: the cue reads
 // the soprano part, so it follows any change to the melody.
-#part(<flute>)[
-  R*2 | #cue(part: soprano)[R*2] |
+#part(flute)[
+  R*2 | #cue(@soprano)[R*2] |
   b4-p( c d) | e2 d4 | c4( b) a | g2. |.
 ]

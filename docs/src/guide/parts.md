@@ -2,17 +2,17 @@
 
 ## Parts
 
-A part is one player or section: `#part(<label>)[ music ]`. Its first argument
-is its label in angle brackets; `name:` gives an optional full name and
+A part is one player or section: `#part(label)[ music ]`. Its first argument
+is its label, a bare name; `name:` gives an optional full name and
 `short:` an optional short name, which is used on later systems. The music goes
 in the square brackets:
 
 ```rastrum
-#part(<violin1>, name: "Violin I", short: "Vln. I")[ c4 d e f | g1 ]
-#part(<violin2>, name: "Violin II", short: "Vln. II")[ a,4 b c d | e1 ]
+#part(violin1, name: "Violin I", short: "Vln. I")[ c4 d e f | g1 ]
+#part(violin2, name: "Violin II", short: "Vln. II")[ a,4 b c d | e1 ]
 ```
 
-An empty name, `#part(<voice>, name: "")[ … ]`, hides the name entirely: useful for lead
+An empty name, `#part(voice, name: "")[ … ]`, hides the name entirely: useful for lead
 sheets. Names follow the `names` style group: full then short (the default),
 always full, always short, or none.
 
@@ -20,20 +20,22 @@ always full, always short, or none.
 
 The label names the instrument and identifies the part. It is an instrument id
 from the [instrument list](../reference/instruments.md), optionally followed by
-a number: `<oboe>`, `<horn3>`, `<alto-sax2>`. Rastrum drops the number to find
+a number: `oboe`, `horn3`, `alto-sax2`. Rastrum drops the number to find
 the instrument; no instrument id ends in a digit, so this is never ambiguous.
 
 Labels are unique across a project, including included files, so two parts of
 the same instrument need numbers:
 
 ```rastrum,fail
-#part(<violin>, name: "Violin I")[ c1 ]
-#part(<violin>, name: "Violin II")[ c1 ]
+#part(violin, name: "Violin I")[ c1 ]
+#part(violin, name: "Violin II")[ c1 ]
 ```
 
-Everything else refers to a part by its label: [cues](cues.md)
-(`#cue(part: violin1)`), [output settings](../layout/parts.md)
-(`#parts(part: violin1)[ … ]`), part scores on the command line
+Everything else refers to a part by its label with `@`, as Typst refers to a
+label: [cues](cues.md)
+(`#cue(@violin1)`), [output settings](../layout/parts.md)
+(`#parts(@violin1)[ … ]`), [tacet lines](movements.md) (`#tacet(@violin1)`);
+and, without the `@`, part scores on the command line
 (`--part violin1`, which writes `violin1.pdf`) and in Typst
 (`part: "violin1"`). Renaming a part's display name changes none of these.
 
@@ -46,7 +48,7 @@ An instrument with more than one staff, such as piano, harp or organ, has one
 `#staff[ … ]` block per staff. They are joined by a brace:
 
 ```rastrum
-#part(<piano>)[
+#part(piano)[
   #staff[ c4 d e f | g1 ]
   #staff[ c2 g | c1 ]
 ]
@@ -61,7 +63,7 @@ and the second stems down. Rests are moved out of the way, and notes that would
 collide are offset horizontally:
 
 ```rastrum
-#part(<piano>)[
+#part(piano)[
   #staff[
     #voices[ e2 f4 g | a2 g | c1 ][ c2 d4 b | c4 e d b | c1 ]
   ]
@@ -73,7 +75,7 @@ starts where it is written; the first voice carries on the music around it, and
 the others last as long as their blocks:
 
 ```rastrum
-#part(<violin>)[ c4 d e f | #voices[ e4 f g a | b1 ][ c4 d e c | d1 ] | c1 |. ]
+#part(violin)[ c4 d e f | #voices[ e4 f g a | b1 ][ c4 d e c | d1 ] | c1 |. ]
 ```
 
 A block can also hold a [dynamics line](dynamics.md#marks-between-notes),
@@ -102,8 +104,8 @@ settings:
 
 ```rastrum
 #style[ barlines.connect: all; brackets.by-family: false ]
-#part(<flute>)[ c4 d e f ]
-#part(<oboe>)[ c4 d e f ]
-#part(<violin>)[ c4 d e f ]
-#part(<cello>)[ c4 d e f ]
+#part(flute)[ c4 d e f ]
+#part(oboe)[ c4 d e f ]
+#part(violin)[ c4 d e f ]
+#part(cello)[ c4 d e f ]
 ```

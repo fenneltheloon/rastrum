@@ -165,7 +165,7 @@ fn cue_errors(d: &Document, roster: &[PartDef], number: usize, title: Option<&st
     for c in all {
         if roster.iter().any(|p| p.handle == c.part) && !d.parts.iter().any(|p| p.handle == c.part) {
             let name = title.map(|t| format!(" (\"{t}\")")).unwrap_or_default();
-            diags.push(Diagnostic::error(sources, c.part_span, format!("`<{}>` does not play in movement {number}{name}, so there is nothing to cue", c.part)));
+            diags.push(Diagnostic::error(sources, c.part_span, format!("`@{}` does not play in movement {number}{name}, so there is nothing to cue", c.part)));
             any = true;
         }
     }
@@ -192,14 +192,14 @@ struct Built {
 fn build_all(doc: &Document, sources: &Sources, opts: &Options, diags: &mut Vec<Diagnostic>) -> Option<(Vec<Built>, Vec<PartDef>)> {
     let roster = roster(doc);
     if opts.require_player_list && doc.players.is_empty() {
-        diags.push(Diagnostic::error(sources, ast::Span::default(), "this project requires a player list (`require-player-list` in rastrum.toml): write `#part(<label>, name: \"Name\")`, with no body, for each player at the top of the work"));
+        diags.push(Diagnostic::error(sources, ast::Span::default(), "this project requires a player list (`require-player-list` in rastrum.toml): write `#part(label, name: \"Name\")`, with no body, for each player at the top of the work"));
         return None;
     }
     let labels: Vec<String> = roster.iter().map(|p| p.handle.clone()).collect();
     crate::check_outputs(doc, sources, diags);
     if let Some(h) = &opts.part {
         if !labels.contains(h) {
-            diags.push(Diagnostic::error(sources, ast::Span::default(), format!("no part is labelled `<{h}>`; the parts are: {}", labels.join(", "))));
+            diags.push(Diagnostic::error(sources, ast::Span::default(), format!("no part is labelled `@{h}`; the parts are: {}", labels.join(", "))));
             return None;
         }
     }
@@ -371,25 +371,25 @@ mod tests {
 
     const WORK: &str = r#"
 #title[Quartet]
-#part(<violin1>, name: "Violin I", short: "Vln. I")
-#part(<violin2>, name: "Violin II")
-#part(<viola>)
-#part(<cello>)
-#movement(<allegro>, title: "Allegro")[
+#part(violin1, name: "Violin I", short: "Vln. I")
+#part(violin2, name: "Violin II")
+#part(viola)
+#part(cello)
+#movement(allegro, title: "Allegro")[
   #time(4/4)
-  #part(<cello>)[ c,1 | c1 attacca ]
-  #part(<violin1>)[ mark c''1 | c1 ]
-  #part(<violin2>)[ c'1 | c1 ]
-  #part(<viola>)[ c1 | c1 ]
+  #part(cello)[ c,1 | c1 attacca ]
+  #part(violin1)[ mark c''1 | c1 ]
+  #part(violin2)[ c'1 | c1 ]
+  #part(viola)[ c1 | c1 ]
 ]
-#movement(<adagio>, title: "Adagio")[
+#movement(adagio, title: "Adagio")[
   #time(3/4)
-  #tacet(<viola>)
-  #part(<violin1>)[ mark c''2. | c2. | c2. ]
-  #part(<violin2>)[ c'2. | c2. | c2. ]
-  #part(<cello>)[ #cue(part: violin1)[R] | c,2. | c2. ]
+  #tacet(@viola)
+  #part(violin1)[ mark c''2. | c2. | c2. ]
+  #part(violin2)[ c'2. | c2. | c2. ]
+  #part(cello)[ #cue(@violin1)[R] | c,2. | c2. ]
 ]
-#movement[ #time(2/4) #part(<viola>)[ c2 ] ]
+#movement[ #time(2/4) #part(viola)[ c2 ] ]
 "#;
 
     fn errors(r: &Result<crate::Output, Vec<crate::Diagnostic>>) -> Vec<String> {
@@ -460,8 +460,8 @@ mod tests {
     #[test]
     fn players_are_inferred_without_a_list() {
         let src = r#"
-#movement[ #part(<flute>)[ c1 ] #part(<cello>)[ c,1 ] ]
-#movement[ #part(<flute>)[ c1 ] #part(<oboe>)[ c1 ] #part(<cello>)[ c,1 ] ]
+#movement[ #part(flute)[ c1 ] #part(cello)[ c,1 ] ]
+#movement[ #part(flute)[ c1 ] #part(oboe)[ c1 ] #part(cello)[ c,1 ] ]
 "#;
         let out = engrave(src, &Options::default()).unwrap();
         assert_eq!(out.labels, ["flute", "oboe", "cello"]);
@@ -471,32 +471,32 @@ mod tests {
 
     #[test]
     fn mistakes_in_works() {
-        let e = errors(&engrave("#part(<flute>)[ c1 ]\n#movement[ #part(<flute>)[ c1 ] ]", &Options::default()));
+        let e = errors(&engrave("#part(flute)[ c1 ]\n#movement[ #part(flute)[ c1 ] ]", &Options::default()));
         assert!(e.iter().any(|m| m.contains("music belongs inside a `#movement")), "{e:?}");
-        let e = errors(&engrave("#part(<flute>, name: \"Flute\")", &Options::default()));
+        let e = errors(&engrave("#part(flute, name: \"Flute\")", &Options::default()));
         assert!(e.iter().any(|m| m.contains("has no music")), "{e:?}");
-        let e = errors(&engrave("#part(<violin1>)\n#movement[ #part(<vilin1>)[ c1 ] ]", &Options::default()));
+        let e = errors(&engrave("#part(violin1)\n#movement[ #part(vilin1)[ c1 ] ]", &Options::default()));
         assert!(e.iter().any(|m| m.contains("not in the player list") && m.contains("violin1")), "{e:?}");
-        let e = errors(&engrave("#part(<flute>)\n#movement[ #tacet(<flute>) #part(<flute>)[ c1 ] ]", &Options::default()));
+        let e = errors(&engrave("#part(flute)\n#movement[ #tacet(@flute) #part(flute)[ c1 ] ]", &Options::default()));
         assert!(e.iter().any(|m| m.contains("marked tacet")), "{e:?}");
         let e = errors(&engrave("#movement[ #movement[ ] ]", &Options::default()));
         assert!(e.iter().any(|m| m.contains("do not nest")), "{e:?}");
-        let e = errors(&engrave("#global[ s1 ]\n#movement[ #part(<flute>)[ c1 ] ]", &Options::default()));
+        let e = errors(&engrave("#global[ s1 ]\n#movement[ #part(flute)[ c1 ] ]", &Options::default()));
         assert!(e.iter().any(|m| m.contains("`#global[ … ]` goes inside a movement")), "{e:?}");
-        let e = errors(&engrave("#movement(<flute>)[ #part(<flute>)[ c1 ] ]", &Options::default()));
+        let e = errors(&engrave("#movement(flute)[ #part(flute)[ c1 ] ]", &Options::default()));
         assert!(e.iter().any(|m| m.contains("is a part label")), "{e:?}");
-        let e = errors(&engrave("#part(<flute>)\n#part(<oboe>)\n#movement[ #part(<flute>)[ c1 ] ]\n#movement(<b>, title: \"Adagio\")[ #tacet(<flute>) #part(<oboe>)[ #cue(part: flute)[R] ] ]", &Options::default()));
-        assert_eq!(e, ["`<flute>` does not play in movement 2 (\"Adagio\"), so there is nothing to cue"]);
+        let e = errors(&engrave("#part(flute)\n#part(oboe)\n#movement[ #part(flute)[ c1 ] ]\n#movement(b, title: \"Adagio\")[ #tacet(@flute) #part(oboe)[ #cue(@flute)[R] ] ]", &Options::default()));
+        assert_eq!(e, ["`@flute` does not play in movement 2 (\"Adagio\"), so there is nothing to cue"]);
     }
 
     #[test]
     fn include_parts_reads_one_file_per_player() {
         let main = r#"
-#part(<flute>)
-#part(<oboe>)
-#part(<horn>)
-#movement(<one>, title: "One")[ #include "parts/<label>/1.ras" ]
-#movement(<two>, title: "Two")[ #tacet(<horn>) #include "parts/<label>/2.ras" ]
+#part(flute)
+#part(oboe)
+#part(horn)
+#movement(one, title: "One")[ #include "parts/<label>/1.ras" ]
+#movement(two, title: "Two")[ #tacet(@horn) #include "parts/<label>/2.ras" ]
 "#;
         let files: std::collections::HashMap<&str, &str> = [
             ("parts/flute/1.ras", "c''1"),
@@ -513,9 +513,9 @@ mod tests {
         let opts = Options { part: Some("horn".into()), ..Default::default() };
         assert!(engrave_project(main, &loader, &opts).unwrap().movements[1].tacet);
         // A missing file is an error that suggests `tacet`.
-        let main2 = main.replace("#tacet(<horn>) ", "");
+        let main2 = main.replace("#tacet(@horn) ", "");
         let e = errors(&engrave_project(&main2, &loader, &Options::default()));
-        assert!(e.iter().any(|m| m.contains("parts/horn/2.ras") && m.contains("#tacet(<horn>)")), "{e:?}");
+        assert!(e.iter().any(|m| m.contains("parts/horn/2.ras") && m.contains("#tacet(@horn)")), "{e:?}");
         // Which file belongs where, for compiling one file in context.
         let o = crate::file_owner(main, &loader, "parts/oboe/2.ras").unwrap();
         assert_eq!((o.movement, o.part.as_deref()), (Some(1), Some("oboe")));
@@ -523,11 +523,11 @@ mod tests {
 
     #[test]
     fn variables_are_scoped_to_movements() {
-        let src = "#let a = [ c4 ]\n#movement[ #let b = [ d4 ] #part(<flute>)[ #a #b c2 ] ]\n#movement[ #part(<flute>)[ #a c2. ] ]";
+        let src = "#let a = [ c4 ]\n#movement[ #let b = [ d4 ] #part(flute)[ #a #b c2 ] ]\n#movement[ #part(flute)[ #a c2. ] ]";
         assert!(errors(&engrave(src, &Options::default())).is_empty());
-        let src = "#let a = [ c4 ]\n#movement[ #let b = [ d4 ] #part(<flute>)[ #a c2. ] ]\n#movement[ #part(<flute>)[ #b c2. ] ]";
+        let src = "#let a = [ c4 ]\n#movement[ #let b = [ d4 ] #part(flute)[ #a c2. ] ]\n#movement[ #part(flute)[ #b c2. ] ]";
         assert!(!errors(&engrave(src, &Options::default())).is_empty());
-        let src = "#let a = [ c4 ]\n#movement[ #let a = [ d4 ] #part(<flute>)[ #a c2. ] ]";
+        let src = "#let a = [ c4 ]\n#movement[ #let a = [ d4 ] #part(flute)[ #a c2. ] ]";
         assert!(errors(&engrave(src, &Options::default())).iter().any(|m| m.contains("already a variable")));
     }
 

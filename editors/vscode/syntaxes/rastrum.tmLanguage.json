@@ -67,7 +67,8 @@
       "end": "\\)",
       "patterns": [
         { "name": "string.quoted.double.rastrum", "begin": "\"", "end": "\"", "patterns": [{ "name": "constant.character.escape.rastrum", "match": "\\\\." }] },
-        { "match": "(<)([a-z][a-z0-9-]*)(>)", "captures": { "1": { "name": "punctuation.definition.label.rastrum" }, "2": { "name": "entity.name.type.label.rastrum" }, "3": { "name": "punctuation.definition.label.rastrum" } } },
+        { "match": "(@)([a-z][a-z0-9-]*)", "captures": { "1": { "name": "punctuation.definition.reference.rastrum" }, "2": { "name": "entity.name.type.label.rastrum" } } },
+        { "match": "(?<=#(?:part|movement)\\()([a-z][a-z0-9-]*)(?=\\s*[,)])", "name": "entity.name.type.label.rastrum" },
         { "match": "([A-Za-z][A-Za-z0-9_-]*)\\s*(:)", "captures": { "1": { "name": "variable.parameter.option.rastrum" }, "2": { "name": "punctuation.separator.rastrum" } } },
         { "name": "constant.language.rastrum", "match": "\\b(true|false|on|off|none|auto|default)\\b" },
         { "name": "constant.numeric.rastrum", "match": "-?\\d+(?:[/+=.:-]\\d*)*" }

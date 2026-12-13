@@ -6,7 +6,7 @@ The `rastrum-core` crate contains the whole engraver.
 use rastrum_core::{engrave, Options};
 
 let src = r#"#key(g, major)
-#part(<violin>)[ g4 a b c | d1 ]"#;
+#part(violin)[ g4 a b c | d1 ]"#;
 let out = engrave(src, &Options::default()).expect("no errors");
 for sys in &out.systems {
     println!("system {}×{} staff spaces", sys.width, sys.height);

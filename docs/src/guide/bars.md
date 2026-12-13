@@ -9,7 +9,7 @@ most rhythm mistakes.
 
 ```rastrum
 #time(3/4)
-#part(<flute>)[ c4 d e | f2. | g4 a b | c2. ]
+#part(flute)[ c4 d e | f2. | g4 a b | c2. ]
 ```
 
 ## Barline types
@@ -25,7 +25,7 @@ most rhythm mistakes.
 | `\|!` | dashed |
 
 ```rastrum
-#part(<flute>)[ c4 d e f || g a b c |! b a g f |: e d c d :|: e f g a :| g1 |. ]
+#part(flute)[ c4 d e f || g a b c |! b a g f |: e d c d :|: e f g a :| g1 |. ]
 ```
 
 A score with no final barline gets one automatically. A double barline is drawn
@@ -37,7 +37,7 @@ before a key change unless `barlines.double-before-key-change` is off.
 broken to balance their fullness. See [Spacing and line breaks](../layout/spacing.md).
 
 ```rastrum
-#part(<flute>)[ c4 d e f | g1 break | a4 g f e | d1 ]
+#part(flute)[ c4 d e f | g1 break | a4 g f e | d1 ]
 ```
 
 ## Bar numbers
@@ -47,7 +47,7 @@ Bar numbers appear at the start of each system by default. Change this with the
 
 ```rastrum
 #style[ bar-numbers: (show: all, enclosure: box) ]
-#part(<flute>)[ c4 d e f | g1 | a4 g f e | d1 ]
+#part(flute)[ c4 d e f | g1 | a4 g f e | d1 ]
 ```
 
 Pickup bars are numbered 0, so the first full bar is bar 1. In a work with

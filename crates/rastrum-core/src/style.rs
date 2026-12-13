@@ -301,7 +301,7 @@ style_group!(CondenseStyle, "condense", "Condensing", "Condensed scores: several
     hide_empty_staves: bool = true; "Hide staves that are empty in a system (first system excepted, unless `staves.hide-empty-first-system`)."
 });
 
-style_group!(CueStyle, "cues", "Cues", "Cue notes in part scores (`#cue(part: oboe)[R*2]`): what they include, how big they are and how they are transposed. Any setting can also be given to one cue as a named argument (`#cue(part: oboe, slurs: false)`)." {
+style_group!(CueStyle, "cues", "Cues", "Cue notes in part scores (`#cue(@oboe)[R*2]`): what they include, how big they are and how they are transposed. Any setting can also be given to one cue as a named argument (`#cue(@oboe, slurs: false)`)." {
     articulations: bool = true; "Include articulations: staccato, tenuto, accents, marcato, breath marks and caesuras."
     ornaments: bool = true; "Include trills, turns and mordents."
     techniques: bool = true; "Include playing techniques that change the sound: harmonics, open and stopped notes, snap pizzicato, and technique words such as *pizz.*, *arco* or *con sord.* even when `text` is off. Bowings are always left out: they only matter to the cued player."
@@ -329,7 +329,7 @@ style_group!(CueStyle, "cues", "Cues", "Cue notes in part scores (`#cue(part: ob
     clef_position: String = s("before"); "Where the clef change goes when a cue starts at a barline: `before` the barline, as is usual, or `after` it, to show that the clef belongs to the cue."
 });
 
-style_group!(MovementStyle, "movements", "Movements", "Works in several movements (`#movement(<adagio>, title: \"Adagio\")[ … ]`): headings, where movements start, which staves the first system shows, and tacet movements in part scores." {
+style_group!(MovementStyle, "movements", "Movements", "Works in several movements (`#movement(adagio, title: \"Adagio\")[ … ]`): headings, where movements start, which staves the first system shows, and tacet movements in part scores." {
     numbers: String = s("roman"); "Number in the heading: `roman` (I. Allegro), `arabic` (1. Allegro) or `none` (Allegro)."
     start: String = s("auto"); "Where a movement starts: `auto` (a new page in the full score, a new system under the heading in part scores), `system`, `page` or `odd-page`. `#attacca` keeps the next movement on the same page."
     heading_align: String = s("left"); "Heading alignment: `left` or `center`."

@@ -8,7 +8,7 @@ Create a file called `hello.ras`:
 #key(g, major)
 #time(4/4)
 
-#part(<violin>)[ g4 a b c | d2 b | c4 b a g | a1 |. ]
+#part(violin)[ g4 a b c | d2 b | c4 b a g | a1 |. ]
 ```
 
 Compile it, and you get the page above:
@@ -22,7 +22,7 @@ The pieces of the file:
 
 - **Header fields** (`#title[…]`, `#composer[…]`, …) appear in the title block.
 - **`#key` and `#time`** at the top level apply to every part.
-- **`#part(<violin>)[ … ]`** creates a part played by a violin. The instrument id
+- **`#part(violin)[ … ]`** creates a part played by a violin. The instrument id
   sets the clef, the name, the range and the transposition.
 - **The music** is a list of notes. `g4` is a G quarter note. Durations carry
   forward, so `a b c` are quarters too. `|` checks that a bar is complete, and
@@ -34,8 +34,8 @@ The pieces of the file:
 #key(g, major)
 #time(4/4)
 
-#part(<violin>)[ g4 a b c | d2 b | c4 b a g | a1 |. ]
-#part(<cello>)[ g2 d | g2 b | c2 a | d1 |. ]
+#part(violin)[ g4 a b c | d2 b | c4 b a g | a1 |. ]
+#part(cello)[ g2 d | g2 b | c2 a | d1 |. ]
 ```
 
 Parts are stacked in the order you write them. Brackets and braces follow the
@@ -53,7 +53,7 @@ Every engraving decision can be changed with a `#style` block:
 ]
 #key(g, major)
 #time(4/4)
-#part(<violin>)[ g4 a b c | d2 b | c4 b a g | a1 |. ]
+#part(violin)[ g4 a b c | d2 b | c4 b a g | a1 |. ]
 ```
 
 The same settings can come from the command line
@@ -68,7 +68,7 @@ rastrum check hello.ras
 
 ```rastrum,fail
 #time(4/4)
-#part(<flute>)[ c4 d e f | g a b c | c1 #fermatta ]
+#part(flute)[ c4 d e f | g a b c | c1 #fermatta ]
 ```
 
 Problems are reported with their position and, where possible, a suggestion.

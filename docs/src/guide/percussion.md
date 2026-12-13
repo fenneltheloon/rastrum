@@ -17,7 +17,7 @@ voices:
 
 ```rastrum
 #time(4/4)
-#part(<drums>)[
+#part(drums)[
   #voices[
     hh8 hh <hh sn> hh hh hh <hh sn> hh | cr8 hh <hh sn> hh <sn tomh>16 sn tomh tomm ft4
   ][
@@ -34,6 +34,6 @@ and `lo`/`bass` choose the line. Tabla bols (`dha`, `ge`, `na`, `tin`, `ka`, …
 map to the right line automatically:
 
 ```rastrum
-#part(<tabla>)[ dha8 ge na tin na ka dha4 | dha8 ge na tin na ka dha4 ]
-#part(<triangle>)[ x4 x8 x x4 r | x2 x ]
+#part(tabla)[ dha8 ge na tin na ka dha4 | dha8 ge na tin na ka dha4 ]
+#part(triangle)[ x4 x8 x x4 r | x2 x ]
 ```

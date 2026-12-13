@@ -3,7 +3,7 @@
 A note is a pitch name followed by an optional duration:
 
 ```rastrum
-#part(<flute>)[ c4 d e f | g2 g | a8 a a a g2 | f1 ]
+#part(flute)[ c4 d e f | g2 g | a8 a a a g2 | f1 ]
 ```
 
 | Duration | Written | Duration | Written |
@@ -19,7 +19,7 @@ so `c4 d e f` is four quarter notes. The first note of a staff defaults to a qua
 **Dots** follow the duration. Add one for each augmentation dot:
 
 ```rastrum
-#part(<flute>)[ c4. d8 e4.. f16 | g2. r4 ]
+#part(flute)[ c4. d8 e4.. f16 | g2. r4 ]
 ```
 
 ## Rests
@@ -34,14 +34,14 @@ so `c4 d e f` is four quarter notes. The first note of a staff defaults to a qua
 
 ```rastrum
 #time(3/4)
-#part(<oboe>)[ c4 r d | R | r8 e f4 r | R*2 | g2. ]
+#part(oboe)[ c4 r d | R | r8 e f4 r | R*2 | g2. ]
 ```
 
 Spacers hold a voice's place without printing anything. They are useful when a
 second voice enters partway through a bar:
 
 ```rastrum
-#part(<piano>)[
+#part(piano)[
   #staff[
     #voices[ e4 f g a | b1 ][ s2 c,4 d | e1 ]
   ]
@@ -57,5 +57,5 @@ into one multi-bar rest, according to the style setting `rests.multi-rests`.
 
 ```rastrum
 #time(4/4)
-#part(<trumpet>)[ c4 d e f | R*6 | g1 ]
+#part(trumpet)[ c4 d e f | R*6 | g1 ]
 ```

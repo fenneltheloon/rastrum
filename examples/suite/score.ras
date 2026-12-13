@@ -5,21 +5,21 @@
 #composer[Rastrum example]
 
 // The players, in score order.
-#part(<flute>, name: "Flute", short: "Fl.")
-#part(<cello>, name: "Violoncello", short: "Vc.")
-#part(<piano>, name: "Piano", short: "Pno.")
+#part(flute, name: "Flute", short: "Fl.")
+#part(cello, name: "Violoncello", short: "Vc.")
+#part(piano, name: "Piano", short: "Pno.")
 
-#movement(<prelude>, title: "Prelude")[
+#movement(prelude, title: "Prelude")[
   #key(g, major)
   #time(4/4)
   #tempo(4=96)[Allegretto]
   #include "parts/<label>/1.ras"
 ]
 
-#movement(<air>, title: "Air")[
+#movement(air, title: "Air")[
   #key(d, major)
   #time(3/4)
   #tempo[Andante]
-  #tacet(<flute>)
+  #tacet(@flute)
   #include "parts/<label>/2.ras"
 ]

@@ -384,9 +384,9 @@ mod tests {
     #[test]
     fn pairs_merge_with_modes() {
         let s = condensed(
-            "#part(<horn1>, name: \"Horn 1\")[ c4 d e f | g1 | c4 d e f | R | ]\n\
-             #part(<horn2>, name: \"Horn 2\")[ c4 d e f | R  | a,4 b c d | e1 | ]\n\
-             #part(<trumpet>)[ c1 | d | e | f | ]",
+            "#part(horn1, name: \"Horn 1\")[ c4 d e f | g1 | c4 d e f | R | ]\n\
+             #part(horn2, name: \"Horn 2\")[ c4 d e f | R  | a,4 b c d | e1 | ]\n\
+             #part(trumpet)[ c1 | d | e | f | ]",
         );
         assert_eq!(s.parts.len(), 2);
         assert_eq!(s.parts[0].name, "Horn 1.2");
@@ -401,7 +401,7 @@ mod tests {
 
     #[test]
     fn independent_lines_become_voices() {
-        let s = condensed("#part(<flute1>, name: \"Flute 1\")[ c'4 d e f ]\n#part(<flute2>, name: \"Flute 2\")[ a2 g ]");
+        let s = condensed("#part(flute1, name: \"Flute 1\")[ c'4 d e f ]\n#part(flute2, name: \"Flute 2\")[ a2 g ]");
         assert_eq!(s.staves.len(), 1);
         assert_eq!(s.staves[0].voices[1].events.len(), 2);
         assert!(s.staves[0].voices[1].events.iter().all(|e| e.stem == Some(crate::model::Dir::Down)));
@@ -409,9 +409,9 @@ mod tests {
 
     #[test]
     fn strings_are_not_condensed() {
-        let s = condensed("#part(<violin1>)[ c1 ]\n#part(<violin2>)[ c1 ]");
+        let s = condensed("#part(violin1)[ c1 ]\n#part(violin2)[ c1 ]");
         assert_eq!(s.staves.len(), 2);
-        let out = engrave("#style[ condense.enabled: true ]\n#part(<violin1>)[ c1 ]\n#part(<violin2>)[ c1 ]", &Options::default()).unwrap();
+        let out = engrave("#style[ condense.enabled: true ]\n#part(violin1)[ c1 ]\n#part(violin2)[ c1 ]", &Options::default()).unwrap();
         assert_eq!(out.systems[0].staves.len(), 2);
     }
 }

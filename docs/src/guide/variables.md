@@ -5,7 +5,7 @@
 ```rastrum
 #let motif = [ c8 d e f g4 g ]
 #let answer = [ a8 g f e d4 c ]
-#part(<violin>)[ #motif | #answer | #motif | c1 ]
+#part(violin)[ #motif | #answer | #motif | c1 ]
 ```
 
 Variables can contain any music, including other variables, chords, slurs and
@@ -14,7 +14,7 @@ That makes variables handy for sequences:
 
 ```rastrum
 #let cell = [ c8( d e c) ]
-#part(<flute>)[ #cell #cell | e8( f g4) e8( f g4) ]
+#part(flute)[ #cell #cell | e8( f g4) e8( f g4) ]
 ```
 
 Variables and commands share the `#` sign, so a variable cannot have the name
@@ -22,5 +22,5 @@ of a command. Rastrum tells you when it does:
 
 ```rastrum,fail
 #let turn = [ c8 d e f ]
-#part(<violin>)[ turn ]
+#part(violin)[ turn ]
 ```

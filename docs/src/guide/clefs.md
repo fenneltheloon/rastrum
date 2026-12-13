@@ -3,7 +3,7 @@
 Every instrument has a default clef. Change it with `#clef`:
 
 ```rastrum
-#part(<cello>)[ c4 d e f | #clef(tenor) g a b c | #clef(treble) d e f g | #clef(bass) c,,1 ]
+#part(cello)[ c4 d e f | #clef(tenor) g a b c | #clef(treble) d e f g | #clef(bass) c,,1 ]
 ```
 
 Available clefs: `treble`, `bass`, `alto`, `tenor`, `soprano`, `mezzosoprano`,
@@ -22,5 +22,5 @@ written.
 pitches you mean. Under the line they are drawn an octave lower (or higher):
 
 ```rastrum
-#part(<flute>)[ g'4 a b c #ottava(1) | d e f g | a1 #ottava(0) | c,4 d e f ]
+#part(flute)[ g'4 a b c #ottava(1) | d e f g | a1 #ottava(0) | c,4 d e f ]
 ```
