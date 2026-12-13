@@ -20,6 +20,7 @@
     },
     { "name": "keyword.control.block.rastrum", "match": "\\b(staff|voice|lyrics)(?=\\s*\\{)" },
     { "name": "string.quoted.double.rastrum", "begin": "\"", "end": "\"", "patterns": [{ "name": "constant.character.escape.rastrum", "match": "\\\\." }] },
+    { "name": "support.function.dynamic.rastrum", "match": "#(?:[<>](?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|fp|fz|rfz?|sfzp|n|pf)\\b|(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|fp|fz|rfz?|sfzp|n|pf)[<>])(@[A-Za-z0-9_-]+)?" },
     { "name": "support.function.hairpin.rastrum", "match": "#[<>!](@[A-Za-z0-9_-]+)?" },
     { "name": "support.function.dynamic.rastrum", "match": "#(p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|fp|fz|rfz?|sfzp|n|pf)\\b(?![(\\[])" },
     {

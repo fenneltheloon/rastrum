@@ -198,7 +198,7 @@ const HAIRPIN_ID: &[Param] = &[opt("id", "name", "Name the hairpin so it can ove
 pub const COMMANDS: &[CommandDoc] = &[
     // ── Dynamics ──
     C::new(&["p", "pp", "ppp", "mp", "mf", "f", "ff", "fff", "fp", "sf", "sfz", "sffz", "sfp", "fz", "rf", "rfz", "n", "…"], "Dynamics", Note,
-        "A dynamic under the preceding note (above it on vocal staves). Any combination from pppppp to ffffff, plus sf, sfz, sffz, sfp, sfpp, fp, fz, rf, rfz, sfzp, n (niente) and pf. A dynamic also ends an unnamed hairpin.",
+        "A dynamic under the preceding note (above it on vocal staves). Any combination from pppppp to ffffff, plus sf, sfz, sffz, sfp, sfpp, fp, fz, rf, rfz, sfzp, n (niente) and pf. A dynamic also ends an unnamed hairpin. Shorthands join a dynamic and a hairpin: `#p<` and `#mf>` start a hairpin on the dynamic, `#<f` and `#>p` end the open hairpin on it.",
         "c4 #p d e #mf f #sfz"),
     C::new(&["cresc", "<"], "Dynamics", Note, "Start a crescendo hairpin at the preceding note. A name (`#<@a`) lets several hairpins overlap.", "c4 #< d e f #f").params(HAIRPIN_ID),
     C::new(&["dim", ">", "decresc"], "Dynamics", Note, "Start a diminuendo hairpin at the preceding note.", "c4 #> d e f #p").params(HAIRPIN_ID),
