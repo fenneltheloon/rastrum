@@ -108,7 +108,7 @@ clef counts too, so `#cue(part: contrabassoon, octave: 1)` reads *Cbsn. 15mb*.
 ```rastrum,part=violin
 #time(4/4)
 #part(<piccolo>)[ R | g'4( a b c) | R*3 ]
-#part(<cello>)[ R*2 | c,4 #text[pizz.] e g c | e1 | R ]
+#part(<cello>)[ R*2 | c,4 ^"pizz." e g c | e1 | R ]
 #part(<violin>)[ c'1 | #cue(part: piccolo)[R] | #cue(part: cello, end-label: Play)[R*2] | c1 |. ]
 ```
 

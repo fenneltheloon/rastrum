@@ -222,7 +222,7 @@ pub(crate) fn insert(
                     ev.dynamics.clear();
                 }
                 // Technique words follow `techniques`; other text follows `text`.
-                ev.texts.retain(|(t, _)| if is_technique(t) { set.techniques } else { set.text });
+                ev.texts.retain(|m| if is_technique(&m.text) { set.techniques } else { set.text });
                 if !set.chord_symbols {
                     ev.chord_symbol = None;
                 }
@@ -524,15 +524,15 @@ mod tests {
     #[test]
     fn cue_notation_defaults() {
         use Articulation::*;
-        let src = "#part(<violin1>)[ g4 trill fermata upbow harmonic #text[pizz.] b* #text[dolce] d' > f ]
-#part(<flute>)[ #cue(part: violin1)[R] ]";
+        let src = r#"#part(<violin1>)[ g4 trill fermata upbow harmonic ^"pizz." b* ^"dolce" d' > f ]
+#part(<flute>)[ #cue(part: violin1)[R] ]"#;
         let (s, d) = build(src, Some("flute"));
         assert!(errors(&d).is_empty(), "{d:?}");
         let v = cue_voice(&s);
         let n: Vec<&Event> = v.events.iter().filter(|e| e.kind == EvKind::Note).collect();
         // Ornaments and techniques in, fermatas and bowings out.
         assert_eq!(n[0].arts, vec![Trill, Harmonic]);
-        assert_eq!(n[0].texts.iter().map(|t| t.0.as_str()).collect::<Vec<_>>(), vec!["pizz."]);
+        assert_eq!(n[0].texts.iter().map(|t| t.text.as_str()).collect::<Vec<_>>(), vec!["pizz."]);
         assert!(n[1].texts.is_empty());
         assert_eq!(n[1].arts, vec![Staccato]);
         assert_eq!(n[0].cue, Some(0.75));
@@ -540,7 +540,7 @@ mod tests {
         let n: Vec<&Event> = cue_voice(&s).events.iter().filter(|e| e.kind == EvKind::Note).collect();
         assert_eq!(n[0].arts, vec![Fermata]);
         assert!(n[0].texts.is_empty());
-        assert_eq!(n[1].texts[0].0, "dolce");
+        assert_eq!(n[1].texts[0].text, "dolce");
         // Lyrics are in by default.
         let (s, _) = build("#part(<soprano>)[ c4 d e f #lyrics[ Glo- ri- a, oh ] ]\n#part(<flute>)[ #cue(part: soprano)[R] ]", Some("flute"));
         assert!(cue_voice(&s).events.iter().any(|e| !e.lyrics.is_empty()));

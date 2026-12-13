@@ -14,7 +14,7 @@
 
 
 use crate::fretted::{FretEvent, FretPrefs, Fretting, Tuning};
-use crate::ast::{self, Articulation, BarType, Command, Item, Span, TempoSpec, TimeSpec};
+use crate::ast::{self, Articulation, BarType, Command, Item, Markup, Span, TempoSpec, TimeSpec};
 use crate::instruments::{self, ClefKind, Family, Instrument, Notehead, StaffGrouping};
 use crate::pitch::{Frac, Interval, Key, Mode, Pitch};
 use crate::source::Sources;
@@ -203,7 +203,8 @@ pub struct Event {
     /// Accidental to print above the trill sign.
     pub trill_acc: Option<i8>,
     pub dynamics: Vec<String>,
-    pub texts: Vec<(String, bool)>,
+    /// Staff text (`^"dolce"`, `#markup[…]`).
+    pub texts: Vec<Markup>,
     /// Condensing labels (`1.`, `2.`, `a2`), drawn above.
     pub labels: Vec<String>,
     pub chord_symbol: Option<String>,
@@ -466,6 +467,8 @@ pub enum Mark {
     Rehearsal(String, Option<String>),
     Segno,
     Coda,
+    /// System text (`^"Fine"` in `#global[ … ]`, `#markup(system: true)`).
+    Text(Markup),
 }
 
 #[derive(Clone, Debug)]
@@ -768,6 +771,8 @@ struct VoiceBuilder<'a, 'b> {
     beat_groups: Vec<u32>,
     drum_lines: Option<u8>,
     part_name: String,
+    /// The `#global[ … ]` timeline: text written here is system text.
+    global: bool,
     /// The label of the part being built.
     handle: String,
     cues: Vec<CueReq>,
@@ -899,8 +904,18 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     ev.trill_upper = Some(Pitch::from_diatonic(top.pitch.diatonic() + 1, alter));
                 }
             }
-            Command::TextAbove(t) => ev.texts.push((t, true)),
-            Command::TextBelow(t) => ev.texts.push((t, false)),
+            Command::Markup(m) => {
+                // System text goes on the timeline: once per system, in every part.
+                if self.global && m.system == Some(false) {
+                    self.cx.warn(span, "`system: false` needs a part: text in `#global[ … ]` is always system text");
+                }
+                if self.global || m.system == Some(true) {
+                    let t = ev.time;
+                    self.tl.marks.push((t, Mark::Text(m)));
+                } else {
+                    ev.texts.push(m);
+                }
+            }
             Command::Pedal => ev.pedal = Some(true),
             Command::PedalUp => ev.pedal = Some(false),
             Command::NoBeam => ev.no_beam = true,
@@ -1187,6 +1202,7 @@ fn new_builder<'a, 'b>(cx: &'a mut Ctx<'b>, tl: &'a mut Timeline, tk: &'a mut Ti
         beat_groups: vec![],
         drum_lines: None,
         part_name,
+        global: false,
         handle: String::new(),
         cues: vec![],
         frets: None,
@@ -1296,6 +1312,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
     // The `#global[ … ]` timeline: structural commands for every part.
     if !doc.global_music.is_empty() {
         let mut vb = new_builder(&mut cx, &mut tl, &mut global_tk, Pitch::new(6, 0, 4), "global".into());
+        vb.global = true;
         vb.run(&doc.global_music);
         if vb.voice.events.iter().any(|e| e.kind == EvKind::Note) {
             let span = vb.voice.events.iter().find(|e| e.kind == EvKind::Note).unwrap().span;
@@ -1972,6 +1989,18 @@ mod tests {
         let (doc, mut diags, sources) = crate::parser::parse(src);
         let s = build(&sources, &doc, &Options::default(), &Style::default(), &mut diags);
         (s, diags)
+    }
+
+    #[test]
+    fn staff_and_system_text() {
+        let (s, d) = build_src(r#"#global[ s1 ^"Fine" ]
+#part(<violin>)[ c4 ^"dolce" d #markup(system: true)[rit.] e f ]"#);
+        assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
+        let ev = &s.staves[0].voices[0].events;
+        assert_eq!(ev[0].texts[0].text, "dolce");
+        assert!(ev[1].texts.is_empty());
+        let marks: Vec<(Frac, &str)> = s.marks.iter().filter_map(|(t, m)| match m { Mark::Text(m) => Some((*t, m.text.as_str())), _ => None }).collect();
+        assert_eq!(marks, vec![(Frac::ZERO, "Fine"), (Frac::new(1, 4), "rit.")]);
     }
 
     #[test]

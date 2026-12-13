@@ -9,7 +9,7 @@ given neither is written bare, like a symbol in Typst's math mode:
 |---|---|
 | `name` | `fermata`, `mark`, `segno`, `break`, `p`, `mf<`, `<`, `!` |
 | `#name(arguments)` | `#key(d, major)`, `#time(3/4)`, `#clef(bass)` |
-| `#name[content]` | `#text[dolce]`, `#mark[B]`, `#grace[d16 e]` |
+| `#name[content]` | `#markup[dolce]`, `#mark[B]`, `#grace[d16 e]` |
 | `#name(arguments)[content]` | `#mark(enclosure: circle)[Coda]`, `#tuplet(3:2)[c8 d e]` |
 
 A bare command is a word of its own, separated from notes and other commands by
@@ -22,7 +22,7 @@ brackets: `[a8 p( b)]`.
 
 Arguments are separated by commas. Named arguments (`enclosure: circle`)
 override a style setting for that one instance. Text arguments may be quoted
-(`#text("dolce")`). As in Typst, the parentheses and brackets must follow the
+(`#markup("dolce")`). As in Typst, the parentheses and brackets must follow the
 name directly, without a space. Commands that take no arguments leave a
 following `(` or `[` alone, so `c4 ped( d e)` starts a slur and `c8 ped[ d e]`
 a beam. In text content, write `\]` for a literal `]`.
@@ -40,6 +40,8 @@ music, or also at the top level of a file, where it applies to every part.
 
 The most common marks also have shorthands written directly after the note:
 `*` staccato, `_` tenuto, `>` accent, `^` marcato, `~` tie, `(` `)` slur,
-`[` `]` beam.
+`[` `]` beam. Text has its own shorthand, a word of its own after the note:
+`^"dolce"` above, `_"pizz."` below, `-"cantabile"` placed automatically (see
+[Staff and system text](../guide/text.md)).
 
 {{#rastrum commands}}

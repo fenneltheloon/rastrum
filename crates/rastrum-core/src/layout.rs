@@ -9,12 +9,12 @@
 
 use std::collections::HashMap;
 
-use crate::ast::{Articulation, BarType};
+use crate::ast::{Articulation, BarType, Markup, Placement, TextSize};
 use crate::glyphs::{defaults, glyph, EngravingDefaults};
 use crate::instruments::{Family, Notehead, StaffGrouping};
 use crate::model::{Bar, Dir, EvKind, Event, Mark, Score, Staff, TimeSig, TimeSymbol};
 use crate::pitch::{Frac, Key, FLAT_ORDER, SHARP_ORDER};
-use crate::render::{text_width, Canvas, Output, PageOut, SystemOut};
+use crate::render::{markup_plain, text_width, Canvas, Output, PageOut, SystemOut};
 use crate::style::Style;
 use crate::Options;
 
@@ -1288,6 +1288,7 @@ impl<'a> Engraver<'a> {
         let staff_count = s.staves.len();
         let vis = self.visible_staves(m_first, m_last, sys_index);
         let top_staff = vis.iter().position(|v| *v).unwrap_or(0);
+        let bottom_staff = vis.iter().rposition(|v| *v).unwrap_or(0);
 
         // Draw each staff into its own canvas (y relative to its middle line).
         let mut canvases: Vec<Option<Canvas>> = vec![];
@@ -1297,7 +1298,7 @@ impl<'a> Engraver<'a> {
                 continue;
             }
             let mut c = Canvas::new();
-            self.draw_staff(&mut c, plan, si, sys_index, m_first, m_last, x0, x_end, si == top_staff);
+            self.draw_staff(&mut c, plan, si, sys_index, m_first, m_last, x0, x_end, si == top_staff, si == bottom_staff);
             canvases.push(Some(c));
         }
 
@@ -1619,12 +1620,12 @@ impl<'a> Engraver<'a> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn draw_staff(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, sys_index: usize, m_first: usize, m_last: usize, x0: f64, x_end: f64, is_top: bool) {
+    fn draw_staff(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, sys_index: usize, m_first: usize, m_last: usize, x0: f64, x_end: f64, is_top: bool, is_bottom: bool) {
         let s = self.s;
         let st = &s.staves[si];
         self.draw_fret_labels(c, plan, si, sys_index, m_first, m_last, x0);
         if st.tab.is_some() {
-            self.draw_tab_staff(c, plan, si, sys_index, m_first, m_last, x0, x_end, is_top);
+            self.draw_tab_staff(c, plan, si, sys_index, m_first, m_last, x0, x_end, is_top, is_bottom);
             return;
         }
         // Staff lines.
@@ -1733,7 +1734,7 @@ impl<'a> Engraver<'a> {
             self.draw_tuplets(c, plan, si, vi, m_first, m_last, &lines);
         }
         // Expression layer: dynamics, hairpins, lyrics, chords, texts.
-        self.draw_annotations(c, plan, si, m_first, m_last, x0, x_end, is_top);
+        self.draw_annotations(c, plan, si, m_first, m_last, x0, x_end, is_top, is_bottom);
     }
 
     fn max_left_at(&self, si: usize, t: Frac) -> f64 {
@@ -2488,7 +2489,7 @@ impl<'a> Engraver<'a> {
 
     // ── annotations ─────────────────────────────────────────────────────
     #[allow(clippy::too_many_arguments)]
-    fn draw_annotations(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, m_first: usize, m_last: usize, x0: f64, x_end: f64, is_top: bool) {
+    fn draw_annotations(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, m_first: usize, m_last: usize, x0: f64, x_end: f64, is_top: bool, is_bottom: bool) {
         let s = self.s;
         let sty = self.st;
         let ts = &sty.text;
@@ -2676,26 +2677,52 @@ impl<'a> Engraver<'a> {
             above_y = chord_y - ts.chord_size;
         }
         let below_base = c.max_y.max(half) + 2.2;
+        // Staff text in rows: a text that would run into an earlier one on
+        // its row moves out a row.
+        let mut above = TextRows::new(above_y, -1.0);
+        let mut below = TextRows::new(below_base, 1.0);
+        let music_voices: Vec<usize> = (0..st.voices.len()).filter(|&vi| !st.voices[vi].cue).collect();
+        let mut items: Vec<(f64, usize, usize)> = vec![];
         for (vi, v) in st.voices.iter().enumerate() {
             for (ei, e) in v.events.iter().enumerate() {
-                if !in_sys(e.measure) {
-                    continue;
+                if in_sys(e.measure) && (!e.labels.is_empty() || !e.texts.is_empty()) {
+                    items.push((self.ex(plan, si, vi, ei), vi, ei));
                 }
-                let x = self.ex(plan, si, vi, ei);
-                let mut ya = above_y;
-                let mut yb = below_base;
-                for l in &e.labels {
-                    c.text(x, ya, l.clone(), ts.label_size, "start", "normal", "label");
-                    ya -= ts.label_size * 1.1;
-                }
-                for (t, above) in &e.texts {
-                    if *above {
-                        c.text(x, ya, t.clone(), ts.expression_size, "start", "italic", "expression");
-                        ya -= ts.expression_size * 1.1;
-                    } else {
-                        c.text(x, yb, t.clone(), ts.expression_size, "start", "italic", "expression");
-                        yb += ts.expression_size * 1.1;
-                    }
+            }
+        }
+        items.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (x, vi, ei) in items {
+            let e = &st.voices[vi].events[ei];
+            // Labels and texts of one note stack outwards in order.
+            let mut row_a = 0;
+            let mut row_b = 0;
+            for l in &e.labels {
+                let w = text_width(l, ts.label_size, false);
+                let (r, y) = above.place(x, x + w, ts.label_size, row_a);
+                c.text(x, y, l.clone(), ts.label_size, "start", "normal", "label");
+                row_a = r + 1;
+            }
+            // The lower voice of a staff with several voices puts its text below.
+            let lower_voice = music_voices.len() > 1 && music_voices.iter().position(|&v| v == vi).is_some_and(|k| k > 0);
+            for m in &e.texts {
+                let size = self.markup_size(m, ts.expression_size);
+                let style = markup_style(m, true, false);
+                let anchor = if m.anchor.is_empty() { "start" } else { m.anchor };
+                let w = text_width(&markup_plain(&m.text), size, style.starts_with("bold"));
+                let (x0, x1) = span_of(x, w, anchor);
+                let goes_below = match m.placement {
+                    Placement::Above => false,
+                    Placement::Below => true,
+                    Placement::Auto => lower_voice,
+                };
+                if goes_below {
+                    let (r, y) = below.place(x0, x1, size, row_b);
+                    c.markup(x, y, &m.text, size, anchor, style, "expression", &m.args);
+                    row_b = r + 1;
+                } else {
+                    let (r, y) = above.place(x0, x1, size, row_a);
+                    c.markup(x, y, &m.text, size, anchor, style, "expression", &m.args);
+                    row_a = r + 1;
                 }
             }
         }
@@ -2739,6 +2766,52 @@ impl<'a> Engraver<'a> {
         // System-level marks on the top visible staff only.
         if is_top {
             self.draw_system_marks(c, plan, m_first, m_last, x0, half);
+        }
+        // System text below the system, on the bottom visible staff.
+        if is_bottom {
+            self.draw_system_text_below(c, plan, m_first, m_last, x0, half);
+        }
+    }
+
+    /// The size of a text in staff spaces: its `size:` option, or `default`.
+    fn markup_size(&self, m: &Markup, default: f64) -> f64 {
+        let sp = self.page.staff_space_mm.max(0.1);
+        match m.size {
+            None => default,
+            Some(TextSize::Em(e)) => default * e,
+            Some(TextSize::Pt(p)) => p * 25.4 / 72.0 / sp,
+            Some(TextSize::Mm(mm)) => mm / sp,
+        }
+    }
+
+    /// System text placed below: under the bottom staff of each system.
+    fn draw_system_text_below(&self, c: &mut Canvas, plan: &SystemPlan, m_first: usize, m_last: usize, x0: f64, half: f64) {
+        let s = self.s;
+        let ts = &self.st.text;
+        let in_sys = |m: usize| m >= m_first && m <= m_last;
+        let mut rows = TextRows::new(c.max_y.max(half) + 1.2 + ts.tempo_size * 0.75, 1.0);
+        let mut marks: Vec<(Frac, &Markup)> = s
+            .marks
+            .iter()
+            .filter_map(|(t, m)| match m {
+                Mark::Text(m) if m.placement == Placement::Below => Some((*t, m)),
+                _ => None,
+            })
+            .collect();
+        marks.sort_by_key(|(t, _)| *t);
+        for (t, m) in marks {
+            let mi = s.measure_at(t);
+            if !in_sys(mi) {
+                continue;
+            }
+            let x = if t == s.measures[mi].start && mi == m_first { x0 } else { self.x_of(plan, t, mi) };
+            let size = self.markup_size(m, ts.tempo_size);
+            let style = markup_style(m, false, self.st.marks.tempo_bold);
+            let anchor = if m.anchor.is_empty() { "start" } else { m.anchor };
+            let w = text_width(&markup_plain(&m.text), size, style.starts_with("bold"));
+            let (xa, xb) = span_of(x, w, anchor);
+            let (_, y) = rows.place(xa, xb, size, 0);
+            c.markup(x, y, &m.text, size, anchor, style, "system-text", &m.args);
         }
     }
 
@@ -2852,7 +2925,7 @@ impl<'a> Engraver<'a> {
         let row_h = ts.tempo_size.max(ts.rehearsal_size) * 1.45;
         for (t, mark) in marks {
             let mi = s.measure_at(*t);
-            if !in_sys(mi) {
+            if !in_sys(mi) || matches!(mark, Mark::Text(m) if m.placement == Placement::Below) {
                 continue;
             }
             let at_start = *t == s.measures[mi].start;
@@ -2928,6 +3001,13 @@ impl<'a> Engraver<'a> {
                     c.glyph("coda", x, top - 0.6);
                     cursor = Some((*t, x + glyph("coda").width() + 0.8));
                 }
+                Mark::Text(m) => {
+                    let size = self.markup_size(m, ts.tempo_size);
+                    let style = markup_style(m, false, ms.tempo_bold);
+                    let anchor = if m.anchor.is_empty() { "start" } else { m.anchor };
+                    c.markup(x, top - 0.6, &m.text, size, anchor, style, "system-text", &m.args);
+                    cursor = Some((*t, x + width + 0.8));
+                }
             }
         }
     }
@@ -2949,7 +3029,69 @@ impl<'a> Engraver<'a> {
             Mark::Rehearsal(l, _) => text_width(l, ts.rehearsal_size, true) + 1.0,
             Mark::Segno => glyph("segno").width(),
             Mark::Coda => glyph("coda").width(),
+            Mark::Text(m) => {
+                let size = self.markup_size(m, ts.tempo_size);
+                text_width(&markup_plain(&m.text), size, markup_style(m, false, ms.tempo_bold).starts_with("bold"))
+            }
         }
+    }
+}
+
+/// The text style of a markup: its own `style:` / `weight:`, else the
+/// default for its kind.
+fn markup_style(m: &Markup, italic: bool, bold: bool) -> &'static str {
+    match (m.italic.unwrap_or(italic), m.bold.unwrap_or(bold)) {
+        (true, true) => "bold-italic",
+        (true, false) => "italic",
+        (false, true) => "bold",
+        (false, false) => "normal",
+    }
+}
+
+/// Horizontal extent of a text of width `w` anchored at `x`.
+fn span_of(x: f64, w: f64, anchor: &str) -> (f64, f64) {
+    match anchor {
+        "middle" => (x - w / 2.0, x + w / 2.0),
+        "end" => (x - w, x),
+        _ => (x, x + w),
+    }
+}
+
+/// Rows of text stacked away from the staff (`dir` -1 = upwards, 1 = down),
+/// each remembering how far right it is filled.
+struct TextRows {
+    base: f64,
+    dir: f64,
+    /// (baseline, right end, tallest size) of each row.
+    rows: Vec<(f64, f64, f64)>,
+}
+
+impl TextRows {
+    fn new(base: f64, dir: f64) -> Self {
+        TextRows { base, dir, rows: vec![] }
+    }
+
+    /// The first row from `min_row` on with room from `x0` to `x1`; returns
+    /// it and its baseline.
+    fn place(&mut self, x0: f64, x1: f64, size: f64, min_row: usize) -> (usize, f64) {
+        const GAP: f64 = 0.6;
+        let mut r = min_row;
+        while r < self.rows.len() && x0 < self.rows[r].1 + GAP {
+            r += 1;
+        }
+        while self.rows.len() <= r {
+            let y = match self.rows.last() {
+                None => self.base,
+                // Going down, the baseline moves by the new row's ascent; going
+                // up, by the row below's height.
+                Some(&(y, _, h)) => y + self.dir * (if self.dir > 0.0 { size } else { h.max(size) }) * 1.1,
+            };
+            self.rows.push((y, f64::NEG_INFINITY, size));
+        }
+        let row = &mut self.rows[r];
+        row.1 = row.1.max(x1);
+        row.2 = row.2.max(size);
+        (r, row.0)
     }
 }
 
@@ -3174,4 +3316,60 @@ pub(crate) fn beam_event_groups(st: &Staff, vi: usize, bs: &crate::style::BeamSt
         }
     }
     out.into_iter().filter(|g| g.iter().filter(|&&i| v.events[i].kind == EvKind::Note).count() > 1).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{engrave, Options};
+
+    /// The texts of the first system, with y relative to its first staff's middle line.
+    fn texts(src: &str, opts: &Options) -> Vec<crate::render::TextItem> {
+        let out = engrave(src, opts).unwrap_or_else(|d| panic!("{d:?}"));
+        let sys = &out.systems[0];
+        sys.texts.iter().cloned().map(|mut t| { t.y -= sys.staves[0]; t }).collect()
+    }
+
+    #[test]
+    fn staff_and_system_text_are_markup() {
+        let src = r#"#global[ s1 ^"*Fine*" _"attacca" ]
+#part(<violin>)[ c'4 ^"dolce" d _"pizz." e #markup(fill: red, size: 2em)[x] f ]
+#part(<cello>)[ c,1 ]"#;
+        let t = texts(src, &Options::default());
+        let find = |s: &str| t.iter().find(|i| i.text == s).unwrap_or_else(|| panic!("no {s:?} in {t:?}"));
+        let (dolce, pizz, x) = (find("dolce"), find("pizz."), find("x"));
+        assert!(dolce.markup && dolce.role == "expression" && dolce.style == "italic");
+        assert!(dolce.y < 0.0 && pizz.y > dolce.y, "above and below");
+        assert_eq!(x.args, "fill: red");
+        assert!((x.size - 2.0 * dolce.size).abs() < 1e-9);
+        let fine = find("*Fine*");
+        let attacca = find("attacca");
+        assert_eq!((fine.role, attacca.role), ("system-text", "system-text"));
+        // Below the system: under the cello staff, not the violin.
+        assert!(attacca.y > pizz.y + 4.0, "{} vs {}", attacca.y, pizz.y);
+    }
+
+    #[test]
+    fn system_text_is_in_every_part() {
+        let src = r#"#global[ s1 ^"Fine" ]
+#part(<violin>)[ c'1 ]
+#part(<cello>)[ c,1 ]"#;
+        let opts = Options { part: Some("cello".into()), ..Options::default() };
+        assert!(texts(src, &opts).iter().any(|t| t.text == "Fine"));
+    }
+
+    #[test]
+    fn nearby_texts_move_out_a_row() {
+        let t = texts(r#"#part(<violin>)[ c'8 ^"molto espressivo" d ^"dolce" e f g2 ]"#, &Options::default());
+        let a = t.iter().find(|i| i.text == "molto espressivo").unwrap();
+        let b = t.iter().find(|i| i.text == "dolce").unwrap();
+        assert!(b.y < a.y, "the second text goes up a row");
+    }
+
+    #[test]
+    fn lower_voice_text_goes_below() {
+        let t = texts(r#"#part(<violin>)[ #voice[ c''4 -"up" d e f ] #voice[ c'4 -"down" d e f ] ]"#, &Options::default());
+        let up = t.iter().find(|i| i.text == "up").unwrap();
+        let down = t.iter().find(|i| i.text == "down").unwrap();
+        assert!(up.y < 0.0 && down.y > 0.0);
+    }
 }

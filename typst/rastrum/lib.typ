@@ -23,13 +23,14 @@
 #let _plugin() = plugin("rastrum.wasm")
 
 /// Extra `text()` arguments per text role. Roles: lyric, chord, name, tempo,
-/// expression, measure-number, rehearsal, tuplet, ottava, volta, label, tab (fret numbers), tuning (tuning and capo labels).
+/// expression (staff text), system-text, measure-number, rehearsal, tuplet, ottava, volta, label, tab (fret numbers), tuning (tuning and capo labels).
 #let default-styles = (
   lyric: (:),
   chord: (weight: "regular"),
   name: (:),
   tempo: (:),
   expression: (:),
+  system-text: (:),
   measure-number: (:),
   rehearsal: (:),
   ottava: (:),
@@ -155,7 +156,11 @@
   let args = (size: t.size * sp, style: style, weight: weight, top-edge: "baseline", bottom-edge: "baseline")
   args.insert("font", if font != auto { font } else { _fonts(st, t.role) })
   for (k, v) in extra { args.insert(k, v) }
-  let body = text(..args, t.text)
+  // Staff and system text is Typst markup, with its own `text()` arguments.
+  let markup = t.at("markup", default: false)
+  let own = t.at("args", default: "")
+  if own != "" { for (k, v) in eval("(" + own + ",)") { args.insert(k, v) } }
+  let body = text(..args, if markup { eval(t.text, mode: "markup") } else { t.text })
   if t.anchor == "start" {
     place(top + left, dx: t.x * sp, dy: t.y * sp, body)
   } else {

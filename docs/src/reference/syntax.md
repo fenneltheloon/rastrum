@@ -67,6 +67,8 @@ always matches the parser; the [command reference](commands.md) has them too.
 | `<` `>` `!` / `<@n` `!@n` | hairpins / named hairpins |
 | `p<` `mf>` / `!f` | a dynamic that starts a hairpin / a hairpin that ends on a dynamic |
 | `"Cmaj7"` | chord symbol |
+| `^"dolce"` `_"pizz."` `-"text"` | staff text above, below, placed automatically (system text in `#global[ … ]`); Typst markup, see [Staff and system text](../guide/text.md) |
+| `#markup(options)[text]` | text with options: `placement`, `system`, `align`, `size` and Typst `text()` arguments |
 | `#name` | insert a variable |
 | `#cue(part: oboe)[R*2]` | cue another part over this part's rests, see [Cues](../guide/cues.md) |
 | `#only(in: parts)[break]` | commands for part scores (or `in: score`) only |

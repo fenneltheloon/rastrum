@@ -26,8 +26,15 @@ pub struct TextItem {
     /// "normal", "italic", "bold" or "bold-italic".
     pub style: &'static str,
     /// Semantic role, so hosts can style categories: "lyric", "chord", "name",
-    /// "tempo", "expression", "measure-number", "rehearsal", "tuplet", "ottava", "volta".
+    /// "tempo", "expression", "system-text", "measure-number", "rehearsal",
+    /// "tuplet", "ottava", "volta".
     pub role: &'static str,
+    /// `text` is Typst markup (`*bold*`, `_emphasis_`), not plain text.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub markup: bool,
+    /// More named arguments for Typst's `text()`, as Typst source (`fill: red`).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub args: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -186,7 +193,8 @@ pub fn text_elements(texts: &[TextItem], font: &str) -> String {
             "bold-italic" => r#" font-weight="bold" font-style="italic""#,
             _ => "",
         };
-        write!(s, r#"<text x="{}" y="{}" font-size="{}" text-anchor="{}"{style}>{}</text>"#, f(t.x), f(t.y), f(t.size), t.anchor, escape(&t.text)).unwrap();
+        let plain = if t.markup { markup_plain(&t.text) } else { t.text.clone() };
+        write!(s, r#"<text x="{}" y="{}" font-size="{}" text-anchor="{}"{style}>{}</text>"#, f(t.x), f(t.y), f(t.size), t.anchor, escape(&plain)).unwrap();
     }
     s.push_str("</g>");
     s
@@ -216,7 +224,48 @@ pub struct Canvas {
     pub max_x: f64,
 }
 
-/// Estimated advance width of text, in staff spaces.
+/// The visible characters of Typst markup, roughly: what `*strong*`,
+/// `_emph_`, escapes and `#func(…)[…]` calls leave on the page. Used for
+/// width estimates and standalone SVG text.
+pub fn markup_plain(s: &str) -> String {
+    let mut out = String::new();
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => {
+                if let Some(n) = chars.next() {
+                    out.push(n);
+                }
+            }
+            '*' | '_' | '[' | ']' | '`' => {}
+            '#' if chars.peek().is_some_and(|c| c.is_ascii_alphabetic()) => {
+                // `#name`, `#name.field`, then any `(…)` arguments.
+                while chars.peek().is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')) {
+                    chars.next();
+                }
+                if chars.peek() == Some(&'(') {
+                    let mut depth = 0;
+                    for c in chars.by_ref() {
+                        match c {
+                            '(' => depth += 1,
+                            ')' => {
+                                depth -= 1;
+                                if depth == 0 {
+                                    break;
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            '~' => out.push(' '),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
 /// Estimated advance width of text, in staff spaces. Calibrated for Noto
 /// Serif (slightly wide for narrower fonts, the safe direction for spacing).
 /// Advance widths (in em) of printable ASCII in Noto Serif, the default text
@@ -336,13 +385,25 @@ impl Canvas {
     pub fn text(&mut self, x: f64, y: f64, text: impl Into<String>, size: f64, anchor: &'static str, style: &'static str, role: &'static str) {
         let text = text.into();
         let w = text_width(&text, size, style.starts_with("bold"));
+        self.grow_text(x, y, w, size, anchor);
+        self.texts.push(TextItem { x, y, text, size, anchor, style, role, markup: false, args: String::new() });
+    }
+
+    /// Typst markup, with extra `text()` arguments. Its width is estimated
+    /// from the visible characters.
+    pub fn markup(&mut self, x: f64, y: f64, text: &str, size: f64, anchor: &'static str, style: &'static str, role: &'static str, args: &str) {
+        let w = text_width(&markup_plain(text), size, style.starts_with("bold"));
+        self.grow_text(x, y, w, size, anchor);
+        self.texts.push(TextItem { x, y, text: text.to_string(), size, anchor, style, role, markup: true, args: args.to_string() });
+    }
+
+    fn grow_text(&mut self, x: f64, y: f64, w: f64, size: f64, anchor: &str) {
         let x0 = match anchor {
             "middle" => x - w / 2.0,
             "end" => x - w,
             _ => x,
         };
         self.grow(x0, y - size * 0.75, x0 + w, y + size * 0.25);
-        self.texts.push(TextItem { x, y, text, size, anchor, style, role });
     }
 
     /// Append another canvas translated by (dx, dy).
