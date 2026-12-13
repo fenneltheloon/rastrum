@@ -4,8 +4,28 @@
 
 Notes are spaced by duration. A note gets `spacing.ratio` times the space of one
 half its length, starting from `spacing.quarter` for a quarter note. The
-`spacing.factor` scales everything. Accidentals, dots, grace notes and lyrics
-get the room they need, and spacing is kept in step across all staves.
+`spacing.factor` scales everything, and spacing is kept in step across all staves.
+
+Rhythm comes first: notes of the same value get the same space throughout a
+system, whatever the other staves are doing. Each stretch of time between two
+notes gets its share of the space of the shortest note sounding over it, so an
+eighth note gets the room of an eighth even when another staff splits it into
+triplets or holds a long chord over it.
+
+Accidentals, dots, grace notes, chord symbols and lyrics still get the room they
+need, but rather than pushing apart only the two notes they sit between, the
+spacing of the whole system is widened evenly until they fit, up to
+`spacing.max-stretch` (2 by default). Anything that still does not fit gets its
+room from the gaps it spans, in proportion to their size. Set
+`spacing.max-stretch: 1` to give extra room only where it is needed.
+
+```rastrum
+part <voice> {
+  c8 d e f g4 a8 b
+  lyrics { Ev- ery- where the morn- ing light }
+}
+part <bass-guitar> { c8 c c c c c c c }
+```
 
 ```rastrum
 style { spacing.factor: 1.4 }
