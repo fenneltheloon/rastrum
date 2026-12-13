@@ -611,13 +611,13 @@ mod tests {
         assert_eq!(m(src)[1], "f#5:-");
         assert_eq!(marks(src, json!({"cautionary.after-grace": "show"}))[1], "f#5:#");
         // A trill's interval: ♭ above the sign, then a reminder on D♭.
-        let src = "#key(eb, major) #time(2/4) part <violin> { c4#trill(upper: flat) db }";
+        let src = "#key(eb, major) #time(2/4) part <violin> { c4 #trill(upper: flat) db }";
         let s = score(src, json!({}));
         assert_eq!(s.staves[0].voices[0].events[0].trill_acc, Some(-1));
         assert_eq!(m(src)[1], "db5:b");
         assert_eq!(marks(src, json!({"cautionary.after-trill": "none"}))[1], "db5:-");
         // A trill on F♯ in E major: G♯ is in the key, shown only on request.
-        let src = "#key(e, major) part <violin> { e4 f#4#trill g# }";
+        let src = "#key(e, major) part <violin> { e4 f#4 #trill g# }";
         let s = score(src, json!({}));
         assert_eq!(s.staves[0].voices[0].events[1].trill_acc, None);
         let s = score(src, json!({"accidentals.trill-key-interval": true}));

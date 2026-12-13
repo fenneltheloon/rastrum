@@ -51,7 +51,7 @@ part <flute> { #segno c1 | d1 | #coda e1 }
 puts it below:
 
 ```rastrum
-part <violin> { c4#text[dolce] d e f#textbelow[pizz.] | g1 }
+part <violin> { c4 #text[dolce] d e f #textbelow[pizz.] | g1 }
 ```
 
 ## Pedalling
@@ -59,6 +59,6 @@ part <violin> { c4#text[dolce] d e f#textbelow[pizz.] | g1 }
 ```rastrum
 part <piano> {
   staff { c,4 e g c | b g e c }
-  staff { c2#ped g#pedup | g2#ped c#pedup }
+  staff { c2 #ped g #pedup | g2 #ped c #pedup }
 }
 ```

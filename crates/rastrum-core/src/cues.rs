@@ -497,7 +497,7 @@ part <clarinet> { #cue(part: cello)[R] | c1 }";
 
     #[test]
     fn cue_settings_filter() {
-        let src = "part <oboe> { c4#p( d#> e f) }\npart <flute> { #cue(part: oboe, slurs: false, dynamics: off)[R] }";
+        let src = "part <oboe> { c4 #p( d#> e f) }\npart <flute> { #cue(part: oboe, slurs: false, dynamics: off)[R] }";
         let (s, d) = build(src, Some("flute"));
         assert!(errors(&d).is_empty(), "{d:?}");
         let v = s.staves[0].voices.iter().find(|v| v.cue).unwrap();
@@ -524,7 +524,7 @@ part <clarinet> { #cue(part: cello)[R] | c1 }";
     #[test]
     fn cue_notation_defaults() {
         use Articulation::*;
-        let src = "part <violin1> { g4#trill#fermata#upbow#harmonic#text[pizz.] b*#text[dolce] d'#> f }
+        let src = "part <violin1> { g4 #trill #fermata #upbow #harmonic #text[pizz.] b* #text[dolce] d' #> f }
 part <flute> { #cue(part: violin1)[R] }";
         let (s, d) = build(src, Some("flute"));
         assert!(errors(&d).is_empty(), "{d:?}");

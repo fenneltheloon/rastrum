@@ -56,6 +56,7 @@ pub fn parse_project(src: &str, loader: Loader) -> (Document, Vec<Diagnostic>, S
         drum_lines: None,
         loader,
         stack: vec![],
+        cmd_end: usize::MAX,
         players: vec![],
         in_movement: false,
         movement_count: 0,
@@ -97,6 +98,9 @@ struct Parser<'l> {
     loader: Loader<'l>,
     /// Files being included (for cycle detection).
     stack: Vec<String>,
+    /// Where the last command in music ended, to word the error for `#p#<`
+    /// (two commands with no space) apart from `c4#p`.
+    cmd_end: usize,
     /// Labels of the player list, in order.
     players: Vec<String>,
     /// Inside a `movement { … }` block.
@@ -1706,6 +1710,43 @@ impl<'l> Parser<'l> {
 
     fn hash_in(&mut self, items: &mut Vec<Item>, top_level: bool) {
         let start = self.pos;
+        let touches_before = !top_level && self.attached_to_previous(start);
+        let after_cmd = self.cmd_end == start;
+        self.hash_call(items, top_level);
+        if top_level || self.pos <= start {
+            return;
+        }
+        let cmd = self.src[start..self.pos].to_string();
+        if touches_before {
+            // The token the command is glued to, e.g. `c4` in `c4#p`.
+            let tok_start = self.src[..start]
+                .char_indices()
+                .rev()
+                .find(|&(_, c)| c.is_whitespace() || "({[|\"".contains(c))
+                .map_or(0, |(i, c)| i + c.len_utf8());
+            let tok = &self.src[tok_start..start];
+            // For `c4 #p#<`, show only the command before: `#p #<`.
+            let tok = if after_cmd { tok.rsplit_once(' ').map_or(tok, |(_, t)| t) } else { tok };
+            let sharp = match (tok.chars().last(), cmd.chars().nth(1)) {
+                (Some('a'..='g'), Some(c)) if c.is_ascii_alphabetic() || c == '<' => format!(" (or `{tok}# {cmd}` for a sharp)"),
+                _ => String::new(),
+            };
+            let msg = if after_cmd {
+                format!("put a space between two commands: write `{tok} {cmd}`")
+            } else {
+                format!("put a space between a note and a command: write `{tok} {cmd}`{sharp}")
+            };
+            self.error(start, msg);
+        }
+        if matches!(self.peek(), Some('a'..='g' | 'r' | 'R' | 's' | '<')) {
+            let next: String = self.rest().chars().take_while(|c| !c.is_whitespace()).collect();
+            self.error(start, format!("put a space between a command and the next note: write `{cmd} {next}`"));
+        }
+        self.cmd_end = self.pos;
+    }
+
+    fn hash_call(&mut self, items: &mut Vec<Item>, top_level: bool) {
+        let start = self.pos;
         self.bump(); // '#'
         let name = match self.peek() {
             Some(c @ ('<' | '>' | '!')) => {
@@ -1716,6 +1757,9 @@ impl<'l> Parser<'l> {
         };
         if name.is_empty() {
             self.error(start, "expected a command or variable name after `#` (e.g. `#p`, `#mark[A]`, `#motif`); sharps are written right after the note: `f#`");
+            return;
+        }
+        if !top_level && self.dynamic_hairpin(&name, start, items) {
             return;
         }
         if let Some(body) = self.vars.get(&name) {
@@ -1741,6 +1785,47 @@ impl<'l> Parser<'l> {
         if let Some(item) = self.build_command(&canonical, &name, call, start) {
             items.push(item);
         }
+    }
+
+    /// Shorthands that join a dynamic and a hairpin in one command: `#p<` and
+    /// `#mf>` (the dynamic, then a hairpin starting at the same note), and `#!f`
+    /// (the open hairpin ends at the note, on that dynamic). A name may follow:
+    /// `#p<@a`, `#!f@a`. Returns false if `name` is not such a shorthand.
+    fn dynamic_hairpin(&mut self, name: &str, start: usize, items: &mut Vec<Item>) -> bool {
+        if DYNAMICS.contains(&name) && self.peek() == Some('!') {
+            // `#f!` would put the dynamic before the hairpin's end: they coincide, so `#!f`.
+            self.bump();
+            self.error(start, format!("write `#!{name}` to end a hairpin on a dynamic: the hairpin ends where the dynamic is, so the `!` comes first"));
+            let id = self.span_id();
+            items.push(self.cmd(Command::HairpinEnd(id), start));
+            items.push(self.cmd(Command::Dynamic(name.to_string()), start));
+            return true;
+        }
+        let (dynamic, cresc, starts) = if DYNAMICS.contains(&name) && matches!(self.peek(), Some('<' | '>')) {
+            let c = self.bump() == Some('<');
+            (name.to_string(), c, true)
+        } else if name == "!" && self.next_is_word_char(0) {
+            let save = self.pos;
+            let d = self.ident();
+            if !DYNAMICS.contains(&d.as_str()) {
+                self.pos = save;
+                return false;
+            }
+            (d, false, false)
+        } else {
+            return false;
+        };
+        let id = self.span_id();
+        let dynamic = self.cmd(Command::Dynamic(dynamic), start);
+        if starts {
+            let hairpin = if cresc { Command::HairpinCresc(id) } else { Command::HairpinDim(id) };
+            items.push(dynamic);
+            items.push(self.cmd(hairpin, start));
+        } else {
+            items.push(self.cmd(Command::HairpinEnd(id), start));
+            items.push(dynamic);
+        }
+        true
     }
 
     /// Skip `(…)` and `[…]` right after an unknown name, so one typo gives one error.
@@ -2660,9 +2745,48 @@ mod tests {
 
     #[test]
     fn skip_multiplier_and_beam_commands() {
-        let items = notes("part <flute> { s1*8 c8 d#nobeam #autobeam(off) #beamgroups(3+3+2) }");
+        let items = notes("part <flute> { s1*8 c8 d #nobeam #autobeam(off) #beamgroups(3+3+2) }");
         assert!(matches!(items[0], Item::Skip { count: 8, .. }));
         assert!(items.iter().any(|i| matches!(i, Item::Cmd { cmd: Command::BeamGroups(g), .. } if g == &vec![3, 3, 2])));
+    }
+
+    #[test]
+    fn commands_need_space_from_notes() {
+        let (_, diags, _) = parse("part <flute> { c4#p d4#< e f#text[x] | #mark[A]g1 }");
+        let errs: Vec<&str> = diags.iter().filter(|d| d.is_error()).map(|d| d.message.as_str()).collect();
+        for want in ["write `c4 #p`", "write `d4 #<`", "write `f #text[x]` (or `f# #text[x]` for a sharp)", "write `#mark[A] g1`"] {
+            assert!(errs.iter().any(|m| m.contains(want)), "{want}: {errs:?}");
+        }
+        assert_eq!(errs.len(), 4, "{errs:?}");
+        let (_, diags, _) = parse("part <flute> { c4 #p#< d }");
+        let errs: Vec<&str> = diags.iter().filter(|d| d.is_error()).map(|d| d.message.as_str()).collect();
+        assert_eq!(errs, ["put a space between two commands: write `#p #<`"]);
+    }
+
+    #[test]
+    fn spaced_commands_parse() {
+        // Brackets need no space.
+        let items = notes("part <flute> { f#4 #p #< g f#!> #! [a8 #p( b)] { #mark c } }");
+        let n = items.iter().filter(|i| matches!(i, Item::Note { .. })).count();
+        assert_eq!(n, 6);
+    }
+
+    #[test]
+    fn dynamic_hairpin_shorthands() {
+        let cmds = |src: &str| -> Vec<String> {
+            notes(src).iter().filter_map(|i| if let Item::Cmd { cmd, .. } = i { Some(format!("{cmd:?}")) } else { None }).collect()
+        };
+        assert_eq!(cmds("part <violin> { c4 #p< d e f #!f }"), ["Dynamic(\"p\")", "HairpinCresc(None)", "HairpinEnd(None)", "Dynamic(\"f\")"]);
+        assert_eq!(cmds("part <violin> { c4 #mf>@a d #!pp@a }"), ["Dynamic(\"mf\")", "HairpinDim(Some(\"a\"))", "HairpinEnd(Some(\"a\"))", "Dynamic(\"pp\")"]);
+        // `#f!` points to `#!f`.
+        let (_, diags, _) = parse("part <violin> { c4 #< d #f! }");
+        assert!(diags.iter().any(|d| d.is_error() && d.message.contains("write `#!f`")), "{diags:?}");
+        // No hairpin-first form: `#<f` is a hairpin glued to the note f.
+        let (_, diags, _) = parse("part <violin> { c4 #< d #<f }");
+        assert!(diags.iter().any(|d| d.is_error() && d.message.contains("write `#< f`")), "{diags:?}");
+        // Not a dynamic after `#!` or `#<`: the usual error for a glued note.
+        let (_, diags, _) = parse("part <violin> { c4 #<d e }");
+        assert!(diags.iter().any(|d| d.is_error() && d.message.contains("write `#< d`")), "{diags:?}");
     }
 }
 
