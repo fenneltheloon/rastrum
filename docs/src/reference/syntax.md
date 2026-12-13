@@ -50,8 +50,9 @@ parts(only: (oboe, horn1)) { … }                only these parts get part scor
 | `[` `]` | manual beam |
 | `3{ … }` `5:4{ … }` | tuplet |
 | `*` `_` `>` `^` | staccato, tenuto, accent, marcato |
-| `#name`, `#name(args)`, `#name[content]`, `#name(args)[content]` | commands, see [Commands](commands.md) |
+| `#name`, `#name(args)`, `#name[content]`, `#name(args)[content]` | commands, separated from notes and other commands by whitespace (`c4 #p #<`), see [Commands](commands.md) |
 | `#<` `#>` `#!` / `#<@n` `#!@n` | hairpins / named hairpins |
+| `#p<` `#mf>` / `#!f` | a dynamic that starts a hairpin / a hairpin that ends on a dynamic |
 | `"Cmaj7"` | chord symbol |
 | `#name` | insert a variable |
 | `#cue(part: oboe)[R*2]` | cue another part over this part's rests, see [Cues](../guide/cues.md) |

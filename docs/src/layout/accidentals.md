@@ -125,7 +125,7 @@ the bar like any other. The next note at that pitch can get a reminder of it:
 style { cautionary.after-grace: show }
 #key(eb, major)
 #time(2/4)
-part <sketch> { #grace[e16 f# g] a4 f# | c4#trill(upper: flat) db }
+part <sketch> { #grace[e16 f# g] a4 f# | c4 #trill(upper: flat) db }
 ```
 
 `cautionary.after-cue` is reserved for cue notes: it takes effect once cues are
@@ -268,7 +268,7 @@ Set `accidentals.trill-key-interval: true` to print it anyway:
 ```rastrum
 style { accidentals.trill-key-interval: true }
 #key(e, major)
-part <sketch> { e4 f#4#trill g# c#4#trill(upper: natural) }
+part <sketch> { e4 f#4 #trill g# c#4 #trill(upper: natural) }
 ```
 
 ## Altered unisons

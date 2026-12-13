@@ -12,7 +12,7 @@ composer "Christian Petzold"
 #tempo(4=112, parens: true)[Allegretto]
 
 part <piano> {
-  staff { d4#p g,8( a b c) | d4 g,* g* | e'4( c8 d e f#) | g4 g,* g* | }
+  staff { d4 #p g,8( a b c) | d4 g,* g* | e'4( c8 d e f#) | g4 g,* g* | }
   staff { <g, b d>2 a4 | b2. | c2. | b2. | }
 }
 ```
@@ -80,7 +80,7 @@ Plain `(` `)` slurs nest. Give spans a name with `@` to overlap them freely:
 ```rastrum
 (@phrase c4 (d e) f | g a b c )@phrase     // a phrase mark over two inner slurs
 (@a e4 (@b f g )@a a )@b                   // two crossing slurs
-c4#<@x d e#<@y f | g a#!@y b c#!@x          // overlapping hairpins, stacked in lanes
+c4 #<@x d e #<@y f | g a #!@y b c #!@x          // overlapping hairpins, stacked in lanes
 ```
 
 A dynamic such as `#f` ends only the unnamed hairpin. Named hairpins end with `#!@name`,
@@ -88,8 +88,10 @@ or when another hairpin with the same name starts.
 
 ### Commands (after a note unless noted)
 
+Put whitespace between a note and a command, and between two commands: `c4 #p #<`, `f# #fermata`. Right after a note name, `#` is always a sharp.
+
 * Dynamics: `#ppp … #fff #fp #sf #sfz #sffz #rfz #fz #n`
-* Hairpins: `#<`, `#>`, `#!` (or `#cresc`, `#dim`)
+* Hairpins: `#<`, `#>`, `#!` (or `#cresc`, `#dim`); joined with a dynamic: `#p<` / `#mf>` (start on it), `#!f` (end on it)
 * Articulations and ornaments: `#fermata #staccatissimo #trill #turn #mordent #prall #upbow #downbow #harmonic #open #stopped #snap #breath #caesura`
 * Text: `#text[dolce]` (above), `#textbelow[pizz.]`
 * Pedal: `#ped`, `#pedup`

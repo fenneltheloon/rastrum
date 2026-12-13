@@ -68,7 +68,7 @@ rastrum check hello.ras
 
 ```rastrum,fail
 #time(4/4)
-part <flute> { c4 d e f | g a b c | c1#fermatta }
+part <flute> { c4 d e f | g a b c | c1 #fermatta }
 ```
 
 Problems are reported with their position and, where possible, a suggestion.

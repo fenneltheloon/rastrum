@@ -198,43 +198,43 @@ const HAIRPIN_ID: &[Param] = &[opt("id", "name", "Name the hairpin so it can ove
 pub const COMMANDS: &[CommandDoc] = &[
     // ── Dynamics ──
     C::new(&["p", "pp", "ppp", "mp", "mf", "f", "ff", "fff", "fp", "sf", "sfz", "sffz", "sfp", "fz", "rf", "rfz", "n", "…"], "Dynamics", Note,
-        "A dynamic under the preceding note (above it on vocal staves). Any combination from pppppp to ffffff, plus sf, sfz, sffz, sfp, sfpp, fp, fz, rf, rfz, sfzp, n (niente) and pf. A dynamic also ends an unnamed hairpin.",
-        "c4#p d e#mf f#sfz"),
-    C::new(&["cresc", "<"], "Dynamics", Note, "Start a crescendo hairpin at the preceding note. A name (`#<@a`) lets several hairpins overlap.", "c4#< d e f#f").params(HAIRPIN_ID),
-    C::new(&["dim", ">", "decresc"], "Dynamics", Note, "Start a diminuendo hairpin at the preceding note.", "c4#> d e f#p").params(HAIRPIN_ID),
-    C::new(&["!"], "Dynamics", Note, "End the hairpin (unnamed, or the one named with `#!@a`) at the preceding note.", "c4#< d e#! f").params(HAIRPIN_ID),
+        "A dynamic under the preceding note (above it on vocal staves). Any combination from pppppp to ffffff, plus sf, sfz, sffz, sfp, sfpp, fp, fz, rf, rfz, sfzp, n (niente) and pf. A dynamic also ends an unnamed hairpin. Shorthands join a dynamic and a hairpin: `#p<` and `#mf>` start a hairpin on the dynamic, `#!f` ends the open hairpin on it.",
+        "c4 #p d e #mf f #sfz"),
+    C::new(&["cresc", "<"], "Dynamics", Note, "Start a crescendo hairpin at the preceding note. A name (`#<@a`) lets several hairpins overlap.", "c4 #< d e f #f").params(HAIRPIN_ID),
+    C::new(&["dim", ">", "decresc"], "Dynamics", Note, "Start a diminuendo hairpin at the preceding note.", "c4 #> d e f #p").params(HAIRPIN_ID),
+    C::new(&["!"], "Dynamics", Note, "End the hairpin (unnamed, or the one named with `#!@a`) at the preceding note.", "c4 #< d e #! f").params(HAIRPIN_ID),
     // ── Articulations ──
-    C::new(&["staccato"], "Articulations", Note, "Staccato dot (shorthand: `*` after the note).", "c4#staccato d*"),
-    C::new(&["tenuto"], "Articulations", Note, "Tenuto line (shorthand: `_`).", "c4#tenuto d_"),
-    C::new(&["accent"], "Articulations", Note, "Accent (shorthand: `>`).", "c4#accent d>"),
-    C::new(&["marcato"], "Articulations", Note, "Marcato (shorthand: `^`).", "c4#marcato d^"),
-    C::new(&["staccatissimo"], "Articulations", Note, "Staccatissimo wedge.", "c4#staccatissimo d"),
-    C::new(&["fermata"], "Articulations", Note, "Fermata over the note or rest.", "c2 d#fermata"),
+    C::new(&["staccato"], "Articulations", Note, "Staccato dot (shorthand: `*` after the note).", "c4 #staccato d*"),
+    C::new(&["tenuto"], "Articulations", Note, "Tenuto line (shorthand: `_`).", "c4 #tenuto d_"),
+    C::new(&["accent"], "Articulations", Note, "Accent (shorthand: `>`).", "c4 #accent d>"),
+    C::new(&["marcato"], "Articulations", Note, "Marcato (shorthand: `^`).", "c4 #marcato d^"),
+    C::new(&["staccatissimo"], "Articulations", Note, "Staccatissimo wedge.", "c4 #staccatissimo d"),
+    C::new(&["fermata"], "Articulations", Note, "Fermata over the note or rest.", "c2 d #fermata"),
     // ── Ornaments ──
-    C::new(&["trill", "tr"], "Ornaments", Note, "Trill sign. The upper note is the next note of the scale, as the key signature and earlier accidentals make it; give its accidental to change it, which prints that accidental above the sign.", "c2#trill d#trill(upper: flat) c")
+    C::new(&["trill", "tr"], "Ornaments", Note, "Trill sign. The upper note is the next note of the scale, as the key signature and earlier accidentals make it; give its accidental to change it, which prints that accidental above the sign.", "c2 #trill d #trill(upper: flat) c")
         .params(&[opt("upper", "flat | sharp | natural | double-sharp | double-flat", "Accidental of the upper note, in concert pitch. Also `b`, `#`, `n`, `x`, `bb`.")]),
-    C::new(&["turn"], "Ornaments", Note, "Turn.", "c2#turn d"),
-    C::new(&["mordent"], "Ornaments", Note, "Mordent.", "c2#mordent d"),
-    C::new(&["prall"], "Ornaments", Note, "Short trill (pralltriller).", "c2#prall d"),
+    C::new(&["turn"], "Ornaments", Note, "Turn.", "c2 #turn d"),
+    C::new(&["mordent"], "Ornaments", Note, "Mordent.", "c2 #mordent d"),
+    C::new(&["prall"], "Ornaments", Note, "Short trill (pralltriller).", "c2 #prall d"),
     // ── Techniques ──
-    C::new(&["upbow"], "Techniques", Note, "Up-bow.", "c4#upbow d#downbow"),
-    C::new(&["downbow"], "Techniques", Note, "Down-bow.", "c4#downbow d"),
-    C::new(&["harmonic", "flageolet"], "Techniques", Note, "Harmonic circle.", "c4#harmonic d"),
-    C::new(&["open"], "Techniques", Note, "Open (brass).", "c4#open d#stopped"),
-    C::new(&["stopped"], "Techniques", Note, "Stopped (+).", "c4#stopped d"),
-    C::new(&["snap", "snappizz"], "Techniques", Note, "Snap (Bartók) pizzicato.", "c4#snap d"),
-    C::new(&["breath", "breathe"], "Techniques", Note, "Breath mark after the note.", "c2#breath d"),
-    C::new(&["caesura"], "Techniques", Note, "Caesura after the note.", "c2#caesura d"),
+    C::new(&["upbow"], "Techniques", Note, "Up-bow.", "c4 #upbow d #downbow"),
+    C::new(&["downbow"], "Techniques", Note, "Down-bow.", "c4 #downbow d"),
+    C::new(&["harmonic", "flageolet"], "Techniques", Note, "Harmonic circle.", "c4 #harmonic d"),
+    C::new(&["open"], "Techniques", Note, "Open (brass).", "c4 #open d #stopped"),
+    C::new(&["stopped"], "Techniques", Note, "Stopped (+).", "c4 #stopped d"),
+    C::new(&["snap", "snappizz"], "Techniques", Note, "Snap (Bartók) pizzicato.", "c4 #snap d"),
+    C::new(&["breath", "breathe"], "Techniques", Note, "Breath mark after the note.", "c2 #breath d"),
+    C::new(&["caesura"], "Techniques", Note, "Caesura after the note.", "c2 #caesura d"),
     // ── Text ──
     C::new(&["text", "markup", "above"], "Text", Note, "Italic text above the preceding note. The text goes in brackets, or quoted as the first argument.",
-        "c4#text[dolce] d e#text(below: true)[pizz.] f")
+        "c4 #text[dolce] d e #text(below: true)[pizz.] f")
         .params(&[opt("text", "string", "The text, if not given in brackets."), named("below", "bool", "Put the text below the staff. Default `false`.")])
         .text("text"),
-    C::new(&["textbelow", "below", "expr"], "Text", Note, "Italic text below the preceding note.", "c4#textbelow[pizz.] d e f")
+    C::new(&["textbelow", "below", "expr"], "Text", Note, "Italic text below the preceding note.", "c4 #textbelow[pizz.] d e f")
         .params(&[opt("text", "string", "The text, if not given in brackets.")])
         .text("text"),
-    C::new(&["ped", "pedal", "sustainOn"], "Text", Note, "Sustain pedal down at the preceding note.", "c2#ped d#pedup"),
-    C::new(&["pedup", "unped", "sustainOff"], "Text", Note, "Sustain pedal up.", "c2#ped d#pedup"),
+    C::new(&["ped", "pedal", "sustainOn"], "Text", Note, "Sustain pedal down at the preceding note.", "c2 #ped d #pedup"),
+    C::new(&["pedup", "unped", "sustainOff"], "Text", Note, "Sustain pedal up.", "c2 #ped d #pedup"),
     // ── Structure ──
     C::new(&["key"], "Structure", Anywhere,
         "Key signature from this point. Inside a part it affects that part only; at the top level or in `global { }` it affects every part.",
@@ -295,7 +295,7 @@ pub const COMMANDS: &[CommandDoc] = &[
     C::new(&["stemup", "voiceOne"], "Voices and beams", Here, "Shorthand for `#stem(up)`.", "#stemup c4 d e f"),
     C::new(&["stemdown", "voiceTwo"], "Voices and beams", Here, "Shorthand for `#stem(down)`.", "#stemdown c4 d e f"),
     C::new(&["stemauto", "oneVoice"], "Voices and beams", Here, "Shorthand for `#stem(auto)`.", "#stemup c4 d #stemauto e f"),
-    C::new(&["nobeam"], "Voices and beams", Note, "Keep the preceding note out of automatic beams.", "c8 d#nobeam e f g a b c"),
+    C::new(&["nobeam"], "Voices and beams", Note, "Keep the preceding note out of automatic beams.", "c8 d #nobeam e f g a b c"),
     C::new(&["autobeam"], "Voices and beams", Here, "Switch automatic beaming for this voice. With it off, only `[ ]` beams are drawn.", "#autobeam(off) c8 d [e f g] a b c")
         .params(&[req("on", "bool", "`on`/`true` or `off`/`false`.")]),
     C::new(&["beamgroups", "beaming"], "Voices and beams", Here,
@@ -478,7 +478,7 @@ mod tests {
                 Body::Music => src.push_str("[c8 d e]"),
                 Body::None => {}
             }
-            let full = if c.scope == Scope::TopLevel { format!("{src}\npart <flute> {{ c1 }}") } else { format!("part <flute> {{ c4{src} d }}") };
+            let full = if c.scope == Scope::TopLevel { format!("{src}\npart <flute> {{ c1 }}") } else { format!("part <flute> {{ c4 {src} d }}") };
             let (_, diags, _) = crate::parser::parse(&full);
             let errors: Vec<_> = diags.iter().filter(|d| d.is_error()).map(|d| &d.message).collect();
             assert!(errors.is_empty(), "#{n}: {full}\n{errors:?}");

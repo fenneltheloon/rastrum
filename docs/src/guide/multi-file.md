@@ -35,7 +35,7 @@ slurs.max-height: 2.4
 
 ```rastrum,file=parts/soprano.ras
 part <soprano> {
-  d4#mp g a | b2 a4 | g4( a) b | a2. |
+  d4 #mp g a | b2 a4 | g4( a) b | a2. |
   lyrics include "../lyrics/verse1.txt"
 }
 ```
