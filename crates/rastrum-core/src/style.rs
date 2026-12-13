@@ -264,7 +264,7 @@ style_group!(SpacingStyle, "spacing", "Horizontal spacing", "Note spacing, justi
     quarter: f64 = 4.0; "Space after a quarter note before justification."
     ratio: f64 = 1.38; "How much more space a note gets than one of half its value."
     min_gap: f64 = 0.45; "Minimum gap between the ink of neighbouring notes."
-    after_barline: f64 = 0.3; "Room after a barline beyond `barlines.padding`, as a share of the first note's space, so it stays in proportion to the spacing of the measure."
+    after_barline: f64 = 0.15; "Room after a barline beyond `barlines.padding`, as a share of the first note's space, so it stays in proportion to the spacing of the measure."
     max_stretch: f64 = 2.0; "When lyrics, chord symbols or wide notes need more room, the duration-based spacing of the whole system is widened evenly, up to this factor, so equal note values stay equally spaced; beyond it the room is added locally. `1` adds it only locally."
     justify: String = s("auto"); "`auto` (justify all systems; the last only when it is at least `spacing.last-system-fill` full), `all`, `ragged` (never stretch) or `ragged-last`."
     odd_bars_penalty: f64 = 1.0; "How strongly line breaking avoids systems with an odd number of bars (`0` ignores it). Each system costs 1, plus 10 × its unused width squared."
