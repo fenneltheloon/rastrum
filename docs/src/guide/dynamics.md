@@ -28,7 +28,8 @@ part <violin> { c4 #p #< d e f | g1 #f | g4 #> f e d | c1 #! }
 
 A dynamic and a hairpin on the same note can be written as one command.
 `#p<` is `#p #<` and `#mf>` is `#mf #>`: the hairpin starts on the dynamic.
-`#!f` is `#! #f`: the open hairpin ends on the dynamic. Every dynamic works,
+`#!f` is `#! #f`: the open hairpin ends on the dynamic, at the same point.
+(`#f!` is an error: it would put the dynamic before the hairpin's end.) Every dynamic works,
 and a name can follow (`#p<@a`, `#!f@a`):
 
 ```rastrum

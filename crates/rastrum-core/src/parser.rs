@@ -1413,6 +1413,15 @@ impl<'l> Parser<'l> {
     /// (the open hairpin ends at the note, on that dynamic). A name may follow:
     /// `#p<@a`, `#!f@a`. Returns false if `name` is not such a shorthand.
     fn dynamic_hairpin(&mut self, name: &str, start: usize, items: &mut Vec<Item>) -> bool {
+        if DYNAMICS.contains(&name) && self.peek() == Some('!') {
+            // `#f!` would put the dynamic before the hairpin's end: they coincide, so `#!f`.
+            self.bump();
+            self.error(start, format!("write `#!{name}` to end a hairpin on a dynamic: the hairpin ends where the dynamic is, so the `!` comes first"));
+            let id = self.span_id();
+            items.push(self.cmd(Command::HairpinEnd(id), start));
+            items.push(self.cmd(Command::Dynamic(name.to_string()), start));
+            return true;
+        }
         let (dynamic, cresc, starts) = if DYNAMICS.contains(&name) && matches!(self.peek(), Some('<' | '>')) {
             let c = self.bump() == Some('<');
             (name.to_string(), c, true)
@@ -2345,6 +2354,9 @@ mod tests {
         };
         assert_eq!(cmds("part <violin> { c4 #p< d e f #!f }"), ["Dynamic(\"p\")", "HairpinCresc(None)", "HairpinEnd(None)", "Dynamic(\"f\")"]);
         assert_eq!(cmds("part <violin> { c4 #mf>@a d #!pp@a }"), ["Dynamic(\"mf\")", "HairpinDim(Some(\"a\"))", "HairpinEnd(Some(\"a\"))", "Dynamic(\"pp\")"]);
+        // `#f!` points to `#!f`.
+        let (_, diags, _) = parse("part <violin> { c4 #< d #f! }");
+        assert!(diags.iter().any(|d| d.is_error() && d.message.contains("write `#!f`")), "{diags:?}");
         // No hairpin-first form: `#<f` is a hairpin glued to the note f.
         let (_, diags, _) = parse("part <violin> { c4 #< d #<f }");
         assert!(diags.iter().any(|d| d.is_error() && d.message.contains("write `#< f`")), "{diags:?}");
