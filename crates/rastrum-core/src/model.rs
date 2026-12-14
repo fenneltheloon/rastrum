@@ -19,6 +19,8 @@ use crate::instruments::{self, ClefKind, Family, Instrument, Notehead, StaffGrou
 use crate::pitch::{Frac, Interval, Key, Mode, Pitch};
 use crate::source::Sources;
 use crate::style::Style;
+use crate::codes::*;
+use crate::diagnostic::Builder;
 use crate::{Diagnostic, Options};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -610,11 +612,11 @@ pub(crate) struct CueReq {
 }
 
 impl Ctx<'_> {
-    fn warn(&mut self, span: Span, msg: impl Into<String>) {
-        self.diags.push(Diagnostic::warning(self.sources, span, msg));
+    fn warn(&mut self, span: Span, msg: impl Into<String>) -> Builder<'_> {
+        Builder::push(self.diags, self.sources, Diagnostic::warning(self.sources, span, msg))
     }
-    fn error(&mut self, span: Span, msg: impl Into<String>) {
-        self.diags.push(Diagnostic::error(self.sources, span, msg));
+    fn error(&mut self, span: Span, msg: impl Into<String>) -> Builder<'_> {
+        Builder::push(self.diags, self.sources, Diagnostic::error(self.sources, span, msg))
     }
 }
 
@@ -823,7 +825,10 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 self.prev = p;
             }
             if spec.string.is_some() && self.frets.is_none() {
-                self.cx.warn(spec.span, format!("`s{}` chooses a string, but {} has no strings to choose from", spec.string.unwrap(), self.part_name));
+                {
+                    let (n, name) = (spec.string.unwrap(), self.part_name.clone());
+                    self.cx.warn(spec.span, format!("`s{n}` chooses a string, but {name} has no strings")).code(W0006).label("ignored");
+                }
             }
             heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: spec.cautionary, force: spec.force_accidental, tie: false, head: Notehead::Normal, string: spec.string, fret: None, dead: false });
         }
@@ -833,19 +838,28 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
     /// The sounding pitch of a tab note, spelled for the key.
     fn tab_pitch(&mut self, fret: Option<u8>, string: u8, span: Span) -> Option<Pitch> {
         let Some(frets) = &self.frets else {
-            self.cx.error(span, format!("tab notes need a fretted instrument, and {} has no strings", self.part_name));
+            {
+                let name = self.part_name.clone();
+                self.cx.error(span, "tab notes need a fretted instrument").code(E0201).label(format!("{name} has no strings"));
+            }
             return None;
         };
         let tuning = frets.tuning_at(self.time)?;
         let capo = frets.capo_at(self.time);
         if string as usize > tuning.len() {
-            self.cx.error(span, format!("string {string} does not exist: {} has {} strings", self.part_name, tuning.len()));
+            {
+                let (name, n) = (self.part_name.clone(), tuning.len());
+                self.cx.error(span, format!("there is no string {string}")).code(E0201).label(format!("{name} has {n} strings"));
+            }
             return None;
         }
         let semis = tuning.semitones(Fretting { string, fret: fret.unwrap_or(0) }, capo)?;
         let physical = fret.unwrap_or(0) as i32 + capo.max(tuning.strings[string as usize - 1].first_fret) as i32;
         if physical > tuning.frets as i32 {
-            self.cx.warn(span, format!("fret {} is past the end of the fingerboard ({} frets)", fret.unwrap_or(0), tuning.frets));
+            {
+                let (f, n) = (fret.unwrap_or(0), tuning.frets);
+                self.cx.warn(span, format!("fret {f} is past the end of the fingerboard")).code(W0008).note(format!("the fingerboard has {n} frets"));
+            }
         }
         let sharps = self.tk.key_at(self.time).fifths() >= 0;
         Some(spell_semitones(semis, sharps))
@@ -913,7 +927,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
             Command::Markup(m) => {
                 // System text goes on the timeline: once per system, in every part.
                 if self.global && m.system == Some(false) {
-                    self.cx.warn(span, "`system: false` needs a part: text in `#global[ … ]` is always system text");
+                    self.cx.warn(span, "`system: false` has no effect here").code(W0006).note("text in `#global[ … ]` is always system text");
                 }
                 if self.global || m.system == Some(true) {
                     let t = ev.time;
@@ -944,7 +958,9 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 }
                 None => {
                     let name = id.map(|i| format!("@{i}")).unwrap_or_default();
-                    self.cx.warn(span, format!("`!{name}` without a matching open hairpin"))
+                    {
+                        self.cx.warn(span, format!("`!{name}` ends no hairpin")).code(W0005).label("no hairpin with this name is open");
+                    }
                 }
             },
             _ => {}
@@ -970,7 +986,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 }
                 Item::Chord { pitches, dur, arts, span } => {
                     if pitches.is_empty() {
-                        self.cx.warn(*span, "empty chord");
+                        self.cx.warn(*span, "empty chord").code(W0007).label("left out");
                         continue;
                     }
                     let heads = self.heads(pitches);
@@ -1039,7 +1055,10 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                         }
                         _ => {
                             let name = id.as_ref().map(|i| format!("@{i}")).unwrap_or_default();
-                            self.cx.warn(Span::default(), format!("`){name}` without a matching `({name}` in {}", self.part_name))
+                            {
+                            let p = self.part_name.clone();
+                            self.cx.warn(Span::default(), format!("`){name}` without a matching `({name}` in {p}")).code(W0005);
+                        }
                         }
                     }
                 }
@@ -1062,7 +1081,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 Item::ChordSymbol(s) => self.pending_symbol = Some(s.clone()),
                 Item::Tuplet { num, den, items, span } => {
                     if *num == 0 || *den == 0 {
-                        self.cx.error(*span, "tuplet ratio must be non-zero");
+                        self.cx.error(*span, "a tuplet's ratio cannot be zero").code(E0202);
                         continue;
                     }
                     let saved = self.factor;
@@ -1103,15 +1122,19 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     let start = self.time;
                     self.run(items);
                     if cue.part == self.handle {
-                        self.cx.error(cue.part_span, format!("a part cannot cue itself (`{}`)", cue.part));
+                        self.cx.error(cue.part_span, format!("a part cannot cue itself (`@{}`)", cue.part)).code(E0111);
                     } else if !self.cx.handles.contains(&cue.part) {
-                        let hint = closest(&cue.part, &self.cx.handles).map(|h| format!(" (did you mean `@{h}`?)")).unwrap_or_default();
+                        let near = closest(&cue.part, &self.cx.handles).map(str::to_string);
                         let all = self.cx.handles.join(", ");
-                        self.cx.error(cue.part_span, format!("no part is labelled `@{}`{hint}; the parts are: {all}", cue.part));
+                        let mut e = self.cx.error(cue.part_span, format!("no part is labelled `@{}`", cue.part)).code(E0108).label("unknown part");
+                        if let Some(h) = near {
+                            e = e.suggest(cue.part_span, format!("@{h}"), "a part with a similar label exists");
+                        }
+                        e.note(format!("the parts are: {all}"));
                     } else if self.time > start {
                         self.cues.push(CueReq { start, end: self.time, spec: cue.clone(), span: *span });
                     } else {
-                        self.cx.warn(*span, "an empty `#cue[…]` shows nothing: put the music it covers in the brackets, e.g. `#cue(@oboe)[R*2]`");
+                        self.cx.warn(*span, "an empty `#cue[…]` shows nothing").code(W0007).help("put the music it covers in the brackets, e.g. `#cue(@oboe)[R*2]`");
                     }
                 }
             }
@@ -1137,7 +1160,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 if self.time.is_zero() {
                     self.tl.partial = Some(dur_value(d.log, d.dots));
                 } else {
-                    self.cx.warn(span, "#partial is only allowed at the beginning");
+                    self.cx.warn(span, "`#partial` has no effect here").code(W0006).note("a pickup bar can only begin the music");
                 }
             }
             // Empty label = automatic; numbered once the bars are known.
@@ -1154,10 +1177,15 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
             Command::BeamGroups(g) => self.beat_groups = g,
             // Handled for the whole movement when the work is assembled.
             Command::Attacca(_) => {}
-            Command::Transpose(_) => self.cx.warn(span, "`transpose` must appear at the top level"),
+            Command::Transpose(_) => {
+                self.cx.warn(span, "`#transpose` has no effect here").code(W0006).help("put it at the top level of the file");
+            }
             Command::Tab { show, rhythms } => {
                 if self.frets.is_none() {
-                    self.cx.warn(span, format!("`#tab` applies to fretted instruments, and {} is not one", self.part_name));
+                    {
+                    let p = self.part_name.clone();
+                    self.cx.warn(span, "`#tab` applies to fretted instruments").code(W0006).label(format!("{p} is not one"));
+                }
                 }
                 if show.is_some() {
                     self.tab_show = show;
@@ -1168,7 +1196,10 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
             }
             Command::Tuning { preset, strings, span: tspan } => {
                 let Some(frets) = self.frets.as_mut() else {
-                    self.cx.warn(span, format!("`#tuning` applies to fretted instruments, and {} is not one", self.part_name));
+                    {
+                        let p = self.part_name.clone();
+                        self.cx.warn(span, "`#tuning` applies to fretted instruments").code(W0006).label(format!("{p} is not one"));
+                    }
                     return;
                 };
                 let frets_n = frets.standard.as_ref().map(|t| t.frets).unwrap_or(24);
@@ -1186,7 +1217,9 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                         frets.tunings.retain(|(tt, _)| *tt != self.time);
                         frets.tunings.push((self.time, t));
                     }
-                    Err(e) => self.cx.error(tspan, e),
+                    Err(e) => {
+                        self.cx.error(tspan, e).code(E0201);
+                    }
                 }
             }
             Command::Capo(n) => match self.frets.as_mut() {
@@ -1194,7 +1227,10 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     f.capos.retain(|(t, _)| *t != self.time);
                     f.capos.push((self.time, n));
                 }
-                None => self.cx.warn(span, format!("`#capo` applies to fretted instruments, and {} is not one", self.part_name)),
+                None => {
+                    let p = self.part_name.clone();
+                    self.cx.warn(span, "`#capo` applies to fretted instruments").code(W0006).label(format!("{p} is not one"));
+                }
             },
             Command::Position(p) => {
                 if let Some(f) = self.frets.as_mut() {
@@ -1331,7 +1367,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         "bars" => Some(Align::Bars),
         "none" => None,
         other => {
-            cx.warn(Span::default(), format!("unknown `polymeter.align` value `{other}` (expected `beats`, `bars` or `none`)"));
+            cx.warn(Span::default(), format!("unknown `polymeter.align` value `{other}`")).code(W0002).help("expected `beats`, `bars` or `none`");
             Some(Align::Beats)
         }
     };
@@ -1347,7 +1383,9 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 Command::Tempo(t) => tl.marks.push((Frac::ZERO, Mark::Tempo(t.clone()))),
                 Command::Partial(d) => tl.partial = Some(dur_value(d.log, d.dots)),
                 Command::Transpose(w) => concert = w == "concert",
-                Command::Clef(_) => cx.warn(*span, "a top-level clef has no effect; put #clef(…) inside a part"),
+                Command::Clef(_) => {
+                    cx.warn(*span, "a top-level clef has no effect").code(W0006).help("put `#clef(…)` inside a part");
+                }
                 _ => {}
             }
         }
@@ -1359,7 +1397,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         vb.run(&doc.global_music);
         if vb.voice.events.iter().any(|e| e.kind == EvKind::Note) {
             let span = vb.voice.events.iter().find(|e| e.kind == EvKind::Note).unwrap().span;
-            vb.cx.warn(span, "notes in `#global[ … ]` are ignored; use spacers like `s1*8` to move through time");
+            vb.cx.warn(span, "notes in `#global[ … ]` are ignored").code(W0006).help("move through time with spacers like `s1*8`");
         }
     }
     if let Some(t) = &opts.transpose {
@@ -1377,12 +1415,12 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
     // Part labels are unique across the project.
     for (pi, pdef) in doc.parts.iter().enumerate() {
         if let Some(first) = doc.parts[..pi].iter().find(|p| p.handle == pdef.handle) {
-            let (_, line, ..) = sources.locate(first.handle_span.start, first.handle_span.end);
             let n = doc.parts.iter().filter(|p| p.instrument == pdef.instrument).count();
-            cx.error(
-                pdef.handle_span,
-                format!("two parts are labelled `{h}` (the other is on line {line}): number them, e.g. `{i}1` … `{i}{n}`", h = pdef.handle, i = pdef.instrument),
-            );
+            cx.error(pdef.handle_span, format!("two parts are labelled `{}`", pdef.handle))
+                .code(E0107)
+                .label("second use")
+                .secondary(first.handle_span, "first used here")
+                .help(format!("number them, e.g. `{i}1` … `{i}{n}`", i = pdef.instrument));
         }
     }
 
@@ -1455,7 +1493,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 tab_rhythms = vb.tab_rhythms.take().or(tab_rhythms);
                 queue.extend(std::mem::take(&mut vb.lines));
                 if let (Lane::Dynamics { span, .. }, false) = (lane, vb.open_hairpins.is_empty()) {
-                    vb.cx.warn(span, "a hairpin in a dynamics line needs its end in the same line: a dynamic or `-!`, as in `s2 s2-< | s1-f`");
+                    vb.cx.warn(span, "a hairpin in a dynamics line is never ended").code(W0005).help("end it in the same line with a dynamic or `-!`, as in `s2 s2-< | s1-f`");
                     vb.open_hairpins.clear();
                 }
                 for (_, start, cresc) in std::mem::take(&mut vb.open_hairpins) {
@@ -1466,7 +1504,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 }
                 for (id, _) in vb.open_slurs.drain(..) {
                     let n = id.map(|i| format!("@{i}")).unwrap_or_default();
-                    vb.cx.warn(sdef.span, format!("unclosed slur `({n}` in {}", name));
+                    vb.cx.warn(sdef.span, format!("slur `({n}` is never closed in {name}")).code(W0005);
                 }
                 clefs = vb.clefs.clone();
                 bars.extend(vb.bars.drain(..));
@@ -1510,7 +1548,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                     for h in e.heads.iter().chain(e.graces.iter().flat_map(|g| g.heads.iter())) {
                         if h.fret.is_none() && !h.dead {
                             let on = h.string.map(|s| format!(" on string {s}")).unwrap_or_default();
-                            cx.warn(e.span, format!("{} cannot be played{on} with this tuning and capo, together with the other notes of the chord; the tab shows `?`", h.pitch.name()));
+                            cx.warn(e.span, format!("{} cannot be played{on} with this tuning and capo", h.pitch.name())).code(W0008).label("the tab shows `?`").note("it must be playable together with the other notes of the chord");
                         }
                     }
                 }
@@ -1549,7 +1587,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
             }
         }
         if staves.len() == first_staff {
-            cx.warn(pdef.span, format!("part `{}` has no music", name));
+            cx.warn(pdef.handle_span, format!("part `{name}` has no music")).code(W0007);
             continue;
         }
         // Sketch staves are unlabelled unless the part names itself; `name`
@@ -1591,7 +1629,10 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
             let me = pb.iter().position(|m| m.end() == *bt);
             if mi.is_none() && me.is_none() && *bt > Frac::ZERO {
                 let n = pb[bar_index(pb, *bt)].number;
-                cx.warn(*span, format!("bar check failed: `|` falls inside bar {n} ({})", if parts[part].name.is_empty() { parts[part].instrument.name } else { &parts[part].name }));
+                {
+                    let pn = if parts[part].name.is_empty() { parts[part].instrument.name.to_string() } else { parts[part].name.clone() };
+                    cx.warn(*span, "bar check failed").code(W0003).label(format!("this `|` falls inside bar {n} of {pn}")).help("check the durations of the bar before it");
+                }
                 continue;
             }
             for st in staves.iter_mut().filter(|s| s.part == part) {
@@ -1671,7 +1712,9 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         full_style.condense.enabled = false;
         let mut scratch = vec![];
         let full = build_inner(sources, doc, &full_opts, &full_style, &mut scratch, false);
-        crate::cues::insert(&mut staves, &parts, &transpositions, cue_reqs, &full, concert, style, &mut |sp, m| cx.warn(sp, m));
+        crate::cues::insert(&mut staves, &parts, &transpositions, cue_reqs, &full, concert, style, &mut |sp, m| {
+            cx.warn(sp, m).code(W0010);
+        });
     }
 
     // ── per staff post-processing ──
@@ -1785,7 +1828,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                     for h in &e.heads {
                         let s = h.pitch.semitones();
                         if s < lo - 2 || s > hi + 2 {
-                            cx.warn(e.span, format!("{} is outside the usual range of {}", h.pitch.name(), part.name));
+                            cx.warn(e.span, format!("{} is outside the usual range of {}", h.pitch.name(), part.name)).code(W0004);
                         }
                     }
                 }

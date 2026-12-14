@@ -559,14 +559,14 @@ mod tests {
                 // A whole file; includes read a one-part file.
                 let loader = |_: &str| Ok::<_, String>("#part(flute)[ c1 ]".to_string());
                 let (_, diags, _) = crate::parser::parse_project(c.example, &loader);
-                let errors: Vec<_> = diags.iter().filter(|d| d.is_error()).map(|d| &d.message).collect();
+                let errors: Vec<_> = diags.iter().filter(|d| d.is_error()).map(|d| d.full_text()).collect();
                 assert!(errors.is_empty(), "example of #{} fails: {}\n{errors:?}", c.name(), c.example);
                 assert!(c.names.iter().any(|n| c.example.contains(&format!("#{n}"))), "example of #{} does not use it", c.name());
                 continue;
             }
             let src = if c.scope == Scope::TopLevel { format!("{}\n#part(flute)[ c1 ]", c.example) } else { format!("#part(flute)[ {} ]", c.example) };
             let (_, diags, _) = crate::parser::parse(&src);
-            let errors: Vec<_> = diags.iter().filter(|d| d.is_error()).map(|d| &d.message).collect();
+            let errors: Vec<_> = diags.iter().filter(|d| d.is_error()).map(|d| d.full_text()).collect();
             assert!(errors.is_empty(), "example of #{} fails: {src}\n{errors:?}", c.name());
             let names: Vec<&str> = if c.category == "Dynamics" && c.name() == "p" { vec!["p"] } else { c.names.to_vec() };
             // Dynamics and hairpins are written bare.
@@ -619,7 +619,7 @@ mod tests {
             }
             let full = if c.scope == Scope::TopLevel { format!("{src}\n#part(flute)[ c1 ]") } else { format!("#part(flute)[ c4 {src} d ]") };
             let (_, diags, _) = crate::parser::parse(&full);
-            let errors: Vec<_> = diags.iter().filter(|d| d.is_error()).map(|d| &d.message).collect();
+            let errors: Vec<_> = diags.iter().filter(|d| d.is_error()).map(|d| d.full_text()).collect();
             assert!(errors.is_empty(), "#{n}: {full}\n{errors:?}");
         }
     }

@@ -13,7 +13,12 @@
 //! - `check(src, files)`: diagnostics as JSON.
 //! - `part_scores(src, files)`: JSON list of the labels of parts that get a part score.
 //! - `movement_titles(src, files)`: JSON list of the movements' titles (`null` for none).
+//! - `explain(code)`: the explanation of a diagnostic code as JSON
+//!   (`{code, title, explanation}`), or every code with an empty argument.
 //! - `instruments()`, `style_docs()`, `commands()`, `version()`.
+//!
+//! Errors come back drawn as rustc draws them (code, source line, marks,
+//! help), so Typst shows them as they are.
 
 use std::collections::HashMap;
 
@@ -59,24 +64,31 @@ fn files_of(b: &[u8]) -> Result<HashMap<String, String>, String> {
     serde_json::from_slice(b).map_err(|e| format!("rastrum: invalid files map: {e}"))
 }
 
-fn format_errors(diags: &[rastrum_core::Diagnostic]) -> String {
-    let msgs: Vec<String> = diags.iter().filter(|d| d.is_error()).map(|d| d.to_string()).collect();
-    format!("rastrum: {}", msgs.join("\n"))
+/// The score's errors drawn as rustc draws them, for Typst to show
+/// (`plugin errored with: …`). `name` is the main file's name.
+fn format_errors(diags: &[rastrum_core::Diagnostic], name: &str, src: &str, files: &HashMap<String, String>) -> String {
+    let files = rastrum_core::diagnostic::MapFiles { main_name: name, main: src, files };
+    let drawn: Vec<String> = diags.iter().filter(|d| d.is_error()).map(|d| d.render(&files, false)).collect();
+    let n = drawn.len();
+    format!("rastrum found {} in the score\n\n{}", if n == 1 { "an error".to_string() } else { format!("{n} errors") }, drawn.join("\n").trim_end())
+}
+
+/// The name shown for the main file: `name` in the options, else `score`.
+fn main_name(opts: &serde_json::Value) -> String {
+    opts.get("name").and_then(|n| n.as_str()).unwrap_or("score").to_string()
 }
 
 /// Engrave `src` with JSON `opts` and the included `files`; returns the engraving as JSON.
 pub fn render_impl(src: &[u8], opts: &[u8], files: &[u8]) -> Result<Vec<u8>, String> {
     let src = utf8(src)?;
-    let opts: rastrum_core::Options = if opts.is_empty() {
-        Default::default()
-    } else {
-        serde_json::from_slice(opts).map_err(|e| format!("rastrum: invalid options: {e}"))?
-    };
+    let raw: serde_json::Value = if opts.is_empty() { serde_json::Value::Null } else { serde_json::from_slice(opts).map_err(|e| format!("rastrum: invalid options: {e}"))? };
+    let name = main_name(&raw);
+    let opts: rastrum_core::Options = if opts.is_empty() { Default::default() } else { serde_json::from_value(raw).map_err(|e| format!("rastrum: invalid options: {e}"))? };
     let files = files_of(files)?;
     let loader = |p: &str| files.get(p).cloned().ok_or_else(|| format!("file `{p}` was not provided (pass `loader: path => read(path)` to rastrum)"));
     match rastrum_core::engrave_project(src, &loader, &opts) {
         Ok(out) => serde_json::to_vec(&out).map_err(|e| e.to_string()),
-        Err(diags) => Err(format_errors(&diags)),
+        Err(diags) => Err(format_errors(&diags, &name, src, &files)),
     }
 }
 
@@ -94,19 +106,30 @@ pub fn check_impl(src: &[u8], files: &[u8]) -> Result<Vec<u8>, String> {
 pub fn part_scores_impl(src: &[u8], files: &[u8]) -> Result<Vec<u8>, String> {
     let files = files_of(files)?;
     let loader = |p: &str| files.get(p).cloned().ok_or_else(|| format!("file `{p}` was not provided"));
-    match rastrum_core::part_score_labels(utf8(src)?, &loader) {
+    let src = utf8(src)?;
+    match rastrum_core::part_score_labels(src, &loader) {
         Ok(labels) => serde_json::to_vec(&labels).map_err(|e| e.to_string()),
-        Err(diags) => Err(format_errors(&diags)),
+        Err(diags) => Err(format_errors(&diags, "score", src, &files)),
     }
 }
 
 pub fn movement_titles_impl(src: &[u8], files: &[u8]) -> Result<Vec<u8>, String> {
     let files = files_of(files)?;
     let loader = |p: &str| files.get(p).cloned().ok_or_else(|| format!("file `{p}` was not provided"));
-    match rastrum_core::movement_titles(utf8(src)?, &loader) {
+    let src = utf8(src)?;
+    match rastrum_core::movement_titles(src, &loader) {
         Ok(titles) => serde_json::to_vec(&titles).map_err(|e| e.to_string()),
-        Err(diags) => Err(format_errors(&diags)),
+        Err(diags) => Err(format_errors(&diags, "score", src, &files)),
     }
+}
+
+pub fn explain_impl(code: &[u8]) -> Result<Vec<u8>, String> {
+    let code = utf8(code)?;
+    if code.trim().is_empty() {
+        return serde_json::to_vec(rastrum_core::codes::CODES).map_err(|e| e.to_string());
+    }
+    let c = rastrum_core::codes::explain(code).ok_or_else(|| format!("rastrum: no diagnostic has the code `{code}`"))?;
+    serde_json::to_vec(c).map_err(|e| e.to_string())
 }
 
 pub fn instruments_impl() -> Result<Vec<u8>, String> {
@@ -173,6 +196,13 @@ pub extern "C" fn movement_titles(src_len: usize, files_len: usize) -> i32 {
 
 #[cfg(target_arch = "wasm32")]
 #[no_mangle]
+pub extern "C" fn explain(code_len: usize) -> i32 {
+    let a = args(&[code_len]);
+    reply(explain_impl(&a[0]))
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
 pub extern "C" fn instruments() -> i32 {
     reply(instruments_impl())
 }
@@ -193,4 +223,18 @@ pub extern "C" fn commands() -> i32 {
 #[no_mangle]
 pub extern "C" fn version() -> i32 {
     reply(Ok(env!("CARGO_PKG_VERSION").as_bytes().to_vec()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn errors_are_drawn_with_the_source() {
+        let e = render_impl(b"#part(violin)[ c4 #stacato d ]", br#"{"name": "song.ras"}"#, b"").unwrap_err();
+        assert!(e.contains("error[E0006]: unknown command or variable `#stacato`"), "{e}");
+        assert!(e.contains(" --> song.ras:1:19"), "{e}");
+        assert!(e.contains("1 | #part(violin)[ c4 #staccato d ]"), "{e}");
+        assert!(explain_impl(b"E0006").unwrap().starts_with(br#"{"code":"E0006""#));
+    }
 }

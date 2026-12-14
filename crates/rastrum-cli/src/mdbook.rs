@@ -17,8 +17,9 @@
 //!   so its fonts, title block and layout are the real output.
 //! - `{{#rastrum style-reference}}` (optionally followed by a group key),
 //!   `{{#rastrum commands}}` (optionally a category), `{{#rastrum instruments}}`,
-//!   `{{#rastrum papers}}`, `{{#rastrum cli-help}}` and `{{#rastrum version}}`
-//!   expand to tables generated from the engraver's own registries.
+//!   `{{#rastrum papers}}`, `{{#rastrum cli-help}}`, `{{#rastrum error-codes}}`
+//!   and `{{#rastrum version}}` expand to tables generated from the
+//!   engraver's own registries.
 //!
 //! Configure in `book.toml`:
 //!
@@ -149,6 +150,7 @@ fn expand_placeholders(line: &str) -> Result<String, String> {
             "papers" => papers_reference(),
             "tunings" => tunings_reference(),
             "cli-help" => format!("```text\n{}```", crate::HELP),
+            "error-codes" => process(&error_codes_reference())?,
             "version" => env!("CARGO_PKG_VERSION").to_string(),
             other => return Err(format!("unknown placeholder `{{{{#rastrum {other}}}}}`")),
         });
@@ -156,6 +158,20 @@ fn expand_placeholders(line: &str) -> Result<String, String> {
     }
     out.push_str(rest);
     Ok(out)
+}
+
+/// Every diagnostic code with its explanation, one section each; the
+/// examples are engraved like any other.
+fn error_codes_reference() -> String {
+    let mut out = String::from("| Code | Meaning |\n|---|---|\n");
+    for c in rastrum_core::codes::CODES {
+        out.push_str(&format!("| [{0}](#{1}) | {2} |\n", c.code, c.code.to_ascii_lowercase(), esc_cell(c.title)));
+    }
+    for c in rastrum_core::codes::CODES {
+        // Headings one level below the page's.
+        out.push_str(&format!("\n<a id=\"{}\"></a>\n\n### {}: {}\n\n{}", c.code.to_ascii_lowercase(), c.code, c.title, c.explanation));
+    }
+    out
 }
 
 fn esc_cell(s: &str) -> String {
@@ -213,20 +229,21 @@ fn example(info: &str, body: &str, files: &mut HashMap<String, String>) -> Resul
     let opts = rastrum_core::Options { style, part, ..Default::default() };
     let loader = |p: &str| files.get(p).cloned().ok_or_else(|| format!("`{p}` is not defined on this page (add a block with `file={p}`)"));
     let result = rastrum_core::engrave_project(body, &loader, &opts);
+    // Diagnostics drawn as the command line draws them, without colour.
+    let shown = rastrum_core::diagnostic::MapFiles { main_name: "score.ras", main: body, files };
+    let draw = |d: &[rastrum_core::Diagnostic]| -> String { d.iter().map(|d| d.render(&shown, false)).collect::<Vec<_>>().join("\n").trim_end().to_string() };
     match (result, expect_fail) {
         (Ok(o), false) => {
-            let doc = crate::typeset(&o, std::env::temp_dir()).map_err(|e| format!("example failed to typeset:\n{body}\n{e}"))?;
+            let doc = crate::typeset(&o, std::env::temp_dir()).map_err(|e| format!("example failed to typeset:\n{body}\n{}", e.trim_start_matches(crate::RENDERED)))?;
             out.push('\n');
             out.push_str(&pages_html(&o, &doc, page));
             out.push('\n');
-            let warnings: Vec<String> = o.diagnostics.iter().map(|d| d.to_string()).collect();
-            if !warnings.is_empty() {
-                out.push_str(&format!("\n<pre class=\"rastrum-diagnostics\">{}</pre>\n", html_escape(&warnings.join("\n"))));
+            if !o.diagnostics.is_empty() {
+                out.push_str(&format!("\n<pre class=\"rastrum-diagnostics\">{}</pre>\n", html_escape(&draw(&o.diagnostics))));
             }
         }
         (Err(d), true) => {
-            let msgs: Vec<String> = d.iter().map(|d| d.to_string()).collect();
-            out.push_str(&format!("\n<pre class=\"rastrum-diagnostics\">{}</pre>\n", html_escape(&msgs.join("\n"))));
+            out.push_str(&format!("\n<pre class=\"rastrum-diagnostics\">{}</pre>\n", html_escape(&draw(&d))));
         }
         (Ok(_), true) => return Err(format!("example marked `fail` engraved without errors:\n{body}")),
         (Err(d), false) => {
