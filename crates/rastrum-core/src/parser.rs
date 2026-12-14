@@ -1837,6 +1837,7 @@ impl<'l> Parser<'l> {
         }
         match c {
             '^' | '_' | '-' if self.at_text_prefix() => self.placed_text(items),
+            '^' | '_' | '-' | '+' if self.at_fingering() => self.attached_fingering(items, start),
             '-' => self.attached_mark(items, start),
             '|' | ':' => {
                 if let Some(kind) = self.barline() {
@@ -1860,7 +1861,19 @@ impl<'l> Parser<'l> {
                     }
                     let ps = self.pos;
                     match self.pitch() {
-                        Some(p) => pitches.push(p),
+                        Some(mut p) => {
+                            // `<c-1 e-3 g-5>`: each pitch takes its own fingering.
+                            while self.at_fingering() {
+                                let fs = self.pos;
+                                if let Some(f) = self.fingering() {
+                                    p.fingering.push(f);
+                                } else {
+                                    self.pos = fs;
+                                    break;
+                                }
+                            }
+                            pitches.push(p)
+                        }
                         None => {
                             self.bump();
                             self.error(ps, "expected a pitch inside a chord").code(E0002).label("not a pitch").help("a chord holds pitches: `<c e g>4`");
@@ -2313,6 +2326,7 @@ impl<'l> Parser<'l> {
                     drum: Some(word),
                     string: None,
                     tab: None,
+                    fingering: vec![],
                     span: self.sp(start),
                 });
             }
@@ -2372,7 +2386,7 @@ impl<'l> Parser<'l> {
             }
         }
         let string = self.string_suffix();
-        Some(PitchSpec { step, alter, octave_marks, force_accidental: force, cautionary, drum: None, string, tab: None, span: self.sp(start) })
+        Some(PitchSpec { step, alter, octave_marks, force_accidental: force, cautionary, drum: None, string, tab: None, fingering: vec![], span: self.sp(start) })
     }
 
     /// At a tab note: digits or `x`, then `s` and the string's number (`2s4`, `xs5`).
@@ -2419,6 +2433,7 @@ impl<'l> Parser<'l> {
             drum: None,
             string: Some(string.clamp(1, 12) as u8),
             tab: Some(fret),
+            fingering: vec![],
             span: self.sp(start),
         })
     }
@@ -2482,8 +2497,8 @@ impl<'l> Parser<'l> {
     fn articulations(&mut self) -> Vec<Articulation> {
         let mut v = Vec::new();
         loop {
-            if matches!(self.peek(), Some('^' | '_')) && self.at_text_prefix() {
-                // `c4^"dolce"`: text attached to the note; `music_item` reads it.
+            if matches!(self.peek(), Some('^' | '_')) && (self.at_text_prefix() || self.at_fingering()) {
+                // `c4^"dolce"`, `c4^3`: text or a fingering attached to the note; `music_item` reads it.
                 break;
             }
             let a = match self.peek() {
@@ -2675,10 +2690,51 @@ impl<'l> Parser<'l> {
                 return;
             }
         }
+        if matches!(canonical.as_str(), "sul" | "barre") {
+            self.check_args(&name, &call, entry);
+            self.line_command(&canonical, &name, call, start, items);
+            return;
+        }
         self.check_args(&name, &call, entry);
         if let Some(item) = self.build_command(&canonical, &name, call, start) {
             items.push(item);
         }
+    }
+
+    /// `#sul(g)[ … ]`, `#barre(5)[ … ]`: the music between the start and the
+    /// end of a line drawn over it.
+    fn line_command(&mut self, name: &str, written: &str, mut call: Call, start: usize, items: &mut Vec<Item>) {
+        let Some(arg) = call.positional(0).cloned() else {
+            let ex = if name == "sul" { "#sul(g)[ d'4 e f g ]" } else { "#barre(5)[ a,4 c e a ]" };
+            self.error(start, format!("`#{written}` needs its {}", if name == "sul" { "string" } else { "fret" })).code(E0008).help(format!("e.g. `{ex}`"));
+            return;
+        };
+        let label = if name == "sul" {
+            let t = arg.text.to_lowercase();
+            let ok = matches!(t.as_str(), "c" | "d" | "e" | "f" | "g" | "a" | "b") || t.parse::<u8>().is_ok_and(|n| (1..=12).contains(&n));
+            if !ok {
+                self.arg_error(&arg, format!("expected a string, found `{}`", arg.text)).help("a letter (`g`, `d`, `a`, `e`, `c`) or a number from the highest string (`4`)");
+                return;
+            }
+            t
+        } else {
+            match arg.text.parse::<u8>() {
+                Ok(n) if (1..=24).contains(&n) => {
+                    let partial = call.named("partial").cloned().and_then(|a| self.bool_arg(&a)).unwrap_or(false);
+                    format!("{}{n}", if partial { "½" } else { "" })
+                }
+                _ => {
+                    self.arg_error(&arg, format!("expected a fret, found `{}`", arg.text)).help("e.g. `#barre(5)[ … ]`");
+                    return;
+                }
+            }
+        };
+        let example = if name == "sul" { "#sul(g)[ d'4 e f g ]" } else { "#barre(5)[ a,4 c e a ]" };
+        let Some(music) = self.music_of(written, &mut call, start, example) else { return };
+        let role: &'static str = if name == "sul" { "sul" } else { "barre" };
+        items.push(self.cmd(Command::LineStart { role, label, scope: self.scope }, start));
+        items.extend(music);
+        items.push(self.cmd(Command::LineEnd { role }, start));
     }
 
     /// After `#set` in music: `#set instrument(piccolo, name: "…", short: "…")`.
@@ -2885,7 +2941,83 @@ impl<'l> Parser<'l> {
         }
         let after = &r[1..];
         let is_cmd = |kw: &str| after.strip_prefix('#').and_then(|a| a.strip_prefix(kw)).is_some_and(|a| !a.starts_with(is_ident_char));
-        after.starts_with('"') || is_cmd("markup") || is_cmd("text")
+        after.starts_with('"') || is_cmd("markup") || is_cmd("text") || is_cmd("fingering") || is_cmd("finger")
+    }
+
+    /// At a fingering attached to a note: `-3`, `^4-3`, `_t`, `-R`, `+i`.
+    pub(crate) fn at_fingering(&self) -> bool {
+        let r = self.rest();
+        match r.chars().next() {
+            Some('-' | '^' | '_') => finger_sign_len(&r[1..]) > 0,
+            Some('+') => pluck_len(&r[1..]) > 0,
+            _ => false,
+        }
+    }
+
+    /// A fingering after its prefix (`-`, `^`, `_` or `+`): one sign or a
+    /// chain of them joined by `-` (`-4-3`), or a run of plucking letters
+    /// (`+pima`).
+    fn fingering(&mut self) -> Option<Fingering> {
+        let start = self.pos;
+        let prefix = self.bump()?;
+        let placement = match prefix {
+            '^' => Placement::Above,
+            '_' => Placement::Below,
+            _ => Placement::Auto,
+        };
+        let mut f = Fingering { placement, pluck: prefix == '+', scope: self.scope, ..Fingering::default() };
+        if f.pluck {
+            let n = pluck_len(self.rest());
+            let run: String = self.rest()[..n].to_string();
+            self.pos += n;
+            for c in run.chars() {
+                f.signs.push(if c.is_ascii_digit() { FingerSign::Digits(c.to_string()) } else { FingerSign::Letter(c) });
+            }
+        } else {
+            loop {
+                let n = finger_sign_len(self.rest());
+                if n == 0 {
+                    break;
+                }
+                let word = self.rest()[..n].to_string();
+                self.pos += n;
+                let first = word.chars().next().unwrap_or('0');
+                f.signs.push(match first {
+                    't' | 'T' => FingerSign::Thumb(word[1..].to_string()),
+                    c if c.is_ascii_digit() => FingerSign::Digits(word),
+                    c => FingerSign::Letter(c),
+                });
+                // `-4-3`: the chain goes on after `-` when a sign follows.
+                if self.peek() == Some('-') && finger_sign_len(&self.rest()[1..]) > 0 {
+                    self.bump();
+                } else {
+                    break;
+                }
+            }
+        }
+        f.span = self.sp(start);
+        (!f.signs.is_empty()).then_some(f)
+    }
+
+    /// A fingering written after a note (or chord), `c4-3`, `e4+i`.
+    fn attached_fingering(&mut self, items: &mut Vec<Item>, start: usize) {
+        let glued = self.attached_to_previous(start);
+        let Some(mut f) = self.fingering() else { return };
+        f.chord = matches!(items.iter().rev().find(|i| !matches!(i, Item::Cmd { .. })), Some(Item::Chord { .. }));
+        let written = self.src[start..self.pos].to_string();
+        if !glued {
+            let before = self.src[..start].trim_end();
+            let gap = self.g(before.len(), start);
+            let _ = self.error(start, "fingering is not attached to a note").code(E0003).label("fingering on its own").suggest(gap, "", "attach it to the note before: remove the space");
+        }
+        if matches!(self.peek(), Some('a'..='g' | 'r' | 'R' | 's' | '<')) || self.peek().is_some_and(|c| c.is_ascii_digit()) {
+            let next: String = self.rest().chars().take_while(|c| !c.is_whitespace()).collect();
+            let here = self.pos;
+            let sp = self.g(here, here);
+            self.error_in(here, here + next.len(), format!("unexpected `{next}` after `{written}`")).code(E0003).suggest(sp, " ", "separate them with a space");
+        }
+        items.push(self.cmd(Command::Fingering(f), start));
+        self.cmd_end = self.pos;
     }
 
     /// `^"text"` (above), `_"text"` (below), `-"text"` (automatic), or the
@@ -2913,6 +3045,12 @@ impl<'l> Parser<'l> {
         } else {
             let n = items.len();
             self.hash_call(items, false);
+            if let Some(Item::Cmd { cmd: Command::Fingering(f), .. }) = items.get_mut(n) {
+                if placement != Placement::Auto {
+                    f.placement = placement;
+                    f.side = None;
+                }
+            }
             if let Some(Item::Cmd { cmd: Command::Markup(m), .. }) = items.get_mut(n) {
                 if m.placement != Placement::Auto && m.placement != placement {
                     self.error_in(start, start + 1, format!("`{prefix}` and `placement:` disagree")).code(E0203).help("keep one of them");
@@ -3415,11 +3553,56 @@ impl<'l> Parser<'l> {
                     return None;
                 }
             },
-            "position" => match call.get(0, "fret").map(|a| a.text.clone()) {
-                Some(t) if t == "auto" => Command::Position(None),
-                Some(t) if t.parse::<u8>().is_ok() => Command::Position(t.parse().ok()),
+            "position" => match (call.named("fret").map(|a| a.text.clone()), call.positional(0).map(|a| a.text.clone())) {
+                (Some(t), _) if t == "auto" => Command::Position(None),
+                (Some(t), _) if t.parse::<u8>().is_ok() => Command::Position(t.parse().ok()),
+                (None, Some(t)) if t == "auto" => Command::Position(None),
+                (None, Some(t)) if matches!(t.as_str(), "half" | "thumb") => Command::PositionMark { label: t, fret: None, scope: self.scope },
+                (None, Some(t)) if t.parse::<u8>().is_ok_and(|n| (1..=24).contains(&n)) => Command::PositionMark { fret: t.parse().ok(), label: t, scope: self.scope },
                 _ => {
-                    self.error(start, "expected a fret").code(E0008).help("`#position(fret: 5)`, or `#position(fret: auto)`");
+                    self.error(start, "expected a position or a fret").code(E0008).help("`#position(3)`, `#position(half)`, `#position(thumb)`, or `#position(fret: 5)` to steer the fret choice only");
+                    return None;
+                }
+            },
+            "fingering" => {
+                let text = match &call.body {
+                    Some(Content::Text(t)) if !t.trim().is_empty() => t.clone(),
+                    _ => {
+                        self.error(start, format!("`#{written}` needs text in brackets")).code(E0005).help(format!("e.g. `c4-#{written}[♭4]`, or the shorthand `c4-3`"));
+                        return None;
+                    }
+                };
+                let mut f = Fingering { span: self.sp(start), scope: self.scope, ..Fingering::default() };
+                let mut rest = Call::default();
+                for a in call.args.iter().cloned() {
+                    match a.name.as_deref() {
+                        Some("placement") => match a.text.as_str() {
+                            "above" => f.placement = Placement::Above,
+                            "below" => f.placement = Placement::Below,
+                            "auto" => f.placement = Placement::Auto,
+                            "left" => f.side = Some("left"),
+                            "right" => f.side = Some("right"),
+                            v => {
+                                self.arg_error(&a, format!("unknown placement `{v}`")).help("expected auto, above, below, left or right");
+                            }
+                        },
+                        Some("editorial") => f.editorial = self.bool_arg(&a).unwrap_or(false),
+                        _ => rest.args.push(a),
+                    }
+                }
+                let mut m = self.markup_options(&rest, text);
+                m.markup = true;
+                m.role = "fingering";
+                f.text = Some(m);
+                Command::Fingering(f)
+            }
+            "rh" => Command::Hand { right: true, scope: self.scope },
+            "lh" => Command::Hand { right: false, scope: self.scope },
+            "hand" => match call.get(0, "hand").map(|a| a.text.clone()).as_deref() {
+                Some("right" | "r") => Command::Hand { right: true, scope: self.scope },
+                Some("left" | "l") => Command::Hand { right: false, scope: self.scope },
+                _ => {
+                    self.error(start, "expected `right` or `left`").code(E0008).help("`#hand(right)`, or the shorthands `rh` and `lh`");
                     return None;
                 }
             },
@@ -3782,6 +3965,34 @@ struct PartBody {
 
 /// True if `w` is a note name with accidentals only (`f`, `bb`, `cn`), so
 /// never a bare command.
+/// Length of a fingering sign at the start of `s`, or 0: digits (`3`,
+/// `135`), `t` or `T` with any digits (`t`, `t1`), or one of the letters `h`,
+/// `R`, `L`; it must end the word (`-tr` is not a fingering).
+fn finger_sign_len(s: &str) -> usize {
+    let b = s.as_bytes();
+    let n = match b.first() {
+        Some(c) if c.is_ascii_digit() => b.iter().take_while(|c| c.is_ascii_digit()).count(),
+        Some(b't' | b'T') => 1 + b[1..].iter().take_while(|c| c.is_ascii_digit()).count(),
+        Some(b'h' | b'R' | b'L') => 1,
+        _ => return 0,
+    };
+    match b.get(n) {
+        Some(c) if c.is_ascii_alphanumeric() || *c == b'.' => 0,
+        _ => n,
+    }
+}
+
+/// Length of a run of plucking fingers at the start of `s`, or 0: the
+/// letters `p i m a c` (and `e`, `x` for the little finger), or digits 1–5.
+fn pluck_len(s: &str) -> usize {
+    let b = s.as_bytes();
+    let n = b.iter().take_while(|c| matches!(c, b'p' | b'i' | b'm' | b'a' | b'c' | b'e' | b'x' | b'1'..=b'5')).count();
+    match b.get(n) {
+        Some(c) if c.is_ascii_alphanumeric() => 0,
+        _ => n,
+    }
+}
+
 fn is_pitch_word(w: &str) -> bool {
     let mut cs = w.chars();
     matches!(cs.next(), Some('a'..='g')) && cs.all(|c| matches!(c, 'b' | 'x' | 'n'))

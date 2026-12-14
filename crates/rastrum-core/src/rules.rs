@@ -89,6 +89,13 @@ pub const ELEMENTS: &[Element] = &[
     text("instrument-label", &["instrument-label"], "The new instrument's name above its first note after a change. Hide it with `#show instrument-label: none`."),
     text("tab", &["tab"], "Fret numbers on tab staves. Its style settings are the `tab` group.").group("tab"),
     text("tuning", &["tuning"], "Tuning and capo labels of fretted parts."),
+    text("fingering", &["fingering"], "Fingerings: `c4-3`, `<c e g>4-135`, `c4-#fingering[♭4]`. What they mean depends on the instrument. Its style settings are the `fingering` group.").group("fingering"),
+    text("pluck", &["pluck"], "Right-hand fingers of fretted instruments, `e4+i`. Its style settings are the `pluck` group.").group("pluck").defaults("style: \"italic\""),
+    text("string-number", &["string-number"], "String numbers, `c4s3`: circled on fretted instruments, Roman on bowed strings. Its style settings are the `string-number` group.").group("string-number"),
+    text("position", &["position"], "Position marks, `#position(3)`. Its style settings are the `position` group.").group("position"),
+    text("barre", &["barre"], "Barré labels, `#barre(5)[ … ]`, with their line. Its style settings are the `barre` group.").group("barre"),
+    text("sul", &["sul"], "String indications over a passage, `#sul(g)[ … ]`, with their line. Its style settings are the `sul` group.").group("sul").defaults("style: \"italic\""),
+    text("hand", &["hand"], "Hand marks, `rh` and `lh`. Its style settings are the `hand` group.").group("hand"),
     text("tacet", &["tacet"], "The word *tacet* on the staff or heading of a movement a player sits out.").defaults("style: \"italic\""),
     text("movement-heading", &["movement-heading"], "A movement's heading (`II. Adagio`). Its style settings are the `movements` group.").group("movements").defaults("weight: \"bold\""),
     text("title", &["title"], "The title in the title block.").defaults("weight: \"bold\""),
@@ -133,7 +140,7 @@ pub fn hidden(rules: &[Rule]) -> Vec<String> {
 }
 
 /// Other names of elements, as their commands have: `#rehearsal` is `#mark`.
-pub const ALIASES: &[(&str, &str)] = &[("rehearsal", "mark"), ("ending", "volta"), ("tablature", "tab"), ("chord-symbol", "chords")];
+pub const ALIASES: &[(&str, &str)] = &[("rehearsal", "mark"), ("ending", "volta"), ("tablature", "tab"), ("chord-symbol", "chords"), ("finger", "fingering")];
 
 /// The element a rule names, by its name or an alias.
 pub fn element(name: &str) -> Option<&'static Element> {

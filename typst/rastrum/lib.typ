@@ -23,7 +23,7 @@
 #let _plugin() = plugin("rastrum.wasm")
 
 /// Extra `text()` arguments per text role. Roles: lyric, chord, name, tempo,
-/// expression (staff text), system-text, measure-number, rehearsal, tuplet, ottava, volta, label, tab (fret numbers), tuning (tuning and capo labels).
+/// expression (staff text), system-text, measure-number, rehearsal, tuplet, ottava, volta, label, tab (fret numbers), tuning (tuning and capo labels), fingering, pluck (right-hand fingers), string-number, position, barre, sul, hand (r.h. / l.h.).
 #let default-styles = (
   lyric: (:),
   chord: (weight: "regular"),
@@ -38,6 +38,13 @@
   label: (:),
   tab: (:),
   tuning: (:),
+  fingering: (:),
+  pluck: (:),
+  string-number: (:),
+  position: (:),
+  barre: (:),
+  sul: (:),
+  hand: (:),
 )
 
 #let _to-string(source) = {

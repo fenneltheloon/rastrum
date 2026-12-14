@@ -376,10 +376,43 @@ pub const COMMANDS: &[CommandDoc] = &[
         "Put a capo on (or take it off with `fret: 0`) from here on. Tab frets count from the capo; the notation follows `capo.notation`.",
         "#capo(fret: 2) a4 b c d #capo(fret: 0) e1")
         .params(&[named("fret", "number", "The fret the capo is on; `0` takes it off.")]),
-    C::new(&["position"], "Fretted instruments", Here,
-        "Steer the automatic choice of strings and frets toward a hand position from here on; `auto` lets the engine choose freely again.",
-        "#position(fret: 5) a4 b c d #position(fret: auto) e1")
-        .params(&[named("fret", "number | auto", "The lowest fret under the hand.")]),
+    C::new(&["position"], "Fingering", Here,
+        "A hand position. With a number, `half` or `thumb`, it prints the position above the next note (III, ½ pos., *thumb pos.*; see the `position` element). On a fretted part a number also steers the automatic choice of strings and frets toward that position from here on. `fret:` only steers, printing nothing, and `fret: auto` lets the engine choose freely again.",
+        "#position(fret: 5) a4 b c d #position(fret: auto) e1 | #position(3) d'4 e f g")
+        .params(&[
+            opt("position", "number | half | thumb", "The position to print: `3` prints III, `half` ½ pos., `thumb` *thumb pos.* (cello and double bass)."),
+            named("fret", "number | auto", "Steer the fret choice of a fretted part to this fret, without printing anything; `auto` lets the engine choose freely again."),
+        ]),
+    C::new(&["fingering", "finger"], "Fingering", Note,
+        "A fingering written as text, at the preceding note: inflected trombone positions (`♭4`), woodwind alternate fingerings (`T + 1`), anything the shorthand does not cover. It is styled like the fingering shorthand (`c4-3`), with the `fingering` element's rules, and attaches the same way: `c4-#finger[♭4]` (automatic), `c4^#finger[…]` (above), `c4_#finger[…]` (below). Named arguments other than those below are Typst `text()` arguments.",
+        "c4-#finger[♭4] d e^#finger(editorial: true)[2] f")
+        .params(&[
+            named("placement", "auto | above | below | left | right", "Where it goes. `auto` (the default) follows the instrument's convention; also set by a `^`, `_` or `-` prefix."),
+            named("editorial", "bool", "Print it in parentheses, as an editor's suggestion."),
+            named("size", "length", "Text size: `8pt`, `3mm`, or relative to the default, `1.2em`."),
+            named("fill", "color", "Typst text colour."),
+            named("font", "string | array", "Typst font family."),
+            named("style", "normal | italic | oblique", "Typst font style."),
+            named("weight", "regular | bold | …", "Typst font weight."),
+        ])
+        .text("fingering"),
+    C::new(&["rh"], "Fingering", Note, "Right hand: prints r.h. (or the `hand` element's labels) at the preceding note. Usually written bare, `c4 rh`.", "c4 rh d e #rh f"),
+    C::new(&["lh"], "Fingering", Note, "Left hand: prints l.h. (or the `hand` element's labels) at the preceding note. Usually written bare, `c4 lh`.", "c4 lh d e #lh f"),
+    C::new(&["hand"], "Fingering", Note, "A hand mark at the preceding note: `#hand(right)` is the same as `rh`, `#hand(left)` as `lh`.", "c4 #hand(left) d e f")
+        .params(&[req("hand", "right | left", "Which hand plays the note.")]),
+    C::new(&["sul"], "Fingering", Here,
+        "Play the bracketed music on one string: prints *sul G* (or the string's Roman numeral, with `#set sul(style: roman)`) and a dashed line over the music. The string is a letter (`g`, `d`, `a`, `e`, `c`) or a number counted from the highest string (`4`), which always prints as a Roman numeral.",
+        "#sul(g)[ d'4 e f g ]")
+        .params(&[req("string", "letter | number", "The string: `g`, `d`, `4`.")])
+        .music("notes"),
+    C::new(&["barre"], "Fingering", Here,
+        "A barré over the bracketed music: prints C V (½C V for a partial barré) and a line over the music, and steers the automatic fret choice to that fret.",
+        "#barre(5)[ a,4 c e a ]")
+        .params(&[
+            req("fret", "number", "The fret the finger lies across."),
+            named("partial", "bool", "A partial barré (½C)."),
+        ])
+        .music("notes"),
     // ── Parts and cues ──
     C::new(&["cue"], "Parts and cues", Here,
         "A cue: the bracketed music is this part's own (usually rests); over it, the notes another part plays at the same time are drawn small, labelled with that part's name. The cue reads the other part's music when the score is engraved, so it always matches. Cues appear in part scores only, unless `cues.in-score` is on. The part comes first, then named options in any order; every `cues` style setting can be given to one cue.",
@@ -611,6 +644,9 @@ mod tests {
                     "part" => "@oboe",
                     "element" | "selector" | "transform" => "x",
                     "id" => "piccolo",
+                    "hand" => "right",
+                    "string" => "g",
+                    "fret" => "5",
                     other => panic!("no sample value for parameter `{other}`"),
                 };
                 src = format!("#{n}({v})");

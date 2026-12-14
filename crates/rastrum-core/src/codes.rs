@@ -434,6 +434,20 @@ bracket) is reported at the text in the `.ras` file, with Typst's message.
 Close the strong emphasis: `#markup[*dolce*]`. Plain text in quotes,
 `c4^"dolce"`, is not markup.
 "##;
+E0205, "fingering does not fit", r##"A fingering written after a chord gives one finger per note, lowest note
+first, so it needs as many fingers as the chord has notes. A substitution (a
+change of finger on a held note, `4-3`) inside a chord is written on its own
+pitch. Organ pedal marks (`t` toe, `h` heel) need a side: `^` above the note for
+the right foot, `_` below it for the left.
+
+```rastrum,fail
+#part(piano)[ <c e g>4-13 ]
+```
+
+```rastrum
+#part(piano)[ <c e g>4-135 <c-4-3 e g>2 ]
+```
+"##;
 E0999, "internal error", r##"Something went wrong inside Rastrum itself. Please report it with the score
 that caused it.
 "##;
@@ -537,6 +551,18 @@ label is probably misspelled, so the player would get two part scores.
 "##;
 W0010, "cue shows nothing", r##"The cued part has no music, no such staff or voice, or plays nothing during
 the cue, or the cue overlaps the one before it.
+"##;
+W0011, "unusual fingering", r##"A fingering that the instrument does not use: a finger above 5 on a keyboard,
+above 4 on a bowed string or a harp, a thumb on violin, right-hand fingers on
+an instrument that is not plucked. It is printed as written.
+
+```rastrum
+#part(piano)[ c4-6 ]
+```
+
+```rastrum
+#part(piano)[ c4-5 ]
+```
 "##;
 }
 

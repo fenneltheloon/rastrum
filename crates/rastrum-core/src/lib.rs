@@ -15,6 +15,7 @@ pub mod ast;
 pub mod codes;
 pub mod commands;
 pub mod diagnostic;
+pub mod fingering;
 pub mod fretted;
 pub mod glyphs;
 pub mod incremental;
