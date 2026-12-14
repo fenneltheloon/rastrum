@@ -84,6 +84,9 @@ pub const ELEMENTS: &[Element] = &[
     text("ottava", &["ottava"], "Ottava labels (8va, 15mb).").defaults("style: \"italic\""),
     text("player-label", &["label"], "Player labels on condensed staves (`1.`, `2.`, `a2`)."),
     text("cue-label", &["cue-label"], "The name over a cue."),
+    text("instrument-change", &["instrument-change"], "The warning in the rests before a player changes instrument, *To Piccolo*: its `supplement` and the new instrument's name. Hide it with `#show instrument-change: none`.")
+        .settings(&[("supplement", "instruments.change-supplement"), ("short", "instruments.change-short")]),
+    text("instrument-label", &["instrument-label"], "The new instrument's name above its first note after a change. Hide it with `#show instrument-label: none`."),
     text("tab", &["tab"], "Fret numbers on tab staves. Its style settings are the `tab` group.").group("tab"),
     text("tuning", &["tuning"], "Tuning and capo labels of fretted parts."),
     text("tacet", &["tacet"], "The word *tacet* on the staff or heading of a movement a player sits out.").defaults("style: \"italic\""),
@@ -112,6 +115,22 @@ pub const TYPST_SELECTORS: &[&str] = &[
     "strong", "emph", "raw", "link", "sub", "super", "underline", "overline", "strike", "highlight", "smartquote",
     "linebreak", "box", "regex", "math.equation", "smallcaps",
 ];
+
+/// Style settings whose value is Typst markup: `[Muta in]`, or a quoted
+/// string printed as it is.
+pub const MARKUP_SETTINGS: &[&str] = &["instruments.change-supplement"];
+
+/// Settings that became rules, and the rule to write instead.
+pub const RETIRED_SETTINGS: &[(&str, &str)] = &[
+    ("instruments.change-text", "#set instrument-change(supplement: [Take], short: true)"),
+    ("instruments.change-warning", "#show instrument-change: none"),
+    ("instruments.change-label", "#show instrument-label: none"),
+];
+
+/// Elements hidden by a show rule `#show element: none` among `rules`.
+pub fn hidden(rules: &[Rule]) -> Vec<String> {
+    rules.iter().filter(|r| r.kind == RuleKind::Show && !r.element.is_empty() && r.body.trim() == "none").map(|r| r.element.clone()).collect()
+}
 
 /// Other names of elements, as their commands have: `#rehearsal` is `#mark`.
 pub const ALIASES: &[(&str, &str)] = &[("rehearsal", "mark"), ("ending", "volta"), ("tablature", "tab")];

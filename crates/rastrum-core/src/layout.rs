@@ -2945,11 +2945,11 @@ impl<'a> Engraver<'a> {
                 };
                 if goes_below {
                     let (r, y) = below.place(x0, x1, size, row_b);
-                    c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, "expression", &m.args);
+                    c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, if m.role.is_empty() { "expression" } else { m.role }, &m.args);
                     row_b = r + 1;
                 } else {
                     let (r, y) = above.place(x0, x1, size, row_a);
-                    c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, "expression", &m.args);
+                    c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, if m.role.is_empty() { "expression" } else { m.role }, &m.args);
                     row_a = r + 1;
                 }
             }

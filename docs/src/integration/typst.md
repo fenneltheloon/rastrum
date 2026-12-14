@@ -165,7 +165,7 @@ set and show rules name styles one or more roles: `lyric` (`lyrics`), `chord`
 (`chord-symbol`), `name` (`instrument-name`), `tempo`, `metronome`,
 `expression` (`markup`, staff text), `system-text`, `measure-number`
 (`bar-numbers`), `rehearsal` (`mark`), `ottava`, `volta`, `label` (`player-label`),
-`cue-label`, `tacet`, `tab` (tablature fret numbers, set in `text.tab-font`)
+`cue-label`, `tacet`, `instrument-change` (the warning before a doubling), `instrument-label`, `tab` (tablature fret numbers, set in `text.tab-font`)
 and `tuning` (tuning and capo labels). Each text names its rules by `scope`,
 an index into `data.scopes`; a text of role `R` is a box labelled
 `<rastrum-R>`, which the element's show rules select. A text with an

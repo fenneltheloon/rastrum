@@ -167,7 +167,20 @@ impl<'l> Parser<'l> {
                             self.arg_error(a, format!("`{k}` is an engraving setting, which applies to the whole score")).code(E0116).help(format!("write `{shown}` at the top of the file, or in `#score[ … ]`/`#parts[ … ]`"));
                             continue;
                         }
-                        let value = self.arg_json(a);
+                        let value = if r::MARKUP_SETTINGS.contains(&key.as_str()) {
+                            // Typst markup: `[Muta in]`, or a string shown as it is.
+                            let v = a.text.trim();
+                            match v.strip_prefix('[').and_then(|v| v.strip_suffix(']')) {
+                                Some(inner) if !a.quoted => serde_json::Value::String(inner.trim().to_string()),
+                                _ if a.quoted => serde_json::Value::String(escape_markup(&a.text)),
+                                _ => {
+                                    self.arg_error(a, format!("expected text for `{k}`")).code(E0116).help(format!("write `{k}: [Typst markup]` or `{k}: \"plain text\"`"));
+                                    continue;
+                                }
+                            }
+                        } else {
+                            self.arg_json(a)
+                        };
                         parts.style.push(StyleEntry { key, value, span: Span { start: a.start + self.base, end: a.end + self.base } });
                     } else if el.is_some_and(|e| e.is_text()) && r::TEXT_ARGS.contains(&k.as_str()) {
                         let v = format!("{k}: {}", r::typst_value(&k, a.text.trim(), a.quoted));
@@ -189,12 +202,15 @@ impl<'l> Parser<'l> {
                             known.extend(crate::style::Style::keys().iter().filter_map(|key| key.strip_prefix(&format!("{g}.")).map(str::to_string)));
                         }
                         let near = closest(&k, &known).map(str::to_string);
+                        let retired = r::RETIRED_SETTINGS.iter().find(|(old, _)| *old == format!("{t}.{k}")).map(|(_, new)| *new);
                         let mut e = self.arg_error(a, format!("`{t}` has no setting `{k}`")).code(E0116);
-                        if let Some(n) = near {
+                        if let Some(new) = retired {
+                            e = e.help(format!("this is a rule now: write `{new}`"));
+                        } else if let Some(n) = near {
                             e = e.help(format!("did you mean `{n}`?"));
                         }
                         if el.is_some_and(|e| e.is_text()) {
-                            let _ = e.note("text elements take Typst's `text()` arguments, such as `size`, `weight`, `style`, `font` and `fill`");
+                            let _ = e.note(format!("style the text of `{t}` with a show-set rule: `#show {t}: set text(…)`"));
                         } else {
                             let _ = e.note(format!("run `rastrum style {t}` for its settings"));
                         }
@@ -565,8 +581,8 @@ mod tests {
 
     #[test]
     fn rule_errors() {
-        let e = errors("#set title(weight: \"regular\", fill: red)\n#set tempp(weight: bold)\n#set beams(thicknes: 1)\n#show beams: upper\n#part(flute)[ #set mark(enclosure: circle) c1 #show tempo: upper c1 ]\n#set info(titel: \"x\")");
-        for w in ["#show title: set text(weight: \"regular\", fill: red)", "there is no element `tempp`", "did you mean `thickness`", "`beams` is not text", "`enclosure` is an engraving setting", "a show rule runs to the end of its line", "`info` has no field `titel`"] {
+        let e = errors("#set title(weight: \"regular\", fill: red)\n#set tempp(weight: bold)\n#set beams(thicknes: 1)\n#show beams: upper\n#part(flute)[ #set mark(enclosure: circle) c1 #show tempo: upper c1 ]\n#set info(titel: \"x\")\n#set instruments(change-text: \"Take {name}\")");
+        for w in ["#show title: set text(weight: \"regular\", fill: red)", "there is no element `tempp`", "did you mean `thickness`", "`beams` is not text", "`enclosure` is an engraving setting", "a show rule runs to the end of its line", "`info` has no field `titel`", "this is a rule now: write `#set instrument-change(supplement: [Take], short: true)`"] {
             assert!(e.iter().any(|m| m.contains(w)), "no error containing {w:?} in {e:?}");
         }
     }

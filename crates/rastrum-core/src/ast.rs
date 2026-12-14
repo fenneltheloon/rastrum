@@ -335,6 +335,9 @@ pub struct Markup {
     /// The engraver widens the bar so the text fits inside it, clear of the
     /// next bar's texts (instrument-change warnings).
     pub fit_bar: bool,
+    /// The text's role (the element its rules name); empty: staff or system
+    /// text (`expression`, `system-text`).
+    pub role: &'static str,
 }
 
 #[derive(Clone, Debug, Hash)]

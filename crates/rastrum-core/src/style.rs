@@ -384,9 +384,8 @@ style_group!(CapoStyle, "capo", "Capo", "How a capo changes the notation of fret
 });
 
 style_group!(InstrumentStyle, "instruments", "Instrument changes", "What a part shows where the player changes instrument with `#set instrument(…)`." {
-    change_warning: bool = true; "Print a warning in the rests before the change, so the player has time to pick up the new instrument."
-    change_text: String = s("To {name}"); "The warning's text. `{name}` is the new instrument's full name and `{short}` its short name: `\"Muta in {name}\"`, `\"Take {short}\"`."
-    change_label: bool = true; "Print the new instrument's name above its first note."
+    change_supplement: String = s("To"); "Typst markup before the new instrument's name in the warning in the rests (the `instrument-change` element's `supplement`): `To`, `Muta in`, `Take`. Empty: the name alone."
+    change_short: bool = false; "Name the new instrument in the warning by its short name (`To Picc.`), not its full name (the `instrument-change` element's `short`)."
 });
 
 /// True if `v` is a valid `cues.transpose` value.

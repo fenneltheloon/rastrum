@@ -1432,7 +1432,9 @@ fn instrument_changes(cx: &mut Ctx, start: &'static Instrument, name: &str, shor
 /// Settle where a part's instrument changes take effect, give the staves the
 /// new instruments' clefs, and add the warnings: "To Piccolo" in the rest
 /// before a change and the new instrument's name at its first note.
-fn place_instrument_changes(part: &mut Part, staves: &mut [Staff], style: &Style) {
+/// `hidden`: elements hidden by `#show element: none` (`instrument-change`,
+/// `instrument-label`), which get no text and so no room.
+fn place_instrument_changes(part: &mut Part, staves: &mut [Staff], style: &Style, hidden: &[String]) {
     let range = part.staves.clone();
     let first = range.start;
     let mut prev_time = Frac::ZERO;
@@ -1465,9 +1467,10 @@ fn place_instrument_changes(part: &mut Part, staves: &mut [Staff], style: &Style
     let Some(voice) = staves[first].voices.iter_mut().find(|v| !v.cue) else { return };
     let mut from = Frac::ZERO;
     for c in &part.changes {
-        if st.change_warning {
+        if !hidden.iter().any(|h| h == "instrument-change") {
             let last_note_end = voice.events.iter().filter(|e| e.kind == EvKind::Note && e.time < c.written && e.time >= from).map(|e| e.end()).max().unwrap_or(from);
-            let text = st.change_text.replace("{name}", &c.label).replace("{short}", &c.label_short);
+            let name = crate::parser::escape_markup(if st.change_short { &c.label_short } else { &c.label });
+            let text = if st.change_supplement.is_empty() { name } else { format!("{} {name}", st.change_supplement) };
             // Any rest between the last note and the change will do: a
             // whole-bar rest if there is one, as it has the most room, else
             // the first rest. The engraver widens its bar to fit the text.
@@ -1483,14 +1486,14 @@ fn place_instrument_changes(part: &mut Part, staves: &mut [Staff], style: &Style
             };
             if let Some(e) = target {
                 if !text.is_empty() {
-                    e.texts.push(ast::Markup { text, system: Some(false), placement: ast::Placement::Above, fit_bar: true, ..Default::default() });
+                    e.texts.push(ast::Markup { text, markup: true, system: Some(false), placement: ast::Placement::Above, fit_bar: true, role: "instrument-change", scope: part.scope, ..Default::default() });
                 }
             }
         }
-        if st.change_label {
+        if !hidden.iter().any(|h| h == "instrument-label") {
             if let Some(e) = voice.events.iter_mut().find(|e| e.kind == EvKind::Note && e.time >= c.time) {
                 if !c.label.is_empty() {
-                    e.texts.insert(0, ast::Markup { text: c.label.clone(), system: Some(false), placement: ast::Placement::Above, ..Default::default() });
+                    e.texts.insert(0, ast::Markup { text: c.label.clone(), system: Some(false), placement: ast::Placement::Above, role: "instrument-label", scope: part.scope, ..Default::default() });
                 }
             }
         }
@@ -1843,7 +1846,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
     // in their bar; the new instrument's clefs; the warnings in the music.
     for pi in 0..parts.len() {
         if !parts[pi].changes.is_empty() {
-            place_instrument_changes(&mut parts[pi], &mut staves, style);
+            place_instrument_changes(&mut parts[pi], &mut staves, style, &crate::rules::hidden(&doc.rules));
         }
     }
 
@@ -2381,12 +2384,13 @@ mod tests {
 
     #[test]
     fn instrument_change_text_and_clef() {
-        let src = "#set instruments(change-text: \"Muta in {short}\", change-label: false)\n#part(flute2, instrument: flute)[ c''1 | r1 | #set instrument(alto-flute, short: \"A. Fl.\") c1 ]";
+        let src = "#set instrument-change(supplement: [Muta in], short: true)\n#show instrument-label: none\n#part(flute2, instrument: flute)[ c''1 | r1 | #set instrument(alto-flute, short: \"A. Fl.\") c1 ]";
         let (doc, mut diags, sources) = crate::parser::parse(src);
         let style = crate::resolve_style(&doc, &sources, &Options::default(), &mut diags);
         let s = build(&sources, &doc, &Options::default(), &style, &mut diags);
         assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
         assert_eq!(texts(&s, 0), vec![(Frac::int(1), "Muta in A. Fl.".to_string())]);
+        assert_eq!(s.staves[0].voices[0].events.iter().flat_map(|e| &e.texts).map(|m| m.role).collect::<Vec<_>>(), vec!["instrument-change"]);
         assert_eq!(s.parts[0].names_at(Frac::int(2)).1, "A. Fl.");
         // Viola ↔ violin changes clef at the change.
         let (s, d) = build_src("#part(violin)[ c'1 | r1 | #set instrument(viola) c,1 ]");
@@ -2398,6 +2402,14 @@ mod tests {
         let e = s.staves[0].voices[0].events.iter().find(|e| !e.texts.is_empty()).unwrap();
         assert_eq!((e.kind, e.time), (EvKind::MeasureRest, Frac::int(1)));
         assert!(e.texts[0].fit_bar);
+        // `#show instrument-change: none` leaves the warning out, here only in
+        // the full score.
+        let src = "#score[ #show instrument-change: none ]\n#part(flute)[ c''1 | r1 | #set instrument(piccolo) c1 ]";
+        let out = crate::engrave(src, &Options::default()).unwrap();
+        let roles: Vec<&str> = out.systems.iter().flat_map(|s| &s.texts).map(|t| t.role).collect();
+        assert!(!roles.contains(&"instrument-change") && roles.contains(&"instrument-label"), "{roles:?}");
+        let out = crate::engrave(src, &Options { part: Some("flute".into()), ..Default::default() }).unwrap();
+        assert!(out.systems.iter().flat_map(|s| &s.texts).any(|t| t.role == "instrument-change" && t.text == "To Piccolo"));
     }
 
     #[test]

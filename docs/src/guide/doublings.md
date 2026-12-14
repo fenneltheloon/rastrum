@@ -79,22 +79,30 @@ The part shows the usual signposts for the player:
   of the next bar's texts.
 - **"Piccolo"** above the first note on the new instrument.
 
-The `instruments` style group changes them:
+Both are text elements, styled with [set and show rules](../layout/rules.md)
+as in Typst:
 
-| Setting | Default | |
-|---|---|---|
-| `instruments.change-warning` | `true` | print the warning in the rests |
-| `instruments.change-text` | `"To {name}"` | the warning; `{name}` is the new instrument's full name and `{short}` its short name, so `"Muta in {name}"` or `"Take {short}"` |
-| `instruments.change-label` | `true` | print the new instrument's name at its first note |
+| Rule | |
+|---|---|
+| `#set instrument-change(supplement: [Muta in])` | the words before the name (default `[To]`; Typst markup, or a quoted string shown as it is) |
+| `#set instrument-change(short: true)` | the new instrument's short name in the warning (*To Picc.*) |
+| `#show instrument-change: set text(style: "italic")` | style the warning |
+| `#show instrument-change: none` | no warning (and no room made for it) |
+| `#show instrument-label: none` | no name at the first note |
 
 ```rastrum
-#set instruments(change-text: "Take {name}")
+#set instrument-change(supplement: [Take])
+#show instrument-change: set text(style: "italic")
 #part(clarinet1, name: "Clarinet 1")[
   c2 d | e1 | r1 |
   #set instrument(clarinet-a, short: "Cl. 1 (A)")
   c2 d | e1 |.
 ]
 ```
+
+Write these rules at the top of the file, or in `#score[ … ]` or
+`#parts[ … ]` for one kind of output: `#score[ #show instrument-change: none ]`
+leaves the warnings out of the full score.
 
 ### What can change
 
