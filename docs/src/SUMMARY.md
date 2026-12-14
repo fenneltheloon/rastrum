@@ -26,6 +26,7 @@
 - [Players and doublings](guide/doublings.md)
 - [Cues](guide/cues.md)
 - [Fretted instruments and tablature](guide/tablature.md)
+- [Harp and organ](guide/harp-and-organ.md)
 - [Percussion](guide/percussion.md)
 - [Lyrics](guide/lyrics.md)
 - [Chord symbols](guide/chord-symbols.md)

@@ -380,6 +380,57 @@ pub const COMMANDS: &[CommandDoc] = &[
         "Steer the automatic choice of strings and frets toward a hand position from here on; `auto` lets the engine choose freely again.",
         "#position(fret: 5) a4 b c d #position(fret: auto) e1")
         .params(&[named("fret", "number | auto", "The lowest fret under the hand.")]),
+    // ── Harp and organ ──
+    C::new(&["pedals"], "Harp and organ", Here,
+        "Harp pedals from here on. All seven pedals make a full setting, printed as a pedal diagram; fewer make a change, printed as note names (C♯ F♮). Pedals are spelled like notes: `d`, `c#`, `bb` (B♭), `en`; a pedal with no accidental is natural and `|` is only for reading. `auto` works out a full setting from the notes that follow. The music is checked against the pedals, and a note they cannot play gives a warning. Text in brackets is printed instead of the pedals.",
+        "#pedals(\"d c# bb | eb f g a\") c4 d e f | #pedals(\"cn\") c1")
+        .params(&[
+            opt("pedals", "string | auto", "The pedals, `\"d c b | e f g a\"`, or `auto`."),
+            named("show", "diagram | names | none", "How to print it; `none` changes the pedals silently. Default: a diagram for a full setting, names for a change (`pedals.opening`, `pedals.changes`)."),
+            named("enclosure", "none | box | circle", "A frame round a change. Overrides `pedals.enclosure`."),
+            named("placement", "between | above | below", "Between the harp's staves (default), above the staff it is written in, or below it. Overrides `pedals.placement`."),
+        ])
+        .text("text"),
+    C::new(&["registration"], "Harp and organ", Here,
+        "An organ registration: one line per division, then the couplers, above the staff from the next note on. At the start of a part it is the opening registration. A value in quotes is printed as written, with footages typeset (`8'` → 8′, `2 2/3'` → 2⅔′); a value in brackets is Typst markup.",
+        "#registration(sw: \"Gedackt 8', Oboe 8'\", gt: \"Principal 8'\", ped: \"Subbass 16'\", couplers: \"Sw/Gt\") c4 d e f")
+        .params(&[
+            named("sw", "string | markup", "Swell."),
+            named("gt", "string | markup", "Great."),
+            named("ch", "string | markup", "Choir."),
+            named("pos", "string | markup", "Positive."),
+            named("solo", "string | markup", "Solo."),
+            named("bomb", "string | markup", "Bombarde."),
+            named("echo", "string | markup", "Echo."),
+            named("ped", "string | markup", "Pedal."),
+            named("couplers", "string | array", "Couplers, `\"Sw/Gt, Gt/Ped\"` or `(\"Sw/Gt\", \"Gt/Ped\")`."),
+        ]),
+    C::new(&["manual"], "Harp and organ", Here,
+        "The division this staff plays from the next note on, above the staff: *Gt.*, *Sw.*. Text in brackets is printed instead.",
+        "#manual(sw) c4 d e f | #manual(gt) g1")
+        .params(&[
+            req("division", "gt | sw | ch | pos | solo | bomb | echo | ped", "The division."),
+            named("placement", "above | below", "Default `above`."),
+        ])
+        .text("text"),
+    C::new(&["stops"], "Harp and organ", Here,
+        "Stops added and taken off at the next note, above the staff: + Trumpet 8′, − Mixture. Text in brackets is printed instead, for pistons and anything else (`#stops[Gen. 4]`).",
+        "c4 d #stops(add: \"Trumpet 8'\", off: \"Mixture\") e f")
+        .params(&[
+            named("add", "string | array", "Stops to add."),
+            named("off", "string | array", "Stops to take off."),
+            named("division", "gt | sw | ch | pos | solo | bomb | echo | ped", "Name the division before the changes (Sw.: + Oboe 8′)."),
+            named("placement", "above | below", "Default `above`."),
+        ])
+        .text("text"),
+    C::new(&["drawbars"], "Harp and organ", Here,
+        "A drawbar organ's setting from the next note on, as a drawbar diagram or its registration number (88 8000 000).",
+        "#drawbars(\"88 8000 000\") c4 d e f")
+        .params(&[
+            req("setting", "string", "Nine digits 0–8 for a manual (spaces are ignored), two for the pedal."),
+            named("manual", "upper | lower | pedal", "Which manual; labelled when not `upper`. Default `upper`."),
+            named("show", "diagram | numbers | both", "Overrides `drawbars.show`."),
+        ]),
     // ── Parts and cues ──
     C::new(&["cue"], "Parts and cues", Here,
         "A cue: the bracketed music is this part's own (usually rests); over it, the notes another part plays at the same time are drawn small, labelled with that part's name. The cue reads the other part's music when the score is engraved, so it always matches. Cues appear in part scores only, unless `cues.in-score` is on. The part comes first, then named options in any order; every `cues` style setting can be given to one cue.",
@@ -611,6 +662,8 @@ mod tests {
                     "part" => "@oboe",
                     "element" | "selector" | "transform" => "x",
                     "id" => "piccolo",
+                    "division" => "gt",
+                    "setting" => "\"888000000\"",
                     other => panic!("no sample value for parameter `{other}`"),
                 };
                 src = format!("#{n}({v})");
@@ -624,6 +677,8 @@ mod tests {
                 "tuning" => src = "#tuning(preset: drop-d)".into(),
                 "capo" => src = "#capo(fret: 2)".into(),
                 "position" => src = "#position(fret: 5)".into(),
+                "registration" => src = "#registration(gt: \"Principal 8'\")".into(),
+                "stops" => src = "#stops(add: \"Oboe 8'\")".into(),
                 _ => {}
             }
             match c.body {

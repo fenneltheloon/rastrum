@@ -434,6 +434,32 @@ bracket) is reported at the text in the `.ras` file, with Typst's message.
 Close the strong emphasis: `#markup[*dolce*]`. Plain text in quotes,
 `c4^"dolce"`, is not markup.
 "##;
+E0205, "invalid harp pedals", r##"`#pedals` takes the harp's pedals spelled like notes: a letter and `#`, `b`
+or `n` (or nothing, for natural). All seven make a full setting; fewer make a
+change. Each pedal can be given once, and a harp pedal is only flat, natural
+or sharp.
+
+```rastrum,fail
+#part(harp)[ #pedals("d c## b | e f g a") c1 ]
+```
+
+```rastrum
+#part(harp)[ #pedals("d c# b | e f g a") c1 ]
+```
+"##;
+E0206, "invalid organ mark", r##"`#manual` and `#stops(division: …)` take a division (`gt`, `sw`, `ch`,
+`pos`, `solo`, `bomb`, `echo`, `ped`), `#registration` needs at least one
+division, `#stops` needs stops to add or take off (or text in brackets), and
+`#drawbars` takes nine digits from 0 to 8 (two for the pedal).
+
+```rastrum,fail
+#part(organ)[ #drawbars("88 8000 009") c1 ]
+```
+
+```rastrum
+#part(organ)[ #drawbars("88 8000 008") c1 ]
+```
+"##;
 E0999, "internal error", r##"Something went wrong inside Rastrum itself. Please report it with the score
 that caused it.
 "##;
@@ -537,6 +563,32 @@ label is probably misspelled, so the player would get two part scores.
 "##;
 W0010, "cue shows nothing", r##"The cued part has no music, no such staff or voice, or plays nothing during
 the cue, or the cue overlaps the one before it.
+"##;
+W0011, "harp pedals cannot play this note", r##"Each harp string is a note name, and its pedal makes it flat, natural or
+sharp. A written note needs its letter's pedal in its position: C♮ needs the
+C pedal natural, and B♯ needs the B pedal sharp. Change the pedal before the
+note with `#pedals`, or spell the note the way the pedals already play it.
+
+```rastrum
+#part(harp)[ #pedals("d c# b | e f g a") c'4 d e f ]
+```
+
+```rastrum
+#part(harp)[ #pedals("d c# b | e f g a") c#'4 d e f ]
+```
+"##;
+W0012, "awkward pedal change", r##"A harpist changes one pedal per foot at a time. A change that moves two
+pedals of the same foot at once (D, C and B are the left foot's; E, F, G and A
+the right foot's) is hard to play, and a change with no time before the note
+that needs it (with `pedals.auto-changes`) cannot be made.
+
+```rastrum
+#part(harp)[ #pedals("d c b | e f g a") c'2 d | #pedals("c# d#") c#2 d# ]
+```
+
+```rastrum
+#part(harp)[ #pedals("d c b | e f g a") c'2 d | #pedals("c# f#") c#2 f# ]
+```
 "##;
 }
 

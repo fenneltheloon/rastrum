@@ -303,6 +303,21 @@ pub fn markup_plain(s: &str) -> String {
                 }
             }
             '*' | '_' | '[' | ']' | '`' => {}
+            '#' if chars.peek() == Some(&'"') => {
+                // `#"text"`: a string, printed as it is.
+                chars.next();
+                while let Some(c) = chars.next() {
+                    match c {
+                        '\\' => {
+                            if let Some(n) = chars.next() {
+                                out.push(n);
+                            }
+                        }
+                        '"' => break,
+                        c => out.push(c),
+                    }
+                }
+            }
             '#' if chars.peek().is_some_and(|c| c.is_ascii_alphabetic()) => {
                 // `#name`, `#name.field`, then any `(…)` arguments. A dynamic
                 // (`#p`) is printed, about as wide as its letters.

@@ -389,6 +389,24 @@ style_group!(CapoStyle, "capo", "Capo", "How a capo changes the notation of fret
     roman: bool = true; "Number capo frets in Roman numerals (Capo II) rather than Arabic (Capo 2)."
 });
 
+style_group!(PedalStyle, "pedals", "Harp pedals", "How harp pedal settings (`#pedals`) are printed and checked." {
+    opening: String = s("diagram"); "A full setting (all seven pedals, as at the start): `diagram` (the pedal diagram) or `names` (D C♯ B♭ E♭ F G A)."
+    changes: String = s("names"); "A change of some pedals: `names` (C♯ F♮) or `diagram` (the whole setting again as a diagram)."
+    placement: String = s("between"); "`between` the harp's two staves, `above` or `below` the staff the setting is written in."
+    stack: String = s("line"); "Several changes at once: on one `line` in pedal order, or stacked by `feet`, the right foot's (E F G A) above the left foot's (D C B)."
+    enclosure: String = s("none"); "A frame round changes: `none`, `box` or `circle`."
+    check: String = s("warn"); "Check every harp note against the pedals: `warn` gives a warning for a note they cannot play; `off` checks nothing."
+    auto_changes: bool = false; "Add the changes the music needs where none is written, each as late as the player can make it: in the last rest before the note that needs it."
+    repeat_after_tacet: u32 = 8; "Print the whole setting again as a diagram at the first note after this many bars without notes. `0`: never."
+    scale: f64 = 1.0; "Size of the pedal diagram."
+});
+
+style_group!(DrawbarStyle, "drawbars", "Drawbars", "How drawbar organ settings (`#drawbars`) are printed." {
+    show: String = s("diagram"); "`diagram` (nine bars, each pulled out as far as its setting), `numbers` (the registration number, 88 8000 000) or `both`."
+    shading: bool = true; "Shade the bars by group, as on the instrument: the brown sub-harmonics (16′, 5⅓′) hatched, the black upper harmonics filled, the white ones outlined. `false`: every bar outlined."
+    scale: f64 = 1.0; "Size of the drawbar diagram."
+});
+
 style_group!(InstrumentStyle, "instruments", "Instrument changes", "What a part shows where the player changes instrument with `#set instrument(…)`." {
     change_supplement: String = s("To"); "Typst markup before the new instrument's name in the warning in the rests (the `instrument-change` element's `supplement`): `To`, `Muta in`, `Take`. Empty: the name alone."
     change_short: bool = false; "Name the new instrument in the warning by its short name (`To Picc.`), not its full name (the `instrument-change` element's `short`)."
@@ -431,6 +449,8 @@ pub struct Style {
     pub cues: CueStyle,
     pub tab: TabStyle,
     pub capo: CapoStyle,
+    pub pedals: PedalStyle,
+    pub drawbars: DrawbarStyle,
     pub instruments: InstrumentStyle,
     pub movements: MovementStyle,
 }
@@ -467,6 +487,8 @@ impl Style {
             CueStyle::group_doc(),
             TabStyle::group_doc(),
             CapoStyle::group_doc(),
+            PedalStyle::group_doc(),
+            DrawbarStyle::group_doc(),
             InstrumentStyle::group_doc(),
             MovementStyle::group_doc(),
         ]
@@ -557,6 +579,13 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("chords.place", &["above", "below"]),
     ("tab.tie-style", &["solid", "dashed"]),
     ("capo.notation", &["transposed", "sounding"]),
+    ("pedals.opening", &["diagram", "names"]),
+    ("pedals.changes", &["names", "diagram"]),
+    ("pedals.placement", &["between", "above", "below"]),
+    ("pedals.stack", &["line", "feet"]),
+    ("pedals.enclosure", &["none", "box", "circle"]),
+    ("pedals.check", &["warn", "off"]),
+    ("drawbars.show", &["diagram", "numbers", "both"]),
     ("accidentals.double-cancellation", &["modern", "archaic"]),
     ("accidentals.altered-unisons", &["split-stem", "single-stem"]),
     ("accidentals.altered-unison-chords", &["one-side", "alternate"]),

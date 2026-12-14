@@ -59,6 +59,7 @@ const GLYPHS: &[&str] = &[
     "metNoteDoubleWhole", "metNoteWhole", "metNoteHalfUp", "metNoteQuarterUp", "metNote8thUp",
     "metNote16thUp", "metAugmentationDot",
     // instrument techniques
+    "harpPedalRaised", "harpPedalCentered", "harpPedalLowered", "harpPedalDivider",
     "keyboardPedalPed", "keyboardPedalUp", "stringsUpBow", "stringsDownBow",
     "stringsHarmonic", "brassMuteClosed", "brassMuteOpen", "pluckedSnapPizzicatoAbove",
     "graceNoteSlashStemUp", "graceNoteSlashStemDown",
