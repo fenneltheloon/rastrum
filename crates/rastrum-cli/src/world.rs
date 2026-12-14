@@ -101,28 +101,106 @@ impl RWorld {
         }
     }
 
+    /// Compile; errors come back rendered, marked with [`crate::RENDERED`].
     pub fn compile(&self) -> Result<PagedDocument, String> {
+        self.compile_raw().map_err(|errs| format!("{}{}", crate::RENDERED, errs.iter().map(|e| self.format_diag(e)).collect::<Vec<_>>().join("\n")))
+    }
+
+    /// Compile, printing warnings; the errors as Typst gives them.
+    pub fn compile_raw(&self) -> Result<PagedDocument, Vec<SourceDiagnostic>> {
         let Warned { output, warnings } = typst::compile::<PagedDocument>(self);
         for w in warnings.iter() {
             eprintln!("{}", self.format_diag(w));
         }
-        output.map_err(|errs| errs.iter().map(|e| self.format_diag(e)).collect::<Vec<_>>().join("\n"))
+        output.map_err(|e| e.to_vec())
     }
 
-    fn format_diag(&self, d: &SourceDiagnostic) -> String {
-        let kind = if d.severity == Severity::Error { "typst error" } else { "typst warning" };
-        let mut s = format!("{kind}: {}", d.message);
-        if let Some(id) = d.span.id() {
-            if let (Ok(src), Some(range)) = (self.source(id), self.range(d.span)) {
-                let text = src.text();
-                let line = text[..range.start.min(text.len())].matches('\n').count() + 1;
-                s.push_str(&format!("\n  --> {}:{line}", id.get().vpath().get_with_slash()));
+    /// True if the diagnostic is in the Rastrum package's own `lib.typ`.
+    pub fn in_package(&self, d: &SourceDiagnostic) -> bool {
+        d.span.id().is_some_and(|id| matches!(id.get().root(), VirtualRoot::Package(_)))
+    }
+
+    /// Errors of `text` as Typst markup, evaluated with `names` (dynamics)
+    /// defined: (byte range within `text`, message, hints).
+    pub fn markup_errors(text: &str, names: &[String]) -> Vec<(std::ops::Range<usize>, String, Vec<String>)> {
+        let mut prefix = String::new();
+        for n in names {
+            prefix.push_str(&format!("#let {n} = []\n"));
+        }
+        let main = format!("{prefix}{text}");
+        let w = RWorld::new(PathBuf::from("."), main, true);
+        let Err(errs) = w.compile_raw_quiet() else { return vec![] };
+        errs.iter()
+            .filter_map(|e| {
+                let id = e.span.id().filter(|id| *id == w.main)?;
+                let range = w.range(e.span).unwrap_or(0..0);
+                let _ = id;
+                let r = range.start.saturating_sub(prefix.len()).min(text.len())..range.end.saturating_sub(prefix.len()).min(text.len());
+                Some((r, e.message.to_string(), e.hints.iter().map(|h| h.v.to_string()).collect()))
+            })
+            .collect()
+    }
+
+    fn compile_raw_quiet(&self) -> Result<PagedDocument, Vec<SourceDiagnostic>> {
+        typst::compile::<PagedDocument>(self).output.map_err(|e| e.to_vec())
+    }
+
+    /// A Typst diagnostic drawn like Rastrum's own, rustc-style: the span's
+    /// source line, Typst's hints as `help:` and its trace as labels.
+    pub fn format_diag(&self, d: &SourceDiagnostic) -> String {
+        let sev = if d.severity == Severity::Error { rastrum_core::Severity::Error } else { rastrum_core::Severity::Warning };
+        let mut out = rastrum_core::Diagnostic::unlocated(sev, d.message.to_string());
+        if let Some((file, start, end, line, column)) = self.locate(d.span) {
+            (out.file, out.start, out.end, out.line, out.column) = (file, start, end, line, column);
+        }
+        for t in &d.trace {
+            if let Some((file, start, end, line, column)) = self.locate(t.span) {
+                out.labels.push(rastrum_core::diagnostic::Label { file, start, end, line, column, message: t.v.to_string() });
             }
         }
         for h in &d.hints {
-            s.push_str(&format!("\n  hint: {}", h.v));
+            out.help.push(h.v.to_string());
         }
-        s
+        out.render(self, crate::color())
+    }
+
+    /// File, byte range, line and column of a Typst span.
+    fn locate(&self, span: impl Into<typst::syntax::DiagSpan>) -> Option<(String, usize, usize, usize, usize)> {
+        let span: typst::syntax::DiagSpan = span.into();
+        let id = span.id()?;
+        let src = self.source(id).ok()?;
+        let range = self.range(span)?;
+        let text = src.text();
+        let start = range.start.min(text.len());
+        let before = &text[..start];
+        let line = before.matches('\n').count() + 1;
+        let column = before[before.rfind('\n').map_or(0, |i| i + 1)..].chars().count() + 1;
+        Some((file_name(id), start, range.end.min(text.len()), line, column))
+    }
+
+    fn id_of(&self, name: &str) -> Option<FileId> {
+        self.memory.keys().copied().chain(std::iter::once(self.main)).find(|id| file_name(*id) == name)
+    }
+}
+
+/// How a Typst file is named in diagnostics: its path, with the package for
+/// package files (`@local/rastrum:0.1.0/lib.typ`).
+fn file_name(id: FileId) -> String {
+    let rooted = id.get();
+    let path = rooted.vpath().get_with_slash().trim_start_matches('/').to_string();
+    match rooted.root() {
+        VirtualRoot::Project => path,
+        VirtualRoot::Package(spec) => format!("{spec}/{path}"),
+    }
+}
+
+impl rastrum_core::diagnostic::Files for RWorld {
+    fn name(&self, file: &str) -> String {
+        file.to_string()
+    }
+    fn text(&self, file: &str) -> Option<String> {
+        let id = self.id_of(file).or_else(|| Some(project_id(&format!("/{file}"))))?;
+        self.source(id).ok().map(|s| s.text().to_string())
     }
 }
 

@@ -46,7 +46,7 @@ Options follow the language name, separated by commas:
 | `snippet` | show the example as a snippet, even if it sets the paper |
 | `width=120mm` | a snippet's maximum line width (default 150mm; systems are as wide as their content) |
 | `part=horn` | engrave the part score of the part labelled `horn`, with its cues |
-| `fail` | the example must produce errors; they are shown instead of music |
+| `fail` | the example must produce errors; they are shown instead of music, drawn as the command line draws them |
 | `file=path` | the block defines a file that later blocks on the page can `#include`. It is shown, not engraved |
 
 An example that fails unexpectedly, or a `fail` example that succeeds, stops
@@ -65,6 +65,7 @@ the build with a message naming the chapter. Broken examples can't be published.
 | `\{{#rastrum papers}}` | paper sizes |
 | `\{{#rastrum tunings}}` | tuning presets of fretted instruments |
 | `\{{#rastrum cli-help}}` | the CLI's help text |
+| `\{{#rastrum error-codes}}` | every diagnostic code with its explanation and examples |
 | `\{{#rastrum version}}` | the version |
 
 These tables come from the same source as the engraver. When a setting,
