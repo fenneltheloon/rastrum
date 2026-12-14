@@ -3,7 +3,7 @@
 In a condensed score, players of the same instrument share a staff (*Flute 1.2*,
 *Horn 1.3*), and staves with nothing to play in a system are left out. This is
 the standard format for large ensemble scores and conductor's scores. Turn it on
-with `condense.enabled: true`, or `--condensed` on the command line.
+with `#set condense(enabled: true)`, or `--condensed` on the command line.
 
 ```rastrum,width=170mm
 #set condense(enabled: true)
@@ -58,7 +58,7 @@ must be next to each other in the score.
 With condensing on, a staff whose instruments rest for a whole system is hidden
 (`condense.hide-empty-staves`). The first system always shows every staff
 unless `staves.hide-empty-first-system` is on. Hiding can also be used without
-condensing: `staves.hide-empty: true`.
+condensing: `#set staves(hide-empty: true)`.
 
 ## All settings
 

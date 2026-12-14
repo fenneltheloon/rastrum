@@ -50,7 +50,7 @@ In `#score[ … ]` and `#parts[ … ]`, it gives the fields of that output (a pa
 score's `subtitle: [Horn in F]`).
 
 The dedication, title and subtitle are set close together, as one group.
-The title block can be turned off with `page.title-block: false`. Its sizes are
+The title block can be turned off with `#set page(title-block: false)`. Its sizes are
 `text.title-size`, `text.subtitle-size` and `text.header-size` (in points).
 Embedded scores (the Typst `score` function) leave the header out unless you
 pass `header: true`.

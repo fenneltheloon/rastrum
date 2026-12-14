@@ -139,7 +139,7 @@ A player with no part in a movement is *tacet* in it.
 - In the full score, that movement has no staff for them (see below for other
   conventions).
 - In their part score, the movement prints its heading and the word *tacet*
-  instead of music. `movements.tacet: omit` leaves the line out, and
+  instead of music. `#set movements(tacet: omit)` leaves the line out, and
   `movements.tacet-text` changes the word.
 - A part that is present but only rests (`#part(viola)[ R*48 ]`) is not tacet:
   it is engraved as written, as a multi-bar rest.
@@ -179,7 +179,7 @@ convention:
 | `all` | every player in the work, with *tacet* on the staves of those who sit it out | scores that show the whole roster on each movement's first page |
 | `sounding` | only the staves with notes on that system | large scores that save space from the first bar |
 
-`movements.tacet-list: on` adds a line above a movement's first system naming
+`#set movements(tacet-list: on)` adds a line above a movement's first system naming
 the tacet players, such as *Trombones 1–3, Tuba tacet*. It goes well with
 `playing` and `sounding`, where those players have no staff.
 

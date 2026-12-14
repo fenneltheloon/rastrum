@@ -16,7 +16,7 @@ The `-` tells a dynamic apart from a note, so `c4-f` is forte on c while
 
 Dynamics go on a line below the staff, aligned to the notehead and kept clear
 of low notes. On vocal staves they go above, out of the way of the lyrics; turn
-this off with `dynamics.vocal-above: false`.
+this off with `#set dynamics(vocal-above: false)`.
 
 ## Hairpins
 

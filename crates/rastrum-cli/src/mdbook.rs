@@ -302,16 +302,22 @@ pub fn style_reference(group: Option<&str>) -> String {
             continue;
         }
         if group.is_none() {
-            s.push_str(&format!("### {} (`{}`)\n\n", g.title, g.key));
+            s.push_str(&format!("### {} (`#set {}(…)`)\n\n", g.title, g.key));
         }
-        s.push_str(&format!("{}\n\n| Setting | Type | Default | Description |\n|---|---|---|---|\n", g.doc));
+        let how = if g.key == "page" {
+            "Set with `#set page(setting: value)`, which also takes Typst's `paper`, `flipped`, `margin` and `numbering` (see [Pages](../layout/pages.md))".to_string()
+        } else {
+            format!("Set with `#set {}(setting: value)`", g.key)
+        };
+        s.push_str(&format!("{}\n\n{how}; `--set` and Typst's `style:` take the dotted key.\n\n| Setting | Key | Type | Default | Description |\n|---|---|---|---|---|\n", g.doc));
         for st in &g.settings {
             let default = match &st.default {
                 Value::String(x) if x.is_empty() => "*(empty)*".to_string(),
                 Value::String(x) => format!("`{x}`"),
                 other => format!("`{other}`"),
             };
-            s.push_str(&format!("| `{}` | `{}` | {} | {} |\n", st.key, st.ty, esc_cell(&default), esc_cell(st.doc)));
+            let arg = st.key.strip_prefix(&format!("{}.", g.key)).unwrap_or(&st.key);
+            s.push_str(&format!("| `{arg}` | `{}` | `{}` | {} | {} |\n", st.key, st.ty, esc_cell(&default), esc_cell(st.doc)));
         }
         s.push('\n');
     }

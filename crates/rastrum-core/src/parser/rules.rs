@@ -580,6 +580,27 @@ mod tests {
     }
 
     #[test]
+    fn every_style_setting_has_a_set_rule() {
+        // `#set group(setting: value)` reaches every style setting, with the
+        // value it shows in a style file.
+        for g in crate::style::Style::docs() {
+            for st in &g.settings {
+                let arg = st.key.strip_prefix(&format!("{}.", g.key)).unwrap();
+                let value = match &st.default {
+                    serde_json::Value::String(v) if crate::rules::MARKUP_SETTINGS.contains(&st.key.as_str()) => format!("[{v}]"),
+                    serde_json::Value::String(v) if v.is_empty() => "\"\"".to_string(),
+                    serde_json::Value::String(v) if v.contains(char::is_whitespace) || v.contains(['(', '"', ',']) => format!("\"{}\"", v.replace('"', "\\\"")),
+                    v => super::style_value_text(v),
+                };
+                let src = if g.key == "page" && arg == "size" { format!("#set page(paper: \"{value}\")") } else { format!("#set {}({arg}: {value})", g.key) };
+                let (doc, d, _) = crate::parser::parse(&format!("{src}\n#part(flute)[ c1 ]"));
+                assert!(d.iter().all(|d| !d.is_error()), "{src}: {d:?}");
+                assert!(doc.style.iter().any(|e| e.key == st.key), "{src} does not set {}", st.key);
+            }
+        }
+    }
+
+    #[test]
     fn rule_errors() {
         let e = errors("#set title(weight: \"regular\", fill: red)\n#set tempp(weight: bold)\n#set beams(thicknes: 1)\n#show beams: upper\n#part(flute)[ #set mark(enclosure: circle) c1 #show tempo: upper c1 ]\n#set info(titel: \"x\")\n#set instruments(change-text: \"Take {name}\")");
         for w in ["#show title: set text(weight: \"regular\", fill: red)", "there is no element `tempp`", "did you mean `thickness`", "`beams` is not text", "`enclosure` is an engraving setting", "a show rule runs to the end of its line", "`info` has no field `titel`", "this is a rule now: write `#set instrument-change(supplement: [Take], short: true)`"] {

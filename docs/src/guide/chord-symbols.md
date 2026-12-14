@@ -90,7 +90,7 @@ The setting `chords.system` chooses the staves:
 When the staff that would show the symbols is hidden because it is empty, they
 go on the highest staff of the group that is shown. In a part score the part's
 own top staff shows them. The groups are the ones the brackets draw (see
-`brackets.by-family`); with `brackets.show: off` every part is its own group.
+`brackets.by-family`); with `#set brackets(show: off)` every part is its own group.
 
 A system-wide chords block has no `place`. In a work with movements, write it
 inside the movement it belongs to, as with `#global[ … ]`.

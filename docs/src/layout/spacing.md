@@ -20,7 +20,7 @@ need, but rather than pushing apart only the two notes they sit between, the
 spacing of the whole system is widened evenly until they fit, up to
 `spacing.max-stretch` (2 by default). Anything that still does not fit gets its
 room from the gaps it spans, in proportion to their size. Set
-`spacing.max-stretch: 1` to give extra room only where it is needed.
+`#set spacing(max-stretch: 1)` to give extra room only where it is needed.
 
 After a barline the first note gets `barlines.padding` plus a share of its own
 space (`spacing.after-barline`, 0.15 by default), so the room after the barline

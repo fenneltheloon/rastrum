@@ -13,5 +13,5 @@ Grace notes come *before* the note they lead to:
 ```
 
 Consecutive grace eighths and shorter are beamed together. Turn this off with
-`beams.grace-beams: false`. Grace notes are drawn at `notes.grace-scale` of
+`#set beams(grace-beams: false)`. Grace notes are drawn at `notes.grace-scale` of
 normal size and take only a little horizontal space.

@@ -108,7 +108,7 @@ that letter in the bar get none.
 ### Restating reminders
 
 By default a reminder is given once per position and bar. With
-`cautionary.restate: true` every later note there gets it again:
+`#set cautionary(restate: true)` every later note there gets it again:
 
 ```rastrum
 #set cautionary(restate: true)
@@ -157,7 +157,7 @@ letters whose alteration the change affected:
 
 A change to C major (or to no key) prints naturals to cancel the old signature.
 Those naturals are reminder enough. To give the following notes cautionaries as
-well, set `cautionary.restate-after-cancellation: true`. The reminders then
+well, set `#set cautionary(restate-after-cancellation: true)`. The reminders then
 follow `cautionary.key-change`, or use parentheses when that is `none`.
 
 ```rastrum
@@ -173,7 +173,7 @@ effect at the next barline.
 
 A reminder stays even when an enharmonic equivalent of the earlier accidental
 has been played since. Here the B gets a natural although A♯ (the same key as
-B♭) came in between. Set `cautionary.after-enharmonic: false` to leave such
+B♭) came in between. Set `#set cautionary(after-enharmonic: false)` to leave such
 reminders out.
 
 ```rastrum
@@ -197,7 +197,7 @@ Tritones are common enough to be left out.
 
 Accidentals apply to every voice on the staff, so a note repeating the pitch of
 another voice's accidental needs none. In complex music for one player, a
-reminder can still help: set `cautionary.suppress-other-voices: false`.
+reminder can still help: set `#set cautionary(suppress-other-voices: false)`.
 
 ```rastrum
 #set cautionary(suppress-other-voices: false)
@@ -208,7 +208,7 @@ reminder can still help: set `cautionary.suppress-other-voices: false`.
 
 ## Modernist options
 
-With `accidentals.duration: modernist`, the `modernist` group applies instead
+With `#set accidentals(duration: modernist)`, the `modernist` group applies instead
 of `cautionary`.
 
 `modernist.persist` is `note` (default: an accidental applies to one note) or
@@ -239,7 +239,7 @@ Cautionaries under the modernist rule, all `none` by default:
 
 ## Second Viennese School options
 
-With `accidentals.duration: second-viennese`, every note shows an accidental,
+With `#set accidentals(duration: second-viennese)`, every note shows an accidental,
 with these exceptions:
 
 - `second-viennese.bar-repeats`: `always` (default) restates the accidental of
@@ -275,7 +275,7 @@ accidental with the named argument `upper`: `#trill(upper: flat)`,
 from what the key and the bar would give.
 
 When the key signature alters the upper note, nothing is printed by default.
-Set `accidentals.trill-key-interval: true` to print it anyway:
+Set `#set accidentals(trill-key-interval: true)` to print it anyway:
 
 ```rastrum
 #set accidentals(trill-key-interval: true)

@@ -82,7 +82,7 @@ them up. When the part plays during the cue, the cue goes above it if its notes
 are higher on average, and below if lower.
 
 The label (the cued part's name) goes on the same side as the stems, so a low
-cue is labelled below the staff. `cues.label-placement: above` keeps every
+cue is labelled below the staff. `#set cues(label-placement: above)` keeps every
 label above the staff.
 
 | Setting | Default | Meaning |
@@ -152,11 +152,11 @@ Change this with `cues.transpose`, for the score or per cue:
 | `written` | as the cued part writes it |
 | an interval: `-P8`, `M2`, `+m3` | at concert pitch moved by that interval |
 
-`cues.clef: host` writes the cue in the showing part's clef instead, moved by
+`#set cues(clef: host)` writes the cue in the showing part's clef instead, moved by
 octaves so it sits near the staff.
 
 When a cue starts at a barline and needs a clef change, the clef goes before
-the barline, as is usual. `cues.clef-position: after` puts it after the
+the barline, as is usual. `#set cues(clef-position: after)` puts it after the
 barline instead, so the player sees that the clef belongs to the cue and not to
 their own music. `octave:` moves one cue by hand:
 `#cue(@cello, clef: host, octave: 1)`.
