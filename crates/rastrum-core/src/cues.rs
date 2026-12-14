@@ -223,8 +223,18 @@ pub(crate) fn insert(
                 }
                 // Technique words follow `techniques`; other text follows `text`.
                 ev.texts.retain(|m| if is_technique(&m.text) { set.techniques } else { set.text });
-                if !set.chord_symbols {
-                    ev.chord_symbol = None;
+                // Chord symbols come from the cued staff's `#chords` lines,
+                // at the cued notes.
+                ev.chord_symbol = None;
+                if set.chord_symbols {
+                    ev.chord_symbol = src_staff
+                        .voices
+                        .iter()
+                        .filter(|v| v.chords.is_some())
+                        .flat_map(|v| v.events.iter())
+                        .find(|c| c.time == e.time && c.chord_symbol.is_some())
+                        .and_then(|c| c.chord_symbol.clone())
+                        .or_else(|| e.chord_symbol.clone());
                 }
                 if !set.grace_notes {
                     ev.graces.clear();

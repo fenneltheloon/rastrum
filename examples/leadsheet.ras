@@ -1,5 +1,6 @@
 // Jazz lead sheet: a 12-bar blues with chord symbols.
-// Chord symbols are quoted strings placed before the note they belong to.
+// The chord symbols go in a `#chords[ … ]` line: each one is a quoted string
+// before the spacer it belongs to, and the spacers keep time with the melody.
 #title[Rastrum Blues]
 #composer[Rastrum example]
 #key(f, major)
@@ -7,7 +8,12 @@
 #tempo(4=132)[Medium Swing]
 
 #part(voice, name: "")[
-  |: "F7" c8 a f ab~ ab2 | "Bb7" bb8 ab f d f2 | "F7" c'8 a f ab~ ab2 | "F7" r4 a8 c eb d c a |
-  "Bb7" bb4 d f8 ab~ ab4 | "Bb7" f4. d8 bb4 r | "F7" a8 c f a~ a2 | "D7" f#4 d c a |
-  "Gm7" bb4 d8 f~ f2 | "C7" e4 g bb a8 g | "F7" f2 "D7" f#2 | "Gm7" g4 bb "C7" c bb :|
+  #chords[
+    "F7" s1 | "Bb7" s1 | "F7" s1 | "F7" s1 |
+    "Bb7" s1 | "Bb7" s1 | "F7" s1 | "D7" s1 |
+    "Gm7" s1 | "C7" s1 | "F7" s2 "D7" s2 | "Gm7" s2 "C7" s2 |
+  ]
+  |: c8 a f ab~ ab2 | bb8 ab f d f2 | c'8 a f ab~ ab2 | r4 a8 c eb d c a |
+  bb4 d f8 ab~ ab4 | f4. d8 bb4 r | a8 c f a~ a2 | f#4 d c a |
+  bb4 d8 f~ f2 | e4 g bb a8 g | f2 f#2 | g4 bb c bb :|
 ]

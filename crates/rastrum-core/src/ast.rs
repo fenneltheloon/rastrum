@@ -27,6 +27,9 @@ pub struct Document {
     /// The `#global[ … ]` block: a timeline of spacers and structural commands
     /// (time, key, marks, breaks) that applies to every part.
     pub global_music: Vec<Item>,
+    /// The top-level `#chords[ … ]` blocks: one system-wide line of chord
+    /// symbols on spacers, drawn above each group of staves (`chords.system`).
+    pub system_chords: Vec<Item>,
     /// Settings from `#style[ … ]` blocks, as dotted keys (`beams.thickness`).
     pub style: Vec<StyleEntry>,
     pub parts: Vec<PartDef>,
@@ -393,6 +396,11 @@ pub enum Item {
     /// running beside the music from where the line is written. `place` is
     /// `Some(true)` above the staff, `Some(false)` below, `None` the staff's default.
     DynamicsLine { place: Option<bool>, items: Vec<Item>, span: Span },
+    /// `#chords(place: below)[ "F7" s2 "Bb7" s2 ]`: a line of spacers that
+    /// carries chord symbols beside the music of its staff, from where it is
+    /// written. `place` is `Some(true)` above the staff, `Some(false)` below,
+    /// `None` the default (`chords.place`).
+    ChordsLine { place: Option<bool>, items: Vec<Item>, span: Span },
     /// `#voices[ … ][ … ]`: voices sharing the staff from where it is
     /// written. The first goes on in the enclosing voice.
     Voices { voices: Vec<Vec<Item>>, span: Span },

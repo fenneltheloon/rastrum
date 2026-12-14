@@ -79,7 +79,9 @@ the others last as long as their blocks:
 
 A block can also hold a [dynamics line](dynamics.md#marks-between-notes),
 `#voices[ c1 | d1 ][ #dynamics[ s2 s2-< | s1-f ] ]`, for marks at beats
-where no note starts. It never changes the stems of the other voices.
+where no note starts, or a [chords line](chord-symbols.md#on-a-staff),
+`#voices[ c1 | d1 ][ #chords[ "C" s2 "G7" s2 | "C" s1 ] ]`. Neither changes
+the stems of the other voices.
 
 Where only one voice has notes, for example while the other rests with spacers,
 its stems follow the normal rules. Force a direction with `stemup`,
