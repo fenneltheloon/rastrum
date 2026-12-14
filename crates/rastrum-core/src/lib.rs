@@ -83,6 +83,12 @@ pub struct Options {
     /// shown on its first system only.
     #[serde(skip)]
     pub tacet_staves: Vec<String>,
+    /// Read note names the old way, before pitches followed the key (a note
+    /// without an accidental is natural; `n` forces a natural sign), and
+    /// report each note's key-relative spelling as a `W0014` suggestion.
+    /// Used by `rastrum migrate`.
+    #[serde(skip)]
+    pub legacy_pitch: bool,
 }
 
 impl Options {
@@ -108,6 +114,7 @@ impl Default for Options {
             first_bar: 0,
             first_mark: 0,
             tacet_staves: vec![],
+            legacy_pitch: false,
         }
     }
 }

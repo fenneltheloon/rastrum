@@ -48,8 +48,8 @@ always matches the parser; the [command reference](commands.md) has them too.
 
 | Syntax | Meaning |
 |---|---|
-| `c d e f g a b` | pitches |
-| `#` `b` `x` `bb` `n` | sharp, flat, double sharp, double flat, natural |
+| `c d e f g a b` | pitches, following the key signature (`f` is F♯ in D major) |
+| `#` `b` `x` `bb` `n` | sharp, flat, double sharp, double flat, natural, in place of the key's |
 | `!` `?` | forced accidental, cautionary accidental |
 | `'` `,` | octave up, down (from the closest octave) |
 | `1 2 4 8 16 32 64 128` `0` | durations (`0` = breve) |

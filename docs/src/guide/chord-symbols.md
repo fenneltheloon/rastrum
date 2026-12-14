@@ -3,14 +3,15 @@
 Chord symbols go in a `#chords[ … ]` block, the way dynamics between notes go
 in a `#dynamics[ … ]` block. Each symbol is a quoted string written before the
 spacer it belongs to, and the spacers keep time beside the music. In chord
-symbols, `b` and `#` after a root become ♭ and ♯:
+symbols, `b` and `#` after a root become ♭ and ♯. Unlike note names, chord
+symbols do not follow the key signature: `"F7"` is F7 in any key.
 
 ```rastrum
 #key(f, major)
 #time(4/4)
 #part(voice, name: "")[
   #chords[ "F7" s1 | "Bb7" s1 | "F7" s1 | "Gm7" s2 "C7" s2 ]
-  c8 a f ab~ ab2 | bb8 ab f d f2 | c'8 a f ab~ ab2 | g4 bb c bb |
+  c8 a f ab~ ab2 | b8 ab f d f2 | c'8 a f ab~ ab2 | g4 b c b |
 ]
 ```
 

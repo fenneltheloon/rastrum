@@ -11,17 +11,17 @@ score per player, and each part score runs through every movement.
 #movement(allegro, title: "Allegro con brio")[
   #key(c, minor)
   #time(4/4)
-  #part(violin1, name: "Violin I", short: "Vln. I")[ g'4 g g eb | f2 d | c1 |. ]
-  #part(violin2, name: "Violin II", short: "Vln. II")[ c1 | b,2 b | c1 |. ]
-  #part(viola)[ g1 | g2 f | eb1 |. ]
-  #part(cello, name: "Violoncello", short: "Vc.")[ c,1 | e2 g | c1 |. attacca ]
+  #part(violin1, name: "Violin I", short: "Vln. I")[ g'4 g g e | f2 d | c1 |. ]
+  #part(violin2, name: "Violin II", short: "Vln. II")[ c1 | bn,2 bn | c1 |. ]
+  #part(viola)[ g1 | g2 f | e1 |. ]
+  #part(cello, name: "Violoncello", short: "Vc.")[ c,1 | en2 g | c1 |. attacca ]
 ]
 
 #movement(adagio, title: "Adagio")[
   #key(ab, major)
   #time(3/4)
-  #part(violin1)[ c'2. | bb4( ab g) | ab2. |. ]
-  #part(cello)[ ab2. | c2. | ab2. |. ]
+  #part(violin1)[ c'2. | b4( a g) | a2. |. ]
+  #part(cello)[ a2. | c2. | a2. |. ]
 ]
 ```
 
@@ -80,7 +80,7 @@ names.
 #time(3/4)
 #set names(show: full)
 #movement(title: "Menuetto")[ #part(flute)[ c'2 d4 | e2. |. ] ]
-#movement(title: "Trio")[ #key(f, major) #part(flute)[ a'2 bb4 | c2. |. ] ]
+#movement(title: "Trio")[ #key(f, major) #part(flute)[ a'2 b4 | c2. |. ] ]
 #movement(title: "Menuetto da capo")[ #part(flute)[ c'2 d4 | e2. |. ] ]
 ```
 

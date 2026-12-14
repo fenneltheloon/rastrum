@@ -644,7 +644,7 @@ mod tests {
     #[test]
     fn key_changes() {
         // E♭ major to D major: B and A changed letter alteration.
-        let src = "#key(eb, major) #part(violin)[ g4 ab bb c | #key(d, major) d b a f ]";
+        let src = "#key(eb, major) #part(violin)[ g4 ab bb c | #key(d, major) d b a fn ]";
         assert_eq!(m(src)[4..], ["d5:-", "b4:-", "a4:-", "f4:n"]);
         assert_eq!(marks(src, json!({"cautionary.key-change": "show"}))[4..], ["d5:-", "b4:n", "a4:n", "f4:n"]);
         // To C major the signature cancels with naturals: reminders only on request.
@@ -690,7 +690,7 @@ mod tests {
         // One note only; naturals that only cancel are left out.
         assert_eq!(marks("#part(violin)[ c#4 c d# c ]", st()), ["c#5:#", "c5:-", "d#5:#", "c5:-"]);
         // Key-signature notes show nothing.
-        assert_eq!(marks("#key(g, major) #part(violin)[ f#4 f# f ]", st()), ["f#4:-", "f#4:-", "f4:n"]);
+        assert_eq!(marks("#key(g, major) #part(violin)[ f4 f# fn ]", st()), ["f#4:-", "f#4:-", "f4:n"]);
         assert_eq!(marks("#part(violin)[ bb4 bb a bb ]", st()), ["bb4:b", "bb4:b", "a4:-", "bb4:b"]);
         let after = json!({"accidentals.duration": "modernist", "modernist.immediate-repeats": "after-change"});
         assert_eq!(marks("#part(violin)[ bb4 bb a bb ]", after), ["bb4:b", "bb4:-", "a4:-", "bb4:b"]);

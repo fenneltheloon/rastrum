@@ -2306,7 +2306,7 @@ impl<'l> Parser<'l> {
                 self.pos = end;
                 return Some(PitchSpec {
                     step: 0,
-                    alter: 0,
+                    alter: None,
                     octave_marks: 0,
                     force_accidental: false,
                     cautionary: false,
@@ -2331,17 +2331,19 @@ impl<'l> Parser<'l> {
             _ => return None,
         };
         self.bump();
-        let mut alter = 0i8;
+        // No accidental: the key signature decides. `n` writes a natural.
+        let mut alter: Option<i8> = None;
         let mut force = false;
         loop {
+            let a = alter.unwrap_or(0);
             match self.peek() {
                 // `f##p`, `f#<`, `f#!@a`: a `#` followed by a letter, `<`, or `>`/`!` with a
                 // name starts a command, not a sharp (`f#>` and `f#!` stay accidentals).
                 Some('#') if self.next_is_word_char(1) || self.peek_at(1) == Some('<') || matches!(self.peek_at(1), Some('>' | '!')) && self.peek_at(2) == Some('@') => break,
-                Some('#') => alter += 1,
-                Some('x') => alter += 2,
-                Some('b') => alter -= 1,
-                Some('n') => force = true,
+                Some('#') => alter = Some(a + 1),
+                Some('x') => alter = Some(a + 2),
+                Some('b') => alter = Some(a - 1),
+                Some('n') => alter = Some(a),
                 _ => break,
             }
             self.bump();
@@ -2412,7 +2414,7 @@ impl<'l> Parser<'l> {
         }
         Some(PitchSpec {
             step: 0,
-            alter: 0,
+            alter: None,
             octave_marks: 0,
             force_accidental: false,
             cautionary: false,
@@ -4112,13 +4114,13 @@ mod tests {
         match &items[2] {
             Item::Note { pitch, dur, .. } => {
                 assert_eq!(pitch.step, 2);
-                assert_eq!(pitch.alter, -1);
+                assert_eq!(pitch.alter, Some(-1));
                 assert_eq!(dur.unwrap().log, 5);
             }
             _ => panic!(),
         }
         match &items[4] {
-            Item::Note { pitch, .. } => assert_eq!((pitch.step, pitch.alter, pitch.octave_marks), (6, -1, -1)),
+            Item::Note { pitch, .. } => assert_eq!((pitch.step, pitch.alter, pitch.octave_marks), (6, Some(-1), -1)),
             _ => panic!(),
         }
     }
@@ -4128,14 +4130,14 @@ mod tests {
         let items = notes("#part(flute)[ cx4*> dbb8_^ ]");
         match &items[0] {
             Item::Note { pitch, arts, .. } => {
-                assert_eq!(pitch.alter, 2);
+                assert_eq!(pitch.alter, Some(2));
                 assert_eq!(arts, &vec![Articulation::Staccato, Articulation::Accent]);
             }
             _ => panic!(),
         }
         match &items[1] {
             Item::Note { pitch, arts, .. } => {
-                assert_eq!(pitch.alter, -2);
+                assert_eq!(pitch.alter, Some(-2));
                 assert_eq!(arts, &vec![Articulation::Tenuto, Articulation::Marcato]);
             }
             _ => panic!(),

@@ -1,7 +1,8 @@
 # Accidentals and cautionaries
 
-You write the pitch you mean (see [Pitch, octaves and accidentals](../guide/pitch.md)),
-and Rastrum decides which accidentals to print. How long an accidental lasts,
+You write the pitch you mean, with note names that follow the key signature
+(see [Pitch, octaves and accidentals](../guide/pitch.md)), and Rastrum decides
+which accidentals to print. How long an accidental lasts,
 which notes get a cautionary (courtesy) accidental, and how altered unisons and
 trills are drawn are all style settings, in five groups:
 
@@ -33,19 +34,19 @@ The same music under each rule:
 
 ```rastrum
 #key(g, major)
-#part(sketch)[ g4 f c# c | d c# f# f# | g1 ]
+#part(sketch)[ g4 fn c# c | d c# f f | g1 ]
 ```
 
 ```rastrum
 #set accidentals(duration: second-viennese)
 #key(g, major)
-#part(sketch)[ g4 f c# c | d c# f# f# | g1 ]
+#part(sketch)[ g4 fn c# c | d c# f f | g1 ]
 ```
 
 ```rastrum
 #set accidentals(duration: modernist)
 #key(g, major)
-#part(sketch)[ g4 f c# c | d c# f# f# | g1 ]
+#part(sketch)[ g4 fn c# c | d c# f f | g1 ]
 ```
 
 Under common practice, the F♯ in the second bar gets a cautionary sharp because
@@ -125,7 +126,7 @@ the bar like any other. The next note at that pitch can get a reminder of it:
 #set cautionary(after-grace: show)
 #key(eb, major)
 #time(2/4)
-#part(sketch)[ #grace[e16 f# g] a4 f# | c4 #trill(upper: flat) db ]
+#part(sketch)[ #grace[en16 f# g] an4 f# | c4 #trill(upper: flat) db ]
 ```
 
 A [cue](../guide/cues.md) works the same way. Its accidentals last to the end of
@@ -152,7 +153,7 @@ letters whose alteration the change affected:
 ```rastrum
 #set cautionary(key-change: parentheses)
 #key(eb, major)
-#part(sketch)[ g4 ab bb c | #key(d, major) d b a f ]
+#part(sketch)[ g4 a b c | #key(d, major) d b a fn ]
 ```
 
 A change to C major (or to no key) prints naturals to cancel the old signature.
@@ -163,7 +164,7 @@ follow `cautionary.key-change`, or use parentheses when that is `none`.
 ```rastrum
 #set cautionary(restate-after-cancellation: true)
 #key(ab, major)
-#part(sketch)[ ab4 bb c db | #key(c, major) a b c d ]
+#part(sketch)[ a4 b c d | #key(c, major) a b c d ]
 ```
 
 `cautionary.mid-bar-key-change` is reserved: a key change currently takes
@@ -299,7 +300,7 @@ Set `#set accidentals(trill-key-interval: true)` to print it anyway:
 ```rastrum
 #set accidentals(trill-key-interval: true)
 #key(e, major)
-#part(sketch)[ e4 f#4 trill g# c#4 #trill(upper: natural) ]
+#part(sketch)[ e4 f4 trill g c4 #trill(upper: natural) ]
 ```
 
 ## Altered unisons
@@ -346,7 +347,7 @@ group:
 
 ```rastrum
 #key(b, major)
-#part(clarinet)[ b4 c# d# e | f# g# a# b ]
+#part(clarinet)[ b4 c d e | f g a b ]
 ```
 
 ## All settings

@@ -6,10 +6,10 @@
 #time(4/4)
 #tempo(4=66)[Vilambit]
 
-#part(bansuri)[ g'4( f8 eb) d4 c | eb8 f g bb c2 | bb4( g8 f) eb4 d | c1 fermata |. ]
-#part(sitar)[ c4 #grace[d8] eb4 f g | bb,8 c d eb f2 | g4 f eb d | c1 |. ]
+#part(bansuri)[ g'4( f8 e) d4 c | e8 f g b c2 | b4( g8 f) e4 d | c1 fermata |. ]
+#part(sitar)[ c4 #grace[d8] e4 f g | b,8 c d e f2 | g4 f e d | c1 |. ]
 #part(tabla)[
   dha8 ge na tin na ka dha4 | dha8 ge na tin na ka dha4 |
   dha8 ge na tin na ka dha4 | dha2 dha2 |.
 ]
-#part(bagpipes)[ c4 d eb f | g2 f | eb4 d c bb | c1 |. ]
+#part(bagpipes)[ c4 d e f | g2 f | e4 d c b | c1 |. ]

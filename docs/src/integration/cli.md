@@ -43,7 +43,7 @@ Writes the part scores only, one file per part, into a folder (default
 ## Projects
 
 In a folder with a `rastrum.toml` (or below one), `compile`, `build`, `parts`,
-`check`, `engrave` and `svg` need no input file: they use the main file it
+`check`, `migrate`, `engrave` and `svg` need no input file: they use the main file it
 names. Compiling a file that the main file includes engraves it in context,
 as that movement or that part of that movement. `build` and `parts` write to
 the project's `output` folder. See
@@ -82,6 +82,28 @@ as JSON instead, with their suggested fixes.
 
 Diagnostics are in colour on a terminal; `--color never` (or the `NO_COLOR`
 environment variable) turns that off and `--color always` forces it.
+
+## `rastrum migrate`
+
+Note names follow the key signature (see
+[Pitch, octaves and accidentals](../guide/pitch.md)). Before that, a letter on
+its own was always natural. `rastrum migrate` converts a score written the old
+way, in place, so that it engraves exactly as before:
+
+```sh
+rastrum migrate old.ras --dry-run     # count the notes that would change
+rastrum migrate old.ras               # rewrite old.ras and the files it includes
+rastrum migrate                       # in a project: the main file and its includes
+```
+
+In D major an old `f` becomes `fn`, an old `f#` becomes `f` (the key already
+gives it), and an old `fn`, which always printed its natural sign, becomes
+`fn!`. Notes in the full score and in the part scores are converted. Music in
+a variable that is used in two different keys cannot be written one way for
+both: `migrate` leaves those notes as they are and reports them, to fix by
+hand. Run it **once** per score: a converted file is read the new way, so
+converting it again would change it. Rastrum markup inside `.typ` documents is
+not converted; copy it into a `.ras` file, migrate that, and paste it back.
 
 ## `rastrum explain`
 
