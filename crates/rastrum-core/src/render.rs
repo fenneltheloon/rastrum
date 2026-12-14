@@ -285,6 +285,8 @@ pub struct Canvas {
     pub max_x: f64,
     /// The rules scope of the texts drawn now (see [`TextItem::scope`]).
     pub scope: u32,
+    /// The box of everything drawn, (x0, y0, x1, y1), for skylines.
+    pub boxes: Vec<[f64; 4]>,
 }
 
 /// The visible characters of Typst markup, roughly: what `*strong*`,
@@ -376,6 +378,17 @@ impl Canvas {
         self.max_y = self.max_y.max(y0.max(y1));
         self.min_x = self.min_x.min(x0.min(x1));
         self.max_x = self.max_x.max(x0.max(x1));
+        self.boxes.push([x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)]);
+    }
+
+    /// The top of what is drawn between `x0` and `x1` (`+inf` if nothing).
+    pub fn top_over(&self, x0: f64, x1: f64) -> f64 {
+        self.boxes.iter().filter(|b| b[2] >= x0 && b[0] <= x1).map(|b| b[1]).fold(f64::INFINITY, f64::min)
+    }
+
+    /// The bottom of what is drawn between `x0` and `x1` (`-inf` if nothing).
+    pub fn bottom_over(&self, x0: f64, x1: f64) -> f64 {
+        self.boxes.iter().filter(|b| b[2] >= x0 && b[0] <= x1).map(|b| b[3]).fold(f64::NEG_INFINITY, f64::max)
     }
 
     pub fn glyph(&mut self, name: &str, x: f64, y: f64) {
@@ -538,8 +551,12 @@ impl Canvas {
     /// Append another canvas translated by (dx, dy).
     pub fn append(&mut self, other: Canvas, dx: f64, dy: f64) {
         if other.min_y.is_finite() {
-            self.grow(other.min_x + dx, other.min_y + dy, other.max_x + dx, other.max_y + dy);
+            self.min_y = self.min_y.min(other.min_y + dy);
+            self.max_y = self.max_y.max(other.max_y + dy);
+            self.min_x = self.min_x.min(other.min_x + dx);
+            self.max_x = self.max_x.max(other.max_x + dx);
         }
+        self.boxes.extend(other.boxes.iter().map(|b| [b[0] + dx, b[1] + dy, b[2] + dx, b[3] + dy]));
         for el in other.els {
             self.els.push(match el {
                 El::Glyph { g, x, y, sx, sy } => El::Glyph { g, x: x + dx, y: y + dy, sx, sy },

@@ -2904,11 +2904,34 @@ impl<'a> Engraver<'a> {
             }
             above_y = chord_y - ts.chord_size;
         }
-        let below_base = c.max_y.max(half) + 2.2;
-        // Staff text in rows: a text that would run into an earlier one on
-        // its row moves out a row.
-        let mut above = TextRows::new(above_y, -1.0);
-        let mut below = TextRows::new(below_base, 1.0);
+        // Staff text clears only the music drawn under it (notes, beams,
+        // chord symbols), not the highest point of the whole system, so a
+        // text sits close to the staff where the music is low. A text that
+        // would run into an earlier one moves out past it.
+        let _ = above_y;
+        const TEXT_GAP: f64 = 0.3;
+        let music = c.boxes.len();
+        let above_at = |c: &Canvas, x0: f64, x1: f64| {
+            c.boxes[..music].iter().filter(|b| b[2] >= x0 - TEXT_GAP && b[0] <= x1 + TEXT_GAP).map(|b| b[1]).fold(f64::INFINITY, f64::min).min(-half) - 0.8
+        };
+        let below_at = |c: &Canvas, x0: f64, x1: f64, size: f64| {
+            c.boxes[..music].iter().filter(|b| b[2] >= x0 - TEXT_GAP && b[0] <= x1 + TEXT_GAP).map(|b| b[3]).fold(f64::NEG_INFINITY, f64::max).max(half) + 0.8 + size * 0.75
+        };
+        // Placed texts: x0, x1, top, bottom.
+        let mut placed: Vec<[f64; 4]> = vec![];
+        let mut clear = |x0: f64, x1: f64, size: f64, mut y: f64, up: bool| -> f64 {
+            loop {
+                let (t, b) = (y - size * 0.75, y + size * 0.25);
+                let hit = placed.iter().find(|p| x0 < p[1] + 2.0 * TEXT_GAP && x1 > p[0] - 2.0 * TEXT_GAP && t < p[3] && b > p[2]);
+                match hit {
+                    Some(p) if up => y = p[2] - size * 0.25 - 0.15,
+                    Some(p) => y = p[3] + size * 0.75 + 0.15,
+                    None => break,
+                }
+            }
+            placed.push([x0, x1, y - size * 0.75, y + size * 0.25]);
+            y
+        };
         let music_voices: Vec<usize> = (0..st.voices.len()).filter(|&vi| !st.voices[vi].cue).collect();
         let mut items: Vec<(f64, usize, usize)> = vec![];
         for (vi, v) in st.voices.iter().enumerate() {
@@ -2921,14 +2944,12 @@ impl<'a> Engraver<'a> {
         items.sort_by(|a, b| a.0.total_cmp(&b.0));
         for (x, vi, ei) in items {
             let e = &st.voices[vi].events[ei];
-            // Labels and texts of one note stack outwards in order.
-            let mut row_a = 0;
-            let mut row_b = 0;
+            // Labels and texts of one note stack outwards in order: each
+            // clears the ones before it, which are on the canvas.
             for l in &e.labels {
                 let w = text_width(l, ts.label_size, false);
-                let (r, y) = above.place(x, x + w, ts.label_size, row_a);
+                let y = clear(x, x + w, ts.label_size, above_at(c, x, x + w), true);
                 c.text(x, y, l.clone(), ts.label_size, "start", "normal", "label");
-                row_a = r + 1;
             }
             // The lower voice of a staff with several voices puts its text below.
             let lower_voice = music_voices.len() > 1 && music_voices.iter().position(|&v| v == vi).is_some_and(|k| k > 0);
@@ -2943,15 +2964,8 @@ impl<'a> Engraver<'a> {
                     Placement::Below => true,
                     Placement::Auto => lower_voice,
                 };
-                if goes_below {
-                    let (r, y) = below.place(x0, x1, size, row_b);
-                    c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, if m.role.is_empty() { "expression" } else { m.role }, &m.args);
-                    row_b = r + 1;
-                } else {
-                    let (r, y) = above.place(x0, x1, size, row_a);
-                    c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, if m.role.is_empty() { "expression" } else { m.role }, &m.args);
-                    row_a = r + 1;
-                }
+                let y = if goes_below { clear(x0, x1, size, below_at(c, x0, x1, size), false) } else { clear(x0, x1, size, above_at(c, x0, x1), true) };
+                c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, if m.role.is_empty() { "expression" } else { m.role }, &m.args);
             }
         }
 
@@ -3616,6 +3630,14 @@ mod tests {
 #part(cello)[ c,1 ]"#;
         let opts = Options { part: Some("cello".into()), ..Options::default() };
         assert!(texts(src, &opts).iter().any(|t| t.text == "Fine"));
+    }
+
+    #[test]
+    fn text_clears_only_the_music_under_it() {
+        // High notes in the first bar don't lift the text over the last bar.
+        let t = texts(r#"#part(violin)[ a''4 b c d | g,,1^"dolce" ]"#, &Options::default());
+        let dolce = t.iter().find(|t| t.text == "dolce").unwrap();
+        assert!(dolce.y > -4.0, "{}", dolce.y);
     }
 
     #[test]
