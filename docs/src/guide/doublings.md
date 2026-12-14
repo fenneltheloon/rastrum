@@ -73,8 +73,10 @@ at the next bar line.
 
 The part shows the usual signposts for the player:
 
-- **"To Piccolo"** above the first rest after the last note on the old
-  instrument, so the player has time to change.
+- **"To Piccolo"** in the rests between the last note on the old
+  instrument and the change: over the first whole-bar rest if there is one,
+  else over the first rest. Its bar widens so the text fits inside it, clear
+  of the next bar's texts.
 - **"Piccolo"** above the first note on the new instrument.
 
 The `instruments` style group changes them:

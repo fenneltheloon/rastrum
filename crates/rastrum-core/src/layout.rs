@@ -922,7 +922,17 @@ impl<'a> Engraver<'a> {
         let m = &s.measures[u.first];
         if u.multirest.is_some() {
             u.cols = vec![(m.start, 1.0, 0.0)];
-            u.width = self.st.rests.multi_rest_width;
+            // An instrument-change warning over a multi-bar rest widens it to fit.
+            let fit = s
+                .staves
+                .iter()
+                .flat_map(|st| st.voices.iter())
+                .flat_map(|v| v.events.iter())
+                .filter(|e| e.measure >= u.first && e.measure <= u.last)
+                .flat_map(|e| e.texts.iter().filter(|m| m.fit_bar))
+                .map(|m| text_width(&shown_text(m), self.markup_size(m, self.st.text.expression_size), markup_style(m).starts_with("bold")) + 3.0)
+                .fold(0.0, f64::max);
+            u.width = self.st.rests.multi_rest_width.max(fit);
             return;
         }
         let lyric_size = self.st.text.lyric_size;
@@ -963,7 +973,12 @@ impl<'a> Engraver<'a> {
                         ly = ly.max(half);
                         lyric_lines.entry((si, verse)).or_default().push((e.time, half));
                     }
-                    let cw = e.chord_symbol.as_ref().map_or(0.0, |cs| text_width(&chord_text(cs), chord_size, false));
+                    let mut cw = e.chord_symbol.as_ref().map_or(0.0, |cs| text_width(&chord_text(cs), chord_size, false));
+                    // Texts that must fit in their bar reserve room like chord symbols.
+                    for m in e.texts.iter().filter(|m| m.fit_bar) {
+                        let size = self.markup_size(m, self.st.text.expression_size);
+                        cw = cw.max(text_width(&shown_text(m), size, markup_style(m).starts_with("bold")) + 1.0);
+                    }
                     let mut left = sh.left;
                     if st.clefs.iter().any(|(t, _)| *t == e.time && !t.is_zero() && *t != m.start) {
                         left += 3.0;

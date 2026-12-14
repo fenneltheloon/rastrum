@@ -288,6 +288,9 @@ pub struct Markup {
     /// Other named arguments for Typst's `text()`, as Typst source
     /// (`fill: red, tracking: 0.5pt`).
     pub args: String,
+    /// The engraver widens the bar so the text fits inside it, clear of the
+    /// next bar's texts (instrument-change warnings).
+    pub fit_bar: bool,
 }
 
 #[derive(Clone, Debug, Hash)]

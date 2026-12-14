@@ -1457,15 +1457,29 @@ fn place_instrument_changes(part: &mut Part, staves: &mut [Staff], style: &Style
         prev_inst = c.instrument;
     }
     let st = &style.instruments;
+    let bars = staves[first].bars.clone();
     let Some(voice) = staves[first].voices.iter_mut().find(|v| !v.cue) else { return };
     let mut from = Frac::ZERO;
     for c in &part.changes {
         if st.change_warning {
             let last_note_end = voice.events.iter().filter(|e| e.kind == EvKind::Note && e.time < c.written && e.time >= from).map(|e| e.end()).max().unwrap_or(from);
             let text = st.change_text.replace("{name}", &c.label).replace("{short}", &c.label_short);
-            if let Some(e) = voice.events.iter_mut().find(|e| matches!(e.kind, EvKind::Rest | EvKind::MeasureRest) && e.time >= last_note_end && e.time < c.written) {
+            // Any rest between the last note and the change will do: a
+            // whole-bar rest if there is one, as it has the most room, else
+            // the first rest. The engraver widens its bar to fit the text.
+            let is_rest = |e: &&mut Event| matches!(e.kind, EvKind::Rest | EvKind::MeasureRest) && e.time >= last_note_end && e.time < c.written;
+            let fills_bar = |e: &Event| {
+                let b = &bars[bar_index(&bars, e.time)];
+                e.kind == EvKind::MeasureRest || (e.kind == EvKind::Rest && e.time == b.start && e.dur >= b.len)
+            };
+            let whole = voice.events.iter().position(|e| fills_bar(e) && e.time >= last_note_end && e.time < c.written);
+            let target = match whole {
+                Some(i) => voice.events.get_mut(i),
+                None => voice.events.iter_mut().find(is_rest),
+            };
+            if let Some(e) = target {
                 if !text.is_empty() {
-                    e.texts.push(ast::Markup { text, system: Some(false), placement: ast::Placement::Above, ..Default::default() });
+                    e.texts.push(ast::Markup { text, system: Some(false), placement: ast::Placement::Above, fit_bar: true, ..Default::default() });
                 }
             }
         }
@@ -2374,6 +2388,12 @@ mod tests {
         let (s, d) = build_src("#part(violin)[ c'1 | r1 | #set instrument(viola) c,1 ]");
         assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
         assert_eq!(s.staves[0].clefs.last().map(|c| (c.0, c.1)), Some((Frac::int(2), ClefKind::Alto)));
+        // The warning prefers a whole-bar rest to the first rest, and fits its bar.
+        let (s, d) = build_src("#part(flute)[ c''2 r2 | r1 | #set instrument(piccolo) c1 ]");
+        assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
+        let e = s.staves[0].voices[0].events.iter().find(|e| !e.texts.is_empty()).unwrap();
+        assert_eq!((e.kind, e.time), (EvKind::MeasureRest, Frac::int(1)));
+        assert!(e.texts[0].fit_bar);
     }
 
     #[test]
