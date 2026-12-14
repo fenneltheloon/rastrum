@@ -447,7 +447,7 @@ mod tests {
     }
 
     fn errors(d: &[Diagnostic]) -> Vec<String> {
-        d.iter().filter(|d| d.is_error()).map(|d| d.message.clone()).collect()
+        d.iter().filter(|d| d.is_error()).map(|d| d.full_text()).collect()
     }
 
     fn cue_names(s: &Score) -> Vec<String> {
@@ -608,7 +608,7 @@ mod tests {
     #[test]
     fn cue_mistakes() {
         let (_, d) = build("#part(oboe)[ c1 ]\n#part(horn)[ #cue(@obeo)[R] ]", Some("horn"));
-        assert!(errors(&d).iter().any(|m| m.contains("did you mean `@oboe`")), "{d:?}");
+        assert!(errors(&d).iter().any(|m| m.contains("similar label exists: `#cue(@oboe)")), "{d:?}");
         let (_, d) = build("#part(oboe)[ #cue(@oboe)[R] ]", None);
         assert!(errors(&d).iter().any(|m| m.contains("cannot cue itself")), "{d:?}");
         let (doc, d, _) = crate::parser::parse("#part(oboe)[ c1 ]\n#part(horn)[ #cue(oboe)[R] ]");
@@ -654,7 +654,7 @@ mod tests {
         let (_, d) = build("#part(violin)[ c1 ]\n#part(violin)[ c1 ]", None);
         assert!(errors(&d).iter().any(|m| m.contains("`violin1` … `violin2`")), "{d:?}");
         let (_, d, _) = crate::parser::parse("#part(<violin>)[ c1 ]");
-        assert!(errors(&d).iter().any(|m| m.contains("without angle brackets: `#part(violin)")), "{d:?}");
+        assert!(errors(&d).iter().any(|m| m.contains("without angle brackets; help: write the label bare: `#part(violin)")), "{d:?}");
     }
 
     fn p(step: u8, alter: i8, octave: i8) -> Pitch {

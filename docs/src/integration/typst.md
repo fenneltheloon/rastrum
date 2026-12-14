@@ -145,6 +145,16 @@ Each text item has a role. `styles` maps a role to extra `text()` arguments:
 
 ## Errors
 
-If a score has errors, compilation stops with a Typst error that lists each
-problem with its line, column and file. Warnings are available from `check(…)`
-and in `engrave(…).diagnostics`.
+If a score has errors, compilation stops with a Typst error that draws each
+problem as the Rust compiler does: its code, the line of the score with the
+problem marked, and help with the fix (see [Diagnostics](../reference/diagnostics.md)).
+A score given as a string or read from a file has no name of its own; pass
+`name:` to show one:
+
+```typ
+#score(read("song.ras"), name: "song.ras", loader: p => read(p))
+```
+
+Warnings are available from `check(…)` and in `engrave(…).diagnostics`, as
+dictionaries with the code, place, label, notes, help and suggested fixes.
+`explain(code: "E0006")` returns the explanation of a code.

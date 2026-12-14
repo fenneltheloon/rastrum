@@ -81,6 +81,8 @@
 /// - movements: in a work with movements, engrave only these, by handle
 ///   (`"adagio"`) or number from 1: `movements: ("adagio", 3)`.
 /// - loader / files: for scores that `include` other files.
+/// - name: the file name errors show for the score (`"song.ras"`); errors
+///   are drawn as rustc draws them, with the line of the score and help.
 #let engrave(
   source,
   width: none,
@@ -92,10 +94,12 @@
   movements: none,
   loader: none,
   files: (:),
+  name: none,
 ) = {
   let src = _to-string(source)
   let files = load-includes(src, loader: loader, files: files)
   let opts = (style: style)
+  if name != none { opts.insert("name", str(name)) }
   if width != none { opts.insert("width", float(width)) }
   if line-width != none { opts.insert("line-width-mm", line-width / 1mm) }
   if transpose != none { opts.insert("transpose", transpose) }
@@ -128,6 +132,10 @@
   let files = load-includes(src, loader: loader, files: files)
   json(_plugin().movement_titles(bytes(src), bytes(json.encode(files))))
 }
+
+/// The explanation of a diagnostic code (`"E0006"`): `(code, title,
+/// explanation)`; with no code, every code.
+#let explain(code: "") = json(_plugin().explain(bytes(code)))
 
 /// Every style setting with its type, default and description.
 #let style-docs() = json(_plugin().style_docs())

@@ -1,0 +1,592 @@
+//! Every diagnostic code, with a title and an explanation, as rustc's error
+//! index. `rastrum explain E0006` prints one; the documentation lists them all
+//! (`{{#rastrum error-codes}}`).
+//!
+//! Each explanation shows the problem in its first `rastrum` example and the
+//! fix in its last; a test checks that the first produces the code and the
+//! last does not.
+
+/// A diagnostic code with its explanation (Markdown).
+#[derive(Clone, Copy, Debug, serde::Serialize)]
+pub struct Code {
+    pub code: &'static str,
+    pub title: &'static str,
+    pub explanation: &'static str,
+}
+
+macro_rules! codes {
+    ($($id:ident, $title:literal, $explanation:literal;)*) => {
+        $(pub const $id: &str = stringify!($id);)*
+        /// Every code, in order.
+        pub static CODES: &[Code] = &[$(Code { code: stringify!($id), title: $title, explanation: $explanation },)*];
+    };
+}
+
+/// The explanation of a code, if it exists (case-insensitive: `e0006` works).
+pub fn explain(code: &str) -> Option<&'static Code> {
+    CODES.iter().find(|c| c.code.eq_ignore_ascii_case(code.trim()))
+}
+
+codes! {
+E0001, "unclosed delimiter", r##"A bracket, string, comment or block was opened and the file ended before it
+was closed. The error points at the end of the file and marks where the
+unclosed thing opens.
+
+```rastrum,fail
+#part(violin)[ c4 d e f
+```
+
+Close it:
+
+```rastrum
+#part(violin)[ c4 d e f ]
+```
+"##;
+E0002, "unexpected token", r##"The parser found something it cannot read at this point: a stray character, a
+word that is neither a note nor a command, or something that is not a pitch
+inside a chord.
+
+```rastrum,fail
+#part(violin)[ c4 d e f $ ]
+```
+
+Remove it, or write what was meant:
+
+```rastrum
+#part(violin)[ c4 d e f ]
+```
+"##;
+E0003, "missing or extra space", r##"Notes, commands and text are separate words, except for what attaches to a
+note: articulations, dynamics with `-`, and text with `^`, `_` or `-`. A
+command glued to its note, or text set apart from its note, is an error.
+
+```rastrum,fail
+#part(violin)[ c4#fermata d e f ]
+```
+
+Put a space between a note and a command:
+
+```rastrum
+#part(violin)[ c4 #fermata d e f ]
+```
+"##;
+E0004, "old syntax", r##"Rastrum's syntax follows Typst: commands are written with `#`, and their
+content goes in brackets. Spellings from earlier versions of Rastrum, or from
+LilyPond (`\p`, `title "…"`, `part <violin> { … }`), are reported with the
+current form.
+
+```rastrum,fail
+#part(violin)[ c4\p d e f ]
+```
+
+Dynamics attach to their note with `-`:
+
+```rastrum
+#part(violin)[ c4-p d e f ]
+```
+"##;
+E0005, "content goes in square brackets", r##"Music and text are content, and content goes in square brackets, as in Typst:
+`#part(violin)[ … ]`, `#let motif = [ … ]`, `#mark[B]`. Curly braces do not
+group music, and parentheses hold only options.
+
+```rastrum,fail
+#part(violin)[ c4 d #mark("B") e f ]
+```
+
+Write the text as content:
+
+```rastrum
+#part(violin)[ c4 d #mark[B] e f ]
+```
+"##;
+E0006, "unknown command or variable", r##"A name after `#` is neither a command nor a variable defined with `#let`
+before it. When a command or variable with a similar name exists, the error
+suggests it.
+
+```rastrum,fail
+#part(violin)[ c4 #stacato d e f ]
+```
+
+Correct the spelling:
+
+```rastrum
+#part(violin)[ c4 #staccato d e f ]
+```
+
+Variables must be defined before they are used:
+
+```rastrum
+#let motif = [ c8 d e f ]
+#part(violin)[ #motif g2 ]
+```
+"##;
+E0007, "command in the wrong place", r##"Some commands work only in music (`#fermata`, `#clef`), some only at the top
+level of a file (`#transpose`), and blocks such as `#staff[ … ]` only inside a
+part.
+
+```rastrum,fail
+#fermata
+#part(violin)[ c4 d e f ]
+```
+
+Put it where it applies:
+
+```rastrum
+#part(violin)[ c4 d e f #fermata ]
+```
+"##;
+E0008, "invalid arguments", r##"A command was given an option it does not have, a value it does not accept,
+or too many arguments. `rastrum commands <name>` lists a command's options.
+
+```rastrum,fail
+#part(violin)[ #clef(bas) c4 d e f ]
+```
+
+```rastrum
+#part(violin)[ #clef(bass) c4 d e f ]
+```
+"##;
+E0009, "invalid duration", r##"A duration is a note value: 1 (whole), 2, 4, 8, 16, 32, 64 or 128, or 0 for a
+breve, followed by any dots.
+
+```rastrum,fail
+#part(violin)[ c3 d e f ]
+```
+
+```rastrum
+#part(violin)[ c4 d e f ]
+```
+"##;
+E0010, "dynamic or hairpin not attached", r##"Dynamics and hairpins attach to the note they start on with `-`: `c4-p`,
+`c4-<`, and a hairpin ends on a note with `-!` (or on a dynamic, `-!f`).
+
+```rastrum,fail
+#part(violin)[ c4 p d e f ]
+```
+
+```rastrum
+#part(violin)[ c4-p d e f ]
+```
+"##;
+E0101, "cannot include file", r##"`#include "path"` could not read the file. Paths are relative to the file
+that includes them. In Typst, pass `loader: path => read(path)` so the
+package can read included files.
+
+```rastrum,fail
+#part(violin)[ #include "missing.ras" ]
+```
+
+Check the path, or put the music in the file:
+
+```rastrum
+#part(violin)[ c4 d e f ]
+```
+"##;
+E0102, "include cycle", r##"A file includes itself, directly or through other files. The note shows the
+chain of includes.
+
+```text
+// score.ras
+#include "score.ras"
+```
+
+Include each file once, from the file that uses it.
+"##;
+E0103, "invalid variable definition", r##"A variable is defined with `#let name = [ … ]`. Its name cannot be a built-in
+command, and inside a movement it cannot reuse a variable of the whole work.
+
+```rastrum,fail
+#let fermata = [ c4 d ]
+#part(violin)[ #fermata ]
+```
+
+Choose another name:
+
+```rastrum
+#let opening = [ c4 d ]
+#part(violin)[ #opening ]
+```
+"##;
+E0104, "malformed part", r##"A part is `#part(label)[ … ]`: a label, optional `name:` and `short:`, and
+its music in brackets.
+
+```rastrum,fail
+#part[ c4 d e f ]
+```
+
+Give it a label:
+
+```rastrum
+#part(violin)[ c4 d e f ]
+```
+"##;
+E0105, "movement structure", r##"A work with `#movement` blocks keeps its parts and `#global[ … ]` inside the
+movements, and movements do not nest.
+
+```rastrum,fail
+#movement(one)[ #part(violin)[ c1 ] ]
+#part(cello)[ c1 ]
+```
+
+```rastrum
+#movement(one)[ #part(violin)[ c1 ] #part(cello)[ c1 ] ]
+```
+"##;
+E0106, "staves, voices and dynamics lines", r##"Staves do not nest; the voices of a staff are written together with
+`#voices[ … ][ … ]`; a dynamics line holds spacers, not notes.
+
+```rastrum,fail
+#part(piano)[ #staff[ c1 ] #staff[ #voices[ e2 f ][ c2 d ] #dynamics[ c1 ] ] ]
+```
+
+```rastrum
+#part(piano)[ #staff[ c1 ] #staff[ #voices[ e2 f ][ c2 d ] #dynamics[ s1-p ] ] ]
+```
+"##;
+E0107, "duplicate label", r##"Every part has its own label, and a movement's handle cannot be the same as
+another movement's or a part's.
+
+```rastrum,fail
+#part(violin)[ c1 ]
+#part(violin)[ e1 ]
+```
+
+Number them:
+
+```rastrum
+#part(violin1)[ c1 ]
+#part(violin2)[ e1 ]
+```
+"##;
+E0108, "unknown part", r##"A reference `@label` (in `#cue`, `#parts(…)` or a `--part` option) names no
+part. The error suggests a label with a similar spelling.
+
+```rastrum,fail
+#part(oboe)[ c1 | d1 ]
+#part(horn)[ #cue(@obo)[ R1 ] e1 ]
+```
+
+```rastrum
+#part(oboe)[ c1 | d1 ]
+#part(horn)[ #cue(@oboe)[ R1 ] e1 ]
+```
+"##;
+E0109, "unknown movement", r##"A movement selected by handle or number (the `--movement` option, or
+`movements:` in Typst) does not exist. The note lists the movements.
+"##;
+E0110, "invalid style block", r##"A `#style[ … ]` block holds settings written `key: value`, and a group of
+settings is a dictionary, `beams: (thickness: 0.6)`.
+
+```rastrum,fail
+#style[ beams.thickness 0.6 ]
+#part(violin)[ c8 d e f ]
+```
+
+```rastrum
+#style[ beams.thickness: 0.6 ]
+#part(violin)[ c8 d e f ]
+```
+"##;
+E0111, "invalid cue", r##"A cue names the part to cue with `@` and covers music in brackets. A part
+cannot cue itself, and in a work it can only cue a part that plays in the same
+movement.
+
+```rastrum,fail
+#part(oboe)[ c1 | d1 ]
+#part(horn)[ #cue(@horn)[ R1 ] e1 ]
+```
+
+```rastrum
+#part(oboe)[ c1 | d1 ]
+#part(horn)[ #cue(@oboe)[ R1 ] e1 ]
+```
+"##;
+E0112, "invalid `#only`", r##"`#only(in: score)[ … ]` and `#only(in: parts)[ … ]` hold commands that apply
+to one output. They cannot hold notes or rests, which would make the score and
+the parts different lengths.
+
+```rastrum,fail
+#part(violin)[ c4 d #only(in: parts)[ e f ] ]
+```
+
+```rastrum
+#part(violin)[ c4 d #only(in: parts)[ #break ] e f ]
+```
+"##;
+E0113, "invalid part score of several players", r##"A part score that holds several players is declared at the top level of the
+work with a label of its own and its players in `of:`:
+`#parts(flutes, of: (@flute1, @flute2))`. Its label cannot be a part's label,
+and each player in `of:` must be a part.
+
+```rastrum,fail
+#parts(flutes)
+#part(flute1)[ c1 ]
+#part(flute2)[ c1 ]
+```
+
+List its players:
+
+```rastrum
+#parts(flutes, of: (@flute1, @flute2))
+#part(flute1)[ c1 ]
+#part(flute2)[ c1 ]
+```
+"##;
+E0114, "invalid instrument change", r##"A player changes instrument with `#set instrument(id)`, written in their
+music. The id must be a built-in instrument, and the new instrument must keep
+the staff the player reads: the same number of staves, the same kind of staff
+(pitched or percussion, with the same number of lines), and no tablature.
+
+```rastrum,fail
+#part(flute)[ c''1 | r1 | #set instrument(piano) c1 ]
+```
+
+Write music for an instrument with another kind of staff as a part of its own:
+
+```rastrum
+#part(flute)[ c''1 | r1 | #set instrument(piccolo) c1 ]
+```
+"##;
+E0115, "unsupported set rule", r##"In music, `#set` changes the player's instrument: `#set instrument(piccolo)`.
+Set rules for other elements are planned.
+
+```rastrum,fail
+#part(flute)[ c''1 | #set text(size: 12pt) c1 ]
+```
+
+```rastrum
+#part(flute)[ c''1 | c1 ]
+```
+"##;
+E0201, "tablature", r##"Tab notes (`3s5`: fret 3 on string 5) and the commands `#tuning`, `#capo`
+and `#tab` need a fretted instrument with that string.
+
+```rastrum,fail
+#part(guitar)[ 3s9 ]
+```
+
+```rastrum
+#part(guitar)[ 3s5 ]
+```
+"##;
+E0202, "zero tuplet ratio", r##"A tuplet's ratio must not be zero.
+
+```rastrum,fail
+#part(violin)[ #tuplet(0)[ c8 d e ] f4 ]
+```
+
+```rastrum
+#part(violin)[ #tuplet(3)[ c8 d e ] f4 ]
+```
+"##;
+E0203, "invalid text", r##"Text above or below a note needs some text, and its prefix (`^` above, `_`
+below) and a `placement:` option must agree.
+
+```rastrum,fail
+#part(violin)[ c4^"" d e f ]
+```
+
+```rastrum
+#part(violin)[ c4^"dolce" d e f ]
+```
+"##;
+E0204, "error in Typst markup", r##"Staff and system text is Typst markup, which Typst evaluates when the score
+is typeset. A mistake in it (an unknown variable such as `#foo`, an unclosed
+bracket) is reported at the text in the `.ras` file, with Typst's message.
+
+```text
+#part(violin)[ c4^#markup[*dolce] d e f ]
+```
+
+Close the strong emphasis: `#markup[*dolce*]`. Plain text in quotes,
+`c4^"dolce"`, is not markup.
+"##;
+E0999, "internal error", r##"Something went wrong inside Rastrum itself. Please report it with the score
+that caused it.
+"##;
+W0001, "unknown instrument", r##"A part without `instrument:` takes its instrument from its label: `violin1` is
+a violin, `horn` a horn. A label that names no built-in instrument gets a
+treble-clef staff; the warning suggests a similar instrument, or naming the
+instrument with `instrument:` (`#part(reed1, instrument: clarinet)`).
+`rastrum instruments` lists them.
+
+```rastrum
+#part(vilin)[ c4 d e f ]
+```
+
+```rastrum
+#part(violin)[ c4 d e f ]
+```
+"##;
+W0002, "style setting", r##"A style setting is unknown or has a value it does not accept; the default is
+used. `rastrum style` lists every setting.
+
+```rastrum
+#style[ beams.thicknes: 0.6 ]
+#part(violin)[ c8 d e f ]
+```
+
+```rastrum
+#style[ beams.thickness: 0.6 ]
+#part(violin)[ c8 d e f ]
+```
+"##;
+W0003, "bar check failed", r##"A `|` in the music is a bar check: it must fall on a barline. When the
+durations before it do not fill the bar, the warning points at the `|`.
+
+```rastrum
+#time(4/4)
+#part(violin)[ c4 d e | f1 ]
+```
+
+```rastrum
+#time(4/4)
+#part(violin)[ c4 d e f | g1 ]
+```
+"##;
+W0004, "note out of range", r##"A note is outside the usual range of the part's instrument.
+
+```rastrum
+#part(flute)[ c,,4 d e f ]
+```
+
+```rastrum
+#part(flute)[ c'4 d e f ]
+```
+"##;
+W0005, "unmatched slur or hairpin", r##"A slur is never closed, a hairpin is never ended, or an end has no open slur
+or hairpin to close.
+
+```rastrum
+#part(violin)[ c4( d e f ]
+```
+
+```rastrum
+#part(violin)[ c4( d e f) ]
+```
+"##;
+W0006, "command has no effect here", r##"The command is ignored where it is: a clef at the top level, `#transpose`
+inside a part, `#tab` on an instrument without strings, a page setting inside
+a movement.
+
+```rastrum
+#part(violin)[ #tab(show: tab) c4 d e f ]
+```
+
+```rastrum
+#part(violin)[ c4 d e f ]
+```
+"##;
+W0007, "nothing to show", r##"An empty chord, a part with no music, or a cue that covers no music.
+
+```rastrum
+#part(violin)[ c4 <> d e ]
+```
+
+```rastrum
+#part(violin)[ c4 <c e> d e ]
+```
+"##;
+W0008, "not playable on the fingerboard", r##"A fret is past the end of the fingerboard, or a note cannot be played with
+the tuning and capo together with the rest of its chord. The tab shows `?`.
+
+```rastrum
+#part(guitar)[ 30s1 ]
+```
+
+```rastrum
+#part(guitar)[ 12s1 ]
+```
+"##;
+W0009, "label in only one movement", r##"A part label that appears in only one movement and is close to another
+label is probably misspelled, so the player would get two part scores.
+"##;
+W0010, "cue shows nothing", r##"The cued part has no music, no such staff or voice, or plays nothing during
+the cue, or the cue overlaps the one before it.
+"##;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The `rastrum` examples of an explanation: (fence info, body).
+    fn examples(md: &str) -> Vec<(String, String)> {
+        let mut out = vec![];
+        let mut lines = md.lines();
+        while let Some(l) = lines.next() {
+            if let Some(info) = l.strip_prefix("```") {
+                let body: Vec<&str> = lines.by_ref().take_while(|l| !l.starts_with("```")).collect();
+                if info.starts_with("rastrum") {
+                    out.push((info.to_string(), body.join("\n")));
+                }
+            }
+        }
+        out
+    }
+
+    fn codes_of(src: &str) -> Vec<&'static str> {
+        let diags = match crate::engrave(src, &crate::Options::default()) {
+            Ok(o) => o.diagnostics,
+            Err(d) => d,
+        };
+        diags.iter().map(|d| d.code).collect()
+    }
+
+    #[test]
+    fn examples_show_their_code() {
+        for c in CODES {
+            let ex = examples(c.explanation);
+            if ex.is_empty() {
+                continue;
+            }
+            let (info, first) = &ex[0];
+            let got = codes_of(first);
+            assert!(got.contains(&c.code), "{}: first example gives {got:?}\n{first}", c.code);
+            assert_eq!(info.contains("fail"), c.code.starts_with('E'), "{}: errors are marked `fail`, warnings are not", c.code);
+            if ex.len() > 1 {
+                let last = &ex[ex.len() - 1].1;
+                let got = codes_of(last);
+                assert!(!got.contains(&c.code), "{}: the fixed example still gives it\n{last}", c.code);
+            }
+        }
+    }
+
+    /// Every diagnostic that the documentation's examples produce has a code.
+    #[test]
+    fn every_diagnostic_has_a_code() {
+        fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, out);
+                } else if p.extension().is_some_and(|x| x == "md") {
+                    out.push(p);
+                }
+            }
+        }
+        let mut files = vec![];
+        walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/src"), &mut files);
+        let mut sources: Vec<String> = files.iter().flat_map(|f| examples(&std::fs::read_to_string(f).unwrap()).into_iter().map(|(_, b)| b)).collect();
+        sources.extend(CODES.iter().flat_map(|c| examples(c.explanation).into_iter().map(|(_, b)| b)));
+        assert!(sources.len() > 50);
+        for src in sources {
+            let diags = match crate::engrave(&src, &crate::Options::default()) {
+                Ok(o) => o.diagnostics,
+                Err(d) => d,
+            };
+            for d in diags {
+                assert!(!d.code.is_empty(), "no code: {d}\n{src}");
+            }
+        }
+    }
+
+    #[test]
+    fn codes_are_unique_and_explained() {
+        for (i, c) in CODES.iter().enumerate() {
+            assert!(CODES[..i].iter().all(|o| o.code != c.code));
+            assert!(!c.explanation.trim().is_empty());
+        }
+        assert_eq!(explain("e0006").map(|c| c.code), Some("E0006"));
+    }
+}
