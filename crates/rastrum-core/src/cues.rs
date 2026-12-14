@@ -547,6 +547,26 @@ mod tests {
     }
 
     #[test]
+    fn accidentals_after_cues() {
+        // The part's own notes, after a cue that wrote F♯ in the same bar.
+        let own = |style: &str| -> Vec<Option<(i8, bool)>> {
+            let src = format!("{style}#time(4/4)\n#part(oboe)[ f#4 g a b ]\n#part(flute)[ #cue(@oboe)[r2] f#4 f# ]");
+            let (s, d) = build(&src, Some("flute"));
+            assert!(errors(&d).is_empty(), "{d:?}");
+            let v = s.staves[0].voices.iter().find(|v| !v.cue).expect("the part's voice");
+            v.events.iter().filter(|e| e.kind == EvKind::Note).flat_map(|e| e.heads.iter().map(|h| h.accidental.map(|a| (a, h.cautionary)))).collect()
+        };
+        // A reminder on the first F♯ only, shown by default.
+        assert_eq!(own(""), [Some((1, false)), None]);
+        assert_eq!(own("#style[ cautionary.after-cue: parentheses ]\n"), [Some((1, true)), None]);
+        assert_eq!(own("#style[ cautionary.after-cue: none ]\n"), [None, None]);
+        // Cue notes do not remind each other.
+        let (s, _) = build("#part(oboe)[ f#4 g f# a ]\n#part(flute)[ #cue(@oboe)[R] ]", Some("flute"));
+        let acc: Vec<_> = cue_voice(&s).events.iter().filter(|e| e.kind == EvKind::Note).map(|e| e.heads[0].accidental).collect();
+        assert_eq!(acc, [Some(1), None, None, None]);
+    }
+
+    #[test]
     fn cue_direction_and_label() {
         // A low cue over a resting part points its stems down, label below.
         let (s, d) = build("#part(cello)[ c,4 d e f ]\n#part(violin)[ #cue(@cello)[R] ]", Some("violin"));

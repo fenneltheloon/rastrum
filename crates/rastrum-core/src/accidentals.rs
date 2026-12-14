@@ -50,8 +50,7 @@ enum Source {
     Note,
     Grace,
     Trill,
-    /// Reserved for cue notes (`cautionary.after-cue`).
-    #[allow(dead_code)]
+    /// A cue note (another part's notes, drawn small): `cautionary.after-cue`.
     Cue,
 }
 
@@ -289,7 +288,8 @@ pub(crate) fn compute(staff: &mut Staff, style: &Style) {
                     let show = required || h.force || h.ask_cautionary;
                     set_head(h, show, h.ask_cautionary, cfg.archaic && show && p.alter.abs() == 1 && replaced(&seen, p) == 2 * p.alter);
                     seq += 1;
-                    seen.insert(p.diatonic(), Mark { pitch: p, voice: vi, src: Source::Grace, shown: show, seq });
+                    let src = if staff.voices[vi].cue { Source::Cue } else { Source::Grace };
+                    seen.insert(p.diatonic(), Mark { pitch: p, voice: vi, src, shown: show, seq });
                     sounded.push((seq, pc(p), p.step));
                     letters.insert(p.step);
                 }
@@ -303,6 +303,10 @@ pub(crate) fn compute(staff: &mut Staff, style: &Style) {
             continue;
         }
         let tie_in = e.tie_in;
+        // Cue notes set the state like notes; the reminders they call for
+        // are for the part's own notes after them, not for later cue notes.
+        let is_cue = staff.voices[vi].cue || e.cue.is_some();
+        let src = if is_cue { Source::Cue } else { Source::Note };
         // The note before in this voice, within the bar.
         let prev_heads: Vec<Pitch> = last_note[vi]
             .map(|pi| &staff.voices[vi].events[pi])
@@ -361,8 +365,8 @@ pub(crate) fn compute(staff: &mut Staff, style: &Style) {
                         reasons = reasons.max(match m.src {
                             Source::Grace => cfg.after_grace,
                             Source::Trill => cfg.after_trill,
-                            Source::Cue => cfg.after_cue,
-                            Source::Note => Caution::None,
+                            Source::Cue if !is_cue => cfg.after_cue,
+                            Source::Cue | Source::Note => Caution::None,
                         });
                         if m.src == Source::Note && m.voice != vi && !cfg.suppress_other_voices {
                             reasons = reasons.max(Caution::Show);
@@ -437,7 +441,7 @@ pub(crate) fn compute(staff: &mut Staff, style: &Style) {
             for h in &e.heads {
                 let p = h.written;
                 seq += 1;
-                seen.insert(p.diatonic(), Mark { pitch: p, voice: vi, src: Source::Note, shown: h.accidental.is_some(), seq });
+                seen.insert(p.diatonic(), Mark { pitch: p, voice: vi, src, shown: h.accidental.is_some(), seq });
                 if h.accidental.is_some() {
                     bar_pitches.insert((p.diatonic(), p.alter));
                     if let Some(g) = beam {
@@ -467,7 +471,7 @@ pub(crate) fn compute(staff: &mut Staff, style: &Style) {
             if differs {
                 seq += 1;
                 let up = Pitch { alter, ..natural_upper };
-                seen.insert(du, Mark { pitch: up, voice: vi, src: Source::Trill, shown: true, seq });
+                seen.insert(du, Mark { pitch: up, voice: vi, src: if is_cue { Source::Cue } else { Source::Trill }, shown: true, seq });
                 sounded.push((seq, pc(up), up.step));
             }
         }

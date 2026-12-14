@@ -56,6 +56,20 @@ of the project changes, until you stop it with Ctrl-C:
 rastrum build --watch
 ```
 
+## `rastrum watch` and `rastrum preview`
+
+`rastrum watch score.ras` compiles, then compiles again whenever a file of the
+project is saved (it is `compile --watch`). `rastrum preview score.ras` shows
+the score in the browser and updates it as you edit. Both are incremental: a
+recompilation reuses everything an edit did not change, so it takes a fraction
+of a full compile. See [Live preview](live-preview.md).
+
+```sh
+rastrum watch score.ras
+rastrum preview score.ras --open
+rastrum preview article.typ --root .
+```
+
 ## `rastrum check`
 
 Parses and builds the score without engraving. It prints every error and warning

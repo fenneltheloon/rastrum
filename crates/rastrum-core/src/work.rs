@@ -14,7 +14,7 @@ use crate::source::Sources;
 use crate::style::Style;
 use crate::codes::*;
 use crate::diagnostic::Builder;
-use crate::{instruments, layout, Diagnostic, Options};
+use crate::{instruments, Diagnostic, Options};
 
 /// The players of a work with movements, in score order, with their names:
 /// every label in order of first appearance, each movement's parts giving its
@@ -336,7 +336,7 @@ pub fn engrave(doc: &Document, sources: &Sources, opts: &Options, mut diags: Vec
         if let Some(score) = &b.score {
             let pg = crate::page_for(&b.style, &b.opts, max_staves);
             let pg = crate::render::PageOut { staff_space_mm: page.staff_space_mm, line_width: page.line_width, ..pg };
-            let o = layout::engrave(score, &b.style, &pg, &b.opts);
+            let o = crate::incremental::layout(score, &b.style, &pg, &b.opts);
             for p in &o.parts {
                 if !out.parts.contains(p) {
                     out.parts.push(p.clone());

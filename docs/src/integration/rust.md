@@ -36,6 +36,26 @@ A loader is any `&dyn Fn(&str) -> Result<String, String>`. It receives paths
 relative to the main file's folder, already normalised (`parts/../x.ras` →
 `x.ras`).
 
+## Incremental compilation
+
+`engrave`, `engrave_project` and the functions that parse a project are
+memoized with [comemo](https://github.com/typst/comemo) (the same caches as
+Typst's own, when both are in one program). Calling them again with the same
+sources and options returns the earlier result; after an edit, only the
+movements whose music changed are laid out again. See
+[Live preview](live-preview.md#how-it-is-incremental).
+
+| Item | Purpose |
+|---|---|
+| `incremental::World` | a trait for the project's files: `main()` and `load(path)`; every read is tracked |
+| `incremental::engrave(&world, &Options)` | engrave from a `World` instead of a loader |
+| `incremental::parse(&world)` | the memoized parse: syntax tree, diagnostics and sources |
+| `incremental::evict(max_age)` | drop results unused for `max_age` compilations; call it after each compilation in a long-running program |
+| `incremental::hash128(&value)` | the content hash used as the layout key (source spans hash as nothing) |
+
+A program that compiles over and over (an editor, a preview server) calls
+`incremental::evict(10)` after each compilation, as Typst's CLI does.
+
 ## `Options`
 
 | Field | Meaning |

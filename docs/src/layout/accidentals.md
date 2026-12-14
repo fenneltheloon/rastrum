@@ -128,8 +128,21 @@ the bar like any other. The next note at that pitch can get a reminder of it:
 #part(sketch)[ #grace[e16 f# g] a4 f# | c4 #trill(upper: flat) db ]
 ```
 
-`cautionary.after-cue` is reserved for cue notes: it takes effect once cues are
-part of Rastrum, so a house style can already set it.
+A [cue](../guide/cues.md) works the same way. Its accidentals last to the end of
+the bar, and `cautionary.after-cue` decides whether the part's own next note at
+that pitch reminds the player of the alteration. It does not apply to later
+notes of the cue itself. In this flute part, the cue's F♯ makes the flute's
+first F♯ show its sharp again (the flute's part score is shown):
+
+```rastrum,part=flute
+#style[ cautionary.after-cue: parentheses ]
+#time(4/4)
+#part(oboe)[ f#4 g a b ]
+#part(flute)[ #cue(@oboe)[r2] f#4 f# ]
+```
+
+Cues are drawn only in part scores, unless `cues.in-score` is on, so the
+reminder appears only where the cue does.
 
 ### Key changes
 

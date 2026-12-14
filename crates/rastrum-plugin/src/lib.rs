@@ -17,6 +17,11 @@
 //!   (`{code, title, explanation}`), or every code with an empty argument.
 //! - `instruments()`, `style_docs()`, `commands()`, `version()`.
 //!
+//! The engraver's phases are memoized (see `rastrum_core::incremental`), and
+//! the caches live as long as the plugin instance, which Typst keeps across
+//! compilations: in a live preview (`typst watch`, tinymist), recompiling a
+//! document after an edit reuses the unchanged parts of each score.
+//!
 //! Errors come back drawn as rustc draws them (code, source line, marks,
 //! help), so Typst shows them as they are.
 
@@ -78,8 +83,18 @@ fn main_name(opts: &serde_json::Value) -> String {
     opts.get("name").and_then(|n| n.as_str()).unwrap_or("score").to_string()
 }
 
+/// How many calls a cached result may go unused before it is dropped. Typst
+/// keeps one plugin instance across compilations (and memoizes the calls
+/// themselves), so the engraver's own caches (see
+/// `rastrum_core::incremental`) carry over from one compilation to the next:
+/// after an edit to one movement of a work, only that movement is laid out
+/// again, and the `missing`, `render` and `check` calls for one score parse
+/// it once.
+const MAX_AGE: usize = 32;
+
 /// Engrave `src` with JSON `opts` and the included `files`; returns the engraving as JSON.
 pub fn render_impl(src: &[u8], opts: &[u8], files: &[u8]) -> Result<Vec<u8>, String> {
+    rastrum_core::incremental::evict(MAX_AGE);
     let src = utf8(src)?;
     let raw: serde_json::Value = if opts.is_empty() { serde_json::Value::Null } else { serde_json::from_slice(opts).map_err(|e| format!("rastrum: invalid options: {e}"))? };
     let name = main_name(&raw);
