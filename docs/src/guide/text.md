@@ -36,8 +36,10 @@ goes above.
 A note can carry several texts, with articulations before them and attached
 dynamics before or after: `c4^"dolce"_"pizz."`, `c4>^"marc."`,
 `c4-p^"dolce"`. Texts at the same note stack outwards
-in the order they are written. A text that would run into an earlier one
-moves out a row, so long texts on nearby notes don't collide.
+in the order they are written. A text clears only the music under it, so it
+sits close to the staff where the music is low, however high the notes are
+elsewhere in the system. A text that would run into an earlier one moves out
+past it, so long texts on nearby notes don't collide.
 
 The prefixes differ from the articulation shorthands by what follows them: a
 `^` or `_` is text only before a quote or `#markup`. So `c4^` is a marcato,
