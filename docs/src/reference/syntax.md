@@ -65,7 +65,7 @@ always matches the parser; the [command reference](commands.md) has them too.
 | `c4-p` `c4-f` `c4-sfz` | dynamic, attached to its note with `-` |
 | `c4-<` `c4->` `c4-!` / `c4-<@n` `c4-!@n` | hairpins / named hairpins |
 | `c4-p<` `c4-mf>` / `c4-!f` / `c4-f-<` | a dynamic that starts a hairpin / a hairpin that ends on a dynamic / several marks |
-| `"Cmaj7"` | chord symbol |
+| `#chords[ "Cmaj7" s2 "F" s2 ]` | chord symbols on spacers: beside a staff in music (`place: above` / `below`), or system-wide at the top level, see [Chord symbols](../guide/chord-symbols.md) |
 | `c4^"dolce"` `c4_"pizz."` `c4-"text"` | staff text above, below, placed automatically, attached to the note (system text in `#global[ … ]`); Typst markup, see [Staff and system text](../guide/text.md) |
 | `#markup(options)[text]` | text with options: `placement`, `system`, `align`, `size` and Typst `text()` arguments |
 | `#name` | insert a variable |

@@ -345,6 +345,9 @@ pub struct Voice {
     /// A `#dynamics[ … ]` line: where its marks go. `Some(true)` above the
     /// staff, `Some(false)` below, `None` the staff's default.
     pub dyn_place: Option<bool>,
+    /// A `#chords[ … ]` line: `Some(true)` with its symbols above the
+    /// staff, `Some(false)` below. `None` for any other voice.
+    pub chords: Option<bool>,
 }
 
 /// One bar of one part (all staves of a part share their bars).
@@ -536,6 +539,9 @@ pub struct Score {
     pub concert: bool,
     /// Automatic rehearsal marks (`#mark` without a label) in the score.
     pub auto_marks: usize,
+    /// The system-wide chord line (a top-level `#chords[ … ]`): each symbol
+    /// at its time, drawn above the staves `chords.system` chooses.
+    pub chords: Vec<(Frac, String)>,
 }
 
 impl Score {
@@ -1068,17 +1074,22 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 Item::DynamicsLine { place, items, span } => {
                     self.lines.push((Lane::Dynamics { at: self.time, place: *place, span: *span }, items.clone()));
                 }
+                Item::ChordsLine { place, items, span } => {
+                    self.lines.push((Lane::Chords { at: self.time, place: *place, span: *span }, items.clone()));
+                }
                 Item::Voices { voices, span } => {
                     // A block that is only `#dynamics[ … ]` lines is a dynamics
                     // voice; of the others, the first goes on in this voice and
                     // the rest start here.
                     let (at, prev) = (self.time, self.prev);
-                    let only_lines = |v: &Vec<Item>| !v.is_empty() && v.iter().all(|i| matches!(i, Item::DynamicsLine { .. }));
+                    let only_lines = |v: &Vec<Item>| !v.is_empty() && v.iter().all(|i| matches!(i, Item::DynamicsLine { .. } | Item::ChordsLine { .. }));
                     let (lines, music): (Vec<&Vec<Item>>, Vec<&Vec<Item>>) = voices.iter().partition(|v| only_lines(v));
                     for v in lines {
                         for item in v {
-                            if let Item::DynamicsLine { place, items, span } = item {
-                                self.lines.push((Lane::Dynamics { at, place: *place, span: *span }, items.clone()));
+                            match item {
+                                Item::DynamicsLine { place, items, span } => self.lines.push((Lane::Dynamics { at, place: *place, span: *span }, items.clone())),
+                                Item::ChordsLine { place, items, span } => self.lines.push((Lane::Chords { at, place: *place, span: *span }, items.clone())),
+                                _ => {}
                             }
                         }
                     }
@@ -1303,6 +1314,8 @@ enum Lane {
     Voice { at: Frac, prev: Pitch, span: Span },
     /// A `#dynamics[ … ]` line from time `at`.
     Dynamics { at: Frac, place: Option<bool>, span: Span },
+    /// A `#chords[ … ]` line from time `at`.
+    Chords { at: Frac, place: Option<bool>, span: Span },
 }
 
 fn new_builder<'a, 'b>(cx: &'a mut Ctx<'b>, tl: &'a mut Timeline, tk: &'a mut TimeKeys, reference: Pitch, part_name: String) -> VoiceBuilder<'a, 'b> {
@@ -1450,6 +1463,14 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
             vb.cx.warn(span, "notes in `#global[ … ]` are ignored").code(W0006).help("move through time with spacers like `s1*8`");
         }
     }
+    // The system-wide chord line: symbols on spacers, by time.
+    let mut chords = vec![];
+    if !doc.system_chords.is_empty() {
+        let mut tk = global_tk.clone();
+        let mut vb = new_builder(&mut cx, &mut tl, &mut tk, Pitch::new(6, 0, 4), "chords".into());
+        vb.run(&doc.system_chords);
+        chords = vb.voice.events.iter().filter_map(|e| e.chord_symbol.clone().map(|c| (e.time, c))).collect();
+    }
     if let Some(t) = &opts.transpose {
         concert = t == "concert";
     }
@@ -1528,6 +1549,10 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                         vb.voice.dyn_place = place;
                         Some((at, span))
                     }
+                    Lane::Chords { at, place, span } => {
+                        vb.voice.chords = Some(place.unwrap_or(style.chords.place != "below"));
+                        Some((at, span))
+                    }
                 };
                 if let Some((at, span)) = start.filter(|(at, _)| *at > Frac::ZERO) {
                     vb.push_event(Event::new(Frac::ZERO, at, 0, 0, EvKind::Skip, span));
@@ -1560,7 +1585,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 bars.extend(vb.bars.drain(..));
                 let staff_index = staves.len();
                 cue_reqs.extend(vb.cues.drain(..).map(|c| (staff_index, c)));
-                if matches!(lane, Lane::Dynamics { .. }) {
+                if matches!(lane, Lane::Dynamics { .. } | Lane::Chords { .. }) {
                     dyn_lines.push(vb.voice);
                 } else {
                     voices.push(vb.voice);
@@ -1901,7 +1926,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         }
     }
 
-    let mut score = Score { header: doc.header.clone(), parts, staves, measures, marks, concert, auto_marks };
+    let mut score = Score { header: doc.header.clone(), parts, staves, measures, marks, concert, auto_marks, chords };
     if style.condense.enabled {
         crate::condense::condense(&mut score, style);
     }
@@ -2155,6 +2180,22 @@ mod tests {
         let (doc, mut diags, sources) = crate::parser::parse(src);
         let s = build(&sources, &doc, &Options::default(), &Style::default(), &mut diags);
         (s, diags)
+    }
+
+    #[test]
+    fn chords_lines() {
+        let (s, d) = build_src(r#"#chords[ "C" s2 "G7" s2 | "C" s1 ]
+#part(violin)[ c1 | #chords(place: below)[ s2 "F" s2 ] d1 ]"#);
+        assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
+        assert_eq!(s.chords, vec![(Frac::ZERO, "C".to_string()), (Frac::new(1, 2), "G7".to_string()), (Frac::int(1), "C".to_string())]);
+        let st = &s.staves[0];
+        // The staff's line is a voice of its own, after the music.
+        assert_eq!(st.voices.len(), 2);
+        assert_eq!(st.voices[0].chords, None);
+        let line = &st.voices[1];
+        assert_eq!(line.chords, Some(false));
+        let ev = line.events.iter().find(|e| e.chord_symbol.is_some()).unwrap();
+        assert_eq!((ev.time, ev.chord_symbol.as_deref()), (Frac::new(3, 2), Some("F")));
     }
 
     #[test]
