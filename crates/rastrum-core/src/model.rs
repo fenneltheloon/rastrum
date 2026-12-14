@@ -1881,6 +1881,16 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         let part = &parts[staff.part];
         for v in &mut staff.voices {
             split_at_barlines(v, &staff.bars);
+            // A rest that fills its bar is a whole-bar rest, centred in the bar:
+            // `r1` in 4/4 or `r2.` in 3/4 reads as `R`.
+            for e in v.events.iter_mut() {
+                if e.kind == EvKind::Rest && e.tuplet.is_none() && e.graces.is_empty() {
+                    let b = &staff.bars[bar_index(&staff.bars, e.time)];
+                    if e.time == b.start && e.dur == b.len {
+                        e.kind = EvKind::MeasureRest;
+                    }
+                }
+            }
         }
         // Written keys per bar, and the interval that takes concert pitch to
         // written pitch there (the instrument's transposition plus any
