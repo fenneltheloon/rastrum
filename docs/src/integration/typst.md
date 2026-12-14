@@ -162,7 +162,7 @@ Arguments: `source`, `width` (staff spaces), `line-width` (length), `style`,
 
 Each text item has a role, and the [element](../reference/elements.md) that
 set and show rules name styles one or more roles: `lyric` (`lyrics`), `chord`
-(`chord-symbol`), `name` (`instrument-name`), `tempo`, `metronome`,
+(`chords`), `name` (`instrument-name`), `tempo`, `metronome`,
 `expression` (`markup`, staff text), `system-text`, `measure-number`
 (`bar-numbers`), `rehearsal` (`mark`), `ottava`, `volta`, `label` (`player-label`),
 `cue-label`, `tacet`, `instrument-change` (the warning before a doubling), `instrument-label`, `tab` (tablature fret numbers, set in `text.tab-font`)

@@ -137,6 +137,6 @@ says otherwise.
 An element has the name of the command that writes it: rehearsal marks are
 written `#mark`, so their rules are `#set mark(…)` and `#show mark: …`. A
 command's other name works in a rule too (`rehearsal`, `ending`,
-`tablature`).
+`tablature`). Chord symbols are `chords`, after `#chords[ … ]`.
 
 {{#rastrum elements}}
