@@ -123,10 +123,11 @@ fn pitch_letter(trans: Interval) -> Option<String> {
 /// The label of a cue, from the settings: the part's name, with or without
 /// its pitch, and `8va`/`8vb` when the cue is drawn `octaves` away from
 /// where it sounds.
-fn cue_label(set: &CueStyle, part: &Part, trans: Interval, octaves: i32) -> Option<String> {
+fn cue_label(set: &CueStyle, part: &Part, at: Frac, trans: Interval, octaves: i32) -> Option<String> {
+    let (full, short) = part.names_at(at);
     let name = match set.label.as_str() {
-        "short" => if part.short.is_empty() { part.name.clone() } else { part.short.clone() },
-        "full" => part.name.clone(),
+        "short" => if short.is_empty() { full.to_string() } else { short.to_string() },
+        "full" => full.to_string(),
         "none" | "" => return None,
         other => return Some(other.to_string()),
     };
@@ -156,7 +157,6 @@ fn cue_label(set: &CueStyle, part: &Part, trans: Interval, octaves: i32) -> Opti
 pub(crate) fn insert(
     staves: &mut [Staff],
     parts: &[Part],
-    transpositions: &[Interval],
     mut reqs: Vec<(usize, CueReq)>,
     full: &Score,
     concert: bool,
@@ -172,7 +172,6 @@ pub(crate) fn insert(
             j += 1;
         }
         let host_part = staves[si].part;
-        let host_trans = transpositions[host_part];
         let host_clefs = staves[si].clefs.clone();
         let mut voice = Voice { cue: true, ..Voice::default() };
         let mut cursor = Frac::ZERO;
@@ -201,7 +200,8 @@ pub(crate) fn insert(
             };
             let set = settings(style, &req.spec.overrides);
             let octave = req.spec.overrides.iter().find(|(k, _)| k == "octave").and_then(|(_, v)| v.as_i64()).unwrap_or(0) as i32;
-            let src_trans = used_transposition(src_part.instrument, concert);
+            let src_trans = used_transposition(src_part.instrument_at(req.start), concert);
+            let host_trans = used_transposition(parts[host_part].instrument_at(req.start), concert);
 
             // The cued notes that lie wholly inside the cue's span.
             let mut map = vec![usize::MAX; src_voice.events.len()];
@@ -350,7 +350,7 @@ pub(crate) fn insert(
             if matches!(mode, "auto" | "written") {
                 octaves += src_trans.octaves().unwrap_or(0);
             }
-            if let Some(l) = cue_label(&set, src_part, src_trans, octaves) {
+            if let Some(l) = cue_label(&set, src_part, req.start, src_trans, octaves) {
                 picked[0].cue_label = Some((l, up || set.label_placement == "above"));
             }
             // A label on the part's own next entry, such as "Play".

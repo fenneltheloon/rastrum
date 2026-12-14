@@ -931,7 +931,17 @@ impl<'a> Engraver<'a> {
         let m = &s.measures[u.first];
         if u.multirest.is_some() {
             u.cols = vec![(m.start, 1.0, 0.0)];
-            u.width = self.st.rests.multi_rest_width;
+            // An instrument-change warning over a multi-bar rest widens it to fit.
+            let fit = s
+                .staves
+                .iter()
+                .flat_map(|st| st.voices.iter())
+                .flat_map(|v| v.events.iter())
+                .filter(|e| e.measure >= u.first && e.measure <= u.last)
+                .flat_map(|e| e.texts.iter().filter(|m| m.fit_bar))
+                .map(|m| text_width(&shown_text(m), self.markup_size(m, self.st.text.expression_size), markup_style(m).starts_with("bold")) + 3.0)
+                .fold(0.0, f64::max);
+            u.width = self.st.rests.multi_rest_width.max(fit);
             return;
         }
         let lyric_size = self.st.text.lyric_size;
@@ -974,7 +984,12 @@ impl<'a> Engraver<'a> {
                         ly = ly.max(half);
                         lyric_lines.entry((si, verse)).or_default().push((e.time, half));
                     }
-                    let cw = e.chord_symbol.as_ref().map_or(0.0, |cs| text_width(&chord_text(cs), chord_size, false));
+                    let mut cw = e.chord_symbol.as_ref().map_or(0.0, |cs| text_width(&chord_text(cs), chord_size, false));
+                    // Texts that must fit in their bar reserve room like chord symbols.
+                    for m in e.texts.iter().filter(|m| m.fit_bar) {
+                        let size = self.markup_size(m, self.st.text.expression_size);
+                        cw = cw.max(text_width(&shown_text(m), size, markup_style(m).starts_with("bold")) + 1.0);
+                    }
                     let mut left = sh.left;
                     if st.clefs.iter().any(|(t, _)| *t == e.time && !t.is_zero() && *t != m.start) {
                         left += 3.0;
@@ -1176,25 +1191,31 @@ impl<'a> Engraver<'a> {
     }
 
     // ── line breaking ───────────────────────────────────────────────────
-    fn name_of(&self, p: &crate::model::Part, first: bool) -> Option<String> {
+    fn name_of(&self, p: &crate::model::Part, first: bool, t: Frac) -> Option<String> {
         let show = self.st.names.show.as_str();
         if show == "none" || (self.s.parts.len() == 1 && (!self.st.names.single_part || !first)) {
             return None;
         }
+        // After an instrument change, the new instrument's names.
+        let (full, short) = p.names_at(t);
         let n = match show {
-            "full" => &p.name,
-            "short" => &p.short,
-            _ => if first { &p.name } else { &p.short },
+            "full" => full,
+            "short" => short,
+            _ => if first { full } else { short },
         };
-        if n.is_empty() { None } else { Some(n.clone()) }
+        if n.is_empty() { None } else { Some(n.to_string()) }
     }
 
     fn names_width(&self, first: bool) -> f64 {
         let mut w: f64 = 0.0;
         for p in &self.s.parts {
-            if let Some(name) = self.name_of(p, first) {
-                for line in name.split('\n') {
-                    w = w.max(text_width(line, self.st.text.name_size, false));
+            // Any system may start after an instrument change.
+            let times = std::iter::once(Frac::ZERO).chain(if first { vec![] } else { p.changes.iter().map(|c| c.time).collect() });
+            for t in times {
+                if let Some(name) = self.name_of(p, first, t) {
+                    for line in name.split('\n') {
+                        w = w.max(text_width(line, self.st.text.name_size, false));
+                    }
                 }
             }
         }
@@ -1599,7 +1620,7 @@ impl<'a> Engraver<'a> {
         self.draw_barlines(&mut sys, plan, &mids, &vis, x0);
         self.draw_brackets(&mut sys, &mids, &vis, x0);
         for p in &s.parts {
-            let Some(name) = self.name_of(p, sys_index == 0) else { continue };
+            let Some(name) = self.name_of(p, sys_index == 0, s.measures[first_unit.first].start) else { continue };
             let shown: Vec<usize> = p.staves.clone().filter(|&i| vis[i]).collect();
             if shown.is_empty() {
                 continue;
@@ -2964,18 +2985,40 @@ impl<'a> Engraver<'a> {
             }
             above_y = chord_y - ts.chord_size;
         }
-        let mut below_base = c.max_y.max(half) + 2.2;
         if !chords_below.is_empty() {
             let chord_y = (c.max_y + 0.6).max(half + distance - 0.6) + ts.chord_size * 0.7;
             for (x, cs) in &chords_below {
                 c.text(*x, chord_y, chord_text(cs), ts.chord_size, "start", "normal", "chord");
             }
-            below_base = chord_y + 2.2;
         }
-        // Staff text in rows: a text that would run into an earlier one on
-        // its row moves out a row.
-        let mut above = TextRows::new(above_y, -1.0);
-        let mut below = TextRows::new(below_base, 1.0);
+        // Staff text clears only the music drawn under it (notes, beams,
+        // chord symbols), not the highest point of the whole system, so a
+        // text sits close to the staff where the music is low. A text that
+        // would run into an earlier one moves out past it.
+        let _ = above_y;
+        const TEXT_GAP: f64 = 0.3;
+        let music = c.boxes.len();
+        let above_at = |c: &Canvas, x0: f64, x1: f64| {
+            c.boxes[..music].iter().filter(|b| b[2] >= x0 - TEXT_GAP && b[0] <= x1 + TEXT_GAP).map(|b| b[1]).fold(f64::INFINITY, f64::min).min(-half) - 0.8
+        };
+        let below_at = |c: &Canvas, x0: f64, x1: f64, size: f64| {
+            c.boxes[..music].iter().filter(|b| b[2] >= x0 - TEXT_GAP && b[0] <= x1 + TEXT_GAP).map(|b| b[3]).fold(f64::NEG_INFINITY, f64::max).max(half) + 0.8 + size * 0.75
+        };
+        // Placed texts: x0, x1, top, bottom.
+        let mut placed: Vec<[f64; 4]> = vec![];
+        let mut clear = |x0: f64, x1: f64, size: f64, mut y: f64, up: bool| -> f64 {
+            loop {
+                let (t, b) = (y - size * 0.75, y + size * 0.25);
+                let hit = placed.iter().find(|p| x0 < p[1] + 2.0 * TEXT_GAP && x1 > p[0] - 2.0 * TEXT_GAP && t < p[3] && b > p[2]);
+                match hit {
+                    Some(p) if up => y = p[2] - size * 0.25 - 0.15,
+                    Some(p) => y = p[3] + size * 0.75 + 0.15,
+                    None => break,
+                }
+            }
+            placed.push([x0, x1, y - size * 0.75, y + size * 0.25]);
+            y
+        };
         let music_voices: Vec<usize> = (0..st.voices.len()).filter(|&vi| !st.voices[vi].cue).collect();
         let mut items: Vec<(f64, usize, usize)> = vec![];
         for (vi, v) in st.voices.iter().enumerate() {
@@ -2988,14 +3031,12 @@ impl<'a> Engraver<'a> {
         items.sort_by(|a, b| a.0.total_cmp(&b.0));
         for (x, vi, ei) in items {
             let e = &st.voices[vi].events[ei];
-            // Labels and texts of one note stack outwards in order.
-            let mut row_a = 0;
-            let mut row_b = 0;
+            // Labels and texts of one note stack outwards in order: each
+            // clears the ones before it, which are on the canvas.
             for l in &e.labels {
                 let w = text_width(l, ts.label_size, false);
-                let (r, y) = above.place(x, x + w, ts.label_size, row_a);
+                let y = clear(x, x + w, ts.label_size, above_at(c, x, x + w), true);
                 c.text(x, y, l.clone(), ts.label_size, "start", "normal", "label");
-                row_a = r + 1;
             }
             // The lower voice of a staff with several voices puts its text below.
             let lower_voice = music_voices.len() > 1 && music_voices.iter().position(|&v| v == vi).is_some_and(|k| k > 0);
@@ -3010,15 +3051,8 @@ impl<'a> Engraver<'a> {
                     Placement::Below => true,
                     Placement::Auto => lower_voice,
                 };
-                if goes_below {
-                    let (r, y) = below.place(x0, x1, size, row_b);
-                    c.markup(x, y, &m.text, m.markup, size, anchor, style, "expression", &m.args);
-                    row_b = r + 1;
-                } else {
-                    let (r, y) = above.place(x0, x1, size, row_a);
-                    c.markup(x, y, &m.text, m.markup, size, anchor, style, "expression", &m.args);
-                    row_a = r + 1;
-                }
+                let y = if goes_below { clear(x0, x1, size, below_at(c, x0, x1, size), false) } else { clear(x0, x1, size, above_at(c, x0, x1), true) };
+                c.markup(x, y, &m.text, m.markup, size, anchor, style, "expression", &m.args);
             }
         }
 
@@ -3712,6 +3746,14 @@ mod tests {
 #part(cello)[ c,1 ]"#;
         let opts = Options { part: Some("cello".into()), ..Options::default() };
         assert!(texts(src, &opts).iter().any(|t| t.text == "Fine"));
+    }
+
+    #[test]
+    fn text_clears_only_the_music_under_it() {
+        // High notes in the first bar don't lift the text over the last bar.
+        let t = texts(r#"#part(violin)[ a''4 b c d | g,,1^"dolce" ]"#, &Options::default());
+        let dolce = t.iter().find(|t| t.text == "dolce").unwrap();
+        assert!(dolce.y > -4.0, "{}", dolce.y);
     }
 
     #[test]

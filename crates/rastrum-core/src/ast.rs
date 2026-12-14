@@ -102,8 +102,11 @@ pub struct PartDef {
     /// settings refer to the part by it.
     pub handle: String,
     pub handle_span: Span,
-    /// The instrument id: the handle without its trailing number.
+    /// The starting instrument's id: `instrument:` if given, else the label
+    /// without its trailing number.
     pub instrument: String,
+    /// Where `instrument:` was given; `None` when it comes from the label.
+    pub instrument_span: Option<Span>,
     pub name: Option<String>,
     pub short_name: Option<String>,
     pub staves: Vec<StaffDef>,
@@ -288,6 +291,9 @@ pub struct Markup {
     /// Other named arguments for Typst's `text()`, as Typst source
     /// (`fill: red, tracking: 0.5pt`).
     pub args: String,
+    /// The engraver widens the bar so the text fits inside it, clear of the
+    /// next bar's texts (instrument-change warnings).
+    pub fit_bar: bool,
 }
 
 #[derive(Clone, Debug, Hash)]
@@ -349,6 +355,9 @@ pub enum Command {
     Capo(u8),
     /// `#position(fret: 5)`: prefer frets around this one; `None` = automatic.
     Position(Option<u8>),
+    /// `#set instrument(piccolo, name: "…", short: "…")`: the player changes
+    /// instrument from here on.
+    SetInstrument { id: String, name: Option<String>, short: Option<String> },
 }
 
 #[derive(Clone, Debug, Hash)]

@@ -493,6 +493,41 @@ pub struct Part {
     /// A player who is tacet in this movement, shown on its first system only
     /// (`movements.first-system: all`).
     pub tacet: bool,
+    /// `#set instrument(…)` changes, in time order: the player picks up
+    /// another instrument from each one's time.
+    pub changes: Vec<InstrumentChange>,
+}
+
+/// The player changes instrument: `#set instrument(piccolo)`.
+#[derive(Clone, Debug, Hash)]
+pub struct InstrumentChange {
+    /// When the new instrument takes over: the start of the bar if only
+    /// rests come before it in that bar, else where it was written.
+    pub time: Frac,
+    pub instrument: &'static Instrument,
+    pub name: String,
+    pub short: String,
+    /// The name in the warning and above the first note: `name:` if given,
+    /// else the instrument's own name.
+    pub label: String,
+    pub label_short: String,
+    /// Where `#set instrument(…)` was written.
+    pub written: Frac,
+    pub span: Span,
+}
+
+impl Part {
+    /// The instrument played at time `t`.
+    pub fn instrument_at(&self, t: Frac) -> &'static Instrument {
+        self.changes.iter().rev().find(|c| c.time <= t).map_or(self.instrument, |c| c.instrument)
+    }
+    /// The full and short names at time `t`.
+    pub fn names_at(&self, t: Frac) -> (&str, &str) {
+        match self.changes.iter().rev().find(|c| c.time <= t) {
+            Some(c) => (&c.name, &c.short),
+            None => (&self.name, &self.short),
+        }
+    }
 }
 
 /// A stretch of music between barlines shared by every staff: the unit of
@@ -847,6 +882,8 @@ struct VoiceBuilder<'a, 'b> {
     /// `#tab(show: …, rhythms: …)`.
     tab_show: Option<String>,
     tab_rhythms: Option<String>,
+    /// `#set instrument(…)`: time, instrument id, names and where written.
+    inst_changes: Vec<(Frac, String, Option<String>, Option<String>, Span)>,
 }
 
 impl<'a, 'b> VoiceBuilder<'a, 'b> {
@@ -1293,6 +1330,10 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     self.cx.warn(span, "`#capo` applies to fretted instruments").code(W0006).label(format!("{p} is not one"));
                 }
             },
+            Command::SetInstrument { id, name, short } => {
+                self.inst_changes.retain(|c| c.0 != self.time);
+                self.inst_changes.push((self.time, id, name, short, span));
+            }
             Command::Position(p) => {
                 if let Some(f) = self.frets.as_mut() {
                     f.positions.retain(|(t, _)| *t != self.time);
@@ -1351,6 +1392,118 @@ fn new_builder<'a, 'b>(cx: &'a mut Ctx<'b>, tl: &'a mut Timeline, tk: &'a mut Ti
         instrument: String::new(),
         tab_show: None,
         tab_rhythms: None,
+        inst_changes: vec![],
+    }
+}
+
+/// Check a part's `#set instrument(…)` changes and give each its names. A
+/// change must keep the number of staves and the kind of staff.
+fn instrument_changes(cx: &mut Ctx, start: &'static Instrument, name: &str, short: &str, mut raw: Vec<(Frac, String, Option<String>, Option<String>, Span)>) -> Vec<InstrumentChange> {
+    raw.sort_by(|a, b| a.0.cmp(&b.0));
+    raw.dedup_by(|a, b| a.0 == b.0);
+    let mut out = vec![];
+    let mut cur = start;
+    for (time, id, n, sh, span) in raw {
+        let Some(new) = instruments::lookup(&id) else { continue };
+        let fretted = |i: &Instrument| crate::fretted::is_fretted(i.id);
+        let why = if new.clefs.len() != cur.clefs.len() {
+            {
+            let n = |k: usize| if k == 1 { "one staff".to_string() } else { format!("{k} staves") };
+            Some(format!("{} has {} and {} has {}", cur.name, n(cur.clefs.len()), new.name, n(new.clefs.len())))
+        }
+        } else if new.percussion != cur.percussion || new.staff_lines != cur.staff_lines {
+            Some(format!("{} and {} use different kinds of staff", cur.name, new.name))
+        } else if fretted(new) || fretted(cur) {
+            Some("changes to and from fretted instruments are not supported yet".to_string())
+        } else {
+            None
+        };
+        if let Some(why) = why {
+            cx.error(span, format!("cannot change from {} to {} within one part", cur.name, new.name)).code(E0114).note(why).help(format!("write the {} music as a part of its own for now", new.name));
+            continue;
+        }
+        let label = n.clone().unwrap_or_else(|| new.name.to_string());
+        let label_short = sh.clone().unwrap_or_else(|| if new.short.is_empty() { label.clone() } else { new.short.to_string() });
+        let (full, abbr) = if std::ptr::eq(new, start) && n.is_none() && sh.is_none() {
+            // Back to the first instrument: the part's own names.
+            (name.to_string(), short.to_string())
+        } else {
+            let full = n.unwrap_or_else(|| new.name.to_string());
+            let abbr = sh.unwrap_or_else(|| if new.short.is_empty() { full.clone() } else { new.short.to_string() });
+            (full, abbr)
+        };
+        cur = new;
+        out.push(InstrumentChange { time, instrument: new, name: full, short: abbr, label, label_short, written: time, span });
+    }
+    out
+}
+
+/// Settle where a part's instrument changes take effect, give the staves the
+/// new instruments' clefs, and add the warnings: "To Piccolo" in the rest
+/// before a change and the new instrument's name at its first note.
+fn place_instrument_changes(part: &mut Part, staves: &mut [Staff], style: &Style) {
+    let range = part.staves.clone();
+    let first = range.start;
+    let mut prev_time = Frac::ZERO;
+    for k in 0..part.changes.len() {
+        let t = part.changes[k].time;
+        let bars = &staves[first].bars;
+        let bar_start = bars[bar_index(bars, t)].start.max(prev_time);
+        let played = staves[range.clone()].iter().flat_map(|st| st.voices.iter().filter(|v| !v.cue)).flat_map(|v| &v.events).any(|e| e.kind == EvKind::Note && e.time < t && e.end() > bar_start);
+        if !played {
+            part.changes[k].time = bar_start;
+        }
+        prev_time = part.changes[k].time;
+    }
+    let mut prev_inst = part.instrument;
+    for c in part.changes.clone() {
+        for st in &mut staves[range.clone()] {
+            let si = st.index_in_part;
+            let new = c.instrument.clefs[si.min(c.instrument.clefs.len() - 1)];
+            let old = prev_inst.clefs[si.min(prev_inst.clefs.len() - 1)];
+            let now = st.clefs.iter().filter(|(ct, _)| *ct <= c.time).last().map(|x| x.1);
+            if new != old && now != Some(new) && !st.clefs.iter().any(|(ct, _)| *ct == c.time) {
+                st.clefs.push((c.time, new));
+                st.clefs.sort_by(|a, b| a.0.cmp(&b.0));
+            }
+        }
+        prev_inst = c.instrument;
+    }
+    let st = &style.instruments;
+    let bars = staves[first].bars.clone();
+    let Some(voice) = staves[first].voices.iter_mut().find(|v| !v.cue) else { return };
+    let mut from = Frac::ZERO;
+    for c in &part.changes {
+        if st.change_warning {
+            let last_note_end = voice.events.iter().filter(|e| e.kind == EvKind::Note && e.time < c.written && e.time >= from).map(|e| e.end()).max().unwrap_or(from);
+            let text = st.change_text.replace("{name}", &c.label).replace("{short}", &c.label_short);
+            // Any rest between the last note and the change will do: a
+            // whole-bar rest if there is one, as it has the most room, else
+            // the first rest. The engraver widens its bar to fit the text.
+            let is_rest = |e: &&mut Event| matches!(e.kind, EvKind::Rest | EvKind::MeasureRest) && e.time >= last_note_end && e.time < c.written;
+            let fills_bar = |e: &Event| {
+                let b = &bars[bar_index(&bars, e.time)];
+                e.kind == EvKind::MeasureRest || (e.kind == EvKind::Rest && e.time == b.start && e.dur >= b.len)
+            };
+            let whole = voice.events.iter().position(|e| fills_bar(e) && e.time >= last_note_end && e.time < c.written);
+            let target = match whole {
+                Some(i) => voice.events.get_mut(i),
+                None => voice.events.iter_mut().find(is_rest),
+            };
+            if let Some(e) = target {
+                if !text.is_empty() {
+                    e.texts.push(ast::Markup { text, system: Some(false), placement: ast::Placement::Above, fit_bar: true, ..Default::default() });
+                }
+            }
+        }
+        if st.change_label {
+            if let Some(e) = voice.events.iter_mut().find(|e| e.kind == EvKind::Note && e.time >= c.time) {
+                if !c.label.is_empty() {
+                    e.texts.insert(0, ast::Markup { text: c.label.clone(), system: Some(false), placement: ast::Placement::Above, ..Default::default() });
+                }
+            }
+        }
+        from = c.time;
     }
 }
 
@@ -1421,7 +1574,7 @@ pub(crate) fn used_transposition(inst: &Instrument, concert: bool) -> Interval {
 }
 
 fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &Style, diags: &mut Vec<Diagnostic>, with_cues: bool) -> Score {
-    let part_score = opts.part.is_some();
+    let part_score = opts.is_part_score();
     let mut cx = Ctx { sources, diags, part_score, handles: doc.parts.iter().map(|p| p.handle.clone()).collect() };
     let mut tl = Timeline::default();
     let mut global_tk = TimeKeys { times: vec![(Frac::ZERO, TimeSig::new(4, 4))], keys: vec![(Frac::ZERO, Key::default())], align: None };
@@ -1478,7 +1631,6 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
     let fallback = instruments::lookup("voice").unwrap();
     let mut parts = Vec::new();
     let mut staves: Vec<Staff> = Vec::new();
-    let mut transpositions: Vec<Interval> = Vec::new();
     let mut part_tks: Vec<TimeKeys> = Vec::new();
     let mut staff_bars: Vec<(usize, Vec<(Frac, BarType, Span)>)> = Vec::new();
     let mut cue_reqs: Vec<(usize, CueReq)> = Vec::new();
@@ -1498,7 +1650,10 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
     for (pi, pdef) in doc.parts.iter().enumerate() {
         if let Some(sel) = &opts.parts {
             let inst_id = instruments::lookup(&pdef.instrument).map(|i| i.id).unwrap_or("");
+            // A part score names its players by label only.
             let matched = sel.iter().any(|s| {
+                s == &pdef.handle
+            }) || opts.part.is_none() && sel.iter().any(|s| {
                 s == &pi.to_string() || s == &pdef.handle || s.eq_ignore_ascii_case(&pdef.instrument) || s == inst_id || pdef.name.as_deref() == Some(s.as_str())
             });
             if !matched {
@@ -1507,6 +1662,16 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         }
         let inst = instruments::lookup(&pdef.instrument).unwrap_or(fallback);
         let known = instruments::lookup(&pdef.instrument).is_some();
+        if !known {
+            let h = &pdef.handle;
+            let inst_id = pdef.instrument.clone();
+            let mut w = cx.warn(pdef.handle_span, format!("unknown instrument `{inst_id}`")).code(W0001).label("using a treble-clef staff");
+            if let Some(c) = instruments::suggest(&inst_id) {
+                let fixed = format!("{c}{}", &h[inst_id.len().min(h.len())..]);
+                w = w.suggest(pdef.handle_span, fixed, format!("did you mean the {c}?"));
+            }
+            w.help(format!("if `{h}` names the player, give the instrument: `#part({h}, instrument: clarinet)`")).note("a part without `instrument:` takes its instrument from its label: `violin1` is a violin; run `rastrum instruments` for the list");
+        }
         let name = pdef.name.clone().unwrap_or_else(|| if known { inst.name.to_string() } else { title_case(&pdef.instrument) });
         let short = pdef.short_name.clone().unwrap_or_else(|| if known { inst.short.to_string() } else { name.clone() });
         let part_index = parts.len();
@@ -1517,7 +1682,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
             tk.align = Some((mode, reference.times.clone()));
         }
 
-        let transposition = used_transposition(inst, concert);
+        let mut raw_changes = vec![];
         let mut frets = crate::fretted::is_fretted(inst.id).then(|| Frets { standard: crate::fretted::standard_tuning(inst.id), ..Default::default() });
         let mut tab_show: Option<String> = None;
         let mut tab_rhythms: Option<String> = None;
@@ -1563,6 +1728,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 vb.frets = frets.take();
                 vb.instrument = inst.id.to_string();
                 vb.run(items);
+                raw_changes.extend(vb.inst_changes.drain(..));
                 frets = vb.frets.take();
                 tab_show = vb.tab_show.take().or(tab_show);
                 tab_rhythms = vb.tab_rhythms.take().or(tab_rhythms);
@@ -1672,8 +1838,8 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         } else {
             (name, short)
         };
-        parts.push(Part { handle: pdef.handle.clone(), name, short, instrument: inst, family: inst.family, grouping: inst.grouping, staves: first_staff..staves.len(), tacet: opts.tacet_staves.contains(&pdef.handle), frets: frets.clone() });
-        transpositions.push(transposition);
+        let changes = instrument_changes(&mut cx, inst, &name, &short, raw_changes);
+        parts.push(Part { handle: pdef.handle.clone(), name, short, instrument: inst, family: inst.family, grouping: inst.grouping, staves: first_staff..staves.len(), tacet: opts.tacet_staves.contains(&pdef.handle), frets: frets.clone(), changes });
         part_tks.push(tk);
     }
 
@@ -1693,6 +1859,13 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
     };
     for st in &mut staves {
         st.bars = part_bars[st.part].clone();
+    }
+    // Instrument changes: from the bar line when only rests come before them
+    // in their bar; the new instrument's clefs; the warnings in the music.
+    for pi in 0..parts.len() {
+        if !parts[pi].changes.is_empty() {
+            place_instrument_changes(&mut parts[pi], &mut staves, style);
+        }
     }
 
     // Barlines and bar checks, per staff (shared with the staff's part).
@@ -1783,11 +1956,12 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         let mut full_opts = opts.clone();
         full_opts.parts = None;
         full_opts.part = None;
+        full_opts.template = None;
         let mut full_style = style.clone();
         full_style.condense.enabled = false;
         let mut scratch = vec![];
         let full = build_inner(sources, doc, &full_opts, &full_style, &mut scratch, false);
-        crate::cues::insert(&mut staves, &parts, &transpositions, cue_reqs, &full, concert, style, &mut |sp, m| {
+        crate::cues::insert(&mut staves, &parts, cue_reqs, &full, concert, style, &mut |sp, m| {
             cx.warn(sp, m).code(W0010);
         });
     }
@@ -1795,9 +1969,18 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
     // ── per staff post-processing ──
     for staff in staves.iter_mut() {
         let part = &parts[staff.part];
-        let trans = transpositions[staff.part];
         for v in &mut staff.voices {
             split_at_barlines(v, &staff.bars);
+            // A rest that fills its bar is a whole-bar rest, centred in the bar:
+            // `r1` in 4/4 or `r2.` in 3/4 reads as `R`.
+            for e in v.events.iter_mut() {
+                if e.kind == EvKind::Rest && e.tuplet.is_none() && e.graces.is_empty() {
+                    let b = &staff.bars[bar_index(&staff.bars, e.time)];
+                    if e.time == b.start && e.dur == b.len {
+                        e.kind = EvKind::MeasureRest;
+                    }
+                }
+            }
         }
         // Written keys per bar, and the interval that takes concert pitch to
         // written pitch there (the instrument's transposition plus any
@@ -1814,12 +1997,13 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
             .bars
             .iter()
             .map(|b| {
-                let trans = trans.add(capo_iv(b.start));
+                let inst = part.instrument_at(b.start);
+                let trans = used_transposition(inst, concert).add(capo_iv(b.start));
                 let transposing = !trans.is_unison();
                 if staff.tab.is_some() {
                     written_iv.push(trans.neg());
                     Key::open()
-                } else if staff.percussion || !part.instrument.key_signature {
+                } else if staff.percussion || !inst.key_signature {
                     written_iv.push(trans.neg());
                     Key::open()
                 } else if b.key.mode == Mode::None || !transposing {
@@ -1865,7 +2049,10 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 }
                 let ott = e.ottava;
                 let cue = e.cue.is_some();
-                let iv = written_iv[e.bar];
+                // An instrument change partway through the bar: the notes after it
+                // are in the new transposition (the key signature follows at the bar line).
+                let inst = part.instrument_at(e.time);
+                let iv = if std::ptr::eq(inst, part.instrument_at(bars[e.bar].start)) { written_iv[e.bar] } else { used_transposition(inst, concert).add(capo_iv(e.time)).neg() };
                 if let Some(u) = e.trill_upper {
                     e.trill_upper = Some(to_written(u, iv));
                 }
@@ -1893,17 +2080,19 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
 
     // Range warnings (sounding pitch).
     for part in &parts {
-        let Some((lo, hi)) = part.instrument.range else { continue };
         for st in &staves[part.staves.clone()] {
             if st.percussion || st.tab.is_some() {
                 continue;
             }
             for v in st.voices.iter().filter(|v| !v.cue) {
                 for e in &v.events {
+                    let Some((lo, hi)) = part.instrument_at(e.time).range else { continue };
+                    let name = part.names_at(e.time).0;
+                    let name = if name.is_empty() { part.instrument_at(e.time).name } else { name };
                     for h in &e.heads {
                         let s = h.pitch.semitones();
                         if s < lo - 2 || s > hi + 2 {
-                            cx.warn(e.span, format!("{} is outside the usual range of {}", h.pitch.name(), part.name)).code(W0004);
+                            cx.warn(e.span, format!("{} is outside the usual range of {}", h.pitch.name(), name)).code(W0004);
                         }
                     }
                 }
@@ -1914,9 +2103,9 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
     let auto_marks = n_auto - opts.first_mark;
     // A capo change can change the written key without the concert key
     // changing: show the new key signature there.
-    for st in staves.iter_mut().filter(|st| parts[st.part].frets.is_some() && st.tab.is_none()) {
+    for st in staves.iter_mut().filter(|st| (parts[st.part].frets.is_some() || !parts[st.part].changes.is_empty()) && st.tab.is_none()) {
         for i in 1..st.bars.len() {
-            if st.keys[i] != st.keys[i - 1] && !st.bars[i].key_change {
+            if (st.keys[i].fifths(), st.keys[i].mode) != (st.keys[i - 1].fifths(), st.keys[i - 1].mode) && !st.bars[i].key_change {
                 st.bars[i].key_change = true;
                 let mi = measure_index(&measures, st.bars[i].start);
                 if measures[mi].start == st.bars[i].start {
@@ -2180,6 +2369,73 @@ mod tests {
         let (doc, mut diags, sources) = crate::parser::parse(src);
         let s = build(&sources, &doc, &Options::default(), &Style::default(), &mut diags);
         (s, diags)
+    }
+
+    fn texts(s: &Score, st: usize) -> Vec<(Frac, String)> {
+        s.staves[st].voices[0].events.iter().flat_map(|e| e.texts.iter().map(move |t| (e.time, t.text.clone()))).collect()
+    }
+
+    #[test]
+    fn instrument_option_and_changes() {
+        let (s, d) = build_src("#key(c, major)\n#part(reed1, name: \"Reed 1\", instrument: clarinet)[ c'1 | r2 #set instrument(clarinet-a) r2 | c1 | r1 | #set instrument(clarinet) c1 ]");
+        assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
+        let p = &s.parts[0];
+        assert_eq!((p.instrument.id, p.name.as_str()), ("clarinet", "Reed 1"));
+        // Only rests before it in its bar: the change takes effect at the bar line.
+        assert_eq!(p.changes[0].time, Frac::int(1));
+        assert_eq!(p.instrument_at(Frac::int(2)).id, "clarinet-a");
+        assert_eq!(p.names_at(Frac::int(2)).0, "Clarinet in A");
+        // Back to the first instrument: the part's own names.
+        assert_eq!(p.names_at(Frac::int(4)).0, "Reed 1");
+        // Written keys: D major on the B♭ clarinet, E♭ major on the A clarinet.
+        let st = &s.staves[0];
+        assert_eq!((st.keys[0].fifths(), st.keys[2].fifths(), st.keys[4].fifths()), (2, -3, 2));
+        assert!(st.bars[1].key_change && st.bars[4].key_change);
+        let ev = &st.voices[0].events;
+        assert_eq!(ev.iter().find(|e| e.time == Frac::int(2)).unwrap().heads[0].written.name(), "eb6");
+        // The warning in the rest before, the name at the first note.
+        let t = texts(&s, 0);
+        assert!(t.contains(&(Frac::int(1), "To Clarinet in A".into())), "{t:?}");
+        assert!(t.contains(&(Frac::int(2), "Clarinet in A".into())), "{t:?}");
+        assert!(t.contains(&(Frac::int(3), "To Clarinet in B♭".into())) || t.iter().any(|(t, x)| *t == Frac::int(3) && x.starts_with("To ")), "{t:?}");
+    }
+
+    #[test]
+    fn instrument_change_text_and_clef() {
+        let src = "#style[ instruments.change-text: \"Muta in {short}\"; instruments.change-label: false ]\n#part(flute2, instrument: flute)[ c''1 | r1 | #set instrument(alto-flute, short: \"A. Fl.\") c1 ]";
+        let (doc, mut diags, sources) = crate::parser::parse(src);
+        let style = crate::resolve_style(&doc, &sources, &Options::default(), &mut diags);
+        let s = build(&sources, &doc, &Options::default(), &style, &mut diags);
+        assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
+        assert_eq!(texts(&s, 0), vec![(Frac::int(1), "Muta in A. Fl.".to_string())]);
+        assert_eq!(s.parts[0].names_at(Frac::int(2)).1, "A. Fl.");
+        // Viola ↔ violin changes clef at the change.
+        let (s, d) = build_src("#part(violin)[ c'1 | r1 | #set instrument(viola) c,1 ]");
+        assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
+        assert_eq!(s.staves[0].clefs.last().map(|c| (c.0, c.1)), Some((Frac::int(2), ClefKind::Alto)));
+        // The warning prefers a whole-bar rest to the first rest, and fits its bar.
+        let (s, d) = build_src("#part(flute)[ c''2 r2 | r1 | #set instrument(piccolo) c1 ]");
+        assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
+        let e = s.staves[0].voices[0].events.iter().find(|e| !e.texts.is_empty()).unwrap();
+        assert_eq!((e.kind, e.time), (EvKind::MeasureRest, Frac::int(1)));
+        assert!(e.texts[0].fit_bar);
+    }
+
+    #[test]
+    fn instrument_changes_keep_the_staff_kind() {
+        for (to, msg) in [("piano", "staves"), ("snare-drum", "kinds of staff"), ("guitar", "fretted")] {
+            let (_, d) = build_src(&format!("#part(flute)[ c''1 | #set instrument({to}) c1 ]"));
+            assert!(d.iter().any(|d| d.is_error() && d.full_text().contains(msg)), "{to}: {d:?}");
+        }
+        let (_, d) = build_src("#part(flute)[ c''1 | #set instrument(picolo) c1 ]");
+        assert!(d.iter().any(|d| d.full_text().contains("did you mean `piccolo`")), "{d:?}");
+        let (_, d) = build_src("#part(flute)[ c''1 | #instrument(piccolo) c1 ]");
+        assert!(d.iter().any(|d| d.full_text().contains("#set instrument(piccolo)")), "{d:?}");
+        let (_, d) = build_src("#part(flute)[ c''1 | #set text(size: 2) c1 ]");
+        assert!(d.iter().any(|d| d.full_text().contains("#34")), "{d:?}");
+        // A label that is not an instrument asks for `instrument:`.
+        let (_, d) = build_src("#part(reed1)[ c1 ]");
+        assert!(d.iter().any(|d| d.full_text().contains("instrument: clarinet")), "{d:?}");
     }
 
     #[test]

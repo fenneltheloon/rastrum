@@ -77,6 +77,9 @@
 /// - parts: only engrave these parts, as a smaller full score (labels, indices or names).
 /// - part: engrave the part score of the part with this label (`"violin1"`):
 ///   the score's `#parts[ … ]` settings apply and its cues are drawn.
+/// - template: "parts" engraves the whole source with the part-score template,
+///   as for a file that holds or includes the parts several players share;
+///   "score" (the default) with the score template.
 /// - movements: in a work with movements, engrave only these, by handle
 ///   (`"adagio"`) or number from 1: `movements: ("adagio", 3)`.
 /// - loader / files: for scores that `include` other files.
@@ -90,6 +93,7 @@
   transpose: none,
   parts: none,
   part: none,
+  template: none,
   movements: none,
   loader: none,
   files: (:),
@@ -104,6 +108,7 @@
   if transpose != none { opts.insert("transpose", transpose) }
   if parts != none { opts.insert("parts", parts.map(str)) }
   if part != none { opts.insert("part", str(part)) }
+  if template != none { opts.insert("template", str(template)) }
   if movements != none { opts.insert("movements", movements.map(str)) }
   json(_plugin().render(bytes(src), bytes(json.encode(opts)), bytes(json.encode(files))))
 }
@@ -115,8 +120,8 @@
   json(_plugin().check(bytes(src), bytes(json.encode(files))))
 }
 
-/// Labels of the parts that get a part score: every part, or those named by
-/// the score's `parts(only: …)` blocks.
+/// Labels of the parts that get a part score, in score order: every part, or
+/// those named by the score's `#parts(@a, @b)[…]` blocks.
 #let part-labels(source, loader: none, files: (:)) = {
   let src = _to-string(source)
   let files = load-includes(src, loader: loader, files: files)
