@@ -10,8 +10,9 @@
   #lyrics[ I've been wait- ing so | long for the morn- ing light ]
 ]
 #part(electric-guitar)[
-  "Em" <e b' e>4 r8 <e b' e> r4 <e b' e> | "C" <c g' c>4 r8 <c g' c> r4 <c g' c> |
-  "G" <g d' g>4 r8 <g d' g> r4 <g d' g> | "D" <d a' d>2 <d a' d> |
+  #chords[ "Em" s1 | "C" s1 | "G" s1 | "D" s1 ]
+  <e b' e>4 r8 <e b' e> r4 <e b' e> | <c g' c>4 r8 <c g' c> r4 <c g' c> |
+  <g d' g>4 r8 <g d' g> r4 <g d' g> | <d a' d>2 <d a' d> |
 ]
 #part(bass-guitar)[
   e8 e e e e e e e | c c c c c c c c | g g g g g g g g | d' d d d d4 d |
