@@ -15,7 +15,8 @@ commands (blocks).
 #transpose(concert)                             concert-pitch score
 #set info(title: [Sonata], composer: "…")       header fields
 #set page(paper: "a5", margin: 15mm)            paper and margins
-#set tempo(weight: "regular")                   set rule: an element's settings
+#set text(size: 9pt)                            set rule: settings for every text
+#show tempo: set text(weight: "regular")        show-set rule: one element's text
 #show "pizz.": smallcaps                        show rule: how text is shown
 #set beams(thickness: 0.6)                      set rule: a style group's settings
 #let name = [ music ]                           variable

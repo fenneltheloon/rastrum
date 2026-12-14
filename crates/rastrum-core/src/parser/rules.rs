@@ -84,7 +84,7 @@ impl<'l> Parser<'l> {
         let target = self.ident();
         if target.is_empty() {
             self.skip_call_syntax();
-            self.error(start, "expected what to set after `#set`").code(E0115).help("e.g. `#set tempo(weight: \"regular\")` or `#set beams(thickness: 0.6)`");
+            self.error(start, "expected what to set after `#set`").code(E0115).help("e.g. `#set text(size: 9pt)` or `#set beams(thickness: 0.6)`");
             return RuleParts::default();
         }
         let name_span = self.g(name_at, self.pos);
@@ -148,6 +148,15 @@ impl<'l> Parser<'l> {
             t => {
                 let Some(el) = self.element_named(t, name_span) else { return parts };
                 let mut typst = vec![];
+                // `text()` arguments on another element: as in Typst, they
+                // need a show-set rule (`#show title: set text(…)`).
+                let mut text_args: Vec<String> = vec![];
+                let mut kept: Vec<String> = vec![];
+                for a in &named {
+                    if !(el.is_some_and(|e| e.is_text()) && t != "text" && r::TEXT_ARGS.contains(&a.name.as_deref().unwrap_or_default()) && el.and_then(|e| e.style_key(a.name.as_deref().unwrap_or_default())).is_none()) {
+                        kept.push(format!("{}: {}", a.name.as_deref().unwrap_or_default(), if a.quoted { format!("\"{}\"", a.text) } else { a.text.trim().to_string() }));
+                    }
+                }
                 for a in &named {
                     let k = a.name.clone().unwrap_or_default();
                     if let Some(key) = el.as_ref().and_then(|e| e.style_key(&k)).or_else(|| el.is_none().then(|| format!("{t}.{k}")).filter(|key| crate::style::Style::keys().contains(key))) {
@@ -159,7 +168,12 @@ impl<'l> Parser<'l> {
                         let value = self.arg_json(a);
                         parts.style.push(StyleEntry { key, value, span: Span { start: a.start + self.base, end: a.end + self.base } });
                     } else if el.is_some_and(|e| e.is_text()) && r::TEXT_ARGS.contains(&k.as_str()) {
-                        typst.push(format!("{k}: {}", r::typst_value(&k, a.text.trim(), a.quoted)));
+                        let v = format!("{k}: {}", r::typst_value(&k, a.text.trim(), a.quoted));
+                        if t == "text" {
+                            typst.push(v);
+                        } else {
+                            text_args.push(v);
+                        }
                     } else {
                         let mut known: Vec<String> = vec![];
                         if let Some(e) = el {
@@ -183,6 +197,17 @@ impl<'l> Parser<'l> {
                             let _ = e.note(format!("run `rastrum style {t}` for its settings"));
                         }
                     }
+                }
+                if !text_args.is_empty() {
+                    let mut fix = vec![];
+                    if !kept.is_empty() {
+                        fix.push(format!("#set {t}({})", kept.join(", ")));
+                    }
+                    fix.push(format!("#show {t}: set text({})", text_args.join(", ")));
+                    self.error_at(span, format!("`{t}` has no text settings: text is styled with a show-set rule"))
+                        .code(E0116)
+                        .suggest(span, fix.join(" "), "write it as in Typst, with `set text(…)` in a show rule")
+                        .note("only `#set text(…)` takes `text()` arguments directly; other elements take them as `#show element: set text(…)`");
                 }
                 if !typst.is_empty() {
                     parts.rule = Some(Rule { kind: RuleKind::Set, element: t.to_string(), selector: String::new(), body: typst.join(", "), span });
@@ -318,7 +343,7 @@ impl<'l> Parser<'l> {
             return None;
         }
         self.skip_inline_ws();
-        let body = self.typst_until(false);
+        let body = if self.rest().starts_with("set ") { self.set_body() } else { self.typst_until(false) };
         let span = self.sp(start);
         if in_music_leftover(&body) {
             let (t, rest) = body.split_once(' ').unwrap_or((&body, ""));
@@ -358,6 +383,42 @@ impl<'l> Parser<'l> {
                 None
             }
         }
+    }
+
+    /// A show-set body, `set text(…)`, which ends at its closing parenthesis
+    /// so that music may follow on the line.
+    fn set_body(&mut self) -> String {
+        let s = self.pos;
+        while let Some(c) = self.peek() {
+            if c == '(' || c == '\n' {
+                break;
+            }
+            self.bump();
+        }
+        if self.peek() == Some('(') {
+            let mut depth = 0i32;
+            while let Some(c) = self.peek() {
+                match c {
+                    '"' => {
+                        self.string();
+                        continue;
+                    }
+                    '(' | '[' | '{' => depth += 1,
+                    ')' | ']' | '}' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            self.bump();
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+                self.bump();
+            }
+        }
+        let out = self.src[s..self.pos].trim().to_string();
+        self.eat(';');
+        out
     }
 
     /// Typst source up to a `:` (for a selector) or to the end of the line or
@@ -469,9 +530,9 @@ mod tests {
 
     #[test]
     fn text_rules_and_style_settings() {
-        let (doc, d, _) = crate::parser::parse("#set rehearsal(enclosure: circle, weight: regular, fill: red)\n#set beams(thickness: 0.6)\n#show \"pizz.\": smallcaps\n#part(flute)[ c1 ]");
+        let (doc, d, _) = crate::parser::parse("#set rehearsal(enclosure: circle)\n#show rehearsal: set text(weight: \"regular\", fill: red)\n#set beams(thickness: 0.6)\n#show \"pizz.\": smallcaps\n#part(flute)[ c1 ]");
         assert!(d.is_empty(), "{d:?}");
-        assert_eq!(doc.rules[0].body, "weight: \"regular\", fill: red");
+        assert_eq!((doc.rules[0].kind, doc.rules[0].element.as_str(), doc.rules[0].body.as_str()), (RuleKind::Show, "rehearsal", "set text(weight: \"regular\", fill: red)"));
         assert_eq!((doc.rules[1].kind, doc.rules[1].selector.as_str(), doc.rules[1].body.as_str()), (RuleKind::Show, "\"pizz.\"", "smallcaps"));
         let keys: Vec<&str> = doc.style.iter().map(|e| e.key.as_str()).collect();
         assert_eq!(keys, vec!["marks.rehearsal-enclosure", "beams.thickness"]);
@@ -479,7 +540,7 @@ mod tests {
 
     #[test]
     fn rules_in_music_are_scoped() {
-        let (doc, d, _) = crate::parser::parse("#part(flute)[ c4^\"a\" #set markup(fill: red) d^\"b\" #voices[ #show markup: upper\n e^\"c\" ][ f ] g^\"d\" ]");
+        let (doc, d, _) = crate::parser::parse("#part(flute)[ c4^\"a\" #show markup: set text(fill: red) d^\"b\" #voices[ #show markup: upper\n e^\"c\" ][ f ] g^\"d\" ]");
         assert!(d.is_empty(), "{d:?}");
         assert_eq!(doc.scopes.len(), 2);
         assert_eq!(doc.scopes[1].parent, 1);
@@ -502,8 +563,8 @@ mod tests {
 
     #[test]
     fn rule_errors() {
-        let e = errors("#set tempp(weight: bold)\n#set beams(thicknes: 1)\n#show beams: upper\n#part(flute)[ #set rehearsal(enclosure: circle) c1 #show tempo: upper c1 ]\n#set info(titel: \"x\")");
-        for w in ["there is no element `tempp`", "did you mean `thickness`", "`beams` is not text", "`enclosure` is an engraving setting", "a show rule runs to the end of its line", "`info` has no field `titel`"] {
+        let e = errors("#set title(weight: \"regular\", fill: red)\n#set tempp(weight: bold)\n#set beams(thicknes: 1)\n#show beams: upper\n#part(flute)[ #set rehearsal(enclosure: circle) c1 #show tempo: upper c1 ]\n#set info(titel: \"x\")");
+        for w in ["#show title: set text(weight: \"regular\", fill: red)", "there is no element `tempp`", "did you mean `thickness`", "`beams` is not text", "`enclosure` is an engraving setting", "a show rule runs to the end of its line", "`info` has no field `titel`"] {
             assert!(e.iter().any(|m| m.contains(w)), "no error containing {w:?} in {e:?}");
         }
     }

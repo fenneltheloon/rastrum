@@ -415,13 +415,13 @@ pub fn tunings_reference() -> String {
 /// groups.
 pub fn elements_reference() -> String {
     use rastrum_core::rules::ELEMENTS;
-    let mut s = String::from("Text elements take Typst's `text()` arguments, and the settings listed.\n\n| Element | What it is | Settings | Default rule |\n|---|---|---|---|\n");
+    let mut s = String::from("`#set text(…)` takes Typst's `text()` arguments. Every other text element takes the settings listed; its text is styled with a show-set rule, `#show element: set text(…)`, as in Typst.\n\n| Element | What it is | Settings | Default rule |\n|---|---|---|---|\n");
     for e in ELEMENTS.iter().filter(|e| e.is_text()) {
         let mut settings: Vec<String> = e.settings.iter().map(|(a, k)| format!("`{a}` (`{k}`)")).collect();
         if let Some(g) = e.group {
             settings.push(format!("the [`{g}`](../reference/style.md) settings"));
         }
-        let defaults = if e.defaults.is_empty() { String::new() } else { format!("`#set {}({})`", e.name, e.defaults) };
+        let defaults = if e.defaults.is_empty() { String::new() } else { format!("`#show {}: set text({})`", e.name, e.defaults) };
         s.push_str(&format!("| `{}` | {} | {} | {} |\n", e.name, e.doc.replace('|', "\\|"), settings.join(", "), defaults));
     }
     let text_groups: Vec<&str> = ELEMENTS.iter().filter_map(|e| e.group).collect();

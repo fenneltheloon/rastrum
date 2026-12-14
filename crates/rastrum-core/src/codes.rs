@@ -359,19 +359,20 @@ regex in text, or a Typst element in text such as `strong`. Elements the
 engraver draws (beams, noteheads, dynamics) take set rules only.
 
 ```rastrum,fail
-#set tempp(weight: "regular")
+#show tempp: set text(weight: "regular")
 #part(flute)[ #tempo[Allegro] c''1 ]
 ```
 
 ```rastrum
-#set tempo(weight: "regular")
+#show tempo: set text(weight: "regular")
 #part(flute)[ #tempo[Allegro] c''1 ]
 ```
 "##;
-E0116, "invalid setting in a set rule", r##"A set rule gives settings by name. Text elements take Typst's `text()`
-arguments (`size`, `weight`, `style`, `font`, `fill`, …) and their engraving
-settings; style groups take their style settings; `info` takes the header
-fields. Engraving settings, `page` and `info` apply to the whole score, so they
+E0116, "invalid setting in a set rule", r##"A set rule gives settings by name. `#set text(…)` takes Typst's `text()`
+arguments (`size`, `weight`, `style`, `font`, `fill`, …). Other text elements
+take only their engraving settings: as in Typst, their text is styled with a
+show-set rule, `#show title: set text(weight: "regular")`. Style groups take
+their style settings; `info` takes the header fields. Engraving settings, `page` and `info` apply to the whole score, so they
 cannot be set in music, where a rule applies only to what follows it.
 
 ```rastrum,fail
@@ -381,6 +382,16 @@ cannot be set in music, where a rule applies only to what follows it.
 ```rastrum
 #set rehearsal(enclosure: circle)
 #part(flute)[ c''1 | #mark d1 ]
+```
+
+```rastrum,fail
+#set title(weight: "regular")
+#part(flute)[ c''1 ]
+```
+
+```rastrum
+#show title: set text(weight: "regular")
+#part(flute)[ c''1 ]
 ```
 "##;
 E0201, "tablature", r##"Tab notes (`3s5`: fret 3 on string 5) and the commands `#tuning`, `#capo`

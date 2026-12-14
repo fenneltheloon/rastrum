@@ -38,7 +38,7 @@ show rules style:
 
 ```rastrum,page
 #set info(title: [Sonatina], composer: "A. Composer")
-#set title(style: "italic", weight: "regular")
+#show title: set text(style: "italic", weight: "regular")
 #show composer: smallcaps
 #part(flute)[ c4 d e f | g1 ]
 ```

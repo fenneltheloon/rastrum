@@ -20,8 +20,8 @@ brackets and the metronome mark in parentheses:
 | `#tempo(beat: 2, bpm: 60)` | 𝅗𝅥 = 60 |
 
 The metronome mark is put in parentheses **only** with `parens: true`. Dotted beats work as expected: `4.=60`. The text is bold by a
-[default rule](../layout/rules.md#default-rules); `#set tempo(weight: "regular")`
-turns it off, and `#set metronome(…)` styles the metronome mark. The note symbol's size is `marks.metronome-scale`.
+[default rule](../layout/rules.md#default-rules); `#show tempo: set text(weight: "regular")`
+turns it off, and `#show metronome: set text(…)` styles the metronome mark. The note symbol's size is `marks.metronome-scale`.
 
 ## Rehearsal marks
 

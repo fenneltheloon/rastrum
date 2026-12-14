@@ -326,7 +326,7 @@
 /// Typeset a title block from the score's header fields. Sizes come from the
 /// style (`text.title-size`, `text.subtitle-size`, `text.header-size`, in pt).
 /// Each field is Typst markup, shown under `rules` (the score's set and show
-/// rules: `#set title(…)`, `#show composer: …`).
+/// rules: `#show title: set text(…)`, `#show composer: …`).
 #let title-block(header, style: none, font: auto, rules: (), scope: (:)) = {
   let ts = if style == none { (:) } else { style.text }
   let size(k, d) = ts.at(k, default: d) * 1pt

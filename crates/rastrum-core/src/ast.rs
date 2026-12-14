@@ -95,7 +95,8 @@ pub struct Rule {
     pub element: String,
     /// A show rule's Typst selector, when `element` is empty.
     pub selector: String,
-    /// A set rule's `text()` arguments, or a show rule's transform.
+    /// A set rule's `text()` arguments (`#set text(…)`), or a show rule's
+    /// transform (`upper`, `set text(…)`).
     pub body: String,
     pub span: Span,
 }

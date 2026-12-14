@@ -7,7 +7,7 @@ element is shown:
 ```rastrum,page
 #set info(title: [Sonatina _in G_], composer: "A. Composer", copyright: "© 2026")
 #set page(paper: "a5", margin: (x: 12mm, y: 15mm))
-#set tempo(weight: "regular", style: "italic")
+#show tempo: set text(weight: "regular", style: "italic")
 #set rehearsal(enclosure: none)
 #show rehearsal: box.with(stroke: 0.6pt, inset: 2pt, radius: 2pt)
 #show "pizz.": smallcaps
@@ -22,13 +22,19 @@ element is shown:
 `#set element(setting: value, …)` takes the settings by name. What an
 element takes depends on what it is:
 
+- **`text`** takes Typst's
+  [`text()`](https://typst.app/docs/reference/text/text/) arguments (`size`,
+  `weight`, `style`, `font`, `fill`, `tracking`, …), as Typst values:
+  `fill: red`, `size: 1.2em`, `font: "Libertinus Serif"`. `#set text(…)`
+  applies to every text in the score.
 - **Text elements** are typeset by Typst: titles, tempo marks, staff text,
-  lyrics, bar numbers and the rest of the [element list](#elements). They take
-  Typst's [`text()`](https://typst.app/docs/reference/text/text/) arguments
-  (`size`, `weight`, `style`, `font`, `fill`, `tracking`, …), as Typst values:
-  `fill: red`, `size: 1.2em`, `font: "Libertinus Serif"`. Some also take
-  engraving settings of their own: `#set rehearsal(enclosure: circle)`,
-  `#set bar-numbers(show: all)`, `#set lyrics(distance: 3)`.
+  lyrics, bar numbers and the rest of the [element list](#elements). As in
+  Typst, a text element does not take `text()` arguments itself: style its
+  text with a show-set rule, `#show tempo: set text(weight: "regular")` (see
+  [show rules](#show-rules)). Some text elements take engraving settings of
+  their own: `#set rehearsal(enclosure: circle)`, `#set bar-numbers(show: all)`,
+  `#set lyrics(distance: 3)`. `#set title(weight: "regular")` is an error that
+  shows the show-set rule to write.
 - **Engraved elements** are drawn by the engraver: beams, slurs, notes,
   dynamics, barlines and every other [style group](../reference/style.md).
   They take that group's settings: `#set beams(thickness: 0.6)` sets the style
@@ -46,13 +52,16 @@ element takes depends on what it is:
   [doubling](../guide/doublings.md).
 
 A setting written as an argument of one command still wins over set rules,
-as in Typst: `#markup(fill: red)[…]` is red whatever `#set markup(…)` says.
+as in Typst: `#markup(fill: red)[…]` is red whatever
+`#show markup: set text(…)` says.
 
 ## Show rules
 
 `#show selector: transform` changes how text is shown. The selector is:
 
-- a text element: `#show tempo: upper`, `#show title: set text(fill: navy)`;
+- a text element: `#show tempo: upper`, `#show title: set text(fill: navy)`.
+  A show-set rule, `#show element: set text(…)`, is how a text element's
+  text is styled, as `#show heading: set text(…)` is in Typst;
 - a piece of text or a regex, in any text: `#show "pizz.": smallcaps`,
   `#show regex("\d+"): set text(red)`;
 - a Typst element inside text, such as `strong` or `emph`;
@@ -60,8 +69,9 @@ as in Typst: `#markup(fill: red)[…]` is red whatever `#set markup(…)` says.
 
 The transform is any Typst code that a Typst show rule takes: a function
 (`upper`, `it => [(#it)]`, `box.with(stroke: 1pt)`), a set rule
-(`set text(blue)`) or content. It runs to the end of its line, so write the
-music on the next line. Typst evaluates it on every text it selects, so it may
+(`set text(blue)`) or content. A show-set rule ends at its closing
+parenthesis, so music may follow it on the same line; any other transform runs
+to the end of its line, so write the music on the next line. Typst evaluates it on every text it selects, so it may
 use anything in Typst's standard library; in the [Typst
 package](../integration/typst.md) the `scope:` argument adds your own
 functions.
@@ -84,7 +94,7 @@ As in Typst, a rule applies to what follows it within its block:
 ```rastrum
 #part(violin)[
   g4^"dolce" a b c |
-  #set markup(style: "italic", fill: blue)
+  #show markup: set text(style: "italic", fill: blue)
   d4^"espr." c b a | #voices[ #show markup: upper
     g2^"div." a ][ d2 e ] | g1^"unis." |.
 ]
@@ -102,20 +112,21 @@ to write them.
 
 ## Default rules
 
-Rastrum's own defaults are rules too, applied before the score's. Override
-any of them with a rule of your own:
+Rastrum's own defaults are show-set rules too, applied before the score's.
+Override any of them with a rule of your own, such as
+`#show title: set text(weight: "regular")`:
 
 | Rule | |
 |---|---|
-| `#set tempo(weight: "bold")` | tempo text is bold |
-| `#set rehearsal(weight: "bold")` | rehearsal marks are bold |
-| `#set volta(weight: "bold")` | volta labels are bold |
-| `#set ottava(style: "italic")` | *8va* |
-| `#set tacet(style: "italic")` | *tacet* |
-| `#set movement-heading(weight: "bold")` | movement headings are bold |
-| `#set title(weight: "bold")` | the title is bold |
-| `#set lyricist(style: "italic")`, `#set poet(style: "italic")` | the lyricist and poet are italic |
-| `#set dedication(style: "italic")` | the dedication is italic |
+| `#show tempo: set text(weight: "bold")` | tempo text is bold |
+| `#show rehearsal: set text(weight: "bold")` | rehearsal marks are bold |
+| `#show volta: set text(weight: "bold")` | volta labels are bold |
+| `#show ottava: set text(style: "italic")` | *8va* |
+| `#show tacet: set text(style: "italic")` | *tacet* |
+| `#show movement-heading: set text(weight: "bold")` | movement headings are bold |
+| `#show title: set text(weight: "bold")` | the title is bold |
+| `#show lyricist: set text(style: "italic")`, `#show poet: set text(style: "italic")` | the lyricist and poet are italic |
+| `#show dedication: set text(style: "italic")` | the dedication is italic |
 
 Bar numbers are italic by their style setting, `#set bar-numbers(style: normal)`.
 Everything else, staff text included, is upright and regular unless a rule

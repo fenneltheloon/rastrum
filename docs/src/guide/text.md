@@ -128,7 +128,7 @@ To restyle every staff or system text at once, use a
 written to the end of its block. A text's own options still win over set rules:
 
 ```rastrum
-#set markup(style: "italic")
+#show markup: set text(style: "italic")
 #show "pizz.": smallcaps
 #part(violin)[ g4^"dolce" a b c_"pizz." | d1^#markup(style: "normal")[arco] ]
 ```

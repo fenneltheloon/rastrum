@@ -28,8 +28,8 @@ fallback. Each role is an element that [set and show rules](rules.md) name,
 so the score itself restyles its text:
 
 ```rastrum
-#set chord-symbol(weight: "bold")
-#set lyrics(style: "italic")
+#show chord-symbol: set text(weight: "bold")
+#show lyrics: set text(style: "italic")
 #part(soprano)[ "C" c'4 d e f | "G7" g1 | #lyrics[ la la la la la ] ]
 ```
 
@@ -38,7 +38,7 @@ arguments, below every rule of the score.
 
 Staff and system text (`^"dolce"`, `#markup[…]`) is Typst markup: Typst
 evaluates it, applies the rules and then the text's own options, so
-`#markup(fill: red)[…]` wins over `#set markup(fill: blue)`. See
+`#markup(fill: red)[…]` wins over `#show markup: set text(fill: blue)`. See
 [Staff and system text](../guide/text.md).
 
 The command-line tool embeds Noto Serif and Noto Sans, so scores look the same

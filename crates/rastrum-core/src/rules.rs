@@ -1,7 +1,8 @@
 //! Set and show rules: the elements they name, and what each one accepts.
 //!
-//! As in Typst, `#set tempo(weight: "regular")` changes the defaults of an
-//! element, and `#show rehearsal: box.with(stroke: 1pt)` transforms it. Text is
+//! As in Typst, `#set text(size: 9pt)` changes the defaults of all text,
+//! `#show tempo: set text(weight: "regular")` styles the text of one element,
+//! and `#show rehearsal: box.with(stroke: 1pt)` transforms it. Text is
 //! typeset by Typst, so rules on text are kept as Typst source and Typst
 //! evaluates them on every text they select. Settings that the engraver needs
 //! (`#set beams(thickness: 0.6)`, `#set rehearsal(enclosure: circle)`,
@@ -24,7 +25,8 @@ pub struct Element {
     pub group: Option<&'static str>,
     /// More arguments that are style settings: `(argument, style key)`.
     pub settings: &'static [(&'static str, &'static str)],
-    /// The rules Rastrum starts with, as `text()` arguments.
+    /// The rules Rastrum starts with, as `text()` arguments of a show-set
+    /// rule: `weight: "bold"` is `#show tempo: set text(weight: "bold")`.
     pub defaults: &'static str,
     pub doc: &'static str,
 }
@@ -97,7 +99,7 @@ pub const ELEMENTS: &[Element] = &[
     text("copyright", &["copyright"], "The copyright line at the foot of the first page."),
 ];
 
-/// Typst's `text()` arguments, which set rules on text elements accept.
+/// Typst's `text()` arguments, which `#set text(…)` and show-set rules take.
 pub const TEXT_ARGS: &[&str] = &[
     "font", "fallback", "style", "weight", "stretch", "size", "fill", "stroke", "tracking", "spacing", "cjk-latin-spacing",
     "baseline", "overhang", "top-edge", "bottom-edge", "lang", "region", "script", "dir", "hyphenate", "costs", "kerning",
@@ -168,7 +170,7 @@ pub fn defaults() -> Vec<RuleOut> {
     ELEMENTS
         .iter()
         .filter(|e| !e.defaults.is_empty())
-        .map(|e| RuleOut { kind: RuleKind::Set, element: e.name.to_string(), roles: e.roles.to_vec(), selector: String::new(), body: e.defaults.to_string() })
+        .map(|e| RuleOut { kind: RuleKind::Show, element: e.name.to_string(), roles: e.roles.to_vec(), selector: String::new(), body: format!("set text({})", e.defaults) })
         .collect()
 }
 
@@ -205,19 +207,19 @@ mod tests {
 
     #[test]
     fn texts_carry_their_scope() {
-        let src = "#set tempo(weight: \"regular\")\n#part(flute)[ #tempo[Lento] c'1 #set markup(fill: red) d1^\"x\" ]";
+        let src = "#show tempo: set text(weight: \"regular\")\n#part(flute)[ #tempo[Lento] c'1 #show markup: set text(fill: red) d1^\"x\" ]";
         let out = crate::engrave(src, &crate::Options::default()).unwrap();
         assert_eq!(out.scopes.len(), 2);
-        assert_eq!(out.scopes[0].last().unwrap().body, "weight: \"regular\"");
-        assert_eq!(out.scopes[1].last().unwrap().body, "fill: red");
+        assert_eq!(out.scopes[0].last().unwrap().body, "set text(weight: \"regular\")");
+        assert_eq!(out.scopes[1].last().unwrap().body, "set text(fill: red)");
         let texts: Vec<_> = out.systems.iter().flat_map(|s| &s.texts).map(|t| (t.role, t.scope)).collect();
         assert!(texts.contains(&("tempo", 0)) && texts.contains(&("expression", 1)), "{texts:?}");
         // In a work, each movement's scopes follow the work's.
-        let src = "#set title(fill: red)\n#movement[ #part(flute)[ c1 ] ]\n#movement[ #part(flute)[ #set markup(fill: blue) c1^\"y\" ] ]";
+        let src = "#show title: set text(fill: red)\n#movement[ #part(flute)[ c1 ] ]\n#movement[ #part(flute)[ #show markup: set text(fill: blue) c1^\"y\" ] ]";
         let out = crate::engrave(src, &crate::Options::default()).unwrap();
         assert_eq!(out.movements.iter().map(|m| m.scope).collect::<Vec<_>>(), vec![1, 3]);
         let t = out.systems.iter().flat_map(|s| &s.texts).find(|t| t.role == "expression").unwrap();
-        assert_eq!(out.scopes[t.scope as usize].last().unwrap().body, "fill: blue");
+        assert_eq!(out.scopes[t.scope as usize].last().unwrap().body, "set text(fill: blue)");
     }
 
     #[test]
