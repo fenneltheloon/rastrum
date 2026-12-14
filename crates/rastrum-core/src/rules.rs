@@ -2,10 +2,10 @@
 //!
 //! As in Typst, `#set text(size: 9pt)` changes the defaults of all text,
 //! `#show tempo: set text(weight: "regular")` styles the text of one element,
-//! and `#show rehearsal: box.with(stroke: 1pt)` transforms it. Text is
+//! and `#show mark: box.with(stroke: 1pt)` transforms it. Text is
 //! typeset by Typst, so rules on text are kept as Typst source and Typst
 //! evaluates them on every text they select. Settings that the engraver needs
-//! (`#set beams(thickness: 0.6)`, `#set rehearsal(enclosure: circle)`,
+//! (`#set beams(thickness: 0.6)`, `#set mark(enclosure: circle)`,
 //! `#set page(paper: "a5")`) become style settings instead.
 //!
 //! The documentation's element reference is generated from [`ELEMENTS`].
@@ -73,7 +73,7 @@ pub const ELEMENTS: &[Element] = &[
     text("system-text", &["system-text"], "System text: `#markup[…]` in `#global[ … ]` or with `system: true`."),
     text("tempo", &["tempo"], "Tempo marks, `#tempo(4=72)[Andante]`.").settings(&[("metronome-scale", "marks.metronome-scale")]).defaults("weight: \"bold\""),
     text("metronome", &["metronome"], "The metronome mark of a tempo mark (`= 72`), beside its note."),
-    text("rehearsal", &["rehearsal"], "Rehearsal marks, `#mark`.")
+    text("mark", &["rehearsal"], "Rehearsal marks, `#mark` (or `#rehearsal`).")
         .settings(&[("enclosure", "marks.rehearsal-enclosure"), ("sequence", "marks.rehearsal-sequence"), ("skip-i", "marks.rehearsal-skip-i"), ("restart", "marks.rehearsal-restart")])
         .defaults("weight: \"bold\""),
     text("lyrics", &["lyric"], "Lyrics. Its style settings are the `lyrics` group.").group("lyrics"),
@@ -113,7 +113,12 @@ pub const TYPST_SELECTORS: &[&str] = &[
     "linebreak", "box", "regex", "math.equation", "smallcaps",
 ];
 
+/// Other names of elements, as their commands have: `#rehearsal` is `#mark`.
+pub const ALIASES: &[(&str, &str)] = &[("rehearsal", "mark"), ("ending", "volta"), ("tablature", "tab")];
+
+/// The element a rule names, by its name or an alias.
 pub fn element(name: &str) -> Option<&'static Element> {
+    let name = ALIASES.iter().find(|(a, _)| *a == name).map_or(name, |(_, n)| n);
     ELEMENTS.iter().find(|e| e.name == name)
 }
 

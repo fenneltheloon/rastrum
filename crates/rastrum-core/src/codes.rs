@@ -353,7 +353,7 @@ Write music for an instrument with another kind of staff as a part of its own:
 ```
 "##;
 E0115, "unknown element in a rule", r##"A set or show rule names the element it applies to. Set rules name a text
-element (`tempo`, `markup`, `rehearsal`, `title`, …), a style group (`beams`,
+element (`tempo`, `markup`, `mark`, `title`, …), a style group (`beams`,
 `slurs`, …), `page` or `info`. Show rules select a text element, a string or
 regex in text, or a Typst element in text such as `strong`. Elements the
 engraver draws (beams, noteheads, dynamics) take set rules only.
@@ -376,11 +376,11 @@ their style settings; `info` takes the header fields. Engraving settings, `page`
 cannot be set in music, where a rule applies only to what follows it.
 
 ```rastrum,fail
-#part(flute)[ c''1 | #set rehearsal(enclosure: circle) #mark d1 ]
+#part(flute)[ c''1 | #set mark(enclosure: circle) #mark d1 ]
 ```
 
 ```rastrum
-#set rehearsal(enclosure: circle)
+#set mark(enclosure: circle)
 #part(flute)[ c''1 | #mark d1 ]
 ```
 

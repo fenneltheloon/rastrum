@@ -8,8 +8,8 @@ element is shown:
 #set info(title: [Sonatina _in G_], composer: "A. Composer", copyright: "© 2026")
 #set page(paper: "a5", margin: (x: 12mm, y: 15mm))
 #show tempo: set text(weight: "regular", style: "italic")
-#set rehearsal(enclosure: none)
-#show rehearsal: box.with(stroke: 0.6pt, inset: 2pt, radius: 2pt)
+#set mark(enclosure: none)
+#show mark: box.with(stroke: 0.6pt, inset: 2pt, radius: 2pt)
 #show "pizz.": smallcaps
 #part(violin)[
   #tempo(4=96)[Allegretto] g4_"pizz." a b c | #mark d1 |
@@ -32,7 +32,7 @@ element takes depends on what it is:
   Typst, a text element does not take `text()` arguments itself: style its
   text with a show-set rule, `#show tempo: set text(weight: "regular")` (see
   [show rules](#show-rules)). Some text elements take engraving settings of
-  their own: `#set rehearsal(enclosure: circle)`, `#set bar-numbers(show: all)`,
+  their own: `#set mark(enclosure: circle)`, `#set bar-numbers(show: all)`,
   `#set lyrics(distance: 3)`. `#set title(weight: "regular")` is an error that
   shows the show-set rule to write.
 - **Engraved elements** are drawn by the engraver: beams, slurs, notes,
@@ -119,7 +119,7 @@ Override any of them with a rule of your own, such as
 | Rule | |
 |---|---|
 | `#show tempo: set text(weight: "bold")` | tempo text is bold |
-| `#show rehearsal: set text(weight: "bold")` | rehearsal marks are bold |
+| `#show mark: set text(weight: "bold")` | rehearsal marks are bold |
 | `#show volta: set text(weight: "bold")` | volta labels are bold |
 | `#show ottava: set text(style: "italic")` | *8va* |
 | `#show tacet: set text(style: "italic")` | *tacet* |
@@ -133,5 +133,10 @@ Everything else, staff text included, is upright and regular unless a rule
 says otherwise.
 
 ## Elements
+
+An element has the name of the command that writes it: rehearsal marks are
+written `#mark`, so their rules are `#set mark(…)` and `#show mark: …`. A
+command's other name works in a rule too (`rehearsal`, `ending`,
+`tablature`).
 
 {{#rastrum elements}}

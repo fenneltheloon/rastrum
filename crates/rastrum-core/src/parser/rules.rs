@@ -147,6 +147,8 @@ impl<'l> Parser<'l> {
             }
             t => {
                 let Some(el) = self.element_named(t, name_span) else { return parts };
+                // An alias (`rehearsal`) names the element by its command's other name.
+                let t = el.map_or(t, |e| e.name);
                 let mut typst = vec![];
                 // `text()` arguments on another element: as in Typst, they
                 // need a show-set rule (`#show title: set text(…)`).
@@ -352,7 +354,7 @@ impl<'l> Parser<'l> {
             return None;
         }
         if body.is_empty() {
-            self.error(start, "expected what to show after `:`").code(E0115).help("e.g. `#show rehearsal: box.with(stroke: 1pt)`");
+            self.error(start, "expected what to show after `:`").code(E0115).help("e.g. `#show mark: box.with(stroke: 1pt)`");
             return None;
         }
         let sel = selector.trim().to_string();
@@ -363,7 +365,7 @@ impl<'l> Parser<'l> {
         }
         match r::element(&head) {
             Some(e) if e.name == "text" && sel == "text" => Some(Rule { kind: RuleKind::Show, element: String::new(), selector: sel, body, span }),
-            Some(e) if e.is_text() && sel == head => Some(Rule { kind: RuleKind::Show, element: head, selector: String::new(), body, span }),
+            Some(e) if e.is_text() && sel == head => Some(Rule { kind: RuleKind::Show, element: e.name.to_string(), selector: String::new(), body, span }),
             Some(_) if sel != head => {
                 self.error_at(sel_span, format!("`{sel}` cannot select part of `{head}`")).code(E0115).help(format!("a show rule selects every `{head}`: `#show {head}: …`; put the rule inside a part or a block to limit it"));
                 None
@@ -379,7 +381,7 @@ impl<'l> Parser<'l> {
                 if let Some(n) = near {
                     e = e.suggest(sel_span, n.clone(), format!("did you mean `{n}`?"));
                 }
-                e.note("a show rule selects a text element (`tempo`, `rehearsal`, `title`, …), text (`\"pizz.\"`, `regex(\"…\")`) or a Typst element in text (`strong`, `emph`)");
+                e.note("a show rule selects a text element (`tempo`, `mark`, `title`, …), text (`\"pizz.\"`, `regex(\"…\")`) or a Typst element in text (`strong`, `emph`)");
                 None
             }
         }
@@ -530,9 +532,9 @@ mod tests {
 
     #[test]
     fn text_rules_and_style_settings() {
-        let (doc, d, _) = crate::parser::parse("#set rehearsal(enclosure: circle)\n#show rehearsal: set text(weight: \"regular\", fill: red)\n#set beams(thickness: 0.6)\n#show \"pizz.\": smallcaps\n#part(flute)[ c1 ]");
+        let (doc, d, _) = crate::parser::parse("#set mark(enclosure: circle)\n#show rehearsal: set text(weight: \"regular\", fill: red)\n#set beams(thickness: 0.6)\n#show \"pizz.\": smallcaps\n#part(flute)[ c1 ]");
         assert!(d.is_empty(), "{d:?}");
-        assert_eq!((doc.rules[0].kind, doc.rules[0].element.as_str(), doc.rules[0].body.as_str()), (RuleKind::Show, "rehearsal", "set text(weight: \"regular\", fill: red)"));
+        assert_eq!((doc.rules[0].kind, doc.rules[0].element.as_str(), doc.rules[0].body.as_str()), (RuleKind::Show, "mark", "set text(weight: \"regular\", fill: red)"));
         assert_eq!((doc.rules[1].kind, doc.rules[1].selector.as_str(), doc.rules[1].body.as_str()), (RuleKind::Show, "\"pizz.\"", "smallcaps"));
         let keys: Vec<&str> = doc.style.iter().map(|e| e.key.as_str()).collect();
         assert_eq!(keys, vec!["marks.rehearsal-enclosure", "beams.thickness"]);
@@ -563,7 +565,7 @@ mod tests {
 
     #[test]
     fn rule_errors() {
-        let e = errors("#set title(weight: \"regular\", fill: red)\n#set tempp(weight: bold)\n#set beams(thicknes: 1)\n#show beams: upper\n#part(flute)[ #set rehearsal(enclosure: circle) c1 #show tempo: upper c1 ]\n#set info(titel: \"x\")");
+        let e = errors("#set title(weight: \"regular\", fill: red)\n#set tempp(weight: bold)\n#set beams(thicknes: 1)\n#show beams: upper\n#part(flute)[ #set mark(enclosure: circle) c1 #show tempo: upper c1 ]\n#set info(titel: \"x\")");
         for w in ["#show title: set text(weight: \"regular\", fill: red)", "there is no element `tempp`", "did you mean `thickness`", "`beams` is not text", "`enclosure` is an engraving setting", "a show rule runs to the end of its line", "`info` has no field `titel`"] {
             assert!(e.iter().any(|m| m.contains(w)), "no error containing {w:?} in {e:?}");
         }
