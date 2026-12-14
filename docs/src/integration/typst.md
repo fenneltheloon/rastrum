@@ -51,11 +51,10 @@ when the text is typeset. They see Typst's standard library; to use your own
 functions in them, pass them in `scope:`:
 
 ```typst
-#let frame(it) = box(stroke: 0.5pt + blue, inset: 1.5pt, it)
-#score(scope: (frame: frame), ```rastrum
-  #set mark(enclosure: none)
-  #show mark: frame
-  #part(violin)[ g4 a b c | #mark d1 ]
+#let spaced(it) = text(tracking: 0.1em, upper(it))
+#score(scope: (spaced: spaced), ```rastrum
+  #show tempo: spaced
+  #part(violin)[ #tempo[Allegro] g4 a b c | d1 ]
 ```)
 ```
 

@@ -8,8 +8,8 @@ element is shown:
 #set info(title: [Sonatina _in G_], composer: "A. Composer", copyright: "© 2026")
 #set page(paper: "a5", margin: (x: 12mm, y: 15mm))
 #show tempo: set text(weight: "regular", style: "italic")
-#set mark(enclosure: none)
-#show mark: box.with(stroke: 0.6pt, inset: 2pt, radius: 2pt)
+#set mark(enclosure: circle)
+#show mark: set text(fill: maroon)
 #show "pizz.": smallcaps
 #part(violin)[
   #tempo(4=96)[Allegretto] g4_"pizz." a b c | #mark d1 |
@@ -76,7 +76,7 @@ use anything in Typst's standard library; in the [Typst
 package](../integration/typst.md) the `scope:` argument adds your own
 functions.
 
-Show rules change text only. The engraver places each text before Typst sets
+Show rules change text only. A mark's enclosure is drawn by the engraver, so a show rule on `mark` reaches the letter inside it, not the box or circle; change the enclosure with `#set mark(enclosure: …)`. The engraver places each text before Typst sets
 it, so a show rule that makes a text much wider or taller than it was (a
 bigger size, a long replacement) can crowd its neighbours. Prefer the size
 settings of the [text style](text.md) for size.
