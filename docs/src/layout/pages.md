@@ -1,6 +1,22 @@
 # Pages and paper sizes
 
 The `page` style group sets paper, orientation, margins and the staff size.
+`#set page(…)` sets it with Typst's names, as in a Typst document:
+
+```rastrum,page
+#set info(title: [Étude])
+#set page(paper: "a6", flipped: true, margin: (x: 10mm, rest: 12mm), numbering: none)
+#part(flute)[ c4 d e f | g1 | a4 g f e | d1 |. ]
+```
+
+| `#set page(…)` | style setting |
+|---|---|
+| `paper: "a5"` | `page.size` |
+| `width: 180mm`, `height: auto` | `page.width`, `page.height` |
+| `flipped: true` | `page.orientation: landscape` |
+| `margin: 15mm`, `margin: (x: 12mm, top: 20mm)` | `page.margin-top`, `-bottom`, `-left`, `-right` (also `y` and `rest`) |
+| `numbering: none` | `page.page-numbers: false` |
+| `staff-space: 1.5mm`, `system-gap: 5`, … | the other `page` settings |
 
 ## Paper
 

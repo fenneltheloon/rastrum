@@ -539,6 +539,61 @@ fn markup_diagnostics(engraved: &rastrum_core::Output, files: &dyn rastrum_core:
             out.push(d);
         }
     }
+    out.extend(rule_diagnostics(engraved, files, &file_names));
+    out
+}
+
+/// Check each of the score's set and show rules on its own, and report its
+/// errors at the rule in the source files.
+fn rule_diagnostics(engraved: &rastrum_core::Output, files: &dyn rastrum_core::diagnostic::Files, file_names: &[String]) -> Vec<Diagnostic> {
+    use rastrum_core::ast::RuleKind;
+    let defaults = rastrum_core::rules::defaults();
+    let mut seen = std::collections::HashSet::new();
+    let mut out = vec![];
+    for r in engraved.scopes.iter().flatten().filter(|r| !defaults.contains(r)) {
+        if !seen.insert((r.kind, r.selector.clone(), r.body.clone())) {
+            continue;
+        }
+        let (prefix, code) = match r.kind {
+            RuleKind::Set => ("#set text(".to_string(), format!("#set text({})\nx", r.body)),
+            RuleKind::Show if r.selector.is_empty() && r.element.is_empty() => ("#show: ".to_string(), format!("#show: {}\nx", r.body)),
+            RuleKind::Show if r.element.is_empty() => (format!("#show {}: ", r.selector), format!("#show {}: {}\nx", r.selector, r.body)),
+            RuleKind::Show => ("#show <x>: ".to_string(), format!("#show <x>: {}\n#box[x]<x>", r.body)),
+        };
+        for (range, msg, hints) in world::RWorld::markup_errors(&code, &[]) {
+            let mut d = Diagnostic::unlocated(rastrum_core::Severity::Error, msg);
+            d.code = rastrum_core::codes::E0204;
+            d.label = "in this Typst code".into();
+            d.help = hints;
+            d.notes.push("set and show rules on text are Typst code, which Typst evaluates on the text they select".into());
+            // A show rule's transform is in the source as it is; a set rule
+            // is found by its element.
+            let found = file_names.iter().find_map(|f| {
+                let text = files.text(f)?;
+                let at = match r.kind {
+                    RuleKind::Show => text.match_indices(&r.body).map(|(i, _)| i).find(|&i| text[..i].trim_end().ends_with(':'))?,
+                    RuleKind::Set => text.find(&format!("#set {}(", r.element))?,
+                };
+                Some((f.clone(), text, at))
+            });
+            if let Some((file, text, at)) = found {
+                let (start, end) = match r.kind {
+                    RuleKind::Show => {
+                        let s = at + range.start.saturating_sub(prefix.len()).min(r.body.len());
+                        (s, (at + range.end.saturating_sub(prefix.len()).min(r.body.len())).max(s + 1))
+                    }
+                    RuleKind::Set => (at, at + text[at..].find(')').map_or(4, |i| i + 1)),
+                };
+                let before = &text[..start];
+                d.file = file;
+                d.start = start;
+                d.end = end.min(text.len());
+                d.line = before.matches('\n').count() + 1;
+                d.column = before[before.rfind('\n').map_or(0, |i| i + 1)..].chars().count() + 1;
+            }
+            out.push(d);
+        }
+    }
     out
 }
 

@@ -22,6 +22,7 @@ pub mod parser;
 pub mod pitch;
 pub mod render;
 pub mod source;
+pub mod rules;
 pub mod style;
 
 mod condense;
@@ -124,6 +125,7 @@ pub fn engrave_project(src: &str, loader: Loader, opts: &Options) -> Result<Outp
     }
     let page = page_for(&style, opts, score.staves.len());
     let mut out = layout::engrave(&score, &style, &page, opts);
+    out.scopes = rules::flatten(&base_rules(&doc), &doc.scopes);
     out.labels = doc.parts.iter().map(|p| p.handle.clone()).collect();
     out.part_scores = part_scores(&doc);
     out.diagnostics = diags;
@@ -272,6 +274,7 @@ pub(crate) fn for_output(doc: &ast::Document, sources: &Sources, opts: &Options,
         }
         d.globals.extend(b.globals.iter().cloned());
         d.style.extend(b.style.iter().cloned());
+        d.rules.extend(b.rules.iter().cloned());
     };
     match &opts.part {
         None => {
@@ -349,6 +352,14 @@ pub fn resolve_style(doc: &ast::Document, sources: &Sources, opts: &Options, dia
 }
 
 /// Work out the page geometry and the system width in staff spaces.
+/// The rules every text starts with: Rastrum's defaults, then the score's
+/// own (those of the work, its output blocks and the movement).
+pub fn base_rules(doc: &ast::Document) -> Vec<rules::RuleOut> {
+    let mut v = rules::defaults();
+    v.extend(doc.rules.iter().map(rules::out));
+    v
+}
+
 pub fn page_for(style: &Style, opts: &Options, staves: usize) -> PageOut {
     let sp = style.staff_space_mm().unwrap_or_else(|| style::auto_staff_space(staves));
     let (w, h) = style.page_size_mm();

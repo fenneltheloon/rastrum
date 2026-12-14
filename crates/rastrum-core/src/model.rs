@@ -443,6 +443,9 @@ pub struct Part {
     /// `#set instrument(…)` changes, in time order: the player picks up
     /// another instrument from each one's time.
     pub changes: Vec<InstrumentChange>,
+    /// The rules in music in effect where the part's music starts (see
+    /// [`ast::ScopeNode`]): for its name, lyrics and other texts.
+    pub scope: u32,
 }
 
 /// The player changes instrument: `#set instrument(piccolo)`.
@@ -504,7 +507,8 @@ pub struct Measure {
 pub enum Mark {
     Tempo(TempoSpec),
     /// Label and, if given on the mark itself, its enclosure (box, circle, none).
-    Rehearsal(String, Option<String>),
+    /// Label, enclosure, and the rules in music it is under.
+    Rehearsal(String, Option<String>, u32),
     Segno,
     Coda,
     /// System text (`^"Fine"` in `#global[ … ]`, `#markup(system: true)`).
@@ -1201,7 +1205,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 }
             }
             // Empty label = automatic; numbered once the bars are known.
-            Command::Rehearsal { label, enclosure } => self.tl.marks.push((self.time, Mark::Rehearsal(label.clone().unwrap_or_default(), enclosure.clone()))),
+            Command::Rehearsal { label, enclosure, scope } => self.tl.marks.push((self.time, Mark::Rehearsal(label.clone().unwrap_or_default(), enclosure.clone(), scope))),
             Command::Segno => self.tl.marks.push((self.time, Mark::Segno)),
             Command::Coda => self.tl.marks.push((self.time, Mark::Coda)),
             Command::Break => self.tl.breaks.push(self.time),
@@ -1750,7 +1754,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
             (name, short)
         };
         let changes = instrument_changes(&mut cx, inst, &name, &short, raw_changes);
-        parts.push(Part { handle: pdef.handle.clone(), name, short, instrument: inst, family: inst.family, grouping: inst.grouping, staves: first_staff..staves.len(), tacet: opts.tacet_staves.contains(&pdef.handle), frets: frets.clone(), changes });
+        parts.push(Part { handle: pdef.handle.clone(), name, short, instrument: inst, family: inst.family, grouping: inst.grouping, staves: first_staff..staves.len(), tacet: opts.tacet_staves.contains(&pdef.handle), frets: frets.clone(), changes, scope: pdef.scope });
         part_tks.push(tk);
     }
 
@@ -1842,7 +1846,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
     marks.sort_by(|a, b| a.0.cmp(&b.0));
     let mut n_auto = opts.first_mark;
     for (t, m) in &mut marks {
-        if let Mark::Rehearsal(label, _) = m {
+        if let Mark::Rehearsal(label, _, _) = m {
             if label.is_empty() {
                 *label = match style.marks.rehearsal_sequence.as_str() {
                     "numbers" => (n_auto + 1).to_string(),
@@ -2325,8 +2329,6 @@ mod tests {
         assert!(d.iter().any(|d| d.full_text().contains("did you mean `piccolo`")), "{d:?}");
         let (_, d) = build_src("#part(flute)[ c''1 | #instrument(piccolo) c1 ]");
         assert!(d.iter().any(|d| d.full_text().contains("#set instrument(piccolo)")), "{d:?}");
-        let (_, d) = build_src("#part(flute)[ c''1 | #set text(size: 2) c1 ]");
-        assert!(d.iter().any(|d| d.full_text().contains("#34")), "{d:?}");
         // A label that is not an instrument asks for `instrument:`.
         let (_, d) = build_src("#part(reed1)[ c1 ]");
         assert!(d.iter().any(|d| d.full_text().contains("instrument: clarinet")), "{d:?}");
@@ -2490,7 +2492,7 @@ mod tests {
         let (s, d) = build_src("#global[ s1*2 #time(3/4) mark ]\n#part(flute)[ c1 | d | e2. | ]");
         assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
         assert_eq!(s.measures[2].time, TimeSig::new(3, 4));
-        assert!(matches!(&s.marks[0].1, Mark::Rehearsal(l, _) if l == "A"));
+        assert!(matches!(&s.marks[0].1, Mark::Rehearsal(l, _, _) if l == "A"));
     }
 
     #[test]

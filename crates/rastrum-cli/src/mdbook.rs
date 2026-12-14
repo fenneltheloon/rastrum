@@ -148,6 +148,7 @@ fn expand_placeholders(line: &str) -> Result<String, String> {
             "commands" => commands_reference(arg),
             "instruments" => instruments_reference(arg),
             "papers" => papers_reference(),
+            "elements" => elements_reference(),
             "tunings" => tunings_reference(),
             "cli-help" => format!("```text\n{}```", crate::HELP),
             "error-codes" => process(&error_codes_reference())?,
@@ -184,7 +185,7 @@ fn html_escape(s: &str) -> String {
 
 /// Settings in an example that only show on a whole page: it is then drawn on
 /// its paper rather than as a snippet.
-const PAGE_SETTINGS: [&str; 7] = ["page.size", "page.orientation", "page.width", "page.height", "page.margin", "page.page-numbers", "copyright"];
+const PAGE_SETTINGS: [&str; 9] = ["page.size", "page.orientation", "page.width", "page.height", "page.margin", "page.page-numbers", "copyright", "#set page", "#set info"];
 
 fn example(info: &str, body: &str, files: &mut HashMap<String, String>) -> Result<String, String> {
     let mut hide_source = false;
@@ -407,6 +408,28 @@ pub fn tunings_reference() -> String {
             .collect();
         s.push_str(&format!("| {} | `{name}` | {strings} |\n", users.join(", ")));
     }
+    s
+}
+
+/// The elements that set and show rules name: text elements, then the style
+/// groups.
+pub fn elements_reference() -> String {
+    use rastrum_core::rules::ELEMENTS;
+    let mut s = String::from("Text elements take Typst's `text()` arguments, and the settings listed.\n\n| Element | What it is | Settings | Default rule |\n|---|---|---|---|\n");
+    for e in ELEMENTS.iter().filter(|e| e.is_text()) {
+        let mut settings: Vec<String> = e.settings.iter().map(|(a, k)| format!("`{a}` (`{k}`)")).collect();
+        if let Some(g) = e.group {
+            settings.push(format!("the [`{g}`](../reference/style.md) settings"));
+        }
+        let defaults = if e.defaults.is_empty() { String::new() } else { format!("`#set {}({})`", e.name, e.defaults) };
+        s.push_str(&format!("| `{}` | {} | {} | {} |\n", e.name, e.doc.replace('|', "\\|"), settings.join(", "), defaults));
+    }
+    let text_groups: Vec<&str> = ELEMENTS.iter().filter_map(|e| e.group).collect();
+    let others: Vec<String> = rastrum_core::rules::style_groups().into_iter().filter(|g| !text_groups.contains(g) && *g != "page").map(|g| format!("`{g}`")).collect();
+    s.push_str(&format!("\nEngraved elements take the settings of their [style group](../reference/style.md): {}.\n\n", others.join(", ")));
+    s.push_str("`page` takes `paper`, `width`, `height`, `flipped`, `margin`, `numbering` and the `page` style settings. `info` takes the header fields: ");
+    s.push_str(&rastrum_core::rules::INFO_FIELDS.iter().map(|f| format!("`{f}`")).collect::<Vec<_>>().join(", "));
+    s.push_str(".\n");
     s
 }
 

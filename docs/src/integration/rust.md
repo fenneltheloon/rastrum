@@ -62,22 +62,26 @@ Output
 ├── systems[]
 │   ├── width, height     in staff spaces
 │   ├── svg               the music (paths only; glyphs as <defs>)
-│   ├── texts[]           { x, y (baseline), text, size, anchor, style, role }
+│   ├── texts[]           { x, y (baseline), text, size, anchor, style, role,
+│   │                       markup, args, scope (index into scopes) }
 │   ├── staves[]          y of each staff's middle line (NaN when hidden)
 │   └── measures          first and last bar number
-├── header                title, composer, …
+├── header                title, composer, … (Typst markup)
 ├── parts[]               names of the engraved parts
 ├── labels[]              labels of every part in the project
 ├── part_scores[]         labels of the parts that get a part score
 ├── page                  { width_mm, height_mm (null = auto), margin_*_mm,
 │                           staff_space_mm, line_width, fit_width }
 ├── style                 the effective style (all groups)
+├── scopes[]              set and show rules: for each scope, its rules
+│                           { kind (set, show), element, roles[], selector,
+│                             body } (Typst source), outermost first
 ├── movements[]           in a work with movements, one per engraved movement:
 │                           { number, handle, title, heading ("II. Adagio"),
 │                             header, first_system, systems, start (none,
 │                             system, page, odd-page), tacet, tacet_text,
 │                             tacet_list, attacca, heading_size,
-│                             heading_align, gap }
+│                             heading_align, gap, scope }
 └── diagnostics[]         { severity, code, message, file, start, end, line,
                             column, label, labels[], notes[], help[],
                             suggestions[] } (see Diagnostics)

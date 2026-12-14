@@ -273,7 +273,6 @@ style_group!(SpacingStyle, "spacing", "Horizontal spacing", "Note spacing, justi
 });
 
 style_group!(MarkStyle, "marks", "Tempo and rehearsal marks", "Tempo marks, rehearsal marks, segno and coda." {
-    tempo_bold: bool = true; "Set tempo text in bold."
     metronome_scale: f64 = 0.85; "Size of the note in metronome marks."
     rehearsal_enclosure: String = s("box"); "`box`, `circle` or `none`."
     rehearsal_sequence: String = s("letters"); "Automatic `#mark` labels: `letters` (A, B, … skipping I), `numbers` or `bar-numbers`."

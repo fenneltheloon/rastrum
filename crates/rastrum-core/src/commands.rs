@@ -415,15 +415,22 @@ pub const COMMANDS: &[CommandDoc] = &[
             named("octave", "number", "Moves this cue by whole octaves, e.g. `-1`."),
         ])
         .music("music"),
-    C::new(&["set"], "Parts and cues", Here,
-        "A set rule. In music, `#set instrument(…)` changes the player's instrument from here on: transposition, clef, key signature, range and the name on later systems. The part shows \"To Piccolo\" in the rests before the change and the new instrument's name at its first note. It must keep the number of staves and the kind of staff.",
-        "c''4 d e f | r1 | #set instrument(piccolo) g4 a b c")
+    // ── Rules ──
+    C::new(&["set"], "Rules", Anywhere,
+        "A set rule, as in Typst: change the settings of an element from here on. At the top of a file it applies to the whole score; in a movement, to that movement; in `#score[ … ]` or `#parts[ … ]`, to that output; in music, to what follows it in the same block. Text elements (`tempo`, `markup`, `rehearsal`, `title`, …; see the element list) take Typst's `text()` arguments and their own engraving settings; style groups (`beams`, `slurs`, …) take their style settings; `#set page(…)` takes Typst's page arguments and `#set info(…)` the header fields. Engraving settings, `page` and `info` apply to the whole score, so they are set outside music. In music, `#set instrument(…)` changes the player's instrument from here on: transposition, clef, key signature, range and the name on later systems. The part shows \"To Piccolo\" in the rests before the change and the new instrument's name at its first note. It must keep the number of staves and the kind of staff.",
+        "#set markup(style: \"italic\") c''4^\"dolce\" d e f | r1 | #set instrument(piccolo) g4 a b c")
         .params(&[
-            req("id", "instrument id", "The new instrument: `piccolo`, `clarinet-a`, `cor-anglais`."),
-            named("name", "string", "The full name from here on (default: the instrument's)."),
-            named("short", "string", "The short name on later systems (default: the instrument's)."),
+            req("element", "element(settings)", "What to set and how: `tempo(weight: \"regular\")`, `beams(thickness: 0.6)`, `page(paper: \"a5\")`, `info(title: [Sonata])`, `instrument(piccolo)`."),
         ])
-        .syntax("#set instrument(id, name: \"…\", short: \"…\")"),
+        .syntax("#set element(setting: value, …)"),
+    C::new(&["show"], "Rules", Anywhere,
+        "A show rule, as in Typst: change how text is shown. The selector is a text element (`tempo`, `rehearsal`, `markup`, `title`, …), text (`\"pizz.\"`, `regex(\"…\")`), a Typst element in text (`strong`, `emph`) or nothing (every text). The transform is any Typst code that a Typst show rule takes, `upper`, `box.with(stroke: 0.5pt)`, `it => [(#it)]` or `set text(red)`, up to the end of the line. Typst evaluates it on every text it selects, under the same scoping as `#set`.",
+        "#show \"pizz.\": smallcaps\nc4_\"pizz.\" d e f")
+        .params(&[
+            req("selector", "element | string | regex | Typst element", "What to transform; nothing before the `:` selects every text."),
+            req("transform", "Typst code", "What to show instead: a function, `set` rule or content."),
+        ])
+        .syntax("#show selector: transform"),
     C::new(&["only"], "Parts and cues", Here,
         "Commands that apply to one kind of output only: line breaks, page-turn texts or labels for the part scores, or marks for the full score. The brackets may hold commands only, no notes or rests.",
         "c1 #only(in: parts)[#break] d1")
@@ -609,6 +616,7 @@ mod tests {
                     "on" => "off",
                     "groups" => "2+2",
                     "part" => "@oboe",
+                    "element" | "selector" | "transform" => "x",
                     "id" => "piccolo",
                     other => panic!("no sample value for parameter `{other}`"),
                 };
@@ -618,6 +626,7 @@ mod tests {
             match n {
                 "cue" => src = "#cue(@oboe)".into(),
                 "set" => src = "#set instrument(piccolo)".into(),
+                "show" => src = "#show tempo: upper\n".into(),
                 "only" => src = "#only(in: parts)".into(),
                 "tuning" => src = "#tuning(preset: drop-d)".into(),
                 "capo" => src = "#capo(fret: 2)".into(),

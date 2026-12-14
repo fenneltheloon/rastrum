@@ -9,7 +9,15 @@ generated from the engraver's source, so it is always complete.
 
 ## Three ways to set them
 
-**In the score**, with a `#style[ … ]` block:
+**In the score**, with a [set rule](rules.md) for the group:
+
+```rastrum
+#set beams(thickness: 0.6)
+#set bar-numbers(show: all, enclosure: box)
+#part(flute)[ c8 d e f g a b c | c1 ]
+```
+
+or with a `#style[ … ]` block, which holds any number of settings:
 
 ```rastrum
 #style[

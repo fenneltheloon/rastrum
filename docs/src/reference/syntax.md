@@ -14,6 +14,10 @@ commands (blocks).
 #time(3/4)                                      score-wide meter
 #tempo(4=120, parens: true)[Allegro]            tempo mark
 #transpose(concert)                             concert-pitch score
+#set info(title: [Sonata], composer: "…")       header fields
+#set page(paper: "a5", margin: 15mm)            paper and margins
+#set tempo(weight: "regular")                   set rule: an element's settings
+#show "pizz.": smallcaps                        show rule: how text is shown
 #style[ group.setting: value, group: (setting: value, …) ]
 #let name = [ music ]                           variable
 #include "path"                                  another file

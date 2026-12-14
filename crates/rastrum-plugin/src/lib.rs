@@ -155,6 +155,10 @@ pub fn style_docs_impl() -> Result<Vec<u8>, String> {
     serde_json::to_vec(&rastrum_core::Style::docs()).map_err(|e| e.to_string())
 }
 
+pub fn elements_impl() -> Result<Vec<u8>, String> {
+    serde_json::to_vec(rastrum_core::rules::ELEMENTS).map_err(|e| e.to_string())
+}
+
 pub fn commands_impl() -> Result<Vec<u8>, String> {
     serde_json::to_vec(rastrum_core::commands::COMMANDS).map_err(|e| e.to_string())
 }
@@ -217,6 +221,12 @@ pub extern "C" fn style_docs() -> i32 {
 #[no_mangle]
 pub extern "C" fn commands() -> i32 {
     reply(commands_impl())
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn elements() -> i32 {
+    reply(elements_impl())
 }
 
 #[cfg(target_arch = "wasm32")]

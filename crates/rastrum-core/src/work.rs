@@ -124,6 +124,8 @@ fn movement_doc(work: &Document, mi: usize, roster: &[PartDef], sources: &Source
     d.globals = work.globals.iter().chain(&m.doc.globals).cloned().collect();
     d.global_music = m.doc.global_music.clone();
     d.style = work.style.clone();
+    d.rules = work.rules.iter().chain(&m.doc.rules).cloned().collect();
+    d.scopes = work.scopes.clone();
     for e in &m.doc.style {
         if e.key.starts_with("page.") || e.key == "page" {
             Builder::push(diags, sources, Diagnostic::warning(sources, e.span, format!("`{}` is ignored inside a movement", e.key)))
@@ -211,6 +213,8 @@ struct Built {
     score: Option<Score>,
     attacca: Option<String>,
     tacet_list: Option<String>,
+    /// The rules its texts start with (see [`crate::base_rules`]).
+    rules: Vec<crate::rules::RuleOut>,
 }
 
 /// Build every selected movement's score. Errors go to `diags`.
@@ -248,7 +252,8 @@ fn build_all(doc: &Document, sources: &Sources, opts: &Options, diags: &mut Vec<
             dd.parts = roster.iter().filter(|p| players.as_ref().is_some_and(|pl| pl.contains(&p.handle))).cloned().collect();
             let (dd, oo) = crate::for_output(&dd, sources, opts, diags)?;
             let style = crate::resolve_style(&dd, sources, &oo, &mut vec![]);
-            out.push(Built { index: mi, opts: oo, style, score: None, attacca: None, tacet_list: None });
+            let rules = crate::base_rules(&dd);
+            out.push(Built { index: mi, opts: oo, style, score: None, attacca: None, tacet_list: None, rules });
             continue;
         }
         let tacet_players: Vec<PartDef> = roster.iter().filter(|r| !d.parts.iter().any(|p| p.handle == r.handle) && selected(&opts.parts, r)).cloned().collect();
@@ -294,7 +299,8 @@ fn build_all(doc: &Document, sources: &Sources, opts: &Options, diags: &mut Vec<
         let tacet_list = (full && style.movements.tacet_list && !tacet_players.is_empty())
             .then(|| format!("{} {}", tacet_players.iter().map(player_name).collect::<Vec<_>>().join(", "), style.movements.tacet_text));
         let attacca = attacca_text.map(|t| t.unwrap_or_else(|| style.movements.attacca_text.clone()));
-        out.push(Built { index: mi, opts: oo, style, score: Some(score), attacca, tacet_list });
+        let rules = crate::base_rules(&dd);
+        out.push(Built { index: mi, opts: oo, style, score: Some(score), attacca, tacet_list, rules });
     }
     Some((out, roster))
 }
@@ -323,6 +329,7 @@ pub fn engrave(doc: &Document, sources: &Sources, opts: &Options, mut diags: Vec
         part_scores: crate::part_scores(doc),
         page: page.clone(),
         style: base_style,
+        scopes: vec![crate::base_rules(&wd)],
         movements: vec![],
         diagnostics: vec![],
     };
@@ -335,6 +342,9 @@ pub fn engrave(doc: &Document, sources: &Sources, opts: &Options, mut diags: Vec
             continue;
         }
         let first_system = out.systems.len();
+        // This movement's scopes follow those before it.
+        let scope = out.scopes.len() as u32;
+        out.scopes.extend(crate::rules::flatten(&b.rules, &doc.scopes));
         if let Some(score) = &b.score {
             let pg = crate::page_for(&b.style, &b.opts, max_staves);
             let pg = crate::render::PageOut { staff_space_mm: page.staff_space_mm, line_width: page.line_width, ..pg };
@@ -344,7 +354,10 @@ pub fn engrave(doc: &Document, sources: &Sources, opts: &Options, mut diags: Vec
                     out.parts.push(p.clone());
                 }
             }
-            out.systems.extend(o.systems);
+            out.systems.extend(o.systems.into_iter().map(|mut s| {
+                s.texts.iter_mut().for_each(|t| t.scope += scope);
+                s
+            }));
         }
         let start = if out.movements.is_empty() {
             "none".to_string()
@@ -374,6 +387,7 @@ pub fn engrave(doc: &Document, sources: &Sources, opts: &Options, mut diags: Vec
             heading_size: st.heading_size,
             heading_align: st.heading_align.clone(),
             gap: st.gap,
+            scope,
         });
     }
     out.diagnostics = diags;

@@ -17,8 +17,14 @@ pub struct Document {
     /// The `#global[ … ]` block: a timeline of spacers and structural commands
     /// (time, key, marks, breaks) that applies to every part.
     pub global_music: Vec<Item>,
-    /// Settings from `#style[ … ]` blocks, as dotted keys (`beams.thickness`).
+    /// Settings from `#style[ … ]` blocks and set rules, as dotted keys (`beams.thickness`).
     pub style: Vec<StyleEntry>,
+    /// Set and show rules for text, written at this level (the whole file, or
+    /// the whole movement): Typst evaluates them on every text they select.
+    pub rules: Vec<Rule>,
+    /// Rules written in music, each with the scope it continues (see
+    /// [`ScopeNode`]). Only the work's top document holds them.
+    pub scopes: Vec<ScopeNode>,
     pub parts: Vec<PartDef>,
     /// `#score[ … ]`, `#parts[ … ]` and `#parts(@horn)[ … ]` blocks, in order.
     pub outputs: Vec<OutputBlock>,
@@ -76,7 +82,38 @@ pub struct OutputBlock {
     pub header: Vec<(String, String)>,
     pub globals: Vec<Item>,
     pub style: Vec<StyleEntry>,
+    pub rules: Vec<Rule>,
     pub span: Span,
+}
+
+/// A set or show rule for text, kept as Typst source for Typst to evaluate.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Rule {
+    pub kind: RuleKind,
+    /// The element it applies to (`tempo`, `markup`, `text`), or empty for a
+    /// show rule with a Typst selector (`"pizz."`, `strong`) or none.
+    pub element: String,
+    /// A show rule's Typst selector, when `element` is empty.
+    pub selector: String,
+    /// A set rule's `text()` arguments, or a show rule's transform.
+    pub body: String,
+    pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RuleKind {
+    Set,
+    Show,
+}
+
+/// A rule written in music. It applies to what follows it in its block: texts
+/// carry the id of the innermost scope they are in (1 + the index in
+/// [`Document::scopes`]; 0 is outside every rule written in music).
+#[derive(Clone, Debug)]
+pub struct ScopeNode {
+    pub parent: u32,
+    pub rule: Rule,
 }
 
 #[derive(Clone, Debug)]
@@ -100,6 +137,10 @@ pub struct PartDef {
     pub name: Option<String>,
     pub short_name: Option<String>,
     pub staves: Vec<StaffDef>,
+    /// The rules in music in effect where the part's music starts (those
+    /// written before its first note): for its name, lyrics, chord symbols
+    /// and other texts that are not written as commands.
+    pub scope: u32,
     pub span: Span,
 }
 
@@ -272,6 +313,8 @@ pub struct Markup {
     /// Other named arguments for Typst's `text()`, as Typst source
     /// (`fill: red, tracking: 0.5pt`).
     pub args: String,
+    /// The rules in music it is under (see [`ScopeNode`]).
+    pub scope: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -281,6 +324,8 @@ pub struct TempoSpec {
     pub bpm: Option<String>,
     /// Written as `(4=120)`: print the metronome mark in parentheses.
     pub paren: bool,
+    /// The rules in music it is under (see [`ScopeNode`]).
+    pub scope: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -303,7 +348,7 @@ pub enum Command {
     /// `#markup(placement: above, size: 12pt)[*con fuoco*]`.
     Markup(Markup),
     /// `#mark`, `#mark[B]`, `#mark(enclosure: circle)[Coda]`.
-    Rehearsal { label: Option<String>, enclosure: Option<String> },
+    Rehearsal { label: Option<String>, enclosure: Option<String>, scope: u32 },
     Segno,
     Coda,
     Pedal,

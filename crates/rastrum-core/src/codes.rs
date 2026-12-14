@@ -347,15 +347,35 @@ Write music for an instrument with another kind of staff as a part of its own:
 #part(flute)[ c''1 | r1 | #set instrument(piccolo) c1 ]
 ```
 "##;
-E0115, "unsupported set rule", r##"In music, `#set` changes the player's instrument: `#set instrument(piccolo)`.
-Set rules for other elements are planned.
+E0115, "unknown element in a rule", r##"A set or show rule names the element it applies to. Set rules name a text
+element (`tempo`, `markup`, `rehearsal`, `title`, …), a style group (`beams`,
+`slurs`, …), `page` or `info`. Show rules select a text element, a string or
+regex in text, or a Typst element in text such as `strong`. Elements the
+engraver draws (beams, noteheads, dynamics) take set rules only.
 
 ```rastrum,fail
-#part(flute)[ c''1 | #set text(size: 12pt) c1 ]
+#set tempp(weight: "regular")
+#part(flute)[ #tempo[Allegro] c''1 ]
 ```
 
 ```rastrum
-#part(flute)[ c''1 | c1 ]
+#set tempo(weight: "regular")
+#part(flute)[ #tempo[Allegro] c''1 ]
+```
+"##;
+E0116, "invalid setting in a set rule", r##"A set rule gives settings by name. Text elements take Typst's `text()`
+arguments (`size`, `weight`, `style`, `font`, `fill`, …) and their engraving
+settings; style groups take their style settings; `info` takes the header
+fields. Engraving settings, `page` and `info` apply to the whole score, so they
+cannot be set in music, where a rule applies only to what follows it.
+
+```rastrum,fail
+#part(flute)[ c''1 | #set rehearsal(enclosure: circle) #mark d1 ]
+```
+
+```rastrum
+#set rehearsal(enclosure: circle)
+#part(flute)[ c''1 | #mark d1 ]
 ```
 "##;
 E0201, "tablature", r##"Tab notes (`3s5`: fret 3 on string 5) and the commands `#tuning`, `#capo`

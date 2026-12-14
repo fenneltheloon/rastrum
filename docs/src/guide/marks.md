@@ -19,8 +19,9 @@ brackets and the metronome mark in parentheses:
 | `#tempo(4=120, parens: true)[Allegro]` | Allegro (♩ = 120) |
 | `#tempo(beat: 2, bpm: 60)` | 𝅗𝅥 = 60 |
 
-The metronome mark is put in parentheses **only** with `parens: true`. Dotted beats work as expected: `4.=60`. The text is bold unless
-`marks.tempo-bold` is off. The note symbol's size is `marks.metronome-scale`.
+The metronome mark is put in parentheses **only** with `parens: true`. Dotted beats work as expected: `4.=60`. The text is bold by a
+[default rule](../layout/rules.md#default-rules); `#set tempo(weight: "regular")`
+turns it off, and `#set metronome(…)` styles the metronome mark. The note symbol's size is `marks.metronome-scale`.
 
 ## Rehearsal marks
 

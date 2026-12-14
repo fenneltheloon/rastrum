@@ -333,6 +333,7 @@ pub fn engrave(score: &Score, style: &Style, page: &PageOut, opts: &Options) -> 
         part_scores: vec![],
         page: page.clone(),
         style: style.clone(),
+        scopes: vec![],
         movements: vec![],
         diagnostics: vec![],
     };
@@ -1508,6 +1509,8 @@ impl<'a> Engraver<'a> {
                 continue;
             }
             let mut c = Canvas::new();
+            // Texts on a staff follow the rules where its part's music starts.
+            c.scope = s.parts[s.staves[si].part].scope;
             self.draw_staff(&mut c, plan, si, sys_index, m_first, m_last, x0, x_end, si == top_staff, si == bottom_staff);
             canvases.push(Some(c));
         }
@@ -1554,14 +1557,16 @@ impl<'a> Engraver<'a> {
             let top = mids[shown[0]];
             let bot = mids[*shown.last().unwrap()];
             let lines: Vec<&str> = name.split('\n').collect();
+            sys.scope = p.scope;
             let cy = (top + bot) / 2.0 + size * 0.33 - (lines.len() as f64 - 1.0) * size * 0.6;
             for (li, line) in lines.iter().enumerate() {
                 sys.text(x0 - self.bracket_space() - 1.0, cy + li as f64 * size * 1.2, *line, size, "end", "normal", "name");
             }
             if p.tacet && sys_index == 0 {
                 let x = x0 + (x_end - x0) / 2.0;
-                sys.text(x, (top + bot) / 2.0 + 0.7, self.st.movements.tacet_text.clone(), self.st.text.name_size, "middle", "italic", "expression");
+                sys.text(x, (top + bot) / 2.0 + 0.7, self.st.movements.tacet_text.clone(), self.st.text.name_size, "middle", "italic", "tacet");
             }
+            sys.scope = 0;
         }
 
         let top = sys.min_y.min(0.0) - 0.5;
@@ -1801,7 +1806,7 @@ impl<'a> Engraver<'a> {
             }
             _ => {}
         }
-        c.text(x, y, label, bn.size, anchor, style, "measure-number");
+        c.text_in(0, x, y, label, bn.size, anchor, style, "measure-number");
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2938,11 +2943,11 @@ impl<'a> Engraver<'a> {
                 };
                 if goes_below {
                     let (r, y) = below.place(x0, x1, size, row_b);
-                    c.markup(x, y, &m.text, m.markup, size, anchor, style, "expression", &m.args);
+                    c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, "expression", &m.args);
                     row_b = r + 1;
                 } else {
                     let (r, y) = above.place(x0, x1, size, row_a);
-                    c.markup(x, y, &m.text, m.markup, size, anchor, style, "expression", &m.args);
+                    c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, "expression", &m.args);
                     row_a = r + 1;
                 }
             }
@@ -3032,7 +3037,7 @@ impl<'a> Engraver<'a> {
             let w = text_width(&shown_text(m), size, style.starts_with("bold"));
             let (xa, xb) = span_of(x, w, anchor);
             let (_, y) = rows.place(xa, xb, size, 0);
-            c.markup(x, y, &m.text, m.markup, size, anchor, style, "system-text", &m.args);
+            c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, "system-text", &m.args);
         }
     }
 
@@ -3130,7 +3135,7 @@ impl<'a> Engraver<'a> {
                 if matches!(s.measures[end].bar_end, BarType::RepeatEnd) {
                     c.line(xb, y, xb, y + 2.0, t);
                 }
-                c.text(xa + 0.5, y + 1.6, label.clone(), ts.volta_size, "start", "bold", "volta");
+                c.text_in(0, xa + 0.5, y + 1.6, label.clone(), ts.volta_size, "start", "bold", "volta");
                 mi = end + 1;
                 continue;
             }
@@ -3170,19 +3175,19 @@ impl<'a> Engraver<'a> {
             let top = top - row as f64 * row_h;
             match mark {
                 Mark::Tempo(tp) => {
+                    let outer = std::mem::replace(&mut c.scope, tp.scope);
                     let size = ts.tempo_size;
                     let y = top - 0.6;
                     let mut tx = x;
                     if let Some(text) = &tp.text {
-                        let style = if ms.tempo_bold { "bold" } else { "normal" };
-                        c.text(tx, y, text.clone(), size, "start", style, "tempo");
-                        tx += text_width(text, size, ms.tempo_bold) + 0.7;
+                        c.text(tx, y, text.clone(), size, "start", "bold", "tempo");
+                        tx += text_width(text, size, true) + 0.7;
                     }
                     if let (Some(beat), Some(bpm)) = (&tp.beat, &tp.bpm) {
                         // Parentheses only when written: `tempo "Allegro" (4=120)`.
                         let paren = tp.paren;
                         if paren {
-                            c.text(tx, y, "(", size * 0.9, "start", "normal", "tempo");
+                            c.text(tx, y, "(", size * 0.9, "start", "normal", "metronome");
                             tx += text_width("(", size * 0.9, false) + 0.08;
                         }
                         let g = metronome_glyph(beat.log);
@@ -3194,10 +3199,11 @@ impl<'a> Engraver<'a> {
                             tx += 0.6 * sc;
                         }
                         let s = format!(" = {bpm}{}", if paren { ")" } else { "" });
-                        c.text(tx + 0.1, y, s, size * 0.9, "start", "normal", "tempo");
+                        c.text(tx + 0.1, y, s, size * 0.9, "start", "normal", "metronome");
                     }
+                    c.scope = outer;
                 }
-                Mark::Rehearsal(label, enclosure) => {
+                Mark::Rehearsal(label, enclosure, scope) => {
                     let size = ts.rehearsal_size;
                     let y = top - 0.8;
                     let w = text_width(label, size, true);
@@ -3211,7 +3217,7 @@ impl<'a> Engraver<'a> {
                         "none" => {}
                         _ => c.stroke_rect(x - 0.4, y - size * 0.85, w + 0.8, size * 1.1, 0.16),
                     }
-                    c.text(x, y, label.clone(), size, "start", "bold", "rehearsal");
+                    c.text_in(*scope, x, y, label.clone(), size, "start", "bold", "rehearsal");
                     cursor = Some((*t, x + w + 1.4));
                 }
                 Mark::Segno => {
@@ -3226,7 +3232,7 @@ impl<'a> Engraver<'a> {
                     let size = self.markup_size(m, ts.tempo_size);
                     let style = markup_style(m);
                     let anchor = if m.anchor.is_empty() { "start" } else { m.anchor };
-                    c.markup(x, top - 0.6, &m.text, m.markup, size, anchor, style, "system-text", &m.args);
+                    c.markup_in(m.scope, x, top - 0.6, &m.text, m.markup, size, anchor, style, "system-text", &m.args);
                     cursor = Some((*t, x + width + 0.8));
                 }
             }
@@ -3239,7 +3245,7 @@ impl<'a> Engraver<'a> {
         let ms = &self.st.marks;
         match mark {
             Mark::Tempo(tp) => {
-                let mut w = tp.text.as_ref().map_or(0.0, |t| text_width(t, ts.tempo_size, ms.tempo_bold) + 0.7);
+                let mut w = tp.text.as_ref().map_or(0.0, |t| text_width(t, ts.tempo_size, true) + 0.7);
                 if let (Some(beat), Some(bpm)) = (&tp.beat, &tp.bpm) {
                     let g = glyph(metronome_glyph(beat.log));
                     w += g.advance.max(g.width()) * ms.metronome_scale + 0.6 * beat.dots as f64;
@@ -3247,7 +3253,7 @@ impl<'a> Engraver<'a> {
                 }
                 w
             }
-            Mark::Rehearsal(l, _) => text_width(l, ts.rehearsal_size, true) + 1.0,
+            Mark::Rehearsal(l, _, _) => text_width(l, ts.rehearsal_size, true) + 1.0,
             Mark::Segno => glyph("segno").width(),
             Mark::Coda => glyph("coda").width(),
             Mark::Text(m) => {

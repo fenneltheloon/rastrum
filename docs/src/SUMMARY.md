@@ -40,6 +40,7 @@
 # Layout and engraving
 
 - [The style system](layout/style.md)
+- [Set and show rules](layout/rules.md)
 - [Pages and paper sizes](layout/pages.md)
 - [Spacing and line breaks](layout/spacing.md)
 - [Accidentals and cautionaries](layout/accidentals.md)
@@ -57,6 +58,7 @@
 # Reference
 
 - [Style settings](reference/style.md)
+- [Elements](reference/elements.md)
 - [Commands](reference/commands.md)
 - [Instruments](reference/instruments.md)
 - [Paper sizes](reference/papers.md)

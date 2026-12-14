@@ -32,6 +32,9 @@ use crate::codes::*;
 use crate::diagnostic::Builder;
 use crate::Diagnostic;
 
+mod rules;
+pub(crate) use rules::escape_markup;
+
 pub const HEADER_KEYS: &[&str] = &[
     "title", "subtitle", "composer", "arranger", "lyricist", "poet", "opus", "copyright",
     "dedication", "piece", "instrument", "date", "source", "tagline",
@@ -135,11 +138,15 @@ pub fn parse_project(src: &str, loader: Loader) -> (Document, Vec<Diagnostic>, S
         global_span: None,
         owners: vec![],
         legacy_body: false,
+        scopes: vec![],
+        scope: 0,
+        part_scope: None,
     };
     let mut doc = Document::default();
     p.top_level_in(&mut doc, End::Eof);
     p.check_work(&doc);
     doc.file_owners = std::mem::take(&mut p.owners);
+    doc.scopes = std::mem::take(&mut p.scopes);
     (doc, p.diags, p.sources)
 }
 
@@ -187,6 +194,12 @@ struct Parser<'l> {
     /// An old bare `staff`/`voice`/`lyrics` was just reported: accept its `{`
     /// without a second error.
     legacy_body: bool,
+    /// Rules written in music so far, and the innermost one in effect here
+    /// (0: none). See [`ScopeNode`].
+    scopes: Vec<ScopeNode>,
+    scope: u32,
+    /// While parsing a part: the scope where its music starts.
+    part_scope: Option<u32>,
 }
 
 fn is_ident_char(c: char) -> bool {
@@ -493,7 +506,7 @@ impl<'l> Parser<'l> {
         if self.peek() == Some('[') {
             let open = self.pos;
             self.bump();
-            return Some((name.to_string(), self.text_block(open)));
+            return Some((name.to_string(), self.markup_block(open)));
         }
         if self.peek() == Some('(') {
             self.bump();
@@ -501,7 +514,7 @@ impl<'l> Parser<'l> {
             self.arg_list(&mut args);
             if let [a] = args.as_slice() {
                 if a.name.is_none() {
-                    return Some((name.to_string(), a.text.clone()));
+                    return Some((name.to_string(), escape_markup(&a.text)));
                 }
             }
         }
@@ -629,6 +642,11 @@ impl<'l> Parser<'l> {
                 break;
             }
             let start = self.pos;
+            if let Some(kw) = self.at_rule() {
+                self.pos += 1 + kw.len();
+                self.rule_top(doc, kw, start);
+                continue;
+            }
             if let Some(word) = self.at_structure() {
                 self.pos += 1 + word.len();
                 self.structure_top(doc, word, start);
@@ -864,14 +882,14 @@ impl<'l> Parser<'l> {
             let has_body = matches!(self.peek(), Some('[' | '{'));
             self.pos = save;
             if !has_body {
-                doc.outputs.push(OutputBlock { target, header: vec![], globals: vec![], style: vec![], span: self.sp(start) });
+                doc.outputs.push(OutputBlock { target, header: vec![], globals: vec![], style: vec![], rules: vec![], span: self.sp(start) });
                 return;
             }
         }
         let Some(close) = self.open_body(start, word) else { return };
         let mut inner = Document::default();
         self.output_body(&mut inner, start, word, End::Char(close));
-        doc.outputs.push(OutputBlock { target, header: inner.header, globals: inner.globals, style: inner.style, span: self.sp(start) });
+        doc.outputs.push(OutputBlock { target, header: inner.header, globals: inner.globals, style: inner.style, rules: inner.rules, span: self.sp(start) });
     }
 
     /// Part labels in an argument: `horn` or `(oboe, horn)`, with their spans.
@@ -921,6 +939,11 @@ impl<'l> Parser<'l> {
                 return;
             }
             let s = self.pos;
+            if let Some(kw) = self.at_rule() {
+                self.pos += 1 + kw.len();
+                self.rule_top(doc, kw, s);
+                continue;
+            }
             if let Some(k) = self.at_structure() {
                 self.pos += 1 + k.len();
                 match k {
@@ -994,6 +1017,7 @@ impl<'l> Parser<'l> {
             name: Some(String::new()),
             short_name: None,
             staves: vec![StaffDef { voices: vec![items], lyrics: vec![], span }],
+            scope: 0,
             span,
         });
     }
@@ -1222,7 +1246,7 @@ impl<'l> Parser<'l> {
         if !matches!(self.peek(), Some('[' | '{')) {
             // No body: the caller reports it.
             self.pos = save;
-            return Some(PartDef { handle, handle_span, instrument, instrument_span, name, short_name, staves: vec![], span: self.sp(start) });
+            return Some(PartDef { handle, handle_span, instrument, instrument_span, name, short_name, staves: vec![], scope: 0, span: self.sp(start) });
         }
         let close = self.open_body(start, "part")?;
         let mut p = self.part_with_body(handle, handle_span, instrument, name, short_name, start, End::Char(close));
@@ -1256,7 +1280,11 @@ impl<'l> Parser<'l> {
         self.drum_lines = inst.filter(|i| i.percussion).map(|i| i.staff_lines);
         let outer_part = self.cur_part.replace(handle.clone());
         let mut body = PartBody::default();
+        let (scope, outer_scope) = (self.scope, self.part_scope.take());
         self.part_body(&mut body, start, end);
+        let part_scope = self.part_scope.take().unwrap_or(self.scope);
+        self.scope = scope;
+        self.part_scope = outer_scope;
         self.cur_part = outer_part;
         let mut staves = body.staves;
         let mut implicit = body.implicit;
@@ -1274,7 +1302,7 @@ impl<'l> Parser<'l> {
             }
         }
         self.drum_lines = None;
-        PartDef { handle, handle_span, instrument, instrument_span: None, name, short_name, staves, span: self.sp(start) }
+        PartDef { handle, handle_span, instrument, instrument_span: None, name, short_name, staves, scope: part_scope, span: self.sp(start) }
     }
 
     // ── movements ──────────────────────────────────────────────────────
@@ -1333,7 +1361,7 @@ impl<'l> Parser<'l> {
         self.vars = work_vars;
         self.outer_vars = None;
         self.in_movement = false;
-        let title = title.or_else(|| inner.header.iter().find(|(k, _)| k == "title").map(|(_, v)| v.clone()));
+        let title = title.or_else(|| inner.header.iter().find(|(k, _)| k == "title").map(|(_, v)| crate::render::markup_plain(v)));
         inner.header.retain(|(k, _)| k != "title");
         doc.movements.push(Movement { handle, title, doc: inner, span: self.sp(start) });
     }
@@ -1484,7 +1512,9 @@ impl<'l> Parser<'l> {
         let mut st = StaffDef::default();
         let Some(close) = self.open_body(start, "staff") else { return st };
         let mut implicit: Vec<Item> = Vec::new();
+        let scope = self.scope;
         self.staff_body(&mut st, &mut implicit, start, End::Char(close));
+        self.scope = scope;
         if !implicit.is_empty() {
             st.voices.insert(0, implicit);
         }
@@ -1690,6 +1720,13 @@ impl<'l> Parser<'l> {
     /// Parse music until `#staff`/`#voice`/`#lyrics`, an `#include` or the
     /// part's or staff's closing bracket (`end`).
     fn music_seq_until_block(&mut self, end: End) -> Vec<Item> {
+        let scope = self.scope;
+        let items = self.music_seq_until_block_in(end);
+        self.scope = scope;
+        items
+    }
+
+    fn music_seq_until_block_in(&mut self, end: End) -> Vec<Item> {
         let mut items = Vec::new();
         let close = match end {
             End::Char(c) => Some(c),
@@ -1719,6 +1756,13 @@ impl<'l> Parser<'l> {
 
     /// Parse music items until `end`.
     fn music_seq(&mut self, end: End) -> Vec<Item> {
+        let scope = self.scope;
+        let items = self.music_seq_in(end);
+        self.scope = scope;
+        items
+    }
+
+    fn music_seq_in(&mut self, end: End) -> Vec<Item> {
         let start = self.pos;
         let mut items = Vec::new();
         // Inside `[ … ]` content, manual beams `[ ]` nest.
@@ -1744,7 +1788,7 @@ impl<'l> Parser<'l> {
             if end == End::TopLevel {
                 // Top-level implicit music stops at a top-level keyword.
                 let r = self.rest();
-                if self.at_structure().is_some() || ["part ", "title ", "composer ", "let ", "include ", "style ", "global ", "score ", "score{", "parts ", "parts{", "parts("].iter().any(|k| r.starts_with(k)) {
+                if self.at_structure().is_some() || self.at_rule().is_some() || ["part ", "title ", "composer ", "let ", "include ", "style ", "global ", "score ", "score{", "parts ", "parts{", "parts("].iter().any(|k| r.starts_with(k)) {
                     break;
                 }
             }
@@ -1760,6 +1804,9 @@ impl<'l> Parser<'l> {
     fn music_item(&mut self, items: &mut Vec<Item>) {
         let start = self.pos;
         let Some(c) = self.peek() else { return };
+        if self.part_scope.is_none() && self.at_rule().is_none() {
+            self.part_scope = Some(self.scope);
+        }
         if self.bare_dynamic(items, start) {
             return;
         }
@@ -2501,10 +2548,14 @@ impl<'l> Parser<'l> {
             }
             return;
         }
-        if name == "set" && !top_level {
+        if name == "set" && !top_level && self.rest().trim_start_matches([' ', '\t']).split(|c: char| !is_ident_char(c)).next() == Some("instrument") {
             if let Some(item) = self.set_rule(start) {
                 items.push(item);
             }
+            return;
+        }
+        if matches!(name.as_str(), "set" | "show") && !top_level {
+            self.rule_in_music(&name, start);
             return;
         }
         if STRUCTURE.contains(&name.as_str()) || HEADER_KEYS.contains(&name.as_str()) {
@@ -2607,7 +2658,10 @@ impl<'l> Parser<'l> {
             return None;
         }
         let call = self.call(entry);
-        self.check_args("set instrument", &call, entry);
+        for a in call.args.iter().filter(|a| a.name.as_deref().is_some_and(|n| !matches!(n, "id" | "name" | "short"))).cloned().collect::<Vec<_>>() {
+            let k = a.name.clone().unwrap_or_default();
+            self.arg_error(&a, format!("`#set instrument` has no option `{k}`")).label("unknown option").note("the options are: id, name, short");
+        }
         let Some(a) = call.get(0, "id").cloned() else {
             self.error(start, "name the instrument: `#set instrument(piccolo)`").code(E0114);
             return None;
@@ -2811,7 +2865,7 @@ impl<'l> Parser<'l> {
             if text.trim().is_empty() {
                 self.error(start, "empty text").code(E0203).help(format!("write the text in the quotes, e.g. `{prefix}\"dolce\"`"));
             } else {
-                items.push(self.cmd(Command::Markup(Markup { text, placement, ..Markup::default() }), start));
+                items.push(self.cmd(Command::Markup(Markup { text, placement, scope: self.scope, ..Markup::default() }), start));
             }
         } else {
             let n = items.len();
@@ -3161,7 +3215,7 @@ impl<'l> Parser<'l> {
                 Command::Clef(a.text)
             }
             "tempo" => {
-                let mut tp = TempoSpec { text: None, beat: None, bpm: None, paren: false };
+                let mut tp = TempoSpec { text: None, beat: None, bpm: None, paren: false, scope: self.scope };
                 for a in call.args.clone() {
                     match a.name.as_deref() {
                         None if a.quoted => {
@@ -3258,7 +3312,7 @@ impl<'l> Parser<'l> {
                     None => None,
                 };
                 let label = self.content_text(&call, written, "label").filter(|t| !t.is_empty());
-                Command::Rehearsal { label, enclosure }
+                Command::Rehearsal { label, enclosure, scope: self.scope }
             }
             "volta" => {
                 let label = match (&call.body, call.get(0, "number")) {
@@ -3510,7 +3564,7 @@ impl<'l> Parser<'l> {
     /// The options of `#markup(…)`: placement and layout options for Rastrum,
     /// the rest as Typst `text()` arguments.
     fn markup_options(&mut self, call: &Call, text: String) -> Markup {
-        let mut m = Markup { text, ..Markup::default() };
+        let mut m = Markup { text, scope: self.scope, ..Markup::default() };
         let mut args: Vec<String> = vec![];
         for a in call.args.iter().filter(|a| a.name.is_some()).cloned().collect::<Vec<_>>() {
             let k = a.name.as_deref().unwrap_or("");
@@ -3540,13 +3594,18 @@ impl<'l> Parser<'l> {
                     }
                 },
                 "style" => match v {
-                    "italic" | "oblique" => m.italic = Some(true),
-                    "normal" => m.italic = Some(false),
+                    "italic" | "oblique" | "normal" => {
+                        m.italic = Some(v != "normal");
+                        args.push(format!("style: \"{v}\""));
+                    }
                     _ => {
                         self.arg_error(&a, format!("unknown style `{v}`")).help("expected normal, italic or oblique");
                     }
                 },
-                "weight" if matches!(v, "bold" | "regular" | "normal") => m.bold = Some(v == "bold"),
+                "weight" if matches!(v, "bold" | "regular" | "normal") => {
+                    m.bold = Some(v == "bold");
+                    args.push(format!("weight: \"{}\"", if v == "normal" { "regular" } else { v }));
+                }
                 _ => {
                     // A Typst `text()` argument. Quote plain words where Typst wants a string.
                     let wants_string = matches!(k, "weight" | "font" | "lang" | "region" | "number-type");
@@ -3755,7 +3814,7 @@ mod tests {
         assert_eq!(m[0].anchor, "middle");
         assert_eq!(m[0].size, Some(TextSize::Pt(9.0)));
         assert_eq!((m[0].italic, m[0].bold), (Some(false), Some(true)));
-        assert_eq!(m[0].args, r#"fill: red, font: "Libertinus Serif""#);
+        assert_eq!(m[0].args, r#"style: "normal", weight: "bold", fill: red, font: "Libertinus Serif""#);
         assert_eq!((m[1].placement, m[1].args.as_str()), (Placement::Below, "tracking: 1pt"));
     }
 
@@ -3850,7 +3909,7 @@ mod tests {
         "#;
         let (doc, diags, _) = parse(src);
         assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
-        assert_eq!(doc.header[0].1, "Suite [No. 2]");
+        assert_eq!(doc.header[0].1, r"Suite \[No. 2\]");
         assert_eq!(doc.parts[0].name.as_deref(), Some("Violin I"));
         assert_eq!(doc.parts[0].short_name.as_deref(), Some("Vln. I"));
         // Beams inside a part body do not close it.

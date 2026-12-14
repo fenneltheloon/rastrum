@@ -1,0 +1,457 @@
+//! `#set` and `#show` rules (see [`crate::rules`]).
+
+use super::*;
+use crate::rules::{self as r, Element};
+
+/// What one rule gives: a rule for Typst, style settings, header fields.
+#[derive(Default)]
+pub(super) struct RuleParts {
+    pub rule: Option<Rule>,
+    pub style: Vec<StyleEntry>,
+    pub header: Vec<(String, String)>,
+}
+
+/// Escape plain text so that Typst markup prints it as it is.
+pub(crate) fn escape_markup(s: &str) -> String {
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        let start = i == 0;
+        if matches!(c, '\\' | '*' | '_' | '`' | '$' | '#' | '[' | ']' | '<' | '>' | '@' | '~' | '/') || (start && matches!(c, '=' | '-' | '+')) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// A transform followed by something else on its line (`upper c4 d`), which
+/// Typst would not read: a space outside brackets in an expression that is
+/// not a function (`it => …`) or a set rule.
+fn in_music_leftover(body: &str) -> bool {
+    if body.contains("=>") || body.starts_with("set ") {
+        return false;
+    }
+    let mut depth = 0i32;
+    let mut in_str = false;
+    for c in body.chars() {
+        match c {
+            '"' => in_str = !in_str,
+            '(' | '[' | '{' if !in_str => depth += 1,
+            ')' | ']' | '}' if !in_str => depth -= 1,
+            ' ' | '\t' if depth == 0 && !in_str => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+impl<'l> Parser<'l> {
+    /// After `#set` or `#show` (the word read, `start` at `#`). `in_music`:
+    /// written in music, where only rules for text are allowed.
+    pub(super) fn rule_statement(&mut self, kw: &str, start: usize, in_music: bool) -> RuleParts {
+        if kw == "show" {
+            return RuleParts { rule: self.show_rule(start), ..Default::default() };
+        }
+        self.skip_inline_ws();
+        let name_at = self.pos;
+        let target = self.ident();
+        if target.is_empty() {
+            self.skip_call_syntax();
+            self.error(start, "expected what to set after `#set`").code(E0115).help("e.g. `#set tempo(weight: \"regular\")` or `#set beams(thickness: 0.6)`");
+            return RuleParts::default();
+        }
+        let name_span = self.g(name_at, self.pos);
+        if self.peek() != Some('(') {
+            self.error(start, format!("expected the settings of `{target}` in parentheses")).code(E0116).help(format!("write `#set {target}(setting: value)`"));
+            return RuleParts::default();
+        }
+        self.bump();
+        let mut args = vec![];
+        self.arg_list(&mut args);
+        let span = self.sp(start);
+        let mut parts = RuleParts::default();
+        for a in args.iter().filter(|a| a.name.is_none()) {
+            self.arg_error(a, format!("`#set {target}` takes named settings only")).code(E0116).help(format!("write `#set {target}(setting: value)`"));
+        }
+        let named: Vec<Arg> = args.into_iter().filter(|a| a.name.is_some()).collect();
+        match target.as_str() {
+            "info" => {
+                if in_music {
+                    self.error_at(span, "header fields cannot be set in music").code(E0116).help("write `#set info(…)` at the top of the file, in a movement or in `#score[ … ]`/`#parts[ … ]`");
+                    return parts;
+                }
+                for a in &named {
+                    let k = a.name.clone().unwrap_or_default();
+                    if !r::INFO_FIELDS.contains(&k.as_str()) {
+                        let fields: Vec<String> = r::INFO_FIELDS.iter().map(|s| s.to_string()).collect();
+                        let near = closest(&k, &fields).map(str::to_string);
+                        let mut e = self.arg_error(a, format!("`info` has no field `{k}`")).code(E0116);
+                        if let Some(n) = near {
+                            e = e.help(format!("did you mean `{n}`?"));
+                        }
+                        e.note(format!("the fields are {}", r::INFO_FIELDS.join(", ")));
+                        continue;
+                    }
+                    let v = a.text.trim();
+                    let value = if a.quoted {
+                        escape_markup(&a.text)
+                    } else if let Some(inner) = v.strip_prefix('[').and_then(|v| v.strip_suffix(']')) {
+                        inner.trim().to_string()
+                    } else if v == "none" {
+                        String::new()
+                    } else {
+                        self.arg_error(a, format!("expected text for `{k}`")).code(E0116).help(format!("write `{k}: \"plain text\"` or `{k}: [*Typst* markup]`"));
+                        continue;
+                    };
+                    parts.header.push((k, value));
+                }
+            }
+            "page" => {
+                if in_music {
+                    self.error_at(span, "the page cannot be set in music").code(E0116).help("write `#set page(…)` at the top of the file, or in `#score[ … ]`/`#parts[ … ]`");
+                    return parts;
+                }
+                for a in &named {
+                    self.page_arg(a, &mut parts.style);
+                }
+            }
+            "instrument" => {
+                self.error_at(span, "`#set instrument(…)` goes in a player's music").code(E0114).help("write it in the part where the player changes instrument: `#part(flute)[ … #set instrument(piccolo) … ]`");
+            }
+            t => {
+                let Some(el) = self.element_named(t, name_span) else { return parts };
+                let mut typst = vec![];
+                for a in &named {
+                    let k = a.name.clone().unwrap_or_default();
+                    if let Some(key) = el.as_ref().and_then(|e| e.style_key(&k)).or_else(|| el.is_none().then(|| format!("{t}.{k}")).filter(|key| crate::style::Style::keys().contains(key))) {
+                        if in_music {
+                            let shown = format!("#set {t}({k}: {})", a.text);
+                            self.arg_error(a, format!("`{k}` is an engraving setting, which applies to the whole score")).code(E0116).help(format!("write `{shown}` at the top of the file, or in `#score[ … ]`/`#parts[ … ]`"));
+                            continue;
+                        }
+                        let value = self.arg_json(a);
+                        parts.style.push(StyleEntry { key, value, span: Span { start: a.start + self.base, end: a.end + self.base } });
+                    } else if el.is_some_and(|e| e.is_text()) && r::TEXT_ARGS.contains(&k.as_str()) {
+                        typst.push(format!("{k}: {}", r::typst_value(&k, a.text.trim(), a.quoted)));
+                    } else {
+                        let mut known: Vec<String> = vec![];
+                        if let Some(e) = el {
+                            known.extend(e.settings.iter().map(|(a, _)| a.to_string()));
+                            if e.is_text() {
+                                known.extend(r::TEXT_ARGS.iter().map(|s| s.to_string()));
+                            }
+                        }
+                        let group = el.map_or(Some(t), |e| e.group);
+                        if let Some(g) = group {
+                            known.extend(crate::style::Style::keys().iter().filter_map(|key| key.strip_prefix(&format!("{g}.")).map(str::to_string)));
+                        }
+                        let near = closest(&k, &known).map(str::to_string);
+                        let mut e = self.arg_error(a, format!("`{t}` has no setting `{k}`")).code(E0116);
+                        if let Some(n) = near {
+                            e = e.help(format!("did you mean `{n}`?"));
+                        }
+                        if el.is_some_and(|e| e.is_text()) {
+                            let _ = e.note("text elements take Typst's `text()` arguments, such as `size`, `weight`, `style`, `font` and `fill`");
+                        } else {
+                            let _ = e.note(format!("run `rastrum style {t}` for its settings"));
+                        }
+                    }
+                }
+                if !typst.is_empty() {
+                    parts.rule = Some(Rule { kind: RuleKind::Set, element: t.to_string(), selector: String::new(), body: typst.join(", "), span });
+                }
+            }
+        }
+        parts
+    }
+
+    /// The element or style group a rule names: `Some(Some(element))`,
+    /// `Some(None)` for a style group, `None` (reported) if unknown.
+    fn element_named(&mut self, t: &str, span: Span) -> Option<Option<&'static Element>> {
+        if let Some(e) = r::element(t) {
+            return Some(Some(e));
+        }
+        if r::style_groups().contains(&t) {
+            return Some(None);
+        }
+        let names: Vec<String> = r::all_names().iter().map(|s| s.to_string()).collect();
+        let near = closest(t, &names).map(str::to_string);
+        let mut e = self.error_at(span, format!("there is no element `{t}`")).code(E0115).label("unknown element");
+        if let Some(n) = near {
+            e = e.suggest(span, n.clone(), format!("did you mean `{n}`?"));
+        }
+        e.note("set rules name a text element (`tempo`, `markup`, `title`, …), a style group (`beams`, `slurs`, …), `page` or `info`");
+        None
+    }
+
+    /// An argument's value as a style value: `0.6`, `true`, `circle`, `"a4"`.
+    fn arg_json(&mut self, a: &Arg) -> serde_json::Value {
+        if a.quoted {
+            return serde_json::Value::String(a.text.clone());
+        }
+        let saved = self.pos;
+        let cut: Rc<str> = Rc::from(&self.src[..a.end]);
+        let full = std::mem::replace(&mut self.src, cut);
+        self.pos = a.start;
+        let v = self.style_value();
+        self.src = full;
+        self.pos = saved;
+        v
+    }
+
+    /// One argument of `#set page(…)`: Typst's names, or a `page` style setting.
+    fn page_arg(&mut self, a: &Arg, style: &mut Vec<StyleEntry>) {
+        let k = a.name.clone().unwrap_or_default();
+        let span = Span { start: a.start + self.base, end: a.end + self.base };
+        let v = a.text.trim().to_string();
+        let mut set = |key: &str, value: serde_json::Value| style.push(StyleEntry { key: format!("page.{key}"), value, span });
+        let s = |x: &str| serde_json::Value::String(x.to_string());
+        match k.as_str() {
+            "paper" => set("size", s(&v)),
+            "flipped" => match v.as_str() {
+                "true" => set("orientation", s("landscape")),
+                "false" => set("orientation", s("portrait")),
+                _ => {
+                    self.arg_error(a, "expected `true` or `false`").code(E0116);
+                }
+            },
+            "numbering" => set("page-numbers", serde_json::Value::Bool(v != "none")),
+            "margin" => {
+                let inner = v.strip_prefix('(').and_then(|v| v.strip_suffix(')'));
+                match inner {
+                    None => {
+                        for side in ["top", "bottom", "left", "right"] {
+                            set(&format!("margin-{side}"), s(&v));
+                        }
+                    }
+                    Some(inner) => {
+                        let mut entries: Vec<(String, String)> = vec![];
+                        for e in inner.split(',').map(str::trim).filter(|e| !e.is_empty()) {
+                            let Some((side, len)) = e.split_once(':') else { continue };
+                            entries.push((side.trim().to_string(), len.trim().to_string()));
+                        }
+                        // `rest` first, then `x`/`y`, then single sides, as in Typst.
+                        let order = |n: &str| match n {
+                            "rest" => 0,
+                            "x" | "y" => 1,
+                            _ => 2,
+                        };
+                        entries.sort_by_key(|(n, _)| order(n));
+                        for (side, len) in entries {
+                            let sides: &[&str] = match side.as_str() {
+                                "rest" => &["top", "bottom", "left", "right"],
+                                "x" | "inside" | "outside" => &["left", "right"],
+                                "y" => &["top", "bottom"],
+                                "top" => &["top"],
+                                "bottom" => &["bottom"],
+                                "left" => &["left"],
+                                "right" => &["right"],
+                                other => {
+                                    let other = other.to_string();
+                                    self.arg_error(a, format!("unknown margin `{other}`")).code(E0116).help("the margins are top, bottom, left, right, x, y and rest");
+                                    continue;
+                                }
+                            };
+                            for side in sides {
+                                set(&format!("margin-{side}"), s(&len));
+                            }
+                        }
+                    }
+                }
+            }
+            "width" | "height" => set(&k, s(&v)),
+            other => {
+                let key = format!("page.{other}");
+                if crate::style::Style::keys().contains(&key) {
+                    let value = self.arg_json(a);
+                    style.push(StyleEntry { key, value, span });
+                } else {
+                    let mut known: Vec<String> = ["paper", "width", "height", "flipped", "margin", "numbering"].iter().map(|s| s.to_string()).collect();
+                    known.extend(crate::style::Style::keys().iter().filter_map(|k| k.strip_prefix("page.").map(str::to_string)));
+                    let near = closest(other, &known).map(str::to_string);
+                    let other = other.to_string();
+                    let mut e = self.arg_error(a, format!("`page` has no setting `{other}`")).code(E0116);
+                    if let Some(n) = near {
+                        e = e.help(format!("did you mean `{n}`?"));
+                    }
+                    e.note("`#set page` takes Typst's `paper`, `width`, `height`, `flipped`, `margin` and `numbering`, and the `page` style settings");
+                }
+            }
+        }
+    }
+
+    /// After `#show`: `selector: transform`, to the end of the line.
+    fn show_rule(&mut self, start: usize) -> Option<Rule> {
+        self.skip_inline_ws();
+        let sel_start = self.pos;
+        let selector = self.typst_until(true);
+        let sel_end = self.pos;
+        if !self.eat(':') {
+            self.error(start, "expected `:` after the selector of a show rule").code(E0115).help("write `#show tempo: upper` or `#show \"pizz.\": smallcaps`");
+            return None;
+        }
+        self.skip_inline_ws();
+        let body = self.typst_until(false);
+        let span = self.sp(start);
+        if in_music_leftover(&body) {
+            let (t, rest) = body.split_once(' ').unwrap_or((&body, ""));
+            let (t, rest) = (t.to_string(), rest.to_string());
+            self.error(start, "a show rule runs to the end of its line").code(E0115).help(format!("end the line after `{t}`, and write `{rest}` on the next line"));
+            return None;
+        }
+        if body.is_empty() {
+            self.error(start, "expected what to show after `:`").code(E0115).help("e.g. `#show rehearsal: box.with(stroke: 1pt)`");
+            return None;
+        }
+        let sel = selector.trim().to_string();
+        let head: String = sel.chars().take_while(|&c| is_ident_char(c)).collect();
+        let sel_span = self.g(sel_start, sel_end);
+        if sel.is_empty() || sel.starts_with(['"', '<']) || r::TYPST_SELECTORS.iter().any(|t| sel == *t || sel.starts_with(&format!("{t}.")) || sel.starts_with(&format!("{t}("))) || head == "regex" {
+            return Some(Rule { kind: RuleKind::Show, element: String::new(), selector: sel, body, span });
+        }
+        match r::element(&head) {
+            Some(e) if e.name == "text" && sel == "text" => Some(Rule { kind: RuleKind::Show, element: String::new(), selector: sel, body, span }),
+            Some(e) if e.is_text() && sel == head => Some(Rule { kind: RuleKind::Show, element: head, selector: String::new(), body, span }),
+            Some(_) if sel != head => {
+                self.error_at(sel_span, format!("`{sel}` cannot select part of `{head}`")).code(E0115).help(format!("a show rule selects every `{head}`: `#show {head}: …`; put the rule inside a part or a block to limit it"));
+                None
+            }
+            _ if r::style_groups().contains(&head.as_str()) || matches!(head.as_str(), "page" | "info" | "instrument") => {
+                self.error_at(sel_span, format!("`{head}` is not text, so a show rule cannot change it")).code(E0115).help(format!("change its settings with `#set {head}(…)`"));
+                None
+            }
+            _ => {
+                let names: Vec<String> = r::ELEMENTS.iter().filter(|e| e.is_text()).map(|e| e.name.to_string()).chain(r::TYPST_SELECTORS.iter().map(|s| s.to_string())).collect();
+                let near = closest(&head, &names).map(str::to_string);
+                let mut e = self.error_at(sel_span, format!("there is no element `{head}`")).code(E0115).label("unknown element");
+                if let Some(n) = near {
+                    e = e.suggest(sel_span, n.clone(), format!("did you mean `{n}`?"));
+                }
+                e.note("a show rule selects a text element (`tempo`, `rehearsal`, `title`, …), text (`\"pizz.\"`, `regex(\"…\")`) or a Typst element in text (`strong`, `emph`)");
+                None
+            }
+        }
+    }
+
+    /// Typst source up to a `:` (for a selector) or to the end of the line or
+    /// a `;` (for a transform), with brackets balanced and strings skipped. A
+    /// closing bracket with none open ends it too, so the rule may end a block.
+    fn typst_until(&mut self, colon: bool) -> String {
+        let s = self.pos;
+        let mut depth = 0i32;
+        while let Some(c) = self.peek() {
+            match c {
+                '"' => {
+                    self.string();
+                    continue;
+                }
+                '(' | '[' | '{' => depth += 1,
+                ')' | ']' | '}' if depth == 0 => break,
+                ')' | ']' | '}' => depth -= 1,
+                ':' if colon && depth == 0 => break,
+                '\n' | ';' if depth == 0 => break,
+                '/' if depth == 0 && self.peek_at(1) == Some('/') => break,
+                _ => {}
+            }
+            self.bump();
+        }
+        let out = self.src[s..self.pos].trim().to_string();
+        if !colon {
+            self.eat(';');
+        }
+        out
+    }
+
+    /// A rule written in music: rules for text start a new scope here.
+    pub(super) fn rule_in_music(&mut self, kw: &str, start: usize) {
+        let parts = self.rule_statement(kw, start, true);
+        if let Some(rule) = parts.rule {
+            self.scopes.push(ScopeNode { parent: self.scope, rule });
+            self.scope = self.scopes.len() as u32;
+        }
+    }
+
+    /// A rule at the top level of a file, movement or output block.
+    pub(super) fn rule_top(&mut self, doc: &mut Document, kw: &str, start: usize) {
+        let parts = self.rule_statement(kw, start, false);
+        doc.style.extend(parts.style);
+        for (k, v) in parts.header {
+            doc.header.retain(|(hk, _)| *hk != k);
+            if !v.is_empty() {
+                doc.header.push((k, v));
+            }
+        }
+        if let Some(rule) = parts.rule {
+            doc.rules.push(rule);
+        }
+    }
+
+    /// `#set` or `#show` next, as a whole word: which one.
+    pub(super) fn at_rule(&self) -> Option<&'static str> {
+        ["set", "show"].into_iter().find(|k| self.at_hash(k))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::ast::RuleKind;
+
+    fn errors(src: &str) -> Vec<String> {
+        crate::parser::parse(src).1.iter().filter(|d| d.is_error()).map(|d| d.full_text()).collect()
+    }
+
+    #[test]
+    fn info_and_page() {
+        let (doc, d, _) = crate::parser::parse(
+            "#set info(title: [*Formatted* title], composer: \"A_B\", copyright: \"2026\")\n#set page(paper: \"a5\", flipped: true, margin: (x: 10mm, top: 5mm), numbering: none)\n#part(flute)[ c1 ]",
+        );
+        assert!(d.is_empty(), "{d:?}");
+        let h: Vec<(&str, &str)> = doc.header.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        assert_eq!(h, vec![("title", "*Formatted* title"), ("composer", "A\\_B"), ("copyright", "2026")]);
+        let st: Vec<(String, String)> = doc.style.iter().map(|e| (e.key.clone(), e.value.to_string())).collect();
+        for (k, v) in [("page.size", "\"a5\""), ("page.orientation", "\"landscape\""), ("page.margin-left", "\"10mm\""), ("page.margin-top", "\"5mm\""), ("page.page-numbers", "false")] {
+            assert!(st.contains(&(k.to_string(), v.to_string())), "{k}: {st:?}");
+        }
+    }
+
+    #[test]
+    fn text_rules_and_style_settings() {
+        let (doc, d, _) = crate::parser::parse("#set rehearsal(enclosure: circle, weight: regular, fill: red)\n#set beams(thickness: 0.6)\n#show \"pizz.\": smallcaps\n#part(flute)[ c1 ]");
+        assert!(d.is_empty(), "{d:?}");
+        assert_eq!(doc.rules[0].body, "weight: \"regular\", fill: red");
+        assert_eq!((doc.rules[1].kind, doc.rules[1].selector.as_str(), doc.rules[1].body.as_str()), (RuleKind::Show, "\"pizz.\"", "smallcaps"));
+        let keys: Vec<&str> = doc.style.iter().map(|e| e.key.as_str()).collect();
+        assert_eq!(keys, vec!["marks.rehearsal-enclosure", "beams.thickness"]);
+    }
+
+    #[test]
+    fn rules_in_music_are_scoped() {
+        let (doc, d, _) = crate::parser::parse("#part(flute)[ c4^\"a\" #set markup(fill: red) d^\"b\" #voices[ #show markup: upper\n e^\"c\" ][ f ] g^\"d\" ]");
+        assert!(d.is_empty(), "{d:?}");
+        assert_eq!(doc.scopes.len(), 2);
+        assert_eq!(doc.scopes[1].parent, 1);
+        let mut scopes = vec![];
+        fn walk(items: &[crate::ast::Item], out: &mut Vec<u32>) {
+            for i in items {
+                match i {
+                    crate::ast::Item::Cmd { cmd: crate::ast::Command::Markup(m), .. } => out.push(m.scope),
+                    crate::ast::Item::Voices { voices, .. } => voices.iter().for_each(|v| walk(v, out)),
+                    _ => {}
+                }
+            }
+        }
+        for v in &doc.parts[0].staves[0].voices {
+            walk(v, &mut scopes);
+        }
+        scopes.sort();
+        assert_eq!(scopes, vec![0, 1, 1, 2]);
+    }
+
+    #[test]
+    fn rule_errors() {
+        let e = errors("#set tempp(weight: bold)\n#set beams(thicknes: 1)\n#show beams: upper\n#part(flute)[ #set rehearsal(enclosure: circle) c1 #show tempo: upper c1 ]\n#set info(titel: \"x\")");
+        for w in ["there is no element `tempp`", "did you mean `thickness`", "`beams` is not text", "`enclosure` is an engraving setting", "a show rule runs to the end of its line", "`info` has no field `titel`"] {
+            assert!(e.iter().any(|m| m.contains(w)), "no error containing {w:?} in {e:?}");
+        }
+    }
+}

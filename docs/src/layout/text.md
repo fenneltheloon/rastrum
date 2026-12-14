@@ -5,7 +5,7 @@ expressions, chord symbols) uses **Noto Serif** by default. Change it with
 `text.font`:
 
 ```rastrum
-#style[ text.font: "Libertinus Serif" ]
+#set text(font: "Libertinus Serif")
 #tempo[Andante]
 #part(violin)[ c4^"dolce" d e f | g1 ]
 ```
@@ -24,18 +24,21 @@ The engraver does not draw text itself. For each system it returns a list of
 positioned text items, each with a **role** (`lyric`, `chord`, `name`, `tempo`,
 `expression` for staff text, `system-text`, `measure-number`, `rehearsal`, `tuplet`, `ottava`, `volta`,
 `label`, `tab` for fret numbers, `tuning` for tuning and capo labels). Typst sets them, so the text gets real font shaping, kerning and
-fallback. In Typst you can restyle any role:
+fallback. Each role is an element that [set and show rules](rules.md) name,
+so the score itself restyles its text:
 
-```typst
-#score(read("song.ras"), styles: (
-  chord: (font: "Inter", weight: "bold"),
-  lyric: (style: "italic"),
-))
+```rastrum
+#set chord-symbol(weight: "bold")
+#set lyrics(style: "italic")
+#part(soprano)[ "C" c'4 d e f | "G7" g1 | #lyrics[ la la la la la ] ]
 ```
 
+In Typst, the `styles:` argument still maps a role to extra `text()`
+arguments, below every rule of the score.
+
 Staff and system text (`^"dolce"`, `#markup[…]`) is Typst markup: Typst
-evaluates it, applies the role's arguments and then the text's own options, so
-`#markup(fill: red)[…]` wins over a `styles:` entry for its role. See
+evaluates it, applies the rules and then the text's own options, so
+`#markup(fill: red)[…]` wins over `#set markup(fill: blue)`. See
 [Staff and system text](../guide/text.md).
 
 The command-line tool embeds Noto Serif and Noto Sans, so scores look the same

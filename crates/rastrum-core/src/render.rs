@@ -35,6 +35,13 @@ pub struct TextItem {
     /// More named arguments for Typst's `text()`, as Typst source (`fill: red`).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub args: String,
+    /// The set and show rules that apply: an index into [`Output::scopes`].
+    #[serde(skip_serializing_if = "is_zero")]
+    pub scope: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// A dynamic (`p`, `sfz`) for use inside staff or system text (`#p` in
@@ -101,6 +108,11 @@ pub struct Output {
     pub page: PageOut,
     /// The effective style (defaults + score + host overrides).
     pub style: crate::style::Style,
+    /// The set and show rules for text: for each scope, the rules in effect,
+    /// outermost first. Scope 0 holds Rastrum's default rules and the score's
+    /// (the title block and bar numbers use it); texts under rules written
+    /// in music name their scope in [`TextItem::scope`].
+    pub scopes: Vec<Vec<crate::rules::RuleOut>>,
     /// In a work with movements, one entry per engraved movement, in order.
     /// Empty for a work written without `#movement` blocks.
     pub movements: Vec<MovementOut>,
@@ -137,6 +149,8 @@ pub struct MovementOut {
     pub heading_align: String,
     /// Extra space above the heading when it starts mid-page, in staff spaces.
     pub gap: f64,
+    /// The rules for its heading: an index into [`Output::scopes`].
+    pub scope: u32,
 }
 
 impl Output {
@@ -241,6 +255,8 @@ pub struct Canvas {
     pub max_y: f64,
     pub min_x: f64,
     pub max_x: f64,
+    /// The rules scope of the texts drawn now (see [`TextItem::scope`]).
+    pub scope: u32,
 }
 
 /// The visible characters of Typst markup, roughly: what `*strong*`,
@@ -414,7 +430,7 @@ impl Canvas {
         let text = text.into();
         let w = text_width(&text, size, style.starts_with("bold"));
         self.grow_text(x, y, w, size, anchor);
-        self.texts.push(TextItem { x, y, text, size, anchor, style, role, markup: false, args: String::new() });
+        self.texts.push(TextItem { x, y, text, size, anchor, style, role, markup: false, args: String::new(), scope: self.scope });
     }
 
     /// Staff or system text: plain or Typst markup, with extra `text()`
@@ -427,7 +443,23 @@ impl Canvas {
             // Dynamic glyphs (`#p`) hang further below the baseline than letters.
             self.grow(x, y, x, y + 0.9);
         }
-        self.texts.push(TextItem { x, y, text: text.to_string(), size, anchor, style, role, markup, args: args.to_string() });
+        self.texts.push(TextItem { x, y, text: text.to_string(), size, anchor, style, role, markup, args: args.to_string(), scope: self.scope });
+    }
+
+    /// [`Canvas::text`] under the rules of `scope`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn text_in(&mut self, scope: u32, x: f64, y: f64, text: impl Into<String>, size: f64, anchor: &'static str, style: &'static str, role: &'static str) {
+        let outer = std::mem::replace(&mut self.scope, scope);
+        self.text(x, y, text, size, anchor, style, role);
+        self.scope = outer;
+    }
+
+    /// [`Canvas::markup`] under the rules of `scope`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn markup_in(&mut self, scope: u32, x: f64, y: f64, text: &str, markup: bool, size: f64, anchor: &'static str, style: &'static str, role: &'static str, args: &str) {
+        let outer = std::mem::replace(&mut self.scope, scope);
+        self.markup(x, y, text, markup, size, anchor, style, role, args);
+        self.scope = outer;
     }
 
     fn grow_text(&mut self, x: f64, y: f64, w: f64, size: f64, anchor: &str) {
