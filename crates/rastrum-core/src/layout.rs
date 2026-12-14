@@ -834,6 +834,10 @@ impl<'a> Engraver<'a> {
             for v in &st.voices {
                 for e in &v.events {
                     if e.kind == EvKind::Skip {
+                        // A chord symbol keeps its bar out of a multi-bar rest.
+                        if e.chord_symbol.is_some() {
+                            all_rest[e.measure] = false;
+                        }
                         continue;
                     }
                     has_any[e.measure] = true;
@@ -841,6 +845,11 @@ impl<'a> Engraver<'a> {
                         all_rest[e.measure] = false;
                     }
                 }
+            }
+        }
+        if self.st.chords.system != "none" {
+            for (t, _) in &s.chords {
+                all_rest[s.measure_at(*t)] = false;
             }
         }
         let mut mark_measures = vec![false; nm];
@@ -959,7 +968,9 @@ impl<'a> Engraver<'a> {
                         continue;
                     }
                     if e.kind == EvKind::Skip {
-                        add(e.time, 0.0, 0.0, 0.0, 0.0);
+                        // A spacer in a chords line takes the room of its symbol.
+                        let cw = e.chord_symbol.as_ref().map_or(0.0, |cs| text_width(&chord_text(cs), chord_size, false));
+                        add(e.time, 0.0, 0.0, 0.0, cw);
                         continue;
                     }
                     if e.kind != EvKind::MeasureRest {
@@ -984,6 +995,14 @@ impl<'a> Engraver<'a> {
                         left += 3.0;
                     }
                     add(e.time, left, sh.right, ly, cw);
+                }
+            }
+        }
+        // The system-wide chord line.
+        if self.st.chords.system != "none" {
+            for (t, cs) in &s.chords {
+                if s.measure_at(*t) == u.first {
+                    add(*t, 0.0, 0.0, 0.0, text_width(&chord_text(cs), chord_size, false));
                 }
             }
         }
@@ -1394,6 +1413,45 @@ impl<'a> Engraver<'a> {
         plans
     }
 
+    /// The staves that show the system-wide chord line in a system with
+    /// these visible staves (`chords.system`): the highest shown staff of
+    /// each group, of each part, or of the system.
+    fn system_chord_staves(&self, vis: &[bool]) -> Vec<bool> {
+        let s = self.s;
+        let mut out = vec![false; vis.len()];
+        if s.chords.is_empty() {
+            return out;
+        }
+        let first_shown = |parts: std::ops::RangeInclusive<usize>| parts.flat_map(|pi| s.parts[pi].staves.clone()).find(|&si| vis[si]);
+        match self.st.chords.system.as_str() {
+            "none" => {}
+            "top" => {
+                if let Some(si) = vis.iter().position(|v| *v) {
+                    out[si] = true;
+                }
+            }
+            "parts" => {
+                for pi in 0..s.parts.len() {
+                    if let Some(si) = first_shown(pi..=pi) {
+                        out[si] = true;
+                    }
+                }
+            }
+            _ => {
+                let groups = self.bracket_groups();
+                let mut pi = 0;
+                while pi < s.parts.len() {
+                    let last = groups.iter().find(|g| g.0 == pi).map_or(pi, |g| g.1);
+                    if let Some(si) = first_shown(pi..=last) {
+                        out[si] = true;
+                    }
+                    pi = last + 1;
+                }
+            }
+        }
+        out
+    }
+
     fn bracket_groups(&self) -> Vec<(usize, usize)> {
         if !self.st.brackets.show {
             return vec![];
@@ -1515,6 +1573,8 @@ impl<'a> Engraver<'a> {
         let top_staff = vis.iter().position(|v| *v).unwrap_or(0);
         let bottom_staff = vis.iter().rposition(|v| *v).unwrap_or(0);
 
+        let chord_staves = self.system_chord_staves(&vis);
+
         // Draw each staff into its own canvas (y relative to its middle line).
         let mut canvases: Vec<Option<Canvas>> = vec![];
         for si in 0..staff_count {
@@ -1523,7 +1583,7 @@ impl<'a> Engraver<'a> {
                 continue;
             }
             let mut c = Canvas::new();
-            self.draw_staff(&mut c, plan, si, sys_index, m_first, m_last, x0, x_end, si == top_staff, si == bottom_staff);
+            self.draw_staff(&mut c, plan, si, sys_index, m_first, m_last, x0, x_end, si == top_staff, si == bottom_staff, chord_staves[si]);
             canvases.push(Some(c));
         }
 
@@ -1852,12 +1912,12 @@ impl<'a> Engraver<'a> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn draw_staff(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, sys_index: usize, m_first: usize, m_last: usize, x0: f64, x_end: f64, is_top: bool, is_bottom: bool) {
+    fn draw_staff(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, sys_index: usize, m_first: usize, m_last: usize, x0: f64, x_end: f64, is_top: bool, is_bottom: bool, system_chords: bool) {
         let s = self.s;
         let st = &s.staves[si];
         self.draw_fret_labels(c, plan, si, sys_index, m_first, m_last, x0);
         if st.tab.is_some() {
-            self.draw_tab_staff(c, plan, si, sys_index, m_first, m_last, x0, x_end, is_top, is_bottom);
+            self.draw_tab_staff(c, plan, si, sys_index, m_first, m_last, x0, x_end, is_top, is_bottom, system_chords);
             return;
         }
         // Staff lines.
@@ -1966,7 +2026,7 @@ impl<'a> Engraver<'a> {
             self.draw_tuplets(c, plan, si, vi, m_first, m_last, &lines);
         }
         // Expression layer: dynamics, hairpins, lyrics, chords, texts.
-        self.draw_annotations(c, plan, si, m_first, m_last, x0, x_end, is_top, is_bottom);
+        self.draw_annotations(c, plan, si, m_first, m_last, x0, x_end, is_top, is_bottom, system_chords);
     }
 
     fn max_left_at(&self, si: usize, t: Frac) -> f64 {
@@ -2721,7 +2781,7 @@ impl<'a> Engraver<'a> {
 
     // ── annotations ─────────────────────────────────────────────────────
     #[allow(clippy::too_many_arguments)]
-    fn draw_annotations(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, m_first: usize, m_last: usize, x0: f64, x_end: f64, is_top: bool, is_bottom: bool) {
+    fn draw_annotations(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, m_first: usize, m_last: usize, x0: f64, x_end: f64, is_top: bool, is_bottom: bool, system_chords: bool) {
         let s = self.s;
         let sty = self.st;
         let ts = &sty.text;
@@ -2897,20 +2957,39 @@ impl<'a> Engraver<'a> {
 
         // Chord symbols, condensing labels and expression texts above / below.
         let mut above_y = c.min_y.min(-half) - 0.8;
-        let has_chords = st.voices.iter().any(|v| v.events.iter().any(|e| in_sys(e.measure) && e.chord_symbol.is_some()));
-        if has_chords {
-            let chord_y = (above_y - 0.4).min(-half - 2.2);
-            for (vi, v) in st.voices.iter().enumerate() {
-                for (ei, e) in v.events.iter().enumerate() {
-                    if in_sys(e.measure) {
-                        if let Some(cs) = &e.chord_symbol {
-                            let x = self.ex(plan, si, vi, ei);
-                            c.text(x, chord_y, chord_text(cs), ts.chord_size, "start", "normal", "chord");
-                        }
-                    }
+        // Chord symbols: the staff's `#chords` lines, above or below, and
+        // the system-wide line on the staves `chords.system` chooses.
+        let mut chords_above: Vec<(f64, &str)> = vec![];
+        let mut chords_below: Vec<(f64, &str)> = vec![];
+        for (vi, v) in st.voices.iter().enumerate() {
+            for (ei, e) in v.events.iter().enumerate() {
+                if let (true, Some(cs)) = (in_sys(e.measure), &e.chord_symbol) {
+                    let x = self.ex(plan, si, vi, ei);
+                    if v.chords.unwrap_or(true) { chords_above.push((x, cs)) } else { chords_below.push((x, cs)) }
                 }
             }
+        }
+        if system_chords {
+            for (t, cs) in &s.chords {
+                let mi = s.measure_at(*t);
+                if in_sys(mi) {
+                    chords_above.push((self.x_of(plan, *t, mi), cs));
+                }
+            }
+        }
+        let distance = sty.chords.staff_distance;
+        if !chords_above.is_empty() {
+            let chord_y = (above_y - 0.4).min(-half - distance);
+            for (x, cs) in &chords_above {
+                c.text(*x, chord_y, chord_text(cs), ts.chord_size, "start", "normal", "chord");
+            }
             above_y = chord_y - ts.chord_size;
+        }
+        if !chords_below.is_empty() {
+            let chord_y = (c.max_y + 0.6).max(half + distance - 0.6) + ts.chord_size * 0.7;
+            for (x, cs) in &chords_below {
+                c.text(*x, chord_y, chord_text(cs), ts.chord_size, "start", "normal", "chord");
+            }
         }
         // Staff text clears only the music drawn under it (notes, beams,
         // chord symbols), not the highest point of the whole system, so a
@@ -3604,6 +3683,29 @@ mod tests {
         let out = engrave(src, opts).unwrap_or_else(|d| panic!("{d:?}"));
         let sys = &out.systems[0];
         sys.texts.iter().cloned().map(|mut t| { t.y -= sys.staves[0]; t }).collect()
+    }
+
+    #[test]
+    fn system_chords_follow_the_setting() {
+        // Flute and oboe share a bracket; the piano is a group of its own.
+        let music = r#"#chords[ "Cmaj7" s1 ]
+#part(flute)[ e1 ] #part(oboe)[ c1 ] #part(piano)[ #staff[ g1 ] #staff[ c,1 ] ]"#;
+        let count = |system: &str| {
+            let src = format!("#style[ chords: (system: {system}) ]\n{music}");
+            texts(&src, &Options::default()).iter().filter(|t| t.role == "chord" && t.text == "Cmaj7").count()
+        };
+        assert_eq!(count("groups"), 2);
+        assert_eq!(count("top"), 1);
+        assert_eq!(count("parts"), 3);
+        assert_eq!(count("none"), 0);
+    }
+
+    #[test]
+    fn staff_chords_above_and_below() {
+        let src = r#"#part(violin)[ #chords[ "A" s1 ] #voices[ c'1 ][ #chords(place: below)[ "B" s1 ] ] ]"#;
+        let t = texts(src, &Options::default());
+        let y = |s: &str| t.iter().find(|i| i.text == s).unwrap_or_else(|| panic!("no {s:?} in {t:?}")).y;
+        assert!(y("A") < -2.0 && y("B") > 2.0, "{t:?}");
     }
 
     #[test]

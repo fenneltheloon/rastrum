@@ -41,7 +41,7 @@ pub const HEADER_KEYS: &[&str] = &[
 /// `#staff[…]`, `#global[…]`, `#let`, `#include`, …. Header fields
 /// ([`HEADER_KEYS`]) are commands of the same kind: `#title[…]`.
 pub const STRUCTURE: &[&str] = &[
-    "part", "staff", "voice", "dynamics", "lyrics", "global", "movement", "tacet", "let", "include", "style", "score", "parts",
+    "part", "staff", "voice", "dynamics", "chords", "lyrics", "global", "movement", "tacet", "let", "include", "style", "score", "parts",
 ];
 
 /// The command spelling of an old bare statement, for the error message:
@@ -105,7 +105,7 @@ pub use crate::commands::DYNAMICS;
 /// Parse a single self-contained source (includes are reported as errors).
 /// Music that is nothing but `#dynamics[ … ]` lines (and no notes of its own).
 fn only_lines(items: &[Item]) -> bool {
-    !items.is_empty() && items.iter().all(|i| matches!(i, Item::DynamicsLine { .. }))
+    !items.is_empty() && items.iter().all(|i| matches!(i, Item::DynamicsLine { .. } | Item::ChordsLine { .. }))
 }
 
 pub fn parse(src: &str) -> (Document, Vec<Diagnostic>, Sources) {
@@ -133,6 +133,8 @@ pub fn parse_project(src: &str, loader: Loader) -> (Document, Vec<Diagnostic>, S
         cur_part: None,
         outer_vars: None,
         global_span: None,
+        chords_span: None,
+        chord_symbols: 0,
         owners: vec![],
         legacy_body: false,
     };
@@ -182,6 +184,11 @@ struct Parser<'l> {
     outer_vars: Option<Vec<String>>,
     /// Where a work-level `#global[ … ]` was written.
     global_span: Option<Span>,
+    /// Where a work-level system `#chords[ … ]` was written.
+    chords_span: Option<Span>,
+    /// Inside a `#chords[ … ]` line or a `#let` body: a quoted string in
+    /// music is a chord symbol (elsewhere it is an error).
+    chord_symbols: u32,
     /// Which movement and part each included file belongs to.
     owners: Vec<FileOwner>,
     /// An old bare `staff`/`voice`/`lyrics` was just reported: accept its `{`
@@ -671,7 +678,7 @@ impl<'l> Parser<'l> {
                 continue;
             }
             match word.as_str() {
-                w if HEADER_KEYS.contains(&w) || (STRUCTURE.contains(&w) && !matches!(w, "staff" | "voice" | "dynamics" | "lyrics")) => {
+                w if HEADER_KEYS.contains(&w) || (STRUCTURE.contains(&w) && !matches!(w, "staff" | "voice" | "dynamics" | "chords" | "lyrics")) => {
                     let w = w.to_string();
                     if matches!(w.as_str(), "score" | "parts") && !self.at_output_block(&w) {
                         self.pos = start;
@@ -768,6 +775,20 @@ impl<'l> Parser<'l> {
                 if let Some(c) = self.open_body(start, "global") {
                     let items = self.music_seq(End::Char(c));
                     doc.global_music.extend(items);
+                }
+            }
+            "chords" => {
+                // System-wide: one line of chord symbols for the whole score.
+                if !self.in_movement {
+                    self.chords_span.get_or_insert(self.sp(start));
+                }
+                if let Some(Item::ChordsLine { place, items, span }) = self.chords_line(start) {
+                    if place.is_some() {
+                        self.error_at(span, "a system-wide chords line has no `place`")
+                            .code(E0117)
+                            .help("choose the staves it is drawn on with the style setting `chords.system`: `groups`, `top`, `parts` or `none`");
+                    }
+                    doc.system_chords.extend(items);
                 }
             }
             "style" => {
@@ -995,7 +1016,10 @@ impl<'l> Parser<'l> {
             self.error(start, format!("expected `[` after `#let {name} =`")).code(E0103).help(format!("write the music in brackets: `#let {name} = [ c4 d e ]`"));
             return;
         };
+        // A variable may hold chord symbols, to be used in a `#chords` line.
+        self.chord_symbols += 1;
         let items = self.music_seq(End::Char(close));
+        self.chord_symbols -= 1;
         self.vars.insert(name, items);
     }
 
@@ -1304,6 +1328,12 @@ impl<'l> Parser<'l> {
                 .code(E0105)
                 .help(format!("this work has movements, so `#part({})[ … ]` goes inside each `#movement[ … ]` it plays in", p.handle));
         }
+        if let Some(sp) = self.chords_span {
+            self.error_at(sp, "a system-wide `#chords[ … ]` outside the movements of a work")
+                .code(E0105)
+                .help("put it inside the movement it belongs to")
+                .note("this work has movements, and the spacers of `#chords[ … ]` count the bars of one movement");
+        }
         if let Some(sp) = self.global_span {
             self.error_at(sp, "`#global[ … ]` outside the movements of a work")
                 .code(E0105)
@@ -1548,6 +1578,63 @@ impl<'l> Parser<'l> {
         Some(Item::DynamicsLine { place, items, span: whole })
     }
 
+    /// After `#chords`: `(place: below)[ … ]`, a line of spacers carrying
+    /// chord symbols: `#chords[ "F7" s2 "Bb7" s2 | "F7" s1 ]`. In music it
+    /// runs beside the staff from where it is written; at the top level it is
+    /// the score's system-wide chord line.
+    fn chords_line(&mut self, start: usize) -> Option<Item> {
+        let args = if self.peek() == Some('(') { self.struct_args() } else { vec![] };
+        let mut place = None;
+        for a in &args {
+            match (a.name.as_deref(), a.text.trim()) {
+                (Some("place"), "above") => place = Some(true),
+                (Some("place"), "below") => place = Some(false),
+                (Some("place"), "auto") => place = None,
+                (Some("place"), v) => {
+                    let v = v.to_string();
+                    self.arg_error(a, format!("unknown placement `{v}`")).help("`place` is `above`, `below` or `auto`");
+                }
+                (None, _) => {
+                    let sp = self.g(a.start, a.start);
+                    self.arg_error(a, "`#chords` takes named options only").suggest(sp, "place: ", "name the option");
+                }
+                (Some(k), _) => {
+                    let k = k.to_string();
+                    self.arg_error(a, format!("`#chords` has no option `{k}`")).label("unknown option").help("the only option is `place`");
+                }
+            }
+        }
+        let c = self.open_body(start, "chords")?;
+        self.chord_symbols += 1;
+        let items = self.music_seq(End::Char(c));
+        self.chord_symbols -= 1;
+        let whole = self.sp(start);
+        self.check_chords_line(&items, whole);
+        Some(Item::ChordsLine { place, items, span: whole })
+    }
+
+    fn check_chords_line(&mut self, items: &[Item], whole: Span) {
+        for it in items {
+            let span = match it {
+                Item::Note { span, .. } | Item::Chord { span, .. } | Item::Rest { span, .. } | Item::MeasureRest { span, .. } | Item::Voices { span, .. } => *span,
+                Item::Tuplet { items, .. } => {
+                    self.check_chords_line(items, whole);
+                    continue;
+                }
+                Item::Grace { .. } | Item::Cue { .. } => whole,
+                Item::DynamicsLine { span, .. } | Item::ChordsLine { span, .. } => {
+                    self.error_at(*span, "lines do not nest in a chords line").code(E0117);
+                    continue;
+                }
+                _ => continue,
+            };
+            self.error_at(span, "a chords line holds chord symbols on spacers, not notes or rests")
+                .code(E0117)
+                .secondary(whole, "in this chords line")
+                .help("move through time with spacers: `#chords[ \"F7\" s2 \"Bb7\" s2 ]`");
+        }
+    }
+
     fn check_dynamics_line(&mut self, items: &[Item], whole: Span) {
         for it in items {
             let span = match it {
@@ -1557,7 +1644,7 @@ impl<'l> Parser<'l> {
                     continue;
                 }
                 Item::Grace { .. } | Item::Cue { .. } => whole,
-                Item::DynamicsLine { span, .. } => {
+                Item::DynamicsLine { span, .. } | Item::ChordsLine { span, .. } => {
                     self.error_at(*span, "dynamics lines do not nest").code(E0106);
                     continue;
                 }
@@ -1780,7 +1867,16 @@ impl<'l> Parser<'l> {
             }
             '"' => {
                 let s = self.string().unwrap_or_default();
-                items.push(Item::ChordSymbol(s));
+                if self.chord_symbols > 0 {
+                    items.push(Item::ChordSymbol(s));
+                } else {
+                    let sp = self.sp(start);
+                    self.error_at(sp, "a chord symbol goes in a `#chords[ … ]` line")
+                        .code(E0117)
+                        .label("a quoted string in music")
+                        .help(format!("write the chord symbols on spacers beside the music: `#chords[ \"{s}\" s1 ]`"))
+                        .note("text above or below a note is written `^\"…\"` or `_\"…\"`");
+                }
             }
             '{' => {
                 self.bump();
@@ -2446,6 +2542,13 @@ impl<'l> Parser<'l> {
         if name == "voices" && !top_level {
             if let Some(v) = self.voices(start) {
                 items.push(v);
+            }
+            return;
+        }
+        if name == "chords" && !top_level {
+            // Inline: a line of chord symbols from this point in the music.
+            if let Some(line) = self.chords_line(start) {
+                items.push(line);
             }
             return;
         }
@@ -3998,6 +4101,29 @@ mod tests {
         ] {
             let (_, diags, _) = parse(src);
             assert!(diags.iter().any(|d| d.is_error() && d.full_text().contains(want)), "{src}: {diags:?}");
+        }
+    }
+
+    #[test]
+    fn chords_line() {
+        // In music: a line of chord symbols on spacers, like a dynamics line.
+        let (doc, diags, _) = parse(r#"#part(violin)[ #chords(place: below)[ "C" s2 "G7" s2 ] c1 ]"#);
+        assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
+        let v = &doc.parts[0].staves[0].voices;
+        assert!(matches!(&v[0][0], Item::ChordsLine { place: Some(false), items, .. } if matches!(&items[0], Item::ChordSymbol(s) if s == "C")));
+        // At the top level: the system-wide line.
+        let (doc, diags, _) = parse(r#"#chords[ "C" s1 | "F" s1 ] #part(violin)[ c1 | f1 ]"#);
+        assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
+        assert!(matches!(&doc.system_chords[0], Item::ChordSymbol(s) if s == "C"));
+        assert_eq!(doc.system_chords.iter().filter(|i| matches!(i, Item::ChordSymbol(_))).count(), 2);
+        // A variable may hold chord symbols.
+        let (_, diags, _) = parse(r#"#let ch = [ "C" s1 ] #part(violin)[ #chords[ #ch ] c1 ]"#);
+        assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
+        // A quoted string in ordinary music, a note in a chords line, and
+        // `place` on the system-wide line are errors.
+        for src in [r#"#part(violin)[ "C" c1 ]"#, r#"#part(violin)[ #chords[ "C" c1 ] ]"#, r#"#chords(place: above)[ "C" s1 ] #part(violin)[ c1 ]"#] {
+            let (_, diags, _) = parse(src);
+            assert!(diags.iter().any(|d| d.is_error() && d.code == "E0117"), "{src}: {diags:?}");
         }
     }
 

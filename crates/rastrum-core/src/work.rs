@@ -123,6 +123,7 @@ fn movement_doc(work: &Document, mi: usize, roster: &[PartDef], sources: &Source
     let mut d = Document { header: work.header.clone(), ..Default::default() };
     d.globals = work.globals.iter().chain(&m.doc.globals).cloned().collect();
     d.global_music = m.doc.global_music.clone();
+    d.system_chords = m.doc.system_chords.clone();
     d.style = work.style.clone();
     for e in &m.doc.style {
         if e.key.starts_with("page.") || e.key == "page" {

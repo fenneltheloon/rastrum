@@ -205,6 +205,12 @@ style_group!(ArticulationStyle, "articulations", "Articulations", "Articulations
     staff_padding: f64 = 1.0; "Minimum distance of ornaments and fermatas from the staff."
 });
 
+style_group!(ChordStyle, "chords", "Chord symbols", "Chord symbols from `#chords[ … ]` lines: where a staff's line puts them, and which staves show the system-wide line. Their font and size are `text.chord-font` and `text.chord-size`." {
+    system: String = s("groups"); "Staves that show the system-wide `#chords[ … ]` line, written at the top level: `groups` (above the top staff of each bracketed group, and of each part outside a group), `top` (above the top staff of each system), `parts` (above the top staff of every part) or `none`. Hidden empty staves are skipped: the symbols go on the group's highest staff that is shown."
+    place: String = s("above"); "Side of the staff for a `#chords[ … ]` line written in music without `place`: `above` or `below`."
+    staff_distance: f64 = 2.2; "Minimum distance from the middle of the staff to the baseline of chord symbols above it (and to their top below it), beyond the outer staff line."
+});
+
 style_group!(DynamicStyle, "dynamics", "Dynamics and hairpins", "Dynamics, hairpins and pedal marks." {
     scale: f64 = 1.0; "Size of dynamic glyphs."
     staff_distance: f64 = 3.0; "Distance from the middle of the staff to the dynamics line (beyond the outer staff line)."
@@ -412,6 +418,7 @@ pub struct Style {
     pub slurs: SlurStyle,
     pub articulations: ArticulationStyle,
     pub dynamics: DynamicStyle,
+    pub chords: ChordStyle,
     pub barlines: BarlineStyle,
     pub brackets: BracketStyle,
     pub bar_numbers: BarNumberStyle,
@@ -447,6 +454,7 @@ impl Style {
             SlurStyle::group_doc(),
             ArticulationStyle::group_doc(),
             DynamicStyle::group_doc(),
+            ChordStyle::group_doc(),
             BarlineStyle::group_doc(),
             BracketStyle::group_doc(),
             BarNumberStyle::group_doc(),
@@ -547,6 +555,8 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("tab.single-enclosure", &["circle", "ellipse"]),
     ("tab.ties", &["show", "parentheses-with-ties", "parentheses", "hide-except-bar-start", "hide", "brackets"]),
     ("tab.chord-ties", &["each", "single"]),
+    ("chords.system", &["groups", "top", "parts", "none"]),
+    ("chords.place", &["above", "below"]),
     ("tab.tie-style", &["solid", "dashed"]),
     ("capo.notation", &["transposed", "sounding"]),
     ("accidentals.double-cancellation", &["modern", "archaic"]),
