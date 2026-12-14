@@ -160,3 +160,11 @@ the barline, as is usual. `cues.clef-position: after` puts it after the
 barline instead, so the player sees that the clef belongs to the cue and not to
 their own music. `octave:` moves one cue by hand:
 `#cue(@cello, clef: host, octave: 1)`.
+
+## Accidentals after a cue
+
+A cue's accidentals count like the part's own for the rest of the bar. When the
+part's next note at that pitch comes after a cue that wrote the accidental, it
+gets a reminder, shown by default. `cautionary.after-cue` (`show`,
+`parentheses` or `none`) controls it; see
+[After grace notes, trills and cues](../layout/accidentals.md#after-grace-notes-trills-and-cues).
