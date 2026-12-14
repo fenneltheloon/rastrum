@@ -46,6 +46,9 @@ pub fn roster(doc: &Document) -> Vec<PartDef> {
         if p.short_name.is_none() {
             p.short_name = parts().find_map(|x| x.short_name.clone());
         }
+        if p.part_score.is_none() {
+            p.part_score = parts().find_map(|x| x.part_score.clone());
+        }
         // The starting instrument, from the first movement that names one.
         if p.instrument_span.is_none() {
             if let Some(x) = parts().find(|x| x.instrument_span.is_some()) {
@@ -138,6 +141,9 @@ fn movement_doc(work: &Document, mi: usize, roster: &[PartDef], sources: &Source
     let mut parts = m.doc.parts.clone();
     parts.sort_by_key(|p| order(&p.handle));
     for p in parts.iter_mut() {
+        if p.part_score.is_none() {
+            p.part_score = roster.iter().find(|r| r.handle == p.handle).and_then(|r| r.part_score.clone());
+        }
         if p.instrument_span.is_none() {
             if let Some(r) = roster.iter().find(|r| r.handle == p.handle) {
                 p.instrument = r.instrument.clone();
@@ -218,7 +224,7 @@ fn build_all(doc: &Document, sources: &Sources, opts: &Options, diags: &mut Vec<
     let roster = roster(doc);
     let labels: Vec<String> = roster.iter().map(|p| p.handle.clone()).collect();
     crate::check_outputs(doc, sources, diags);
-    let groups: Vec<String> = crate::part_score_groups(doc).into_iter().map(|g| g.0.to_string()).collect();
+    let groups: Vec<String> = crate::part_score_groups(doc).into_iter().map(|g| g.0).collect();
     if let Some(h) = &opts.part {
         if !labels.contains(h) && !groups.contains(h) {
             let all: Vec<String> = labels.iter().chain(&groups).cloned().collect();
@@ -449,10 +455,10 @@ mod tests {
     }
 
     const REEDS: &str = r#"#title[Suite]
-#parts(reeds, of: (@reed1, @flute), name: "Reeds")
+#parts(@reeds)[ #instrument[Reeds] ]
 #movement(title: "Prelude")[
-  #part(flute)[ c''1 | d1 |. ]
-  #part(reed1, name: "Reed 1", instrument: clarinet)[ c'1 | R | #set instrument(alto-sax) c1 |. ]
+  #part(flute, part-score: reeds)[ c''1 | d1 |. ]
+  #part(reed1, name: "Reed 1", instrument: clarinet, part-score: reeds)[ c'1 | R | #set instrument(alto-sax) c1 |. ]
   #part(oboe)[ c''1 | d1 | e1 |. ]
 ]
 #movement(title: "Air")[
@@ -483,16 +489,19 @@ mod tests {
         assert_eq!(out.header.get("instrument").and_then(|v| v.as_str()), Some("Reeds"));
         let t: Vec<bool> = out.movements.iter().map(|m| m.tacet).collect();
         assert_eq!(t, [false, false, false]);
+        // Without a name of its own, the title block lists the players.
+        let src = REEDS.replace("#parts(@reeds)[ #instrument[Reeds] ]", "");
+        let out = engrave(&src, &opts).unwrap();
+        assert_eq!(out.header.get("instrument").and_then(|v| v.as_str()), Some("Flute, Reed 1"));
         // Naming a player keeps their own part score too.
         let src = REEDS.replace("#title[Suite]", "#title[Suite]\n#parts(@flute)[ #style[ page.size: a5 ] ]");
-        assert_eq!(crate::part_scores(&crate::parser::parse(&src).0), vec!["flute", "reeds", "oboe"]);
-        // Errors: an unknown player, a label already in use, a group in a movement.
-        let bad = REEDS.replace("of: (@reed1, @flute)", "of: (@reed1, @flut)");
-        assert!(errors(&engrave(&bad, &Options::default())).iter().any(|e| e.contains("no part is labelled `@flut`")));
-        let bad = REEDS.replace("#parts(reeds,", "#parts(oboe,");
+        assert_eq!(crate::part_scores(&crate::parser::parse(&src).0), vec!["reeds", "flute", "oboe"]);
+        // Errors: a label already in use; players listed in `#parts`.
+        let bad = REEDS.replace("#part(flute, part-score: reeds)", "#part(flute, part-score: oboe)");
         assert!(errors(&engrave(&bad, &Options::default())).iter().any(|e| e.contains("already the label of a part")));
-        let bad = REEDS.replace("#part(oboe)[ c''1 |. ]", "#part(oboe)[ c''1 |. ] #parts(x, of: (@oboe))");
-        assert!(errors(&engrave(&bad, &Options::default())).iter().any(|e| e.contains("outside the movements")));
+        let bad = REEDS.replace("#parts(@reeds)[ #instrument[Reeds] ]", "#parts(reeds, of: (@flute, @reed1))");
+        let e = engrave(&bad, &Options::default()).unwrap_err();
+        assert!(e.iter().any(|d| d.code == "E0113" && d.full_text().contains("part-score: flutes")), "{e:?}");
     }
 
     #[test]

@@ -799,27 +799,14 @@ impl<'l> Parser<'l> {
             let mut args = vec![];
             self.arg_list(&mut args);
             // `#parts(@horn)[ … ]`: that part; `#parts(@oboe, @horn1)`: those;
-            // `#parts(flutes, of: (@flute1, @flute2))`: a part score of several players.
             let mut list = vec![];
-            let mut group: Option<(String, Span)> = None;
-            let (mut of, mut name) = (None, None);
             for a in args {
                 match a.name.as_deref() {
-                    None if group.is_none() && list.is_empty() && !a.quoted && !a.text.trim().starts_with('@') => {
-                        group = self.label_arg(&a, "#parts(LABEL, of: (@flute1, @flute2))[ … ]");
-                    }
                     None => list.extend(self.ref_arg(&a, "#parts(@LABEL)[ … ]")),
                     Some("of") => {
-                        if !a.text.contains('@') {
-                            let refs = self.handle_list(&a).into_iter().map(|(h, _)| format!("@{h}")).collect::<Vec<_>>().join(", ");
-                            self.arg_error(&a, "name the players with `@`").help(format!("`of: ({refs})`"));
-                        } else {
-                            of = Some(self.handle_list(&a));
-                        }
-                    }
-                    Some("name") if a.quoted => name = Some(a.text.clone()),
-                    Some("name") => {
-                        self.arg_error(&a, "expected the name in quotes, e.g. `name: \"Flutes 1–2\"`");
+                        let refs = self.handle_list(&a);
+                        let first = refs.first().map_or("flute1".to_string(), |r| r.0.clone());
+                        self.arg_error(&a, "a part score's players are not listed in `#parts`").code(E0113).help(format!("name the part score on each player's part instead: `#part({first}, part-score: flutes)[ … ]`"));
                     }
                     Some(k @ ("part" | "only")) => {
                         let refs = self.handle_list(&a).into_iter().map(|(h, _)| format!("@{h}")).collect::<Vec<_>>().join(", ");
@@ -828,45 +815,15 @@ impl<'l> Parser<'l> {
                     }
                     Some(k) => {
                         let k = k.to_string();
-                        self.arg_error(&a, format!("`#parts(…)` has no option `{k}:`")).help("it takes parts, `#parts(@horn)`, or a new part score of several players, `#parts(horns, of: (@horn1, @horn2), name: \"Horns\")`");
+                        self.arg_error(&a, format!("`#parts(…)` has no option `{k}:`")).help("it takes only part scores: `#parts(@horn)`");
                     }
                 }
             }
-            target = match (group, of) {
-                (Some((label, span)), Some(of)) => {
-                    if !list.is_empty() {
-                        self.error(start, "a part score of several players lists them in `of:`").code(E0113).help("`#parts(horns, of: (@horn1, @horn2))`");
-                    }
-                    if self.in_movement {
-                        self.error(start, "a part score of several players goes outside the movements").code(E0113).help(format!("it spans the whole work: declare `#parts({label}, of: …)` at the top level"));
-                    }
-                    OutputTarget::Group { label, span, of, name }
-                }
-                (Some((label, _)), None) => {
-                    self.error(start, "a new part score needs its players").code(E0113).help(format!("list them: `#parts({label}, of: (@flute1, @flute2))`; for the settings of one player's part score, write `#parts(@{label})[ … ]`"));
-                    return;
-                }
-                (None, Some(_)) => {
-                    self.error(start, "a new part score needs a label").code(E0113).help("give it first: `#parts(flutes, of: (@flute1, @flute2))`");
-                    return;
-                }
-                (None, None) => match list.len() {
-                    0 => target,
-                    1 => OutputTarget::Part(list[0].0.clone(), list[0].1),
-                    _ => OutputTarget::Parts { only: Some(list) },
-                },
+            target = match list.len() {
+                0 => target,
+                1 => OutputTarget::Part(list[0].0.clone(), list[0].1),
+                _ => OutputTarget::Parts { only: Some(list) },
             };
-        }
-        if matches!(target, OutputTarget::Group { .. }) {
-            // A part score of several players needs no settings of its own.
-            let save = self.pos;
-            self.skip_ws();
-            let has_body = matches!(self.peek(), Some('[' | '{'));
-            self.pos = save;
-            if !has_body {
-                doc.outputs.push(OutputBlock { target, header: vec![], globals: vec![], style: vec![], span: self.sp(start) });
-                return;
-            }
         }
         let Some(close) = self.open_body(start, word) else { return };
         let mut inner = Document::default();
@@ -991,6 +948,7 @@ impl<'l> Parser<'l> {
             handle_span: span,
             instrument: "voice".into(),
             instrument_span: None,
+            part_score: None,
             name: Some(String::new()),
             short_name: None,
             staves: vec![StaffDef { voices: vec![items], lyrics: vec![], span }],
@@ -1173,7 +1131,7 @@ impl<'l> Parser<'l> {
     /// or nothing (an error the caller reports).
     fn part(&mut self, start: usize) -> Option<PartDef> {
         let args = self.struct_args();
-        let (mut label, mut name, mut short_name, mut given) = (None, None, None, None);
+        let (mut label, mut name, mut short_name, mut given, mut part_score) = (None, None, None, None, None);
         let mut n = 0;
         for a in &args {
             let key = match &a.name {
@@ -1193,12 +1151,13 @@ impl<'l> Parser<'l> {
                 "name" => name = Some(a.text.clone()),
                 "short" => short_name = Some(a.text.clone()),
                 "instrument" => given = self.instrument_arg(a),
+                "part-score" => part_score = self.label_arg(a, "#part(flute1, part-score: LABEL)[ … ]"),
                 "" => {
-                    self.arg_error(a, "too many arguments for `#part`").help("`#part` takes the label, then `name:`, `short:` and `instrument:`, e.g. `#part(violin1, name: \"Violin I\", short: \"Vln. I\")`");
+                    self.arg_error(a, "too many arguments for `#part`").help("`#part` takes the label, then `name:`, `short:`, `instrument:` and `part-score:`, e.g. `#part(violin1, name: \"Violin I\", short: \"Vln. I\")`");
                 }
                 k => {
                     let k = k.to_string();
-                    self.arg_error(a, format!("`#part` has no option `{k}`")).label("unknown option").help("the options are `name`, `short` and `instrument`");
+                    self.arg_error(a, format!("`#part` has no option `{k}`")).label("unknown option").help("the options are `name`, `short`, `instrument` and `part-score`");
                 }
             }
         }
@@ -1222,11 +1181,12 @@ impl<'l> Parser<'l> {
         if !matches!(self.peek(), Some('[' | '{')) {
             // No body: the caller reports it.
             self.pos = save;
-            return Some(PartDef { handle, handle_span, instrument, instrument_span, name, short_name, staves: vec![], span: self.sp(start) });
+            return Some(PartDef { handle, handle_span, instrument, instrument_span, part_score, name, short_name, staves: vec![], span: self.sp(start) });
         }
         let close = self.open_body(start, "part")?;
         let mut p = self.part_with_body(handle, handle_span, instrument, name, short_name, start, End::Char(close));
         p.instrument_span = instrument_span;
+        p.part_score = part_score;
         Some(p)
     }
 
@@ -1274,7 +1234,7 @@ impl<'l> Parser<'l> {
             }
         }
         self.drum_lines = None;
-        PartDef { handle, handle_span, instrument, instrument_span: None, name, short_name, staves, span: self.sp(start) }
+        PartDef { handle, handle_span, instrument, instrument_span: None, part_score: None, name, short_name, staves, span: self.sp(start) }
     }
 
     // ── movements ──────────────────────────────────────────────────────

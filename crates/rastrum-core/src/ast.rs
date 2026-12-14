@@ -63,9 +63,6 @@ pub enum OutputTarget {
     Parts { only: Option<Vec<(String, Span)>> },
     /// `#parts(@horn)[ … ]`: one part score.
     Part(String, Span),
-    /// `#parts(flutes, of: (@flute1, @flute2), name: "Flutes")[ … ]`: a part
-    /// score of its own that holds several players.
-    Group { label: String, span: Span, of: Vec<(String, Span)>, name: Option<String> },
 }
 
 /// Settings for one kind of output: header fields, top-level commands and
@@ -97,6 +94,9 @@ pub struct PartDef {
     pub instrument: String,
     /// Where `instrument:` was given; `None` when it comes from the label.
     pub instrument_span: Option<Span>,
+    /// `part-score: flutes`: the player reads from the part score `flutes`,
+    /// shared with every player who names it.
+    pub part_score: Option<(String, Span)>,
     pub name: Option<String>,
     pub short_name: Option<String>,
     pub staves: Vec<StaffDef>,

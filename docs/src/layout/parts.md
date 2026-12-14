@@ -69,33 +69,31 @@ reference must name a part:
 ## Part scores of several players
 
 Sometimes several players read from one part: two flutes sharing a stand, the
-horns in a band book, a percussion section. `#parts` with a new label, rather
-than a reference, declares such a part score, and `of:` lists its players:
+horns in a band book, a percussion section. Each of them names the shared part
+score on their part with `part-score:`, and the part score holds every player
+who names it:
 
 ```rastrum,part=flutes,page
 #title[Shared stand]
 #time(3/4)
-#parts(flutes, of: (@flute1, @flute2), name: "Flutes 1–2")
-#part(flute1, name: "Flute 1", short: "Fl. 1")[ c'4 d e | f2. | R*2 | g4 f e | d2. |. ]
-#part(flute2, name: "Flute 2", short: "Fl. 2")[ a4 b c | d2. | R*2 | e4 d c | b2. |. ]
+#part(flute1, name: "Flute 1", short: "Fl. 1", part-score: flutes)[ c'4 d e | f2. | R*2 | g4 f e | d2. |. ]
+#part(flute2, name: "Flute 2", short: "Fl. 2", part-score: flutes)[ a4 b c | d2. | R*2 | e4 d c | b2. |. ]
 #part(oboe)[ e4 f g | a2. | b4 a g | f2. | e2. | d2. |. ]
 ```
 
 - The part score is named after its label, like any other: `flutes.pdf`,
   `--part flutes`, `part: "flutes"` in Typst.
-- Each player gets their own staff, in score order. Add
-  `#style[ condense.enabled: on ]` in its brackets to put them on one staff,
-  [condensed](condensing.md) as in a full score:
-  `#parts(flutes, of: (@flute1, @flute2))[ #style[ condense.enabled: on ] ]`.
-- `name:` is printed in the title block, where a single player's part score
-  shows its `#instrument[…]` header field.
-- The brackets are optional. They hold settings for this part score, as
-  `#parts(@label)[ … ]` does for one player's, and go on top of `#parts[ … ]`.
+- Each player gets their own staff, in score order. To put them on one staff,
+  [condensed](condensing.md) as in a full score, turn condensing on in its
+  settings: `#parts(@flutes)[ #style[ condense.enabled: on ] ]`.
+- Its title block lists the players' names (*Flute 1, Flute 2*). Give it a
+  name of its own with the `#instrument` header field:
+  `#parts(@flutes)[ #instrument[Flutes 1–2] ]`.
 - The players no longer get part scores of their own, since they read from the
   shared one. A player named in a `#parts(@label)[ … ]` block still gets one.
-- In a work with [movements](../guide/movements.md), it is declared at the top
-  level, outside the movements. A movement where none of its players play
-  prints *tacet*; one where only some play shows only their staves.
+- In a work with [movements](../guide/movements.md), `part-score:` is given
+  once, like the player's names, in any movement. A movement where none of its
+  players play prints *tacet*; one where only some play shows only their staves.
 
 ## Score-only and part-only marks
 
