@@ -819,11 +819,14 @@ impl<'l> Parser<'l> {
         if word == "parts" && self.eat('(') {
             let mut args = vec![];
             self.arg_list(&mut args);
-            // `#parts(@horn)[ … ]`: that part; `#parts(@oboe, @horn1)`: those.
+            // `#parts(@horn)[ … ]`: that part; `#parts(@oboe, @horn1)`: those;
             let mut list = vec![];
             for a in args {
                 match a.name.as_deref() {
                     None => list.extend(self.ref_arg(&a, "#parts(@LABEL)[ … ]")),
+                    Some("of") => {
+                        self.arg_error(&a, "`#parts(…)` has no option `of:`").help("a part score for several players is a file that holds or includes their parts, engraved with the parts template: `rastrum compile flutes.ras --template parts`");
+                    }
                     Some(k @ ("part" | "only")) => {
                         let refs = self.handle_list(&a).into_iter().map(|(h, _)| format!("@{h}")).collect::<Vec<_>>().join(", ");
                         let k = k.to_string();
@@ -831,7 +834,7 @@ impl<'l> Parser<'l> {
                     }
                     Some(k) => {
                         let k = k.to_string();
-                        self.arg_error(&a, format!("`#parts(…)` has no option `{k}:`")).help("it takes only parts: `#parts(@horn)`");
+                        self.arg_error(&a, format!("`#parts(…)` has no option `{k}:`")).help("it takes only part scores: `#parts(@horn)`");
                     }
                 }
             }
@@ -867,7 +870,7 @@ impl<'l> Parser<'l> {
                 out.push((w, Span { start: self.base + a.start + s, end: self.base + a.start + off }));
                 continue;
             }
-            if !matches!(c, '(' | ')' | ',' | ' ' | '\t' | '\n' | '\r') {
+            if !matches!(c, '(' | ')' | ',' | '@' | ' ' | '\t' | '\n' | '\r') {
                 let sp = Span { start: self.base + a.start + off, end: self.base + a.start + off + c.len_utf8() };
                 self.error_at(sp, format!("unexpected `{c}` in a list of parts")).code(E0002).help("write part labels without brackets, e.g. `(oboe, horn1)`");
             }
@@ -963,6 +966,7 @@ impl<'l> Parser<'l> {
             handle: "voice".into(),
             handle_span: span,
             instrument: "voice".into(),
+            instrument_span: None,
             name: Some(String::new()),
             short_name: None,
             staves: vec![StaffDef { voices: vec![items], lyrics: vec![], span }],
@@ -1148,7 +1152,7 @@ impl<'l> Parser<'l> {
     /// or nothing (an error the caller reports).
     fn part(&mut self, start: usize) -> Option<PartDef> {
         let args = self.struct_args();
-        let (mut label, mut name, mut short_name) = (None, None, None);
+        let (mut label, mut name, mut short_name, mut given) = (None, None, None, None);
         let mut n = 0;
         for a in &args {
             let key = match &a.name {
@@ -1167,12 +1171,13 @@ impl<'l> Parser<'l> {
                 }
                 "name" => name = Some(a.text.clone()),
                 "short" => short_name = Some(a.text.clone()),
+                "instrument" => given = self.instrument_arg(a),
                 "" => {
-                    self.arg_error(a, "too many arguments for `#part`").help("`#part` takes the label, then `name:` and `short:`, e.g. `#part(violin1, name: \"Violin I\", short: \"Vln. I\")`");
+                    self.arg_error(a, "too many arguments for `#part`").help("`#part` takes the label, then `name:`, `short:` and `instrument:`, e.g. `#part(violin1, name: \"Violin I\", short: \"Vln. I\")`");
                 }
                 k => {
                     let k = k.to_string();
-                    self.arg_error(a, format!("`#part` has no option `{k}`")).label("unknown option").help("the options are `name` and `short`");
+                    self.arg_error(a, format!("`#part` has no option `{k}`")).label("unknown option").help("the options are `name`, `short` and `instrument`");
                 }
             }
         }
@@ -1184,25 +1189,43 @@ impl<'l> Parser<'l> {
             self.skip_call_syntax();
             return None;
         };
-        let instrument = instruments::instrument_of_handle(&handle).to_string();
-        let inst = instruments::lookup(&instrument);
-        if inst.is_none() {
-            let mut w = self.warn(handle_span, format!("unknown instrument `{instrument}`")).code(W0001).label("using a treble-clef staff");
-            if let Some(c) = instruments::suggest(&instrument) {
-                let fixed = format!("{c}{}", &handle[instrument.len()..]);
-                w = w.suggest(handle_span, fixed, format!("did you mean the {c}?"));
+        let (instrument, instrument_span) = match given {
+            Some((id, sp)) => (id, Some(sp)),
+            None => {
+                let instrument = instruments::instrument_of_handle(&handle).to_string();
+                (instrument, None)
             }
-            w.note("a part's label names its instrument: `violin1` is a violin; run `rastrum instruments` for the list");
-        }
+        };
         let save = self.pos;
         self.skip_ws();
         if !matches!(self.peek(), Some('[' | '{')) {
             // No body: the caller reports it.
             self.pos = save;
-            return Some(PartDef { handle, handle_span, instrument, name, short_name, staves: vec![], span: self.sp(start) });
+            return Some(PartDef { handle, handle_span, instrument, instrument_span, name, short_name, staves: vec![], span: self.sp(start) });
         }
         let close = self.open_body(start, "part")?;
-        Some(self.part_with_body(handle, handle_span, instrument, name, short_name, start, End::Char(close)))
+        let mut p = self.part_with_body(handle, handle_span, instrument, name, short_name, start, End::Char(close));
+        p.instrument_span = instrument_span;
+        Some(p)
+    }
+
+    /// An instrument id argument, `instrument: clarinet-a` or the first
+    /// argument of `#set instrument(…)`: checked against the instrument list.
+    fn instrument_arg(&mut self, a: &Arg) -> Option<(String, Span)> {
+        let t = a.text.trim();
+        let span = Span { start: a.start + self.base, end: a.end + self.base };
+        if a.quoted || t.is_empty() || !t.chars().all(|c| is_ident_char(c) || c == '_') {
+            self.arg_error(a, "expected an instrument id, written bare: `instrument: clarinet-a` (run `rastrum instruments` for the list)");
+            return None;
+        }
+        match instruments::lookup(t) {
+            Some(i) => Some((i.id.to_string(), span)),
+            None => {
+                let hint = instruments::suggest(t).map(|s| format!(" (did you mean `{s}`?)")).unwrap_or_default();
+                self.arg_error(a, format!("unknown instrument `{t}`{hint}; run `rastrum instruments` for the list"));
+                None
+            }
+        }
     }
 
     /// The body of a part, up to `end`, as a part definition.
@@ -1230,7 +1253,7 @@ impl<'l> Parser<'l> {
             }
         }
         self.drum_lines = None;
-        PartDef { handle, handle_span, instrument, name, short_name, staves, span: self.sp(start) }
+        PartDef { handle, handle_span, instrument, instrument_span: None, name, short_name, staves, span: self.sp(start) }
     }
 
     // ── movements ──────────────────────────────────────────────────────
@@ -2536,7 +2559,20 @@ impl<'l> Parser<'l> {
             }
             return;
         }
+        if name == "set" && !top_level {
+            if let Some(item) = self.set_rule(start) {
+                items.push(item);
+            }
+            return;
+        }
         if STRUCTURE.contains(&name.as_str()) || HEADER_KEYS.contains(&name.as_str()) {
+            if name == "instrument" && self.peek() == Some('(') {
+                let call_start = self.pos;
+                self.skip_call_syntax();
+                let args = self.src[call_start..self.pos].to_string();
+                self.error(start, "`#instrument` is a header field, not an instrument change").code(E0114).help(format!("to change instrument, write `#set instrument{args}`"));
+                return;
+            }
             self.skip_call_syntax();
             let place = match name.as_str() {
                 "voice" => "nowhere now: write the voices together, `#voices[ e2 f ][ c2 d ]`",
@@ -2607,6 +2643,45 @@ impl<'l> Parser<'l> {
         if let Some(item) = self.build_command(&canonical, &name, call, start) {
             items.push(item);
         }
+    }
+
+    /// After `#set` in music: `#set instrument(piccolo, name: "…", short: "…")`.
+    fn set_rule(&mut self, start: usize) -> Option<Item> {
+        self.skip_inline_ws();
+        let target = self.ident();
+        if target != "instrument" {
+            self.skip_call_syntax();
+            let msg = if target.is_empty() {
+                "expected what to set after `#set`: `#set instrument(piccolo)`".to_string()
+            } else {
+                format!("`#set {target}` is not available: in music, `#set` changes the instrument, `#set instrument(piccolo)` (set rules for other elements are planned, see issue #34)")
+            };
+            self.error(start, msg).code(E0115);
+            return None;
+        }
+        let entry = commands::lookup("set").map(|(c, _)| c)?;
+        if self.peek() != Some('(') {
+            self.error(start, "name the instrument: `#set instrument(piccolo)`").code(E0114);
+            return None;
+        }
+        let call = self.call(entry);
+        self.check_args("set instrument", &call, entry);
+        let Some(a) = call.get(0, "id").cloned() else {
+            self.error(start, "name the instrument: `#set instrument(piccolo)`").code(E0114);
+            return None;
+        };
+        let (id, _) = self.instrument_arg(&a)?;
+        let mut text = |key: &str| -> Option<String> {
+            let a = call.named(key)?.clone();
+            if !a.quoted {
+                self.arg_error(&a, format!("expected the name in quotes, e.g. `{key}: \"Piccolo\"`"));
+                return None;
+            }
+            Some(a.text)
+        };
+        let name = text("name");
+        let short = text("short");
+        Some(self.cmd(Command::SetInstrument { id, name, short }, start))
     }
 
     /// Shorthands that join a dynamic and a hairpin in one command: `#p<` and

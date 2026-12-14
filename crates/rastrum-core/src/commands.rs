@@ -415,6 +415,15 @@ pub const COMMANDS: &[CommandDoc] = &[
             named("octave", "number", "Moves this cue by whole octaves, e.g. `-1`."),
         ])
         .music("music"),
+    C::new(&["set"], "Parts and cues", Here,
+        "A set rule. In music, `#set instrument(…)` changes the player's instrument from here on: transposition, clef, key signature, range and the name on later systems. The part shows \"To Piccolo\" in the rests before the change and the new instrument's name at its first note. It must keep the number of staves and the kind of staff.",
+        "c''4 d e f | r1 | #set instrument(piccolo) g4 a b c")
+        .params(&[
+            req("id", "instrument id", "The new instrument: `piccolo`, `clarinet-a`, `cor-anglais`."),
+            named("name", "string", "The full name from here on (default: the instrument's)."),
+            named("short", "string", "The short name on later systems (default: the instrument's)."),
+        ])
+        .syntax("#set instrument(id, name: \"…\", short: \"…\")"),
     C::new(&["only"], "Parts and cues", Here,
         "Commands that apply to one kind of output only: line breaks, page-turn texts or labels for the part scores, or marks for the full score. The brackets may hold commands only, no notes or rests.",
         "c1 #only(in: parts)[#break] d1")
@@ -427,13 +436,15 @@ pub const COMMANDS: &[CommandDoc] = &[
         .at("top level, movement, `#score`/`#parts`")
         .text("text"),
     C::new(&["part"], "Blocks and header", Structure,
-        "A part: one player or section. In a work with movements, each movement holds the parts that play in it; a player with no part in a movement is tacet there. Names given in one movement carry over to the others.",
+        "A part: one player's music. The label names the player; `instrument:` (or the label) names the instrument they start on. In a work with movements, each movement holds the parts that play in it; a player with no part in a movement is tacet there. Names given in one movement carry over to the others.",
         "#part(violin1, name: \"Violin I\", short: \"Vln. I\")[ c4 d e f | g1 ]")
         .at("top level, movement")
         .params(&[
             req("label", "label", "The instrument id, optionally numbered: `violin1`. Unique in the project; everything else refers to the part by it, as `@violin1`."),
             opt("name", "string", "The full name, printed before the first system. `\"\"` hides it."),
             opt("short", "string", "The short name, printed before later systems."),
+            named("instrument", "instrument id", "The instrument the player starts on: `instrument: clarinet-a`. Default: the label without its number. Change it later with `#set instrument(…)`."),
+            named("part-score", "label", "A part score shared with the other players who name it: `part-score: flutes` makes `flutes.pdf`. The player then gets no part score of their own."),
         ])
         .music("music"),
     C::new(&["staff"], "Blocks and header", Structure,
@@ -493,13 +504,10 @@ pub const COMMANDS: &[CommandDoc] = &[
         .at("top level, movement")
         .music("settings"),
     C::new(&["parts"], "Blocks and header", Structure,
-        "Settings for part scores: every one, one (`part:`) or some (`only:`, which also limits which parts get a part score).",
+        "Settings for part scores: every one (`#parts[ … ]`), one (`#parts(@horn)[ … ]`) or some (`#parts(@oboe, @horn)[ … ]`, which also limits which players get a part score). A part score that several players share, named with `part-score:` on their parts, is referred to by its label too: `#parts(@flutes)[ … ]`.",
         "#parts(@horn)[ #subtitle[Horn in F] ]\n#part(horn)[ c1 ]")
         .at("top level, movement")
-        .params(&[
-            named("part", "part label", "One part score: `part: horn`."),
-            named("only", "(labels)", "These part scores only: `only: (oboe, horn)`."),
-        ])
+        .params(&[opt("parts", "@label, …", "The part scores the settings apply to.")])
         .music("settings"),
 ];
 
@@ -604,6 +612,7 @@ mod tests {
                     "on" => "off",
                     "groups" => "2+2",
                     "part" => "@oboe",
+                    "id" => "piccolo",
                     other => panic!("no sample value for parameter `{other}`"),
                 };
                 src = format!("#{n}({v})");
@@ -611,6 +620,7 @@ mod tests {
             // Commands with required named arguments.
             match n {
                 "cue" => src = "#cue(@oboe)".into(),
+                "set" => src = "#set instrument(piccolo)".into(),
                 "only" => src = "#only(in: parts)".into(),
                 "tuning" => src = "#tuning(preset: drop-d)".into(),
                 "capo" => src = "#capo(fret: 2)".into(),

@@ -313,6 +313,32 @@ the parts different lengths.
 #part(violin)[ c4 d #only(in: parts)[ #break ] e f ]
 ```
 "##;
+E0114, "invalid instrument change", r##"A player changes instrument with `#set instrument(id)`, written in their
+music. The id must be a built-in instrument, and the new instrument must keep
+the staff the player reads: the same number of staves, the same kind of staff
+(pitched or percussion, with the same number of lines), and no tablature.
+
+```rastrum,fail
+#part(flute)[ c''1 | r1 | #set instrument(piano) c1 ]
+```
+
+Write music for an instrument with another kind of staff as a part of its own:
+
+```rastrum
+#part(flute)[ c''1 | r1 | #set instrument(piccolo) c1 ]
+```
+"##;
+E0115, "unsupported set rule", r##"In music, `#set` changes the player's instrument: `#set instrument(piccolo)`.
+Set rules for other elements are planned.
+
+```rastrum,fail
+#part(flute)[ c''1 | #set text(size: 12pt) c1 ]
+```
+
+```rastrum
+#part(flute)[ c''1 | c1 ]
+```
+"##;
 E0117, "chord symbols outside a chords line", r##"Chord symbols are written in a `#chords[ … ]` line, on spacers that keep time
 beside the music, as dynamics are in a `#dynamics[ … ]` line. A quoted string
 in ordinary music is an error, and so is a note or rest in a chords line. A
@@ -375,9 +401,11 @@ Close the strong emphasis: `#markup[*dolce*]`. Plain text in quotes,
 E0999, "internal error", r##"Something went wrong inside Rastrum itself. Please report it with the score
 that caused it.
 "##;
-W0001, "unknown instrument", r##"A part's label names its instrument: `violin1` is a violin, `horn` a horn.
-A label that names no built-in instrument gets a treble-clef staff; the
-warning suggests a similar instrument. `rastrum instruments` lists them.
+W0001, "unknown instrument", r##"A part without `instrument:` takes its instrument from its label: `violin1` is
+a violin, `horn` a horn. A label that names no built-in instrument gets a
+treble-clef staff; the warning suggests a similar instrument, or naming the
+instrument with `instrument:` (`#part(reed1, instrument: clarinet)`).
+`rastrum instruments` lists them.
 
 ```rastrum
 #part(vilin)[ c4 d e f ]

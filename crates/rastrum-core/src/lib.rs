@@ -58,6 +58,11 @@ pub struct Options {
     /// Engrave the part score of the part with this label: the score's
     /// `#parts[ … ]` settings apply, and its cues are drawn.
     pub part: Option<String>,
+    /// `"parts"`: engrave the whole input with the part-score template (written
+    /// pitch, uncondensed, multi-bar rests, `#parts[ … ]` settings and cues),
+    /// as for a file that holds or includes the parts a few players share.
+    /// `None` or `"score"`: the score template, unless `part` is set.
+    pub template: Option<String>,
     /// Embed text as `<text>` elements in the SVG (for standalone SVG use).
     pub embed_text: bool,
     /// Style overrides, applied over the score's own `#style[ … ]` blocks.
@@ -79,6 +84,14 @@ pub struct Options {
     pub tacet_staves: Vec<String>,
 }
 
+impl Options {
+    /// True when engraving a part score: one player's (`part`), or the whole
+    /// input with the parts template (`template: "parts"`).
+    pub fn is_part_score(&self) -> bool {
+        self.part.is_some() || self.template.as_deref() == Some("parts")
+    }
+}
+
 impl Default for Options {
     fn default() -> Self {
         Options {
@@ -87,6 +100,7 @@ impl Default for Options {
             transpose: None,
             parts: None,
             part: None,
+            template: None,
             embed_text: false,
             style: serde_json::Value::Null,
             movements: None,
@@ -156,27 +170,15 @@ pub fn parse(src: &str, loader: Loader) -> std::sync::Arc<incremental::Parsed> {
 }
 
 /// Labels of the parts that get a part score: every part, unless
-/// `#parts(only: …)` blocks name some.
+/// `#parts(@a, @b)[ … ]` blocks name some.
 pub fn part_scores(doc: &ast::Document) -> Vec<String> {
     let mut only: Option<Vec<String>> = None;
-    for b in &doc.outputs {
+    for b in doc.outputs.iter().chain(doc.movements.iter().flat_map(|m| &m.doc.outputs)) {
         if let ast::OutputTarget::Parts { only: Some(list) } = &b.target {
             let o = only.get_or_insert_with(Vec::new);
             for (h, _) in list {
                 if !o.contains(h) {
                     o.push(h.clone());
-                }
-            }
-        }
-    }
-    for m in &doc.movements {
-        for b in &m.doc.outputs {
-            if let ast::OutputTarget::Parts { only: Some(list) } = &b.target {
-                let o = only.get_or_insert_with(Vec::new);
-                for (h, _) in list {
-                    if !o.contains(h) {
-                        o.push(h.clone());
-                    }
                 }
             }
         }
@@ -197,13 +199,8 @@ pub fn movement_titles(src: &str, loader: Loader) -> Result<Vec<Option<String>>,
 
 /// Every part label used by `#parts(…)` blocks must name a part.
 pub(crate) fn check_outputs(doc: &ast::Document, sources: &Sources, diags: &mut Vec<Diagnostic>) {
-    if !doc.movements.is_empty() {
-        let handles: Vec<String> = work::roster(doc).into_iter().map(|p| p.handle).collect();
-        check_output_blocks(doc.outputs.iter().chain(doc.movements.iter().flat_map(|m| &m.doc.outputs)), &handles, sources, diags);
-        return;
-    }
-    let handles: Vec<String> = doc.parts.iter().map(|p| p.handle.clone()).collect();
-    check_output_blocks(doc.outputs.iter(), &handles, sources, diags);
+    let handles: Vec<String> = if doc.movements.is_empty() { doc.parts.iter().map(|p| p.handle.clone()).collect() } else { work::roster(doc).into_iter().map(|p| p.handle).collect() };
+    check_output_blocks(doc.outputs.iter().chain(doc.movements.iter().flat_map(|m| &m.doc.outputs)), &handles, sources, diags);
 }
 
 /// Every part label in these `#parts(…)` blocks must be one of `handles`.
@@ -243,34 +240,38 @@ pub(crate) fn for_output(doc: &ast::Document, sources: &Sources, opts: &Options,
         d.globals.extend(b.globals.iter().cloned());
         d.style.extend(b.style.iter().cloned());
     };
-    match &opts.part {
-        None => {
-            for b in doc.outputs.iter().filter(|b| b.target == ast::OutputTarget::Score) {
-                apply(&mut d, b);
-            }
+    if !opts.is_part_score() {
+        for b in doc.outputs.iter().filter(|b| b.target == ast::OutputTarget::Score) {
+            apply(&mut d, b);
         }
-        Some(h) => {
+    } else {
+        if let Some(h) = &opts.part {
             if !doc.parts.iter().any(|p| &p.handle == h) {
                 let all: Vec<&str> = doc.parts.iter().map(|p| p.handle.as_str()).collect();
                 diagnostic::Builder::push(diags, sources, Diagnostic::error(sources, ast::Span::default(), format!("no part is labelled `@{h}`"))).code(codes::E0108).note(format!("the parts are: {}", all.join(", ")));
                 return None;
             }
-            // Part scores are never condensed and combine empty bars into multi-bar rests.
-            for (k, v) in [("condense.enabled", serde_json::Value::Bool(false)), ("rests.multi-rests", serde_json::Value::String("on".into()))] {
-                d.style.push(ast::StyleEntry { key: k.into(), value: v, span: ast::Span::default() });
-            }
-            for b in &doc.outputs {
-                if let ast::OutputTarget::Parts { only } = &b.target {
-                    if only.as_ref().map_or(true, |l| l.iter().any(|(x, _)| x == h)) {
-                        apply(&mut d, b);
-                    }
-                }
-            }
-            for b in &doc.outputs {
-                if matches!(&b.target, ast::OutputTarget::Part(x, _) if x == h) {
+        }
+        // Part scores are never condensed and combine empty bars into multi-bar rests.
+        for (k, v) in [("condense.enabled", serde_json::Value::Bool(false)), ("rests.multi-rests", serde_json::Value::String("on".into()))] {
+            d.style.push(ast::StyleEntry { key: k.into(), value: v, span: ast::Span::default() });
+        }
+        // `#parts[ … ]` applies to every part score; `#parts(@a, @b)[ … ]` and
+        // `#parts(@a)[ … ]` to the part score of one of those players.
+        let named = |x: &str| opts.part.as_deref() == Some(x);
+        for b in &doc.outputs {
+            if let ast::OutputTarget::Parts { only } = &b.target {
+                if only.as_ref().map_or(true, |l| l.iter().any(|(x, _)| named(x))) {
                     apply(&mut d, b);
                 }
             }
+        }
+        for b in &doc.outputs {
+            if matches!(&b.target, ast::OutputTarget::Part(x, _) if named(x)) {
+                apply(&mut d, b);
+            }
+        }
+        if let Some(h) = &opts.part {
             o.parts = Some(vec![h.clone()]);
         }
     }
