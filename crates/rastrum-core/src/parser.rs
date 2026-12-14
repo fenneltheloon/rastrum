@@ -3048,13 +3048,6 @@ impl<'l> Parser<'l> {
         }
     }
 
-    fn text_of(call: &Call, param: &str) -> Option<String> {
-        match &call.body {
-            Some(Content::Text(t)) => Some(t.clone()),
-            _ => call.get(0, param).map(|a| a.text.clone()),
-        }
-    }
-
     fn music_of(&mut self, name: &str, call: &mut Call, start: usize, example: &str) -> Option<Vec<Item>> {
         match call.body.take() {
             Some(Content::Music(m)) => Some(m),
