@@ -14,7 +14,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::Articulation;
-use crate::model::{EvKind, Head, Staff};
+use crate::model::{EvKind, Event, Head, Staff};
 use crate::pitch::Pitch;
 use crate::style::Style;
 
@@ -164,9 +164,11 @@ impl Settings {
     }
 }
 
-/// Is the interval between two pitches augmented or diminished? Unisons,
-/// octaves and tritones (augmented fourths, diminished fifths) do not count.
-fn augmented_or_diminished(a: Pitch, b: Pitch) -> bool {
+/// Is the interval between two pitches augmented or diminished? Unisons and
+/// octaves do not count, nor do tritones (augmented fourths, diminished
+/// fifths) unless `tritones` is set: a melodic tritone is too common to need a
+/// reminder, a harmonic one is not.
+fn augmented_or_diminished(a: Pitch, b: Pitch, tritones: bool) -> bool {
     let (lo, hi) = if (a.diatonic(), a.semitones()) <= (b.diatonic(), b.semitones()) { (a, b) } else { (b, a) };
     let steps = hi.diatonic() - lo.diatonic();
     if steps <= 0 {
@@ -178,7 +180,7 @@ fn augmented_or_diminished(a: Pitch, b: Pitch) -> bool {
         0 => false,
         3 | 4 => {
             let perfect = if n == 3 { 5 } else { 7 };
-            s != perfect && s != 6
+            s != perfect && (tritones || s != 6)
         }
         _ => {
             let (minor, major) = match n {
@@ -492,38 +494,40 @@ fn set_head(h: &mut Head, show: bool, paren: bool, natural: bool) {
 }
 
 /// Reminders on notes forming augmented or diminished intervals with a note
-/// that shows an accidental: one sounding with it on the staff, or the note
-/// before it in the same voice.
+/// that shows an accidental. Harmonic intervals are with the notes sounding
+/// with it on the staff, tritones included. Melodic intervals are with the
+/// note before it in each voice on the staff, tritones excepted.
 fn augmented_diminished_pass(staff: &mut Staff, mode: Caution) {
     let mut add: Vec<(usize, usize, usize)> = vec![];
     for (vi, v) in staff.voices.iter().enumerate() {
-        let mut prev: Option<usize> = None;
         for (ei, e) in v.events.iter().enumerate() {
-            if e.kind != EvKind::Note {
+            if e.kind != EvKind::Note || e.tie_in {
                 continue;
             }
-            let mut partners: Vec<&Head> = vec![];
+            let mut harmonic: Vec<&Head> = e.heads.iter().collect();
+            let mut melodic: Vec<&Head> = vec![];
             for (ovi, ov) in staff.voices.iter().enumerate() {
-                for oe in &ov.events {
-                    if oe.kind == EvKind::Note && oe.bar == e.bar && oe.time <= e.time && e.time < oe.end() && !(ovi == vi && std::ptr::eq(oe, e)) {
-                        partners.extend(oe.heads.iter());
+                let mut before: Option<&Event> = None;
+                for (oei, oe) in ov.events.iter().enumerate() {
+                    if oe.kind != EvKind::Note || oe.bar != e.bar || (ovi == vi && oei == ei) {
+                        continue;
+                    }
+                    if oe.time <= e.time && e.time < oe.end() {
+                        harmonic.extend(oe.heads.iter());
+                    } else if oe.end() <= e.time && before.is_none_or(|b| b.end() <= oe.end()) {
+                        before = Some(oe);
                     }
                 }
-            }
-            partners.extend(e.heads.iter());
-            if let Some(pi) = prev {
-                if v.events[pi].bar == e.bar {
-                    partners.extend(v.events[pi].heads.iter());
+                if let Some(b) = before {
+                    melodic.extend(b.heads.iter());
                 }
             }
-            if !e.tie_in {
-                for (hi, h) in e.heads.iter().enumerate() {
-                    if h.accidental.is_none() && partners.iter().any(|q| q.accidental.is_some() && augmented_or_diminished(h.written, q.written)) {
-                        add.push((vi, ei, hi));
-                    }
+            for (hi, h) in e.heads.iter().enumerate() {
+                let shown = |q: &&Head, tritones: bool| q.accidental.is_some() && augmented_or_diminished(h.written, q.written, tritones);
+                if h.accidental.is_none() && (harmonic.iter().any(|q| shown(q, true)) || melodic.iter().any(|q| shown(q, false))) {
+                    add.push((vi, ei, hi));
                 }
             }
-            prev = Some(ei);
         }
     }
     for (vi, ei, hi) in add {
@@ -658,6 +662,20 @@ mod tests {
         let src = "#part(violin)[ <a# d>4 ]";
         assert_eq!(m(src), ["a#4:#", "d5:-"]);
         assert_eq!(marks(src, json!({"cautionary.augmented-diminished": "parentheses"})), ["a#4:#", "d5:(n)"]);
+        let ad = || json!({"cautionary.augmented-diminished": "parentheses"});
+        // A harmonic tritone counts: F♯ and C together.
+        assert_eq!(marks("#part(violin)[ <f# c'>4 ]", ad()), ["f#4:#", "c5:(n)"]);
+        // A melodic tritone does not: F♯ then C.
+        assert_eq!(marks("#part(violin)[ f#4 c' ]", ad()), ["f#4:#", "c5:-"]);
+        // A melodic interval from another voice counts: A♯ in the upper
+        // voice, then D in the lower.
+        let src = "#part(piano)[ #voices[ a#4 r2. ][ r4 d' r2 ] ]";
+        let lower = score(src, ad()).staves[0].voices[1].events.iter().flat_map(|e| e.heads.iter().map(|h| (h.accidental, h.cautionary))).collect::<Vec<_>>();
+        assert_eq!(lower, [(Some(0), true)]);
+        // ... but a melodic tritone from another voice does not.
+        let src = "#part(piano)[ #voices[ f#4 r2. ][ r4 c' r2 ] ]";
+        let lower = score(src, ad()).staves[0].voices[1].events.iter().flat_map(|e| e.heads.iter().map(|h| h.accidental)).collect::<Vec<_>>();
+        assert_eq!(lower, [None]);
     }
 
     #[test]
@@ -723,17 +741,20 @@ mod tests {
     #[test]
     fn interval_qualities() {
         // A♯4–D5: diminished fourth.
-        assert!(augmented_or_diminished(p(5, 1, 4), p(1, 0, 5)));
+        assert!(augmented_or_diminished(p(5, 1, 4), p(1, 0, 5), false));
         // D♭4–B4: augmented sixth.
-        assert!(augmented_or_diminished(p(1, -1, 4), p(6, 0, 4)));
+        assert!(augmented_or_diminished(p(1, -1, 4), p(6, 0, 4), false));
         // A♯4 down to G4: diminished third.
-        assert!(augmented_or_diminished(p(5, 1, 4), p(4, 0, 4)));
-        // F♯5–C5: diminished fifth, a tritone: not counted.
-        assert!(!augmented_or_diminished(p(3, 1, 5), p(0, 0, 5)));
+        assert!(augmented_or_diminished(p(5, 1, 4), p(4, 0, 4), false));
+        // F♯5–C5: diminished fifth, a tritone: counted only when asked.
+        assert!(!augmented_or_diminished(p(3, 1, 5), p(0, 0, 5), false));
+        assert!(augmented_or_diminished(p(3, 1, 5), p(0, 0, 5), true));
+        // F4–B4: augmented fourth, harmonic.
+        assert!(augmented_or_diminished(p(3, 0, 4), p(6, 0, 4), true));
         // Major and minor intervals, octaves and unisons.
-        assert!(!augmented_or_diminished(p(4, 0, 4), p(3, 1, 5)));
-        assert!(!augmented_or_diminished(p(0, 0, 4), p(0, 1, 5)));
-        assert!(!augmented_or_diminished(p(0, 0, 4), p(0, 1, 4)));
-        assert!(!augmented_or_diminished(p(2, 0, 4), p(0, 0, 5)));
+        assert!(!augmented_or_diminished(p(4, 0, 4), p(3, 1, 5), false));
+        assert!(!augmented_or_diminished(p(0, 0, 4), p(0, 1, 5), false));
+        assert!(!augmented_or_diminished(p(0, 0, 4), p(0, 1, 4), false));
+        assert!(!augmented_or_diminished(p(2, 0, 4), p(0, 0, 5), false));
     }
 }

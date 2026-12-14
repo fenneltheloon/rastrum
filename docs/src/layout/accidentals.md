@@ -185,12 +185,31 @@ reminders out.
 
 With `cautionary.augmented-diminished`, a note without an accidental gets a
 reminder when it forms an augmented or diminished interval with a note that
-has one: sounding with it on the staff, or just before it in the same voice.
-Tritones are common enough to be left out.
+has one. Both kinds of interval count:
+
+- **Harmonic**: the two notes sound together on the staff, in one chord or in
+  different voices. Every augmented or diminished interval counts, tritones
+  included.
+- **Melodic**: the note with the accidental comes just before, in any voice on
+  the staff (the last note before it in each voice, within the bar). Melodic
+  tritones (augmented fourths and diminished fifths) are common enough to be
+  left out.
 
 ```rastrum
 #set cautionary(augmented-diminished: parentheses)
-#part(sketch)[ <a# d>4 <f# g,> <c' f,>8 e, <db b'>4 ]
+#part(sketch)[ <a# d>4 <f# g,> <c' f,>8 e, <db b'>4 | <f# c'>2 r | f#4 c' r2 ]
+```
+
+In the second bar, the C sounding with F♯ forms a harmonic diminished fifth and
+gets a reminder; in the third, the C after F♯ forms a melodic one and does not.
+
+Across voices, the A♯ of the upper voice gives the lower voice's D a reminder:
+
+```rastrum
+#set cautionary(augmented-diminished: parentheses)
+#part(sketch)[
+  #voices[ a#'4 r b r ][ r4 d r d ]
+]
 ```
 
 ### Other voices
