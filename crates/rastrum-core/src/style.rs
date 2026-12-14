@@ -147,7 +147,7 @@ style_group!(CautionaryStyle, "cautionary", "Cautionary accidentals", "Cautionar
     mid_bar_key_change: String = s("none"); "Notes after a key change in the middle of a bar. Reserved: key changes currently take effect at the next barline."
     restate_after_cancellation: bool = false; "When a key change prints cancellation naturals (to C major or an open key), also give the following notes of those letters a cautionary: in the style of `cautionary.key-change`, or in parentheses when that is `none`."
     after_enharmonic: bool = true; "Keep a reminder on a note even when an enharmonic equivalent of the earlier accidental has been played since (B♭, then A♯, then B still gets ♮). `false` drops it."
-    augmented_diminished: String = s("none"); "A note without an accidental that forms an augmented or diminished interval with a note that has one, sounding with it on the staff or just before it in the same voice (tritones excepted)."
+    augmented_diminished: String = s("none"); "A note without an accidental that forms an augmented or diminished interval with a note that has one: sounding with it on the staff, or just before it in any voice on the staff (melodic tritones excepted)."
     suppress_other_voices: bool = true; "Leave out reminders on a note that repeats the pitch and octave of an accidental in another voice of the staff. `false` gives such notes a cautionary, which helps in complex music for one player across voices."
 });
 
