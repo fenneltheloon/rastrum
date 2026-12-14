@@ -8,7 +8,7 @@
 use crate::pitch::Pitch;
 
 /// One string of a fretted instrument.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct StringDef {
     /// Open pitch, at sounding pitch.
     pub open: Pitch,
@@ -19,7 +19,7 @@ pub struct StringDef {
 }
 
 /// The strings of a fretted instrument, string 1 first.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Tuning {
     pub strings: Vec<StringDef>,
     /// The highest fret.
@@ -219,7 +219,7 @@ pub fn all_presets() -> &'static [(&'static str, &'static str, &'static str)] {
 }
 
 /// Preferences for the automatic choice of strings and frets.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Hash)]
 pub struct FretPrefs {
     /// Widest stretch, in frets, between the lowest and highest stopped note
     /// of a chord.
@@ -237,7 +237,7 @@ impl Default for FretPrefs {
 /// One moment to fret: the semitones sounding together, each with a string
 /// forced by the score (`c4s5`) or left to the engine, and the hand position
 /// asked for with `#position`.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Hash)]
 pub struct FretEvent {
     pub notes: Vec<(i32, Option<u8>)>,
     pub position: Option<u8>,

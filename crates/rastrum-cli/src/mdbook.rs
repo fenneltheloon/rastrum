@@ -8,7 +8,8 @@
 //!   width, default 150mm), `file=path.ras` (the block defines a file that
 //!   later blocks on the page can `#include`; it is shown, not engraved),
 //!   `part=horn` (engrave the part score of the part labelled `horn`, with
-//!   its cues, instead of the full score), `page` (show whole pages on the
+//!   its cues, instead of the full score), `template=parts` (engrave the
+//!   whole example with the part-score template), `page` (show whole pages on the
 //!   score's paper, as `rastrum compile` writes them) or `snippet` (show the
 //!   music cropped, as `rastrum compile --paper auto`). Without either, an
 //!   example that sets the paper, margins, page numbers or a copyright line
@@ -194,11 +195,13 @@ fn example(info: &str, body: &str, files: &mut HashMap<String, String>) -> Resul
     let mut width = "150mm".to_string();
     let mut file = None;
     let mut part = None;
+    let mut template = None;
     let mut page = None;
     for opt in info.split(',').skip(1).map(str::trim) {
         match opt.split_once('=') {
             Some(("width", w)) => width = w.to_string(),
             Some(("part", p)) => part = Some(p.to_string()),
+            Some(("template", t)) => template = Some(t.to_string()),
             Some(("file", f)) => file = Some(f.to_string()),
             None if opt == "hide-source" => hide_source = true,
             None if opt == "no-render" => render = false,
@@ -227,7 +230,7 @@ fn example(info: &str, body: &str, files: &mut HashMap<String, String>) -> Resul
     // A snippet is exactly `rastrum compile --paper auto`; a page example is
     // plain `rastrum compile`, on the score's own paper.
     let style = if page { serde_json::json!({}) } else { serde_json::json!({ "page.size": "auto", "page.auto-width": width }) };
-    let opts = rastrum_core::Options { style, part, ..Default::default() };
+    let opts = rastrum_core::Options { style, part, template, ..Default::default() };
     let loader = |p: &str| files.get(p).cloned().ok_or_else(|| format!("`{p}` is not defined on this page (add a block with `file={p}`)"));
     let result = rastrum_core::engrave_project(body, &loader, &opts);
     // Diagnostics drawn as the command line draws them, without colour.

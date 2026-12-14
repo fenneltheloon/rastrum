@@ -2,13 +2,23 @@
 
 use crate::pitch::Mode;
 
+/// A range of global byte offsets in a project's sources (see
+/// [`Sources`](crate::source::Sources)).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Span {
     pub start: usize,
     pub end: usize,
 }
 
-#[derive(Clone, Debug, Default)]
+/// Spans hash as nothing: the hash of a value is the hash of its content, not
+/// of where in the source it was written, so that layout results stay valid
+/// when an edit moves music without changing it (see
+/// [`incremental`](crate::incremental)). Equal spans still hash equally.
+impl std::hash::Hash for Span {
+    fn hash<H: std::hash::Hasher>(&self, _: &mut H) {}
+}
+
+#[derive(Clone, Debug, Default, Hash)]
 pub struct Document {
     /// Header fields (`#set info(title: […])`, `#set info(composer: […])`, …) in order.
     pub header: Vec<(String, String)>,
@@ -38,7 +48,7 @@ pub struct Document {
 
 /// One movement of a work: what the top level of a file holds, for that
 /// movement only.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Hash)]
 pub struct Movement {
     /// `adagio` in `#movement(adagio)`: how the rest of the project names the movement.
     pub handle: Option<(String, Span)>,
@@ -51,7 +61,7 @@ pub struct Movement {
 }
 
 /// An included file and where in the project it was included.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct FileOwner {
     pub file: String,
     /// Index of the movement it is inside, if any.
@@ -61,7 +71,7 @@ pub struct FileOwner {
 }
 
 /// Which output a `score`/`parts` block, or an `#only`, applies to.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Hash)]
 pub enum OutputTarget {
     /// `#score[ … ]`: the full score.
     Score,
@@ -69,14 +79,11 @@ pub enum OutputTarget {
     Parts { only: Option<Vec<(String, Span)>> },
     /// `#parts(@horn)[ … ]`: one part score.
     Part(String, Span),
-    /// `#parts(flutes, of: (@flute1, @flute2), name: "Flutes")[ … ]`: a part
-    /// score of its own that holds several players.
-    Group { label: String, span: Span, of: Vec<(String, Span)>, name: Option<String> },
 }
 
 /// Settings for one kind of output: header fields, top-level commands and
 /// style entries that apply on top of the main file's when building it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct OutputBlock {
     pub target: OutputTarget,
     pub header: Vec<(String, String)>,
@@ -87,7 +94,7 @@ pub struct OutputBlock {
 }
 
 /// A set or show rule for text, kept as Typst source for Typst to evaluate.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Hash)]
 pub struct Rule {
     pub kind: RuleKind,
     /// The element it applies to (`tempo`, `markup`, `text`), or empty for a
@@ -111,20 +118,20 @@ pub enum RuleKind {
 /// A rule written in music. It applies to what follows it in its block: texts
 /// carry the id of the innermost scope they are in (1 + the index in
 /// [`Document::scopes`]; 0 is outside every rule written in music).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct ScopeNode {
     pub parent: u32,
     pub rule: Rule,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct StyleEntry {
     pub key: String,
     pub value: serde_json::Value,
     pub span: Span,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct PartDef {
     /// The part's label, `violin1` in `#part(violin1)`: unique in the project; referred to as `@violin1`. Cues and output
     /// settings refer to the part by it.
@@ -152,7 +159,7 @@ impl PartDef {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Hash)]
 pub struct StaffDef {
     pub voices: Vec<Vec<Item>>,
     /// Verses of lyrics, each attached to the first voice.
@@ -160,7 +167,7 @@ pub struct StaffDef {
     pub span: Span,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct Syllable {
     pub text: String,
     /// `foo-`: hyphen to the next syllable.
@@ -169,7 +176,7 @@ pub struct Syllable {
     pub skip: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Accidental {
     DoubleFlat,
     Flat,
@@ -178,7 +185,7 @@ pub enum Accidental {
     DoubleSharp,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct PitchSpec {
     /// 0 = c … 6 = b
     pub step: u8,
@@ -206,7 +213,7 @@ impl PitchSpec {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Duration {
     /// 0 = breve, 1 = whole, 2 = half, 3 = quarter, 4 = eighth …
     /// stored as the denominator exponent + 1 (breve = 0).
@@ -253,7 +260,7 @@ pub enum Articulation {
     Caesura,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum BarType {
     Single,
     Double,
@@ -265,7 +272,7 @@ pub enum BarType {
     Invisible,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub enum TimeSpec {
     Fraction(u32, u32),
     /// Additive meter, e.g. 3+2+2/8.
@@ -275,7 +282,7 @@ pub enum TimeSpec {
 }
 
 /// Where a text goes: `^` above, `_` below, `-` automatic.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Placement {
     Above,
     Below,
@@ -292,9 +299,18 @@ pub enum TextSize {
     Em(f64),
 }
 
+impl std::hash::Hash for TextSize {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::mem::discriminant(self).hash(state);
+        match self {
+            TextSize::Pt(x) | TextSize::Mm(x) | TextSize::Em(x) => x.to_bits().hash(state),
+        }
+    }
+}
+
 /// Text attached to the music: a plain string (`c4^"dolce"`), or Typst
 /// markup (`#markup[*sub.* #p]`) that Typst evaluates.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Hash)]
 pub struct Markup {
     /// The text: printed as it is, or Typst markup when `markup` is set.
     pub text: String,
@@ -316,9 +332,12 @@ pub struct Markup {
     pub args: String,
     /// The rules in music it is under (see [`ScopeNode`]).
     pub scope: u32,
+    /// The engraver widens the bar so the text fits inside it, clear of the
+    /// next bar's texts (instrument-change warnings).
+    pub fit_bar: bool,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct TempoSpec {
     pub text: Option<String>,
     pub beat: Option<Duration>,
@@ -329,7 +348,7 @@ pub struct TempoSpec {
     pub scope: u32,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub enum Command {
     Key { tonic: PitchSpec, mode: Mode },
     KeyNone,
@@ -384,7 +403,7 @@ pub enum Command {
     SetInstrument { id: String, name: Option<String>, short: Option<String> },
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub enum Item {
     Note {
         pitch: PitchSpec,
@@ -435,7 +454,7 @@ pub enum Item {
 }
 
 /// What a `#cue` shows: which part, and per-cue overrides of the `cues` style.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct CueSpec {
     /// The cued part's label.
     pub part: String,

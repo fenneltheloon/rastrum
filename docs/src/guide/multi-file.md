@@ -162,7 +162,10 @@ With it:
 - `build` writes to `output`: `build/score.pdf` and `build/score.parts/`.
 
 `rastrum build --watch` (on `compile` and `parts` too) rebuilds whenever any
-file of the project changes, until you stop it with Ctrl-C.
+file of the project changes, until you stop it with Ctrl-C, and `rastrum
+preview` shows the score in the browser as you edit any of its files. An edit
+to one movement's file lays out only that movement again; see
+[Live preview](../integration/live-preview.md).
 
 ## Starting a project
 

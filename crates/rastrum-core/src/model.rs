@@ -23,7 +23,7 @@ use crate::codes::*;
 use crate::diagnostic::Builder;
 use crate::{Diagnostic, Options};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct TimeSig {
     pub num: u32,
     pub den: u32,
@@ -32,7 +32,7 @@ pub struct TimeSig {
     pub symbol: Option<TimeSymbol>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TimeSymbol {
     Common,
     Cut,
@@ -132,13 +132,13 @@ impl TimeSig {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Dir {
     Up,
     Down,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EvKind {
     Note,
     Rest,
@@ -147,7 +147,7 @@ pub enum EvKind {
     Skip,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct Head {
     pub pitch: Pitch,
     pub written: Pitch,
@@ -175,7 +175,7 @@ pub struct Head {
     pub dead: bool,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct Lyric {
     pub text: String,
     pub hyphen: bool,
@@ -183,7 +183,7 @@ pub struct Lyric {
     pub extend_until: Option<usize>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct GraceNote {
     pub heads: Vec<Head>,
     pub log: u8,
@@ -238,6 +238,44 @@ pub struct Event {
     pub span: Span,
 }
 
+/// As derived, with floats hashed by their bits. The pattern names every
+/// field, so a field added later must be added here too.
+impl std::hash::Hash for Event {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        let Event { time, dur, log, dots, kind, heads, arts, trill_upper, trill_acc, dynamics, texts, labels, chord_symbol, tuplet, beam_start, beam_end, no_beam, auto_beam, beat_groups, stem, lyrics, graces, pedal, ottava, tie_in, cue, cue_label, measure, bar, span } = self;
+        time.hash(state);
+        dur.hash(state);
+        log.hash(state);
+        dots.hash(state);
+        kind.hash(state);
+        heads.hash(state);
+        arts.hash(state);
+        trill_upper.hash(state);
+        trill_acc.hash(state);
+        dynamics.hash(state);
+        texts.hash(state);
+        labels.hash(state);
+        chord_symbol.hash(state);
+        tuplet.hash(state);
+        beam_start.hash(state);
+        beam_end.hash(state);
+        no_beam.hash(state);
+        auto_beam.hash(state);
+        beat_groups.hash(state);
+        stem.hash(state);
+        lyrics.hash(state);
+        graces.hash(state);
+        pedal.hash(state);
+        ottava.hash(state);
+        tie_in.hash(state);
+        cue.map(f64::to_bits).hash(state);
+        cue_label.hash(state);
+        measure.hash(state);
+        bar.hash(state);
+        span.hash(state);
+    }
+}
+
 impl Event {
     pub(crate) fn new(time: Frac, dur: Frac, log: u8, dots: u8, kind: EvKind, span: Span) -> Event {
         Event {
@@ -281,7 +319,7 @@ impl Event {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct Tuplet {
     pub num: u32,
     pub den: u32,
@@ -289,14 +327,14 @@ pub struct Tuplet {
     pub last: usize,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct Hairpin {
     pub start: usize,
     pub end: usize,
     pub cresc: bool,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Hash)]
 pub struct Voice {
     pub events: Vec<Event>,
     pub tuplets: Vec<Tuplet>,
@@ -310,7 +348,7 @@ pub struct Voice {
 }
 
 /// One bar of one part (all staves of a part share their bars).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct Bar {
     pub start: Frac,
     pub len: Frac,
@@ -335,7 +373,7 @@ impl Bar {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct Staff {
     pub part: usize,
     pub index_in_part: usize,
@@ -368,8 +406,20 @@ pub struct TabStaff {
     pub line_spacing: f64,
 }
 
+/// As derived, with floats hashed by their bits. The pattern names every
+/// field, so a field added later must be added here too.
+impl std::hash::Hash for TabStaff {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        let TabStaff { strings, rhythms, alone, line_spacing } = self;
+        strings.hash(state);
+        rhythms.hash(state);
+        alone.hash(state);
+        line_spacing.to_bits().hash(state);
+    }
+}
+
 /// Tunings, capos and hand positions of a fretted part over time.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Hash)]
 pub struct Frets {
     pub tunings: Vec<(Frac, Tuning)>,
     pub capos: Vec<(Frac, u8)>,
@@ -425,7 +475,7 @@ impl Staff {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct Part {
     /// The part's label (`violin1`).
     pub handle: String,
@@ -449,7 +499,7 @@ pub struct Part {
 }
 
 /// The player changes instrument: `#set instrument(piccolo)`.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct InstrumentChange {
     /// When the new instrument takes over: the start of the bar if only
     /// rests come before it in that bar, else where it was written.
@@ -482,7 +532,7 @@ impl Part {
 
 /// A stretch of music between barlines shared by every staff: the unit of
 /// horizontal layout and line breaking.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct Measure {
     pub start: Frac,
     pub len: Frac,
@@ -503,7 +553,7 @@ pub struct Measure {
     pub aligned: bool,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub enum Mark {
     Tempo(TempoSpec),
     /// Label and, if given on the mark itself, its enclosure (box, circle, none).
@@ -515,7 +565,7 @@ pub enum Mark {
     Text(Markup),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct Score {
     pub header: Vec<(String, String)>,
     pub parts: Vec<Part>,
@@ -550,7 +600,7 @@ struct TimeKeys {
     align: Option<(Align, Vec<(Frac, TimeSig)>)>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Align {
     Beats,
     Bars,
@@ -642,7 +692,7 @@ struct Ctx<'a> {
 }
 
 /// A `#cue` as written: where it is and what it shows.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub(crate) struct CueReq {
     pub start: Frac,
     pub end: Frac,
@@ -1411,15 +1461,29 @@ fn place_instrument_changes(part: &mut Part, staves: &mut [Staff], style: &Style
         prev_inst = c.instrument;
     }
     let st = &style.instruments;
+    let bars = staves[first].bars.clone();
     let Some(voice) = staves[first].voices.iter_mut().find(|v| !v.cue) else { return };
     let mut from = Frac::ZERO;
     for c in &part.changes {
         if st.change_warning {
             let last_note_end = voice.events.iter().filter(|e| e.kind == EvKind::Note && e.time < c.written && e.time >= from).map(|e| e.end()).max().unwrap_or(from);
             let text = st.change_text.replace("{name}", &c.label).replace("{short}", &c.label_short);
-            if let Some(e) = voice.events.iter_mut().find(|e| matches!(e.kind, EvKind::Rest | EvKind::MeasureRest) && e.time >= last_note_end && e.time < c.written) {
+            // Any rest between the last note and the change will do: a
+            // whole-bar rest if there is one, as it has the most room, else
+            // the first rest. The engraver widens its bar to fit the text.
+            let is_rest = |e: &&mut Event| matches!(e.kind, EvKind::Rest | EvKind::MeasureRest) && e.time >= last_note_end && e.time < c.written;
+            let fills_bar = |e: &Event| {
+                let b = &bars[bar_index(&bars, e.time)];
+                e.kind == EvKind::MeasureRest || (e.kind == EvKind::Rest && e.time == b.start && e.dur >= b.len)
+            };
+            let whole = voice.events.iter().position(|e| fills_bar(e) && e.time >= last_note_end && e.time < c.written);
+            let target = match whole {
+                Some(i) => voice.events.get_mut(i),
+                None => voice.events.iter_mut().find(is_rest),
+            };
+            if let Some(e) = target {
                 if !text.is_empty() {
-                    e.texts.push(ast::Markup { text, system: Some(false), placement: ast::Placement::Above, ..Default::default() });
+                    e.texts.push(ast::Markup { text, system: Some(false), placement: ast::Placement::Above, fit_bar: true, ..Default::default() });
                 }
             }
         }
@@ -1501,7 +1565,7 @@ pub(crate) fn used_transposition(inst: &Instrument, concert: bool) -> Interval {
 }
 
 fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &Style, diags: &mut Vec<Diagnostic>, with_cues: bool) -> Score {
-    let part_score = opts.part.is_some();
+    let part_score = opts.is_part_score();
     let mut cx = Ctx { sources, diags, part_score, handles: doc.parts.iter().map(|p| p.handle.clone()).collect() };
     let mut tl = Timeline::default();
     let mut global_tk = TimeKeys { times: vec![(Frac::ZERO, TimeSig::new(4, 4))], keys: vec![(Frac::ZERO, Key::default())], align: None };
@@ -1871,6 +1935,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         let mut full_opts = opts.clone();
         full_opts.parts = None;
         full_opts.part = None;
+        full_opts.template = None;
         let mut full_style = style.clone();
         full_style.condense.enabled = false;
         let mut scratch = vec![];
@@ -1885,6 +1950,16 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         let part = &parts[staff.part];
         for v in &mut staff.voices {
             split_at_barlines(v, &staff.bars);
+            // A rest that fills its bar is a whole-bar rest, centred in the bar:
+            // `r1` in 4/4 or `r2.` in 3/4 reads as `R`.
+            for e in v.events.iter_mut() {
+                if e.kind == EvKind::Rest && e.tuplet.is_none() && e.graces.is_empty() {
+                    let b = &staff.bars[bar_index(&staff.bars, e.time)];
+                    if e.time == b.start && e.dur == b.len {
+                        e.kind = EvKind::MeasureRest;
+                    }
+                }
+            }
         }
         // Written keys per bar, and the interval that takes concert pitch to
         // written pitch there (the instrument's transposition plus any
@@ -2317,6 +2392,12 @@ mod tests {
         let (s, d) = build_src("#part(violin)[ c'1 | r1 | #set instrument(viola) c,1 ]");
         assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
         assert_eq!(s.staves[0].clefs.last().map(|c| (c.0, c.1)), Some((Frac::int(2), ClefKind::Alto)));
+        // The warning prefers a whole-bar rest to the first rest, and fits its bar.
+        let (s, d) = build_src("#part(flute)[ c''2 r2 | r1 | #set instrument(piccolo) c1 ]");
+        assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
+        let e = s.staves[0].voices[0].events.iter().find(|e| !e.texts.is_empty()).unwrap();
+        assert_eq!((e.kind, e.time), (EvKind::MeasureRest, Frac::int(1)));
+        assert!(e.texts[0].fit_bar);
     }
 
     #[test]

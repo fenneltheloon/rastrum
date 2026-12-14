@@ -27,6 +27,7 @@ instrument partway through with `#set instrument(…)`; see
 #part(reed1, name: "Reed 1", instrument: clarinet)[ c4 d e f | g1 ]
 ```
 
+
 ## Labels
 
 The label identifies the player. When the part has no `instrument:`, the label

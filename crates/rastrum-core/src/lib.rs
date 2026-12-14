@@ -2,7 +2,9 @@
 //!
 //! The pipeline is `parse` → `model::build` (semantic score) → `layout::engrave`
 //! (spacing, line breaking, drawing) → [`Output`] (one SVG per system plus text
-//! overlays that the host, usually Typst, places using its own fonts).
+//! overlays that the host, usually Typst, places using its own fonts). The
+//! phases are memoized so that recompiling after an edit is fast: see
+//! [`incremental`].
 //!
 //! Projects can span several files (`#include "path"`); pass a loader to
 //! [`engrave_project`]. All engraving settings live in [`style::Style`], which
@@ -15,6 +17,7 @@ pub mod commands;
 pub mod diagnostic;
 pub mod fretted;
 pub mod glyphs;
+pub mod incremental;
 pub mod instruments;
 pub mod layout;
 pub mod model;
@@ -56,6 +59,11 @@ pub struct Options {
     /// Engrave the part score of the part with this label: the score's
     /// `#parts[ … ]` settings apply, and its cues are drawn.
     pub part: Option<String>,
+    /// `"parts"`: engrave the whole input with the part-score template (written
+    /// pitch, uncondensed, multi-bar rests, `#parts[ … ]` settings and cues),
+    /// as for a file that holds or includes the parts a few players share.
+    /// `None` or `"score"`: the score template, unless `part` is set.
+    pub template: Option<String>,
     /// Embed text as `<text>` elements in the SVG (for standalone SVG use).
     pub embed_text: bool,
     /// Style overrides, applied over the score's own set rules.
@@ -77,6 +85,14 @@ pub struct Options {
     pub tacet_staves: Vec<String>,
 }
 
+impl Options {
+    /// True when engraving a part score: one player's (`part`), or the whole
+    /// input with the parts template (`template: "parts"`).
+    pub fn is_part_score(&self) -> bool {
+        self.part.is_some() || self.template.as_deref() == Some("parts")
+    }
+}
+
 impl Default for Options {
     fn default() -> Self {
         Options {
@@ -85,6 +101,7 @@ impl Default for Options {
             transpose: None,
             parts: None,
             part: None,
+            template: None,
             embed_text: false,
             style: serde_json::Value::Null,
             movements: None,
@@ -106,25 +123,31 @@ pub fn engrave(src: &str, opts: &Options) -> Result<Output, Vec<Diagnostic>> {
 /// Parse and engrave a project whose main file may include others.
 /// `loader` receives paths relative to the main file's folder.
 pub fn engrave_project(src: &str, loader: Loader, opts: &Options) -> Result<Output, Vec<Diagnostic>> {
-    let (doc, mut diags, sources) = parser::parse_project(src, loader);
+    incremental::engrave(&incremental::SourceWorld { main: src, loader }, opts)
+}
+
+/// Engrave a parsed project: evaluate and lay out (see [`incremental`]).
+pub(crate) fn engrave_parsed(parsed: &incremental::Parsed, opts: &Options) -> Result<Output, Vec<Diagnostic>> {
+    let (doc, sources) = (&parsed.doc, &parsed.sources);
+    let mut diags = parsed.diags.clone();
     if diags.iter().any(|d| d.is_error()) {
         return Err(diags);
     }
     if !doc.movements.is_empty() {
-        return work::engrave(&doc, &sources, opts, diags);
+        return work::engrave(doc, sources, opts, diags);
     }
-    check_outputs(&doc, &sources, &mut diags);
-    let Some((doc, opts)) = for_output(&doc, &sources, opts, &mut diags) else {
+    check_outputs(doc, sources, &mut diags);
+    let Some((doc, opts)) = for_output(doc, sources, opts, &mut diags) else {
         return Err(diags);
     };
     let opts = &opts;
-    let style = resolve_style(&doc, &sources, opts, &mut diags);
-    let score = model::build(&sources, &doc, opts, &style, &mut diags);
+    let style = resolve_style(&doc, sources, opts, &mut diags);
+    let score = model::build(sources, &doc, opts, &style, &mut diags);
     if diags.iter().any(|d| d.is_error()) {
         return Err(diags);
     }
     let page = page_for(&style, opts, score.staves.len());
-    let mut out = layout::engrave(&score, &style, &page, opts);
+    let mut out = incremental::layout(&score, &style, &page, opts);
     out.scopes = rules::flatten(&base_rules(&doc), &doc.scopes);
     out.labels = doc.parts.iter().map(|p| p.handle.clone()).collect();
     out.part_scores = part_scores(&doc);
@@ -134,108 +157,52 @@ pub fn engrave_project(src: &str, loader: Loader, opts: &Options) -> Result<Outp
 
 /// Labels of the parts of a project that get a part score, without engraving.
 pub fn part_score_labels(src: &str, loader: Loader) -> Result<Vec<String>, Vec<Diagnostic>> {
-    let (doc, mut diags, sources) = parser::parse_project(src, loader);
-    check_outputs(&doc, &sources, &mut diags);
+    let parsed = parse(src, loader);
+    let (doc, sources, mut diags) = (&parsed.doc, &parsed.sources, parsed.diags.clone());
+    check_outputs(doc, sources, &mut diags);
     if diags.iter().any(|d| d.is_error()) {
         return Err(diags);
     }
-    Ok(part_scores(&doc))
+    Ok(part_scores(doc))
 }
 
-/// The part scores of several players, `#parts(flutes, of: (@flute1, @flute2))`:
-/// each one's label, players and name, in the order written.
-pub(crate) fn part_score_groups(doc: &ast::Document) -> Vec<(&str, Vec<&str>, Option<&str>)> {
-    doc.outputs
-        .iter()
-        .filter_map(|b| match &b.target {
-            ast::OutputTarget::Group { label, of, name, .. } => Some((label.as_str(), of.iter().map(|(h, _)| h.as_str()).collect(), name.as_deref())),
-            _ => None,
-        })
-        .collect()
+/// Parse a project, memoized (see [`incremental::parse`]).
+pub fn parse(src: &str, loader: Loader) -> std::sync::Arc<incremental::Parsed> {
+    incremental::parse(&incremental::SourceWorld { main: src, loader })
 }
 
-/// The players in the part score labelled `label`: the players of a group,
-/// or the player of that label.
-pub(crate) fn part_score_players(doc: &ast::Document, label: &str) -> Vec<String> {
-    match part_score_groups(doc).into_iter().find(|g| g.0 == label) {
-        Some((_, of, _)) => of.into_iter().map(String::from).collect(),
-        None => vec![label.to_string()],
-    }
-}
-
-/// Labels of the part scores: one per player, unless `#parts(@a, @b)[ … ]`
-/// blocks name some, and one per part score of several players. A player in
-/// such a part score gets no part score of their own unless a `#parts(@…)`
-/// block names them.
+/// Labels of the parts that get a part score: every part, unless
+/// `#parts(@a, @b)[ … ]` blocks name some.
 pub fn part_scores(doc: &ast::Document) -> Vec<String> {
     let mut only: Option<Vec<String>> = None;
-    let mut named: Vec<String> = vec![];
     for b in doc.outputs.iter().chain(doc.movements.iter().flat_map(|m| &m.doc.outputs)) {
-        match &b.target {
-            ast::OutputTarget::Parts { only: Some(list) } => {
-                let o = only.get_or_insert_with(Vec::new);
-                for (h, _) in list {
-                    if !o.contains(h) {
-                        o.push(h.clone());
-                    }
-                    named.push(h.clone());
+        if let ast::OutputTarget::Parts { only: Some(list) } = &b.target {
+            let o = only.get_or_insert_with(Vec::new);
+            for (h, _) in list {
+                if !o.contains(h) {
+                    o.push(h.clone());
                 }
             }
-            ast::OutputTarget::Part(h, _) => named.push(h.clone()),
-            _ => {}
         }
     }
-    let groups = part_score_groups(doc);
     let all: Vec<String> = if doc.movements.is_empty() { doc.parts.iter().map(|p| p.handle.clone()).collect() } else { work::roster(doc).into_iter().map(|p| p.handle).collect() };
-    let mut out = vec![];
-    for h in all {
-        // A part score of several players goes where its first player is.
-        for (label, of, _) in &groups {
-            if of.first() == Some(&h.as_str()) && !out.iter().any(|x: &String| x == label) {
-                out.push(label.to_string());
-            }
-        }
-        let grouped = groups.iter().any(|g| g.1.contains(&h.as_str()));
-        if (!grouped || named.contains(&h)) && only.as_ref().map_or(true, |o| o.contains(&h)) {
-            out.push(h);
-        }
-    }
-    out
+    all.into_iter().filter(|h| only.as_ref().map_or(true, |o| o.contains(h))).collect()
 }
 
 /// Titles of the movements of a work, in order (empty for a work without
 /// `#movement` blocks), without engraving.
 pub fn movement_titles(src: &str, loader: Loader) -> Result<Vec<Option<String>>, Vec<Diagnostic>> {
-    let (doc, diags, _) = parser::parse_project(src, loader);
-    if diags.iter().any(|d| d.is_error()) {
-        return Err(diags);
+    let parsed = parse(src, loader);
+    if parsed.diags.iter().any(|d| d.is_error()) {
+        return Err(parsed.diags.clone());
     }
-    Ok(work::titles(&doc))
+    Ok(work::titles(&parsed.doc))
 }
 
 /// Every part label used by `#parts(…)` blocks must name a part.
 pub(crate) fn check_outputs(doc: &ast::Document, sources: &Sources, diags: &mut Vec<Diagnostic>) {
     let handles: Vec<String> = if doc.movements.is_empty() { doc.parts.iter().map(|p| p.handle.clone()).collect() } else { work::roster(doc).into_iter().map(|p| p.handle).collect() };
-    // Part scores of several players: new labels, made of players.
-    let mut labels = handles.clone();
-    for b in &doc.outputs {
-        if let ast::OutputTarget::Group { label, span, of, .. } = &b.target {
-            if labels.contains(label) {
-                let what = if handles.contains(label) { "a part" } else { "another part score" };
-                diagnostic::Builder::push(diags, sources, Diagnostic::error(sources, *span, format!("`{label}` is already the label of {what}"))).code(codes::E0113).help("give this part score a label of its own");
-            } else {
-                labels.push(label.clone());
-            }
-            for (i, (h, sp)) in of.iter().enumerate() {
-                if !handles.contains(h) {
-                    diagnostic::Builder::push(diags, sources, Diagnostic::error(sources, *sp, format!("no part is labelled `@{h}`"))).code(codes::E0108).note(format!("the parts are: {}", handles.join(", ")));
-                } else if of[..i].iter().any(|(x, _)| x == h) {
-                    diagnostic::Builder::push(diags, sources, Diagnostic::error(sources, *sp, format!("`@{h}` is listed twice"))).code(codes::E0113);
-                }
-            }
-        }
-    }
-    check_output_blocks(doc.outputs.iter().chain(doc.movements.iter().flat_map(|m| &m.doc.outputs)), &labels, sources, diags);
+    check_output_blocks(doc.outputs.iter().chain(doc.movements.iter().flat_map(|m| &m.doc.outputs)), &handles, sources, diags);
 }
 
 /// Every part label in these `#parts(…)` blocks must be one of `handles`.
@@ -276,44 +243,39 @@ pub(crate) fn for_output(doc: &ast::Document, sources: &Sources, opts: &Options,
         d.style.extend(b.style.iter().cloned());
         d.rules.extend(b.rules.iter().cloned());
     };
-    match &opts.part {
-        None => {
-            for b in doc.outputs.iter().filter(|b| b.target == ast::OutputTarget::Score) {
-                apply(&mut d, b);
-            }
+    if !opts.is_part_score() {
+        for b in doc.outputs.iter().filter(|b| b.target == ast::OutputTarget::Score) {
+            apply(&mut d, b);
         }
-        Some(h) => {
-            let players = part_score_players(doc, h);
-            let group = part_score_groups(doc).into_iter().find(|g| g.0 == h).map(|g| g.2.map(String::from));
-            if group.is_none() && !doc.parts.iter().any(|p| &p.handle == h) {
-                let mut all: Vec<&str> = doc.parts.iter().map(|p| p.handle.as_str()).collect();
-                all.extend(part_score_groups(doc).into_iter().map(|g| g.0));
+    } else {
+        if let Some(h) = &opts.part {
+            if !doc.parts.iter().any(|p| &p.handle == h) {
+                let all: Vec<&str> = doc.parts.iter().map(|p| p.handle.as_str()).collect();
                 diagnostic::Builder::push(diags, sources, Diagnostic::error(sources, ast::Span::default(), format!("no part is labelled `@{h}`"))).code(codes::E0108).note(format!("the parts are: {}", all.join(", ")));
                 return None;
             }
-            // A part score of several players shows its name in the title block.
-            if let Some(Some(name)) = &group {
-                if !d.header.iter().any(|(k, _)| k == "instrument") {
-                    d.header.push(("instrument".into(), name.clone()));
-                }
-            }
-            // Part scores are never condensed and combine empty bars into multi-bar rests.
-            for (k, v) in [("condense.enabled", serde_json::Value::Bool(false)), ("rests.multi-rests", serde_json::Value::String("on".into()))] {
-                d.style.push(ast::StyleEntry { key: k.into(), value: v, span: ast::Span::default() });
-            }
-            for b in &doc.outputs {
-                if let ast::OutputTarget::Parts { only } = &b.target {
-                    if only.as_ref().map_or(true, |l| l.iter().any(|(x, _)| x == h)) {
-                        apply(&mut d, b);
-                    }
-                }
-            }
-            for b in &doc.outputs {
-                if matches!(&b.target, ast::OutputTarget::Part(x, _) | ast::OutputTarget::Group { label: x, .. } if x == h) {
+        }
+        // Part scores are never condensed and combine empty bars into multi-bar rests.
+        for (k, v) in [("condense.enabled", serde_json::Value::Bool(false)), ("rests.multi-rests", serde_json::Value::String("on".into()))] {
+            d.style.push(ast::StyleEntry { key: k.into(), value: v, span: ast::Span::default() });
+        }
+        // `#parts[ … ]` applies to every part score; `#parts(@a, @b)[ … ]` and
+        // `#parts(@a)[ … ]` to the part score of one of those players.
+        let named = |x: &str| opts.part.as_deref() == Some(x);
+        for b in &doc.outputs {
+            if let ast::OutputTarget::Parts { only } = &b.target {
+                if only.as_ref().map_or(true, |l| l.iter().any(|(x, _)| named(x))) {
                     apply(&mut d, b);
                 }
             }
-            o.parts = Some(players);
+        }
+        for b in &doc.outputs {
+            if matches!(&b.target, ast::OutputTarget::Part(x, _) if named(x)) {
+                apply(&mut d, b);
+            }
+        }
+        if let Some(h) = &opts.part {
+            o.parts = Some(vec![h.clone()]);
         }
     }
     Some((d, o))
@@ -396,17 +358,18 @@ pub fn check_project(src: &str, loader: Loader) -> Vec<Diagnostic> {
 
 /// Parse and check a project with these options.
 pub fn check_project_with(src: &str, loader: Loader, opts: &Options) -> Vec<Diagnostic> {
-    let (doc, mut diags, sources) = parser::parse_project(src, loader);
+    let parsed = parse(src, loader);
+    let (doc, sources, mut diags) = (&parsed.doc, &parsed.sources, parsed.diags.clone());
     if diags.iter().any(|d| d.is_error()) {
         return diags;
     }
     if !doc.movements.is_empty() {
-        work::check(&doc, &sources, opts, &mut diags);
+        work::check(doc, sources, opts, &mut diags);
         return diags;
     }
-    check_outputs(&doc, &sources, &mut diags);
-    let style = resolve_style(&doc, &sources, opts, &mut diags);
-    let _ = model::build(&sources, &doc, opts, &style, &mut diags);
+    check_outputs(doc, sources, &mut diags);
+    let style = resolve_style(doc, sources, opts, &mut diags);
+    let _ = model::build(sources, doc, opts, &style, &mut diags);
     diags
 }
 
@@ -414,18 +377,8 @@ pub fn check_project_with(src: &str, loader: Loader, opts: &Options) -> Vec<Diag
 /// main file's folder). Hosts that cannot hand the engraver a loader (Typst)
 /// call this repeatedly, reading each missing file, until it returns nothing.
 pub fn missing_includes(src: &str, files: &std::collections::HashMap<String, String>) -> Vec<String> {
-    let missing = std::cell::RefCell::new(Vec::<String>::new());
-    let loader = |p: &str| -> Result<String, String> {
-        match files.get(p) {
-            Some(t) => Ok(t.clone()),
-            None => {
-                missing.borrow_mut().push(p.to_string());
-                Err("not loaded".into())
-            }
-        }
-    };
-    let _ = parser::parse_project(src, &loader);
-    let mut m = missing.into_inner();
+    let loader = |p: &str| files.get(p).cloned().ok_or_else(|| "not loaded".to_string());
+    let mut m = parse(src, &loader).failed_loads.clone();
     m.dedup();
     m
 }
@@ -434,7 +387,8 @@ pub fn missing_includes(src: &str, files: &std::collections::HashMap<String, Str
 /// inside, if any. A file that holds a whole `#movement[ … ]` block belongs to
 /// that movement. `None` if the main file does not include it.
 pub fn file_owner(src: &str, loader: Loader, file: &str) -> Option<ast::FileOwner> {
-    let (doc, _, sources) = parser::parse_project(src, loader);
+    let parsed = parse(src, loader);
+    let (doc, sources) = (&parsed.doc, &parsed.sources);
     let mut owner = doc.file_owners.iter().find(|o| o.file == file)?.clone();
     if owner.movement.is_none() {
         owner.movement = doc.movements.iter().position(|m| sources.file_of(m.span.start).name == file);
@@ -444,6 +398,5 @@ pub fn file_owner(src: &str, loader: Loader, file: &str) -> Option<ast::FileOwne
 
 /// Every file a project includes, relative to the main file's folder.
 pub fn project_files(src: &str, loader: Loader) -> Vec<String> {
-    let (_, _, sources) = parser::parse_project(src, loader);
-    sources.files.iter().skip(1).map(|f| f.name.clone()).collect()
+    parse(src, loader).sources.files.iter().skip(1).map(|f| f.name.clone()).collect()
 }

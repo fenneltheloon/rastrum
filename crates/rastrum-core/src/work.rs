@@ -14,7 +14,7 @@ use crate::source::Sources;
 use crate::style::Style;
 use crate::codes::*;
 use crate::diagnostic::Builder;
-use crate::{instruments, layout, Diagnostic, Options};
+use crate::{instruments, Diagnostic, Options};
 
 /// The players of a work with movements, in score order, with their names:
 /// every label in order of first appearance, each movement's parts giving its
@@ -222,18 +222,16 @@ fn build_all(doc: &Document, sources: &Sources, opts: &Options, diags: &mut Vec<
     let roster = roster(doc);
     let labels: Vec<String> = roster.iter().map(|p| p.handle.clone()).collect();
     crate::check_outputs(doc, sources, diags);
-    let groups: Vec<String> = crate::part_score_groups(doc).into_iter().map(|g| g.0.to_string()).collect();
     if let Some(h) = &opts.part {
-        if !labels.contains(h) && !groups.contains(h) {
-            let all: Vec<String> = labels.iter().chain(&groups).cloned().collect();
-            Builder::push(diags, sources, Diagnostic::error(sources, ast::Span::default(), format!("no part is labelled `@{h}`"))).code(E0108).note(format!("the parts are: {}", all.join(", ")));
+        if !labels.contains(h) {
+            Builder::push(diags, sources, Diagnostic::error(sources, ast::Span::default(), format!("no part is labelled `@{h}`"))).code(E0108).note(format!("the parts are: {}", labels.join(", ")));
             return None;
         }
     }
-    // The players in the part score being engraved.
-    let players: Option<Vec<String>> = opts.part.as_ref().map(|h| crate::part_score_players(doc, h));
+    // The player whose part score is being engraved (`None`: every part).
+    let players: Option<Vec<String>> = opts.part.as_ref().map(|h| vec![h.clone()]);
     let indices = select(doc, opts, diags, sources)?;
-    let full = opts.part.is_none();
+    let full = !opts.is_part_score();
     let mut out = vec![];
     let (mut last_bar, mut marks) = (0i32, 0usize);
     for mi in indices {
@@ -348,7 +346,7 @@ pub fn engrave(doc: &Document, sources: &Sources, opts: &Options, mut diags: Vec
         if let Some(score) = &b.score {
             let pg = crate::page_for(&b.style, &b.opts, max_staves);
             let pg = crate::render::PageOut { staff_space_mm: page.staff_space_mm, line_width: page.line_width, ..pg };
-            let o = layout::engrave(score, &b.style, &pg, &b.opts);
+            let o = crate::incremental::layout(score, &b.style, &pg, &b.opts);
             for p in &o.parts {
                 if !out.parts.contains(p) {
                     out.parts.push(p.clone());
@@ -366,7 +364,7 @@ pub fn engrave(doc: &Document, sources: &Sources, opts: &Options, mut diags: Vec
         } else {
             match st.start.as_str() {
                 "page" | "odd-page" | "system" => st.start.clone(),
-                _ if opts.part.is_some() => "system".into(),
+                _ if opts.is_part_score() => "system".into(),
                 _ => "page".into(),
             }
         };
@@ -463,7 +461,6 @@ mod tests {
     }
 
     const REEDS: &str = r#"#set info(title: [Suite])
-#parts(reeds, of: (@reed1, @flute), name: "Reeds")
 #movement(title: "Prelude")[
   #part(flute)[ c''1 | d1 |. ]
   #part(reed1, name: "Reed 1", instrument: clarinet)[ c'1 | R | #set instrument(alto-sax) c1 |. ]
@@ -489,24 +486,20 @@ mod tests {
 
     #[test]
     fn part_scores_of_several_players() {
-        let doc = crate::parser::parse(REEDS).0;
-        // The reeds part score replaces reed1's and the flute's.
-        assert_eq!(crate::part_scores(&doc), vec!["reeds", "oboe"]);
-        let opts = Options { part: Some("reeds".into()), ..Default::default() };
-        let out = engrave(REEDS, &opts).unwrap();
-        assert_eq!(out.header.get("instrument").and_then(|v| v.as_str()), Some("Reeds"));
-        let t: Vec<bool> = out.movements.iter().map(|m| m.tacet).collect();
-        assert_eq!(t, [false, false, false]);
-        // Naming a player keeps their own part score too.
-        let src = REEDS.replace("#set info(title: [Suite])", "#set info(title: [Suite])\n#parts(@flute)[ #set page(paper: \"a5\") ]");
-        assert_eq!(crate::part_scores(&crate::parser::parse(&src).0), vec!["flute", "reeds", "oboe"]);
-        // Errors: an unknown player, a label already in use, a group in a movement.
-        let bad = REEDS.replace("of: (@reed1, @flute)", "of: (@reed1, @flut)");
-        assert!(errors(&engrave(&bad, &Options::default())).iter().any(|e| e.contains("no part is labelled `@flut`")));
-        let bad = REEDS.replace("#parts(reeds,", "#parts(oboe,");
-        assert!(errors(&engrave(&bad, &Options::default())).iter().any(|e| e.contains("already the label of a part")));
-        let bad = REEDS.replace("#part(oboe)[ c''1 |. ]", "#part(oboe)[ c''1 |. ] #parts(x, of: (@oboe))");
-        assert!(errors(&engrave(&bad, &Options::default())).iter().any(|e| e.contains("outside the movements")));
+        // A shared part score is a file of the players' parts, engraved with the
+        // parts template: written pitch, multi-bar rests, `#parts[ … ]` settings.
+        let src = "#parts[ #set info(subtitle: [Parts]) ]\n#score[ #set info(subtitle: [Score]) ]\n#part(flute1)[ c''1 | R*3 | c1 ]\n#part(flute2)[ a'1 | R*3 | a1 ]";
+        let out = engrave(src, &Options { template: Some("parts".into()), ..Default::default() }).unwrap();
+        assert_eq!(out.header.get("subtitle").and_then(|v| v.as_str()), Some("Parts"));
+        assert_eq!(out.parts.len(), 2);
+        let full = engrave(src, &Options::default()).unwrap();
+        assert_eq!(full.header.get("subtitle").and_then(|v| v.as_str()), Some("Score"));
+        // With movements too: a movement where none of them play is still listed.
+        let out = engrave(REEDS, &Options { template: Some("parts".into()), ..Default::default() }).unwrap();
+        assert_eq!(out.movements.len(), 3);
+        // `#parts(…, of: …)` points to the file.
+        let bad = format!("#parts(flutes, of: (@flute1, @flute2))\n{src}");
+        assert!(errors(&engrave(&bad, &Options::default())).iter().any(|e| e.contains("of:")));
     }
 
     #[test]

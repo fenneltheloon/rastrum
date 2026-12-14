@@ -446,6 +446,7 @@ pub const COMMANDS: &[CommandDoc] = &[
             opt("name", "string", "The full name, printed before the first system. `\"\"` hides it."),
             opt("short", "string", "The short name, printed before later systems."),
             named("instrument", "instrument id", "The instrument the player starts on: `instrument: clarinet-a`. Default: the label without its number. Change it later with `#set instrument(…)`."),
+            named("part-score", "label", "A part score shared with the other players who name it: `part-score: flutes` makes `flutes.pdf`. The player then gets no part score of their own."),
         ])
         .music("music"),
     C::new(&["staff"], "Blocks and header", Structure,
@@ -494,14 +495,10 @@ pub const COMMANDS: &[CommandDoc] = &[
         .at("top level, movement")
         .music("settings"),
     C::new(&["parts"], "Blocks and header", Structure,
-        "Settings for part scores: every one (`#parts[ … ]`), one player's (`#parts(@horn)[ … ]`) or some players' (`#parts(@oboe, @horn)[ … ]`, which also limits which players get a part score). With a new label and `of:`, a part score of its own that holds several players.",
-        "#parts(@horn)[ #set info(subtitle: [Horn in F]) ]\n#parts(winds, of: (@flute, @horn), name: \"Winds\")\n#part(flute)[ c1 ]\n#part(horn)[ c1 ]")
-        .at("top level, movement (`of:` at the top level only)")
-        .params(&[
-            opt("parts", "@label, … | label", "The players whose part scores the settings apply to; or a new label for a part score of several players."),
-            named("of", "(@label, …)", "The players in a new part score: `of: (@flute1, @flute2)`. They get no part score of their own unless a `#parts(@label)` block names them."),
-            named("name", "string", "The name of a new part score, printed in its title block."),
-        ])
+        "Settings for part scores: every one (`#parts[ … ]`), one (`#parts(@horn)[ … ]`) or some (`#parts(@oboe, @horn)[ … ]`, which also limits which players get a part score). A part score that several players share, named with `part-score:` on their parts, is referred to by its label too: `#parts(@flutes)[ … ]`.",
+        "#parts(@horn)[ #set info(subtitle: [Horn in F]) ]\n#part(horn)[ c1 ]")
+        .at("top level, movement")
+        .params(&[opt("parts", "@label, …", "The part scores the settings apply to.")])
         .music("settings"),
 ];
 

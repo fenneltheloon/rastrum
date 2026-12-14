@@ -2,7 +2,9 @@
 
 One project gives both the full score and a part score for every player. Part
 scores are per player, not per instrument: a player who doubles gets one part
-score with all their instruments (see [Players and doublings](../guide/doublings.md)). You
+score with all their instruments (see [Players and doublings](../guide/doublings.md)),
+and several players can share one (see
+[Part scores of several players](#part-scores-of-several-players)). You
 write each part once, and Rastrum builds every output from the same files:
 
 ```sh
@@ -25,7 +27,7 @@ movement the player sits out. Each part score is named after its [label](../guid
 ## Settings per output
 
 Two optional top-level blocks change one kind of output. They hold what the top
-level of a file holds, apart from music: `#set info(…)` and other set and show rules, and
+level of a file holds, apart from music: header fields, `#set …()`, and
 top-level commands such as `#transpose(concert)`.
 
 ```rastrum,no-render
@@ -68,34 +70,43 @@ reference must name a part:
 
 ## Part scores of several players
 
-Sometimes several players read from one part: two flutes sharing a stand, the
-horns in a band book, a percussion section. `#parts` with a new label, rather
-than a reference, declares such a part score, and `of:` lists its players:
+A part score is not a different kind of file. The full score is the file that
+holds every part, engraved with the *score* template. A part score for one
+player is that player's part with the *parts* template. A part score that
+several players read from, such as two flutes on one stand or a book of horn
+parts, is just a file that holds or `#include`s their parts, engraved with the
+parts template:
 
-```rastrum,part=flutes,page
-#set info(title: [Shared stand])
-#time(3/4)
-#parts(flutes, of: (@flute1, @flute2), name: "Flutes 1–2")
+```rastrum,file=parts/flute1.ras
 #part(flute1, name: "Flute 1", short: "Fl. 1")[ c'4 d e | f2. | R*2 | g4 f e | d2. |. ]
-#part(flute2, name: "Flute 2", short: "Fl. 2")[ a4 b c | d2. | R*2 | e4 d c | b2. |. ]
-#part(oboe)[ e4 f g | a2. | b4 a g | f2. | e2. | d2. |. ]
 ```
 
-- The part score is named after its label, like any other: `flutes.pdf`,
-  `--part flutes`, `part: "flutes"` in Typst.
-- Each player gets their own staff, in score order. Add
-  `#set condense(enabled: on)` in its brackets to put them on one staff,
-  [condensed](condensing.md) as in a full score:
-  `#parts(flutes, of: (@flute1, @flute2))[ #set condense(enabled: on) ]`.
-- `name:` is printed in the title block, where a single player's part score
-  shows its `#set info(instrument: […])` header field.
-- The brackets are optional. They hold settings for this part score, as
-  `#parts(@label)[ … ]` does for one player's, and go on top of `#parts[ … ]`.
-- The players no longer get part scores of their own, since they read from the
-  shared one. A player named in a `#parts(@label)[ … ]` block still gets one.
-- In a work with [movements](../guide/movements.md), it is declared at the top
-  level, outside the movements. A movement where none of its players play
-  prints *tacet*; one where only some play shows only their staves.
+```rastrum,file=parts/flute2.ras
+#part(flute2, name: "Flute 2", short: "Fl. 2")[ a4 b c | d2. | R*2 | e4 d c | b2. |. ]
+```
+
+```rastrum,template=parts,page
+// flutes.ras
+#set info(title: [Shared stand], instrument: [Flutes 1–2])
+#time(3/4)
+#include "parts/flute1.ras"
+#include "parts/flute2.ras"
+```
+
+```sh
+rastrum compile flutes.ras --template parts      # flutes.pdf
+```
+
+The parts template engraves at written pitch, uncondensed, with multi-bar
+rests and the file's `#parts[ … ]` settings, the same as a single player's
+part score. Each player gets their own staff. To put them on one staff,
+[condensed](condensing.md) as in a full score, turn condensing on in the
+file's `#parts[ … ]` block: `#parts[ #set condense(enabled: on) ]`.
+The project keeps no list of shared part scores: the files are the list.
+In Typst, `template: "parts"` does the same.
+
+[Cues](../guide/cues.md) read the parts in the file being engraved, so a cue in
+a shared part score can only show a player whose part the file includes.
 
 ## Score-only and part-only marks
 
@@ -134,7 +145,8 @@ and page numbers:
 #score(read("score.ras"), loader: path => read(path), part: "horn1")
 
 #part-scores(read("score.ras"), loader: path => read(path), paper: "a4")
-#part-labels(read("score.ras"), loader: path => read(path))   // ("oboe", "horn1", "flutes", …)
+#part-labels(read("score.ras"), loader: path => read(path))   // ("oboe", "horn1", …)
+#score(read("flutes.ras"), loader: path => read(path), template: "parts")
 ```
 
 `parts: ("oboe", "horn1")` is different: it engraves a smaller full score of just

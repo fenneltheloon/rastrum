@@ -25,7 +25,8 @@ Engraves a score and places it in the document, filling the available width.
   scope: (:),           // dictionary: Typst names the score's show rules and markup may use
   transpose: none,      // "written" | "concert"
   parts: none,          // array: a smaller full score of these parts (labels, indices or names)
-  part: none,           // str: the part score with this label (a player's, or several players'), with its cues
+  part: none,           // str: the part score of the part with this label, with its cues
+  template: none,       // "parts": engrave the whole source with the part-score template
   movements: none,      // array: in a work with movements, only these (handles or numbers)
 )
 ```
@@ -108,9 +109,10 @@ score), `paper`, `style`, `font`, `loader`, `files`, plus `transpose`.
 
 ### `part-labels`
 
-The labels of the part scores, in score order: one per player, or those named
-by the score's `#parts(@…, @…)` blocks, and one per
-[part score of several players](../layout/parts.md#part-scores-of-several-players).
+The labels of the parts that get a part score, in score order: every part, or
+those named by the score's `#parts(@…, @…)` blocks. A part score that several
+players share is a file of their parts, engraved with `template: "parts"`
+(see [Part scores of several players](../layout/parts.md#part-scores-of-several-players)).
 
 ### `movement-titles`
 
@@ -174,6 +176,15 @@ keeps it on its line.
 
 `styles` maps a role to extra `text()` arguments, applied below every rule of
 the score.
+
+## Live preview
+
+`typst watch` and the tinymist editor extension recompile a document as you
+edit it. Typst reuses every score whose source and options did not change, and
+the Rastrum plugin keeps its own caches between compilations: after an edit to
+one movement of a work, only that movement is engraved again. See
+[Live preview](live-preview.md#in-typst). `rastrum preview document.typ` also
+previews a Typst document, with the package built in.
 
 ## Errors
 

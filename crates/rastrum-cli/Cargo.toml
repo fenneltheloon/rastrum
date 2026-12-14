@@ -10,6 +10,7 @@ name = "rastrum"
 path = "src/main.rs"
 
 [dependencies]
+notify = "8"
 rastrum-core = { path = "../rastrum-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.157"

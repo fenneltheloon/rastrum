@@ -142,7 +142,7 @@ style_group!(CautionaryStyle, "cautionary", "Cautionary accidentals", "Cautionar
     restate: bool = false; "Repeat a cautionary on later notes at the same position in the bar. Normally a note gets a reminder only the first time."
     after_grace: String = s("none"); "A note after a grace note that introduced an accidental, at the grace note's pitch."
     after_trill: String = s("show"); "A note after a trill whose interval introduced an accidental, at the trill's upper note."
-    after_cue: String = s("show"); "A note after a cue that introduced an accidental. Reserved for cues: it takes effect once cue notes exist."
+    after_cue: String = s("show"); "A note of the part's own after a cue that introduced an accidental."
     key_change: String = s("none"); "Notes in the bar after a change of key signature whose letter changed alteration (B♭ in E♭ major, then B in D major gets ♮)."
     mid_bar_key_change: String = s("none"); "Notes after a key change in the middle of a bar. Reserved: key changes currently take effect at the next barline."
     restate_after_cancellation: bool = false; "When a key change prints cancellation naturals (to C major or an open key), also give the following notes of those letters a cautionary: in the style of `cautionary.key-change`, or in parentheses when that is `none`."

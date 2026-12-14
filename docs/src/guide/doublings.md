@@ -73,8 +73,10 @@ at the next bar line.
 
 The part shows the usual signposts for the player:
 
-- **"To Piccolo"** above the first rest after the last note on the old
-  instrument, so the player has time to change.
+- **"To Piccolo"** in the rests between the last note on the old
+  instrument and the change: over the first whole-bar rest if there is one,
+  else over the first rest. Its bar widens so the text fits inside it, clear
+  of the next bar's texts.
 - **"Piccolo"** above the first note on the new instrument.
 
 The `instruments` style group changes them:
@@ -142,6 +144,6 @@ instruments.
 ## Part scores
 
 Part scores are per player, not per instrument: a doubling player's part score
-holds all their instruments, with the warnings above. To give several players
-one part score, for a shared stand or a book of reed parts, see
+holds all their instruments, with the warnings above. For a part score that
+several players share, such as a shared stand or a book of reed parts, see
 [Part scores of several players](../layout/parts.md#part-scores-of-several-players).

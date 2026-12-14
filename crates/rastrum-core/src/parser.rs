@@ -1,8 +1,7 @@
 //! Hand-written recursive-descent parser for Rastrum source.
 //!
 //! ```text
-//! #title[Minuet]
-//! #composer[J. S. Bach]
+//! #set info(title: [Minuet], composer: [J. S. Bach])
 //! #key(g, major)
 //! #time(3/4)
 //!
@@ -42,7 +41,7 @@ pub const HEADER_KEYS: &[&str] = &[
 
 /// Commands that structure a file rather than act in music: `#part(flute)[…]`,
 /// `#staff[…]`, `#global[…]`, `#let`, `#include`, …. Header fields
-/// ([`HEADER_KEYS`]) are commands of the same kind: `#title[…]`.
+/// ([`HEADER_KEYS`]) are set with `#set info(…)`; the old `#title[…]` is an error.
 pub const STRUCTURE: &[&str] = &[
     "part", "staff", "voice", "dynamics", "lyrics", "global", "movement", "tacet", "let", "include", "style", "score", "parts",
 ];
@@ -725,7 +724,7 @@ impl<'l> Parser<'l> {
             self.error(start, format!("unknown top-level word `{word}`"))
                 .code(E0002)
                 .label("not a command or music")
-                .help("the top level holds commands such as `#part(flute)[ … ]`, `#movement`, `#let`, `#include`, `#global`, `#set`, `#show`, `#key(…)` and header fields like `#title[…]`");
+                .help("the top level holds commands such as `#part(flute)[ … ]`, `#movement`, `#let`, `#include`, `#global`, `#set`, `#show`, `#key(…)` and `#set info(…)`");
         }
     }
 
@@ -809,27 +808,12 @@ impl<'l> Parser<'l> {
             let mut args = vec![];
             self.arg_list(&mut args);
             // `#parts(@horn)[ … ]`: that part; `#parts(@oboe, @horn1)`: those;
-            // `#parts(flutes, of: (@flute1, @flute2))`: a part score of several players.
             let mut list = vec![];
-            let mut group: Option<(String, Span)> = None;
-            let (mut of, mut name) = (None, None);
             for a in args {
                 match a.name.as_deref() {
-                    None if group.is_none() && list.is_empty() && !a.quoted && !a.text.trim().starts_with('@') => {
-                        group = self.label_arg(&a, "#parts(LABEL, of: (@flute1, @flute2))[ … ]");
-                    }
                     None => list.extend(self.ref_arg(&a, "#parts(@LABEL)[ … ]")),
                     Some("of") => {
-                        if !a.text.contains('@') {
-                            let refs = self.handle_list(&a).into_iter().map(|(h, _)| format!("@{h}")).collect::<Vec<_>>().join(", ");
-                            self.arg_error(&a, "name the players with `@`").help(format!("`of: ({refs})`"));
-                        } else {
-                            of = Some(self.handle_list(&a));
-                        }
-                    }
-                    Some("name") if a.quoted => name = Some(a.text.clone()),
-                    Some("name") => {
-                        self.arg_error(&a, "expected the name in quotes, e.g. `name: \"Flutes 1–2\"`");
+                        self.arg_error(&a, "`#parts(…)` has no option `of:`").help("a part score for several players is a file that holds or includes their parts, engraved with the parts template: `rastrum compile flutes.ras --template parts`");
                     }
                     Some(k @ ("part" | "only")) => {
                         let refs = self.handle_list(&a).into_iter().map(|(h, _)| format!("@{h}")).collect::<Vec<_>>().join(", ");
@@ -838,45 +822,15 @@ impl<'l> Parser<'l> {
                     }
                     Some(k) => {
                         let k = k.to_string();
-                        self.arg_error(&a, format!("`#parts(…)` has no option `{k}:`")).help("it takes parts, `#parts(@horn)`, or a new part score of several players, `#parts(horns, of: (@horn1, @horn2), name: \"Horns\")`");
+                        self.arg_error(&a, format!("`#parts(…)` has no option `{k}:`")).help("it takes only part scores: `#parts(@horn)`");
                     }
                 }
             }
-            target = match (group, of) {
-                (Some((label, span)), Some(of)) => {
-                    if !list.is_empty() {
-                        self.error(start, "a part score of several players lists them in `of:`").code(E0113).help("`#parts(horns, of: (@horn1, @horn2))`");
-                    }
-                    if self.in_movement {
-                        self.error(start, "a part score of several players goes outside the movements").code(E0113).help(format!("it spans the whole work: declare `#parts({label}, of: …)` at the top level"));
-                    }
-                    OutputTarget::Group { label, span, of, name }
-                }
-                (Some((label, _)), None) => {
-                    self.error(start, "a new part score needs its players").code(E0113).help(format!("list them: `#parts({label}, of: (@flute1, @flute2))`; for the settings of one player's part score, write `#parts(@{label})[ … ]`"));
-                    return;
-                }
-                (None, Some(_)) => {
-                    self.error(start, "a new part score needs a label").code(E0113).help("give it first: `#parts(flutes, of: (@flute1, @flute2))`");
-                    return;
-                }
-                (None, None) => match list.len() {
-                    0 => target,
-                    1 => OutputTarget::Part(list[0].0.clone(), list[0].1),
-                    _ => OutputTarget::Parts { only: Some(list) },
-                },
+            target = match list.len() {
+                0 => target,
+                1 => OutputTarget::Part(list[0].0.clone(), list[0].1),
+                _ => OutputTarget::Parts { only: Some(list) },
             };
-        }
-        if matches!(target, OutputTarget::Group { .. }) {
-            // A part score of several players needs no settings of its own.
-            let save = self.pos;
-            self.skip_ws();
-            let has_body = matches!(self.peek(), Some('[' | '{'));
-            self.pos = save;
-            if !has_body {
-                doc.outputs.push(OutputBlock { target, header: vec![], globals: vec![], style: vec![], rules: vec![], span: self.sp(start) });
-                return;
-            }
         }
         let Some(close) = self.open_body(start, word) else { return };
         let mut inner = Document::default();
