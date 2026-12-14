@@ -10,14 +10,14 @@ pub struct Span {
 
 #[derive(Clone, Debug, Default)]
 pub struct Document {
-    /// Header fields (`#title[…]`, `#composer[…]`, …) in order.
+    /// Header fields (`#set info(title: […])`, `#set info(composer: […])`, …) in order.
     pub header: Vec<(String, String)>,
     /// Top-level directives applying to every part (`key`, `time`, `tempo`, …).
     pub globals: Vec<Item>,
     /// The `#global[ … ]` block: a timeline of spacers and structural commands
     /// (time, key, marks, breaks) that applies to every part.
     pub global_music: Vec<Item>,
-    /// Settings from `#style[ … ]` blocks and set rules, as dotted keys (`beams.thickness`).
+    /// Settings from set rules and set rules, as dotted keys (`beams.thickness`).
     pub style: Vec<StyleEntry>,
     /// Set and show rules for text, written at this level (the whole file, or
     /// the whole movement): Typst evaluates them on every text they select.
@@ -42,7 +42,7 @@ pub struct Document {
 pub struct Movement {
     /// `adagio` in `#movement(adagio)`: how the rest of the project names the movement.
     pub handle: Option<(String, Span)>,
-    /// The full name, printed in the heading (`title: "Adagio"`, or `#title[…]` inside).
+    /// The full name, printed in the heading (`title: "Adagio"`, or `#set info(title: […])` inside).
     pub title: Option<String>,
     /// The movement's own header fields, commands, `global`, style, parts and
     /// output blocks.

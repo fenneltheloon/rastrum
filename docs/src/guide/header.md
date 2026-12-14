@@ -29,9 +29,9 @@ keeps its underscores. `none` removes a field set earlier.
 | `copyright` | foot of the first page |
 | `piece`, `date`, `source`, `tagline` | stored in the output's `header` for your own layouts |
 
-Each field is also a command of its own, `#title[Sonatina]`, whose content in
-brackets is Typst markup; write `\[` and `\]` for brackets. The older spelling,
-`title "Sonatina"`, is an error that shows the command.
+In markup, write `\[` and `\]` for brackets: `title: [Suite \[No. 2\]]`.
+The older spellings, `#title[Sonatina]` and `title "Sonatina"`, are errors
+that show the set rule to write instead.
 
 Every field but `instrument` is an [element](../layout/rules.md) that set and
 show rules style:

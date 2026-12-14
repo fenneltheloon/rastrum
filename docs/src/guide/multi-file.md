@@ -13,14 +13,14 @@ files may include other files.
 | part body | `#part(horn)[ #include "horn.ras" ]` | music, staves, lyrics |
 | music | `c4 d #include "motif.ras" e f` | music |
 | lyrics | `#lyrics[#include "verse1.txt"]` | syllables |
-| style block | `#style[ #include "house.style" ]` | style settings |
+| style block | `#include "house.ras"` | style settings |
 
 A typical project:
 
 ```text
 evening-song/
 ├── score.ras
-├── house.style
+├── house.ras
 ├── parts/
 │   ├── soprano.ras
 │   └── piano.ras
@@ -28,9 +28,9 @@ evening-song/
     └── verse1.txt
 ```
 
-```rastrum,file=house.style
-bar-numbers.show: all
-slurs.max-height: 2.4
+```rastrum,file=house.ras
+#set bar-numbers(show: all)
+#set slurs(max-height: 2.4)
 ```
 
 ```rastrum,file=parts/soprano.ras
@@ -45,10 +45,10 @@ Now the day is | o- ver, | night is draw- | ing
 ```
 
 ```rastrum
-#title[Evening Song]
+#set info(title: [Evening Song])
 #key(g, major)
 #time(3/4)
-#style[ #include "house.style" ]
+#include "house.ras"
 #include "parts/soprano.ras"
 ```
 
@@ -90,7 +90,7 @@ quartet/
 ```
 
 ```rastrum
-#title[Duo]
+#set info(title: [Duo])
 #include "1-allegro.ras"
 #include "2-adagio.ras"
 ```

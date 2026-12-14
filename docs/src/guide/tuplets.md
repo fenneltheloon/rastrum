@@ -15,7 +15,7 @@ A tuplet whose notes form exactly one beam needs no bracket, so only the number
 is printed. Other tuplets, such as quarter-note triplets, get a bracket.
 
 ```rastrum
-#style[ tuplets: (bracket: always, number: ratio) ]
+#set tuplets(bracket: always, number: ratio)
 #part(flute)[ #tuplet(3)[ c8 d e ] #tuplet(3)[ f4 g a ] ]
 ```
 

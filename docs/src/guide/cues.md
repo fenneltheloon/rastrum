@@ -41,7 +41,7 @@ Switch a kind on or off for the whole score in the `cues` style group, or for
 one cue with a named argument of the same name:
 
 ```rastrum,part=flute
-#style[ cues.chord-symbols: off ]
+#set cues(chord-symbols: off)
 #time(4/4)
 #part(clarinet)[ c4-mf( d e f) | g4*> g* a8( g f e) | c1 ]
 #part(flute)[ #cue(@clarinet, dynamics: on)[R] | #cue(@clarinet, slurs: false, articulations: false, label: "Cl. solo")[R] | c1 ]

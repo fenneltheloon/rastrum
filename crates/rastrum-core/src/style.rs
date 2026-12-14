@@ -1,7 +1,7 @@
 //! Engraving style: every layout, notation and engraving setting in one tree.
 //!
 //! Settings come from (lowest to highest priority) the built-in defaults, the
-//! score's `#style[ … ]` blocks, and the host's overrides (Typst `style:`
+//! score's set rules, and the host's overrides (Typst `style:`
 //! argument, `rastrum --set key=value`). Keys are dotted and kebab-case:
 //! `beams.thickness`, `bar-numbers.show`, `page.size`.
 //!

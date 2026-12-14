@@ -31,8 +31,8 @@ element takes depends on what it is:
   `#set bar-numbers(show: all)`, `#set lyrics(distance: 3)`.
 - **Engraved elements** are drawn by the engraver: beams, slurs, notes,
   dynamics, barlines and every other [style group](../reference/style.md).
-  They take that group's settings: `#set beams(thickness: 0.6)` is the same as
-  `#style[ beams.thickness: 0.6 ]`.
+  They take that group's settings: `#set beams(thickness: 0.6)` sets the style
+  setting `beams.thickness`.
 - **`page`** takes Typst's page arguments, `paper`, `width`, `height`,
   `flipped`, `margin` (one length, or a dictionary of `top`, `bottom`, `left`,
   `right`, `x`, `y` and `rest`) and `numbering` (`none` hides the page

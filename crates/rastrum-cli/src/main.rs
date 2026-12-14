@@ -906,7 +906,7 @@ fn new_score(args: &Args) -> Result<(), String> {
     }
     let insts = if args.instruments.is_empty() { vec!["piano".to_string()] } else { args.instruments.clone() };
     let title = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Untitled").replace(['-', '_'], " ");
-    let mut s = format!("#title[{title}]\n#composer[]\n#key(c, major)\n#time(4/4)\n#tempo[Moderato]\n\n");
+    let mut s = format!("#set info(title: [{title}], composer: [])\n#key(c, major)\n#time(4/4)\n#tempo[Moderato]\n\n");
     for (label, inst) in labels_for(&insts)? {
         s.push_str(&format!("#part({label})[\n{}]\n\n", starter_music(inst, "  ")));
     }
@@ -939,7 +939,7 @@ fn new_project(args: &Args) -> Result<(), String> {
         std::fs::write(&p, text).map_err(|e| format!("cannot write {}: {e}", p.display()))
     };
     write("rastrum.toml", "[project]\nmain = \"score.ras\"\noutput = \"build/\"\n".into())?;
-    let mut main = format!("#title[{title}]\n#composer[]\n\n");
+    let mut main = format!("#set info(title: [{title}], composer: [])\n\n");
     // Each movement names its players; the first gives their names. A player
     // with no part in a movement is tacet there.
     for (i, name) in args.new_movements.iter().enumerate() {

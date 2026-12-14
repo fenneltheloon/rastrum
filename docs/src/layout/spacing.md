@@ -36,12 +36,12 @@ against it.
 ```
 
 ```rastrum
-#style[ spacing.factor: 1.4 ]
+#set spacing(factor: 1.4)
 #part(flute)[ c4 d8 e f16 g a b c2 ]
 ```
 
 ```rastrum
-#style[ spacing: (factor: 0.8, ratio: 1.25) ]
+#set spacing(factor: 0.8, ratio: 1.25)
 #part(flute)[ c4 d8 e f16 g a b c2 ]
 ```
 

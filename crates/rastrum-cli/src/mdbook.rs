@@ -450,7 +450,7 @@ mod tests {
         let md = "# T\n\n```rastrum\n#part(flute)[ c4 d e f ]\n```\n\n{{#rastrum style-reference beams}}\n\n```toml\n```rastrum\n```\n";
         let out = process(md).unwrap();
         assert!(out.contains("<div class=\"rastrum-output\"><svg"));
-        let page = process("```rastrum,page\n#title[T]\n#part(flute)[ c4 ]\n```\n").unwrap();
+        let page = process("```rastrum,page\n#set info(title: [T])\n#part(flute)[ c4 ]\n```\n").unwrap();
         assert!(page.contains("rastrum-page") && page.contains("<code>a4</code> · 210 × 297 mm · 1 page"), "{page}");
         assert!(out.contains("`beams.thickness`"));
         assert!(out.contains("```toml\n```rastrum\n```"));

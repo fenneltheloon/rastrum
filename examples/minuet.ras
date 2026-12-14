@@ -1,9 +1,11 @@
 // Minuet in G (from the Notebook for Anna Magdalena Bach)
 // Pitches are relative: each note is placed nearest the previous one;
 // ' raises and , lowers an octave from that choice.
-#title[Minuet in G]
-#subtitle[from the Notebook for Anna Magdalena Bach]
-#composer[Christian Petzold (1677–1733)]
+#set info(
+  title: [Minuet in G],
+  subtitle: [from the Notebook for Anna Magdalena Bach],
+  composer: [Christian Petzold (1677–1733)],
+)
 #key(g, major)
 #time(3/4)
 #tempo(4=112, parens: true)[Allegretto]

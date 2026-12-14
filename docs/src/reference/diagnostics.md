@@ -78,7 +78,7 @@ Warnings come with the music:
 
 ```rastrum
 #time(3/4)
-#style[ bar-number.show: all ]
+#set accidentals(duration: baroque)
 #part(violin)[ c4 d e f | g2. ]
 ```
 

@@ -437,11 +437,6 @@ pub const COMMANDS: &[CommandDoc] = &[
         .params(&[named("in", "score | parts", "The output the commands apply to. Required.")])
         .music("commands"),
     // ── Blocks and header ──
-    C::new(&["title", "subtitle", "composer", "arranger", "lyricist", "poet", "opus", "copyright", "dedication", "piece", "instrument", "date", "source", "tagline"], "Blocks and header", Structure,
-        "A header field. At the top of the work it goes in the title block: `title`, `subtitle` and `dedication` centred, `composer`, `arranger` and `opus` right, `lyricist`, `poet` and `instrument` left, `copyright` at the foot of the first page; `piece`, `date`, `source` and `tagline` are kept for your own layouts. Inside a movement it belongs to the movement's heading. Write `\\]` for a literal bracket.",
-        "#title[Sonatina]\n#composer[A. Composer]\n#part(flute)[ c1 ]")
-        .at("top level, movement, `#score`/`#parts`")
-        .text("text"),
     C::new(&["part"], "Blocks and header", Structure,
         "A part: one player's music. The label names the player; `instrument:` (or the label) names the instrument they start on. In a work with movements, each movement holds the parts that play in it; a player with no part in a movement is tacet there. Names given in one movement carry over to the others.",
         "#part(violin1, name: \"Violin I\", short: \"Vln. I\")[ c4 d e f | g1 ]")
@@ -493,19 +488,14 @@ pub const COMMANDS: &[CommandDoc] = &[
         "#include \"parts/flute.ras\"")
         .at("anywhere")
         .syntax("#include \"path\""),
-    C::new(&["style"], "Blocks and header", Structure,
-        "Style settings: `group.setting: value`, or a group as a dictionary, `group: (setting: value, …)`.",
-        "#style[ beams: (thickness: 0.6), bar-numbers.show: all ]\n#part(flute)[ c1 ]")
-        .at("top level, movement, `#score`/`#parts`")
-        .text("settings"),
     C::new(&["score"], "Blocks and header", Structure,
-        "Settings for the full score only: header fields, `#style` and top-level commands such as `#transpose(concert)`.",
-        "#score[ #subtitle[Full score] #style[ page.size: a4 ] ]\n#part(flute)[ c1 ]")
+        "Settings for the full score only: set and show rules (`#set info(subtitle: […])`, `#set page(…)`) and top-level commands such as `#transpose(concert)`.",
+        "#score[ #set info(subtitle: [Full score]) #set page(paper: \"a4\") ]\n#part(flute)[ c1 ]")
         .at("top level, movement")
         .music("settings"),
     C::new(&["parts"], "Blocks and header", Structure,
         "Settings for part scores: every one (`#parts[ … ]`), one player's (`#parts(@horn)[ … ]`) or some players' (`#parts(@oboe, @horn)[ … ]`, which also limits which players get a part score). With a new label and `of:`, a part score of its own that holds several players.",
-        "#parts(@horn)[ #subtitle[Horn in F] ]\n#parts(winds, of: (@flute, @horn), name: \"Winds\")\n#part(flute)[ c1 ]\n#part(horn)[ c1 ]")
+        "#parts(@horn)[ #set info(subtitle: [Horn in F]) ]\n#parts(winds, of: (@flute, @horn), name: \"Winds\")\n#part(flute)[ c1 ]\n#part(horn)[ c1 ]")
         .at("top level, movement (`of:` at the top level only)")
         .params(&[
             opt("parts", "@label, … | label", "The players whose part scores the settings apply to; or a new label for a part score of several players."),

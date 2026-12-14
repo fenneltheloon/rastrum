@@ -6,7 +6,7 @@
 //!
 //! Projects can span several files (`#include "path"`); pass a loader to
 //! [`engrave_project`]. All engraving settings live in [`style::Style`], which
-//! the score's `#style[ … ]` blocks and [`Options::style`] override.
+//! the score's set rules and [`Options::style`] override.
 
 mod accidentals;
 pub mod ast;
@@ -58,7 +58,7 @@ pub struct Options {
     pub part: Option<String>,
     /// Embed text as `<text>` elements in the SVG (for standalone SVG use).
     pub embed_text: bool,
-    /// Style overrides, applied over the score's own `#style[ … ]` blocks.
+    /// Style overrides, applied over the score's own set rules.
     /// Nested (`{"beams": {"thickness": 0.6}}`) or dotted (`{"beams.thickness": 0.6}`).
     pub style: serde_json::Value,
     /// In a work with movements, engrave only these, by handle (`adagio`) or

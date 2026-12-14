@@ -9,7 +9,6 @@ commands (blocks).
 
 ```text
 // comment
-#title[…]   #subtitle[…]   #composer[…]   …    header fields
 #key(d, major)                                  score-wide key
 #time(3/4)                                      score-wide meter
 #tempo(4=120, parens: true)[Allegro]            tempo mark
@@ -18,7 +17,7 @@ commands (blocks).
 #set page(paper: "a5", margin: 15mm)            paper and margins
 #set tempo(weight: "regular")                   set rule: an element's settings
 #show "pizz.": smallcaps                        show rule: how text is shown
-#style[ group.setting: value, group: (setting: value, …) ]
+#set beams(thickness: 0.6)                      set rule: a style group's settings
 #let name = [ music ]                           variable
 #include "path"                                  another file
 #global[ s1*4 #key(a, major) #mark ]            score-wide changes over time
@@ -31,7 +30,7 @@ commands (blocks).
 #movement(handle, title: "Full name")[          one movement: what the top level holds
   #part(cello)[ #include "parts/cello/2.ras" ]  its players; anyone else is tacet
 ]
-#score[ header fields, #style[ … ], #commands ] full-score settings
+#score[ #set …, #show …, #commands ]      full-score settings
 #parts[ … ]                                     settings for every part score
 #parts(@horn1)[ … ]                             settings for one part score
 #parts(@oboe, @horn1)[ … ]                      only these parts get part scores

@@ -1,0 +1,4 @@
+// The house style, included at the top of score.ras.
+#set text(font: "Noto Serif")
+#set bar-numbers(show: all)
+#set slurs(max-height: 2.4)

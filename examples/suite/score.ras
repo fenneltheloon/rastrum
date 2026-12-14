@@ -3,8 +3,7 @@
 // Air, so it is tacet there.
 // From this folder: `rastrum build` writes build/score.pdf and a part score per
 // player; `rastrum compile parts/cello/2.ras` engraves just the cello in the Air.
-#title[Little Suite]
-#composer[Rastrum example]
+#set info(title: [Little Suite], composer: [Rastrum example])
 
 #movement(prelude, title: "Prelude")[
   #key(g, major)

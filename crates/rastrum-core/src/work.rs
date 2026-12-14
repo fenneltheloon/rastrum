@@ -409,7 +409,7 @@ mod tests {
     use crate::{engrave, engrave_project, Options};
 
     const WORK: &str = r#"
-#title[Quartet]
+#set info(title: [Quartet])
 #movement(allegro, title: "Allegro")[
   #time(4/4)
   #part(violin1, name: "Violin I", short: "Vln. I")[ mark c''1 | c1 ]
@@ -462,7 +462,7 @@ mod tests {
         assert_eq!(engrave(WORK, &opts).unwrap().movements[2].start, "system");
     }
 
-    const REEDS: &str = r#"#title[Suite]
+    const REEDS: &str = r#"#set info(title: [Suite])
 #parts(reeds, of: (@reed1, @flute), name: "Reeds")
 #movement(title: "Prelude")[
   #part(flute)[ c''1 | d1 |. ]
@@ -498,7 +498,7 @@ mod tests {
         let t: Vec<bool> = out.movements.iter().map(|m| m.tacet).collect();
         assert_eq!(t, [false, false, false]);
         // Naming a player keeps their own part score too.
-        let src = REEDS.replace("#title[Suite]", "#title[Suite]\n#parts(@flute)[ #style[ page.size: a5 ] ]");
+        let src = REEDS.replace("#set info(title: [Suite])", "#set info(title: [Suite])\n#parts(@flute)[ #set page(paper: \"a5\") ]");
         assert_eq!(crate::part_scores(&crate::parser::parse(&src).0), vec!["flute", "reeds", "oboe"]);
         // Errors: an unknown player, a label already in use, a group in a movement.
         let bad = REEDS.replace("of: (@reed1, @flute)", "of: (@reed1, @flut)");
@@ -520,7 +520,7 @@ mod tests {
 
     #[test]
     fn numbers_and_marks_can_run_on() {
-        let src = WORK.replace("#title[Quartet]", "#title[Quartet]\n#style[ bar-numbers.restart: never; marks.rehearsal-restart: never ]");
+        let src = WORK.replace("#set info(title: [Quartet])", "#set info(title: [Quartet])\n#set bar-numbers(restart: never) #set marks(rehearsal-restart: never)");
         let out = engrave(&src, &Options::default()).unwrap();
         let m2 = &out.movements[1];
         assert_eq!(out.systems[m2.first_system].measures.0, 3);
@@ -530,7 +530,7 @@ mod tests {
 
     #[test]
     fn first_system_options() {
-        let src = WORK.replace("#title[Quartet]", "#title[Quartet]\n#style[ movements.first-system: all; movements.tacet-list: on ]");
+        let src = WORK.replace("#set info(title: [Quartet])", "#set info(title: [Quartet])\n#set movements(first-system: all, tacet-list: on)");
         let out = engrave(&src, &Options::default()).unwrap();
         let m2 = &out.movements[1];
         assert_eq!(out.systems[m2.first_system].staves.len(), 4);

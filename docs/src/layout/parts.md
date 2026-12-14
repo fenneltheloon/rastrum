@@ -25,27 +25,27 @@ movement the player sits out. Each part score is named after its [label](../guid
 ## Settings per output
 
 Two optional top-level blocks change one kind of output. They hold what the top
-level of a file holds, apart from music: header fields, `#style[ … ]`, and
+level of a file holds, apart from music: `#set info(…)` and other set and show rules, and
 top-level commands such as `#transpose(concert)`.
 
 ```rastrum,no-render
-#title[Chorale]
-#style[ #include "house.style" ]
+#set info(title: [Chorale])
+#include "house.ras"
 #include "parts/winds.ras"
 #include "parts/strings.ras"
 
 #score[                         // the full score only
   #transpose(concert)
-  #style[ page.size: a3; bar-numbers.show: all ]
+  #set page(paper: "a3") #set bar-numbers(show: all)
 ]
 
 #parts[                         // every part score
-  #style[ page.size: a4; page.staff-space: 1.75mm ]
+  #set page(paper: "a4", staff-space: 1.75mm)
 ]
 
 #parts(@horn1)[            // one part score, on top of the block above
-  #subtitle[Horn in F 1]
-  #style[ page.size: letter ]
+  #set info(subtitle: [Horn in F 1])
+  #set page(paper: "letter")
 ]
 ```
 
@@ -63,7 +63,7 @@ reference must name a part:
 
 ```rastrum,fail
 #part(oboe)[ c1 ]
-#parts(@oboe, @hron)[ #style[ page.size: a5 ] ]
+#parts(@oboe, @hron)[ #set page(paper: "a5") ]
 ```
 
 ## Part scores of several players
@@ -73,7 +73,7 @@ horns in a band book, a percussion section. `#parts` with a new label, rather
 than a reference, declares such a part score, and `of:` lists its players:
 
 ```rastrum,part=flutes,page
-#title[Shared stand]
+#set info(title: [Shared stand])
 #time(3/4)
 #parts(flutes, of: (@flute1, @flute2), name: "Flutes 1–2")
 #part(flute1, name: "Flute 1", short: "Fl. 1")[ c'4 d e | f2. | R*2 | g4 f e | d2. |. ]
@@ -84,11 +84,11 @@ than a reference, declares such a part score, and `of:` lists its players:
 - The part score is named after its label, like any other: `flutes.pdf`,
   `--part flutes`, `part: "flutes"` in Typst.
 - Each player gets their own staff, in score order. Add
-  `#style[ condense.enabled: on ]` in its brackets to put them on one staff,
+  `#set condense(enabled: on)` in its brackets to put them on one staff,
   [condensed](condensing.md) as in a full score:
-  `#parts(flutes, of: (@flute1, @flute2))[ #style[ condense.enabled: on ] ]`.
+  `#parts(flutes, of: (@flute1, @flute2))[ #set condense(enabled: on) ]`.
 - `name:` is printed in the title block, where a single player's part score
-  shows its `#instrument[…]` header field.
+  shows its `#set info(instrument: […])` header field.
 - The brackets are optional. They hold settings for this part score, as
   `#parts(@label)[ … ]` does for one player's, and go on top of `#parts[ … ]`.
 - The players no longer get part scores of their own, since they read from the
@@ -143,7 +143,7 @@ those parts, without the part settings or cues.
 ## Multi-bar rests
 
 ```rastrum
-#style[ rests.multi-rests: on ]
+#set rests(multi-rests: on)
 #time(4/4)
 #part(trumpet)[ c4 d e f | R*12 | g1 ]
 ```

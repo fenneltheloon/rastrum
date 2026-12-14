@@ -476,7 +476,7 @@ mod tests {
         assert_eq!(first.cue_label.as_ref().unwrap().0, "Ob.");
         assert!(first.cue.is_some());
         // Also in the score, when asked.
-        let (full, _) = build(&format!("#style[ cues.in-score: on ]\n{BAND}"), None);
+        let (full, _) = build(&format!("#set cues(in-score: on)\n{BAND}"), None);
         assert!(full.staves.iter().any(|s| s.voices.iter().any(|v| v.cue)));
     }
 
@@ -618,12 +618,12 @@ mod tests {
 
     #[test]
     fn output_blocks_and_only() {
-        let src = "#title[Suite]
+        let src = "#set info(title: [Suite])
 #part(oboe)[ c1 #only(in: parts)[break] d1 ]
 #part(horn)[ c1 | d1 ]
-#score[ #subtitle[Full score] #style[ bar-numbers.show: all ] ]
-#parts[ #style[ page.size: a5 ] ]
-#parts(@horn)[ #subtitle[Horn in F] ]";
+#score[ #set info(subtitle: [Full score]) #set bar-numbers(show: all) ]
+#parts[ #set page(paper: \"a5\") ]
+#parts(@horn)[ #set info(subtitle: [Horn in F]) ]";
         let (doc, d, sources) = crate::parser::parse(src);
         assert!(errors(&d).is_empty(), "{d:?}");
         let mut diags = vec![];

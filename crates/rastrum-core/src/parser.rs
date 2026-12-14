@@ -69,7 +69,7 @@ fn legacy_hint(word: &str, head: &str) -> String {
     }
     let label = labels.first().cloned().unwrap_or_else(|| "label".into());
     match word {
-        w if HEADER_KEYS.contains(&w) => format!("#{w}[{}]", strings.first().map_or("…", |s| s.as_str())),
+        w if HEADER_KEYS.contains(&w) => format!("#set info({w}: \"{}\")", strings.first().map_or("…", |s| s.as_str())),
         "part" => {
             let mut args = vec![label];
             if let Some(n) = strings.first() {
@@ -98,7 +98,7 @@ fn legacy_hint(word: &str, head: &str) -> String {
             format!("#let {} = [ … ]", if name.is_empty() { "name" } else { name })
         }
         "parts" if head.starts_with('(') => format!("#parts{}[ … ]", head.trim().replace("part: ", "@")),
-        "layout" | "settings" => "#style[ … ]".into(),
+        "style" | "layout" | "settings" => "#set group(setting: value)".into(),
         w => format!("#{w}[ … ]"),
     }
 }
@@ -725,7 +725,7 @@ impl<'l> Parser<'l> {
             self.error(start, format!("unknown top-level word `{word}`"))
                 .code(E0002)
                 .label("not a command or music")
-                .help("the top level holds commands such as `#part(flute)[ … ]`, `#movement`, `#let`, `#include`, `#global`, `#style`, `#key(…)` and header fields like `#title[…]`");
+                .help("the top level holds commands such as `#part(flute)[ … ]`, `#movement`, `#let`, `#include`, `#global`, `#set`, `#show`, `#key(…)` and header fields like `#title[…]`");
         }
     }
 
@@ -733,11 +733,7 @@ impl<'l> Parser<'l> {
     /// has been read.
     fn structure_top(&mut self, doc: &mut Document, word: &str, start: usize) {
         match word {
-            w if HEADER_KEYS.contains(&w) => {
-                if let Some(f) = self.header_field(w, start) {
-                    doc.header.push(f);
-                }
-            }
+            w if HEADER_KEYS.contains(&w) => self.old_header_field(w, start),
             "part" => {
                 if let Some(p) = self.part(start) {
                     if p.has_music() {
@@ -788,11 +784,7 @@ impl<'l> Parser<'l> {
                     doc.global_music.extend(items);
                 }
             }
-            "style" => {
-                if let Some(c) = self.open_body(start, "style") {
-                    self.style_block(doc, "", End::Char(c));
-                }
-            }
+            "style" => self.old_style_block(start),
             "staff" | "voice" | "dynamics" | "lyrics" => {
                 self.skip_call_syntax();
                 self.error(start, format!("`#{word}[ … ]` goes inside a part"))
@@ -925,7 +917,7 @@ impl<'l> Parser<'l> {
         out
     }
 
-    /// The inside of an output block: header fields, `#style[ … ]`, top-level commands, includes.
+    /// The inside of an output block: set and show rules, top-level commands, includes.
     fn output_body(&mut self, doc: &mut Document, start: usize, word: &str, end: End) {
         loop {
             self.skip_ws();
@@ -947,16 +939,8 @@ impl<'l> Parser<'l> {
             if let Some(k) = self.at_structure() {
                 self.pos += 1 + k.len();
                 match k {
-                    k if HEADER_KEYS.contains(&k) => {
-                        if let Some(f) = self.header_field(k, s) {
-                            doc.header.push(f);
-                        }
-                    }
-                    "style" => {
-                        if let Some(c) = self.open_body(s, "style") {
-                            self.style_block(doc, "", End::Char(c));
-                        }
-                    }
+                    k if HEADER_KEYS.contains(&k) => self.old_header_field(k, s),
+                    "style" => self.old_style_block(s),
                     "include" => {
                         if let Some(saved) = self.enter_include(s) {
                             self.output_body(doc, 0, word, End::Eof);
@@ -967,7 +951,7 @@ impl<'l> Parser<'l> {
                         self.skip_call_syntax();
                         self.error(s, format!("`#{k}` cannot go in a `#{word}` block"))
                             .code(E0007)
-                            .note(format!("a `#{word}` block holds header fields (`#subtitle[…]`), `#style[ … ]` and top-level commands such as `#transpose(concert)`"));
+                            .note(format!("a `#{word}` block holds set and show rules (`#set info(subtitle: […])`, `#set page(…)`) and top-level commands such as `#transpose(concert)`"));
                     }
                 }
                 continue;
@@ -1002,7 +986,7 @@ impl<'l> Parser<'l> {
             }
             self.error(s, format!("unexpected content in a `#{word}` block"))
                 .code(E0007)
-                .note(format!("a `#{word}` block holds header fields (`#subtitle[…]`), `#style[ … ]` and top-level commands such as `#transpose(concert)`"));
+                .note(format!("a `#{word}` block holds set and show rules (`#set info(subtitle: […])`, `#set page(…)`) and top-level commands such as `#transpose(concert)`"));
         }
     }
 
@@ -2570,6 +2554,8 @@ impl<'l> Parser<'l> {
             let place = match name.as_str() {
                 "voice" => "nowhere now: write the voices together, `#voices[ e2 f ][ c2 d ]`",
                 "staff" | "lyrics" => "directly inside a `#part[ … ]` (lyrics may also go in a `#staff[ … ]`)",
+                _ if HEADER_KEYS.contains(&name.as_str()) => "nowhere now: header fields are set with `#set info(…)` at the top level of a file or movement",
+                "style" => "nowhere now: settings are set rules, `#set beams(thickness: 0.6)`, at the top level of a file or movement",
                 _ => "at the top level of a file or movement, not in music",
             };
             self.error(start, format!("`#{name}` cannot go in music")).code(E0007).help(format!("it goes {place}"));
@@ -3874,7 +3860,7 @@ mod tests {
     #[test]
     fn structure() {
         let src = r#"
-            #title[Test]
+            #set info(title: [Test])
             #key(d, major)
             #time(3/4)
             #let motif = [ d8 e f# ]
@@ -3902,7 +3888,7 @@ mod tests {
     #[test]
     fn structural_commands() {
         let src = r#"
-            #title[Suite \[No. 2\]]
+            #set info(title: [Suite \[No. 2\]])
             #part(violin1, name: "Violin I", short: "Vln. I")[ c8[ d] e[ f] | #staff[ g1 ] ]
             #part(viola, "Viola", "Vla.")[ c1 ]
             #part(cello)[ #voices[ c8[ d e f] g2 ][ c1 ] ]
@@ -3922,11 +3908,11 @@ mod tests {
     #[test]
     fn old_structural_spellings_show_the_command() {
         let cases = [
-            ("title \"Minuet\"\n#part(flute)[ c1 ]", "#title[Minuet]"),
+            ("title \"Minuet\"\n#part(flute)[ c1 ]", "#set info(title: \"Minuet\")"),
             ("part <violin1> \"Violin I\" \"Vln. I\" { c1 }", "#part(violin1, name: \"Violin I\", short: \"Vln. I\")[ … ]"),
             ("let m = { c4 }\n#part(flute)[ c1 ]", "#let m = [ … ]"),
             ("global { s1 }\n#part(flute)[ c1 ]", "#global[ … ]"),
-            ("style { page.size: a5 }\n#part(flute)[ c1 ]", "#style[ … ]"),
+            ("style { page.size: a5 }\n#part(flute)[ c1 ]", "#set group(setting: value)"),
             ("include \"a.ras\"", "#include \"a.ras\""),
             ("movement <adagio> \"Adagio\" { }", "#movement(adagio, title: \"Adagio\")[ … ]"),
             ("#part(piano)[ staff { c1 } ]", "#staff[ … ]"),
@@ -3968,7 +3954,7 @@ mod tests {
 
     #[test]
     fn style_blocks() {
-        let src = "#style[\n beams.thickness: 0.6\n bar-numbers: (show: interval, interval: 4)\n page.size: 210mm x 297mm\n condense.groups: [[\"Horn 1\", \"Horn 3\"]]\n]\n#part(flute)[ c1 ]";
+        let src = "#set beams(thickness: 0.6)\n#set bar-numbers(show: interval, interval: 4)\n#set page(size: 210mm x 297mm)\n#set condense(groups: [[\"Horn 1\", \"Horn 3\"]])\n#part(flute)[ c1 ]";
         let (doc, diags, _) = parse(src);
         assert!(diags.is_empty(), "{diags:?}");
         let keys: Vec<&str> = doc.style.iter().map(|e| e.key.as_str()).collect();
@@ -3983,10 +3969,10 @@ mod tests {
             ("parts/horn.ras", "#part(horn)[ #include \"horn-music.ras\" ]"),
             ("parts/horn-music.ras", "c4 d e f | g1"),
             ("lyrics/v1.txt", "Glo- ri- a"),
-            ("house.style", "beams.thickness: 0.6"),
+            ("house.ras", "#set beams(thickness: 0.6)"),
         ]);
         let loader = |p: &str| files.get(p).map(|s| s.to_string()).ok_or_else(|| "not found".to_string());
-        let src = "#style[ #include \"house.style\" ]\n#include \"parts/horn.ras\"\n#part(soprano)[ c4 d e | #lyrics[#include \"lyrics/v1.txt\"] ]";
+        let src = "#include \"house.ras\"\n#include \"parts/horn.ras\"\n#part(soprano)[ c4 d e | #lyrics[#include \"lyrics/v1.txt\"] ]";
         let (doc, diags, sources) = parse_project(src, &loader);
         assert!(diags.is_empty(), "{diags:?}");
         assert_eq!(doc.style.len(), 1);
@@ -4041,10 +4027,10 @@ mod tests {
 
     #[test]
     fn tuplets_tab_groups_and_style_dictionaries() {
-        let (doc, diags, _) = parse("#style[ beams: (thickness: 0.6, slope: 1), bar-numbers.show: all ]\n#part(guitar)[ #tuplet(3)[ c8 d[ e] ] #tuplet(5:4)[ c16 d e f g ] #tab[ 3s5 2s4 ] ]");
+        let (doc, diags, _) = parse("#set beams(thickness: 0.6, max-slope: 1) #set bar-numbers(show: all)\n#part(guitar)[ #tuplet(3)[ c8 d[ e] ] #tuplet(5:4)[ c16 d e f g ] #tab[ 3s5 2s4 ] ]");
         assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
         let keys: Vec<_> = doc.style.iter().map(|e| e.key.as_str()).collect();
-        assert_eq!(keys, ["beams.thickness", "beams.slope", "bar-numbers.show"]);
+        assert_eq!(keys, ["beams.thickness", "beams.max-slope", "bar-numbers.show"]);
         let items = &doc.parts[0].staves[0].voices[0];
         assert!(matches!(&items[0], Item::Tuplet { num: 3, den: 2, items, .. } if items.len() == 5));
         assert!(matches!(&items[1], Item::Tuplet { num: 5, den: 4, .. }));
@@ -4052,7 +4038,8 @@ mod tests {
         for (src, hint) in [
             ("#part(flute)[ 3{ c8 d e } ]", "#tuplet(3)[ … ]"),
             ("#part(guitar)[ tab { 3s5 } ]", "#tab[ 3s5 8 2s4 ]"),
-            ("#style[ beams { thickness: 0.6 } ]", "beams: (setting: value, …)"),
+            ("#style[ beams.thickness: 0.6; page.size: a5 ]", "#set beams(thickness: 0.6) #set page(paper: \"a5\")"),
+            ("#title[Suite]\n#part(flute)[ c1 ]", "#set info(title: [Suite])"),
             ("#part(flute)[ { c4 } ]", "braces do not group music"),
         ] {
             let (_, diags, _) = parse(src);

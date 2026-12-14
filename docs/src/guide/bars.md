@@ -46,7 +46,7 @@ Bar numbers appear at the start of each system by default. Change this with the
 `bar-numbers` style group:
 
 ```rastrum
-#style[ bar-numbers: (show: all, enclosure: box) ]
+#set bar-numbers(show: all, enclosure: box)
 #part(flute)[ c4 d e f | g1 | a4 g f e | d1 ]
 ```
 

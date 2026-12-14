@@ -1,5 +1,5 @@
 // A tour of Rastrum's notation features.
-#title[Feature Tour]
+#set info(title: [Feature Tour])
 #key(bb, major)
 #time(4/4)
 #tempo(4=96, parens: true)[Moderato]

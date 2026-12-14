@@ -24,6 +24,33 @@ pub(crate) fn escape_markup(s: &str) -> String {
     out
 }
 
+/// The settings of an old style block as set rules, one per group in order:
+/// `#set beams(thickness: 0.6) #set page(paper: "a5")`.
+pub(crate) fn style_as_rules(entries: &[StyleEntry]) -> String {
+    let mut groups: Vec<(String, Vec<String>)> = vec![];
+    for e in entries {
+        let (g, k) = e.key.split_once('.').unwrap_or((e.key.as_str(), ""));
+        let v = style_value_text(&e.value);
+        let arg = if g == "page" && k == "size" { format!("paper: \"{}\"", v.trim_matches('"')) } else { format!("{k}: {v}") };
+        match groups.last_mut() {
+            Some((lg, args)) if lg == g => args.push(arg),
+            _ => groups.push((g.to_string(), vec![arg])),
+        }
+    }
+    groups.iter().map(|(g, a)| format!("#set {g}({})", a.join(", "))).collect::<Vec<_>>().join(" ")
+}
+
+fn style_value_text(v: &serde_json::Value) -> String {
+    use serde_json::Value;
+    match v {
+        Value::String(s) if !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.+%".contains(c)) => s.clone(),
+        Value::String(s) => format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"")),
+        Value::Array(a) => format!("[{}]", a.iter().map(style_value_text).collect::<Vec<_>>().join(", ")),
+        Value::Number(n) if n.as_f64().is_some_and(|f| f.fract() == 0.0 && f.abs() < 1e15) => format!("{}", n.as_f64().unwrap_or(0.0) as i64),
+        other => other.to_string(),
+    }
+}
+
 /// A transform followed by something else on its line (`upper c4 d`), which
 /// Typst would not read: a space outside brackets in an expression that is
 /// not a function (`it => …`) or a set rule.
@@ -384,6 +411,32 @@ impl<'l> Parser<'l> {
         if let Some(rule) = parts.rule {
             doc.rules.push(rule);
         }
+    }
+
+    /// The old `#title[…]` (or `#title("…")`): an error that shows the set rule.
+    pub(super) fn old_header_field(&mut self, name: &str, start: usize) {
+        let Some((_, value)) = self.header_field(name, start) else { return };
+        let span = self.sp(start);
+        let fix = format!("#set info({name}: [{value}])");
+        self.error_at(span, format!("header fields are set with `#set info(…)`"))
+            .code(E0110)
+            .suggest(span, fix, "write it as a set rule, as in Typst");
+    }
+
+    /// The old `#style[ … ]`: an error that shows the set rules to write.
+    pub(super) fn old_style_block(&mut self, start: usize) {
+        let Some(c) = self.open_body(start, "style") else { return };
+        let mut doc = Document::default();
+        self.style_block(&mut doc, "", End::Char(c));
+        let span = self.sp(start);
+        let fix = style_as_rules(&doc.style);
+        let mut e = self.error_at(span, "style settings are set rules now").code(E0110);
+        e = if fix.is_empty() {
+            e.help("write each group's settings as `#set group(setting: value)`, e.g. `#set beams(thickness: 0.6)`; a file of settings becomes a file of set rules, included at the top level")
+        } else {
+            e.suggest(span, fix, "write the settings as set rules, one for each group")
+        };
+        let _ = e;
     }
 
     /// `#set` or `#show` next, as a whole word: which one.

@@ -2306,7 +2306,7 @@ mod tests {
 
     #[test]
     fn instrument_change_text_and_clef() {
-        let src = "#style[ instruments.change-text: \"Muta in {short}\"; instruments.change-label: false ]\n#part(flute2, instrument: flute)[ c''1 | r1 | #set instrument(alto-flute, short: \"A. Fl.\") c1 ]";
+        let src = "#set instruments(change-text: \"Muta in {short}\", change-label: false)\n#part(flute2, instrument: flute)[ c''1 | r1 | #set instrument(alto-flute, short: \"A. Fl.\") c1 ]";
         let (doc, mut diags, sources) = crate::parser::parse(src);
         let style = crate::resolve_style(&doc, &sources, &Options::default(), &mut diags);
         let s = build(&sources, &doc, &Options::default(), &style, &mut diags);

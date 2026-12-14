@@ -86,7 +86,7 @@ The `instruments` style group changes them:
 | `instruments.change-label` | `true` | print the new instrument's name at its first note |
 
 ```rastrum
-#style[ instruments.change-text: "Take {name}" ]
+#set instruments(change-text: "Take {name}")
 #part(clarinet1, name: "Clarinet 1")[
   c2 d | e1 | r1 |
   #set instrument(clarinet-a, short: "Cl. 1 (A)")

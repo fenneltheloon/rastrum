@@ -29,7 +29,7 @@ turns it off, and `#set metronome(…)` styles the metronome mark. The note symb
 `#mark[X]` uses your own label:
 
 ```rastrum
-#style[ marks.rehearsal-enclosure: circle ]
+#set rehearsal(enclosure: circle)
 #part(flute)[ mark c1 | d1 | mark e1 | #mark[Coda] f1 ]
 ```
 

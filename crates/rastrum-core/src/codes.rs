@@ -274,16 +274,21 @@ part. The error suggests a label with a similar spelling.
 E0109, "unknown movement", r##"A movement selected by handle or number (the `--movement` option, or
 `movements:` in Typst) does not exist. The note lists the movements.
 "##;
-E0110, "invalid style block", r##"A `#style[ … ]` block holds settings written `key: value`, and a group of
-settings is a dictionary, `beams: (thickness: 0.6)`.
+E0110, "header command or style block", r##"Header fields and style settings are set rules, as in Typst. `#title[…]`,
+`#composer[…]` and the other header commands are written `#set info(…)`, and
+a `#style[ … ]` block becomes one set rule for each group of settings. The
+error shows the rules to write.
 
 ```rastrum,fail
-#style[ beams.thickness 0.6 ]
+#title[Sonatina]
+#style[ beams.thickness: 0.6; page.size: a5 ]
 #part(violin)[ c8 d e f ]
 ```
 
 ```rastrum
-#style[ beams.thickness: 0.6 ]
+#set info(title: [Sonatina])
+#set beams(thickness: 0.6)
+#set page(paper: "a5")
 #part(violin)[ c8 d e f ]
 ```
 "##;
@@ -439,15 +444,16 @@ instrument with `instrument:` (`#part(reed1, instrument: clarinet)`).
 ```
 "##;
 W0002, "style setting", r##"A style setting is unknown or has a value it does not accept; the default is
-used. `rastrum style` lists every setting.
+used. `rastrum style` lists every setting. (In a set rule, an unknown setting
+is an error, E0116.)
 
 ```rastrum
-#style[ beams.thicknes: 0.6 ]
+#set accidentals(duration: baroque)
 #part(violin)[ c8 d e f ]
 ```
 
 ```rastrum
-#style[ beams.thickness: 0.6 ]
+#set accidentals(duration: modernist)
 #part(violin)[ c8 d e f ]
 ```
 "##;

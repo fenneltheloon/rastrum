@@ -6,7 +6,7 @@ the standard format for large ensemble scores and conductor's scores. Turn it on
 with `condense.enabled: true`, or `--condensed` on the command line.
 
 ```rastrum,width=170mm
-#style[ condense.enabled: true ]
+#set condense(enabled: true)
 #key(f, major)
 #time(4/4)
 #part(flute1, name: "Flute 1")[ c'4-mf d e f | g2 g | a4 g f e | f1 | c4 d e f | g1 ]
@@ -42,12 +42,12 @@ by default strings, voices, keyboards and percussion, are never condensed
 automatically. Divisi strings and choirs are usually notated differently.
 
 ```text
-#style[
-  condense.enabled: true
-  condense.horn-pairing: "1.3,2.4"                          // high and low horns
-  condense.groups: [["Trumpet 1", "Trumpet 2", "Trumpet 3"]]  // explicit groups
-  condense.max-players: 3
-]
+#set condense(
+  enabled: true,
+  horn-pairing: "1.3,2.4",                           // high and low horns
+  groups: [["Trumpet 1", "Trumpet 2", "Trumpet 3"]], // explicit groups
+  max-players: 3,
+)
 ```
 
 Explicit `groups` name parts by instrument id, name or index. Parts in a group
