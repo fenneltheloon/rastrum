@@ -3048,6 +3048,152 @@ impl<'a> Engraver<'a> {
             }
         }
 
+        // Harp pedals: a diagram for a whole setting, note names for a change,
+        // between the harp's staves; and drawbar settings above the staff.
+        for (vi, v) in st.voices.iter().enumerate() {
+            if v.cue {
+                continue;
+            }
+            for (ei, e) in v.events.iter().enumerate() {
+                if !in_sys(e.measure) {
+                    continue;
+                }
+                let x = self.ex(plan, si, vi, ei);
+                if let Some(p) = &e.harp_pedals {
+                    let ps = &sty.pedals;
+                    let place = p.placement.as_deref().unwrap_or(ps.placement.as_str());
+                    let below = match place {
+                        "above" => false,
+                        "below" => true,
+                        _ => st.index_in_part == 0,
+                    };
+                    let show = match p.show.as_deref() {
+                        Some(sh) => sh,
+                        None if p.full() && !p.generated && ps.opening == "names" => "names",
+                        None if p.full() && (p.generated || ps.opening == "diagram") => "diagram",
+                        None if ps.changes == "diagram" => "diagram",
+                        None => "names",
+                    };
+                    let size = ts.expression_size;
+                    let scope = p.scope;
+                    if let Some(t) = &p.text {
+                        let w = text_width(&crate::render::markup_plain(t), size, false);
+                        let y = if below { clear(x, x + w, size, below_at(c, x, x + w, size), false) } else { clear(x, x + w, size, above_at(c, x, x + w), true) };
+                        c.markup_in(scope, x, y, t, true, size, "start", "normal", "harp-pedals", "");
+                    } else if show == "diagram" && p.full() {
+                        let k = 1.2 * ps.scale;
+                        let h = 3.0 * k;
+                        let w = 8.0 * k;
+                        // `clear` places a text of size `h` between y - 0.75h and y + 0.25h.
+                        let y = if below { clear(x, x + w, h, below_at(c, x, x + w, h) - 0.25 * h + 0.1, false) } else { clear(x, x + w, h, above_at(c, x, x + w) + 0.25 * h - 0.2, true) };
+                        let base = y + 0.25 * h;
+                        let mut gx = x;
+                        for (i, step) in [1u8, 0, 6, 2, 3, 4, 5].into_iter().enumerate() {
+                            if i == 3 {
+                                c.glyph_scaled("harpPedalDivider", gx, base, k, k);
+                                gx += k;
+                            }
+                            let g = match p.pedals[step as usize] {
+                                Some(-1) => "harpPedalRaised",
+                                Some(1) => "harpPedalLowered",
+                                _ => "harpPedalCentered",
+                            };
+                            c.glyph_scaled(g, gx, base, k, k);
+                            gx += k;
+                        }
+                    } else if show != "none" {
+                        let name = |step: u8| -> Option<String> {
+                            let a = p.pedals[step as usize]?;
+                            Some(format!("{}{}", crate::model::step_letter(step), match a { -1 => "♭", 1 => "♯", _ => "♮" }))
+                        };
+                        let feet = |steps: &[u8]| steps.iter().filter_map(|s| name(*s)).collect::<Vec<_>>().join(" ");
+                        let left = feet(&crate::model::HARP_LEFT_FOOT);
+                        let right = feet(&crate::model::HARP_RIGHT_FOOT);
+                        let lines: Vec<String> = if ps.stack == "feet" {
+                            // Right foot above the left foot, whichever side.
+                            [right, left].into_iter().filter(|t| !t.is_empty()).collect()
+                        } else {
+                            vec![[left, right].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" ")]
+                        };
+                        let enc = p.enclosure.as_deref().unwrap_or(ps.enclosure.as_str());
+                        // Lines stack outwards from the staff: the inner one first.
+                        let order: Vec<&String> = if below { lines.iter().collect() } else { lines.iter().rev().collect() };
+                        for t in order {
+                            let w = text_width(t, size, false);
+                            let pad = if enc == "none" { 0.0 } else { 0.5 };
+                            let (xa, xb) = (x - pad, x + w + pad);
+                            let y = if below { clear(xa, xb, size + pad, below_at(c, xa, xb, size) + pad, false) } else { clear(xa, xb, size + pad, above_at(c, xa, xb) - pad, true) };
+                            if enc == "none" {
+                                c.text_in(scope, x, y, t.clone(), size, "start", "normal", "harp-pedals");
+                            } else {
+                                c.enclosed_text(scope, x, y, t.clone(), size, "start", "normal", "harp-pedals", enc, 0.12, 0.35);
+                            }
+                        }
+                    }
+                }
+                for d in &e.drawbars {
+                    let ds = &sty.drawbars;
+                    let show = d.show.as_deref().unwrap_or(ds.show.as_str());
+                    let k = ds.scale;
+                    let size = ts.expression_size;
+                    let groups: Vec<String> = if d.digits.len() == 9 {
+                        vec![d.digits[..2].iter().map(|n| n.to_string()).collect(), d.digits[2..6].iter().map(|n| n.to_string()).collect(), d.digits[6..].iter().map(|n| n.to_string()).collect()]
+                    } else {
+                        vec![d.digits.iter().map(|n| n.to_string()).collect()]
+                    };
+                    let label = match d.manual.as_str() {
+                        "lower" => "Lower",
+                        "pedal" => "Pedal",
+                        _ => "",
+                    };
+                    let numbers = groups.join(" ");
+                    let (bw, gap, unit) = (0.7 * k, 0.25 * k, 0.45 * k);
+                    let dw = d.digits.len() as f64 * (bw + gap) - gap;
+                    let dh = 8.0 * unit + 0.15 * k;
+                    let draw_diagram = show != "numbers";
+                    let text = if show == "numbers" || !draw_diagram { if label.is_empty() { numbers.clone() } else { format!("{label}: {numbers}") } } else if show == "both" { numbers.clone() } else { String::new() };
+                    // From the staff outwards: the numbers, the diagram, its label.
+                    if !text.is_empty() {
+                        let w = text_width(&text, size, false);
+                        let y = clear(x, x + w, size, above_at(c, x, x + w), true);
+                        c.text_in(d.scope, x, y, text, size, "start", "normal", "drawbars");
+                    }
+                    if draw_diagram {
+                        let y = clear(x, x + dw, dh, above_at(c, x, x + dw) + 0.25 * dh - 0.2, true);
+                        let top = y - 0.75 * dh;
+                        let line = 0.12 * k;
+                        c.line(x - 0.1 * k, top, x + dw + 0.1 * k, top, line);
+                        for (i, n) in d.digits.iter().enumerate() {
+                            let bx = x + i as f64 * (bw + gap);
+                            // A bar pushed all the way in still shows its knob.
+                            let len = (*n as f64 * unit).max(0.3 * k);
+                            // Hammond colours: brown sub-harmonics, black upper
+                            // harmonics, white octaves.
+                            let kind = if d.digits.len() == 2 { "brown" } else { ["brown", "brown", "white", "white", "black", "white", "black", "black", "white"][i] };
+                            let thin = 0.08 * k;
+                            if ds.shading && kind == "black" {
+                                c.rect(bx, top, bw, len);
+                            } else {
+                                c.stroke_rect(bx, top, bw, len, thin);
+                                if ds.shading && kind == "brown" {
+                                    let mut hy = top + 0.25 * k;
+                                    while hy < top + len - 0.05 {
+                                        c.line(bx, hy, bx + bw, hy, thin);
+                                        hy += 0.25 * k;
+                                    }
+                                }
+                            }
+                        }
+                        if !label.is_empty() && show != "numbers" {
+                            let w = text_width(label, size, false);
+                            let y = clear(x, x + w, size, above_at(c, x, x + w).min(top - 0.3), true);
+                            c.text_in(d.scope, x, y, label, size, "start", "normal", "drawbars");
+                        }
+                    }
+                }
+            }
+        }
+
         // Ottava brackets.
         for (vi, v) in st.voices.iter().enumerate() {
             let mut k = 0;

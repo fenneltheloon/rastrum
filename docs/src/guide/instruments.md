@@ -43,6 +43,13 @@ their strings. They can be shown as notation, tablature or both, entered either
 way, and given other tunings and capos: see [Fretted instruments and
 tablature](tablature.md).
 
+## Harp and organ
+
+Harp parts know their pedals: `#pedals` sets them, and every note is checked
+against them. Organ parts take registrations, manual and stop changes, and
+drawbar organs (`drawbar-organ`) take drawbar settings. See [Harp and
+organ](harp-and-organ.md).
+
 ## Sketch staves
 
 For a sketch, an exercise, or music not tied to one instrument, use a sketch

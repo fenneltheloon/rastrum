@@ -1,0 +1,220 @@
+# Harp and organ
+
+## Harp pedals
+
+A concert harp has seven pedals, one for each note name. Each pedal has three
+positions: up is flat, the middle is natural and down is sharp. The left foot
+works D, C and B, and the right foot works E, F, G and A.
+
+`#pedals("…")` sets the pedals from its point in the music on, like `#tuning`
+and `#capo` for fretted parts. Write it in either of the harp's staves. Pedals
+are spelled like notes: `d`, `c#`, `bb` (B♭), `en`. A pedal with no accidental
+is natural, and the `|` between the feet is only for reading.
+
+- **All seven pedals** make a full setting, printed as a pedal diagram.
+- **Fewer than seven** make a change: only those pedals move, and the change
+  is printed as note names, C♮ F♯.
+
+```rastrum
+#time(4/4)
+#part(harp)[
+  #staff[ #pedals("d c# b | e f g a") c#4 d e f | c#2 d | r2 #pedals("cn f#") r2 | c2 f# ]
+  #staff[ c#,1 | c#1 | R1 | c1 ]
+]
+```
+
+The diagram follows the standard layout: D C B, a divider, then E F G A, each
+pedal drawn above the line (flat), across it (natural) or below it (sharp).
+Settings and changes go between the harp's two staves.
+
+### The opening setting
+
+A harp part needs its pedals set before the first note. If you don't write a
+full setting there, Rastrum works one out and prints it: each pedal takes the
+first note of its letter in the music, up to the next `#pedals`, and a pedal
+whose letter is not played follows the key signature. Write `#pedals(auto)` to
+ask for the same anywhere in the music, for a new section.
+
+```rastrum
+#key(eb, major)
+#time(3/4)
+#part(harp)[
+  #staff[ g4 a bb | c d eb ]
+  #staff[ eb,2. | c ]
+]
+```
+
+After eight or more bars without notes, the whole setting is printed again as a
+diagram at the next note, so the harpist can check every pedal.
+`pedals.repeat-after-tacet` sets the number of bars, and `0` turns it off.
+
+### Checking the music
+
+Each harp string is a note name, so every note is checked against its letter's
+pedal: a written C♮ needs the C pedal natural, while B♯ is played on the B string
+and needs the B pedal sharp. A note the pedals cannot play gets a warning that
+names the pedal and the change to write, and suggests the enharmonic spelling
+when a neighbouring string already plays it:
+
+```text
+warning[W0011]: C♮ needs the C pedal natural
+ --> harp.ras:2:39
+  |
+2 |   #staff[ #pedals("d c# b | e f g a") c4 d e f ]
+  |                                       ^^ the C pedal is C♯ here
+  |
+  = help: change it before this note: `#pedals("cn")`
+```
+
+A change that moves two pedals of the same foot at once gives a warning too
+(W0012), since a harpist moves one pedal per foot at a time.
+
+With `#set pedals(auto-changes: true)`, Rastrum adds the changes the music
+needs instead of warning: each one goes as late as the player can make it, in
+the last rest before the note that needs it.
+
+```rastrum
+#set pedals(auto-changes: true)
+#time(4/4)
+#part(harp)[
+  #staff[ #pedals("d c b | e f g a") c2 e | f r | f#2 e | c#1 ]
+  #staff[ c,1 | f2 r | d1 | a1 ]
+]
+```
+
+### Options and style
+
+| Option | Values | Effect |
+|---|---|---|
+| `show` | `diagram`, `names`, `none` | how this setting is printed; `none` changes the pedals silently |
+| `enclosure` | `none`, `box`, `circle` | a frame round a change |
+| `placement` | `between`, `above`, `below` | between the staves (default), or above or below the staff it is written in |
+
+Text in brackets is printed instead of the pedals, and the pedals still change:
+`#pedals("bn")[_B♮ quickly_]`.
+
+The `pedals` style group holds the defaults. `#set pedals(…)` changes them, and
+`#show pedals: set text(…)` styles the note names:
+
+```rastrum
+#set pedals(stack: feet, enclosure: box)
+#show pedals: set text(style: "italic")
+#time(4/4)
+#part(harp)[
+  #staff[ #pedals("d c b | e f g a") c2 e | r2 #pedals("c# f#") r | c#2 f# ]
+  #staff[ c,1 | R1 | a1 ]
+]
+```
+
+| Setting | Default | Choices |
+|---|---|---|
+| `pedals.opening` | `diagram` | `diagram`, `names`: how a full setting is printed |
+| `pedals.changes` | `names` | `names`, `diagram`: how a change is printed |
+| `pedals.placement` | `between` | `between`, `above`, `below` |
+| `pedals.stack` | `line` | `line` (one line in pedal order), `feet` (right foot above left foot) |
+| `pedals.enclosure` | `none` | `none`, `box`, `circle` |
+| `pedals.check` | `warn` | `warn`, `off` |
+| `pedals.auto-changes` | `false` | add the changes the music needs |
+| `pedals.repeat-after-tacet` | 8 | bars without notes before the diagram is printed again; `0` never |
+| `pedals.scale` | 1.0 | size of the diagram |
+
+## Organ registration
+
+Organ music marks which division (manual or pedal) each staff plays and which
+stops are drawn. Rastrum writes the divisions with the usual abbreviations:
+Gt. (Great), Sw. (Swell), Ch. (Choir), Pos. (Positive), Solo, Bomb.
+(Bombarde), Echo and Ped. (Pedal). Footages are typeset for you: `8'` prints
+8′, `2 2/3'` prints 2⅔′.
+
+Organ marks belong to the note after them, so write them before it, in the
+staff they are about.
+
+### Registration
+
+`#registration(…)` takes one argument per division and a `couplers` list. It
+prints one line per division above the staff, then the couplers. At the start
+of a part it is the opening registration; later it marks a new section.
+
+```rastrum
+#time(4/4)
+#part(organ)[
+  #staff[
+    #registration(sw: "Gedackt 8', Principal 4', Oboe 8'", gt: "Principal 8', Octave 4', Mixture IV", ped: "Subbass 16', Octave 8'", couplers: "Sw/Gt, Gt/Ped")
+    #manual(sw) c4 d e f | #manual(gt) g1
+  ]
+  #staff[ c1 | b,1 ]
+  #staff[ c,1 | d1 ]
+]
+```
+
+The division keys are `gt`, `sw`, `ch`, `pos`, `solo`, `bomb`, `echo` and
+`ped`. A value in quotes is printed as written; a value in brackets is Typst
+markup, `sw: [_Voix céleste_ 8']`. Couplers are a string separated by commas,
+or an array, `couplers: ("Sw/Gt", "Gt/Ped")`; division names in them get their
+abbreviations (`Sw/Gt` prints Sw./Gt.).
+
+### Manual and stop changes
+
+`#manual(gt)` prints the division at the next note, above its staff. Text in
+brackets is printed instead: `#manual(gt)[Great]`.
+
+`#stops(add: …, off: …)` prints stops added and taken off at the next note,
+\+ Trumpet 8′ − Mixture IV. Each takes a string or an array. `division: sw`
+names the division first, and text in brackets is printed instead, for pistons
+and anything else.
+
+| Write | Prints |
+|---|---|
+| `#stops(add: "Trumpet 8'")` | + Trumpet 8′ |
+| `#stops(off: "Mixture IV")` | − Mixture IV |
+| `#stops(add: "Tpt 8'", off: "Oboe", division: sw)` | Sw.: + Tpt 8′ − Oboe |
+| `#stops[Gen. 4]` | Gen. 4 |
+
+```rastrum
+#time(4/4)
+#part(organ)[
+  #staff[ #manual(sw) e2 d | #stops(add: "Trumpet 8'", off: "Mixture IV") c1 | #stops[Gen. 4] g1 ]
+  #staff[ c1 | e1 | b,1 ]
+  #staff[ c,1 | e1 | g1 ]
+]
+```
+
+`#manual` and `#stops` take `placement: below` to go under the staff. The text
+elements `registration`, `manual` and `stops` take show rules, so you can set
+them in italics or spell the divisions out:
+
+```rastrum
+#show manual: set text(style: "italic")
+#show "Gt.": "Great"
+#part(organ)[ #staff[ #manual(gt) c1 ] #staff[ c1 ] #staff[ c,1 ] ]
+```
+
+## Drawbar organ
+
+A drawbar organ (Hammond-style) is its own instrument, `drawbar-organ` (also
+`hammond-organ`), with a treble and a bass staff. Each manual has nine
+drawbars, pulled out from 0 to 8. `#drawbars("88 8000 000")` sets them from the
+next note on: nine digits, with spaces anywhere. `manual: lower` labels the
+setting of the lower manual, and `manual: pedal` takes the two pedal drawbars.
+
+The setting prints as a drawbar diagram: nine bars hanging from a line, each as
+long as its setting. As on the instrument, the brown sub-harmonic bars (16′ and
+5⅓′) are hatched, the black upper harmonics filled and the white octaves
+outlined.
+
+```rastrum
+#time(4/4)
+#part(drawbar-organ)[
+  #staff[ #drawbars("88 8000 000") c2 e | #drawbars("00 8080 000", manual: lower, show: both) g1 | #drawbars("68 8600 004", show: numbers) c1 ]
+  #staff[ c1 | e1 | g,1 ]
+]
+```
+
+| Setting | Default | Choices |
+|---|---|---|
+| `drawbars.show` | `diagram` | `diagram`, `numbers` (88 8000 000), `both` |
+| `drawbars.shading` | `true` | shade the bars by group; `false` outlines every bar |
+| `drawbars.scale` | 1.0 | size of the diagram |
+
+`show:` on one `#drawbars` overrides `drawbars.show`. The registration number is
+the text element `drawbars`.
