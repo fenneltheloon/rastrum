@@ -50,6 +50,9 @@ OPTIONS:
   --part <label>             engrave the part score of this part (`compile`), or only
                              these parts (`parts`, `build`; repeatable)
   --only <label>             a full score of only these parts (repeatable)
+  --template <score|parts>   engrave the input with the score template (default)
+                             or the part-score template, e.g. a file of the parts
+                             that several players share
   --font <name>              text font (style `text.font`, default Noto Serif)
   --width <staff spaces>     system width, overriding the page
   --ppi <n>                  resolution for PNG output (default 144)
@@ -80,6 +83,8 @@ struct Args {
     parts: Vec<String>,
     /// `--only`: parts to include in a smaller full score.
     only: Vec<String>,
+    /// `--template`: `score` or `parts`.
+    template: Option<String>,
     ppi: f64,
     width: Option<f64>,
     root: Option<PathBuf>,
@@ -164,6 +169,13 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
             "--transpose" => a.transpose = Some(val(&arg)?),
             "--part" => a.parts.push(val(&arg)?),
             "--only" => a.only.push(val(&arg)?),
+            "--template" => {
+                let v = val(&arg)?;
+                if !matches!(v.as_str(), "score" | "parts") {
+                    return Err(format!("`--template` is `score` or `parts`, not `{v}`"));
+                }
+                a.template = Some(v);
+            }
             "--ppi" => a.ppi = val(&arg)?.parse().map_err(|_| "bad --ppi")?,
             "--width" => a.width = Some(val(&arg)?.parse().map_err(|_| "bad --width")?),
             "--root" => a.root = Some(val(&arg)?.into()),
@@ -324,6 +336,7 @@ fn engrave_opts(args: &Args) -> Options {
         transpose: args.transpose.clone(),
         parts: if args.only.is_empty() { None } else { Some(args.only.clone()) },
         part: args.parts.first().cloned(),
+        template: args.template.clone(),
         style: Value::Object(args.style.clone()),
         movements: if args.movements.is_empty() { None } else { Some(args.movements.clone()) },
         ..Default::default()

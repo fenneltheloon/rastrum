@@ -27,9 +27,6 @@ instrument partway through with `#set instrument(…)`; see
 #part(reed1, name: "Reed 1", instrument: clarinet)[ c4 d e f | g1 ]
 ```
 
-`part-score:` puts the player in a part score shared with other players, such
-as two flutes on one stand: see
-[Part scores of several players](../layout/parts.md#part-scores-of-several-players).
 
 ## Labels
 

@@ -804,9 +804,7 @@ impl<'l> Parser<'l> {
                 match a.name.as_deref() {
                     None => list.extend(self.ref_arg(&a, "#parts(@LABEL)[ … ]")),
                     Some("of") => {
-                        let refs = self.handle_list(&a);
-                        let first = refs.first().map_or("flute1".to_string(), |r| r.0.clone());
-                        self.arg_error(&a, "a part score's players are not listed in `#parts`").code(E0113).help(format!("name the part score on each player's part instead: `#part({first}, part-score: flutes)[ … ]`"));
+                        self.arg_error(&a, "`#parts(…)` has no option `of:`").help("a part score for several players is a file that holds or includes their parts, engraved with the parts template: `rastrum compile flutes.ras --template parts`");
                     }
                     Some(k @ ("part" | "only")) => {
                         let refs = self.handle_list(&a).into_iter().map(|(h, _)| format!("@{h}")).collect::<Vec<_>>().join(", ");
@@ -948,7 +946,6 @@ impl<'l> Parser<'l> {
             handle_span: span,
             instrument: "voice".into(),
             instrument_span: None,
-            part_score: None,
             name: Some(String::new()),
             short_name: None,
             staves: vec![StaffDef { voices: vec![items], lyrics: vec![], span }],
@@ -1131,7 +1128,7 @@ impl<'l> Parser<'l> {
     /// or nothing (an error the caller reports).
     fn part(&mut self, start: usize) -> Option<PartDef> {
         let args = self.struct_args();
-        let (mut label, mut name, mut short_name, mut given, mut part_score) = (None, None, None, None, None);
+        let (mut label, mut name, mut short_name, mut given) = (None, None, None, None);
         let mut n = 0;
         for a in &args {
             let key = match &a.name {
@@ -1151,13 +1148,12 @@ impl<'l> Parser<'l> {
                 "name" => name = Some(a.text.clone()),
                 "short" => short_name = Some(a.text.clone()),
                 "instrument" => given = self.instrument_arg(a),
-                "part-score" => part_score = self.label_arg(a, "#part(flute1, part-score: LABEL)[ … ]"),
                 "" => {
-                    self.arg_error(a, "too many arguments for `#part`").help("`#part` takes the label, then `name:`, `short:`, `instrument:` and `part-score:`, e.g. `#part(violin1, name: \"Violin I\", short: \"Vln. I\")`");
+                    self.arg_error(a, "too many arguments for `#part`").help("`#part` takes the label, then `name:`, `short:` and `instrument:`, e.g. `#part(violin1, name: \"Violin I\", short: \"Vln. I\")`");
                 }
                 k => {
                     let k = k.to_string();
-                    self.arg_error(a, format!("`#part` has no option `{k}`")).label("unknown option").help("the options are `name`, `short`, `instrument` and `part-score`");
+                    self.arg_error(a, format!("`#part` has no option `{k}`")).label("unknown option").help("the options are `name`, `short` and `instrument`");
                 }
             }
         }
@@ -1181,12 +1177,11 @@ impl<'l> Parser<'l> {
         if !matches!(self.peek(), Some('[' | '{')) {
             // No body: the caller reports it.
             self.pos = save;
-            return Some(PartDef { handle, handle_span, instrument, instrument_span, part_score, name, short_name, staves: vec![], span: self.sp(start) });
+            return Some(PartDef { handle, handle_span, instrument, instrument_span, name, short_name, staves: vec![], span: self.sp(start) });
         }
         let close = self.open_body(start, "part")?;
         let mut p = self.part_with_body(handle, handle_span, instrument, name, short_name, start, End::Char(close));
         p.instrument_span = instrument_span;
-        p.part_score = part_score;
         Some(p)
     }
 
@@ -1234,7 +1229,7 @@ impl<'l> Parser<'l> {
             }
         }
         self.drum_lines = None;
-        PartDef { handle, handle_span, instrument, instrument_span: None, part_score: None, name, short_name, staves, span: self.sp(start) }
+        PartDef { handle, handle_span, instrument, instrument_span: None, name, short_name, staves, span: self.sp(start) }
     }
 
     // ── movements ──────────────────────────────────────────────────────

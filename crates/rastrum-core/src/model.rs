@@ -1497,7 +1497,7 @@ pub(crate) fn used_transposition(inst: &Instrument, concert: bool) -> Interval {
 }
 
 fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &Style, diags: &mut Vec<Diagnostic>, with_cues: bool) -> Score {
-    let part_score = opts.part.is_some();
+    let part_score = opts.is_part_score();
     let mut cx = Ctx { sources, diags, part_score, handles: doc.parts.iter().map(|p| p.handle.clone()).collect() };
     let mut tl = Timeline::default();
     let mut global_tk = TimeKeys { times: vec![(Frac::ZERO, TimeSig::new(4, 4))], keys: vec![(Frac::ZERO, Key::default())], align: None };
@@ -1867,6 +1867,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         let mut full_opts = opts.clone();
         full_opts.parts = None;
         full_opts.part = None;
+        full_opts.template = None;
         let mut full_style = style.clone();
         full_style.condense.enabled = false;
         let mut scratch = vec![];

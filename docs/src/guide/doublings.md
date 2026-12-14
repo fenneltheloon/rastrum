@@ -142,7 +142,6 @@ instruments.
 ## Part scores
 
 Part scores are per player, not per instrument: a doubling player's part score
-holds all their instruments, with the warnings above. To give several players
-one part score, for a shared stand or a book of reed parts, name it on their
-parts with `part-score:`; see
+holds all their instruments, with the warnings above. For a part score that
+several players share, such as a shared stand or a book of reed parts, see
 [Part scores of several players](../layout/parts.md#part-scores-of-several-players).

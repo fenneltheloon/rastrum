@@ -313,23 +313,6 @@ the parts different lengths.
 #part(violin)[ c4 d #only(in: parts)[ #break ] e f ]
 ```
 "##;
-E0113, "invalid part score of several players", r##"Players who read from one part score name it on their parts, with
-`part-score:`: `#part(flute1, part-score: flutes)`. Its label cannot be a
-part's label, and `#parts(…)` does not list players.
-
-```rastrum,fail
-#parts(flutes, of: (@flute1, @flute2))
-#part(flute1)[ c1 ]
-#part(flute2)[ c1 ]
-```
-
-Name the part score on each player's part:
-
-```rastrum
-#part(flute1, part-score: flutes)[ c1 ]
-#part(flute2, part-score: flutes)[ c1 ]
-```
-"##;
 E0114, "invalid instrument change", r##"A player changes instrument with `#set instrument(id)`, written in their
 music. The id must be a built-in instrument, and the new instrument must keep
 the staff the player reads: the same number of staves, the same kind of staff

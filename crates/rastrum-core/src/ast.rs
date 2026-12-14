@@ -94,9 +94,6 @@ pub struct PartDef {
     pub instrument: String,
     /// Where `instrument:` was given; `None` when it comes from the label.
     pub instrument_span: Option<Span>,
-    /// `part-score: flutes`: the player reads from the part score `flutes`,
-    /// shared with every player who names it.
-    pub part_score: Option<(String, Span)>,
     pub name: Option<String>,
     pub short_name: Option<String>,
     pub staves: Vec<StaffDef>,
