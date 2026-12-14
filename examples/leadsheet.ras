@@ -1,8 +1,7 @@
 // Jazz lead sheet: a 12-bar blues with chord symbols.
 // The chord symbols go in a `#chords[ … ]` line: each one is a quoted string
 // before the spacer it belongs to, and the spacers keep time with the melody.
-#title[Rastrum Blues]
-#composer[Rastrum example]
+#set info(title: [Rastrum Blues], composer: [Rastrum example])
 #key(f, major)
 #time(4/4)
 #tempo(4=132)[Medium Swing]

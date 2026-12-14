@@ -578,6 +578,61 @@ fn markup_diagnostics(engraved: &rastrum_core::Output, files: &dyn rastrum_core:
             out.push(d);
         }
     }
+    out.extend(rule_diagnostics(engraved, files, &file_names));
+    out
+}
+
+/// Check each of the score's set and show rules on its own, and report its
+/// errors at the rule in the source files.
+fn rule_diagnostics(engraved: &rastrum_core::Output, files: &dyn rastrum_core::diagnostic::Files, file_names: &[String]) -> Vec<Diagnostic> {
+    use rastrum_core::ast::RuleKind;
+    let defaults = rastrum_core::rules::defaults();
+    let mut seen = std::collections::HashSet::new();
+    let mut out = vec![];
+    for r in engraved.scopes.iter().flatten().filter(|r| !defaults.contains(r)) {
+        if !seen.insert((r.kind, r.selector.clone(), r.body.clone())) {
+            continue;
+        }
+        let (prefix, code) = match r.kind {
+            RuleKind::Set => ("#set text(".to_string(), format!("#set text({})\nx", r.body)),
+            RuleKind::Show if r.selector.is_empty() && r.element.is_empty() => ("#show: ".to_string(), format!("#show: {}\nx", r.body)),
+            RuleKind::Show if r.element.is_empty() => (format!("#show {}: ", r.selector), format!("#show {}: {}\nx", r.selector, r.body)),
+            RuleKind::Show => ("#show <x>: ".to_string(), format!("#show <x>: {}\n#box[x]<x>", r.body)),
+        };
+        for (range, msg, hints) in world::RWorld::markup_errors(&code, &[]) {
+            let mut d = Diagnostic::unlocated(rastrum_core::Severity::Error, msg);
+            d.code = rastrum_core::codes::E0204;
+            d.label = "in this Typst code".into();
+            d.help = hints;
+            d.notes.push("set and show rules on text are Typst code, which Typst evaluates on the text they select".into());
+            // A show rule's transform is in the source as it is; a set rule
+            // is found by its element.
+            let found = file_names.iter().find_map(|f| {
+                let text = files.text(f)?;
+                let at = match r.kind {
+                    RuleKind::Show => text.match_indices(&r.body).map(|(i, _)| i).find(|&i| text[..i].trim_end().ends_with(':'))?,
+                    RuleKind::Set => text.find(&format!("#set {}(", r.element))?,
+                };
+                Some((f.clone(), text, at))
+            });
+            if let Some((file, text, at)) = found {
+                let (start, end) = match r.kind {
+                    RuleKind::Show => {
+                        let s = at + range.start.saturating_sub(prefix.len()).min(r.body.len());
+                        (s, (at + range.end.saturating_sub(prefix.len()).min(r.body.len())).max(s + 1))
+                    }
+                    RuleKind::Set => (at, at + text[at..].find(')').map_or(4, |i| i + 1)),
+                };
+                let before = &text[..start];
+                d.file = file;
+                d.start = start;
+                d.end = end.min(text.len());
+                d.line = before.matches('\n').count() + 1;
+                d.column = before[before.rfind('\n').map_or(0, |i| i + 1)..].chars().count() + 1;
+            }
+            out.push(d);
+        }
+    }
     out
 }
 
@@ -897,7 +952,7 @@ fn new_score(args: &Args) -> Result<(), String> {
     }
     let insts = if args.instruments.is_empty() { vec!["piano".to_string()] } else { args.instruments.clone() };
     let title = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Untitled").replace(['-', '_'], " ");
-    let mut s = format!("#title[{title}]\n#composer[]\n#key(c, major)\n#time(4/4)\n#tempo[Moderato]\n\n");
+    let mut s = format!("#set info(title: [{title}], composer: [])\n#key(c, major)\n#time(4/4)\n#tempo[Moderato]\n\n");
     for (label, inst) in labels_for(&insts)? {
         s.push_str(&format!("#part({label})[\n{}]\n\n", starter_music(inst, "  ")));
     }
@@ -930,7 +985,7 @@ fn new_project(args: &Args) -> Result<(), String> {
         std::fs::write(&p, text).map_err(|e| format!("cannot write {}: {e}", p.display()))
     };
     write("rastrum.toml", "[project]\nmain = \"score.ras\"\noutput = \"build/\"\n".into())?;
-    let mut main = format!("#title[{title}]\n#composer[]\n\n");
+    let mut main = format!("#set info(title: [{title}], composer: [])\n\n");
     // Each movement names its players; the first gives their names. A player
     // with no part in a movement is tacet there.
     for (i, name) in args.new_movements.iter().enumerate() {

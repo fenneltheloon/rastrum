@@ -274,16 +274,21 @@ part. The error suggests a label with a similar spelling.
 E0109, "unknown movement", r##"A movement selected by handle or number (the `--movement` option, or
 `movements:` in Typst) does not exist. The note lists the movements.
 "##;
-E0110, "invalid style block", r##"A `#style[ … ]` block holds settings written `key: value`, and a group of
-settings is a dictionary, `beams: (thickness: 0.6)`.
+E0110, "header command or style block", r##"Header fields and style settings are set rules, as in Typst. `#title[…]`,
+`#composer[…]` and the other header commands are written `#set info(…)`, and
+a `#style[ … ]` block becomes one set rule for each group of settings. The
+error shows the rules to write.
 
 ```rastrum,fail
-#style[ beams.thickness 0.6 ]
+#title[Sonatina]
+#style[ beams.thickness: 0.6; page.size: a5 ]
 #part(violin)[ c8 d e f ]
 ```
 
 ```rastrum
-#style[ beams.thickness: 0.6 ]
+#set info(title: [Sonatina])
+#set beams(thickness: 0.6)
+#set page(paper: "a5")
 #part(violin)[ c8 d e f ]
 ```
 "##;
@@ -328,15 +333,46 @@ Write music for an instrument with another kind of staff as a part of its own:
 #part(flute)[ c''1 | r1 | #set instrument(piccolo) c1 ]
 ```
 "##;
-E0115, "unsupported set rule", r##"In music, `#set` changes the player's instrument: `#set instrument(piccolo)`.
-Set rules for other elements are planned.
+E0115, "unknown element in a rule", r##"A set or show rule names the element it applies to. Set rules name a text
+element (`tempo`, `markup`, `mark`, `title`, …), a style group (`beams`,
+`slurs`, …), `page` or `info`. Show rules select a text element, a string or
+regex in text, or a Typst element in text such as `strong`. Elements the
+engraver draws (beams, noteheads, dynamics) take set rules only.
 
 ```rastrum,fail
-#part(flute)[ c''1 | #set text(size: 12pt) c1 ]
+#show tempp: set text(weight: "regular")
+#part(flute)[ #tempo[Allegro] c''1 ]
 ```
 
 ```rastrum
-#part(flute)[ c''1 | c1 ]
+#show tempo: set text(weight: "regular")
+#part(flute)[ #tempo[Allegro] c''1 ]
+```
+"##;
+E0116, "invalid setting in a set rule", r##"A set rule gives settings by name. `#set text(…)` takes Typst's `text()`
+arguments (`size`, `weight`, `style`, `font`, `fill`, …). Other text elements
+take only their engraving settings: as in Typst, their text is styled with a
+show-set rule, `#show title: set text(weight: "regular")`. Style groups take
+their style settings; `info` takes the header fields. Engraving settings, `page` and `info` apply to the whole score, so they
+cannot be set in music, where a rule applies only to what follows it.
+
+```rastrum,fail
+#part(flute)[ c''1 | #set mark(enclosure: circle) #mark d1 ]
+```
+
+```rastrum
+#set mark(enclosure: circle)
+#part(flute)[ c''1 | #mark d1 ]
+```
+
+```rastrum,fail
+#set title(weight: "regular")
+#part(flute)[ c''1 ]
+```
+
+```rastrum
+#show title: set text(weight: "regular")
+#part(flute)[ c''1 ]
 ```
 "##;
 E0117, "chord symbols outside a chords line", r##"Chord symbols are written in a `#chords[ … ]` line, on spacers that keep time
@@ -416,15 +452,16 @@ instrument with `instrument:` (`#part(reed1, instrument: clarinet)`).
 ```
 "##;
 W0002, "style setting", r##"A style setting is unknown or has a value it does not accept; the default is
-used. `rastrum style` lists every setting.
+used. `rastrum style` lists every setting. (In a set rule, an unknown setting
+is an error, E0116.)
 
 ```rastrum
-#style[ beams.thicknes: 0.6 ]
+#set accidentals(duration: baroque)
 #part(violin)[ c8 d e f ]
 ```
 
 ```rastrum
-#style[ beams.thickness: 0.6 ]
+#set accidentals(duration: modernist)
 #part(violin)[ c8 d e f ]
 ```
 "##;

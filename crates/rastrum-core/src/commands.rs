@@ -415,26 +415,28 @@ pub const COMMANDS: &[CommandDoc] = &[
             named("octave", "number", "Moves this cue by whole octaves, e.g. `-1`."),
         ])
         .music("music"),
-    C::new(&["set"], "Parts and cues", Here,
-        "A set rule. In music, `#set instrument(…)` changes the player's instrument from here on: transposition, clef, key signature, range and the name on later systems. The part shows \"To Piccolo\" in the rests before the change and the new instrument's name at its first note. It must keep the number of staves and the kind of staff.",
-        "c''4 d e f | r1 | #set instrument(piccolo) g4 a b c")
+    // ── Rules ──
+    C::new(&["set"], "Rules", Anywhere,
+        "A set rule, as in Typst: change the settings of an element from here on. At the top of a file it applies to the whole score; in a movement, to that movement; in `#score[ … ]` or `#parts[ … ]`, to that output; in music, to what follows it in the same block. `#set text(…)` takes Typst's `text()` arguments and applies to every text; other text elements (`tempo`, `markup`, `mark`, `title`, …; see the element list) take only their own engraving settings, and their text is styled with a show-set rule, `#show tempo: set text(weight: \"regular\")`, as in Typst; style groups (`beams`, `slurs`, …) take their style settings; `#set page(…)` takes Typst's page arguments and `#set info(…)` the header fields. Engraving settings, `page` and `info` apply to the whole score, so they are set outside music. In music, `#set instrument(…)` changes the player's instrument from here on: transposition, clef, key signature, range and the name on later systems. The part shows \"To Piccolo\" in the rests before the change and the new instrument's name at its first note. It must keep the number of staves and the kind of staff.",
+        "#set text(size: 9pt) c''4^\"dolce\" d e f | r1 | #set instrument(piccolo) g4 a b c")
         .params(&[
-            req("id", "instrument id", "The new instrument: `piccolo`, `clarinet-a`, `cor-anglais`."),
-            named("name", "string", "The full name from here on (default: the instrument's)."),
-            named("short", "string", "The short name on later systems (default: the instrument's)."),
+            req("element", "element(settings)", "What to set and how: `text(size: 9pt)`, `mark(enclosure: circle)`, `beams(thickness: 0.6)`, `page(paper: \"a5\")`, `info(title: [Sonata])`, `instrument(piccolo)`."),
         ])
-        .syntax("#set instrument(id, name: \"…\", short: \"…\")"),
+        .syntax("#set element(setting: value, …)"),
+    C::new(&["show"], "Rules", Anywhere,
+        "A show rule, as in Typst: change how text is shown. The selector is a text element (`tempo`, `mark`, `markup`, `title`, …), text (`\"pizz.\"`, `regex(\"…\")`), a Typst element in text (`strong`, `emph`) or nothing (every text). The transform is any Typst code that a Typst show rule takes, `upper`, `box.with(stroke: 0.5pt)`, `it => [(#it)]` or a show-set rule, `set text(weight: \"regular\")`, which styles the selected text as in Typst. The transform runs to the end of the line; a show-set rule ends at its closing parenthesis. Typst evaluates it on every text it selects, under the same scoping as `#set`.",
+        "#show \"pizz.\": smallcaps\nc4_\"pizz.\" d e f")
+        .params(&[
+            req("selector", "element | string | regex | Typst element", "What to transform; nothing before the `:` selects every text."),
+            req("transform", "Typst code", "What to show instead: a function, `set` rule or content."),
+        ])
+        .syntax("#show selector: transform"),
     C::new(&["only"], "Parts and cues", Here,
         "Commands that apply to one kind of output only: line breaks, page-turn texts or labels for the part scores, or marks for the full score. The brackets may hold commands only, no notes or rests.",
         "c1 #only(in: parts)[#break] d1")
         .params(&[named("in", "score | parts", "The output the commands apply to. Required.")])
         .music("commands"),
     // ── Blocks and header ──
-    C::new(&["title", "subtitle", "composer", "arranger", "lyricist", "poet", "opus", "copyright", "dedication", "piece", "instrument", "date", "source", "tagline"], "Blocks and header", Structure,
-        "A header field. At the top of the work it goes in the title block: `title`, `subtitle` and `dedication` centred, `composer`, `arranger` and `opus` right, `lyricist`, `poet` and `instrument` left, `copyright` at the foot of the first page; `piece`, `date`, `source` and `tagline` are kept for your own layouts. Inside a movement it belongs to the movement's heading. Write `\\]` for a literal bracket.",
-        "#title[Sonatina]\n#composer[A. Composer]\n#part(flute)[ c1 ]")
-        .at("top level, movement, `#score`/`#parts`")
-        .text("text"),
     C::new(&["part"], "Blocks and header", Structure,
         "A part: one player's music. The label names the player; `instrument:` (or the label) names the instrument they start on. In a work with movements, each movement holds the parts that play in it; a player with no part in a movement is tacet there. Names given in one movement carry over to the others.",
         "#part(violin1, name: \"Violin I\", short: \"Vln. I\")[ c4 d e f | g1 ]")
@@ -493,19 +495,14 @@ pub const COMMANDS: &[CommandDoc] = &[
         "#include \"parts/flute.ras\"")
         .at("anywhere")
         .syntax("#include \"path\""),
-    C::new(&["style"], "Blocks and header", Structure,
-        "Style settings: `group.setting: value`, or a group as a dictionary, `group: (setting: value, …)`.",
-        "#style[ beams: (thickness: 0.6), bar-numbers.show: all ]\n#part(flute)[ c1 ]")
-        .at("top level, movement, `#score`/`#parts`")
-        .text("settings"),
     C::new(&["score"], "Blocks and header", Structure,
-        "Settings for the full score only: header fields, `#style` and top-level commands such as `#transpose(concert)`.",
-        "#score[ #subtitle[Full score] #style[ page.size: a4 ] ]\n#part(flute)[ c1 ]")
+        "Settings for the full score only: set and show rules (`#set info(subtitle: […])`, `#set page(…)`) and top-level commands such as `#transpose(concert)`.",
+        "#score[ #set info(subtitle: [Full score]) #set page(paper: \"a4\") ]\n#part(flute)[ c1 ]")
         .at("top level, movement")
         .music("settings"),
     C::new(&["parts"], "Blocks and header", Structure,
         "Settings for part scores: every one (`#parts[ … ]`), one (`#parts(@horn)[ … ]`) or some (`#parts(@oboe, @horn)[ … ]`, which also limits which players get a part score). A part score that several players share, named with `part-score:` on their parts, is referred to by its label too: `#parts(@flutes)[ … ]`.",
-        "#parts(@horn)[ #subtitle[Horn in F] ]\n#part(horn)[ c1 ]")
+        "#parts(@horn)[ #set info(subtitle: [Horn in F]) ]\n#part(horn)[ c1 ]")
         .at("top level, movement")
         .params(&[opt("parts", "@label, …", "The part scores the settings apply to.")])
         .music("settings"),
@@ -612,6 +609,7 @@ mod tests {
                     "on" => "off",
                     "groups" => "2+2",
                     "part" => "@oboe",
+                    "element" | "selector" | "transform" => "x",
                     "id" => "piccolo",
                     other => panic!("no sample value for parameter `{other}`"),
                 };
@@ -621,6 +619,7 @@ mod tests {
             match n {
                 "cue" => src = "#cue(@oboe)".into(),
                 "set" => src = "#set instrument(piccolo)".into(),
+                "show" => src = "#show tempo: upper\n".into(),
                 "only" => src = "#only(in: parts)".into(),
                 "tuning" => src = "#tuning(preset: drop-d)".into(),
                 "capo" => src = "#capo(fret: 2)".into(),

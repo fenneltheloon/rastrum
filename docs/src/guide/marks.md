@@ -19,8 +19,9 @@ brackets and the metronome mark in parentheses:
 | `#tempo(4=120, parens: true)[Allegro]` | Allegro (♩ = 120) |
 | `#tempo(beat: 2, bpm: 60)` | 𝅗𝅥 = 60 |
 
-The metronome mark is put in parentheses **only** with `parens: true`. Dotted beats work as expected: `4.=60`. The text is bold unless
-`marks.tempo-bold` is off. The note symbol's size is `marks.metronome-scale`.
+The metronome mark is put in parentheses **only** with `parens: true`. Dotted beats work as expected: `4.=60`. The text is bold by a
+[default rule](../layout/rules.md#default-rules); `#show tempo: set text(weight: "regular")`
+turns it off, and `#show metronome: set text(…)` styles the metronome mark. The note symbol's size is `marks.metronome-scale`.
 
 ## Rehearsal marks
 
@@ -28,7 +29,7 @@ The metronome mark is put in parentheses **only** with `parens: true`. Dotted be
 `#mark[X]` uses your own label:
 
 ```rastrum
-#style[ marks.rehearsal-enclosure: circle ]
+#set mark(enclosure: circle)
 #part(flute)[ mark c1 | d1 | mark e1 | #mark[Coda] f1 ]
 ```
 
@@ -38,6 +39,14 @@ The metronome mark is put in parentheses **only** with `parens: true`. Dotted be
 | `marks.rehearsal-skip-i` | leave out the letter I (traditional) |
 | `marks.rehearsal-enclosure` | `box`, `circle`, `none` |
 | `marks.rehearsal-restart` | in a work with [movements](movements.md): `movement` (start again from A) or `never` |
+
+The enclosure is part of the mark, so a [show rule](../layout/rules.md) on
+`mark` reaches it: its stroke takes the text's colour.
+
+```rastrum
+#show mark: set text(fill: maroon)
+#part(flute)[ #mark c1 | d1 | #mark e1 | f1 ]
+```
 
 ## Segno and coda
 

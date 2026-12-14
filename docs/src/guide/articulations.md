@@ -36,7 +36,7 @@ and bowings go above the staff. Placement distances and glyph size are set by
 the `articulations` style group:
 
 ```rastrum
-#style[ articulations.scale: 1.5 ]
+#set articulations(scale: 1.5)
 #part(violin)[ c4* d> e^ f fermata ]
 ```
 

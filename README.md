@@ -5,8 +5,7 @@ Scores can be embedded in any Typst document or typeset as standalone PDF, SVG o
 Notation is drawn with the SMuFL font [Bravura](https://github.com/steinbergmedia/bravura).
 
 ```rastrum
-#title[Minuet in G]
-#composer[Christian Petzold]
+#set info(title: [Minuet in G], composer: [Christian Petzold])
 #key(g, major)
 #time(3/4)
 #tempo(4=112, parens: true)[Allegretto]
@@ -104,7 +103,15 @@ Keys take any mode: `major minor dorian phrygian lydian mixolydian locrian`, or 
 ### Structure
 
 ```rastrum
-#title[…]  #subtitle[…]  #composer[…]  #arranger[…]  #lyricist[…]  #opus[…]  #copyright[…]
+#set info(
+  title: […],
+  subtitle: […],
+  composer: […],
+  arranger: […],
+  lyricist: […],
+  opus: […],
+  copyright: […],
+)
 #key(bb, major)
 #time(4/4)
 #tempo(4=72)[Andante]
@@ -113,7 +120,7 @@ Keys take any mode: `major minor dorian phrygian lydian mixolydian locrian`, or 
 #let motif = [ c8 d e f ]     // reusable music: insert with #motif
 #include "parts/horn.ras"     // multi-file projects (also inside parts, lyrics, style)
 #global[ s1*8 #key(a, major) ] // score-wide changes; `time`/`key` inside a part are local to it
-#style[ beams.thickness: 0.6; page.size: letter ]   // any engraving setting
+#set beams(thickness: 0.6) #set page(paper: "letter")   // any engraving setting
 
 #part(violin1, name: "Violin I", short: "Vln. I")[ … ]     // label: instrument id + optional number; full and short names
 #part(horn)[ R*4 | #cue(@violin1)[R*2] | c1 ]   // cue: the violin's notes, read live, small over the rests
@@ -130,9 +137,9 @@ Keys take any mode: `major minor dorian phrygian lydian mixolydian locrian`, or 
   #voices[ hh8 hh <hh sn> hh hh hh <hh sn> hh ][ bd4 r8 bd bd4 r ]
 ]
 
-#score[ #transpose(concert) #style[ page.size: a3 ] ]   // full-score settings
-#parts[ #style[ page.size: a4 ] ]                        // part-score settings
-#parts(@horn)[ #subtitle[Horn in F] ]               // one part score
+#score[ #transpose(concert) #set page(paper: "a3") ]   // full-score settings
+#parts[ #set page(paper: "a4") ]                        // part-score settings
+#parts(@horn)[ #set info(subtitle: [Horn in F]) ]               // one part score
 // #only(in: parts)[break] keeps commands in the part scores only
 
 // A work in movements: each movement holds the parts that play in it.
@@ -172,7 +179,7 @@ cd docs && mdbook serve
 
 Highlights:
 
-* **Style system**: 125 settings in 18 groups (`page`, `text`, `beams`, `slurs`, `dynamics`, `condense`, …), set in `#style[ … ]` blocks, with `--set key=value`, or Typst's `style:` argument.
+* **Style system**: 125 settings in 18 groups (`page`, `text`, `beams`, `slurs`, `dynamics`, `condense`, …), set in set rules, with `--set key=value`, or Typst's `style:` argument.
 * **Pages**: A4 by default; any named paper (`letter`, `a3`, `concert`, …), a custom `230mm x 305mm`, or `auto` to fit the page to the music.
 * **Text**: Noto Serif by default (`text.font`), embedded in the CLI.
 * **Polymeter**: time and key signatures belong to parts; meters with the same number of beats (3/4 and 9/8, 4/4 and 12/8) line up bar for bar, others where their barlines coincide (`polymeter.align`).

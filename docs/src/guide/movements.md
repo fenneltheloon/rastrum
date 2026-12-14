@@ -6,8 +6,7 @@ suite, is one project with one title. Each movement goes in a
 score per player, and each part score runs through every movement.
 
 ```rastrum,page
-#title[String Quartet No. 1]
-#composer[A. Composer]
+#set info(title: [String Quartet No. 1], composer: [A. Composer])
 
 #movement(allegro, title: "Allegro con brio")[
   #key(c, minor)
@@ -51,14 +50,14 @@ A movement holds what the top level of a file holds, for that movement only:
 
 - **Parts**, with their music.
 - **Header fields** belong to the movement's heading, not the title block:
-  `#title[…]` (the same as `title:`), `#subtitle`, `#composer`, `#poet` or
-  `#lyricist`, `#arranger` and `#dedication`. A song cycle can give each song its
+  `#set info(…)` with `title` (the same as the movement's `title:`),
+  `subtitle`, `composer`, `poet`, `lyricist`, `arranger` or `dedication`. A song cycle can give each song its
   poet, and a collection each piece its composer.
 - **Commands** such as `#key`, `#time`, `#tempo` and `#transpose`, and
   `#global[ … ]`, apply to every part in that movement.
 - **Variables** (`#let`) are visible in that movement only. Giving one the name
   of a variable of the whole work is an error.
-- **`#style[ … ]`** applies to that movement. `page.*` settings there give a
+- **Set and show rules** apply to that movement. `page.*` settings there give a
   warning and are ignored, since a movement does not get its own paper.
 - **`#score[ … ]` and `#parts[ … ]`** apply to that movement's share of those
   outputs, on top of the work's own blocks.
@@ -72,14 +71,14 @@ Movements do not nest.
 
 Everything written at the top level of the work applies to every movement, as
 a starting point that each movement can change: `#key`, `#time`, `#tempo`,
-`#transpose`, `#style` and `#let`. Nothing carries from one movement to the next.
+`#transpose`, set and show rules, and `#let`. Nothing carries from one movement to the next.
 A key change at the end of the first movement does not reach the second, and
 each movement starts with full key and time signatures and full instrument
 names.
 
 ```rastrum
 #time(3/4)
-#style[ names.show: full ]
+#set names(show: full)
 #movement(title: "Menuetto")[ #part(flute)[ c'2 d4 | e2. |. ] ]
 #movement(title: "Trio")[ #key(f, major) #part(flute)[ a'2 bb4 | c2. |. ] ]
 #movement(title: "Menuetto da capo")[ #part(flute)[ c'2 d4 | e2. |. ] ]
@@ -108,7 +107,7 @@ There is no player list: each movement's `#part`s say who plays in it, and
 the first system of a movement names exactly those players.
 
 ```rastrum
-#title[Divertimento]
+#set info(title: [Divertimento])
 #movement(title: "Allegro")[
   #part(flute, name: "Flute", short: "Fl.")[ e'2 d | c1 |. ]
   #part(horn1, name: "Horn in F", short: "Hn.")[ c'2 g | c1 |. ]
@@ -140,7 +139,7 @@ A player with no part in a movement is *tacet* in it.
 - In the full score, that movement has no staff for them (see below for other
   conventions).
 - In their part score, the movement prints its heading and the word *tacet*
-  instead of music. `movements.tacet: omit` leaves the line out, and
+  instead of music. `#set movements(tacet: omit)` leaves the line out, and
   `movements.tacet-text` changes the word.
 - A part that is present but only rests (`#part(viola)[ R*48 ]`) is not tacet:
   it is engraved as written, as a multi-bar rest.
@@ -180,12 +179,12 @@ convention:
 | `all` | every player in the work, with *tacet* on the staves of those who sit it out | scores that show the whole roster on each movement's first page |
 | `sounding` | only the staves with notes on that system | large scores that save space from the first bar |
 
-`movements.tacet-list: on` adds a line above a movement's first system naming
+`#set movements(tacet-list: on)` adds a line above a movement's first system naming
 the tacet players, such as *Trombones 1–3, Tuba tacet*. It goes well with
 `playing` and `sounding`, where those players have no staff.
 
 ```rastrum
-#style[ movements.first-system: all ]
+#set movements(first-system: all)
 #movement(title: "Allegro")[ #part(flute, name: "Flute")[ c'1 |. ] #part(oboe, name: "Oboe")[ a'1 |. ] ]
 #movement(title: "Air")[ #part(flute)[ e'1 | d1 |. ] ]
 ```
@@ -210,7 +209,7 @@ its own header fields.
 | `movements.attacca-text` | `attacca` | any text |
 
 These are style settings, so the full score and the parts can differ in the
-usual way: `#parts[ #style[ movements.start: page ] ]`. The whole work uses one
+usual way: `#parts[ #set movements(start: page) ]`. The whole work uses one
 staff size, chosen from its largest movement unless `page.staff-space` sets it.
 
 ### Attacca

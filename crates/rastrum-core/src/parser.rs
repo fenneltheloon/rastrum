@@ -1,8 +1,7 @@
 //! Hand-written recursive-descent parser for Rastrum source.
 //!
 //! ```text
-//! #title[Minuet]
-//! #composer[J. S. Bach]
+//! #set info(title: [Minuet], composer: [J. S. Bach])
 //! #key(g, major)
 //! #time(3/4)
 //!
@@ -32,6 +31,9 @@ use crate::codes::*;
 use crate::diagnostic::Builder;
 use crate::Diagnostic;
 
+mod rules;
+pub(crate) use rules::escape_markup;
+
 pub const HEADER_KEYS: &[&str] = &[
     "title", "subtitle", "composer", "arranger", "lyricist", "poet", "opus", "copyright",
     "dedication", "piece", "instrument", "date", "source", "tagline",
@@ -39,7 +41,7 @@ pub const HEADER_KEYS: &[&str] = &[
 
 /// Commands that structure a file rather than act in music: `#part(flute)[…]`,
 /// `#staff[…]`, `#global[…]`, `#let`, `#include`, …. Header fields
-/// ([`HEADER_KEYS`]) are commands of the same kind: `#title[…]`.
+/// ([`HEADER_KEYS`]) are set with `#set info(…)`; the old `#title[…]` is an error.
 pub const STRUCTURE: &[&str] = &[
     "part", "staff", "voice", "dynamics", "chords", "lyrics", "global", "movement", "tacet", "let", "include", "style", "score", "parts",
 ];
@@ -66,7 +68,7 @@ fn legacy_hint(word: &str, head: &str) -> String {
     }
     let label = labels.first().cloned().unwrap_or_else(|| "label".into());
     match word {
-        w if HEADER_KEYS.contains(&w) => format!("#{w}[{}]", strings.first().map_or("…", |s| s.as_str())),
+        w if HEADER_KEYS.contains(&w) => format!("#set info({w}: \"{}\")", strings.first().map_or("…", |s| s.as_str())),
         "part" => {
             let mut args = vec![label];
             if let Some(n) = strings.first() {
@@ -95,7 +97,7 @@ fn legacy_hint(word: &str, head: &str) -> String {
             format!("#let {} = [ … ]", if name.is_empty() { "name" } else { name })
         }
         "parts" if head.starts_with('(') => format!("#parts{}[ … ]", head.trim().replace("part: ", "@")),
-        "layout" | "settings" => "#style[ … ]".into(),
+        "style" | "layout" | "settings" => "#set group(setting: value)".into(),
         w => format!("#{w}[ … ]"),
     }
 }
@@ -137,11 +139,15 @@ pub fn parse_project(src: &str, loader: Loader) -> (Document, Vec<Diagnostic>, S
         chord_symbols: 0,
         owners: vec![],
         legacy_body: false,
+        scopes: vec![],
+        scope: 0,
+        part_scope: None,
     };
     let mut doc = Document::default();
     p.top_level_in(&mut doc, End::Eof);
     p.check_work(&doc);
     doc.file_owners = std::mem::take(&mut p.owners);
+    doc.scopes = std::mem::take(&mut p.scopes);
     (doc, p.diags, p.sources)
 }
 
@@ -194,6 +200,12 @@ struct Parser<'l> {
     /// An old bare `staff`/`voice`/`lyrics` was just reported: accept its `{`
     /// without a second error.
     legacy_body: bool,
+    /// Rules written in music so far, and the innermost one in effect here
+    /// (0: none). See [`ScopeNode`].
+    scopes: Vec<ScopeNode>,
+    scope: u32,
+    /// While parsing a part: the scope where its music starts.
+    part_scope: Option<u32>,
 }
 
 fn is_ident_char(c: char) -> bool {
@@ -500,7 +512,7 @@ impl<'l> Parser<'l> {
         if self.peek() == Some('[') {
             let open = self.pos;
             self.bump();
-            return Some((name.to_string(), self.text_block(open)));
+            return Some((name.to_string(), self.markup_block(open)));
         }
         if self.peek() == Some('(') {
             self.bump();
@@ -508,7 +520,7 @@ impl<'l> Parser<'l> {
             self.arg_list(&mut args);
             if let [a] = args.as_slice() {
                 if a.name.is_none() {
-                    return Some((name.to_string(), a.text.clone()));
+                    return Some((name.to_string(), escape_markup(&a.text)));
                 }
             }
         }
@@ -636,6 +648,11 @@ impl<'l> Parser<'l> {
                 break;
             }
             let start = self.pos;
+            if let Some(kw) = self.at_rule() {
+                self.pos += 1 + kw.len();
+                self.rule_top(doc, kw, start);
+                continue;
+            }
             if let Some(word) = self.at_structure() {
                 self.pos += 1 + word.len();
                 self.structure_top(doc, word, start);
@@ -714,7 +731,7 @@ impl<'l> Parser<'l> {
             self.error(start, format!("unknown top-level word `{word}`"))
                 .code(E0002)
                 .label("not a command or music")
-                .help("the top level holds commands such as `#part(flute)[ … ]`, `#movement`, `#let`, `#include`, `#global`, `#style`, `#key(…)` and header fields like `#title[…]`");
+                .help("the top level holds commands such as `#part(flute)[ … ]`, `#movement`, `#let`, `#include`, `#global`, `#set`, `#show`, `#key(…)` and `#set info(…)`");
         }
     }
 
@@ -722,11 +739,7 @@ impl<'l> Parser<'l> {
     /// has been read.
     fn structure_top(&mut self, doc: &mut Document, word: &str, start: usize) {
         match word {
-            w if HEADER_KEYS.contains(&w) => {
-                if let Some(f) = self.header_field(w, start) {
-                    doc.header.push(f);
-                }
-            }
+            w if HEADER_KEYS.contains(&w) => self.old_header_field(w, start),
             "part" => {
                 if let Some(p) = self.part(start) {
                     if p.has_music() {
@@ -791,11 +804,7 @@ impl<'l> Parser<'l> {
                     doc.system_chords.extend(items);
                 }
             }
-            "style" => {
-                if let Some(c) = self.open_body(start, "style") {
-                    self.style_block(doc, "", End::Char(c));
-                }
-            }
+            "style" => self.old_style_block(start),
             "staff" | "voice" | "dynamics" | "lyrics" => {
                 self.skip_call_syntax();
                 self.error(start, format!("`#{word}[ … ]` goes inside a part"))
@@ -847,7 +856,7 @@ impl<'l> Parser<'l> {
         let Some(close) = self.open_body(start, word) else { return };
         let mut inner = Document::default();
         self.output_body(&mut inner, start, word, End::Char(close));
-        doc.outputs.push(OutputBlock { target, header: inner.header, globals: inner.globals, style: inner.style, span: self.sp(start) });
+        doc.outputs.push(OutputBlock { target, header: inner.header, globals: inner.globals, style: inner.style, rules: inner.rules, span: self.sp(start) });
     }
 
     /// Part labels in an argument: `horn` or `(oboe, horn)`, with their spans.
@@ -883,7 +892,7 @@ impl<'l> Parser<'l> {
         out
     }
 
-    /// The inside of an output block: header fields, `#style[ … ]`, top-level commands, includes.
+    /// The inside of an output block: set and show rules, top-level commands, includes.
     fn output_body(&mut self, doc: &mut Document, start: usize, word: &str, end: End) {
         loop {
             self.skip_ws();
@@ -897,19 +906,16 @@ impl<'l> Parser<'l> {
                 return;
             }
             let s = self.pos;
+            if let Some(kw) = self.at_rule() {
+                self.pos += 1 + kw.len();
+                self.rule_top(doc, kw, s);
+                continue;
+            }
             if let Some(k) = self.at_structure() {
                 self.pos += 1 + k.len();
                 match k {
-                    k if HEADER_KEYS.contains(&k) => {
-                        if let Some(f) = self.header_field(k, s) {
-                            doc.header.push(f);
-                        }
-                    }
-                    "style" => {
-                        if let Some(c) = self.open_body(s, "style") {
-                            self.style_block(doc, "", End::Char(c));
-                        }
-                    }
+                    k if HEADER_KEYS.contains(&k) => self.old_header_field(k, s),
+                    "style" => self.old_style_block(s),
                     "include" => {
                         if let Some(saved) = self.enter_include(s) {
                             self.output_body(doc, 0, word, End::Eof);
@@ -920,7 +926,7 @@ impl<'l> Parser<'l> {
                         self.skip_call_syntax();
                         self.error(s, format!("`#{k}` cannot go in a `#{word}` block"))
                             .code(E0007)
-                            .note(format!("a `#{word}` block holds header fields (`#subtitle[…]`), `#style[ … ]` and top-level commands such as `#transpose(concert)`"));
+                            .note(format!("a `#{word}` block holds set and show rules (`#set info(subtitle: […])`, `#set page(…)`) and top-level commands such as `#transpose(concert)`"));
                     }
                 }
                 continue;
@@ -955,7 +961,7 @@ impl<'l> Parser<'l> {
             }
             self.error(s, format!("unexpected content in a `#{word}` block"))
                 .code(E0007)
-                .note(format!("a `#{word}` block holds header fields (`#subtitle[…]`), `#style[ … ]` and top-level commands such as `#transpose(concert)`"));
+                .note(format!("a `#{word}` block holds set and show rules (`#set info(subtitle: […])`, `#set page(…)`) and top-level commands such as `#transpose(concert)`"));
         }
     }
 
@@ -970,6 +976,7 @@ impl<'l> Parser<'l> {
             name: Some(String::new()),
             short_name: None,
             staves: vec![StaffDef { voices: vec![items], lyrics: vec![], span }],
+            scope: 0,
             span,
         });
     }
@@ -1201,7 +1208,7 @@ impl<'l> Parser<'l> {
         if !matches!(self.peek(), Some('[' | '{')) {
             // No body: the caller reports it.
             self.pos = save;
-            return Some(PartDef { handle, handle_span, instrument, instrument_span, name, short_name, staves: vec![], span: self.sp(start) });
+            return Some(PartDef { handle, handle_span, instrument, instrument_span, name, short_name, staves: vec![], scope: 0, span: self.sp(start) });
         }
         let close = self.open_body(start, "part")?;
         let mut p = self.part_with_body(handle, handle_span, instrument, name, short_name, start, End::Char(close));
@@ -1235,7 +1242,11 @@ impl<'l> Parser<'l> {
         self.drum_lines = inst.filter(|i| i.percussion).map(|i| i.staff_lines);
         let outer_part = self.cur_part.replace(handle.clone());
         let mut body = PartBody::default();
+        let (scope, outer_scope) = (self.scope, self.part_scope.take());
         self.part_body(&mut body, start, end);
+        let part_scope = self.part_scope.take().unwrap_or(self.scope);
+        self.scope = scope;
+        self.part_scope = outer_scope;
         self.cur_part = outer_part;
         let mut staves = body.staves;
         let mut implicit = body.implicit;
@@ -1253,7 +1264,7 @@ impl<'l> Parser<'l> {
             }
         }
         self.drum_lines = None;
-        PartDef { handle, handle_span, instrument, instrument_span: None, name, short_name, staves, span: self.sp(start) }
+        PartDef { handle, handle_span, instrument, instrument_span: None, name, short_name, staves, scope: part_scope, span: self.sp(start) }
     }
 
     // ── movements ──────────────────────────────────────────────────────
@@ -1312,7 +1323,7 @@ impl<'l> Parser<'l> {
         self.vars = work_vars;
         self.outer_vars = None;
         self.in_movement = false;
-        let title = title.or_else(|| inner.header.iter().find(|(k, _)| k == "title").map(|(_, v)| v.clone()));
+        let title = title.or_else(|| inner.header.iter().find(|(k, _)| k == "title").map(|(_, v)| crate::render::markup_plain(v)));
         inner.header.retain(|(k, _)| k != "title");
         doc.movements.push(Movement { handle, title, doc: inner, span: self.sp(start) });
     }
@@ -1469,7 +1480,9 @@ impl<'l> Parser<'l> {
         let mut st = StaffDef::default();
         let Some(close) = self.open_body(start, "staff") else { return st };
         let mut implicit: Vec<Item> = Vec::new();
+        let scope = self.scope;
         self.staff_body(&mut st, &mut implicit, start, End::Char(close));
+        self.scope = scope;
         if !implicit.is_empty() {
             st.voices.insert(0, implicit);
         }
@@ -1732,6 +1745,13 @@ impl<'l> Parser<'l> {
     /// Parse music until `#staff`/`#voice`/`#lyrics`, an `#include` or the
     /// part's or staff's closing bracket (`end`).
     fn music_seq_until_block(&mut self, end: End) -> Vec<Item> {
+        let scope = self.scope;
+        let items = self.music_seq_until_block_in(end);
+        self.scope = scope;
+        items
+    }
+
+    fn music_seq_until_block_in(&mut self, end: End) -> Vec<Item> {
         let mut items = Vec::new();
         let close = match end {
             End::Char(c) => Some(c),
@@ -1761,6 +1781,13 @@ impl<'l> Parser<'l> {
 
     /// Parse music items until `end`.
     fn music_seq(&mut self, end: End) -> Vec<Item> {
+        let scope = self.scope;
+        let items = self.music_seq_in(end);
+        self.scope = scope;
+        items
+    }
+
+    fn music_seq_in(&mut self, end: End) -> Vec<Item> {
         let start = self.pos;
         let mut items = Vec::new();
         // Inside `[ … ]` content, manual beams `[ ]` nest.
@@ -1786,7 +1813,7 @@ impl<'l> Parser<'l> {
             if end == End::TopLevel {
                 // Top-level implicit music stops at a top-level keyword.
                 let r = self.rest();
-                if self.at_structure().is_some() || ["part ", "title ", "composer ", "let ", "include ", "style ", "global ", "score ", "score{", "parts ", "parts{", "parts("].iter().any(|k| r.starts_with(k)) {
+                if self.at_structure().is_some() || self.at_rule().is_some() || ["part ", "title ", "composer ", "let ", "include ", "style ", "global ", "score ", "score{", "parts ", "parts{", "parts("].iter().any(|k| r.starts_with(k)) {
                     break;
                 }
             }
@@ -1802,6 +1829,9 @@ impl<'l> Parser<'l> {
     fn music_item(&mut self, items: &mut Vec<Item>) {
         let start = self.pos;
         let Some(c) = self.peek() else { return };
+        if self.part_scope.is_none() && self.at_rule().is_none() {
+            self.part_scope = Some(self.scope);
+        }
         if self.bare_dynamic(items, start) {
             return;
         }
@@ -2559,10 +2589,14 @@ impl<'l> Parser<'l> {
             }
             return;
         }
-        if name == "set" && !top_level {
+        if name == "set" && !top_level && self.rest().trim_start_matches([' ', '\t']).split(|c: char| !is_ident_char(c)).next() == Some("instrument") {
             if let Some(item) = self.set_rule(start) {
                 items.push(item);
             }
+            return;
+        }
+        if matches!(name.as_str(), "set" | "show") && !top_level {
+            self.rule_in_music(&name, start);
             return;
         }
         if STRUCTURE.contains(&name.as_str()) || HEADER_KEYS.contains(&name.as_str()) {
@@ -2577,6 +2611,8 @@ impl<'l> Parser<'l> {
             let place = match name.as_str() {
                 "voice" => "nowhere now: write the voices together, `#voices[ e2 f ][ c2 d ]`",
                 "staff" | "lyrics" => "directly inside a `#part[ … ]` (lyrics may also go in a `#staff[ … ]`)",
+                _ if HEADER_KEYS.contains(&name.as_str()) => "nowhere now: header fields are set with `#set info(…)` at the top level of a file or movement",
+                "style" => "nowhere now: settings are set rules, `#set beams(thickness: 0.6)`, at the top level of a file or movement",
                 _ => "at the top level of a file or movement, not in music",
             };
             self.error(start, format!("`#{name}` cannot go in music")).code(E0007).help(format!("it goes {place}"));
@@ -2665,7 +2701,10 @@ impl<'l> Parser<'l> {
             return None;
         }
         let call = self.call(entry);
-        self.check_args("set instrument", &call, entry);
+        for a in call.args.iter().filter(|a| a.name.as_deref().is_some_and(|n| !matches!(n, "id" | "name" | "short"))).cloned().collect::<Vec<_>>() {
+            let k = a.name.clone().unwrap_or_default();
+            self.arg_error(&a, format!("`#set instrument` has no option `{k}`")).label("unknown option").note("the options are: id, name, short");
+        }
         let Some(a) = call.get(0, "id").cloned() else {
             self.error(start, "name the instrument: `#set instrument(piccolo)`").code(E0114);
             return None;
@@ -2869,7 +2908,7 @@ impl<'l> Parser<'l> {
             if text.trim().is_empty() {
                 self.error(start, "empty text").code(E0203).help(format!("write the text in the quotes, e.g. `{prefix}\"dolce\"`"));
             } else {
-                items.push(self.cmd(Command::Markup(Markup { text, placement, ..Markup::default() }), start));
+                items.push(self.cmd(Command::Markup(Markup { text, placement, scope: self.scope, ..Markup::default() }), start));
             }
         } else {
             let n = items.len();
@@ -3066,13 +3105,6 @@ impl<'l> Parser<'l> {
         }
     }
 
-    fn text_of(call: &Call, param: &str) -> Option<String> {
-        match &call.body {
-            Some(Content::Text(t)) => Some(t.clone()),
-            _ => call.get(0, param).map(|a| a.text.clone()),
-        }
-    }
-
     fn music_of(&mut self, name: &str, call: &mut Call, start: usize, example: &str) -> Option<Vec<Item>> {
         match call.body.take() {
             Some(Content::Music(m)) => Some(m),
@@ -3219,7 +3251,7 @@ impl<'l> Parser<'l> {
                 Command::Clef(a.text)
             }
             "tempo" => {
-                let mut tp = TempoSpec { text: None, beat: None, bpm: None, paren: false };
+                let mut tp = TempoSpec { text: None, beat: None, bpm: None, paren: false, scope: self.scope };
                 for a in call.args.clone() {
                     match a.name.as_deref() {
                         None if a.quoted => {
@@ -3316,7 +3348,7 @@ impl<'l> Parser<'l> {
                     None => None,
                 };
                 let label = self.content_text(&call, written, "label").filter(|t| !t.is_empty());
-                Command::Rehearsal { label, enclosure }
+                Command::Rehearsal { label, enclosure, scope: self.scope }
             }
             "volta" => {
                 let label = match (&call.body, call.get(0, "number")) {
@@ -3568,7 +3600,7 @@ impl<'l> Parser<'l> {
     /// The options of `#markup(…)`: placement and layout options for Rastrum,
     /// the rest as Typst `text()` arguments.
     fn markup_options(&mut self, call: &Call, text: String) -> Markup {
-        let mut m = Markup { text, ..Markup::default() };
+        let mut m = Markup { text, scope: self.scope, ..Markup::default() };
         let mut args: Vec<String> = vec![];
         for a in call.args.iter().filter(|a| a.name.is_some()).cloned().collect::<Vec<_>>() {
             let k = a.name.as_deref().unwrap_or("");
@@ -3598,13 +3630,18 @@ impl<'l> Parser<'l> {
                     }
                 },
                 "style" => match v {
-                    "italic" | "oblique" => m.italic = Some(true),
-                    "normal" => m.italic = Some(false),
+                    "italic" | "oblique" | "normal" => {
+                        m.italic = Some(v != "normal");
+                        args.push(format!("style: \"{v}\""));
+                    }
                     _ => {
                         self.arg_error(&a, format!("unknown style `{v}`")).help("expected normal, italic or oblique");
                     }
                 },
-                "weight" if matches!(v, "bold" | "regular" | "normal") => m.bold = Some(v == "bold"),
+                "weight" if matches!(v, "bold" | "regular" | "normal") => {
+                    m.bold = Some(v == "bold");
+                    args.push(format!("weight: \"{}\"", if v == "normal" { "regular" } else { v }));
+                }
                 _ => {
                     // A Typst `text()` argument. Quote plain words where Typst wants a string.
                     let wants_string = matches!(k, "weight" | "font" | "lang" | "region" | "number-type");
@@ -3813,7 +3850,7 @@ mod tests {
         assert_eq!(m[0].anchor, "middle");
         assert_eq!(m[0].size, Some(TextSize::Pt(9.0)));
         assert_eq!((m[0].italic, m[0].bold), (Some(false), Some(true)));
-        assert_eq!(m[0].args, r#"fill: red, font: "Libertinus Serif""#);
+        assert_eq!(m[0].args, r#"style: "normal", weight: "bold", fill: red, font: "Libertinus Serif""#);
         assert_eq!((m[1].placement, m[1].args.as_str()), (Placement::Below, "tracking: 1pt"));
     }
 
@@ -3873,7 +3910,7 @@ mod tests {
     #[test]
     fn structure() {
         let src = r#"
-            #title[Test]
+            #set info(title: [Test])
             #key(d, major)
             #time(3/4)
             #let motif = [ d8 e f# ]
@@ -3901,14 +3938,14 @@ mod tests {
     #[test]
     fn structural_commands() {
         let src = r#"
-            #title[Suite \[No. 2\]]
+            #set info(title: [Suite \[No. 2\]])
             #part(violin1, name: "Violin I", short: "Vln. I")[ c8[ d] e[ f] | #staff[ g1 ] ]
             #part(viola, "Viola", "Vla.")[ c1 ]
             #part(cello)[ #voices[ c8[ d e f] g2 ][ c1 ] ]
         "#;
         let (doc, diags, _) = parse(src);
         assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
-        assert_eq!(doc.header[0].1, "Suite [No. 2]");
+        assert_eq!(doc.header[0].1, r"Suite \[No. 2\]");
         assert_eq!(doc.parts[0].name.as_deref(), Some("Violin I"));
         assert_eq!(doc.parts[0].short_name.as_deref(), Some("Vln. I"));
         // Beams inside a part body do not close it.
@@ -3921,11 +3958,11 @@ mod tests {
     #[test]
     fn old_structural_spellings_show_the_command() {
         let cases = [
-            ("title \"Minuet\"\n#part(flute)[ c1 ]", "#title[Minuet]"),
+            ("title \"Minuet\"\n#part(flute)[ c1 ]", "#set info(title: \"Minuet\")"),
             ("part <violin1> \"Violin I\" \"Vln. I\" { c1 }", "#part(violin1, name: \"Violin I\", short: \"Vln. I\")[ … ]"),
             ("let m = { c4 }\n#part(flute)[ c1 ]", "#let m = [ … ]"),
             ("global { s1 }\n#part(flute)[ c1 ]", "#global[ … ]"),
-            ("style { page.size: a5 }\n#part(flute)[ c1 ]", "#style[ … ]"),
+            ("style { page.size: a5 }\n#part(flute)[ c1 ]", "#set group(setting: value)"),
             ("include \"a.ras\"", "#include \"a.ras\""),
             ("movement <adagio> \"Adagio\" { }", "#movement(adagio, title: \"Adagio\")[ … ]"),
             ("#part(piano)[ staff { c1 } ]", "#staff[ … ]"),
@@ -3967,7 +4004,7 @@ mod tests {
 
     #[test]
     fn style_blocks() {
-        let src = "#style[\n beams.thickness: 0.6\n bar-numbers: (show: interval, interval: 4)\n page.size: 210mm x 297mm\n condense.groups: [[\"Horn 1\", \"Horn 3\"]]\n]\n#part(flute)[ c1 ]";
+        let src = "#set beams(thickness: 0.6)\n#set bar-numbers(show: interval, interval: 4)\n#set page(size: 210mm x 297mm)\n#set condense(groups: [[\"Horn 1\", \"Horn 3\"]])\n#part(flute)[ c1 ]";
         let (doc, diags, _) = parse(src);
         assert!(diags.is_empty(), "{diags:?}");
         let keys: Vec<&str> = doc.style.iter().map(|e| e.key.as_str()).collect();
@@ -3982,10 +4019,10 @@ mod tests {
             ("parts/horn.ras", "#part(horn)[ #include \"horn-music.ras\" ]"),
             ("parts/horn-music.ras", "c4 d e f | g1"),
             ("lyrics/v1.txt", "Glo- ri- a"),
-            ("house.style", "beams.thickness: 0.6"),
+            ("house.ras", "#set beams(thickness: 0.6)"),
         ]);
         let loader = |p: &str| files.get(p).map(|s| s.to_string()).ok_or_else(|| "not found".to_string());
-        let src = "#style[ #include \"house.style\" ]\n#include \"parts/horn.ras\"\n#part(soprano)[ c4 d e | #lyrics[#include \"lyrics/v1.txt\"] ]";
+        let src = "#include \"house.ras\"\n#include \"parts/horn.ras\"\n#part(soprano)[ c4 d e | #lyrics[#include \"lyrics/v1.txt\"] ]";
         let (doc, diags, sources) = parse_project(src, &loader);
         assert!(diags.is_empty(), "{diags:?}");
         assert_eq!(doc.style.len(), 1);
@@ -4040,10 +4077,10 @@ mod tests {
 
     #[test]
     fn tuplets_tab_groups_and_style_dictionaries() {
-        let (doc, diags, _) = parse("#style[ beams: (thickness: 0.6, slope: 1), bar-numbers.show: all ]\n#part(guitar)[ #tuplet(3)[ c8 d[ e] ] #tuplet(5:4)[ c16 d e f g ] #tab[ 3s5 2s4 ] ]");
+        let (doc, diags, _) = parse("#set beams(thickness: 0.6, max-slope: 1) #set bar-numbers(show: all)\n#part(guitar)[ #tuplet(3)[ c8 d[ e] ] #tuplet(5:4)[ c16 d e f g ] #tab[ 3s5 2s4 ] ]");
         assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
         let keys: Vec<_> = doc.style.iter().map(|e| e.key.as_str()).collect();
-        assert_eq!(keys, ["beams.thickness", "beams.slope", "bar-numbers.show"]);
+        assert_eq!(keys, ["beams.thickness", "beams.max-slope", "bar-numbers.show"]);
         let items = &doc.parts[0].staves[0].voices[0];
         assert!(matches!(&items[0], Item::Tuplet { num: 3, den: 2, items, .. } if items.len() == 5));
         assert!(matches!(&items[1], Item::Tuplet { num: 5, den: 4, .. }));
@@ -4051,7 +4088,8 @@ mod tests {
         for (src, hint) in [
             ("#part(flute)[ 3{ c8 d e } ]", "#tuplet(3)[ … ]"),
             ("#part(guitar)[ tab { 3s5 } ]", "#tab[ 3s5 8 2s4 ]"),
-            ("#style[ beams { thickness: 0.6 } ]", "beams: (setting: value, …)"),
+            ("#style[ beams.thickness: 0.6; page.size: a5 ]", "#set beams(thickness: 0.6) #set page(paper: \"a5\")"),
+            ("#title[Suite]\n#part(flute)[ c1 ]", "#set info(title: [Suite])"),
             ("#part(flute)[ { c4 } ]", "braces do not group music"),
         ] {
             let (_, diags, _) = parse(src);

@@ -121,7 +121,7 @@ staves of each group. Change this with the `brackets` and `barlines.connect`
 settings:
 
 ```rastrum
-#style[ barlines.connect: all; brackets.by-family: false ]
+#set barlines(connect: all) #set brackets(by-family: false)
 #part(flute)[ c4 d e f ]
 #part(oboe)[ c4 d e f ]
 #part(violin)[ c4 d e f ]

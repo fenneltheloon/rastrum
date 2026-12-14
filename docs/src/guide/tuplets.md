@@ -9,13 +9,13 @@ as `n:m`, `#tuplet(5:4)[ … ]`; a single number takes the usual ratio
 ```
 
 Each tuplet is beamed on its own by default, even when two tuplets fall in the
-same beat group. To let beams run across tuplets, set `beams.join-tuplets: true`.
+same beat group. To let beams run across tuplets, set `#set beams(join-tuplets: true)`.
 
 A tuplet whose notes form exactly one beam needs no bracket, so only the number
 is printed. Other tuplets, such as quarter-note triplets, get a bracket.
 
 ```rastrum
-#style[ tuplets: (bracket: always, number: ratio) ]
+#set tuplets(bracket: always, number: ratio)
 #part(flute)[ #tuplet(3)[ c8 d e ] #tuplet(3)[ f4 g a ] ]
 ```
 

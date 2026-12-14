@@ -1,7 +1,7 @@
 //! Engraving style: every layout, notation and engraving setting in one tree.
 //!
 //! Settings come from (lowest to highest priority) the built-in defaults, the
-//! score's `#style[ … ]` blocks, and the host's overrides (Typst `style:`
+//! score's set rules, and the host's overrides (Typst `style:`
 //! argument, `rastrum --set key=value`). Keys are dotted and kebab-case:
 //! `beams.thickness`, `bar-numbers.show`, `page.size`.
 //!
@@ -279,7 +279,6 @@ style_group!(SpacingStyle, "spacing", "Horizontal spacing", "Note spacing, justi
 });
 
 style_group!(MarkStyle, "marks", "Tempo and rehearsal marks", "Tempo marks, rehearsal marks, segno and coda." {
-    tempo_bold: bool = true; "Set tempo text in bold."
     metronome_scale: f64 = 0.85; "Size of the note in metronome marks."
     rehearsal_enclosure: String = s("box"); "`box`, `circle` or `none`."
     rehearsal_sequence: String = s("letters"); "Automatic `#mark` labels: `letters` (A, B, … skipping I), `numbers` or `bar-numbers`."
@@ -391,9 +390,8 @@ style_group!(CapoStyle, "capo", "Capo", "How a capo changes the notation of fret
 });
 
 style_group!(InstrumentStyle, "instruments", "Instrument changes", "What a part shows where the player changes instrument with `#set instrument(…)`." {
-    change_warning: bool = true; "Print a warning in the rests before the change, so the player has time to pick up the new instrument."
-    change_text: String = s("To {name}"); "The warning's text. `{name}` is the new instrument's full name and `{short}` its short name: `\"Muta in {name}\"`, `\"Take {short}\"`."
-    change_label: bool = true; "Print the new instrument's name above its first note."
+    change_supplement: String = s("To"); "Typst markup before the new instrument's name in the warning in the rests (the `instrument-change` element's `supplement`): `To`, `Muta in`, `Take`. Empty: the name alone."
+    change_short: bool = false; "Name the new instrument in the warning by its short name (`To Picc.`), not its full name (the `instrument-change` element's `short`)."
 });
 
 /// True if `v` is a valid `cues.transpose` value.

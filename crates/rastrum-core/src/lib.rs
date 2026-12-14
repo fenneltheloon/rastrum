@@ -8,7 +8,7 @@
 //!
 //! Projects can span several files (`#include "path"`); pass a loader to
 //! [`engrave_project`]. All engraving settings live in [`style::Style`], which
-//! the score's `#style[ … ]` blocks and [`Options::style`] override.
+//! the score's set rules and [`Options::style`] override.
 
 mod accidentals;
 pub mod ast;
@@ -25,6 +25,7 @@ pub mod parser;
 pub mod pitch;
 pub mod render;
 pub mod source;
+pub mod rules;
 pub mod style;
 
 mod condense;
@@ -65,7 +66,7 @@ pub struct Options {
     pub template: Option<String>,
     /// Embed text as `<text>` elements in the SVG (for standalone SVG use).
     pub embed_text: bool,
-    /// Style overrides, applied over the score's own `#style[ … ]` blocks.
+    /// Style overrides, applied over the score's own set rules.
     /// Nested (`{"beams": {"thickness": 0.6}}`) or dotted (`{"beams.thickness": 0.6}`).
     pub style: serde_json::Value,
     /// In a work with movements, engrave only these, by handle (`adagio`) or
@@ -147,6 +148,7 @@ pub(crate) fn engrave_parsed(parsed: &incremental::Parsed, opts: &Options) -> Re
     }
     let page = page_for(&style, opts, score.staves.len());
     let mut out = incremental::layout(&score, &style, &page, opts);
+    out.scopes = rules::flatten(&base_rules(&doc), &doc.scopes);
     out.labels = doc.parts.iter().map(|p| p.handle.clone()).collect();
     out.part_scores = part_scores(&doc);
     out.diagnostics = diags;
@@ -239,6 +241,7 @@ pub(crate) fn for_output(doc: &ast::Document, sources: &Sources, opts: &Options,
         }
         d.globals.extend(b.globals.iter().cloned());
         d.style.extend(b.style.iter().cloned());
+        d.rules.extend(b.rules.iter().cloned());
     };
     if !opts.is_part_score() {
         for b in doc.outputs.iter().filter(|b| b.target == ast::OutputTarget::Score) {
@@ -311,6 +314,14 @@ pub fn resolve_style(doc: &ast::Document, sources: &Sources, opts: &Options, dia
 }
 
 /// Work out the page geometry and the system width in staff spaces.
+/// The rules every text starts with: Rastrum's defaults, then the score's
+/// own (those of the work, its output blocks and the movement).
+pub fn base_rules(doc: &ast::Document) -> Vec<rules::RuleOut> {
+    let mut v = rules::defaults();
+    v.extend(doc.rules.iter().map(rules::out));
+    v
+}
+
 pub fn page_for(style: &Style, opts: &Options, staves: usize) -> PageOut {
     let sp = style.staff_space_mm().unwrap_or_else(|| style::auto_staff_space(staves));
     let (w, h) = style.page_size_mm();

@@ -2,8 +2,7 @@
 // 6/8), or the meters have the same number of beats (3/4 against 9/8), the
 // barlines line up; when they don't (3/4 against 4/4) each part draws its own
 // barlines and the systems break where all parts meet.
-#title[Three Against Four]
-#composer[Rastrum example]
+#set info(title: [Three Against Four], composer: [Rastrum example])
 #key(c, major)
 #tempo[Allegro]
 

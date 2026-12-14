@@ -16,7 +16,7 @@ The `-` tells a dynamic apart from a note, so `c4-f` is forte on c while
 
 Dynamics go on a line below the staff, aligned to the notehead and kept clear
 of low notes. On vocal staves they go above, out of the way of the lyrics; turn
-this off with `dynamics.vocal-above: false`.
+this off with `#set dynamics(vocal-above: false)`.
 
 ## Hairpins
 
@@ -127,6 +127,6 @@ same line, a dynamic or `-!`.
 | `dynamics.hairpin-lane-gap` | distance between stacked hairpins |
 
 ```rastrum
-#style[ dynamics: (scale: 1.3, hairpin-opening: 1.6) ]
+#set dynamics(scale: 1.3, hairpin-opening: 1.6)
 #part(violin)[ c2-p-< d | e1-f ]
 ```

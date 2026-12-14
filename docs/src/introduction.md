@@ -6,7 +6,7 @@ glyphs from the Bravura font, optical spacing, automatic beaming, collision
 avoidance and a style system with well over a hundred settings.
 
 ```rastrum
-#title[Minuet in G]
+#set info(title: [Minuet in G])
 #key(g, major)
 #time(3/4)
 #tempo(4=112, parens: true)[Allegretto]

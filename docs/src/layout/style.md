@@ -9,22 +9,19 @@ generated from the engraver's source, so it is always complete.
 
 ## Three ways to set them
 
-**In the score**, with a `#style[ … ]` block:
+**In the score**, with a [set rule](rules.md) that names the group and gives
+its settings:
 
 ```rastrum
-#style[
-  beams.thickness: 0.6
-  bar-numbers: (show: all, enclosure: box)
-  text.font: "Libertinus Serif"
-]
+#set beams(thickness: 0.6)
+#set bar-numbers(show: all, enclosure: box)
+#set text(font: "Libertinus Serif")
 #part(flute)[ c8 d e f g a b c | c1 ]
 ```
 
-Keys are written `group.setting`. A group can also be written as a Typst
-dictionary, `group: (setting: value, …)`. Settings are separated by newlines,
-`,` or `;`. Values are numbers, `true`/`false`,
-quoted strings, bare words (`all`, `a4`), lengths (`12mm`) or lists
-(`[strings, voice]`).
+Values are numbers, `true`/`false`, quoted strings, bare words (`all`,
+`circle`), lengths (`12mm`) or lists (`[strings, voice]`). Elsewhere, outside
+the score, a setting is named `group.setting`: `beams.thickness`.
 
 **On the command line**, with `--set` (repeatable):
 
@@ -44,25 +41,32 @@ dictionaries:
 Settings are applied in this order, each layer overriding the one before:
 
 1. the built-in defaults
-2. the score's `#style` blocks, in order (including ones from included files)
+2. the score's set rules, in order (including ones from included files)
 3. the host's overrides: `--set` and the dedicated command-line flags, or Typst's `style:`
 
-A house style can therefore live in its own file and be included from every
-score, while one engraving can still be tweaked from the outside:
+A house style can therefore live in its own file of set rules, included at
+the top of every score, while one engraving can still be tweaked from the
+outside:
 
 ```text
-#style[ #include "house.style" ]
+#include "house.ras"
 ```
+
+Before set rules, settings were written in `#style[ … ]` blocks. Such a block
+is now an error that shows the set rules to write instead.
 
 ## Mistakes
 
-An unknown key or a value of the wrong type produces a warning that suggests
-the closest valid key. The rest of the style still applies:
+In a set rule, an unknown setting is an error that suggests the closest
+valid one. A value a setting does not accept produces a warning, and the
+setting keeps its default; the rest of the style still applies:
 
 ```rastrum
-#style[ beams.thicknes: 0.6 ]
+#set accidentals(duration: baroque)
 #part(flute)[ c8 d e f g a b c ]
 ```
+
+From the outside (`--set`, Typst's `style:`), an unknown key is a warning too.
 
 ## Units
 

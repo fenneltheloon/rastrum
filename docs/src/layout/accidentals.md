@@ -37,13 +37,13 @@ The same music under each rule:
 ```
 
 ```rastrum
-#style[ accidentals.duration: second-viennese ]
+#set accidentals(duration: second-viennese)
 #key(g, major)
 #part(sketch)[ g4 f c# c | d c# f# f# | g1 ]
 ```
 
 ```rastrum
-#style[ accidentals.duration: modernist ]
+#set accidentals(duration: modernist)
 #key(g, major)
 #part(sketch)[ g4 f c# c | d c# f# f# | g1 ]
 ```
@@ -87,7 +87,7 @@ Reminders in the same bar and in the next bar, with the defaults:
 The same music with reminders in parentheses:
 
 ```rastrum
-#style[ cautionary: (other-octave: parentheses, next-bar: parentheses, next-bar-other-octave: parentheses) ]
+#set cautionary(other-octave: parentheses, next-bar: parentheses, next-bar-other-octave: parentheses)
 #time(2/4)
 #part(sketch)[ f#4 f' | g, f | a f' | b2 ]
 ```
@@ -100,7 +100,7 @@ following bar gets a reminder, in whichever octave it comes, and later notes of
 that letter in the bar get none.
 
 ```rastrum
-#style[ cautionary.next-bar-first: parentheses ]
+#set cautionary(next-bar-first: parentheses)
 #time(2/4)
 #part(sketch)[ f#4 g | f f' ]
 ```
@@ -108,10 +108,10 @@ that letter in the bar get none.
 ### Restating reminders
 
 By default a reminder is given once per position and bar. With
-`cautionary.restate: true` every later note there gets it again:
+`#set cautionary(restate: true)` every later note there gets it again:
 
 ```rastrum
-#style[ cautionary.restate: true ]
+#set cautionary(restate: true)
 #time(3/4)
 #part(sketch)[ f#4 g a | f a f ]
 ```
@@ -122,7 +122,7 @@ An accidental on a grace note, or in a trill's interval, lasts to the end of
 the bar like any other. The next note at that pitch can get a reminder of it:
 
 ```rastrum
-#style[ cautionary.after-grace: show ]
+#set cautionary(after-grace: show)
 #key(eb, major)
 #time(2/4)
 #part(sketch)[ #grace[e16 f# g] a4 f# | c4 #trill(upper: flat) db ]
@@ -135,7 +135,7 @@ notes of the cue itself. In this flute part, the cue's F♯ makes the flute's
 first F♯ show its sharp again (the flute's part score is shown):
 
 ```rastrum,part=flute
-#style[ cautionary.after-cue: parentheses ]
+#set cautionary(after-cue: parentheses)
 #time(4/4)
 #part(oboe)[ f#4 g a b ]
 #part(flute)[ #cue(@oboe)[r2] f#4 f# ]
@@ -150,18 +150,18 @@ reminder appears only where the cue does.
 letters whose alteration the change affected:
 
 ```rastrum
-#style[ cautionary.key-change: parentheses ]
+#set cautionary(key-change: parentheses)
 #key(eb, major)
 #part(sketch)[ g4 ab bb c | #key(d, major) d b a f ]
 ```
 
 A change to C major (or to no key) prints naturals to cancel the old signature.
 Those naturals are reminder enough. To give the following notes cautionaries as
-well, set `cautionary.restate-after-cancellation: true`. The reminders then
+well, set `#set cautionary(restate-after-cancellation: true)`. The reminders then
 follow `cautionary.key-change`, or use parentheses when that is `none`.
 
 ```rastrum
-#style[ cautionary.restate-after-cancellation: true ]
+#set cautionary(restate-after-cancellation: true)
 #key(ab, major)
 #part(sketch)[ ab4 bb c db | #key(c, major) a b c d ]
 ```
@@ -173,7 +173,7 @@ effect at the next barline.
 
 A reminder stays even when an enharmonic equivalent of the earlier accidental
 has been played since. Here the B gets a natural although A♯ (the same key as
-B♭) came in between. Set `cautionary.after-enharmonic: false` to leave such
+B♭) came in between. Set `#set cautionary(after-enharmonic: false)` to leave such
 reminders out.
 
 ```rastrum
@@ -189,7 +189,7 @@ has one: sounding with it on the staff, or just before it in the same voice.
 Tritones are common enough to be left out.
 
 ```rastrum
-#style[ cautionary.augmented-diminished: parentheses ]
+#set cautionary(augmented-diminished: parentheses)
 #part(sketch)[ <a# d>4 <f# g,> <c' f,>8 e, <db b'>4 ]
 ```
 
@@ -197,10 +197,10 @@ Tritones are common enough to be left out.
 
 Accidentals apply to every voice on the staff, so a note repeating the pitch of
 another voice's accidental needs none. In complex music for one player, a
-reminder can still help: set `cautionary.suppress-other-voices: false`.
+reminder can still help: set `#set cautionary(suppress-other-voices: false)`.
 
 ```rastrum
-#style[ cautionary.suppress-other-voices: false ]
+#set cautionary(suppress-other-voices: false)
 #part(sketch)[
   #voices[ f#'4 g a b ][ d4 e f# d ]
 ]
@@ -208,7 +208,7 @@ reminder can still help: set `cautionary.suppress-other-voices: false`.
 
 ## Modernist options
 
-With `accidentals.duration: modernist`, the `modernist` group applies instead
+With `#set accidentals(duration: modernist)`, the `modernist` group applies instead
 of `cautionary`.
 
 `modernist.persist` is `note` (default: an accidental applies to one note) or
@@ -223,7 +223,7 @@ options only take effect with `persist: note`:
   the same letter with a different accidental. Default `false`.
 
 ```rastrum
-#style[ accidentals.duration: modernist; modernist: (immediate-repeats: after-change, beamed-repeats: once, cancel-conflicting: true) ]
+#set accidentals(duration: modernist) #set modernist(immediate-repeats: after-change, beamed-repeats: once, cancel-conflicting: true)
 #part(sketch)[ bb4 bb a bb | bb8 bb a bb c# c# c# eb | c#4 c bb b ]
 ```
 
@@ -232,14 +232,14 @@ Cautionaries under the modernist rule, all `none` by default:
 `modernist.next-bar-other-octave`.
 
 ```rastrum
-#style[ accidentals.duration: modernist; modernist: (same-octave: parentheses, next-bar: show) ]
+#set accidentals(duration: modernist) #set modernist(same-octave: parentheses, next-bar: show)
 #time(2/4)
 #part(sketch)[ f#4 f | f# g | a f ]
 ```
 
 ## Second Viennese School options
 
-With `accidentals.duration: second-viennese`, every note shows an accidental,
+With `#set accidentals(duration: second-viennese)`, every note shows an accidental,
 with these exceptions:
 
 - `second-viennese.bar-repeats`: `always` (default) restates the accidental of
@@ -250,7 +250,7 @@ with these exceptions:
 The last two only take effect when `bar-repeats` is `always`.
 
 ```rastrum
-#style[ accidentals.duration: second-viennese; second-viennese.bar-repeats: once ]
+#set accidentals(duration: second-viennese) #set second-viennese(bar-repeats: once)
 #time(7/8)
 #part(sketch)[ c8 f# g, c gb d' eb, ]
 ```
@@ -262,7 +262,7 @@ position is printed on its own by default (`accidentals.double-cancellation:
 modern`). The `archaic` style puts a natural in front of it:
 
 ```rastrum
-#style[ accidentals.double-cancellation: archaic ]
+#set accidentals(double-cancellation: archaic)
 #part(sketch)[ fx4 f# ebb' eb ]
 ```
 
@@ -275,10 +275,10 @@ accidental with the named argument `upper`: `#trill(upper: flat)`,
 from what the key and the bar would give.
 
 When the key signature alters the upper note, nothing is printed by default.
-Set `accidentals.trill-key-interval: true` to print it anyway:
+Set `#set accidentals(trill-key-interval: true)` to print it anyway:
 
 ```rastrum
-#style[ accidentals.trill-key-interval: true ]
+#set accidentals(trill-key-interval: true)
 #key(e, major)
 #part(sketch)[ e4 f#4 trill g# c#4 #trill(upper: natural) ]
 ```
@@ -298,7 +298,7 @@ A chord can hold the same letter at two alterations, such as A and A♯.
 ```
 
 ```rastrum
-#style[ accidentals.altered-unisons: single-stem ]
+#set accidentals(altered-unisons: single-stem)
 #part(sketch)[ <a a#>2 <e e#>4 <g, gb> ]
 ```
 
@@ -307,7 +307,7 @@ puts the extra notes all on one side of the stem (`one-side`, default) or on
 alternate sides (`alternate`):
 
 ```rastrum
-#style[ accidentals.altered-unison-chords: alternate ]
+#set accidentals(altered-unison-chords: alternate)
 #part(sketch)[ <bb b db d>2 <e, e# g g#> ]
 ```
 

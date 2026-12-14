@@ -22,6 +22,7 @@ Engraves a score and places it in the document, filling the available width.
   font: auto,           // str | array: font for all text; auto = text.font
   loader: none,         // function: path => read(path), for includes
   files: (:),           // dictionary: path → text, preloaded includes
+  scope: (:),           // dictionary: Typst names the score's show rules and markup may use
   transpose: none,      // "written" | "concert"
   parts: none,          // array: a smaller full score of these parts (labels, indices or names)
   part: none,           // str: the part score of the part with this label, with its cues
@@ -43,6 +44,24 @@ Examples:
   #part(violin)[ g4 a b c | d1 ]
 ```, style: ("bar-numbers.show": "none"))
 ```
+
+### Set and show rules, and your own functions
+
+The score's [set and show rules](../layout/rules.md) are evaluated by Typst
+when the text is typeset. They see Typst's standard library; to use your own
+functions in them, pass them in `scope:`:
+
+```typst
+#let spaced(it) = text(tracking: 0.1em, upper(it))
+#score(scope: (spaced: spaced), ```rastrum
+  #show tempo: spaced
+  #part(violin)[ #tempo[Allegro] g4 a b c | d1 ]
+```)
+```
+
+The rules of the surrounding document do not reach into the score, so a
+document's `#set text(…)` leaves the score's text alone; the score's own rules
+and `font:` decide it.
 
 ### `rastrum-blocks`
 
@@ -124,26 +143,39 @@ Arguments: `source`, `width` (staff spaces), `line-width` (length), `style`,
 
 | Function | Purpose |
 |---|---|
-| `render-system(sys, staff-space:, styles:, font:, style:)` | one system as a box |
-| `render-systems(data, staff-space: auto, system-gap: auto, styles:, font:, page-breaks: false, headings: true)` | all systems as blocks, with movement headings |
-| `movement-heading(m, style:, font:)` | one movement's heading (an entry of `data.movements`) |
+| `render-system(sys, staff-space:, styles:, font:, style:, scopes:, scope:)` | one system as a box; `scopes` is `data.scopes` (the rules) |
+| `render-systems(data, staff-space: auto, system-gap: auto, styles:, font:, page-breaks: false, headings: true, scope:)` | all systems as blocks, with movement headings |
+| `movement-heading(m, style:, font:, rules:, scope:)` | one movement's heading (an entry of `data.movements`) |
 | `staff-space-of(data)` | the staff space an engraving was made for |
-| `title-block(header, style:, font:)` | the title block |
-| `engraved-document(data, font:, styles:, system-gap:)` | page setup + title + systems from engraving data |
+| `title-block(header, style:, font:, rules:, scope:)` | the title block; `rules` is `data.scopes.at(0)` |
+| `styled(role, body, rules, scope:)` | `body` as a text of `role` under the score's rules |
+| `engraved-document(data, font:, styles:, system-gap:, scope:)` | page setup + title + systems from engraving data |
 | `load-includes(source, loader:, files:)` | collect all included files |
 | `check(source, loader:, files:)` | diagnostics as an array of dictionaries |
 | `style-docs()` | every style setting (key, type, default, description) |
 | `commands()` | every music command |
 | `instruments()` | every built-in instrument |
+| `elements()` | every element set and show rules name |
 | `default-styles` | the default per-role text arguments |
 
 ## Text roles
 
-Each text item has a role. `styles` maps a role to extra `text()` arguments:
-`lyric`, `chord`, `name`, `tempo`, `expression` (staff text), `system-text`,
-`measure-number`, `rehearsal`,
-`tuplet`, `ottava`, `volta`, `label`, `tab` (tablature fret numbers, set in
-`text.tab-font`) and `tuning` (tuning and capo labels).
+Each text item has a role, and the [element](../reference/elements.md) that
+set and show rules name styles one or more roles: `lyric` (`lyrics`), `chord`
+(`chords`), `name` (`instrument-name`), `tempo`, `metronome`,
+`expression` (`markup`, staff text), `system-text`, `measure-number`
+(`bar-numbers`), `rehearsal` (`mark`), `ottava`, `volta`, `label` (`player-label`),
+`cue-label`, `tacet`, `instrument-change` (the warning before a doubling), `instrument-label`, `tab` (tablature fret numbers, set in `text.tab-font`)
+and `tuning` (tuning and capo labels). Each text names its rules by `scope`,
+an index into `data.scopes`; a text of role `R` is a box labelled
+`<rastrum-R>`, which the element's show rules select. A text with an
+`enclosure` (rehearsal marks, enclosed bar numbers) has its frame drawn inside
+that box, so show rules reach the frame too. Texts are placed by their
+baseline, measured after the rules, so a rule that changes a text's height
+keeps it on its line.
+
+`styles` maps a role to extra `text()` arguments, applied below every rule of
+the score.
 
 ## Live preview
 

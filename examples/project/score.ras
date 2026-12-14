@@ -1,20 +1,19 @@
 // A score split over several files: each part lives in parts/, lyrics in
-// lyrics/, and the house style in house.style. Paths are relative to this file.
+// lyrics/, and the house style in house.ras. Paths are relative to this file.
 // `rastrum build score.ras` writes the full score and a part score per part.
-#title[Evening Song]
-#composer[Rastrum example]
+#set info(title: [Evening Song], composer: [Rastrum example])
 #key(g, major)
 #time(3/4)
 #tempo(4=80, parens: true)[Gently]
 
-#style[ #include "house.style" ]
+#include "house.ras"
 
 #include "parts/flute.ras"
 #include "parts/soprano.ras"
 #include "parts/piano.ras"
 
 // The full score on A4; the part scores on A5 with bar numbers on every bar.
-#score[ #style[ page.size: a4 ] ]
+#score[ #set page(paper: "a4") ]
 #parts[
-  #style[ page.size: a5; bar-numbers.show: all ]
+  #set page(paper: "a5") #set bar-numbers(show: all)
 ]

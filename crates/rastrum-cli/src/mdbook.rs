@@ -149,6 +149,7 @@ fn expand_placeholders(line: &str) -> Result<String, String> {
             "commands" => commands_reference(arg),
             "instruments" => instruments_reference(arg),
             "papers" => papers_reference(),
+            "elements" => elements_reference(),
             "tunings" => tunings_reference(),
             "cli-help" => format!("```text\n{}```", crate::HELP),
             "error-codes" => process(&error_codes_reference())?,
@@ -185,7 +186,7 @@ fn html_escape(s: &str) -> String {
 
 /// Settings in an example that only show on a whole page: it is then drawn on
 /// its paper rather than as a snippet.
-const PAGE_SETTINGS: [&str; 7] = ["page.size", "page.orientation", "page.width", "page.height", "page.margin", "page.page-numbers", "copyright"];
+const PAGE_SETTINGS: [&str; 9] = ["page.size", "page.orientation", "page.width", "page.height", "page.margin", "page.page-numbers", "copyright", "#set page", "#set info"];
 
 fn example(info: &str, body: &str, files: &mut HashMap<String, String>) -> Result<String, String> {
     let mut hide_source = false;
@@ -301,16 +302,22 @@ pub fn style_reference(group: Option<&str>) -> String {
             continue;
         }
         if group.is_none() {
-            s.push_str(&format!("### {} (`{}`)\n\n", g.title, g.key));
+            s.push_str(&format!("### {} (`#set {}(…)`)\n\n", g.title, g.key));
         }
-        s.push_str(&format!("{}\n\n| Setting | Type | Default | Description |\n|---|---|---|---|\n", g.doc));
+        let how = if g.key == "page" {
+            "Set with `#set page(setting: value)`, which also takes Typst's `paper`, `flipped`, `margin` and `numbering` (see [Pages](../layout/pages.md))".to_string()
+        } else {
+            format!("Set with `#set {}(setting: value)`", g.key)
+        };
+        s.push_str(&format!("{}\n\n{how}; `--set` and Typst's `style:` take the dotted key.\n\n| Setting | Key | Type | Default | Description |\n|---|---|---|---|---|\n", g.doc));
         for st in &g.settings {
             let default = match &st.default {
                 Value::String(x) if x.is_empty() => "*(empty)*".to_string(),
                 Value::String(x) => format!("`{x}`"),
                 other => format!("`{other}`"),
             };
-            s.push_str(&format!("| `{}` | `{}` | {} | {} |\n", st.key, st.ty, esc_cell(&default), esc_cell(st.doc)));
+            let arg = st.key.strip_prefix(&format!("{}.", g.key)).unwrap_or(&st.key);
+            s.push_str(&format!("| `{arg}` | `{}` | `{}` | {} | {} |\n", st.key, st.ty, esc_cell(&default), esc_cell(st.doc)));
         }
         s.push('\n');
     }
@@ -413,6 +420,28 @@ pub fn tunings_reference() -> String {
     s
 }
 
+/// The elements that set and show rules name: text elements, then the style
+/// groups.
+pub fn elements_reference() -> String {
+    use rastrum_core::rules::ELEMENTS;
+    let mut s = String::from("`#set text(…)` takes Typst's `text()` arguments. Every other text element takes the settings listed; its text is styled with a show-set rule, `#show element: set text(…)`, as in Typst.\n\n| Element | What it is | Settings | Default rule |\n|---|---|---|---|\n");
+    for e in ELEMENTS.iter().filter(|e| e.is_text()) {
+        let mut settings: Vec<String> = e.settings.iter().map(|(a, k)| format!("`{a}` (`{k}`)")).collect();
+        if let Some(g) = e.group {
+            settings.push(format!("the [`{g}`](../reference/style.md) settings"));
+        }
+        let defaults = if e.defaults.is_empty() { String::new() } else { format!("`#show {}: set text({})`", e.name, e.defaults) };
+        s.push_str(&format!("| `{}` | {} | {} | {} |\n", e.name, e.doc.replace('|', "\\|"), settings.join(", "), defaults));
+    }
+    let text_groups: Vec<&str> = ELEMENTS.iter().filter_map(|e| e.group).collect();
+    let others: Vec<String> = rastrum_core::rules::style_groups().into_iter().filter(|g| !text_groups.contains(g) && *g != "page").map(|g| format!("`{g}`")).collect();
+    s.push_str(&format!("\nEngraved elements take the settings of their [style group](../reference/style.md): {}.\n\n", others.join(", ")));
+    s.push_str("`page` takes `paper`, `width`, `height`, `flipped`, `margin`, `numbering` and the `page` style settings. `info` takes the header fields: ");
+    s.push_str(&rastrum_core::rules::INFO_FIELDS.iter().map(|f| format!("`{f}`")).collect::<Vec<_>>().join(", "));
+    s.push_str(".\n");
+    s
+}
+
 pub fn papers_reference() -> String {
     let mut s = String::from("| Name | Width | Height |\n|---|---|---|\n");
     for (name, w, h) in rastrum_core::style::PAPERS {
@@ -430,7 +459,7 @@ mod tests {
         let md = "# T\n\n```rastrum\n#part(flute)[ c4 d e f ]\n```\n\n{{#rastrum style-reference beams}}\n\n```toml\n```rastrum\n```\n";
         let out = process(md).unwrap();
         assert!(out.contains("<div class=\"rastrum-output\"><svg"));
-        let page = process("```rastrum,page\n#title[T]\n#part(flute)[ c4 ]\n```\n").unwrap();
+        let page = process("```rastrum,page\n#set info(title: [T])\n#part(flute)[ c4 ]\n```\n").unwrap();
         assert!(page.contains("rastrum-page") && page.contains("<code>a4</code> · 210 × 297 mm · 1 page"), "{page}");
         assert!(out.contains("`beams.thickness`"));
         assert!(out.contains("```toml\n```rastrum\n```"));

@@ -124,7 +124,16 @@ on the text's baseline. Any dynamic Rastrum knows works (`#pp`, `#fp`,
 
 ## Restyling all text
 
-To restyle every staff or system text at once, set the role's style in the
-Typst package (`expression` for staff text, `system-text` for system text,
-see [Text and fonts](../layout/text.md)), or set `text.expression-size` and
-`text.tempo-size`.
+To restyle every staff or system text at once, use a
+[set or show rule](../layout/rules.md): `markup` is staff text and
+`system-text` is system text. A rule in music applies from where it is
+written to the end of its block. A text's own options still win over set rules:
+
+```rastrum
+#show markup: set text(style: "italic")
+#show "pizz.": smallcaps
+#part(violin)[ g4^"dolce" a b c_"pizz." | d1^#markup(style: "normal")[arco] ]
+```
+
+Sizes are style settings, `text.expression-size` and `text.tempo-size`, which
+the engraver uses to make room for the text.

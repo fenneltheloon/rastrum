@@ -3,8 +3,7 @@
 Create a file called `hello.ras`:
 
 ```rastrum,page
-#title[Hello]
-#composer[Me]
+#set info(title: [Hello], composer: [Me])
 #key(g, major)
 #time(4/4)
 
@@ -20,7 +19,7 @@ rastrum compile hello.ras -o hello.png
 
 The pieces of the file:
 
-- **Header fields** (`#title[…]`, `#composer[…]`, …) appear in the title block.
+- **Header fields** (`#set info(title: […], composer: "…")`) appear in the title block.
 - **`#key` and `#time`** at the top level apply to every part.
 - **`#part(violin)[ … ]`** creates a part played by a violin. The instrument id
   sets the clef, the name, the range and the transposition.
@@ -43,14 +42,12 @@ instrument families.
 
 ## Making it look different
 
-Every engraving decision can be changed with a `#style` block:
+Every engraving decision can be changed with a [set rule](../layout/rules.md):
 
 ```rastrum
-#style[
-  page.size: a5
-  bar-numbers.show: all
-  notes.notehead-scale: 1.15
-]
+#set page(paper: "a5")
+#set bar-numbers(show: all)
+#set notes(notehead-scale: 1.15)
 #key(g, major)
 #time(4/4)
 #part(violin)[ g4 a b c | d2 b | c4 b a g | a1 |. ]

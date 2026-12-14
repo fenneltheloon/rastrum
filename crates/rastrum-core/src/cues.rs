@@ -486,7 +486,7 @@ mod tests {
         assert_eq!(first.cue_label.as_ref().unwrap().0, "Ob.");
         assert!(first.cue.is_some());
         // Also in the score, when asked.
-        let (full, _) = build(&format!("#style[ cues.in-score: on ]\n{BAND}"), None);
+        let (full, _) = build(&format!("#set cues(in-score: on)\n{BAND}"), None);
         assert!(full.staves.iter().any(|s| s.voices.iter().any(|v| v.cue)));
     }
 
@@ -568,8 +568,8 @@ mod tests {
         };
         // A reminder on the first F♯ only, shown by default.
         assert_eq!(own(""), [Some((1, false)), None]);
-        assert_eq!(own("#style[ cautionary.after-cue: parentheses ]\n"), [Some((1, true)), None]);
-        assert_eq!(own("#style[ cautionary.after-cue: none ]\n"), [None, None]);
+        assert_eq!(own("#set cautionary(after-cue: parentheses)\n"), [Some((1, true)), None]);
+        assert_eq!(own("#set cautionary(after-cue: none)\n"), [None, None]);
         // Cue notes do not remind each other.
         let (s, _) = build("#part(oboe)[ f#4 g f# a ]\n#part(flute)[ #cue(@oboe)[R] ]", Some("flute"));
         let acc: Vec<_> = cue_voice(&s).events.iter().filter(|e| e.kind == EvKind::Note).map(|e| e.heads[0].accidental).collect();
@@ -648,12 +648,12 @@ mod tests {
 
     #[test]
     fn output_blocks_and_only() {
-        let src = "#title[Suite]
+        let src = "#set info(title: [Suite])
 #part(oboe)[ c1 #only(in: parts)[break] d1 ]
 #part(horn)[ c1 | d1 ]
-#score[ #subtitle[Full score] #style[ bar-numbers.show: all ] ]
-#parts[ #style[ page.size: a5 ] ]
-#parts(@horn)[ #subtitle[Horn in F] ]";
+#score[ #set info(subtitle: [Full score]) #set bar-numbers(show: all) ]
+#parts[ #set page(paper: \"a5\") ]
+#parts(@horn)[ #set info(subtitle: [Horn in F]) ]";
         let (doc, d, sources) = crate::parser::parse(src);
         assert!(errors(&d).is_empty(), "{d:?}");
         let mut diags = vec![];

@@ -35,6 +35,33 @@ pub struct TextItem {
     /// More named arguments for Typst's `text()`, as Typst source (`fill: red`).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub args: String,
+    /// The set and show rules that apply: an index into [`Output::scopes`].
+    #[serde(skip_serializing_if = "is_zero")]
+    pub scope: u32,
+    /// A frame round the text (rehearsal marks, bar numbers), drawn by the
+    /// host as part of the text, so that show rules reach it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enclosure: Option<Enclosure>,
+}
+
+/// The frame of an enclosed text, in staff spaces. The host draws it round
+/// the text: `box` with `pad` (left, top, right, bottom) round the text's
+/// cap height; `circle` as an ellipse of radii `rx`, `ry` centred on the
+/// text, `cy` above the baseline. `rect` is the frame as the engraver
+/// estimated it (left, top, right, bottom), for hosts that draw it themselves.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Enclosure {
+    pub shape: &'static str,
+    pub stroke: f64,
+    pub pad: [f64; 4],
+    pub rx: f64,
+    pub ry: f64,
+    pub cy: f64,
+    pub rect: [f64; 4],
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// A dynamic (`p`, `sfz`) for use inside staff or system text (`#p` in
@@ -101,6 +128,11 @@ pub struct Output {
     pub page: PageOut,
     /// The effective style (defaults + score + host overrides).
     pub style: crate::style::Style,
+    /// The set and show rules for text: for each scope, the rules in effect,
+    /// outermost first. Scope 0 holds Rastrum's default rules and the score's
+    /// (the title block and bar numbers use it); texts under rules written
+    /// in music name their scope in [`TextItem::scope`].
+    pub scopes: Vec<Vec<crate::rules::RuleOut>>,
     /// In a work with movements, one entry per engraved movement, in order.
     /// Empty for a work written without `#movement` blocks.
     pub movements: Vec<MovementOut>,
@@ -137,6 +169,8 @@ pub struct MovementOut {
     pub heading_align: String,
     /// Extra space above the heading when it starts mid-page, in staff spaces.
     pub gap: f64,
+    /// The rules for its heading: an index into [`Output::scopes`].
+    pub scope: u32,
 }
 
 impl Output {
@@ -214,6 +248,14 @@ pub fn text_elements(texts: &[TextItem], font: &str) -> String {
         };
         let plain = if t.markup { markup_plain(&t.text) } else { t.text.clone() };
         write!(s, r#"<text x="{}" y="{}" font-size="{}" text-anchor="{}"{style}>{}</text>"#, f(t.x), f(t.y), f(t.size), t.anchor, escape(&plain)).unwrap();
+        if let Some(e) = &t.enclosure {
+            let [x0, y0, x1, y1] = e.rect;
+            if e.shape == "circle" {
+                write!(s, r##"<ellipse cx="{}" cy="{}" rx="{}" ry="{}" fill="none" stroke="#000" stroke-width="{}"/>"##, f((x0 + x1) / 2.0), f((y0 + y1) / 2.0), f(e.rx), f(e.ry), f(e.stroke)).unwrap();
+            } else {
+                write!(s, r##"<rect x="{}" y="{}" width="{}" height="{}" fill="none" stroke="#000" stroke-width="{}"/>"##, f(x0), f(y0), f(x1 - x0), f(y1 - y0), f(e.stroke)).unwrap();
+            }
+        }
     }
     s.push_str("</g>");
     s
@@ -241,6 +283,8 @@ pub struct Canvas {
     pub max_y: f64,
     pub min_x: f64,
     pub max_x: f64,
+    /// The rules scope of the texts drawn now (see [`TextItem::scope`]).
+    pub scope: u32,
     /// The box of everything drawn, (x0, y0, x1, y1), for skylines.
     pub boxes: Vec<[f64; 4]>,
 }
@@ -427,7 +471,7 @@ impl Canvas {
         let text = text.into();
         let w = text_width(&text, size, style.starts_with("bold"));
         self.grow_text(x, y, w, size, anchor);
-        self.texts.push(TextItem { x, y, text, size, anchor, style, role, markup: false, args: String::new() });
+        self.texts.push(TextItem { x, y, text, size, anchor, style, role, markup: false, args: String::new(), scope: self.scope, enclosure: None });
     }
 
     /// Staff or system text: plain or Typst markup, with extra `text()`
@@ -440,7 +484,59 @@ impl Canvas {
             // Dynamic glyphs (`#p`) hang further below the baseline than letters.
             self.grow(x, y, x, y + 0.9);
         }
-        self.texts.push(TextItem { x, y, text: text.to_string(), size, anchor, style, role, markup, args: args.to_string() });
+        self.texts.push(TextItem { x, y, text: text.to_string(), size, anchor, style, role, markup, args: args.to_string(), scope: self.scope, enclosure: None });
+    }
+
+    /// [`Canvas::text`] under the rules of `scope`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn text_in(&mut self, scope: u32, x: f64, y: f64, text: impl Into<String>, size: f64, anchor: &'static str, style: &'static str, role: &'static str) {
+        let outer = std::mem::replace(&mut self.scope, scope);
+        self.text(x, y, text, size, anchor, style, role);
+        self.scope = outer;
+    }
+
+    /// [`Canvas::text_in`] with a frame round the text: `shape` is `box` or
+    /// `circle`, `stroke` its thickness. Returns nothing for any other shape
+    /// (`none`), after adding the plain text.
+    #[allow(clippy::too_many_arguments)]
+    pub fn enclosed_text(&mut self, scope: u32, x: f64, y: f64, text: impl Into<String>, size: f64, anchor: &'static str, style: &'static str, role: &'static str, shape: &str, stroke: f64, pad_x: f64) {
+        let text = text.into();
+        let w = text_width(&text, size, style.starts_with("bold"));
+        self.text_in(scope, x, y, text, size, anchor, style, role);
+        let left = match anchor {
+            "middle" => x - w / 2.0,
+            "end" => x - w,
+            _ => x,
+        };
+        let cap = size * 0.7;
+        let e = match shape {
+            "box" => {
+                let pad = [pad_x, size * 0.15, pad_x, size * 0.25];
+                let rect = [left - pad[0], y - cap - pad[1], left + w + pad[2], y + pad[3]];
+                Enclosure { shape: "box", stroke, pad, rx: 0.0, ry: 0.0, cy: 0.0, rect }
+            }
+            "circle" => {
+                // A circle for one or two characters, an ellipse for longer labels.
+                let ry = size * 0.62;
+                let rx = (w / 2.0 + pad_x + 0.05).max(ry);
+                let cy = size * 0.33;
+                let rect = [left + w / 2.0 - rx, y - cy - ry, left + w / 2.0 + rx, y - cy + ry];
+                Enclosure { shape: "circle", stroke, pad: [rx - w / 2.0, cy + ry - cap, rx - w / 2.0, ry - cy], rx, ry, cy, rect }
+            }
+            _ => return,
+        };
+        self.grow(e.rect[0] - stroke, e.rect[1] - stroke, e.rect[2] + stroke, e.rect[3] + stroke);
+        if let Some(t) = self.texts.last_mut() {
+            t.enclosure = Some(e);
+        }
+    }
+
+    /// [`Canvas::markup`] under the rules of `scope`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn markup_in(&mut self, scope: u32, x: f64, y: f64, text: &str, markup: bool, size: f64, anchor: &'static str, style: &'static str, role: &'static str, args: &str) {
+        let outer = std::mem::replace(&mut self.scope, scope);
+        self.markup(x, y, text, markup, size, anchor, style, role, args);
+        self.scope = outer;
     }
 
     fn grow_text(&mut self, x: f64, y: f64, w: f64, size: f64, anchor: &str) {
@@ -523,7 +619,7 @@ impl Canvas {
                     s.push_str("/>");
                 }
                 El::Rect { x, y, w, h, stroke } => match stroke {
-                    None => write!(s, r#"<rect x="{}" y="{}" width="{}" height="{}"/>"#, f(*x), f(*y), f(*w), f(*h)).unwrap(),
+                    None => write!(s, r##"<rect x="{}" y="{}" width="{}" height="{}"/>"##, f(*x), f(*y), f(*w), f(*h)).unwrap(),
                     Some(t) => write!(
                         s,
                         r##"<rect x="{}" y="{}" width="{}" height="{}" fill="none" stroke="#000" stroke-width="{}"/>"##,

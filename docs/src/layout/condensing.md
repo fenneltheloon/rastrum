@@ -3,10 +3,10 @@
 In a condensed score, players of the same instrument share a staff (*Flute 1.2*,
 *Horn 1.3*), and staves with nothing to play in a system are left out. This is
 the standard format for large ensemble scores and conductor's scores. Turn it on
-with `condense.enabled: true`, or `--condensed` on the command line.
+with `#set condense(enabled: true)`, or `--condensed` on the command line.
 
 ```rastrum,width=170mm
-#style[ condense.enabled: true ]
+#set condense(enabled: true)
 #key(f, major)
 #time(4/4)
 #part(flute1, name: "Flute 1")[ c'4-mf d e f | g2 g | a4 g f e | f1 | c4 d e f | g1 ]
@@ -42,12 +42,12 @@ by default strings, voices, keyboards and percussion, are never condensed
 automatically. Divisi strings and choirs are usually notated differently.
 
 ```text
-#style[
-  condense.enabled: true
-  condense.horn-pairing: "1.3,2.4"                          // high and low horns
-  condense.groups: [["Trumpet 1", "Trumpet 2", "Trumpet 3"]]  // explicit groups
-  condense.max-players: 3
-]
+#set condense(
+  enabled: true,
+  horn-pairing: "1.3,2.4",                           // high and low horns
+  groups: [["Trumpet 1", "Trumpet 2", "Trumpet 3"]], // explicit groups
+  max-players: 3,
+)
 ```
 
 Explicit `groups` name parts by instrument id, name or index. Parts in a group
@@ -58,7 +58,7 @@ must be next to each other in the score.
 With condensing on, a staff whose instruments rest for a whole system is hidden
 (`condense.hide-empty-staves`). The first system always shows every staff
 unless `staves.hide-empty-first-system` is on. Hiding can also be used without
-condensing: `staves.hide-empty: true`.
+condensing: `#set staves(hide-empty: true)`.
 
 ## All settings
 

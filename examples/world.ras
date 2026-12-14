@@ -1,8 +1,7 @@
 // Instruments from several traditions: sitar (treble 8vb clef), bansuri,
 // tabla on a two-line staff (bols map to the upper/lower line), and highland
 // bagpipes (written without a key signature, sounding about a semitone higher).
-#title[Meeting Point]
-#composer[Rastrum example]
+#set info(title: [Meeting Point], composer: [Rastrum example])
 #key(c, dorian)
 #time(4/4)
 #tempo(4=66)[Vilambit]

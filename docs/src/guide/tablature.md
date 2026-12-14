@@ -162,6 +162,6 @@ lists them all. Fret numbers use `text.tab-font` (Noto Sans by default).
 
 ```rastrum
 #time(3/4)
-#style[ tab.enclosures: ellipse; tab.ties: parentheses-with-ties; tab.dots: next-to-notes ]
+#set tab(enclosures: ellipse, ties: parentheses-with-ties, dots: next-to-notes)
 #part(guitar)[ #tab(show: tab) <g, d' g b>2.~ | <g d' g b>4 a8 b c4 | d2. |. ]
 ```

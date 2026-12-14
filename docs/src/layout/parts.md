@@ -27,27 +27,27 @@ movement the player sits out. Each part score is named after its [label](../guid
 ## Settings per output
 
 Two optional top-level blocks change one kind of output. They hold what the top
-level of a file holds, apart from music: header fields, `#style[ … ]`, and
+level of a file holds, apart from music: header fields, `#set …()`, and
 top-level commands such as `#transpose(concert)`.
 
 ```rastrum,no-render
-#title[Chorale]
-#style[ #include "house.style" ]
+#set info(title: [Chorale])
+#include "house.ras"
 #include "parts/winds.ras"
 #include "parts/strings.ras"
 
 #score[                         // the full score only
   #transpose(concert)
-  #style[ page.size: a3; bar-numbers.show: all ]
+  #set page(paper: "a3") #set bar-numbers(show: all)
 ]
 
 #parts[                         // every part score
-  #style[ page.size: a4; page.staff-space: 1.75mm ]
+  #set page(paper: "a4", staff-space: 1.75mm)
 ]
 
 #parts(@horn1)[            // one part score, on top of the block above
-  #subtitle[Horn in F 1]
-  #style[ page.size: letter ]
+  #set info(subtitle: [Horn in F 1])
+  #set page(paper: "letter")
 ]
 ```
 
@@ -65,7 +65,7 @@ reference must name a part:
 
 ```rastrum,fail
 #part(oboe)[ c1 ]
-#parts(@oboe, @hron)[ #style[ page.size: a5 ] ]
+#parts(@oboe, @hron)[ #set page(paper: "a5") ]
 ```
 
 ## Part scores of several players
@@ -87,8 +87,7 @@ parts template:
 
 ```rastrum,template=parts,page
 // flutes.ras
-#title[Shared stand]
-#instrument[Flutes 1–2]
+#set info(title: [Shared stand], instrument: [Flutes 1–2])
 #time(3/4)
 #include "parts/flute1.ras"
 #include "parts/flute2.ras"
@@ -102,7 +101,7 @@ The parts template engraves at written pitch, uncondensed, with multi-bar
 rests and the file's `#parts[ … ]` settings, the same as a single player's
 part score. Each player gets their own staff. To put them on one staff,
 [condensed](condensing.md) as in a full score, turn condensing on in the
-file's `#parts[ … ]` block: `#parts[ #style[ condense.enabled: on ] ]`.
+file's `#parts[ … ]` block: `#parts[ #set condense(enabled: on) ]`.
 The project keeps no list of shared part scores: the files are the list.
 In Typst, `template: "parts"` does the same.
 
@@ -156,7 +155,7 @@ those parts, without the part settings or cues.
 ## Multi-bar rests
 
 ```rastrum
-#style[ rests.multi-rests: on ]
+#set rests(multi-rests: on)
 #time(4/4)
 #part(trumpet)[ c4 d e f | R*12 | g1 ]
 ```

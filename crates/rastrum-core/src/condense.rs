@@ -411,7 +411,7 @@ mod tests {
     fn strings_are_not_condensed() {
         let s = condensed("#part(violin1)[ c1 ]\n#part(violin2)[ c1 ]");
         assert_eq!(s.staves.len(), 2);
-        let out = engrave("#style[ condense.enabled: true ]\n#part(violin1)[ c1 ]\n#part(violin2)[ c1 ]", &Options::default()).unwrap();
+        let out = engrave("#set condense(enabled: true)\n#part(violin1)[ c1 ]\n#part(violin2)[ c1 ]", &Options::default()).unwrap();
         assert_eq!(out.systems[0].staves.len(), 2);
     }
 }

@@ -1,8 +1,7 @@
 // Orchestral score. Input is always in concert pitch; transposing
 // instruments (clarinet, horn, trumpet) are written transposed automatically.
 // Add `transpose concert` to engrave a concert-pitch score instead.
-#title[Chorale for Orchestra]
-#composer[Rastrum example]
+#set info(title: [Chorale for Orchestra], composer: [Rastrum example])
 #key(c, major)
 #time(4/4)
 #tempo(4=60)[Maestoso]

@@ -139,7 +139,7 @@ With `bars`, 3/4 against 4/4 becomes three beats against four. Each bar of the
 cello fits into one bar of the flute:
 
 ```rastrum
-#style[ polymeter.align: bars ]
+#set polymeter(align: bars)
 #part(flute)[ #time(3/4) c4 d e | f e d | g2. ]
 #part(cello)[ #time(4/4) c4 g' c, g' | a, e' a, e' | g,1 ]
 ```
@@ -149,7 +149,7 @@ longer and drift against the 3/4 bars: two bars of 9/8 last as long as three of
 3/4, so their barlines meet only every 9/4:
 
 ```rastrum
-#style[ polymeter.align: none ]
+#set polymeter(align: none)
 #part(flute)[ #time(3/4) c4 d e | f e d | e2. | f4 e d | c2. | g2. ]
 #part(clarinet)[ #time(9/8) c8 d e f e d c d e | c4. g a | c8 d e f e d c d e | c4. g a ]
 ```
