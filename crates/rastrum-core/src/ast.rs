@@ -39,6 +39,9 @@ pub struct Document {
     /// [`ScopeNode`]). Only the work's top document holds them.
     pub scopes: Vec<ScopeNode>,
     pub parts: Vec<PartDef>,
+    /// Parts hidden by `#show @label: none`: they are read (a cue can show
+    /// them) but get no staff in this output.
+    pub hidden_parts: Vec<(String, Span)>,
     /// `#score[ … ]`, `#parts[ … ]` and `#parts(@horn)[ … ]` blocks, in order.
     pub outputs: Vec<OutputBlock>,
     /// `#movement(handle, title: "Name")[ … ]` blocks, in order. Empty for a work of
@@ -93,6 +96,8 @@ pub struct OutputBlock {
     pub globals: Vec<Item>,
     pub style: Vec<StyleEntry>,
     pub rules: Vec<Rule>,
+    /// Parts hidden in this output by `#show @label: none`.
+    pub hidden_parts: Vec<(String, Span)>,
     pub span: Span,
 }
 

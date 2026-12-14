@@ -9,6 +9,8 @@ pub(super) struct RuleParts {
     pub rule: Option<Rule>,
     pub style: Vec<StyleEntry>,
     pub header: Vec<(String, String)>,
+    /// `#show @label: none`: a part to read but not show.
+    pub hide: Option<(String, Span)>,
 }
 
 /// Escape plain text so that Typst markup prints it as it is.
@@ -77,6 +79,10 @@ impl<'l> Parser<'l> {
     /// written in music, where only rules for text are allowed.
     pub(super) fn rule_statement(&mut self, kw: &str, start: usize, in_music: bool) -> RuleParts {
         if kw == "show" {
+            self.skip_inline_ws();
+            if self.peek() == Some('@') {
+                return RuleParts { hide: self.hide_part(start), ..Default::default() };
+            }
             return RuleParts { rule: self.show_rule(start), ..Default::default() };
         }
         self.skip_inline_ws();
@@ -403,6 +409,35 @@ impl<'l> Parser<'l> {
         }
     }
 
+    /// `#show @oboe: none`: the part is read, so cues can show it, but it gets
+    /// no staff. A part can only be hidden: it is music, not text.
+    fn hide_part(&mut self, start: usize) -> Option<(String, Span)> {
+        self.bump(); // '@'
+        let at = self.pos;
+        let label = self.ident();
+        let label_span = self.g(at, self.pos);
+        if label.is_empty() {
+            self.typst_until(false);
+            self.error(start, "expected a part label after `@`").code(E0115).help("write `#show @oboe: none`");
+            return None;
+        }
+        self.skip_inline_ws();
+        if !self.eat(':') {
+            self.typst_until(false);
+            self.error(start, "expected `:` after the selector of a show rule").code(E0115).help(format!("write `#show @{label}: none`"));
+            return None;
+        }
+        self.skip_inline_ws();
+        let body_at = self.pos;
+        let body = self.typst_until(false);
+        if body != "none" {
+            let span = self.g(body_at, body_at + body.len());
+            self.error_at(span, format!("a part can only be hidden: `#show @{label}: none`")).code(E0115).label("not `none`").note("a show rule on a part keeps its music for cues and leaves out its staff; style a part's text with rules inside its part");
+            return None;
+        }
+        Some((label, label_span))
+    }
+
     /// A show-set body, `set text(…)`, which ends at its closing parenthesis
     /// so that music may follow on the line.
     fn set_body(&mut self) -> String {
@@ -471,6 +506,10 @@ impl<'l> Parser<'l> {
     /// A rule written in music: rules for text start a new scope here.
     pub(super) fn rule_in_music(&mut self, kw: &str, start: usize) {
         let parts = self.rule_statement(kw, start, true);
+        if let Some((label, _)) = &parts.hide {
+            let span = self.sp(start);
+            self.error_at(span, "a part is hidden from a whole output, not from music").code(E0115).help(format!("write `#show @{label}: none` at the top of the file, in a movement or in `#score[ … ]`/`#parts[ … ]`"));
+        }
         if let Some(rule) = parts.rule {
             self.scopes.push(ScopeNode { parent: self.scope, rule });
             self.scope = self.scopes.len() as u32;
@@ -490,6 +529,7 @@ impl<'l> Parser<'l> {
         if let Some(rule) = parts.rule {
             doc.rules.push(rule);
         }
+        doc.hidden_parts.extend(parts.hide);
     }
 
     /// The old `#title[…]` (or `#title("…")`): an error that shows the set rule.
