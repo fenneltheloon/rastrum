@@ -46,11 +46,21 @@ fn fonts() -> &'static FontStore {
     })
 }
 
+/// Typst's standard library, built once per process. Keeping one instance
+/// (and its hash) lets Typst's memoized results from one compilation be
+/// reused by the next, which is what makes watch mode and the live preview
+/// incremental.
+fn library() -> &'static LazyHash<Library> {
+    static LIBRARY: OnceLock<LazyHash<Library>> = OnceLock::new();
+    LIBRARY.get_or_init(|| LazyHash::new(Library::builder().build()))
+}
+
 pub struct RWorld {
-    library: LazyHash<Library>,
     root: PathBuf,
     main: FileId,
     memory: HashMap<FileId, Bytes>,
+    /// Project files read from disk, for watch mode.
+    read_from_disk: std::sync::Mutex<std::collections::BTreeSet<PathBuf>>,
 }
 
 fn project_id(path: &str) -> FileId {
@@ -72,7 +82,12 @@ impl RWorld {
         if virtual_main {
             memory.insert(main, Bytes::new(main_text.into_bytes()));
         }
-        RWorld { library: LazyHash::new(Library::builder().build()), root, main, memory }
+        RWorld { root, main, memory, read_from_disk: Default::default() }
+    }
+
+    /// The project files compilations of this world read from disk.
+    pub fn dependencies(&self) -> Vec<PathBuf> {
+        self.read_from_disk.lock().unwrap().iter().cloned().collect()
     }
 
     pub fn add_project_file(&mut self, path: &str, data: Vec<u8>) {
@@ -93,6 +108,7 @@ impl RWorld {
         match rooted.root() {
             VirtualRoot::Project => {
                 let path = rooted.vpath().realize(&self.root).map_err(FileError::Realize)?;
+                self.read_from_disk.lock().unwrap().insert(path.clone());
                 std::fs::read(&path).map(Bytes::new).map_err(|_| FileError::NotFound(path))
             }
             VirtualRoot::Package(spec) => Err(FileError::Other(Some(
@@ -206,7 +222,7 @@ impl rastrum_core::diagnostic::Files for RWorld {
 
 impl World for RWorld {
     fn library(&self) -> &LazyHash<Library> {
-        &self.library
+        library()
     }
     fn book(&self) -> &LazyHash<FontBook> {
         fonts().book()

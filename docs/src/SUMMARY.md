@@ -49,6 +49,7 @@
 # Using Rastrum
 
 - [Command line](integration/cli.md)
+- [Live preview](integration/live-preview.md)
 - [Typst package](integration/typst.md)
 - [Rust library](integration/rust.md)
 - [Documentation preprocessor](integration/mdbook.md)

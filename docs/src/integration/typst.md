@@ -142,6 +142,15 @@ Each text item has a role. `styles` maps a role to extra `text()` arguments:
 `tuplet`, `ottava`, `volta`, `label`, `tab` (tablature fret numbers, set in
 `text.tab-font`) and `tuning` (tuning and capo labels).
 
+## Live preview
+
+`typst watch` and the tinymist editor extension recompile a document as you
+edit it. Typst reuses every score whose source and options did not change, and
+the Rastrum plugin keeps its own caches between compilations: after an edit to
+one movement of a work, only that movement is engraved again. See
+[Live preview](live-preview.md#in-typst). `rastrum preview document.typ` also
+previews a Typst document, with the package built in.
+
 ## Errors
 
 If a score has errors, compilation stops with a Typst error that draws each

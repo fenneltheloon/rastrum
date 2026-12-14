@@ -25,7 +25,7 @@ pub enum ClefKind {
     Tab,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Hash)]
 pub struct ClefInfo {
     pub glyph: &'static str,
     /// Staff position (half-spaces above the middle line) of the glyph origin.
@@ -105,7 +105,7 @@ pub enum Family {
     Sketch,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum StaffGrouping {
     /// One staff.
     Single,
@@ -113,7 +113,7 @@ pub enum StaffGrouping {
     Brace,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct Instrument {
     pub id: &'static str,
     pub aliases: &'static [&'static str],
@@ -394,7 +394,7 @@ pub fn lookup(id: &str) -> Option<&'static Instrument> {
 }
 
 /// A drum/percussion instrument mapped onto a staff.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Hash)]
 pub struct DrumNote {
     pub names: &'static [&'static str],
     /// Staff position (half-spaces above the middle line) on a 5-line staff.
