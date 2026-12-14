@@ -28,21 +28,21 @@ grows with the spacing of the measure and the first note does not look crowded
 against it.
 
 ```rastrum
-part <voice> {
+#part(voice)[
   c8 d e f g4 a8 b
-  lyrics { Ev- ery- where the morn- ing light }
-}
-part <bass-guitar> { c8 c c c c c c c }
+  #lyrics[ Ev- ery- where the morn- ing light ]
+]
+#part(bass-guitar)[ c8 c c c c c c c ]
 ```
 
 ```rastrum
-style { spacing.factor: 1.4 }
-part <flute> { c4 d8 e f16 g a b c2 }
+#style[ spacing.factor: 1.4 ]
+#part(flute)[ c4 d8 e f16 g a b c2 ]
 ```
 
 ```rastrum
-style { spacing { factor: 0.8; ratio: 1.25 } }
-part <flute> { c4 d8 e f16 g a b c2 }
+#style[ spacing: (factor: 0.8, ratio: 1.25) ]
+#part(flute)[ c4 d8 e f16 g a b c2 ]
 ```
 
 ## Line breaking
@@ -54,7 +54,7 @@ system is not left nearly empty. Between layouts that are about as evenly full,
 one with an even number of bars per system wins, since phrases usually come in
 2, 4 or 8 bars; `spacing.odd-bars-penalty` sets how much that counts (`0`
 ignores bar counts). Evenly full systems always come first.
-`#break` forces a break.
+`break` forces a break.
 
 ## Justification
 

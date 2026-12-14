@@ -9,19 +9,20 @@ generated from the engraver's source, so it is always complete.
 
 ## Three ways to set them
 
-**In the score**, with a `style` block (also spelled `layout` or `settings`):
+**In the score**, with a `#style[ … ]` block:
 
 ```rastrum
-style {
+#style[
   beams.thickness: 0.6
-  bar-numbers { show: all; enclosure: box }
+  bar-numbers: (show: all, enclosure: box)
   text.font: "Libertinus Serif"
-}
-part <flute> { c8 d e f g a b c | c1 }
+]
+#part(flute)[ c8 d e f g a b c | c1 ]
 ```
 
-Keys are written `group.setting`. A group can also be opened as a block, with
-settings separated by newlines or `;`. Values are numbers, `true`/`false`,
+Keys are written `group.setting`. A group can also be written as a Typst
+dictionary, `group: (setting: value, …)`. Settings are separated by newlines,
+`,` or `;`. Values are numbers, `true`/`false`,
 quoted strings, bare words (`all`, `a4`), lengths (`12mm`) or lists
 (`[strings, voice]`).
 
@@ -43,14 +44,14 @@ dictionaries:
 Settings are applied in this order, each layer overriding the one before:
 
 1. the built-in defaults
-2. the score's `style` blocks, in order (including ones from included files)
+2. the score's `#style` blocks, in order (including ones from included files)
 3. the host's overrides: `--set` and the dedicated command-line flags, or Typst's `style:`
 
 A house style can therefore live in its own file and be included from every
 score, while one engraving can still be tweaked from the outside:
 
 ```text
-style { include "house.style" }
+#style[ #include "house.style" ]
 ```
 
 ## Mistakes
@@ -59,8 +60,8 @@ An unknown key or a value of the wrong type produces a warning that suggests
 the closest valid key. The rest of the style still applies:
 
 ```rastrum
-style { beams.thicknes: 0.6 }
-part <flute> { c8 d e f g a b c }
+#style[ beams.thicknes: 0.6 ]
+#part(flute)[ c8 d e f g a b c ]
 ```
 
 ## Units

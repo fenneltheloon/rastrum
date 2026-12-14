@@ -5,16 +5,16 @@ Scores can be embedded in any Typst document or typeset as standalone PDF, SVG o
 Notation is drawn with the SMuFL font [Bravura](https://github.com/steinbergmedia/bravura).
 
 ```rastrum
-title "Minuet in G"
-composer "Christian Petzold"
+#title[Minuet in G]
+#composer[Christian Petzold]
 #key(g, major)
 #time(3/4)
 #tempo(4=112, parens: true)[Allegretto]
 
-part <piano> {
-  staff { d4 #p g,8( a b c) | d4 g,* g* | e'4( c8 d e f#) | g4 g,* g* | }
-  staff { <g, b d>2 a4 | b2. | c2. | b2. | }
-}
+#part(piano)[
+  #staff[ d4-p g,8( a b c) | d4 g,* g* | e'4( c8 d e f#) | g4 g,* g* | ]
+  #staff[ <g, b d>2 a4 | b2. | c2. | b2. | ]
+]
 ```
 
 ## Quick start
@@ -66,7 +66,7 @@ In a Typst document (copy or symlink `typst/rastrum` to your local package direc
 | `[` `]` | manual beam |
 | `|` `||` `|.` `|:` `:|` `:|:` `|!` | barlines; `|` is also a bar check |
 | `"Cmaj7"` | chord symbol attached to the next note (`b`/`#` render as ♭/♯) |
-| `3{ c8 d e }`, `5:4{ … }` | tuplets (`#tuplet(3/2)[ … ]` also works) |
+| `#tuplet(3)[ c8 d e ]`, `#tuplet(5:4)[ … ]` | tuplets (`#tuplet(3:2)[ … ]` also works) |
 
 Durations carry forward, so `c4 d e f` is four quarter notes.
 Pitches are **relative**: each note goes to the octave closest to the previous note, and `'`/`,` shift from there.
@@ -80,23 +80,23 @@ Plain `(` `)` slurs nest. Give spans a name with `@` to overlap them freely:
 ```rastrum
 (@phrase c4 (d e) f | g a b c )@phrase     // a phrase mark over two inner slurs
 (@a e4 (@b f g )@a a )@b                   // two crossing slurs
-c4 #<@x d e #<@y f | g a #!@y b c #!@x          // overlapping hairpins, stacked in lanes
+c4-<@x d e-<@y f | g a-!@y b c-!@x             // overlapping hairpins, stacked in lanes
 ```
 
-A dynamic such as `#f` ends only the unnamed hairpin. Named hairpins end with `#!@name`,
+A dynamic such as `ff` ends only the unnamed hairpin. Named hairpins end with `-!@name`,
 or when another hairpin with the same name starts.
 
 ### Commands (after a note unless noted)
 
-Put whitespace between a note and a command, and between two commands: `c4 #p #<`, `f# #fermata`. Right after a note name, `#` is always a sharp.
+Put whitespace between a note and a command, and between two commands: `c4 fermata`, `f# fermata`. Dynamics and hairpins attach to the note with `-`: `c4-p`, `c4-f-<`, `e2-!`. As in Typst's math mode, a command given no arguments or content is written bare (`fermata`, `mark`); one with arguments or content takes `#` (`#mark[B]`, `#key(d, major)`). Right after a note name, `#` is always a sharp.
 
-* Dynamics: `#ppp … #fff #fp #sf #sfz #sffz #rfz #fz #n`
-* Hairpins: `#<`, `#>`, `#!` (or `#cresc`, `#dim`); joined with a dynamic: `#p<` / `#mf>` (start on it), `#!f` (end on it)
-* Articulations and ornaments: `#fermata #staccatissimo #trill #turn #mordent #prall #upbow #downbow #harmonic #open #stopped #snap #breath #caesura`
-* Text: `#text[dolce]` (above), `#textbelow[pizz.]`
-* Pedal: `#ped`, `#pedup`
-* Structure (placed where they occur): `#key(d, major)`, `#time(6/8)`, `#time(3+2+2/8)`, `#time(common)`, `#clef(bass)`, `#tempo(4.=120)[Allegro]`, `#partial(4)`, `#mark` (auto letters) or `#mark[B]`, `#volta(1)`, `#segno`, `#coda`, `#break`, `#ottava(1)` / `#ottava(0)`
-* Voices: `#stemup`, `#stemdown`, `#stemauto`
+* Dynamics, attached to the note with `-`: `c4-p`, `c4-f`, `-ppp … -fff -fp -sf -sfz -sffz -rfz -fz -n`
+* Hairpins, attached with `-`: `-<`, `->`, `-!` (or `#cresc`, `#dim`); joined with a dynamic: `-p<` / `-mf>` (start on it), `-!f` (end on it); several in a row: `c4-f-<`
+* Articulations and ornaments: `fermata staccatissimo trill turn mordent prall upbow downbow harmonic open stopped snap breath caesura`
+* Staff and system text: `c4^"dolce"` (above), `c4_"pizz."` (below), `c4-"cantabile"` (automatic); Typst markup and options with `#markup`, e.g. `c4_#markup(size: 9pt)[_sub._ #p]`; in `#global[ … ]` it is system text
+* Pedal: `ped`, `pedup`
+* Structure (placed where they occur): `#key(d, major)`, `#time(6/8)`, `#time(3+2+2/8)`, `#time(common)`, `#clef(bass)`, `#tempo(4.=120)[Allegro]`, `#partial(4)`, `mark` (auto letters) or `#mark[B]`, `#volta(1)`, `segno`, `coda`, `break`, `#ottava(1)` / `#ottava(0)`
+* Voices: `stemup`, `stemdown`, `stemauto`
 * Grace notes: `#grace[e16 f#]`, `#acciaccatura[e8]`
 
 Keys take any mode: `major minor dorian phrygian lydian mixolydian locrian`, or `none`.
@@ -104,48 +104,45 @@ Keys take any mode: `major minor dorian phrygian lydian mixolydian locrian`, or 
 ### Structure
 
 ```rastrum
-title "…"  subtitle "…"  composer "…"  arranger "…"  lyricist "…"  opus "…"  copyright "…"
+#title[…]  #subtitle[…]  #composer[…]  #arranger[…]  #lyricist[…]  #opus[…]  #copyright[…]
 #key(bb, major)
 #time(4/4)
 #tempo(4=72)[Andante]
 #transpose(concert)            // engrave in concert pitch (default: written)
 
-let motif = { c8 d e f }     // reusable music: insert with #motif
-include "parts/horn.ras"     // multi-file projects (also inside parts, lyrics, style)
-global { s1*8 #key(a, major) } // score-wide changes; `#time`/`#key` inside a part are local to it
-style { beams.thickness: 0.6; page.size: letter }   // any engraving setting
+#let motif = [ c8 d e f ]     // reusable music: insert with #motif
+#include "parts/horn.ras"     // multi-file projects (also inside parts, lyrics, style)
+#global[ s1*8 #key(a, major) ] // score-wide changes; `time`/`key` inside a part are local to it
+#style[ beams.thickness: 0.6; page.size: letter ]   // any engraving setting
 
-part <violin1> "Violin I" "Vln. I" { … }     // label: instrument id + optional number; full and short names
-part <horn> { R*4 | #cue(part: violin1)[R*2] | c1 }   // cue: the violin's notes, read live, small over the rests
-part <piano> {
-  staff { voice { … } voice { … } }        // two voices: stems up / down
-  staff { #clef(bass) … }
-}
-part <soprano> {
+#part(violin1, name: "Violin I", short: "Vln. I")[ … ]     // label: instrument id + optional number; full and short names
+#part(horn)[ R*4 | #cue(@violin1)[R*2] | c1 ]   // cue: the violin's notes, read live, small over the rests
+#part(piano)[
+  #staff[ #voices[ … ][ … ] ]              // two voices: stems up / down
+  #staff[ #clef(bass) … ]
+]
+#part(soprano)[
   c4 d e f |
-  lyrics { Glo- ri- a _ in ex- cel- sis }  // `-` hyphenates, `_` skips a note (melisma)
-  lyrics { second verse … }
-}
-part <drums> {
-  voice { hh8 hh <hh sn> hh hh hh <hh sn> hh }
-  voice { bd4 r8 bd bd4 r }
-}
+  #lyrics[ Glo- ri- a _ in ex- cel- sis ]  // `-` hyphenates, `_` skips a note (melisma)
+  #lyrics[ second verse … ]
+]
+#part(drums)[
+  #voices[ hh8 hh <hh sn> hh hh hh <hh sn> hh ][ bd4 r8 bd bd4 r ]
+]
 
-score { #transpose(concert) style { page.size: a3 } }   // full-score settings
-parts { style { page.size: a4 } }                        // part-score settings
-parts(part: horn) { subtitle "Horn in F" }               // one part score
-// #only(in: parts)[#break] keeps commands in the part scores only
+#score[ #transpose(concert) #style[ page.size: a3 ] ]   // full-score settings
+#parts[ #style[ page.size: a4 ] ]                        // part-score settings
+#parts(@horn)[ #subtitle[Horn in F] ]               // one part score
+// #only(in: parts)[break] keeps commands in the part scores only
 
-// A work in movements: an optional player list, then one block per movement.
-part <flute> "Flute"                                     // no body: a player of every movement
-movement <adagio> "Adagio" {                             // handle and full name, both optional
-  tacet <oboe>                                           // sits this movement out
-  include parts "parts/<label>/2.ras"                    // one file per player
-}
+// A work in movements: each movement holds the parts that play in it.
+#movement(adagio, title: "Adagio")[                             // handle and full name, both optional
+  #part(flute)[ #include "parts/flute/2.ras" ]                  // one file per player; anyone missing is tacet
+]
 ```
 
 Notes inside a slur get no syllable, and an extender line is drawn after them.
-Bar lines inside `lyrics` are ignored, so you can use them to keep your place.
+Bar lines inside `#lyrics` are ignored, so you can use them to keep your place.
 
 ### Instruments
 
@@ -175,13 +172,13 @@ cd docs && mdbook serve
 
 Highlights:
 
-* **Style system**: 125 settings in 18 groups (`page`, `text`, `beams`, `slurs`, `dynamics`, `condense`, …), set in `style { }` blocks, with `--set key=value`, or Typst's `style:` argument.
+* **Style system**: 125 settings in 18 groups (`page`, `text`, `beams`, `slurs`, `dynamics`, `condense`, …), set in `#style[ … ]` blocks, with `--set key=value`, or Typst's `style:` argument.
 * **Pages**: A4 by default; any named paper (`letter`, `a3`, `concert`, …), a custom `230mm x 305mm`, or `auto` to fit the page to the music.
 * **Text**: Noto Serif by default (`text.font`), embedded in the CLI.
 * **Polymeter**: time and key signatures belong to parts; meters with the same number of beats (3/4 and 9/8, 4/4 and 12/8) line up bar for bar, others where their barlines coincide (`polymeter.align`).
 * **Condensed scores**: `condense.enabled` pairs like instruments (a2, 1., 2., chords or voices) and hides empty staves.
-* **Multi-file projects**: `include` parts, lyrics and house styles; `include parts "parts/<label>/2.ras"` for one file per player; an optional `rastrum.toml` so every command works from any folder of the project, compiles one included file in context and rebuilds with `--watch`.
-* **Movements**: `movement <adagio> "Adagio" { … }` blocks with headings, tacet lines in part scores, `#attacca`, and bar numbers that restart or run on.
+* **Multi-file projects**: `#include` parts, lyrics and house styles; `#part(flute)[ #include "parts/flute/2.ras" ]` in a movement for one file per player; an optional `rastrum.toml` so every command works from any folder of the project, compiles one included file in context and rebuilds with `--watch`.
+* **Movements**: `#movement(adagio, title: "Adagio")[ … ]` blocks with headings, tacet lines in part scores, `#attacca`, and bar numbers that restart or run on.
 * **Accidentals**: common-practice, Second Viennese School or modernist duration rules, with cautionary accidentals (plain or in parentheses) for every common case, trill intervals and split-stem altered unisons. See `accidentals`, `cautionary` and related style groups.
 * **Beaming**: automatic by meter, `[ ]` manual beams, `#nobeam`, `#autobeam(off)`, `#beamgroups(3+3+2)`.
 

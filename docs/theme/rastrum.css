@@ -53,5 +53,6 @@ pre.rastrum-diagnostics {
   border-left: 3px solid #d33;
   padding: 8px 12px;
   margin-top: -0.6em;
-  white-space: pre-wrap;
+  white-space: pre;
+  overflow-x: auto;
 }

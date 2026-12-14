@@ -1,4 +1,4 @@
-# Text, tempo and rehearsal marks
+# Tempo and rehearsal marks
 
 ## Tempo
 
@@ -8,7 +8,7 @@ brackets and the metronome mark in parentheses:
 
 ```rastrum
 #tempo(4=132)[Allegro]
-part <flute> { c4 d e f | #tempo(4=96)[Meno mosso] g1 | #tempo(4.=60, parens: true) a1 }
+#part(flute)[ c4 d e f | #tempo(4=96)[Meno mosso] g1 | #tempo(4.=60, parens: true) a1 ]
 ```
 
 | Write | Printed |
@@ -28,8 +28,8 @@ The metronome mark is put in parentheses **only** with `parens: true`. Dotted be
 `#mark[X]` uses your own label:
 
 ```rastrum
-style { marks.rehearsal-enclosure: circle }
-part <flute> { #mark c1 | d1 | #mark e1 | #mark[Coda] f1 }
+#style[ marks.rehearsal-enclosure: circle ]
+#part(flute)[ mark c1 | d1 | mark e1 | #mark[Coda] f1 ]
 ```
 
 | Setting | Values |
@@ -42,23 +42,24 @@ part <flute> { #mark c1 | d1 | #mark e1 | #mark[Coda] f1 }
 ## Segno and coda
 
 ```rastrum
-part <flute> { #segno c1 | d1 | #coda e1 }
+#part(flute)[ segno c1 | d1 | coda e1 ]
 ```
 
 ## Expressive text
 
-`#text[…]` puts italic text above the preceding note and `#textbelow[…]`
-puts it below:
+`c4^"…"` puts text above a note and `c4_"…"` below it. The text is
+Typst markup; see [Staff and system text](text.md) for system text and the
+`#markup` command:
 
 ```rastrum
-part <violin> { c4 #text[dolce] d e f #textbelow[pizz.] | g1 }
+#part(violin)[ c4^"dolce" d e f_"pizz." | g1 ]
 ```
 
 ## Pedalling
 
 ```rastrum
-part <piano> {
-  staff { c,4 e g c | b g e c }
-  staff { c2 #ped g #pedup | g2 #ped c #pedup }
-}
+#part(piano)[
+  #staff[ c,4 e g c | b g e c ]
+  #staff[ c2 ped g pedup | g2 ped c pedup ]
+]
 ```

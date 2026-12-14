@@ -59,8 +59,21 @@ rastrum build --watch
 ## `rastrum check`
 
 Parses and builds the score without engraving. It prints every error and warning
-with its file, line and column and the offending source line. The exit status is
-non-zero if there are errors, which makes it useful in CI and editor integrations.
+as the Rust compiler does: a code, the file, line and column, the source line
+with the problem marked, and help with the fix (see
+[Diagnostics](../reference/diagnostics.md)). It also checks the Typst markup of
+staff and system text. The exit status is non-zero if there are errors, which
+makes it useful in CI and editor integrations; `--json` prints the diagnostics
+as JSON instead, with their suggested fixes.
+
+Diagnostics are in colour on a terminal; `--color never` (or the `NO_COLOR`
+environment variable) turns that off and `--color always` forces it.
+
+## `rastrum explain`
+
+`rastrum explain E0006` explains a diagnostic code, with an example of the
+problem and its fix, as `rustc --explain` does. Without a code it lists every
+code.
 
 ## `rastrum svg`
 
@@ -87,7 +100,7 @@ rastrum new quartet.ras --instruments violin,violin,viola,cello
 ```
 
 With `--movements`, it creates a project folder for a work in several
-movements, with `rastrum.toml`, a main file with the player list, and one file
+movements, with `rastrum.toml`, a main file, and one file
 per movement (`--layout by-movement`, the default) or per player and movement
 (`--layout by-player`):
 

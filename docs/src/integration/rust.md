@@ -5,8 +5,8 @@ The `rastrum-core` crate contains the whole engraver.
 ```rust
 use rastrum_core::{engrave, Options};
 
-let src = r#"key g major
-part <violin> { g4 a b c | d1 }"#;
+let src = r#"#key(g, major)
+#part(violin)[ g4 a b c | d1 ]"#;
 let out = engrave(src, &Options::default()).expect("no errors");
 for sys in &out.systems {
     println!("system {}×{} staff spaces", sys.width, sys.height);
@@ -19,8 +19,10 @@ let svg = out.to_combined_svg(4.0, 8.0); // standalone SVG of all systems
 | Function | Purpose |
 |---|---|
 | `engrave(src, &Options) -> Result<Output, Vec<Diagnostic>>` | engrave a self-contained source |
-| `engrave_project(src, loader, &Options)` | the same, resolving `include`s through `loader` |
+| `engrave_project(src, loader, &Options)` | the same, resolving `#include`s through `loader` |
 | `check(src)`, `check_project(src, loader)` | diagnostics without engraving |
+| `Diagnostic::render(&files, color)`, `diagnostic::render_all(…)` | draw diagnostics as rustc does; `files` is a `diagnostic::Files` (`SourceFiles`, `MapFiles`, or your own) |
+| `codes::explain(code)`, `codes::CODES` | the explanation of each diagnostic code |
 | `missing_includes(src, &files)` | included paths not yet in `files` (for hosts without file access) |
 | `resolve_style(&doc, &sources, &opts, &mut diags) -> Style` | the effective style for a parsed document |
 | `page_for(&style, &opts, staves) -> PageOut` | page geometry and line width |
@@ -42,7 +44,7 @@ relative to the main file's folder, already normalised (`parts/../x.ras` →
 | `line_width_mm: Option<f64>` | system width in millimetres; the staff size comes from the style |
 | `transpose: Option<String>` | `"written"` or `"concert"` |
 | `parts: Option<Vec<String>>` | a smaller full score of these parts (label, index, instrument id or name) |
-| `part: Option<String>` | the part score of the part with this label: `parts { … }` settings and cues apply |
+| `part: Option<String>` | the part score of the part with this label: `#parts[ … ]` settings and cues apply |
 | `embed_text: bool` | also write `<text>` elements into each system's SVG |
 | `style: serde_json::Value` | style overrides (dotted or nested) |
 
@@ -76,7 +78,9 @@ Output
 │                             system, page, odd-page), tacet, tacet_text,
 │                             tacet_list, attacca, heading_size,
 │                             heading_align, gap }
-└── diagnostics[]         { severity, message, file, start, end, line, column }
+└── diagnostics[]         { severity, code, message, file, start, end, line,
+                            column, label, labels[], notes[], help[],
+                            suggestions[] } (see Diagnostics)
 ```
 
 All coordinates are in staff spaces, with the origin at the top-left of the

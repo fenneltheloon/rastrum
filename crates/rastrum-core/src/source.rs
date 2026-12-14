@@ -1,7 +1,7 @@
 //! Source files of a project and the mapping from global byte offsets (used in
 //! every [`Span`](crate::ast::Span)) back to a file, line and column.
 //!
-//! A project is a main file plus any files it pulls in with `include "path"`.
+//! A project is a main file plus any files it pulls in with `#include "path"`.
 //! Each file gets a disjoint range of offsets, so spans stay plain integers
 //! while diagnostics can still name the file they come from.
 
@@ -52,7 +52,7 @@ impl Sources {
         let le = end.saturating_sub(f.base).clamp(ls, f.text.len());
         let before = &f.text[..floor_char(&f.text, ls)];
         let line = before.matches('\n').count() + 1;
-        let column = before.rfind('\n').map_or(before.len(), |i| before.len() - i - 1) + 1;
+        let column = before[before.rfind('\n').map_or(0, |i| i + 1)..].chars().count() + 1;
         (f.name.clone(), line, column, ls, le)
     }
 

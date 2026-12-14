@@ -6,37 +6,39 @@
     { "name": "comment.line.percentage.rastrum", "match": "%.*$" },
     { "name": "comment.block.rastrum", "begin": "/\\*", "end": "\\*/" },
     {
-      "match": "^\\s*(title|subtitle|composer|arranger|lyricist|poet|opus|copyright|dedication|piece|instrument|date|source|tagline)\\b",
-      "captures": { "1": { "name": "keyword.other.header.rastrum" } }
+      "begin": "(#(?:title|subtitle|composer|arranger|lyricist|poet|opus|copyright|dedication|piece|instrument|date|source|tagline))(?=\\[)",
+      "beginCaptures": { "1": { "name": "keyword.other.header.rastrum" } },
+      "end": "(?<=\\])",
+      "patterns": [{ "name": "string.unquoted.content.rastrum", "begin": "\\[", "end": "\\]", "patterns": [{ "name": "constant.character.escape.rastrum", "match": "\\\\." }] }]
     },
     {
-      "match": "\\b(part)\\s+(<)([a-z][a-z0-9-]*)(>)",
-      "captures": { "1": { "name": "keyword.control.rastrum" }, "2": { "name": "punctuation.definition.label.rastrum" }, "3": { "name": "entity.name.type.instrument.rastrum" }, "4": { "name": "punctuation.definition.label.rastrum" } }
-    },
-    { "name": "keyword.control.output.rastrum", "match": "^\\s*(score|parts)\\b(?=\\s*[({])" },
-    {
-      "match": "\\b(movement)\\b(?:\\s*(<)([a-z][a-z0-9-]*)(>))?",
-      "captures": { "1": { "name": "keyword.control.rastrum" }, "2": { "name": "punctuation.definition.label.rastrum" }, "3": { "name": "entity.name.section.movement.rastrum" }, "4": { "name": "punctuation.definition.label.rastrum" } }
-    },
-    {
-      "match": "^\\s*(tacet)\\b",
-      "captures": { "1": { "name": "keyword.control.rastrum" } }
-    },
-    {
-      "match": "\\b(include)\\s+(parts)\\b",
-      "captures": { "1": { "name": "keyword.control.rastrum" }, "2": { "name": "keyword.control.rastrum" } }
-    },
-    {
-      "match": "\\b(let)\\s+([A-Za-z][A-Za-z0-9_-]*)",
+      "match": "(#let)\\s+([A-Za-z][A-Za-z0-9_-]*)",
       "captures": { "1": { "name": "keyword.control.rastrum" }, "2": { "name": "variable.other.rastrum" } }
     },
-    { "name": "keyword.control.block.rastrum", "match": "\\b(staff|voice|lyrics)(?=\\s*\\{)" },
+    {
+      "begin": "(#(?:part|movement|tacet|parts))(?=\\()",
+      "beginCaptures": { "1": { "name": "keyword.control.rastrum" } },
+      "end": "(?<=\\))",
+      "patterns": [{ "include": "#arguments" }]
+    },
+    { "name": "keyword.control.rastrum", "match": "#(?:part|movement|staff|voices|dynamics|lyrics|global|style|score|parts|include|tacet)\\b" },
+    {
+      "begin": "([\\^_-])(\")",
+      "beginCaptures": { "1": { "name": "keyword.operator.placement.rastrum" }, "2": { "name": "punctuation.definition.string.begin.rastrum" } },
+      "end": "\"",
+      "endCaptures": { "0": { "name": "punctuation.definition.string.end.rastrum" } },
+      "contentName": "string.quoted.double.markup.rastrum",
+      "patterns": [{ "name": "constant.character.escape.rastrum", "match": "\\\\." }]
+    },
+    { "name": "keyword.operator.placement.rastrum", "match": "[\\^_-](?=#(?:markup|text)\\b)" },
     { "name": "string.quoted.double.rastrum", "begin": "\"", "end": "\"", "patterns": [{ "name": "constant.character.escape.rastrum", "match": "\\\\." }] },
+    { "name": "support.function.dynamic.rastrum", "match": "-(?:!(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|fp|fz|rfz?|sfzp|n|pf)|(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|fp|fz|rfz?|sfzp|n|pf)[<>]?)(@[A-Za-z0-9_-]+)?" },
+    { "name": "support.function.hairpin.rastrum", "match": "-[<>!](@[A-Za-z0-9_-]+)?" },
     { "name": "support.function.dynamic.rastrum", "match": "#(?:!(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|fp|fz|rfz?|sfzp|n|pf)\\b|(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|fp|fz|rfz?|sfzp|n|pf)[<>])(@[A-Za-z0-9_-]+)?" },
     { "name": "support.function.hairpin.rastrum", "match": "#[<>!](@[A-Za-z0-9_-]+)?" },
     { "name": "support.function.dynamic.rastrum", "match": "#(p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|fp|fz|rfz?|sfzp|n|pf)\\b(?![(\\[])" },
     {
-      "begin": "(#)(text|markup|above|textbelow|below|expr|mark|rehearsal|tempo|volta|ending)(?=[(\\[])",
+      "begin": "(#)(markup|text|mark|rehearsal|tempo|volta|ending)(?=[(\\[])",
       "beginCaptures": { "1": { "name": "support.function.command.rastrum" }, "2": { "name": "support.function.command.rastrum" } },
       "end": "(?<=\\])|(?=\\s)",
       "patterns": [
@@ -51,12 +53,13 @@
       "patterns": [{ "include": "#arguments" }]
     },
     { "name": "support.function.command.rastrum", "match": "#[A-Za-z0-9][A-Za-z0-9-]*" },
+    { "name": "support.function.command.rastrum", "match": "(?<=^|[\\s(\\[])(?:slashed-grace|staccatissimo|appoggiatura|acciaccatura|beamgroups|sustainOff|textbelow|tablature|rehearsal|anacrusis|linebreak|flageolet|transpose|sustainOn|voiceTwo|staccato|voiceOne|position|harmonic|autobeam|oneVoice|snappizz|stemdown|stemauto|marcato|beaming|caesura|breathe|stopped|fermata|downbow|partial|mordent|attacca|markup|stemup|breath|accent|tuplet|tuning|ottava|nobeam|ending|pickup|tenuto|above|unped|pedal|prall|upbow|times|trill|grace|volta|below|break|pedup|tempo|segno|time|stem|open|snap|coda|loco|clef|turn|only|mark|text|expr|capo|cue|key|ped|tab|tr)(?=$|[\\s()\\[\\]|])" },
     { "name": "entity.name.tag.span.rastrum", "match": "[()](@[A-Za-z0-9_-]+)?" },
     { "name": "keyword.operator.barline.rastrum", "match": ":?\\|[:.|!]?|:\\|" },
     { "name": "constant.numeric.tuplet.rastrum", "match": "\\b\\d+(?::\\d+|/\\d+)?(?=\\{)" },
     { "name": "markup.italic.rest.rastrum", "match": "\\b[rRs](?:\\d+\\.*)?(?:\\*\\d+)?\\b" },
     {
-      "match": "\\b([a-g])((?:#(?![A-Za-z<])|x|b|n)*)([!?]*)([',]*)((?:\\d+)?\\.*)([*_^>]*)",
+      "match": "\\b([a-g])((?:#(?![A-Za-z<])|x|b|n)*)([!?]*)([',]*)((?:\\d+)?\\.*)((?:[*>]|[_^](?![\"#]))*)",
       "captures": {
         "1": { "name": "variable.parameter.pitch.rastrum" },
         "2": { "name": "constant.character.accidental.rastrum" },
@@ -73,6 +76,8 @@
       "end": "\\)",
       "patterns": [
         { "name": "string.quoted.double.rastrum", "begin": "\"", "end": "\"", "patterns": [{ "name": "constant.character.escape.rastrum", "match": "\\\\." }] },
+        { "match": "(@)([a-z][a-z0-9-]*)", "captures": { "1": { "name": "punctuation.definition.reference.rastrum" }, "2": { "name": "entity.name.type.label.rastrum" } } },
+        { "match": "(?<=#(?:part|movement)\\()([a-z][a-z0-9-]*)(?=\\s*[,)])", "name": "entity.name.type.label.rastrum" },
         { "match": "([A-Za-z][A-Za-z0-9_-]*)\\s*(:)", "captures": { "1": { "name": "variable.parameter.option.rastrum" }, "2": { "name": "punctuation.separator.rastrum" } } },
         { "name": "constant.language.rastrum", "match": "\\b(true|false|on|off|none|auto|default)\\b" },
         { "name": "constant.numeric.rastrum", "match": "-?\\d+(?:[/+=.:-]\\d*)*" }

@@ -5,17 +5,17 @@ The `page` style group sets paper, orientation, margins and the staff size.
 ## Paper
 
 ```text
-style { page.size: a4 }            // the default
-style { page.size: us-letter }     // a named size
-style { page.size: "9in x 12in" }  // custom: width x height
-style { page.size: auto }          // fit the page to the music
+#style[ page.size: a4 ]            // the default
+#style[ page.size: us-letter ]     // a named size
+#style[ page.size: "9in x 12in" ]  // custom: width x height
+#style[ page.size: auto ]          // fit the page to the music
 ```
 
 ```rastrum
-title "Étude"
-style { page.size: a5 }
+#title[Étude]
+#style[ page.size: a5 ]
 #time(4/4)
-part <flute> { c4 d e f | g1 | a4 g f e | d1 |. }
+#part(flute)[ c4 d e f | g1 | a4 g f e | d1 |. ]
 ```
 
 `page.size` accepts the ISO A and B series, the US sizes and presentation
@@ -31,10 +31,10 @@ On the command line: `--paper letter`, `--paper "230mm x 305mm"`,
 `--paper auto`, `--landscape`.
 
 ```rastrum
-title "Landscape"
-style { page.size: a5; page.orientation: landscape }
+#title[Landscape]
+#style[ page.size: a5; page.orientation: landscape ]
 #time(3/4)
-part <oboe> { c'4 d e | f2. | e4 d c | b,2. |. }
+#part(oboe)[ c'4 d e | f2. | e4 d c | b,2. |. ]
 ```
 
 ## Auto size for snippets
@@ -52,9 +52,9 @@ Most examples in this book are engraved this way: the box around one is the
 edge of its page. Examples about the page itself are shown on their paper.
 
 ```rastrum,snippet
-title "Motif"
-style { page.size: auto }
-part <violin> { g8 a b c d4 g |. }
+#title[Motif]
+#style[ page.size: auto ]
+#part(violin)[ g8 a b c d4 g |. ]
 ```
 
 ## Margins
@@ -64,9 +64,9 @@ take lengths (`15mm`, `0.75in`). The defaults are 15 mm, with 18 mm at the
 bottom.
 
 ```rastrum
-style { page.size: a6; page.margin-left: 30mm; page.margin-top: 40mm }
+#style[ page.size: a6; page.margin-left: 30mm; page.margin-top: 40mm ]
 #time(4/4)
-part <clarinet> { c4 d e f | g1 |. }
+#part(clarinet)[ c4 d e f | g1 |. ]
 ```
 
 ## Staff size
@@ -96,11 +96,11 @@ page 2, at the foot of the page, and the `copyright` line goes at the foot of
 the first:
 
 ```rastrum
-title "Perpetuum"
-copyright "© 2026 A. Composer"
-style { page.size: a6; bar-numbers.show: all }
+#title[Perpetuum]
+#copyright[© 2026 A. Composer]
+#style[ page.size: a6; bar-numbers.show: all ]
 #time(4/4)
-part <violin> {
+#part(violin)[
   c8 d e f g a b c | c b a g f e d c | 
   c8 d e f g a b c | c b a g f e d c | 
   c8 d e f g a b c | c b a g f e d c | 
@@ -112,5 +112,5 @@ part <violin> {
   c8 d e f g a b c | c b a g f e d c | 
   c8 d e f g a b c | c b a g f e d c | 
   c1 |.
-}
+]
 ```

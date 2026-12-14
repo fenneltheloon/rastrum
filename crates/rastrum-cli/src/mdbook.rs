@@ -6,7 +6,7 @@
 //!   commas: `hide-source`, `no-render`, `fail` (the example is meant to
 //!   produce errors; they are shown instead of music), `width=120mm` (line
 //!   width, default 150mm), `file=path.ras` (the block defines a file that
-//!   later blocks on the page can `include`; it is shown, not engraved),
+//!   later blocks on the page can `#include`; it is shown, not engraved),
 //!   `part=horn` (engrave the part score of the part labelled `horn`, with
 //!   its cues, instead of the full score), `page` (show whole pages on the
 //!   score's paper, as `rastrum compile` writes them) or `snippet` (show the
@@ -17,8 +17,9 @@
 //!   so its fonts, title block and layout are the real output.
 //! - `{{#rastrum style-reference}}` (optionally followed by a group key),
 //!   `{{#rastrum commands}}` (optionally a category), `{{#rastrum instruments}}`,
-//!   `{{#rastrum papers}}`, `{{#rastrum cli-help}}` and `{{#rastrum version}}`
-//!   expand to tables generated from the engraver's own registries.
+//!   `{{#rastrum papers}}`, `{{#rastrum cli-help}}`, `{{#rastrum error-codes}}`
+//!   and `{{#rastrum version}}` expand to tables generated from the
+//!   engraver's own registries.
 //!
 //! Configure in `book.toml`:
 //!
@@ -149,6 +150,7 @@ fn expand_placeholders(line: &str) -> Result<String, String> {
             "papers" => papers_reference(),
             "tunings" => tunings_reference(),
             "cli-help" => format!("```text\n{}```", crate::HELP),
+            "error-codes" => process(&error_codes_reference())?,
             "version" => env!("CARGO_PKG_VERSION").to_string(),
             other => return Err(format!("unknown placeholder `{{{{#rastrum {other}}}}}`")),
         });
@@ -156,6 +158,20 @@ fn expand_placeholders(line: &str) -> Result<String, String> {
     }
     out.push_str(rest);
     Ok(out)
+}
+
+/// Every diagnostic code with its explanation, one section each; the
+/// examples are engraved like any other.
+fn error_codes_reference() -> String {
+    let mut out = String::from("| Code | Meaning |\n|---|---|\n");
+    for c in rastrum_core::codes::CODES {
+        out.push_str(&format!("| [{0}](#{1}) | {2} |\n", c.code, c.code.to_ascii_lowercase(), esc_cell(c.title)));
+    }
+    for c in rastrum_core::codes::CODES {
+        // Headings one level below the page's.
+        out.push_str(&format!("\n<a id=\"{}\"></a>\n\n### {}: {}\n\n{}", c.code.to_ascii_lowercase(), c.code, c.title, c.explanation));
+    }
+    out
 }
 
 fn esc_cell(s: &str) -> String {
@@ -213,20 +229,21 @@ fn example(info: &str, body: &str, files: &mut HashMap<String, String>) -> Resul
     let opts = rastrum_core::Options { style, part, ..Default::default() };
     let loader = |p: &str| files.get(p).cloned().ok_or_else(|| format!("`{p}` is not defined on this page (add a block with `file={p}`)"));
     let result = rastrum_core::engrave_project(body, &loader, &opts);
+    // Diagnostics drawn as the command line draws them, without colour.
+    let shown = rastrum_core::diagnostic::MapFiles { main_name: "score.ras", main: body, files };
+    let draw = |d: &[rastrum_core::Diagnostic]| -> String { d.iter().map(|d| d.render(&shown, false)).collect::<Vec<_>>().join("\n").trim_end().to_string() };
     match (result, expect_fail) {
         (Ok(o), false) => {
-            let doc = crate::typeset(&o, std::env::temp_dir()).map_err(|e| format!("example failed to typeset:\n{body}\n{e}"))?;
+            let doc = crate::typeset(&o, std::env::temp_dir()).map_err(|e| format!("example failed to typeset:\n{body}\n{}", e.trim_start_matches(crate::RENDERED)))?;
             out.push('\n');
             out.push_str(&pages_html(&o, &doc, page));
             out.push('\n');
-            let warnings: Vec<String> = o.diagnostics.iter().map(|d| d.to_string()).collect();
-            if !warnings.is_empty() {
-                out.push_str(&format!("\n<pre class=\"rastrum-diagnostics\">{}</pre>\n", html_escape(&warnings.join("\n"))));
+            if !o.diagnostics.is_empty() {
+                out.push_str(&format!("\n<pre class=\"rastrum-diagnostics\">{}</pre>\n", html_escape(&draw(&o.diagnostics))));
             }
         }
         (Err(d), true) => {
-            let msgs: Vec<String> = d.iter().map(|d| d.to_string()).collect();
-            out.push_str(&format!("\n<pre class=\"rastrum-diagnostics\">{}</pre>\n", html_escape(&msgs.join("\n"))));
+            out.push_str(&format!("\n<pre class=\"rastrum-diagnostics\">{}</pre>\n", html_escape(&draw(&d))));
         }
         (Ok(_), true) => return Err(format!("example marked `fail` engraved without errors:\n{body}")),
         (Err(d), false) => {
@@ -318,7 +335,7 @@ pub fn commands_reference(category: Option<&str>) -> String {
             s.push_str(&format!(
                 "| {} | {} | {} | {} |\n",
                 command_cell(c),
-                c.scope.describe(),
+                c.place(),
                 description_cell(c),
                 if c.example.is_empty() { String::new() } else { format!("`{}`", esc_cell(c.example)) }
             ));
@@ -407,10 +424,10 @@ mod tests {
 
     #[test]
     fn renders_blocks_and_placeholders() {
-        let md = "# T\n\n```rastrum\npart <flute> { c4 d e f }\n```\n\n{{#rastrum style-reference beams}}\n\n```toml\n```rastrum\n```\n";
+        let md = "# T\n\n```rastrum\n#part(flute)[ c4 d e f ]\n```\n\n{{#rastrum style-reference beams}}\n\n```toml\n```rastrum\n```\n";
         let out = process(md).unwrap();
         assert!(out.contains("<div class=\"rastrum-output\"><svg"));
-        let page = process("```rastrum,page\ntitle \"T\"\npart <flute> { c4 }\n```\n").unwrap();
+        let page = process("```rastrum,page\n#title[T]\n#part(flute)[ c4 ]\n```\n").unwrap();
         assert!(page.contains("rastrum-page") && page.contains("<code>a4</code> · 210 × 297 mm · 1 page"), "{page}");
         assert!(out.contains("`beams.thickness`"));
         assert!(out.contains("```toml\n```rastrum\n```"));
@@ -424,7 +441,7 @@ mod tests {
 
     #[test]
     fn virtual_files_can_be_included() {
-        let md = "```rastrum,file=horn.ras\nc4 d e f\n```\n\n```rastrum\npart <horn> { include \"horn.ras\" }\n```\n";
+        let md = "```rastrum,file=horn.ras\nc4 d e f\n```\n\n```rastrum\n#part(horn)[ #include \"horn.ras\" ]\n```\n";
         let out = process(md).unwrap();
         assert!(out.contains("rastrum-file"));
         assert!(out.contains("<svg"));
@@ -432,8 +449,8 @@ mod tests {
 
     #[test]
     fn failing_examples_must_fail() {
-        assert!(process("```rastrum,fail\npart <flute> { c4 #bogus }\n```\n").unwrap().contains("rastrum-diagnostics"));
-        assert!(process("```rastrum\npart <flute> { c4 #bogus }\n```\n").is_err());
+        assert!(process("```rastrum,fail\n#part(flute)[ c4 #bogus ]\n```\n").unwrap().contains("rastrum-diagnostics"));
+        assert!(process("```rastrum\n#part(flute)[ c4 #bogus ]\n```\n").is_err());
     }
 
     #[test]

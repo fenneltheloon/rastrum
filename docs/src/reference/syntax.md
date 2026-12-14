@@ -2,32 +2,43 @@
 
 ## File structure
 
+Everything that structures a file is a command, written as in Typst:
+`#name(arguments)[content]`. Arguments are positional or `name: value`;
+the content in square brackets is text (header fields) or music and other
+commands (blocks).
+
 ```text
 // comment
-title "…"   subtitle "…"   composer "…"   …     header fields
+#title[…]   #subtitle[…]   #composer[…]   …    header fields
 #key(d, major)                                  score-wide key
 #time(3/4)                                      score-wide meter
 #tempo(4=120, parens: true)[Allegro]            tempo mark
 #transpose(concert)                             concert-pitch score
-style { group.setting: value  group { setting: value; … } }
-let name = { music }                            variable
-include "path"                                  another file
-global { s1*4 #key(a, major) #mark }            score-wide changes over time
-part <label> ["Full name"] ["Short"] {         label: instrument id + optional number
+#style[ group.setting: value, group: (setting: value, …) ]
+#let name = [ music ]                           variable
+#include "path"                                  another file
+#global[ s1*4 #key(a, major) #mark ]            score-wide changes over time
+#part(label, name: "Full name", short: "Short")[   label: instrument id + optional number
   music                                         single staff, single voice
-  lyrics { syl- la- bles }
-  staff { voice { … } voice { … } }             several staves / voices
-}
-part <label> ["Full name"] ["Short"]            player list entry (works with movements)
-movement [<handle>] ["Full name"] {             one movement: what the top level holds
-  tacet <label> <label>                         players who sit it out
-  include parts "parts/<label>/2.ras"           one file per player of the list
-}
-score { header, style { … }, #commands }        full-score settings
-parts { … }                                     settings for every part score
-parts(part: horn1) { … }                        settings for one part score
-parts(only: (oboe, horn1)) { … }                only these parts get part scores
+  #lyrics[ syl- la- bles ]
+  #dynamics(place: above)[ s2 s2-< | s1-f ]     marks where no note starts
+  #staff[ #voices[ … ][ … ] ]                   several staves / voices
+]
+#movement(handle, title: "Full name")[          one movement: what the top level holds
+  #part(cello)[ #include "parts/cello/2.ras" ]  its players; anyone else is tacet
+]
+#score[ header fields, #style[ … ], #commands ] full-score settings
+#parts[ … ]                                     settings for every part score
+#parts(@horn1)[ … ]                             settings for one part score
+#parts(@oboe, @horn1)[ … ]                      only these parts get part scores
 ```
+
+## Structural commands
+
+These come from the same command table as every other command, so this list
+always matches the parser; the [command reference](commands.md) has them too.
+
+{{#rastrum commands Blocks and header}}
 
 ## Music
 
@@ -44,19 +55,22 @@ parts(only: (oboe, horn1)) { … }                only these parts get part scor
 | `<c e g>4` | chord |
 | `2s4` `2s4 8` `xs5` | tab note: fret 2 on string 4; as an eighth note; a dead note (fretted instruments, see [Tablature](../guide/tablature.md)) |
 | `c4s3` `cs3` | play the note on string 3 |
-| `tab { … }` | a group of tab notes |
+| `#tab[ … ]` | a group of tab notes |
 | `~` | tie |
 | `(` `)` / `(@n` `)@n` | slur / named slur |
 | `[` `]` | manual beam |
-| `3{ … }` `5:4{ … }` | tuplet |
+| `#tuplet(3)[ … ]` `#tuplet(5:4)[ … ]` | tuplet |
 | `*` `_` `>` `^` | staccato, tenuto, accent, marcato |
-| `#name`, `#name(args)`, `#name[content]`, `#name(args)[content]` | commands, separated from notes and other commands by whitespace (`c4 #p #<`), see [Commands](commands.md) |
-| `#<` `#>` `#!` / `#<@n` `#!@n` | hairpins / named hairpins |
-| `#p<` `#mf>` / `#!f` | a dynamic that starts a hairpin / a hairpin that ends on a dynamic |
+| `name`, `#name(args)`, `#name[content]`, `#name(args)[content]` | commands: bare when given no arguments or content, as symbols in Typst math; separated from notes and other commands by whitespace (`c4 fermata mark`), see [Commands](commands.md) |
+| `c4-p` `c4-f` `c4-sfz` | dynamic, attached to its note with `-` |
+| `c4-<` `c4->` `c4-!` / `c4-<@n` `c4-!@n` | hairpins / named hairpins |
+| `c4-p<` `c4-mf>` / `c4-!f` / `c4-f-<` | a dynamic that starts a hairpin / a hairpin that ends on a dynamic / several marks |
 | `"Cmaj7"` | chord symbol |
+| `c4^"dolce"` `c4_"pizz."` `c4-"text"` | staff text above, below, placed automatically, attached to the note (system text in `#global[ … ]`); Typst markup, see [Staff and system text](../guide/text.md) |
+| `#markup(options)[text]` | text with options: `placement`, `system`, `align`, `size` and Typst `text()` arguments |
 | `#name` | insert a variable |
-| `#cue(part: oboe)[R*2]` | cue another part over this part's rests, see [Cues](../guide/cues.md) |
-| `#only(in: parts)[#break]` | commands for part scores (or `in: score`) only |
+| `#cue(@oboe)[R*2]` | cue another part over this part's rests, see [Cues](../guide/cues.md) |
+| `#only(in: parts)[break]` | commands for part scores (or `in: score`) only |
 | `#tab(show: tab)` `#tuning(preset: drop-d)` `#capo(fret: 2)` `#position(fret: 5)` | staves, tuning, capo and hand position of a fretted part |
-| `#attacca`, `#attacca[attacca subito]` | go straight on to the next [movement](../guide/movements.md#attacca) |
+| `attacca`, `#attacca[attacca subito]` | go straight on to the next [movement](../guide/movements.md#attacca) |
 | `\|` `\|\|` `\|.` `\|:` `:\|` `:\|:` `\|!` | barlines |

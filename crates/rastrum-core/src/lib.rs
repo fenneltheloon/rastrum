@@ -4,13 +4,15 @@
 //! (spacing, line breaking, drawing) → [`Output`] (one SVG per system plus text
 //! overlays that the host, usually Typst, places using its own fonts).
 //!
-//! Projects can span several files (`include "path"`); pass a loader to
+//! Projects can span several files (`#include "path"`); pass a loader to
 //! [`engrave_project`]. All engraving settings live in [`style::Style`], which
-//! the score's `style { … }` blocks and [`Options::style`] override.
+//! the score's `#style[ … ]` blocks and [`Options::style`] override.
 
 mod accidentals;
 pub mod ast;
+pub mod codes;
 pub mod commands;
+pub mod diagnostic;
 pub mod fretted;
 pub mod glyphs;
 pub mod instruments;
@@ -26,61 +28,12 @@ mod condense;
 mod cues;
 pub mod work;
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 pub use render::{MovementOut, Output, PageOut, SystemOut, TextItem};
+pub use diagnostic::{Diagnostic, Severity};
 pub use source::{Loader, Sources};
 pub use style::Style;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Severity {
-    Error,
-    Warning,
-}
-
-#[derive(Clone, Debug, Serialize)]
-pub struct Diagnostic {
-    pub severity: Severity,
-    pub message: String,
-    /// File the problem is in, relative to the main file ("" = the main file).
-    pub file: String,
-    /// Byte range within that file.
-    pub start: usize,
-    pub end: usize,
-    pub line: usize,
-    pub column: usize,
-}
-
-impl Diagnostic {
-    fn at(sources: &Sources, span: ast::Span, severity: Severity, msg: impl Into<String>) -> Diagnostic {
-        let (file, line, column, start, end) = sources.locate(span.start, span.end);
-        Diagnostic { severity, message: msg.into(), file, start, end, line, column }
-    }
-    pub fn error(sources: &Sources, span: ast::Span, msg: impl Into<String>) -> Diagnostic {
-        Self::at(sources, span, Severity::Error, msg)
-    }
-    pub fn warning(sources: &Sources, span: ast::Span, msg: impl Into<String>) -> Diagnostic {
-        Self::at(sources, span, Severity::Warning, msg)
-    }
-    pub fn is_error(&self) -> bool {
-        self.severity == Severity::Error
-    }
-}
-
-impl std::fmt::Display for Diagnostic {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        let kind = match self.severity {
-            Severity::Error => "error",
-            Severity::Warning => "warning",
-        };
-        if self.file.is_empty() {
-            write!(f, "{}:{}: {kind}: {}", self.line, self.column, self.message)
-        } else {
-            write!(f, "{}:{}:{}: {kind}: {}", self.file, self.line, self.column, self.message)
-        }
-    }
-}
 
 /// Engraving options from the host. Everything about how the music looks is
 /// in `style`; these are the things only the host knows.
@@ -100,19 +53,16 @@ pub struct Options {
     /// smaller full score.
     pub parts: Option<Vec<String>>,
     /// Engrave the part score of the part with this label: the score's
-    /// `parts { … }` settings apply, and its cues are drawn.
+    /// `#parts[ … ]` settings apply, and its cues are drawn.
     pub part: Option<String>,
     /// Embed text as `<text>` elements in the SVG (for standalone SVG use).
     pub embed_text: bool,
-    /// Style overrides, applied over the score's own `style { … }` blocks.
+    /// Style overrides, applied over the score's own `#style[ … ]` blocks.
     /// Nested (`{"beams": {"thickness": 0.6}}`) or dotted (`{"beams.thickness": 0.6}`).
     pub style: serde_json::Value,
     /// In a work with movements, engrave only these, by handle (`adagio`) or
     /// number from 1 (`"2"`).
     pub movements: Option<Vec<String>>,
-    /// A work with movements must have a player list (`require-player-list`
-    /// in `rastrum.toml`).
-    pub require_player_list: bool,
     /// Set by the engraver for each movement: the number of its first bar,
     /// less one, when bar numbers run on through the work.
     #[serde(skip)]
@@ -137,7 +87,6 @@ impl Default for Options {
             embed_text: false,
             style: serde_json::Value::Null,
             movements: None,
-            require_player_list: false,
             first_bar: 0,
             first_mark: 0,
             tacet_staves: vec![],
@@ -192,7 +141,7 @@ pub fn part_score_labels(src: &str, loader: Loader) -> Result<Vec<String>, Vec<D
 }
 
 /// Labels of the parts that get a part score: every part, unless
-/// `parts(only: …)` blocks name some.
+/// `#parts(only: …)` blocks name some.
 pub fn part_scores(doc: &ast::Document) -> Vec<String> {
     let mut only: Option<Vec<String>> = None;
     for b in &doc.outputs {
@@ -222,7 +171,7 @@ pub fn part_scores(doc: &ast::Document) -> Vec<String> {
 }
 
 /// Titles of the movements of a work, in order (empty for a work without
-/// `movement` blocks), without engraving.
+/// `#movement` blocks), without engraving.
 pub fn movement_titles(src: &str, loader: Loader) -> Result<Vec<Option<String>>, Vec<Diagnostic>> {
     let (doc, diags, _) = parser::parse_project(src, loader);
     if diags.iter().any(|d| d.is_error()) {
@@ -231,7 +180,7 @@ pub fn movement_titles(src: &str, loader: Loader) -> Result<Vec<Option<String>>,
     Ok(work::titles(&doc))
 }
 
-/// Every part label used by `parts(…)` blocks must name a part.
+/// Every part label used by `#parts(…)` blocks must name a part.
 pub(crate) fn check_outputs(doc: &ast::Document, sources: &Sources, diags: &mut Vec<Diagnostic>) {
     if !doc.movements.is_empty() {
         let handles: Vec<String> = work::roster(doc).into_iter().map(|p| p.handle).collect();
@@ -242,7 +191,7 @@ pub(crate) fn check_outputs(doc: &ast::Document, sources: &Sources, diags: &mut 
     check_output_blocks(doc.outputs.iter(), &handles, sources, diags);
 }
 
-/// Every part label in these `parts(…)` blocks must be one of `handles`.
+/// Every part label in these `#parts(…)` blocks must be one of `handles`.
 pub(crate) fn check_output_blocks<'a>(outputs: impl Iterator<Item = &'a ast::OutputBlock>, handles: &[String], sources: &Sources, diags: &mut Vec<Diagnostic>) {
     for b in outputs {
         let list: Vec<(String, ast::Span)> = match &b.target {
@@ -252,7 +201,12 @@ pub(crate) fn check_output_blocks<'a>(outputs: impl Iterator<Item = &'a ast::Out
         };
         for (h, sp) in list {
             if !handles.contains(&h) {
-                diags.push(Diagnostic::error(sources, sp, format!("no part is labelled `<{h}>`; the parts are: {}", handles.join(", "))));
+                let near = model::closest(&h, handles).map(str::to_string);
+                let mut e = diagnostic::Builder::push(diags, sources, Diagnostic::error(sources, sp, format!("no part is labelled `@{h}`"))).code(codes::E0108).label("unknown part");
+                if let Some(n) = near {
+                    e = e.suggest(sp, n, "a part with a similar label exists");
+                }
+                e.note(format!("the parts are: {}", handles.join(", ")));
             }
         }
     }
@@ -283,7 +237,7 @@ pub(crate) fn for_output(doc: &ast::Document, sources: &Sources, opts: &Options,
         Some(h) => {
             if !doc.parts.iter().any(|p| &p.handle == h) {
                 let all: Vec<&str> = doc.parts.iter().map(|p| p.handle.as_str()).collect();
-                diags.push(Diagnostic::error(sources, ast::Span::default(), format!("no part is labelled `<{h}>`; the parts are: {}", all.join(", "))));
+                diagnostic::Builder::push(diags, sources, Diagnostic::error(sources, ast::Span::default(), format!("no part is labelled `@{h}`"))).code(codes::E0108).note(format!("the parts are: {}", all.join(", ")));
                 return None;
             }
             // Part scores are never condensed and combine empty bars into multi-bar rests.
@@ -329,7 +283,13 @@ pub fn resolve_style(doc: &ast::Document, sources: &Sources, opts: &Options, dia
             .find(|e| p.contains(&format!("`{}`", e.key)))
             .map(|e| e.span)
             .unwrap_or_default();
-        diags.push(Diagnostic::warning(sources, span, p));
+        // "problem; what happens (hint)": the problem leads, the rest is help.
+        let (msg, rest) = p.split_once("; ").map_or((p.clone(), None), |(a, b)| (a.to_string(), Some(b.to_string())));
+        let mut w = diagnostic::Builder::push(diags, sources, Diagnostic::warning(sources, span, msg)).code(codes::W0002);
+        if let Some(r) = rest {
+            w = w.note(r);
+        }
+        let _ = w;
     }
     style
 }
@@ -369,7 +329,7 @@ pub fn check_project(src: &str, loader: Loader) -> Vec<Diagnostic> {
     check_project_with(src, loader, &Options::default())
 }
 
-/// Parse and check a project with these options (`require_player_list`).
+/// Parse and check a project with these options.
 pub fn check_project_with(src: &str, loader: Loader, opts: &Options) -> Vec<Diagnostic> {
     let (doc, mut diags, sources) = parser::parse_project(src, loader);
     if diags.iter().any(|d| d.is_error()) {
@@ -406,7 +366,7 @@ pub fn missing_includes(src: &str, files: &std::collections::HashMap<String, Str
 }
 
 /// Where an included file belongs in a project: the movement and part it is
-/// inside, if any. A file that holds a whole `movement { … }` block belongs to
+/// inside, if any. A file that holds a whole `#movement[ … ]` block belongs to
 /// that movement. `None` if the main file does not include it.
 pub fn file_owner(src: &str, loader: Loader, file: &str) -> Option<ast::FileOwner> {
     let (doc, _, sources) = parser::parse_project(src, loader);

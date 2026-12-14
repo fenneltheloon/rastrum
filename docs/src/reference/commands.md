@@ -1,25 +1,41 @@
 # Commands
 
-Commands start with `#` and apply to the preceding note, unless the
-description says they take effect where they appear. A command and a note are
-separate objects, so put whitespace between them: `c4 #p`, `f# #fermata`,
-`#mark[A] c1`. Two commands are separated the same way: `c4 #p #<`. (`c4#p`
-and `#p#<` are errors that show the spaced spelling.) Commands may touch
-brackets: `[a8 #p( b)]`. Their syntax follows Typst's function calls:
+Commands apply to the preceding note, unless the description says they take
+effect where they appear. Their syntax follows Typst's: a command given
+arguments or content is written with `#`, like a function call, and a command
+given neither is written bare, like a symbol in Typst's math mode:
 
 | Form | Example |
 |---|---|
-| `#name` | `#fermata`, `#p`, `#mark` |
+| `name` | `fermata`, `mark`, `segno`, `break` |
 | `#name(arguments)` | `#key(d, major)`, `#time(3/4)`, `#clef(bass)` |
-| `#name[content]` | `#text[dolce]`, `#mark[B]`, `#grace[d16 e]` |
-| `#name(arguments)[content]` | `#mark(enclosure: circle)[Coda]`, `#tuplet(3/2)[c8 d e]` |
+| `#name[content]` | `#markup[dolce]`, `#mark[B]`, `#grace[d16 e]` |
+| `#name(arguments)[content]` | `#mark(enclosure: circle)[Coda]`, `#tuplet(3:2)[c8 d e]` |
+
+Parentheses hold only options; text and music are content and go in brackets.
+`#mark[B]`, `#tempo(4=72)[Andante]` and `#attacca[subito]` are right, and
+`#mark("B")`, `#tempo(text: "Andante")` and `#attacca("subito")` are errors
+that show the bracket form. `#volta(2)` is an ending number, an option; a
+label such as `1.–3.` is content: `#volta[1.–3.]`.
+
+A bare command is a word of its own, separated from notes and other commands by
+whitespace: `c4 fermata`, `f# fermata`, `#mark[A] c1`. (`c4fermata` and
+`#p#<` are errors that show the spaced spelling.) A word that is a note keeps
+meaning the note, and on a percussion staff a drum name such as `open` is the
+drum. Writing `#` on a command without arguments is allowed too (`#fermata`).
+Commands may touch brackets: `[a8 fermata( b)]`.
+
+Dynamics and hairpins attach to their note with `-` instead: `c4-p`, `c4-f`,
+`c4-mf<`, `c4-<`, `e2-!`, `c4-f-<`. The `-` sets them apart from notes, so
+`c4-f` is forte while `c4 f` is two notes. See
+[Dynamics and hairpins](../guide/dynamics.md).
 
 Arguments are separated by commas. Named arguments (`enclosure: circle`)
 override a style setting for that one instance. Text arguments may be quoted
-(`#text("dolce")`). As in Typst, the parentheses and brackets must follow the
+(`#part(violin, name: "Violin I")`). As in Typst, the parentheses and brackets must follow the
 name directly, without a space. Commands that take no arguments leave a
-following `(` or `[` alone, so `c4 #p( d e)` starts a slur and `c8 #p[ d e]` a
-beam. In text content, write `\]` for a literal `]`.
+following `(` or `[` alone, so `c4 ped( d e)` starts a slur and `c8 ped[ d e]`
+a beam. In text content, write `\]` for a literal `]`.
 
 An unknown name, or a misspelt one, is an error with a suggestion. The old
 LilyPond-style `\name` spelling is an error too, and the message names the new
@@ -34,6 +50,8 @@ music, or also at the top level of a file, where it applies to every part.
 
 The most common marks also have shorthands written directly after the note:
 `*` staccato, `_` tenuto, `>` accent, `^` marcato, `~` tie, `(` `)` slur,
-`[` `]` beam.
+`[` `]` beam. Text has its own shorthand, attached to the note:
+`c4^"dolce"` above, `c4_"pizz."` below, `c4-"cantabile"` placed automatically (see
+[Staff and system text](../guide/text.md)).
 
 {{#rastrum commands}}

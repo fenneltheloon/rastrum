@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use rastrum_core::{Diagnostic, Options, Severity};
+use rastrum_core::{Diagnostic, Options};
 use serde_json::{Map, Value};
 
 const HELP: &str = "\
@@ -22,7 +22,8 @@ USAGE:
   rastrum compile [<input.ras|input.typ>] [-o <output>] [options]
   rastrum build   [<input.ras>] [-o <score.pdf>] [options]   full score and every part score
   rastrum parts   [<input.ras>] [-o <dir>] [options]   one part score per part
-  rastrum check   [<input.ras>]                     report errors and warnings
+  rastrum check   [<input.ras>] [--json]            report errors and warnings
+  rastrum explain [<code>]                          explain a diagnostic code, e.g. E0006
   rastrum engrave <input.ras> [options]             raw engraving as JSON
   rastrum svg     <input.ras> [-o out.svg]          standalone SVG of all systems
   rastrum style   [<search>] [--json]               list every style setting
@@ -55,13 +56,14 @@ OPTIONS:
   --movement <handle|n>      only this movement of a work (repeatable)
   --watch                    rebuild whenever a file of the project changes
   --root <dir>               project root for .typ files (default: input's folder)
+  --color <when>             auto (default), always or never: colour diagnostics
+                             (auto: when writing to a terminal and NO_COLOR is unset)
 
 PROJECTS:
   A rastrum.toml in the current folder or a parent marks a project:
     [project]
     main = \"score.ras\"          the main file
     output = \"build/\"           where build and parts write (optional)
-    require-player-list = true  works with movements must list their players
   With it, commands need no input file. Compiling a file the main file includes
   engraves it in context: that movement, or that part of that movement.
 ";
@@ -90,7 +92,35 @@ struct Args {
     new_movements: Vec<String>,
     layout: Option<String>,
     watch: bool,
-    require_player_list: bool,
+    color: Option<String>,
+}
+
+/// Whether diagnostics are drawn in colour (`--color`).
+static COLOR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn color() -> bool {
+    COLOR.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+fn set_color(when: Option<&str>) -> Result<(), String> {
+    use std::io::IsTerminal;
+    let on = match when.unwrap_or("auto") {
+        "always" => true,
+        "never" => false,
+        "auto" => std::io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty()),
+        other => return Err(format!("--color is auto, always or never, not `{other}`")),
+    };
+    COLOR.store(on, std::sync::atomic::Ordering::Relaxed);
+    Ok(())
+}
+
+/// `error: message`, as rustc writes errors without a place in the source.
+fn print_error(msg: &str) {
+    if color() {
+        eprintln!("\x1b[1;31merror\x1b[0m\x1b[1m: {msg}\x1b[0m");
+    } else {
+        eprintln!("error: {msg}");
+    }
 }
 
 /// A `--set` value: JSON when it parses as JSON (numbers, booleans, arrays), else a string.
@@ -143,10 +173,11 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
             "--movements" => a.new_movements = val(&arg)?.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
             "--layout" => a.layout = Some(val(&arg)?),
             "--watch" | "-w" => a.watch = true,
+            "--color" | "--colour" => a.color = Some(val(&arg)?),
             "-h" | "--help" => a.cmd = "help".into(),
             s if s.starts_with('-') => return Err(format!("unknown option {s}")),
             s => {
-                if a.input.is_none() && !matches!(a.cmd.as_str(), "instruments" | "inst" | "style" | "commands" | "mdbook") {
+                if a.input.is_none() && !matches!(a.cmd.as_str(), "instruments" | "inst" | "style" | "commands" | "mdbook" | "explain") {
                     a.input = Some(s.into());
                 } else {
                     a.query = Some(s.into());
@@ -161,14 +192,19 @@ fn main() -> ExitCode {
     let args = match parse_args(std::env::args().skip(1)) {
         Ok(a) => a,
         Err(e) => {
-            eprintln!("error: {e}\n\n{HELP}");
+            let _ = set_color(None);
+            print_error(&format!("{e}\n\n{HELP}"));
             return ExitCode::FAILURE;
         }
     };
+    if let Err(e) = set_color(args.color.as_deref()) {
+        print_error(&e);
+        return ExitCode::FAILURE;
+    }
     let args = match in_project(args) {
         Ok(a) => a,
         Err(e) => {
-            eprintln!("error: {e}");
+            print_error(&e);
             return ExitCode::FAILURE;
         }
     };
@@ -189,6 +225,7 @@ fn run(args: &Args) -> ExitCode {
         "svg" => svg(&args),
         "style" => style_list(&args),
         "commands" => commands_list(&args),
+        "explain" => explain(args.query.as_deref()),
         "instruments" | "inst" => {
             instruments(args.query.as_deref());
             Ok(())
@@ -208,8 +245,10 @@ fn run(args: &Args) -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            if !e.is_empty() {
-                eprintln!("error: {e}");
+            if let Some(r) = e.strip_prefix(RENDERED) {
+                eprintln!("{}", r.trim_end());
+            } else if !e.is_empty() {
+                print_error(&e);
             }
             ExitCode::FAILURE
         }
@@ -249,32 +288,33 @@ impl Project {
         rastrum_core::engrave_project(&self.src, &|p: &str| self.load(p), opts)
     }
 
-    /// Print diagnostics with a source excerpt. Returns true if any were errors.
+    /// Print diagnostics as rustc does, with a summary line. Returns true if
+    /// any were errors.
     fn report(&self, diags: &[Diagnostic]) -> bool {
-        let mut errors = false;
-        for d in diags {
-            let kind = match d.severity {
-                Severity::Error => {
-                    errors = true;
-                    "\x1b[1;31merror\x1b[0m"
-                }
-                Severity::Warning => "\x1b[1;33mwarning\x1b[0m",
-            };
-            let (shown, text) = if d.file.is_empty() {
-                (self.path.display().to_string(), Some(self.src.clone()))
-            } else {
-                (self.dir().join(&d.file).display().to_string(), self.files.borrow().get(&d.file).cloned())
-            };
-            eprintln!("{kind}: {}", d.message);
-            eprintln!("  \x1b[34m-->\x1b[0m {shown}:{}:{}", d.line, d.column);
-            if let Some(line) = text.as_deref().and_then(|t| t.lines().nth(d.line.saturating_sub(1))) {
-                let col = d.column.max(1);
-                let width = (d.end.saturating_sub(d.start)).clamp(1, line.len().saturating_sub(col - 1).max(1));
-                eprintln!("   \x1b[34m|\x1b[0m {line}");
-                eprintln!("   \x1b[34m|\x1b[0m {}{}", " ".repeat(col - 1), "^".repeat(width));
-            }
+        if !diags.is_empty() {
+            eprint!("{}", rastrum_core::diagnostic::render_all(diags, self, color()));
         }
-        errors
+        diags.iter().any(|d| d.is_error())
+    }
+}
+
+impl rastrum_core::diagnostic::Files for Project {
+    fn included(&self) -> Vec<String> {
+        self.files.borrow().keys().cloned().collect()
+    }
+    fn name(&self, file: &str) -> String {
+        if file.is_empty() {
+            self.path.display().to_string()
+        } else {
+            self.dir().join(file).display().to_string()
+        }
+    }
+    fn text(&self, file: &str) -> Option<String> {
+        if file.is_empty() {
+            Some(self.src.clone())
+        } else {
+            self.files.borrow().get(file).cloned()
+        }
     }
 }
 
@@ -286,7 +326,6 @@ fn engrave_opts(args: &Args) -> Options {
         part: args.parts.first().cloned(),
         style: Value::Object(args.style.clone()),
         movements: if args.movements.is_empty() { None } else { Some(args.movements.clone()) },
-        require_player_list: args.require_player_list,
         ..Default::default()
     }
 }
@@ -304,8 +343,6 @@ struct Config {
 struct ProjectConfig {
     main: Option<PathBuf>,
     output: Option<PathBuf>,
-    #[serde(default)]
-    require_player_list: bool,
 }
 
 /// The nearest `rastrum.toml` at or above `dir`: its folder and settings.
@@ -342,7 +379,6 @@ fn in_project(mut a: Args) -> Result<Args, String> {
         }
         return Ok(a);
     };
-    a.require_player_list = cfg.project.require_player_list;
     let Some(main) = cfg.project.main.map(|m| root.join(m)) else {
         if a.input.is_none() {
             return Err(format!("{} does not name the main file: add `main = \"score.ras\"` under [project]", root.join("rastrum.toml").display()));
@@ -432,19 +468,88 @@ fn typeset_ras(args: &Args, project: &Project, opts: &Options, out: &Path) -> Re
         }
     };
     project.report(&engraved.diagnostics);
-    let doc = typeset(&engraved, project.dir())?;
+    let doc = typeset_with(&engraved, project.dir(), Some(project))?;
     export(&doc, out, &output_format(args, out), args.ppi)
 }
+
+/// Marks an error message that is already drawn (diagnostics), so it is
+/// printed as it is rather than after `error: `.
+pub const RENDERED: &str = "\u{1}";
 
 /// Typeset an engraving as the standalone score document `compile` writes:
 /// its paper and margins, title block, footer and the embedded fonts. The
 /// documentation's examples go through this too, so they match real output.
 pub fn typeset(engraved: &rastrum_core::Output, dir: PathBuf) -> Result<typst_layout::PagedDocument, String> {
+    typeset_with(engraved, dir, None)
+}
+
+/// Typeset; when Typst fails inside the package and `files` has the score's
+/// sources, report mistakes in its Typst markup at their place in the `.ras`
+/// files (E0204) rather than in the package.
+pub fn typeset_with(engraved: &rastrum_core::Output, dir: PathBuf, files: Option<&dyn rastrum_core::diagnostic::Files>) -> Result<typst_layout::PagedDocument, String> {
     let json = serde_json::to_vec(engraved).map_err(|e| e.to_string())?;
     let main = "#import \"@local/rastrum:0.1.0\": engraved-document\n#engraved-document(json(\"/__rastrum__.json\"))\n".to_string();
     let mut w = world::RWorld::new(dir, main, true);
     w.add_project_file("/__rastrum__.json", json);
-    w.compile()
+    let errs = match w.compile_raw() {
+        Ok(doc) => return Ok(doc),
+        Err(errs) => errs,
+    };
+    if let Some(files) = files {
+        if errs.iter().any(|e| w.in_package(e)) {
+            let diags = markup_diagnostics(engraved, files);
+            if !diags.is_empty() {
+                return Err(format!("{RENDERED}{}", rastrum_core::diagnostic::render_all(&diags, files, color())));
+            }
+        }
+    }
+    Err(format!("{RENDERED}{}", errs.iter().map(|e| w.format_diag(e)).collect::<Vec<_>>().join("\n")))
+}
+
+/// Check each piece of Typst markup in an engraving on its own, and report
+/// its errors at the markup's place in the source files.
+fn markup_diagnostics(engraved: &rastrum_core::Output, files: &dyn rastrum_core::diagnostic::Files) -> Vec<Diagnostic> {
+    let mut names: Vec<String> = engraved.systems.iter().flat_map(|s| s.dynamics.keys().cloned()).collect();
+    names.sort();
+    names.dedup();
+    let mut seen = std::collections::HashSet::new();
+    let mut out = vec![];
+    let file_names: Vec<String> = std::iter::once(String::new()).chain(files_of(files)).collect();
+    for t in engraved.systems.iter().flat_map(|s| &s.texts).filter(|t| t.markup) {
+        if !seen.insert(t.text.clone()) {
+            continue;
+        }
+        for (range, msg, hints) in world::RWorld::markup_errors(&t.text, &names) {
+            let mut d = Diagnostic::unlocated(rastrum_core::Severity::Error, msg);
+            d.code = rastrum_core::codes::E0204;
+            d.label = "in this Typst markup".into();
+            d.help = hints;
+            d.notes.push("staff and system text in brackets is Typst markup".into());
+            // Find the markup in the sources: content inside `[ … ]`.
+            if let Some((file, at)) = file_names.iter().find_map(|f| find_markup(&files.text(f)?, &t.text).map(|at| (f.clone(), at))) {
+                let text = files.text(&file).unwrap_or_default();
+                let (start, end) = (at + range.start, at + range.end.max(range.start + 1).min(t.text.len()));
+                let before = &text[..start];
+                d.file = file;
+                d.start = start;
+                d.end = end;
+                d.line = before.matches('\n').count() + 1;
+                d.column = before[before.rfind('\n').map_or(0, |i| i + 1)..].chars().count() + 1;
+            }
+            out.push(d);
+        }
+    }
+    out
+}
+
+/// Where `markup` starts in `text` as the content of a `[ … ]` block.
+fn find_markup(text: &str, markup: &str) -> Option<usize> {
+    text.match_indices(markup).map(|(i, _)| i).find(|&i| text[..i].trim_end().ends_with('['))
+}
+
+/// The included files a renderer knows about.
+fn files_of(files: &dyn rastrum_core::diagnostic::Files) -> Vec<String> {
+    files.included()
 }
 
 fn compile(args: &Args) -> Result<(), String> {
@@ -516,7 +621,17 @@ fn build(args: &Args) -> Result<(), String> {
 
 fn check(args: &Args) -> Result<(), String> {
     let project = Project::open(args)?;
-    let diags = rastrum_core::check_project(&project.src, &|p: &str| project.load(p));
+    let mut diags = rastrum_core::check_project(&project.src, &|p: &str| project.load(p));
+    // Typst markup in staff and system text is checked by Typst itself.
+    if !diags.iter().any(|d| d.is_error()) {
+        if let Ok(out) = project.engrave(&engrave_opts(args)) {
+            diags.extend(markup_diagnostics(&out, &project));
+        }
+    }
+    if args.json {
+        println!("{}", serde_json::to_string_pretty(&diags).map_err(|e| e.to_string())?);
+        return if diags.iter().any(|d| d.is_error()) { Err(String::new()) } else { Ok(()) };
+    }
     if project.report(&diags) {
         Err(String::new())
     } else {
@@ -559,6 +674,22 @@ fn svg(args: &Args) -> Result<(), String> {
     Ok(())
 }
 
+/// `rastrum explain E0006`: the explanation of a code, as `rustc --explain`;
+/// without a code, the list of codes.
+fn explain(code: Option<&str>) -> Result<(), String> {
+    use rastrum_core::codes;
+    let Some(code) = code else {
+        for c in codes::CODES {
+            println!("{}  {}", c.code, c.title);
+        }
+        return Ok(());
+    };
+    let c = codes::explain(code).ok_or_else(|| format!("no diagnostic has the code `{code}`; `rastrum explain` lists them"))?;
+    println!("{}: {}\n", c.code, c.title);
+    print!("{}", c.explanation);
+    Ok(())
+}
+
 fn style_list(args: &Args) -> Result<(), String> {
     let docs = rastrum_core::Style::docs();
     if args.json {
@@ -598,7 +729,7 @@ fn commands_list(args: &Args) -> Result<(), String> {
             continue;
         }
         let names: Vec<String> = c.names.iter().map(|n| format!("#{n}")).collect();
-        println!("{}    [{}; {}]", c.signature(), c.category, c.scope.describe());
+        println!("{}    [{}; {}]", c.signature(), c.category, c.place());
         println!("    {}", c.doc);
         for p in c.params {
             let kind = match p.kind {
@@ -688,7 +819,7 @@ fn labels_for(insts: &[String]) -> Result<Vec<(String, &'static rastrum_core::in
 /// Starting music for a part body, one line per staff, each line indented by `indent`.
 fn starter_music(inst: &rastrum_core::instruments::Instrument, indent: &str) -> String {
     if inst.clefs.len() > 1 {
-        inst.clefs.iter().map(|_| format!("{indent}staff {{ c4 d e f | g1 |. }}\n")).collect()
+        inst.clefs.iter().map(|_| format!("{indent}#staff[ c4 d e f | g1 |. ]\n")).collect()
     } else if inst.percussion {
         format!("{indent}{}\n", if inst.staff_lines >= 5 { "hh8 hh <hh sn> hh hh hh <hh sn> hh | <cr bd>1 |." } else { "x4 x x x | x1 |." })
     } else {
@@ -720,9 +851,9 @@ fn new_score(args: &Args) -> Result<(), String> {
     }
     let insts = if args.instruments.is_empty() { vec!["piano".to_string()] } else { args.instruments.clone() };
     let title = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Untitled").replace(['-', '_'], " ");
-    let mut s = format!("title \"{title}\"\ncomposer \"\"\n#key(c, major)\n#time(4/4)\n#tempo[Moderato]\n\n");
+    let mut s = format!("#title[{title}]\n#composer[]\n#key(c, major)\n#time(4/4)\n#tempo[Moderato]\n\n");
     for (label, inst) in labels_for(&insts)? {
-        s.push_str(&format!("part <{label}> {{\n{}}}\n\n", starter_music(inst, "  ")));
+        s.push_str(&format!("#part({label})[\n{}]\n\n", starter_music(inst, "  ")));
     }
     std::fs::write(&path, s).map_err(|e| e.to_string())?;
     eprintln!("created {} — compile with `rastrum compile {}`", path.display(), path.display());
@@ -730,7 +861,7 @@ fn new_score(args: &Args) -> Result<(), String> {
 }
 
 /// `rastrum new <folder> --movements "A,B" [--layout by-movement|by-player]`:
-/// a project folder with `rastrum.toml`, a main file with the player list, and
+/// a project folder with `rastrum.toml`, a main file, and
 /// one file per movement or per player and movement.
 fn new_project(args: &Args) -> Result<(), String> {
     let dir = args.input.clone().ok_or("usage: rastrum new <folder> --movements \"Allegro,Adagio\" [--layout by-movement|by-player]")?;
@@ -753,29 +884,36 @@ fn new_project(args: &Args) -> Result<(), String> {
         std::fs::write(&p, text).map_err(|e| format!("cannot write {}: {e}", p.display()))
     };
     write("rastrum.toml", "[project]\nmain = \"score.ras\"\noutput = \"build/\"\n".into())?;
-    let mut main = format!("title \"{title}\"\ncomposer \"\"\n\n// The players, in score order.\n");
-    for (label, inst) in &players {
-        main.push_str(&format!("part <{label}> \"{}\" \"{}\"\n", inst.name, inst.short));
-    }
-    main.push('\n');
+    let mut main = format!("#title[{title}]\n#composer[]\n\n");
+    // Each movement names its players; the first gives their names. A player
+    // with no part in a movement is tacet there.
     for (i, name) in args.new_movements.iter().enumerate() {
         let n = i + 1;
         let handle = slug(name);
-        let head = format!("movement <{handle}> \"{name}\" {{\n  #key(c, major)\n  #time(4/4)\n");
+        let head = format!("#movement({handle}, title: \"{name}\")[\n  #key(c, major)\n  #time(4/4)\n");
+        let part = |label: &str, inst: &rastrum_core::instruments::Instrument| -> String {
+            if n == 1 {
+                format!("#part({label}, name: \"{}\", short: \"{}\")", inst.name, inst.short)
+            } else {
+                format!("#part({label})")
+            }
+        };
         if by_player {
-            main.push_str(&format!("{head}  include parts \"parts/<label>/{n}.ras\"\n}}\n\n"));
+            let mut m = head;
             for (label, inst) in &players {
+                m.push_str(&format!("  {}[ #include \"parts/{label}/{n}.ras\" ]\n", part(label, inst)));
                 write(&format!("parts/{label}/{n}.ras"), starter_music(inst, ""))?;
             }
+            main.push_str(&format!("{m}]\n\n"));
         } else {
             let file = format!("{n}-{handle}.ras");
             let mut m = head;
             for (label, inst) in &players {
-                m.push_str(&format!("  part <{label}> {{\n{}  }}\n", starter_music(inst, "    ")));
+                m.push_str(&format!("  {}[\n{}  ]\n", part(label, inst), starter_music(inst, "    ")));
             }
-            m.push_str("}\n");
+            m.push_str("]\n");
             write(&file, m)?;
-            main.push_str(&format!("include \"{file}\"\n"));
+            main.push_str(&format!("#include \"{file}\"\n"));
         }
     }
     write("score.ras", main)?;
@@ -826,6 +964,20 @@ fn export(doc: &typst_layout::PagedDocument, out: &Path, fmt: &str, ppi: f64) ->
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn typst_markup_errors_point_into_the_score() {
+        let src = "#part(violin)[ c4 d #markup[*dolce* #foo bar] e f-#markup[ok #p] ]\n";
+        let out = rastrum_core::engrave(src, &Options::default()).unwrap();
+        let files = std::collections::HashMap::new();
+        let shown = rastrum_core::diagnostic::MapFiles { main_name: "m.ras", main: src, files: &files };
+        let diags = markup_diagnostics(&out, &shown);
+        assert_eq!(diags.len(), 1, "{diags:?}");
+        let d = &diags[0];
+        assert_eq!((d.code, d.line, d.column, &src[d.start..d.end]), ("E0204", 1, 38, "foo"));
+        assert!(typeset_with(&out, std::env::temp_dir(), Some(&shown)).unwrap_err().contains("error[E0204]: unknown variable: foo"));
+    }
+
     use super::*;
 
     #[test]

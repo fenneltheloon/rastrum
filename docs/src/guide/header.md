@@ -1,26 +1,30 @@
 # Score header
 
-Header fields go at the top level of the main file:
+Header fields are commands that take their text in square brackets, as in
+Typst. They go at the top level of the main file:
 
 ```rastrum
-title "Sonatina"
-subtitle "for flute and piano"
-composer "A. Composer"
-arranger "arr. B. Arranger"
-lyricist "C. Poet"
-opus "Op. 12"
-dedication "for D."
-copyright "© 2026"
-part <flute> { c4 d e f | g1 }
+#title[Sonatina]
+#subtitle[for flute and piano]
+#composer[A. Composer]
+#arranger[arr. B. Arranger]
+#lyricist[C. Poet]
+#opus[Op. 12]
+#dedication[for D.]
+#copyright[© 2026]
+#part(flute)[ c4 d e f | g1 ]
 ```
 
 | Field | Placement |
 |---|---|
-| `title`, `subtitle`, `dedication` | centred above the music |
-| `composer`, `arranger`, `opus` | right |
-| `lyricist`, `poet`, `instrument` | left, in italics |
-| `copyright` | foot of the first page |
-| `piece`, `date`, `source`, `tagline` | stored in the output's `header` for your own layouts |
+| `#title`, `#subtitle`, `#dedication` | centred above the music |
+| `#composer`, `#arranger`, `#opus` | right |
+| `#lyricist`, `#poet`, `#instrument` | left, in italics |
+| `#copyright` | foot of the first page |
+| `#piece`, `#date`, `#source`, `#tagline` | stored in the output's `header` for your own layouts |
+
+Brackets in the text are written `\[` and `\]`: `#title[Suite \[No. 2\]]`.
+The older spelling, `title "Sonatina"`, is an error that shows the command.
 
 In a work with [movements](movements.md), the header fields at the top of the
 work make the title block, and the same fields inside a movement make its

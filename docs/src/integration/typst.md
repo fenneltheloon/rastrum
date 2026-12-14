@@ -39,7 +39,7 @@ Examples:
 #score(read("orchestra.ras"), part: "horn1")   // the horn 1 part score
 #score(```rastrum
   #key(g, major)
-  part <violin> { g4 a b c | d1 }
+  #part(violin)[ g4 a b c | d1 ]
 ```, style: ("bar-numbers.show": "none"))
 ```
 
@@ -75,7 +75,7 @@ leaves out its heading unless you pass `header: true`.
 ### `part-scores`
 
 Every part score of a project in one document, each starting on a new page with
-its own page setup, title block and page numbers. The score's `parts { … }`
+its own page setup, title block and page numbers. The score's `#parts[ … ]`
 settings apply, and each part shows its [cues](../guide/cues.md).
 
 ```typst
@@ -90,12 +90,12 @@ score), `paper`, `style`, `font`, `loader`, `files`, plus `transpose`.
 ### `part-labels`
 
 The labels of the parts that get a part score, in score order: every part, or
-those named by the score's `parts(only: …)` blocks.
+those named by the score's `#parts(@…, @…)` blocks.
 
 ### `movement-titles`
 
 The full names of a work's movements, in order (`none` for a movement without
-one). Empty for a work without `movement` blocks.
+one). Empty for a work without `#movement` blocks.
 
 ```typst
 #for (i, t) in movement-titles(read("quartet.ras"), loader: p => read(p)).enumerate() [
@@ -137,12 +137,23 @@ Arguments: `source`, `width` (staff spaces), `line-width` (length), `style`,
 ## Text roles
 
 Each text item has a role. `styles` maps a role to extra `text()` arguments:
-`lyric`, `chord`, `name`, `tempo`, `expression`, `measure-number`, `rehearsal`,
+`lyric`, `chord`, `name`, `tempo`, `expression` (staff text), `system-text`,
+`measure-number`, `rehearsal`,
 `tuplet`, `ottava`, `volta`, `label`, `tab` (tablature fret numbers, set in
 `text.tab-font`) and `tuning` (tuning and capo labels).
 
 ## Errors
 
-If a score has errors, compilation stops with a Typst error that lists each
-problem with its line, column and file. Warnings are available from `check(…)`
-and in `engrave(…).diagnostics`.
+If a score has errors, compilation stops with a Typst error that draws each
+problem as the Rust compiler does: its code, the line of the score with the
+problem marked, and help with the fix (see [Diagnostics](../reference/diagnostics.md)).
+A score given as a string or read from a file has no name of its own; pass
+`name:` to show one:
+
+```typ
+#score(read("song.ras"), name: "song.ras", loader: p => read(p))
+```
+
+Warnings are available from `check(…)` and in `engrave(…).diagnostics`, as
+dictionaries with the code, place, label, notes, help and suggested fixes.
+`explain(code: "E0006")` returns the explanation of a code.

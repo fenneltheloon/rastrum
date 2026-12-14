@@ -1,2 +1,2 @@
-staff { <a d f#>2. | <a c# e> | <b d f#> | <c# e a> | <d f# a> | <d g b> | <c# e a> | <a d f#> |. }
-staff { #clef(bass) d,2. | a | b | a | d | g | a | d, |. }
+#staff[ <a d f#>2. | <a c# e> | <b d f#> | <c# e a> | <d f# a> | <d g b> | <c# e a> | <a d f#> |. ]
+#staff[ #clef(bass) d,2. | a | b | a | d | g | a | d, |. ]
