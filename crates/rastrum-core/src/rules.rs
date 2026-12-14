@@ -73,13 +73,13 @@ pub const ELEMENTS: &[Element] = &[
     text("system-text", &["system-text"], "System text: `#markup[…]` in `#global[ … ]` or with `system: true`."),
     text("tempo", &["tempo"], "Tempo marks, `#tempo(4=72)[Andante]`.").settings(&[("metronome-scale", "marks.metronome-scale")]).defaults("weight: \"bold\""),
     text("metronome", &["metronome"], "The metronome mark of a tempo mark (`= 72`), beside its note."),
-    text("mark", &["rehearsal"], "Rehearsal marks, `#mark` (or `#rehearsal`).")
+    text("mark", &["rehearsal"], "Rehearsal marks, `#mark` (or `#rehearsal`), with their enclosure.")
         .settings(&[("enclosure", "marks.rehearsal-enclosure"), ("sequence", "marks.rehearsal-sequence"), ("skip-i", "marks.rehearsal-skip-i"), ("restart", "marks.rehearsal-restart")])
         .defaults("weight: \"bold\""),
     text("lyrics", &["lyric"], "Lyrics. Its style settings are the `lyrics` group.").group("lyrics"),
     text("chord-symbol", &["chord"], "Chord symbols."),
     text("instrument-name", &["name"], "Instrument names before the systems. Its style settings are the `names` group.").group("names"),
-    text("bar-numbers", &["measure-number"], "Bar numbers. Its style settings are the `bar-numbers` group.").group("bar-numbers"),
+    text("bar-numbers", &["measure-number"], "Bar numbers, with their enclosure. Its style settings are the `bar-numbers` group.").group("bar-numbers"),
     text("volta", &["volta"], "Volta (ending) labels.").defaults("weight: \"bold\""),
     text("ottava", &["ottava"], "Ottava labels (8va, 15mb).").defaults("style: \"italic\""),
     text("player-label", &["label"], "Player labels on condensed staves (`1.`, `2.`, `a2`)."),
@@ -225,6 +225,20 @@ mod tests {
         assert_eq!(out.movements.iter().map(|m| m.scope).collect::<Vec<_>>(), vec![1, 3]);
         let t = out.systems.iter().flat_map(|s| &s.texts).find(|t| t.role == "expression").unwrap();
         assert_eq!(out.scopes[t.scope as usize].last().unwrap().body, "set text(fill: blue)");
+    }
+
+    #[test]
+    fn enclosures_are_part_of_the_text() {
+        let src = "#set bar-numbers(show: all, enclosure: circle)\n#part(flute)[ #mark c'1 | d'1 ]";
+        let out = crate::engrave(src, &crate::Options::default()).unwrap();
+        let texts: Vec<_> = out.systems.iter().flat_map(|s| &s.texts).collect();
+        let mark = texts.iter().find(|t| t.role == "rehearsal").unwrap();
+        assert_eq!(mark.enclosure.as_ref().map(|e| e.shape), Some("box"));
+        let bar = texts.iter().find(|t| t.role == "measure-number").unwrap();
+        assert_eq!(bar.enclosure.as_ref().map(|e| e.shape), Some("circle"));
+        let src = "#set mark(enclosure: none)\n#part(flute)[ #mark c'1 ]";
+        let out = crate::engrave(src, &crate::Options::default()).unwrap();
+        assert!(out.systems.iter().flat_map(|s| &s.texts).all(|t| t.enclosure.is_none()));
     }
 
     #[test]

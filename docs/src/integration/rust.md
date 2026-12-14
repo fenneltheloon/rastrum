@@ -63,7 +63,8 @@ Output
 │   ├── width, height     in staff spaces
 │   ├── svg               the music (paths only; glyphs as <defs>)
 │   ├── texts[]           { x, y (baseline), text, size, anchor, style, role,
-│   │                       markup, args, scope (index into scopes) }
+│   │                       markup, args, scope (index into scopes),
+│   │                       enclosure { shape, stroke, pad, rx, ry, cy, rect } }
 │   ├── staves[]          y of each staff's middle line (NaN when hidden)
 │   └── measures          first and last bar number
 ├── header                title, composer, … (Typst markup)

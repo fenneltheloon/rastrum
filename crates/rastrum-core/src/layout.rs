@@ -1793,20 +1793,7 @@ impl<'a> Engraver<'a> {
             _ => "italic",
         };
         let label = n.to_string();
-        let w = text_width(&label, bn.size, style.starts_with("bold"));
-        let left = match anchor {
-            "middle" => x - w / 2.0,
-            _ => x,
-        };
-        match bn.enclosure.as_str() {
-            "box" => c.stroke_rect(left - 0.35, y - bn.size * 0.8, w + 0.7, bn.size * 1.05, 0.12),
-            "circle" => {
-                let r = (w.max(bn.size * 0.7) / 2.0) + 0.4;
-                c.stroke_ellipse(left + w / 2.0, y - bn.size * 0.3, r, r, 0.12);
-            }
-            _ => {}
-        }
-        c.text_in(0, x, y, label, bn.size, anchor, style, "measure-number");
+        c.enclosed_text(0, x, y, label, bn.size, anchor, style, "measure-number", bn.enclosure.as_str(), 0.12, 0.35);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -3207,17 +3194,10 @@ impl<'a> Engraver<'a> {
                     let size = ts.rehearsal_size;
                     let y = top - 0.8;
                     let w = text_width(label, size, true);
-                    match enclosure.as_deref().unwrap_or(ms.rehearsal_enclosure.as_str()) {
-                        "circle" => {
-                            // A circle for one or two characters, an ellipse for longer labels.
-                            let ry = size * 0.62;
-                            let rx = (w / 2.0 + 0.45).max(ry);
-                            c.stroke_ellipse(x + w / 2.0, y - size * 0.33, rx, ry, 0.16);
-                        }
-                        "none" => {}
-                        _ => c.stroke_rect(x - 0.4, y - size * 0.85, w + 0.8, size * 1.1, 0.16),
-                    }
-                    c.text_in(*scope, x, y, label.clone(), size, "start", "bold", "rehearsal");
+                    // The enclosure is part of the text, drawn by Typst, so
+                    // that `#show mark: …` reaches it.
+                    let shape = enclosure.as_deref().unwrap_or(ms.rehearsal_enclosure.as_str());
+                    c.enclosed_text(*scope, x, y, label.clone(), size, "start", "bold", "rehearsal", shape, 0.16, 0.4);
                     cursor = Some((*t, x + w + 1.4));
                 }
                 Mark::Segno => {

@@ -211,6 +211,36 @@
   if i < scopes.len() { scopes.at(i) } else { () }
 }
 
+/// Place `body` with its baseline at `y` (and its start, middle or end at
+/// `x`), whatever show rules made of it: its height above the baseline is
+/// measured next to a strut that hangs below it.
+#let _place-baseline(x, y, anchor, body) = context {
+  let deep = 1000pt
+  let strut = box(width: 0pt, height: deep, baseline: deep)
+  let line(b) = align(left, text(top-edge: "baseline", bottom-edge: "baseline", b))
+  let above = measure(line([#body#strut])).height - deep
+  let w = measure(body).width
+  let dx = if anchor == "start" { x } else if anchor == "middle" { x - w / 2 } else { x - w }
+  place(top + left, dx: dx, dy: y - above, line(body))
+}
+
+/// `body` in the frame `enc` (an engraving's `enclosure`): a box, or an
+/// ellipse centred on the text. The stroke takes the text's colour.
+#let _enclose(body, enc, sp) = context {
+  let p = enc.pad.map(v => v * sp)
+  let paint = text.fill
+  let inset = (left: p.at(0), top: p.at(1), right: p.at(2), bottom: p.at(3))
+  if enc.shape == "circle" {
+    let w = measure(body).width
+    box(inset: inset, {
+      place(top + left, dx: w / 2 - enc.rx * sp, dy: -p.at(1), ellipse(width: 2 * enc.rx * sp, height: 2 * enc.ry * sp, stroke: enc.stroke * sp + paint))
+      body
+    })
+  } else {
+    box(inset: inset, stroke: enc.stroke * sp + paint, body)
+  }
+}
+
 #let _text-item(t, sp, styles, font, st, rule-fn, dynamics: (:)) = {
   let style = if t.style == "italic" or t.style == "bold-italic" { "italic" } else { "normal" }
   let weight = if t.style == "bold" or t.style == "bold-italic" { "bold" } else { "regular" }
@@ -226,14 +256,16 @@
   let scope = (:)
   for (name, g) in dynamics { scope.insert(name, _inline-dynamic(g, sp)) }
   let inner = text(..own-args, if markup { eval(t.text, mode: "markup", scope: scope) } else { t.text })
+  // A frame round the text (rehearsal marks, bar numbers) is part of it, so
+  // that the element's show rules reach it.
+  let enc = t.at("enclosure", default: none)
+  if enc != none { inner = _enclose(inner, enc, sp) }
   // Defaults first; then the score's rules, innermost last.
   let body = text(..args, rule-fn(t.role)(inner))
-  // Placed by the baseline: the body's height is what it shows above it.
-  context {
-    let m = measure(body)
-    let dx = if t.anchor == "start" { t.x * sp } else if t.anchor == "middle" { t.x * sp - m.width / 2 } else { t.x * sp - m.width }
-    place(top + left, dx: dx, dy: t.y * sp - m.height, body)
-  }
+  // The frame sits round the text, so the text itself stays where the
+  // engraver put it.
+  let shift = if enc == none { 0pt } else if t.anchor == "start" { -enc.pad.at(0) * sp } else if t.anchor == "end" { enc.pad.at(2) * sp } else { 0pt }
+  _place-baseline(t.x * sp + shift, t.y * sp, t.anchor, body)
 }
 
 /// Render one engraved system as a block. `style` is the engraving's `style`

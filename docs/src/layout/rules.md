@@ -76,7 +76,7 @@ use anything in Typst's standard library; in the [Typst
 package](../integration/typst.md) the `scope:` argument adds your own
 functions.
 
-Show rules change text only. A mark's enclosure is drawn by the engraver, so a show rule on `mark` reaches the letter inside it, not the box or circle; change the enclosure with `#set mark(enclosure: …)`. The engraver places each text before Typst sets
+Show rules change text only. A rehearsal mark's enclosure, and a bar number's, is part of its text: `#show mark: set text(fill: red)` colours the letter and its circle, and `#show mark: rotate.with(-10deg)` turns both. To draw your own frame instead, set `enclosure: none` and wrap the mark in a show rule, `#show mark: box.with(stroke: 0.6pt, inset: 2pt, radius: 2pt)`. The engraver places each text before Typst sets
 it, so a show rule that makes a text much wider or taller than it was (a
 bigger size, a long replacement) can crowd its neighbours. Prefer the size
 settings of the [text style](text.md) for size.

@@ -50,6 +50,9 @@ Bar numbers appear at the start of each system by default. Change this with the
 #part(flute)[ c4 d e f | g1 | a4 g f e | d1 ]
 ```
 
+As with rehearsal marks, the enclosure is part of the bar number's text, so
+`#show bar-numbers: …` styles both.
+
 Pickup bars are numbered 0, so the first full bar is bar 1. In a work with
 [movements](movements.md), each movement starts again from bar 1 unless
 `bar-numbers.restart` is `never`.

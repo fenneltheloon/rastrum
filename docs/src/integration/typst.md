@@ -166,7 +166,11 @@ set and show rules name styles one or more roles: `lyric` (`lyrics`), `chord`
 `cue-label`, `tacet`, `tab` (tablature fret numbers, set in `text.tab-font`)
 and `tuning` (tuning and capo labels). Each text names its rules by `scope`,
 an index into `data.scopes`; a text of role `R` is a box labelled
-`<rastrum-R>`, which the element's show rules select.
+`<rastrum-R>`, which the element's show rules select. A text with an
+`enclosure` (rehearsal marks, enclosed bar numbers) has its frame drawn inside
+that box, so show rules reach the frame too. Texts are placed by their
+baseline, measured after the rules, so a rule that changes a text's height
+keeps it on its line.
 
 `styles` maps a role to extra `text()` arguments, applied below every rule of
 the score.

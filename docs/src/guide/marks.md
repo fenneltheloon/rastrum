@@ -40,6 +40,14 @@ turns it off, and `#show metronome: set text(…)` styles the metronome mark. Th
 | `marks.rehearsal-enclosure` | `box`, `circle`, `none` |
 | `marks.rehearsal-restart` | in a work with [movements](movements.md): `movement` (start again from A) or `never` |
 
+The enclosure is part of the mark, so a [show rule](../layout/rules.md) on
+`mark` reaches it: its stroke takes the text's colour.
+
+```rastrum
+#show mark: set text(fill: maroon)
+#part(flute)[ #mark c1 | d1 | #mark e1 | f1 ]
+```
+
 ## Segno and coda
 
 ```rastrum
