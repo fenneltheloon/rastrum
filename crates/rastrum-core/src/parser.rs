@@ -2859,7 +2859,7 @@ impl<'l> Parser<'l> {
             let open = self.pos;
             self.bump();
             call.body = Some(match entry.body {
-                commands::Body::Text if entry.name() == "markup" => Content::Text(self.markup_block(open)),
+                commands::Body::Text if matches!(entry.name(), "markup" | "pedals" | "manual" | "stops") => Content::Text(self.markup_block(open)),
                 commands::Body::Text => Content::Text(self.text_block(open)),
                 _ => Content::Music(self.music_seq(End::Char(']'))),
             });
@@ -3606,6 +3606,147 @@ impl<'l> Parser<'l> {
                     return None;
                 }
             },
+            "pedals" => {
+                let mut spec = PedalSpec { scope: self.scope, span: self.sp(start), ..PedalSpec::default() };
+                if let Some(a) = call.get(0, "pedals").cloned() {
+                    if !a.quoted && a.text == "auto" {
+                        spec.auto = true;
+                    } else {
+                        match parse_pedals(&a.text) {
+                            Ok(p) => spec.pedals = p,
+                            Err(e) => {
+                                self.arg_error(&a, e).code(E0205).help("spell pedals like notes, `#pedals(\"d c# bb | eb f g a\")`, or write `#pedals(auto)`");
+                                return None;
+                            }
+                        }
+                    }
+                }
+                for (key, allowed) in [("show", &["diagram", "names", "none"][..]), ("enclosure", &["none", "box", "circle"][..]), ("placement", &["between", "above", "below"][..])] {
+                    if let Some(a) = call.named(key).cloned() {
+                        if allowed.contains(&a.text.as_str()) {
+                            let v = Some(a.text.clone());
+                            match key {
+                                "show" => spec.show = v,
+                                "enclosure" => spec.enclosure = v,
+                                _ => spec.placement = v,
+                            }
+                        } else {
+                            self.arg_error(&a, format!("unknown `{key}` value `{}`", a.text)).help(format!("expected {}", allowed.join(", ")));
+                        }
+                    }
+                }
+                spec.text = match &call.body {
+                    Some(Content::Text(t)) if !t.trim().is_empty() => Some(t.clone()),
+                    _ => None,
+                };
+                if spec.pedals.is_empty() && !spec.auto && spec.text.is_none() {
+                    self.error(start, "expected the pedals").code(E0205).help("`#pedals(\"d c# bb | eb f g a\")` for a full setting, `#pedals(\"f#\")` for a change, or `#pedals(auto)`");
+                    return None;
+                }
+                Command::Pedals(spec)
+            }
+            "registration" => {
+                let mut lines: Vec<String> = vec![];
+                for (key, label) in ORGAN_DIVISIONS {
+                    if let Some(a) = call.named(key) {
+                        lines.push(format!("*{label}* {}", organ_value(a)));
+                    }
+                }
+                if let Some(a) = call.named("couplers") {
+                    let list = organ_list(a);
+                    if !list.is_empty() {
+                        lines.push(list.iter().map(|c| typst_text(&coupler_text(c))).collect::<Vec<_>>().join(", "));
+                    }
+                }
+                if lines.is_empty() {
+                    self.error(start, "expected at least one division").code(E0206).help("e.g. `#registration(sw: \"Gedackt 8'\", gt: \"Principal 8'\", ped: \"Subbass 16'\")`");
+                    return None;
+                }
+                // Texts at one note stack outwards from the staff, so the
+                // last line comes first.
+                let scope = self.scope;
+                Command::TextHere(lines.into_iter().rev().map(|text| Markup { text, markup: true, placement: Placement::Above, system: Some(false), scope, role: "registration", ..Markup::default() }).collect())
+            }
+            "manual" => {
+                let Some(a) = call.get(0, "division").cloned() else {
+                    self.error(start, "expected a division").code(E0206).help("e.g. `#manual(gt)` or `#manual(sw)`");
+                    return None;
+                };
+                let label = ORGAN_DIVISIONS.iter().find(|(k, _)| *k == a.text).map(|(_, l)| *l);
+                let text = match (&call.body, label) {
+                    (Some(Content::Text(t)), _) if !t.trim().is_empty() => t.clone(),
+                    (_, Some(l)) => typst_text(l),
+                    (_, None) => {
+                        self.arg_error(&a, format!("unknown division `{}`", a.text)).code(E0206).help(format!("expected {}, or give the text: `#manual({})[Récit]`", ORGAN_DIVISIONS.iter().map(|(k, _)| *k).collect::<Vec<_>>().join(", "), a.text));
+                        return None;
+                    }
+                };
+                let mut m = Markup { text, markup: true, placement: Placement::Above, system: Some(false), scope: self.scope, role: "manual", ..Markup::default() };
+                self.organ_placement(&call, &mut m);
+                Command::TextHere(vec![m])
+            }
+            "stops" => {
+                let text = match &call.body {
+                    Some(Content::Text(t)) if !t.trim().is_empty() => t.clone(),
+                    _ => {
+                        let mut parts: Vec<String> = vec![];
+                        for s in call.named("add").map(organ_list).unwrap_or_default() {
+                            parts.push(format!("\\+ {}", typst_text(&footages(&s))));
+                        }
+                        for s in call.named("off").map(organ_list).unwrap_or_default() {
+                            parts.push(format!("− {}", typst_text(&footages(&s))));
+                        }
+                        if parts.is_empty() {
+                            self.error(start, "expected stops to add or take off").code(E0206).help("e.g. `#stops(add: \"Trumpet 8'\", off: \"Mixture\")`, or text: `#stops[Gen. 4]`");
+                            return None;
+                        }
+                        let mut t = parts.join(" ");
+                        if let Some(d) = call.named("division").cloned() {
+                            match ORGAN_DIVISIONS.iter().find(|(k, _)| *k == d.text) {
+                                Some((_, l)) => t = format!("{}: {t}", typst_text(l)),
+                                None => {
+                                    self.arg_error(&d, format!("unknown division `{}`", d.text)).code(E0206).help(format!("expected {}", ORGAN_DIVISIONS.iter().map(|(k, _)| *k).collect::<Vec<_>>().join(", ")));
+                                }
+                            }
+                        }
+                        t
+                    }
+                };
+                let mut m = Markup { text, markup: true, placement: Placement::Above, system: Some(false), scope: self.scope, role: "stops", ..Markup::default() };
+                self.organ_placement(&call, &mut m);
+                Command::TextHere(vec![m])
+            }
+            "drawbars" => {
+                let Some(a) = call.get(0, "setting").cloned() else {
+                    self.error(start, "expected the drawbar setting").code(E0206).help("e.g. `#drawbars(\"88 8000 000\")`");
+                    return None;
+                };
+                let manual = match call.named("manual").cloned() {
+                    None => "upper".to_string(),
+                    Some(m) if matches!(m.text.as_str(), "upper" | "lower" | "pedal") => m.text,
+                    Some(m) => {
+                        self.arg_error(&m, format!("unknown manual `{}`", m.text)).code(E0206).help("expected upper, lower or pedal");
+                        return None;
+                    }
+                };
+                let want = if manual == "pedal" { 2 } else { 9 };
+                let compact: String = a.text.chars().filter(|c| !c.is_whitespace() && *c != '-').collect();
+                let digits: Vec<u8> = compact.chars().filter_map(|c| c.to_digit(10).map(|d| d as u8)).collect();
+                if digits.len() != compact.chars().count() || digits.len() != want || digits.iter().any(|d| *d > 8) {
+                    let shape = if want == 9 { "nine digits 0–8, such as `\"88 8000 000\"`" } else { "two digits 0–8 for the pedal, such as `\"53\"`" };
+                    self.arg_error(&a, format!("`{}` is not a drawbar setting", a.text)).code(E0206).help(format!("expected {shape}"));
+                    return None;
+                }
+                let show = match call.named("show").cloned() {
+                    Some(v) if matches!(v.text.as_str(), "diagram" | "numbers" | "both") => Some(v.text),
+                    Some(v) => {
+                        self.arg_error(&v, format!("unknown `show` value `{}`", v.text)).help("expected diagram, numbers or both");
+                        None
+                    }
+                    None => None,
+                };
+                Command::Drawbars(DrawbarSpec { digits, manual, show, scope: self.scope })
+            }
             "8va" => Command::Ottava(1),
             "8vb" => Command::Ottava(-1),
             "15ma" => Command::Ottava(2),
@@ -3842,6 +3983,19 @@ impl<'l> Parser<'l> {
         Item::Cmd { cmd, span: self.sp(start) }
     }
 
+    /// `placement: above | below` of an organ mark.
+    fn organ_placement(&mut self, call: &Call, m: &mut Markup) {
+        if let Some(a) = call.named("placement").cloned() {
+            match a.text.as_str() {
+                "above" => m.placement = Placement::Above,
+                "below" => m.placement = Placement::Below,
+                other => {
+                    self.arg_error(&a, format!("unknown placement `{other}`")).help("expected above or below");
+                }
+            }
+        }
+    }
+
     /// `n/d` or `a+b+…/d`.
     fn time_fraction(&mut self) -> Option<TimeSpec> {
         let mut nums = vec![];
@@ -3925,6 +4079,87 @@ fn parse_text_size(v: &str) -> Option<TextSize> {
     } else {
         num(v).map(TextSize::Pt)
     }
+}
+
+/// Organ divisions: the key in `#registration(…)` and `#manual(…)`, and the
+/// printed label.
+pub const ORGAN_DIVISIONS: &[(&str, &str)] = &[("solo", "Solo"), ("echo", "Echo"), ("bomb", "Bomb."), ("sw", "Sw."), ("ch", "Ch."), ("pos", "Pos."), ("gt", "Gt."), ("ped", "Ped.")];
+
+/// Harp pedals spelled like notes: `"d c# bb | eb f g a"`, `"f# cn"`.
+/// Returns (step, alteration) pairs, C = 0.
+pub fn parse_pedals(text: &str) -> Result<Vec<(u8, i8)>, String> {
+    let mut out: Vec<(u8, i8)> = vec![];
+    for w in text.split(|c: char| c.is_whitespace() || c == '|' || c == ',').filter(|w| !w.is_empty()) {
+        let mut cs = w.chars();
+        let step = match cs.next() {
+            Some(c @ ('a'..='g' | 'A'..='G')) => [5u8, 6, 0, 1, 2, 3, 4][(c.to_ascii_lowercase() as u8 - b'a') as usize],
+            _ => return Err(format!("`{w}` is not a pedal; the pedals are d c b e f g a")),
+        };
+        let alter = match cs.as_str() {
+            "" | "n" | "♮" => 0,
+            "#" | "s" | "♯" => 1,
+            "b" | "♭" => -1,
+            other => return Err(format!("`{w}`: a harp pedal is flat, natural or sharp, not `{other}`")),
+        };
+        if out.iter().any(|(s, _)| *s == step) {
+            return Err(format!("the {} pedal is given twice", w[..1].to_ascii_uppercase()));
+        }
+        out.push((step, alter));
+    }
+    if out.is_empty() {
+        return Err("no pedals given".into());
+    }
+    Ok(out)
+}
+
+/// Footages typeset: `8'` → 8′, `2 2/3'` → 2⅔′.
+pub fn footages(s: &str) -> String {
+    let s = s.replace("2 2/3'", "2⅔'").replace("1 3/5'", "1⅗'").replace("5 1/3'", "5⅓'").replace("10 2/3'", "10⅔'").replace("1 1/3'", "1⅓'").replace("1 1/7'", "1⅐'").replace("2/3'", "⅔'").replace("4/7'", "4⁄7'");
+    let mut out = String::new();
+    let mut prev_digit = false;
+    for c in s.chars() {
+        if c == '\'' && prev_digit {
+            out.push('′');
+        } else {
+            out.push(c);
+        }
+        prev_digit = c.is_ascii_digit() || matches!(c, '⅔' | '⅗' | '⅓' | '⅐');
+    }
+    out
+}
+
+/// `Sw/Gt` → `Sw./Gt.`; anything not a division abbreviation stays.
+fn coupler_text(c: &str) -> String {
+    c.split('/')
+        .map(|p| {
+            let p = p.trim();
+            let k = p.trim_end_matches('.').to_ascii_lowercase();
+            ORGAN_DIVISIONS.iter().find(|(key, _)| *key == k).map(|(_, l)| l.to_string()).unwrap_or_else(|| footages(p))
+        })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// Plain text as Typst markup: a string expression, printed as it is.
+fn typst_text(s: &str) -> String {
+    format!("#{}", typst_string(s))
+}
+
+/// An organ value as markup: `[markup]` as it is, a string printed as written.
+fn organ_value(a: &Arg) -> String {
+    let t = a.text.trim();
+    if !a.quoted && t.starts_with('[') && t.ends_with(']') {
+        footages(&t[1..t.len() - 1])
+    } else {
+        typst_text(&footages(t))
+    }
+}
+
+/// A list of stops or couplers: `"A, B"` or `("A", "B")`.
+fn organ_list(a: &Arg) -> Vec<String> {
+    let t = a.text.trim();
+    let inner = if !a.quoted && t.starts_with('(') && t.ends_with(')') { &t[1..t.len() - 1] } else { t };
+    inner.split(',').map(|x| x.trim().trim_matches('"').trim().to_string()).filter(|x| !x.is_empty()).collect()
 }
 
 /// A Typst string literal.

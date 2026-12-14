@@ -557,8 +557,8 @@ mod tests {
 
     #[test]
     fn chord_needs_one_finger_per_note() {
-        assert!(codes("#part(piano)[ <c e g>4-13 ]").contains(&"E0205".to_string()));
-        assert!(codes("#part(piano)[ <c>1-4-3 ]").contains(&"E0205".to_string()));
+        assert!(codes("#part(piano)[ <c e g>4-13 ]").contains(&"E0207".to_string()));
+        assert!(codes("#part(piano)[ <c>1-4-3 ]").contains(&"E0207".to_string()));
         assert!(codes("#part(piano)[ <c-4-3>1 ]").is_empty());
     }
 
@@ -577,25 +577,25 @@ mod tests {
 
     #[test]
     fn out_of_range_warns() {
-        assert!(codes("#part(piano)[ c4-6 ]").contains(&"W0011".to_string()));
-        assert!(codes("#part(violin)[ c4-5 ]").contains(&"W0011".to_string()));
-        assert!(codes("#part(violin)[ c4-t ]").contains(&"W0011".to_string()));
+        assert!(codes("#part(piano)[ c4-6 ]").contains(&"W0013".to_string()));
+        assert!(codes("#part(violin)[ c4-5 ]").contains(&"W0013".to_string()));
+        assert!(codes("#part(violin)[ c4-t ]").contains(&"W0013".to_string()));
         assert!(codes("#part(cello)[ c4-t ]").is_empty());
-        assert!(codes("#part(harp)[ c4-5 ]").contains(&"W0011".to_string()));
+        assert!(codes("#part(harp)[ c4-5 ]").contains(&"W0013".to_string()));
     }
 
     #[test]
     fn thumb_position_and_pedal_marks() {
         assert_eq!(fingers("#part(cello)[ a4-t <a e'>2-t3 ]"), vec![vec!["<stringsThumbPosition>".to_string()], vec!["<stringsThumbPosition>".into(), "3".into()]]);
         assert_eq!(fingers("#part(organ)[ #staff[ c1 ] #staff[ c1 ] #staff[ c4^t d_h e^t-h f ] ]").len(), 1);
-        assert!(codes("#part(piano)[ c4-t ]").contains(&"E0205".to_string()));
+        assert!(codes("#part(piano)[ c4-t ]").contains(&"E0207".to_string()));
     }
 
     #[test]
     fn plucking_fingers() {
         assert_eq!(fingers("#part(guitar)[ e4+i-2 <e, b' e>+pim ]"), vec![vec!["i".to_string(), "2".into()], vec!["p".into(), "i".into(), "m".into()]]);
         assert_eq!(fingers("#set pluck(style: letters)\n#part(guitar)[ e4+1 ]"), vec![vec!["p".to_string()]]);
-        assert!(codes("#part(violin)[ e4+i ]").contains(&"W0011".to_string()));
+        assert!(codes("#part(violin)[ e4+i ]").contains(&"W0013".to_string()));
     }
 
     #[test]

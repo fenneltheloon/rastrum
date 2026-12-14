@@ -459,6 +459,47 @@ pub enum Command {
     /// `#set instrument(piccolo, name: "…", short: "…")`: the player changes
     /// instrument from here on.
     SetInstrument { id: String, name: Option<String>, short: Option<String> },
+    /// `#pedals("d c# bb | eb f g a")`: harp pedals from here on.
+    Pedals(PedalSpec),
+    /// `#drawbars("88 8000 000", manual: lower)`: a drawbar organ's setting
+    /// from here on.
+    Drawbars(DrawbarSpec),
+    /// Text that belongs to the next note rather than the one before it:
+    /// `#manual(gt)`, `#stops(add: "Trumpet 8'")`, `#registration(…)`.
+    TextHere(Vec<Markup>),
+}
+
+/// A harp pedal setting or change: `#pedals("c# f")`, `#pedals(auto)`.
+#[derive(Clone, Debug, Default, Hash, PartialEq)]
+pub struct PedalSpec {
+    /// Pedals given: diatonic step (0 = C … 6 = B) and alteration (-1, 0, 1).
+    /// All seven make a full setting; fewer make a change.
+    pub pedals: Vec<(u8, i8)>,
+    /// `#pedals(auto)`: a full setting worked out from the music that follows.
+    pub auto: bool,
+    /// `show:` `diagram`, `names` or `none`; `None`: the style's choice.
+    pub show: Option<String>,
+    /// `enclosure:` `none`, `box` or `circle`; `None`: `pedals.enclosure`.
+    pub enclosure: Option<String>,
+    /// `placement:` `between`, `above` or `below`; `None`: `pedals.placement`.
+    pub placement: Option<String>,
+    /// Typst markup printed instead of the pedals (`#pedals("bn")[_B♮ quickly_]`).
+    pub text: Option<String>,
+    /// The rules in music it is under (see [`ScopeNode`]).
+    pub scope: u32,
+    pub span: Span,
+}
+
+/// A drawbar organ setting: `#drawbars("88 8000 000")`.
+#[derive(Clone, Debug, Hash, PartialEq)]
+pub struct DrawbarSpec {
+    /// Nine digits 0–8 (two for the pedal).
+    pub digits: Vec<u8>,
+    /// `upper`, `lower` or `pedal`.
+    pub manual: String,
+    /// `show:` `diagram`, `numbers` or `both`; `None`: `drawbars.show`.
+    pub show: Option<String>,
+    pub scope: u32,
 }
 
 #[derive(Clone, Debug, Hash)]

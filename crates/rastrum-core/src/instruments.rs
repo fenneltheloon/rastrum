@@ -282,6 +282,7 @@ pub static INSTRUMENTS: &[Instrument] = &[
     inst("celesta", &["cel"], "Celesta", "Cel.", Keyboard, "orchestral", &[Treble, Bass], UP_8, (60, 108)),
     inst("harp", &["hp"], "Harp", "Hp.", PluckedStrings, "orchestral", &[Treble, Bass], P1, (23, 104)),
     inst("electric-piano", &["rhodes", "epiano"], "Electric Piano", "E. Pno.", Keyboard, "jazz/popular", &[Treble, Bass], P1, (28, 103)),
+    inst("drawbar-organ", &["hammond-organ", "hammond", "jazz-organ"], "Drawbar Organ", "Org.", Keyboard, "jazz/popular", &[Treble, Bass], P1, (36, 96)),
     inst("keyboard", &["keys"], "Keyboard", "Kbd.", Keyboard, "popular", &[Treble, Bass], P1, (21, 108)),
     inst("synth", &["synthesizer"], "Synthesizer", "Synth.", Keyboard, "popular", &[Treble, Bass], P1, (21, 108)),
     inst("accordion", &["acc"], "Accordion", "Acc.", Keyboard, "world", &[Treble, Bass], P1, (29, 96)),

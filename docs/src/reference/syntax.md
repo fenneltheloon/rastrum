@@ -86,5 +86,8 @@ always matches the parser; the [command reference](commands.md) has them too.
 | `#cue(@oboe)[R*2]` | cue another part over this part's rests, see [Cues](../guide/cues.md) |
 | `#only(in: parts)[break]` | commands for part scores (or `in: score`) only |
 | `#tab(show: tab)` `#tuning(preset: drop-d)` `#capo(fret: 2)` `#position(fret: 5)` | staves, tuning, capo and hand position of a fretted part |
+| `#pedals("d c# b \| e f g a")` `#pedals("f#")` `#pedals(auto)` | harp pedals: a full setting (diagram), a change (note names), or worked out from the music, see [Harp and organ](../guide/harp-and-organ.md) |
+| `#registration(sw: "…", gt: "…", ped: "…")` `#manual(gt)` `#stops(add: "…", off: "…")` | organ registration, manual and stop changes, at the next note |
+| `#drawbars("88 8000 000")` | a drawbar organ setting, as a diagram |
 | `attacca`, `#attacca[attacca subito]` | go straight on to the next [movement](../guide/movements.md#attacca) |
 | `\|` `\|\|` `\|.` `\|:` `:\|` `:\|:` `\|!` | barlines |

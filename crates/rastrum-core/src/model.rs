@@ -246,14 +246,43 @@ pub struct Event {
     pub measure: usize,
     /// Index of the staff's own bar containing this event.
     pub bar: usize,
+    /// A harp pedal setting or change at this event.
+    pub harp_pedals: Option<HarpPedals>,
+    /// Drawbar organ settings at this event.
+    pub drawbars: Vec<ast::DrawbarSpec>,
     pub span: Span,
+}
+
+/// A harp pedal setting (all seven pedals) or change (some), at an event.
+#[derive(Clone, Debug, Hash, Default, PartialEq)]
+pub struct HarpPedals {
+    /// Alteration of each pedal by step (C = 0 … B = 6); `None`: unchanged.
+    pub pedals: [Option<i8>; 7],
+    /// `#pedals(auto)`: worked out from the music once the part is built.
+    pub auto: bool,
+    /// Added by Rastrum (an opening or a reminder after a tacet, or an
+    /// automatic change), not written.
+    pub generated: bool,
+    pub show: Option<String>,
+    pub enclosure: Option<String>,
+    pub placement: Option<String>,
+    pub text: Option<String>,
+    pub scope: u32,
+    pub span: Span,
+}
+
+impl HarpPedals {
+    /// All seven pedals are set.
+    pub fn full(&self) -> bool {
+        self.pedals.iter().all(Option::is_some)
+    }
 }
 
 /// As derived, with floats hashed by their bits. The pattern names every
 /// field, so a field added later must be added here too.
 impl std::hash::Hash for Event {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        let Event { time, dur, log, dots, kind, heads, arts, trill_upper, trill_acc, dynamics, texts, finger_src, labels, chord_symbol, tuplet, beam_start, beam_end, no_beam, auto_beam, beat_groups, stem, lyrics, graces, pedal, ottava, tie_in, cue, cue_label, measure, bar, span } = self;
+        let Event { time, dur, log, dots, kind, heads, arts, trill_upper, trill_acc, dynamics, texts, finger_src, labels, chord_symbol, tuplet, beam_start, beam_end, no_beam, auto_beam, beat_groups, stem, lyrics, graces, pedal, ottava, tie_in, cue, cue_label, measure, bar, harp_pedals, drawbars, span } = self;
         time.hash(state);
         dur.hash(state);
         log.hash(state);
@@ -284,6 +313,8 @@ impl std::hash::Hash for Event {
         cue_label.hash(state);
         measure.hash(state);
         bar.hash(state);
+        harp_pedals.hash(state);
+        drawbars.hash(state);
         span.hash(state);
     }
 }
@@ -321,6 +352,8 @@ impl Event {
             cue_label: None,
             measure: 0,
             bar: 0,
+            harp_pedals: None,
+            drawbars: vec![],
             span,
         }
     }
@@ -826,7 +859,7 @@ fn read_fingerings(cx: &mut Ctx, parts: &[Part], staves: &mut [Staff], style: &S
                     let mut problems = vec![];
                     let fingers = fg::resolve(&pitch_src, &event_src, &fcx, &mut problems);
                     for p in problems {
-                        let b = if p.error { cx.error(p.span, p.msg).code(E0205) } else { cx.warn(p.span, p.msg).code(W0011) };
+                        let b = if p.error { cx.error(p.span, p.msg).code(E0207) } else { cx.warn(p.span, p.msg).code(W0013) };
                         let _ = b.help(p.help);
                     }
                     let single = e.heads.len() == 1;
@@ -959,6 +992,8 @@ struct VoiceBuilder<'a, 'b> {
     pending_beam: bool,
     pending_graces: Vec<GraceNote>,
     pending_cmds: Vec<Command>,
+    /// Commands for the next event (`#pedals`, `#manual`, `#drawbars`).
+    next_cmds: Vec<(Command, Span)>,
     open_slurs: Vec<(Option<String>, usize)>,
     /// Open hairpins by name (`None` = the unnamed one).
     open_hairpins: Vec<(Option<String>, usize, bool)>,
@@ -1087,6 +1122,32 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
         for id in std::mem::take(&mut self.pending_slurs) {
             self.open_slurs.push((id, idx));
         }
+        for (cmd, span) in std::mem::take(&mut self.next_cmds) {
+            match cmd {
+                Command::TextHere(ms) => {
+                    ev.texts.extend(ms);
+                    // A registration goes outside the other texts at its note.
+                    ev.texts.sort_by_key(|m| m.role == "registration");
+                }
+                Command::Drawbars(d) => ev.drawbars.push(d),
+                Command::Pedals(p) => {
+                    let mut hp = HarpPedals { auto: p.auto, show: p.show, enclosure: p.enclosure, placement: p.placement, text: p.text, scope: p.scope, span, ..Default::default() };
+                    for (step, alter) in p.pedals {
+                        hp.pedals[step as usize] = Some(alter);
+                    }
+                    // Two at one time: the later wins, pedal by pedal.
+                    if let Some(old) = ev.harp_pedals.take() {
+                        for i in 0..7 {
+                            if hp.pedals[i].is_none() {
+                                hp.pedals[i] = old.pedals[i];
+                            }
+                        }
+                    }
+                    ev.harp_pedals = Some(hp);
+                }
+                _ => {}
+            }
+        }
         self.time = ev.end();
         self.voice.events.push(ev);
         for cmd in std::mem::take(&mut self.pending_cmds) {
@@ -1143,7 +1204,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
             }
             Command::Fingering(f) => {
                 if ev.kind != EvKind::Note {
-                    self.cx.warn(span, "a fingering needs a note").code(W0011).label("on a rest");
+                    self.cx.warn(span, "a fingering needs a note").code(W0013).label("on a rest");
                 } else {
                     // `-0` on a fretted note: play it on an open string if one sounds it.
                     if let (Some(frets), [h]) = (&self.frets, ev.heads.as_mut_slice()) {
@@ -1458,6 +1519,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     self.cx.warn(span, "`#capo` applies to fretted instruments").code(W0006).label(format!("{p} is not one"));
                 }
             },
+            Command::Pedals(_) | Command::TextHere(_) | Command::Drawbars(_) => self.next_cmds.push((cmd, span)),
             Command::SetInstrument { id, name, short } => {
                 self.inst_changes.retain(|c| c.0 != self.time);
                 self.inst_changes.push((self.time, id, name, short, span));
@@ -1538,6 +1600,7 @@ fn new_builder<'a, 'b>(cx: &'a mut Ctx<'b>, tl: &'a mut Timeline, tk: &'a mut Ti
         pending_beam: false,
         pending_graces: vec![],
         pending_cmds: vec![],
+        next_cmds: vec![],
         open_slurs: vec![],
         open_hairpins: vec![],
         lines: vec![],
@@ -2035,6 +2098,10 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         if !parts[pi].changes.is_empty() {
             place_instrument_changes(&mut parts[pi], &mut staves, style, &crate::rules::hidden(&doc.rules));
         }
+    }
+    // Harp pedals: settings worked out, notes checked.
+    for part in &parts {
+        harp_pedals(&mut cx, part, &mut staves, style);
     }
     read_fingerings(&mut cx, &parts, &mut staves, style, &crate::rules::hidden(&doc.rules));
 
@@ -2552,6 +2619,100 @@ mod tests {
         s.staves[st].voices[0].events.iter().flat_map(|e| e.texts.iter().map(move |t| (e.time, t.text.clone()))).collect()
     }
 
+    fn pedals_at(s: &Score) -> Vec<(Frac, [Option<i8>; 7], bool)> {
+        let mut out: Vec<(Frac, [Option<i8>; 7], bool)> = s.staves.iter().flat_map(|st| st.voices.iter().flat_map(|v| v.events.iter().filter_map(|e| e.harp_pedals.as_ref().map(|p| (e.time, p.pedals, p.generated))))).collect();
+        out.sort_by_key(|p| p.0);
+        out
+    }
+
+    fn engrave_diags(src: &str) -> Vec<Diagnostic> {
+        match crate::engrave(src, &crate::Options::default()) {
+            Ok(o) => o.diagnostics,
+            Err(d) => d,
+        }
+    }
+
+    fn codes(d: &[Diagnostic]) -> Vec<&'static str> {
+        d.iter().map(|d| d.code).collect()
+    }
+
+    #[test]
+    fn harp_opening_worked_out_from_key_and_notes() {
+        // E♭ major, with an A♮ in the music: the A pedal is natural.
+        let (s, d) = build_src("#key(eb, major)\n#part(harp)[ #staff[ g4 a bb c ] #staff[ eb,1 ] ]");
+        assert!(codes(&d).is_empty(), "{d:?}");
+        let p = pedals_at(&s);
+        assert_eq!(p.len(), 1);
+        // C D E F G A B
+        assert_eq!(p[0].1, [Some(0), Some(0), Some(-1), Some(0), Some(0), Some(0), Some(-1)]);
+        assert!(p[0].2, "an opening nobody wrote is generated");
+    }
+
+    #[test]
+    fn harp_notes_checked_against_pedals() {
+        let (_, d) = build_src("#part(harp)[ #staff[ #pedals(\"d c# b | e f g a\") c4 c c c | #pedals(\"cn\") c1 ] #staff[ c,1 | c1 ] ]");
+        // One warning for the C♮s while the C pedal is sharp, none after the change.
+        assert_eq!(codes(&d), vec![W0011], "{d:?}");
+        // Enharmonic spelling: B♯ is played by the B string, sharp.
+        let (_, d) = build_src("#part(harp)[ #staff[ #pedals(\"d c b# | e f g a\") b#4 c ] #staff[ r1 ] ]");
+        assert!(codes(&d).is_empty(), "{d:?}");
+        // Checking off.
+        let d = engrave_diags("#set pedals(check: off)\n#part(harp)[ #staff[ #pedals(\"d c# b | e f g a\") c1 ] #staff[ r1 ] ]");
+        assert!(codes(&d).is_empty(), "{d:?}");
+    }
+
+    #[test]
+    fn harp_pedal_changes() {
+        // Two pedals of the left foot at once.
+        let (_, d) = build_src("#part(harp)[ #staff[ #pedals(\"d c b | e f g a\") c1 | #pedals(\"c# d#\") c#1 ] #staff[ r1 | r1 ] ]");
+        assert_eq!(codes(&d), vec![W0012], "{d:?}");
+        // Automatic changes go in the last rest before the note.
+        let src = "#set pedals(auto-changes: true)\n#part(harp)[ #staff[ #pedals(\"d c b | e f g a\") c2 r4 r4 | c#1 ] #staff[ r1 | r1 ] ]";
+        assert!(codes(&engrave_diags(src)).is_empty());
+        let (doc, mut d, sources) = crate::parser::parse(src);
+        let mut style = Style::default();
+        style.pedals.auto_changes = true;
+        let s = build(&sources, &doc, &Options::default(), &style, &mut d);
+        let p = pedals_at(&s);
+        let change = p.iter().find(|p| p.1[0] == Some(1)).expect("a change to C♯");
+        assert_eq!(change.0, Frac::new(3, 4));
+        assert!(change.2);
+    }
+
+    #[test]
+    fn harp_reminder_after_tacet() {
+        let (s, _) = build_src("#part(harp)[ #staff[ #pedals(\"d c b | e f g a\") c1 | R1*8 | c1 ] #staff[ r1 | R1*8 | r1 ] ]");
+        let p = pedals_at(&s);
+        assert_eq!(p.len(), 2, "{p:?}");
+        assert_eq!(p[1].0, Frac::int(9));
+        assert!(p[1].1.iter().all(Option::is_some));
+    }
+
+    #[test]
+    fn pedals_and_drawbars_elsewhere() {
+        let (s, d) = build_src("#part(flute)[ #pedals(\"c#\") c1 ]");
+        assert_eq!(codes(&d), vec![W0006]);
+        assert!(pedals_at(&s).is_empty());
+        let (_, d) = build_src("#part(organ)[ #staff[ #drawbars(\"888000000\") c1 ] #staff[ r1 ] #staff[ r1 ] ]");
+        assert_eq!(codes(&d), vec![W0006]);
+        let (s, d) = build_src("#part(drawbar-organ)[ #staff[ #drawbars(\"88 8000 000\") c1 ] #staff[ r1 ] ]");
+        assert!(codes(&d).is_empty(), "{d:?}");
+        assert_eq!(s.staves[0].voices[0].events[0].drawbars[0].digits, vec![8, 8, 8, 0, 0, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn organ_texts_go_on_the_next_note() {
+        let (s, d) = build_src("#part(organ)[ #staff[ c4 #manual(gt) d #stops(add: \"Trumpet 8'\", off: \"Mixture\") e f ] #staff[ r1 ] #staff[ r1 ] ]");
+        assert!(codes(&d).is_empty(), "{d:?}");
+        let t = texts(&s, 0);
+        assert_eq!(t[0], (Frac::new(1, 4), "#\"Gt.\"".to_string()));
+        assert_eq!(t[1], (Frac::new(1, 2), "\\+ #\"Trumpet 8′\" − #\"Mixture\"".to_string()));
+        let (s, _) = build_src("#part(organ)[ #staff[ #manual(sw) #registration(sw: \"Oboe 8'\", ped: [_Bourdon_ 16'], couplers: (\"Sw/Ped\")) c1 ] #staff[ r1 ] #staff[ r1 ] ]");
+        let t: Vec<String> = texts(&s, 0).into_iter().map(|t| t.1).collect();
+        // The manual nearest the staff, then the registration from its last line up.
+        assert_eq!(t, vec!["#\"Sw.\"", "#\"Sw./Ped.\"", "*Ped.* _Bourdon_ 16′", "*Sw.* #\"Oboe 8′\""]);
+    }
+
     #[test]
     fn instrument_option_and_changes() {
         let (s, d) = build_src("#key(c, major)\n#part(reed1, name: \"Reed 1\", instrument: clarinet)[ c'1 | r2 #set instrument(clarinet-a) r2 | c1 | r1 | #set instrument(clarinet) c1 ]");
@@ -2830,5 +2991,235 @@ mod tests {
         assert_eq!(s.measures[1].bar_end, BarType::RepeatEnd);
         let (s, _) = build_src("#part(flute)[ c1 | d1 ]");
         assert_eq!(s.measures[1].bar_end, BarType::Final);
+    }
+}
+
+/// Feet of the harp pedals by step (C = 0 … B = 6): the left foot works
+/// D, C and B, the right foot E, F, G and A.
+pub const HARP_LEFT_FOOT: [u8; 3] = [1, 0, 6];
+pub const HARP_RIGHT_FOOT: [u8; 4] = [2, 3, 4, 5];
+
+/// The letter of a pedal, by step.
+pub fn step_letter(step: u8) -> char {
+    ['C', 'D', 'E', 'F', 'G', 'A', 'B'][step as usize % 7]
+}
+
+/// Harp pedals of one part: work out `#pedals(auto)` and the opening
+/// setting, check every note against the pedals, add the changes the music
+/// needs (`pedals.auto-changes`) and the reminders after a tacet.
+fn harp_pedals(cx: &mut Ctx, part: &Part, staves: &mut [Staff], style: &Style) {
+    let range = part.staves.clone();
+    // Drawbars belong to drawbar organs.
+    for si in range.clone() {
+        for v in &mut staves[si].voices {
+            for e in &mut v.events {
+                if !e.drawbars.is_empty() && part.instrument_at(e.time).id != "drawbar-organ" {
+                    e.drawbars.clear();
+                    let name = if part.name.is_empty() { part.instrument.name.to_string() } else { part.name.clone() };
+                    cx.warn(e.span, "`#drawbars` applies to drawbar organs").code(W0006).label(format!("{name} is not one")).help("use `#part(drawbar-organ)` for a Hammond-style organ");
+                }
+            }
+        }
+    }
+    let is_harp = |t: Frac| part.instrument_at(t).id == "harp";
+    let ever_harp = part.instrument.id == "harp" || part.changes.iter().any(|c| c.instrument.id == "harp");
+    // (staff, voice, event) of every event that is the part's own music.
+    let mut own: Vec<(usize, usize, usize)> = vec![];
+    for si in range.clone() {
+        if staves[si].tab.is_some() {
+            continue;
+        }
+        for (vi, v) in staves[si].voices.iter().enumerate() {
+            if v.cue {
+                continue;
+            }
+            for ei in 0..v.events.len() {
+                own.push((si, vi, ei));
+            }
+        }
+    }
+    let ev = |staves: &[Staff], (si, vi, ei): (usize, usize, usize)| -> Event { staves[si].voices[vi].events[ei].clone() };
+    if !ever_harp {
+        for &k in &own {
+            let e = &mut staves[k.0].voices[k.1].events[k.2];
+            if let Some(p) = e.harp_pedals.take() {
+                let name = if part.name.is_empty() { part.instrument.name.to_string() } else { part.name.clone() };
+                cx.warn(p.span, "`#pedals` applies to harps").code(W0006).label(format!("{name} is not one"));
+            }
+        }
+        return;
+    }
+    let mut by_time = own.clone();
+    by_time.sort_by(|a, b| {
+        let (ea, eb) = (&staves[a.0].voices[a.1].events[a.2], &staves[b.0].voices[b.1].events[b.2]);
+        ea.time.cmp(&eb.time).then(a.0.cmp(&b.0)).then(a.1.cmp(&b.1))
+    });
+    let notes: Vec<(usize, usize, usize)> = by_time
+        .iter()
+        .copied()
+        .filter(|&k| {
+            let e = &staves[k.0].voices[k.1].events[k.2];
+            e.kind == EvKind::Note && !e.heads.is_empty() && is_harp(e.time)
+        })
+        .collect();
+    let Some(&first_note) = notes.first() else { return };
+    let first_time = staves[first_note.0].voices[first_note.1].events[first_note.2].time;
+    let key_at = |staves: &[Staff], si: usize, t: Frac| -> Key {
+        let bars = &staves[si].bars;
+        bars.iter().rev().find(|b| b.start <= t).or(bars.first()).map(|b| b.key).unwrap_or_else(Key::open)
+    };
+
+    // The opening setting: written at or before the first note, or worked out.
+    let has_opening = by_time.iter().any(|&k| {
+        let e = &staves[k.0].voices[k.1].events[k.2];
+        e.time <= first_time && e.harp_pedals.as_ref().is_some_and(|p| p.full() || p.auto)
+    });
+    if !has_opening {
+        // On the earliest event of the part, in its top staff where there is one.
+        let k = by_time.iter().copied().filter(|k| k.0 == range.start).min_by_key(|k| staves[k.0].voices[k.1].events[k.2].time).unwrap_or(by_time[0]);
+        let e = &mut staves[k.0].voices[k.1].events[k.2];
+        let mut p = e.harp_pedals.take().unwrap_or_default();
+        p.auto = true;
+        p.generated = true;
+        p.scope = part.scope;
+        e.harp_pedals = Some(p);
+    }
+
+    // Marks in time order.
+    let marks: Vec<(usize, usize, usize)> = by_time.iter().copied().filter(|&k| staves[k.0].voices[k.1].events[k.2].harp_pedals.is_some()).collect();
+    // Work out `auto` settings from the notes up to the next mark.
+    let mut state: [Option<i8>; 7] = [None; 7];
+    for (mi, &k) in marks.iter().enumerate() {
+        let e = ev(staves, k);
+        let mut p = e.harp_pedals.clone().unwrap();
+        if p.auto {
+            let next = marks.get(mi + 1).map(|&n| staves[n.0].voices[n.1].events[n.2].time);
+            let key = key_at(staves, k.0, e.time);
+            for step in 0..7u8 {
+                if p.pedals[step as usize].is_some() {
+                    continue;
+                }
+                let used = notes.iter().map(|&n| &staves[n.0].voices[n.1].events[n.2]).filter(|n| n.time >= e.time && next.map_or(true, |t| n.time < t)).flat_map(|n| n.heads.iter()).find(|h| h.pitch.step == step).map(|h| h.pitch.alter);
+                p.pedals[step as usize] = Some(used.or(state[step as usize]).unwrap_or_else(|| key.alter_for(step)).clamp(-1, 1));
+            }
+            p.auto = false;
+        }
+        for i in 0..7 {
+            if let Some(a) = p.pedals[i] {
+                state[i] = Some(a);
+            }
+        }
+        staves[k.0].voices[k.1].events[k.2].harp_pedals = Some(p);
+    }
+
+    // Walk the notes with the pedals as they stand.
+    let st = &style.pedals;
+    let mut state: [Option<i8>; 7] = [None; 7];
+    let mut last_use: [Frac; 7] = [Frac::ZERO; 7];
+    // The alteration each pedal was last warned about, until it changes.
+    let mut warned: [Option<i8>; 7] = [None; 7];
+    let mut mark_i = 0;
+    let mut prev_end: Option<Frac> = None;
+    let bars: Vec<(Frac, Frac)> = staves[range.start].bars.iter().map(|b| (b.start, b.start + b.len)).collect();
+    for &nk in &notes {
+        let n = ev(staves, nk);
+        // Apply the marks up to this note, checking the written changes.
+        while mark_i < marks.len() {
+            let mk = marks[mark_i];
+            let me = &staves[mk.0].voices[mk.1].events[mk.2];
+            if me.time > n.time {
+                break;
+            }
+            let p = me.harp_pedals.clone().unwrap();
+            if !p.generated && !p.full() && st.check != "off" {
+                let moved: Vec<u8> = (0..7u8).filter(|&s| p.pedals[s as usize].is_some_and(|a| state[s as usize] != Some(a))).collect();
+                for (foot, steps) in [("left", &HARP_LEFT_FOOT[..]), ("right", &HARP_RIGHT_FOOT[..])] {
+                    let on: Vec<u8> = moved.iter().copied().filter(|s| steps.contains(s)).collect();
+                    if on.len() > 1 {
+                        let names: Vec<String> = on.iter().map(|s| step_letter(*s).to_string()).collect();
+                        cx.warn(p.span, format!("the {foot} foot changes {} at once", names.join(" and "))).code(W0012).note("a harpist moves one pedal per foot at a time; spread the changes out where the music allows");
+                    }
+                }
+            }
+            for i in 0..7 {
+                if let Some(a) = p.pedals[i] {
+                    state[i] = Some(a);
+                    warned[i] = None;
+                }
+            }
+            mark_i += 1;
+        }
+        // A reminder of the whole setting after a long rest.
+        if let Some(pe) = prev_end {
+            let rest_bars = bars.iter().filter(|(s, e)| *s >= pe && *e <= n.time).count() as u32;
+            if st.repeat_after_tacet > 0 && rest_bars >= st.repeat_after_tacet && state.iter().all(Option::is_some) {
+                let e = &mut staves[nk.0].voices[nk.1].events[nk.2];
+                let mut p = e.harp_pedals.take().unwrap_or_else(|| HarpPedals { generated: true, scope: part.scope, ..Default::default() });
+                p.pedals = state;
+                p.show = p.show.or(Some("diagram".into()));
+                e.harp_pedals = Some(p);
+            }
+        }
+        for h in n.heads.iter().chain(n.graces.iter().flat_map(|g| g.heads.iter())) {
+            let step = h.pitch.step as usize;
+            let alter = h.pitch.alter;
+            if state[step] == Some(alter) || n.tie_in {
+                last_use[step] = last_use[step].max(n.end());
+                continue;
+            }
+            let pedal = step_letter(h.pitch.step);
+            let acc = |a: i8| match a {
+                -1 => "♭",
+                1 => "♯",
+                0 => "♮",
+                _ => "",
+            };
+            if !(-1..=1).contains(&alter) {
+                if st.check != "off" {
+                    cx.warn(n.span, format!("{}{} cannot be played on the harp", step_letter(h.pitch.step), if alter > 0 { "𝄪" } else { "𝄫" })).code(W0011).note("a harp pedal is only flat, natural or sharp; spell the note on the next string");
+                }
+                continue;
+            }
+            if st.auto_changes {
+                // The latest rest after the last note that needed the old setting.
+                let from = last_use[step];
+                let rest = by_time.iter().copied().filter(|&k| {
+                    let e = &staves[k.0].voices[k.1].events[k.2];
+                    matches!(e.kind, EvKind::Rest | EvKind::MeasureRest) && e.time >= from && e.time < n.time && k.0 >= range.start
+                }).max_by_key(|k| staves[k.0].voices[k.1].events[k.2].time);
+                if rest.is_none() && from > n.time {
+                    cx.warn(n.span, format!("no time to change the {pedal} pedal to {pedal}{} before this note", acc(alter))).code(W0012).note("another note needs the old setting until this one");
+                }
+                let at = rest.unwrap_or(nk);
+                let e = &mut staves[at.0].voices[at.1].events[at.2];
+                let mut p = e.harp_pedals.take().unwrap_or_else(|| HarpPedals { generated: true, scope: part.scope, span: n.span, ..Default::default() });
+                p.pedals[step] = Some(alter);
+                e.harp_pedals = Some(p);
+                state[step] = Some(alter);
+                last_use[step] = n.end();
+                continue;
+            }
+            if st.check != "off" && warned[step] != Some(alter) {
+                warned[step] = Some(alter);
+                let now = state[step].map(acc).unwrap_or("");
+                let written = format!("{pedal}{}", acc(alter));
+                let other = |s: u8, a: i8| crate::pitch::Pitch::new(s, a, h.pitch.octave);
+                // The same sound on a neighbouring string, as the pedals stand.
+                let enh = [(h.pitch.step + 6) % 7, (h.pitch.step + 1) % 7].into_iter().find_map(|s| {
+                    let a = state[s as usize]?;
+                    let p = other(s, a);
+                    (p.semitones().rem_euclid(12) == h.pitch.semitones().rem_euclid(12)).then(|| format!("{}{}", step_letter(s), acc(a)))
+                });
+                let mut w = cx.warn(n.span, format!("{written} needs the {pedal} pedal {}", match alter { -1 => "flat", 1 => "sharp", _ => "natural" }))
+                    .code(W0011)
+                    .label(format!("the {pedal} pedal is {pedal}{now} here"))
+                    .help(format!("change it before this note: `#pedals(\"{}{}\")`", pedal.to_ascii_lowercase(), match alter { -1 => "b", 1 => "#", _ => "n" }));
+                if let Some(e) = enh {
+                    w = w.note(format!("or write {e}, which the pedals already play"));
+                }
+                let _ = w;
+            }
+        }
+        prev_end = Some(prev_end.map_or(n.end(), |p| p.max(n.end())));
     }
 }
