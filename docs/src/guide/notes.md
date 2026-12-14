@@ -37,6 +37,19 @@ so `c4 d e f` is four quarter notes. The first note of a staff defaults to a qua
 #part(oboe)[ c4 r d | R | r8 e f4 r | R*2 | g2. ]
 ```
 
+A rest that fills its whole bar is a full-bar rest however it is written:
+`r1` in 4/4, `r2.` in 6/8 or 3/4, or a longer rest that runs across barlines
+(`r1` in 2/4 fills two bars). It is drawn and spaced exactly as `R` is: a
+centred whole rest (a breve rest in bars of 4/2 and longer), and in a part a run
+of such bars is combined into a multi-bar rest just as `R*n` is. A rest in a
+tuplet, a rest after grace notes, and a rest that fills a `#partial` pickup bar
+keep their written value.
+
+```rastrum
+#time(6/8)
+#part(clarinet)[ c4. d | r2. | e4. r | r2. | R | f2. ]
+```
+
 Spacers hold a voice's place without printing anything. They are useful when a
 second voice enters partway through a bar:
 
