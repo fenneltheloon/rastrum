@@ -2,7 +2,9 @@
 //!
 //! The pipeline is `parse` → `model::build` (semantic score) → `layout::engrave`
 //! (spacing, line breaking, drawing) → [`Output`] (one SVG per system plus text
-//! overlays that the host, usually Typst, places using its own fonts).
+//! overlays that the host, usually Typst, places using its own fonts). The
+//! phases are memoized so that recompiling after an edit is fast: see
+//! [`incremental`].
 //!
 //! Projects can span several files (`#include "path"`); pass a loader to
 //! [`engrave_project`]. All engraving settings live in [`style::Style`], which
@@ -15,6 +17,7 @@ pub mod commands;
 pub mod diagnostic;
 pub mod fretted;
 pub mod glyphs;
+pub mod incremental;
 pub mod instruments;
 pub mod layout;
 pub mod model;
@@ -105,25 +108,31 @@ pub fn engrave(src: &str, opts: &Options) -> Result<Output, Vec<Diagnostic>> {
 /// Parse and engrave a project whose main file may include others.
 /// `loader` receives paths relative to the main file's folder.
 pub fn engrave_project(src: &str, loader: Loader, opts: &Options) -> Result<Output, Vec<Diagnostic>> {
-    let (doc, mut diags, sources) = parser::parse_project(src, loader);
+    incremental::engrave(&incremental::SourceWorld { main: src, loader }, opts)
+}
+
+/// Engrave a parsed project: evaluate and lay out (see [`incremental`]).
+pub(crate) fn engrave_parsed(parsed: &incremental::Parsed, opts: &Options) -> Result<Output, Vec<Diagnostic>> {
+    let (doc, sources) = (&parsed.doc, &parsed.sources);
+    let mut diags = parsed.diags.clone();
     if diags.iter().any(|d| d.is_error()) {
         return Err(diags);
     }
     if !doc.movements.is_empty() {
-        return work::engrave(&doc, &sources, opts, diags);
+        return work::engrave(doc, sources, opts, diags);
     }
-    check_outputs(&doc, &sources, &mut diags);
-    let Some((doc, opts)) = for_output(&doc, &sources, opts, &mut diags) else {
+    check_outputs(doc, sources, &mut diags);
+    let Some((doc, opts)) = for_output(doc, sources, opts, &mut diags) else {
         return Err(diags);
     };
     let opts = &opts;
-    let style = resolve_style(&doc, &sources, opts, &mut diags);
-    let score = model::build(&sources, &doc, opts, &style, &mut diags);
+    let style = resolve_style(&doc, sources, opts, &mut diags);
+    let score = model::build(sources, &doc, opts, &style, &mut diags);
     if diags.iter().any(|d| d.is_error()) {
         return Err(diags);
     }
     let page = page_for(&style, opts, score.staves.len());
-    let mut out = layout::engrave(&score, &style, &page, opts);
+    let mut out = incremental::layout(&score, &style, &page, opts);
     out.labels = doc.parts.iter().map(|p| p.handle.clone()).collect();
     out.part_scores = part_scores(&doc);
     out.diagnostics = diags;
@@ -132,12 +141,18 @@ pub fn engrave_project(src: &str, loader: Loader, opts: &Options) -> Result<Outp
 
 /// Labels of the parts of a project that get a part score, without engraving.
 pub fn part_score_labels(src: &str, loader: Loader) -> Result<Vec<String>, Vec<Diagnostic>> {
-    let (doc, mut diags, sources) = parser::parse_project(src, loader);
-    check_outputs(&doc, &sources, &mut diags);
+    let parsed = parse(src, loader);
+    let (doc, sources, mut diags) = (&parsed.doc, &parsed.sources, parsed.diags.clone());
+    check_outputs(doc, sources, &mut diags);
     if diags.iter().any(|d| d.is_error()) {
         return Err(diags);
     }
-    Ok(part_scores(&doc))
+    Ok(part_scores(doc))
+}
+
+/// Parse a project, memoized (see [`incremental::parse`]).
+pub fn parse(src: &str, loader: Loader) -> std::sync::Arc<incremental::Parsed> {
+    incremental::parse(&incremental::SourceWorld { main: src, loader })
 }
 
 /// Labels of the parts that get a part score: every part, unless
@@ -173,11 +188,11 @@ pub fn part_scores(doc: &ast::Document) -> Vec<String> {
 /// Titles of the movements of a work, in order (empty for a work without
 /// `#movement` blocks), without engraving.
 pub fn movement_titles(src: &str, loader: Loader) -> Result<Vec<Option<String>>, Vec<Diagnostic>> {
-    let (doc, diags, _) = parser::parse_project(src, loader);
-    if diags.iter().any(|d| d.is_error()) {
-        return Err(diags);
+    let parsed = parse(src, loader);
+    if parsed.diags.iter().any(|d| d.is_error()) {
+        return Err(parsed.diags.clone());
     }
-    Ok(work::titles(&doc))
+    Ok(work::titles(&parsed.doc))
 }
 
 /// Every part label used by `#parts(…)` blocks must name a part.
@@ -331,17 +346,18 @@ pub fn check_project(src: &str, loader: Loader) -> Vec<Diagnostic> {
 
 /// Parse and check a project with these options.
 pub fn check_project_with(src: &str, loader: Loader, opts: &Options) -> Vec<Diagnostic> {
-    let (doc, mut diags, sources) = parser::parse_project(src, loader);
+    let parsed = parse(src, loader);
+    let (doc, sources, mut diags) = (&parsed.doc, &parsed.sources, parsed.diags.clone());
     if diags.iter().any(|d| d.is_error()) {
         return diags;
     }
     if !doc.movements.is_empty() {
-        work::check(&doc, &sources, opts, &mut diags);
+        work::check(doc, sources, opts, &mut diags);
         return diags;
     }
-    check_outputs(&doc, &sources, &mut diags);
-    let style = resolve_style(&doc, &sources, opts, &mut diags);
-    let _ = model::build(&sources, &doc, opts, &style, &mut diags);
+    check_outputs(doc, sources, &mut diags);
+    let style = resolve_style(doc, sources, opts, &mut diags);
+    let _ = model::build(sources, doc, opts, &style, &mut diags);
     diags
 }
 
@@ -349,18 +365,8 @@ pub fn check_project_with(src: &str, loader: Loader, opts: &Options) -> Vec<Diag
 /// main file's folder). Hosts that cannot hand the engraver a loader (Typst)
 /// call this repeatedly, reading each missing file, until it returns nothing.
 pub fn missing_includes(src: &str, files: &std::collections::HashMap<String, String>) -> Vec<String> {
-    let missing = std::cell::RefCell::new(Vec::<String>::new());
-    let loader = |p: &str| -> Result<String, String> {
-        match files.get(p) {
-            Some(t) => Ok(t.clone()),
-            None => {
-                missing.borrow_mut().push(p.to_string());
-                Err("not loaded".into())
-            }
-        }
-    };
-    let _ = parser::parse_project(src, &loader);
-    let mut m = missing.into_inner();
+    let loader = |p: &str| files.get(p).cloned().ok_or_else(|| "not loaded".to_string());
+    let mut m = parse(src, &loader).failed_loads.clone();
     m.dedup();
     m
 }
@@ -369,7 +375,8 @@ pub fn missing_includes(src: &str, files: &std::collections::HashMap<String, Str
 /// inside, if any. A file that holds a whole `#movement[ … ]` block belongs to
 /// that movement. `None` if the main file does not include it.
 pub fn file_owner(src: &str, loader: Loader, file: &str) -> Option<ast::FileOwner> {
-    let (doc, _, sources) = parser::parse_project(src, loader);
+    let parsed = parse(src, loader);
+    let (doc, sources) = (&parsed.doc, &parsed.sources);
     let mut owner = doc.file_owners.iter().find(|o| o.file == file)?.clone();
     if owner.movement.is_none() {
         owner.movement = doc.movements.iter().position(|m| sources.file_of(m.span.start).name == file);
@@ -379,6 +386,5 @@ pub fn file_owner(src: &str, loader: Loader, file: &str) -> Option<ast::FileOwne
 
 /// Every file a project includes, relative to the main file's folder.
 pub fn project_files(src: &str, loader: Loader) -> Vec<String> {
-    let (_, _, sources) = parser::parse_project(src, loader);
-    sources.files.iter().skip(1).map(|f| f.name.clone()).collect()
+    parse(src, loader).sources.files.iter().skip(1).map(|f| f.name.clone()).collect()
 }

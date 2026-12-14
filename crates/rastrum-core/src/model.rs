@@ -23,7 +23,7 @@ use crate::codes::*;
 use crate::diagnostic::Builder;
 use crate::{Diagnostic, Options};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct TimeSig {
     pub num: u32,
     pub den: u32,
@@ -32,7 +32,7 @@ pub struct TimeSig {
     pub symbol: Option<TimeSymbol>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TimeSymbol {
     Common,
     Cut,
@@ -132,13 +132,13 @@ impl TimeSig {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Dir {
     Up,
     Down,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EvKind {
     Note,
     Rest,
@@ -147,7 +147,7 @@ pub enum EvKind {
     Skip,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct Head {
     pub pitch: Pitch,
     pub written: Pitch,
@@ -175,7 +175,7 @@ pub struct Head {
     pub dead: bool,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct Lyric {
     pub text: String,
     pub hyphen: bool,
@@ -183,7 +183,7 @@ pub struct Lyric {
     pub extend_until: Option<usize>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct GraceNote {
     pub heads: Vec<Head>,
     pub log: u8,
@@ -238,6 +238,44 @@ pub struct Event {
     pub span: Span,
 }
 
+/// As derived, with floats hashed by their bits. The pattern names every
+/// field, so a field added later must be added here too.
+impl std::hash::Hash for Event {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        let Event { time, dur, log, dots, kind, heads, arts, trill_upper, trill_acc, dynamics, texts, labels, chord_symbol, tuplet, beam_start, beam_end, no_beam, auto_beam, beat_groups, stem, lyrics, graces, pedal, ottava, tie_in, cue, cue_label, measure, bar, span } = self;
+        time.hash(state);
+        dur.hash(state);
+        log.hash(state);
+        dots.hash(state);
+        kind.hash(state);
+        heads.hash(state);
+        arts.hash(state);
+        trill_upper.hash(state);
+        trill_acc.hash(state);
+        dynamics.hash(state);
+        texts.hash(state);
+        labels.hash(state);
+        chord_symbol.hash(state);
+        tuplet.hash(state);
+        beam_start.hash(state);
+        beam_end.hash(state);
+        no_beam.hash(state);
+        auto_beam.hash(state);
+        beat_groups.hash(state);
+        stem.hash(state);
+        lyrics.hash(state);
+        graces.hash(state);
+        pedal.hash(state);
+        ottava.hash(state);
+        tie_in.hash(state);
+        cue.map(f64::to_bits).hash(state);
+        cue_label.hash(state);
+        measure.hash(state);
+        bar.hash(state);
+        span.hash(state);
+    }
+}
+
 impl Event {
     pub(crate) fn new(time: Frac, dur: Frac, log: u8, dots: u8, kind: EvKind, span: Span) -> Event {
         Event {
@@ -281,7 +319,7 @@ impl Event {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct Tuplet {
     pub num: u32,
     pub den: u32,
@@ -289,14 +327,14 @@ pub struct Tuplet {
     pub last: usize,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct Hairpin {
     pub start: usize,
     pub end: usize,
     pub cresc: bool,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Hash)]
 pub struct Voice {
     pub events: Vec<Event>,
     pub tuplets: Vec<Tuplet>,
@@ -310,7 +348,7 @@ pub struct Voice {
 }
 
 /// One bar of one part (all staves of a part share their bars).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct Bar {
     pub start: Frac,
     pub len: Frac,
@@ -335,7 +373,7 @@ impl Bar {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct Staff {
     pub part: usize,
     pub index_in_part: usize,
@@ -368,8 +406,20 @@ pub struct TabStaff {
     pub line_spacing: f64,
 }
 
+/// As derived, with floats hashed by their bits. The pattern names every
+/// field, so a field added later must be added here too.
+impl std::hash::Hash for TabStaff {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        let TabStaff { strings, rhythms, alone, line_spacing } = self;
+        strings.hash(state);
+        rhythms.hash(state);
+        alone.hash(state);
+        line_spacing.to_bits().hash(state);
+    }
+}
+
 /// Tunings, capos and hand positions of a fretted part over time.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Hash)]
 pub struct Frets {
     pub tunings: Vec<(Frac, Tuning)>,
     pub capos: Vec<(Frac, u8)>,
@@ -425,7 +475,7 @@ impl Staff {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct Part {
     /// The part's label (`violin1`).
     pub handle: String,
@@ -444,7 +494,7 @@ pub struct Part {
 
 /// A stretch of music between barlines shared by every staff: the unit of
 /// horizontal layout and line breaking.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct Measure {
     pub start: Frac,
     pub len: Frac,
@@ -465,7 +515,7 @@ pub struct Measure {
     pub aligned: bool,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub enum Mark {
     Tempo(TempoSpec),
     /// Label and, if given on the mark itself, its enclosure (box, circle, none).
@@ -476,7 +526,7 @@ pub enum Mark {
     Text(Markup),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct Score {
     pub header: Vec<(String, String)>,
     pub parts: Vec<Part>,
@@ -511,7 +561,7 @@ struct TimeKeys {
     align: Option<(Align, Vec<(Frac, TimeSig)>)>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Align {
     Beats,
     Bars,
@@ -603,7 +653,7 @@ struct Ctx<'a> {
 }
 
 /// A `#cue` as written: where it is and what it shows.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub(crate) struct CueReq {
     pub start: Frac,
     pub end: Frac,

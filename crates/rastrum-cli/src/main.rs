@@ -5,6 +5,7 @@
 //! available as `@local/rastrum:0.1.0` (and `@preview/rastrum:0.1.0`).
 
 mod mdbook;
+mod watch;
 mod world;
 
 use std::cell::RefCell;
@@ -20,6 +21,10 @@ rastrum — a modern music engraver built on Typst
 
 USAGE:
   rastrum compile [<input.ras|input.typ>] [-o <output>] [options]
+  rastrum watch   [<input.ras|input.typ>] [-o <output>] [options]
+                                                    compile, then recompile on every change
+  rastrum preview [<input.ras|input.typ>] [--port <n>] [--open] [options]
+                                                    live preview in the browser, updated as you type
   rastrum build   [<input.ras>] [-o <score.pdf>] [options]   full score and every part score
   rastrum parts   [<input.ras>] [-o <dir>] [options]   one part score per part
   rastrum check   [<input.ras>] [--json]            report errors and warnings
@@ -54,7 +59,10 @@ OPTIONS:
   --width <staff spaces>     system width, overriding the page
   --ppi <n>                  resolution for PNG output (default 144)
   --movement <handle|n>      only this movement of a work (repeatable)
-  --watch                    rebuild whenever a file of the project changes
+  --watch, -w                rebuild whenever a file of the project changes
+                             (`compile`, `build`, `parts`)
+  --port <n>                 port for `preview` (default 3737; 0: any free port)
+  --open                     open the `preview` in the default browser
   --root <dir>               project root for .typ files (default: input's folder)
   --color <when>             auto (default), always or never: colour diagnostics
                              (auto: when writing to a terminal and NO_COLOR is unset)
@@ -92,6 +100,10 @@ struct Args {
     new_movements: Vec<String>,
     layout: Option<String>,
     watch: bool,
+    /// `preview --port`.
+    port: Option<u16>,
+    /// `preview --open`: open the preview in the browser.
+    open: bool,
     color: Option<String>,
 }
 
@@ -132,6 +144,10 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut it = argv;
     let mut a = Args { ppi: 144.0, ..Default::default() };
     a.cmd = it.next().unwrap_or_else(|| "help".into());
+    if a.cmd == "watch" || a.cmd == "w" {
+        a.cmd = "compile".into();
+        a.watch = true;
+    }
     while let Some(arg) = it.next() {
         let mut val = |name: &str| it.next().ok_or_else(|| format!("missing value for {name}"));
         match arg.as_str() {
@@ -173,6 +189,8 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
             "--movements" => a.new_movements = val(&arg)?.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
             "--layout" => a.layout = Some(val(&arg)?),
             "--watch" | "-w" => a.watch = true,
+            "--port" => a.port = Some(val(&arg)?.parse().map_err(|_| "--port expects a number")?),
+            "--open" => a.open = true,
             "--color" | "--colour" => a.color = Some(val(&arg)?),
             "-h" | "--help" => a.cmd = "help".into(),
             s if s.starts_with('-') => return Err(format!("unknown option {s}")),
@@ -208,8 +226,11 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if args.cmd == "preview" {
+        return watch::preview(&args);
+    }
     if args.watch && matches!(args.cmd.as_str(), "compile" | "c" | "build" | "parts") {
-        return watch(&args);
+        return watch::watch(&args);
     }
     run(&args)
 }
@@ -265,6 +286,7 @@ struct Project {
 impl Project {
     fn open(args: &Args) -> Result<Project, String> {
         let path = args.input.clone().ok_or("missing input file")?;
+        watch::depend_on([path.clone()]);
         let src = std::fs::read_to_string(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
         Ok(Project { path, src, files: RefCell::new(HashMap::new()) })
     }
@@ -279,6 +301,7 @@ impl Project {
             return Ok(t.clone());
         }
         let p = self.dir().join(rel);
+        watch::depend_on([p.clone()]);
         let text = std::fs::read_to_string(&p).map_err(|e| format!("cannot read {}: {e}", p.display()))?;
         self.files.borrow_mut().insert(rel.to_string(), text.clone());
         Ok(text)
@@ -293,6 +316,9 @@ impl Project {
     fn report(&self, diags: &[Diagnostic]) -> bool {
         if !diags.is_empty() {
             eprint!("{}", rastrum_core::diagnostic::render_all(diags, self, color()));
+            if diags.iter().any(|d| d.is_error()) {
+                watch::reported(rastrum_core::diagnostic::render_all(diags, self, false));
+            }
         }
         diags.iter().any(|d| d.is_error())
     }
@@ -363,7 +389,7 @@ fn find_config(dir: &Path) -> Result<Option<(PathBuf, Config)>, String> {
 /// given, the output folder, and for a file the main file includes, which
 /// movement and part it is.
 fn in_project(mut a: Args) -> Result<Args, String> {
-    if !matches!(a.cmd.as_str(), "compile" | "c" | "build" | "parts" | "check" | "engrave" | "svg") {
+    if !matches!(a.cmd.as_str(), "compile" | "c" | "build" | "parts" | "check" | "engrave" | "svg" | "preview") {
         return Ok(a);
     }
     if a.input.as_ref().is_some_and(|p| p.extension().is_some_and(|e| e == "typ")) {
@@ -429,37 +455,17 @@ fn in_project(mut a: Args) -> Result<Args, String> {
     Ok(a)
 }
 
-/// Rebuild whenever a file of the project changes, until interrupted.
-fn watch(args: &Args) -> ExitCode {
-    let Some(input) = args.input.clone() else { return ExitCode::FAILURE };
-    let dir = input.parent().filter(|d| !d.as_os_str().is_empty()).map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("."));
-    let files = |src: &str| -> Vec<PathBuf> {
-        let mut v = vec![input.clone()];
-        let load = |p: &str| std::fs::read_to_string(dir.join(p)).map_err(|e| e.to_string());
-        v.extend(rastrum_core::project_files(src, &load).into_iter().map(|f| dir.join(f)));
-        v
-    };
-    let stamp = |fs: &[PathBuf]| -> Vec<Option<std::time::SystemTime>> { fs.iter().map(|f| std::fs::metadata(f).and_then(|m| m.modified()).ok()).collect() };
-    loop {
-        let _ = run(args);
-        let src = std::fs::read_to_string(&input).unwrap_or_default();
-        let fs = files(&src);
-        let before = stamp(&fs);
-        eprintln!("watching {} file{} (Ctrl-C to stop)", fs.len(), if fs.len() == 1 { "" } else { "s" });
-        loop {
-            std::thread::sleep(std::time::Duration::from_millis(400));
-            if stamp(&fs) != before {
-                break;
-            }
-        }
-    }
-}
-
 fn output_format(args: &Args, out: &Path) -> String {
     args.format.clone().unwrap_or_else(|| out.extension().and_then(|e| e.to_str()).unwrap_or("pdf").to_ascii_lowercase())
 }
 
 fn typeset_ras(args: &Args, project: &Project, opts: &Options, out: &Path) -> Result<(), String> {
+    let doc = ras_document(project, opts)?;
+    export(&doc, out, &output_format(args, out), args.ppi)
+}
+
+/// Engrave a score and typeset it, printing its diagnostics.
+fn ras_document(project: &Project, opts: &Options) -> Result<typst_layout::PagedDocument, String> {
     let engraved = match project.engrave(opts) {
         Ok(o) => o,
         Err(diags) => {
@@ -468,8 +474,7 @@ fn typeset_ras(args: &Args, project: &Project, opts: &Options, out: &Path) -> Re
         }
     };
     project.report(&engraved.diagnostics);
-    let doc = typeset_with(&engraved, project.dir(), Some(project))?;
-    export(&doc, out, &output_format(args, out), args.ppi)
+    typeset_with(&engraved, project.dir(), Some(project))
 }
 
 /// Marks an error message that is already drawn (diagnostics), so it is
@@ -487,10 +492,31 @@ pub fn typeset(engraved: &rastrum_core::Output, dir: PathBuf) -> Result<typst_la
 /// sources, report mistakes in its Typst markup at their place in the `.ras`
 /// files (E0204) rather than in the package.
 pub fn typeset_with(engraved: &rastrum_core::Output, dir: PathBuf, files: Option<&dyn rastrum_core::diagnostic::Files>) -> Result<typst_layout::PagedDocument, String> {
-    let json = serde_json::to_vec(engraved).map_err(|e| e.to_string())?;
-    let main = "#import \"@local/rastrum:0.1.0\": engraved-document\n#engraved-document(json(\"/__rastrum__.json\"))\n".to_string();
+    // Each system's SVG is a file of its own, so the JSON stays small and a
+    // system that did not change since the last compilation is the same file:
+    // Typst reuses its decoded image and layout (see `watch`).
+    let mut data = serde_json::to_value(engraved).map_err(|e| e.to_string())?;
+    let mut svgs = vec![];
+    if let Some(systems) = data.get_mut("systems").and_then(|s| s.as_array_mut()) {
+        for (i, sys) in systems.iter_mut().enumerate() {
+            if let Some(svg) = sys.get_mut("svg") {
+                let path = format!("/__rastrum__/system-{i}.svg");
+                let text = std::mem::replace(svg, serde_json::Value::String(path.clone()));
+                svgs.push((path, text.as_str().unwrap_or_default().as_bytes().to_vec()));
+            }
+        }
+    }
+    let json = serde_json::to_vec(&data).map_err(|e| e.to_string())?;
+    let main = "#import \"@local/rastrum:0.1.0\": engraved-document\n\
+                #let data = json(\"/__rastrum__.json\")\n\
+                #let data = data + (systems: data.systems.map(s => s + (svg: read(s.svg, encoding: none))))\n\
+                #engraved-document(data)\n"
+        .to_string();
     let mut w = world::RWorld::new(dir, main, true);
     w.add_project_file("/__rastrum__.json", json);
+    for (path, svg) in svgs {
+        w.add_project_file(&path, svg);
+    }
     let errs = match w.compile_raw() {
         Ok(doc) => return Ok(doc),
         Err(errs) => errs,
@@ -555,24 +581,31 @@ fn files_of(files: &dyn rastrum_core::diagnostic::Files) -> Vec<String> {
 fn compile(args: &Args) -> Result<(), String> {
     let path = args.input.clone().ok_or("missing input file")?;
     let out = args.output.clone().unwrap_or_else(|| path.with_extension(args.format.as_deref().unwrap_or("pdf")));
-    let is_typ = path.extension().map_or(false, |e| e == "typ");
-    if is_typ {
+    let doc = document(args)?;
+    export(&doc, &out, &output_format(args, &out), args.ppi)?;
+    eprintln!("wrote {}", out.display());
+    Ok(())
+}
+
+/// Compile the input, a `.ras` score or a `.typ` document, to laid-out pages.
+/// Diagnostics are printed; an error comes back as the message to print.
+fn document(args: &Args) -> Result<typst_layout::PagedDocument, String> {
+    let path = args.input.clone().ok_or("missing input file")?;
+    if path.extension().map_or(false, |e| e == "typ") {
         let root = args.root.clone().or_else(|| path.parent().filter(|p| !p.as_os_str().is_empty()).map(Path::to_path_buf)).unwrap_or_else(|| PathBuf::from("."));
         let root = std::fs::canonicalize(&root).unwrap_or(root);
         let abs = std::fs::canonicalize(&path).map_err(|e| e.to_string())?;
         let mut w = world::RWorld::new(root.clone(), String::new(), false);
         w.set_main_path(&abs)?;
-        let doc = w.compile()?;
-        export(&doc, &out, &output_format(args, &out), args.ppi)?;
-    } else {
-        if args.parts.len() > 1 {
-            return Err("`compile` engraves one part score at a time; use `rastrum parts` for several".into());
-        }
-        let project = Project::open(args)?;
-        typeset_ras(args, &project, &engrave_opts(args), &out)?;
+        let doc = w.compile();
+        watch::depend_on(w.dependencies());
+        return doc;
     }
-    eprintln!("wrote {}", out.display());
-    Ok(())
+    if args.parts.len() > 1 {
+        return Err("`compile` engraves one part score at a time; use `rastrum parts` for several".into());
+    }
+    let project = Project::open(args)?;
+    ras_document(&project, &engrave_opts(args))
 }
 
 /// One part score per part (or per `--part`), into `<input>.parts/` or `-o <dir>`.
