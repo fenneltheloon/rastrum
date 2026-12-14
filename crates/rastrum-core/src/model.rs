@@ -1773,6 +1773,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         let trans = transpositions[staff.part];
         for v in &mut staff.voices {
             split_at_barlines(v, &staff.bars);
+            measure_rests_from_bar_rests(v, &staff.bars);
         }
         // Written keys per bar, and the interval that takes concert pitch to
         // written pitch there (the instrument's transposition plus any
@@ -2012,6 +2013,22 @@ pub(crate) fn title_case(s: &str) -> String {
         .join(" ")
 }
 
+/// A rest that fills its whole bar is a whole-bar rest, drawn and spaced as
+/// `R` is: `r1` in 4/4, `r2.` in 6/8 or 3/4, or a longer rest that
+/// `split_at_barlines` cut at the barline. A tuplet rest, a rest with grace
+/// notes, and a rest that fills a pickup bar keep their written value.
+fn measure_rests_from_bar_rests(v: &mut Voice, bars: &[Bar]) {
+    for e in v.events.iter_mut() {
+        if e.kind != EvKind::Rest || e.tuplet.is_some() || !e.graces.is_empty() {
+            continue;
+        }
+        let b = &bars[bar_index(bars, e.time)];
+        if !b.pickup && e.time == b.start && e.dur == b.len {
+            e.kind = EvKind::MeasureRest;
+        }
+    }
+}
+
 /// Split notes and rests that cross barlines into tied pieces.
 fn split_at_barlines(v: &mut Voice, bars: &[Bar]) {
     let old = std::mem::take(&mut v.events);
@@ -2167,6 +2184,30 @@ mod tests {
         assert!(ev[1].texts.is_empty());
         let marks: Vec<(Frac, &str)> = s.marks.iter().filter_map(|(t, m)| match m { Mark::Text(m) => Some((*t, m.text.as_str())), _ => None }).collect();
         assert_eq!(marks, vec![(Frac::ZERO, "Fine"), (Frac::new(1, 4), "rit.")]);
+    }
+
+    #[test]
+    fn bar_filling_rests_are_measure_rests() {
+        let kinds = |src: &str| -> Vec<EvKind> {
+            let (s, d) = build_src(src);
+            assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
+            s.staves[0].voices[0].events.iter().map(|e| e.kind).collect()
+        };
+        use EvKind::{MeasureRest as M, Note as N, Rest as Rr};
+        // `r1` in 4/4 and `r2.` in 6/8 or 3/4 read as `R`.
+        assert_eq!(kinds("#part(flute)[ c1 | r1 | R ]"), vec![N, M, M]);
+        assert_eq!(kinds("#time(6/8) #part(flute)[ c2. | r2. | r4. r ]"), vec![N, M, Rr, Rr]);
+        assert_eq!(kinds("#time(3/4) #part(flute)[ r2. | r2 r4 ]"), vec![M, Rr, Rr]);
+        // A rest across barlines is cut there; each bar it fills is a bar rest.
+        assert_eq!(kinds("#time(2/4) #part(flute)[ r1 | c2 ]"), vec![M, M, N]);
+        // A rest that fills a pickup bar keeps its written value.
+        assert_eq!(kinds("#partial(4) #part(flute)[ r4 | c1 ]"), vec![Rr, N]);
+        // Second voices too, and the bar rest then avoids the other voice.
+        let (s, _) = build_src("#part(flute)[ #voices[ c''2 d | e1 ][ r1 | c1 ] ]");
+        assert_eq!(s.staves[0].voices[1].events[0].kind, M);
+        // A bar of only such rests is folded into a multi-bar rest like `R*n`.
+        let (s, _) = build_src("#part(flute)[ c1 | r1 | r1 | c1 ]");
+        assert!(s.staves[0].voices[0].events[1..3].iter().all(|e| e.kind == M));
     }
 
     #[test]
