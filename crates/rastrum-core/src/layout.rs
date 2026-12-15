@@ -1169,9 +1169,9 @@ impl<'a> Engraver<'a> {
         if clef_w > 0.0 {
             tail += clef_w + CLEF_CHANGE_GAP + 0.4;
         }
-        if matches!(s.measures[u.last].bar_end, BarType::RepeatEnd | BarType::RepeatBoth) {
-            tail += 1.0;
-        }
+        // A barline wider than a single line (double, final, end repeat)
+        // reaches left of the measure's end: keep the last note's room clear of it.
+        tail += self.bar_end_reach(u.last);
         let times = cols
             .iter()
             .map(|c| (c.0, note_left.iter().find(|x| x.0 == c.0).map_or(0.0, |x| x.1)))
@@ -1191,6 +1191,33 @@ impl<'a> Engraver<'a> {
         }
         cw += self.clef_after_width(m.start);
         u.change_width = cw;
+    }
+
+    /// The barline drawn at the end of measure `mi`, before any start
+    /// repeat of the next system is combined with it.
+    fn bar_end_kind(&self, mi: usize) -> BarType {
+        let s = self.s;
+        let kind = s.measures[mi].bar_end;
+        if kind == BarType::Single && self.st.barlines.double_before_key_change && mi + 1 < s.measures.len() && s.measures[mi + 1].key_change {
+            return BarType::Double;
+        }
+        kind
+    }
+
+    /// How far the barline at the end of measure `mi` reaches left of its x
+    /// beyond a single thin line, repeat dots included.
+    fn bar_end_reach(&self, mi: usize) -> f64 {
+        let bs = &self.st.barlines;
+        let (thin, thick) = (bs.thin_thickness, bs.thick_thickness);
+        let tts = self.ed.thin_thick_barline_separation;
+        let dots = bs.repeat_dot_separation + glyph("repeatDot").width();
+        match self.bar_end_kind(mi) {
+            BarType::Double => thin + bs.separation,
+            BarType::Final => thick + tts,
+            BarType::RepeatEnd => thick + tts + dots,
+            BarType::RepeatBoth => thick / 2.0 + tts + dots,
+            _ => 0.0,
+        }
     }
 
     /// Room for clef changes drawn after the barline at `t` (cue clefs).
@@ -1748,12 +1775,8 @@ impl<'a> Engraver<'a> {
         };
         for ui in plan.units.clone() {
             let u = &self.units[ui];
-            let m = &s.measures[u.last];
             let x = self.unit_end_x(plan, ui);
-            let mut kind = m.bar_end;
-            if kind == BarType::Single && self.st.barlines.double_before_key_change && u.last + 1 < s.measures.len() && s.measures[u.last + 1].key_change {
-                kind = BarType::Double;
-            }
+            let mut kind = self.bar_end_kind(u.last);
             let next_repeat = u.last + 1 < s.measures.len() && s.measures[u.last + 1].repeat_start && ui + 1 < plan.units.end;
             if next_repeat {
                 kind = if kind == BarType::RepeatEnd { BarType::RepeatBoth } else { BarType::RepeatStart };
@@ -2020,7 +2043,7 @@ impl<'a> Engraver<'a> {
                 // Before the barline, clear of it.
                 let ui = self.unit_of_measure[mi];
                 let bar_x = if self.units[ui].first == mi && ui > plan.units.start {
-                    plan.unit_x[ui - plan.units.start] - self.units[ui].change_width
+                    plan.unit_x[ui - plan.units.start] - self.units[ui].change_width - self.bar_end_reach(mi - 1)
                 } else {
                     ex - 1.2 + CLEF_CHANGE_GAP
                 };
@@ -4034,5 +4057,44 @@ mod spacing_tests {
         let g = steps(&sp, 1.0);
         assert!((g[2] - 5.0).abs() < 1e-9 && (g[3] - 5.0).abs() < 1e-9);
         assert!((g[0] - 3.0).abs() < 1e-9 && (g[7] - 3.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn wide_barlines_keep_the_last_note_clear() {
+        // Bars ending with single, double, end-repeat and final barlines:
+        // the last note of each keeps the same room before the barline's ink.
+        let out = crate::engrave("#part(flute)[ b4 b b b | b b b b || b b b b :| b b b b ]", &crate::Options::default()).unwrap();
+        let svg = &out.systems[0].svg;
+        let attr = |tag: &str, name: &str| -> f64 {
+            let Some(i) = tag.find(&format!(" {name}=\"")) else { return 0.0 };
+            tag[i + name.len() + 3..].split('"').next().unwrap().parse().unwrap()
+        };
+        let (mut heads, mut ink) = (vec![], vec![]);
+        for tag in svg.split('<').skip(1) {
+            if tag.starts_with("use") && tag.contains("#g-notehead") {
+                let x = match tag.find("translate(") {
+                    Some(i) => tag[i + 10..].split(' ').next().unwrap().parse().unwrap(),
+                    None => attr(tag, "x"),
+                };
+                heads.push(x);
+            } else if tag.starts_with("use") && tag.contains("#g-repeatDot") {
+                ink.push(attr(tag, "x"));
+            } else if tag.starts_with("rect") {
+                ink.push(attr(tag, "x"));
+            } else if tag.starts_with("line") && attr(tag, "x1") == attr(tag, "x2") && attr(tag, "stroke-width") > 0.15 && (attr(tag, "y2") - attr(tag, "y1")).abs() > 3.9 {
+                ink.push(attr(tag, "x1") - 0.08);
+            }
+        }
+        heads.sort_by(f64::total_cmp);
+        assert_eq!(heads.len(), 16, "{heads:?}");
+        let gaps: Vec<f64> = (0..4)
+            .map(|b| {
+                let last = heads[b * 4 + 3];
+                ink.iter().filter(|&&x| x > last).fold(f64::MAX, |a, &x| a.min(x)) - last
+            })
+            .collect();
+        for g in &gaps[1..] {
+            assert!((g - gaps[0]).abs() < 0.4, "{gaps:?}");
+        }
     }
 }
