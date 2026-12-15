@@ -27,6 +27,15 @@ space (`spacing.after-barline`, 0.15 by default), so the room after the barline
 grows with the spacing of the measure and the first note does not look crowded
 against it.
 
+Before a barline, the last note keeps the same room whatever the barline: a
+double, final or end-repeat barline is wider than a single line, so its bar
+grows by the extra width (and the repeat dots) instead of pushing the barline
+into the last note's space.
+
+```rastrum
+#part(cello)[ c8 e g c b g e d || c e g c b g e d :| c e g c b g e d |. ]
+```
+
 ```rastrum
 #part(voice)[
   c8 d e f g4 a8 b
