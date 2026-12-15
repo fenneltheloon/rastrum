@@ -4,7 +4,7 @@
 #import "/typst/rastrum/lib.typ": score, rastrum-blocks, engrave
 
 #set page(paper: "a4", margin: 15mm)
-#set text(font: "Libertinus Serif", size: 10pt)
+#set text(font: "Noto Sans", size: 10pt)
 #show: rastrum-blocks
 
 = The Dorian Mode
@@ -20,7 +20,7 @@ engraved inline from a raw block:
 Score text is set by Typst in Noto Serif by default; pass `font:` (or the
 `text.font` style setting) to match your document:
 
-#score(staff-space: 1.5mm, font: "Libertinus Serif", ```rastrum
+#score(staff-space: 1.5mm, font: "Noto Sans", ```rastrum
 #key(d, dorian)
 #time(3/4)
 #part(soprano)[

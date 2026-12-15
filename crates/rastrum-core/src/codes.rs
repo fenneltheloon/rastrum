@@ -605,6 +605,23 @@ that needs it (with `pedals.auto-changes`) cannot be made.
 #part(harp)[ #pedals("d c b | e f g a") c'2 d | #pedals("c# f#") c#2 f# ]
 ```
 "##;
+W0013, "music font", r##"The score asks for a music font that the host could not find, or the font
+it found lacks glyphs or its SMuFL metadata. Music is then drawn in Bravura,
+or the missing glyphs are.
+
+```rastrum
+#set music(font: "No Such Font")
+#part(violin)[ c4 d e f ]
+```
+
+Point rastrum at the font with `--font-path`, a `[fonts] paths` entry in
+`rastrum.toml`, or the font file's path; in Typst, pass it with the
+`music-font:` argument. Or use Bravura:
+
+```rastrum
+#part(violin)[ c4 d e f ]
+```
+"##;
 }
 
 #[cfg(test)]

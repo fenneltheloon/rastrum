@@ -1,7 +1,20 @@
-//! SMuFL glyph data extracted from Bravura at build time.
+//! SMuFL glyph data: Bravura's, extracted at build time, or another SMuFL
+//! font's, loaded at run time from the font file and its metadata.
 //!
 //! Coordinates are in staff spaces. Paths use SVG orientation (y down);
 //! bounding boxes and anchors keep SMuFL orientation (y up), as in the metadata.
+//!
+//! The engine draws with the *current* music font of the thread, which
+//! [`with_font`] sets for the length of one engraving. Hosts load a font with
+//! [`load`] and pass its [`MusicFont::key`] in `Options::music_font`; a glyph
+//! the font lacks is drawn from Bravura.
+
+use std::cell::Cell;
+use std::collections::HashMap;
+use std::fmt::Write as _;
+use std::sync::Mutex;
+
+include!("glyph_names.rs");
 
 #[derive(Debug)]
 pub struct GlyphData {
@@ -33,7 +46,7 @@ impl GlyphData {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct EngravingDefaults {
     pub staff_line_thickness: f64,
     pub stem_thickness: f64,
@@ -61,21 +74,243 @@ pub struct EngravingDefaults {
 
 include!(concat!(env!("OUT_DIR"), "/glyph_table.rs"));
 
-/// Look up a glyph by SMuFL name. Panics on unknown names: every name used by
-/// the engine is listed in build.rs and checked by the test below.
-pub fn glyph(name: &str) -> &'static GlyphData {
-    match GLYPHS.binary_search_by(|g| g.name.cmp(name)) {
-        Ok(i) => &GLYPHS[i],
-        Err(_) => panic!("SMuFL glyph `{name}` was not extracted; add it to build.rs"),
+/// A SMuFL music font: the glyphs the engine draws, sorted by name.
+#[derive(Debug)]
+pub struct MusicFont {
+    /// The font's name: its metadata's `fontName`, else its family name.
+    pub name: &'static str,
+    /// Identifies the loaded font (a hash of its files); `Options::music_font`.
+    pub key: &'static str,
+    pub glyphs: &'static [GlyphData],
+    pub defaults: &'static EngravingDefaults,
+    /// Glyphs the font lacks, drawn from Bravura instead.
+    pub missing: &'static [&'static str],
+    /// False when the font came without its SMuFL metadata: bounding boxes
+    /// and advances are measured from the outlines, and there are no anchors.
+    pub has_metadata: bool,
+}
+
+static BRAVURA: MusicFont = MusicFont { name: "Bravura", key: "bravura", glyphs: GLYPHS, defaults: &ENGRAVING_DEFAULTS, missing: &[], has_metadata: true };
+
+thread_local! {
+    static CURRENT: Cell<&'static MusicFont> = const { Cell::new(&BRAVURA) };
+}
+
+/// Loaded fonts by key. Fonts are loaded once per process and kept: a host
+/// uses a handful at most.
+static LOADED: Mutex<Option<HashMap<String, &'static MusicFont>>> = Mutex::new(None);
+
+/// Bravura, the built-in music font.
+pub fn bravura() -> &'static MusicFont {
+    &BRAVURA
+}
+
+/// The music font glyphs are drawn from now.
+pub fn current() -> &'static MusicFont {
+    CURRENT.with(|c| c.get())
+}
+
+/// Run `f` with `font` as the current music font.
+pub fn with_font<R>(font: &'static MusicFont, f: impl FnOnce() -> R) -> R {
+    struct Restore(&'static MusicFont);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            CURRENT.with(|c| c.set(self.0));
+        }
     }
+    let _restore = Restore(CURRENT.with(|c| c.replace(font)));
+    f()
+}
+
+/// A font loaded with [`load`], by its key; `bravura` is Bravura.
+pub fn by_key(key: &str) -> Option<&'static MusicFont> {
+    if key == BRAVURA.key {
+        return Some(&BRAVURA);
+    }
+    LOADED.lock().ok()?.as_ref()?.get(key).copied()
+}
+
+/// True if a music font setting names Bravura (or is empty).
+pub fn is_bravura(name: &str) -> bool {
+    let n = name.trim();
+    n.is_empty() || n.eq_ignore_ascii_case("bravura") || n.eq_ignore_ascii_case("default")
+}
+
+/// Look up a glyph by SMuFL name in the current font, falling back to
+/// Bravura. Panics on unknown names: every name used by the engine is listed
+/// in `glyph_names.rs` and checked by the test below.
+pub fn glyph(name: &str) -> &'static GlyphData {
+    try_glyph(name).unwrap_or_else(|| panic!("SMuFL glyph `{name}` was not extracted; add it to glyph_names.rs"))
 }
 
 pub fn try_glyph(name: &str) -> Option<&'static GlyphData> {
-    GLYPHS.binary_search_by(|g| g.name.cmp(name)).ok().map(|i| &GLYPHS[i])
+    let find = |gs: &'static [GlyphData]| gs.binary_search_by(|g| g.name.cmp(name)).ok().map(|i| &gs[i]);
+    find(current().glyphs).or_else(|| find(GLYPHS))
 }
 
+/// The current font's engraving defaults.
 pub fn defaults() -> &'static EngravingDefaults {
-    &ENGRAVING_DEFAULTS
+    current().defaults
+}
+
+/// Load a SMuFL font from its file (OpenType or TrueType; the first font of a
+/// collection) and, if there is one, its metadata JSON
+/// (`<name>_metadata.json`). Loading the same files again returns the same
+/// font. Errors when the file is not a font or has no SMuFL glyphs.
+pub fn load(font: &[u8], metadata: Option<&[u8]>) -> Result<&'static MusicFont, String> {
+    let key = format!("{:032x}", crate::incremental::hash128(&(font, metadata)));
+    if let Some(f) = by_key(&key) {
+        return Ok(f);
+    }
+    let loaded = parse(font, metadata, &key)?;
+    let leaked: &'static MusicFont = Box::leak(Box::new(loaded));
+    let mut map = LOADED.lock().map_err(|_| "music font cache poisoned".to_string())?;
+    Ok(*map.get_or_insert_with(HashMap::new).entry(key).or_insert(leaked))
+}
+
+fn leak(s: String) -> &'static str {
+    Box::leak(s.into_boxed_str())
+}
+
+fn parse(data: &[u8], metadata: Option<&[u8]>, key: &str) -> Result<MusicFont, String> {
+    let face = ttf_parser::Face::parse(data, 0).map_err(|e| format!("not a font file ({e})"))?;
+    let meta: serde_json::Value = match metadata {
+        Some(m) => serde_json::from_slice(m).map_err(|e| format!("the SMuFL metadata is not valid JSON: {e}"))?,
+        None => serde_json::Value::Null,
+    };
+    let family = face
+        .names()
+        .into_iter()
+        .filter(|n| n.is_unicode() && (n.name_id == ttf_parser::name_id::TYPOGRAPHIC_FAMILY || n.name_id == ttf_parser::name_id::FAMILY))
+        .max_by_key(|n| n.name_id == ttf_parser::name_id::TYPOGRAPHIC_FAMILY)
+        .and_then(|n| n.to_string());
+    let name = meta["fontName"].as_str().map(str::to_string).or(family).unwrap_or_else(|| "unnamed font".into());
+    let sp = face.units_per_em() as f64 / 4.0; // one staff space = 1/4 em in SMuFL
+    let mut glyphs = Vec::with_capacity(GLYPHS.len());
+    let mut missing = vec![];
+    for b in GLYPHS {
+        let gid = char::from_u32(b.codepoint).and_then(|c| face.glyph_index(c));
+        let Some(gid) = gid else {
+            missing.push(b.name);
+            continue;
+        };
+        let mut out = PathOut { s: String::new(), sp };
+        face.outline_glyph(gid, &mut out);
+        let bbox = &meta["glyphBBoxes"][b.name];
+        let bbox = if bbox.is_object() {
+            let (sw, ne) = (pair(&bbox["bBoxSW"]), pair(&bbox["bBoxNE"]));
+            [sw[0], sw[1], ne[0], ne[1]]
+        } else if let Some(r) = face.glyph_bounding_box(gid) {
+            [r3(r.x_min as f64 / sp), r3(r.y_min as f64 / sp), r3(r.x_max as f64 / sp), r3(r.y_max as f64 / sp)]
+        } else {
+            [0.0; 4]
+        };
+        let advance = meta["glyphAdvanceWidths"][b.name].as_f64().map(r3).or_else(|| face.glyph_hor_advance(gid).map(|a| r3(a as f64 / sp))).unwrap_or(bbox[2]);
+        let anchors: Vec<(&'static str, f64, f64)> = meta["glyphsWithAnchors"][b.name]
+            .as_object()
+            .map(|o| {
+                o.iter()
+                    .map(|(k, v)| {
+                        let p = pair(v);
+                        (GLYPHS.iter().flat_map(|g| g.anchors.iter()).find(|a| a.0 == k).map_or_else(|| leak(k.clone()), |a| a.0), p[0], p[1])
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        glyphs.push(GlyphData { name: b.name, codepoint: b.codepoint, path: leak(out.s.trim().to_string()), bbox, advance, anchors: Box::leak(anchors.into_boxed_slice()) });
+    }
+    for core in ["noteheadBlack", "gClef"] {
+        if missing.contains(&core) {
+            let cp = GLYPHS.iter().find(|g| g.name == core).map_or(0, |g| g.codepoint);
+            return Err(format!("`{name}` is not a SMuFL music font: it has no `{core}` glyph (U+{cp:04X})"));
+        }
+    }
+    let defaults = engraving_defaults(&meta["engravingDefaults"]);
+    Ok(MusicFont {
+        name: leak(name),
+        key: leak(key.to_string()),
+        glyphs: Box::leak(glyphs.into_boxed_slice()),
+        defaults: Box::leak(Box::new(defaults)),
+        missing: Box::leak(missing.into_boxed_slice()),
+        has_metadata: meta.is_object(),
+    })
+}
+
+/// A font's `engravingDefaults`, with Bravura's for any it leaves out.
+fn engraving_defaults(v: &serde_json::Value) -> EngravingDefaults {
+    let mut d = ENGRAVING_DEFAULTS.clone();
+    macro_rules! read {
+        ($($field:ident = $key:literal),* $(,)?) => {
+            $( if let Some(x) = v[$key].as_f64() { d.$field = x; } )*
+        };
+    }
+    read!(
+        staff_line_thickness = "staffLineThickness", stem_thickness = "stemThickness", beam_thickness = "beamThickness",
+        beam_spacing = "beamSpacing", leger_line_thickness = "legerLineThickness", leger_line_extension = "legerLineExtension",
+        slur_endpoint_thickness = "slurEndpointThickness", slur_midpoint_thickness = "slurMidpointThickness",
+        tie_endpoint_thickness = "tieEndpointThickness", tie_midpoint_thickness = "tieMidpointThickness",
+        thin_barline_thickness = "thinBarlineThickness", thick_barline_thickness = "thickBarlineThickness",
+        barline_separation = "barlineSeparation", thin_thick_barline_separation = "thinThickBarlineSeparation",
+        repeat_barline_dot_separation = "repeatBarlineDotSeparation", bracket_thickness = "bracketThickness",
+        sub_bracket_thickness = "subBracketThickness", hairpin_thickness = "hairpinThickness",
+        tuplet_bracket_thickness = "tupletBracketThickness", lyric_line_thickness = "lyricLineThickness",
+        repeat_ending_line_thickness = "repeatEndingLineThickness", pedal_line_thickness = "pedalLineThickness",
+    );
+    d
+}
+
+/// Rounded to 1/1000 staff space, as build.rs writes Bravura's table.
+fn r3(v: f64) -> f64 {
+    (v * 1000.0).round() / 1000.0
+}
+
+fn pair(v: &serde_json::Value) -> [f64; 2] {
+    [r3(v[0].as_f64().unwrap_or(0.0)), r3(v[1].as_f64().unwrap_or(0.0))]
+}
+
+/// Outlines as SVG path data in staff spaces, y down (as build.rs writes them).
+struct PathOut {
+    s: String,
+    sp: f64,
+}
+
+impl PathOut {
+    fn p(&mut self, x: f32, y: f32) {
+        let x = x as f64 / self.sp;
+        let y = -(y as f64) / self.sp;
+        write!(self.s, "{} {} ", fmt(x), fmt(y)).unwrap();
+    }
+}
+
+fn fmt(v: f64) -> String {
+    let r = (v * 1000.0).round() / 1000.0;
+    let s = format!("{r}");
+    if s == "-0" { "0".into() } else { s }
+}
+
+impl ttf_parser::OutlineBuilder for PathOut {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.s.push('M');
+        self.p(x, y);
+    }
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.s.push('L');
+        self.p(x, y);
+    }
+    fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
+        self.s.push('Q');
+        self.p(x1, y1);
+        self.p(x, y);
+    }
+    fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
+        self.s.push('C');
+        self.p(x1, y1);
+        self.p(x2, y2);
+        self.p(x, y);
+    }
+    fn close(&mut self) {
+        self.s.push_str("Z ");
+    }
 }
 
 #[cfg(test)]
@@ -87,5 +322,36 @@ mod tests {
         assert!((g.width() - 1.18).abs() < 0.01);
         assert!(g.anchor("stemUpSE").is_some());
         assert!(!g.path.is_empty());
+    }
+
+    #[test]
+    fn every_listed_glyph_is_extracted() {
+        for n in GLYPH_NAMES {
+            assert!(try_glyph(n).is_some(), "{n}");
+        }
+    }
+
+    /// Bravura loaded at run time matches the table build.rs extracted.
+    #[test]
+    fn loading_bravura_matches_the_built_in_table() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/bravura");
+        let font = std::fs::read(dir.join("Bravura.otf")).unwrap();
+        let meta = std::fs::read(dir.join("bravura_metadata.json")).unwrap();
+        let f = load(&font, Some(&meta)).unwrap();
+        assert_eq!(f.name, "Bravura");
+        assert!(f.missing.is_empty() && f.has_metadata);
+        assert!(std::ptr::eq(f, load(&font, Some(&meta)).unwrap()), "loaded once");
+        for (a, b) in f.glyphs.iter().zip(GLYPHS) {
+            assert_eq!((a.name, a.path, a.bbox, a.advance), (b.name, b.path, b.bbox, b.advance));
+            assert_eq!(a.anchors, b.anchors, "{}", a.name);
+        }
+        // Without metadata: boxes from the outlines, no anchors.
+        let bare = load(&font, None).unwrap();
+        assert!(!bare.has_metadata);
+        let g = bare.glyphs.iter().find(|g| g.name == "noteheadBlack").unwrap();
+        assert!((g.width() - 1.18).abs() < 0.02, "{}", g.width());
+        with_font(bare, || assert!(glyph("noteheadBlack").anchor("stemUpSE").is_none()));
+        assert!(glyph("noteheadBlack").anchor("stemUpSE").is_some(), "Bravura again after with_font");
+        assert!(load(b"not a font", None).is_err());
     }
 }

@@ -36,6 +36,7 @@ use serde::Deserialize;
 
 pub use render::{MovementOut, Output, PageOut, SystemOut, TextItem};
 pub use diagnostic::{Diagnostic, Severity};
+pub use glyphs::MusicFont;
 pub use source::{Loader, Sources};
 pub use style::Style;
 
@@ -87,6 +88,11 @@ pub struct Options {
     /// shown on its first system only.
     #[serde(skip)]
     pub tacet_staves: Vec<String>,
+    /// The music font to draw with: the key of a font loaded with
+    /// [`glyphs::load`]. `None`: Bravura. Hosts find the font the score asks
+    /// for with [`music_font_request`], load it, and set this.
+    #[serde(skip)]
+    pub music_font: Option<String>,
 }
 
 impl Options {
@@ -113,6 +119,7 @@ impl Default for Options {
             first_mark: 0,
             hidden: vec![],
             tacet_staves: vec![],
+            music_font: None,
         }
     }
 }
@@ -128,7 +135,83 @@ pub fn engrave(src: &str, opts: &Options) -> Result<Output, Vec<Diagnostic>> {
 /// Parse and engrave a project whose main file may include others.
 /// `loader` receives paths relative to the main file's folder.
 pub fn engrave_project(src: &str, loader: Loader, opts: &Options) -> Result<Output, Vec<Diagnostic>> {
-    incremental::engrave(&incremental::SourceWorld { main: src, loader }, opts)
+    glyphs::with_font(music_font(opts), || incremental::engrave(&incremental::SourceWorld { main: src, loader }, opts))
+}
+
+/// The music font of these options: the loaded font they name, else Bravura.
+fn music_font(opts: &Options) -> &'static glyphs::MusicFont {
+    opts.music_font.as_deref().and_then(glyphs::by_key).unwrap_or_else(glyphs::bravura)
+}
+
+/// The music font a score asks for, which the host finds and loads before
+/// engraving: `#set music(font: …, metadata: …)` in the score, or the
+/// host's style overrides.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
+pub struct MusicFontRequest {
+    /// A family name or a font file's path, relative to the main file's folder.
+    /// Empty when the score uses Bravura.
+    pub font: String,
+    /// The SMuFL metadata file's path, if the score names one.
+    pub metadata: String,
+}
+
+/// The music font a project asks for (see [`MusicFontRequest`]). A work
+/// has one music font, set at its top or in `#score[ … ]`/`#parts[ … ]`.
+pub fn music_font_request(src: &str, loader: Loader, opts: &Options) -> MusicFontRequest {
+    let parsed = parse(src, loader);
+    let mut doc = parsed.doc.clone();
+    doc.movements.clear();
+    let mut quiet = vec![];
+    let Some((doc, o)) = for_output(&doc, &parsed.sources, opts, &mut quiet) else { return MusicFontRequest::default() };
+    let style = resolve_style(&doc, &parsed.sources, &o, &mut quiet);
+    if glyphs::is_bravura(&style.music.font) {
+        return MusicFontRequest::default();
+    }
+    MusicFontRequest { font: style.music.font.trim().to_string(), metadata: style.music.metadata.trim().to_string() }
+}
+
+/// Warn when the score asks for a music font the host did not load, or the
+/// loaded font is missing glyphs or metadata.
+pub(crate) fn check_music_font(doc: &ast::Document, style: &Style, sources: &Sources, opts: &Options, diags: &mut Vec<Diagnostic>) {
+    let span = doc.style.iter().rev().find(|e| e.key.starts_with("music.")).map(|e| e.span).unwrap_or_default();
+    let font = music_font(opts);
+    if opts.music_font.is_none() || font.key == glyphs::bravura().key {
+        if !glyphs::is_bravura(&style.music.font) {
+            diagnostic::Builder::push(diags, sources, Diagnostic::warning(sources, span, format!("music font `{}` was not found; using Bravura", style.music.font)))
+                .code(codes::W0013)
+                .label("not found")
+                .help("point rastrum at the font: `--font-path <folder or file>`, `[fonts] paths` in rastrum.toml, or a path such as `#set music(font: \"fonts/Leland.otf\")`")
+                .note("in Typst, pass the font itself: `music-font: read(\"Leland.otf\", encoding: none)`");
+        }
+        return;
+    }
+    if !font.has_metadata {
+        diagnostic::Builder::push(diags, sources, Diagnostic::warning(sources, span, format!("music font `{}` has no SMuFL metadata", font.name)))
+            .code(codes::W0013)
+            .help("put its `<name>_metadata.json` beside the font file, or name it: `#set music(metadata: \"leland_metadata.json\")`")
+            .note("without it, glyph boxes are measured from the outlines and stems attach at the noteheads' edges");
+    }
+}
+
+/// Warn when the engraving draws glyphs the music font lacks (and so draws
+/// from Bravura). Read from the output, so it holds for cached layouts too.
+pub(crate) fn check_missing_glyphs(out: &mut Output, doc: &ast::Document, sources: &Sources, opts: &Options) {
+    let font = music_font(opts);
+    if font.missing.is_empty() {
+        return;
+    }
+    let svgs: Vec<&str> = out.systems.iter().flat_map(|s| std::iter::once(s.svg.as_str()).chain(s.dynamics.values().map(|d| d.svg.as_str()))).collect();
+    let used: Vec<&str> = font.missing.iter().copied().filter(|n| svgs.iter().any(|s| s.contains(&format!("id=\"g-{n}\"")))).collect();
+    if used.is_empty() {
+        return;
+    }
+    let span = doc.style.iter().rev().find(|e| e.key.starts_with("music.")).map(|e| e.span).unwrap_or_default();
+    let n = used.len();
+    let mut diags = std::mem::take(&mut out.diagnostics);
+    diagnostic::Builder::push(&mut diags, sources, Diagnostic::warning(sources, span, format!("music font `{}` lacks {n} glyph{} this score uses; drawn from Bravura", font.name, if n == 1 { "" } else { "s" })))
+        .code(codes::W0013)
+        .note(format!("missing: {}", used.join(", ")));
+    out.diagnostics = diags;
 }
 
 /// Engrave a parsed project: evaluate and lay out (see [`incremental`]).
@@ -152,6 +235,7 @@ pub(crate) fn engrave_parsed(parsed: &incremental::Parsed, opts: &Options) -> Re
     }
     let opts = &opts;
     let style = resolve_style(&doc, sources, opts, &mut diags);
+    check_music_font(&doc, &style, sources, opts, &mut diags);
     let score = model::build(sources, &doc, opts, &style, &mut diags);
     if diags.iter().any(|d| d.is_error()) {
         return Err(diags);
@@ -162,6 +246,7 @@ pub(crate) fn engrave_parsed(parsed: &incremental::Parsed, opts: &Options) -> Re
     out.labels = doc.parts.iter().map(|p| p.handle.clone()).collect();
     out.part_scores = part_scores(&parsed.doc);
     out.diagnostics = diags;
+    check_missing_glyphs(&mut out, &doc, sources, opts);
     Ok(out)
 }
 
@@ -394,6 +479,10 @@ pub fn check_project(src: &str, loader: Loader) -> Vec<Diagnostic> {
 
 /// Parse and check a project with these options.
 pub fn check_project_with(src: &str, loader: Loader, opts: &Options) -> Vec<Diagnostic> {
+    glyphs::with_font(music_font(opts), || check_project_in_font(src, loader, opts))
+}
+
+fn check_project_in_font(src: &str, loader: Loader, opts: &Options) -> Vec<Diagnostic> {
     let parsed = parse(src, loader);
     let (doc, sources, mut diags) = (&parsed.doc, &parsed.sources, parsed.diags.clone());
     if diags.iter().any(|d| d.is_error()) {
@@ -405,6 +494,7 @@ pub fn check_project_with(src: &str, loader: Loader, opts: &Options) -> Vec<Diag
     }
     check_outputs(doc, sources, &mut diags);
     let style = resolve_style(doc, sources, opts, &mut diags);
+    check_music_font(doc, &style, sources, opts, &mut diags);
     let _ = model::build(sources, doc, opts, &style, &mut diags);
     diags
 }

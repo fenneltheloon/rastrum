@@ -1,5 +1,5 @@
 //! A minimal Typst `World`: project files from disk, the Rastrum package served
-//! from memory, and embedded + system fonts.
+//! from memory, and the user's, embedded and system fonts (see `fonts`).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -20,28 +20,39 @@ const PKG_LIB: &str = include_str!("../../../typst/rastrum/lib.typ");
 const PKG_TOML: &str = include_str!("../../../typst/rastrum/typst.toml");
 const PKG_WASM: &[u8] = include_bytes!("../../../typst/rastrum/rastrum.wasm");
 
-/// Noto Serif, Rastrum's default text font, embedded so scores look the same
-/// everywhere, and Noto Sans, the default font for tablature fret numbers.
-const NOTO_SERIF: [&[u8]; 5] = [
-    include_bytes!("../../../assets/fonts/noto-serif/NotoSerif-Regular.ttf"),
-    include_bytes!("../../../assets/fonts/noto-serif/NotoSerif-Italic.ttf"),
-    include_bytes!("../../../assets/fonts/noto-serif/NotoSerif-Bold.ttf"),
-    include_bytes!("../../../assets/fonts/noto-serif/NotoSerif-BoldItalic.ttf"),
-    include_bytes!("../../../assets/fonts/noto-sans/NotoSans-Regular.ttf"),
+/// The text fonts Rastrum ships, embedded so scores look the same
+/// everywhere: Noto Serif (score text), Noto Serif Display (titles), Noto
+/// Sans (tablature) and Noto Sans Display, each in four styles. See
+/// `assets/fonts/README.md`.
+macro_rules! noto {
+    ($($dir:literal / $file:literal),* $(,)?) => {
+        [$(include_bytes!(concat!("../../../assets/fonts/", $dir, "/", $file, ".ttf")) as &[u8]),*]
+    };
+}
+const BUNDLED: [&[u8]; 16] = noto![
+    "noto-serif" / "NotoSerif-Regular", "noto-serif" / "NotoSerif-Italic", "noto-serif" / "NotoSerif-Bold", "noto-serif" / "NotoSerif-BoldItalic",
+    "noto-serif-display" / "NotoSerifDisplay-Regular", "noto-serif-display" / "NotoSerifDisplay-Italic", "noto-serif-display" / "NotoSerifDisplay-Bold", "noto-serif-display" / "NotoSerifDisplay-BoldItalic",
+    "noto-sans" / "NotoSans-Regular", "noto-sans" / "NotoSans-Italic", "noto-sans" / "NotoSans-Bold", "noto-sans" / "NotoSans-BoldItalic",
+    "noto-sans-display" / "NotoSansDisplay-Regular", "noto-sans-display" / "NotoSansDisplay-Italic", "noto-sans-display" / "NotoSansDisplay-Bold", "noto-sans-display" / "NotoSansDisplay-BoldItalic",
 ];
+
 
 fn fonts() -> &'static FontStore {
     static FONTS: OnceLock<FontStore> = OnceLock::new();
     FONTS.get_or_init(|| {
         let mut store = FontStore::new();
-        for data in NOTO_SERIF {
+        // The user's fonts first, so that they win over bundled fonts of the
+        // same family.
+        store.extend(crate::fonts::user_fonts());
+        for data in BUNDLED {
             store.extend(Font::iter(Bytes::new(data)).map(|f| {
                 let info = f.info().clone();
                 (f, info)
             }));
         }
-        store.extend(typst_kit::fonts::embedded());
-        store.extend(typst_kit::fonts::system());
+        if !crate::fonts::config().ignore_system {
+            store.extend(typst_kit::fonts::system());
+        }
         store
     })
 }

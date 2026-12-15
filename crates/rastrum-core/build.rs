@@ -6,66 +6,8 @@
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-/// Every SMuFL glyph the engine may draw. Missing names fail the build.
-const GLYPHS: &[&str] = &[
-    // noteheads
-    "noteheadDoubleWhole", "noteheadWhole", "noteheadHalf", "noteheadBlack",
-    "noteheadXWhole", "noteheadXHalf", "noteheadXBlack", "noteheadCircleX",
-    "noteheadTriangleUpBlack", "noteheadTriangleUpHalf", "noteheadTriangleUpWhole",
-    "noteheadDiamondBlack", "noteheadDiamondHalf", "noteheadDiamondWhole",
-    "noteheadSlashVerticalEnds", "noteheadSlashWhiteHalf", "noteheadSlashWhiteWhole",
-    "noteheadParenthesisLeft", "noteheadParenthesisRight",
-    // clefs
-    "gClef", "fClef", "cClef", "gClef8vb", "gClef8va", "gClef15ma", "gClef15mb",
-    "fClef8vb", "fClef8va", "unpitchedPercussionClef1", "6stringTabClef", "4stringTabClef",
-    "gClefChange", "fClefChange", "cClefChange",
-    // accidentals
-    "accidentalSharp", "accidentalFlat", "accidentalNatural", "accidentalDoubleSharp",
-    "accidentalDoubleFlat", "accidentalParensLeft", "accidentalParensRight",
-    "accidentalQuarterToneSharpStein", "accidentalQuarterToneFlatStein",
-    "accidentalThreeQuarterTonesSharpStein", "accidentalNarrowReversedFlat",
-    // time signatures
-    "timeSig0", "timeSig1", "timeSig2", "timeSig3", "timeSig4", "timeSig5", "timeSig6",
-    "timeSig7", "timeSig8", "timeSig9", "timeSigCommon", "timeSigCutCommon", "timeSigPlus",
-    // rests
-    "restDoubleWhole", "restWhole", "restHalf", "restQuarter", "rest8th", "rest16th",
-    "rest32nd", "rest64th", "rest128th",
-    // flags
-    "flag8thUp", "flag8thDown", "flag16thUp", "flag16thDown", "flag32ndUp", "flag32ndDown",
-    "flag64thUp", "flag64thDown", "flag128thUp", "flag128thDown",
-    // dots
-    "augmentationDot",
-    // articulations
-    "articStaccatoAbove", "articStaccatoBelow", "articTenutoAbove", "articTenutoBelow",
-    "articAccentAbove", "articAccentBelow", "articMarcatoAbove", "articMarcatoBelow",
-    "articStaccatissimoAbove", "articStaccatissimoBelow", "articTenutoStaccatoAbove",
-    "articTenutoStaccatoBelow", "articAccentStaccatoAbove", "articAccentStaccatoBelow",
-    "articMarcatoStaccatoAbove", "articMarcatoStaccatoBelow",
-    "fermataAbove", "fermataBelow", "breathMarkComma", "caesura",
-    // ornaments
-    "ornamentTrill", "ornamentTurn", "ornamentTurnInverted", "ornamentShortTrill", "ornamentMordent",
-    "wiggleTrill",
-    // dynamics
-    "dynamicPiano", "dynamicMezzo", "dynamicForte", "dynamicRinforzando", "dynamicSforzando",
-    "dynamicZ", "dynamicNiente",
-    // tuplets
-    "tuplet0", "tuplet1", "tuplet2", "tuplet3", "tuplet4", "tuplet5", "tuplet6", "tuplet7",
-    "tuplet8", "tuplet9", "tupletColon",
-    // brackets & braces
-    "brace", "bracketTop", "bracketBottom",
-    // repeats & navigation
-    "repeatDot", "segno", "coda", "repeat1Bar",
-    // metronome marks
-    "metNoteDoubleWhole", "metNoteWhole", "metNoteHalfUp", "metNoteQuarterUp", "metNote8thUp",
-    "metNote16thUp", "metAugmentationDot",
-    // instrument techniques
-    "harpPedalRaised", "harpPedalCentered", "harpPedalLowered", "harpPedalDivider",
-    "keyboardPedalPed", "keyboardPedalUp", "stringsUpBow", "stringsDownBow",
-    "stringsHarmonic", "brassMuteClosed", "brassMuteOpen", "pluckedSnapPizzicatoAbove",
-    "graceNoteSlashStemUp", "graceNoteSlashStemDown",
-    // multi-measure rest
-    "restHBarLeft", "restHBarMiddle", "restHBarRight",
-];
+// The glyph list, shared with the crate.
+include!("src/glyph_names.rs");
 
 fn main() {
     let root = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap())
@@ -77,6 +19,7 @@ fn main() {
         println!("cargo:rerun-if-changed={}", p.display());
     }
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=src/glyph_names.rs");
 
     let font_data = std::fs::read(&font_path).expect("read Bravura.otf");
     let face = ttf_parser::Face::parse(&font_data, 0).expect("parse Bravura.otf");
@@ -88,7 +31,7 @@ fn main() {
     let names: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&names_path).unwrap()).expect("glyphnames json");
 
-    let mut sorted: Vec<&str> = GLYPHS.to_vec();
+    let mut sorted: Vec<&str> = GLYPH_NAMES.to_vec();
     sorted.sort();
     sorted.dedup();
 

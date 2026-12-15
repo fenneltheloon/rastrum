@@ -255,7 +255,7 @@ pub const COMMANDS: &[CommandDoc] = &[
     C::new(&["caesura"], "Techniques", Note, "Caesura after the note.", "c2 #caesura d"),
     // ── Text ──
     C::new(&["markup", "text"], "Text", Note,
-        "Staff or system text at the preceding note. Bracketed content is Typst markup: `*bold*`, `_emphasis_`, `#smallcaps[…]` and any other Typst markup work, and a dynamic is written `#p`, `#mf`, … and drawn in the music font. Parentheses hold options only; the text goes in the brackets. The shorthand attaches plain text to the note: `c4^\"dolce\"` (above), `c4_\"pizz.\"` (below) or `c4-\"text\"` (automatic); `#markup` attaches the same way, `c4_#markup[_sub._ #p]`, or stands on its own after the note. In a part it is staff text; in `#global[ … ]`, or with `system: true`, it is system text (above the top staff or below the bottom one, in the score and every part). Text is upright and regular unless its options or markup say otherwise. Named arguments other than those below are Typst `text()` arguments, given as Typst values: `fill: red`, `font: \"Libertinus Serif\"`, `tracking: 0.5pt`.",
+        "Staff or system text at the preceding note. Bracketed content is Typst markup: `*bold*`, `_emphasis_`, `#smallcaps[…]` and any other Typst markup work, and a dynamic is written `#p`, `#mf`, … and drawn in the music font. Parentheses hold options only; the text goes in the brackets. The shorthand attaches plain text to the note: `c4^\"dolce\"` (above), `c4_\"pizz.\"` (below) or `c4-\"text\"` (automatic); `#markup` attaches the same way, `c4_#markup[_sub._ #p]`, or stands on its own after the note. In a part it is staff text; in `#global[ … ]`, or with `system: true`, it is system text (above the top staff or below the bottom one, in the score and every part). Text is upright and regular unless its options or markup say otherwise. Named arguments other than those below are Typst `text()` arguments, given as Typst values: `fill: red`, `font: \"Noto Sans\"`, `tracking: 0.5pt`.",
         "c4^\"dolce\" d e_\"pizz.\" f | g_#markup[_sub._ #p] a b #markup(placement: above, weight: \"bold\")[solo] c")
         .params(&[
             named("placement", "above | below | auto", "Where the text goes. `auto` (the default): above the staff, below it for the lower voice of a staff with several voices; above the system for system text. Also set by a `^`, `_` or `-` prefix."),
@@ -264,7 +264,7 @@ pub const COMMANDS: &[CommandDoc] = &[
             named("size", "length", "Text size: `11pt`, `4mm`, or relative to the default, `1.2em`."),
             named("style", "normal | italic | oblique", "Typst font style. Default `normal`."),
             named("weight", "regular | bold | …", "Typst font weight, e.g. `\"bold\"` or `600`. Default `regular`."),
-            named("font", "string | array", "Typst font family, e.g. `\"Libertinus Serif\"`."),
+            named("font", "string | array", "Typst font family, e.g. `\"Noto Sans\"`."),
             named("fill", "color", "Typst text colour, e.g. `red`, `rgb(\"#555\")`."),
             named("stroke", "stroke", "Typst text outline."),
             named("tracking", "length", "Typst letter spacing."),

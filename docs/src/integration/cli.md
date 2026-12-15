@@ -49,6 +49,15 @@ as that movement or that part of that movement. `build` and `parts` write to
 the project's `output` folder. See
 [Multi-file projects](../guide/multi-file.md#the-project-file).
 
+## Fonts
+
+`--font-path <folder or file>` (repeatable) loads fonts from a folder, searched
+with its subfolders, or from one font file: text fonts for `#set text(font: …)`
+and SMuFL music fonts for `#set music(font: …)`. `RASTRUM_FONT_PATHS` and
+`[fonts] paths` in `rastrum.toml` add more. `--ignore-system-fonts` (or
+`ignore-system = true` under `[fonts]`) uses only the bundled fonts and the
+font paths. See [Text and fonts](../layout/text.md#your-own-fonts).
+
 `--watch` (`-w`) on `compile`, `build` and `parts` rebuilds whenever any file
 of the project changes, until you stop it with Ctrl-C:
 
@@ -137,4 +146,5 @@ The dedicated flags are shorthands for style settings and can be mixed with `--s
 | `--staff-space <mm>` | `page.staff-space` |
 | `--condensed` | `condense.enabled: true` |
 | `--font <name>` | `text.font` |
+| `--music-font <name or file>` | `music.font` |
 | `--set key=value` | any setting; the value is read as JSON when it parses (`0.6`, `true`, `["a","b"]`), else as text |
