@@ -26,17 +26,25 @@ const PKG_WASM: &[u8] = include_bytes!("../../../typst/rastrum/rastrum.wasm");
 /// variable fonts, so every weight from 100 to 900 and every width from
 /// 62.5% to 100% is available (`#set text(weight: 300, stretch: 87.5%)`).
 /// See `assets/fonts/README.md`.
+///
+/// The files are stored compressed with zstd (see build.rs), which halves
+/// what they add to the binary, and unpacked once, on first use.
 macro_rules! noto {
-    ($($dir:literal / $file:literal),* $(,)?) => {
-        [$(include_bytes!(concat!("../../../assets/fonts/", $dir, "/", $file, ".ttf")) as &[u8]),*]
+    ($($file:literal),* $(,)?) => {
+        [$(include_bytes!(concat!(env!("OUT_DIR"), "/", $file, ".ttf.zst")) as &[u8]),*]
     };
 }
 const BUNDLED: [&[u8]; 8] = noto![
-    "noto-serif" / "NotoSerif[wdth,wght]", "noto-serif" / "NotoSerif-Italic[wdth,wght]",
-    "noto-serif-display" / "NotoSerifDisplay[wdth,wght]", "noto-serif-display" / "NotoSerifDisplay-Italic[wdth,wght]",
-    "noto-sans" / "NotoSans[wdth,wght]", "noto-sans" / "NotoSans-Italic[wdth,wght]",
-    "noto-sans-display" / "NotoSansDisplay[wdth,wght]", "noto-sans-display" / "NotoSansDisplay-Italic[wdth,wght]",
+    "NotoSerif[wdth,wght]", "NotoSerif-Italic[wdth,wght]",
+    "NotoSerifDisplay[wdth,wght]", "NotoSerifDisplay-Italic[wdth,wght]",
+    "NotoSans[wdth,wght]", "NotoSans-Italic[wdth,wght]",
+    "NotoSansDisplay[wdth,wght]", "NotoSansDisplay-Italic[wdth,wght]",
 ];
+
+/// A bundled font file, unpacked.
+fn unpack(packed: &[u8]) -> Vec<u8> {
+    zstd::stream::decode_all(packed).expect("bundled fonts are valid zstd")
+}
 
 fn fonts() -> &'static FontStore {
     static FONTS: OnceLock<FontStore> = OnceLock::new();
@@ -45,8 +53,8 @@ fn fonts() -> &'static FontStore {
         // The user's fonts first, so that they win over bundled fonts of the
         // same family.
         store.extend(crate::fonts::user_fonts());
-        for data in BUNDLED {
-            store.extend(Font::iter(Bytes::new(data)).map(|f| {
+        for packed in BUNDLED {
+            store.extend(Font::iter(Bytes::new(unpack(packed))).map(|f| {
                 let info = f.info().clone();
                 (f, info)
             }));
@@ -268,5 +276,18 @@ impl World for RWorld {
         let d = (doy - (153 * mp + 2) / 5 + 1) as u8;
         let m = if mp < 10 { mp + 3 } else { mp - 9 } as u8;
         Datetime::from_ymd((if m <= 2 { y + 1 } else { y }) as i32, m, d)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The bundled fonts unpack to the four variable Noto families.
+    #[test]
+    fn bundled_fonts_unpack() {
+        let mut families: Vec<String> = BUNDLED.iter().flat_map(|p| Font::iter(Bytes::new(unpack(p))).map(|f| f.info().family.clone())).collect();
+        families.dedup();
+        assert_eq!(families, ["Noto Serif", "Noto Serif Display", "Noto Sans", "Noto Sans Display"]);
     }
 }

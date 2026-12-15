@@ -21,3 +21,7 @@ typst-layout = "0.15.1"
 typst-pdf = "0.15.1"
 typst-render = "0.15.1"
 typst-svg = "0.15.1"
+zstd = { version = "0.13", default-features = false }
+
+[build-dependencies]
+zstd = { version = "0.13", default-features = false }
