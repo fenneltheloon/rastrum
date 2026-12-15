@@ -73,7 +73,10 @@ You can also group tab notes with `#tab[ 3s5 8 2s4 ]`, if that reads better.
 ### Hand position
 
 `#position(fret: 5)` steers the automatic choice toward the 5th position from
-there on, and `#position(fret: auto)` lets it choose freely again. A note with
+there on, and `#position(fret: auto)` lets it choose freely again.
+`#position(5)` steers the same way and also prints V over the music, and
+`#barre(5)[ … ]` prints a barré. Left- and right-hand fingerings, string numbers
+and how they work with the fret choice are in [Fingering](fingering.md#fretted-instruments). A note with
 a string given (`c4s3`, or a tab note) always keeps it.
 
 ```rastrum
@@ -126,7 +129,7 @@ Pitches are always entered at sounding pitch, like every other part.
 ```rastrum
 #time(4/4)
 #key(d, major)
-#part(guitar)[ #capo(fret: 2) d4 f# a d | <d,, a' d f#>1 |. ]
+#part(guitar)[ #capo(fret: 2) d4 f a d | <d,, a' d f>1 |. ]
 ```
 
 `capo.label` switches the label off, and `capo.roman` chooses between

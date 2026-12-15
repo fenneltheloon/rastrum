@@ -8,7 +8,7 @@ part and every oboe cue changes with it.
 ```rastrum,part=horn
 #key(f, major)
 #time(4/4)
-#part(oboe)[ f4-p( g a bb) | c2.-< bb8 a | g1-f | R | f1 |. ]
+#part(oboe)[ f4-p( g a b) | c2.-< b8 a | g1-f | R | f1 |. ]
 #part(horn, name: "Horn in F")[ R | R | #cue(@oboe)[R] | R | c1 |. ]
 ```
 
@@ -142,7 +142,7 @@ the player reads it in their own key, and in the cued instrument's clef:
 
 ```rastrum,part=clarinet
 #key(f, major)
-#part(cello)[ f,1 | f4( g a bb) | c1 ]
+#part(cello)[ f,1 | f4( g a b) | c1 ]
 #part(clarinet, name: "Clarinet in B♭")[ c1 | #cue(@cello)[R] | f1 ]
 ```
 

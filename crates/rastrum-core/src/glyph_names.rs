@@ -58,6 +58,7 @@ pub const GLYPH_NAMES: &[&str] = &[
     // instrument techniques
     "harpPedalRaised", "harpPedalCentered", "harpPedalLowered", "harpPedalDivider",
     "keyboardPedalPed", "keyboardPedalUp", "stringsUpBow", "stringsDownBow",
+    "stringsThumbPosition", "keyboardPedalToe1", "keyboardPedalToe2", "keyboardPedalHeel1", "keyboardPedalHeel2",
     "stringsHarmonic", "brassMuteClosed", "brassMuteOpen", "pluckedSnapPizzicatoAbove",
     "graceNoteSlashStemUp", "graceNoteSlashStemDown",
     // multi-measure rest

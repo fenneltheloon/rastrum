@@ -1,0 +1,262 @@
+//! Fingerings, string numbers and their kin on noteheads.
+//!
+//! Above and below, a fingering sits close to the note: beyond the notehead
+//! (or the stem end, on the stem side) and any staccato or tenuto, inside
+//! slurs, and below fermatas and ornaments. A chord's fingerings stack, the
+//! highest note's at the top. Fingerings to the left of the note (the fretted
+//! convention) stand in a column left of the accidentals and widen the note's
+//! space like an accidental.
+
+use super::{markup_style, Engraver, Shape};
+use crate::fingering::{Finger, Part, Side};
+use crate::glyphs::glyph;
+use crate::model::{Dir, Event};
+use crate::render::{markup_plain, text_width, Canvas};
+
+/// One piece of a fingering row: text or a glyph, and its width.
+enum Piece {
+    Text(String),
+    Glyph(&'static str, f64),
+}
+
+/// Cap height of fingering digits, as a share of the text size.
+const CAP: f64 = 0.72;
+
+impl Engraver<'_> {
+    /// Text size of a fingering.
+    fn finger_size(&self, f: &Finger) -> f64 {
+        let base = self.st.fingering.size;
+        match &f.markup {
+            Some(m) => self.markup_size(m, base),
+            None => base,
+        }
+    }
+
+    /// Scale of a fingering glyph (thumb position, toe, heel): as tall as a digit.
+    fn finger_glyph_scale(name: &str, size: f64) -> f64 {
+        let g = glyph(name);
+        let h = (g.bbox[3] - g.bbox[1]).max(0.1);
+        (size * CAP * 1.15 / h).min(1.4)
+    }
+
+    /// The rows of a fingering: one row, or one per valve for stacked valves.
+    fn finger_rows(&self, f: &Finger, size: f64) -> Vec<Vec<Piece>> {
+        let (open, close) = if self.st.fingering.editorial == "brackets" { ("[", "]") } else { ("(", ")") };
+        let wrap = |t: String| if f.editorial { format!("{open}{t}{close}") } else { t };
+        if let Some(m) = &f.markup {
+            let t = if m.markup { markup_plain(&m.text) } else { m.text.clone() };
+            return vec![vec![Piece::Text(wrap(t))]];
+        }
+        if f.stacked {
+            let digits: String = f.parts.iter().map(|p| if let Part::Text(t) = p { t.clone() } else { String::new() }).collect();
+            return digits.chars().filter(|c| c.is_ascii_digit()).map(|c| vec![Piece::Text(c.to_string())]).collect();
+        }
+        let dash = self.st.fingering.substitution == "dash";
+        let mut row = vec![];
+        let all_text = f.parts.iter().all(|p| matches!(p, Part::Text(_)));
+        if dash && all_text && f.parts.len() > 1 {
+            let t = f.parts.iter().map(|p| if let Part::Text(t) = p { t.clone() } else { String::new() }).collect::<Vec<_>>().join("–");
+            return vec![vec![Piece::Text(wrap(t))]];
+        }
+        for (i, p) in f.parts.iter().enumerate() {
+            match p {
+                Part::Text(t) => {
+                    let mut t = t.clone();
+                    if f.editorial && i == 0 {
+                        t = format!("{open}{t}");
+                    }
+                    if f.editorial && i + 1 == f.parts.len() {
+                        t.push_str(close);
+                    }
+                    row.push(Piece::Text(t));
+                }
+                Part::Glyph(g) => {
+                    let sc = Self::finger_glyph_scale(g, size);
+                    row.push(Piece::Glyph(g, sc));
+                }
+            }
+        }
+        vec![row]
+    }
+
+    fn piece_width(p: &Piece, size: f64) -> f64 {
+        match p {
+            Piece::Text(t) => text_width(t, size, false),
+            Piece::Glyph(g, sc) => glyph(g).width() * sc,
+        }
+    }
+
+    /// Gap between the pieces of a substitution.
+    fn sub_gap(size: f64) -> f64 {
+        0.45 * size
+    }
+
+    fn row_width(row: &[Piece], size: f64) -> f64 {
+        let w: f64 = row.iter().map(|p| Self::piece_width(p, size)).sum();
+        w + Self::sub_gap(size) * row.len().saturating_sub(1) as f64
+    }
+
+    /// Height of one row (a circled number is taller).
+    fn row_height(f: &Finger, size: f64) -> f64 {
+        if f.circled {
+            size * 1.24 + 0.1
+        } else {
+            size * CAP
+        }
+    }
+
+    /// Width and height of a fingering.
+    pub(super) fn finger_extent(&self, f: &Finger) -> (f64, f64) {
+        let size = self.finger_size(f);
+        let rows = self.finger_rows(f, size);
+        let w = rows.iter().map(|r| Self::row_width(r, size)).fold(0.0, f64::max);
+        let n = rows.len() as f64;
+        let h = Self::row_height(f, size) * n + 0.15 * size * (n - 1.0).max(0.0);
+        let w = if f.circled { w.max(size * 1.24) } else { w };
+        (w, h)
+    }
+
+    /// Width of the column of fingerings left of a note (0 if none).
+    pub(super) fn finger_left_width(&self, e: &Event) -> f64 {
+        e.heads
+            .iter()
+            .flat_map(|h| h.fingers.iter().filter(|f| f.side == Side::Left))
+            .map(|f| self.finger_extent(f).0)
+            .fold(0.0, f64::max)
+    }
+
+    /// Width of the column of fingerings right of a note (0 if none).
+    pub(super) fn finger_right_width(&self, e: &Event) -> f64 {
+        e.heads
+            .iter()
+            .flat_map(|h| h.fingers.iter().filter(|f| f.side == Side::Right))
+            .map(|f| self.finger_extent(f).0)
+            .fold(0.0, f64::max)
+    }
+
+    /// Draw one row of a fingering, centred on `cx`, its baseline at `y`.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_finger_row(&self, c: &mut Canvas, f: &Finger, row: &[Piece], cx: f64, y: f64, size: f64, arc_above: bool) {
+        let role = f.role;
+        if let Some(m) = &f.markup {
+            let style = markup_style(m);
+            c.markup_in(f.scope, cx, y, &m.text, m.markup, size, "middle", style, role, &m.args);
+            return;
+        }
+        if f.circled {
+            if let Some(Piece::Text(t)) = row.first() {
+                c.enclosed_text(f.scope, cx, y, t.clone(), size, "middle", "normal", role, "circle", 0.1, 0.1);
+            }
+            return;
+        }
+        let w = Self::row_width(row, size);
+        let mut x = cx - w / 2.0;
+        let mut centres = vec![];
+        for p in row {
+            let pw = Self::piece_width(p, size);
+            match p {
+                Piece::Text(t) => c.text_in(f.scope, x + pw / 2.0, y, t.clone(), size, "middle", "normal", role),
+                Piece::Glyph(g, sc) => {
+                    let gd = glyph(g);
+                    // Bottom of the glyph on the baseline.
+                    let gy = y + gd.bbox[1] * sc;
+                    c.glyph_scaled(g, x - gd.bbox[0] * sc, gy, *sc, *sc);
+                }
+            }
+            centres.push(x + pw / 2.0);
+            x += pw + Self::sub_gap(size);
+        }
+        // A substitution's fingers joined by a small arc.
+        if row.len() > 1 && f.markup.is_none() {
+            let (x1, x2) = (centres[0], centres[centres.len() - 1]);
+            let (yy, h) = if arc_above { (y - size * CAP - 0.15, -0.45) } else { (y + 0.2, 0.45) };
+            c.curve(x1, yy, x2, yy, h, 0.09, 0.03);
+        }
+    }
+
+    /// Draw a fingering with its near edge at `edge`, going up (`up`) or
+    /// down; returns its far edge.
+    fn draw_finger_at(&self, c: &mut Canvas, f: &Finger, cx: f64, edge: f64, up: bool) -> f64 {
+        let size = self.finger_size(f);
+        let rows = self.finger_rows(f, size);
+        let rh = Self::row_height(f, size);
+        let step = rh + 0.15 * size;
+        let mut near = edge;
+        // Stacked valves: the first valve nearest the note going down, the
+        // last nearest the note going up; rows are listed from the top.
+        let order: Vec<&Vec<Piece>> = if up { rows.iter().rev().collect() } else { rows.iter().collect() };
+        for row in order {
+            let baseline = if f.circled {
+                // The circle's centre is `cy` above the baseline, `ry` its radius.
+                let (cy, ry) = (size * 0.33, size * 0.62);
+                if up { near - ry - 0.05 + cy } else { near + ry + 0.05 + cy }
+            } else if up {
+                near - 0.02
+            } else {
+                near + rh
+            };
+            self.draw_finger_row(c, f, row, cx, baseline, size, up);
+            near += if up { -step } else { step };
+        }
+        near - if up { -0.15 * size } else { 0.15 * size }
+    }
+
+    /// Draw the fingerings of a note. `above` and `below` are where the
+    /// marks may start on each side (beyond the notehead, stem and close
+    /// articulations); returns the outer edges reached above and below.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn draw_fingers(&self, c: &mut Canvas, x: f64, w: f64, e: &Event, sh: &Shape, multi: bool, above: f64, below: f64) -> (f64, f64) {
+        let gap = self.st.fingering.gap;
+        let stack_gap = self.st.fingering.stack_gap;
+        let (mut top, mut bottom) = (above - gap + stack_gap, below + gap - stack_gap);
+        let (top0, bottom0) = (top, bottom);
+        let cx = x + w / 2.0;
+        // In a staff of several voices, unforced marks go to the stem side.
+        let side_of = |f: &Finger| -> Side {
+            match f.side {
+                Side::Above | Side::Below if multi && !f.forced => {
+                    if sh.stem == Some(Dir::Down) {
+                        Side::Below
+                    } else {
+                        Side::Above
+                    }
+                }
+                s => s,
+            }
+        };
+        // Above: from the lowest note up, so the highest note's are on top.
+        for h in &e.heads {
+            for f in h.fingers.iter().filter(|f| side_of(f) == Side::Above) {
+                top = self.draw_finger_at(c, f, cx, top - stack_gap, true);
+            }
+        }
+        for h in e.heads.iter().rev() {
+            for f in h.fingers.iter().filter(|f| side_of(f) == Side::Below) {
+                bottom = self.draw_finger_at(c, f, cx, bottom + stack_gap, false);
+            }
+        }
+        // Beside the note: centred on each notehead, nudged apart in chords.
+        for (side, x_edge) in [(Side::Left, x + sh.finger_left), (Side::Right, x + sh.finger_right)] {
+            let mut last: Option<f64> = None;
+            for (i, h) in e.heads.iter().enumerate() {
+                let _ = i;
+                for f in h.fingers.iter().filter(|f| f.side == side) {
+                    let size = self.finger_size(f);
+                    let (fw, fh) = self.finger_extent(f);
+                    let mut base = super::ypos(h.pos) + fh / 2.0;
+                    if let Some(l) = last {
+                        base = base.min(l - fh - 0.2);
+                    }
+                    last = Some(base);
+                    let fx = if side == Side::Left { x_edge - fw / 2.0 } else { x_edge + fw / 2.0 };
+                    let rows = self.finger_rows(f, size);
+                    if let Some(row) = rows.first() {
+                        let bl = if f.circled { base - fh / 2.0 + size * 0.33 } else { base };
+                        self.draw_finger_row(c, f, row, fx, bl, size, true);
+                    }
+                }
+            }
+        }
+        (if top < top0 { top } else { f64::INFINITY }, if bottom > bottom0 { bottom } else { f64::NEG_INFINITY })
+    }
+}

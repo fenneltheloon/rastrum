@@ -39,8 +39,8 @@ ask for the same anywhere in the music, for a new section.
 #key(eb, major)
 #time(3/4)
 #part(harp)[
-  #staff[ g4 a bb | c d eb ]
-  #staff[ eb,2. | c ]
+  #staff[ g4 an b | c d e ]
+  #staff[ e,2. | c ]
 ]
 ```
 

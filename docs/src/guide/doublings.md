@@ -36,16 +36,16 @@ everything after it, here the rest of the part:
 #time(4/4)
 #key(d, major)
 #part(flute2, name: "Flute 2", short: "Fl. 2", instrument: flute)[
-  d'4 e f# g | a1 | R*2 |
+  d'4 e f g | a1 | R*2 |
   #set instrument(piccolo)
-  a4 b c# d | e1 | r1 |
+  a4 b c d | e1 | r1 |
   #set instrument(flute)
   d,2 a | d1 |.
 ]
 #part(reed1, name: "Reed 1", instrument: clarinet)[
-  d4 e f# g | a1 | r2
+  d4 e f g | a1 | r2
   #set instrument(clarinet-a)
-  r2 | a4 b c# d | e1 | d1 | r1 | d1 | a1 |.
+  r2 | a4 b c d | e1 | d1 | r1 | d1 | a1 |.
 ]
 ```
 

@@ -4,12 +4,15 @@
 
 ```rastrum
 #key(eb, major)
-#part(flute)[ eb4 f g ab | #key(e, major) e, f# g# a | #key(c, minor) c, d eb f | #key(none) c d e f ]
+#part(flute)[ e4 f g a | #key(e, major) e, f g a | #key(c, minor) c, d e f | #key(none) c d e f ]
 ```
 
 `#key` takes a tonic and a mode: `major` (the default), `minor`, `dorian`,
 `phrygian`, `lydian`, `mixolydian` or `locrian`. The mode can also be given
 as `mode: minor`. `#key(none)` removes the key signature.
+Note names follow the key in effect: above, `e` is E♭ in the first bar and E♮
+after `#key(e, major)`, where `f` is F♯ (see
+[Pitch](pitch.md#pitch-names-and-accidentals)).
 Some instruments, such as the horn in F, have no key signature by default and
 use accidentals instead.
 
@@ -38,7 +41,7 @@ rehearsal marks, tempo and breaks. Spacers (`s1*4`) move it through time.
 #global[
   s1*2 #key(d, major) mark s1*2 #time(3/4)
 ]
-#part(flute)[ c4 d e f | g1 | f#4 e d c# | d1 | d4 e f# ]
+#part(flute)[ c4 d e f | g1 | f4 e d c | d1 | d4 e f ]
 #part(cello)[ c1 | c | d | d | d2. ]
 ```
 

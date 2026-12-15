@@ -15,6 +15,7 @@ pub mod ast;
 pub mod codes;
 pub mod commands;
 pub mod diagnostic;
+pub mod fingering;
 pub mod fretted;
 pub mod glyphs;
 pub mod incremental;
@@ -93,6 +94,12 @@ pub struct Options {
     /// for with [`music_font_request`], load it, and set this.
     #[serde(skip)]
     pub music_font: Option<String>,
+    /// Read note names the old way, before pitches followed the key (a note
+    /// without an accidental is natural; `n` forces a natural sign), and
+    /// report each note's key-relative spelling as a `W0015` suggestion.
+    /// Used by `rastrum migrate`.
+    #[serde(skip)]
+    pub legacy_pitch: bool,
 }
 
 impl Options {
@@ -120,6 +127,7 @@ impl Default for Options {
             hidden: vec![],
             tacet_staves: vec![],
             music_font: None,
+            legacy_pitch: false,
         }
     }
 }
@@ -178,7 +186,7 @@ pub(crate) fn check_music_font(doc: &ast::Document, style: &Style, sources: &Sou
     if opts.music_font.is_none() || font.key == glyphs::bravura().key {
         if !glyphs::is_bravura(&style.music.font) {
             diagnostic::Builder::push(diags, sources, Diagnostic::warning(sources, span, format!("music font `{}` was not found; using Bravura", style.music.font)))
-                .code(codes::W0013)
+                .code(codes::W0016)
                 .label("not found")
                 .help("point rastrum at the font: `--font-path <folder or file>`, `[fonts] paths` in rastrum.toml, or a path such as `#set music(font: \"fonts/Leland.otf\")`")
                 .note("in Typst, pass the font itself: `music-font: read(\"Leland.otf\", encoding: none)`");
@@ -187,7 +195,7 @@ pub(crate) fn check_music_font(doc: &ast::Document, style: &Style, sources: &Sou
     }
     if !font.has_metadata {
         diagnostic::Builder::push(diags, sources, Diagnostic::warning(sources, span, format!("music font `{}` has no SMuFL metadata", font.name)))
-            .code(codes::W0013)
+            .code(codes::W0016)
             .help("put its `<name>_metadata.json` beside the font file, or name it: `#set music(metadata: \"leland_metadata.json\")`")
             .note("without it, glyph boxes are measured from the outlines and stems attach at the noteheads' edges");
     }
@@ -209,7 +217,7 @@ pub(crate) fn check_missing_glyphs(out: &mut Output, doc: &ast::Document, source
     let n = used.len();
     let mut diags = std::mem::take(&mut out.diagnostics);
     diagnostic::Builder::push(&mut diags, sources, Diagnostic::warning(sources, span, format!("music font `{}` lacks {n} glyph{} this score uses; drawn from Bravura", font.name, if n == 1 { "" } else { "s" })))
-        .code(codes::W0013)
+        .code(codes::W0016)
         .note(format!("missing: {}", used.join(", ")));
     out.diagnostics = diags;
 }

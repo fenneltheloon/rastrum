@@ -173,7 +173,7 @@ that engraves takes these arguments:
   music-font-metadata: read("fonts/leland_metadata.json"))
 ```
 
-A score that names a font with `#set music(font: …)` gets a warning (W0013)
+A score that names a font with `#set music(font: …)` gets a warning (W0016)
 and Bravura when no `music-font:` is given; `music-font-request(source)`
 returns the path the score names, so a document can read it:
 
@@ -193,10 +193,11 @@ set and show rules name styles one or more roles: `lyric` (`lyrics`), `chord`
 (`chords`), `name` (`instrument-name`), `tempo`, `metronome`,
 `expression` (`markup`, staff text), `system-text`, `measure-number`
 (`bar-numbers`), `rehearsal` (`mark`), `ottava`, `volta`, `label` (`player-label`),
-`cue-label`, `tacet`, `instrument-change` (the warning before a doubling), `instrument-label`, `tab` (tablature fret numbers, set in `text.tab-font`)
+`cue-label`, `tacet`, `instrument-change` (the warning before a doubling), `instrument-label`, `tab` (tablature fret numbers, set in `text.tab-font`),
 `tuning` (tuning and capo labels), `harp-pedals` (`pedals`, harp pedal
-changes), `registration`, `manual` and `stops` (organ marks) and `drawbars`
-(drawbar registration numbers). Each text names its rules by `scope`,
+changes), `registration`, `manual` and `stops` (organ marks), `drawbars`
+(drawbar registration numbers), and the [fingering](../guide/fingering.md) roles `fingering`, `pluck`,
+`string-number`, `position`, `barre`, `sul` and `hand`. Each text names its rules by `scope`,
 an index into `data.scopes`; a text of role `R` is a box labelled
 `<rastrum-R>`, which the element's show rules select. A text with an
 `enclosure` (rehearsal marks, enclosed bar numbers) has its frame drawn inside

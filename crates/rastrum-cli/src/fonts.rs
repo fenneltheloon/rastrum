@@ -118,7 +118,7 @@ fn find_metadata(font_file: &Path, family: &str) -> Option<PathBuf> {
 
 /// Find and load the music font a score asks for. `base` is the main file's
 /// folder, which paths in the score are relative to. `Ok(None)`: the score
-/// uses Bravura, or the font was not found (the engraver then warns, W0013).
+/// uses Bravura, or the font was not found (the engraver then warns, W0016).
 pub fn music_font(req: &MusicFontRequest, base: &Path) -> Result<Option<&'static MusicFont>, String> {
     if req.font.is_empty() {
         return Ok(None);

@@ -164,6 +164,10 @@ pub struct Head {
     /// `?` was written: always print a cautionary in parentheses.
     pub ask_cautionary: bool,
     pub force: bool,
+    /// The note was written with the accidental the key signature already
+    /// gives it (`f#` in D major, `bn` in C major): a reminder is printed even
+    /// where none is needed (`cautionary.written`).
+    pub written_accidental: bool,
     pub tie: bool,
     pub head: Notehead,
     /// The string asked for in the score (`c4s5`, or a tab note's string).
@@ -173,6 +177,14 @@ pub struct Head {
     pub fret: Option<Fretting>,
     /// A dead (muted) note: `x` in tab, a cross notehead in notation.
     pub dead: bool,
+    /// Fingerings written on this pitch inside a chord (`<c-1 e-3>`), until
+    /// they are read for the instrument into `fingers`.
+    pub finger_src: Vec<ast::Fingering>,
+    /// The string was written (`c4s3`, a tab note), so it may be shown.
+    pub string_written: bool,
+    /// The fingerings drawn on this notehead (fingers, plucking fingers,
+    /// string numbers), nearest the note first.
+    pub fingers: Vec<crate::fingering::Finger>,
 }
 
 #[derive(Clone, Debug, Hash)]
@@ -207,6 +219,9 @@ pub struct Event {
     pub dynamics: Vec<String>,
     /// Staff text (`^"dolce"`, `#markup[…]`).
     pub texts: Vec<Markup>,
+    /// Fingerings written after the note or chord (`c4-3`, `<c e g>4-135`),
+    /// until they are read for the instrument into the heads' `fingers`.
+    pub finger_src: Vec<ast::Fingering>,
     /// Condensing labels (`1.`, `2.`, `a2`), drawn above.
     pub labels: Vec<String>,
     pub chord_symbol: Option<String>,
@@ -271,7 +286,7 @@ impl HarpPedals {
 /// field, so a field added later must be added here too.
 impl std::hash::Hash for Event {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        let Event { time, dur, log, dots, kind, heads, arts, trill_upper, trill_acc, dynamics, texts, labels, chord_symbol, tuplet, beam_start, beam_end, no_beam, auto_beam, beat_groups, stem, lyrics, graces, pedal, ottava, tie_in, cue, cue_label, measure, bar, harp_pedals, drawbars, span } = self;
+        let Event { time, dur, log, dots, kind, heads, arts, trill_upper, trill_acc, dynamics, texts, finger_src, labels, chord_symbol, tuplet, beam_start, beam_end, no_beam, auto_beam, beat_groups, stem, lyrics, graces, pedal, ottava, tie_in, cue, cue_label, measure, bar, harp_pedals, drawbars, span } = self;
         time.hash(state);
         dur.hash(state);
         log.hash(state);
@@ -283,6 +298,7 @@ impl std::hash::Hash for Event {
         trill_acc.hash(state);
         dynamics.hash(state);
         texts.hash(state);
+        finger_src.hash(state);
         labels.hash(state);
         chord_symbol.hash(state);
         tuplet.hash(state);
@@ -321,6 +337,7 @@ impl Event {
             trill_acc: None,
             dynamics: vec![],
             texts: vec![],
+            finger_src: vec![],
             labels: vec![],
             chord_symbol: None,
             tuplet: None,
@@ -381,6 +398,21 @@ pub struct Voice {
     /// A `#chords[ … ]` line: `Some(true)` with its symbols above the
     /// staff, `Some(false)` below. `None` for any other voice.
     pub chords: Option<bool>,
+    /// `#sul(g)[ … ]` and `#barre(5)[ … ]` lines over the music.
+    pub text_lines: Vec<TextLine>,
+}
+
+/// A labelled line over a stretch of music: `sul G - - -`, `C V - - -┐`.
+#[derive(Clone, Debug, Hash)]
+pub struct TextLine {
+    /// The first and last event.
+    pub start: usize,
+    pub end: usize,
+    /// The element: `sul` or `barre`.
+    pub role: &'static str,
+    /// As written (`g`, `½5`) until read for the instrument, then as printed.
+    pub label: String,
+    pub scope: u32,
 }
 
 /// One bar of one part (all staves of a part share their bars).
@@ -728,6 +760,12 @@ struct Ctx<'a> {
     part_score: bool,
     /// Every part's label, for checking `#cue(@…)`.
     handles: Vec<String>,
+    /// Read pitches the old way (an unwritten accidental is natural) and
+    /// suggest the key-relative spelling of each note (`rastrum migrate`).
+    legacy_pitch: bool,
+    /// Notes on a step the key alters: part label, time, step, the written
+    /// accidental and the key's, where written. For `W0014`.
+    spellings: Vec<(String, Frac, u8, Option<i8>, i8, Span)>,
 }
 
 /// A `#cue` as written: where it is and what it shows.
@@ -800,6 +838,77 @@ fn capo_interval(fret: u8) -> Interval {
 }
 
 /// Choose strings and frets for every note and grace note of a voice.
+/// Read every fingering for the instrument that plays it (see
+/// [`crate::fingering`]), add string numbers, and word position, hand, sul
+/// and barré labels.
+fn read_fingerings(cx: &mut Ctx, parts: &[Part], staves: &mut [Staff], style: &Style, hidden: &[String]) {
+    use crate::fingering::{self as fg, Context, Kind};
+    for part in parts {
+        let notation: Vec<usize> = part.staves.clone().filter(|&i| staves[i].tab.is_none()).collect();
+        let has_tab = part.staves.clone().any(|i| staves[i].tab.is_some());
+        for (k, &si) in notation.iter().enumerate() {
+            let staff = &mut staves[si];
+            for v in staff.voices.iter_mut() {
+                // A string number repeated on the next notes is printed once.
+                let mut last_string: Option<u8> = None;
+                for e in v.events.iter_mut() {
+                    let inst = part.instrument_at(e.time);
+                    let fcx = Context { kind: Kind::of(inst, part.frets.is_some()), style, staff: k, staves: notation.len(), has_tab, instrument: inst.name };
+                    for m in e.texts.iter_mut() {
+                        match m.role {
+                            "position" => m.text = fg::position_label(&m.text, style),
+                            "hand" => m.text = fg::hand_label(m.text == "right", style),
+                            _ => {}
+                        }
+                    }
+                    let pitch_src: Vec<Vec<ast::Fingering>> = e.heads.iter_mut().map(|h| std::mem::take(&mut h.finger_src)).collect();
+                    let event_src = std::mem::take(&mut e.finger_src);
+                    if e.heads.is_empty() {
+                        continue;
+                    }
+                    let mut problems = vec![];
+                    let fingers = fg::resolve(&pitch_src, &event_src, &fcx, &mut problems);
+                    for p in problems {
+                        let b = if p.error { cx.error(p.span, p.msg).code(E0207) } else { cx.warn(p.span, p.msg).code(W0013) };
+                        let _ = b.help(p.help);
+                    }
+                    let single = e.heads.len() == 1;
+                    for (h, f) in e.heads.iter_mut().zip(fingers) {
+                        // `#show fingering: none` hides them, glyphs and arcs too.
+                        h.fingers = f.into_iter().filter(|f| !hidden.iter().any(|x| x == f.role)).collect();
+                        if let (Some(s), true, false) = (h.string, h.string_written, e.tie_in) {
+                            let repeated = single && last_string == Some(s);
+                            if let (Some(sn), false, false) = (fg::string_number(s, &fcx), repeated, hidden.iter().any(|x| x == "string-number")) {
+                                h.fingers.push(sn);
+                            }
+                        }
+                    }
+                    last_string = match e.heads.as_slice() {
+                        [h] if h.string_written => h.string,
+                        _ => None,
+                    };
+                }
+                let lines = std::mem::take(&mut v.text_lines);
+                v.text_lines = lines
+                    .into_iter()
+                    .map(|mut l| {
+                        let t = v.events.get(l.start).map_or(Frac::ZERO, |e| e.time);
+                        l.label = if l.role == "sul" { fg::sul_label(&l.label, part.instrument_at(t).id, style) } else { fg::barre_label(&l.label, style) };
+                        l
+                    })
+                    .collect();
+            }
+        }
+    }
+}
+
+/// The open string that sounds `pitch` at `t`, if there is one.
+fn open_string(fr: &Frets, t: Frac, pitch: Pitch) -> Option<u8> {
+    let tuning = fr.tuning_at(t)?;
+    let capo = fr.capo_at(t);
+    (1..=tuning.len() as u8).find(|&s| tuning.semitones(Fretting { string: s, fret: 0 }, capo) == Some(pitch.semitones()))
+}
+
 fn assign_frets(v: &mut Voice, fr: &Frets, prefs: FretPrefs) {
     // The events to fret, in order: (event, grace index or None).
     let mut keys: Vec<(usize, Option<usize>)> = vec![];
@@ -923,6 +1032,11 @@ struct VoiceBuilder<'a, 'b> {
     tab_rhythms: Option<String>,
     /// `#set instrument(…)`: time, instrument id, names and where written.
     inst_changes: Vec<(Frac, String, Option<String>, Option<String>, Span)>,
+    /// Texts for the next note (`#position(3)`).
+    pending_texts: Vec<Markup>,
+    /// Open `#sul`/`#barre` lines: role, label, scope, first event, and the
+    /// hand position before a barré.
+    open_lines: Vec<(&'static str, String, u32, usize, Option<Option<u8>>)>,
 }
 
 impl<'a, 'b> VoiceBuilder<'a, 'b> {
@@ -935,7 +1049,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 if let Some(d) = instruments::lookup_drum(name, lines) {
                     let pos = if lines == 2 { d.pos * 2 } else { d.pos };
                     let p = Pitch::from_diatonic(34 + pos, 0);
-                    heads.push(Head { pitch: p, written: p, pos, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, tie: false, head: d.head, string: None, fret: None, dead: false });
+                    heads.push(Head { pitch: p, written: p, pos, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, written_accidental: false, tie: false, head: d.head, string: None, fret: None, dead: false, finger_src: vec![], string_written: false, fingers: vec![] });
                     continue;
                 }
             }
@@ -948,23 +1062,80 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 }
                 let dead = fret.is_none();
                 let head = if dead { Notehead::X } else { Notehead::Normal };
-                heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, tie: false, head, string: Some(string), fret: None, dead });
+                heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, written_accidental: false, tie: false, head, string: Some(string), fret: None, dead, finger_src: spec.fingering.clone(), string_written: true, fingers: vec![] });
                 continue;
             }
-            let p = resolve_relative(reference, spec.step, spec.alter, spec.octave_marks);
+            // Pitches follow the concert key: in D major `f` is F♯, `fn` F♮.
+            let key_alter = self.tk.key_at(self.time).alter_for(spec.step);
+            let alter = if self.cx.legacy_pitch {
+                let old = spec.alter.unwrap_or(0);
+                self.suggest_spelling(spec, old, key_alter);
+                old
+            } else {
+                spec.alter.unwrap_or(key_alter)
+            };
+            // The old `n` always printed its natural.
+            let force = spec.force_accidental || self.cx.legacy_pitch && spec.alter == Some(0);
+            if key_alter != 0 && !self.global {
+                self.cx.spellings.push((self.handle.clone(), self.time, spec.step, spec.alter, key_alter, spec.span));
+            }
+            let p = resolve_relative(reference, spec.step, alter, spec.octave_marks);
             reference = p;
             if i == 0 {
                 self.prev = p;
             }
-            if spec.string.is_some() && self.frets.is_none() {
+            let bowed = instruments::lookup(&self.instrument).is_some_and(|i| i.family == Family::Strings);
+            if spec.string.is_some() && self.frets.is_none() && !bowed {
                 {
                     let (n, name) = (spec.string.unwrap(), self.part_name.clone());
                     self.cx.warn(spec.span, format!("`s{n}` chooses a string, but {name} has no strings")).code(W0006).label("ignored");
                 }
             }
-            heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: spec.cautionary, force: spec.force_accidental, tie: false, head: Notehead::Normal, string: spec.string, fret: None, dead: false });
+            heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: spec.cautionary, force, written_accidental: spec.alter == Some(key_alter) && !self.cx.legacy_pitch, tie: false, head: Notehead::Normal, string: spec.string, fret: None, dead: false, finger_src: spec.fingering.clone(), string_written: spec.string.is_some(), fingers: vec![] });
         }
         heads
+    }
+
+    /// `rastrum migrate`: the key-relative spelling of a note written with
+    /// the old absolute accidentals, as a suggestion (`W0015`).
+    fn suggest_spelling(&mut self, spec: &ast::PitchSpec, old: i8, key_alter: i8) {
+        let f = self.cx.sources.file_of(spec.span.start);
+        let local = spec.span.start - f.base;
+        let text = &f.text[local..];
+        // The letter, then the accidental as the parser read it.
+        let b = text.as_bytes();
+        let mut len = 0;
+        while let Some(&c) = b.get(1 + len) {
+            let word = |i: usize| b.get(i).is_some_and(|c| c.is_ascii_alphabetic());
+            let command = c == b'#' && (word(2 + len) || b.get(2 + len) == Some(&b'<') || matches!(b.get(2 + len), Some(b'>' | b'!')) && b.get(3 + len) == Some(&b'@'));
+            if !matches!(c, b'#' | b'x' | b'b' | b'n') || command {
+                break;
+            }
+            len += 1;
+        }
+        let written = &text[1..1 + len];
+        let natural_mark = written.contains('n');
+        let spell = |a: i8| match a {
+            0 => "n".to_string(),
+            a if a > 0 => "x".repeat(a as usize / 2) + &"#".repeat(a as usize % 2),
+            a => "b".repeat(a.unsigned_abs() as usize),
+        };
+        // The old `n` always printed its natural.
+        let bang = if natural_mark && !text[1 + len..].starts_with('!') { "!" } else { "" };
+        // In this key: nothing where the key gives the alteration. In every
+        // key: the alteration written out, for music (a variable) that is
+        // played in several keys.
+        let here = if old == key_alter { String::new() } else { spell(old) } + bang;
+        let anywhere = spell(old) + bang;
+        let span = Span { start: spec.span.start + 1, end: spec.span.start + 1 + len };
+        let letter = &text[..1];
+        // Given even when nothing changes, so that `rastrum migrate` sees every
+        // key a note is played in.
+        self.cx
+            .warn(spec.span, "pitch written with absolute accidentals")
+            .code(W0015)
+            .suggest(span, here.clone(), format!("write `{letter}{here}`"))
+            .suggest(span, anywhere.clone(), format!("or `{letter}{anywhere}`, the same in every key"));
     }
 
     /// The sounding pitch of a tab note, spelled for the key.
@@ -1010,6 +1181,9 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
             self.pending_beam = false;
         }
         ev.graces = std::mem::take(&mut self.pending_graces);
+        if ev.kind == EvKind::Note || ev.kind == EvKind::Rest {
+            ev.texts.extend(std::mem::take(&mut self.pending_texts));
+        }
         let idx = self.voice.events.len();
         for id in std::mem::take(&mut self.pending_slurs) {
             self.open_slurs.push((id, idx));
@@ -1093,6 +1267,22 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 } else {
                     ev.texts.push(m);
                 }
+            }
+            Command::Fingering(f) => {
+                if ev.kind != EvKind::Note {
+                    self.cx.warn(span, "a fingering needs a note").code(W0013).label("on a rest");
+                } else {
+                    // `-0` on a fretted note: play it on an open string if one sounds it.
+                    if let (Some(frets), [h]) = (&self.frets, ev.heads.as_mut_slice()) {
+                        if h.string.is_none() && !f.pluck && f.signs.first() == Some(&ast::FingerSign::Digits("0".into())) {
+                            h.string = open_string(frets, ev.time, h.pitch);
+                        }
+                    }
+                    ev.finger_src.push(f);
+                }
+            }
+            Command::Hand { right, scope } => {
+                ev.texts.push(Markup { text: if right { "right" } else { "left" }.into(), role: "hand", scope, ..Markup::default() });
             }
             Command::Pedal => ev.pedal = Some(true),
             Command::PedalUp => ev.pedal = Some(false),
@@ -1307,7 +1497,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
     fn command(&mut self, cmd: Command, span: Span) {
         match cmd {
             Command::Key { tonic, mode } => {
-                let k = Key { tonic: Pitch::new(tonic.step, tonic.alter, 4), mode };
+                let k = Key { tonic: Pitch::new(tonic.step, tonic.absolute_alter(), 4), mode };
                 self.tk.set_key(self.time, k);
             }
             Command::KeyNone => self.tk.set_key(self.time, Key::open()),
@@ -1406,6 +1596,42 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     f.positions.push((self.time, p));
                 }
             }
+            Command::PositionMark { label, fret, scope } => {
+                if let (Some(f), Some(n)) = (self.frets.as_mut(), fret) {
+                    f.positions.retain(|(t, _)| *t != self.time);
+                    f.positions.push((self.time, Some(n)));
+                }
+                self.pending_texts.push(Markup { text: label, role: "position", placement: ast::Placement::Above, scope, ..Markup::default() });
+            }
+            Command::LineStart { role, label, scope } => {
+                let mut before = None;
+                if role == "barre" {
+                    if let Some(f) = self.frets.as_mut() {
+                        before = Some(f.position_at(self.time));
+                        let fret = label.trim_start_matches('½').parse().ok();
+                        f.positions.retain(|(t, _)| *t != self.time);
+                        f.positions.push((self.time, fret));
+                    } else {
+                        let p = self.part_name.clone();
+                        self.cx.warn(span, "`#barre` applies to fretted instruments").code(W0006).label(format!("{p} is not one"));
+                    }
+                }
+                let first = self.voice.events.len();
+                self.open_lines.push((role, label, scope, first, before));
+            }
+            Command::LineEnd { role } => {
+                if let Some(i) = self.open_lines.iter().rposition(|l| l.0 == role) {
+                    let (role, label, scope, start, before) = self.open_lines.remove(i);
+                    let end = self.voice.events.len();
+                    if end > start {
+                        self.voice.text_lines.push(TextLine { start, end: end - 1, role, label, scope });
+                    }
+                    if let (Some(f), Some(p)) = (self.frets.as_mut(), before) {
+                        f.positions.retain(|(t, _)| *t != self.time);
+                        f.positions.push((self.time, p));
+                    }
+                }
+            }
             other => self.attach(other, span),
         }
     }
@@ -1460,6 +1686,8 @@ fn new_builder<'a, 'b>(cx: &'a mut Ctx<'b>, tl: &'a mut Timeline, tk: &'a mut Ti
         tab_show: None,
         tab_rhythms: None,
         inst_changes: vec![],
+        pending_texts: vec![],
+        open_lines: vec![],
     }
 }
 
@@ -1589,6 +1817,50 @@ pub(crate) fn closest<'s>(name: &str, options: &'s [String]) -> Option<&'s str> 
     best.filter(|b| b.1 <= 2.max(name.len() / 3)).map(|b| b.0)
 }
 
+/// Warn (`W0014`) where a bar spells one step both bare and with the
+/// key's own accidental (`f` and `f#` in D major): the bare note was
+/// probably meant as a natural, as before pitches followed the key.
+fn old_style_spellings(cx: &mut Ctx, parts: &[Part], part_bars: &[Vec<Bar>]) {
+    let spellings = std::mem::take(&mut cx.spellings);
+    for (pi, part) in parts.iter().enumerate() {
+        let bars = &part_bars[pi];
+        let mine: Vec<_> = spellings.iter().filter(|s| s.0 == part.handle).collect();
+        let found = mine.iter().find_map(|bare| {
+            if bare.3.is_some() {
+                return None;
+            }
+            let bar = bar_index(bars, bare.1);
+            let marked = mine.iter().find(|m| m.2 == bare.2 && m.3 == Some(m.4) && bar_index(bars, m.1) == bar)?;
+            Some((*bare, *marked))
+        });
+        let Some((bare, marked)) = found else { continue };
+        let letter = crate::pitch::STEP_NAMES[bare.2 as usize];
+        let sign = |a: i8| match a {
+            2 => "𝄪",
+            1 => "♯",
+            -1 => "♭",
+            -2 => "𝄫",
+            _ => "♮",
+        };
+        let l = letter.to_ascii_lowercase();
+        let pn = if part.name.is_empty() { part.instrument.name.to_string() } else { part.name.clone() };
+        let shown = source_text(cx.sources, marked.5);
+        cx.warn(bare.5, format!("`{l}` is {letter}{} in this key", sign(bare.4)))
+            .code(W0014)
+            .label(format!("{letter}{}, like the `{}` in this bar", sign(bare.4), shown))
+            .secondary(marked.5, "written with the key's own accidental")
+            .suggest(Span { start: bare.5.start + 1, end: bare.5.start + 1 }, "n", format!("write `{l}n` for {letter}♮"))
+            .note(format!("in {pn}, a note without an accidental takes the key signature's"))
+            .help("a file written when note names were absolute can be converted with `rastrum migrate`");
+    }
+}
+
+fn source_text(sources: &Sources, span: Span) -> String {
+    let f = sources.file_of(span.start);
+    let (a, b) = (span.start.saturating_sub(f.base), span.end.saturating_sub(f.base));
+    f.text.get(a..b.min(f.text.len())).unwrap_or("").to_string()
+}
+
 /// Bars for one part's time/key changes, covering at least up to `end`.
 fn compute_bars(tk: &TimeKeys, partial: Option<Frac>, end: Frac) -> Vec<Bar> {
     let mut bars: Vec<Bar> = vec![];
@@ -1645,7 +1917,7 @@ pub(crate) fn used_transposition(inst: &Instrument, concert: bool) -> Interval {
 
 fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &Style, diags: &mut Vec<Diagnostic>, with_cues: bool) -> Score {
     let part_score = opts.is_part_score();
-    let mut cx = Ctx { sources, diags, part_score, handles: doc.parts.iter().map(|p| p.handle.clone()).collect() };
+    let mut cx = Ctx { sources, diags, part_score, handles: doc.parts.iter().map(|p| p.handle.clone()).collect(), legacy_pitch: opts.legacy_pitch, spellings: vec![] };
     let mut tl = Timeline::default();
     let mut global_tk = TimeKeys { times: vec![(Frac::ZERO, TimeSig::new(4, 4))], keys: vec![(Frac::ZERO, Key::default())], align: None };
     let align = match style.polymeter.align.as_str() {
@@ -1663,7 +1935,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
     for item in &doc.globals {
         if let Item::Cmd { cmd, span } = item {
             match cmd {
-                Command::Key { tonic, mode } => global_tk.set_key(Frac::ZERO, Key { tonic: Pitch::new(tonic.step, tonic.alter, 4), mode: *mode }),
+                Command::Key { tonic, mode } => global_tk.set_key(Frac::ZERO, Key { tonic: Pitch::new(tonic.step, tonic.absolute_alter(), 4), mode: *mode }),
                 Command::KeyNone => global_tk.set_key(Frac::ZERO, Key::open()),
                 Command::Time(spec) => global_tk.set_time(Frac::ZERO, TimeSig::from_spec(spec)),
                 Command::Tempo(t) => tl.marks.push((Frac::ZERO, Mark::Tempo(t.clone()))),
@@ -1945,6 +2217,10 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
     for part in &parts {
         harp_pedals(&mut cx, part, &mut staves, style);
     }
+    if !cx.legacy_pitch {
+        old_style_spellings(&mut cx, &parts, &part_bars);
+    }
+    read_fingerings(&mut cx, &parts, &mut staves, style, &crate::rules::hidden(&doc.rules));
 
     // Barlines and bar checks, per staff (shared with the staff's part).
     for (si, bars) in &staff_bars {
@@ -2478,10 +2754,87 @@ mod tests {
         d.iter().map(|d| d.code).collect()
     }
 
+    /// Sounding pitch names of the first staff's first voice.
+    fn sounding(src: &str) -> Vec<String> {
+        let (s, d) = build_src(src);
+        assert!(!d.iter().any(|d| d.is_error()), "{d:?}");
+        s.staves[0].voices[0].events.iter().flat_map(|e| e.heads.iter().map(|h| h.pitch.name())).collect()
+    }
+
+    #[test]
+    fn note_names_follow_the_key() {
+        // A letter on its own takes the key's alteration; a written one replaces it.
+        assert_eq!(sounding("#key(d, major) #part(violin)[ f4 fn fb f# | c cn cx d ]"), ["f#4", "f4", "fb4", "f#4", "c#4", "c4", "cx4", "d4"]);
+        assert_eq!(sounding("#key(bb, major) #part(violin)[ b4 bn e en ]"), ["bb4", "b4", "eb5", "e5"]);
+        // Each note stands alone: nothing carries through the bar.
+        assert_eq!(sounding("#key(g, major) #part(violin)[ fn4 f fn f ]"), ["f4", "f#4", "f4", "f#4"]);
+        // Modes, `#key(none)` and C major.
+        assert_eq!(sounding("#key(d, dorian) #part(violin)[ b4 f #key(none) b f ]"), ["b4", "f4", "b4", "f4"]);
+        assert_eq!(sounding("#key(e, minor) #part(violin)[ f4 g ]"), ["f#4", "g4"]);
+    }
+
+    #[test]
+    fn key_changes_apply_where_written() {
+        // In a part, at the top level and from `#global`.
+        assert_eq!(sounding("#part(violin)[ f4 g a b | #key(f, major) b a g f ]"), ["f4", "g4", "a4", "b4", "bb4", "a4", "g4", "f4"]);
+        assert_eq!(sounding("#global[ s1 #key(a, major) ]\n#part(violin)[ c4 d e f | c d e f ]"), ["c5", "d5", "e5", "f5", "c#5", "d5", "e5", "f#5"]);
+        // Variables follow the key where they are inserted.
+        assert_eq!(sounding("#let x = [ f4 c ]\n#part(violin)[ #x r2 | #key(d, major) #x r2 ]"), ["f4", "c4", "f#4", "c#4"]);
+    }
+
+    #[test]
+    fn transposing_instruments_follow_the_concert_key() {
+        // Concert D major: the clarinet's `f` sounds F♯ and is written G♯ in E major.
+        let (s, _) = build_src("#key(d, major) #part(clarinet)[ f4 fn ]");
+        let h: Vec<_> = s.staves[0].voices[0].events.iter().map(|e| (e.heads[0].pitch.name(), e.heads[0].written.name())).collect();
+        assert_eq!(h, [("f#4".to_string(), "g#4".to_string()), ("f4".to_string(), "g4".to_string())]);
+        // Command arguments stay absolute.
+        assert_eq!(sounding("#key(f#, minor) #part(violin)[ f4 g c ]"), ["f#4", "g#4", "c#5"]);
+    }
+
+    #[test]
+    fn bare_note_beside_the_keys_accidental_warns() {
+        let d = engrave_diags("#key(d, major) #part(violin)[ d4 f# e f | d1 ]");
+        assert_eq!(codes(&d), [W0014], "{d:?}");
+        assert!(d[0].suggestions[0].replacement == "n");
+        // In another bar, or with a natural written, it is fine.
+        assert!(engrave_diags("#key(d, major) #part(violin)[ d4 f# e d | f1 ]").is_empty());
+        assert!(engrave_diags("#key(d, major) #part(violin)[ d4 f# e fn | f1 ]").is_empty());
+        assert!(engrave_diags("#part(violin)[ d4 f# e f | d1 ]").is_empty());
+    }
+
+    #[test]
+    fn migrate_suggests_key_relative_spellings() {
+        let src = "#key(d, major) #part(violin)[ d4 f f# fn | c#!4 bb c cn | #key(c, major) bn b f# f ]";
+        let opts = Options { legacy_pitch: true, ..Default::default() };
+        let diags = match crate::engrave(src, &opts) {
+            Ok(o) => o.diagnostics,
+            Err(d) => d,
+        };
+        let mut out = src.to_string();
+        let mut sugg: Vec<_> = diags.iter().filter(|d| d.code == W0015).map(|d| d.suggestions[0].clone()).collect();
+        sugg.sort_by(|a, b| b.start.cmp(&a.start));
+        for s in sugg {
+            out.replace_range(s.start..s.end, &s.replacement);
+        }
+        assert_eq!(out, "#key(d, major) #part(violin)[ d4 fn f fn! | c!4 bb cn cn! | #key(c, major) b! b f# f ]");
+        // The rewritten source sounds as the old one did, read the old way.
+        let old = |src: &str| {
+            let (doc, mut diags, sources) = crate::parser::parse(src);
+            let s = build(&sources, &doc, &opts, &Style::default(), &mut diags);
+            s.staves[0].voices[0].events.iter().map(|e| (e.heads[0].pitch, e.heads[0].force)).collect::<Vec<_>>()
+        };
+        let new = |src: &str| {
+            let (s, _) = build_src(src);
+            s.staves[0].voices[0].events.iter().map(|e| (e.heads[0].pitch, e.heads[0].force)).collect::<Vec<_>>()
+        };
+        assert_eq!(old(src), new(&out));
+    }
+
     #[test]
     fn harp_opening_worked_out_from_key_and_notes() {
         // E♭ major, with an A♮ in the music: the A pedal is natural.
-        let (s, d) = build_src("#key(eb, major)\n#part(harp)[ #staff[ g4 a bb c ] #staff[ eb,1 ] ]");
+        let (s, d) = build_src("#key(eb, major)\n#part(harp)[ #staff[ g4 an b c ] #staff[ e,1 ] ]");
         assert!(codes(&d).is_empty(), "{d:?}");
         let p = pedals_at(&s);
         assert_eq!(p.len(), 1);
@@ -2698,7 +3051,7 @@ mod tests {
 
     #[test]
     fn transposition_and_accidentals() {
-        let (s, _) = build_src("#key(f, major)\n#part(clarinet)[ f4 bb a g# | g ]");
+        let (s, _) = build_src("#key(f, major)\n#part(clarinet)[ f4 b a g# | g ]");
         let st = &s.staves[0];
         assert_eq!(st.keys[0].fifths(), 1); // concert F → written G major
         let ev = &st.voices[0].events;

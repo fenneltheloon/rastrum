@@ -30,6 +30,8 @@ USAGE:
   rastrum parts   [<input.ras>] [-o <dir>] [options]   one part score per part
   rastrum check   [<input.ras>] [--json]            report errors and warnings
   rastrum explain [<code>]                          explain a diagnostic code, e.g. E0006
+  rastrum migrate [<input.ras>] [--dry-run]         rewrite a score from before note names
+                                                    followed the key (run it once per file)
   rastrum engrave <input.ras> [options]             raw engraving as JSON
   rastrum svg     <input.ras> [-o out.svg]          standalone SVG of all systems
   rastrum style   [<search>] [--json]               list every style setting
@@ -123,6 +125,8 @@ struct Args {
     font_paths: Vec<PathBuf>,
     /// `--ignore-system-fonts`.
     ignore_system_fonts: bool,
+    /// `migrate --dry-run`: show the changes without writing them.
+    dry_run: bool,
 }
 
 /// Whether diagnostics are drawn in colour (`--color`).
@@ -222,6 +226,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
             "--watch" | "-w" => a.watch = true,
             "--port" => a.port = Some(val(&arg)?.parse().map_err(|_| "--port expects a number")?),
             "--open" => a.open = true,
+            "--dry-run" => a.dry_run = true,
             "--color" | "--colour" => a.color = Some(val(&arg)?),
             "-h" | "--help" => a.cmd = "help".into(),
             s if s.starts_with('-') => return Err(format!("unknown option {s}")),
@@ -276,6 +281,7 @@ fn run(args: &Args) -> ExitCode {
         "parts" => parts(&args).map(|_| ()),
         "build" => build(&args),
         "check" => check(&args),
+        "migrate" => migrate(&args),
         "engrave" => engrave_json(&args),
         "svg" => svg(&args),
         "style" => style_list(&args),
@@ -452,7 +458,7 @@ fn find_config(dir: &Path) -> Result<Option<(PathBuf, Config)>, String> {
 /// given, the output folder, and for a file the main file includes, which
 /// movement and part it is.
 fn in_project(mut a: Args) -> Result<Args, String> {
-    if !matches!(a.cmd.as_str(), "compile" | "c" | "build" | "parts" | "check" | "engrave" | "svg" | "preview") {
+    if !matches!(a.cmd.as_str(), "compile" | "c" | "build" | "parts" | "check" | "engrave" | "svg" | "preview" | "migrate") {
         return Ok(a);
     }
     if a.input.as_ref().is_some_and(|p| p.extension().is_some_and(|e| e == "typ")) {
@@ -795,6 +801,66 @@ fn check(args: &Args) -> Result<(), String> {
         }
         Ok(())
     }
+}
+
+/// `rastrum migrate`: read the project the old way, when a note without an
+/// accidental was natural whatever the key, and rewrite every note so that
+/// it means the same now that note names follow the key signature.
+fn migrate(args: &Args) -> Result<(), String> {
+    let project = Project::open(args)?;
+    // (file, start, end) → the spellings for each key the note is played in,
+    // and the spelling that means the same in every key. Both the score and
+    // the part-score template, so music only in part scores is converted too.
+    let mut notes: std::collections::BTreeMap<(String, usize, usize), (Vec<String>, String)> = Default::default();
+    for template in [None, Some("parts".to_string())] {
+        let opts = Options { legacy_pitch: true, template, style: Value::Object(args.style.clone()), ..Default::default() };
+        let diags = match project.engrave(&opts) {
+            Ok(out) => out.diagnostics,
+            Err(d) => d,
+        };
+        let errors: Vec<Diagnostic> = diags.iter().filter(|d| d.is_error()).cloned().collect();
+        if !errors.is_empty() {
+            project.report(&errors);
+            return Err("fix these errors first: nothing was changed".into());
+        }
+        for d in diags.iter().filter(|d| d.code == rastrum_core::codes::W0015) {
+            let [here, anywhere] = &d.suggestions[..] else { continue };
+            let e = notes.entry((here.file.clone(), here.start, here.end)).or_insert_with(|| (vec![], anywhere.replacement.clone()));
+            if !e.0.contains(&here.replacement) {
+                e.0.push(here.replacement.clone());
+            }
+        }
+    }
+    let mut by_file: std::collections::BTreeMap<String, Vec<(usize, usize, String)>> = Default::default();
+    for ((f, s, e), (here, anywhere)) in notes {
+        // A note played in several keys (in a variable) that would be
+        // spelled differently in each keeps its accidental written out.
+        let r = if here.len() == 1 { here[0].clone() } else { anywhere };
+        let text = rastrum_core::diagnostic::Files::text(&project, &f).unwrap_or_default();
+        if text.get(s..e) != Some(r.as_str()) {
+            by_file.entry(f).or_default().push((s, e, r));
+        }
+    }
+    let mut changed = 0;
+    for (file, mut list) in by_file {
+        let Some(mut text) = rastrum_core::diagnostic::Files::text(&project, &file) else { continue };
+        list.sort_by(|a, b| b.0.cmp(&a.0));
+        for (s, e, r) in &list {
+            text.replace_range(*s..*e, r);
+        }
+        let path = if file.is_empty() { project.path.clone() } else { project.dir().join(&file) };
+        if args.dry_run {
+            eprintln!("{}: {} notes would change", path.display(), list.len());
+        } else {
+            std::fs::write(&path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+            eprintln!("{}: {} notes converted", path.display(), list.len());
+        }
+        changed += list.len();
+    }
+    if changed == 0 {
+        eprintln!("{}: nothing to change", project.path.display());
+    }
+    Ok(())
 }
 
 fn engrave_json(args: &Args) -> Result<(), String> {

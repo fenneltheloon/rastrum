@@ -298,7 +298,7 @@ mod tests {
         assert!(out["diagnostics"].as_array().unwrap().is_empty(), "{}", out["diagnostics"]);
         // Asked for but not given: a warning, drawn in Bravura.
         let out: serde_json::Value = serde_json::from_slice(&render_impl(src, b"", b"", b"", b"").unwrap()).unwrap();
-        assert!(out["diagnostics"].to_string().contains("W0013"));
+        assert!(out["diagnostics"].to_string().contains("W0016"));
         assert!(render_impl(src, b"", b"", b"junk", b"").unwrap_err().contains("music font"));
     }
 }

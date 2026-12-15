@@ -197,7 +197,9 @@ pub enum Accidental {
 pub struct PitchSpec {
     /// 0 = c … 6 = b
     pub step: u8,
-    pub alter: i8,
+    /// The written accidental: `None` when the note has none and takes its
+    /// alteration from the key signature, `Some(0)` for `n` (natural).
+    pub alter: Option<i8>,
     /// Octave marks: +1 per `'`, -1 per `,`.
     pub octave_marks: i8,
     /// `!`: always print the accidental.
@@ -212,12 +214,57 @@ pub struct PitchSpec {
     /// A tab note (`2s4`, `xs5`): the fret, or `None` for a dead note. Its
     /// pitch comes from the tuning and capo.
     pub tab: Option<Option<u8>>,
+    /// Fingerings written on this pitch inside a chord: `<c-1 e-3 g-5>`.
+    pub fingering: Vec<Fingering>,
+    pub span: Span,
+}
+
+/// One sign of a fingering, as written. What it means depends on the
+/// instrument playing it (see `fingering`).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum FingerSign {
+    /// A run of digits: `3`, `135` (one finger per digit, or a valve
+    /// combination on valved brass).
+    Digits(String),
+    /// `t` (or `T`), with any digits after it: thumb, a thumb valve or
+    /// trigger (`t1`), thumb position on cello and bass, toe on organ pedals.
+    Thumb(String),
+    /// A letter: `h` (heel), `R` and `L` (sticking), or a plucking finger
+    /// `p i m a c` after `+`.
+    Letter(char),
+}
+
+/// A fingering attached to a note: `c4-3`, `c4^3`, `c1-4-3`, `e4+i`,
+/// `c4-#finger[♭4]`.
+#[derive(Clone, Debug, Default, PartialEq, Hash)]
+pub struct Fingering {
+    /// The signs, in order: on a single note a substitution (`-4-3`), after
+    /// a chord one per note from the lowest.
+    pub signs: Vec<FingerSign>,
+    /// Written with `+`: the plucking (right) hand of a fretted instrument.
+    pub pluck: bool,
+    /// Written after a chord (`<c e g>4-135`): one finger per note.
+    pub chord: bool,
+    pub placement: Placement,
+    /// `placement: left` or `right` from `#fingering(…)`.
+    pub side: Option<&'static str>,
+    /// `#fingering[…]`: text printed as fingering.
+    pub text: Option<Markup>,
+    /// `#fingering(editorial: true)`: in parentheses.
+    pub editorial: bool,
+    /// The rules in music it is under (see [`ScopeNode`]).
+    pub scope: u32,
     pub span: Span,
 }
 
 impl PitchSpec {
     pub fn is_tab(&self) -> bool {
         self.tab.is_some()
+    }
+    /// The alteration as written, ignoring any key (for command arguments
+    /// such as `#key(f#)`, which are absolute).
+    pub fn absolute_alter(&self) -> i8 {
+        self.alter.unwrap_or(0)
     }
 }
 
@@ -409,6 +456,18 @@ pub enum Command {
     Capo(u8),
     /// `#position(fret: 5)`: prefer frets around this one; `None` = automatic.
     Position(Option<u8>),
+    /// `c4-3`, `e4+i`, `c4-#finger[♭4]`: a fingering on the note before.
+    Fingering(Fingering),
+    /// `#position(3)`, `#position(half)`, `#position(thumb)`: a printed
+    /// position mark on the next note (with the fret, on fretted parts, to
+    /// steer the fret choice too).
+    PositionMark { label: String, fret: Option<u8>, scope: u32 },
+    /// `rh`, `lh`, `#hand(right)`: a hand mark on the note before.
+    Hand { right: bool, scope: u32 },
+    /// `#sul(g)[ … ]` and `#barre(5)[ … ]`: a line over the music with a
+    /// label at its start (`sul G`, `C V`). `role` is the element.
+    LineStart { role: &'static str, label: String, scope: u32 },
+    LineEnd { role: &'static str },
     /// `#set instrument(piccolo, name: "…", short: "…")`: the player changes
     /// instrument from here on.
     SetInstrument { id: String, name: Option<String>, short: Option<String> },

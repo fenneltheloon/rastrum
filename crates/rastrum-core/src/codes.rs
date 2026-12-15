@@ -475,6 +475,20 @@ division, `#stops` needs stops to add or take off (or text in brackets), and
 #part(organ)[ #drawbars("88 8000 008") c1 ]
 ```
 "##;
+E0207, "fingering does not fit", r##"A fingering written after a chord gives one finger per note, lowest note
+first, so it needs as many fingers as the chord has notes. A substitution (a
+change of finger on a held note, `4-3`) inside a chord is written on its own
+pitch. Organ pedal marks (`t` toe, `h` heel) need a side: `^` above the note for
+the right foot, `_` below it for the left.
+
+```rastrum,fail
+#part(piano)[ <c e g>4-13 ]
+```
+
+```rastrum
+#part(piano)[ <c e g>4-135 <c-4-3 e g>2 ]
+```
+"##;
 E0999, "internal error", r##"Something went wrong inside Rastrum itself. Please report it with the score
 that caused it.
 "##;
@@ -605,7 +619,41 @@ that needs it (with `pedals.auto-changes`) cannot be made.
 #part(harp)[ #pedals("d c b | e f g a") c'2 d | #pedals("c# f#") c#2 f# ]
 ```
 "##;
-W0013, "music font", r##"The score asks for a music font that the host could not find, or the font
+W0013, "unusual fingering", r##"A fingering that the instrument does not use: a finger above 5 on a keyboard,
+above 4 on a bowed string or a harp, a thumb on violin, right-hand fingers on
+an instrument that is not plucked. It is printed as written.
+
+```rastrum
+#part(piano)[ c4-6 ]
+```
+
+```rastrum
+#part(piano)[ c4-5 ]
+```
+"##;
+W0014, "bare note probably meant as a natural", r##"Note names follow the key signature: in D major `f` is F♯, and `fn` is F♮.
+A bar that writes one note both without an accidental and with the key's own
+accidental (`f` and `f#` in D major) is probably from a file written when note
+names were absolute, where the bare `f` meant F♮. Write `fn` for a natural, or
+leave out the redundant accidental. `rastrum migrate` converts a whole file.
+
+```rastrum
+#key(d, major)
+#part(violin)[ d4 f# e f | d1 ]
+```
+
+```rastrum
+#key(d, major)
+#part(violin)[ d4 f e fn | d1 ]
+```
+"##;
+W0015, "pitch written with absolute accidentals", r##"Given only by `rastrum migrate`, which reads a file the old way (a note
+without an accidental is natural, whatever the key) and rewrites each note so
+that it means the same now that note names follow the key signature: in D
+major an old `f` becomes `fn`, an old `f#` becomes `f`, and an old `fn`, which
+always printed its natural sign, becomes `fn!` or `f!`.
+"##;
+W0016, "music font", r##"The score asks for a music font that the host could not find, or the font
 it found lacks glyphs or its SMuFL metadata. Music is then drawn in Bravura,
 or the missing glyphs are.
 

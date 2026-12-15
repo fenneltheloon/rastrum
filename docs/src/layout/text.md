@@ -28,7 +28,7 @@ The title block uses `text.title-size`, `text.subtitle-size` and
 The engraver does not draw text itself. For each system it returns a list of
 positioned text items, each with a **role** (`lyric`, `chord`, `name`, `tempo`,
 `expression` for staff text, `system-text`, `measure-number`, `rehearsal`, `tuplet`, `ottava`, `volta`,
-`label`, `tab` for fret numbers, `tuning` for tuning and capo labels). Typst sets them, so the text gets real font shaping, kerning and
+`label`, `tab` for fret numbers, `tuning` for tuning and capo labels, `fingering`, `pluck`, `string-number`, `position`, `barre`, `sul` and `hand` for [fingering](../guide/fingering.md)). Typst sets them, so the text gets real font shaping, kerning and
 fallback. Each role is an element that [set and show rules](rules.md) name,
 so the score itself restyles its text:
 
@@ -138,7 +138,7 @@ with `metadata`:
 The music font is one per score: set it at the top of the main file, or in
 `#score[ … ]` / `#parts[ … ]` for one kind of output.
 
-Rastrum warns ([W0013](../reference/diagnostics.md)) and draws in Bravura when:
+Rastrum warns ([W0016](../reference/diagnostics.md)) and draws in Bravura when:
 
 - the font is not found;
 - the font has no metadata (the music is drawn, but stems attach at the
