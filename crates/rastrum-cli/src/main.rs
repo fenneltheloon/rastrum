@@ -57,9 +57,11 @@ OPTIONS:
   --part <label>             engrave the part score of this part (`compile`), or only
                              these parts (`parts`, `build`; repeatable)
   --only <label>             a full score of only these parts (repeatable)
-  --template <score|parts>   engrave the input with the score template (default)
-                             or the part-score template, e.g. a file of the parts
-                             that several players share
+  --template <score|parts|lead-sheet>
+                             engrave the input with the score template, the
+                             part-score template (e.g. a file of the parts that
+                             several players share) or the lead-sheet template;
+                             overrides the file's `#set layout(template: …)`
   --font <name>              text font (style `text.font`, default Noto Serif)
   --width <staff spaces>     system width, overriding the page
   --ppi <n>                  resolution for PNG output (default 144)
@@ -93,7 +95,7 @@ struct Args {
     parts: Vec<String>,
     /// `--only`: parts to include in a smaller full score.
     only: Vec<String>,
-    /// `--template`: `score` or `parts`.
+    /// `--template`: `score`, `parts` or `lead-sheet`.
     template: Option<String>,
     ppi: f64,
     width: Option<f64>,
@@ -191,8 +193,8 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
             "--only" => a.only.push(val(&arg)?),
             "--template" => {
                 let v = val(&arg)?;
-                if !matches!(v.as_str(), "score" | "parts") {
-                    return Err(format!("`--template` is `score` or `parts`, not `{v}`"));
+                if !rastrum_core::style::TEMPLATES.contains(&v.as_str()) {
+                    return Err(format!("`--template` is `score`, `parts` or `lead-sheet`, not `{v}`"));
                 }
                 a.template = Some(v);
             }

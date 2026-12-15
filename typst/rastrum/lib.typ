@@ -91,7 +91,9 @@
 ///   the score's `#parts[ … ]` settings apply and its cues are drawn.
 /// - template: "parts" engraves the whole source with the part-score template,
 ///   as for a file that holds or includes the parts several players share;
-///   "score" (the default) with the score template.
+///   "lead-sheet" with the lead-sheet template (concert pitch, four bars a
+///   system, no instrument names); "score" with the score template. `none`
+///   (the default): the score's own `#set layout(template: …)`, else "score".
 /// - movements: in a work with movements, engrave only these, by handle
 ///   (`"adagio"`) or number from 1: `movements: ("adagio", 3)`.
 /// - loader / files: for scores that `include` other files.

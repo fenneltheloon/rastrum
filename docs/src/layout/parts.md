@@ -58,6 +58,11 @@ Settings stack from general to specific:
 3. `#parts(@label)[ … ]`
 4. `--set` on the command line, or `style:` in Typst
 
+Which of them applies depends on the output's template: `#score[ … ]` for the
+score template, `#parts[ … ]` for the parts template. A file can choose its own
+template with `#set layout(template: …)`; see [templates and
+layout](templates.md).
+
 `#parts(@oboe, @horn1, @horn2)[ … ]` applies its settings to those parts
 and limits the part scores to them. With no such block anywhere, every part
 gets a part score. These blocks take only references to parts, and every
@@ -85,8 +90,9 @@ parts template:
 #part(flute2, name: "Flute 2", short: "Fl. 2")[ a4 b c | d2. | R*2 | e4 d c | b2. |. ]
 ```
 
-```rastrum,template=parts,page
+```rastrum,page
 // flutes.ras
+#set layout(template: "parts")
 #set info(title: [Shared stand], instrument: [Flutes 1–2])
 #time(3/4)
 #include "parts/flute1.ras"
@@ -94,8 +100,13 @@ parts template:
 ```
 
 ```sh
-rastrum compile flutes.ras --template parts      # flutes.pdf
+rastrum compile flutes.ras      # flutes.pdf, a part score
 ```
+
+`#set layout(template: "parts")` makes the file a part score wherever it is
+engraved. Without it, `rastrum compile flutes.ras --template parts` (or
+`template: "parts"` in Typst) does the same; see [templates and
+layout](templates.md).
 
 The parts template engraves at written pitch, uncondensed, with multi-bar
 rests and the file's `#parts[ … ]` settings, the same as a single player's
@@ -103,7 +114,6 @@ part score. Each player gets their own staff. To put them on one staff,
 [condensed](condensing.md) as in a full score, turn condensing on in the
 file's `#parts[ … ]` block: `#parts[ #set condense(enabled: on) ]`.
 The project keeps no list of shared part scores: the files are the list.
-In Typst, `template: "parts"` does the same.
 
 ### Parts that are only there to be cued
 
@@ -120,8 +130,9 @@ element in Typst:
 #part(flute1, name: "Flute 1", short: "Fl. 1")[ c'4 d e | f2. | #cue(@oboe)[R*2] | g4 f e |. ]
 ```
 
-```rastrum,template=parts,page
+```rastrum,page
 // flutes.ras
+#set layout(template: "parts")
 #set info(title: [Shared stand], instrument: [Flute 1])
 #time(3/4)
 #include "parts/flute1.ras"
@@ -166,6 +177,7 @@ rastrum compile score.ras --part horn1      # one part score
 rastrum parts score.ras                     # every part score, into score.parts/
 rastrum parts score.ras --part oboe --part horn1 -o parts/
 rastrum compile score.ras --only oboe --only horn1   # a full score of two parts
+rastrum compile flutes.ras --template parts # a file of parts, as one part score
 ```
 
 ## In Typst

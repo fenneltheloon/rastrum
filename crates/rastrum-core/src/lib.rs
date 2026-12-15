@@ -102,7 +102,35 @@ impl Options {
     pub fn is_part_score(&self) -> bool {
         self.part.is_some() || self.template.as_deref() == Some("parts")
     }
+
+    /// True when engraving with the lead-sheet template (and not a part score).
+    pub fn is_lead_sheet(&self) -> bool {
+        self.part.is_none() && self.template.as_deref() == Some("lead-sheet")
+    }
+
+    /// `layout.template` in the host's style overrides, dotted or nested.
+    fn style_template(&self) -> Option<String> {
+        let o = self.style.as_object()?;
+        o.get("layout.template").or_else(|| o.get("layout").and_then(|l| l.get("template"))).and_then(|v| v.as_str()).map(str::to_string)
+    }
+
+    /// These options with the template filled in from the score: the host's
+    /// `part` or `template` win, then `layout.template` in the host's style,
+    /// then `#set layout(template: …)` at the top of the main file.
+    pub fn with_template(&self, doc: &ast::Document) -> Options {
+        let mut o = self.clone();
+        if o.part.is_none() && o.template.is_none() {
+            o.template = o.style_template().or_else(|| doc.style.iter().rev().find(|e| e.key == "layout.template").and_then(|e| e.value.as_str()).map(str::to_string));
+        }
+        if o.template.as_deref() == Some("score") {
+            o.template = None;
+        }
+        o
+    }
 }
+
+/// What the lead-sheet template changes, under the file's own settings.
+const LEAD_SHEET_STYLE: &[(&str, &str)] = &[("layout.bars-per-system", "4"), ("names.show", "none")];
 
 impl Default for Options {
     fn default() -> Self {
@@ -146,6 +174,7 @@ pub(crate) fn engrave_parsed(parsed: &incremental::Parsed, opts: &Options) -> Re
     if diags.iter().any(|d| d.is_error()) {
         return Err(diags);
     }
+    let opts = &opts.with_template(doc);
     if !doc.movements.is_empty() {
         return work::engrave(doc, sources, opts, diags);
     }
@@ -283,7 +312,15 @@ pub(crate) fn for_output(doc: &ast::Document, sources: &Sources, opts: &Options,
         d.rules.extend(b.rules.iter().cloned());
         d.hidden_parts.extend(b.hidden_parts.iter().cloned());
     };
-    if !opts.is_part_score() {
+    if opts.is_lead_sheet() {
+        // The lead-sheet template's settings come first, so the file's own win.
+        let defaults = LEAD_SHEET_STYLE.iter().map(|(k, v)| ast::StyleEntry { key: k.to_string(), value: serde_json::Value::String(v.to_string()), span: ast::Span::default() });
+        d.style.splice(0..0, defaults);
+        // Concert pitch, unless the file says `#transpose(written)`.
+        if !d.globals.iter().any(|i| matches!(i, ast::Item::Cmd { cmd: ast::Command::Transpose(_), .. })) {
+            d.globals.insert(0, ast::Item::Cmd { cmd: ast::Command::Transpose("concert".into()), span: ast::Span::default() });
+        }
+    } else if !opts.is_part_score() {
         for b in doc.outputs.iter().filter(|b| b.target == ast::OutputTarget::Score) {
             apply(&mut d, b);
         }
@@ -407,6 +444,7 @@ pub fn check_project_with(src: &str, loader: Loader, opts: &Options) -> Vec<Diag
     if diags.iter().any(|d| d.is_error()) {
         return diags;
     }
+    let opts = &opts.with_template(doc);
     if !doc.movements.is_empty() {
         work::check(doc, sources, opts, &mut diags);
         return diags;
@@ -443,4 +481,65 @@ pub fn file_owner(src: &str, loader: Loader, file: &str) -> Option<ast::FileOwne
 /// Every file a project includes, relative to the main file's folder.
 pub fn project_files(src: &str, loader: Loader) -> Vec<String> {
     parse(src, loader).sources.files.iter().skip(1).map(|f| f.name.clone()).collect()
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+
+    const BLUES: &str = "#key(f, major)\n#time(4/4)\n#part(tenor, instrument: tenor-sax)[\n  c4 d e f | g1 | a4 g f e | d1 | c4 d e f | g1 | a4 g f e | d1 | c4 d e f | g1 | a4 g f e | d1 |.\n]\n";
+
+    fn bars(out: &Output) -> Vec<i32> {
+        out.systems.iter().map(|s| s.measures.1 - s.measures.0 + 1).collect()
+    }
+
+    #[test]
+    fn lead_sheet_template_from_the_file() {
+        let src = format!("#set layout(template: \"lead-sheet\")\n{BLUES}");
+        let out = engrave(&src, &Options::default()).unwrap();
+        assert_eq!(bars(&out), vec![4, 4, 4]);
+        assert_eq!(out.style.names.show, "none");
+        // Concert pitch: the tenor sax's written key (G major) is not used.
+        let written = engrave(BLUES, &Options::default()).unwrap();
+        assert_ne!(out.systems[0].svg, written.systems[0].svg);
+    }
+
+    #[test]
+    fn the_file_wins_over_the_template_and_the_host_over_the_file() {
+        let src = format!("#set layout(template: \"lead-sheet\", bars-per-system: 3)\n#set names(show: full)\n{BLUES}");
+        let out = engrave(&src, &Options::default()).unwrap();
+        assert_eq!(bars(&out), vec![3, 3, 3, 3]);
+        assert_eq!(out.style.names.show, "full");
+        let score = engrave(&src, &Options { template: Some("score".into()), ..Default::default() }).unwrap();
+        assert_eq!(score.style.names.show, "full");
+        assert_eq!(score.style.layout.template, "lead-sheet");
+        let via_style = engrave(BLUES, &Options { style: serde_json::json!({"layout.template": "lead-sheet"}), ..Default::default() }).unwrap();
+        assert_eq!(bars(&via_style), vec![4, 4, 4]);
+    }
+
+    #[test]
+    fn parts_template_from_the_file() {
+        let src = "#set layout(template: \"parts\")\n#parts[ #set layout(bars-per-system: 2) ]\n#time(4/4)\n#part(fl1)[ c1 | d | e | f |. ]\n#part(fl2)[ c1 | d | e | f |. ]\n";
+        let out = engrave(src, &Options::default()).unwrap();
+        assert_eq!(bars(&out), vec![2, 2]);
+        assert_eq!(out.style.rests.multi_rests, "on");
+        let score = engrave(src, &Options { template: Some("score".into()), ..Default::default() }).unwrap();
+        assert_eq!(score.style.layout.bars_per_system, "auto");
+    }
+
+    #[test]
+    fn bars_per_system_with_a_forced_break() {
+        let src = "#set layout(bars-per-system: 4)\n#time(4/4)\n#part(flute)[ c1 | d | e break | f | g | a | b | c' |. ]\n";
+        let out = engrave(src, &Options::default()).unwrap();
+        assert_eq!(bars(&out), vec![3, 4, 1]);
+    }
+
+    #[test]
+    fn template_only_at_the_top() {
+        let msgs = |src: &str| check(src).into_iter().filter(|d| d.is_error()).map(|d| d.message).collect::<Vec<_>>();
+        assert_eq!(msgs("#parts[ #set layout(template: \"parts\") ]\n#part(fl)[ c1 ]"), vec!["the template cannot be set in an output block"]);
+        assert_eq!(msgs("#movement(a)[ #set layout(template: \"parts\")\n#part(fl)[ c1 ] ]"), vec!["the template cannot be set in a movement"]);
+        assert_eq!(msgs("#set layout(template: \"leadsheet\")\n#part(fl)[ c1 ]"), vec!["there is no template `leadsheet`"]);
+        assert!(msgs("#set layout(template: \"lead-sheet\", bars-per-system: 4)\n#part(fl)[ c1 ]").is_empty());
+    }
 }

@@ -26,7 +26,7 @@ Engraves a score and places it in the document, filling the available width.
   transpose: none,      // "written" | "concert"
   parts: none,          // array: a smaller full score of these parts (labels, indices or names)
   part: none,           // str: the part score of the part with this label, with its cues
-  template: none,       // "parts": engrave the whole source with the part-score template
+  template: none,       // "score" | "parts" | "lead-sheet"; none = the score's #set layout(template: …)
   movements: none,      // array: in a work with movements, only these (handles or numbers)
 )
 ```
@@ -39,6 +39,7 @@ Examples:
 #score(read("orchestra.ras"), transpose: "concert", staff-space: 1.2mm)
 #score(read("song/score.ras"), loader: p => read("song/" + p))
 #score(read("orchestra.ras"), part: "horn1")   // the horn 1 part score
+#score(read("blues.ras"), template: "lead-sheet")
 #score(```rastrum
   #key(g, major)
   #part(violin)[ g4 a b c | d1 ]

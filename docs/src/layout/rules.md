@@ -44,6 +44,9 @@ element takes depends on what it is:
   `right`, `x`, `y` and `rest`) and `numbering` (`none` hides the page
   numbers), and Rastrum's own `page` settings, such as `staff-space`,
   `system-gap` and `title-block`. See [pages](pages.md).
+- **`layout`** takes the output's `template` (`"score"`, `"parts"` or
+  `"lead-sheet"`) and `bars-per-system`. See [templates and
+  layout](templates.md).
 - **`info`** takes the [header fields](../guide/header.md): `title`,
   `subtitle`, `composer`, `copyright`, …. A value in brackets is Typst markup,
   `title: [*Bold* and _emphasis_]`; a value in quotes is plain text, shown
@@ -111,7 +114,7 @@ tempo and rehearsal marks from where they are written. The part's other texts,
 its name, lyrics, chord symbols, ottava and cue labels, follow the rules
 written before its first note.
 
-Engraving settings, `page` and `info` apply to the whole score or movement,
+Engraving settings, `page`, `layout` and `info` apply to the whole score or movement,
 so they are set outside music; in music they are an error that shows where
 to write them.
 

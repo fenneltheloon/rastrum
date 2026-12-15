@@ -106,7 +106,10 @@ impl<'l> Parser<'l> {
         for a in args.iter().filter(|a| a.name.is_none()) {
             self.arg_error(a, format!("`#set {target}` takes named settings only")).code(E0116).help(format!("write `#set {target}(setting: value)`"));
         }
-        let named: Vec<Arg> = args.into_iter().filter(|a| a.name.is_some()).collect();
+        let mut named: Vec<Arg> = args.into_iter().filter(|a| a.name.is_some()).collect();
+        if target == "layout" && !in_music {
+            named.retain(|a| a.name.as_deref() != Some("template") || self.layout_template(a));
+        }
         match target.as_str() {
             "info" => {
                 if in_music {
@@ -239,6 +242,35 @@ impl<'l> Parser<'l> {
             }
         }
         parts
+    }
+
+    /// Check `template:` of `#set layout(…)`: a known template, at the top
+    /// of the work. False (reported) if it is not.
+    fn layout_template(&mut self, a: &Arg) -> bool {
+        let v = a.text.trim().trim_matches('"').to_string();
+        if self.in_output || self.in_movement {
+            let (inside, why) = if self.in_output {
+                ("an output block", "the template decides which output blocks apply")
+            } else {
+                ("a movement", "every movement of a work is engraved with the same template")
+            };
+            self.arg_error(a, format!("the template cannot be set in {inside}"))
+                .code(E0116)
+                .help(format!("write `#set layout(template: \"{v}\")` at the top of the main file"))
+                .note(why);
+            return false;
+        }
+        if crate::style::TEMPLATES.contains(&v.as_str()) {
+            return true;
+        }
+        let names: Vec<String> = crate::style::TEMPLATES.iter().map(|s| s.to_string()).collect();
+        let near = closest(&v, &names).map(str::to_string);
+        let mut e = self.arg_error(a, format!("there is no template `{v}`")).code(E0116).label("unknown template");
+        if let Some(n) = near {
+            e = e.help(format!("did you mean `\"{n}\"`?"));
+        }
+        e.note(format!("the templates are {}", crate::style::TEMPLATES.iter().map(|t| format!("`\"{t}\"`")).collect::<Vec<_>>().join(", ")));
+        false
     }
 
     /// The element or style group a rule names: `Some(Some(element))`,

@@ -68,6 +68,11 @@ fn s(v: &str) -> String {
     v.to_string()
 }
 
+style_group!(LayoutStyle, "layout", "Layout", "What kind of output the file is, and how its systems are laid out: `#set layout(template: \"lead-sheet\", bars-per-system: 4)`. The command line's `--template` and `--part`, and Typst's `template:` and `part:`, win over `layout.template`." {
+    template: String = s("score"); "The template the file is engraved with: `score` (a full score), `parts` (a part score of every part in the file: written pitch, uncondensed, multi-bar rests, `#parts[ … ]` settings and cues) or `lead-sheet` (concert pitch, four bars a system, no instrument names, unless the file says otherwise). Set at the top of the main file only."
+    bars_per_system: String = s("auto"); "Bars in each system: `auto` (as many as fit, balanced over the systems) or a number, such as `4`. A forced `#break` still ends a system early, and a bar too wide for its system still goes on a system of its own."
+});
+
 style_group!(PageStyle, "page", "Page", "Paper, margins and the size of the music on the page. Used by the CLI and by `score-document`; the engraver itself only needs the resulting line width." {
     size: String = s("a4"); "Paper size: a named size (`a4`, `a5`, `a3`, `us-letter`/`letter`, `us-legal`/`legal`, `us-tabloid`/`tabloid`, `iso-b4`/`b4`, `jis-b5`, `concert` (9×12 in), `part` (9.5×12.5 in), … — see the paper size reference), `auto` (the page shrinks to fit the music, for snippets), or a custom size such as `210mm x 297mm`, `9in x 12in` or `180mm x auto`."
     orientation: String = s("portrait"); "`portrait` or `landscape`."
@@ -463,6 +468,7 @@ pub fn cue_transpose_valid(v: &str) -> bool {
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct Style {
     pub page: PageStyle,
+    pub layout: LayoutStyle,
     pub text: TextStyle,
     pub staves: StaffStyle,
     pub notes: NoteStyle,
@@ -508,6 +514,7 @@ impl Style {
     pub fn docs() -> Vec<GroupDoc> {
         vec![
             PageStyle::group_doc(),
+            LayoutStyle::group_doc(),
             TextStyle::group_doc(),
             StaffStyle::group_doc(),
             NoteStyle::group_doc(),
@@ -580,6 +587,15 @@ impl Style {
             }
         }
         check_choices(&mut merged, &mut problems);
+        let bars = &mut merged["layout"]["bars-per-system"];
+        let shown = bars.as_str().map(str::to_string).unwrap_or_else(|| bars.to_string());
+        let n = shown.trim().parse::<f64>().ok().filter(|n| *n >= 1.0 && n.fract() == 0.0);
+        if let Some(n) = n {
+            *bars = Value::String(format!("{}", n as usize));
+        } else if shown != "auto" {
+            problems.push(format!("unknown value `{shown}` for `layout.bars-per-system`; using auto (expected `auto` or a number of bars, such as `4`)"));
+            *bars = Value::String("auto".into());
+        }
         match serde_json::from_value::<Style>(merged) {
             Ok(st) => (st, problems),
             Err(e) => {
@@ -609,16 +625,25 @@ impl Style {
         (w, h)
     }
 
+    /// `layout.bars-per-system` as a number of bars; `None` for `auto`.
+    pub fn bars_per_system(&self) -> Option<usize> {
+        self.layout.bars_per_system.trim().parse::<usize>().ok().filter(|n| *n > 0)
+    }
+
     pub fn margins_mm(&self) -> (f64, f64, f64, f64) {
         let p = |s: &str, d: f64| parse_length_mm(s).unwrap_or(d);
         (p(&self.page.margin_top, 15.0), p(&self.page.margin_right, 15.0), p(&self.page.margin_bottom, 18.0), p(&self.page.margin_left, 15.0))
     }
 }
 
+/// The templates a file is engraved with (`layout.template`, `--template`).
+pub const TEMPLATES: &[&str] = &["score", "parts", "lead-sheet"];
+
 const CAUTION: &[&str] = &["none", "show", "parentheses"];
 
 /// Settings that take one of a fixed set of words, with the accepted words.
 pub const CHOICES: &[(&str, &[&str])] = &[
+    ("layout.template", TEMPLATES),
     ("accidentals.duration", &["common-practice", "second-viennese", "modernist"]),
     ("tab.show", &["both", "notation", "tab"]),
     ("fingering.placement", &["auto", "above", "below", "left"]),

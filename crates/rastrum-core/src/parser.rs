@@ -130,6 +130,7 @@ pub fn parse_project(src: &str, loader: Loader) -> (Document, Vec<Diagnostic>, S
         stack: vec![],
         cmd_end: usize::MAX,
         in_movement: false,
+        in_output: false,
         movement_open: Span::default(),
         movement_count: 0,
         cur_part: None,
@@ -180,6 +181,8 @@ struct Parser<'l> {
     cmd_end: usize,
     /// Inside a `#movement[ … ]` block.
     in_movement: bool,
+    /// Inside a `#score[ … ]` or `#parts[ … ]` block.
+    in_output: bool,
     /// The `#movement` being parsed, for "movements do not nest".
     movement_open: Span,
     /// Movements started so far (the index of the next one).
@@ -834,7 +837,7 @@ impl<'l> Parser<'l> {
                 match a.name.as_deref() {
                     None => list.extend(self.ref_arg(&a, "#parts(@LABEL)[ … ]")),
                     Some("of") => {
-                        self.arg_error(&a, "`#parts(…)` has no option `of:`").help("a part score for several players is a file that holds or includes their parts, engraved with the parts template: `rastrum compile flutes.ras --template parts`");
+                        self.arg_error(&a, "`#parts(…)` has no option `of:`").help("a part score for several players is a file that holds or includes their parts, engraved with the parts template: `#set layout(template: \"parts\")` at the top of that file");
                     }
                     Some(k @ ("part" | "only")) => {
                         let refs = self.handle_list(&a).into_iter().map(|(h, _)| format!("@{h}")).collect::<Vec<_>>().join(", ");
@@ -855,7 +858,9 @@ impl<'l> Parser<'l> {
         }
         let Some(close) = self.open_body(start, word) else { return };
         let mut inner = Document::default();
+        let was = std::mem::replace(&mut self.in_output, true);
         self.output_body(&mut inner, start, word, End::Char(close));
+        self.in_output = was;
         doc.outputs.push(OutputBlock { target, header: inner.header, globals: inner.globals, style: inner.style, rules: inner.rules, hidden_parts: inner.hidden_parts, span: self.sp(start) });
     }
 
