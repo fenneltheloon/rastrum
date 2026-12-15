@@ -769,7 +769,7 @@ fn migrate(args: &Args) -> Result<(), String> {
             project.report(&errors);
             return Err("fix these errors first: nothing was changed".into());
         }
-        for d in diags.iter().filter(|d| d.code == rastrum_core::codes::W0014) {
+        for d in diags.iter().filter(|d| d.code == rastrum_core::codes::W0015) {
             let [here, anywhere] = &d.suggestions[..] else { continue };
             let e = notes.entry((here.file.clone(), here.start, here.end)).or_insert_with(|| (vec![], anywhere.replacement.clone()));
             if !e.0.contains(&here.replacement) {

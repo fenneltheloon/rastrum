@@ -28,6 +28,10 @@ horn's part score; in the full score the cue is left out.
 - In a work with [movements](movements.md), a cue reads the cued part in the
   same movement. Cueing a player who is tacet there is an error.
 - Bars with a cue in them are never folded into a multi-bar rest.
+- A file that holds a few players' parts, such as a [shared
+  stand](../layout/parts.md#parts-that-are-only-there-to-be-cued), can include
+  a part only to cue it: `#show @oboe: none` keeps the oboe's music and leaves
+  out its staff.
 
 `#cue` takes the part first, as a reference with `@`, then named options in any
 order: `#cue(@oboe, slurs: false, staff: 1)`.

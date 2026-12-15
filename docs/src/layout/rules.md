@@ -67,6 +67,11 @@ as in Typst: `#markup(fill: red)[…]` is red whatever
 - a Typst element inside text, such as `strong` or `emph`;
 - nothing, for every text: `#show: set text(tracking: 0.02em)`.
 
+A part, `@label`, takes only `none`: `#show @oboe: none` reads the part, so
+[cues](../guide/cues.md) can show it, but gives it no staff. Write it at the top
+of a file, in a movement or in an output block; see [parts that are only there
+to be cued](parts.md#parts-that-are-only-there-to-be-cued).
+
 The transform is any Typst code that a Typst show rule takes: a function
 (`upper`, `it => [(#it)]`, `box.with(stroke: 1pt)`), a set rule
 (`set text(blue)`) or content. A show-set rule ends at its closing

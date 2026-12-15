@@ -258,7 +258,7 @@ Number them:
 #part(violin2)[ e1 ]
 ```
 "##;
-E0108, "unknown part", r##"A reference `@label` (in `#cue`, `#parts(…)` or a `--part` option) names no
+E0108, "unknown part", r##"A reference `@label` (in `#cue`, `#parts(…)`, `#show @label: none` or a `--part` option) names no
 part. The error suggests a label with a similar spelling.
 
 ```rastrum,fail
@@ -391,6 +391,21 @@ Move the symbols into a chords line:
 #part(violin)[ #chords[ "C" s2 "G7" s2 | "C" s1 ] c2 d2 | e1 ]
 ```
 "##;
+E0118, "every part is hidden", r##"`#show @label: none` hides a part from an output while keeping its music
+for cues. A score whose every part is hidden has nothing to engrave: keep the
+rule for the parts that are only there to be cued.
+
+```rastrum,fail
+#part(oboe)[ c''1 | d''1 ]
+#show @oboe: none
+```
+
+```rastrum
+#part(oboe)[ c''1 | d''1 ]
+#part(horn)[ #cue(@oboe)[ R1 ] e1 ]
+#show @oboe: none
+```
+"##;
 E0201, "tablature", r##"Tab notes (`3s5`: fret 3 on string 5) and the commands `#tuning`, `#capo`
 and `#tab` need a fretted instrument with that string.
 
@@ -458,6 +473,20 @@ division, `#stops` needs stops to add or take off (or text in brackets), and
 
 ```rastrum
 #part(organ)[ #drawbars("88 8000 008") c1 ]
+```
+"##;
+E0207, "fingering does not fit", r##"A fingering written after a chord gives one finger per note, lowest note
+first, so it needs as many fingers as the chord has notes. A substitution (a
+change of finger on a held note, `4-3`) inside a chord is written on its own
+pitch. Organ pedal marks (`t` toe, `h` heel) need a side: `^` above the note for
+the right foot, `_` below it for the left.
+
+```rastrum,fail
+#part(piano)[ <c e g>4-13 ]
+```
+
+```rastrum
+#part(piano)[ <c e g>4-135 <c-4-3 e g>2 ]
 ```
 "##;
 E0999, "internal error", r##"Something went wrong inside Rastrum itself. Please report it with the score
@@ -590,7 +619,19 @@ that needs it (with `pedals.auto-changes`) cannot be made.
 #part(harp)[ #pedals("d c b | e f g a") c'2 d | #pedals("c# f#") c#2 f# ]
 ```
 "##;
-W0013, "bare note probably meant as a natural", r##"Note names follow the key signature: in D major `f` is F♯, and `fn` is F♮.
+W0013, "unusual fingering", r##"A fingering that the instrument does not use: a finger above 5 on a keyboard,
+above 4 on a bowed string or a harp, a thumb on violin, right-hand fingers on
+an instrument that is not plucked. It is printed as written.
+
+```rastrum
+#part(piano)[ c4-6 ]
+```
+
+```rastrum
+#part(piano)[ c4-5 ]
+```
+"##;
+W0014, "bare note probably meant as a natural", r##"Note names follow the key signature: in D major `f` is F♯, and `fn` is F♮.
 A bar that writes one note both without an accidental and with the key's own
 accidental (`f` and `f#` in D major) is probably from a file written when note
 names were absolute, where the bare `f` meant F♮. Write `fn` for a natural, or
@@ -606,7 +647,7 @@ leave out the redundant accidental. `rastrum migrate` converts a whole file.
 #part(violin)[ d4 f e fn | d1 ]
 ```
 "##;
-W0014, "pitch written with absolute accidentals", r##"Given only by `rastrum migrate`, which reads a file the old way (a note
+W0015, "pitch written with absolute accidentals", r##"Given only by `rastrum migrate`, which reads a file the old way (a note
 without an accidental is natural, whatever the key) and rewrites each note so
 that it means the same now that note names follow the key signature: in D
 major an old `f` becomes `fn`, an old `f#` becomes `f`, and an old `fn`, which

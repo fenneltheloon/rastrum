@@ -127,6 +127,7 @@ fn movement_doc(work: &Document, mi: usize, roster: &[PartDef], sources: &Source
     d.style = work.style.clone();
     d.rules = work.rules.iter().chain(&m.doc.rules).cloned().collect();
     d.scopes = work.scopes.clone();
+    d.hidden_parts = work.hidden_parts.iter().chain(&m.doc.hidden_parts).cloned().collect();
     for e in &m.doc.style {
         if e.key.starts_with("page.") || e.key == "page" {
             Builder::push(diags, sources, Diagnostic::warning(sources, e.span, format!("`{}` is ignored inside a movement", e.key)))
@@ -243,7 +244,19 @@ fn build_all(doc: &Document, sources: &Sources, opts: &Options, diags: &mut Vec<
         if cue_errors(&d, &roster, mi + 1, doc.movements[mi].title.as_deref(), sources, diags) {
             continue;
         }
-        let plays = players.as_ref().map_or(true, |pl| d.parts.iter().any(|p| pl.contains(&p.handle)));
+        // Parts hidden from this output by `#show @label: none`.
+        let hidden = crate::for_output(&d, sources, opts, &mut vec![]).map(|(_, o)| o.hidden).unwrap_or_default();
+        let all_hidden = d.parts.iter().all(|p| hidden.contains(&p.handle));
+        if full && all_hidden {
+            continue;
+        }
+        // A file of a few players' parts: a movement where only hidden parts
+        // play is tacet for every shown player.
+        let players: Option<Vec<String>> = match &players {
+            None if all_hidden => Some(roster.iter().filter(|p| !hidden.contains(&p.handle)).map(|p| p.handle.clone()).collect()),
+            p => p.clone(),
+        };
+        let plays = !all_hidden && players.as_ref().map_or(true, |pl| d.parts.iter().any(|p| pl.contains(&p.handle)));
         let attacca_text = attacca(&d);
         if !plays {
             // Tacet: only the style matters, for the tacet line.
@@ -255,7 +268,7 @@ fn build_all(doc: &Document, sources: &Sources, opts: &Options, diags: &mut Vec<
             out.push(Built { index: mi, opts: oo, style, score: None, attacca: None, tacet_list: None, rules });
             continue;
         }
-        let tacet_players: Vec<PartDef> = roster.iter().filter(|r| !d.parts.iter().any(|p| p.handle == r.handle) && selected(&opts.parts, r)).cloned().collect();
+        let tacet_players: Vec<PartDef> = roster.iter().filter(|r| !d.parts.iter().any(|p| p.handle == r.handle) && selected(&opts.parts, r) && !hidden.contains(&r.handle)).cloned().collect();
         let (mut dd, mut oo) = crate::for_output(&d, sources, opts, diags)?;
         let mut style = crate::resolve_style(&dd, sources, &oo, diags);
         if style.bar_numbers.restart == "never" {

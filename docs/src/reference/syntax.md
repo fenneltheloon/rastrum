@@ -18,6 +18,7 @@ commands (blocks).
 #set text(size: 9pt)                            set rule: settings for every text
 #show tempo: set text(weight: "regular")        show-set rule: one element's text
 #show "pizz.": smallcaps                        show rule: how text is shown
+#show @oboe: none                               hide a part: no staff, still cued
 #set beams(thickness: 0.6)                      set rule: a style group's settings
 #let name = [ music ]                           variable
 #include "path"                                  another file
@@ -58,7 +59,7 @@ always matches the parser; the [command reference](commands.md) has them too.
 | `*n` | multiply a rest or spacer: `R*8`, `s1*4` |
 | `<c e g>4` | chord |
 | `2s4` `2s4 8` `xs5` | tab note: fret 2 on string 4; as an eighth note; a dead note (fretted instruments, see [Tablature](../guide/tablature.md)) |
-| `c4s3` `cs3` | play the note on string 3 |
+| `c4s3` `cs3` | play the note on string 3 (fretted), or print the string (bowed strings) |
 | `#tab[ … ]` | a group of tab notes |
 | `~` | tie |
 | `(` `)` / `(@n` `)@n` | slur / named slur |
@@ -70,6 +71,16 @@ always matches the parser; the [command reference](commands.md) has them too.
 | `c4-<` `c4->` `c4-!` / `c4-<@n` `c4-!@n` | hairpins / named hairpins |
 | `c4-p<` `c4-mf>` / `c4-!f` / `c4-f-<` | a dynamic that starts a hairpin / a hairpin that ends on a dynamic / several marks |
 | `#chords[ "Cmaj7" s2 "F" s2 ]` | chord symbols on spacers: beside a staff in music (`place: above` / `below`), or system-wide at the top level, see [Chord symbols](../guide/chord-symbols.md) |
+| `c4-3` `c4^3` `c4_3` | fingering, placed by the instrument / above / below; its meaning depends on the instrument, see [Fingering](../guide/fingering.md) |
+| `c1-4-3` `c1-43` | finger substitution on a held note |
+| `<c-1 e-3 g-5>4` `<c e g>4-135` | fingering on each chord note / after the chord, lowest first |
+| `c4-13` `c4-t1` | valve combination, thumb valve (valved brass) |
+| `c4-t` | thumb (thumb position on cello and double bass) |
+| `e4+i` `e4+2` | right-hand finger (fretted instruments) |
+| `x8-R` `x-L` | sticking |
+| `c4^t` `c4_h` | organ pedal toe (right foot, above) and heel (left foot, below) |
+| `c4-#finger[♭4]` | fingering as text |
+| `rh` `lh` `#position(3)` `#sul(g)[ … ]` `#barre(5)[ … ]` | hand marks, positions, string and barré lines |
 | `c4^"dolce"` `c4_"pizz."` `c4-"text"` | staff text above, below, placed automatically, attached to the note (system text in `#global[ … ]`); Typst markup, see [Staff and system text](../guide/text.md) |
 | `#markup(options)[text]` | text with options: `placement`, `system`, `align`, `size` and Typst `text()` arguments |
 | `#name` | insert a variable |

@@ -81,7 +81,7 @@ only, since the rewritten file is read the new way. See
 
 A bar that writes one note both on its own and with the key's own accidental
 (`f` and `f#` in D major) is probably from an older score, so Rastrum warns
-about it ([W0013](../reference/diagnostics.md#w0013)):
+about it ([W0014](../reference/diagnostics.md#w0014)):
 
 ```rastrum
 #key(d, major)

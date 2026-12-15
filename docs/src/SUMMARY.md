@@ -14,6 +14,7 @@
 - [Bars and barlines](guide/bars.md)
 - [Chords](guide/chords.md)
 - [Articulations and ornaments](guide/articulations.md)
+- [Fingering](guide/fingering.md)
 - [Dynamics and hairpins](guide/dynamics.md)
 - [Slurs and ties](guide/slurs.md)
 - [Beaming](guide/beaming.md)

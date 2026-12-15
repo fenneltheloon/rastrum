@@ -413,6 +413,46 @@ style_group!(InstrumentStyle, "instruments", "Instrument changes", "What a part 
     change_short: bool = false; "Name the new instrument in the warning by its short name (`To Picc.`), not its full name (the `instrument-change` element's `short`)."
 });
 
+style_group!(FingeringStyle, "fingering", "Fingering", "Fingerings written with the shorthand (`c4-3`, `<c e g>4-135`) or `#fingering[…]`. What a fingering means depends on the instrument: fingers on keyboards, strings and harp, valve combinations on valved brass, slide positions on trombones, mallets and sticking on percussion. Their text is the `fingering` element." {
+    placement: String = s("auto"); "Where fingerings go when no `^` or `_` is written: `auto` follows the instrument (above, but below on the lower staff of a keyboard or harp, left of the note on fretted instruments, below for mallets), or `above`, `below`, `left`."
+    size: f64 = 1.4; "Text size of fingerings."
+    gap: f64 = 0.45; "Distance from the notehead (or stem end, or articulation) to the nearest fingering."
+    stack_gap: f64 = 0.15; "Gap between fingerings stacked over a chord."
+    substitution: String = s("arc"); "A finger substitution (`c1-4-3`): `arc` (4 and 3 joined by a small arc) or `dash` (4–3)."
+    valves: String = s("dash"); "Valve combinations on valved brass (`c4-13`): `dash` (1–3), `inline` (13), `plus` (1+3) or `stacked` (one above the other)."
+    editorial: String = s("parens"); "Editorial fingerings (`#fingering(editorial: true)[2]`): in `parens` or `brackets`."
+    thumb: String = s("symbol"); "How the thumb of cello and double bass thumb position (`c4-t`) prints: `symbol` (the thumb-position sign, a circle on a stem), `T` or `+`."
+});
+
+style_group!(PluckStyle, "pluck", "Right-hand fingering", "Right-hand (plucking) fingers of fretted instruments, written `e4+i` or `e4+2`. Their text is the `pluck` element, italic by default." {
+    placement: String = s("auto"); "Where they go: `auto` (above, or below for a lower voice), `above` or `below`."
+    style: String = s("as-written"); "`as-written`, `letters` (p i m a c) or `numbers` (1–5, thumb first)."
+    pinky: String = s("c"); "The letter for the little finger: `c`, `e`, `x` or `ch`."
+});
+
+style_group!(StringNumberStyle, "string-number", "String numbers", "The string a note is played on, written `c4s3`: circled numbers on fretted instruments, Roman numerals on bowed strings. Their text is the `string-number` element." {
+    show: String = s("auto"); "`auto` (shown unless a tab staff already shows the string), `always` or `never`."
+    style: String = s("auto"); "`auto` (circled on fretted instruments, Roman on bowed strings), `circled`, `roman` or `plain`."
+    placement: String = s("auto"); "`auto` (below the note on fretted instruments, above on bowed strings), `above` or `below`."
+});
+
+style_group!(PositionStyle, "position", "Positions", "Position marks, `#position(3)`. Their text is the `position` element." {
+    style: String = s("roman"); "`roman` (III) or `ordinal` (3rd pos.)."
+});
+
+style_group!(BarreStyle, "barre", "Barré", "Barré lines, `#barre(5)[ … ]`. Their text is the `barre` element." {
+    label: String = s("C"); "The letter before the fret: `C` (ceja), `B` or `CB`."
+    line: String = s("dashed"); "The line over the music: `dashed` or `solid`."
+});
+
+style_group!(SulStyle, "sul", "Sul (string) lines", "Passages on one string, `#sul(g)[ … ]`. Their text is the `sul` element." {
+    style: String = s("text"); "`text` (sul G) or `roman` (IV, counted from the highest string)."
+});
+
+style_group!(HandStyle, "hand", "Hand marks", "Hand marks, `rh` and `lh`. Their text is the `hand` element." {
+    labels: String = s("english"); "`english` (r.h., l.h.), `italian` (m.d., m.s.), `french` (m.d., m.g.) or `german` (r.H., l.H.)."
+});
+
 /// True if `v` is a valid `cues.transpose` value.
 pub fn cue_transpose_valid(v: &str) -> bool {
     matches!(v, "auto" | "host" | "concert" | "written") || crate::pitch::Interval::parse(v).is_some()
@@ -454,6 +494,13 @@ pub struct Style {
     pub drawbars: DrawbarStyle,
     pub instruments: InstrumentStyle,
     pub movements: MovementStyle,
+    pub fingering: FingeringStyle,
+    pub pluck: PluckStyle,
+    pub string_number: StringNumberStyle,
+    pub position: PositionStyle,
+    pub barre: BarreStyle,
+    pub sul: SulStyle,
+    pub hand: HandStyle,
 }
 
 impl Style {
@@ -492,6 +539,13 @@ impl Style {
             DrawbarStyle::group_doc(),
             InstrumentStyle::group_doc(),
             MovementStyle::group_doc(),
+            FingeringStyle::group_doc(),
+            PluckStyle::group_doc(),
+            StringNumberStyle::group_doc(),
+            PositionStyle::group_doc(),
+            BarreStyle::group_doc(),
+            SulStyle::group_doc(),
+            HandStyle::group_doc(),
         ]
     }
 
@@ -567,6 +621,22 @@ const CAUTION: &[&str] = &["none", "show", "parentheses"];
 pub const CHOICES: &[(&str, &[&str])] = &[
     ("accidentals.duration", &["common-practice", "second-viennese", "modernist"]),
     ("tab.show", &["both", "notation", "tab"]),
+    ("fingering.placement", &["auto", "above", "below", "left"]),
+    ("fingering.substitution", &["arc", "dash"]),
+    ("fingering.valves", &["dash", "inline", "plus", "stacked"]),
+    ("fingering.editorial", &["parens", "brackets"]),
+    ("fingering.thumb", &["symbol", "T", "+"]),
+    ("pluck.placement", &["auto", "above", "below"]),
+    ("pluck.style", &["as-written", "letters", "numbers"]),
+    ("pluck.pinky", &["c", "e", "x", "ch"]),
+    ("string-number.show", &["auto", "always", "never"]),
+    ("string-number.style", &["auto", "circled", "roman", "plain"]),
+    ("string-number.placement", &["auto", "above", "below"]),
+    ("position.style", &["roman", "ordinal"]),
+    ("barre.label", &["C", "B", "CB"]),
+    ("barre.line", &["dashed", "solid"]),
+    ("sul.style", &["text", "roman"]),
+    ("hand.labels", &["english", "italian", "french", "german"]),
     ("tab.rhythms", &["auto", "on", "off"]),
     ("tab.stem-direction", &["up", "down"]),
     ("tab.stem-end", &["outside-staff", "outermost-note", "innermost-note"]),
