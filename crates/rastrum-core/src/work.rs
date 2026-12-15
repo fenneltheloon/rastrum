@@ -329,6 +329,7 @@ pub fn engrave(doc: &Document, sources: &Sources, opts: &Options, mut diags: Vec
     wd.parts = roster.iter().map(|p| PartDef { staves: vec![StaffDef::default()], ..p.clone() }).collect();
     let (wd, wo) = crate::for_output(&wd, sources, opts, &mut diags).ok_or_else(|| diags.clone())?;
     let base_style = crate::resolve_style(&wd, sources, &wo, &mut vec![]);
+    crate::check_music_font(&wd, &base_style, sources, &wo, &mut diags);
     // One staff size for the whole work, from its largest movement.
     let max_staves = built.iter().filter_map(|b| b.score.as_ref()).map(|s| s.staves.len()).max().unwrap_or(1);
     let page = crate::page_for(&base_style, &wo, max_staves);
@@ -403,6 +404,7 @@ pub fn engrave(doc: &Document, sources: &Sources, opts: &Options, mut diags: Vec
         });
     }
     out.diagnostics = diags;
+    crate::check_missing_glyphs(&mut out, &wd, sources, &wo);
     Ok(out)
 }
 

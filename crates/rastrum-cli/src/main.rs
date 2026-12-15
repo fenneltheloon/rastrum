@@ -4,6 +4,7 @@
 //! compiler; `.typ` documents can also be compiled, with the Rastrum package
 //! available as `@local/rastrum:0.1.0` (and `@preview/rastrum:0.1.0`).
 
+mod fonts;
 mod mdbook;
 mod watch;
 mod world;
@@ -61,6 +62,11 @@ OPTIONS:
                              or the part-score template, e.g. a file of the parts
                              that several players share
   --font <name>              text font (style `text.font`, default Noto Serif)
+  --music-font <name|file>   SMuFL music font (style `music.font`, default Bravura)
+  --font-path <path>         a folder (searched recursively) or font file to load
+                             fonts from, text and music (repeatable; also
+                             RASTRUM_FONT_PATHS, separated like PATH)
+  --ignore-system-fonts      use only the bundled fonts and the font paths
   --width <staff spaces>     system width, overriding the page
   --ppi <n>                  resolution for PNG output (default 144)
   --movement <handle|n>      only this movement of a work (repeatable)
@@ -77,6 +83,9 @@ PROJECTS:
     [project]
     main = \"score.ras\"          the main file
     output = \"build/\"           where build and parts write (optional)
+    [fonts]
+    paths = [\"fonts/\"]          font folders or files, relative to rastrum.toml
+    ignore-system = false
   With it, commands need no input file. Compiling a file the main file includes
   engraves it in context: that movement, or that part of that movement.
 ";
@@ -112,6 +121,10 @@ struct Args {
     /// `preview --open`: open the preview in the browser.
     open: bool,
     color: Option<String>,
+    /// `--font-path`: font folders and files.
+    font_paths: Vec<PathBuf>,
+    /// `--ignore-system-fonts`.
+    ignore_system_fonts: bool,
     /// `migrate --dry-run`: show the changes without writing them.
     dry_run: bool,
 }
@@ -186,6 +199,12 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
                 let f = val(&arg)?;
                 a.style.insert("text.font".into(), Value::String(f));
             }
+            "--music-font" => {
+                let f = val(&arg)?;
+                a.style.insert("music.font".into(), Value::String(f));
+            }
+            "--font-path" => a.font_paths.push(val(&arg)?.into()),
+            "--ignore-system-fonts" => a.ignore_system_fonts = true,
             "--transpose" => a.transpose = Some(val(&arg)?),
             "--part" => a.parts.push(val(&arg)?),
             "--only" => a.only.push(val(&arg)?),
@@ -243,6 +262,9 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let mut paths = args.font_paths.clone();
+    paths.extend(fonts::env_paths());
+    fonts::configure(fonts::FontConfig { paths, ignore_system: args.ignore_system_fonts });
     if args.cmd == "preview" {
         return watch::preview(&args);
     }
@@ -326,7 +348,21 @@ impl Project {
     }
 
     fn engrave(&self, opts: &Options) -> Result<rastrum_core::Output, Vec<Diagnostic>> {
-        rastrum_core::engrave_project(&self.src, &|p: &str| self.load(p), opts)
+        let opts = self.with_music_font(opts);
+        rastrum_core::engrave_project(&self.src, &|p: &str| self.load(p), &opts)
+    }
+
+    /// The options with the music font the score asks for, found and loaded
+    /// (see `fonts::music_font`). A font that cannot be loaded is reported
+    /// and the score is drawn in Bravura.
+    fn with_music_font(&self, opts: &Options) -> Options {
+        let mut opts = opts.clone();
+        let req = rastrum_core::music_font_request(&self.src, &|p: &str| self.load(p), &opts);
+        match fonts::music_font(&req, &self.dir()) {
+            Ok(f) => opts.music_font = f.map(|f| f.key.to_string()),
+            Err(e) => print_error(&e),
+        }
+        opts
     }
 
     /// Print diagnostics as rustc does, with a summary line. Returns true if
@@ -381,6 +417,20 @@ fn engrave_opts(args: &Args) -> Options {
 struct Config {
     #[serde(default)]
     project: ProjectConfig,
+    #[serde(default)]
+    fonts: FontsConfig,
+}
+
+/// `[fonts]`: where to find fonts, text and music.
+#[derive(serde::Deserialize, Default)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+struct FontsConfig {
+    /// Font folders and files, relative to rastrum.toml.
+    #[serde(default)]
+    paths: Vec<PathBuf>,
+    /// Use only the bundled fonts and `paths`.
+    #[serde(default)]
+    ignore_system: bool,
 }
 
 #[derive(serde::Deserialize, Default)]
@@ -424,6 +474,9 @@ fn in_project(mut a: Args) -> Result<Args, String> {
         }
         return Ok(a);
     };
+    // Font paths from the command line come first, then the project's.
+    a.font_paths.extend(cfg.fonts.paths.iter().map(|p| root.join(p)));
+    a.ignore_system_fonts |= cfg.fonts.ignore_system;
     let Some(main) = cfg.project.main.map(|m| root.join(m)) else {
         if a.input.is_none() {
             return Err(format!("{} does not name the main file: add `main = \"score.ras\"` under [project]", root.join("rastrum.toml").display()));
@@ -728,7 +781,8 @@ fn build(args: &Args) -> Result<(), String> {
 
 fn check(args: &Args) -> Result<(), String> {
     let project = Project::open(args)?;
-    let mut diags = rastrum_core::check_project(&project.src, &|p: &str| project.load(p));
+    let opts = project.with_music_font(&Options { style: Value::Object(args.style.clone()), ..Default::default() });
+    let mut diags = rastrum_core::check_project_with(&project.src, &|p: &str| project.load(p), &opts);
     // Typst markup in staff and system text is checked by Typst itself.
     if !diags.iter().any(|d| d.is_error()) {
         if let Ok(out) = project.engrave(&engrave_opts(args)) {

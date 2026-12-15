@@ -11,8 +11,10 @@ rastrum --version
 ```
 
 The binary contains everything it needs: the engraver, the Typst compiler, the
-Rastrum Typst package, the Bravura glyphs and the Noto Serif text font. Fonts
-installed on your system are available too.
+Rastrum Typst package, the Bravura music font and the Noto Serif, Noto Serif
+Display, Noto Sans and Noto Sans Display text fonts. Fonts installed on your
+system are available too, and `--font-path` adds fonts from a folder (see
+[Text and fonts](../layout/text.md#your-own-fonts)).
 
 ## The Typst package
 
@@ -37,9 +39,9 @@ Then import it in any document:
 The `rastrum` CLI also compiles `.typ` files. It bundles the package, so
 `rastrum compile paper.typ` works without installing anything.
 
-> **Fonts.** Scores use Noto Serif by default. The CLI embeds it. If you
-> compile with the stock `typst` binary, install Noto Serif or choose another
-> font with the `text.font` style setting.
+> **Fonts.** Scores use Noto Serif, with Noto Serif Display for titles, by
+> default. The CLI embeds them. If you compile with the stock `typst` binary,
+> install them or choose other fonts with `#set text(font: …)`.
 
 ## Rebuilding the engraver plugin
 

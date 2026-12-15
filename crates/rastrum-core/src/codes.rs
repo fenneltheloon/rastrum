@@ -659,6 +659,23 @@ that it means the same now that note names follow the key signature: in D
 major an old `f` becomes `fn`, an old `f#` becomes `f`, and an old `fn`, which
 always printed its natural sign, becomes `fn!` or `f!`.
 "##;
+W0016, "music font", r##"The score asks for a music font that the host could not find, or the font
+it found lacks glyphs or its SMuFL metadata. Music is then drawn in Bravura,
+or the missing glyphs are.
+
+```rastrum
+#set music(font: "No Such Font")
+#part(violin)[ c4 d e f ]
+```
+
+Point rastrum at the font with `--font-path`, a `[fonts] paths` entry in
+`rastrum.toml`, or the font file's path; in Typst, pass it with the
+`music-font:` argument. Or use Bravura:
+
+```rastrum
+#part(violin)[ c4 d e f ]
+```
+"##;
 }
 
 #[cfg(test)]

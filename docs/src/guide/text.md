@@ -105,7 +105,7 @@ brackets (`#markup("dolce")` is an error that shows `#markup[dolce]`).
 Any other Typst `text()` argument may be given too, written as a Typst value:
 `font`, `fill`, `stroke`, `tracking`, `spacing`, `baseline`, `stretch`, `lang`,
 `region`, `features`, `ligatures` and `number-type`. For example
-`#markup(font: "Libertinus Serif", tracking: 0.5pt)[espr.]`.
+`#markup(font: "Noto Sans", tracking: 0.5pt)[espr.]`.
 
 If the markup itself has an error (an unknown function, an unclosed
 bracket), Typst reports it when the score is typeset.

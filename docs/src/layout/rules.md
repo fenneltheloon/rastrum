@@ -25,7 +25,7 @@ element takes depends on what it is:
 - **`text`** takes Typst's
   [`text()`](https://typst.app/docs/reference/text/text/) arguments (`size`,
   `weight`, `style`, `font`, `fill`, `tracking`, …), as Typst values:
-  `fill: red`, `size: 1.2em`, `font: "Libertinus Serif"`. `#set text(…)`
+  `fill: red`, `size: 1.2em`, `font: "Noto Sans"`. `#set text(…)`
   applies to every text in the score.
 - **Text elements** are typeset by Typst: titles, tempo marks, staff text,
   lyrics, bar numbers and the rest of the [element list](#elements). As in

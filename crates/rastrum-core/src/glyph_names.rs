@@ -1,0 +1,66 @@
+// The SMuFL glyphs the engine may draw. build.rs extracts them from Bravura
+// (a name Bravura lacks fails the build); a music font the host loads at run
+// time supplies the same list (see `glyphs::load`).
+//
+// Shared by build.rs and the crate with `include!`, so it holds only the list.
+
+pub const GLYPH_NAMES: &[&str] = &[
+    // noteheads
+    "noteheadDoubleWhole", "noteheadWhole", "noteheadHalf", "noteheadBlack",
+    "noteheadXWhole", "noteheadXHalf", "noteheadXBlack", "noteheadCircleX",
+    "noteheadTriangleUpBlack", "noteheadTriangleUpHalf", "noteheadTriangleUpWhole",
+    "noteheadDiamondBlack", "noteheadDiamondHalf", "noteheadDiamondWhole",
+    "noteheadSlashVerticalEnds", "noteheadSlashWhiteHalf", "noteheadSlashWhiteWhole",
+    "noteheadParenthesisLeft", "noteheadParenthesisRight",
+    // clefs
+    "gClef", "fClef", "cClef", "gClef8vb", "gClef8va", "gClef15ma", "gClef15mb",
+    "fClef8vb", "fClef8va", "unpitchedPercussionClef1", "6stringTabClef", "4stringTabClef",
+    "gClefChange", "fClefChange", "cClefChange",
+    // accidentals
+    "accidentalSharp", "accidentalFlat", "accidentalNatural", "accidentalDoubleSharp",
+    "accidentalDoubleFlat", "accidentalParensLeft", "accidentalParensRight",
+    "accidentalQuarterToneSharpStein", "accidentalQuarterToneFlatStein",
+    "accidentalThreeQuarterTonesSharpStein", "accidentalNarrowReversedFlat",
+    // time signatures
+    "timeSig0", "timeSig1", "timeSig2", "timeSig3", "timeSig4", "timeSig5", "timeSig6",
+    "timeSig7", "timeSig8", "timeSig9", "timeSigCommon", "timeSigCutCommon", "timeSigPlus",
+    // rests
+    "restDoubleWhole", "restWhole", "restHalf", "restQuarter", "rest8th", "rest16th",
+    "rest32nd", "rest64th", "rest128th",
+    // flags
+    "flag8thUp", "flag8thDown", "flag16thUp", "flag16thDown", "flag32ndUp", "flag32ndDown",
+    "flag64thUp", "flag64thDown", "flag128thUp", "flag128thDown",
+    // dots
+    "augmentationDot",
+    // articulations
+    "articStaccatoAbove", "articStaccatoBelow", "articTenutoAbove", "articTenutoBelow",
+    "articAccentAbove", "articAccentBelow", "articMarcatoAbove", "articMarcatoBelow",
+    "articStaccatissimoAbove", "articStaccatissimoBelow", "articTenutoStaccatoAbove",
+    "articTenutoStaccatoBelow", "articAccentStaccatoAbove", "articAccentStaccatoBelow",
+    "articMarcatoStaccatoAbove", "articMarcatoStaccatoBelow",
+    "fermataAbove", "fermataBelow", "breathMarkComma", "caesura",
+    // ornaments
+    "ornamentTrill", "ornamentTurn", "ornamentTurnInverted", "ornamentShortTrill", "ornamentMordent",
+    "wiggleTrill",
+    // dynamics
+    "dynamicPiano", "dynamicMezzo", "dynamicForte", "dynamicRinforzando", "dynamicSforzando",
+    "dynamicZ", "dynamicNiente",
+    // tuplets
+    "tuplet0", "tuplet1", "tuplet2", "tuplet3", "tuplet4", "tuplet5", "tuplet6", "tuplet7",
+    "tuplet8", "tuplet9", "tupletColon",
+    // brackets & braces
+    "brace", "bracketTop", "bracketBottom",
+    // repeats & navigation
+    "repeatDot", "segno", "coda", "repeat1Bar",
+    // metronome marks
+    "metNoteDoubleWhole", "metNoteWhole", "metNoteHalfUp", "metNoteQuarterUp", "metNote8thUp",
+    "metNote16thUp", "metAugmentationDot",
+    // instrument techniques
+    "harpPedalRaised", "harpPedalCentered", "harpPedalLowered", "harpPedalDivider",
+    "keyboardPedalPed", "keyboardPedalUp", "stringsUpBow", "stringsDownBow",
+    "stringsThumbPosition", "keyboardPedalToe1", "keyboardPedalToe2", "keyboardPedalHeel1", "keyboardPedalHeel2",
+    "stringsHarmonic", "brassMuteClosed", "brassMuteOpen", "pluckedSnapPizzicatoAbove",
+    "graceNoteSlashStemUp", "graceNoteSlashStemDown",
+    // multi-measure rest
+    "restHBarLeft", "restHBarMiddle", "restHBarRight",
+];
