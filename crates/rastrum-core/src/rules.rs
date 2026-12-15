@@ -166,7 +166,7 @@ pub fn all_names() -> Vec<&'static str> {
             v.push(g);
         }
     }
-    v.extend(["page", "info", "instrument"]);
+    v.extend(["page", "info", "instrument", "notation", "engraving"]);
     v
 }
 

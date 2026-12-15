@@ -295,31 +295,66 @@ fn fmt_mm(v: f64) -> String {
     if r.fract() == 0.0 { format!("{r:.0}") } else { format!("{r:.1}") }
 }
 
-pub fn style_reference(group: Option<&str>) -> String {
+pub fn style_reference(arg: Option<&str>) -> String {
+    use rastrum_core::style::Category;
+    // `{{#rastrum style-reference}}`: every setting, by category; with a
+    // category (`engraving`) only that one; with a group key, that group.
+    let cats: Vec<Category> = match arg.and_then(Category::from_name) {
+        Some(c) => vec![c],
+        None => Category::ALL.to_vec(),
+    };
+    let group = arg.filter(|a| Category::from_name(a).is_none());
     let mut s = String::new();
-    for g in rastrum_core::Style::docs() {
-        if group.map_or(false, |k| k != g.key) {
-            continue;
-        }
-        if group.is_none() {
-            s.push_str(&format!("### {} (`#set {}(…)`)\n\n", g.title, g.key));
-        }
-        let how = if g.key == "page" {
-            "Set with `#set page(setting: value)`, which also takes Typst's `paper`, `flipped`, `margin` and `numbering` (see [Pages](../layout/pages.md))".to_string()
-        } else {
-            format!("Set with `#set {}(setting: value)`", g.key)
-        };
-        s.push_str(&format!("{}\n\n{how}; `--set` and Typst's `style:` take the dotted key.\n\n| Setting | Key | Type | Default | Description |\n|---|---|---|---|---|\n", g.doc));
-        for st in &g.settings {
-            let default = match &st.default {
-                Value::String(x) if x.is_empty() => "*(empty)*".to_string(),
-                Value::String(x) => format!("`{x}`"),
-                other => format!("`{other}`"),
+    for cat in cats {
+        let c = cat.name();
+        if arg.is_none() {
+            let title = match cat {
+                Category::Layout => "Layout options",
+                Category::Notation => "Notation options",
+                Category::Engraving => "Engraving options",
             };
-            let arg = st.key.strip_prefix(&format!("{}.", g.key)).unwrap_or(&st.key);
-            s.push_str(&format!("| `{arg}` | `{}` | `{}` | {} | {} |\n", st.key, st.ty, esc_cell(&default), esc_cell(st.doc)));
+            s.push_str(&format!("## {title}\n\n"));
         }
-        s.push('\n');
+        for g in rastrum_core::Style::docs() {
+            if group.map_or(false, |k| k != g.key) {
+                continue;
+            }
+            let settings: Vec<_> = g.settings.iter().filter(|st| group.is_some() || st.category == cat).collect();
+            if settings.is_empty() {
+                continue;
+            }
+            if group.is_none() {
+                s.push_str(&format!("### {} (`{}`)\n\n{}\n\n", g.title, g.key, g.doc));
+                let short = if g.key == "page" {
+                    "`#set page(setting: value)`, which also takes Typst's `paper`, `flipped`, `margin` and `numbering` (see [Pages](../layout/pages.md))".to_string()
+                } else if g.key == "layout" {
+                    "`#set layout(setting: value)`".to_string()
+                } else {
+                    format!("`#set {}(setting: value)`", g.key)
+                };
+                if g.key == "layout" {
+                    s.push_str("Set with `#set layout(setting: value)`; `--set` and Typst's `style:` take the dotted key.\n\n");
+                } else {
+                    s.push_str(&format!("Set with `#set {c}({}: (setting: value))`, or the short form {short}; `--set` and Typst's `style:` take the dotted key.\n\n", g.key));
+                }
+            } else {
+                s.push_str(&format!("{}\n\n", g.doc));
+            }
+            s.push_str("| Setting | Key | Kind | Type | Default | Description |\n|---|---|---|---|---|---|\n");
+            for st in settings {
+                let default = match &st.default {
+                    Value::String(x) if x.is_empty() => "*(empty)*".to_string(),
+                    Value::String(x) => format!("`{x}`"),
+                    other => format!("`{other}`"),
+                };
+                let a = st.key.strip_prefix(&format!("{}.", g.key)).unwrap_or(&st.key);
+                s.push_str(&format!("| `{a}` | `{}` | {} | `{}` | {} | {} |\n", st.key, st.category.name(), st.ty, esc_cell(&default), esc_cell(st.doc)));
+            }
+            s.push('\n');
+        }
+        if group.is_some() {
+            break;
+        }
     }
     s
 }

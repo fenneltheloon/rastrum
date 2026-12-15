@@ -1300,6 +1300,7 @@ impl<'a> Engraver<'a> {
             return vec![];
         }
         let avail_from = |i: usize| total - self.names_width(i == 0) - self.bracket_space() - self.prefix(i, i == 0).end;
+        let per_system = self.st.bars_per_system();
         // A system starting at unit 0 is the first; others are not.
         let fill = self.st.spacing.last_system_fill;
         let mut best = vec![f64::INFINITY; n + 1];
@@ -1315,7 +1316,11 @@ impl<'a> Engraver<'a> {
                     break;
                 }
                 let end = j + 1;
-                let forced = self.s.measures[u.last].break_after;
+                let bars = self.units[j].last - self.units[i].first + 1;
+                // `layout.bars-per-system`: a system ends once it holds that
+                // many bars, and a shorter one costs as if it were nearly empty.
+                let full = per_system.is_some_and(|n| bars >= n);
+                let forced = self.s.measures[u.last].break_after || full;
                 let slack = ((avail - used) / avail).max(0.0);
                 let cost = if end == n {
                     // The last system may be ragged, but should not be nearly empty.
@@ -1326,8 +1331,9 @@ impl<'a> Engraver<'a> {
                 };
                 // Between layouts that are about as evenly full, prefer even
                 // numbers of bars per system (phrases are usually 2, 4 or 8 bars).
-                let bars = self.units[j].last - self.units[i].first + 1;
-                let cost = cost + if bars % 2 == 1 { self.st.spacing.odd_bars_penalty } else { 0.0 };
+                let cost = cost + if bars % 2 == 1 && per_system.is_none() { self.st.spacing.odd_bars_penalty } else { 0.0 };
+                let short = per_system.filter(|_| end < n && !self.s.measures[u.last].break_after).map_or(0, |n| n.saturating_sub(bars));
+                let cost = cost + short as f64 * 50.0;
                 if best[end].is_finite() && cost + best[end] < best[i] {
                     best[i] = cost + best[end];
                     next[i] = end;
@@ -1375,7 +1381,8 @@ impl<'a> Engraver<'a> {
                 }
                 used += w;
                 j += 1;
-                if self.s.measures[u.last].break_after {
+                let bars = u.last - self.units[i].first + 1;
+                if self.s.measures[u.last].break_after || self.st.bars_per_system().is_some_and(|n| bars >= n) {
                     break;
                 }
             }

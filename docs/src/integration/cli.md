@@ -24,7 +24,9 @@ rastrum compile article.typ
 
 `--part horn1` engraves the part score of the part labelled `horn1` instead
 of the full score, and `--only oboe --only horn1` a full score of just those
-parts. In a work with [movements](../guide/movements.md), `--movement adagio`
+parts. `--template parts`, `--template lead-sheet` or `--template blank` engraves the input with
+that [template](../layout/templates.md), and `--template score` as a full
+score, whatever the file's `#set layout(template: …)` says. In a work with [movements](../guide/movements.md), `--movement adagio`
 or `--movement 2` (repeatable, on `compile`, `build` and `parts`) engraves only
 those movements.
 
