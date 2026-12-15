@@ -2,7 +2,17 @@
 
 ## Pitch names and accidentals
 
-Pitches are the letters `a` to `g`, followed by any accidentals:
+Pitches are the letters `a` to `g`. A letter on its own **follows the key
+signature**, just as a player reads it: in D major `f` is F♯ and `c` is C♯, and
+in B♭ major `b` is B♭.
+
+```rastrum
+#key(d, major)
+#part(violin)[ d4 e f g | a b c d ]
+```
+
+An accidental written after the letter gives the note that alteration instead
+of the key's:
 
 | Write | Meaning | Example |
 |---|---|---|
@@ -10,25 +20,73 @@ Pitches are the letters `a` to `g`, followed by any accidentals:
 | `b` | flat | `bb` is B♭, `eb` is E♭ |
 | `x` | double sharp | `fx` |
 | `bb` after a note name | double flat | `ebb` |
-| `n` | natural (forced) | `bn` |
-| `!` | always print the accidental | `f#!` |
+| `n` | natural | `fn` is F♮ in D major |
+| `!` | always print the accidental | `f!`, `f#!` |
 | `?` | cautionary accidental, in parentheses | `bb?` |
 
-You write the pitch you mean, never the accidental you see. Rastrum works out
-which accidentals to print from the key signature and the accidentals earlier
-in the bar:
+The written accidental replaces the key's: in D major `fn` is F♮, `fb` is F♭
+and `f#` is F♯. It is never added to it, so `f#` is not F𝄪 in D major. In C
+major, or with `#key(none)`, a letter on its own is natural.
+
+Writing the accidental the key already gives (`f#` in D major, `bn` in C major)
+plays the same note as the letter on its own, but prints a cautionary
+accidental on it, the way a composer writes a courtesy sharp
+(`cautionary.written`, see
+[Accidentals written in the key](../layout/accidentals.md#accidentals-written-in-the-key)).
+
+Each note stands on its own: a note without an accidental always takes the
+key's alteration, whatever came earlier in the bar. To play F♮ twice in a bar
+of D major, write `fn` twice. What you write is the pitch, never the accidental
+you see: Rastrum works out which accidentals to print from the key signature
+and the notes earlier in the bar:
 
 ```rastrum
 #key(d, major)
-#part(violin)[ d4 e f# g | f g f# e | d e f#! g | f#? e d2 ]
+#part(violin)[ d4 e f g | fn g f e | d e f! g | f? e d2 ]
 ```
 
-By default an accidental lasts until the end of the bar, and Rastrum adds
-cautionary accidentals where common practice expects them (the F♯ in the
+By default a printed accidental lasts until the end of the bar, and Rastrum
+adds cautionary accidentals where common practice expects them (the F♯ in the
 second bar above reminds the player of the F natural before it). The duration
 rule (common practice, Second Viennese School or modernist) and every kind of
 cautionary are style settings: see
 [Accidentals and cautionaries](../layout/accidentals.md).
+
+### Which key a note follows
+
+- The key in effect where the note is, in that part: a `#key` written in the
+  part, at the top level, or in `#global[ … ]`. After a key change the new key
+  applies straight away.
+- The **concert** key, since all input is in concert pitch. A clarinet in B♭
+  in a D major score reads its notes in D major, and Rastrum transposes them;
+  instruments printed without a key signature, such as the horn, read them in
+  the concert key too.
+- Music in a variable (`#let motif = [ f g a ]`) follows the key where it is
+  used, so the same variable can sound different in two keys.
+- Only note names in music follow the key. The arguments of commands are
+  absolute: the tonic in `#key(f#, minor)`, harp pedals in `#pedals(…)`,
+  string tunings in `#tuning(…)`, `#trill(upper: …)` and chord symbols such
+  as `"F7"`. Tab notes (`2s4`) are given by fret, and drum notes by name.
+
+### Converting older scores
+
+Before this rule, a letter on its own was always natural, whatever the key.
+`rastrum migrate` rewrites such a score so that it engraves exactly as before:
+in D major an old `f` becomes `fn`, an old `f#` becomes `f` (so that it does not
+print a cautionary), and an old `fn`,
+which always printed its natural, becomes `fn!`. It converts the main file and
+every file it includes, in the full score and the part scores. Run it once
+only, since the rewritten file is read the new way. See
+[`rastrum migrate`](../integration/cli.md#rastrum-migrate).
+
+A bar that writes one note both on its own and with the key's own accidental
+(`f` and `f#` in D major) is probably from an older score, so Rastrum warns
+about it ([W0014](../reference/diagnostics.md#w0014)):
+
+```rastrum
+#key(d, major)
+#part(violin)[ d4 f# e f | d1 ]
+```
 
 ## Relative octaves
 

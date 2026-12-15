@@ -631,6 +631,28 @@ an instrument that is not plucked. It is printed as written.
 #part(piano)[ c4-5 ]
 ```
 "##;
+W0014, "bare note probably meant as a natural", r##"Note names follow the key signature: in D major `f` is F♯, and `fn` is F♮.
+A bar that writes one note both without an accidental and with the key's own
+accidental (`f` and `f#` in D major) is probably from a file written when note
+names were absolute, where the bare `f` meant F♮. Write `fn` for a natural, or
+leave out the redundant accidental. `rastrum migrate` converts a whole file.
+
+```rastrum
+#key(d, major)
+#part(violin)[ d4 f# e f | d1 ]
+```
+
+```rastrum
+#key(d, major)
+#part(violin)[ d4 f e fn | d1 ]
+```
+"##;
+W0015, "pitch written with absolute accidentals", r##"Given only by `rastrum migrate`, which reads a file the old way (a note
+without an accidental is natural, whatever the key) and rewrites each note so
+that it means the same now that note names follow the key signature: in D
+major an old `f` becomes `fn`, an old `f#` becomes `f`, and an old `fn`, which
+always printed its natural sign, becomes `fn!` or `f!`.
+"##;
 }
 
 #[cfg(test)]

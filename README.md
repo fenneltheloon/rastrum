@@ -11,7 +11,7 @@ Notation is drawn with the SMuFL font [Bravura](https://github.com/steinbergmedi
 #tempo(4=112, parens: true)[Allegretto]
 
 #part(piano)[
-  #staff[ d4-p g,8( a b c) | d4 g,* g* | e'4( c8 d e f#) | g4 g,* g* | ]
+  #staff[ d4-p g,8( a b c) | d4 g,* g* | e'4( c8 d e f) | g4 g,* g* | ]
   #staff[ <g, b d>2 a4 | b2. | c2. | b2. | ]
 ]
 ```
@@ -29,6 +29,7 @@ rastrum build examples/project/score.ras      # full score + one part score per 
 rastrum compile score.ras --part horn1        # one part score
 rastrum parts examples/orchestra.ras          # every part score
 rastrum check score.ras                       # errors & warnings with source excerpts
+rastrum migrate old.ras                       # convert a score from before note names followed the key
 rastrum instruments sax                       # browse instrument defaults
 rastrum new quartet.ras --instruments violin,violin,viola,cello
 ```
@@ -52,8 +53,8 @@ In a Typst document (copy or symlink `typst/rastrum` to your local package direc
 
 | Write | Meaning |
 |---|---|
-| `c d e f g a b` | pitch names |
-| `#` `b` `x` `bb` `n` | sharp, flat, double sharp, double flat, forced natural: `f#`, `bb` (B♭), `ebb`, `cx`, `bn` |
+| `c d e f g a b` | pitch names, which follow the key signature: in D major `f` is F♯ |
+| `#` `b` `x` `bb` `n` | sharp, flat, double sharp, double flat, natural, replacing the key's: `f#`, `bb` (B♭), `ebb`, `cx`, `fn` (F♮ in D major) |
 | `!` `?` | always show the accidental / show a cautionary one in parentheses: `f#!`, `bb?` |
 | `'` `,` | octave up / down from the relative choice (see below) |
 | `1 2 4 8 16 32 64 128`, `0` | duration (`0` is a breve); dots follow: `4.` `8..` |

@@ -197,7 +197,9 @@ pub enum Accidental {
 pub struct PitchSpec {
     /// 0 = c … 6 = b
     pub step: u8,
-    pub alter: i8,
+    /// The written accidental: `None` when the note has none and takes its
+    /// alteration from the key signature, `Some(0)` for `n` (natural).
+    pub alter: Option<i8>,
     /// Octave marks: +1 per `'`, -1 per `,`.
     pub octave_marks: i8,
     /// `!`: always print the accidental.
@@ -258,6 +260,11 @@ pub struct Fingering {
 impl PitchSpec {
     pub fn is_tab(&self) -> bool {
         self.tab.is_some()
+    }
+    /// The alteration as written, ignoring any key (for command arguments
+    /// such as `#key(f#)`, which are absolute).
+    pub fn absolute_alter(&self) -> i8 {
+        self.alter.unwrap_or(0)
     }
 }
 

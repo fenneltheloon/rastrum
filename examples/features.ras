@@ -10,28 +10,28 @@
 ]
 
 // Variables hold reusable music; insert them with #name.
-#let figure = [ f4*-mf g* a* bb* ]
+#let figure = [ f4*-mf g* a* b* ]
 
 #part(flute)[
   mark
-  #figure | c8( d eb f) g4^ f> |
-  #tuplet(3)[ bb8 a g ] #tuplet(3)[ f eb d ] c2~ | c4 d8. eb16 f2 fermata ||
-  #acciaccatura[e8] d4 #grace[e16 f#] g4 a b | c#4-< d e f#-f |
-  #ottava(1) g4 a b c# | d1 #ottava(0) |
-  d,8-p[ c# b a] g f# | e4. r4. |
+  #figure | c8( d e f) g4^ f> |
+  #tuplet(3)[ b8 a g ] #tuplet(3)[ f e d ] c2~ | c4 d8. e16 f2 fermata ||
+  #acciaccatura[e8] d4 #grace[e16 f] g4 a b | c4-< d e f-f |
+  #ottava(1) g4 a b c | d1 #ottava(0) |
+  d,8-p[ c b a] g f | e4. r4. |
 ]
 #part(piano)[
   #staff[
     #voices[
-      <bb d f>2 <c eb g> | <d f bb>1 | r1 | r2 <a c f>2 |
-      <d f# a>1 | <e g b>2 <f# a c#> | <g b d>1 | <f# a d>1 | <d f# a>2. | <e g b>2. |
+      <b d f>2 <c e g> | <d f b>1 | r1 | r2 <a c f>2 |
+      <d f a>1 | <e g b>2 <f a c> | <g b d>1 | <f a d>1 | <d f a>2. | <e g b>2. |
     ][
-      r4 bb8 c d4 c | bb2 bb | f'4 g a bb | c1 |
+      r4 b8 c d4 c | b2 b | f'4 g a b | c1 |
       d1 | r1 | r1 | r1 | r2. | r2. |
     ]
   ]
   #staff[
-    bb,1 | bb1 | eb2 f | f1 |
-    d1 | e2 f# | g1 | d1 | d2. | e2. |
+    b,1 | b1 | e2 f | f1 |
+    d1 | e2 f | g1 | d1 | d2. | e2. |
   ]
 ]

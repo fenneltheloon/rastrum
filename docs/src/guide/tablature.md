@@ -129,7 +129,7 @@ Pitches are always entered at sounding pitch, like every other part.
 ```rastrum
 #time(4/4)
 #key(d, major)
-#part(guitar)[ #capo(fret: 2) d4 f# a d | <d,, a' d f#>1 |. ]
+#part(guitar)[ #capo(fret: 2) d4 f a d | <d,, a' d f>1 |. ]
 ```
 
 `capo.label` switches the label off, and `capo.roman` chooses between

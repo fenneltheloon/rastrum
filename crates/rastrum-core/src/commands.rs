@@ -282,8 +282,8 @@ pub const COMMANDS: &[CommandDoc] = &[
     C::new(&["pedup", "unped", "sustainOff"], "Text", Note, "Sustain pedal up.", "c2 #ped d #pedup"),
     // ── Structure ──
     C::new(&["key"], "Structure", Anywhere,
-        "Key signature from this point. Inside a part it affects that part only; at the top level or in `#global[ … ]` it affects every part.",
-        "c4 d e f | #key(d, major) d e f# g")
+        "Key signature from this point. Inside a part it affects that part only; at the top level or in `#global[ … ]` it affects every part. Note names written after it follow it: in D major `f` is F♯ and `fn` is F♮.",
+        "c4 d e f | #key(d, major) d e f g")
         .params(&[
             req("tonic", "pitch | none", "The tonic, written like a note (`d`, `f#`, `bb`); `none` removes the key signature."),
             opt("mode", "major | minor | dorian | phrygian | lydian | mixolydian | locrian", "Default `major`."),

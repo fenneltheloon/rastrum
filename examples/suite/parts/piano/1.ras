@@ -1,2 +1,2 @@
-#staff[ <b d g>1 | <b d g> | <c e g> | <b d g> | <c e a> | <d f# a> | <b d g>2 <a d f#> | <b d g>1 |. ]
+#staff[ <b d g>1 | <b d g> | <c e g> | <b d g> | <c e a> | <d f a> | <b d g>2 <a d f> | <b d g>1 |. ]
 #staff[ #clef(bass) g,1 | g | c | g | a | d | g2 d | g1 |. ]

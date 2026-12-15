@@ -17,6 +17,15 @@ That makes variables handy for sequences:
 #part(flute)[ #cell #cell | e8( f g4) e8( f g4) ]
 ```
 
+Note names in a variable follow the key signature where it is inserted (see
+[Pitch](pitch.md#which-key-a-note-follows)), so a figure written once fits
+every key it is used in. In D major `#cell` above plays C♯:
+
+```rastrum
+#let cell = [ c8( d e c) ]
+#part(flute)[ #cell #cell | #key(d, major) #cell #cell | d1 ]
+```
+
 Variables and commands share the `#` sign, so a variable cannot have the name
 of a command. Rastrum tells you when it does:
 
