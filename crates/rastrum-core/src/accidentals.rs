@@ -77,6 +77,8 @@ struct Settings {
     after_grace: Caution,
     after_trill: Caution,
     after_cue: Caution,
+    /// A note written with an accidental in the markup: `cautionary.written`.
+    written: Caution,
     key_change: Caution,
     restate_after_cancellation: bool,
     after_enharmonic: bool,
@@ -114,6 +116,7 @@ impl Settings {
             after_grace: Caution::parse(&c.after_grace),
             after_trill: Caution::parse(&c.after_trill),
             after_cue: Caution::parse(&c.after_cue),
+            written: Caution::parse(&c.written),
             key_change: Caution::parse(&c.key_change),
             restate_after_cancellation: c.restate_after_cancellation,
             after_enharmonic: c.after_enharmonic,
@@ -287,8 +290,9 @@ pub(crate) fn compute(staff: &mut Staff, style: &Style) {
                         Rule::Modernist(false) => p.alter != key.alter_for(p.step),
                         _ => p.alter != expected(&seen, p),
                     };
-                    let show = required || h.force || h.ask_cautionary;
-                    set_head(h, show, h.ask_cautionary, cfg.archaic && show && p.alter.abs() == 1 && replaced(&seen, p) == 2 * p.alter);
+                    let written = if h.written_accidental && !required { cfg.written } else { Caution::None };
+                    let show = required || h.force || h.ask_cautionary || written != Caution::None;
+                    set_head(h, show, h.ask_cautionary || !h.force && written == Caution::Paren, cfg.archaic && show && p.alter.abs() == 1 && replaced(&seen, p) == 2 * p.alter);
                     seq += 1;
                     let src = if staff.voices[vi].cue { Source::Cue } else { Source::Grace };
                     seen.insert(p.diatonic(), Mark { pitch: p, voice: vi, src, shown: show, seq });
@@ -414,6 +418,10 @@ pub(crate) fn compute(staff: &mut Staff, style: &Style) {
                 if cfg.cancel_conflicting && prev_heads.iter().any(|q| q.step == p.step && q.alter != p.alter) {
                     caution = caution.max(Caution::Show);
                 }
+            }
+            // An accidental written in the markup is always printed.
+            if h.written_accidental && !required {
+                caution = caution.max(cfg.written);
             }
             let show = required || h.force || h.ask_cautionary || caution != Caution::None;
             let paren = h.ask_cautionary || (!required && !h.force && caution == Caution::Paren);
@@ -625,7 +633,7 @@ mod tests {
         assert_eq!(m(src)[1], "db5:b");
         assert_eq!(marks(src, json!({"cautionary.after-trill": "none"}))[1], "db5:-");
         // A trill on F♯ in E major: G♯ is in the key, shown only on request.
-        let src = "#key(e, major) #part(violin)[ e4 f#4 trill g# ]";
+        let src = "#key(e, major) #part(violin)[ e4 f4 trill g ]";
         let s = score(src, json!({}));
         assert_eq!(s.staves[0].voices[0].events[1].trill_acc, None);
         let s = score(src, json!({"accidentals.trill-key-interval": true}));
@@ -648,7 +656,7 @@ mod tests {
         assert_eq!(m(src)[4..], ["d5:-", "b4:-", "a4:-", "f4:n"]);
         assert_eq!(marks(src, json!({"cautionary.key-change": "show"}))[4..], ["d5:-", "b4:n", "a4:n", "f4:n"]);
         // To C major the signature cancels with naturals: reminders only on request.
-        let src = "#key(ab, major) #part(violin)[ ab4 bb c db | #key(c, major) a b c d ]";
+        let src = "#key(ab, major) #part(violin)[ a4 b c d | #key(c, major) a b c d ]";
         assert_eq!(m(src)[4..], ["a4:-", "b4:-", "c5:-", "d5:-"]);
         assert_eq!(marks(src, json!({"cautionary.restate-after-cancellation": true}))[4..], ["a4:(n)", "b4:(n)", "c5:-", "d5:(n)"]);
     }
@@ -690,7 +698,7 @@ mod tests {
         // One note only; naturals that only cancel are left out.
         assert_eq!(marks("#part(violin)[ c#4 c d# c ]", st()), ["c#5:#", "c5:-", "d#5:#", "c5:-"]);
         // Key-signature notes show nothing.
-        assert_eq!(marks("#key(g, major) #part(violin)[ f4 f# fn ]", st()), ["f#4:-", "f#4:-", "f4:n"]);
+        assert_eq!(marks("#key(g, major) #part(violin)[ f4 f fn ]", st()), ["f#4:-", "f#4:-", "f4:n"]);
         assert_eq!(marks("#part(violin)[ bb4 bb a bb ]", st()), ["bb4:b", "bb4:b", "a4:-", "bb4:b"]);
         let after = json!({"accidentals.duration": "modernist", "modernist.immediate-repeats": "after-change"});
         assert_eq!(marks("#part(violin)[ bb4 bb a bb ]", after), ["bb4:b", "bb4:-", "a4:-", "bb4:b"]);
@@ -709,9 +717,22 @@ mod tests {
     }
 
     #[test]
+    fn written_key_accidentals_print_reminders() {
+        // `f#` in D major asks for a reminder; `f` does not.
+        let src = "#key(d, major) #part(violin)[ f4 f# fn f# ]";
+        assert_eq!(m(src), ["f#4:-", "f#4:#", "f4:n", "f#4:#"]);
+        assert_eq!(marks(src, json!({"cautionary.written": "parentheses"})), ["f#4:-", "f#4:(#)", "f4:n", "f#4:#"]);
+        assert_eq!(marks(src, json!({"cautionary.written": "none"})), ["f#4:-", "f#4:-", "f4:n", "f#4:#"]);
+        // `bn` in C major, after a B♭ in the bar needs its natural anyway.
+        assert_eq!(m("#part(violin)[ bn4 bb bn b ]"), ["b4:n", "bb4:b", "b4:n", "b4:-"]);
+        // Under the modernist rule too.
+        assert_eq!(marks("#key(g, major) #part(violin)[ f4 f# ]", json!({"accidentals.duration": "modernist"})), ["f#4:-", "f#4:#"]);
+    }
+
+    #[test]
     fn second_viennese() {
         let st = || json!({"accidentals.duration": "second-viennese"});
-        assert_eq!(marks("#key(g, major) #part(violin)[ c4 f# g c ]", st()), ["c5:n", "f#5:#", "g5:n", "c6:n"]);
+        assert_eq!(marks("#key(g, major) #part(violin)[ c4 f g c ]", st()), ["c5:n", "f#5:#", "g5:n", "c6:n"]);
         let once = json!({"accidentals.duration": "second-viennese", "second-viennese.bar-repeats": "once"});
         assert_eq!(marks("#part(violin)[ c4 f# g c, ]", once), ["c5:n", "f#5:#", "g5:n", "c5:-"]);
         let imm = json!({"accidentals.duration": "second-viennese", "second-viennese.immediate-repeats": "after-change"});

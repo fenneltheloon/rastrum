@@ -74,6 +74,7 @@ on the first note at that position in the bar, unless `cautionary.restate` is
 | `after-grace` | `none` | after a grace note that introduced an accidental |
 | `after-trill` | `show` | after a trill whose interval introduced an accidental |
 | `after-cue` | `show` | after a cue that introduced an accidental |
+| `written` | `show` | written with the accidental the key already gives it (see below) |
 | `key-change` | `none` | the bar after a key change, on letters whose alteration changed |
 | `mid-bar-key-change` | `none` | after a key change in the middle of a bar |
 | `augmented-diminished` | `none` | a note forming an augmented or diminished interval |
@@ -92,6 +93,33 @@ The same music with reminders in parentheses:
 #time(2/4)
 #part(sketch)[ f#4 f' | g, f | a f' | b2 ]
 ```
+
+### Accidentals written in the key
+
+Note names follow the key signature, so `f` in D major is already F♯. Writing
+the key's own accidental anyway (`f#` in D major, `bn` in C major, `bb` in F
+major) asks for a reminder on that note. `cautionary.written` decides how it is
+printed, under every duration rule. Every such note gets it, not only the first
+in the bar:
+
+```rastrum
+#key(d, major)
+#time(2/4)
+#part(sketch)[ f4 f# | c c#  | fn f# ]
+```
+
+The same with `#set cautionary(written: parentheses)`:
+
+```rastrum
+#set cautionary(written: parentheses)
+#key(d, major)
+#time(2/4)
+#part(sketch)[ f4 f# | c c#  | fn f# ]
+```
+
+In the last bar the F♯ needs its sharp after the F♮, so it is printed as a
+real accidental. `?` after a note always gives a reminder in parentheses, and
+`!` a plain accidental, whatever `cautionary.written` says.
 
 ### First note of the letter in the next bar
 

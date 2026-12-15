@@ -25,8 +25,14 @@ of the key's:
 | `?` | cautionary accidental, in parentheses | `bb?` |
 
 The written accidental replaces the key's: in D major `fn` is F♮, `fb` is F♭
-and `f#` is F♯ (the same as `f`). It is never added to it, so `f#` is not F𝄪
-in D major. In C major, or with `#key(none)`, a letter on its own is natural.
+and `f#` is F♯. It is never added to it, so `f#` is not F𝄪 in D major. In C
+major, or with `#key(none)`, a letter on its own is natural.
+
+Writing the accidental the key already gives (`f#` in D major, `bn` in C major)
+plays the same note as the letter on its own, but prints a cautionary
+accidental on it, the way a composer writes a courtesy sharp
+(`cautionary.written`, see
+[Accidentals written in the key](../layout/accidentals.md#accidentals-written-in-the-key)).
 
 Each note stands on its own: a note without an accidental always takes the
 key's alteration, whatever came earlier in the bar. To play F♮ twice in a bar
@@ -66,7 +72,8 @@ cautionary are style settings: see
 
 Before this rule, a letter on its own was always natural, whatever the key.
 `rastrum migrate` rewrites such a score so that it engraves exactly as before:
-in D major an old `f` becomes `fn`, an old `f#` becomes `f`, and an old `fn`,
+in D major an old `f` becomes `fn`, an old `f#` becomes `f` (so that it does not
+print a cautionary), and an old `fn`,
 which always printed its natural, becomes `fn!`. It converts the main file and
 every file it includes, in the full score and the part scores. Run it once
 only, since the rewritten file is read the new way. See

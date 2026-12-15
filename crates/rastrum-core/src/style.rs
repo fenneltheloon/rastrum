@@ -143,6 +143,7 @@ style_group!(CautionaryStyle, "cautionary", "Cautionary accidentals", "Cautionar
     after_grace: String = s("none"); "A note after a grace note that introduced an accidental, at the grace note's pitch."
     after_trill: String = s("show"); "A note after a trill whose interval introduced an accidental, at the trill's upper note."
     after_cue: String = s("show"); "A note of the part's own after a cue that introduced an accidental."
+    written: String = s("show"); "A note written in the markup with the accidental the key signature already gives it (`f#` in D major, `bn` in C major), where no accidental is needed: writing it asks for a reminder. Applies under every duration rule."
     key_change: String = s("none"); "Notes in the bar after a change of key signature whose letter changed alteration (B♭ in E♭ major, then B in D major gets ♮)."
     mid_bar_key_change: String = s("none"); "Notes after a key change in the middle of a bar. Reserved: key changes currently take effect at the next barline."
     restate_after_cancellation: bool = false; "When a key change prints cancellation naturals (to C major or an open key), also give the following notes of those letters a cautionary: in the style of `cautionary.key-change`, or in parentheses when that is `none`."
@@ -596,6 +597,7 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("cautionary.after-grace", CAUTION),
     ("cautionary.after-trill", CAUTION),
     ("cautionary.after-cue", CAUTION),
+    ("cautionary.written", CAUTION),
     ("cautionary.key-change", CAUTION),
     ("cautionary.mid-bar-key-change", CAUTION),
     ("cautionary.augmented-diminished", CAUTION),

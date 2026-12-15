@@ -164,6 +164,10 @@ pub struct Head {
     /// `?` was written: always print a cautionary in parentheses.
     pub ask_cautionary: bool,
     pub force: bool,
+    /// The note was written with the accidental the key signature already
+    /// gives it (`f#` in D major, `bn` in C major): a reminder is printed even
+    /// where none is needed (`cautionary.written`).
+    pub written_accidental: bool,
     pub tie: bool,
     pub head: Notehead,
     /// The string asked for in the score (`c4s5`, or a tab note's string).
@@ -941,7 +945,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 if let Some(d) = instruments::lookup_drum(name, lines) {
                     let pos = if lines == 2 { d.pos * 2 } else { d.pos };
                     let p = Pitch::from_diatonic(34 + pos, 0);
-                    heads.push(Head { pitch: p, written: p, pos, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, tie: false, head: d.head, string: None, fret: None, dead: false });
+                    heads.push(Head { pitch: p, written: p, pos, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, written_accidental: false, tie: false, head: d.head, string: None, fret: None, dead: false });
                     continue;
                 }
             }
@@ -954,7 +958,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 }
                 let dead = fret.is_none();
                 let head = if dead { Notehead::X } else { Notehead::Normal };
-                heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, tie: false, head, string: Some(string), fret: None, dead });
+                heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, written_accidental: false, tie: false, head, string: Some(string), fret: None, dead });
                 continue;
             }
             // Pitches follow the concert key: in D major `f` is F♯, `fn` F♮.
@@ -982,7 +986,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     self.cx.warn(spec.span, format!("`s{n}` chooses a string, but {name} has no strings")).code(W0006).label("ignored");
                 }
             }
-            heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: spec.cautionary, force, tie: false, head: Notehead::Normal, string: spec.string, fret: None, dead: false });
+            heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: spec.cautionary, force, written_accidental: spec.alter == Some(key_alter) && !self.cx.legacy_pitch, tie: false, head: Notehead::Normal, string: spec.string, fret: None, dead: false });
         }
         heads
     }
@@ -2879,7 +2883,7 @@ mod tests {
 
     #[test]
     fn transposition_and_accidentals() {
-        let (s, _) = build_src("#key(f, major)\n#part(clarinet)[ f4 bb a g# | g ]");
+        let (s, _) = build_src("#key(f, major)\n#part(clarinet)[ f4 b a g# | g ]");
         let st = &s.staves[0];
         assert_eq!(st.keys[0].fifths(), 1); // concert F → written G major
         let ev = &st.voices[0].events;

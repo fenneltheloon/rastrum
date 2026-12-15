@@ -98,10 +98,10 @@ rastrum migrate                       # in a project: the main file and its incl
 
 In D major an old `f` becomes `fn`, an old `f#` becomes `f` (the key already
 gives it), and an old `fn`, which always printed its natural sign, becomes
-`fn!`. Notes in the full score and in the part scores are converted. Music in
-a variable that is used in two different keys cannot be written one way for
-both: `migrate` leaves those notes as they are and reports them, to fix by
-hand. Run it **once** per score: a converted file is read the new way, so
+`fn!`. Notes in the full score and in the part scores are converted. A note in
+a variable that is played in several keys keeps its accidental written out, so
+that it means the same in each; where that accidental is the key's own, it now
+prints a cautionary (`cautionary.written`). Run it **once** per score: a converted file is read the new way, so
 converting it again would change it. Rastrum markup inside `.typ` documents is
 not converted; copy it into a `.ras` file, migrate that, and paste it back.
 
