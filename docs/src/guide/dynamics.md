@@ -10,6 +10,8 @@ A dynamic is attached to the note it belongs to with `-`:
 
 Any combination from `pppppp` to `ffffff` works, as do `sf`, `sfz`, `sffz`,
 `sfp`, `sfpp`, `fp`, `fz`, `rf`, `rfz`, `sfzp`, `pf` and `n` (niente).
+Their letters join as engravers set them, so the crossbars of `ff` and `fff`
+meet (see [the music font](../layout/text.md#the-music-font)).
 
 The `-` tells a dynamic apart from a note, so `c4-f` is forte on c while
 `c4 f` is two notes. The command form `#p` also works, after a space.

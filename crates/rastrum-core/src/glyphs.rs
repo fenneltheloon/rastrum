@@ -88,9 +88,14 @@ pub struct MusicFont {
     /// False when the font came without its SMuFL metadata: bounding boxes
     /// and advances are measured from the outlines, and there are no anchors.
     pub has_metadata: bool,
+    /// Pair kerning between dynamic letters, from the font's `kern` feature
+    /// (GPOS) or `kern` table: (left, right, advance change in staff spaces).
+    /// Only read for fonts loaded at run time; Bravura joins its letters
+    /// with precomposed glyphs instead.
+    pub dynamic_kerning: &'static [(&'static str, &'static str, f64)],
 }
 
-static BRAVURA: MusicFont = MusicFont { name: "Bravura", key: "bravura", glyphs: GLYPHS, defaults: &ENGRAVING_DEFAULTS, missing: &[], has_metadata: true };
+static BRAVURA: MusicFont = MusicFont { name: "Bravura", key: "bravura", glyphs: GLYPHS, defaults: &ENGRAVING_DEFAULTS, missing: &[], has_metadata: true, dynamic_kerning: &[] };
 
 thread_local! {
     static CURRENT: Cell<&'static MusicFont> = const { Cell::new(&BRAVURA) };
@@ -141,6 +146,18 @@ pub fn is_bravura(name: &str) -> bool {
 /// in `glyph_names.rs` and checked by the test below.
 pub fn glyph(name: &str) -> &'static GlyphData {
     try_glyph(name).unwrap_or_else(|| panic!("SMuFL glyph `{name}` was not extracted; add it to glyph_names.rs"))
+}
+
+/// True if the current font itself has the glyph (not through the Bravura
+/// fallback).
+pub fn has_own_glyph(name: &str) -> bool {
+    current().glyphs.binary_search_by(|g| g.name.cmp(name)).is_ok()
+}
+
+/// The current font's kerning between two dynamic letters, in staff spaces
+/// (negative moves the right letter closer).
+pub fn dynamic_kerning(left: &str, right: &str) -> f64 {
+    current().dynamic_kerning.iter().find(|k| k.0 == left && k.1 == right).map_or(0.0, |k| k.2)
 }
 
 pub fn try_glyph(name: &str) -> Option<&'static GlyphData> {
@@ -271,6 +288,7 @@ fn parse(data: &[u8], metadata: Option<&[u8]>, variations: &[Variation], key: &s
         }
     }
     let defaults = engraving_defaults(&meta["engravingDefaults"]);
+    let dynamic_kerning = read_dynamic_kerning(&face, sp);
     Ok(MusicFont {
         name: leak(name),
         key: leak(key.to_string()),
@@ -278,7 +296,54 @@ fn parse(data: &[u8], metadata: Option<&[u8]>, variations: &[Variation], key: &s
         defaults: Box::leak(Box::new(defaults)),
         missing: Box::leak(missing.into_boxed_slice()),
         has_metadata: meta.is_object(),
+        dynamic_kerning: Box::leak(dynamic_kerning.into_boxed_slice()),
     })
+}
+
+/// The single dynamic letters, which a font may kern against each other.
+pub const DYNAMIC_LETTERS: &[&str] = &["dynamicPiano", "dynamicMezzo", "dynamicForte", "dynamicRinforzando", "dynamicSforzando", "dynamicZ", "dynamicNiente"];
+
+/// Kerning between every pair of dynamic letters the font kerns: GPOS pair
+/// adjustments in the `kern` feature, else the legacy `kern` table.
+fn read_dynamic_kerning(face: &ttf_parser::Face, sp: f64) -> Vec<(&'static str, &'static str, f64)> {
+    let gid = |name: &str| GLYPHS.iter().find(|g| g.name == name).and_then(|g| char::from_u32(g.codepoint)).and_then(|c| face.glyph_index(c));
+    let letters: Vec<(&'static str, ttf_parser::GlyphId)> = DYNAMIC_LETTERS.iter().filter_map(|n| Some((*n, gid(n)?))).collect();
+    let mut out = vec![];
+    for &(ln, l) in &letters {
+        for &(rn, r) in &letters {
+            if let Some(k) = gpos_kerning(face, l, r).or_else(|| kern_table(face, l, r)).filter(|k| *k != 0) {
+                out.push((ln, rn, r3(k as f64 / sp)));
+            }
+        }
+    }
+    out
+}
+
+fn gpos_kerning(face: &ttf_parser::Face, l: ttf_parser::GlyphId, r: ttf_parser::GlyphId) -> Option<i16> {
+    use ttf_parser::gpos::{PairAdjustment, PositioningSubtable};
+    let gpos = face.tables().gpos?;
+    let kern = ttf_parser::Tag::from_bytes(b"kern");
+    for feature in gpos.features.into_iter().filter(|f| f.tag == kern) {
+        for li in feature.lookup_indices {
+            let Some(lookup) = gpos.lookups.get(li) else { continue };
+            for sub in lookup.subtables.into_iter::<PositioningSubtable>() {
+                let PositioningSubtable::Pair(pair) = sub else { continue };
+                let Some(ci) = pair.coverage().get(l) else { continue };
+                let found = match pair {
+                    PairAdjustment::Format1 { sets, .. } => sets.get(ci).and_then(|s| s.get(r)),
+                    PairAdjustment::Format2 { classes, matrix, .. } => matrix.get((classes.0.get(l), classes.1.get(r))),
+                };
+                if let Some((first, _)) = found {
+                    return Some(first.x_advance);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn kern_table(face: &ttf_parser::Face, l: ttf_parser::GlyphId, r: ttf_parser::GlyphId) -> Option<i16> {
+    face.tables().kern?.subtables.into_iter().filter(|s| s.horizontal && !s.variable && !s.has_cross_stream).find_map(|s| s.glyphs_kerning(l, r))
 }
 
 fn tag_str(t: ttf_parser::Tag) -> String {

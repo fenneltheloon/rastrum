@@ -45,6 +45,13 @@ pub const GLYPH_NAMES: &[&str] = &[
     // dynamics
     "dynamicPiano", "dynamicMezzo", "dynamicForte", "dynamicRinforzando", "dynamicSforzando",
     "dynamicZ", "dynamicNiente",
+    // precomposed dynamics, set as one glyph so letters join (see `dynamic_layout` in layout.rs)
+    "dynamicPP", "dynamicPPP", "dynamicPPPP", "dynamicPPPPP", "dynamicPPPPPP",
+    "dynamicMP", "dynamicMF", "dynamicPF", "dynamicFF", "dynamicFFF", "dynamicFFFF",
+    "dynamicFFFFF", "dynamicFFFFFF", "dynamicFortePiano", "dynamicForzando",
+    "dynamicSforzando1", "dynamicSforzandoPiano", "dynamicSforzandoPianissimo",
+    "dynamicSforzato", "dynamicSforzatoPiano", "dynamicSforzatoFF",
+    "dynamicRinforzando1", "dynamicRinforzando2",
     // tuplets
     "tuplet0", "tuplet1", "tuplet2", "tuplet3", "tuplet4", "tuplet5", "tuplet6", "tuplet7",
     "tuplet8", "tuplet9", "tupletColon",
