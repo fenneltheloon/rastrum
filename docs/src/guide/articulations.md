@@ -41,3 +41,5 @@ the `articulations` style group:
 ```
 
 See the [command reference](../reference/commands.md#articulations) for the full list.
+
+Fingerings attach the same way as these marks; see [Fingering](fingering.md).

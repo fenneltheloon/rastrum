@@ -37,3 +37,5 @@ map to the right line automatically:
 #part(tabla)[ dha8 ge na tin na ka dha4 | dha8 ge na tin na ka dha4 ]
 #part(triangle)[ x4 x8 x x4 r | x2 x ]
 ```
+
+Sticking (`x8-R x-L`) and mallet numbers attach to notes like fingerings; see [Fingering](fingering.md#woodwinds-harp-and-percussion).

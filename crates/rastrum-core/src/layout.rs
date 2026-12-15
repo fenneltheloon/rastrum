@@ -18,6 +18,7 @@ use crate::render::{markup_plain, text_width, Canvas, Output, PageOut, SystemOut
 use crate::style::Style;
 use crate::Options;
 
+mod fingering;
 mod tab;
 
 /// Space between a clef change drawn before a barline and the barline.
@@ -175,6 +176,10 @@ struct Shape {
     /// The accidental sits right in front of its own head, between the two
     /// notes of an altered unison, instead of in the accidental columns.
     gap_acc: Vec<bool>,
+    /// Right edge of the column of fingerings left of the note, and left
+    /// edge of the column right of it (relative to the note origin).
+    finger_left: f64,
+    finger_right: f64,
 }
 
 #[derive(Clone, Debug)]
@@ -303,6 +308,10 @@ struct Engraver<'a> {
     cue_up: Vec<Vec<Option<bool>>>,
     /// Notehead scale.
     hs: f64,
+    /// The event being drawn (staff, voice, event), and the outer edges of
+    /// each event's fingerings above and below, for slurs to clear.
+    cur: std::cell::Cell<(usize, usize, usize)>,
+    finger_edges: std::cell::RefCell<HashMap<(usize, usize, usize), (f64, f64)>>,
 }
 
 pub fn engrave(score: &Score, style: &Style, page: &PageOut, opts: &Options) -> Output {
@@ -319,6 +328,8 @@ pub fn engrave(score: &Score, style: &Style, page: &PageOut, opts: &Options) -> 
         active: vec![],
         cue_up: vec![],
         hs: style.notes.notehead_scale,
+        cur: Default::default(),
+        finger_edges: Default::default(),
     };
     e.compute_activity();
     e.compute_shapes();
@@ -673,6 +684,12 @@ impl<'a> Engraver<'a> {
                 left = left.max(-l);
             }
         }
+        // Fingerings left of the note (fretted instruments), beyond the accidentals.
+        let flw = self.finger_left_width(e);
+        if flw > 0.0 {
+            sh.finger_left = -left - 0.3;
+            left += flw + 0.3;
+        }
         // Grace notes sit to the left.
         if !e.graces.is_empty() {
             left += self.grace_width(e);
@@ -688,6 +705,11 @@ impl<'a> Engraver<'a> {
                 sh.dot_x = sh.dot_x.max(w + 0.9);
                 sh.right = sh.dot_x + dots_w * e.dots as f64;
             }
+        }
+        let frw = self.finger_right_width(e);
+        if frw > 0.0 {
+            sh.finger_right = sh.right + 0.3;
+            sh.right += frw + 0.3;
         }
     }
 
@@ -2087,6 +2109,7 @@ impl<'a> Engraver<'a> {
         let st = &self.s.staves[si];
         let sh = &self.shapes[si][vi][ei];
         let x = self.ex(plan, si, vi, ei);
+        self.cur.set((si, vi, ei));
         match e.kind {
             EvKind::Skip => {}
             EvKind::Rest => {
@@ -2355,7 +2378,8 @@ impl<'a> Engraver<'a> {
 
     #[allow(clippy::too_many_arguments)]
     fn draw_articulations(&self, c: &mut Canvas, x: f64, w: f64, e: &Event, sh: &Shape, si: usize, rest: bool, tip: Option<f64>) {
-        if e.arts.is_empty() {
+        let has_fingers = !rest && e.heads.iter().any(|h| !h.fingers.is_empty());
+        if e.arts.is_empty() && !has_fingers {
             return;
         }
         let st = &self.s.staves[si];
@@ -2387,61 +2411,90 @@ impl<'a> Engraver<'a> {
         let far_below = multi_voice && !stem_up;
         let mut y_far = if far_below { (ypos(lo) + 1.5).max(half + pad) } else { y_far_above };
         let cx = x + w / 2.0;
-        for a in &e.arts {
-            if matches!(a, Articulation::Breath) {
-                c.glyph_scaled("breathMarkComma", x + w + 0.8, -half - 0.6, sc, sc);
-                continue;
+        // Where fingerings may start: beyond the noteheads, the stem end on
+        // the stem side, and the close articulations.
+        let mut edge_above = ypos(hi) - head_half;
+        let mut edge_below = ypos(lo) + head_half;
+        if !rest && e.log >= 2 {
+            match sh.stem {
+                Some(Dir::Up) => edge_above = edge_above.min(stem_end(Dir::Up)),
+                Some(Dir::Down) => edge_below = edge_below.max(stem_end(Dir::Down)),
+                None => {}
             }
-            if matches!(a, Articulation::Caesura) {
-                c.glyph_scaled("caesura", x + w + 0.8, -half, sc, sc);
-                continue;
+        }
+        // Close articulations first, then fingering, then the rest beyond them.
+        for pass in 0..2 {
+            if pass == 1 && has_fingers {
+                let (top, bottom) = self.draw_fingers(c, x, w, e, sh, multi_voice, edge_above, edge_below);
+                if top.is_finite() {
+                    y_far = if far_below { y_far } else { y_far.min(top - a_st.stack_gap) };
+                }
+                if bottom.is_finite() && far_below {
+                    y_far = y_far.max(bottom + a_st.stack_gap);
+                }
+                self.finger_edges.borrow_mut().insert(self.cur.get(), (top, bottom));
             }
-            let close = art_is_close(*a) && !rest;
-            let above = if close { close_above } else { !far_below };
-            let Some(gn) = art_glyph(*a, above) else { continue };
-            let g = glyph(gn);
-            let (b0, b1, b2, b3) = (g.bbox[0] * sc, g.bbox[1] * sc, g.bbox[2] * sc, g.bbox[3] * sc);
-            let gx = cx - (b2 - b0) / 2.0 - b0;
-            let hgt = b3 - b1;
-            if close {
-                // y_close is the edge nearest the note; centre the glyph beyond it.
-                let mut y = if close_above { y_close - hgt / 2.0 } else { y_close + hgt / 2.0 };
-                // Staccato and tenuto inside the staff sit in spaces.
-                if y.abs() < half && matches!(a, Articulation::Staccato | Articulation::Tenuto | Articulation::Staccatissimo) {
-                    let p = (-y * 2.0).round() as i32;
-                    if p % 2 == 0 {
-                        y += if close_above { -0.5 } else { 0.5 };
-                    } else {
-                        y = -(p as f64) / 2.0;
+            for a in &e.arts {
+                let close = art_is_close(*a) && !rest;
+                if (pass == 0) != close {
+                    continue;
+                }
+                if matches!(a, Articulation::Breath) {
+                    c.glyph_scaled("breathMarkComma", x + w + 0.8, -half - 0.6, sc, sc);
+                    continue;
+                }
+                if matches!(a, Articulation::Caesura) {
+                    c.glyph_scaled("caesura", x + w + 0.8, -half, sc, sc);
+                    continue;
+                }
+                let above = if close { close_above } else { !far_below };
+                let Some(gn) = art_glyph(*a, above) else { continue };
+                let g = glyph(gn);
+                let (b0, b1, b2, b3) = (g.bbox[0] * sc, g.bbox[1] * sc, g.bbox[2] * sc, g.bbox[3] * sc);
+                let gx = cx - (b2 - b0) / 2.0 - b0;
+                let hgt = b3 - b1;
+                if close {
+                    // y_close is the edge nearest the note; centre the glyph beyond it.
+                    let mut y = if close_above { y_close - hgt / 2.0 } else { y_close + hgt / 2.0 };
+                    // Staccato and tenuto inside the staff sit in spaces.
+                    if y.abs() < half && matches!(a, Articulation::Staccato | Articulation::Tenuto | Articulation::Staccatissimo) {
+                        let p = (-y * 2.0).round() as i32;
+                        if p % 2 == 0 {
+                            y += if close_above { -0.5 } else { 0.5 };
+                        } else {
+                            y = -(p as f64) / 2.0;
+                        }
                     }
-                }
-                if matches!(a, Articulation::Accent) && y.abs() < half + 0.5 {
-                    y = if close_above { -half - 0.9 } else { half + 0.9 };
-                }
-                let gy = y + (b1 + b3) / 2.0;
-                c.glyph_scaled(gn, gx, gy, sc, sc);
-                if close_above {
-                    y_close = y - hgt / 2.0 - a_st.stack_gap;
-                    y_far = y_far.min(y_close - 0.2);
+                    if matches!(a, Articulation::Accent) && y.abs() < half + 0.5 {
+                        y = if close_above { -half - 0.9 } else { half + 0.9 };
+                    }
+                    let gy = y + (b1 + b3) / 2.0;
+                    c.glyph_scaled(gn, gx, gy, sc, sc);
+                    if close_above {
+                        edge_above = edge_above.min(y - hgt / 2.0);
+                        y_close = y - hgt / 2.0 - a_st.stack_gap;
+                        y_far = y_far.min(y_close - 0.2);
+                    } else {
+                        edge_below = edge_below.max(y + hgt / 2.0);
+                        y_close = y + hgt / 2.0 + a_st.stack_gap;
+                    }
                 } else {
-                    y_close = y + hgt / 2.0 + a_st.stack_gap;
-                }
-            } else {
-                // y_far is the baseline: above → glyph bottom sits on it.
-                let gy = if above { y_far + b1.min(0.0) } else { y_far + b3 };
-                c.glyph_scaled(gn, gx, gy, sc, sc);
-                y_far += if above { -(hgt + a_st.stack_gap) } else { hgt + a_st.stack_gap };
-                // The trill's interval: the upper note's accidental, small, beyond the sign.
-                if let (Articulation::Trill, Some(alter)) = (a, e.trill_acc) {
-                    let ag = acc_glyph(alter);
-                    let s = 0.65 * sc;
-                    let g = glyph(ag);
-                    let (a0, a1, a2, a3) = (g.bbox[0] * s, g.bbox[1] * s, g.bbox[2] * s, g.bbox[3] * s);
-                    let ax = cx - (a2 - a0) / 2.0 - a0;
-                    y_far += if above { a_st.stack_gap - 0.1 } else { -(a_st.stack_gap - 0.1) };
-                    let ay = if above { y_far + a1 } else { y_far + a3 };
-                    c.glyph_scaled(ag, ax, ay, s, s);
-                    y_far += if above { -(a3 - a1 + a_st.stack_gap) } else { a3 - a1 + a_st.stack_gap };
+                    // y_far is the baseline: above → glyph bottom sits on it.
+                    let gy = if above { y_far + b1.min(0.0) } else { y_far + b3 };
+                    c.glyph_scaled(gn, gx, gy, sc, sc);
+                    y_far += if above { -(hgt + a_st.stack_gap) } else { hgt + a_st.stack_gap };
+                    // The trill's interval: the upper note's accidental, small, beyond the sign.
+                    if let (Articulation::Trill, Some(alter)) = (a, e.trill_acc) {
+                        let ag = acc_glyph(alter);
+                        let s = 0.65 * sc;
+                        let g = glyph(ag);
+                        let (a0, a1, a2, a3) = (g.bbox[0] * s, g.bbox[1] * s, g.bbox[2] * s, g.bbox[3] * s);
+                        let ax = cx - (a2 - a0) / 2.0 - a0;
+                        y_far += if above { a_st.stack_gap - 0.1 } else { -(a_st.stack_gap - 0.1) };
+                        let ay = if above { y_far + a1 } else { y_far + a3 };
+                        c.glyph_scaled(ag, ax, ay, s, s);
+                        y_far += if above { -(a3 - a1 + a_st.stack_gap) } else { a3 - a1 + a_st.stack_gap };
+                    }
                 }
             }
         }
@@ -2638,6 +2691,10 @@ impl<'a> Engraver<'a> {
                 let sh = &self.shapes[si][vi][k];
                 let p = if above { e.heads.iter().map(|h| h.pos).max() } else { e.heads.iter().map(|h| h.pos).min() }.unwrap_or(0);
                 let mut y = ypos(p) + sign * (0.5 * self.hs + clear);
+                // Slurs go outside fingerings.
+                if let Some(&(top, bottom)) = self.finger_edges.borrow().get(&(si, vi, k)) {
+                    y = if above { y.min(top - clear) } else { y.max(bottom + clear) };
+                }
                 if let Some(dir) = sh.stem {
                     if (dir == Dir::Up) == above && e.log >= 2 && !e.heads.is_empty() {
                         let tipy = self.tip(lines, si, vi, k).unwrap_or_else(|| self.stem_geometry(x, e, dir).2);
@@ -3045,6 +3102,37 @@ impl<'a> Engraver<'a> {
                 };
                 let y = if goes_below { clear(x0, x1, size, below_at(c, x0, x1, size), false) } else { clear(x0, x1, size, above_at(c, x0, x1), true) };
                 c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, if m.role.is_empty() { "expression" } else { m.role }, &m.args);
+            }
+        }
+
+        // `#sul` and `#barre` lines: the label, then a line to the last note.
+        for (vi, v) in st.voices.iter().enumerate() {
+            for l in &v.text_lines {
+                let (ea, eb) = (&v.events[l.start], &v.events[l.end]);
+                if eb.measure < m_first || ea.measure > m_last {
+                    continue;
+                }
+                let starts_here = ea.measure >= m_first;
+                let ends_here = eb.measure <= m_last;
+                let xa = if starts_here { self.ex(plan, si, vi, l.start) } else { plan.unit_x[0] };
+                let xb = if ends_here { self.ex(plan, si, vi, l.end) + self.shapes[si][vi][l.end].head_w } else { x_end - 0.5 };
+                let size = ts.expression_size;
+                let label = if starts_here { l.label.clone() } else { format!("({})", l.label) };
+                let lw = text_width(&label, size, false);
+                let y = clear(xa, xb.max(xa + lw), size, above_at(c, xa, xb.max(xa + lw)), true);
+                c.text_in(l.scope, xa, y, label, size, "start", "normal", l.role);
+                let lx = xa + lw + 0.4;
+                let ly = y - size * 0.35;
+                if xb > lx {
+                    if l.role == "barre" && sty.barre.line == "solid" {
+                        c.line(lx, ly, xb, ly, OCTAVE_LINE);
+                    } else {
+                        c.dashed(lx, ly, xb, ly, OCTAVE_LINE, 0.6, 0.4);
+                    }
+                    if ends_here && l.role == "barre" {
+                        c.line(xb, ly, xb, ly + 0.8, OCTAVE_LINE);
+                    }
+                }
             }
         }
 
