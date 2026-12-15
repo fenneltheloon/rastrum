@@ -206,5 +206,6 @@ command line and editors.
 A project written this way gives the full score and a part score for every
 player: `rastrum build score.ras`. `#score[ … ]` and `#parts[ … ]` blocks set the
 page size, header and style for each, and parts can [cue](cues.md) each other
-across files, since cues refer to parts by label rather than by file. See
-[Full score and part scores](../layout/parts.md).
+across files, since cues refer to parts by label rather than by file. A file
+that includes a part only to cue it hides its staff with `#show @label: none`.
+See [Full score and part scores](../layout/parts.md).

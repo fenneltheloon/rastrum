@@ -18,6 +18,7 @@ commands (blocks).
 #set text(size: 9pt)                            set rule: settings for every text
 #show tempo: set text(weight: "regular")        show-set rule: one element's text
 #show "pizz.": smallcaps                        show rule: how text is shown
+#show @oboe: none                               hide a part: no staff, still cued
 #set beams(thickness: 0.6)                      set rule: a style group's settings
 #let name = [ music ]                           variable
 #include "path"                                  another file

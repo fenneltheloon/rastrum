@@ -856,7 +856,7 @@ impl<'l> Parser<'l> {
         let Some(close) = self.open_body(start, word) else { return };
         let mut inner = Document::default();
         self.output_body(&mut inner, start, word, End::Char(close));
-        doc.outputs.push(OutputBlock { target, header: inner.header, globals: inner.globals, style: inner.style, rules: inner.rules, span: self.sp(start) });
+        doc.outputs.push(OutputBlock { target, header: inner.header, globals: inner.globals, style: inner.style, rules: inner.rules, hidden_parts: inner.hidden_parts, span: self.sp(start) });
     }
 
     /// Part labels in an argument: `horn` or `(oboe, horn)`, with their spans.

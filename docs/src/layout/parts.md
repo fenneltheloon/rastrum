@@ -105,8 +105,43 @@ file's `#parts[ … ]` block: `#parts[ #set condense(enabled: on) ]`.
 The project keeps no list of shared part scores: the files are the list.
 In Typst, `template: "parts"` does the same.
 
-[Cues](../guide/cues.md) read the parts in the file being engraved, so a cue in
-a shared part score can only show a player whose part the file includes.
+### Parts that are only there to be cued
+
+[Cues](../guide/cues.md) read the parts of the file being engraved, so a shared
+part score includes every part it cues. `#show @label: none` keeps a part's
+music, for cues, and leaves out its staff, as `#show element: none` hides an
+element in Typst:
+
+```rastrum,file=parts/oboe.ras
+#part(oboe, name: "Oboe", short: "Ob.")[ R*2 | f'4 e d | c2. | R |. ]
+```
+
+```rastrum,file=parts/flute1.ras
+#part(flute1, name: "Flute 1", short: "Fl. 1")[ c'4 d e | f2. | #cue(@oboe)[R*2] | g4 f e |. ]
+```
+
+```rastrum,template=parts,page
+// flutes.ras
+#set info(title: [Shared stand], instrument: [Flute 1])
+#time(3/4)
+#include "parts/flute1.ras"
+#include "parts/oboe.ras"
+#show @oboe: none
+```
+
+- A hidden part gets no staff and no part score. Only cues read it, so
+  nothing else in it is drawn: its own cues, lyrics and texts are left out with
+  it. `rastrum check` still checks its music.
+- Like any rule, it applies to the block it is written in: the whole file, a
+  [movement](../guide/movements.md), or one output, `#score[ #show @oboe: none ]`.
+  `#parts[ #show @oboe: none ]` hides it from every part score, and from the
+  list of part scores.
+- A part score asked for by name, `--part oboe` or `part: "oboe"`, always shows
+  that player.
+- The label must name a part. A rule written in music, a transform other than
+  `none`, and a file whose every part is hidden are errors.
+- In a work with movements, a movement where only hidden parts play is tacet in
+  the part score, and left out of the full score.
 
 ## Score-only and part-only marks
 

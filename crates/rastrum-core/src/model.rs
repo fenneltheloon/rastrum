@@ -1880,6 +1880,10 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
     }
 
     for (pi, pdef) in doc.parts.iter().enumerate() {
+        // `#show @label: none`: read for cues, but no staff.
+        if opts.hidden.contains(&pdef.handle) {
+            continue;
+        }
         if let Some(sel) = &opts.parts {
             let inst_id = instruments::lookup(&pdef.instrument).map(|i| i.id).unwrap_or("");
             // A part score names its players by label only.
@@ -2192,6 +2196,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         // the whole score, without cues or condensing, and read them from it.
         let mut full_opts = opts.clone();
         full_opts.parts = None;
+        full_opts.hidden.clear();
         full_opts.part = None;
         full_opts.template = None;
         let mut full_style = style.clone();

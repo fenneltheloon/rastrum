@@ -80,6 +80,10 @@ pub struct Options {
     /// Set by the engraver: automatic rehearsal marks already used.
     #[serde(skip)]
     pub first_mark: usize,
+    /// Set by the engraver: parts hidden by `#show @label: none` in this
+    /// output. They are read, for cues, but get no staff.
+    #[serde(skip)]
+    pub hidden: Vec<String>,
     /// Set by the engraver: parts that are tacet in this movement and are
     /// shown on its first system only.
     #[serde(skip)]
@@ -108,6 +112,7 @@ impl Default for Options {
             movements: None,
             first_bar: 0,
             first_mark: 0,
+            hidden: vec![],
             tacet_staves: vec![],
         }
     }
@@ -141,6 +146,11 @@ pub(crate) fn engrave_parsed(parsed: &incremental::Parsed, opts: &Options) -> Re
     let Some((doc, opts)) = for_output(doc, sources, opts, &mut diags) else {
         return Err(diags);
     };
+    if !doc.parts.is_empty() && doc.parts.iter().all(|p| opts.hidden.contains(&p.handle)) {
+        let (_, sp) = doc.hidden_parts.last().cloned().unwrap_or_default();
+        diagnostic::Builder::push(&mut diags, sources, Diagnostic::error(sources, sp, "every part is hidden, so there is nothing to engrave")).code(codes::E0118).help("keep `#show @label: none` for the parts that are only there to be cued");
+        return Err(diags);
+    }
     let opts = &opts;
     let style = resolve_style(&doc, sources, opts, &mut diags);
     let score = model::build(sources, &doc, opts, &style, &mut diags);
@@ -151,7 +161,7 @@ pub(crate) fn engrave_parsed(parsed: &incremental::Parsed, opts: &Options) -> Re
     let mut out = incremental::layout(&score, &style, &page, opts);
     out.scopes = rules::flatten(&base_rules(&doc), &doc.scopes);
     out.labels = doc.parts.iter().map(|p| p.handle.clone()).collect();
-    out.part_scores = part_scores(&doc);
+    out.part_scores = part_scores(&parsed.doc);
     out.diagnostics = diags;
     Ok(out)
 }
@@ -186,8 +196,15 @@ pub fn part_scores(doc: &ast::Document) -> Vec<String> {
             }
         }
     }
+    // Parts hidden from every output, or from every part score, get none.
+    let mut hidden: Vec<&String> = doc.hidden_parts.iter().map(|(h, _)| h).collect();
+    for b in &doc.outputs {
+        if matches!(b.target, ast::OutputTarget::Parts { only: None }) {
+            hidden.extend(b.hidden_parts.iter().map(|(h, _)| h));
+        }
+    }
     let all: Vec<String> = if doc.movements.is_empty() { doc.parts.iter().map(|p| p.handle.clone()).collect() } else { work::roster(doc).into_iter().map(|p| p.handle).collect() };
-    all.into_iter().filter(|h| only.as_ref().map_or(true, |o| o.contains(h))).collect()
+    all.into_iter().filter(|h| only.as_ref().map_or(true, |o| o.contains(h)) && !hidden.contains(&h)).collect()
 }
 
 /// Titles of the movements of a work, in order (empty for a work without
@@ -204,6 +221,27 @@ pub fn movement_titles(src: &str, loader: Loader) -> Result<Vec<Option<String>>,
 pub(crate) fn check_outputs(doc: &ast::Document, sources: &Sources, diags: &mut Vec<Diagnostic>) {
     let handles: Vec<String> = if doc.movements.is_empty() { doc.parts.iter().map(|p| p.handle.clone()).collect() } else { work::roster(doc).into_iter().map(|p| p.handle).collect() };
     check_output_blocks(doc.outputs.iter().chain(doc.movements.iter().flat_map(|m| &m.doc.outputs)), &handles, sources, diags);
+    let hidden = doc
+        .hidden_parts
+        .iter()
+        .chain(doc.movements.iter().flat_map(|m| &m.doc.hidden_parts))
+        .chain(doc.outputs.iter().chain(doc.movements.iter().flat_map(|m| &m.doc.outputs)).flat_map(|b| &b.hidden_parts));
+    for (h, sp) in hidden {
+        unknown_part(h, *sp, &handles, sources, diags);
+    }
+}
+
+/// An error if `h` is not one of `handles`.
+fn unknown_part(h: &str, sp: ast::Span, handles: &[String], sources: &Sources, diags: &mut Vec<Diagnostic>) {
+    if handles.iter().any(|x| x == h) {
+        return;
+    }
+    let near = model::closest(h, handles).map(str::to_string);
+    let mut e = diagnostic::Builder::push(diags, sources, Diagnostic::error(sources, sp, format!("no part is labelled `@{h}`"))).code(codes::E0108).label("unknown part");
+    if let Some(n) = near {
+        e = e.suggest(sp, n, "a part with a similar label exists");
+    }
+    e.note(format!("the parts are: {}", handles.join(", ")));
 }
 
 /// Every part label in these `#parts(…)` blocks must be one of `handles`.
@@ -215,14 +253,7 @@ pub(crate) fn check_output_blocks<'a>(outputs: impl Iterator<Item = &'a ast::Out
             _ => vec![],
         };
         for (h, sp) in list {
-            if !handles.contains(&h) {
-                let near = model::closest(&h, handles).map(str::to_string);
-                let mut e = diagnostic::Builder::push(diags, sources, Diagnostic::error(sources, sp, format!("no part is labelled `@{h}`"))).code(codes::E0108).label("unknown part");
-                if let Some(n) = near {
-                    e = e.suggest(sp, n, "a part with a similar label exists");
-                }
-                e.note(format!("the parts are: {}", handles.join(", ")));
-            }
+            unknown_part(&h, sp, handles, sources, diags);
         }
     }
 }
@@ -243,6 +274,7 @@ pub(crate) fn for_output(doc: &ast::Document, sources: &Sources, opts: &Options,
         d.globals.extend(b.globals.iter().cloned());
         d.style.extend(b.style.iter().cloned());
         d.rules.extend(b.rules.iter().cloned());
+        d.hidden_parts.extend(b.hidden_parts.iter().cloned());
     };
     if !opts.is_part_score() {
         for b in doc.outputs.iter().filter(|b| b.target == ast::OutputTarget::Score) {
@@ -279,6 +311,10 @@ pub(crate) fn for_output(doc: &ast::Document, sources: &Sources, opts: &Options,
             o.parts = Some(vec![h.clone()]);
         }
     }
+    // Hidden parts: read for cues, left out of the staves. The player whose
+    // part score this is is always shown.
+    o.hidden = d.hidden_parts.iter().map(|(h, _)| h.clone()).filter(|h| opts.part.as_ref() != Some(h)).collect();
+    o.hidden.dedup();
     Some((d, o))
 }
 

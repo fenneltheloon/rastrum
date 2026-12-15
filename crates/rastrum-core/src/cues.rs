@@ -682,6 +682,57 @@ mod tests {
         assert_eq!(crate::part_scores(&doc), vec!["oboe"]);
     }
 
+    /// Build with the parts template, as a shared part-score file is.
+    fn build_template(src: &str, template: &str) -> (Score, Vec<Diagnostic>) {
+        let (doc, mut diags, sources) = crate::parser::parse(src);
+        crate::check_outputs(&doc, &sources, &mut diags);
+        let opts = Options { template: Some(template.into()), ..Default::default() };
+        let (doc, opts) = crate::for_output(&doc, &sources, &opts, &mut diags).expect("output");
+        let style = crate::resolve_style(&doc, &sources, &opts, &mut diags);
+        let score = crate::model::build(&sources, &doc, &opts, &style, &mut diags);
+        (score, diags)
+    }
+
+    #[test]
+    fn hidden_parts_are_cued_but_not_shown() {
+        let src = "#time(4/4)
+#part(flute1)[ R | #cue(@oboe)[R] ]
+#part(flute2)[ c1 | d1 ]
+#part(oboe)[ c4 d e f | g1 ]
+#show @oboe: none";
+        let (s, d) = build_template(src, "parts");
+        assert!(errors(&d).is_empty(), "{d:?}");
+        let labels: Vec<&str> = s.parts.iter().map(|p| p.handle.as_str()).collect();
+        assert_eq!(labels, vec!["flute1", "flute2"]);
+        assert_eq!(cue_names(&s), vec!["g5"]);
+        // Hidden parts get no part score, and a full score leaves them out too.
+        let (doc, _, _) = crate::parser::parse(src);
+        assert_eq!(crate::part_scores(&doc), vec!["flute1", "flute2"]);
+        let (full, _) = build(src, None);
+        assert_eq!(full.parts.len(), 2);
+        // A named part score always shows its player.
+        let (ob, _) = build(src, Some("oboe"));
+        assert_eq!(ob.parts.len(), 1);
+        // In `#score[ … ]`, only the full score hides it.
+        let src = "#part(oboe)[ c1 ]\n#part(horn)[ #cue(@oboe)[ R1 ] ]\n#score[ #show @oboe: none ]";
+        let (full, _) = build(src, None);
+        assert_eq!(full.parts.len(), 1);
+        let (doc, _, _) = crate::parser::parse(src);
+        assert_eq!(crate::part_scores(&doc), vec!["oboe", "horn"]);
+    }
+
+    #[test]
+    fn hidden_part_mistakes() {
+        let (_, d) = build_template("#part(oboe)[ c1 ]\n#part(fl)[ c1 ]\n#show @obo: none", "parts");
+        assert!(errors(&d).iter().any(|m| m.contains("no part is labelled `@obo`")), "{d:?}");
+        let (_, d, _) = crate::parser::parse("#part(oboe)[ c1 #show @oboe: none\n d1 ]");
+        assert!(errors(&d).iter().any(|m| m.contains("hidden from a whole output")), "{d:?}");
+        let (_, d, _) = crate::parser::parse("#part(oboe)[ c1 ]\n#show @oboe: upper");
+        assert!(errors(&d).iter().any(|m| m.contains("can only be hidden")), "{d:?}");
+        let e = crate::engrave("#part(oboe)[ c1 ]\n#show @oboe: none", &Options::default()).unwrap_err();
+        assert!(e.iter().any(|d| d.code == "E0118"), "{e:?}");
+    }
+
     #[test]
     fn duplicate_labels() {
         let (_, d) = build("#part(violin)[ c1 ]\n#part(violin)[ c1 ]", None);
