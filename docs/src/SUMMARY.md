@@ -44,6 +44,7 @@
 - [The style system](layout/style.md)
 - [Set and show rules](layout/rules.md)
 - [Pages and paper sizes](layout/pages.md)
+- [Templates and layout](layout/templates.md)
 - [Spacing and line breaks](layout/spacing.md)
 - [Accidentals and cautionaries](layout/accidentals.md)
 - [Condensed scores](layout/condensing.md)

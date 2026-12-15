@@ -108,7 +108,91 @@ impl Options {
     pub fn is_part_score(&self) -> bool {
         self.part.is_some() || self.template.as_deref() == Some("parts")
     }
+
+    /// True when engraving with the lead-sheet template (and not a part score).
+    pub fn is_lead_sheet(&self) -> bool {
+        self.part.is_none() && self.template.as_deref() == Some("lead-sheet")
+    }
+
+    /// `layout.template` in the host's style overrides, dotted or nested.
+    fn style_template(&self) -> Option<String> {
+        let o = self.style.as_object()?;
+        o.get("layout.template").or_else(|| o.get("layout").and_then(|l| l.get("template"))).and_then(|v| v.as_str()).map(str::to_string)
+    }
+
+    /// These options with the template filled in from the score: the host's
+    /// `part` or `template` win, then `layout.template` in the host's style,
+    /// then `#set layout(template: …)` at the top of the main file.
+    pub fn with_template(&self, doc: &ast::Document) -> Options {
+        let mut o = self.clone();
+        if o.part.is_none() && o.template.is_none() {
+            o.template = o.style_template().or_else(|| doc.style.iter().rev().find(|e| e.key == "layout.template").and_then(|e| e.value.as_str()).map(str::to_string));
+        }
+        if o.template.as_deref() == Some("score") {
+            o.template = None;
+        }
+        o
+    }
 }
+
+/// What the blank template changes, over the file's own settings.
+const BLANK_STYLE: &[(&str, &str)] = &[
+    ("layout.bars-per-system", "1"),
+    ("spacing.justify", "all"),
+    ("bar-numbers.show", "none"),
+    ("rests.multi-rests", "off"),
+    ("condense.enabled", "false"),
+    ("staves.hide-empty", "false"),
+];
+
+/// The blank template: the parts' staves with their clefs, keys and meters,
+/// and no music: a first system and a second, which the host repeats to fill
+/// the page (`layout.blank-pages`, `layout.blank-systems`). A file without
+/// parts gets one plain staff.
+fn blank_staves(d: &mut ast::Document) {
+    use ast::{Command, Item};
+    let setup = |i: &Item| matches!(i, Item::Cmd { cmd: Command::Key { .. } | Command::KeyNone | Command::Time(_) | Command::Clef(_), .. });
+    d.globals.retain(|i| setup(i) || matches!(i, Item::Cmd { cmd: Command::Transpose(_), .. }));
+    let time = d.globals.iter().chain(d.parts.iter().flat_map(|p| p.staves.iter().flat_map(|s| s.voices.iter().flatten()))).find_map(|i| match i {
+        Item::Cmd { cmd: Command::Time(t), .. } => Some(t.clone()),
+        _ => None,
+    });
+    let (num, den) = match time {
+        Some(ast::TimeSpec::Fraction(n, d)) => (n, d),
+        Some(ast::TimeSpec::Additive(v, d)) => (v.iter().sum(), d),
+        Some(ast::TimeSpec::Cut) => (2, 2),
+        _ => (4, 4),
+    };
+    let bar = Item::Skip { dur: ast::Duration::denominator_to_log(den).map(|log| ast::Duration { log, dots: 0 }), count: num.max(1), span: ast::Span::default() };
+    let music = |lead: Vec<Item>| {
+        let mut v = lead;
+        let brk = Item::Cmd { cmd: Command::Break, span: ast::Span::default() };
+        // The third system only keeps the end barline off the second.
+        v.extend([bar.clone(), brk.clone(), bar.clone(), brk, bar.clone()]);
+        v
+    };
+    d.global_music.clear();
+    d.system_chords.clear();
+    d.parts.retain(|p| p.has_music());
+    if d.parts.is_empty() {
+        let (doc, _, _) = parser::parse("#part(staff, instrument: voice, name: \"\")[ s1 ]");
+        d.parts = doc.parts;
+    }
+    for p in &mut d.parts {
+        for st in &mut p.staves {
+            st.lyrics.clear();
+            st.voices.truncate(1);
+            for v in &mut st.voices {
+                let lead: Vec<Item> = v.iter().take_while(|i| matches!(i, Item::Cmd { .. })).filter(|i| setup(i)).cloned().collect();
+                *v = music(lead);
+            }
+        }
+    }
+    d.style.extend(BLANK_STYLE.iter().map(|(k, v)| ast::StyleEntry { key: k.to_string(), value: serde_json::Value::String(v.to_string()), span: ast::Span::default() }));
+}
+
+/// What the lead-sheet template changes, under the file's own settings.
+const LEAD_SHEET_STYLE: &[(&str, &str)] = &[("layout.bars-per-system", "4"), ("names.show", "none")];
 
 impl Default for Options {
     fn default() -> Self {
@@ -232,6 +316,7 @@ pub(crate) fn engrave_parsed(parsed: &incremental::Parsed, opts: &Options) -> Re
     if diags.iter().any(|d| d.is_error()) {
         return Err(diags);
     }
+    let opts = &opts.with_template(doc);
     if !doc.movements.is_empty() {
         return work::engrave(doc, sources, opts, diags);
     }
@@ -245,7 +330,9 @@ pub(crate) fn engrave_parsed(parsed: &incremental::Parsed, opts: &Options) -> Re
         return Err(diags);
     }
     let opts = &opts;
-    let style = resolve_style(&doc, sources, opts, &mut diags);
+    let mut style = resolve_style(&doc, sources, opts, &mut diags);
+    // The template this output was engraved with, for the host.
+    style.layout.template = if opts.is_part_score() { "parts".into() } else { opts.template.clone().unwrap_or_else(|| "score".into()) };
     check_music_font(&doc, &style, sources, opts, &mut diags);
     let score = model::build(sources, &doc, opts, &style, &mut diags);
     if diags.iter().any(|d| d.is_error()) {
@@ -371,7 +458,17 @@ pub(crate) fn for_output(doc: &ast::Document, sources: &Sources, opts: &Options,
         d.rules.extend(b.rules.iter().cloned());
         d.hidden_parts.extend(b.hidden_parts.iter().cloned());
     };
-    if !opts.is_part_score() {
+    if opts.template.as_deref() == Some("blank") {
+        blank_staves(&mut d);
+    } else if opts.is_lead_sheet() {
+        // The lead-sheet template's settings come first, so the file's own win.
+        let defaults = LEAD_SHEET_STYLE.iter().map(|(k, v)| ast::StyleEntry { key: k.to_string(), value: serde_json::Value::String(v.to_string()), span: ast::Span::default() });
+        d.style.splice(0..0, defaults);
+        // Concert pitch, unless the file says `#transpose(written)`.
+        if !d.globals.iter().any(|i| matches!(i, ast::Item::Cmd { cmd: ast::Command::Transpose(_), .. })) {
+            d.globals.insert(0, ast::Item::Cmd { cmd: ast::Command::Transpose("concert".into()), span: ast::Span::default() });
+        }
+    } else if !opts.is_part_score() {
         for b in doc.outputs.iter().filter(|b| b.target == ast::OutputTarget::Score) {
             apply(&mut d, b);
         }
@@ -499,6 +596,7 @@ fn check_project_in_font(src: &str, loader: Loader, opts: &Options) -> Vec<Diagn
     if diags.iter().any(|d| d.is_error()) {
         return diags;
     }
+    let opts = &opts.with_template(doc);
     if !doc.movements.is_empty() {
         work::check(doc, sources, opts, &mut diags);
         return diags;
@@ -536,4 +634,88 @@ pub fn file_owner(src: &str, loader: Loader, file: &str) -> Option<ast::FileOwne
 /// Every file a project includes, relative to the main file's folder.
 pub fn project_files(src: &str, loader: Loader) -> Vec<String> {
     parse(src, loader).sources.files.iter().skip(1).map(|f| f.name.clone()).collect()
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+
+    const BLUES: &str = "#key(f, major)\n#time(4/4)\n#part(tenor, instrument: tenor-sax)[\n  c4 d e f | g1 | a4 g f e | d1 | c4 d e f | g1 | a4 g f e | d1 | c4 d e f | g1 | a4 g f e | d1 |.\n]\n";
+
+    fn bars(out: &Output) -> Vec<i32> {
+        out.systems.iter().map(|s| s.measures.1 - s.measures.0 + 1).collect()
+    }
+
+    #[test]
+    fn lead_sheet_template_from_the_file() {
+        let src = format!("#set layout(template: \"lead-sheet\")\n{BLUES}");
+        let out = engrave(&src, &Options::default()).unwrap();
+        assert_eq!(bars(&out), vec![4, 4, 4]);
+        assert_eq!(out.style.names.show, "none");
+        // Concert pitch: the tenor sax's written key (G major) is not used.
+        let written = engrave(BLUES, &Options::default()).unwrap();
+        assert_ne!(out.systems[0].svg, written.systems[0].svg);
+    }
+
+    #[test]
+    fn the_file_wins_over_the_template_and_the_host_over_the_file() {
+        let src = format!("#set layout(template: \"lead-sheet\", bars-per-system: 3)\n#set names(show: full)\n{BLUES}");
+        let out = engrave(&src, &Options::default()).unwrap();
+        assert_eq!(bars(&out), vec![3, 3, 3, 3]);
+        assert_eq!(out.style.names.show, "full");
+        let score = engrave(&src, &Options { template: Some("score".into()), ..Default::default() }).unwrap();
+        assert_eq!(score.style.names.show, "full");
+        assert_eq!(score.style.layout.template, "score");
+        assert_eq!(out.style.layout.template, "lead-sheet");
+        let via_style = engrave(BLUES, &Options { style: serde_json::json!({"layout.template": "lead-sheet"}), ..Default::default() }).unwrap();
+        assert_eq!(bars(&via_style), vec![4, 4, 4]);
+    }
+
+    #[test]
+    fn parts_template_from_the_file() {
+        let src = "#set layout(template: \"parts\")\n#parts[ #set layout(bars-per-system: 2) ]\n#time(4/4)\n#part(fl1)[ c1 | d | e | f |. ]\n#part(fl2)[ c1 | d | e | f |. ]\n";
+        let out = engrave(src, &Options::default()).unwrap();
+        assert_eq!(bars(&out), vec![2, 2]);
+        assert_eq!(out.style.rests.multi_rests, "on");
+        let score = engrave(src, &Options { template: Some("score".into()), ..Default::default() }).unwrap();
+        assert_eq!(score.style.layout.bars_per_system, "auto");
+    }
+
+    #[test]
+    fn blank_template_keeps_the_staves_and_drops_the_music() {
+        let src = "#set layout(template: \"blank\")\n#key(d, major)\n#time(3/4)\n#tempo(4=60)\n#part(violin)[ d4 e f | g2. ]\n#part(piano)[ #staff[ c4 d e ] #staff[ #clef(bass) c,4 d e ] ]\n";
+        let out = engrave(src, &Options::default()).unwrap();
+        assert_eq!(out.style.layout.template, "blank");
+        assert_eq!(bars(&out), vec![1, 1, 1]);
+        assert_eq!(out.systems[0].staves.len(), 3);
+        assert!(out.systems.iter().all(|s| !s.svg.contains("noteheadBlack") && s.texts.iter().all(|t| t.role != "tempo")));
+        // No parts: one staff.
+        let plain = engrave("#set layout(template: \"blank\", blank-pages: 2)", &Options::default()).unwrap();
+        assert_eq!(plain.systems[0].staves.len(), 1);
+        assert_eq!(plain.style.layout.blank_pages, 2);
+        assert!(plain.diagnostics.is_empty());
+    }
+
+    #[test]
+    fn integer_settings_from_set_rules() {
+        let out = engrave("#set bar-numbers(interval: 10)\n#part(fl)[ c1 ]", &Options::default()).unwrap();
+        assert_eq!(out.style.bar_numbers.interval, 10);
+        assert!(out.diagnostics.is_empty());
+    }
+
+    #[test]
+    fn bars_per_system_with_a_forced_break() {
+        let src = "#set layout(bars-per-system: 4)\n#time(4/4)\n#part(flute)[ c1 | d | e break | f | g | a | b | c' |. ]\n";
+        let out = engrave(src, &Options::default()).unwrap();
+        assert_eq!(bars(&out), vec![3, 4, 1]);
+    }
+
+    #[test]
+    fn template_only_at_the_top() {
+        let msgs = |src: &str| check(src).into_iter().filter(|d| d.is_error()).map(|d| d.message).collect::<Vec<_>>();
+        assert_eq!(msgs("#parts[ #set layout(template: \"parts\") ]\n#part(fl)[ c1 ]"), vec!["the template cannot be set in an output block"]);
+        assert_eq!(msgs("#movement(a)[ #set layout(template: \"parts\")\n#part(fl)[ c1 ] ]"), vec!["the template cannot be set in a movement"]);
+        assert_eq!(msgs("#set layout(template: \"leadsheet\")\n#part(fl)[ c1 ]"), vec!["there is no template `leadsheet`"]);
+        assert!(msgs("#set layout(template: \"lead-sheet\", bars-per-system: 4)\n#part(fl)[ c1 ]").is_empty());
+    }
 }

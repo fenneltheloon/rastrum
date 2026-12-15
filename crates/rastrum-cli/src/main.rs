@@ -34,7 +34,8 @@ USAGE:
                                                     followed the key (run it once per file)
   rastrum engrave <input.ras> [options]             raw engraving as JSON
   rastrum svg     <input.ras> [-o out.svg]          standalone SVG of all systems
-  rastrum style   [<search>] [--json]               list every style setting
+  rastrum style   [<search>] [--json]               list every style setting; `layout`,
+                                                    `notation` or `engraving` lists one kind
   rastrum commands [<search>] [--json]              list every music command
   rastrum instruments [<search>]                    list instrument defaults
   rastrum new <file.ras> [--instruments a,b,c]      start a new score
@@ -58,9 +59,12 @@ OPTIONS:
   --part <label>             engrave the part score of this part (`compile`), or only
                              these parts (`parts`, `build`; repeatable)
   --only <label>             a full score of only these parts (repeatable)
-  --template <score|parts>   engrave the input with the score template (default)
-                             or the part-score template, e.g. a file of the parts
-                             that several players share
+  --template <score|parts|lead-sheet|blank>
+                             engrave the input with the score template, the
+                             part-score template (e.g. a file of the parts that
+                             several players share), the lead-sheet template or
+                             `blank` (empty staves filling the page);
+                             overrides the file's `#set layout(template: …)`
   --font <name>              text font (style `text.font`, default Noto Serif)
   --music-font <name|file>   SMuFL music font (style `music.font`, default Bravura)
   --font-path <path>         a folder (searched recursively) or font file to load
@@ -102,7 +106,7 @@ struct Args {
     parts: Vec<String>,
     /// `--only`: parts to include in a smaller full score.
     only: Vec<String>,
-    /// `--template`: `score` or `parts`.
+    /// `--template`: `score`, `parts` or `lead-sheet`.
     template: Option<String>,
     ppi: f64,
     width: Option<f64>,
@@ -210,8 +214,8 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
             "--only" => a.only.push(val(&arg)?),
             "--template" => {
                 let v = val(&arg)?;
-                if !matches!(v.as_str(), "score" | "parts") {
-                    return Err(format!("`--template` is `score` or `parts`, not `{v}`"));
+                if !rastrum_core::style::TEMPLATES.contains(&v.as_str()) {
+                    return Err(format!("`--template` is `score`, `parts`, `lead-sheet` or `blank`, not `{v}`"));
                 }
                 a.template = Some(v);
             }
@@ -918,18 +922,24 @@ fn style_list(args: &Args) -> Result<(), String> {
         return Ok(());
     }
     let q = args.query.as_deref().map(str::to_ascii_lowercase);
+    // `rastrum style engraving`: the settings of one category.
+    let cat = q.as_deref().and_then(rastrum_core::style::Category::from_name);
     for g in docs {
         let settings: Vec<_> = g
             .settings
             .iter()
-            .filter(|s| q.as_ref().map_or(true, |q| s.key.contains(q.as_str()) || s.doc.to_ascii_lowercase().contains(q.as_str())))
+            .filter(|s| match (cat, &q) {
+                (Some(c), _) => s.category == c,
+                (None, Some(q)) => s.key.contains(q.as_str()) || s.doc.to_ascii_lowercase().contains(q.as_str()),
+                (None, None) => true,
+            })
             .collect();
         if settings.is_empty() {
             continue;
         }
         println!("\x1b[1m{}\x1b[0m ({})", g.title, g.key);
         for s in settings {
-            println!("  {:<36} {:<8} = {}", s.key, s.ty, s.default);
+            println!("  {:<36} {:<8} = {:<14} [{}]", s.key, s.ty, s.default.to_string(), s.category.name());
             println!("      {}", s.doc);
         }
         println!();

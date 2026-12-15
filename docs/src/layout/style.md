@@ -1,29 +1,88 @@
 # The style system
 
-Every engraving decision Rastrum makes is controlled by a named **style
-setting**: staff line thickness, beam slope, slur shape, dynamics placement,
-bracket rules, page size, fonts and more. Settings are grouped (`beams`,
-`slurs`, `page`, …), and each has a type, a default and a description. The
-[style reference](../reference/style.md) lists them all. That list is
-generated from the engraver's source, so it is always complete.
+Every decision Rastrum makes is controlled by a named **setting**: the page
+size, how long an accidental lasts, how thick a beam is, and nearly three
+hundred more. Each has a type, a default and a description. The [style
+reference](../reference/style.md) lists them all; that list is generated from
+the engraver's source, so it is always complete.
 
-## Three ways to set them
+## Three kinds of setting
 
-**In the score**, with a [set rule](rules.md) that names the group and gives
-its settings:
+As in Dorico, every setting is one of three kinds, and each kind has its own
+set rule:
+
+| Kind | What it decides | Examples |
+|---|---|---|
+| `#set layout(…)` | one output: its template, page, staff size, which staves and names it shows, how bars are spaced and broken into systems | paper, margins, bar-number frequency, multi-bar rests, condensing |
+| `#set notation(…)` | what the music says and the conventions it follows | how long accidentals last, beam grouping, tuplet brackets, cue contents |
+| `#set engraving(…)` | how it is drawn: the house style | line thicknesses, slur shapes, distances, fonts and text sizes |
+
+Within a kind, settings are grouped by what they are about (`beams`, `page`,
+`bar-numbers`, …). A set rule names each group with its settings in a
+dictionary:
 
 ```rastrum
-#set beams(thickness: 0.6)
-#set bar-numbers(show: all, enclosure: box)
-#set text(font: "Noto Sans")
-#part(flute)[ c8 d e f g a b c | c1 ]
+#set layout(page: (paper: "a5"), bar-numbers: (show: all))
+#set notation(beams: (auto: true), accidentals: (duration: "modernist"))
+#set engraving(beams: (thickness: 0.6), bar-numbers: (enclosure: box), text: (font: "Noto Sans"))
+#part(flute)[ c8 d e f g f e d | c#1 | c8 d e f g f e d |. ]
 ```
 
-Values are numbers, `true`/`false`, quoted strings, bare words (`all`,
-`circle`), lengths (`12mm`) or lists (`[strings, voice]`). Elsewhere, outside
-the score, a setting is named `group.setting`: `beams.thickness`.
+A group can hold settings of more than one kind. How often bar numbers appear
+is layout; how they look is engraving. Writing a setting under the wrong kind
+is an error that says where it belongs:
 
-**On the command line**, with `--set` (repeatable):
+```rastrum,fail
+#set notation(beams: (thickness: 0.6))
+#part(flute)[ c8 d e f g a b c ]
+```
+
+`rastrum style layout`, `rastrum style notation` and `rastrum style engraving`
+list the settings of each kind.
+
+## The short form
+
+`#set group(setting: value)` sets one group's settings, whatever their kind.
+It is the same setting written another way, not a second system:
+
+```text
+#set engraving(beams: (thickness: 0.6))   // the full form
+#set beams(thickness: 0.6)                // the short form: the same setting
+```
+
+Both set `beams.thickness`, the setting's name everywhere else (`--set`,
+Typst's `style:`, the reference). Later rules win whichever form they use. The
+short form suits a quick change in one score; the full form says what kind of
+setting each one is, which suits house-style files. Elements with settings of
+their own take both forms too: `#set mark(enclosure: circle)` is
+`#set engraving(mark: (enclosure: circle))`, and `#set page(paper: "a5")` is
+`#set layout(page: (paper: "a5"))`. Only the [header fields](../guide/header.md),
+`#set info(…)`, have no full form.
+
+Outside the score, `--set` and Typst's `style:` take the same settings by
+name, `beams.thickness`, or under their kind, `engraving.beams.thickness` or
+`(engraving: (beams: (thickness: 0.6)))`.
+
+Values are numbers, `true`/`false`, quoted strings, bare words (`all`,
+`circle`), lengths (`12mm`) or lists (`[strings, voice]`).
+
+## Where each kind applies
+
+Every setting can go at the top of a file, in a [movement](../guide/movements.md),
+or in the [output blocks](parts.md#settings-per-output) `#score[ … ]` and
+`#parts[ … ]`. Each kind has a natural place, as in Dorico, where layout options
+belong to a layout and notation options to a flow:
+
+- **layout** settings usually differ between the full score and the parts, so
+  they often go in `#score[ … ]` and `#parts[ … ]`;
+- **notation** settings belong to the music, so they go at the top of the file
+  or in a movement;
+- **engraving** settings are the house style, usually a file of rules
+  included at the top of every score.
+
+## Other ways to set them
+
+**On the command line**, with `--set` (repeatable), by the setting's name:
 
 ```sh
 rastrum compile score.ras --set beams.thickness=0.6 --set bar-numbers.show=all
@@ -79,6 +138,7 @@ Text sizes are in staff spaces, except the title-block sizes, which are in point
 
 ```sh
 rastrum style            # every setting, grouped, with defaults
+rastrum style engraving  # the engraving settings (or layout, notation)
 rastrum style slur       # search
 rastrum style --json     # machine-readable
 ```
