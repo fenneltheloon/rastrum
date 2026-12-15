@@ -92,7 +92,7 @@
 /// - template: "parts" engraves the whole source with the part-score template,
 ///   as for a file that holds or includes the parts several players share;
 ///   "lead-sheet" with the lead-sheet template (concert pitch, four bars a
-///   system, no instrument names); "score" with the score template. `none`
+///   system, no instrument names); "blank" with empty staves filling the page; "score" with the score template. `none`
 ///   (the default): the score's own `#set layout(template: …)`, else "score".
 /// - movements: in a work with movements, engrave only these, by handle
 ///   (`"adagio"`) or number from 1: `movements: ("adagio", 3)`.
@@ -346,6 +346,33 @@
   let gap = if system-gap == auto { data.style.page.at("system-gap") * sp } else { system-gap }
   let mvs = data.at("movements", default: ())
   let n = data.systems.len()
+  let lay = data.style.at("layout", default: (:))
+  if lay.at("template", default: "score") == "blank" and n >= 2 {
+    // (A third system, if any, only carries the end barline: it is not shown.)
+    // Empty staves: the first system, then the second repeated to fill
+    // `blank-pages` pages, or `blank-systems` systems in all.
+    let first = data.systems.at(0)
+    let next = data.systems.at(1)
+    let show-sys(sys, above) = block(breakable: false, above: above, below: 0pt,
+      render-system(sys, staff-space: sp, styles: styles, font: font, style: data.style, scopes: scopes, scope: scope))
+    show-sys(first, 0pt)
+    let fixed = lay.at("blank-systems", default: "auto")
+    context {
+      let h = next.height * sp + gap
+      let count = if fixed != "auto" { int(fixed) - 1 } else if page.height == auto {
+        7
+      } else {
+        let mt = data.page.margin_top_mm * 1mm
+        let mb = data.page.margin_bottom_mm * 1mm
+        let here-y = here().position().y
+        let on-this = calc.max(0, calc.floor((page.height - mb - here-y) / h))
+        let per-page = calc.max(1, calc.floor((page.height - mt - mb + gap) / h))
+        on-this + (calc.max(1, lay.at("blank-pages", default: 1)) - 1) * per-page
+      }
+      for _ in range(calc.max(0, count)) { show-sys(next, gap) }
+    }
+    return
+  }
   for i in range(n + 1) {
     let starting = mvs.filter(m => m.first_system == i)
     let lead = none

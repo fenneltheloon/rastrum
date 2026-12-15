@@ -46,7 +46,7 @@ Options follow the language name, separated by commas:
 | `snippet` | show the example as a snippet, even if it sets the paper |
 | `width=120mm` | a snippet's maximum line width (default 150mm; systems are as wide as their content) |
 | `part=horn` | engrave the part score of the part labelled `horn`, with its cues |
-| `template=parts` | engrave with this [template](../layout/templates.md) (`score`, `parts` or `lead-sheet`), over the example's own `#set layout(template: …)` |
+| `template=parts` | engrave with this [template](../layout/templates.md) (`score`, `parts`, `lead-sheet` or `blank`), over the example's own `#set layout(template: …)` |
 | `fail` | the example must produce errors; they are shown instead of music, drawn as the command line draws them |
 | `file=path` | the block defines a file that later blocks on the page can `#include`. It is shown, not engraved |
 

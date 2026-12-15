@@ -1,8 +1,8 @@
 # Templates and layout
 
 `#set layout(…)` says what kind of output a file is, and how its systems are
-laid out. Its main setting is the **template**: a full score, a part score or
-a lead sheet.
+laid out. Its main setting is the **template**: a full score, a part score, a lead
+sheet or a page of empty staves.
 
 ```rastrum
 #set layout(template: "lead-sheet")
@@ -32,6 +32,9 @@ name.
 | `template: "score"` | a full score: the default |
 | `template: "parts"` | a part score of every part in the file |
 | `template: "lead-sheet"` | a lead sheet |
+| `template: "blank"` | empty staves filling the page: manuscript paper |
+| `blank-pages: 2` | with `blank`: how many pages to fill (1 by default) |
+| `blank-systems: 6` | with `blank`: how many systems instead; `auto` (the default) fills `blank-pages` |
 | `bars-per-system: 4` | four bars in each system; `auto` (the default) fits as many as balance the systems |
 
 `--set` and Typst's `style:` argument name them `layout.template` and
@@ -47,6 +50,7 @@ the same music, so the same parts can be engraved as any of them.
 | `score` | nothing: the file's own settings and its `#score[ … ]` block |
 | `parts` | written pitch, uncondensed, multi-bar rests, the file's `#parts[ … ]` blocks and cues: see [part scores of several players](parts.md#part-scores-of-several-players) |
 | `lead-sheet` | concert pitch, `bars-per-system: 4`, `#set names(show: none)` |
+| `blank` | the parts' staves with their clefs, keys and meters, and no music, repeated to fill the page |
 
 The lead-sheet template's settings come before the file's own, so the file can
 change any of them: `#transpose(written)` keeps a lead sheet for B♭
@@ -103,6 +107,30 @@ specific:
 So a lead sheet can still be engraved as a full score, `rastrum compile
 blues.ras --template score`, and `rastrum build` still writes every part score
 of a file whose own template is `lead-sheet`.
+
+## Empty staves
+
+The `blank` template turns a file into manuscript paper. Each part keeps its
+staves, its name, its clefs and the opening key and meter; the music, lyrics,
+chord symbols, tempo marks and bar numbers are left out. The first system is
+followed by as many more as fill the page:
+
+```rastrum,page
+#set layout(template: "blank")
+#set info(title: [Sketches])
+#key(d, major)
+#time(3/4)
+#part(violin)[ d'4 e f ]
+#part(piano)[ #staff[ c4 d e ] #staff[ #clef(bass) c,4 d e ] ]
+```
+
+A file with no parts at all gives one treble staff per system:
+`#set layout(template: "blank", blank-pages: 4)` is four pages of plain
+manuscript paper. Systems run the full width, with no barlines inside them.
+The blank template's settings come after the file's own: it never shows bar
+numbers, condenses staves or folds bars into multi-bar rests. On a page of `auto`
+height, such as a snippet, it shows eight systems unless `blank-systems` says
+otherwise.
 
 ## Bars per system
 

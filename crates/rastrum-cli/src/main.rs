@@ -57,10 +57,11 @@ OPTIONS:
   --part <label>             engrave the part score of this part (`compile`), or only
                              these parts (`parts`, `build`; repeatable)
   --only <label>             a full score of only these parts (repeatable)
-  --template <score|parts|lead-sheet>
+  --template <score|parts|lead-sheet|blank>
                              engrave the input with the score template, the
                              part-score template (e.g. a file of the parts that
-                             several players share) or the lead-sheet template;
+                             several players share), the lead-sheet template or
+                             `blank` (empty staves filling the page);
                              overrides the file's `#set layout(template: …)`
   --font <name>              text font (style `text.font`, default Noto Serif)
   --width <staff spaces>     system width, overriding the page
@@ -194,7 +195,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
             "--template" => {
                 let v = val(&arg)?;
                 if !rastrum_core::style::TEMPLATES.contains(&v.as_str()) {
-                    return Err(format!("`--template` is `score`, `parts` or `lead-sheet`, not `{v}`"));
+                    return Err(format!("`--template` is `score`, `parts`, `lead-sheet` or `blank`, not `{v}`"));
                 }
                 a.template = Some(v);
             }

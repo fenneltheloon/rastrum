@@ -26,7 +26,7 @@ Engraves a score and places it in the document, filling the available width.
   transpose: none,      // "written" | "concert"
   parts: none,          // array: a smaller full score of these parts (labels, indices or names)
   part: none,           // str: the part score of the part with this label, with its cues
-  template: none,       // "score" | "parts" | "lead-sheet"; none = the score's #set layout(template: …)
+  template: none,       // "score" | "parts" | "lead-sheet" | "blank"; none = the score's #set layout(template: …)
   movements: none,      // array: in a work with movements, only these (handles or numbers)
 )
 ```

@@ -69,7 +69,9 @@ fn s(v: &str) -> String {
 }
 
 style_group!(LayoutStyle, "layout", "Layout", "What kind of output the file is, and how its systems are laid out: `#set layout(template: \"lead-sheet\", bars-per-system: 4)`. The command line's `--template` and `--part`, and Typst's `template:` and `part:`, win over `layout.template`." {
-    template: String = s("score"); "The template the file is engraved with: `score` (a full score), `parts` (a part score of every part in the file: written pitch, uncondensed, multi-bar rests, `#parts[ … ]` settings and cues) or `lead-sheet` (concert pitch, four bars a system, no instrument names, unless the file says otherwise). Set at the top of the main file only."
+    template: String = s("score"); "The template the file is engraved with: `score` (a full score), `parts` (a part score of every part in the file: written pitch, uncondensed, multi-bar rests, `#parts[ … ]` settings and cues) `lead-sheet` (concert pitch, four bars a system, no instrument names, unless the file says otherwise) or `blank` (the parts' staves, with their clefs, keys and meters and no music, filling the page: manuscript paper). Set at the top of the main file only."
+    blank_pages: u32 = 1; "With the `blank` template: how many pages of empty staves, when `blank-systems` is `auto`."
+    blank_systems: String = s("auto"); "With the `blank` template: how many systems of empty staves, or `auto` to fill `blank-pages` pages (on a page of `auto` height, 8 systems)."
     bars_per_system: String = s("auto"); "Bars in each system: `auto` (as many as fit, balanced over the systems) or a number, such as `4`. A forced `#break` still ends a system early, and a bar too wide for its system still goes on a system of its own."
 });
 
@@ -637,7 +639,7 @@ impl Style {
 }
 
 /// The templates a file is engraved with (`layout.template`, `--template`).
-pub const TEMPLATES: &[&str] = &["score", "parts", "lead-sheet"];
+pub const TEMPLATES: &[&str] = &["score", "parts", "lead-sheet", "blank"];
 
 const CAUTION: &[&str] = &["none", "show", "parentheses"];
 
@@ -777,7 +779,12 @@ fn flatten(obj: &Map<String, Value>) -> Vec<(String, Value)> {
 /// Convert a value written loosely (bare words, numbers as strings, lengths)
 /// to the type of the current default.
 fn coerce(v: Value, current: &Value) -> Value {
+    // A whole number for an integer setting: `#set bar-numbers(interval: 10)`
+    // reads `10` as a float.
+    let whole = |f: f64| (f.fract() == 0.0 && f >= 0.0).then(|| Value::from(f as u64));
     match (current, &v) {
+        (Value::Number(c), Value::Number(n)) if c.is_u64() => n.as_f64().and_then(whole).unwrap_or(v),
+        (Value::Number(c), Value::String(s)) if c.is_u64() => s.trim().parse::<f64>().ok().and_then(whole).unwrap_or(v),
         (Value::Number(_), Value::String(s)) => s.trim().parse::<f64>().map(Value::from).unwrap_or(v),
         (Value::Bool(_), Value::String(s)) => match s.as_str() {
             "true" | "on" | "yes" => Value::Bool(true),
