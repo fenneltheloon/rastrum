@@ -420,6 +420,7 @@ style_group!(FingeringStyle, "fingering", "Fingering", "Fingerings written with 
     substitution: String = s("arc"); "A finger substitution (`c1-4-3`): `arc` (4 and 3 joined by a small arc) or `dash` (4–3)."
     valves: String = s("dash"); "Valve combinations on valved brass (`c4-13`): `dash` (1–3), `inline` (13), `plus` (1+3) or `stacked` (one above the other)."
     editorial: String = s("parens"); "Editorial fingerings (`#fingering(editorial: true)[2]`): in `parens` or `brackets`."
+    thumb: String = s("symbol"); "How the thumb of cello and double bass thumb position (`c4-t`) prints: `symbol` (the thumb-position sign, a circle on a stem), `T` or `+`."
 });
 
 style_group!(PluckStyle, "pluck", "Right-hand fingering", "Right-hand (plucking) fingers of fretted instruments, written `e4+i` or `e4+2`. Their text is the `pluck` element, italic by default." {
@@ -623,6 +624,7 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("fingering.substitution", &["arc", "dash"]),
     ("fingering.valves", &["dash", "inline", "plus", "stacked"]),
     ("fingering.editorial", &["parens", "brackets"]),
+    ("fingering.thumb", &["symbol", "T", "+"]),
     ("pluck.placement", &["auto", "above", "below"]),
     ("pluck.style", &["as-written", "letters", "numbers"]),
     ("pluck.pinky", &["c", "e", "x", "ch"]),

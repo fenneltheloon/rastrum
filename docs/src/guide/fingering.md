@@ -71,7 +71,9 @@ and `#position(3)` prints a position.
 ```
 
 Cello and double bass have thumb position: `-t` prints the thumb-position sign
-on a note, and `#position(thumb)` prints *thumb pos.* for a passage.
+on a note (a circle on a stem), and `#position(thumb)` prints *thumb pos.* for a
+passage. Many editions write the thumb as `T` or `+` instead:
+`#set fingering(thumb: "T")` or `#set fingering(thumb: "+")`.
 
 ```rastrum
 #time(4/4)
@@ -141,7 +143,7 @@ rules reach:
 
 | Element | Covers | Settings |
 |---|---|---|
-| `fingering` | fingers, substitutions, valves, positions, sticking | `placement`, `size`, `gap`, `stack-gap`, `substitution`, `valves`, `editorial` |
+| `fingering` | fingers, substitutions, valves, positions, sticking | `placement`, `size`, `gap`, `stack-gap`, `substitution`, `valves`, `editorial`, `thumb` |
 | `pluck` | right-hand fingers | `placement`, `style`, `pinky` |
 | `string-number` | `s3` | `show`, `style`, `placement` |
 | `position` | `#position(3)` | `style` |

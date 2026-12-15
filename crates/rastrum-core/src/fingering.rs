@@ -248,7 +248,14 @@ fn read_signs(f: &Fingering, cx: &Context, problems: &mut Vec<Problem>) -> Vec<R
                     if !thumb {
                         warn(problems, format!("{} has no thumb position", cx.instrument), "thumb position (`t`) is for cello and double bass".into());
                     }
-                    out.push(Read { part: Part::Glyph("stringsThumbPosition"), pedal: false });
+                    out.push(Read {
+                        part: match cx.style.fingering.thumb.as_str() {
+                            "T" => Part::Text("T".into()),
+                            "+" => Part::Text("+".into()),
+                            _ => Part::Glyph("stringsThumbPosition"),
+                        },
+                        pedal: false,
+                    });
                     for c in d.chars() {
                         out.push(Read { part: Part::Text(c.to_string()), pedal: false });
                     }
@@ -582,6 +589,12 @@ mod tests {
         assert!(codes("#part(violin)[ c4-t ]").contains(&"W0013".to_string()));
         assert!(codes("#part(cello)[ c4-t ]").is_empty());
         assert!(codes("#part(harp)[ c4-5 ]").contains(&"W0013".to_string()));
+    }
+
+    #[test]
+    fn thumb_sign_is_a_setting() {
+        assert_eq!(fingers("#set fingering(thumb: \"T\")\n#part(cello)[ a4-t ]"), vec![vec!["T".to_string()]]);
+        assert_eq!(fingers("#set fingering(thumb: \"+\")\n#part(cello)[ <a e'>2-t3 ]"), vec![vec!["+".to_string(), "3".into()]]);
     }
 
     #[test]
