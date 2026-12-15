@@ -3748,26 +3748,78 @@ fn draw_digits(c: &mut Canvas, s: &str, mut x: f64, y: f64, family: &str) {
     }
 }
 
-fn dynamic_glyphs(d: &str) -> Vec<&'static str> {
-    d.chars()
-        .filter_map(|ch| {
-            Some(match ch {
-                'p' => "dynamicPiano",
-                'm' => "dynamicMezzo",
-                'f' => "dynamicForte",
-                'r' => "dynamicRinforzando",
-                's' => "dynamicSforzando",
-                'z' => "dynamicZ",
-                'n' => "dynamicNiente",
-                _ => return None,
+fn dynamic_letter(ch: char) -> Option<&'static str> {
+    Some(match ch {
+        'p' => "dynamicPiano",
+        'm' => "dynamicMezzo",
+        'f' => "dynamicForte",
+        'r' => "dynamicRinforzando",
+        's' => "dynamicSforzando",
+        'z' => "dynamicZ",
+        'n' => "dynamicNiente",
+        _ => return None,
+    })
+}
+
+/// SMuFL's precomposed dynamics: their letters are designed to join (the
+/// crossbars of `ff` meet), which separate letters set by their advances
+/// do not.
+const PRECOMPOSED_DYNAMICS: &[(&str, &str)] = &[
+    ("pp", "dynamicPP"), ("ppp", "dynamicPPP"), ("pppp", "dynamicPPPP"), ("ppppp", "dynamicPPPPP"),
+    ("pppppp", "dynamicPPPPPP"), ("mp", "dynamicMP"), ("mf", "dynamicMF"), ("pf", "dynamicPF"),
+    ("ff", "dynamicFF"), ("fff", "dynamicFFF"), ("ffff", "dynamicFFFF"), ("fffff", "dynamicFFFFF"),
+    ("ffffff", "dynamicFFFFFF"), ("fp", "dynamicFortePiano"), ("fz", "dynamicForzando"),
+    ("sf", "dynamicSforzando1"), ("sfp", "dynamicSforzandoPiano"), ("sfpp", "dynamicSforzandoPianissimo"),
+    ("sfz", "dynamicSforzato"), ("sfzp", "dynamicSforzatoPiano"), ("sffz", "dynamicSforzatoFF"),
+    ("rf", "dynamicRinforzando1"), ("rfz", "dynamicRinforzando2"),
+];
+
+/// The glyphs of a dynamic and their x offsets, and its width. Runs of
+/// letters are set with the music font's precomposed glyphs where it has
+/// them (never Bravura's in another font), splitting the dynamic into as
+/// few glyphs as it can and never between two `f`s when a split elsewhere
+/// does as well. Letters that stay separate are set by their advances and
+/// the font's kerning.
+fn dynamic_layout(d: &str) -> (Vec<(&'static str, f64)>, f64) {
+    let letters: Vec<char> = d.chars().filter(|c| dynamic_letter(*c).is_some()).collect();
+    let n = letters.len();
+    // best[i]: (cost, glyph, length) of the cheapest setting of letters[i..].
+    let mut best: Vec<(u32, &'static str, usize)> = vec![(0, "", 0); n + 1];
+    for i in (0..n).rev() {
+        let mut options: Vec<(&'static str, usize)> = vec![(dynamic_letter(letters[i]).unwrap(), 1)];
+        for (text, name) in PRECOMPOSED_DYNAMICS {
+            let len = text.len();
+            if i + len <= n && letters[i..i + len].iter().copied().eq(text.chars()) && crate::glyphs::has_own_glyph(name) {
+                options.push((name, len));
+            }
+        }
+        best[i] = options
+            .into_iter()
+            .map(|(name, len)| {
+                // A split between two `f`s leaves a gap in their crossbars.
+                let ff_split = i + len < n && letters[i + len - 1] == 'f' && letters[i + len] == 'f';
+                (1 + 10 * u32::from(ff_split) + best[i + len].0, name, len)
             })
-        })
-        .collect()
+            .min_by_key(|o| o.0)
+            .unwrap();
+    }
+    let (mut out, mut x, mut i) = (vec![], 0.0, 0);
+    let mut prev: Option<char> = None;
+    while i < n {
+        let (_, name, len) = best[i];
+        if let Some(p) = prev {
+            x += crate::glyphs::dynamic_kerning(dynamic_letter(p).unwrap(), dynamic_letter(letters[i]).unwrap());
+        }
+        out.push((name, x));
+        x += glyph(name).advance;
+        prev = Some(letters[i + len - 1]);
+        i += len;
+    }
+    (out, x)
 }
 
 fn dynamic_width(d: &str) -> f64 {
-    // SMuFL dynamic letters are designed to be set by their advance widths.
-    dynamic_glyphs(d).iter().map(|g| glyph(g).advance).sum()
+    dynamic_layout(d).1
 }
 
 /// A dynamic as a small standalone SVG, for `#p` in staff and system text.
@@ -3788,12 +3840,12 @@ fn inline_dynamic(d: &str, scale: f64) -> crate::render::InlineGlyphs {
     crate::render::InlineGlyphs { svg, width, left, ink: right - left, ascent, descent }
 }
 
-fn draw_dynamic(c: &mut Canvas, d: &str, mut x: f64, y: f64, scale: f64) -> f64 {
-    for g in dynamic_glyphs(d) {
-        c.glyph_scaled(g, x, y, scale, scale);
-        x += glyph(g).advance * scale;
+fn draw_dynamic(c: &mut Canvas, d: &str, x: f64, y: f64, scale: f64) -> f64 {
+    let (glyphs, width) = dynamic_layout(d);
+    for (g, gx) in glyphs {
+        c.glyph_scaled(g, x + gx * scale, y, scale, scale);
     }
-    x
+    x + width * scale
 }
 
 /// Prettify chord symbol text: accidentals after roots become ♭ / ♯.
@@ -3987,6 +4039,53 @@ mod tests {
         let p = &out.systems[0].dynamics["p"];
         assert!(p.svg.contains("dynamicPiano") || p.svg.contains("<path"));
         assert!(p.width > 0.0 && p.ascent > 0.0 && p.descent > 0.0);
+    }
+
+    #[test]
+    fn dynamics_join_their_letters() {
+        use super::{dynamic_layout, dynamic_width};
+        use crate::glyphs::{self, glyph, GlyphData, MusicFont};
+        let names = |d: &str| dynamic_layout(d).0.into_iter().map(|g| g.0).collect::<Vec<_>>();
+        // Bravura has the precomposed glyphs, whose crossbars join.
+        assert_eq!(names("ff"), ["dynamicFF"]);
+        assert_eq!(names("fffff"), ["dynamicFFFFF"]);
+        assert_eq!(names("sffz"), ["dynamicSforzatoFF"]);
+        assert_eq!(names("f"), ["dynamicForte"]);
+        assert!(dynamic_width("ff") < 2.0 * glyph("dynamicForte").advance - 0.3);
+        // A font without them sets letters by advance and its own kerning,
+        // and never borrows Bravura's precomposed glyphs.
+        let letters: Vec<GlyphData> = glyphs::bravura()
+            .glyphs
+            .iter()
+            .filter(|g| !g.name.starts_with("dynamic") || glyphs::DYNAMIC_LETTERS.contains(&g.name))
+            .map(|g| GlyphData { name: g.name, codepoint: g.codepoint, path: g.path, bbox: g.bbox, advance: g.advance, anchors: g.anchors })
+            .collect();
+        let font: &'static MusicFont = Box::leak(Box::new(MusicFont {
+            name: "Letters",
+            key: "letters-only",
+            glyphs: Box::leak(letters.into_boxed_slice()),
+            defaults: glyphs::bravura().defaults,
+            missing: &[],
+            has_metadata: true,
+            dynamic_kerning: &[("dynamicForte", "dynamicForte", -0.5)],
+        }));
+        glyphs::with_font(font, || {
+            let adv = glyph("dynamicForte").advance;
+            let (gs, width) = dynamic_layout("fff");
+            assert_eq!(gs.iter().map(|g| g.0).collect::<Vec<_>>(), ["dynamicForte"; 3]);
+            assert!((gs[1].1 - (adv - 0.5)).abs() < 1e-9 && (width - (3.0 * adv - 1.0)).abs() < 1e-9);
+            assert_eq!(names("sf"), ["dynamicSforzando", "dynamicForte"]);
+        });
+        // A font with only some of them: `sfff` splits after the `s`, not
+        // between the `f`s.
+        let some: Vec<GlyphData> = glyphs::bravura()
+            .glyphs
+            .iter()
+            .filter(|g| !g.name.starts_with("dynamic") || glyphs::DYNAMIC_LETTERS.contains(&g.name) || ["dynamicFFF", "dynamicSforzando1"].contains(&g.name))
+            .map(|g| GlyphData { name: g.name, codepoint: g.codepoint, path: g.path, bbox: g.bbox, advance: g.advance, anchors: g.anchors })
+            .collect();
+        let font: &'static MusicFont = Box::leak(Box::new(MusicFont { key: "some", glyphs: Box::leak(some.into_boxed_slice()), dynamic_kerning: &[], ..*font }));
+        glyphs::with_font(font, || assert_eq!(names("sfff"), ["dynamicSforzando", "dynamicFFF"]));
     }
 
     #[test]

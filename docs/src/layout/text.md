@@ -187,6 +187,13 @@ Rastrum warns ([W0016](../reference/diagnostics.md)) and draws in Bravura when:
   noteheads' edges rather than at the font's anchors);
 - the font lacks a glyph the score uses: that glyph is drawn from Bravura.
 
+Dynamics of several letters (`ff`, `sfz`, `mp`) are drawn with the font's
+precomposed SMuFL glyphs (`dynamicFF`, `dynamicSforzato`, …), whose letters
+are designed to join: the crossbars of `fff` meet. When the font lacks one,
+the letters are set one by one, by their advance widths and the font's own
+kerning between them (its OpenType `kern` feature or `kern` table), never
+with Bravura's precomposed glyph and without a warning.
+
 In Typst, plugins cannot read files, so pass the font itself:
 
 ```typst
