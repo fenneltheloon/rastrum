@@ -330,14 +330,10 @@ pub(crate) fn engrave_parsed(parsed: &incremental::Parsed, opts: &Options) -> Re
         return Err(diags);
     }
     let opts = &opts;
-<<<<<<< HEAD
     let mut style = resolve_style(&doc, sources, opts, &mut diags);
     // The template this output was engraved with, for the host.
     style.layout.template = if opts.is_part_score() { "parts".into() } else { opts.template.clone().unwrap_or_else(|| "score".into()) };
-=======
-    let style = resolve_style(&doc, sources, opts, &mut diags);
     check_music_font(&doc, &style, sources, opts, &mut diags);
->>>>>>> origin/main
     let score = model::build(sources, &doc, opts, &style, &mut diags);
     if diags.iter().any(|d| d.is_error()) {
         return Err(diags);
