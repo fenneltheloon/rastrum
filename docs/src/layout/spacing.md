@@ -63,7 +63,8 @@ system is not left nearly empty. Between layouts that are about as evenly full,
 one with an even number of bars per system wins, since phrases usually come in
 2, 4 or 8 bars; `spacing.odd-bars-penalty` sets how much that counts (`0`
 ignores bar counts). Evenly full systems always come first.
-`break` forces a break.
+`break` forces a break, and `#set layout(bars-per-system: 4)` puts the same
+number of bars in every system (see [templates and layout](templates.md#bars-per-system)).
 
 ## Justification
 

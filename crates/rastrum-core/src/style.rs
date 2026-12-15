@@ -18,6 +18,8 @@ use serde_json::{Map, Value};
 #[derive(Clone, Debug, Serialize)]
 pub struct SettingDoc {
     pub key: String,
+    /// `layout`, `notation` or `engraving` (see [`category`]).
+    pub category: Category,
     pub ty: &'static str,
     pub default: Value,
     pub doc: &'static str,
@@ -54,6 +56,7 @@ macro_rules! style_group {
                     doc: $doc,
                     settings: vec![ $( SettingDoc {
                         key: format!("{}.{}", $key, kebab(stringify!($field))),
+                        category: category(&format!("{}.{}", $key, kebab(stringify!($field)))),
                         ty: stringify!($ty),
                         default: serde_json::to_value(&d.$field).unwrap_or(Value::Null),
                         doc: $fdoc,
@@ -67,6 +70,13 @@ macro_rules! style_group {
 fn s(v: &str) -> String {
     v.to_string()
 }
+
+style_group!(LayoutStyle, "layout", "Layout", "What kind of output the file is, and how its systems are laid out: `#set layout(template: \"lead-sheet\", bars-per-system: 4)`. The command line's `--template` and `--part`, and Typst's `template:` and `part:`, win over `layout.template`." {
+    template: String = s("score"); "The template the file is engraved with: `score` (a full score), `parts` (a part score of every part in the file: written pitch, uncondensed, multi-bar rests, `#parts[ … ]` settings and cues) `lead-sheet` (concert pitch, four bars a system, no instrument names, unless the file says otherwise) or `blank` (the parts' staves, with their clefs, keys and meters and no music, filling the page: manuscript paper). Set at the top of the main file only."
+    blank_pages: u32 = 1; "With the `blank` template: how many pages of empty staves, when `blank-systems` is `auto`."
+    blank_systems: String = s("auto"); "With the `blank` template: how many systems of empty staves, or `auto` to fill `blank-pages` pages (on a page of `auto` height, 8 systems)."
+    bars_per_system: String = s("auto"); "Bars in each system: `auto` (as many as fit, balanced over the systems) or a number, such as `4`. A forced `#break` still ends a system early, and a bar too wide for its system still goes on a system of its own."
+});
 
 style_group!(PageStyle, "page", "Page", "Paper, margins and the size of the music on the page. Used by the CLI and by `score-document`; the engraver itself only needs the resulting line width." {
     size: String = s("a4"); "Paper size: a named size (`a4`, `a5`, `a3`, `us-letter`/`letter`, `us-legal`/`legal`, `us-tabloid`/`tabloid`, `iso-b4`/`b4`, `jis-b5`, `concert` (9×12 in), `part` (9.5×12.5 in), … — see the paper size reference), `auto` (the page shrinks to fit the music, for snippets), or a custom size such as `210mm x 297mm`, `9in x 12in` or `180mm x auto`."
@@ -470,6 +480,7 @@ pub fn cue_transpose_valid(v: &str) -> bool {
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct Style {
     pub page: PageStyle,
+    pub layout: LayoutStyle,
     pub text: TextStyle,
     pub music: MusicStyle,
     pub staves: StaffStyle,
@@ -516,6 +527,7 @@ impl Style {
     pub fn docs() -> Vec<GroupDoc> {
         vec![
             PageStyle::group_doc(),
+            LayoutStyle::group_doc(),
             TextStyle::group_doc(),
             MusicStyle::group_doc(),
             StaffStyle::group_doc(),
@@ -579,6 +591,7 @@ impl Style {
                 continue;
             };
             for (k, v) in flatten(obj) {
+                let k = strip_category(k, &mut problems);
                 if !known.contains(&k) {
                     problems.push(unknown_key_message(&k, &known));
                     continue;
@@ -589,6 +602,15 @@ impl Style {
             }
         }
         check_choices(&mut merged, &mut problems);
+        let bars = &mut merged["layout"]["bars-per-system"];
+        let shown = bars.as_str().map(str::to_string).unwrap_or_else(|| bars.to_string());
+        let n = shown.trim().parse::<f64>().ok().filter(|n| *n >= 1.0 && n.fract() == 0.0);
+        if let Some(n) = n {
+            *bars = Value::String(format!("{}", n as usize));
+        } else if shown != "auto" {
+            problems.push(format!("unknown value `{shown}` for `layout.bars-per-system`; using auto (expected `auto` or a number of bars, such as `4`)"));
+            *bars = Value::String("auto".into());
+        }
         match serde_json::from_value::<Style>(merged) {
             Ok(st) => (st, problems),
             Err(e) => {
@@ -618,16 +640,171 @@ impl Style {
         (w, h)
     }
 
+    /// `layout.bars-per-system` as a number of bars; `None` for `auto`.
+    pub fn bars_per_system(&self) -> Option<usize> {
+        self.layout.bars_per_system.trim().parse::<usize>().ok().filter(|n| *n > 0)
+    }
+
     pub fn margins_mm(&self) -> (f64, f64, f64, f64) {
         let p = |s: &str, d: f64| parse_length_mm(s).unwrap_or(d);
         (p(&self.page.margin_top, 15.0), p(&self.page.margin_right, 15.0), p(&self.page.margin_bottom, 18.0), p(&self.page.margin_left, 15.0))
     }
 }
 
+/// Which of the three kinds of option a setting is, as in Dorico: `layout`
+/// (one output's page, staves, systems and spacing), `notation` (what the
+/// music says and the conventions it follows) or `engraving` (how it is
+/// drawn: sizes, thicknesses, distances, fonts).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Category {
+    Layout,
+    Notation,
+    Engraving,
+}
+
+impl Category {
+    pub const ALL: [Category; 3] = [Category::Layout, Category::Notation, Category::Engraving];
+
+    /// The set rule that takes these settings: `layout`, `notation`, `engraving`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Category::Layout => "layout",
+            Category::Notation => "notation",
+            Category::Engraving => "engraving",
+        }
+    }
+
+    pub fn from_name(n: &str) -> Option<Category> {
+        Category::ALL.into_iter().find(|c| c.name() == n)
+    }
+}
+
+/// The category of every setting of a group, unless [`CATEGORY_OF_KEY`] says otherwise.
+const CATEGORY_OF_GROUP: &[(&str, Category)] = {
+    use Category::*;
+    &[
+        ("page", Layout),
+        ("layout", Layout),
+        ("text", Engraving),
+        ("music", Engraving),
+        ("staves", Engraving),
+        ("notes", Engraving),
+        ("accidentals", Notation),
+        ("cautionary", Notation),
+        ("modernist", Notation),
+        ("second-viennese", Notation),
+        ("transposition", Notation),
+        ("beams", Notation),
+        ("slurs", Engraving),
+        ("articulations", Engraving),
+        ("dynamics", Engraving),
+        ("chords", Engraving),
+        ("barlines", Engraving),
+        ("brackets", Engraving),
+        ("bar-numbers", Layout),
+        ("names", Layout),
+        ("tuplets", Notation),
+        ("rests", Layout),
+        ("spacing", Layout),
+        ("marks", Notation),
+        ("lyrics", Engraving),
+        ("polymeter", Notation),
+        ("condense", Layout),
+        ("cues", Notation),
+        ("tab", Engraving),
+        ("capo", Notation),
+        ("pedals", Notation),
+        ("drawbars", Notation),
+        ("instruments", Notation),
+        ("movements", Layout),
+        ("fingering", Notation),
+        ("pluck", Notation),
+        ("string-number", Notation),
+        ("position", Notation),
+        ("barre", Notation),
+        ("sul", Notation),
+        ("hand", Notation),
+    ]
+};
+
+/// Settings whose category is not their group's.
+const CATEGORY_OF_KEY: &[(&str, Category)] = {
+    use Category::*;
+    &[
+        // Which staves a layout shows, and how far apart.
+        ("staves.gap", Layout),
+        ("staves.gap-within-part", Layout),
+        ("staves.clearance", Layout),
+        ("staves.hide-empty", Layout),
+        ("staves.hide-empty-first-system", Layout),
+        // Beam grouping is notation; the beams' shape is engraving.
+        ("beams.thickness", Engraving),
+        ("beams.spacing", Engraving),
+        ("beams.max-slope", Engraving),
+        ("beams.min-stem", Engraving),
+        ("chords.system", Layout),
+        ("barlines.connect", Layout),
+        ("barlines.double-before-key-change", Notation),
+        ("brackets.show", Layout),
+        ("brackets.by-family", Layout),
+        // How often bar numbers appear is layout; how they look is engraving.
+        ("bar-numbers.size", Engraving),
+        ("bar-numbers.style", Engraving),
+        ("bar-numbers.enclosure", Engraving),
+        ("bar-numbers.restart", Notation),
+        ("tuplets.bracket-thickness", Engraving),
+        ("rests.multi-rest-width", Engraving),
+        ("marks.metronome-scale", Engraving),
+        ("marks.rehearsal-enclosure", Engraving),
+        ("cues.size", Engraving),
+        ("cues.label-staff-gap", Engraving),
+        ("cues.label-gap", Engraving),
+        ("cues.in-score", Layout),
+        ("tab.show", Layout),
+        ("tab.rhythms", Layout),
+        ("tab.max-span", Notation),
+        ("tab.prefer-open-strings", Notation),
+        ("tab.tuning-label", Notation),
+        ("capo.roman", Engraving),
+        ("pedals.placement", Engraving),
+        ("pedals.stack", Engraving),
+        ("pedals.enclosure", Engraving),
+        ("pedals.scale", Engraving),
+        ("drawbars.shading", Engraving),
+        ("drawbars.scale", Engraving),
+        ("movements.numbers", Engraving),
+        ("movements.heading-align", Engraving),
+        ("movements.heading-size", Engraving),
+        ("movements.tacet-text", Notation),
+        ("movements.attacca-text", Notation),
+        ("fingering.placement", Engraving),
+        ("fingering.size", Engraving),
+        ("fingering.gap", Engraving),
+        ("fingering.stack-gap", Engraving),
+        ("pluck.placement", Engraving),
+        ("string-number.placement", Engraving),
+        ("barre.line", Engraving),
+    ]
+};
+
+/// The category of a dotted setting key (`beams.thickness` is engraving).
+pub fn category(key: &str) -> Category {
+    if let Some((_, c)) = CATEGORY_OF_KEY.iter().find(|(k, _)| *k == key) {
+        return *c;
+    }
+    let group = key.split_once('.').map_or(key, |(g, _)| g);
+    CATEGORY_OF_GROUP.iter().find(|(g, _)| *g == group).map_or(Category::Engraving, |(_, c)| *c)
+}
+
+/// The templates a file is engraved with (`layout.template`, `--template`).
+pub const TEMPLATES: &[&str] = &["score", "parts", "lead-sheet", "blank"];
+
 const CAUTION: &[&str] = &["none", "show", "parentheses"];
 
 /// Settings that take one of a fixed set of words, with the accepted words.
 pub const CHOICES: &[(&str, &[&str])] = &[
+    ("layout.template", TEMPLATES),
     ("accidentals.duration", &["common-practice", "second-viennese", "modernist"]),
     ("tab.show", &["both", "notation", "tab"]),
     ("fingering.placement", &["auto", "above", "below", "left"]),
@@ -747,9 +924,10 @@ fn flatten(obj: &Map<String, Value>) -> Vec<(String, Value)> {
     for (k, v) in obj {
         let k = k.replace('_', "-");
         match v {
-            Value::Object(inner) if !k.contains('.') => {
-                for (ik, iv) in inner {
-                    out.push((format!("{k}.{}", ik.replace('_', "-")), iv.clone()));
+            // Nested to any depth: `{"engraving": {"beams": {"thickness": 0.6}}}`.
+            Value::Object(inner) => {
+                for (ik, iv) in flatten(inner) {
+                    out.push((format!("{k}.{ik}"), iv));
                 }
             }
             _ => out.push((k, v.clone())),
@@ -758,10 +936,33 @@ fn flatten(obj: &Map<String, Value>) -> Vec<(String, Value)> {
     out
 }
 
+/// `engraving.beams.thickness` → `beams.thickness`: a key written under its
+/// kind, as `#set engraving(beams: (thickness: 0.6))` writes it. A problem if
+/// the kind is not the setting's.
+fn strip_category(k: String, problems: &mut Vec<String>) -> String {
+    let mut parts = k.splitn(2, '.');
+    let (Some(first), Some(rest)) = (parts.next(), parts.next()) else { return k };
+    let Some(cat) = Category::from_name(first) else { return k };
+    if !rest.contains('.') {
+        return k;
+    }
+    let c = category(rest);
+    if c != cat {
+        let a = |c: Category| if c == Category::Engraving { "an" } else { "a" };
+        problems.push(format!("`{rest}` is {} {} setting, not {} {} one; using it anyway (write `{}.{rest}`)", a(c), c.name(), a(cat), cat.name(), c.name()));
+    }
+    rest.to_string()
+}
+
 /// Convert a value written loosely (bare words, numbers as strings, lengths)
 /// to the type of the current default.
 fn coerce(v: Value, current: &Value) -> Value {
+    // A whole number for an integer setting: `#set bar-numbers(interval: 10)`
+    // reads `10` as a float.
+    let whole = |f: f64| (f.fract() == 0.0 && f >= 0.0).then(|| Value::from(f as u64));
     match (current, &v) {
+        (Value::Number(c), Value::Number(n)) if c.is_u64() => n.as_f64().and_then(whole).unwrap_or(v),
+        (Value::Number(c), Value::String(s)) if c.is_u64() => s.trim().parse::<f64>().ok().and_then(whole).unwrap_or(v),
         (Value::Number(_), Value::String(s)) => s.trim().parse::<f64>().map(Value::from).unwrap_or(v),
         (Value::Bool(_), Value::String(s)) => match s.as_str() {
             "true" | "on" | "yes" => Value::Bool(true),
@@ -861,6 +1062,37 @@ pub fn auto_staff_space(staves: usize) -> f64 {
         5..=8 => 1.5,
         9..=14 => 1.25,
         _ => 1.1,
+    }
+}
+
+#[cfg(test)]
+mod category_tests {
+    use super::*;
+
+    #[test]
+    fn every_group_and_override_names_a_real_setting() {
+        let keys = Style::keys();
+        for (g, _) in CATEGORY_OF_GROUP {
+            assert!(keys.iter().any(|k| k.starts_with(&format!("{g}."))), "no group `{g}`");
+        }
+        for g in Style::docs() {
+            assert!(CATEGORY_OF_GROUP.iter().any(|(x, _)| *x == g.key), "group `{}` has no category", g.key);
+        }
+        for (k, _) in CATEGORY_OF_KEY {
+            assert!(keys.contains(&k.to_string()), "no setting `{k}`");
+        }
+        assert_eq!(category("beams.thickness"), Category::Engraving);
+        assert_eq!(category("beams.auto"), Category::Notation);
+        assert_eq!(category("page.size"), Category::Layout);
+    }
+
+    #[test]
+    fn host_overrides_under_their_kind() {
+        let (st, p) = Style::resolve(&[&serde_json::json!({"engraving": {"beams": {"thickness": 0.9}}, "layout.page.size": "a5", "notation.slurs.clearance": 2})]);
+        assert_eq!(st.beams.thickness, 0.9);
+        assert_eq!(st.page.size, "a5");
+        assert_eq!(st.slurs.clearance, 2.0);
+        assert_eq!(p, vec!["`slurs.clearance` is an engraving setting, not a notation one; using it anyway (write `engraving.slurs.clearance`)".to_string()]);
     }
 }
 

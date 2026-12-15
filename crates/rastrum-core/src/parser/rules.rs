@@ -3,6 +3,17 @@
 use super::*;
 use crate::rules::{self as r, Element};
 
+fn article(w: &str) -> &'static str {
+    if w.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" }
+}
+
+impl Arg {
+    /// True if this argument wrote the style entry `e`.
+    fn span_end_matches(&self, e: &StyleEntry, base: usize) -> bool {
+        e.span.start == self.start + base && e.span.end == self.end + base
+    }
+}
+
 /// What one rule gives: a rule for Typst, style settings, header fields.
 #[derive(Default)]
 pub(super) struct RuleParts {
@@ -106,7 +117,10 @@ impl<'l> Parser<'l> {
         for a in args.iter().filter(|a| a.name.is_none()) {
             self.arg_error(a, format!("`#set {target}` takes named settings only")).code(E0116).help(format!("write `#set {target}(setting: value)`"));
         }
-        let named: Vec<Arg> = args.into_iter().filter(|a| a.name.is_some()).collect();
+        let mut named: Vec<Arg> = args.into_iter().filter(|a| a.name.is_some()).collect();
+        if target == "layout" && !in_music {
+            named.retain(|a| a.name.as_deref() != Some("template") || self.layout_template(a));
+        }
         match target.as_str() {
             "info" => {
                 if in_music {
@@ -151,94 +165,220 @@ impl<'l> Parser<'l> {
             "instrument" => {
                 self.error_at(span, "`#set instrument(…)` goes in a player's music").code(E0114).help("write it in the part where the player changes instrument: `#part(flute)[ … #set instrument(piccolo) … ]`");
             }
-            t => {
-                let Some(el) = self.element_named(t, name_span) else { return parts };
-                // An alias (`rehearsal`) names the element by its command's other name.
-                let t = el.map_or(t, |e| e.name);
-                let mut typst = vec![];
-                // `text()` arguments on another element: as in Typst, they
-                // need a show-set rule (`#show title: set text(…)`).
-                let mut text_args: Vec<String> = vec![];
-                let mut kept: Vec<String> = vec![];
-                for a in &named {
-                    if !(el.is_some_and(|e| e.is_text()) && t != "text" && r::TEXT_ARGS.contains(&a.name.as_deref().unwrap_or_default()) && el.and_then(|e| e.style_key(a.name.as_deref().unwrap_or_default())).is_none()) {
-                        kept.push(format!("{}: {}", a.name.as_deref().unwrap_or_default(), if a.quoted { format!("\"{}\"", a.text) } else { a.text.trim().to_string() }));
-                    }
+            "notation" | "engraving" => self.set_category(&target, span, &named, in_music, &mut parts),
+            "layout" => {
+                // Its own settings (`template`, `bars-per-system`), then groups.
+                let (own, groups): (Vec<Arg>, Vec<Arg>) = named.into_iter().partition(|a| crate::style::Style::keys().contains(&format!("layout.{}", a.name.as_deref().unwrap_or_default())));
+                if !own.is_empty() {
+                    self.set_group("layout", name_span, span, &own, in_music, &mut parts);
                 }
-                for a in &named {
-                    let k = a.name.clone().unwrap_or_default();
-                    if let Some(key) = el.as_ref().and_then(|e| e.style_key(&k)).or_else(|| el.is_none().then(|| format!("{t}.{k}")).filter(|key| crate::style::Style::keys().contains(key))) {
-                        if in_music {
-                            let shown = format!("#set {t}({k}: {})", a.text);
-                            self.arg_error(a, format!("`{k}` is an engraving setting, which applies to the whole score")).code(E0116).help(format!("write `{shown}` at the top of the file, or in `#score[ … ]`/`#parts[ … ]`"));
+                self.set_category("layout", span, &groups, in_music, &mut parts);
+            }
+            t => self.set_group(t, name_span, span, &named, in_music, &mut parts),
+        }
+        parts
+    }
+
+    /// `#set group(setting: value, …)`: a text element, an element with
+    /// settings, or a style group.
+    fn set_group(&mut self, t: &str, name_span: Span, span: Span, named: &[Arg], in_music: bool, parts: &mut RuleParts) {
+        let Some(el) = self.element_named(t, name_span) else { return };
+        // An alias (`rehearsal`) names the element by its command's other name.
+        let t = el.map_or(t, |e| e.name);
+        let mut typst = vec![];
+        // `text()` arguments on another element: as in Typst, they
+        // need a show-set rule (`#show title: set text(…)`).
+        let mut text_args: Vec<String> = vec![];
+        let mut kept: Vec<String> = vec![];
+        for a in named {
+            if !(el.is_some_and(|e| e.is_text()) && t != "text" && r::TEXT_ARGS.contains(&a.name.as_deref().unwrap_or_default()) && el.and_then(|e| e.style_key(a.name.as_deref().unwrap_or_default())).is_none()) {
+                kept.push(format!("{}: {}", a.name.as_deref().unwrap_or_default(), if a.quoted { format!("\"{}\"", a.text) } else { a.text.trim().to_string() }));
+            }
+        }
+        for a in named {
+            let k = a.name.clone().unwrap_or_default();
+            if let Some(key) = el.as_ref().and_then(|e| e.style_key(&k)).or_else(|| el.is_none().then(|| format!("{t}.{k}")).filter(|key| crate::style::Style::keys().contains(key))) {
+                if in_music {
+                    let shown = format!("#set {t}({k}: {})", a.text);
+                    self.arg_error(a, format!("`{k}` is {} {} setting, which applies to the whole score", article(crate::style::category(&key).name()), crate::style::category(&key).name())).code(E0116).help(format!("write `{shown}` at the top of the file, or in `#score[ … ]`/`#parts[ … ]`"));
+                    continue;
+                }
+                let value = if r::MARKUP_SETTINGS.contains(&key.as_str()) {
+                    // Typst markup: `[Muta in]`, or a string shown as it is.
+                    let v = a.text.trim();
+                    match v.strip_prefix('[').and_then(|v| v.strip_suffix(']')) {
+                        Some(inner) if !a.quoted => serde_json::Value::String(inner.trim().to_string()),
+                        _ if a.quoted => serde_json::Value::String(escape_markup(&a.text)),
+                        _ => {
+                            self.arg_error(a, format!("expected text for `{k}`")).code(E0116).help(format!("write `{k}: [Typst markup]` or `{k}: \"plain text\"`"));
                             continue;
                         }
-                        let value = if r::MARKUP_SETTINGS.contains(&key.as_str()) {
-                            // Typst markup: `[Muta in]`, or a string shown as it is.
-                            let v = a.text.trim();
-                            match v.strip_prefix('[').and_then(|v| v.strip_suffix(']')) {
-                                Some(inner) if !a.quoted => serde_json::Value::String(inner.trim().to_string()),
-                                _ if a.quoted => serde_json::Value::String(escape_markup(&a.text)),
-                                _ => {
-                                    self.arg_error(a, format!("expected text for `{k}`")).code(E0116).help(format!("write `{k}: [Typst markup]` or `{k}: \"plain text\"`"));
-                                    continue;
-                                }
-                            }
-                        } else {
-                            self.arg_json(a)
-                        };
-                        parts.style.push(StyleEntry { key, value, span: Span { start: a.start + self.base, end: a.end + self.base } });
-                    } else if el.is_some_and(|e| e.is_text()) && r::TEXT_ARGS.contains(&k.as_str()) {
-                        let v = format!("{k}: {}", r::typst_value(&k, a.text.trim(), a.quoted));
-                        if t == "text" {
-                            typst.push(v);
-                        } else {
-                            text_args.push(v);
-                        }
-                    } else {
-                        let mut known: Vec<String> = vec![];
-                        if let Some(e) = el {
-                            known.extend(e.settings.iter().map(|(a, _)| a.to_string()));
-                            if e.is_text() {
-                                known.extend(r::TEXT_ARGS.iter().map(|s| s.to_string()));
-                            }
-                        }
-                        let group = el.map_or(Some(t), |e| e.group);
-                        if let Some(g) = group {
-                            known.extend(crate::style::Style::keys().iter().filter_map(|key| key.strip_prefix(&format!("{g}.")).map(str::to_string)));
-                        }
-                        let near = closest(&k, &known).map(str::to_string);
-                        let retired = r::RETIRED_SETTINGS.iter().find(|(old, _)| *old == format!("{t}.{k}")).map(|(_, new)| *new);
-                        let mut e = self.arg_error(a, format!("`{t}` has no setting `{k}`")).code(E0116);
-                        if let Some(new) = retired {
-                            e = e.help(format!("this is a rule now: write `{new}`"));
-                        } else if let Some(n) = near {
-                            e = e.help(format!("did you mean `{n}`?"));
-                        }
-                        if el.is_some_and(|e| e.is_text()) {
-                            let _ = e.note(format!("style the text of `{t}` with a show-set rule: `#show {t}: set text(…)`"));
-                        } else {
-                            let _ = e.note(format!("run `rastrum style {t}` for its settings"));
-                        }
+                    }
+                } else {
+                    self.arg_json(a)
+                };
+                parts.style.push(StyleEntry { key, value, span: Span { start: a.start + self.base, end: a.end + self.base } });
+            } else if el.is_some_and(|e| e.is_text()) && r::TEXT_ARGS.contains(&k.as_str()) {
+                let v = format!("{k}: {}", r::typst_value(&k, a.text.trim(), a.quoted));
+                if t == "text" {
+                    typst.push(v);
+                } else {
+                    text_args.push(v);
+                }
+            } else {
+                let mut known: Vec<String> = vec![];
+                if let Some(e) = el {
+                    known.extend(e.settings.iter().map(|(a, _)| a.to_string()));
+                    if e.is_text() {
+                        known.extend(r::TEXT_ARGS.iter().map(|s| s.to_string()));
                     }
                 }
-                if !text_args.is_empty() {
-                    let mut fix = vec![];
-                    if !kept.is_empty() {
-                        fix.push(format!("#set {t}({})", kept.join(", ")));
-                    }
-                    fix.push(format!("#show {t}: set text({})", text_args.join(", ")));
-                    self.error_at(span, format!("`{t}` has no text settings: text is styled with a show-set rule"))
-                        .code(E0116)
-                        .suggest(span, fix.join(" "), "write it as in Typst, with `set text(…)` in a show rule")
-                        .note("only `#set text(…)` takes `text()` arguments directly; other elements take them as `#show element: set text(…)`");
+                let group = el.map_or(Some(t), |e| e.group);
+                if let Some(g) = group {
+                    known.extend(crate::style::Style::keys().iter().filter_map(|key| key.strip_prefix(&format!("{g}.")).map(str::to_string)));
                 }
-                if !typst.is_empty() {
-                    parts.rule = Some(Rule { kind: RuleKind::Set, element: t.to_string(), selector: String::new(), body: typst.join(", "), span });
+                let near = closest(&k, &known).map(str::to_string);
+                let retired = r::RETIRED_SETTINGS.iter().find(|(old, _)| *old == format!("{t}.{k}")).map(|(_, new)| *new);
+                let mut e = self.arg_error(a, format!("`{t}` has no setting `{k}`")).code(E0116);
+                if let Some(new) = retired {
+                    e = e.help(format!("this is a rule now: write `{new}`"));
+                } else if let Some(n) = near {
+                    e = e.help(format!("did you mean `{n}`?"));
+                }
+                if el.is_some_and(|e| e.is_text()) {
+                    let _ = e.note(format!("style the text of `{t}` with a show-set rule: `#show {t}: set text(…)`"));
+                } else {
+                    let _ = e.note(format!("run `rastrum style {t}` for its settings"));
                 }
             }
         }
-        parts
+        if !text_args.is_empty() {
+            let mut fix = vec![];
+            if !kept.is_empty() {
+                fix.push(format!("#set {t}({})", kept.join(", ")));
+            }
+            fix.push(format!("#show {t}: set text({})", text_args.join(", ")));
+            self.error_at(span, format!("`{t}` has no text settings: text is styled with a show-set rule"))
+                .code(E0116)
+                .suggest(span, fix.join(" "), "write it as in Typst, with `set text(…)` in a show rule")
+                .note("only `#set text(…)` takes `text()` arguments directly; other elements take them as `#show element: set text(…)`");
+        }
+        if !typst.is_empty() {
+            parts.rule = Some(Rule { kind: RuleKind::Set, element: t.to_string(), selector: String::new(), body: typst.join(", "), span });
+        }
+    }
+
+    /// `#set notation(beams: (auto: false))`, `#set engraving(…)`, and the
+    /// groups in `#set layout(…)`: each argument names a style group or an
+    /// element, with its settings in a dictionary. They are the same settings
+    /// as `#set beams(…)` sets; each one belongs to one of the three.
+    fn set_category(&mut self, cat: &str, span: Span, named: &[Arg], in_music: bool, parts: &mut RuleParts) {
+        use crate::style::{category, Category};
+        let want = Category::from_name(cat).unwrap_or(Category::Engraving);
+        for a in named {
+            let g = a.name.clone().unwrap_or_default();
+            let v = a.text.trim();
+            if a.quoted || !(v.starts_with('(') && v.ends_with(')')) {
+                let ex = if want == Category::Layout { "page: (paper: \"a5\")" } else if want == Category::Notation { "beams: (auto: false)" } else { "beams: (thickness: 0.6)" };
+                let mut e = self.arg_error(a, format!("`{g}` takes its settings as a dictionary")).code(E0116).help(format!("write `#set {cat}({g}: (setting: value))`, e.g. `#set {cat}({ex})`"));
+                if want == Category::Layout {
+                    e = e.note("the layout's own settings are template, bars-per-system, blank-pages and blank-systems");
+                }
+                let _ = e;
+                continue;
+            }
+            // Read the dictionary's entries where they are written, so errors point at them.
+            let saved = self.pos;
+            self.pos = a.start + 1;
+            let mut inner = vec![];
+            self.arg_list(&mut inner);
+            self.pos = saved;
+            for x in inner.iter().filter(|x| x.name.is_none()) {
+                self.arg_error(x, format!("`{g}` takes named settings only")).code(E0116).help(format!("write `#set {cat}({g}: (setting: value))`"));
+            }
+            let inner: Vec<Arg> = inner.into_iter().filter(|x| x.name.is_some()).collect();
+            let mut got = RuleParts::default();
+            match g.as_str() {
+                "page" => {
+                    if in_music {
+                        self.error_at(span, "the page cannot be set in music").code(E0116).help("write it at the top of the file, or in `#score[ … ]`/`#parts[ … ]`");
+                        continue;
+                    }
+                    for x in &inner {
+                        self.page_arg(x, &mut got.style);
+                    }
+                }
+                "info" | "instrument" | "layout" | "notation" | "engraving" => {
+                    self.arg_error(a, format!("`{g}` is not a group of {cat} settings")).code(E0116).help(format!("write `#set {g}(…)` on its own"));
+                    continue;
+                }
+                _ => {
+                    let gs = Span { start: a.start + self.base, end: a.end + self.base };
+                    self.set_group(&g, gs, span, &inner, in_music, &mut got);
+                }
+            }
+            let mut reported: Vec<Span> = vec![];
+            for e in got.style {
+                let c = category(&e.key);
+                if c == want {
+                    parts.style.push(e);
+                    continue;
+                }
+                // One error for each argument, as written (`paper: "a5"`, not `page.size`).
+                if reported.contains(&e.span) {
+                    continue;
+                }
+                reported.push(e.span);
+                let (grp, field) = e.key.split_once('.').unwrap_or((e.key.as_str(), ""));
+                let written = inner.iter().find(|x| x.span_end_matches(&e, self.base));
+                let k = written.and_then(|x| x.name.clone()).unwrap_or_else(|| field.to_string());
+                let shown = written.map(|x| if x.quoted { format!("\"{}\"", x.text) } else { x.text.trim().to_string() }).unwrap_or_else(|| "…".into());
+                let own = if grp == "page" || crate::rules::element(&g).is_some() { g.clone() } else { grp.to_string() };
+                self.error_at(e.span, format!("`{}` is {} {} setting, not {} {} one", e.key, article(c.name()), c.name(), article(cat), cat))
+                    .code(E0116)
+                    .help(format!("write `#set {}({own}: ({k}: {shown}))`, or `#set {own}({k}: {shown})`", c.name()))
+                    .note("every setting is a layout, notation or engraving setting: `rastrum style layout`, `rastrum style notation` and `rastrum style engraving` list them");
+            }
+            if let Some(rule) = got.rule {
+                if want != Category::Engraving {
+                    self.error_at(rule.span, format!("text settings are engraving settings, not {cat} ones")).code(E0116).help(format!("write `#set engraving({g}: ({}))`, or `#set {g}({})`", rule.body, rule.body));
+                } else if parts.rule.is_none() {
+                    parts.rule = Some(rule);
+                } else {
+                    // One rule per statement: a second element's text settings go in their own statement.
+                    self.error_at(rule.span, "only one element's text can be styled in one `#set engraving(…)`").code(E0116).help(format!("write `#set {g}({})` on its own", rule.body));
+                }
+            }
+        }
+    }
+
+    /// Check `template:` of `#set layout(…)`: a known template, at the top
+    /// of the work. False (reported) if it is not.
+    fn layout_template(&mut self, a: &Arg) -> bool {
+        let v = a.text.trim().trim_matches('"').to_string();
+        if self.in_output || self.in_movement {
+            let (inside, why) = if self.in_output {
+                ("an output block", "the template decides which output blocks apply")
+            } else {
+                ("a movement", "every movement of a work is engraved with the same template")
+            };
+            self.arg_error(a, format!("the template cannot be set in {inside}"))
+                .code(E0116)
+                .help(format!("write `#set layout(template: \"{v}\")` at the top of the main file"))
+                .note(why);
+            return false;
+        }
+        if crate::style::TEMPLATES.contains(&v.as_str()) {
+            return true;
+        }
+        let names: Vec<String> = crate::style::TEMPLATES.iter().map(|s| s.to_string()).collect();
+        let near = closest(&v, &names).map(str::to_string);
+        let mut e = self.arg_error(a, format!("there is no template `{v}`")).code(E0116).label("unknown template");
+        if let Some(n) = near {
+            e = e.help(format!("did you mean `\"{n}\"`?"));
+        }
+        e.note(format!("the templates are {}", crate::style::TEMPLATES.iter().map(|t| format!("`\"{t}\"`")).collect::<Vec<_>>().join(", ")));
+        false
     }
 
     /// The element or style group a rule names: `Some(Some(element))`,
@@ -256,7 +396,7 @@ impl<'l> Parser<'l> {
         if let Some(n) = near {
             e = e.suggest(span, n.clone(), format!("did you mean `{n}`?"));
         }
-        e.note("set rules name a text element (`tempo`, `markup`, `title`, …), a style group (`beams`, `slurs`, …), `page` or `info`");
+        e.note("set rules name a text element (`tempo`, `markup`, `title`, …), a style group (`beams`, `slurs`, …), `layout`, `notation`, `engraving`, `page` or `info`");
         None
     }
 
@@ -637,6 +777,21 @@ mod tests {
                 assert!(d.iter().all(|d| !d.is_error()), "{src}: {d:?}");
                 assert!(doc.style.iter().any(|e| e.key == st.key), "{src} does not set {}", st.key);
             }
+        }
+    }
+
+    #[test]
+    fn layout_notation_and_engraving() {
+        let src = "#set engraving(beams: (thickness: 0.6), mark: (enclosure: circle), text: (font: \"Noto Sans\"))\n#set notation(beams: (auto: false))\n#set layout(page: (paper: \"a5\", margin: 10mm), names: (show: none), bars-per-system: 2)\n#part(flute)[ c1 ]";
+        let (doc, d, _) = crate::parser::parse(src);
+        assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
+        let keys: Vec<(&str, String)> = doc.style.iter().map(|e| (e.key.as_str(), e.value.to_string())).collect();
+        for k in ["beams.thickness", "marks.rehearsal-enclosure", "text.font", "beams.auto", "page.size", "page.margin-left", "names.show", "layout.bars-per-system"] {
+            assert!(keys.iter().any(|(x, _)| *x == k), "no {k} in {keys:?}");
+        }
+        let e = errors("#set notation(beams: (thickness: 0.6))\n#set layout(page: \"a5\", text: (fill: red))\n#set engraving(info: (title: [x]))\n#part(flute)[ #set notation(beams: (auto: false)) c1 ]");
+        for w in ["`beams.thickness` is an engraving setting, not a notation one", "`page` takes its settings as a dictionary", "text settings are engraving settings, not layout ones", "`info` is not a group of engraving settings", "`auto` is a notation setting, which applies to the whole score"] {
+            assert!(e.iter().any(|m| m.contains(w)), "no error containing {w:?} in {e:?}");
         }
     }
 

@@ -46,6 +46,7 @@ Options follow the language name, separated by commas:
 | `snippet` | show the example as a snippet, even if it sets the paper |
 | `width=120mm` | a snippet's maximum line width (default 150mm; systems are as wide as their content) |
 | `part=horn` | engrave the part score of the part labelled `horn`, with its cues |
+| `template=parts` | engrave with this [template](../layout/templates.md) (`score`, `parts`, `lead-sheet` or `blank`), over the example's own `#set layout(template: …)` |
 | `fail` | the example must produce errors; they are shown instead of music, drawn as the command line draws them |
 | `file=path` | the block defines a file that later blocks on the page can `#include`. It is shown, not engraved |
 
@@ -56,7 +57,8 @@ the build with a message naming the chapter. Broken examples can't be published.
 
 | Placeholder | Expands to |
 |---|---|
-| `\{{#rastrum style-reference}}` | every style setting, grouped |
+| `\{{#rastrum style-reference}}` | every style setting, by kind and group |
+| `\{{#rastrum style-reference engraving}}` | the settings of one kind: `layout`, `notation` or `engraving` |
 | `\{{#rastrum style-reference beams}}` | one group |
 | `\{{#rastrum commands}}` | every command |
 | `\{{#rastrum commands Dynamics}}` | one category |
