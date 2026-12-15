@@ -258,7 +258,7 @@ Number them:
 #part(violin2)[ e1 ]
 ```
 "##;
-E0108, "unknown part", r##"A reference `@label` (in `#cue`, `#parts(…)` or a `--part` option) names no
+E0108, "unknown part", r##"A reference `@label` (in `#cue`, `#parts(…)`, `#show @label: none` or a `--part` option) names no
 part. The error suggests a label with a similar spelling.
 
 ```rastrum,fail
@@ -389,6 +389,21 @@ Move the symbols into a chords line:
 
 ```rastrum
 #part(violin)[ #chords[ "C" s2 "G7" s2 | "C" s1 ] c2 d2 | e1 ]
+```
+"##;
+E0118, "every part is hidden", r##"`#show @label: none` hides a part from an output while keeping its music
+for cues. A score whose every part is hidden has nothing to engrave: keep the
+rule for the parts that are only there to be cued.
+
+```rastrum,fail
+#part(oboe)[ c''1 | d''1 ]
+#show @oboe: none
+```
+
+```rastrum
+#part(oboe)[ c''1 | d''1 ]
+#part(horn)[ #cue(@oboe)[ R1 ] e1 ]
+#show @oboe: none
 ```
 "##;
 E0201, "tablature", r##"Tab notes (`3s5`: fret 3 on string 5) and the commands `#tuning`, `#capo`
