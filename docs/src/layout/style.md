@@ -15,7 +15,7 @@ its settings:
 ```rastrum
 #set beams(thickness: 0.6)
 #set bar-numbers(show: all, enclosure: box)
-#set text(font: "Libertinus Serif")
+#set text(font: "Noto Sans")
 #part(flute)[ c8 d e f g a b c | c1 ]
 ```
 

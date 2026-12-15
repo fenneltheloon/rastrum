@@ -7,8 +7,12 @@
 //! A return value of 0 means success, 1 means the result is an error message.
 //!
 //! Exports:
-//! - `render(src, opts, files)`: engrave; `files` is a JSON object mapping
-//!   include paths (relative to the main file) to their text.
+//! - `render(src, opts, files, font, metadata)`: engrave; `files` is a JSON
+//!   object mapping include paths (relative to the main file) to their text;
+//!   `font` a SMuFL music font file and `metadata` its metadata JSON (both
+//!   may be empty: Bravura, or no metadata).
+//! - `music_font(src, opts, files)`: the music font the score asks for, as
+//!   JSON `{font, metadata}` (empty strings for Bravura).
 //! - `missing(src, files)`: JSON list of included paths not in `files` yet.
 //! - `check(src, files)`: diagnostics as JSON.
 //! - `part_scores(src, files)`: JSON list of the labels of parts that get a part score.
@@ -92,19 +96,35 @@ fn main_name(opts: &serde_json::Value) -> String {
 /// it once.
 const MAX_AGE: usize = 32;
 
-/// Engrave `src` with JSON `opts` and the included `files`; returns the engraving as JSON.
-pub fn render_impl(src: &[u8], opts: &[u8], files: &[u8]) -> Result<Vec<u8>, String> {
+/// Engrave `src` with JSON `opts`, the included `files` and a music font
+/// (`font`, `metadata`; empty for Bravura); returns the engraving as JSON.
+pub fn render_impl(src: &[u8], opts: &[u8], files: &[u8], font: &[u8], metadata: &[u8]) -> Result<Vec<u8>, String> {
     rastrum_core::incremental::evict(MAX_AGE);
     let src = utf8(src)?;
     let raw: serde_json::Value = if opts.is_empty() { serde_json::Value::Null } else { serde_json::from_slice(opts).map_err(|e| format!("rastrum: invalid options: {e}"))? };
     let name = main_name(&raw);
-    let opts: rastrum_core::Options = if opts.is_empty() { Default::default() } else { serde_json::from_value(raw).map_err(|e| format!("rastrum: invalid options: {e}"))? };
+    let mut opts: rastrum_core::Options = if opts.is_empty() { Default::default() } else { serde_json::from_value(raw).map_err(|e| format!("rastrum: invalid options: {e}"))? };
     let files = files_of(files)?;
     let loader = |p: &str| files.get(p).cloned().ok_or_else(|| format!("file `{p}` was not provided (pass `loader: path => read(path)` to rastrum)"));
+    if !font.is_empty() {
+        // The axis values of a variable font come from the score's style.
+        let req = rastrum_core::music_font_request(src, &loader, &opts);
+        let variations = rastrum_core::glyphs::parse_variations(&req.variations).map_err(|e| format!("rastrum: music.variations: {e}"))?;
+        let f = rastrum_core::glyphs::load_instance(font, (!metadata.is_empty()).then_some(metadata), &variations).map_err(|e| format!("rastrum: music font: {e}"))?;
+        opts.music_font = Some(f.key.to_string());
+    }
     match rastrum_core::engrave_project(src, &loader, &opts) {
         Ok(out) => serde_json::to_vec(&out).map_err(|e| e.to_string()),
         Err(diags) => Err(format_errors(&diags, &name, src, &files)),
     }
+}
+
+/// The music font the score asks for: `{"font": …, "metadata": …}`.
+pub fn music_font_impl(src: &[u8], opts: &[u8], files: &[u8]) -> Result<Vec<u8>, String> {
+    let opts: rastrum_core::Options = if opts.is_empty() { Default::default() } else { serde_json::from_slice(opts).map_err(|e| format!("rastrum: invalid options: {e}"))? };
+    let files = files_of(files)?;
+    let loader = |p: &str| files.get(p).cloned().ok_or_else(|| format!("file `{p}` was not provided"));
+    serde_json::to_vec(&rastrum_core::music_font_request(utf8(src)?, &loader, &opts)).map_err(|e| e.to_string())
 }
 
 pub fn missing_impl(src: &[u8], files: &[u8]) -> Result<Vec<u8>, String> {
@@ -180,9 +200,16 @@ pub fn commands_impl() -> Result<Vec<u8>, String> {
 
 #[cfg(target_arch = "wasm32")]
 #[no_mangle]
-pub extern "C" fn render(src_len: usize, opts_len: usize, files_len: usize) -> i32 {
+pub extern "C" fn render(src_len: usize, opts_len: usize, files_len: usize, font_len: usize, metadata_len: usize) -> i32 {
+    let a = args(&[src_len, opts_len, files_len, font_len, metadata_len]);
+    reply(render_impl(&a[0], &a[1], &a[2], &a[3], &a[4]))
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn music_font(src_len: usize, opts_len: usize, files_len: usize) -> i32 {
     let a = args(&[src_len, opts_len, files_len]);
-    reply(render_impl(&a[0], &a[1], &a[2]))
+    reply(music_font_impl(&a[0], &a[1], &a[2]))
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -256,10 +283,25 @@ mod tests {
 
     #[test]
     fn errors_are_drawn_with_the_source() {
-        let e = render_impl(b"#part(violin)[ c4 #stacato d ]", br#"{"name": "song.ras"}"#, b"").unwrap_err();
+        let e = render_impl(b"#part(violin)[ c4 #stacato d ]", br#"{"name": "song.ras"}"#, b"", b"", b"").unwrap_err();
         assert!(e.contains("error[E0006]: unknown command or variable `#stacato`"), "{e}");
         assert!(e.contains(" --> song.ras:1:19"), "{e}");
         assert!(e.contains("1 | #part(violin)[ c4 #staccato d ]"), "{e}");
         assert!(explain_impl(b"E0006").unwrap().starts_with(br#"{"code":"E0006""#));
+    }
+
+    #[test]
+    fn music_font_from_bytes() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/bravura");
+        let font = std::fs::read(dir.join("Bravura.otf")).unwrap();
+        let meta = std::fs::read(dir.join("bravura_metadata.json")).unwrap();
+        let src = b"#set music(font: \"Bravura.otf\")\n#part(violin)[ c4 d e f ]";
+        assert_eq!(music_font_impl(src, b"", b"").unwrap(), br#"{"font":"Bravura.otf","metadata":"","variations":[]}"#);
+        let out: serde_json::Value = serde_json::from_slice(&render_impl(src, b"", b"", &font, &meta).unwrap()).unwrap();
+        assert!(out["diagnostics"].as_array().unwrap().is_empty(), "{}", out["diagnostics"]);
+        // Asked for but not given: a warning, drawn in Bravura.
+        let out: serde_json::Value = serde_json::from_slice(&render_impl(src, b"", b"", b"", b"").unwrap()).unwrap();
+        assert!(out["diagnostics"].to_string().contains("W0016"));
+        assert!(render_impl(src, b"", b"", b"junk", b"").unwrap_err().contains("music font"));
     }
 }

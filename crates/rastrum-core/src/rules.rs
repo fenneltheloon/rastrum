@@ -119,7 +119,7 @@ pub const TEXT_ARGS: &[&str] = &[
     "font", "fallback", "style", "weight", "stretch", "size", "fill", "stroke", "tracking", "spacing", "cjk-latin-spacing",
     "baseline", "overhang", "top-edge", "bottom-edge", "lang", "region", "script", "dir", "hyphenate", "costs", "kerning",
     "alternates", "stylistic-set", "ligatures", "discretionary-ligatures", "historical-ligatures", "number-type",
-    "number-width", "slashed-zero", "fractions", "features",
+    "number-width", "slashed-zero", "fractions", "features", "variations",
 ];
 
 /// Typst's own elements that a show rule may select inside text.

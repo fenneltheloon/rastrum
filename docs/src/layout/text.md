@@ -1,16 +1,21 @@
 # Text and fonts
 
-Music symbols come from Bravura. All text (titles, names, lyrics, tempo marks,
-expressions, chord symbols) uses **Noto Serif** by default. Change it with
+Music symbols come from a SMuFL music font, **Bravura** by default. All text
+(names, lyrics, tempo marks, expressions, chord symbols) uses **Noto Serif**
+by default, and the title, subtitle and movement headings use its display cut,
+**Noto Serif Display**, drawn for large sizes. Change the text font with
 `text.font`:
 
 ```rastrum
-#set text(font: "Libertinus Serif")
+#set text(font: "Noto Sans")
 #tempo[Andante]
 #part(violin)[ c4^"dolce" d e f | g1 ]
 ```
 
-`text.lyric-font` and `text.chord-font` set separate fonts for lyrics and chord
+`text.display-font` sets the font of the title, subtitle and movement
+headings. When it is empty (the default) it follows `text.font`: Noto Serif
+gets Noto Serif Display, Noto Sans gets Noto Sans Display, and any other font
+is used as it is. `text.lyric-font` and `text.chord-font` set separate fonts for lyrics and chord
 symbols. Tablature fret numbers use `text.tab-font`, **Noto Sans** by default,
 and their size is `tab.fret-size` (see [tablature](../guide/tablature.md)). Sizes are set per kind of text: `text.lyric-size`, `text.chord-size`,
 `text.expression-size`, `text.tempo-size`, `text.name-size`,
@@ -41,6 +46,151 @@ evaluates it, applies the rules and then the text's own options, so
 `#markup(fill: red)[…]` wins over `#show markup: set text(fill: blue)`. See
 [Staff and system text](../guide/text.md).
 
-The command-line tool embeds Noto Serif and Noto Sans, so scores look the same
-on every machine. When you use the Typst package with the standard `typst`
-binary, install Noto Serif (and Noto Sans, for tablature) or set other fonts.
+## Bundled fonts
+
+The command-line tool embeds these fonts, so scores look the same on every
+machine:
+
+| Font | Used for |
+|---|---|
+| Bravura | music symbols (`music.font`) |
+| Noto Serif | all text (`text.font`) |
+| Noto Serif Display | title, subtitle, movement headings |
+| Noto Sans | tablature fret numbers (`text.tab-font`) |
+| Noto Sans Display | display cut of Noto Sans |
+
+The Noto fonts are variable fonts, upright and italic: every weight from 100
+to 900 and every width from 62.5% to 100% is there (see
+[variable fonts](#variable-fonts)).
+
+The Noto fonts cover the Latin, Greek and Cyrillic scripts. For other scripts
+(Chinese, Japanese, Korean, Arabic, Hebrew, Devanagari, …), install the Noto
+font for that script, or any other font, on your system or in a font path:
+Typst falls back to it for the characters the bundled fonts lack.
+
+When you use the Typst package with the standard `typst` binary, the fonts
+come from Typst: install the Noto fonts (or set others), and pass
+`--font-path` to `typst` for fonts in a folder.
+
+## Your own fonts
+
+Fonts installed on your system are available by family name. To use font
+files that are not installed, point rastrum at them with a **font path**: a
+folder (searched with its subfolders) or a single font file.
+
+```sh
+rastrum compile score.ras --font-path fonts/ --font-path ~/Downloads/EBGaramond.ttf
+```
+
+Font paths also come from `RASTRUM_FONT_PATHS` (separated like `PATH`) and
+from the project file, relative to it:
+
+```toml
+# rastrum.toml
+[project]
+main = "score.ras"
+
+[fonts]
+paths = ["fonts/"]
+ignore-system = false   # true: only the bundled fonts and these paths
+```
+
+`--ignore-system-fonts` leaves out the system's fonts, for output that does not
+depend on the machine. Fonts in the font paths come before the bundled ones,
+so a newer Noto Serif in a font path replaces the bundled one. Then name the
+family in a set rule:
+
+```rastrum
+#set text(font: "Noto Sans", display-font: "Noto Sans Display")
+#set info(title: "Étude")
+#part(flute)[ c'4 d e f | g1 ]
+```
+
+## Variable fonts
+
+A variable font holds a whole range of designs along its **axes**: weight
+(`wght`), width (`wdth`), optical size (`opsz`), slant and any axis of the
+font's own. Typst sets the standard axes from the usual `text()` arguments:
+`weight` sets `wght`, `stretch` sets `wdth`, and `size` sets `opsz`. Any
+weight works, not only regular and bold:
+
+```rastrum
+#set info(title: "Nocturne")
+#show title: set text(weight: 300)
+#show tempo: set text(weight: 600, stretch: 87.5%)
+#tempo[Lento]
+#part(violin)[ c4^"dolce" d e f | g1 ]
+```
+
+`variations` sets axes directly, including a font's own axes:
+
+```rastrum
+#set text(variations: (wght: 350, wdth: 90))
+#show mark: set text(variations: (wght: 800))
+#part(violin)[ c4^"leggiero" d e f | #mark g1 ]
+```
+
+Variable fonts in the font paths and on the system work the same way.
+
+## The music font
+
+Any [SMuFL](https://www.smufl.org) font can draw the music: Bravura (built in),
+Leland, Petaluma, Finale Maestro, Sebastian and others. Name it with
+`#set music(font: …)` or `--music-font`:
+
+```rastrum,no-render
+#set music(font: "Leland")
+```
+
+The value is a family name or the path of a font file:
+
+- A **family name** (`"Leland"`) is looked up in the font paths, then in the
+  system's fonts.
+- A **path** (`"fonts/Leland.otf"`: it ends in `.otf`, `.ttf`, `.otc` or
+  `.ttc`, or has a `/`) is relative to the main score file.
+
+SMuFL fonts come with a **metadata file** (`leland_metadata.json`) that gives
+each glyph's box and the anchors where stems and flags attach. Rastrum looks
+for it beside the font file (`<font file name>_metadata.json`,
+`<family>_metadata.json` or `metadata.json`), then in the standard SMuFL
+folders: `~/.local/share/SMuFL/Fonts/<Family>/` and
+`/usr/share/SMuFL/Fonts/<Family>/` on Linux,
+`~/Library/Application Support/SMuFL/Fonts/<Family>/` and
+`/Library/Application Support/SMuFL/Fonts/<Family>/` on macOS,
+`%LOCALAPPDATA%\SMuFL\Fonts\<Family>\` and
+`%COMMONPROGRAMFILES%\SMuFL\Fonts\<Family>\` on Windows. Name it yourself
+with `metadata`:
+
+```rastrum,no-render
+#set music(font: "fonts/Leland.otf", metadata: "fonts/leland_metadata.json")
+```
+
+A **variable** SMuFL font is drawn at the axis values in `variations`, as
+`tag: value` pairs:
+
+```rastrum,no-render
+#set music(font: "fonts/MyVariableFont.otf", variations: ("wght: 500", "opsz: 20"))
+```
+
+The CLI takes `--set music.variations="wght: 500, opsz: 20"`. At values
+other than the font's defaults, glyph boxes and advances are measured from
+the instanced outlines (the metadata describes the default instance), and an
+axis the font does not have is an error that lists the font's axes.
+
+The music font is one per score: set it at the top of the main file, or in
+`#score[ … ]` / `#parts[ … ]` for one kind of output.
+
+Rastrum warns ([W0016](../reference/diagnostics.md)) and draws in Bravura when:
+
+- the font is not found;
+- the font has no metadata (the music is drawn, but stems attach at the
+  noteheads' edges rather than at the font's anchors);
+- the font lacks a glyph the score uses: that glyph is drawn from Bravura.
+
+In Typst, plugins cannot read files, so pass the font itself:
+
+```typst
+#score(read("song.ras"),
+  music-font: read("fonts/Leland.otf", encoding: none),
+  music-font-metadata: read("fonts/leland_metadata.json"))
+```

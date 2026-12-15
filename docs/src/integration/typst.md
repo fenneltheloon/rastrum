@@ -28,6 +28,8 @@ Engraves a score and places it in the document, filling the available width.
   part: none,           // str: the part score of the part with this label, with its cues
   template: none,       // "score" | "parts" | "lead-sheet" | "blank"; none = the score's #set layout(template: …)
   movements: none,      // array: in a work with movements, only these (handles or numbers)
+  music-font: none,     // bytes: a SMuFL music font file; none = Bravura
+  music-font-metadata: none, // str | bytes: the font's SMuFL metadata JSON
 )
 ```
 
@@ -152,12 +154,41 @@ Arguments: `source`, `width` (staff spaces), `line-width` (length), `style`,
 | `styled(role, body, rules, scope:)` | `body` as a text of `role` under the score's rules |
 | `engraved-document(data, font:, styles:, system-gap:, scope:)` | page setup + title + systems from engraving data |
 | `load-includes(source, loader:, files:)` | collect all included files |
+| `music-font-request(source, style:, loader:, files:)` | the music font the score names: `(font: "fonts/Leland.otf", metadata: "")`, empty for Bravura |
 | `check(source, loader:, files:)` | diagnostics as an array of dictionaries |
 | `style-docs()` | every style setting (key, type, default, description) |
 | `commands()` | every music command |
 | `instruments()` | every built-in instrument |
 | `elements()` | every element set and show rules name |
 | `default-styles` | the default per-role text arguments |
+
+## Music fonts
+
+Rastrum draws music in Bravura. To draw it in another SMuFL font, read the
+font file (and its metadata) in your document and pass them; every function
+that engraves takes these arguments:
+
+```typst
+#score(read("song.ras"),
+  music-font: read("fonts/Leland.otf", encoding: none),
+  music-font-metadata: read("fonts/leland_metadata.json"))
+```
+
+For a variable music font, set its axes in the style:
+`style: ("music.variations": ("wght: 500",))`.
+
+A score that names a font with `#set music(font: …)` gets a warning (W0016)
+and Bravura when no `music-font:` is given; `music-font-request(source)`
+returns the path the score names, so a document can read it:
+
+```typst
+#let src = read("song.ras")
+#let req = music-font-request(src)
+#score(src, music-font: if req.font != "" { read(req.font, encoding: none) })
+```
+
+Text fonts are Typst's: anything installed, or in a folder given to
+`typst compile --font-path`.
 
 ## Text roles
 

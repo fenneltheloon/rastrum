@@ -1,5 +1,5 @@
 //! A minimal Typst `World`: project files from disk, the Rastrum package served
-//! from memory, and embedded + system fonts.
+//! from memory, and the user's, embedded and system fonts (see `fonts`).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -20,28 +20,48 @@ const PKG_LIB: &str = include_str!("../../../typst/rastrum/lib.typ");
 const PKG_TOML: &str = include_str!("../../../typst/rastrum/typst.toml");
 const PKG_WASM: &[u8] = include_bytes!("../../../typst/rastrum/rastrum.wasm");
 
-/// Noto Serif, Rastrum's default text font, embedded so scores look the same
-/// everywhere, and Noto Sans, the default font for tablature fret numbers.
-const NOTO_SERIF: [&[u8]; 5] = [
-    include_bytes!("../../../assets/fonts/noto-serif/NotoSerif-Regular.ttf"),
-    include_bytes!("../../../assets/fonts/noto-serif/NotoSerif-Italic.ttf"),
-    include_bytes!("../../../assets/fonts/noto-serif/NotoSerif-Bold.ttf"),
-    include_bytes!("../../../assets/fonts/noto-serif/NotoSerif-BoldItalic.ttf"),
-    include_bytes!("../../../assets/fonts/noto-sans/NotoSans-Regular.ttf"),
+/// The text fonts Rastrum ships, embedded so scores look the same
+/// everywhere: Noto Serif (score text), Noto Serif Display (titles), Noto
+/// Sans (tablature) and Noto Sans Display, upright and italic. They are
+/// variable fonts, so every weight from 100 to 900 and every width from
+/// 62.5% to 100% is available (`#set text(weight: 300, stretch: 87.5%)`).
+/// See `assets/fonts/README.md`.
+///
+/// The files are stored compressed with zstd (see build.rs), which halves
+/// what they add to the binary, and unpacked once, on first use.
+macro_rules! noto {
+    ($($file:literal),* $(,)?) => {
+        [$(include_bytes!(concat!(env!("OUT_DIR"), "/", $file, ".ttf.zst")) as &[u8]),*]
+    };
+}
+const BUNDLED: [&[u8]; 8] = noto![
+    "NotoSerif[wdth,wght]", "NotoSerif-Italic[wdth,wght]",
+    "NotoSerifDisplay[wdth,wght]", "NotoSerifDisplay-Italic[wdth,wght]",
+    "NotoSans[wdth,wght]", "NotoSans-Italic[wdth,wght]",
+    "NotoSansDisplay[wdth,wght]", "NotoSansDisplay-Italic[wdth,wght]",
 ];
+
+/// A bundled font file, unpacked.
+fn unpack(packed: &[u8]) -> Vec<u8> {
+    zstd::stream::decode_all(packed).expect("bundled fonts are valid zstd")
+}
 
 fn fonts() -> &'static FontStore {
     static FONTS: OnceLock<FontStore> = OnceLock::new();
     FONTS.get_or_init(|| {
         let mut store = FontStore::new();
-        for data in NOTO_SERIF {
-            store.extend(Font::iter(Bytes::new(data)).map(|f| {
+        // The user's fonts first, so that they win over bundled fonts of the
+        // same family.
+        store.extend(crate::fonts::user_fonts());
+        for packed in BUNDLED {
+            store.extend(Font::iter(Bytes::new(unpack(packed))).map(|f| {
                 let info = f.info().clone();
                 (f, info)
             }));
         }
-        store.extend(typst_kit::fonts::embedded());
-        store.extend(typst_kit::fonts::system());
+        if !crate::fonts::config().ignore_system {
+            store.extend(typst_kit::fonts::system());
+        }
         store
     })
 }
@@ -256,5 +276,18 @@ impl World for RWorld {
         let d = (doy - (153 * mp + 2) / 5 + 1) as u8;
         let m = if mp < 10 { mp + 3 } else { mp - 9 } as u8;
         Datetime::from_ymd((if m <= 2 { y + 1 } else { y }) as i32, m, d)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The bundled fonts unpack to the four variable Noto families.
+    #[test]
+    fn bundled_fonts_unpack() {
+        let mut families: Vec<String> = BUNDLED.iter().flat_map(|p| Font::iter(Bytes::new(unpack(p))).map(|f| f.info().family.clone())).collect();
+        families.dedup();
+        assert_eq!(families, ["Noto Serif", "Noto Serif Display", "Noto Sans", "Noto Sans Display"]);
     }
 }

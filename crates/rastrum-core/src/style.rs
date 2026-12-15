@@ -92,7 +92,8 @@ style_group!(PageStyle, "page", "Page", "Paper, margins and the size of the musi
 });
 
 style_group!(TextStyle, "text", "Text", "Fonts and sizes for every kind of text. Sizes are in staff spaces (1 staff space at the default 1.75mm rastral size ≈ 5pt)." {
-    font: String = s("Noto Serif"); "Font family for all score text (titles, lyrics, expressions, names, tempo marks). Falls back to Libertinus Serif when missing."
+    font: String = s("Noto Serif"); "Font family for all score text (titles, lyrics, expressions, names, tempo marks). Any font Typst can find works: the bundled Noto fonts, fonts in the font paths (`--font-path`, `[fonts] paths` in rastrum.toml) and the system's fonts. Falls back to Noto Serif when missing."
+    display_font: String = s(""); "Font for the title, subtitle and movement headings. Empty: the display cut of `text.font` (Noto Serif Display for Noto Serif, Noto Sans Display for Noto Sans), else `text.font` itself."
     lyric_font: String = s(""); "Font for lyrics; empty = `text.font`."
     chord_font: String = s(""); "Font for chord symbols; empty = `text.font`."
     tab_font: String = s("Noto Sans"); "Font for tablature fret numbers. Falls back to `text.font` when missing."
@@ -107,6 +108,12 @@ style_group!(TextStyle, "text", "Text", "Fonts and sizes for every kind of text.
     rehearsal_size: f64 = 2.4; "Rehearsal marks."
     volta_size: f64 = 1.8; "Volta (ending) labels."
     label_size: f64 = 1.9; "Player labels in condensed staves (`1.`, `2.`, `a2`)."
+});
+
+style_group!(MusicStyle, "music", "Music font", "The SMuFL font music symbols are drawn in. Rastrum ships Bravura; any other SMuFL font (Leland, Petaluma, Finale Maestro, …) works when the host can find it: see the fonts chapter of the documentation." {
+    font: String = s("Bravura"); "The music font: a family name (`Leland`), found in the font paths (`--font-path`, `[fonts] paths` in rastrum.toml) and the system's fonts, or the path of a font file (`fonts/Leland.otf`), relative to the score. In Typst, pass the font with the `music-font:` argument instead. Glyphs the font lacks are drawn from Bravura."
+    variations: Vec<String> = vec![]; "Axis values for a variable music font, as `tag: value` pairs: `(\"wght: 500\", \"opsz: 20\")`, or `--set music.variations=\"wght: 500, opsz: 20\"`. Empty: the font's default instance. Glyph boxes and advances are then measured from the instanced outlines."
+    metadata: String = s(""); "The font's SMuFL metadata file (`leland_metadata.json`), relative to the score. Empty: look beside the font file and in the standard SMuFL folders. Without metadata, glyph boxes are measured from the outlines and the font's anchors (where stems attach) are unknown."
 });
 
 style_group!(StaffStyle, "staves", "Staves", "Staff lines, vertical spacing and which staves are shown." {
@@ -472,6 +479,7 @@ pub struct Style {
     pub page: PageStyle,
     pub layout: LayoutStyle,
     pub text: TextStyle,
+    pub music: MusicStyle,
     pub staves: StaffStyle,
     pub notes: NoteStyle,
     pub accidentals: AccidentalStyle,
@@ -518,6 +526,7 @@ impl Style {
             PageStyle::group_doc(),
             LayoutStyle::group_doc(),
             TextStyle::group_doc(),
+            MusicStyle::group_doc(),
             StaffStyle::group_doc(),
             NoteStyle::group_doc(),
             AccidentalStyle::group_doc(),
