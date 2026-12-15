@@ -105,6 +105,7 @@ style_group!(TextStyle, "text", "Text", "Fonts and sizes for every kind of text.
 
 style_group!(MusicStyle, "music", "Music font", "The SMuFL font music symbols are drawn in. Rastrum ships Bravura; any other SMuFL font (Leland, Petaluma, Finale Maestro, …) works when the host can find it: see the fonts chapter of the documentation." {
     font: String = s("Bravura"); "The music font: a family name (`Leland`), found in the font paths (`--font-path`, `[fonts] paths` in rastrum.toml) and the system's fonts, or the path of a font file (`fonts/Leland.otf`), relative to the score. In Typst, pass the font with the `music-font:` argument instead. Glyphs the font lacks are drawn from Bravura."
+    variations: Vec<String> = vec![]; "Axis values for a variable music font, as `tag: value` pairs: `(\"wght: 500\", \"opsz: 20\")`, or `--set music.variations=\"wght: 500, opsz: 20\"`. Empty: the font's default instance. Glyph boxes and advances are then measured from the instanced outlines."
     metadata: String = s(""); "The font's SMuFL metadata file (`leland_metadata.json`), relative to the score. Empty: look beside the font file and in the standard SMuFL folders. Without metadata, glyph boxes are measured from the outlines and the font's anchors (where stems attach) are unknown."
 });
 

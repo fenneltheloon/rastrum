@@ -161,6 +161,9 @@ pub struct MusicFontRequest {
     pub font: String,
     /// The SMuFL metadata file's path, if the score names one.
     pub metadata: String,
+    /// Axis values for a variable font (`"wght: 500"`): see
+    /// [`glyphs::parse_variations`].
+    pub variations: Vec<String>,
 }
 
 /// The music font a project asks for (see [`MusicFontRequest`]). A work
@@ -175,7 +178,7 @@ pub fn music_font_request(src: &str, loader: Loader, opts: &Options) -> MusicFon
     if glyphs::is_bravura(&style.music.font) {
         return MusicFontRequest::default();
     }
-    MusicFontRequest { font: style.music.font.trim().to_string(), metadata: style.music.metadata.trim().to_string() }
+    MusicFontRequest { font: style.music.font.trim().to_string(), metadata: style.music.metadata.trim().to_string(), variations: style.music.variations.clone() }
 }
 
 /// Warn when the score asks for a music font the host did not load, or the

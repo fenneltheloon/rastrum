@@ -123,8 +123,9 @@ pub fn music_font(req: &MusicFontRequest, base: &Path) -> Result<Option<&'static
     if req.font.is_empty() {
         return Ok(None);
     }
-    static CACHE: Mutex<Option<HashMap<(String, String, PathBuf), Option<&'static MusicFont>>>> = Mutex::new(None);
-    let key = (req.font.clone(), req.metadata.clone(), base.to_path_buf());
+    static CACHE: Mutex<Option<HashMap<(String, String, Vec<String>, PathBuf), Option<&'static MusicFont>>>> = Mutex::new(None);
+    let key = (req.font.clone(), req.metadata.clone(), req.variations.clone(), base.to_path_buf());
+    let variations = rastrum_core::glyphs::parse_variations(&req.variations).map_err(|e| format!("music.variations: {e}"))?;
     if let Some(hit) = CACHE.lock().unwrap().as_ref().and_then(|c| c.get(&key).copied()) {
         return Ok(hit);
     }
@@ -162,7 +163,7 @@ pub fn music_font(req: &MusicFontRequest, base: &Path) -> Result<Option<&'static
         }
         None => None,
     };
-    let font = rastrum_core::glyphs::load(&data, meta.as_deref()).map_err(|e| format!("music font {}: {e}", file.display()))?;
+    let font = rastrum_core::glyphs::load_instance(&data, meta.as_deref(), &variations).map_err(|e| format!("music font {}: {e}", file.display()))?;
     CACHE.lock().unwrap().get_or_insert_with(HashMap::new).insert(key, Some(font));
     Ok(Some(font))
 }
@@ -182,11 +183,13 @@ mod tests {
     #[test]
     fn bravura_by_path_with_metadata_beside_it() {
         let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/bravura");
-        let req = MusicFontRequest { font: "Bravura.otf".into(), metadata: String::new() };
+        let req = MusicFontRequest { font: "Bravura.otf".into(), ..Default::default() };
         let f = music_font(&req, &assets).unwrap().unwrap();
         assert_eq!(f.name, "Bravura");
         assert!(f.has_metadata, "found bravura_metadata.json beside the font");
-        let missing = MusicFontRequest { font: "nope/Missing.otf".into(), metadata: String::new() };
+        let missing = MusicFontRequest { font: "nope/Missing.otf".into(), ..Default::default() };
+        let axis = MusicFontRequest { font: "Bravura.otf".into(), variations: vec!["wght: 500".into()], ..Default::default() };
+        assert!(music_font(&axis, &assets).unwrap_err().contains("not a variable font"));
         assert!(music_font(&missing, &assets).is_err());
         assert!(music_font(&MusicFontRequest::default(), &assets).unwrap().is_none());
     }

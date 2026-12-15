@@ -158,11 +158,40 @@ pub fn defaults() -> &'static EngravingDefaults {
 /// (`<name>_metadata.json`). Loading the same files again returns the same
 /// font. Errors when the file is not a font or has no SMuFL glyphs.
 pub fn load(font: &[u8], metadata: Option<&[u8]>) -> Result<&'static MusicFont, String> {
-    let key = format!("{:032x}", crate::incremental::hash128(&(font, metadata)));
+    load_instance(font, metadata, &[])
+}
+
+/// A variation axis value: `wght: 500` (an OpenType tag and a number).
+pub type Variation = ([u8; 4], f32);
+
+/// Read variation settings (`"wght: 500"`, `"opsz=20"`; several per entry,
+/// separated by commas) as axis values.
+pub fn parse_variations(entries: &[String]) -> Result<Vec<Variation>, String> {
+    let mut out = vec![];
+    for part in entries.iter().flat_map(|e| e.split(',')).map(str::trim).filter(|p| !p.is_empty()) {
+        let (tag, value) = part.split_once([':', '=']).ok_or_else(|| format!("expected `tag: value` in the variation `{part}`, such as `wght: 500`"))?;
+        let tag = tag.trim().trim_matches('"');
+        if tag.len() != 4 || !tag.is_ascii() {
+            return Err(format!("`{tag}` is not a variation axis: axes are four-letter OpenType tags such as `wght`, `wdth` or `opsz`"));
+        }
+        let value: f32 = value.trim().parse().map_err(|_| format!("the variation `{part}` needs a number"))?;
+        let mut t = [0u8; 4];
+        t.copy_from_slice(tag.as_bytes());
+        out.retain(|(o, _): &Variation| *o != t);
+        out.push((t, value));
+    }
+    Ok(out)
+}
+
+/// Load a SMuFL font as [`load`] does, at these axis values when it is a
+/// variable font. Errors on an axis the font does not have.
+pub fn load_instance(font: &[u8], metadata: Option<&[u8]>, variations: &[Variation]) -> Result<&'static MusicFont, String> {
+    let bits: Vec<([u8; 4], u32)> = variations.iter().map(|(t, v)| (*t, v.to_bits())).collect();
+    let key = format!("{:032x}", crate::incremental::hash128(&(font, metadata, &bits)));
     if let Some(f) = by_key(&key) {
         return Ok(f);
     }
-    let loaded = parse(font, metadata, &key)?;
+    let loaded = parse(font, metadata, variations, &key)?;
     let leaked: &'static MusicFont = Box::leak(Box::new(loaded));
     let mut map = LOADED.lock().map_err(|_| "music font cache poisoned".to_string())?;
     Ok(*map.get_or_insert_with(HashMap::new).entry(key).or_insert(leaked))
@@ -172,8 +201,24 @@ fn leak(s: String) -> &'static str {
     Box::leak(s.into_boxed_str())
 }
 
-fn parse(data: &[u8], metadata: Option<&[u8]>, key: &str) -> Result<MusicFont, String> {
-    let face = ttf_parser::Face::parse(data, 0).map_err(|e| format!("not a font file ({e})"))?;
+fn parse(data: &[u8], metadata: Option<&[u8]>, variations: &[Variation], key: &str) -> Result<MusicFont, String> {
+    let mut face = ttf_parser::Face::parse(data, 0).map_err(|e| format!("not a font file ({e})"))?;
+    let axes: Vec<String> = face.variation_axes().into_iter().map(|a| format!("`{}` ({} to {}, default {})", tag_str(a.tag), a.min_value, a.max_value, a.def_value)).collect();
+    for (tag, value) in variations {
+        let t = ttf_parser::Tag::from_bytes(tag);
+        let has_axis = face.variation_axes().into_iter().any(|a| a.tag == t);
+        if !has_axis || face.set_variation(t, *value).is_none() {
+            let name = String::from_utf8_lossy(tag).to_string();
+            return Err(if axes.is_empty() {
+                format!("the font is not a variable font, so it has no `{name}` axis")
+            } else {
+                format!("the font has no `{name}` axis; its axes are {}", axes.join(", "))
+            });
+        }
+    }
+    // Metadata describes the default instance: at other axis values, glyph
+    // boxes and advances come from the instanced outlines.
+    let instanced = variations.iter().any(|(t, v)| face.variation_axes().into_iter().any(|a| a.tag == ttf_parser::Tag::from_bytes(t) && a.def_value != *v));
     let meta: serde_json::Value = match metadata {
         Some(m) => serde_json::from_slice(m).map_err(|e| format!("the SMuFL metadata is not valid JSON: {e}"))?,
         None => serde_json::Value::Null,
@@ -197,7 +242,7 @@ fn parse(data: &[u8], metadata: Option<&[u8]>, key: &str) -> Result<MusicFont, S
         let mut out = PathOut { s: String::new(), sp };
         face.outline_glyph(gid, &mut out);
         let bbox = &meta["glyphBBoxes"][b.name];
-        let bbox = if bbox.is_object() {
+        let bbox = if bbox.is_object() && !instanced {
             let (sw, ne) = (pair(&bbox["bBoxSW"]), pair(&bbox["bBoxNE"]));
             [sw[0], sw[1], ne[0], ne[1]]
         } else if let Some(r) = face.glyph_bounding_box(gid) {
@@ -205,7 +250,7 @@ fn parse(data: &[u8], metadata: Option<&[u8]>, key: &str) -> Result<MusicFont, S
         } else {
             [0.0; 4]
         };
-        let advance = meta["glyphAdvanceWidths"][b.name].as_f64().map(r3).or_else(|| face.glyph_hor_advance(gid).map(|a| r3(a as f64 / sp))).unwrap_or(bbox[2]);
+        let advance = meta["glyphAdvanceWidths"][b.name].as_f64().map(r3).filter(|_| !instanced).or_else(|| face.glyph_hor_advance(gid).map(|a| r3(a as f64 / sp))).unwrap_or(bbox[2]);
         let anchors: Vec<(&'static str, f64, f64)> = meta["glyphsWithAnchors"][b.name]
             .as_object()
             .map(|o| {
@@ -234,6 +279,10 @@ fn parse(data: &[u8], metadata: Option<&[u8]>, key: &str) -> Result<MusicFont, S
         missing: Box::leak(missing.into_boxed_slice()),
         has_metadata: meta.is_object(),
     })
+}
+
+fn tag_str(t: ttf_parser::Tag) -> String {
+    String::from_utf8_lossy(&t.to_bytes()).to_string()
 }
 
 /// A font's `engravingDefaults`, with Bravura's for any it leaves out.
@@ -353,5 +402,23 @@ mod tests {
         with_font(bare, || assert!(glyph("noteheadBlack").anchor("stemUpSE").is_none()));
         assert!(glyph("noteheadBlack").anchor("stemUpSE").is_some(), "Bravura again after with_font");
         assert!(load(b"not a font", None).is_err());
+        // Bravura is not variable: an axis is an error.
+        let e = load_instance(&font, Some(&meta), &parse_variations(&["wght: 500".into()]).unwrap()).unwrap_err();
+        assert!(e.contains("not a variable font"), "{e}");
+    }
+
+    #[test]
+    fn variation_settings() {
+        let v = parse_variations(&["wght: 500, opsz=20".into(), "wght: 600".into()]).unwrap();
+        assert_eq!(v, vec![(*b"opsz", 20.0), (*b"wght", 600.0)]);
+        assert!(parse_variations(&["weight: 5".into()]).is_err());
+        assert!(parse_variations(&["wght".into()]).is_err());
+        assert!(parse_variations(&["wght: heavy".into()]).is_err());
+        // A variable font takes its own axes and names them when one is wrong.
+        let noto = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts/noto-sans/NotoSans[wdth,wght].ttf")).unwrap();
+        let e = load_instance(&noto, None, &parse_variations(&["wght: 700".into()]).unwrap()).unwrap_err();
+        assert!(e.contains("not a SMuFL music font"), "the axis was accepted: {e}");
+        let e = load_instance(&noto, None, &parse_variations(&["opsz: 20".into()]).unwrap()).unwrap_err();
+        assert!(e.contains("no `opsz` axis") && e.contains("`wght` (100 to 900, default 400)"), "{e}");
     }
 }

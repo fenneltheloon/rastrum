@@ -22,20 +22,21 @@ const PKG_WASM: &[u8] = include_bytes!("../../../typst/rastrum/rastrum.wasm");
 
 /// The text fonts Rastrum ships, embedded so scores look the same
 /// everywhere: Noto Serif (score text), Noto Serif Display (titles), Noto
-/// Sans (tablature) and Noto Sans Display, each in four styles. See
-/// `assets/fonts/README.md`.
+/// Sans (tablature) and Noto Sans Display, upright and italic. They are
+/// variable fonts, so every weight from 100 to 900 and every width from
+/// 62.5% to 100% is available (`#set text(weight: 300, stretch: 87.5%)`).
+/// See `assets/fonts/README.md`.
 macro_rules! noto {
     ($($dir:literal / $file:literal),* $(,)?) => {
         [$(include_bytes!(concat!("../../../assets/fonts/", $dir, "/", $file, ".ttf")) as &[u8]),*]
     };
 }
-const BUNDLED: [&[u8]; 16] = noto![
-    "noto-serif" / "NotoSerif-Regular", "noto-serif" / "NotoSerif-Italic", "noto-serif" / "NotoSerif-Bold", "noto-serif" / "NotoSerif-BoldItalic",
-    "noto-serif-display" / "NotoSerifDisplay-Regular", "noto-serif-display" / "NotoSerifDisplay-Italic", "noto-serif-display" / "NotoSerifDisplay-Bold", "noto-serif-display" / "NotoSerifDisplay-BoldItalic",
-    "noto-sans" / "NotoSans-Regular", "noto-sans" / "NotoSans-Italic", "noto-sans" / "NotoSans-Bold", "noto-sans" / "NotoSans-BoldItalic",
-    "noto-sans-display" / "NotoSansDisplay-Regular", "noto-sans-display" / "NotoSansDisplay-Italic", "noto-sans-display" / "NotoSansDisplay-Bold", "noto-sans-display" / "NotoSansDisplay-BoldItalic",
+const BUNDLED: [&[u8]; 8] = noto![
+    "noto-serif" / "NotoSerif[wdth,wght]", "noto-serif" / "NotoSerif-Italic[wdth,wght]",
+    "noto-serif-display" / "NotoSerifDisplay[wdth,wght]", "noto-serif-display" / "NotoSerifDisplay-Italic[wdth,wght]",
+    "noto-sans" / "NotoSans[wdth,wght]", "noto-sans" / "NotoSans-Italic[wdth,wght]",
+    "noto-sans-display" / "NotoSansDisplay[wdth,wght]", "noto-sans-display" / "NotoSansDisplay-Italic[wdth,wght]",
 ];
-
 
 fn fonts() -> &'static FontStore {
     static FONTS: OnceLock<FontStore> = OnceLock::new();

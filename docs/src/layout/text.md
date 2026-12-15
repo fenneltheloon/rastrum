@@ -51,13 +51,17 @@ evaluates it, applies the rules and then the text's own options, so
 The command-line tool embeds these fonts, so scores look the same on every
 machine:
 
-| Font | Styles | Used for |
-|---|---|---|
-| Bravura | | music symbols (`music.font`) |
-| Noto Serif | regular, italic, bold, bold italic | all text (`text.font`) |
-| Noto Serif Display | regular, italic, bold, bold italic | title, subtitle, movement headings |
-| Noto Sans | regular, italic, bold, bold italic | tablature fret numbers (`text.tab-font`) |
-| Noto Sans Display | regular, italic, bold, bold italic | display cut of Noto Sans |
+| Font | Used for |
+|---|---|
+| Bravura | music symbols (`music.font`) |
+| Noto Serif | all text (`text.font`) |
+| Noto Serif Display | title, subtitle, movement headings |
+| Noto Sans | tablature fret numbers (`text.tab-font`) |
+| Noto Sans Display | display cut of Noto Sans |
+
+The Noto fonts are variable fonts, upright and italic: every weight from 100
+to 900 and every width from 62.5% to 100% is there (see
+[variable fonts](#variable-fonts)).
 
 The Noto fonts cover the Latin, Greek and Cyrillic scripts. For other scripts
 (Chinese, Japanese, Korean, Arabic, Hebrew, Devanagari, …), install the Noto
@@ -102,6 +106,32 @@ family in a set rule:
 #part(flute)[ c'4 d e f | g1 ]
 ```
 
+## Variable fonts
+
+A variable font holds a whole range of designs along its **axes**: weight
+(`wght`), width (`wdth`), optical size (`opsz`), slant and any axis of the
+font's own. Typst sets the standard axes from the usual `text()` arguments:
+`weight` sets `wght`, `stretch` sets `wdth`, and `size` sets `opsz`. Any
+weight works, not only regular and bold:
+
+```rastrum
+#set info(title: "Nocturne")
+#show title: set text(weight: 300)
+#show tempo: set text(weight: 600, stretch: 87.5%)
+#tempo[Lento]
+#part(violin)[ c4^"dolce" d e f | g1 ]
+```
+
+`variations` sets axes directly, including a font's own axes:
+
+```rastrum
+#set text(variations: (wght: 350, wdth: 90))
+#show mark: set text(variations: (wght: 800))
+#part(violin)[ c4^"leggiero" d e f | #mark g1 ]
+```
+
+Variable fonts in the font paths and on the system work the same way.
+
 ## The music font
 
 Any [SMuFL](https://www.smufl.org) font can draw the music: Bravura (built in),
@@ -134,6 +164,18 @@ with `metadata`:
 ```rastrum,no-render
 #set music(font: "fonts/Leland.otf", metadata: "fonts/leland_metadata.json")
 ```
+
+A **variable** SMuFL font is drawn at the axis values in `variations`, as
+`tag: value` pairs:
+
+```rastrum,no-render
+#set music(font: "fonts/MyVariableFont.otf", variations: ("wght: 500", "opsz: 20"))
+```
+
+The CLI takes `--set music.variations="wght: 500, opsz: 20"`. At values
+other than the font's defaults, glyph boxes and advances are measured from
+the instanced outlines (the metadata describes the default instance), and an
+axis the font does not have is an error that lists the font's axes.
 
 The music font is one per score: set it at the top of the main file, or in
 `#score[ … ]` / `#parts[ … ]` for one kind of output.

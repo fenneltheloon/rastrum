@@ -104,12 +104,15 @@ pub fn render_impl(src: &[u8], opts: &[u8], files: &[u8], font: &[u8], metadata:
     let raw: serde_json::Value = if opts.is_empty() { serde_json::Value::Null } else { serde_json::from_slice(opts).map_err(|e| format!("rastrum: invalid options: {e}"))? };
     let name = main_name(&raw);
     let mut opts: rastrum_core::Options = if opts.is_empty() { Default::default() } else { serde_json::from_value(raw).map_err(|e| format!("rastrum: invalid options: {e}"))? };
-    if !font.is_empty() {
-        let f = rastrum_core::glyphs::load(font, (!metadata.is_empty()).then_some(metadata)).map_err(|e| format!("rastrum: music font: {e}"))?;
-        opts.music_font = Some(f.key.to_string());
-    }
     let files = files_of(files)?;
     let loader = |p: &str| files.get(p).cloned().ok_or_else(|| format!("file `{p}` was not provided (pass `loader: path => read(path)` to rastrum)"));
+    if !font.is_empty() {
+        // The axis values of a variable font come from the score's style.
+        let req = rastrum_core::music_font_request(src, &loader, &opts);
+        let variations = rastrum_core::glyphs::parse_variations(&req.variations).map_err(|e| format!("rastrum: music.variations: {e}"))?;
+        let f = rastrum_core::glyphs::load_instance(font, (!metadata.is_empty()).then_some(metadata), &variations).map_err(|e| format!("rastrum: music font: {e}"))?;
+        opts.music_font = Some(f.key.to_string());
+    }
     match rastrum_core::engrave_project(src, &loader, &opts) {
         Ok(out) => serde_json::to_vec(&out).map_err(|e| e.to_string()),
         Err(diags) => Err(format_errors(&diags, &name, src, &files)),
@@ -293,7 +296,7 @@ mod tests {
         let font = std::fs::read(dir.join("Bravura.otf")).unwrap();
         let meta = std::fs::read(dir.join("bravura_metadata.json")).unwrap();
         let src = b"#set music(font: \"Bravura.otf\")\n#part(violin)[ c4 d e f ]";
-        assert_eq!(music_font_impl(src, b"", b"").unwrap(), br#"{"font":"Bravura.otf","metadata":""}"#);
+        assert_eq!(music_font_impl(src, b"", b"").unwrap(), br#"{"font":"Bravura.otf","metadata":"","variations":[]}"#);
         let out: serde_json::Value = serde_json::from_slice(&render_impl(src, b"", b"", &font, &meta).unwrap()).unwrap();
         assert!(out["diagnostics"].as_array().unwrap().is_empty(), "{}", out["diagnostics"]);
         // Asked for but not given: a warning, drawn in Bravura.

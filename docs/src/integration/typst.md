@@ -173,6 +173,9 @@ that engraves takes these arguments:
   music-font-metadata: read("fonts/leland_metadata.json"))
 ```
 
+For a variable music font, set its axes in the style:
+`style: ("music.variations": ("wght: 500",))`.
+
 A score that names a font with `#set music(font: …)` gets a warning (W0016)
 and Bravura when no `music-font:` is given; `music-font-request(source)`
 returns the path the score names, so a document can read it:
