@@ -97,6 +97,12 @@
 /// - loader / files: for scores that `include` other files.
 /// - name: the file name errors show for the score (`"song.ras"`); errors
 ///   are drawn as rustc draws them, with the line of the score and help.
+/// - music-font: a SMuFL music font to draw the music in, as the font file's
+///   bytes: `read("fonts/Leland.otf", encoding: none)`. `none`: Bravura. (A
+///   score that names another font with `#set music(font: …)` gets a W0013
+///   warning without it: see `music-font-request`.)
+/// - music-font-metadata: the font's SMuFL metadata
+///   (`read("fonts/leland_metadata.json")`), or `none`.
 #let engrave(
   source,
   width: none,
@@ -110,6 +116,8 @@
   loader: none,
   files: (:),
   name: none,
+  music-font: none,
+  music-font-metadata: none,
 ) = {
   let src = _to-string(source)
   let files = load-includes(src, loader: loader, files: files)
@@ -122,7 +130,21 @@
   if part != none { opts.insert("part", str(part)) }
   if template != none { opts.insert("template", str(template)) }
   if movements != none { opts.insert("movements", movements.map(str)) }
-  json(_plugin().render(bytes(src), bytes(json.encode(opts)), bytes(json.encode(files))))
+  if music-font != none and type(music-font) != bytes {
+    panic("rastrum: `music-font` is the font file's bytes: `music-font: read(\"Leland.otf\", encoding: none)`")
+  }
+  let as-bytes(x) = if x == none { bytes(()) } else if type(x) == bytes { x } else { bytes(x) }
+  json(_plugin().render(bytes(src), bytes(json.encode(opts)), bytes(json.encode(files)), as-bytes(music-font), as-bytes(music-font-metadata)))
+}
+
+/// The music font a score names with `#set music(font: …, metadata: …)`:
+/// `(font: "fonts/Leland.otf", metadata: "")`, empty strings for Bravura.
+/// Typst plugins cannot read files, so read the font yourself and pass it as
+/// `music-font:`.
+#let music-font-request(source, style: (:), loader: none, files: (:)) = {
+  let src = _to-string(source)
+  let files = load-includes(src, loader: loader, files: files)
+  json(_plugin().music_font(bytes(src), bytes(json.encode((style: style))), bytes(json.encode(files))))
 }
 
 /// Diagnostics (errors and warnings) for a score, without engraving it.
@@ -166,15 +188,19 @@
 #let instruments() = json(_plugin().instruments())
 
 /// The font list for a text role, from the engraved style (with fallbacks).
+/// Role `display` is the title, subtitle and movement headings: `text.display-font`,
+/// or the display cut of the text font (Noto Serif Display for Noto Serif).
 #let _fonts(st, role) = {
   let t = if st == none { (:) } else { st.at("text", default: (:)) }
   let base = t.at("font", default: "Noto Serif")
-  let special = if role == "lyric" { t.at("lyric-font", default: "") } else if role == "chord" { t.at("chord-font", default: "") } else if role == "tab" { t.at("tab-font", default: "Noto Sans") } else { "" }
+  let special = if role == "lyric" { t.at("lyric-font", default: "") } else if role == "chord" { t.at("chord-font", default: "") } else if role == "tab" { t.at("tab-font", default: "Noto Sans") } else if role == "display" { t.at("display-font", default: "") } else { "" }
+  let paired = (("noto serif"): "Noto Serif Display", ("noto sans"): "Noto Sans Display")
+  let special = if role == "display" and special == "" { paired.at(lower(base), default: base) } else { special }
   let first = if special != "" { special } else { base }
   if role == "tab" {
-    (first, "Noto Sans", "DejaVu Sans", base, "Noto Serif", "Libertinus Serif")
+    (first, "Noto Sans", base, "Noto Serif")
   } else {
-    (first, base, "Noto Serif", "Libertinus Serif", "New Computer Modern")
+    (first, base, "Noto Serif", "Noto Sans")
   }
 }
 
@@ -314,7 +340,8 @@
   let al = if m.heading_align == "center" { center } else { left }
   let size = m.heading_size * 1pt
   let hd = m.header
-  let show-as(role, body, size) = text(size: size, styled(role, body, rules, scope: scope))
+  let display = if font != auto { font } else { _fonts(style, "display") }
+  let show-as(role, body, size) = text(size: size, font: if role in ("movement-heading", "subtitle") { display } else { f }, styled(role, body, rules, scope: scope))
   let field(k) = _field(hd.at(k), scope: scope)
   block(above: 0pt, below: 0.8em, {
     if m.tacet {
@@ -380,7 +407,8 @@
   let f = if font != auto { font } else { _fonts(style, "title") }
   set text(font: f)
   let get(k) = { let v = header.at(k, default: none); if v == none or v == "" { none } else { _field(v, scope: scope) } }
-  let show-as(role, size) = text(size: size, styled(role, get(role), rules, scope: scope))
+  let display = if font != auto { font } else { _fonts(style, "display") }
+  let show-as(role, size) = text(size: size, font: if role in ("title", "subtitle") { display } else { f }, styled(role, get(role), rules, scope: scope))
   if header.keys().filter(k => k in ("title", "subtitle", "composer", "lyricist", "poet", "arranger", "opus", "dedication", "instrument")).len() == 0 { return }
   // Lines are measured from cap height to baseline, so each gap is the
   // visible space between two lines, with no paragraph spacing added.

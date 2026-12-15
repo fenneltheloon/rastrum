@@ -2,7 +2,7 @@
 
 A music markup language and engraving engine written in Rust and built on Typst.
 Scores can be embedded in any Typst document or typeset as standalone PDF, SVG or PNG.
-Notation is drawn with the SMuFL font [Bravura](https://github.com/steinbergmedia/bravura).
+Notation is drawn with the SMuFL font [Bravura](https://github.com/steinbergmedia/bravura), or any other SMuFL font you point it at (`#set music(font: "Leland")`).
 
 ```rastrum
 #set info(title: [Minuet in G], composer: [Christian Petzold])
@@ -182,7 +182,7 @@ Highlights:
 
 * **Style system**: 125 settings in 18 groups (`page`, `text`, `beams`, `slurs`, `dynamics`, `condense`, …), set in set rules, with `--set key=value`, or Typst's `style:` argument.
 * **Pages**: A4 by default; any named paper (`letter`, `a3`, `concert`, …), a custom `230mm x 305mm`, or `auto` to fit the page to the music.
-* **Text**: Noto Serif by default (`text.font`), embedded in the CLI.
+* **Text**: Noto Serif by default (`text.font`), Noto Serif Display for titles (`text.display-font`); the CLI embeds Noto Serif, Noto Sans and their Display cuts as variable fonts (every weight and width). Variable fonts work for text (`weight`, `stretch`, `variations`) and for music (`music.variations`). `--font-path` (or `[fonts] paths` in rastrum.toml) adds your own text and music fonts.
 * **Polymeter**: time and key signatures belong to parts; meters with the same number of beats (3/4 and 9/8, 4/4 and 12/8) line up bar for bar, others where their barlines coincide (`polymeter.align`).
 * **Condensed scores**: `condense.enabled` pairs like instruments (a2, 1., 2., chords or voices) and hides empty staves.
 * **Multi-file projects**: `#include` parts, lyrics and house styles; `#part(flute)[ #include "parts/flute/2.ras" ]` in a movement for one file per player; an optional `rastrum.toml` so every command works from any folder of the project, compiles one included file in context and rebuilds with `--watch`.
@@ -243,5 +243,5 @@ Planned:
 
 ## License
 
-Code: Apache-2.0. Bravura is licensed under the SIL Open Font License (`assets/bravura/OFL.txt`).
+Code: Apache-2.0. Bravura and the Noto fonts are licensed under the SIL Open Font License (`assets/bravura/OFL.txt`, `assets/fonts/*/OFL.txt`).
 Only outlines and metrics of the glyphs used are embedded in the build.
