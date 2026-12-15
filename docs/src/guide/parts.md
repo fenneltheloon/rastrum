@@ -28,6 +28,43 @@ instrument partway through with `#set instrument(…)`; see
 ```
 
 
+## Music without a part
+
+A file with no `#part` blocks can hold its music at the top level. Rastrum
+puts it on one [sketch staff](instruments.md#sketch-staves): a single staff at
+concert pitch, with no name and no range warnings. This is handy for
+exercises, snippets and quick ideas:
+
+```rastrum
+#time(3/4)
+c4 d e | f2. | g4 f e | d2. |.
+```
+
+Music commands such as `#clef`, `#ottava` or `#fermata` can go at the top level
+too, and apply to that sketch staff. A `#clef` before the first note picks the
+sketch staff's clef, so the first note is placed from that clef's middle line,
+as on [`sketch-bass`](instruments.md#sketch-staves):
+
+```rastrum
+#clef(bass)
+c4 d e f | g1 |.
+```
+
+Commands that apply to every part, such as `#key` and `#time`, stay where they
+are. Top-level music written in several stretches, split by a `#let` or a set
+rule, continues the same staff. In a work with
+[movements](movements.md), each movement without `#part` blocks gets its own
+sketch staff.
+
+Once a file has a `#part` block, all of its music must be inside parts: music
+or a music command at the top level would belong to none of them, and is an
+error ([E0007](../reference/diagnostics.md#e0007)):
+
+```rastrum,fail
+#clef(bass)
+#part(cello)[ c,4 d e f ]
+```
+
 ## Labels
 
 The label identifies the player. When the part has no `instrument:`, the label

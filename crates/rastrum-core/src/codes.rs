@@ -122,11 +122,17 @@ Variables must be defined before they are used:
 "##;
 E0007, "command in the wrong place", r##"Some commands work only in music (`#fermata`, `#clef`), some only at the top
 level of a file (`#transpose`), and blocks such as `#staff[ … ]` only inside a
-part.
+part. Music and music commands at the top level make a sketch staff, but only
+in a file with no `#part` blocks: next to parts they belong to none of them.
 
 ```rastrum,fail
 #fermata
 #part(violin)[ c4 d e f ]
+```
+
+```rastrum,fail
+#clef(bass)
+#part(cello)[ c,4 d e f ]
 ```
 
 Put it where it applies:

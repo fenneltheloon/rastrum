@@ -68,6 +68,10 @@ shows no instrument name unless you give the part one.
 #part(sketch-bass, name: "Bass line")[ c,,4 b a g | c1 ]
 ```
 
+Music written at the top level of a file with no `#part` blocks goes on a
+sketch staff too, in the clef of a `#clef` written before its first note. See
+[Music without a part](parts.md#music-without-a-part).
+
 ## The instrument list
 
 More than a hundred instruments are built in, from the orchestra, bands, jazz,

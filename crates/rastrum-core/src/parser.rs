@@ -146,6 +146,7 @@ pub fn parse_project(src: &str, loader: Loader) -> (Document, Vec<Diagnostic>, S
     };
     let mut doc = Document::default();
     p.top_level_in(&mut doc, End::Eof);
+    p.check_implicit(&doc);
     p.check_work(&doc);
     doc.file_owners = std::mem::take(&mut p.owners);
     doc.scopes = std::mem::take(&mut p.scopes);
@@ -673,6 +674,14 @@ impl<'l> Parser<'l> {
                         doc.globals.extend(items);
                         continue;
                     }
+                    Some((c, _)) if c.scope.in_music() => {
+                        // `#clef(bass)` and other music commands at the top
+                        // level start (or continue) the implicit sketch part;
+                        // `check_implicit` reports it if the file also has
+                        // `#part` blocks.
+                        self.implicit_part(doc, start);
+                        continue;
+                    }
                     Some(_) => {
                         self.pos = start + 1 + w.len();
                         self.skip_call_syntax();
@@ -970,20 +979,70 @@ impl<'l> Parser<'l> {
         }
     }
 
+    /// Music at the top level of a file: the implicit sketch part. Music
+    /// written in several runs (split by a `#let` or a set rule) continues
+    /// the same part.
     fn implicit_part(&mut self, doc: &mut Document, start: usize) {
         let items = self.music_seq(End::TopLevel);
         let span = self.sp(start);
+        if let Some(p) = doc.parts.iter_mut().find(|p| p.implicit) {
+            if let Some(v) = p.staves.first_mut().and_then(|st| st.voices.first_mut()) {
+                v.extend(items);
+                return;
+            }
+        }
+        // A clef before the first note picks the sketch staff, so the first
+        // note is placed from that clef's middle line, as in a part written
+        // for an instrument in that clef.
+        let first = items.iter().find(|i| !matches!(i, Item::Cmd { cmd, .. } if !matches!(cmd, Command::Clef(_))));
+        let instrument = match first {
+            Some(Item::Cmd { cmd: Command::Clef(c), .. }) => match instruments::ClefKind::parse(c) {
+                Some(instruments::ClefKind::Bass) => "sketch-bass",
+                Some(instruments::ClefKind::Alto) => "sketch-alto",
+                Some(instruments::ClefKind::Tenor) => "sketch-tenor",
+                _ => "sketch",
+            },
+            _ => "sketch",
+        };
         doc.parts.push(PartDef {
-            handle: "voice".into(),
+            handle: "sketch".into(),
             handle_span: span,
-            instrument: "voice".into(),
+            instrument: instrument.into(),
             instrument_span: None,
             name: Some(String::new()),
             short_name: None,
             staves: vec![StaffDef { voices: vec![items], lyrics: vec![], span }],
             scope: 0,
             span,
+            implicit: true,
         });
+    }
+
+    /// Top-level music makes a sketch part only in a file (or movement) with
+    /// no `#part` blocks: next to real parts it would belong to none of them.
+    fn check_implicit(&mut self, doc: &Document) {
+        let Some(sketch) = doc.parts.iter().find(|p| p.implicit) else { return };
+        let Some(part) = doc.parts.iter().find(|p| !p.implicit) else { return };
+        // Point at the first word of the sketch music, not all of it.
+        let span = sketch.span;
+        let f = self.sources.file_of(span.start);
+        let (_, _, _, ls, le) = self.sources.locate(span.start, span.end);
+        let text = &f.text[ls..le];
+        let word = text.split(char::is_whitespace).next().unwrap_or("");
+        let first = Span { start: span.start, end: span.start + word.len().max(1) };
+        let handle = part.handle.clone();
+        let part_span = part.handle_span;
+        let what = match word.strip_prefix('#').map(|r| r.split(|c: char| !is_ident_char(c)).next().unwrap_or("")) {
+            Some(cmd) if !cmd.is_empty() => format!("`#{cmd}` at the top level of a file that has parts"),
+            _ => "music at the top level of a file that has parts".to_string(),
+        };
+        let help = format!("put it inside the part it belongs to, such as `#part({handle})[ … ]`");
+        self.error_at(first, what)
+            .code(E0007)
+            .label("belongs to no part")
+            .secondary(part_span, format!("this file has parts, such as `#part({handle})`"))
+            .note("notation at the top level becomes a sketch part only in a file with no `#part` blocks")
+            .help(help);
     }
 
     fn looks_like_music(&self) -> bool {
@@ -1213,7 +1272,7 @@ impl<'l> Parser<'l> {
         if !matches!(self.peek(), Some('[' | '{')) {
             // No body: the caller reports it.
             self.pos = save;
-            return Some(PartDef { handle, handle_span, instrument, instrument_span, name, short_name, staves: vec![], scope: 0, span: self.sp(start) });
+            return Some(PartDef { handle, handle_span, instrument, instrument_span, name, short_name, staves: vec![], scope: 0, span: self.sp(start), implicit: false });
         }
         let close = self.open_body(start, "part")?;
         let mut p = self.part_with_body(handle, handle_span, instrument, name, short_name, start, End::Char(close));
@@ -1269,7 +1328,7 @@ impl<'l> Parser<'l> {
             }
         }
         self.drum_lines = None;
-        PartDef { handle, handle_span, instrument, instrument_span: None, name, short_name, staves, scope: part_scope, span: self.sp(start) }
+        PartDef { handle, handle_span, instrument, instrument_span: None, name, short_name, staves, scope: part_scope, span: self.sp(start), implicit: false }
     }
 
     // ── movements ──────────────────────────────────────────────────────
@@ -1325,6 +1384,7 @@ impl<'l> Parser<'l> {
         self.outer_vars = Some(work_vars.keys().cloned().collect());
         let mut inner = Document::default();
         self.top_level_in(&mut inner, End::Char(close));
+        self.check_implicit(&inner);
         self.vars = work_vars;
         self.outer_vars = None;
         self.in_movement = false;
@@ -1816,6 +1876,18 @@ impl<'l> Parser<'l> {
                 }
             }
             if end == End::TopLevel {
+                // Inside `#movement[ … ]`, the movement's `]` ends its
+                // implicit music; manual beams `[ ]` nest as in a part.
+                if self.in_movement {
+                    if self.peek() == Some('[') {
+                        beams += 1;
+                    } else if self.peek() == Some(']') {
+                        if beams == 0 {
+                            break;
+                        }
+                        beams -= 1;
+                    }
+                }
                 // Top-level implicit music stops at a top-level keyword.
                 let r = self.rest();
                 if self.at_structure().is_some() || self.at_rule().is_some() || ["part ", "title ", "composer ", "let ", "include ", "style ", "global ", "score ", "score{", "parts ", "parts{", "parts("].iter().any(|k| r.starts_with(k)) {
@@ -4433,6 +4505,31 @@ mod tests {
         assert!(diags.iter().any(|d| d.full_text().contains("`#part` cannot go in music; help: it goes at the top level")), "{diags:?}");
         let (_, diags, _) = parse("#let staff = [ c4 ]");
         assert!(diags.iter().any(|d| d.full_text().contains("`staff` is a built-in command")), "{diags:?}");
+    }
+
+    #[test]
+    fn clef_at_top_level_starts_the_sketch_part() {
+        let (doc, diags, _) = parse("#clef(bass)\nc d e f\n#set notes(notehead-scale: 1.1)\ng a b c");
+        assert!(!diags.iter().any(|d| d.is_error()), "{diags:?}");
+        assert_eq!(doc.parts.len(), 1, "one sketch part, continued after the set rule");
+        let p = &doc.parts[0];
+        assert!(p.implicit);
+        assert_eq!(p.instrument, "sketch-bass");
+        assert!(matches!(p.staves[0].voices[0].first(), Some(Item::Cmd { cmd: Command::Clef(c), .. }) if c == "bass"));
+        let (doc, _, _) = parse("c d e f");
+        assert_eq!(doc.parts[0].instrument, "sketch");
+    }
+
+    #[test]
+    fn top_level_music_next_to_parts_is_an_error() {
+        for src in ["#clef(bass)\n#part(flute)[ c d ]", "#part(flute)[ c d ]\nc d e f"] {
+            let (_, diags, _) = parse(src);
+            let e = diags.iter().find(|d| d.is_error()).unwrap_or_else(|| panic!("no error for {src:?}"));
+            assert_eq!(e.code, "E0007");
+            assert!(e.full_text().contains("file that has parts") && e.full_text().contains("sketch part only in a file with no `#part` blocks"), "{e:?}");
+        }
+        let (_, diags, _) = parse("#movement[ #clef(bass) c d ]\n#movement[ #part(flute)[ c d ] ]");
+        assert!(!diags.iter().any(|d| d.is_error()), "each movement is checked on its own: {diags:?}");
     }
 
     #[test]
