@@ -158,6 +158,9 @@ pub struct PartDef {
     /// and other texts that are not written as commands.
     pub scope: u32,
     pub span: Span,
+    /// The sketch part made from music written at the top level of a file
+    /// with no `#part` blocks.
+    pub implicit: bool,
 }
 
 impl PartDef {
