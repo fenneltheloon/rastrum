@@ -18,6 +18,8 @@ use serde_json::{Map, Value};
 #[derive(Clone, Debug, Serialize)]
 pub struct SettingDoc {
     pub key: String,
+    /// `layout`, `notation` or `engraving` (see [`category`]).
+    pub category: Category,
     pub ty: &'static str,
     pub default: Value,
     pub doc: &'static str,
@@ -54,6 +56,7 @@ macro_rules! style_group {
                     doc: $doc,
                     settings: vec![ $( SettingDoc {
                         key: format!("{}.{}", $key, kebab(stringify!($field))),
+                        category: category(&format!("{}.{}", $key, kebab(stringify!($field)))),
                         ty: stringify!($ty),
                         default: serde_json::to_value(&d.$field).unwrap_or(Value::Null),
                         doc: $fdoc,
@@ -647,6 +650,152 @@ impl Style {
     }
 }
 
+/// Which of the three kinds of option a setting is, as in Dorico: `layout`
+/// (one output's page, staves, systems and spacing), `notation` (what the
+/// music says and the conventions it follows) or `engraving` (how it is
+/// drawn: sizes, thicknesses, distances, fonts).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Category {
+    Layout,
+    Notation,
+    Engraving,
+}
+
+impl Category {
+    pub const ALL: [Category; 3] = [Category::Layout, Category::Notation, Category::Engraving];
+
+    /// The set rule that takes these settings: `layout`, `notation`, `engraving`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Category::Layout => "layout",
+            Category::Notation => "notation",
+            Category::Engraving => "engraving",
+        }
+    }
+
+    pub fn from_name(n: &str) -> Option<Category> {
+        Category::ALL.into_iter().find(|c| c.name() == n)
+    }
+}
+
+/// The category of every setting of a group, unless [`CATEGORY_OF_KEY`] says otherwise.
+const CATEGORY_OF_GROUP: &[(&str, Category)] = {
+    use Category::*;
+    &[
+        ("page", Layout),
+        ("layout", Layout),
+        ("text", Engraving),
+        ("music", Engraving),
+        ("staves", Engraving),
+        ("notes", Engraving),
+        ("accidentals", Notation),
+        ("cautionary", Notation),
+        ("modernist", Notation),
+        ("second-viennese", Notation),
+        ("transposition", Notation),
+        ("beams", Notation),
+        ("slurs", Engraving),
+        ("articulations", Engraving),
+        ("dynamics", Engraving),
+        ("chords", Engraving),
+        ("barlines", Engraving),
+        ("brackets", Engraving),
+        ("bar-numbers", Layout),
+        ("names", Layout),
+        ("tuplets", Notation),
+        ("rests", Layout),
+        ("spacing", Layout),
+        ("marks", Notation),
+        ("lyrics", Engraving),
+        ("polymeter", Notation),
+        ("condense", Layout),
+        ("cues", Notation),
+        ("tab", Engraving),
+        ("capo", Notation),
+        ("pedals", Notation),
+        ("drawbars", Notation),
+        ("instruments", Notation),
+        ("movements", Layout),
+        ("fingering", Notation),
+        ("pluck", Notation),
+        ("string-number", Notation),
+        ("position", Notation),
+        ("barre", Notation),
+        ("sul", Notation),
+        ("hand", Notation),
+    ]
+};
+
+/// Settings whose category is not their group's.
+const CATEGORY_OF_KEY: &[(&str, Category)] = {
+    use Category::*;
+    &[
+        // Which staves a layout shows, and how far apart.
+        ("staves.gap", Layout),
+        ("staves.gap-within-part", Layout),
+        ("staves.clearance", Layout),
+        ("staves.hide-empty", Layout),
+        ("staves.hide-empty-first-system", Layout),
+        // Beam grouping is notation; the beams' shape is engraving.
+        ("beams.thickness", Engraving),
+        ("beams.spacing", Engraving),
+        ("beams.max-slope", Engraving),
+        ("beams.min-stem", Engraving),
+        ("chords.system", Layout),
+        ("barlines.connect", Layout),
+        ("barlines.double-before-key-change", Notation),
+        ("brackets.show", Layout),
+        ("brackets.by-family", Layout),
+        // How often bar numbers appear is layout; how they look is engraving.
+        ("bar-numbers.size", Engraving),
+        ("bar-numbers.style", Engraving),
+        ("bar-numbers.enclosure", Engraving),
+        ("bar-numbers.restart", Notation),
+        ("tuplets.bracket-thickness", Engraving),
+        ("rests.multi-rest-width", Engraving),
+        ("marks.metronome-scale", Engraving),
+        ("marks.rehearsal-enclosure", Engraving),
+        ("cues.size", Engraving),
+        ("cues.label-staff-gap", Engraving),
+        ("cues.label-gap", Engraving),
+        ("cues.in-score", Layout),
+        ("tab.show", Layout),
+        ("tab.rhythms", Layout),
+        ("tab.max-span", Notation),
+        ("tab.prefer-open-strings", Notation),
+        ("tab.tuning-label", Notation),
+        ("capo.roman", Engraving),
+        ("pedals.placement", Engraving),
+        ("pedals.stack", Engraving),
+        ("pedals.enclosure", Engraving),
+        ("pedals.scale", Engraving),
+        ("drawbars.shading", Engraving),
+        ("drawbars.scale", Engraving),
+        ("movements.numbers", Engraving),
+        ("movements.heading-align", Engraving),
+        ("movements.heading-size", Engraving),
+        ("movements.tacet-text", Notation),
+        ("movements.attacca-text", Notation),
+        ("fingering.placement", Engraving),
+        ("fingering.size", Engraving),
+        ("fingering.gap", Engraving),
+        ("fingering.stack-gap", Engraving),
+        ("pluck.placement", Engraving),
+        ("string-number.placement", Engraving),
+        ("barre.line", Engraving),
+    ]
+};
+
+/// The category of a dotted setting key (`beams.thickness` is engraving).
+pub fn category(key: &str) -> Category {
+    if let Some((_, c)) = CATEGORY_OF_KEY.iter().find(|(k, _)| *k == key) {
+        return *c;
+    }
+    let group = key.split_once('.').map_or(key, |(g, _)| g);
+    CATEGORY_OF_GROUP.iter().find(|(g, _)| *g == group).map_or(Category::Engraving, |(_, c)| *c)
+}
+
 /// The templates a file is engraved with (`layout.template`, `--template`).
 pub const TEMPLATES: &[&str] = &["score", "parts", "lead-sheet", "blank"];
 
@@ -893,6 +1042,28 @@ pub fn auto_staff_space(staves: usize) -> f64 {
         5..=8 => 1.5,
         9..=14 => 1.25,
         _ => 1.1,
+    }
+}
+
+#[cfg(test)]
+mod category_tests {
+    use super::*;
+
+    #[test]
+    fn every_group_and_override_names_a_real_setting() {
+        let keys = Style::keys();
+        for (g, _) in CATEGORY_OF_GROUP {
+            assert!(keys.iter().any(|k| k.starts_with(&format!("{g}."))), "no group `{g}`");
+        }
+        for g in Style::docs() {
+            assert!(CATEGORY_OF_GROUP.iter().any(|(x, _)| *x == g.key), "group `{}` has no category", g.key);
+        }
+        for (k, _) in CATEGORY_OF_KEY {
+            assert!(keys.contains(&k.to_string()), "no setting `{k}`");
+        }
+        assert_eq!(category("beams.thickness"), Category::Engraving);
+        assert_eq!(category("beams.auto"), Category::Notation);
+        assert_eq!(category("page.size"), Category::Layout);
     }
 }
 
