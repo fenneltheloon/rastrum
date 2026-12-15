@@ -57,7 +57,8 @@ the build with a message naming the chapter. Broken examples can't be published.
 
 | Placeholder | Expands to |
 |---|---|
-| `\{{#rastrum style-reference}}` | every style setting, grouped |
+| `\{{#rastrum style-reference}}` | every style setting, by kind and group |
+| `\{{#rastrum style-reference engraving}}` | the settings of one kind: `layout`, `notation` or `engraving` |
 | `\{{#rastrum style-reference beams}}` | one group |
 | `\{{#rastrum commands}}` | every command |
 | `\{{#rastrum commands Dynamics}}` | one category |

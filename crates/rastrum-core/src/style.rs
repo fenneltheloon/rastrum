@@ -591,6 +591,7 @@ impl Style {
                 continue;
             };
             for (k, v) in flatten(obj) {
+                let k = strip_category(k, &mut problems);
                 if !known.contains(&k) {
                     problems.push(unknown_key_message(&k, &known));
                     continue;
@@ -923,15 +924,34 @@ fn flatten(obj: &Map<String, Value>) -> Vec<(String, Value)> {
     for (k, v) in obj {
         let k = k.replace('_', "-");
         match v {
-            Value::Object(inner) if !k.contains('.') => {
-                for (ik, iv) in inner {
-                    out.push((format!("{k}.{}", ik.replace('_', "-")), iv.clone()));
+            // Nested to any depth: `{"engraving": {"beams": {"thickness": 0.6}}}`.
+            Value::Object(inner) => {
+                for (ik, iv) in flatten(inner) {
+                    out.push((format!("{k}.{ik}"), iv));
                 }
             }
             _ => out.push((k, v.clone())),
         }
     }
     out
+}
+
+/// `engraving.beams.thickness` → `beams.thickness`: a key written under its
+/// kind, as `#set engraving(beams: (thickness: 0.6))` writes it. A problem if
+/// the kind is not the setting's.
+fn strip_category(k: String, problems: &mut Vec<String>) -> String {
+    let mut parts = k.splitn(2, '.');
+    let (Some(first), Some(rest)) = (parts.next(), parts.next()) else { return k };
+    let Some(cat) = Category::from_name(first) else { return k };
+    if !rest.contains('.') {
+        return k;
+    }
+    let c = category(rest);
+    if c != cat {
+        let a = |c: Category| if c == Category::Engraving { "an" } else { "a" };
+        problems.push(format!("`{rest}` is {} {} setting, not {} {} one; using it anyway (write `{}.{rest}`)", a(c), c.name(), a(cat), cat.name(), c.name()));
+    }
+    rest.to_string()
 }
 
 /// Convert a value written loosely (bare words, numbers as strings, lengths)
@@ -1064,6 +1084,15 @@ mod category_tests {
         assert_eq!(category("beams.thickness"), Category::Engraving);
         assert_eq!(category("beams.auto"), Category::Notation);
         assert_eq!(category("page.size"), Category::Layout);
+    }
+
+    #[test]
+    fn host_overrides_under_their_kind() {
+        let (st, p) = Style::resolve(&[&serde_json::json!({"engraving": {"beams": {"thickness": 0.9}}, "layout.page.size": "a5", "notation.slurs.clearance": 2})]);
+        assert_eq!(st.beams.thickness, 0.9);
+        assert_eq!(st.page.size, "a5");
+        assert_eq!(st.slurs.clearance, 2.0);
+        assert_eq!(p, vec!["`slurs.clearance` is an engraving setting, not a notation one; using it anyway (write `engraving.slurs.clearance`)".to_string()]);
     }
 }
 
