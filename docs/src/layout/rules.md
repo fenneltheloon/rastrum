@@ -119,7 +119,11 @@ written before its first note.
 
 Style settings (layout, notation and engraving), `page` and `info` apply to the whole score or movement,
 so they are set outside music; in music they are an error that shows where
-to write them.
+to write them. The settings of how notes look are the exception:
+`#set noteheads(shape: …, shape-notes: …, names: …, color: …)` and
+`#set notes(color: …)` may also be written in music, and last from there to
+the end of the block, like a show rule (see [noteheads, shape notes and
+colour](../guide/noteheads.md)).
 
 ## Default rules
 
