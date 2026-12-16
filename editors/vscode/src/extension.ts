@@ -4,6 +4,7 @@
 
 import * as vscode from "vscode";
 import {
+  ExecuteCommandRequest,
   LanguageClient,
   LanguageClientOptions,
   ServerOptions,
@@ -62,6 +63,11 @@ async function startClient(context: vscode.ExtensionContext) {
     },
   };
   client = new LanguageClient("rastrum", "Rastrum", serverOptions, clientOptions);
+  // The server lists its commands (rastrum.preview, …) for every editor; the
+  // client would register them as VS Code commands, which clashes with this
+  // extension's own commands of the same names. They are sent with `run`.
+  const exec: any = client.getFeature(ExecuteCommandRequest.method);
+  exec.initialize = () => undefined;
   try {
     await client.start();
   } catch (e) {
