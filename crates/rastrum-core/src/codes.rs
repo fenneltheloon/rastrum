@@ -412,9 +412,9 @@ rule for the parts that are only there to be cued.
 #show @oboe: none
 ```
 "##;
-E0119, "bare duration with no note to repeat", r##"A duration on its own repeats the last note or chord of the voice with the
-new length: `a4 8` is a quarter A and an eighth A. At the start of a voice
-there is no note to repeat, and rests and spacers are not repeated.
+E0119, "bare duration with nothing to repeat", r##"A duration on its own repeats the last note, chord or rest of the voice with
+the new length: `a4 8` is a quarter A and an eighth A, `r4 8` a quarter rest
+and an eighth rest. At the start of a voice there is nothing to repeat.
 
 ```rastrum,fail
 #part(violin)[ 4 a8 b ]

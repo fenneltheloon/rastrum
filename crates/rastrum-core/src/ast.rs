@@ -631,8 +631,8 @@ pub enum Item {
         arts: Vec<Articulation>,
         span: Span,
     },
-    /// A bare duration, `a4 8`: the last note or chord of the voice again,
-    /// with this duration (`8`) or the one carried over.
+    /// A bare duration, `a4 8`: the last note, chord, rest, spacer or rhythm
+    /// slash of the voice again, with this duration.
     Repeat {
         dur: Option<Duration>,
         arts: Vec<Articulation>,
