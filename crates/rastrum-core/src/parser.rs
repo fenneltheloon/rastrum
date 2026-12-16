@@ -2237,6 +2237,25 @@ impl<'l> Parser<'l> {
         self.bump(); // '-'
         let r = self.rest();
         let word = r.find(|c: char| !c.is_ascii_alphabetic()).unwrap_or(r.len());
+        // `c4-d`, `c4-u`: a down-bow or up-bow.
+        let bowing = match &r[..word] {
+            "d" => Some(Articulation::DownBow),
+            "u" => Some(Articulation::UpBow),
+            _ => None,
+        };
+        if let Some(a) = bowing {
+            self.pos += word;
+            if !ends(self.rest()) && !self.at_text_prefix() && !self.at_fingering() {
+                let tok: String = self.rest().chars().take_while(|c| !c.is_whitespace()).collect();
+                let here = self.pos;
+                let what = self.src[start..here].to_string();
+                let sp = self.g(here, here);
+                self.error_in(here, here + tok.len(), format!("unexpected `{tok}` after `{what}`")).code(E0003).suggest(sp, " ", "separate them with a space");
+            }
+            items.push(self.cmd(Command::Articulation(a), start));
+            self.cmd_end = self.pos;
+            return;
+        }
         let (end_hairpin, dynamic, hairpin, len) = match r.chars().next() {
             Some('!') => {
                 let w = r[1..].find(|c: char| !c.is_ascii_alphabetic()).unwrap_or(r.len() - 1);
@@ -2262,10 +2281,10 @@ impl<'l> Parser<'l> {
         if len == 0 {
             let tok: String = r.chars().take_while(|c| !c.is_whitespace()).collect();
             self.pos += tok.len();
-            self.error(start, format!("expected a dynamic or a hairpin after `-`, found `-{tok}`"))
+            self.error(start, format!("expected a dynamic, a hairpin or a bowing after `-`, found `-{tok}`"))
                 .code(E0010)
-                .label("not a dynamic or hairpin")
-                .help("e.g. `c4-p`, `c4-mf<`, `c4-!`");
+                .label("not a dynamic, hairpin or bowing")
+                .help("e.g. `c4-p`, `c4-mf<`, `c4-!`, or `c4-d` / `c4-u` for a down-bow or up-bow");
             return;
         }
         self.pos += len;
@@ -4628,6 +4647,7 @@ fn articulation_named(name: &str) -> Option<Articulation> {
         "stopped" => Articulation::Stopped,
         "snap" => Articulation::Snap,
         "breath" => Articulation::Breath,
+        "retake" => Articulation::Retake,
         "caesura" => Articulation::Caesura,
         _ => return None,
     })
@@ -5151,7 +5171,7 @@ mod tests {
         let (doc, diags, _) = parse("#part(drums)[ hh4-p bd-< sn ]");
         assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
         assert_eq!(doc.parts[0].staves[0].voices[0].len(), 5);
-        for (src, want) in [("#part(violin)[ c4 p d ]", "`c4-p`"), ("#part(violin)[ c4 ! ]", "`c4-!`"), ("#part(violin)[ c4-x ]", "expected a dynamic or a hairpin after `-`")] {
+        for (src, want) in [("#part(violin)[ c4 p d ]", "`c4-p`"), ("#part(violin)[ c4 ! ]", "`c4-!`"), ("#part(violin)[ c4-x ]", "expected a dynamic, a hairpin or a bowing after `-`")] {
             let (_, diags, _) = parse(src);
             assert!(diags.iter().any(|d| d.is_error() && d.full_text().contains(want)), "{src}: {diags:?}");
         }

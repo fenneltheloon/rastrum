@@ -164,7 +164,9 @@ breve, followed by any dots.
 ```
 "##;
 E0010, "dynamic or hairpin not attached", r##"Dynamics and hairpins attach to the note they start on with `-`: `c4-p`,
-`c4-<`, and a hairpin ends on a note with `-!` (or on a dynamic, `-!f`).
+`c4-<`, and a hairpin ends on a note with `-!` (or on a dynamic, `-!f`). The
+same `-` also attaches a bowing, `c4-d` (down-bow) or `c4-u` (up-bow); any
+other word after it is this error.
 
 ```rastrum,fail
 #part(violin)[ c4 p d e f ]

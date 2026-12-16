@@ -34,6 +34,7 @@
     { "name": "constant.numeric.fingering.rastrum", "match": "(?<=[^\\s(\\[|])[-^_](?:\\d+|[tT]\\d*|[hRL])(?:-(?:\\d+|[tT]\\d*|[hRL]))*(?![A-Za-z0-9.])" },
     { "name": "constant.numeric.fingering.rastrum", "match": "(?<=[^\\s(\\[|])\\+[pimacex1-5]+(?![A-Za-z0-9])" },
     { "name": "string.quoted.double.rastrum", "begin": "\"", "end": "\"", "patterns": [{ "name": "constant.character.escape.rastrum", "match": "\\\\." }] },
+    { "name": "keyword.operator.bowing.rastrum", "match": "(?<=\\S)-[du](?![A-Za-z])" },
     { "name": "support.function.dynamic.rastrum", "match": "-(?:!(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|fp|fz|rfz?|sfzp|n|pf)|(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|fp|fz|rfz?|sfzp|n|pf)[<>]?)(@[A-Za-z0-9_-]+)?" },
     { "name": "support.function.hairpin.rastrum", "match": "-[<>!](@[A-Za-z0-9_-]+)?" },
     { "name": "support.function.dynamic.rastrum", "match": "#(?:!(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|fp|fz|rfz?|sfzp|n|pf)\\b|(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|fp|fz|rfz?|sfzp|n|pf)[<>])(@[A-Za-z0-9_-]+)?" },
@@ -55,7 +56,7 @@
       "patterns": [{ "include": "#arguments" }]
     },
     { "name": "support.function.command.rastrum", "match": "#[A-Za-z0-9][A-Za-z0-9-]*" },
-    { "name": "support.function.command.rastrum", "match": "(?<=^|[\\s(\\[])(?:slashed-grace|staccatissimo|appoggiatura|acciaccatura|beamgroups|sustainOff|textbelow|tablature|rehearsal|anacrusis|linebreak|flageolet|endline|vline|line|transpose|sustainOn|voiceTwo|staccato|voiceOne|position|harmonic|autobeam|oneVoice|snappizz|stemdown|stemauto|marcato|beaming|caesura|breathe|stopped|fermata|downbow|partial|mordent|attacca|markup|stemup|breath|accent|tuplet|tuning|ottava|nobeam|ending|pickup|tenuto|above|unped|pedal|prall|upbow|times|trill|grace|volta|below|break|pedup|tempo|segno|time|stem|open|snap|coda|loco|clef|turn|only|mark|text|expr|capo|cue|key|ped|tab|tr|rh|lh)(?=$|[\\s()\\[\\]|])" },
+    { "name": "support.function.command.rastrum", "match": "(?<=^|[\\s(\\[])(?:slashed-grace|staccatissimo|appoggiatura|acciaccatura|beamgroups|sustainOff|textbelow|tablature|rehearsal|retake|anacrusis|linebreak|flageolet|endline|vline|line|transpose|sustainOn|voiceTwo|staccato|voiceOne|position|harmonic|autobeam|oneVoice|snappizz|stemdown|stemauto|marcato|beaming|caesura|breathe|stopped|fermata|downbow|partial|mordent|attacca|markup|stemup|breath|accent|tuplet|tuning|ottava|nobeam|ending|pickup|tenuto|above|unped|pedal|prall|upbow|times|trill|grace|volta|below|break|pedup|tempo|segno|time|stem|open|snap|coda|loco|clef|turn|only|mark|text|expr|capo|cue|key|ped|tab|tr|rh|lh)(?=$|[\\s()\\[\\]|])" },
     { "name": "entity.name.tag.span.rastrum", "match": "[()](@[A-Za-z0-9_-]+)?" },
     { "name": "keyword.operator.barline.rastrum", "match": ":?\\|[:.|!]?|:\\|" },
     { "name": "constant.numeric.tuplet.rastrum", "match": "\\b\\d+(?::\\d+|/\\d+)?(?=\\{)" },

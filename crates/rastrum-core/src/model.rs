@@ -3135,6 +3135,19 @@ mod tests {
         d.iter().map(|d| d.code).collect()
     }
 
+    #[test]
+    fn bowing_shorthands() {
+        use crate::ast::Articulation::*;
+        let (s, d) = build_src("#part(violin)[ c4-d d*-u e>-d-f <c e g>4-u | g8-d( a) b2 #retake c4-d^\"pont.\" ]");
+        assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
+        let arts: Vec<_> = s.staves[0].voices[0].events.iter().map(|e| e.arts.clone()).collect();
+        assert_eq!(arts, vec![vec![DownBow], vec![Staccato, UpBow], vec![Accent, DownBow], vec![UpBow], vec![DownBow], vec![], vec![Retake], vec![DownBow]]);
+        assert_eq!(texts(&s, 0).len(), 1);
+        // Any other word after `-` is still an error that names the bowings.
+        let (_, d) = build_src("#part(violin)[ c4-x ]");
+        assert!(d.iter().any(|d| d.is_error() && d.full_text().contains("`c4-d` / `c4-u`")), "{d:?}");
+    }
+
     /// Sounding pitch names of the first staff's first voice.
     fn sounding(src: &str) -> Vec<String> {
         let (s, d) = build_src(src);

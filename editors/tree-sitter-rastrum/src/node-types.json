@@ -63,6 +63,10 @@
           "named": true
         },
         {
+          "type": "bowing",
+          "named": true
+        },
+        {
           "type": "dynamic",
           "named": true
         },
@@ -956,6 +960,10 @@
     "type": "block_comment",
     "named": true,
     "extra": true
+  },
+  {
+    "type": "bowing",
+    "named": true
   },
   {
     "type": "chord_end",
