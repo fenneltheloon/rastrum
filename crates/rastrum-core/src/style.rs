@@ -496,6 +496,26 @@ style_group!(SulStyle, "sul", "Sul (string) lines", "Passages on one string, `#s
     style: String = s("text"); "`text` (sul G) or `roman` (IV, counted from the highest string)."
 });
 
+style_group!(LineStyle, "lines", "Lines", "Lines over the music (`#line`) and beside chords (`#vline`): the defaults for what a line's arguments leave out, and how lines are drawn. Their text is the `line` element." {
+    style: String = s("solid"); "The body of a line: `solid`, `dashed`, `dotted`, `wavy` or `zigzag`."
+    start: String = s("none"); "The cap at the start of a line: `none`, `arrow`, `open-arrow`, `hook` (bent toward the staff), `hook-up`, `hook-down` or `bar`."
+    end: String = s("none"); "The cap at the end of a line, as `lines.start`."
+    placement: String = s("above"); "The side of the staff a line goes when its placement is `auto`: `above` or `below`. The lower voice of a staff with several voices puts its lines below."
+    thickness: f64 = 0.16; "Line thickness."
+    dash_length: f64 = 0.6; "Length of a dash of a dashed line."
+    dash_gap: f64 = 0.4; "Gap between the dashes of a dashed line."
+    dot_gap: f64 = 0.45; "Distance between the dots of a dotted line, centre to centre."
+    wave_length: f64 = 1.0; "Length of one wave of a wavy or zigzag line."
+    wave_height: f64 = 0.5; "Height of a wavy or zigzag line, from crest to trough."
+    hook_length: f64 = 0.8; "Length of a hook cap."
+    arrow_length: f64 = 0.9; "Length of an arrowhead."
+    arrow_width: f64 = 0.7; "Width of an arrowhead."
+    text_gap: f64 = 0.4; "Gap between a line and its text."
+    staff_distance: f64 = 0.6; "Least distance between a line and the music it goes over, and between stacked lines."
+    continuation_text: bool = true; "Repeat a line's start text in parentheses where it continues after a system break."
+    color: String = s("auto"); "Colour of lines; `auto` is black. Their text is coloured by `#show line: set text(fill: …)`."
+});
+
 style_group!(HandStyle, "hand", "Hand marks", "Hand marks, `rh` and `lh`. Their text is the `hand` element." {
     labels: String = s("english"); "`english` (r.h., l.h.), `italian` (m.d., m.s.), `french` (m.d., m.g.) or `german` (r.H., l.H.)."
 });
@@ -553,6 +573,7 @@ pub struct Style {
     pub barre: BarreStyle,
     pub sul: SulStyle,
     pub hand: HandStyle,
+    pub lines: LineStyle,
 }
 
 impl Style {
@@ -603,6 +624,7 @@ impl Style {
             BarreStyle::group_doc(),
             SulStyle::group_doc(),
             HandStyle::group_doc(),
+            LineStyle::group_doc(),
         ]
     }
 
@@ -765,6 +787,7 @@ const CATEGORY_OF_GROUP: &[(&str, Category)] = {
         ("barre", Notation),
         ("sul", Notation),
         ("hand", Notation),
+        ("lines", Engraving),
     ]
 };
 
@@ -830,6 +853,8 @@ const CATEGORY_OF_KEY: &[(&str, Category)] = {
         ("pluck.placement", Engraving),
         ("string-number.placement", Engraving),
         ("barre.line", Engraving),
+        ("lines.placement", Notation),
+        ("lines.continuation-text", Notation),
         // Colours are engraving, whatever their group.
         ("noteheads.color", Engraving),
         ("accidentals.color", Engraving),
@@ -871,6 +896,10 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("barre.label", &["C", "B", "CB"]),
     ("barre.line", &["dashed", "solid"]),
     ("sul.style", &["text", "roman"]),
+    ("lines.style", crate::parser::LINE_STYLES),
+    ("lines.start", crate::parser::LINE_CAPS),
+    ("lines.end", crate::parser::LINE_CAPS),
+    ("lines.placement", &["above", "below"]),
     ("hand.labels", &["english", "italian", "french", "german"]),
     ("tab.rhythms", &["auto", "on", "off"]),
     ("tab.stem-direction", &["up", "down"]),

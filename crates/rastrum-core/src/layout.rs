@@ -19,6 +19,7 @@ use crate::style::Style;
 use crate::Options;
 
 mod fingering;
+mod lines;
 mod tab;
 
 /// Space between a clef change drawn before a barline and the barline.
@@ -3152,18 +3153,9 @@ impl<'a> Engraver<'a> {
                 });
                 has_dyn_below |= dyn_below;
             }
-            // Hairpins. Overlapping ones are stacked in lanes away from the staff.
-            let mut lanes = vec![0usize; v.hairpins.len()];
-            let mut order: Vec<usize> = (0..v.hairpins.len()).collect();
-            order.sort_by_key(|&i| (v.hairpins[i].start, std::cmp::Reverse(v.hairpins[i].end)));
-            let mut placed: Vec<(usize, usize, usize)> = vec![];
-            for &i in &order {
-                let h = &v.hairpins[i];
-                // Hairpins that only touch end-to-start share a lane.
-                let lane = (0..).find(|l| !placed.iter().any(|&(s, e, ll)| ll == *l && s < h.end && h.start < e)).unwrap();
-                placed.push((h.start, h.end, lane));
-                lanes[i] = lane;
-            }
+            // Hairpins. Overlapping ones are stacked in lanes away from the
+            // staff; hairpins that only touch end-to-start share a lane.
+            let lanes = lines::span_lanes(&v.hairpins.iter().map(|h| (h.start, h.end)).collect::<Vec<_>>(), true);
             let gap = dy.hairpin_gap;
             for (hi, h) in v.hairpins.iter().enumerate() {
                 let lane = lanes[hi] as f64;
@@ -3344,6 +3336,9 @@ impl<'a> Engraver<'a> {
                 c.text(*x, chord_y, chord_text(cs), ts.chord_size, "start", "normal", "chord");
             }
         }
+        // Lines from note to note and beside chords: part of the music,
+        // which the texts keep clear of.
+        self.draw_note_lines(c, plan, si, m_first, m_last, x0, x_end);
         // Staff text clears only the music drawn under it (notes, beams,
         // chord symbols), not the highest point of the whole system, so a
         // text sits close to the staff where the music is low. A text that
@@ -3406,6 +3401,106 @@ impl<'a> Engraver<'a> {
                 };
                 let y = if goes_below { clear(x0, x1, size, below_at(c, x0, x1, size), false) } else { clear(x0, x1, size, above_at(c, x0, x1), true) };
                 c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, if m.role.is_empty() { "expression" } else { m.role }, &m.args);
+            }
+        }
+
+        // Lines over the music (`#line`): outside the staff and its texts,
+        // stacked in lanes as hairpins are, the earliest nearest the staff.
+        let lst = &sty.lines;
+        // Placed lines: x range, top, bottom, lane, below.
+        let mut drawn: Vec<(f64, f64, f64, f64, usize, bool)> = vec![];
+        for (vi, v) in st.voices.iter().enumerate() {
+            drawn.retain(|_| false);
+            let shown: Vec<usize> = (0..v.lines.len()).filter(|&i| !v.lines[i].spec.notes).collect();
+            let lanes = lines::span_lanes(&shown.iter().map(|&i| (v.lines[i].start, v.lines[i].end)).collect::<Vec<_>>(), false);
+            let mut order: Vec<usize> = (0..shown.len()).collect();
+            order.sort_by_key(|&k| (lanes[k], v.lines[shown[k]].start));
+            // A dynamics line's lines go on its side of the staff; the lower
+            // of several voices puts its lines below.
+            let spacers = |v: &crate::model::Voice| !v.events.is_empty() && v.events.iter().all(|e| e.kind == EvKind::Skip);
+            let auto_below = if spacers(v) {
+                v.dyn_place.map_or(staff_below, |above| !above)
+            } else {
+                let voices: Vec<usize> = music_voices.iter().copied().filter(|&m| !spacers(&st.voices[m])).collect();
+                (voices.len() > 1 && voices.iter().position(|&m| m == vi).is_some_and(|k| k > 0)) || lst.placement == "below"
+            };
+            for k in order {
+                let l = &v.lines[shown[k]];
+                let (ea, eb) = (&v.events[l.start], &v.events[l.end]);
+                if eb.measure < m_first || ea.measure > m_last {
+                    continue;
+                }
+                let look = lines::Look::of(&l.spec, lst);
+                let (starts, ends) = (in_sys(ea.measure), in_sys(eb.measure));
+                let below = match l.spec.placement {
+                    Placement::Above => false,
+                    Placement::Below => true,
+                    Placement::Auto => auto_below,
+                };
+                let xa = if starts { self.ex(plan, si, vi, l.start) } else { x0 + plan.prefix };
+                let xb = if ends { self.line_end_x(plan, si, vi, l.end) } else { x_end - 0.5 };
+                // Its texts: the start text (in parentheses after a break), the middle and the end.
+                let size = ts.expression_size;
+                let start_text = match (&l.spec.text, starts) {
+                    (Some(t), true) => Some(t.clone()),
+                    (Some(t), false) if lst.continuation_text => Some(crate::ast::LineText { text: format!("({})", t.text), markup: t.markup }),
+                    _ => None,
+                };
+                let end_text = l.spec.end_text.clone().filter(|_| ends);
+                let width = |t: &crate::ast::LineText| text_width(&if t.markup { markup_plain(&t.text) } else { t.text.clone() }, size, false);
+                let gap = lst.text_gap;
+                let bx0 = start_text.as_ref().map_or(xa, |t| xa + width(t) + gap);
+                let bx1 = end_text.as_ref().map_or(xb, |t| xb - width(t) - gap);
+                let xb = xb.max(bx0 + 0.5).max(xa + start_text.as_ref().map_or(0.0, |t| width(t)));
+                let bx1 = bx1.max(bx0);
+                // How far it reaches above (a) and below (b) the line: the
+                // body, the caps and the texts, whose middle sits on the line.
+                let toward = if below { -1.0 } else { 1.0 };
+                let (cap_up, cap_down) = look.cap_reach(toward, starts, ends);
+                let hw = look.half_width();
+                let has_text = start_text.is_some() || end_text.is_some() || l.spec.middle.is_some();
+                let (mut a, mut b) = (hw.max(cap_up), hw.max(cap_down));
+                if has_text {
+                    a = a.max(size * 0.4);
+                    b = b.max(size * 0.6);
+                }
+                let h = a + b;
+                let dist = lst.staff_distance;
+                // Outside the lines of lower lanes that it overlaps.
+                let lane = lanes[k];
+                let under = drawn.iter().filter(|d| d.4 < lane && d.5 == below && d.0 < xb && xa < d.1);
+                let y = if below {
+                    let bound = under.map(|d| d.3).fold(f64::NEG_INFINITY, f64::max) + dist + 0.75 * h;
+                    clear(xa, xb, h, (below_at(c, xa, xb, h) - 0.8 + dist).max(bound), false)
+                } else {
+                    let bound = under.map(|d| d.2).fold(f64::INFINITY, f64::min) - dist - 0.25 * h;
+                    clear(xa, xb, h, (above_at(c, xa, xb) + 0.8 - dist - 0.25 * h).min(bound), true)
+                };
+                let ly = y + 0.25 * h - b;
+                drawn.push((xa, xb, ly - a, ly + b, lane, below));
+                let ty = ly + size * 0.35;
+                if let Some(t) = &start_text {
+                    c.markup_in(l.spec.scope, xa, ty, &t.text, t.markup, size, "start", "normal", "line", "");
+                }
+                if let Some(t) = &end_text {
+                    c.markup_in(l.spec.scope, xb, ty, &t.text, t.markup, size, "end", "normal", "line", "");
+                }
+                let hook = (0.0, toward);
+                match &l.spec.middle {
+                    Some(t) if bx1 - bx0 > width(t) + 2.0 * gap + 1.0 => {
+                        // The line breaks round its middle text.
+                        let mid = (bx0 + bx1) / 2.0;
+                        let half = width(t) / 2.0 + gap;
+                        c.markup_in(l.spec.scope, mid, ty, &t.text, t.markup, size, "middle", "normal", "line", "");
+                        look.draw(c, (bx0, ly), (mid - half, ly), starts, false, hook);
+                        look.draw(c, (mid + half, ly), (bx1, ly), false, ends, hook);
+                    }
+                    Some(t) => {
+                        c.markup_in(l.spec.scope, (bx0 + bx1) / 2.0, ty, &t.text, t.markup, size, "middle", "normal", "line", "");
+                    }
+                    None if bx1 > bx0 + 0.3 => look.draw(c, (bx0, ly), (bx1, ly), starts, ends, hook),
+                    None => {}
+                }
             }
         }
 
@@ -3633,6 +3728,20 @@ impl<'a> Engraver<'a> {
     }
 
     /// The size of a text in staff spaces: its `size:` option, or `default`.
+    /// Where a line over the music ends at event `ei`: at the end of the
+    /// event's duration, just before the next note or barline, and at least
+    /// just past its notehead.
+    fn line_end_x(&self, plan: &SystemPlan, si: usize, vi: usize, ei: usize) -> f64 {
+        let e = &self.s.staves[si].voices[vi].events[ei];
+        let x = self.ex(plan, si, vi, ei);
+        let past_head = x + self.shapes[si][vi][ei].head_w + 0.3;
+        let ui = self.unit_of_measure[e.measure];
+        let k = ui - plan.units.start;
+        let end = e.end();
+        let next = if plan.cols[k].iter().any(|c| c.0 >= end) { self.x_of(plan, end, e.measure) } else { self.unit_end_x(plan, ui) };
+        (next - 0.6).max(past_head)
+    }
+
     fn markup_size(&self, m: &Markup, default: f64) -> f64 {
         let sp = self.page.staff_space_mm.max(0.1);
         match m.size {

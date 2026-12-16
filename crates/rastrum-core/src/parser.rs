@@ -142,6 +142,7 @@ pub fn parse_project(src: &str, loader: Loader) -> (Document, Vec<Diagnostic>, S
         legacy_body: false,
         scopes: vec![],
         scope: 0,
+        line_count: 0,
         part_scope: None,
         look: Look::default(),
     };
@@ -209,6 +210,8 @@ struct Parser<'l> {
     /// (0: none). See [`ScopeNode`].
     scopes: Vec<ScopeNode>,
     scope: u32,
+    /// Lines over bracketed music so far: each gets a name of its own.
+    line_count: u32,
     /// How notes look in the music being read (`#set noteheads(…)` in
     /// music), until the end of the block it was set in.
     look: Look,
@@ -2379,7 +2382,7 @@ impl<'l> Parser<'l> {
             self.error_in(start, start + name.len(), format!("missing space before `{name}`")).code(E0003).suggest(sp, " ", "it is separate from the note: add a space");
         }
         let canonical = canonical.to_string();
-        let call = if wants_args || (matches!(entry.name(), "cresc" | "dim" | "!") && after == Some('@')) { self.call(entry) } else { Call::default() };
+        let call = if wants_args || (matches!(entry.name(), "cresc" | "dim" | "!" | "line" | "endline") && after == Some('@')) { self.call(entry) } else { Call::default() };
         self.check_args(&name, &call, entry);
         if let Some(item) = self.build_command(&canonical, &name, call, start) {
             items.push(item);
@@ -2865,6 +2868,22 @@ impl<'l> Parser<'l> {
             self.line_command(&canonical, &name, call, start, items);
             return;
         }
+        if canonical == "line" {
+            if let Some(Content::Music(music)) = call.body.take() {
+                // `#line(…)[ … ]`: from the first note of the music to its last.
+                self.check_args(&name, &call, entry);
+                let Some(spec) = self.line_spec(&call) else { return };
+                if call.span_id.is_some() || call.named("id").is_some() {
+                    self.error(start, "a line over bracketed music needs no name").code(E0008).help("it ends with its music; name a line that starts and ends at notes: `c4 #line@a d e #endline@a`");
+                }
+                self.line_count += 1;
+                let id = Some(format!("\u{0}{}", self.line_count));
+                items.push(self.cmd(Command::LineOpen { id: id.clone(), spec, here: true }, start));
+                items.extend(music);
+                items.push(self.cmd(Command::LineClose(id), start));
+                return;
+            }
+        }
         self.check_args(&name, &call, entry);
         if let Some(item) = self.build_command(&canonical, &name, call, start) {
             items.push(item);
@@ -3002,6 +3021,74 @@ impl<'l> Parser<'l> {
         items.push(self.cmd(Command::LineEnd { role }, start));
     }
 
+    /// The look of a line from the arguments of `#line(…)`; `None` after an
+    /// error.
+    fn line_spec(&mut self, call: &Call) -> Option<LineSpec> {
+        let mut spec = LineSpec { scope: self.scope, ..LineSpec::default() };
+        if let Some(a) = call.get(0, "style").cloned() {
+            spec.style = Some(self.line_choice(&a, "style", LINE_STYLES)?);
+        }
+        for (key, slot) in [("start", &mut spec.start_cap), ("end", &mut spec.end_cap)] {
+            if let Some(a) = call.named(key).cloned() {
+                *slot = Some(self.line_choice(&a, key, LINE_CAPS)?);
+            }
+        }
+        for (key, slot) in [("text", &mut spec.text), ("middle", &mut spec.middle), ("end-text", &mut spec.end_text)] {
+            if let Some(a) = call.named(key) {
+                let t = a.text.trim();
+                *slot = Some(if !a.quoted && t.starts_with('[') && t.ends_with(']') {
+                    LineText { text: t[1..t.len() - 1].to_string(), markup: true }
+                } else {
+                    LineText { text: t.to_string(), markup: false }
+                });
+            }
+        }
+        if let Some(a) = call.named("placement").cloned() {
+            spec.placement = match self.line_choice(&a, "placement", &["above", "below", "auto"])?.as_str() {
+                "above" => Placement::Above,
+                "below" => Placement::Below,
+                _ => Placement::Auto,
+            };
+        }
+        if let Some(a) = call.named("attach").cloned() {
+            spec.notes = self.line_choice(&a, "attach", &["staff", "notes"])? == "notes";
+        }
+        spec.thickness = self.line_thickness(call)?;
+        if let Some(a) = call.named("color").cloned() {
+            spec.color = Some(self.look_value("lines.color", &a)?);
+        }
+        Some(spec)
+    }
+
+    /// One of `allowed`, or an error that lists them.
+    fn line_choice(&mut self, a: &Arg, key: &str, allowed: &[&str]) -> Option<String> {
+        let v = a.text.trim();
+        if allowed.contains(&v) {
+            return Some(v.to_string());
+        }
+        let list = allowed.iter().map(|w| format!("`{w}`")).collect::<Vec<_>>().join(", ");
+        let near = closest(v, &allowed.iter().map(|w| w.to_string()).collect::<Vec<_>>()).map(str::to_string);
+        let mut e = self.arg_error(a, format!("`{v}` is not a line {key}")).help(format!("expected {list}"));
+        if let Some(n) = near {
+            e = e.note(format!("did you mean `{n}`?"));
+        }
+        let _ = e;
+        None
+    }
+
+    /// `thickness: 0.2`: a positive number of staff spaces. `Some(None)`
+    /// when not given; `None` after an error.
+    fn line_thickness(&mut self, call: &Call) -> Option<Option<String>> {
+        let Some(a) = call.named("thickness").cloned() else { return Some(None) };
+        match a.text.trim().parse::<f64>() {
+            Ok(t) if t > 0.0 && t < 2.0 => Some(Some(a.text.trim().to_string())),
+            _ => {
+                self.arg_error(&a, format!("expected a thickness in staff spaces, found `{}`", a.text)).help("e.g. `thickness: 0.2`");
+                None
+            }
+        }
+    }
+
     /// After `#set` in music: `#set instrument(piccolo, name: "…", short: "…")`.
     fn set_rule(&mut self, start: usize) -> Option<Item> {
         self.skip_inline_ws();
@@ -3109,12 +3196,17 @@ impl<'l> Parser<'l> {
     /// commands without arguments leave them alone, so `c4#p( d e)` starts a slur.
     fn call(&mut self, entry: &CommandDoc) -> Call {
         let mut call = Call::default();
-        if matches!(entry.name(), "cresc" | "dim" | "!") && self.peek() == Some('@') {
+        let named_span = matches!(entry.name(), "cresc" | "dim" | "!" | "line" | "endline");
+        if named_span && self.peek() == Some('@') {
             call.span_id = self.span_id();
         }
         if entry.takes_args() && self.peek() == Some('(') {
             self.bump();
             self.arg_list(&mut call.args);
+            // `#line(dashed)@a`: the name may follow the arguments too.
+            if named_span && call.span_id.is_none() && self.peek() == Some('@') {
+                call.span_id = self.span_id();
+            }
         } else if entry.body == commands::Body::Text && self.rest().starts_with("(\"") {
             // `#attacca("subito")`: text in parentheses, where only options go.
             self.bump();
@@ -3573,6 +3665,31 @@ impl<'l> Parser<'l> {
                 }
                 let inner = self.music_of(written, &mut call, start, "#grace[d16 e]")?;
                 return Some(Item::Grace { items: inner, slash });
+            }
+            "line" => {
+                let spec = self.line_spec(&call)?;
+                let id = call.span_id.clone().or_else(|| call.named("id").map(|a| a.text.clone()));
+                Command::LineOpen { id, spec, here: false }
+            }
+            "endline" => Command::LineClose(call.span_id.clone().or_else(|| call.get(0, "id").map(|a| a.text.clone()))),
+            "vline" => {
+                let mut v = VLineSpec::default();
+                if let Some(a) = call.get(0, "style").cloned() {
+                    v.style = Some(self.line_choice(&a, "style", LINE_STYLES)?);
+                }
+                for (key, slot) in [("start", &mut v.start_cap), ("end", &mut v.end_cap)] {
+                    if let Some(a) = call.named(key).cloned() {
+                        *slot = Some(self.line_choice(&a, key, VLINE_CAPS)?);
+                    }
+                }
+                if let Some(a) = call.named("side").cloned() {
+                    v.right = self.line_choice(&a, "side", &["left", "right"])? == "right";
+                }
+                v.thickness = self.line_thickness(&call)?;
+                if let Some(a) = call.named("color").cloned() {
+                    v.color = Some(self.look_value("lines.color", &a)?);
+                }
+                Command::VLine(v)
             }
             "cresc" | "dim" | "!" => {
                 let id = call.span_id.clone().or_else(|| call.get(0, "id").map(|a| a.text.clone()));
@@ -4368,6 +4485,13 @@ fn parse_text_size(v: &str) -> Option<TextSize> {
         num(v).map(TextSize::Pt)
     }
 }
+
+/// Line bodies, `#line(dashed)`.
+pub const LINE_STYLES: &[&str] = &["solid", "dashed", "dotted", "wavy", "zigzag"];
+/// Caps at the ends of a line, `#line(end: arrow)`.
+pub const LINE_CAPS: &[&str] = &["none", "arrow", "open-arrow", "hook", "hook-up", "hook-down", "bar"];
+/// Caps of a vertical line, whose hooks bend toward the chord.
+pub const VLINE_CAPS: &[&str] = &["none", "arrow", "open-arrow", "hook", "bar"];
 
 /// Organ divisions: the key in `#registration(…)` and `#manual(…)`, and the
 /// printed label.

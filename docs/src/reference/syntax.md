@@ -82,6 +82,7 @@ always matches the parser; the [command reference](commands.md) has them too.
 | `x8-R` `x-L` | sticking |
 | `c4^t` `c4_h` | organ pedal toe (right foot, above) and heel (left foot, below) |
 | `c4-#finger[♭4]` | fingering as text |
+| `#line(dashed, end: arrow)[ … ]` / `c4 #line@n … e4 #endline@n` / `<c e g> #vline` | a line over the music / a line from note to note, named to overlap / a vertical line beside a chord, see [Lines](../guide/lines.md) |
 | `rh` `lh` `#position(3)` `#sul(g)[ … ]` `#barre(5)[ … ]` | hand marks, positions, string and barré lines |
 | `c4^"dolce"` `c4_"pizz."` `c4-"text"` | staff text above, below, placed automatically, attached to the note (system text in `#global[ … ]`); Typst markup, see [Staff and system text](../guide/text.md) |
 | `#markup(options)[text]` | text with options: `placement`, `system`, `align`, `size` and Typst `text()` arguments |

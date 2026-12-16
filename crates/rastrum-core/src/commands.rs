@@ -280,6 +280,37 @@ pub const COMMANDS: &[CommandDoc] = &[
         .text("markup"),
     C::new(&["ped", "pedal", "sustainOn"], "Text", Note, "Sustain pedal down at the preceding note.", "c2 #ped d #pedup"),
     C::new(&["pedup", "unped", "sustainOff"], "Text", Note, "Sustain pedal up.", "c2 #ped d #pedup"),
+    // ── Lines ──
+    C::new(&["line"], "Lines", Note,
+        "A line over a stretch of music. With music in brackets it runs from the first note to the last: `#line(dashed)[ c4 d e f ]`. Without, it starts at the note before it and runs to `#endline` (or to where the next line of the same name starts), like a hairpin: `c4 #line(wavy) d e f #endline`. A name, `#line@a` and `#endline@a`, lets lines overlap; overlapping lines are stacked away from the staff. Its look comes from the `lines` style group unless an argument says otherwise; its text is the `line` element. Text values are plain text in quotes (`\"rit.\"`) or Typst markup in brackets (`[_poco a poco_]`).",
+        "#line(dashed, end: arrow, text: \"rit.\")[ c4 d e f ] | g4 #line(wavy)@a a b #line(end: hook)@b c | d #endline@a e f #endline@b g")
+        .params(&[
+            opt("style", "solid | dashed | dotted | wavy | zigzag", "The body of the line. Default `lines.style`."),
+            named("start", "none | arrow | open-arrow | hook | hook-up | hook-down | bar", "The cap at the start. `hook` bends toward the staff. Default `lines.start`."),
+            named("end", "none | arrow | open-arrow | hook | hook-up | hook-down | bar", "The cap at the end. Default `lines.end`."),
+            named("text", "string | markup", "Text at the start; the line follows it. Repeated in parentheses after a system break (`lines.continuation-text`)."),
+            named("middle", "string | markup", "Text in the middle of the line, which breaks round it."),
+            named("end-text", "string | markup", "Text at the end; the line stops before it."),
+            named("placement", "above | below | auto", "The side of the staff. `auto` (the default): `lines.placement`, below for the lower voice of a staff with several voices."),
+            named("attach", "staff | notes", "`staff` (the default): a level line outside the staff. `notes`: from notehead to notehead, angled when the notes are, as a voice-leading line."),
+            named("thickness", "number", "Line thickness in staff spaces. Default `lines.thickness`."),
+            named("color", "color", "A Typst colour, `red`, `rgb(\"#c00\")`. Default `lines.color`."),
+            named("id", "name", "Name the line so it can overlap others; same as writing `@name` after the command."),
+        ])
+        .music("notes"),
+    C::new(&["endline"], "Lines", Note, "End the open line (unnamed, or the one named with `#endline@a`) at the note before: the line runs to the end of that note.", "c4 #line(dashed) d e f #endline g")
+        .params(&[opt("id", "name", "The name of the line to end; same as writing `@name` after the command.")]),
+    C::new(&["vline"], "Lines", Note,
+        "A vertical line beside the chord before it, from its lowest note to its highest: which hand plays the notes, notes to be played together. Hooks bend toward the chord.",
+        "<c e g>2 #vline(end: hook, start: hook) <d f a> #vline(wavy, side: right)")
+        .params(&[
+            opt("style", "solid | dashed | dotted | wavy | zigzag", "The body of the line. Default `lines.style`."),
+            named("start", "none | arrow | open-arrow | hook | bar", "The cap at the top. Default `none`."),
+            named("end", "none | arrow | open-arrow | hook | bar", "The cap at the bottom. Default `none`."),
+            named("side", "left | right", "Which side of the chord. Default `left`."),
+            named("thickness", "number", "Line thickness in staff spaces. Default `lines.thickness`."),
+            named("color", "color", "A Typst colour. Default `lines.color`."),
+        ]),
     // ── Structure ──
     C::new(&["key"], "Structure", Anywhere,
         "Key signature from this point. Inside a part it affects that part only; at the top level or in `#global[ … ]` it affects every part. Note names written after it follow it: in D major `f` is F♯ and `fn` is F♮.",

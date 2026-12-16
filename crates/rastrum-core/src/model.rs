@@ -424,12 +424,67 @@ pub struct Hairpin {
     pub cresc: bool,
 }
 
+/// A line over a stretch of music (`#line(dashed)[ … ]`, `c4 #line@a … #endline@a`),
+/// from the first event to the last, both included.
+#[derive(Clone, Debug, Hash)]
+pub struct Line {
+    pub start: usize,
+    pub end: usize,
+    pub spec: ast::LineSpec,
+}
+
+/// A vertical line beside the chord of an event (`#vline`).
+#[derive(Clone, Debug, Hash)]
+pub struct VLine {
+    pub at: usize,
+    pub spec: ast::VLineSpec,
+}
+
+/// Spans that are open while a voice is read, by name (`None`: the unnamed
+/// one): hairpins and lines. Starting a span ends the open one with the same
+/// name, so named spans may overlap and unnamed ones follow each other.
+#[derive(Clone, Debug)]
+struct OpenSpans<T> {
+    open: Vec<(Option<String>, usize, T)>,
+}
+
+impl<T> Default for OpenSpans<T> {
+    fn default() -> Self {
+        OpenSpans { open: vec![] }
+    }
+}
+
+impl<T> OpenSpans<T> {
+    /// Open a span named `id` at event `at`; returns the span of that name
+    /// it ends (its start and payload).
+    fn open(&mut self, id: Option<String>, at: usize, payload: T) -> Option<(usize, T)> {
+        let ended = self.take(&id);
+        self.open.push((id, at, payload));
+        ended
+    }
+    /// Close the open span named `id`: its start and payload.
+    fn take(&mut self, id: &Option<String>) -> Option<(usize, T)> {
+        let i = self.open.iter().rposition(|h| &h.0 == id)?;
+        let (_, start, payload) = self.open.remove(i);
+        Some((start, payload))
+    }
+    fn is_empty(&self) -> bool {
+        self.open.is_empty()
+    }
+    fn drain(&mut self) -> Vec<(Option<String>, usize, T)> {
+        std::mem::take(&mut self.open)
+    }
+}
+
 #[derive(Clone, Debug, Default, Hash)]
 pub struct Voice {
     pub events: Vec<Event>,
     pub tuplets: Vec<Tuplet>,
     pub slurs: Vec<(usize, usize)>,
     pub hairpins: Vec<Hairpin>,
+    /// Lines over the music (`#line`), and vertical lines beside chords (`#vline`).
+    pub lines: Vec<Line>,
+    pub vlines: Vec<VLine>,
     /// A voice of cue notes, added over the part's own music (`#cue`).
     pub cue: bool,
     /// A `#dynamics[ … ]` line: where its marks go. `Some(true)` above the
@@ -1061,7 +1116,11 @@ struct VoiceBuilder<'a, 'b> {
     next_cmds: Vec<(Command, Span)>,
     open_slurs: Vec<(Option<String>, usize)>,
     /// Open hairpins by name (`None` = the unnamed one).
-    open_hairpins: Vec<(Option<String>, usize, bool)>,
+    open_hairpins: OpenSpans<bool>,
+    /// Open lines by name; lines over bracketed music have names of their own.
+    open_lines_by_name: OpenSpans<ast::LineSpec>,
+    /// `#line(…)[ … ]` met before its first event: it starts at the next one.
+    pending_lines: Vec<(Option<String>, ast::LineSpec)>,
     /// `#dynamics[ … ]` lines and the further voices of `#voices[ … ][ … ]`
     /// met in this voice, each to be built from where it was written.
     lines: Vec<(Lane, Vec<Item>)>,
@@ -1247,6 +1306,9 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
         let idx = self.voice.events.len();
         for id in std::mem::take(&mut self.pending_slurs) {
             self.open_slurs.push((id, idx));
+        }
+        for (id, spec) in std::mem::take(&mut self.pending_lines) {
+            self.open_lines_by_name.open(id, idx, spec);
         }
         for (cmd, span) in std::mem::take(&mut self.next_cmds) {
             match cmd {
@@ -1442,20 +1504,18 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
             Command::NoBeam => ev.no_beam = true,
             Command::HairpinCresc(ref id) | Command::HairpinDim(ref id) => {
                 let cresc = matches!(cmd, Command::HairpinCresc(_));
-                let id = id.clone();
                 // Starting a hairpin ends the open one with the same name.
-                if let Some((start, c)) = self.take_hairpin(&id) {
+                if let Some((start, c)) = self.open_hairpins.open(id.clone(), idx, cresc) {
                     if start < idx {
                         self.voice.hairpins.push(Hairpin { start, end: idx, cresc: c });
                     }
                 }
-                self.open_hairpins.push((id, idx, cresc));
             }
-            Command::HairpinEnd(id) => match self.take_hairpin(&id) {
+            Command::HairpinEnd(id) => match self.open_hairpins.take(&id) {
                 Some((start, cresc)) if start < idx => self.voice.hairpins.push(Hairpin { start, end: idx, cresc }),
                 Some((start, cresc)) => {
                     // `\!` right after `\<` on the same note: end at the next note.
-                    self.open_hairpins.push((id, start, cresc));
+                    self.open_hairpins.open(id, start, cresc);
                 }
                 None => {
                     let name = id.map(|i| format!("@{i}")).unwrap_or_default();
@@ -1464,14 +1524,43 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     }
                 }
             },
+            Command::LineOpen { id, spec, here: false } => {
+                // Like a hairpin: starting a line ends the open one with the same name.
+                if let Some((start, spec)) = self.open_lines_by_name.open(id, idx, spec) {
+                    self.voice.lines.push(Line { start, end: idx, spec });
+                }
+            }
+            Command::VLine(spec) => {
+                if ev.kind != EvKind::Note {
+                    self.cx.warn(span, "a vertical line needs a note or chord").code(W0013).label("on a rest");
+                } else {
+                    self.voice.vlines.push(VLine { at: idx, spec });
+                }
+            }
             _ => {}
         }
     }
 
     fn take_hairpin(&mut self, id: &Option<String>) -> Option<(usize, bool)> {
-        let i = self.open_hairpins.iter().rposition(|h| &h.0 == id)?;
-        let (_, start, cresc) = self.open_hairpins.remove(i);
-        Some((start, cresc))
+        self.open_hairpins.take(id)
+    }
+
+    /// `#endline` (or the end of `#line(…)[ … ]`): end the open line named
+    /// `id` at the last event.
+    fn close_line(&mut self, id: Option<String>, span: Span) {
+        if let Some(i) = self.pending_lines.iter().rposition(|l| l.0 == id) {
+            // A line over music with no events in it.
+            self.pending_lines.remove(i);
+            return;
+        }
+        let Some(end) = self.voice.events.len().checked_sub(1) else { return };
+        match self.open_lines_by_name.take(&id) {
+            Some((start, spec)) => self.voice.lines.push(Line { start, end, spec }),
+            None => {
+                let name = id.map(|i| format!("@{i}")).unwrap_or_default();
+                self.cx.warn(span, format!("`#endline{name}` ends no line")).code(W0005).label("no line with this name is open");
+            }
+        }
     }
 
     fn run(&mut self, items: &[Item]) {
@@ -1805,6 +1894,8 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     }
                 }
             }
+            Command::LineOpen { id, spec, here: true } => self.pending_lines.push((id, spec)),
+            Command::LineClose(id) => self.close_line(id, span),
             Command::LineEnd { role } => {
                 if let Some(i) = self.open_lines.iter().rposition(|l| l.0 == role) {
                     let (role, label, scope, start, before) = self.open_lines.remove(i);
@@ -1854,7 +1945,9 @@ fn new_builder<'a, 'b>(cx: &'a mut Ctx<'b>, tl: &'a mut Timeline, tk: &'a mut Ti
         pending_cmds: vec![],
         next_cmds: vec![],
         open_slurs: vec![],
-        open_hairpins: vec![],
+        open_hairpins: OpenSpans::default(),
+        open_lines_by_name: OpenSpans::default(),
+        pending_lines: vec![],
         lines: vec![],
         stem: None,
         clefs: vec![],
@@ -2270,14 +2363,22 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 queue.extend(std::mem::take(&mut vb.lines));
                 if let (Lane::Dynamics { span, .. }, false) = (&lane, vb.open_hairpins.is_empty()) {
                     vb.cx.warn(*span, "a hairpin in a dynamics line is never ended").code(W0005).help("end it in the same line with a dynamic or `-!`, as in `s2 s2-< | s1-f`");
-                    vb.open_hairpins.clear();
+                    vb.open_hairpins.drain();
                 }
-                for (_, start, cresc) in std::mem::take(&mut vb.open_hairpins) {
+                for (_, start, cresc) in vb.open_hairpins.drain() {
                     let end = vb.voice.events.len().saturating_sub(1);
                     if end > start {
                         vb.voice.hairpins.push(Hairpin { start, end, cresc });
                     }
                 }
+                // A line never ended runs to the end of its voice, as a hairpin does.
+                for (id, start, spec) in vb.open_lines_by_name.drain() {
+                    let n = id.filter(|i| !i.starts_with('\u{0}')).map(|i| format!("@{i}")).unwrap_or_default();
+                    vb.cx.warn(sdef.span, format!("line `#line{n}` is never ended in {name}")).code(W0005).help(format!("end it with `#endline{n}` after its last note"));
+                    let end = vb.voice.events.len().saturating_sub(1);
+                    vb.voice.lines.push(Line { start, end, spec });
+                }
+                vb.pending_lines.clear();
                 for (id, _) in vb.open_slurs.drain(..) {
                     let n = id.map(|i| format!("@{i}")).unwrap_or_default();
                     vb.cx.warn(sdef.span, format!("slur `({n}` is never closed in {name}")).code(W0005);
@@ -2858,6 +2959,17 @@ fn split_at_barlines(v: &mut Voice, bars: &[Bar]) {
         h.start = first_of[h.start];
         h.end = last_of[h.end];
     }
+    for l in &mut v.lines {
+        l.start = first_of[l.start];
+        l.end = last_of[l.end];
+    }
+    for l in &mut v.vlines {
+        l.at = first_of[l.at];
+    }
+    for l in &mut v.text_lines {
+        l.start = first_of[l.start];
+        l.end = last_of[l.end];
+    }
     for t in &mut v.tuplets {
         t.first = first_of[t.first];
         t.last = last_of[t.last];
@@ -3347,6 +3459,64 @@ mod tests {
         let mut hp: Vec<_> = v.hairpins.iter().map(|h| (h.start, h.end)).collect();
         hp.sort();
         assert_eq!(hp, vec![(3, 5), (4, 6)]);
+    }
+
+    #[test]
+    fn lines_overlap_by_name_like_hairpins() {
+        let (s, d) = build_src("#part(violin)[ c4 #line(wavy)@a d #line@b e #endline@a f | g #endline@b a b c ]");
+        assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
+        let v = &s.staves[0].voices[0];
+        let mut l: Vec<_> = v.lines.iter().map(|l| (l.start, l.end, l.spec.style.clone())).collect();
+        l.sort();
+        assert_eq!(l, vec![(0, 2, Some("wavy".into())), (1, 4, None)]);
+        // Starting an unnamed line ends the open one; bare words work.
+        let (s, d) = build_src("#part(violin)[ c4 line d e #line(dashed) f | g endline a b c ]");
+        assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
+        let mut l: Vec<_> = s.staves[0].voices[0].lines.iter().map(|l| (l.start, l.end)).collect();
+        l.sort();
+        assert_eq!(l, vec![(0, 2), (2, 4)]);
+    }
+
+    #[test]
+    fn lines_over_bracketed_music() {
+        let (s, d) = build_src("#part(violin)[ c4 #line(dashed, end: arrow, text: \"rit.\")[ d e #line(dotted)[ f | g ] ] a b c ]");
+        assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
+        let v = &s.staves[0].voices[0];
+        let mut l: Vec<_> = v.lines.iter().map(|l| (l.start, l.end)).collect();
+        l.sort();
+        assert_eq!(l, vec![(1, 4), (3, 4)]);
+        let outer = v.lines.iter().find(|l| l.start == 1).unwrap();
+        assert_eq!(outer.spec.end_cap.as_deref(), Some("arrow"));
+        assert_eq!(outer.spec.text.as_ref().map(|t| t.text.as_str()), Some("rit."));
+    }
+
+    #[test]
+    fn lines_follow_notes_split_at_barlines() {
+        // A note tied over the barline is two events; the line ends on the second.
+        let (s, _) = build_src("#part(violin)[ c2 #line[ d1 ] r2 ]");
+        let v = &s.staves[0].voices[0];
+        assert_eq!(v.events.len(), 4);
+        assert_eq!((v.lines[0].start, v.lines[0].end), (1, 2));
+    }
+
+    #[test]
+    fn unmatched_lines_warn() {
+        let (_, d) = build_src("#part(violin)[ c4 d #endline@x e f ]");
+        assert!(d.iter().any(|d| d.message.contains("ends no line")), "{d:?}");
+        let (s, d) = build_src("#part(violin)[ c4 #line d e f ]");
+        assert!(d.iter().any(|d| d.message.contains("never ended")), "{d:?}");
+        assert_eq!((s.staves[0].voices[0].lines[0].start, s.staves[0].voices[0].lines[0].end), (0, 3));
+        let (_, d) = build_src("#part(violin)[ c4 #line(squiggly) d ]");
+        assert!(d.iter().any(|d| d.is_error() && d.message.contains("not a line style")), "{d:?}");
+    }
+
+    #[test]
+    fn vertical_lines_on_chords() {
+        let (s, d) = build_src("#part(piano)[ <c e g>2 #vline(start: hook, end: hook) <d f a> #vline(wavy, side: right) ]");
+        assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
+        let v = &s.staves[0].voices[0];
+        assert_eq!(v.vlines.len(), 2);
+        assert!(v.vlines[1].spec.right);
     }
 
     #[test]
