@@ -22,6 +22,37 @@ so `c4 d e f` is four quarter notes. The first note of a staff defaults to a qua
 #part(flute)[ c4. d8 e4.. f16 | g2. r4 ]
 ```
 
+## Repeating a note or rest
+
+A duration on its own repeats the last note, chord or rest with the new
+length, so repeated pitches need not be written out again:
+
+```rastrum
+#part(flute)[ a4 8 8 4. 8 | <c e g>2 4 4 | f#8 8 8 8 r8 8 f#4~ | 4 r4 2 ]
+```
+
+`a4 8` is a quarter A and an eighth A. The duration carries on from there as
+usual, so `a4 8 b` ends on an eighth B, and the next pitch is placed from the
+repeated note. A few things to know:
+
+- **Chords** repeat whole: `<c e g>2 4` is two C major chords.
+- **Rests** repeat as rests: `r8 8` is two eighth rests, and `R 4` a full-bar
+  rest followed by a quarter rest. Spacers and rhythm slashes repeat the same
+  way (`s2 4`, `/2 4`). A duration with nothing before it in the voice is an
+  error ([E0119](../reference/diagnostics.md#e0119)).
+- **Ties, slurs, beams and articulations** attach as they do to any note:
+  `a4~ 8`, `a8[ 8 8 8 ]`, `a4 8* 8*`.
+- **Accidentals** come with the pitch and are printed by the usual rules: a
+  repeated F♯ shows no sharp in the same bar, and shows it again in the next.
+  What was written on the first note alone is not repeated: a forced `!` or
+  cautionary `?` accidental, and fingerings.
+- **Tab notes** take their duration from the number after them (`2s4 8`), so
+  `2s4 8 8` is an eighth on fret 2 and another one.
+- Grace notes repeat the grace note before them: `#grace[ d16 32 ]`.
+
+Numbers that are not note values, such as `3`, are still errors; a tuplet is
+`#tuplet(3)[ c8 d e ]`.
+
 ## Rests
 
 | Write | Meaning |

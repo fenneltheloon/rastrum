@@ -55,6 +55,7 @@ always matches the parser; the [command reference](commands.md) has them too.
 | `'` `,` | octave up, down (from the closest octave) |
 | `1 2 4 8 16 32 64 128` `0` | durations (`0` = breve) |
 | `.` | dot |
+| `a4 8` | a duration on its own: the last note, chord or rest again (a quarter A, then an eighth A) |
 | `r` `R` `s` | rest, full-bar rest, spacer |
 | `*n` | multiply a rest or spacer: `R*8`, `s1*4` |
 | `<c e g>4` | chord |

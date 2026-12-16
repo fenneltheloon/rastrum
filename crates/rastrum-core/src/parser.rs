@@ -1703,6 +1703,7 @@ impl<'l> Parser<'l> {
             let span = match it {
                 Item::Note { span, .. }
                 | Item::Chord { span, .. }
+                | Item::Repeat { span, .. }
                 | Item::Rest { span, .. }
                 | Item::MeasureRest { span, .. }
                 | Item::BarRepeat { span, .. }
@@ -1732,6 +1733,7 @@ impl<'l> Parser<'l> {
             let span = match it {
                 Item::Note { span, .. }
                 | Item::Chord { span, .. }
+                | Item::Repeat { span, .. }
                 | Item::Rest { span, .. }
                 | Item::MeasureRest { span, .. }
                 | Item::BarRepeat { span, .. }
@@ -2123,6 +2125,12 @@ impl<'l> Parser<'l> {
                 e.note("commands are written with `#`, as in Typst: `#key(d, major)`, `#mark[A]`");
             }
             '0'..='9' if self.at_tab_note() => self.note(items, start),
+            '0'..='9' if self.at_bare_duration() => {
+                // `a4 8`: the last note or chord again, as an eighth.
+                let dur = self.duration();
+                let arts = self.articulations();
+                items.push(Item::Repeat { dur, arts, span: self.sp(start) });
+            }
             '0'..='9' => {
                 // Not music: the old tuplet shorthand `3{ … }` / `3[ … ]`.
                 let num = self.number().unwrap_or(3);
@@ -2421,6 +2429,28 @@ impl<'l> Parser<'l> {
         match self.src[..pos].chars().last() {
             Some(c) => !c.is_whitespace() && !"({[|<\"".contains(c),
             None => false,
+        }
+    }
+
+    /// A number standing for a note value on its own (`a4 8`, `a4 8.`): the
+    /// last note again. Not the old tuplet shorthand (`3[ … ]`, `4{ … }`,
+    /// `3:2[ … ]`), and not a number that is no note value (`3`), which stay
+    /// errors.
+    fn at_bare_duration(&self) -> bool {
+        let r = self.rest();
+        let digits = r.bytes().take_while(|c| c.is_ascii_digit()).count();
+        let Ok(n) = r[..digits].parse::<u32>() else { return false };
+        if Duration::denominator_to_log(n).is_none() {
+            return false;
+        }
+        let after = r[digits..].trim_start_matches('.');
+        match after.chars().next() {
+            // `8:2[` or `8/3[` is a tuplet ratio; `8{` the old tuplet
+            // shorthand. (`8[` is a repeat that starts a beam.)
+            Some(':' | '/' | '{') => false,
+            // `8c`: a number run into a word is not a duration.
+            Some(c) if c.is_ascii_alphanumeric() => false,
+            _ => true,
         }
     }
 
@@ -4674,6 +4704,30 @@ mod tests {
     fn error_messages(src: &str) -> Vec<String> {
         let (_, diags, _) = parse(src);
         diags.iter().filter(|d| d.is_error()).map(|d| d.full_text()).collect()
+    }
+
+    #[test]
+    fn bare_durations() {
+        let items = notes("#part(violin)[ a4 8 8.~ 16* 8[ b ] ]");
+        let kinds: Vec<_> = items
+            .iter()
+            .map(|i| match i {
+                Item::Note { .. } => "note".to_string(),
+                Item::Repeat { dur, arts, .. } => format!("repeat {:?} {}", dur.map(|d| (d.log, d.dots)), arts.len()),
+                Item::Tie => "tie".into(),
+                Item::BeamStart { postfix } => format!("beam {postfix}"),
+                Item::BeamEnd => "end".into(),
+                _ => "other".into(),
+            })
+            .collect();
+        assert_eq!(kinds, ["note", "repeat Some((4, 0)) 0", "repeat Some((4, 1)) 0", "tie", "repeat Some((5, 0)) 1", "repeat Some((4, 0)) 0", "beam true", "note", "end"]);
+        // The old tuplet shorthand and numbers that are no note value stay errors.
+        assert!(error_messages("#part(violin)[ a4 3[ c8 d e ] ]").iter().any(|m| m.contains("tuplet")));
+        assert!(error_messages("#part(violin)[ a4 4{ c8 d e } ]").iter().any(|m| m.contains("tuplet")));
+        assert!(!error_messages("#part(violin)[ a4 3 ]").is_empty());
+        // A tab note's duration is still the number after it.
+        let items = notes("#tab[ 2s4 8 8 ]");
+        assert!(matches!(&items[..], [Item::Note { dur: Some(d), .. }, Item::Repeat { .. }] if d.log == 4));
     }
 
     #[test]

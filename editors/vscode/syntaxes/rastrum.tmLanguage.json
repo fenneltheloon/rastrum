@@ -59,6 +59,7 @@
     { "name": "entity.name.tag.span.rastrum", "match": "[()](@[A-Za-z0-9_-]+)?" },
     { "name": "keyword.operator.barline.rastrum", "match": ":?\\|[:.|!]?|:\\|" },
     { "name": "constant.numeric.tuplet.rastrum", "match": "\\b\\d+(?::\\d+|/\\d+)?(?=\\{)" },
+    { "name": "constant.numeric.duration.rastrum", "match": "(?<=^|[\\s\\[~|])(?:0|1|2|4|8|16|32|64|128)\\.*(?=$|[\\s\\]\\[()~|*>_^-])" },
     { "name": "markup.italic.rest.rastrum", "match": "\\b[rRs](?:\\d+\\.*)?(?:\\*\\d+)?\\b" },
     {
       "match": "\\b([a-g])((?:#(?![A-Za-z<])|x|b|n)*)([!?]*)([',]*)((?:\\d+)?\\.*)((?:[*>]|[_^](?![\"#]))*)",

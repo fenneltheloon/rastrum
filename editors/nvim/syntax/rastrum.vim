@@ -24,6 +24,8 @@ syn match   rastrumArgName "\<[A-Za-z_][A-Za-z0-9_-]*\ze\s*:" contained
 syn region  rastrumArgs matchgroup=rastrumParen start="\(#[A-Za-z_][A-Za-z0-9_-]*\|#set\s\+[A-Za-z-]\+\)\@<=(" end=")" contains=rastrumArgName,rastrumString,rastrumNumber,rastrumLabel,rastrumArgs,rastrumComment,rastrumCommand transparent
 syn match   rastrumNumber "\<\d\+\(\.\d\+\)\=\(pt\|mm\|cm\|in\|em\|sp\)\=\>" contained
 syn match   rastrumNote "\(^\|[^A-Za-z0-9#]\)\zs[a-g]\(#\|bb\|b\|x\|n\)*[!?]\=[',]*\(0\|1\|2\|4\|8\|16\|32\|64\|128\)\=\.*\ze\($\|[^A-Za-z]\)"
+" `a4 8`: a duration on its own repeats the last note.
+syn match   rastrumNote "\(^\|[[:space:][~|]\)\zs\(0\|1\|2\|4\|8\|16\|32\|64\|128\)\.*\ze\($\|[^A-Za-z0-9:/{.]\)"
 syn match   rastrumRest "\(^\|[^A-Za-z0-9]\)\zs[rRs]\(0\|1\|2\|4\|8\|16\|32\|64\|128\)\=\.*\(\*\d\+\)\=\ze\($\|[^A-Za-z]\)"
 syn match   rastrumTab "\<\(\d\+\|x\)s[1-9]\>"
 syn match   rastrumBarline ":|:\|:|\||[|.:!]\=\|||"

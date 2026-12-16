@@ -1155,6 +1155,12 @@ struct VoiceBuilder<'a, 'b> {
     look: ast::Look,
     /// Open `#count[ … ]`s.
     open_counts: Vec<BarCount>,
+    /// The heads of the last note or chord, for a bare duration (`a4 8`)
+    /// to repeat.
+    last_heads: Vec<Head>,
+    /// What a bare duration repeats: the last note or chord (`Note`), rest
+    /// (`Rest`, after `r` or `R`), spacer (`Skip`) or rhythm slash (`Slash`).
+    repeat_kind: Option<EvKind>,
 }
 
 impl<'a, 'b> VoiceBuilder<'a, 'b> {
@@ -1568,6 +1574,8 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
             match item {
                 Item::Note { pitch, dur, arts, span } => {
                     let heads = self.heads(std::slice::from_ref(pitch));
+                    self.last_heads = heads.clone();
+                    self.repeat_kind = Some(EvKind::Note);
                     let (log, dots, v) = self.duration(*dur);
                     let mut ev = Event::new(self.time, v, log, dots, EvKind::Note, *span);
                     ev.heads = heads;
@@ -1580,24 +1588,62 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                         continue;
                     }
                     let heads = self.heads(pitches);
+                    self.last_heads = heads.clone();
+                    self.repeat_kind = Some(EvKind::Note);
                     let (log, dots, v) = self.duration(*dur);
                     let mut ev = Event::new(self.time, v, log, dots, EvKind::Note, *span);
                     ev.heads = heads;
                     ev.arts = arts.clone();
                     self.push_event(ev);
                 }
+                Item::Repeat { dur, arts, span } => {
+                    let (log, dots, v) = self.duration(*dur);
+                    let kind = match self.repeat_kind {
+                        // A rest repeats as a rest, a full-bar rest too.
+                        Some(EvKind::Rest | EvKind::MeasureRest) => EvKind::Rest,
+                        Some(k @ (EvKind::Skip | EvKind::Slash)) => k,
+                        Some(EvKind::Note) if !self.last_heads.is_empty() => EvKind::Note,
+                        _ => {
+                            self.cx
+                                .error(*span, "nothing to repeat")
+                                .code(E0119)
+                                .label("a duration on its own repeats the last note, chord or rest")
+                                .help("write the pitch: `a4 8` is a quarter A and an eighth A");
+                            // Keep time as a spacer would.
+                            self.push_event(Event::new(self.time, v, log, dots, EvKind::Skip, *span));
+                            continue;
+                        }
+                    };
+                    let mut ev = Event::new(self.time, v, log, dots, kind, *span);
+                    if kind == EvKind::Note {
+                        // The same pitches, without what was written on them
+                        // alone: their fingerings, a forced or cautionary accidental.
+                        ev.heads = self
+                            .last_heads
+                            .iter()
+                            .map(|h| Head { force: false, ask_cautionary: false, written_accidental: false, finger_src: vec![], ..h.clone() })
+                            .collect();
+                    }
+                    if kind != EvKind::Skip {
+                        ev.arts = arts.clone();
+                    }
+                    self.push_event(ev);
+                }
                 Item::Rest { dur, arts, span } => {
+                    self.repeat_kind = Some(EvKind::Rest);
                     let (log, dots, v) = self.duration(*dur);
                     let mut ev = Event::new(self.time, v, log, dots, EvKind::Rest, *span);
                     ev.arts = arts.clone();
                     self.push_event(ev);
                 }
                 Item::Skip { dur, count, span } => {
+                    self.repeat_kind = Some(EvKind::Skip);
                     let (log, dots, v) = self.duration(*dur);
                     let ev = Event::new(self.time, v * Frac::int(*count as i64), log, dots, EvKind::Skip, *span);
                     self.push_event(ev);
                 }
                 Item::MeasureRest { count, span } => {
+                    self.repeat_kind = Some(EvKind::MeasureRest);
                     for _ in 0..*count {
                         let len = self.tk.bar_len_at(self.time, self.tl.partial);
                         let ev = Event::new(self.time, len, 1, 0, EvKind::MeasureRest, *span);
@@ -1606,6 +1652,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 }
                 Item::BarRepeat { bars, times, span } => self.bar_repeat(*bars, *times, *span),
                 Item::Slash { dur, arts, span } => {
+                    self.repeat_kind = Some(EvKind::Slash);
                     let (log, dots, v) = match dur {
                         Some(d) => (d.log, d.dots, dur_value(d.log, d.dots) * self.factor * self.tk.scale_at(self.time)),
                         None => self.to_next_beat(),
@@ -1717,13 +1764,22 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     }
                 }
                 Item::Grace { items, slash } => {
+                    let mut last = self.last_heads.clone();
                     for it in items {
-                        let (specs, d) = match it {
-                            Item::Note { pitch, dur, .. } => (vec![pitch.clone()], *dur),
-                            Item::Chord { pitches, dur, .. } => (pitches.clone(), *dur),
+                        let (heads, d) = match it {
+                            Item::Note { pitch, dur, .. } => (self.heads(std::slice::from_ref(pitch)), *dur),
+                            Item::Chord { pitches, dur, .. } => (self.heads(pitches), *dur),
+                            // `#grace[ c16 32 ]`: the grace note again.
+                            Item::Repeat { dur, span, .. } => {
+                                if last.is_empty() {
+                                    self.cx.error(*span, "no note to repeat").code(E0119).label("a duration on its own repeats the last note");
+                                    continue;
+                                }
+                                (last.iter().map(|h| Head { force: false, ask_cautionary: false, written_accidental: false, finger_src: vec![], ..h.clone() }).collect(), *dur)
+                            }
                             _ => continue,
                         };
-                        let heads = self.heads(&specs);
+                        last = heads.clone();
                         let log = d.map(|d| d.log).unwrap_or(4).max(3);
                         self.pending_graces.push(GraceNote { heads, log, slash: *slash });
                     }
@@ -1969,6 +2025,8 @@ fn new_builder<'a, 'b>(cx: &'a mut Ctx<'b>, tl: &'a mut Timeline, tk: &'a mut Ti
         open_lines: vec![],
         look: ast::Look::default(),
         open_counts: vec![],
+        last_heads: vec![],
+        repeat_kind: None,
     }
 }
 
@@ -3413,6 +3471,64 @@ mod tests {
         let ev = &s.staves[0].voices[0].events;
         let names: Vec<_> = ev.iter().map(|e| e.heads[0].pitch.name()).collect();
         assert_eq!(names, vec!["c5", "e5", "g5", "c7", "b5"]);
+    }
+
+    #[test]
+    fn bare_duration_repeats_the_last_note() {
+        let (s, d) = build_src("#part(violin)[ a2 4 8. b16 | <c e g>2 4 r8 8 ]");
+        assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
+        let ev = &s.staves[0].voices[0].events;
+        let names = |e: &Event| e.heads.iter().map(|h| h.pitch.name()).collect::<Vec<_>>().join(" ");
+        let got: Vec<_> = ev.iter().map(|e| (names(e), e.dur)).collect();
+        let (q, e8, de, s16, h) = (Frac::new(1, 4), Frac::new(1, 8), Frac::new(3, 16), Frac::new(1, 16), Frac::new(1, 2));
+        assert_eq!(
+            got,
+            vec![
+                ("a4".into(), h),
+                ("a4".into(), q),
+                ("a4".into(), de),
+                ("b4".into(), s16),
+                ("c5 e5 g5".into(), h),
+                ("c5 e5 g5".into(), q),
+                (String::new(), e8),
+                // After a rest, the rest.
+                (String::new(), e8),
+            ]
+        );
+        let kinds = |src: &str| {
+            let (s, d) = build_src(src);
+            assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
+            s.staves[0].voices[0].events.iter().map(|e| (e.kind, e.dur)).collect::<Vec<_>>()
+        };
+        assert_eq!(kinds("#part(violin)[ a4 r8 8 2 ]"), vec![(EvKind::Note, q), (EvKind::Rest, e8), (EvKind::Rest, e8), (EvKind::Rest, h)]);
+        assert_eq!(kinds("#part(violin)[ R 4 a2. ]")[1], (EvKind::Rest, q));
+        assert_eq!(kinds("#part(violin)[ s2 4 a4 ]")[1], (EvKind::Skip, q));
+        assert_eq!(kinds("#part(violin)[ /2 4 a4 ]")[1], (EvKind::Slash, q));
+        // The next pitch is relative to the repeated note.
+        let (s, _) = build_src("#part(violin)[ c''4 8 d ]");
+        let ev = &s.staves[0].voices[0].events;
+        assert_eq!(ev[2].heads[0].pitch.name(), "d7");
+        assert_eq!(ev[2].dur, Frac::new(1, 8));
+    }
+
+    #[test]
+    fn bare_duration_ties_and_accidentals() {
+        let (s, _) = build_src("#part(violin)[ f#4~ 4 8 8 4 | 4 r2. ]");
+        let ev = &s.staves[0].voices[0].events;
+        assert!(ev[0].heads[0].tie && !ev[1].heads[0].tie);
+        // The sharp is printed once in the bar, and again in the next.
+        let acc: Vec<_> = ev.iter().filter(|e| !e.heads.is_empty()).map(|e| e.heads[0].accidental).collect();
+        assert_eq!(acc, vec![Some(1), None, None, None, None, Some(1)]);
+        // A forced accidental is not repeated.
+        let (s, _) = build_src("#part(violin)[ f!4 8 ]");
+        let ev = &s.staves[0].voices[0].events;
+        assert!(ev[0].heads[0].force && !ev[1].heads[0].force);
+    }
+
+    #[test]
+    fn bare_duration_with_nothing_to_repeat() {
+        let (_, d) = build_src("#part(violin)[ 4 a8 b ]");
+        assert!(d.iter().any(|d| d.code == E0119), "{d:?}");
     }
 
     #[test]
