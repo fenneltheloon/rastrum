@@ -44,7 +44,7 @@ spelling.
 This list is generated from the engraver's command table, the same table the
 parser checks commands against, so it always matches what Rastrum accepts. In
 the signatures, `name?` is an optional argument and `name: values` a named
-one. Positional arguments can also be given by name (`#key(tonic: d)`). The
+one. Positional arguments can also be given by name (`#key(tonic: D)`). The
 **Where** column says whether a command belongs after a note, anywhere in the
 music, or also at the top level of a file, where it applies to every part.
 

@@ -32,6 +32,7 @@
 (note) @variable.parameter
 (bare_duration) @variable.parameter
 (tab_note) @variable.parameter
+(pitch) @variable.parameter
 (chord ["<"] @punctuation.bracket)
 (chord_end) @punctuation.bracket
 (rest) @variable.builtin

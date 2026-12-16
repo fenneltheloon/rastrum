@@ -69,10 +69,14 @@ module.exports = grammar({
       $.content,
       $.call,
       $.tuple,
+      $.pitch,
       $.word,
       $.operator,
       $.command,
     ),
+    // A pitch with a sharp as an argument: `#key(f#)`, `#key(F#)`. Other spellings
+    // (`d`, `Bb`) read as words.
+    pitch: _ => token(prec(1, /[a-gA-G][xbn]*#[#xbn]*/)),
     call: $ => seq(field('name', $.word), $.arguments),
     tuple: $ => seq('(', repeat($._argument), ')'),
     content: $ => seq('[', repeat($._item), ']'),
