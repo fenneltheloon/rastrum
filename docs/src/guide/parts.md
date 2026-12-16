@@ -149,7 +149,8 @@ conventions (Gould, *Behind Bars*):
   noteheads nest into each other.
 - When voices cross, the order stays the same: the down-stem note on the
   left, the up-stem note on the right, so neither stem runs through the other
-  voice's notehead.
+  voice's notehead. Voices crossed by a third or more nest closer, with the
+  noteheads overlapping a little.
 - A unison shares its notehead when both heads look the same: two black notes
   (a quarter and an eighth share), two halves or two whole notes, with the
   same number of dots.

@@ -206,7 +206,9 @@ impl BeamLine {
 }
 
 /// Gap between the noteheads of crossing voices placed side by side.
-const VOICE_SHIFT_GAP: f64 = 0.25;
+/// How far the up-stem note of two voices crossed by a third or more moves
+/// right, in its neighbour's notehead widths: the heads overlap a little.
+const CROSSED_VOICE_SHIFT: f64 = 0.6;
 
 /// Can two notes of these durations (`log`: 0 breve, 1 whole, 2 half,
 /// 3 quarter…) share a notehead at a unison? Black noteheads can, whatever
@@ -852,11 +854,13 @@ impl<'a> Engraver<'a> {
             let head_right = sl.head_dx.iter().cloned().fold(0.0, f64::max) + sl.head_w;
             // Both dotted: the left note's dots join the right note's column.
             let join_dots = e_left.dots > 0 && e_right.dots > 0 && d >= -1;
-            let mut off = head_right;
-            if d != 1 {
-                // Not a plain second: keep the noteheads a little apart.
-                off += VOICE_SHIFT_GAP;
-            }
+            // Noteheads that share a step or sit a step apart touch side by
+            // side. Voices crossed by a third or more nest closer: the
+            // heads never meet, so they may overlap horizontally, as long
+            // as each stem stays clear of the other voice's head.
+            let u_hi = eu.heads.iter().map(|h| h.pos).max().unwrap();
+            let l_lo = el.heads.iter().map(|h| h.pos).min().unwrap();
+            let mut off = if !swap && u_hi <= l_lo - 2 { head_right - sl.head_w * (1.0 - CROSSED_VOICE_SHIFT) } else { head_right };
             if e_left.dots > 0 && !join_dots {
                 // Clear the left note's dots.
                 off = off.max(sl.right + 0.2);
@@ -4691,6 +4695,9 @@ mod spacing_tests {
         assert!(up > down + 0.5, "up {up} down {down}");
         let (up, down) = voice_lefts("#part(violin)[ #voices[ c4 ][ e4 ] ]", 0);
         assert!(up > down + 0.5, "up {up} down {down}");
+        // Crossed by a third or more, the heads nest closer than a second's.
+        let (su, sd) = voice_lefts("#part(violin)[ #voices[ c4 ][ d4 ] ]", 0);
+        assert!(up - down < su - sd - 0.2, "third {} second {}", up - down, su - sd);
     }
 
     #[test]
