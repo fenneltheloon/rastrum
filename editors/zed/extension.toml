@@ -1,0 +1,16 @@
+id = "rastrum"
+name = "Rastrum"
+description = "Rastrum music engraving: highlighting and the rastrum language server"
+version = "0.1.0"
+schema_version = 1
+authors = ["Rastrum contributors"]
+repository = "https://github.com/fenneltheloon/rastrum"
+
+[grammars.rastrum]
+repository = "https://github.com/fenneltheloon/rastrum"
+rev = "bf02ce7c37fb11443a163f4b503e16e5e45bc072"
+path = "editors/tree-sitter-rastrum"
+
+[language_servers.rastrum]
+name = "Rastrum"
+languages = ["Rastrum"]

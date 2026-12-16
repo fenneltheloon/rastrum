@@ -1842,6 +1842,7 @@ impl<'a> Engraver<'a> {
             height,
             svg,
             texts: norm.texts,
+            links: norm.links,
             staves: mids.iter().map(|m| m - top).collect(),
             measures: (s.measures[m_first].number, s.measures[m_last].number),
         }
@@ -2292,7 +2293,9 @@ impl<'a> Engraver<'a> {
     #[allow(clippy::too_many_arguments)]
     /// Draw an event in its colour (`notes.color`, or set in music).
     fn draw_event(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, vi: usize, ei: usize, e: &Event, tip: Option<f64>) {
+        let from = c.boxes.len();
         c.in_color(self.note_color(e), |c| self.draw_event_in(c, plan, si, vi, ei, e, tip));
+        c.link(from, (si, vi, ei));
     }
 
     #[allow(clippy::too_many_arguments)]

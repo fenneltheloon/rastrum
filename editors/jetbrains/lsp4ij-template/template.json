@@ -1,0 +1,14 @@
+{
+  "id": "rastrum",
+  "name": "Rastrum",
+  "programArgs": {
+    "default": "rastrum lsp",
+    "windows": "rastrum.exe lsp"
+  },
+  "fileTypeMappings": [
+    {
+      "fileType": { "name": "Rastrum", "patterns": ["*.ras"] },
+      "languageId": "rastrum"
+    }
+  ]
+}

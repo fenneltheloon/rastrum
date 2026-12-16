@@ -57,9 +57,16 @@
 
 - [Command line](integration/cli.md)
 - [Live preview](integration/live-preview.md)
+- [Editors](integration/editors.md)
+- [Language server](integration/language-server.md)
 - [Typst package](integration/typst.md)
 - [Rust library](integration/rust.md)
 - [Documentation preprocessor](integration/mdbook.md)
+
+# Design notes
+
+- [The editor toolkit](design/editor-toolkit.md)
+- [Playback (proposal)](design/playback.md)
 
 # Reference
 

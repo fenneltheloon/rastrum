@@ -27,6 +27,21 @@ Every option of `compile` works: `--part`, `--only`, `--movement`, `--paper`,
 one). The server listens on `127.0.0.1` only, so it is not reachable from other
 computers.
 
+**Click a note** in the preview to find it in the source. With `--jump
+<command>`, the click runs the command with `{file}`, `{line}` and `{column}`
+filled in, so your editor opens there:
+
+```sh
+rastrum preview score.ras --jump "code -g {file}:{line}:{column}"     # VS Code
+rastrum preview score.ras --jump "zed {file}:{line}:{column}"         # Zed
+```
+
+Inside an editor, the language server runs the preview for you and goes
+further: it compiles from the editor's unsaved text, the click moves the
+editor's cursor, the preview highlights the note at the cursor as you move
+it, and, if you like, the editor follows the preview as you scroll it. See
+[Editors](editors.md).
+
 Any editor works: the preview follows the files on disk, so it updates when
 the editor saves. Editors that save automatically after a short delay (VS
 Code's `files.autoSave: afterDelay`, for one) give a preview that follows your

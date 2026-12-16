@@ -1,0 +1,31 @@
+# Rastrum for Neovim
+
+The language server (`rastrum lsp`), tree-sitter highlighting and commands
+for the preview, export and profiling. Neovim 0.10 or later.
+
+With [lazy.nvim](https://github.com/folke/lazy.nvim):
+
+```lua
+{
+  "fenneltheloon/rastrum",
+  config = function(plugin)
+    vim.opt.rtp:append(plugin.dir .. "/editors/nvim")
+    require("rastrum").setup({
+      settings = { inlayHints = { barNumbers = "every", pitches = true } },
+    })
+  end,
+}
+```
+
+Then `:TSInstall rastrum` (with nvim-treesitter) for tree-sitter
+highlighting; without it, `syntax/rastrum.vim` highlights.
+
+| Command | |
+|---|---|
+| `:RastrumPreview` | open the live preview in the browser; click a note to jump to it |
+| `:RastrumExport [pdf\|svg\|png\|parts]` | export (parts: the full score and every part score) |
+| `:RastrumProfile` | time each phase of a compilation |
+| `:RastrumFollow` | toggle the preview following the cursor |
+| `:RastrumNew [template]` | a new score from a template |
+
+See the documentation's *Editors* chapter.

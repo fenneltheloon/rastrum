@@ -79,6 +79,28 @@ of a full compile. See [Live preview](live-preview.md).
 rastrum watch score.ras
 rastrum preview score.ras --open
 rastrum preview article.typ --root .
+rastrum preview score.ras --jump "code -g {file}:{line}:{column}"
+```
+
+`--jump <command>` runs the command when you click a note in the preview,
+with `{file}`, `{line}` and `{column}` filled in, so the click opens the note's
+source in your editor.
+
+## `rastrum lsp`
+
+The language server, over standard input and output: diagnostics,
+completion, hovers, inlay hints, the live preview with click-to-source, and
+export commands, for any editor. See [Editors](editors.md) and
+[Language server](language-server.md).
+
+## `rastrum profile`
+
+Compiles once from cold caches and prints how long each phase took (parse,
+evaluate, layout, typeset, PDF export), then how long a recompilation with
+nothing changed takes. The editors' **Profile** button shows the same table.
+
+```sh
+rastrum profile score.ras
 ```
 
 ## `rastrum check`

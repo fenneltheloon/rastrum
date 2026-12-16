@@ -1,11 +1,15 @@
 {
   "name": "rastrum",
   "displayName": "Rastrum",
-  "description": "Syntax highlighting for the Rastrum music markup language",
-  "version": "0.1.0",
+  "description": "Rastrum music engraving: highlighting, diagnostics, completion, inlay hints, live preview with click-to-source, export",
+  "version": "0.2.0",
   "publisher": "rastrum",
-  "engines": { "vscode": "^1.80.0" },
-  "categories": ["Programming Languages"],
+  "license": "Apache-2.0",
+  "repository": { "type": "git", "url": "https://github.com/fenneltheloon/rastrum" },
+  "engines": { "vscode": "^1.91.0" },
+  "categories": ["Programming Languages", "Formatters", "Visualization"],
+  "main": "./out/extension.js",
+  "activationEvents": ["onLanguage:rastrum"],
   "contributes": {
     "languages": [{
       "id": "rastrum",
@@ -21,6 +25,72 @@
         "injectTo": ["source.typst"],
         "embeddedLanguages": { "meta.embedded.block.rastrum": "rastrum" }
       }
-    ]
+    ],
+    "commands": [
+      { "command": "rastrum.preview", "title": "Preview", "category": "Rastrum", "icon": "$(open-preview)" },
+      { "command": "rastrum.previewInBrowser", "title": "Preview in Browser", "category": "Rastrum", "icon": "$(globe)" },
+      { "command": "rastrum.exportPdf", "title": "Export PDF", "category": "Rastrum", "icon": "$(file-binary)" },
+      { "command": "rastrum.exportSvg", "title": "Export SVG", "category": "Rastrum" },
+      { "command": "rastrum.exportPng", "title": "Export PNG", "category": "Rastrum" },
+      { "command": "rastrum.exportParts", "title": "Export Full Score and Parts", "category": "Rastrum" },
+      { "command": "rastrum.profile", "title": "Profile Compilation", "category": "Rastrum", "icon": "$(dashboard)" },
+      { "command": "rastrum.newScore", "title": "New Score from Template", "category": "Rastrum" },
+      { "command": "rastrum.toggleFollowCursor", "title": "Toggle Preview Following the Cursor", "category": "Rastrum" },
+      { "command": "rastrum.restartServer", "title": "Restart Language Server", "category": "Rastrum" }
+    ],
+    "submenus": [{ "id": "rastrum.export", "label": "Export", "icon": "$(export)" }],
+    "menus": {
+      "editor/title": [
+        { "command": "rastrum.preview", "when": "resourceLangId == rastrum", "group": "navigation@1" },
+        { "submenu": "rastrum.export", "when": "resourceLangId == rastrum", "group": "navigation@2" },
+        { "command": "rastrum.profile", "when": "resourceLangId == rastrum", "group": "navigation@3" }
+      ],
+      "rastrum.export": [
+        { "command": "rastrum.exportPdf", "group": "1@1" },
+        { "command": "rastrum.exportSvg", "group": "1@2" },
+        { "command": "rastrum.exportPng", "group": "1@3" },
+        { "command": "rastrum.exportParts", "group": "2@1" }
+      ],
+      "commandPalette": [
+        { "command": "rastrum.preview", "when": "editorLangId == rastrum" },
+        { "command": "rastrum.previewInBrowser", "when": "editorLangId == rastrum" },
+        { "command": "rastrum.exportPdf", "when": "editorLangId == rastrum" },
+        { "command": "rastrum.exportSvg", "when": "editorLangId == rastrum" },
+        { "command": "rastrum.exportPng", "when": "editorLangId == rastrum" },
+        { "command": "rastrum.exportParts", "when": "editorLangId == rastrum" },
+        { "command": "rastrum.profile", "when": "editorLangId == rastrum" }
+      ]
+    },
+    "keybindings": [
+      { "command": "rastrum.preview", "key": "ctrl+k v", "mac": "cmd+k v", "when": "editorLangId == rastrum" }
+    ],
+    "configuration": {
+      "title": "Rastrum",
+      "properties": {
+        "rastrum.serverPath": { "type": "string", "default": "rastrum", "markdownDescription": "The `rastrum` command, run as `rastrum lsp`. A path if it is not on your `PATH`." },
+        "rastrum.inlayHints.barNumbers": { "type": "string", "enum": ["every", "line", "off"], "default": "every", "markdownEnumDescriptions": ["Before the first note of every bar", "Before the first bar that starts on each line", "None"], "description": "Show bar numbers in the source." },
+        "rastrum.inlayHints.barPrefix": { "type": "string", "default": "m.", "description": "Text before a bar number hint (\"m.\" gives m.5)." },
+        "rastrum.inlayHints.pitches": { "type": "boolean", "default": false, "description": "Show each note's pitch with its octave and the accidental the key gives it (F♯4)." },
+        "rastrum.inlayHints.durations": { "type": "boolean", "default": false, "description": "Show the duration of notes written without one, carried over from the note before." },
+        "rastrum.preview.followCursor": { "type": "boolean", "default": true, "description": "The preview highlights and scrolls to the note at the cursor." },
+        "rastrum.preview.syncScroll": { "type": "boolean", "default": false, "description": "The editor follows the preview as you scroll it." },
+        "rastrum.preview.openIn": { "type": "string", "enum": ["editor", "browser"], "default": "editor", "description": "Where the preview opens." },
+        "rastrum.compileArgs": { "type": "array", "items": { "type": "string" }, "default": [], "markdownDescription": "Extra command-line options for every compilation, such as `[\"--paper\", \"a5\"]` or `[\"--condensed\"]`." },
+        "rastrum.debounce": { "type": "number", "default": 200, "description": "Milliseconds to wait after typing before checking and recompiling." }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p .",
+    "watch": "tsc -watch -p .",
+    "package": "vsce package"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.91.0",
+    "typescript": "^5.5.0"
   }
 }

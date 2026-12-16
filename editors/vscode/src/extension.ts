@@ -1,0 +1,229 @@
+// The Rastrum extension: starts `rastrum lsp`, and adds the preview, export
+// and profile buttons. Everything that knows about music is in the language
+// server; this file is only the VS Code side of it.
+
+import * as vscode from "vscode";
+import {
+  LanguageClient,
+  LanguageClientOptions,
+  ServerOptions,
+} from "vscode-languageclient/node";
+
+let client: LanguageClient | undefined;
+let panel: vscode.WebviewPanel | undefined;
+let previewUrl: string | undefined;
+
+function settings() {
+  const c = vscode.workspace.getConfiguration("rastrum");
+  return {
+    inlayHints: {
+      barNumbers: c.get<string>("inlayHints.barNumbers", "every"),
+      barPrefix: c.get<string>("inlayHints.barPrefix", "m."),
+      pitches: c.get<boolean>("inlayHints.pitches", false),
+      durations: c.get<boolean>("inlayHints.durations", false),
+    },
+    preview: {
+      followCursor: c.get<boolean>("preview.followCursor", true),
+      syncScroll: c.get<boolean>("preview.syncScroll", false),
+      openBrowser: false,
+      port: 0,
+    },
+    compileArgs: c.get<string[]>("compileArgs", []),
+    debounce: c.get<number>("debounce", 200),
+  };
+}
+
+async function startClient(context: vscode.ExtensionContext) {
+  const command = vscode.workspace.getConfiguration("rastrum").get<string>("serverPath", "rastrum");
+  const serverOptions: ServerOptions = { command, args: ["lsp"] };
+  const clientOptions: LanguageClientOptions = {
+    documentSelector: [{ scheme: "file", language: "rastrum" }],
+    initializationOptions: settings(),
+    outputChannelName: "Rastrum",
+    middleware: {
+      window: {
+        // A click in the preview: open the source beside the preview, not
+        // in the preview's own column.
+        showDocument: async (params) => {
+          const uri = vscode.Uri.parse(params.uri);
+          const shown = vscode.window.visibleTextEditors.find((e) => e.document.uri.toString() === uri.toString());
+          const column = shown?.viewColumn ?? (panel?.viewColumn === vscode.ViewColumn.One ? vscode.ViewColumn.Two : vscode.ViewColumn.One);
+          const doc = await vscode.workspace.openTextDocument(uri);
+          const r = params.selection;
+          const editor = await vscode.window.showTextDocument(doc, { viewColumn: column, preserveFocus: !params.takeFocus });
+          if (r) {
+            const range = new vscode.Range(r.start.line, r.start.character, r.end.line, r.end.character);
+            editor.selection = new vscode.Selection(range.start, range.end);
+            editor.revealRange(range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+          }
+          return { success: true };
+        },
+      },
+    },
+  };
+  client = new LanguageClient("rastrum", "Rastrum", serverOptions, clientOptions);
+  try {
+    await client.start();
+  } catch (e) {
+    const pick = await vscode.window.showErrorMessage(
+      `Could not start \`${command} lsp\`. Install rastrum, or set rastrum.serverPath.`,
+      "Open settings",
+    );
+    if (pick) vscode.commands.executeCommand("workbench.action.openSettings", "rastrum.serverPath");
+    client = undefined;
+  }
+  context.subscriptions.push({ dispose: () => client?.stop() });
+}
+
+async function run<T>(command: string, ...args: unknown[]): Promise<T | undefined> {
+  if (!client) {
+    vscode.window.showErrorMessage("The Rastrum language server is not running.");
+    return undefined;
+  }
+  try {
+    return await client.sendRequest<T>("workspace/executeCommand", { command, arguments: args });
+  } catch (e: any) {
+    vscode.window.showErrorMessage(`Rastrum: ${e?.message ?? e}`);
+    return undefined;
+  }
+}
+
+function activeRastrum(): vscode.TextEditor | undefined {
+  const e = vscode.window.activeTextEditor;
+  if (e && e.document.languageId === "rastrum") return e;
+  return vscode.window.visibleTextEditors.find((e) => e.document.languageId === "rastrum");
+}
+
+async function preview(context: vscode.ExtensionContext, inBrowser: boolean) {
+  const editor = activeRastrum();
+  if (!editor) return;
+  await editor.document.save().then(undefined, () => undefined);
+  const r = await run<{ url: string }>("rastrum.preview", editor.document.uri.toString());
+  if (!r) return;
+  previewUrl = r.url;
+  const external = await vscode.env.asExternalUri(vscode.Uri.parse(r.url));
+  const openIn = vscode.workspace.getConfiguration("rastrum").get<string>("preview.openIn", "editor");
+  if (inBrowser || openIn === "browser") {
+    vscode.env.openExternal(external);
+    return;
+  }
+  if (panel) {
+    panel.reveal(vscode.ViewColumn.Beside, true);
+  } else {
+    panel = vscode.window.createWebviewPanel("rastrumPreview", "Rastrum preview", { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true }, {
+      enableScripts: true,
+      retainContextWhenHidden: true,
+    });
+    panel.iconPath = new vscode.ThemeIcon("open-preview");
+    panel.onDidDispose(() => {
+      panel = undefined;
+      run("rastrum.stopPreview");
+    });
+  }
+  const origin = `${external.scheme}://${external.authority}`;
+  panel.title = `Preview ${editor.document.fileName.split(/[\\/]/).pop()}`;
+  panel.webview.html = `<!DOCTYPE html><html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src ${origin}; style-src 'unsafe-inline';">
+<style>html,body,iframe{margin:0;padding:0;border:0;width:100%;height:100%;overflow:hidden}</style></head>
+<body><iframe src="${external.toString(true)}"></iframe></body></html>`;
+}
+
+async function exportAs(format: string) {
+  const editor = activeRastrum();
+  if (!editor) return;
+  await editor.document.save().then(undefined, () => undefined);
+  const r = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: `Rastrum: exporting ${format.toUpperCase()}` }, () =>
+    run<{ path: string }>("rastrum.export", editor.document.uri.toString(), format),
+  );
+  if (!r) return;
+  const pick = await vscode.window.showInformationMessage(`Wrote ${r.path}`, "Open", "Reveal");
+  const uri = vscode.Uri.file(r.path);
+  if (pick === "Open") vscode.env.openExternal(uri);
+  if (pick === "Reveal") vscode.commands.executeCommand("revealFileInOS", uri);
+}
+
+export async function activate(context: vscode.ExtensionContext) {
+  await startClient(context);
+  const sub = context.subscriptions;
+  sub.push(vscode.commands.registerCommand("rastrum.preview", () => preview(context, false)));
+  sub.push(vscode.commands.registerCommand("rastrum.previewInBrowser", () => preview(context, true)));
+  sub.push(vscode.commands.registerCommand("rastrum.exportPdf", () => exportAs("pdf")));
+  sub.push(vscode.commands.registerCommand("rastrum.exportSvg", () => exportAs("svg")));
+  sub.push(vscode.commands.registerCommand("rastrum.exportPng", () => exportAs("png")));
+  sub.push(
+    vscode.commands.registerCommand("rastrum.exportParts", async () => {
+      const editor = activeRastrum();
+      if (!editor) return;
+      const r = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "Rastrum: engraving the score and every part" }, () =>
+        run<{ path: string }>("rastrum.exportParts", editor.document.uri.toString()),
+      );
+      if (r) vscode.window.showInformationMessage(`Wrote the full score and the parts in ${r.path}`);
+    }),
+  );
+  sub.push(
+    vscode.commands.registerCommand("rastrum.profile", async () => {
+      const editor = activeRastrum();
+      if (!editor) return;
+      const r = await run<{ markdown: string }>("rastrum.profile", editor.document.uri.toString());
+      if (!r) return;
+      const doc = await vscode.workspace.openTextDocument({ language: "markdown", content: r.markdown });
+      await vscode.commands.executeCommand("markdown.showPreview", doc.uri);
+    }),
+  );
+  sub.push(
+    vscode.commands.registerCommand("rastrum.newScore", async () => {
+      const templates = (await run<{ id: string; title: string; doc: string; snippet: string }[]>("rastrum.templates")) ?? [];
+      const pick = await vscode.window.showQuickPick(
+        templates.map((t) => ({ label: t.title, detail: t.doc, t })),
+        { placeHolder: "Start a score from a template" },
+      );
+      if (!pick) return;
+      const doc = await vscode.workspace.openTextDocument({ language: "rastrum", content: "" });
+      const editor = await vscode.window.showTextDocument(doc);
+      editor.insertSnippet(new vscode.SnippetString(pick.t.snippet));
+    }),
+  );
+  sub.push(
+    vscode.commands.registerCommand("rastrum.toggleFollowCursor", async () => {
+      const c = vscode.workspace.getConfiguration("rastrum");
+      await c.update("preview.followCursor", !c.get<boolean>("preview.followCursor", true), vscode.ConfigurationTarget.Global);
+    }),
+  );
+  sub.push(
+    vscode.commands.registerCommand("rastrum.restartServer", async () => {
+      await client?.stop();
+      await startClient(context);
+    }),
+  );
+  sub.push(
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration("rastrum")) client?.sendNotification("workspace/didChangeConfiguration", { settings: { rastrum: settings() } });
+    }),
+  );
+  // The preview follows the cursor.
+  let timer: NodeJS.Timeout | undefined;
+  sub.push(
+    vscode.window.onDidChangeTextEditorSelection((e) => {
+      if (!panel && !previewUrl) return;
+      if (e.textEditor.document.languageId !== "rastrum") return;
+      if (!vscode.workspace.getConfiguration("rastrum").get<boolean>("preview.followCursor", true)) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const pos = e.selections[0].active;
+        run("rastrum.reveal", e.textEditor.document.uri.toString(), { line: pos.line, character: pos.character });
+      }, 80);
+    }),
+  );
+  // A status bar button for the preview, like the editor title's.
+  const item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
+  item.text = "$(open-preview) Rastrum";
+  item.tooltip = "Open the Rastrum preview";
+  item.command = "rastrum.preview";
+  const update = () => (activeRastrum() ? item.show() : item.hide());
+  sub.push(item, vscode.window.onDidChangeActiveTextEditor(update));
+  update();
+}
+
+export function deactivate() {
+  return client?.stop();
+}
