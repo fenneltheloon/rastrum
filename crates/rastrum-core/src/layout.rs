@@ -414,6 +414,12 @@ impl<'a> Engraver<'a> {
         head_glyph(log, Notehead::Normal)
     }
 
+    /// The size a notehead glyph is drawn at: `notes.notehead-scale`, except
+    /// slashes, whose ends sit on staff lines and so keep the font's size.
+    fn head_scale(&self, g: &str) -> f64 {
+        if g.starts_with("noteheadSlash") { 1.0 } else { self.hs }
+    }
+
     /// The colour of an event's notes or rest: set in music, or `notes.color`.
     fn note_color(&self, e: &Event) -> Option<String> {
         Style::color(e.look.color.as_deref().unwrap_or(&self.st.notes.color))
@@ -577,7 +583,7 @@ impl<'a> Engraver<'a> {
         if e.kind == EvKind::Note {
             // Shape notes and named heads are wider than normal ones.
             let up = sh.stem.map_or(true, |d| d == Dir::Up);
-            let widest = e.heads.iter().map(|h| glyph(self.head_glyph_of(si, e, h, up)).width() * self.hs * k).fold(0.0, f64::max);
+            let widest = e.heads.iter().map(|h| { let g = self.head_glyph_of(si, e, h, up); glyph(g).width() * self.head_scale(g) * k }).fold(0.0, f64::max);
             sh.head_w = sh.head_w.max(widest);
         }
         let multi = self.multi(si, e.measure);
@@ -2450,7 +2456,8 @@ impl<'a> Engraver<'a> {
                 let cy = ypos(h.pos) - (gd.bbox[3] + gd.bbox[1]) / 2.0 * hs;
                 c.erase(hx + gd.bbox[0] * hs + gw * 0.15, cy - gh * 0.35, gw * 0.7, gh * 0.7);
             }
-            c.in_color(self.head_color(e, h), |c| c.glyph_scaled(g, hx, ypos(h.pos), hs, hs));
+            let gs = self.head_scale(g) * k;
+            c.in_color(self.head_color(e, h), |c| c.glyph_scaled(g, hx, ypos(h.pos), gs, gs));
             let before = c.set_color(acc_color.clone().or_else(|| c.color.clone()));
             if let Some(Some(ax)) = sh.acc_dx.get(i) {
                 let ag = acc_glyph(h.accidental.unwrap_or(0));
@@ -2598,8 +2605,9 @@ impl<'a> Engraver<'a> {
     fn stem_geometry(&self, si: usize, x: f64, e: &Event, dir: Dir) -> (f64, f64, f64) {
         let t = self.st.notes.stem_thickness;
         let k = Self::k(e);
-        let hs = self.hs * k;
-        let hg = glyph(e.heads.first().map_or_else(|| head_glyph(e.log, Notehead::Normal), |h| self.head_glyph_of(si, e, h, dir == Dir::Up)));
+        let hg_name = e.heads.first().map_or_else(|| head_glyph(e.log, Notehead::Normal), |h| self.head_glyph_of(si, e, h, dir == Dir::Up));
+        let hs = self.head_scale(hg_name) * k;
+        let hg = glyph(hg_name);
         let hi = e.heads.iter().map(|h| h.pos).max().unwrap_or(0);
         let lo = e.heads.iter().map(|h| h.pos).min().unwrap_or(0);
         let len = self.st.notes.stem_length * k;
