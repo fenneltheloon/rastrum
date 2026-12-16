@@ -206,7 +206,17 @@ impl BeamLine {
 }
 
 /// Gap between the noteheads of crossing voices placed side by side.
-const VOICE_SHIFT_GAP: f64 = 0.25;
+/// How far the up-stem note of two voices crossed by a third or more moves
+/// right, in its neighbour's notehead widths: the heads overlap a little.
+const CROSSED_VOICE_SHIFT: f64 = 0.6;
+
+/// Can two notes of these durations (`log`: 0 breve, 1 whole, 2 half,
+/// 3 quarter…) share a notehead at a unison? Black noteheads can, whatever
+/// their flags; white ones only when they are the same note (two halves,
+/// two wholes).
+fn same_head(a: u8, b: u8) -> bool {
+    (a >= 3 && b >= 3) || a == b
+}
 
 /// A horizontal unit: a single measure, or several condensed into a multi-measure rest.
 #[derive(Clone, Debug)]
@@ -789,7 +799,17 @@ impl<'a> Engraver<'a> {
         e.graces.len() as f64 * step + 0.5
     }
 
-    /// Offset noteheads of two voices that would collide at the same time.
+    /// Offset noteheads of two voices that would collide at the same time,
+    /// following Gould (*Behind Bars*, "Two parts on a stave"):
+    ///
+    /// - The down-stem note goes on the left and the up-stem note on the
+    ///   right, so the stems sit on the outside and the noteheads nest:
+    ///   seconds, unisons that cannot share a head, and crossing voices.
+    /// - A unison shares its notehead when both heads look the same (both
+    ///   black, or both the same white note) and carry the same dots.
+    /// - A dotted note at a unison or a second goes on the right, so its dot
+    ///   is not caught between the noteheads. When both notes are dotted, the
+    ///   left note's dots move out to the right note's dot column.
     fn voice_collisions(&mut self, si: usize) {
         let st = &self.s.staves[si];
         let mut at: HashMap<Frac, Vec<(usize, usize)>> = HashMap::new();
@@ -811,29 +831,46 @@ impl<'a> Engraver<'a> {
             let (eu, el) = (&st.voices[uv].events[ue], &st.voices[lv].events[le]);
             let u_lo = eu.heads.iter().map(|h| h.pos).min().unwrap();
             let l_hi = el.heads.iter().map(|h| h.pos).max().unwrap();
+            // Steps from the down-stem voice's top note up to the up-stem
+            // voice's bottom note: 1 is a second, 0 a unison, below 0 the
+            // voices cross.
             let d = u_lo - l_hi;
             if d >= 2 {
                 continue;
             }
-            let su = &self.shapes[si][uv][ue];
-            let sl = &self.shapes[si][lv][le];
-            let right_of = |sh: &Shape, e: &Event| sh.head_dx.iter().cloned().fold(0.0, f64::max) + sh.head_w + if e.dots > 0 { sh.right - sh.dot_x + 0.2 } else { 0.0 };
-            let (shift_v, shift_e, off) = if d == 1 {
-                // A second apart: the upper voice moves right.
-                (uv, ue, right_of(sl, el))
-            } else if d == 0 && eu.heads.len() == 1 && el.heads.len() == 1 && (eu.log >= 3) == (el.log >= 3) && eu.log >= 2 && el.log >= 2 && eu.dots == el.dots {
-                // Unison of the same kind of notehead: shared.
+            if d == 0 && eu.heads.len() == 1 && el.heads.len() == 1 && same_head(eu.log, el.log) && eu.dots == el.dots {
+                // Unison of the same notehead: shared.
                 continue;
-            } else {
-                // Crossing or overlapping voices: the lower voice moves right,
-                // clear of the upper voice's noteheads.
-                (lv, le, right_of(su, eu) + VOICE_SHIFT_GAP)
-            };
-            let (other_v, other_e) = if shift_v == uv { (lv, le) } else { (uv, ue) };
-            let other_min_acc = self.shapes[si][other_v][other_e].acc_dx.iter().flatten().cloned().fold(f64::INFINITY, f64::min);
-            let sh = &mut self.shapes[si][shift_v][shift_e];
+            }
+            // Down-stem voice on the left, up-stem voice on the right, unless
+            // only the down-stem note is dotted at a unison or a second:
+            // then it goes right, so its dot is clear of the other note.
+            // (Crossed voices keep their order: swapped, their stems would
+            // run into each other.)
+            let swap = d >= 0 && el.dots > 0 && eu.dots == 0;
+            let ((rv, re), (left_v, left_e)) = if swap { ((lv, le), (uv, ue)) } else { ((uv, ue), (lv, le)) };
+            let (e_left, e_right) = (&st.voices[left_v].events[left_e], &st.voices[rv].events[re]);
+            let sl = &self.shapes[si][left_v][left_e];
+            let head_right = sl.head_dx.iter().cloned().fold(0.0, f64::max) + sl.head_w;
+            // Both dotted: the left note's dots join the right note's column.
+            let join_dots = e_left.dots > 0 && e_right.dots > 0 && d >= -1;
+            // Noteheads that share a step or sit a step apart touch side by
+            // side. Voices crossed by a third or more nest closer: the
+            // heads never meet, so they may overlap horizontally, as long
+            // as each stem stays clear of the other voice's head.
+            let u_hi = eu.heads.iter().map(|h| h.pos).max().unwrap();
+            let l_lo = el.heads.iter().map(|h| h.pos).min().unwrap();
+            let mut off = if !swap && u_hi <= l_lo - 2 { head_right - sl.head_w * (1.0 - CROSSED_VOICE_SHIFT) } else { head_right };
+            if e_left.dots > 0 && !join_dots {
+                // Clear the left note's dots.
+                off = off.max(sl.right + 0.2);
+            }
+            let other_min_acc = self.shapes[si][left_v][left_e].acc_dx.iter().flatten().cloned().fold(f64::INFINITY, f64::min);
+            let sh = &mut self.shapes[si][rv][re];
             sh.x_off = off;
             sh.right += off;
+            let right_dot_x = off + sh.dot_x;
+            let right_right = sh.right;
             // Keep accidentals where they were (left of the whole column)…
             for a in sh.acc_dx.iter_mut().flatten() {
                 *a -= off;
@@ -848,6 +885,11 @@ impl<'a> Engraver<'a> {
                     }
                     sh.left -= delta;
                 }
+            }
+            if join_dots {
+                let sl = &mut self.shapes[si][left_v][left_e];
+                sl.dot_x = sl.dot_x.max(right_dot_x);
+                sl.right = sl.right.max(right_right);
             }
         }
     }
@@ -2448,6 +2490,7 @@ impl<'a> Engraver<'a> {
         let ds = ns.dot_scale * k;
         let mut dot_positions: Vec<i32> = vec![];
         let up = sh.stem.map_or(true, |d| d == Dir::Up);
+        let lower_dots = !up && st.voices.len() > 1 && self.multi(si, e.measure) && st.tab.is_none();
         let acc_color = Style::color(&self.st.accidentals.color);
         for (i, h) in e.heads.iter().enumerate() {
             let g = self.head_glyph_of(si, e, h, up);
@@ -2481,7 +2524,10 @@ impl<'a> Engraver<'a> {
             }
             c.set_color(before);
             if e.dots > 0 {
-                let mut dp = if h.pos % 2 == 0 { h.pos + 1 } else { h.pos };
+                // A dot on a line moves into the space above, or below in the
+                // down-stem voice of two voices on a staff (Gould), so the two
+                // voices' dots stay apart.
+                let mut dp = if h.pos % 2 != 0 { h.pos } else if lower_dots { h.pos - 1 } else { h.pos + 1 };
                 if dot_positions.contains(&dp) {
                     dp -= 2;
                 }
@@ -4690,5 +4736,51 @@ mod spacing_tests {
         for g in &gaps[1..] {
             assert!((g - gaps[0]).abs() < 0.4, "{gaps:?}");
         }
+    }
+
+    /// Left edge of each voice's event `ei` in a two-voice bar: (voice 0, voice 1).
+    fn voice_lefts(src: &str, ei: usize) -> (f64, f64) {
+        use crate::{engrave, Options};
+        let out = engrave(src, &Options::default()).unwrap_or_else(|d| panic!("{d:?}"));
+        let left = |v: usize| out.systems[0].links.iter().find(|l| l.voice == v && l.event == ei).map(|l| l.bbox[0]).unwrap();
+        (left(0), left(1))
+    }
+
+    #[test]
+    fn voice_seconds_put_the_down_stem_note_left() {
+        // Upper voice a second above: the up-stem note goes right.
+        let (up, down) = voice_lefts("#part(violin)[ #voices[ d4 ][ c4 ] ]", 0);
+        assert!(up > down + 0.5, "up {up} down {down}");
+        // Crossing voices: still down-stem left, up-stem right.
+        let (up, down) = voice_lefts("#part(violin)[ #voices[ c4 ][ d4 ] ]", 0);
+        assert!(up > down + 0.5, "up {up} down {down}");
+        let (up, down) = voice_lefts("#part(violin)[ #voices[ c4 ][ e4 ] ]", 0);
+        assert!(up > down + 0.5, "up {up} down {down}");
+        // Crossed by a third or more, the heads nest closer than a second's.
+        let (su, sd) = voice_lefts("#part(violin)[ #voices[ c4 ][ d4 ] ]", 0);
+        assert!(up - down < su - sd - 0.2, "third {} second {}", up - down, su - sd);
+    }
+
+    #[test]
+    fn voice_unisons() {
+        // Black heads share, whatever their flags.
+        let (up, down) = voice_lefts("#part(violin)[ #voices[ c4 ][ c8 ] ]", 0);
+        assert!((up - down).abs() < 0.2, "up {up} down {down}");
+        // A half against a quarter cannot share: the up-stem note goes right.
+        let (up, down) = voice_lefts("#part(violin)[ #voices[ c2 ][ c4 ] ]", 0);
+        assert!(up > down + 0.5, "up {up} down {down}");
+        // A dotted note against an undotted one goes right.
+        let (up, down) = voice_lefts("#part(violin)[ #voices[ c4 ][ c4. ] ]", 0);
+        assert!(down > up + 0.5, "up {up} down {down}");
+    }
+
+    #[test]
+    fn voice_dotted_seconds() {
+        // Only the down-stem note dotted: it goes right, clear of its dot.
+        let (up, down) = voice_lefts("#part(violin)[ #voices[ d8 ][ c4. ] ]", 0);
+        assert!(down > up + 0.5, "up {up} down {down}");
+        // Both dotted: the usual order, without room for the left dot.
+        let (up, down) = voice_lefts("#part(violin)[ #voices[ d4. ][ c4. ] ]", 0);
+        assert!(up > down + 0.5 && up < down + 2.0, "up {up} down {down}");
     }
 }
