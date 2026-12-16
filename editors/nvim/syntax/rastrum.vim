@@ -19,6 +19,7 @@ syn match   rastrumStructure "#\(part\|staff\|voices\|movement\|global\|score\|p
 syn match   rastrumDynamic "#\(p\{1,6}\|f\{1,6}\|mp\|mf\|sfz\=\|sffz\|sfpp\=\|fp\|fz\|rfz\=\|sfzp\|n\|pf\)\>"
 syn match   rastrumDynamic "\(\S\)\@<=-!\=\(p\{1,6}\|f\{1,6}\|mp\|mf\|sfz\=\|sffz\|sfpp\=\|fp\|fz\|rfz\=\|sfzp\|n\|pf\)[<>]\="
 syn match   rastrumDynamic "\(\S\)\@<=-[<>!]\(@[A-Za-z0-9_-]\+\)\="
+syn match   rastrumBowing  "\(\S\)\@<=-[du]\>"
 syn match   rastrumLabel "@[A-Za-z0-9_][A-Za-z0-9_-]*"
 syn match   rastrumArgName "\<[A-Za-z_][A-Za-z0-9_-]*\ze\s*:" contained
 syn region  rastrumArgs matchgroup=rastrumParen start="\(#[A-Za-z_][A-Za-z0-9_-]*\|#set\s\+[A-Za-z-]\+\)\@<=(" end=")" contains=rastrumArgName,rastrumString,rastrumNumber,rastrumLabel,rastrumArgs,rastrumComment,rastrumCommand transparent
@@ -39,6 +40,7 @@ hi def link rastrumKeyword   Keyword
 hi def link rastrumStructure Structure
 hi def link rastrumCommand   Function
 hi def link rastrumDynamic   Constant
+hi def link rastrumBowing    Operator
 hi def link rastrumLabel     Label
 hi def link rastrumArgName   Identifier
 hi def link rastrumParen     Delimiter

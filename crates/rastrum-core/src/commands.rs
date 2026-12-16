@@ -245,8 +245,9 @@ pub const COMMANDS: &[CommandDoc] = &[
     C::new(&["mordent"], "Ornaments", Note, "Mordent.", "c2 #mordent d"),
     C::new(&["prall"], "Ornaments", Note, "Short trill (pralltriller).", "c2 #prall d"),
     // ── Techniques ──
-    C::new(&["upbow"], "Techniques", Note, "Up-bow.", "c4 #upbow d #downbow"),
-    C::new(&["downbow"], "Techniques", Note, "Down-bow.", "c4 #downbow d"),
+    C::new(&["upbow"], "Techniques", Note, "Up-bow, above the staff (shorthand: `-u` after the note).", "c4 #upbow d-u e-d"),
+    C::new(&["downbow"], "Techniques", Note, "Down-bow, above the staff (shorthand: `-d` after the note).", "c4 #downbow d-d e-u"),
+    C::new(&["retake"], "Techniques", Note, "Bow retake: a comma above the staff after the note, telling the player to lift the bow and start again from the same end.", "c4-d d #retake e-d f"),
     C::new(&["harmonic", "flageolet"], "Techniques", Note, "Harmonic circle.", "c4 #harmonic d"),
     C::new(&["open"], "Techniques", Note, "Open (brass).", "c4 #open d #stopped"),
     C::new(&["stopped"], "Techniques", Note, "Stopped (+).", "c4 #stopped d"),
