@@ -108,7 +108,7 @@ style_group!(TextStyle, "text", "Text", "Fonts and sizes for every kind of text.
     expression_size: f64 = 2.0; "Staff text (`^\"dolce\"`, `#markup[…]`) and ottava labels."
     tempo_size: f64 = 2.3; "Tempo marks and system text (`^\"Fine\"` in `#global[ … ]`)."
     name_size: f64 = 2.1; "Instrument names at the start of systems."
-    rehearsal_size: f64 = 2.4; "Rehearsal marks."
+    rehearsal_size: f64 = 2.8; "Rehearsal marks (about 14pt at the default rastral size, as in Dorico and MuseScore)."
     volta_size: f64 = 1.8; "Volta (ending) labels."
     label_size: f64 = 1.9; "Player labels in condensed staves (`1.`, `2.`, `a2`)."
 });
@@ -330,6 +330,9 @@ style_group!(MarkStyle, "marks", "Tempo and rehearsal marks", "Tempo marks, rehe
     rehearsal_sequence: String = s("letters"); "Automatic `#mark` labels: `letters` (A, B, … skipping I), `numbers` or `bar-numbers`."
     rehearsal_skip_i: bool = true; "Skip the letter I in automatic rehearsal letters."
     rehearsal_restart: String = s("movement"); "In a work with movements: `movement` (automatic rehearsal marks start again from A in each movement) or `never` (they run on through the work)."
+    rehearsal_align: String = s("barline"); "Where a rehearsal mark at the start of a bar goes: `barline` (centred on the barline; at the start of a system, at the start of the staff) or `note` (starting at the bar's first note)."
+    staff_distance: f64 = 1.0; "Least distance between the top staff line and tempo marks, rehearsal marks, segno, coda and system text. They sit as close to the staff as this and the music, chord symbols and other text under them allow."
+    padding: f64 = 0.4; "Least distance between these marks and anything drawn under or beside them."
 });
 
 style_group!(LyricStyle, "lyrics", "Lyrics", "Placement of lyrics." {
@@ -825,6 +828,9 @@ const CATEGORY_OF_KEY: &[(&str, Category)] = {
         ("count.parentheses", Engraving),
         ("marks.metronome-scale", Engraving),
         ("marks.rehearsal-enclosure", Engraving),
+        ("marks.rehearsal-align", Engraving),
+        ("marks.staff-distance", Engraving),
+        ("marks.padding", Engraving),
         ("cues.size", Engraving),
         ("cues.label-staff-gap", Engraving),
         ("cues.label-gap", Engraving),
