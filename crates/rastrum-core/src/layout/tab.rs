@@ -314,6 +314,19 @@ impl<'a> Engraver<'a> {
                 }
                 return None;
             }
+            EvKind::BarRepeat { .. } => {
+                self.draw_event(c, plan, si, vi, ei, e, None);
+                return None;
+            }
+            EvKind::Slash => {
+                // Articulations are drawn on the notation staff only.
+                if tab.alone {
+                    self.draw_event(c, plan, si, vi, ei, e, None);
+                } else {
+                    c.glyph(super::SLASH_GLYPH, x, 0.0);
+                }
+                return None;
+            }
             EvKind::Note => {}
         }
         let size = ts.fret_size;

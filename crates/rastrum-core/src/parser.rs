@@ -1694,7 +1694,14 @@ impl<'l> Parser<'l> {
     fn check_chords_line(&mut self, items: &[Item], whole: Span) {
         for it in items {
             let span = match it {
-                Item::Note { span, .. } | Item::Chord { span, .. } | Item::Rest { span, .. } | Item::MeasureRest { span, .. } | Item::Voices { span, .. } => *span,
+                Item::Note { span, .. }
+                | Item::Chord { span, .. }
+                | Item::Rest { span, .. }
+                | Item::MeasureRest { span, .. }
+                | Item::BarRepeat { span, .. }
+                | Item::Slash { span, .. }
+                | Item::Slashes { span, .. }
+                | Item::Voices { span, .. } => *span,
                 Item::Tuplet { items, .. } => {
                     self.check_chords_line(items, whole);
                     continue;
@@ -1716,7 +1723,13 @@ impl<'l> Parser<'l> {
     fn check_dynamics_line(&mut self, items: &[Item], whole: Span) {
         for it in items {
             let span = match it {
-                Item::Note { span, .. } | Item::Chord { span, .. } | Item::Rest { span, .. } | Item::MeasureRest { span, .. } => *span,
+                Item::Note { span, .. }
+                | Item::Chord { span, .. }
+                | Item::Rest { span, .. }
+                | Item::MeasureRest { span, .. }
+                | Item::BarRepeat { span, .. }
+                | Item::Slash { span, .. }
+                | Item::Slashes { span, .. } => *span,
                 Item::Tuplet { items, .. } => {
                     self.check_dynamics_line(items, whole);
                     continue;
@@ -1984,6 +1997,14 @@ impl<'l> Parser<'l> {
             '~' => {
                 self.bump();
                 items.push(Item::Tie);
+            }
+            '/' => {
+                // A rhythm slash: `/` (to the next beat) or `/4`. (`//` and
+                // `/*` start comments, and never reach here.)
+                self.bump();
+                let dur = if self.is_dur_digit(0) { self.duration() } else { None };
+                let arts = self.articulations();
+                items.push(Item::Slash { dur, arts, span: self.sp(start) });
             }
             '"' => {
                 let s = self.string().unwrap_or_default();
@@ -3980,6 +4001,29 @@ impl<'l> Parser<'l> {
                 }
                 let items = self.music_of(written, &mut call, start, "#cue(@oboe)[R*2]")?;
                 return Some(Item::Cue { cue, items, span: self.sp(start) });
+            }
+            "bar-repeat" | "slashes" => {
+                let count = |p: &mut Self, i: usize, key: &str| -> u32 {
+                    match call.get(i, key).cloned() {
+                        None => 1,
+                        Some(a) => match a.text.parse::<u32>() {
+                            Ok(n) if (1..=1000).contains(&n) => n,
+                            _ => {
+                                p.arg_error(&a, format!("`{key}` is a whole number, 1 or more")).help(format!("e.g. `#{written}({key}: 2)`"));
+                                1
+                            }
+                        },
+                    }
+                };
+                let span = self.sp(start);
+                return Some(if name == "slashes" {
+                    Item::Slashes { bars: count(self, 0, "bars"), span }
+                } else {
+                    let bars = count(self, 0, "bars");
+                    // `times` is named only.
+                    let times = count(self, usize::MAX, "times");
+                    Item::BarRepeat { bars, times, span }
+                });
             }
             "nobeam" => Command::NoBeam,
             "attacca" => Command::Attacca(self.content_text(&call, written, "text").filter(|t| !t.is_empty())),

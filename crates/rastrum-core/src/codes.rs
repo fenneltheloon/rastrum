@@ -676,6 +676,21 @@ Point rastrum at the font with `--font-path`, a `[fonts] paths` entry in
 #part(violin)[ c4 d e f ]
 ```
 "##;
+W0017, "bar repeat out of place", r##"A bar repeat (`#bar-repeat`) stands for whole bars, so it starts at a
+barline, and it repeats the bars just before it, so that many bars of music
+must come before it. One in the middle of a bar is moved to the next barline;
+one with too little music before it is drawn, but repeats nothing.
+
+```rastrum
+#part(guitar)[ c4 d e f | g2 #bar-repeat(2) ]
+```
+
+Start it at a barline, after as many bars as it repeats:
+
+```rastrum
+#part(guitar)[ c4 d e f | g1 | #bar-repeat(2) ]
+```
+"##;
 }
 
 #[cfg(test)]

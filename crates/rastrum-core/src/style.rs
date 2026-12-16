@@ -283,6 +283,13 @@ style_group!(RestStyle, "rests", "Rests", "Full-bar and multi-bar rests." {
     multi_rest_width: f64 = 14.0; "Width of a multi-bar rest."
 });
 
+style_group!(BarRepeatStyle, "bar-repeats", "Bar repeats", "Bar repeat signs (`#bar-repeat`)." {
+    number: bool = true; "Print the number of bars above a sign that repeats two or more bars."
+    count: u32 = 0; "Number the repetitions of a run of the same sign: above every `count`th one, its place in the run (`4` prints 4, 8, 12 over a long run of one-bar repeats). `0`: never."
+    number_size: f64 = 0.8; "Size of the numbers above the sign, as a share of a tuplet number."
+    number_gap: f64 = 0.6; "Gap between the top of the staff and the numbers above the sign."
+});
+
 style_group!(SpacingStyle, "spacing", "Horizontal spacing", "Note spacing, justification and line breaking." {
     factor: f64 = 1.0; "Overall spacing multiplier (larger is looser)."
     quarter: f64 = 4.0; "Space after a quarter note before justification."
@@ -501,6 +508,7 @@ pub struct Style {
     pub names: NameStyle,
     pub tuplets: TupletStyle,
     pub rests: RestStyle,
+    pub bar_repeats: BarRepeatStyle,
     pub spacing: SpacingStyle,
     pub marks: MarkStyle,
     pub lyrics: LyricStyle,
@@ -548,6 +556,7 @@ impl Style {
             NameStyle::group_doc(),
             TupletStyle::group_doc(),
             RestStyle::group_doc(),
+            BarRepeatStyle::group_doc(),
             SpacingStyle::group_doc(),
             MarkStyle::group_doc(),
             LyricStyle::group_doc(),
@@ -706,6 +715,7 @@ const CATEGORY_OF_GROUP: &[(&str, Category)] = {
         ("names", Layout),
         ("tuplets", Notation),
         ("rests", Layout),
+        ("bar-repeats", Notation),
         ("spacing", Layout),
         ("marks", Notation),
         ("lyrics", Engraving),
@@ -755,6 +765,8 @@ const CATEGORY_OF_KEY: &[(&str, Category)] = {
         ("bar-numbers.restart", Notation),
         ("tuplets.bracket-thickness", Engraving),
         ("rests.multi-rest-width", Engraving),
+        ("bar-repeats.number-size", Engraving),
+        ("bar-repeats.number-gap", Engraving),
         ("marks.metronome-scale", Engraving),
         ("marks.rehearsal-enclosure", Engraving),
         ("cues.size", Engraving),

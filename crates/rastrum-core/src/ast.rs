@@ -540,6 +540,16 @@ pub enum Item {
     Skip { dur: Option<Duration>, count: u32, span: Span },
     /// Full-measure rest(s): `R` or `R*4`.
     MeasureRest { count: u32, span: Span },
+    /// `#bar-repeat(bars, times: n)`: repeat the last `bars` bars, `times`
+    /// times over. Takes `bars × times` whole bars, each drawn as part of a
+    /// repeat sign instead of its music.
+    BarRepeat { bars: u32, times: u32, span: Span },
+    /// `/` or `/4`: a rhythm slash. Without a duration it lasts to the next
+    /// beat of the meter.
+    Slash { dur: Option<Duration>, arts: Vec<Articulation>, span: Span },
+    /// `#slashes(n)`: rhythm slashes, one a beat, to the end of the `n`th bar
+    /// from here (the current bar is the first).
+    Slashes { bars: u32, span: Span },
     Bar { kind: BarType, span: Span },
     /// `(`; `postfix` when written directly after a note (`c4(`), which then starts the slur.
     /// Optional `id` (`(@a` … `)@a`) lets slurs overlap instead of nesting.
