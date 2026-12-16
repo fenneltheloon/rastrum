@@ -1,0 +1,82 @@
+# The editor toolkit
+
+How the editor support is built, for contributors. What it does is in
+[Editors](../integration/editors.md) and [Language
+server](../integration/language-server.md).
+
+## One program
+
+Like tinymist, which is one program serving Typst's language features and
+preview, the language server is part of the `rastrum` command: `rastrum lsp`.
+It needs the compiler (for diagnostics and analysis) and Typst (for the
+preview and exports), which `rastrum` already has, and users install one
+thing.
+
+```text
+            editor (VS Code, Neovim, Emacs, Zed, JetBrains, Helix, Notepad++)
+              │  LSP over stdio                   ▲ window/showDocument
+              ▼                                   │
+ ┌──────────────── rastrum lsp ───────────────────┴──────────────┐
+ │ open buffers (overlay) ─► rastrum-core: parse → evaluate      │
+ │   │                         └─► analysis: diagnostics, events │
+ │   │                       rastrum-ide: completion, hover,     │
+ │   │                         hints, outline, navigation        │
+ │   └─► preview thread: engrave → typeset (Typst) → pages       │
+ │         + source map ──► preview server (HTTP, events) ◄──────┼── browser / web view
+ └───────────────────────────────────────────────────────────────┘
+```
+
+## The pieces
+
+**`rastrum-core`** gained two things:
+
+- `analysis::analyze` runs the parse and evaluate phases (no layout) and
+  returns the diagnostics and, for every note, rest and spacer written in the
+  source, its place, bar number, beat, pitches and duration. Inlay hints and
+  hovers come from it. It costs what `rastrum check` costs.
+- Each engraved system carries `links`: the box around every drawn event and
+  the event it is, filled in with its source position after layout. Layout
+  is cached by content, not position (an edit that moves music in the source
+  reuses it), so the cached result stores the event's index, and its source
+  position is looked up in the current score each time. The links are not
+  serialized, so Typst and the plugin never see them.
+
+**`rastrum-ide`** is editor intelligence without a protocol: completion,
+hover, inlay hints, outline, definitions and references, templates. It works
+on text and byte offsets with a forgiving scanner of its own, so it works on
+files with errors, while they are typed. Its data comes from the compiler's
+own tables: the command table, the style settings, the rule elements and the
+instruments, so completion offers exactly what the compiler accepts.
+
+**`rastrum lsp`** (`crates/rastrum-cli/src/lsp.rs`) turns those into LSP
+messages. Open buffers go into an overlay that the compiler reads before the
+disk, so everything follows unsaved text. Checking waits for a pause in
+typing (`debounce`). The preview compiles on its own thread, so typing is
+never blocked by Typst.
+
+**The source map** (`srcmap.rs`) finds each system's SVG image on the typeset
+pages (by the hash of its content) and its box on the page. A point on a page
+then leads to a system, a point in it, and the smallest event box around the
+point; a place in the source leads to the event written there and its box on
+a page.
+
+**The preview server** (`preview.rs`) is shared by `rastrum preview` and
+the language server. The page listens to server-sent events (new pages, the
+box to highlight) and asks `/jump` where a click leads; the server hands the
+answer to the language server (`window/showDocument`) or to `--jump`'s
+command.
+
+**The grammars.** The TextMate grammar (`editors/vscode/syntaxes`) serves VS
+Code and JetBrains IDEs; the tree-sitter grammar
+(`editors/tree-sitter-rastrum`) serves Neovim, Zed, Helix and Emacs. Both are
+lexical: the real checking is the language server's. A test checks that the
+tree-sitter highlights and the Notepad++ language name every command in the
+command table, and that the copies of the queries match.
+
+## What is next
+
+Tracked as issues: semantic tokens from the parser (so highlighting knows
+variables from commands), formatting, rename, signature help, preview of
+Typst documents that embed scores, a native JetBrains plugin with toolbar
+buttons, publishing the VS Code extension and the tree-sitter grammar, and
+[playback](playback.md).

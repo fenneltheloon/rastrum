@@ -1,0 +1,90 @@
+========================================
+Notes, chords and barlines
+========================================
+
+#part(flute)[ c'4-p d8( e) <c e g>2 | r1 |. ]
+
+----------------------------------------
+
+(source_file
+  (command
+    name: (command_name)
+    arguments: (arguments
+      (word))
+    body: (body
+      (note)
+      (attachment
+        (dynamic))
+      (note)
+      (slur)
+      (note)
+      (slur)
+      (chord
+        (note)
+        (note)
+        (note)
+        (chord_end))
+      (barline)
+      (rest)
+      (barline))))
+
+========================================
+Rules and variables
+========================================
+
+#set beams(thickness: 0.6)
+#let motif = [ c8 d e f ]
+#show tempo: set text(weight: "regular")
+
+----------------------------------------
+
+(source_file
+  (set_rule
+    element: (word)
+    arguments: (arguments
+      (named_argument
+        name: (argument_name)
+        (number))))
+  (let_binding
+    name: (word)
+    value: (block
+      (note)
+      (note)
+      (note)
+      (note)))
+  (show_rule
+    selector: (word))
+  (rest)
+  (note)
+  (word)
+  (word)
+  (slur)
+  (word)
+  (punctuation)
+  (string)
+  (slur))
+
+========================================
+Comments and strings
+========================================
+
+// a comment
+#tempo(4=120)[Allegro] /* block */ c4^"dolce"
+
+----------------------------------------
+
+(source_file
+  (line_comment)
+  (command
+    name: (command_name)
+    arguments: (arguments
+      (number)
+      (operator)
+      (number))
+    body: (body
+      (word)))
+  (block_comment)
+  (note)
+  (attachment
+    (articulation))
+  (string))

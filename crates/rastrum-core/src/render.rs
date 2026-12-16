@@ -93,6 +93,51 @@ pub struct SystemOut {
     /// Dynamics that this system's markup texts name (`#p`), by name.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub dynamics: std::collections::BTreeMap<String, InlineGlyphs>,
+    /// Where each note, rest and other event is drawn, and where it is written
+    /// in the source: the preview's map from the page to the source and back.
+    /// Hosts that need it (the CLI's preview, the language server) read it
+    /// from the engraving; it is not serialized, so Typst never sees it.
+    #[serde(skip)]
+    pub links: Vec<SourceLink>,
+}
+
+/// A drawn event and its place in the source. Coordinates are in staff
+/// spaces from the system's top left, like the system's SVG.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct SourceLink {
+    /// The box around what was drawn for the event (head, stem, dots,
+    /// articulations): left, top, right, bottom.
+    pub bbox: [f64; 4],
+    /// The event in the laid-out score: staff, voice and event index. Layout
+    /// is reused across edits that move music in the source without
+    /// changing it, so the source position is filled in after layout from
+    /// the current score (see [`resolve_links`]).
+    pub staff: usize,
+    pub voice: usize,
+    pub event: usize,
+    /// File (relative to the main file's folder, "" for the main file),
+    /// byte range in it, and line and column (from 1) of the start.
+    pub file: String,
+    pub start: usize,
+    pub end: usize,
+    pub line: usize,
+    pub column: usize,
+}
+
+/// Fill in each link's source position from the score its systems were laid
+/// out from. Links to events without a place in the source are dropped.
+pub fn resolve_links(systems: &mut [SystemOut], score: &crate::model::Score, sources: &crate::source::Sources) {
+    for sys in systems {
+        sys.links.retain_mut(|l| {
+            let Some(e) = score.staves.get(l.staff).and_then(|s| s.voices.get(l.voice)).and_then(|v| v.events.get(l.event)) else { return false };
+            if e.span == crate::ast::Span::default() {
+                return false;
+            }
+            let (file, line, column, start, end) = sources.locate(e.span.start, e.span.end);
+            (l.file, l.line, l.column, l.start, l.end) = (file, line, column, start, end);
+            true
+        });
+    }
 }
 
 /// Resolved page geometry (from the style's page settings).
@@ -292,6 +337,8 @@ pub struct Canvas {
     pub boxes: Vec<[f64; 4]>,
     /// The colour drawn in now (`None`: black).
     pub color: Option<String>,
+    /// Where each event was drawn (see [`SourceLink`]).
+    pub links: Vec<SourceLink>,
 }
 
 /// The visible characters of Typst markup, roughly: what `*strong*`,
@@ -427,6 +474,20 @@ impl Canvas {
         let before = self.set_color(Some(color));
         f(self);
         self.set_color(before);
+    }
+
+    /// Record that what was drawn since `boxes` held `from` boxes is the event
+    /// `(staff, voice, event)`.
+    pub fn link(&mut self, from: usize, at: (usize, usize, usize)) {
+        let drawn = &self.boxes[from.min(self.boxes.len())..];
+        if drawn.is_empty() {
+            return;
+        }
+        let mut b = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+        for d in drawn {
+            b = [b[0].min(d[0]), b[1].min(d[1]), b[2].max(d[2]), b[3].max(d[3])];
+        }
+        self.links.push(SourceLink { bbox: b, staff: at.0, voice: at.1, event: at.2, ..Default::default() });
     }
 
     pub fn glyph(&mut self, name: &str, x: f64, y: f64) {
@@ -616,6 +677,10 @@ impl Canvas {
             t.x += dx;
             t.y += dy;
             self.texts.push(t);
+        }
+        for mut l in other.links {
+            l.bbox = [l.bbox[0] + dx, l.bbox[1] + dy, l.bbox[2] + dx, l.bbox[3] + dy];
+            self.links.push(l);
         }
     }
 

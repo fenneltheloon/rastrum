@@ -1,0 +1,39 @@
+{
+  "name": "tree-sitter-rastrum",
+  "version": "0.1.0",
+  "description": "Rastrum grammar for tree-sitter",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/fenneltheloon/rastrum"
+  },
+  "main": "bindings/node",
+  "keywords": [
+    "tree-sitter",
+    "rastrum",
+    "music"
+  ],
+  "files": [
+    "grammar.js",
+    "src/**",
+    "queries/**",
+    "tree-sitter.json"
+  ],
+  "scripts": {
+    "generate": "tree-sitter generate",
+    "test": "tree-sitter test"
+  },
+  "devDependencies": {
+    "tree-sitter-cli": "^0.25.10"
+  },
+  "tree-sitter": [
+    {
+      "scope": "source.rastrum",
+      "file-types": [
+        "ras"
+      ],
+      "highlights": "queries/highlights.scm",
+      "injection-regex": "^(rastrum|ras)$"
+    }
+  ]
+}

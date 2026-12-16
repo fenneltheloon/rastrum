@@ -16,6 +16,12 @@ text fonts. Fonts installed on your
 system are available too, and `--font-path` adds fonts from a folder (see
 [Text and fonts](../layout/text.md#your-own-fonts)).
 
+## Editor support
+
+The same binary is the language server, `rastrum lsp`, with the live preview
+built in. [Editors](../integration/editors.md) sets up VS Code, Neovim, Vim,
+Emacs, Zed, JetBrains IDEs, Helix and Notepad++.
+
 ## The Typst package
 
 The package lives in `typst/rastrum` (`lib.typ` and the compiled engraver,

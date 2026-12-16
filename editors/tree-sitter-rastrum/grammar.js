@@ -1,0 +1,122 @@
+/**
+ * Tree-sitter grammar for Rastrum (`.ras`), for highlighting, folding and
+ * outlines in Neovim, Zed, Helix, Emacs and other editors that use
+ * tree-sitter. It is forgiving on purpose: it describes the shape of a file
+ * (commands with arguments and bodies, notes, rests, barlines, strings,
+ * comments) rather than every rule the compiler checks, so half-typed files
+ * still highlight. The compiler (and `rastrum lsp`) report the real errors.
+ */
+
+const DYNAMIC = /(p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|fp|fz|rfz?|sfzp|n|pf)/;
+
+module.exports = grammar({
+  name: 'rastrum',
+
+  extras: $ => [/\s/, $.line_comment, $.block_comment],
+
+  conflicts: $ => [],
+
+  rules: {
+    source_file: $ => repeat($._item),
+
+    _item: $ => choice(
+      $.command,
+      $.let_binding,
+      $.include,
+      $.set_rule,
+      $.show_rule,
+      $.string,
+      $.note,
+      $.tab_note,
+      $.chord,
+      $.rest,
+      $.slash,
+      $.barline,
+      $.label,
+      $.beam,
+      $.slur,
+      $.tie,
+      $.attachment,
+      $.number,
+      $.word,
+      $.punctuation,
+    ),
+
+    line_comment: _ => token(prec(5, choice(seq('//', /[^\n]*/), seq('%', /[^\n]*/)))),
+    block_comment: _ => token(prec(5, seq('/*', /[^*]*\*+([^/*][^*]*\*+)*/, '/'))),
+
+    // `#name`, `#name(args)`, `#name[body]`, `#name(args)[body][body]`
+    command: $ => prec.right(seq(
+      field('name', $.command_name),
+      optional(field('arguments', $.arguments)),
+      repeat(field('body', $.body)),
+    )),
+    command_name: _ => token(choice(/#[A-Za-z_][A-Za-z0-9_]*(-[A-Za-z0-9_]+)*/, /#[<>!]/)),
+
+    arguments: $ => seq(token.immediate('('), repeat($._argument), ')'),
+    _argument: $ => choice(
+      $.named_argument,
+      $._value,
+      ',',
+    ),
+    named_argument: $ => prec.right(seq(field('name', $.argument_name), optional($._value))),
+    argument_name: _ => token(prec(2, /[A-Za-z_][A-Za-z0-9_-]*\s*:/)),
+    _value: $ => choice(
+      $.string,
+      $.number,
+      $.label,
+      $.content,
+      $.call,
+      $.tuple,
+      $.word,
+      $.operator,
+      $.command,
+    ),
+    call: $ => seq(field('name', $.word), $.arguments),
+    tuple: $ => seq('(', repeat($._argument), ')'),
+    content: $ => seq('[', repeat($._item), ']'),
+    operator: _ => token(/[=:+*\/.<>!?'-]+/),
+
+    body: $ => seq(token.immediate('['), repeat($._item), ']'),
+    block: $ => seq('[', repeat($._item), ']'),
+
+    let_binding: $ => seq('#let', field('name', $.word), '=', field('value', $.block)),
+    include: $ => seq('#include', field('path', $.string)),
+    set_rule: $ => prec.right(seq('#set', field('element', $.word), optional(field('arguments', $.arguments)))),
+    show_rule: $ => seq(
+      '#show',
+      optional(field('selector', choice($.word, $.string, $.label, $.call))),
+      ':',
+      optional(field('transform', $.transform)),
+    ),
+    transform: _ => token(prec(-1, /[^\n]+/)),
+
+    string: $ => seq('"', repeat(choice($.escape, token.immediate(prec(1, /[^"\\\n]+/)))), '"'),
+    escape: _ => token.immediate(/\\./),
+
+    // c  f#4.  bb,8  e'!2  c4s3
+    note: _ => token(prec(2, /[a-g](#|bb|b|x|n)*[!?]?[',]*(0|1|2|4|8|16|32|64|128)?\.*(s[1-9])?/)),
+    // 2s4, xs5 (a duration follows as a number: `2s4 8`)
+    tab_note: _ => token(prec(2, /([0-9]+|x)s[1-9]/)),
+    chord: $ => seq('<', repeat(choice($.note, $.tab_note, $.attachment, $.command, $.word, $.number)), $.chord_end),
+    chord_end: _ => token(prec(4, /->?|>(0|1|2|4|8|16|32|64|128)?\.*/)),
+    rest: _ => token(prec(2, /[rRs](0|1|2|4|8|16|32|64|128)?\.*(\*[0-9]+)?/)),
+    slash: _ => token(prec(1, /\/(0|1|2|4|8|16|32|64|128)?\.*/)),
+    barline: _ => token(choice(':|:', ':|', '||', '|.', '|:', '|!', '|')),
+    label: _ => token(/@[A-Za-z0-9_][A-Za-z0-9_-]*/),
+    beam: $ => seq(choice(token.immediate('['), '['), repeat($._item), ']'),
+    slur: _ => token(/[()](@[A-Za-z0-9_-]+)?/),
+    tie: _ => '~',
+
+    // What attaches to a note: dynamics, hairpins, fingerings, articulations.
+    attachment: $ => choice($.dynamic, $.hairpin, $.fingering, $.articulation),
+    dynamic: _ => token.immediate(prec(3, seq('-', optional('!'), DYNAMIC, optional(/[<>]/), optional(/@[A-Za-z0-9_-]+/)))),
+    hairpin: _ => token.immediate(prec(3, /-[<>!](@[A-Za-z0-9_-]+)?/)),
+    fingering: _ => token.immediate(prec(3, /([-^_][0-9tThRL][0-9]*)+|\+[pimacex1-5]+/)),
+    articulation: _ => token.immediate(prec(1, /[*_>^.-]/)),
+
+    number: _ => token(/[0-9]+(\.[0-9]+)?(pt|mm|cm|in|em|sp|%)?/),
+    word: _ => token(/[A-Za-z_À-￿][A-Za-z_À-￿]*('[A-Za-z]+)?(-[A-Za-z_À-￿]+)*/),
+    punctuation: _ => token(prec(-1, /[^\s\[\]()"#@|<>~A-Za-z0-9\/]+|[<>]/)),
+  },
+});

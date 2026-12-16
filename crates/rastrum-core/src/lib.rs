@@ -11,6 +11,7 @@
 //! the score's set rules and [`Options::style`] override.
 
 mod accidentals;
+pub mod analysis;
 pub mod ast;
 pub mod codes;
 pub mod color;
@@ -37,7 +38,7 @@ pub mod work;
 
 use serde::Deserialize;
 
-pub use render::{MovementOut, Output, PageOut, SystemOut, TextItem};
+pub use render::{MovementOut, Output, PageOut, SourceLink, SystemOut, TextItem};
 pub use diagnostic::{Diagnostic, Severity};
 pub use glyphs::MusicFont;
 pub use source::{Loader, Sources};
@@ -342,6 +343,7 @@ pub(crate) fn engrave_parsed(parsed: &incremental::Parsed, opts: &Options) -> Re
     }
     let page = page_for(&style, opts, score.staves.len());
     let mut out = incremental::layout(&score, &style, &page, opts);
+    render::resolve_links(&mut out.systems, &score, sources);
     out.scopes = rules::flatten(&base_rules(&doc), &doc.scopes);
     out.labels = doc.parts.iter().map(|p| p.handle.clone()).collect();
     out.part_scores = part_scores(&parsed.doc);

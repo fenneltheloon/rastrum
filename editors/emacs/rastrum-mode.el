@@ -1,0 +1,216 @@
+;;; rastrum-mode.el --- Major mode for Rastrum music scores -*- lexical-binding: t; -*-
+
+;; Version: 0.1.0
+;; Package-Requires: ((emacs "29.1"))
+;; Keywords: languages, music
+;; URL: https://github.com/fenneltheloon/rastrum
+;; SPDX-License-Identifier: Apache-2.0
+
+;;; Commentary:
+
+;; Highlighting for Rastrum (.ras) files, and the language server
+;; (`rastrum lsp') through Eglot, which comes with Emacs 29: diagnostics,
+;; completion, hovers (eldoc), inlay hints, the outline (imenu), go to
+;; definition.  Commands for the preview, export and profiling:
+;;
+;;   C-c C-p  `rastrum-preview'   open the live preview in the browser
+;;   C-c C-e  `rastrum-export'    export PDF, SVG, PNG, or every part
+;;   C-c C-r  `rastrum-profile'   time each phase of a compilation
+;;   C-c C-f  `rastrum-follow-mode' the preview follows the cursor
+;;
+;; Setup:
+;;
+;;   (add-to-list 'load-path "/path/to/rastrum/editors/emacs")
+;;   (require 'rastrum-mode)
+;;   (add-hook 'rastrum-mode-hook #'eglot-ensure)
+;;
+;; With Emacs's tree-sitter support and the grammar built
+;; (`M-x rastrum-install-grammar'), `rastrum-ts-mode' highlights with it.
+
+;;; Code:
+
+(require 'eglot nil t)
+
+(defgroup rastrum nil
+  "Rastrum music scores."
+  :group 'languages
+  :prefix "rastrum-")
+
+(defcustom rastrum-server-command '("rastrum" "lsp")
+  "The language server command."
+  :type '(repeat string))
+
+(defcustom rastrum-initialization-options
+  '(:inlayHints (:barNumbers "every" :barPrefix "m." :pitches :json-false :durations :json-false)
+    :preview (:followCursor t :syncScroll :json-false :openBrowser :json-false :port 0))
+  "Settings sent to the language server (see the documentation's Editors chapter)."
+  :type 'plist)
+
+(defconst rastrum--dynamics
+  "\\(?:p\\{1,6\\}\\|f\\{1,6\\}\\|mp\\|mf\\|sfz?\\|sffz\\|sfpp?\\|fp\\|fz\\|rfz?\\|sfzp\\|n\\|pf\\)")
+
+(defconst rastrum-font-lock-keywords
+  `(("#\\(?:let\\|include\\|set\\|show\\)\\_>" . font-lock-keyword-face)
+    ("#\\(?:part\\|staff\\|voices\\|movement\\|global\\|score\\|parts\\|lyrics\\|dynamics\\|chords\\|only\\|cue\\|tab\\)\\_>" . font-lock-keyword-face)
+    (,(concat "#" rastrum--dynamics "\\_>") . font-lock-constant-face)
+    (,(concat "\\S-\\(-!?" rastrum--dynamics "[<>]?\\)") 1 font-lock-constant-face)
+    ("\\S-\\(-[<>!]\\)" 1 font-lock-constant-face)
+    ("\\(?:^\\|[^[:alnum:]]\\)\\(#[[:alpha:]_][[:alnum:]_-]*\\)" 1 font-lock-function-name-face)
+    ("#let\\s-+\\([[:alpha:]][[:alnum:]_-]*\\)" 1 font-lock-variable-name-face)
+    ("@[[:alnum:]_][[:alnum:]_-]*" . font-lock-constant-face)
+    ("\\([[:alpha:]_][[:alnum:]_-]*\\)\\s-*:" 1 font-lock-property-name-face)
+    (":|:\\|:|\\||[|.:!]?" . font-lock-builtin-face)
+    ("\\_<[rRs]\\(?:0\\|1\\|2\\|4\\|8\\|16\\|32\\|64\\|128\\)?\\.*\\(?:\\*[0-9]+\\)?\\_>" . font-lock-builtin-face)
+    ("\\_<[0-9]+\\(?:\\.[0-9]+\\)?\\(?:pt\\|mm\\|cm\\|in\\|em\\)\\_>" . font-lock-number-face))
+  "Highlighting for `rastrum-mode'.")
+
+(defvar rastrum-mode-syntax-table
+  (let ((st (make-syntax-table)))
+    (modify-syntax-entry ?/ ". 124b" st)
+    (modify-syntax-entry ?* ". 23n" st)
+    (modify-syntax-entry ?\n "> b" st)
+    (modify-syntax-entry ?\" "\"" st)
+    (modify-syntax-entry ?# "_" st)
+    (modify-syntax-entry ?- "_" st)
+    (modify-syntax-entry ?' "_" st)
+    (modify-syntax-entry ?< "(>" st)
+    (modify-syntax-entry ?> ")<" st)
+    st)
+  "Syntax table for `rastrum-mode'.")
+
+(defvar rastrum-mode-map
+  (let ((m (make-sparse-keymap)))
+    (define-key m (kbd "C-c C-p") #'rastrum-preview)
+    (define-key m (kbd "C-c C-e") #'rastrum-export)
+    (define-key m (kbd "C-c C-r") #'rastrum-profile)
+    (define-key m (kbd "C-c C-f") #'rastrum-follow-mode)
+    m)
+  "Keymap for `rastrum-mode'.")
+
+(defun rastrum--indent-line ()
+  "Indent by bracket depth, two spaces a level."
+  (let ((depth (save-excursion (beginning-of-line) (car (syntax-ppss)))))
+    (save-excursion
+      (beginning-of-line)
+      (when (looking-at "\\s-*[])]") (setq depth (max 0 (1- depth)))))
+    (indent-line-to (* 2 depth))))
+
+;;;###autoload
+(define-derived-mode rastrum-mode prog-mode "Rastrum"
+  "Major mode for Rastrum music scores."
+  (setq-local comment-start "// ")
+  (setq-local comment-end "")
+  (setq-local comment-start-skip "//+\\s-*")
+  (setq-local indent-line-function #'rastrum--indent-line)
+  (setq-local font-lock-defaults '(rastrum-font-lock-keywords)))
+
+;;;###autoload
+(add-to-list 'auto-mode-alist '("\\.ras\\'" . rastrum-mode))
+
+;;; Tree-sitter
+
+(defvar rastrum-ts-grammar-source
+  '(rastrum "https://github.com/fenneltheloon/rastrum" "main" "editors/tree-sitter-rastrum/src")
+  "Where `treesit-install-language-grammar' finds the grammar.")
+
+(defun rastrum-install-grammar ()
+  "Build and install the Rastrum tree-sitter grammar."
+  (interactive)
+  (add-to-list 'treesit-language-source-alist rastrum-ts-grammar-source)
+  (treesit-install-language-grammar 'rastrum))
+
+(defvar rastrum-ts-font-lock-rules
+  (when (fboundp 'treesit-font-lock-rules)
+    (treesit-font-lock-rules
+     :language 'rastrum :feature 'comment
+     '([(line_comment) (block_comment)] @font-lock-comment-face)
+     :language 'rastrum :feature 'string
+     '((string) @font-lock-string-face (content) @font-lock-string-face)
+     :language 'rastrum :feature 'keyword
+     '(["#let" "#include" "#set" "#show"] @font-lock-keyword-face
+       (command name: (command_name) @font-lock-function-name-face)
+       (set_rule element: (word) @font-lock-type-face))
+     :language 'rastrum :feature 'constant
+     '((label) @font-lock-constant-face
+       (dynamic) @font-lock-constant-face
+       (hairpin) @font-lock-constant-face
+       (barline) @font-lock-builtin-face
+       (rest) @font-lock-builtin-face)
+     :language 'rastrum :feature 'property
+     '((argument_name) @font-lock-property-name-face
+       (let_binding name: (word) @font-lock-variable-name-face))
+     :language 'rastrum :feature 'number
+     '((number) @font-lock-number-face (fingering) @font-lock-number-face))))
+  "Tree-sitter highlighting for `rastrum-ts-mode'.")
+
+;;;###autoload
+(define-derived-mode rastrum-ts-mode rastrum-mode "Rastrum[ts]"
+  "Major mode for Rastrum scores, highlighted with tree-sitter."
+  (when (and (fboundp 'treesit-ready-p) (treesit-ready-p 'rastrum))
+    (treesit-parser-create 'rastrum)
+    (setq-local treesit-font-lock-settings rastrum-ts-font-lock-rules)
+    (setq-local treesit-font-lock-feature-list '((comment string keyword) (constant property number)))
+    (treesit-major-mode-setup)))
+
+;;; Language server
+
+(with-eval-after-load 'eglot
+  (add-to-list 'eglot-server-programs
+               `((rastrum-mode rastrum-ts-mode) . (,@rastrum-server-command :initializationOptions ,rastrum-initialization-options))))
+
+(defun rastrum--uri ()
+  "The current file's URI, as Eglot writes it."
+  (funcall (if (fboundp 'eglot-path-to-uri) 'eglot-path-to-uri 'eglot--path-to-uri) (buffer-file-name)))
+
+(defun rastrum--command (command &rest args)
+  "Run the server's COMMAND on the current buffer with ARGS; return its result."
+  (unless (and (fboundp 'eglot-current-server) (eglot-current-server))
+    (user-error "Start the language server first: M-x eglot"))
+  (jsonrpc-request (eglot-current-server) :workspace/executeCommand
+                   `(:command ,command :arguments ,(vconcat (cons (rastrum--uri) args)))))
+
+(defvar rastrum--preview-url nil)
+
+(defun rastrum-preview ()
+  "Open the live preview in the browser.  Click a note to jump to it."
+  (interactive)
+  (save-buffer)
+  (let ((r (rastrum--command "rastrum.preview")))
+    (setq rastrum--preview-url (plist-get r :url))
+    (browse-url rastrum--preview-url)))
+
+(defun rastrum-export (format)
+  "Export the score as FORMAT: pdf, svg, png, or parts."
+  (interactive (list (completing-read "Export as: " '("pdf" "svg" "png" "parts") nil t nil nil "pdf")))
+  (save-buffer)
+  (let ((r (if (equal format "parts")
+               (rastrum--command "rastrum.exportParts")
+             (rastrum--command "rastrum.export" format))))
+    (message "Wrote %s" (plist-get r :path))))
+
+(defun rastrum-profile ()
+  "Time each phase of a compilation."
+  (interactive)
+  (let ((r (rastrum--command "rastrum.profile")))
+    (with-current-buffer (get-buffer-create "*rastrum profile*")
+      (erase-buffer)
+      (insert (plist-get r :markdown))
+      (display-buffer (current-buffer)))))
+
+(defun rastrum--reveal ()
+  "Highlight the note at point in the preview."
+  (when (and rastrum--preview-url (eglot-current-server))
+    (let ((pos (eglot--pos-to-lsp-position)))
+      (jsonrpc-async-request (eglot-current-server) :workspace/executeCommand
+                             `(:command "rastrum.reveal" :arguments [,(rastrum--uri) ,pos])
+                             :success-fn #'ignore :error-fn #'ignore))))
+
+(define-minor-mode rastrum-follow-mode
+  "The preview follows the cursor."
+  :lighter " Follow"
+  (if rastrum-follow-mode
+      (add-hook 'post-command-hook #'rastrum--reveal nil t)
+    (remove-hook 'post-command-hook #'rastrum--reveal t)))
+
+(provide 'rastrum-mode)
+;;; rastrum-mode.el ends here

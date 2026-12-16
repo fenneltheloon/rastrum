@@ -1,0 +1,23 @@
+# Rastrum for Helix: add this to ~/.config/helix/languages.toml, then
+#   hx --grammar fetch && hx --grammar build
+# and copy editors/tree-sitter-rastrum/queries/*.scm to
+# ~/.config/helix/runtime/queries/rastrum/.
+
+[language-server.rastrum]
+command = "rastrum"
+args = ["lsp"]
+config = { inlayHints = { barNumbers = "every", pitches = false }, preview = { openBrowser = true } }
+
+[[language]]
+name = "rastrum"
+scope = "source.rastrum"
+file-types = ["ras"]
+comment-token = "//"
+block-comment-tokens = { start = "/*", end = "*/" }
+indent = { tab-width = 2, unit = "  " }
+language-servers = ["rastrum"]
+roots = ["rastrum.toml"]
+
+[[grammar]]
+name = "rastrum"
+source = { git = "https://github.com/fenneltheloon/rastrum", rev = "GRAMMAR_REV", subpath = "editors/tree-sitter-rastrum" }

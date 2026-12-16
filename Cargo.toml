@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/rastrum-core", "crates/rastrum-plugin", "crates/rastrum-cli"]
+members = ["crates/rastrum-core", "crates/rastrum-plugin", "crates/rastrum-cli", "crates/rastrum-ide"]
 
 [workspace.package]
 version = "0.1.0"
