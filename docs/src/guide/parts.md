@@ -141,12 +141,32 @@ Where only one voice has notes, for example while the other rests with spacers,
 its stems follow the normal rules. Force a direction with `stemup`,
 `stemdown` and `stemauto`.
 
-Voices that touch or cross are offset as follows:
+Voices that touch or cross are offset following the usual engraving
+conventions (Gould, *Behind Bars*):
 
-- Notes a second apart sit side by side.
-- When voices cross, the lower voice moves right.
-- Unisons of the same note value share a notehead.
-- Unisons of different note values (a whole note against a half) sit side by side.
+- Notes a second apart sit side by side: the down-stem note on the left and
+  the up-stem note on the right, so both stems are on the outside and the
+  noteheads nest into each other.
+- When voices cross, the order stays the same: the down-stem note on the
+  left, the up-stem note on the right, so neither stem runs through the other
+  voice's notehead.
+- A unison shares its notehead when both heads look the same: two black notes
+  (a quarter and an eighth share), two halves or two whole notes, with the
+  same number of dots.
+- Other unisons (a half against a quarter, a dotted note against an undotted
+  one) sit side by side, down-stem note on the left.
+- At a unison or a second where only the down-stem note is dotted, that note
+  goes on the right instead, so its dot is not caught between the noteheads.
+  When both notes are dotted, the left note's dots move out to the right
+  note's dots.
+- In the down-stem voice, a dot on a line goes in the space below rather than
+  above, so the two voices' dots stay apart.
+
+```rastrum
+#part(violin)[
+  #voices[ d4 c b c8. d16 | e4. d8 c4 b | g2 a4 b ][ c4 d a b8. c16 | c4 b4. a8 g4 | a2 b4. c8 ]
+]
+```
 
 These rules are switched by `notes.voice-offset` and `notes.rest-avoidance`.
 
