@@ -21,8 +21,8 @@ const PKG_TOML: &str = include_str!("../../../typst/rastrum/typst.toml");
 const PKG_WASM: &[u8] = include_bytes!("../../../typst/rastrum/rastrum.wasm");
 
 /// The text fonts Rastrum ships, embedded so scores look the same
-/// everywhere: Noto Serif (score text), Noto Serif Display (titles), Noto
-/// Sans (tablature) and Noto Sans Display, upright and italic. They are
+/// everywhere: Noto Serif (all score text, titles included) and Noto Sans
+/// (tablature), upright and italic. They are
 /// variable fonts, so every weight from 100 to 900 and every width from
 /// 62.5% to 100% is available (`#set text(weight: 300, stretch: 87.5%)`).
 /// See `assets/fonts/README.md`.
@@ -34,11 +34,9 @@ macro_rules! noto {
         [$(include_bytes!(concat!(env!("OUT_DIR"), "/", $file, ".ttf.zst")) as &[u8]),*]
     };
 }
-const BUNDLED: [&[u8]; 8] = noto![
+const BUNDLED: [&[u8]; 4] = noto![
     "NotoSerif[wdth,wght]", "NotoSerif-Italic[wdth,wght]",
-    "NotoSerifDisplay[wdth,wght]", "NotoSerifDisplay-Italic[wdth,wght]",
     "NotoSans[wdth,wght]", "NotoSans-Italic[wdth,wght]",
-    "NotoSansDisplay[wdth,wght]", "NotoSansDisplay-Italic[wdth,wght]",
 ];
 
 /// A bundled font file, unpacked.
@@ -283,11 +281,11 @@ impl World for RWorld {
 mod tests {
     use super::*;
 
-    /// The bundled fonts unpack to the four variable Noto families.
+    /// The bundled fonts unpack to the two variable Noto families.
     #[test]
     fn bundled_fonts_unpack() {
         let mut families: Vec<String> = BUNDLED.iter().flat_map(|p| Font::iter(Bytes::new(unpack(p))).map(|f| f.info().family.clone())).collect();
         families.dedup();
-        assert_eq!(families, ["Noto Serif", "Noto Serif Display", "Noto Sans", "Noto Sans Display"]);
+        assert_eq!(families, ["Noto Serif", "Noto Sans"]);
     }
 }

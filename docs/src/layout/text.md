@@ -1,10 +1,8 @@
 # Text and fonts
 
 Music symbols come from a SMuFL music font, **Bravura** by default. All text
-(names, lyrics, tempo marks, expressions, chord symbols) uses **Noto Serif**
-by default, and the title, subtitle and movement headings use its display cut,
-**Noto Serif Display**, drawn for large sizes. Change the text font with
-`text.font`:
+(title, names, lyrics, tempo marks, expressions, chord symbols) uses **Noto
+Serif** by default. Change the text font with `text.font`:
 
 ```rastrum
 #set text(font: "Noto Sans")
@@ -13,9 +11,8 @@ by default, and the title, subtitle and movement headings use its display cut,
 ```
 
 `text.display-font` sets the font of the title, subtitle and movement
-headings. When it is empty (the default) it follows `text.font`: Noto Serif
-gets Noto Serif Display, Noto Sans gets Noto Sans Display, and any other font
-is used as it is. `text.lyric-font` and `text.chord-font` set separate fonts for lyrics and chord
+headings. When it is empty (the default) they use `text.font`.
+`text.lyric-font` and `text.chord-font` set separate fonts for lyrics and chord
 symbols. Tablature fret numbers use `text.tab-font`, **Noto Sans** by default,
 and their size is `tab.fret-size` (see [tablature](../guide/tablature.md)). Sizes are set per kind of text: `text.lyric-size`, `text.chord-size`,
 `text.expression-size`, `text.tempo-size`, `text.name-size`,
@@ -54,10 +51,8 @@ machine:
 | Font | Used for |
 |---|---|
 | Bravura | music symbols (`music.font`) |
-| Noto Serif | all text (`text.font`) |
-| Noto Serif Display | title, subtitle, movement headings |
+| Noto Serif | all text, titles included (`text.font`) |
 | Noto Sans | tablature fret numbers (`text.tab-font`) |
-| Noto Sans Display | display cut of Noto Sans |
 
 The Noto fonts are variable fonts, upright and italic: every weight from 100
 to 900 and every width from 62.5% to 100% is there (see
@@ -101,7 +96,7 @@ so a newer Noto Serif in a font path replaces the bundled one. Then name the
 family in a set rule:
 
 ```rastrum
-#set text(font: "Noto Sans", display-font: "Noto Sans Display")
+#set text(display-font: "Noto Sans")   // titles in Noto Sans, the rest in Noto Serif
 #set info(title: "Étude")
 #part(flute)[ c'4 d e f | g1 ]
 ```
