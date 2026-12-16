@@ -298,6 +298,19 @@ style_group!(RestStyle, "rests", "Rests", "Full-bar and multi-bar rests." {
     multi_rest_width: f64 = 14.0; "Width of a multi-bar rest."
 });
 
+style_group!(BarRepeatStyle, "bar-repeats", "Bar repeats", "Bar repeat signs (`#bar-repeat`)." {
+    number: bool = true; "Print the number of bars above a sign that repeats two or more bars."
+    number_size: f64 = 1.0; "Size of the numbers above the sign, as a share of a time signature's digits."
+    number_gap: f64 = 0.8; "Gap between the top of the staff and the numbers above the sign."
+});
+
+style_group!(CountStyle, "count", "Bar counts", "Bars counted over a stretch of music (`#count[ … ]`)." {
+    every: u32 = 4; "Print every `every`th number of a count."
+    parentheses: bool = true; "Print the numbers in parentheses: (4)."
+    size: f64 = 2.2; "Text size of the numbers, in staff spaces."
+    gap: f64 = 0.8; "Gap between the numbers and what is drawn under them."
+});
+
 style_group!(SpacingStyle, "spacing", "Horizontal spacing", "Note spacing, justification and line breaking." {
     factor: f64 = 1.0; "Overall spacing multiplier (larger is looser)."
     quarter: f64 = 4.0; "Space after a quarter note before justification."
@@ -517,6 +530,8 @@ pub struct Style {
     pub names: NameStyle,
     pub tuplets: TupletStyle,
     pub rests: RestStyle,
+    pub bar_repeats: BarRepeatStyle,
+    pub count: CountStyle,
     pub spacing: SpacingStyle,
     pub marks: MarkStyle,
     pub lyrics: LyricStyle,
@@ -565,6 +580,8 @@ impl Style {
             NameStyle::group_doc(),
             TupletStyle::group_doc(),
             RestStyle::group_doc(),
+            BarRepeatStyle::group_doc(),
+            CountStyle::group_doc(),
             SpacingStyle::group_doc(),
             MarkStyle::group_doc(),
             LyricStyle::group_doc(),
@@ -725,6 +742,8 @@ const CATEGORY_OF_GROUP: &[(&str, Category)] = {
         ("names", Layout),
         ("tuplets", Notation),
         ("rests", Layout),
+        ("bar-repeats", Notation),
+        ("count", Notation),
         ("spacing", Layout),
         ("marks", Notation),
         ("lyrics", Engraving),
@@ -774,6 +793,11 @@ const CATEGORY_OF_KEY: &[(&str, Category)] = {
         ("bar-numbers.restart", Notation),
         ("tuplets.bracket-thickness", Engraving),
         ("rests.multi-rest-width", Engraving),
+        ("bar-repeats.number-size", Engraving),
+        ("bar-repeats.number-gap", Engraving),
+        ("count.size", Engraving),
+        ("count.gap", Engraving),
+        ("count.parentheses", Engraving),
         ("marks.metronome-scale", Engraving),
         ("marks.rehearsal-enclosure", Engraving),
         ("cues.size", Engraving),

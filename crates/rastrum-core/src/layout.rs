@@ -601,6 +601,18 @@ impl<'a> Engraver<'a> {
                 sh.rest_pos = 2 + if multi { if self.upper(si, vi, e.measure) { 4 } else { -4 } } else { 0 };
                 return;
             }
+            EvKind::BarRepeat { .. } => {
+                sh.right = 1.0;
+                return;
+            }
+            EvKind::Slash => {
+                let g = glyph(SLASH_GLYPH);
+                sh.left = 0.0;
+                sh.head_w = g.width() * k;
+                sh.right = sh.head_w;
+                sh.rest_pos = if multi { if self.upper(si, vi, e.measure) { 4 } else { -4 } } else { 0 };
+                return;
+            }
             EvKind::Skip => return,
         }
         let w = sh.head_w;
@@ -1047,7 +1059,7 @@ impl<'a> Engraver<'a> {
                         add(e.time, 0.0, 0.0, 0.0, cw);
                         continue;
                     }
-                    if e.kind != EvKind::MeasureRest {
+                    if !matches!(e.kind, EvKind::MeasureRest | EvKind::BarRepeat { .. }) {
                         only_measure_rests = false;
                     }
                     let sh = &self.shapes[si][vi][ei];
@@ -1112,7 +1124,7 @@ impl<'a> Engraver<'a> {
             let next_t = if i + 1 < n { cols[i + 1].0 } else { end };
             let delta = next_t - t;
             gaps[i] = if only_measure_rests {
-                self.ideal_space(m.len).max(8.0)
+                self.ideal_space(m.len).max(8.0).max(self.bar_repeat_room(u.first))
             } else if delta <= Frac::ZERO {
                 0.0
             } else {
@@ -1134,7 +1146,7 @@ impl<'a> Engraver<'a> {
             let col_at = |t: Frac| if t == end { Some(n) } else { cols.binary_search_by(|c| c.0.cmp(&t)).ok() };
             let mut by_dur: std::collections::BTreeMap<Frac, Vec<(usize, usize)>> = Default::default();
             for e in s.staves.iter().flat_map(|st| st.voices.iter()).flat_map(|v| v.events.iter()) {
-                if e.measure != u.first || !matches!(e.kind, EvKind::Note | EvKind::Rest) {
+                if e.measure != u.first || !matches!(e.kind, EvKind::Note | EvKind::Rest | EvKind::Slash) {
                     continue;
                 }
                 if let (Some(i), Some(j)) = (col_at(e.time), col_at(e.time + e.dur)) {
@@ -1371,6 +1383,42 @@ impl<'a> Engraver<'a> {
     /// Choose line breaks that balance the systems (minimum total squared
     /// slack, like Knuth–Plass for paragraphs), honouring forced breaks and
     /// avoiding a nearly empty last system.
+    /// The width a bar needs for the bar repeat sign in it (or half of one
+    /// on its barline), so that a sign of many slashes stays inside its bars.
+    fn bar_repeat_room(&self, mi: usize) -> f64 {
+        let one = glyph("repeat1Bar").width();
+        let step = glyph("repeat2Bars").width() - one;
+        let mut room: f64 = 0.0;
+        for e in self.s.staves.iter().flat_map(|st| st.voices.iter()).flat_map(|v| v.events.iter()).filter(|e| e.measure == mi) {
+            if let EvKind::BarRepeat { bars, index, .. } = e.kind {
+                let w = one + step * (bars as f64 - 1.0);
+                let even = bars > 1 && bars % 2 == 0;
+                if index == bars / 2 {
+                    room = room.max(if even { w / 2.0 + 2.0 } else { w + 3.0 });
+                } else if even && index + 1 == bars / 2 {
+                    room = room.max(w / 2.0 + 2.0);
+                }
+            }
+        }
+        room
+    }
+
+    /// For each measure, whether a multi-bar repeat sign goes on past its
+    /// end, so that no system may end there.
+    fn inside_bar_repeats(&self) -> Vec<bool> {
+        let mut keep = vec![false; self.s.measures.len()];
+        for e in self.s.staves.iter().flat_map(|st| st.voices.iter()).flat_map(|v| v.events.iter()) {
+            if let EvKind::BarRepeat { bars, index, .. } = e.kind {
+                if index + 1 < bars {
+                    if let Some(k) = keep.get_mut(e.measure) {
+                        *k = true;
+                    }
+                }
+            }
+        }
+        keep
+    }
+
     fn choose_breaks(&self) -> Vec<usize> {
         let total = self.page.line_width;
         let n = self.units.len();
@@ -1379,6 +1427,7 @@ impl<'a> Engraver<'a> {
         }
         let avail_from = |i: usize| total - self.names_width(i == 0) - self.bracket_space() - self.prefix(i, i == 0).end;
         let per_system = self.st.bars_per_system();
+        let keep = self.inside_bar_repeats();
         // A system starting at unit 0 is the first; others are not.
         let fill = self.st.spacing.last_system_fill;
         let mut best = vec![f64::INFINITY; n + 1];
@@ -1399,6 +1448,10 @@ impl<'a> Engraver<'a> {
                 // many bars, and a shorter one costs as if it were nearly empty.
                 let full = per_system.is_some_and(|n| bars >= n);
                 let forced = self.s.measures[u.last].break_after || full;
+                // Never inside the bars of a multi-bar repeat sign.
+                if !forced && end < n && keep[u.last] {
+                    continue;
+                }
                 let slack = ((avail - used) / avail).max(0.0);
                 let cost = if end == n {
                     // The last system may be ragged, but should not be nearly empty.
@@ -1442,6 +1495,7 @@ impl<'a> Engraver<'a> {
         let n = self.units.len();
         let fit = self.page.fit_width;
         let ends = if fit { vec![] } else { self.choose_breaks() };
+        let keep = self.inside_bar_repeats();
         let mut ends_iter = ends.into_iter();
         while i < n {
             let first = plans.is_empty();
@@ -1462,6 +1516,16 @@ impl<'a> Engraver<'a> {
                 let bars = u.last - self.units[i].first + 1;
                 if self.s.measures[u.last].break_after || self.st.bars_per_system().is_some_and(|n| bars >= n) {
                     break;
+                }
+            }
+            // Filling systems greedily (fit width): end before a multi-bar
+            // repeat sign rather than inside it.
+            if stop.is_none() && j < n && keep[self.units[j - 1].last] && !self.s.measures[self.units[j - 1].last].break_after {
+                if let Some(k) = (i + 1..j).rev().find(|&k| !keep[self.units[k - 1].last]) {
+                    for u in &self.units[k..j] {
+                        used -= u.width + u.change_width;
+                    }
+                    j = k;
                 }
             }
             let last_system = j >= n;
@@ -2124,8 +2188,37 @@ impl<'a> Engraver<'a> {
             });
             self.draw_tuplets(c, plan, si, vi, m_first, m_last, &lines);
         }
+        self.draw_counts(c, plan, si, m_first, m_last);
         // Expression layer: dynamics, hairpins, lyrics, chords, texts.
         self.draw_annotations(c, plan, si, m_first, m_last, x0, x_end, is_top, is_bottom, system_chords);
+    }
+
+    /// `#count[ … ]`: the numbers of the counted bars in this system, above
+    /// whatever is drawn in each bar.
+    fn draw_counts(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, m_first: usize, m_last: usize) {
+        let st = &self.s.staves[si];
+        let cs = &self.st.count;
+        let top = -staff_half_height(st);
+        for v in &st.voices {
+            for bc in &v.counts {
+                let every = bc.every.unwrap_or(cs.every).max(1);
+                let parens = bc.parens.unwrap_or(cs.parentheses);
+                let bars = st.bars.iter().filter(|b| b.start >= bc.start && b.start < bc.end);
+                for (k, b) in bars.enumerate() {
+                    let n = bc.from + k as u32;
+                    let mi = self.s.measure_at(b.start);
+                    if n % every != 0 || mi < m_first || mi > m_last {
+                        continue;
+                    }
+                    let (start, end) = self.bar_extent(plan, b, mi);
+                    let label = if parens { format!("({n})") } else { n.to_string() };
+                    let w = text_width(&label, cs.size, false);
+                    let mid = (start + end) / 2.0;
+                    let under = c.top_over(mid - w / 2.0, mid + w / 2.0).min(top);
+                    c.text_in(bc.scope, mid, under - cs.gap, label, cs.size, "middle", "normal", "count");
+                }
+            }
+        }
     }
 
     fn max_left_at(&self, si: usize, t: Frac) -> f64 {
@@ -2250,6 +2343,63 @@ impl<'a> Engraver<'a> {
                 self.draw_articulations(c, cx, gw, e, sh, si, true, None);
             }
             EvKind::Note => self.draw_note(c, x, e, sh, si, tip),
+            EvKind::Slash => {
+                let k = Self::k(e);
+                c.glyph_scaled(SLASH_GLYPH, x, ypos(sh.rest_pos), k, k);
+                self.draw_articulations(c, x, sh.head_w, e, sh, si, true, None);
+            }
+            EvKind::BarRepeat { bars, index, .. } => self.draw_bar_repeat(c, plan, si, e, bars, index),
+        }
+    }
+
+    /// One bar of a bar repeat. A one-bar sign goes in the middle of its bar;
+    /// a sign for more bars is drawn once, on the middle barline of the bars
+    /// it stands for (in the middle bar, for an odd number), with the number
+    /// of bars above it.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_bar_repeat(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, e: &Event, bars: u32, index: u32) {
+        let st = &self.s.staves[si];
+        let br = &self.st.bar_repeats;
+        if index != bars / 2 {
+            return;
+        }
+        let b = &st.bars[e.bar];
+        let (start, end) = self.bar_extent(plan, b, e.measure);
+        // The sign has one slash per bar: the font's own signs for 1, 2 and
+        // 4 bars, and for any other number the dots with that many slashes
+        // between them, spaced as in the two-bar sign.
+        let one = glyph("repeat1Bar");
+        let step = glyph("repeat2Bars").width() - one.width();
+        let width = one.width() + step * (bars as f64 - 1.0);
+        // On the barline before this bar for an even number of bars,
+        // otherwise in the middle of the bar.
+        let mid = if bars > 1 && bars % 2 == 0 { start } else { (start + end) / 2.0 };
+        let gx = mid - width / 2.0;
+        match bars {
+            1 => c.glyph("repeat1Bar", gx, 0.0),
+            2 => c.glyph("repeat2Bars", gx, 0.0),
+            4 => c.glyph("repeat4Bars", gx, 0.0),
+            _ => {
+                c.glyph("repeatBarUpperDot", gx, 0.0);
+                for k in 0..bars {
+                    c.glyph("repeatBarSlash", gx + step * k as f64, 0.0);
+                }
+                let low = glyph("repeatBarLowerDot");
+                c.glyph(low.name, gx + width - low.width(), 0.0);
+            }
+        }
+        // The number of bars, in the time signature's digits, which are two
+        // spaces tall and centred on their origin, `number-gap` above the staff.
+        if bars > 1 && br.number {
+            let scale = br.number_size;
+            let y = -staff_half_height(st) - br.number_gap - scale;
+            let label = bars.to_string();
+            let mut x = mid - digits_width_family(&label, "timeSig") * scale / 2.0;
+            for ch in label.chars() {
+                let dg = glyph(&format!("timeSig{ch}"));
+                c.glyph_scaled(dg.name, x, y, scale, scale);
+                x += dg.width() * scale;
+            }
         }
     }
 
@@ -3823,6 +3973,14 @@ fn digits_width(s: &str) -> f64 {
 
 fn digits_width_tuplet(s: &str) -> f64 {
     s.chars().map(|d| if d == ':' { glyph("tupletColon").width() } else { glyph(&format!("tuplet{d}")).width() }).sum()
+}
+
+/// The glyph of a rhythm slash.
+const SLASH_GLYPH: &str = "noteheadSlashHorizontalEnds";
+
+/// Width of a number set in one family of digit glyphs (`tuplet`, `timeSig`).
+fn digits_width_family(s: &str, family: &str) -> f64 {
+    s.chars().map(|ch| glyph(&format!("{family}{ch}")).width()).sum()
 }
 
 fn draw_digits(c: &mut Canvas, s: &str, mut x: f64, y: f64, family: &str) {

@@ -80,6 +80,7 @@ pub const ELEMENTS: &[Element] = &[
     text("chords", &["chord"], "Chord symbols, written in `#chords[ … ]` lines. Its style settings are the `chords` group.").group("chords"),
     text("instrument-name", &["name"], "Instrument names before the systems. Its style settings are the `names` group.").group("names"),
     text("bar-numbers", &["measure-number"], "Bar numbers, with their enclosure. Its style settings are the `bar-numbers` group.").group("bar-numbers"),
+    text("count", &["count"], "Bar counts over a stretch of music, `#count[ … ]`: (4) (8). Its style settings are the `count` group.").group("count"),
     text("volta", &["volta"], "Volta (ending) labels.").defaults("weight: \"bold\""),
     text("ottava", &["ottava"], "Ottava labels (8va, 15mb).").defaults("style: \"italic\""),
     text("player-label", &["label"], "Player labels on condensed staves (`1.`, `2.`, `a2`)."),

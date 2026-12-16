@@ -1698,7 +1698,14 @@ impl<'l> Parser<'l> {
     fn check_chords_line(&mut self, items: &[Item], whole: Span) {
         for it in items {
             let span = match it {
-                Item::Note { span, .. } | Item::Chord { span, .. } | Item::Rest { span, .. } | Item::MeasureRest { span, .. } | Item::Voices { span, .. } => *span,
+                Item::Note { span, .. }
+                | Item::Chord { span, .. }
+                | Item::Rest { span, .. }
+                | Item::MeasureRest { span, .. }
+                | Item::BarRepeat { span, .. }
+                | Item::Slash { span, .. }
+                | Item::Slashes { span, .. }
+                | Item::Voices { span, .. } => *span,
                 Item::Tuplet { items, .. } => {
                     self.check_chords_line(items, whole);
                     continue;
@@ -1720,7 +1727,13 @@ impl<'l> Parser<'l> {
     fn check_dynamics_line(&mut self, items: &[Item], whole: Span) {
         for it in items {
             let span = match it {
-                Item::Note { span, .. } | Item::Chord { span, .. } | Item::Rest { span, .. } | Item::MeasureRest { span, .. } => *span,
+                Item::Note { span, .. }
+                | Item::Chord { span, .. }
+                | Item::Rest { span, .. }
+                | Item::MeasureRest { span, .. }
+                | Item::BarRepeat { span, .. }
+                | Item::Slash { span, .. }
+                | Item::Slashes { span, .. } => *span,
                 Item::Tuplet { items, .. } => {
                     self.check_dynamics_line(items, whole);
                     continue;
@@ -2016,6 +2029,14 @@ impl<'l> Parser<'l> {
             '~' => {
                 self.bump();
                 items.push(Item::Tie);
+            }
+            '/' => {
+                // A rhythm slash: `/` (to the next beat) or `/4`. (`//` and
+                // `/*` start comments, and never reach here.)
+                self.bump();
+                let dur = if self.is_dur_digit(0) { self.duration() } else { None };
+                let arts = self.articulations();
+                items.push(Item::Slash { dur, arts, span: self.sp(start) });
             }
             '"' => {
                 let s = self.string().unwrap_or_default();
@@ -2807,6 +2828,11 @@ impl<'l> Parser<'l> {
                 return;
             }
         }
+        if canonical == "count" {
+            self.check_args(&name, &call, entry);
+            self.count_command(&name, call, start, items);
+            return;
+        }
         if matches!(canonical.as_str(), "sul" | "barre") {
             self.check_args(&name, &call, entry);
             self.line_command(&canonical, &name, call, start, items);
@@ -2889,6 +2915,28 @@ impl<'l> Parser<'l> {
             return None;
         }
         Some(v.to_string())
+    }
+
+    /// `#count(4, from: 2)[ … ]`: the bracketed music between the start and
+    /// the end of a count of its bars.
+    fn count_command(&mut self, written: &str, mut call: Call, start: usize, items: &mut Vec<Item>) {
+        let number = |p: &mut Self, a: Option<Arg>, min: u32| -> Option<u32> {
+            let a = a?;
+            match a.text.parse::<u32>() {
+                Ok(n) if n >= min => Some(n),
+                _ => {
+                    p.arg_error(&a, format!("expected a whole number, {min} or more")).help("e.g. `#count(4, from: 2)[ … ]`");
+                    None
+                }
+            }
+        };
+        let every = number(self, call.get(0, "every").cloned(), 1);
+        let from = number(self, call.named("from").cloned(), 0).unwrap_or(1);
+        let parens = call.named("parentheses").cloned().and_then(|a| self.bool_arg(&a));
+        let Some(music) = self.music_of(written, &mut call, start, "#count(4)[ c1 | bar-repeat | bar-repeat | bar-repeat ]") else { return };
+        items.push(self.cmd(Command::CountStart { every, from, parens, scope: self.scope }, start));
+        items.extend(music);
+        items.push(self.cmd(Command::CountEnd, start));
     }
 
     /// `#sul(g)[ … ]`, `#barre(5)[ … ]`: the music between the start and the
@@ -4091,6 +4139,29 @@ impl<'l> Parser<'l> {
                 }
                 let items = self.music_of(written, &mut call, start, "#cue(@oboe)[R*2]")?;
                 return Some(Item::Cue { cue, items, span: self.sp(start) });
+            }
+            "bar-repeat" | "slashes" => {
+                let count = |p: &mut Self, i: usize, key: &str| -> u32 {
+                    match call.get(i, key).cloned() {
+                        None => 1,
+                        Some(a) => match a.text.parse::<u32>() {
+                            Ok(n) if (1..=1000).contains(&n) => n,
+                            _ => {
+                                p.arg_error(&a, format!("`{key}` is a whole number, 1 or more")).help(format!("e.g. `#{written}({key}: 2)`"));
+                                1
+                            }
+                        },
+                    }
+                };
+                let span = self.sp(start);
+                return Some(if name == "slashes" {
+                    Item::Slashes { bars: count(self, 0, "bars"), span }
+                } else {
+                    let bars = count(self, 0, "bars");
+                    // `times` is named only.
+                    let times = count(self, usize::MAX, "times");
+                    Item::BarRepeat { bars, times, span }
+                });
             }
             "nobeam" => Command::NoBeam,
             "attacca" => Command::Attacca(self.content_text(&call, written, "text").filter(|t| !t.is_empty())),
