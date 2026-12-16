@@ -36,6 +36,10 @@
           "named": true
         },
         {
+          "type": "pitch",
+          "named": true
+        },
+        {
           "type": "string",
           "named": true
         },
@@ -60,6 +64,10 @@
       "types": [
         {
           "type": "articulation",
+          "named": true
+        },
+        {
+          "type": "bowing",
           "named": true
         },
         {
@@ -644,6 +652,10 @@
           "named": true
         },
         {
+          "type": "pitch",
+          "named": true
+        },
+        {
           "type": "string",
           "named": true
         },
@@ -870,6 +882,10 @@
           "named": true
         },
         {
+          "type": "pitch",
+          "named": true
+        },
+        {
           "type": "string",
           "named": true
         },
@@ -958,6 +974,10 @@
     "extra": true
   },
   {
+    "type": "bowing",
+    "named": true
+  },
+  {
     "type": "chord_end",
     "named": true
   },
@@ -1000,6 +1020,10 @@
   },
   {
     "type": "operator",
+    "named": true
+  },
+  {
+    "type": "pitch",
     "named": true
   },
   {

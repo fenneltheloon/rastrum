@@ -3,15 +3,29 @@
 ## Key signatures
 
 ```rastrum
-#key(eb, major)
-#part(flute)[ e4 f g a | #key(e, major) e, f g a | #key(c, minor) c, d e f | #key(none) c d e f ]
+#key(Eb)
+#part(flute)[ e4 f g a | #key(E) e, f g a | #key(c) c, d e f | #key(d dorian) d e f g | #key(none) c d e f ]
 ```
 
-`#key` takes a tonic and a mode: `major` (the default), `minor`, `dorian`,
-`phrygian`, `lydian`, `mixolydian` or `locrian`. The mode can also be given
-as `mode: minor`. `#key(none)` removes the key signature.
+`#key` takes a tonic, written like a note, and optionally a mode. On its own,
+the case of the tonic's letter gives the mode: an uppercase letter is major
+and a lowercase one minor. Accidentals are spelt as for notes.
+
+| Write | Key |
+|---|---|
+| `#key(D)` | D major |
+| `#key(d)` | D minor |
+| `#key(Bb)`, `#key(F#)` | B♭ major, F♯ major |
+| `#key(bb)`, `#key(f#)` | B♭ minor, F♯ minor |
+| `#key(d lydian)`, `#key(d, lydian)` | D Lydian |
+| `#key(none)` | no key signature |
+
+Any other mode, `dorian`, `phrygian`, `lydian`, `mixolydian` or `locrian`,
+needs the full form, with the mode after the tonic or as `mode: lydian`.
+`major` and `minor` can be written out too: a written mode always wins, so
+`#key(d, major)` is D major whatever the case of the letter.
 Note names follow the key in effect: above, `e` is E♭ in the first bar and E♮
-after `#key(e, major)`, where `f` is F♯ (see
+after `#key(E)`, where `f` is F♯ (see
 [Pitch](pitch.md#pitch-names-and-accidentals)).
 Some instruments, such as the horn in F, have no key signature by default and
 use accidentals instead.

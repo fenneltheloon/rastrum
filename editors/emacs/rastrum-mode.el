@@ -55,6 +55,7 @@
     (,(concat "#" rastrum--dynamics "\\_>") . font-lock-constant-face)
     (,(concat "\\S-\\(-!?" rastrum--dynamics "[<>]?\\)") 1 font-lock-constant-face)
     ("\\S-\\(-[<>!]\\)" 1 font-lock-constant-face)
+    ("\\S-\\(-[du]\\)\\_>" 1 font-lock-builtin-face)
     ("\\(?:^\\|[^[:alnum:]]\\)\\(#[[:alpha:]_][[:alnum:]_-]*\\)" 1 font-lock-function-name-face)
     ("#let\\s-+\\([[:alpha:]][[:alnum:]_-]*\\)" 1 font-lock-variable-name-face)
     ("@[[:alnum:]_][[:alnum:]_-]*" . font-lock-constant-face)
@@ -134,6 +135,7 @@
      '((label) @font-lock-constant-face
        (dynamic) @font-lock-constant-face
        (hairpin) @font-lock-constant-face
+       (bowing) @font-lock-builtin-face
        (barline) @font-lock-builtin-face
        (rest) @font-lock-builtin-face)
      :language 'rastrum :feature 'property

@@ -148,8 +148,19 @@ fn art_glyph(a: Articulation, above: bool) -> Option<&'static str> {
         (Open, _) => "brassMuteOpen",
         (Stopped, _) => "brassMuteClosed",
         (Snap, _) => "pluckedSnapPizzicatoAbove",
-        (Breath, _) | (Caesura, _) => return None,
+        (Breath, _) | (Caesura, _) | (Retake, _) => return None,
     })
+}
+
+/// Stacking order of the marks beyond the staff, from the note outwards:
+/// bowings and other string and brass signs, then ornaments, then fermatas.
+fn art_far_rank(a: Articulation) -> u8 {
+    use Articulation::*;
+    match a {
+        UpBow | DownBow | Harmonic | Open | Stopped | Snap => 0,
+        Fermata => 2,
+        _ => 1,
+    }
 }
 
 /// Articulations that sit next to the notehead (vs. above the staff).
@@ -2762,7 +2773,10 @@ impl<'a> Engraver<'a> {
                 None => {}
             }
         }
-        // Close articulations first, then fingering, then the rest beyond them.
+        // Close articulations first, then fingering, then the rest beyond
+        // them: bowings nearest, ornaments next, fermatas outermost.
+        let mut arts = e.arts.clone();
+        arts.sort_by_key(|a| art_far_rank(*a));
         for pass in 0..2 {
             if pass == 1 && has_fingers {
                 let (top, bottom) = self.draw_fingers(c, x, w, e, sh, multi_voice, edge_above, edge_below);
@@ -2774,12 +2788,12 @@ impl<'a> Engraver<'a> {
                 }
                 self.finger_edges.borrow_mut().insert(self.cur.get(), (top, bottom));
             }
-            for a in &e.arts {
+            for a in &arts {
                 let close = art_is_close(*a) && !rest;
                 if (pass == 0) != close {
                     continue;
                 }
-                if matches!(a, Articulation::Breath) {
+                if matches!(a, Articulation::Breath | Articulation::Retake) {
                     c.glyph_scaled("breathMarkComma", x + w + 0.8, -half - 0.6, sc, sc);
                     continue;
                 }

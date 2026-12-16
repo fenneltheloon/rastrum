@@ -69,10 +69,14 @@ module.exports = grammar({
       $.content,
       $.call,
       $.tuple,
+      $.pitch,
       $.word,
       $.operator,
       $.command,
     ),
+    // A pitch with a sharp as an argument: `#key(f#)`, `#key(F#)`. Other spellings
+    // (`d`, `Bb`) read as words.
+    pitch: _ => token(prec(1, /[a-gA-G][xbn]*#[#xbn]*/)),
     call: $ => seq(field('name', $.word), $.arguments),
     tuple: $ => seq('(', repeat($._argument), ')'),
     content: $ => seq('[', repeat($._item), ']'),
@@ -112,10 +116,12 @@ module.exports = grammar({
     slur: _ => token(/[()](@[A-Za-z0-9_-]+)?/),
     tie: _ => '~',
 
-    // What attaches to a note: dynamics, hairpins, fingerings, articulations.
-    attachment: $ => choice($.dynamic, $.hairpin, $.fingering, $.articulation),
+    // What attaches to a note: dynamics, hairpins, bowings, fingerings, articulations.
+    attachment: $ => choice($.dynamic, $.hairpin, $.bowing, $.fingering, $.articulation),
     dynamic: _ => token.immediate(prec(3, seq('-', optional('!'), DYNAMIC, optional(/[<>]/), optional(/@[A-Za-z0-9_-]+/)))),
     hairpin: _ => token.immediate(prec(3, /-[<>!](@[A-Za-z0-9_-]+)?/)),
+    // `c4-d`, `c4-u`: down-bow, up-bow.
+    bowing: _ => token.immediate(prec(3, /-[du]/)),
     fingering: _ => token.immediate(prec(3, /([-^_][0-9tThRL][0-9]*)+|\+[pimacex1-5]+/)),
     articulation: _ => token.immediate(prec(1, /[*_>^.-]/)),
 

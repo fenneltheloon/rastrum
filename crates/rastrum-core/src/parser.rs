@@ -2237,6 +2237,25 @@ impl<'l> Parser<'l> {
         self.bump(); // '-'
         let r = self.rest();
         let word = r.find(|c: char| !c.is_ascii_alphabetic()).unwrap_or(r.len());
+        // `c4-d`, `c4-u`: a down-bow or up-bow.
+        let bowing = match &r[..word] {
+            "d" => Some(Articulation::DownBow),
+            "u" => Some(Articulation::UpBow),
+            _ => None,
+        };
+        if let Some(a) = bowing {
+            self.pos += word;
+            if !ends(self.rest()) && !self.at_text_prefix() && !self.at_fingering() {
+                let tok: String = self.rest().chars().take_while(|c| !c.is_whitespace()).collect();
+                let here = self.pos;
+                let what = self.src[start..here].to_string();
+                let sp = self.g(here, here);
+                self.error_in(here, here + tok.len(), format!("unexpected `{tok}` after `{what}`")).code(E0003).suggest(sp, " ", "separate them with a space");
+            }
+            items.push(self.cmd(Command::Articulation(a), start));
+            self.cmd_end = self.pos;
+            return;
+        }
         let (end_hairpin, dynamic, hairpin, len) = match r.chars().next() {
             Some('!') => {
                 let w = r[1..].find(|c: char| !c.is_ascii_alphabetic()).unwrap_or(r.len() - 1);
@@ -2262,10 +2281,10 @@ impl<'l> Parser<'l> {
         if len == 0 {
             let tok: String = r.chars().take_while(|c| !c.is_whitespace()).collect();
             self.pos += tok.len();
-            self.error(start, format!("expected a dynamic or a hairpin after `-`, found `-{tok}`"))
+            self.error(start, format!("expected a dynamic, a hairpin or a bowing after `-`, found `-{tok}`"))
                 .code(E0010)
-                .label("not a dynamic or hairpin")
-                .help("e.g. `c4-p`, `c4-mf<`, `c4-!`");
+                .label("not a dynamic, hairpin or bowing")
+                .help("e.g. `c4-p`, `c4-mf<`, `c4-!`, or `c4-d` / `c4-u` for a down-bow or up-bow");
             return;
         }
         self.pos += len;
@@ -3731,30 +3750,40 @@ impl<'l> Parser<'l> {
             }
             "key" => {
                 let Some(a) = call.get(0, "tonic").cloned() else {
-                    self.error(start, "expected a key").code(E0008).help("e.g. `#key(d, major)`, `#key(f#, minor)` or `#key(none)`");
+                    self.error(start, "expected a key").code(E0008).help("e.g. `#key(D)` (D major), `#key(f#)` (F♯ minor), `#key(d lydian)` or `#key(none)`");
                     return None;
                 };
                 if matches!(a.text.as_str(), "none" | "open" | "atonal") {
                     Command::KeyNone
                 } else {
-                    // `#key(d, major)`; `#key(d major)` is accepted too.
+                    // `#key(d, major)`; `#key(d major)` is accepted too. Without a mode the
+                    // letter's case gives it: `#key(D)` is D major, `#key(d)` D minor.
                     let parsed = self.sub(&a, |p| {
+                        let upper = p.peek().filter(|c| matches!(c, 'A'..='G'));
+                        if let Some(c) = upper {
+                            // Read the tonic as the lowercase note name (the source is a
+                            // copy here, which `sub` puts back).
+                            let mut s = p.src.to_string();
+                            s.replace_range(p.pos..p.pos + 1, &c.to_ascii_lowercase().to_string());
+                            p.src = Rc::from(s);
+                        }
                         let saved = p.drum_lines.take();
                         let t = p.pitch();
                         p.drum_lines = saved;
                         p.skip_inline_ws();
                         let ms = p.pos;
                         let w = p.ident();
-                        Some((t?, if w.is_empty() { None } else { Some((w, ms)) }))
+                        Some((t?, upper.is_some(), if w.is_empty() { None } else { Some((w, ms)) }))
                     });
-                    let Some((tonic, inline_mode)) = parsed else {
-                        self.arg_error(&a, format!("`{}` is not a key: write the tonic like a note, e.g. `d`, `f#`, `bb`", a.text));
+                    let Some((tonic, upper, inline_mode)) = parsed else {
+                        self.arg_error(&a, format!("`{}` is not a key: write the tonic like a note, e.g. `D` (major), `d` (minor), `F#`, `bb`", a.text));
                         return None;
                     };
                     let mode_arg = call.get(1, "mode").cloned();
                     let word = inline_mode.map(|(w, _)| w).or(mode_arg.as_ref().map(|m| m.text.clone()));
                     let mode = match word {
-                        None => Mode::Major,
+                        None if upper => Mode::Major,
+                        None => Mode::Minor,
                         Some(w) => match Mode::parse(&w) {
                             Some(m) => m,
                             None => {
@@ -4628,6 +4657,7 @@ fn articulation_named(name: &str) -> Option<Articulation> {
         "stopped" => Articulation::Stopped,
         "snap" => Articulation::Snap,
         "breath" => Articulation::Breath,
+        "retake" => Articulation::Retake,
         "caesura" => Articulation::Caesura,
         _ => return None,
     })
@@ -5151,7 +5181,7 @@ mod tests {
         let (doc, diags, _) = parse("#part(drums)[ hh4-p bd-< sn ]");
         assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
         assert_eq!(doc.parts[0].staves[0].voices[0].len(), 5);
-        for (src, want) in [("#part(violin)[ c4 p d ]", "`c4-p`"), ("#part(violin)[ c4 ! ]", "`c4-!`"), ("#part(violin)[ c4-x ]", "expected a dynamic or a hairpin after `-`")] {
+        for (src, want) in [("#part(violin)[ c4 p d ]", "`c4-p`"), ("#part(violin)[ c4 ! ]", "`c4-!`"), ("#part(violin)[ c4-x ]", "expected a dynamic, a hairpin or a bowing after `-`")] {
             let (_, diags, _) = parse(src);
             assert!(diags.iter().any(|d| d.is_error() && d.full_text().contains(want)), "{src}: {diags:?}");
         }

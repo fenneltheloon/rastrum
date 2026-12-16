@@ -245,8 +245,9 @@ pub const COMMANDS: &[CommandDoc] = &[
     C::new(&["mordent"], "Ornaments", Note, "Mordent.", "c2 #mordent d"),
     C::new(&["prall"], "Ornaments", Note, "Short trill (pralltriller).", "c2 #prall d"),
     // ── Techniques ──
-    C::new(&["upbow"], "Techniques", Note, "Up-bow.", "c4 #upbow d #downbow"),
-    C::new(&["downbow"], "Techniques", Note, "Down-bow.", "c4 #downbow d"),
+    C::new(&["upbow"], "Techniques", Note, "Up-bow, above the staff (shorthand: `-u` after the note).", "c4 #upbow d-u e-d"),
+    C::new(&["downbow"], "Techniques", Note, "Down-bow, above the staff (shorthand: `-d` after the note).", "c4 #downbow d-d e-u"),
+    C::new(&["retake"], "Techniques", Note, "Bow retake: a comma above the staff after the note, telling the player to lift the bow and start again from the same end.", "c4-d d #retake e-d f"),
     C::new(&["harmonic", "flageolet"], "Techniques", Note, "Harmonic circle.", "c4 #harmonic d"),
     C::new(&["open"], "Techniques", Note, "Open (brass).", "c4 #open d #stopped"),
     C::new(&["stopped"], "Techniques", Note, "Stopped (+).", "c4 #stopped d"),
@@ -313,11 +314,11 @@ pub const COMMANDS: &[CommandDoc] = &[
         ]),
     // ── Structure ──
     C::new(&["key"], "Structure", Anywhere,
-        "Key signature from this point. Inside a part it affects that part only; at the top level or in `#global[ … ]` it affects every part. Note names written after it follow it: in D major `f` is F♯ and `fn` is F♮.",
-        "c4 d e f | #key(d, major) d e f g")
+        "Key signature from this point. Inside a part it affects that part only; at the top level or in `#global[ … ]` it affects every part. Note names written after it follow it: in D major `f` is F♯ and `fn` is F♮. Without a mode, the case of the tonic gives it: `#key(D)` is D major and `#key(d)` D minor.",
+        "c4 d e f | #key(D) d e f g | #key(d dorian) d e f g")
         .params(&[
-            req("tonic", "pitch | none", "The tonic, written like a note (`d`, `f#`, `bb`); `none` removes the key signature."),
-            opt("mode", "major | minor | dorian | phrygian | lydian | mixolydian | locrian", "Default `major`."),
+            req("tonic", "pitch | none", "The tonic, written like a note (`d`, `f#`, `bb`): an uppercase letter (`D`, `F#`, `Bb`) is major and a lowercase one minor when no mode follows. `none` removes the key signature."),
+            opt("mode", "major | minor | dorian | phrygian | lydian | mixolydian | locrian", "Overrides the tonic's case. Default: major for an uppercase tonic, minor for a lowercase one."),
         ]),
     C::new(&["time"], "Structure", Anywhere,
         "Time signature from this point. Inside a part it affects that part only (staves may have different meters); at the top level or in `#global[ … ]` it affects every part.",

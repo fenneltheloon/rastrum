@@ -329,6 +329,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "pitch"
+        },
+        {
+          "type": "SYMBOL",
           "name": "word"
         },
         {
@@ -340,6 +344,17 @@
           "name": "command"
         }
       ]
+    },
+    "pitch": {
+      "type": "TOKEN",
+      "content": {
+        "type": "PREC",
+        "value": 1,
+        "content": {
+          "type": "PATTERN",
+          "value": "[a-gA-G][xbn]*#[#xbn]*"
+        }
+      }
     },
     "call": {
       "type": "SEQ",
@@ -857,6 +872,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "bowing"
+        },
+        {
+          "type": "SYMBOL",
           "name": "fingering"
         },
         {
@@ -929,6 +948,17 @@
         "content": {
           "type": "PATTERN",
           "value": "-[<>!](@[A-Za-z0-9_-]+)?"
+        }
+      }
+    },
+    "bowing": {
+      "type": "IMMEDIATE_TOKEN",
+      "content": {
+        "type": "PREC",
+        "value": 3,
+        "content": {
+          "type": "PATTERN",
+          "value": "-[du]"
         }
       }
     },
