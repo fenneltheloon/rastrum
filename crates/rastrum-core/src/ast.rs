@@ -471,6 +471,11 @@ pub enum Command {
     /// label at its start (`sul G`, `C V`). `role` is the element.
     LineStart { role: &'static str, label: String, scope: u32 },
     LineEnd { role: &'static str },
+    /// `#count(4, from: 2)[ … ]`: number the bars of the bracketed music,
+    /// from `from`, printing every `every`th number above the staff.
+    /// `None`: the `count` style's default.
+    CountStart { every: Option<u32>, from: u32, parens: Option<bool>, scope: u32 },
+    CountEnd,
     /// `#set instrument(piccolo, name: "…", short: "…")`: the player changes
     /// instrument from here on.
     SetInstrument { id: String, name: Option<String>, short: Option<String> },

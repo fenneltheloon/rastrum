@@ -323,6 +323,15 @@ pub const COMMANDS: &[CommandDoc] = &[
             opt("bars", "number", "How many bars to repeat: the bars just before it. Default 1."),
             named("times", "number", "How many times to repeat them in a row: `#bar-repeat(times: 4)` is four one-bar repeats. Default 1."),
         ]),
+    C::new(&["count", "bar-count"], "Structure", Here,
+        "Count the bars of the bracketed music: they are numbered from `from`, and every `every`th number is printed above the staff, in parentheses: (4) (8) (12). It counts any bars, a run of bar repeats or a vamp, and is styled with the `count` element and the `count` style group. Over a run of bar repeats, start it at the written bar, so the first repeat is 2.",
+        "#count[ c4 d e f | #bar-repeat(times: 7) ] | g1")
+        .params(&[
+            opt("every", "number", "Print every `every`th number. Default `count.every` (4); `1` numbers every bar."),
+            named("from", "number", "The number of the first bar. Default 1."),
+            named("parentheses", "bool", "Overrides `count.parentheses`."),
+        ])
+        .music("music"),
     C::new(&["slashes"], "Structure", Here,
         "Rhythm slashes, one a beat, from here to the end of the bar, or of the `bars`th bar counting this one: the player improvises or plays the chords above. A single slash is written `/`, and lasts to the next beat (`/4`, `/2.` give it a length).",
         "#slashes | c4 d e f | / / g2 | #slashes(2)")

@@ -2790,6 +2790,11 @@ impl<'l> Parser<'l> {
                 return;
             }
         }
+        if canonical == "count" {
+            self.check_args(&name, &call, entry);
+            self.count_command(&name, call, start, items);
+            return;
+        }
         if matches!(canonical.as_str(), "sul" | "barre") {
             self.check_args(&name, &call, entry);
             self.line_command(&canonical, &name, call, start, items);
@@ -2799,6 +2804,28 @@ impl<'l> Parser<'l> {
         if let Some(item) = self.build_command(&canonical, &name, call, start) {
             items.push(item);
         }
+    }
+
+    /// `#count(4, from: 2)[ … ]`: the bracketed music between the start and
+    /// the end of a count of its bars.
+    fn count_command(&mut self, written: &str, mut call: Call, start: usize, items: &mut Vec<Item>) {
+        let number = |p: &mut Self, a: Option<Arg>, min: u32| -> Option<u32> {
+            let a = a?;
+            match a.text.parse::<u32>() {
+                Ok(n) if n >= min => Some(n),
+                _ => {
+                    p.arg_error(&a, format!("expected a whole number, {min} or more")).help("e.g. `#count(4, from: 2)[ … ]`");
+                    None
+                }
+            }
+        };
+        let every = number(self, call.get(0, "every").cloned(), 1);
+        let from = number(self, call.named("from").cloned(), 0).unwrap_or(1);
+        let parens = call.named("parentheses").cloned().and_then(|a| self.bool_arg(&a));
+        let Some(music) = self.music_of(written, &mut call, start, "#count(4)[ c1 | bar-repeat | bar-repeat | bar-repeat ]") else { return };
+        items.push(self.cmd(Command::CountStart { every, from, parens, scope: self.scope }, start));
+        items.extend(music);
+        items.push(self.cmd(Command::CountEnd, start));
     }
 
     /// `#sul(g)[ … ]`, `#barre(5)[ … ]`: the music between the start and the

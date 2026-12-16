@@ -432,6 +432,21 @@ pub struct Voice {
     pub chords: Option<bool>,
     /// `#sul(g)[ … ]` and `#barre(5)[ … ]` lines over the music.
     pub text_lines: Vec<TextLine>,
+    /// `#count[ … ]`: bars numbered over a stretch of music.
+    pub counts: Vec<BarCount>,
+}
+
+/// Bars counted over a stretch of music (`#count(4, from: 2)[ … ]`): the
+/// bars that start from `start` up to `end` are numbered from `from`, and
+/// every `every`th number is printed above the staff.
+#[derive(Clone, Debug, Hash)]
+pub struct BarCount {
+    pub start: Frac,
+    pub end: Frac,
+    pub every: Option<u32>,
+    pub from: u32,
+    pub parens: Option<bool>,
+    pub scope: u32,
 }
 
 /// A labelled line over a stretch of music: `sul G - - -`, `C V - - -┐`.
@@ -1069,6 +1084,8 @@ struct VoiceBuilder<'a, 'b> {
     /// Open `#sul`/`#barre` lines: role, label, scope, first event, and the
     /// hand position before a barré.
     open_lines: Vec<(&'static str, String, u32, usize, Option<Option<u8>>)>,
+    /// Open `#count[ … ]`s.
+    open_counts: Vec<BarCount>,
 }
 
 impl<'a, 'b> VoiceBuilder<'a, 'b> {
@@ -1756,6 +1773,17 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 let first = self.voice.events.len();
                 self.open_lines.push((role, label, scope, first, before));
             }
+            Command::CountStart { every, from, parens, scope } => {
+                self.open_counts.push(BarCount { start: self.time, end: self.time, every, from, parens, scope });
+            }
+            Command::CountEnd => {
+                if let Some(mut c) = self.open_counts.pop() {
+                    c.end = self.time;
+                    if c.end > c.start {
+                        self.voice.counts.push(c);
+                    }
+                }
+            }
             Command::LineEnd { role } => {
                 if let Some(i) = self.open_lines.iter().rposition(|l| l.0 == role) {
                     let (role, label, scope, start, before) = self.open_lines.remove(i);
@@ -1825,6 +1853,7 @@ fn new_builder<'a, 'b>(cx: &'a mut Ctx<'b>, tl: &'a mut Timeline, tk: &'a mut Ti
         inst_changes: vec![],
         pending_texts: vec![],
         open_lines: vec![],
+        open_counts: vec![],
     }
 }
 
@@ -3187,6 +3216,15 @@ mod tests {
         // Out of place: mid-bar, or with too few bars before it.
         assert!(kinds("#part(violin)[ c2 #bar-repeat ]").1.contains(&W0017));
         assert!(kinds("#part(violin)[ c1 | #bar-repeat(2) ]").1.contains(&W0017));
+    }
+
+    #[test]
+    fn counts_cover_their_bars() {
+        let (s, d) = build_src("#part(violin)[ c1 | #count(2, from: 2)[ d1 | bar-repeat | bar-repeat ] | e1 ]");
+        assert!(d.is_empty(), "{d:?}");
+        let c = &s.staves[0].voices[0].counts;
+        assert_eq!(c.len(), 1);
+        assert_eq!((c[0].start, c[0].end, c[0].every, c[0].from), (Frac::int(1), Frac::int(4), Some(2), 2));
     }
 
     #[test]

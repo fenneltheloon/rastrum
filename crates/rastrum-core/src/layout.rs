@@ -2133,8 +2133,37 @@ impl<'a> Engraver<'a> {
             self.draw_slurs(c, plan, si, vi, m_first, m_last, x_end, &lines);
             self.draw_tuplets(c, plan, si, vi, m_first, m_last, &lines);
         }
+        self.draw_counts(c, plan, si, m_first, m_last);
         // Expression layer: dynamics, hairpins, lyrics, chords, texts.
         self.draw_annotations(c, plan, si, m_first, m_last, x0, x_end, is_top, is_bottom, system_chords);
+    }
+
+    /// `#count[ … ]`: the numbers of the counted bars in this system, above
+    /// whatever is drawn in each bar.
+    fn draw_counts(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, m_first: usize, m_last: usize) {
+        let st = &self.s.staves[si];
+        let cs = &self.st.count;
+        let top = -staff_half_height(st);
+        for v in &st.voices {
+            for bc in &v.counts {
+                let every = bc.every.unwrap_or(cs.every).max(1);
+                let parens = bc.parens.unwrap_or(cs.parentheses);
+                let bars = st.bars.iter().filter(|b| b.start >= bc.start && b.start < bc.end);
+                for (k, b) in bars.enumerate() {
+                    let n = bc.from + k as u32;
+                    let mi = self.s.measure_at(b.start);
+                    if n % every != 0 || mi < m_first || mi > m_last {
+                        continue;
+                    }
+                    let (start, end) = self.bar_extent(plan, b, mi);
+                    let label = if parens { format!("({n})") } else { n.to_string() };
+                    let w = text_width(&label, cs.size, false);
+                    let mid = (start + end) / 2.0;
+                    let under = c.top_over(mid - w / 2.0, mid + w / 2.0).min(top);
+                    c.text_in(bc.scope, mid, under - cs.gap, label, cs.size, "middle", "normal", "count");
+                }
+            }
+        }
     }
 
     fn max_left_at(&self, si: usize, t: Frac) -> f64 {
@@ -2258,7 +2287,7 @@ impl<'a> Engraver<'a> {
                 c.glyph_scaled(SLASH_GLYPH, x, ypos(sh.rest_pos), k, k);
                 self.draw_articulations(c, x, sh.head_w, e, sh, si, true, None);
             }
-            EvKind::BarRepeat { bars, index, run } => self.draw_bar_repeat(c, plan, si, e, bars, index, run),
+            EvKind::BarRepeat { bars, index, .. } => self.draw_bar_repeat(c, plan, si, e, bars, index),
         }
     }
 
@@ -2267,7 +2296,7 @@ impl<'a> Engraver<'a> {
     /// it stands for (in the middle bar, for an odd number), with the number
     /// of bars above it.
     #[allow(clippy::too_many_arguments)]
-    fn draw_bar_repeat(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, e: &Event, bars: u32, index: u32, run: u32) {
+    fn draw_bar_repeat(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, e: &Event, bars: u32, index: u32) {
         let st = &self.s.staves[si];
         let br = &self.st.bar_repeats;
         if index != bars / 2 {
@@ -2298,29 +2327,18 @@ impl<'a> Engraver<'a> {
                 c.glyph(low.name, gx + width - low.width(), 0.0);
             }
         }
-        // Numbers in the time signature's digits, which are two spaces
-        // tall and centred on their origin: the first sits `number-gap`
-        // above the staff, any count above it.
-        let scale = br.number_size;
-        let mut y = -staff_half_height(st) - br.number_gap - scale;
-        let mut digits = |c: &mut Canvas, n: u32| {
-            let label = n.to_string();
+        // The number of bars, in the time signature's digits, which are two
+        // spaces tall and centred on their origin, `number-gap` above the staff.
+        if bars > 1 && br.number {
+            let scale = br.number_size;
+            let y = -staff_half_height(st) - br.number_gap - scale;
+            let label = bars.to_string();
             let mut x = mid - digits_width_family(&label, "timeSig") * scale / 2.0;
             for ch in label.chars() {
                 let dg = glyph(&format!("timeSig{ch}"));
                 c.glyph_scaled(dg.name, x, y, scale, scale);
                 x += dg.width() * scale;
             }
-            y -= 2.0 * scale + 0.4;
-        };
-        if bars > 1 && br.number {
-            digits(c, bars);
-        }
-        // The count of a run, in the text font: (4), (8), …
-        if br.count > 0 && run > 1 && run % br.count == 0 {
-            let label = if br.count_parentheses { format!("({run})") } else { run.to_string() };
-            let base = if bars > 1 && br.number { y + scale - 0.4 } else { -staff_half_height(st) - br.number_gap - 0.8 };
-            c.text(mid, base, label, br.count_size, "middle", "normal", "bar-repeat-count");
         }
     }
 

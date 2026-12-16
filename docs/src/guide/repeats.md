@@ -56,18 +56,23 @@ same warning.
 
 ### Counting the repeats
 
-In a long run of the same sign, players lose count. `bar-repeats.count`
-numbers the run: every `count`th sign gets its place in the run above it, in
-the text font and in parentheses, (4) (8). Style it with the `bar-repeat-count`
-element (`#show bar-repeat-count: set text(weight: "bold")`), or drop the
-parentheses with `bar-repeats.count-parentheses: false`. The number of bars
-over a multi-bar sign is set in the time signature's bold digits;
-`bar-repeats.number: false` leaves it out.
+In a long run of the same sign, players lose count. `#count[ … ]` numbers the
+bars of the music in its brackets and prints every fourth number above the
+staff, in parentheses: (4) (8). Start it at the written bar, so that bar is 1
+and the first repeat is 2:
 
 ```rastrum
-#set bar-repeats(count: 4)
-#part(violin)[ c8 d e f g f e d | #bar-repeat(times: 8) | c1 |. ]
+#part(violin)[ #count[ c8 d e f g f e d | #bar-repeat(times: 8) ] | c1 |. ]
 ```
+
+`#count` is not only for bar repeats: it counts any bars, such as a vamp or a
+long stretch of rests in a score. `#count(2)` prints every second number,
+`from:` gives the number of the first bar, and `parentheses: false` leaves the
+parentheses out. The `count` style group sets the defaults, and the `count`
+element styles the numbers (`#show count: set text(weight: "bold")`).
+
+The number of bars over a multi-bar sign is set in the time signature's bold
+digits; `bar-repeats.number: false` leaves it out.
 
 ## Rhythm slashes
 
