@@ -42,6 +42,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "bare_duration"
+        },
+        {
+          "type": "SYMBOL",
           "name": "tab_note"
         },
         {
@@ -651,6 +655,17 @@
         "content": {
           "type": "PATTERN",
           "value": "[a-g](#|bb|b|x|n)*[!?]?[',]*(0|1|2|4|8|16|32|64|128)?\\.*(s[1-9])?"
+        }
+      }
+    },
+    "bare_duration": {
+      "type": "TOKEN",
+      "content": {
+        "type": "PREC",
+        "value": 1,
+        "content": {
+          "type": "PATTERN",
+          "value": "(0|1|2|4|8|16|32|64|128)\\.*"
         }
       }
     },

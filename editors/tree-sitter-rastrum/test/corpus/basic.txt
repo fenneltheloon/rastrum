@@ -88,3 +88,35 @@ Comments and strings
   (attachment
     (articulation))
   (string))
+
+========================================
+Bare durations repeat the last note
+========================================
+
+#part(flute)[ a4 8 8. <c e g>2 4 #tuplet(3)[ c8 8 8 ] ]
+
+----------------------------------------
+
+(source_file
+  (command
+    name: (command_name)
+    arguments: (arguments
+      (word))
+    body: (body
+      (note)
+      (bare_duration)
+      (bare_duration)
+      (chord
+        (note)
+        (note)
+        (note)
+        (chord_end))
+      (bare_duration)
+      (command
+        name: (command_name)
+        arguments: (arguments
+          (number))
+        body: (body
+          (note)
+          (bare_duration)
+          (bare_duration))))))

@@ -90,6 +90,10 @@
           "named": true
         },
         {
+          "type": "bare_duration",
+          "named": true
+        },
+        {
           "type": "barline",
           "named": true
         },
@@ -181,6 +185,10 @@
           "named": true
         },
         {
+          "type": "bare_duration",
+          "named": true
+        },
+        {
           "type": "barline",
           "named": true
         },
@@ -269,6 +277,10 @@
       "types": [
         {
           "type": "attachment",
+          "named": true
+        },
+        {
+          "type": "bare_duration",
           "named": true
         },
         {
@@ -461,6 +473,10 @@
       "types": [
         {
           "type": "attachment",
+          "named": true
+        },
+        {
+          "type": "bare_duration",
           "named": true
         },
         {
@@ -720,6 +736,10 @@
           "named": true
         },
         {
+          "type": "bare_duration",
+          "named": true
+        },
+        {
           "type": "barline",
           "named": true
         },
@@ -922,6 +942,10 @@
   },
   {
     "type": "articulation",
+    "named": true
+  },
+  {
+    "type": "bare_duration",
     "named": true
   },
   {

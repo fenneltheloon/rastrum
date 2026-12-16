@@ -27,6 +27,7 @@ module.exports = grammar({
       $.show_rule,
       $.string,
       $.note,
+      $.bare_duration,
       $.tab_note,
       $.chord,
       $.rest,
@@ -96,6 +97,9 @@ module.exports = grammar({
 
     // c  f#4.  bb,8  e'!2  c4s3
     note: _ => token(prec(2, /[a-g](#|bb|b|x|n)*[!?]?[',]*(0|1|2|4|8|16|32|64|128)?\.*(s[1-9])?/)),
+    // `a4 8`: a duration on its own repeats the last note or chord. Higher
+    // than `number`, which music never needs for a note value.
+    bare_duration: _ => token(prec(1, /(0|1|2|4|8|16|32|64|128)\.*/)),
     // 2s4, xs5 (a duration follows as a number: `2s4 8`)
     tab_note: _ => token(prec(2, /([0-9]+|x)s[1-9]/)),
     chord: $ => seq('<', repeat(choice($.note, $.tab_note, $.attachment, $.command, $.word, $.number)), $.chord_end),

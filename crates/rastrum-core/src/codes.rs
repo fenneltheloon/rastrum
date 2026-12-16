@@ -412,6 +412,20 @@ rule for the parts that are only there to be cued.
 #show @oboe: none
 ```
 "##;
+E0119, "bare duration with no note to repeat", r##"A duration on its own repeats the last note or chord of the voice with the
+new length: `a4 8` is a quarter A and an eighth A. At the start of a voice
+there is no note to repeat, and rests and spacers are not repeated.
+
+```rastrum,fail
+#part(violin)[ 4 a8 b ]
+```
+
+Write the pitch of the first note:
+
+```rastrum
+#part(violin)[ a4 8 b ]
+```
+"##;
 E0201, "tablature", r##"Tab notes (`3s5`: fret 3 on string 5) and the commands `#tuning`, `#capo`
 and `#tab` need a fretted instrument with that string.
 
