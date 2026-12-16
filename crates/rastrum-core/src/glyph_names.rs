@@ -59,6 +59,7 @@ pub const GLYPH_NAMES: &[&str] = &[
     "brace", "bracketTop", "bracketBottom",
     // repeats & navigation
     "repeatDot", "segno", "coda", "repeat1Bar", "repeat2Bars", "repeat4Bars",
+    "repeatBarSlash", "repeatBarUpperDot", "repeatBarLowerDot",
     // rhythm slashes
     "noteheadSlashHorizontalEnds",
     // metronome marks

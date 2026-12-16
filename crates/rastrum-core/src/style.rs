@@ -285,7 +285,9 @@ style_group!(RestStyle, "rests", "Rests", "Full-bar and multi-bar rests." {
 
 style_group!(BarRepeatStyle, "bar-repeats", "Bar repeats", "Bar repeat signs (`#bar-repeat`)." {
     number: bool = true; "Print the number of bars above a sign that repeats two or more bars."
-    count: u32 = 0; "Number the repetitions of a run of the same sign: above every `count`th one, its place in the run (`4` prints 4, 8, 12 over a long run of one-bar repeats). `0`: never."
+    count: u32 = 0; "Number the repetitions of a run of the same sign: above every `count`th one, its place in the run, in the text font, (4) (8) (12) over a long run of one-bar repeats. `0`: never."
+    count_size: f64 = 2.2; "Text size of the count (the `bar-repeat-count` element), in staff spaces."
+    count_parentheses: bool = true; "Print the count in parentheses: (4)."
     number_size: f64 = 1.0; "Size of the numbers above the sign, as a share of a time signature's digits."
     number_gap: f64 = 0.8; "Gap between the top of the staff and the numbers above the sign."
 });
@@ -767,6 +769,8 @@ const CATEGORY_OF_KEY: &[(&str, Category)] = {
         ("rests.multi-rest-width", Engraving),
         ("bar-repeats.number-size", Engraving),
         ("bar-repeats.number-gap", Engraving),
+        ("bar-repeats.count-size", Engraving),
+        ("bar-repeats.count-parentheses", Engraving),
         ("marks.metronome-scale", Engraving),
         ("marks.rehearsal-enclosure", Engraving),
         ("cues.size", Engraving),

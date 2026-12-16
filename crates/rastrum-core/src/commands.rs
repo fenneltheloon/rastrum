@@ -317,7 +317,7 @@ pub const COMMANDS: &[CommandDoc] = &[
         .params(&[opt("number", "number", "The ending number: `1` prints \"1.\". Give any other label as content: `#volta[1.–3.]`.")])
         .text("label"),
     C::new(&["bar-repeat", "repeat-bars", "percent"], "Structure", Here,
-        "A bar repeat: play the last `bars` bars again. It takes as many bars as it repeats (times `times:`), starting at a barline, and draws a repeat sign instead of the music: one slash between two dots in the bar for one bar, and for more bars a sign on the middle barline (or in the middle bar) with the number of bars above it. Any number of bars works, not only 1, 2 and 4. Written bare, `bar-repeat`, it repeats the last bar once.",
+        "A bar repeat: play the last `bars` bars again. It takes as many bars as it repeats (times `times:`), starting at a barline, and draws a repeat sign instead of the music: one slash between two dots, with one slash for each bar it repeats, in the bar for one bar, and for more bars on the middle barline (or in the middle bar) with the number of bars above it. Any number of bars works, not only 1, 2 and 4, and a system never breaks inside its bars. Written bare, `bar-repeat`, it repeats the last bar once.",
         "c4 d e f | bar-repeat | g4 a b c | d1 | #bar-repeat(2) | #bar-repeat(times: 2)")
         .params(&[
             opt("bars", "number", "How many bars to repeat: the bars just before it. Default 1."),

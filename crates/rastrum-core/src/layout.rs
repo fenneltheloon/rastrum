@@ -1073,7 +1073,7 @@ impl<'a> Engraver<'a> {
             let next_t = if i + 1 < n { cols[i + 1].0 } else { end };
             let delta = next_t - t;
             gaps[i] = if only_measure_rests {
-                self.ideal_space(m.len).max(8.0)
+                self.ideal_space(m.len).max(8.0).max(self.bar_repeat_room(u.first))
             } else if delta <= Frac::ZERO {
                 0.0
             } else {
@@ -1332,6 +1332,26 @@ impl<'a> Engraver<'a> {
     /// Choose line breaks that balance the systems (minimum total squared
     /// slack, like Knuth–Plass for paragraphs), honouring forced breaks and
     /// avoiding a nearly empty last system.
+    /// The width a bar needs for the bar repeat sign in it (or half of one
+    /// on its barline), so that a sign of many slashes stays inside its bars.
+    fn bar_repeat_room(&self, mi: usize) -> f64 {
+        let one = glyph("repeat1Bar").width();
+        let step = glyph("repeat2Bars").width() - one;
+        let mut room: f64 = 0.0;
+        for e in self.s.staves.iter().flat_map(|st| st.voices.iter()).flat_map(|v| v.events.iter()).filter(|e| e.measure == mi) {
+            if let EvKind::BarRepeat { bars, index, .. } = e.kind {
+                let w = one + step * (bars as f64 - 1.0);
+                let even = bars > 1 && bars % 2 == 0;
+                if index == bars / 2 {
+                    room = room.max(if even { w / 2.0 + 2.0 } else { w + 3.0 });
+                } else if even && index + 1 == bars / 2 {
+                    room = room.max(w / 2.0 + 2.0);
+                }
+            }
+        }
+        room
+    }
+
     /// For each measure, whether a multi-bar repeat sign goes on past its
     /// end, so that no system may end there.
     fn inside_bar_repeats(&self) -> Vec<bool> {
@@ -1424,6 +1444,7 @@ impl<'a> Engraver<'a> {
         let n = self.units.len();
         let fit = self.page.fit_width;
         let ends = if fit { vec![] } else { self.choose_breaks() };
+        let keep = self.inside_bar_repeats();
         let mut ends_iter = ends.into_iter();
         while i < n {
             let first = plans.is_empty();
@@ -1444,6 +1465,16 @@ impl<'a> Engraver<'a> {
                 let bars = u.last - self.units[i].first + 1;
                 if self.s.measures[u.last].break_after || self.st.bars_per_system().is_some_and(|n| bars >= n) {
                     break;
+                }
+            }
+            // Filling systems greedily (fit width): end before a multi-bar
+            // repeat sign rather than inside it.
+            if stop.is_none() && j < n && keep[self.units[j - 1].last] && !self.s.measures[self.units[j - 1].last].break_after {
+                if let Some(k) = (i + 1..j).rev().find(|&k| !keep[self.units[k - 1].last]) {
+                    for u in &self.units[k..j] {
+                        used -= u.width + u.change_width;
+                    }
+                    j = k;
                 }
             }
             let last_system = j >= n;
@@ -2244,16 +2275,29 @@ impl<'a> Engraver<'a> {
         }
         let b = &st.bars[e.bar];
         let (start, end) = self.bar_extent(plan, b, e.measure);
-        let g = glyph(match bars {
-            1 => "repeat1Bar",
-            4 => "repeat4Bars",
-            _ => "repeat2Bars",
-        });
+        // The sign has one slash per bar: the font's own signs for 1, 2 and
+        // 4 bars, and for any other number the dots with that many slashes
+        // between them, spaced as in the two-bar sign.
+        let one = glyph("repeat1Bar");
+        let step = glyph("repeat2Bars").width() - one.width();
+        let width = one.width() + step * (bars as f64 - 1.0);
         // On the barline before this bar for an even number of bars,
         // otherwise in the middle of the bar.
         let mid = if bars > 1 && bars % 2 == 0 { start } else { (start + end) / 2.0 };
-        let gx = mid - (g.bbox[0] + g.bbox[2]) / 2.0;
-        c.glyph(g.name, gx, 0.0);
+        let gx = mid - width / 2.0;
+        match bars {
+            1 => c.glyph("repeat1Bar", gx, 0.0),
+            2 => c.glyph("repeat2Bars", gx, 0.0),
+            4 => c.glyph("repeat4Bars", gx, 0.0),
+            _ => {
+                c.glyph("repeatBarUpperDot", gx, 0.0);
+                for k in 0..bars {
+                    c.glyph("repeatBarSlash", gx + step * k as f64, 0.0);
+                }
+                let low = glyph("repeatBarLowerDot");
+                c.glyph(low.name, gx + width - low.width(), 0.0);
+            }
+        }
         // Numbers in the time signature's digits, which are two spaces
         // tall and centred on their origin: the first sits `number-gap`
         // above the staff, any count above it.
@@ -2272,8 +2316,11 @@ impl<'a> Engraver<'a> {
         if bars > 1 && br.number {
             digits(c, bars);
         }
+        // The count of a run, in the text font: (4), (8), …
         if br.count > 0 && run > 1 && run % br.count == 0 {
-            digits(c, run);
+            let label = if br.count_parentheses { format!("({run})") } else { run.to_string() };
+            let base = if bars > 1 && br.number { y + scale - 0.4 } else { -staff_half_height(st) - br.number_gap - 0.8 };
+            c.text(mid, base, label, br.count_size, "middle", "normal", "bar-repeat-count");
         }
     }
 

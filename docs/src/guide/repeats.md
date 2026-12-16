@@ -31,9 +31,9 @@ the one-bar repeat sign, a slash between two dots, in the middle of the bar:
 
 `#bar-repeat(n)` repeats the last `n` bars, for **any** `n`, and takes `n`
 bars itself. The sign goes on the barline in the middle of those bars, or in
-the middle bar when `n` is odd, with the number of bars above it. Two and four
-bars use the standard two- and four-slash signs; any other number uses the
-two-slash sign, and its number tells the bars apart:
+the middle bar when `n` is odd, with the number of bars above it. The sign has
+one slash for each bar it repeats: two for two bars, five for five. All its
+bars stay on one system:
 
 ```rastrum
 #time(3/4)
@@ -57,9 +57,12 @@ same warning.
 ### Counting the repeats
 
 In a long run of the same sign, players lose count. `bar-repeats.count`
-numbers the run: every `count`th sign gets its place in the run above it.
-`bar-repeats.number: false` leaves out the number of bars above multi-bar
-signs.
+numbers the run: every `count`th sign gets its place in the run above it, in
+the text font and in parentheses, (4) (8). Style it with the `bar-repeat-count`
+element (`#show bar-repeat-count: set text(weight: "bold")`), or drop the
+parentheses with `bar-repeats.count-parentheses: false`. The number of bars
+over a multi-bar sign is set in the time signature's bold digits;
+`bar-repeats.number: false` leaves it out.
 
 ```rastrum
 #set bar-repeats(count: 4)
