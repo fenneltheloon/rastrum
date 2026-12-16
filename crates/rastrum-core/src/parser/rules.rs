@@ -22,7 +22,13 @@ pub(super) struct RuleParts {
     pub header: Vec<(String, String)>,
     /// `#show @label: none`: a part to read but not show.
     pub hide: Option<(String, Span)>,
+    /// Settings of how notes look, set in music (`#set noteheads(shape: x)`).
+    pub look: Vec<(String, String)>,
 }
+
+/// The settings that may also be set in music, from there to the end of the
+/// block: how notes look.
+pub(crate) const LOOK_SETTINGS: &[&str] = &["noteheads.shape", "noteheads.shape-notes", "noteheads.names", "noteheads.color", "notes.color"];
 
 /// Escape plain text so that Typst markup prints it as it is.
 pub(crate) fn escape_markup(s: &str) -> String {
@@ -198,6 +204,12 @@ impl<'l> Parser<'l> {
         for a in named {
             let k = a.name.clone().unwrap_or_default();
             if let Some(key) = el.as_ref().and_then(|e| e.style_key(&k)).or_else(|| el.is_none().then(|| format!("{t}.{k}")).filter(|key| crate::style::Style::keys().contains(key))) {
+                if in_music && LOOK_SETTINGS.contains(&key.as_str()) {
+                    if let Some(v) = self.look_value(&key, a) {
+                        parts.look.push((key, v));
+                    }
+                    continue;
+                }
                 if in_music {
                     let shown = format!("#set {t}({k}: {})", a.text);
                     self.arg_error(a, format!("`{k}` is {} {} setting, which applies to the whole score", article(crate::style::category(&key).name()), crate::style::category(&key).name())).code(E0116).help(format!("write `{shown}` at the top of the file, or in `#score[ … ]`/`#parts[ … ]`"));
@@ -213,6 +225,12 @@ impl<'l> Parser<'l> {
                             self.arg_error(a, format!("expected text for `{k}`")).code(E0116).help(format!("write `{k}: [Typst markup]` or `{k}: \"plain text\"`"));
                             continue;
                         }
+                    }
+                } else if key.ends_with(".color") || LOOK_SETTINGS.contains(&key.as_str()) {
+                    // A Typst colour (`rgb("#c00")`) or a word, as written, checked here.
+                    match self.look_value(&key, a) {
+                        Some(v) => serde_json::Value::String(v),
+                        None => continue,
                     }
                 } else {
                     self.arg_json(a)
@@ -317,6 +335,7 @@ impl<'l> Parser<'l> {
                     self.set_group(&g, gs, span, &inner, in_music, &mut got);
                 }
             }
+            parts.look.append(&mut got.look);
             let mut reported: Vec<Span> = vec![];
             for e in got.style {
                 let c = category(&e.key);
@@ -644,8 +663,23 @@ impl<'l> Parser<'l> {
     }
 
     /// A rule written in music: rules for text start a new scope here.
-    pub(super) fn rule_in_music(&mut self, kw: &str, start: usize) {
+    pub(super) fn rule_in_music(&mut self, kw: &str, start: usize, items: &mut Vec<Item>) {
         let parts = self.rule_statement(kw, start, true);
+        if !parts.look.is_empty() {
+            let mut look = self.look.clone();
+            for (k, v) in &parts.look {
+                let v = (!matches!(v.as_str(), "auto")).then(|| v.clone());
+                match k.as_str() {
+                    "noteheads.shape" => look.shape = v,
+                    "noteheads.shape-notes" => look.shape_notes = v,
+                    "noteheads.names" => look.names = v,
+                    "noteheads.color" => look.head_color = v,
+                    _ => look.color = v,
+                }
+            }
+            self.look = look.clone();
+            items.push(self.cmd(Command::Look(look), start));
+        }
         if let Some((label, _)) = &parts.hide {
             let span = self.sp(start);
             self.error_at(span, "a part is hidden from a whole output, not from music").code(E0115).help(format!("write `#show @{label}: none` at the top of the file, in a movement or in `#score[ … ]`/`#parts[ … ]`"));

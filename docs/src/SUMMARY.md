@@ -13,6 +13,7 @@
 - [Pitch, octaves and accidentals](guide/pitch.md)
 - [Bars and barlines](guide/bars.md)
 - [Chords](guide/chords.md)
+- [Noteheads, shape notes and colour](guide/noteheads.md)
 - [Articulations and ornaments](guide/articulations.md)
 - [Fingering](guide/fingering.md)
 - [Dynamics and hairpins](guide/dynamics.md)

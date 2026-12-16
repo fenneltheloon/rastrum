@@ -219,7 +219,32 @@ pub struct PitchSpec {
     pub tab: Option<Option<u8>>,
     /// Fingerings written on this pitch inside a chord: `<c-1 e-3 g-5>`.
     pub fingering: Vec<Fingering>,
+    /// `#notehead(…)` written after this pitch inside a chord.
+    pub look: HeadLook,
     pub span: Span,
+}
+
+/// How notes look, as set in music: `#set noteheads(shape: diamond)`,
+/// `#set notes(color: red)`, `#notehead(x)[ … ]`. `None`: the style's setting.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Look {
+    /// `noteheads.shape`.
+    pub shape: Option<String>,
+    /// `noteheads.shape-notes`.
+    pub shape_notes: Option<String>,
+    /// `noteheads.names`.
+    pub names: Option<String>,
+    /// `noteheads.color`.
+    pub head_color: Option<String>,
+    /// `notes.color`.
+    pub color: Option<String>,
+}
+
+/// `#notehead(diamond, color: red)` on one note or one pitch of a chord.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct HeadLook {
+    pub shape: Option<String>,
+    pub color: Option<String>,
 }
 
 /// One sign of a fingering, as written. What it means depends on the
@@ -479,6 +504,11 @@ pub enum Command {
     /// `#drawbars("88 8000 000", manual: lower)`: a drawbar organ's setting
     /// from here on.
     Drawbars(DrawbarSpec),
+    /// `#set noteheads(…)`, `#set notes(color: …)` in music, and the start
+    /// and end of `#notehead(…)[ … ]`: how notes look from here on.
+    Look(Look),
+    /// `#notehead(x, color: red)` after a note: that note's heads.
+    Notehead(HeadLook),
     /// Text that belongs to the next note rather than the one before it:
     /// `#manual(gt)`, `#stops(add: "Trumpet 8'")`, `#registration(…)`.
     TextHere(Vec<Markup>),

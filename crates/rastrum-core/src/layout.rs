@@ -383,6 +383,53 @@ impl<'a> Engraver<'a> {
         glyph(head_glyph(log, Notehead::Normal)).width() * self.hs
     }
 
+    /// The glyph of a notehead: its own `#notehead` shape, a percussion
+    /// instrument's head, `noteheads.shape`, the note's name, its shape
+    /// note, or the normal head, in that order. `up`: the stem points up.
+    fn head_glyph_of(&self, si: usize, e: &Event, h: &crate::model::Head, up: bool) -> &'static str {
+        let log = e.log;
+        if let Some(g) = h.look.shape.as_deref().and_then(|s| crate::noteheads::shape_glyph(s, log)) {
+            return g;
+        }
+        let st = &self.s.staves[si];
+        if h.head != Notehead::Normal || st.percussion {
+            return head_glyph(log, h.head);
+        }
+        let ns = &self.st.noteheads;
+        let shape = e.look.shape.as_deref().unwrap_or(&ns.shape);
+        if let Some(g) = crate::noteheads::shape_glyph(shape, log).filter(|_| shape != "normal") {
+            return g;
+        }
+        if st.tab.is_none() {
+            let fifths = st.key_at(e.time).fifths();
+            let names = e.look.names.as_deref().unwrap_or(&ns.names);
+            if let Some(g) = crate::noteheads::name_glyph(names, h.written, fifths, log) {
+                return g;
+            }
+            let system = e.look.shape_notes.as_deref().unwrap_or(&ns.shape_notes);
+            if let Some(g) = crate::noteheads::shape_note_glyph(system, h.written, fifths, log, up) {
+                return g;
+            }
+        }
+        head_glyph(log, Notehead::Normal)
+    }
+
+    /// The colour of an event's notes or rest: set in music, or `notes.color`.
+    fn note_color(&self, e: &Event) -> Option<String> {
+        Style::color(e.look.color.as_deref().unwrap_or(&self.st.notes.color))
+    }
+
+    /// A notehead's own colour, if it has one: `#notehead(color: …)`, set in
+    /// music, or `noteheads.color`. `None`: the note's colour.
+    fn head_color(&self, e: &Event, h: &crate::model::Head) -> Option<String> {
+        h.look.color.as_deref().or(e.look.head_color.as_deref()).and_then(Style::color).or_else(|| Style::color(&self.st.noteheads.color))
+    }
+
+    /// The colour of staff and ledger lines (`None`: black).
+    fn staff_color(&self) -> Option<String> {
+        Style::color(&self.st.staves.color)
+    }
+
     fn multi(&self, si: usize, m: usize) -> bool {
         self.active[si].iter().filter(|v| v.get(m).copied().unwrap_or(false)).count() > 1
     }
@@ -526,9 +573,13 @@ impl<'a> Engraver<'a> {
     fn shape_event(&self, si: usize, vi: usize, e: &Event, sh: &mut Shape) {
         let st = &self.s.staves[si];
         let k = Self::k(e);
-        let w = self.head_w(e.log.max(2).min(3).max(e.log.min(3)));
         sh.head_w = self.head_w(e.log) * k;
-        let _ = w;
+        if e.kind == EvKind::Note {
+            // Shape notes and named heads are wider than normal ones.
+            let up = sh.stem.map_or(true, |d| d == Dir::Up);
+            let widest = e.heads.iter().map(|h| glyph(self.head_glyph_of(si, e, h, up)).width() * self.hs * k).fold(0.0, f64::max);
+            sh.head_w = sh.head_w.max(widest);
+        }
         let multi = self.multi(si, e.measure);
         match e.kind {
             EvKind::Note => {}
@@ -1676,7 +1727,7 @@ impl<'a> Engraver<'a> {
         }
 
         // Barlines and connections.
-        self.draw_barlines(&mut sys, plan, &mids, &vis, x0);
+        sys.in_color(Style::color(&self.st.barlines.color), |c| self.draw_barlines(c, plan, &mids, &vis, x0));
         self.draw_brackets(&mut sys, &mids, &vis, x0);
         for p in &s.parts {
             let Some(name) = self.name_of(p, sys_index == 0, s.measures[first_unit.first].start) else { continue };
@@ -1965,9 +2016,11 @@ impl<'a> Engraver<'a> {
             return;
         }
         // Staff lines.
-        for p in staff_line_positions(st.lines) {
-            c.line(x0, ypos(p), x_end, ypos(p), self.st.staves.line_thickness);
-        }
+        c.in_color(self.staff_color(), |c| {
+            for p in staff_line_positions(st.lines) {
+                c.line(x0, ypos(p), x_end, ypos(p), self.st.staves.line_thickness);
+            }
+        });
         // Prefix: clef, key, time.
         let m0 = &s.measures[m_first];
         let pf = self.prefix(plan.units.start, sys_index == 0);
@@ -2065,8 +2118,10 @@ impl<'a> Engraver<'a> {
                 self.draw_event(c, plan, si, vi, ei, e, tip);
             }
             self.draw_beams(c, plan, si, vi, &lines);
-            self.draw_ties(c, plan, si, vi, m_first, m_last, x0, x_end);
-            self.draw_slurs(c, plan, si, vi, m_first, m_last, x_end, &lines);
+            c.in_color(Style::color(&self.st.slurs.color), |c| {
+                self.draw_ties(c, plan, si, vi, m_first, m_last, x0, x_end);
+                self.draw_slurs(c, plan, si, vi, m_first, m_last, x_end, &lines);
+            });
             self.draw_tuplets(c, plan, si, vi, m_first, m_last, &lines);
         }
         // Expression layer: dynamics, hairpins, lyrics, chords, texts.
@@ -2135,7 +2190,13 @@ impl<'a> Engraver<'a> {
     }
 
     #[allow(clippy::too_many_arguments)]
+    /// Draw an event in its colour (`notes.color`, or set in music).
     fn draw_event(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, vi: usize, ei: usize, e: &Event, tip: Option<f64>) {
+        c.in_color(self.note_color(e), |c| self.draw_event_in(c, plan, si, vi, ei, e, tip));
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_event_in(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, vi: usize, ei: usize, e: &Event, tip: Option<f64>) {
         let st = &self.s.staves[si];
         let sh = &self.shapes[si][vi][ei];
         let x = self.ex(plan, si, vi, ei);
@@ -2200,7 +2261,8 @@ impl<'a> Engraver<'a> {
         let hs = self.hs * k;
         let top_line = staff_half_height(st) as i32 * 2;
         let ledger_t = self.st.staves.ledger_line_thickness;
-        // Ledger lines.
+        // Ledger lines, in the staff's colour.
+        let before = c.set_color(self.staff_color());
         if st.lines >= 5 {
             let hi = e.heads.iter().map(|h| h.pos).max().unwrap_or(0);
             let lo = e.heads.iter().map(|h| h.pos).min().unwrap_or(0);
@@ -2218,14 +2280,18 @@ impl<'a> Engraver<'a> {
                 p -= 2;
             }
         }
+        c.set_color(before);
         // Heads, accidentals, dots.
         let asc = ns.accidental_scale * k;
         let ds = ns.dot_scale * k;
         let mut dot_positions: Vec<i32> = vec![];
+        let up = sh.stem.map_or(true, |d| d == Dir::Up);
+        let acc_color = Style::color(&self.st.accidentals.color);
         for (i, h) in e.heads.iter().enumerate() {
-            let g = head_glyph(e.log, h.head);
+            let g = self.head_glyph_of(si, e, h, up);
             let hx = x + sh.head_dx[i];
-            c.glyph_scaled(g, hx, ypos(h.pos), hs, hs);
+            c.in_color(self.head_color(e, h), |c| c.glyph_scaled(g, hx, ypos(h.pos), hs, hs));
+            let before = c.set_color(acc_color.clone().or_else(|| c.color.clone()));
             if let Some(Some(ax)) = sh.acc_dx.get(i) {
                 let ag = acc_glyph(h.accidental.unwrap_or(0));
                 let ax = x + ax;
@@ -2242,6 +2308,7 @@ impl<'a> Engraver<'a> {
                     c.glyph_scaled("accidentalParensRight", ax + glyph(ag).width() * asc, ypos(h.pos), asc, asc);
                 }
             }
+            c.set_color(before);
             if e.dots > 0 {
                 let mut dp = if h.pos % 2 == 0 { h.pos + 1 } else { h.pos };
                 if dot_positions.contains(&dp) {
@@ -2258,7 +2325,7 @@ impl<'a> Engraver<'a> {
         // Branches of a split stem to altered unisons beside the chord.
         if let Some(dir) = sh.stem {
             if e.log >= 2 && sh.split.iter().any(|&s| s != 0) {
-                let (sx, _, _) = self.stem_geometry(x, e, dir);
+                let (sx, _, _) = self.stem_geometry(si, x, e, dir);
                 for (i, h) in e.heads.iter().enumerate() {
                     if sh.split.get(i).copied().unwrap_or(0) == 0 {
                         continue;
@@ -2278,7 +2345,7 @@ impl<'a> Engraver<'a> {
         // Stem and flag (beamed stems are drawn with the beam).
         if let Some(dir) = sh.stem {
             if sh.beam.is_none() && e.log >= 2 {
-                let (sx, y0, y1) = self.stem_geometry(x, e, dir);
+                let (sx, y0, y1) = self.stem_geometry(si, x, e, dir);
                 c.line(sx, y0, sx, y1, ns.stem_thickness);
                 if let Some(fg) = flag_glyph(e.log, dir == Dir::Up) {
                     c.glyph_scaled(fg, sx - ns.stem_thickness / 2.0, y1, k, k);
@@ -2368,11 +2435,11 @@ impl<'a> Engraver<'a> {
     }
 
     /// Returns (stem x, y at notehead end, y at free end) for an unbeamed stem.
-    fn stem_geometry(&self, x: f64, e: &Event, dir: Dir) -> (f64, f64, f64) {
+    fn stem_geometry(&self, si: usize, x: f64, e: &Event, dir: Dir) -> (f64, f64, f64) {
         let t = self.st.notes.stem_thickness;
         let k = Self::k(e);
         let hs = self.hs * k;
-        let hg = glyph(head_glyph(e.log, e.heads.first().map(|h| h.head).unwrap_or_default()));
+        let hg = glyph(e.heads.first().map_or_else(|| head_glyph(e.log, Notehead::Normal), |h| self.head_glyph_of(si, e, h, dir == Dir::Up)));
         let hi = e.heads.iter().map(|h| h.pos).max().unwrap_or(0);
         let lo = e.heads.iter().map(|h| h.pos).min().unwrap_or(0);
         let len = self.st.notes.stem_length * k;
@@ -2408,6 +2475,11 @@ impl<'a> Engraver<'a> {
 
     #[allow(clippy::too_many_arguments)]
     fn draw_articulations(&self, c: &mut Canvas, x: f64, w: f64, e: &Event, sh: &Shape, si: usize, rest: bool, tip: Option<f64>) {
+        c.in_color(Style::color(&self.st.articulations.color), |c| self.draw_articulations_in(c, x, w, e, sh, si, rest, tip));
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_articulations_in(&self, c: &mut Canvas, x: f64, w: f64, e: &Event, sh: &Shape, si: usize, rest: bool, tip: Option<f64>) {
         let has_fingers = !rest && e.heads.iter().any(|h| !h.fingers.is_empty());
         if e.arts.is_empty() && !has_fingers {
             return;
@@ -2420,7 +2492,7 @@ impl<'a> Engraver<'a> {
         let lo = e.heads.iter().map(|h| h.pos).min().unwrap_or(sh.rest_pos);
         let stem_up = sh.stem == Some(Dir::Up);
         let multi_voice = self.multi(si, e.measure);
-        let stem_end = |dir: Dir| tip.unwrap_or_else(|| self.stem_geometry(x, e, dir).2);
+        let stem_end = |dir: Dir| tip.unwrap_or_else(|| self.stem_geometry(si, x, e, dir).2);
         // Close articulations go on the notehead side; others above the staff.
         let close_above = if multi_voice { stem_up } else { !stem_up || rest };
         let head_half = 0.5 * self.hs;
@@ -2550,7 +2622,7 @@ impl<'a> Engraver<'a> {
             for &i in &evs {
                 let e = &v.events[i];
                 let x = self.ex(plan, si, vi, i);
-                let (sx, y0, _) = self.stem_geometry(x, e, g.dir);
+                let (sx, y0, _) = self.stem_geometry(si, x, e, g.dir);
                 let far = if up { ypos(e.heads.iter().map(|h| h.pos).max().unwrap_or(0)) } else { ypos(e.heads.iter().map(|h| h.pos).min().unwrap_or(0)) };
                 pts.push((i, sx, y0, far));
             }
@@ -2602,9 +2674,14 @@ impl<'a> Engraver<'a> {
             let th = bs.thickness * kz;
             let gap = th + bs.spacing * kz;
             let dir_in = if bl.up { 1.0 } else { -1.0 };
-            for &(_, sx, y0) in stems {
-                c.line(sx, y0, sx, bl.y(sx), stem_t);
+            // Stems in their notes' colours; the beam in `beams.color`, or
+            // its notes' colour when they share one.
+            for &(ei, sx, y0) in stems {
+                c.in_color(self.note_color(&v.events[ei]), |c| c.line(sx, y0, sx, bl.y(sx), stem_t));
             }
+            let colors: Vec<Option<String>> = stems.iter().map(|s| self.note_color(&v.events[s.0])).collect();
+            let shared = colors.first().filter(|c0| colors.iter().all(|c| c == *c0)).cloned().flatten();
+            let before = c.set_color(Style::color(&bs.color).or(shared).or_else(|| c.color.clone()));
             let half_stem = stem_t / 2.0;
             let evs: Vec<usize> = stems.iter().map(|s| s.0).collect();
             for level in 1..=bl.levels {
@@ -2641,6 +2718,7 @@ impl<'a> Engraver<'a> {
                     k += 1;
                 }
             }
+            c.set_color(before);
         }
     }
 
@@ -2727,7 +2805,7 @@ impl<'a> Engraver<'a> {
                 }
                 if let Some(dir) = sh.stem {
                     if (dir == Dir::Up) == above && e.log >= 2 && !e.heads.is_empty() {
-                        let tipy = self.tip(lines, si, vi, k).unwrap_or_else(|| self.stem_geometry(x, e, dir).2);
+                        let tipy = self.tip(lines, si, vi, k).unwrap_or_else(|| self.stem_geometry(si, x, e, dir).2);
                         let beamed = sh.beam.is_some();
                         // Beamed notes: clear the beam. Unbeamed: end near the stem tip.
                         let ty = if beamed { tipy + sign * clear } else { tipy - sign * 0.3 };
@@ -2829,7 +2907,7 @@ impl<'a> Engraver<'a> {
                 if let Some(dir) = sh.stem {
                     if (dir == Dir::Up) == above {
                         let x = self.ex(plan, si, vi, i);
-                        let y1 = self.tip(lines, si, vi, i).unwrap_or_else(|| self.stem_geometry(x, e, dir).2);
+                        let y1 = self.tip(lines, si, vi, i).unwrap_or_else(|| self.stem_geometry(si, x, e, dir).2);
                         let extra = if beamed { 0.7 } else { 0.6 };
                         ext = if above { ext.min(y1 - extra) } else { ext.max(y1 + extra) };
                     }
@@ -2899,9 +2977,11 @@ impl<'a> Engraver<'a> {
                 let total: f64 = e.dynamics.iter().map(|d| dynamic_width(d) * dsc + 0.4).sum::<f64>() - 0.4;
                 let mut dx = (x + w / 2.0 - total / 2.0).max(dyn_right + 0.5);
                 dyn_right = dx + total;
-                for d in &e.dynamics {
-                    dx = draw_dynamic(c, d, dx, dyn_y, dsc) + 0.4;
-                }
+                c.in_color(Style::color(&dy.color), |c| {
+                    for d in &e.dynamics {
+                        dx = draw_dynamic(c, d, dx, dyn_y, dsc) + 0.4;
+                    }
+                });
                 has_dyn_below |= dyn_below;
             }
             // Hairpins. Overlapping ones are stacked in lanes away from the staff.
@@ -2966,8 +3046,10 @@ impl<'a> Engraver<'a> {
                 } else {
                     (if starts { open } else { open * 0.8 }, if ends { 0.0 } else { open * 0.5 })
                 };
-                c.line(xa, yc - open_l, xb, yc - open_r, t);
-                c.line(xa, yc + open_l, xb, yc + open_r, t);
+                c.in_color(Style::color(&dy.color), |c| {
+                    c.line(xa, yc - open_l, xb, yc - open_r, t);
+                    c.line(xa, yc + open_l, xb, yc + open_r, t);
+                });
                 has_dyn_below |= dyn_below;
             }
         }
@@ -3441,7 +3523,7 @@ impl<'a> Engraver<'a> {
                     bot = bot.max(ypos(lo) + 0.5 * k);
                     let sh = &self.shapes[si][vi][ej];
                     if let Some(dir) = sh.stem.filter(|_| f.log >= 1) {
-                        let y1 = self.tip(&lines, si, vi, ej).unwrap_or_else(|| self.stem_geometry(fx, f, dir).2);
+                        let y1 = self.tip(&lines, si, vi, ej).unwrap_or_else(|| self.stem_geometry(si, fx, f, dir).2);
                         top = top.min(y1);
                         bot = bot.max(y1);
                     }

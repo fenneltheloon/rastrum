@@ -13,6 +13,7 @@
 mod accidentals;
 pub mod ast;
 pub mod codes;
+pub mod color;
 pub mod commands;
 pub mod diagnostic;
 pub mod fingering;
@@ -22,6 +23,7 @@ pub mod incremental;
 pub mod instruments;
 pub mod layout;
 pub mod model;
+pub mod noteheads;
 pub mod parser;
 pub mod pitch;
 pub mod render;

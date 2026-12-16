@@ -337,6 +337,14 @@ pub const COMMANDS: &[CommandDoc] = &[
     C::new(&["stemup", "voiceOne"], "Voices and beams", Here, "Shorthand for `#stem(up)`.", "#stemup c4 d e f"),
     C::new(&["stemdown", "voiceTwo"], "Voices and beams", Here, "Shorthand for `#stem(down)`.", "#stemdown c4 d e f"),
     C::new(&["stemauto", "oneVoice"], "Voices and beams", Here, "Shorthand for `#stem(auto)`.", "#stemup c4 d #stemauto e f"),
+    C::new(&["notehead", "head"], "Notes", Note,
+        "The shape or colour of a notehead. After a note or chord it changes that note's heads: `c4 #notehead(x)`. Inside a chord, after a pitch, it changes that pitch's head only: `<c g' #notehead(diamond)>` (a harmonic). With music in brackets it changes the passage: `#notehead(slash)[ c4 c c c ]`. The shape wins over `noteheads.shape`, shape notes and note names; see the `noteheads` settings.",
+        "c4 #notehead(x) d <e g #notehead(diamond)> #notehead(color: red)[ f e ] d c")
+        .params(&[
+            opt("shape", "normal | x | circle-x | diamond | triangle | triangle-down | slash | square | plus | circled", "The notehead's shape. Default: unchanged."),
+            named("color", "color", "The notehead's colour, a Typst colour: `red`, `rgb(\"#c00\")`. With music in brackets, the colour of the whole notes (as `notes.color`)."),
+        ])
+        .music("notes"),
     C::new(&["nobeam"], "Voices and beams", Note, "Keep the preceding note out of automatic beams.", "c8 d #nobeam e f g a b c"),
     C::new(&["autobeam"], "Voices and beams", Here, "Switch automatic beaming for this voice. With it off, only `[ ]` beams are drawn.", "#autobeam(off) c8 d [e f g] a b c")
         .params(&[req("on", "bool", "`on`/`true` or `off`/`false`.")]),
@@ -715,6 +723,7 @@ mod tests {
                 "position" => src = "#position(fret: 5)".into(),
                 "registration" => src = "#registration(gt: \"Principal 8'\")".into(),
                 "stops" => src = "#stops(add: \"Oboe 8'\")".into(),
+                "notehead" | "head" => src = format!("#{n}(x)"),
                 _ => {}
             }
             match c.body {

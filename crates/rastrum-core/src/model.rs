@@ -185,6 +185,8 @@ pub struct Head {
     /// The fingerings drawn on this notehead (fingers, plucking fingers,
     /// string numbers), nearest the note first.
     pub fingers: Vec<crate::fingering::Finger>,
+    /// `#notehead(…)` on this note: its shape and colour.
+    pub look: ast::HeadLook,
 }
 
 #[derive(Clone, Debug, Hash)]
@@ -254,6 +256,8 @@ pub struct Event {
     pub harp_pedals: Option<HarpPedals>,
     /// Drawbar organ settings at this event.
     pub drawbars: Vec<ast::DrawbarSpec>,
+    /// How the note looks, as set in music (`#set noteheads(…)`).
+    pub look: ast::Look,
     pub span: Span,
 }
 
@@ -286,7 +290,7 @@ impl HarpPedals {
 /// field, so a field added later must be added here too.
 impl std::hash::Hash for Event {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        let Event { time, dur, log, dots, kind, heads, arts, trill_upper, trill_acc, dynamics, texts, finger_src, labels, chord_symbol, tuplet, beam_start, beam_end, no_beam, auto_beam, beat_groups, stem, lyrics, graces, pedal, ottava, tie_in, cue, cue_label, measure, bar, harp_pedals, drawbars, span } = self;
+        let Event { time, dur, log, dots, kind, heads, arts, trill_upper, trill_acc, dynamics, texts, finger_src, labels, chord_symbol, tuplet, beam_start, beam_end, no_beam, auto_beam, beat_groups, stem, lyrics, graces, pedal, ottava, tie_in, cue, cue_label, measure, bar, harp_pedals, drawbars, look, span } = self;
         time.hash(state);
         dur.hash(state);
         log.hash(state);
@@ -319,6 +323,7 @@ impl std::hash::Hash for Event {
         bar.hash(state);
         harp_pedals.hash(state);
         drawbars.hash(state);
+        look.hash(state);
         span.hash(state);
     }
 }
@@ -358,6 +363,7 @@ impl Event {
             bar: 0,
             harp_pedals: None,
             drawbars: vec![],
+            look: ast::Look::default(),
             span,
         }
     }
@@ -1037,6 +1043,8 @@ struct VoiceBuilder<'a, 'b> {
     /// Open `#sul`/`#barre` lines: role, label, scope, first event, and the
     /// hand position before a barré.
     open_lines: Vec<(&'static str, String, u32, usize, Option<Option<u8>>)>,
+    /// How notes look from here on (`#set noteheads(…)` in music).
+    look: ast::Look,
 }
 
 impl<'a, 'b> VoiceBuilder<'a, 'b> {
@@ -1049,7 +1057,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 if let Some(d) = instruments::lookup_drum(name, lines) {
                     let pos = if lines == 2 { d.pos * 2 } else { d.pos };
                     let p = Pitch::from_diatonic(34 + pos, 0);
-                    heads.push(Head { pitch: p, written: p, pos, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, written_accidental: false, tie: false, head: d.head, string: None, fret: None, dead: false, finger_src: vec![], string_written: false, fingers: vec![] });
+                    heads.push(Head { pitch: p, written: p, pos, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, written_accidental: false, tie: false, head: d.head, string: None, fret: None, dead: false, finger_src: vec![], string_written: false, fingers: vec![], look: spec.look.clone() });
                     continue;
                 }
             }
@@ -1062,7 +1070,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 }
                 let dead = fret.is_none();
                 let head = if dead { Notehead::X } else { Notehead::Normal };
-                heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, written_accidental: false, tie: false, head, string: Some(string), fret: None, dead, finger_src: spec.fingering.clone(), string_written: true, fingers: vec![] });
+                heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, written_accidental: false, tie: false, head, string: Some(string), fret: None, dead, finger_src: spec.fingering.clone(), string_written: true, fingers: vec![], look: spec.look.clone() });
                 continue;
             }
             // Pitches follow the concert key: in D major `f` is F♯, `fn` F♮.
@@ -1091,7 +1099,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     self.cx.warn(spec.span, format!("`s{n}` chooses a string, but {name} has no strings")).code(W0006).label("ignored");
                 }
             }
-            heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: spec.cautionary, force, written_accidental: spec.alter == Some(key_alter) && !self.cx.legacy_pitch, tie: false, head: Notehead::Normal, string: spec.string, fret: None, dead: false, finger_src: spec.fingering.clone(), string_written: spec.string.is_some(), fingers: vec![] });
+            heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: spec.cautionary, force, written_accidental: spec.alter == Some(key_alter) && !self.cx.legacy_pitch, tie: false, head: Notehead::Normal, string: spec.string, fret: None, dead: false, finger_src: spec.fingering.clone(), string_written: spec.string.is_some(), fingers: vec![], look: spec.look.clone() });
         }
         heads
     }
@@ -1170,6 +1178,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
 
     fn push_event(&mut self, mut ev: Event) {
         ev.stem = self.stem;
+        ev.look = self.look.clone();
         ev.ottava = self.ottava;
         ev.auto_beam = self.auto_beam;
         ev.beat_groups = self.beat_groups.clone();
@@ -1281,6 +1290,15 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     ev.finger_src.push(f);
                 }
             }
+            Command::Notehead(look) => {
+                if ev.kind != EvKind::Note {
+                    self.cx.warn(span, "a notehead needs a note").code(W0013).label("on a rest");
+                } else {
+                    for h in &mut ev.heads {
+                        h.look = ast::HeadLook { shape: look.shape.clone().or(h.look.shape.take()), color: look.color.clone().or(h.look.color.take()) };
+                    }
+                }
+            }
             Command::Hand { right, scope } => {
                 ev.texts.push(Markup { text: if right { "right" } else { "left" }.into(), role: "hand", scope, ..Markup::default() });
             }
@@ -1386,7 +1404,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                         }
                     }
                     for v in music.iter().skip(1) {
-                        self.lines.push((Lane::Voice { at, prev, span: *span }, (*v).clone()));
+                        self.lines.push((Lane::Voice { at, prev, look: self.look.clone(), span: *span }, (*v).clone()));
                     }
                     if let Some(first) = music.first() {
                         self.run(first);
@@ -1496,6 +1514,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
 
     fn command(&mut self, cmd: Command, span: Span) {
         match cmd {
+            Command::Look(look) => self.look = look,
             Command::Key { tonic, mode } => {
                 let k = Key { tonic: Pitch::new(tonic.step, tonic.absolute_alter(), 4), mode };
                 self.tk.set_key(self.time, k);
@@ -1638,13 +1657,13 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
 }
 
 /// Where a voice of a staff comes from.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Lane {
     /// One of the staff's own voices.
     Main,
     /// A voice of `#voices[ … ][ … ]` after the first, from time `at`, its
     /// relative pitches continuing from `prev`.
-    Voice { at: Frac, prev: Pitch, span: Span },
+    Voice { at: Frac, prev: Pitch, look: ast::Look, span: Span },
     /// A `#dynamics[ … ]` line from time `at`.
     Dynamics { at: Frac, place: Option<bool>, span: Span },
     /// A `#chords[ … ]` line from time `at`.
@@ -1688,6 +1707,7 @@ fn new_builder<'a, 'b>(cx: &'a mut Ctx<'b>, tl: &'a mut Timeline, tk: &'a mut Ti
         inst_changes: vec![],
         pending_texts: vec![],
         open_lines: vec![],
+        look: ast::Look::default(),
     }
 }
 
@@ -2050,10 +2070,11 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
             while let Some((lane, items)) = queue.pop_front() {
                 let items = &items;
                 let mut vb = new_builder(&mut cx, &mut tl, &mut tk, reference, name.clone());
-                let start = match lane {
+                let start = match lane.clone() {
                     Lane::Main => None,
-                    Lane::Voice { at, prev, span } => {
+                    Lane::Voice { at, prev, look, span } => {
                         vb.prev = prev;
+                        vb.look = look;
                         Some((at, span))
                     }
                     Lane::Dynamics { at, place, span } => {
@@ -2079,8 +2100,8 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 tab_show = vb.tab_show.take().or(tab_show);
                 tab_rhythms = vb.tab_rhythms.take().or(tab_rhythms);
                 queue.extend(std::mem::take(&mut vb.lines));
-                if let (Lane::Dynamics { span, .. }, false) = (lane, vb.open_hairpins.is_empty()) {
-                    vb.cx.warn(span, "a hairpin in a dynamics line is never ended").code(W0005).help("end it in the same line with a dynamic or `-!`, as in `s2 s2-< | s1-f`");
+                if let (Lane::Dynamics { span, .. }, false) = (&lane, vb.open_hairpins.is_empty()) {
+                    vb.cx.warn(*span, "a hairpin in a dynamics line is never ended").code(W0005).help("end it in the same line with a dynamic or `-!`, as in `s2 s2-< | s1-f`");
                     vb.open_hairpins.clear();
                 }
                 for (_, start, cresc) in std::mem::take(&mut vb.open_hairpins) {

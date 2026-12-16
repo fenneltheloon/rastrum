@@ -143,6 +143,7 @@ pub fn parse_project(src: &str, loader: Loader) -> (Document, Vec<Diagnostic>, S
         scopes: vec![],
         scope: 0,
         part_scope: None,
+        look: Look::default(),
     };
     let mut doc = Document::default();
     p.top_level_in(&mut doc, End::Eof);
@@ -208,6 +209,9 @@ struct Parser<'l> {
     /// (0: none). See [`ScopeNode`].
     scopes: Vec<ScopeNode>,
     scope: u32,
+    /// How notes look in the music being read (`#set noteheads(…)` in
+    /// music), until the end of the block it was set in.
+    look: Look,
     /// While parsing a part: the scope where its music starts.
     part_scope: Option<u32>,
 }
@@ -1810,10 +1814,19 @@ impl<'l> Parser<'l> {
     /// Parse music until `#staff`/`#voice`/`#lyrics`, an `#include` or the
     /// part's or staff's closing bracket (`end`).
     fn music_seq_until_block(&mut self, end: End) -> Vec<Item> {
-        let scope = self.scope;
-        let items = self.music_seq_until_block_in(end);
+        let (scope, look) = (self.scope, self.look.clone());
+        let mut items = self.music_seq_until_block_in(end);
         self.scope = scope;
+        self.restore_look(look, &mut items);
         items
+    }
+
+    /// At the end of a block: notes look again as they did before it.
+    fn restore_look(&mut self, look: Look, items: &mut Vec<Item>) {
+        if self.look != look {
+            self.look = look.clone();
+            items.push(Item::Cmd { cmd: Command::Look(look), span: Span::default() });
+        }
     }
 
     fn music_seq_until_block_in(&mut self, end: End) -> Vec<Item> {
@@ -1846,9 +1859,10 @@ impl<'l> Parser<'l> {
 
     /// Parse music items until `end`.
     fn music_seq(&mut self, end: End) -> Vec<Item> {
-        let scope = self.scope;
-        let items = self.music_seq_in(end);
+        let (scope, look) = (self.scope, self.look.clone());
+        let mut items = self.music_seq_in(end);
         self.scope = scope;
+        self.restore_look(look, &mut items);
         items
     }
 
@@ -1948,6 +1962,24 @@ impl<'l> Parser<'l> {
                                     self.pos = fs;
                                     break;
                                 }
+                            }
+                            // `<c g' #notehead(diamond)>`: this pitch's head.
+                            self.skip_ws();
+                            while self.at_hash("notehead") || self.at_hash("head") {
+                                let hs = self.pos;
+                                self.bump();
+                                let name = self.ident();
+                                if let Some(look) = self.notehead_args(&name, hs) {
+                                    p.look = merge_head(p.look, look);
+                                }
+                                if self.peek() == Some('[') {
+                                    self.error(hs, "a notehead in a chord takes no music").code(E0008).help("write `<c g' #notehead(diamond)>`; put a passage in brackets outside the chord, `#notehead(x)[ c4 d e ]`");
+                                    let open = self.pos;
+                                    self.bump();
+                                    let _ = self.music_seq(End::Char(']'));
+                                    let _ = open;
+                                }
+                                self.skip_ws();
                             }
                             pitches.push(p)
                         }
@@ -2404,6 +2436,7 @@ impl<'l> Parser<'l> {
                     string: None,
                     tab: None,
                     fingering: vec![],
+                    look: Default::default(),
                     span: self.sp(start),
                 });
             }
@@ -2465,7 +2498,7 @@ impl<'l> Parser<'l> {
             }
         }
         let string = self.string_suffix();
-        Some(PitchSpec { step, alter, octave_marks, force_accidental: force, cautionary, drum: None, string, tab: None, fingering: vec![], span: self.sp(start) })
+        Some(PitchSpec { step, alter, octave_marks, force_accidental: force, cautionary, drum: None, string, tab: None, fingering: vec![], look: Default::default(), span: self.sp(start) })
     }
 
     /// At a tab note: digits or `x`, then `s` and the string's number (`2s4`, `xs5`).
@@ -2513,6 +2546,7 @@ impl<'l> Parser<'l> {
             string: Some(string.clamp(1, 12) as u8),
             tab: Some(fret),
             fingering: vec![],
+            look: Default::default(),
             span: self.sp(start),
         })
     }
@@ -2690,7 +2724,7 @@ impl<'l> Parser<'l> {
             return;
         }
         if matches!(name.as_str(), "set" | "show") && !top_level {
-            self.rule_in_music(&name, start);
+            self.rule_in_music(&name, start, items);
             return;
         }
         if STRUCTURE.contains(&name.as_str()) || HEADER_KEYS.contains(&name.as_str()) {
@@ -2758,6 +2792,10 @@ impl<'l> Parser<'l> {
             return;
         }
         let canonical = canonical.to_string();
+        if canonical == "notehead" {
+            self.notehead_command(&name, start, items);
+            return;
+        }
         let mut call = self.call(entry);
         if canonical == "tab" {
             if let Some(Content::Music(group)) = call.body.take() {
@@ -2778,6 +2816,79 @@ impl<'l> Parser<'l> {
         if let Some(item) = self.build_command(&canonical, &name, call, start) {
             items.push(item);
         }
+    }
+
+    /// After `#notehead` (or `#head`): its arguments, as a head's look.
+    /// `None` after an error.
+    fn notehead_args(&mut self, written: &str, start: usize) -> Option<HeadLook> {
+        let entry = commands::lookup("notehead").map(|(c, _)| c)?;
+        let mut args = vec![];
+        if self.peek() == Some('(') {
+            self.bump();
+            self.arg_list(&mut args);
+        }
+        let call = Call { args, ..Call::default() };
+        self.check_args(written, &call, entry);
+        let mut look = HeadLook::default();
+        if let Some(a) = call.get(0, "shape").cloned() {
+            look.shape = Some(self.look_value("noteheads.shape", &a)?);
+        }
+        if let Some(a) = call.named("color").cloned() {
+            look.color = Some(self.look_value("noteheads.color", &a)?);
+        }
+        if look == HeadLook::default() {
+            self.error(start, format!("`#{written}` needs a shape or a colour")).code(E0008).help("e.g. `#notehead(x)`, `#notehead(diamond, color: red)` or `#notehead(color: blue)`");
+            return None;
+        }
+        Some(look)
+    }
+
+    /// `#notehead(x)` after a note, or `#notehead(x)[ … ]` round a passage.
+    fn notehead_command(&mut self, written: &str, start: usize, items: &mut Vec<Item>) {
+        let Some(head) = self.notehead_args(written, start) else {
+            if self.peek() == Some('[') {
+                self.bump();
+                let music = self.music_seq(End::Char(']'));
+                items.extend(music);
+            }
+            return;
+        };
+        if self.peek() != Some('[') {
+            items.push(self.cmd(Command::Notehead(head), start));
+            return;
+        }
+        // A passage: its notes look so from the bracket to its end. Its colour
+        // is the notes' colour, stems and all.
+        let outer = self.look.clone();
+        let mut look = outer.clone();
+        if head.shape.is_some() {
+            look.shape = head.shape;
+        }
+        if head.color.is_some() {
+            look.color = head.color;
+        }
+        self.look = look.clone();
+        items.push(self.cmd(Command::Look(look), start));
+        self.bump();
+        let music = self.music_seq(End::Char(']'));
+        items.extend(music);
+        self.restore_look(outer, items);
+    }
+
+    /// The value of a look setting (`noteheads.shape`, a colour), checked.
+    pub(super) fn look_value(&mut self, key: &str, a: &Arg) -> Option<String> {
+        let v = a.text.trim();
+        let (ok, expected): (bool, String) = match key {
+            "noteheads.shape" => (crate::noteheads::shape_name(v).is_some(), format!("a notehead shape: {}", crate::noteheads::SHAPES.iter().map(|(n, _)| format!("`{n}`")).collect::<Vec<_>>().join(", "))),
+            "noteheads.shape-notes" => (crate::noteheads::system_name(v).is_some(), "`none`, `four`, `aikin`, `funk` or `walker`".into()),
+            "noteheads.names" => (crate::noteheads::names_name(v).is_some(), "`none`, `letters`, `german`, `solfege` or `fixed-do`".into()),
+            _ => (crate::color::is_unset(v) || crate::color::parse(v).is_some(), crate::color::EXPECTED.into()),
+        };
+        if !ok {
+            self.arg_error(a, format!("`{v}` is not a value of `{key}`")).help(format!("expected {expected}"));
+            return None;
+        }
+        Some(v.to_string())
     }
 
     /// `#sul(g)[ … ]`, `#barre(5)[ … ]`: the music between the start and the
@@ -4809,4 +4920,9 @@ mod tab_tests {
         assert_eq!(notes("#part(guitar)[ c4s3 ]"), vec![(None, Some(3), Some(3))]);
         assert_eq!(notes("#part(guitar)[ c4 s4 ]"), vec![(None, None, Some(3)), (None, None, Some(103))]);
     }
+}
+
+/// A notehead written on a pitch, over an earlier one on the same pitch.
+fn merge_head(old: HeadLook, new: HeadLook) -> HeadLook {
+    HeadLook { shape: new.shape.or(old.shape), color: new.color.or(old.color) }
 }

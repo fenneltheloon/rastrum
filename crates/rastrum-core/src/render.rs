@@ -273,6 +273,9 @@ pub enum El {
     Erase { x: f64, y: f64, w: f64, h: f64 },
     /// An outlined rectangle with rounded corners.
     RoundRect { x: f64, y: f64, w: f64, h: f64, r: f64, stroke: f64 },
+    /// What follows is drawn in this colour (`#rrggbb`), or in black again
+    /// (`None`), until the next change.
+    Color(Option<String>),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -287,6 +290,8 @@ pub struct Canvas {
     pub scope: u32,
     /// The box of everything drawn, (x0, y0, x1, y1), for skylines.
     pub boxes: Vec<[f64; 4]>,
+    /// The colour drawn in now (`None`: black).
+    pub color: Option<String>,
 }
 
 /// The visible characters of Typst markup, roughly: what `*strong*`,
@@ -404,6 +409,24 @@ impl Canvas {
     /// The bottom of what is drawn between `x0` and `x1` (`-inf` if nothing).
     pub fn bottom_over(&self, x0: f64, x1: f64) -> f64 {
         self.boxes.iter().filter(|b| b[2] >= x0 && b[0] <= x1).map(|b| b[3]).fold(f64::NEG_INFINITY, f64::max)
+    }
+
+    /// Draw in `color` (`#rrggbb`, `None` for black) from here on. Returns
+    /// the colour drawn in before, to set again afterwards.
+    pub fn set_color(&mut self, color: Option<String>) -> Option<String> {
+        if color == self.color {
+            return color;
+        }
+        self.els.push(El::Color(color.clone()));
+        std::mem::replace(&mut self.color, color)
+    }
+
+    /// Draw with `f` in `color`; `None` keeps the colour drawn in now.
+    pub fn in_color(&mut self, color: Option<String>, f: impl FnOnce(&mut Canvas)) {
+        let Some(color) = color else { return f(self) };
+        let before = self.set_color(Some(color));
+        f(self);
+        self.set_color(before);
     }
 
     pub fn glyph(&mut self, name: &str, x: f64, y: f64) {
@@ -582,7 +605,12 @@ impl Canvas {
                 El::Ellipse { cx, cy, rx, ry, stroke } => El::Ellipse { cx: cx + dx, cy: cy + dy, rx, ry, stroke },
                 El::Erase { x, y, w, h } => El::Erase { x: x + dx, y: y + dy, w, h },
                 El::RoundRect { x, y, w, h, r, stroke } => El::RoundRect { x: x + dx, y: y + dy, w, h, r, stroke },
+                El::Color(c) => El::Color(c),
             });
+        }
+        // The other canvas ends in its own colour: go back to this one's.
+        if other.color != self.color {
+            self.els.push(El::Color(self.color.clone()));
         }
         for mut t in other.texts {
             t.x += dx;
@@ -611,9 +639,20 @@ impl Canvas {
             let g = glyph(name);
             write!(s, r#"<path id="{}" d="{}"/>"#, glyph_id(name), g.path).unwrap();
         }
-        s.push_str("</defs><g fill=\"#000\" stroke=\"none\">");
+        s.push_str("</defs><g fill=\"#000\" stroke=\"none\" color=\"#000\">");
+        // A colour is a group round what is drawn in it.
+        let mut colored = false;
         for el in &self.els {
             match el {
+                El::Color(c) => {
+                    if colored {
+                        s.push_str("</g>");
+                    }
+                    colored = c.is_some();
+                    if let Some(c) = c {
+                        write!(s, r#"<g fill="{c}" color="{c}">"#).unwrap();
+                    }
+                }
                 El::Glyph { g, x, y, sx, sy } => {
                     if *sx == 1.0 && *sy == 1.0 {
                         write!(s, r##"<use xlink:href="#{}" x="{}" y="{}"/>"##, glyph_id(g.name), f(*x), f(*y)).unwrap();
@@ -627,7 +666,7 @@ impl Canvas {
                     }
                 }
                 El::Line { x1, y1, x2, y2, w, dash } => {
-                    write!(s, r##"<line x1="{}" y1="{}" x2="{}" y2="{}" stroke="#000" stroke-width="{}""##, f(*x1), f(*y1), f(*x2), f(*y2), f(*w)).unwrap();
+                    write!(s, r##"<line x1="{}" y1="{}" x2="{}" y2="{}" stroke="currentColor" stroke-width="{}""##, f(*x1), f(*y1), f(*x2), f(*y2), f(*w)).unwrap();
                     if let Some((on, off)) = dash {
                         write!(s, r#" stroke-dasharray="{} {}""#, f(*on), f(*off)).unwrap();
                     }
@@ -637,7 +676,7 @@ impl Canvas {
                     None => write!(s, r##"<rect x="{}" y="{}" width="{}" height="{}"/>"##, f(*x), f(*y), f(*w), f(*h)).unwrap(),
                     Some(t) => write!(
                         s,
-                        r##"<rect x="{}" y="{}" width="{}" height="{}" fill="none" stroke="#000" stroke-width="{}"/>"##,
+                        r##"<rect x="{}" y="{}" width="{}" height="{}" fill="none" stroke="currentColor" stroke-width="{}"/>"##,
                         f(*x), f(*y), f(*w), f(*h), f(*t)
                     )
                     .unwrap(),
@@ -645,14 +684,14 @@ impl Canvas {
                 El::Path { d } => write!(s, r#"<path d="{d}"/>"#).unwrap(),
                 El::Ellipse { cx, cy, rx, ry, stroke } => write!(
                     s,
-                    r##"<ellipse cx="{}" cy="{}" rx="{}" ry="{}" fill="none" stroke="#000" stroke-width="{}"/>"##,
+                    r##"<ellipse cx="{}" cy="{}" rx="{}" ry="{}" fill="none" stroke="currentColor" stroke-width="{}"/>"##,
                     f(*cx), f(*cy), f(*rx), f(*ry), f(*stroke)
                 )
                 .unwrap(),
                 El::Erase { x, y, w, h } => write!(s, r##"<rect x="{}" y="{}" width="{}" height="{}" fill="#fff"/>"##, f(*x), f(*y), f(*w), f(*h)).unwrap(),
                 El::RoundRect { x, y, w, h, r, stroke } => write!(
                     s,
-                    r##"<rect x="{}" y="{}" width="{}" height="{}" rx="{}" fill="none" stroke="#000" stroke-width="{}"/>"##,
+                    r##"<rect x="{}" y="{}" width="{}" height="{}" rx="{}" fill="none" stroke="currentColor" stroke-width="{}"/>"##,
                     f(*x), f(*y), f(*w), f(*h), f(*r), f(*stroke)
                 )
                 .unwrap(),
@@ -667,6 +706,9 @@ impl Canvas {
                     s.push_str("\"/>");
                 }
             }
+        }
+        if colored {
+            s.push_str("</g>");
         }
         s.push_str("</g>");
         if embed_text {

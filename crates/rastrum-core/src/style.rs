@@ -128,6 +128,7 @@ style_group!(StaffStyle, "staves", "Staves", "Staff lines, vertical spacing and 
     ledger_line_extension: f64 = 0.4; "How far ledger lines extend beyond the notehead on each side."
     hide_empty: bool = false; "Hide staves that only contain rests in a system (also turned on by `condense.enabled`)."
     hide_empty_first_system: bool = false; "Also hide empty staves on the first system (normally all instruments are shown there)."
+    color: String = s("auto"); "Colour of staff lines and ledger lines; `auto` is black."
 });
 
 style_group!(NoteStyle, "notes", "Notes", "Noteheads, stems, dots, accidentals and voices." {
@@ -141,7 +142,15 @@ style_group!(NoteStyle, "notes", "Notes", "Noteheads, stems, dots, accidentals a
     grace_scale: f64 = 0.62; "Size of grace notes relative to normal notes."
     voice_offset: bool = true; "Offset noteheads of different voices horizontally when they would collide (seconds, crossing voices, unisons of different note values)."
     rest_avoidance: bool = true; "Move rests of one voice vertically out of the way of another voice's notes."
+    color: String = s("auto"); "Colour of notes and rests: noteheads, stems, flags, dots and accidentals, unless `noteheads.color` or `accidentals.color` says otherwise. A Typst colour: `red`, `rgb(\"#c00\")`, `luma(40%)`; `auto` is black. Also set in music, from there on: `#set notes(color: blue)`."
 });
+style_group!(NoteheadStyle, "noteheads", "Noteheads", "The shape and colour of noteheads, shape notes and note names in noteheads. Each setting can also be set in music, from there on to the end of the block it is in (`#set noteheads(shape: diamond)`), and `#notehead(…)` changes one note or a passage. Percussion staves keep their instruments' noteheads." {
+    shape: String = s("normal"); "The shape of every notehead: `normal`, `x` (also `cross`), `circle-x`, `diamond` (also `harmonic`), `triangle`, `triangle-down`, `slash`, `square`, `plus` or `circled`. Wins over `shape-notes` and `names`."
+    shape_notes: String = s("none"); "Shape notes, chosen by the note's degree in the key, with do the tonic of the key signature's major key (so a minor key's tonic is la): `none`, `four` (four shapes: fa sol la fa sol la mi, as in the Sacred Harp; also `4`), `aikin` (seven shapes, as in the Christian Harmony; also `7`), `funk` or `walker` (other seven-shape systems)."
+    names: String = s("none"); "The note's name inside its notehead: `none`, `letters` (C, D, E, with ♯ and ♭), `german` (H for B, B for B♭), `solfege` (movable do: do is the tonic of the key signature's major key) or `fixed-do` (do is C, with si). Wins over `shape-notes`."
+    color: String = s("auto"); "Colour of noteheads; `auto` follows the note (`notes.color`)."
+});
+
 
 style_group!(AccidentalStyle, "accidentals", "Accidentals", "Which accidentals are printed: how long an accidental lasts, how double accidentals are cancelled, trill intervals and altered unisons. Cautionary accidentals have their own groups: `cautionary` (common practice), `modernist` and `second-viennese`." {
     duration: String = s("common-practice"); "How long an accidental lasts. `common-practice`: until the end of the bar, at that staff position only (one octave), for every voice on the staff; key-signature notes need no accidental. `second-viennese`: one note only, and every note shows an accidental, naturals and key-signature notes included (see `second-viennese`). `modernist`: one note only; every note that differs from the key signature shows an accidental, and naturals that only cancel an earlier accidental are left out (see `modernist`)."
@@ -149,6 +158,7 @@ style_group!(AccidentalStyle, "accidentals", "Accidentals", "Which accidentals a
     trill_key_interval: bool = false; "Print the accidental of a trill's upper note above the trill sign even when the key signature already alters that note (the upper note of a trill on F♯ in E major is G♯)."
     altered_unisons: String = s("split-stem"); "A chord with the same note at two alterations (A♮ and A♯): `split-stem` puts the second note beside the first, with its accidental between them, on a short branch of the stem; `single-stem` puts both noteheads on one stem, side by side, with both accidentals in front."
     altered_unison_chords: String = s("one-side"); "A chord with more than one altered unison: `one-side` puts every second note on the same side of the stem; `alternate` places them on alternate sides."
+    color: String = s("auto"); "Colour of accidentals; `auto` follows the note (`notes.color`)."
 });
 
 style_group!(CautionaryStyle, "cautionary", "Cautionary accidentals", "Cautionary (courtesy) accidentals under the `common-practice` duration rule. Each `none | show | parentheses` setting decides whether the reminder is left out, printed like any accidental, or printed in parentheses. A note that needs a real accidental always gets it; these settings only add reminders on notes that need none. `?` after a note always asks for a cautionary in parentheses, and `!` for a plain accidental." {
@@ -201,6 +211,7 @@ style_group!(BeamStyle, "beams", "Beams", "Automatic and manual beaming, and bea
     sixteenths_by_beat: bool = true; "In 4/4 and 2/2, split beams of 16ths and shorter at each quarter-note beat."
     grace_beams: bool = true; "Beam consecutive grace notes (eighths and shorter) together."
     beam_over_rests: bool = false; "Continue automatic beams across rests inside a beat."
+    color: String = s("auto"); "Colour of beams; `auto` follows the notes when they share one colour, else black."
 });
 
 style_group!(SlurStyle, "slurs", "Slurs and ties", "Shape and thickness of slurs and ties." {
@@ -214,6 +225,7 @@ style_group!(SlurStyle, "slurs", "Slurs and ties", "Shape and thickness of slurs
     tie_midpoint_thickness: f64 = 0.22; "Tie thickness in the middle."
     tie_endpoint_thickness: f64 = 0.07; "Tie thickness at the ends."
     tie_gap: f64 = 0.15; "Gap between a tie's end and the notehead."
+    color: String = s("auto"); "Colour of slurs and ties; `auto` is black."
 });
 
 style_group!(ArticulationStyle, "articulations", "Articulations", "Articulations, ornaments and fermatas." {
@@ -221,6 +233,7 @@ style_group!(ArticulationStyle, "articulations", "Articulations", "Articulations
     gap: f64 = 0.55; "Distance from the notehead (or stem end) to the nearest articulation."
     stack_gap: f64 = 0.35; "Gap between stacked articulations."
     staff_padding: f64 = 1.0; "Minimum distance of ornaments and fermatas from the staff."
+    color: String = s("auto"); "Colour of articulations, ornaments and fermatas; `auto` follows the note."
 });
 
 style_group!(ChordStyle, "chords", "Chord symbols", "Chord symbols from `#chords[ … ]` lines: where a staff's line puts them, and which staves show the system-wide line. Their font and size are `text.chord-font` and `text.chord-size`." {
@@ -238,6 +251,7 @@ style_group!(DynamicStyle, "dynamics", "Dynamics and hairpins", "Dynamics, hairp
     hairpin_opening: f64 = 1.1; "Height of a hairpin's open end."
     hairpin_gap: f64 = 0.9; "Gap between two hairpins that meet on the same note, and between a hairpin and a dynamic."
     hairpin_lane_gap: f64 = 1.6; "Vertical distance between overlapping (named) hairpins."
+    color: String = s("auto"); "Colour of dynamics and hairpins; `auto` is black."
 });
 
 style_group!(BarlineStyle, "barlines", "Barlines", "Barline thickness and how barlines connect staves." {
@@ -248,6 +262,7 @@ style_group!(BarlineStyle, "barlines", "Barlines", "Barline thickness and how ba
     connect: String = s("groups"); "Barlines through staves: `groups` (through bracketed families and multi-staff instruments), `all` (through the whole system), `parts` (through each instrument's staves only) or `none`."
     double_before_key_change: bool = true; "Draw a double barline before a key change."
     padding: f64 = 1.1; "Space between a barline and the first note after it."
+    color: String = s("auto"); "Colour of barlines and repeat dots; `auto` is black."
 });
 
 style_group!(BracketStyle, "brackets", "Brackets and braces", "Brackets for instrument families and braces for multi-staff instruments." {
@@ -485,6 +500,7 @@ pub struct Style {
     pub music: MusicStyle,
     pub staves: StaffStyle,
     pub notes: NoteStyle,
+    pub noteheads: NoteheadStyle,
     pub accidentals: AccidentalStyle,
     pub cautionary: CautionaryStyle,
     pub modernist: ModernistStyle,
@@ -532,6 +548,7 @@ impl Style {
             MusicStyle::group_doc(),
             StaffStyle::group_doc(),
             NoteStyle::group_doc(),
+            NoteheadStyle::group_doc(),
             AccidentalStyle::group_doc(),
             CautionaryStyle::group_doc(),
             ModernistStyle::group_doc(),
@@ -602,6 +619,7 @@ impl Style {
             }
         }
         check_choices(&mut merged, &mut problems);
+        check_colors(&mut merged, &mut problems);
         let bars = &mut merged["layout"]["bars-per-system"];
         let shown = bars.as_str().map(str::to_string).unwrap_or_else(|| bars.to_string());
         let n = shown.trim().parse::<f64>().ok().filter(|n| *n >= 1.0 && n.fract() == 0.0);
@@ -690,6 +708,7 @@ const CATEGORY_OF_GROUP: &[(&str, Category)] = {
         ("music", Engraving),
         ("staves", Engraving),
         ("notes", Engraving),
+        ("noteheads", Notation),
         ("accidentals", Notation),
         ("cautionary", Notation),
         ("modernist", Notation),
@@ -785,6 +804,10 @@ const CATEGORY_OF_KEY: &[(&str, Category)] = {
         ("pluck.placement", Engraving),
         ("string-number.placement", Engraving),
         ("barre.line", Engraving),
+        // Colours are engraving, whatever their group.
+        ("noteheads.color", Engraving),
+        ("accidentals.color", Engraving),
+        ("beams.color", Engraving),
     ]
 };
 
@@ -864,6 +887,9 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("modernist.other-octave", CAUTION),
     ("modernist.next-bar", CAUTION),
     ("modernist.next-bar-other-octave", CAUTION),
+    ("noteheads.shape", &["normal", "x", "cross", "circle-x", "diamond", "harmonic", "triangle", "triangle-down", "slash", "square", "plus", "circled"]),
+    ("noteheads.shape-notes", &["none", "four", "4", "aikin", "7", "funk", "walker"]),
+    ("noteheads.names", &["none", "letters", "german", "solfege", "fixed-do"]),
     ("second-viennese.bar-repeats", &["always", "once"]),
     ("second-viennese.immediate-repeats", &["always", "after-change"]),
     ("second-viennese.beamed-repeats", &["always", "once"]),
@@ -893,6 +919,26 @@ fn check_choices(merged: &mut Value, problems: &mut Vec<String>) {
             problems.push(format!("unknown value `{shown}` for `{key}` (expected {})", allowed.iter().map(|a| format!("`{a}`")).collect::<Vec<_>>().join(", ")));
             *v = defaults[group][field].clone();
         }
+    }
+}
+
+/// Reset colour settings that are not colours to `auto`, with a warning.
+fn check_colors(merged: &mut Value, problems: &mut Vec<String>) {
+    let Some(groups) = merged.as_object_mut() else { return };
+    for (g, settings) in groups.iter_mut() {
+        let Some(v) = settings.get_mut("color") else { continue };
+        let shown = v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string());
+        if !crate::color::is_unset(&shown) && crate::color::parse(&shown).is_none() {
+            problems.push(format!("unknown colour `{shown}` for `{g}.color` (expected {})", crate::color::EXPECTED));
+            *v = Value::String("auto".into());
+        }
+    }
+}
+
+impl Style {
+    /// The SVG colour of a colour setting's value, `None` for `auto`.
+    pub fn color(value: &str) -> Option<String> {
+        if crate::color::is_unset(value) { None } else { crate::color::parse(value) }
     }
 }
 
