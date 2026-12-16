@@ -42,6 +42,10 @@ pub struct TextItem {
     /// host as part of the text, so that show rules reach it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub enclosure: Option<Enclosure>,
+    /// The text as plain characters, for hosts that cannot evaluate the
+    /// markup (standalone SVG): chord symbols, whose markup draws them.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub plain: String,
 }
 
 /// The frame of an enclosed text, in staff spaces. The host draws it round
@@ -93,6 +97,10 @@ pub struct SystemOut {
     /// Dynamics that this system's markup texts name (`#p`), by name.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub dynamics: std::collections::BTreeMap<String, InlineGlyphs>,
+    /// Music font glyphs that chord symbols draw (`#cs-glyph("…")` in their
+    /// markup), by SMuFL name, in staff spaces of the music font.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub glyphs: std::collections::BTreeMap<String, InlineGlyphs>,
     /// Where each note, rest and other event is drawn, and where it is written
     /// in the source: the preview's map from the page to the source and back.
     /// Hosts that need it (the CLI's preview, the language server) read it
@@ -291,7 +299,7 @@ pub fn text_elements(texts: &[TextItem], font: &str) -> String {
             "bold-italic" => r#" font-weight="bold" font-style="italic""#,
             _ => "",
         };
-        let plain = if t.markup { markup_plain(&t.text) } else { t.text.clone() };
+        let plain = if !t.plain.is_empty() { t.plain.clone() } else if t.markup { markup_plain(&t.text) } else { t.text.clone() };
         write!(s, r#"<text x="{}" y="{}" font-size="{}" text-anchor="{}"{style}>{}</text>"#, f(t.x), f(t.y), f(t.size), t.anchor, escape(&plain)).unwrap();
         if let Some(e) = &t.enclosure {
             let [x0, y0, x1, y1] = e.rect;
@@ -570,7 +578,7 @@ impl Canvas {
         let text = text.into();
         let w = text_width(&text, size, style.starts_with("bold"));
         self.grow_text(x, y, w, size, anchor);
-        self.texts.push(TextItem { x, y, text, size, anchor, style, role, markup: false, args: String::new(), scope: self.scope, enclosure: None });
+        self.texts.push(TextItem { x, y, text, size, anchor, style, role, markup: false, args: String::new(), scope: self.scope, enclosure: None, plain: String::new() });
     }
 
     /// Staff or system text: plain or Typst markup, with extra `text()`
@@ -583,7 +591,7 @@ impl Canvas {
             // Dynamic glyphs (`#p`) hang further below the baseline than letters.
             self.grow(x, y, x, y + 0.9);
         }
-        self.texts.push(TextItem { x, y, text: text.to_string(), size, anchor, style, role, markup, args: args.to_string(), scope: self.scope, enclosure: None });
+        self.texts.push(TextItem { x, y, text: text.to_string(), size, anchor, style, role, markup, args: args.to_string(), scope: self.scope, enclosure: None, plain: String::new() });
     }
 
     /// [`Canvas::text`] under the rules of `scope`.
@@ -636,6 +644,19 @@ impl Canvas {
         let outer = std::mem::replace(&mut self.scope, scope);
         self.markup(x, y, text, markup, size, anchor, style, role, args);
         self.scope = outer;
+    }
+
+    /// A chord symbol drawn by [`crate::chord_symbols::render`], its
+    /// baseline at `y`.
+    pub fn chord_symbol(&mut self, x: f64, y: f64, anchor: &'static str, d: &crate::chord_symbols::Drawn, size: f64) {
+        let w = d.width * size;
+        let x0 = match anchor {
+            "middle" => x - w / 2.0,
+            "end" => x - w,
+            _ => x,
+        };
+        self.grow(x0, y - d.top.max(0.6) * size, x0 + w, y - d.bottom.min(0.0) * size);
+        self.texts.push(TextItem { x, y, text: d.markup.clone(), size, anchor, style: "normal", role: "chord", markup: true, args: String::new(), scope: self.scope, enclosure: None, plain: d.plain.clone() });
     }
 
     fn grow_text(&mut self, x: f64, y: f64, w: f64, size: f64, anchor: &str) {

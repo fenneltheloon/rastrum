@@ -635,7 +635,7 @@ fn markup_diagnostics(engraved: &rastrum_core::Output, files: &dyn rastrum_core:
     let mut seen = std::collections::HashSet::new();
     let mut out = vec![];
     let file_names: Vec<String> = std::iter::once(String::new()).chain(files_of(files)).collect();
-    for t in engraved.systems.iter().flat_map(|s| &s.texts).filter(|t| t.markup) {
+    for t in engraved.systems.iter().flat_map(|s| &s.texts).filter(|t| t.markup && t.role != "chord") {
         if !seen.insert(t.text.clone()) {
             continue;
         }

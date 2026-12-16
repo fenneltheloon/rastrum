@@ -80,7 +80,7 @@
 }
 
 /// Run the engraver and return its raw output as a dictionary:
-/// `(width, systems: ((width, height, svg, texts, staves, measures, dynamics), ..),
+/// `(width, systems: ((width, height, svg, texts, staves, measures, dynamics, glyphs), ..),
 ///   header, parts, page, style, diagnostics)`.
 ///
 /// - width: system width in staff spaces (overrides everything else).
@@ -218,6 +218,65 @@
   h((g.width - g.left - g.ink) * sp)
 }
 
+// ── chord symbols ──
+// A chord symbol's text is markup that calls these helpers (the engraver
+// writes it). Lengths are in em of the chord symbol's size.
+
+/// A music font glyph from the system's `glyphs`, at the size of the text
+/// around it: a SMuFL font's em is four staff spaces.
+#let _cs-glyph(g) = context {
+  let u = text.size / 4
+  h(g.left * u)
+  box(width: g.ink * u, height: 0pt, place(top + left, dy: -g.ascent * u,
+    image(bytes(g.svg), format: "svg", width: g.ink * u, height: (g.ascent + g.descent) * u)))
+  h((g.width - g.left - g.ink) * u)
+}
+
+/// `body` at `scale`, its baseline raised by `dy` (negative: lowered).
+#let _cs-raise(dy, scale, body) = context {
+  let size = text.size
+  box(baseline: -dy * size, text(size: scale * size, body))
+}
+
+/// Lines stacked from the top down at `scale`, `gap` apart, the lowest
+/// baseline at `bottom`; aligned `left` or `center`.
+#let _cs-stack(bottom, gap, scale, x-align, ..lines) = context {
+  let size = text.size
+  let ls = lines.pos().map(l => text(size: scale * size, l))
+  let w = calc.max(..ls.map(l => measure(l).width))
+  box(baseline: -bottom * size, stack(dir: ttb, spacing: gap * size, ..ls.map(l => box(width: w, align(x-align, l)))))
+}
+
+/// A parenthesis or slash stretched from `bottom` to `top`.
+#let _cs-tall(c, bottom, top) = context {
+  let size = text.size
+  let g = text(top-edge: "bounds", bottom-edge: "bounds", c)
+  let h0 = measure(g).height
+  let target = (top - bottom) * size
+  let f = if h0 > 0pt { target / h0 } else { 1 }
+  box(baseline: -bottom * size, scale(y: f * 100%, reflow: true, g))
+}
+
+/// One part over the other, centred, with a rule of thickness `rule`
+/// (none for 0), the lower part's baseline at `base`.
+#let _cs-frac(rule, gap, base, upper, lower) = context {
+  let size = text.size
+  let w = calc.max(measure(upper).width, measure(lower).width)
+  let parts = (box(width: w, align(center, upper)),)
+  if rule > 0 { parts.push(line(length: w + 0.1 * size, stroke: rule * size + text.fill)) }
+  parts.push(box(width: w, align(center, lower)))
+  box(baseline: -base * size, stack(dir: ttb, spacing: gap * size, ..parts))
+}
+
+/// The names chord symbol markup uses, with the system's `glyphs`.
+#let _chord-scope(glyphs) = (
+  "cs-glyph": name => _cs-glyph(glyphs.at(name)),
+  "cs-raise": _cs-raise,
+  "cs-stack": _cs-stack,
+  "cs-tall": _cs-tall,
+  "cs-frac": _cs-frac,
+)
+
 /// Typst code for the rules a text of `role` is under: `set text(…)` for
 /// each set rule on it, and each show rule on it or on text in general.
 #let _rule-lines(rules, role) = {
@@ -283,7 +342,7 @@
   }
 }
 
-#let _text-item(t, sp, styles, font, st, rule-fn, dynamics: (:)) = {
+#let _text-item(t, sp, styles, font, st, rule-fn, dynamics: (:), glyphs: (:)) = {
   let style = if t.style == "italic" or t.style == "bold-italic" { "italic" } else { "normal" }
   let weight = if t.style == "bold" or t.style == "bold-italic" { "bold" } else { "regular" }
   let extra = styles.at(t.role, default: (:))
@@ -297,6 +356,7 @@
   let own-args = if own != "" { eval("(" + own + ",)") } else { (:) }
   let scope = (:)
   for (name, g) in dynamics { scope.insert(name, _inline-dynamic(g, sp)) }
+  if t.role == "chord" { scope += _chord-scope(glyphs) }
   let inner = text(..own-args, if markup { eval(t.text, mode: "markup", scope: scope) } else { t.text })
   // A frame round the text (rehearsal marks, bar numbers) is part of it, so
   // that the element's show rules reach it.
@@ -321,7 +381,7 @@
     for t in sys.texts {
       let i = t.at("scope", default: 0)
       let rules = if i < scopes.len() { scopes.at(i) } else { () }
-      _text-item(t, sp, styles, font, style, role => _rule-fn(rules, role, scope: scope), dynamics: sys.at("dynamics", default: (:)))
+      _text-item(t, sp, styles, font, style, role => _rule-fn(rules, role, scope: scope), dynamics: sys.at("dynamics", default: (:)), glyphs: sys.at("glyphs", default: (:)))
     }
   })
 }
