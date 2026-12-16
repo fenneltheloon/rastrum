@@ -148,3 +148,31 @@ Bowings attach to notes
         (bowing))
       (attachment
         (dynamic)))))
+
+========================================
+Keys
+========================================
+
+#key(D) #key(f#) #key(F#, minor) #key(d lydian)
+
+----------------------------------------
+
+(source_file
+  (command
+    name: (command_name)
+    arguments: (arguments
+      (word)))
+  (command
+    name: (command_name)
+    arguments: (arguments
+      (pitch)))
+  (command
+    name: (command_name)
+    arguments: (arguments
+      (pitch)
+      (word)))
+  (command
+    name: (command_name)
+    arguments: (arguments
+      (word)
+      (word))))

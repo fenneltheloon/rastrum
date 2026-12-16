@@ -3168,6 +3168,25 @@ mod tests {
     }
 
     #[test]
+    fn key_shorthand_takes_the_mode_from_the_letter_case() {
+        // Uppercase is major, lowercase minor.
+        assert_eq!(sounding("#key(D) #part(violin)[ f4 g c ]"), ["f#4", "g4", "c#5"]);
+        assert_eq!(sounding("#key(d) #part(violin)[ f4 g b ]"), ["f4", "g4", "bb4"]);
+        assert_eq!(sounding("#key(Bb) #part(violin)[ b4 e a ]"), ["bb4", "eb5", "a5"]);
+        assert_eq!(sounding("#key(bb) #part(violin)[ b4 e g ]"), ["bb4", "eb5", "gb5"]);
+        assert_eq!(sounding("#key(F#) #part(violin)[ f4 e ]"), ["f#4", "e#4"]);
+        assert_eq!(sounding("#key(f#) #part(violin)[ f4 e g ]"), ["f#4", "e4", "g#4"]);
+        assert_eq!(sounding("#key(tonic: A) #part(violin)[ g4 ]"), ["g#4"]);
+        // A written mode wins over the case.
+        assert_eq!(sounding("#key(d lydian) #part(violin)[ g4 ]"), ["g#4"]);
+        assert_eq!(sounding("#key(D, minor) #part(violin)[ b4 ]"), ["bb4"]);
+        assert_eq!(sounding("#key(d, major) #part(violin)[ f4 ]"), ["f#4"]);
+        // Only A to G: `#key(H)` is an error.
+        let (_, d) = build_src("#key(H) #part(violin)[ c4 ]");
+        assert!(d.iter().any(|d| d.is_error()));
+    }
+
+    #[test]
     fn key_changes_apply_where_written() {
         // In a part, at the top level and from `#global`.
         assert_eq!(sounding("#part(violin)[ f4 g a b | #key(f, major) b a g f ]"), ["f4", "g4", "a4", "b4", "bb4", "a4", "g4", "f4"]);

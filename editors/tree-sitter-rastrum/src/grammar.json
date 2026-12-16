@@ -329,6 +329,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "pitch"
+        },
+        {
+          "type": "SYMBOL",
           "name": "word"
         },
         {
@@ -340,6 +344,17 @@
           "name": "command"
         }
       ]
+    },
+    "pitch": {
+      "type": "TOKEN",
+      "content": {
+        "type": "PREC",
+        "value": 1,
+        "content": {
+          "type": "PATTERN",
+          "value": "[a-gA-G][xbn]*#[#xbn]*"
+        }
+      }
     },
     "call": {
       "type": "SEQ",

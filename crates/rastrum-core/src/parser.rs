@@ -3750,30 +3750,40 @@ impl<'l> Parser<'l> {
             }
             "key" => {
                 let Some(a) = call.get(0, "tonic").cloned() else {
-                    self.error(start, "expected a key").code(E0008).help("e.g. `#key(d, major)`, `#key(f#, minor)` or `#key(none)`");
+                    self.error(start, "expected a key").code(E0008).help("e.g. `#key(D)` (D major), `#key(f#)` (F♯ minor), `#key(d lydian)` or `#key(none)`");
                     return None;
                 };
                 if matches!(a.text.as_str(), "none" | "open" | "atonal") {
                     Command::KeyNone
                 } else {
-                    // `#key(d, major)`; `#key(d major)` is accepted too.
+                    // `#key(d, major)`; `#key(d major)` is accepted too. Without a mode the
+                    // letter's case gives it: `#key(D)` is D major, `#key(d)` D minor.
                     let parsed = self.sub(&a, |p| {
+                        let upper = p.peek().filter(|c| matches!(c, 'A'..='G'));
+                        if let Some(c) = upper {
+                            // Read the tonic as the lowercase note name (the source is a
+                            // copy here, which `sub` puts back).
+                            let mut s = p.src.to_string();
+                            s.replace_range(p.pos..p.pos + 1, &c.to_ascii_lowercase().to_string());
+                            p.src = Rc::from(s);
+                        }
                         let saved = p.drum_lines.take();
                         let t = p.pitch();
                         p.drum_lines = saved;
                         p.skip_inline_ws();
                         let ms = p.pos;
                         let w = p.ident();
-                        Some((t?, if w.is_empty() { None } else { Some((w, ms)) }))
+                        Some((t?, upper.is_some(), if w.is_empty() { None } else { Some((w, ms)) }))
                     });
-                    let Some((tonic, inline_mode)) = parsed else {
-                        self.arg_error(&a, format!("`{}` is not a key: write the tonic like a note, e.g. `d`, `f#`, `bb`", a.text));
+                    let Some((tonic, upper, inline_mode)) = parsed else {
+                        self.arg_error(&a, format!("`{}` is not a key: write the tonic like a note, e.g. `D` (major), `d` (minor), `F#`, `bb`", a.text));
                         return None;
                     };
                     let mode_arg = call.get(1, "mode").cloned();
                     let word = inline_mode.map(|(w, _)| w).or(mode_arg.as_ref().map(|m| m.text.clone()));
                     let mode = match word {
-                        None => Mode::Major,
+                        None if upper => Mode::Major,
+                        None => Mode::Minor,
                         Some(w) => match Mode::parse(&w) {
                             Some(m) => m,
                             None => {
