@@ -132,7 +132,7 @@ style_group!(StaffStyle, "staves", "Staves", "Staff lines, vertical spacing and 
 });
 
 style_group!(NoteStyle, "notes", "Notes", "Noteheads, stems, dots, accidentals and voices." {
-    notehead_scale: f64 = 1.08; "Size of noteheads relative to the font's design size (1.0 = exactly one staff space tall)."
+    notehead_scale: f64 = 1.08; "Size of noteheads relative to the font's design size (1.0 = exactly one staff space tall). Slash noteheads keep the font's size, so their ends sit on the staff lines."
     stem_thickness: f64 = 0.12; "Stem thickness."
     stem_length: f64 = 3.5; "Normal stem length, measured from the notehead centre."
     dot_scale: f64 = 1.2; "Size of augmentation dots."
