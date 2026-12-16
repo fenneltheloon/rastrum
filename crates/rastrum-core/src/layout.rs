@@ -2254,27 +2254,26 @@ impl<'a> Engraver<'a> {
         let mid = if bars > 1 && bars % 2 == 0 { start } else { (start + end) / 2.0 };
         let gx = mid - (g.bbox[0] + g.bbox[2]) / 2.0;
         c.glyph(g.name, gx, 0.0);
-        let top = -staff_half_height(st) - br.number_gap;
-        let mut y = top;
-        let digits = |c: &mut Canvas, n: u32, y: f64| {
+        // Numbers in the time signature's digits, which are two spaces
+        // tall and centred on their origin: the first sits `number-gap`
+        // above the staff, any count above it.
+        let scale = br.number_size;
+        let mut y = -staff_half_height(st) - br.number_gap - scale;
+        let mut digits = |c: &mut Canvas, n: u32| {
             let label = n.to_string();
-            let scale = br.number_size;
-            let w = digits_width_family(&label, "tuplet") * scale;
-            let mut x = mid - w / 2.0;
+            let mut x = mid - digits_width_family(&label, "timeSig") * scale / 2.0;
             for ch in label.chars() {
-                let gn = format!("tuplet{ch}");
-                let dg = glyph(&gn);
+                let dg = glyph(&format!("timeSig{ch}"));
                 c.glyph_scaled(dg.name, x, y, scale, scale);
                 x += dg.width() * scale;
             }
+            y -= 2.0 * scale + 0.4;
         };
         if bars > 1 && br.number {
-            digits(c, bars, y);
-            y -= 1.6 * br.number_size + 0.3;
+            digits(c, bars);
         }
-        if br.count > 0 && run > 1 && run % br.count == 0 && index == bars / 2 {
-            let _ = y;
-            digits(c, run, if bars > 1 && br.number { y } else { top });
+        if br.count > 0 && run > 1 && run % br.count == 0 {
+            digits(c, run);
         }
     }
 
