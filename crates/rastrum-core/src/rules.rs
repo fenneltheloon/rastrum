@@ -74,7 +74,7 @@ pub const ELEMENTS: &[Element] = &[
     text("tempo", &["tempo"], "Tempo marks, `#tempo(4=72)[Andante]`.").settings(&[("metronome-scale", "marks.metronome-scale")]).defaults("weight: \"bold\""),
     text("metronome", &["metronome"], "The metronome mark of a tempo mark (`= 72`), beside its note."),
     text("mark", &["rehearsal"], "Rehearsal marks, `#mark` (or `#rehearsal`), with their enclosure.")
-        .settings(&[("enclosure", "marks.rehearsal-enclosure"), ("sequence", "marks.rehearsal-sequence"), ("skip-i", "marks.rehearsal-skip-i"), ("restart", "marks.rehearsal-restart")])
+        .settings(&[("enclosure", "marks.rehearsal-enclosure"), ("sequence", "marks.rehearsal-sequence"), ("skip-i", "marks.rehearsal-skip-i"), ("restart", "marks.rehearsal-restart"), ("align", "marks.rehearsal-align")])
         .defaults("weight: \"bold\""),
     text("lyrics", &["lyric"], "Lyrics. Its style settings are the `lyrics` group.").group("lyrics"),
     text("chords", &["chord"], "Chord symbols, written in `#chords[ … ]` lines. Its style settings are the `chords` group.").group("chords"),

@@ -39,6 +39,38 @@ turns it off, and `#show metronome: set text(…)` styles the metronome mark. Th
 | `marks.rehearsal-skip-i` | leave out the letter I (traditional) |
 | `marks.rehearsal-enclosure` | `box`, `circle`, `none` |
 | `marks.rehearsal-restart` | in a work with [movements](movements.md): `movement` (start again from A) or `never` |
+| `marks.rehearsal-align` | `barline` (default) or `note`: see below |
+| `text.rehearsal-size` | the size of the label, in staff spaces (default `2.8`, about 14pt) |
+
+A rehearsal mark at the start of a bar is centred on the barline before it,
+as in Dorico and MuseScore; at the start of a system it lines up with the
+start of the staff. `#set mark(align: note)` starts it at the bar's first note
+instead. A mark in the middle of a bar starts at the note it is written
+before.
+
+The default size is close to Dorico's and MuseScore's. Change it with
+`#set text(rehearsal-size: 2.4)`, or `--set text.rehearsal-size=2.4`.
+
+### Placement
+
+Tempo marks, rehearsal marks, segno, coda and system text sit as close to
+the staff as the music under them allows. Each mark clears what is drawn
+between its left and right edges (notes, beams, slurs, chord symbols,
+voltas, bar numbers and the marks placed before it), so a rehearsal mark
+sits beside a chord symbol rather than above the whole chord line, and only
+rises over a chord symbol, a high note or a volta that is under it:
+
+```rastrum
+#time(6/8)
+#key(a, major)
+#chords[ "A" s2. | "D" s2. | "E" s2. | "A" s2. ]
+#part(violin)[ #mark a8 c e a4 a8 | f4 f8 e4 e8 | #mark e8 c a b a f | a2. |. ]
+```
+
+| Setting | Meaning |
+|---|---|
+| `marks.staff-distance` | least distance from the top staff line, in staff spaces (default `1`) |
+| `marks.padding` | least gap to anything under or beside a mark (default `0.4`) |
 
 The enclosure is part of the mark, so a [show rule](../layout/rules.md) on
 `mark` reaches it: its stroke takes the text's colour.
