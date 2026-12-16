@@ -71,7 +71,7 @@ impl Preview {
                 });
             }
         });
-        Ok(Preview { shared, url: format!("http://{addr}"), port: addr.port() })
+        Ok(Preview { shared, url: format!("http://{addr}/"), port: addr.port() })
     }
 
     /// Show a compilation: the new pages, or the error above the last good
@@ -216,7 +216,7 @@ fn respond(stream: &mut TcpStream, status: &str, kind: &str, cache: &str, body: 
 /// Server-sent events: the page list (and error) after every compilation,
 /// and the box to highlight when the editor's cursor moves.
 fn events(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
-    write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\n\r\n")?;
+    write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache, no-transform\r\nX-Accel-Buffering: no\r\nConnection: keep-alive\r\n\r\n")?;
     let (mut seen, mut seen_hl) = (0, 0);
     loop {
         let msgs = {
@@ -302,7 +302,7 @@ function show(ids) {
       const img = document.createElement('img'); img.alt = 'Page ' + (i + 1);
       img.onclick = e => {
         const [x, y] = fraction(img, e);
-        fetch(`/jump?page=${i}&x=${x}&y=${y}`).then(r => r.json()).then(j => {
+        fetch(`jump?page=${i}&x=${x}&y=${y}`).then(r => r.json()).then(j => {
           if (j) status.textContent = `→ ${j.path.split(/[\\/]/).pop()}:${j.line}:${j.column}`;
           // Inside an editor's web view, tell the editor too.
           if (j && window.parent !== window) window.parent.postMessage({ type: 'rastrum-jump', jump: j }, '*');
@@ -315,7 +315,7 @@ function show(ids) {
     img.dataset.id = id;
     const next = new Image();
     next.onload = () => { if (img.dataset.id === id) img.src = next.src; };
-    next.src = '/page/' + id + '.svg';
+    next.src = 'page/' + id + '.svg';
   });
   while (pages.children.length > ids.length) pages.lastChild.remove();
   if (lastHighlight) highlight(lastHighlight, false);
@@ -343,13 +343,13 @@ addEventListener('scroll', () => {
     const y = innerHeight / 3;
     [...pages.children].forEach((div, i) => {
       const r = div.getBoundingClientRect();
-      if (r.top <= y && r.bottom >= y) fetch(`/scrolled?page=${i}&x=0.5&y=${(y - r.top) / r.height}`);
+      if (r.top <= y && r.bottom >= y) fetch(`scrolled?page=${i}&x=0.5&y=${(y - r.top) / r.height}`);
     });
   }, 250);
 });
 addEventListener('message', e => { if (e.data && e.data.type === 'rastrum-zoom') setZoom(zoom * e.data.factor); });
 function connect() {
-  const events = new EventSource('/events');
+  const events = new EventSource('events');
   events.onmessage = e => {
     const m = JSON.parse(e.data);
     if (m.type === 'highlight') return highlight(m.box, true);
@@ -375,7 +375,7 @@ mod tests {
     use super::*;
 
     pub(crate) fn get(addr: &str, path: &str) -> String {
-        let mut s = TcpStream::connect(addr.trim_start_matches("http://")).unwrap();
+        let mut s = TcpStream::connect(addr.trim_start_matches("http://").trim_end_matches('/')).unwrap();
         write!(s, "GET {path} HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
         let mut out = String::new();
         std::io::Read::read_to_string(&mut s, &mut out).unwrap();
@@ -394,7 +394,7 @@ mod tests {
         assert!(page.starts_with("HTTP/1.1 200"), "{page}");
         assert!(page.contains("immutable") && page.ends_with("<svg/>"));
         assert!(get(&p.url, "/page/nope.svg").starts_with("HTTP/1.1 404"));
-        assert!(get(&p.url, "/").contains("EventSource('/events')"));
+        assert!(get(&p.url, "/").contains("EventSource('events')"));
         assert!(get(&p.url, "/jump?page=0&x=0.5&y=0.5").ends_with("null"));
     }
 }

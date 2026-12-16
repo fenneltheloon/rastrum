@@ -65,6 +65,14 @@ top of an empty file, typing `template` offers the same templates.
 | `rastrum.compileArgs` | `[]` | extra options for every compilation: `["--paper", "a5"]` |
 | `rastrum.debounce` | `200` | milliseconds to wait after typing before checking |
 
+The preview, the error underlines and the inlay hints follow the text as you
+type; there is no need to save. The preview also works in a remote window
+(Remote SSH, Codespaces, code-server): VS Code forwards its port.
+
+If completions and error underlines do not appear, open the *Rastrum* output
+(*View → Output*) to see whether the server started, and after installing a
+new `rastrum`, run *Rastrum: Restart Language Server*.
+
 ## Neovim
 
 `editors/nvim` is a plugin (Neovim 0.10 or later). With lazy.nvim:
