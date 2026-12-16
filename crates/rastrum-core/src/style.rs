@@ -337,6 +337,8 @@ style_group!(LyricStyle, "lyrics", "Lyrics", "Placement of lyrics." {
     line_height: f64 = 1.25; "Distance between verses, relative to the lyric size."
     hyphen_width: f64 = 0.6; "Length of hyphens between syllables."
     extender_thickness: f64 = 0.16; "Thickness of melisma extender lines."
+    melisma_left: bool = true; "Align a syllable that starts a melisma (one with an extender line) with the left edge of its note, as is usual in vocal music; `false` centres it like the others."
+    verse_gap: f64 = 0.8; "Gap between a verse label (`#lyrics(verse: \"2.\")`) and the first syllable."
 });
 
 style_group!(PolymeterStyle, "polymeter", "Polymeter", "How parts in different meters line up. The top part sets the pulse: another part's bars are stretched or compressed to fit the top part's bars when the setting allows it, so its notes are spaced against the top part as if they were tuplets (without brackets)." {

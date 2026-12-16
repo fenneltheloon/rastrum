@@ -1052,8 +1052,9 @@ impl<'a> Engraver<'a> {
             Err(i) => cols.insert(i, (t, l, r, ly, cw)),
         };
         let mut only_measure_rests = true;
-        // Syllables of each lyric line (staff, verse): time and half-width.
-        let mut lyric_lines: std::collections::BTreeMap<(usize, usize), Vec<(Frac, f64)>> = Default::default();
+        // Syllables of each lyric line (staff, verse): time and the room
+        // they take left and right of the note.
+        let mut lyric_lines: std::collections::BTreeMap<(usize, usize), Vec<(Frac, f64, f64)>> = Default::default();
         for (si, st) in s.staves.iter().enumerate() {
             for (vi, v) in st.voices.iter().enumerate() {
                 for (ei, e) in v.events.iter().enumerate() {
@@ -1073,9 +1074,9 @@ impl<'a> Engraver<'a> {
                     let mut ly: f64 = 0.0;
                     for (verse, l) in e.lyrics.iter().enumerate() {
                         let Some(l) = l else { continue };
-                        let half = text_width(&l.text, lyric_size, false) / 2.0 + if l.hyphen { 0.6 } else { 0.2 };
-                        ly = ly.max(half);
-                        lyric_lines.entry((si, verse)).or_default().push((e.time, half));
+                        let (left, right) = lyric_extent(l, lyric_size, sh.head_w, &self.st.lyrics);
+                        ly = ly.max(left);
+                        lyric_lines.entry((si, verse)).or_default().push((e.time, left, right));
                     }
                     let mut cw = e.chord_symbol.as_ref().map_or(0.0, |cs| text_width(&chord_text(cs), chord_size, false));
                     // Texts that must fit in their bar reserve room like chord symbols.
@@ -1204,17 +1205,18 @@ impl<'a> Engraver<'a> {
                 let same = a.0 == b.0;
                 if same {
                     a.1 = a.1.max(b.1);
+                    a.2 = a.2.max(b.2);
                 }
                 same
             });
             for w in list.windows(2) {
                 if let (Some(i), Some(j)) = (col_of(w[0].0), col_of(w[1].0)) {
                     if j > i {
-                        mins.push((i, j, w[0].1 + w[1].1 + 0.3));
+                        mins.push((i, j, w[0].2 + w[1].1 + 0.3));
                     }
                 }
             }
-            if let Some(&(t, ly)) = list.last() {
+            if let Some(&(t, _, ly)) = list.last() {
                 if let Some(i) = col_of(t) {
                     mins.push((i, n, ly + 0.3));
                 }
@@ -3247,15 +3249,39 @@ impl<'a> Engraver<'a> {
                     let y = lyric_base + verse as f64 * ls * ly.line_height;
                     let x = self.ex(plan, si, vi, ei);
                     let w = self.shapes[si][vi][ei].head_w;
-                    let cx = x + w / 2.0;
-                    c.text(cx, y, l.text.clone(), ls, "middle", "normal", "lyric");
-                    let right = cx + text_width(&l.text, ls, false) / 2.0;
+                    let left = x + w / 2.0 + lyric_start(l, ls, w, ly.melisma_left);
+                    let right = left + lyric_width(&l.text, ls);
+                    // The text, with an undertie for each elision (`~`). A
+                    // single word is anchored where its estimated width
+                    // matters least: its middle, or its start at a melisma.
+                    let mut px = left;
+                    if !l.text.contains('~') {
+                        if ly.melisma_left && l.extend_until.is_some() {
+                            c.text(left, y, l.text.clone(), ls, "start", "normal", "lyric");
+                        } else {
+                            c.text((left + right) / 2.0, y, l.text.clone(), ls, "middle", "normal", "lyric");
+                        }
+                    }
+                    for (k, piece) in l.text.split('~').enumerate().filter(|_| l.text.contains('~')) {
+                        if k > 0 {
+                            let sc = elision_scale(ls);
+                            c.glyph_scaled("lyricsElision", px, y + 0.1, sc, sc);
+                            px += glyph("lyricsElision").advance * sc;
+                        }
+                        if !piece.is_empty() {
+                            c.text(px, y, piece.to_string(), ls, "start", "normal", "lyric");
+                        }
+                        px += text_width(piece, ls, false);
+                    }
+                    if let Some(label) = &l.label {
+                        c.text(left - ly.verse_gap, y, label.clone(), ls, "end", "normal", "lyric");
+                    }
                     if l.hyphen {
-                        let next = v.events[ei + 1..].iter().enumerate().find(|(_, n)| n.lyrics.get(verse).map_or(false, |x| x.is_some()));
+                        let next = v.events[ei + 1..].iter().enumerate().find_map(|(k, n)| n.lyrics.get(verse).and_then(|x| x.as_ref()).map(|nl| (k, n, nl)));
                         let nx = match next {
-                            Some((k, n)) if in_sys(n.measure) => {
-                                let nt = &n.lyrics[verse].as_ref().unwrap().text;
-                                self.ex(plan, si, vi, ei + 1 + k) + self.shapes[si][vi][ei + 1 + k].head_w / 2.0 - text_width(nt, ls, false) / 2.0
+                            Some((k, n, nl)) if in_sys(n.measure) => {
+                                let nw = self.shapes[si][vi][ei + 1 + k].head_w;
+                                self.ex(plan, si, vi, ei + 1 + k) + nw / 2.0 + lyric_start(nl, ls, nw, ly.melisma_left)
                             }
                             _ => x_end,
                         };
@@ -3988,6 +4014,46 @@ fn markup_style(m: &Markup) -> &'static str {
 }
 
 /// The characters a staff or system text shows, for its width.
+/// Punctuation that hangs outside a syllable: lyrics centre on the word alone.
+fn lyric_punct(c: char) -> bool {
+    matches!(c, ',' | '.' | ';' | ':' | '!' | '?' | '"' | '\'' | '(' | ')' | '\u{2018}' | '\u{2019}' | '\u{201C}' | '\u{201D}' | '\u{00BF}' | '\u{00A1}')
+}
+
+/// Scale of the elision undertie (`lyricsElision`) at lyric size `size`.
+fn elision_scale(size: f64) -> f64 {
+    size / 4.0 * 1.2
+}
+
+/// Width of a syllable as drawn: each `~` (an elision) is an undertie.
+fn lyric_width(text: &str, size: f64) -> f64 {
+    let parts: Vec<&str> = text.split('~').collect();
+    let ties = (parts.len() - 1) as f64;
+    parts.iter().map(|p| text_width(p, size, false)).sum::<f64>() + ties * glyph("lyricsElision").advance * elision_scale(size)
+}
+
+/// Where a syllable's text starts, relative to the centre of its notehead
+/// (`head_w` wide): centred on the word without its punctuation, or, when
+/// it starts a melisma and `melisma_left` is set, at the left of the note.
+fn lyric_start(l: &crate::model::Lyric, size: f64, head_w: f64, melisma_left: bool) -> f64 {
+    if melisma_left && l.extend_until.is_some() {
+        return -head_w / 2.0;
+    }
+    let lead: String = l.text.chars().take_while(|c| lyric_punct(*c)).collect();
+    let core = l.text[lead.len()..].trim_end_matches(lyric_punct);
+    if core.is_empty() {
+        return -lyric_width(&l.text, size) / 2.0;
+    }
+    -(lyric_width(&lead, size) + lyric_width(core, size) / 2.0)
+}
+
+/// Room a syllable takes left and right of its notehead's centre, with its
+/// verse label and the space its hyphen needs.
+fn lyric_extent(l: &crate::model::Lyric, size: f64, head_w: f64, st: &crate::style::LyricStyle) -> (f64, f64) {
+    let start = lyric_start(l, size, head_w, st.melisma_left);
+    let label = l.label.as_ref().map_or(0.0, |t| text_width(t, size, false) + st.verse_gap);
+    (-start + label + 0.35, start + lyric_width(&l.text, size) + if l.hyphen { 1.2 } else { 0.35 })
+}
+
 fn shown_text(m: &Markup) -> String {
     if m.markup { markup_plain(&m.text) } else { m.text.clone() }
 }

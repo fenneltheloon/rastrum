@@ -610,9 +610,10 @@ pub const COMMANDS: &[CommandDoc] = &[
         .params(&[opt("place", "above | below | auto", "In music only: where the symbols go, above or below the staff, or `auto` (the default): `chords.place`.")])
         .music("spacers"),
     C::new(&["lyrics"], "Blocks and header", Structure,
-        "One verse of lyrics, set under the first voice. `syl-` continues a word, `_` skips a note, `|` is ignored; `#include \"verse.txt\"` reads the syllables from a file.",
-        "#part(soprano)[ c4 d e #lyrics[ Glo- ri- a ] ]")
+        "One verse of lyrics, set under the first voice. `syl-` continues a word, `_` skips a note, `~` joins two words on one note, `|` is ignored; `#include \"verse.txt\"` reads the syllables from a file.",
+        "#part(soprano)[ c4 d e #lyrics(verse: \"1.\")[ Glo- ri- a ] ]")
         .at("in a part or staff")
+        .params(&[named("verse", "string", "A label printed before the verse's first syllable: `verse: \"2.\"`.")])
         .text("syllables"),
     C::new(&["global"], "Blocks and header", Structure,
         "Changes over time that apply to every part: spacers (`s1*4`) and structural commands such as `#key`, `#time`, `#mark` and `#break`.",

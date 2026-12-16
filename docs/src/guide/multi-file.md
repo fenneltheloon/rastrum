@@ -41,7 +41,7 @@ evening-song/
 ```
 
 ```rastrum,file=lyrics/verse1.txt
-Now the day is | o- ver, | night is draw- | ing
+Now the day | is o- | ver, night | falls
 ```
 
 ```rastrum

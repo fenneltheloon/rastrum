@@ -113,4 +113,6 @@ pub const GLYPH_NAMES: &[&str] = &[
     "graceNoteSlashStemUp", "graceNoteSlashStemDown",
     // multi-measure rest
     "restHBarLeft", "restHBarMiddle", "restHBarRight",
+    // lyrics
+    "lyricsElision",
 ];
