@@ -496,6 +496,15 @@ pub enum Command {
     /// label at its start (`sul G`, `C V`). `role` is the element.
     LineStart { role: &'static str, label: String, scope: u32 },
     LineEnd { role: &'static str },
+    /// `#line(dashed, end: arrow)@a`: start a line at the note before
+    /// (`here: false`), or at the next note (`here: true`, the start of
+    /// `#line(…)[ … ]`). The name lets lines overlap, as hairpins do; starting
+    /// a line ends the open line with the same name.
+    LineOpen { id: Option<String>, spec: LineSpec, here: bool },
+    /// `#endline@a`: end the open line with this name at the note before.
+    LineClose(Option<String>),
+    /// `#vline(…)` after a chord: a vertical line beside it.
+    VLine(VLineSpec),
     /// `#count(4, from: 2)[ … ]`: number the bars of the bracketed music,
     /// from `from`, printing every `every`th number above the staff.
     /// `None`: the `count` style's default.
@@ -517,6 +526,52 @@ pub enum Command {
     /// Text that belongs to the next note rather than the one before it:
     /// `#manual(gt)`, `#stops(add: "Trumpet 8'")`, `#registration(…)`.
     TextHere(Vec<Markup>),
+}
+
+/// Text on a line: plain (`"rit."`) or Typst markup (`[_poco_ rit.]`).
+#[derive(Clone, Debug, Default, PartialEq, Hash)]
+pub struct LineText {
+    pub text: String,
+    pub markup: bool,
+}
+
+/// How a line looks, from the arguments of `#line(…)`. `None` and empty
+/// values fall back to the `lines` style group.
+#[derive(Clone, Debug, Default, PartialEq, Hash)]
+pub struct LineSpec {
+    /// The body: `solid`, `dashed`, `dotted`, `wavy` or `zigzag`.
+    pub style: Option<String>,
+    /// Caps: `none`, `arrow`, `open-arrow`, `hook`, `hook-up`, `hook-down`, `bar`.
+    pub start_cap: Option<String>,
+    pub end_cap: Option<String>,
+    /// Text before the line, in its middle (the line breaks round it) and
+    /// after it.
+    pub text: Option<LineText>,
+    pub middle: Option<LineText>,
+    pub end_text: Option<LineText>,
+    pub placement: Placement,
+    /// `attach: notes`: drawn from notehead to notehead, angled if the
+    /// notes are; `attach: staff` (the default): level, outside the staff.
+    pub notes: bool,
+    /// Thickness in staff spaces, as written (`0.2`).
+    pub thickness: Option<String>,
+    /// A Typst colour, as written.
+    pub color: Option<String>,
+    /// The rules in music it is under (see [`ScopeNode`]).
+    pub scope: u32,
+}
+
+/// A vertical line beside a chord: `#vline(hook-left)`.
+#[derive(Clone, Debug, Default, PartialEq, Hash)]
+pub struct VLineSpec {
+    pub style: Option<String>,
+    /// Caps at the top and the bottom.
+    pub start_cap: Option<String>,
+    pub end_cap: Option<String>,
+    /// `left` (the default) or `right` of the chord.
+    pub right: bool,
+    pub thickness: Option<String>,
+    pub color: Option<String>,
 }
 
 /// A harp pedal setting or change: `#pedals("c# f")`, `#pedals(auto)`.

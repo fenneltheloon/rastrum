@@ -137,6 +137,7 @@ Override any of them with a rule of your own, such as
 | `#show mark: set text(weight: "bold")` | rehearsal marks are bold |
 | `#show volta: set text(weight: "bold")` | volta labels are bold |
 | `#show ottava: set text(style: "italic")` | *8va* |
+| `#show line: set text(style: "italic")` | *rit.* on a [line](../guide/lines.md) |
 | `#show tacet: set text(style: "italic")` | *tacet* |
 | `#show movement-heading: set text(weight: "bold")` | movement headings are bold |
 | `#show title: set text(weight: "bold")` | the title is bold |

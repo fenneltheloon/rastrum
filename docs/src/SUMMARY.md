@@ -17,6 +17,7 @@
 - [Articulations and ornaments](guide/articulations.md)
 - [Fingering](guide/fingering.md)
 - [Dynamics and hairpins](guide/dynamics.md)
+- [Lines](guide/lines.md)
 - [Slurs and ties](guide/slurs.md)
 - [Beaming](guide/beaming.md)
 - [Tuplets](guide/tuplets.md)

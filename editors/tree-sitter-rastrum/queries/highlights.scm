@@ -51,14 +51,14 @@
   "bar-repeat" "barre" "beamgroups" "beaming" "break" "breath" "breathe" "caesura" "capo"
   "chords" "clef" "coda" "count" "cresc" "cue" "decresc" "dim" "downbow" "drawbars" "dynamics"
   "ending" "f" "fermata" "ff" "fff" "finger" "fingering" "flageolet" "fp" "fz" "global" "grace"
-  "hand" "harmonic" "head" "key" "lh" "linebreak" "loco" "lyrics" "manual" "marcato" "mark"
+  "endline" "hand" "harmonic" "head" "key" "lh" "line" "linebreak" "loco" "lyrics" "manual" "marcato" "mark"
   "markup" "mf" "mordent" "movement" "mp" "n" "nobeam" "notehead" "oneVoice" "only" "open"
   "ottava" "p" "part" "partial" "parts" "ped" "pedal" "pedals" "pedup" "percent" "pickup"
   "position" "pp" "ppp" "prall" "registration" "rehearsal" "repeat-bars" "rf" "rfz" "rh" "score"
   "segno" "sf" "sffz" "sfp" "sfz" "slashed-grace" "slashes" "snap" "snappizz" "staccatissimo"
   "staccato" "staff" "stem" "stemauto" "stemdown" "stemup" "stopped" "stops" "sul" "sustainOff"
   "sustainOn" "tab" "tablature" "tempo" "tenuto" "text" "time" "times" "tr" "transpose" "trill"
-  "tuning" "tuplet" "turn" "unped" "upbow" "voiceOne" "voiceTwo" "voices" "volta"
+  "tuning" "tuplet" "turn" "unped" "upbow" "voiceOne" "voiceTwo" "voices" "vline" "volta"
   "pppppp" "ppppp" "pppp" "ffff" "fffff" "ffffff" "sfpp" "sfzp" "pf"))
 
 ["(" ")" "[" "]"] @punctuation.bracket

@@ -515,6 +515,18 @@ mod tests {
     }
 
     #[test]
+    fn lines() {
+        let m = labels_at("#part(flute)[ c4 #li| ]");
+        assert!(m.contains(&"#line".to_string()), "{m:?}");
+        assert!(labels_at("#part(flute)[ c4 #endl| ]").contains(&"#endline".to_string()));
+        assert!(labels_at("#part(flute)[ <c e g>2 #vl| ]").contains(&"#vline".to_string()));
+        let v = labels_at("#part(flute)[ c4 #line(end: |) ]");
+        assert!(v.contains(&"hook".to_string()), "{v:?}");
+        assert!(labels_at("#part(flute)[ c4 #line(|) ]").contains(&"dashed".to_string()));
+        assert!(labels_at("#set |").contains(&"lines".to_string()));
+    }
+
+    #[test]
     fn variables_labels_dynamics_templates() {
         assert!(labels_at("#let motif = [ c d ]\n#part(flute)[ #mo| ]").contains(&"#motif".to_string()));
         assert!(labels_at("#part(oboe)[ c1 ]\n#part(flute)[ #cue(@|) ]").contains(&"oboe".to_string()));
