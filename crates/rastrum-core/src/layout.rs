@@ -3932,14 +3932,17 @@ impl<'a> Engraver<'a> {
             }
             mi += 1;
         }
-        let top = c.min_y.min(-half) - 1.0;
         let mut marks: Vec<&(Frac, Mark)> = s.marks.iter().collect();
         // Rehearsal marks first so tempo text follows them.
         marks.sort_by_key(|(t, m)| (*t, !matches!(m, Mark::Rehearsal(..))));
         let mut cursor: Option<(Frac, f64)> = None;
-        // Marks that would overlap an earlier one move up a row.
-        let mut rows: Vec<f64> = vec![];
-        let row_h = ts.tempo_size.max(ts.rehearsal_size) * 1.45;
+        // Each mark sits as close to the staff as the music, chord symbols,
+        // voltas and the marks already placed under it allow: on the
+        // skyline of what is drawn between its left and right edges.
+        let pad = ms.padding;
+        let floor = -half - ms.staff_distance;
+        // The baseline of a mark spanning `xa..xb`, `desc` below its baseline.
+        let baseline = |c: &Canvas, xa: f64, xb: f64, desc: f64| c.top_over(xa - pad, xb + pad).min(floor) - pad - desc;
         for (t, mark) in marks {
             let mi = s.measure_at(*t);
             if !in_sys(mi) || matches!(mark, Mark::Text(m) if m.placement == Placement::Below) {
@@ -3947,28 +3950,17 @@ impl<'a> Engraver<'a> {
             }
             let at_start = *t == s.measures[mi].start;
             let mut x = if at_start && mi == m_first { x0 } else { self.x_of(plan, *t, mi) };
-            let same_time = cursor.map_or(false, |(ct, _)| ct == *t);
             if let Some((ct, cx)) = cursor {
                 if ct == *t {
                     x = x.max(cx);
                 }
             }
             let width = self.mark_width(mark);
-            let row = if same_time {
-                rows.len().saturating_sub(1)
-            } else {
-                rows.iter().position(|&end| x >= end + 0.8).unwrap_or(rows.len())
-            };
-            if row == rows.len() {
-                rows.push(f64::NEG_INFINITY);
-            }
-            rows[row] = rows[row].max(x + width);
-            let top = top - row as f64 * row_h;
             match mark {
                 Mark::Tempo(tp) => {
                     let outer = std::mem::replace(&mut c.scope, tp.scope);
                     let size = ts.tempo_size;
-                    let y = top - 0.6;
+                    let y = baseline(c, x, x + width, size * 0.25);
                     let mut tx = x;
                     if let Some(text) = &tp.text {
                         c.text(tx, y, text.clone(), size, "start", "bold", "tempo");
@@ -3993,34 +3985,79 @@ impl<'a> Engraver<'a> {
                         c.text(tx + 0.1, y, s, size * 0.9, "start", "normal", "metronome");
                     }
                     c.scope = outer;
+                    cursor = Some((*t, x + width + 0.8));
                 }
                 Mark::Rehearsal(label, enclosure, scope) => {
                     let size = ts.rehearsal_size;
-                    let y = top - 0.8;
                     let w = text_width(label, size, true);
+                    let shape = enclosure.as_deref().unwrap_or(ms.rehearsal_enclosure.as_str());
+                    // At a barline inside the system the mark is centred on it.
+                    let on_bar = at_start && mi > m_first && ms.rehearsal_align != "note" && cursor.map_or(true, |(ct, _)| ct != *t);
+                    let bar = if on_bar { self.barline_centre(plan, mi) } else { None };
+                    let (x, anchor) = match bar {
+                        Some(bx) => (bx, "middle"),
+                        None => (x, "start"),
+                    };
+                    let (stroke, pad_x) = (0.16, 0.4);
+                    let (left, right) = span_of(x, w, anchor);
+                    // The enclosure's reach around the text (see `Canvas::enclosed_text`).
+                    let (xa, xb, desc) = match shape {
+                        "box" => (left - pad_x - stroke, right + pad_x + stroke, size * 0.25 + stroke),
+                        "circle" => {
+                            let rx = (w / 2.0 + pad_x + 0.05).max(size * 0.62);
+                            let mid = (left + right) / 2.0;
+                            (mid - rx - stroke, mid + rx + stroke, size * 0.29 + stroke)
+                        }
+                        _ => (left, right, size * 0.25),
+                    };
+                    let y = baseline(c, xa, xb, desc);
                     // The enclosure is part of the text, drawn by Typst, so
                     // that `#show mark: …` reaches it.
-                    let shape = enclosure.as_deref().unwrap_or(ms.rehearsal_enclosure.as_str());
-                    c.enclosed_text(*scope, x, y, label.clone(), size, "start", "bold", "rehearsal", shape, 0.16, 0.4);
-                    cursor = Some((*t, x + w + 1.4));
+                    c.enclosed_text(*scope, x, y, label.clone(), size, anchor, "bold", "rehearsal", shape, stroke, pad_x);
+                    cursor = Some((*t, xb + 0.8));
                 }
-                Mark::Segno => {
-                    c.glyph("segno", x, top - 0.6);
-                    cursor = Some((*t, x + glyph("segno").width() + 0.8));
-                }
-                Mark::Coda => {
-                    c.glyph("coda", x, top - 0.6);
-                    cursor = Some((*t, x + glyph("coda").width() + 0.8));
+                Mark::Segno | Mark::Coda => {
+                    let name = if matches!(mark, Mark::Segno) { "segno" } else { "coda" };
+                    let g = glyph(name);
+                    let y = baseline(c, x + g.bbox[0], x + g.bbox[2], g.bottom().max(0.0));
+                    c.glyph(name, x, y);
+                    cursor = Some((*t, x + g.width() + 0.8));
                 }
                 Mark::Text(m) => {
                     let size = self.markup_size(m, ts.tempo_size);
                     let style = markup_style(m);
                     let anchor = if m.anchor.is_empty() { "start" } else { m.anchor };
-                    c.markup_in(m.scope, x, top - 0.6, &m.text, m.markup, size, anchor, style, "system-text", &m.args);
+                    let (xa, xb) = span_of(x, width, anchor);
+                    let y = baseline(c, xa, xb, size * 0.25);
+                    c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, "system-text", &m.args);
                     cursor = Some((*t, x + width + 0.8));
                 }
             }
         }
+    }
+
+    /// The middle of the barline at the start of measure `mi`, when that
+    /// barline is inside the system (not at its start).
+    fn barline_centre(&self, plan: &SystemPlan, mi: usize) -> Option<f64> {
+        let s = self.s;
+        let ui = self.unit_of_measure[mi];
+        if self.units[ui].first != mi || ui <= plan.units.start {
+            return None;
+        }
+        let x = self.unit_end_x(plan, ui - 1);
+        let bs = &self.st.barlines;
+        let (thin, thick) = (bs.thin_thickness, bs.thick_thickness);
+        let mut kind = self.bar_end_kind(mi - 1);
+        if s.measures[mi].repeat_start {
+            kind = if kind == BarType::RepeatEnd { BarType::RepeatBoth } else { BarType::RepeatStart };
+        }
+        Some(match kind {
+            BarType::Double => x - thin - bs.separation / 2.0,
+            BarType::Final | BarType::RepeatEnd => x - thick / 2.0,
+            BarType::RepeatStart => x + 0.2 + thick / 2.0,
+            BarType::RepeatBoth => x,
+            _ => x - thin / 2.0,
+        })
     }
 
     /// Estimated width of a system mark, for stacking.
@@ -4465,6 +4502,30 @@ mod tests {
         let out = engrave(src, opts).unwrap_or_else(|d| panic!("{d:?}"));
         let sys = &out.systems[0];
         sys.texts.iter().cloned().map(|mut t| { t.y -= sys.staves[0]; t }).collect()
+    }
+
+    #[test]
+    fn rehearsal_marks_sit_low_and_on_the_barline() {
+        // A chord symbol at the start of bar 2 and a rehearsal mark there:
+        // the mark sits beside the chord, not above it, centred on the barline.
+        let src = r#"#part(violin)[ #chords[ s1 | s2 "D" s2 ] c1 | #mark d1 ]"#;
+        let t = texts(src, &Options::default());
+        let mark = t.iter().find(|t| t.role == "rehearsal").unwrap();
+        let chord = t.iter().find(|t| t.role == "chord" && t.text == "D").unwrap();
+        assert_eq!(mark.anchor, "middle");
+        assert!(mark.y > chord.y - chord.size, "mark {} stacked above chord {}", mark.y, chord.y);
+        assert!(mark.y > -2.0 - 1.0 - 0.4 - mark.size, "mark too high: {}", mark.y);
+        // `note`: at the bar's first note, as before.
+        let t = texts(&format!("#set mark(align: note)\n{src}"), &Options::default());
+        assert_eq!(t.iter().find(|t| t.role == "rehearsal").unwrap().anchor, "start");
+        // A chord under the mark lifts it clear.
+        let src = r#"#set mark(align: note)
+#part(violin)[ #chords[ s1 | "D" s1 ] c1 | #mark d1 ]"#;
+        let t = texts(src, &Options::default());
+        let mark = t.iter().find(|t| t.role == "rehearsal").unwrap();
+        let chord = t.iter().find(|t| t.role == "chord" && t.text == "D").unwrap();
+        assert!(mark.y + mark.size * 0.25 < chord.y - chord.size * 0.75, "mark {} collides with chord {}", mark.y, chord.y);
+        assert_eq!(mark.size, 2.8);
     }
 
     #[test]
