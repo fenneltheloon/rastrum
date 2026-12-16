@@ -1753,8 +1753,35 @@ impl<'l> Parser<'l> {
         }
     }
 
-    /// After `#lyrics`: `[ … ]`.
-    fn lyrics(&mut self, start: usize) -> Vec<Syllable> {
+    /// After `#lyrics`: `(verse: "1.")[ … ]`.
+    fn lyrics(&mut self, start: usize) -> Verse {
+        let label = self.verse_label();
+        Verse { label, syllables: self.lyric_syllables(start) }
+    }
+
+    /// `(verse: "1.")` after `#lyrics`, if there.
+    fn verse_label(&mut self) -> Option<String> {
+        if self.peek() != Some('(') {
+            return None;
+        }
+        let mut label = None;
+        for a in &self.struct_args() {
+            match (a.name.as_deref(), a.text.trim()) {
+                (Some("verse"), v) => label = Some(v.trim_start_matches('[').trim_end_matches(']').to_string()).filter(|v| !v.is_empty()),
+                (None, _) => {
+                    let sp = self.g(a.start, a.start);
+                    self.arg_error(a, "`#lyrics` takes named options only").suggest(sp, "verse: ", "name the option");
+                }
+                (Some(k), _) => {
+                    let k = k.to_string();
+                    self.arg_error(a, format!("`#lyrics` has no option `{k}`")).label("unknown option").help("the only option is `verse`: `#lyrics(verse: \"2.\")[ … ]`");
+                }
+            }
+        }
+        label
+    }
+
+    fn lyric_syllables(&mut self, start: usize) -> Vec<Syllable> {
         self.skip_ws();
         let mut out = Vec::new();
         if self.at_keyword("include") {
@@ -1810,15 +1837,15 @@ impl<'l> Parser<'l> {
                 continue;
             }
             if text == "_" || text == "__" {
-                out.push(Syllable { text: String::new(), hyphen: false, skip: true });
+                out.push(Syllable { text: String::new(), hyphen: false, skip: true, span: self.sp(s) });
             } else if text == "--" || text == "-" {
                 if let Some(last) = out.last_mut() {
                     last.hyphen = true;
                 }
             } else if let Some(t) = text.strip_suffix('-') {
-                out.push(Syllable { text: t.replace('~', " "), hyphen: true, skip: false });
+                out.push(Syllable { text: t.to_string(), hyphen: true, skip: false, span: self.sp(s) });
             } else {
-                out.push(Syllable { text: text.replace('~', " "), hyphen: false, skip: false });
+                out.push(Syllable { text, hyphen: false, skip: false, span: self.sp(s) });
             }
         }
     }
@@ -4635,7 +4662,7 @@ mod tests {
         assert_eq!(doc.parts.len(), 3);
         assert_eq!(doc.parts[0].staves.len(), 2);
         assert_eq!(doc.parts[0].staves[0].voices[0].len(), 5);
-        assert_eq!(doc.parts[1].staves[0].lyrics[0].len(), 3);
+        assert_eq!(doc.parts[1].staves[0].lyrics[0].syllables.len(), 3);
         match &doc.parts[2].staves[0].voices[0][2] {
             Item::Note { pitch, .. } => assert_eq!(pitch.drum.as_deref(), Some("sn")),
             other => panic!("{other:?}"),
@@ -4760,7 +4787,7 @@ mod tests {
         assert_eq!(doc.style.len(), 1);
         assert_eq!(doc.parts.len(), 2);
         assert_eq!(doc.parts[0].staves[0].voices[0].len(), 6);
-        assert_eq!(doc.parts[1].staves[0].lyrics[0].len(), 3);
+        assert_eq!(doc.parts[1].staves[0].lyrics[0].syllables.len(), 3);
         assert_eq!(sources.files.len(), 5);
     }
 

@@ -174,8 +174,16 @@ impl PartDef {
 pub struct StaffDef {
     pub voices: Vec<Vec<Item>>,
     /// Verses of lyrics, each attached to the first voice.
-    pub lyrics: Vec<Vec<Syllable>>,
+    pub lyrics: Vec<Verse>,
     pub span: Span,
+}
+
+/// One `#lyrics[ … ]` block.
+#[derive(Clone, Debug, Default, Hash)]
+pub struct Verse {
+    /// `#lyrics(verse: "2.")`: printed before its first syllable.
+    pub label: Option<String>,
+    pub syllables: Vec<Syllable>,
 }
 
 #[derive(Clone, Debug, Hash)]
@@ -185,6 +193,8 @@ pub struct Syllable {
     pub hyphen: bool,
     /// `_`: no syllable, extend the previous one (melisma).
     pub skip: bool,
+    /// Where it is written.
+    pub span: Span,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

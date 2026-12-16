@@ -1,29 +1,94 @@
 # Lyrics
 
-Lyrics go in a `#lyrics[ … ]` block inside the part, after the music. Each
-`#lyrics` block is one verse:
+Lyrics go in a `#lyrics[ … ]` block inside the part, after the music. Write
+the words split into syllables, and end each syllable that continues its word
+with `-`. Rastrum puts one syllable under each note, in order:
+
+```rastrum
+#key(g, major)
+#part(soprano)[
+  g2 g4 f | e2 d | g a | b1 |
+  #lyrics[ All peo- ple | that on | earth do | dwell ]
+]
+```
+
+Each syllable is centred under its note, and a hyphen is drawn between the
+syllables of a word. The `|` are ignored: use them to keep your place against the bars of the music.
+
+| Write | Meaning |
+|---|---|
+| `syl-` | the syllable continues the word: a hyphen is drawn to the next syllable |
+| `-` or `--` | a separate hyphen: adds a hyphen to the previous syllable |
+| `_` | skip a note: it gets no syllable, and a word before it is extended over it |
+| `two~words` | two words on one note (an elision), joined by an undertie |
+| `"two words"` | several words on one note, as written |
+| `\|` | ignored; use it to keep your place |
+
+## Melismas, slurs and ties
+
+A syllable sung over several notes is a **melisma**. Slur the notes: every
+note under a slur after its first takes no syllable. Notes continued by a tie
+take none either. A word that ends on a melisma gets an **extender** line
+under the rest of its notes, and a syllable in the middle of a word keeps its
+hyphen, drawn after the last note of the melisma. A syllable that starts a
+melisma lines up with the left of its note instead of being centred
+(`lyrics.melisma-left`):
 
 ```rastrum
 #time(3/4)
 #part(soprano)[
-  g'4 a b | c2 b4 | a4( g) a | g2. |
-  #lyrics[ Glo- ri- a | in ex- cel- | sis De- | o ]
-  #lyrics[ Peace on earth | and good will | to all | men ]
+  g4 a8( b c4) | b2 a4 | g4( a b) | c2.~ | c2 r4 |
+  #lyrics[ Sing, ye | bright stars, | A- | men ]
 ]
 ```
 
-| Write | Meaning |
-|---|---|
-| `syl-` | the syllable continues the word; a hyphen is drawn to the next syllable |
-| `-` or `--` | a separate hyphen: adds a hyphen to the previous syllable |
-| `_` | skip a note (it gets no syllable) |
-| `"two words"` or `two~words` | several words on one note (elision) |
-| `\|` | ignored; use it to keep your place |
+Punctuation does not count for the centring: `Sing,` sits where `Sing` would,
+with the comma hanging to the right. `ye` is sung on a slurred group of three notes and gets an extender,
+`A-` is a melisma in the middle of a word and keeps its hyphen, and `men` is
+held over the tie, so its extender runs to the end of the tied note.
 
-Syllables are matched to notes in order. Notes under a slur after its first
-note, and notes continued by a tie, get no syllable. A word that ends on a
-melisma gets an extender line under the remaining notes. Hyphens are centred
-between syllables and left out when the space is too narrow.
+Without slurs, `_` gives a note no syllable, so that the syllable before it
+carries on:
+
+```rastrum
+#time(3/4)
+#part(soprano)[
+  c4 d e | f2 e4 | d2. |
+  #lyrics[ Ah, _ _ | the snow | falls ]
+]
+```
+
+## Verses
+
+Each `#lyrics` block is one verse, set on a line of its own below the one
+before. Give a verse a number or other label with `verse:`; it is printed
+before the verse's first syllable:
+
+```rastrum
+#key(g, major)
+#part(soprano)[
+  g2 g4 f | e2 d | g a | b1 |
+  b2 b4 b | a2 g | c b | a1 |
+  #lyrics(verse: "1.")[ All peo- ple | that on | earth do | dwell,
+                        Sing to the | Lord with | cheer- ful | voice; ]
+  #lyrics(verse: "2.")[ Him serve with | mirth, his | praise forth | tell,
+                        Come ye be- | fore him | and re- | joice. ]
+]
+```
+
+When two syllables share a note (an **elision**), join them with `~`: they
+are drawn with an undertie between them and count as one syllable:
+
+```rastrum
+#part(soprano)[ c4 d e f | g1 | #lyrics[ Mer- cy~and grace a- | bound ] ]
+```
+
+A verse that starts later than the music skips the first notes with `_`. A
+verse with more syllables than the notes that can take them warns
+([W0018](../reference/diagnostics.md)) and leaves the rest out: look for a
+missing hyphen, a slur that swallows notes, or a tie.
+
+## Lyrics in their own file
 
 Lyrics can live in their own file. See [Multi-file projects](multi-file.md):
 
@@ -31,5 +96,10 @@ Lyrics can live in their own file. See [Multi-file projects](multi-file.md):
 #lyrics[#include "lyrics/verse2.txt"]
 ```
 
-Lyric size, font and spacing are controlled by `text.lyric-size`,
-`text.lyric-font` and the `lyrics` style group.
+## Style
+
+Lyric size and font are `text.lyric-size` and `text.lyric-font` (see
+[Text and fonts](../layout/text.md)); `#show lyrics: set text(…)` restyles
+them. Placement is set by the `lyrics` style group:
+
+{{#rastrum style-reference lyrics}}

@@ -25,7 +25,7 @@ commands (blocks).
 #global[ s1*4 #key(a, major) #mark ]            score-wide changes over time
 #part(label, name: "Full name", short: "Short")[   label: instrument id + optional number
   music                                         single staff, single voice
-  #lyrics[ syl- la- bles ]
+  #lyrics(verse: "1.")[ syl- la- bles ]         one verse, labelled "1."
   #dynamics(place: above)[ s2 s2-< | s1-f ]     marks where no note starts
   #staff[ #voices[ … ][ … ] ]                   several staves / voices
 ]

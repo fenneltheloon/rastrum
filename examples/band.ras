@@ -7,7 +7,7 @@
 
 #part(voice, name: "Vocals", short: "Voc.")[
   r4 e8 e g4 a8 b~ | b2 r | r4 e,8 e g4 b8 a~ | a1 |
-  #lyrics[ I've been wait- ing so | long for the morn- ing light ]
+  #lyrics[ I've been wait- ing so | long for morn- ing light ]
 ]
 #part(electric-guitar)[
   #chords[ "Em" s1 | "C" s1 | "G" s1 | "D" s1 ]

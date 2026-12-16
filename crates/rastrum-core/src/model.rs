@@ -227,6 +227,8 @@ pub struct Lyric {
     pub hyphen: bool,
     /// Draw an extender line to this event (index in the voice).
     pub extend_until: Option<usize>,
+    /// The verse's label (`#lyrics(verse: "2.")`), on its first syllable.
+    pub label: Option<String>,
 }
 
 #[derive(Clone, Debug, Hash)]
@@ -2305,9 +2307,19 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 tab: None,
             });
             let staff = staves.last_mut().unwrap();
-            for (verse, syls) in sdef.lyrics.iter().enumerate() {
+            for (verse, vdef) in sdef.lyrics.iter().enumerate() {
                 if let Some(v0) = staff.voices.get_mut(0) {
-                    assign_lyrics(v0, verse, sdef.lyrics.len(), syls);
+                    let syls = &vdef.syllables;
+                    let used = assign_lyrics(v0, verse, sdef.lyrics.len(), vdef);
+                    if let (Some(first), Some(last)) = (syls.get(used), syls.last()) {
+                        let extra = syls.len() - used;
+                        let span = Span { start: first.span.start, end: last.span.end };
+                        cx.warn(span, format!("{extra} more syllable{} than notes", if extra == 1 { "" } else { "s" }))
+                            .code(W0018)
+                            .label("these syllables have no note to go under")
+                            .help("each syllable takes the next note that starts a word or syllable: notes under a slur after its first note and tied notes take none")
+                            .note("check for a missing or extra hyphen (`syl-`), and use `_` to leave a note without a syllable");
+                    }
                 }
             }
             staff_bars.push((staves.len() - 1, bars));
@@ -2860,7 +2872,10 @@ fn split_at_barlines(v: &mut Voice, bars: &[Bar]) {
     v.events = out;
 }
 
-fn assign_lyrics(v: &mut Voice, verse: usize, verses: usize, syls: &[ast::Syllable]) {
+/// Put a verse's syllables under the notes of `v`. Returns how many
+/// syllables found a note.
+fn assign_lyrics(v: &mut Voice, verse: usize, verses: usize, vdef: &ast::Verse) -> usize {
+    let syls = &vdef.syllables;
     for e in &mut v.events {
         if e.lyrics.len() < verses {
             e.lyrics.resize(verses, None);
@@ -2875,9 +2890,16 @@ fn assign_lyrics(v: &mut Voice, verse: usize, verses: usize, syls: &[ast::Syllab
             }
         }
     }
+    // Notes continued by a tie from the note before take no syllable either.
+    let mut tied = vec![false; v.events.len()];
+    for i in 1..v.events.len() {
+        let p = &v.events[i - 1];
+        tied[i] = p.kind == EvKind::Note && !p.heads.is_empty() && p.heads.iter().all(|h| h.tie);
+    }
     let mut si = 0;
+    let mut label = vdef.label.clone();
     for (i, e) in v.events.iter_mut().enumerate() {
-        if e.kind != EvKind::Note || e.tie_in || in_melisma[i] {
+        if e.kind != EvKind::Note || e.tie_in || tied[i] || in_melisma[i] {
             continue;
         }
         let Some(s) = syls.get(si) else { break };
@@ -2885,7 +2907,8 @@ fn assign_lyrics(v: &mut Voice, verse: usize, verses: usize, syls: &[ast::Syllab
         if s.skip {
             continue;
         }
-        e.lyrics[verse] = Some(Lyric { text: s.text.clone(), hyphen: s.hyphen, extend_until: None });
+        let label = label.take();
+        e.lyrics[verse] = Some(Lyric { text: s.text.clone(), hyphen: s.hyphen, extend_until: None, label });
     }
     // Extenders: a syllable without hyphen followed by more notes before the next syllable.
     let n = v.events.len();
@@ -2908,6 +2931,7 @@ fn assign_lyrics(v: &mut Voice, verse: usize, verses: usize, syls: &[ast::Syllab
             }
         }
     }
+    si
 }
 
 #[cfg(test)]
@@ -3331,6 +3355,35 @@ mod tests {
         let mut slurs = s.staves[0].voices[0].slurs.clone();
         slurs.sort();
         assert_eq!(slurs, vec![(0, 3), (1, 2), (4, 5)]);
+    }
+
+    #[test]
+    fn tied_notes_take_no_syllable() {
+        let (s, d) = build_src("#part(soprano)[ c2~ c4 d | e1 | #lyrics[ held, then done ] ]");
+        let ev = &s.staves[0].voices[0].events;
+        let texts: Vec<Option<&str>> = ev.iter().map(|e| e.lyrics[0].as_ref().map(|l| l.text.as_str())).collect();
+        assert_eq!(texts, vec![Some("held,"), None, Some("then"), Some("done")]);
+        // `held,` is extended over its tied note.
+        assert_eq!(ev[0].lyrics[0].as_ref().unwrap().extend_until, Some(1));
+        assert!(d.iter().all(|d| d.code != W0018), "{d:?}");
+    }
+
+    #[test]
+    fn extra_syllables_warn() {
+        let (_, d) = build_src("#part(soprano)[ c4( d e) f | #lyrics[ Glo- ri- a ] ]");
+        let w: Vec<_> = d.iter().filter(|d| d.code == W0018).collect();
+        assert_eq!(w.len(), 1, "{d:?}");
+        assert!(w[0].message.contains("1 more syllable than notes"), "{}", w[0].message);
+    }
+
+    #[test]
+    fn verse_label_goes_on_the_first_syllable() {
+        let (s, d) = build_src("#part(soprano)[ c4 d e f | #lyrics(verse: \"2.\")[ _ la la la ] ]");
+        assert!(d.is_empty(), "{d:?}");
+        let ev = &s.staves[0].voices[0].events;
+        assert!(ev[0].lyrics[0].is_none());
+        assert_eq!(ev[1].lyrics[0].as_ref().unwrap().label.as_deref(), Some("2."));
+        assert_eq!(ev[2].lyrics[0].as_ref().unwrap().label, None);
     }
 
     #[test]

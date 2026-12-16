@@ -691,6 +691,24 @@ Start it at a barline, after as many bars as it repeats:
 #part(guitar)[ c4 d e f | g1 | #bar-repeat(2) ]
 ```
 "##;
+W0018, "more syllables than notes", r##"A verse of lyrics has syllables left over after the last note that can take
+one. Each syllable goes under the next note that starts a syllable: notes under
+a slur after its first note, and notes continued by a tie, take none. The
+syllables left over are not drawn.
+
+Here the slur makes the second and third notes one melisma, so `a` has no note
+left:
+
+```rastrum
+#part(soprano)[ c4( d e) f | #lyrics[ Glo- ri- a ] ]
+```
+
+Take the slur off, or give the melisma to a single syllable:
+
+```rastrum
+#part(soprano)[ c4( d) e f | #lyrics[ Glo- ri- a ] ]
+```
+"##;
 }
 
 #[cfg(test)]

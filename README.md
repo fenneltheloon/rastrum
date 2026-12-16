@@ -131,8 +131,8 @@ Keys take any mode: `major minor dorian phrygian lydian mixolydian locrian`, or 
 ]
 #part(soprano)[
   c4 d e f |
-  #lyrics[ Glo- ri- a _ in ex- cel- sis ]  // `-` hyphenates, `_` skips a note (melisma)
-  #lyrics[ second verse … ]
+  #lyrics(verse: "1.")[ Glo- ri- a _ in ex- cel- sis ]  // `-` hyphenates, `_` skips a note (melisma)
+  #lyrics(verse: "2.")[ second verse, and~so on ]        // `~` puts two words on one note
 ]
 #part(drums)[
   #voices[ hh8 hh <hh sn> hh hh hh <hh sn> hh ][ bd4 r8 bd bd4 r ]
