@@ -316,6 +316,26 @@ pub const COMMANDS: &[CommandDoc] = &[
     C::new(&["volta", "ending"], "Structure", Here, "Volta bracket (first/second ending) starting at this bar.", "|: c1 | #volta(1) d1 :| #volta(2) e1 |.")
         .params(&[opt("number", "number", "The ending number: `1` prints \"1.\". Give any other label as content: `#volta[1.–3.]`.")])
         .text("label"),
+    C::new(&["bar-repeat", "repeat-bars", "percent"], "Structure", Here,
+        "A bar repeat: play the last `bars` bars again. It takes as many bars as it repeats (times `times:`), starting at a barline, and draws a repeat sign instead of the music: one slash between two dots, with one slash for each bar it repeats, in the bar for one bar, and for more bars on the middle barline (or in the middle bar) with the number of bars above it. Any number of bars works, not only 1, 2 and 4, and a system never breaks inside its bars. Written bare, `bar-repeat`, it repeats the last bar once.",
+        "c4 d e f | bar-repeat | g4 a b c | d1 | #bar-repeat(2) | #bar-repeat(times: 2)")
+        .params(&[
+            opt("bars", "number", "How many bars to repeat: the bars just before it. Default 1."),
+            named("times", "number", "How many times to repeat them in a row: `#bar-repeat(times: 4)` is four one-bar repeats. Default 1."),
+        ]),
+    C::new(&["count", "bar-count"], "Structure", Here,
+        "Count the bars of the bracketed music: they are numbered from `from`, and every `every`th number is printed above the staff, in parentheses: (4) (8) (12). It counts any bars, a run of bar repeats or a vamp, and is styled with the `count` element and the `count` style group. Over a run of bar repeats, start it at the written bar, so the first repeat is 2.",
+        "#count[ c4 d e f | #bar-repeat(times: 7) ] | g1")
+        .params(&[
+            opt("every", "number", "Print every `every`th number. Default `count.every` (4); `1` numbers every bar."),
+            named("from", "number", "The number of the first bar. Default 1."),
+            named("parentheses", "bool", "Overrides `count.parentheses`."),
+        ])
+        .music("music"),
+    C::new(&["slashes"], "Structure", Here,
+        "Rhythm slashes, one a beat, from here to the end of the bar, or of the `bars`th bar counting this one: the player improvises or plays the chords above. A single slash is written `/`, and lasts to the next beat (`/4`, `/2.` give it a length).",
+        "#slashes | c4 d e f | / / g2 | #slashes(2)")
+        .params(&[opt("bars", "number", "How many bars to fill, counting the bar it starts in. Default 1.")]),
     C::new(&["attacca"], "Structure", Here,
         "Go straight on to the next movement: prints *attacca* (or the text given as content, `#attacca[attacca subito]`) after the movement's last bar and keeps the next movement on the same page. Write it in any one part.",
         "c1 |. #attacca")

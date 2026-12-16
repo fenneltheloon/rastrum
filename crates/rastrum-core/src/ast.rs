@@ -471,6 +471,11 @@ pub enum Command {
     /// label at its start (`sul G`, `C V`). `role` is the element.
     LineStart { role: &'static str, label: String, scope: u32 },
     LineEnd { role: &'static str },
+    /// `#count(4, from: 2)[ … ]`: number the bars of the bracketed music,
+    /// from `from`, printing every `every`th number above the staff.
+    /// `None`: the `count` style's default.
+    CountStart { every: Option<u32>, from: u32, parens: Option<bool>, scope: u32 },
+    CountEnd,
     /// `#set instrument(piccolo, name: "…", short: "…")`: the player changes
     /// instrument from here on.
     SetInstrument { id: String, name: Option<String>, short: Option<String> },
@@ -540,6 +545,16 @@ pub enum Item {
     Skip { dur: Option<Duration>, count: u32, span: Span },
     /// Full-measure rest(s): `R` or `R*4`.
     MeasureRest { count: u32, span: Span },
+    /// `#bar-repeat(bars, times: n)`: repeat the last `bars` bars, `times`
+    /// times over. Takes `bars × times` whole bars, each drawn as part of a
+    /// repeat sign instead of its music.
+    BarRepeat { bars: u32, times: u32, span: Span },
+    /// `/` or `/4`: a rhythm slash. Without a duration it lasts to the next
+    /// beat of the meter.
+    Slash { dur: Option<Duration>, arts: Vec<Articulation>, span: Span },
+    /// `#slashes(n)`: rhythm slashes, one a beat, to the end of the `n`th bar
+    /// from here (the current bar is the first).
+    Slashes { bars: u32, span: Span },
     Bar { kind: BarType, span: Span },
     /// `(`; `postfix` when written directly after a note (`c4(`), which then starts the slur.
     /// Optional `id` (`(@a` … `)@a`) lets slurs overlap instead of nesting.

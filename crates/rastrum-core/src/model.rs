@@ -73,6 +73,26 @@ impl TimeSig {
         }
     }
 
+    /// The beats of a bar, as offsets of their ends within it: one for each
+    /// denominator in simple meters (4/4, 3/4, 2/2), dotted beats in compound
+    /// meters (6/8, 12/8), the groups of additive meters (3+2+2/8) and groups
+    /// of two and three in irregular ones (5/8, 7/8). Rhythm slashes fall on them.
+    pub fn beats(&self) -> Vec<Frac> {
+        let (n, d) = (self.num, self.den);
+        let unit = Frac::new(1, d as i64);
+        if !self.groups.is_empty() || (d >= 8 && n > 4 && n % 3 != 0) {
+            return self.beam_groups(&[]);
+        }
+        let step = if d >= 8 && n % 3 == 0 { unit * Frac::int(3) } else { unit };
+        let mut out = vec![];
+        let mut t = Frac::ZERO;
+        while t < self.len() {
+            t = t + step;
+            out.push(if t > self.len() { self.len() } else { t });
+        }
+        out
+    }
+
     /// Beat boundaries used for beaming, as offsets within the measure.
     /// `custom` (from `\beamgroups`) overrides the meter's own grouping.
     pub fn beam_groups(&self, custom: &[u32]) -> Vec<Frac> {
@@ -145,6 +165,18 @@ pub enum EvKind {
     /// Full-measure rest (one per measure).
     MeasureRest,
     Skip,
+    /// One bar of a bar repeat (`#bar-repeat`): bar `index` (from 0) of a
+    /// sign that repeats the `bars` bars before it. `run` counts the
+    /// repetitions of a run of such signs, from 1, for numbering them.
+    BarRepeat { bars: u32, index: u32, run: u32 },
+    /// A rhythm slash (`/`, `#slashes`): a stemless slash on the middle line.
+    Slash,
+}
+
+impl EvKind {
+    pub fn is_bar_repeat(self) -> bool {
+        matches!(self, EvKind::BarRepeat { .. })
+    }
 }
 
 #[derive(Clone, Debug, Hash)]
@@ -400,6 +432,21 @@ pub struct Voice {
     pub chords: Option<bool>,
     /// `#sul(g)[ … ]` and `#barre(5)[ … ]` lines over the music.
     pub text_lines: Vec<TextLine>,
+    /// `#count[ … ]`: bars numbered over a stretch of music.
+    pub counts: Vec<BarCount>,
+}
+
+/// Bars counted over a stretch of music (`#count(4, from: 2)[ … ]`): the
+/// bars that start from `start` up to `end` are numbered from `from`, and
+/// every `every`th number is printed above the staff.
+#[derive(Clone, Debug, Hash)]
+pub struct BarCount {
+    pub start: Frac,
+    pub end: Frac,
+    pub every: Option<u32>,
+    pub from: u32,
+    pub parens: Option<bool>,
+    pub scope: u32,
 }
 
 /// A labelled line over a stretch of music: `sul G - - -`, `C V - - -┐`.
@@ -1037,6 +1084,8 @@ struct VoiceBuilder<'a, 'b> {
     /// Open `#sul`/`#barre` lines: role, label, scope, first event, and the
     /// hand position before a barré.
     open_lines: Vec<(&'static str, String, u32, usize, Option<Option<u8>>)>,
+    /// Open `#count[ … ]`s.
+    open_counts: Vec<BarCount>,
 }
 
 impl<'a, 'b> VoiceBuilder<'a, 'b> {
@@ -1181,7 +1230,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
             self.pending_beam = false;
         }
         ev.graces = std::mem::take(&mut self.pending_graces);
-        if ev.kind == EvKind::Note || ev.kind == EvKind::Rest {
+        if matches!(ev.kind, EvKind::Note | EvKind::Rest | EvKind::Slash) {
             ev.texts.extend(std::mem::take(&mut self.pending_texts));
         }
         let idx = self.voice.events.len();
@@ -1227,6 +1276,90 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
         }
         let v = dur_value(self.last.log, self.last.dots) * self.factor * self.tk.scale_at(self.time);
         (self.last.log, self.last.dots, v)
+    }
+
+    /// The start and length of the bar that holds time `t` (in this voice's
+    /// meters, as `compute_bars` makes them).
+    fn bar_bounds(&self, t: Frac) -> (Frac, Frac) {
+        let mut start = Frac::ZERO;
+        for _ in 0..100_000 {
+            let mut len = self.tk.bar_len_at(start, self.tl.partial);
+            if let Some((ct, _)) = self.tk.times.iter().find(|(ct, _)| *ct > start && *ct < start + len) {
+                len = *ct - start;
+            }
+            if len <= Frac::ZERO || start + len > t {
+                return (start, len);
+            }
+            start = start + len;
+        }
+        (start, Frac::ZERO)
+    }
+
+    /// The length from now to the next beat of the bar, as a note value.
+    fn to_next_beat(&self) -> (u8, u8, Frac) {
+        let (start, len) = self.bar_bounds(self.time);
+        let scale = self.tk.scale_at(start);
+        let off = self.time - start;
+        let pickup = self.tl.partial.is_some() && start.is_zero();
+        let sig = self.tk.time_at(start);
+        // A pickup bar's beats are the last ones of a full bar.
+        let shift = if pickup { sig.len() * scale - len } else { Frac::ZERO };
+        let end = sig
+            .beats()
+            .into_iter()
+            .map(|b| b * scale - shift)
+            .find(|&b| b > off)
+            .map_or(len, |b| b.min(len));
+        let v = if end > off { end - off } else { sig.len() * scale / Frac::int(sig.beats().len().max(1) as i64) };
+        let (log, dots, _) = decompose(v / scale).first().copied().unwrap_or((3, 0, v));
+        (log, dots, v)
+    }
+
+    /// `#bar-repeat(bars, times: n)`: `bars × times` bars, each one bar of a
+    /// repeat sign.
+    fn bar_repeat(&mut self, bars: u32, times: u32, span: Span) {
+        let (start, len) = self.bar_bounds(self.time);
+        if self.time != start {
+            let rest = start + len - self.time;
+            self.cx
+                .warn(span, "a bar repeat starts at a barline")
+                .code(W0017)
+                .label("in the middle of a bar")
+                .help("fill the bar first, or put the bar repeat after the next `|`");
+            self.push_event(Event::new(self.time, rest, 1, 0, EvKind::Skip, span));
+        }
+        let before = self.voice.events.iter().filter(|e| e.kind != EvKind::Skip || e.chord_symbol.is_some()).map(|e| e.time).min();
+        let first_bar = before.map(|t| self.bar_bounds(t).0);
+        let mut full = 0;
+        if let Some(fb) = first_bar {
+            let mut t = fb;
+            while t < self.time && full < bars {
+                t = t + self.tk.bar_len_at(t, self.tl.partial);
+                full += 1;
+            }
+        }
+        if full < bars {
+            let what = if bars == 1 { "a bar".to_string() } else { format!("{bars} bars") };
+            self.cx
+                .warn(span, format!("nothing to repeat: {what} of music must come before it"))
+                .code(W0017)
+                .label(if full == 0 { "no music before it".to_string() } else { format!("only {full} bar{} before it", if full == 1 { "" } else { "s" }) });
+        }
+        // Continue the numbering of a run of the same sign.
+        let mut run = match self.voice.events.last() {
+            Some(e) if e.end() == self.time => match e.kind {
+                EvKind::BarRepeat { bars: b, index, run } if b == bars && index + 1 == bars => run,
+                _ => 0,
+            },
+            _ => 0,
+        };
+        for _ in 0..times {
+            run += 1;
+            for index in 0..bars {
+                let len = self.bar_bounds(self.time).1;
+                self.push_event(Event::new(self.time, len, 1, 0, EvKind::BarRepeat { bars, index, run }, span));
+            }
+        }
     }
 
     /// Attach a post-event command to the most recent event.
@@ -1360,6 +1493,27 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                         let len = self.tk.bar_len_at(self.time, self.tl.partial);
                         let ev = Event::new(self.time, len, 1, 0, EvKind::MeasureRest, *span);
                         self.push_event(ev);
+                    }
+                }
+                Item::BarRepeat { bars, times, span } => self.bar_repeat(*bars, *times, *span),
+                Item::Slash { dur, arts, span } => {
+                    let (log, dots, v) = match dur {
+                        Some(d) => (d.log, d.dots, dur_value(d.log, d.dots) * self.factor * self.tk.scale_at(self.time)),
+                        None => self.to_next_beat(),
+                    };
+                    let mut ev = Event::new(self.time, v, log, dots, EvKind::Slash, *span);
+                    ev.arts = arts.clone();
+                    self.push_event(ev);
+                }
+                Item::Slashes { bars, span } => {
+                    let (start, len) = self.bar_bounds(self.time);
+                    let mut end = start + len;
+                    for _ in 1..*bars {
+                        end = end + self.tk.bar_len_at(end, self.tl.partial);
+                    }
+                    while self.time < end {
+                        let (log, dots, v) = self.to_next_beat();
+                        self.push_event(Event::new(self.time, v, log, dots, EvKind::Slash, *span));
                     }
                 }
                 Item::Bar { kind, span } => self.bars.push((self.time, *kind, *span)),
@@ -1619,6 +1773,17 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 let first = self.voice.events.len();
                 self.open_lines.push((role, label, scope, first, before));
             }
+            Command::CountStart { every, from, parens, scope } => {
+                self.open_counts.push(BarCount { start: self.time, end: self.time, every, from, parens, scope });
+            }
+            Command::CountEnd => {
+                if let Some(mut c) = self.open_counts.pop() {
+                    c.end = self.time;
+                    if c.end > c.start {
+                        self.voice.counts.push(c);
+                    }
+                }
+            }
             Command::LineEnd { role } => {
                 if let Some(i) = self.open_lines.iter().rposition(|l| l.0 == role) {
                     let (role, label, scope, start, before) = self.open_lines.remove(i);
@@ -1688,6 +1853,7 @@ fn new_builder<'a, 'b>(cx: &'a mut Ctx<'b>, tl: &'a mut Timeline, tk: &'a mut Ti
         inst_changes: vec![],
         pending_texts: vec![],
         open_lines: vec![],
+        open_counts: vec![],
     }
 }
 
@@ -3028,6 +3194,60 @@ mod tests {
         // A bar of only such rests is folded into a multi-bar rest like `R*n`.
         let (s, _) = build_src("#part(flute)[ c1 | r1 | r1 | c1 ]");
         assert!(s.staves[0].voices[0].events[1..3].iter().all(|e| e.kind == M));
+    }
+
+    #[test]
+    fn bar_repeats_take_whole_bars() {
+        let kinds = |src: &str| -> (Vec<(EvKind, Frac)>, Vec<&'static str>) {
+            let (s, d) = build_src(src);
+            (s.staves[0].voices[0].events.iter().map(|e| (e.kind, e.time)).collect(), d.iter().map(|d| d.code).collect())
+        };
+        let br = |bars, index, run| EvKind::BarRepeat { bars, index, run };
+        let (ev, d) = kinds("#part(violin)[ c1 | bar-repeat | bar-repeat | #bar-repeat(times: 2) ]");
+        assert!(d.is_empty(), "{d:?}");
+        let runs: Vec<EvKind> = ev[1..].iter().map(|e| e.0).collect();
+        assert_eq!(runs, vec![br(1, 0, 1), br(1, 0, 2), br(1, 0, 3), br(1, 0, 4)]);
+        assert_eq!(ev[4].1, Frac::int(4));
+        // Any number of bars: five bars of a five-bar repeat, in 3/4.
+        let (ev, d) = kinds("#time(3/4) #part(violin)[ c2. | d | e | f | g | #bar-repeat(5) | a ]");
+        assert!(d.is_empty(), "{d:?}");
+        assert_eq!(ev[5..10].iter().map(|e| e.0).collect::<Vec<_>>(), (0..5).map(|i| br(5, i, 1)).collect::<Vec<_>>());
+        assert_eq!(ev[10].1, Frac::new(30, 4));
+        // Out of place: mid-bar, or with too few bars before it.
+        assert!(kinds("#part(violin)[ c2 #bar-repeat ]").1.contains(&W0017));
+        assert!(kinds("#part(violin)[ c1 | #bar-repeat(2) ]").1.contains(&W0017));
+    }
+
+    #[test]
+    fn counts_cover_their_bars() {
+        let (s, d) = build_src("#part(violin)[ c1 | #count(2, from: 2)[ d1 | bar-repeat | bar-repeat ] | e1 ]");
+        assert!(d.is_empty(), "{d:?}");
+        let c = &s.staves[0].voices[0].counts;
+        assert_eq!(c.len(), 1);
+        assert_eq!((c[0].start, c[0].end, c[0].every, c[0].from), (Frac::int(1), Frac::int(4), Some(2), 2));
+    }
+
+    #[test]
+    fn rhythm_slashes_fall_on_beats() {
+        let slashes = |src: &str| -> Vec<Frac> {
+            let (s, d) = build_src(src);
+            assert!(d.is_empty(), "{d:?}");
+            s.staves[0].voices[0].events.iter().filter(|e| e.kind == EvKind::Slash).map(|e| e.dur).collect()
+        };
+        let q = Frac::new(1, 4);
+        let dq = Frac::new(3, 8);
+        let e = Frac::new(1, 8);
+        assert_eq!(slashes("#part(guitar)[ / / / / ]"), vec![q; 4]);
+        assert_eq!(slashes("#part(guitar)[ #slashes(2) ]"), vec![q; 8]);
+        assert_eq!(slashes("#time(6/8) #part(guitar)[ #slashes ]"), vec![dq; 2]);
+        assert_eq!(slashes("#time(2+2+3/8) #part(guitar)[ #slashes ]"), vec![q, q, dq]);
+        assert_eq!(slashes("#time(cut) #part(guitar)[ #slashes ]"), vec![Frac::new(1, 2); 2]);
+        // From the middle of a beat to its end; an explicit length.
+        assert_eq!(slashes("#part(guitar)[ c8 / / /2 ]"), vec![e, q, Frac::new(1, 2)]);
+        // Notes keep their own carried duration.
+        let (s, _) = build_src("#part(guitar)[ c8 /2 d e /8 ]");
+        let durs: Vec<Frac> = s.staves[0].voices[0].events.iter().map(|e| e.dur).collect();
+        assert_eq!(durs, vec![e, Frac::new(1, 2), e, e, e]);
     }
 
     #[test]

@@ -92,3 +92,6 @@ always matches the parser; the [command reference](commands.md) has them too.
 | `#drawbars("88 8000 000")` | a drawbar organ setting, as a diagram |
 | `attacca`, `#attacca[attacca subito]` | go straight on to the next [movement](../guide/movements.md#attacca) |
 | `\|` `\|\|` `\|.` `\|:` `:\|` `:\|:` `\|!` | barlines |
+| `bar-repeat` `#bar-repeat(4)` `#bar-repeat(times: 3)` | repeat the last bar, the last 4 bars (any number), the last bar three times, see [Repeats](../guide/repeats.md#bar-repeats) |
+| `#count[ … ]` `#count(2, from: 2)[ … ]` | number the bars of the music, printing (4) (8) above the staff, see [Repeats](../guide/repeats.md#counting-the-repeats) |
+| `/` `/4` `#slashes` `#slashes(2)` | rhythm slash: to the next beat, a quarter; slashes to the end of the bar, through two bars |
