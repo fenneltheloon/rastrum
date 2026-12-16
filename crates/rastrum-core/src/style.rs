@@ -96,7 +96,7 @@ style_group!(PageStyle, "page", "Page", "Paper, margins and the size of the musi
 
 style_group!(TextStyle, "text", "Text", "Fonts and sizes for every kind of text. Sizes are in staff spaces (1 staff space at the default 1.75mm rastral size ≈ 5pt)." {
     font: String = s("Noto Serif"); "Font family for all score text (titles, lyrics, expressions, names, tempo marks). Any font Typst can find works: the bundled Noto fonts, fonts in the font paths (`--font-path`, `[fonts] paths` in rastrum.toml) and the system's fonts. Falls back to Noto Serif when missing."
-    display_font: String = s(""); "Font for the title, subtitle and movement headings. Empty: the display cut of `text.font` (Noto Serif Display for Noto Serif, Noto Sans Display for Noto Sans), else `text.font` itself."
+    display_font: String = s(""); "Font for the title, subtitle and movement headings. Empty (the default): `text.font`."
     lyric_font: String = s(""); "Font for lyrics; empty = `text.font`."
     chord_font: String = s(""); "Font for chord symbols; empty = `text.font`."
     tab_font: String = s("Noto Sans"); "Font for tablature fret numbers. Falls back to `text.font` when missing."
