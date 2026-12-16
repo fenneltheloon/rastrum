@@ -8,12 +8,8 @@ use std::path::PathBuf;
 const FONTS: &[&str] = &[
     "noto-serif/NotoSerif[wdth,wght].ttf",
     "noto-serif/NotoSerif-Italic[wdth,wght].ttf",
-    "noto-serif-display/NotoSerifDisplay[wdth,wght].ttf",
-    "noto-serif-display/NotoSerifDisplay-Italic[wdth,wght].ttf",
     "noto-sans/NotoSans[wdth,wght].ttf",
     "noto-sans/NotoSans-Italic[wdth,wght].ttf",
-    "noto-sans-display/NotoSansDisplay[wdth,wght].ttf",
-    "noto-sans-display/NotoSansDisplay-Italic[wdth,wght].ttf",
 ];
 
 fn main() {
