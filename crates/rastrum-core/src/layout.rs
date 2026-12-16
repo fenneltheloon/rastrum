@@ -2290,6 +2290,14 @@ impl<'a> Engraver<'a> {
         for (i, h) in e.heads.iter().enumerate() {
             let g = self.head_glyph_of(si, e, h, up);
             let hx = x + sh.head_dx[i];
+            if crate::noteheads::is_named(g) {
+                // The letter is cut out of the head: hide the staff and
+                // ledger lines behind it, so it reads cleanly.
+                let gd = glyph(g);
+                let (gw, gh) = (gd.width() * hs, (gd.bbox[3] - gd.bbox[1]) * hs);
+                let cy = ypos(h.pos) - (gd.bbox[3] + gd.bbox[1]) / 2.0 * hs;
+                c.erase(hx + gd.bbox[0] * hs + gw * 0.15, cy - gh * 0.35, gw * 0.7, gh * 0.7);
+            }
             c.in_color(self.head_color(e, h), |c| c.glyph_scaled(g, hx, ypos(h.pos), hs, hs));
             let before = c.set_color(acc_color.clone().or_else(|| c.color.clone()));
             if let Some(Some(ax)) = sh.acc_dx.get(i) {

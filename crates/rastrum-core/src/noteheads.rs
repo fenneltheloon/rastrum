@@ -117,6 +117,11 @@ pub fn shape_note_glyph(system: &str, written: Pitch, fifths: i32, log: u8, stem
     crate::glyphs::GLYPH_NAMES.iter().find(|g| **g == name).copied()
 }
 
+/// True for a notehead with a name in it (`noteCBlack`, `noteDoHalf`).
+pub fn is_named(glyph: &str) -> bool {
+    glyph.starts_with("note") && !glyph.starts_with("notehead") && !glyph.starts_with("noteShape")
+}
+
 /// The glyph of a notehead with its name in it: a letter (`letters`,
 /// `german`) or a syllable (`solfege` from the key's do, `fixed-do` from C).
 pub fn name_glyph(style: &str, written: Pitch, fifths: i32, log: u8) -> Option<&'static str> {
