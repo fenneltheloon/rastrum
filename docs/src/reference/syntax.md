@@ -73,6 +73,7 @@ always matches the parser; the [command reference](commands.md) has them too.
 | `c4-p` `c4-f` `c4-sfz` | dynamic, attached to its note with `-` |
 | `c4-<` `c4->` `c4-!` / `c4-<@n` `c4-!@n` | hairpins / named hairpins |
 | `c4-p<` `c4-mf>` / `c4-!f` / `c4-f-<` | a dynamic that starts a hairpin / a hairpin that ends on a dynamic / several marks |
+| `c4-d` `c4-u` / `c4*-d` `c4-u-p` | down-bow, up-bow; after any articulations, before or after a dynamic, see [Bowings](../guide/articulations.md#bowings) |
 | `#chords[ "Cmaj7" s2 "F" s2 ]` | chord symbols on spacers: beside a staff in music (`place: above` / `below`), or system-wide at the top level, see [Chord symbols](../guide/chord-symbols.md) |
 | `c4-3` `c4^3` `c4_3` | fingering, placed by the instrument / above / below; its meaning depends on the instrument, see [Fingering](../guide/fingering.md) |
 | `c1-4-3` `c1-43` | finger substitution on a held note |

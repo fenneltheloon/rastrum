@@ -120,3 +120,31 @@ Bare durations repeat the last note
           (note)
           (bare_duration)
           (bare_duration))))))
+
+========================================
+Bowings attach to notes
+========================================
+
+#part(violin)[ g8*-d a-u b-d-f ]
+
+----------------------------------------
+
+(source_file
+  (command
+    name: (command_name)
+    arguments: (arguments
+      (word))
+    body: (body
+      (note)
+      (attachment
+        (articulation))
+      (attachment
+        (bowing))
+      (note)
+      (attachment
+        (bowing))
+      (note)
+      (attachment
+        (bowing))
+      (attachment
+        (dynamic)))))

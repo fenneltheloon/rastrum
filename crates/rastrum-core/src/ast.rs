@@ -350,6 +350,8 @@ pub enum Articulation {
     Stopped,
     Snap,
     Breath,
+    /// Bow retake: a comma above the staff after the note.
+    Retake,
     Caesura,
 }
 

@@ -114,7 +114,7 @@ pub fn complete(text: &str, offset: usize) -> Vec<Completion> {
     if let Some(node) = &cx.in_args {
         return arguments(text, node, offset, word);
     }
-    // `c4-` …: a dynamic or hairpin after a note.
+    // `c4-` …: a dynamic, hairpin or bowing after a note.
     if before == b'-' && cx.in_music() && ws >= 2 && !b[ws - 2].is_ascii_whitespace() {
         return dynamics(word);
     }
@@ -449,7 +449,7 @@ fn setting_values(element: &str, name: &str, replace: Range<usize>) -> Vec<Compl
 
 fn dynamics(replace: Range<usize>) -> Vec<Completion> {
     let mut out: Vec<Completion> = commands::DYNAMICS.iter().map(|d| Completion::new(*d, CompletionKind::Dynamic, replace.clone()).detail("dynamic")).collect();
-    for (h, d) in [("<", "crescendo hairpin"), (">", "diminuendo hairpin"), ("!", "end the hairpin")] {
+    for (h, d) in [("<", "crescendo hairpin"), (">", "diminuendo hairpin"), ("!", "end the hairpin"), ("d", "down-bow"), ("u", "up-bow")] {
         out.push(Completion::new(h, CompletionKind::Dynamic, replace.clone()).detail(d));
     }
     out

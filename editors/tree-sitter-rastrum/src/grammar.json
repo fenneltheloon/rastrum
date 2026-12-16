@@ -857,6 +857,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "bowing"
+        },
+        {
+          "type": "SYMBOL",
           "name": "fingering"
         },
         {
@@ -929,6 +933,17 @@
         "content": {
           "type": "PATTERN",
           "value": "-[<>!](@[A-Za-z0-9_-]+)?"
+        }
+      }
+    },
+    "bowing": {
+      "type": "IMMEDIATE_TOKEN",
+      "content": {
+        "type": "PREC",
+        "value": 3,
+        "content": {
+          "type": "PATTERN",
+          "value": "-[du]"
         }
       }
     },
