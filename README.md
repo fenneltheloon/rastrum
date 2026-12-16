@@ -47,6 +47,10 @@ In a Typst document (copy or symlink `typst/rastrum` to your local package direc
 
 `rastrum compile doc.typ` also works. The CLI bundles the package as `@local/rastrum:0.1.0`.
 
+## Editors
+
+`rastrum lsp` is a language server with a live preview built in: diagnostics with quick fixes, completion and score templates, hovers, inlay hints (bar numbers, pitches, durations), click-to-source in the preview and a preview that follows the cursor. `editors/` has support for VS Code, Neovim and Vim, Emacs, Zed, JetBrains IDEs, Helix and Notepad++, including a tree-sitter grammar. See the documentation's *Editors* chapter.
+
 ## The language
 
 ### Notes

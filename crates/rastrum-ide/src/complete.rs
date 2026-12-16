@@ -1,0 +1,537 @@
+//! Completions: what may be written at the cursor.
+//!
+//! The command table, the style settings, the rule elements and the
+//! instrument list all come from the compiler, so completion always offers
+//! exactly what the compiler accepts.
+
+use std::ops::Range;
+
+use rastrum_core::commands::{self, Body, CommandDoc, ParamKind, Scope};
+use rastrum_core::rules;
+use rastrum_core::style::Style;
+
+use crate::syntax::{self, Node};
+use crate::templates::TEMPLATES;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CompletionKind {
+    Command,
+    Structure,
+    Argument,
+    Value,
+    Setting,
+    Element,
+    Instrument,
+    Variable,
+    Label,
+    Dynamic,
+    Template,
+}
+
+/// One completion.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct Completion {
+    pub label: String,
+    pub kind: CompletionKind,
+    /// A one-line summary: a signature, a type, an instrument's name.
+    pub detail: String,
+    /// Documentation, Markdown.
+    pub doc: String,
+    /// The text inserted, an LSP snippet when `snippet` is true.
+    pub insert: String,
+    pub snippet: bool,
+    /// The bytes the insertion replaces: the word typed so far.
+    pub replace: Range<usize>,
+    /// What the editor filters on, when not the label.
+    pub filter: Option<String>,
+}
+
+impl Completion {
+    fn new(label: impl Into<String>, kind: CompletionKind, replace: Range<usize>) -> Self {
+        let label = label.into();
+        Completion { insert: label.clone(), label, kind, detail: String::new(), doc: String::new(), snippet: false, replace, filter: None }
+    }
+    fn detail(mut self, d: impl Into<String>) -> Self {
+        self.detail = d.into();
+        self
+    }
+    fn doc(mut self, d: impl Into<String>) -> Self {
+        self.doc = d.into();
+        self
+    }
+    fn snippet(mut self, s: impl Into<String>) -> Self {
+        self.insert = s.into();
+        self.snippet = true;
+        self
+    }
+    fn insert(mut self, s: impl Into<String>) -> Self {
+        self.insert = s.into();
+        self
+    }
+}
+
+fn is_word(c: u8) -> bool {
+    c.is_ascii_alphanumeric() || c == b'-' || c == b'_'
+}
+
+/// Completions at `offset` in `text`.
+pub fn complete(text: &str, offset: usize) -> Vec<Completion> {
+    let offset = offset.min(text.len());
+    if syntax::in_trivia(text, offset) {
+        return include_paths(text, offset);
+    }
+    let b = text.as_bytes();
+    let mut ws = offset;
+    while ws > 0 && is_word(b[ws - 1]) {
+        ws -= 1;
+    }
+    // Outside names (`#bar-repeat`, `@violin-1`), `-` attaches marks to notes.
+    if ws > 0 && !matches!(b[ws - 1], b'#' | b'@') && !(ws < offset && b[ws] == b'#') {
+        while ws < offset && text[ws..offset].contains('-') {
+            ws += text[ws..offset].find('-').unwrap() + 1;
+        }
+    }
+    let word = ws..offset;
+    let before = if ws > 0 { b[ws - 1] } else { b'\n' };
+    let cx = syntax::context(text, offset);
+
+    // `#name`: a command or a variable.
+    if before == b'#' && (ws < 2 || !b[ws - 2].is_ascii_alphanumeric()) {
+        let hash = ws - 1..offset;
+        return commands_at(text, &cx, hash);
+    }
+    // `@label`: a part.
+    if before == b'@' {
+        return labels(text, word);
+    }
+    // `#set ` / `#show `: an element.
+    let line_start = text[..ws].rfind('\n').map_or(0, |i| i + 1);
+    let lead = text[line_start..ws].trim_end();
+    if let Some(kw) = ["#set", "#show"].iter().find(|k| lead.ends_with(*k)) {
+        return elements(word, *kw == "#show");
+    }
+    if let Some(node) = &cx.in_args {
+        return arguments(text, node, offset, word);
+    }
+    // `c4-` …: a dynamic or hairpin after a note.
+    if before == b'-' && cx.in_music() && ws >= 2 && !b[ws - 2].is_ascii_whitespace() {
+        return dynamics(word);
+    }
+    if !cx.in_music() && !word.is_empty() {
+        return templates(word);
+    }
+    vec![]
+}
+
+/// The commands that fit here, and the file's variables.
+fn commands_at(text: &str, cx: &syntax::Context, replace: Range<usize>) -> Vec<Completion> {
+    let music = cx.in_music();
+    let mut out = vec![];
+    for c in commands::COMMANDS {
+        let fits = match c.scope {
+            Scope::TopLevel => !music,
+            Scope::Note | Scope::Here => music,
+            Scope::Anywhere => true,
+            Scope::Structure => structure_fits(c, music),
+        };
+        if !fits {
+            continue;
+        }
+        // The dynamics entry lists only a sample of names: offer them all.
+        if c.names.contains(&"…") {
+            for d in commands::DYNAMICS {
+                out.push(Completion::new(format!("#{d}"), CompletionKind::Dynamic, replace.clone()).detail("dynamic").doc(c.doc).insert(format!("#{d}")));
+            }
+            continue;
+        }
+        for (i, name) in c.names.iter().enumerate() {
+            let kind = if c.scope == Scope::Structure { CompletionKind::Structure } else { CompletionKind::Command };
+            let mut item = Completion::new(format!("#{name}"), kind, replace.clone()).detail(c.signature()).doc(command_doc(c)).snippet(command_snippet(c, name));
+            if i > 0 {
+                item.detail = format!("{} (alias of #{})", item.detail, c.name());
+            }
+            out.push(item);
+        }
+    }
+    for v in variables(text) {
+        out.push(Completion::new(format!("#{v}"), CompletionKind::Variable, replace.clone()).detail("variable").insert(format!("#{v}")));
+    }
+    out
+}
+
+fn structure_fits(c: &CommandDoc, music: bool) -> bool {
+    let place = c.place();
+    if music {
+        place.contains("part") || place.contains("music") || place.contains("staff") || place == "anywhere"
+    } else {
+        place.contains("top level") || place == "anywhere"
+    }
+}
+
+/// `part(${1:label})[\n\t$0\n]`: required arguments as placeholders, then the body.
+pub fn command_snippet(c: &CommandDoc, name: &str) -> String {
+    if !c.syntax.is_empty() {
+        return match c.name() {
+            "let" => "#let ${1:name} = [ $0 ]".to_string(),
+            "include" => "#include \"$0\"".to_string(),
+            "set" => "#set ${1:element}($0)".to_string(),
+            "show" => "#show ${1:element}: $0".to_string(),
+            _ => format!("#{name}"),
+        };
+    }
+    let mut s = format!("#{name}");
+    let mut required: Vec<_> = c.params.iter().filter(|p| p.kind == ParamKind::Required).collect();
+    // With no required argument, the first optional one is worth a placeholder.
+    if required.is_empty() {
+        required.extend(c.params.iter().find(|p| p.kind == ParamKind::Optional));
+    }
+    let mut n = 1;
+    if !required.is_empty() {
+        let args: Vec<String> = required
+            .iter()
+            .map(|p| {
+                let a = format!("${{{n}:{}}}", p.name);
+                n += 1;
+                a
+            })
+            .collect();
+        s.push_str(&format!("({})", args.join(", ")));
+    } else if c.params.iter().all(|p| p.kind == ParamKind::Named) && c.body == Body::None {
+        return s;
+    }
+    match c.body {
+        Body::Music if c.scope == Scope::Structure => s.push_str("[\n\t$0\n]"),
+        Body::Music => s.push_str("[ $0 ]"),
+        Body::Text => s.push_str("[$0]"),
+        Body::None => {}
+    }
+    s
+}
+
+/// A command's documentation, Markdown.
+pub fn command_doc(c: &CommandDoc) -> String {
+    let mut d = format!("```rastrum\n{}\n```\n\n{}\n", c.signature(), c.doc);
+    if !c.params.is_empty() {
+        d.push('\n');
+        for p in c.params {
+            let kind = match p.kind {
+                ParamKind::Required => "",
+                ParamKind::Optional => ", optional",
+                ParamKind::Named => ", named",
+            };
+            d.push_str(&format!("- `{}` ({}{kind}): {}\n", p.name, p.values, p.doc));
+        }
+    }
+    if c.names.len() > 1 {
+        d.push_str(&format!("\nAlso written: {}\n", c.names[1..].iter().map(|n| format!("`#{n}`")).collect::<Vec<_>>().join(", ")));
+    }
+    if !c.example.is_empty() {
+        d.push_str(&format!("\n```rastrum\n{}\n```\n", c.example));
+    }
+    d.push_str(&format!("\n*{}* · {}", c.category, c.place()));
+    d
+}
+
+/// Variables defined with `#let` in this file.
+pub fn variables(text: &str) -> Vec<String> {
+    let mut v = vec![];
+    fn walk(nodes: &[Node], v: &mut Vec<String>) {
+        for n in nodes {
+            if n.name == "let" && !n.detail.is_empty() && !v.contains(&n.detail) {
+                v.push(n.detail.clone());
+            }
+            walk(&n.children, v);
+        }
+    }
+    walk(&syntax::outline(text), &mut v);
+    v
+}
+
+/// Part labels written in this file (`#part(violin1`).
+pub fn part_labels(text: &str) -> Vec<String> {
+    let mut v = vec![];
+    fn walk(nodes: &[Node], v: &mut Vec<String>) {
+        for n in nodes {
+            if n.name == "part" && !n.detail.is_empty() && !v.contains(&n.detail) {
+                v.push(n.detail.clone());
+            }
+            walk(&n.children, v);
+        }
+    }
+    walk(&syntax::outline(text), &mut v);
+    v
+}
+
+fn labels(text: &str, replace: Range<usize>) -> Vec<Completion> {
+    part_labels(text).into_iter().map(|l| Completion::new(l, CompletionKind::Label, replace.clone()).detail("part")).collect()
+}
+
+fn elements(replace: Range<usize>, show: bool) -> Vec<Completion> {
+    let mut out = vec![];
+    let groups = Style::docs();
+    for name in rules::all_names() {
+        let mut c = Completion::new(name, CompletionKind::Element, replace.clone());
+        if let Some(e) = rules::element(name) {
+            c = c.detail(if e.is_text() { "text element" } else { "element" }).doc(e.doc);
+        } else if let Some(g) = groups.iter().find(|g| g.key == name) {
+            c = c.detail(format!("style group: {}", g.title)).doc(g.doc);
+        } else {
+            c = c.detail(match name {
+                "page" => "paper, margins and Typst page arguments",
+                "info" => "header fields: title, composer, …",
+                "instrument" => "change the player's instrument",
+                _ => "",
+            });
+        }
+        if !show {
+            c = c.snippet(format!("{name}($0)"));
+        } else if !rules::element(name).is_some_and(|e| e.is_text()) {
+            continue;
+        }
+        out.push(c);
+    }
+    if show {
+        for s in rules::TYPST_SELECTORS {
+            out.push(Completion::new(*s, CompletionKind::Element, replace.clone()).detail("Typst element in text"));
+        }
+        out.push(Completion::new("\"text\"", CompletionKind::Element, replace.clone()).detail("this text, wherever it appears").snippet("\"$1\": $0"));
+    }
+    out
+}
+
+/// What a command's argument list can take at the cursor.
+fn arguments(text: &str, node: &Node, offset: usize, word: Range<usize>) -> Vec<Completion> {
+    let args = node.args.clone().unwrap_or(offset..offset);
+    let inside = &text[args.start..offset];
+    // The argument being written: after the last top-level comma.
+    let current = inside.rsplit(',').next().unwrap_or("").trim_start();
+    let named = current.split_once(':').map(|(n, _)| n.trim());
+    let positional_index = inside.matches(',').count();
+    if node.name == "set" {
+        let element = node.detail.as_str();
+        return match named {
+            Some(n) => setting_values(element, n, word),
+            None => setting_names(element, word),
+        };
+    }
+    let Some((c, _)) = commands::lookup(&node.name) else { return vec![] };
+    if let Some(n) = named {
+        return match c.param(n) {
+            Some(p) => values(p.values, word),
+            None => vec![],
+        };
+    }
+    let mut out = vec![];
+    // A positional argument: its values, if the command lists them.
+    if let Some(p) = c.positional().nth(positional_index) {
+        if node.name == "part" && p.name == "label" {
+            out.extend(instrument_ids(word.clone()));
+        } else {
+            out.extend(values(p.values, word.clone()));
+        }
+    }
+    // Named arguments not given yet.
+    for p in c.params {
+        if inside.contains(&format!("{}:", p.name)) {
+            continue;
+        }
+        if p.kind == ParamKind::Required && positional_index == 0 {
+            continue;
+        }
+        out.push(Completion::new(format!("{}:", p.name), CompletionKind::Argument, word.clone()).detail(p.values).doc(p.doc).snippet(format!("{}: $0", p.name)).filter_as(p.name));
+    }
+    out
+}
+
+impl Completion {
+    fn filter_as(mut self, f: &str) -> Self {
+        self.filter = Some(f.to_string());
+        self
+    }
+}
+
+/// Values from a parameter's description: `above | below | auto`, `bool`.
+fn values(spec: &str, replace: Range<usize>) -> Vec<Completion> {
+    if spec == "bool" {
+        return ["true", "false"].iter().map(|v| Completion::new(*v, CompletionKind::Value, replace.clone())).collect();
+    }
+    if spec.contains("instrument") {
+        return instrument_ids(replace);
+    }
+    if !spec.contains('|') {
+        return vec![];
+    }
+    spec.split('|')
+        .map(str::trim)
+        .filter(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '"' | '.')))
+        .map(|v| Completion::new(v, CompletionKind::Value, replace.clone()))
+        .collect()
+}
+
+fn instrument_ids(replace: Range<usize>) -> Vec<Completion> {
+    use rastrum_core::instruments::INSTRUMENTS;
+    INSTRUMENTS
+        .iter()
+        .map(|i| {
+            let mut c = Completion::new(i.id, CompletionKind::Instrument, replace.clone()).detail(i.name);
+            if !i.aliases.is_empty() {
+                c.filter = Some(format!("{} {}", i.id, i.aliases.join(" ")));
+            }
+            c
+        })
+        .collect()
+}
+
+/// The settings `#set element(…)` takes.
+fn setting_names(element: &str, replace: Range<usize>) -> Vec<Completion> {
+    let mut out = vec![];
+    let arg = |name: &str, detail: String, doc: &str| Completion::new(format!("{name}:"), CompletionKind::Setting, replace.clone()).detail(detail).doc(doc.to_string()).snippet(format!("{name}: $0")).filter_as(name);
+    match element {
+        "info" => {
+            for f in rules::INFO_FIELDS {
+                out.push(arg(f, "header field".into(), "Typst markup in brackets, `[…]`, or a string."));
+            }
+            return out;
+        }
+        "page" => {
+            for (n, d) in [("paper", "a paper name (`a4`, `letter`), a size (`230mm x 305mm`) or `auto`"), ("margin", "a length, or `(top: …, x: …)`"), ("flipped", "landscape: `true`"), ("width", "a length"), ("height", "a length"), ("numbering", "page numbers: `\"1\"`, `none`"), ("header", "Typst content"), ("footer", "Typst content")] {
+                out.push(arg(n, "page".into(), d));
+            }
+            return out;
+        }
+        _ => {}
+    }
+    let el = rules::element(element);
+    let group = el.and_then(|e| e.group).unwrap_or(element);
+    for g in Style::docs().into_iter().filter(|g| g.key == group) {
+        for s in g.settings {
+            let name = s.key.trim_start_matches(&format!("{}.", g.key)).to_string();
+            out.push(arg(&name, format!("{} = {}", s.ty, s.default), s.doc));
+        }
+    }
+    if let Some(e) = el {
+        for (a, key) in e.settings {
+            out.push(arg(a, key.to_string(), ""));
+        }
+        if e.is_text() {
+            for a in rules::TEXT_ARGS {
+                out.push(arg(a, "text()".into(), "A Typst `text()` argument."));
+            }
+        }
+    }
+    out
+}
+
+/// Values of a setting, where they are few.
+fn setting_values(element: &str, name: &str, replace: Range<usize>) -> Vec<Completion> {
+    let group = rules::element(element).and_then(|e| e.group).unwrap_or(element);
+    let key = format!("{group}.{name}");
+    for g in Style::docs() {
+        if let Some(s) = g.settings.iter().find(|s| s.key == key) {
+            if s.ty == "bool" {
+                return values("bool", replace);
+            }
+            // Choices are listed in the doc as `a`, `b` or `c`.
+            let mut v: Vec<Completion> = vec![];
+            let doc = s.doc;
+            for part in doc.split('`').skip(1).step_by(2) {
+                let quoted = format!("\"{}\"", part.trim_matches('"'));
+                if part.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') && !part.is_empty() && !v.iter().any(|c| c.label == quoted) {
+                    v.push(Completion::new(quoted, CompletionKind::Value, replace.clone()).detail(s.ty));
+                }
+            }
+            return v;
+        }
+    }
+    vec![]
+}
+
+fn dynamics(replace: Range<usize>) -> Vec<Completion> {
+    let mut out: Vec<Completion> = commands::DYNAMICS.iter().map(|d| Completion::new(*d, CompletionKind::Dynamic, replace.clone()).detail("dynamic")).collect();
+    for (h, d) in [("<", "crescendo hairpin"), (">", "diminuendo hairpin"), ("!", "end the hairpin")] {
+        out.push(Completion::new(h, CompletionKind::Dynamic, replace.clone()).detail(d));
+    }
+    out
+}
+
+fn templates(replace: Range<usize>) -> Vec<Completion> {
+    TEMPLATES
+        .iter()
+        .map(|t| {
+            let mut c = Completion::new(format!("template: {}", t.title), CompletionKind::Template, replace.clone()).detail("score template").doc(format!("{}\n\n```rastrum\n{}```", t.doc, crate::templates::expand(t.snippet))).snippet(t.snippet);
+            c.filter = Some(format!("template score {} {}", t.id, t.title.to_lowercase()));
+            c
+        })
+        .collect()
+}
+
+/// In `#include "…"`: nothing here (the server completes paths, since it
+/// knows the folder).
+fn include_paths(_text: &str, _offset: usize) -> Vec<Completion> {
+    vec![]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn labels_at(src: &str) -> Vec<String> {
+        let at = src.find('|').unwrap();
+        let text = src.replacen('|', "", 1);
+        complete(&text, at).into_iter().map(|c| c.label).collect()
+    }
+
+    #[test]
+    fn commands_where_they_fit() {
+        let top = labels_at("#ke|");
+        assert!(top.contains(&"#key".to_string()));
+        assert!(top.contains(&"#part".to_string()));
+        assert!(!top.contains(&"#fermata".to_string()));
+        let music = labels_at("#part(flute)[ c4 #fe| ]");
+        assert!(music.contains(&"#fermata".to_string()));
+        assert!(music.contains(&"#ff".to_string()));
+        assert!(!music.contains(&"#movement".to_string()));
+    }
+
+    #[test]
+    fn snippets_have_their_arguments_and_body() {
+        let (c, _) = commands::lookup("part").unwrap();
+        assert_eq!(command_snippet(c, "part"), "#part(${1:label})[\n\t$0\n]");
+        let (c, _) = commands::lookup("tuplet").unwrap();
+        assert!(command_snippet(c, "tuplet").starts_with("#tuplet(${1:"));
+    }
+
+    #[test]
+    fn arguments_and_values() {
+        assert!(labels_at("#part(vio|").contains(&"violin".to_string()));
+        assert!(labels_at("#part(flute, |").contains(&"name:".to_string()));
+        assert!(labels_at("#set beams(|").contains(&"thickness:".to_string()));
+        assert!(labels_at("#set tempo(|").contains(&"weight:".to_string()));
+        assert!(labels_at("#set |").contains(&"beams".to_string()));
+        assert!(labels_at("#set info(|").contains(&"composer:".to_string()));
+        let v = labels_at("#mark(enclosure: |");
+        assert!(v.contains(&"circle".to_string()), "{v:?}");
+    }
+
+    #[test]
+    fn lines() {
+        let m = labels_at("#part(flute)[ c4 #li| ]");
+        assert!(m.contains(&"#line".to_string()), "{m:?}");
+        assert!(labels_at("#part(flute)[ c4 #endl| ]").contains(&"#endline".to_string()));
+        assert!(labels_at("#part(flute)[ <c e g>2 #vl| ]").contains(&"#vline".to_string()));
+        let v = labels_at("#part(flute)[ c4 #line(end: |) ]");
+        assert!(v.contains(&"hook".to_string()), "{v:?}");
+        assert!(labels_at("#part(flute)[ c4 #line(|) ]").contains(&"dashed".to_string()));
+        assert!(labels_at("#set |").contains(&"lines".to_string()));
+    }
+
+    #[test]
+    fn variables_labels_dynamics_templates() {
+        assert!(labels_at("#let motif = [ c d ]\n#part(flute)[ #mo| ]").contains(&"#motif".to_string()));
+        assert!(labels_at("#part(oboe)[ c1 ]\n#part(flute)[ #cue(@|) ]").contains(&"oboe".to_string()));
+        assert!(labels_at("#part(flute)[ c4-m| ]").contains(&"mf".to_string()));
+        assert!(labels_at("pia|").iter().any(|l| l.starts_with("template:")));
+        assert!(labels_at("// #ke|").is_empty());
+    }
+}

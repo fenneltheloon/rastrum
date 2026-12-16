@@ -1,0 +1,65 @@
+;; Rastrum highlights. Capture names follow the common set that Neovim,
+;; Zed, Helix and Emacs (treesit) themes understand.
+
+(line_comment) @comment
+(block_comment) @comment
+
+;; Structure and rules
+["#let" "#include" "#set" "#show"] @keyword
+(let_binding name: (word) @variable)
+(set_rule element: (word) @type)
+(show_rule selector: (word) @type)
+(show_rule ":" @punctuation.delimiter)
+(transform) @string.special
+
+;; Commands: `#name`. Structural ones are keywords.
+(command name: (command_name) @function)
+((command name: (command_name) @keyword)
+  (#match? @keyword "^#(part|staff|voices|movement|global|score|parts|lyrics|dynamics|chords|only|cue|tab)$"))
+((command name: (command_name) @constant.builtin)
+  (#match? @constant.builtin "^#(p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|fp|fz|rfz?|sfzp|n|pf|[<>!])$"))
+(call name: (word) @function)
+
+;; Arguments
+(argument_name) @property
+(label) @label
+(number) @number
+(string) @string
+(escape) @string.escape
+(content) @string
+
+;; Music
+(note) @variable.parameter
+(tab_note) @variable.parameter
+(chord ["<"] @punctuation.bracket)
+(chord_end) @punctuation.bracket
+(rest) @variable.builtin
+(slash) @variable.builtin
+(barline) @punctuation.special
+(tie) @operator
+(slur) @punctuation.bracket
+(dynamic) @constant.builtin
+(hairpin) @constant.builtin
+(fingering) @number
+(articulation) @operator
+
+;; Commands written bare, without `#` (`c4 fermata`). Kept in step with the
+;; compiler's command table by a test in crates/rastrum-ide.
+((word) @function.builtin
+ (#any-of? @function.builtin
+  "accent" "acciaccatura" "anacrusis" "appoggiatura" "attacca" "autobeam" "bar-count"
+  "bar-repeat" "barre" "beamgroups" "beaming" "break" "breath" "breathe" "caesura" "capo"
+  "chords" "clef" "coda" "count" "cresc" "cue" "decresc" "dim" "downbow" "drawbars" "dynamics"
+  "ending" "f" "fermata" "ff" "fff" "finger" "fingering" "flageolet" "fp" "fz" "global" "grace"
+  "endline" "hand" "harmonic" "head" "key" "lh" "line" "linebreak" "loco" "lyrics" "manual" "marcato" "mark"
+  "markup" "mf" "mordent" "movement" "mp" "n" "nobeam" "notehead" "oneVoice" "only" "open"
+  "ottava" "p" "part" "partial" "parts" "ped" "pedal" "pedals" "pedup" "percent" "pickup"
+  "position" "pp" "ppp" "prall" "registration" "rehearsal" "repeat-bars" "rf" "rfz" "rh" "score"
+  "segno" "sf" "sffz" "sfp" "sfz" "slashed-grace" "slashes" "snap" "snappizz" "staccatissimo"
+  "staccato" "staff" "stem" "stemauto" "stemdown" "stemup" "stopped" "stops" "sul" "sustainOff"
+  "sustainOn" "tab" "tablature" "tempo" "tenuto" "text" "time" "times" "tr" "transpose" "trill"
+  "tuning" "tuplet" "turn" "unped" "upbow" "voiceOne" "voiceTwo" "voices" "vline" "volta"
+  "pppppp" "ppppp" "pppp" "ffff" "fffff" "ffffff" "sfpp" "sfzp" "pf"))
+
+["(" ")" "[" "]"] @punctuation.bracket
+["," "="] @punctuation.delimiter

@@ -1,0 +1,19 @@
+{
+  "grammars": [
+    {
+      "name": "rastrum",
+      "camelcase": "Rastrum",
+      "scope": "source.rastrum",
+      "path": ".",
+      "file-types": ["ras"],
+      "highlights": "queries/highlights.scm",
+      "injection-regex": "^(rastrum|ras)$"
+    }
+  ],
+  "metadata": {
+    "version": "0.1.0",
+    "license": "Apache-2.0",
+    "description": "Rastrum music markup",
+    "links": { "repository": "https://github.com/fenneltheloon/rastrum" }
+  }
+}

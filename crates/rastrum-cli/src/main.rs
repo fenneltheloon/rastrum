@@ -5,7 +5,12 @@
 //! available as `@local/rastrum:0.1.0` (and `@preview/rastrum:0.1.0`).
 
 mod fonts;
+mod lsp;
 mod mdbook;
+mod overlay;
+mod preview;
+mod profile;
+mod srcmap;
 mod watch;
 mod world;
 
@@ -24,8 +29,10 @@ USAGE:
   rastrum compile [<input.ras|input.typ>] [-o <output>] [options]
   rastrum watch   [<input.ras|input.typ>] [-o <output>] [options]
                                                     compile, then recompile on every change
-  rastrum preview [<input.ras|input.typ>] [--port <n>] [--open] [options]
-                                                    live preview in the browser, updated as you type
+  rastrum preview [<input.ras|input.typ>] [--port <n>] [--open] [--jump <command>] [options]
+                                                    live preview in the browser, updated as you type;
+                                                    --jump runs a command on a click, e.g.
+                                                    --jump \"code -g {file}:{line}:{column}\"
   rastrum build   [<input.ras>] [-o <score.pdf>] [options]   full score and every part score
   rastrum parts   [<input.ras>] [-o <dir>] [options]   one part score per part
   rastrum check   [<input.ras>] [--json]            report errors and warnings
@@ -41,6 +48,8 @@ USAGE:
   rastrum new <file.ras> [--instruments a,b,c]      start a new score
   rastrum new <folder> --movements \"A,B\" [--layout by-movement|by-player] [--instruments a,b]
                                                     start a project of several movements
+  rastrum lsp                                       language server (stdio), with the preview
+  rastrum profile [<input.ras>]                     time each phase of a compilation
   rastrum mdbook                                    mdbook preprocessor (see docs)
 
 OPTIONS:
@@ -131,6 +140,9 @@ struct Args {
     ignore_system_fonts: bool,
     /// `migrate --dry-run`: show the changes without writing them.
     dry_run: bool,
+    /// `preview --jump <command>`: run on a click in the preview, with
+    /// `{file}`, `{line}` and `{column}` filled in.
+    jump: Option<String>,
 }
 
 /// Whether diagnostics are drawn in colour (`--color`).
@@ -230,6 +242,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
             "--watch" | "-w" => a.watch = true,
             "--port" => a.port = Some(val(&arg)?.parse().map_err(|_| "--port expects a number")?),
             "--open" => a.open = true,
+            "--jump" => a.jump = Some(val(&arg)?),
             "--dry-run" => a.dry_run = true,
             "--color" | "--colour" => a.color = Some(val(&arg)?),
             "-h" | "--help" => a.cmd = "help".into(),
@@ -272,6 +285,9 @@ fn main() -> ExitCode {
     if args.cmd == "preview" {
         return watch::preview(&args);
     }
+    if args.cmd == "lsp" {
+        return lsp::run();
+    }
     if args.watch && matches!(args.cmd.as_str(), "compile" | "c" | "build" | "parts") {
         return watch::watch(&args);
     }
@@ -297,6 +313,7 @@ fn run(args: &Args) -> ExitCode {
         }
         "new" => new_score(&args),
         "mdbook" => mdbook::run(args.query.as_deref()),
+        "profile" => profile::run(&args),
         "help" | "--help" | "-h" => {
             print!("{HELP}");
             Ok(())
@@ -331,7 +348,7 @@ impl Project {
     fn open(args: &Args) -> Result<Project, String> {
         let path = args.input.clone().ok_or("missing input file")?;
         watch::depend_on([path.clone()]);
-        let src = std::fs::read_to_string(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        let src = overlay::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
         Ok(Project { path, src, files: RefCell::new(HashMap::new()) })
     }
 
@@ -346,7 +363,7 @@ impl Project {
         }
         let p = self.dir().join(rel);
         watch::depend_on([p.clone()]);
-        let text = std::fs::read_to_string(&p).map_err(|e| format!("cannot read {}: {e}", p.display()))?;
+        let text = overlay::read(&p).map_err(|e| format!("cannot read {}: {e}", p.display()))?;
         self.files.borrow_mut().insert(rel.to_string(), text.clone());
         Ok(text)
     }
@@ -462,7 +479,7 @@ fn find_config(dir: &Path) -> Result<Option<(PathBuf, Config)>, String> {
 /// given, the output folder, and for a file the main file includes, which
 /// movement and part it is.
 fn in_project(mut a: Args) -> Result<Args, String> {
-    if !matches!(a.cmd.as_str(), "compile" | "c" | "build" | "parts" | "check" | "engrave" | "svg" | "preview" | "migrate") {
+    if !matches!(a.cmd.as_str(), "compile" | "c" | "build" | "parts" | "check" | "engrave" | "svg" | "preview" | "migrate" | "profile") {
         return Ok(a);
     }
     if a.input.as_ref().is_some_and(|p| p.extension().is_some_and(|e| e == "typ")) {
@@ -550,6 +567,7 @@ fn ras_document(project: &Project, opts: &Options) -> Result<typst_layout::Paged
         }
     };
     project.report(&engraved.diagnostics);
+    srcmap::record(&engraved, &project.path, &project.dir());
     typeset_with(&engraved, project.dir(), Some(project))
 }
 

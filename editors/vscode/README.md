@@ -1,5 +1,20 @@
 # Rastrum for VS Code
 
-Syntax highlighting for `.ras` files and for ```` ```rastrum ```` blocks inside Typst documents.
+Everything for writing Rastrum scores in VS Code, from the `rastrum` language server (`rastrum lsp`):
 
-Install locally: `ln -s "$PWD" ~/.vscode/extensions/rastrum-0.1.0` (from this folder), then reload VS Code.
+- syntax highlighting for `.ras` files and for ```` ```rastrum ```` blocks in Typst documents;
+- errors and warnings as you type, with the compiler's suggested fixes as quick fixes;
+- completion of commands (with their arguments as snippets), settings, instruments, part labels, dynamics and variables, and score templates (type `template` at the top of a file, or run **Rastrum: New Score from Template**);
+- hovers that document commands and settings, and tell you a note's pitch, duration, bar and beat;
+- inlay hints: bar numbers, and optionally pitches and carried-over durations (`rastrum.inlayHints.*`);
+- the outline, folding, go to definition and references for variables and part labels, links to included files;
+- a live preview beside the editor: click a note to jump to its source; the preview follows the cursor (`rastrum.preview.followCursor`) and, optionally, the editor follows the preview's scrolling (`rastrum.preview.syncScroll`);
+- buttons in the editor's title bar: **Preview**, **Export** (PDF, SVG, PNG, full score and parts) and **Profile**.
+
+## Install
+
+1. Install `rastrum` (`cargo install --path crates/rastrum-cli` from the repository) so that `rastrum` is on your `PATH`, or set `rastrum.serverPath`.
+2. Build the extension: `npm install && npm run compile` in this folder.
+3. Link it into VS Code: `ln -s "$PWD" ~/.vscode/extensions/rastrum-0.2.0`, then reload the window. (Or `npx @vscode/vsce package` and install the `.vsix`.)
+
+See the documentation's *Editors* chapter for every setting.

@@ -1,0 +1,14 @@
+[
+  {
+    "label": "Rastrum: preview",
+    "command": "rastrum",
+    "args": ["preview", "$ZED_FILE", "--open", "--jump", "zed {file}:{line}:{column}"],
+    "use_new_terminal": false,
+    "reveal": "never"
+  },
+  { "label": "Rastrum: export PDF", "command": "rastrum", "args": ["compile", "$ZED_FILE"] },
+  { "label": "Rastrum: export SVG", "command": "rastrum", "args": ["compile", "$ZED_FILE", "-f", "svg"] },
+  { "label": "Rastrum: export PNG", "command": "rastrum", "args": ["compile", "$ZED_FILE", "-f", "png"] },
+  { "label": "Rastrum: full score and parts", "command": "rastrum", "args": ["build", "$ZED_FILE"] },
+  { "label": "Rastrum: profile", "command": "rastrum", "args": ["profile", "$ZED_FILE"] }
+]
