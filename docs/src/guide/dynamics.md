@@ -56,6 +56,9 @@ them. They never touch. Set its size with `dynamics.hairpin-gap`:
 Hairpins that cross a system break are drawn open at the break, so the reader
 can see they continue.
 
+A gradual change written out in words, *cresc. - - -*, is a
+[line](lines.md) with text: `#line(dashed, text: "cresc.")[ … ]`.
+
 ## Overlapping hairpins
 
 Give a hairpin a name with `@name` to let it overlap others. Named hairpins end

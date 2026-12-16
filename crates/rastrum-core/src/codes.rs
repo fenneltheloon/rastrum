@@ -549,8 +549,9 @@ W0004, "note out of range", r##"A note is outside the usual range of the part's 
 #part(flute)[ c'4 d e f ]
 ```
 "##;
-W0005, "unmatched slur or hairpin", r##"A slur is never closed, a hairpin is never ended, or an end has no open slur
-or hairpin to close.
+W0005, "unmatched slur, hairpin or line", r##"A slur is never closed, a hairpin or a line is never ended, or an end
+(`)`, `-!`, `#endline`) has no open slur, hairpin or line to close. A line
+that is never ended runs to the end of its music.
 
 ```rastrum
 #part(violin)[ c4( d e f ]

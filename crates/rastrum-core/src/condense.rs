@@ -16,7 +16,7 @@
 
 use std::collections::HashMap;
 
-use crate::model::{Dir, EvKind, Event, Hairpin, Part, Score, Staff, Tuplet, Voice};
+use crate::model::{Dir, EvKind, Event, Hairpin, Line, Part, Score, Staff, Tuplet, VLine, Voice};
 use crate::pitch::Frac;
 use crate::style::Style;
 
@@ -299,6 +299,20 @@ fn merge(parts: &[Part], staves: &[Staff], group: &[usize], style: &Style, nmeas
             if let (Some(&(va, ea)), Some(&(vb, eb))) = (map.get(&(p, h.start)), map.get(&(p, h.end))) {
                 if va == vb && ea < eb && !out[va].hairpins.iter().any(|x| x.start == ea && x.end == eb) {
                     out[va].hairpins.push(Hairpin { start: ea, end: eb, cresc: h.cresc });
+                }
+            }
+        }
+        for l in &v.lines {
+            if let (Some(&(va, ea)), Some(&(vb, eb))) = (map.get(&(p, l.start)), map.get(&(p, l.end))) {
+                if va == vb && ea <= eb && !out[va].lines.iter().any(|x| x.start == ea && x.end == eb && x.spec == l.spec) {
+                    out[va].lines.push(Line { start: ea, end: eb, spec: l.spec.clone() });
+                }
+            }
+        }
+        for l in &v.vlines {
+            if let Some(&(va, ea)) = map.get(&(p, l.at)) {
+                if !out[va].vlines.iter().any(|x| x.at == ea) {
+                    out[va].vlines.push(VLine { at: ea, spec: l.spec.clone() });
                 }
             }
         }
