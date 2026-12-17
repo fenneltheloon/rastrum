@@ -127,20 +127,20 @@ It still carries the engraver, the Rastrum Typst package, Bravura and the Noto
 fonts: the package and the fonts are unpacked once into rastrum's cache folder
 (`~/.cache/rastrum` on Linux, `~/Library/Caches/rastrum` on macOS,
 `%LOCALAPPDATA%\rastrum` on Windows, or `RASTRUM_CACHE_DIR`) and handed to
-Typst, so scores come out exactly as with the built-in compiler. `.typ`
-documents find the package as `@local/rastrum:0.1.0` too. Your own `@local`
-packages are not visible to them while rastrum compiles them; `@preview`
-packages are.
+Typst, so scores come out exactly as with the built-in compiler. Everything
+else works the same too: the live preview with click-to-source, and Typst
+errors in a score's markup reported at their place in the `.ras` file
+(E0204), from `compile` and from `check`.
 
-What only the built-in compiler can do:
+`.typ` documents find the package as `@local/rastrum:0.1.0`, and, unlike with
+the built-in compiler, your other packages as well: your own `@local` ones
+(from `TYPST_PACKAGE_PATH`, or Typst's usual package folder) and `@preview`
+ones. Rastrum keeps a folder of links to your packages and its own in its
+cache folder, and passes it to Typst.
 
-- **Click-to-source in the live preview**, and the preview following the
-  editor's cursor. The preview itself works, and updates as you type.
-- **Typst errors in a score's markup reported in the `.ras` file**
-  (E0204): Typst's own message, pointing into the package, is shown instead,
-  and `rastrum check` does not run Typst.
-- **Incremental typesetting**: every compilation runs `typst` afresh, which
-  takes a little longer in watch mode and the preview.
+The one difference is speed: every compilation runs `typst` afresh, without
+the built-in compiler's in-memory caches, so watch mode and the preview take
+a little longer after each edit.
 
 The full build also accepts `--typst` and `RASTRUM_TYPST`, to try a newer
 Typst without rebuilding.

@@ -447,8 +447,17 @@ pub fn typeset_with(engraved: &rastrum_core::Output, dir: PathBuf, files: Option
     let mut generated = vec![("/__rastrum__.json".to_string(), json)];
     generated.extend(svgs);
     if external::active() {
-        let _ = (dir, files);
-        return external::Job::generated(&main, generated).map(Doc::External);
+        let _ = dir;
+        let job = external::Job::generated(&main, generated)?;
+        let Some(files) = files else { return Ok(Doc::External(job)) };
+        // Typst runs later, when the document is written: keep what it
+        // takes to report the score's markup errors then.
+        let (engraved, files) = (engraved.clone(), FileSnapshot::of(files));
+        let explain = move || {
+            let diags = markup_diagnostics(&engraved, &files);
+            (!diags.is_empty()).then(|| format!("{RENDERED}{}", rastrum_core::diagnostic::render_all(&diags, &files, color())))
+        };
+        return Ok(Doc::External(job.on_package_error(Box::new(explain))));
     }
     #[cfg(feature = "embed-typst")]
     return typeset_embedded(engraved, dir, files, main, generated);
@@ -477,17 +486,43 @@ fn typeset_embedded(engraved: &rastrum_core::Output, dir: PathBuf, files: Option
     Err(format!("{RENDERED}{}", errs.iter().map(|e| w.format_diag(e)).collect::<Vec<_>>().join("\n")))
 }
 
-/// Check each piece of Typst markup in an engraving on its own, and report
-/// its errors at the markup's place in the source files. Without the
-/// embedded Typst this is left to Typst when the score is typeset.
-#[cfg(not(feature = "embed-typst"))]
-fn markup_diagnostics(_: &rastrum_core::Output, _: &dyn rastrum_core::diagnostic::Files) -> Vec<Diagnostic> {
-    vec![]
+/// The sources of a score, copied, to report diagnostics in after the
+/// project that read them is gone.
+struct FileSnapshot {
+    names: HashMap<String, String>,
+    texts: HashMap<String, String>,
+    included: Vec<String>,
+}
+
+impl FileSnapshot {
+    fn of(files: &dyn rastrum_core::diagnostic::Files) -> FileSnapshot {
+        let included = files.included();
+        let all = std::iter::once(String::new()).chain(included.iter().cloned());
+        let (mut names, mut texts) = (HashMap::new(), HashMap::new());
+        for f in all {
+            names.insert(f.clone(), files.name(&f));
+            if let Some(t) = files.text(&f) {
+                texts.insert(f, t);
+            }
+        }
+        FileSnapshot { names, texts, included }
+    }
+}
+
+impl rastrum_core::diagnostic::Files for FileSnapshot {
+    fn name(&self, file: &str) -> String {
+        self.names.get(file).cloned().unwrap_or_else(|| file.to_string())
+    }
+    fn text(&self, file: &str) -> Option<String> {
+        self.texts.get(file).cloned()
+    }
+    fn included(&self) -> Vec<String> {
+        self.included.clone()
+    }
 }
 
 /// Check each piece of Typst markup in an engraving on its own, and report
 /// its errors at the markup's place in the source files.
-#[cfg(feature = "embed-typst")]
 fn markup_diagnostics(engraved: &rastrum_core::Output, files: &dyn rastrum_core::diagnostic::Files) -> Vec<Diagnostic> {
     let mut names: Vec<String> = engraved.systems.iter().flat_map(|s| s.dynamics.keys().cloned()).collect();
     names.sort();
@@ -495,11 +530,15 @@ fn markup_diagnostics(engraved: &rastrum_core::Output, files: &dyn rastrum_core:
     let mut seen = std::collections::HashSet::new();
     let mut out = vec![];
     let file_names: Vec<String> = std::iter::once(String::new()).chain(files_of(files)).collect();
-    for t in engraved.systems.iter().flat_map(|s| &s.texts).filter(|t| t.markup && t.role != "chord") {
-        if !seen.insert(t.text.clone()) {
-            continue;
-        }
-        for (range, msg, hints) in world::RWorld::markup_errors(&t.text, &names) {
+    let texts: Vec<_> = engraved.systems.iter().flat_map(|s| &s.texts).filter(|t| t.markup && t.role != "chord").filter(|t| seen.insert(t.text.clone())).collect();
+    let rules = rules_to_check(engraved);
+    // All of it checked at once: with an installed Typst, one run.
+    let mut queries: Vec<(String, Vec<String>)> = texts.iter().map(|t| (t.text.clone(), names.clone())).collect();
+    queries.extend(rules.iter().map(|(_, _, code)| (code.clone(), vec![])));
+    let mut results = markup_errors_all(&queries);
+    let rule_results = results.split_off(texts.len());
+    for (t, errors) in texts.into_iter().zip(results) {
+        for (range, msg, hints) in errors {
             let mut d = Diagnostic::unlocated(rastrum_core::Severity::Error, msg);
             d.code = rastrum_core::codes::E0204;
             d.label = "in this Typst markup".into();
@@ -519,14 +558,28 @@ fn markup_diagnostics(engraved: &rastrum_core::Output, files: &dyn rastrum_core:
             out.push(d);
         }
     }
-    out.extend(rule_diagnostics(engraved, files, &file_names));
+    out.extend(rule_diagnostics(&rules, rule_results, files, &file_names));
     out
 }
 
-/// Check each of the score's set and show rules on its own, and report its
-/// errors at the rule in the source files.
-#[cfg(feature = "embed-typst")]
-fn rule_diagnostics(engraved: &rastrum_core::Output, files: &dyn rastrum_core::diagnostic::Files, file_names: &[String]) -> Vec<Diagnostic> {
+/// A Typst error in a piece of markup: its byte range in the markup, the
+/// message and the hints.
+pub(crate) type MarkupError = (std::ops::Range<usize>, String, Vec<String>);
+
+/// The Typst errors of each piece of markup, evaluated on its own with its
+/// names (dynamics) defined: by the embedded Typst when rastrum has one,
+/// else by the installed one.
+fn markup_errors_all(queries: &[(String, Vec<String>)]) -> Vec<Vec<MarkupError>> {
+    #[cfg(feature = "embed-typst")]
+    return queries.iter().map(|(text, names)| world::RWorld::markup_errors(text, names)).collect();
+    #[cfg(not(feature = "embed-typst"))]
+    external::markup_errors(queries)
+}
+
+/// The score's set and show rules on text that are not the defaults, each
+/// once: the rule, the code before its body as Typst is given it, and that
+/// code.
+fn rules_to_check(engraved: &rastrum_core::Output) -> Vec<(&rastrum_core::rules::RuleOut, String, String)> {
     use rastrum_core::ast::RuleKind;
     let defaults = rastrum_core::rules::defaults();
     let mut seen = std::collections::HashSet::new();
@@ -541,7 +594,19 @@ fn rule_diagnostics(engraved: &rastrum_core::Output, files: &dyn rastrum_core::d
             RuleKind::Show if r.element.is_empty() => (format!("#show {}: ", r.selector), format!("#show {}: {}\nx", r.selector, r.body)),
             RuleKind::Show => ("#show <x>: ".to_string(), format!("#show <x>: {}\n#box[x]<x>", r.body)),
         };
-        for (range, msg, hints) in world::RWorld::markup_errors(&code, &[]) {
+        out.push((r, prefix, code));
+    }
+    out
+}
+
+/// Check each of the score's set and show rules on its own, and report its
+/// errors at the rule in the source files.
+fn rule_diagnostics(rules: &[(&rastrum_core::rules::RuleOut, String, String)], results: Vec<Vec<MarkupError>>, files: &dyn rastrum_core::diagnostic::Files, file_names: &[String]) -> Vec<Diagnostic> {
+    use rastrum_core::ast::RuleKind;
+    let mut out = vec![];
+    for ((r, prefix, _), errors) in rules.iter().zip(results) {
+        let r = *r;
+        for (range, msg, hints) in errors {
             let mut d = Diagnostic::unlocated(rastrum_core::Severity::Error, msg);
             d.code = rastrum_core::codes::E0204;
             d.label = "in this Typst code".into();
@@ -579,13 +644,11 @@ fn rule_diagnostics(engraved: &rastrum_core::Output, files: &dyn rastrum_core::d
 }
 
 /// Where `markup` starts in `text` as the content of a `[ … ]` block.
-#[cfg(feature = "embed-typst")]
 fn find_markup(text: &str, markup: &str) -> Option<usize> {
     text.match_indices(markup).map(|(i, _)| i).find(|&i| text[..i].trim_end().ends_with('['))
 }
 
 /// The included files a renderer knows about.
-#[cfg(feature = "embed-typst")]
 fn files_of(files: &dyn rastrum_core::diagnostic::Files) -> Vec<String> {
     files.included()
 }
@@ -1046,8 +1109,8 @@ fn new_project(args: &Args) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
 
+    /// With the embedded Typst, or the installed one in a build without it.
     #[test]
-    #[cfg(feature = "embed-typst")]
     fn typst_markup_errors_point_into_the_score() {
         let src = "#part(violin)[ c4 d #markup[*dolce* #foo bar] e f-#markup[ok #p] ]\n";
         let out = rastrum_core::engrave(src, &Options::default()).unwrap();
@@ -1057,7 +1120,9 @@ mod tests {
         assert_eq!(diags.len(), 1, "{diags:?}");
         let d = &diags[0];
         assert_eq!((d.code, d.line, d.column, &src[d.start..d.end]), ("E0204", 1, 38, "foo"));
-        assert!(typeset_with(&out, std::env::temp_dir(), Some(&shown)).unwrap_err().contains("error[E0204]: unknown variable: foo"));
+        let pdf = std::env::temp_dir().join(format!("rastrum-markup-{}.pdf", std::process::id()));
+        let err = typeset_with(&out, std::env::temp_dir(), Some(&shown)).and_then(|d| d.export(&pdf, "pdf", 72.0)).unwrap_err();
+        assert!(err.contains("error[E0204]: unknown variable: foo"), "{err}");
     }
 
     use super::*;

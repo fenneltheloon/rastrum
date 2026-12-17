@@ -78,8 +78,7 @@ font paths. See [Text and fonts](../layout/text.md#your-own-fonts).
 `--typst <path>` (or `RASTRUM_TYPST`) typesets with an installed Typst, 0.15
 or later, instead of the compiler built into rastrum. A rastrum built without
 it (`cargo build -p rastrum-cli --no-default-features`) always does, running
-`typst` from `PATH` unless told otherwise. The output is the same; the live
-preview loses click-to-source. See
+`typst` from `PATH` unless told otherwise. The output is the same. See
 [Using the Typst you already have](../getting-started/installation.md#using-the-typst-you-already-have).
 
 `--watch` (`-w`) on `compile`, `build` and `parts` rebuilds whenever any file

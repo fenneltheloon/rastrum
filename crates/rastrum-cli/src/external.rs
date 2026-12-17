@@ -8,10 +8,11 @@
 //! and runs `typst compile` on it, with the Rastrum package and the bundled
 //! Noto fonts unpacked once into rastrum's cache folder.
 //!
-//! What only the linked compiler gives: click-to-source and the cursor
-//! following in the live preview, Typst errors in a score's markup reported
-//! at their place in the `.ras` file, and the in-memory incremental
-//! compilation that keeps watch mode and the preview quick.
+//! The live preview's source map is read from the SVG pages Typst writes
+//! (see `srcmap`), and a score's markup is checked by running Typst on it
+//! ([`markup_errors`]), so both work as with the linked compiler. What only
+//! the linked compiler gives is its in-memory incremental compilation, which
+//! keeps watch mode and the preview quick.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -156,6 +157,109 @@ fn support() -> Result<&'static Path, String> {
     .map_err(Clone::clone)
 }
 
+/// Where Typst finds the user's own packages: `TYPST_PACKAGE_PATH`, else
+/// `typst/packages` in the system's data folder, as Typst itself looks.
+fn user_package_dir() -> Option<PathBuf> {
+    let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    if let Some(d) = env("TYPST_PACKAGE_PATH") {
+        return Some(d);
+    }
+    let data = if cfg!(target_os = "windows") {
+        env("APPDATA")
+    } else if cfg!(target_os = "macos") {
+        env("HOME").map(|h| h.join("Library/Application Support"))
+    } else {
+        env("XDG_DATA_HOME").or_else(|| env("HOME").map(|h| h.join(".local/share")))
+    };
+    data.map(|d| d.join("typst").join("packages"))
+}
+
+#[cfg(unix)]
+fn link(target: &Path, at: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(target, at)
+}
+
+#[cfg(windows)]
+fn link(target: &Path, at: &Path) -> std::io::Result<()> {
+    std::os::windows::fs::symlink_dir(target, at)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn link(_: &Path, _: &Path) -> std::io::Result<()> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}
+
+/// The `--package-path` to give Typst: the Rastrum package, and beside it
+/// the user's own packages (`@local/…` and any other namespace), so that a
+/// `.typ` document finds both. `--package-path` replaces Typst's own
+/// package folder, so rastrum builds one that holds both, of links into
+/// the user's folder and its own, in the cache folder; it is brought up to
+/// date once per run. Without packages of the user's, or where links cannot
+/// be made, it is rastrum's own.
+fn package_path() -> PathBuf {
+    static DIR: OnceLock<PathBuf> = OnceLock::new();
+    DIR.get_or_init(|| {
+        let ours = match support() {
+            Ok(s) => s.join("packages"),
+            Err(_) => return PathBuf::new(),
+        };
+        let Some(user) = user_package_dir().filter(|d| d.is_dir()) else { return ours };
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (&user, &ours).hash(&mut h);
+        let dir = cache_dir().join(format!("packages-{:016x}", h.finish()));
+        if merged_packages(&user, &ours, &dir) { dir } else { ours }
+    })
+    .clone()
+}
+
+/// Make `dir` a package folder of links: every package of `user`, and
+/// rastrum's own from `ours` in place of the user's same version. False if
+/// links cannot be made.
+fn merged_packages(user: &Path, ours: &Path, dir: &Path) -> bool {
+    let entries = |d: &Path| -> Vec<(String, PathBuf)> {
+        std::fs::read_dir(d).map(|r| r.flatten().filter(|e| e.path().is_dir()).map(|e| (e.file_name().to_string_lossy().to_string(), e.path())).collect()).unwrap_or_default()
+    };
+    // Links whose package is gone are dropped (a link to a missing folder
+    // is not a folder).
+    for (_, ns) in entries(dir) {
+        for e in std::fs::read_dir(&ns).into_iter().flatten().flatten() {
+            if std::fs::symlink_metadata(e.path()).is_ok_and(|m| m.file_type().is_symlink()) && !e.path().exists() {
+                let _ = std::fs::remove_file(e.path()).or_else(|_| std::fs::remove_dir(e.path()));
+            }
+        }
+    }
+    let place = |target: &Path, at: &Path| -> bool {
+        if at.exists() {
+            return true;
+        }
+        let _ = std::fs::create_dir_all(at.parent().unwrap_or(dir));
+        link(target, at).is_ok() || at.exists()
+    };
+    for (ns_name, ns) in entries(user) {
+        for (name, pkg) in entries(&ns) {
+            let at = dir.join(&ns_name).join(&name);
+            let ok = if name == "rastrum" && ours.join(&ns_name).join("rastrum").is_dir() {
+                // A folder of its own: the user's versions, and ours.
+                entries(&pkg).iter().all(|(v, p)| ours.join(&ns_name).join("rastrum").join(v).is_dir() || place(p, &at.join(v)))
+            } else {
+                place(&pkg, &at)
+            };
+            if !ok {
+                return false;
+            }
+        }
+    }
+    for (ns_name, ns) in entries(ours) {
+        for (v, p) in entries(&ns.join("rastrum")) {
+            if !place(&p, &dir.join(&ns_name).join("rastrum").join(&v)) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 /// A fresh scratch folder, removed with the job.
 fn scratch() -> Result<PathBuf, String> {
     static N: AtomicUsize = AtomicUsize::new(0);
@@ -173,6 +277,9 @@ pub struct Job {
     owned: Option<PathBuf>,
     /// The pages as SVG, once typeset.
     svgs: OnceLock<Result<Vec<String>, String>>,
+    /// Explains an error Typst reports inside the Rastrum package: the
+    /// score's own mistakes, at their place in the score (E0204).
+    on_package_error: Option<Box<dyn Fn() -> Option<String>>>,
 }
 
 impl Drop for Job {
@@ -189,7 +296,7 @@ impl Job {
     /// the document's root.
     pub fn generated(main: &str, files: Vec<(String, Vec<u8>)>) -> Result<Job, String> {
         let root = scratch()?;
-        let job = Job { main: root.join("__main__.typ"), root: root.clone(), owned: Some(root.clone()), svgs: OnceLock::new() };
+        let job = Job { main: root.join("__main__.typ"), root: root.clone(), owned: Some(root.clone()), svgs: OnceLock::new(), on_package_error: None };
         let write = |rel: &str, data: &[u8]| -> Result<(), String> {
             let p = root.join(rel.trim_start_matches('/'));
             if let Some(d) = p.parent() {
@@ -206,7 +313,32 @@ impl Job {
 
     /// A Typst document of the user's.
     pub fn document(root: PathBuf, main: PathBuf) -> Job {
-        Job { root, main, owned: None, svgs: OnceLock::new() }
+        Job { root, main, owned: None, svgs: OnceLock::new(), on_package_error: None }
+    }
+
+    /// Explain errors Typst reports inside the Rastrum package with `f`.
+    pub fn on_package_error(mut self, f: Box<dyn Fn() -> Option<String>>) -> Job {
+        self.on_package_error = Some(f);
+        self
+    }
+
+    /// Typeset to a PDF, for its errors alone: Typst's output, uncoloured and
+    /// not printed.
+    #[cfg_attr(feature = "embed-typst", allow(dead_code))]
+    fn run_plain(&self, out: &Path) -> Result<(), String> {
+        let typst = typst()?;
+        let support = support()?;
+        let mut cmd = Command::new(typst);
+        cmd.arg("--color").arg("never").arg("compile").arg(&self.main).arg(out).arg("--root").arg(&self.root);
+        cmd.arg("--package-path").arg(package_path()).arg("--font-path").arg(support.join("fonts")).arg("--ignore-embedded-fonts");
+        // Fonts do not change what is an error; scanning the system's is slow.
+        cmd.arg("--ignore-system-fonts").arg("--diagnostic-format").arg("human");
+        let output = cmd.output().map_err(|e| e.to_string())?;
+        if output.status.success() {
+            Ok(())
+        } else {
+            Err(String::from_utf8_lossy(&output.stderr).to_string())
+        }
     }
 
     /// Run `typst compile`, writing `out` (for SVG and PNG, a pattern with
@@ -225,7 +357,7 @@ impl Job {
         if fmt == "png" {
             cmd.arg("--ppi").arg(ppi.to_string());
         }
-        cmd.arg("--package-path").arg(support.join("packages"));
+        cmd.arg("--package-path").arg(package_path());
         // The fonts as the linked compiler has them: the user's font paths
         // first, then the bundled Noto fonts, then the system's; not the
         // fonts Typst embeds, which rastrum does not have.
@@ -247,6 +379,8 @@ impl Job {
                 eprintln!("{stderr}");
             }
             Ok(())
+        } else if let Some(explained) = self.on_package_error.as_ref().filter(|_| stderr.contains("@local/rastrum:")).and_then(|f| f()) {
+            Err(explained)
         } else if stderr.is_empty() {
             Err(format!("`{}` failed ({})", typst.display(), output.status))
         } else {
@@ -313,9 +447,176 @@ impl Job {
     }
 }
 
+/// The Typst errors of each piece of markup (see `markup_errors_all` in
+/// main), checked with the installed Typst: each piece is a file of its own,
+/// all included by one document. Typst stops at the first piece that fails,
+/// so that piece is set aside and the rest checked again, until they pass.
+/// If Typst cannot be run, nothing is reported (typesetting reports it).
+#[cfg_attr(feature = "embed-typst", allow(dead_code))]
+pub fn markup_errors(queries: &[(String, Vec<String>)]) -> Vec<Vec<crate::MarkupError>> {
+    let mut out = vec![vec![]; queries.len()];
+    if queries.is_empty() {
+        return out;
+    }
+    let Ok(root) = scratch() else { return out };
+    let _cleanup = Cleanup(root.clone());
+    let mut prefixes = vec![];
+    for (i, (text, names)) in queries.iter().enumerate() {
+        let prefix: String = names.iter().map(|n| format!("#let {n} = []\n")).collect();
+        if std::fs::write(root.join(format!("s{i}.typ")), format!("{prefix}{text}")).is_err() {
+            return out;
+        }
+        prefixes.push(prefix);
+    }
+    let mut pending: Vec<usize> = (0..queries.len()).collect();
+    while !pending.is_empty() {
+        let main: String = pending.iter().map(|i| format!("#include \"s{i}.typ\"\n")).collect();
+        let job = Job { root: root.clone(), main: root.join("main.typ"), owned: None, svgs: OnceLock::new(), on_package_error: None };
+        if std::fs::write(&job.main, main).is_err() {
+            break;
+        }
+        let Err(stderr) = job.run_plain(&root.join("out.pdf")) else { break };
+        let mut failed = vec![];
+        for e in parse_errors(&stderr) {
+            let Some(i) = e.file.rsplit(['/', '\\']).next().and_then(|f| f.strip_prefix('s')?.strip_suffix(".typ")?.parse::<usize>().ok()) else { continue };
+            let (Some(q), Some(prefix)) = (queries.get(i), prefixes.get(i)) else { continue };
+            let text = format!("{prefix}{}", q.0);
+            let prefix = prefix.len();
+            let start = offset_of(&text, e.line, e.column);
+            let end = text[start..].char_indices().nth(e.width).map_or(text.len(), |(o, _)| start + o);
+            let r = start.saturating_sub(prefix).min(q.0.len())..end.saturating_sub(prefix).min(q.0.len());
+            out[i].push((r, e.message, e.hints));
+            failed.push(i);
+        }
+        if failed.is_empty() {
+            break;
+        }
+        pending.retain(|i| !failed.contains(i));
+    }
+    out
+}
+
+/// Removes a folder when dropped.
+#[cfg_attr(feature = "embed-typst", allow(dead_code))]
+struct Cleanup(PathBuf);
+
+impl Drop for Cleanup {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// An error as Typst prints it for people (`--diagnostic-format human`).
+#[cfg_attr(feature = "embed-typst", allow(dead_code))]
+#[derive(Debug, PartialEq)]
+struct PrintedError {
+    message: String,
+    file: String,
+    /// From 1.
+    line: usize,
+    /// From 1, in characters.
+    column: usize,
+    /// How many characters the carets mark.
+    width: usize,
+    hints: Vec<String>,
+}
+
+/// The errors in Typst's output, with the place each points at.
+#[cfg_attr(feature = "embed-typst", allow(dead_code))]
+fn parse_errors(stderr: &str) -> Vec<PrintedError> {
+    let mut out: Vec<PrintedError> = vec![];
+    let mut current: Option<PrintedError> = None;
+    let mut located = false;
+    let mut carets = false;
+    for line in stderr.lines() {
+        if let Some(msg) = line.strip_prefix("error: ") {
+            out.extend(current.take().filter(|e| !e.file.is_empty()));
+            current = Some(PrintedError { message: msg.trim().to_string(), file: String::new(), line: 0, column: 0, width: 1, hints: vec![] });
+            located = false;
+            carets = false;
+            continue;
+        }
+        if line.starts_with("warning: ") {
+            out.extend(current.take().filter(|e| !e.file.is_empty()));
+            continue;
+        }
+        let Some(e) = current.as_mut() else { continue };
+        let t = line.trim();
+        if let Some(place) = t.strip_prefix("┌─ ") {
+            if located {
+                continue;
+            }
+            // path:line:column; the path may hold colons itself.
+            let mut parts = place.rsplitn(3, ':');
+            let (col, ln, file) = (parts.next(), parts.next(), parts.next());
+            if let (Some(col), Some(ln), Some(file)) = (col, ln, file) {
+                e.column = col.trim().parse().unwrap_or(1);
+                e.line = ln.trim().parse().unwrap_or(1);
+                e.file = file.to_string();
+                located = true;
+            }
+        } else if let Some(h) = t.strip_prefix("= hint: ") {
+            e.hints.push(h.to_string());
+        } else if let Some(after) = t.strip_prefix('│') {
+            // The carets under the source line: where they start is the
+            // column, as the line after `│ ` shows it.
+            let marks = after.trim();
+            if located && !carets && !marks.is_empty() && marks.chars().all(|c| c == '^') {
+                e.column = after.chars().skip(1).take_while(|c| *c == ' ').count() + 1;
+                e.width = marks.chars().count();
+                carets = true;
+            }
+        }
+    }
+    out.extend(current.filter(|e| !e.file.is_empty()));
+    out
+}
+
+/// The byte offset of a line and column (from 1, in characters).
+#[cfg_attr(feature = "embed-typst", allow(dead_code))]
+fn offset_of(text: &str, line: usize, column: usize) -> usize {
+    let start = text.split_inclusive('\n').take(line.saturating_sub(1)).map(str::len).sum::<usize>().min(text.len());
+    text[start..].char_indices().nth(column.saturating_sub(1)).map_or(text.len(), |(o, _)| start + o)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The user's packages and rastrum's are found in one folder.
+    #[test]
+    #[cfg(unix)]
+    fn user_packages_beside_ours() {
+        let base = std::env::temp_dir().join(format!("rastrum-pkgs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (user, ours) = (base.join("user"), base.join("ours"));
+        for d in [user.join("local/mine/1.0.0"), user.join("local/rastrum/0.0.9"), user.join("local/rastrum/0.1.0"), user.join("acme/tool/2.0.0"), ours.join("local/rastrum/0.1.0"), ours.join("preview/rastrum/0.1.0")] {
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join("typst.toml"), d.display().to_string()).unwrap();
+        }
+        let merged = base.join("merged");
+        assert!(merged_packages(&user, &ours, &merged));
+        let read = |p: &str| std::fs::read_to_string(merged.join(p).join("typst.toml")).unwrap();
+        assert_eq!(read("local/mine/1.0.0"), user.join("local/mine/1.0.0").display().to_string());
+        assert_eq!(read("acme/tool/2.0.0"), user.join("acme/tool/2.0.0").display().to_string());
+        assert_eq!(read("local/rastrum/0.0.9"), user.join("local/rastrum/0.0.9").display().to_string());
+        assert_eq!(read("local/rastrum/0.1.0"), ours.join("local/rastrum/0.1.0").display().to_string());
+        assert_eq!(read("preview/rastrum/0.1.0"), ours.join("preview/rastrum/0.1.0").display().to_string());
+        // A package the user removes goes; one added comes.
+        std::fs::remove_dir_all(user.join("acme/tool")).unwrap();
+        std::fs::create_dir_all(user.join("local/new/0.1.0")).unwrap();
+        assert!(merged_packages(&user, &ours, &merged));
+        assert!(!merged.join("acme/tool").exists() && merged.join("local/new/0.1.0").is_dir());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn reads_printed_errors() {
+        let printed = "warning: unknown font\n  ┌─ a.typ:1:1\n  │\n\nerror: unknown variable: foo\n   ┌─ ../../tmp/x/s3.typ:2:5\n   │\n 2 │ ab  foo\n   │      ^^^\n   │\n   = hint: did you mean `for`?\n\nerror: elsewhere\n";
+        let errs = parse_errors(printed);
+        assert_eq!(errs, vec![PrintedError { message: "unknown variable: foo".into(), file: "../../tmp/x/s3.typ".into(), line: 2, column: 6, width: 3, hints: vec!["did you mean `for`?".into()] }]);
+        assert_eq!(offset_of("ab\ncdé f", 2, 5), 8);
+    }
 
     #[test]
     fn reads_typst_versions() {
