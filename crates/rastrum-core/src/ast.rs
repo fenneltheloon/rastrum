@@ -433,6 +433,25 @@ pub struct Markup {
     /// The text's role (the element its rules name); empty: staff or system
     /// text (`expression`, `system-text`).
     pub role: &'static str,
+    /// Where it was written (empty for text Rastrum adds), for the preview's
+    /// click-to-source. Equal texts written in two places compare equal.
+    pub span: Written,
+}
+
+/// A span that is not part of the value it is in: it hashes as nothing (as
+/// [`Span`] does) and any two compare equal, so values written in different
+/// places stay equal.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Written(pub Span);
+
+impl std::hash::Hash for Written {
+    fn hash<H: std::hash::Hasher>(&self, _: &mut H) {}
+}
+
+impl PartialEq for Written {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
 }
 
 #[derive(Clone, Debug, Hash)]
@@ -662,12 +681,12 @@ pub enum Item {
     Bar { kind: BarType, span: Span },
     /// `(`; `postfix` when written directly after a note (`c4(`), which then starts the slur.
     /// Optional `id` (`(@a` … `)@a`) lets slurs overlap instead of nesting.
-    SlurStart { postfix: bool, id: Option<String> },
-    SlurEnd { id: Option<String> },
+    SlurStart { postfix: bool, id: Option<String>, span: Span },
+    SlurEnd { id: Option<String>, span: Span },
     BeamStart { postfix: bool },
     BeamEnd,
-    Tie,
-    ChordSymbol(String),
+    Tie { span: Span },
+    ChordSymbol(String, Span),
     Tuplet { num: u32, den: u32, items: Vec<Item>, span: Span },
     Grace { items: Vec<Item>, slash: bool },
     /// `#only(in: parts)[…]`: commands kept only in the full score (`parts` false)

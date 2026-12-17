@@ -65,9 +65,11 @@ inside the language server and returns its address; the editor shows it (VS
 Code beside the editor, others in the browser). The preview compiles from the
 editor's unsaved text, so it follows typing, not saving.
 
-- **Click-to-source.** A click on a note, rest or chord sends
-  `window/showDocument` to the editor, which opens the file and selects the
-  note.
+- **Click-to-source.** A click on a note, rest or chord, or on a dynamic,
+  hairpin, slur, tie, text, mark, lyric, chord symbol, line, clef, key
+  signature, meter, barline or bar number, sends `window/showDocument` to the
+  editor, which opens the file and selects what wrote it (see
+  [Live preview](live-preview.md)).
 - **The preview follows the cursor.** `rastrum.reveal` with a position
   highlights the note there and scrolls to it. VS Code, Neovim and Emacs send
   it as the cursor moves (`preview.followCursor`).

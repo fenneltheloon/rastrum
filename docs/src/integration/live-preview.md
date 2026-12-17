@@ -27,9 +27,17 @@ Every option of `compile` works: `--part`, `--only`, `--movement`, `--paper`,
 one). The server listens on `127.0.0.1` only, so it is not reachable from other
 computers.
 
-**Click a note** in the preview to find it in the source. With `--jump
-<command>`, the click runs the command with `{file}`, `{line}` and `{column}`
-filled in, so your editor opens there:
+**Click anything** in the preview to find it in the source: a note, rest or
+chord, and also what is written beside the notes. A click on a dynamic,
+hairpin, slur, tie, tuplet, staff or system text, tempo or rehearsal mark,
+lyric syllable, chord symbol, line (`#line`, `#sul`, `#barre`, `#ottava`),
+pedal mark, harp pedals, drawbars, volta, tuning or capo label, cue label,
+instrument change, clef, key signature, meter or barline goes to the command
+or mark that writes it. What nothing writes leads to the closest thing that
+does: a bar number to the first note of its bar, a part's name, its opening
+clef and its opening tuning to its `#part(…)`. With
+`--jump <command>`, the click runs the command with `{file}`, `{line}` and
+`{column}` filled in, so your editor opens there:
 
 ```sh
 rastrum preview score.ras --jump "code -g {file}:{line}:{column}"     # VS Code
@@ -38,8 +46,8 @@ rastrum preview score.ras --jump "zed {file}:{line}:{column}"         # Zed
 
 Inside an editor, the language server runs the preview for you and goes
 further: it compiles from the editor's unsaved text, the click moves the
-editor's cursor, the preview highlights the note at the cursor as you move
-it, and, if you like, the editor follows the preview as you scroll it. See
+editor's cursor, the preview highlights what is written at the cursor (a
+note, a dynamic, a clef, …) as you move it, and, if you like, the editor follows the preview as you scroll it. See
 [Editors](editors.md).
 
 Any editor works: the preview follows the files on disk, so it updates when

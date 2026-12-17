@@ -49,8 +49,9 @@ ln -s "$PWD" ~/.vscode/extensions/rastrum-0.2.0
 Open a `.ras` file. The editor's title bar has three buttons:
 
 - **Preview** (also `Ctrl+K V`, or the status bar's *Rastrum*): the score
-  beside the editor. Click a note and the editor selects it in the source;
-  move the cursor and the preview highlights the note under it.
+  beside the editor. Click a note, or a dynamic, slur, clef or anything else
+  written in the score, and the editor selects it in the source; move the
+  cursor and the preview highlights what is under it.
 - **Export**: PDF, SVG, PNG, or the full score and every part score.
 - **Profile**: how long each phase of a compilation takes.
 

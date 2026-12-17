@@ -1975,7 +1975,7 @@ impl<'l> Parser<'l> {
         // no quotes: `Cmaj7`, `Bb7(#11)/F`, `D|C`, `(G7)`, `N.C.`, `F ped`.
         if self.chord_symbols > 0 && self.drum_lines.is_none() {
             if let Some(s) = self.bare_chord_symbol() {
-                items.push(Item::ChordSymbol(s));
+                items.push(Item::ChordSymbol(s, self.sp(start)));
                 return;
             }
         }
@@ -2049,13 +2049,15 @@ impl<'l> Parser<'l> {
             '(' => {
                 let postfix = self.attached_to_previous(start);
                 self.bump();
+                let span = self.sp(start);
                 let id = self.span_id();
-                items.push(Item::SlurStart { postfix, id });
+                items.push(Item::SlurStart { postfix, id, span });
             }
             ')' => {
                 self.bump();
+                let span = self.sp(start);
                 let id = self.span_id();
-                items.push(Item::SlurEnd { id });
+                items.push(Item::SlurEnd { id, span });
             }
             '[' => {
                 let postfix = self.attached_to_previous(start);
@@ -2068,7 +2070,7 @@ impl<'l> Parser<'l> {
             }
             '~' => {
                 self.bump();
-                items.push(Item::Tie);
+                items.push(Item::Tie { span: self.sp(start) });
             }
             '/' => {
                 // A rhythm slash: `/` (to the next beat) or `/4`. (`//` and
@@ -2081,7 +2083,7 @@ impl<'l> Parser<'l> {
             '"' => {
                 let s = self.string().unwrap_or_default();
                 if self.chord_symbols > 0 {
-                    items.push(Item::ChordSymbol(s));
+                    items.push(Item::ChordSymbol(s, self.sp(start)));
                 } else {
                     let sp = self.sp(start);
                     self.error_at(sp, "a chord symbol goes in a `#chords[ … ]` line")
@@ -4823,7 +4825,7 @@ mod tests {
             .map(|i| match i {
                 Item::Note { .. } => "note".to_string(),
                 Item::Repeat { dur, arts, .. } => format!("repeat {:?} {}", dur.map(|d| (d.log, d.dots)), arts.len()),
-                Item::Tie => "tie".into(),
+                Item::Tie { .. } => "tie".into(),
                 Item::BeamStart { postfix } => format!("beam {postfix}"),
                 Item::BeamEnd => "end".into(),
                 _ => "other".into(),
@@ -5194,12 +5196,12 @@ mod tests {
         let (doc, diags, _) = parse(r#"#part(violin)[ #chords(place: below)[ "C" s2 "G7" s2 ] c1 ]"#);
         assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
         let v = &doc.parts[0].staves[0].voices;
-        assert!(matches!(&v[0][0], Item::ChordsLine { place: Some(false), items, .. } if matches!(&items[0], Item::ChordSymbol(s) if s == "C")));
+        assert!(matches!(&v[0][0], Item::ChordsLine { place: Some(false), items, .. } if matches!(&items[0], Item::ChordSymbol(s, _) if s == "C")));
         // At the top level: the system-wide line.
         let (doc, diags, _) = parse(r#"#chords[ "C" s1 | "F" s1 ] #part(violin)[ c1 | f1 ]"#);
         assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
-        assert!(matches!(&doc.system_chords[0], Item::ChordSymbol(s) if s == "C"));
-        assert_eq!(doc.system_chords.iter().filter(|i| matches!(i, Item::ChordSymbol(_))).count(), 2);
+        assert!(matches!(&doc.system_chords[0], Item::ChordSymbol(s, _) if s == "C"));
+        assert_eq!(doc.system_chords.iter().filter(|i| matches!(i, Item::ChordSymbol(..))).count(), 2);
         // A variable may hold chord symbols.
         let (_, diags, _) = parse(r#"#let ch = [ "C" s1 ] #part(violin)[ #chords[ #ch ] c1 ]"#);
         assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
@@ -5216,7 +5218,7 @@ mod tests {
         fn symbols(src: &str) -> Vec<String> {
             let (doc, diags, _) = parse(src);
             assert!(diags.iter().all(|d| !d.is_error()), "{src}: {diags:?}");
-            doc.system_chords.iter().filter_map(|i| if let Item::ChordSymbol(s) = i { Some(s.clone()) } else { None }).collect()
+            doc.system_chords.iter().filter_map(|i| if let Item::ChordSymbol(s, _) = i { Some(s.clone()) } else { None }).collect()
         }
         let tail = " #part(violin)[ c1 | c1 | c1 | c1 ]";
         assert_eq!(
