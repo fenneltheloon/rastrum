@@ -66,7 +66,7 @@ the build with a message naming the chapter. Broken examples can't be published.
 | `\{{#rastrum instruments brass}}` | one family |
 | `\{{#rastrum papers}}` | paper sizes |
 | `\{{#rastrum tunings}}` | tuning presets of fretted instruments |
-| `\{{#rastrum cli-help}}` | the CLI's help text |
+| `\{{#rastrum cli-help}}` | the CLI's help text; `\{{#rastrum cli-help compile}}` the help of one command |
 | `\{{#rastrum error-codes}}` | every diagnostic code with its explanation and examples |
 | `\{{#rastrum version}}` | the version |
 

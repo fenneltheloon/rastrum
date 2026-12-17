@@ -10,6 +10,7 @@ name = "rastrum"
 path = "src/main.rs"
 
 [dependencies]
+clap = { version = "4.6.10", features = ["derive", "wrap_help"] }
 crossbeam-channel = "0.5"
 lsp-server = "0.7"
 lsp-types = "0.95"
