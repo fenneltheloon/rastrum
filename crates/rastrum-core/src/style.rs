@@ -172,7 +172,7 @@ style_group!(CautionaryStyle, "cautionary", "Cautionary accidentals", "Cautionar
     after_cue: String = s("show"); "A note of the part's own after a cue that introduced an accidental."
     written: String = s("show"); "A note written in the markup with the accidental the key signature already gives it (`f#` in D major, `bn` in C major), where no accidental is needed: writing it asks for a reminder. Applies under every duration rule."
     key_change: String = s("none"); "Notes in the bar after a change of key signature whose letter changed alteration (B♭ in E♭ major, then B in D major gets ♮)."
-    mid_bar_key_change: String = s("none"); "Notes after a key change in the middle of a bar. Reserved: key changes currently take effect at the next barline."
+    mid_bar_key_change: String = s("none"); "Notes after a key change in the middle of a bar, to the end of the bar: on letters whose alteration the change altered, and on letters given another alteration by an accidental before the change (a key signature in the bar replaces the accidentals before it). Changes at a barline follow `cautionary.key-change`."
     restate_after_cancellation: bool = false; "When a key change prints cancellation naturals (to C major or an open key), also give the following notes of those letters a cautionary: in the style of `cautionary.key-change`, or in parentheses when that is `none`."
     after_enharmonic: bool = true; "Keep a reminder on a note even when an enharmonic equivalent of the earlier accidental has been played since (B♭, then A♯, then B still gets ♮). `false` drops it."
     augmented_diminished: String = s("none"); "A note without an accidental that forms an augmented or diminished interval with a note that has one: sounding with it on the staff, or just before it in any voice on the staff (melodic tritones excepted)."
@@ -361,6 +361,7 @@ style_group!(BarlineStyle, "barlines", "Barlines", "Barline thickness and how ba
     repeat_dot_separation: f64 = 0.16; "Gap between repeat dots and the barline."
     connect: String = s("groups"); "Barlines through staves: `groups` (through bracketed families and multi-staff instruments), `all` (through the whole system), `parts` (through each instrument's staves only) or `none`."
     double_before_key_change: bool = true; "Draw a double barline before a key change."
+    double_before_mid_bar_key_change: bool = true; "Draw a double barline before a key change in the middle of a bar. It does not start a new bar: bar numbers are unchanged."
     padding: f64 = 1.1; "Space between a barline and the first note after it."
     color: String = s("auto"); "Colour of barlines and repeat dots; `auto` is black."
 });
@@ -924,6 +925,7 @@ const CATEGORY_OF_KEY: &[(&str, Category)] = {
         ("chords.system", Layout),
         ("barlines.connect", Layout),
         ("barlines.double-before-key-change", Notation),
+        ("barlines.double-before-mid-bar-key-change", Notation),
         ("brackets.show", Layout),
         ("brackets.by-family", Layout),
         // How often bar numbers appear is layout; how they look is engraving.
