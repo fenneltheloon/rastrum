@@ -132,7 +132,9 @@ the player reads it in their own key, and in the cued instrument's clef:
 3. A part that transposes by whole octaves, or not at all, adds no shift.
 4. The cue uses the clef the cued part uses at that point, including its clef
    changes. A clef change is added before the cue and the part's own clef is
-   restored after it.
+   restored once the cued music is over: at the barline after the last cued
+   note, or before the part's own next note if that comes sooner. A cue that
+   runs to the end of the music restores nothing.
 
 | Part showing the cue | Cued part | Sounding | Cue shows | Clef |
 |---|---|---|---|---|
