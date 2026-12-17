@@ -26,6 +26,8 @@ mod tab;
 const CLEF_CHANGE_GAP: f64 = 0.6;
 /// Space between a key signature in the middle of a bar and what follows it.
 const MID_KEY_GAP: f64 = 0.8;
+/// Space between the double barline before a key change inside a bar and the signature.
+const MID_KEY_BAR_GAP: f64 = 0.5;
 
 /// Width of a key signature as [`Layout::draw_key`] draws it: naturals that
 /// cancel the old key when the new one has none, else the new key's sharps
@@ -1176,7 +1178,7 @@ impl<'a> Engraver<'a> {
                         left += 3.0;
                     }
                     if let Some((k, old)) = st.inner_key_at(e.time).filter(|_| e.time != m.start && st.tab.is_none()) {
-                        left += key_width(k, Some(old)) + MID_KEY_GAP;
+                        left += self.mid_key_room(k, old);
                     }
                     add(e.time, left, sh.right, ly, cw, cl);
                 }
@@ -1187,7 +1189,7 @@ impl<'a> Engraver<'a> {
             for (t, k, old) in &st.inner_keys {
                 if s.measure_at(*t) == u.first && *t != m.start {
                     let clef = if st.clefs.iter().any(|(ct, _)| ct == t) { 3.0 } else { 0.0 };
-                    add(*t, key_width(*k, Some(*old)) + MID_KEY_GAP + clef, 0.0, 0.0, 0.0, 0.0);
+                    add(*t, self.mid_key_room(*k, *old) + clef, 0.0, 0.0, 0.0, 0.0);
                 }
             }
         }
@@ -2027,6 +2029,62 @@ impl<'a> Engraver<'a> {
                 self.barline(c, x0 + rx, self.staff_top(mids, a), self.staff_bot(mids, b), BarType::RepeatStart, &ms, &sts);
             }
         }
+        // Double barlines before key changes inside bars: through each run of
+        // connected staves that change key there, left of the furthest-left signature.
+        if self.st.barlines.double_before_mid_bar_key_change {
+            for ui in plan.units.clone() {
+                let u = &self.units[ui];
+                if u.multirest.is_some() {
+                    continue;
+                }
+                for mi in u.first..=u.last {
+                    let m = &s.measures[mi];
+                    let mut times: Vec<Frac> = s
+                        .staves
+                        .iter()
+                        .filter(|st| st.tab.is_none())
+                        .flat_map(|st| st.inner_keys.iter().map(|k| k.0))
+                        .filter(|t| *t > m.start && *t < m.start + m.len)
+                        .collect();
+                    times.sort();
+                    times.dedup();
+                    for t in times {
+                        let changes = |i: usize| vis[i] && s.staves[i].tab.is_none() && s.staves[i].inner_key_at(t).is_some();
+                        for &(a, b) in &spans {
+                            let mut i = a;
+                            while i <= b {
+                                if !changes(i) {
+                                    i += 1;
+                                    continue;
+                                }
+                                // A run of staves that change key here (hidden staves skipped).
+                                let mut run = vec![i];
+                                let mut j = i + 1;
+                                while j <= b && (!vis[j] || changes(j)) {
+                                    if vis[j] {
+                                        run.push(j);
+                                    }
+                                    j += 1;
+                                }
+                                let x = run
+                                    .iter()
+                                    .map(|&si| {
+                                        let (k, old) = s.staves[si].inner_key_at(t).unwrap();
+                                        self.mid_key_x(plan, si, t, mi, k, old)
+                                    })
+                                    .fold(f64::INFINITY, f64::min)
+                                    - MID_KEY_BAR_GAP;
+                                let (first, last) = (run[0], *run.last().unwrap());
+                                let ms: Vec<f64> = run.iter().map(|&k| mids[k]).collect();
+                                let sts: Vec<&Staff> = run.iter().map(|&k| &s.staves[k]).collect();
+                                self.barline(c, x, self.staff_top(mids, first), self.staff_bot(mids, last), BarType::Double, &ms, &sts);
+                                i = j;
+                            }
+                        }
+                    }
+                }
+            }
+        }
         // Barlines of individual parts inside polymetric stretches.
         for ui in plan.units.clone() {
             let mi = self.units[ui].first;
@@ -2285,7 +2343,7 @@ impl<'a> Engraver<'a> {
                 bar_x - glyph(g).width() - CLEF_CHANGE_GAP
             } else {
                 // Left of a key change at the same time.
-                let key_room = st.inner_key_at(*t).map_or(0.0, |(k, old)| key_width(k, Some(old)) + MID_KEY_GAP);
+                let key_room = st.inner_key_at(*t).map_or(0.0, |(k, old)| self.mid_key_room(k, old));
                 ex - glyph(g).width() - 0.8 - self.max_left_at(si, *t) - key_room
             };
             c.glyph(g, gx, ypos(info.glyph_pos));
@@ -2296,8 +2354,7 @@ impl<'a> Engraver<'a> {
             if mi < m_first || mi > m_last || *t == s.measures[mi].start {
                 continue;
             }
-            let ex = self.x_of(plan, *t, mi);
-            let kx = ex - self.max_left_at(si, *t) - MID_KEY_GAP - key_width(*k, Some(*old));
+            let kx = self.mid_key_x(plan, si, *t, mi, *k, *old);
             self.draw_key(c, kx, *k, Some(*old), st.clef_at(*t));
         }
 
@@ -2349,6 +2406,24 @@ impl<'a> Engraver<'a> {
                 }
             }
         }
+    }
+
+    /// Width of the double barline before a key change inside a bar, with
+    /// the gaps around it (`barlines.double-before-mid-bar-key-change`).
+    fn mid_key_bar_room(&self) -> f64 {
+        let bs = &self.st.barlines;
+        if bs.double_before_mid_bar_key_change { 2.0 * bs.thin_thickness + bs.separation + MID_KEY_BAR_GAP + 0.8 } else { 0.0 }
+    }
+
+    /// Room a key change inside a bar takes before the notes there: its
+    /// double barline, the signature and the gap after it.
+    fn mid_key_room(&self, key: Key, old: Key) -> f64 {
+        self.mid_key_bar_room() + key_width(key, Some(old)) + MID_KEY_GAP
+    }
+
+    /// x where a key signature inside a bar starts, on staff `si`.
+    fn mid_key_x(&self, plan: &SystemPlan, si: usize, t: Frac, mi: usize, key: Key, old: Key) -> f64 {
+        self.x_of(plan, t, mi) - self.max_left_at(si, t) - MID_KEY_GAP - key_width(key, Some(old))
     }
 
     fn max_left_at(&self, si: usize, t: Frac) -> f64 {
@@ -4966,6 +5041,40 @@ mod spacing_tests {
         let g = steps(&sp, 1.0);
         assert!((g[2] - 5.0).abs() < 1e-9 && (g[3] - 5.0).abs() < 1e-9);
         assert!((g[0] - 3.0).abs() < 1e-9 && (g[7] - 3.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn double_barline_before_a_mid_bar_key_change() {
+        // Vertical staff-high lines (barlines) and noteheads, by x.
+        let lines = |src: &str| -> (Vec<f64>, Vec<f64>) {
+            let out = crate::engrave(src, &crate::Options::default()).unwrap();
+            let svg = &out.systems[0].svg;
+            let attr = |tag: &str, name: &str| -> f64 {
+                let Some(i) = tag.find(&format!(" {name}=\"")) else { return 0.0 };
+                tag[i + name.len() + 3..].split('"').next().unwrap().parse().unwrap()
+            };
+            let (mut bars, mut heads) = (vec![], vec![]);
+            for tag in svg.split('<').skip(1) {
+                if tag.starts_with("use") && tag.contains("#g-notehead") {
+                    heads.push(match tag.find("translate(") {
+                        Some(i) => tag[i + 10..].split(' ').next().unwrap().parse().unwrap(),
+                        None => attr(tag, "x"),
+                    });
+                } else if tag.starts_with("line") && attr(tag, "x1") == attr(tag, "x2") && (attr(tag, "y2") - attr(tag, "y1")).abs() > 3.9 {
+                    bars.push(attr(tag, "x1"));
+                }
+            }
+            bars.sort_by(f64::total_cmp);
+            heads.sort_by(f64::total_cmp);
+            (bars, heads)
+        };
+        let src = "#part(flute)[ c4 d #key(D) e f | g1 ]";
+        let (on, heads) = lines(src);
+        let (off, _) = lines(&format!("#set barlines(double-before-mid-bar-key-change: false)\n{src}"));
+        assert_eq!(on.len(), off.len() + 2, "{on:?} {off:?}");
+        // The two new lines stand between the second and third notes.
+        let inner: Vec<_> = on.iter().filter(|x| **x > heads[1] && **x < heads[2]).collect();
+        assert_eq!(inner.len(), 2, "{on:?} {heads:?}");
     }
 
     #[test]

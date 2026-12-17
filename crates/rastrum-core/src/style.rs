@@ -361,6 +361,7 @@ style_group!(BarlineStyle, "barlines", "Barlines", "Barline thickness and how ba
     repeat_dot_separation: f64 = 0.16; "Gap between repeat dots and the barline."
     connect: String = s("groups"); "Barlines through staves: `groups` (through bracketed families and multi-staff instruments), `all` (through the whole system), `parts` (through each instrument's staves only) or `none`."
     double_before_key_change: bool = true; "Draw a double barline before a key change."
+    double_before_mid_bar_key_change: bool = true; "Draw a double barline before a key change in the middle of a bar. It does not start a new bar: bar numbers are unchanged."
     padding: f64 = 1.1; "Space between a barline and the first note after it."
     color: String = s("auto"); "Colour of barlines and repeat dots; `auto` is black."
 });
@@ -924,6 +925,7 @@ const CATEGORY_OF_KEY: &[(&str, Category)] = {
         ("chords.system", Layout),
         ("barlines.connect", Layout),
         ("barlines.double-before-key-change", Notation),
+        ("barlines.double-before-mid-bar-key-change", Notation),
         ("brackets.show", Layout),
         ("brackets.by-family", Layout),
         // How often bar numbers appear is layout; how they look is engraving.

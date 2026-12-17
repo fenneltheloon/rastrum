@@ -33,7 +33,9 @@ use accidentals instead.
 ### Key changes in the middle of a bar
 
 A `#key` can go anywhere in a bar. The new signature is drawn just before the
-notes it applies to, and the key holds from there on, into the following bars:
+notes it applies to, after a double barline, and the key holds from there on,
+into the following bars. The double barline does not start a new bar, and
+`#set barlines(double-before-mid-bar-key-change: false)` leaves it out:
 
 ```rastrum
 #part(flute)[ c4 d #key(D) e f | g a b a | g f #key(Bb) e d | c1 ]
