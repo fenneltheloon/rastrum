@@ -10,6 +10,11 @@
 //! bar and where it came from; `prev` holds the positions the previous bar
 //! left altered against its key. Under common practice `seen` is also the
 //! accidental state that decides which accidentals are required.
+//!
+//! A key change in the middle of a bar starts the accidental state afresh,
+//! like a barline: the new signature replaces what was written before it.
+//! What was altered before it, and the letters the change altered, are
+//! remembered for `cautionary.mid-bar-key-change`.
 
 use std::collections::{HashMap, HashSet};
 
@@ -80,6 +85,7 @@ struct Settings {
     /// A note written with an accidental in the markup: `cautionary.written`.
     written: Caution,
     key_change: Caution,
+    mid_bar_key_change: Caution,
     restate_after_cancellation: bool,
     after_enharmonic: bool,
     augmented_diminished: Caution,
@@ -118,6 +124,7 @@ impl Settings {
             after_cue: Caution::parse(&c.after_cue),
             written: Caution::parse(&c.written),
             key_change: Caution::parse(&c.key_change),
+            mid_bar_key_change: Caution::parse(&c.mid_bar_key_change),
             restate_after_cancellation: c.restate_after_cancellation,
             after_enharmonic: c.after_enharmonic,
             augmented_diminished: Caution::parse(&c.augmented_diminished),
@@ -141,6 +148,7 @@ impl Settings {
                 s.after_trill = Caution::None;
                 s.after_cue = Caution::None;
                 s.key_change = Caution::None;
+                s.mid_bar_key_change = Caution::None;
                 s.restate_after_cancellation = false;
                 s.augmented_diminished = Caution::None;
                 s.suppress_other_voices = true;
@@ -246,6 +254,10 @@ pub(crate) fn compute(staff: &mut Staff, style: &Style) {
     let mut beam_pitches: HashMap<(usize, usize), HashSet<(i32, i8)>> = HashMap::new();
     // Last note event of each voice.
     let mut last_note: Vec<Option<usize>> = vec![None; staff.voices.len()];
+    // The key change inside the bar in effect: its time, new and old key.
+    let mut cur_inner: Option<(crate::pitch::Frac, crate::pitch::Key, crate::pitch::Key)> = None;
+    // What was written before that key change, in the bar.
+    let mut before_change: HashMap<i32, Mark> = HashMap::new();
 
     for (_, phase, vi, ei) in order {
         let bi = staff.voices[vi].events[ei].bar;
@@ -253,7 +265,7 @@ pub(crate) fn compute(staff: &mut Staff, style: &Style) {
             // What the bar that just ended left altered against its key.
             prev.clear();
             if cur_bar != usize::MAX && bi == cur_bar + 1 {
-                let old_key = staff.keys[cur_bar];
+                let old_key = staff.end_key(cur_bar);
                 for (d, m) in &seen {
                     if m.pitch.alter != old_key.alter_for(m.pitch.step) {
                         prev.insert(*d, *m);
@@ -265,10 +277,23 @@ pub(crate) fn compute(staff: &mut Staff, style: &Style) {
             letters.clear();
             bar_pitches.clear();
             cur_bar = bi;
+            cur_inner = None;
+            before_change.clear();
         }
-        let key = staff.keys[bi];
+        let ev_time = staff.voices[vi].events[ei].time;
+        let bar_start = staff.bars[bi].start;
+        let inner = staff.inner_keys.iter().rev().find(|k| k.0 <= ev_time && k.0 > bar_start).copied();
+        if inner.map(|k| k.0) != cur_inner.map(|k| k.0) {
+            // A key change in the middle of the bar: start afresh.
+            before_change = std::mem::take(&mut seen);
+            stated.clear();
+            bar_pitches.clear();
+            beam_pitches.clear();
+            cur_inner = inner;
+        }
+        let key = staff.key_at(ev_time);
         // Key change at the start of this bar: the key it replaced.
-        let old_key = (staff.bars[bi].key_change && bi > 0).then(|| staff.keys[bi - 1]);
+        let old_key = (staff.bars[bi].key_change && bi > 0).then(|| staff.end_key(bi - 1));
 
         let expected = |seen: &HashMap<i32, Mark>, p: Pitch| -> i8 {
             match seen.get(&p.diatonic()) {
@@ -398,16 +423,24 @@ pub(crate) fn compute(staff: &mut Staff, style: &Style) {
                         next = if any && !letters.contains(&p.step) { cfg.next_bar_first } else { Caution::None };
                     }
                     reasons = reasons.max(next);
-                    // A change of key at the start of the bar.
-                    if let Some(old) = old_key {
+                    // A change of key at the start of the bar, or in the bar.
+                    let change = match cur_inner {
+                        Some((_, _, old)) => Some((old, cfg.mid_bar_key_change)),
+                        None => old_key.map(|old| (old, cfg.key_change)),
+                    };
+                    if let Some((old, setting)) = change {
                         if old.alter_for(p.step) != key.alter_for(p.step) {
                             let mode = if old.shows_cancellation(key) {
-                                if cfg.restate_after_cancellation { cfg.key_change.max(Caution::Paren) } else { Caution::None }
+                                if cfg.restate_after_cancellation { setting.max(Caution::Paren) } else { Caution::None }
                             } else {
-                                cfg.key_change
+                                setting
                             };
                             reasons = reasons.max(mode);
                         }
+                    }
+                    // An accidental before a key change in the bar.
+                    if cur_inner.is_some() && before_change.values().any(|m| m.pitch.step == p.step && m.pitch.alter != p.alter && live(m)) {
+                        reasons = reasons.max(cfg.mid_bar_key_change);
                     }
                 }
                 // A reminder is given once per position and bar.
@@ -659,6 +692,29 @@ mod tests {
         let src = "#key(ab, major) #part(violin)[ a4 b c d | #key(c, major) a b c d ]";
         assert_eq!(m(src)[4..], ["a4:-", "b4:-", "c5:-", "d5:-"]);
         assert_eq!(marks(src, json!({"cautionary.restate-after-cancellation": true}))[4..], ["a4:(n)", "b4:(n)", "c5:-", "d5:(n)"]);
+    }
+
+    #[test]
+    fn mid_bar_key_changes() {
+        // The new key's notes need no accidental from the change on.
+        let src = "#part(violin)[ f4 c #key(d, major) f c ]";
+        assert_eq!(m(src), ["f4:-", "c4:-", "f#4:-", "c#4:-"]);
+        // An accidental before the change does not carry past it.
+        let src = "#part(violin)[ f#4 g #key(bb, major) b f ]";
+        assert_eq!(m(src), ["f#4:#", "g4:-", "bb4:-", "f4:-"]);
+        // Reminders with `cautionary.mid-bar-key-change`: on letters the
+        // change altered, and after an accidental before the change.
+        let src = "#key(eb, major) #part(violin)[ b4 c #key(d, major) b f ]";
+        assert_eq!(m(src)[2..], ["b4:-", "f#4:-"]);
+        assert_eq!(marks(src, json!({"cautionary.mid-bar-key-change": "parentheses"}))[2..], ["b4:(n)", "f#4:(#)"]);
+        let src = "#part(violin)[ f#4 g #key(bb, major) b f ]";
+        assert_eq!(marks(src, json!({"cautionary.mid-bar-key-change": "show"}))[2..], ["bb4:b", "f4:n"]);
+        // The bar after continues in the new key.
+        let src = "#part(violin)[ c4 d #key(d, major) e f | f g a b ]";
+        assert_eq!(m(src)[4..], ["f#5:-", "g5:-", "a5:-", "b5:-"]);
+        // `cautionary.key-change` is for changes at a barline only.
+        let src = "#key(eb, major) #part(violin)[ b4 c #key(d, major) b f ]";
+        assert_eq!(marks(src, json!({"cautionary.key-change": "show"}))[2..], ["b4:-", "f#4:-"]);
     }
 
     #[test]

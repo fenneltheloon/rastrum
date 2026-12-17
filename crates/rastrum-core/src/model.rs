@@ -532,9 +532,12 @@ pub struct Bar {
     pub len: Frac,
     pub time: TimeSig,
     pub show_time: bool,
-    /// Concert key in effect.
+    /// Concert key in effect at the start of the bar.
     pub key: Key,
+    /// The key at the start differs from the key the bar before ended in.
     pub key_change: bool,
+    /// Concert key changes strictly inside the bar, in time order.
+    pub inner_keys: Vec<(Frac, Key)>,
     pub bar_end: BarType,
     pub repeat_start: bool,
     pub number: i32,
@@ -549,6 +552,10 @@ impl Bar {
     pub fn end(&self) -> Frac {
         self.start + self.len
     }
+    /// Concert key the bar ends in.
+    pub fn end_key(&self) -> Key {
+        self.inner_keys.last().map_or(self.key, |k| k.1)
+    }
 }
 
 #[derive(Clone, Debug, Hash)]
@@ -560,8 +567,11 @@ pub struct Staff {
     pub clefs: Vec<(Frac, ClefKind)>,
     /// This staff's bars.
     pub bars: Vec<Bar>,
-    /// Written key per bar.
+    /// Written key per bar, at its start.
     pub keys: Vec<Key>,
+    /// Written key changes inside bars (`#key` in the middle of a bar), in
+    /// time order: the time, the new key and the key it replaces.
+    pub inner_keys: Vec<(Frac, Key, Key)>,
     /// Per bar: the interval that takes concert chord symbols to this
     /// staff's written pitch (the instrument's transposition, without a capo).
     pub chord_transposition: Vec<Interval>,
@@ -652,7 +662,24 @@ impl Staff {
     }
     /// Written key at `t`.
     pub fn key_at(&self, t: Frac) -> Key {
-        self.keys.get(self.bar_at(t)).copied().unwrap_or_default()
+        let bi = self.bar_at(t);
+        let start = self.bars.get(bi).map_or(Frac::ZERO, |b| b.start);
+        match self.inner_keys.iter().rev().find(|k| k.0 <= t && k.0 > start) {
+            Some(k) => k.1,
+            None => self.keys.get(bi).copied().unwrap_or_default(),
+        }
+    }
+    /// Written key bar `bi` ends in.
+    pub fn end_key(&self, bi: usize) -> Key {
+        let start = self.keys.get(bi).copied().unwrap_or_default();
+        match self.bars.get(bi) {
+            Some(b) => self.inner_keys.iter().rev().find(|k| k.0 > b.start && k.0 < b.end()).map_or(start, |k| k.1),
+            None => start,
+        }
+    }
+    /// The written key change inside a bar at `t`: the new key and the old.
+    pub fn inner_key_at(&self, t: Frac) -> Option<(Key, Key)> {
+        self.inner_keys.iter().find(|k| k.0 == t).map(|k| (k.1, k.2))
     }
 }
 
@@ -2216,14 +2243,23 @@ fn compute_bars(tk: &TimeKeys, partial: Option<Frac>, end: Frac) -> Vec<Bar> {
             len = *ct - t;
         }
         let key = tk.key_at(t);
+        let mut inner_keys: Vec<(Frac, Key)> = vec![];
+        let mut k = key;
+        for (kt, nk) in tk.keys.iter().filter(|(kt, _)| *kt > t && *kt < t + len) {
+            if *nk != k {
+                inner_keys.push((*kt, *nk));
+                k = *nk;
+            }
+        }
         let prev = bars.last();
         bars.push(Bar {
             start: t,
             len,
             show_time: prev.map_or(true, |p| p.time != sig),
             time: sig,
-            key_change: prev.map_or(false, |p| p.key != key),
+            key_change: prev.map_or(false, |p| p.end_key() != key),
             key,
+            inner_keys,
             bar_end: BarType::Single,
             repeat_start: false,
             number,
@@ -2463,6 +2499,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 clefs,
                 bars: vec![],
                 keys: vec![],
+                inner_keys: vec![],
                 chord_transposition: vec![],
                 voices,
                 verses: sdef.lyrics.len(),
@@ -2700,30 +2737,43 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 _ => Interval::UNISON,
             }
         };
+        // The written key for a concert key at `t`, and the interval to it.
+        let written_key = |key: Key, t: Frac| -> (Key, Interval) {
+            let inst = part.instrument_at(t);
+            let trans = used_transposition(inst, concert).add(capo_iv(t));
+            let transposing = !trans.is_unison();
+            if staff.tab.is_some() || staff.percussion || !inst.key_signature {
+                (Key::open(), trans.neg())
+            } else if key.mode == Mode::None || !transposing {
+                (key, trans.neg())
+            } else {
+                let (k, respell) = key.transpose_spelled(trans.neg(), style.transposition.fewer_key_accidentals);
+                (k, trans.neg().add(respell))
+            }
+        };
         let mut written_iv: Vec<Interval> = vec![];
-        staff.keys = staff
-            .bars
-            .iter()
-            .map(|b| {
-                let inst = part.instrument_at(b.start);
-                let trans = used_transposition(inst, concert).add(capo_iv(b.start));
-                let transposing = !trans.is_unison();
-                if staff.tab.is_some() {
-                    written_iv.push(trans.neg());
-                    Key::open()
-                } else if staff.percussion || !inst.key_signature {
-                    written_iv.push(trans.neg());
-                    Key::open()
-                } else if b.key.mode == Mode::None || !transposing {
-                    written_iv.push(trans.neg());
-                    b.key
-                } else {
-                    let (k, respell) = b.key.transpose_spelled(trans.neg(), style.transposition.fewer_key_accidentals);
-                    written_iv.push(trans.neg().add(respell));
-                    k
+        // Per bar: the written intervals from each key change inside it.
+        let mut inner_iv: Vec<Vec<(Frac, Interval)>> = vec![];
+        let mut keys = vec![];
+        let mut inner_keys = vec![];
+        for b in &staff.bars {
+            let (k, iv) = written_key(b.key, b.start);
+            keys.push(k);
+            written_iv.push(iv);
+            let mut prev = k;
+            let mut ivs = vec![];
+            for (t, ck) in &b.inner_keys {
+                let (nk, niv) = written_key(*ck, *t);
+                ivs.push((*t, niv));
+                if nk != prev {
+                    inner_keys.push((*t, nk, prev));
+                    prev = nk;
                 }
-            })
-            .collect();
+            }
+            inner_iv.push(ivs);
+        }
+        staff.keys = keys;
+        staff.inner_keys = inner_keys;
         // Chord symbols follow the instrument's transposition and the key's
         // respelling, but not a capo: they name the sounding chords, and
         // the capo's shapes are drawn above them.
@@ -2740,8 +2790,14 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
             for e in &mut v.events {
                 e.measure = measure_index(&measures, e.time);
                 e.bar = bar_index(&bars, e.time);
+                // The written interval of the key in effect at the event.
+                let seg = inner_iv[e.bar].iter().rev().find(|(t, _)| *t <= e.time).copied();
+                let seg_iv = seg.map(|x| x.1);
                 if let Some(cs) = &e.chord_symbol {
-                    let iv = chord_iv[e.bar];
+                    let iv = match seg {
+                        Some((t, iv)) => iv.add(capo_iv(t)),
+                        None => chord_iv[e.bar],
+                    };
                     if !iv.is_unison() {
                         e.chord_symbol = Some(crate::chord_symbols::transpose(cs, iv, &style.chords));
                     }
@@ -2771,7 +2827,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 // An instrument change partway through the bar: the notes after it
                 // are in the new transposition (the key signature follows at the bar line).
                 let inst = part.instrument_at(e.time);
-                let iv = if std::ptr::eq(inst, part.instrument_at(bars[e.bar].start)) { written_iv[e.bar] } else { used_transposition(inst, concert).add(capo_iv(e.time)).neg() };
+                let iv = if std::ptr::eq(inst, part.instrument_at(bars[e.bar].start)) { seg_iv.unwrap_or(written_iv[e.bar]) } else { used_transposition(inst, concert).add(capo_iv(e.time)).neg() };
                 if let Some(u) = e.trill_upper {
                     e.trill_upper = Some(to_written(u, iv));
                 }
@@ -2824,7 +2880,8 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
     // changing: show the new key signature there.
     for st in staves.iter_mut().filter(|st| (parts[st.part].frets.is_some() || !parts[st.part].changes.is_empty()) && st.tab.is_none()) {
         for i in 1..st.bars.len() {
-            if (st.keys[i].fifths(), st.keys[i].mode) != (st.keys[i - 1].fifths(), st.keys[i - 1].mode) && !st.bars[i].key_change {
+            let before = st.end_key(i - 1);
+            if (st.keys[i].fifths(), st.keys[i].mode) != (before.fifths(), before.mode) && !st.bars[i].key_change {
                 st.bars[i].key_change = true;
                 let mi = measure_index(&measures, st.bars[i].start);
                 if measures[mi].start == st.bars[i].start {
@@ -3208,6 +3265,31 @@ mod tests {
         assert_eq!(sounding("#global[ s1 #key(a, major) ]\n#part(violin)[ c4 d e f | c d e f ]"), ["c5", "d5", "e5", "f5", "c#5", "d5", "e5", "f#5"]);
         // Variables follow the key where they are inserted.
         assert_eq!(sounding("#let x = [ f4 c ]\n#part(violin)[ #x r2 | #key(d, major) #x r2 ]"), ["f4", "c4", "f#4", "c#4"]);
+    }
+
+    #[test]
+    fn key_changes_in_the_middle_of_a_bar() {
+        // The key changes where it is written, not at the next barline.
+        assert_eq!(sounding("#part(violin)[ f4 c #key(d, major) f c | f c f c ]"), ["f4", "c4", "f#4", "c#4", "f#4", "c#4", "f#4", "c#4"]);
+        let (s, _) = build_src("#part(violin)[ f4 c #key(d, major) f c | f c f c ]");
+        let st = &s.staves[0];
+        assert_eq!(s.parts.len(), 1);
+        assert_eq!(st.bars[0].inner_keys.len(), 1);
+        assert_eq!(st.inner_keys.len(), 1);
+        assert_eq!(st.inner_keys[0].0, Frac::new(1, 2));
+        assert_eq!((st.inner_keys[0].1.fifths(), st.inner_keys[0].2.fifths()), (2, 0));
+        assert_eq!(st.key_at(Frac::new(1, 4)).fifths(), 0);
+        assert_eq!(st.key_at(Frac::new(1, 2)).fifths(), 2);
+        assert_eq!(st.end_key(0).fifths(), 2);
+        // The next bar continues in the new key: no change at its barline.
+        assert!(!st.bars[1].key_change);
+        assert!(!s.measures[1].key_change);
+        // A transposing instrument: concert D major is written E major from there.
+        let (s, _) = build_src("#part(clarinet)[ c4 f #key(d, major) f c ]");
+        let st = &s.staves[0];
+        assert_eq!((st.keys[0].fifths(), st.inner_keys[0].1.fifths()), (2, 4));
+        let w: Vec<_> = st.voices[0].events.iter().map(|e| e.heads[0].written.name()).collect();
+        assert_eq!(w, ["d5", "g5", "g#5", "d#5"]);
     }
 
     #[test]

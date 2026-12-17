@@ -29,7 +29,11 @@ most rhythm mistakes.
 ```
 
 A score with no final barline gets one automatically. A double barline is drawn
-before a key change unless `barlines.double-before-key-change` is off.
+before a key change unless `barlines.double-before-key-change` is off. A key
+change in the middle of a bar gets one too, unless
+`barlines.double-before-mid-bar-key-change` is off: it does not start a new bar,
+so bar numbers are unchanged (see
+[Key changes in the middle of a bar](keys-and-meters.md#key-changes-in-the-middle-of-a-bar)).
 
 ## System breaks
 
