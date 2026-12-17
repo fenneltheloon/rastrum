@@ -1142,6 +1142,9 @@ struct VoiceBuilder<'a, 'b> {
     pending_beam: bool,
     pending_graces: Vec<GraceNote>,
     pending_cmds: Vec<Command>,
+    /// After a spacer over whole bars (`S`, `S*4`, `*4`, `s1*4`): the marks
+    /// written after it go at its end, on what comes next.
+    marks_at_end: bool,
     /// Commands for the next event (`#pedals`, `#manual`, `#drawbars`).
     next_cmds: Vec<(Command, Span)>,
     open_slurs: Vec<(Option<String>, usize)>,
@@ -1374,6 +1377,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
         }
         self.time = ev.end();
         self.voice.events.push(ev);
+        self.marks_at_end = false;
         for cmd in std::mem::take(&mut self.pending_cmds) {
             self.attach(cmd, Span::default());
         }
@@ -1473,6 +1477,10 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
 
     /// Attach a post-event command to the most recent event.
     fn attach(&mut self, cmd: Command, span: Span) {
+        if self.marks_at_end {
+            self.pending_cmds.push(cmd);
+            return;
+        }
         let Some(idx) = self.voice.events.len().checked_sub(1) else {
             self.pending_cmds.push(cmd);
             return;
@@ -1577,6 +1585,15 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
         }
     }
 
+    /// At the end of a line of spacers: a chord symbol or mark written after
+    /// the last spacer (`#chords[ C 1 | G7 ]`, `#dynamics[ *4-f ]`) goes
+    /// where the line ends, on an empty spacer there.
+    fn finish_line(&mut self) {
+        if self.pending_symbol.is_some() || !self.pending_cmds.is_empty() {
+            self.push_event(Event::new(self.time, Frac::ZERO, 1, 0, EvKind::Skip, Span::default()));
+        }
+    }
+
     fn take_hairpin(&mut self, id: &Option<String>) -> Option<(usize, bool)> {
         self.open_hairpins.take(id)
     }
@@ -1671,6 +1688,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     let (log, dots, v) = self.duration(*dur);
                     let ev = Event::new(self.time, v * Frac::int(*count as i64), log, dots, EvKind::Skip, *span);
                     self.push_event(ev);
+                    self.marks_at_end = *count > 1;
                 }
                 Item::MeasureRest { count, span } => {
                     self.repeat_kind = Some(EvKind::MeasureRest);
@@ -1681,15 +1699,16 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     }
                 }
                 Item::MeasureSkip { count, span } => {
-                    // One spacer over the bars, as `s1*4` is, so a mark after
-                    // `S*4` goes at the start of the bars. Each bar has its
-                    // own length, so meter changes are followed.
+                    // One spacer over the bars, as `s1*4` is; a mark after
+                    // `S*4` goes at its end. Each bar has its own length, so
+                    // meter changes are followed.
                     self.repeat_kind = Some(EvKind::Skip);
                     let mut len = Frac::ZERO;
                     for _ in 0..*count {
                         len = len + self.tk.bar_len_at(self.time + len, self.tl.partial);
                     }
                     self.push_event(Event::new(self.time, len, 1, 0, EvKind::Skip, *span));
+                    self.marks_at_end = true;
                 }
                 Item::BarRepeat { bars, times, span } => self.bar_repeat(*bars, *times, *span),
                 Item::Slash { dur, arts, span } => {
@@ -2040,6 +2059,7 @@ fn new_builder<'a, 'b>(cx: &'a mut Ctx<'b>, tl: &'a mut Timeline, tk: &'a mut Ti
         pending_beam: false,
         pending_graces: vec![],
         pending_cmds: vec![],
+        marks_at_end: false,
         next_cmds: vec![],
         open_slurs: vec![],
         open_hairpins: OpenSpans::default(),
@@ -2342,6 +2362,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         let mut vb = new_builder(&mut cx, &mut tl, &mut global_tk, Pitch::new(6, 0, 4), "global".into());
         vb.global = true;
         vb.run(&doc.global_music);
+        vb.finish_line();
         if vb.voice.events.iter().any(|e| e.kind == EvKind::Note) {
             let span = vb.voice.events.iter().find(|e| e.kind == EvKind::Note).unwrap().span;
             vb.cx.warn(span, "notes in `#global[ … ]` are ignored").code(W0006).help("move through time with spacers like `s1*8`");
@@ -2353,6 +2374,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         let mut tk = global_tk.clone();
         let mut vb = new_builder(&mut cx, &mut tl, &mut tk, Pitch::new(6, 0, 4), "chords".into());
         vb.run(&doc.system_chords);
+        vb.finish_line();
         chords = vb.voice.events.iter().filter_map(|e| e.chord_symbol.clone().map(|c| (e.time, c))).collect();
     }
     if let Some(t) = &opts.transpose {
@@ -2464,6 +2486,9 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 vb.frets = frets.take();
                 vb.instrument = inst.id.to_string();
                 vb.run(items);
+                if !matches!(lane, Lane::Main) {
+                    vb.finish_line();
+                }
                 raw_changes.extend(vb.inst_changes.drain(..));
                 frets = vb.frets.take();
                 tab_show = vb.tab_show.take().or(tab_show);
@@ -3541,6 +3566,21 @@ mod tests {
         assert_eq!(line.chords, Some(false));
         let ev = line.events.iter().find(|e| e.chord_symbol.is_some()).unwrap();
         assert_eq!((ev.time, ev.chord_symbol.as_deref()), (Frac::new(3, 2), Some("F")));
+    }
+
+    #[test]
+    fn marks_after_whole_bar_spacers_go_at_their_end() {
+        let (s, d) = build_src(r#"#global[ 1^"a" *2^"b" S^"c" s1*2^"d" ]
+#chords[ C *2 F 1 | G7 ]
+#part(violin)[ #staff[ #dynamics[ 1-p | S-f | *2-mf ] c1 | c1 | c1 | c1 | c1 | c1 | c1 ] ]"#);
+        assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
+        let marks: Vec<(Frac, &str)> = s.marks.iter().filter_map(|(t, m)| match m { Mark::Text(m) => Some((*t, m.text.as_str())), _ => None }).collect();
+        assert_eq!(marks, vec![(Frac::ZERO, "a"), (Frac::int(3), "b"), (Frac::int(4), "c"), (Frac::int(6), "d")]);
+        // A symbol after the last spacer still goes where the line ends.
+        let ch: Vec<(Frac, &str)> = s.chords.iter().map(|(t, c)| (*t, c.as_str())).collect();
+        assert_eq!(ch, vec![(Frac::ZERO, "C"), (Frac::int(2), "F"), (Frac::int(3), "G7")]);
+        let dynamics: Vec<(Frac, &str)> = s.staves[0].voices.iter().flat_map(|v| &v.events).flat_map(|e| e.dynamics.iter().map(move |d| (e.time, d.as_str()))).collect();
+        assert_eq!(dynamics, vec![(Frac::ZERO, "p"), (Frac::int(2), "f"), (Frac::int(4), "mf")]);
     }
 
     #[test]
