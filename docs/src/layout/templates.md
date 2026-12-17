@@ -11,9 +11,9 @@ sheet or a page of empty staves.
 #time(4/4)
 #part(tenor, instrument: tenor-sax)[
   #chords[
-    "F7" s1 | "Bb7" s1 | "F7" s1 | "F7" s1 |
-    "Bb7" s1 | "Bb7" s1 | "F7" s1 | "D7" s1 |
-    "Gm7" s1 | "C7" s1 | "F7" s2 "D7" s2 | "Gm7" s2 "C7" s2 |
+    F7 s1 | Bb7 s1 | F7 s1 | F7 s1 |
+    Bb7 s1 | Bb7 s1 | F7 s1 | D7 s1 |
+    Gm7 s1 | C7 s1 | F7 s2 D7 s2 | Gm7 s2 C7 s2 |
   ]
   c8 a f ab~ ab2 | b8 ab f d f2 | c'8 a f ab~ ab2 | r4 a8 c eb d c a |
   b4 d f8 ab~ ab4 | f4. d8 b4 r | a8 c f a~ a2 | f#4 d c a |

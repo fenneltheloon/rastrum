@@ -1664,7 +1664,7 @@ impl<'l> Parser<'l> {
     }
 
     /// After `#chords`: `(place: below)[ … ]`, a line of spacers carrying
-    /// chord symbols: `#chords[ "F7" s2 "Bb7" s2 | "F7" s1 ]`. In music it
+    /// chord symbols: `#chords[ F7 s2 Bb7 s2 | F7 s1 ]`. In music it
     /// runs beside the staff from where it is written; at the top level it is
     /// the score's system-wide chord line.
     fn chords_line(&mut self, start: usize) -> Option<Item> {
@@ -1724,7 +1724,7 @@ impl<'l> Parser<'l> {
             self.error_at(span, "a chords line holds chord symbols on spacers, not notes or rests")
                 .code(E0117)
                 .secondary(whole, "in this chords line")
-                .help("move through time with spacers: `#chords[ \"F7\" s2 \"Bb7\" s2 ]`");
+                .help("move through time with spacers: `#chords[ F7 s2 Bb7 s2 ]`");
         }
     }
 
@@ -1971,6 +1971,14 @@ impl<'l> Parser<'l> {
         if self.bare_dynamic(items, start) {
             return;
         }
+        // In a `#chords` line (or a variable it may use), a chord symbol needs
+        // no quotes: `Cmaj7`, `Bb7(#11)/F`, `D|C`, `(G7)`, `N.C.`, `F ped`.
+        if self.chord_symbols > 0 && self.drum_lines.is_none() {
+            if let Some(s) = self.bare_chord_symbol() {
+                items.push(Item::ChordSymbol(s));
+                return;
+            }
+        }
         match c {
             '^' | '_' | '-' if self.at_text_prefix() => self.placed_text(items),
             '^' | '_' | '-' | '+' if self.at_fingering() => self.attached_fingering(items, start),
@@ -2079,7 +2087,7 @@ impl<'l> Parser<'l> {
                     self.error_at(sp, "a chord symbol goes in a `#chords[ … ]` line")
                         .code(E0117)
                         .label("a quoted string in music")
-                        .help(format!("write the chord symbols on spacers beside the music: `#chords[ \"{s}\" s1 ]`"))
+                        .help(format!("write the chord symbols on spacers beside the music: `#chords[ {s} s1 ]`"))
                         .note("text above or below a note is written `^\"…\"` or `_\"…\"`");
                 }
             }
@@ -2215,6 +2223,8 @@ impl<'l> Parser<'l> {
                         let mut e = self.error(start, format!("unexpected `{w}`")).code(E0002).label("expected a note (a–g), a rest (r) or a command (#…)");
                         if let Some(c) = crate::commands::suggest(&w) {
                             e = e.help(format!("did you mean the command `#{c}`?"));
+                        } else if w.starts_with(|c: char| matches!(c, 'A'..='G')) {
+                            e = e.help(format!("notes are lowercase (`{}`); a chord symbol goes in a `#chords[ {w} s1 ]` line", w.to_lowercase()));
                         }
                         let _ = e;
                     }
@@ -2602,6 +2612,75 @@ impl<'l> Parser<'l> {
     }
 
     /// At a tab note: digits or `x`, then `s` and the string's number (`2s4`, `xs5`).
+    /// A chord symbol written without quotes, read up to the next space, bar
+    /// line or bracket: it starts with a capital note name (`C`, `Bb`), `N.C.`
+    /// or `(` and one of those. A `|` between two chords (`D|C`) makes a
+    /// polychord, and a word after a space joins the root when together they
+    /// name a pedal, a bass note or a mode (`F ped`, `G bass`, `C dorian`,
+    /// `C melodic minor`).
+    fn bare_chord_symbol(&mut self) -> Option<String> {
+        let r = self.rest();
+        let root = |s: &str| s.starts_with(|c: char| matches!(c, 'A'..='G'));
+        let no_chord = |s: &str| {
+            ["N.C.", "N.C", "NC"].iter().any(|w| {
+                s.strip_prefix(w).is_some_and(|t| t.is_empty() || t.starts_with(|c: char| c.is_whitespace() || "|])\"".contains(c)))
+            })
+        };
+        let body = r.strip_prefix('(').unwrap_or(r);
+        if !root(body) && !no_chord(body) {
+            return None;
+        }
+        let mut depth = 0i32;
+        let mut end = r.len();
+        for (i, ch) in r.char_indices() {
+            match ch {
+                '(' => depth += 1,
+                ')' if depth == 0 => {
+                    end = i;
+                    break;
+                }
+                ')' => depth -= 1,
+                '|' if root(&r[i + 1..]) => {}
+                // `C7(b9, #11)`: a space inside parentheses that close on this line.
+                ' ' | '\t' if depth > 0 && r[i..].find([')', '\n', ']', '[', '"']).is_some_and(|j| r.as_bytes()[i + j] == b')') => {}
+                c if c.is_whitespace() || "|[]\"".contains(c) => {
+                    end = i;
+                    break;
+                }
+                _ => {}
+            }
+            if r[i..].starts_with("//") || r[i..].starts_with("/*") {
+                end = i;
+                break;
+            }
+        }
+        let mut text = r[..end].to_string();
+        let mut len = end;
+        // `F ped`, `C melodic minor`: a word or two that complete the symbol.
+        if !text.contains(['(', '|']) {
+            let mut at = end;
+            let mut joined = text.clone();
+            for _ in 0..2 {
+                let gap = r[at..].len() - r[at..].trim_start_matches([' ', '\t']).len();
+                let w_start = at + gap;
+                let w_len = r[w_start..].find(|c: char| !(c.is_ascii_alphabetic() || c == '.')).unwrap_or(r.len() - w_start);
+                let word = &r[w_start..w_start + w_len];
+                if gap == 0 || w_len < 2 || !word.starts_with(|c: char| c.is_ascii_lowercase()) {
+                    break;
+                }
+                joined = format!("{joined} {word}");
+                at = w_start + w_len;
+                let kind = crate::chord_symbols::parse(&joined).map(|s| s.kind);
+                if matches!(kind, Some(crate::chord_symbols::Kind::Pedal(_) | crate::chord_symbols::Kind::RootOnly(_) | crate::chord_symbols::Kind::Modal(..))) {
+                    text = joined.clone();
+                    len = at;
+                }
+            }
+        }
+        self.pos += len;
+        Some(text)
+    }
+
     fn at_tab_note(&self) -> bool {
         let r = self.rest().as_bytes();
         let mut i = 0;
@@ -5130,6 +5209,33 @@ mod tests {
             let (_, diags, _) = parse(src);
             assert!(diags.iter().any(|d| d.is_error() && d.code == "E0117"), "{src}: {diags:?}");
         }
+    }
+
+    #[test]
+    fn bare_chord_symbols() {
+        fn symbols(src: &str) -> Vec<String> {
+            let (doc, diags, _) = parse(src);
+            assert!(diags.iter().all(|d| !d.is_error()), "{src}: {diags:?}");
+            doc.system_chords.iter().filter_map(|i| if let Item::ChordSymbol(s) = i { Some(s.clone()) } else { None }).collect()
+        }
+        let tail = " #part(violin)[ c1 | c1 | c1 | c1 ]";
+        assert_eq!(
+            symbols(&format!("#chords[ Cmaj7 s2 Bb7(#9,#11)/F s2 | D|C s1 | (G7) s2 N.C. s2 | \"Am7\" s2 C7(b9, #11) s2 ]{tail}")),
+            ["Cmaj7", "Bb7(#9,#11)/F", "D|C", "(G7)", "N.C.", "Am7", "C7(b9, #11)"]
+        );
+        // A word after a space that completes the symbol.
+        assert_eq!(
+            symbols(&format!("#chords[ F ped s1 | G bass s1 | C dorian s2 Eb melodic minor s2 | C s4 Dm s4 E s2 ]{tail}")),
+            ["F ped", "G bass", "C dorian", "Eb melodic minor", "C", "Dm", "E"]
+        );
+        // No space before a bar line or the closing bracket.
+        assert_eq!(symbols(&format!("#chords[ s2 C7 s2| F s1]{tail}")), ["C7", "F"]);
+        // A variable used in a chords line.
+        let (_, diags, _) = parse("#let ch = [ C s1 | G7 s1 ] #part(violin)[ #chords[ #ch ] c1 | c1 ]");
+        assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
+        // Outside a chords line, a capital letter is still an error.
+        let (_, diags, _) = parse("#part(violin)[ C1 ]");
+        assert!(diags.iter().any(|d| d.is_error() && d.full_text().contains("#chords[ C1 s1 ]")), "{diags:?}");
     }
 
     #[test]

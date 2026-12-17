@@ -7,6 +7,8 @@
  * still highlight. The compiler (and `rastrum lsp`) report the real errors.
  */
 
+const CHORD_PART = /[A-G](#|b|♯|♭)*([0-9#b♯♭+°øΔ^,\/-]|\([^()\[\]"\n]*\)|maj|min|mi|ma|m|M|dim|aug|sus|add|alt|omit|no|o|[A-G])*/;
+
 const DYNAMIC = /(p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|fp|fz|rfz?|sfzp|n|pf)/;
 
 module.exports = grammar({
@@ -31,6 +33,7 @@ module.exports = grammar({
       $.tab_note,
       $.chord,
       $.rest,
+      $.chord_symbol,
       $.slash,
       $.barline,
       $.label,
@@ -108,6 +111,15 @@ module.exports = grammar({
     tab_note: _ => token(prec(2, /([0-9]+|x)s[1-9]/)),
     chord: $ => seq('<', repeat(choice($.note, $.tab_note, $.attachment, $.command, $.word, $.number)), $.chord_end),
     chord_end: _ => token(prec(4, /->?|>(0|1|2|4|8|16|32|64|128)?\.*/)),
+    // A chord symbol in a `#chords[ … ]` line, written without quotes:
+    // `Cmaj7`, `Bb7(#9,#11)/F`, `D|C`, `N.C.`. Its tail is made of chord words
+    // only, so that ordinary capitalised words (`Blue`) stay words. An optional
+    // chord's outer parentheses, `(G7)`, read as brackets: `#key(D)` must stay
+    // a command with arguments.
+    chord_symbol: _ => token(prec(0, choice(
+      /N\.C\.?|NC/,
+      seq(CHORD_PART, repeat(seq('|', CHORD_PART))),
+    ))),
     rest: _ => token(prec(2, /[rRs](0|1|2|4|8|16|32|64|128)?\.*(\*[0-9]+)?/)),
     slash: _ => token(prec(1, /\/(0|1|2|4|8|16|32|64|128)?\.*/)),
     barline: _ => token(choice(':|:', ':|', '||', '|.', '|:', '|!', '|')),

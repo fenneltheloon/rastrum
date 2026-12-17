@@ -83,7 +83,7 @@ groups of an additive meter (2+2+3/8). `#slashes` fills the rest of the bar
 with them, and `#slashes(n)` fills `n` bars, counting the one it starts in:
 
 ```rastrum
-#chords[ "C" s1 "Am7" s1 "Dm7" s2 "G7" s2 | "C" s1 ]
+#chords[ C s1 Am7 s1 Dm7 s2 G7 s2 | C s1 ]
 #part(guitar)[ #slashes(2) | / / / /> | #slashes |. ]
 ```
 

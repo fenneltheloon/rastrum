@@ -63,7 +63,7 @@ rises over a chord symbol, a high note or a volta that is under it:
 ```rastrum
 #time(6/8)
 #key(a, major)
-#chords[ "A" s2. | "D" s2. | "E" s2. | "A" s2. ]
+#chords[ A s2. | D s2. | E s2. | A s2. ]
 #part(violin)[ #mark a8 c e a4 a8 | f4 f8 e4 e8 | #mark e8 c a b a f | a2. |. ]
 ```
 

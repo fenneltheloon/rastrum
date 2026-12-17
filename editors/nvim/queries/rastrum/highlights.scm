@@ -35,6 +35,7 @@
 (pitch) @variable.parameter
 (chord ["<"] @punctuation.bracket)
 (chord_end) @punctuation.bracket
+(chord_symbol) @string.special
 (rest) @variable.builtin
 (slash) @variable.builtin
 (barline) @punctuation.special

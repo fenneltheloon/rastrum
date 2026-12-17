@@ -32,7 +32,7 @@ so the score itself restyles its text:
 ```rastrum
 #show chords: set text(weight: "bold")
 #show lyrics: set text(style: "italic")
-#part(soprano)[ #chords[ "C" s1 | "G7" s1 ] c'4 d e f | g1 | #lyrics[ la la la la la ] ]
+#part(soprano)[ #chords[ C s1 | G7 s1 ] c'4 d e f | g1 | #lyrics[ la la la la la ] ]
 ```
 
 In Typst, the `styles:` argument still maps a role to extra `text()`

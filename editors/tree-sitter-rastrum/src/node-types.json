@@ -114,6 +114,10 @@
           "named": true
         },
         {
+          "type": "chord_symbol",
+          "named": true
+        },
+        {
           "type": "command",
           "named": true
         },
@@ -209,6 +213,10 @@
           "named": true
         },
         {
+          "type": "chord_symbol",
+          "named": true
+        },
+        {
           "type": "command",
           "named": true
         },
@@ -301,6 +309,10 @@
         },
         {
           "type": "chord",
+          "named": true
+        },
+        {
+          "type": "chord_symbol",
           "named": true
         },
         {
@@ -497,6 +509,10 @@
         },
         {
           "type": "chord",
+          "named": true
+        },
+        {
+          "type": "chord_symbol",
           "named": true
         },
         {
@@ -764,6 +780,10 @@
           "named": true
         },
         {
+          "type": "chord_symbol",
+          "named": true
+        },
+        {
           "type": "command",
           "named": true
         },
@@ -979,6 +999,10 @@
   },
   {
     "type": "chord_end",
+    "named": true
+  },
+  {
+    "type": "chord_symbol",
     "named": true
   },
   {
