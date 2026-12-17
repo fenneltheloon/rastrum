@@ -439,6 +439,7 @@ pub fn typeset_with(engraved: &rastrum_core::Output, dir: PathBuf, files: Option
         }
     }
     let json = serde_json::to_vec(&data).map_err(|e| e.to_string())?;
+    let system_fonts = !external::active() || external::needs_system_fonts(&data);
     let main = "#import \"@local/rastrum:0.1.0\": engraved-document\n\
                 #let data = json(\"/__rastrum__.json\")\n\
                 #let data = data + (systems: data.systems.map(s => s + (svg: read(s.svg, encoding: none))))\n\
@@ -448,7 +449,10 @@ pub fn typeset_with(engraved: &rastrum_core::Output, dir: PathBuf, files: Option
     generated.extend(svgs);
     if external::active() {
         let _ = dir;
-        let job = external::Job::generated(&main, generated)?;
+        let mut job = external::Job::generated(&main, generated)?;
+        if !system_fonts {
+            job = job.without_system_fonts();
+        }
         let Some(files) = files else { return Ok(Doc::External(job)) };
         // Typst runs later, when the document is written: keep what it
         // takes to report the score's markup errors then.

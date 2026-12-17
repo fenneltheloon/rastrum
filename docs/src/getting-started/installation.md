@@ -34,8 +34,10 @@ Keys: <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Space</kbd> ticks and unticks,
 
 The `rastrum` binary normally has the Typst compiler built in, so it needs
 nothing else. If you already have Typst (0.15 or later) installed, the
-installer offers *my Typst* instead: a smaller `rastrum` that runs your
-`typst` (see [Using the Typst you already have](#using-the-typst-you-already-have)).
+installer offers *my Typst* instead: a much smaller `rastrum` (about a quarter
+of the size) that runs your `typst`. The output is the same, but the live
+preview and watch mode are slower, since every edit starts `typst` afresh
+instead of reusing the built-in compiler's work in memory (see [Using the Typst you already have](#using-the-typst-you-already-have)).
 The choice is greyed out when no suitable `typst` is on your `PATH`.
 
 ### What it sets up in each editor
@@ -139,8 +141,14 @@ ones. Rastrum keeps a folder of links to your packages and its own in its
 cache folder, and passes it to Typst.
 
 The one difference is speed: every compilation runs `typst` afresh, without
-the built-in compiler's in-memory caches, so watch mode and the preview take
-a little longer after each edit.
+the built-in compiler's in-memory caches, so the live preview and watch mode
+take longer after each edit (tens of milliseconds where the built-in compiler
+takes a few). To keep that down, a score whose fonts are all rastrum's own
+(the bundled Noto fonts and your font paths), with no character they lack,
+is typeset without Typst scanning the system's fonts, which with many fonts
+installed is most of its time. Anything else, such as another font, a
+character only a system font has, or markup with math or code that could
+name a font, gets the system's fonts as usual, so the output never changes.
 
 The full build also accepts `--typst` and `RASTRUM_TYPST`, to try a newer
 Typst without rebuilding.

@@ -260,6 +260,70 @@ fn merged_packages(user: &Path, ours: &Path, dir: &Path) -> bool {
     true
 }
 
+/// The families and characters of the fonts rastrum brings (the bundled
+/// Noto fonts and the font paths), read once.
+fn own_fonts() -> &'static (std::collections::HashSet<String>, std::collections::HashSet<char>) {
+    static FONTS: OnceLock<(std::collections::HashSet<String>, std::collections::HashSet<char>)> = OnceLock::new();
+    FONTS.get_or_init(|| {
+        let mut db = fontdb::Database::new();
+        if let Ok(s) = support() {
+            db.load_fonts_dir(s.join("fonts"));
+        }
+        for p in &crate::fonts::config().paths {
+            if p.is_dir() {
+                db.load_fonts_dir(p);
+            } else {
+                let _ = db.load_font_file(p);
+            }
+        }
+        let (mut families, mut chars) = (std::collections::HashSet::new(), std::collections::HashSet::new());
+        for face in db.faces() {
+            families.extend(face.families.iter().map(|(n, _)| n.to_lowercase()));
+            db.with_face_data(face.id, |data, index| {
+                let Ok(f) = ttf_parser::Face::parse(data, index) else { return };
+                for sub in f.tables().cmap.iter().flat_map(|c| c.subtables).filter(|s| s.is_unicode()) {
+                    sub.codepoints(|cp| chars.extend(char::from_u32(cp).filter(|c| f.glyph_index(*c).is_some())));
+                }
+            });
+        }
+        (families, chars)
+    })
+}
+
+/// True if a score (its engraving as the package receives it) may need the
+/// system's fonts: when a font it names is not one of rastrum's own, when
+/// its text has a character they lack (they fall back to the system's), or
+/// when its markup or rules could ask for anything else (code that names
+/// fonts, math, raw text, symbols). Leaving the system's fonts out saves
+/// Typst scanning them all on every run, which with many fonts installed
+/// is most of its time.
+pub fn needs_system_fonts(data: &serde_json::Value) -> bool {
+    use serde_json::Value;
+    let (families, chars) = own_fonts();
+    if chars.is_empty() {
+        return true;
+    }
+    // Fonts the style names.
+    if let Some(text) = data.pointer("/style/text").and_then(Value::as_object) {
+        let named = text.iter().filter(|(k, _)| k.ends_with("font")).filter_map(|(_, v)| v.as_str());
+        if named.filter(|f| !f.is_empty()).any(|f| !families.contains(&f.to_lowercase())) {
+            return true;
+        }
+    }
+    // Every piece of text: its characters, and markup that could reach
+    // other fonts.
+    fn walk(v: &Value, check: &mut impl FnMut(&str) -> bool) -> bool {
+        match v {
+            Value::String(s) => check(s),
+            Value::Array(a) => a.iter().any(|v| walk(v, check)),
+            Value::Object(o) => o.iter().filter(|(k, _)| !matches!(k.as_str(), "svg" | "glyphs" | "links")).any(|(_, v)| walk(v, check)),
+            _ => false,
+        }
+    }
+    let risky = ["font", "$", "`", "sym.", "emoji", "raw(", "math.", "#show"];
+    walk(data, &mut |s: &str| risky.iter().any(|r| s.contains(r)) || s.chars().any(|c| !c.is_whitespace() && !c.is_control() && !chars.contains(&c)))
+}
+
 /// A fresh scratch folder, removed with the job.
 fn scratch() -> Result<PathBuf, String> {
     static N: AtomicUsize = AtomicUsize::new(0);
@@ -277,6 +341,8 @@ pub struct Job {
     owned: Option<PathBuf>,
     /// The pages as SVG, once typeset.
     svgs: OnceLock<Result<Vec<String>, String>>,
+    /// Load the system's fonts (see [`needs_system_fonts`]).
+    system_fonts: bool,
     /// Explains an error Typst reports inside the Rastrum package: the
     /// score's own mistakes, at their place in the score (E0204).
     on_package_error: Option<Box<dyn Fn() -> Option<String>>>,
@@ -296,7 +362,7 @@ impl Job {
     /// the document's root.
     pub fn generated(main: &str, files: Vec<(String, Vec<u8>)>) -> Result<Job, String> {
         let root = scratch()?;
-        let job = Job { main: root.join("__main__.typ"), root: root.clone(), owned: Some(root.clone()), svgs: OnceLock::new(), on_package_error: None };
+        let job = Job { main: root.join("__main__.typ"), root: root.clone(), owned: Some(root.clone()), svgs: OnceLock::new(), system_fonts: true, on_package_error: None };
         let write = |rel: &str, data: &[u8]| -> Result<(), String> {
             let p = root.join(rel.trim_start_matches('/'));
             if let Some(d) = p.parent() {
@@ -313,7 +379,13 @@ impl Job {
 
     /// A Typst document of the user's.
     pub fn document(root: PathBuf, main: PathBuf) -> Job {
-        Job { root, main, owned: None, svgs: OnceLock::new(), on_package_error: None }
+        Job { root, main, owned: None, svgs: OnceLock::new(), system_fonts: true, on_package_error: None }
+    }
+
+    /// Typeset without the system's fonts, which the document does not need.
+    pub fn without_system_fonts(mut self) -> Job {
+        self.system_fonts = false;
+        self
     }
 
     /// Explain errors Typst reports inside the Rastrum package with `f`.
@@ -366,7 +438,7 @@ impl Job {
         }
         cmd.arg("--font-path").arg(support.join("fonts"));
         cmd.arg("--ignore-embedded-fonts");
-        if crate::fonts::config().ignore_system {
+        if crate::fonts::config().ignore_system || !self.system_fonts {
             cmd.arg("--ignore-system-fonts");
         }
         cmd.arg("--deps").arg(&deps_file).arg("--deps-format").arg("json");
@@ -471,7 +543,7 @@ pub fn markup_errors(queries: &[(String, Vec<String>)]) -> Vec<Vec<crate::Markup
     let mut pending: Vec<usize> = (0..queries.len()).collect();
     while !pending.is_empty() {
         let main: String = pending.iter().map(|i| format!("#include \"s{i}.typ\"\n")).collect();
-        let job = Job { root: root.clone(), main: root.join("main.typ"), owned: None, svgs: OnceLock::new(), on_package_error: None };
+        let job = Job { root: root.clone(), main: root.join("main.typ"), owned: None, svgs: OnceLock::new(), system_fonts: true, on_package_error: None };
         if std::fs::write(&job.main, main).is_err() {
             break;
         }
@@ -582,6 +654,25 @@ fn offset_of(text: &str, line: usize, column: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Scores in rastrum's own fonts skip the system's; others do not.
+    #[test]
+    fn system_fonts_only_when_needed() {
+        if support().is_err() {
+            return;
+        }
+        let plain = serde_json::json!({ "style": { "text": { "font": "Noto Serif", "tab-font": "Noto Sans", "display-font": "" } }, "header": { "title": "Minuet in G — Allegro" }, "systems": [{ "svg": "/x.svg", "texts": [{ "text": "*dolce* ç ß ñ Ж" }] }] });
+        assert!(!needs_system_fonts(&plain));
+        let with = |path: &str, v: serde_json::Value| {
+            let mut d = plain.clone();
+            *d.pointer_mut(path).unwrap() = v;
+            d
+        };
+        assert!(needs_system_fonts(&with("/style/text/font", "EB Garamond".into())));
+        assert!(needs_system_fonts(&with("/header/title", "夜曲".into())));
+        assert!(needs_system_fonts(&with("/header/title", "#text(font: \"X\")[a]".into())));
+        assert!(needs_system_fonts(&with("/header/title", "$x^2$".into())));
+    }
 
     /// The user's packages and rastrum's are found in one folder.
     #[test]

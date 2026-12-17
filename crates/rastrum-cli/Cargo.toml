@@ -36,7 +36,9 @@ typst-layout = { version = "0.15.1", optional = true }
 typst-pdf = { version = "0.15.1", optional = true }
 typst-render = { version = "0.15.1", optional = true }
 typst-svg = { version = "0.15.1", optional = true }
-# Finds fonts by family for the music font in builds without embedded Typst.
+# Find fonts by family for the music font in builds without embedded Typst,
+# and tell when an installed Typst can skip the system's fonts.
+ttf-parser = { version = "0.25", default-features = false, features = ["std", "opentype-layout", "variable-fonts"] }
 fontdb = { version = "0.23", default-features = false, features = ["std", "fs", "memmap", "fontconfig"] }
 zstd = { version = "0.13", default-features = false }
 

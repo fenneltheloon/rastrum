@@ -2555,6 +2555,7 @@ dependencies = [
  "serde",
  "serde_json",
  "toml",
+ "ttf-parser",
  "typst",
  "typst-kit",
  "typst-layout",

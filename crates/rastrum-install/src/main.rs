@@ -44,7 +44,8 @@ struct Cli {
     #[arg(long)]
     no_build: bool,
     /// The Typst compiler `rastrum` uses: built in, or the `typst` you have
-    /// installed (a smaller binary).
+    /// installed (a much smaller binary; the live preview and watch mode
+    /// are slower).
     #[arg(long, value_enum, default_value = "embedded")]
     typst: TypstSource,
     /// Install `rastrum` to DIR/bin instead of ~/.cargo/bin.

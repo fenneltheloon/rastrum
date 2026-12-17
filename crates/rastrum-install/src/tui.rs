@@ -578,7 +578,9 @@ impl App {
             )],
             Row::Typst => {
                 let mut lines = vec![Line::raw(
-                    "Built in: everything in one binary. My Typst: a smaller binary that runs the typst you already have (Typst 0.15 or later).",
+                    "Built in: everything in one binary, and the quickest live preview and watch mode: Typst keeps its work in memory between edits.",
+                ), Line::raw(
+                    "My Typst: a much smaller binary (about a quarter of the size) that runs the typst you already have (0.15 or later). Same output, but the preview and watch mode are slower: every edit starts typst afresh (tens of milliseconds more, more with many fonts installed).",
                 )];
                 if let Some(why) = self.typst.system_problem() {
                     lines.push(Line::styled(format!("My Typst is not available: {why}."), Style::new().fg(Color::Yellow)));
