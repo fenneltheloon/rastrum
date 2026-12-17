@@ -24,6 +24,21 @@ mod tab;
 
 /// Space between a clef change drawn before a barline and the barline.
 const CLEF_CHANGE_GAP: f64 = 0.6;
+/// Space between a key signature in the middle of a bar and what follows it.
+const MID_KEY_GAP: f64 = 0.8;
+
+/// Width of a key signature as [`Layout::draw_key`] draws it: naturals that
+/// cancel the old key when the new one has none, else the new key's sharps
+/// or flats.
+fn key_width(key: Key, prev: Option<Key>) -> f64 {
+    if let Some(p) = prev {
+        if p.shows_cancellation(key) {
+            return p.fifths().unsigned_abs().min(7) as f64 * (glyph("accidentalNatural").width() + 0.1);
+        }
+    }
+    let g = if key.fifths() > 0 { "accidentalSharp" } else { "accidentalFlat" };
+    key.fifths().unsigned_abs().min(7) as f64 * (glyph(g).width() + 0.1)
+}
 
 fn ypos(pos: i32) -> f64 {
     -(pos as f64) / 2.0
@@ -1012,13 +1027,21 @@ impl<'a> Engraver<'a> {
         for (t, _) in &s.marks {
             mark_measures[s.measure_at(*t)] = true;
         }
+        // Measures with a key change inside them are never part of a multi-bar rest.
+        let mut inner_key = vec![false; nm];
+        for st in &s.staves {
+            for (t, _, _) in &st.inner_keys {
+                inner_key[s.measure_at(*t)] = true;
+            }
+        }
         let mut i = 0;
         self.unit_of_measure = vec![0; nm];
         while i < nm {
             let mut j = i;
-            if condense && all_rest[i] && has_any[i] && s.measures[i].aligned {
+            if condense && all_rest[i] && has_any[i] && s.measures[i].aligned && !inner_key[i] {
                 while j + 1 < nm
                     && all_rest[j + 1]
+                    && !inner_key[j + 1]
                     && has_any[j + 1]
                     && s.measures[j + 1].aligned
                     && !mark_measures[j + 1]
@@ -1152,7 +1175,19 @@ impl<'a> Engraver<'a> {
                     if st.clefs.iter().any(|(t, _)| *t == e.time && !t.is_zero() && *t != m.start) {
                         left += 3.0;
                     }
+                    if let Some((k, old)) = st.inner_key_at(e.time).filter(|_| e.time != m.start && st.tab.is_none()) {
+                        left += key_width(k, Some(old)) + MID_KEY_GAP;
+                    }
                     add(e.time, left, sh.right, ly, cw, cl);
+                }
+            }
+        }
+        // Key changes inside a bar: room for the signature before the notes there.
+        for st in s.staves.iter().filter(|st| st.tab.is_none()) {
+            for (t, k, old) in &st.inner_keys {
+                if s.measure_at(*t) == u.first && *t != m.start {
+                    let clef = if st.clefs.iter().any(|(ct, _)| ct == t) { 3.0 } else { 0.0 };
+                    add(*t, key_width(*k, Some(*old)) + MID_KEY_GAP + clef, 0.0, 0.0, 0.0, 0.0);
                 }
             }
         }
@@ -2249,9 +2284,21 @@ impl<'a> Engraver<'a> {
                 };
                 bar_x - glyph(g).width() - CLEF_CHANGE_GAP
             } else {
-                ex - glyph(g).width() - 0.8 - self.max_left_at(si, *t)
+                // Left of a key change at the same time.
+                let key_room = st.inner_key_at(*t).map_or(0.0, |(k, old)| key_width(k, Some(old)) + MID_KEY_GAP);
+                ex - glyph(g).width() - 0.8 - self.max_left_at(si, *t) - key_room
             };
             c.glyph(g, gx, ypos(info.glyph_pos));
+        }
+        // Key changes inside bars: just before the notes there.
+        for (t, k, old) in &st.inner_keys {
+            let mi = s.measure_at(*t);
+            if mi < m_first || mi > m_last || *t == s.measures[mi].start {
+                continue;
+            }
+            let ex = self.x_of(plan, *t, mi);
+            let kx = ex - self.max_left_at(si, *t) - MID_KEY_GAP - key_width(*k, Some(*old));
+            self.draw_key(c, kx, *k, Some(*old), st.clef_at(*t));
         }
 
         // Events.

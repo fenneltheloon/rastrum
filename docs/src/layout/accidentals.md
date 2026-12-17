@@ -76,7 +76,7 @@ on the first note at that position in the bar, unless `cautionary.restate` is
 | `after-cue` | `show` | after a cue that introduced an accidental |
 | `written` | `show` | written with the accidental the key already gives it (see below) |
 | `key-change` | `none` | the bar after a key change, on letters whose alteration changed |
-| `mid-bar-key-change` | `none` | after a key change in the middle of a bar |
+| `mid-bar-key-change` | `none` | after a key change in the middle of a bar, to the end of the bar (see below) |
 | `augmented-diminished` | `none` | a note forming an augmented or diminished interval |
 
 Reminders in the same bar and in the next bar, with the defaults:
@@ -195,8 +195,16 @@ follow `cautionary.key-change`, or use parentheses when that is `none`.
 #part(sketch)[ a4 b c d | #key(c, major) a b c d ]
 ```
 
-`cautionary.mid-bar-key-change` is reserved: a key change currently takes
-effect at the next barline.
+A key change in the middle of a bar starts the accidental state afresh, like a
+barline: accidentals written before it no longer apply. Notes after it get the
+reminders of `cautionary.mid-bar-key-change` instead of `cautionary.key-change`,
+up to the end of the bar: on letters whose alteration the change altered, and on
+letters an accidental before the change gave another alteration.
+
+```rastrum
+#set cautionary(mid-bar-key-change: parentheses)
+#part(sketch)[ f#4 g #key(Bb) b f | b f g a ]
+```
 
 ### Enharmonic equivalents
 
