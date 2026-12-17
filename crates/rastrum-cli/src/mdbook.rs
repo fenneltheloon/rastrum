@@ -18,7 +18,7 @@
 //!   so its fonts, title block and layout are the real output.
 //! - `{{#rastrum style-reference}}` (optionally followed by a group key),
 //!   `{{#rastrum commands}}` (optionally a category), `{{#rastrum instruments}}`,
-//!   `{{#rastrum papers}}`, `{{#rastrum cli-help}}`, `{{#rastrum error-codes}}`
+//!   `{{#rastrum papers}}`, `{{#rastrum cli-help}}` (or `{{#rastrum cli-help compile}}` for one command), `{{#rastrum error-codes}}`
 //!   and `{{#rastrum version}}` expand to tables generated from the
 //!   engraver's own registries.
 //!
@@ -151,7 +151,7 @@ fn expand_placeholders(line: &str) -> Result<String, String> {
             "papers" => papers_reference(),
             "elements" => elements_reference(),
             "tunings" => tunings_reference(),
-            "cli-help" => format!("```text\n{}```", crate::HELP),
+            "cli-help" => format!("```text\n{}\n```", crate::cli::help(arg)?.trim_end()),
             "error-codes" => process(&error_codes_reference())?,
             "version" => env!("CARGO_PKG_VERSION").to_string(),
             other => return Err(format!("unknown placeholder `{{{{#rastrum {other}}}}}`")),

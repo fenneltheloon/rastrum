@@ -1,0 +1,506 @@
+//! The command line, declared with clap: every subcommand and its options,
+//! turned into the [`Args`] the rest of the compiler works from.
+
+use std::path::PathBuf;
+
+use clap::{ArgMatches, Args as ClapArgs, CommandFactory, FromArgMatches, Parser, Subcommand};
+use serde_json::{Map, Value};
+
+use crate::Args;
+
+const PROJECTS: &str = "\
+Projects:
+  A rastrum.toml in the current folder or a parent marks a project:
+    [project]
+    main = \"score.ras\"          the main file
+    output = \"build/\"           where build and parts write (optional)
+    [fonts]
+    paths = [\"fonts/\"]          font folders or files, relative to rastrum.toml
+    ignore-system = false
+  With it, commands need no input file. Compiling a file the main file includes
+  engraves it in context: that movement, or that part of that movement.";
+
+#[derive(Parser, Debug)]
+#[command(
+    name = "rastrum",
+    version,
+    about = "rastrum — a modern music engraver built on Typst",
+    after_help = PROJECTS,
+    arg_required_else_help = true,
+    propagate_version = true
+)]
+struct Cli {
+    #[command(subcommand)]
+    cmd: Cmd,
+    #[command(flatten)]
+    global: Global,
+}
+
+/// Options every subcommand takes.
+#[derive(ClapArgs, Debug)]
+struct Global {
+    /// A folder (searched recursively) or font file to load fonts from, text
+    /// and music (repeatable; also RASTRUM_FONT_PATHS, separated like PATH)
+    #[arg(long, global = true, value_name = "PATH", help_heading = "Fonts")]
+    font_path: Vec<PathBuf>,
+    /// Use only the bundled fonts and the font paths
+    #[arg(long, global = true, help_heading = "Fonts")]
+    ignore_system_fonts: bool,
+    /// Colour diagnostics (auto: when writing to a terminal and NO_COLOR is unset)
+    #[arg(long, visible_alias = "colour", global = true, value_name = "WHEN", value_parser = ["auto", "always", "never"])]
+    color: Option<String>,
+}
+
+#[derive(Subcommand, Debug)]
+enum Cmd {
+    /// Engrave and typeset a score (.ras) or a Typst document (.typ)
+    #[command(visible_alias = "c")]
+    Compile {
+        #[command(flatten)]
+        input: Input,
+        /// Project root for .typ files (default: the input's folder)
+        #[arg(long, value_name = "DIR")]
+        root: Option<PathBuf>,
+        /// Compile again whenever a file of the project changes
+        #[arg(short, long)]
+        watch: bool,
+        #[command(flatten)]
+        output: Output,
+        #[command(flatten)]
+        score: Score,
+    },
+    /// Compile, then compile again on every change (`compile --watch`)
+    #[command(visible_alias = "w")]
+    Watch {
+        #[command(flatten)]
+        input: Input,
+        /// Project root for .typ files (default: the input's folder)
+        #[arg(long, value_name = "DIR")]
+        root: Option<PathBuf>,
+        #[command(flatten)]
+        output: Output,
+        #[command(flatten)]
+        score: Score,
+    },
+    /// Live preview in the browser, updated as you type
+    Preview {
+        #[command(flatten)]
+        input: Input,
+        /// Project root for .typ files (default: the input's folder)
+        #[arg(long, value_name = "DIR")]
+        root: Option<PathBuf>,
+        /// Port to serve the preview on (0: any free port)
+        #[arg(long, value_name = "N", default_value_t = 3737)]
+        port: u16,
+        /// Open the preview in the default browser
+        #[arg(long)]
+        open: bool,
+        /// Run a command on a click in the preview, with {file}, {line} and
+        /// {column} filled in, e.g. "code -g {file}:{line}:{column}"
+        #[arg(long, value_name = "COMMAND")]
+        jump: Option<String>,
+        #[command(flatten)]
+        score: Score,
+    },
+    /// Write the full score and every part score
+    Build {
+        #[command(flatten)]
+        input: Input,
+        /// Build again whenever a file of the project changes
+        #[arg(short, long)]
+        watch: bool,
+        #[command(flatten)]
+        output: Output,
+        #[command(flatten)]
+        score: Score,
+    },
+    /// Write one part score per part (-o names the folder)
+    Parts {
+        #[command(flatten)]
+        input: Input,
+        /// Write them again whenever a file of the project changes
+        #[arg(short, long)]
+        watch: bool,
+        #[command(flatten)]
+        output: Output,
+        #[command(flatten)]
+        score: Score,
+    },
+    /// Report errors and warnings
+    Check {
+        #[command(flatten)]
+        input: Input,
+        /// Print the diagnostics, with their fixes, as JSON
+        #[arg(long)]
+        json: bool,
+        #[command(flatten)]
+        score: Score,
+    },
+    /// Explain a diagnostic code, e.g. E0006, or list every code
+    Explain {
+        /// The code to explain
+        code: Option<String>,
+    },
+    /// Rewrite a score from before note names followed the key (run it once per file)
+    Migrate {
+        #[command(flatten)]
+        input: Input,
+        /// Count the notes that would change, without writing anything
+        #[arg(long)]
+        dry_run: bool,
+        #[command(flatten)]
+        score: Score,
+    },
+    /// Print the raw engraving as JSON
+    Engrave {
+        #[command(flatten)]
+        input: Input,
+        #[command(flatten)]
+        score: Score,
+    },
+    /// Write a standalone SVG of all systems
+    Svg {
+        #[command(flatten)]
+        input: Input,
+        /// Output file (default: standard output)
+        #[arg(short, long, value_name = "PATH")]
+        output: Option<PathBuf>,
+        #[command(flatten)]
+        score: Score,
+    },
+    /// List every style setting; `layout`, `notation` or `engraving` lists one kind
+    Style {
+        /// Only the settings matching this
+        search: Option<String>,
+        /// Print them as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// List every music command
+    Commands {
+        /// Only the commands matching this
+        search: Option<String>,
+        /// Print them as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// List instrument defaults
+    #[command(visible_alias = "inst")]
+    Instruments {
+        /// Only the instruments matching this
+        search: Option<String>,
+    },
+    /// Start a new score, or with --movements a project of several movements
+    New {
+        /// The score file to create, or with --movements the project folder
+        #[arg(value_name = "FILE.ras|FOLDER")]
+        path: PathBuf,
+        /// Instruments, comma-separated (default: piano)
+        #[arg(long, value_name = "A,B,…", value_delimiter = ',')]
+        instruments: Vec<String>,
+        /// Movement titles, comma-separated: create a project folder
+        #[arg(long, value_name = "A,B,…")]
+        movements: Option<String>,
+        /// One file per movement, or per player and movement
+        #[arg(long, value_name = "LAYOUT", requires = "movements", value_parser = ["by-movement", "by-player"])]
+        layout: Option<String>,
+    },
+    /// Language server over standard input and output, with the live preview
+    Lsp,
+    /// Time each phase of a compilation
+    Profile {
+        #[command(flatten)]
+        input: Input,
+        #[command(flatten)]
+        score: Score,
+    },
+    /// The mdbook preprocessor (see the docs)
+    Mdbook {
+        /// Arguments from mdbook, such as `supports html`
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, hide = true)]
+        args: Vec<String>,
+    },
+    /// Print the version
+    #[command(hide = true)]
+    Version,
+}
+
+/// The input file, optional in a project.
+#[derive(ClapArgs, Debug)]
+struct Input {
+    /// The score (.ras) or, for compile, watch and preview, a Typst document
+    /// (.typ); in a project, the main file by default
+    #[arg(value_name = "INPUT")]
+    input: Option<PathBuf>,
+}
+
+#[derive(ClapArgs, Debug)]
+#[command(next_help_heading = "Output")]
+struct Output {
+    /// Output file (.pdf, .svg or .png); default: the input with .pdf
+    #[arg(short, long, value_name = "PATH")]
+    output: Option<PathBuf>,
+    /// Output format (default: from the output's extension)
+    #[arg(short, long, value_name = "FORMAT", value_parser = ["pdf", "svg", "png"])]
+    format: Option<String>,
+    /// Resolution for PNG output
+    #[arg(long, value_name = "N", default_value_t = 144.0)]
+    ppi: f64,
+}
+
+/// What to engrave, and how. The style flags are read in order, so a later
+/// one wins over an earlier one for the same setting.
+#[derive(ClapArgs, Debug)]
+#[command(next_help_heading = "Engraving")]
+struct Score {
+    /// Paper: a4 (default), a3, letter, …, any Typst paper name, a size like
+    /// `230mm x 305mm`, or `auto` to fit the page to the music (`page.size`)
+    #[arg(long, value_name = "SIZE")]
+    paper: Vec<String>,
+    /// Rotate the paper (`page.orientation`)
+    #[arg(long)]
+    landscape: bool,
+    /// Distance between staff lines, in mm unless a unit is given (`page.staff-space`)
+    #[arg(long, value_name = "MM")]
+    staff_space: Vec<String>,
+    /// Override a style setting (repeatable), e.g. --set beams.thickness=0.6;
+    /// the value is read as JSON when it parses, else as text
+    #[arg(long, value_name = "KEY=VALUE", value_parser = parse_set)]
+    set: Vec<(String, String)>,
+    /// Condense like instruments onto shared staves and hide empty staves
+    /// (`condense.enabled`)
+    #[arg(long)]
+    condensed: bool,
+    /// Text font (`text.font`, default Noto Serif)
+    #[arg(long, value_name = "NAME")]
+    font: Vec<String>,
+    /// SMuFL music font, a name or a file (`music.font`, default Bravura)
+    #[arg(long, value_name = "NAME|FILE")]
+    music_font: Vec<String>,
+    /// Pitch to write transposing instruments at
+    #[arg(long, value_name = "MODE", value_parser = ["written", "concert"])]
+    transpose: Option<String>,
+    /// The part score of this part (compile), or only these parts (parts,
+    /// build); repeatable
+    #[arg(long, value_name = "LABEL")]
+    part: Vec<String>,
+    /// A full score of only these parts (repeatable)
+    #[arg(long, value_name = "LABEL")]
+    only: Vec<String>,
+    /// Engrave with this template, overriding the file's
+    /// `#set layout(template: …)`
+    #[arg(long, value_name = "TEMPLATE", value_parser = clap::builder::PossibleValuesParser::new(rastrum_core::style::TEMPLATES))]
+    template: Option<String>,
+    /// System width in staff spaces, overriding the page
+    #[arg(long, value_name = "SPACES")]
+    width: Option<f64>,
+    /// Only this movement of a work, by handle or number (repeatable)
+    #[arg(long, value_name = "HANDLE|N")]
+    movement: Vec<String>,
+}
+
+/// `--set key=value`.
+fn parse_set(kv: &str) -> Result<(String, String), String> {
+    let (k, v) = kv.split_once('=').ok_or_else(|| format!("expected key=value, got `{kv}`"))?;
+    Ok((k.trim().to_string(), v.trim().to_string()))
+}
+
+/// A `--set` value: JSON when it parses as JSON (numbers, booleans, arrays), else a string.
+fn set_value(v: &str) -> Value {
+    serde_json::from_str(v).unwrap_or_else(|_| Value::String(v.to_string()))
+}
+
+/// The style settings the flags of `m` give, in the order they were given.
+fn style(m: &ArgMatches) -> Map<String, Value> {
+    let mut items: Vec<(usize, String, Value)> = vec![];
+    let mut values = |id: &str, f: &dyn Fn(&str) -> (String, Value)| {
+        if let (Some(ix), Some(vs)) = (m.indices_of(id), m.get_raw(id)) {
+            for (i, v) in ix.zip(vs) {
+                let (k, v) = f(&v.to_string_lossy());
+                items.push((i, k, v));
+            }
+        }
+    };
+    values("paper", &|v| ("page.size".into(), Value::String(v.into())));
+    values("staff_space", &|v| {
+        let v = if v.chars().last().is_some_and(|c| c.is_ascii_digit()) { format!("{v}mm") } else { v.to_string() };
+        ("page.staff-space".into(), Value::String(v))
+    });
+    values("set", &|kv| {
+        let (k, v) = parse_set(kv).unwrap_or_default();
+        (k, set_value(&v))
+    });
+    values("font", &|v| ("text.font".into(), Value::String(v.into())));
+    values("music_font", &|v| ("music.font".into(), Value::String(v.into())));
+    let mut flag = |id: &str, key: &str, value: Value| {
+        if m.get_flag(id) {
+            let i = m.indices_of(id).and_then(|mut i| i.next()).unwrap_or(0);
+            items.push((i, key.into(), value));
+        }
+    };
+    flag("landscape", "page.orientation", "landscape".into());
+    flag("condensed", "condense.enabled", Value::Bool(true));
+    items.sort_by_key(|(i, ..)| *i);
+    items.into_iter().map(|(_, k, v)| (k, v)).collect()
+}
+
+impl Score {
+    fn apply(self, m: &ArgMatches, a: &mut Args) {
+        a.style = style(m);
+        a.transpose = self.transpose;
+        a.parts = self.part;
+        a.only = self.only;
+        a.template = self.template;
+        a.width = self.width;
+        a.movements = self.movement;
+    }
+}
+
+impl Output {
+    fn apply(self, a: &mut Args) {
+        a.output = self.output;
+        a.format = self.format;
+        a.ppi = self.ppi;
+    }
+}
+
+/// Parse the command line (without the program name).
+pub fn parse_args(argv: impl IntoIterator<Item = String>) -> Result<Args, clap::Error> {
+    let m = Cli::command().try_get_matches_from(std::iter::once("rastrum".to_string()).chain(argv))?;
+    let cli = Cli::from_arg_matches(&m)?;
+    let mut a = Args {
+        ppi: 144.0,
+        font_paths: cli.global.font_path,
+        ignore_system_fonts: cli.global.ignore_system_fonts,
+        color: cli.global.color,
+        ..Default::default()
+    };
+    let (name, sub) = m.subcommand().expect("a subcommand is required");
+    a.cmd = name.to_string();
+    match cli.cmd {
+        Cmd::Compile { input, output, score, root, watch } => {
+            a.input = input.input;
+            output.apply(&mut a);
+            score.apply(sub, &mut a);
+            a.root = root;
+            a.watch = watch;
+        }
+        Cmd::Watch { input, output, score, root } => {
+            a.cmd = "compile".into();
+            a.input = input.input;
+            output.apply(&mut a);
+            score.apply(sub, &mut a);
+            a.root = root;
+            a.watch = true;
+        }
+        Cmd::Preview { input, score, root, port, open, jump } => {
+            a.input = input.input;
+            score.apply(sub, &mut a);
+            a.root = root;
+            a.port = Some(port);
+            a.open = open;
+            a.jump = jump;
+        }
+        Cmd::Build { input, output, score, watch } | Cmd::Parts { input, output, score, watch } => {
+            a.input = input.input;
+            output.apply(&mut a);
+            score.apply(sub, &mut a);
+            a.watch = watch;
+        }
+        Cmd::Check { input, score, json } => {
+            a.input = input.input;
+            score.apply(sub, &mut a);
+            a.json = json;
+        }
+        Cmd::Explain { code } => a.query = code,
+        Cmd::Migrate { input, score, dry_run } => {
+            a.input = input.input;
+            score.apply(sub, &mut a);
+            a.dry_run = dry_run;
+        }
+        Cmd::Engrave { input, score } | Cmd::Profile { input, score } => {
+            a.input = input.input;
+            score.apply(sub, &mut a);
+        }
+        Cmd::Svg { input, output, score } => {
+            a.input = input.input;
+            a.output = output;
+            score.apply(sub, &mut a);
+        }
+        Cmd::Style { search, json } | Cmd::Commands { search, json } => {
+            a.query = search;
+            a.json = json;
+        }
+        Cmd::Instruments { search } => a.query = search,
+        Cmd::New { path, instruments, movements, layout } => {
+            a.input = Some(path);
+            a.instruments = instruments.into_iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+            a.new_movements = movements.map(|m| m.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()).unwrap_or_default();
+            a.layout = layout;
+        }
+        Cmd::Mdbook { args } => a.query = args.first().cloned(),
+        Cmd::Lsp | Cmd::Version => {}
+    }
+    Ok(a)
+}
+
+/// The help of `rastrum`, or of one subcommand, as plain text 80 columns
+/// wide (for the documentation).
+pub fn help(sub: Option<&str>) -> Result<String, String> {
+    let mut cmd = Cli::command().term_width(80);
+    cmd.build();
+    let cmd = match sub {
+        None => cmd,
+        Some(s) => cmd.find_subcommand(s).cloned().ok_or_else(|| format!("no subcommand `{s}`"))?,
+    };
+    let mut cmd = cmd.term_width(80);
+    Ok(cmd.render_help().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(args: &[&str]) -> Args {
+        parse_args(args.iter().map(|s| s.to_string())).unwrap()
+    }
+
+    #[test]
+    fn the_command_line_is_well_formed() {
+        Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn later_style_flags_win() {
+        assert_eq!(parse(&["compile", "x.ras", "--paper", "letter", "--set", "page.size=a3"]).style["page.size"], "a3");
+        assert_eq!(parse(&["compile", "x.ras", "--set", "page.size=a3", "--paper", "letter"]).style["page.size"], "letter");
+        assert_eq!(parse(&["compile", "x.ras", "--landscape", "--set", "page.orientation=portrait"]).style["page.orientation"], "portrait");
+        assert_eq!(parse(&["compile", "--set", "page.orientation=portrait", "--landscape"]).style["page.orientation"], "landscape");
+        assert_eq!(parse(&["build", "--staff-space", "1.3"]).style["page.staff-space"], "1.3mm");
+    }
+
+    #[test]
+    fn aliases_and_globals() {
+        let a = parse(&["w", "x.ras", "-o", "x.svg"]);
+        assert_eq!((a.cmd.as_str(), a.watch, a.output.as_deref()), ("compile", true, Some(std::path::Path::new("x.svg"))));
+        let a = parse(&["--color", "never", "c", "--font-path", "f", "--colour", "always", "x.ras"]);
+        assert_eq!((a.cmd.as_str(), a.color.as_deref(), a.font_paths.len()), ("compile", Some("always"), 1));
+        assert_eq!(parse(&["inst", "violin"]).query.as_deref(), Some("violin"));
+        assert_eq!(parse(&["preview"]).port, Some(3737));
+        assert_eq!(parse(&["compile", "x.ras"]).ppi, 144.0);
+    }
+
+    #[test]
+    fn new_takes_lists() {
+        let a = parse(&["new", "q", "--instruments", "violin, viola", "--movements", "Allegro, Adagio", "--layout", "by-player"]);
+        assert_eq!(a.instruments, ["violin", "viola"]);
+        assert_eq!(a.new_movements, ["Allegro", "Adagio"]);
+        assert!(parse_args(["new".to_string(), "q".into(), "--layout".into(), "by-player".into()]).is_err());
+    }
+
+    #[test]
+    fn mdbook_passes_its_arguments_through() {
+        assert_eq!(parse(&["mdbook", "supports", "html"]).query.as_deref(), Some("supports"));
+        assert!(help(Some("compile")).unwrap().contains("--staff-space"));
+    }
+}

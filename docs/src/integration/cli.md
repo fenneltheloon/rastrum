@@ -2,6 +2,12 @@
 
 {{#rastrum cli-help}}
 
+Every command has its own help, with all of its options: `rastrum compile --help`,
+or `rastrum help compile`. The options of a command can come before or after
+its input file, and `--color`, `--font-path` and `--ignore-system-fonts` work
+with any command. A mistyped option or value is reported with the nearest
+correct one, and the exit status is 2.
+
 ## `rastrum compile`
 
 Engraves a `.ras` file (with everything it includes) and typesets it with the
@@ -29,6 +35,13 @@ that [template](../layout/templates.md), and `--template score` as a full
 score, whatever the file's `#set layout(template: …)` says. In a work with [movements](../guide/movements.md), `--movement adagio`
 or `--movement 2` (repeatable, on `compile`, `build` and `parts`) engraves only
 those movements.
+
+<details>
+<summary><code>rastrum compile --help</code></summary>
+
+{{#rastrum cli-help compile}}
+
+</details>
 
 ## `rastrum build`
 
@@ -183,7 +196,9 @@ The documentation preprocessor. See [Documentation preprocessor](mdbook.md).
 
 ## Style flags
 
-The dedicated flags are shorthands for style settings and can be mixed with `--set`:
+The dedicated flags are shorthands for style settings and can be mixed with
+`--set`. They are applied in the order given, so when two of them set the same
+setting the later one wins: `--paper letter --set page.size=a3` engraves on A3.
 
 | Flag | Setting |
 |---|---|

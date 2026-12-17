@@ -4,6 +4,7 @@
 //! compiler; `.typ` documents can also be compiled, with the Rastrum package
 //! available as `@local/rastrum:0.1.0` (and `@preview/rastrum:0.1.0`).
 
+mod cli;
 mod fonts;
 mod lsp;
 mod mdbook;
@@ -19,89 +20,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use cli::parse_args;
 use rastrum_core::{Diagnostic, Options};
 use serde_json::{Map, Value};
-
-const HELP: &str = "\
-rastrum — a modern music engraver built on Typst
-
-USAGE:
-  rastrum compile [<input.ras|input.typ>] [-o <output>] [options]
-  rastrum watch   [<input.ras|input.typ>] [-o <output>] [options]
-                                                    compile, then recompile on every change
-  rastrum preview [<input.ras|input.typ>] [--port <n>] [--open] [--jump <command>] [options]
-                                                    live preview in the browser, updated as you type;
-                                                    --jump runs a command on a click, e.g.
-                                                    --jump \"code -g {file}:{line}:{column}\"
-  rastrum build   [<input.ras>] [-o <score.pdf>] [options]   full score and every part score
-  rastrum parts   [<input.ras>] [-o <dir>] [options]   one part score per part
-  rastrum check   [<input.ras>] [--json]            report errors and warnings
-  rastrum explain [<code>]                          explain a diagnostic code, e.g. E0006
-  rastrum migrate [<input.ras>] [--dry-run]         rewrite a score from before note names
-                                                    followed the key (run it once per file)
-  rastrum engrave <input.ras> [options]             raw engraving as JSON
-  rastrum svg     <input.ras> [-o out.svg]          standalone SVG of all systems
-  rastrum style   [<search>] [--json]               list every style setting; `layout`,
-                                                    `notation` or `engraving` lists one kind
-  rastrum commands [<search>] [--json]              list every music command
-  rastrum instruments [<search>]                    list instrument defaults
-  rastrum new <file.ras> [--instruments a,b,c]      start a new score
-  rastrum new <folder> --movements \"A,B\" [--layout by-movement|by-player] [--instruments a,b]
-                                                    start a project of several movements
-  rastrum lsp                                       language server (stdio), with the preview
-  rastrum profile [<input.ras>]                     time each phase of a compilation
-  rastrum mdbook                                    mdbook preprocessor (see docs)
-
-OPTIONS:
-  -o, --output <path>        output file (.pdf, .svg or .png); default: input with .pdf
-  -f, --format <fmt>         pdf | svg | png (default: from output extension)
-  --paper <size>             a4 (default), a3, a5, letter, legal, tabloid, b4, …
-                             any Typst paper name; a custom size like `230mm x 305mm`
-                             or `9in x 12in`; or `auto` to fit the page to the music
-  --landscape                rotate the paper
-  --staff-space <mm>         distance between staff lines (default: by staff count)
-  --set <key>=<value>        override a style setting (repeatable), e.g.
-                             --set beams.thickness=0.6 --set bar-numbers.show=all
-  --condensed                condense like instruments onto shared staves and
-                             hide empty staves (style `condense.enabled`)
-  --transpose <mode>         written (default) or concert
-  --part <label>             engrave the part score of this part (`compile`), or only
-                             these parts (`parts`, `build`; repeatable)
-  --only <label>             a full score of only these parts (repeatable)
-  --template <score|parts|lead-sheet|blank>
-                             engrave the input with the score template, the
-                             part-score template (e.g. a file of the parts that
-                             several players share), the lead-sheet template or
-                             `blank` (empty staves filling the page);
-                             overrides the file's `#set layout(template: …)`
-  --font <name>              text font (style `text.font`, default Noto Serif)
-  --music-font <name|file>   SMuFL music font (style `music.font`, default Bravura)
-  --font-path <path>         a folder (searched recursively) or font file to load
-                             fonts from, text and music (repeatable; also
-                             RASTRUM_FONT_PATHS, separated like PATH)
-  --ignore-system-fonts      use only the bundled fonts and the font paths
-  --width <staff spaces>     system width, overriding the page
-  --ppi <n>                  resolution for PNG output (default 144)
-  --movement <handle|n>      only this movement of a work (repeatable)
-  --watch, -w                rebuild whenever a file of the project changes
-                             (`compile`, `build`, `parts`)
-  --port <n>                 port for `preview` (default 3737; 0: any free port)
-  --open                     open the `preview` in the default browser
-  --root <dir>               project root for .typ files (default: input's folder)
-  --color <when>             auto (default), always or never: colour diagnostics
-                             (auto: when writing to a terminal and NO_COLOR is unset)
-
-PROJECTS:
-  A rastrum.toml in the current folder or a parent marks a project:
-    [project]
-    main = \"score.ras\"          the main file
-    output = \"build/\"           where build and parts write (optional)
-    [fonts]
-    paths = [\"fonts/\"]          font folders or files, relative to rastrum.toml
-    ignore-system = false
-  With it, commands need no input file. Compiling a file the main file includes
-  engraves it in context: that movement, or that part of that movement.
-";
 
 #[derive(Default, Clone)]
 struct Args {
@@ -173,100 +94,10 @@ fn print_error(msg: &str) {
     }
 }
 
-/// A `--set` value: JSON when it parses as JSON (numbers, booleans, arrays), else a string.
-fn set_value(v: &str) -> Value {
-    serde_json::from_str(v).unwrap_or_else(|_| Value::String(v.to_string()))
-}
-
-fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
-    let mut it = argv;
-    let mut a = Args { ppi: 144.0, ..Default::default() };
-    a.cmd = it.next().unwrap_or_else(|| "help".into());
-    if a.cmd == "watch" || a.cmd == "w" {
-        a.cmd = "compile".into();
-        a.watch = true;
-    }
-    while let Some(arg) = it.next() {
-        let mut val = |name: &str| it.next().ok_or_else(|| format!("missing value for {name}"));
-        match arg.as_str() {
-            "-o" | "--output" => a.output = Some(val(&arg)?.into()),
-            "-f" | "--format" => a.format = Some(val(&arg)?),
-            "--paper" => {
-                let p = val(&arg)?;
-                a.style.insert("page.size".into(), Value::String(p));
-            }
-            "--landscape" => {
-                a.style.insert("page.orientation".into(), "landscape".into());
-            }
-            "--staff-space" => {
-                let v = val(&arg)?;
-                let v = if v.chars().last().map_or(false, |c| c.is_ascii_digit()) { format!("{v}mm") } else { v };
-                a.style.insert("page.staff-space".into(), Value::String(v));
-            }
-            "--set" => {
-                let kv = val(&arg)?;
-                let (k, v) = kv.split_once('=').ok_or_else(|| format!("--set expects key=value, got `{kv}`"))?;
-                a.style.insert(k.trim().to_string(), set_value(v.trim()));
-            }
-            "--condensed" => {
-                a.style.insert("condense.enabled".into(), Value::Bool(true));
-            }
-            "--font" => {
-                let f = val(&arg)?;
-                a.style.insert("text.font".into(), Value::String(f));
-            }
-            "--music-font" => {
-                let f = val(&arg)?;
-                a.style.insert("music.font".into(), Value::String(f));
-            }
-            "--font-path" => a.font_paths.push(val(&arg)?.into()),
-            "--ignore-system-fonts" => a.ignore_system_fonts = true,
-            "--transpose" => a.transpose = Some(val(&arg)?),
-            "--part" => a.parts.push(val(&arg)?),
-            "--only" => a.only.push(val(&arg)?),
-            "--template" => {
-                let v = val(&arg)?;
-                if !rastrum_core::style::TEMPLATES.contains(&v.as_str()) {
-                    return Err(format!("`--template` is `score`, `parts`, `lead-sheet` or `blank`, not `{v}`"));
-                }
-                a.template = Some(v);
-            }
-            "--ppi" => a.ppi = val(&arg)?.parse().map_err(|_| "bad --ppi")?,
-            "--width" => a.width = Some(val(&arg)?.parse().map_err(|_| "bad --width")?),
-            "--root" => a.root = Some(val(&arg)?.into()),
-            "--instruments" => a.instruments = val(&arg)?.split(',').map(|s| s.trim().to_string()).collect(),
-            "--json" => a.json = true,
-            "--movement" => a.movements.push(val(&arg)?),
-            "--movements" => a.new_movements = val(&arg)?.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
-            "--layout" => a.layout = Some(val(&arg)?),
-            "--watch" | "-w" => a.watch = true,
-            "--port" => a.port = Some(val(&arg)?.parse().map_err(|_| "--port expects a number")?),
-            "--open" => a.open = true,
-            "--jump" => a.jump = Some(val(&arg)?),
-            "--dry-run" => a.dry_run = true,
-            "--color" | "--colour" => a.color = Some(val(&arg)?),
-            "-h" | "--help" => a.cmd = "help".into(),
-            s if s.starts_with('-') => return Err(format!("unknown option {s}")),
-            s => {
-                if a.input.is_none() && !matches!(a.cmd.as_str(), "instruments" | "inst" | "style" | "commands" | "mdbook" | "explain") {
-                    a.input = Some(s.into());
-                } else {
-                    a.query = Some(s.into());
-                }
-            }
-        }
-    }
-    Ok(a)
-}
-
 fn main() -> ExitCode {
     let args = match parse_args(std::env::args().skip(1)) {
         Ok(a) => a,
-        Err(e) => {
-            let _ = set_color(None);
-            print_error(&format!("{e}\n\n{HELP}"));
-            return ExitCode::FAILURE;
-        }
+        Err(e) => e.exit(),
     };
     if let Err(e) = set_color(args.color.as_deref()) {
         print_error(&e);
@@ -314,15 +145,11 @@ fn run(args: &Args) -> ExitCode {
         "new" => new_score(&args),
         "mdbook" => mdbook::run(args.query.as_deref()),
         "profile" => profile::run(&args),
-        "help" | "--help" | "-h" => {
-            print!("{HELP}");
-            Ok(())
-        }
-        "version" | "--version" | "-V" => {
+        "version" => {
             println!("rastrum {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
-        other => Err(format!("unknown command `{other}`\n\n{HELP}")),
+        other => Err(format!("unknown command `{other}`")),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
