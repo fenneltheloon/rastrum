@@ -762,6 +762,26 @@ Pick what the file is for:
 #show @bass-guitar: none
 ```
 "##;
+W0020, "note inside a cue", r##"A cue's brackets hold the part's own music for the span the cue covers,
+usually rests: the cued notes are drawn over them, in the cued part's clef, and
+the part's own clef returns after the brackets. A note of the part's own inside
+the brackets is drawn under the cue and in the cue's clef, which is rarely
+what was meant.
+
+Here the drums come back in the second bar, still inside the cue:
+
+```rastrum,part=drums
+#part(bass-guitar)[ d8 8 8 8 8 8 8 8 ]
+#part(drums)[ #cue(@bass-guitar)[ R | bd1 ] ]
+```
+
+Close the brackets where the part comes back in:
+
+```rastrum,part=drums
+#part(bass-guitar)[ d8 8 8 8 8 8 8 8 ]
+#part(drums)[ #cue(@bass-guitar)[ R ] | bd1 ]
+```
+"##;
 }
 
 #[cfg(test)]

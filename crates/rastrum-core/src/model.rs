@@ -2702,6 +2702,18 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
     }
 
     // ── cues: the cued parts' notes, as extra voices ──
+    // A cue's brackets hold the part's rests; its own notes there are drawn
+    // under the cue, in the cue's clef.
+    for (si, req) in &cue_reqs {
+        let own = staves[*si].voices.iter().filter(|v| !v.cue).flat_map(|v| &v.events).filter(|e| e.kind == EvKind::Note && e.time >= req.start && e.time < req.end).min_by_key(|e| e.time);
+        if let Some(e) = own {
+            cx.warn(e.span, "this note is inside a cue, which is meant to hold only rests")
+                .code(W0020)
+                .secondary(req.span, "in this cue")
+                .help(format!("close the cue's brackets where the part comes back in: `#cue(@{})[ R ] …`", req.spec.part))
+                .note("the part's own notes inside a cue are drawn under it, in the cued part's clef");
+        }
+    }
     let show_cues = with_cues && (part_score || style.cues.in_score);
     if show_cues && !cue_reqs.is_empty() {
         // The cued parts may not be in this engraving (a part score): build

@@ -89,10 +89,10 @@ impl ClefKind {
     }
 
     /// How much to scale `change_glyph` for a clef change: clefs without a
-    /// SMuFL change form (percussion, octave clefs, TAB) are drawn at the size
-    /// of the change forms, about two thirds of a full clef.
+    /// SMuFL change form (percussion, octave clefs, TAB) are drawn smaller,
+    /// at four fifths of a full clef.
     pub fn change_scale(self) -> f64 {
-        if self.change_glyph() == self.info().glyph { 0.66 } else { 1.0 }
+        if self.change_glyph() == self.info().glyph { 0.8 } else { 1.0 }
     }
 
     /// Width of the clef as drawn for a change.

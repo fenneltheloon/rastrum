@@ -324,17 +324,9 @@ pub(crate) fn insert(
                         changed = true;
                     }
                 }
-                // Back to the host's clef once the cued music is over: at the
-                // barline after the last cued note, or at the host's own next
-                // note if that comes first. None when the music ends there.
-                if changed {
-                    let last = picked.iter().map(|e| e.end()).max().unwrap_or(req.end);
-                    let barline = staves[si].bars.iter().map(|b| b.start).find(|t| *t >= last).unwrap_or(staff_end);
-                    let own = staves[si].voices.iter().filter(|v| !v.cue).flat_map(|v| &v.events).filter(|e| e.kind == EvKind::Note && e.time >= last).map(|e| e.time).min();
-                    let back = own.map_or(barline, |t| t.min(barline)).min(req.end);
-                    if back < staff_end {
-                        clef_changes.push((back, host_at(back)));
-                    }
+                // Back to the host's clef after the cue, unless the music ends there.
+                if changed && req.end < staff_end {
+                    clef_changes.push((req.end, host_at(req.end)));
                 }
             }
             // Stems up, over the part's own music, unless the cue lies lower:
@@ -743,17 +735,15 @@ mod tests {
         let src = "#part(bass-guitar)[ d1 | R ]\n#part(drums)[ #cue(@bass-guitar)[ R ] | R ]";
         let (drums, _) = build(src, Some("drums"));
         assert_eq!(drums.staves[0].clefs.len(), 2, "{:?}", drums.staves[0].clefs);
-        // A cue span that runs past the cued music returns to the host's clef
-        // at the barline after the last cued note, before the host's own notes.
-        for src in [
-            "#part(bass-guitar)[ d1 ]\n#part(drums)[ #cue(@bass-guitar)[ R | bd1 ] ]",
-            "#part(bass-guitar)[ d2 ]\n#part(drums)[ #cue(@bass-guitar)[ R | bd1 ] ]",
-        ] {
-            let (drums, _) = build(src, Some("drums"));
-            let clefs = &drums.staves[0].clefs;
-            assert_eq!(clefs.len(), 2, "{clefs:?}");
-            assert_eq!(clefs[1], (Frac::int(1), ClefKind::Percussion), "{clefs:?}");
-        }
+        // The part's own notes inside the cue's brackets are warned about.
+        let src = "#part(bass-guitar)[ d1 ]\n#part(drums)[ #cue(@bass-guitar)[ R | bd1 ] ]";
+        let (_, d) = build(src, Some("drums"));
+        assert_eq!(d.iter().filter(|d| d.code == crate::codes::W0020).count(), 1, "{d:?}");
+        let (_, d) = build(src, None);
+        assert_eq!(d.iter().filter(|d| d.code == crate::codes::W0020).count(), 1, "{d:?}");
+        let src = "#part(bass-guitar)[ d1 ]\n#part(drums)[ #cue(@bass-guitar)[ R ] | bd1 ]";
+        let (_, d) = build(src, Some("drums"));
+        assert!(d.iter().all(|d| d.code != crate::codes::W0020), "{d:?}");
     }
 
     #[test]
