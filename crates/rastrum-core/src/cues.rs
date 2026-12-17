@@ -390,7 +390,7 @@ pub(crate) fn insert(
             if set.dynamics {
                 for h in &src_voice.hairpins {
                     if let (Some(a), Some(b)) = (at(h.start), at(h.end)) {
-                        voice.hairpins.push(Hairpin { start: a, end: b, cresc: h.cresc, span: h.span });
+                        voice.hairpins.push(Hairpin { start: a, end: b, cresc: h.cresc, span: h.span, look: h.look.clone() });
                     }
                 }
             }

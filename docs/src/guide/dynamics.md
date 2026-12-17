@@ -29,8 +29,9 @@ The hairpin ends at the next dynamic, at `-!`, or where the next hairpin starts:
 #part(violin)[ c4-p-< d e f | g1-f | g4-> f e d | c1-! ]
 ```
 
-`#cresc` and `#dim` are spelled-out names for `-<` and `->`, and `#<`, `#>`
-and `#!` work too. Several marks can follow one note: `c4-f-<`.
+`#<`, `#>` and `#!` work too. Several marks can follow one note: `c4-f-<`.
+(`#cresc` and `#dim` are not hairpins: they write the words out, see
+[below](#cresc-and-dim-in-words).)
 
 A dynamic and a hairpin on the same note can be written as one mark.
 `-p<` is `-p-<` and `-mf>` is `-mf->`: the hairpin starts on the dynamic.
@@ -56,8 +57,128 @@ them. They never touch. Set its size with `dynamics.hairpin-gap`:
 Hairpins that cross a system break are drawn open at the break, so the reader
 can see they continue.
 
-A gradual change written out in words, *cresc. - - -*, is a
-[line](lines.md) with text: `#line(dashed, text: "cresc.")[ … ]`.
+### Dashed, dotted and parenthesized hairpins
+
+`#<` and `#>` take options for how the hairpin is drawn: its style (`solid`,
+`dashed` or `dotted`), `parentheses: true`, `thickness:` and `color:`:
+
+```rastrum
+#part(violin)[
+  c4-p #<(dashed) d e f | g1-f | g4 #>(dotted, color: maroon) f e d | c1-p |
+  c4 #<(parentheses: true) d e f | g1-mf |.
+]
+```
+
+## Cresc. and dim. in words
+
+`#cresc` and `#dim` write a crescendo or diminuendo out: *cresc.* or *dim.*
+and a line to where it ends. They start and end as hairpins do: at the next
+dynamic, at `!`, or where the next hairpin starts, and a name (`#cresc@a`)
+lets them overlap. `#decresc` prints *decresc.*:
+
+```rastrum
+#part(violin)[ c4-p #cresc d e f | g1-f | g4 #dim f e d | c1-pp | c4 #decresc d e f | g1-ppp |. ]
+```
+
+They are drawn on the dynamics line, as hairpins are. A line that crosses a
+system break goes on in the next system after *(cresc.)*; turn that off with
+`#set cresc(continuation-text: false)`.
+
+### The line
+
+The first option is the line's style: `solid`, `dashed` (the default),
+`dotted`, `wavy`, `zigzag`, or `none` for the words alone. `dash-length:`,
+`dash-gap:` and `dot-gap:` set the dashes and dots, in staff spaces, and
+`thickness:` and `color:` the line:
+
+```rastrum
+#part(violin)[
+  c4-p #cresc(dotted) d e f | g1-f | g4 #dim(none) f e d | c1-p |
+  c4 #cresc(dashed, dash-length: 1.2, dash-gap: 0.4) d e f | g1-f |
+  g4 #dim(dotted, dot-gap: 0.9, color: navy) f e d | c1-p |.
+]
+```
+
+### Poco a poco
+
+`poco:` adds *poco a poco*: `start` (or `true`) after the word, `middle` in
+the middle of the line, `spread` with its words spread along the line, or
+`end` at its end:
+
+```rastrum
+#part(violin)[
+  c4-p #cresc(poco: start) d e f | g a b c | d1-f |
+  d4 #dim(poco: spread) c b a | g f e d | c1-p |
+  c4 #cresc(poco: end) d e f | g a b c | d1-f |.
+]
+```
+
+### Texts along the line
+
+The word itself is `text:` (`text: none` leaves it out), and more text can go
+in the `middle:` (at `middle-at:`, a percentage of the length, 50% by
+default), at the end (`end-text:`), or `spread:` evenly along the line,
+broken at its spaces. The line runs in the gaps between them. Texts in
+quotes are printed as written; texts in brackets are Typst markup:
+
+```rastrum
+#part(violin)[
+  c4-p #cresc(middle: "molto", middle-at: 30%, end-text: "subito") d e f | g a b c | d1-ff |
+  d4 #dim(text: none, spread: "di - mi - nu - en - do", style: none) c b a | g f e d | c1-pp |
+  c4 #cresc(text: [cresc. *sempre*], solid) d e f | g1-f |.
+]
+```
+
+On a crescendo in one system, the spread words are spaced evenly along it;
+across a system break they are placed by time, so each word stays with its
+music.
+
+### As a hairpin
+
+`#cresc(hairpin)` and `#dim(hairpin)` draw a hairpin instead, which can be
+`solid`, `dashed` or `dotted`, in `parentheses:`, and coloured:
+
+```rastrum
+#part(violin)[
+  c4-p #cresc(hairpin, dashed) d e f | g1-f |
+  g4 #dim(hairpin, dotted, parentheses: true, color: maroon) f e d | c1-p |.
+]
+```
+
+`#set cresc(form: hairpin)` makes every `#cresc` and `#dim` a hairpin. `<`
+and `>` are always hairpins, whatever `cresc.form` says.
+
+### Settings
+
+The `cresc` style group holds the defaults: `#set cresc(…)` sets them for the
+whole score, and the options of `#cresc` and `#dim` win over them. Their text
+is the `cresc` element, italic by default: style it with a show rule.
+
+```rastrum
+#set cresc(style: dotted, poco: spread, cresc-text: "crescendo")
+#show cresc: set text(fill: maroon)
+#part(violin)[ c4-p #cresc d e f | g a b c | d1-f |. ]
+```
+
+| Setting | Effect |
+|---|---|
+| `cresc.form` | `text` (the words and a line) or `hairpin` |
+| `cresc.style` | the line: `solid`, `dashed`, `dotted`, `wavy`, `zigzag` or `none` |
+| `cresc.hairpin-style` | a `#cresc(hairpin)`'s lines: `solid`, `dashed` or `dotted` |
+| `cresc.parentheses` | `#cresc(hairpin)` in parentheses |
+| `cresc.cresc-text`, `cresc.dim-text` | the words of `#cresc` and `#dim` |
+| `cresc.poco` | where *poco a poco* goes: `none`, `start`, `middle`, `spread` or `end` |
+| `cresc.poco-text` | the words of `poco` |
+| `cresc.middle-at` | where a middle text goes, in percent of the length |
+| `cresc.thickness` | line thickness |
+| `cresc.dash-length`, `cresc.dash-gap` | dashes |
+| `cresc.dot-gap` | the distance between dots |
+| `cresc.text-gap` | the gap between a text and the line |
+| `cresc.continuation-text` | repeat the word in parentheses after a system break |
+| `cresc.color` | the colour of the lines and hairpins (`auto`: `dynamics.color`) |
+
+Other gradual changes in words, *rit. - - -* or *accel.*, are
+[lines](lines.md) with text: `#line(dashed, text: "rit.")[ … ]`.
 
 ## Overlapping hairpins
 

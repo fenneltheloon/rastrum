@@ -223,13 +223,43 @@ type C = CommandDoc;
 
 const HAIRPIN_ID: &[Param] = &[opt("id", "name", "Name the hairpin so it can overlap others; same as writing `@name` after the command.")];
 
+const HAIRPIN_PARAMS: &[Param] = &[
+    opt("id", "name", "Name the hairpin so it can overlap others; same as writing `@name` after the command."),
+    named("style", "solid | dashed | dotted", "The hairpin's lines, also written unnamed: `#<(dashed)`. Default solid."),
+    named("parentheses", "bool", "Draw the hairpin in parentheses."),
+    named("thickness", "number", "Line thickness in staff spaces. Default `dynamics.hairpin-thickness`."),
+    named("color", "color", "A Typst colour. Default `dynamics.color`."),
+];
+
+const CRESC_PARAMS: &[Param] = &[
+    opt("form", "text | hairpin", "`text`: the word and a line after it; `hairpin`: a hairpin. Default `cresc.form`."),
+    opt("style", "solid | dashed | dotted | wavy | zigzag | none", "The line after the text (`none`: the text alone), or a hairpin's lines (`solid`, `dashed`, `dotted`). Default `cresc.style`, or `cresc.hairpin-style` for a hairpin."),
+    named("text", "string | markup | none", "The text at the start, instead of *cresc.* or *dim.* (`cresc.cresc-text`, `cresc.dim-text`). `none`: no text."),
+    named("poco", "none | start | middle | spread | end | bool", "Where *poco a poco* goes: after the text, in the middle, its words spread over the line, or at the end. `true` is `start`. Default `cresc.poco`."),
+    named("middle", "string | markup", "Text in the middle of the line, which breaks round it."),
+    named("middle-at", "percent", "Where the middle text goes: `30%` of the way along. Default `cresc.middle-at`."),
+    named("spread", "string | markup", "Words spread evenly over the line, broken at spaces: `spread: \"cre scen do\"`."),
+    named("end-text", "string | markup", "Text at the end; the line stops before it."),
+    named("thickness", "number", "Line thickness in staff spaces. Default `cresc.thickness`."),
+    named("dash-length", "number", "Length of a dash, in staff spaces. Default `cresc.dash-length`."),
+    named("dash-gap", "number", "Gap between dashes. Default `cresc.dash-gap`."),
+    named("dot-gap", "number", "Distance between dots. Default `cresc.dot-gap`."),
+    named("parentheses", "bool", "A hairpin in parentheses. Default `cresc.parentheses`."),
+    named("color", "color", "A Typst colour for the line or hairpin. Default `cresc.color`. Colour the text with `#show cresc: set text(fill: …)`."),
+    named("id", "name", "Name it so it can overlap other hairpins; same as writing `@name` after the command."),
+];
+
 pub const COMMANDS: &[CommandDoc] = &[
     // ── Dynamics ──
     C::new(&["p", "pp", "ppp", "mp", "mf", "f", "ff", "fff", "fp", "sf", "sfz", "sffz", "sfp", "fz", "rf", "rfz", "n", "…"], "Dynamics", Note,
         "A dynamic under its note (above it on vocal staves), attached to the note with `-`: `c4-p`, `c4-f`. Any combination from pppppp to ffffff, plus sf, sfz, sffz, sfp, sfpp, fp, fz, rf, rfz, sfzp, n (niente) and pf. A dynamic also ends an unnamed hairpin. Shorthands join a dynamic and a hairpin: `-p<` and `-mf>` start a hairpin on the dynamic, `-!f` ends the open hairpin on it. Several attach in a row: `c4-f-<`. The command form `#p` works too.",
         "c4-p d e-mf f-f g-sfz"),
-    C::new(&["cresc", "<"], "Dynamics", Note, "Start a crescendo hairpin at its note, attached with `-` (or `#cresc`). A name (`c4-<@a`) lets several hairpins overlap.", "c4-< d e f-ff").params(HAIRPIN_ID),
-    C::new(&["dim", ">", "decresc"], "Dynamics", Note, "Start a diminuendo hairpin at its note, attached with `-` (or `#dim`).", "c4-> d e f-p").params(HAIRPIN_ID),
+    C::new(&["<"], "Dynamics", Note, "Start a crescendo hairpin at its note, attached with `-`: `c4-<`. A name (`c4-<@a`) lets several hairpins overlap. `#<(dashed)` takes the hairpin options of `#cresc`.", "c4-< d e f-ff").params(HAIRPIN_PARAMS),
+    C::new(&[">"], "Dynamics", Note, "Start a diminuendo hairpin at its note, attached with `-`: `c4->`.", "c4-> d e f-p").params(HAIRPIN_PARAMS),
+    C::new(&["cresc"], "Dynamics", Note,
+        "Start a crescendo written out at its note: *cresc.* and a line to where it ends, at the next dynamic, at `!` or where the next hairpin starts, as a hairpin does. `#cresc(hairpin)` draws a hairpin instead. Its look comes from the `cresc` style group unless an option says otherwise; its text is the `cresc` element. Text values are plain text in quotes or Typst markup in brackets.",
+        "c4 #cresc d e f | g1-f").params(CRESC_PARAMS),
+    C::new(&["dim", "decresc"], "Dynamics", Note, "Start a diminuendo written out at its note: *dim.* (or *decresc.*) and a line, with the options of `#cresc`.", "c4 #dim(poco: spread) d e f | g1-p").params(CRESC_PARAMS),
     C::new(&["!"], "Dynamics", Note, "End the hairpin (unnamed, or the one named with `-!@a`) at its note, attached with `-`.", "c4-< d e-! f").params(HAIRPIN_ID),
     // ── Articulations ──
     C::new(&["staccato"], "Articulations", Note, "Staccato dot (shorthand: `*` after the note).", "c4 #staccato d*"),
@@ -725,8 +755,8 @@ mod tests {
             let errors: Vec<_> = diags.iter().filter(|d| d.is_error()).map(|d| d.full_text()).collect();
             assert!(errors.is_empty(), "example of #{} fails: {src}\n{errors:?}", c.name());
             let names: Vec<&str> = if c.category == "Dynamics" && c.name() == "p" { vec!["p"] } else { c.names.to_vec() };
-            // Dynamics and hairpins are written bare.
-            let used = |n: &str| if c.category == "Dynamics" { c.example.contains(&format!("-{n}")) } else { c.example.contains(&format!("#{n}")) };
+            // Dynamics and hairpins are written bare; `#cresc` and `#dim` with `#`.
+            let used = |n: &str| (c.category == "Dynamics" && c.example.contains(&format!("-{n}"))) || c.example.contains(&format!("#{n}"));
             assert!(names.iter().any(|n| used(n)), "example of #{} does not use it", c.name());
         }
     }
@@ -797,7 +827,7 @@ mod tests {
         assert_eq!(lookup("mark").unwrap().0.signature(), "#mark(enclosure: box | circle | none)[label]");
         assert_eq!(lookup("fermata").unwrap().0.signature(), "#fermata");
         assert_eq!(lookup("decresc").unwrap().1, "dim");
-        assert_eq!(lookup("<").unwrap().0.signature(), "#cresc(id?)");
+        assert_eq!(lookup("<").unwrap().0.signature(), "#<(id?, style: solid | dashed | dotted, parentheses: bool, thickness: number, color: color)");
         assert_eq!(lookup("sfz").unwrap().1, "sfz");
     }
 }

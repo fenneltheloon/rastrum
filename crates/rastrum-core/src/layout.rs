@@ -3599,23 +3599,40 @@ impl<'a> Engraver<'a> {
                 } else {
                     x_end - 0.5
                 };
+                let yc = dyn_y - 0.55 + lane * if dyn_below { dy.hairpin_lane_gap } else { -dy.hairpin_lane_gap };
+                let text_form = h.look.as_ref().is_some_and(|l| l.form.as_deref().unwrap_or(&sty.cresc.form) == "text");
+                if text_form {
+                    // *cresc. - - -*: words and a line, which may be short.
+                    let span = lines::CrescPlace { si, vi, hi, xa, xb, yc, starts, ends, x_end, m_first, m_last };
+                    self.draw_cresc_text(c, plan, h, &span);
+                    has_dyn_below |= dyn_below;
+                    continue;
+                }
                 if xb <= xa + 0.5 {
                     continue;
                 }
-                let yc = dyn_y - 0.55 + lane * if dyn_below { dy.hairpin_lane_gap } else { -dy.hairpin_lane_gap };
                 let open = dy.hairpin_opening / 2.0;
-                let t = dy.hairpin_thickness;
                 let (open_l, open_r) = if h.cresc {
                     (if starts { 0.0 } else { open * 0.5 }, if ends { open } else { open * 0.8 })
                 } else {
                     (if starts { open } else { open * 0.8 }, if ends { 0.0 } else { open * 0.5 })
                 };
-                c.in_color(Style::color(&dy.color), |c| {
-                    c.linked((si, vi, 0), Drawn::Hairpin(hi), |c| {
-                        c.line(xa, yc - open_l, xb, yc - open_r, t);
-                        c.line(xa, yc + open_l, xb, yc + open_r, t);
-                    });
-                });
+                match &h.look {
+                    None => {
+                        let t = dy.hairpin_thickness;
+                        c.in_color(Style::color(&dy.color), |c| {
+                            c.linked((si, vi, 0), Drawn::Hairpin(hi), |c| {
+                                c.line(xa, yc - open_l, xb, yc - open_r, t);
+                                c.line(xa, yc + open_l, xb, yc + open_r, t);
+                            });
+                        });
+                    }
+                    Some(look) => {
+                        let from = c.boxes.len();
+                        self.draw_styled_hairpin(c, look, (xa, xb, yc), (open_l, open_r), (starts, ends));
+                        c.link_to(from, (si, vi, 0), Drawn::Hairpin(hi));
+                    }
+                }
                 has_dyn_below |= dyn_below;
             }
         }

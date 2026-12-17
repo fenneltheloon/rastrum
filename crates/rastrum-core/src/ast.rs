@@ -478,6 +478,10 @@ pub enum Command {
     HairpinCresc(Option<String>),
     HairpinDim(Option<String>),
     HairpinEnd(Option<String>),
+    /// `#cresc(…)`, `#dim(…)`, and `#<(…)`, `#>(…)` with options: a
+    /// crescendo or diminuendo with its look. It starts and ends as a
+    /// hairpin does (by name, at a dynamic or `!`).
+    Cresc { cresc: bool, id: Option<String>, spec: Box<CrescSpec> },
     Articulation(Articulation),
     /// `#trill(upper: flat)`: a trill whose upper note has this alteration (concert pitch).
     Trill(i8),
@@ -586,6 +590,41 @@ pub struct LineSpec {
     pub notes: bool,
     /// Thickness in staff spaces, as written (`0.2`).
     pub thickness: Option<String>,
+    /// A Typst colour, as written.
+    pub color: Option<String>,
+    /// The rules in music it is under (see [`ScopeNode`]).
+    pub scope: u32,
+}
+
+/// How a crescendo or diminuendo written `#cresc(…)` or `#dim(…)` (or
+/// `#<(…)`, `#>(…)`) looks. `None` falls back to the `cresc` style group.
+#[derive(Clone, Debug, Default, PartialEq, Hash)]
+pub struct CrescSpec {
+    /// `text` (*cresc. - - -*) or `hairpin`.
+    pub form: Option<String>,
+    /// The line after the text (`solid`, `dashed`, `dotted`, `wavy`,
+    /// `zigzag`, `none`), or a hairpin's lines (`solid`, `dashed`, `dotted`).
+    pub style: Option<String>,
+    /// The start text; `None`: *cresc.* or *dim.*, as the `cresc` group says.
+    /// An empty text: none.
+    pub text: Option<LineText>,
+    /// The word the command was written as (`decresc` prints *decresc.*).
+    pub word: String,
+    /// Where *poco a poco* goes: `none`, `start`, `middle`, `spread`, `end`.
+    pub poco: Option<String>,
+    pub middle: Option<LineText>,
+    /// Where the middle text goes, in percent of the length (`50`).
+    pub middle_at: Option<String>,
+    /// Words spread evenly over the length (`"cre scen do"`).
+    pub spread: Option<LineText>,
+    pub end_text: Option<LineText>,
+    /// Numbers in staff spaces, as written.
+    pub thickness: Option<String>,
+    pub dash_length: Option<String>,
+    pub dash_gap: Option<String>,
+    pub dot_gap: Option<String>,
+    /// A hairpin in parentheses.
+    pub parentheses: Option<bool>,
     /// A Typst colour, as written.
     pub color: Option<String>,
     /// The rules in music it is under (see [`ScopeNode`]).
