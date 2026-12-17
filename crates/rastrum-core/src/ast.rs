@@ -649,6 +649,8 @@ pub enum Item {
     Skip { dur: Option<Duration>, count: u32, span: Span },
     /// Full-measure rest(s): `R` or `R*4`.
     MeasureRest { count: u32, span: Span },
+    /// Full-measure spacer(s): `S` or `S*4` (in a line of spacers also `*4`).
+    MeasureSkip { count: u32, span: Span },
     /// `#bar-repeat(bars, times: n)`: repeat the last `bars` bars, `times`
     /// times over. Takes `bars × times` whole bars, each drawn as part of a
     /// repeat sign instead of its music.

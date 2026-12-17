@@ -54,7 +54,9 @@ Where the text is written decides its kind:
 - In a part (`#part[ … ]`, `#staff[ … ]`, `#voices[ … ][ … ]`) it is **staff text**.
 - In `#global[ … ]`, the timeline shared by every part, it is **system text**.
   Move through time there with spacers and attach the text to them
-  (`s1*2_"attacca"` is at the start of the two bars):
+  (`s1*2_"attacca"` is at the start of the two bars). The `s` can be left
+  out there (`1*2_"attacca"`), and `*4` passes over four bars, see
+  [Spacers](notes.md#spacers):
 
 ```rastrum
 #global[ s1^"Allegro con brio" s1*2_"attacca" s1^"Fine" ]

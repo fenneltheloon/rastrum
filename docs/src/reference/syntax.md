@@ -56,8 +56,9 @@ always matches the parser; the [command reference](commands.md) has them too.
 | `1 2 4 8 16 32 64 128` `0` | durations (`0` = breve) |
 | `.` | dot |
 | `a4 8` | a duration on its own: the last note, chord or rest again (a quarter A, then an eighth A) |
-| `r` `R` `s` | rest, full-bar rest, spacer |
-| `*n` | multiply a rest or spacer: `R*8`, `s1*4` |
+| `r` `R` `s` `S` | rest, full-bar rest, spacer, full-bar spacer |
+| `*n` | multiply a rest or spacer: `R*8`, `s1*4`, `S*4` |
+| `#dynamics[ 2 2-< \| *4 ]` | in a dynamics, chords or global line a duration on its own is a spacer (`2` is `s2`) and `*n` alone is `n` bars of spacer, see [Spacers](../guide/notes.md#spacers) |
 | `<c e g>4` | chord |
 | `c4 #notehead(x)` `<c g' #notehead(diamond)>` `#notehead(slash)[ … ]` | a note's notehead shape or colour, one chord pitch's, a passage's, see [Noteheads](../guide/noteheads.md) |
 | `#set noteheads(shape-notes: four)` `#set notes(color: blue)` | how notes look, also in music to the end of the block: shape, shape notes, names in heads, colour |

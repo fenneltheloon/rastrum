@@ -1680,6 +1680,17 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                         self.push_event(ev);
                     }
                 }
+                Item::MeasureSkip { count, span } => {
+                    // One spacer over the bars, as `s1*4` is, so a mark after
+                    // `S*4` goes at the start of the bars. Each bar has its
+                    // own length, so meter changes are followed.
+                    self.repeat_kind = Some(EvKind::Skip);
+                    let mut len = Frac::ZERO;
+                    for _ in 0..*count {
+                        len = len + self.tk.bar_len_at(self.time + len, self.tl.partial);
+                    }
+                    self.push_event(Event::new(self.time, len, 1, 0, EvKind::Skip, *span));
+                }
                 Item::BarRepeat { bars, times, span } => self.bar_repeat(*bars, *times, *span),
                 Item::Slash { dur, arts, span } => {
                     self.repeat_kind = Some(EvKind::Slash);
@@ -3680,6 +3691,15 @@ mod tests {
         let (s, _) = build_src("#part(violin)[ f!4 8 ]");
         let ev = &s.staves[0].voices[0].events;
         assert!(ev[0].heads[0].force && !ev[1].heads[0].force);
+    }
+
+    #[test]
+    fn full_bar_spacers() {
+        let (s, d) = build_src("#time(3/4) #part(violin)[ a4 4 4 | S*2 | S 2. ]");
+        assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
+        let ev: Vec<_> = s.staves[0].voices[0].events.iter().map(|e| (e.kind, e.time, e.dur)).collect();
+        let bar = Frac::new(3, 4);
+        assert_eq!(&ev[3..], &[(EvKind::Skip, bar, bar), (EvKind::Skip, bar * Frac::int(2), bar), (EvKind::Skip, bar * Frac::int(3), bar), (EvKind::Skip, bar * Frac::int(4), bar)]);
     }
 
     #[test]

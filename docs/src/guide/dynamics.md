@@ -115,6 +115,10 @@ default), which puts the marks where the staff's dynamics go:
 Chord symbols have a line of their own that works the same way:
 `#chords[ F7 s2 Bb7 s2 ]` (see [Chord symbols](chord-symbols.md)).
 
+Since a dynamics line holds only spacers, the `s` can be left out: `#dynamics[
+2-p 2-< | 1-f ]` is the same line, and `S` or `*n` passes over whole bars
+(`#dynamics[ *4 | 2 2-< | 1-f ]`). See [Spacers](notes.md#spacers).
+
 A dynamics line never changes stems or rests. It holds only spacers, bars and
 marks: a note or rest in it is an error. A hairpin in it needs its end in the
 same line, a dynamic or `-!`.
