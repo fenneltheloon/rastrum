@@ -62,8 +62,9 @@ a page.
 
 The engraver records a `SourceLink` for everything it draws that is written
 somewhere: each note, rest and chord, and each dynamic, hairpin, slur, tie,
-tuplet, text, mark, lyric, chord symbol, line, pedal mark, clef, key
-signature, meter, barline and bar number. A link names what it drew in the
+tuplet, text, mark, lyric, chord symbol, line, ottava, pedal mark, harp
+pedals, drawbars, volta, tuning and capo label, cue label, instrument change,
+clef, key signature, meter, barline and bar number. A link names what it drew in the
 laid-out score (`Drawn`: the 2nd dynamic of event 5 of voice 0 of staff 1,
 the clef of staff 0 at beat 3, the score's 4th mark), not a source position:
 layout is reused across edits that only move music in the source, so the

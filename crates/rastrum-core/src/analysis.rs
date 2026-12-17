@@ -320,4 +320,24 @@ mod drawn_link_tests {
         }
         assert!(got.iter().any(|(k, _)| k == "Tuplet"), "{got:?}");
     }
+
+    #[test]
+    fn voltas_frets_instruments_ottavas_drawbars_and_cues_link_to_the_source() {
+        let has = |got: &[(String, String)], k: &str, w: &str| got.iter().any(|(a, b)| a == k && b == w);
+        let src = "#part(guitar)[ #tuning(preset: drop-d) #capo(fret: 2) c'4 d e f | #volta(1) #ottava(1) g1 #ottava(0) | #capo(fret: 3) c1 ]";
+        let got = written(src);
+        for (k, w) in [("Tuning", "#tuning(preset: drop-d)"), ("Capo", "#capo(fret: 3)"), ("Volta", "#volta(1)"), ("Ottava", "#ottava(1)")] {
+            assert!(has(&got, k, w), "{k} should link to `{w}`: {got:?}");
+        }
+        let src = "#part(drawbar-organ)[ #staff[ #drawbars(\"88 8000 000\") c'1 ] #staff[ c1 ] ]";
+        let got = written(src);
+        assert!(has(&got, "Drawbars", "#drawbars(\"88 8000 000\")"), "{got:?}");
+        let src = "#part(flute)[ c''1 | r1 | #set instrument(piccolo) c1 ]";
+        let got = written(src);
+        assert!(got.iter().any(|(k, w)| k == "Text" && w == "#set instrument(piccolo)"), "{got:?}");
+        let src = "#part(oboe)[ c'1 | d1 ]\n#part(flute)[ #cue(@oboe)[R] | e'1 ]";
+        let out = crate::engrave(src, &Options { part: Some("flute".into()), ..Options::default() }).unwrap();
+        let got: Vec<&str> = out.systems.iter().flat_map(|s| &s.links).filter(|l| l.what == Drawn::CueLabel).map(|l| &src[l.start..l.end]).collect();
+        assert_eq!(got, ["#cue(@oboe)[R]"]);
+    }
 }

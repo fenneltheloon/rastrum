@@ -4054,7 +4054,7 @@ impl<'a> Engraver<'a> {
                     }
                     c.link_to(from, (si, vi, ei), Drawn::HarpPedals);
                 }
-                for d in &e.drawbars {
+                for (di, d) in e.drawbars.iter().enumerate() {
                     let from = c.boxes.len();
                     let ds = &sty.drawbars;
                     let show = d.show.as_deref().unwrap_or(ds.show.as_str());
@@ -4114,7 +4114,7 @@ impl<'a> Engraver<'a> {
                             c.text_in(d.scope, x, y, label, size, "start", "normal", "drawbars");
                         }
                     }
-                    c.link_to(from, (si, vi, ei), Drawn::Event);
+                    c.link_to(from, (si, vi, ei), Drawn::Drawbars(di));
                 }
             }
         }
@@ -4152,7 +4152,7 @@ impl<'a> Engraver<'a> {
                     let hook = if o > 0 { 0.8 } else { -0.8 };
                     c.line(xb, ly, xb, ly + hook, OCTAVE_LINE);
                 }
-                c.link_to(from, (si, vi, start), Drawn::Event);
+                c.link_to(from, (si, vi, start), Drawn::Ottava);
                 k += 1;
             }
         }
@@ -4289,7 +4289,7 @@ impl<'a> Engraver<'a> {
                 } else {
                     (half + cs.label_staff_gap).max(bot + cs.label_gap) + size * 0.75
                 };
-                c.linked((si, vi, ei), Drawn::Event, |c| c.text(x, y, label.clone(), size, "start", "normal", "cue-label"));
+                c.linked((si, vi, ei), Drawn::CueLabel, |c| c.text(x, y, label.clone(), size, "start", "normal", "cue-label"));
             }
         }
     }
@@ -4313,12 +4313,14 @@ impl<'a> Engraver<'a> {
                 let xb = self.unit_end_x(plan, self.unit_of_measure[end]) - 0.4;
                 let y = top - 1.0;
                 let t = self.ed.repeat_ending_line_thickness;
+                let from = c.boxes.len();
                 c.line(xa, y, xb, y, t);
                 c.line(xa, y, xa, y + 2.0, t);
                 if matches!(s.measures[end].bar_end, BarType::RepeatEnd) {
                     c.line(xb, y, xb, y + 2.0, t);
                 }
                 c.text_in(0, xa + 0.5, y + 1.6, label.clone(), ts.volta_size, "start", "bold", "volta");
+                c.link_to(from, (0, 0, 0), Drawn::Volta(mi));
                 mi = end + 1;
                 continue;
             }

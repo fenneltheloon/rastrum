@@ -526,7 +526,7 @@ impl<'a> Engraver<'a> {
             let mi = s.measure_at(t);
             mi >= m_first && mi <= m_last
         };
-        let mut labels: Vec<(f64, String)> = vec![];
+        let mut labels: Vec<(f64, String, Drawn)> = vec![];
         let tuning_text = |t: &crate::fretted::Tuning, changed: bool| -> Option<String> {
             let std = fr.standard.as_ref();
             if !changed && std == Some(t) {
@@ -573,7 +573,7 @@ impl<'a> Engraver<'a> {
                 parts.push(capo_text(capo));
             }
             if !parts.is_empty() {
-                labels.push((x, parts.join("   ")));
+                labels.push((x, parts.join("   "), Drawn::Tuning(crate::pitch::Frac::ZERO)));
             }
         }
         for (t, tuning) in &fr.tunings {
@@ -581,31 +581,31 @@ impl<'a> Engraver<'a> {
                 continue;
             }
             if let Some(l) = tuning_text(tuning, true) {
-                labels.push((self.x_of(plan, *t, s.measure_at(*t)), l));
+                labels.push((self.x_of(plan, *t, s.measure_at(*t)), l, Drawn::Tuning(*t)));
             }
         }
         for (t, n) in &fr.capos {
             if t.is_zero() || !in_sys(*t) || !self.st.capo.label {
                 continue;
             }
-            labels.push((self.x_of(plan, *t, s.measure_at(*t)), capo_text(*n)));
+            labels.push((self.x_of(plan, *t, s.measure_at(*t)), capo_text(*n), Drawn::Capo(*t)));
         }
         // Labels at the same place share a line.
         labels.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut merged: Vec<(f64, String)> = vec![];
-        for (x, l) in labels {
+        let mut merged: Vec<(f64, String, Drawn)> = vec![];
+        for (x, l, what) in labels {
             match merged.last_mut() {
                 Some(m) if (m.0 - x).abs() < 0.01 => {
                     m.1.push_str("   ");
                     m.1.push_str(&l);
                 }
-                _ => merged.push((x, l)),
+                _ => merged.push((x, l, what)),
             }
         }
         let x_end = self.unit_end_x(plan, plan.units.end - 1);
-        for (x, l) in merged {
+        for (x, l, what) in merged {
             let w = text_width(&l, size, false);
-            c.text(x.min(x_end - w).max(x0), top, l, size, "start", "normal", "tuning");
+            c.linked((si, 0, 0), what, |c| c.text(x.min(x_end - w).max(x0), top, l, size, "start", "normal", "tuning"));
         }
     }
 }

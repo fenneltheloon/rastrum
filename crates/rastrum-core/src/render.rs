@@ -152,6 +152,11 @@ pub enum Drawn {
     Pedal,
     Tie,
     HarpPedals,
+    /// Its `n`th drawbar setting; the ottava bracket starting at it; the
+    /// label of the cue starting at it.
+    Drawbars(usize),
+    Ottava,
+    CueLabel,
     /// The `n`th slur, hairpin, line, vertical line, text line (`#sul`,
     /// `#barre`), tuplet or bar count of the voice.
     Slur(usize),
@@ -168,6 +173,11 @@ pub enum Drawn {
     Barline(crate::pitch::Frac),
     /// The staff's part (its name, a clef nothing writes).
     Part,
+    /// The tuning or capo label of the staff's part at a time.
+    Tuning(crate::pitch::Frac),
+    Capo(crate::pitch::Frac),
+    /// The volta starting at the score's `n`th measure.
+    Volta(usize),
     /// The score's `n`th mark (tempo, rehearsal mark, segno, coda, system
     /// text), its `n`th system-wide chord symbol, and the number of its
     /// `n`th measure (linked to the first note of the measure).
@@ -192,6 +202,9 @@ fn link_span(l: &SourceLink, score: &crate::model::Score) -> Option<crate::ast::
         Drawn::ChordSymbol => event.map(|e| e.chord_span).and_then(written).or(ev_span),
         Drawn::Pedal => event.map(|e| e.pedal_span).and_then(written).or(ev_span),
         Drawn::Tie => event.map(|e| e.tie_span).and_then(written).or(ev_span),
+        Drawn::Drawbars(n) => event.and_then(|e| e.drawbar_spans.get(n).copied()).and_then(written).or(ev_span),
+        Drawn::Ottava => event.map(|e| e.ottava_span).and_then(written).or(ev_span),
+        Drawn::CueLabel => event.map(|e| e.cue_span).and_then(written).or(ev_span),
         Drawn::HarpPedals => event.and_then(|e| e.harp_pedals.as_ref()).map(|p| p.span).and_then(written).or(ev_span),
         Drawn::Slur(n) => {
             let v = voice?;
@@ -212,6 +225,15 @@ fn link_span(l: &SourceLink, score: &crate::model::Score) -> Option<crate::ast::
         Drawn::Time(t) => staff.and_then(|s| StaffSources::at(&s.sources.times, t)),
         Drawn::Barline(t) => staff.and_then(|s| s.sources.bars.iter().find(|b| b.0 == t).map(|b| b.1)),
         Drawn::Part => staff.map(|s| s.sources.part),
+        Drawn::Tuning(t) | Drawn::Capo(t) => {
+            let st = staff?;
+            let fr = score.parts.get(st.part)?.frets.as_ref()?;
+            let (first, second) = if matches!(l.what, Drawn::Tuning(_)) { (&fr.tuning_spans, &fr.capo_spans) } else { (&fr.capo_spans, &fr.tuning_spans) };
+            // The opening label holds both: the tuning, else the capo.
+            let exact = |list: &[(crate::pitch::Frac, crate::ast::Span)]| list.iter().find(|x| x.0 == t).map(|x| x.1);
+            exact(first).or_else(|| exact(second)).or(Some(st.sources.part))
+        }
+        Drawn::Volta(m) => score.measures.get(m).map(|m| m.volta_span),
         Drawn::Mark(n) => score.mark_spans.get(n).copied().or_else(|| match score.marks.get(n) {
             Some((_, crate::model::Mark::Text(m))) => Some(m.span.0),
             _ => None,

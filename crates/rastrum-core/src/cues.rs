@@ -358,6 +358,7 @@ pub(crate) fn insert(
             }
             if let Some(l) = cue_label(&set, src_part, req.start, src_trans, octaves) {
                 picked[0].cue_label = Some((l, up || set.label_placement == "above"));
+                picked[0].cue_span = req.span;
             }
             // A label on the part's own next entry, such as "Play".
             if !set.end_label.is_empty() {

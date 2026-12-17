@@ -283,6 +283,8 @@ pub struct Event {
     /// Where the pedal mark is written.
     pub pedal_span: Span,
     pub ottava: i8,
+    /// Where the `#ottava` in effect at this event is written.
+    pub ottava_span: Span,
     /// This event continues a tie from the previous one.
     pub tie_in: bool,
     /// Where the tie from this event (`~`) is written.
@@ -303,6 +305,10 @@ pub struct Event {
     pub harp_pedals: Option<HarpPedals>,
     /// Drawbar organ settings at this event.
     pub drawbars: Vec<ast::DrawbarSpec>,
+    /// Where each of `drawbars` is written.
+    pub drawbar_spans: Vec<Span>,
+    /// Where the `#cue` whose label is on this event is written.
+    pub cue_span: Span,
     /// How the note looks, as set in music (`#set noteheads(…)`).
     pub look: ast::Look,
     pub span: Span,
@@ -337,7 +343,7 @@ impl HarpPedals {
 /// field, so a field added later must be added here too.
 impl std::hash::Hash for Event {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        let Event { time, dur, log, dots, kind, heads, arts, trill_upper, trill_acc, dynamics, dynamic_spans, texts, finger_src, labels, chord_symbol, chord_span, tuplet, beam_start, beam_end, no_beam, auto_beam, beat_groups, stem, lyrics, graces, pedal, pedal_span, ottava, tie_in, tie_span, slur_spans, cue, cue_label, measure, bar, harp_pedals, drawbars, look, span } = self;
+        let Event { time, dur, log, dots, kind, heads, arts, trill_upper, trill_acc, dynamics, dynamic_spans, texts, finger_src, labels, chord_symbol, chord_span, tuplet, beam_start, beam_end, no_beam, auto_beam, beat_groups, stem, lyrics, graces, pedal, pedal_span, ottava, ottava_span, tie_in, tie_span, slur_spans, cue, cue_label, measure, bar, harp_pedals, drawbars, drawbar_spans, cue_span, look, span } = self;
         time.hash(state);
         dur.hash(state);
         log.hash(state);
@@ -366,6 +372,7 @@ impl std::hash::Hash for Event {
         pedal.hash(state);
         pedal_span.hash(state);
         ottava.hash(state);
+        ottava_span.hash(state);
         tie_in.hash(state);
         tie_span.hash(state);
         slur_spans.hash(state);
@@ -375,6 +382,8 @@ impl std::hash::Hash for Event {
         bar.hash(state);
         harp_pedals.hash(state);
         drawbars.hash(state);
+        drawbar_spans.hash(state);
+        cue_span.hash(state);
         look.hash(state);
         span.hash(state);
     }
@@ -411,6 +420,7 @@ impl Event {
             pedal: None,
             pedal_span: Span::default(),
             ottava: 0,
+            ottava_span: Span::default(),
             tie_in: false,
             tie_span: Span::default(),
             slur_spans: vec![],
@@ -420,6 +430,8 @@ impl Event {
             bar: 0,
             harp_pedals: None,
             drawbars: vec![],
+            drawbar_spans: vec![],
+            cue_span: Span::default(),
             look: ast::Look::default(),
             span,
         }
@@ -676,6 +688,9 @@ pub struct Frets {
     pub positions: Vec<(Frac, Option<u8>)>,
     /// The instrument's standard tuning, to tell when another is in use.
     pub standard: Option<Tuning>,
+    /// Where each of `tunings` and of `capos` is written.
+    pub tuning_spans: Vec<(Frac, Span)>,
+    pub capo_spans: Vec<(Frac, Span)>,
 }
 
 impl Frets {
@@ -816,6 +831,8 @@ pub struct Measure {
     pub number: i32,
     pub pickup: bool,
     pub volta: Option<String>,
+    /// Where the volta is written.
+    pub volta_span: Span,
     /// Every staff's bar starts here and ends with this measure.
     pub aligned: bool,
 }
@@ -959,7 +976,7 @@ struct Timeline {
     partial: Option<Frac>,
     marks: Vec<(Frac, Mark, Span)>,
     breaks: Vec<Frac>,
-    voltas: Vec<(Frac, String)>,
+    voltas: Vec<(Frac, String, Span)>,
 }
 
 struct Ctx<'a> {
@@ -1229,6 +1246,7 @@ struct VoiceBuilder<'a, 'b> {
     clef_spans: Vec<(Frac, Span)>,
     bars: Vec<(Frac, BarType, Span)>,
     ottava: i8,
+    ottava_span: Span,
     auto_beam: bool,
     beat_groups: Vec<u32>,
     drum_lines: Option<u8>,
@@ -1397,6 +1415,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
         ev.stem = self.stem;
         ev.look = self.look.clone();
         ev.ottava = self.ottava;
+        ev.ottava_span = self.ottava_span;
         ev.auto_beam = self.auto_beam;
         ev.beat_groups = self.beat_groups.clone();
         if let Some((s, sp)) = self.pending_symbol.take() {
@@ -1425,7 +1444,10 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     // A registration goes outside the other texts at its note.
                     ev.texts.sort_by_key(|m| m.role == "registration");
                 }
-                Command::Drawbars(d) => ev.drawbars.push(d),
+                Command::Drawbars(d) => {
+                    ev.drawbars.push(d);
+                    ev.drawbar_spans.push(span);
+                }
                 Command::Pedals(p) => {
                     let mut hp = HarpPedals { auto: p.auto, show: p.show, enclosure: p.enclosure, placement: p.placement, text: p.text, scope: p.scope, span, ..Default::default() };
                     for (step, alter) in p.pedals {
@@ -1956,11 +1978,11 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
             Command::Segno => self.tl.marks.push((self.time, Mark::Segno, span)),
             Command::Coda => self.tl.marks.push((self.time, Mark::Coda, span)),
             Command::Break => self.tl.breaks.push(self.time),
-            Command::Volta(s) => self.tl.voltas.push((self.time, s)),
+            Command::Volta(s) => self.tl.voltas.push((self.time, s, span)),
             Command::StemUp => self.stem = Some(Dir::Up),
             Command::StemDown => self.stem = Some(Dir::Down),
             Command::StemAuto => self.stem = None,
-            Command::Ottava(n) => self.ottava = n,
+            Command::Ottava(n) => (self.ottava, self.ottava_span) = (n, span),
             Command::AutoBeam(on) => self.auto_beam = on,
             Command::BeamGroups(g) => self.beat_groups = g,
             // Handled for the whole movement when the work is assembled.
@@ -2004,6 +2026,8 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                         let frets = self.frets.as_mut().unwrap();
                         frets.tunings.retain(|(tt, _)| *tt != self.time);
                         frets.tunings.push((self.time, t));
+                        frets.tuning_spans.retain(|(tt, _)| *tt != self.time);
+                        frets.tuning_spans.push((self.time, span));
                     }
                     Err(e) => {
                         self.cx.error(tspan, e).code(E0201);
@@ -2014,6 +2038,8 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 Some(f) => {
                     f.capos.retain(|(t, _)| *t != self.time);
                     f.capos.push((self.time, n));
+                    f.capo_spans.retain(|(t, _)| *t != self.time);
+                    f.capo_spans.push((self.time, span));
                 }
                 None => {
                     let p = self.part_name.clone();
@@ -2125,6 +2151,7 @@ fn new_builder<'a, 'b>(cx: &'a mut Ctx<'b>, tl: &'a mut Timeline, tk: &'a mut Ti
         clef_spans: vec![],
         bars: vec![],
         ottava: 0,
+        ottava_span: Span::default(),
         auto_beam: true,
         beat_groups: vec![],
         drum_lines: None,
@@ -2245,14 +2272,14 @@ fn place_instrument_changes(part: &mut Part, staves: &mut [Staff], style: &Style
             };
             if let Some(e) = target {
                 if !text.is_empty() {
-                    e.texts.push(ast::Markup { text, markup: true, system: Some(false), placement: ast::Placement::Above, fit_bar: true, role: "instrument-change", scope: part.scope, ..Default::default() });
+                    e.texts.push(ast::Markup { text, markup: true, system: Some(false), placement: ast::Placement::Above, fit_bar: true, role: "instrument-change", scope: part.scope, span: ast::Written(c.span), ..Default::default() });
                 }
             }
         }
         if !hidden.iter().any(|h| h == "instrument-label") {
             if let Some(e) = voice.events.iter_mut().find(|e| e.kind == EvKind::Note && e.time >= c.time) {
                 if !c.label.is_empty() {
-                    e.texts.insert(0, ast::Markup { text: c.label.clone(), system: Some(false), placement: ast::Placement::Above, role: "instrument-label", scope: part.scope, ..Default::default() });
+                    e.texts.insert(0, ast::Markup { text: c.label.clone(), system: Some(false), placement: ast::Placement::Above, role: "instrument-label", scope: part.scope, span: ast::Written(c.span), ..Default::default() });
                 }
             }
         }
@@ -3048,6 +3075,7 @@ fn common_measures(staves: &[Staff], part_bars: &[Vec<Bar>], end: Frac, tl: &Tim
             number: 1,
             pickup: false,
             volta: None,
+            volta_span: Span::default(),
             aligned: true,
         }];
     }
@@ -3088,6 +3116,7 @@ fn common_measures(staves: &[Staff], part_bars: &[Vec<Bar>], end: Frac, tl: &Tim
             number: tb.number,
             pickup: tb.pickup,
             volta: None,
+            volta_span: Span::default(),
             aligned,
         });
     }
@@ -3102,9 +3131,10 @@ fn common_measures(staves: &[Staff], part_bars: &[Vec<Bar>], end: Frac, tl: &Tim
             }
         }
     }
-    for (vt, label) in &tl.voltas {
+    for (vt, label, span) in &tl.voltas {
         let i = measure_index(&measures, *vt);
         measures[i].volta = Some(label.clone());
+        measures[i].volta_span = *span;
     }
     measures
 }

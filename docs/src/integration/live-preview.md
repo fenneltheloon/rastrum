@@ -30,11 +30,12 @@ computers.
 **Click anything** in the preview to find it in the source: a note, rest or
 chord, and also what is written beside the notes. A click on a dynamic,
 hairpin, slur, tie, tuplet, staff or system text, tempo or rehearsal mark,
-lyric syllable, chord symbol, line (`#line`, `#sul`, `#barre`), pedal mark,
-clef, key signature, meter or barline goes to the command or mark that
-writes it. What nothing writes leads to the closest thing that does: a bar
-number to the first note of its bar, a part's name and its opening clef to
-its `#part(…)`, an ottava bracket or a cue label to its first note. With
+lyric syllable, chord symbol, line (`#line`, `#sul`, `#barre`, `#ottava`),
+pedal mark, harp pedals, drawbars, volta, tuning or capo label, cue label,
+instrument change, clef, key signature, meter or barline goes to the command
+or mark that writes it. What nothing writes leads to the closest thing that
+does: a bar number to the first note of its bar, a part's name, its opening
+clef and its opening tuning to its `#part(…)`. With
 `--jump <command>`, the click runs the command with `{file}`, `{line}` and
 `{column}` filled in, so your editor opens there:
 
