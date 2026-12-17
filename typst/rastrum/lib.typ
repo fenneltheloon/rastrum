@@ -207,6 +207,20 @@
   }
 }
 
+/// Music symbols in text at a size that matches the text. Noto Music draws
+/// the note signs ♩ ♪ ♫ ♬ at little more than x-height, and its accidentals
+/// a little short of cap height; the Musical Symbols block (𝄞, 𝅘𝅥, …) is
+/// drawn on a staff one em high, the convention chord-symbol glyphs follow
+/// too. So: the note signs at the size of 𝅘𝅥 (a quarter note about an em tall,
+/// like a metronome mark's), and every accidental with a flat as tall as a
+/// chord symbol's (its top just over cap height).
+#let _music-symbols(body) = {
+  // One rule for both: a second regex show rule does not reach text that
+  // the first has already split.
+  show regex("[\u{2669}-\u{266F}\u{1D12A}-\u{1D133}]"): it => text(size: if it.text.match(regex("[\u{2669}-\u{266C}]")) != none { 1.8em } else { 1.2em }, it)
+  body
+}
+
 /// A dynamic for markup text (`#p`), from the system's `dynamics`, at the
 /// score's staff space so it matches the dynamics on the staves.
 #let _inline-dynamic(g, sp) = {
@@ -359,7 +373,7 @@
   let scope = (:)
   for (name, g) in dynamics { scope.insert(name, _inline-dynamic(g, sp)) }
   if t.role == "chord" { scope += _chord-scope(glyphs) }
-  let inner = text(..own-args, if markup { eval(t.text, mode: "markup", scope: scope) } else { t.text })
+  let inner = _music-symbols(text(..own-args, if markup { eval(t.text, mode: "markup", scope: scope) } else { t.text }))
   // A frame round the text (rehearsal marks, bar numbers) is part of it, so
   // that the element's show rules reach it.
   let enc = t.at("enclosure", default: none)
@@ -400,6 +414,7 @@
 #let movement-heading(m, style: none, font: auto, rules: (), scope: (:)) = {
   let f = if font != auto { font } else { _fonts(style, "title") }
   set text(font: f)
+  show: _music-symbols
   let al = if m.heading_align == "center" { center } else { left }
   let size = m.heading_size * 1pt
   let hd = m.header
@@ -496,6 +511,7 @@
   let size(k, d) = ts.at(k, default: d) * 1pt
   let f = if font != auto { font } else { _fonts(style, "title") }
   set text(font: f)
+  show: _music-symbols
   let get(k) = { let v = header.at(k, default: none); if v == none or v == "" { none } else { _field(v, scope: scope) } }
   let display = if font != auto { font } else { _fonts(style, "display") }
   let show-as(role, size) = text(size: size, font: if role in ("title", "subtitle") { display } else { f }, styled(role, get(role), rules, scope: scope))

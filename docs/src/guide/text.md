@@ -136,7 +136,9 @@ even when the text font lacks them:
 #part(clarinet)[ c'4^"in B♭" d e f | g1_#markup[_like a_ 𝄞 _melody_] ]
 ```
 
-With the stock `typst` binary, install Noto Music for the same result. A
+Note signs and accidentals are enlarged to sit well beside the text (see
+[Text and fonts](../layout/text.md#bundled-fonts)). With the stock `typst`
+binary, install Noto Music for the same result. A
 dynamic in text (`#p`, above) is drawn in the music font, not Noto Music.
 
 ## Restyling all text

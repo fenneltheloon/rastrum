@@ -62,6 +62,16 @@ whole Musical Symbols block (U+1D100 to U+1D1FF). Type them in any text,
 unless the text font has them. A dynamic in markup (`#p`) is still drawn
 in the music font (see [Staff and system text](../guide/text.md)).
 
+Noto Music draws ♩ ♪ ♫ ♬ barely taller than a lowercase letter and its
+accidentals a little short of a capital, so score text enlarges them: the
+note signs by 1.8, to the size of 𝅘𝅥 (a quarter note about as tall as the
+text's em, like a metronome mark's note), and every accidental (♭ ♮ ♯, 𝄪 𝄫
+and the quarter-tone signs) by 1.2, so a flat's top is just over cap height,
+as in chord symbols. The rest of the Musical Symbols block keeps Noto Music's
+size, a staff one em high, so 𝄞 is about 1.75 em tall. The sizes are tuned
+to Noto Music: with a text font that has its own music symbols, they may
+come out larger than that font meant.
+
 Noto Serif and Noto Sans are variable fonts, upright and italic: every weight from 100
 to 900 and every width from 62.5% to 100% is there (see
 [variable fonts](#variable-fonts)).

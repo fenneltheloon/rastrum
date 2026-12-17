@@ -548,7 +548,14 @@ pub fn text_width(s: &str, size: f64, bold: bool) -> f64 {
             0x2013 => 0.5,
             0x2014 => 1.0,
             0x2018 | 0x2019 => 0.26,
+            // Music symbols (Noto Music, at the sizes lib.typ's
+            // `_music-symbols` sets).
+            0x2669 => 0.51,
+            0x266A => 0.74,
+            0x266B | 0x266C => 1.05,
             0x266D..=0x266F => 0.45,
+            0x1D12A..=0x1D133 => 0.5,
+            0x1D100..=0x1D1FF => 0.7,
             _ if c.is_lowercase() => 0.57,
             _ => 0.68,
         })
