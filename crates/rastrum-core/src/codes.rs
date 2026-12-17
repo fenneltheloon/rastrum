@@ -411,6 +411,7 @@ rule for the parts that are only there to be cued.
 
 ```rastrum
 #part(oboe)[ c''1 | d''1 ]
+#set layout(template: "parts")
 #part(horn)[ #cue(@oboe)[ R1 ] e1 ]
 #show @oboe: none
 ```
@@ -725,6 +726,40 @@ Take the slur off, or give the melisma to a single syllable:
 
 ```rastrum
 #part(soprano)[ c4( d) e f | #lyrics[ Glo- ri- a ] ]
+```
+"##;
+W0019, "hidden part in a full score", r##"`#show @label: none` keeps a part's music for cues and leaves out its staff.
+It is meant for a part score that carries another player's part only to cue
+it, such as a shared stand.
+A full score leaves cues out, because every part normally has its own staff
+there, so a part hidden from it shows nowhere: the cues of it are not drawn,
+and its players' staves show only their rests.
+
+The warning is given when a full score is engraved with a part hidden from
+every output. Here the file has no template, so it engraves as a full score:
+
+```rastrum
+#part(bass-guitar)[ d8 8 8 8 8 8 8 8 ]
+#part(drums)[ #cue(@bass-guitar)[ R ] ]
+#show @bass-guitar: none
+```
+
+Pick what the file is for:
+
+- A part score that only cues the bass: `#set layout(template: "parts")`.
+  `rastrum parts` and `--part drums` engrave part scores too, whatever the
+  template.
+- A full score without the bass's staff, and part scores that show it:
+  `#score[ #show @bass-guitar: none ]`.
+- Part scores without the bass, and a full score that shows it:
+  `#parts[ #show @bass-guitar: none ]`.
+- Cues in the full score as well: `#set cues(in-score: on)`.
+
+```rastrum
+#set layout(template: "parts")
+#part(bass-guitar)[ d8 8 8 8 8 8 8 8 ]
+#part(drums)[ #cue(@bass-guitar)[ R ] ]
+#show @bass-guitar: none
 ```
 "##;
 }

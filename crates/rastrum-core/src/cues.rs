@@ -724,24 +724,29 @@ mod tests {
     }
 
     #[test]
-    fn full_score_shows_cues_of_hidden_parts() {
-        // The bass is hidden, so the drum cue is the only place its music shows.
-        let src = "#show @bass-guitar: none
-#part(bass-guitar)[ d8 8 8 8 8 8 8 8 ]
-#part(drums)[ #cue(@bass-guitar)[ R ] ]";
-        let (full, d) = build(src, None);
+    fn no_clef_change_after_a_cue_that_ends_the_music() {
+        let src = "#part(bass-guitar)[ d8 8 8 8 8 8 8 8 ]\n#part(drums)[ #cue(@bass-guitar)[ R ] ]";
+        let (drums, d) = build(src, Some("drums"));
         assert!(errors(&d).is_empty(), "{d:?}");
-        assert_eq!(full.parts.len(), 1);
-        assert_eq!(cue_names(&full).len(), 8);
-        // The cue ends with the music: no clef change back after the last note.
-        assert_eq!(full.staves[0].clefs.len(), 1, "{:?}", full.staves[0].clefs);
-        // A cue of a part the full score shows stays out of it.
-        let src = "#show @bass-guitar: none
-#part(bass-guitar)[ d1 ]
-#part(cello)[ c1 ]
-#part(drums)[ #cue(@cello)[ R ] ]";
-        let (full, _) = build(src, None);
-        assert!(full.staves.iter().all(|s| s.voices.iter().all(|v| !v.cue)));
+        assert_eq!(cue_names(&drums).len(), 8);
+        // Bass clef for the cue, and no percussion clef back after the last note.
+        assert_eq!(drums.staves[0].clefs.len(), 1, "{:?}", drums.staves[0].clefs);
+        // With music after the cue, the drums' own clef returns.
+        let src = "#part(bass-guitar)[ d1 | R ]\n#part(drums)[ #cue(@bass-guitar)[ R ] | R ]";
+        let (drums, _) = build(src, Some("drums"));
+        assert_eq!(drums.staves[0].clefs.len(), 2, "{:?}", drums.staves[0].clefs);
+    }
+
+    #[test]
+    fn hidden_part_in_full_score_warns() {
+        let src = "#part(bass-guitar)[ d1 ]\n#part(drums)[ #cue(@bass-guitar)[ R ] ]\n#show @bass-guitar: none";
+        let w = |src: &str| crate::engrave(src, &Options::default()).unwrap().diagnostics.iter().filter(|d| d.code == crate::codes::W0019).count();
+        assert_eq!(w(src), 1);
+        assert_eq!(w(&format!("#set layout(template: \"parts\")\n{src}")), 0);
+        assert_eq!(w(&format!("#set cues(in-score: on)\n{src}")), 0);
+        assert_eq!(w(&src.replace("#show @bass-guitar: none", "#score[ #show @bass-guitar: none ]")), 0);
+        let opts = Options { part: Some("drums".into()), ..Default::default() };
+        assert!(crate::engrave(src, &opts).unwrap().diagnostics.iter().all(|d| d.code != crate::codes::W0019));
     }
 
     #[test]
