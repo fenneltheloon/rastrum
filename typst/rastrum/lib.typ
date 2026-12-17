@@ -191,6 +191,8 @@
 #let instruments() = json(_plugin().instruments())
 
 /// The font list for a text role, from the engraved style (with fallbacks).
+/// Noto Music comes last, for the music symbols of Unicode (♩ ♪ ♭ ♮ ♯, 𝄞, …)
+/// that the text fonts lack.
 /// Role `display` is the title, subtitle and movement headings: `text.display-font`,
 /// or the text font when that is empty.
 #let _fonts(st, role) = {
@@ -199,9 +201,9 @@
   let special = if role == "lyric" { t.at("lyric-font", default: "") } else if role == "chord" { t.at("chord-font", default: "") } else if role == "tab" { t.at("tab-font", default: "Noto Sans") } else if role == "display" { t.at("display-font", default: "") } else { "" }
   let first = if special != "" { special } else { base }
   if role == "tab" {
-    (first, "Noto Sans", base, "Noto Serif")
+    (first, "Noto Sans", base, "Noto Serif", "Noto Music")
   } else {
-    (first, base, "Noto Serif", "Noto Sans")
+    (first, base, "Noto Serif", "Noto Sans", "Noto Music")
   }
 }
 

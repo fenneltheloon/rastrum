@@ -122,6 +122,21 @@ on the text's baseline. Any dynamic Rastrum knows works (`#pp`, `#fp`,
 #part(cello)[ c4_#markup[_sub._ #p] d e f | g1_#markup[#mf _espressivo_] | c,1_#markup[_poco a poco_ #f] ]
 ```
 
+## Music symbols in text
+
+The music symbols of Unicode work in any text: ♩ ♪ ♫ ♬, ♭ ♮ ♯ and the whole
+Musical Symbols block (𝄞 𝄢 𝄪 𝄫 𝅗𝅥 𝅘𝅥 …). The command-line tool bundles
+**Noto Music**, and text falls back to it for these characters, so they print
+even when the text font lacks them:
+
+```rastrum
+#tempo[Allegro (♩ = 132)]
+#part(clarinet)[ c'4^"in B♭" d e f | g1_#markup[_like a_ 𝄞 _melody_] ]
+```
+
+With the stock `typst` binary, install Noto Music for the same result. A
+dynamic in text (`#p`, above) is drawn in the music font, not Noto Music.
+
 ## Restyling all text
 
 To restyle every staff or system text at once, use a

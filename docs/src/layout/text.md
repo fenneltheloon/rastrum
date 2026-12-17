@@ -53,8 +53,16 @@ machine:
 | Bravura | music symbols (`music.font`) |
 | Noto Serif | all text, titles included (`text.font`) |
 | Noto Sans | tablature fret numbers (`text.tab-font`) |
+| Noto Music | music symbols in text (♩ ♪ ♭ ♮ ♯, 𝄞, …) |
 
-The Noto fonts are variable fonts, upright and italic: every weight from 100
+Noto Music is the fallback for the music symbols of Unicode, which Noto Serif
+and Noto Sans lack: the note and accidental signs (U+2669 to U+266F) and the
+whole Musical Symbols block (U+1D100 to U+1D1FF). Type them in any text,
+`#tempo[Allegro (♩ = 120)]` or `^"in B♭"`, and they come from Noto Music
+unless the text font has them. A dynamic in markup (`#p`) is still drawn
+in the music font (see [Staff and system text](../guide/text.md)).
+
+Noto Serif and Noto Sans are variable fonts, upright and italic: every weight from 100
 to 900 and every width from 62.5% to 100% is there (see
 [variable fonts](#variable-fonts)).
 
@@ -64,7 +72,7 @@ font for that script, or any other font, on your system or in a font path:
 Typst falls back to it for the characters the bundled fonts lack.
 
 When you use the Typst package with the standard `typst` binary, the fonts
-come from Typst: install the Noto fonts (or set others), and pass
+come from Typst: install the Noto fonts, Noto Music included (or set others), and pass
 `--font-path` to `typst` for fonts in a folder.
 
 ## Your own fonts

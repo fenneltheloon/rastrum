@@ -11,6 +11,10 @@ the binary instead of 8.7 MB) and unpacks them on first use. All are under the S
 | --- | --- | --- |
 | `noto-serif` | Noto Serif | all score text, titles included (`text.font`) |
 | `noto-sans` | Noto Sans | tablature fret numbers (`text.tab-font`) |
+| `noto-music` | Noto Music | fallback for music symbols in text (♩ ♪ ♭ ♮ ♯, U+1D100–1D1FF) |
+
+Noto Music (`ofl/notomusic` in google/fonts) is a static font, regular weight
+only, 124 kB.
 
 Other scripts and fonts come from the font paths (`--font-path`, `[fonts]
 paths` in rastrum.toml) and the system's fonts.

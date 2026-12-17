@@ -10,6 +10,7 @@ const FONTS: &[&str] = &[
     "noto-serif/NotoSerif-Italic[wdth,wght].ttf",
     "noto-sans/NotoSans[wdth,wght].ttf",
     "noto-sans/NotoSans-Italic[wdth,wght].ttf",
+    "noto-music/NotoMusic-Regular.ttf",
 ];
 
 fn main() {
