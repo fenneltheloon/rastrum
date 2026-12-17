@@ -2702,8 +2702,13 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
     }
 
     // ── cues: the cued parts' notes, as extra voices ──
-    let show_cues = with_cues && (part_score || style.cues.in_score);
-    if show_cues && !cue_reqs.is_empty() {
+    // The full score leaves cues out, since the cued part is on the page,
+    // except cues of a part hidden here (`#show @label: none`), whose music
+    // nothing else shows.
+    if with_cues && !part_score && !style.cues.in_score {
+        cue_reqs.retain(|(_, c)| opts.hidden.contains(&c.spec.part));
+    }
+    if with_cues && !cue_reqs.is_empty() {
         // The cued parts may not be in this engraving (a part score): build
         // the whole score, without cues or condensing, and read them from it.
         let mut full_opts = opts.clone();

@@ -143,6 +143,8 @@ element in Typst:
 - A hidden part gets no staff and no part score. Only cues read it, so
   nothing else in it is drawn: its own cues, lyrics and texts are left out with
   it. `rastrum check` still checks its music.
+- Cues of a hidden part are drawn in the full score as well as in the part
+  scores, so a file compiled without `template: "parts"` still shows them.
 - Like any rule, it applies to the block it is written in: the whole file, a
   [movement](../guide/movements.md), or one output, `#score[ #show @oboe: none ]`.
   `#parts[ #show @oboe: none ]` hides it from every part score, and from the

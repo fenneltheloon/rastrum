@@ -484,7 +484,7 @@ style_group!(CueStyle, "cues", "Cues", "Cue notes in part scores (`#cue(@oboe)[R
     label_gap: f64 = 0.5; "Minimum distance from the cue label to the cue's notes, stems and other items, in staff spaces."
     end_label: String = s(""); "Text put on the showing part's first note after the cue, such as `Play`. Empty: none."
     size: f64 = 0.75; "Size of cue notes relative to normal notes."
-    in_score: bool = false; "Also draw cues in the full score. Normally they appear in part scores only."
+    in_score: bool = false; "Also draw cues in the full score. Normally they appear in part scores only, apart from cues of a part the full score hides."
     transpose: String = s("auto"); "Pitch of the cue. `auto`: in the transposition of the part showing the cue, except that an instrument that transposes by octaves only (piccolo, double bass) appears as its own part writes it. `host`: always the showing part's transposition. `concert`: sounding pitch. `written`: as the cued part writes it. An interval such as `-P8` or `M2`: concert pitch moved by that interval."
     clef: String = s("source"); "`source`: the cue is drawn in the cued part's clef, with a clef change before and after it. `host`: in the clef of the part showing it, moved by octaves to stay near the staff."
     clef_position: String = s("before"); "Where the clef change goes when a cue starts at a barline: `before` the barline, as is usual, or `after` it, to show that the clef belongs to the cue."

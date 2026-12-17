@@ -173,6 +173,7 @@ pub(crate) fn insert(
         }
         let host_part = staves[si].part;
         let host_clefs = staves[si].clefs.clone();
+        let staff_end = staves[si].bars.last().map(|b| b.start + b.len).unwrap_or(Frac::ZERO);
         let mut voice = Voice { cue: true, ..Voice::default() };
         let mut cursor = Frac::ZERO;
         let mut clef_changes: Vec<(Frac, ClefKind)> = vec![];
@@ -323,7 +324,8 @@ pub(crate) fn insert(
                         changed = true;
                     }
                 }
-                if changed {
+                // Back to the host's clef after the cue, unless the music ends there.
+                if changed && req.end < staff_end {
                     clef_changes.push((req.end, host_at(req.end)));
                 }
             }
@@ -719,6 +721,27 @@ mod tests {
         assert_eq!(full.parts.len(), 1);
         let (doc, _, _) = crate::parser::parse(src);
         assert_eq!(crate::part_scores(&doc), vec!["oboe", "horn"]);
+    }
+
+    #[test]
+    fn full_score_shows_cues_of_hidden_parts() {
+        // The bass is hidden, so the drum cue is the only place its music shows.
+        let src = "#show @bass-guitar: none
+#part(bass-guitar)[ d8 8 8 8 8 8 8 8 ]
+#part(drums)[ #cue(@bass-guitar)[ R ] ]";
+        let (full, d) = build(src, None);
+        assert!(errors(&d).is_empty(), "{d:?}");
+        assert_eq!(full.parts.len(), 1);
+        assert_eq!(cue_names(&full).len(), 8);
+        // The cue ends with the music: no clef change back after the last note.
+        assert_eq!(full.staves[0].clefs.len(), 1, "{:?}", full.staves[0].clefs);
+        // A cue of a part the full score shows stays out of it.
+        let src = "#show @bass-guitar: none
+#part(bass-guitar)[ d1 ]
+#part(cello)[ c1 ]
+#part(drums)[ #cue(@cello)[ R ] ]";
+        let (full, _) = build(src, None);
+        assert!(full.staves.iter().all(|s| s.voices.iter().all(|v| !v.cue)));
     }
 
     #[test]

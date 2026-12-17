@@ -16,7 +16,10 @@ The brackets hold the horn's own music for the span the cue covers, usually
 rests. Their length sets the cue's length. Over them, the notes the oboe plays
 in the same bars are drawn at three-quarter size, labelled with the oboe's short
 name, and the horn's rests move out of the way. The music above is the
-horn's part score; in the full score the cue is left out.
+horn's part score; in the full score the cue is left out, since the oboe's
+own staff is there. A cue of a part the full score hides with `#show @oboe:
+none` is the exception: it is drawn in the full score too, as nothing else
+there shows that music.
 
 - `part:` takes the cued part's [label](parts.md#labels). A misspelt label is an
   error that suggests the right one, and a part cannot cue itself.
@@ -67,7 +70,7 @@ one cue with a named argument of the same name:
 | `cues.chord-symbols` | off | chord symbols |
 | `cues.lines` | off | horizontal lines, such as pedal lines |
 | `cues.size` | 0.75 | size of cue notes |
-| `cues.in-score` | off | also draw cues in the full score |
+| `cues.in-score` | off | also draw cues in the full score (cues of a hidden part are always drawn) |
 
 Technique words are texts such as *pizz.*, *arco*, *con sord.*, *sul pont.*,
 *col legno* or *flz.*: they follow `cues.techniques` even while `cues.text` is

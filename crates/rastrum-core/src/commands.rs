@@ -526,7 +526,7 @@ pub const COMMANDS: &[CommandDoc] = &[
         ]),
     // ── Parts and cues ──
     C::new(&["cue"], "Parts and cues", Here,
-        "A cue: the bracketed music is this part's own (usually rests); over it, the notes another part plays at the same time are drawn small, labelled with that part's name. The cue reads the other part's music when the score is engraved, so it always matches. Cues appear in part scores only, unless `cues.in-score` is on. The part comes first, then named options in any order; every `cues` style setting can be given to one cue.",
+        "A cue: the bracketed music is this part's own (usually rests); over it, the notes another part plays at the same time are drawn small, labelled with that part's name. The cue reads the other part's music when the score is engraved, so it always matches. Cues appear in part scores only, unless `cues.in-score` is on or the cued part is hidden with `#show @label: none`. The part comes first, then named options in any order; every `cues` style setting can be given to one cue.",
         "R | #cue(@oboe)[R] | c1")
         .params(&[
             req("part", "@label", "The part to cue: `@oboe`, `@violin1`."),
