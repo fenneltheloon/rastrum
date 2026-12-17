@@ -30,6 +30,22 @@ after `#key(E)`, where `f` is F♯ (see
 Some instruments, such as the horn in F, have no key signature by default and
 use accidentals instead.
 
+### Key changes in the middle of a bar
+
+A `#key` can go anywhere in a bar. The new signature is drawn just before the
+notes it applies to, after a double barline, and the key holds from there on,
+into the following bars. The double barline does not start a new bar, and
+`#set barlines(double-before-mid-bar-key-change: false)` leaves it out:
+
+```rastrum
+#part(flute)[ c4 d #key(D) e f | g a b a | g f #key(Bb) e d | c1 ]
+```
+
+From the change on, notes need no accidentals for the new key, and accidentals
+written before it in the bar no longer apply. To remind the player of what the
+change altered, set `cautionary.mid-bar-key-change` (see
+[Key changes](../layout/accidentals.md#key-changes)).
+
 ## Time signatures
 
 ```rastrum
