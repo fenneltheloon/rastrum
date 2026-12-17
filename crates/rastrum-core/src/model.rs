@@ -2860,8 +2860,24 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 e.heads.sort_by_key(|h| (h.pos, h.written.alter));
             }
         }
-        if !staff.percussion && staff.tab.is_none() {
-            crate::accidentals::compute(staff, style);
+    }
+    // Printed accidentals: per staff, or across an instrument's staves.
+    let pitched = |st: &Staff| !st.percussion && st.tab.is_none();
+    if style.accidentals.scope == "instrument" {
+        for part in &parts {
+            let mut group: Vec<&mut Staff> = staves[part.staves.clone()].iter_mut().filter(|st| pitched(st)).collect();
+            let aligned = group.windows(2).all(|w| w[0].bars.iter().map(|b| b.start).eq(w[1].bars.iter().map(|b| b.start)));
+            if aligned {
+                crate::accidentals::compute(&mut group, style);
+            } else {
+                for st in group {
+                    crate::accidentals::compute(&mut [st], style);
+                }
+            }
+        }
+    } else {
+        for st in staves.iter_mut().filter(|st| pitched(st)) {
+            crate::accidentals::compute(&mut [st], style);
         }
     }
 

@@ -153,7 +153,8 @@ style_group!(NoteheadStyle, "noteheads", "Noteheads", "The shape and colour of n
 
 
 style_group!(AccidentalStyle, "accidentals", "Accidentals", "Which accidentals are printed: how long an accidental lasts, how double accidentals are cancelled, trill intervals and altered unisons. Cautionary accidentals have their own groups: `cautionary` (common practice), `modernist` and `second-viennese`." {
-    duration: String = s("common-practice"); "How long an accidental lasts. `common-practice`: until the end of the bar, at that staff position only (one octave), for every voice on the staff; key-signature notes need no accidental. `second-viennese`: one note only, and every note shows an accidental, naturals and key-signature notes included (see `second-viennese`). `modernist`: one note only; every note that differs from the key signature shows an accidental, and naturals that only cancel an earlier accidental are left out (see `modernist`)."
+    duration: String = s("common-practice"); "How long an accidental lasts. `common-practice`: until the end of the bar, at that staff position only (one octave), for every voice on the staff (or every staff of the instrument, with `scope: instrument`); key-signature notes need no accidental. `second-viennese`: one note only, and every note shows an accidental, naturals and key-signature notes included (see `second-viennese`). `modernist`: one note only; every note that differs from the key signature shows an accidental, and naturals that only cancel an earlier accidental are left out (see `modernist`)."
+    scope: String = s("staff"); "Which notes share accidentals. `staff`: each staff keeps its own, as engravers usually do: an F♯ in a piano's right hand does not affect an F in the left hand. `instrument`: the staves of one instrument share them, so the F in the left hand gets ♮, and the reminders of the `cautionary` group look across the staves too. A note on another staff that repeats an accidental still shows it again."
     double_cancellation: String = s("modern"); "A single sharp or flat after a double one at the same position: `modern` prints just the new accidental (♯ after 𝄪); `archaic` puts a natural in front of it (♮♯ after 𝄪)."
     trill_key_interval: bool = false; "Print the accidental of a trill's upper note above the trill sign even when the key signature already alters that note (the upper note of a trill on F♯ in E major is G♯)."
     altered_unisons: String = s("split-stem"); "A chord with the same note at two alterations (A♮ and A♯): `split-stem` puts the second note beside the first, with its accidental between them, on a short branch of the stem; `single-stem` puts both noteheads on one stem, side by side, with both accidentals in front."
@@ -176,7 +177,7 @@ style_group!(CautionaryStyle, "cautionary", "Cautionary accidentals", "Cautionar
     restate_after_cancellation: bool = false; "When a key change prints cancellation naturals (to C major or an open key), also give the following notes of those letters a cautionary: in the style of `cautionary.key-change`, or in parentheses when that is `none`."
     after_enharmonic: bool = true; "Keep a reminder on a note even when an enharmonic equivalent of the earlier accidental has been played since (B♭, then A♯, then B still gets ♮). `false` drops it."
     augmented_diminished: String = s("none"); "A note without an accidental that forms an augmented or diminished interval with a note that has one: sounding with it on the staff, or just before it in any voice on the staff (melodic tritones excepted)."
-    suppress_other_voices: bool = true; "Leave out reminders on a note that repeats the pitch and octave of an accidental in another voice of the staff. `false` gives such notes a cautionary, which helps in complex music for one player across voices."
+    suppress_other_voices: bool = true; "Leave out reminders on a note that repeats the pitch and octave of an accidental in another voice of the staff. A note on another staff of the instrument always shows it again (`accidentals.scope: instrument`). `false` gives such notes a cautionary, which helps in complex music for one player across voices."
 });
 
 style_group!(ModernistStyle, "modernist", "Modernist accidentals", "Options for the `modernist` duration rule (`accidentals.duration: modernist`)." {
@@ -1110,6 +1111,7 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("drawbars.show", &["diagram", "numbers", "both"]),
     ("accidentals.double-cancellation", &["modern", "archaic"]),
     ("accidentals.altered-unisons", &["split-stem", "single-stem"]),
+    ("accidentals.scope", &["staff", "instrument"]),
     ("accidentals.altered-unison-chords", &["one-side", "alternate"]),
     ("cautionary.other-octave", CAUTION),
     ("cautionary.next-bar", CAUTION),
