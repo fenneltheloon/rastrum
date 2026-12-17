@@ -120,7 +120,7 @@ module.exports = grammar({
       /N\.C\.?|NC/,
       seq(CHORD_PART, repeat(seq('|', CHORD_PART))),
     ))),
-    rest: _ => token(prec(2, /[rRs](0|1|2|4|8|16|32|64|128)?\.*(\*[0-9]+)?/)),
+    rest: _ => token(prec(2, /[rRsS](0|1|2|4|8|16|32|64|128)?\.*(\*[0-9]+)?/)),
     slash: _ => token(prec(1, /\/(0|1|2|4|8|16|32|64|128)?\.*/)),
     barline: _ => token(choice(':|:', ':|', '||', '|.', '|:', '|!', '|')),
     label: _ => token(/@[A-Za-z0-9_][A-Za-z0-9_-]*/),

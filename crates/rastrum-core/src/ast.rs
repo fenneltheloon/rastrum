@@ -668,6 +668,8 @@ pub enum Item {
     Skip { dur: Option<Duration>, count: u32, span: Span },
     /// Full-measure rest(s): `R` or `R*4`.
     MeasureRest { count: u32, span: Span },
+    /// Full-measure spacer(s): `S` or `S*4` (in a line of spacers also `*4`).
+    MeasureSkip { count: u32, span: Span },
     /// `#bar-repeat(bars, times: n)`: repeat the last `bars` bars, `times`
     /// times over. Takes `bars × times` whole bars, each drawn as part of a
     /// repeat sign instead of its music.
@@ -696,6 +698,10 @@ pub enum Item {
     /// cued part's notes shown small above it.
     Cue { cue: CueSpec, items: Vec<Item>, span: Span },
     Cmd { cmd: Command, span: Span },
+    /// A mark standing on its own in a line of spacers (`#global[ s1 "attacca" ]`,
+    /// `#dynamics[ 2 < 2 f ]`): it goes where it is written, on what comes
+    /// next, not on the spacer before it.
+    Unattached { cmd: Command, span: Span },
     /// `#dynamics(place: above)[ s2 s2-< | s1-f ]`: spacers that carry marks,
     /// running beside the music from where the line is written. `place` is
     /// `Some(true)` above the staff, `Some(false)` below, `None` the staff's default.

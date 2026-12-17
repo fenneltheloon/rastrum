@@ -61,7 +61,8 @@ Numbers that are not note values, such as `3`, are still errors; a tuplet is
 | `R` | a full-bar rest, centred in the bar, whatever the meter |
 | `R*4` | four bars of rest; shown as one multi-bar rest in parts |
 | `s4` | an invisible spacer: takes time, prints nothing |
-| `s1*8` | eight bars of spacer (useful in `#global[ … ]` blocks) |
+| `S` | a full-bar spacer, whatever the meter |
+| `s1*8` `S*8` | eight bars of spacer (useful in `#global[ … ]` blocks) |
 
 ```rastrum
 #time(3/4)
@@ -91,6 +92,42 @@ second voice enters partway through a bar:
   ]
 ]
 ```
+
+## Spacers
+
+A dynamics line, a chords line and `#global[ … ]` hold only spacers, so there
+the `s` can be left out: a duration on its own is a spacer. `2` is `s2`, `1*4`
+is `s1*4`, and marks attach to it as they do to `s2`. `S` is a spacer that fills
+its bar, like `R` for rests, and in these lines `*n` on its own is `n` of them.
+To pass over eight bars of 4/4, `1 1 1 1 1 1 1 1`, `S S S S S S S S`, `S*8` and
+`*8` all do the same; `S` and `*n` follow meter changes.
+
+A mark attached with `-`, `^` or `_` goes at the start of its spacer, however
+long the spacer is: `2 2-<` starts the crescendo on beat 3, and `*4-f` puts
+the forte on the first of the four bars. In these lines a mark can also stand on
+its own, without `-`, `^` or `_`. Then it goes where it is written, after the
+spacer before it:
+
+- text, in a dynamics line or `#global[ … ]`: `#global[ s1 "attacca" ]` puts
+  *attacca* after a bar of nothing, `#global[ s1-"attacca" ]` at its start;
+- dynamics and hairpins, in a dynamics line: `#dynamics[ p *4 < 2 2 | f ]`;
+- chord symbols, in a chords line, as always: `#chords[ C *2 F ]`.
+
+A mark or chord symbol after the last spacer of a line goes where the line
+ends (`#chords[ C 1 | G7 ]`).
+
+```rastrum
+#time(4/4)
+#global[ 1^"Allegro" *2 "rit." ]
+#part(violin)[
+  #dynamics[ p 2 < 2 | f *1 p ]
+  c4 d e f | g1 | a2 g | f1 |.
+]
+#chords[ C 1 | G7 1 | *1 F ]
+```
+
+Elsewhere `S` and `S*n` are full-bar spacers too, but a duration on its own
+still repeats the last note ([Repeating a note or rest](#repeating-a-note-or-rest)).
 
 ## Multipliers
 

@@ -138,6 +138,7 @@ pub fn parse_project(src: &str, loader: Loader) -> (Document, Vec<Diagnostic>, S
         global_span: None,
         chords_span: None,
         chord_symbols: 0,
+        spacer_line: None,
         owners: vec![],
         legacy_body: false,
         scopes: vec![],
@@ -160,6 +161,14 @@ struct Saved {
     base: usize,
     file: String,
     pos: usize,
+}
+
+/// A line that holds only spacers, where a duration needs no `s`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SpacerLine {
+    Dynamics,
+    Chords,
+    Global,
 }
 
 struct Parser<'l> {
@@ -201,6 +210,12 @@ struct Parser<'l> {
     /// Inside a `#chords[ … ]` line or a `#let` body: a quoted string in
     /// music is a chord symbol (elsewhere it is an error).
     chord_symbols: u32,
+    /// Inside a line that holds only spacers (`#dynamics`, `#chords`,
+    /// `#global`): a bare duration is a spacer (`#dynamics[ 2 2-< | 1-f ]`)
+    /// and `*n` is `n` bars of spacer. Text, and in a dynamics line dynamics
+    /// and hairpins, may stand on their own between the spacers
+    /// (`#global[ s1 "attacca" ]`): they go where they are written.
+    spacer_line: Option<SpacerLine>,
     /// Which movement and part each included file belongs to.
     owners: Vec<FileOwner>,
     /// An old bare `staff`/`voice`/`lyrics` was just reported: accept its `{`
@@ -805,7 +820,9 @@ impl<'l> Parser<'l> {
                     self.global_span.get_or_insert(self.sp(start));
                 }
                 if let Some(c) = self.open_body(start, "global") {
+                    let outer = self.spacer_line.replace(SpacerLine::Global);
                     let items = self.music_seq(End::Char(c));
+                    self.spacer_line = outer;
                     doc.global_music.extend(items);
                 }
             }
@@ -1657,7 +1674,9 @@ impl<'l> Parser<'l> {
             }
         }
         let c = self.open_body(start, "dynamics")?;
+        let outer = self.spacer_line.replace(SpacerLine::Dynamics);
         let items = self.music_seq(End::Char(c));
+        self.spacer_line = outer;
         let whole = self.sp(start);
         self.check_dynamics_line(&items, whole);
         Some(Item::DynamicsLine { place, items, span: whole })
@@ -1691,7 +1710,9 @@ impl<'l> Parser<'l> {
         }
         let c = self.open_body(start, "chords")?;
         self.chord_symbols += 1;
+        let outer = self.spacer_line.replace(SpacerLine::Chords);
         let items = self.music_seq(End::Char(c));
+        self.spacer_line = outer;
         self.chord_symbols -= 1;
         let whole = self.sp(start);
         self.check_chords_line(&items, whole);
@@ -2084,6 +2105,14 @@ impl<'l> Parser<'l> {
                 let s = self.string().unwrap_or_default();
                 if self.chord_symbols > 0 {
                     items.push(Item::ChordSymbol(s, self.sp(start)));
+                } else if matches!(self.spacer_line, Some(SpacerLine::Dynamics | SpacerLine::Global)) {
+                    // Text on its own between spacers: here, after the spacer before.
+                    if s.trim().is_empty() {
+                        self.error(start, "empty text").code(E0203).help("write the text in the quotes, e.g. `\"attacca\"`");
+                    } else {
+                        let cmd = Command::Markup(Markup { text: s, scope: self.scope, ..Markup::default() });
+                        items.push(Item::Unattached { cmd, span: self.sp(start) });
+                    }
                 } else {
                     let sp = self.sp(start);
                     self.error_at(sp, "a chord symbol goes in a `#chords[ … ]` line")
@@ -2135,6 +2164,19 @@ impl<'l> Parser<'l> {
                 e.note("commands are written with `#`, as in Typst: `#key(d, major)`, `#mark[A]`");
             }
             '0'..='9' if self.at_tab_note() => self.note(items, start),
+            '0'..='9' if self.spacer_line.is_some() && self.at_bare_duration() => {
+                // In a line of spacers a duration is a spacer: `2` is `s2`,
+                // `1*4` is `s1*4`. Marks after it attach as they do to `s2`.
+                let dur = self.duration();
+                let count = self.spacer_count();
+                items.push(Item::Skip { dur, count, span: self.sp(start) });
+            }
+            '*' if self.spacer_line.is_some() && self.is_dur_digit(1) => {
+                // `*8` in a line of spacers: eight bars of spacer, as `S*8`.
+                self.bump();
+                let count = self.number().unwrap_or(1);
+                items.push(Item::MeasureSkip { count, span: self.sp(start) });
+            }
             '0'..='9' if self.at_bare_duration() => {
                 // `a4 8`: the last note or chord again, as an eighth.
                 let dur = self.duration();
@@ -2161,13 +2203,19 @@ impl<'l> Parser<'l> {
                 let den = den.unwrap_or_else(|| default_tuplet_den(num));
                 items.push(Item::Tuplet { num, den, items: inner, span: self.sp(start) });
             }
-            'r' | 's' | 'R' if !self.next_is_word_char(1) || self.is_dur_digit(1) || self.peek_at(1) == Some('*') => {
+            'r' | 's' | 'R' | 'S' if !self.next_is_word_char(1) || self.is_dur_digit(1) || self.peek_at(1) == Some('*') => {
                 self.bump();
                 match c {
                     'R' => {
                         let _ = self.duration();
                         let count = if self.eat('*') { self.number().unwrap_or(1) } else { 1 };
                         items.push(Item::MeasureRest { count, span: self.sp(start) });
+                    }
+                    'S' => {
+                        // A full-bar spacer, as `R` is a full-bar rest.
+                        let _ = self.duration();
+                        let count = if self.eat('*') { self.number().unwrap_or(1) } else { 1 };
+                        items.push(Item::MeasureSkip { count, span: self.sp(start) });
                     }
                     'r' => {
                         let dur = self.duration();
@@ -2176,12 +2224,7 @@ impl<'l> Parser<'l> {
                     }
                     _ => {
                         let dur = self.duration();
-                        let count = if self.peek() == Some('*') && self.is_dur_digit(1) {
-                            self.bump();
-                            self.number().unwrap_or(1)
-                        } else {
-                            1
-                        };
+                        let count = self.spacer_count();
                         items.push(Item::Skip { dur, count, span: self.sp(start) });
                     }
                 }
@@ -2346,7 +2389,8 @@ impl<'l> Parser<'l> {
             Some(c) if c.is_ascii_alphabetic() => {
                 let w = word(r);
                 let d = &r[..w];
-                if !DYNAMICS.contains(&d) || d == "f" {
+                let in_line = self.spacer_line == Some(SpacerLine::Dynamics);
+                if !DYNAMICS.contains(&d) || (d == "f" && !in_line) {
                     return self.bare_command(items, start);
                 }
                 let after = &r[w..];
@@ -2362,6 +2406,21 @@ impl<'l> Parser<'l> {
         };
         self.pos += len;
         let id = self.span_id();
+        if self.spacer_line == Some(SpacerLine::Dynamics) {
+            // On its own in a dynamics line: here, after the spacer before.
+            let span = self.sp(start);
+            if end_hairpin {
+                items.push(Item::Unattached { cmd: Command::HairpinEnd(id.clone()), span });
+            }
+            if let Some(d) = dynamic {
+                items.push(Item::Unattached { cmd: Command::Dynamic(d), span });
+            }
+            if let Some(cresc) = hairpin {
+                items.push(Item::Unattached { cmd: if cresc { Command::HairpinCresc(id) } else { Command::HairpinDim(id) }, span });
+            }
+            self.cmd_end = self.pos;
+            return true;
+        }
         let tok = self.src[start..self.pos].to_string();
         // Glue it to the note before, as the fix shows.
         let before = self.src[..start].trim_end_matches([' ', '\t']).len();
@@ -2482,6 +2541,16 @@ impl<'l> Parser<'l> {
             // `8c`: a number run into a word is not a duration.
             Some(c) if c.is_ascii_alphanumeric() => false,
             _ => true,
+        }
+    }
+
+    /// `*n` after a spacer's duration: how many times it repeats (1 without).
+    fn spacer_count(&mut self) -> u32 {
+        if self.peek() == Some('*') && self.is_dur_digit(1) {
+            self.bump();
+            self.number().unwrap_or(1)
+        } else {
+            1
         }
     }
 
@@ -3547,7 +3616,9 @@ impl<'l> Parser<'l> {
             }
         }
         let written = self.src[start..self.pos].to_string();
-        if !glued {
+        // In a line of spacers `-`, `^` and `_` attach the text to the spacer
+        // before, space or not.
+        if !glued && self.spacer_line.is_none() {
             // Text is attached to its note, like a dynamic: `c4^"dolce"`.
             let before = self.src[..start].trim_end();
             let tok_start = before
@@ -5078,6 +5149,32 @@ mod tests {
         assert_eq!(doc.parts[0].staves[0].voices[0].len(), 6);
         assert_eq!(doc.parts[1].staves[0].lyrics[0].syllables.len(), 3);
         assert_eq!(sources.files.len(), 5);
+    }
+
+    #[test]
+    fn bare_durations_in_spacer_lines() {
+        // In a dynamics, chords or global line a duration is a spacer and
+        // `*n` is n bars of spacer; `S` is a full-bar spacer anywhere.
+        let (doc, diags, _) = parse("#global[ 1^\"Allegro\" *2 S*2 | 2 2 ] #part(violin)[ #dynamics[ 2-p 2-< | 1-f | *3 | S S ] c1 | c1 ] #chords[ C 1 | F 2 G 2 | 1*2 ]");
+        assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
+        let shape = |items: &[Item]| -> Vec<String> {
+            items
+                .iter()
+                .filter_map(|i| match i {
+                    Item::Skip { dur, count, .. } => Some(format!("s{}*{count}", dur.map_or(0, |d| d.log))),
+                    Item::MeasureSkip { count, .. } => Some(format!("S*{count}")),
+                    Item::Repeat { .. } => Some("repeat".into()),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(shape(&doc.global_music), ["s1*1", "S*2", "S*2", "s2*1", "s2*1"]);
+        assert_eq!(shape(&doc.system_chords), ["s1*1", "s2*1", "s2*1", "s1*2"]);
+        let Item::DynamicsLine { items, .. } = &doc.parts[0].staves[0].voices[0][0] else { panic!() };
+        assert_eq!(shape(items), ["s2*1", "s2*1", "s1*1", "S*3", "S*1", "S*1"]);
+        // In a part a duration on its own still repeats the last note.
+        let (doc, _, _) = parse("#part(violin)[ c4 4 S ]");
+        assert_eq!(shape(&doc.parts[0].staves[0].voices[0]), ["repeat", "S*1"]);
     }
 
     #[test]

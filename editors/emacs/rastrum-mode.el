@@ -85,7 +85,7 @@
     ("@[[:alnum:]_][[:alnum:]_-]*" . font-lock-constant-face)
     ("\\([[:alpha:]_][[:alnum:]_-]*\\)\\s-*:" 1 font-lock-property-name-face)
     (":|:\\|:|\\||[|.:!]?" . font-lock-builtin-face)
-    ("\\_<[rRs]\\(?:0\\|1\\|2\\|4\\|8\\|16\\|32\\|64\\|128\\)?\\.*\\(?:\\*[0-9]+\\)?\\_>" . font-lock-builtin-face)
+    ("\\_<[rRsS]\\(?:0\\|1\\|2\\|4\\|8\\|16\\|32\\|64\\|128\\)?\\.*\\(?:\\*[0-9]+\\)?\\_>" . font-lock-builtin-face)
     ("\\_<[0-9]+\\(?:\\.[0-9]+\\)?\\(?:pt\\|mm\\|cm\\|in\\|em\\)\\_>" . font-lock-number-face))
   "Highlighting for `rastrum-mode'.")
 

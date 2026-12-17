@@ -21,6 +21,10 @@ any key.
 Because the symbols sit on spacers, a chord can change anywhere, even in the
 middle of a held note, and the music itself needs no ties or splits for it.
 
+A chords block holds only spacers, so the `s` can be left out: a duration on
+its own is a spacer, and `*n` passes over `n` whole bars, as `S*n` does:
+`#chords[ F7 1 | Bb7 1 | *2 | Gm7 2 C7 2 ]`. See [Spacers](notes.md#spacers).
+
 A chords block holds spacers, bars and symbols. A note or rest in it is an
 error ([E0117](../reference/diagnostics.md)). Notes are lowercase and chord
 symbols start with a capital letter, so a chord symbol in ordinary music (`C7`,

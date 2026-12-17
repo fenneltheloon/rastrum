@@ -175,6 +175,9 @@ other word after it is this error.
 ```rastrum
 #part(violin)[ c4-p d e f ]
 ```
+
+In a dynamics line, which holds only spacers, a dynamic or hairpin may stand on
+its own: it goes where it is written, `#dynamics[ p 2 < 2 | f ]`.
 "##;
 E0101, "cannot include file", r##"`#include "path"` could not read the file. Paths are relative to the file
 that includes them. In Typst, pass `loader: path => read(path)` so the
@@ -429,6 +432,9 @@ Write the pitch of the first note:
 ```rastrum
 #part(violin)[ a4 8 b ]
 ```
+
+In a dynamics, chords or global line, where everything is a spacer, a duration
+on its own is a spacer and needs nothing before it: `#dynamics[ 2 2-< | 1-f ]`.
 "##;
 E0201, "tablature", r##"Tab notes (`3s5`: fret 3 on string 5) and the commands `#tuning`, `#capo`
 and `#tab` need a fretted instrument with that string.
