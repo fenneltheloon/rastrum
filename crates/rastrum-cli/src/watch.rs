@@ -182,14 +182,14 @@ pub fn preview(args: &Args) -> ExitCode {
 
 /// Compile for the preview: the pages and their source map, or the error
 /// to show (diagnostics are also printed).
-pub fn compile_for_preview(args: &Args) -> (Result<typst_layout::PagedDocument, String>, Option<crate::srcmap::SourceMap>) {
+pub fn compile_for_preview(args: &Args) -> (Result<crate::doc::Doc, String>, Option<crate::srcmap::SourceMap>) {
     REPORTED.lock().unwrap().clear();
     crate::srcmap::take();
-    let result = crate::document(args);
+    let result = crate::document(args).and_then(|doc| doc.layout().map(|_| doc));
     let engraving = crate::srcmap::take();
     match result {
         Ok(doc) => {
-            let map = engraving.map(|e| crate::srcmap::SourceMap::build(&doc, e));
+            let map = engraving.and_then(|e| crate::srcmap::SourceMap::build(&doc, e));
             (Ok(doc), map)
         }
         Err(e) => {

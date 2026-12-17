@@ -2546,6 +2546,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "crossbeam-channel",
+ "fontdb",
  "lsp-server",
  "lsp-types",
  "notify",
@@ -2554,6 +2555,7 @@ dependencies = [
  "serde",
  "serde_json",
  "toml",
+ "ttf-parser",
  "typst",
  "typst-kit",
  "typst-layout",

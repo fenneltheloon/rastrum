@@ -25,7 +25,7 @@ pub fn report(args: &Args) -> Result<String, String> {
     let doc = crate::typeset_with(&engraved, project.dir(), Some(&project))?;
     let typeset = t.elapsed();
     let t = Instant::now();
-    let pdf = typst_pdf::pdf(&doc, &typst_pdf::PdfOptions::default()).map_err(|e| e.iter().map(|d| d.message.to_string()).collect::<Vec<_>>().join("\n"))?;
+    let (pages, pdf) = export(&doc)?;
     let export = t.elapsed();
     // Again, as after an edit that changes nothing: what the caches save.
     let t = Instant::now();
@@ -43,7 +43,7 @@ pub fn report(args: &Args) -> Result<String, String> {
          | Parse | {} | {files} file(s) |\n\
          | Evaluate | {} | {notes} notes, {} events |\n\
          | Layout | {} | {} systems, {bars} bars |\n\
-         | Typeset (Typst) | {} | {} pages |\n\
+         | Typeset (Typst) | {} | {} |\n\
          | Export PDF | {} | {} kB |\n\
          | **Total, from cold caches** | **{}** | |\n\
          | Recompile, nothing changed | {} | what an edit elsewhere costs at best |\n",
@@ -53,12 +53,32 @@ pub fn report(args: &Args) -> Result<String, String> {
         ms(layout.saturating_sub(evaluate)),
         engraved.systems.len(),
         ms(typeset),
-        doc.pages().len(),
+        pages,
         ms(export),
-        pdf.len() / 1024,
+        pdf / 1024,
         ms(total),
         ms(warm),
     ))
+}
+
+/// Write the document as PDF: its pages (as the report shows them) and size.
+/// An installed Typst lays out and writes in one step, which the report
+/// counts as the export.
+fn export(doc: &crate::doc::Doc) -> Result<(String, usize), String> {
+    match doc {
+        #[cfg(feature = "embed-typst")]
+        crate::doc::Doc::Paged(doc) => {
+            let pdf = typst_pdf::pdf(doc, &typst_pdf::PdfOptions::default()).map_err(|e| e.iter().map(|d| d.message.to_string()).collect::<Vec<_>>().join("\n"))?;
+            Ok((format!("{} pages", doc.pages().len()), pdf.len()))
+        }
+        doc => {
+            let out = std::env::temp_dir().join(format!("rastrum-profile-{}.pdf", std::process::id()));
+            doc.export(&out, "pdf", 144.0)?;
+            let size = std::fs::metadata(&out).map(|m| m.len() as usize).unwrap_or(0);
+            let _ = std::fs::remove_file(&out);
+            Ok(("installed Typst: laid out on export".into(), size))
+        }
+    }
 }
 
 /// `rastrum profile`: print the report.

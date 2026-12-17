@@ -46,6 +46,11 @@ struct Global {
     /// Use only the bundled fonts and the font paths
     #[arg(long, global = true, help_heading = "Fonts")]
     ignore_system_fonts: bool,
+    /// Typeset with this installed Typst (0.15 or later) rather than the one
+    /// built into rastrum (also RASTRUM_TYPST; a rastrum built without
+    /// Typst runs `typst` from PATH by default)
+    #[arg(long, global = true, value_name = "PATH")]
+    typst: Option<PathBuf>,
     /// Colour diagnostics (auto: when writing to a terminal and NO_COLOR is unset)
     #[arg(long, visible_alias = "colour", global = true, value_name = "WHEN", value_parser = ["auto", "always", "never"])]
     color: Option<String>,
@@ -373,6 +378,7 @@ pub fn parse_args(argv: impl IntoIterator<Item = String>) -> Result<Args, clap::
         font_paths: cli.global.font_path,
         ignore_system_fonts: cli.global.ignore_system_fonts,
         color: cli.global.color,
+        typst: cli.global.typst,
         ..Default::default()
     };
     let (name, sub) = m.subcommand().expect("a subcommand is required");

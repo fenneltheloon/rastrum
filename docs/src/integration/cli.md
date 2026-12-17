@@ -4,8 +4,8 @@
 
 Every command has its own help, with all of its options: `rastrum compile --help`,
 or `rastrum help compile`. The options of a command can come before or after
-its input file, and `--color`, `--font-path` and `--ignore-system-fonts` work
-with any command. A mistyped option or value is reported with the nearest
+its input file, and `--color`, `--font-path`, `--ignore-system-fonts` and
+`--typst` work with any command. A mistyped option or value is reported with the nearest
 correct one, and the exit status is 2.
 
 ## `rastrum compile`
@@ -72,6 +72,14 @@ and SMuFL music fonts for `#set music(font: …)`. `RASTRUM_FONT_PATHS` and
 `[fonts] paths` in `rastrum.toml` add more. `--ignore-system-fonts` (or
 `ignore-system = true` under `[fonts]`) uses only the bundled fonts and the
 font paths. See [Text and fonts](../layout/text.md#your-own-fonts).
+
+## Typst
+
+`--typst <path>` (or `RASTRUM_TYPST`) typesets with an installed Typst, 0.15
+or later, instead of the compiler built into rastrum. A rastrum built without
+it (`cargo build -p rastrum-cli --no-default-features`) always does, running
+`typst` from `PATH` unless told otherwise. The output is the same. See
+[Using the Typst you already have](../getting-started/installation.md#using-the-typst-you-already-have).
 
 `--watch` (`-w`) on `compile`, `build` and `parts` rebuilds whenever any file
 of the project changes, until you stop it with Ctrl-C:
