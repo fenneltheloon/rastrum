@@ -143,6 +143,11 @@ element in Typst:
 - A hidden part gets no staff and no part score. Only cues read it, so
   nothing else in it is drawn: its own cues, lyrics and texts are left out with
   it. `rastrum check` still checks its music.
+- Hiding is for part scores. A full score leaves cues out, so a part hidden
+  from every output while a full score is engraved shows nowhere, and Rastrum
+  warns ([W0019](../reference/diagnostics.md#w0019)). Set `template: "parts"`
+  as above, engrave the parts with `rastrum parts` or `--part`, or hide the part
+  from one output only with `#score[ … ]` or `#parts[ … ]`.
 - Like any rule, it applies to the block it is written in: the whole file, a
   [movement](../guide/movements.md), or one output, `#score[ #show @oboe: none ]`.
   `#parts[ #show @oboe: none ]` hides it from every part score, and from the

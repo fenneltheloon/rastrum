@@ -13,8 +13,10 @@ Everything for writing Rastrum scores in VS Code, from the `rastrum` language se
 
 ## Install
 
+The repository's installer (`./install.sh`, or `.\install.ps1` on Windows) does all of this. By hand:
+
 1. Install `rastrum` (`cargo install --path crates/rastrum-cli` from the repository) so that `rastrum` is on your `PATH`, or set `rastrum.serverPath`.
 2. Build the extension: `npm install && npm run compile` in this folder.
-3. Link it into VS Code: `ln -s "$PWD" ~/.vscode/extensions/rastrum-0.2.0`, then reload the window. (Or `npx @vscode/vsce package` and install the `.vsix`.)
+3. Link it into VS Code: `ln -sfn "$PWD" ~/.vscode/extensions/rastrum-0.2.0`, then reload the window. (Or `npx @vscode/vsce package` and install the `.vsix`.)
 
 See the documentation's *Editors* chapter for every setting.

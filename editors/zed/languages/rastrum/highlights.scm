@@ -30,9 +30,12 @@
 
 ;; Music
 (note) @variable.parameter
+(bare_duration) @variable.parameter
 (tab_note) @variable.parameter
+(pitch) @variable.parameter
 (chord ["<"] @punctuation.bracket)
 (chord_end) @punctuation.bracket
+(chord_symbol) @string.special
 (rest) @variable.builtin
 (slash) @variable.builtin
 (barline) @punctuation.special
@@ -40,6 +43,7 @@
 (slur) @punctuation.bracket
 (dynamic) @constant.builtin
 (hairpin) @constant.builtin
+(bowing) @operator
 (fingering) @number
 (articulation) @operator
 
@@ -54,7 +58,7 @@
   "endline" "hand" "harmonic" "head" "key" "lh" "line" "linebreak" "loco" "lyrics" "manual" "marcato" "mark"
   "markup" "mf" "mordent" "movement" "mp" "n" "nobeam" "notehead" "oneVoice" "only" "open"
   "ottava" "p" "part" "partial" "parts" "ped" "pedal" "pedals" "pedup" "percent" "pickup"
-  "position" "pp" "ppp" "prall" "registration" "rehearsal" "repeat-bars" "rf" "rfz" "rh" "score"
+  "position" "pp" "ppp" "prall" "registration" "rehearsal" "repeat-bars" "retake" "rf" "rfz" "rh" "score"
   "segno" "sf" "sffz" "sfp" "sfz" "slashed-grace" "slashes" "snap" "snappizz" "staccatissimo"
   "staccato" "staff" "stem" "stemauto" "stemdown" "stemup" "stopped" "stops" "sul" "sustainOff"
   "sustainOn" "tab" "tablature" "tempo" "tenuto" "text" "time" "times" "tr" "transpose" "trill"

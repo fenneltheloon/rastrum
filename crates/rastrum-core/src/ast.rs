@@ -350,6 +350,8 @@ pub enum Articulation {
     Stopped,
     Snap,
     Breath,
+    /// Bow retake: a comma above the staff after the note.
+    Retake,
     Caesura,
 }
 
@@ -431,6 +433,25 @@ pub struct Markup {
     /// The text's role (the element its rules name); empty: staff or system
     /// text (`expression`, `system-text`).
     pub role: &'static str,
+    /// Where it was written (empty for text Rastrum adds), for the preview's
+    /// click-to-source. Equal texts written in two places compare equal.
+    pub span: Written,
+}
+
+/// A span that is not part of the value it is in: it hashes as nothing (as
+/// [`Span`] does) and any two compare equal, so values written in different
+/// places stay equal.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Written(pub Span);
+
+impl std::hash::Hash for Written {
+    fn hash<H: std::hash::Hasher>(&self, _: &mut H) {}
+}
+
+impl PartialEq for Written {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
 }
 
 #[derive(Clone, Debug, Hash)]
@@ -631,6 +652,13 @@ pub enum Item {
         arts: Vec<Articulation>,
         span: Span,
     },
+    /// A bare duration, `a4 8`: the last note, chord, rest, spacer or rhythm
+    /// slash of the voice again, with this duration.
+    Repeat {
+        dur: Option<Duration>,
+        arts: Vec<Articulation>,
+        span: Span,
+    },
     Rest {
         dur: Option<Duration>,
         arts: Vec<Articulation>,
@@ -640,6 +668,8 @@ pub enum Item {
     Skip { dur: Option<Duration>, count: u32, span: Span },
     /// Full-measure rest(s): `R` or `R*4`.
     MeasureRest { count: u32, span: Span },
+    /// Full-measure spacer(s): `S` or `S*4` (in a line of spacers also `*4`).
+    MeasureSkip { count: u32, span: Span },
     /// `#bar-repeat(bars, times: n)`: repeat the last `bars` bars, `times`
     /// times over. Takes `bars × times` whole bars, each drawn as part of a
     /// repeat sign instead of its music.
@@ -653,12 +683,12 @@ pub enum Item {
     Bar { kind: BarType, span: Span },
     /// `(`; `postfix` when written directly after a note (`c4(`), which then starts the slur.
     /// Optional `id` (`(@a` … `)@a`) lets slurs overlap instead of nesting.
-    SlurStart { postfix: bool, id: Option<String> },
-    SlurEnd { id: Option<String> },
+    SlurStart { postfix: bool, id: Option<String>, span: Span },
+    SlurEnd { id: Option<String>, span: Span },
     BeamStart { postfix: bool },
     BeamEnd,
-    Tie,
-    ChordSymbol(String),
+    Tie { span: Span },
+    ChordSymbol(String, Span),
     Tuplet { num: u32, den: u32, items: Vec<Item>, span: Span },
     Grace { items: Vec<Item>, slash: bool },
     /// `#only(in: parts)[…]`: commands kept only in the full score (`parts` false)
@@ -668,6 +698,10 @@ pub enum Item {
     /// cued part's notes shown small above it.
     Cue { cue: CueSpec, items: Vec<Item>, span: Span },
     Cmd { cmd: Command, span: Span },
+    /// A mark standing on its own in a line of spacers (`#global[ s1 "attacca" ]`,
+    /// `#dynamics[ 2 < 2 f ]`): it goes where it is written, on what comes
+    /// next, not on the spacer before it.
+    Unattached { cmd: Command, span: Span },
     /// `#dynamics(place: above)[ s2 s2-< | s1-f ]`: spacers that carry marks,
     /// running beside the music from where the line is written. `place` is
     /// `Some(true)` above the staff, `Some(false)` below, `None` the staff's default.

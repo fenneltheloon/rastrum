@@ -1,0 +1,36 @@
+//! What every rastrum binary carries, whichever Typst it typesets with: the
+//! Rastrum Typst package and the bundled text fonts.
+
+/// The Typst package, embedded at build time.
+pub const PKG_LIB: &str = include_str!("../../../typst/rastrum/lib.typ");
+pub const PKG_TOML: &str = include_str!("../../../typst/rastrum/typst.toml");
+pub const PKG_WASM: &[u8] = include_bytes!("../../../typst/rastrum/rastrum.wasm");
+
+/// The text fonts Rastrum ships, embedded so scores look the same
+/// everywhere: Noto Serif (all score text, titles included) and Noto Sans
+/// (tablature), upright and italic, and Noto Music, the fallback for the
+/// music symbols of Unicode (♩ ♪ ♭ ♮ ♯, 𝄞 and the rest of the Musical
+/// Symbols block) in text. Serif and Sans are
+/// variable fonts, so every weight from 100 to 900 and every width from
+/// 62.5% to 100% is available (`#set text(weight: 300, stretch: 87.5%)`).
+/// See `assets/fonts/README.md`.
+///
+/// The files are stored compressed with zstd (see build.rs), which halves
+/// what they add to the binary, and unpacked once, on first use.
+macro_rules! noto {
+    ($($file:literal),* $(,)?) => {
+        [$((concat!($file, ".ttf"), include_bytes!(concat!(env!("OUT_DIR"), "/", $file, ".ttf.zst")) as &[u8])),*]
+    };
+}
+
+/// The bundled fonts: file name and compressed data.
+pub const FONTS: [(&str, &[u8]); 5] = noto![
+    "NotoSerif[wdth,wght]", "NotoSerif-Italic[wdth,wght]",
+    "NotoSans[wdth,wght]", "NotoSans-Italic[wdth,wght]",
+    "NotoMusic-Regular",
+];
+
+/// A bundled font file, unpacked.
+pub fn unpack(packed: &[u8]) -> Vec<u8> {
+    zstd::stream::decode_all(packed).expect("bundled fonts are valid zstd")
+}

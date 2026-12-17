@@ -55,8 +55,10 @@ always matches the parser; the [command reference](commands.md) has them too.
 | `'` `,` | octave up, down (from the closest octave) |
 | `1 2 4 8 16 32 64 128` `0` | durations (`0` = breve) |
 | `.` | dot |
-| `r` `R` `s` | rest, full-bar rest, spacer |
-| `*n` | multiply a rest or spacer: `R*8`, `s1*4` |
+| `a4 8` | a duration on its own: the last note, chord or rest again (a quarter A, then an eighth A) |
+| `r` `R` `s` `S` | rest, full-bar rest, spacer, full-bar spacer |
+| `*n` | multiply a rest or spacer: `R*8`, `s1*4`, `S*4` |
+| `#dynamics[ 2 2-< \| *4 ]` | in a dynamics, chords or global line a duration on its own is a spacer (`2` is `s2`) and `*n` alone is `n` bars of spacer; a mark without `-` `^` `_` stands on its own there and goes after the spacer before it (`#global[ s1 "attacca" ]`), see [Spacers](../guide/notes.md#spacers) |
 | `<c e g>4` | chord |
 | `c4 #notehead(x)` `<c g' #notehead(diamond)>` `#notehead(slash)[ … ]` | a note's notehead shape or colour, one chord pitch's, a passage's, see [Noteheads](../guide/noteheads.md) |
 | `#set noteheads(shape-notes: four)` `#set notes(color: blue)` | how notes look, also in music to the end of the block: shape, shape notes, names in heads, colour |
@@ -72,7 +74,8 @@ always matches the parser; the [command reference](commands.md) has them too.
 | `c4-p` `c4-f` `c4-sfz` | dynamic, attached to its note with `-` |
 | `c4-<` `c4->` `c4-!` / `c4-<@n` `c4-!@n` | hairpins / named hairpins |
 | `c4-p<` `c4-mf>` / `c4-!f` / `c4-f-<` | a dynamic that starts a hairpin / a hairpin that ends on a dynamic / several marks |
-| `#chords[ "Cmaj7" s2 "F" s2 ]` | chord symbols on spacers: beside a staff in music (`place: above` / `below`), or system-wide at the top level, see [Chord symbols](../guide/chord-symbols.md) |
+| `c4-d` `c4-u` / `c4*-d` `c4-u-p` | down-bow, up-bow; after any articulations, before or after a dynamic, see [Bowings](../guide/articulations.md#bowings) |
+| `#chords[ Cmaj7 s2 F s2 ]` | chord symbols on spacers: beside a staff in music (`place: above` / `below`), or system-wide at the top level, see [Chord symbols](../guide/chord-symbols.md) |
 | `c4-3` `c4^3` `c4_3` | fingering, placed by the instrument / above / below; its meaning depends on the instrument, see [Fingering](../guide/fingering.md) |
 | `c1-4-3` `c1-43` | finger substitution on a held note |
 | `<c-1 e-3 g-5>4` `<c e g>4-135` | fingering on each chord note / after the chord, lowest first |

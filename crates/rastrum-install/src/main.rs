@@ -1,0 +1,183 @@
+//! The Rastrum installer: builds and installs `rastrum`, installs the Typst
+//! package and sets up editors. Run it from a checkout with `./install.sh`
+//! (or `install.ps1` on Windows), or `cargo run -p rastrum-install`.
+//!
+//! In a terminal it is an interactive (ratatui) interface; `--yes` runs the
+//! same steps without asking, for scripts.
+
+mod editors;
+mod env;
+mod exec;
+mod plan;
+mod tui;
+
+use std::io::IsTerminal;
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use clap::Parser;
+
+use editors::EditorId;
+use exec::{Event, Outcome};
+use plan::{Options, TypstInfo, TypstSource};
+
+#[derive(Parser)]
+#[command(
+    name = "rastrum-install",
+    version,
+    about = "Build and install Rastrum, and set up your editors",
+    long_about = "Build and install Rastrum, and set up your editors.\n\nIn a terminal this opens an interactive installer. With --yes it runs without asking, using the options below."
+)]
+struct Cli {
+    /// Run without the interactive interface, using the options given.
+    #[arg(short = 'y', long)]
+    yes: bool,
+    /// Print the steps without carrying them out.
+    #[arg(long)]
+    dry_run: bool,
+    /// Editors to set up: a comma-separated list of vscode, nvim, vim, emacs,
+    /// zed, jetbrains, helix and notepad++, or `detected` (the default: every
+    /// editor found on this computer), `all` or `none`.
+    #[arg(long, value_delimiter = ',', value_name = "LIST")]
+    editors: Option<Vec<String>>,
+    /// Do not build and install the `rastrum` command.
+    #[arg(long)]
+    no_build: bool,
+    /// The Typst compiler `rastrum` uses: built in, or the `typst` you have
+    /// installed (a much smaller binary; the live preview and watch mode
+    /// are slower).
+    #[arg(long, value_enum, default_value = "embedded")]
+    typst: TypstSource,
+    /// Install `rastrum` to DIR/bin instead of ~/.cargo/bin.
+    #[arg(long, value_name = "DIR")]
+    root: Option<PathBuf>,
+    /// Do not install the Typst package as @local/rastrum.
+    #[arg(long)]
+    no_typst_package: bool,
+    /// Rebuild the engraver's WebAssembly plugin first (after changing the
+    /// engraver's code).
+    #[arg(long)]
+    rebuild_plugin: bool,
+    /// List the editors found on this computer and exit.
+    #[arg(long)]
+    list_editors: bool,
+    /// The Rastrum checkout to install from (default: the one this installer
+    /// was built from).
+    #[arg(long, value_name = "DIR")]
+    repo: Option<PathBuf>,
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    match real_main(cli) {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn real_main(cli: Cli) -> Result<ExitCode, String> {
+    let env = env::Env::new(cli.repo.clone())?;
+    let found = editors::detect(&env);
+
+    if cli.list_editors {
+        for f in &found {
+            match &f.found {
+                Some(w) => println!("{:<10} {:<32} found: {w}", f.id.key(), f.id.name()),
+                None => println!("{:<10} {:<32} not found", f.id.key(), f.id.name()),
+            }
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+
+    let typst = TypstInfo::detect(&env);
+    let detected: Vec<EditorId> = found.iter().filter(|f| f.found.is_some()).map(|f| f.id).collect();
+    let editors = match &cli.editors {
+        None => detected.clone(),
+        Some(list) => parse_editors(list, &detected)?,
+    };
+    let options = Options {
+        build: !cli.no_build,
+        typst: cli.typst,
+        root: cli.root.clone(),
+        typst_package: !cli.no_typst_package,
+        rebuild_plugin: cli.rebuild_plugin,
+        editors,
+    };
+
+    let interactive = !cli.yes && !cli.dry_run && std::io::stdout().is_terminal() && std::io::stdin().is_terminal();
+    if interactive {
+        return tui::run(env, options, typst, found);
+    }
+
+    if options.build && options.typst == TypstSource::System {
+        if let Some(problem) = typst.system_problem() {
+            if !typst.slim_build {
+                return Err(format!("--typst system: {problem}"));
+            }
+            eprintln!("warning: --typst system: {problem}");
+        }
+    }
+    let plan = plan::build(&env, &options, &typst);
+    if cli.dry_run {
+        for (i, step) in plan.steps.iter().enumerate() {
+            println!("{:>2}. {}\n    {}", i + 1, step.title, plan::describe(&env, &step.action));
+        }
+        print_notes(&plan);
+        return Ok(ExitCode::SUCCESS);
+    }
+    let failures = std::cell::Cell::new(0);
+    exec::run_plan(&env, &plan, &|event| match event {
+        Event::Start(i) => println!("==> {}", plan.steps[i].title),
+        Event::Line(l) => println!("    {l}"),
+        Event::Finish(i, outcome) => match outcome {
+            Outcome::Done => {}
+            Outcome::Kept(why) => println!("    kept: {why}"),
+            Outcome::Skipped => println!("==> {} (skipped: an earlier step failed)", plan.steps[i].title),
+            Outcome::Failed(e) => {
+                failures.set(failures.get() + 1);
+                println!("    FAILED: {e}");
+            }
+        },
+        Event::AllDone => {}
+    });
+    print_notes(&plan);
+    if failures.get() > 0 {
+        eprintln!("\n{} step(s) failed.", failures.get());
+        return Ok(ExitCode::FAILURE);
+    }
+    println!("\nRastrum is installed.");
+    Ok(ExitCode::SUCCESS)
+}
+
+fn parse_editors(list: &[String], detected: &[EditorId]) -> Result<Vec<EditorId>, String> {
+    let mut out = Vec::new();
+    for item in list {
+        match item.trim() {
+            "" | "none" => {}
+            "detected" => out.extend_from_slice(detected),
+            "all" => out.extend(editors::ALL),
+            other => out.push(EditorId::from_key(other).ok_or_else(|| {
+                format!("unknown editor `{other}` (choose from {})", editors::ALL.map(|e| e.key()).join(", "))
+            })?),
+        }
+    }
+    let mut seen = Vec::new();
+    out.retain(|e| if seen.contains(e) { false } else { seen.push(*e); true });
+    Ok(out)
+}
+
+pub fn print_notes(plan: &plan::Plan) {
+    if plan.notes.is_empty() {
+        return;
+    }
+    println!("\nNext steps:");
+    for note in &plan.notes {
+        println!("\n  {}", note.title);
+        for line in &note.lines {
+            println!("    {line}");
+        }
+    }
+}

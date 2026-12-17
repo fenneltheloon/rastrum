@@ -1,15 +1,21 @@
 //! Which accidentals are printed, and which notes get cautionary ones.
 //!
 //! The rules follow the `accidentals`, `cautionary`, `modernist` and
-//! `second-viennese` style groups. One staff is processed at a time, in time
-//! order across its voices: grace notes before the notes they lead to, and a
-//! trill's upper note right after the note that carries the trill.
+//! `second-viennese` style groups. One staff is processed at a time, or with
+//! `accidentals.scope: instrument` all the staves of an instrument together,
+//! in time order across their voices: grace notes before the notes they lead
+//! to, and a trill's upper note right after the note that carries the trill.
 //!
 //! Two maps drive every rule. `seen` holds, for each staff position (diatonic
 //! index, so one octave), the last alteration written there in the current
 //! bar and where it came from; `prev` holds the positions the previous bar
 //! left altered against its key. Under common practice `seen` is also the
 //! accidental state that decides which accidentals are required.
+//!
+//! A key change in the middle of a bar starts the accidental state afresh,
+//! like a barline: the new signature replaces what was written before it.
+//! What was altered before it, and the letters the change altered, are
+//! remembered for `cautionary.mid-bar-key-change`.
 
 use std::collections::{HashMap, HashSet};
 
@@ -57,7 +63,10 @@ enum Source {
 #[derive(Clone, Copy, Debug)]
 struct Mark {
     pitch: Pitch,
+    /// The voice, numbered across the staves processed together.
     voice: usize,
+    /// The staff, among the staves processed together.
+    staff: usize,
     src: Source,
     /// An accidental was printed for it.
     shown: bool,
@@ -80,6 +89,7 @@ struct Settings {
     /// A note written with an accidental in the markup: `cautionary.written`.
     written: Caution,
     key_change: Caution,
+    mid_bar_key_change: Caution,
     restate_after_cancellation: bool,
     after_enharmonic: bool,
     augmented_diminished: Caution,
@@ -118,6 +128,7 @@ impl Settings {
             after_cue: Caution::parse(&c.after_cue),
             written: Caution::parse(&c.written),
             key_change: Caution::parse(&c.key_change),
+            mid_bar_key_change: Caution::parse(&c.mid_bar_key_change),
             restate_after_cancellation: c.restate_after_cancellation,
             after_enharmonic: c.after_enharmonic,
             augmented_diminished: Caution::parse(&c.augmented_diminished),
@@ -141,6 +152,7 @@ impl Settings {
                 s.after_trill = Caution::None;
                 s.after_cue = Caution::None;
                 s.key_change = Caution::None;
+                s.mid_bar_key_change = Caution::None;
                 s.restate_after_cancellation = false;
                 s.augmented_diminished = Caution::None;
                 s.suppress_other_voices = true;
@@ -201,16 +213,21 @@ fn pc(p: Pitch) -> i32 {
     p.semitones().rem_euclid(12)
 }
 
-/// Work out the printed accidentals of every note on a (pitched) staff.
-pub(crate) fn compute(staff: &mut Staff, style: &Style) {
+/// Work out the printed accidentals of every note on (pitched) staves that
+/// share their accidentals: one staff, or every staff of an instrument with
+/// `accidentals.scope: instrument`. The staves have the same bars.
+pub(crate) fn compute(staves: &mut [&mut Staff], style: &Style) {
     let cfg = Settings::new(style);
+
+    // Every voice of the staves, numbered in turn: (staff, voice on it).
+    let vids: Vec<(usize, usize)> = staves.iter().enumerate().flat_map(|(si, st)| (0..st.voices.len()).map(move |vi| (si, vi))).collect();
 
     // Beamed groups per voice: event index → group number.
     let mut beam_of: Vec<HashMap<usize, usize>> = vec![];
-    for vi in 0..staff.voices.len() {
+    for &(si, vi) in &vids {
         let mut m = HashMap::new();
         if !cfg.beamed_always {
-            for (gi, g) in crate::layout::beam_event_groups(staff, vi, &style.beams).into_iter().enumerate() {
+            for (gi, g) in crate::layout::beam_event_groups(staves[si], vi, &style.beams).into_iter().enumerate() {
                 for ei in g {
                     m.insert(ei, gi);
                 }
@@ -221,12 +238,12 @@ pub(crate) fn compute(staff: &mut Staff, style: &Style) {
 
     // Visit order: by time; at one time grace notes first, then notes.
     let mut order: Vec<(crate::pitch::Frac, u8, usize, usize)> = vec![];
-    for (vi, v) in staff.voices.iter().enumerate() {
-        for (ei, e) in v.events.iter().enumerate() {
+    for (gv, &(si, vi)) in vids.iter().enumerate() {
+        for (ei, e) in staves[si].voices[vi].events.iter().enumerate() {
             if !e.graces.is_empty() {
-                order.push((e.time, 0, vi, ei));
+                order.push((e.time, 0, gv, ei));
             }
-            order.push((e.time, 1, vi, ei));
+            order.push((e.time, 1, gv, ei));
         }
     }
     order.sort();
@@ -241,19 +258,28 @@ pub(crate) fn compute(staff: &mut Staff, style: &Style) {
     let mut letters: HashSet<u8> = HashSet::new();
     // Every pitch played, for the enharmonic rule.
     let mut sounded: Vec<(usize, i32, u8)> = vec![];
-    // Written pitches already printed this bar (Second Viennese `once`).
-    let mut bar_pitches: HashSet<(i32, i8)> = HashSet::new();
+    // Written pitches already printed this bar, per staff (Second Viennese `once`).
+    let mut bar_pitches: HashSet<(usize, i32, i8)> = HashSet::new();
+    // Alterations printed this bar, per staff and position: a note on
+    // another staff that repeats an accidental shows it again.
+    let mut printed_on: HashMap<(usize, i32), i8> = HashMap::new();
     let mut beam_pitches: HashMap<(usize, usize), HashSet<(i32, i8)>> = HashMap::new();
     // Last note event of each voice.
-    let mut last_note: Vec<Option<usize>> = vec![None; staff.voices.len()];
+    let mut last_note: Vec<Option<usize>> = vec![None; vids.len()];
+    // The key change inside the bar in effect: its time, new and old key.
+    let mut cur_inner: Option<(crate::pitch::Frac, crate::pitch::Key, crate::pitch::Key)> = None;
+    // What was written before that key change, in the bar.
+    let mut before_change: HashMap<i32, Mark> = HashMap::new();
 
-    for (_, phase, vi, ei) in order {
+    for (_, phase, gv, ei) in order {
+        let (si, vi) = vids[gv];
+        let staff: &mut Staff = &mut *staves[si];
         let bi = staff.voices[vi].events[ei].bar;
         if bi != cur_bar {
             // What the bar that just ended left altered against its key.
             prev.clear();
             if cur_bar != usize::MAX && bi == cur_bar + 1 {
-                let old_key = staff.keys[cur_bar];
+                let old_key = staff.end_key(cur_bar);
                 for (d, m) in &seen {
                     if m.pitch.alter != old_key.alter_for(m.pitch.step) {
                         prev.insert(*d, *m);
@@ -264,11 +290,26 @@ pub(crate) fn compute(staff: &mut Staff, style: &Style) {
             stated.clear();
             letters.clear();
             bar_pitches.clear();
+            printed_on.clear();
             cur_bar = bi;
+            cur_inner = None;
+            before_change.clear();
         }
-        let key = staff.keys[bi];
+        let ev_time = staff.voices[vi].events[ei].time;
+        let bar_start = staff.bars[bi].start;
+        let inner = staff.inner_keys.iter().rev().find(|k| k.0 <= ev_time && k.0 > bar_start).copied();
+        if inner.map(|k| k.0) != cur_inner.map(|k| k.0) {
+            // A key change in the middle of the bar: start afresh.
+            before_change = std::mem::take(&mut seen);
+            stated.clear();
+            bar_pitches.clear();
+            printed_on.clear();
+            beam_pitches.clear();
+            cur_inner = inner;
+        }
+        let key = staff.key_at(ev_time);
         // Key change at the start of this bar: the key it replaced.
-        let old_key = (staff.bars[bi].key_change && bi > 0).then(|| staff.keys[bi - 1]);
+        let old_key = (staff.bars[bi].key_change && bi > 0).then(|| staff.end_key(bi - 1));
 
         let expected = |seen: &HashMap<i32, Mark>, p: Pitch| -> i8 {
             match seen.get(&p.diatonic()) {
@@ -288,14 +329,17 @@ pub(crate) fn compute(staff: &mut Staff, style: &Style) {
                     let required = match cfg.rule {
                         Rule::Viennese => true,
                         Rule::Modernist(false) => p.alter != key.alter_for(p.step),
-                        _ => p.alter != expected(&seen, p),
+                        _ => p.alter != expected(&seen, p) || from_other_staff(&seen, &printed_on, si, p),
                     };
                     let written = if h.written_accidental && !required { cfg.written } else { Caution::None };
                     let show = required || h.force || h.ask_cautionary || written != Caution::None;
                     set_head(h, show, h.ask_cautionary || !h.force && written == Caution::Paren, cfg.archaic && show && p.alter.abs() == 1 && replaced(&seen, p) == 2 * p.alter);
                     seq += 1;
                     let src = if staff.voices[vi].cue { Source::Cue } else { Source::Grace };
-                    seen.insert(p.diatonic(), Mark { pitch: p, voice: vi, src, shown: show, seq });
+                    seen.insert(p.diatonic(), Mark { pitch: p, voice: gv, staff: si, src, shown: show, seq });
+                    if show {
+                        printed_on.insert((si, p.diatonic()), p.alter);
+                    }
                     sounded.push((seq, pc(p), p.step));
                     letters.insert(p.step);
                 }
@@ -314,12 +358,12 @@ pub(crate) fn compute(staff: &mut Staff, style: &Style) {
         let is_cue = staff.voices[vi].cue || e.cue.is_some();
         let src = if is_cue { Source::Cue } else { Source::Note };
         // The note before in this voice, within the bar.
-        let prev_heads: Vec<Pitch> = last_note[vi]
+        let prev_heads: Vec<Pitch> = last_note[gv]
             .map(|pi| &staff.voices[vi].events[pi])
             .filter(|pe| pe.bar == bi)
             .map(|pe| pe.heads.iter().map(|h| h.written).collect())
             .unwrap_or_default();
-        let beam = beam_of[vi].get(&ei).copied();
+        let beam = beam_of[gv].get(&ei).copied();
         let before = seen.clone();
         let n = e.heads.len();
         // (show, parentheses, archaic natural, is a reminder) per head.
@@ -336,12 +380,12 @@ pub(crate) fn compute(staff: &mut Staff, style: &Style) {
 
             // Required accidentals.
             let required = match cfg.rule {
-                Rule::Common | Rule::Modernist(true) => p.alter != expected(&before, p),
+                Rule::Common | Rule::Modernist(true) => p.alter != expected(&before, p) || from_other_staff(&before, &printed_on, si, p),
                 Rule::Modernist(false) | Rule::Viennese => {
                     let base = cfg.rule == Rule::Viennese || p.alter != key.alter_for(p.step);
-                    let repeat_in_bar = !cfg.bar_always && bar_pitches.contains(&(d, p.alter));
+                    let repeat_in_bar = !cfg.bar_always && bar_pitches.contains(&(si, d, p.alter));
                     let immediate = !cfg.immediate_always && prev_heads.iter().any(same_pitch);
-                    let in_beam = beam.map_or(false, |g| beam_pitches.get(&(vi, g)).map_or(false, |s| s.contains(&(d, p.alter))));
+                    let in_beam = beam.map_or(false, |g| beam_pitches.get(&(gv, g)).map_or(false, |s| s.contains(&(d, p.alter))));
                     base && !repeat_in_bar && !immediate && !(in_beam && !cfg.beamed_always)
                 }
             };
@@ -374,7 +418,7 @@ pub(crate) fn compute(staff: &mut Staff, style: &Style) {
                             Source::Cue if !is_cue => cfg.after_cue,
                             Source::Cue | Source::Note => Caution::None,
                         });
-                        if m.src == Source::Note && m.voice != vi && !cfg.suppress_other_voices {
+                        if m.src == Source::Note && m.voice != gv && !cfg.suppress_other_voices {
                             reasons = reasons.max(Caution::Show);
                         }
                     }
@@ -398,16 +442,24 @@ pub(crate) fn compute(staff: &mut Staff, style: &Style) {
                         next = if any && !letters.contains(&p.step) { cfg.next_bar_first } else { Caution::None };
                     }
                     reasons = reasons.max(next);
-                    // A change of key at the start of the bar.
-                    if let Some(old) = old_key {
+                    // A change of key at the start of the bar, or in the bar.
+                    let change = match cur_inner {
+                        Some((_, _, old)) => Some((old, cfg.mid_bar_key_change)),
+                        None => old_key.map(|old| (old, cfg.key_change)),
+                    };
+                    if let Some((old, setting)) = change {
                         if old.alter_for(p.step) != key.alter_for(p.step) {
                             let mode = if old.shows_cancellation(key) {
-                                if cfg.restate_after_cancellation { cfg.key_change.max(Caution::Paren) } else { Caution::None }
+                                if cfg.restate_after_cancellation { setting.max(Caution::Paren) } else { Caution::None }
                             } else {
-                                cfg.key_change
+                                setting
                             };
                             reasons = reasons.max(mode);
                         }
+                    }
+                    // An accidental before a key change in the bar.
+                    if cur_inner.is_some() && before_change.values().any(|m| m.pitch.step == p.step && m.pitch.alter != p.alter && live(m)) {
+                        reasons = reasons.max(cfg.mid_bar_key_change);
                     }
                 }
                 // A reminder is given once per position and bar.
@@ -451,11 +503,12 @@ pub(crate) fn compute(staff: &mut Staff, style: &Style) {
             for h in &e.heads {
                 let p = h.written;
                 seq += 1;
-                seen.insert(p.diatonic(), Mark { pitch: p, voice: vi, src, shown: h.accidental.is_some(), seq });
+                seen.insert(p.diatonic(), Mark { pitch: p, voice: gv, staff: si, src, shown: h.accidental.is_some(), seq });
                 if h.accidental.is_some() {
-                    bar_pitches.insert((p.diatonic(), p.alter));
+                    bar_pitches.insert((si, p.diatonic(), p.alter));
+                    printed_on.insert((si, p.diatonic()), p.alter);
                     if let Some(g) = beam {
-                        beam_pitches.entry((vi, g)).or_default().insert((p.diatonic(), p.alter));
+                        beam_pitches.entry((gv, g)).or_default().insert((p.diatonic(), p.alter));
                     }
                 }
                 sounded.push((seq, pc(p), p.step));
@@ -481,18 +534,29 @@ pub(crate) fn compute(staff: &mut Staff, style: &Style) {
             if differs {
                 seq += 1;
                 let up = Pitch { alter, ..natural_upper };
-                seen.insert(du, Mark { pitch: up, voice: vi, src: if is_cue { Source::Cue } else { Source::Trill }, shown: true, seq });
+                printed_on.insert((si, du), alter);
+                seen.insert(du, Mark { pitch: up, voice: gv, staff: si, src: if is_cue { Source::Cue } else { Source::Trill }, shown: true, seq });
                 sounded.push((seq, pc(up), up.step));
             }
         }
         if !tie_in {
-            last_note[vi] = Some(ei);
+            last_note[gv] = Some(ei);
         }
     }
 
     if cfg.rule == Rule::Common && cfg.augmented_diminished != Caution::None {
-        augmented_diminished_pass(staff, cfg.augmented_diminished);
+        for staff in staves.iter_mut() {
+            augmented_diminished_pass(staff, cfg.augmented_diminished);
+        }
     }
+}
+
+/// Is `p` on staff `si` the repeat of an accidental printed earlier in the bar
+/// on another staff of the instrument, and not yet on this one? It shows the
+/// accidental again: a player reads each staff on its own.
+fn from_other_staff(seen: &HashMap<i32, Mark>, printed_on: &HashMap<(usize, i32), i8>, si: usize, p: Pitch) -> bool {
+    let d = p.diatonic();
+    seen.get(&d).map_or(false, |m| m.staff != si && m.shown && m.pitch.alter == p.alter && printed_on.get(&(si, d)) != Some(&p.alter))
 }
 
 fn set_head(h: &mut Head, show: bool, paren: bool, natural: bool) {
@@ -650,6 +714,34 @@ mod tests {
     }
 
     #[test]
+    fn instrument_scope() {
+        // Each staff of the piano marks the notes of the staff with its own accidentals.
+        let heads = |s: &Score, st: usize| -> Vec<Option<i8>> { s.staves[st].voices[0].events.iter().flat_map(|e| e.heads.iter().map(|h| h.accidental)).collect() };
+        let src = "#part(piano)[ #staff[ f#4 r f#4 r ] #staff[ r f4 r f#4 ] ]";
+        let s = score(src, json!({}));
+        assert_eq!(heads(&s, 1), [None, Some(1)]);
+        // Shared across the staves: the F in the left hand is cancelled, and
+        // the F♯ it then plays shows its sharp again.
+        let s = score(src, json!({"accidentals.scope": "instrument"}));
+        assert_eq!(heads(&s, 0), [Some(1), Some(1)]);
+        assert_eq!(heads(&s, 1), [Some(0), Some(1)]);
+        // A repeat on another staff shows the accidental again, once.
+        let src = "#part(piano)[ #staff[ f#4 r f# r ] #staff[ r f# r f# ] ]";
+        let s = score(src, json!({"accidentals.scope": "instrument"}));
+        assert_eq!(heads(&s, 0), [Some(1), None]);
+        assert_eq!(heads(&s, 1), [Some(1), None]);
+        // Other-octave and next-bar reminders look across the staves.
+        let src = "#time(2/4) #part(piano)[ #staff[ f#'4 r | r2 ] #staff[ r4 f | f2 ] ]";
+        assert_eq!(heads(&score(src, json!({})), 1), [None, None]);
+        assert_eq!(heads(&score(src, json!({"accidentals.scope": "instrument"})), 1), [Some(0), Some(0)]);
+        let src = "#time(2/4) #part(piano)[ #staff[ f#4 r | r2 ] #staff[ r2 | f2 ] ]";
+        assert_eq!(heads(&score(src, json!({"accidentals.scope": "instrument"})), 1), [Some(0)]);
+        // Different instruments never share.
+        let src = "#part(violin)[ f#4 r2. ] #part(flute)[ r4 f r2 ]";
+        assert_eq!(heads(&score(src, json!({"accidentals.scope": "instrument"})), 1), [None]);
+    }
+
+    #[test]
     fn key_changes() {
         // E♭ major to D major: B and A changed letter alteration.
         let src = "#key(eb, major) #part(violin)[ g4 ab bb c | #key(d, major) d b a fn ]";
@@ -659,6 +751,29 @@ mod tests {
         let src = "#key(ab, major) #part(violin)[ a4 b c d | #key(c, major) a b c d ]";
         assert_eq!(m(src)[4..], ["a4:-", "b4:-", "c5:-", "d5:-"]);
         assert_eq!(marks(src, json!({"cautionary.restate-after-cancellation": true}))[4..], ["a4:(n)", "b4:(n)", "c5:-", "d5:(n)"]);
+    }
+
+    #[test]
+    fn mid_bar_key_changes() {
+        // The new key's notes need no accidental from the change on.
+        let src = "#part(violin)[ f4 c #key(d, major) f c ]";
+        assert_eq!(m(src), ["f4:-", "c4:-", "f#4:-", "c#4:-"]);
+        // An accidental before the change does not carry past it.
+        let src = "#part(violin)[ f#4 g #key(bb, major) b f ]";
+        assert_eq!(m(src), ["f#4:#", "g4:-", "bb4:-", "f4:-"]);
+        // Reminders with `cautionary.mid-bar-key-change`: on letters the
+        // change altered, and after an accidental before the change.
+        let src = "#key(eb, major) #part(violin)[ b4 c #key(d, major) b f ]";
+        assert_eq!(m(src)[2..], ["b4:-", "f#4:-"]);
+        assert_eq!(marks(src, json!({"cautionary.mid-bar-key-change": "parentheses"}))[2..], ["b4:(n)", "f#4:(#)"]);
+        let src = "#part(violin)[ f#4 g #key(bb, major) b f ]";
+        assert_eq!(marks(src, json!({"cautionary.mid-bar-key-change": "show"}))[2..], ["bb4:b", "f4:n"]);
+        // The bar after continues in the new key.
+        let src = "#part(violin)[ c4 d #key(d, major) e f | f g a b ]";
+        assert_eq!(m(src)[4..], ["f#5:-", "g5:-", "a5:-", "b5:-"]);
+        // `cautionary.key-change` is for changes at a barline only.
+        let src = "#key(eb, major) #part(violin)[ b4 c #key(d, major) b f ]";
+        assert_eq!(marks(src, json!({"cautionary.key-change": "show"}))[2..], ["b4:-", "f#4:-"]);
     }
 
     #[test]

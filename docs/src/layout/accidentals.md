@@ -8,7 +8,7 @@ trills are drawn are all style settings, in five groups:
 
 | Group | What it controls |
 |---|---|
-| `accidentals` | the duration rule, double-accidental cancellation, trill intervals, altered unisons |
+| `accidentals` | the duration rule and its scope, double-accidental cancellation, trill intervals, altered unisons |
 | `cautionary` | cautionary accidentals under the common-practice rule |
 | `modernist` | options for the modernist rule |
 | `second-viennese` | options for the Second Viennese School rule |
@@ -52,6 +52,41 @@ The same music under each rule:
 Under common practice, the F♯ in the second bar gets a cautionary sharp because
 the bar before had an F natural. Cautionaries are described next.
 
+### Staves of one instrument
+
+An accidental belongs to its staff: an F♯ in a piano's right hand does not
+affect an F in the left hand. This is how engravers usually set it, and it is
+the default, `accidentals.scope: staff`.
+
+With `#set accidentals(scope: instrument)`, the staves of one instrument (a
+piano, harp or organ) share their accidentals. A C in the left hand after a
+C♯ in the right hand, in the same octave, gets a natural, and the reminders of
+the `cautionary` group (other octave, next bar, …) look across the staves too.
+A note on another staff that repeats an accidental still shows it again, once
+per staff and bar, since a player reads each staff on its own; this holds
+whatever `cautionary.suppress-other-voices` says. Different instruments never
+share accidentals.
+
+```rastrum
+#part(piano)[
+  #staff[ e4 c#, e c# ]
+  #staff[ r4 c' r c# ]
+]
+```
+
+```rastrum
+#set accidentals(scope: instrument)
+#part(piano)[
+  #staff[ e4 c#, e c# ]
+  #staff[ r4 c' r c# ]
+]
+```
+
+Both hands play around middle C. In the first example each staff keeps its own
+accidentals: the left hand's C needs none. In the second, the left hand's C
+cancels the right hand's C♯, so it gets a natural; the right hand's next C♯
+then needs its sharp again, and the left hand's C♯ shows it too.
+
 ## Cautionary accidentals
 
 Under the `common-practice` rule, a note that needs no accidental can still get
@@ -76,7 +111,7 @@ on the first note at that position in the bar, unless `cautionary.restate` is
 | `after-cue` | `show` | after a cue that introduced an accidental |
 | `written` | `show` | written with the accidental the key already gives it (see below) |
 | `key-change` | `none` | the bar after a key change, on letters whose alteration changed |
-| `mid-bar-key-change` | `none` | after a key change in the middle of a bar |
+| `mid-bar-key-change` | `none` | after a key change in the middle of a bar, to the end of the bar (see below) |
 | `augmented-diminished` | `none` | a note forming an augmented or diminished interval |
 
 Reminders in the same bar and in the next bar, with the defaults:
@@ -195,8 +230,16 @@ follow `cautionary.key-change`, or use parentheses when that is `none`.
 #part(sketch)[ a4 b c d | #key(c, major) a b c d ]
 ```
 
-`cautionary.mid-bar-key-change` is reserved: a key change currently takes
-effect at the next barline.
+A key change in the middle of a bar starts the accidental state afresh, like a
+barline: accidentals written before it no longer apply. Notes after it get the
+reminders of `cautionary.mid-bar-key-change` instead of `cautionary.key-change`,
+up to the end of the bar: on letters whose alteration the change altered, and on
+letters an accidental before the change gave another alteration.
+
+```rastrum
+#set cautionary(mid-bar-key-change: parentheses)
+#part(sketch)[ f#4 g #key(Bb) b f | b f g a ]
+```
 
 ### Enharmonic equivalents
 
@@ -244,7 +287,8 @@ Across voices, the A♯ of the upper voice gives the lower voice's D a reminder:
 ### Other voices
 
 Accidentals apply to every voice on the staff, so a note repeating the pitch of
-another voice's accidental needs none. In complex music for one player, a
+another voice's accidental needs none. (A note on another staff of the
+instrument, with `accidentals.scope: instrument`, shows it again.) In complex music for one player, a
 reminder can still help: set `#set cautionary(suppress-other-voices: false)`.
 
 ```rastrum

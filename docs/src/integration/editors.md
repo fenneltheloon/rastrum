@@ -21,6 +21,11 @@ Every editor below needs `rastrum` on your `PATH` (see
 [Installation](../getting-started/installation.md)). The files are in the
 repository's `editors/` folder.
 
+The [installer](../getting-started/installation.md#the-installer)
+(`./install.sh`) does most of what this chapter describes for you: it finds
+your editors, sets up the ones you choose and lists what is left to do by
+hand. The sections below are for setting an editor up yourself.
+
 | Editor | Highlighting | Language server | Preview and click-to-source | Buttons |
 |---|---|---|---|---|
 | VS Code (and VSCodium, Cursor) | TextMate | built in | beside the editor, follows the cursor | title bar, status bar |
@@ -38,14 +43,15 @@ Build and link the extension from `editors/vscode` (see its README):
 
 ```sh
 cd editors/vscode && npm install && npm run compile
-ln -s "$PWD" ~/.vscode/extensions/rastrum-0.2.0
+ln -sfn "$PWD" ~/.vscode/extensions/rastrum-0.2.0
 ```
 
 Open a `.ras` file. The editor's title bar has three buttons:
 
 - **Preview** (also `Ctrl+K V`, or the status bar's *Rastrum*): the score
-  beside the editor. Click a note and the editor selects it in the source;
-  move the cursor and the preview highlights the note under it.
+  beside the editor. Click a note, or a dynamic, slur, clef or anything else
+  written in the score, and the editor selects it in the source; move the
+  cursor and the preview highlights what is under it.
 - **Export**: PDF, SVG, PNG, or the full score and every part score.
 - **Profile**: how long each phase of a compilation takes.
 
@@ -64,6 +70,14 @@ top of an empty file, typing `template` offers the same templates.
 | `rastrum.preview.openIn` | `editor` | `editor` or `browser` |
 | `rastrum.compileArgs` | `[]` | extra options for every compilation: `["--paper", "a5"]` |
 | `rastrum.debounce` | `200` | milliseconds to wait after typing before checking |
+
+The preview, the error underlines and the inlay hints follow the text as you
+type; there is no need to save. The preview also works in a remote window
+(Remote SSH, Codespaces, code-server): VS Code forwards its port.
+
+If completions and error underlines do not appear, open the *Rastrum* output
+(*View → Output*) to see whether the server started, and after installing a
+new `rastrum`, run *Rastrum: Restart Language Server*.
 
 ## Neovim
 

@@ -42,6 +42,10 @@ pub struct TextItem {
     /// host as part of the text, so that show rules reach it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub enclosure: Option<Enclosure>,
+    /// The text as plain characters, for hosts that cannot evaluate the
+    /// markup (standalone SVG): chord symbols, whose markup draws them.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub plain: String,
 }
 
 /// The frame of an enclosed text, in staff spaces. The host draws it round
@@ -93,6 +97,10 @@ pub struct SystemOut {
     /// Dynamics that this system's markup texts name (`#p`), by name.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub dynamics: std::collections::BTreeMap<String, InlineGlyphs>,
+    /// Music font glyphs that chord symbols draw (`#cs-glyph("…")` in their
+    /// markup), by SMuFL name, in staff spaces of the music font.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub glyphs: std::collections::BTreeMap<String, InlineGlyphs>,
     /// Where each note, rest and other event is drawn, and where it is written
     /// in the source: the preview's map from the page to the source and back.
     /// Hosts that need it (the CLI's preview, the language server) read it
@@ -105,16 +113,19 @@ pub struct SystemOut {
 /// spaces from the system's top left, like the system's SVG.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct SourceLink {
-    /// The box around what was drawn for the event (head, stem, dots,
+    /// The box around what was drawn (for an event: head, stem, dots,
     /// articulations): left, top, right, bottom.
     pub bbox: [f64; 4],
-    /// The event in the laid-out score: staff, voice and event index. Layout
+    /// Where in the laid-out score it comes from: the staff, voice and
+    /// event (those that `what` needs), and what of them was drawn. Layout
     /// is reused across edits that move music in the source without
     /// changing it, so the source position is filled in after layout from
     /// the current score (see [`resolve_links`]).
     pub staff: usize,
     pub voice: usize,
     pub event: usize,
+    #[serde(skip)]
+    pub what: Drawn,
     /// File (relative to the main file's folder, "" for the main file),
     /// byte range in it, and line and column (from 1) of the start.
     pub file: String,
@@ -124,16 +135,126 @@ pub struct SourceLink {
     pub column: usize,
 }
 
+/// What a [`SourceLink`] points at. Event-bound ones name the event in the
+/// link's `staff`, `voice` and `event`; voice-bound ones its `staff` and
+/// `voice`; staff-bound ones its `staff`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Drawn {
+    /// The event itself: a note, rest, chord, spacer or bar repeat.
+    #[default]
+    Event,
+    /// Its `n`th dynamic, staff text or verse's syllable; its chord
+    /// symbol, pedal mark, tie.
+    Dynamic(usize),
+    Text(usize),
+    Lyric(usize),
+    ChordSymbol,
+    Pedal,
+    Tie,
+    HarpPedals,
+    /// Its `n`th drawbar setting; the ottava bracket starting at it; the
+    /// label of the cue starting at it.
+    Drawbars(usize),
+    Ottava,
+    CueLabel,
+    /// The `n`th slur, hairpin, line, vertical line, text line (`#sul`,
+    /// `#barre`), tuplet or bar count of the voice.
+    Slur(usize),
+    Hairpin(usize),
+    Line(usize),
+    VLine(usize),
+    TextLine(usize),
+    Tuplet(usize),
+    Count(usize),
+    /// The staff's clef, key signature, meter or barline in effect at a time.
+    Clef(crate::pitch::Frac),
+    Key(crate::pitch::Frac),
+    Time(crate::pitch::Frac),
+    Barline(crate::pitch::Frac),
+    /// The staff's part (its name, a clef nothing writes).
+    Part,
+    /// The tuning or capo label of the staff's part at a time.
+    Tuning(crate::pitch::Frac),
+    Capo(crate::pitch::Frac),
+    /// The volta starting at the score's `n`th measure.
+    Volta(usize),
+    /// The score's `n`th mark (tempo, rehearsal mark, segno, coda, system
+    /// text), its `n`th system-wide chord symbol, and the number of its
+    /// `n`th measure (linked to the first note of the measure).
+    Mark(usize),
+    SystemChord(usize),
+    BarNumber(usize),
+}
+
+/// Where a link's drawing is written in the source, if anywhere.
+fn link_span(l: &SourceLink, score: &crate::model::Score) -> Option<crate::ast::Span> {
+    use crate::model::StaffSources;
+    let staff = score.staves.get(l.staff);
+    let voice = staff.and_then(|s| s.voices.get(l.voice));
+    let event = voice.and_then(|v| v.events.get(l.event));
+    let ev_span = event.map(|e| e.span);
+    let written = |s: crate::ast::Span| (s != crate::ast::Span::default()).then_some(s);
+    let found = match l.what {
+        Drawn::Event => ev_span,
+        Drawn::Dynamic(n) => event.and_then(|e| e.dynamic_spans.get(n).copied()).and_then(written).or(ev_span),
+        Drawn::Text(n) => event.and_then(|e| e.texts.get(n)).map(|m| m.span.0).and_then(written).or(ev_span),
+        Drawn::Lyric(n) => event.and_then(|e| e.lyrics.get(n)).and_then(|l| l.as_ref()).map(|l| l.span).and_then(written).or(ev_span),
+        Drawn::ChordSymbol => event.map(|e| e.chord_span).and_then(written).or(ev_span),
+        Drawn::Pedal => event.map(|e| e.pedal_span).and_then(written).or(ev_span),
+        Drawn::Tie => event.map(|e| e.tie_span).and_then(written).or(ev_span),
+        Drawn::Drawbars(n) => event.and_then(|e| e.drawbar_spans.get(n).copied()).and_then(written).or(ev_span),
+        Drawn::Ottava => event.map(|e| e.ottava_span).and_then(written).or(ev_span),
+        Drawn::CueLabel => event.map(|e| e.cue_span).and_then(written).or(ev_span),
+        Drawn::HarpPedals => event.and_then(|e| e.harp_pedals.as_ref()).map(|p| p.span).and_then(written).or(ev_span),
+        Drawn::Slur(n) => {
+            let v = voice?;
+            let &(a, _) = v.slurs.get(n)?;
+            // The slurs from the same note are opened in the order they close.
+            let k = v.slurs[..n].iter().filter(|s| s.0 == a).count();
+            let e = v.events.get(a)?;
+            e.slur_spans.get(k).or(e.slur_spans.first()).copied().or(Some(e.span))
+        }
+        Drawn::Hairpin(n) => voice.and_then(|v| v.hairpins.get(n)).map(|h| h.span),
+        Drawn::Line(n) => voice.and_then(|v| v.lines.get(n)).map(|h| h.span),
+        Drawn::VLine(n) => voice.and_then(|v| v.vlines.get(n)).map(|h| h.span),
+        Drawn::TextLine(n) => voice.and_then(|v| v.text_lines.get(n)).map(|h| h.span),
+        Drawn::Tuplet(n) => voice.and_then(|v| v.tuplets.get(n)).map(|h| h.span),
+        Drawn::Count(n) => voice.and_then(|v| v.counts.get(n)).map(|h| h.span),
+        Drawn::Clef(t) => staff.and_then(|s| StaffSources::at(&s.sources.clefs, t).or(Some(s.sources.part))),
+        Drawn::Key(t) => staff.and_then(|s| StaffSources::at(&s.sources.keys, t)),
+        Drawn::Time(t) => staff.and_then(|s| StaffSources::at(&s.sources.times, t)),
+        Drawn::Barline(t) => staff.and_then(|s| s.sources.bars.iter().find(|b| b.0 == t).map(|b| b.1)),
+        Drawn::Part => staff.map(|s| s.sources.part),
+        Drawn::Tuning(t) | Drawn::Capo(t) => {
+            let st = staff?;
+            let fr = score.parts.get(st.part)?.frets.as_ref()?;
+            let (first, second) = if matches!(l.what, Drawn::Tuning(_)) { (&fr.tuning_spans, &fr.capo_spans) } else { (&fr.capo_spans, &fr.tuning_spans) };
+            // The opening label holds both: the tuning, else the capo.
+            let exact = |list: &[(crate::pitch::Frac, crate::ast::Span)]| list.iter().find(|x| x.0 == t).map(|x| x.1);
+            exact(first).or_else(|| exact(second)).or(Some(st.sources.part))
+        }
+        Drawn::Volta(m) => score.measures.get(m).map(|m| m.volta_span),
+        Drawn::Mark(n) => score.mark_spans.get(n).copied().or_else(|| match score.marks.get(n) {
+            Some((_, crate::model::Mark::Text(m))) => Some(m.span.0),
+            _ => None,
+        }),
+        Drawn::SystemChord(n) => score.chord_spans.get(n).copied(),
+        Drawn::BarNumber(m) => {
+            // The first thing written in the measure, on the link's staff.
+            let start = score.measures.get(m)?.start;
+            staff?.voices.iter().flat_map(|v| &v.events).filter(|e| e.time == start && e.span != crate::ast::Span::default()).map(|e| e.span).min_by_key(|s| s.start)
+        }
+    };
+    found.and_then(written)
+}
+
 /// Fill in each link's source position from the score its systems were laid
-/// out from. Links to events without a place in the source are dropped.
+/// out from. Links to what has no place in the source are dropped.
 pub fn resolve_links(systems: &mut [SystemOut], score: &crate::model::Score, sources: &crate::source::Sources) {
     for sys in systems {
         sys.links.retain_mut(|l| {
-            let Some(e) = score.staves.get(l.staff).and_then(|s| s.voices.get(l.voice)).and_then(|v| v.events.get(l.event)) else { return false };
-            if e.span == crate::ast::Span::default() {
-                return false;
-            }
-            let (file, line, column, start, end) = sources.locate(e.span.start, e.span.end);
+            let Some(span) = link_span(l, score) else { return false };
+            let (file, line, column, start, end) = sources.locate(span.start, span.end);
             (l.file, l.line, l.column, l.start, l.end) = (file, line, column, start, end);
             true
         });
@@ -291,7 +412,7 @@ pub fn text_elements(texts: &[TextItem], font: &str) -> String {
             "bold-italic" => r#" font-weight="bold" font-style="italic""#,
             _ => "",
         };
-        let plain = if t.markup { markup_plain(&t.text) } else { t.text.clone() };
+        let plain = if !t.plain.is_empty() { t.plain.clone() } else if t.markup { markup_plain(&t.text) } else { t.text.clone() };
         write!(s, r#"<text x="{}" y="{}" font-size="{}" text-anchor="{}"{style}>{}</text>"#, f(t.x), f(t.y), f(t.size), t.anchor, escape(&plain)).unwrap();
         if let Some(e) = &t.enclosure {
             let [x0, y0, x1, y1] = e.rect;
@@ -479,6 +600,20 @@ impl Canvas {
     /// Record that what was drawn since `boxes` held `from` boxes is the event
     /// `(staff, voice, event)`.
     pub fn link(&mut self, from: usize, at: (usize, usize, usize)) {
+        self.link_to(from, at, Drawn::Event);
+    }
+
+    /// Draw with `f` and record what it drew as `what` of `at` (staff,
+    /// voice, event: those `what` needs, the rest 0).
+    pub fn linked<R>(&mut self, at: (usize, usize, usize), what: Drawn, f: impl FnOnce(&mut Canvas) -> R) -> R {
+        let from = self.boxes.len();
+        let r = f(self);
+        self.link_to(from, at, what);
+        r
+    }
+
+    /// Record that what was drawn since `boxes` held `from` boxes is `what`.
+    pub fn link_to(&mut self, from: usize, at: (usize, usize, usize), what: Drawn) {
         let drawn = &self.boxes[from.min(self.boxes.len())..];
         if drawn.is_empty() {
             return;
@@ -487,7 +622,7 @@ impl Canvas {
         for d in drawn {
             b = [b[0].min(d[0]), b[1].min(d[1]), b[2].max(d[2]), b[3].max(d[3])];
         }
-        self.links.push(SourceLink { bbox: b, staff: at.0, voice: at.1, event: at.2, ..Default::default() });
+        self.links.push(SourceLink { bbox: b, staff: at.0, voice: at.1, event: at.2, what, ..Default::default() });
     }
 
     pub fn glyph(&mut self, name: &str, x: f64, y: f64) {
@@ -570,7 +705,7 @@ impl Canvas {
         let text = text.into();
         let w = text_width(&text, size, style.starts_with("bold"));
         self.grow_text(x, y, w, size, anchor);
-        self.texts.push(TextItem { x, y, text, size, anchor, style, role, markup: false, args: String::new(), scope: self.scope, enclosure: None });
+        self.texts.push(TextItem { x, y, text, size, anchor, style, role, markup: false, args: String::new(), scope: self.scope, enclosure: None, plain: String::new() });
     }
 
     /// Staff or system text: plain or Typst markup, with extra `text()`
@@ -583,7 +718,7 @@ impl Canvas {
             // Dynamic glyphs (`#p`) hang further below the baseline than letters.
             self.grow(x, y, x, y + 0.9);
         }
-        self.texts.push(TextItem { x, y, text: text.to_string(), size, anchor, style, role, markup, args: args.to_string(), scope: self.scope, enclosure: None });
+        self.texts.push(TextItem { x, y, text: text.to_string(), size, anchor, style, role, markup, args: args.to_string(), scope: self.scope, enclosure: None, plain: String::new() });
     }
 
     /// [`Canvas::text`] under the rules of `scope`.
@@ -636,6 +771,19 @@ impl Canvas {
         let outer = std::mem::replace(&mut self.scope, scope);
         self.markup(x, y, text, markup, size, anchor, style, role, args);
         self.scope = outer;
+    }
+
+    /// A chord symbol drawn by [`crate::chord_symbols::render`], its
+    /// baseline at `y`.
+    pub fn chord_symbol(&mut self, x: f64, y: f64, anchor: &'static str, d: &crate::chord_symbols::Drawn, size: f64) {
+        let w = d.width * size;
+        let x0 = match anchor {
+            "middle" => x - w / 2.0,
+            "end" => x - w,
+            _ => x,
+        };
+        self.grow(x0, y - d.top.max(0.6) * size, x0 + w, y - d.bottom.min(0.0) * size);
+        self.texts.push(TextItem { x, y, text: d.markup.clone(), size, anchor, style: "normal", role: "chord", markup: true, args: String::new(), scope: self.scope, enclosure: None, plain: d.plain.clone() });
     }
 
     fn grow_text(&mut self, x: f64, y: f64, w: f64, size: f64, anchor: &str) {

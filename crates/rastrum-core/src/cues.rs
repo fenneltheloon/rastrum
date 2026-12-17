@@ -57,7 +57,7 @@ fn keep_articulation(a: Articulation, set: &CueStyle) -> bool {
         Fermata => set.fermatas,
         Trill | Turn | Mordent | Prall => set.ornaments,
         // Bowings only matter to the cued player.
-        UpBow | DownBow => false,
+        UpBow | DownBow | Retake => false,
         Harmonic | Open | Stopped | Snap => set.techniques,
         Staccato | Tenuto | Marcato | Accent | Staccatissimo | Breath | Caesura => set.articulations,
     }
@@ -173,6 +173,7 @@ pub(crate) fn insert(
         }
         let host_part = staves[si].part;
         let host_clefs = staves[si].clefs.clone();
+        let staff_end = staves[si].bars.last().map(|b| b.start + b.len).unwrap_or(Frac::ZERO);
         let mut voice = Voice { cue: true, ..Voice::default() };
         let mut cursor = Frac::ZERO;
         let mut clef_changes: Vec<(Frac, ClefKind)> = vec![];
@@ -220,6 +221,7 @@ pub(crate) fn insert(
                 ev.arts.retain(|a| keep_articulation(*a, &set));
                 if !set.dynamics {
                     ev.dynamics.clear();
+                    ev.dynamic_spans.clear();
                 }
                 // Technique words follow `techniques`; other text follows `text`.
                 ev.texts.retain(|m| if is_technique(&m.text) { set.techniques } else { set.text });
@@ -323,7 +325,8 @@ pub(crate) fn insert(
                         changed = true;
                     }
                 }
-                if changed {
+                // Back to the host's clef after the cue, unless the music ends there.
+                if changed && req.end < staff_end {
                     clef_changes.push((req.end, host_at(req.end)));
                 }
             }
@@ -355,6 +358,7 @@ pub(crate) fn insert(
             }
             if let Some(l) = cue_label(&set, src_part, req.start, src_trans, octaves) {
                 picked[0].cue_label = Some((l, up || set.label_placement == "above"));
+                picked[0].cue_span = req.span;
             }
             // A label on the part's own next entry, such as "Play".
             if !set.end_label.is_empty() {
@@ -386,7 +390,7 @@ pub(crate) fn insert(
             if set.dynamics {
                 for h in &src_voice.hairpins {
                     if let (Some(a), Some(b)) = (at(h.start), at(h.end)) {
-                        voice.hairpins.push(Hairpin { start: a, end: b, cresc: h.cresc });
+                        voice.hairpins.push(Hairpin { start: a, end: b, cresc: h.cresc, span: h.span });
                     }
                 }
             }
@@ -399,7 +403,7 @@ pub(crate) fn insert(
                 for t in &src_voice.tuplets {
                     if let (Some(a), Some(b)) = (at(t.first), at(t.last)) {
                         let ti = voice.tuplets.len();
-                        voice.tuplets.push(Tuplet { num: t.num, den: t.den, first: a, last: b });
+                        voice.tuplets.push(Tuplet { num: t.num, den: t.den, first: a, last: b, span: t.span });
                         for e in &mut voice.events[a..=b] {
                             if e.tuplet.is_none() && e.kind == EvKind::Note {
                                 e.tuplet = Some(ti);
@@ -719,6 +723,41 @@ mod tests {
         assert_eq!(full.parts.len(), 1);
         let (doc, _, _) = crate::parser::parse(src);
         assert_eq!(crate::part_scores(&doc), vec!["oboe", "horn"]);
+    }
+
+    #[test]
+    fn no_clef_change_after_a_cue_that_ends_the_music() {
+        let src = "#part(bass-guitar)[ d8 8 8 8 8 8 8 8 ]\n#part(drums)[ #cue(@bass-guitar)[ R ] ]";
+        let (drums, d) = build(src, Some("drums"));
+        assert!(errors(&d).is_empty(), "{d:?}");
+        assert_eq!(cue_names(&drums).len(), 8);
+        // Bass clef for the cue, and no percussion clef back after the last note.
+        assert_eq!(drums.staves[0].clefs.len(), 1, "{:?}", drums.staves[0].clefs);
+        // With music after the cue, the drums' own clef returns.
+        let src = "#part(bass-guitar)[ d1 | R ]\n#part(drums)[ #cue(@bass-guitar)[ R ] | R ]";
+        let (drums, _) = build(src, Some("drums"));
+        assert_eq!(drums.staves[0].clefs.len(), 2, "{:?}", drums.staves[0].clefs);
+        // The part's own notes inside the cue's brackets are warned about.
+        let src = "#part(bass-guitar)[ d1 ]\n#part(drums)[ #cue(@bass-guitar)[ R | bd1 ] ]";
+        let (_, d) = build(src, Some("drums"));
+        assert_eq!(d.iter().filter(|d| d.code == crate::codes::W0020).count(), 1, "{d:?}");
+        let (_, d) = build(src, None);
+        assert_eq!(d.iter().filter(|d| d.code == crate::codes::W0020).count(), 1, "{d:?}");
+        let src = "#part(bass-guitar)[ d1 ]\n#part(drums)[ #cue(@bass-guitar)[ R ] | bd1 ]";
+        let (_, d) = build(src, Some("drums"));
+        assert!(d.iter().all(|d| d.code != crate::codes::W0020), "{d:?}");
+    }
+
+    #[test]
+    fn hidden_part_in_full_score_warns() {
+        let src = "#part(bass-guitar)[ d1 ]\n#part(drums)[ #cue(@bass-guitar)[ R ] ]\n#show @bass-guitar: none";
+        let w = |src: &str| crate::engrave(src, &Options::default()).unwrap().diagnostics.iter().filter(|d| d.code == crate::codes::W0019).count();
+        assert_eq!(w(src), 1);
+        assert_eq!(w(&format!("#set layout(template: \"parts\")\n{src}")), 0);
+        assert_eq!(w(&format!("#set cues(in-score: on)\n{src}")), 0);
+        assert_eq!(w(&src.replace("#show @bass-guitar: none", "#score[ #show @bass-guitar: none ]")), 0);
+        let opts = Options { part: Some("drums".into()), ..Default::default() };
+        assert!(crate::engrave(src, &opts).unwrap().diagnostics.iter().all(|d| d.code != crate::codes::W0019));
     }
 
     #[test]

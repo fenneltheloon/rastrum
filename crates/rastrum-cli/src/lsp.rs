@@ -125,6 +125,15 @@ fn notify(out: &Sender<Message>, method: &str, params: Value) {
 /// Run the language server on stdin and stdout until the client exits.
 pub fn run() -> ExitCode {
     let (conn, io) = Connection::stdio();
+    let ok = serve(conn);
+    // The preview's threads hold the connection's sender, so the writer
+    // thread may never end: do not wait for it (the shutdown reply was sent).
+    drop(io);
+    if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+/// Serve one client on `conn` until it exits: true after a clean shutdown.
+fn serve(conn: Connection) -> bool {
     let caps = json!({
         "textDocumentSync": { "openClose": true, "change": 1, "save": { "includeText": false } },
         "completionProvider": { "triggerCharacters": ["#", "@", "-", "(", ",", " "], "resolveProvider": false },
@@ -138,11 +147,17 @@ pub fn run() -> ExitCode {
         "codeActionProvider": { "codeActionKinds": ["quickfix"] },
         "executeCommandProvider": { "commands": ["rastrum.preview", "rastrum.stopPreview", "rastrum.reveal", "rastrum.export", "rastrum.exportParts", "rastrum.profile", "rastrum.templates"] },
     });
-    let init = match conn.initialize(json!({ "capabilities": caps, "serverInfo": { "name": "rastrum", "version": env!("CARGO_PKG_VERSION") } })) {
+    // `Connection::initialize` would wrap its argument in `capabilities`
+    // again, so answer the initialize request by hand.
+    let started = conn.initialize_start().and_then(|(id, init)| {
+        conn.initialize_finish(id, initialize_result(caps))?;
+        Ok(init)
+    });
+    let init = match started {
         Ok(p) => p,
         Err(e) => {
             eprintln!("rastrum lsp: {e}");
-            return ExitCode::FAILURE;
+            return false;
         }
     };
     let mut settings = Settings::default();
@@ -154,11 +169,12 @@ pub fn run() -> ExitCode {
     eprintln!("rastrum lsp {} ready", env!("CARGO_PKG_VERSION"));
     let ok = server.main_loop(&conn.receiver, &conn);
     drop(server);
-    drop(conn);
-    // The preview's threads hold the connection's sender, so the writer
-    // thread may never end: do not wait for it (the shutdown reply was sent).
-    drop(io);
-    if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+    ok
+}
+
+/// The answer to `initialize`: the server's capabilities and name.
+fn initialize_result(caps: Value) -> Value {
+    json!({ "capabilities": caps, "serverInfo": { "name": "rastrum", "version": env!("CARGO_PKG_VERSION") } })
 }
 
 impl Server {
@@ -577,7 +593,7 @@ impl Server {
                 args.format = Some(fmt.clone());
                 args.output = Some(out.clone());
                 let doc = crate::document(&args).map_err(|e| crate::watch::strip_ansi(e.strip_prefix(crate::RENDERED).unwrap_or(&e)))?;
-                crate::export(&doc, &out, &fmt, args.ppi)?;
+                doc.export(&out, &fmt, args.ppi)?;
                 Ok(json!({ "path": out }))
             }
             "rastrum.exportParts" => {
@@ -816,6 +832,54 @@ fn range(text: &str, start: usize, end: usize) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_client_sees_the_capabilities_and_gets_completions_and_diagnostics() {
+        let dir = std::env::temp_dir().join(format!("rastrum-lsp-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("song.ras");
+        std::fs::write(&file, "").unwrap();
+        let uri = Url::from_file_path(&file).unwrap();
+        let (server, client) = Connection::memory();
+        let t = std::thread::spawn(move || serve(server));
+        let send = |m: Message| client.sender.send(m).unwrap();
+        let recv = || client.receiver.recv_timeout(Duration::from_secs(30)).expect("an answer");
+        send(Message::Request(Request { id: 1.into(), method: "initialize".into(), params: json!({ "capabilities": {} }) }));
+        let Message::Response(r) = recv() else { panic!("not a response") };
+        let caps = &r.result.unwrap()["capabilities"];
+        // Not wrapped twice: the client must find these at the top.
+        assert_eq!(caps["textDocumentSync"]["openClose"], true);
+        assert!(caps["completionProvider"].is_object());
+        send(Message::Notification(Notification { method: "initialized".into(), params: json!({}) }));
+        let text = "#part(flute)[ c4 d e #nosuch f ]";
+        send(Message::Notification(Notification {
+            method: "textDocument/didOpen".into(),
+            params: json!({ "textDocument": { "uri": uri, "languageId": "rastrum", "version": 1, "text": text } }),
+        }));
+        let diagnostics = loop {
+            if let Message::Notification(n) = recv() {
+                if n.method == "textDocument/publishDiagnostics" && n.params["uri"] == json!(uri) {
+                    break n.params["diagnostics"].as_array().unwrap().len();
+                }
+            }
+        };
+        assert!(diagnostics > 0, "the unknown command is reported");
+        send(Message::Request(Request {
+            id: 2.into(),
+            method: "textDocument/completion".into(),
+            params: json!({ "textDocument": { "uri": uri }, "position": { "line": 0, "character": 3 } }),
+        }));
+        let items = loop {
+            if let Message::Response(r) = recv() {
+                break r.result.unwrap();
+            }
+        };
+        assert!(items.to_string().contains("#part"), "{items}");
+        send(Message::Request(Request { id: 3.into(), method: "shutdown".into(), params: Value::Null }));
+        send(Message::Notification(Notification { method: "exit".into(), params: Value::Null }));
+        assert!(t.join().unwrap());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn positions_count_utf16() {

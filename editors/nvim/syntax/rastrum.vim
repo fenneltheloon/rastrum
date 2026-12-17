@@ -19,16 +19,23 @@ syn match   rastrumStructure "#\(part\|staff\|voices\|movement\|global\|score\|p
 syn match   rastrumDynamic "#\(p\{1,6}\|f\{1,6}\|mp\|mf\|sfz\=\|sffz\|sfpp\=\|fp\|fz\|rfz\=\|sfzp\|n\|pf\)\>"
 syn match   rastrumDynamic "\(\S\)\@<=-!\=\(p\{1,6}\|f\{1,6}\|mp\|mf\|sfz\=\|sffz\|sfpp\=\|fp\|fz\|rfz\=\|sfzp\|n\|pf\)[<>]\="
 syn match   rastrumDynamic "\(\S\)\@<=-[<>!]\(@[A-Za-z0-9_-]\+\)\="
+syn match   rastrumBowing  "\(\S\)\@<=-[du]\>"
 syn match   rastrumLabel "@[A-Za-z0-9_][A-Za-z0-9_-]*"
 syn match   rastrumArgName "\<[A-Za-z_][A-Za-z0-9_-]*\ze\s*:" contained
 syn region  rastrumArgs matchgroup=rastrumParen start="\(#[A-Za-z_][A-Za-z0-9_-]*\|#set\s\+[A-Za-z-]\+\)\@<=(" end=")" contains=rastrumArgName,rastrumString,rastrumNumber,rastrumLabel,rastrumArgs,rastrumComment,rastrumCommand transparent
 syn match   rastrumNumber "\<\d\+\(\.\d\+\)\=\(pt\|mm\|cm\|in\|em\|sp\)\=\>" contained
 syn match   rastrumNote "\(^\|[^A-Za-z0-9#]\)\zs[a-g]\(#\|bb\|b\|x\|n\)*[!?]\=[',]*\(0\|1\|2\|4\|8\|16\|32\|64\|128\)\=\.*\ze\($\|[^A-Za-z]\)"
-syn match   rastrumRest "\(^\|[^A-Za-z0-9]\)\zs[rRs]\(0\|1\|2\|4\|8\|16\|32\|64\|128\)\=\.*\(\*\d\+\)\=\ze\($\|[^A-Za-z]\)"
+" `a4 8`: a duration on its own repeats the last note.
+syn match   rastrumNote "\(^\|[[:space:][~|]\)\zs\(0\|1\|2\|4\|8\|16\|32\|64\|128\)\.*\ze\($\|[^A-Za-z0-9:/{.]\)"
+syn match   rastrumRest "\(^\|[^A-Za-z0-9]\)\zs[rRsS]\(0\|1\|2\|4\|8\|16\|32\|64\|128\)\=\.*\(\*\d\+\)\=\ze\($\|[^A-Za-z]\)"
 syn match   rastrumTab "\<\(\d\+\|x\)s[1-9]\>"
 syn match   rastrumBarline ":|:\|:|\||[|.:!]\=\|||"
 syn match   rastrumFinger "\(\S\)\@<=[-^_]\(\d\+\|[tT]\d*\|[hRL]\)\>"
 syn match   rastrumOperator "[~()<>*]"
+" A `#chords[ … ]` line: chord symbols need no quotes there (`Cmaj7`,
+" `Bb7(#9)/F`, `D|C`, `(G7)`, `N.C.`, `F ped`).
+syn match   rastrumChordSymbol "\(^\|[^A-Za-z0-9#]\)\zs\(N\.C\.\=\|NC\|(\=[A-G]\([^ \t\[\]"|(]\|([^()\[\]"]*)\)*\(|[A-G]\([^ \t\[\]"|(]\|([^()\[\]"]*)\)*\)*)\=\)\(\s\+\(ped\.\=\|pedal\|bass\|ionian\|dorian\|phrygian\|lydian\|mixolydian\|aeolian\|locrian\|melodic minor\|harmonic minor\|whole tone\)\>\)\=" contained
+syn region  rastrumChordsLine matchgroup=rastrumStructure start="#chords\(([^)]*)\)\=\[" end="\]" contains=rastrumChordSymbol,rastrumRest,rastrumBarline,rastrumComment,rastrumString,rastrumCommand,rastrumLabel transparent
 
 hi def link rastrumTodo      Todo
 hi def link rastrumComment   Comment
@@ -37,6 +44,7 @@ hi def link rastrumKeyword   Keyword
 hi def link rastrumStructure Structure
 hi def link rastrumCommand   Function
 hi def link rastrumDynamic   Constant
+hi def link rastrumBowing    Operator
 hi def link rastrumLabel     Label
 hi def link rastrumArgName   Identifier
 hi def link rastrumParen     Delimiter
@@ -47,5 +55,6 @@ hi def link rastrumTab       Number
 hi def link rastrumBarline   Delimiter
 hi def link rastrumFinger    Number
 hi def link rastrumOperator  Operator
+hi def link rastrumChordSymbol String
 
 let b:current_syntax = "rastrum"

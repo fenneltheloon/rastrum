@@ -2,6 +2,12 @@
 
 {{#rastrum cli-help}}
 
+Every command has its own help, with all of its options: `rastrum compile --help`,
+or `rastrum help compile`. The options of a command can come before or after
+its input file, and `--color`, `--font-path`, `--ignore-system-fonts` and
+`--typst` work with any command. A mistyped option or value is reported with the nearest
+correct one, and the exit status is 2.
+
 ## `rastrum compile`
 
 Engraves a `.ras` file (with everything it includes) and typesets it with the
@@ -29,6 +35,13 @@ that [template](../layout/templates.md), and `--template score` as a full
 score, whatever the file's `#set layout(template: …)` says. In a work with [movements](../guide/movements.md), `--movement adagio`
 or `--movement 2` (repeatable, on `compile`, `build` and `parts`) engraves only
 those movements.
+
+<details>
+<summary><code>rastrum compile --help</code></summary>
+
+{{#rastrum cli-help compile}}
+
+</details>
 
 ## `rastrum build`
 
@@ -60,6 +73,14 @@ and SMuFL music fonts for `#set music(font: …)`. `RASTRUM_FONT_PATHS` and
 `ignore-system = true` under `[fonts]`) uses only the bundled fonts and the
 font paths. See [Text and fonts](../layout/text.md#your-own-fonts).
 
+## Typst
+
+`--typst <path>` (or `RASTRUM_TYPST`) typesets with an installed Typst, 0.15
+or later, instead of the compiler built into rastrum. A rastrum built without
+it (`cargo build -p rastrum-cli --no-default-features`) always does, running
+`typst` from `PATH` unless told otherwise. The output is the same. See
+[Using the Typst you already have](../getting-started/installation.md#using-the-typst-you-already-have).
+
 `--watch` (`-w`) on `compile`, `build` and `parts` rebuilds whenever any file
 of the project changes, until you stop it with Ctrl-C:
 
@@ -82,9 +103,10 @@ rastrum preview article.typ --root .
 rastrum preview score.ras --jump "code -g {file}:{line}:{column}"
 ```
 
-`--jump <command>` runs the command when you click a note in the preview,
-with `{file}`, `{line}` and `{column}` filled in, so the click opens the note's
-source in your editor.
+`--jump <command>` runs the command when you click a note, or anything else
+written in the score (a dynamic, a slur, a clef, a barline, …), in the
+preview, with `{file}`, `{line}` and `{column}` filled in, so the click opens
+its source in your editor.
 
 ## `rastrum lsp`
 
@@ -183,7 +205,9 @@ The documentation preprocessor. See [Documentation preprocessor](mdbook.md).
 
 ## Style flags
 
-The dedicated flags are shorthands for style settings and can be mixed with `--set`:
+The dedicated flags are shorthands for style settings and can be mixed with
+`--set`. They are applied in the order given, so when two of them set the same
+setting the later one wins: `--paper letter --set page.size=a3` engraves on A3.
 
 | Flag | Setting |
 |---|---|

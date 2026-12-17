@@ -71,31 +71,13 @@ impl Preview {
                 });
             }
         });
-        Ok(Preview { shared, url: format!("http://{addr}"), port: addr.port() })
+        Ok(Preview { shared, url: format!("http://{addr}/"), port: addr.port() })
     }
 
     /// Show a compilation: the new pages, or the error above the last good
     /// pages. Only pages that changed are rendered.
-    pub fn update(&self, result: Result<typst_layout::PagedDocument, String>, map: Option<SourceMap>, millis: f64) {
-        let update = result.map(|doc| {
-            let mut fresh = vec![];
-            let ids: Vec<String> = doc
-                .pages()
-                .iter()
-                .map(|page| {
-                    let id = format!("{:032x}", typst::utils::hash128(page));
-                    fresh.push((id.clone(), page));
-                    id
-                })
-                .collect();
-            let known: BTreeSet<String> = self.shared.state.lock().unwrap().svgs.keys().cloned().collect();
-            let rendered: Vec<(String, Arc<String>)> = fresh
-                .into_iter()
-                .filter(|(id, _)| !known.contains(id))
-                .map(|(id, page)| (id, Arc::new(typst_svg::svg(page, &typst_svg::SvgOptions::default()))))
-                .collect();
-            (ids, rendered)
-        });
+    pub fn update(&self, result: Result<crate::doc::Doc, String>, map: Option<SourceMap>, millis: f64) {
+        let update = result.and_then(|doc| self.render(&doc));
         {
             let mut st = self.shared.state.lock().unwrap();
             st.version += 1;
@@ -112,6 +94,47 @@ impl Preview {
             }
         }
         self.shared.changed.notify_all();
+    }
+
+    /// The ids of a document's pages, and the SVGs of those the preview
+    /// does not have yet.
+    fn render(&self, doc: &crate::doc::Doc) -> Result<(Vec<String>, Vec<(String, Arc<String>)>), String> {
+        let known: BTreeSet<String> = self.shared.state.lock().unwrap().svgs.keys().cloned().collect();
+        match doc {
+            #[cfg(feature = "embed-typst")]
+            crate::doc::Doc::Paged(doc) => {
+                let mut fresh = vec![];
+                let ids: Vec<String> = doc
+                    .pages()
+                    .iter()
+                    .map(|page| {
+                        let id = format!("{:032x}", typst::utils::hash128(page));
+                        fresh.push((id.clone(), page));
+                        id
+                    })
+                    .collect();
+                let rendered = fresh
+                    .into_iter()
+                    .filter(|(id, _)| !known.contains(id))
+                    .map(|(id, page)| (id, Arc::new(typst_svg::svg(page, &typst_svg::SvgOptions::default()))))
+                    .collect();
+                Ok((ids, rendered))
+            }
+            // The installed Typst draws every page; a page that did not
+            // change keeps its id, so the browser does not fetch it again.
+            doc => {
+                use std::hash::{Hash, Hasher};
+                let svgs = doc.svgs()?;
+                let id = |svg: &String| {
+                    let mut h = std::collections::hash_map::DefaultHasher::new();
+                    svg.hash(&mut h);
+                    format!("{:016x}", h.finish())
+                };
+                let ids: Vec<String> = svgs.iter().map(id).collect();
+                let rendered = ids.iter().cloned().zip(svgs).filter(|(id, _)| !known.contains(id)).map(|(id, svg)| (id, Arc::new(svg))).collect();
+                Ok((ids, rendered))
+            }
+        }
     }
 
     /// Highlight what is written at byte `offset` of `path` and scroll to
@@ -216,7 +239,7 @@ fn respond(stream: &mut TcpStream, status: &str, kind: &str, cache: &str, body: 
 /// Server-sent events: the page list (and error) after every compilation,
 /// and the box to highlight when the editor's cursor moves.
 fn events(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
-    write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\n\r\n")?;
+    write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache, no-transform\r\nX-Accel-Buffering: no\r\nConnection: keep-alive\r\n\r\n")?;
     let (mut seen, mut seen_hl) = (0, 0);
     loop {
         let msgs = {
@@ -302,7 +325,7 @@ function show(ids) {
       const img = document.createElement('img'); img.alt = 'Page ' + (i + 1);
       img.onclick = e => {
         const [x, y] = fraction(img, e);
-        fetch(`/jump?page=${i}&x=${x}&y=${y}`).then(r => r.json()).then(j => {
+        fetch(`jump?page=${i}&x=${x}&y=${y}`).then(r => r.json()).then(j => {
           if (j) status.textContent = `→ ${j.path.split(/[\\/]/).pop()}:${j.line}:${j.column}`;
           // Inside an editor's web view, tell the editor too.
           if (j && window.parent !== window) window.parent.postMessage({ type: 'rastrum-jump', jump: j }, '*');
@@ -315,7 +338,7 @@ function show(ids) {
     img.dataset.id = id;
     const next = new Image();
     next.onload = () => { if (img.dataset.id === id) img.src = next.src; };
-    next.src = '/page/' + id + '.svg';
+    next.src = 'page/' + id + '.svg';
   });
   while (pages.children.length > ids.length) pages.lastChild.remove();
   if (lastHighlight) highlight(lastHighlight, false);
@@ -343,13 +366,13 @@ addEventListener('scroll', () => {
     const y = innerHeight / 3;
     [...pages.children].forEach((div, i) => {
       const r = div.getBoundingClientRect();
-      if (r.top <= y && r.bottom >= y) fetch(`/scrolled?page=${i}&x=0.5&y=${(y - r.top) / r.height}`);
+      if (r.top <= y && r.bottom >= y) fetch(`scrolled?page=${i}&x=0.5&y=${(y - r.top) / r.height}`);
     });
   }, 250);
 });
 addEventListener('message', e => { if (e.data && e.data.type === 'rastrum-zoom') setZoom(zoom * e.data.factor); });
 function connect() {
-  const events = new EventSource('/events');
+  const events = new EventSource('events');
   events.onmessage = e => {
     const m = JSON.parse(e.data);
     if (m.type === 'highlight') return highlight(m.box, true);
@@ -375,7 +398,7 @@ mod tests {
     use super::*;
 
     pub(crate) fn get(addr: &str, path: &str) -> String {
-        let mut s = TcpStream::connect(addr.trim_start_matches("http://")).unwrap();
+        let mut s = TcpStream::connect(addr.trim_start_matches("http://").trim_end_matches('/')).unwrap();
         write!(s, "GET {path} HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
         let mut out = String::new();
         std::io::Read::read_to_string(&mut s, &mut out).unwrap();
@@ -394,7 +417,7 @@ mod tests {
         assert!(page.starts_with("HTTP/1.1 200"), "{page}");
         assert!(page.contains("immutable") && page.ends_with("<svg/>"));
         assert!(get(&p.url, "/page/nope.svg").starts_with("HTTP/1.1 404"));
-        assert!(get(&p.url, "/").contains("EventSource('/events')"));
+        assert!(get(&p.url, "/").contains("EventSource('events')"));
         assert!(get(&p.url, "/jump?page=0&x=0.5&y=0.5").ends_with("null"));
     }
 }

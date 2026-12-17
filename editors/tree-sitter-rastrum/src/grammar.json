@@ -42,6 +42,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "bare_duration"
+        },
+        {
+          "type": "SYMBOL",
           "name": "tab_note"
         },
         {
@@ -51,6 +55,10 @@
         {
           "type": "SYMBOL",
           "name": "rest"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "chord_symbol"
         },
         {
           "type": "SYMBOL",
@@ -325,6 +333,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "pitch"
+        },
+        {
+          "type": "SYMBOL",
           "name": "word"
         },
         {
@@ -336,6 +348,17 @@
           "name": "command"
         }
       ]
+    },
+    "pitch": {
+      "type": "TOKEN",
+      "content": {
+        "type": "PREC",
+        "value": 1,
+        "content": {
+          "type": "PATTERN",
+          "value": "[a-gA-G][xbn]*#[#xbn]*"
+        }
+      }
     },
     "call": {
       "type": "SEQ",
@@ -654,6 +677,17 @@
         }
       }
     },
+    "bare_duration": {
+      "type": "TOKEN",
+      "content": {
+        "type": "PREC",
+        "value": 1,
+        "content": {
+          "type": "PATTERN",
+          "value": "(0|1|2|4|8|16|32|64|128)\\.*"
+        }
+      }
+    },
     "tab_note": {
       "type": "TOKEN",
       "content": {
@@ -721,6 +755,47 @@
         }
       }
     },
+    "chord_symbol": {
+      "type": "TOKEN",
+      "content": {
+        "type": "PREC",
+        "value": 0,
+        "content": {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "PATTERN",
+              "value": "N\\.C\\.?|NC"
+            },
+            {
+              "type": "SEQ",
+              "members": [
+                {
+                  "type": "PATTERN",
+                  "value": "[A-G](#|b|♯|♭)*([0-9#b♯♭+°øΔ^,\\/-]|\\([^()\\[\\]\"\\n]*\\)|maj|min|mi|ma|m|M|dim|aug|sus|add|alt|omit|no|o|[A-G])*"
+                },
+                {
+                  "type": "REPEAT",
+                  "content": {
+                    "type": "SEQ",
+                    "members": [
+                      {
+                        "type": "STRING",
+                        "value": "|"
+                      },
+                      {
+                        "type": "PATTERN",
+                        "value": "[A-G](#|b|♯|♭)*([0-9#b♯♭+°øΔ^,\\/-]|\\([^()\\[\\]\"\\n]*\\)|maj|min|mi|ma|m|M|dim|aug|sus|add|alt|omit|no|o|[A-G])*"
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
     "rest": {
       "type": "TOKEN",
       "content": {
@@ -728,7 +803,7 @@
         "value": 2,
         "content": {
           "type": "PATTERN",
-          "value": "[rRs](0|1|2|4|8|16|32|64|128)?\\.*(\\*[0-9]+)?"
+          "value": "[rRsS](0|1|2|4|8|16|32|64|128)?\\.*(\\*[0-9]+)?"
         }
       }
     },
@@ -842,6 +917,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "bowing"
+        },
+        {
+          "type": "SYMBOL",
           "name": "fingering"
         },
         {
@@ -914,6 +993,17 @@
         "content": {
           "type": "PATTERN",
           "value": "-[<>!](@[A-Za-z0-9_-]+)?"
+        }
+      }
+    },
+    "bowing": {
+      "type": "IMMEDIATE_TOKEN",
+      "content": {
+        "type": "PREC",
+        "value": 3,
+        "content": {
+          "type": "PATTERN",
+          "value": "-[du]"
         }
       }
     },

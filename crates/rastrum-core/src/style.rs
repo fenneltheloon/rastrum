@@ -108,7 +108,7 @@ style_group!(TextStyle, "text", "Text", "Fonts and sizes for every kind of text.
     expression_size: f64 = 2.0; "Staff text (`^\"dolce\"`, `#markup[…]`) and ottava labels."
     tempo_size: f64 = 2.3; "Tempo marks and system text (`^\"Fine\"` in `#global[ … ]`)."
     name_size: f64 = 2.1; "Instrument names at the start of systems."
-    rehearsal_size: f64 = 2.4; "Rehearsal marks."
+    rehearsal_size: f64 = 2.8; "Rehearsal marks (about 14pt at the default rastral size, as in Dorico and MuseScore)."
     volta_size: f64 = 1.8; "Volta (ending) labels."
     label_size: f64 = 1.9; "Player labels in condensed staves (`1.`, `2.`, `a2`)."
 });
@@ -153,7 +153,8 @@ style_group!(NoteheadStyle, "noteheads", "Noteheads", "The shape and colour of n
 
 
 style_group!(AccidentalStyle, "accidentals", "Accidentals", "Which accidentals are printed: how long an accidental lasts, how double accidentals are cancelled, trill intervals and altered unisons. Cautionary accidentals have their own groups: `cautionary` (common practice), `modernist` and `second-viennese`." {
-    duration: String = s("common-practice"); "How long an accidental lasts. `common-practice`: until the end of the bar, at that staff position only (one octave), for every voice on the staff; key-signature notes need no accidental. `second-viennese`: one note only, and every note shows an accidental, naturals and key-signature notes included (see `second-viennese`). `modernist`: one note only; every note that differs from the key signature shows an accidental, and naturals that only cancel an earlier accidental are left out (see `modernist`)."
+    duration: String = s("common-practice"); "How long an accidental lasts. `common-practice`: until the end of the bar, at that staff position only (one octave), for every voice on the staff (or every staff of the instrument, with `scope: instrument`); key-signature notes need no accidental. `second-viennese`: one note only, and every note shows an accidental, naturals and key-signature notes included (see `second-viennese`). `modernist`: one note only; every note that differs from the key signature shows an accidental, and naturals that only cancel an earlier accidental are left out (see `modernist`)."
+    scope: String = s("staff"); "Which notes share accidentals. `staff`: each staff keeps its own, as engravers usually do: an F♯ in a piano's right hand does not affect an F in the left hand. `instrument`: the staves of one instrument share them, so the F in the left hand gets ♮, and the reminders of the `cautionary` group look across the staves too. A note on another staff that repeats an accidental still shows it again."
     double_cancellation: String = s("modern"); "A single sharp or flat after a double one at the same position: `modern` prints just the new accidental (♯ after 𝄪); `archaic` puts a natural in front of it (♮♯ after 𝄪)."
     trill_key_interval: bool = false; "Print the accidental of a trill's upper note above the trill sign even when the key signature already alters that note (the upper note of a trill on F♯ in E major is G♯)."
     altered_unisons: String = s("split-stem"); "A chord with the same note at two alterations (A♮ and A♯): `split-stem` puts the second note beside the first, with its accidental between them, on a short branch of the stem; `single-stem` puts both noteheads on one stem, side by side, with both accidentals in front."
@@ -172,11 +173,11 @@ style_group!(CautionaryStyle, "cautionary", "Cautionary accidentals", "Cautionar
     after_cue: String = s("show"); "A note of the part's own after a cue that introduced an accidental."
     written: String = s("show"); "A note written in the markup with the accidental the key signature already gives it (`f#` in D major, `bn` in C major), where no accidental is needed: writing it asks for a reminder. Applies under every duration rule."
     key_change: String = s("none"); "Notes in the bar after a change of key signature whose letter changed alteration (B♭ in E♭ major, then B in D major gets ♮)."
-    mid_bar_key_change: String = s("none"); "Notes after a key change in the middle of a bar. Reserved: key changes currently take effect at the next barline."
+    mid_bar_key_change: String = s("none"); "Notes after a key change in the middle of a bar, to the end of the bar: on letters whose alteration the change altered, and on letters given another alteration by an accidental before the change (a key signature in the bar replaces the accidentals before it). Changes at a barline follow `cautionary.key-change`."
     restate_after_cancellation: bool = false; "When a key change prints cancellation naturals (to C major or an open key), also give the following notes of those letters a cautionary: in the style of `cautionary.key-change`, or in parentheses when that is `none`."
     after_enharmonic: bool = true; "Keep a reminder on a note even when an enharmonic equivalent of the earlier accidental has been played since (B♭, then A♯, then B still gets ♮). `false` drops it."
     augmented_diminished: String = s("none"); "A note without an accidental that forms an augmented or diminished interval with a note that has one: sounding with it on the staff, or just before it in any voice on the staff (melodic tritones excepted)."
-    suppress_other_voices: bool = true; "Leave out reminders on a note that repeats the pitch and octave of an accidental in another voice of the staff. `false` gives such notes a cautionary, which helps in complex music for one player across voices."
+    suppress_other_voices: bool = true; "Leave out reminders on a note that repeats the pitch and octave of an accidental in another voice of the staff. A note on another staff of the instrument always shows it again (`accidentals.scope: instrument`). `false` gives such notes a cautionary, which helps in complex music for one player across voices."
 });
 
 style_group!(ModernistStyle, "modernist", "Modernist accidentals", "Options for the `modernist` duration rule (`accidentals.duration: modernist`)." {
@@ -236,10 +237,110 @@ style_group!(ArticulationStyle, "articulations", "Articulations", "Articulations
     color: String = s("auto"); "Colour of articulations, ornaments and fermatas; `auto` follows the note."
 });
 
-style_group!(ChordStyle, "chords", "Chord symbols", "Chord symbols from `#chords[ … ]` lines: where a staff's line puts them, and which staves show the system-wide line. Their font and size are `text.chord-font` and `text.chord-size`." {
+style_group!(ChordStyle, "chords", "Chord symbols", "Chord symbols from `#chords[ … ]` lines: how they are spelled and drawn, and where they go. `preset` sets every setting of how they look at once, in one of nine conventions; settings written with it, or after it, change it. Their font and size are `text.chord-font` and `text.chord-size`; distances are in staff spaces." {
+    preset: String = s("default"); "A set of appearance settings at once: `default`, `boston`, `brandt-roemer`, `indiana`, `new-york`, `nashville`, `jazz-standards`, `ross` or `japanese` (see the chord symbols chapter). Settings written in the same rule, or later, win over it."
     system: String = s("groups"); "Staves that show the system-wide `#chords[ … ]` line, written at the top level: `groups` (above the top staff of each bracketed group, and of each part outside a group), `top` (above the top staff of each system), `parts` (above the top staff of every part) or `none`. Hidden empty staves are skipped: the symbols go on the group's highest staff that is shown."
     place: String = s("above"); "Side of the staff for a `#chords[ … ]` line written in music without `place`: `above` or `below`."
-    staff_distance: f64 = 2.2; "Minimum distance from the middle of the staff to the baseline of chord symbols above it (and to their top below it), beyond the outer staff line."
+    root: String = s("letters"); "How roots are named: `letters` (C♯), `solfege` (Do♯) or `nashville` (scale degrees of the key: ♭3)."
+    root_accidental: String = s("baseline"); "Position of the root's accidental: `baseline`, `superscript` or `subscript`."
+    accidentals: String = s("symbols"); "Accidentals of letter roots: `symbols` (C♯) or `german` (Cis, Es)."
+    b_names: String = s("b"); "Names of B and B flat: `b` (B, B♭), `h` (H, B♭), `h-b` (H, B) or `natural` (B♮, B♭)."
+    solfege_c: String = s("do"); "Solfège name of C: `do` or `ut`."
+    solfege_d: String = s("re"); "Solfège name of D: `re` (Re) or `re-acute` (Ré)."
+    solfege_g: String = s("so"); "Solfège name of G: `so` or `sol`."
+    solfege_b: String = s("ti"); "Solfège name of B: `ti` or `si`."
+    nashville_accidental: String = s("before"); "Nashville numbers: the accidental `before` (♭6) or `after` (6♭) the scale degree."
+    nashville_accidentals: String = s("symbols"); "Nashville numbers: accidentals as `symbols` (♭6 ♯3) or `plus-minus` (−6 +3)."
+    pedal_text: String = s("ped."); "Word after a pedal note (`\"F ped\"`): `ped.`, `ped` or `pedal`, or any other text."
+    root_only_text: String = s("bass"); "Word after a root without a chord (`\"G bass\"`): `bass`, `only` or any other text."
+    major: String = s("none"); "Major triads: `none` (B♭), `triangle` (B♭△), `M` (B♭M), `ma` or `maj`."
+    minor: String = s("m"); "Minor chords: `m` (Fm), `min`, `mi`, `minus` (F−) or `MI` (small capitals)."
+    quality_position: String = s("baseline"); "Position of the major and minor qualities: `baseline`, `superscript` or `subscript`."
+    diminished: String = s("m-flat-5"); "Diminished triads: `m-flat-5` (A♭m♭5), `dim`, `dim-dot` (dim.) or `circle` (A♭°)."
+    diminished_seventh: String = s("dim7"); "Diminished seventh chords: `dim7`, `dim`, `dim-dot`, `circle` (A♭°) or `circle-7` (A♭°7)."
+    diminished_position: String = s("baseline"); "Position of `dim` as text: `baseline`, `superscript` or `subscript`."
+    circle_position: String = s("superscript"); "Position of the diminished circle: `baseline`, `superscript` or `subscript`."
+    half_diminished: String = s("m7-flat-5"); "Half-diminished chords: `m7-flat-5` (A♭m7♭5), `slashed-circle` (A♭ø) or `slashed-circle-7` (A♭ø7)."
+    half_diminished_position: String = s("superscript"); "Position of the slashed circle: `baseline`, `superscript` or `subscript`."
+    augmented: String = s("aug"); "Augmented chords: `aug`, `plus` (D♭+), `plus-5` (D♭+5) or `sharp-5` (D♭(♯5))."
+    augmented_position: String = s("baseline"); "Position of the augmented quality: `baseline`, `superscript` or `subscript`."
+    augmented_order: String = s("before"); "The augmented quality `before` (Caug7) or `after` (C7aug) the interval."
+    sus4: String = s("sus4"); "Suspended fourths: `sus4`, `sus` or `4`."
+    sus2: String = s("sus2"); "Suspended seconds: `sus2`, `sus` or `2`."
+    sus_position: String = s("baseline"); "Position of suspensions: `baseline`, `superscript` or `subscript`."
+    sus_case: String = s("lower"); "Case of `sus` and `aug`: `lower` or `upper` (small capitals)."
+    interval_position: String = s("baseline"); "Position of intervals (the 7 of G7): `baseline`, `superscript` or `subscript`."
+    interval_number: String = s("inline"); "The number after `maj` on the baseline: `inline` (Fmaj7) or `superscript` (Fmaj⁷)."
+    interval_number_subscript: String = s("inline"); "The number after `maj` in a subscript: `inline` (in the subscript) or `superscript`."
+    open_fifth: String = s("omit3"); "Root and fifth (`C5`): `omit3` (Comit3) or `5` (C5)."
+    six_nine: String = s("add"); "6/9 chords: `add` (C6add9), `linear` (C6/9), `diagonal`, `six-over-nine-line`, `six-over-nine`, `nine-over-six-line` or `nine-over-six`."
+    six_nine_altered: bool = true; "Use the 6/9 appearance also when the chord has other alterations."
+    major_seventh: String = s("maj7"); "Major sevenths: `maj7`, `Maj7`, `MA7`, `triangle` (F△7), `sharp-7` (F(♯7)) or `M7` (small capital M)."
+    major_seventh_position: String = s("baseline"); "Position of the major seventh: `baseline`, `superscript` or `subscript`."
+    triangle_seven: bool = true; "With `major-seventh: triangle`, write the 7 after the triangle (F△7, not F△)."
+    major_extended: String = s("implicit"); "Major seventh chords with a ninth and more: `implicit` (Cmaj9) or `explicit` (C9maj7)."
+    minor_major: String = s("maj7"); "The major seventh of minor and augmented chords: `maj7`, `Maj7`, `MA7`, `triangle`, `sharp-7` or `M7`."
+    minor_major_position: String = s("baseline"); "Its position: `baseline`, `superscript` or `subscript`."
+    minor_triangle_seven: bool = true; "With `minor-major: triangle`, write the 7 after the triangle."
+    minor_major_extended: String = s("implicit"); "Minor-major chords with a ninth and more: `implicit` (Cm(maj9)) or `explicit` (Cm9(maj7))."
+    minor_major_parentheses: bool = true; "Put the major seventh of minor and augmented chords in parentheses: Cm(maj7)."
+    alterations_position: String = s("superscript"); "Position of alterations and added notes in a row: `baseline`, `superscript` or `subscript`."
+    alterations: String = s("stacked"); "Two or more alterations: `stacked` (one above the other) or `linear` (in a row)."
+    alteration_accidental: String = s("before"); "The accidental of an alteration `before` (♭9) or `after` (9♭) its number."
+    alterations_stack: String = s("center"); "Stacked alterations: `center` (centred on the root) or `bottom` (on the root's baseline)."
+    alterations_align: String = s("left"); "Stacked alterations: `left` aligned or `center` aligned."
+    alteration_accidentals: String = s("symbols"); "Accidentals of alterations: `symbols` (♭5 ♯9), `plus-minus` (−5 +9) or `plus-flat` (♭5 +9)."
+    alteration_parentheses: String = s("always"); "Parentheses round alterations: `always`, `multiple` (for two or more) or `never`."
+    omit_text: String = s("omit"); "Word for omitted notes: `omit` (Comit3), `no` (Cno3) or any other text."
+    add_case: String = s("lower"); "Case of `add` and `omit`: `lower` or `upper` (small capitals)."
+    add: String = s("always"); "The word `add` before added notes: `always`, `implicit` (left out in chords with a sixth or seventh) or `never`."
+    alteration_separator: String = s("space"); "Between alterations in a row: `space`, `comma-unaltered` (a comma when an unaltered note is added), `comma-additions` (a comma when any note is added) or `comma`."
+    alt: String = s("double-both"); "Dominant chords written `alt` instead of their alterations: `double-both` (both fifths and both ninths altered), `double-either` (both fifths or both ninths, and the other altered), `single-both` (an altered fifth and an altered ninth) or `never`. A symbol written with `alt` is always shown so."
+    alt_text: String = s("Alt."); "Text of altered chords: `Alt.`, `Alt`, `alt`, `alt.`, `ALT` or any other text."
+    alt_position: String = s("baseline"); "Position of `alt`: `baseline`, `superscript` or `subscript`."
+    alt_parentheses: bool = false; "Put `alt` in parentheses: A♭7(alt.)."
+    bass_separator: String = s("slash"); "Between a chord and its bass note: `slash` (C/E) or `text` (C on E; see `bass-text`)."
+    bass_text: String = s("on"); "Word between a chord and its bass note with `bass-separator: text`."
+    bass_arrangement: String = s("linear"); "Bass notes: `linear` (C/E), `stacked` (over a line) or `diagonal`."
+    repeated_bass: String = s("bass-only"); "The same chord again over a new bass: `bass-only` (/B) or `full` (C/B)."
+    repeated_bass_within: f64 = 1.0; "With `repeated-bass: bass-only`, how close the chord before must be, in `repeated-bass-unit`s."
+    repeated_bass_unit: String = s("bars"); "Unit of `repeated-bass-within`: `bars` or `beats`."
+    polychords: String = s("stacked"); "Polychords (`\"D|C\"`): `stacked`, `diagonal` or `linear` (D/C)."
+    transposed_roots: String = s("all"); "Roots and bass notes at written pitch and in capo chords: `all` (the root for the key, whatever its accidentals), `no-double` (no double sharps or flats) or `no-double-uncommon` (no B♯, C♭, E♯ or F♭ either)."
+    bass_interval: String = s("simpler"); "When respelling makes the interval from root to bass complex (D♯/G): `simpler` (respell the root: E♭/G) or `complex` (keep it)."
+    mode_case: String = s("modes-title"); "Case of mode names (`\"C dorian\"`): `modes-title` (Phryg., mel. min.), `title` (Phryg., Mel. Min.) or `lower`."
+    mode_period: bool = true; "End abbreviated mode names with a period: Mixo."
+    mode_position: String = s("superscript"); "Position of mode names: `baseline`, `superscript` or `subscript`."
+    mode_gap: f64 = 0.25; "Gap between a root and its mode name."
+    capo_chords: String = s("both"); "Chord symbols of a part with a capo: `both` (the sounding chord, with the chord shape above it), `sounding` or `capo` (the shapes only)."
+    capo_style: String = s("italic"); "Capo chord symbols: `italic`, `normal` or `parentheses`."
+    capo_scale: f64 = 1.0; "Size of capo chord symbols, relative to the others."
+    capo_align: String = s("center"); "A capo chord symbol `center`ed above its chord, or `left` aligned with it."
+    capo_distance: f64 = 1.0; "Gap between capo chord symbols and the chord symbols under them."
+    paren_gap: f64 = 0.125; "Gap between a parenthesised chord symbol (`\"(C7)\"`) and its parentheses."
+    paren_height: f64 = 1.15; "Height of a chord symbol's parentheses relative to the symbol's height."
+    paren_scale_linear: bool = true; "Make a symbol's parentheses as tall as the whole symbol (its slash and raised parts), not only its root."
+    paren_suppress: String = s("final"); "In a parenthesised chord symbol, leave out the parentheses round its alterations: `final` (of the last chord), `final-closing` (of the last chord when nothing follows them), `all`, `all-closing` or `never`."
+    paren_bass_alterations: bool = true; "Keep the parentheses round alterations when a bass note follows them, whatever `paren-suppress` says."
+    align: String = s("left"); "A chord symbol's place at its note: `left` (its root starts at the notehead), `center` or `right`."
+    offset: f64 = 0.0; "Extra horizontal offset of left-aligned chord symbols."
+    align_system: bool = true; "Put all chord symbols of a staff in a system on one line; otherwise each goes as close to the staff as it can."
+    stacked_align: String = s("bottom"); "Stacked bass notes and polychords against the other symbols on the line: `bottom`, `middle` or `top`."
+    staff_distance: f64 = 2.0; "Ideal distance between the outer staff line and the chord symbols."
+    protrusion_distance: f64 = 0.75; "Distance from notes, stems and other things that reach out of the staff."
+    line_gap: f64 = 1.0; "Distance between two lines of chord symbols on the same side of a staff (the staff's own line and the system-wide line)."
+    avoid_collisions: bool = true; "Move chord symbols out from the staff clear of what sticks out of it. Off: they keep `staff-distance`, wherever the notes are."
+    superscript_offset: f64 = 0.625; "How far superscripts are raised."
+    subscript_offset: f64 = 0.25; "How far subscripts are lowered."
+    script_scale: f64 = 0.65; "Size of superscripts and subscripts, relative to the root."
+    stack_scale: f64 = 0.65; "Size of stacked alterations, relative to the root."
+    stack_gap: f64 = 0.25; "Vertical gap between stacked alterations."
+    alteration_gap: f64 = 0.5; "Horizontal gap between alterations in a row."
+    separator_gap: f64 = 0.5; "Gap after a comma between alterations."
+    alteration_paren_gap: f64 = 0.125; "Gap between alterations and their parentheses."
+    alteration_before_gap: f64 = 0.167; "Gap before the alterations."
+    separator_thickness: f64 = 0.1; "Thickness of the line of stacked bass notes and polychords."
+    separator_padding: f64 = 0.2; "Gap between that line and the chord symbols above and below it."
 });
 
 style_group!(DynamicStyle, "dynamics", "Dynamics and hairpins", "Dynamics, hairpins and pedal marks." {
@@ -261,6 +362,7 @@ style_group!(BarlineStyle, "barlines", "Barlines", "Barline thickness and how ba
     repeat_dot_separation: f64 = 0.16; "Gap between repeat dots and the barline."
     connect: String = s("groups"); "Barlines through staves: `groups` (through bracketed families and multi-staff instruments), `all` (through the whole system), `parts` (through each instrument's staves only) or `none`."
     double_before_key_change: bool = true; "Draw a double barline before a key change."
+    double_before_mid_bar_key_change: bool = true; "Draw a double barline before a key change in the middle of a bar. It does not start a new bar: bar numbers are unchanged."
     padding: f64 = 1.1; "Space between a barline and the first note after it."
     color: String = s("auto"); "Colour of barlines and repeat dots; `auto` is black."
 });
@@ -330,6 +432,9 @@ style_group!(MarkStyle, "marks", "Tempo and rehearsal marks", "Tempo marks, rehe
     rehearsal_sequence: String = s("letters"); "Automatic `#mark` labels: `letters` (A, B, … skipping I), `numbers` or `bar-numbers`."
     rehearsal_skip_i: bool = true; "Skip the letter I in automatic rehearsal letters."
     rehearsal_restart: String = s("movement"); "In a work with movements: `movement` (automatic rehearsal marks start again from A in each movement) or `never` (they run on through the work)."
+    rehearsal_align: String = s("barline"); "Where a rehearsal mark at the start of a bar goes: `barline` (centred on the barline; at the start of a system, at the start of the staff) or `note` (starting at the bar's first note)."
+    staff_distance: f64 = 1.0; "Least distance between the top staff line and tempo marks, rehearsal marks, segno, coda and system text. They sit as close to the staff as this and the music, chord symbols and other text under them allow."
+    padding: f64 = 0.4; "Least distance between these marks and anything drawn under or beside them."
 });
 
 style_group!(LyricStyle, "lyrics", "Lyrics", "Placement of lyrics." {
@@ -648,7 +753,19 @@ impl Style {
                 }
                 continue;
             };
-            for (k, v) in flatten(obj) {
+            // A chord symbol preset first: the layer's other settings win.
+            let mut entries = flatten(obj);
+            entries.sort_by_key(|(k, _)| !k.ends_with("chords.preset"));
+            let mut expanded = vec![];
+            for (k, v) in entries {
+                if k.ends_with("chords.preset") {
+                    if let Some(p) = v.as_str().and_then(crate::chord_symbols::preset) {
+                        expanded.extend(p);
+                    }
+                }
+                expanded.push((k, v));
+            }
+            for (k, v) in expanded {
                 let k = strip_category(k, &mut problems);
                 if !known.contains(&k) {
                     problems.push(unknown_key_message(&k, &known));
@@ -809,6 +926,7 @@ const CATEGORY_OF_KEY: &[(&str, Category)] = {
         ("chords.system", Layout),
         ("barlines.connect", Layout),
         ("barlines.double-before-key-change", Notation),
+        ("barlines.double-before-mid-bar-key-change", Notation),
         ("brackets.show", Layout),
         ("brackets.by-family", Layout),
         // How often bar numbers appear is layout; how they look is engraving.
@@ -825,6 +943,9 @@ const CATEGORY_OF_KEY: &[(&str, Category)] = {
         ("count.parentheses", Engraving),
         ("marks.metronome-scale", Engraving),
         ("marks.rehearsal-enclosure", Engraving),
+        ("marks.rehearsal-align", Engraving),
+        ("marks.staff-distance", Engraving),
+        ("marks.padding", Engraving),
         ("cues.size", Engraving),
         ("cues.label-staff-gap", Engraving),
         ("cues.label-gap", Engraving),
@@ -875,6 +996,8 @@ pub fn category(key: &str) -> Category {
 pub const TEMPLATES: &[&str] = &["score", "parts", "lead-sheet", "blank"];
 
 const CAUTION: &[&str] = &["none", "show", "parentheses"];
+const POSITIONS: &[&str] = &["baseline", "superscript", "subscript"];
+const SEVENTHS: &[&str] = &["maj7", "Maj7", "MA7", "triangle", "sharp-7", "M7"];
 
 /// Settings that take one of a fixed set of words, with the accepted words.
 pub const CHOICES: &[(&str, &[&str])] = &[
@@ -912,6 +1035,71 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("tab.chord-ties", &["each", "single"]),
     ("chords.system", &["groups", "top", "parts", "none"]),
     ("chords.place", &["above", "below"]),
+    ("chords.preset", &["default", "boston", "brandt-roemer", "indiana", "new-york", "nashville", "jazz-standards", "ross", "japanese"]),
+    ("chords.root", &["letters", "solfege", "nashville"]),
+    ("chords.root-accidental", POSITIONS),
+    ("chords.accidentals", &["symbols", "german"]),
+    ("chords.b-names", &["b", "h", "h-b", "natural"]),
+    ("chords.solfege-c", &["do", "ut"]),
+    ("chords.solfege-d", &["re", "re-acute"]),
+    ("chords.solfege-g", &["so", "sol"]),
+    ("chords.solfege-b", &["ti", "si"]),
+    ("chords.nashville-accidental", &["before", "after"]),
+    ("chords.nashville-accidentals", &["symbols", "plus-minus"]),
+    ("chords.major", &["none", "triangle", "M", "ma", "maj"]),
+    ("chords.minor", &["m", "min", "mi", "minus", "MI"]),
+    ("chords.quality-position", POSITIONS),
+    ("chords.diminished", &["m-flat-5", "dim", "dim-dot", "circle"]),
+    ("chords.diminished-seventh", &["dim7", "dim", "dim-dot", "circle", "circle-7"]),
+    ("chords.diminished-position", POSITIONS),
+    ("chords.circle-position", POSITIONS),
+    ("chords.half-diminished", &["m7-flat-5", "slashed-circle", "slashed-circle-7"]),
+    ("chords.half-diminished-position", POSITIONS),
+    ("chords.augmented", &["aug", "plus", "plus-5", "sharp-5"]),
+    ("chords.augmented-position", POSITIONS),
+    ("chords.augmented-order", &["before", "after"]),
+    ("chords.sus4", &["sus4", "sus", "4"]),
+    ("chords.sus2", &["sus2", "sus", "2"]),
+    ("chords.sus-position", POSITIONS),
+    ("chords.sus-case", &["lower", "upper"]),
+    ("chords.interval-position", POSITIONS),
+    ("chords.interval-number", &["inline", "superscript"]),
+    ("chords.interval-number-subscript", &["inline", "superscript"]),
+    ("chords.open-fifth", &["omit3", "5"]),
+    ("chords.six-nine", &["add", "linear", "diagonal", "six-over-nine-line", "six-over-nine", "nine-over-six-line", "nine-over-six"]),
+    ("chords.major-seventh", SEVENTHS),
+    ("chords.major-seventh-position", POSITIONS),
+    ("chords.major-extended", &["implicit", "explicit"]),
+    ("chords.minor-major", SEVENTHS),
+    ("chords.minor-major-position", POSITIONS),
+    ("chords.minor-major-extended", &["implicit", "explicit"]),
+    ("chords.alterations-position", POSITIONS),
+    ("chords.alterations", &["stacked", "linear"]),
+    ("chords.alteration-accidental", &["before", "after"]),
+    ("chords.alterations-stack", &["center", "bottom"]),
+    ("chords.alterations-align", &["left", "center"]),
+    ("chords.alteration-accidentals", &["symbols", "plus-minus", "plus-flat"]),
+    ("chords.alteration-parentheses", &["always", "multiple", "never"]),
+    ("chords.add-case", &["lower", "upper"]),
+    ("chords.add", &["always", "implicit", "never"]),
+    ("chords.alteration-separator", &["space", "comma-unaltered", "comma-additions", "comma"]),
+    ("chords.alt", &["double-both", "double-either", "single-both", "never"]),
+    ("chords.alt-position", POSITIONS),
+    ("chords.bass-separator", &["slash", "text"]),
+    ("chords.bass-arrangement", &["linear", "stacked", "diagonal"]),
+    ("chords.repeated-bass", &["bass-only", "full"]),
+    ("chords.repeated-bass-unit", &["bars", "beats"]),
+    ("chords.polychords", &["stacked", "diagonal", "linear"]),
+    ("chords.transposed-roots", &["all", "no-double", "no-double-uncommon"]),
+    ("chords.bass-interval", &["simpler", "complex"]),
+    ("chords.mode-case", &["modes-title", "title", "lower"]),
+    ("chords.mode-position", POSITIONS),
+    ("chords.capo-chords", &["both", "sounding", "capo"]),
+    ("chords.capo-style", &["italic", "normal", "parentheses"]),
+    ("chords.capo-align", &["center", "left"]),
+    ("chords.paren-suppress", &["final", "final-closing", "all", "all-closing", "never"]),
+    ("chords.align", &["left", "center", "right"]),
+    ("chords.stacked-align", &["bottom", "middle", "top"]),
     ("tab.tie-style", &["solid", "dashed"]),
     ("capo.notation", &["transposed", "sounding"]),
     ("pedals.opening", &["diagram", "names"]),
@@ -923,6 +1111,7 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("drawbars.show", &["diagram", "numbers", "both"]),
     ("accidentals.double-cancellation", &["modern", "archaic"]),
     ("accidentals.altered-unisons", &["split-stem", "single-stem"]),
+    ("accidentals.scope", &["staff", "instrument"]),
     ("accidentals.altered-unison-chords", &["one-side", "alternate"]),
     ("cautionary.other-octave", CAUTION),
     ("cautionary.next-bar", CAUTION),
@@ -967,6 +1156,11 @@ fn check_choices(merged: &mut Value, problems: &mut Vec<String>) {
             if allowed.contains(&w) {
                 *v = Value::String(w.into());
             }
+        }
+        // Whole numbers are words too (`open-fifth: 5`).
+        let n = v.as_f64().or_else(|| v.as_str().and_then(|s| s.parse::<f64>().ok()));
+        if let Some(n) = n.filter(|n| n.fract() == 0.0 && allowed.contains(&format!("{}", *n as i64).as_str())) {
+            *v = Value::String(format!("{}", n as i64));
         }
         let ok = v.as_str().map_or(false, |s| allowed.contains(&s));
         if !ok {

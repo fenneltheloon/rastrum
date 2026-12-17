@@ -14,7 +14,7 @@ use crate::glyphs::{defaults, glyph, EngravingDefaults};
 use crate::instruments::{Family, Notehead, StaffGrouping};
 use crate::model::{Bar, Dir, EvKind, Event, Mark, Score, Staff, TimeSig, TimeSymbol};
 use crate::pitch::{Frac, Key, FLAT_ORDER, SHARP_ORDER};
-use crate::render::{markup_plain, text_width, Canvas, Output, PageOut, SystemOut};
+use crate::render::{markup_plain, text_width, Canvas, Drawn, Output, PageOut, SystemOut};
 use crate::style::Style;
 use crate::Options;
 
@@ -24,6 +24,23 @@ mod tab;
 
 /// Space between a clef change drawn before a barline and the barline.
 const CLEF_CHANGE_GAP: f64 = 0.6;
+/// Space between a key signature in the middle of a bar and what follows it.
+const MID_KEY_GAP: f64 = 0.8;
+/// Space between the double barline before a key change inside a bar and the signature.
+const MID_KEY_BAR_GAP: f64 = 0.5;
+
+/// Width of a key signature as [`Layout::draw_key`] draws it: naturals that
+/// cancel the old key when the new one has none, else the new key's sharps
+/// or flats.
+fn key_width(key: Key, prev: Option<Key>) -> f64 {
+    if let Some(p) = prev {
+        if p.shows_cancellation(key) {
+            return p.fifths().unsigned_abs().min(7) as f64 * (glyph("accidentalNatural").width() + 0.1);
+        }
+    }
+    let g = if key.fifths() > 0 { "accidentalSharp" } else { "accidentalFlat" };
+    key.fifths().unsigned_abs().min(7) as f64 * (glyph(g).width() + 0.1)
+}
 
 fn ypos(pos: i32) -> f64 {
     -(pos as f64) / 2.0
@@ -148,8 +165,19 @@ fn art_glyph(a: Articulation, above: bool) -> Option<&'static str> {
         (Open, _) => "brassMuteOpen",
         (Stopped, _) => "brassMuteClosed",
         (Snap, _) => "pluckedSnapPizzicatoAbove",
-        (Breath, _) | (Caesura, _) => return None,
+        (Breath, _) | (Caesura, _) | (Retake, _) => return None,
     })
+}
+
+/// Stacking order of the marks beyond the staff, from the note outwards:
+/// bowings and other string and brass signs, then ornaments, then fermatas.
+fn art_far_rank(a: Articulation) -> u8 {
+    use Articulation::*;
+    match a {
+        UpBow | DownBow | Harmonic | Open | Stopped | Snap => 0,
+        Fermata => 2,
+        _ => 1,
+    }
 }
 
 /// Articulations that sit next to the notehead (vs. above the staff).
@@ -206,7 +234,17 @@ impl BeamLine {
 }
 
 /// Gap between the noteheads of crossing voices placed side by side.
-const VOICE_SHIFT_GAP: f64 = 0.25;
+/// How far the up-stem note of two voices crossed by a third or more moves
+/// right, in its neighbour's notehead widths: the heads overlap a little.
+const CROSSED_VOICE_SHIFT: f64 = 0.6;
+
+/// Can two notes of these durations (`log`: 0 breve, 1 whole, 2 half,
+/// 3 quarter…) share a notehead at a unison? Black noteheads can, whatever
+/// their flags; white ones only when they are the same note (two halves,
+/// two wholes).
+fn same_head(a: u8, b: u8) -> bool {
+    (a >= 3 && b >= 3) || a == b
+}
 
 /// A horizontal unit: a single measure, or several condensed into a multi-measure rest.
 #[derive(Clone, Debug)]
@@ -313,7 +351,21 @@ struct Engraver<'a> {
     /// each event's fingerings above and below, for slurs to clear.
     cur: std::cell::Cell<(usize, usize, usize)>,
     finger_edges: std::cell::RefCell<HashMap<(usize, usize, usize), (f64, f64)>>,
+    /// Each chord symbol of the staves' chords lines, drawn: (staff,
+    /// voice, event) → the symbol, and the capo chord above it.
+    chords: HashMap<(usize, usize, usize), (ChordDrawn, Option<ChordDrawn>)>,
+    /// The system-wide line's symbols at concert pitch, for spacing.
+    system_chord_widths: Vec<f64>,
 }
+
+use crate::chord_symbols::Drawn as ChordDrawn;
+
+/// What a chord symbol in a row links to (see [`Drawn`]).
+type ChordLink = ((usize, usize, usize), Drawn);
+/// A chord symbol for a row: where, what, its capo symbol and its link.
+type ChordItem = (f64, ChordDrawn, Option<ChordDrawn>, ChordLink);
+/// A chord symbol placed in a row: x, anchor, left edge, what, capo, link.
+type ChordPiece = (f64, &'static str, f64, ChordDrawn, Option<ChordDrawn>, ChordLink);
 
 pub fn engrave(score: &Score, style: &Style, page: &PageOut, opts: &Options) -> Output {
     let mut e = Engraver {
@@ -331,7 +383,10 @@ pub fn engrave(score: &Score, style: &Style, page: &PageOut, opts: &Options) -> 
         hs: style.notes.notehead_scale,
         cur: Default::default(),
         finger_edges: Default::default(),
+        chords: HashMap::new(),
+        system_chord_widths: vec![],
     };
+    e.compute_chords();
     e.compute_activity();
     e.compute_shapes();
     e.compute_units();
@@ -789,7 +844,17 @@ impl<'a> Engraver<'a> {
         e.graces.len() as f64 * step + 0.5
     }
 
-    /// Offset noteheads of two voices that would collide at the same time.
+    /// Offset noteheads of two voices that would collide at the same time,
+    /// following Gould (*Behind Bars*, "Two parts on a stave"):
+    ///
+    /// - The down-stem note goes on the left and the up-stem note on the
+    ///   right, so the stems sit on the outside and the noteheads nest:
+    ///   seconds, unisons that cannot share a head, and crossing voices.
+    /// - A unison shares its notehead when both heads look the same (both
+    ///   black, or both the same white note) and carry the same dots.
+    /// - A dotted note at a unison or a second goes on the right, so its dot
+    ///   is not caught between the noteheads. When both notes are dotted, the
+    ///   left note's dots move out to the right note's dot column.
     fn voice_collisions(&mut self, si: usize) {
         let st = &self.s.staves[si];
         let mut at: HashMap<Frac, Vec<(usize, usize)>> = HashMap::new();
@@ -811,29 +876,46 @@ impl<'a> Engraver<'a> {
             let (eu, el) = (&st.voices[uv].events[ue], &st.voices[lv].events[le]);
             let u_lo = eu.heads.iter().map(|h| h.pos).min().unwrap();
             let l_hi = el.heads.iter().map(|h| h.pos).max().unwrap();
+            // Steps from the down-stem voice's top note up to the up-stem
+            // voice's bottom note: 1 is a second, 0 a unison, below 0 the
+            // voices cross.
             let d = u_lo - l_hi;
             if d >= 2 {
                 continue;
             }
-            let su = &self.shapes[si][uv][ue];
-            let sl = &self.shapes[si][lv][le];
-            let right_of = |sh: &Shape, e: &Event| sh.head_dx.iter().cloned().fold(0.0, f64::max) + sh.head_w + if e.dots > 0 { sh.right - sh.dot_x + 0.2 } else { 0.0 };
-            let (shift_v, shift_e, off) = if d == 1 {
-                // A second apart: the upper voice moves right.
-                (uv, ue, right_of(sl, el))
-            } else if d == 0 && eu.heads.len() == 1 && el.heads.len() == 1 && (eu.log >= 3) == (el.log >= 3) && eu.log >= 2 && el.log >= 2 && eu.dots == el.dots {
-                // Unison of the same kind of notehead: shared.
+            if d == 0 && eu.heads.len() == 1 && el.heads.len() == 1 && same_head(eu.log, el.log) && eu.dots == el.dots {
+                // Unison of the same notehead: shared.
                 continue;
-            } else {
-                // Crossing or overlapping voices: the lower voice moves right,
-                // clear of the upper voice's noteheads.
-                (lv, le, right_of(su, eu) + VOICE_SHIFT_GAP)
-            };
-            let (other_v, other_e) = if shift_v == uv { (lv, le) } else { (uv, ue) };
-            let other_min_acc = self.shapes[si][other_v][other_e].acc_dx.iter().flatten().cloned().fold(f64::INFINITY, f64::min);
-            let sh = &mut self.shapes[si][shift_v][shift_e];
+            }
+            // Down-stem voice on the left, up-stem voice on the right, unless
+            // only the down-stem note is dotted at a unison or a second:
+            // then it goes right, so its dot is clear of the other note.
+            // (Crossed voices keep their order: swapped, their stems would
+            // run into each other.)
+            let swap = d >= 0 && el.dots > 0 && eu.dots == 0;
+            let ((rv, re), (left_v, left_e)) = if swap { ((lv, le), (uv, ue)) } else { ((uv, ue), (lv, le)) };
+            let (e_left, e_right) = (&st.voices[left_v].events[left_e], &st.voices[rv].events[re]);
+            let sl = &self.shapes[si][left_v][left_e];
+            let head_right = sl.head_dx.iter().cloned().fold(0.0, f64::max) + sl.head_w;
+            // Both dotted: the left note's dots join the right note's column.
+            let join_dots = e_left.dots > 0 && e_right.dots > 0 && d >= -1;
+            // Noteheads that share a step or sit a step apart touch side by
+            // side. Voices crossed by a third or more nest closer: the
+            // heads never meet, so they may overlap horizontally, as long
+            // as each stem stays clear of the other voice's head.
+            let u_hi = eu.heads.iter().map(|h| h.pos).max().unwrap();
+            let l_lo = el.heads.iter().map(|h| h.pos).min().unwrap();
+            let mut off = if !swap && u_hi <= l_lo - 2 { head_right - sl.head_w * (1.0 - CROSSED_VOICE_SHIFT) } else { head_right };
+            if e_left.dots > 0 && !join_dots {
+                // Clear the left note's dots.
+                off = off.max(sl.right + 0.2);
+            }
+            let other_min_acc = self.shapes[si][left_v][left_e].acc_dx.iter().flatten().cloned().fold(f64::INFINITY, f64::min);
+            let sh = &mut self.shapes[si][rv][re];
             sh.x_off = off;
             sh.right += off;
+            let right_dot_x = off + sh.dot_x;
+            let right_right = sh.right;
             // Keep accidentals where they were (left of the whole column)…
             for a in sh.acc_dx.iter_mut().flatten() {
                 *a -= off;
@@ -848,6 +930,11 @@ impl<'a> Engraver<'a> {
                     }
                     sh.left -= delta;
                 }
+            }
+            if join_dots {
+                let sl = &mut self.shapes[si][left_v][left_e];
+                sl.dot_x = sl.dot_x.max(right_dot_x);
+                sl.right = sl.right.max(right_right);
             }
         }
     }
@@ -949,13 +1036,21 @@ impl<'a> Engraver<'a> {
         for (t, _) in &s.marks {
             mark_measures[s.measure_at(*t)] = true;
         }
+        // Measures with a key change inside them are never part of a multi-bar rest.
+        let mut inner_key = vec![false; nm];
+        for st in &s.staves {
+            for (t, _, _) in &st.inner_keys {
+                inner_key[s.measure_at(*t)] = true;
+            }
+        }
         let mut i = 0;
         self.unit_of_measure = vec![0; nm];
         while i < nm {
             let mut j = i;
-            if condense && all_rest[i] && has_any[i] && s.measures[i].aligned {
+            if condense && all_rest[i] && has_any[i] && s.measures[i].aligned && !inner_key[i] {
                 while j + 1 < nm
                     && all_rest[j + 1]
+                    && !inner_key[j + 1]
                     && has_any[j + 1]
                     && s.measures[j + 1].aligned
                     && !mark_measures[j + 1]
@@ -1041,15 +1136,16 @@ impl<'a> Engraver<'a> {
         let chord_size = self.st.text.chord_size;
         // Collect column times and extents.
         // time, left, right, lyric half-width, chord-symbol width (left-aligned)
-        let mut cols: Vec<(Frac, f64, f64, f64, f64)> = vec![];
-        let mut add = |t: Frac, l: f64, r: f64, ly: f64, cw: f64| match cols.binary_search_by(|c| c.0.cmp(&t)) {
+        let mut cols: Vec<(Frac, f64, f64, f64, f64, f64)> = vec![];
+        let mut add = |t: Frac, l: f64, r: f64, ly: f64, cw: f64, cl: f64| match cols.binary_search_by(|c| c.0.cmp(&t)) {
             Ok(i) => {
                 cols[i].1 = cols[i].1.max(l);
                 cols[i].2 = cols[i].2.max(r);
                 cols[i].3 = cols[i].3.max(ly);
                 cols[i].4 = cols[i].4.max(cw);
+                cols[i].5 = cols[i].5.max(cl);
             }
-            Err(i) => cols.insert(i, (t, l, r, ly, cw)),
+            Err(i) => cols.insert(i, (t, l, r, ly, cw, cl)),
         };
         let mut only_measure_rests = true;
         // Syllables of each lyric line (staff, verse): time and the room
@@ -1063,8 +1159,8 @@ impl<'a> Engraver<'a> {
                     }
                     if e.kind == EvKind::Skip {
                         // A spacer in a chords line takes the room of its symbol.
-                        let cw = e.chord_symbol.as_ref().map_or(0.0, |cs| text_width(&chord_text(cs), chord_size, false));
-                        add(e.time, 0.0, 0.0, 0.0, cw);
+                        let (cl, cw) = self.chord_room(si, vi, ei);
+                        add(e.time, 0.0, 0.0, 0.0, cw, cl);
                         continue;
                     }
                     if !matches!(e.kind, EvKind::MeasureRest | EvKind::BarRepeat { .. }) {
@@ -1078,7 +1174,7 @@ impl<'a> Engraver<'a> {
                         ly = ly.max(left);
                         lyric_lines.entry((si, verse)).or_default().push((e.time, left, right));
                     }
-                    let mut cw = e.chord_symbol.as_ref().map_or(0.0, |cs| text_width(&chord_text(cs), chord_size, false));
+                    let (cl, mut cw) = self.chord_room(si, vi, ei);
                     // Texts that must fit in their bar reserve room like chord symbols.
                     for m in e.texts.iter().filter(|m| m.fit_bar) {
                         let size = self.markup_size(m, self.st.text.expression_size);
@@ -1088,20 +1184,33 @@ impl<'a> Engraver<'a> {
                     if st.clefs.iter().any(|(t, _)| *t == e.time && !t.is_zero() && *t != m.start) {
                         left += 3.0;
                     }
-                    add(e.time, left, sh.right, ly, cw);
+                    if let Some((k, old)) = st.inner_key_at(e.time).filter(|_| e.time != m.start && st.tab.is_none()) {
+                        left += self.mid_key_room(k, old);
+                    }
+                    add(e.time, left, sh.right, ly, cw, cl);
+                }
+            }
+        }
+        // Key changes inside a bar: room for the signature before the notes there.
+        for st in s.staves.iter().filter(|st| st.tab.is_none()) {
+            for (t, k, old) in &st.inner_keys {
+                if s.measure_at(*t) == u.first && *t != m.start {
+                    let clef = if st.clefs.iter().any(|(ct, _)| ct == t) { 3.0 } else { 0.0 };
+                    add(*t, self.mid_key_room(*k, *old) + clef, 0.0, 0.0, 0.0, 0.0);
                 }
             }
         }
         // The system-wide chord line.
         if self.st.chords.system != "none" {
-            for (t, cs) in &s.chords {
+            for (i, (t, _)) in s.chords.iter().enumerate() {
                 if s.measure_at(*t) == u.first {
-                    add(*t, 0.0, 0.0, 0.0, text_width(&chord_text(cs), chord_size, false));
+                    let (l, r) = self.chord_extent(self.system_chord_widths[i] * chord_size);
+                    add(*t, 0.0, 0.0, 0.0, r, l);
                 }
             }
         }
         if cols.is_empty() {
-            cols.push((m.start, 0.0, 0.0, 0.0, 0.0));
+            cols.push((m.start, 0.0, 0.0, 0.0, 0.0, 0.0));
         }
         // Barlines of single staves inside the measure need room.
         let inner = self.inner_bars(u.first);
@@ -1109,7 +1218,7 @@ impl<'a> Engraver<'a> {
         for (t, extra) in &inner {
             match cols.binary_search_by(|c| c.0.cmp(t)) {
                 Ok(i) => cols[i].1 += extra,
-                Err(i) => cols.insert(i, (*t, *extra, 0.0, 0.0, 0.0)),
+                Err(i) => cols.insert(i, (*t, *extra, 0.0, 0.0, 0.0, 0.0)),
             }
         }
         let end = m.start + m.len;
@@ -1225,7 +1334,7 @@ impl<'a> Engraver<'a> {
         // Consecutive chord symbols (left-aligned on their notes).
         let chords: Vec<usize> = (0..n).filter(|&i| cols[i].4 > 0.0).collect();
         for w in chords.windows(2) {
-            mins.push((w[0], w[1], cols[w[0]].4 + 0.8));
+            mins.push((w[0], w[1], cols[w[0]].4 + cols[w[1]].5 + 0.8));
         }
         if let Some(&i) = chords.last() {
             mins.push((i, n, cols[i].4 + 0.8 - pad));
@@ -1236,7 +1345,7 @@ impl<'a> Engraver<'a> {
             .staves
             .iter()
             .flat_map(|st| st.clefs.iter().filter(|(t, _)| *t == end && !t.is_zero() && !st.clefs_after.contains(t)))
-            .map(|(_, c)| glyph(c.change_glyph()).width())
+            .map(|(_, c)| c.change_width())
             .fold(0.0, f64::max);
         if clef_w > 0.0 {
             tail += clef_w + CLEF_CHANGE_GAP + 0.4;
@@ -1302,7 +1411,7 @@ impl<'a> Engraver<'a> {
             .staves
             .iter()
             .flat_map(|st| st.clefs.iter().filter(|(ct, _)| *ct == t && st.clefs_after.contains(ct)))
-            .map(|(_, c)| glyph(c.change_glyph()).width())
+            .map(|(_, c)| c.change_width())
             .fold(0.0, f64::max);
         if w > 0.0 { w + CLEF_CHANGE_GAP + 0.4 } else { 0.0 }
     }
@@ -1814,9 +1923,11 @@ impl<'a> Engraver<'a> {
             let lines: Vec<&str> = name.split('\n').collect();
             sys.scope = p.scope;
             let cy = (top + bot) / 2.0 + size * 0.33 - (lines.len() as f64 - 1.0) * size * 0.6;
-            for (li, line) in lines.iter().enumerate() {
-                sys.text(x0 - self.bracket_space() - 1.0, cy + li as f64 * size * 1.2, *line, size, "end", "normal", "name");
-            }
+            sys.linked((shown[0], 0, 0), Drawn::Part, |sys| {
+                for (li, line) in lines.iter().enumerate() {
+                    sys.text(x0 - self.bracket_space() - 1.0, cy + li as f64 * size * 1.2, *line, size, "end", "normal", "name");
+                }
+            });
             if p.tacet && sys_index == 0 {
                 let x = x0 + (x_end - x0) / 2.0;
                 sys.text(x, (top + bot) / 2.0 + 0.7, self.st.movements.tacet_text.clone(), self.st.text.name_size, "middle", "italic", "tacet");
@@ -1833,13 +1944,21 @@ impl<'a> Engraver<'a> {
         norm.append(sys, 0.0, -top);
         let svg = norm.to_svg(width, 0.0, height, self.o.embed_text, &self.st.text.font);
         let mut dynamics = std::collections::BTreeMap::new();
+        let mut glyphs = std::collections::BTreeMap::new();
         for t in norm.texts.iter().filter(|t| t.markup) {
+            if t.role == "chord" {
+                for g in t.text.split("#cs-glyph(\"").skip(1).filter_map(|r| r.split('"').next()) {
+                    glyphs.entry(g.to_string()).or_insert_with(|| inline_glyph(g));
+                }
+                continue;
+            }
             for d in crate::render::markup_dynamics(&t.text) {
                 dynamics.entry(d.to_string()).or_insert_with(|| inline_dynamic(d, self.st.dynamics.scale));
             }
         }
         SystemOut {
             dynamics,
+            glyphs,
             width,
             height,
             svg,
@@ -1906,17 +2025,79 @@ impl<'a> Engraver<'a> {
             if next_repeat {
                 kind = if kind == BarType::RepeatEnd { BarType::RepeatBoth } else { BarType::RepeatStart };
             }
+            let end = s.measures[u.last].start + s.measures[u.last].len;
             for &(a, b) in &spans {
                 let (ms, sts) = span_mids(a, b);
+                let from = c.boxes.len();
                 self.barline(c, x, self.staff_top(mids, a), self.staff_bot(mids, b), kind, &ms, &sts);
+                self.link_barline(c, from, end, (a..=b).filter(|&i| vis[i]), mids);
             }
         }
         // Start-repeat at the beginning of the system.
         let pf = self.prefix(plan.units.start, plan.first);
         if let Some(rx) = pf.repeat_x {
+            let start = s.measures[self.units[plan.units.start].first].start;
             for &(a, b) in &spans {
                 let (ms, sts) = span_mids(a, b);
+                let from = c.boxes.len();
                 self.barline(c, x0 + rx, self.staff_top(mids, a), self.staff_bot(mids, b), BarType::RepeatStart, &ms, &sts);
+                self.link_barline(c, from, start, (a..=b).filter(|&i| vis[i]), mids);
+            }
+        }
+        // Double barlines before key changes inside bars: through each run of
+        // connected staves that change key there, left of the furthest-left signature.
+        if self.st.barlines.double_before_mid_bar_key_change {
+            for ui in plan.units.clone() {
+                let u = &self.units[ui];
+                if u.multirest.is_some() {
+                    continue;
+                }
+                for mi in u.first..=u.last {
+                    let m = &s.measures[mi];
+                    let mut times: Vec<Frac> = s
+                        .staves
+                        .iter()
+                        .filter(|st| st.tab.is_none())
+                        .flat_map(|st| st.inner_keys.iter().map(|k| k.0))
+                        .filter(|t| *t > m.start && *t < m.start + m.len)
+                        .collect();
+                    times.sort();
+                    times.dedup();
+                    for t in times {
+                        let changes = |i: usize| vis[i] && s.staves[i].tab.is_none() && s.staves[i].inner_key_at(t).is_some();
+                        for &(a, b) in &spans {
+                            let mut i = a;
+                            while i <= b {
+                                if !changes(i) {
+                                    i += 1;
+                                    continue;
+                                }
+                                // A run of staves that change key here (hidden staves skipped).
+                                let mut run = vec![i];
+                                let mut j = i + 1;
+                                while j <= b && (!vis[j] || changes(j)) {
+                                    if vis[j] {
+                                        run.push(j);
+                                    }
+                                    j += 1;
+                                }
+                                let x = run
+                                    .iter()
+                                    .map(|&si| {
+                                        let (k, old) = s.staves[si].inner_key_at(t).unwrap();
+                                        self.mid_key_x(plan, si, t, mi, k, old)
+                                    })
+                                    .fold(f64::INFINITY, f64::min)
+                                    - MID_KEY_BAR_GAP;
+                                let (first, last) = (run[0], *run.last().unwrap());
+                                let ms: Vec<f64> = run.iter().map(|&k| mids[k]).collect();
+                                let sts: Vec<&Staff> = run.iter().map(|&k| &s.staves[k]).collect();
+                                self.barline(c, x, self.staff_top(mids, first), self.staff_bot(mids, last), BarType::Double, &ms, &sts);
+                                i = j;
+                            }
+                        }
+                    }
+                }
             }
         }
         // Barlines of individual parts inside polymetric stretches.
@@ -1937,10 +2118,27 @@ impl<'a> Engraver<'a> {
                         let last = *idx.last().unwrap();
                         let ms: Vec<f64> = idx.iter().map(|&i| mids[i]).collect();
                         let sts: Vec<&Staff> = idx.iter().map(|&i| &s.staves[i]).collect();
+                        let from = c.boxes.len();
                         self.barline(c, x, self.staff_top(mids, first), self.staff_bot(mids, last), kind, &ms, &sts);
+                        self.link_barline(c, from, b.start, idx.iter().copied(), mids);
                     }
                 }
             }
+        }
+    }
+
+    /// Link the barline at time `t` drawn since `from` to where each of the
+    /// `staves` it crosses writes it: one link per staff, over that staff.
+    fn link_barline(&self, c: &mut Canvas, from: usize, t: Frac, staves: impl Iterator<Item = usize>, mids: &[f64]) {
+        let drawn = c.boxes[from.min(c.boxes.len())..].to_vec();
+        let Some(x0) = drawn.iter().map(|b| b[0]).reduce(f64::min) else { return };
+        let x1 = drawn.iter().map(|b| b[2]).fold(f64::NEG_INFINITY, f64::max);
+        for si in staves {
+            let (top, bot) = (self.staff_top(mids, si) - 1.0, self.staff_bot(mids, si) + 1.0);
+            let at = c.boxes.len();
+            c.boxes.push([x0, top, x1, bot]);
+            c.link_to(at, (si, 0, 0), Drawn::Barline(t));
+            c.boxes.pop();
         }
     }
 
@@ -2036,7 +2234,8 @@ impl<'a> Engraver<'a> {
         }
     }
 
-    fn draw_bar_number(&self, c: &mut Canvas, x: f64, y: f64, n: i32, anchor: &'static str) {
+    #[allow(clippy::too_many_arguments)]
+    fn draw_bar_number(&self, c: &mut Canvas, si: usize, mi: usize, x: f64, y: f64, n: i32, anchor: &'static str) {
         let bn = &self.st.bar_numbers;
         let style: &'static str = match bn.style.as_str() {
             "normal" => "normal",
@@ -2045,7 +2244,7 @@ impl<'a> Engraver<'a> {
             _ => "italic",
         };
         let label = n.to_string();
-        c.enclosed_text(0, x, y, label, bn.size, anchor, style, "measure-number", bn.enclosure.as_str(), 0.12, 0.35);
+        c.linked((si, 0, 0), Drawn::BarNumber(mi), |c| c.enclosed_text(0, x, y, label, bn.size, anchor, style, "measure-number", bn.enclosure.as_str(), 0.12, 0.35));
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2057,7 +2256,7 @@ impl<'a> Engraver<'a> {
             let y = -half.max(2.0) - 1.6;
             let mode = self.st.bar_numbers.show.as_str();
             if sys_index > 0 && mode == "system" {
-                self.draw_bar_number(c, x0, y, s.measures[m_first].number, "start");
+                self.draw_bar_number(c, si, m_first, x0, y, s.measures[m_first].number, "start");
             }
             if mode == "interval" || mode == "all" {
                 let iv = self.st.bar_numbers.interval.max(1) as i32;
@@ -2069,9 +2268,9 @@ impl<'a> Engraver<'a> {
                             continue;
                         }
                         if mi == m_first {
-                            self.draw_bar_number(c, x0, y, n, "start");
+                            self.draw_bar_number(c, si, mi, x0, y, n, "start");
                         } else if mi == self.units[ui].first {
-                            self.draw_bar_number(c, plan.unit_x[ui - plan.units.start] - self.units[ui].change_width, y, n, "middle");
+                            self.draw_bar_number(c, si, mi, plan.unit_x[ui - plan.units.start] - self.units[ui].change_width, y, n, "middle");
                         }
                     }
                 }
@@ -2100,16 +2299,16 @@ impl<'a> Engraver<'a> {
         let pf = self.prefix(plan.units.start, sys_index == 0);
         let clef = st.clef_at(m0.start);
         let ci = clef.info();
-        c.glyph(ci.glyph, x0 + pf.clef_x, ypos(ci.glyph_pos));
+        c.linked((si, 0, 0), Drawn::Clef(m0.start), |c| c.glyph(ci.glyph, x0 + pf.clef_x, ypos(ci.glyph_pos)));
         let key = st.key_at(m0.start);
         if key.fifths() != 0 {
-            self.draw_key(c, x0 + pf.key_x, key, None, clef);
+            c.linked((si, 0, 0), Drawn::Key(m0.start), |c| self.draw_key(c, x0 + pf.key_x, key, None, clef));
         }
         let b0 = &st.bars[st.bar_at(m0.start)];
         if sys_index == 0 || (b0.show_time && b0.start == m0.start) {
             let tw = self.max_time_width(m0.start);
             let w = time_sig_width(&b0.time);
-            self.draw_time(c, x0 + pf.time_x + (tw - w) / 2.0, &b0.time);
+            c.linked((si, 0, 0), Drawn::Time(b0.start), |c| self.draw_time(c, x0 + pf.time_x + (tw - w) / 2.0, &b0.time));
         }
 
         // Bar numbers.
@@ -2124,7 +2323,7 @@ impl<'a> Engraver<'a> {
             let b = &st.bars[bi];
             if m.key_change {
                 if b.start == m.start && b.key_change {
-                    cx = self.draw_key(c, cx, st.keys[bi], Some(st.keys[bi.saturating_sub(1)]), st.clef_at(m.start));
+                    cx = c.linked((si, 0, 0), Drawn::Key(m.start), |c| self.draw_key(c, cx, st.keys[bi], Some(st.keys[bi.saturating_sub(1)]), st.clef_at(m.start)));
                     cx += 0.6;
                 } else {
                     let maxk = s.staves.iter().map(|o| o.key_at(m.start).fifths().abs()).max().unwrap_or(0);
@@ -2133,7 +2332,7 @@ impl<'a> Engraver<'a> {
             }
             if b.show_time && b.start == m.start {
                 let w = time_sig_width(&b.time);
-                self.draw_time(c, cx + (self.max_time_width(m.start) - w) / 2.0, &b.time);
+                c.linked((si, 0, 0), Drawn::Time(b.start), |c| self.draw_time(c, cx + (self.max_time_width(m.start) - w) / 2.0, &b.time));
             }
         }
         // Time signatures after this staff's own barlines inside polymetric stretches.
@@ -2146,7 +2345,7 @@ impl<'a> Engraver<'a> {
             for b in &st.bars {
                 if b.start > m.start && b.start < m.start + m.len && b.show_time {
                     let bx = self.inner_bar_x(plan, b.start, mi);
-                    self.draw_time(c, bx + 0.7, &b.time);
+                    c.linked((si, 0, 0), Drawn::Time(b.start), |c| self.draw_time(c, bx + 0.7, &b.time));
                 }
             }
         }
@@ -2174,11 +2373,23 @@ impl<'a> Engraver<'a> {
                 } else {
                     ex - 1.2 + CLEF_CHANGE_GAP
                 };
-                bar_x - glyph(g).width() - CLEF_CHANGE_GAP
+                bar_x - clef.change_width() - CLEF_CHANGE_GAP
             } else {
-                ex - glyph(g).width() - 0.8 - self.max_left_at(si, *t)
+                // Left of a key change at the same time.
+                let key_room = st.inner_key_at(*t).map_or(0.0, |(k, old)| self.mid_key_room(k, old));
+                ex - clef.change_width() - 0.8 - self.max_left_at(si, *t) - key_room
             };
-            c.glyph(g, gx, ypos(info.glyph_pos));
+            let k = clef.change_scale();
+            c.linked((si, 0, 0), Drawn::Clef(*t), |c| c.glyph_scaled(g, gx, ypos(info.glyph_pos), k, k));
+        }
+        // Key changes inside bars: just before the notes there.
+        for (t, k, old) in &st.inner_keys {
+            let mi = s.measure_at(*t);
+            if mi < m_first || mi > m_last || *t == s.measures[mi].start {
+                continue;
+            }
+            let kx = self.mid_key_x(plan, si, *t, mi, *k, *old);
+            c.linked((si, 0, 0), Drawn::Key(*t), |c| self.draw_key(c, kx, *k, Some(*old), st.clef_at(*t)));
         }
 
         // Events.
@@ -2209,8 +2420,8 @@ impl<'a> Engraver<'a> {
         let st = &self.s.staves[si];
         let cs = &self.st.count;
         let top = -staff_half_height(st);
-        for v in &st.voices {
-            for bc in &v.counts {
+        for (vi, v) in st.voices.iter().enumerate() {
+            for (ci, bc) in v.counts.iter().enumerate() {
                 let every = bc.every.unwrap_or(cs.every).max(1);
                 let parens = bc.parens.unwrap_or(cs.parentheses);
                 let bars = st.bars.iter().filter(|b| b.start >= bc.start && b.start < bc.end);
@@ -2225,10 +2436,28 @@ impl<'a> Engraver<'a> {
                     let w = text_width(&label, cs.size, false);
                     let mid = (start + end) / 2.0;
                     let under = c.top_over(mid - w / 2.0, mid + w / 2.0).min(top);
-                    c.text_in(bc.scope, mid, under - cs.gap, label, cs.size, "middle", "normal", "count");
+                    c.linked((si, vi, 0), Drawn::Count(ci), |c| c.text_in(bc.scope, mid, under - cs.gap, label, cs.size, "middle", "normal", "count"));
                 }
             }
         }
+    }
+
+    /// Width of the double barline before a key change inside a bar, with
+    /// the gaps around it (`barlines.double-before-mid-bar-key-change`).
+    fn mid_key_bar_room(&self) -> f64 {
+        let bs = &self.st.barlines;
+        if bs.double_before_mid_bar_key_change { 2.0 * bs.thin_thickness + bs.separation + MID_KEY_BAR_GAP + 0.8 } else { 0.0 }
+    }
+
+    /// Room a key change inside a bar takes before the notes there: its
+    /// double barline, the signature and the gap after it.
+    fn mid_key_room(&self, key: Key, old: Key) -> f64 {
+        self.mid_key_bar_room() + key_width(key, Some(old)) + MID_KEY_GAP
+    }
+
+    /// x where a key signature inside a bar starts, on staff `si`.
+    fn mid_key_x(&self, plan: &SystemPlan, si: usize, t: Frac, mi: usize, key: Key, old: Key) -> f64 {
+        self.x_of(plan, t, mi) - self.max_left_at(si, t) - MID_KEY_GAP - key_width(key, Some(old))
     }
 
     fn max_left_at(&self, si: usize, t: Frac) -> f64 {
@@ -2448,6 +2677,7 @@ impl<'a> Engraver<'a> {
         let ds = ns.dot_scale * k;
         let mut dot_positions: Vec<i32> = vec![];
         let up = sh.stem.map_or(true, |d| d == Dir::Up);
+        let lower_dots = !up && st.voices.len() > 1 && self.multi(si, e.measure) && st.tab.is_none();
         let acc_color = Style::color(&self.st.accidentals.color);
         for (i, h) in e.heads.iter().enumerate() {
             let g = self.head_glyph_of(si, e, h, up);
@@ -2481,7 +2711,10 @@ impl<'a> Engraver<'a> {
             }
             c.set_color(before);
             if e.dots > 0 {
-                let mut dp = if h.pos % 2 == 0 { h.pos + 1 } else { h.pos };
+                // A dot on a line moves into the space above, or below in the
+                // down-stem voice of two voices on a staff (Gould), so the two
+                // voices' dots stay apart.
+                let mut dp = if h.pos % 2 != 0 { h.pos } else if lower_dots { h.pos - 1 } else { h.pos + 1 };
                 if dot_positions.contains(&dp) {
                     dp -= 2;
                 }
@@ -2696,7 +2929,10 @@ impl<'a> Engraver<'a> {
                 None => {}
             }
         }
-        // Close articulations first, then fingering, then the rest beyond them.
+        // Close articulations first, then fingering, then the rest beyond
+        // them: bowings nearest, ornaments next, fermatas outermost.
+        let mut arts = e.arts.clone();
+        arts.sort_by_key(|a| art_far_rank(*a));
         for pass in 0..2 {
             if pass == 1 && has_fingers {
                 let (top, bottom) = self.draw_fingers(c, x, w, e, sh, multi_voice, edge_above, edge_below);
@@ -2708,12 +2944,12 @@ impl<'a> Engraver<'a> {
                 }
                 self.finger_edges.borrow_mut().insert(self.cur.get(), (top, bottom));
             }
-            for a in &e.arts {
+            for a in &arts {
                 let close = art_is_close(*a) && !rest;
                 if (pass == 0) != close {
                     continue;
                 }
-                if matches!(a, Articulation::Breath) {
+                if matches!(a, Articulation::Breath | Articulation::Retake) {
                     c.glyph_scaled("breathMarkComma", x + w + 0.8, -half - 0.6, sc, sc);
                     continue;
                 }
@@ -2919,7 +3155,7 @@ impl<'a> Engraver<'a> {
                         let x = self.ex(plan, si, vi, ei);
                         let xs = (x - 3.0).max(x0 + plan.prefix - 1.0);
                         let y = ypos(h.pos) + sign * 0.55;
-                        c.curve(xs, y, x - gap, y, sign * 0.7, ss.tie_midpoint_thickness, ss.tie_endpoint_thickness);
+                        c.linked((si, vi, ei - 1), Drawn::Tie, |c| c.curve(xs, y, x - gap, y, sign * 0.7, ss.tie_midpoint_thickness, ss.tie_endpoint_thickness));
                     }
                 }
                 if !h.tie || !in_sys {
@@ -2938,7 +3174,7 @@ impl<'a> Engraver<'a> {
                     continue;
                 }
                 let h_curve = (0.25 * (x2 - x1)).clamp(0.45, 1.2);
-                c.curve(x1, y, x2, y, sign * h_curve, ss.tie_midpoint_thickness, ss.tie_endpoint_thickness);
+                c.linked((si, vi, ei), Drawn::Tie, |c| c.curve(x1, y, x2, y, sign * h_curve, ss.tie_midpoint_thickness, ss.tie_endpoint_thickness));
             }
         }
     }
@@ -2949,7 +3185,7 @@ impl<'a> Engraver<'a> {
         let st = &self.s.staves[si];
         let v = &st.voices[vi];
         let clear = ss.clearance;
-        for &(a, b) in &v.slurs {
+        for (n, &(a, b)) in v.slurs.iter().enumerate() {
             let ea = &v.events[a];
             let eb = &v.events[b];
             if eb.measure < m_first || ea.measure > m_last {
@@ -3035,7 +3271,7 @@ impl<'a> Engraver<'a> {
             y1 += sign * lift;
             y2 += sign * lift;
             h = (h + depth * 0.5).min(6.0);
-            c.curve(x1, y1, x2, y2, sign * h, ss.midpoint_thickness, ss.endpoint_thickness);
+            c.linked((si, vi, 0), Drawn::Slur(n), |c| c.curve(x1, y1, x2, y2, sign * h, ss.midpoint_thickness, ss.endpoint_thickness));
         }
     }
 
@@ -3044,7 +3280,7 @@ impl<'a> Engraver<'a> {
         let ts = &self.st.tuplets;
         let st = &self.s.staves[si];
         let v = &st.voices[vi];
-        for t in &v.tuplets {
+        for (n, t) in v.tuplets.iter().enumerate() {
             let ea = &v.events[t.first];
             let eb = &v.events[t.last];
             if ea.measure < m_first || eb.measure > m_last {
@@ -3093,6 +3329,7 @@ impl<'a> Engraver<'a> {
             let lw = digits_width_tuplet(&label);
             let mid = (xa + xb) / 2.0;
             let yb = ext;
+            let from = c.boxes.len();
             if bracket {
                 let th = ts.bracket_thickness;
                 let gap = if label.is_empty() { 0.0 } else { lw / 2.0 + 0.4 };
@@ -3105,7 +3342,171 @@ impl<'a> Engraver<'a> {
                 let ny = if bracket { yb + 0.7 } else if above { yb } else { yb + 1.4 };
                 draw_digits(c, &label, mid - lw / 2.0, ny, "tuplet");
             }
+            c.link_to(from, (si, vi, 0), Drawn::Tuplet(n));
         }
+    }
+
+    // ── chord symbols ───────────────────────────────────────────────────
+
+    /// Draw every chord symbol of the staves' chords lines once, before
+    /// spacing, which needs their widths.
+    fn compute_chords(&mut self) {
+        let s = self.s;
+        let mut map = HashMap::new();
+        for (si, st) in s.staves.iter().enumerate() {
+            for (vi, v) in st.voices.iter().enumerate() {
+                let mut prev: Option<(Frac, &str)> = None;
+                for (ei, e) in v.events.iter().enumerate() {
+                    let Some(text) = &e.chord_symbol else { continue };
+                    let bass_only = prev.is_some_and(|(pt, p)| self.repeated_bass(p, text, pt, e.time));
+                    prev = Some((e.time, text));
+                    map.insert((si, vi, ei), self.chord_pair(si, text, e.time, bass_only));
+                }
+            }
+        }
+        self.chords = map;
+        let mut prev: Option<(Frac, &str)> = None;
+        let mut widths = vec![];
+        for (t, text) in &s.chords {
+            let bass_only = prev.is_some_and(|(pt, p)| self.repeated_bass(p, text, pt, *t));
+            prev = Some((*t, text));
+            let (d, capo) = self.chord_pair(0, text, *t, bass_only);
+            widths.push(d.width.max(capo.map_or(0.0, |c| c.width)));
+        }
+        self.system_chord_widths = widths;
+    }
+
+    /// Is `cur` the chord before (`prev`, at `pt`) over a new bass, close
+    /// enough to show only the bass?
+    fn repeated_bass(&self, prev: &str, cur: &str, pt: Frac, t: Frac) -> bool {
+        let cs = &self.st.chords;
+        if cs.repeated_bass != "bass-only" || !crate::chord_symbols::same_but_bass(prev, cur) {
+            return false;
+        }
+        let m = &self.s.measures[self.s.measure_at(pt)];
+        let unit = if cs.repeated_bass_unit == "beats" { 1.0 / m.time.den.max(1) as f64 } else { m.len.f64() };
+        t.f64() - pt.f64() <= cs.repeated_bass_within * unit + 1e-9
+    }
+
+    /// A chord symbol drawn for staff `si` at `t`, and the capo chord symbol
+    /// above it when the part has a capo there.
+    fn chord_pair(&self, si: usize, text: &str, t: Frac, bass_only: bool) -> (ChordDrawn, Option<ChordDrawn>) {
+        use crate::chord_symbols::{render, transpose, Context};
+        let cs = &self.st.chords;
+        let size = self.st.text.chord_size;
+        let st = self.s.staves.get(si);
+        let cx = Context { key: st.map(|st| st.key_at(t)), bass_only, capo: false };
+        let capo = st.and_then(|st| self.s.parts[st.part].frets.as_ref()).map(|fr| fr.capo_at(t)).filter(|f| *f > 0 && cs.capo_chords != "sounding");
+        match capo {
+            None => (render(text, cs, size, &cx), None),
+            Some(f) => {
+                let shape = transpose(text, crate::model::capo_interval(f).neg(), cs);
+                if cs.capo_chords == "capo" {
+                    (render(&shape, cs, size, &cx), None)
+                } else {
+                    (render(text, cs, size, &cx), Some(render(&shape, cs, size, &Context { capo: true, ..cx })))
+                }
+            }
+        }
+    }
+
+    /// Room a chord symbol of width `w` takes left and right of its note.
+    fn chord_extent(&self, w: f64) -> (f64, f64) {
+        let head = self.head_w(2);
+        let cs = &self.st.chords;
+        match cs.align.as_str() {
+            "center" => (((w - head) / 2.0).max(0.0), (w + head) / 2.0),
+            "right" => ((w - head).max(0.0), head),
+            _ => ((-cs.offset).max(0.0), w + cs.offset),
+        }
+    }
+
+    /// Room the chord symbol of an event takes left and right of its note.
+    fn chord_room(&self, si: usize, vi: usize, ei: usize) -> (f64, f64) {
+        match self.chords.get(&(si, vi, ei)) {
+            Some((d, capo)) => self.chord_extent(d.width.max(capo.as_ref().map_or(0.0, |c| c.width)) * self.st.text.chord_size),
+            None => (0.0, 0.0),
+        }
+    }
+
+    /// Where a chord symbol at a note at `x` goes: the anchor's x, the
+    /// anchor, and its left edge.
+    fn chord_x(&self, x: f64, head: f64, d: &ChordDrawn) -> (f64, &'static str, f64) {
+        let cs = &self.st.chords;
+        let w = d.width * self.st.text.chord_size;
+        match cs.align.as_str() {
+            "center" => (x + head / 2.0, "middle", x + head / 2.0 - w / 2.0),
+            "right" => (x + head, "end", x + head - w),
+            _ => (x + cs.offset, "start", x + cs.offset),
+        }
+    }
+
+    /// Draw a row of chord symbols (and their capo symbols) above or below
+    /// the staff edge `staff_edge`, clear of the music and of the row drawn
+    /// before (`edge`, which is moved out past this row). Returns the top
+    /// of the row.
+    fn place_chord_row(&self, c: &mut Canvas, pieces: &[ChordPiece], size: f64, staff_edge: f64, above: bool, edge: &mut Option<f64>) -> f64 {
+        let cs = &self.st.chords;
+        let sign = if above { -1.0 } else { 1.0 };
+        let ideal = staff_edge + sign * cs.staff_distance;
+        // The baseline of each symbol that keeps its inner edge clear.
+        let fit = |c: &Canvas, x0: f64, w: f64, top: f64, bottom: f64, ideal: f64, gap: f64, edge: Option<f64>| -> f64 {
+            let x1 = x0 + w;
+            if above {
+                let mut lim = ideal;
+                if cs.avoid_collisions {
+                    lim = lim.min(c.top_over(x0, x1) - gap);
+                }
+                if let Some(e) = edge {
+                    lim = lim.min(e - cs.line_gap);
+                }
+                lim + bottom.min(0.0) * size
+            } else {
+                let mut lim = ideal;
+                if cs.avoid_collisions {
+                    lim = lim.max(c.bottom_over(x0, x1) + gap);
+                }
+                if let Some(e) = edge {
+                    lim = lim.max(e + cs.line_gap);
+                }
+                lim + top * size
+            }
+        };
+        let mut ys: Vec<f64> = pieces.iter().map(|(_, _, x0, d, _, _)| fit(c, *x0, d.width * size, d.top, d.bottom, ideal, cs.protrusion_distance, *edge)).collect();
+        if cs.align_system && !ys.is_empty() {
+            let y = if above { ys.iter().copied().fold(f64::INFINITY, f64::min) } else { ys.iter().copied().fold(f64::NEG_INFINITY, f64::max) };
+            ys.iter_mut().for_each(|v| *v = y);
+        }
+        let mut outer = if above { f64::INFINITY } else { f64::NEG_INFINITY };
+        let mut capos = vec![];
+        for ((x, anchor, x0, d, capo, link), y) in pieces.iter().zip(&ys) {
+            c.linked(link.0, link.1, |c| c.chord_symbol(*x, *y, anchor, d, size));
+            let (t, b) = (y - d.top * size, y - d.bottom * size);
+            outer = if above { outer.min(t) } else { outer.max(b) };
+            if let Some(k) = capo {
+                let w = k.width * size;
+                let (kx, ka, kx0) = if cs.capo_align == "left" { (*x0, "start", *x0) } else {
+                    let mid = x0 + d.width * size / 2.0;
+                    (mid, "middle", mid - w / 2.0)
+                };
+                capos.push((kx, ka, kx0, k.clone(), if above { t } else { b }, *link));
+            }
+        }
+        if !capos.is_empty() {
+            let mut kys: Vec<f64> = capos.iter().map(|(_, _, _, k, inner, _)| if above { inner - cs.capo_distance + k.bottom.min(0.0) * size } else { inner + cs.capo_distance + k.top * size }).collect();
+            if cs.align_system {
+                let y = if above { kys.iter().copied().fold(f64::INFINITY, f64::min) } else { kys.iter().copied().fold(f64::NEG_INFINITY, f64::max) };
+                kys.iter_mut().for_each(|v| *v = y);
+            }
+            for ((x, anchor, _, k, _, link), y) in capos.iter().zip(&kys) {
+                c.linked(link.0, link.1, |c| c.chord_symbol(*x, *y, anchor, k, size));
+                outer = if above { outer.min(y - k.top * size) } else { outer.max(y - k.bottom * size) };
+            }
+        }
+        if outer.is_finite() {
+            *edge = Some(outer);
+        }
+        if above { outer.min(staff_edge) } else { outer.max(staff_edge) }
     }
 
     // ── annotations ─────────────────────────────────────────────────────
@@ -3150,8 +3551,8 @@ impl<'a> Engraver<'a> {
                 let mut dx = (x + w / 2.0 - total / 2.0).max(dyn_right + 0.5);
                 dyn_right = dx + total;
                 c.in_color(Style::color(&dy.color), |c| {
-                    for d in &e.dynamics {
-                        dx = draw_dynamic(c, d, dx, dyn_y, dsc) + 0.4;
+                    for (n, d) in e.dynamics.iter().enumerate() {
+                        dx = c.linked((si, vi, ei), Drawn::Dynamic(n), |c| draw_dynamic(c, d, dx, dyn_y, dsc)) + 0.4;
                     }
                 });
                 has_dyn_below |= dyn_below;
@@ -3210,8 +3611,10 @@ impl<'a> Engraver<'a> {
                     (if starts { open } else { open * 0.8 }, if ends { 0.0 } else { open * 0.5 })
                 };
                 c.in_color(Style::color(&dy.color), |c| {
-                    c.line(xa, yc - open_l, xb, yc - open_r, t);
-                    c.line(xa, yc + open_l, xb, yc + open_r, t);
+                    c.linked((si, vi, 0), Drawn::Hairpin(hi), |c| {
+                        c.line(xa, yc - open_l, xb, yc - open_r, t);
+                        c.line(xa, yc + open_l, xb, yc + open_r, t);
+                    });
                 });
                 has_dyn_below |= dyn_below;
             }
@@ -3226,11 +3629,13 @@ impl<'a> Engraver<'a> {
                 }
                 if let Some(down) = e.pedal {
                     let x = self.ex(plan, si, vi, ei);
-                    if down {
-                        c.glyph("keyboardPedalPed", x - 0.3, ped_y);
-                    } else {
-                        c.glyph("keyboardPedalUp", x, ped_y);
-                    }
+                    c.linked((si, vi, ei), Drawn::Pedal, |c| {
+                        if down {
+                            c.glyph("keyboardPedalPed", x - 0.3, ped_y);
+                        } else {
+                            c.glyph("keyboardPedalUp", x, ped_y);
+                        }
+                    });
                 }
             }
         }
@@ -3246,6 +3651,7 @@ impl<'a> Engraver<'a> {
                 }
                 for (verse, l) in e.lyrics.iter().enumerate() {
                     let Some(l) = l else { continue };
+                    let from = c.boxes.len();
                     let y = lyric_base + verse as f64 * ls * ly.line_height;
                     let x = self.ex(plan, si, vi, ei);
                     let w = self.shapes[si][vi][ei].head_w;
@@ -3299,6 +3705,7 @@ impl<'a> Engraver<'a> {
                             c.line(right + 0.25, y + 0.15, ex, y + 0.15, ly.extender_thickness);
                         }
                     }
+                    c.link_to(from, (si, vi, ei), Drawn::Lyric(verse));
                 }
             }
         }
@@ -3306,38 +3713,58 @@ impl<'a> Engraver<'a> {
         // Chord symbols, condensing labels and expression texts above / below.
         let mut above_y = c.min_y.min(-half) - 0.8;
         // Chord symbols: the staff's `#chords` lines, above or below, and
-        // the system-wide line on the staves `chords.system` chooses.
-        let mut chords_above: Vec<(f64, &str)> = vec![];
-        let mut chords_below: Vec<(f64, &str)> = vec![];
+        // the system-wide line on the staves `chords.system` chooses, each
+        // a row of its own, with capo chord symbols in a row above theirs.
+        let cs = &sty.chords;
+        let head = self.head_w(2);
+        let mut own_above: Vec<ChordItem> = vec![];
+        let mut own_below: Vec<ChordItem> = vec![];
         for (vi, v) in st.voices.iter().enumerate() {
             for (ei, e) in v.events.iter().enumerate() {
-                if let (true, Some(cs)) = (in_sys(e.measure), &e.chord_symbol) {
-                    let x = self.ex(plan, si, vi, ei);
-                    if v.chords.unwrap_or(true) { chords_above.push((x, cs)) } else { chords_below.push((x, cs)) }
+                if let (true, Some((d, capo))) = (in_sys(e.measure), self.chords.get(&(si, vi, ei))) {
+                    let item = (self.ex(plan, si, vi, ei), d.clone(), capo.clone(), ((si, vi, ei), Drawn::ChordSymbol));
+                    if v.chords.unwrap_or(true) { own_above.push(item) } else { own_below.push(item) }
                 }
             }
         }
+        let mut system_row: Vec<ChordItem> = vec![];
         if system_chords {
-            for (t, cs) in &s.chords {
+            let mut prev: Option<(Frac, &str)> = None;
+            for (n, (t, text)) in s.chords.iter().enumerate() {
                 let mi = s.measure_at(*t);
+                let bass_only = prev.is_some_and(|(pt, p)| self.repeated_bass(p, text, pt, *t));
+                prev = Some((*t, text));
                 if in_sys(mi) {
-                    chords_above.push((self.x_of(plan, *t, mi), cs));
+                    let bar = st.bar_at(*t);
+                    let iv = st.chord_transposition.get(bar).copied().unwrap_or_default();
+                    let shown = crate::chord_symbols::transpose(text, iv, cs);
+                    let (d, capo) = self.chord_pair(si, &shown, *t, bass_only);
+                    system_row.push((self.x_of(plan, *t, mi), d, capo, ((si, 0, 0), Drawn::SystemChord(n))));
                 }
             }
         }
-        let distance = sty.chords.staff_distance;
-        if !chords_above.is_empty() {
-            let chord_y = (above_y - 0.4).min(-half - distance);
-            for (x, cs) in &chords_above {
-                c.text(*x, chord_y, chord_text(cs), ts.chord_size, "start", "normal", "chord");
+        let size = ts.chord_size;
+        let mut rows_above: Vec<Vec<ChordItem>> = vec![];
+        rows_above.extend([own_above, system_row].into_iter().filter(|r| !r.is_empty()));
+        // The edge the next row must clear (above: its top), and whether a
+        // row of chord symbols was drawn there.
+        let mut edge: Option<f64> = None;
+        for row in rows_above {
+            let mut pieces = vec![];
+            for (x, d, capo, link) in &row {
+                let (x, anchor, x0) = self.chord_x(*x, head, d);
+                pieces.push((x, anchor, x0, d.clone(), capo.clone(), *link));
             }
-            above_y = chord_y - ts.chord_size;
+            let top = self.place_chord_row(c, &pieces, size, -half, true, &mut edge);
+            above_y = above_y.min(top - 0.2);
         }
-        if !chords_below.is_empty() {
-            let chord_y = (c.max_y + 0.6).max(half + distance - 0.6) + ts.chord_size * 0.7;
-            for (x, cs) in &chords_below {
-                c.text(*x, chord_y, chord_text(cs), ts.chord_size, "start", "normal", "chord");
-            }
+        if !own_below.is_empty() {
+            let mut edge = None;
+            let pieces: Vec<_> = own_below.iter().map(|(x, d, capo, link)| {
+                let (x, anchor, x0) = self.chord_x(*x, head, d);
+                (x, anchor, x0, d.clone(), capo.clone(), *link)
+            }).collect();
+            self.place_chord_row(c, &pieces, size, half, false, &mut edge);
         }
         // Lines from note to note and beside chords: part of the music,
         // which the texts keep clear of.
@@ -3387,11 +3814,11 @@ impl<'a> Engraver<'a> {
             for l in &e.labels {
                 let w = text_width(l, ts.label_size, false);
                 let y = clear(x, x + w, ts.label_size, above_at(c, x, x + w), true);
-                c.text(x, y, l.clone(), ts.label_size, "start", "normal", "label");
+                c.linked((si, vi, ei), Drawn::Event, |c| c.text(x, y, l.clone(), ts.label_size, "start", "normal", "label"));
             }
             // The lower voice of a staff with several voices puts its text below.
             let lower_voice = music_voices.len() > 1 && music_voices.iter().position(|&v| v == vi).is_some_and(|k| k > 0);
-            for m in &e.texts {
+            for (n, m) in e.texts.iter().enumerate() {
                 let size = self.markup_size(m, ts.expression_size);
                 let style = markup_style(m);
                 let anchor = if m.anchor.is_empty() { "start" } else { m.anchor };
@@ -3403,7 +3830,7 @@ impl<'a> Engraver<'a> {
                     Placement::Auto => lower_voice,
                 };
                 let y = if goes_below { clear(x0, x1, size, below_at(c, x0, x1, size), false) } else { clear(x0, x1, size, above_at(c, x0, x1), true) };
-                c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, if m.role.is_empty() { "expression" } else { m.role }, &m.args);
+                c.linked((si, vi, ei), Drawn::Text(n), |c| c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, if m.role.is_empty() { "expression" } else { m.role }, &m.args));
             }
         }
 
@@ -3482,6 +3909,7 @@ impl<'a> Engraver<'a> {
                 let ly = y + 0.25 * h - b;
                 drawn.push((xa, xb, ly - a, ly + b, lane, below));
                 let ty = ly + size * 0.35;
+                let from = c.boxes.len();
                 if let Some(t) = &start_text {
                     c.markup_in(l.spec.scope, xa, ty, &t.text, t.markup, size, "start", "normal", "line", "");
                 }
@@ -3504,12 +3932,13 @@ impl<'a> Engraver<'a> {
                     None if bx1 > bx0 + 0.3 => look.draw(c, (bx0, ly), (bx1, ly), starts, ends, hook),
                     None => {}
                 }
+                c.link_to(from, (si, vi, 0), Drawn::Line(shown[k]));
             }
         }
 
         // `#sul` and `#barre` lines: the label, then a line to the last note.
         for (vi, v) in st.voices.iter().enumerate() {
-            for l in &v.text_lines {
+            for (n, l) in v.text_lines.iter().enumerate() {
                 let (ea, eb) = (&v.events[l.start], &v.events[l.end]);
                 if eb.measure < m_first || ea.measure > m_last {
                     continue;
@@ -3522,6 +3951,7 @@ impl<'a> Engraver<'a> {
                 let label = if starts_here { l.label.clone() } else { format!("({})", l.label) };
                 let lw = text_width(&label, size, false);
                 let y = clear(xa, xb.max(xa + lw), size, above_at(c, xa, xb.max(xa + lw)), true);
+                let from = c.boxes.len();
                 c.text_in(l.scope, xa, y, label, size, "start", "normal", l.role);
                 let lx = xa + lw + 0.4;
                 let ly = y - size * 0.35;
@@ -3535,6 +3965,7 @@ impl<'a> Engraver<'a> {
                         c.line(xb, ly, xb, ly + 0.8, OCTAVE_LINE);
                     }
                 }
+                c.link_to(from, (si, vi, 0), Drawn::TextLine(n));
             }
         }
 
@@ -3566,6 +3997,7 @@ impl<'a> Engraver<'a> {
                     };
                     let size = ts.expression_size;
                     let scope = p.scope;
+                    let from = c.boxes.len();
                     if let Some(t) = &p.text {
                         let w = text_width(&crate::render::markup_plain(t), size, false);
                         let y = if below { clear(x, x + w, size, below_at(c, x, x + w, size), false) } else { clear(x, x + w, size, above_at(c, x, x + w), true) };
@@ -3620,8 +4052,10 @@ impl<'a> Engraver<'a> {
                             }
                         }
                     }
+                    c.link_to(from, (si, vi, ei), Drawn::HarpPedals);
                 }
-                for d in &e.drawbars {
+                for (di, d) in e.drawbars.iter().enumerate() {
+                    let from = c.boxes.len();
                     let ds = &sty.drawbars;
                     let show = d.show.as_deref().unwrap_or(ds.show.as_str());
                     let k = ds.scale;
@@ -3680,6 +4114,7 @@ impl<'a> Engraver<'a> {
                             c.text_in(d.scope, x, y, label, size, "start", "normal", "drawbars");
                         }
                     }
+                    c.link_to(from, (si, vi, ei), Drawn::Drawbars(di));
                 }
             }
         }
@@ -3708,6 +4143,7 @@ impl<'a> Engraver<'a> {
                 };
                 let es = ts.expression_size;
                 let y = if o > 0 { c.min_y.min(-half) - 0.6 } else { c.max_y.max(half) + 1.8 };
+                let from = c.boxes.len();
                 c.text(xa, y, label, es, "start", "italic", "ottava");
                 let lx = xa + text_width(label, es, false) + 0.3;
                 let ly = y - es * 0.35;
@@ -3716,6 +4152,7 @@ impl<'a> Engraver<'a> {
                     let hook = if o > 0 { 0.8 } else { -0.8 };
                     c.line(xb, ly, xb, ly + hook, OCTAVE_LINE);
                 }
+                c.link_to(from, (si, vi, start), Drawn::Ottava);
                 k += 1;
             }
         }
@@ -3761,16 +4198,17 @@ impl<'a> Engraver<'a> {
         let ts = &self.st.text;
         let in_sys = |m: usize| m >= m_first && m <= m_last;
         let mut rows = TextRows::new(c.max_y.max(half) + 1.2 + ts.tempo_size * 0.75, 1.0);
-        let mut marks: Vec<(Frac, &Markup)> = s
+        let mut marks: Vec<(usize, Frac, &Markup)> = s
             .marks
             .iter()
-            .filter_map(|(t, m)| match m {
-                Mark::Text(m) if m.placement == Placement::Below => Some((*t, m)),
+            .enumerate()
+            .filter_map(|(n, (t, m))| match m {
+                Mark::Text(m) if m.placement == Placement::Below => Some((n, *t, m)),
                 _ => None,
             })
             .collect();
-        marks.sort_by_key(|(t, _)| *t);
-        for (t, m) in marks {
+        marks.sort_by_key(|(_, t, _)| *t);
+        for (n, t, m) in marks {
             let mi = s.measure_at(t);
             if !in_sys(mi) {
                 continue;
@@ -3782,7 +4220,7 @@ impl<'a> Engraver<'a> {
             let w = text_width(&shown_text(m), size, style.starts_with("bold"));
             let (xa, xb) = span_of(x, w, anchor);
             let (_, y) = rows.place(xa, xb, size, 0);
-            c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, "system-text", &m.args);
+            c.linked((0, 0, 0), Drawn::Mark(n), |c| c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, "system-text", &m.args));
         }
     }
 
@@ -3851,7 +4289,7 @@ impl<'a> Engraver<'a> {
                 } else {
                     (half + cs.label_staff_gap).max(bot + cs.label_gap) + size * 0.75
                 };
-                c.text(x, y, label.clone(), size, "start", "normal", "cue-label");
+                c.linked((si, vi, ei), Drawn::CueLabel, |c| c.text(x, y, label.clone(), size, "start", "normal", "cue-label"));
             }
         }
     }
@@ -3875,54 +4313,49 @@ impl<'a> Engraver<'a> {
                 let xb = self.unit_end_x(plan, self.unit_of_measure[end]) - 0.4;
                 let y = top - 1.0;
                 let t = self.ed.repeat_ending_line_thickness;
+                let from = c.boxes.len();
                 c.line(xa, y, xb, y, t);
                 c.line(xa, y, xa, y + 2.0, t);
                 if matches!(s.measures[end].bar_end, BarType::RepeatEnd) {
                     c.line(xb, y, xb, y + 2.0, t);
                 }
                 c.text_in(0, xa + 0.5, y + 1.6, label.clone(), ts.volta_size, "start", "bold", "volta");
+                c.link_to(from, (0, 0, 0), Drawn::Volta(mi));
                 mi = end + 1;
                 continue;
             }
             mi += 1;
         }
-        let top = c.min_y.min(-half) - 1.0;
-        let mut marks: Vec<&(Frac, Mark)> = s.marks.iter().collect();
+        let mut marks: Vec<(usize, &(Frac, Mark))> = s.marks.iter().enumerate().collect();
         // Rehearsal marks first so tempo text follows them.
-        marks.sort_by_key(|(t, m)| (*t, !matches!(m, Mark::Rehearsal(..))));
+        marks.sort_by_key(|(_, (t, m))| (*t, !matches!(m, Mark::Rehearsal(..))));
         let mut cursor: Option<(Frac, f64)> = None;
-        // Marks that would overlap an earlier one move up a row.
-        let mut rows: Vec<f64> = vec![];
-        let row_h = ts.tempo_size.max(ts.rehearsal_size) * 1.45;
-        for (t, mark) in marks {
+        // Each mark sits as close to the staff as the music, chord symbols,
+        // voltas and the marks already placed under it allow: on the
+        // skyline of what is drawn between its left and right edges.
+        let pad = ms.padding;
+        let floor = -half - ms.staff_distance;
+        // The baseline of a mark spanning `xa..xb`, `desc` below its baseline.
+        let baseline = |c: &Canvas, xa: f64, xb: f64, desc: f64| c.top_over(xa - pad, xb + pad).min(floor) - pad - desc;
+        for (n, (t, mark)) in marks {
             let mi = s.measure_at(*t);
             if !in_sys(mi) || matches!(mark, Mark::Text(m) if m.placement == Placement::Below) {
                 continue;
             }
             let at_start = *t == s.measures[mi].start;
             let mut x = if at_start && mi == m_first { x0 } else { self.x_of(plan, *t, mi) };
-            let same_time = cursor.map_or(false, |(ct, _)| ct == *t);
             if let Some((ct, cx)) = cursor {
                 if ct == *t {
                     x = x.max(cx);
                 }
             }
             let width = self.mark_width(mark);
-            let row = if same_time {
-                rows.len().saturating_sub(1)
-            } else {
-                rows.iter().position(|&end| x >= end + 0.8).unwrap_or(rows.len())
-            };
-            if row == rows.len() {
-                rows.push(f64::NEG_INFINITY);
-            }
-            rows[row] = rows[row].max(x + width);
-            let top = top - row as f64 * row_h;
+            let from = c.boxes.len();
             match mark {
                 Mark::Tempo(tp) => {
                     let outer = std::mem::replace(&mut c.scope, tp.scope);
                     let size = ts.tempo_size;
-                    let y = top - 0.6;
+                    let y = baseline(c, x, x + width, size * 0.25);
                     let mut tx = x;
                     if let Some(text) = &tp.text {
                         c.text(tx, y, text.clone(), size, "start", "bold", "tempo");
@@ -3947,34 +4380,80 @@ impl<'a> Engraver<'a> {
                         c.text(tx + 0.1, y, s, size * 0.9, "start", "normal", "metronome");
                     }
                     c.scope = outer;
+                    cursor = Some((*t, x + width + 0.8));
                 }
                 Mark::Rehearsal(label, enclosure, scope) => {
                     let size = ts.rehearsal_size;
-                    let y = top - 0.8;
                     let w = text_width(label, size, true);
+                    let shape = enclosure.as_deref().unwrap_or(ms.rehearsal_enclosure.as_str());
+                    // At a barline inside the system the mark is centred on it.
+                    let on_bar = at_start && mi > m_first && ms.rehearsal_align != "note" && cursor.map_or(true, |(ct, _)| ct != *t);
+                    let bar = if on_bar { self.barline_centre(plan, mi) } else { None };
+                    let (x, anchor) = match bar {
+                        Some(bx) => (bx, "middle"),
+                        None => (x, "start"),
+                    };
+                    let (stroke, pad_x) = (0.16, 0.4);
+                    let (left, right) = span_of(x, w, anchor);
+                    // The enclosure's reach around the text (see `Canvas::enclosed_text`).
+                    let (xa, xb, desc) = match shape {
+                        "box" => (left - pad_x - stroke, right + pad_x + stroke, size * 0.25 + stroke),
+                        "circle" => {
+                            let rx = (w / 2.0 + pad_x + 0.05).max(size * 0.62);
+                            let mid = (left + right) / 2.0;
+                            (mid - rx - stroke, mid + rx + stroke, size * 0.29 + stroke)
+                        }
+                        _ => (left, right, size * 0.25),
+                    };
+                    let y = baseline(c, xa, xb, desc);
                     // The enclosure is part of the text, drawn by Typst, so
                     // that `#show mark: …` reaches it.
-                    let shape = enclosure.as_deref().unwrap_or(ms.rehearsal_enclosure.as_str());
-                    c.enclosed_text(*scope, x, y, label.clone(), size, "start", "bold", "rehearsal", shape, 0.16, 0.4);
-                    cursor = Some((*t, x + w + 1.4));
+                    c.enclosed_text(*scope, x, y, label.clone(), size, anchor, "bold", "rehearsal", shape, stroke, pad_x);
+                    cursor = Some((*t, xb + 0.8));
                 }
-                Mark::Segno => {
-                    c.glyph("segno", x, top - 0.6);
-                    cursor = Some((*t, x + glyph("segno").width() + 0.8));
-                }
-                Mark::Coda => {
-                    c.glyph("coda", x, top - 0.6);
-                    cursor = Some((*t, x + glyph("coda").width() + 0.8));
+                Mark::Segno | Mark::Coda => {
+                    let name = if matches!(mark, Mark::Segno) { "segno" } else { "coda" };
+                    let g = glyph(name);
+                    let y = baseline(c, x + g.bbox[0], x + g.bbox[2], g.bottom().max(0.0));
+                    c.glyph(name, x, y);
+                    cursor = Some((*t, x + g.width() + 0.8));
                 }
                 Mark::Text(m) => {
                     let size = self.markup_size(m, ts.tempo_size);
                     let style = markup_style(m);
                     let anchor = if m.anchor.is_empty() { "start" } else { m.anchor };
-                    c.markup_in(m.scope, x, top - 0.6, &m.text, m.markup, size, anchor, style, "system-text", &m.args);
+                    let (xa, xb) = span_of(x, width, anchor);
+                    let y = baseline(c, xa, xb, size * 0.25);
+                    c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, "system-text", &m.args);
                     cursor = Some((*t, x + width + 0.8));
                 }
             }
+            c.link_to(from, (0, 0, 0), Drawn::Mark(n));
         }
+    }
+
+    /// The middle of the barline at the start of measure `mi`, when that
+    /// barline is inside the system (not at its start).
+    fn barline_centre(&self, plan: &SystemPlan, mi: usize) -> Option<f64> {
+        let s = self.s;
+        let ui = self.unit_of_measure[mi];
+        if self.units[ui].first != mi || ui <= plan.units.start {
+            return None;
+        }
+        let x = self.unit_end_x(plan, ui - 1);
+        let bs = &self.st.barlines;
+        let (thin, thick) = (bs.thin_thickness, bs.thick_thickness);
+        let mut kind = self.bar_end_kind(mi - 1);
+        if s.measures[mi].repeat_start {
+            kind = if kind == BarType::RepeatEnd { BarType::RepeatBoth } else { BarType::RepeatStart };
+        }
+        Some(match kind {
+            BarType::Double => x - thin - bs.separation / 2.0,
+            BarType::Final | BarType::RepeatEnd => x - thick / 2.0,
+            BarType::RepeatStart => x + 0.2 + thick / 2.0,
+            BarType::RepeatBoth => x,
+            _ => x - thin / 2.0,
+        })
     }
 
     /// Estimated width of a system mark, for stacking.
@@ -4256,6 +4735,20 @@ fn dynamic_width(d: &str) -> f64 {
     dynamic_layout(d).1
 }
 
+/// A music font glyph as a small standalone SVG in staff spaces, for chord
+/// symbols (`#cs-glyph("csymAccidentalFlat")`), which scale it to their size.
+fn inline_glyph(name: &str) -> crate::render::InlineGlyphs {
+    const PAD: f64 = 0.1;
+    let g = glyph(name);
+    let (left, right) = (g.bbox[0] - PAD, g.bbox[2] + PAD);
+    let mut c = Canvas::new();
+    c.glyph(name, -left, 0.0);
+    let ascent = g.bbox[3].max(0.0) + PAD;
+    let descent = (-g.bbox[1]).max(0.0) + PAD;
+    let svg = c.to_svg(right - left, -ascent, ascent + descent, false, "");
+    crate::render::InlineGlyphs { svg, width: g.advance, left, ink: right - left, ascent, descent }
+}
+
 /// A dynamic as a small standalone SVG, for `#p` in staff and system text.
 fn inline_dynamic(d: &str, scale: f64) -> crate::render::InlineGlyphs {
     // Measure first: glyphs reach past their origin and advance (the tail
@@ -4282,19 +4775,10 @@ fn draw_dynamic(c: &mut Canvas, d: &str, x: f64, y: f64, scale: f64) -> f64 {
     x + width * scale
 }
 
-/// Prettify chord symbol text: accidentals after roots become ♭ / ♯.
+/// Prettify chord symbol text that Rastrum does not read as a chord
+/// symbol: accidentals after roots become ♭ / ♯.
 pub fn chord_text(s: &str) -> String {
-    let mut out = String::new();
-    let chars: Vec<char> = s.chars().collect();
-    for (i, &ch) in chars.iter().enumerate() {
-        let after_root = i > 0 && matches!(chars[i - 1], 'A'..='G');
-        match ch {
-            'b' if after_root => out.push('♭'),
-            '#' => out.push('♯'),
-            _ => out.push(ch),
-        }
-    }
-    out
+    crate::chord_symbols::written(s)
 }
 
 /// Events of voice `vi` grouped under automatic and manual beams (each group
@@ -4422,13 +4906,37 @@ mod tests {
     }
 
     #[test]
+    fn rehearsal_marks_sit_low_and_on_the_barline() {
+        // A chord symbol at the start of bar 2 and a rehearsal mark there:
+        // the mark sits beside the chord, not above it, centred on the barline.
+        let src = r#"#part(violin)[ #chords[ s1 | s2 "D" s2 ] c1 | #mark d1 ]"#;
+        let t = texts(src, &Options::default());
+        let mark = t.iter().find(|t| t.role == "rehearsal").unwrap();
+        let chord = t.iter().find(|t| t.role == "chord" && t.plain == "D").unwrap();
+        assert_eq!(mark.anchor, "middle");
+        assert!(mark.y > chord.y - chord.size, "mark {} stacked above chord {}", mark.y, chord.y);
+        assert!(mark.y > -2.0 - 1.0 - 0.4 - mark.size, "mark too high: {}", mark.y);
+        // `note`: at the bar's first note, as before.
+        let t = texts(&format!("#set mark(align: note)\n{src}"), &Options::default());
+        assert_eq!(t.iter().find(|t| t.role == "rehearsal").unwrap().anchor, "start");
+        // A chord under the mark lifts it clear.
+        let src = r#"#set mark(align: note)
+#part(violin)[ #chords[ s1 | "D" s1 ] c1 | #mark d1 ]"#;
+        let t = texts(src, &Options::default());
+        let mark = t.iter().find(|t| t.role == "rehearsal").unwrap();
+        let chord = t.iter().find(|t| t.role == "chord" && t.plain == "D").unwrap();
+        assert!(mark.y + mark.size * 0.25 < chord.y - chord.size * 0.75, "mark {} collides with chord {}", mark.y, chord.y);
+        assert_eq!(mark.size, 2.8);
+    }
+
+    #[test]
     fn system_chords_follow_the_setting() {
         // Flute and oboe share a bracket; the piano is a group of its own.
         let music = r#"#chords[ "Cmaj7" s1 ]
 #part(flute)[ e1 ] #part(oboe)[ c1 ] #part(piano)[ #staff[ g1 ] #staff[ c,1 ] ]"#;
         let count = |system: &str| {
             let src = format!("#set chords(system: {system})\n{music}");
-            texts(&src, &Options::default()).iter().filter(|t| t.role == "chord" && t.text == "Cmaj7").count()
+            texts(&src, &Options::default()).iter().filter(|t| t.role == "chord" && t.plain == "Cmaj7").count()
         };
         assert_eq!(count("groups"), 2);
         assert_eq!(count("top"), 1);
@@ -4440,7 +4948,7 @@ mod tests {
     fn staff_chords_above_and_below() {
         let src = r#"#part(violin)[ #chords[ "A" s1 ] #voices[ c'1 ][ #chords(place: below)[ "B" s1 ] ] ]"#;
         let t = texts(src, &Options::default());
-        let y = |s: &str| t.iter().find(|i| i.text == s).unwrap_or_else(|| panic!("no {s:?} in {t:?}")).y;
+        let y = |s: &str| t.iter().find(|i| i.plain == s).unwrap_or_else(|| panic!("no {s:?} in {t:?}")).y;
         assert!(y("A") < -2.0 && y("B") > 2.0, "{t:?}");
     }
 
@@ -4593,6 +5101,40 @@ mod spacing_tests {
     }
 
     #[test]
+    fn double_barline_before_a_mid_bar_key_change() {
+        // Vertical staff-high lines (barlines) and noteheads, by x.
+        let lines = |src: &str| -> (Vec<f64>, Vec<f64>) {
+            let out = crate::engrave(src, &crate::Options::default()).unwrap();
+            let svg = &out.systems[0].svg;
+            let attr = |tag: &str, name: &str| -> f64 {
+                let Some(i) = tag.find(&format!(" {name}=\"")) else { return 0.0 };
+                tag[i + name.len() + 3..].split('"').next().unwrap().parse().unwrap()
+            };
+            let (mut bars, mut heads) = (vec![], vec![]);
+            for tag in svg.split('<').skip(1) {
+                if tag.starts_with("use") && tag.contains("#g-notehead") {
+                    heads.push(match tag.find("translate(") {
+                        Some(i) => tag[i + 10..].split(' ').next().unwrap().parse().unwrap(),
+                        None => attr(tag, "x"),
+                    });
+                } else if tag.starts_with("line") && attr(tag, "x1") == attr(tag, "x2") && (attr(tag, "y2") - attr(tag, "y1")).abs() > 3.9 {
+                    bars.push(attr(tag, "x1"));
+                }
+            }
+            bars.sort_by(f64::total_cmp);
+            heads.sort_by(f64::total_cmp);
+            (bars, heads)
+        };
+        let src = "#part(flute)[ c4 d #key(D) e f | g1 ]";
+        let (on, heads) = lines(src);
+        let (off, _) = lines(&format!("#set barlines(double-before-mid-bar-key-change: false)\n{src}"));
+        assert_eq!(on.len(), off.len() + 2, "{on:?} {off:?}");
+        // The two new lines stand between the second and third notes.
+        let inner: Vec<_> = on.iter().filter(|x| **x > heads[1] && **x < heads[2]).collect();
+        assert_eq!(inner.len(), 2, "{on:?} {heads:?}");
+    }
+
+    #[test]
     fn wide_barlines_keep_the_last_note_clear() {
         // Bars ending with single, double, end-repeat and final barlines:
         // the last note of each keeps the same room before the barline's ink.
@@ -4629,5 +5171,51 @@ mod spacing_tests {
         for g in &gaps[1..] {
             assert!((g - gaps[0]).abs() < 0.4, "{gaps:?}");
         }
+    }
+
+    /// Left edge of each voice's event `ei` in a two-voice bar: (voice 0, voice 1).
+    fn voice_lefts(src: &str, ei: usize) -> (f64, f64) {
+        use crate::{engrave, Options};
+        let out = engrave(src, &Options::default()).unwrap_or_else(|d| panic!("{d:?}"));
+        let left = |v: usize| out.systems[0].links.iter().find(|l| l.what == crate::render::Drawn::Event && l.voice == v && l.event == ei).map(|l| l.bbox[0]).unwrap();
+        (left(0), left(1))
+    }
+
+    #[test]
+    fn voice_seconds_put_the_down_stem_note_left() {
+        // Upper voice a second above: the up-stem note goes right.
+        let (up, down) = voice_lefts("#part(violin)[ #voices[ d4 ][ c4 ] ]", 0);
+        assert!(up > down + 0.5, "up {up} down {down}");
+        // Crossing voices: still down-stem left, up-stem right.
+        let (up, down) = voice_lefts("#part(violin)[ #voices[ c4 ][ d4 ] ]", 0);
+        assert!(up > down + 0.5, "up {up} down {down}");
+        let (up, down) = voice_lefts("#part(violin)[ #voices[ c4 ][ e4 ] ]", 0);
+        assert!(up > down + 0.5, "up {up} down {down}");
+        // Crossed by a third or more, the heads nest closer than a second's.
+        let (su, sd) = voice_lefts("#part(violin)[ #voices[ c4 ][ d4 ] ]", 0);
+        assert!(up - down < su - sd - 0.2, "third {} second {}", up - down, su - sd);
+    }
+
+    #[test]
+    fn voice_unisons() {
+        // Black heads share, whatever their flags.
+        let (up, down) = voice_lefts("#part(violin)[ #voices[ c4 ][ c8 ] ]", 0);
+        assert!((up - down).abs() < 0.2, "up {up} down {down}");
+        // A half against a quarter cannot share: the up-stem note goes right.
+        let (up, down) = voice_lefts("#part(violin)[ #voices[ c2 ][ c4 ] ]", 0);
+        assert!(up > down + 0.5, "up {up} down {down}");
+        // A dotted note against an undotted one goes right.
+        let (up, down) = voice_lefts("#part(violin)[ #voices[ c4 ][ c4. ] ]", 0);
+        assert!(down > up + 0.5, "up {up} down {down}");
+    }
+
+    #[test]
+    fn voice_dotted_seconds() {
+        // Only the down-stem note dotted: it goes right, clear of its dot.
+        let (up, down) = voice_lefts("#part(violin)[ #voices[ d8 ][ c4. ] ]", 0);
+        assert!(down > up + 0.5, "up {up} down {down}");
+        // Both dotted: the usual order, without room for the left dot.
+        let (up, down) = voice_lefts("#part(violin)[ #voices[ d4. ][ c4. ] ]", 0);
+        assert!(up > down + 0.5 && up < down + 2.0, "up {up} down {down}");
     }
 }

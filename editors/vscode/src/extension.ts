@@ -2,8 +2,12 @@
 // and profile buttons. Everything that knows about music is in the language
 // server; this file is only the VS Code side of it.
 
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
 import * as vscode from "vscode";
 import {
+  ExecuteCommandRequest,
   LanguageClient,
   LanguageClientOptions,
   ServerOptions,
@@ -33,8 +37,37 @@ function settings() {
   };
 }
 
+function isExecutable(file: string): boolean {
+  try {
+    fs.accessSync(file, fs.constants.X_OK);
+    return fs.statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
+// The `rastrum` to run. A bare name is looked up on PATH, then where
+// `cargo install` puts it: VS Code started from a desktop launcher often has
+// a PATH without ~/.cargo/bin, and may not have the login shell's PATH yet
+// when the extension starts.
+function serverCommand(): string {
+  const setting = vscode.workspace.getConfiguration("rastrum").get<string>("serverPath", "rastrum").trim() || "rastrum";
+  if (setting.includes("/") || setting.includes("\\")) return setting.replace(/^~(?=[\\/])/, os.homedir());
+  const exts = process.platform === "win32" ? (process.env.PATHEXT ?? ".EXE").split(";").concat("") : [""];
+  const dirs = (process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
+  const cargoHome = process.env.CARGO_HOME || path.join(os.homedir(), ".cargo");
+  dirs.push(path.join(cargoHome, "bin"), path.join(os.homedir(), ".local", "bin"));
+  for (const dir of dirs) {
+    for (const ext of exts) {
+      const file = path.join(dir, setting + ext);
+      if (isExecutable(file)) return file;
+    }
+  }
+  return setting;
+}
+
 async function startClient(context: vscode.ExtensionContext) {
-  const command = vscode.workspace.getConfiguration("rastrum").get<string>("serverPath", "rastrum");
+  const command = serverCommand();
   const serverOptions: ServerOptions = { command, args: ["lsp"] };
   const clientOptions: LanguageClientOptions = {
     documentSelector: [{ scheme: "file", language: "rastrum" }],
@@ -62,11 +95,17 @@ async function startClient(context: vscode.ExtensionContext) {
     },
   };
   client = new LanguageClient("rastrum", "Rastrum", serverOptions, clientOptions);
+  // The server lists its commands (rastrum.preview, …) for every editor; the
+  // client would register them as VS Code commands, which clashes with this
+  // extension's own commands of the same names. They are sent with `run`.
+  const exec: any = client.getFeature(ExecuteCommandRequest.method);
+  exec.initialize = () => undefined;
   try {
     await client.start();
-  } catch (e) {
+  } catch (e: any) {
+    const reason = /ENOENT/.test(String(e?.message ?? e)) ? "not found" : String(e?.message ?? e);
     const pick = await vscode.window.showErrorMessage(
-      `Could not start \`${command} lsp\`. Install rastrum, or set rastrum.serverPath.`,
+      `Could not start \`${command} lsp\` (${reason}). Install rastrum, or set rastrum.serverPath.`,
       "Open settings",
     );
     if (pick) vscode.commands.executeCommand("workbench.action.openSettings", "rastrum.serverPath");

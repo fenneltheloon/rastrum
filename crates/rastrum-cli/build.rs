@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-/// The bundled fonts, relative to `assets/fonts`. `world.rs` lists the same.
+/// The bundled fonts, relative to `assets/fonts`. `bundle.rs` lists the same.
 const FONTS: &[&str] = &[
     "noto-serif/NotoSerif[wdth,wght].ttf",
     "noto-serif/NotoSerif-Italic[wdth,wght].ttf",

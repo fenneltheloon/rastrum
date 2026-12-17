@@ -3,18 +3,48 @@
 ## Key signatures
 
 ```rastrum
-#key(eb, major)
-#part(flute)[ e4 f g a | #key(e, major) e, f g a | #key(c, minor) c, d e f | #key(none) c d e f ]
+#key(Eb)
+#part(flute)[ e4 f g a | #key(E) e, f g a | #key(c) c, d e f | #key(d dorian) d e f g | #key(none) c d e f ]
 ```
 
-`#key` takes a tonic and a mode: `major` (the default), `minor`, `dorian`,
-`phrygian`, `lydian`, `mixolydian` or `locrian`. The mode can also be given
-as `mode: minor`. `#key(none)` removes the key signature.
+`#key` takes a tonic, written like a note, and optionally a mode. On its own,
+the case of the tonic's letter gives the mode: an uppercase letter is major
+and a lowercase one minor. Accidentals are spelt as for notes.
+
+| Write | Key |
+|---|---|
+| `#key(D)` | D major |
+| `#key(d)` | D minor |
+| `#key(Bb)`, `#key(F#)` | B♭ major, F♯ major |
+| `#key(bb)`, `#key(f#)` | B♭ minor, F♯ minor |
+| `#key(d lydian)`, `#key(d, lydian)` | D Lydian |
+| `#key(none)` | no key signature |
+
+Any other mode, `dorian`, `phrygian`, `lydian`, `mixolydian` or `locrian`,
+needs the full form, with the mode after the tonic or as `mode: lydian`.
+`major` and `minor` can be written out too: a written mode always wins, so
+`#key(d, major)` is D major whatever the case of the letter.
 Note names follow the key in effect: above, `e` is E♭ in the first bar and E♮
-after `#key(e, major)`, where `f` is F♯ (see
+after `#key(E)`, where `f` is F♯ (see
 [Pitch](pitch.md#pitch-names-and-accidentals)).
 Some instruments, such as the horn in F, have no key signature by default and
 use accidentals instead.
+
+### Key changes in the middle of a bar
+
+A `#key` can go anywhere in a bar. The new signature is drawn just before the
+notes it applies to, after a double barline, and the key holds from there on,
+into the following bars. The double barline does not start a new bar, and
+`#set barlines(double-before-mid-bar-key-change: false)` leaves it out:
+
+```rastrum
+#part(flute)[ c4 d #key(D) e f | g a b a | g f #key(Bb) e d | c1 ]
+```
+
+From the change on, notes need no accidentals for the new key, and accidentals
+written before it in the bar no longer apply. To remind the player of what the
+change altered, set `cautionary.mid-bar-key-change` (see
+[Key changes](../layout/accidentals.md#key-changes)).
 
 ## Time signatures
 

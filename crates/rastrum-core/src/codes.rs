@@ -164,7 +164,9 @@ breve, followed by any dots.
 ```
 "##;
 E0010, "dynamic or hairpin not attached", r##"Dynamics and hairpins attach to the note they start on with `-`: `c4-p`,
-`c4-<`, and a hairpin ends on a note with `-!` (or on a dynamic, `-!f`).
+`c4-<`, and a hairpin ends on a note with `-!` (or on a dynamic, `-!f`). The
+same `-` also attaches a bowing, `c4-d` (down-bow) or `c4-u` (up-bow); any
+other word after it is this error.
 
 ```rastrum,fail
 #part(violin)[ c4 p d e f ]
@@ -173,6 +175,9 @@ E0010, "dynamic or hairpin not attached", r##"Dynamics and hairpins attach to th
 ```rastrum
 #part(violin)[ c4-p d e f ]
 ```
+
+In a dynamics line, which holds only spacers, a dynamic or hairpin may stand on
+its own: it goes where it is written, `#dynamics[ p 2 < 2 | f ]`.
 "##;
 E0101, "cannot include file", r##"`#include "path"` could not read the file. Paths are relative to the file
 that includes them. In Typst, pass `loader: path => read(path)` so the
@@ -382,8 +387,9 @@ cannot be set in music, where a rule applies only to what follows it.
 ```
 "##;
 E0117, "chord symbols outside a chords line", r##"Chord symbols are written in a `#chords[ … ]` line, on spacers that keep time
-beside the music, as dynamics are in a `#dynamics[ … ]` line. A quoted string
-in ordinary music is an error, and so is a note or rest in a chords line. A
+beside the music, as dynamics are in a `#dynamics[ … ]` line, and need no
+quotes there. A quoted string in ordinary music is an error, and so is a note
+or rest in a chords line. A
 system-wide chords line, at the top level, has no `place`: the style setting
 `chords.system` chooses its staves.
 
@@ -394,7 +400,7 @@ system-wide chords line, at the top level, has no `place`: the style setting
 Move the symbols into a chords line:
 
 ```rastrum
-#part(violin)[ #chords[ "C" s2 "G7" s2 | "C" s1 ] c2 d2 | e1 ]
+#part(violin)[ #chords[ C s2 G7 s2 | C s1 ] c2 d2 | e1 ]
 ```
 "##;
 E0118, "every part is hidden", r##"`#show @label: none` hides a part from an output while keeping its music
@@ -408,9 +414,27 @@ rule for the parts that are only there to be cued.
 
 ```rastrum
 #part(oboe)[ c''1 | d''1 ]
+#set layout(template: "parts")
 #part(horn)[ #cue(@oboe)[ R1 ] e1 ]
 #show @oboe: none
 ```
+"##;
+E0119, "bare duration with nothing to repeat", r##"A duration on its own repeats the last note, chord or rest of the voice with
+the new length: `a4 8` is a quarter A and an eighth A, `r4 8` a quarter rest
+and an eighth rest. At the start of a voice there is nothing to repeat.
+
+```rastrum,fail
+#part(violin)[ 4 a8 b ]
+```
+
+Write the pitch of the first note:
+
+```rastrum
+#part(violin)[ a4 8 b ]
+```
+
+In a dynamics, chords or global line, where everything is a spacer, a duration
+on its own is a spacer and needs nothing before it: `#dynamics[ 2 2-< | 1-f ]`.
 "##;
 E0201, "tablature", r##"Tab notes (`3s5`: fret 3 on string 5) and the commands `#tuning`, `#capo`
 and `#tab` need a fretted instrument with that string.
@@ -708,6 +732,60 @@ Take the slur off, or give the melisma to a single syllable:
 
 ```rastrum
 #part(soprano)[ c4( d) e f | #lyrics[ Glo- ri- a ] ]
+```
+"##;
+W0019, "hidden part in a full score", r##"`#show @label: none` keeps a part's music for cues and leaves out its staff.
+It is meant for a part score that carries another player's part only to cue
+it, such as a shared stand.
+A full score leaves cues out, because every part normally has its own staff
+there, so a part hidden from it shows nowhere: the cues of it are not drawn,
+and its players' staves show only their rests.
+
+The warning is given when a full score is engraved with a part hidden from
+every output. Here the file has no template, so it engraves as a full score:
+
+```rastrum
+#part(bass-guitar)[ d8 8 8 8 8 8 8 8 ]
+#part(drums)[ #cue(@bass-guitar)[ R ] ]
+#show @bass-guitar: none
+```
+
+Pick what the file is for:
+
+- A part score that only cues the bass: `#set layout(template: "parts")`.
+  `rastrum parts` and `--part drums` engrave part scores too, whatever the
+  template.
+- A full score without the bass's staff, and part scores that show it:
+  `#score[ #show @bass-guitar: none ]`.
+- Part scores without the bass, and a full score that shows it:
+  `#parts[ #show @bass-guitar: none ]`.
+- Cues in the full score as well: `#set cues(in-score: on)`.
+
+```rastrum
+#set layout(template: "parts")
+#part(bass-guitar)[ d8 8 8 8 8 8 8 8 ]
+#part(drums)[ #cue(@bass-guitar)[ R ] ]
+#show @bass-guitar: none
+```
+"##;
+W0020, "note inside a cue", r##"A cue's brackets hold the part's own music for the span the cue covers,
+usually rests: the cued notes are drawn over them, in the cued part's clef, and
+the part's own clef returns after the brackets. A note of the part's own inside
+the brackets is drawn under the cue and in the cue's clef, which is rarely
+what was meant.
+
+Here the drums come back in the second bar, still inside the cue:
+
+```rastrum,part=drums
+#part(bass-guitar)[ d8 8 8 8 8 8 8 8 ]
+#part(drums)[ #cue(@bass-guitar)[ R | bd1 ] ]
+```
+
+Close the brackets where the part comes back in:
+
+```rastrum,part=drums
+#part(bass-guitar)[ d8 8 8 8 8 8 8 8 ]
+#part(drums)[ #cue(@bass-guitar)[ R ] | bd1 ]
 ```
 "##;
 }

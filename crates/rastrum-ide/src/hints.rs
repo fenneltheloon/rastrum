@@ -87,6 +87,11 @@ pub fn inlay_hints(text: &str, events: &[EventInfo], config: &HintConfig, range:
 /// True if a note as written gives its duration (`c4`, `<c e>2.`, `r8`).
 fn has_duration(written: &str, kind: &str) -> bool {
     let w = written.trim();
+    // A full-bar spacer (`S`, `*4`) and a bare duration in a line of spacers
+    // (`2`) need no hint.
+    if kind == "spacer" && w.starts_with(|c: char| c.is_ascii_digit() || c == '*' || c == 'S') {
+        return true;
+    }
     // Tab notes (`2s4`) start with a fret number.
     if kind == "note" && w.starts_with(|c: char| c.is_ascii_digit()) {
         return w.split_whitespace().count() > 1;
@@ -136,5 +141,16 @@ mod tests {
         assert_eq!(durs, ["8"]);
         let lines = inlay_hints(src, &a.events, &HintConfig { bar_numbers: "line".into(), ..Default::default() }, 0..src.len());
         assert_eq!(lines.iter().map(|h| h.label.as_str()).collect::<Vec<_>>(), ["m.1", "m.2"]);
+    }
+
+    #[test]
+    fn spacers_without_s_need_no_duration_hint() {
+        let src = "#part(flute)[ #dynamics[ 2-p 2 | S | *2 | s4 s s2 ] c1 | c1 | c1 | c1 | c1 ]";
+        let a = rastrum_core::analysis::analyze(src, &rastrum_core::source::no_loader, &Default::default());
+        let config = HintConfig { durations: true, ..Default::default() };
+        let h = inlay_hints(src, &a.events, &config, 0..src.len());
+        let durs: Vec<(&str, usize)> = h.iter().filter(|h| h.kind == HintKind::Duration).map(|h| (h.label.as_str(), h.offset)).collect();
+        // Only the `s` that carries over its quarter.
+        assert_eq!(durs, [("4", src.find("s s2").unwrap() + 1)]);
     }
 }

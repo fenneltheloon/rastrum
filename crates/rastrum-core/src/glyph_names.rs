@@ -115,4 +115,8 @@ pub const GLYPH_NAMES: &[&str] = &[
     "restHBarLeft", "restHBarMiddle", "restHBarRight",
     // lyrics
     "lyricsElision",
+    // chord symbols
+    "csymAccidentalFlat", "csymAccidentalSharp", "csymAccidentalNatural",
+    "csymAccidentalDoubleFlat", "csymAccidentalDoubleSharp", "csymDiminished",
+    "csymHalfDiminished", "csymAugmented", "csymMajorSeventh", "csymMinor",
 ];

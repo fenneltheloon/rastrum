@@ -22,6 +22,37 @@ so `c4 d e f` is four quarter notes. The first note of a staff defaults to a qua
 #part(flute)[ c4. d8 e4.. f16 | g2. r4 ]
 ```
 
+## Repeating a note or rest
+
+A duration on its own repeats the last note, chord or rest with the new
+length, so repeated pitches need not be written out again:
+
+```rastrum
+#part(flute)[ a4 8 8 4. 8 | <c e g>2 4 4 | f#8 8 8 8 r8 8 f#4~ | 4 r4 2 ]
+```
+
+`a4 8` is a quarter A and an eighth A. The duration carries on from there as
+usual, so `a4 8 b` ends on an eighth B, and the next pitch is placed from the
+repeated note. A few things to know:
+
+- **Chords** repeat whole: `<c e g>2 4` is two C major chords.
+- **Rests** repeat as rests: `r8 8` is two eighth rests, and `R 4` a full-bar
+  rest followed by a quarter rest. Spacers and rhythm slashes repeat the same
+  way (`s2 4`, `/2 4`). A duration with nothing before it in the voice is an
+  error ([E0119](../reference/diagnostics.md#e0119)).
+- **Ties, slurs, beams and articulations** attach as they do to any note:
+  `a4~ 8`, `a8[ 8 8 8 ]`, `a4 8* 8*`.
+- **Accidentals** come with the pitch and are printed by the usual rules: a
+  repeated F♯ shows no sharp in the same bar, and shows it again in the next.
+  What was written on the first note alone is not repeated: a forced `!` or
+  cautionary `?` accidental, and fingerings.
+- **Tab notes** take their duration from the number after them (`2s4 8`), so
+  `2s4 8 8` is an eighth on fret 2 and another one.
+- Grace notes repeat the grace note before them: `#grace[ d16 32 ]`.
+
+Numbers that are not note values, such as `3`, are still errors; a tuplet is
+`#tuplet(3)[ c8 d e ]`.
+
 ## Rests
 
 | Write | Meaning |
@@ -30,7 +61,8 @@ so `c4 d e f` is four quarter notes. The first note of a staff defaults to a qua
 | `R` | a full-bar rest, centred in the bar, whatever the meter |
 | `R*4` | four bars of rest; shown as one multi-bar rest in parts |
 | `s4` | an invisible spacer: takes time, prints nothing |
-| `s1*8` | eight bars of spacer (useful in `#global[ … ]` blocks) |
+| `S` | a full-bar spacer, whatever the meter |
+| `s1*8` `S*8` | eight bars of spacer (useful in `#global[ … ]` blocks) |
 
 ```rastrum
 #time(3/4)
@@ -60,6 +92,42 @@ second voice enters partway through a bar:
   ]
 ]
 ```
+
+## Spacers
+
+A dynamics line, a chords line and `#global[ … ]` hold only spacers, so there
+the `s` can be left out: a duration on its own is a spacer. `2` is `s2`, `1*4`
+is `s1*4`, and marks attach to it as they do to `s2`. `S` is a spacer that fills
+its bar, like `R` for rests, and in these lines `*n` on its own is `n` of them.
+To pass over eight bars of 4/4, `1 1 1 1 1 1 1 1`, `S S S S S S S S`, `S*8` and
+`*8` all do the same; `S` and `*n` follow meter changes.
+
+A mark attached with `-`, `^` or `_` goes at the start of its spacer, however
+long the spacer is: `2 2-<` starts the crescendo on beat 3, and `*4-f` puts
+the forte on the first of the four bars. In these lines a mark can also stand on
+its own, without `-`, `^` or `_`. Then it goes where it is written, after the
+spacer before it:
+
+- text, in a dynamics line or `#global[ … ]`: `#global[ s1 "attacca" ]` puts
+  *attacca* after a bar of nothing, `#global[ s1-"attacca" ]` at its start;
+- dynamics and hairpins, in a dynamics line: `#dynamics[ p *4 < 2 2 | f ]`;
+- chord symbols, in a chords line, as always: `#chords[ C *2 F ]`.
+
+A mark or chord symbol after the last spacer of a line goes where the line
+ends (`#chords[ C 1 | G7 ]`).
+
+```rastrum
+#time(4/4)
+#global[ 1^"Allegro" *2 "rit." ]
+#part(violin)[
+  #dynamics[ p 2 < 2 | f *1 p ]
+  c4 d e f | g1 | a2 g | f1 |.
+]
+#chords[ C 1 | G7 1 | *1 F ]
+```
+
+Elsewhere `S` and `S*n` are full-bar spacers too, but a duration on its own
+still repeats the last note ([Repeating a note or rest](#repeating-a-note-or-rest)).
 
 ## Multipliers
 

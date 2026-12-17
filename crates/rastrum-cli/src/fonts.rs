@@ -16,7 +16,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 use rastrum_core::{MusicFont, MusicFontRequest};
+#[cfg(feature = "embed-typst")]
 use typst::text::FontInfo;
+#[cfg(feature = "embed-typst")]
 use typst_kit::fonts::FontPath;
 
 /// Where fonts come from, set once from the command line and rastrum.toml.
@@ -46,6 +48,7 @@ pub fn env_paths() -> Vec<PathBuf> {
 }
 
 /// Every font in the font paths, folders scanned recursively.
+#[cfg(feature = "embed-typst")]
 pub fn user_fonts() -> Vec<(FontPath, FontInfo)> {
     let mut out = vec![];
     for p in &config().paths {
@@ -61,6 +64,7 @@ pub fn user_fonts() -> Vec<(FontPath, FontInfo)> {
 }
 
 /// The system's fonts, scanned once.
+#[cfg(feature = "embed-typst")]
 fn system_fonts() -> &'static [(PathBuf, FontInfo)] {
     static SYSTEM: OnceLock<Vec<(PathBuf, FontInfo)>> = OnceLock::new();
     SYSTEM.get_or_init(|| if config().ignore_system { vec![] } else { typst_kit::fonts::system().map(|(p, i)| (p.path, i)).collect() })
@@ -93,12 +97,63 @@ fn is_path(font: &str) -> bool {
 }
 
 /// The font file of a family, from the font paths, then the system.
+#[cfg(feature = "embed-typst")]
 fn find_family(family: &str) -> Option<(PathBuf, u32, String)> {
     let same = |i: &FontInfo| i.family.eq_ignore_ascii_case(family);
     // Prefer the upright, regular face of the family.
     let score = |i: &FontInfo| (i.variant.style != typst::text::FontStyle::Normal) as u32 * 2 + (i.variant.weight != typst::text::FontWeight::REGULAR) as u32;
     let user = user_fonts().into_iter().filter(|(_, i)| same(i)).min_by_key(|(_, i)| score(i)).map(|(p, i)| (p.path, p.index, i.family));
     user.or_else(|| system_fonts().iter().filter(|(_, i)| same(i)).min_by_key(|(_, i)| score(i)).map(|(p, i)| (p.clone(), 0, i.family.clone())))
+}
+
+/// The font file of a family, from the font paths, then the system: found
+/// with fontdb when rastrum has no Typst of its own to scan fonts with.
+#[cfg(not(feature = "embed-typst"))]
+fn find_family(family: &str) -> Option<(PathBuf, u32, String)> {
+    let mut user = fontdb::Database::new();
+    for p in &config().paths {
+        if p.is_dir() {
+            user.load_fonts_dir(p);
+        } else if p.is_file() {
+            let _ = user.load_font_file(p);
+        } else {
+            eprintln!("warning: font path {} does not exist", p.display());
+        }
+    }
+    static SYSTEM: OnceLock<fontdb::Database> = OnceLock::new();
+    let system = SYSTEM.get_or_init(|| {
+        let mut db = fontdb::Database::new();
+        if !config().ignore_system {
+            db.load_system_fonts();
+        }
+        db
+    });
+    let pick = |db: &fontdb::Database| {
+        db.faces()
+            .filter_map(|f| {
+                let name = f.families.iter().map(|(n, _)| n).find(|n| n.eq_ignore_ascii_case(family))?;
+                let fontdb::Source::File(path) = &f.source else { return None };
+                // Prefer the upright, regular face of the family.
+                let score = (f.style != fontdb::Style::Normal) as u32 * 2 + (f.weight != fontdb::Weight::NORMAL) as u32;
+                Some((score, path.clone(), f.index, name.clone()))
+            })
+            .min_by_key(|(score, ..)| *score)
+            .map(|(_, p, i, n)| (p, i, n))
+    };
+    pick(&user).or_else(|| pick(system))
+}
+
+/// The family name of a font file's first face.
+fn family_of(data: &[u8]) -> String {
+    #[cfg(feature = "embed-typst")]
+    return FontInfo::new(data, 0).map(|i| i.family).unwrap_or_default();
+    #[cfg(not(feature = "embed-typst"))]
+    {
+        let mut db = fontdb::Database::new();
+        db.load_font_data(data.to_vec());
+        let family = db.faces().next().and_then(|f| f.families.first().map(|(n, _)| n.clone())).unwrap_or_default();
+        family
+    }
 }
 
 /// The SMuFL metadata of a font: beside its file, then in the SMuFL folders.
@@ -146,7 +201,7 @@ pub fn music_font(req: &MusicFontRequest, base: &Path) -> Result<Option<&'static
     };
     let data = std::fs::read(&file).map_err(|e| format!("cannot read music font {}: {e}", file.display()))?;
     crate::watch::depend_on([file.clone()]);
-    let family = if family.is_empty() { FontInfo::new(&data, 0).map(|i| i.family).unwrap_or_default() } else { family };
+    let family = if family.is_empty() { family_of(&data) } else { family };
     let meta_path = if req.metadata.is_empty() {
         find_metadata(&file, &family)
     } else {
