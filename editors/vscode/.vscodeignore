@@ -1,4 +1,12 @@
-src/**
+# Package only what the extension runs (and its dependencies, which vsce adds
+# itself): anything else in this folder, such as a stray link left by
+# a second `ln -s "$PWD" ~/.vscode/extensions/…`, stays out of the .vsix.
+**
+!package.json
+!README.md
+!language-configuration.json
+!out/**/*.js
+!syntaxes/**
+!node_modules/**
 node_modules/**/test/**
-tsconfig.json
 **/*.map

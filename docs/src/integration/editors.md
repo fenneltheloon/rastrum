@@ -43,7 +43,7 @@ Build and link the extension from `editors/vscode` (see its README):
 
 ```sh
 cd editors/vscode && npm install && npm run compile
-ln -s "$PWD" ~/.vscode/extensions/rastrum-0.2.0
+ln -sfn "$PWD" ~/.vscode/extensions/rastrum-0.2.0
 ```
 
 Open a `.ras` file. The editor's title bar has three buttons:
