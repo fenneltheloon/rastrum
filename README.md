@@ -19,7 +19,9 @@ Notation is drawn with the SMuFL font [Bravura](https://github.com/steinbergmedi
 ## Quick start
 
 ```sh
-cargo build --release -p rastrum-cli          # builds target/release/rastrum
+./install.sh                                  # interactive installer: builds rastrum, sets up your editors
+                                              # (.\install.ps1 on Windows; --yes skips the questions)
+cargo build --release -p rastrum-cli          # or build by hand: target/release/rastrum
 rastrum compile examples/minuet.ras           # → examples/minuet.pdf (A4)
 rastrum compile score.ras -o score.png        # pdf | svg | png
 rastrum compile motif.ras --paper auto -o motif.svg   # page fits the music
@@ -49,7 +51,7 @@ In a Typst document (copy or symlink `typst/rastrum` to your local package direc
 
 ## Editors
 
-`rastrum lsp` is a language server with a live preview built in: diagnostics with quick fixes, completion and score templates, hovers, inlay hints (bar numbers, pitches, durations), click-to-source in the preview and a preview that follows the cursor. `editors/` has support for VS Code, Neovim and Vim, Emacs, Zed, JetBrains IDEs, Helix and Notepad++, including a tree-sitter grammar. See the documentation's *Editors* chapter.
+`rastrum lsp` is a language server with a live preview built in: diagnostics with quick fixes, completion and score templates, hovers, inlay hints (bar numbers, pitches, durations), click-to-source in the preview and a preview that follows the cursor. `editors/` has support for VS Code, Neovim and Vim, Emacs, Zed, JetBrains IDEs, Helix and Notepad++, including a tree-sitter grammar. `./install.sh` sets up the editors it finds. See the documentation's *Editors* chapter.
 
 ## The language
 

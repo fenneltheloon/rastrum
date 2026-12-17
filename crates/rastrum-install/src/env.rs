@@ -1,0 +1,139 @@
+//! Where things live on this machine: the repository, the user's
+//! configuration and data folders, and the programs on `PATH`.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+#[derive(Clone)]
+pub struct Env {
+    /// The Rastrum checkout the installer builds from.
+    pub repo: PathBuf,
+    pub home: PathBuf,
+}
+
+impl Env {
+    pub fn new(repo: Option<PathBuf>) -> Result<Env, String> {
+        let repo = match repo {
+            Some(r) => r,
+            // The installer is built from the repository it installs.
+            None => Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."),
+        };
+        let repo = repo
+            .canonicalize()
+            .map_err(|e| format!("cannot open the repository at {}: {e}", repo.display()))?;
+        let repo = strip_verbatim(repo);
+        if !repo.join("crates/rastrum-cli/Cargo.toml").is_file() {
+            return Err(format!("{} is not a Rastrum checkout", repo.display()));
+        }
+        let home = dirs::home_dir().ok_or("cannot find your home folder")?;
+        Ok(Env { repo, home })
+    }
+
+    /// `$XDG_CONFIG_HOME`, or `~/.config`: where Neovim, Helix and Zed keep
+    /// their settings on Linux and macOS.
+    pub fn xdg_config(&self) -> PathBuf {
+        xdg("XDG_CONFIG_HOME").unwrap_or_else(|| self.home.join(".config"))
+    }
+
+    /// `$XDG_DATA_HOME`, or `~/.local/share`.
+    pub fn xdg_data(&self) -> PathBuf {
+        xdg("XDG_DATA_HOME").unwrap_or_else(|| self.home.join(".local/share"))
+    }
+
+    /// `%APPDATA%` on Windows, `~/Library/Application Support` on macOS,
+    /// the XDG config folder on Linux.
+    pub fn config_dir(&self) -> PathBuf {
+        dirs::config_dir().unwrap_or_else(|| self.xdg_config())
+    }
+
+    /// `%LOCALAPPDATA%` on Windows.
+    pub fn local_data_dir(&self) -> PathBuf {
+        dirs::data_local_dir().unwrap_or_else(|| self.xdg_data())
+    }
+
+    /// Typst's data folder, whose `typst/packages/local` holds local packages.
+    pub fn typst_data_dir(&self) -> PathBuf {
+        dirs::data_dir().unwrap_or_else(|| self.xdg_data())
+    }
+
+    /// A path for display, with the home folder shortened to `~`.
+    pub fn show(&self, p: &Path) -> String {
+        match p.strip_prefix(&self.home) {
+            Ok(rest) if !cfg!(windows) => format!("~/{}", rest.display()),
+            _ => p.display().to_string(),
+        }
+    }
+}
+
+fn xdg(var: &str) -> Option<PathBuf> {
+    std::env::var_os(var).map(PathBuf::from).filter(|p| p.is_absolute())
+}
+
+/// `\\?\C:\…` paths confuse editors and Emacs Lisp; use `C:\…`.
+fn strip_verbatim(p: PathBuf) -> PathBuf {
+    let s = p.to_string_lossy();
+    match s.strip_prefix(r"\\?\") {
+        Some(rest) if !rest.starts_with("UNC") => PathBuf::from(rest),
+        _ => p,
+    }
+}
+
+/// The full path of a program on `PATH` (with `PATHEXT` on Windows, so that
+/// `code` finds `code.cmd`).
+pub fn which(name: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    let exts: Vec<String> = if cfg!(windows) {
+        std::env::var("PATHEXT")
+            .unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into())
+            .split(';')
+            .map(|e| e.to_ascii_lowercase())
+            .chain([String::new()])
+            .collect()
+    } else {
+        vec![String::new()]
+    };
+    for dir in std::env::split_paths(&path) {
+        for ext in &exts {
+            let candidate = dir.join(format!("{name}{ext}"));
+            if is_executable(&candidate) {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+#[cfg(unix)]
+fn is_executable(p: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    p.metadata().map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0).unwrap_or(false)
+}
+
+#[cfg(not(unix))]
+fn is_executable(p: &Path) -> bool {
+    p.is_file()
+}
+
+/// The first line a program prints for `--version`, if it runs.
+pub fn version_of(program: &Path) -> Option<String> {
+    let out = Command::new(program).arg("--version").output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    text.lines().next().map(|l| l.trim().to_string()).filter(|l| !l.is_empty())
+}
+
+/// Whether `dir` is one of the folders on `PATH`.
+pub fn on_path(dir: &Path) -> bool {
+    let Some(path) = std::env::var_os("PATH") else { return false };
+    let dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+    std::env::split_paths(&path).any(|p| p.canonicalize().unwrap_or(p) == dir)
+}
+
+/// A path as Emacs Lisp and Lua strings want it: forward slashes, with
+/// backslashes and quotes escaped.
+pub fn quoted(p: &Path) -> String {
+    let s = p.to_string_lossy().replace('\\', "/").replace('"', "\\\"");
+    format!("\"{s}\"")
+}
