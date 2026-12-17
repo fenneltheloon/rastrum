@@ -21,6 +21,11 @@ Every editor below needs `rastrum` on your `PATH` (see
 [Installation](../getting-started/installation.md)). The files are in the
 repository's `editors/` folder.
 
+The [installer](../getting-started/installation.md#the-installer)
+(`./install.sh`) does most of what this chapter describes for you: it finds
+your editors, sets up the ones you choose and lists what is left to do by
+hand. The sections below are for setting an editor up yourself.
+
 | Editor | Highlighting | Language server | Preview and click-to-source | Buttons |
 |---|---|---|---|---|
 | VS Code (and VSCodium, Cursor) | TextMate | built in | beside the editor, follows the cursor | title bar, status bar |

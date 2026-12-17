@@ -1,0 +1,270 @@
+//! Carrying out the steps of a plan.
+
+use std::io::{BufRead, BufReader, Read};
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+
+use crate::env::{self, Env};
+use crate::plan::{Action, Plan};
+
+/// How a step ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Done,
+    /// Nothing to do, with the reason: an existing file was kept.
+    Kept(String),
+    /// Not run because an earlier step of its group failed.
+    Skipped,
+    Failed(String),
+}
+
+/// What a running plan reports.
+pub enum Event {
+    Start(usize),
+    Line(String),
+    Finish(usize, Outcome),
+    AllDone,
+}
+
+/// Run every step, reporting through `send`. A failed step skips the rest of
+/// its group and the other groups go on.
+pub fn run_plan(env: &Env, plan: &Plan, send: &dyn Fn(Event)) {
+    let mut failed: Vec<&str> = Vec::new();
+    for (i, step) in plan.steps.iter().enumerate() {
+        if failed.contains(&step.group) {
+            send(Event::Finish(i, Outcome::Skipped));
+            continue;
+        }
+        send(Event::Start(i));
+        let outcome = match run_action(env, &step.action, &|l| send(Event::Line(l))) {
+            Ok(o) => o,
+            Err(e) => Outcome::Failed(e),
+        };
+        if matches!(outcome, Outcome::Failed(_)) {
+            failed.push(step.group);
+        }
+        send(Event::Finish(i, outcome));
+    }
+    send(Event::AllDone);
+}
+
+fn run_action(env: &Env, action: &Action, log: &dyn Fn(String)) -> Result<Outcome, String> {
+    match action {
+        Action::Run { program, args, cwd } => {
+            let exe = env::which(program).ok_or_else(|| format!("`{program}` is not installed (not found on PATH)"))?;
+            log(format!("$ {program} {}", args.join(" ")));
+            let mut child = Command::new(&exe)
+                .args(args)
+                .current_dir(cwd)
+                .env("CARGO_TERM_COLOR", "never")
+                .env("CARGO_TERM_PROGRESS_WHEN", "never")
+                .env("NO_COLOR", "1")
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .map_err(|e| format!("cannot run {program}: {e}"))?;
+            let (tx, rx) = mpsc::channel::<String>();
+            let pipes: Vec<Box<dyn Read + Send>> =
+                vec![Box::new(child.stdout.take().unwrap()), Box::new(child.stderr.take().unwrap())];
+            let readers: Vec<_> = pipes
+                .into_iter()
+                .map(|pipe| {
+                    let tx = tx.clone();
+                    std::thread::spawn(move || {
+                        for line in BufReader::new(pipe).lines().map_while(Result::ok) {
+                            // Progress bars redraw with \r: keep the last state.
+                            let line = line.rsplit('\r').next().unwrap_or("").to_string();
+                            if tx.send(line).is_err() {
+                                break;
+                            }
+                        }
+                    })
+                })
+                .collect();
+            drop(tx);
+            let mut last = Vec::new();
+            for line in rx {
+                last.push(line.clone());
+                if last.len() > 6 {
+                    last.remove(0);
+                }
+                log(line);
+            }
+            for r in readers {
+                let _ = r.join();
+            }
+            let status = child.wait().map_err(|e| e.to_string())?;
+            if status.success() {
+                Ok(Outcome::Done)
+            } else {
+                let tail = last.iter().rev().find(|l| !l.trim().is_empty()).cloned().unwrap_or_default();
+                Err(format!("{program} exited with {status}{}", if tail.is_empty() { String::new() } else { format!(": {tail}") }))
+            }
+        }
+        Action::Link { src, dst } => {
+            make_parent(dst)?;
+            if let Ok(meta) = dst.symlink_metadata() {
+                if meta.file_type().is_symlink() {
+                    if std::fs::read_link(dst).ok().as_deref() == Some(src.as_path()) {
+                        return Ok(Outcome::Kept("already linked".into()));
+                    }
+                    remove_link(dst)?;
+                } else {
+                    let backup = backup_path(dst);
+                    std::fs::rename(dst, &backup).map_err(|e| format!("cannot move {} aside: {e}", dst.display()))?;
+                    log(format!("moved the old {} to {}", dst.display(), backup.display()));
+                }
+            }
+            link(src, dst, log)?;
+            log(format!("{} → {}", dst.display(), src.display()));
+            Ok(Outcome::Done)
+        }
+        Action::Copy { src, dst, keep } => {
+            if *keep && dst.exists() {
+                return Ok(Outcome::Kept(format!("{} already exists", env.show(dst))));
+            }
+            make_parent(dst)?;
+            std::fs::copy(src, dst).map_err(|e| format!("cannot copy {} to {}: {e}", src.display(), dst.display()))?;
+            log(format!("copied {}", dst.display()));
+            Ok(Outcome::Done)
+        }
+        Action::Write { path, contents, keep } => {
+            if *keep && path.exists() {
+                return Ok(Outcome::Kept(format!("{} already exists", env.show(path))));
+            }
+            make_parent(path)?;
+            std::fs::write(path, contents).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+            log(format!("wrote {}", path.display()));
+            Ok(Outcome::Done)
+        }
+        Action::Block { path, comment, body, unless } => {
+            let old = match std::fs::read_to_string(path) {
+                Ok(s) => s,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+                Err(e) => return Err(format!("cannot read {}: {e}", path.display())),
+            };
+            let new = match set_block(&old, comment, body, *unless) {
+                None => return Ok(Outcome::Kept(format!("{} already sets up Rastrum", env.show(path)))),
+                Some(new) if new == old => return Ok(Outcome::Kept("already up to date".into())),
+                Some(new) => new,
+            };
+            make_parent(path)?;
+            if !old.is_empty() {
+                let backup = backup_path(path);
+                std::fs::write(&backup, &old).map_err(|e| format!("cannot back up {}: {e}", path.display()))?;
+                log(format!("backed up {} to {}", path.display(), backup.display()));
+            }
+            std::fs::write(path, new).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+            log(format!("updated {}", path.display()));
+            Ok(Outcome::Done)
+        }
+    }
+}
+
+pub const BEGIN: &str = ">>> rastrum (managed by the Rastrum installer)";
+pub const END: &str = "<<< rastrum";
+
+/// `text` with `body` between the markers, replacing an earlier block, or
+/// `None` when there is no block and `unless` is already in the text.
+pub fn set_block(text: &str, comment: &str, body: &str, unless: Option<&str>) -> Option<String> {
+    let begin = format!("{comment} {BEGIN}");
+    let end = format!("{comment} {END}");
+    let block = format!("{begin}\n{}\n{end}\n", body.trim_end());
+    if let (Some(b), Some(e)) = (text.find(&begin), text.find(&end)) {
+        if b < e {
+            let after = &text[e + end.len()..];
+            let after = after.strip_prefix('\n').unwrap_or(after);
+            return Some(format!("{}{block}{after}", &text[..b]));
+        }
+    }
+    if unless.is_some_and(|u| text.contains(u)) {
+        return None;
+    }
+    let mut out = text.to_string();
+    if !out.is_empty() {
+        if !out.ends_with('\n') {
+            out.push('\n');
+        }
+        out.push('\n');
+    }
+    out.push_str(&block);
+    Some(out)
+}
+
+fn make_parent(p: &Path) -> Result<(), String> {
+    match p.parent() {
+        Some(dir) => std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display())),
+        None => Ok(()),
+    }
+}
+
+fn backup_path(p: &Path) -> std::path::PathBuf {
+    let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let mut candidate = p.with_file_name(format!("{name}.rastrum-backup"));
+    let mut n = 2;
+    while candidate.symlink_metadata().is_ok() {
+        candidate = p.with_file_name(format!("{name}.rastrum-backup{n}"));
+        n += 1;
+    }
+    candidate
+}
+
+#[cfg(unix)]
+fn link(src: &Path, dst: &Path, _log: &dyn Fn(String)) -> Result<(), String> {
+    std::os::unix::fs::symlink(src, dst).map_err(|e| format!("cannot link {}: {e}", dst.display()))
+}
+
+/// Windows allows links only in Developer Mode or as administrator: copy
+/// instead, and say so, since a copy does not follow `git pull`.
+#[cfg(windows)]
+fn link(src: &Path, dst: &Path, log: &dyn Fn(String)) -> Result<(), String> {
+    let made = if src.is_dir() { std::os::windows::fs::symlink_dir(src, dst) } else { std::os::windows::fs::symlink_file(src, dst) };
+    if made.is_ok() {
+        return Ok(());
+    }
+    log("links are not allowed here: copying instead (run the installer again after updating)".into());
+    copy_tree(src, dst).map_err(|e| format!("cannot copy {} to {}: {e}", src.display(), dst.display()))
+}
+
+#[cfg(windows)]
+fn copy_tree(src: &Path, dst: &Path) -> std::io::Result<()> {
+    if src.is_file() {
+        std::fs::copy(src, dst)?;
+        return Ok(());
+    }
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        if entry.file_name() == "node_modules" {
+            continue;
+        }
+        copy_tree(&entry.path(), &dst.join(entry.file_name()))?;
+    }
+    Ok(())
+}
+
+fn remove_link(p: &Path) -> Result<(), String> {
+    // A link to a folder is removed with remove_dir on Windows.
+    std::fs::remove_file(p).or_else(|_| std::fs::remove_dir(p)).map_err(|e| format!("cannot replace {}: {e}", p.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn block_appends_then_replaces() {
+        let once = set_block("(setq x 1)", ";;", "(require 'a)", None).unwrap();
+        assert_eq!(once, format!("(setq x 1)\n\n;; {BEGIN}\n(require 'a)\n;; {END}\n"));
+        let twice = set_block(&format!("{once}(setq y 2)\n"), ";;", "(require 'b)", None).unwrap();
+        assert_eq!(twice, format!("(setq x 1)\n\n;; {BEGIN}\n(require 'b)\n;; {END}\n(setq y 2)\n"));
+    }
+
+    #[test]
+    fn block_leaves_hand_setup_alone() {
+        assert_eq!(set_block("(require 'rastrum-mode)\n", ";;", "x", Some("rastrum-mode")), None);
+        assert_eq!(set_block("", "#", "x", None).unwrap(), format!("# {BEGIN}\nx\n# {END}\n"));
+    }
+}
