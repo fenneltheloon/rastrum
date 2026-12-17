@@ -34,8 +34,11 @@ Keys: <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Space</kbd> ticks and unticks,
 
 The `rastrum` binary normally has the Typst compiler built in, so it needs
 nothing else. If you already have Typst (0.15 or later) installed, the
-installer offers *my Typst* instead: a smaller `rastrum` that runs your
-`typst`. The choice is greyed out when no suitable `typst` is on your `PATH`.
+installer offers *my Typst* instead: a much smaller `rastrum` (about a quarter
+of the size) that runs your `typst`. The output is the same, but the live
+preview and watch mode are slower, since every edit starts `typst` afresh
+instead of reusing the built-in compiler's work in memory (see [Using the Typst you already have](#using-the-typst-you-already-have)).
+The choice is greyed out when no suitable `typst` is on your `PATH`.
 
 ### What it sets up in each editor
 
@@ -103,6 +106,53 @@ text fonts. Fonts installed on your
 system are available too, and `--font-path` adds fonts from a folder (see
 [Text and fonts](../layout/text.md#your-own-fonts)).
 
+### Using the Typst you already have
+
+If Typst 0.15 or later is already installed, you can leave the Typst compiler
+out of the binary, which makes it smaller and quicker to build:
+
+```sh
+cargo build --release -p rastrum-cli --no-default-features
+# or, the same: --no-default-features --features system-typst
+typst --version   # 0.15 or later
+```
+
+This rastrum runs the `typst` on your `PATH`. To use another one, pass
+`--typst <path>` to any command or set `RASTRUM_TYPST`:
+
+```sh
+export RASTRUM_TYPST=~/bin/typst-0.15
+rastrum compile score.ras
+```
+
+It still carries the engraver, the Rastrum Typst package, Bravura and the Noto
+fonts: the package and the fonts are unpacked once into rastrum's cache folder
+(`~/.cache/rastrum` on Linux, `~/Library/Caches/rastrum` on macOS,
+`%LOCALAPPDATA%\rastrum` on Windows, or `RASTRUM_CACHE_DIR`) and handed to
+Typst, so scores come out exactly as with the built-in compiler. Everything
+else works the same too: the live preview with click-to-source, and Typst
+errors in a score's markup reported at their place in the `.ras` file
+(E0204), from `compile` and from `check`.
+
+`.typ` documents find the package as `@local/rastrum:0.1.0`, and, unlike with
+the built-in compiler, your other packages as well: your own `@local` ones
+(from `TYPST_PACKAGE_PATH`, or Typst's usual package folder) and `@preview`
+ones. Rastrum keeps a folder of links to your packages and its own in its
+cache folder, and passes it to Typst.
+
+The one difference is speed: every compilation runs `typst` afresh, without
+the built-in compiler's in-memory caches, so the live preview and watch mode
+take longer after each edit (tens of milliseconds where the built-in compiler
+takes a few). To keep that down, a score whose fonts are all rastrum's own
+(the bundled Noto fonts and your font paths), with no character they lack,
+is typeset without Typst scanning the system's fonts, which with many fonts
+installed is most of its time. Anything else, such as another font, a
+character only a system font has, or markup with math or code that could
+name a font, gets the system's fonts as usual, so the output never changes.
+
+The full build also accepts `--typst` and `RASTRUM_TYPST`, to try a newer
+Typst without rebuilding.
+
 ## Editor support
 
 The same binary is the language server, `rastrum lsp`, with the live preview
@@ -130,7 +180,8 @@ Then import it in any document:
 ```
 
 The `rastrum` CLI also compiles `.typ` files. It bundles the package, so
-`rastrum compile paper.typ` works without installing anything.
+`rastrum compile paper.typ` works without installing anything, whichever Typst
+it typesets with.
 
 > **Fonts.** Scores use Noto Serif for all text, titles included, by default.
 > The CLI embeds it. If you compile with the stock `typst` binary,

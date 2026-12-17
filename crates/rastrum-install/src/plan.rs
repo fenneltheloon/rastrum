@@ -11,7 +11,8 @@ use crate::env::{self, Env};
 pub enum TypstSource {
     /// Built into the binary: nothing else to install.
     Embedded,
-    /// The `typst` already installed: a smaller binary.
+    /// The `typst` already installed: a much smaller binary, with a slower
+    /// live preview and watch mode.
     System,
 }
 
