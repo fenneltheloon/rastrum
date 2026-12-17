@@ -9,7 +9,7 @@
 use super::{ypos, Engraver, SystemPlan};
 use crate::ast::{LineSpec, VLineSpec};
 use crate::model::Event;
-use crate::render::Canvas;
+use crate::render::{Canvas, Drawn};
 use crate::style::{LineStyle, Style};
 
 /// Lanes for spans over events, as `(start, end)`: spans that overlap get
@@ -261,7 +261,7 @@ impl Engraver<'_> {
             ypos(p.unwrap_or(0))
         };
         for (vi, v) in st.voices.iter().enumerate() {
-            for l in v.lines.iter().filter(|l| l.spec.notes) {
+            for (n, l) in v.lines.iter().enumerate().filter(|(_, l)| l.spec.notes) {
                 let (ea, eb) = (&v.events[l.start], &v.events[l.end]);
                 if eb.measure < m_first || ea.measure > m_last {
                     continue;
@@ -277,6 +277,7 @@ impl Engraver<'_> {
                 }
                 let (ya, yb) = (if starts { ya } else { yb }, if ends { yb } else { ya });
                 let toward = if top { (0.0, 1.0) } else { (0.0, -1.0) };
+                let from = c.boxes.len();
                 look.draw(c, (xa, ya), (xb, yb), starts, ends, toward);
                 // Its texts: above (or below) the line at its start, middle and end.
                 let size = self.st.text.expression_size;
@@ -287,8 +288,9 @@ impl Engraver<'_> {
                         c.markup_in(l.spec.scope, x, y + dy, &t.text, t.markup, size, anchor, "normal", "line", "");
                     }
                 }
+                c.link_to(from, (si, vi, 0), Drawn::Line(n));
             }
-            for vl in &v.vlines {
+            for (n, vl) in v.vlines.iter().enumerate() {
                 let e = &v.events[vl.at];
                 if !in_sys(e.measure) || e.heads.is_empty() {
                     continue;
@@ -306,7 +308,7 @@ impl Engraver<'_> {
                 let reach = 0.55 * k;
                 let (top, bot) = (head_y(e, true) - reach, head_y(e, false) + reach);
                 let look = Look::of_vertical(&vl.spec, ls);
-                look.draw(c, (lx, top), (lx, bot), true, true, toward);
+                c.linked((si, vi, 0), Drawn::VLine(n), |c| look.draw(c, (lx, top), (lx, bot), true, true, toward));
             }
         }
     }

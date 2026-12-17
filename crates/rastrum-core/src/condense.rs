@@ -255,7 +255,13 @@ fn merge(parts: &[Part], staves: &[Staff], group: &[usize], style: &Style, nmeas
                     e.stem = Some(Dir::Down);
                     // The same dynamic is printed once.
                     if let Some(a) = out[0].events.iter().rev().find(|x| x.time == e.time) {
-                        e.dynamics.retain(|d| !a.dynamics.contains(d));
+                        let keep: Vec<bool> = e.dynamics.iter().map(|d| !a.dynamics.contains(d)).collect();
+                        let mut k = keep.iter();
+                        e.dynamics.retain(|_| *k.next().unwrap());
+                        if e.dynamic_spans.len() == keep.len() {
+                            let mut k = keep.iter();
+                            e.dynamic_spans.retain(|_| *k.next().unwrap());
+                        }
                     }
                     map.insert((b, i), (1, out[1].events.len()));
                     out[1].events.push(e);
@@ -298,21 +304,21 @@ fn merge(parts: &[Part], staves: &[Staff], group: &[usize], style: &Style, nmeas
         for h in &v.hairpins {
             if let (Some(&(va, ea)), Some(&(vb, eb))) = (map.get(&(p, h.start)), map.get(&(p, h.end))) {
                 if va == vb && ea < eb && !out[va].hairpins.iter().any(|x| x.start == ea && x.end == eb) {
-                    out[va].hairpins.push(Hairpin { start: ea, end: eb, cresc: h.cresc });
+                    out[va].hairpins.push(Hairpin { start: ea, end: eb, cresc: h.cresc, span: h.span });
                 }
             }
         }
         for l in &v.lines {
             if let (Some(&(va, ea)), Some(&(vb, eb))) = (map.get(&(p, l.start)), map.get(&(p, l.end))) {
                 if va == vb && ea <= eb && !out[va].lines.iter().any(|x| x.start == ea && x.end == eb && x.spec == l.spec) {
-                    out[va].lines.push(Line { start: ea, end: eb, spec: l.spec.clone() });
+                    out[va].lines.push(Line { start: ea, end: eb, spec: l.spec.clone(), span: l.span });
                 }
             }
         }
         for l in &v.vlines {
             if let Some(&(va, ea)) = map.get(&(p, l.at)) {
                 if !out[va].vlines.iter().any(|x| x.at == ea) {
-                    out[va].vlines.push(VLine { at: ea, spec: l.spec.clone() });
+                    out[va].vlines.push(VLine { at: ea, spec: l.spec.clone(), span: l.span });
                 }
             }
         }
@@ -327,7 +333,7 @@ fn merge(parts: &[Part], staves: &[Staff], group: &[usize], style: &Style, nmeas
                 continue;
             }
             let nt = out[dv].tuplets.len();
-            out[dv].tuplets.push(Tuplet { num: t.num, den: t.den, first: f, last: l });
+            out[dv].tuplets.push(Tuplet { num: t.num, den: t.den, first: f, last: l, span: t.span });
             for e in &mut out[dv].events[f..=l] {
                 if e.tuplet.is_some() {
                     e.tuplet = Some(nt);

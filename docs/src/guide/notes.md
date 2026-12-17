@@ -102,17 +102,25 @@ its bar, like `R` for rests, and in these lines `*n` on its own is `n` of them.
 To pass over eight bars of 4/4, `1 1 1 1 1 1 1 1`, `S S S S S S S S`, `S*8` and
 `*8` all do the same; `S` and `*n` follow meter changes.
 
-A mark on a spacer is at its start: `2-p 2-<` puts the crescendo on beat 3. A
-mark after a spacer over whole bars, `S`, `S*4`, `*4` or `1*4`, is at their
-end instead: `*4-f` passes over four bars and puts the forte at the start of the
-fifth. A chord symbol is written before its spacer, and one written after the
-last spacer of a line still goes where the line ends (`#chords[ C 1 | G7 ]`).
+A mark attached with `-`, `^` or `_` goes at the start of its spacer, however
+long the spacer is: `2 2-<` starts the crescendo on beat 3, and `*4-f` puts
+the forte on the first of the four bars. In these lines a mark can also stand on
+its own, without `-`, `^` or `_`. Then it goes where it is written, after the
+spacer before it:
+
+- text, in a dynamics line or `#global[ … ]`: `#global[ s1 "attacca" ]` puts
+  *attacca* after a bar of nothing, `#global[ s1-"attacca" ]` at its start;
+- dynamics and hairpins, in a dynamics line: `#dynamics[ p *4 < 2 2 | f ]`;
+- chord symbols, in a chords line, as always: `#chords[ C *2 F ]`.
+
+A mark or chord symbol after the last spacer of a line goes where the line
+ends (`#chords[ C 1 | G7 ]`).
 
 ```rastrum
 #time(4/4)
-#global[ 1^"Allegro" *2 | 1_"rit." ]
+#global[ 1^"Allegro" *2 "rit." ]
 #part(violin)[
-  #dynamics[ 2-p 2-< | 1-f | *1-p ]
+  #dynamics[ p 2 < 2 | f *1 p ]
   c4 d e f | g1 | a2 g | f1 |.
 ]
 #chords[ C 1 | G7 1 | *1 F ]

@@ -217,7 +217,10 @@ impl SourceMap {
         let on_page = self.placements.iter().filter(|p| p.page == page);
         let pl = on_page.clone().find(|p| py >= p.y && py <= p.y + p.h).or_else(|| on_page.filter(|p| p.y <= py).last())?;
         let sys = &self.engraving.systems[pl.system];
-        let link = sys.links.iter().filter(|l| l.staff == sys.links.iter().map(|l| l.staff).min().unwrap_or(0)).min_by(|a, b| a.bbox[0].total_cmp(&b.bbox[0]))?;
+        // The first note of the top staff: not its clef or a mark above it.
+        let notes = || sys.links.iter().filter(|l| l.what == rastrum_core::Drawn::Event);
+        let top = notes().map(|l| l.staff).min()?;
+        let link = notes().filter(|l| l.staff == top).min_by(|a, b| a.bbox[0].total_cmp(&b.bbox[0]))?;
         Some(Jump { path: if link.file.is_empty() { self.engraving.main.clone() } else { self.engraving.dir.join(&link.file) }, line: link.line, column: link.column, start: link.start, end: link.end })
     }
 

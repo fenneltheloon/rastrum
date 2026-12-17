@@ -175,6 +175,9 @@ other word after it is this error.
 ```rastrum
 #part(violin)[ c4-p d e f ]
 ```
+
+In a dynamics line, which holds only spacers, a dynamic or hairpin may stand on
+its own: it goes where it is written, `#dynamics[ p 2 < 2 | f ]`.
 "##;
 E0101, "cannot include file", r##"`#include "path"` could not read the file. Paths are relative to the file
 that includes them. In Typst, pass `loader: path => read(path)` so the

@@ -117,9 +117,11 @@ Chord symbols have a line of their own that works the same way:
 
 Since a dynamics line holds only spacers, the `s` can be left out: `#dynamics[
 2-p 2-< | 1-f ]` is the same line, and `S` or `*n` passes over whole bars
-(`#dynamics[ *4 | 2 2-< | 1-f ]`). A mark after a spacer over whole bars is at
-their end: `#dynamics[ *4-f ]` puts the forte at the start of the fifth bar. See
-[Spacers](notes.md#spacers).
+(`#dynamics[ *4 | 2 2-< | 1-f ]`). A dynamic or hairpin can also stand on its
+own, without `-`: then it goes where it is written, after the spacer before it.
+`#dynamics[ p *4 < 2 2 | f ]` is *p* at the start, a crescendo through
+bar 5, and *f* at bar 6. With `-` it goes at the start of its spacer:
+`*4-f` is *f* on the first of the four bars. See [Spacers](notes.md#spacers).
 
 A dynamics line never changes stems or rests. It holds only spacers, bars and
 marks: a note or rest in it is an error. A hairpin in it needs its end in the

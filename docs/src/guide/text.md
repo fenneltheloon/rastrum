@@ -53,13 +53,13 @@ Where the text is written decides its kind:
 
 - In a part (`#part[ … ]`, `#staff[ … ]`, `#voices[ … ][ … ]`) it is **staff text**.
 - In `#global[ … ]`, the timeline shared by every part, it is **system text**.
-  Move through time there with spacers and attach the text to them. Text on
-  a spacer is at its start (`1^"Allegro"`); text after a spacer over whole
-  bars (`*2`, `S*2`, `1*2`) is at their end, so `*2^"a tempo"` passes over
-  two bars and then marks the third. See [Spacers](notes.md#spacers):
+  Move through time there with spacers. Text attached to a spacer with `-`,
+  `^` or `_` is at its start (`1^"Allegro"`); text on its own goes where it
+  is written, after the spacer before it, so `*2 "a tempo"` passes over two
+  bars and then marks the third. See [Spacers](notes.md#spacers):
 
 ```rastrum
-#global[ 1^"Allegro con brio" 1_"rit." *2^"a tempo" ]
+#global[ 1^"Allegro con brio" 1_"rit." *1 "a tempo" ]
 #part(violin)[ c4 d e f | g a b c | d e f g | a1 ]
 #part(cello)[ c,4 d e f | g a b c | d e f g | a1 ]
 ```

@@ -8,7 +8,7 @@
 
 use super::{flag_glyph, rest_glyph, staff_half_height, time_sig_width, Engraver, SystemPlan};
 use crate::model::{Dir, EvKind, Event, Head};
-use crate::render::{text_width, Canvas};
+use crate::render::{text_width, Canvas, Drawn};
 use crate::glyphs::glyph;
 
 /// How a fret number is drawn.
@@ -195,7 +195,8 @@ impl<'a> Engraver<'a> {
             let g = glyph(name);
             let gh = g.bbox[3] - g.bbox[1];
             let k = if gh > 0.0 { (2.0 * half * 0.86 / gh).min(2.0) } else { 1.0 };
-            c.glyph_scaled(name, x0 + pf.clef_x, (g.bbox[1] + g.bbox[3]) / 2.0 * k, k, k);
+            let t0 = s.measures[m_first].start;
+            c.linked((si, 0, 0), Drawn::Clef(t0), |c| c.glyph_scaled(name, x0 + pf.clef_x, (g.bbox[1] + g.bbox[3]) / 2.0 * k, k, k));
         }
         // Time signatures only when tab stands alone.
         if tab.alone {
@@ -204,7 +205,7 @@ impl<'a> Engraver<'a> {
             if sys_index == 0 || (b0.show_time && b0.start == m0.start) {
                 let tw = self.max_time_width(m0.start);
                 let w = time_sig_width(&b0.time);
-                self.draw_time(c, x0 + pf.time_x + (tw - w) / 2.0, &b0.time);
+                c.linked((si, 0, 0), Drawn::Time(b0.start), |c| self.draw_time(c, x0 + pf.time_x + (tw - w) / 2.0, &b0.time));
             }
             for ui in plan.units.clone().skip(1) {
                 let u = &self.units[ui];
@@ -217,7 +218,7 @@ impl<'a> Engraver<'a> {
                         cx += maxk as f64 * 1.1 + 0.6;
                     }
                     let w = time_sig_width(&b.time);
-                    self.draw_time(c, cx + (self.max_time_width(m.start) - w) / 2.0, &b.time);
+                    c.linked((si, 0, 0), Drawn::Time(b.start), |c| self.draw_time(c, cx + (self.max_time_width(m.start) - w) / 2.0, &b.time));
                 }
             }
         }
@@ -503,7 +504,7 @@ impl<'a> Engraver<'a> {
                     dashed_arc(c, x1, x2, y, bulge, 0.12);
                 } else {
                     let ss = &self.st.slurs;
-                    c.curve(x1, y, x2, y, bulge, ss.tie_midpoint_thickness, ss.tie_endpoint_thickness);
+                    c.linked((si, vi, ei), Drawn::Tie, |c| c.curve(x1, y, x2, y, bulge, ss.tie_midpoint_thickness, ss.tie_endpoint_thickness));
                 }
             }
         }
@@ -525,7 +526,7 @@ impl<'a> Engraver<'a> {
             let mi = s.measure_at(t);
             mi >= m_first && mi <= m_last
         };
-        let mut labels: Vec<(f64, String)> = vec![];
+        let mut labels: Vec<(f64, String, Drawn)> = vec![];
         let tuning_text = |t: &crate::fretted::Tuning, changed: bool| -> Option<String> {
             let std = fr.standard.as_ref();
             if !changed && std == Some(t) {
@@ -572,7 +573,7 @@ impl<'a> Engraver<'a> {
                 parts.push(capo_text(capo));
             }
             if !parts.is_empty() {
-                labels.push((x, parts.join("   ")));
+                labels.push((x, parts.join("   "), Drawn::Tuning(crate::pitch::Frac::ZERO)));
             }
         }
         for (t, tuning) in &fr.tunings {
@@ -580,31 +581,31 @@ impl<'a> Engraver<'a> {
                 continue;
             }
             if let Some(l) = tuning_text(tuning, true) {
-                labels.push((self.x_of(plan, *t, s.measure_at(*t)), l));
+                labels.push((self.x_of(plan, *t, s.measure_at(*t)), l, Drawn::Tuning(*t)));
             }
         }
         for (t, n) in &fr.capos {
             if t.is_zero() || !in_sys(*t) || !self.st.capo.label {
                 continue;
             }
-            labels.push((self.x_of(plan, *t, s.measure_at(*t)), capo_text(*n)));
+            labels.push((self.x_of(plan, *t, s.measure_at(*t)), capo_text(*n), Drawn::Capo(*t)));
         }
         // Labels at the same place share a line.
         labels.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut merged: Vec<(f64, String)> = vec![];
-        for (x, l) in labels {
+        let mut merged: Vec<(f64, String, Drawn)> = vec![];
+        for (x, l, what) in labels {
             match merged.last_mut() {
                 Some(m) if (m.0 - x).abs() < 0.01 => {
                     m.1.push_str("   ");
                     m.1.push_str(&l);
                 }
-                _ => merged.push((x, l)),
+                _ => merged.push((x, l, what)),
             }
         }
         let x_end = self.unit_end_x(plan, plan.units.end - 1);
-        for (x, l) in merged {
+        for (x, l, what) in merged {
             let w = text_width(&l, size, false);
-            c.text(x.min(x_end - w).max(x0), top, l, size, "start", "normal", "tuning");
+            c.linked((si, 0, 0), what, |c| c.text(x.min(x_end - w).max(x0), top, l, size, "start", "normal", "tuning"));
         }
     }
 }

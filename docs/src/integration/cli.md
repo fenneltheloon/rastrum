@@ -103,9 +103,10 @@ rastrum preview article.typ --root .
 rastrum preview score.ras --jump "code -g {file}:{line}:{column}"
 ```
 
-`--jump <command>` runs the command when you click a note in the preview,
-with `{file}`, `{line}` and `{column}` filled in, so the click opens the note's
-source in your editor.
+`--jump <command>` runs the command when you click a note, or anything else
+written in the score (a dynamic, a slur, a clef, a barline, …), in the
+preview, with `{file}`, `{line}` and `{column}` filled in, so the click opens
+its source in your editor.
 
 ## `rastrum lsp`
 
