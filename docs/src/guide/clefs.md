@@ -11,7 +11,8 @@ Available clefs: `treble`, `bass`, `alto`, `tenor`, `soprano`, `mezzosoprano`,
 `bass_8`, `bass^8`, `percussion`.
 
 A clef change in the middle of a system is drawn smaller, before the barline or
-note where it applies. At a barline it sits in the space the bar before leaves
+note where it applies. That holds for every clef, including percussion and the
+octave clefs, which have no smaller form in the music font and are scaled down. At a barline it sits in the space the bar before leaves
 for it, clear of the barline. Pitches are unaffected: clefs change only how notes are
 written.
 

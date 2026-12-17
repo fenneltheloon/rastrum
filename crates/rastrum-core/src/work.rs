@@ -337,6 +337,7 @@ pub fn engrave(doc: &Document, sources: &Sources, opts: &Options, mut diags: Vec
     let (wd, wo) = crate::for_output(&wd, sources, opts, &mut diags).ok_or_else(|| diags.clone())?;
     let base_style = crate::resolve_style(&wd, sources, &wo, &mut vec![]);
     crate::check_music_font(&wd, &base_style, sources, &wo, &mut diags);
+    crate::check_hidden_in_score(doc, sources, &base_style, &wo, &mut diags);
     // One staff size for the whole work, from its largest movement.
     let max_staves = built.iter().filter_map(|b| b.score.as_ref()).map(|s| s.staves.len()).max().unwrap_or(1);
     let page = crate::page_for(&base_style, &wo, max_staves);
@@ -418,7 +419,10 @@ pub fn engrave(doc: &Document, sources: &Sources, opts: &Options, mut diags: Vec
 
 /// Check a work with movements without engraving it.
 pub fn check(doc: &Document, sources: &Sources, opts: &Options, diags: &mut Vec<Diagnostic>) {
-    let _ = build_all(doc, sources, opts, diags);
+    if build_all(doc, sources, opts, diags).is_some() {
+        let style = crate::resolve_style(doc, sources, opts, &mut vec![]);
+        crate::check_hidden_in_score(doc, sources, &style, opts, diags);
+    }
 }
 
 /// Titles of the movements, in order (`None` for one without a name).

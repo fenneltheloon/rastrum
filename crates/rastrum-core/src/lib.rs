@@ -313,6 +313,29 @@ pub(crate) fn check_missing_glyphs(out: &mut Output, doc: &ast::Document, source
     out.diagnostics = diags;
 }
 
+/// W0019: a part hidden from every output (`#show @label: none` outside an
+/// output block) while engraving a full score. Hiding is for part scores that
+/// carry a part only to cue it; a full score leaves cues out, so the hidden
+/// part's music shows nowhere.
+pub(crate) fn check_hidden_in_score(doc: &ast::Document, sources: &Sources, style: &Style, opts: &Options, diags: &mut Vec<Diagnostic>) {
+    if opts.is_part_score() || style.cues.in_score {
+        return;
+    }
+    let hidden = doc.hidden_parts.iter().chain(doc.movements.iter().flat_map(|m| &m.doc.hidden_parts));
+    let mut seen: Vec<&str> = vec![];
+    for (h, sp) in hidden {
+        if seen.contains(&h.as_str()) {
+            continue;
+        }
+        seen.push(h);
+        diagnostic::Builder::push(diags, sources, Diagnostic::warning(sources, *sp, format!("`@{h}` is hidden in a full score, where cues are not drawn, so its music shows nowhere")))
+            .code(codes::W0019)
+            .help("for a part score that only cues it, add `#set layout(template: \"parts\")`, or engrave the part scores with `rastrum parts` or `--part <label>`")
+            .help(format!("to hide it from the full score only, write `#score[ #show @{h}: none ]`; from the part scores only, `#parts[ #show @{h}: none ]`"))
+            .note("cues appear in part scores only; `#set cues(in-score: on)` draws them in the full score too");
+    }
+}
+
 /// Engrave a parsed project: evaluate and lay out (see [`incremental`]).
 pub(crate) fn engrave_parsed(parsed: &incremental::Parsed, opts: &Options) -> Result<Output, Vec<Diagnostic>> {
     let (doc, sources) = (&parsed.doc, &parsed.sources);
@@ -338,6 +361,7 @@ pub(crate) fn engrave_parsed(parsed: &incremental::Parsed, opts: &Options) -> Re
     // The template this output was engraved with, for the host.
     style.layout.template = if opts.is_part_score() { "parts".into() } else { opts.template.clone().unwrap_or_else(|| "score".into()) };
     check_music_font(&doc, &style, sources, opts, &mut diags);
+    check_hidden_in_score(&parsed.doc, sources, &style, opts, &mut diags);
     let score = model::build(sources, &doc, opts, &style, &mut diags);
     if diags.iter().any(|d| d.is_error()) {
         return Err(diags);
@@ -609,6 +633,7 @@ fn check_project_in_font(src: &str, loader: Loader, opts: &Options) -> Vec<Diagn
     check_outputs(doc, sources, &mut diags);
     let style = resolve_style(doc, sources, opts, &mut diags);
     check_music_font(doc, &style, sources, opts, &mut diags);
+    check_hidden_in_score(doc, sources, &style, opts, &mut diags);
     let _ = model::build(sources, doc, opts, &style, &mut diags);
     diags
 }

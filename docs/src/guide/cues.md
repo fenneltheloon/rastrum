@@ -32,6 +32,9 @@ horn's part score; in the full score the cue is left out.
   stand](../layout/parts.md#parts-that-are-only-there-to-be-cued), can include
   a part only to cue it: `#show @oboe: none` keeps the oboe's music and leaves
   out its staff.
+  That only helps in a part score: a full score leaves cues out, so a part
+  hidden from it shows nowhere, and Rastrum warns
+  ([W0019](../reference/diagnostics.md#w0019)).
 
 `#cue` takes the part first, as a reference with `@`, then named options in any
 order: `#cue(@oboe, slurs: false, staff: 1)`.
@@ -129,7 +132,10 @@ the player reads it in their own key, and in the cued instrument's clef:
 3. A part that transposes by whole octaves, or not at all, adds no shift.
 4. The cue uses the clef the cued part uses at that point, including its clef
    changes. A clef change is added before the cue and the part's own clef is
-   restored after it.
+   restored after the cue's brackets, unless the music ends there. Close the
+   brackets where the part comes back in: a note of its own inside them is
+   drawn in the cue's clef, and Rastrum warns
+   ([W0020](../reference/diagnostics.md#w0020)).
 
 | Part showing the cue | Cued part | Sounding | Cue shows | Clef |
 |---|---|---|---|---|

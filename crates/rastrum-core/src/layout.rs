@@ -1338,7 +1338,7 @@ impl<'a> Engraver<'a> {
             .staves
             .iter()
             .flat_map(|st| st.clefs.iter().filter(|(t, _)| *t == end && !t.is_zero() && !st.clefs_after.contains(t)))
-            .map(|(_, c)| glyph(c.change_glyph()).width())
+            .map(|(_, c)| c.change_width())
             .fold(0.0, f64::max);
         if clef_w > 0.0 {
             tail += clef_w + CLEF_CHANGE_GAP + 0.4;
@@ -1404,7 +1404,7 @@ impl<'a> Engraver<'a> {
             .staves
             .iter()
             .flat_map(|st| st.clefs.iter().filter(|(ct, _)| *ct == t && st.clefs_after.contains(ct)))
-            .map(|(_, c)| glyph(c.change_glyph()).width())
+            .map(|(_, c)| c.change_width())
             .fold(0.0, f64::max);
         if w > 0.0 { w + CLEF_CHANGE_GAP + 0.4 } else { 0.0 }
     }
@@ -2340,13 +2340,14 @@ impl<'a> Engraver<'a> {
                 } else {
                     ex - 1.2 + CLEF_CHANGE_GAP
                 };
-                bar_x - glyph(g).width() - CLEF_CHANGE_GAP
+                bar_x - clef.change_width() - CLEF_CHANGE_GAP
             } else {
                 // Left of a key change at the same time.
                 let key_room = st.inner_key_at(*t).map_or(0.0, |(k, old)| self.mid_key_room(k, old));
-                ex - glyph(g).width() - 0.8 - self.max_left_at(si, *t) - key_room
+                ex - clef.change_width() - 0.8 - self.max_left_at(si, *t) - key_room
             };
-            c.glyph(g, gx, ypos(info.glyph_pos));
+            let k = clef.change_scale();
+            c.glyph_scaled(g, gx, ypos(info.glyph_pos), k, k);
         }
         // Key changes inside bars: just before the notes there.
         for (t, k, old) in &st.inner_keys {
