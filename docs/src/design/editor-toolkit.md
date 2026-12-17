@@ -56,9 +56,23 @@ never blocked by Typst.
 
 **The source map** (`srcmap.rs`) finds each system's SVG image on the typeset
 pages (by the hash of its content) and its box on the page. A point on a page
-then leads to a system, a point in it, and the smallest event box around the
-point; a place in the source leads to the event written there and its box on
+then leads to a system, a point in it, and the smallest box around the
+point; a place in the source leads to what is written there and its box on
 a page.
+
+The engraver records a `SourceLink` for everything it draws that is written
+somewhere: each note, rest and chord, and each dynamic, hairpin, slur, tie,
+tuplet, text, mark, lyric, chord symbol, line, pedal mark, clef, key
+signature, meter, barline and bar number. A link names what it drew in the
+laid-out score (`Drawn`: the 2nd dynamic of event 5 of voice 0 of staff 1,
+the clef of staff 0 at beat 3, the score's 4th mark), not a source position:
+layout is reused across edits that only move music in the source, so the
+positions are filled in after layout from the current score
+(`resolve_links`), where the model keeps each object's span (`Event` for
+what is attached to a note, `Hairpin`, `Line` and the others for what spans
+notes, `StaffSources` for clefs, keys, meters and barlines, `Score` for
+marks). Spans hash as nothing, so recording them does not touch the layout
+cache.
 
 **The preview server** (`preview.rs`) is shared by `rastrum preview` and
 the language server. The page listens to server-sent events (new pages, the

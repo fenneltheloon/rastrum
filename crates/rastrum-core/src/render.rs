@@ -113,16 +113,19 @@ pub struct SystemOut {
 /// spaces from the system's top left, like the system's SVG.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct SourceLink {
-    /// The box around what was drawn for the event (head, stem, dots,
+    /// The box around what was drawn (for an event: head, stem, dots,
     /// articulations): left, top, right, bottom.
     pub bbox: [f64; 4],
-    /// The event in the laid-out score: staff, voice and event index. Layout
+    /// Where in the laid-out score it comes from: the staff, voice and
+    /// event (those that `what` needs), and what of them was drawn. Layout
     /// is reused across edits that move music in the source without
     /// changing it, so the source position is filled in after layout from
     /// the current score (see [`resolve_links`]).
     pub staff: usize,
     pub voice: usize,
     pub event: usize,
+    #[serde(skip)]
+    pub what: Drawn,
     /// File (relative to the main file's folder, "" for the main file),
     /// byte range in it, and line and column (from 1) of the start.
     pub file: String,
@@ -132,16 +135,104 @@ pub struct SourceLink {
     pub column: usize,
 }
 
+/// What a [`SourceLink`] points at. Event-bound ones name the event in the
+/// link's `staff`, `voice` and `event`; voice-bound ones its `staff` and
+/// `voice`; staff-bound ones its `staff`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Drawn {
+    /// The event itself: a note, rest, chord, spacer or bar repeat.
+    #[default]
+    Event,
+    /// Its `n`th dynamic, staff text or verse's syllable; its chord
+    /// symbol, pedal mark, tie.
+    Dynamic(usize),
+    Text(usize),
+    Lyric(usize),
+    ChordSymbol,
+    Pedal,
+    Tie,
+    HarpPedals,
+    /// The `n`th slur, hairpin, line, vertical line, text line (`#sul`,
+    /// `#barre`), tuplet or bar count of the voice.
+    Slur(usize),
+    Hairpin(usize),
+    Line(usize),
+    VLine(usize),
+    TextLine(usize),
+    Tuplet(usize),
+    Count(usize),
+    /// The staff's clef, key signature, meter or barline in effect at a time.
+    Clef(crate::pitch::Frac),
+    Key(crate::pitch::Frac),
+    Time(crate::pitch::Frac),
+    Barline(crate::pitch::Frac),
+    /// The staff's part (its name, a clef nothing writes).
+    Part,
+    /// The score's `n`th mark (tempo, rehearsal mark, segno, coda, system
+    /// text), its `n`th system-wide chord symbol, and the number of its
+    /// `n`th measure (linked to the first note of the measure).
+    Mark(usize),
+    SystemChord(usize),
+    BarNumber(usize),
+}
+
+/// Where a link's drawing is written in the source, if anywhere.
+fn link_span(l: &SourceLink, score: &crate::model::Score) -> Option<crate::ast::Span> {
+    use crate::model::StaffSources;
+    let staff = score.staves.get(l.staff);
+    let voice = staff.and_then(|s| s.voices.get(l.voice));
+    let event = voice.and_then(|v| v.events.get(l.event));
+    let ev_span = event.map(|e| e.span);
+    let written = |s: crate::ast::Span| (s != crate::ast::Span::default()).then_some(s);
+    let found = match l.what {
+        Drawn::Event => ev_span,
+        Drawn::Dynamic(n) => event.and_then(|e| e.dynamic_spans.get(n).copied()).and_then(written).or(ev_span),
+        Drawn::Text(n) => event.and_then(|e| e.texts.get(n)).map(|m| m.span.0).and_then(written).or(ev_span),
+        Drawn::Lyric(n) => event.and_then(|e| e.lyrics.get(n)).and_then(|l| l.as_ref()).map(|l| l.span).and_then(written).or(ev_span),
+        Drawn::ChordSymbol => event.map(|e| e.chord_span).and_then(written).or(ev_span),
+        Drawn::Pedal => event.map(|e| e.pedal_span).and_then(written).or(ev_span),
+        Drawn::Tie => event.map(|e| e.tie_span).and_then(written).or(ev_span),
+        Drawn::HarpPedals => event.and_then(|e| e.harp_pedals.as_ref()).map(|p| p.span).and_then(written).or(ev_span),
+        Drawn::Slur(n) => {
+            let v = voice?;
+            let &(a, _) = v.slurs.get(n)?;
+            // The slurs from the same note are opened in the order they close.
+            let k = v.slurs[..n].iter().filter(|s| s.0 == a).count();
+            let e = v.events.get(a)?;
+            e.slur_spans.get(k).or(e.slur_spans.first()).copied().or(Some(e.span))
+        }
+        Drawn::Hairpin(n) => voice.and_then(|v| v.hairpins.get(n)).map(|h| h.span),
+        Drawn::Line(n) => voice.and_then(|v| v.lines.get(n)).map(|h| h.span),
+        Drawn::VLine(n) => voice.and_then(|v| v.vlines.get(n)).map(|h| h.span),
+        Drawn::TextLine(n) => voice.and_then(|v| v.text_lines.get(n)).map(|h| h.span),
+        Drawn::Tuplet(n) => voice.and_then(|v| v.tuplets.get(n)).map(|h| h.span),
+        Drawn::Count(n) => voice.and_then(|v| v.counts.get(n)).map(|h| h.span),
+        Drawn::Clef(t) => staff.and_then(|s| StaffSources::at(&s.sources.clefs, t).or(Some(s.sources.part))),
+        Drawn::Key(t) => staff.and_then(|s| StaffSources::at(&s.sources.keys, t)),
+        Drawn::Time(t) => staff.and_then(|s| StaffSources::at(&s.sources.times, t)),
+        Drawn::Barline(t) => staff.and_then(|s| s.sources.bars.iter().find(|b| b.0 == t).map(|b| b.1)),
+        Drawn::Part => staff.map(|s| s.sources.part),
+        Drawn::Mark(n) => score.mark_spans.get(n).copied().or_else(|| match score.marks.get(n) {
+            Some((_, crate::model::Mark::Text(m))) => Some(m.span.0),
+            _ => None,
+        }),
+        Drawn::SystemChord(n) => score.chord_spans.get(n).copied(),
+        Drawn::BarNumber(m) => {
+            // The first thing written in the measure, on the link's staff.
+            let start = score.measures.get(m)?.start;
+            staff?.voices.iter().flat_map(|v| &v.events).filter(|e| e.time == start && e.span != crate::ast::Span::default()).map(|e| e.span).min_by_key(|s| s.start)
+        }
+    };
+    found.and_then(written)
+}
+
 /// Fill in each link's source position from the score its systems were laid
-/// out from. Links to events without a place in the source are dropped.
+/// out from. Links to what has no place in the source are dropped.
 pub fn resolve_links(systems: &mut [SystemOut], score: &crate::model::Score, sources: &crate::source::Sources) {
     for sys in systems {
         sys.links.retain_mut(|l| {
-            let Some(e) = score.staves.get(l.staff).and_then(|s| s.voices.get(l.voice)).and_then(|v| v.events.get(l.event)) else { return false };
-            if e.span == crate::ast::Span::default() {
-                return false;
-            }
-            let (file, line, column, start, end) = sources.locate(e.span.start, e.span.end);
+            let Some(span) = link_span(l, score) else { return false };
+            let (file, line, column, start, end) = sources.locate(span.start, span.end);
             (l.file, l.line, l.column, l.start, l.end) = (file, line, column, start, end);
             true
         });
@@ -487,6 +578,20 @@ impl Canvas {
     /// Record that what was drawn since `boxes` held `from` boxes is the event
     /// `(staff, voice, event)`.
     pub fn link(&mut self, from: usize, at: (usize, usize, usize)) {
+        self.link_to(from, at, Drawn::Event);
+    }
+
+    /// Draw with `f` and record what it drew as `what` of `at` (staff,
+    /// voice, event: those `what` needs, the rest 0).
+    pub fn linked<R>(&mut self, at: (usize, usize, usize), what: Drawn, f: impl FnOnce(&mut Canvas) -> R) -> R {
+        let from = self.boxes.len();
+        let r = f(self);
+        self.link_to(from, at, what);
+        r
+    }
+
+    /// Record that what was drawn since `boxes` held `from` boxes is `what`.
+    pub fn link_to(&mut self, from: usize, at: (usize, usize, usize), what: Drawn) {
         let drawn = &self.boxes[from.min(self.boxes.len())..];
         if drawn.is_empty() {
             return;
@@ -495,7 +600,7 @@ impl Canvas {
         for d in drawn {
             b = [b[0].min(d[0]), b[1].min(d[1]), b[2].max(d[2]), b[3].max(d[3])];
         }
-        self.links.push(SourceLink { bbox: b, staff: at.0, voice: at.1, event: at.2, ..Default::default() });
+        self.links.push(SourceLink { bbox: b, staff: at.0, voice: at.1, event: at.2, what, ..Default::default() });
     }
 
     pub fn glyph(&mut self, name: &str, x: f64, y: f64) {

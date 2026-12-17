@@ -247,7 +247,7 @@ mod link_tests {
     fn systems_link_drawn_notes_to_the_source() {
         let src = "#part(flute)[ c'4 d e f | g1 ]";
         let out = crate::engrave(src, &Options::default()).unwrap();
-        let links = &out.systems[0].links;
+        let links: Vec<_> = out.systems[0].links.iter().filter(|l| l.what == crate::render::Drawn::Event).collect();
         let written: Vec<&str> = links.iter().map(|l| &src[l.start..l.end]).collect();
         assert_eq!(written, ["c'4", "d", "e", "f", "g1"]);
         assert!(links.windows(2).all(|w| w[0].bbox[0] < w[1].bbox[0]), "left to right");
@@ -261,7 +261,63 @@ mod link_tests {
         let _ = crate::engrave(a, &Options::default()).unwrap();
         // The layout is reused, but the links point at the new positions.
         let out = crate::engrave(b, &Options::default()).unwrap();
-        let l = &out.systems[0].links[0];
+        let l = out.systems[0].links.iter().find(|l| l.what == crate::render::Drawn::Event).unwrap();
         assert_eq!((l.line, l.column, &b[l.start..l.end]), (2, 15, "c'4"));
+    }
+}
+
+#[cfg(test)]
+mod drawn_link_tests {
+    use crate::render::Drawn;
+    use crate::Options;
+
+    /// What each kind of drawing links to in `src`, by kind.
+    fn written(src: &str) -> Vec<(String, String)> {
+        let out = crate::engrave(src, &Options::default()).unwrap();
+        let mut v: Vec<(String, String)> = out.systems.iter().flat_map(|s| &s.links).filter(|l| l.what != Drawn::Event).map(|l| {
+            let kind = format!("{:?}", l.what);
+            (kind.split('(').next().unwrap().to_string(), src[l.start..l.end].to_string())
+        }).collect();
+        v.sort();
+        v.dedup();
+        v
+    }
+
+    #[test]
+    fn signs_marks_and_text_link_to_where_they_are_written() {
+        let src = "#tempo[Allegro]\n#part(flute)[ #clef(treble) #key(d, major) #time(3/4) #mark c'4-p( d-< e) | f2.~-f^\"dolce\" | f4 #clef(bass) c, #key(f, major) d | #time(2/4) e2 |. ]";
+        let got = written(src);
+        let has = |k: &str, w: &str| got.iter().any(|(a, b)| a == k && b == w);
+        for (k, w) in [
+            ("Clef", "#clef(treble)"),
+            ("Clef", "#clef(bass)"),
+            ("Key", "#key(d, major)"),
+            ("Key", "#key(f, major)"),
+            ("Time", "#time(3/4)"),
+            ("Time", "#time(2/4)"),
+            ("Mark", "#tempo[Allegro]"),
+            ("Mark", "#mark"),
+            ("Dynamic", "-p"),
+            ("Dynamic", "-f"),
+            ("Hairpin", "-<"),
+            ("Slur", "("),
+            ("Tie", "~"),
+            ("Text", "^\"dolce\""),
+            ("Barline", "|"),
+            ("Barline", "|."),
+        ] {
+            assert!(has(k, w), "{k} should link to `{w}`: {got:?}");
+        }
+    }
+
+    #[test]
+    fn lyrics_chords_lines_and_numbers_link_to_the_source() {
+        let src = "#set bar-numbers(show: all)\n#part(voice)[ #chords[ C s2 G s2 ] c'4 d #line[ e f ] | #tuplet(3)[ g8 a b ] c2 #lyrics[ la la la la so mi do re ] ]";
+        let got = written(src);
+        let has = |k: &str, w: &str| got.iter().any(|(a, b)| a == k && b == w);
+        for (k, w) in [("ChordSymbol", "C"), ("ChordSymbol", "G"), ("Lyric", "la"), ("Lyric", "so"), ("Line", "#line[ e f ]"), ("BarNumber", "g8"), ("Clef", "voice")] {
+            assert!(has(k, w), "{k} should link to `{w}`: {got:?}");
+        }
+        assert!(got.iter().any(|(k, _)| k == "Tuplet"), "{got:?}");
     }
 }

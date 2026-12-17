@@ -221,6 +221,7 @@ pub(crate) fn insert(
                 ev.arts.retain(|a| keep_articulation(*a, &set));
                 if !set.dynamics {
                     ev.dynamics.clear();
+                    ev.dynamic_spans.clear();
                 }
                 // Technique words follow `techniques`; other text follows `text`.
                 ev.texts.retain(|m| if is_technique(&m.text) { set.techniques } else { set.text });
@@ -388,7 +389,7 @@ pub(crate) fn insert(
             if set.dynamics {
                 for h in &src_voice.hairpins {
                     if let (Some(a), Some(b)) = (at(h.start), at(h.end)) {
-                        voice.hairpins.push(Hairpin { start: a, end: b, cresc: h.cresc });
+                        voice.hairpins.push(Hairpin { start: a, end: b, cresc: h.cresc, span: h.span });
                     }
                 }
             }
@@ -401,7 +402,7 @@ pub(crate) fn insert(
                 for t in &src_voice.tuplets {
                     if let (Some(a), Some(b)) = (at(t.first), at(t.last)) {
                         let ti = voice.tuplets.len();
-                        voice.tuplets.push(Tuplet { num: t.num, den: t.den, first: a, last: b });
+                        voice.tuplets.push(Tuplet { num: t.num, den: t.den, first: a, last: b, span: t.span });
                         for e in &mut voice.events[a..=b] {
                             if e.tuplet.is_none() && e.kind == EvKind::Note {
                                 e.tuplet = Some(ti);

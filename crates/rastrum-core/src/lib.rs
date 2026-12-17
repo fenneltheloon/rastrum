@@ -39,7 +39,7 @@ pub mod work;
 
 use serde::Deserialize;
 
-pub use render::{MovementOut, Output, PageOut, SourceLink, SystemOut, TextItem};
+pub use render::{Drawn, MovementOut, Output, PageOut, SourceLink, SystemOut, TextItem};
 pub use diagnostic::{Diagnostic, Severity};
 pub use glyphs::MusicFont;
 pub use source::{Loader, Sources};
