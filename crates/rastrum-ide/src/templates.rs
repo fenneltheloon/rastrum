@@ -42,7 +42,7 @@ pub const TEMPLATES: &[Template] = &[
         id: "lead-sheet",
         title: "Lead sheet",
         doc: "A melody with chord symbols, four bars to a system.",
-        snippet: "#set layout(template: \"lead-sheet\")\n#set info(title: [${1:Title}], composer: [${2:Composer}])\n#key(${3:C})\n#time(${5:4/4})\n\n#chords[ \"${6:C}\" s1 \"F\" s1 \"G7\" s1 \"C\" s1 ]\n#part(voice)[\n  ${0:e'4 d c d | e e e2 | d4 d d2 | c1 |.}\n]\n",
+        snippet: "#set layout(template: \"lead-sheet\")\n#set info(title: [${1:Title}], composer: [${2:Composer}])\n#key(${3:C})\n#time(${5:4/4})\n\n#chords[ ${6:C} s1 F s1 G7 s1 C s1 ]\n#part(voice)[\n  ${0:e'4 d c d | e e e2 | d4 d d2 | c1 |.}\n]\n",
     },
     Template {
         id: "work",

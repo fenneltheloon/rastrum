@@ -21,6 +21,17 @@
       "end": "(?<=\\))",
       "patterns": [{ "include": "#arguments" }]
     },
+    {
+      "comment": "A #chords[ … ] line: chord symbols need no quotes there (Cmaj7, Bb7(#9)/F, D|C, (G7), N.C., F ped).",
+      "begin": "(#chords)(?=[\\[(])", "beginCaptures": { "1": { "name": "keyword.control.rastrum" } }, "end": "(?<=\\])",
+      "patterns": [
+        { "begin": "\\(", "end": "\\)", "patterns": [{ "include": "#arguments" }] },
+        { "begin": "\\[", "end": "\\]", "patterns": [
+          {"name": "string.unquoted.chord.rastrum", "match": "(?<![A-Za-z0-9#])(?:N\\.C\\.?|NC|\\(?[A-G](?:#|b|♯|♭)*(?:[0-9#b♯♭+°øΔ^,/-]|\\([^()\\[\\]\"\\n]*\\)|maj|min|mi|ma|m|M|dim|aug|sus|add|alt|omit|no|o|[A-G])*(?:\\|[A-G](?:#|b|♯|♭)*(?:[0-9#b♯♭+°øΔ^,/-]|\\([^()\\[\\]\"\\n]*\\)|maj|min|mi|ma|m|M|dim|aug|sus|add|alt|omit|no|o|[A-G])*)*\\)?(?:\\s+(?:ped\\.?|pedal|bass|only|root|ionian|dorian|phrygian|lydian|mixolydian|aeolian|locrian|lydian dominant|melodic minor|harmonic minor|whole tone)\\b)?)(?![A-Za-z])"},
+          { "include": "$self" }
+        ] }
+      ]
+    },
     { "name": "keyword.control.rastrum", "match": "#(?:part|movement|staff|voices|dynamics|chords|lyrics|global|style|score|parts|include|tacet|set|show)\\b" },
     {
       "begin": "([\\^_-])(\")",

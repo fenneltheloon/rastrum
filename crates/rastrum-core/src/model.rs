@@ -562,6 +562,9 @@ pub struct Staff {
     pub bars: Vec<Bar>,
     /// Written key per bar.
     pub keys: Vec<Key>,
+    /// Per bar: the interval that takes concert chord symbols to this
+    /// staff's written pitch (the instrument's transposition, without a capo).
+    pub chord_transposition: Vec<Interval>,
     pub voices: Vec<Voice>,
     pub verses: usize,
     /// Times of clef changes, at a barline, that are drawn after the barline
@@ -941,7 +944,7 @@ pub fn decompose(mut d: Frac) -> Vec<(u8, u8, Frac)> {
 
 /// The interval a capo on `fret` raises the strings by, spelled as players
 /// name it (capo 3 is a minor third).
-fn capo_interval(fret: u8) -> Interval {
+pub(crate) fn capo_interval(fret: u8) -> Interval {
     const STEPS: [i32; 12] = [0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6];
     let f = fret as i32;
     Interval::new(STEPS[(f % 12) as usize] + 7 * (f / 12), f)
@@ -2460,6 +2463,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 clefs,
                 bars: vec![],
                 keys: vec![],
+                chord_transposition: vec![],
                 voices,
                 verses: sdef.lyrics.len(),
                 clefs_after: vec![],
@@ -2720,6 +2724,10 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 }
             })
             .collect();
+        // Chord symbols follow the instrument's transposition and the key's
+        // respelling, but not a capo: they name the sounding chords, and
+        // the capo's shapes are drawn above them.
+        staff.chord_transposition = staff.bars.iter().enumerate().map(|(i, b)| written_iv[i].add(capo_iv(b.start))).collect();
         let simplify = style.transposition.simpler_accidentals && written_iv.iter().any(|iv| !iv.is_unison());
         let to_written = |p: Pitch, iv: Interval| -> Pitch {
             let w = p.transpose(iv);
@@ -2727,10 +2735,17 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         };
         let clefs = staff.clefs.clone();
         let bars = staff.bars.clone();
+        let chord_iv = staff.chord_transposition.clone();
         for v in &mut staff.voices {
             for e in &mut v.events {
                 e.measure = measure_index(&measures, e.time);
                 e.bar = bar_index(&bars, e.time);
+                if let Some(cs) = &e.chord_symbol {
+                    let iv = chord_iv[e.bar];
+                    if !iv.is_unison() {
+                        e.chord_symbol = Some(crate::chord_symbols::transpose(cs, iv, &style.chords));
+                    }
+                }
                 if staff.percussion {
                     continue;
                 }

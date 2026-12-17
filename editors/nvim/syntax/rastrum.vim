@@ -32,6 +32,10 @@ syn match   rastrumTab "\<\(\d\+\|x\)s[1-9]\>"
 syn match   rastrumBarline ":|:\|:|\||[|.:!]\=\|||"
 syn match   rastrumFinger "\(\S\)\@<=[-^_]\(\d\+\|[tT]\d*\|[hRL]\)\>"
 syn match   rastrumOperator "[~()<>*]"
+" A `#chords[ … ]` line: chord symbols need no quotes there (`Cmaj7`,
+" `Bb7(#9)/F`, `D|C`, `(G7)`, `N.C.`, `F ped`).
+syn match   rastrumChordSymbol "\(^\|[^A-Za-z0-9#]\)\zs\(N\.C\.\=\|NC\|(\=[A-G]\([^ \t\[\]"|(]\|([^()\[\]"]*)\)*\(|[A-G]\([^ \t\[\]"|(]\|([^()\[\]"]*)\)*\)*)\=\)\(\s\+\(ped\.\=\|pedal\|bass\|ionian\|dorian\|phrygian\|lydian\|mixolydian\|aeolian\|locrian\|melodic minor\|harmonic minor\|whole tone\)\>\)\=" contained
+syn region  rastrumChordsLine matchgroup=rastrumStructure start="#chords\(([^)]*)\)\=\[" end="\]" contains=rastrumChordSymbol,rastrumRest,rastrumBarline,rastrumComment,rastrumString,rastrumCommand,rastrumLabel transparent
 
 hi def link rastrumTodo      Todo
 hi def link rastrumComment   Comment
@@ -51,5 +55,6 @@ hi def link rastrumTab       Number
 hi def link rastrumBarline   Delimiter
 hi def link rastrumFinger    Number
 hi def link rastrumOperator  Operator
+hi def link rastrumChordSymbol String
 
 let b:current_syntax = "rastrum"

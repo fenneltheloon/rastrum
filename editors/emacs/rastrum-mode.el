@@ -49,8 +49,32 @@
 (defconst rastrum--dynamics
   "\\(?:p\\{1,6\\}\\|f\\{1,6\\}\\|mp\\|mf\\|sfz?\\|sffz\\|sfpp?\\|fp\\|fz\\|rfz?\\|sfzp\\|n\\|pf\\)")
 
+(defconst rastrum--chord-symbol
+  (let ((part "[A-G]\\(?:[^][ \t\n\"|(]\\|([^][()\"\n]*)\\)*"))
+    (concat "\\(?:^\\|[^[:alnum:]#]\\)\\(N\\.C\\.?\\|NC\\|(?" part "\\(?:|" part "\\)*)?"
+            "\\(?:[ \t]+\\(?:ped\\.?\\|pedal\\|bass\\|ionian\\|dorian\\|phrygian\\|lydian\\|mixolydian"
+            "\\|aeolian\\|locrian\\|melodic minor\\|harmonic minor\\|whole tone\\)\\_>\\)?\\)"))
+  "A chord symbol written without quotes (`Cmaj7', `Bb7(#9)/F', `F ped').")
+
+(defun rastrum--in-chords-line (pos)
+  "Whether POS is inside a `#chords[ … ]' line."
+  (let ((open (car (last (nth 9 (syntax-ppss pos))))))
+    (and open
+         (eq (char-after open) ?\[)
+         (save-excursion
+           (goto-char open)
+           (looking-back "#chords\\(?:([^)]*)\\)?" (line-beginning-position))))))
+
+(defun rastrum--match-chord-symbol (limit)
+  "Font-lock matcher for chord symbols in `#chords' lines, up to LIMIT."
+  (let (found)
+    (while (and (not found) (re-search-forward rastrum--chord-symbol limit t))
+      (setq found (rastrum--in-chords-line (match-beginning 1))))
+    found))
+
 (defconst rastrum-font-lock-keywords
-  `(("#\\(?:let\\|include\\|set\\|show\\)\\_>" . font-lock-keyword-face)
+  `((rastrum--match-chord-symbol 1 font-lock-string-face)
+    (("#\\(?:let\\|include\\|set\\|show\\)\\_>" . font-lock-keyword-face)
     ("#\\(?:part\\|staff\\|voices\\|movement\\|global\\|score\\|parts\\|lyrics\\|dynamics\\|chords\\|only\\|cue\\|tab\\)\\_>" . font-lock-keyword-face)
     (,(concat "#" rastrum--dynamics "\\_>") . font-lock-constant-face)
     (,(concat "\\S-\\(-!?" rastrum--dynamics "[<>]?\\)") 1 font-lock-constant-face)

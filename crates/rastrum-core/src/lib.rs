@@ -13,6 +13,7 @@
 mod accidentals;
 pub mod analysis;
 pub mod ast;
+pub mod chord_symbols;
 pub mod codes;
 pub mod color;
 pub mod commands;

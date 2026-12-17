@@ -606,7 +606,7 @@ pub const COMMANDS: &[CommandDoc] = &[
         .music("spacers"),
     C::new(&["chords"], "Blocks and header", Structure,
         "Chord symbols, each written as a quoted string before the spacer it goes on. In music it is a line that runs beside the staff from where it is written; at the top level it is the score's system-wide chord line, drawn above each group of staves (`chords.system`). It never changes stems or rests.",
-        "#part(guitar)[ #chords[ \"C\" s2 \"G7\" s2 | \"C\" s1 ] e2 d | c1 ]")
+        "#part(guitar)[ #chords[ C s2 G7 s2 | C s1 ] e2 d | c1 ]")
         .at("at the top level, or in music, a part or a staff")
         .params(&[opt("place", "above | below | auto", "In music only: where the symbols go, above or below the staff, or `auto` (the default): `chords.place`.")])
         .music("spacers"),

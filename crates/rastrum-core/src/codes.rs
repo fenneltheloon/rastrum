@@ -384,8 +384,9 @@ cannot be set in music, where a rule applies only to what follows it.
 ```
 "##;
 E0117, "chord symbols outside a chords line", r##"Chord symbols are written in a `#chords[ … ]` line, on spacers that keep time
-beside the music, as dynamics are in a `#dynamics[ … ]` line. A quoted string
-in ordinary music is an error, and so is a note or rest in a chords line. A
+beside the music, as dynamics are in a `#dynamics[ … ]` line, and need no
+quotes there. A quoted string in ordinary music is an error, and so is a note
+or rest in a chords line. A
 system-wide chords line, at the top level, has no `place`: the style setting
 `chords.system` chooses its staves.
 
@@ -396,7 +397,7 @@ system-wide chords line, at the top level, has no `place`: the style setting
 Move the symbols into a chords line:
 
 ```rastrum
-#part(violin)[ #chords[ "C" s2 "G7" s2 | "C" s1 ] c2 d2 | e1 ]
+#part(violin)[ #chords[ C s2 G7 s2 | C s1 ] c2 d2 | e1 ]
 ```
 "##;
 E0118, "every part is hidden", r##"`#show @label: none` hides a part from an output while keeping its music

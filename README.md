@@ -69,7 +69,7 @@ In a Typst document (copy or symlink `typst/rastrum` to your local package direc
 | `(` `)` | slur: `(c d e)` or LilyPond-style `c( d e)` |
 | `[` `]` | manual beam |
 | `|` `||` `|.` `|:` `:|` `:|:` `|!` | barlines; `|` is also a bar check |
-| `#chords[ "Cmaj7" s2 "F" s2 ]` | chord symbols on spacers, beside a staff or (at the top level) for the whole score (`b`/`#` render as ♭/♯) |
+| `#chords[ Cmaj7 s2 F s2 ]` | chord symbols on spacers, beside a staff or (at the top level) for the whole score (`b`/`#` render as ♭/♯) |
 | `#tuplet(3)[ c8 d e ]`, `#tuplet(5:4)[ … ]` | tuplets (`#tuplet(3:2)[ … ]` also works) |
 
 Durations carry forward, so `c4 d e f` is four quarter notes.
