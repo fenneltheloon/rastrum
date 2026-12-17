@@ -11,12 +11,27 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 use rastrum_core::SourceLink;
+#[cfg(feature = "embed-typst")]
 use typst::layout::{Frame, FrameItem, Point, Transform};
+
+/// The hash a system's SVG is found by among the images on the pages.
+fn svg_hash(svg: &[u8]) -> u128 {
+    #[cfg(feature = "embed-typst")]
+    return typst::utils::hash128(svg);
+    #[cfg(not(feature = "embed-typst"))]
+    {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        svg.hash(&mut h);
+        h.finish() as u128
+    }
+}
 
 /// One engraved system: its size in staff spaces and its links.
 #[derive(Clone, Debug)]
 pub struct SystemLinks {
     /// Hash of the system's SVG, to find its image on the pages.
+    #[cfg_attr(not(feature = "embed-typst"), allow(dead_code))]
     pub svg: u128,
     pub width: f64,
     pub height: f64,
@@ -42,7 +57,7 @@ pub fn record(out: &rastrum_core::Output, main: &Path, dir: &Path) {
     let systems = out
         .systems
         .iter()
-        .map(|s| SystemLinks { svg: typst::utils::hash128(s.svg.as_bytes()), width: s.width, height: s.height, links: s.links.clone() })
+        .map(|s| SystemLinks { svg: svg_hash(s.svg.as_bytes()), width: s.width, height: s.height, links: s.links.clone() })
         .collect();
     LAST.with(|l| *l.borrow_mut() = Some(Engraving { main: main.to_path_buf(), dir: dir.to_path_buf(), systems }));
 }
@@ -96,8 +111,22 @@ pub struct SourceMap {
 }
 
 impl SourceMap {
-    /// Find the systems of `engraving` on the pages of `doc`.
-    pub fn build(doc: &typst_layout::PagedDocument, engraving: Engraving) -> SourceMap {
+    /// Find the systems of `engraving` on the pages of `doc`. Only pages
+    /// laid out in-process can be searched: with an installed Typst there
+    /// is no map.
+    pub fn build(doc: &crate::doc::Doc, engraving: Engraving) -> Option<SourceMap> {
+        match doc {
+            #[cfg(feature = "embed-typst")]
+            crate::doc::Doc::Paged(doc) => Some(Self::build_paged(doc, engraving)),
+            _ => {
+                let _ = engraving;
+                None
+            }
+        }
+    }
+
+    #[cfg(feature = "embed-typst")]
+    fn build_paged(doc: &typst_layout::PagedDocument, engraving: Engraving) -> SourceMap {
         let mut map = SourceMap { pages: vec![], placements: vec![], engraving };
         let index: std::collections::HashMap<u128, usize> = map.engraving.systems.iter().enumerate().map(|(i, s)| (s.svg, i)).collect();
         for (pi, page) in doc.pages().iter().enumerate() {
@@ -105,7 +134,7 @@ impl SourceMap {
             walk(&page.frame, Transform::identity(), &mut |ts, item| {
                 let FrameItem::Image(img, size, _) = item else { return };
                 let typst::visualize::ImageKind::Svg(svg) = img.kind() else { return };
-                let Some(&si) = index.get(&typst::utils::hash128(&svg.data()[..])) else { return };
+                let Some(&si) = index.get(&svg_hash(&svg.data()[..])) else { return };
                 let a = Point::zero().transform(ts);
                 let b = Point::new(size.x, size.y).transform(ts);
                 let (x0, x1) = (a.x.to_pt().min(b.x.to_pt()), a.x.to_pt().max(b.x.to_pt()));
@@ -189,6 +218,7 @@ impl SourceMap {
     }
 }
 
+#[cfg(feature = "embed-typst")]
 fn walk(frame: &Frame, ts: Transform, f: &mut impl FnMut(Transform, &FrameItem)) {
     for (pos, item) in frame.items() {
         let here = ts.pre_concat(Transform::translate(pos.x, pos.y));
@@ -204,6 +234,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg(feature = "embed-typst")]
     fn clicks_lead_to_the_source_and_back() {
         let dir = std::env::temp_dir().join(format!("rastrum-srcmap-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -212,6 +243,7 @@ mod tests {
         let args = crate::parse_args(["compile".to_string(), main.display().to_string()].into_iter()).unwrap();
         let (doc, map) = crate::watch::compile_for_preview(&args);
         let (doc, map) = (doc.unwrap(), map.unwrap());
+        let crate::doc::Doc::Paged(doc) = doc else { panic!("laid out in-process") };
         assert_eq!(map.pages.len(), doc.pages().len());
         assert_eq!(map.placements.len(), 1, "the one system is found on the page");
         // The box of `e`, then a click in its middle.
@@ -225,6 +257,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(feature = "embed-typst")]
     fn same(a: &Path, b: &Path) -> bool {
         std::fs::canonicalize(a).unwrap() == std::fs::canonicalize(b).unwrap()
     }

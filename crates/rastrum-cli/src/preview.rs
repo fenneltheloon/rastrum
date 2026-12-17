@@ -76,26 +76,8 @@ impl Preview {
 
     /// Show a compilation: the new pages, or the error above the last good
     /// pages. Only pages that changed are rendered.
-    pub fn update(&self, result: Result<typst_layout::PagedDocument, String>, map: Option<SourceMap>, millis: f64) {
-        let update = result.map(|doc| {
-            let mut fresh = vec![];
-            let ids: Vec<String> = doc
-                .pages()
-                .iter()
-                .map(|page| {
-                    let id = format!("{:032x}", typst::utils::hash128(page));
-                    fresh.push((id.clone(), page));
-                    id
-                })
-                .collect();
-            let known: BTreeSet<String> = self.shared.state.lock().unwrap().svgs.keys().cloned().collect();
-            let rendered: Vec<(String, Arc<String>)> = fresh
-                .into_iter()
-                .filter(|(id, _)| !known.contains(id))
-                .map(|(id, page)| (id, Arc::new(typst_svg::svg(page, &typst_svg::SvgOptions::default()))))
-                .collect();
-            (ids, rendered)
-        });
+    pub fn update(&self, result: Result<crate::doc::Doc, String>, map: Option<SourceMap>, millis: f64) {
+        let update = result.and_then(|doc| self.render(&doc));
         {
             let mut st = self.shared.state.lock().unwrap();
             st.version += 1;
@@ -112,6 +94,47 @@ impl Preview {
             }
         }
         self.shared.changed.notify_all();
+    }
+
+    /// The ids of a document's pages, and the SVGs of those the preview
+    /// does not have yet.
+    fn render(&self, doc: &crate::doc::Doc) -> Result<(Vec<String>, Vec<(String, Arc<String>)>), String> {
+        let known: BTreeSet<String> = self.shared.state.lock().unwrap().svgs.keys().cloned().collect();
+        match doc {
+            #[cfg(feature = "embed-typst")]
+            crate::doc::Doc::Paged(doc) => {
+                let mut fresh = vec![];
+                let ids: Vec<String> = doc
+                    .pages()
+                    .iter()
+                    .map(|page| {
+                        let id = format!("{:032x}", typst::utils::hash128(page));
+                        fresh.push((id.clone(), page));
+                        id
+                    })
+                    .collect();
+                let rendered = fresh
+                    .into_iter()
+                    .filter(|(id, _)| !known.contains(id))
+                    .map(|(id, page)| (id, Arc::new(typst_svg::svg(page, &typst_svg::SvgOptions::default()))))
+                    .collect();
+                Ok((ids, rendered))
+            }
+            // The installed Typst draws every page; a page that did not
+            // change keeps its id, so the browser does not fetch it again.
+            doc => {
+                use std::hash::{Hash, Hasher};
+                let svgs = doc.svgs()?;
+                let id = |svg: &String| {
+                    let mut h = std::collections::hash_map::DefaultHasher::new();
+                    svg.hash(&mut h);
+                    format!("{:016x}", h.finish())
+                };
+                let ids: Vec<String> = svgs.iter().map(id).collect();
+                let rendered = ids.iter().cloned().zip(svgs).filter(|(id, _)| !known.contains(id)).map(|(id, svg)| (id, Arc::new(svg))).collect();
+                Ok((ids, rendered))
+            }
+        }
     }
 
     /// Highlight what is written at byte `offset` of `path` and scroll to

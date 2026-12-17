@@ -27,7 +27,9 @@ Every option of `compile` works: `--part`, `--only`, `--movement`, `--paper`,
 one). The server listens on `127.0.0.1` only, so it is not reachable from other
 computers.
 
-**Click a note** in the preview to find it in the source. With `--jump
+**Click a note** in the preview to find it in the source (not with an
+installed Typst, `--typst`: see
+[Installation](../getting-started/installation.md#using-the-typst-you-already-have)). With `--jump
 <command>`, the click runs the command with `{file}`, `{line}` and `{column}`
 filled in, so your editor opens there:
 

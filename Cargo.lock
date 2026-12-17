@@ -1935,6 +1935,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "crossbeam-channel",
+ "fontdb",
  "lsp-server",
  "lsp-types",
  "notify",

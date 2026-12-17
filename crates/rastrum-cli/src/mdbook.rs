@@ -240,7 +240,8 @@ fn example(info: &str, body: &str, files: &mut HashMap<String, String>) -> Resul
         (Ok(o), false) => {
             let doc = crate::typeset(&o, std::env::temp_dir()).map_err(|e| format!("example failed to typeset:\n{body}\n{}", e.trim_start_matches(crate::RENDERED)))?;
             out.push('\n');
-            out.push_str(&pages_html(&o, &doc, page));
+            let pages = doc.svgs().map_err(|e| format!("example failed to typeset:\n{body}\n{}", e.trim_start_matches(crate::RENDERED)))?;
+            out.push_str(&pages_html(&o, &pages, page));
             out.push('\n');
             if !o.diagnostics.is_empty() {
                 out.push_str(&format!("\n<pre class=\"rastrum-diagnostics\">{}</pre>\n", html_escape(&draw(&o.diagnostics))));
@@ -262,9 +263,8 @@ fn example(info: &str, body: &str, files: &mut HashMap<String, String>) -> Resul
 /// the fonts are the score's own whatever the reader has installed. Snippets
 /// are shown as they are; whole pages are drawn as sheets of paper, captioned
 /// with the paper size.
-fn pages_html(o: &rastrum_core::Output, doc: &typst_layout::PagedDocument, page: bool) -> String {
-    let pages = doc.pages();
-    let svg = |p| typst_svg::svg(p, &typst_svg::SvgOptions::default()).replace("\n\n", "\n");
+fn pages_html(o: &rastrum_core::Output, pages: &[String], page: bool) -> String {
+    let svg = |p: &String| p.replace("\n\n", "\n");
     if !page {
         let body: String = pages.iter().map(svg).collect();
         return format!("<div class=\"rastrum-output\">{body}</div>\n");

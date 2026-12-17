@@ -593,7 +593,7 @@ impl Server {
                 args.format = Some(fmt.clone());
                 args.output = Some(out.clone());
                 let doc = crate::document(&args).map_err(|e| crate::watch::strip_ansi(e.strip_prefix(crate::RENDERED).unwrap_or(&e)))?;
-                crate::export(&doc, &out, &fmt, args.ppi)?;
+                doc.export(&out, &fmt, args.ppi)?;
                 Ok(json!({ "path": out }))
             }
             "rastrum.exportParts" => {

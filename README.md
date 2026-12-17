@@ -20,6 +20,8 @@ Notation is drawn with the SMuFL font [Bravura](https://github.com/steinbergmedi
 
 ```sh
 cargo build --release -p rastrum-cli          # builds target/release/rastrum
+# already have Typst 0.15+? leave it out of the binary and use yours:
+#   cargo build --release -p rastrum-cli --no-default-features
 rastrum compile examples/minuet.ras           # → examples/minuet.pdf (A4)
 rastrum compile score.ras -o score.png        # pdf | svg | png
 rastrum compile motif.ras --paper auto -o motif.svg   # page fits the music
@@ -209,6 +211,7 @@ crates/rastrum-core     parser → semantic model → engraver → SVG + text ov
   src/instruments.rs    instrument and drum-map database
 crates/rastrum-plugin   Typst WebAssembly plugin (wasm-minimal-protocol, no extra deps)
 crates/rastrum-cli      `rastrum` binary; embeds the Typst compiler for PDF/SVG/PNG
+                        (feature `embed-typst`, default; without it, runs `typst`)
 typst/rastrum           the Typst package (lib.typ + rastrum.wasm)
 ```
 
