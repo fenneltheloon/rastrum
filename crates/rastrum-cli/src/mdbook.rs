@@ -22,6 +22,10 @@
 //!   and `{{#rastrum version}}` expand to tables generated from the
 //!   engraver's own registries.
 //!
+//! Its stylesheet and script are `assets/mdbook/rastrum.css` and
+//! `assets/mdbook/rastrum.js`. (Rastrum's own book is built with shiroa
+//! instead, from Typst pages: see `docs/book.typ`.)
+//!
 //! Configure in `book.toml`:
 //!
 //! ```toml
@@ -520,22 +524,69 @@ mod tests {
         assert!(process("```rastrum\n#part(flute)[ c4 #bogus ]\n```\n").is_err());
     }
 
+    /// The book's pages are Typst (built with shiroa), and engrave their
+    /// examples through the Typst package; this checks the same examples
+    /// here, so `cargo test` catches a broken one without building the book.
+    /// `#example(fail: true, part: "horn", ```rastrum` reads as
+    /// ```` ```rastrum,fail,part=horn ````.
+    fn typst_page_as_markdown(typ: &str) -> String {
+        let mut out = String::new();
+        let mut in_example = false;
+        for line in typ.lines() {
+            let t = line.trim_start();
+            if let Some(rest) = t.strip_prefix("#example(") {
+                let (args, _) = rest.split_once("```rastrum").expect("an example's source is a ```rastrum block");
+                let mut info = String::from("```rastrum");
+                for arg in args.split(',').map(str::trim).filter(|a| !a.is_empty()) {
+                    let (k, v) = arg.split_once(':').expect("named argument");
+                    let v = v.trim().trim_matches('"');
+                    info.push(',');
+                    info.push_str(&match (k.trim(), v) {
+                        ("fail", "true") => "fail".to_string(),
+                        ("hide-source", "true") => "hide-source".to_string(),
+                        ("render", "false") => "no-render".to_string(),
+                        ("page", "true") => "page".to_string(),
+                        ("page", "false") => "snippet".to_string(),
+                        (k, v) => format!("{k}={v}"),
+                    });
+                }
+                out.push_str(&line[..line.len() - t.len()]);
+                out.push_str(&info);
+                out.push('\n');
+                in_example = true;
+            } else if in_example && t.starts_with("```)") {
+                out.push_str(&line.replacen("```)", "```", 1));
+                out.push('\n');
+                in_example = false;
+            } else {
+                out.push_str(line);
+                out.push('\n');
+            }
+        }
+        out
+    }
+
     #[test]
-    fn every_chapter_engraves() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/src");
-        let mut stack = vec![root];
+    fn every_page_engraves() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs");
+        let mut stack = vec![root.clone()];
+        let mut pages = 0;
         while let Some(dir) = stack.pop() {
             for entry in std::fs::read_dir(&dir).unwrap() {
                 let path = entry.unwrap().path();
                 if path.is_dir() {
-                    stack.push(path);
-                } else if path.extension().is_some_and(|e| e == "md") {
-                    let md = std::fs::read_to_string(&path).unwrap();
+                    if !path.ends_with("templates") && !path.ends_with("book") {
+                        stack.push(path);
+                    }
+                } else if path.extension().is_some_and(|e| e == "typ") && !path.ends_with("book.typ") {
+                    let md = typst_page_as_markdown(&std::fs::read_to_string(&path).unwrap());
                     if let Err(e) = process(&md) {
                         panic!("{}: {e}", path.display());
                     }
+                    pages += 1;
                 }
             }
         }
+        assert!(pages > 50, "found {pages} pages under {}", root.display());
     }
 }

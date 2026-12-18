@@ -1,0 +1,154 @@
+#import "/docs/book.typ": book-page
+#import "/docs/templates/rastrum.typ": *
+
+#show: book-page.with(title: "Rust library")
+
+The #link("https://crates.io/crates/rastrum-core")[`rastrum-core`] crate contains
+the whole engraver, and #link("https://crates.io/crates/rastrum-ide")[`rastrum-ide`]
+the editor intelligence (completion, hover, outline) the language server is
+built on. Both are on crates.io:
+
+```toml
+[dependencies]
+rastrum-core = "0.1"
+```
+
+```rust
+use rastrum_core::{engrave, Options};
+
+let src = r#"#key(g, major)
+#part(violin)[ g4 a b c | d1 ]"#;
+let out = engrave(src, &Options::default()).expect("no errors");
+for sys in &out.systems {
+    println!("system {}×{} staff spaces", sys.width, sys.height);
+}
+let svg = out.to_combined_svg(4.0, 8.0); // standalone SVG of all systems
+```
+
+= Functions
+<functions>
+#table(
+  columns: 2,
+  table.header([Function], [Purpose]),
+  [`engrave(src, &Options) -> Result<Output, Vec<Diagnostic>>`],
+  [engrave a self-contained source],
+  [`engrave_project(src, loader, &Options)`],
+  [the same, resolving `#include`s through `loader`],
+  [`check(src)`, `check_project(src, loader)`],
+  [diagnostics without engraving],
+  [`Diagnostic::render(&files, color)`, `diagnostic::render_all(…)`],
+  [draw diagnostics as rustc does; `files` is a `diagnostic::Files` (`SourceFiles`, `MapFiles`, or your own)],
+  [`codes::explain(code)`, `codes::CODES`],
+  [the explanation of each diagnostic code],
+  [`missing_includes(src, &files)`],
+  [included paths not yet in `files` (for hosts without file access)],
+  [`resolve_style(&doc, &sources, &opts, &mut diags) -> Style`],
+  [the effective style for a parsed document],
+  [`page_for(&style, &opts, staves) -> PageOut`],
+  [page geometry and line width],
+  [`parser::parse(src)`, `parser::parse_project(src, loader)`],
+  [the syntax tree],
+  [`model::build(...)`],
+  [the semantic score (pitches, bars, voices, spans)],
+  [`layout::engrave(...)`],
+  [spacing, line breaking and drawing],
+  [`Style::docs()`, `Style::keys()`, `Style::resolve(layers)`],
+  [the style system],
+  [`commands::COMMANDS`, `instruments::INSTRUMENTS`],
+  [the command and instrument tables],
+)
+
+A loader is any `&dyn Fn(&str) -> Result<String, String>`. It receives paths
+relative to the main file's folder, already normalised (`parts/../x.ras` →
+`x.ras`).
+
+= Incremental compilation
+<incremental-compilation>
+`engrave`, `engrave_project` and the functions that parse a project are
+memoized with #link("https://github.com/typst/comemo")[comemo] (the same caches as
+Typst's own, when both are in one program). Calling them again with the same
+sources and options returns the earlier result; after an edit, only the
+movements whose music changed are laid out again. See
+#cross-link("/integration/live-preview.typ", reference: <how-it-is-incremental>)[Live preview].
+
+#table(
+  columns: 2,
+  table.header([Item], [Purpose]),
+  [`incremental::World`],
+  [a trait for the project's files: `main()` and `load(path)`; every read is tracked],
+  [`incremental::engrave(&world, &Options)`],
+  [engrave from a `World` instead of a loader],
+  [`incremental::parse(&world)`],
+  [the memoized parse: syntax tree, diagnostics and sources],
+  [`incremental::evict(max_age)`],
+  [drop results unused for `max_age` compilations; call it after each compilation in a long-running program],
+  [`incremental::hash128(&value)`],
+  [the content hash used as the layout key (source spans hash as nothing)],
+)
+
+A program that compiles over and over (an editor, a preview server) calls
+`incremental::evict(10)` after each compilation, as Typst's CLI does.
+
+= `Options`
+<options>
+#table(
+  columns: 2,
+  table.header([Field], [Meaning]),
+  [`width: Option<f64>`],
+  [system width in staff spaces; overrides the page],
+  [`line_width_mm: Option<f64>`],
+  [system width in millimetres; the staff size comes from the style],
+  [`transpose: Option<String>`],
+  [`"written"` or `"concert"`],
+  [`parts: Option<Vec<String>>`],
+  [a smaller full score of these parts (label, index, instrument id or name)],
+  [`part: Option<String>`],
+  [the part score of the part with this label: `#parts[ … ]` settings and cues apply],
+  [`embed_text: bool`],
+  [also write `<text>` elements into each system's SVG],
+  [`style: serde_json::Value`],
+  [style overrides (dotted or nested)],
+)
+
+`rastrum_core::part_score_labels(src, loader)` lists the labels of the parts
+that get a part score without engraving anything.
+
+`Options` deserialises from JSON with kebab-case keys, which is how the Typst
+plugin receives it.
+
+= The output
+<the-output>
+```text
+Output
+├── width                 line width used, in staff spaces
+├── systems[]
+│   ├── width, height     in staff spaces
+│   ├── svg               the music (paths only; glyphs as <defs>)
+│   ├── texts[]           { x, y (baseline), text, size, anchor, style, role,
+│   │                       markup, args, scope (index into scopes),
+│   │                       enclosure { shape, stroke, pad, rx, ry, cy, rect } }
+│   ├── staves[]          y of each staff's middle line (NaN when hidden)
+│   └── measures          first and last bar number
+├── header                title, composer, … (Typst markup)
+├── parts[]               names of the engraved parts
+├── labels[]              labels of every part in the project
+├── part_scores[]         labels of the parts that get a part score
+├── page                  { width_mm, height_mm (null = auto), margin_*_mm,
+│                           staff_space_mm, line_width, fit_width }
+├── style                 the effective style (all groups)
+├── scopes[]              set and show rules: for each scope, its rules
+│                           { kind (set, show), element, roles[], selector,
+│                             body } (Typst source), outermost first
+├── movements[]           in a work with movements, one per engraved movement:
+│                           { number, handle, title, heading ("II. Adagio"),
+│                             header, first_system, systems, start (none,
+│                             system, page, odd-page), tacet, tacet_text,
+│                             tacet_list, attacca, heading_size,
+│                             heading_align, gap, scope }
+└── diagnostics[]         { severity, code, message, file, start, end, line,
+                            column, label, labels[], notes[], help[],
+                            suggestions[] } (see Diagnostics)
+```
+
+All coordinates are in staff spaces, with the origin at the top-left of the
+system. Multiply by the staff space (`page.staff_space_mm`) for physical sizes.

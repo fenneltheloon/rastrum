@@ -1,0 +1,147 @@
+#import "/docs/book.typ": book-page
+#import "/docs/templates/rastrum.typ": *
+
+#show: book-page.with(title: "Diagnostics")
+
+Rastrum reports problems the way the Rust compiler does. Each one has a
+severity, a code, the line of the score it is about with the problem marked,
+and, where it can, `help:` with the fix:
+
+```text
+error[E0006]: unknown command or variable `#stacato`
+ --> score.ras:1:19
+  |
+1 | #part(violin)[ c4 #stacato d e f ]
+  |                   ^^^^^^^^ not a command or variable
+  |
+  = help: define variables with `#let stacato = [ … ]` before using them
+help: a command with a similar name exists
+  |
+1 | #part(violin)[ c4 #staccato d e f ]
+  |                    ~~~~~~~~
+```
+
+- #strong[Errors] (`E…`) stop engraving: syntax errors, unknown commands, missing
+  include files, include cycles, unknown parts.
+- #strong[Warnings] (`W…`) are reported but the score is still engraved: failed bar
+  checks, notes outside an instrument's range, unknown style settings and
+  paper sizes.
+
+A diagnostic is made of:
+
+#table(
+  columns: 2,
+  table.header([Part], [What it shows]),
+  [`error[E0006]: …`],
+  [the severity, the code and the problem],
+  [`--> file:line:column`],
+  [where it is; `:::` introduces a place in another file],
+  [`^^^` and its label],
+  [the span the problem is about],
+  [`---` and their labels],
+  [related places: where an unclosed part opens, where a label was first used],
+  [`= note:`],
+  [background that explains the rule],
+  [`= help:`],
+  [what to do],
+  [`help:` with a source line],
+  [a suggested fix, shown as the line would read with it (`~` replaced, `+` added, `-` removed)],
+)
+
+The command line ends with a summary (#raw("error: could not engrave `score.ras` due to 2 previous errors; 1 warning emitted")) and draws in colour on a
+terminal (`--color always|never|auto`; `NO_COLOR` turns it off).
+
+`rastrum explain E0006` prints the explanation of a code, with examples; the
+list is #link(<every-code>)[below].
+
+= Examples
+<examples>
+Each example below is engraved by the documentation's build; the diagnostics
+are the real output.
+
+#example(fail: true, ```rastrum
+#part(violin)[ c4 #stacato d e f ]
+```)
+
+#example(fail: true, ```rastrum
+#part(violin)[ c4\p d e f\fermata ]
+```)
+
+Blocks and header fields written the older way, without `#`, show the command
+form:
+
+#example(fail: true, ```rastrum
+title "Serenade"
+part <violin1> "Violin I" { c4 d e f }
+```)
+
+#example(fail: true, ```rastrum
+#part(violin)[ c4 d e f | #include "missing.ras" ]
+```)
+
+An unclosed bracket points at the end of the file and at where it opens:
+
+#example(fail: true, ```rastrum
+#part(violin)[ c4 d e f | g1
+```)
+
+Warnings come with the music:
+
+```rastrum
+#time(3/4)
+#set accidentals(duration: baroque)
+#part(violin)[ c4 d e f | g2. ]
+```
+
+= Typst markup in text
+<typst-markup-in-text>
+Staff and system text in brackets (`#markup[…]`) is Typst markup, which Typst
+evaluates when the score is typeset. On the command line a mistake in it is
+reported at its place in the `.ras` file, as `E0204`, with Typst's message:
+
+```text
+error[E0204]: unknown variable: foo
+ --> score.ras:1:38
+  |
+1 | #part(violin)[ c4 d #markup[*dolce* #foo bar] e f ]
+  |                                      ^^^ in this Typst markup
+  |
+  = note: staff and system text in brackets is Typst markup
+```
+
+`rastrum check` checks the markup too. In the Typst package, such a mistake
+is reported by Typst inside the package.
+
+= In Typst and as data
+<in-typst-and-as-data>
+In Typst, a score with errors stops compilation with the same drawing (after
+Typst's `plugin errored with:`); pass `name: "song.ras"` to `score` or
+`engrave` to show the file's name. `check(…)` returns every diagnostic as a
+dictionary, and `rastrum check --json` prints them as JSON:
+
+```json
+{
+  "severity": "error",
+  "code": "E0108",
+  "message": "no part is labelled `@violn`",
+  "file": "", "start": 58, "end": 64, "line": 3, "column": 19,
+  "label": "unknown part",
+  "labels": [],
+  "notes": ["the parts are: violin, oboe"],
+  "help": [],
+  "suggestions": [{ "message": "a part with a similar label exists",
+                    "replacement": "@violin", "file": "", "start": 58,
+                    "end": 64, "line": 3, "column": 19,
+                    "preview": "#cue(@violin)[R1]" }]
+}
+```
+
+`file` is relative to the main file (`""` is the main file), `start` and `end`
+are byte offsets in it, `column` counts characters, and a `line` of 0 means
+the problem has no place in the source (an unknown `--part`). Empty `labels`,
+`notes`, `help` and `suggestions` are left out. Editors can offer each
+suggestion as a quick fix: replace `start..end` with `replacement`.
+
+= Every code
+<every-code>
+#error-codes-reference()

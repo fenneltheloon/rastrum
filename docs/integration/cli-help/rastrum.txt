@@ -1,0 +1,57 @@
+rastrum — a modern music engraver built on Typst
+
+Usage: rastrum [OPTIONS] <COMMAND>
+
+Commands:
+  compile      Engrave and typeset a score (.ras) or a Typst document (.typ)
+               [alias: c]
+  watch        Compile, then compile again on every change (`compile --watch`)
+               [alias: w]
+  preview      Live preview in the browser, updated as you type
+  build        Write the full score and every part score
+  parts        Write one part score per part (-o names the folder)
+  check        Report errors and warnings
+  explain      Explain a diagnostic code, e.g. E0006, or list every code
+  migrate      Rewrite a score from before note names followed the key (run it
+               once per file)
+  engrave      Print the raw engraving as JSON
+  svg          Write a standalone SVG of all systems
+  style        List every style setting; `layout`, `notation` or `engraving`
+               lists one kind
+  commands     List every music command
+  instruments  List instrument defaults [alias: inst]
+  new          Start a new score, or with --movements a project of several
+               movements
+  lsp          Language server over standard input and output, with the live
+               preview
+  profile      Time each phase of a compilation
+  mdbook       The mdbook preprocessor (see the docs)
+  help         Print this message or the help of the given subcommand(s)
+
+Options:
+      --typst <PATH>  Typeset with this installed Typst (0.15 or later) rather
+                      than the one built into rastrum (also RASTRUM_TYPST; a
+                      rastrum built without Typst runs `typst` from PATH by
+                      default)
+      --color <WHEN>  Colour diagnostics (auto: when writing to a terminal and
+                      NO_COLOR is unset) [alias: --colour] [possible values:
+                      auto, always, never]
+  -h, --help          Print help
+  -V, --version       Print version
+
+Fonts:
+      --font-path <PATH>     A folder (searched recursively) or font file to
+                             load fonts from, text and music (repeatable; also
+                             RASTRUM_FONT_PATHS, separated like PATH)
+      --ignore-system-fonts  Use only the bundled fonts and the font paths
+
+Projects:
+  A rastrum.toml in the current folder or a parent marks a project:
+    [project]
+    main = "score.ras"          the main file
+    output = "build/"           where build and parts write (optional)
+    [fonts]
+    paths = ["fonts/"]          font folders or files, relative to rastrum.toml
+    ignore-system = false
+  With it, commands need no input file. Compiling a file the main file includes
+  engraves it in context: that movement, or that part of that movement.

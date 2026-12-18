@@ -1,0 +1,62 @@
+Engrave and typeset a score (.ras) or a Typst document (.typ)
+
+Usage: rastrum compile [OPTIONS] [INPUT]
+
+Arguments:
+  [INPUT]  The score (.ras) or, for compile, watch and preview, a Typst document
+           (.typ); in a project, the main file by default
+
+Options:
+      --root <DIR>    Project root for .typ files (default: the input's folder)
+  -w, --watch         Compile again whenever a file of the project changes
+      --typst <PATH>  Typeset with this installed Typst (0.15 or later) rather
+                      than the one built into rastrum (also RASTRUM_TYPST; a
+                      rastrum built without Typst runs `typst` from PATH by
+                      default)
+      --color <WHEN>  Colour diagnostics (auto: when writing to a terminal and
+                      NO_COLOR is unset) [alias: --colour] [possible values:
+                      auto, always, never]
+  -h, --help          Print help
+  -V, --version       Print version
+
+Output:
+  -o, --output <PATH>    Output file (.pdf, .svg or .png); default: the input
+                         with .pdf
+  -f, --format <FORMAT>  Output format (default: from the output's extension)
+                         [possible values: pdf, svg, png]
+      --ppi <N>          Resolution for PNG output [default: 144]
+
+Engraving:
+      --paper <SIZE>            Paper: a4 (default), a3, letter, …, any Typst
+                                paper name, a size like `230mm x 305mm`, or
+                                `auto` to fit the page to the music
+                                (`page.size`)
+      --landscape               Rotate the paper (`page.orientation`)
+      --staff-space <MM>        Distance between staff lines, in mm unless a
+                                unit is given (`page.staff-space`)
+      --set <KEY=VALUE>         Override a style setting (repeatable), e.g.
+                                --set beams.thickness=0.6; the value is read as
+                                JSON when it parses, else as text
+      --condensed               Condense like instruments onto shared staves and
+                                hide empty staves (`condense.enabled`)
+      --font <NAME>             Text font (`text.font`, default Noto Serif)
+      --music-font <NAME|FILE>  SMuFL music font, a name or a file
+                                (`music.font`, default Bravura)
+      --transpose <MODE>        Pitch to write transposing instruments at
+                                [possible values: written, concert]
+      --part <LABEL>            The part score of this part (compile), or only
+                                these parts (parts, build); repeatable
+      --only <LABEL>            A full score of only these parts (repeatable)
+      --template <TEMPLATE>     Engrave with this template, overriding the
+                                file's `#set layout(template: …)` [possible
+                                values: score, parts, lead-sheet, blank]
+      --width <SPACES>          System width in staff spaces, overriding the
+                                page
+      --movement <HANDLE|N>     Only this movement of a work, by handle or
+                                number (repeatable)
+
+Fonts:
+      --font-path <PATH>     A folder (searched recursively) or font file to
+                             load fonts from, text and music (repeatable; also
+                             RASTRUM_FONT_PATHS, separated like PATH)
+      --ignore-system-fonts  Use only the bundled fonts and the font paths

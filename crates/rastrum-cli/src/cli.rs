@@ -471,6 +471,24 @@ mod tests {
         parse_args(args.iter().map(|s| s.to_string())).unwrap()
     }
 
+    /// The book shows the help text from `docs/integration/cli-help/`
+    /// (Typst cannot run the command line). Refresh it with
+    /// `RASTRUM_UPDATE_DOCS=1 cargo test -p rastrum-cli`.
+    #[test]
+    fn the_books_help_text_is_current() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/integration/cli-help");
+        for (file, sub) in [("rastrum.txt", None), ("compile.txt", Some("compile"))] {
+            let text = format!("{}\n", help(sub).unwrap().trim_end());
+            let path = dir.join(file);
+            if std::env::var_os("RASTRUM_UPDATE_DOCS").is_some() {
+                std::fs::write(&path, &text).unwrap();
+                continue;
+            }
+            let shown = std::fs::read_to_string(&path).unwrap_or_default();
+            assert!(shown == text, "{} is out of date: run `RASTRUM_UPDATE_DOCS=1 cargo test -p rastrum-cli` to update it", path.display());
+        }
+    }
+
     #[test]
     fn the_command_line_is_well_formed() {
         Cli::command().debug_assert();

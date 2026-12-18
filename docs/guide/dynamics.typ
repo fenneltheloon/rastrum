@@ -1,0 +1,293 @@
+#import "/docs/book.typ": book-page
+#import "/docs/templates/rastrum.typ": *
+
+#show: book-page.with(title: "Dynamics and hairpins")
+
+= Dynamics
+<dynamics>
+A dynamic is attached to the note it belongs to with `-`:
+
+```rastrum
+#part(violin)[ c4-pp d-p e-mp f-mf | g-f a-ff b-fff c-sfz | d-fp e-sf f-rfz g-n ]
+```
+
+Any combination from `pppppp` to `ffffff` works, as do `sf`, `sfz`, `sffz`,
+`sfp`, `sfpp`, `fp`, `fz`, `rf`, `rfz`, `sfzp`, `pf` and `n` (niente).
+Their letters join as engravers set them, so the crossbars of `ff` and `fff`
+meet (see #cross-link("/layout/text.typ", reference: <the-music-font>)[the music font]).
+
+The `-` tells a dynamic apart from a note, so `c4-f` is forte on c while
+`c4 f` is two notes. The command form `#p` also works, after a space.
+
+Dynamics go on a line below the staff, aligned to the notehead and kept clear
+of low notes. On vocal staves they go above, out of the way of the lyrics; turn
+this off with `#set dynamics(vocal-above: false)`.
+
+= Hairpins
+<hairpins>
+`-<` starts a crescendo and `->` a diminuendo at the note they are attached to.
+The hairpin ends at the next dynamic, at `-!`, or where the next hairpin starts:
+
+```rastrum
+#part(violin)[ c4-p-< d e f | g1-f | g4-> f e d | c1-! ]
+```
+
+`#<`, `#>` and `#!` work too. Several marks can follow one note: `c4-f-<`.
+(`#cresc` and `#dim` are not hairpins: they write the words out, see
+#link(<cresc-and-dim-in-words>)[below].)
+
+A dynamic and a hairpin on the same note can be written as one mark.
+`-p<` is `-p-<` and `-mf>` is `-mf->`: the hairpin starts on the dynamic.
+`-!f` is `-!-f`: the open hairpin ends on the dynamic, at the same point.
+(`#f!` is an error: it would put the dynamic before the hairpin's end.) Every
+dynamic works, and a name can follow (`-p<@a`, `-!f@a`):
+
+```rastrum
+#part(violin)[ c4-p< d e f | g2-!f-> e4 d | c d e f | g1-!pp ]
+```
+
+The `-` keeps them apart from the articulation shorthands: `f>` is f with an
+accent and `f#!` a forced f♯, while `f->` puts a diminuendo on f and `f#->`
+on f♯.
+
+When one hairpin ends on the note where the next begins, a small gap separates
+them. They never touch. Set its size with `dynamics.hairpin-gap`:
+
+```rastrum
+#part(violin)[ c2-< d | e2-> d | c1-! ]
+```
+
+Hairpins that cross a system break are drawn open at the break, so the reader
+can see they continue.
+
+== Dashed, dotted and parenthesized hairpins
+<dashed-dotted-and-parenthesized-hairpins>
+`#<` and `#>` take options for how the hairpin is drawn: its style (`solid`,
+`dashed` or `dotted`), `parentheses: true`, `thickness:` and `color:`:
+
+```rastrum
+#part(violin)[
+  c4-p #<(dashed) d e f | g1-f | g4 #>(dotted, color: maroon) f e d | c1-p |
+  c4 #<(parentheses: true) d e f | g1-mf |.
+]
+```
+
+= Cresc. and dim. in words
+<cresc-and-dim-in-words>
+`#cresc` and `#dim` write a crescendo or diminuendo out: #emph[cresc.] or #emph[dim.]
+and a line to where it ends. They start and end as hairpins do: at the next
+dynamic, at `!`, or where the next hairpin starts, and a name (`#cresc@a`)
+lets them overlap. `#decresc` prints #emph[decresc.]:
+
+```rastrum
+#part(violin)[ c4-p #cresc d e f | g1-f | g4 #dim f e d | c1-pp | c4 #decresc d e f | g1-ppp |. ]
+```
+
+They are drawn on the dynamics line, as hairpins are. A line that crosses a
+system break goes on in the next system after #emph[(cresc.)]; turn that off with
+`#set cresc(continuation-text: false)`.
+
+== The line
+<the-line>
+The first option is the line's style: `solid`, `dashed` (the default),
+`dotted`, `wavy`, `zigzag`, or `none` for the words alone. `dash-length:`,
+`dash-gap:` and `dot-gap:` set the dashes and dots, in staff spaces, and
+`thickness:` and `color:` the line:
+
+```rastrum
+#part(violin)[
+  c4-p #cresc(dotted) d e f | g1-f | g4 #dim(none) f e d | c1-p |
+  c4 #cresc(dashed, dash-length: 1.2, dash-gap: 0.4) d e f | g1-f |
+  g4 #dim(dotted, dot-gap: 0.9, color: navy) f e d | c1-p |.
+]
+```
+
+== Poco a poco
+<poco-a-poco>
+`poco:` adds #emph[poco a poco]: `start` (or `true`) after the word, `middle` in
+the middle of the line, `spread` with its words spread along the line, or
+`end` at its end:
+
+```rastrum
+#part(violin)[
+  c4-p #cresc(poco: start) d e f | g a b c | d1-f |
+  d4 #dim(poco: spread) c b a | g f e d | c1-p |
+  c4 #cresc(poco: end) d e f | g a b c | d1-f |.
+]
+```
+
+== Texts along the line
+<texts-along-the-line>
+The word itself is `text:` (`text: none` leaves it out), and more text can go
+in the `middle:` (at `middle-at:`, a percentage of the length, 50% by
+default), at the end (`end-text:`), or `spread:` evenly along the line,
+broken at its spaces. The line runs in the gaps between them. Texts in
+quotes are printed as written; texts in brackets are Typst markup:
+
+```rastrum
+#part(violin)[
+  c4-p #cresc(middle: "molto", middle-at: 30%, end-text: "subito") d e f | g a b c | d1-ff |
+  d4 #dim(text: none, spread: "di - mi - nu - en - do", style: none) c b a | g f e d | c1-pp |
+  c4 #cresc(text: [cresc. *sempre*], solid) d e f | g1-f |.
+]
+```
+
+On a crescendo in one system, the spread words are spaced evenly along it;
+across a system break they are placed by time, so each word stays with its
+music.
+
+== As a hairpin
+<as-a-hairpin>
+`#cresc(hairpin)` and `#dim(hairpin)` draw a hairpin instead, which can be
+`solid`, `dashed` or `dotted`, in `parentheses:`, and coloured:
+
+```rastrum
+#part(violin)[
+  c4-p #cresc(hairpin, dashed) d e f | g1-f |
+  g4 #dim(hairpin, dotted, parentheses: true, color: maroon) f e d | c1-p |.
+]
+```
+
+`#set cresc(form: hairpin)` makes every `#cresc` and `#dim` a hairpin. `<`
+and `>` are always hairpins, whatever `cresc.form` says.
+
+== Settings
+<settings>
+The `cresc` style group holds the defaults: `#set cresc(…)` sets them for the
+whole score, and the options of `#cresc` and `#dim` win over them. Their text
+is the `cresc` element, italic by default: style it with a show rule.
+
+```rastrum
+#set cresc(style: dotted, poco: spread, cresc-text: "crescendo")
+#show cresc: set text(fill: maroon)
+#part(violin)[ c4-p #cresc d e f | g a b c | d1-f |. ]
+```
+
+#table(
+  columns: 2,
+  table.header([Setting], [Effect]),
+  [`cresc.form`],
+  [`text` (the words and a line) or `hairpin`],
+  [`cresc.style`],
+  [the line: `solid`, `dashed`, `dotted`, `wavy`, `zigzag` or `none`],
+  [`cresc.hairpin-style`],
+  [a `#cresc(hairpin)`'s lines: `solid`, `dashed` or `dotted`],
+  [`cresc.parentheses`],
+  [`#cresc(hairpin)` in parentheses],
+  [`cresc.cresc-text`, `cresc.dim-text`],
+  [the words of `#cresc` and `#dim`],
+  [`cresc.poco`],
+  [where #emph[poco a poco] goes: `none`, `start`, `middle`, `spread` or `end`],
+  [`cresc.poco-text`],
+  [the words of `poco`],
+  [`cresc.middle-at`],
+  [where a middle text goes, in percent of the length],
+  [`cresc.thickness`],
+  [line thickness],
+  [`cresc.dash-length`, `cresc.dash-gap`],
+  [dashes],
+  [`cresc.dot-gap`],
+  [the distance between dots],
+  [`cresc.text-gap`],
+  [the gap between a text and the line],
+  [`cresc.continuation-text`],
+  [repeat the word in parentheses after a system break],
+  [`cresc.color`],
+  [the colour of the lines and hairpins (`auto`: `dynamics.color`)],
+)
+
+Other gradual changes in words, #emph[rit. - - -] or #emph[accel.], are
+#cross-link("/guide/lines.typ")[lines] with text: `#line(dashed, text: "rit.")[ … ]`.
+
+= Overlapping hairpins
+<overlapping-hairpins>
+Give a hairpin a name with `@name` to let it overlap others. Named hairpins end
+with `-!@name`, or when another hairpin with the same name starts. Overlapping
+hairpins are stacked in lanes:
+
+```rastrum
+#part(violin)[ c4-<@long d e-<@short f | g a-!@short b c-!@long ]
+```
+
+= Marks between notes
+<marks-between-notes>
+Sometimes a dynamic or hairpin belongs to a beat where no note starts, such as
+a crescendo that begins halfway through a whole note. Write those marks on a
+dynamics line: `#dynamics[ … ]` holds spacers that keep time beside the
+staff's notes, and the marks attach to the spacers like they attach to notes:
+
+```rastrum
+#part(violin)[ #dynamics[ s2 s2-< | s1-f ] c1 | d1 |. ]
+```
+
+A dynamics line starts where it is written, so it can cover just a bar or two
+in the middle of the music. Here it starts after the half note, and its
+crescendo begins on beat 4:
+
+```rastrum
+#part(violin)[ c4 d e f | g2 #dynamics[ s4 s4-< | s1-f ] a2 | b1 | c1 |. ]
+```
+
+To cover the whole staff, write it first. In a part with several staves, put
+it inside the `#staff[ … ]` it belongs to:
+
+```rastrum
+#part(piano)[
+  #staff[ c2 e | g1 ]
+  #staff[ #dynamics[ s2-p s2-< | s1-mf ] c1 | c ]
+]
+```
+
+A dynamics line can also be one of the voices of `#voices`, in a block of its
+own. It is still a dynamics line, so it doesn't count as a voice for stems:
+
+```rastrum
+#part(violin)[ #voices[ c1 | d1 ][ #dynamics(place: above)[ s2 s2-< | s1-f ] ] | e1 |. ]
+```
+
+`place` chooses the side of the staff: `above`, `below`, or `auto` (the
+default), which puts the marks where the staff's dynamics go:
+
+```rastrum
+#part(violin)[ #dynamics(place: above)[ s2 s2-< | s1-f ] c1 | d1 |. ]
+```
+
+Chord symbols have a line of their own that works the same way:
+`#chords[ F7 s2 Bb7 s2 ]` (see #cross-link("/guide/chord-symbols.typ")[Chord symbols]).
+
+Since a dynamics line holds only spacers, the `s` can be left out: `#dynamics[ 2-p 2-< | 1-f ]` is the same line, and `S` or `*n` passes over whole bars
+(`#dynamics[ *4 | 2 2-< | 1-f ]`). A dynamic or hairpin can also stand on its
+own, without `-`: then it goes where it is written, after the spacer before it.
+`#dynamics[ p *4 < 2 2 | f ]` is #emph[p] at the start, a crescendo through
+bar 5, and #emph[f] at bar 6. With `-` it goes at the start of its spacer:
+`*4-f` is #emph[f] on the first of the four bars. See #cross-link("/guide/notes.typ", reference: <spacers>)[Spacers].
+
+A dynamics line never changes stems or rests. It holds only spacers, bars and
+marks: a note or rest in it is an error. A hairpin in it needs its end in the
+same line, a dynamic or `-!`.
+
+= Style settings
+<style-settings>
+#table(
+  columns: 2,
+  table.header([Setting], [Effect]),
+  [`dynamics.scale`],
+  [glyph size],
+  [`dynamics.staff-distance`],
+  [distance of the dynamics line below the staff],
+  [`dynamics.note-clearance`],
+  [minimum distance from low notes],
+  [`dynamics.hairpin-opening`],
+  [height of the open end],
+  [`dynamics.hairpin-thickness`],
+  [line thickness],
+  [`dynamics.hairpin-gap`],
+  [gap between meeting hairpins, and between a hairpin and a dynamic],
+  [`dynamics.hairpin-lane-gap`],
+  [distance between stacked hairpins],
+)
+
+```rastrum
+#set dynamics(scale: 1.3, hairpin-opening: 1.6)
+#part(violin)[ c2-p-< d | e1-f ]
+```

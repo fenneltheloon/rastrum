@@ -1,0 +1,205 @@
+#import "/docs/book.typ": book-page
+#import "/docs/templates/rastrum.typ": *
+
+#show: book-page.with(title: "Fretted instruments and tablature")
+
+Guitars, bass guitar, ukulele, mandolin, banjo, bouzouki and lute are fretted
+instruments. Each one knows its strings, so Rastrum can write any of them as
+notation, as tablature, or as both, and you can enter the music either way.
+
+= Staves
+<staves>
+By default a fretted part shows notation with a tab staff linked below it. The
+two staves share one set of notes, so you only enter the music once:
+
+```rastrum
+#time(4/4)
+#part(guitar)[ e4 g b e | <e,,, b' e g# b e>1 |. ]
+```
+
+`#tab(show: …)` chooses the staves for one part: `both`, `notation` or `tab`.
+The style setting `tab.show` sets the default for every fretted part, and like
+any setting it can be different in the #cross-link("/layout/parts.typ")[full score and the part
+scores].
+
+```rastrum
+#time(4/4)
+#part(electric-guitar)[
+  #tab(show: tab)
+  e,8 g a b d4 e | <e, b' e>1 |.
+]
+```
+
+A tab staff shown on its own has rhythms: stems, beams, flags, rhythm dots and
+rests. Under notation it has none, because the notation shows the rhythm. Set
+`tab.rhythms` to `on` or `off` (or `#tab(rhythms: on)` for one part) to change
+that.
+
+= Entering notes
+<entering-notes>
+#strong[As notation.] Write pitches as usual. Rastrum picks a string and fret for
+every note: chords are kept playable, open strings are preferred, and the hand
+moves as little as possible from note to note.
+
+#strong[As tablature.] Write the fret, `s` and the string: `2s4` is the second fret
+on the fourth string. Strings are numbered from the highest, so on a guitar
+string 1 is the high E. The duration is the next word, a number standing on its
+own, and it carries on to the next notes like any duration: `2s4 8 0s3 2s3` is
+three eighths. A chord of
+tab notes takes its duration after the `>`, as usual. `x` instead of a fret is a
+dead note.
+
+```rastrum
+#time(4/4)
+#part(guitar)[
+  3s5 8 2s4 0s3 1s2 0s1 1s2 0s3 2s4 | <3s5 2s4 0s3 1s2 0s1>2 xs5 4 xs5 |.
+]
+```
+
+Tab notes take their pitch from the tuning and the capo, so they are drawn in
+the notation too. Whitespace matters: `2s4` is a tab note, while `2 s4` is a
+half note followed by a quarter spacer.
+
+#strong[Both at once.] Tab notes can go anywhere a fretted part has notes, so you can
+enter most of the music as notation and fix only a few places. To keep a
+written pitch but choose its string, add `s` and the string right after the
+note: `c4s3` is a quarter-note C on string 3, and `cs3` keeps the current
+duration. (With a space, `c4 s3` is a note followed by a spacer.)
+
+```rastrum
+#time(4/4)
+#part(guitar)[ e4 g b4s3 e | e4s2 b g e |. ]
+```
+
+You can also group tab notes with `#tab[ 3s5 8 2s4 ]`, if that reads better.
+
+== Hand position
+<hand-position>
+`#position(fret: 5)` steers the automatic choice toward the 5th position from
+there on, and `#position(fret: auto)` lets it choose freely again.
+`#position(5)` steers the same way and also prints V over the music, and
+`#barre(5)[ … ]` prints a barré. Left- and right-hand fingerings, string numbers
+and how they work with the fret choice are in #cross-link("/guide/fingering.typ", reference: <fretted-instruments>)[Fingering]. A note with
+a string given (`c4s3`, or a tab note) always keeps it.
+
+```rastrum
+#time(4/4)
+#part(guitar)[ #tab(show: tab) a4 b c d | #position(fret: 7) a4 b c d |. ]
+```
+
+If no string can play a note (out of range, or because the other notes of the
+chord already use every string that could), the tab shows `?` and Rastrum gives
+a warning.
+
+= Tunings
+<tunings>
+Every fretted instrument starts in its standard tuning. `#tuning` changes it,
+at the start or anywhere later in the piece:
+
+- `#tuning(preset: drop-d)` picks a named tuning (see the list below).
+- `#tuning(strings: "D2 A2 D3 G3 B3 E4")` gives every string from the lowest
+  up, in scientific pitch (C4 is middle C). The number of strings can differ from
+  the instrument's usual number: a 7-string guitar or a 5-string bass is a
+  tuning. A string written `G4/5` starts at fret 5, like a banjo's fifth string.
+
+A non-standard tuning is printed above the first system, with only the strings
+that differ from standard (`6 = D`). A change later in the piece prints the new
+tuning where it happens. `tab.tuning-label` switches these labels off.
+
+```rastrum
+#time(4/4)
+#part(guitar)[ #tuning(preset: drop-d) d,4 a' d f | <d, a' d f a d>1 |. ]
+```
+
+#tunings-reference()
+
+= Capos
+<capos>
+`#capo(fret: 2)` puts a capo on the second fret, and `#capo(fret: 0)` takes it
+off. Both can go anywhere in the music, though a change is clearest at a
+barline. The capo is printed above the staff (`Capo II`).
+
+Tab frets always count from the capo: with a capo on 2, the open strings are
+written `0`. The notation follows the setting `capo.notation`:
+
+- `transposed` (the default) writes the notation as if the capo were the nut,
+  as guitarists expect. The shapes read as usual: with a capo on 2, a sounding D
+  major chord is written as C major, and the key signature moves with it.
+- `sounding` keeps the notation at sounding pitch.
+
+Pitches are always entered at sounding pitch, like every other part.
+
+```rastrum
+#time(4/4)
+#key(d, major)
+#part(guitar)[ #capo(fret: 2) d4 f a d | <d,, a' d f>1 |. ]
+```
+
+`capo.label` switches the label off, and `capo.roman` chooses between
+`Capo II` and `Capo 2`.
+
+= How tablature looks
+<how-tablature-looks>
+Every choice is a setting in the `tab` style group. The defaults follow common
+engraving practice:
+
+#table(
+  columns: 3,
+  table.header([Setting], [Default], [Choices]),
+  [`tab.stem-direction`],
+  [`up`],
+  [`up`, `down`],
+  [`tab.stem-end`],
+  [`outside-staff`],
+  [`outside-staff`, `outermost-note`, `innermost-note`],
+  [`tab.stem-length`],
+  [3],
+  [the minimum distance from the outermost string to the stem's outer end],
+  [`tab.stem-staff-gap`],
+  [0.5],
+  [gap between the outermost string and the stem, for `outside-staff`],
+  [`tab.stem-fret-gap`],
+  [0.125],
+  [gap between a fret number and the stem, for the other two],
+  [`tab.stem-enclosure-align`],
+  [`edge`],
+  [`edge`, `centered`],
+  [`tab.grace-stems`],
+  [`true`],
+  [stems on grace notes when the tab has rhythms],
+  [`tab.grace-scale`],
+  [0.8],
+  [size of grace-note fret numbers],
+  [`tab.dots`],
+  [`outside-staff`],
+  [`outside-staff`, `next-to-notes`],
+  [`tab.enclosures`],
+  [`none`],
+  [`none`, `ellipse`, `rounded-rectangle`, for notes longer than a quarter],
+  [`tab.single-enclosure`],
+  [`ellipse`],
+  [`circle`, `ellipse`],
+  [`tab.erase-background`],
+  [`true`],
+  [hide the staff lines behind fret numbers],
+  [`tab.ties`],
+  [`hide-except-bar-start`],
+  [`show`, `parentheses-with-ties`, `parentheses`, `hide-except-bar-start`, `hide`, `brackets`],
+  [`tab.chord-ties`],
+  [`each`],
+  [`each`, `single`],
+  [`tab.tie-style`],
+  [`solid`],
+  [`solid`, `dashed`],
+)
+
+Lengths are in staff spaces. The thickness and padding of enclosures and
+brackets, the space between strings (`tab.line-spacing`) and the size of fret
+numbers are settings too; the #cross-link("/reference/style.typ", reference: <tablature-tab>)[style reference]
+lists them all. Fret numbers use `text.tab-font` (Noto Sans by default).
+
+```rastrum
+#time(3/4)
+#set tab(enclosures: ellipse, ties: parentheses-with-ties, dots: next-to-notes)
+#part(guitar)[ #tab(show: tab) <g, d' g b>2.~ | <g d' g b>4 a8 b c4 | d2. |. ]
+```

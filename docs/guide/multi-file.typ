@@ -1,0 +1,225 @@
+#import "/docs/book.typ": book-page
+#import "/docs/templates/rastrum.typ": *
+
+#show: book-page.with(title: "Multi-file projects")
+
+Large works are easier to manage when each part, set of lyrics or house style
+has its own file. `#include "path"` inserts a file's contents where it appears,
+as in Typst. Paths are relative to the file that contains the `#include`, and
+files may include other files.
+
+`#include` works anywhere:
+
+#table(
+  columns: 3,
+  table.header([Where], [Example], [The file contains]),
+  [top level],
+  [`#include "parts/flute.ras"`],
+  [parts, header fields, variables],
+  [part body],
+  [`#part(horn)[ #include "horn.ras" ]`],
+  [music, staves, lyrics],
+  [music],
+  [`c4 d #include "motif.ras" e f`],
+  [music],
+  [lyrics],
+  [`#lyrics[#include "verse1.txt"]`],
+  [syllables],
+  [style block],
+  [`#include "house.ras"`],
+  [style settings],
+)
+
+A typical project:
+
+```text
+evening-song/
+├── score.ras
+├── house.ras
+├── parts/
+│   ├── soprano.ras
+│   └── piano.ras
+└── lyrics/
+    └── verse1.txt
+```
+
+#example(file: "house.ras", ```rastrum
+#set bar-numbers(show: all)
+#set slurs(max-height: 2.4)
+```)
+
+#example(file: "parts/soprano.ras", ```rastrum
+#part(soprano)[
+  d4-mp g a | b2 a4 | g4( a) b | a2. |
+  #lyrics[#include "../lyrics/verse1.txt"]
+]
+```)
+
+#example(file: "lyrics/verse1.txt", ```rastrum
+Now the day | is o- | ver, night | falls
+```)
+
+```rastrum
+#set info(title: [Evening Song])
+#key(g, major)
+#time(3/4)
+#include "house.ras"
+#include "parts/soprano.ras"
+```
+
+Errors in an included file are reported with that file's name and its own line
+numbers. Including a file from itself, directly or indirectly, is an error.
+
+= Works with movements
+<works-with-movements>
+A work in several #cross-link("/guide/movements.typ")[movements] is usually split in one of two
+ways. Both need one line per movement in the main file.
+
+== One file per movement
+<one-file-per-movement>
+Each movement is a file that holds the whole `#movement[ … ]` block, with every
+part. This suits writing a movement at a time.
+
+```text
+quartet/
+├── rastrum.toml
+├── score.ras          title, house style, the movements
+├── 1-allegro.ras      #movement(allegro, title: "Allegro")[ … every part … ]
+└── 2-adagio.ras
+```
+
+#example(file: "1-allegro.ras", ```rastrum
+#movement(allegro, title: "Allegro")[
+  #time(4/4)
+  #part(violin, name: "Violin")[ c''2 g | c1 |. ]
+  #part(cello, name: "Violoncello")[ c,1 | c |. ]
+]
+```)
+
+#example(file: "2-adagio.ras", ```rastrum
+#movement(adagio, title: "Adagio")[
+  #time(3/4)
+  #part(violin)[ e''2. | d |. ]
+  #part(cello)[ c2. | e |. ]
+]
+```)
+
+```rastrum
+#set info(title: [Duo])
+#include "1-allegro.ras"
+#include "2-adagio.ras"
+```
+
+== One file per player
+<one-file-per-player>
+Each player has a folder with one file per movement. This suits copying a work
+in one player at a time, and keeps each file short.
+
+```text
+quartet/
+├── rastrum.toml
+├── score.ras
+└── parts/
+    ├── violin1/   1.ras  2.ras  3.ras
+    ├── violin2/   1.ras  3.ras
+    ├── viola/     1.ras  3.ras
+    └── cello/     1.ras  2.ras  3.ras
+```
+
+Each movement includes every player's file in that player's part, so the
+movement knows who plays; a player with no part in it is tacet:
+
+#example(file: "parts/violin/2.ras", ```rastrum
+e''2. | d |.
+```)
+
+#example(file: "parts/cello/2.ras", ```rastrum
+c2. | e |.
+```)
+
+```rastrum
+#movement(adagio, title: "Adagio")[
+  #time(3/4)
+  #part(violin, name: "Violin")[ #include "parts/violin/2.ras" ]
+  #part(cello, name: "Violoncello")[ #include "parts/cello/2.ras" ]
+]
+```
+
+- The file holds only that player's music, staves and lyrics.
+- A missing file is an error that names the path, so a misnamed file never
+  silently makes a player tacet.
+- A player can also be written out in full in the movement, instead of from a
+  file.
+- Any layout works: `#include "2-adagio/viola.ras"` reads files laid out by
+  movement.
+
+= The project file
+<the-project-file>
+An optional `rastrum.toml` marks the project's folder. It holds configuration;
+notation stays in `.ras` files.
+
+```toml
+[project]
+main = "score.ras"            # the main file
+output = "build/"             # where build and parts write (optional)
+```
+
+With it:
+
+- `rastrum build`, `rastrum parts`, `rastrum check` and `rastrum compile` need
+  no file. They look for `rastrum.toml` in the current folder and its parents,
+  as `cargo` and `typst` do, so they work from any subfolder.
+- Compiling a file that the main file includes engraves it in context.
+  `rastrum compile 2-adagio.ras` engraves movement II with the work's players
+  and style, and `rastrum compile parts/viola/3.ras` engraves the viola
+  part of movement III. Errors are reported as for the whole project. Without
+  a project file, compiling an included file on its own works as before.
+- `build` writes to `output`: `build/score.pdf` and `build/score.parts/`.
+
+`rastrum build --watch` (on `compile` and `parts` too) rebuilds whenever any
+file of the project changes, until you stop it with Ctrl-C, and `rastrum preview` shows the score in the browser as you edit any of its files. An edit
+to one movement's file lays out only that movement again; see
+#cross-link("/integration/live-preview.typ")[Live preview].
+
+= Starting a project
+<starting-a-project>
+`rastrum new` with `--movements` creates the folder, `rastrum.toml`, a main
+file, and the movement or part files. The first movement gives every player's
+names:
+
+```sh
+rastrum new quartet --instruments violin,violin,viola,cello \
+  --movements "Allegro con brio,Adagio,Presto" --layout by-player
+```
+
+Repeated instruments get numbered labels (`violin1`, `violin2`), and each
+movement a handle from its name (`allegro-con-brio`). `--layout by-movement`,
+one file per movement, is the default.
+
+= In Typst
+<in-typst>
+Typst plugins cannot read files themselves. Pass a loader, defined in #emph[your]
+document so paths resolve next to it. Every `#include` goes through the loader:
+
+```typst
+#score(read("score.ras"), loader: path => read(path))
+```
+
+`load-includes` collects every file the score needs, so you can also pass the
+files yourself: `files: ("parts/flute.ras": read("parts/flute.ras"))`.
+
+= On the command line
+<on-the-command-line>
+`rastrum compile score.ras` reads included files from disk relative to
+`score.ras`. `rastrum check` reports problems across all of them. Typst
+documents name the main file themselves, so `rastrum.toml` only affects the
+command line and editors.
+
+= Full score and part scores
+<full-score-and-part-scores>
+A project written this way gives the full score and a part score for every
+player: `rastrum build score.ras`. `#score[ … ]` and `#parts[ … ]` blocks set the
+page size, header and style for each, and parts can #cross-link("/guide/cues.typ")[cue] each other
+across files, since cues refer to parts by label rather than by file. A file
+that includes a part only to cue it hides its staff with `#show @label: none`.
+See #cross-link("/layout/parts.typ")[Full score and part scores].
