@@ -27,6 +27,7 @@
 - [Parts, staves and voices](guide/parts.md)
 - [Instruments and transposition](guide/instruments.md)
 - [Players and doublings](guide/doublings.md)
+- [Divisi](guide/divisi.md)
 - [Cues](guide/cues.md)
 - [Fretted instruments and tablature](guide/tablature.md)
 - [Harp and organ](guide/harp-and-organ.md)

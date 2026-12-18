@@ -1439,6 +1439,22 @@ impl<'a> Engraver<'a> {
         if n.is_empty() { None } else { Some(n.to_string()) }
     }
 
+    /// The name of a part's divided staff `k` in a system from `t`: the
+    /// part's name and the division (`Vln. I 2`, `Vln. I solo`).
+    fn divided_name(&self, p: &crate::model::Part, first: bool, t: Frac, k: usize) -> Option<String> {
+        let name = self.name_of(p, first, t);
+        if !self.st.divisi.staff_labels {
+            return if k == 0 { name } else { None };
+        }
+        // The widest divisi on staves in the system names the staves.
+        let d = p.divisi.iter().filter(|d| d.mode == crate::ast::DivisiMode::Staves && d.end > t).min_by_key(|d| d.start)?;
+        let label = d.names.get(k.min(d.names.len().saturating_sub(1)))?;
+        Some(match name {
+            Some(n) => format!("{n} {label}"),
+            None => label.clone(),
+        })
+    }
+
     fn names_width(&self, first: bool) -> f64 {
         let mut w: f64 = 0.0;
         for p in &self.s.parts {
@@ -1448,6 +1464,16 @@ impl<'a> Engraver<'a> {
                 if let Some(name) = self.name_of(p, first, t) {
                     for line in name.split('\n') {
                         w = w.max(text_width(line, self.st.text.name_size, false));
+                    }
+                }
+            }
+            // Divided staves: the name and the division.
+            for d in p.divisi.iter().filter(|d| d.mode == crate::ast::DivisiMode::Staves) {
+                for k in 0..d.divisions {
+                    if let Some(name) = self.divided_name(p, first, d.start, k) {
+                        for line in name.split('\n') {
+                            w = w.max(text_width(line, self.st.text.name_size, false));
+                        }
                     }
                 }
             }
@@ -1464,7 +1490,12 @@ impl<'a> Engraver<'a> {
             sp = sp.max(0.8 + self.st.brackets.brace_width);
         }
         if !self.bracket_groups().is_empty() {
-            sp = sp.max(1.4 + self.st.brackets.thickness + if self.s.parts.iter().any(|p| p.staves.len() > 1) { self.st.brackets.brace_width + 0.4 } else { 0.0 });
+            let braces = self.s.parts.iter().any(|p| p.staves.len() > 1 && p.divisi.is_empty());
+            sp = sp.max(1.4 + self.st.brackets.thickness + if braces { self.st.brackets.brace_width + 0.4 } else { 0.0 });
+        }
+        // Room for a sub-bracket outside the bracket.
+        if self.st.divisi.sub_bracket && self.s.parts.iter().any(|p| p.divisi.iter().any(|d| d.mode == crate::ast::DivisiMode::Staves)) {
+            sp += 1.0;
         }
         sp
     }
@@ -1772,6 +1803,18 @@ impl<'a> Engraver<'a> {
         let s = self.s;
         let hide = self.st.staves.hide_empty || (self.st.condense.enabled && self.st.condense.hide_empty_staves);
         let mut vis = vec![true; s.staves.len()];
+        // A divided section shows its divided staves in a system that holds
+        // a divisi on staves, and its own staff otherwise.
+        let (from, to) = (s.measures[m_first].start, s.measures[m_last].start + s.measures[m_last].len);
+        for p in s.parts.iter().filter(|p| p.staves.len() > 1 && !p.divisi.is_empty()) {
+            let n = p.divided_staves(from, to);
+            for si in p.staves.clone() {
+                vis[si] = match s.staves[si].divisi {
+                    Some(k) => k < n,
+                    None => n == 0,
+                };
+            }
+        }
         // Tacet players shown for the movement's first system only.
         if sys_index > 0 {
             for p in s.parts.iter().filter(|p| p.tacet) {
@@ -1784,7 +1827,7 @@ impl<'a> Engraver<'a> {
             return vis;
         }
         for p in s.parts.iter().filter(|p| !p.tacet) {
-            let empty = s.staves[p.staves.clone()].iter().all(|st| {
+            let empty = s.staves[p.staves.clone()].iter().enumerate().filter(|(k, _)| vis[p.staves.start + k]).all(|(_, st)| {
                 st.voices.iter().all(|v| v.events.iter().filter(|e| e.measure >= m_first && e.measure <= m_last).all(|e| e.kind != EvKind::Note))
             });
             if empty {
@@ -1914,6 +1957,24 @@ impl<'a> Engraver<'a> {
         sys.in_color(Style::color(&self.st.barlines.color), |c| self.draw_barlines(c, plan, &mids, &vis, x0));
         self.draw_brackets(&mut sys, &mids, &vis, x0);
         for p in &s.parts {
+            // Divided staves: each named on its own.
+            let t0 = s.measures[first_unit.first].start;
+            if p.staves.clone().any(|i| vis[i] && s.staves[i].divisi.is_some()) {
+                let size = self.st.text.name_size;
+                sys.scope = p.scope;
+                for si in p.staves.clone().filter(|&i| vis[i]) {
+                    let Some(name) = self.divided_name(p, sys_index == 0, t0, s.staves[si].divisi.unwrap_or(0)) else { continue };
+                    let lines: Vec<&str> = name.split('\n').collect();
+                    let cy = mids[si] + size * 0.33 - (lines.len() as f64 - 1.0) * size * 0.6;
+                    sys.linked((si, 0, 0), Drawn::Part, |sys| {
+                        for (li, line) in lines.iter().enumerate() {
+                            sys.text(x0 - self.bracket_space() - 1.0, cy + li as f64 * size * 1.2, *line, size, "end", "normal", "name");
+                        }
+                    });
+                }
+                sys.scope = 0;
+                continue;
+            }
             let Some(name) = self.name_of(p, sys_index == 0, s.measures[first_unit.first].start) else { continue };
             let shown: Vec<usize> = p.staves.clone().filter(|&i| vis[i]).collect();
             if shown.is_empty() {
@@ -2216,6 +2277,22 @@ impl<'a> Engraver<'a> {
                 let sy = h / 4.0;
                 let sx = bw / g.width();
                 c.glyph_scaled("brace", x0 - 0.3 - bw, bot, sx, sy);
+            }
+        }
+        // Sub-brackets joining a section's divided staves, outside the bracket.
+        if self.st.divisi.sub_bracket {
+            for p in s.parts.iter().filter(|p| !p.divisi.is_empty()) {
+                let shown: Vec<usize> = p.staves.clone().filter(|&i| vis[i] && s.staves[i].divisi.is_some()).collect();
+                if shown.len() < 2 {
+                    continue;
+                }
+                let top = self.staff_top(mids, shown[0]);
+                let bot = self.staff_bot(mids, *shown.last().unwrap());
+                let x = x0 - self.bracket_space() + 0.35;
+                let w = 0.16;
+                c.rect(x, top, w, bot - top);
+                c.rect(x, top, 0.9, w);
+                c.rect(x, bot - w, 0.9, w);
             }
         }
         // Brackets for instrument families.
@@ -3844,13 +3921,13 @@ impl<'a> Engraver<'a> {
             let e = &st.voices[vi].events[ei];
             // Labels and texts of one note stack outwards in order: each
             // clears the ones before it, which are on the canvas.
-            for l in &e.labels {
-                let w = text_width(l, ts.label_size, false);
-                let y = clear(x, x + w, ts.label_size, above_at(c, x, x + w), true);
-                c.linked((si, vi, ei), Drawn::Event, |c| c.text(x, y, l.clone(), ts.label_size, "start", "normal", "label"));
-            }
             // The lower voice of a staff with several voices puts its text below.
             let lower_voice = music_voices.len() > 1 && music_voices.iter().position(|&v| v == vi).is_some_and(|k| k > 0);
+            for l in &e.labels {
+                let w = text_width(l, ts.label_size, false);
+                let y = if lower_voice { clear(x, x + w, ts.label_size, below_at(c, x, x + w, ts.label_size), false) } else { clear(x, x + w, ts.label_size, above_at(c, x, x + w), true) };
+                c.linked((si, vi, ei), Drawn::Event, |c| c.text(x, y, l.clone(), ts.label_size, "start", "normal", "label"));
+            }
             for (n, m) in e.texts.iter().enumerate() {
                 let size = self.markup_size(m, ts.expression_size);
                 let style = markup_style(m);

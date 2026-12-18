@@ -95,13 +95,29 @@ fn analyze_in_font(src: &str, loader: Loader, opts: &Options) -> Analysis {
 }
 
 fn collect(score: &Score, sources: &Sources, movement: usize, out: &mut Vec<EventInfo>) {
+    // Each voice's events; a divided section's music, written on several
+    // staves, once; and the divisions merged into chords.
+    let mut lists: Vec<(&crate::model::Part, usize, usize, &[crate::model::Event])> = vec![];
     for st in &score.staves {
-        let part = &score.parts[st.part];
         for (vi, v) in st.voices.iter().enumerate() {
+            lists.push((&score.parts[st.part], st.index_in_part, vi, &v.events));
+        }
+    }
+    for p in &score.parts {
+        if !p.divisi_merged.is_empty() {
+            lists.push((p, 0, 1, &p.divisi_merged));
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    for (part, index_in_part, vi, events) in lists {
+        {
             let mut last_bar = usize::MAX;
             let mut last_span = Span::default();
-            for e in &v.events {
+            for e in events {
                 if e.span == Span::default() || e.cue.is_some() {
+                    continue;
+                }
+                if e.span != last_span && !seen.insert((e.span.start, e.span.end, e.time)) {
                     continue;
                 }
                 // The rest of a note split into tied notes.
@@ -139,7 +155,7 @@ fn collect(score: &Score, sources: &Sources, movement: usize, out: &mut Vec<Even
                     column,
                     movement,
                     part: part.handle.clone(),
-                    staff: st.index_in_part + 1,
+                    staff: index_in_part + 1,
                     voice: vi + 1,
                     bar: m.number,
                     bar_start,

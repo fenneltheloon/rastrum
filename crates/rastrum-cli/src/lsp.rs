@@ -762,7 +762,7 @@ fn symbols(text: &str, nodes: &[rastrum_ide::Node]) -> Vec<Value> {
         let kind = match n.name.as_str() {
             "movement" => 2, // Module
             "part" => 5,     // Class
-            "staff" | "voices" => 8, // Field
+            "staff" | "voices" | "divisi" => 8, // Field
             "let" => 13,     // Variable
             "include" => 1,  // File
             _ => 3,          // Namespace

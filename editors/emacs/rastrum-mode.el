@@ -75,7 +75,7 @@
 (defconst rastrum-font-lock-keywords
   `((rastrum--match-chord-symbol 1 font-lock-string-face)
     (("#\\(?:let\\|include\\|set\\|show\\)\\_>" . font-lock-keyword-face)
-    ("#\\(?:part\\|staff\\|voices\\|movement\\|global\\|score\\|parts\\|lyrics\\|dynamics\\|chords\\|only\\|cue\\|tab\\)\\_>" . font-lock-keyword-face)
+    ("#\\(?:part\\|staff\\|voices\\|divisi\\|movement\\|global\\|score\\|parts\\|lyrics\\|dynamics\\|chords\\|only\\|cue\\|tab\\)\\_>" . font-lock-keyword-face)
     (,(concat "#" rastrum--dynamics "\\_>") . font-lock-constant-face)
     (,(concat "\\S-\\(-!?" rastrum--dynamics "[<>]?\\)") 1 font-lock-constant-face)
     ("\\S-\\(-[<>!]\\)" 1 font-lock-constant-face)

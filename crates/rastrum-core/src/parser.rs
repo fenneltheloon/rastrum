@@ -1646,6 +1646,67 @@ impl<'l> Parser<'l> {
         Some(Item::Voices { voices, span: self.sp(start) })
     }
 
+    /// After `#divisi`: `(mode: …, solo: …)[ … ][ … ]`, each block one
+    /// division of the section.
+    fn divisi(&mut self, start: usize) -> Option<Item> {
+        let args = if self.peek() == Some('(') { self.struct_args() } else { vec![] };
+        let mut spec = DivisiSpec::default();
+        for a in &args {
+            let v = a.text.trim().to_string();
+            match a.name.as_deref() {
+                Some("mode") | None if DivisiMode::parse(&v).is_some() && (a.name.is_some() || !a.quoted) => spec.mode = DivisiMode::parse(&v),
+                Some("mode") => {
+                    self.arg_error(a, format!("unknown divisi mode `{v}`")).help("`mode` is `auto`, `chords`, `voices` or `staves`");
+                }
+                Some("solo") => {
+                    let inner = v.trim_start_matches('(').trim_end_matches(')');
+                    let mut ok = true;
+                    for n in inner.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+                        match n.parse::<usize>() {
+                            Ok(k) if k >= 1 => spec.solo.push(k),
+                            _ => ok = false,
+                        }
+                    }
+                    if !ok || spec.solo.is_empty() {
+                        self.arg_error(a, format!("`solo` takes division numbers, not `{v}`")).help("count the blocks from 1: `solo: 1`, or several: `solo: (1, 2)`");
+                        spec.solo.clear();
+                    }
+                }
+                Some("label") => spec.label = Some(v.trim_matches('"').to_string()),
+                Some(k) => {
+                    let k = k.to_string();
+                    self.arg_error(a, format!("`#divisi` has no option `{k}`")).label("unknown option").help("the options are `mode`, `solo` and `label`");
+                }
+                None => {
+                    self.arg_error(a, format!("unknown divisi mode `{v}`")).help("`mode` is `auto`, `chords`, `voices` or `staves`");
+                }
+            }
+        }
+        let mut divisions = vec![];
+        while self.peek() == Some('[') {
+            self.bump();
+            divisions.push(self.music_seq(End::Char(']')));
+        }
+        let span = self.sp(start);
+        if divisions.len() < 2 {
+            self.error(start, "a divisi needs two or more divisions").code(E0106).help("one block for each division: `#divisi[ e2 f ][ c2 d ]`");
+            if divisions.is_empty() {
+                return None;
+            }
+        }
+        if let Some(&k) = spec.solo.iter().find(|&&k| k > divisions.len()) {
+            let n = divisions.len();
+            self.error_at(span, format!("`solo: {k}` names division {k}, but this divisi has {n}")).code(E0008).help("count the blocks from 1");
+            spec.solo.retain(|&k| k <= n);
+        }
+        if spec.solo.len() >= divisions.len() && divisions.len() > 1 {
+            self.warn(span, "every division of this divisi is a solo").code(W0021).help("for single players on one staff, use `#voices`; leave at least one division to the section");
+        }
+        spec.solo.sort();
+        spec.solo.dedup();
+        Some(Item::Divisi { spec, divisions, span })
+    }
+
     /// After `#dynamics`: `(place: above)[ … ]`, a line of spacers that
     /// carries dynamics, hairpins and other marks at beats where the staff's
     /// notes have no onset: `#dynamics[ s2 s2-< | s1-f ]`. It runs beside the
@@ -1730,7 +1791,8 @@ impl<'l> Parser<'l> {
                 | Item::BarRepeat { span, .. }
                 | Item::Slash { span, .. }
                 | Item::Slashes { span, .. }
-                | Item::Voices { span, .. } => *span,
+                | Item::Voices { span, .. }
+                | Item::Divisi { span, .. } => *span,
                 Item::Tuplet { items, .. } => {
                     self.check_chords_line(items, whole);
                     continue;
@@ -1769,7 +1831,7 @@ impl<'l> Parser<'l> {
                     self.error_at(*span, "dynamics lines do not nest").code(E0106);
                     continue;
                 }
-                Item::Voices { span, .. } => *span,
+                Item::Voices { span, .. } | Item::Divisi { span, .. } => *span,
                 _ => continue,
             };
             self.error_at(span, "a dynamics line holds spacers, not notes or rests")
@@ -2949,6 +3011,12 @@ impl<'l> Parser<'l> {
         }
         if name == "voices" && !top_level {
             if let Some(v) = self.voices(start) {
+                items.push(v);
+            }
+            return;
+        }
+        if name == "divisi" && !top_level {
+            if let Some(v) = self.divisi(start) {
                 items.push(v);
             }
             return;

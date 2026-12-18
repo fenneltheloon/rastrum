@@ -137,6 +137,10 @@ where no note starts, or a [chords line](chord-symbols.md#on-a-staff),
 `#voices[ c1 | d1 ][ #chords[ C s2 G7 s2 | C s1 ] ]`. Neither changes
 the stems of the other voices.
 
+A section that splits into lines, such as violins playing *div.*, is written
+with [`#divisi`](divisi.md) rather than `#voices`: it chooses between chords,
+voices and separate staves, and marks the split and the return to *unis.*
+
 Where only one voice has notes, for example while the other rests with spacers,
 its stems follow the normal rules. Force a direction with `stemup`,
 `stemdown` and `stemauto`.

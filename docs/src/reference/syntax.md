@@ -28,6 +28,7 @@ commands (blocks).
   #lyrics(verse: "1.")[ syl- la- bles ]         one verse, labelled "1."
   #dynamics(place: above)[ s2 s2-< | s1-f ]     marks where no note starts
   #staff[ #voices[ … ][ … ] ]                   several staves / voices
+  #divisi(mode: auto, solo: 1)[ … ][ … ]        the section splits (chords, voices or staves)
 ]
 #movement(handle, title: "Full name")[          one movement: what the top level holds
   #part(cello)[ #include "parts/cello/2.ras" ]  its players; anyone else is tacet

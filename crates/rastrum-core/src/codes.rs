@@ -788,6 +788,33 @@ Close the brackets where the part comes back in:
 #part(drums)[ #cue(@bass-guitar)[ R ] | bd1 ]
 ```
 "##;
+W0021, "divisi cannot be notated as asked", r##"A `#divisi` asks for a notation its music does not allow, or its divisions
+do not line up, and Rastrum notates it another way:
+
+- `mode: chords` needs every division to have the same rhythm, one note at a
+  time, with the lines not crossing, and no solo division (a chord cannot show
+  that one of its notes is a solo). Otherwise the divisi is drawn as voices or
+  on separate staves.
+- every division should last as long as the first; a shorter one is padded
+  with rests.
+- divisi splits a one-staff part. In a part with several staves, such as a
+  piano, its divisions are drawn as voices.
+- a divisi inside another divisi, or inside a further voice of `#voices`, is
+  drawn as voices.
+- every division is a solo, leaving nobody to play the section's line.
+
+Here the lines have different rhythms, so they cannot be chords:
+
+```rastrum
+#part(violin1)[ #divisi(mode: chords)[ c'4 d e f ][ a2 b ] ]
+```
+
+Leave the choice to Rastrum, or ask for voices:
+
+```rastrum
+#part(violin1)[ #divisi(mode: voices)[ c'4 d e f ][ a2 b ] ]
+```
+"##;
 }
 
 #[cfg(test)]

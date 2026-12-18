@@ -35,6 +35,7 @@ pub mod style;
 
 mod condense;
 mod cues;
+mod divisi;
 pub mod work;
 
 use serde::Deserialize;
