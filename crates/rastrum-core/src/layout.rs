@@ -188,6 +188,10 @@ fn art_is_close(a: Articulation) -> bool {
 #[derive(Clone, Debug, Default)]
 struct Shape {
     stem: Option<Dir>,
+    /// Another voice of the staff has a note or rest while it sounds, so
+    /// it is drawn as one of several voices (stem to its voice's side).
+    /// Alone, even in a bar with other voices, it is drawn as one voice.
+    shared: bool,
     head_dx: Vec<f64>,
     /// Accidental x offsets relative to the (shifted) note origin.
     acc_dx: Vec<Option<f64>>,
@@ -395,6 +399,8 @@ pub fn engrave(score: &Score, style: &Style, page: &PageOut, opts: &Options) -> 
     e.compute_chords();
     e.compute_activity();
     e.compute_shapes();
+    #[cfg(test)]
+    spacing_tests::STEMS.with(|x| *x.borrow_mut() = e.shapes.iter().map(|st| st.iter().map(|v| v.iter().map(|sh| sh.stem).collect()).collect()).collect());
     e.compute_units();
     let systems = e.break_systems();
     e.system_times = systems
@@ -520,8 +526,9 @@ impl<'a> Engraver<'a> {
 
     /// Does voice `vi` take the upper position (stems up, rests high) where
     /// several voices share the staff? A cue takes the side its stems point
-    /// to and pushes the part's own voices to the other; otherwise odd voices
-    /// are lower.
+    /// to and pushes the part's own voices to the other; otherwise a voice
+    /// in an odd place of its `#voices` block (or, without one, an odd voice
+    /// of the staff) is lower.
     fn upper(&self, si: usize, vi: usize, m: usize) -> bool {
         let st = &self.s.staves[si];
         let cue_up = self.cue_up.get(si).and_then(|c| c.get(m)).copied().flatten();
@@ -531,7 +538,7 @@ impl<'a> Engraver<'a> {
         if let Some(up) = cue_up {
             return !up;
         }
-        vi % 2 == 0
+        st.voices[vi].slot.unwrap_or(vi).is_multiple_of(2)
     }
 
     /// Size of an event relative to normal notes (cue notes are smaller).
@@ -585,6 +592,7 @@ impl<'a> Engraver<'a> {
         self.shapes = s.staves.iter().map(|st| st.voices.iter().map(|v| vec![Shape::default(); v.events.len()]).collect()).collect();
         self.beams = s.staves.iter().map(|st| st.voices.iter().map(|_| vec![]).collect()).collect();
         for (si, st) in s.staves.iter().enumerate() {
+            self.mark_shared(si);
             for (vi, v) in st.voices.iter().enumerate() {
                 // Beam groups first: they decide stem directions.
                 let groups = self.beam_groups(si, vi);
@@ -614,12 +622,42 @@ impl<'a> Engraver<'a> {
         }
     }
 
-    fn stem_dir_for(&self, si: usize, e: &Event, vi: usize) -> Dir {
+    /// Mark the events that sound together with another voice's note or
+    /// rest. A voice that has stopped (or not yet started) leaves the rest
+    /// of the bar to the other as one voice: Gould (Behind Bars, "Two parts
+    /// on a stave") gives music for one part normal stem directions.
+    fn mark_shared(&mut self, si: usize) {
+        let st = &self.s.staves[si];
+        if st.voices.len() < 2 {
+            return;
+        }
+        // Each voice's sounding spans, in time order (a voice's events do
+        // not overlap).
+        let spans: Vec<Vec<(Frac, Frac)>> = st
+            .voices
+            .iter()
+            .map(|v| v.events.iter().filter(|e| e.kind != EvKind::Skip && e.dur > Frac::ZERO).map(|e| (e.time, e.time + e.dur)).collect())
+            .collect();
+        for (vi, v) in st.voices.iter().enumerate() {
+            for (ei, e) in v.events.iter().enumerate() {
+                if e.kind == EvKind::Skip || !self.multi(si, e.measure) {
+                    continue;
+                }
+                let (a, b) = (e.time, e.time + e.dur.max(Frac::new(1, 1024)));
+                self.shapes[si][vi][ei].shared = spans.iter().enumerate().any(|(ovi, sp)| {
+                    // The last span starting before this event ends.
+                    ovi != vi && sp.partition_point(|s| s.0 < b).checked_sub(1).is_some_and(|i| sp[i].1 > a)
+                });
+            }
+        }
+    }
+
+    fn stem_dir_for(&self, si: usize, e: &Event, vi: usize, shared: bool) -> Dir {
         let st = &self.s.staves[si];
         if let Some(d) = e.stem {
             return d;
         }
-        if self.multi(si, e.measure) {
+        if shared {
             return if self.upper(si, vi, e.measure) { Dir::Up } else { Dir::Down };
         }
         if st.percussion && st.lines == 5 {
@@ -638,9 +676,10 @@ impl<'a> Engraver<'a> {
             .map(|g| {
                 let forced = g.iter().find_map(|&i| v.events[i].stem);
                 let m = v.events[g[0]].measure;
+                let shared = g.iter().any(|&i| self.shapes[si][vi][i].shared);
                 let dir = if let Some(d) = forced {
                     d
-                } else if self.multi(si, m) {
+                } else if shared {
                     if self.upper(si, vi, m) { Dir::Up } else { Dir::Down }
                 } else if st.percussion && st.lines == 5 {
                     Dir::Up
@@ -664,7 +703,7 @@ impl<'a> Engraver<'a> {
             let widest = e.heads.iter().map(|h| { let g = self.head_glyph_of(si, e, h, up); glyph(g).width() * self.head_scale(g) * k }).fold(0.0, f64::max);
             sh.head_w = sh.head_w.max(widest);
         }
-        let multi = self.multi(si, e.measure);
+        let multi = sh.shared;
         match e.kind {
             EvKind::Note => {}
             EvKind::Rest => {
@@ -701,9 +740,9 @@ impl<'a> Engraver<'a> {
         }
         let w = sh.head_w;
         if sh.stem.is_none() && e.log >= 2 {
-            sh.stem = Some(self.stem_dir_for(si, e, vi));
+            sh.stem = Some(self.stem_dir_for(si, e, vi, sh.shared));
         }
-        let dir = sh.stem.unwrap_or_else(|| self.stem_dir_for(si, e, vi));
+        let dir = sh.stem.unwrap_or_else(|| self.stem_dir_for(si, e, vi, sh.shared));
         let n = e.heads.len();
         sh.head_dx = vec![0.0; n];
         // Seconds in chords: alternate heads to the other side of the stem.
@@ -969,7 +1008,7 @@ impl<'a> Engraver<'a> {
         let pad = 0.35;
         for (vi, v) in st.voices.iter().enumerate() {
             for (ei, e) in v.events.iter().enumerate() {
-                if !matches!(e.kind, EvKind::Rest | EvKind::MeasureRest) || !self.multi(si, e.measure) || st.lines < 5 {
+                if !matches!(e.kind, EvKind::Rest | EvKind::MeasureRest) || !self.shapes[si][vi][ei].shared || st.lines < 5 {
                     continue;
                 }
                 let upper = self.upper(si, vi, e.measure);
@@ -2976,7 +3015,7 @@ impl<'a> Engraver<'a> {
             EvKind::Rest => {
                 let g = rest_glyph(e.log);
                 let mut pos = sh.rest_pos;
-                if (2..=3).contains(&e.log) && st.lines >= 5 && !self.multi(si, e.measure) {
+                if (2..=3).contains(&e.log) && st.lines >= 5 && !self.shapes[si][vi][ei].shared {
                     pos = pos.clamp(-4, 4);
                 }
                 c.glyph(g, x, ypos(pos));
@@ -3113,7 +3152,7 @@ impl<'a> Engraver<'a> {
         let ds = ns.dot_scale * k;
         let mut dot_positions: Vec<i32> = vec![];
         let up = sh.stem.map_or(true, |d| d == Dir::Up);
-        let lower_dots = !up && st.voices.len() > 1 && self.multi(si, e.measure) && st.tab.is_none();
+        let lower_dots = !up && sh.shared && st.tab.is_none();
         let acc_color = Style::color(&self.st.accidentals.color);
         for (i, h) in e.heads.iter().enumerate() {
             let g = self.head_glyph_of(si, e, h, up);
@@ -3346,7 +3385,7 @@ impl<'a> Engraver<'a> {
         let hi = e.heads.iter().map(|h| h.pos).max().unwrap_or(sh.rest_pos);
         let lo = e.heads.iter().map(|h| h.pos).min().unwrap_or(sh.rest_pos);
         let stem_up = sh.stem == Some(Dir::Up);
-        let multi_voice = self.multi(si, e.measure);
+        let multi_voice = sh.shared;
         let stem_end = |dir: Dir| tip.unwrap_or_else(|| self.stem_geometry(si, x, e, dir).2);
         // Close articulations go on the notehead side; others above the staff.
         let close_above = if multi_voice { stem_up } else { !stem_up || rest };
@@ -3590,7 +3629,7 @@ impl<'a> Engraver<'a> {
             if e.kind != EvKind::Note {
                 continue;
             }
-            let multi = self.multi(si, e.measure);
+            let multi = self.shapes[si][vi][ei].shared;
             let in_sys = e.measure >= m_first && e.measure <= m_last;
             let sh = &self.shapes[si][vi][ei];
             let n = e.heads.len();
@@ -3641,7 +3680,7 @@ impl<'a> Engraver<'a> {
             if eb.measure < m_first || ea.measure > m_last {
                 continue;
             }
-            let multi = self.multi(si, ea.measure);
+            let multi = (a..=b).any(|k| self.shapes[si][vi][k].shared);
             let sa = &self.shapes[si][vi][a];
             let sb = &self.shapes[si][vi][b];
             // Above unless all stems go up (single voice); in voices, on the stem side.
@@ -5543,6 +5582,7 @@ mod tests {
 
 #[cfg(test)]
 mod spacing_tests {
+    use crate::model::Dir;
     use super::Springs;
     use crate::pitch::Frac;
 
@@ -5658,6 +5698,41 @@ mod spacing_tests {
         (left(0), left(1))
     }
 
+    thread_local! {
+        /// Each event's stem direction, by staff and voice, from the last layout.
+        pub(super) static STEMS: std::cell::RefCell<Vec<Vec<Vec<Option<Dir>>>>> = const { std::cell::RefCell::new(vec![]) };
+    }
+
+    /// The stem directions of the notes of the first staff, voice by voice
+    /// (each source must be new to the test run: layouts are memoized).
+    fn stems(src: &str) -> Vec<Vec<Dir>> {
+        use crate::{engrave, Options};
+        engrave(src, &Options::default()).unwrap_or_else(|d| panic!("{d:?}"));
+        STEMS.with(|x| x.borrow()[0].iter().map(|v| v.iter().flatten().copied().collect()).collect())
+    }
+
+    #[test]
+    fn a_later_voices_block_keeps_its_second_voice_below() {
+        // Two `#voices` in one bar: each block's second voice stems down.
+        let s = stems("#part(violin)[ #voices[ c'8. b16 ][<c, a' f'>4] a g# a f #voices[ a8. g#16 ][<b#, f'>4] f e# f c ]");
+        assert_eq!(s.len(), 3, "{s:?}");
+        assert_eq!(s[1], vec![Dir::Down], "{s:?}");
+        assert_eq!(s[2], vec![Dir::Down], "{s:?}");
+        assert!(s[0][..2].iter().all(|&d| d == Dir::Up), "{s:?}");
+    }
+
+    #[test]
+    fn music_after_a_voice_stops_is_stemmed_as_one_voice() {
+        // The lower voice ends on beat 1: the rest of the bar is one voice,
+        // so notes on the top line stem down.
+        let s = stems("#part(violin)[ #voices[f'8. g#16][<c g#'>] f e# f d# e#4. trill f8 ]");
+        assert_eq!(s[0][..2], [Dir::Up, Dir::Up], "{s:?}");
+        assert!(s[0][2..].iter().all(|&d| d == Dir::Down), "{s:?}");
+        // Where the other voice has a rest, the voices keep their sides.
+        let s = stems("#part(violin)[ #voices[ f'4 e f e ][ c4 r2 c4 ] ]");
+        assert!(s[0].iter().all(|&d| d == Dir::Up), "{s:?}");
+    }
+
     #[test]
     fn voice_seconds_put_the_down_stem_note_left() {
         // Upper voice a second above: the up-stem note goes right.
@@ -5724,3 +5799,4 @@ mod spacing_tests {
         assert!(up > down + 0.5 && up < down + 2.0, "up {up} down {down}");
     }
 }
+
