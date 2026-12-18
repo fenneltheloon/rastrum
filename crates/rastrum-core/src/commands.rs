@@ -184,6 +184,7 @@ impl Serialize for CommandDoc {
             place: &'a str,
             params: &'a [Param],
             body: Body,
+            body_label: &'a str,
             doc: &'a str,
             example: &'a str,
         }
@@ -195,6 +196,7 @@ impl Serialize for CommandDoc {
             place: self.place(),
             params: self.params,
             body: self.body,
+            body_label: self.body_label,
             doc: self.doc,
             example: self.example,
         }

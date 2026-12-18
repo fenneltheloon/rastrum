@@ -178,14 +178,15 @@ On 1- or 2-line staves: `x`/`tone`, `hi`/`slap`, `lo`/`bass`, `mute`, `rim`.
 
 ## Documentation
 
-The full manual is an mdbook in `docs/`: every notation concept with worked
-examples (engraved from source at build time), layout and style guides, and
-references for every style setting, command and instrument, generated from the
-code so they never fall out of date.
+The full manual is a book of Typst pages in `docs/`, built with
+[shiroa](https://github.com/Myriad-Dreamin/shiroa): every notation concept with
+worked examples (engraved from source at build time by the Typst package),
+layout and style guides, and references for every style setting, command and
+instrument, generated from the code so they never fall out of date.
 
 ```sh
-cargo install mdbook
-cd docs && mdbook serve
+# shiroa 0.4: https://github.com/Myriad-Dreamin/shiroa/releases
+shiroa serve --root . --mode static-html --font-path assets/fonts docs
 ```
 
 Highlights:

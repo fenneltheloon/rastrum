@@ -888,14 +888,27 @@ mod tests {
                 let p = e.path();
                 if p.is_dir() {
                     walk(&p, out);
-                } else if p.extension().is_some_and(|x| x == "md") {
+                } else if p.extension().is_some_and(|x| x == "typ") && !p.ends_with("book.typ") && !p.components().any(|c| c.as_os_str() == "templates") {
                     out.push(p);
                 }
             }
         }
         let mut files = vec![];
-        walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/src"), &mut files);
-        let mut sources: Vec<String> = files.iter().flat_map(|f| examples(&std::fs::read_to_string(f).unwrap()).into_iter().map(|(_, b)| b)).collect();
+        walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs"), &mut files);
+        // A page's examples: ```rastrum blocks, alone or in `#example(…)`.
+        let page_examples = |typ: &str| -> Vec<String> {
+            let mut out = vec![];
+            let mut lines = typ.lines();
+            while let Some(l) = lines.next() {
+                let t = l.trim_start();
+                if t.starts_with("```rastrum") || (t.starts_with("#example(") && t.contains("```rastrum")) {
+                    let body: Vec<&str> = lines.by_ref().take_while(|l| !l.trim_start().starts_with("```")).collect();
+                    out.push(body.join("\n"));
+                }
+            }
+            out
+        };
+        let mut sources: Vec<String> = files.iter().flat_map(|f| page_examples(&std::fs::read_to_string(f).unwrap())).collect();
         sources.extend(CODES.iter().flat_map(|c| examples(c.explanation).into_iter().map(|(_, b)| b)));
         assert!(sources.len() > 50);
         for src in sources {

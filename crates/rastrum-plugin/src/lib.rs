@@ -15,11 +15,17 @@
 //!   JSON `{font, metadata}` (empty strings for Bravura).
 //! - `missing(src, files)`: JSON list of included paths not in `files` yet.
 //! - `check(src, files)`: diagnostics as JSON.
+//! - `diagnose(src, opts, files)`: engrave as `render` does and report the
+//!   outcome as JSON `{ok, text}`: whether it engraved, and its errors or
+//!   warnings drawn as the command line draws them (empty when there are
+//!   none). For showing an example's diagnostics instead of failing.
 //! - `part_scores(src, files)`: JSON list of the labels of parts that get a part score.
 //! - `movement_titles(src, files)`: JSON list of the movements' titles (`null` for none).
 //! - `explain(code)`: the explanation of a diagnostic code as JSON
 //!   (`{code, title, explanation}`), or every code with an empty argument.
-//! - `instruments()`, `style_docs()`, `commands()`, `version()`.
+//! - `instruments()`, `style_docs()`, `commands()`, `elements()`,
+//!   `info_fields()`, `papers()`, `tunings()`, `version()`: the engraver's registries as JSON,
+//!   for references such as the documentation's.
 //!
 //! The engraver's phases are memoized (see `rastrum_core::incremental`), and
 //! the caches live as long as the plugin instance, which Typst keeps across
@@ -138,6 +144,25 @@ pub fn check_impl(src: &[u8], files: &[u8]) -> Result<Vec<u8>, String> {
     serde_json::to_vec(&rastrum_core::check_project(utf8(src)?, &loader)).map_err(|e| e.to_string())
 }
 
+/// Engrave, then `{"ok": …, "text": …}`: whether the score engraved, and every
+/// diagnostic drawn as the command line draws them, without colour.
+pub fn diagnose_impl(src: &[u8], opts: &[u8], files: &[u8]) -> Result<Vec<u8>, String> {
+    rastrum_core::incremental::evict(MAX_AGE);
+    let src = utf8(src)?;
+    let raw: serde_json::Value = if opts.is_empty() { serde_json::Value::Null } else { serde_json::from_slice(opts).map_err(|e| format!("rastrum: invalid options: {e}"))? };
+    let name = main_name(&raw);
+    let opts: rastrum_core::Options = if opts.is_empty() { Default::default() } else { serde_json::from_value(raw).map_err(|e| format!("rastrum: invalid options: {e}"))? };
+    let files = files_of(files)?;
+    let loader = |p: &str| files.get(p).cloned().ok_or_else(|| format!("file `{p}` was not provided"));
+    let (ok, diags) = match rastrum_core::engrave_project(src, &loader, &opts) {
+        Ok(out) => (true, out.diagnostics),
+        Err(d) => (false, d),
+    };
+    let shown = rastrum_core::diagnostic::MapFiles { main_name: &name, main: src, files: &files };
+    let text = diags.iter().map(|d| d.render(&shown, false)).collect::<Vec<_>>().join("\n").trim_end().to_string();
+    serde_json::to_vec(&serde_json::json!({ "ok": ok, "text": text })).map_err(|e| e.to_string())
+}
+
 pub fn part_scores_impl(src: &[u8], files: &[u8]) -> Result<Vec<u8>, String> {
     let files = files_of(files)?;
     let loader = |p: &str| files.get(p).cloned().ok_or_else(|| format!("file `{p}` was not provided"));
@@ -180,6 +205,7 @@ pub fn instruments_impl() -> Result<Vec<u8>, String> {
                 "family": format!("{:?}", i.family),
                 "staves": i.clefs.len(),
                 "transposing": i.transposing(),
+                "transposition": rastrum_core::instruments::transposition_name(i.transposition),
             })
         })
         .collect();
@@ -196,6 +222,30 @@ pub fn elements_impl() -> Result<Vec<u8>, String> {
 
 pub fn commands_impl() -> Result<Vec<u8>, String> {
     serde_json::to_vec(rastrum_core::commands::COMMANDS).map_err(|e| e.to_string())
+}
+
+/// The header fields `#set info(…)` takes, as a JSON list of names.
+pub fn info_fields_impl() -> Result<Vec<u8>, String> {
+    serde_json::to_vec(rastrum_core::rules::INFO_FIELDS).map_err(|e| e.to_string())
+}
+
+/// Every paper size by name: `[{name, width, height}]`, in mm, portrait.
+pub fn papers_impl() -> Result<Vec<u8>, String> {
+    let list: Vec<serde_json::Value> = rastrum_core::style::PAPERS.iter().map(|(name, w, h)| serde_json::json!({ "name": name, "width": w, "height": h })).collect();
+    serde_json::to_vec(&list).map_err(|e| e.to_string())
+}
+
+/// Every built-in tuning preset: `[{family, name, strings, instruments}]`,
+/// the strings lowest first and the ids of the instruments that use it.
+pub fn tunings_impl() -> Result<Vec<u8>, String> {
+    let list: Vec<serde_json::Value> = rastrum_core::fretted::all_presets()
+        .iter()
+        .map(|(fam, name, strings)| {
+            let users: Vec<&str> = rastrum_core::instruments::INSTRUMENTS.iter().filter(|i| rastrum_core::fretted::family_of(i.id) == Some(*fam)).map(|i| i.id).collect();
+            serde_json::json!({ "family": fam, "name": name, "strings": strings, "instruments": users })
+        })
+        .collect();
+    serde_json::to_vec(&list).map_err(|e| e.to_string())
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -224,6 +274,13 @@ pub extern "C" fn missing(src_len: usize, files_len: usize) -> i32 {
 pub extern "C" fn check(src_len: usize, files_len: usize) -> i32 {
     let a = args(&[src_len, files_len]);
     reply(check_impl(&a[0], &a[1]))
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn diagnose(src_len: usize, opts_len: usize, files_len: usize) -> i32 {
+    let a = args(&[src_len, opts_len, files_len]);
+    reply(diagnose_impl(&a[0], &a[1], &a[2]))
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -273,6 +330,24 @@ pub extern "C" fn elements() -> i32 {
 
 #[cfg(target_arch = "wasm32")]
 #[no_mangle]
+pub extern "C" fn info_fields() -> i32 {
+    reply(info_fields_impl())
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn papers() -> i32 {
+    reply(papers_impl())
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn tunings() -> i32 {
+    reply(tunings_impl())
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
 pub extern "C" fn version() -> i32 {
     reply(Ok(env!("CARGO_PKG_VERSION").as_bytes().to_vec()))
 }
@@ -288,6 +363,26 @@ mod tests {
         assert!(e.contains(" --> song.ras:1:19"), "{e}");
         assert!(e.contains("1 | #part(violin)[ c4 #staccato d ]"), "{e}");
         assert!(explain_impl(b"E0006").unwrap().starts_with(br#"{"code":"E0006""#));
+    }
+
+    #[test]
+    fn diagnose_reports_instead_of_failing() {
+        let bad: serde_json::Value = serde_json::from_slice(&diagnose_impl(b"#part(violin)[ c4 #stacato d ]", br#"{"name": "score.ras"}"#, b"").unwrap()).unwrap();
+        assert_eq!(bad["ok"], false);
+        assert!(bad["text"].as_str().unwrap().contains("error[E0006]"), "{bad}");
+        let good: serde_json::Value = serde_json::from_slice(&diagnose_impl(b"#part(violin)[ c4 d e f ]", b"", b"").unwrap()).unwrap();
+        assert_eq!(good, serde_json::json!({ "ok": true, "text": "" }));
+    }
+
+    #[test]
+    fn registries_for_references() {
+        assert!(String::from_utf8(info_fields_impl().unwrap()).unwrap().contains("\"composer\""));
+        let papers: serde_json::Value = serde_json::from_slice(&papers_impl().unwrap()).unwrap();
+        assert!(papers.as_array().unwrap().iter().any(|p| p["name"] == "a4" && p["width"] == 210.0));
+        let tunings: serde_json::Value = serde_json::from_slice(&tunings_impl().unwrap()).unwrap();
+        assert!(tunings.as_array().unwrap().iter().any(|t| t["instruments"].as_array().unwrap().iter().any(|i| i == "guitar")));
+        let insts: serde_json::Value = serde_json::from_slice(&instruments_impl().unwrap()).unwrap();
+        assert!(insts.as_array().unwrap().iter().any(|i| i["id"] == "clarinet" && i["transposition"] == "− M2"), "{insts}");
     }
 
     #[test]

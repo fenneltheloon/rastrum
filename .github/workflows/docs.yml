@@ -1,0 +1,38 @@
+# Builds the book in docs/ with shiroa, so a page or example that no longer
+# compiles fails the pull request. The built site is attached to the run as
+# the `book` artifact. The examples are engraved by the Typst package in
+# typst/rastrum, so the committed rastrum.wasm must be current
+# (scripts/build-plugin.sh).
+name: Docs
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  SHIROA_VERSION: v0.4.0-rc2
+
+jobs:
+  book:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install shiroa
+        run: |
+          curl -sSfL "https://github.com/Myriad-Dreamin/shiroa/releases/download/$SHIROA_VERSION/shiroa-x86_64-unknown-linux-gnu.tar.gz" | tar xz
+          sudo install shiroa-x86_64-unknown-linux-gnu/shiroa /usr/local/bin/shiroa
+          shiroa --version
+
+      - name: Build the book
+        run: shiroa build --root . --mode static-html --font-path assets/fonts docs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: book
+          path: docs/book

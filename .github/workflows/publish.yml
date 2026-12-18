@@ -7,7 +7,7 @@
 # Authentication uses crates.io trusted publishing, so no token is stored in
 # the repository. Each crate must have been published once by hand, and then
 # have this repository and workflow (publish.yml) added under its
-# Settings → Trusted Publishing on crates.io. See docs/src/design/releasing.md.
+# Settings → Trusted Publishing on crates.io. See docs/design/releasing.typ.
 name: Publish to crates.io
 
 on:

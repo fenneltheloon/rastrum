@@ -1,0 +1,67 @@
+/* Engraved examples: the pages `rastrum compile` writes, always black on
+   white, even in the dark theme. A snippet (`--paper auto`) is its own small
+   page, margins included; a whole-page example is drawn as sheets of paper. */
+.rastrum-output {
+  background: #fff;
+  border: 1px solid var(--sl-color-gray-5, #ddd);
+  border-radius: 4px;
+  overflow-x: auto;
+  width: fit-content;
+  max-width: 100%;
+}
+/* At the size of the music on paper (Typst sizes frames in em). */
+.rastrum-output svg { width: auto !important; height: auto !important; max-width: 100%; display: block; }
+.rastrum-pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  padding: 16px;
+  background: var(--sl-color-gray-6, #f4f4f4);
+  border-radius: 4px;
+}
+.rastrum-page {
+  flex: 0 1 340px;
+  margin: 0;
+  cursor: zoom-in;
+}
+.rastrum-page:only-child { flex-basis: 480px; }
+.rastrum-page.zoomed { flex-basis: 100%; cursor: zoom-out; }
+.rastrum-page svg {
+  width: 100% !important;
+  height: auto !important;
+  display: block;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+.sl-markdown-content .rastrum-paper {
+  font-size: 0.85em;
+  color: var(--sl-color-gray-3, #666);
+  margin-top: 0.4em;
+}
+.sl-markdown-content .rastrum-file {
+  font-size: 0.85em;
+  color: var(--sl-color-gray-3, #666);
+  margin-bottom: -0.6em;
+}
+.rastrum-file::before { content: "📄 "; }
+.sl-markdown-content pre.rastrum-diagnostics {
+  background: #fff4f4;
+  color: #8a1f11;
+  border-left: 3px solid #d33;
+  padding: 8px 12px;
+  white-space: pre;
+  overflow-x: auto;
+  font-size: 0.85em;
+}
+.sl-markdown-content table { display: block; overflow-x: auto; }
+kbd {
+  border: 1px solid var(--sl-color-gray-4, #aaa);
+  border-radius: 3px;
+  padding: 0 0.3em;
+  font-size: 0.9em;
+}
+
+/* Space between blocks of a page; an example's music sits close under its
+   source. */
+.sl-markdown-content > :is(p, ul, ol, table, div, pre, blockquote, details, figure) + :is(p, ul, ol, table, div, pre, blockquote, details, figure) { margin-top: 1rem; }
+.sl-markdown-content > :is(.rastrum-output, .rastrum-pages, .rastrum-diagnostics) { margin-top: 0.4rem; }

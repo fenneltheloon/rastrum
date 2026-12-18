@@ -157,6 +157,20 @@
   json(_plugin().check(bytes(src), bytes(json.encode(files))))
 }
 
+/// Engrave as `engrave` does, but report instead of failing: `(ok, text)`,
+/// whether the score engraved and its errors or warnings drawn as the
+/// command line draws them (`""` when there are none). Takes `engrave`'s
+/// options.
+#let diagnose(source, style: (:), part: none, template: none, loader: none, files: (:), name: none) = {
+  let src = _to-string(source)
+  let files = load-includes(src, loader: loader, files: files)
+  let opts = (style: style)
+  if name != none { opts.insert("name", str(name)) }
+  if part != none { opts.insert("part", str(part)) }
+  if template != none { opts.insert("template", str(template)) }
+  json(_plugin().diagnose(bytes(src), bytes(json.encode(opts)), bytes(json.encode(files))))
+}
+
 /// Labels of the parts that get a part score, in score order: every part, or
 /// those named by the score's `#parts(@a, @b)[…]` blocks.
 #let part-labels(source, loader: none, files: (:)) = {
@@ -187,8 +201,21 @@
 /// group, settings and default rules.
 #let elements() = json(_plugin().elements())
 
-/// Every built-in instrument.
+/// Every built-in instrument, with its transposition as a table shows it
+/// (`transposition`: `"—"`, `"− M2"`, `"+ 8ve"`).
 #let instruments() = json(_plugin().instruments())
+
+/// The header fields `#set info(…)` takes (`title`, `composer`, …).
+#let info-fields() = json(_plugin().info_fields())
+
+/// Every paper size `page.size` names: `(name, width, height)`, in mm.
+#let papers() = json(_plugin().papers())
+
+/// Every built-in tuning preset: `(family, name, strings, instruments)`.
+#let tunings() = json(_plugin().tunings())
+
+/// The engraver's version, as a string.
+#let version() = str(_plugin().version())
 
 /// The font list for a text role, from the engraved style (with fallbacks).
 /// Noto Music comes last, for the music symbols of Unicode (♩ ♪ ♭ ♮ ♯, 𝄞, …)
@@ -663,6 +690,12 @@
     })
   }
 }
+
+/// Rastrum's grammar for Typst's syntax highlighting, as bytes:
+/// `#set raw(syntaxes: rastrum.syntax())` highlights ```` ```ras ```` and
+/// ```` ```rastrum ```` blocks shown as code. Generated from the editors'
+/// TextMate grammar.
+#let syntax() = read("rastrum.sublime-syntax", encoding: none)
 
 /// Render ```rastrum raw blocks as scores. Use with `#show: rastrum-blocks`.
 #let rastrum-blocks(body, ..args) = context {

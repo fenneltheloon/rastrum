@@ -180,6 +180,34 @@ const DOWN_M13: Interval = Interval::new(-12, -21);
 const UP_MIN2: Interval = Interval::new(1, 1);
 const DOWN_M16: Interval = Interval::new(-15, -26);
 
+/// How a transposing instrument sounds against its written pitch, for tables:
+/// `—` for none, `+ 8ve` / `− 8ve ×2` for octaves, else the interval
+/// (`− M2` for a B♭ clarinet).
+pub fn transposition_name(t: Interval) -> String {
+    if t.is_unison() {
+        "—".to_string()
+    } else if let Some(o) = t.octaves() {
+        format!("{} 8ve{}", if o > 0 { "+" } else { "−" }, if o.abs() > 1 { format!(" ×{}", o.abs()) } else { String::new() })
+    } else {
+        interval_name(t)
+    }
+}
+
+fn interval_name(iv: Interval) -> String {
+    let down = iv.steps < 0 || (iv.steps == 0 && iv.semis < 0);
+    let steps = iv.steps.abs();
+    let semis = iv.semis.abs();
+    let simple_steps = steps % 7;
+    let simple_semis = semis - 12 * (steps / 7);
+    let quality = match (simple_steps, simple_semis) {
+        (0, 0) | (3, 5) | (4, 7) => "P",
+        (1, 1) | (2, 3) | (5, 8) | (6, 10) => "m",
+        (1, 2) | (2, 4) | (5, 9) | (6, 11) => "M",
+        _ => "?",
+    };
+    format!("{} {}{}", if down { "−" } else { "+" }, quality, steps + 1)
+}
+
 use ClefKind::{Alto, Bass, Treble, Treble8vb};
 use Family::*;
 use StaffGrouping::*;
