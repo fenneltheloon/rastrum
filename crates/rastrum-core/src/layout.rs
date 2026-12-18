@@ -717,12 +717,15 @@ impl<'a> Engraver<'a> {
             let single = acs.altered_unisons == "single-stem";
             let alternate = acs.altered_unison_chords == "alternate";
             let shift = w - self.st.notes.stem_thickness;
-            let mut pairs = 0;
-            for i in 1..n {
-                let (a, b) = (&e.heads[i - 1], &e.heads[i]);
-                if a.pos != b.pos || a.written.alter == b.written.alter {
-                    continue;
-                }
+            let mut unisons: Vec<usize> = (1..n).filter(|&i| e.heads[i - 1].pos == e.heads[i].pos && e.heads[i - 1].written.alter != e.heads[i].written.alter).collect();
+            // Alternating sides starts at the unison furthest from the stem's
+            // tip, which goes right; the next goes left of the stem, and so on.
+            // Each branch then reaches its head without crossing the chord.
+            if dir == Dir::Down {
+                unisons.reverse();
+            }
+            for (pairs, &i) in unisons.iter().enumerate() {
+                let b = &e.heads[i];
                 sh.head_dx[i - 1] = 0.0;
                 if single {
                     sh.head_dx[i] = if dir == Dir::Up { shift } else { -shift };
@@ -740,7 +743,6 @@ impl<'a> Engraver<'a> {
                         sh.split[i - 1] = -1;
                     }
                 }
-                pairs += 1;
             }
         }
         let moved_left = |i: usize| sh.split[i] == -1;
@@ -2729,7 +2731,21 @@ impl<'a> Engraver<'a> {
         // Branches of a split stem to altered unisons beside the chord.
         if let Some(dir) = sh.stem {
             if e.log >= 2 && sh.split.iter().any(|&s| s != 0) {
-                let (sx, _, _) = self.stem_geometry(si, x, e, dir);
+                let (sx, _, y1) = self.stem_geometry(si, x, e, dir);
+                let k = Self::k(e);
+                // Branches on both sides of the stem all leave it near its tip,
+                // so they clear the chord's other heads and accidentals.
+                let both = sh.split.contains(&-1);
+                let join = match dir {
+                    Dir::Up => {
+                        let hi = e.heads.iter().map(|h| h.pos).max().unwrap_or(0);
+                        (tip.unwrap_or(y1) + k).min(ypos(hi) - 2.0 * k)
+                    }
+                    Dir::Down => {
+                        let lo = e.heads.iter().map(|h| h.pos).min().unwrap_or(0);
+                        (tip.unwrap_or(y1) - k).max(ypos(lo) + 2.0 * k)
+                    }
+                };
                 for (i, h) in e.heads.iter().enumerate() {
                     if sh.split.get(i).copied().unwrap_or(0) == 0 {
                         continue;
@@ -2739,8 +2755,8 @@ impl<'a> Engraver<'a> {
                     // To the head's corner nearest the stem's side.
                     let near = if dir == Dir::Down && sh.split[i] > 0 { hx + 0.08 } else { hx + w - 0.08 };
                     let (from, to) = match dir {
-                        Dir::Up => ((sx, y - 2.0), (near, y - 0.25)),
-                        Dir::Down => ((sx, y + 2.0), (near, y + 0.25)),
+                        Dir::Up => ((sx, if both { join } else { y - 2.0 }), (near, y - 0.25)),
+                        Dir::Down => ((sx, if both { join } else { y + 2.0 }), (near, y + 0.25)),
                     };
                     c.line(from.0, from.1, to.0, to.1, ns.stem_thickness);
                 }
@@ -5224,6 +5240,34 @@ mod spacing_tests {
         // A dotted note against an undotted one goes right.
         let (up, down) = voice_lefts("#part(violin)[ #voices[ c4 ][ c4. ] ]", 0);
         assert!(down > up + 0.5, "up {up} down {down}");
+    }
+
+    #[test]
+    fn alternate_altered_unisons_start_away_from_the_stem_tip() {
+        // Noteheads as (x, y), sorted left to right.
+        let heads = |src: &str| -> Vec<(f64, f64)> {
+            let out = crate::engrave(src, &crate::Options::default()).unwrap();
+            let mut v: Vec<(f64, f64)> = out.systems[0]
+                .svg
+                .split('<')
+                .filter(|t| t.starts_with("use") && t.contains("#g-notehead"))
+                .map(|t| {
+                    let i = t.find("translate(").unwrap();
+                    let mut it = t[i + 10..].split([' ', ')']).map(|n| n.parse::<f64>().unwrap());
+                    (it.next().unwrap(), it.next().unwrap())
+                })
+                .collect();
+            v.sort_by(|a, b| a.0.total_cmp(&b.0));
+            v
+        };
+        let alt = "#set accidentals(altered-unison-chords: alternate)\n";
+        // Stem down: the top unison goes right, the bottom one left (as Dorico).
+        let h = heads(&format!("{alt}#part(violin)[ <bb' b db d>2 ]"));
+        assert_eq!(h.len(), 4);
+        assert!(h[0].1 > h[3].1, "{h:?}");
+        // Stem up: mirrored, the bottom unison goes right.
+        let h = heads(&format!("{alt}#part(violin)[ <e, e# g g#>2 ]"));
+        assert!(h[0].1 < h[3].1, "{h:?}");
     }
 
     #[test]
