@@ -550,6 +550,11 @@ pub struct Voice {
     /// The music of an `#ossia` (its index in the staff's `ossia_src`),
     /// until it is moved to its own staff.
     pub ossia: Option<usize>,
+    /// Its place among the voices of the `#voices` (or `#divisi`) block
+    /// that started it, counted from 0 for the voice the block goes on in:
+    /// even places take the upper side of the staff, odd ones the lower.
+    /// `None` for voices placed by their order on the staff.
+    pub slot: Option<usize>,
 }
 
 /// Bars counted over a stretch of music (`#count(4, from: 2)[ … ]`): the
@@ -1969,8 +1974,13 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                             }
                         }
                     }
-                    for v in music.iter().skip(1) {
-                        self.lines.push((Lane::Voice { at, prev, look: self.look.clone(), span: *span, divisi: None }, (*v).clone()));
+                    // Each further voice takes its place in this block, after
+                    // the place of the voice the block is in: a second
+                    // `#voices` later in the bar starts a new voice, but its
+                    // second voice is still the lower one.
+                    let base = self.voice.slot.unwrap_or(0);
+                    for (k, v) in music.iter().enumerate().skip(1) {
+                        self.lines.push((Lane::Voice { at, prev, look: self.look.clone(), span: *span, divisi: None, slot: base + k }, (*v).clone()));
                     }
                     if let Some(first) = music.first() {
                         self.run(first);
@@ -1992,8 +2002,9 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                         self.cx.warn(*span, "a divisi inside another divisi or a further voice is drawn as voices").code(W0021).help("write the divisions of a section in one `#divisi` in its own music");
                     }
                     let id = self.divisi_base + self.divisi.len();
+                    let base = self.voice.slot.unwrap_or(0);
                     for (k, v) in divisions.iter().enumerate().skip(1) {
-                        self.lines.push((Lane::Voice { at, prev, look: self.look.clone(), span: *span, divisi: own.then_some((id, k)) }, v.clone()));
+                        self.lines.push((Lane::Voice { at, prev, look: self.look.clone(), span: *span, divisi: own.then_some((id, k)), slot: base + k }, v.clone()));
                     }
                     if own {
                         // Reserve the passage's number before reading the first
@@ -2300,7 +2311,7 @@ enum Lane {
     /// A voice of `#voices[ … ][ … ]` after the first, from time `at`, its
     /// relative pitches continuing from `prev`; or a division of a
     /// `#divisi` after the first (`divisi`: the passage and division).
-    Voice { at: Frac, prev: Pitch, look: ast::Look, span: Span, divisi: Option<(usize, usize)> },
+    Voice { at: Frac, prev: Pitch, look: ast::Look, span: Span, divisi: Option<(usize, usize)>, slot: usize },
     /// The music of an `#ossia` from time `at` (its number in the staff).
     Ossia { at: Frac, prev: Pitch, look: ast::Look, span: Span, id: usize },
     /// A `#dynamics[ … ]` line from time `at`.
@@ -2748,11 +2759,15 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 let items = &items;
                 let mut vb = new_builder(&mut cx, &mut tl, &mut tk, reference, name.clone());
                 let start = match lane.clone() {
-                    Lane::Main => None,
-                    Lane::Voice { at, prev, look, span, divisi } => {
+                    Lane::Main => {
+                        vb.voice.slot = Some(voices.len());
+                        None
+                    }
+                    Lane::Voice { at, prev, look, span, divisi, slot } => {
                         vb.prev = prev;
                         vb.look = look;
                         vb.voice.divisi = divisi;
+                        vb.voice.slot = Some(slot);
                         Some((at, span))
                     }
                     Lane::Ossia { at, prev, look, span, id } => {

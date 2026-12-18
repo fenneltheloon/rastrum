@@ -113,7 +113,10 @@ Music without `#voices` is one voice. Two or more independent lines on one
 staff go in `#voices[ … ][ … ]`, one bracketed block per voice, the blocks
 touching as in Typst. Where both voices are active, the first takes stems up
 and the second stems down. Rests are moved out of the way, and notes that would
-collide are offset horizontally:
+collide are offset horizontally. Where only one voice is sounding, because the
+other has ended or not yet started (it has no note or rest there), its notes
+are stemmed as a single voice, up or down by their pitch, even in a bar that
+has two voices elsewhere:
 
 ```rastrum
 #part(piano)[
@@ -129,6 +132,17 @@ the others last as long as their blocks:
 
 ```rastrum
 #part(violin)[ c4 d e f | #voices[ e4 f g a | b1 ][ c4 d e c | d1 ] | c1 |. ]
+```
+
+Each `#voices` sets the sides afresh, so a second `#voices` later in the same
+bar again puts its first voice above and its second below. Here the lower
+voices last a beat each, and the rest of each half bar is one voice:
+
+```rastrum
+#part(violin)[
+  #voices[ c'8. b16 ][ <c, a' f'>4 ] a16 g# a f
+  #voices[ a8. g#16 ][ <b#, f'>4 ] f16 e# f c |.
+]
 ```
 
 A block can also hold a [dynamics line](dynamics.md#marks-between-notes),
