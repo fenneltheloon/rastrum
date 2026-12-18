@@ -3,6 +3,13 @@ name = "rastrum-cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+# `bundled/` is filled by scripts/stage-crates.sh before publishing.
+include = ["/Cargo.toml", "/build.rs", "/src/**", "/bundled/**"]
 description = "Command-line compiler for Rastrum scores, built on the Typst compiler"
 
 [[bin]]
@@ -25,8 +32,8 @@ crossbeam-channel = "0.5"
 lsp-server = "0.7"
 lsp-types = "0.95"
 notify = "8"
-rastrum-core = { path = "../rastrum-core" }
-rastrum-ide = { path = "../rastrum-ide" }
+rastrum-core.workspace = true
+rastrum-ide.workspace = true
 serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.157"
 toml = "0.8"

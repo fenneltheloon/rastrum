@@ -1,10 +1,12 @@
 //! What every rastrum binary carries, whichever Typst it typesets with: the
 //! Rastrum Typst package and the bundled text fonts.
 
-/// The Typst package, embedded at build time.
-pub const PKG_LIB: &str = include_str!("../../../typst/rastrum/lib.typ");
-pub const PKG_TOML: &str = include_str!("../../../typst/rastrum/typst.toml");
-pub const PKG_WASM: &[u8] = include_bytes!("../../../typst/rastrum/rastrum.wasm");
+/// The Typst package (`typst/rastrum`), embedded at build time. build.rs
+/// says where it is: the repository's copy, or the one in `bundled/` in the
+/// package published to crates.io.
+pub const PKG_LIB: &str = include_str!(concat!(env!("RASTRUM_TYPST_PACKAGE_DIR"), "/lib.typ"));
+pub const PKG_TOML: &str = include_str!(concat!(env!("RASTRUM_TYPST_PACKAGE_DIR"), "/typst.toml"));
+pub const PKG_WASM: &[u8] = include_bytes!(concat!(env!("RASTRUM_TYPST_PACKAGE_DIR"), "/rastrum.wasm"));
 
 /// The text fonts Rastrum ships, embedded so scores look the same
 /// everywhere: Noto Serif (all score text, titles included) and Noto Sans

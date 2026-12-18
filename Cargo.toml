@@ -6,6 +6,17 @@ members = ["crates/rastrum-core", "crates/rastrum-plugin", "crates/rastrum-cli",
 version = "0.1.0"
 edition = "2021"
 license = "Apache-2.0"
+repository = "https://github.com/fenneltheloon/rastrum"
+homepage = "https://github.com/fenneltheloon/rastrum"
+readme = "README.md"
+keywords = ["music", "engraving", "notation", "typst", "sheet-music"]
+categories = ["multimedia::audio", "parser-implementations", "command-line-utilities"]
+
+# The crates published to crates.io depend on each other by version as well as
+# by path, so `cargo publish` can resolve them. Bump these with the version.
+[workspace.dependencies]
+rastrum-core = { path = "crates/rastrum-core", version = "=0.1.0" }
+rastrum-ide = { path = "crates/rastrum-ide", version = "=0.1.0" }
 
 [profile.release.package.rastrum-plugin]
 opt-level = "s"

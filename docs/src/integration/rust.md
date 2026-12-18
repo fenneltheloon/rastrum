@@ -1,6 +1,14 @@
 # Rust library
 
-The `rastrum-core` crate contains the whole engraver.
+The [`rastrum-core`](https://crates.io/crates/rastrum-core) crate contains
+the whole engraver, and [`rastrum-ide`](https://crates.io/crates/rastrum-ide)
+the editor intelligence (completion, hover, outline) the language server is
+built on. Both are on crates.io:
+
+```toml
+[dependencies]
+rastrum-core = "0.1"
+```
 
 ```rust
 use rastrum_core::{engrave, Options};
