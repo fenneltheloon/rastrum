@@ -739,6 +739,33 @@ mod layout_tests {
     }
 
     #[test]
+    fn show_rule_hides_instrument_names() {
+        let duo = "#part(fl, name: \"Flute\")[ c1 |. ]\n#part(cl, name: \"Clarinet\")[ c1 |. ]\n";
+        let shown = engrave(duo, &Options::default()).unwrap();
+        for rule in ["#show names: none", "#show instrument-name: none"] {
+            let out = engrave(&format!("{rule}\n{duo}"), &Options::default()).unwrap();
+            assert_eq!(out.style.names.show, "none", "{rule}");
+            assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+            // No room is kept for them.
+            assert!(out.systems[0].svg != shown.systems[0].svg);
+        }
+        // In `#score[ … ]` it hides them from the full score only.
+        let src = format!("#score[ #show names: none ]\n#parts[ #set names(show: full) ]\n{duo}");
+        assert_eq!(engrave(&src, &Options::default()).unwrap().style.names.show, "none");
+        assert_eq!(engrave(&src, &Options { part: Some("fl".into()), ..Default::default() }).unwrap().style.names.show, "full");
+        // A set rule after it brings them back.
+        let back = engrave(&format!("#show names: none\n#set names(show: short)\n{duo}"), &Options::default()).unwrap();
+        assert_eq!(back.style.names.show, "short");
+        // `names` styles their text too.
+        let styled = engrave(&format!("#show names: set text(style: \"italic\")\n{duo}"), &Options::default()).unwrap();
+        assert!(styled.diagnostics.is_empty(), "{:?}", styled.diagnostics);
+        assert_eq!(styled.style.names.show, shown.style.names.show);
+        // In music it is an error: names are hidden from a whole output.
+        let in_music = engrave("#part(fl)[ #show names: none\n c1 |. ]\n#part(cl)[ c1 |. ]", &Options::default()).unwrap_err();
+        assert!(in_music.iter().any(|d| d.message.contains("whole output")), "{in_music:?}");
+    }
+
+    #[test]
     fn page_sides_and_binding_settings() {
         let out = engrave("#set page(binding: \"booklet\", gutter: 6mm, first-side: left, title-page: off)\n#part(fl)[ c1 |. ]", &Options::default()).unwrap();
         assert_eq!((out.style.page.binding.as_str(), out.style.page.first_side.as_str(), out.style.page.title_page.as_str()), ("booklet", "left", "off"));

@@ -1393,6 +1393,12 @@ pub const PAPERS: &[(&str, f64, f64)] = &[
     ("kindle-scribe", 157.5, 210.0),
 ];
 
+/// The short aliases `paper_alias` knows, for completion and the docs.
+pub const PAPER_ALIASES: &[&str] = &[
+    "letter", "legal", "tabloid", "ledger", "executive", "statement", "b3", "b4", "b5", "9x12", "9.5x12.5",
+    "ipad-air", "ipad-air-11", "ipad-air-13", "ipad-pro-12.9", "remarkable-2", "remarkable-paper-pro",
+];
+
 /// Short aliases for paper names.
 pub fn paper_alias(name: &str) -> &str {
     match name {
@@ -1519,6 +1525,10 @@ mod tests {
         assert_eq!(paper_size_mm("auto"), Some((None, None)));
         assert_eq!(paper_size_mm("iPad-Pro-12.9"), Some((Some(198.6), Some(264.8))));
         assert_eq!(paper_size_mm("ipad-air"), paper_size_mm("ipad"));
+        for a in PAPER_ALIASES {
+            assert_ne!(paper_alias(a), *a, "`{a}` is not an alias");
+            assert!(PAPERS.iter().any(|p| p.0 == paper_alias(a)), "`{a}` names no paper");
+        }
         assert_eq!(paper_size_mm("180mm x auto"), Some((Some(180.0), None)));
         let w = paper_size_mm("9in x 12in").unwrap().0.unwrap();
         assert!((w - 228.6).abs() < 1e-9);

@@ -5,7 +5,9 @@ through its label (see [Labels](parts.md#labels)), and a player can change
 instrument partway through (see [Players and doublings](doublings.md)). The
 instrument sets:
 
-- the full and short names
+- the full and short names, shown before the first system and the ones after
+  it (`#set names(show: full)` keeps the full names; `#show names: none` hides
+  them)
 - the clef (or clefs, for multi-staff instruments)
 - the transposition
 - the usual range (notes outside it give a warning)

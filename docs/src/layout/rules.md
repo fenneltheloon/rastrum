@@ -78,6 +78,15 @@ A part, `@label`, takes only `none`: `#show @oboe: none` reads the part, so
 of a file, in a movement or in an output block; see [parts that are only there
 to be cued](parts.md#parts-that-are-only-there-to-be-cued).
 
+`none` hides an element: `#show instrument-change: none` leaves out the
+warning before a doubling, and `#show names: none` (or
+`#show instrument-name: none`) leaves out the instrument names before the
+systems, with no room kept for them. Instrument names are hidden from a whole
+output, so write that rule at the top of a file, in a movement or in an output
+block: `#score[ #show names: none ]` hides them from the full score only. It is
+the same as `#set names(show: none)`, and a later `#set names(show: full)`
+brings them back.
+
 The transform is any Typst code that a Typst show rule takes: a function
 (`upper`, `it => [(#it)]`, `box.with(stroke: 1pt)`), a set rule
 (`set text(blue)`) or content. A show-set rule ends at its closing
@@ -153,6 +162,6 @@ says otherwise.
 An element has the name of the command that writes it: rehearsal marks are
 written `#mark`, so their rules are `#set mark(…)` and `#show mark: …`. A
 command's other name works in a rule too (`rehearsal`, `ending`,
-`tablature`). Chord symbols are `chords`, after `#chords[ … ]`.
+`tablature`, and `names` for `instrument-name`). Chord symbols are `chords`, after `#chords[ … ]`.
 
 {{#rastrum elements}}

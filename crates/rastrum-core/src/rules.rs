@@ -78,7 +78,7 @@ pub const ELEMENTS: &[Element] = &[
         .defaults("weight: \"bold\""),
     text("lyrics", &["lyric"], "Lyrics. Its style settings are the `lyrics` group.").group("lyrics"),
     text("chords", &["chord"], "Chord symbols, written in `#chords[ … ]` lines. Its style settings are the `chords` group.").group("chords"),
-    text("instrument-name", &["name"], "Instrument names before the systems. Its style settings are the `names` group.").group("names"),
+    text("instrument-name", &["name"], "Instrument names before the systems; `names` for short. Hide them with `#show names: none`. Its style settings are the `names` group.").group("names"),
     text("bar-numbers", &["measure-number"], "Bar numbers, with their enclosure. Its style settings are the `bar-numbers` group.").group("bar-numbers"),
     text("count", &["count"], "Bar counts over a stretch of music, `#count[ … ]`: (4) (8). Its style settings are the `count` group.").group("count"),
     text("volta", &["volta"], "Volta (ending) labels.").defaults("weight: \"bold\""),
@@ -151,7 +151,7 @@ pub fn hidden(rules: &[Rule]) -> Vec<String> {
 }
 
 /// Other names of elements, as their commands have: `#rehearsal` is `#mark`.
-pub const ALIASES: &[(&str, &str)] = &[("rehearsal", "mark"), ("ending", "volta"), ("tablature", "tab"), ("chord-symbol", "chords"), ("finger", "fingering")];
+pub const ALIASES: &[(&str, &str)] = &[("rehearsal", "mark"), ("ending", "volta"), ("tablature", "tab"), ("chord-symbol", "chords"), ("finger", "fingering"), ("names", "instrument-name")];
 
 /// The element a rule names, by its name or an alias.
 pub fn element(name: &str) -> Option<&'static Element> {
