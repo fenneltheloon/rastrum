@@ -1,0 +1,66 @@
+# Releasing
+
+Three crates go to crates.io, all with the workspace's version:
+
+| Crate | What it is |
+|---|---|
+| [`rastrum-core`](https://crates.io/crates/rastrum-core) | the parser and engraver |
+| [`rastrum-ide`](https://crates.io/crates/rastrum-ide) | completion, hover, outline and the rest of the editor intelligence |
+| [`rastrum-cli`](https://crates.io/crates/rastrum-cli) | the `rastrum` command (`cargo install rastrum-cli`) |
+
+`rastrum-plugin` ships inside the Typst package as `rastrum.wasm`, and
+`rastrum-install` only makes sense in a checkout, so neither is published
+(`publish = false`).
+
+## Files from outside the crates
+
+`rastrum-core` builds its glyph table from Bravura (`assets/bravura`), and
+`rastrum-cli` embeds the Noto fonts (`assets/fonts`) and the Typst package
+(`typst/rastrum`). A published crate can only hold files from its own folder,
+so `scripts/stage-crates.sh` copies them, with `LICENSE`, into each crate's
+`bundled/` folder first. The build scripts use the repository's copies when
+they are there and `bundled/` otherwise, so the staged copies only matter in
+the published packages. Git ignores `bundled/`, so cargo calls the tree dirty:
+publish with `--allow-dirty`.
+
+```sh
+scripts/stage-crates.sh                          # copy the files into bundled/
+cargo publish --workspace --dry-run --allow-dirty  # package and build all three
+scripts/stage-crates.sh --clean                  # remove them again
+```
+
+`rastrum.wasm` goes out as it is committed, so rebuild it
+(`scripts/build-plugin.sh`) before a release if the engraver changed since.
+crates.io takes at most 10 MB per crate; `rastrum-cli` is about 6.3 MB
+compressed, most of it fonts.
+
+## Making a release
+
+1. Set the new version in `[workspace.package]` in `Cargo.toml`, and the same
+   version in the `rastrum-core` and `rastrum-ide` entries of
+   `[workspace.dependencies]`, and in `typst/rastrum/typst.toml` if the Typst
+   package changed.
+2. Merge that to `main`, then tag it: `git tag v0.2.0 && git push origin v0.2.0`.
+3. The *Publish to crates.io* workflow (`.github/workflows/publish.yml`)
+   checks that the tag matches the version, stages the files and runs
+   `cargo publish --workspace`, which publishes the crates in dependency order.
+
+Running the workflow by hand from the Actions tab does a dry run instead.
+
+## Trusted publishing
+
+The workflow signs in to crates.io with
+[trusted publishing](https://crates.io/docs/trusted-publishing), so no token
+is kept in the repository. crates.io only offers it for crates that already
+exist, so the first release is published by hand:
+
+```sh
+cargo login                       # a token from crates.io → Account Settings → API Tokens
+scripts/stage-crates.sh
+cargo publish --workspace --allow-dirty
+scripts/stage-crates.sh --clean
+```
+
+Then, for each of the three crates, open its *Settings → Trusted Publishing*
+on crates.io and add the GitHub repository `fenneltheloon/rastrum` with the
+workflow file `publish.yml`. From then on, a tag is all a release takes.

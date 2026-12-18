@@ -4,3 +4,4 @@
 examples/*.parts/
 _*.typ
 docs/book/
+crates/*/bundled/

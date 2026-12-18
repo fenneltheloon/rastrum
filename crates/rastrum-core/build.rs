@@ -10,8 +10,14 @@ use std::path::PathBuf;
 include!("src/glyph_names.rs");
 
 fn main() {
-    let root = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap())
-        .join("../../assets/bravura");
+    // In the repository Bravura lives in `assets/bravura`; the package
+    // published to crates.io carries a copy in `bundled/bravura`
+    // (scripts/stage-crates.sh puts it there before `cargo publish`).
+    let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    let root = [manifest.join("../../assets/bravura"), manifest.join("bundled/bravura")]
+        .into_iter()
+        .find(|p| p.join("Bravura.otf").is_file())
+        .expect("Bravura not found in ../../assets/bravura or bundled/bravura");
     let font_path = root.join("Bravura.otf");
     let meta_path = root.join("bravura_metadata.json");
     let names_path = root.join("glyphnames.json");

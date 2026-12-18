@@ -1,5 +1,25 @@
 # Installation
 
+## From crates.io
+
+The quickest way to get the `rastrum` command is from
+[crates.io](https://crates.io/crates/rastrum-cli), with
+[Rust](https://rustup.rs) (`cargo`):
+
+```sh
+cargo install rastrum-cli          # installs `rastrum` into ~/.cargo/bin
+rastrum --version
+```
+
+The crate is called `rastrum-cli`; the command it installs is `rastrum`.
+Add `--no-default-features` to leave the Typst compiler out and use the
+`typst` you already have (see [Using the Typst you already have](#using-the-typst-you-already-have)).
+`cargo install rastrum-cli` again updates it to the newest release.
+
+This installs the command only. For editor support, use the installer below
+from a checkout of the repository (it can skip building `rastrum` with
+`--no-build`), or set up your editor by hand (see [Editors](../integration/editors.md)).
+
 ## The installer
 
 Rastrum is written in Rust, so you need [Rust](https://rustup.rs) (`cargo`).

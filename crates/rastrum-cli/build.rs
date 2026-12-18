@@ -13,10 +13,29 @@ const FONTS: &[&str] = &[
     "noto-music/NotoMusic-Regular.ttf",
 ];
 
+/// The first of `candidates` that holds `file`: the repository's copy
+/// (`../../assets/...`, `../../typst/...`), or, in the package published to
+/// crates.io, the copy that scripts/stage-crates.sh puts in `bundled/`.
+fn find(candidates: &[PathBuf], file: &str) -> PathBuf {
+    candidates
+        .iter()
+        .find(|p| p.join(file).is_file())
+        .unwrap_or_else(|| panic!("{file} not found in any of {candidates:?}"))
+        .clone()
+}
+
 fn main() {
-    let assets = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../assets/fonts");
+    let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    let assets = find(&[manifest.join("../../assets/fonts"), manifest.join("bundled/fonts")], FONTS[0]);
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     println!("cargo:rerun-if-changed=build.rs");
+
+    // The Typst package, which `bundle.rs` embeds from this directory.
+    let pkg = find(&[manifest.join("../../typst/rastrum"), manifest.join("bundled/typst-package")], "lib.typ");
+    for f in ["lib.typ", "typst.toml", "rastrum.wasm"] {
+        println!("cargo:rerun-if-changed={}", pkg.join(f).display());
+    }
+    println!("cargo:rustc-env=RASTRUM_TYPST_PACKAGE_DIR={}", pkg.display());
     // Release builds compress harder; debug builds stay quick to build.
     let level = if std::env::var("PROFILE").as_deref() == Ok("release") { 22 } else { 3 };
     for f in FONTS {

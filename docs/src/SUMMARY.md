@@ -68,6 +68,7 @@
 
 - [The editor toolkit](design/editor-toolkit.md)
 - [Playback (proposal)](design/playback.md)
+- [Releasing](design/releasing.md)
 
 # Reference
 
