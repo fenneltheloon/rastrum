@@ -121,6 +121,8 @@ fn support() -> Result<&'static Path, String> {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
         (bundle::PKG_LIB, bundle::PKG_TOML, bundle::PKG_WASM).hash(&mut h);
+        // The fonts too, so a rastrum that bundles another set unpacks its own.
+        bundle::FONTS.iter().for_each(|(name, packed)| (name, packed.len()).hash(&mut h));
         let dir = cache_dir().join(format!("typst-{}-{:016x}", env!("CARGO_PKG_VERSION"), h.finish()));
         if dir.join(".complete").is_file() {
             return Ok(dir);

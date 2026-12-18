@@ -8,7 +8,9 @@ pub const PKG_WASM: &[u8] = include_bytes!("../../../typst/rastrum/rastrum.wasm"
 
 /// The text fonts Rastrum ships, embedded so scores look the same
 /// everywhere: Noto Serif (all score text, titles included) and Noto Sans
-/// (tablature), upright and italic. They are
+/// (tablature), upright and italic, and Noto Music, the fallback for the
+/// music symbols of Unicode (♩ ♪ ♭ ♮ ♯, 𝄞 and the rest of the Musical
+/// Symbols block) in text. Serif and Sans are
 /// variable fonts, so every weight from 100 to 900 and every width from
 /// 62.5% to 100% is available (`#set text(weight: 300, stretch: 87.5%)`).
 /// See `assets/fonts/README.md`.
@@ -22,9 +24,10 @@ macro_rules! noto {
 }
 
 /// The bundled fonts: file name and compressed data.
-pub const FONTS: [(&str, &[u8]); 4] = noto![
+pub const FONTS: [(&str, &[u8]); 5] = noto![
     "NotoSerif[wdth,wght]", "NotoSerif-Italic[wdth,wght]",
     "NotoSans[wdth,wght]", "NotoSans-Italic[wdth,wght]",
+    "NotoMusic-Regular",
 ];
 
 /// A bundled font file, unpacked.

@@ -254,11 +254,11 @@ impl World for RWorld {
 mod tests {
     use super::*;
 
-    /// The bundled fonts unpack to the two variable Noto families.
+    /// The bundled fonts unpack to the two variable Noto families and Noto Music.
     #[test]
     fn bundled_fonts_unpack() {
         let mut families: Vec<String> = crate::bundle::FONTS.iter().flat_map(|(_, p)| Font::iter(Bytes::new(unpack(p))).map(|f| f.info().family.clone())).collect();
         families.dedup();
-        assert_eq!(families, ["Noto Serif", "Noto Sans"]);
+        assert_eq!(families, ["Noto Serif", "Noto Sans", "Noto Music"]);
     }
 }
