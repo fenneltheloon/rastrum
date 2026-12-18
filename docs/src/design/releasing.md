@@ -1,5 +1,6 @@
 # Releasing
 
+Each release goes to crates.io and to [GitHub releases](https://github.com/fenneltheloon/rastrum/releases).
 Three crates go to crates.io, all with the workspace's version:
 
 | Crate | What it is |
@@ -45,7 +46,16 @@ compressed, most of it fonts.
    checks that the tag matches the version, stages the files and runs
    `cargo publish --workspace`, which publishes the crates in dependency order.
 
-Running the workflow by hand from the Actions tab does a dry run instead.
+4. The *Release* workflow (`.github/workflows/release.yml`) builds `rastrum`
+   for Linux (x86-64, ARM64), macOS (Intel, Apple silicon) and Windows
+   (x86-64, ARM64), zips the Typst package, and creates the GitHub release for the
+   tag with all of them and a `SHA256SUMS.txt`.
+
+Running *Publish to crates.io* by hand from the Actions tab does a dry run
+instead. Running *Release* by hand builds and releases a tag again (replacing
+the release's files), or releases a commit that has no tag yet: give the tag
+and the commit, and the workflow creates both the tag and the release. A tag
+made that way does not start *Publish to crates.io*.
 
 ## Trusted publishing
 
