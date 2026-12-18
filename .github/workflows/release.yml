@@ -1,0 +1,128 @@
+# Builds the `rastrum` command for Linux, macOS and Windows and attaches the
+# binaries, and the Typst package, to a GitHub release.
+#
+# Pushing a tag such as `v0.2.0` builds that tag and creates its release
+# (publish.yml publishes the crates from the same tag). To release a tag
+# again, or to release a commit that has no tag yet, run this workflow by
+# hand from the Actions tab: give the tag, and the commit if the tag does
+# not exist yet. A release that already exists gets its files replaced.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, such as v0.2.0"
+        required: true
+      ref:
+        description: "Commit to build and tag, when the tag does not exist yet (defaults to the tag)"
+        required: false
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+  REF: ${{ inputs.ref || inputs.tag || github.ref }}
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-gnu, os: ubuntu-22.04 }
+          - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm }
+          - { target: x86_64-apple-darwin, os: macos-latest }
+          - { target: aarch64-apple-darwin, os: macos-latest }
+          - { target: x86_64-pc-windows-msvc, os: windows-latest }
+          - { target: aarch64-pc-windows-msvc, os: windows-11-arm }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REF }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Build
+        run: cargo build --release --locked -p rastrum-cli --target ${{ matrix.target }}
+
+      - name: Package
+        shell: bash
+        run: |
+          name="rastrum-${TAG}-${{ matrix.target }}"
+          mkdir "$name"
+          cp README.md LICENSE "$name/"
+          if [ "${{ runner.os }}" = Windows ]; then
+            cp "target/${{ matrix.target }}/release/rastrum.exe" "$name/"
+            7z a -tzip "$name.zip" "$name" > /dev/null
+            echo "ASSET=$name.zip" >> "$GITHUB_ENV"
+          else
+            cp "target/${{ matrix.target }}/release/rastrum" "$name/"
+            tar czf "$name.tar.gz" "$name"
+            echo "ASSET=$name.tar.gz" >> "$GITHUB_ENV"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: ${{ env.ASSET }}
+
+  typst-package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REF }}
+      - name: Package
+        run: |
+          version=$(sed -n 's/^version *= *"\(.*\)"/\1/p' typst/rastrum/typst.toml)
+          mkdir -p "pkg/rastrum/$version"
+          cp typst/rastrum/lib.typ typst/rastrum/typst.toml typst/rastrum/rastrum.wasm "pkg/rastrum/$version/"
+          (cd pkg && zip -qr "../rastrum-typst-package-${TAG}.zip" rastrum)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: typst-package
+          path: rastrum-typst-package-*.zip
+
+  release:
+    needs: [build, typst-package]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REF }}
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${TAG#v}"
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            cat > notes.md <<NOTES
+          Install the \`rastrum\` command from crates.io:
+
+          \`\`\`sh
+          cargo install rastrum-cli@$version
+          \`\`\`
+
+          or download the binary for your system below and put \`rastrum\` (\`rastrum.exe\` on Windows) on your \`PATH\`. The binaries have the Typst compiler, the Typst package and the fonts built in. \`rastrum-typst-package-$TAG.zip\` holds the Typst package, to unpack into your Typst packages folder as \`local/rastrum/<version>\`.
+          NOTES
+            gh release create "$TAG" dist/* --target "$(git rev-parse HEAD)" \
+              --title "Rastrum $version" --notes-file notes.md --generate-notes
+          fi

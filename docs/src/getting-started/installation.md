@@ -20,6 +20,20 @@ This installs the command only. For editor support, use the installer below
 from a checkout of the repository (it can skip building `rastrum` with
 `--no-build`), or set up your editor by hand (see [Editors](../integration/editors.md)).
 
+## Pre-built binaries
+
+Each [GitHub release](https://github.com/fenneltheloon/rastrum/releases)
+has `rastrum` built for Linux (x86-64 and ARM64), macOS (Intel and Apple
+silicon) and Windows (x86-64 and ARM64). Download the archive for your system, unpack
+it, and put `rastrum` (`rastrum.exe` on Windows) somewhere on your `PATH`. No
+Rust is needed. The binaries have the Typst compiler built in. The release
+also has the Typst package as a zip (see [The Typst package](#the-typst-package)),
+and `SHA256SUMS.txt` to check the downloads against.
+
+On macOS the binaries are not signed, so the first run may be blocked; allow
+it under *System Settings → Privacy & Security*, or run
+`xattr -d com.apple.quarantine rastrum`.
+
 ## The installer
 
 Rastrum is written in Rust, so you need [Rust](https://rustup.rs) (`cargo`).
