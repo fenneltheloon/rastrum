@@ -66,6 +66,7 @@ and puts their names together at the top, unless the file names it:
 | Setting | Effect |
 |---|---|
 | `#parts[ #set names(show: full) ]` | instrument names before the systems after all |
+| `#score[ #show names: none ]` | no instrument names before the full score's systems |
 | `#set page(part-name-border: false)` | the part's name without its frame |
 | `#set page(running-header: off)` | no running header; `on` gives the full score one too |
 | `#set page(number-position: bottom)` | page numbers at the foot of the page, centred |
