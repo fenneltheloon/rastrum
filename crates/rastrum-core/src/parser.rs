@@ -1646,6 +1646,39 @@ impl<'l> Parser<'l> {
         Some(Item::Voices { voices, span: self.sp(start) })
     }
 
+    /// After `#ossia`: `(place: above, label: "…", clef: treble)[ … ]`.
+    fn ossia(&mut self, start: usize) -> Option<Item> {
+        let args = if self.peek() == Some('(') { self.struct_args() } else { vec![] };
+        let mut spec = OssiaSpec::default();
+        for a in &args {
+            let v = a.text.trim().trim_matches('"').to_string();
+            match a.name.as_deref() {
+                Some("place") | None if v == "above" || v == "below" => spec.above = Some(v == "above"),
+                Some("place") => {
+                    self.arg_error(a, format!("unknown placement `{v}`")).help("`place` is `above` or `below`");
+                }
+                Some("label") => spec.label = Some(v),
+                Some("clef") => {
+                    if crate::instruments::ClefKind::parse(&v).is_none() {
+                        self.arg_error(a, format!("unknown clef `{v}`")).help("for example `treble`, `bass`, `alto`, `tenor`");
+                    } else {
+                        spec.clef = Some(v);
+                    }
+                }
+                Some(k) => {
+                    let k = k.to_string();
+                    self.arg_error(a, format!("`#ossia` has no option `{k}`")).label("unknown option").help("the options are `place`, `label` and `clef`");
+                }
+                None => {
+                    self.arg_error(a, format!("unknown placement `{v}`")).help("`place` is `above` or `below`");
+                }
+            }
+        }
+        let c = self.open_body(start, "ossia")?;
+        let items = self.music_seq(End::Char(c));
+        Some(Item::Ossia { spec, items, span: self.sp(start) })
+    }
+
     /// After `#divisi`: `(mode: …, solo: …)[ … ][ … ]`, each block one
     /// division of the section.
     fn divisi(&mut self, start: usize) -> Option<Item> {
@@ -1792,7 +1825,8 @@ impl<'l> Parser<'l> {
                 | Item::Slash { span, .. }
                 | Item::Slashes { span, .. }
                 | Item::Voices { span, .. }
-                | Item::Divisi { span, .. } => *span,
+                | Item::Divisi { span, .. }
+                | Item::Ossia { span, .. } => *span,
                 Item::Tuplet { items, .. } => {
                     self.check_chords_line(items, whole);
                     continue;
@@ -1831,7 +1865,7 @@ impl<'l> Parser<'l> {
                     self.error_at(*span, "dynamics lines do not nest").code(E0106);
                     continue;
                 }
-                Item::Voices { span, .. } | Item::Divisi { span, .. } => *span,
+                Item::Voices { span, .. } | Item::Divisi { span, .. } | Item::Ossia { span, .. } => *span,
                 _ => continue,
             };
             self.error_at(span, "a dynamics line holds spacers, not notes or rests")
@@ -3011,6 +3045,12 @@ impl<'l> Parser<'l> {
         }
         if name == "voices" && !top_level {
             if let Some(v) = self.voices(start) {
+                items.push(v);
+            }
+            return;
+        }
+        if name == "ossia" && !top_level {
+            if let Some(v) = self.ossia(start) {
                 items.push(v);
             }
             return;

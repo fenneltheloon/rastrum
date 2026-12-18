@@ -483,6 +483,14 @@ style_group!(DivisiStyle, "divisi", "Divisi", "Divisi (`#divisi[ … ][ … ]`):
     sub_bracket: bool = true; "Join the divided staves with a thin sub-bracket."
 });
 
+style_group!(OssiaStyle, "ossia", "Ossia", "Ossia staves (`#ossia[ … ]`): an alternative to a passage, on a small staff beside the part's for as long as it lasts (Gould, *Behind Bars*, \"The ossia\"). It is joined to the part's staff by a solid barline at the start of a system and by dotted barlines elsewhere; where it starts at a barline, only the dotted line between the staves is drawn there." {
+    size: f64 = 0.75; "Size of the ossia staff and its music, against the part's staff."
+    place: String = s("above"); "Where an ossia staff goes: `above` or `below` the part's staff."
+    label: String = s("ossia"); "The label at the start of an ossia (empty: none)."
+    clef: bool = true; "Show a clef where an ossia starts partway through a system."
+    barlines: String = s("dotted"); "How barlines join an ossia staff to the part's: `dotted`, `solid` or `none`."
+});
+
 style_group!(CueStyle, "cues", "Cues", "Cue notes in part scores (`#cue(@oboe)[R*2]`): what they include, how big they are and how they are transposed. Any setting can also be given to one cue as a named argument (`#cue(@oboe, slurs: false)`)." {
     articulations: bool = true; "Include articulations: staccato, tenuto, accents, marcato, breath marks and caesuras."
     ornaments: bool = true; "Include trills, turns and mordents."
@@ -704,6 +712,7 @@ pub struct Style {
     pub polymeter: PolymeterStyle,
     pub condense: CondenseStyle,
     pub divisi: DivisiStyle,
+    pub ossia: OssiaStyle,
     pub cues: CueStyle,
     pub tab: TabStyle,
     pub capo: CapoStyle,
@@ -757,6 +766,7 @@ impl Style {
             PolymeterStyle::group_doc(),
             CondenseStyle::group_doc(),
             DivisiStyle::group_doc(),
+            OssiaStyle::group_doc(),
             CueStyle::group_doc(),
             TabStyle::group_doc(),
             CapoStyle::group_doc(),
@@ -939,6 +949,7 @@ const CATEGORY_OF_GROUP: &[(&str, Category)] = {
         ("polymeter", Notation),
         ("condense", Layout),
         ("divisi", Notation),
+        ("ossia", Engraving),
         ("cues", Notation),
         ("tab", Engraving),
         ("capo", Notation),
@@ -1090,6 +1101,8 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("cresc.poco", crate::parser::POCO_PLACES),
     ("hand.labels", &["english", "italian", "french", "german"]),
     ("divisi.mode", &["auto", "chords", "voices", "staves"]),
+    ("ossia.place", &["above", "below"]),
+    ("ossia.barlines", &["dotted", "solid", "none"]),
     ("tab.rhythms", &["auto", "on", "off"]),
     ("tab.stem-direction", &["up", "down"]),
     ("tab.stem-end", &["outside-staff", "outermost-note", "innermost-note"]),

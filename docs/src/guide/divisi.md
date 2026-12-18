@@ -53,7 +53,8 @@ A divisi asked for as chords that cannot be chords (different rhythms,
 crossing lines or a solo) is drawn as voices or staves, with a warning.
 
 Where the section plays together again, the first note is marked **unis.**
-(`divisi.unison-label`).
+(`divisi.unison-label`). Going back to two lines straight after a greater
+division is marked **div. a 2**, as Gould does.
 
 ## Divided staves
 
@@ -78,7 +79,11 @@ section's own staff.
 
 Here the second system holds the three-way divisi, so all of it is on three
 staves: the first bar of the system, before the divisi, and its last bar,
-after it, are written on each. A system with a divisi on staves shows as
+after it, are written on each. This is what Gould calls the traditional
+layout, and her labelling goes with it: **div.** at the start of the first
+divided system (or where the number of staves changes), and **unis.** at the
+start of the first system back on one staff, wherever in those systems the
+music actually divides and joins. A system with a divisi on staves shows as
 many divided staves as its largest divisi on staves needs. In such a system, a
 divisi with fewer divisions puts its last division on the remaining staves,
 and a divisi in chords or voices is written out one division per staff, as
@@ -88,10 +93,15 @@ on staves.
 
 A division can be played by a single player, the leader of the section, while
 the others play the rest: give its number with `solo:`, counting the blocks
-from 1. The solo division is marked **solo** (`divisi.solo-label`), the
-others **gli altri** (`divisi.others-label`, "the others"), and where
-everyone plays together again **tutti** (`divisi.tutti-label`). A solo line
-cannot share a chord with the section, so `auto` chooses voices or staves:
+from 1. The solo division is marked **solo** (`divisi.solo-label`) and the
+others **gli altri** (`divisi.others-label`, "the others"). A solo line
+cannot share a chord with the section, so `auto` chooses voices or staves.
+Following Gould, the return to one line is marked:
+
+- **unis.** after solo and gli altri, when everyone was playing;
+- **tutti** (`divisi.tutti-label`) when some players were silent: a
+  division of the section that holds only rests;
+- **tutti, unis.** when some were silent and the rest were divided.
 
 ```rastrum,width=170mm
 #time(3/4)
@@ -100,8 +110,9 @@ cannot share a chord with the section, so `auto` chooses voices or staves:
 ]
 ```
 
-`solo: (1, 2)` makes two solo divisions. Divided staves are named after them:
-*Vc. solo*, *Vc. gli altri*.
+`solo: (1, 2)` makes two solo divisions. On divided staves the solo staves
+come first, at the top of the section, whichever blocks they are, and the
+staves are named after them: *Vc. solo*, *Vc. gli altri*.
 
 ## Labels
 

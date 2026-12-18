@@ -757,6 +757,21 @@ pub enum Item {
     /// split into two or more lines, one block each, from where it is
     /// written. The first goes on in the enclosing voice, as with `#voices`.
     Divisi { spec: DivisiSpec, divisions: Vec<Vec<Item>>, span: Span },
+    /// `#ossia(place: above, label: "ossia", clef: treble)[ … ]`: an
+    /// alternative to the music from where it is written, on a small staff
+    /// beside the part's for as long as it lasts.
+    Ossia { spec: OssiaSpec, items: Vec<Item>, span: Span },
+}
+
+/// The options of an `#ossia`.
+#[derive(Clone, Debug, Default, Hash)]
+pub struct OssiaSpec {
+    /// `place:` above (`Some(true)`) or below the staff; `None`: `ossia.place`.
+    pub above: Option<bool>,
+    /// `label:`, in place of `ossia.label`.
+    pub label: Option<String>,
+    /// `clef:`, else the staff's clef where the ossia starts.
+    pub clef: Option<String>,
 }
 
 /// How a divisi passage is notated.

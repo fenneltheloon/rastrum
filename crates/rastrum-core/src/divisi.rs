@@ -31,7 +31,7 @@ use crate::pitch::Frac;
 use crate::style::Style;
 
 /// A passage being worked out: its divisions' events, by (voice, event).
-struct Passage {
+pub(crate) struct Passage {
     src: DivisiSrc,
     /// Per division: the events it holds, in order.
     divs: Vec<Vec<(usize, usize)>>,
@@ -74,7 +74,7 @@ pub fn apply(parts: &mut [Part], staves: &mut Vec<Staff>, measures: &[Measure], 
 
 /// Is voice `v` one of the music voices that every divided staff repeats?
 fn is_music(v: &Voice) -> bool {
-    !v.cue && v.dyn_place.is_none() && v.chords.is_none()
+    !v.cue && v.dyn_place.is_none() && v.chords.is_none() && v.ossia.is_none()
 }
 
 /// The written pitches of an event, in semitones.
@@ -290,6 +290,14 @@ fn division_label(p: &DivisiSrc, d: usize, style: &Style) -> Option<String> {
 }
 
 /// The name of each division's staff, after the part's name.
+/// Which division each divided staff shows: solo divisions first.
+fn staff_order(p: &DivisiSrc) -> Vec<usize> {
+    let (mut solo, others): (Vec<usize>, Vec<usize>) = (0..p.divisions).partition(|d| p.spec.solo.contains(&(d + 1)));
+    solo.extend(others);
+    solo
+}
+
+/// The name of each divided staff (in staff order), after the part's name.
 fn staff_names(p: &DivisiSrc, style: &Style) -> Vec<String> {
     let solos = p.spec.solo.len();
     let sections = p.divisions - solos.min(p.divisions);
@@ -309,14 +317,43 @@ fn staff_names(p: &DivisiSrc, style: &Style) -> Vec<String> {
 }
 
 /// The text where the section divides, on one staff.
-fn split_label(p: &DivisiSrc, one_staff: bool, style: &Style) -> String {
+fn split_label(p: &DivisiSrc, before: usize, one_staff: bool, style: &Style) -> String {
     if let Some(l) = &p.spec.label {
         return l.clone();
     }
-    if one_staff && p.divisions >= 3 {
+    // Back to two lines straight after a greater division: `div. a 2`.
+    if one_staff && (p.divisions >= 3 || before > p.divisions) {
         style.divisi.count_label.replace("{n}", &p.divisions.to_string())
     } else {
         style.divisi.label.clone()
+    }
+}
+
+/// The number of divisions of the passage right before passage `pi`, if
+/// it ends where `pi` starts (else 0).
+fn prev_divisions(passages: &[Passage], pi: usize) -> usize {
+    match pi.checked_sub(1).map(|i| &passages[i]) {
+        Some(q) if q.src.end == passages[pi].src.start => q.src.divisions,
+        _ => 0,
+    }
+}
+
+/// What marks the return to one line after a passage (Gould, "Divided string
+/// ensemble"): `unis.` after equal divisions or solo and gli altri; `tutti`
+/// where some players were silent (a section division with only rests);
+/// `tutti, unis.` where, besides, the others were divided.
+pub(crate) fn return_label(st: &Staff, p: &Passage, style: &Style) -> String {
+    if p.src.spec.solo.is_empty() {
+        return style.divisi.unison_label.clone();
+    }
+    let sections: Vec<usize> = (0..p.src.divisions).filter(|d| !p.src.spec.solo.contains(&(d + 1))).collect();
+    let silent = sections.iter().any(|&d| !p.divs[d].iter().any(|&(v, i)| st.voices[v].events[i].is_note()));
+    // Lines played, solos included: more than one is a division to undo.
+    let playing = (0..p.src.divisions).filter(|&d| p.divs[d].iter().any(|&(v, i)| st.voices[v].events[i].is_note())).count();
+    match (silent, playing > 1) {
+        (true, true) => format!("{}, {}", style.divisi.tutti_label, style.divisi.unison_label),
+        (true, false) => style.divisi.tutti_label.clone(),
+        _ => style.divisi.unison_label.clone(),
     }
 }
 
@@ -397,9 +434,12 @@ fn split(st: &Staff, measures: &[Measure], style: &Style, warn: &mut dyn FnMut(S
     // ── the section's own staff ──
     let mut main = Out::default();
     let mut after_labels: Vec<(usize, String)> = vec![];
-    let ends: Vec<(Frac, String)> = passages
+    // Where each passage ends, and the label for the return on the section's
+    // own staff (none after a divisi on staves: the system after it is
+    // marked at its start).
+    let ends: Vec<(Frac, Option<String>)> = passages
         .iter()
-        .map(|p| (p.src.end, if p.src.spec.solo.is_empty() { style.divisi.unison_label.clone() } else { style.divisi.tutti_label.clone() }))
+        .map(|p| (p.src.end, (p.mode != DivisiMode::Staves).then(|| return_label(st, p, style))))
         .collect();
     let mut done = vec![false; passages.len()];
     let mut lower: Vec<Out> = (1..voices_n.max(1)).map(|_| Out::default()).collect();
@@ -441,7 +481,7 @@ fn split(st: &Staff, measures: &[Measure], style: &Style, warn: &mut dyn FnMut(S
                             }
                         }
                         let to = main.voice.events.len();
-                        label_first(&mut main.voice.events, from, to, split_label(&p.src, true, style));
+                        label_first(&mut main.voice.events, from, to, split_label(&p.src, prev_divisions(&passages, pi), true, style));
                     }
                     DivisiMode::Voices => {
                         let n = p.src.divisions;
@@ -449,7 +489,7 @@ fn split(st: &Staff, measures: &[Measure], style: &Style, warn: &mut dyn FnMut(S
                         let (from, to) = division(&mut main, p, 0, Some(dir(0)));
                         match division_label(&p.src, 0, style) {
                             Some(l) => label_first(&mut main.voice.events, from, to, l),
-                            None => label_first(&mut main.voice.events, from, to, split_label(&p.src, true, style)),
+                            None => label_first(&mut main.voice.events, from, to, split_label(&p.src, prev_divisions(&passages, pi), true, style)),
                         }
                         for (k, out) in lower.iter_mut().enumerate() {
                             let d = k + 1;
@@ -478,13 +518,14 @@ fn split(st: &Staff, measures: &[Measure], style: &Style, warn: &mut dyn FnMut(S
             Some(_) => {}
             None => {
                 let at = main.copy(st, (0, i));
-                if let Some((_, l)) = ends.iter().rev().find(|(end, _)| *end <= t) {
+                if let Some((_, Some(l))) = ends.iter().rev().find(|(end, _)| *end <= t) {
                     after_labels.push((at, l.clone()));
                 }
             }
         }
     }
     let mark_returns = |out: &mut Out, marks: &[(usize, String)]| {
+        let ends: Vec<(Frac, ())> = ends.iter().map(|e| (e.0, ())).collect();
         // `unis.` (or `tutti`) on the first note after each passage.
         let mut seen: Vec<Frac> = vec![];
         for (at, l) in marks {
@@ -515,7 +556,6 @@ fn split(st: &Staff, measures: &[Measure], style: &Style, warn: &mut dyn FnMut(S
     // ── the divided staves ──
     for k in 0..staves_n {
         let mut o = Out::default();
-        let mut marks = vec![];
         let mut done = vec![false; passages.len()];
         for i in 0..st.voices[0].events.len() {
             let t = st.voices[0].events[i].time;
@@ -523,7 +563,10 @@ fn split(st: &Staff, measures: &[Measure], style: &Style, warn: &mut dyn FnMut(S
                 Some(pi) if !done[pi] => {
                     done[pi] = true;
                     let p = &passages[pi];
-                    let d = k.min(p.src.divisions - 1);
+                    // Solo divisions take the top staves (Gould: soloists at the
+                    // top of their section).
+                    let order = staff_order(&p.src);
+                    let d = order[k.min(p.src.divisions - 1)];
                     let (from, to) = division(&mut o, p, d, None);
                     // Sung divisions without words of their own take the
                     // first division's, where a note starts with one there.
@@ -536,22 +579,15 @@ fn split(st: &Staff, measures: &[Measure], style: &Style, warn: &mut dyn FnMut(S
                             }
                         }
                     }
-                    match division_label(&p.src, d, style) {
-                        Some(l) => label_first(&mut o.voice.events, from, to, l),
-                        None if k == 0 => label_first(&mut o.voice.events, from, to, split_label(&p.src, false, style)),
-                        None => {}
-                    }
+                    // Divided staves are marked at system starts (layout),
+                    // not where the music divides.
                 }
                 Some(_) => {}
                 None => {
-                    let at = o.copy(st, (0, i));
-                    if ends.iter().any(|(end, _)| *end <= t) {
-                        marks.push((at, ends.iter().rev().find(|(end, _)| *end <= t).unwrap().1.clone()));
-                    }
+                    o.copy(st, (0, i));
                 }
             }
         }
-        mark_returns(&mut o, &marks);
         let mut s = st.clone();
         s.divisi = Some(k);
         s.divisi_src.clear();
@@ -560,7 +596,7 @@ fn split(st: &Staff, measures: &[Measure], style: &Style, warn: &mut dyn FnMut(S
             let v = &st.voices[vi];
             // Every staff repeats the other voices and dynamics; the
             // first keeps cues and chord symbols.
-            if k == 0 || is_music(v) || v.dyn_place.is_some() {
+            if v.ossia.is_none() && (k == 0 || is_music(v) || v.dyn_place.is_some()) {
                 let mut v = v.clone();
                 v.divisi = None;
                 s.voices.push(v);
@@ -578,7 +614,11 @@ fn split(st: &Staff, measures: &[Measure], style: &Style, warn: &mut dyn FnMut(S
 
     let notated = passages
         .iter()
-        .map(|p| DivisiPassage { start: p.src.start, end: p.src.end, mode: p.mode, divisions: p.src.divisions, names: staff_names(&p.src, style), span: p.src.span })
+        .map(|p| {
+            let names = staff_names(&p.src, style);
+            let names = staff_order(&p.src).into_iter().map(|d| names[d].clone()).collect();
+            DivisiPassage { start: p.src.start, end: p.src.end, mode: p.mode, divisions: p.src.divisions, names, unison: return_label(st, p, style), solo: !p.src.spec.solo.is_empty(), span: p.src.span }
+        })
         .collect();
     (out, notated, merged)
 }
@@ -650,16 +690,39 @@ mod tests {
             assert!(notes >= 5, "staff {k}: {notes}");
             assert_eq!(st.voices[0].events.first().unwrap().heads[0].pitch.name(), s.staves[0].voices[0].events[0].heads[0].pitch.name());
         }
-        assert_eq!(labels(&s, 1, 0), ["div.", "unis."]);
-        assert_eq!(labels(&s, 2, 0), ["unis."]);
+        // Divided staves are marked at system starts, by layout.
+        assert!(labels(&s, 1, 0).is_empty());
+        assert!(labels(&s, 2, 0).is_empty());
     }
 
     #[test]
     fn solo_divisions_are_labelled() {
-        let (s, _) = build("#part(violin1)[ c'1 | #divisi(solo: 1, mode: staves)[ e4 f g a ][ c2 d ] | g1 ]");
+        // The solo staff goes on top, whichever division it is.
+        let (s, _) = build("#part(violin1)[ c'1 | #divisi(solo: 2, mode: staves)[ e4 f g a ][ c2 d ] | g1 ]");
         assert_eq!(s.parts[0].divisi[0].names, ["solo", "gli altri"]);
-        assert_eq!(labels(&s, 1, 0), ["solo", "tutti"]);
-        assert_eq!(labels(&s, 2, 0), ["gli altri", "tutti"]);
+        assert_eq!(s.staves[1].voices[0].events.iter().filter(|e| e.measure == 1).count(), 2);
+        // Solo and gli altri join again in unison.
+        assert_eq!(s.parts[0].divisi[0].unison, "unis.");
+        let (s, _) = build("#part(violin1)[ c'1 | #divisi(solo: 1)[ e4 f g a ][ c2 d ] | g1 ]");
+        assert_eq!(labels(&s, 0, 0), ["solo", "unis."]);
+        assert_eq!(labels(&s, 0, 1), ["gli altri"]);
+    }
+
+    #[test]
+    fn tutti_after_silent_players() {
+        // The others rest while the soloist plays: `tutti` at the return.
+        let (s, _) = build("#part(violin1)[ c'1 | #divisi(solo: 1)[ e4 f g a ][ R ] | g1 ]");
+        assert_eq!(s.parts[0].divisi[0].unison, "tutti");
+        assert!(labels(&s, 0, 0).contains(&"tutti".to_string()));
+        // … and divided: `tutti, unis.`
+        let (s, _) = build("#part(violin1)[ c'1 | #divisi(solo: 1)[ e4 f g a ][ R ][ c,2 d ] | g'1 ]");
+        assert_eq!(s.parts[0].divisi[0].unison, "tutti, unis.");
+    }
+
+    #[test]
+    fn back_to_two_lines_is_div_a_2() {
+        let (s, _) = build("#part(violin1)[ #divisi[ g'2 a ][ e2 f ][ c2 d ] | #divisi[ g2 a ][ e2 f ] | c1 ]");
+        assert_eq!(labels(&s, 0, 0), ["div. a 3", "div. a 2", "unis."]);
     }
 
     #[test]
@@ -678,6 +741,9 @@ mod tests {
         assert_eq!(out.systems.len(), 2);
         assert_eq!(out.systems[0].staves.iter().filter(|y| y.is_finite()).count(), 2);
         assert_eq!(out.systems[1].staves.iter().filter(|y| y.is_finite()).count(), 3);
+        let labels = |i: usize| out.systems[i].texts.iter().filter(|t| t.role == "label").map(|t| t.text.clone()).collect::<Vec<_>>();
+        assert!(labels(0).is_empty());
+        assert_eq!(labels(1), ["div."]);
     }
 
     #[test]

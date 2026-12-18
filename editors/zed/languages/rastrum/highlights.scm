@@ -56,7 +56,7 @@
   "chords" "clef" "coda" "count" "cresc" "cue" "decresc" "dim" "divisi" "downbow" "drawbars" "dynamics"
   "ending" "f" "fermata" "ff" "fff" "finger" "fingering" "flageolet" "fp" "fz" "global" "grace"
   "endline" "hand" "harmonic" "head" "key" "lh" "line" "linebreak" "loco" "lyrics" "manual" "marcato" "mark"
-  "markup" "mf" "mordent" "movement" "mp" "n" "nobeam" "notehead" "oneVoice" "only" "open"
+  "markup" "mf" "mordent" "movement" "mp" "n" "nobeam" "notehead" "oneVoice" "only" "open" "ossia" "ossia"
   "ottava" "p" "part" "partial" "parts" "ped" "pedal" "pedals" "pedup" "percent" "pickup"
   "position" "pp" "ppp" "prall" "registration" "rehearsal" "repeat-bars" "retake" "rf" "rfz" "rh" "score"
   "segno" "sf" "sffz" "sfp" "sfz" "slashed-grace" "slashes" "snap" "snappizz" "staccatissimo"

@@ -447,6 +447,15 @@ pub const COMMANDS: &[CommandDoc] = &[
             named("label", "string", "The text at the split, in place of `divisi.label` (`div.`)."),
         ])
         .music("one block per division"),
+    C::new(&["ossia"], "Voices and beams", Here,
+        "An alternative to the music from where it is written (an easier version, or another reading), on a small staff above the part's for as long as it lasts, joined to it by dotted barlines (Gould, *Behind Bars*, \"The ossia\"). The part's own music goes on as written.",
+        "c4 d e f | #ossia[ e4 g c e ] g,4 a b c | d1")
+        .params(&[
+            named("place", "above | below", "Where the ossia staff goes. Default `ossia.place` (`above`)."),
+            named("label", "string", "The label at its start, in place of `ossia.label` (`ossia`)."),
+            named("clef", "clef", "Its clef, for example `treble` above a cello. Default: the staff's clef where it starts."),
+        ])
+        .music("the alternative music"),
     C::new(&["grace"], "Voices and beams", Here, "Grace notes before the next note (consecutive eighths are beamed).", "c4 #grace[d16 e] f4 g a")
         .params(&[named("slash", "bool", "Draw a slash through the first stem. Default `false`.")])
         .music("notes"),

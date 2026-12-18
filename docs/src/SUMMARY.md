@@ -28,6 +28,7 @@
 - [Instruments and transposition](guide/instruments.md)
 - [Players and doublings](guide/doublings.md)
 - [Divisi](guide/divisi.md)
+- [Ossia staves](guide/ossia.md)
 - [Cues](guide/cues.md)
 - [Fretted instruments and tablature](guide/tablature.md)
 - [Harp and organ](guide/harp-and-organ.md)
