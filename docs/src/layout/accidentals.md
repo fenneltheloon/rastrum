@@ -396,7 +396,11 @@ A chord can hold the same letter at two alterations, such as A and A♯.
 
 When a chord has more than one altered unison, `accidentals.altered-unison-chords`
 puts the extra notes all on one side of the stem (`one-side`, default) or on
-alternate sides (`alternate`):
+alternate sides (`alternate`). With `alternate`, the unison furthest from the
+stem's tip goes right of the stem and the next one left, and so on. The note
+moved left keeps its own accidental in front of it, while the accidental of
+the note on the stem sits between the two heads. Every branch leaves the stem
+near its tip, so it clears the chord's other heads and accidentals:
 
 ```rastrum
 #set accidentals(altered-unison-chords: alternate)
