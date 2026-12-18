@@ -38,11 +38,9 @@ jobs:
           - { name: linux-x86_64, targets: x86_64-unknown-linux-gnu, os: ubuntu-22.04 }
           - { name: linux-arm64, targets: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm }
           - { name: macos-arm64, targets: aarch64-apple-darwin, os: macos-latest }
-          # Built natively on an Intel runner, which comes from a separate pool:
-          # a second `macos-latest` job once waited over 15 minutes for one.
-          # GitHub keeps `macos-15-intel` until August 2027; after that, build
-          # this target on `macos-latest` too (it cross-compiles fine).
-          - { name: macos-x86_64, targets: x86_64-apple-darwin, os: macos-15-intel }
+          # Cross-compiled on a second Apple silicon runner, in parallel with
+          # the arm64 build.
+          - { name: macos-x86_64, targets: x86_64-apple-darwin, os: macos-latest }
           - { name: windows-x86_64, targets: x86_64-pc-windows-msvc, os: windows-latest }
           - { name: windows-arm64, targets: aarch64-pc-windows-msvc, os: windows-11-arm }
     steps:
