@@ -37,10 +37,10 @@ jobs:
         include:
           - { name: linux-x86_64, targets: x86_64-unknown-linux-gnu, os: ubuntu-22.04 }
           - { name: linux-arm64, targets: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm }
-          # Both macOS builds share one Apple silicon runner, cross-compiling
-          # the Intel one: GitHub's Intel macOS runners are being retired and
-          # a second macOS job can wait a long time for a runner.
-          - { name: macos, targets: "aarch64-apple-darwin x86_64-apple-darwin", os: macos-latest }
+          - { name: macos-arm64, targets: aarch64-apple-darwin, os: macos-latest }
+          # Cross-compiled on a second Apple silicon runner, in parallel with
+          # the arm64 build.
+          - { name: macos-x86_64, targets: x86_64-apple-darwin, os: macos-latest }
           - { name: windows-x86_64, targets: x86_64-pc-windows-msvc, os: windows-latest }
           - { name: windows-arm64, targets: aarch64-pc-windows-msvc, os: windows-11-arm }
     steps:
