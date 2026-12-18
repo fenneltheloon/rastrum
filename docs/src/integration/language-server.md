@@ -20,7 +20,9 @@ its required arguments and its brackets: `#tuplet` inserts
 `#tuplet(ratio)[ … ]`. In a command's parentheses, its named arguments and
 their values (`#mark(enclosure: ` offers `box`, `circle`, `none`); in
 `#part(`, the instruments; in `#set beams(`, the group's style settings, with
-their type and default; after `#set` and `#show`, the elements; after `@`,
+their type and default; in `#set page(`, Typst's page arguments and the
+`page` settings (`binding`, `first-side`, `gutter`, …), with every paper
+and tablet size after `paper: `; after `#set` and `#show`, the elements; after `@`,
 the project's part labels; after a note's `-`, dynamics and hairpins; after
 `#`, the variables of the file. At the top level, typing `template` offers
 whole [score templates](#templates).
