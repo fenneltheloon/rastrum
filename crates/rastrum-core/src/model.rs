@@ -927,6 +927,13 @@ pub struct Measure {
     pub bar_end: BarType,
     pub repeat_start: bool,
     pub break_after: bool,
+    /// The measure ends in the middle of its bar, at a system break: the
+    /// bar goes on in the next measure, on the next system, and no barline
+    /// ends this one (`#break` written inside a bar).
+    pub split_end: bool,
+    /// The measure goes on with a bar begun in the measure before, on the
+    /// system before: no time signature, its bar number in parentheses.
+    pub split_start: bool,
     /// Number of the top staff's bar at the start.
     pub number: i32,
     pub pickup: bool,
@@ -1075,7 +1082,7 @@ impl TimeKeys {
 struct Timeline {
     partial: Option<Frac>,
     marks: Vec<(Frac, Mark, Span)>,
-    breaks: Vec<Frac>,
+    breaks: Vec<(Frac, Span)>,
     voltas: Vec<(Frac, String, Span)>,
 }
 
@@ -2147,7 +2154,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
             Command::Rehearsal { label, enclosure, scope } => self.tl.marks.push((self.time, Mark::Rehearsal(label.clone().unwrap_or_default(), enclosure.clone(), scope), span)),
             Command::Segno => self.tl.marks.push((self.time, Mark::Segno, span)),
             Command::Coda => self.tl.marks.push((self.time, Mark::Coda, span)),
-            Command::Break => self.tl.breaks.push(self.time),
+            Command::Break => self.tl.breaks.push((self.time, span)),
             Command::Volta(s) => self.tl.voltas.push((self.time, s, span)),
             Command::StemUp => self.stem = Some(Dir::Up),
             Command::StemDown => self.stem = Some(Dir::Down),
@@ -3017,6 +3024,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         .map(|pi| staves.iter().find(|s| s.part == pi).map(|s| s.bars.clone()).unwrap_or_else(|| part_bars[pi].clone()))
         .collect();
     let mut measures = common_measures(&staves, &part_bars, end, &tl);
+    apply_breaks(&mut measures, &tl.breaks, &opts.split_bars, &staves, &mut cx);
     // In a work with movements, bar numbers may run on from the movement before.
     for m in measures.iter_mut() {
         m.number += opts.first_bar;
@@ -3077,10 +3085,13 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
     }
 
     // ── per staff post-processing ──
+    // Bars split between systems (`#break` inside a bar): notes across the
+    // break are tied over it, as over a barline.
+    let cuts: Vec<Frac> = measures.iter().filter(|m| m.split_start).map(|m| m.start).collect();
     for staff in staves.iter_mut() {
         let part = &parts[staff.part];
         for v in &mut staff.voices {
-            split_at_barlines(v, &staff.bars);
+            split_at_barlines(v, &staff.bars, &cuts);
             measure_rests_from_bar_rests(v, &staff.bars);
         }
         // Written keys per bar, and the interval that takes concert pitch to
@@ -3298,6 +3309,8 @@ fn common_measures(staves: &[Staff], part_bars: &[Vec<Bar>], end: Frac, tl: &Tim
             bar_end: BarType::Final,
             repeat_start: false,
             break_after: false,
+            split_end: false,
+            split_start: false,
             number: 1,
             pickup: false,
             volta: None,
@@ -3339,6 +3352,8 @@ fn common_measures(staves: &[Staff], part_bars: &[Vec<Bar>], end: Frac, tl: &Tim
             bar_end,
             repeat_start: starts.iter().any(|b| b.repeat_start),
             break_after: false,
+            split_end: false,
+            split_start: false,
             number: tb.number,
             pickup: tb.pickup,
             volta: None,
@@ -3346,23 +3361,95 @@ fn common_measures(staves: &[Staff], part_bars: &[Vec<Bar>], end: Frac, tl: &Tim
             aligned,
         });
     }
-    // Repeat starts and ends must be shared by all parts at aligned barlines.
-    for b in &tl.breaks {
-        if let Some(i) = measures.iter().position(|m| m.start + m.len == *b) {
-            measures[i].break_after = true;
-        } else {
-            let i = measure_index(&measures, *b);
-            if i > 0 {
-                measures[i - 1].break_after = true;
-            }
-        }
-    }
     for (vt, label, span) in &tl.voltas {
         let i = measure_index(&measures, *vt);
         measures[i].volta = Some(label.clone());
         measures[i].volta_span = *span;
     }
     measures
+}
+
+/// System breaks: at a barline, the measure before it ends its system; inside
+/// a bar, the measure is split there into two, the first ending its system
+/// without a barline and the second going on with the bar on the next (Gould,
+/// *Behind Bars*, p. 489–90). A bar cannot be split inside a tuplet or a bar
+/// repeat: the break then goes to the barline after it.
+///
+/// `auto` are the breaks that divide bars too wide for a system (see
+/// [`Options::split_bars`]): one that cannot be made is left out, silently.
+fn apply_breaks(measures: &mut Vec<Measure>, breaks: &[(Frac, Span)], auto: &[Frac], staves: &[Staff], cx: &mut Ctx) {
+    let mut breaks: Vec<(Frac, Option<Span>)> = breaks.iter().map(|(t, s)| (*t, Some(*s))).collect();
+    breaks.extend(auto.iter().map(|t| (*t, None)));
+    breaks.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.is_some().cmp(&a.1.is_some())));
+    breaks.dedup_by(|a, b| a.0 == b.0);
+    for (t, span) in breaks {
+        if measures.is_empty() || t.is_zero() {
+            continue;
+        }
+        if let Some(i) = measures.iter().position(|m| m.start + m.len == t) {
+            measures[i].break_after = true;
+            continue;
+        }
+        let i = measure_index(measures, t);
+        let m = &measures[i];
+        let end = m.start + m.len;
+        if t <= m.start || t >= end {
+            continue;
+        }
+        // What keeps the bar whole: a tuplet or a bar repeat across `t`.
+        let mut blocker = None;
+        for st in staves {
+            for v in &st.voices {
+                for tu in &v.tuplets {
+                    let (a, b) = (&v.events[tu.first], &v.events[tu.last]);
+                    if a.time < t && t < b.end() {
+                        blocker = Some(("a tuplet", tu.span));
+                    }
+                }
+                for e in &v.events {
+                    if matches!(e.kind, EvKind::BarRepeat { .. }) && e.time < t && t < e.end() {
+                        blocker = Some(("a bar repeat", e.span));
+                    }
+                }
+            }
+        }
+        if let Some((what, at)) = blocker {
+            let Some(span) = span else { continue };
+            cx.warn(span, format!("this system break is inside {what}, so it goes to the next barline"))
+                .code(W0022)
+                .secondary(at, format!("{what} that cannot be divided between systems"))
+                .help("write `#break` at a barline, or between the tuplets");
+            measures[i].break_after = true;
+            continue;
+        }
+        // Gould: divide the bar between whole beats.
+        if m.aligned && !m.pickup {
+            let off = t - m.start;
+            if let Some(span) = span.filter(|_| !m.time.beats().contains(&off)) {
+                cx.warn(span, "this system break divides a beat")
+                    .code(W0022)
+                    .note("a bar split between systems should be divided between whole beats, so that the reader can count it")
+                    .help("move `#break` to the start of a beat");
+            }
+        }
+        let mut second = measures[i].clone();
+        second.start = t;
+        second.len = end - t;
+        second.show_time = false;
+        second.key_change = false;
+        second.repeat_start = false;
+        second.volta = None;
+        second.volta_span = Span::default();
+        second.split_start = true;
+        second.aligned = false;
+        let first = &mut measures[i];
+        first.len = t - first.start;
+        first.bar_end = BarType::Invisible;
+        first.break_after = true;
+        first.split_end = true;
+        first.aligned = false;
+        measures.insert(i + 1, second);
+    }
 }
 
 pub fn measure_index(measures: &[Measure], t: Frac) -> usize {
@@ -3408,8 +3495,41 @@ fn measure_rests_from_bar_rests(v: &mut Voice, bars: &[Bar]) {
     }
 }
 
-/// Split notes and rests that cross barlines into tied pieces.
-fn split_at_barlines(v: &mut Voice, bars: &[Bar]) {
+/// Rests filling `from..to` of a bar in `time` (offsets in the bar) that show
+/// its beats: the rest of a beat, then a rest per beat (two beats in one
+/// where they make the first or second half of a bar of four), then the
+/// rest of the last beat.
+fn beat_rests(from: Frac, to: Frac, time: &TimeSig) -> Vec<(u8, u8, Frac)> {
+    let mut bounds = vec![Frac::ZERO];
+    bounds.extend(time.beats());
+    let mut out = vec![];
+    let mut t = from;
+    while t < to {
+        let next = bounds.iter().copied().find(|&b| b > t).unwrap_or(to).min(to);
+        let on_beat = bounds.contains(&t);
+        let mut end = next;
+        // Two beats as one rest: the half of a bar of four even beats.
+        if on_beat && next < to {
+            let i = bounds.iter().position(|&b| b == t).unwrap_or(0);
+            if time.even_beats() == Some(4) && (i == 0 || i == 2) && bounds.get(i + 2).is_some_and(|&b| b <= to) {
+                end = bounds[i + 2];
+            }
+        }
+        out.extend(decompose(end - t));
+        t = end;
+    }
+    out
+}
+
+/// Split notes and rests that cross barlines, or the `cuts` where a bar is
+/// divided between systems, into tied pieces. A whole-bar rest in a divided
+/// bar becomes a rest in each piece.
+fn split_at_barlines(v: &mut Voice, bars: &[Bar], cuts: &[Frac]) {
+    // The end of the stretch from `t`: the bar's end, or a cut before it.
+    let seg_end = |t: Frac, bi: usize| -> Frac {
+        let b_end = bars[bi].end();
+        cuts.iter().copied().find(|&c| c > t && c < b_end).unwrap_or(b_end)
+    };
     let old = std::mem::take(&mut v.events);
     let mut first_of = Vec::with_capacity(old.len());
     let mut last_of = Vec::with_capacity(old.len());
@@ -3417,11 +3537,21 @@ fn split_at_barlines(v: &mut Voice, bars: &[Bar]) {
     for e in old {
         first_of.push(out.len());
         let bi = bar_index(bars, e.time);
-        let b_end = bars[bi].end();
-        if e.end() <= b_end || e.tuplet.is_some() || e.kind == EvKind::MeasureRest || e.dur.is_zero() {
+        let b_end = seg_end(e.time, bi);
+        if e.end() <= b_end || e.tuplet.is_some() || e.kind.is_bar_repeat() || e.dur.is_zero() {
             out.push(e);
             last_of.push(out.len() - 1);
             continue;
+        }
+        let mut e = e;
+        let bar_rest = e.kind == EvKind::MeasureRest;
+        if bar_rest {
+            if b_end >= bars[bi].end() {
+                out.push(e);
+                last_of.push(out.len() - 1);
+                continue;
+            }
+            e.kind = EvKind::Rest;
         }
         // Cut into segments at each barline.
         let mut t = e.time;
@@ -3429,11 +3559,15 @@ fn split_at_barlines(v: &mut Voice, bars: &[Bar]) {
         let end = e.end();
         while t < end {
             let bi = bar_index(bars, t);
-            let seg_end = end.min(bars[bi].end());
+            let seg_end = end.min(seg_end(t, bi));
             // Note values are written values: undo the bar's polymeter scale.
             let scale = bars[bi].scale;
             let pieces = if e.kind == EvKind::Skip {
                 vec![(e.log, e.dots, seg_end - t)]
+            } else if bar_rest {
+                // The pieces of a whole-bar rest show the beats.
+                let b = &bars[bi];
+                beat_rests((t - b.start) / scale, (seg_end - b.start) / scale, &b.time).into_iter().map(|(l, d, v)| (l, d, v * scale)).collect()
             } else {
                 decompose((seg_end - t) / scale).into_iter().map(|(l, d, v)| (l, d, v * scale)).collect()
             };
@@ -3570,6 +3704,42 @@ fn assign_lyrics(v: &mut Voice, verse: usize, verses: usize, vdef: &ast::Verse) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn break_inside_a_bar_splits_the_measure() {
+        let (s, d) = build_src("#time(4/4)\n#part(violin)[ c1 | d2~ d4 break e4 | f1 ]\n#part(cello)[ R | R | c1 ]\n");
+        assert!(d.is_empty(), "{d:?}");
+        let m: Vec<(Frac, Frac, bool, bool, BarType, i32)> = s.measures.iter().map(|m| (m.start, m.len, m.split_end, m.split_start, m.bar_end, m.number)).collect();
+        assert_eq!(m[1], (Frac::int(1), Frac::new(3, 4), true, false, BarType::Invisible, 2));
+        assert_eq!(m[2], (Frac::new(7, 4), Frac::new(1, 4), false, true, BarType::Single, 2));
+        assert!(s.measures[1].break_after);
+        // The whole-bar rest becomes rests on the beats: a half, a quarter, a quarter.
+        let rests: Vec<(Frac, Frac)> = s.staves[1].voices[0].events.iter().filter(|e| e.bar == 1).map(|e| (e.time, e.dur)).collect();
+        assert_eq!(rests, vec![(Frac::int(1), Frac::new(1, 2)), (Frac::new(3, 2), Frac::new(1, 4)), (Frac::new(7, 4), Frac::new(1, 4))]);
+        assert!(s.staves[1].voices[0].events.iter().filter(|e| e.bar == 1).all(|e| e.kind == EvKind::Rest));
+    }
+
+    #[test]
+    fn break_inside_a_bar_ties_notes_over_it() {
+        let (s, _) = build_src("#time(4/4)\n#part(violin)[ c2 break d2 | e2 f4 #break g4 ]\n");
+        assert!(s.measures.iter().any(|m| m.split_start && m.start == Frac::new(1, 2)));
+        let (s, _) = build_src("#time(4/4)\n#part(violin)[ c4 d2 #break e4 ]\n");
+        // Written after the half note, at beat 3: the d2 is not crossed.
+        assert_eq!(s.staves[0].voices[0].events.len(), 3);
+        let (s, _) = build_src("#time(4/4)\n#part(violin)[ c4 d2 e4 ]\n#global[ s4. #break s8 s2 ]\n");
+        let ev: Vec<(Frac, bool)> = s.staves[0].voices[0].events.iter().map(|e| (e.time, e.tie_in)).collect();
+        assert_eq!(ev, vec![(Frac::ZERO, false), (Frac::new(1, 4), false), (Frac::new(3, 8), true), (Frac::new(3, 4), false)]);
+    }
+
+    #[test]
+    fn break_inside_a_tuplet_goes_to_the_barline() {
+        let (s, d) = build_src("#time(4/4)\n#part(violin)[ #tuplet(3)[ c4 #break d e ] f2 | g1 ]\n");
+        assert!(d.iter().any(|d| d.code == W0022));
+        assert!(s.measures.iter().all(|m| !m.split_end));
+        assert!(s.measures[0].break_after);
+        let (_, d) = build_src("#time(4/4)\n#part(violin)[ c4 d8 #break e8 f2 ]\n");
+        assert!(d.iter().any(|d| d.code == W0022 && d.message.contains("divides a beat")));
+    }
 
     fn build_src(src: &str) -> (Score, Vec<Diagnostic>) {
         let (doc, mut diags, sources) = crate::parser::parse(src);

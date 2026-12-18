@@ -815,6 +815,23 @@ Leave the choice to Rastrum, or ask for voices:
 #part(violin1)[ #divisi(mode: voices)[ c'4 d e f ][ a2 b ] ]
 ```
 "##;
+W0022, "system break inside a bar", r##"`#break` written inside a bar divides the bar between two systems (Gould,
+*Behind Bars*, p. 489–90). The bar should be divided between whole beats, so
+that the player can still count it, and it cannot be divided inside a tuplet
+or a bar repeat: there the break goes to the next barline instead.
+
+Here the break falls on the second eighth of the beat:
+
+```rastrum
+#part(flute)[ c4 d8 #break e8 f4 g ]
+```
+
+Break on a beat:
+
+```rastrum
+#part(flute)[ c4 d8 e8 #break f4 g ]
+```
+"##;
 }
 
 #[cfg(test)]

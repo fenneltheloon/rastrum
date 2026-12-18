@@ -75,7 +75,8 @@ style_group!(LayoutStyle, "layout", "Layout", "What kind of output the file is, 
     template: String = s("score"); "The template the file is engraved with: `score` (a full score), `parts` (a part score of every part in the file: written pitch, uncondensed, multi-bar rests, `#parts[ … ]` settings and cues) `lead-sheet` (concert pitch, four bars a system, no instrument names, unless the file says otherwise) or `blank` (the parts' staves, with their clefs, keys and meters and no music, filling the page: manuscript paper). Set at the top of the main file only."
     blank_pages: u32 = 1; "With the `blank` template: how many pages of empty staves, when `blank-systems` is `auto`."
     blank_systems: String = s("auto"); "With the `blank` template: how many systems of empty staves, or `auto` to fill `blank-pages` pages (on a page of `auto` height, 8 systems)."
-    bars_per_system: String = s("auto"); "Bars in each system: `auto` (as many as fit, balanced over the systems) or a number, such as `4`. A forced `#break` still ends a system early, and a bar too wide for its system still goes on a system of its own."
+    bars_per_system: String = s("auto"); "Bars in each system: `auto` (as many as fit, balanced over the systems) or a number, such as `4`. A forced `#break` still ends a system early, and a bar too wide for its system is divided between systems (`layout.split-long-bars`)."
+    split_long_bars: bool = true; "Divide a bar too wide for a system between two or more systems, at beats, as Gould advises for a bar that does not fit on one line, rather than squeezing it. The first part ends without a barline and the bar number of the next is in parentheses. Off: such a bar goes on a system of its own, overfull."
 });
 
 style_group!(PageStyle, "page", "Page", "Paper, margins and the size of the music on the page. Used by the CLI and by `score-document`; the engraver itself only needs the resulting line width." {
@@ -371,6 +372,7 @@ style_group!(BarlineStyle, "barlines", "Barlines", "Barline thickness and how ba
     double_before_key_change: bool = true; "Draw a double barline before a key change."
     double_before_mid_bar_key_change: bool = true; "Draw a double barline before a key change in the middle of a bar. It does not start a new bar: bar numbers are unchanged."
     padding: f64 = 1.1; "Space between a barline and the first note after it."
+    split_bar_mark: String = s("auto"); "Where a bar is divided between systems (`#break` inside a bar), its first system ends without a barline. Mark that end with two short diagonal strokes on the middle line: `auto` (in part scores, as Gould advises), `always` or `never`."
     color: String = s("auto"); "Colour of barlines and repeat dots; `auto` is black."
 });
 
@@ -388,6 +390,7 @@ style_group!(BarNumberStyle, "bar-numbers", "Bar numbers", "Which bar numbers ar
     style: String = s("italic"); "`normal`, `italic`, `bold` or `bold-italic`."
     enclosure: String = s("none"); "`none`, `box` or `circle`."
     staves: String = s("top"); "`top` (above the top staff) or `all` (above every staff)."
+    split_bars: String = s("parentheses"); "The number of a bar that goes on at the start of a system, divided by `#break` inside it: `parentheses` (*(12)*, as Gould and Dorico show it), `plain` or `none`."
     restart: String = s("movement"); "In a work with movements: `movement` (each movement starts again from bar 1) or `never` (bar numbers run on through the work)."
 });
 
@@ -988,6 +991,7 @@ const CATEGORY_OF_KEY: &[(&str, Category)] = {
         ("barlines.connect", Layout),
         ("barlines.double-before-key-change", Notation),
         ("barlines.double-before-mid-bar-key-change", Notation),
+        ("barlines.split-bar-mark", Notation),
         ("brackets.show", Layout),
         ("brackets.by-family", Layout),
         // How often bar numbers appear is layout; how they look is engraving.
@@ -995,6 +999,7 @@ const CATEGORY_OF_KEY: &[(&str, Category)] = {
         ("bar-numbers.style", Engraving),
         ("bar-numbers.enclosure", Engraving),
         ("bar-numbers.restart", Notation),
+        ("bar-numbers.split-bars", Notation),
         ("tuplets.bracket-thickness", Engraving),
         ("rests.multi-rest-width", Engraving),
         ("bar-repeats.number-size", Engraving),
@@ -1069,6 +1074,8 @@ const SEVENTHS: &[&str] = &["maj7", "Maj7", "MA7", "triangle", "sharp-7", "M7"];
 /// Settings that take one of a fixed set of words, with the accepted words.
 pub const CHOICES: &[(&str, &[&str])] = &[
     ("layout.template", TEMPLATES),
+    ("barlines.split-bar-mark", &["auto", "always", "never"]),
+    ("bar-numbers.split-bars", &["parentheses", "plain", "none"]),
     ("page.number-position", &["auto", "top", "bottom"]),
     ("page.running-header", &["auto", "on", "off"]),
     ("page.first-side", &["auto", "right", "left"]),

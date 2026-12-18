@@ -402,7 +402,7 @@ pub const COMMANDS: &[CommandDoc] = &[
         "Go straight on to the next movement: prints *attacca* (or the text given as content, `#attacca[attacca subito]`) after the movement's last bar and keeps the next movement on the same page. Write it in any one part.",
         "c1 |. #attacca")
         .text("text"),
-    C::new(&["break", "linebreak"], "Structure", Here, "Force a system break at the next barline.", "c1 | #break d1"),
+    C::new(&["break", "linebreak"], "Structure", Here, "Force a system break here. At a barline, the system ends there; inside a bar, the bar is divided between the two systems, with no barline at the end of the first and the bar number in parentheses on the second (Gould). Divide a bar between whole beats.", "c1 | #break d1"),
     C::new(&["ottava"], "Structure", Here,
         "Ottava line. Pitches stay as written in the input; the notes are drawn an octave lower under the line.",
         "#ottava(1) c''4 d e f #ottava(0) g1")

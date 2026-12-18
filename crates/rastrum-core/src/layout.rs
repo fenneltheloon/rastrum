@@ -369,6 +369,9 @@ type ChordItem = (f64, ChordDrawn, Option<ChordDrawn>, ChordLink);
 /// A chord symbol placed in a row: x, anchor, left edge, what, capo, link.
 type ChordPiece = (f64, &'static str, f64, ChordDrawn, Option<ChordDrawn>, ChordLink);
 
+/// Width of the mark where a bar divided between systems breaks off.
+const SPLIT_MARK_WIDTH: f64 = 1.0;
+
 pub fn engrave(score: &Score, style: &Style, page: &PageOut, opts: &Options) -> Output {
     let mut e = Engraver {
         s: score,
@@ -413,6 +416,7 @@ pub fn engrave(score: &Score, style: &Style, page: &PageOut, opts: &Options) -> 
         scopes: vec![],
         movements: vec![],
         diagnostics: vec![],
+        long_bars: e.long_bars(),
     };
     for (i, sys) in systems.iter().enumerate() {
         out.systems.push(e.draw_system(sys, i));
@@ -1405,6 +1409,32 @@ impl<'a> Engraver<'a> {
         kind
     }
 
+    /// Whether a bar divided between systems is marked where it breaks off.
+    fn split_bar_mark(&self) -> bool {
+        match self.st.barlines.split_bar_mark.as_str() {
+            "always" => true,
+            "never" => false,
+            _ => self.o.is_part_score(),
+        }
+    }
+
+    /// Two short diagonal strokes on the middle line of each staff, ending
+    /// at `x`: where a bar divided between systems breaks off (Gould, p. 490).
+    fn draw_split_bar_mark(&self, c: &mut Canvas, x: f64, mids: &[f64], staves: &[usize]) {
+        let (w, rise, t, gap) = (SPLIT_MARK_WIDTH, 0.6, 0.3, 0.38);
+        let a = x - 0.3 - w;
+        for &si in staves {
+            let st = &self.s.staves[si];
+            if st.ossia.is_some() {
+                continue;
+            }
+            let y0 = mids[si];
+            for cy in [y0 - gap, y0 + gap] {
+                c.poly(vec![(a, cy + rise / 2.0 + t / 2.0), (a, cy + rise / 2.0 - t / 2.0), (a + w, cy - rise / 2.0 - t / 2.0), (a + w, cy - rise / 2.0 + t / 2.0)]);
+            }
+        }
+    }
+
     /// How far the barline at the end of measure `mi` reaches left of its x
     /// beyond a single thin line, repeat dots included.
     fn bar_end_reach(&self, mi: usize) -> f64 {
@@ -1412,6 +1442,9 @@ impl<'a> Engraver<'a> {
         let (thin, thick) = (bs.thin_thickness, bs.thick_thickness);
         let tts = self.ed.thin_thick_barline_separation;
         let dots = bs.repeat_dot_separation + glyph("repeatDot").width();
+        if self.s.measures[mi].split_end && self.split_bar_mark() {
+            return SPLIT_MARK_WIDTH + 0.5;
+        }
         match self.bar_end_kind(mi) {
             BarType::Double => thin + bs.separation,
             BarType::Final => thick + tts,
@@ -1592,6 +1625,62 @@ impl<'a> Engraver<'a> {
         keep
     }
 
+    /// Bars in measures `a..=b`: the rest of a bar divided between systems
+    /// is not another bar.
+    fn bars_in(&self, a: usize, b: usize) -> usize {
+        (a..=b).filter(|&m| !self.s.measures[m].split_start).count()
+    }
+
+    /// Where to divide the bars too wide for a system of their own (Gould,
+    /// p. 489: a bar may be split between systems when it does not fit on
+    /// one): into as few pieces as fit, as even as the beats allow, each
+    /// ending on a beat.
+    fn long_bars(&self) -> Vec<Frac> {
+        if !self.st.layout.split_long_bars || self.page.line_width >= 1.0e5 {
+            return vec![];
+        }
+        let mut out = vec![];
+        for (ui, u) in self.units.iter().enumerate() {
+            let m = &self.s.measures[u.first];
+            if u.first != u.last || u.multirest.is_some() || !m.aligned || m.pickup || u.cols.is_empty() {
+                continue;
+            }
+            let avail = self.page.line_width - self.names_width(ui == 0) - self.bracket_space() - self.prefix(ui, ui == 0).end;
+            let width = u.width;
+            if avail <= 0.0 || width <= avail {
+                continue;
+            }
+            // Beats that start a column: where the bar may be divided.
+            let beats: Vec<(Frac, f64)> = m
+                .time
+                .beats()
+                .into_iter()
+                .map(|b| m.start + b)
+                .filter_map(|t| u.cols.iter().find(|c| c.0 == t).map(|c| (t, c.1)))
+                .collect();
+            if beats.is_empty() {
+                continue;
+            }
+            // A continuing system also needs room for its clef and key.
+            let room = avail * 0.95;
+            let pieces = (width / room).ceil().max(2.0) as usize;
+            let mut from = 0.0;
+            let mut chosen: Vec<Frac> = vec![];
+            for k in 1..pieces {
+                let target = width * k as f64 / pieces as f64;
+                let best = beats
+                    .iter()
+                    .filter(|b| b.1 > from && b.1 - from <= room && chosen.last().is_none_or(|c| b.0 > *c))
+                    .min_by(|a, b| (a.1 - target).abs().total_cmp(&(b.1 - target).abs()));
+                let Some(&(t, x)) = best else { break };
+                chosen.push(t);
+                from = x;
+            }
+            out.extend(chosen);
+        }
+        out
+    }
+
     fn choose_breaks(&self) -> Vec<usize> {
         let total = self.page.line_width;
         let n = self.units.len();
@@ -1616,7 +1705,7 @@ impl<'a> Engraver<'a> {
                     break;
                 }
                 let end = j + 1;
-                let bars = self.units[j].last - self.units[i].first + 1;
+                let bars = self.bars_in(self.units[i].first, self.units[j].last);
                 // `layout.bars-per-system`: a system ends once it holds that
                 // many bars, and a shorter one costs as if it were nearly empty.
                 let full = per_system.is_some_and(|n| bars >= n);
@@ -1686,7 +1775,7 @@ impl<'a> Engraver<'a> {
                 }
                 used += w;
                 j += 1;
-                let bars = u.last - self.units[i].first + 1;
+                let bars = self.bars_in(self.units[i].first, u.last);
                 if self.s.measures[u.last].break_after || self.st.bars_per_system().is_some_and(|n| bars >= n) {
                     break;
                 }
@@ -2088,6 +2177,7 @@ impl<'a> Engraver<'a> {
             links: norm.links,
             staves: mids.iter().map(|m| m - top).collect(),
             measures: (s.measures[m_first].number, s.measures[m_last].number),
+            keep_with_next: s.measures[m_last].split_end && self.o.is_part_score(),
         }
     }
 
@@ -2253,6 +2343,9 @@ impl<'a> Engraver<'a> {
                 kind = if kind == BarType::RepeatEnd { BarType::RepeatBoth } else { BarType::RepeatStart };
             }
             let end = s.measures[u.last].start + s.measures[u.last].len;
+            if s.measures[u.last].split_end && self.split_bar_mark() {
+                self.draw_split_bar_mark(c, x, mids, &shown);
+            }
             for &(a, b) in &spans {
                 let (ms, sts) = span_mids(a, b);
                 let from = c.boxes.len();
@@ -2486,7 +2579,8 @@ impl<'a> Engraver<'a> {
             "bold-italic" => "bold-italic",
             _ => "italic",
         };
-        let label = n.to_string();
+        // A bar that goes on from the system before (Gould, p. 490).
+        let label = if self.s.measures[mi].split_start && bn.split_bars != "plain" { format!("({n})") } else { n.to_string() };
         c.linked((si, 0, 0), Drawn::BarNumber(mi), |c| c.enclosed_text(0, x, y, label, bn.size, anchor, style, "measure-number", bn.enclosure.as_str(), 0.12, 0.35));
     }
 
@@ -2498,7 +2592,8 @@ impl<'a> Engraver<'a> {
         if (is_top || self.st.bar_numbers.staves == "all") && self.st.bar_numbers.show != "none" {
             let y = -half.max(2.0) - 1.6;
             let mode = self.st.bar_numbers.show.as_str();
-            if sys_index > 0 && mode == "system" {
+            let hide_split = |mi: usize| s.measures[mi].split_start && self.st.bar_numbers.split_bars == "none";
+            if sys_index > 0 && mode == "system" && !hide_split(m_first) {
                 self.draw_bar_number(c, si, m_first, x0, y, s.measures[m_first].number, "start");
             }
             if mode == "interval" || mode == "all" {
@@ -2507,7 +2602,11 @@ impl<'a> Engraver<'a> {
                     for mi in self.units[ui].first..=self.units[ui].last {
                         let n = s.measures[mi].number;
                         let piece_start = mi == 0 || (mi == 1 && s.measures[0].pickup);
-                        if piece_start || n <= 0 || (mode == "interval" && n % iv != 0) {
+                        if piece_start || n <= 0 || (mode == "interval" && n % iv != 0) || hide_split(mi) {
+                            continue;
+                        }
+                        // The rest of a divided bar is numbered only at a system start.
+                        if s.measures[mi].split_start && mi != m_first {
                             continue;
                         }
                         if mi == m_first {
@@ -5159,6 +5258,8 @@ pub(crate) fn beam_event_groups(st: &Staff, vi: usize, bs: &crate::style::BeamSt
     let mut manual = false;
     let mut cur_beat: i64 = -1;
     let mut cur_bar = usize::MAX;
+    let mut cur_measure = usize::MAX;
+    let mut prev_bar = usize::MAX;
     let flush = |cur: &mut Vec<usize>, groups: &mut Vec<Vec<usize>>| {
         // Trailing rests never end a beam.
         while cur.last().map_or(false, |&i| v.events[i].kind != EvKind::Note) {
@@ -5170,6 +5271,14 @@ pub(crate) fn beam_event_groups(st: &Staff, vi: usize, bs: &crate::style::BeamSt
         cur.clear();
     };
     for (ei, e) in v.events.iter().enumerate() {
+        // No beam crosses a system break inside a bar: a manual beam goes on
+        // as a new one after it.
+        let new_measure = e.measure != cur_measure && cur_measure != usize::MAX && e.bar == prev_bar;
+        cur_measure = e.measure;
+        prev_bar = e.bar;
+        if manual && new_measure {
+            groups.push(std::mem::take(&mut cur));
+        }
         if manual {
             cur.push(ei);
             if e.beam_end {
@@ -5178,7 +5287,7 @@ pub(crate) fn beam_event_groups(st: &Staff, vi: usize, bs: &crate::style::BeamSt
             }
             continue;
         }
-        if e.bar != cur_bar {
+        if e.bar != cur_bar || new_measure {
             flush(&mut cur, &mut groups);
             cur_bar = e.bar;
         }

@@ -217,6 +217,8 @@ struct Built {
     tacet_list: Option<String>,
     /// The rules its texts start with (see [`crate::base_rules`]).
     rules: Vec<crate::rules::RuleOut>,
+    /// The movement's document, to build it again with long bars divided.
+    doc: Option<Document>,
 }
 
 /// Build every selected movement's score. Errors go to `diags`.
@@ -265,7 +267,7 @@ fn build_all(doc: &Document, sources: &Sources, opts: &Options, diags: &mut Vec<
             let (dd, oo) = crate::for_output(&dd, sources, opts, diags)?;
             let style = crate::resolve_style(&dd, sources, &oo, &mut vec![]);
             let rules = crate::base_rules(&dd);
-            out.push(Built { index: mi, opts: oo, style, score: None, attacca: None, tacet_list: None, rules });
+            out.push(Built { index: mi, opts: oo, style, score: None, attacca: None, tacet_list: None, rules, doc: None });
             continue;
         }
         let tacet_players: Vec<PartDef> = roster.iter().filter(|r| !d.parts.iter().any(|p| p.handle == r.handle) && selected(&opts.parts, r) && !hidden.contains(&r.handle)).cloned().collect();
@@ -312,7 +314,7 @@ fn build_all(doc: &Document, sources: &Sources, opts: &Options, diags: &mut Vec<
             .then(|| format!("{} {}", tacet_players.iter().map(player_name).collect::<Vec<_>>().join(", "), style.movements.tacet_text));
         let attacca = attacca_text.map(|t| t.unwrap_or_else(|| style.movements.attacca_text.clone()));
         let rules = crate::base_rules(&dd);
-        out.push(Built { index: mi, opts: oo, style, score: Some(score), attacca, tacet_list, rules });
+        out.push(Built { index: mi, opts: oo, style, score: Some(score), attacca, tacet_list, rules, doc: Some(dd) });
     }
     Some((out, roster))
 }
@@ -353,6 +355,7 @@ pub fn engrave(doc: &Document, sources: &Sources, opts: &Options, mut diags: Vec
         scopes: vec![crate::base_rules(&wd)],
         movements: vec![],
         diagnostics: vec![],
+        long_bars: vec![],
     };
     let mut prev_attacca = false;
     for b in &built {
@@ -370,6 +373,11 @@ pub fn engrave(doc: &Document, sources: &Sources, opts: &Options, mut diags: Vec
             let pg = crate::page_for(&b.style, &b.opts, max_staves);
             let pg = crate::render::PageOut { staff_space_mm: page.staff_space_mm, line_width: page.line_width, ..pg };
             let mut o = crate::incremental::layout(score, &b.style, &pg, &b.opts);
+            let split = b.doc.as_ref().and_then(|dd| crate::split_long_bars(&o, &b.opts, |oo| model::build(sources, dd, oo, &b.style, &mut vec![])));
+            if let Some(split) = &split {
+                o = crate::incremental::layout(split, &b.style, &pg, &b.opts);
+            }
+            let score = split.as_ref().unwrap_or(score);
             crate::render::resolve_links(&mut o.systems, score, sources);
             for p in &o.parts {
                 if !out.parts.contains(p) {
