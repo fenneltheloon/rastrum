@@ -109,8 +109,8 @@ module.exports = grammar({
     bare_duration: _ => token(prec(1, /(0|1|2|4|8|16|32|64|128)\.*/)),
     // 2s4, xs5 (a duration follows as a number: `2s4 8`)
     tab_note: _ => token(prec(2, /([0-9]+|x)s[1-9]/)),
-    chord: $ => seq('<', repeat(choice($.note, $.tab_note, $.attachment, $.command, $.word, $.number)), $.chord_end),
-    chord_end: _ => token(prec(4, /->?|>(0|1|2|4|8|16|32|64|128)?\.*/)),
+    chord: $ => seq('<', repeat(choice($.note, $.tab_note, $.tie, $.attachment, $.command, $.word, $.number)), $.chord_end),
+    chord_end: _ => token(prec(4, />(0|1|2|4|8|16|32|64|128)?\.*/)),
     // A chord symbol in a `#chords[ … ]` line, written without quotes:
     // `Cmaj7`, `Bb7(#9,#11)/F`, `D|C`, `N.C.`. Its tail is made of chord words
     // only, so that ordinary capitalised words (`Blue`) stay words. An optional

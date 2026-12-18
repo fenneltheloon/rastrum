@@ -231,6 +231,9 @@ pub struct PitchSpec {
     pub fingering: Vec<Fingering>,
     /// `#notehead(…)` written after this pitch inside a chord.
     pub look: HeadLook,
+    /// `~` written on this pitch inside a chord (`<c e~ g>4`): where, when
+    /// only this note of the chord is tied to the next.
+    pub tie: Option<Span>,
     pub span: Span,
 }
 

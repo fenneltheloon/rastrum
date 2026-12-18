@@ -18,6 +18,17 @@ A `~` after a chord ties every note that continues in the next chord:
 #part(piano)[ <c e g>2~ <c e g>4 <d f a> | <c e g>2~ <c f a> ]
 ```
 
+To tie only some notes of a chord, put `~` on those notes inside the chord.
+The other notes end there, and the tied ones carry on into the next note or
+chord. A note's `~` goes after its pitch, or after its fingering or notehead:
+
+```rastrum
+#part(piano)[ <c e g~>2 g'4 a | <c, e~ g~>2 <d e g> | <c e-3~ g>2 <b e g> ]
+```
+
+Each tie curves the way it would if the whole chord were tied: the upper notes'
+ties arch up and the lower notes' down.
+
 ## Slurs
 
 Put `(` after the first note and `)` after the last:

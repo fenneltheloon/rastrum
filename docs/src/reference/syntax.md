@@ -67,7 +67,7 @@ always matches the parser; the [command reference](commands.md) has them too.
 | `2s4` `2s4 8` `xs5` | tab note: fret 2 on string 4; as an eighth note; a dead note (fretted instruments, see [Tablature](../guide/tablature.md)) |
 | `c4s3` `cs3` | play the note on string 3 (fretted), or print the string (bowed strings) |
 | `#tab[ … ]` | a group of tab notes |
-| `~` | tie |
+| `~` / `<c e~ g>` | tie / tie one note of a chord, see [Ties](../guide/slurs.md#ties) |
 | `(` `)` / `(@n` `)@n` | slur / named slur |
 | `[` `]` | manual beam |
 | `#tuplet(3)[ … ]` `#tuplet(5:4)[ … ]` | tuplet |

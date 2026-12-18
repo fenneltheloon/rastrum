@@ -441,6 +441,10 @@
           "named": true
         },
         {
+          "type": "tie",
+          "named": true
+        },
+        {
           "type": "word",
           "named": true
         }

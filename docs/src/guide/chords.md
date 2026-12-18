@@ -17,6 +17,9 @@ Accidentals, ties and articulations work as on single notes:
 #part(piano)[ <a c e>4* <b d f>> <c e a>2~ | <c e a>1 ]
 ```
 
+To tie only some of a chord's notes, write `~` on them inside the chord,
+`<c e g~>2 g`: see [Ties](slurs.md#ties).
+
 Rastrum handles the details of chord engraving:
 
 - Notes a second apart sit on opposite sides of the stem.

@@ -2123,6 +2123,8 @@ impl<'l> Parser<'l> {
                     let ps = self.pos;
                     match self.pitch() {
                         Some(mut p) => {
+                            // `<c e~ g>`: this pitch alone is tied to the next note.
+                            self.chord_note_tie(&mut p);
                             // `<c-1 e-3 g-5>`: each pitch takes its own fingering.
                             while self.at_fingering() {
                                 let fs = self.pos;
@@ -2151,6 +2153,7 @@ impl<'l> Parser<'l> {
                                 }
                                 self.skip_ws();
                             }
+                            self.chord_note_tie(&mut p);
                             pitches.push(p)
                         }
                         None => {
@@ -2678,6 +2681,15 @@ impl<'l> Parser<'l> {
     }
 
     /// Parse a pitch (or, in percussion parts, a drum name).
+    /// `~` on one pitch of a chord: `<c e~ g>4`, also after its fingering
+    /// or notehead (`<c e-3~ g>`).
+    fn chord_note_tie(&mut self, p: &mut PitchSpec) {
+        let start = self.pos;
+        if p.tie.is_none() && self.eat('~') {
+            p.tie = Some(self.sp(start));
+        }
+    }
+
     fn pitch(&mut self) -> Option<PitchSpec> {
         let start = self.pos;
         if let Some(lines) = self.drum_lines {
@@ -2714,6 +2726,7 @@ impl<'l> Parser<'l> {
                     tab: None,
                     fingering: vec![],
                     look: Default::default(),
+                    tie: None,
                     span: self.sp(start),
                 });
             }
@@ -2775,7 +2788,7 @@ impl<'l> Parser<'l> {
             }
         }
         let string = self.string_suffix();
-        Some(PitchSpec { step, alter, octave_marks, force_accidental: force, cautionary, drum: None, string, tab: None, fingering: vec![], look: Default::default(), span: self.sp(start) })
+        Some(PitchSpec { step, alter, octave_marks, force_accidental: force, cautionary, drum: None, string, tab: None, fingering: vec![], look: Default::default(), tie: None, span: self.sp(start) })
     }
 
     /// At a tab note: digits or `x`, then `s` and the string's number (`2s4`, `xs5`).
@@ -2893,6 +2906,7 @@ impl<'l> Parser<'l> {
             tab: Some(fret),
             fingering: vec![],
             look: Default::default(),
+            tie: None,
             span: self.sp(start),
         })
     }
