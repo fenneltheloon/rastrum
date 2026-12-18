@@ -37,12 +37,51 @@ so bar numbers are unchanged (see
 
 ## System breaks
 
-`break` forces a new system after the current bar. Otherwise systems are
+`break` forces a new system where it is written. Otherwise systems are
 broken to balance their fullness. See [Spacing and line breaks](../layout/spacing.md).
 
 ```rastrum
 #part(flute)[ c4 d e f | g1 break | a4 g f e | d1 ]
 ```
+
+### Breaks in the middle of a bar
+
+Written inside a bar, `break` divides the bar between two systems, as Gould
+describes in *Behind Bars* (p. 489–90) and as Dorico does:
+
+- the first system ends without a barline;
+- the second starts with the clef and key but no time signature, and its bar
+  number is in parentheses, *(2)*, to show that the bar goes on
+  (`bar-numbers.split-bars`: `parentheses`, `plain` or `none`);
+- notes that sound across the break are tied over it, and a whole-bar rest
+  becomes rests that show the beats on each side;
+- beams stop at the break.
+
+```rastrum
+#time(4/4)
+#part(violin)[ c8 d e f g f e d | c2~ c4 break d4 | e8 d c b c4 g | c1 |. ]
+#part(cello)[ R | c2. break b4 | R | c1 |. ]
+```
+
+Divide a bar between whole beats, so that the reader can still count it:
+a break that falls inside a beat gets warning
+[W0022](../reference/diagnostics.md#w0022). A bar cannot be divided inside a
+tuplet or a bar repeat, and such a break goes to the next barline instead.
+
+In a part, Gould adds two short diagonal strokes on the middle line where the
+divided bar breaks off, to warn the player that the bar is not finished, and
+keeps both halves of the bar on one page. Rastrum does both in part scores
+(`barlines.split-bar-mark`: `auto`, `always` or `never`):
+
+```rastrum,part=flute
+#time(4/4)
+#part(flute)[ c8 d e f g f e d | c16 d e f g f e d break c8 e g e | c1 |. ]
+```
+
+Gould allows a bar to be divided only when it is too long to fit on one system,
+or when three bars fit better on two systems, a bar and a half on each. Rastrum
+divides a bar that is too wide for a system by itself
+(`layout.split-long-bars`, see [Line breaking](../layout/spacing.md#line-breaking)).
 
 ## Bar numbers
 

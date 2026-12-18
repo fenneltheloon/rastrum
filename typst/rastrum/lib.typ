@@ -491,7 +491,8 @@
     }
     if i < n {
       let sys = data.systems.at(i)
-      block(breakable: false, above: if i == 0 or lead != none { 0pt } else { gap }, below: 0pt, {
+      // A system that ends inside a bar stays on the page of the next (parts).
+      block(breakable: false, sticky: sys.at("keep_with_next", default: false), above: if i == 0 or lead != none { 0pt } else { gap }, below: 0pt, {
         if lead != none and headings { movement-heading(lead, style: data.style, font: font, rules: _scope-rules(data, lead.at("scope", default: 0)), scope: scope) }
         render-system(sys, staff-space: sp, styles: styles, font: font, style: data.style, scopes: scopes, scope: scope)
       })

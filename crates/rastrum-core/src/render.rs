@@ -94,6 +94,11 @@ pub struct SystemOut {
     pub staves: Vec<f64>,
     /// First and last measure numbers in this system.
     pub measures: (i32, i32),
+    /// The system ends in the middle of a bar, in a part score: keep it on
+    /// a page with the next, so that no bar is divided between two pages
+    /// (Gould, p. 490).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub keep_with_next: bool,
     /// Dynamics that this system's markup texts name (`#p`), by name.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub dynamics: std::collections::BTreeMap<String, InlineGlyphs>,
@@ -305,6 +310,11 @@ pub struct Output {
     /// Empty for a work written without `#movement` blocks.
     pub movements: Vec<MovementOut>,
     pub diagnostics: Vec<Diagnostic>,
+    /// Bars too wide for a system, and where to divide each between
+    /// systems (`layout.split-long-bars`): the host builds the score again
+    /// with these breaks. Empty when every bar fits.
+    #[serde(skip)]
+    pub long_bars: Vec<crate::pitch::Frac>,
 }
 
 /// One movement of an engraved work: its heading and which systems are its.
