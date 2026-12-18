@@ -48,7 +48,7 @@ the same music, so the same parts can be engraved as any of them.
 | Template | What it changes |
 |---|---|
 | `score` | nothing: the file's own settings and its `#score[ … ]` block |
-| `parts` | written pitch, uncondensed, multi-bar rests, the file's `#parts[ … ]` blocks and cues: see [part scores of several players](parts.md#part-scores-of-several-players) |
+| `parts` | written pitch, uncondensed, multi-bar rests, the file's `#parts[ … ]` blocks and cues, and the [part layout](parts.md#the-part-layout): the part's name at the top left instead of before each system, a running header and page numbers in the outer top corners. See also [part scores of several players](parts.md#part-scores-of-several-players) |
 | `lead-sheet` | concert pitch, `bars-per-system: 4`, `#set names(show: none)` |
 | `blank` | the parts' staves with their clefs, keys and meters, and no music, repeated to fill the page |
 

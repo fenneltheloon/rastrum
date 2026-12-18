@@ -110,6 +110,27 @@ settings apply, and each part shows its [cues](../guide/cues.md).
 Arguments: `source`, `parts` (labels; `auto` for every part that gets a part
 score), `paper`, `style`, `font`, `loader`, `files`, plus `transpose`.
 
+A part score of a set bound with `page.binding: "duplex"` or `"booklet"` starts
+on a right-hand page, so the parts can be printed in one go and separated.
+Each part score has the [part layout](../layout/parts.md#the-part-layout):
+its name at the top left of the first page, a running header and page numbers
+in the outer top corners.
+
+### `booklet`
+
+Imposes a PDF as a saddle-stitched booklet: its pages, padded with blank ones
+to a multiple of four, two to a sheet twice as wide, in the order that folds
+into the book (see [booklets](../layout/pages.md#booklets)). `rastrum compile`
+does this itself for a score with `page.binding: "booklet"`; use `booklet` for a
+PDF written another way, such as by an installed Typst.
+
+```typst
+#import "@local/rastrum:0.1.0": booklet
+#booklet(read("horn.pdf", encoding: none), pages: 6)
+```
+
+Arguments: `pdf` (the PDF's bytes) and `pages` (how many pages it has).
+
 ### `part-labels`
 
 The labels of the parts that get a part score, in score order: every part, or
@@ -150,9 +171,11 @@ Arguments: `source`, `width` (staff spaces), `line-width` (length), `style`,
 | `render-systems(data, staff-space: auto, system-gap: auto, styles:, font:, page-breaks: false, headings: true, scope:)` | all systems as blocks, with movement headings |
 | `movement-heading(m, style:, font:, rules:, scope:)` | one movement's heading (an entry of `data.movements`) |
 | `staff-space-of(data)` | the staff space an engraving was made for |
-| `title-block(header, style:, font:, rules:, scope:)` | the title block; `rules` is `data.scopes.at(0)` |
+| `title-block(header, style:, font:, rules:, scope:, part-name: false, border: true)` | the title block; `rules` is `data.scopes.at(0)`; `part-name: true` puts the `instrument` field at the top left, framed when `border` is true |
+| `part-name(header, style:, font:, rules:, scope:, size: auto, border: true)` | the part's name (the `instrument` field) as a part score's first page shows it |
+| `title-page(header, style:, font:, rules:, scope:, border: true)` | a title page's content (see [title pages](../layout/pages.md#title-pages)) |
 | `styled(role, body, rules, scope:)` | `body` as a text of `role` under the score's rules |
-| `engraved-document(data, font:, styles:, system-gap:, scope:)` | page setup + title + systems from engraving data |
+| `engraved-document(data, font:, styles:, system-gap:, scope:, id: 0)` | page setup + title + systems from engraving data, with the part layout, facing pages and title page the style asks for; give each document of one Typst file its own `id` |
 | `load-includes(source, loader:, files:)` | collect all included files |
 | `music-font-request(source, style:, loader:, files:)` | the music font the score names: `(font: "fonts/Leland.otf", metadata: "")`, empty for Bravura |
 | `check(source, loader:, files:)` | diagnostics as an array of dictionaries |
@@ -197,7 +220,8 @@ set and show rules name styles one or more roles: `lyric` (`lyrics`), `chord`
 (`chords`), `name` (`instrument-name`), `tempo`, `metronome`,
 `expression` (`markup`, staff text), `system-text`, `measure-number`
 (`bar-numbers`), `rehearsal` (`mark`), `ottava`, `volta`, `label` (`player-label`),
-`cue-label`, `tacet`, `instrument-change` (the warning before a doubling), `instrument-label`, `tab` (tablature fret numbers, set in `text.tab-font`),
+`cue-label`, `tacet`, `part-name` (a part's name on its first page and title page),
+`running-header` (the line at the top of later pages), `page-number`, `instrument-change` (the warning before a doubling), `instrument-label`, `tab` (tablature fret numbers, set in `text.tab-font`),
 `tuning` (tuning and capo labels), `harp-pedals` (`pedals`, harp pedal
 changes), `registration`, `manual` and `stops` (organ marks), `drawbars`
 (drawbar registration numbers), and the [fingering](../guide/fingering.md) roles `fingering`, `pluck`,

@@ -97,3 +97,32 @@ fn export_paged(doc: &typst_layout::PagedDocument, out: &Path, fmt: &str, ppi: f
     }
     Ok(())
 }
+
+/// Impose a document as a saddle-stitched booklet (`page.binding:
+/// booklet`): its pages, padded with blank ones to a multiple of four, two
+/// to a sheet twice as wide, in the order that folds into the book. Sheet
+/// `s` has pages `n - 2s` and `2s + 1` on its front and `2s + 2` and
+/// `n - 2s - 1` on its back (counting from 1), so printing every sheet on
+/// both sides, flipped on the short edge, and folding them in the middle
+/// gives pages 1 to `n` in order.
+#[cfg(feature = "embed-typst")]
+pub fn impose_booklet(doc: &typst_layout::PagedDocument) -> typst_layout::PagedDocument {
+    use typst::foundations::Content;
+    use typst::layout::{Frame, Point, Size};
+    use typst::model::Document;
+    let pages = doc.pages();
+    let Some(first) = pages.first() else { return doc.clone() };
+    let size = first.frame.size();
+    let n = pages.len().div_ceil(4) * 4;
+    let frame = |i: usize| pages.get(i).map(|p| p.frame.clone()).unwrap_or_else(|| Frame::hard(size));
+    let mut sheets = typst::ecow::EcoVec::new();
+    for s in 0..n / 4 {
+        for (left, right) in [(n - 1 - 2 * s, 2 * s), (2 * s + 1, n - 2 - 2 * s)] {
+            let mut f = Frame::hard(Size::new(size.x * 2.0, size.y));
+            f.push_frame(Point::zero(), frame(left));
+            f.push_frame(Point::with_x(size.x), frame(right));
+            sheets.push(typst_layout::Page { frame: f, bleed: Default::default(), fill: first.fill.clone(), numbering: None, supplement: Content::empty(), number: sheets.len() as u64 + 1 });
+        }
+    }
+    typst_layout::PagedDocument::new(sheets, doc.info().clone())
+}

@@ -502,11 +502,62 @@
   }
 }
 
+/// The part's name (the `instrument` header field) as a part score prints it
+/// at the top left of its first page: framed, when `border` is true.
+#let part-name(header, style: none, font: auto, rules: (), scope: (:), size: auto, border: true) = {
+  let v = header.at("instrument", default: none)
+  if v == none or v == "" { return none }
+  let ts = if style == none { (:) } else { style.text }
+  let size = if size == auto { ts.at("header-size", default: 11) * 1.2pt } else { size }
+  let f = if font != auto { font } else { _fonts(style, "title") }
+  let body = text(size: size, font: f, top-edge: "cap-height", bottom-edge: "baseline", styled("part-name", _field(v, scope: scope), rules, scope: scope))
+  if border { box(stroke: 0.6pt, inset: (x: 0.4em, y: 0.45em), body) } else { body }
+}
+
+#let _part-name-box(header, style, font, rules, scope, border) = part-name(header, style: style, font: font, rules: rules, scope: scope, border: border)
+
+/// A title page: the title, subtitle and part name in the upper third, the
+/// composer and the other credits under them, the copyright at the foot.
+#let title-page(header, style: none, font: auto, rules: (), scope: (:), border: true) = {
+  let ts = if style == none { (:) } else { style.text }
+  let size(k, d) = ts.at(k, default: d) * 1pt
+  let f = if font != auto { font } else { _fonts(style, "title") }
+  let display = if font != auto { font } else { _fonts(style, "display") }
+  set text(font: f, top-edge: "cap-height", bottom-edge: "baseline")
+  show: _music-symbols
+  let get(k) = { let v = header.at(k, default: none); if v == none or v == "" { none } else { _field(v, scope: scope) } }
+  let show-as(role, size) = text(size: size, font: if role in ("title", "subtitle") { display } else { f }, styled(role, get(role), rules, scope: scope))
+  // Groups of lines, with the space above each group.
+  let groups = ()
+  if get("dedication") != none { groups.push((0pt, show-as("dedication", size("header-size", 11)))) }
+  if get("title") != none { groups.push((size("title-size", 22) * 0.8, show-as("title", size("title-size", 22) * 1.4))) }
+  if get("subtitle") != none { groups.push((size("subtitle-size", 14) * 0.9, show-as("subtitle", size("subtitle-size", 14) * 1.2))) }
+  if get("instrument") != none { groups.push((size("title-size", 22) * 1.6, part-name(header, style: style, font: font, rules: rules, scope: scope, size: size("title-size", 22) * 0.8, border: border))) }
+  let credits = ("composer", "lyricist", "poet", "arranger", "opus").filter(k => get(k) != none)
+  for (i, k) in credits.enumerate() {
+    groups.push((if i == 0 { size("title-size", 22) * 1.6 } else { size("header-size", 11) * 0.8 }, show-as(k, size("header-size", 11) * 1.2)))
+  }
+  let items = ()
+  for (i, g) in groups.enumerate() {
+    if i > 0 { items.push(g.at(0)) }
+    items.push(g.at(1))
+  }
+  v(1fr)
+  align(center, stack(dir: ttb, ..items))
+  v(2fr)
+  let c = get("copyright")
+  if c != none { align(center, text(size: 8pt, styled("copyright", c, rules, scope: scope))) }
+}
+
 /// Typeset a title block from the score's header fields. Sizes come from the
 /// style (`text.title-size`, `text.subtitle-size`, `text.header-size`, in pt).
 /// Each field is Typst markup, shown under `rules` (the score's set and show
 /// rules: `#show title: set text(…)`, `#show composer: …`).
-#let title-block(header, style: none, font: auto, rules: (), scope: (:)) = {
+///
+/// With `part-name: true` (a part score), the `instrument` field goes at the
+/// top left, level with the title, as in Dorico's part layouts; `border`
+/// frames it.
+#let title-block(header, style: none, font: auto, rules: (), scope: (:), part-name: false, border: true) = {
   let ts = if style == none { (:) } else { style.text }
   let size(k, d) = ts.at(k, default: d) * 1pt
   let f = if font != auto { font } else { _fonts(style, "title") }
@@ -530,13 +581,31 @@
     if items.len() > 0 { items.push(size("subtitle-size", 14) * 0.85) }
     items.push(show-as("subtitle", size("subtitle-size", 14)))
   }
-  if items.len() > 0 {
+  let corner = if part-name and get("instrument") != none {
+    _part-name-box(header, style, font, rules, scope, border)
+  } else { none }
+  if items.len() > 0 or corner != none {
     set text(top-edge: "cap-height", bottom-edge: "baseline")
-    align(center, stack(dir: ttb, ..items))
+    let middle = if items.len() > 0 { stack(dir: ttb, ..items) } else { [] }
+    if corner == none {
+      align(center, middle)
+    } else {
+      // As wide again on the right, to keep the title in the middle; on a
+      // page too narrow for both, the part's name goes above the title.
+      layout(size => {
+        let w = measure(corner).width + 1pt
+        let gap = 0.8em.to-absolute()
+        if measure(middle).width + 2 * (w + gap) <= size.width {
+          grid(columns: (w, 1fr, w), column-gutter: gap, align(left + top, corner), align(center, middle), [])
+        } else {
+          stack(dir: ttb, spacing: gap, align(left, corner), align(center, middle))
+        }
+      })
+    }
   }
   let hs = size("header-size", 11)
   let left-col = ("lyricist", "poet").filter(k => get(k) != none).map(k => show-as(k, hs))
-  if get("instrument") != none { left-col.push(text(size: hs, style: "italic", get("instrument"))) }
+  if get("instrument") != none and not part-name { left-col.push(text(size: hs, style: "italic", styled("part-name", get("instrument"), rules, scope: scope))) }
   let right-col = ("composer", "arranger", "opus").filter(k => get(k) != none).map(k => show-as(k, hs))
   if left-col.len() + right-col.len() > 0 {
     v(0.4em)
@@ -625,34 +694,129 @@
   )
 }
 
+/// Where the music of an engraved document starts and ends, and how its
+/// pages are laid out, in `context`: the page numbers (from the page
+/// counter) of its first and last pages, the side its first page is on, and
+/// the pages before it (a title page, or a blank page).
+#let _music-pages(id, st) = {
+  let marks(kind) = query(metadata).filter(m => type(m.value) == dictionary and m.value.at("rastrum-music", default: none) == (id, kind))
+  let at(kind, default) = { let m = marks(kind); if m.len() == 0 { default } else { counter(page).at(m.first().location()).first() } }
+  let first = at("start", 1)
+  let last = at("end", first)
+  let n = last - first + 1
+  let p = st.page
+  let side = p.at("first-side", default: "auto")
+  let side = if side == "auto" { if n >= 2 and calc.even(n) { "left" } else { "right" } } else { side }
+  let binding = p.at("binding", default: "none")
+  let tp = p.at("title-page", default: "auto")
+  let title = tp == "on" or (tp == "auto" and binding != "none" and side == "left")
+  // Bound pages: odd pages are right-hand pages, so music on the left
+  // follows one page (the title page, or a blank one) and music on the
+  // right after a title page follows two.
+  let lead = if binding == "none" { if title { 1 } else { 0 } } else if side == "left" { 1 } else if title { 2 } else { 0 }
+  (first: first, last: last, side: side, binding: binding, title: title, lead: lead)
+}
+
+/// The side of page `n` (from the page counter): `"right"` or `"left"`.
+#let _side(n, m) = {
+  if m.binding != "none" { if calc.odd(n) { "right" } else { "left" } }
+  else if calc.even(n - m.first) { m.side } else if m.side == "left" { "right" } else { "left" }
+}
+
 /// Typeset precomputed engraving data (from `engrave` or the `rastrum` CLI)
 /// as a standalone document. The page comes from the engraving's style.
+///
+/// Part scores (`layout.template: "parts"`) follow Dorico's part layout: the
+/// part's name framed at the top left of the first page and no names before
+/// the systems; on the later pages a small running header with the part's
+/// name and the title, and the page number in the outer top corner (the
+/// right of a right-hand page, the left of a left-hand one). `page.first-side`,
+/// `page.binding`, `page.title-page` and `page.gutter` say how the pages
+/// face and are bound.
+///
+/// - id: tells the documents of one Typst file apart (see `part-scores`).
 #let engraved-document(
   data,
   font: auto,
   styles: default-styles,
   system-gap: auto,
   scope: (:),
+  id: 0,
 ) = {
   let st = data.style
-  let numbers = st.page.at("page-numbers")
+  let p = st.page
+  let numbers = p.at("page-numbers")
+  let part = st.at("layout", default: (:)).at("template", default: "score") == "parts"
+  let pos = p.at("number-position", default: "auto")
+  let top-numbers = numbers and (pos == "top" or (pos == "auto" and part))
+  let bottom-numbers = numbers and not top-numbers
+  let rh = p.at("running-header", default: "auto")
+  let running = rh == "on" or (rh == "auto" and part)
+  let border = p.at("part-name-border", default: true)
   let rules = _scope-rules(data, 0)
+  let field(k) = { let v = data.header.at(k, default: none); if v == none or v == "" { none } else { _field(v, scope: scope) } }
   let title = data.header.at("title", default: none)
+  let hs = st.text.at("header-size", default: 11) * 1pt
+  let binding = p.at("binding", default: "none")
+  let gutter = data.page.at("gutter_mm", default: 0) * 1mm
+  let args = _page-args(data)
+  if binding != "none" {
+    let m = args.margin
+    args.margin = (top: m.top, bottom: m.bottom, inside: m.left + gutter, outside: m.right)
+    args.insert("binding", left)
+  }
   set document(title: if title == none { none } else { _field(title, scope: scope) })
   set page(
-    .._page-args(data),
+    ..args,
+    header: context {
+      let n = counter(page).get().first()
+      let m = _music-pages(id, st)
+      if n <= m.first or n > m.last { return }
+      let side = _side(n, m)
+      let num = if top-numbers { text(size: hs, styled("page-number", str(n), rules, scope: scope)) } else { [] }
+      let words = (field("instrument"), field("title")).filter(x => x != none)
+      let middle = if running and words.len() > 0 {
+        text(size: hs * 0.8, styled("running-header", words.join([ – ]), rules, scope: scope))
+      } else { [] }
+      set text(top-edge: "cap-height", bottom-edge: "baseline")
+      grid(columns: (1fr, auto, 1fr),
+        align(left, if side == "left" { num }),
+        align(center, middle),
+        align(right, if side == "right" { num }))
+    },
     footer: context {
       let n = counter(page).get().first()
-      if n == 1 {
+      let m = _music-pages(id, st)
+      if n == m.first {
         align(center, text(size: 8pt, styled("copyright", _field(data.header.at("copyright", default: ""), scope: scope), rules, scope: scope)))
-      } else if numbers {
-        align(center, text(size: 9pt, str(n)))
+      } else if bottom-numbers and n > m.first and n <= m.last {
+        align(center, text(size: 9pt, styled("page-number", str(n), rules, scope: scope)))
       }
     },
   )
   set text(font: if font != auto { font } else { _fonts(st, "body") }, size: 10pt)
-  if st.page.at("title-block") { title-block(data.header, style: st, font: font, rules: rules, scope: scope) }
+  // The pages before the music: a title page, and a blank page when the
+  // music must start on a right-hand page of a bound document.
+  context {
+    let m = _music-pages(id, st)
+    if m.lead >= 1 {
+      if m.title { title-page(data.header, style: st, font: font, rules: rules, scope: scope, border: border) }
+      pagebreak()
+    }
+    if m.lead >= 2 { pagebreak(to: "odd") }
+  }
+  [#metadata((rastrum-music: (id, "start")))]
+  if p.at("title-block") { title-block(data.header, style: st, font: font, rules: rules, scope: scope, part-name: part, border: border) }
   render-systems(data, system-gap: system-gap, styles: styles, font: font, page-breaks: true, scope: scope)
+  [#metadata((rastrum-music: (id, "end")))]
+  // A booklet has a multiple of four pages; `rastrum compile` imposes them.
+  if binding == "booklet" {
+    context {
+      let total = counter(page).get().first()
+      let pad = calc.rem(4 - calc.rem(total, 4), 4)
+      for _ in range(pad) { pagebreak(); box() }
+    }
+  }
 }
 
 /// A complete standalone score document: page setup, title block, systems.
@@ -696,8 +860,35 @@
   let labels = if parts == auto { part-labels(src, files: files) } else { parts }
   let st = style
   if paper != none { st.insert("page.size", paper) }
-  for label in labels {
+  for (i, label) in labels.enumerate() {
+    let data = engrave(src, part: label, style: st, files: files, ..options)
+    // Each part of a bound set starts on a right-hand page of its own.
+    if i > 0 and data.style.page.at("binding", default: "none") != "none" { pagebreak(weak: true, to: "odd") }
     counter(page).update(1)
-    engraved-document(engrave(src, part: label, style: st, files: files, ..options), font: font, scope: scope)
+    engraved-document(data, font: font, scope: scope, id: i)
+  }
+}
+
+/// Impose a PDF as a saddle-stitched booklet: its pages, padded with blank
+/// ones to a multiple of four, two to a sheet twice as wide, in the order
+/// that folds into the book when the sheets are printed on both sides
+/// (flipped on the short edge) and folded in the middle. `rastrum compile`
+/// does this itself for a score with `page.binding: "booklet"`; this is for
+/// a PDF written another way, or by an installed Typst.
+///
+/// - pdf: the PDF's bytes, `read("part.pdf", encoding: none)`.
+/// - pages: how many pages it has.
+#let booklet(pdf, pages: 1) = {
+  let n = calc.ceil(pages / 4) * 4
+  let pg(i) = if i < pages { image(pdf, format: "pdf", page: i + 1) } else { none }
+  context {
+    let size = measure(image(pdf, format: "pdf", page: 1))
+    set page(width: size.width * 2, height: size.height, margin: 0pt, header: none, footer: none, numbering: none)
+    for s in range(calc.quo(n, 4)) {
+      for (l, r) in ((n - 1 - 2 * s, 2 * s), (2 * s + 1, n - 2 - 2 * s)) {
+        if l != n - 1 or s > 0 { pagebreak(weak: true) }
+        grid(columns: (size.width, size.width), rows: size.height, pg(l), pg(r))
+      }
+    }
   }
 }

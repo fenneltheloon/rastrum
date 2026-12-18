@@ -449,6 +449,9 @@ pub fn typeset_with(engraved: &rastrum_core::Output, dir: PathBuf, files: Option
     generated.extend(svgs);
     if external::active() {
         let _ = dir;
+        if engraved.style.page.binding == "booklet" {
+            eprintln!("warning: an installed Typst writes a booklet's pages in reading order, not imposed on sheets; impose them with the Typst package's `booklet` function");
+        }
         let mut job = external::Job::generated(&main, generated)?;
         if !system_fonts {
             job = job.without_system_fonts();
@@ -476,6 +479,8 @@ fn typeset_embedded(engraved: &rastrum_core::Output, dir: PathBuf, files: Option
         w.add_project_file(&path, data);
     }
     let errs = match w.compile_raw() {
+        // A booklet is written as its sheets, ready to print and fold.
+        Ok(doc) if engraved.style.page.binding == "booklet" => return Ok(Doc::Paged(doc::impose_booklet(&doc))),
         Ok(doc) => return Ok(Doc::Paged(doc)),
         Err(errs) => errs,
     };
@@ -1130,6 +1135,27 @@ mod tests {
     }
 
     use super::*;
+
+    /// A booklet's pages, padded to a multiple of four, go two to a sheet.
+    #[cfg(feature = "embed-typst")]
+    #[test]
+    fn booklets_are_imposed_on_sheets() {
+        let bars = "c'8 d e f g a b c | ".repeat(8);
+        let src = format!("#set page(paper: \"a6\")\n#time(4/4)\n#part(fl)[ {bars} c1 |. ]\n");
+        let pages = |style: serde_json::Value| {
+            let out = rastrum_core::engrave(&src, &Options { style, ..Default::default() }).unwrap();
+            match typeset(&out, std::env::temp_dir()).unwrap() {
+                Doc::Paged(d) => d.pages().iter().map(|p| (p.frame.width().to_mm().round(), p.frame.height().to_mm().round())).collect::<Vec<_>>(),
+                _ => unreachable!(),
+            }
+        };
+        let plain = pages(serde_json::json!({}));
+        assert!(plain.len() >= 2 && plain.iter().all(|&p| p == (105.0, 148.0)), "{plain:?}");
+        // Music that starts on the left gets a title page before it.
+        let lead = if plain.len() % 2 == 0 { 1 } else { 0 };
+        let sheets = pages(serde_json::json!({"page.binding": "booklet"}));
+        assert_eq!(sheets, vec![(210.0, 148.0); (plain.len() + lead).div_ceil(4) * 2], "{} pages", plain.len());
+    }
 
     #[test]
     fn set_values_are_typed() {

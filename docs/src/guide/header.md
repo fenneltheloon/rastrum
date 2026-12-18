@@ -25,7 +25,8 @@ keeps its underscores. `none` removes a field set earlier.
 |---|---|
 | `title`, `subtitle`, `dedication` | centred above the music |
 | `composer`, `arranger`, `opus` | right |
-| `lyricist`, `poet`, `instrument` | left, in italics |
+| `lyricist`, `poet` | left, in italics |
+| `instrument` | left, in italics; in a part score, at the top left in a frame, and in the running header of later pages. A part score fills it in with the part's name (see [the part layout](../layout/parts.md#the-part-layout)) |
 | `copyright` | foot of the first page |
 | `piece`, `date`, `source`, `tagline` | stored in the output's `header` for your own layouts |
 
@@ -33,8 +34,8 @@ In markup, write `\[` and `\]` for brackets: `title: [Suite \[No. 2\]]`.
 The older spellings, `#title[Sonatina]` and `title "Sonatina"`, are errors
 that show the set rule to write instead.
 
-Every field but `instrument` is an [element](../layout/rules.md) that set and
-show rules style:
+Every field is an [element](../layout/rules.md) that set and show rules style
+(`instrument` is the `part-name` element):
 
 ```rastrum,page
 #set info(title: [Sonatina], composer: "A. Composer")
