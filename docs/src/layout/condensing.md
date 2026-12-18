@@ -39,7 +39,8 @@ By default, consecutive parts with the same instrument are paired: two flutes,
 two oboes, four horns (as 1.2 and 3.4), and so on, up to
 `condense.max-players` per staff. Families in `condense.exclude-families`,
 by default strings, voices, keyboards and percussion, are never condensed
-automatically. Divisi strings and choirs are usually notated differently.
+automatically. Divisi strings and choirs are usually notated differently:
+see [Divisi](../guide/divisi.md).
 
 ```text
 #set condense(

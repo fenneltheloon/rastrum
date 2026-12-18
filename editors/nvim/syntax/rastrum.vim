@@ -15,7 +15,7 @@ syn region  rastrumString start=+"+ skip=+\\.+ end=+"+ contains=@Spell
 " Generic commands first: the more specific matches below win.
 syn match   rastrumCommand "\(^\|[^A-Za-z0-9]\)\zs#[A-Za-z_][A-Za-z0-9_-]*"
 syn match   rastrumKeyword "#\(let\|include\|set\|show\)\>"
-syn match   rastrumStructure "#\(part\|staff\|voices\|movement\|global\|score\|parts\|lyrics\|dynamics\|chords\|only\|cue\|tab\)\>"
+syn match   rastrumStructure "#\(part\|staff\|voices\|divisi\|movement\|global\|score\|parts\|lyrics\|dynamics\|chords\|only\|cue\|tab\)\>"
 syn match   rastrumDynamic "#\(p\{1,6}\|f\{1,6}\|mp\|mf\|sfz\=\|sffz\|sfpp\=\|fp\|fz\|rfz\=\|sfzp\|n\|pf\)\>"
 syn match   rastrumDynamic "\(\S\)\@<=-!\=\(p\{1,6}\|f\{1,6}\|mp\|mf\|sfz\=\|sffz\|sfpp\=\|fp\|fz\|rfz\=\|sfzp\|n\|pf\)[<>]\="
 syn match   rastrumDynamic "\(\S\)\@<=-[<>!]\(@[A-Za-z0-9_-]\+\)\="

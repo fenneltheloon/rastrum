@@ -15,7 +15,7 @@
 ;; Commands: `#name`. Structural ones are keywords.
 (command name: (command_name) @function)
 ((command name: (command_name) @keyword)
-  (#match? @keyword "^#(part|staff|voices|movement|global|score|parts|lyrics|dynamics|chords|only|cue|tab)$"))
+  (#match? @keyword "^#(part|staff|voices|divisi|movement|global|score|parts|lyrics|dynamics|chords|only|cue|tab)$"))
 ((command name: (command_name) @constant.builtin)
   (#match? @constant.builtin "^#(p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|fp|fz|rfz?|sfzp|n|pf|[<>!])$"))
 (call name: (word) @function)
@@ -53,10 +53,10 @@
  (#any-of? @function.builtin
   "accent" "acciaccatura" "anacrusis" "appoggiatura" "attacca" "autobeam" "bar-count"
   "bar-repeat" "barre" "beamgroups" "beaming" "break" "breath" "breathe" "caesura" "capo"
-  "chords" "clef" "coda" "count" "cresc" "cue" "decresc" "dim" "downbow" "drawbars" "dynamics"
+  "chords" "clef" "coda" "count" "cresc" "cue" "decresc" "dim" "divisi" "downbow" "drawbars" "dynamics"
   "ending" "f" "fermata" "ff" "fff" "finger" "fingering" "flageolet" "fp" "fz" "global" "grace"
   "endline" "hand" "harmonic" "head" "key" "lh" "line" "linebreak" "loco" "lyrics" "manual" "marcato" "mark"
-  "markup" "mf" "mordent" "movement" "mp" "n" "nobeam" "notehead" "oneVoice" "only" "open"
+  "markup" "mf" "mordent" "movement" "mp" "n" "nobeam" "notehead" "oneVoice" "only" "open" "ossia" "ossia"
   "ottava" "p" "part" "partial" "parts" "ped" "pedal" "pedals" "pedup" "percent" "pickup"
   "position" "pp" "ppp" "prall" "registration" "rehearsal" "repeat-bars" "retake" "rf" "rfz" "rh" "score"
   "segno" "sf" "sffz" "sfp" "sfz" "slashed-grace" "slashes" "snap" "snappizz" "staccatissimo"

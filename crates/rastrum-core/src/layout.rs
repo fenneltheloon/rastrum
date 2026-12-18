@@ -356,6 +356,8 @@ struct Engraver<'a> {
     chords: HashMap<(usize, usize, usize), (ChordDrawn, Option<ChordDrawn>)>,
     /// The system-wide line's symbols at concert pitch, for spacing.
     system_chord_widths: Vec<f64>,
+    /// Each system's stretch of time, once the systems are planned.
+    system_times: Vec<(Frac, Frac)>,
 }
 
 use crate::chord_symbols::Drawn as ChordDrawn;
@@ -385,12 +387,20 @@ pub fn engrave(score: &Score, style: &Style, page: &PageOut, opts: &Options) -> 
         finger_edges: Default::default(),
         chords: HashMap::new(),
         system_chord_widths: vec![],
+        system_times: vec![],
     };
     e.compute_chords();
     e.compute_activity();
     e.compute_shapes();
     e.compute_units();
     let systems = e.break_systems();
+    e.system_times = systems
+        .iter()
+        .map(|p| {
+            let (a, b) = (e.units[p.units.start].first, e.units[p.units.end - 1].last);
+            (score.measures[a].start, score.measures[b].start + score.measures[b].len)
+        })
+        .collect();
     let mut out = Output {
         width: page.line_width,
         systems: vec![],
@@ -423,6 +433,14 @@ struct SystemPlan {
     /// Per unit of the system: column positions and width before justification.
     cols: Vec<Vec<(Frac, f64, f64)>>,
     widths: Vec<f64>,
+}
+
+impl SystemPlan {
+    /// The plan in units `k` times as large (for a staff drawn at `1/k`
+    /// size and then reduced: an ossia staff).
+    fn scaled(&self, k: f64) -> SystemPlan {
+        SystemPlan { prefix: self.prefix * k, indent: self.indent * k, scale: self.scale * k, unit_x: self.unit_x.iter().map(|x| x * k).collect(), ..self.clone() }
+    }
 }
 
 /// Horizontal layout of the clef / key / time prefix at a system start.
@@ -1408,12 +1426,16 @@ impl<'a> Engraver<'a> {
         if t.is_zero() {
             return 0.0;
         }
+        // An ossia staff starting here also shows its key signature after its clef.
         let w = self
             .s
             .staves
             .iter()
-            .flat_map(|st| st.clefs.iter().filter(|(ct, _)| *ct == t && st.clefs_after.contains(ct)))
-            .map(|(_, c)| c.change_width())
+            .flat_map(|st| st.clefs.iter().filter(|(ct, _)| *ct == t && st.clefs_after.contains(ct)).map(move |c| (st, c)))
+            .map(|(st, (_, c))| match &st.ossia {
+                Some(o) => (c.change_width() + if st.key_at(t).fifths() != 0 { key_width(st.key_at(t), None) + 0.4 } else { 0.0 }) * o.scale,
+                None => c.change_width(),
+            })
             .fold(0.0, f64::max);
         if w > 0.0 { w + CLEF_CHANGE_GAP + 0.4 } else { 0.0 }
     }
@@ -1439,6 +1461,22 @@ impl<'a> Engraver<'a> {
         if n.is_empty() { None } else { Some(n.to_string()) }
     }
 
+    /// The name of a part's divided staff `k` in a system from `t`: the
+    /// part's name and the division (`Vln. I 2`, `Vln. I solo`).
+    fn divided_name(&self, p: &crate::model::Part, first: bool, t: Frac, k: usize) -> Option<String> {
+        let name = self.name_of(p, first, t);
+        if !self.st.divisi.staff_labels {
+            return if k == 0 { name } else { None };
+        }
+        // The widest divisi on staves in the system names the staves.
+        let d = p.divisi.iter().filter(|d| d.mode == crate::ast::DivisiMode::Staves && d.end > t).min_by_key(|d| d.start)?;
+        let label = d.names.get(k.min(d.names.len().saturating_sub(1)))?;
+        Some(match name {
+            Some(n) => format!("{n} {label}"),
+            None => label.clone(),
+        })
+    }
+
     fn names_width(&self, first: bool) -> f64 {
         let mut w: f64 = 0.0;
         for p in &self.s.parts {
@@ -1448,6 +1486,16 @@ impl<'a> Engraver<'a> {
                 if let Some(name) = self.name_of(p, first, t) {
                     for line in name.split('\n') {
                         w = w.max(text_width(line, self.st.text.name_size, false));
+                    }
+                }
+            }
+            // Divided staves: the name and the division.
+            for d in p.divisi.iter().filter(|d| d.mode == crate::ast::DivisiMode::Staves) {
+                for k in 0..d.divisions {
+                    if let Some(name) = self.divided_name(p, first, d.start, k) {
+                        for line in name.split('\n') {
+                            w = w.max(text_width(line, self.st.text.name_size, false));
+                        }
                     }
                 }
             }
@@ -1464,7 +1512,12 @@ impl<'a> Engraver<'a> {
             sp = sp.max(0.8 + self.st.brackets.brace_width);
         }
         if !self.bracket_groups().is_empty() {
-            sp = sp.max(1.4 + self.st.brackets.thickness + if self.s.parts.iter().any(|p| p.staves.len() > 1) { self.st.brackets.brace_width + 0.4 } else { 0.0 });
+            let braces = self.s.parts.iter().any(|p| p.staves.len() > 1 && p.divisi.is_empty());
+            sp = sp.max(1.4 + self.st.brackets.thickness + if braces { self.st.brackets.brace_width + 0.4 } else { 0.0 });
+        }
+        // Room for a sub-bracket outside the bracket.
+        if self.st.divisi.sub_bracket && self.s.parts.iter().any(|p| p.divisi.iter().any(|d| d.mode == crate::ast::DivisiMode::Staves)) {
+            sp += 1.0;
         }
         sp
     }
@@ -1770,8 +1823,36 @@ impl<'a> Engraver<'a> {
     /// Which staves are shown in a system (empty staves may be hidden).
     fn visible_staves(&self, m_first: usize, m_last: usize, sys_index: usize) -> Vec<bool> {
         let s = self.s;
+        let mut vis = self.visible_staves_base(m_first, m_last, sys_index);
+        // An ossia staff shows over its music, beside a shown staff of its part.
+        let (from, to) = (s.measures[m_first].start, s.measures[m_last].start + s.measures[m_last].len);
+        for p in &s.parts {
+            let others = p.staves.clone().any(|i| vis[i] && s.staves[i].ossia.is_none());
+            for si in p.staves.clone() {
+                if let Some(o) = &s.staves[si].ossia {
+                    vis[si] = others && o.overlaps(from, to);
+                }
+            }
+        }
+        vis
+    }
+
+    fn visible_staves_base(&self, m_first: usize, m_last: usize, sys_index: usize) -> Vec<bool> {
+        let s = self.s;
         let hide = self.st.staves.hide_empty || (self.st.condense.enabled && self.st.condense.hide_empty_staves);
         let mut vis = vec![true; s.staves.len()];
+        // A divided section shows its divided staves in a system that holds
+        // a divisi on staves, and its own staff otherwise.
+        let (from, to) = (s.measures[m_first].start, s.measures[m_last].start + s.measures[m_last].len);
+        for p in s.parts.iter().filter(|p| p.staves.len() > 1 && !p.divisi.is_empty()) {
+            let n = p.divided_staves(from, to);
+            for si in p.staves.clone() {
+                vis[si] = match s.staves[si].divisi {
+                    Some(k) => k < n,
+                    None => n == 0,
+                };
+            }
+        }
         // Tacet players shown for the movement's first system only.
         if sys_index > 0 {
             for p in s.parts.iter().filter(|p| p.tacet) {
@@ -1784,7 +1865,7 @@ impl<'a> Engraver<'a> {
             return vis;
         }
         for p in s.parts.iter().filter(|p| !p.tacet) {
-            let empty = s.staves[p.staves.clone()].iter().all(|st| {
+            let empty = s.staves[p.staves.clone()].iter().enumerate().filter(|(k, _)| vis[p.staves.start + k]).all(|(_, st)| {
                 st.voices.iter().all(|v| v.events.iter().filter(|e| e.measure >= m_first && e.measure <= m_last).all(|e| e.kind != EvKind::Note))
             });
             if empty {
@@ -1862,10 +1943,13 @@ impl<'a> Engraver<'a> {
         let x_end = self.unit_end_x(plan, plan.units.end - 1);
         let staff_count = s.staves.len();
         let vis = self.visible_staves(m_first, m_last, sys_index);
-        let top_staff = vis.iter().position(|v| *v).unwrap_or(0);
-        let bottom_staff = vis.iter().rposition(|v| *v).unwrap_or(0);
+        // The staves without ossia staves: what barlines, brackets, names and
+        // system marks go by.
+        let main_vis: Vec<bool> = vis.iter().enumerate().map(|(i, v)| *v && s.staves[i].ossia.is_none()).collect();
+        let top_staff = main_vis.iter().position(|v| *v).unwrap_or(0);
+        let bottom_staff = main_vis.iter().rposition(|v| *v).unwrap_or(0);
 
-        let chord_staves = self.system_chord_staves(&vis);
+        let chord_staves = self.system_chord_staves(&main_vis);
 
         // Draw each staff into its own canvas (y relative to its middle line).
         let mut canvases: Vec<Option<Canvas>> = vec![];
@@ -1877,6 +1961,13 @@ impl<'a> Engraver<'a> {
             let mut c = Canvas::new();
             // Texts on a staff follow the rules where its part's music starts.
             c.scope = s.parts[s.staves[si].part].scope;
+            if let Some(o) = &s.staves[si].ossia {
+                // An ossia staff: drawn at full size in units 1/k as large, then reduced.
+                let k = o.scale;
+                self.draw_staff(&mut c, &plan.scaled(1.0 / k), si, sys_index, m_first, m_last, x0 / k, x_end / k, false, false, false);
+                canvases.push(Some(c.scaled(k)));
+                continue;
+            }
             self.draw_staff(&mut c, plan, si, sys_index, m_first, m_last, x0, x_end, si == top_staff, si == bottom_staff, chord_staves[si]);
             canvases.push(Some(c));
         }
@@ -1887,17 +1978,25 @@ impl<'a> Engraver<'a> {
         for si in 0..staff_count {
             let Some(c) = &canvases[si] else { continue };
             let st = &s.staves[si];
-            let half = staff_half_height(st);
-            let top_ext = c.min_y.min(-half).min(-2.0);
+            let k = self.staff_k(si);
+            let half = staff_half_height(st) * k;
+            let top_ext = c.min_y.min(-half).min(-2.0 * k);
             let y = match prev {
                 None => -top_ext,
                 Some(pi) => {
                     let ps = &s.staves[pi];
                     let pc = canvases[pi].as_ref().unwrap();
-                    let prev_bot = pc.max_y.max(staff_half_height(ps)).max(2.0);
-                    let min_gap = if ps.part == st.part { self.st.staves.gap_within_part } else { self.st.staves.gap };
+                    let pk = self.staff_k(pi);
+                    let prev_bot = pc.max_y.max(staff_half_height(ps) * pk).max(2.0 * pk);
+                    let min_gap = if st.ossia.is_some() || ps.ossia.is_some() {
+                        self.st.staves.gap_within_part.min(3.0)
+                    } else if ps.part == st.part {
+                        self.st.staves.gap_within_part
+                    } else {
+                        self.st.staves.gap
+                    };
                     let need = prev_bot + self.st.staves.clearance - top_ext;
-                    mids[pi] + need.max(min_gap + staff_half_height(ps) + half)
+                    mids[pi] + need.max(min_gap + staff_half_height(ps) * pk + half)
                 }
             };
             mids[si] = y;
@@ -1911,11 +2010,32 @@ impl<'a> Engraver<'a> {
         }
 
         // Barlines and connections.
-        sys.in_color(Style::color(&self.st.barlines.color), |c| self.draw_barlines(c, plan, &mids, &vis, x0));
-        self.draw_brackets(&mut sys, &mids, &vis, x0);
+        sys.in_color(Style::color(&self.st.barlines.color), |c| {
+            self.draw_barlines(c, plan, &mids, &main_vis, x0);
+            self.draw_ossia_barlines(c, plan, &mids, &vis, x0);
+        });
+        self.draw_brackets(&mut sys, &mids, &main_vis, x0);
         for p in &s.parts {
+            // Divided staves: each named on its own.
+            let t0 = s.measures[first_unit.first].start;
+            if p.staves.clone().any(|i| main_vis[i] && s.staves[i].divisi.is_some()) {
+                let size = self.st.text.name_size;
+                sys.scope = p.scope;
+                for si in p.staves.clone().filter(|&i| main_vis[i]) {
+                    let Some(name) = self.divided_name(p, sys_index == 0, t0, s.staves[si].divisi.unwrap_or(0)) else { continue };
+                    let lines: Vec<&str> = name.split('\n').collect();
+                    let cy = mids[si] + size * 0.33 - (lines.len() as f64 - 1.0) * size * 0.6;
+                    sys.linked((si, 0, 0), Drawn::Part, |sys| {
+                        for (li, line) in lines.iter().enumerate() {
+                            sys.text(x0 - self.bracket_space() - 1.0, cy + li as f64 * size * 1.2, *line, size, "end", "normal", "name");
+                        }
+                    });
+                }
+                sys.scope = 0;
+                continue;
+            }
             let Some(name) = self.name_of(p, sys_index == 0, s.measures[first_unit.first].start) else { continue };
-            let shown: Vec<usize> = p.staves.clone().filter(|&i| vis[i]).collect();
+            let shown: Vec<usize> = p.staves.clone().filter(|&i| main_vis[i]).collect();
             if shown.is_empty() {
                 continue;
             }
@@ -2001,10 +2121,115 @@ impl<'a> Engraver<'a> {
     }
 
     fn staff_top(&self, mids: &[f64], i: usize) -> f64 {
-        mids[i] - staff_half_height(&self.s.staves[i]).max(if self.s.staves[i].lines == 1 { 1.0 } else { 0.0 })
+        mids[i] - staff_half_height(&self.s.staves[i]).max(if self.s.staves[i].lines == 1 { 1.0 } else { 0.0 }) * self.staff_k(i)
     }
     fn staff_bot(&self, mids: &[f64], i: usize) -> f64 {
-        mids[i] + staff_half_height(&self.s.staves[i]).max(if self.s.staves[i].lines == 1 { 1.0 } else { 0.0 })
+        mids[i] + staff_half_height(&self.s.staves[i]).max(if self.s.staves[i].lines == 1 { 1.0 } else { 0.0 }) * self.staff_k(i)
+    }
+    /// The size of staff `i` against a normal staff (an ossia staff is smaller).
+    fn staff_k(&self, i: usize) -> f64 {
+        self.s.staves[i].ossia.as_ref().map_or(1.0, |o| o.scale)
+    }
+
+    /// The staff an ossia staff belongs to: the nearest other shown staff of
+    /// its part, below it if it is above.
+    fn ossia_host(&self, si: usize, vis: &[bool]) -> Option<usize> {
+        let s = self.s;
+        let st = &s.staves[si];
+        let o = st.ossia.as_ref()?;
+        let p = &s.parts[st.part];
+        let ok = |i: &usize| vis[*i] && s.staves[*i].ossia.is_none();
+        if o.above { (si + 1..p.staves.end).find(ok) } else { (p.staves.start..si).rev().find(ok) }
+    }
+
+    /// Where the music of an ossia segment `start..end` begins and ends on its
+    /// staff in this system, if it is in it.
+    fn ossia_extent(&self, plan: &SystemPlan, si: usize, start: Frac, end: Frac, x0: f64, x_end: f64) -> Option<(f64, f64)> {
+        let s = self.s;
+        let (m_first, m_last) = (self.units[plan.units.start].first, self.units[plan.units.end - 1].last);
+        let (sys_start, sys_end) = (s.measures[m_first].start, s.measures[m_last].start + s.measures[m_last].len);
+        if end <= sys_start || start >= sys_end {
+            return None;
+        }
+        let st = &s.staves[si];
+        let a = if start <= sys_start {
+            x0
+        } else {
+            let mi = s.measure_at(start);
+            let clef = st.clef_at(start);
+            // The staff begins at its clef (after the barline, or before the note).
+            let shows_clef = self.st.ossia.clef && st.clefs.iter().any(|c| c.0 == start);
+            if shows_clef {
+                self.clef_change_x(plan, si, start, mi, clef) - 0.4
+            } else if s.measures[mi].start == start {
+                self.barline_x_before(plan, mi) + 0.1
+            } else {
+                self.x_of(plan, start, mi) - 1.0
+            }
+        };
+        let b = if end >= sys_end {
+            x_end
+        } else {
+            let mi = s.measure_at(end);
+            if s.measures[mi].start == end { self.barline_x_before(plan, mi) } else { self.x_of(plan, end, mi) - 0.8 }
+        };
+        Some((a, b))
+    }
+
+    /// x of the barline at the start of measure `mi` (not the first of its system).
+    fn barline_x_before(&self, plan: &SystemPlan, mi: usize) -> f64 {
+        let ui = self.unit_of_measure[mi];
+        if self.units[ui].first == mi && ui > plan.units.start {
+            self.unit_end_x(plan, ui - 1)
+        } else {
+            self.inner_bar_x(plan, self.s.measures[mi].start, mi)
+        }
+    }
+
+    /// Ossia staves' barlines (Gould, "The ossia"): a solid line joins an
+    /// ossia staff to its part's staff at the start of a system; each barline
+    /// inside or at the end of an ossia goes through the ossia staff, and a
+    /// dotted line joins it to the part's staff. Where an ossia starts at a
+    /// barline, only the dotted line between the staves is drawn there.
+    fn draw_ossia_barlines(&self, c: &mut Canvas, plan: &SystemPlan, mids: &[f64], vis: &[bool], x0: f64) {
+        let s = self.s;
+        let thin = self.st.barlines.thin_thickness;
+        let (m_first, m_last) = (self.units[plan.units.start].first, self.units[plan.units.end - 1].last);
+        let sys_start = s.measures[m_first].start;
+        let style = self.st.ossia.barlines.as_str();
+        for si in (0..s.staves.len()).filter(|&i| vis[i]) {
+            let Some(o) = &s.staves[si].ossia else { continue };
+            let Some(host) = self.ossia_host(si, vis) else { continue };
+            let k = o.scale;
+            // The gap between the staves, from the ossia's edge to the host's.
+            let (gap_a, gap_b) = if o.above { (self.staff_bot(mids, si), self.staff_top(mids, host)) } else { (self.staff_bot(mids, host), self.staff_top(mids, si)) };
+            let join = |c: &mut Canvas, x: f64| match style {
+                "none" => {}
+                "solid" => c.line(x - thin / 2.0, gap_a, x - thin / 2.0, gap_b, thin),
+                _ => c.dashed(x - thin / 2.0, gap_a, x - thin / 2.0, gap_b, thin, 0.4, 0.3),
+            };
+            // System start: a solid line through both, when the ossia is there.
+            if o.segments.iter().any(|g| g.0 <= sys_start && g.1 > sys_start) {
+                let (a, b) = if o.above { (si, host) } else { (host, si) };
+                c.line(x0, self.staff_top(mids, a), x0, self.staff_bot(mids, b), thin);
+            }
+            for ui in plan.units.clone() {
+                let u = &self.units[ui];
+                let x = self.unit_end_x(plan, ui);
+                let t = s.measures[u.last].start + s.measures[u.last].len;
+                let through = o.segments.iter().any(|g| g.0 < t && t <= g.1);
+                let starts = o.segments.iter().any(|g| g.0 == t) && ui + 1 < plan.units.end;
+                if through {
+                    let kind = self.bar_end_kind(u.last);
+                    let kind = if matches!(kind, BarType::RepeatEnd | BarType::RepeatStart | BarType::RepeatBoth) { BarType::Single } else { kind };
+                    self.barline(c, x, self.staff_top(mids, si), self.staff_bot(mids, si), kind, &[mids[si]], &[&s.staves[si]]);
+                }
+                if (through || starts) && u.last < m_last + 1 {
+                    join(c, x);
+                }
+            }
+            let _ = k;
+        }
     }
 
     fn draw_barlines(&self, c: &mut Canvas, plan: &SystemPlan, mids: &[f64], vis: &[bool], x0: f64) {
@@ -2218,6 +2443,22 @@ impl<'a> Engraver<'a> {
                 c.glyph_scaled("brace", x0 - 0.3 - bw, bot, sx, sy);
             }
         }
+        // Sub-brackets joining a section's divided staves, outside the bracket.
+        if self.st.divisi.sub_bracket {
+            for p in s.parts.iter().filter(|p| !p.divisi.is_empty()) {
+                let shown: Vec<usize> = p.staves.clone().filter(|&i| vis[i] && s.staves[i].divisi.is_some()).collect();
+                if shown.len() < 2 {
+                    continue;
+                }
+                let top = self.staff_top(mids, shown[0]);
+                let bot = self.staff_bot(mids, *shown.last().unwrap());
+                let x = x0 - self.bracket_space() + 0.35;
+                let w = 0.16;
+                c.rect(x, top, w, bot - top);
+                c.rect(x, top, 0.9, w);
+                c.rect(x, bot - w, 0.9, w);
+            }
+        }
         // Brackets for instrument families.
         let t = self.st.brackets.thickness;
         for (a, b) in self.bracket_groups() {
@@ -2290,36 +2531,66 @@ impl<'a> Engraver<'a> {
             self.draw_tab_staff(c, plan, si, sys_index, m_first, m_last, x0, x_end, is_top, is_bottom, system_chords);
             return;
         }
-        // Staff lines.
+        let m0 = &s.measures[m_first];
+        // Staff lines: over the system, or an ossia staff's music in it.
+        let line_runs: Vec<(f64, f64)> = match &st.ossia {
+            Some(o) => o.segments.iter().filter_map(|g| self.ossia_extent(plan, si, g.0, g.1, x0, x_end)).collect(),
+            None => vec![(x0, x_end)],
+        };
         c.in_color(self.staff_color(), |c| {
-            for p in staff_line_positions(st.lines) {
-                c.line(x0, ypos(p), x_end, ypos(p), self.st.staves.line_thickness);
+            for &(a, b) in &line_runs {
+                for p in staff_line_positions(st.lines) {
+                    c.line(a, ypos(p), b, ypos(p), self.st.staves.line_thickness);
+                }
             }
         });
-        // Prefix: clef, key, time.
-        let m0 = &s.measures[m_first];
+        if let Some(o) = &st.ossia {
+            // Its key signature after the clef where it starts at a barline.
+            for g in &o.segments {
+                if g.0 <= m0.start || g.0 >= s.measures[m_last].start + s.measures[m_last].len || !st.clefs_after.contains(&g.0) || !self.st.ossia.clef {
+                    continue;
+                }
+                let key = st.key_at(g.0);
+                if key.fifths() == 0 {
+                    continue;
+                }
+                let mi = s.measure_at(g.0);
+                let clef = st.clef_at(g.0);
+                let kx = self.clef_change_x(plan, si, g.0, mi, clef) + clef.change_width() + 0.3;
+                c.linked((si, 0, 0), Drawn::Key(g.0), |c| self.draw_key(c, kx, key, None, clef));
+            }
+        }
+        // Prefix: clef, key, time (an ossia staff's only where it is there).
+        let at_start = st.ossia.as_ref().is_none_or(|o| o.segments.iter().any(|g| g.0 <= m0.start && g.1 > m0.start));
         let pf = self.prefix(plan.units.start, sys_index == 0);
         let clef = st.clef_at(m0.start);
         let ci = clef.info();
-        c.linked((si, 0, 0), Drawn::Clef(m0.start), |c| c.glyph(ci.glyph, x0 + pf.clef_x, ypos(ci.glyph_pos)));
+        if at_start {
+            c.linked((si, 0, 0), Drawn::Clef(m0.start), |c| c.glyph(ci.glyph, x0 + pf.clef_x, ypos(ci.glyph_pos)));
+        }
         let key = st.key_at(m0.start);
-        if key.fifths() != 0 {
+        if key.fifths() != 0 && at_start {
             c.linked((si, 0, 0), Drawn::Key(m0.start), |c| self.draw_key(c, x0 + pf.key_x, key, None, clef));
         }
         let b0 = &st.bars[st.bar_at(m0.start)];
-        if sys_index == 0 || (b0.show_time && b0.start == m0.start) {
+        if at_start && (sys_index == 0 || (b0.show_time && b0.start == m0.start)) {
             let tw = self.max_time_width(m0.start);
             let w = time_sig_width(&b0.time);
             c.linked((si, 0, 0), Drawn::Time(b0.start), |c| self.draw_time(c, x0 + pf.time_x + (tw - w) / 2.0, &b0.time));
         }
 
         // Bar numbers.
-        self.draw_bar_numbers(c, plan, si, sys_index, m_first, x0, is_top);
+        if st.ossia.is_none() {
+            self.draw_bar_numbers(c, plan, si, sys_index, m_first, x0, is_top);
+        }
 
         // Mid-system key/time changes.
         for ui in plan.units.clone().skip(1) {
             let u = &self.units[ui];
             let m = &s.measures[u.first];
+            if st.ossia.as_ref().is_some_and(|o| !o.segments.iter().any(|g| g.0 < m.start && g.1 > m.start)) {
+                continue;
+            }
             let mut cx = plan.unit_x[ui - plan.units.start] - u.change_width + 0.5 + self.clef_after_width(m.start);
             let bi = st.bar_at(m.start);
             let b = &st.bars[bi];
@@ -2360,27 +2631,12 @@ impl<'a> Engraver<'a> {
             if mi < m_first || mi > m_last || *t == s.measures[m_first].start {
                 continue;
             }
+            if st.ossia.is_some() && !self.st.ossia.clef {
+                continue;
+            }
             let info = clef.info();
-            let ex = self.x_of(plan, *t, mi);
             let g = clef.change_glyph();
-            let first_of_unit = self.units[self.unit_of_measure[mi]].first == mi && self.unit_of_measure[mi] > plan.units.start;
-            let gx = if s.measures[mi].start == *t && st.clefs_after.contains(t) && first_of_unit {
-                // After the barline (a cue's clef), before any key or time change.
-                plan.unit_x[self.unit_of_measure[mi] - plan.units.start] - self.units[self.unit_of_measure[mi]].change_width + 0.5
-            } else if s.measures[mi].start == *t {
-                // Before the barline, clear of it.
-                let ui = self.unit_of_measure[mi];
-                let bar_x = if self.units[ui].first == mi && ui > plan.units.start {
-                    plan.unit_x[ui - plan.units.start] - self.units[ui].change_width - self.bar_end_reach(mi - 1)
-                } else {
-                    ex - 1.2 + CLEF_CHANGE_GAP
-                };
-                bar_x - clef.change_width() - CLEF_CHANGE_GAP
-            } else {
-                // Left of a key change at the same time.
-                let key_room = st.inner_key_at(*t).map_or(0.0, |(k, old)| self.mid_key_room(k, old));
-                ex - clef.change_width() - 0.8 - self.max_left_at(si, *t) - key_room
-            };
+            let gx = self.clef_change_x(plan, si, *t, mi, *clef);
             let k = clef.change_scale();
             c.linked((si, 0, 0), Drawn::Clef(*t), |c| c.glyph_scaled(g, gx, ypos(info.glyph_pos), k, k));
         }
@@ -2414,6 +2670,85 @@ impl<'a> Engraver<'a> {
         self.draw_counts(c, plan, si, m_first, m_last);
         // Expression layer: dynamics, hairpins, lyrics, chords, texts.
         self.draw_annotations(c, plan, si, m_first, m_last, x0, x_end, is_top, is_bottom, system_chords);
+        // An ossia's label where it starts, above its music, at the size of a
+        // normal staff's text.
+        if let Some(o) = &st.ossia {
+            for g in o.segments.iter().filter(|g| !g.2.is_empty()) {
+                if g.0 < s.measures[m_first].start || g.0 >= s.measures[m_last].start + s.measures[m_last].len {
+                    continue;
+                }
+                let mi = s.measure_at(g.0);
+                let x = self.x_of(plan, g.0, mi) - 0.3;
+                let size = self.st.text.expression_size / o.scale;
+                let w = text_width(&g.2, size, false);
+                let y = c.top_over(x, x + w).min(-staff_half_height(st)) - 0.6;
+                c.text(x, y, g.2.clone(), size, "start", "italic", "ossia");
+            }
+        }
+        // A section that divides onto staves, or joins again, at this system.
+        if let Some(label) = self.divisi_system_label(si, sys_index) {
+            let x = self.x_of(plan, s.measures[m_first].start, m_first) - 0.3;
+            let size = self.st.text.label_size;
+            let w = text_width(&label, size, false);
+            let y = c.top_over(x, x + w).min(-2.5) - 0.5;
+            c.text(x, y, label, size, "start", "normal", "label");
+        }
+    }
+
+    /// Gould's traditional layout of divided staves: `div.` at the start of
+    /// the first system on divided staves (or where their number changes),
+    /// on the top one; `unis.` (or `tutti`) at the start of the first system
+    /// back on one staff.
+    fn divisi_system_label(&self, si: usize, sys_index: usize) -> Option<String> {
+        let s = self.s;
+        let st = &s.staves[si];
+        let p = &s.parts[st.part];
+        if p.divisi.is_empty() || p.staves.len() < 2 {
+            return None;
+        }
+        let (from, to) = *self.system_times.get(sys_index)?;
+        let now = p.divided_staves(from, to);
+        let before = match sys_index.checked_sub(1).and_then(|i| self.system_times.get(i)) {
+            Some(&(a, b)) => p.divided_staves(a, b),
+            None => 0,
+        };
+        let staves = |d: &&crate::model::DivisiPassage| d.mode == crate::ast::DivisiMode::Staves;
+        match st.divisi {
+            Some(0) if now > 0 && now != before => {
+                let d = p.divisi.iter().filter(staves).find(|d| d.start < to && d.end > from)?;
+                (!d.solo).then(|| self.st.divisi.label.clone())
+            }
+            None if now == 0 && before > 0 && sys_index > 0 => {
+                let (a, b) = self.system_times[sys_index - 1];
+                p.divisi.iter().filter(staves).rfind(|d| d.start < b && d.end > a).map(|d| d.unison.clone())
+            }
+            _ => None,
+        }
+    }
+
+    /// x of a clef change of staff `si` at `t`, in measure `mi`.
+    fn clef_change_x(&self, plan: &SystemPlan, si: usize, t: Frac, mi: usize, clef: crate::instruments::ClefKind) -> f64 {
+        let s = self.s;
+        let st = &s.staves[si];
+        let ex = self.x_of(plan, t, mi);
+        let first_of_unit = self.units[self.unit_of_measure[mi]].first == mi && self.unit_of_measure[mi] > plan.units.start;
+        if s.measures[mi].start == t && st.clefs_after.contains(&t) && first_of_unit {
+            // After the barline (a cue's clef), before any key or time change.
+            plan.unit_x[self.unit_of_measure[mi] - plan.units.start] - self.units[self.unit_of_measure[mi]].change_width + 0.5
+        } else if s.measures[mi].start == t {
+            // Before the barline, clear of it.
+            let ui = self.unit_of_measure[mi];
+            let bar_x = if self.units[ui].first == mi && ui > plan.units.start {
+                plan.unit_x[ui - plan.units.start] - self.units[ui].change_width - self.bar_end_reach(mi - 1)
+            } else {
+                ex - 1.2 + CLEF_CHANGE_GAP
+            };
+            bar_x - clef.change_width() - CLEF_CHANGE_GAP
+        } else {
+            // Left of a key change at the same time.
+            let key_room = st.inner_key_at(t).map_or(0.0, |(k, old)| self.mid_key_room(k, old));
+            ex - clef.change_width() - 0.8 - self.max_left_at(si, t) - key_room
+        }
     }
 
     /// `#count[ … ]`: the numbers of the counted bars in this system, above
@@ -3844,13 +4179,13 @@ impl<'a> Engraver<'a> {
             let e = &st.voices[vi].events[ei];
             // Labels and texts of one note stack outwards in order: each
             // clears the ones before it, which are on the canvas.
-            for l in &e.labels {
-                let w = text_width(l, ts.label_size, false);
-                let y = clear(x, x + w, ts.label_size, above_at(c, x, x + w), true);
-                c.linked((si, vi, ei), Drawn::Event, |c| c.text(x, y, l.clone(), ts.label_size, "start", "normal", "label"));
-            }
             // The lower voice of a staff with several voices puts its text below.
             let lower_voice = music_voices.len() > 1 && music_voices.iter().position(|&v| v == vi).is_some_and(|k| k > 0);
+            for l in &e.labels {
+                let w = text_width(l, ts.label_size, false);
+                let y = if lower_voice { clear(x, x + w, ts.label_size, below_at(c, x, x + w, ts.label_size), false) } else { clear(x, x + w, ts.label_size, above_at(c, x, x + w), true) };
+                c.linked((si, vi, ei), Drawn::Event, |c| c.text(x, y, l.clone(), ts.label_size, "start", "normal", "label"));
+            }
             for (n, m) in e.texts.iter().enumerate() {
                 let size = self.markup_size(m, ts.expression_size);
                 let style = markup_style(m);

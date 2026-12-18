@@ -841,6 +841,64 @@ impl Canvas {
         }
     }
 
+    /// This canvas scaled by `k` about the origin: positions, sizes and line
+    /// widths (an ossia staff, drawn at full size and then reduced).
+    pub fn scaled(self, k: f64) -> Canvas {
+        let sc = |v: f64| v * k;
+        let mut out = Canvas::new();
+        out.scope = self.scope;
+        out.color = self.color.clone();
+        if self.min_y.is_finite() {
+            out.min_y = self.min_y * k;
+            out.max_y = self.max_y * k;
+            out.min_x = self.min_x * k;
+            out.max_x = self.max_x * k;
+        }
+        out.boxes = self.boxes.iter().map(|b| [sc(b[0]), sc(b[1]), sc(b[2]), sc(b[3])]).collect();
+        out.els = self
+            .els
+            .into_iter()
+            .map(|el| match el {
+                El::Glyph { g, x, y, sx, sy } => El::Glyph { g, x: sc(x), y: sc(y), sx: sc(sx), sy: sc(sy) },
+                El::Line { x1, y1, x2, y2, w, dash } => El::Line { x1: sc(x1), y1: sc(y1), x2: sc(x2), y2: sc(y2), w: sc(w), dash: dash.map(|(a, b)| (sc(a), sc(b))) },
+                El::Rect { x, y, w, h, stroke } => El::Rect { x: sc(x), y: sc(y), w: sc(w), h: sc(h), stroke: stroke.map(sc) },
+                El::Path { d } => El::Path { d: scale_path(&d, k) },
+                El::Poly { pts } => El::Poly { pts: pts.into_iter().map(|(x, y)| (sc(x), sc(y))).collect() },
+                El::Ellipse { cx, cy, rx, ry, stroke } => El::Ellipse { cx: sc(cx), cy: sc(cy), rx: sc(rx), ry: sc(ry), stroke: sc(stroke) },
+                El::Erase { x, y, w, h } => El::Erase { x: sc(x), y: sc(y), w: sc(w), h: sc(h) },
+                El::RoundRect { x, y, w, h, r, stroke } => El::RoundRect { x: sc(x), y: sc(y), w: sc(w), h: sc(h), r: sc(r), stroke: sc(stroke) },
+                El::Color(c) => El::Color(c),
+            })
+            .collect();
+        out.texts = self
+            .texts
+            .into_iter()
+            .map(|mut t| {
+                t.x *= k;
+                t.y *= k;
+                t.size *= k;
+                if let Some(e) = &mut t.enclosure {
+                    e.stroke *= k;
+                    e.pad = e.pad.map(sc);
+                    e.rx *= k;
+                    e.ry *= k;
+                    e.cy *= k;
+                    e.rect = e.rect.map(sc);
+                }
+                t
+            })
+            .collect();
+        out.links = self
+            .links
+            .into_iter()
+            .map(|mut l| {
+                l.bbox = l.bbox.map(sc);
+                l
+            })
+            .collect();
+        out
+    }
+
     /// Serialize to SVG. `top`/`height` define the vertical viewport.
     pub fn to_svg(&self, width: f64, top: f64, height: f64, embed_text: bool, font: &str) -> String {
         let mut used = BTreeSet::new();
@@ -955,6 +1013,22 @@ fn escape(s: &str) -> String {
 }
 
 /// Translate absolute path commands (M, L, C, Z only – as produced by `Canvas::curve`).
+fn scale_path(d: &str, k: f64) -> String {
+    let mut out = String::with_capacity(d.len());
+    for tok in d.split_whitespace() {
+        let (prefix, num) = match tok.chars().next() {
+            Some(c) if c.is_ascii_alphabetic() => (&tok[..1], &tok[1..]),
+            _ => ("", tok),
+        };
+        out.push_str(prefix);
+        if let Ok(v) = num.parse::<f64>() {
+            out.push_str(&f(v * k));
+        }
+        out.push(' ');
+    }
+    out.trim_end().to_string()
+}
+
 fn translate_path(d: &str, dx: f64, dy: f64) -> String {
     let mut out = String::with_capacity(d.len());
     let mut is_x = true;

@@ -543,6 +543,13 @@ pub struct Voice {
     pub text_lines: Vec<TextLine>,
     /// `#count[ … ]`: bars numbered over a stretch of music.
     pub counts: Vec<BarCount>,
+    /// A division of a `#divisi` after the first, until divisi is worked
+    /// out: the passage (its index in the staff's `divisi_src`) and the
+    /// division, counted from 0 (the first division is in the main voice).
+    pub divisi: Option<(usize, usize)>,
+    /// The music of an `#ossia` (its index in the staff's `ossia_src`),
+    /// until it is moved to its own staff.
+    pub ossia: Option<usize>,
 }
 
 /// Bars counted over a stretch of music (`#count(4, from: 2)[ … ]`): the
@@ -634,6 +641,83 @@ pub struct Staff {
     pub tab: Option<TabStaff>,
     /// Where its clefs, keys, meters and barlines are written.
     pub sources: StaffSources,
+    /// A divided staff of a section (`#divisi` on separate staves): which
+    /// division it carries, from 0. `None` for the section's own staff and
+    /// every other staff.
+    pub divisi: Option<usize>,
+    /// The staff's `#divisi` passages as written, until they are worked out.
+    pub divisi_src: Vec<DivisiSrc>,
+    /// An ossia staff: drawn small, only over its ossias.
+    pub ossia: Option<OssiaStaff>,
+    /// The staff's `#ossia`s as written, until they get their staves.
+    pub ossia_src: Vec<OssiaSrc>,
+}
+
+/// An `#ossia` as written in a staff.
+#[derive(Clone, Debug, Hash)]
+pub struct OssiaSrc {
+    pub start: Frac,
+    pub end: Frac,
+    pub spec: ast::OssiaSpec,
+    /// Clef changes written inside it.
+    pub clefs: Vec<(Frac, ClefKind)>,
+    pub span: Span,
+}
+
+/// What makes a staff an ossia staff.
+#[derive(Clone, Debug)]
+pub struct OssiaStaff {
+    /// Its stretches of music: start, end, label.
+    pub segments: Vec<(Frac, Frac, String)>,
+    /// Size against a normal staff.
+    pub scale: f64,
+    /// Above the part's staff (else below).
+    pub above: bool,
+}
+
+impl std::hash::Hash for OssiaStaff {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        let OssiaStaff { segments, scale, above } = self;
+        segments.hash(state);
+        scale.to_bits().hash(state);
+        above.hash(state);
+    }
+}
+
+impl OssiaStaff {
+    /// Has music between `from` and `to`.
+    pub fn overlaps(&self, from: Frac, to: Frac) -> bool {
+        self.segments.iter().any(|s| s.0 < to && s.1 > from)
+    }
+}
+
+/// A `#divisi` as written in a staff.
+#[derive(Clone, Debug, Hash)]
+pub struct DivisiSrc {
+    pub start: Frac,
+    /// Where the first division ends: the passage's end.
+    pub end: Frac,
+    pub divisions: usize,
+    pub spec: ast::DivisiSpec,
+    pub span: Span,
+}
+
+/// A divisi passage of a part, as notated.
+#[derive(Clone, Debug, Hash)]
+pub struct DivisiPassage {
+    pub start: Frac,
+    pub end: Frac,
+    /// How it is notated: chords, voices or staves (never auto).
+    pub mode: ast::DivisiMode,
+    pub divisions: usize,
+    /// The name of each division's staff, after the part's name
+    /// (`1`, `2`, `solo`, `gli altri`).
+    pub names: Vec<String>,
+    /// What marks the return to one line after it (`unis.`, `tutti`).
+    pub unison: String,
+    /// It has a solo division.
+    pub solo: bool,
+    pub span: Span,
 }
 
 /// Where the signs of a staff are written, by the time they take effect,
@@ -781,6 +865,13 @@ pub struct Part {
     /// The rules in music in effect where the part's music starts (see
     /// [`ast::ScopeNode`]): for its name, lyrics and other texts.
     pub scope: u32,
+    /// `#divisi` passages, in time order. When any is on separate staves,
+    /// the part's first staff is the section's own staff and the others are
+    /// its divided staves; a system shows one or the other.
+    pub divisi: Vec<DivisiPassage>,
+    /// The notes of divisions drawn as another division's chords, as
+    /// written: for the editor, which shows what each note is.
+    pub divisi_merged: Vec<Event>,
 }
 
 /// The player changes instrument: `#set instrument(piccolo)`.
@@ -802,6 +893,12 @@ pub struct InstrumentChange {
 }
 
 impl Part {
+    /// The divisi passages on separate staves that overlap `from..to`, and
+    /// the number of divided staves a system over that stretch shows (0:
+    /// the section's own staff).
+    pub fn divided_staves(&self, from: Frac, to: Frac) -> usize {
+        self.divisi.iter().filter(|d| d.mode == ast::DivisiMode::Staves && d.start < to && d.end > from).map(|d| d.divisions).max().unwrap_or(0)
+    }
     /// The instrument played at time `t`.
     pub fn instrument_at(&self, t: Frac) -> &'static Instrument {
         self.changes.iter().rev().find(|c| c.time <= t).map_or(self.instrument, |c| c.instrument)
@@ -1283,6 +1380,17 @@ struct VoiceBuilder<'a, 'b> {
     /// What a bare duration repeats: the last note or chord (`Note`), rest
     /// (`Rest`, after `r` or `R`), spacer (`Skip`) or rhythm slash (`Slash`).
     repeat_kind: Option<EvKind>,
+    /// `#divisi` passages read in this voice, numbered from `divisi_base`.
+    divisi: Vec<DivisiSrc>,
+    divisi_base: usize,
+    /// Inside a `#divisi` (a divisi in it is drawn as voices).
+    divisi_depth: u32,
+    /// This is one of the staff's own voices (not a further voice of
+    /// `#voices` or a division).
+    main_lane: bool,
+    /// `#ossia`s read in this voice, numbered from `ossia_base`.
+    ossias: Vec<OssiaSrc>,
+    ossia_base: usize,
 }
 
 impl<'a, 'b> VoiceBuilder<'a, 'b> {
@@ -1851,10 +1959,41 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                         }
                     }
                     for v in music.iter().skip(1) {
-                        self.lines.push((Lane::Voice { at, prev, look: self.look.clone(), span: *span }, (*v).clone()));
+                        self.lines.push((Lane::Voice { at, prev, look: self.look.clone(), span: *span, divisi: None }, (*v).clone()));
                     }
                     if let Some(first) = music.first() {
                         self.run(first);
+                    }
+                }
+                Item::Ossia { spec, items, span } => {
+                    // Its own voice from here, moved to its own staff later;
+                    // this voice goes on as written.
+                    let id = self.ossia_base + self.ossias.len();
+                    self.ossias.push(OssiaSrc { start: self.time, end: self.time, spec: spec.clone(), clefs: vec![], span: *span });
+                    self.lines.push((Lane::Ossia { at: self.time, prev: self.prev, look: self.look.clone(), span: *span, id }, items.clone()));
+                }
+                Item::Divisi { spec, divisions, span } => {
+                    // Each division after the first is a voice from here; the
+                    // first goes on in this voice, as with `#voices`.
+                    let (at, prev) = (self.time, self.prev);
+                    let own = self.main_lane && self.divisi_depth == 0;
+                    if !own {
+                        self.cx.warn(*span, "a divisi inside another divisi or a further voice is drawn as voices").code(W0021).help("write the divisions of a section in one `#divisi` in its own music");
+                    }
+                    let id = self.divisi_base + self.divisi.len();
+                    for (k, v) in divisions.iter().enumerate().skip(1) {
+                        self.lines.push((Lane::Voice { at, prev, look: self.look.clone(), span: *span, divisi: own.then_some((id, k)) }, v.clone()));
+                    }
+                    if own {
+                        // Reserve the passage's number before reading the first
+                        // division, so nested passages come after it.
+                        self.divisi.push(DivisiSrc { start: at, end: at, divisions: divisions.len(), spec: spec.clone(), span: *span });
+                    }
+                    self.divisi_depth += 1;
+                    self.run(&divisions[0]);
+                    self.divisi_depth -= 1;
+                    if own {
+                        self.divisi[id - self.divisi_base].end = self.time;
                     }
                 }
                 Item::SlurStart { postfix: true, id, span } if !self.voice.events.is_empty() => {
@@ -2148,8 +2287,11 @@ enum Lane {
     /// One of the staff's own voices.
     Main,
     /// A voice of `#voices[ … ][ … ]` after the first, from time `at`, its
-    /// relative pitches continuing from `prev`.
-    Voice { at: Frac, prev: Pitch, look: ast::Look, span: Span },
+    /// relative pitches continuing from `prev`; or a division of a
+    /// `#divisi` after the first (`divisi`: the passage and division).
+    Voice { at: Frac, prev: Pitch, look: ast::Look, span: Span, divisi: Option<(usize, usize)> },
+    /// The music of an `#ossia` from time `at` (its number in the staff).
+    Ossia { at: Frac, prev: Pitch, look: ast::Look, span: Span, id: usize },
     /// A `#dynamics[ … ]` line from time `at`.
     Dynamics { at: Frac, place: Option<bool>, span: Span },
     /// A `#chords[ … ]` line from time `at`.
@@ -2201,6 +2343,12 @@ fn new_builder<'a, 'b>(cx: &'a mut Ctx<'b>, tl: &'a mut Timeline, tk: &'a mut Ti
         open_counts: vec![],
         last_heads: vec![],
         repeat_kind: None,
+        divisi: vec![],
+        divisi_base: 0,
+        divisi_depth: 0,
+        main_lane: false,
+        ossias: vec![],
+        ossia_base: 0,
     }
 }
 
@@ -2583,14 +2731,23 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
             // go last, so the voices keep their places (odd ones lower).
             let mut queue: std::collections::VecDeque<(Lane, Vec<Item>)> = sdef.voices.iter().map(|items| (Lane::Main, items.clone())).collect();
             let mut dyn_lines = Vec::new();
+            let mut divisi_src: Vec<DivisiSrc> = vec![];
+            let mut ossia_src: Vec<OssiaSrc> = vec![];
             while let Some((lane, items)) = queue.pop_front() {
                 let items = &items;
                 let mut vb = new_builder(&mut cx, &mut tl, &mut tk, reference, name.clone());
                 let start = match lane.clone() {
                     Lane::Main => None,
-                    Lane::Voice { at, prev, look, span } => {
+                    Lane::Voice { at, prev, look, span, divisi } => {
                         vb.prev = prev;
                         vb.look = look;
+                        vb.voice.divisi = divisi;
+                        Some((at, span))
+                    }
+                    Lane::Ossia { at, prev, look, span, id } => {
+                        vb.prev = prev;
+                        vb.look = look;
+                        vb.voice.ossia = Some(id);
                         Some((at, span))
                     }
                     Lane::Dynamics { at, place, span } => {
@@ -2611,7 +2768,21 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 vb.drum_lines = if inst.percussion { Some(inst.staff_lines) } else { None };
                 vb.frets = frets.take();
                 vb.instrument = inst.id.to_string();
+                vb.main_lane = matches!(lane, Lane::Main);
+                vb.divisi_base = divisi_src.len();
+                vb.ossia_base = ossia_src.len();
                 vb.run(items);
+                divisi_src.append(&mut vb.divisi);
+                ossia_src.append(&mut vb.ossias);
+                if let Lane::Ossia { id, at, .. } = lane {
+                    // Its end, and its own clef changes, which the staff does not take.
+                    if let Some(o) = ossia_src.get_mut(id) {
+                        o.end = vb.time;
+                        o.clefs = vb.clefs.iter().filter(|c| c.0 >= at && !clefs.contains(c)).copied().collect();
+                    }
+                    vb.clefs = clefs.clone();
+                    vb.clef_spans = clef_spans.clone();
+                }
                 if !matches!(lane, Lane::Main) {
                     vb.finish_line();
                 }
@@ -2669,6 +2840,10 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 clefs_after: vec![],
                 tab: None,
                 sources: StaffSources { clefs: clef_spans, part: pdef.handle_span, ..Default::default() },
+                divisi: None,
+                divisi_src,
+                ossia: None,
+                ossia_src,
             });
             let staff = staves.last_mut().unwrap();
             for (verse, vdef) in sdef.lyrics.iter().enumerate() {
@@ -2748,7 +2923,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
             (name, short)
         };
         let changes = instrument_changes(&mut cx, inst, &name, &short, raw_changes);
-        parts.push(Part { handle: pdef.handle.clone(), name, short, instrument: inst, family: inst.family, grouping: inst.grouping, staves: first_staff..staves.len(), tacet: opts.tacet_staves.contains(&pdef.handle), frets: frets.clone(), changes, scope: pdef.scope });
+        parts.push(Part { handle: pdef.handle.clone(), name, short, instrument: inst, family: inst.family, grouping: inst.grouping, staves: first_staff..staves.len(), tacet: opts.tacet_staves.contains(&pdef.handle), frets: frets.clone(), changes, scope: pdef.scope, divisi: vec![], divisi_merged: vec![] });
         part_tks.push(tk);
     }
 
@@ -3030,10 +3205,18 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
             }
         }
     }
+    // Divisi: chords, voices or divided staves.
+    crate::divisi::apply(&mut parts, &mut staves, &measures, style, &mut |sp, m| {
+        cx.warn(sp, m).code(W0021);
+    });
+    // Ossias: each on a small staff of its own.
+    crate::ossia::apply(&mut parts, &mut staves, style);
+
     // Printed accidentals: per staff, or across an instrument's staves.
     let pitched = |st: &Staff| !st.percussion && st.tab.is_none();
     if style.accidentals.scope == "instrument" {
-        for part in &parts {
+        // A divided section's staves are read separately: each is its own players'.
+        for part in parts.iter().filter(|p| !p.divisi.iter().any(|d| d.mode == ast::DivisiMode::Staves)) {
             let mut group: Vec<&mut Staff> = staves[part.staves.clone()].iter_mut().filter(|st| pitched(st)).collect();
             let aligned = group.windows(2).all(|w| w[0].bars.iter().map(|b| b.start).eq(w[1].bars.iter().map(|b| b.start)));
             if aligned {
@@ -3044,13 +3227,20 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 }
             }
         }
+        for part in parts.iter().filter(|p| p.divisi.iter().any(|d| d.mode == ast::DivisiMode::Staves)) {
+            for st in staves[part.staves.clone()].iter_mut().filter(|st| pitched(st)) {
+                crate::accidentals::compute(&mut [st], style);
+            }
+        }
     } else {
         for st in staves.iter_mut().filter(|st| pitched(st)) {
             crate::accidentals::compute(&mut [st], style);
         }
     }
 
-    // Range warnings (sounding pitch).
+    // Range warnings (sounding pitch), once for music written on several
+    // staves (a divided section's).
+    let mut warned = std::collections::HashSet::new();
     for part in &parts {
         for st in &staves[part.staves.clone()] {
             if st.percussion || st.tab.is_some() {
@@ -3063,7 +3253,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                     let name = if name.is_empty() { part.instrument_at(e.time).name } else { name };
                     for h in &e.heads {
                         let s = h.pitch.semitones();
-                        if s < lo - 2 || s > hi + 2 {
+                        if (s < lo - 2 || s > hi + 2) && warned.insert((e.span.start, e.span.end, s)) {
                             cx.warn(e.span, format!("{} is outside the usual range of {}", h.pitch.name(), name)).code(W0004);
                         }
                     }

@@ -753,6 +753,70 @@ pub enum Item {
     /// `#voices[ … ][ … ]`: voices sharing the staff from where it is
     /// written. The first goes on in the enclosing voice.
     Voices { voices: Vec<Vec<Item>>, span: Span },
+    /// `#divisi(mode: auto, solo: 1)[ … ][ … ]`: the players of a section
+    /// split into two or more lines, one block each, from where it is
+    /// written. The first goes on in the enclosing voice, as with `#voices`.
+    Divisi { spec: DivisiSpec, divisions: Vec<Vec<Item>>, span: Span },
+    /// `#ossia(place: above, label: "ossia", clef: treble)[ … ]`: an
+    /// alternative to the music from where it is written, on a small staff
+    /// beside the part's for as long as it lasts.
+    Ossia { spec: OssiaSpec, items: Vec<Item>, span: Span },
+}
+
+/// The options of an `#ossia`.
+#[derive(Clone, Debug, Default, Hash)]
+pub struct OssiaSpec {
+    /// `place:` above (`Some(true)`) or below the staff; `None`: `ossia.place`.
+    pub above: Option<bool>,
+    /// `label:`, in place of `ossia.label`.
+    pub label: Option<String>,
+    /// `clef:`, else the staff's clef where the ossia starts.
+    pub clef: Option<String>,
+}
+
+/// How a divisi passage is notated.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DivisiMode {
+    /// Rastrum chooses from the music (`divisi.mode`).
+    Auto,
+    /// Chords on shared stems, on the section's staff.
+    Chords,
+    /// One voice per division on the section's staff.
+    Voices,
+    /// One staff per division, from the start of the system.
+    Staves,
+}
+
+impl DivisiMode {
+    pub fn parse(s: &str) -> Option<DivisiMode> {
+        Some(match s {
+            "auto" => DivisiMode::Auto,
+            "chords" => DivisiMode::Chords,
+            "voices" => DivisiMode::Voices,
+            "staves" => DivisiMode::Staves,
+            _ => return None,
+        })
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            DivisiMode::Auto => "auto",
+            DivisiMode::Chords => "chords",
+            DivisiMode::Voices => "voices",
+            DivisiMode::Staves => "staves",
+        }
+    }
+}
+
+/// The options of a `#divisi`.
+#[derive(Clone, Debug, Default, Hash)]
+pub struct DivisiSpec {
+    /// `mode:`, if given (else `divisi.mode`).
+    pub mode: Option<DivisiMode>,
+    /// The divisions played by a solo player, counted from 1 (`solo: 1`,
+    /// `solo: (1, 2)`); the others are played by the rest of the section.
+    pub solo: Vec<usize>,
+    /// `label:`: the text at the split, in place of `divisi.label`.
+    pub label: Option<String>,
 }
 
 /// What a `#cue` shows: which part, and per-cue overrides of the `cues` style.

@@ -438,6 +438,24 @@ pub const COMMANDS: &[CommandDoc] = &[
         "Independent lines sharing a staff, one bracketed block each, the blocks touching. It starts where it is written: the first voice carries on the music around it, the others last as long as their blocks. Where both voices have notes the first takes stems up, the second stems down. A block may be a `#dynamics[ … ]` line. Music without `#voices` is one voice.",
         "c4 d e f | #voices[ e4 f g a | b1 ][ c4 d e c | d1 ] | c1")
         .music("one block per voice"),
+    C::new(&["divisi"], "Voices and beams", Here,
+        "The players of a section split into two or more lines, one bracketed block per division, the blocks touching. It starts where it is written: the first division carries on the music around it, and the music after the divisi is played by everyone again (`unis.`). Rastrum notates it as chords, as voices on the section's staff, or on one staff per division, which appear only from the start of a system and carry the music before and after the divisi on every staff.",
+        "c4 d e f | #divisi[ e4 f g a | b1 ][ c4 d e c | g1 ] | c1")
+        .params(&[
+            opt("mode", "auto | chords | voices | staves", "How the divisi is notated. `auto` (the default, `divisi.mode`) chooses chords when the divisions share a rhythm, voices for two lines that do not cross, and separate staves otherwise."),
+            named("solo", "n | (n, …)", "The divisions played by a solo player, counted from 1: labelled `solo`, the others `gli altri`, and `tutti` where the section plays together again."),
+            named("label", "string", "The text at the split, in place of `divisi.label` (`div.`)."),
+        ])
+        .music("one block per division"),
+    C::new(&["ossia"], "Voices and beams", Here,
+        "An alternative to the music from where it is written (an easier version, or another reading), on a small staff above the part's for as long as it lasts, joined to it by dotted barlines (Gould, *Behind Bars*, \"The ossia\"). The part's own music goes on as written.",
+        "c4 d e f | #ossia[ e4 g c e ] g,4 a b c | d1")
+        .params(&[
+            named("place", "above | below", "Where the ossia staff goes. Default `ossia.place` (`above`)."),
+            named("label", "string", "The label at its start, in place of `ossia.label` (`ossia`)."),
+            named("clef", "clef", "Its clef, for example `treble` above a cello. Default: the staff's clef where it starts."),
+        ])
+        .music("the alternative music"),
     C::new(&["grace"], "Voices and beams", Here, "Grace notes before the next note (consecutive eighths are beamed).", "c4 #grace[d16 e] f4 g a")
         .params(&[named("slash", "bool", "Draw a slash through the first stem. Default `false`.")])
         .music("notes"),
@@ -812,6 +830,7 @@ mod tests {
             match c.body {
                 Body::Text => src.push_str("[x]"),
                 Body::Music if n == "only" => src.push_str("[break]"),
+                Body::Music if n == "divisi" => src.push_str("[c8 d e][a8 b c]"),
                 Body::Music => src.push_str("[c8 d e]"),
                 Body::None => {}
             }

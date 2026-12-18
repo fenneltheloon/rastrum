@@ -32,7 +32,7 @@
         ] }
       ]
     },
-    { "name": "keyword.control.rastrum", "match": "#(?:part|movement|staff|voices|dynamics|chords|lyrics|global|style|score|parts|include|tacet|set|show)\\b" },
+    { "name": "keyword.control.rastrum", "match": "#(?:part|movement|staff|voices|divisi|dynamics|chords|lyrics|global|style|score|parts|include|tacet|set|show)\\b" },
     {
       "begin": "([\\^_-])(\")",
       "beginCaptures": { "1": { "name": "keyword.operator.placement.rastrum" }, "2": { "name": "punctuation.definition.string.begin.rastrum" } },

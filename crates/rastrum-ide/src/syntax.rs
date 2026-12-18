@@ -251,7 +251,7 @@ pub fn outline(text: &str) -> Vec<Node> {
 }
 
 /// Commands that give a file its structure: what an outline shows.
-pub const STRUCTURE: &[&str] = &["part", "staff", "voices", "movement", "let", "global", "score", "parts", "lyrics", "dynamics", "chords", "include", "cue", "only", "tab"];
+pub const STRUCTURE: &[&str] = &["part", "staff", "voices", "divisi", "movement", "let", "global", "score", "parts", "lyrics", "dynamics", "chords", "include", "cue", "only", "tab"];
 
 /// True if `offset` is inside a comment or a string.
 pub fn in_trivia(text: &str, offset: usize) -> bool {

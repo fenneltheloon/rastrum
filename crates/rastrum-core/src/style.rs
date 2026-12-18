@@ -470,6 +470,27 @@ style_group!(CondenseStyle, "condense", "Condensing", "Condensed scores: several
     hide_empty_staves: bool = true; "Hide staves that are empty in a system (first system excepted, unless `staves.hide-empty-first-system`)."
 });
 
+style_group!(DivisiStyle, "divisi", "Divisi", "Divisi (`#divisi[ … ][ … ]`): a section splitting into two or more lines, as Gould (*Behind Bars*) and Dorico notate it. Lines with the same rhythm can share stems as chords; two lines that keep clear of each other can be voices on the section's staff; anything else goes on one staff per division. Separate staves appear only from the start of a system, and the music before and after the divisi in that system is written on every staff." {
+    mode: String = s("auto"); "How a divisi is notated unless its `mode:` says otherwise: `auto` (chords when the divisions share a rhythm, two voices when two lines do not cross, else separate staves), `chords`, `voices` or `staves`."
+    max_chord_notes: u32 = 3; "Most divisions `auto` writes as chords on one staff; more go on separate staves."
+    label: String = s("div."); "Text where the section divides."
+    count_label: String = s("div. a {n}"); "Text where the section divides into three or more on one staff; `{n}` is the number of divisions."
+    unison_label: String = s("unis."); "Text where the section plays together again."
+    solo_label: String = s("solo"); "Label of a solo division, and its staff."
+    others_label: String = s("gli altri"); "Label of the section's division beside a solo (`gli altri`, `others`, `tutti`)."
+    tutti_label: String = s("tutti"); "Text where the section plays together again after a solo."
+    staff_labels: bool = true; "Name each divided staff: the part's name and the division (`Violin I 1`, `Violin I solo`)."
+    sub_bracket: bool = true; "Join the divided staves with a thin sub-bracket."
+});
+
+style_group!(OssiaStyle, "ossia", "Ossia", "Ossia staves (`#ossia[ … ]`): an alternative to a passage, on a small staff beside the part's for as long as it lasts (Gould, *Behind Bars*, \"The ossia\"). It is joined to the part's staff by a solid barline at the start of a system and by dotted barlines elsewhere; where it starts at a barline, only the dotted line between the staves is drawn there." {
+    size: f64 = 0.75; "Size of the ossia staff and its music, against the part's staff."
+    place: String = s("above"); "Where an ossia staff goes: `above` or `below` the part's staff."
+    label: String = s("ossia"); "The label at the start of an ossia (empty: none)."
+    clef: bool = true; "Show a clef where an ossia starts partway through a system."
+    barlines: String = s("dotted"); "How barlines join an ossia staff to the part's: `dotted`, `solid` or `none`."
+});
+
 style_group!(CueStyle, "cues", "Cues", "Cue notes in part scores (`#cue(@oboe)[R*2]`): what they include, how big they are and how they are transposed. Any setting can also be given to one cue as a named argument (`#cue(@oboe, slurs: false)`)." {
     articulations: bool = true; "Include articulations: staccato, tenuto, accents, marcato, breath marks and caesuras."
     ornaments: bool = true; "Include trills, turns and mordents."
@@ -690,6 +711,8 @@ pub struct Style {
     pub lyrics: LyricStyle,
     pub polymeter: PolymeterStyle,
     pub condense: CondenseStyle,
+    pub divisi: DivisiStyle,
+    pub ossia: OssiaStyle,
     pub cues: CueStyle,
     pub tab: TabStyle,
     pub capo: CapoStyle,
@@ -742,6 +765,8 @@ impl Style {
             LyricStyle::group_doc(),
             PolymeterStyle::group_doc(),
             CondenseStyle::group_doc(),
+            DivisiStyle::group_doc(),
+            OssiaStyle::group_doc(),
             CueStyle::group_doc(),
             TabStyle::group_doc(),
             CapoStyle::group_doc(),
@@ -923,6 +948,8 @@ const CATEGORY_OF_GROUP: &[(&str, Category)] = {
         ("lyrics", Engraving),
         ("polymeter", Notation),
         ("condense", Layout),
+        ("divisi", Notation),
+        ("ossia", Engraving),
         ("cues", Notation),
         ("tab", Engraving),
         ("capo", Notation),
@@ -1073,6 +1100,9 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("cresc.hairpin-style", crate::parser::HAIRPIN_STYLES),
     ("cresc.poco", crate::parser::POCO_PLACES),
     ("hand.labels", &["english", "italian", "french", "german"]),
+    ("divisi.mode", &["auto", "chords", "voices", "staves"]),
+    ("ossia.place", &["above", "below"]),
+    ("ossia.barlines", &["dotted", "solid", "none"]),
     ("tab.rhythms", &["auto", "on", "off"]),
     ("tab.stem-direction", &["up", "down"]),
     ("tab.stem-end", &["outside-staff", "outermost-note", "innermost-note"]),
