@@ -121,11 +121,13 @@ Set a fixed size with `#set page(staff-space: 2mm)` or `--staff-space 2`.
 |---|---|
 | `system-gap: 5` | extra space between systems (staff spaces) |
 | `numbering: none` | no page numbers (they start on page 2) |
+| `number-position: top` | page numbers in the outer top corner; `bottom` (the full score's default) centres them at the foot |
+| `running-header: on` | the title (and a part's name) at the top of every page after the first |
 | `title-block: false` | leave out the header fields above the music |
 
-Music that does not fit on one page runs onto the next. Page numbers start on
-page 2, at the foot of the page, and the `copyright` line goes at the foot of
-the first:
+Music that does not fit on one page runs onto the next. In a full score, page
+numbers start on page 2, at the foot of the page, and the `copyright` line goes
+at the foot of the first:
 
 ```rastrum
 #set info(title: [Perpetuum], copyright: [© 2026 A. Composer])
@@ -145,3 +147,83 @@ the first:
   c1 |.
 ]
 ```
+
+A part score puts its page numbers in the outer top corners instead, with a
+running header: see [the part layout](parts.md#the-part-layout).
+
+## Facing pages and binding
+
+Printed music is read two pages at a time: a left-hand page (verso) and a
+right-hand page (recto) face each other on the stand, and the player turns the
+page after the right-hand one. Rastrum decides which side each page is on, puts
+page numbers in the outer corners, and can add a title page or impose the pages
+as a booklet.
+
+| `#set page(…)` | Effect |
+|---|---|
+| `first-side: auto` | the music starts on a left-hand page when it has an even number of pages, else on a right-hand page: the default |
+| `first-side: right`, `first-side: left` | always on that side |
+| `binding: none` | loose sheets, laid out side by side: the default |
+| `binding: duplex` | printed on both sides and bound at the left: odd pages are right-hand pages |
+| `binding: booklet` | as `duplex`, folded and stapled in the middle: `rastrum compile` writes the sheets |
+| `title-page: auto` | a title page when the binding needs a right-hand page before music that starts on the left: the default |
+| `title-page: on`, `title-page: off` | always, or never (a blank page instead) |
+| `gutter: 5mm` | with a binding: extra margin on the bound edge |
+
+### Which side the music starts on
+
+Music with an even number of pages has one page turn fewer when it starts on
+a left-hand page: two pages are one spread with no turn, four pages are two
+spreads with one turn between them. With an odd number of pages, starting on
+either side needs the same turns, so the music starts on the right, as a book
+does. `first-side: auto` chooses this way; `left` or `right` decides for the
+file. Nothing moves on the page: the side only decides which corner the page
+number goes in, and with a binding, which edge is the inner one.
+
+### Title pages
+
+Loose sheets can start on either side: the first sheet is laid on the left of
+the stand. Pages bound at the left can not: page 1 is a right-hand page. So
+with `binding: duplex` or `booklet`, music that starts on the left gets a page
+before it, and `title-page: auto` makes that page a title page: the title,
+subtitle and part name in large type in the upper third, the credits under
+them and the copyright at the foot. The music then starts on page 2, a
+left-hand page, and keeps its own title block. With `title-page: off` the page
+before it is left blank.
+
+`title-page: on` adds a title page whatever the side. Music that starts on the
+right then follows a blank page 2, on page 3.
+
+```rastrum,page,part=viola
+#set info(title: [Perpetuum], composer: [A. Composer], copyright: [© 2026 A. Composer])
+#set page(paper: "a6", binding: "duplex")
+#time(4/4)
+#part(viola, name: "Viola")[
+  #clef(alto) c4 d e f | g a b c | d c b a | g f e d | c d e f | g a b c |
+  d c b a | g f e d | c d e f | g a b c | d c b a | g f e d | c1 |.
+]
+#part(cello)[ R*12 | c1 |. ]
+```
+
+### Booklets
+
+`binding: booklet` prints the pages as a saddle-stitched booklet: sheets of
+twice the page's width, each holding four pages, two on each side. The pages
+are padded with blank ones to a multiple of four, and placed so that printing
+every sheet on both sides (flipped on the short edge), stacking the sheets in
+order and folding them in the middle gives the pages in reading order. An A4
+part prints on A3 sheets; a `part`-sized (9.5 × 12.5 in) part on 19 × 12.5 in
+sheets.
+
+```sh
+rastrum compile horn.ras --set page.binding=booklet -o horn-booklet.pdf
+```
+
+`rastrum compile` writes the sheets, with its built-in Typst or an installed
+one (`--typst`). The [Typst package](../integration/typst.md#booklet) has a
+`booklet` function that imposes any PDF the same way, for a document of your
+own.
+
+`gutter` widens the margin on the bound edge, on the left of right-hand pages
+and the right of left-hand pages, so that the music clears the binding:
+`#set page(binding: "duplex", gutter: 6mm)`. It counts only with a binding.

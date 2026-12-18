@@ -348,6 +348,8 @@ pub struct Job {
     /// Explains an error Typst reports inside the Rastrum package: the
     /// score's own mistakes, at their place in the score (E0204).
     on_package_error: Option<Box<dyn Fn() -> Option<String>>>,
+    /// Impose the pages as a booklet (`page.binding: booklet`).
+    booklet: bool,
 }
 
 impl Drop for Job {
@@ -364,7 +366,7 @@ impl Job {
     /// the document's root.
     pub fn generated(main: &str, files: Vec<(String, Vec<u8>)>) -> Result<Job, String> {
         let root = scratch()?;
-        let job = Job { main: root.join("__main__.typ"), root: root.clone(), owned: Some(root.clone()), svgs: OnceLock::new(), system_fonts: true, on_package_error: None };
+        let job = Job { main: root.join("__main__.typ"), root: root.clone(), owned: Some(root.clone()), svgs: OnceLock::new(), system_fonts: true, on_package_error: None, booklet: false };
         let write = |rel: &str, data: &[u8]| -> Result<(), String> {
             let p = root.join(rel.trim_start_matches('/'));
             if let Some(d) = p.parent() {
@@ -381,12 +383,20 @@ impl Job {
 
     /// A Typst document of the user's.
     pub fn document(root: PathBuf, main: PathBuf) -> Job {
-        Job { root, main, owned: None, svgs: OnceLock::new(), system_fonts: true, on_package_error: None }
+        Job { root, main, owned: None, svgs: OnceLock::new(), system_fonts: true, on_package_error: None, booklet: false }
     }
 
     /// Typeset without the system's fonts, which the document does not need.
     pub fn without_system_fonts(mut self) -> Job {
         self.system_fonts = false;
+        self
+    }
+
+    /// Write the pages imposed as a booklet, two to a sheet (see
+    /// `doc::impose_booklet`): Typst typesets the pages to a PDF, then a
+    /// second document places them with the package's `booklet` function.
+    pub fn booklet(mut self, on: bool) -> Job {
+        self.booklet = on;
         self
     }
 
@@ -417,20 +427,33 @@ impl Job {
 
     /// Run `typst compile`, writing `out` (for SVG and PNG, a pattern with
     /// `{p}` for the page number). Typst's warnings are printed; its errors
-    /// come back, marked as already drawn.
+    /// come back, marked as already drawn. A booklet is typeset to a PDF of
+    /// its pages first, and those are imposed into `out`.
     fn run(&self, out: &Path, fmt: &str, ppi: f64) -> Result<(), String> {
+        if !self.booklet {
+            return self.compile(&self.main, out, fmt, ppi);
+        }
+        let pages = self.root.join("__pages__.pdf");
+        self.compile(&self.main, &pages, "pdf", ppi)?;
+        let n = self.query_pages()?;
+        let sheets = self.root.join("__booklet__.typ");
+        let doc = format!("#import \"@local/rastrum:0.1.0\": booklet\n#booklet(read(\"/__pages__.pdf\", encoding: none), pages: {n})\n");
+        std::fs::write(&sheets, doc).map_err(|e| format!("cannot write {}: {e}", sheets.display()))?;
+        let result = self.compile(&sheets, out, fmt, ppi);
+        let _ = std::fs::remove_file(&sheets);
+        let _ = std::fs::remove_file(&pages);
+        result
+    }
+
+    /// `typst compile` or `typst query` of `main`, with the project root,
+    /// the packages and the fonts as the linked compiler has them.
+    fn command(&self, sub: &str, main: &Path) -> Result<Command, String> {
         let typst = typst()?;
         let support = support()?;
-        let deps = scratch()?;
-        let deps_file = deps.join("deps.json");
         let mut cmd = Command::new(typst);
         cmd.arg("--color").arg(if crate::color() { "always" } else { "never" });
-        cmd.arg("compile").arg(&self.main).arg(out);
+        cmd.arg(sub).arg(main);
         cmd.arg("--root").arg(&self.root);
-        cmd.arg("--format").arg(fmt);
-        if fmt == "png" {
-            cmd.arg("--ppi").arg(ppi.to_string());
-        }
         cmd.arg("--package-path").arg(package_path());
         // The fonts as the linked compiler has them: the user's font paths
         // first, then the bundled Noto fonts, then the system's; not the
@@ -442,6 +465,29 @@ impl Job {
         cmd.arg("--ignore-embedded-fonts");
         if crate::fonts::config().ignore_system || !self.system_fonts {
             cmd.arg("--ignore-system-fonts");
+        }
+        Ok(cmd)
+    }
+
+    /// How many pages a booklet has, padded: the package records it at the
+    /// end of the document.
+    fn query_pages(&self) -> Result<usize, String> {
+        let mut cmd = self.command("query", &self.main)?;
+        cmd.arg("<rastrum-booklet-pages>").arg("--field").arg("value").arg("--one");
+        let output = cmd.output().map_err(|e| format!("cannot run `typst query`: {e}"))?;
+        let text = String::from_utf8_lossy(&output.stdout);
+        text.trim().parse().map_err(|_| format!("cannot count the booklet's pages: {}", String::from_utf8_lossy(&output.stderr).trim()))
+    }
+
+    fn compile(&self, main: &Path, out: &Path, fmt: &str, ppi: f64) -> Result<(), String> {
+        let typst = typst()?;
+        let deps = scratch()?;
+        let deps_file = deps.join("deps.json");
+        let mut cmd = self.command("compile", main)?;
+        cmd.arg(out);
+        cmd.arg("--format").arg(fmt);
+        if fmt == "png" {
+            cmd.arg("--ppi").arg(ppi.to_string());
         }
         cmd.arg("--deps").arg(&deps_file).arg("--deps-format").arg("json");
         let output = cmd.output().map_err(|e| format!("cannot run `{}`: {e}", typst.display()))?;
@@ -545,7 +591,7 @@ pub fn markup_errors(queries: &[(String, Vec<String>)]) -> Vec<Vec<crate::Markup
     let mut pending: Vec<usize> = (0..queries.len()).collect();
     while !pending.is_empty() {
         let main: String = pending.iter().map(|i| format!("#include \"s{i}.typ\"\n")).collect();
-        let job = Job { root: root.clone(), main: root.join("main.typ"), owned: None, svgs: OnceLock::new(), system_fonts: true, on_package_error: None };
+        let job = Job { root: root.clone(), main: root.join("main.typ"), owned: None, svgs: OnceLock::new(), system_fonts: true, on_package_error: None, booklet: false };
         if std::fs::write(&job.main, main).is_err() {
             break;
         }

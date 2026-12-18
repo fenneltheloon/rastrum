@@ -18,11 +18,59 @@ Part scores are engraved:
 - with consecutive empty bars combined into multi-bar rests
 - with the part's [cues](../guide/cues.md)
 
+- without instrument names before the systems: the part's name is at the top
+  of the page instead (see [the part layout](#the-part-layout))
+
 Everything else comes from the main file, so a house style applies to the parts
 too. In a work with [movements](../guide/movements.md), a part score runs
 through every movement, each under its heading, and prints *tacet* for a
 movement the player sits out. Each part score is named after its [label](../guide/parts.md#labels):
 `#part(horn1, name: "Horn 1")[ … ]` becomes `score.parts/horn1.pdf`.
+
+## The part layout
+
+A part score's pages are laid out as in Dorico's part layouts:
+
+- On the first page, the part's name is at the top left, in a frame, level with
+  the title. The composer and the other credits are under the title as in the
+  full score, and the copyright line at the foot.
+- The systems have no instrument names before them: the reader knows which
+  part they hold.
+- On every later page, a small running header in the middle of the top margin
+  gives the part's name and the title, and the page number is in the outer top
+  corner: on the right of a right-hand page and on the left of a left-hand one.
+
+```rastrum,page,part=violin
+#set info(title: [Perpetuum], composer: [A. Composer], copyright: [© 2026 A. Composer])
+#set page(paper: "a6")
+#time(4/4)
+#part(violin, name: "Violin I")[
+  c'4 d e f | g a b c | d c b a | g f e d | c d e f | g a b c |
+  d c b a | g f e d | c d e f | g a b c | d c b a | g f e d | c1 |.
+]
+#part(cello)[ R*12 | c1 |. ]
+```
+
+The music above takes two pages, so it starts on a left-hand page: page 2 faces
+page 1 on the stand, and there is no page turn. With an odd number of pages the
+music starts on a right-hand page, as a book does. See [facing pages and
+binding](pages.md#facing-pages-and-binding) for the rules, for title pages and
+for printing a part as a booklet.
+
+The part's name is the `instrument` header field, which a part score fills in
+with the part's `name` when the file does not give one. A part score that
+several players share keeps the names before their staves, to tell them apart,
+and puts their names together at the top, unless the file names it:
+`#set info(instrument: [Flutes 1–2])`.
+
+| Setting | Effect |
+|---|---|
+| `#parts[ #set names(show: full) ]` | instrument names before the systems after all |
+| `#set page(part-name-border: false)` | the part's name without its frame |
+| `#set page(running-header: off)` | no running header; `on` gives the full score one too |
+| `#set page(number-position: bottom)` | page numbers at the foot of the page, centred |
+| `#show part-name: set text(weight: "bold")` | the part's name in bold (the element is `part-name`) |
+| `#show running-header: set text(style: "normal")` | the running header upright (it is italic by default) |
 
 ## Settings per output
 

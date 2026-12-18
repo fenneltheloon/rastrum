@@ -115,6 +115,9 @@ pub const ELEMENTS: &[Element] = &[
     text("poet", &["poet"], "The poet, left of the title block.").defaults("style: \"italic\""),
     text("dedication", &["dedication"], "The dedication, above the title.").defaults("style: \"italic\""),
     text("copyright", &["copyright"], "The copyright line at the foot of the first page."),
+    text("part-name", &["part-name"], "The part's name in the title block (the `instrument` header field): at the top left of a part score's first page, in a frame (`page.part-name-border`), and on its title page."),
+    text("running-header", &["running-header"], "The part's name and the title, centred at the top of the pages after the first (`page.running-header`).").defaults("style: \"italic\""),
+    text("page-number", &["page-number"], "Page numbers (`page.number-position`)."),
 ];
 
 /// Typst's `text()` arguments, which `#set text(…)` and show-set rules take.

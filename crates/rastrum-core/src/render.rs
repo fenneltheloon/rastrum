@@ -271,6 +271,8 @@ pub struct PageOut {
     pub margin_right_mm: f64,
     pub margin_bottom_mm: f64,
     pub margin_left_mm: f64,
+    /// Extra margin on the bound edge (`page.gutter`), with a binding.
+    pub gutter_mm: f64,
     /// Staff space (rastral size) in mm.
     pub staff_space_mm: f64,
     /// Width available to each system, in staff spaces.

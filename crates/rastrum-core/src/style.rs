@@ -89,7 +89,14 @@ style_group!(PageStyle, "page", "Page", "Paper, margins and the size of the musi
     margin_right: String = s("15mm"); "Right margin."
     staff_space: String = s("auto"); "Distance between two staff lines (the rastral size). `auto` picks a size from the number of staves: 1.75mm for up to 4 staves, 1.5mm for up to 8, 1.25mm for up to 14, else 1.1mm. A 5-line staff is 4 spaces tall."
     system_gap: f64 = 4.0; "Extra vertical space between systems."
-    page_numbers: bool = true; "Print page numbers (from page 2)."
+    page_numbers: bool = true; "Print page numbers (not on the first page of music)."
+    number_position: String = s("auto"); "Where page numbers go: `top` (the top outer corner: the right of a right-hand page, the left of a left-hand page), `bottom` (the foot of the page, centred) or `auto` (`top` in part scores, `bottom` otherwise)."
+    running_header: String = s("auto"); "On the pages after the first: the part's name and the title, centred and small, at the top. `on`, `off` or `auto` (on in part scores)."
+    part_name_border: bool = true; "In a part score: draw a frame around the part's name at the top left of the first page."
+    first_side: String = s("auto"); "Whether the music starts on a right-hand page (`right`, as a book does) or a left-hand page (`left`, so its first two pages face each other on the stand). `auto`: left when the music has an even number of pages, which saves a page turn, else right."
+    binding: String = s("none"); "How the pages are printed and bound: `none` (sheets, laid out side by side), `duplex` (both sides of each sheet, bound at the left: the first page is a right-hand page, so music that starts on the left gets a title page before it) or `booklet` (as `duplex`, padded to a multiple of four pages and imposed two to a sheet, to fold and staple: `rastrum compile` writes the sheets)."
+    title_page: String = s("auto"); "A title page before the music: `on`, `off` or `auto` (when the binding needs a right-hand page before music that starts on the left)."
+    gutter: String = s("0mm"); "With `duplex` or `booklet` binding: extra margin on the bound edge (the left of right-hand pages, the right of left-hand pages)."
     title_block: bool = true; "Typeset the title, subtitle, composer and other header fields above the first system."
     auto_width: String = s("170mm"); "Width used when `page.width` (or `page.size`) is `auto` and the music has no explicit line breaks that make it narrower. Use `none` for a single unbroken system."
 });
@@ -846,6 +853,11 @@ impl Style {
         let p = |s: &str, d: f64| parse_length_mm(s).unwrap_or(d);
         (p(&self.page.margin_top, 15.0), p(&self.page.margin_right, 15.0), p(&self.page.margin_bottom, 18.0), p(&self.page.margin_left, 15.0))
     }
+
+    /// The extra margin on the bound edge: `page.gutter`, with a binding.
+    pub fn gutter_mm(&self) -> f64 {
+        if self.page.binding == "none" { 0.0 } else { parse_length_mm(&self.page.gutter).unwrap_or(0.0).max(0.0) }
+    }
 }
 
 /// Which of the three kinds of option a setting is, as in Dorico: `layout`
@@ -1030,6 +1042,11 @@ const SEVENTHS: &[&str] = &["maj7", "Maj7", "MA7", "triangle", "sharp-7", "M7"];
 /// Settings that take one of a fixed set of words, with the accepted words.
 pub const CHOICES: &[(&str, &[&str])] = &[
     ("layout.template", TEMPLATES),
+    ("page.number-position", &["auto", "top", "bottom"]),
+    ("page.running-header", &["auto", "on", "off"]),
+    ("page.first-side", &["auto", "right", "left"]),
+    ("page.binding", &["none", "duplex", "booklet"]),
+    ("page.title-page", &["auto", "on", "off"]),
     ("accidentals.duration", &["common-practice", "second-viennese", "modernist"]),
     ("tab.show", &["both", "notation", "tab"]),
     ("fingering.placement", &["auto", "above", "below", "left"]),

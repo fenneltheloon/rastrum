@@ -345,7 +345,10 @@ pub(crate) fn engrave_parsed(parsed: &incremental::Parsed, opts: &Options) -> Re
     }
     let opts = &opts.with_template(doc);
     if !doc.movements.is_empty() {
-        return work::engrave(doc, sources, opts, diags);
+        return work::engrave(doc, sources, opts, diags).map(|mut out| {
+            part_name_header(&mut out, opts);
+            out
+        });
     }
     check_outputs(doc, sources, &mut diags);
     let Some((doc, opts)) = for_output(doc, sources, opts, &mut diags) else {
@@ -374,7 +377,31 @@ pub(crate) fn engrave_parsed(parsed: &incremental::Parsed, opts: &Options) -> Re
     out.part_scores = part_scores(&parsed.doc);
     out.diagnostics = diags;
     check_missing_glyphs(&mut out, &doc, sources, opts);
+    part_name_header(&mut out, opts);
     Ok(out)
+}
+
+/// A part score's `instrument` header field, when the file gives none: the
+/// names of the parts it shows, which the title block prints at the top left
+/// and the running header on the pages after the first.
+fn part_name_header(out: &mut Output, opts: &Options) {
+    if !opts.is_part_score() || out.header.get("instrument").is_some_and(|v| v.as_str() != Some("")) || out.parts.is_empty() {
+        return;
+    }
+    let names: Vec<String> = out.parts.iter().map(|n| escape_markup(n)).collect();
+    out.header.insert("instrument".into(), serde_json::Value::String(names.join(", ")));
+}
+
+/// Plain text as Typst markup that shows it as it is.
+fn escape_markup(s: &str) -> String {
+    let mut o = String::with_capacity(s.len());
+    for c in s.chars() {
+        if matches!(c, '\\' | '#' | '*' | '_' | '[' | ']' | '$' | '@' | '<' | '>' | '`' | '~' | '/' | '=' | '-' | '+') {
+            o.push('\\');
+        }
+        o.push(c);
+    }
+    o
 }
 
 /// Labels of the parts of a project that get a part score, without engraving.
@@ -513,6 +540,13 @@ pub(crate) fn for_output(doc: &ast::Document, sources: &Sources, opts: &Options,
         for (k, v) in [("condense.enabled", serde_json::Value::Bool(false)), ("rests.multi-rests", serde_json::Value::String("on".into()))] {
             d.style.push(ast::StyleEntry { key: k.into(), value: v, span: ast::Span::default() });
         }
+        // One player's part names them at the top of the first page, not
+        // before each system. Parts a few players share keep their staves'
+        // names, to tell them apart.
+        let shown = d.parts.iter().filter(|p| !d.hidden_parts.iter().any(|(h, _)| h == &p.handle)).count();
+        if opts.part.is_some() || shown <= 1 {
+            d.style.push(ast::StyleEntry { key: "names.show".into(), value: serde_json::Value::String("none".into()), span: ast::Span::default() });
+        }
         // `#parts[ … ]` applies to every part score; `#parts(@a, @b)[ … ]` and
         // `#parts(@a)[ … ]` to the part score of one of those players.
         let named = |x: &str| opts.part.as_deref() == Some(x);
@@ -587,7 +621,7 @@ pub fn page_for(style: &Style, opts: &Options, staves: usize) -> PageOut {
     let fit_width = w.is_none() && opts.line_width_mm.is_none() && opts.width.is_none();
     let line_mm = match (opts.line_width_mm, w) {
         (Some(l), _) => l,
-        (None, Some(w)) => w - ml - mr,
+        (None, Some(w)) => w - ml - mr - style.gutter_mm(),
         (None, None) => style::parse_length_mm(&style.page.auto_width).unwrap_or(f64::INFINITY),
     };
     let width = opts.width.unwrap_or(if line_mm.is_finite() { line_mm / sp } else { 1.0e5 });
@@ -598,6 +632,7 @@ pub fn page_for(style: &Style, opts: &Options, staves: usize) -> PageOut {
         margin_right_mm: mr,
         margin_bottom_mm: mb,
         margin_left_mm: ml,
+        gutter_mm: style.gutter_mm(),
         staff_space_mm: sp,
         line_width: width,
         fit_width,
@@ -674,6 +709,45 @@ mod layout_tests {
 
     fn bars(out: &Output) -> Vec<i32> {
         out.systems.iter().map(|s| s.measures.1 - s.measures.0 + 1).collect()
+    }
+
+    #[test]
+    fn part_layout_names_the_part_at_the_top_not_before_the_systems() {
+        let src = "#set info(title: [Duo])\n#part(fl, name: \"Flute 1*\")[ c1 |. ]\n#part(cl, name: \"Clarinet\")[ c1 |. ]\n";
+        let part = engrave(src, &Options { part: Some("fl".into()), ..Default::default() }).unwrap();
+        assert_eq!(part.style.names.show, "none");
+        assert_eq!(part.header["instrument"], "Flute 1\\*");
+        assert_eq!(part.style.layout.template, "parts");
+        // The full score keeps its names and has no part name.
+        let score = engrave(src, &Options::default()).unwrap();
+        assert_ne!(score.style.names.show, "none");
+        assert!(score.header.get("instrument").is_none());
+        // The file's own part name wins; `#parts[ … ]` can bring names back.
+        let own = format!("#set info(instrument: [Flute])\n#parts[ #set names(show: full) ]\n{src}");
+        let part = engrave(&own, &Options { part: Some("fl".into()), ..Default::default() }).unwrap();
+        assert_eq!(part.header["instrument"], "Flute");
+        assert_eq!(part.style.names.show, "full");
+        // A part score several players share keeps their staves' names.
+        let shared = engrave(src, &Options { template: Some("parts".into()), ..Default::default() }).unwrap();
+        assert_ne!(shared.style.names.show, "none");
+        assert_eq!(shared.header["instrument"], "Flute 1\\*, Clarinet");
+        // In a work with movements too.
+        let work = "#movement(a)[ #part(fl, name: \"Flute\")[ c1 |. ] ]\n#movement(b)[ #part(fl, name: \"Flute\")[ d1 |. ] ]\n";
+        let part = engrave(work, &Options { part: Some("fl".into()), ..Default::default() }).unwrap();
+        assert_eq!(part.header["instrument"], "Flute");
+    }
+
+    #[test]
+    fn page_sides_and_binding_settings() {
+        let out = engrave("#set page(binding: \"booklet\", gutter: 6mm, first-side: left, title-page: off)\n#part(fl)[ c1 |. ]", &Options::default()).unwrap();
+        assert_eq!((out.style.page.binding.as_str(), out.style.page.first_side.as_str(), out.style.page.title_page.as_str()), ("booklet", "left", "off"));
+        assert_eq!(out.page.gutter_mm, 6.0);
+        // The gutter narrows the systems, and counts only with a binding.
+        let plain = engrave("#set page(gutter: 6mm)\n#part(fl)[ c1 |. ]", &Options::default()).unwrap();
+        assert_eq!(plain.page.gutter_mm, 0.0);
+        assert!((plain.page.line_width - out.page.line_width) * out.page.staff_space_mm > 5.9);
+        let bad = engrave("#set page(binding: \"spiral\")\n#part(fl)[ c1 |. ]", &Options::default()).unwrap();
+        assert!(bad.diagnostics.iter().any(|d| d.message.contains("page.binding")), "{:?}", bad.diagnostics);
     }
 
     #[test]
