@@ -3,6 +3,13 @@ name = "rastrum-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+# `bundled/` is filled by scripts/stage-crates.sh before publishing.
+include = ["/Cargo.toml", "/build.rs", "/src/**", "/examples/**", "/bundled/**"]
 description = "Parser and engraving engine for the Rastrum music markup language"
 
 [dependencies]
