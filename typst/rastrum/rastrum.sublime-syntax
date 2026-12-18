@@ -1,0 +1,171 @@
+%YAML 1.2
+---
+# Generated from editors/vscode/syntaxes/rastrum.tmLanguage.json by the
+# rastrum-cli tests: edit that grammar, then run
+# `RASTRUM_UPDATE_DOCS=1 cargo test -p rastrum-cli`.
+name: Rastrum
+file_extensions: [ras, rastrum]
+scope: source.rastrum
+contexts:
+  main:
+    - match: '//.*$'
+      scope: comment.line.double-slash.rastrum
+    - match: '%.*$'
+      scope: comment.line.percentage.rastrum
+    - match: '/\*'
+      push:
+        - meta_scope: comment.block.rastrum
+        - match: '\*/'
+          pop: true
+    - match: '(#(?:title|subtitle|composer|arranger|lyricist|poet|opus|copyright|dedication|piece|instrument|date|source|tagline))(?=\[)'
+      captures:
+        1: keyword.other.header.rastrum
+      push:
+        - match: '(?<=\])'
+          pop: true
+        - match: '\['
+          push:
+            - meta_scope: string.unquoted.content.rastrum
+            - match: '\]'
+              pop: true
+            - match: '\\.'
+              scope: constant.character.escape.rastrum
+    - match: '(#let)\s+([A-Za-z][A-Za-z0-9_-]*)'
+      captures:
+        1: keyword.control.rastrum
+        2: variable.other.rastrum
+    - match: '(#(?:part|movement|tacet|parts))(?=\()'
+      captures:
+        1: keyword.control.rastrum
+      push:
+        - match: '(?<=\))'
+          pop: true
+        - include: arguments
+    - match: '(#chords)(?=[\[(])'
+      captures:
+        1: keyword.control.rastrum
+      push:
+        - match: '(?<=\])'
+          pop: true
+        - match: '\('
+          push:
+            - match: '\)'
+              pop: true
+            - include: arguments
+        - match: '\['
+          push:
+            - match: '\]'
+              pop: true
+            - match: '(?<![A-Za-z0-9#])(?:N\.C\.?|NC|\(?[A-G](?:#|b|♯|♭)*(?:[0-9#b♯♭+°øΔ^,/-]|\([^()\[\]"\n]*\)|maj|min|mi|ma|m|M|dim|aug|sus|add|alt|omit|no|o|[A-G])*(?:\|[A-G](?:#|b|♯|♭)*(?:[0-9#b♯♭+°øΔ^,/-]|\([^()\[\]"\n]*\)|maj|min|mi|ma|m|M|dim|aug|sus|add|alt|omit|no|o|[A-G])*)*\)?(?:\s+(?:ped\.?|pedal|bass|only|root|ionian|dorian|phrygian|lydian|mixolydian|aeolian|locrian|lydian dominant|melodic minor|harmonic minor|whole tone)\b)?)(?![A-Za-z])'
+              scope: string.unquoted.chord.rastrum
+            - include: main
+    - match: '#(?:part|movement|staff|voices|divisi|dynamics|chords|lyrics|global|style|score|parts|include|tacet|set|show)\b'
+      scope: keyword.control.rastrum
+    - match: '([\^_-])(")'
+      captures:
+        1: keyword.operator.placement.rastrum
+        2: punctuation.definition.string.begin.rastrum
+      push:
+        - meta_content_scope: string.quoted.double.markup.rastrum
+        - match: '"'
+          captures:
+            0: punctuation.definition.string.end.rastrum
+          pop: true
+        - match: '\\.'
+          scope: constant.character.escape.rastrum
+    - match: '[\^_-](?=#(?:markup|text|fingering|finger)\b)'
+      scope: keyword.operator.placement.rastrum
+    - match: '(?<=[^\s(\[|])[-^_](?:\d+|[tT]\d*|[hRL])(?:-(?:\d+|[tT]\d*|[hRL]))*(?![A-Za-z0-9.])'
+      scope: constant.numeric.fingering.rastrum
+    - match: '(?<=[^\s(\[|])\+[pimacex1-5]+(?![A-Za-z0-9])'
+      scope: constant.numeric.fingering.rastrum
+    - match: '"'
+      push:
+        - meta_scope: string.quoted.double.rastrum
+        - match: '"'
+          pop: true
+        - match: '\\.'
+          scope: constant.character.escape.rastrum
+    - match: '(?<=\S)-[du](?![A-Za-z])'
+      scope: keyword.operator.bowing.rastrum
+    - match: '-(?:!(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|fp|fz|rfz?|sfzp|n|pf)|(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|fp|fz|rfz?|sfzp|n|pf)[<>]?)(@[A-Za-z0-9_-]+)?'
+      scope: support.function.dynamic.rastrum
+    - match: '-[<>!](@[A-Za-z0-9_-]+)?'
+      scope: support.function.hairpin.rastrum
+    - match: '#(?:!(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|fp|fz|rfz?|sfzp|n|pf)\b|(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|fp|fz|rfz?|sfzp|n|pf)[<>])(@[A-Za-z0-9_-]+)?'
+      scope: support.function.dynamic.rastrum
+    - match: '#[<>!](@[A-Za-z0-9_-]+)?'
+      scope: support.function.hairpin.rastrum
+    - match: '#(p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|fp|fz|rfz?|sfzp|n|pf)\b(?![(\[])'
+      scope: support.function.dynamic.rastrum
+    - match: '(#)(markup|text|fingering|finger|mark|rehearsal|tempo|volta|ending)(?=[(\[])'
+      captures:
+        1: support.function.command.rastrum
+        2: support.function.command.rastrum
+      push:
+        - match: '(?<=\])|(?=\s)'
+          pop: true
+        - include: arguments
+        - match: '\['
+          push:
+            - meta_scope: string.unquoted.content.rastrum
+            - match: '\]'
+              pop: true
+            - match: '\\.'
+              scope: constant.character.escape.rastrum
+    - match: '(#[A-Za-z0-9][A-Za-z0-9-]*)(?=\()'
+      captures:
+        1: support.function.command.rastrum
+      push:
+        - match: '(?<=\))'
+          pop: true
+        - include: arguments
+    - match: '#[A-Za-z0-9][A-Za-z0-9-]*'
+      scope: support.function.command.rastrum
+    - match: '(?:^|(?<=[\s(\[]))(?:slashed-grace|staccatissimo|appoggiatura|acciaccatura|beamgroups|sustainOff|textbelow|tablature|rehearsal|retake|anacrusis|linebreak|flageolet|endline|vline|line|transpose|sustainOn|voiceTwo|staccato|voiceOne|position|harmonic|autobeam|oneVoice|snappizz|stemdown|stemauto|marcato|beaming|caesura|breathe|stopped|fermata|downbow|partial|mordent|attacca|markup|stemup|breath|accent|tuplet|tuning|ottava|nobeam|ending|pickup|tenuto|above|unped|pedal|prall|upbow|times|trill|grace|volta|below|break|pedup|tempo|segno|time|stem|open|snap|coda|loco|clef|turn|only|mark|text|expr|capo|cue|key|ped|tab|tr|rh|lh)(?=$|[\s()\[\]|])'
+      scope: support.function.command.rastrum
+    - match: '[()](@[A-Za-z0-9_-]+)?'
+      scope: entity.name.tag.span.rastrum
+    - match: ':?\|[:.|!]?|:\|'
+      scope: keyword.operator.barline.rastrum
+    - match: '\b\d+(?::\d+|/\d+)?(?=\{)'
+      scope: constant.numeric.tuplet.rastrum
+    - match: '(?:^|(?<=[\s\[~|]))(?:0|1|2|4|8|16|32|64|128)\.*(?=$|[\s\]\[()~|*>_^-])'
+      scope: constant.numeric.duration.rastrum
+    - match: '\b[rRsS](?:\d+\.*)?(?:\*\d+)?\b'
+      scope: markup.italic.rest.rastrum
+    - match: '\b([a-g])((?:#(?![A-Za-z<])|x|b|n)*)([!?]*)(['',]*)((?:\d+)?\.*)((?:[*>]|[_^](?!["#]))*)'
+      captures:
+        1: variable.parameter.pitch.rastrum
+        2: constant.character.accidental.rastrum
+        4: keyword.operator.octave.rastrum
+        5: constant.numeric.duration.rastrum
+        6: keyword.operator.articulation.rastrum
+    - match: '~'
+      scope: keyword.operator.tie.rastrum
+  arguments:
+    - match: '\('
+      push:
+        - match: '\)'
+          pop: true
+        - match: '"'
+          push:
+            - meta_scope: string.quoted.double.rastrum
+            - match: '"'
+              pop: true
+            - match: '\\.'
+              scope: constant.character.escape.rastrum
+        - match: '(@)([a-z][a-z0-9-]*)'
+          captures:
+            1: punctuation.definition.reference.rastrum
+            2: entity.name.type.label.rastrum
+        - match: '(?:(?<=#part\()|(?<=#movement\())([a-z][a-z0-9-]*)(?=\s*[,)])'
+          scope: entity.name.type.label.rastrum
+        - match: '([A-Za-z][A-Za-z0-9_-]*)\s*(:)'
+          captures:
+            1: variable.parameter.option.rastrum
+            2: punctuation.separator.rastrum
+        - match: '\b(true|false|on|off|none|auto|default)\b'
+          scope: constant.language.rastrum
+        - match: '-?\d+(?:[/+=.:-]\d*)*'
+          scope: constant.numeric.rastrum

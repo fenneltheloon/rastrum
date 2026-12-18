@@ -116,6 +116,10 @@ package `rastrum compile` typesets with, so they work as the preprocessor's do:
 - `#example(…)` takes the options above as arguments: `#example(fail: true, page: true, part: "horn", width: 120mm, file: "parts/horn.ras", ...)`, then the #raw("```rastrum") block.
 - The generated references are functions: `#style-reference(arg: "beams")`, `#commands-reference(category: "Dynamics")`, `#instruments-reference(family: "brass")`, `#papers-reference()`, `#tunings-reference()`, `#elements-reference()`, `#error-codes-reference()`, `#cli-help(command: "compile")` and `#version()`. They read the engraver's registries from the Typst plugin (`instruments()`, `style-docs()`, `papers()`, …), so they match the code.
 
+Example sources are highlighted with the package's grammar
+(`typst/rastrum/rastrum.sublime-syntax`), which the tests generate from the
+editors' TextMate grammar so the book and the editors color code alike.
+
 The helpers are in `docs/templates/rastrum.typ`. See
 #cross-link("/getting-started/installation.typ", reference: <building-this-documentation>)[Building this documentation]
 to build the book.

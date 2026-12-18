@@ -691,6 +691,12 @@
   }
 }
 
+/// Rastrum's grammar for Typst's syntax highlighting, as bytes:
+/// `#set raw(syntaxes: rastrum.syntax())` highlights ```` ```ras ```` and
+/// ```` ```rastrum ```` blocks shown as code. Generated from the editors'
+/// TextMate grammar.
+#let syntax() = read("rastrum.sublime-syntax", encoding: none)
+
 /// Render ```rastrum raw blocks as scores. Use with `#show: rastrum-blocks`.
 #let rastrum-blocks(body, ..args) = context {
   // Raw blocks switch to a monospace font at a smaller size; scores should use

@@ -13,6 +13,8 @@ mod external;
 mod fonts;
 mod lsp;
 mod mdbook;
+#[cfg(test)]
+mod sublime_syntax;
 mod overlay;
 mod preview;
 mod profile;

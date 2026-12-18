@@ -9,7 +9,10 @@ Typst:
 
 - #strong[Highlighting] for every editor: a TextMate grammar (VS Code, JetBrains
   IDEs, Sublime Text), a tree-sitter grammar (Neovim, Zed, Helix, Emacs), a
-  Vim syntax file, an Emacs mode and a Notepad++ language definition.
+  Vim syntax file, an Emacs mode and a Notepad++ language definition. A
+  Sublime syntax generated from the TextMate grammar
+  (`typst/rastrum/rastrum.sublime-syntax`) highlights Rastrum code in Typst
+  documents and in this book.
 - #strong[The language server], `rastrum lsp`, which any editor with an LSP client
   can run: errors and warnings as you type with quick fixes, completion with
   snippets and score templates, hovers, inlay hints (bar numbers, pitches,

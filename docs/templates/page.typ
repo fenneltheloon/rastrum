@@ -64,6 +64,8 @@
   show: equation-rules.with(..common, theme-box: theme-box)
   show: code-block-rules.with(..common, themes: themes, code-font: code-font)
   show: rastrum-examples
+  // Rastrum's own grammar, generated from the editors' (see the package).
+  set raw(syntaxes: read("/typst/rastrum/rastrum.sublime-syntax", encoding: none))
   set par(justify: true)
 
   plain-body
