@@ -121,8 +121,9 @@ in the outer top corners.
 Imposes a PDF as a saddle-stitched booklet: its pages, padded with blank ones
 to a multiple of four, two to a sheet twice as wide, in the order that folds
 into the book (see [booklets](../layout/pages.md#booklets)). `rastrum compile`
-does this itself for a score with `page.binding: "booklet"`; use `booklet` for a
-PDF written another way, such as by an installed Typst.
+does this itself for a score with `page.binding: "booklet"`, with its
+built-in Typst or an installed one; use `booklet` for a PDF written another
+way, such as a Typst document of your own.
 
 ```typst
 #import "@local/rastrum:0.1.0": booklet

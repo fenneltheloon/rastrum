@@ -449,10 +449,7 @@ pub fn typeset_with(engraved: &rastrum_core::Output, dir: PathBuf, files: Option
     generated.extend(svgs);
     if external::active() {
         let _ = dir;
-        if engraved.style.page.binding == "booklet" {
-            eprintln!("warning: an installed Typst writes a booklet's pages in reading order, not imposed on sheets; impose them with the Typst package's `booklet` function");
-        }
-        let mut job = external::Job::generated(&main, generated)?;
+        let mut job = external::Job::generated(&main, generated)?.booklet(engraved.style.page.binding == "booklet");
         if !system_fonts {
             job = job.without_system_fonts();
         }

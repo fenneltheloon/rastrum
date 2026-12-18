@@ -207,9 +207,10 @@ sheets.
 rastrum compile horn.ras --set page.binding=booklet -o horn-booklet.pdf
 ```
 
-`rastrum compile` writes the sheets. The [Typst package](../integration/typst.md#booklet)
-has a `booklet` function that imposes any PDF the same way, for a document
-typeset by an installed Typst or by hand.
+`rastrum compile` writes the sheets, with its built-in Typst or an installed
+one (`--typst`). The [Typst package](../integration/typst.md#booklet) has a
+`booklet` function that imposes any PDF the same way, for a document of your
+own.
 
 `gutter` widens the margin on the bound edge, on the left of right-hand pages
 and the right of left-hand pages, so that the music clears the binding:

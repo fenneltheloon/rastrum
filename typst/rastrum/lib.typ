@@ -816,6 +816,9 @@
       let pad = calc.rem(4 - calc.rem(total, 4), 4)
       for _ in range(pad) { pagebreak(); box() }
     }
+    // How many pages to impose, for `rastrum compile` with an installed
+    // Typst, which reads it with `typst query`.
+    context [#metadata(here().page()) <rastrum-booklet-pages>]
   }
 }
 
@@ -873,8 +876,9 @@
 /// ones to a multiple of four, two to a sheet twice as wide, in the order
 /// that folds into the book when the sheets are printed on both sides
 /// (flipped on the short edge) and folded in the middle. `rastrum compile`
-/// does this itself for a score with `page.binding: "booklet"`; this is for
-/// a PDF written another way, or by an installed Typst.
+/// does this itself for a score with `page.binding: "booklet"` (with an
+/// installed Typst, through this function); this is for a PDF written
+/// another way.
 ///
 /// - pdf: the PDF's bytes, `read("part.pdf", encoding: none)`.
 /// - pages: how many pages it has.
