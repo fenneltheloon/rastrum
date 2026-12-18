@@ -106,6 +106,10 @@ pub struct Options {
     /// Used by `rastrum migrate`.
     #[serde(skip)]
     pub legacy_pitch: bool,
+    /// Where to divide bars too wide for a system (from a first layout's
+    /// [`Output::long_bars`]): system breaks inside those bars.
+    #[serde(skip)]
+    pub split_bars: Vec<pitch::Frac>,
 }
 
 impl Options {
@@ -218,6 +222,7 @@ impl Default for Options {
             tacet_staves: vec![],
             music_font: None,
             legacy_pitch: false,
+            split_bars: vec![],
         }
     }
 }
@@ -373,6 +378,13 @@ pub(crate) fn engrave_parsed(parsed: &incremental::Parsed, opts: &Options) -> Re
     }
     let page = page_for(&style, opts, score.staves.len());
     let mut out = incremental::layout(&score, &style, &page, opts);
+    let score = match split_long_bars(&out, opts, |o| model::build(sources, &doc, o, &style, &mut vec![])) {
+        Some(split) => {
+            out = incremental::layout(&split, &style, &page, opts);
+            split
+        }
+        None => score,
+    };
     render::resolve_links(&mut out.systems, &score, sources);
     out.scopes = rules::flatten(&base_rules(&doc), &doc.scopes);
     out.labels = doc.parts.iter().map(|p| p.handle.clone()).collect();
@@ -381,6 +393,19 @@ pub(crate) fn engrave_parsed(parsed: &incremental::Parsed, opts: &Options) -> Re
     check_missing_glyphs(&mut out, &doc, sources, opts);
     part_name_header(&mut out, opts);
     Ok(out)
+}
+
+/// The score built again with its bars too wide for a system divided
+/// between systems, when the first layout found any (`layout.split-long-bars`).
+/// `build` builds it with the options given (its diagnostics were reported
+/// by the first build).
+pub(crate) fn split_long_bars(out: &Output, opts: &Options, build: impl FnOnce(&Options) -> model::Score) -> Option<model::Score> {
+    if out.long_bars.is_empty() {
+        return None;
+    }
+    let mut o = opts.clone();
+    o.split_bars.extend(out.long_bars.iter().copied());
+    Some(build(&o))
 }
 
 /// A part score's `instrument` header field, when the file gives none: the
@@ -841,6 +866,33 @@ mod layout_tests {
         let src = "#set layout(bars-per-system: 4)\n#time(4/4)\n#part(flute)[ c1 | d | e break | f | g | a | b | c' |. ]\n";
         let out = engrave(src, &Options::default()).unwrap();
         assert_eq!(bars(&out), vec![3, 4, 1]);
+    }
+
+    #[test]
+    fn break_inside_a_bar_divides_it_between_systems() {
+        let src = "#time(4/4)\n#part(flute)[ c1 | d2 break e4 f | g1 |. ]\n";
+        let out = engrave(src, &Options::default()).unwrap();
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+        // Bar 2 ends the first system and begins the second.
+        assert_eq!(out.systems.len(), 2);
+        assert_eq!(out.systems[0].measures, (1, 2));
+        assert_eq!(out.systems[1].measures, (2, 3));
+        assert!(out.systems[1].texts.iter().any(|t| t.text == "(2)"), "the bar number is in parentheses");
+        // No split-bar mark or page rule in a full score; both in the part.
+        assert!(!out.systems[0].keep_with_next);
+        let part = engrave(src, &Options { part: Some("flute".into()), ..Options::default() }).unwrap();
+        assert!(part.systems[0].keep_with_next);
+    }
+
+    #[test]
+    fn long_bars_are_divided_at_beats() {
+        let run = "c32 d e f g a b c b a g f e d c b ".repeat(4);
+        let src = format!("#time(8/4)\n#part(flute)[ {run} ]\n");
+        let out = engrave(&src, &Options::default()).unwrap();
+        assert_eq!(out.systems.len(), 2, "one bar, on two systems");
+        assert!(out.systems[1].texts.iter().any(|t| t.text == "(1)"));
+        let off = engrave(&format!("#set layout(split-long-bars: false)\n{src}"), &Options::default()).unwrap();
+        assert_eq!(off.systems.len(), 1);
     }
 
     #[test]

@@ -65,6 +65,26 @@ one with an even number of bars per system wins, since phrases usually come in
 ignores bar counts). Evenly full systems always come first.
 `break` forces a break, and `#set layout(bars-per-system: 4)` puts the same
 number of bars in every system (see [templates and layout](templates.md#bars-per-system)).
+Written inside a bar, `break` divides the bar between two systems (see
+[Breaks in the middle of a bar](../guide/bars.md#breaks-in-the-middle-of-a-bar)).
+
+A bar too wide for a system of its own is divided between systems rather than
+squeezed (`layout.split-long-bars`, on by default), as Gould advises: into as
+few pieces as fit, as even as its beats allow, each ending on a beat. The first
+piece ends without a barline and the next system shows the bar number in
+parentheses. A bar is not divided inside a tuplet or a bar repeat; with
+`#set layout(split-long-bars: false)` a long bar goes on a system of its own,
+overfull.
+
+```rastrum
+#time(4/4)
+#part(violin)[
+  c4 d e f |
+  #time(8/4) c32 d e f g a b c b a g f e d c b c d e f g a b c b a g f e d c b
+  c d e f g a b c b a g f e d c b c d e f g a b c b a g f e d c b |
+  #time(4/4) e1 |.
+]
+```
 
 ## Justification
 
