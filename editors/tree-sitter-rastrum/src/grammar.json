@@ -721,6 +721,10 @@
               },
               {
                 "type": "SYMBOL",
+                "name": "tie"
+              },
+              {
+                "type": "SYMBOL",
                 "name": "attachment"
               },
               {
@@ -751,7 +755,7 @@
         "value": 4,
         "content": {
           "type": "PATTERN",
-          "value": "->?|>(0|1|2|4|8|16|32|64|128)?\\.*"
+          "value": ">(0|1|2|4|8|16|32|64|128)?\\.*"
         }
       }
     },

@@ -206,3 +206,35 @@ Chord symbols without quotes
       (barline)
       (string)
       (rest))))
+
+========================================
+Ties on single notes of a chord
+========================================
+
+#part(piano)[ <c b' e# d'~>4 d''16 <c e-3~ g>2~ ]
+
+----------------------------------------
+
+(source_file
+  (command
+    name: (command_name)
+    arguments: (arguments
+      (word))
+    body: (body
+      (chord
+        (note)
+        (note)
+        (note)
+        (note)
+        (tie)
+        (chord_end))
+      (note)
+      (chord
+        (note)
+        (note)
+        (attachment
+          (fingering))
+        (tie)
+        (note)
+        (chord_end))
+      (tie))))
