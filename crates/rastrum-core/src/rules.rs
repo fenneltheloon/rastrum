@@ -97,6 +97,7 @@ pub const ELEMENTS: &[Element] = &[
     text("barre", &["barre"], "Barré labels, `#barre(5)[ … ]`, with their line. Its style settings are the `barre` group.").group("barre"),
     text("sul", &["sul"], "String indications over a passage, `#sul(g)[ … ]`, with their line. Its style settings are the `sul` group.").group("sul").defaults("style: \"italic\""),
     text("line", &["line"], "The text of lines, `#line(text: \"rit.\")[ … ]`: at their start, middle and end. The lines themselves are drawn by the engraver; their style settings are the `lines` group.").group("lines").defaults("style: \"italic\""),
+    text("cresc", &["cresc"], "The text of `#cresc` and `#dim`: *cresc.*, *dim.*, *poco a poco* and the texts along their lines. The lines and hairpins are drawn by the engraver; their style settings are the `cresc` group.").group("cresc").defaults("style: \"italic\""),
     text("hand", &["hand"], "Hand marks, `rh` and `lh`. Its style settings are the `hand` group.").group("hand"),
     text("pedals", &["harp-pedals"], "Harp pedal changes written as note names (C♯ F♮). The diagram is drawn by the engraver; its style settings are the `pedals` group.").group("pedals"),
     text("registration", &["registration"], "Organ registrations, `#registration(…)`: one line per division."),

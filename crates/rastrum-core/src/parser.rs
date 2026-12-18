@@ -2480,7 +2480,7 @@ impl<'l> Parser<'l> {
             self.error_in(start, start + name.len(), format!("missing space before `{name}`")).code(E0003).suggest(sp, " ", "it is separate from the note: add a space");
         }
         let canonical = canonical.to_string();
-        let call = if wants_args || (matches!(entry.name(), "cresc" | "dim" | "!" | "line" | "endline") && after == Some('@')) { self.call(entry) } else { Call::default() };
+        let call = if wants_args || (matches!(entry.name(), "cresc" | "dim" | "<" | ">" | "!" | "line" | "endline") && after == Some('@')) { self.call(entry) } else { Call::default() };
         self.check_args(&name, &call, entry);
         if let Some(item) = self.build_command(&canonical, &name, call, start) {
             items.push(item);
@@ -3259,6 +3259,120 @@ impl<'l> Parser<'l> {
         Some(spec)
     }
 
+    /// Text on a line: `"rit."` as written, `[_poco_ rit.]` as markup, and
+    /// `none` for no text.
+    fn line_text(a: &Arg) -> LineText {
+        let t = a.text.trim();
+        if !a.quoted && t.starts_with('[') && t.ends_with(']') {
+            LineText { text: t[1..t.len() - 1].to_string(), markup: true }
+        } else if !a.quoted && t == "none" {
+            LineText::default()
+        } else {
+            LineText { text: t.to_string(), markup: false }
+        }
+    }
+
+    /// A positive number of staff spaces under `key`, as written; `Some(None)`
+    /// when not given, `None` after an error.
+    fn spaces_arg(&mut self, call: &Call, key: &str) -> Option<Option<String>> {
+        let Some(a) = call.named(key).cloned() else { return Some(None) };
+        match a.text.trim().parse::<f64>() {
+            Ok(t) if t > 0.0 && t < 20.0 => Some(Some(a.text.trim().to_string())),
+            _ => {
+                self.arg_error(&a, format!("expected a length in staff spaces, found `{}`", a.text)).help(format!("e.g. `{key}: 0.5`"));
+                None
+            }
+        }
+    }
+
+    /// The options of a hairpin, `#<(dashed, parentheses: true)`: the ones
+    /// `#cresc(hairpin, …)` takes.
+    fn hairpin_spec(&mut self, call: &Call) -> Option<CrescSpec> {
+        let mut spec = CrescSpec { form: Some("hairpin".into()), scope: self.scope, ..CrescSpec::default() };
+        let unnamed = call.positional(0).filter(|a| HAIRPIN_STYLES.contains(&a.text.trim()));
+        if let Some(a) = call.named("style").or(unnamed).cloned() {
+            spec.style = Some(self.line_choice(&a, "style", HAIRPIN_STYLES)?);
+        }
+        if let Some(a) = call.named("parentheses").cloned() {
+            spec.parentheses = Some(self.bool_arg(&a)?);
+        }
+        spec.thickness = self.line_thickness(call)?;
+        if let Some(a) = call.named("color").cloned() {
+            spec.color = Some(self.look_value("cresc.color", &a)?);
+        }
+        Some(spec)
+    }
+
+    /// The options of `#cresc(…)` and `#dim(…)`.
+    fn cresc_spec(&mut self, call: &Call) -> Option<CrescSpec> {
+        let mut spec = CrescSpec { scope: self.scope, ..CrescSpec::default() };
+        // The form and the style may come in either order, unnamed:
+        // `#cresc(hairpin, dashed)`, `#cresc(dotted)`.
+        let mut given: Vec<(Arg, &str)> = vec![];
+        for (i, key) in ["form", "style"].iter().enumerate() {
+            if let Some(a) = call.named(key) {
+                given.push((a.clone(), key));
+            }
+            if let Some(a) = call.positional(i) {
+                given.push((a.clone(), ""));
+            }
+        }
+        for (a, key) in given {
+            let v = a.text.trim();
+            let as_form = key == "form" || (key.is_empty() && CRESC_FORMS.contains(&v));
+            if as_form {
+                spec.form = Some(self.line_choice(&a, "form", CRESC_FORMS)?);
+            } else {
+                let mut all: Vec<&str> = CRESC_STYLES.to_vec();
+                if key.is_empty() {
+                    all.extend(CRESC_FORMS);
+                }
+                let v = self.line_choice(&a, "style", &all)?;
+                spec.style = Some(v);
+            }
+        }
+        if spec.form.as_deref() == Some("hairpin") {
+            if let Some(st) = spec.style.as_deref().filter(|st| !HAIRPIN_STYLES.contains(st)) {
+                let a = call.args.iter().find(|a| a.text.trim() == st).cloned().unwrap();
+                self.arg_error(&a, format!("a hairpin can't be `{st}`")).help("a hairpin's lines are `solid`, `dashed` or `dotted`");
+                return None;
+            }
+        }
+        for (key, slot) in [("text", &mut spec.text), ("middle", &mut spec.middle), ("spread", &mut spec.spread), ("end-text", &mut spec.end_text)] {
+            if let Some(a) = call.named(key) {
+                *slot = Some(Self::line_text(a));
+            }
+        }
+        if let Some(a) = call.named("poco").cloned() {
+            spec.poco = Some(match a.text.trim() {
+                "true" | "yes" | "on" => "start".to_string(),
+                "false" | "no" | "off" => "none".to_string(),
+                _ => self.line_choice(&a, "poco", POCO_PLACES)?,
+            });
+        }
+        if let Some(a) = call.named("middle-at").cloned() {
+            let v = a.text.trim();
+            match v.strip_suffix('%').unwrap_or(v).trim().parse::<f64>() {
+                Ok(p) if (0.0..=100.0).contains(&p) => spec.middle_at = Some(p.to_string()),
+                _ => {
+                    self.arg_error(&a, format!("expected a percentage from 0% to 100%, found `{v}`")).help("e.g. `middle-at: 30%`");
+                    return None;
+                }
+            }
+        }
+        spec.thickness = self.line_thickness(call)?;
+        spec.dash_length = self.spaces_arg(call, "dash-length")?;
+        spec.dash_gap = self.spaces_arg(call, "dash-gap")?;
+        spec.dot_gap = self.spaces_arg(call, "dot-gap")?;
+        if let Some(a) = call.named("parentheses").cloned() {
+            spec.parentheses = Some(self.bool_arg(&a)?);
+        }
+        if let Some(a) = call.named("color").cloned() {
+            spec.color = Some(self.look_value("cresc.color", &a)?);
+        }
+        Some(spec)
+    }
+
     /// One of `allowed`, or an error that lists them.
     fn line_choice(&mut self, a: &Arg, key: &str, allowed: &[&str]) -> Option<String> {
         let v = a.text.trim();
@@ -3267,7 +3381,8 @@ impl<'l> Parser<'l> {
         }
         let list = allowed.iter().map(|w| format!("`{w}`")).collect::<Vec<_>>().join(", ");
         let near = closest(v, &allowed.iter().map(|w| w.to_string()).collect::<Vec<_>>()).map(str::to_string);
-        let mut e = self.arg_error(a, format!("`{v}` is not a line {key}")).help(format!("expected {list}"));
+        let what = if matches!(key, "form" | "poco") { format!("a `{key}`") } else { format!("a line {key}") };
+        let mut e = self.arg_error(a, format!("`{v}` is not {what}")).help(format!("expected {list}"));
         if let Some(n) = near {
             e = e.note(format!("did you mean `{n}`?"));
         }
@@ -3395,7 +3510,7 @@ impl<'l> Parser<'l> {
     /// commands without arguments leave them alone, so `c4#p( d e)` starts a slur.
     fn call(&mut self, entry: &CommandDoc) -> Call {
         let mut call = Call::default();
-        let named_span = matches!(entry.name(), "cresc" | "dim" | "!" | "line" | "endline");
+        let named_span = matches!(entry.name(), "cresc" | "dim" | "<" | ">" | "!" | "line" | "endline");
         if named_span && self.peek() == Some('@') {
             call.span_id = self.span_id();
         }
@@ -3892,13 +4007,26 @@ impl<'l> Parser<'l> {
                 }
                 Command::VLine(v)
             }
-            "cresc" | "dim" | "!" => {
-                let id = call.span_id.clone().or_else(|| call.get(0, "id").map(|a| a.text.clone()));
+            "<" | ">" | "!" => {
+                // `#<(dashed)`: an unnamed style; any other unnamed value is the name.
+                let style_word = |a: &&Arg| name != "!" && HAIRPIN_STYLES.contains(&a.text.trim());
+                let id = call.span_id.clone().or_else(|| call.named("id").or_else(|| call.positional(0).filter(|a| !style_word(a))).map(|a| a.text.clone()));
+                let styled = call.args.iter().any(|a| a.name.as_deref().is_some_and(|k| k != "id")) || call.positional(0).is_some_and(|a| style_word(&a));
                 match name {
-                    "cresc" => Command::HairpinCresc(id),
-                    "dim" => Command::HairpinDim(id),
+                    "<" | ">" if styled => {
+                        let spec = self.hairpin_spec(&call)?;
+                        Command::Cresc { cresc: name == "<", id, spec: Box::new(spec) }
+                    }
+                    "<" => Command::HairpinCresc(id),
+                    ">" => Command::HairpinDim(id),
                     _ => Command::HairpinEnd(id),
                 }
+            }
+            "cresc" | "dim" => {
+                let id = call.span_id.clone().or_else(|| call.named("id").map(|a| a.text.clone()));
+                let mut spec = self.cresc_spec(&call)?;
+                spec.word = written.to_string();
+                Command::Cresc { cresc: name == "cresc", id, spec: Box::new(spec) }
             }
             "key" => {
                 let Some(a) = call.get(0, "tonic").cloned() else {
@@ -4699,6 +4827,14 @@ fn parse_text_size(v: &str) -> Option<TextSize> {
 
 /// Line bodies, `#line(dashed)`.
 pub const LINE_STYLES: &[&str] = &["solid", "dashed", "dotted", "wavy", "zigzag"];
+/// How `#cresc` and `#dim` are drawn.
+pub const CRESC_FORMS: &[&str] = &["text", "hairpin"];
+/// The line after *cresc.*.
+pub const CRESC_STYLES: &[&str] = &["solid", "dashed", "dotted", "wavy", "zigzag", "none"];
+/// The lines of a hairpin.
+pub const HAIRPIN_STYLES: &[&str] = &["solid", "dashed", "dotted"];
+/// Where *poco a poco* goes.
+pub const POCO_PLACES: &[&str] = &["none", "start", "middle", "spread", "end"];
 /// Caps at the ends of a line, `#line(end: arrow)`.
 pub const LINE_CAPS: &[&str] = &["none", "arrow", "open-arrow", "hook", "hook-up", "hook-down", "bar"];
 /// Caps of a vertical line, whose hooks bend toward the chord.
@@ -5359,6 +5495,50 @@ mod tests {
             ("#part(violin)[ c1 #dynamics(place: left)[ s1-p ] ]", "`above`, `below` or `auto`"),
             ("#part(violin)[ c1 #dynamics(above)[ s1-p ] ]", "name the option: `#dynamics(place: above)"),
             ("#part(violin)[ #dynamics[ s1 #dynamics[ s1-p ] ] c1 ]", "do not nest"),
+        ] {
+            let (_, diags, _) = parse(src);
+            assert!(diags.iter().any(|d| d.is_error() && d.full_text().contains(want)), "{src}: {diags:?}");
+        }
+    }
+
+    #[test]
+    fn cresc_and_dim_are_written_out() {
+        let spans = |src: &str| -> Vec<(bool, Option<String>, Option<CrescSpec>)> {
+            notes(src)
+                .into_iter()
+                .filter_map(|i| match i {
+                    Item::Cmd { cmd: Command::Cresc { cresc, id, spec }, .. } => Some((cresc, id, Some(*spec))),
+                    Item::Cmd { cmd: Command::HairpinCresc(id), .. } => Some((true, id, None)),
+                    Item::Cmd { cmd: Command::HairpinDim(id), .. } => Some((false, id, None)),
+                    _ => None,
+                })
+                .collect()
+        };
+        // `<` and `>` stay plain hairpins; `#cresc` and `#dim` carry their look.
+        let h = spans("#part(violin)[ c4-< d #< e #> f-p ]");
+        assert!(h.iter().all(|h| h.2.is_none()), "{h:?}");
+        let h = spans("#part(violin)[ c4 #cresc d #dim@a e #decresc f-p ]");
+        assert_eq!(h.len(), 3);
+        assert!(h[0].0 && !h[1].0 && !h[2].0);
+        assert_eq!(h[1].1.as_deref(), Some("a"));
+        assert_eq!(h[2].2.as_ref().unwrap().word, "decresc");
+        // Form and style in either order; poco, texts and dashes.
+        let h = spans("#part(violin)[ c4 #cresc(dotted, hairpin, parentheses: true) d #dim(poco: true, middle: \"molto\", middle-at: 30%, dash-gap: 0.8, text: none) e-p ]");
+        let a = h[0].2.as_ref().unwrap();
+        assert_eq!((a.form.as_deref(), a.style.as_deref(), a.parentheses), (Some("hairpin"), Some("dotted"), Some(true)));
+        let b = h[1].2.as_ref().unwrap();
+        assert_eq!((b.poco.as_deref(), b.middle_at.as_deref(), b.dash_gap.as_deref()), (Some("start"), Some("30"), Some("0.8")));
+        assert_eq!(b.text, Some(LineText::default()));
+        // `#<` with options is a styled hairpin.
+        let h = spans("#part(violin)[ c4 #<(dashed, color: red) d #>(a) e-f ]");
+        assert_eq!(h[0].2.as_ref().unwrap().form.as_deref(), Some("hairpin"));
+        assert_eq!(h[0].2.as_ref().unwrap().style.as_deref(), Some("dashed"));
+        assert_eq!((h[1].1.as_deref(), h[1].2.is_none()), (Some("a"), true));
+        for (src, want) in [
+            ("#part(violin)[ c4 #cresc(hairpin, wavy) d e-f ]", "a hairpin can't be `wavy`"),
+            ("#part(violin)[ c4 #cresc(poco: often) d e-f ]", "is not a `poco`"),
+            ("#part(violin)[ c4 #cresc(middle-at: 150%) d e-f ]", "percentage"),
+            ("#part(violin)[ c4 #<(wavy: 1) d e-f ]", "no option"),
         ] {
             let (_, diags, _) = parse(src);
             assert!(diags.iter().any(|d| d.is_error() && d.full_text().contains(want)), "{src}: {diags:?}");

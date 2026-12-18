@@ -99,7 +99,7 @@ or when another hairpin with the same name starts.
 Put whitespace between a note and a command, and between two commands: `c4 fermata`, `f# fermata`. Dynamics and hairpins attach to the note with `-`: `c4-p`, `c4-f-<`, `e2-!`. As in Typst's math mode, a command given no arguments or content is written bare (`fermata`, `mark`); one with arguments or content takes `#` (`#mark[B]`, `#key(d, major)`). Right after a note name, `#` is always a sharp.
 
 * Dynamics, attached to the note with `-`: `c4-p`, `c4-f`, `-ppp … -fff -fp -sf -sfz -sffz -rfz -fz -n`
-* Hairpins, attached with `-`: `-<`, `->`, `-!` (or `#cresc`, `#dim`); joined with a dynamic: `-p<` / `-mf>` (start on it), `-!f` (end on it); several in a row: `c4-f-<`
+* Hairpins, attached with `-`: `-<`, `->`, `-!` (`#<(dashed)`, `#>(dotted, parentheses: true)` for styled ones); *cresc. - - -* and *dim.* in words with `#cresc` and `#dim` (line style, *poco a poco*, texts along the line, or `#cresc(hairpin)`); joined with a dynamic: `-p<` / `-mf>` (start on it), `-!f` (end on it); several in a row: `c4-f-<`
 * Articulations and ornaments: `fermata staccatissimo trill turn mordent prall upbow downbow harmonic open stopped snap breath caesura`
 * Staff and system text: `c4^"dolce"` (above), `c4_"pizz."` (below), `c4-"cantabile"` (automatic); Typst markup and options with `#markup`, e.g. `c4_#markup(size: 9pt)[_sub._ #p]`; in `#global[ … ]` it is system text
 * Pedal: `ped`, `pedup`

@@ -304,7 +304,7 @@ fn merge(parts: &[Part], staves: &[Staff], group: &[usize], style: &Style, nmeas
         for h in &v.hairpins {
             if let (Some(&(va, ea)), Some(&(vb, eb))) = (map.get(&(p, h.start)), map.get(&(p, h.end))) {
                 if va == vb && ea < eb && !out[va].hairpins.iter().any(|x| x.start == ea && x.end == eb) {
-                    out[va].hairpins.push(Hairpin { start: ea, end: eb, cresc: h.cresc, span: h.span });
+                    out[va].hairpins.push(Hairpin { start: ea, end: eb, cresc: h.cresc, span: h.span, look: h.look.clone() });
                 }
             }
         }
