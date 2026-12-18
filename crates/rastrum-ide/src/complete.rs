@@ -82,19 +82,20 @@ pub fn complete(text: &str, offset: usize) -> Vec<Completion> {
         return include_paths(text, offset);
     }
     let b = text.as_bytes();
+    let cx = syntax::context(text, offset);
     let mut ws = offset;
     while ws > 0 && is_word(b[ws - 1]) {
         ws -= 1;
     }
-    // Outside names (`#bar-repeat`, `@violin-1`), `-` attaches marks to notes.
-    if ws > 0 && !matches!(b[ws - 1], b'#' | b'@') && !(ws < offset && b[ws] == b'#') {
+    // In music, outside names (`#bar-repeat`, `@violin-1`), `-` attaches
+    // marks to notes. Elsewhere it is part of a name (`#show part-name`).
+    if cx.in_music() && ws > 0 && !matches!(b[ws - 1], b'#' | b'@') && !(ws < offset && b[ws] == b'#') {
         while ws < offset && text[ws..offset].contains('-') {
             ws += text[ws..offset].find('-').unwrap() + 1;
         }
     }
     let word = ws..offset;
     let before = if ws > 0 { b[ws - 1] } else { b'\n' };
-    let cx = syntax::context(text, offset);
 
     // `#name`: a command or a variable.
     if before == b'#' && (ws < 2 || !b[ws - 2].is_ascii_alphanumeric()) {
@@ -417,8 +418,17 @@ fn setting_names(element: &str, replace: Range<usize>) -> Vec<Completion> {
             return out;
         }
         "page" => {
-            for (n, d) in [("paper", "a paper name (`a4`, `letter`, `ipad`), a size (`230mm x 305mm`) or `auto`"), ("margin", "a length, or `(top: …, x: …)`"), ("flipped", "landscape: `true`"), ("width", "a length"), ("height", "a length"), ("numbering", "page numbers: `\"1\"`, `none`"), ("header", "Typst content"), ("footer", "Typst content")] {
+            for (n, d) in [("paper", "a paper or tablet name (`a4`, `letter`, `ipad`), a size (`230mm x 305mm`) or `auto`"), ("margin", "a length, or `(top: …, x: …)`"), ("flipped", "landscape: `true`"), ("width", "a length"), ("height", "a length"), ("numbering", "page numbers: `\"1\"`, `none`")] {
                 out.push(arg(n, "page".into(), d));
+            }
+            // The `page` style settings, except those the Typst names above set.
+            for g in Style::docs().into_iter().filter(|g| g.key == "page") {
+                for s in g.settings {
+                    let name = s.key.trim_start_matches("page.");
+                    if !PAGE_TYPST_KEYS.contains(&name) && !name.starts_with("margin-") {
+                        out.push(arg(name, format!("{} = {}", s.ty, s.default), s.doc));
+                    }
+                }
             }
             return out;
         }
@@ -445,14 +455,43 @@ fn setting_names(element: &str, replace: Range<usize>) -> Vec<Completion> {
     out
 }
 
+/// `page` style settings that `#set page` writes with Typst's names
+/// (`paper`, `flipped`, `numbering`, `width`, `height`, `margin`).
+const PAGE_TYPST_KEYS: &[&str] = &["size", "orientation", "page-numbers", "width", "height"];
+
+/// Paper names for `#set page(paper: …)`: every size the compiler knows.
+fn paper_names(replace: Range<usize>) -> Vec<Completion> {
+    let mut out: Vec<Completion> = rastrum_core::style::PAPERS
+        .iter()
+        .map(|(n, w, h)| Completion::new(format!("\"{n}\""), CompletionKind::Value, replace.clone()).detail(format!("{w} × {h} mm")))
+        .collect();
+    for a in rastrum_core::style::PAPER_ALIASES {
+        if let Some((_, w, h)) = rastrum_core::style::PAPERS.iter().find(|p| p.0 == rastrum_core::style::paper_alias(a)) {
+            out.push(Completion::new(format!("\"{a}\""), CompletionKind::Value, replace.clone()).detail(format!("{w} × {h} mm, `{}`", rastrum_core::style::paper_alias(a))));
+        }
+    }
+    out.push(Completion::new("\"auto\"", CompletionKind::Value, replace.clone()).detail("fit the page to the music"));
+    out
+}
+
 /// Values of a setting, where they are few.
 fn setting_values(element: &str, name: &str, replace: Range<usize>) -> Vec<Completion> {
+    if element == "page" {
+        match name {
+            "paper" => return paper_names(replace),
+            "flipped" => return values("bool", replace),
+            _ => {}
+        }
+    }
     let group = rules::element(element).and_then(|e| e.group).unwrap_or(element);
     let key = format!("{group}.{name}");
     for g in Style::docs() {
         if let Some(s) = g.settings.iter().find(|s| s.key == key) {
             if s.ty == "bool" {
                 return values("bool", replace);
+            }
+            if let Some((_, choices)) = rastrum_core::style::CHOICES.iter().find(|(k, _)| *k == key) {
+                return choices.iter().map(|c| Completion::new(format!("\"{c}\""), CompletionKind::Value, replace.clone()).detail(s.ty)).collect();
             }
             // Choices are listed in the doc as `a`, `b` or `c`.
             let mut v: Vec<Completion> = vec![];
@@ -539,6 +578,31 @@ mod tests {
         assert!(labels_at("#set names(|").contains(&"show:".to_string()));
         let v = labels_at("#mark(enclosure: |");
         assert!(v.contains(&"circle".to_string()), "{v:?}");
+    }
+
+    #[test]
+    fn page_settings_and_papers() {
+        let names = labels_at("#set page(|");
+        for n in ["paper:", "margin:", "binding:", "first-side:", "title-page:", "gutter:", "running-header:", "staff-space:"] {
+            assert!(names.contains(&n.to_string()), "{n} {names:?}");
+        }
+        // Set by Typst's names, or not accepted at all.
+        for n in ["size:", "orientation:", "margin-left:", "header:"] {
+            assert!(!names.contains(&n.to_string()), "{n}");
+        }
+        // Every name offered is one the compiler takes.
+        for n in &names {
+            let src = format!("#set page({} x)\n#part(flute)[ c1 ]\n", n);
+            let p = rastrum_core::parse(&src, &|_: &str| Err(String::new()));
+            assert!(!p.diags.iter().any(|d| format!("{d:?}").contains("has no setting")), "{n}");
+        }
+        let papers = labels_at("#set page(paper: |");
+        for p in ["\"a4\"", "\"letter\"", "\"ipad-pro-13\"", "\"ipad-air\"", "\"kindle-scribe\"", "\"auto\""] {
+            assert!(papers.contains(&p.to_string()), "{p} {papers:?}");
+        }
+        assert_eq!(labels_at("#set page(binding: |"), ["\"none\"", "\"duplex\"", "\"booklet\""]);
+        assert!(labels_at("#show part-|").iter().any(|l| l.starts_with("part-name")));
+        assert!(labels_at("#set running-h|").contains(&"running-header".to_string()));
     }
 
     #[test]

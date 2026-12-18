@@ -118,6 +118,13 @@ pub fn event_doc(e: &EventInfo) -> String {
 
 /// Documentation of a style setting of an element or group.
 pub fn setting_doc(element: &str, name: &str) -> Option<String> {
+    // `#set page` takes some settings by Typst's names.
+    let name = match (element, name) {
+        ("page", "paper") => "size",
+        ("page", "flipped") => "orientation",
+        ("page", "numbering") => "page-numbers",
+        _ => name,
+    };
     let group = rules::element(element).and_then(|e| e.group).unwrap_or(element);
     let key = rules::element(element).and_then(|e| e.style_key(name)).unwrap_or_else(|| format!("{group}.{name}"));
     for g in Style::docs() {
