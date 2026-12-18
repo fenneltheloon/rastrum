@@ -3,7 +3,9 @@
 A line marks a stretch of music: a gradual change (*rit. - - -*, *sul pont.
 → ord.*, bow pressure), a bracket over a theme, a voice moving between notes.
 Lines have no fixed meaning and don't change the music: give them text to say
-what they mean. They are drawn like [hairpins](dynamics.md#hairpins), start
+what they mean. (*cresc. - - -* and *dim. - - -* have their own commands,
+[`#cresc` and `#dim`](dynamics.md#cresc-and-dim-in-words), which go on the
+dynamics line and end at the next dynamic.) They are drawn like [hairpins](dynamics.md#hairpins), start
 and end on notes the same way, and overlap the same way.
 
 ## A line over the music

@@ -461,6 +461,9 @@ pub struct Hairpin {
     pub cresc: bool,
     /// Where it starts in the source (`-<`, `#cresc`).
     pub span: Span,
+    /// How it looks, for `#cresc(…)` and `#dim(…)` (and `#<(…)` with
+    /// options); `None`: a plain hairpin, `-<`.
+    pub look: Option<Box<ast::CrescSpec>>,
 }
 
 /// A line over a stretch of music (`#line(dashed)[ … ]`, `c4 #line@a … #endline@a`),
@@ -1232,7 +1235,7 @@ struct VoiceBuilder<'a, 'b> {
     next_cmds: Vec<(Command, Span)>,
     open_slurs: Vec<(Option<String>, usize, Span)>,
     /// Open hairpins by name (`None` = the unnamed one).
-    open_hairpins: OpenSpans<(bool, Span)>,
+    open_hairpins: OpenSpans<(bool, Span, Option<Box<ast::CrescSpec>>)>,
     /// Open lines by name; lines over bracketed music have names of their own.
     open_lines_by_name: OpenSpans<(ast::LineSpec, Span)>,
     /// `#line(…)[ … ]` met before its first event: it starts at the next one.
@@ -1577,9 +1580,9 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 ev.dynamics.push(d);
                 ev.dynamic_spans.push(span);
                 // A dynamic ends the unnamed hairpin only; named ones need `\!@name`.
-                if let Some((start, (cresc, hs))) = self.take_hairpin(&None) {
+                if let Some((start, (cresc, hs, look))) = self.take_hairpin(&None) {
                     if start < idx {
-                        self.voice.hairpins.push(Hairpin { start, end: idx, cresc, span: hs });
+                        self.voice.hairpins.push(Hairpin { start, end: idx, cresc, span: hs, look });
                     }
                 }
             }
@@ -1634,17 +1637,22 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
             Command::Pedal => (ev.pedal, ev.pedal_span) = (Some(true), span),
             Command::PedalUp => (ev.pedal, ev.pedal_span) = (Some(false), span),
             Command::NoBeam => ev.no_beam = true,
-            Command::HairpinCresc(ref id) | Command::HairpinDim(ref id) => {
-                let cresc = matches!(cmd, Command::HairpinCresc(_));
+            Command::HairpinCresc(_) | Command::HairpinDim(_) | Command::Cresc { .. } => {
+                let (cresc, id, look) = match cmd {
+                    Command::HairpinCresc(id) => (true, id, None),
+                    Command::HairpinDim(id) => (false, id, None),
+                    Command::Cresc { cresc, id, spec } => (cresc, id, Some(spec)),
+                    _ => unreachable!(),
+                };
                 // Starting a hairpin ends the open one with the same name.
-                if let Some((start, (c, hs))) = self.open_hairpins.open(id.clone(), idx, (cresc, span)) {
+                if let Some((start, (c, hs, lk))) = self.open_hairpins.open(id, idx, (cresc, span, look)) {
                     if start < idx {
-                        self.voice.hairpins.push(Hairpin { start, end: idx, cresc: c, span: hs });
+                        self.voice.hairpins.push(Hairpin { start, end: idx, cresc: c, span: hs, look: lk });
                     }
                 }
             }
             Command::HairpinEnd(id) => match self.open_hairpins.take(&id) {
-                Some((start, (cresc, hs))) if start < idx => self.voice.hairpins.push(Hairpin { start, end: idx, cresc, span: hs }),
+                Some((start, (cresc, hs, look))) if start < idx => self.voice.hairpins.push(Hairpin { start, end: idx, cresc, span: hs, look }),
                 Some((start, payload)) => {
                     // `\!` right after `\<` on the same note: end at the next note.
                     self.open_hairpins.open(id, start, payload);
@@ -1683,7 +1691,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
         }
     }
 
-    fn take_hairpin(&mut self, id: &Option<String>) -> Option<(usize, (bool, Span))> {
+    fn take_hairpin(&mut self, id: &Option<String>) -> Option<(usize, (bool, Span, Option<Box<ast::CrescSpec>>))> {
         self.open_hairpins.take(id)
     }
 
@@ -2616,10 +2624,10 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                     vb.cx.warn(*span, "a hairpin in a dynamics line is never ended").code(W0005).help("end it in the same line with a dynamic or `-!`, as in `s2 s2-< | s1-f`");
                     vb.open_hairpins.drain();
                 }
-                for (_, start, (cresc, span)) in vb.open_hairpins.drain() {
+                for (_, start, (cresc, span, look)) in vb.open_hairpins.drain() {
                     let end = vb.voice.events.len().saturating_sub(1);
                     if end > start {
-                        vb.voice.hairpins.push(Hairpin { start, end, cresc, span });
+                        vb.voice.hairpins.push(Hairpin { start, end, cresc, span, look });
                     }
                 }
                 // A line never ended runs to the end of its voice, as a hairpin does.

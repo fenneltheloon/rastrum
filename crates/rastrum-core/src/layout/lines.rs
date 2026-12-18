@@ -7,9 +7,9 @@
 //! lane order, so a line started earlier stays nearer the staff.
 
 use super::{ypos, Engraver, SystemPlan};
-use crate::ast::{LineSpec, VLineSpec};
-use crate::model::Event;
-use crate::render::{Canvas, Drawn};
+use crate::ast::{CrescSpec, LineSpec, LineText, VLineSpec};
+use crate::model::{Event, Hairpin};
+use crate::render::{markup_plain, text_width, Canvas, Drawn};
 use crate::style::{LineStyle, Style};
 
 /// Lanes for spans over events, as `(start, end)`: spans that overlap get
@@ -64,6 +64,11 @@ impl Look {
             color: spec.color.as_deref().and_then(Style::color).or_else(|| Style::color(&st.color)),
             st: st.clone(),
         }
+    }
+
+    /// A plain body (no caps) of `style`, with the dashes and dots of `st`.
+    pub fn plain(style: &str, t: f64, color: Option<String>, st: LineStyle) -> Look {
+        Look { style: style.to_string(), start: "none".into(), end: "none".into(), t, color, st }
     }
 
     /// How far the body reaches either side of its centre line.
@@ -243,12 +248,306 @@ impl Look {
     }
 }
 
+/// Where a crescendo or diminuendo goes in a system: its staff, voice and
+/// number, its ends and the height of its middle, whether it starts and
+/// ends in the system, and the system's right edge.
+pub(super) struct CrescPlace {
+    pub si: usize,
+    pub vi: usize,
+    pub hi: usize,
+    pub xa: f64,
+    pub xb: f64,
+    pub yc: f64,
+    pub starts: bool,
+    pub ends: bool,
+    pub x_end: f64,
+    pub m_first: usize,
+    pub m_last: usize,
+}
+
+/// A text along a crescendo: where it is anchored, how, and its extent.
+struct Piece {
+    x: f64,
+    anchor: &'static str,
+    text: LineText,
+    w: f64,
+}
+
+impl Piece {
+    fn left(&self) -> f64 {
+        match self.anchor {
+            "start" => self.x,
+            "end" => self.x - self.w,
+            _ => self.x - self.w / 2.0,
+        }
+    }
+    fn right(&self) -> f64 {
+        self.left() + self.w
+    }
+}
+
+/// Two texts joined with a space, as markup if either is.
+fn join(a: Option<LineText>, b: Option<LineText>) -> Option<LineText> {
+    match (a, b) {
+        (Some(a), Some(b)) => {
+            let markup = a.markup || b.markup;
+            let esc = |t: &LineText| if markup && !t.markup { escape_markup(&t.text) } else { t.text.clone() };
+            Some(LineText { text: format!("{} {}", esc(&a), esc(&b)), markup })
+        }
+        (a, b) => a.or(b),
+    }
+}
+
+/// Plain text as Typst markup that prints it as written.
+fn escape_markup(t: &str) -> String {
+    let mut out = String::new();
+    for ch in t.chars() {
+        if "\\#*_`$<>@[]~/'\"=-+".contains(ch) {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// One parenthesis round a hairpin, at `x`, centred on `y`, `h` high:
+/// bulging left for the opening one.
+fn parenthesis(c: &mut Canvas, x: f64, y: f64, h: f64, open: bool) {
+    let (bulge, w) = (0.3 * (h / 2.0).clamp(0.6, 1.6), 0.16);
+    let dir = if open { -1.0 } else { 1.0 };
+    let n = 16;
+    let mut pts = vec![];
+    for i in 0..=n {
+        let u = -1.0 + 2.0 * i as f64 / n as f64;
+        let k = 1.0 - u * u;
+        pts.push((x + dir * (bulge + w) * k, y + u * h / 2.0));
+    }
+    for i in (0..=n).rev() {
+        let u = -1.0 + 2.0 * i as f64 / n as f64;
+        let k = 1.0 - u * u;
+        pts.push((x + dir * bulge * k + dir * 0.02, y + u * h / 2.0 * 0.97));
+    }
+    c.poly(pts);
+}
+
 /// The slope of a zigzag's strokes.
 fn slope_at(amp: f64, wl: f64) -> f64 {
     4.0 * amp / wl
 }
 
 impl Engraver<'_> {
+    /// The `lines` style with the dashes and dots of the `cresc` group and
+    /// of a crescendo's options.
+    fn cresc_dashes(&self, spec: &CrescSpec) -> LineStyle {
+        let cs = &self.st.cresc;
+        let num = |v: &Option<String>, d: f64| v.as_deref().and_then(|t| t.parse().ok()).unwrap_or(d);
+        let mut st = self.st.lines.clone();
+        st.dash_length = num(&spec.dash_length, cs.dash_length);
+        st.dash_gap = num(&spec.dash_gap, cs.dash_gap);
+        st.dot_gap = num(&spec.dot_gap, cs.dot_gap);
+        st
+    }
+
+    /// The colour of a crescendo's lines: its own, the `cresc` group's or
+    /// the `dynamics` group's.
+    fn cresc_color(&self, spec: &CrescSpec) -> Option<String> {
+        let own = spec.color.as_deref().and_then(Style::color);
+        // `#<(…)` takes its defaults from the hairpins, `#cresc` from `cresc`.
+        let group = if spec.word.is_empty() { None } else { Style::color(&self.st.cresc.color) };
+        own.or(group).or_else(|| Style::color(&self.st.dynamics.color))
+    }
+
+    /// A hairpin of `#cresc(hairpin)`, `#dim(hairpin)` or `#<(…)`: dashed or
+    /// dotted, in parentheses, coloured. `x` is its left end, right end and
+    /// middle height; `open` its half openings at either end.
+    pub(super) fn draw_styled_hairpin(&self, c: &mut Canvas, spec: &CrescSpec, x: (f64, f64, f64), open: (f64, f64), shown: (bool, bool)) {
+        let (mut xa, mut xb, yc) = x;
+        let (open_l, open_r) = open;
+        let ours = !spec.word.is_empty();
+        let style = spec.style.clone().unwrap_or_else(|| if ours { self.st.cresc.hairpin_style.clone() } else { "solid".into() });
+        let t = spec.thickness.as_deref().and_then(|t| t.parse().ok()).unwrap_or(self.st.dynamics.hairpin_thickness);
+        let parens = spec.parentheses.unwrap_or(ours && self.st.cresc.parentheses);
+        // Parentheses go inside the hairpin's room, clear of the dynamics either side.
+        if parens && xb - xa > 3.0 {
+            if shown.0 {
+                xa += 0.6;
+            }
+            if shown.1 {
+                xb -= 0.6;
+            }
+        }
+        let color = self.cresc_color(spec);
+        let look = Look::plain(&style, t, None, self.cresc_dashes(spec));
+        c.in_color(color, |c| {
+            if style == "solid" {
+                c.line(xa, yc - open_l, xb, yc - open_r, t);
+                c.line(xa, yc + open_l, xb, yc + open_r, t);
+            } else {
+                look.body(c, (xa, yc - open_l), (xb, yc - open_r));
+                look.body(c, (xa, yc + open_l), (xb, yc + open_r));
+            }
+            if parens {
+                let h = 2.0 * open_l.max(open_r) + 0.9;
+                if shown.0 {
+                    parenthesis(c, xa - 0.3, yc, h, true);
+                }
+                if shown.1 {
+                    parenthesis(c, xb + 0.3, yc, h, false);
+                }
+            }
+        });
+    }
+
+    /// x at time `t` within a crescendo, in this system: between the
+    /// events either side of it. `None` if it falls in another system.
+    fn cresc_time_x(&self, plan: &SystemPlan, h: &Hairpin, p: &CrescPlace, t: crate::pitch::Frac, in_sys: &dyn Fn(usize) -> bool) -> Option<f64> {
+        let v = &self.s.staves[p.si].voices[p.vi];
+        let k = (h.start..=h.end).rev().find(|&k| v.events[k].time <= t).unwrap_or(h.start);
+        let e = &v.events[k];
+        if !in_sys(e.measure) {
+            return None;
+        }
+        let x0 = if k == h.start { p.xa } else { self.ex(plan, p.si, p.vi, k) };
+        if k == h.end {
+            return Some(p.xb);
+        }
+        let next = &v.events[k + 1];
+        let x1 = if k + 1 == h.end && in_sys(next.measure) { p.xb } else if in_sys(next.measure) { self.ex(plan, p.si, p.vi, k + 1) } else { p.x_end - 0.5 };
+        let dt = (next.time - e.time).f64();
+        let r = if dt > 0.0 { ((t - e.time).f64() / dt).clamp(0.0, 1.0) } else { 0.0 };
+        Some(x0 + (x1 - x0) * r)
+    }
+
+    /// `#cresc` and `#dim` written out: *cresc.*, the texts along it and
+    /// the line between them.
+    pub(super) fn draw_cresc_text(&self, c: &mut Canvas, plan: &SystemPlan, h: &Hairpin, p: &CrescPlace) {
+        let spec = h.look.as_deref().expect("a written-out crescendo has a look");
+        let cs = &self.st.cresc;
+        let size = self.st.text.expression_size;
+        let gap = cs.text_gap;
+        let width = |t: &LineText| if t.markup { text_width(&markup_plain(&t.text), size, false) * 1.12 } else { text_width(&t.text, size, false) };
+        let plain = |t: &str| (!t.is_empty()).then(|| LineText { text: t.to_string(), markup: false });
+        let nonempty = |t: &Option<LineText>| t.clone().filter(|t| !t.text.trim().is_empty());
+
+        // The texts: the word (and *poco a poco*), the middle, the spread words, the end.
+        let word = match &spec.text {
+            Some(t) => nonempty(&Some(t.clone())),
+            None if spec.word == "decresc" => plain("decresc."),
+            None => plain(if h.cresc { &cs.cresc_text } else { &cs.dim_text }),
+        };
+        let poco_at = spec.poco.clone().unwrap_or_else(|| cs.poco.clone());
+        let poco = plain(&cs.poco_text);
+        let pick = |at: &str| if poco_at == at { poco.clone() } else { None };
+        let start = join(word.clone(), pick("start"));
+        let middle = join(nonempty(&spec.middle), pick("middle"));
+        let end = join(pick("end"), nonempty(&spec.end_text));
+        let mut spread: Vec<LineText> = vec![];
+        for t in [nonempty(&spec.spread), pick("spread")].into_iter().flatten() {
+            spread.extend(t.text.split_whitespace().map(|w| LineText { text: w.to_string(), markup: t.markup }));
+        }
+
+        // Where they go. A crescendo in one system spreads its texts evenly
+        // along it; one across a break places them by time.
+        let v = &self.s.staves[p.si].voices[p.vi];
+        let (ea, eb) = (&v.events[h.start], &v.events[h.end]);
+        let one_system = p.starts && p.ends;
+        let (ta, tb) = (ea.time, eb.time);
+        let (m_first, m_last) = (p.m_first, p.m_last);
+        let in_sys = move |m: usize| m >= m_first && m <= m_last;
+        // After a break, the word again in parentheses, if it fits before the end.
+        let start_shown = if p.starts {
+            start.clone()
+        } else if cs.continuation_text {
+            word.clone().map(|w| LineText { text: format!("({})", w.text), markup: w.markup }).filter(|t| p.xa + width(t) + gap < p.xb)
+        } else {
+            None
+        };
+        let xb = p.xb.max(p.xa + start_shown.as_ref().map_or(0.0, &width) + 0.5);
+        let mut pieces: Vec<Piece> = vec![];
+        if let Some(t) = start_shown {
+            pieces.push(Piece { x: p.xa, anchor: "start", w: width(&t), text: t });
+        }
+        let first_free = pieces.first().map_or(p.xa, |q| q.right() + gap);
+        // The end text and the line keep clear of a dynamic at the end.
+        let xb = if p.ends { xb - 0.3 } else { xb };
+        let end_piece = end.filter(|_| p.ends).map(|t| Piece { x: xb, anchor: "end", w: width(&t), text: t });
+        let last_free = end_piece.as_ref().map_or(xb, |q| q.left() - gap);
+        let at = |f: f64| -> Option<f64> {
+            if one_system {
+                Some(first_free + (last_free - first_free).max(0.0) * f)
+            } else {
+                let n = 10_000i64;
+                let t = ta + (tb - ta) * crate::pitch::Frac::new((f * n as f64).round() as i64, n);
+                self.cresc_time_x(plan, h, p, t, &in_sys)
+            }
+        };
+        if let Some(t) = middle {
+            let f = spec.middle_at.as_deref().and_then(|v| v.parse::<f64>().ok()).unwrap_or(cs.middle_at) / 100.0;
+            // Of the whole length, from the start of the crescendo.
+            let x = if one_system { Some(p.xa + (xb - p.xa) * f) } else { at(f) };
+            if let Some(x) = x {
+                pieces.push(Piece { x, anchor: "middle", w: width(&t), text: t });
+            }
+        }
+        let n = spread.len();
+        let lead = word.is_some();
+        for (k, t) in spread.into_iter().enumerate() {
+            // After the word, the words share the rest with a line after each;
+            // with no word, the first starts the crescendo.
+            let f = if lead { (k + 1) as f64 / (n + 1) as f64 } else { k as f64 / n as f64 };
+            let f = if one_system && lead { k as f64 / n as f64 + 0.5 / n as f64 } else { f };
+            if let Some(x) = at(f) {
+                let anchor = if !lead && k == 0 { "start" } else { "middle" };
+                pieces.push(Piece { x, anchor, w: width(&t), text: t });
+            }
+        }
+        pieces.sort_by(|a, b| a.left().total_cmp(&b.left()));
+        // Texts never touch: each one starts after the one before it.
+        for i in 1..pieces.len() {
+            let room = pieces[i - 1].right() + gap * 1.5;
+            if pieces[i].left() < room {
+                let d = room - pieces[i].left();
+                pieces[i].x += d;
+            }
+        }
+        if let Some(e) = end_piece {
+            pieces.push(e);
+        }
+
+        let style = spec.style.clone().unwrap_or_else(|| cs.style.clone());
+        let t = spec.thickness.as_deref().and_then(|t| t.parse().ok()).unwrap_or(cs.thickness);
+        let look = Look::plain(&style, t, None, self.cresc_dashes(spec));
+        let ty = p.yc + size * 0.35;
+        let from = c.boxes.len();
+        for q in &pieces {
+            c.markup_in(spec.scope, q.x, ty, &q.text.text, q.text.markup, size, q.anchor, "normal", "cresc", "");
+        }
+        if style != "none" {
+            // The line in the gaps between the texts, and after the last.
+            let mut x = if p.starts { None } else { Some(p.xa) };
+            let mut segs = vec![];
+            for q in &pieces {
+                let a = x.unwrap_or(f64::NAN);
+                if !a.is_nan() {
+                    segs.push((a, q.left() - gap));
+                }
+                x = Some(q.right() + gap);
+            }
+            let tail_end = pieces.last().filter(|q| q.anchor == "end" && p.ends).map(|_| None).unwrap_or(Some(xb));
+            if let (Some(a), Some(b)) = (x.or(Some(p.xa)), tail_end) {
+                segs.push((a, b));
+            }
+            c.in_color(self.cresc_color(spec), |c| {
+                for (a, b) in segs {
+                    if b > a + 0.4 {
+                        look.body(c, (a, p.yc), (b, p.yc));
+                    }
+                }
+            });
+        }
+        c.link_to(from, (p.si, p.vi, 0), Drawn::Hairpin(p.hi));
+    }
+
     /// Lines from notehead to notehead (`attach: notes`), and vertical lines
     /// beside chords, in one staff of a system. They are drawn with the
     /// music, so text placed later keeps clear of them.

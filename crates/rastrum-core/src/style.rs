@@ -621,6 +621,25 @@ style_group!(LineStyle, "lines", "Lines", "Lines over the music (`#line`) and be
     color: String = s("auto"); "Colour of lines; `auto` is black. Their text is coloured by `#show line: set text(fill: …)`."
 });
 
+style_group!(CrescStyle, "cresc", "Crescendo and diminuendo", "Crescendos and diminuendos written out, `#cresc` and `#dim`: the words *cresc.* and *dim.* followed by a line to where they end, or a hairpin. `<` and `>` are always plain hairpins (the `dynamics` group). Their text is the `cresc` element." {
+    form: String = s("text"); "How `#cresc` and `#dim` are drawn: `text` (*cresc.* and a line) or `hairpin`."
+    style: String = s("dashed"); "The line after the text: `solid`, `dashed`, `dotted`, `wavy`, `zigzag` or `none` (the text alone)."
+    hairpin_style: String = s("solid"); "The lines of a `#cresc` or `#dim` drawn as a hairpin: `solid`, `dashed` or `dotted`."
+    parentheses: bool = false; "Draw `#cresc` and `#dim` hairpins in parentheses."
+    cresc_text: String = s("cresc."); "The text of `#cresc`."
+    dim_text: String = s("dim."); "The text of `#dim`. `#decresc` prints *decresc.*."
+    poco: String = s("none"); "*poco a poco*: `none`, `start` (after the text: *cresc. poco a poco - - -*), `middle`, `spread` (its words spread over the line: *cresc. - - poco - - a - - poco - -*) or `end` (at the end of the line)."
+    poco_text: String = s("poco a poco"); "The words of `poco`."
+    middle_at: f64 = 50.0; "Where a middle text goes, in percent of the length."
+    thickness: f64 = 0.12; "Thickness of the line."
+    dash_length: f64 = 0.5; "Length of a dash of a dashed line or hairpin."
+    dash_gap: f64 = 0.6; "Gap between dashes."
+    dot_gap: f64 = 0.5; "Distance between dots of a dotted line or hairpin, centre to centre."
+    text_gap: f64 = 0.4; "Gap between a text and the line either side of it."
+    continuation_text: bool = true; "Repeat the text in parentheses, *(cresc.)*, where a line continues after a system break."
+    color: String = s("auto"); "Colour of the lines and hairpins; `auto`: `dynamics.color`. Their text is coloured by `#show cresc: set text(fill: …)`."
+});
+
 style_group!(HandStyle, "hand", "Hand marks", "Hand marks, `rh` and `lh`. Their text is the `hand` element." {
     labels: String = s("english"); "`english` (r.h., l.h.), `italian` (m.d., m.s.), `french` (m.d., m.g.) or `german` (r.H., l.H.)."
 });
@@ -679,6 +698,7 @@ pub struct Style {
     pub sul: SulStyle,
     pub hand: HandStyle,
     pub lines: LineStyle,
+    pub cresc: CrescStyle,
 }
 
 impl Style {
@@ -730,6 +750,7 @@ impl Style {
             SulStyle::group_doc(),
             HandStyle::group_doc(),
             LineStyle::group_doc(),
+            CrescStyle::group_doc(),
         ]
     }
 
@@ -905,6 +926,7 @@ const CATEGORY_OF_GROUP: &[(&str, Category)] = {
         ("sul", Notation),
         ("hand", Notation),
         ("lines", Engraving),
+        ("cresc", Engraving),
     ]
 };
 
@@ -976,6 +998,12 @@ const CATEGORY_OF_KEY: &[(&str, Category)] = {
         ("barre.line", Engraving),
         ("lines.placement", Notation),
         ("lines.continuation-text", Notation),
+        ("cresc.form", Notation),
+        ("cresc.cresc-text", Notation),
+        ("cresc.dim-text", Notation),
+        ("cresc.poco", Notation),
+        ("cresc.poco-text", Notation),
+        ("cresc.continuation-text", Notation),
         // Colours are engraving, whatever their group.
         ("noteheads.color", Engraving),
         ("accidentals.color", Engraving),
@@ -1023,6 +1051,10 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("lines.start", crate::parser::LINE_CAPS),
     ("lines.end", crate::parser::LINE_CAPS),
     ("lines.placement", &["above", "below"]),
+    ("cresc.form", crate::parser::CRESC_FORMS),
+    ("cresc.style", crate::parser::CRESC_STYLES),
+    ("cresc.hairpin-style", crate::parser::HAIRPIN_STYLES),
+    ("cresc.poco", crate::parser::POCO_PLACES),
     ("hand.labels", &["english", "italian", "french", "german"]),
     ("tab.rhythms", &["auto", "on", "off"]),
     ("tab.stem-direction", &["up", "down"]),
