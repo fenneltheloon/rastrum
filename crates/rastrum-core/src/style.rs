@@ -1345,6 +1345,18 @@ pub const PAPERS: &[(&str, f64, f64)] = &[
     ("presentation-4-3", 280.0, 210.0),
     ("concert", 228.6, 304.8),
     ("part", 241.3, 317.5),
+    // Tablet screens: the visible display at its true size (pixels ÷ ppi), so
+    // a page fills the screen edge to edge with staves at their real size.
+    ("ipad-mini", 115.9, 176.6),
+    ("ipad", 157.8, 227.1),
+    ("ipad-pro-11", 160.5, 232.8),
+    ("ipad-pro-13", 198.6, 264.8),
+    ("galaxy-tab-s", 148.3, 237.3),
+    ("galaxy-tab-s-ultra", 196.4, 314.6),
+    ("surface-pro", 182.7, 274.0),
+    ("remarkable", 157.8, 210.4),
+    ("remarkable-pro", 179.7, 239.6),
+    ("kindle-scribe", 157.5, 210.0),
 ];
 
 /// Short aliases for paper names.
@@ -1360,6 +1372,10 @@ pub fn paper_alias(name: &str) -> &str {
         "b5" => "iso-b5",
         "9x12" => "concert",
         "9.5x12.5" => "part",
+        "ipad-air" | "ipad-air-11" => "ipad",
+        "ipad-air-13" | "ipad-pro-12.9" => "ipad-pro-13",
+        "remarkable-2" => "remarkable",
+        "remarkable-paper-pro" => "remarkable-pro",
         other => other,
     }
 }
@@ -1467,6 +1483,8 @@ mod tests {
     fn papers() {
         assert_eq!(paper_size_mm("letter"), Some((Some(215.9), Some(279.4))));
         assert_eq!(paper_size_mm("auto"), Some((None, None)));
+        assert_eq!(paper_size_mm("iPad-Pro-12.9"), Some((Some(198.6), Some(264.8))));
+        assert_eq!(paper_size_mm("ipad-air"), paper_size_mm("ipad"));
         assert_eq!(paper_size_mm("180mm x auto"), Some((Some(180.0), None)));
         let w = paper_size_mm("9in x 12in").unwrap().0.unwrap();
         assert!((w - 228.6).abs() < 1e-9);

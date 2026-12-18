@@ -395,7 +395,7 @@ fn setting_names(element: &str, replace: Range<usize>) -> Vec<Completion> {
             return out;
         }
         "page" => {
-            for (n, d) in [("paper", "a paper name (`a4`, `letter`), a size (`230mm x 305mm`) or `auto`"), ("margin", "a length, or `(top: …, x: …)`"), ("flipped", "landscape: `true`"), ("width", "a length"), ("height", "a length"), ("numbering", "page numbers: `\"1\"`, `none`"), ("header", "Typst content"), ("footer", "Typst content")] {
+            for (n, d) in [("paper", "a paper name (`a4`, `letter`, `ipad`), a size (`230mm x 305mm`) or `auto`"), ("margin", "a length, or `(top: …, x: …)`"), ("flipped", "landscape: `true`"), ("width", "a length"), ("height", "a length"), ("numbering", "page numbers: `\"1\"`, `none`"), ("header", "Typst content"), ("footer", "Typst content")] {
                 out.push(arg(n, "page".into(), d));
             }
             return out;

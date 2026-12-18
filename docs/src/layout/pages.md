@@ -28,6 +28,7 @@ Typst's names, as in a Typst document:
 #set page(paper: "us-letter")         // a named size
 #set page(width: 9in, height: 12in)   // a custom size
 #set page(paper: "auto")              // fit the page to the music
+#set page(paper: "ipad-pro-13")       // a tablet screen
 ```
 
 ```rastrum
@@ -40,7 +41,8 @@ Typst's names, as in a Typst document:
 `paper` accepts the ISO A and B series, the US sizes and presentation
 sizes, with common aliases (`letter`, `legal`, `tabloid`, `b4`). It also takes
 the music sizes `concert` (9 × 12 in, customary for scores) and `part`
-(9.5 × 12.5 in). See the [paper sizes](../reference/papers.md). An unknown
+(9.5 × 12.5 in), and tablet screens such as `ipad`, `ipad-pro-13`,
+`galaxy-tab-s` and `remarkable`, for reading parts on a tablet. See the [paper sizes](../reference/papers.md). An unknown
 name gives a warning and falls back to A4.
 `flipped: true` rotates the paper. `width` and `height` override one
 dimension: `#set page(height: auto)` gives a page as tall as the music, for
@@ -54,6 +56,16 @@ On the command line: `--paper letter`, `--paper "230mm x 305mm"`,
 #set page(paper: "a5", flipped: true)
 #time(3/4)
 #part(oboe)[ c'4 d e | f2. | e4 d c | b,2. |. ]
+```
+
+A tablet size makes a PDF that fills the screen with no white border. Screens
+are smaller than paper, so narrower margins help:
+
+```rastrum
+#set info(title: [Air])
+#set page(paper: "ipad-mini", margin: 8mm)
+#time(4/4)
+#part(violin)[ e'4 d c b | a2 g | f4 e d c | b,1 |. ]
 ```
 
 ## Auto size for snippets
