@@ -100,7 +100,20 @@ impl<'l> Parser<'l> {
             if self.peek() == Some('@') {
                 return RuleParts { hide: self.hide_part(start), ..Default::default() };
             }
-            return RuleParts { rule: self.show_rule(start), ..Default::default() };
+            let rule = self.show_rule(start);
+            // `#show instrument-name: none` (or `#show names: none`): no names
+            // before the systems, and no room kept for them. It is the
+            // setting `names.show: none`, so `#set names(show: full)` brings
+            // them back.
+            if let Some(rule) = rule.as_ref().filter(|r| r.element == "instrument-name" && r.body.trim() == "none") {
+                if in_music {
+                    self.error_at(rule.span, "instrument names are hidden from a whole output, not from music").code(E0115).help("write `#show names: none` at the top of the file, in a movement or in `#score[ … ]`/`#parts[ … ]`");
+                    return RuleParts::default();
+                }
+                let style = vec![StyleEntry { key: "names.show".into(), value: serde_json::Value::String("none".into()), span: rule.span }];
+                return RuleParts { style, ..Default::default() };
+            }
+            return RuleParts { rule, ..Default::default() };
         }
         self.skip_inline_ws();
         let name_at = self.pos;

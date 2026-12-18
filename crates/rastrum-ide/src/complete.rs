@@ -112,6 +112,10 @@ pub fn complete(text: &str, offset: usize) -> Vec<Completion> {
     if let Some(kw) = ["#set", "#show"].iter().find(|k| lead.ends_with(*k)) {
         return elements(word, *kw == "#show");
     }
+    // `#show element: `: what to show it as.
+    if let Some(sel) = lead.strip_prefix("#show ").and_then(|l| l.strip_suffix(':')) {
+        return show_bodies(sel.trim(), word);
+    }
     if let Some(node) = &cx.in_args {
         return arguments(text, node, offset, word);
     }
@@ -297,6 +301,24 @@ fn elements(replace: Range<usize>, show: bool) -> Vec<Completion> {
             out.push(Completion::new(*s, CompletionKind::Element, replace.clone()).detail("Typst element in text"));
         }
         out.push(Completion::new("\"text\"", CompletionKind::Element, replace.clone()).detail("this text, wherever it appears").snippet("\"$1\": $0"));
+    }
+    out
+}
+
+/// Elements that `#show element: none` hides.
+const HIDEABLE: &[&str] = &["instrument-name", "instrument-change", "instrument-label"];
+
+/// After `#show selector:`: `none` where the element can be hidden, and a
+/// show-set rule for text.
+fn show_bodies(sel: &str, replace: Range<usize>) -> Vec<Completion> {
+    let mut out = vec![];
+    let el = rules::element(sel);
+    if sel.starts_with('@') || el.is_some_and(|e| HIDEABLE.contains(&e.name)) {
+        let doc = if sel.starts_with('@') { "Read the part, for cues, but give it no staff." } else { "Hide it, with no room kept for it." };
+        out.push(Completion::new("none", CompletionKind::Value, replace.clone()).detail("hide it").doc(doc));
+    }
+    if !sel.starts_with('@') && el.map_or(true, |e| e.is_text()) {
+        out.push(Completion::new("set text(…)", CompletionKind::Value, replace.clone()).detail("style its text").snippet("set text($0)"));
     }
     out
 }
@@ -549,6 +571,11 @@ mod tests {
         assert!(labels_at("#set tempo(|").contains(&"weight:".to_string()));
         assert!(labels_at("#set |").contains(&"beams".to_string()));
         assert!(labels_at("#set info(|").contains(&"composer:".to_string()));
+        assert!(labels_at("#show |").contains(&"names".to_string()));
+        assert!(labels_at("#show names: |").contains(&"none".to_string()));
+        assert!(labels_at("#show @oboe: |").contains(&"none".to_string()));
+        assert!(!labels_at("#show tempo: |").contains(&"none".to_string()));
+        assert!(labels_at("#set names(|").contains(&"show:".to_string()));
         let v = labels_at("#mark(enclosure: |");
         assert!(v.contains(&"circle".to_string()), "{v:?}");
     }
