@@ -2304,7 +2304,7 @@ impl<'l> Parser<'l> {
                 self.error(start, "a tuplet is a command").code(E0004).help(format!("write `#tuplet({ratio})[ … ]`"));
                 let inner = self.music_seq(End::Char(close));
                 let den = den.unwrap_or_else(|| default_tuplet_den(num));
-                items.push(Item::Tuplet { num, den, items: inner, span: self.sp(start) });
+                items.push(Item::Tuplet { num, den, unit: None, items: inner, span: self.sp(start) });
             }
             'r' | 's' | 'R' | 'S' if !self.next_is_word_char(1) || self.is_dur_digit(1) || self.peek_at(1) == Some('*') => {
                 self.bump();
@@ -4097,8 +4097,9 @@ impl<'l> Parser<'l> {
                     },
                     None => (3, 2),
                 };
+                let unit = call.named("unit").cloned().and_then(|a| self.sub(&a, |p| p.duration()));
                 let inner = self.music_of(written, &mut call, start, "#tuplet(3:2)[c8 d e]")?;
-                return Some(Item::Tuplet { num, den, items: inner, span: self.sp(start) });
+                return Some(Item::Tuplet { num, den, unit, items: inner, span: self.sp(start) });
             }
             "grace" | "acciaccatura" | "appoggiatura" => {
                 let mut slash = name == "acciaccatura";

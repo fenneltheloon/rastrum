@@ -122,6 +122,36 @@ Bare durations repeat the last note
           (bare_duration))))))
 
 ========================================
+A tuplet over several bars, with its unit
+========================================
+
+#part(flute)[ #tuplet(3, unit: 8)[ c8 d e | f g a ] ]
+
+----------------------------------------
+
+(source_file
+  (command
+    name: (command_name)
+    arguments: (arguments
+      (word))
+    body: (body
+      (command
+        name: (command_name)
+        arguments: (arguments
+          (number)
+          (named_argument
+            name: (argument_name)
+            (number)))
+        body: (body
+          (note)
+          (note)
+          (note)
+          (barline)
+          (note)
+          (note)
+          (note))))))
+
+========================================
 Bowings attach to notes
 ========================================
 
