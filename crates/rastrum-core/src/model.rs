@@ -1136,6 +1136,50 @@ pub(crate) fn dur_value(log: u8, dots: u8) -> Frac {
     total
 }
 
+/// Music that no tuplet boundary divides: events `first..=last`, `written`
+/// long in the note values of the tuplet they are in.
+struct Atom {
+    first: usize,
+    last: usize,
+    written: Frac,
+}
+
+/// The note value a `#tuplet` in the time of `den` counts, if it is not
+/// written (`unit: 8`). Music all in one value counts that value: `c8 d e f g a`
+/// is two triplets of eighths. Mixed values subdivide a larger one, so there it
+/// is the smallest value whose tuplet lasts at least a quarter: `c8 d16 e f8`
+/// is one triplet.
+fn tuplet_unit<'a>(atoms: impl Iterator<Item = &'a Atom>, den: u32) -> Frac {
+    // The largest undotted value in `w` (a tuplet inside may have any length).
+    let base = |w: Frac| (0..=8).map(|log| dur_value(log, 0)).find(|&v| v <= w).unwrap_or(dur_value(8, 0));
+    let mut lengths: Vec<Frac> = atoms.map(|a| a.written).collect();
+    lengths.sort();
+    lengths.dedup();
+    let Some(&shortest) = lengths.first() else { return Frac::new(1, 8) };
+    let mut unit = base(shortest);
+    if lengths.len() == 1 && unit == shortest {
+        return unit;
+    }
+    while unit * Frac::int(den as i64) < Frac::new(1, 4) {
+        unit = unit * Frac::int(2);
+    }
+    unit
+}
+
+/// How many of `atoms` the first tuplet takes, if a tuplet is `len` long in
+/// written values: up to the first multiple of `len` where a note ends (three
+/// quarters in a passage of eighth triplets are one triplet), or all of them.
+fn tuplet_atoms(atoms: &[Atom], len: Frac) -> usize {
+    let mut t = Frac::ZERO;
+    for (i, a) in atoms.iter().enumerate() {
+        t = t + a.written;
+        if Frac::int(t.floor_div(len)) * len == t {
+            return i + 1;
+        }
+    }
+    atoms.len()
+}
+
 /// Decompose a duration into displayable note values (largest first).
 pub fn decompose(mut d: Frac) -> Vec<(u8, u8, Frac)> {
     let mut out = vec![];
@@ -1403,6 +1447,10 @@ struct VoiceBuilder<'a, 'b> {
     /// `#ossia`s read in this voice, numbered from `ossia_base`.
     ossias: Vec<OssiaSrc>,
     ossia_base: usize,
+    /// Events (by number) that take their length from the bar or beat, not
+    /// from a written value: `R`, `S`, bar repeats and automatic slashes. No
+    /// tuplet counts them. In order.
+    off_grid: Vec<usize>,
 }
 
 impl<'a, 'b> VoiceBuilder<'a, 'b> {
@@ -1596,6 +1644,55 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
         }
     }
 
+    /// Push an event whose length comes from the bar or beat (see `off_grid`).
+    fn push_off_grid(&mut self, ev: Event) {
+        self.off_grid.push(self.voice.events.len());
+        self.push_event(ev);
+    }
+
+    /// Divide the events from `first` on, the music of a `#tuplet`, into its
+    /// tuplets. `self.factor` is the factor of the music around it.
+    fn group_tuplets(&mut self, first: usize, num: u32, den: u32, unit: Option<ast::Duration>, span: Span) {
+        let ratio = self.factor * Frac::new(den as i64, num as i64);
+        let scale = self.tk.scale_at(self.voice.events[first].time);
+        // What cannot be divided: a note or rest, or a whole tuplet inside this one.
+        let mut runs: Vec<Vec<Atom>> = vec![vec![]];
+        let mut i = first;
+        while i < self.voice.events.len() {
+            let e = &self.voice.events[i];
+            if self.off_grid.binary_search(&i).is_ok() || e.dur.is_zero() {
+                runs.push(vec![]);
+                i += 1;
+                continue;
+            }
+            // The outermost tuplet from here was added last.
+            let mut inner = self.voice.tuplets.iter().rev().take_while(|t| t.first >= first);
+            let last = inner.find(|t| t.first == i).map_or(i, |t| t.last);
+            let end = self.voice.events[last].end();
+            runs.last_mut().unwrap().push(Atom { first: i, last, written: (end - e.time) / (ratio * scale) });
+            i = last + 1;
+        }
+        let unit = unit.map_or_else(|| tuplet_unit(runs.iter().flatten(), den), |d| dur_value(d.log, d.dots));
+        let len = unit * Frac::int(num as i64);
+        for run in runs {
+            let mut rest = &run[..];
+            while !rest.is_empty() {
+                let n = tuplet_atoms(rest, len);
+                let (a, b) = (rest[0].first, rest[n - 1].last);
+                rest = &rest[n..];
+                // Spacers alone print nothing.
+                if self.voice.events[a..=b].iter().all(|e| e.kind == EvKind::Skip) {
+                    continue;
+                }
+                let ti = self.voice.tuplets.len();
+                self.voice.tuplets.push(Tuplet { num, den, first: a, last: b, span });
+                for e in &mut self.voice.events[a..=b] {
+                    e.tuplet.get_or_insert(ti);
+                }
+            }
+        }
+    }
+
     fn duration(&mut self, d: Option<ast::Duration>) -> (u8, u8, Frac) {
         if let Some(d) = d {
             self.last = d;
@@ -1652,7 +1749,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 .code(W0017)
                 .label("in the middle of a bar")
                 .help("fill the bar first, or put the bar repeat after the next `|`");
-            self.push_event(Event::new(self.time, rest, 1, 0, EvKind::Skip, span));
+            self.push_off_grid(Event::new(self.time, rest, 1, 0, EvKind::Skip, span));
         }
         let before = self.voice.events.iter().filter(|e| e.kind != EvKind::Skip || e.chord_symbol.is_some()).map(|e| e.time).min();
         let first_bar = before.map(|t| self.bar_bounds(t).0);
@@ -1683,7 +1780,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
             run += 1;
             for index in 0..bars {
                 let len = self.bar_bounds(self.time).1;
-                self.push_event(Event::new(self.time, len, 1, 0, EvKind::BarRepeat { bars, index, run }, span));
+                self.push_off_grid(Event::new(self.time, len, 1, 0, EvKind::BarRepeat { bars, index, run }, span));
             }
         }
     }
@@ -1915,7 +2012,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     for _ in 0..*count {
                         let len = self.tk.bar_len_at(self.time, self.tl.partial);
                         let ev = Event::new(self.time, len, 1, 0, EvKind::MeasureRest, *span);
-                        self.push_event(ev);
+                        self.push_off_grid(ev);
                     }
                 }
                 Item::MeasureSkip { count, span } => {
@@ -1927,7 +2024,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     for _ in 0..*count {
                         len = len + self.tk.bar_len_at(self.time + len, self.tl.partial);
                     }
-                    self.push_event(Event::new(self.time, len, 1, 0, EvKind::Skip, *span));
+                    self.push_off_grid(Event::new(self.time, len, 1, 0, EvKind::Skip, *span));
                 }
                 Item::BarRepeat { bars, times, span } => self.bar_repeat(*bars, *times, *span),
                 Item::Slash { dur, arts, span } => {
@@ -1938,7 +2035,11 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     };
                     let mut ev = Event::new(self.time, v, log, dots, EvKind::Slash, *span);
                     ev.arts = arts.clone();
-                    self.push_event(ev);
+                    if dur.is_some() {
+                        self.push_event(ev);
+                    } else {
+                        self.push_off_grid(ev);
+                    }
                 }
                 Item::Slashes { bars, span } => {
                     let (start, len) = self.bar_bounds(self.time);
@@ -1948,7 +2049,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     }
                     while self.time < end {
                         let (log, dots, v) = self.to_next_beat();
-                        self.push_event(Event::new(self.time, v, log, dots, EvKind::Slash, *span));
+                        self.push_off_grid(Event::new(self.time, v, log, dots, EvKind::Slash, *span));
                     }
                 }
                 Item::Bar { kind, span } => self.bars.push((self.time, *kind, *span)),
@@ -2060,7 +2161,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     }
                 }
                 Item::ChordSymbol(s, sp) => self.pending_symbol = Some((s.clone(), *sp)),
-                Item::Tuplet { num, den, items, span } => {
+                Item::Tuplet { num, den, unit, items, span } => {
                     if *num == 0 || *den == 0 {
                         self.cx.error(*span, "a tuplet's ratio cannot be zero").code(E0202);
                         continue;
@@ -2069,16 +2170,9 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     self.factor = self.factor * Frac::new(*den as i64, *num as i64);
                     let first = self.voice.events.len();
                     self.run(items);
-                    let last = self.voice.events.len();
                     self.factor = saved;
-                    if last > first {
-                        let ti = self.voice.tuplets.len();
-                        self.voice.tuplets.push(Tuplet { num: *num, den: *den, first, last: last - 1, span: *span });
-                        for e in &mut self.voice.events[first..last] {
-                            if e.tuplet.is_none() {
-                                e.tuplet = Some(ti);
-                            }
-                        }
+                    if self.voice.events.len() > first {
+                        self.group_tuplets(first, *num, *den, *unit, *span);
                     }
                 }
                 Item::Grace { items, slash } => {
@@ -2371,6 +2465,7 @@ fn new_builder<'a, 'b>(cx: &'a mut Ctx<'b>, tl: &'a mut Timeline, tk: &'a mut Ti
         main_lane: false,
         ossias: vec![],
         ossia_base: 0,
+        off_grid: vec![],
     }
 }
 
@@ -3758,6 +3853,65 @@ mod tests {
         assert!(s.measures[0].break_after);
         let (_, d) = build_src("#time(4/4)\n#part(violin)[ c4 d8 #break e8 f2 ]\n");
         assert!(d.iter().any(|d| d.code == W0022 && d.message.contains("divides a beat")));
+    }
+
+    /// The tuplets of the first voice: the time of the first note, the end of
+    /// the last, and the number of events.
+    fn tuplets(src: &str) -> Vec<(Frac, Frac, usize)> {
+        let (s, d) = build_src(src);
+        assert!(d.is_empty(), "{d:?}");
+        let v = &s.staves[0].voices[0];
+        for (i, e) in v.events.iter().enumerate() {
+            assert!(e.tuplet.is_none_or(|t| (v.tuplets[t].first..=v.tuplets[t].last).contains(&i)));
+        }
+        v.tuplets.iter().map(|t| (v.events[t.first].time, v.events[t.last].end(), t.last - t.first + 1)).collect()
+    }
+
+    /// `n` tuplets of `len` one after another from `from`, of `events` each.
+    fn run_of(from: Frac, len: Frac, n: i64, events: usize) -> Vec<(Frac, Frac, usize)> {
+        (0..n).map(|k| (from + len * Frac::int(k), from + len * Frac::int(k + 1), events)).collect()
+    }
+
+    #[test]
+    fn a_tuplet_command_makes_a_tuplet_per_group() {
+        let q = Frac::new(1, 4);
+        // Issue 161: three eighth triplets in each bar of 3/4.
+        let got = tuplets("#time(3/4)\n#part(violin)[ #tuplet(3)[c8 8 8 8 8 8 8 8 8 | 8 8 8 8 8 8 8 8 8 ] ]\n");
+        assert_eq!(got, run_of(Frac::ZERO, q, 6, 3));
+        // Other ratios, and duplets in compound time.
+        assert_eq!(tuplets("#time(2/4)\n#part(violin)[ #tuplet(5:4)[ c16 d e f g a g f e d ] ]\n"), run_of(Frac::ZERO, q, 2, 5));
+        assert_eq!(tuplets("#time(6/8)\n#part(violin)[ #tuplet(2)[ c8 d e f ] ]\n"), run_of(Frac::ZERO, Frac::new(3, 8), 2, 2));
+        // Rests count as notes do.
+        assert_eq!(tuplets("#time(2/4)\n#part(violin)[ #tuplet(3)[ c8 r e r8 g r ] ]\n"), run_of(Frac::ZERO, q, 2, 3));
+    }
+
+    #[test]
+    fn mixed_values_in_a_tuplet() {
+        let (z, q, h) = (Frac::ZERO, Frac::new(1, 4), Frac::new(1, 2));
+        let one = |src: &str| tuplets(&format!("#time(4/4)\n#part(violin)[ {src} ]\n"));
+        assert_eq!(one("#tuplet(3)[ c4 d8 e4 f8 ] g2"), run_of(z, q, 2, 2));
+        // Subdivided triplets stay whole.
+        assert_eq!(one("#tuplet(3)[ c8 d16 e f8 ] g4 a2"), run_of(z, q, 1, 4));
+        assert_eq!(one("#tuplet(3)[ c8. d16 e8 ] g4 a2"), run_of(z, q, 1, 3));
+        // Quarters, then eighths; and a note across the beat keeps its group together.
+        assert_eq!(one("#tuplet(3)[ c4 d e f8 g a b a g ]"), [run_of(z, h, 1, 3), run_of(h, q, 2, 3)].concat());
+        assert_eq!(one("#tuplet(3)[ c4 d e8 f ] g2"), run_of(z, h, 1, 4));
+        // The unit, if written.
+        assert_eq!(one("#tuplet(3)[ c16 d e f g a ] b4 c2"), run_of(z, Frac::new(1, 8), 2, 3));
+        assert_eq!(one("#tuplet(3, unit: 8)[ c16 d e f g a ] b4 c2"), run_of(z, q, 1, 6));
+        // Music that does not fill a tuplet is one as it stands.
+        assert_eq!(one("#tuplet(3)[ c4 d8 ] g4 c2"), run_of(z, q, 1, 2));
+    }
+
+    #[test]
+    fn tuplets_leave_out_whole_bars_and_hold_other_tuplets() {
+        let (z, q) = (Frac::ZERO, Frac::new(1, 4));
+        let bars = tuplets("#time(2/4)\n#part(violin)[ #tuplet(3)[ c8 d e f g a | R | b8 a g f e d ] ]\n");
+        assert_eq!(bars, [run_of(z, q, 2, 3), run_of(Frac::int(1), q, 2, 3)].concat());
+        // Inner tuplets come first; two outer triplets, each with one inside.
+        let nested = tuplets("#time(2/4)\n#part(violin)[ #tuplet(3)[ c8 d #tuplet(3)[ e16 f g ] a8 b #tuplet(3)[ c16 b a ] ] ]\n");
+        assert_eq!(nested.iter().filter(|t| t.2 == 3).count(), 2);
+        assert_eq!(nested.iter().filter(|t| t.2 == 5).copied().collect::<Vec<_>>(), run_of(z, q, 2, 5));
     }
 
     fn build_src(src: &str) -> (Score, Vec<Diagnostic>) {

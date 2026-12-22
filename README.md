@@ -76,7 +76,7 @@ In a Typst document (copy or symlink `typst/rastrum` to your local package direc
 | `[` `]` | manual beam |
 | `|` `||` `|.` `|:` `:|` `:|:` `|!` | barlines; `|` is also a bar check |
 | `#chords[ Cmaj7 s2 F s2 ]` | chord symbols on spacers, beside a staff or (at the top level) for the whole score (`b`/`#` render as ♭/♯) |
-| `#tuplet(3)[ c8 d e ]`, `#tuplet(5:4)[ … ]` | tuplets (`#tuplet(3:2)[ … ]` also works) |
+| `#tuplet(3)[ c8 d e ]`, `#tuplet(5:4)[ … ]` | tuplets, one for each three (or five) notes (`#tuplet(3:2)[ … ]` also works; `unit: 8` names the note value counted) |
 
 Durations carry forward, so `c4 d e f` is four quarter notes.
 Pitches are **relative**: each note goes to the octave closest to the previous note, and `'`/`,` shift from there.
