@@ -108,7 +108,6 @@ impl Settings {
     fn new(style: &Style) -> Settings {
         let c = &style.cautionary;
         let m = &style.modernist;
-        let v = &style.second_viennese;
         let rule = match style.accidentals.duration.as_str() {
             "second-viennese" => Rule::Viennese,
             "modernist" => Rule::Modernist(m.persist == "bar"),
@@ -139,7 +138,31 @@ impl Settings {
             cancel_conflicting: false,
             same_octave: Caution::None,
         };
-        match rule {
+        s.apply_rule(style);
+        s
+    }
+
+    /// The rule for bars without a meter and cadenzas, which have few
+    /// barlines to cancel an accidental (Gould, p. 87): it lasts for its
+    /// note, for the same note straight after it and in its beamed group.
+    fn without_meter(style: &Style) -> Settings {
+        let mut s = Settings::new(style);
+        if s.rule == Rule::Common && style.free_meter.accidentals != "bar" {
+            s.rule = Rule::Modernist(false);
+            s.other_octave = Caution::None;
+            s.same_octave = Caution::Show;
+            s.immediate_always = false;
+            s.beamed_always = false;
+            s.cancel_conflicting = true;
+        }
+        s
+    }
+
+    /// The settings that depend on the duration rule.
+    fn apply_rule(&mut self, style: &Style) {
+        let s = self;
+        let (m, v) = (&style.modernist, &style.second_viennese);
+        match s.rule {
             Rule::Common => {}
             Rule::Modernist(persist_bar) => {
                 // The common-practice reminders do not apply; the modernist ones do.
@@ -170,7 +193,6 @@ impl Settings {
                 }
             }
         }
-        s
     }
 
     /// Accidentals last to the end of the bar.
@@ -217,7 +239,8 @@ fn pc(p: Pitch) -> i32 {
 /// share their accidentals: one staff, or every staff of an instrument with
 /// `accidentals.scope: instrument`. The staves have the same bars.
 pub(crate) fn compute(staves: &mut [&mut Staff], style: &Style) {
-    let cfg = Settings::new(style);
+    let (metered, unmetered) = (Settings::new(style), Settings::without_meter(style));
+    let any_free = staves.iter().any(|s| s.bars.iter().any(|b| b.free));
 
     // Every voice of the staves, numbered in turn: (staff, voice on it).
     let vids: Vec<(usize, usize)> = staves.iter().enumerate().flat_map(|(si, st)| (0..st.voices.len()).map(move |vi| (si, vi))).collect();
@@ -226,7 +249,7 @@ pub(crate) fn compute(staves: &mut [&mut Staff], style: &Style) {
     let mut beam_of: Vec<HashMap<usize, usize>> = vec![];
     for &(si, vi) in &vids {
         let mut m = HashMap::new();
-        if !cfg.beamed_always {
+        if !metered.beamed_always || any_free && !unmetered.beamed_always {
             for (gi, g) in crate::layout::beam_event_groups(staves[si], vi, &style.beams).into_iter().enumerate() {
                 for ei in g {
                     m.insert(ei, gi);
@@ -249,7 +272,9 @@ pub(crate) fn compute(staves: &mut [&mut Staff], style: &Style) {
     order.sort();
 
     let mut seq = 0usize;
+    // The bar, and where the stretch of it between barlines starts.
     let mut cur_bar = usize::MAX;
+    let mut cur_start = crate::pitch::Frac::ZERO;
     let mut seen: HashMap<i32, Mark> = HashMap::new();
     let mut prev: HashMap<i32, Mark> = HashMap::new();
     // Positions where a note got a reminder (cautionary) this bar.
@@ -275,11 +300,13 @@ pub(crate) fn compute(staves: &mut [&mut Staff], style: &Style) {
         let (si, vi) = vids[gv];
         let staff: &mut Staff = &mut *staves[si];
         let bi = staff.voices[vi].events[ei].bar;
-        if bi != cur_bar {
+        let cfg = if staff.bars[bi].free { &unmetered } else { &metered };
+        let start = staff.stretch_start(bi, staff.voices[vi].events[ei].time);
+        if bi != cur_bar || start != cur_start {
             // What the bar that just ended left altered against its key.
             prev.clear();
-            if cur_bar != usize::MAX && bi == cur_bar + 1 {
-                let old_key = staff.end_key(cur_bar);
+            if cur_bar != usize::MAX && (bi == cur_bar + 1 || bi == cur_bar) {
+                let old_key = if bi == cur_bar { staff.key_at(cur_start) } else { staff.end_key(cur_bar) };
                 for (d, m) in &seen {
                     if m.pitch.alter != old_key.alter_for(m.pitch.step) {
                         prev.insert(*d, *m);
@@ -292,6 +319,7 @@ pub(crate) fn compute(staves: &mut [&mut Staff], style: &Style) {
             bar_pitches.clear();
             printed_on.clear();
             cur_bar = bi;
+            cur_start = start;
             cur_inner = None;
             before_change.clear();
         }
@@ -463,7 +491,7 @@ pub(crate) fn compute(staves: &mut [&mut Staff], style: &Style) {
                     }
                 }
                 // A reminder is given once per position and bar.
-                if !stated.contains(&d) || cfg.restate {
+                if !stated.contains(&d) || cfg.restate || staff.bars[bi].free {
                     caution = reasons;
                 }
                 // Modernist: cancel a conflicting accidental on the note before.
@@ -544,6 +572,7 @@ pub(crate) fn compute(staves: &mut [&mut Staff], style: &Style) {
         }
     }
 
+    let cfg = &metered;
     if cfg.rule == Rule::Common && cfg.augmented_diminished != Caution::None {
         for staff in staves.iter_mut() {
             augmented_diminished_pass(staff, cfg.augmented_diminished);

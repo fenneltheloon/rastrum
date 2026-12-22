@@ -73,6 +73,8 @@ change altered, set `cautionary.mid-bar-key-change` (see
   [additive meter; also sets the beaming],
   [`common`, `cut`],
   [𝄴 and 𝄵],
+  [`none`],
+  [no meter: see #cross-link("/guide/free-meter.typ", reference: <free-meter>)[Free meter]],
 )
 
 = Where changes apply
@@ -233,3 +235,17 @@ are numbered 0:
 #time(3/4)
 #part(violin)[ #partial(4) d4 | g2 a4 | b2 ]
 ```
+
+After the start, `#partial` at a barline makes a pickup bar for a new section.
+It is not counted in the bar numbers either:
+
+```rastrum
+#set bar-numbers(show: all)
+#part(violin)[ c4 d e f | g1 || #partial(4) g4 | a4 g f e | d1 |. ]
+```
+
+Inside a part it applies to that part only, so in a score write it in
+`#global[ … ]`. When the bar before is short by the length of the pickup, there is no need for
+it: write the barline #cross-link("/guide/bars.typ", reference: <barlines-inside-a-bar>)[inside the bar]. For a
+bar of any other length, see
+#cross-link("/guide/free-meter.typ", reference: <bars-with-their-own-length>)[Bars with their own length].

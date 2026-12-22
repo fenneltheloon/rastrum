@@ -38,6 +38,7 @@
     - #chapter("guide/tuplets.typ")[Tuplets]
     - #chapter("guide/grace-notes.typ")[Grace notes]
     - #chapter("guide/keys-and-meters.typ")[Keys, meters and polymeter]
+    - #chapter("guide/free-meter.typ")[Irregular bars, free meter and cadenzas]
     - #chapter("guide/clefs.typ")[Clefs and ottavas]
     - #chapter("guide/parts.typ")[Parts, staves and voices]
     - #chapter("guide/instruments.typ")[Instruments and transposition]

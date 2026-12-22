@@ -21,6 +21,12 @@ fn gcd(a: i64, b: i64) -> i64 {
     a.max(1)
 }
 
+impl Default for Frac {
+    fn default() -> Frac {
+        Frac::ZERO
+    }
+}
+
 impl Frac {
     pub const ZERO: Frac = Frac { n: 0, d: 1 };
     pub fn new(n: i64, d: i64) -> Frac {

@@ -1111,12 +1111,13 @@ impl<'a> Engraver<'a> {
         self.unit_of_measure = vec![0; nm];
         while i < nm {
             let mut j = i;
-            if condense && all_rest[i] && has_any[i] && s.measures[i].aligned && !inner_key[i] {
+            if condense && !s.measures[i].free && all_rest[i] && has_any[i] && s.measures[i].aligned && !inner_key[i] {
                 while j + 1 < nm
                     && all_rest[j + 1]
                     && !inner_key[j + 1]
                     && has_any[j + 1]
                     && s.measures[j + 1].aligned
+                    && !s.measures[j + 1].free
                     && !mark_measures[j + 1]
                     && !s.measures[j + 1].key_change
                     && !s.measures[j + 1].show_time
@@ -1155,14 +1156,18 @@ impl<'a> Engraver<'a> {
     /// (polymeter), with the extra space each needs before its notes.
     fn inner_bars(&self, m: usize) -> Vec<(Frac, f64)> {
         let meas = &self.s.measures[m];
-        if meas.aligned {
-            return vec![];
-        }
         let end = meas.start + meas.len;
         let mut out: Vec<(Frac, f64)> = vec![];
         for st in &self.s.staves {
+            for (t, _) in st.inner_bars.iter().filter(|b| b.0 > meas.start && b.0 < end) {
+                let extra = self.st.barlines.padding + 0.6;
+                match out.iter_mut().find(|x| x.0 == *t) {
+                    Some(x) => x.1 = x.1.max(extra),
+                    None => out.push((*t, extra)),
+                }
+            }
             for b in &st.bars {
-                if b.start > meas.start && b.start < end {
+                if !meas.aligned && b.start > meas.start && b.start < end {
                     let mut extra = self.st.barlines.padding + 0.6;
                     if b.show_time {
                         extra += time_sig_width(&b.time) + 0.8;
@@ -1305,7 +1310,7 @@ impl<'a> Engraver<'a> {
             let next_t = if i + 1 < n { cols[i + 1].0 } else { end };
             let delta = next_t - t;
             gaps[i] = if only_measure_rests {
-                self.ideal_space(m.len).max(8.0).max(self.bar_repeat_room(u.first))
+                self.ideal_space(if m.free { m.len.min(Frac::int(1)) } else { m.len }).max(8.0).max(self.bar_repeat_room(u.first))
             } else if delta <= Frac::ZERO {
                 0.0
             } else {
@@ -1432,7 +1437,7 @@ impl<'a> Engraver<'a> {
             cw += maxk as f64 * 1.1 + 1.0;
         }
         if m.show_time && u.first > 0 {
-            cw += self.max_time_width(m.start) + 1.0;
+            cw += self.time_room(m.start, 1.0);
         }
         cw += self.clef_after_width(m.start);
         u.change_width = cw;
@@ -1444,6 +1449,10 @@ impl<'a> Engraver<'a> {
         let s = self.s;
         let kind = s.measures[mi].bar_end;
         if kind == BarType::Single && self.st.barlines.double_before_key_change && mi + 1 < s.measures.len() && s.measures[mi + 1].key_change {
+            return BarType::Double;
+        }
+        // Bars with a meter and bars without are set apart (Gould, p. 612).
+        if kind == BarType::Single && self.st.free_meter.double_barlines && mi + 1 < s.measures.len() && s.measures[mi].time.is_free() != s.measures[mi + 1].time.is_free() {
             return BarType::Double;
         }
         kind
@@ -1516,6 +1525,13 @@ impl<'a> Engraver<'a> {
     /// Widest time signature any staff shows at `t`.
     fn max_time_width(&self, t: Frac) -> f64 {
         self.s.staves.iter().map(|st| time_sig_width(&st.bars[st.bar_at(t)].time)).fold(0.0, f64::max)
+    }
+
+    /// Room for the time signatures at `t` and the gap after them: none where
+    /// a free meter shows no sign.
+    fn time_room(&self, t: Frac, gap: f64) -> f64 {
+        let w = self.max_time_width(t);
+        if w > 0.0 { w + gap } else { 0.0 }
     }
 
     // ── line breaking ───────────────────────────────────────────────────
@@ -1612,7 +1628,7 @@ impl<'a> Engraver<'a> {
             b.show_time && b.start == m.start
         });
         if shows_time {
-            x += self.max_time_width(m.start) + 0.9;
+            x += self.time_room(m.start, 0.9);
         }
         let mut repeat_x = None;
         if m.repeat_start {
@@ -1690,12 +1706,18 @@ impl<'a> Engraver<'a> {
             if avail <= 0.0 || width <= avail {
                 continue;
             }
-            // Beats that start a column: where the bar may be divided.
-            let beats: Vec<(Frac, f64)> = m
-                .time
-                .beats()
+            // Beats that start a column: where the bar may be divided. A bar
+            // without a meter may be divided before any beam or note.
+            let unmetered = m.free || self.s.staves.iter().any(|st| !st.bars[st.bar_at(m.start)].stops.is_empty());
+            let beats: Vec<Frac> = if unmetered {
+                self.free_divisions(u.first)
+            } else {
+                // A bar longer than its meter goes on with the same beats.
+                let cycles = (0..).map(|k| m.time.len() * Frac::int(k)).take_while(|c| *c < m.len);
+                cycles.flat_map(|c| m.time.beats().into_iter().map(move |b| m.start + c + b)).collect()
+            };
+            let beats: Vec<(Frac, f64)> = beats
                 .into_iter()
-                .map(|b| m.start + b)
                 .filter_map(|t| u.cols.iter().find(|c| c.0 == t).map(|c| (t, c.1)))
                 .collect();
             if beats.is_empty() {
@@ -1719,6 +1741,27 @@ impl<'a> Engraver<'a> {
             out.extend(chosen);
         }
         out
+    }
+
+    /// Times inside measure `mi`, which has no meter or a cadenza in it, where it may be divided:
+    /// where a note or rest starts and no beam, tuplet or other note goes on.
+    fn free_divisions(&self, mi: usize) -> Vec<Frac> {
+        let m = &self.s.measures[mi];
+        let (mut starts, mut blocked): (Vec<Frac>, Vec<(Frac, Frac)>) = (vec![], vec![]);
+        for st in &self.s.staves {
+            for (vi, v) in st.voices.iter().enumerate() {
+                for e in v.events.iter().filter(|e| e.measure == mi && matches!(e.kind, EvKind::Note | EvKind::Rest)) {
+                    starts.push(e.time);
+                    blocked.push((e.time, e.end()));
+                }
+                blocked.extend(v.tuplets.iter().map(|t| (v.events[t.first].time, v.events[t.last].end())));
+                blocked.extend(beam_event_groups(st, vi, &self.st.beams).iter().map(|g| (v.events[g[0]].time, v.events[g[g.len() - 1]].end())));
+            }
+        }
+        starts.retain(|t| *t > m.start && !blocked.iter().any(|b| b.0 < *t && *t < b.1));
+        starts.sort();
+        starts.dedup();
+        starts
     }
 
     fn choose_breaks(&self) -> Vec<usize> {
@@ -2460,28 +2503,25 @@ impl<'a> Engraver<'a> {
                 }
             }
         }
-        // Barlines of individual parts inside polymetric stretches.
+        // Barlines of individual parts inside polymetric stretches, and
+        // inside bars (dashed ones, and those of a cadenza).
         for ui in plan.units.clone() {
             let mi = self.units[ui].first;
-            if s.measures[mi].aligned {
-                continue;
-            }
             let m = &s.measures[mi];
             for p in &s.parts {
                 let idx: Vec<usize> = p.staves.clone().filter(|&i| vis[i]).collect();
                 let Some(&first) = idx.first() else { continue };
                 let st = &s.staves[first];
-                for (bi, b) in st.bars.iter().enumerate() {
-                    if b.start > m.start && b.start < m.start + m.len {
-                        let x = self.inner_bar_x(plan, b.start, mi);
-                        let kind = st.bars[bi - 1].bar_end;
-                        let last = *idx.last().unwrap();
-                        let ms: Vec<f64> = idx.iter().map(|&i| mids[i]).collect();
-                        let sts: Vec<&Staff> = idx.iter().map(|&i| &s.staves[i]).collect();
-                        let from = c.boxes.len();
-                        self.barline(c, x, self.staff_top(mids, first), self.staff_bot(mids, last), kind, &ms, &sts);
-                        self.link_barline(c, from, b.start, idx.iter().copied(), mids);
-                    }
+                let own = st.bars.windows(2).filter(|_| !m.aligned).map(|w| (w[1].start, w[0].bar_end));
+                let inside = |b: &(Frac, BarType)| b.0 > m.start && b.0 < m.start + m.len;
+                for (t, kind) in own.chain(st.inner_bars.iter().copied()).filter(inside) {
+                    let x = self.inner_bar_x(plan, t, mi);
+                    let last = *idx.last().unwrap();
+                    let ms: Vec<f64> = idx.iter().map(|&i| mids[i]).collect();
+                    let sts: Vec<&Staff> = idx.iter().map(|&i| &s.staves[i]).collect();
+                    let from = c.boxes.len();
+                    self.barline(c, x, self.staff_top(mids, first), self.staff_bot(mids, last), kind, &ms, &sts);
+                    self.link_barline(c, from, t, idx.iter().copied(), mids);
                 }
             }
         }
@@ -2632,7 +2672,9 @@ impl<'a> Engraver<'a> {
         if (is_top || self.st.bar_numbers.staves == "all") && self.st.bar_numbers.show != "none" {
             let y = -half.max(2.0) - 1.6;
             let mode = self.st.bar_numbers.show.as_str();
-            let hide_split = |mi: usize| s.measures[mi].split_start && self.st.bar_numbers.split_bars == "none";
+            let hide_split = |mi: usize| s.measures[mi].split_start && self.st.bar_numbers.split_bars == "none"
+                // A pickup after the start of the music is not counted.
+                || mi > 0 && s.measures[mi].pickup;
             if sys_index > 0 && mode == "system" && !hide_split(m_first) {
                 self.draw_bar_number(c, si, m_first, x0, y, s.measures[m_first].number, "start");
             }
@@ -2987,8 +3029,9 @@ impl<'a> Engraver<'a> {
     fn draw_time(&self, c: &mut Canvas, x: f64, t: &TimeSig) {
         let w = time_sig_width(t);
         if let Some(sym) = t.symbol {
-            let g = if sym == TimeSymbol::Common { "timeSigCommon" } else { "timeSigCutCommon" };
-            c.glyph(g, x, 0.0);
+            if let Some(g) = time_symbol_glyph(sym) {
+                c.glyph(g, x, 0.0);
+            }
             return;
         }
         let num = if t.groups.is_empty() { t.num.to_string() } else { t.groups.iter().map(|g| g.to_string()).collect::<Vec<_>>().join("+") };
@@ -3050,7 +3093,7 @@ impl<'a> Engraver<'a> {
                 }
                 let b = &st.bars[e.bar];
                 let (start, end) = self.bar_extent(plan, b, e.measure);
-                let g = if b.len >= Frac::int(2) { "restDoubleWhole" } else { "restWhole" };
+                let g = if b.len >= Frac::int(2) && !b.free { "restDoubleWhole" } else { "restWhole" };
                 let gw = glyph(g).width();
                 let cx = (start + end) / 2.0 - gw / 2.0;
                 c.glyph(g, cx, ypos(sh.rest_pos));
@@ -5126,9 +5169,20 @@ fn staff_half_height(st: &Staff) -> f64 {
     ps.iter().map(|p| p.abs()).max().unwrap_or(0) as f64 / 2.0
 }
 
+/// The glyph of a time signature that is a symbol; none for a free meter
+/// that shows nothing.
+fn time_symbol_glyph(sym: TimeSymbol) -> Option<&'static str> {
+    match sym {
+        TimeSymbol::Common => Some("timeSigCommon"),
+        TimeSymbol::Cut => Some("timeSigCutCommon"),
+        TimeSymbol::X => Some("timeSigX"),
+        TimeSymbol::Free => None,
+    }
+}
+
 fn time_sig_width(t: &TimeSig) -> f64 {
-    if t.symbol.is_some() {
-        return glyph("timeSigCommon").width();
+    if let Some(sym) = t.symbol {
+        return time_symbol_glyph(sym).map_or(0.0, |g| glyph(g).width());
     }
     let num = if t.groups.is_empty() { t.num.to_string() } else { t.groups.iter().map(|g| g.to_string()).collect::<Vec<_>>().join("+") };
     digits_width(&num).max(digits_width(&t.den.to_string()))
@@ -5300,6 +5354,7 @@ pub(crate) fn beam_event_groups(st: &Staff, vi: usize, bs: &crate::style::BeamSt
     let mut cur_bar = usize::MAX;
     let mut cur_measure = usize::MAX;
     let mut prev_bar = usize::MAX;
+    let mut cur_start = Frac::ZERO;
     let flush = |cur: &mut Vec<usize>, groups: &mut Vec<Vec<usize>>| {
         // Trailing rests never end a beam.
         while cur.last().map_or(false, |&i| v.events[i].kind != EvKind::Note) {
@@ -5315,6 +5370,10 @@ pub(crate) fn beam_event_groups(st: &Staff, vi: usize, bs: &crate::style::BeamSt
         // as a new one after it.
         let new_measure = e.measure != cur_measure && cur_measure != usize::MAX && e.bar == prev_bar;
         cur_measure = e.measure;
+        // Nor any barline inside the bar.
+        let start = st.stretch_start(e.bar, e.time);
+        let new_measure = new_measure || start != cur_start && e.bar == prev_bar;
+        cur_start = start;
         prev_bar = e.bar;
         if manual && new_measure {
             groups.push(std::mem::take(&mut cur));
@@ -5356,15 +5415,7 @@ pub(crate) fn beam_event_groups(st: &Staff, vi: usize, bs: &crate::style::BeamSt
             Some(ti) => v.events[v.tuplets[ti].first].time,
             None => e.time,
         };
-        // Beats are measured in written time (undo polymeter scaling).
-        let off = (t - bar.start) / bar.scale;
-        let mut bounds = bar.time.beam_groups(&e.beat_groups);
-        if bar.pickup {
-            // Align pickup beats to the end of the bar.
-            let shift = bar.time.len() - bar.len / bar.scale;
-            bounds = bounds.into_iter().map(|b| b - shift).collect();
-        }
-        let beat = bounds.iter().filter(|b| **b <= off).count() as i64;
+        let beat = bar.beam_group_at(t, &e.beat_groups);
         if !cur.is_empty() && beat != cur_beat {
             let same_tuplet = e.tuplet.is_some() && e.tuplet == v.events[*cur.last().unwrap()].tuplet;
             if !same_tuplet {
@@ -5387,7 +5438,7 @@ pub(crate) fn beam_event_groups(st: &Staff, vi: usize, bs: &crate::style::BeamSt
             let mut sub: Vec<usize> = vec![];
             let mut last_beat = -1;
             for &i in &g {
-                let beat = ((v.events[i].time - bar.start) / bar.scale).floor_div(q);
+                let beat = bar.offset(v.events[i].time).floor_div(q);
                 if !sub.is_empty() && beat != last_beat {
                     if sub.len() > 1 {
                         out.push(std::mem::take(&mut sub));

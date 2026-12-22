@@ -47,6 +47,37 @@ change in the middle of a bar gets one too, unless
 so bar numbers are unchanged (see
 #cross-link("/guide/keys-and-meters.typ", reference: <key-changes-in-the-middle-of-a-bar>)[Key changes in the middle of a bar]).
 
+= Barlines inside a bar
+<barlines-inside-a-bar>
+Only `|` checks the bar. Any other barline can also be written inside one, and
+is drawn there. The bar goes on after it: the beats, the beams and the bar
+numbers are as they would be without it. This is how a repeat starts and ends
+when the music begins with a pickup. The beats on the two sides of the repeat
+make up a whole bar:
+
+```rastrum
+#set bar-numbers(show: all)
+#part(flute)[
+  #partial(8) g8 | c8 d e f g f e :|: g8 | a8 g f e d c b g | c2.. :|
+]
+#part(cello)[ r8 | c4 g' c, g' | f4 c g2 | c,2.. :| ]
+```
+
+- Double, final and repeat barlines go through every staff, whichever part they
+  are written in. Notes of other parts that last over one are tied across it, and
+  accidentals before it no longer apply after it.
+- A dashed barline, `|!`, shows how the bar divides. It belongs to the part it is
+  written in and changes nothing else.
+- A system may break at a repeat inside a bar. The new system then has the bar
+  number in parentheses, as after #link(<breaks-in-the-middle-of-a-bar>)[a break in the middle of a bar].
+
+A barline at the end of the music ends the last bar there, so a piece with a
+pickup can end with the short bar that completes it, as above. If the short bar
+completes nothing, Rastrum warns that beats may be missing (#cross-link("/reference/diagnostics.typ", reference: <w0003>)[W0003]).
+
+For a whole bar of another length, or bars with no meter, see
+#cross-link("/guide/free-meter.typ")[Irregular bars, free meter and cadenzas].
+
 = System breaks
 <system-breaks>
 `break` forces a new system where it is written. Otherwise systems are

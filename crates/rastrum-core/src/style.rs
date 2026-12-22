@@ -460,6 +460,12 @@ style_group!(PolymeterStyle, "polymeter", "Polymeter", "How parts in different m
     align: String = s("beats"); "`beats`: bars with the same number of evenly spaced main beats line up, whatever the subdivision (3/4 with 9/8, 4/4 with 12/8, 2/4 with 6/8); `bars`: every bar lines up with the top part's bar, whatever its meter (3/4 against 4/4 becomes three against four); `none`: note values keep their length in every part, and barlines line up only where the bars really coincide."
 });
 
+style_group!(FreeMeterStyle, "free-meter", "Free meter", "Music without a meter (`#time(none)`) and cadenzas (`#cadenza[ … ]`), as Gould notates them (*Behind Bars*, pp. 87 and 610–12)." {
+    signature: String = s("auto"); "What stands for the time signature of `#time(none)`: `auto` draws an X where it cancels a time signature, `always` also draws it at the start of the music, `never` draws nothing."
+    double_barlines: bool = true; "Draw a double barline between bars with a meter and bars without one (`#time(none)`)."
+    accidentals: String = s("each-note"); "How long an accidental lasts in bars without a meter and in cadenzas, which have few barlines to cancel it, under the `common-practice` rule: `each-note` (that note, the same note repeated straight after it, and its beamed group) or `bar` (to the next barline, as in other bars)."
+});
+
 style_group!(CondenseStyle, "condense", "Condensing", "Condensed scores: several players of the same instrument share a staff, and staves that are empty in a system are hidden. Follows common practice: pairs of like instruments are combined; identical lines become one line marked `a2`; when only one player plays it is labelled `1.` or `2.`; lines with the same rhythm become chords; independent lines become two voices (player 1 stems up, player 2 stems down)." {
     enabled: bool = false; "Turn condensing on."
     pair_same_instruments: bool = true; "Automatically condense consecutive parts with the same instrument (two flutes, four horns, …)."
@@ -713,6 +719,7 @@ pub struct Style {
     pub marks: MarkStyle,
     pub lyrics: LyricStyle,
     pub polymeter: PolymeterStyle,
+    pub free_meter: FreeMeterStyle,
     pub condense: CondenseStyle,
     pub divisi: DivisiStyle,
     pub ossia: OssiaStyle,
@@ -767,6 +774,7 @@ impl Style {
             MarkStyle::group_doc(),
             LyricStyle::group_doc(),
             PolymeterStyle::group_doc(),
+            FreeMeterStyle::group_doc(),
             CondenseStyle::group_doc(),
             DivisiStyle::group_doc(),
             OssiaStyle::group_doc(),
@@ -950,6 +958,7 @@ const CATEGORY_OF_GROUP: &[(&str, Category)] = {
         ("marks", Notation),
         ("lyrics", Engraving),
         ("polymeter", Notation),
+        ("free-meter", Notation),
         ("condense", Layout),
         ("divisi", Notation),
         ("ossia", Engraving),
@@ -1075,6 +1084,8 @@ const SEVENTHS: &[&str] = &["maj7", "Maj7", "MA7", "triangle", "sharp-7", "M7"];
 pub const CHOICES: &[(&str, &[&str])] = &[
     ("layout.template", TEMPLATES),
     ("barlines.split-bar-mark", &["auto", "always", "never"]),
+    ("free-meter.signature", &["auto", "always", "never"]),
+    ("free-meter.accidentals", &["each-note", "bar"]),
     ("bar-numbers.split-bars", &["parentheses", "plain", "none"]),
     ("page.number-position", &["auto", "top", "bottom"]),
     ("page.running-header", &["auto", "on", "off"]),

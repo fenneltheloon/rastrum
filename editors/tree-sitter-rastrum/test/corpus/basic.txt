@@ -238,3 +238,34 @@ Ties on single notes of a chord
         (note)
         (chord_end))
       (tie))))
+
+========================================
+Free meter, cadenza and barlines inside bars
+========================================
+
+#time(none) #bar-length(5/4) #cadenza(pause: false)[ c8 |! d :|: ]
+
+----------------------------------------
+
+(source_file
+  (command
+    name: (command_name)
+    arguments: (arguments
+      (word)))
+  (command
+    name: (command_name)
+    arguments: (arguments
+      (number)
+      (operator)
+      (number)))
+  (command
+    name: (command_name)
+    arguments: (arguments
+      (named_argument
+        name: (argument_name)
+        (word)))
+    body: (body
+      (note)
+      (barline)
+      (note)
+      (barline))))

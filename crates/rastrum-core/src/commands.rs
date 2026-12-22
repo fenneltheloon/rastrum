@@ -355,7 +355,7 @@ pub const COMMANDS: &[CommandDoc] = &[
     C::new(&["time"], "Structure", Anywhere,
         "Time signature from this point. Inside a part it affects that part only (staves may have different meters); at the top level or in `#global[ … ]` it affects every part.",
         "#time(3/4) c4 d e | #time(6/8) c8 d e f g a")
-        .params(&[req("meter", "n/d | a+b/d | common | cut", "`3/4`, `6/8`, additive `2+2+3/8`, or the symbols `common` (C) and `cut` (¢).")]),
+        .params(&[req("meter", "n/d | a+b/d | common | cut | none", "`3/4`, `6/8`, additive `2+2+3/8`, or the symbols `common` (C) and `cut` (¢). `none` is free meter: each bar lasts to the next written barline.")]),
     C::new(&["clef"], "Structure", Here, "Clef change.", "c4 d e f | #clef(bass) c,4 b a g")
         .params(&[req("name", "clef", "treble, bass, alto, tenor, soprano, mezzosoprano, baritone, treble_8, treble^8, treble^15, bass_8, bass^8, percussion.")]),
     C::new(&["tempo"], "Structure", Anywhere, "Tempo mark: text, a metronome mark or both.",
@@ -367,8 +367,20 @@ pub const COMMANDS: &[CommandDoc] = &[
             named("parens", "bool", "Print the metronome mark in parentheses. Default `false`."),
         ])
         .text("text"),
-    C::new(&["partial", "pickup", "anacrusis"], "Structure", Anywhere, "Pickup bar of the given length, at the very start.", "#partial(4) g4 | c d e f")
+    C::new(&["partial", "pickup", "anacrusis"], "Structure", Anywhere, "Pickup bar of the given length: at the very start, or at a later barline, where a new section begins with a pickup. It is not counted in the bar numbers.", "#partial(4) g4 | c d e f")
         .params(&[req("length", "duration", "The length of the pickup: `4`, `8`, `4.`.")]),
+    C::new(&["bar-length"], "Structure", Anywhere,
+        "Give the bar that starts here its own length, whatever the time signature says; no time signature is drawn for it. The bars after it follow the meter again. Inside a part it affects that part only; in `#global[ … ]` every part.",
+        "c4 d e f | #bar-length(5/4) g4 a b c d | e1")
+        .params(&[req("length", "n/d | duration", "The length of the bar: `5/4`, `7/8`, or a note value such as `2.`.")]),
+    C::new(&["cadenza"], "Structure", Here,
+        "Music out of the meter, as long as its notes: the meter stops where it starts and goes on where it ends. Started at a barline, it is one bar. Barlines written inside are drawn on this part only and are not checked. The other parts wait, with a bar rest under a pause (Gould, *Behind Bars*, p. 610).",
+        "c4 d e f | #cadenza[ g8 a b c d4 e f g a ] | c,1")
+        .params(&[
+            named("pause", "bool", "Put a pause on the rest of the parts that wait. Default `true`."),
+            named("label", "string", "The text over that rest in part scores. Default `cadenza`; an empty string leaves it out."),
+        ])
+        .music("music"),
     C::new(&["mark", "rehearsal"], "Structure", Here, "Rehearsal mark: automatic (A, B, C…), or the label given as content: `#mark[X]`.",
         "#mark c1 | #mark[X] d1 | #mark(enclosure: circle)[Coda] e1")
         .params(&[
