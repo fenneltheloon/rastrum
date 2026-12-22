@@ -736,7 +736,9 @@ pub enum Item {
     BeamEnd,
     Tie { span: Span },
     ChordSymbol(String, Span),
-    Tuplet { num: u32, den: u32, items: Vec<Item>, span: Span },
+    /// `#tuplet(3)[ … ]`: music in regridded time, `num` notes where there are
+    /// normally `den`. `unit` is the note value counted, if written.
+    Tuplet { num: u32, den: u32, unit: Option<Duration>, items: Vec<Item>, span: Span },
     Grace { items: Vec<Item>, slash: bool },
     /// `#only(in: parts)[…]`: commands kept only in the full score (`parts` false)
     /// or only in part scores (`parts` true).

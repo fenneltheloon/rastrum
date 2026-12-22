@@ -475,8 +475,11 @@ pub const COMMANDS: &[CommandDoc] = &[
         .music("notes"),
     C::new(&["acciaccatura", "slashed-grace"], "Voices and beams", Here, "Slashed grace note(s).", "c4 #acciaccatura[d8] e4 f g").music("notes"),
     C::new(&["appoggiatura"], "Voices and beams", Here, "Unslashed grace note(s).", "c4 #appoggiatura[d8] e4 f g").music("notes"),
-    C::new(&["tuplet", "times"], "Voices and beams", Here, "Tuplet: n notes in the time of m, written `#tuplet(n:m)[ … ]`. The ratio may be one number: `#tuplet(3)` is three in the time of two, `#tuplet(5)` five in the time of four.", "#tuplet(3:2)[c8 d e] #tuplet(3)[f g a] b4")
-        .params(&[opt("ratio", "n:m | n", "`3:2` is three in the time of two (`3/2` works too). A single number takes the usual ratio: 3→3:2, 5→5:4. Default `3:2`.")])
+    C::new(&["tuplet", "times"], "Voices and beams", Here, "Tuplets: n notes in the time of m, written `#tuplet(n:m)[ … ]`. The ratio may be one number: `#tuplet(3)` is three in the time of two, `#tuplet(5)` five in the time of four. It holds any amount of music, across barlines too, and prints one tuplet for each n notes.", "#tuplet(3:2)[c8 d e] #tuplet(3)[f g a] b4")
+        .params(&[
+            opt("ratio", "n:m | n", "`3:2` is three in the time of two (`3/2` works too). A single number takes the usual ratio: 3→3:2, 5→5:4. Default `3:2`."),
+            named("unit", "duration", "The note value counted: `#tuplet(3, unit: 8)` prints a tuplet for each three eighths. Default: read from the music."),
+        ])
         .music("notes"),
     // ── Fretted instruments ──
     C::new(&["tab", "tablature"], "Fretted instruments", Here,
