@@ -839,6 +839,24 @@ Break on a beat:
 #part(flute)[ c4 d8 e8 #break f4 g ]
 ```
 "##;
+W0023, "no music yet", r##"The score has settings, or nothing at all, but no part, so there is nothing to
+draw. This is how every new file starts. The preview shows examples to start
+from until there is music; the other commands write the title, if there is one,
+on an otherwise empty page.
+
+```rastrum
+#set info(title: [Study])
+#time(3/4)
+```
+
+Write a part:
+
+```rastrum
+#set info(title: [Study])
+#time(3/4)
+#part(flute)[ c4 d e | f2. ]
+```
+"##;
 }
 
 #[cfg(test)]
@@ -926,6 +944,19 @@ mod tests {
             for d in diags {
                 assert!(!d.code.is_empty(), "no code: {d}\n{src}");
             }
+        }
+    }
+
+    /// Engraving, checking and the editors' analysis all report a score
+    /// without music, once.
+    #[test]
+    fn no_music_is_reported_everywhere() {
+        let count = |d: &[crate::Diagnostic]| d.iter().filter(|d| d.code == W0023).count();
+        let opts = crate::Options::default();
+        for (src, n) in [("", 1), ("#set info(title: [Study])", 1), ("#movement(one)[ ]", 1), (crate::STARTER_PART, 0), ("#part(flute)[ ]", 0), ("#set layout(template: \"blank\")", 0)] {
+            assert_eq!(count(&crate::engrave(src, &opts).unwrap().diagnostics), n, "engrave: {src}");
+            assert_eq!(count(&crate::check(src)), n, "check: {src}");
+            assert_eq!(count(&crate::analysis::analyze(src, &crate::source::no_loader, &opts).diagnostics), n, "analyze: {src}");
         }
     }
 

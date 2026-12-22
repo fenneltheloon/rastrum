@@ -25,7 +25,9 @@ help: a command with a similar name exists
   include files, include cycles, unknown parts.
 - #strong[Warnings] (`W…`) are reported but the score is still engraved: failed bar
   checks, notes outside an instrument's range, unknown style settings and
-  paper sizes.
+  paper sizes. A score with no music yet
+  (#cross-link("/reference/diagnostics.typ", reference: <w0023>)[W0023]) is a warning too: it
+  gives a page with only the title, if there is one.
 
 A diagnostic is made of:
 

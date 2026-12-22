@@ -79,6 +79,9 @@ fn analyze_in_font(src: &str, loader: Loader, opts: &Options) -> Analysis {
         return Analysis { diagnostics: diags, events: vec![] };
     }
     let opts = &opts.with_template(doc);
+    if opts.template.as_deref() != Some("blank") {
+        crate::check_no_music(doc, sources, &mut diags);
+    }
     let mut events = vec![];
     if !doc.movements.is_empty() {
         for (i, score) in crate::work::scores(doc, sources, opts, &mut diags) {

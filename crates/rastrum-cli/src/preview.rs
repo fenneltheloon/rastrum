@@ -196,7 +196,7 @@ fn serve(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
     let target = line.split_whitespace().nth(1).unwrap_or("/").to_string();
     let (path, q) = target.split_once('?').unwrap_or((&target, ""));
     match path {
-        "/" => respond(&mut stream, "200 OK", "text/html; charset=utf-8", "no-cache", PAGE.as_bytes()),
+        "/" => respond(&mut stream, "200 OK", "text/html; charset=utf-8", "no-cache", page().as_bytes()),
         "/events" => events(stream, shared),
         "/jump" | "/scrolled" => {
             let num = |k: &str| query(q, k).and_then(|v| v.parse::<f64>().ok());
@@ -248,7 +248,7 @@ fn events(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
             let mut m = vec![];
             if st.version != seen {
                 seen = st.version;
-                m.push(serde_json::json!({ "type": "update", "pages": st.pages, "error": st.error, "millis": st.millis.round(), "title": st.title, "links": st.map.is_some(), "syncScroll": st.sync_scroll }).to_string());
+                m.push(serde_json::json!({ "type": "update", "pages": st.pages, "error": st.error, "millis": st.millis.round(), "title": st.title, "guide": st.map.as_ref().and_then(|m| m.engraving.no_music.as_ref()), "links": st.map.is_some(), "syncScroll": st.sync_scroll }).to_string());
             }
             if st.highlight_seq != seen_hl {
                 seen_hl = st.highlight_seq;
@@ -269,7 +269,15 @@ fn events(mut stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
     }
 }
 
-/// The preview page. Pages are images named by their content, so after an
+/// The preview page, with the starting points its guide offers.
+fn page() -> String {
+    let mut starts = vec![serde_json::json!({ "title": "One part", "text": rastrum_core::STARTER_PART })];
+    starts.extend(rastrum_ide::templates::TEMPLATES.iter().map(|t| serde_json::json!({ "title": t.title, "text": rastrum_ide::templates::expand(t.snippet) })));
+    // `<` escaped, so that no text can close the script element.
+    PAGE.replace("/*STARTS*/", &serde_json::Value::Array(starts).to_string().replace('<', "\\u003c"))
+}
+
+/// The template of the preview page. Pages are images named by their content, so after an
 /// edit the browser fetches only the pages that changed, and swaps each in
 /// once it has loaded, without flicker.
 const PAGE: &str = r#"<!DOCTYPE html>
@@ -289,6 +297,14 @@ const PAGE: &str = r#"<!DOCTYPE html>
   #error { display: none; margin: 12px auto; max-width: 900px; padding: 10px 14px; border-radius: 6px;
            background: #fde8e8; color: #7a1010; white-space: pre-wrap; font: 12px/1.45 ui-monospace, monospace; }
   #error.show { display: block; }
+  #guide { display: none; margin: 18px auto 0; max-width: 640px; padding: 18px 22px; border-radius: 8px;
+           background: #fff; color: #222; box-shadow: 0 1px 4px #0003; }
+  #guide.show { display: block; }
+  #guide h2 { margin: 0 0 6px; font-size: 17px; } #guide p { margin: 0 0 12px; }
+  #starts { display: flex; flex-wrap: wrap; gap: 6px; }
+  #guide button { font: inherit; padding: 3px 10px; border: 1px solid #0003; border-radius: 12px; background: #f4f4f2; color: inherit; cursor: pointer; }
+  #guide button[aria-pressed=true] { background: #2563eb; border-color: #2563eb; color: #fff; }
+  #guide pre { margin: 12px 0; padding: 10px 12px; border-radius: 6px; background: #f4f4f2; overflow-x: auto; font: 12px/1.5 ui-monospace, monospace; }
   #pages { display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 18px; }
   .page { position: relative; width: calc(var(--zoom, 1) * min(900px, 100% - 8px)); }
   .page img { display: block; width: 100%; background: white; box-shadow: 0 1px 4px #0003; }
@@ -302,11 +318,49 @@ const PAGE: &str = r#"<!DOCTYPE html>
   <button id="out" title="Zoom out">−</button><button id="in" title="Zoom in">+</button>
   <span id="status">connecting…</span></div>
 <div id="error"></div>
+<div id="guide">
+  <h2>This score has no music yet</h2>
+  <p id="what"></p>
+  <p>Copy a starting point into <b id="file"></b>, and it appears here:</p>
+  <div id="starts"></div>
+  <pre id="start"></pre>
+  <button id="copy">Copy</button>
+</div>
 <div id="pages"></div>
 <script>
 const pages = document.getElementById('pages');
 const status = document.getElementById('status');
 const error = document.getElementById('error');
+const guide = document.getElementById('guide');
+const start = document.getElementById('start');
+const copy = document.getElementById('copy');
+const STARTS = /*STARTS*/;
+STARTS.forEach((s, i) => {
+  const b = document.createElement('button');
+  b.textContent = s.title;
+  b.onclick = () => {
+    start.textContent = s.text.trimEnd(); copy.textContent = 'Copy';
+    [...b.parentNode.children].forEach(c => c.setAttribute('aria-pressed', c === b));
+  };
+  document.getElementById('starts').appendChild(b);
+  if (i === 0) b.click();
+});
+copy.onclick = async () => {
+  const text = start.textContent + '\n';
+  try { await navigator.clipboard.writeText(text); copy.textContent = 'Copied'; } catch {
+    // An editor's web view may refuse the clipboard: select the text instead.
+    getSelection().selectAllChildren(start);
+    copy.textContent = document.execCommand('copy') ? 'Copied' : 'Selected: copy it with the keyboard';
+  }
+};
+// The warning's help as a sentence, with its `code` marked up.
+function guideText(help) {
+  const what = document.getElementById('what');
+  what.replaceChildren(...help.split('`').map((t, i) => {
+    if (i % 2 === 0) return i === 0 ? t.charAt(0).toUpperCase() + t.slice(1) : t;
+    const c = document.createElement('code'); c.textContent = t; return c;
+  }));
+}
 let zoom = Number(localStorage.getItem('rastrum-zoom') || 1);
 let syncScroll = false, lastHighlight = null, ignoreScroll = 0;
 const setZoom = z => { zoom = Math.min(4, Math.max(0.3, z)); localStorage.setItem('rastrum-zoom', zoom); pages.style.setProperty('--zoom', zoom); };
@@ -382,6 +436,9 @@ function connect() {
     syncScroll = !!m.syncScroll;
     error.textContent = m.error || '';
     error.classList.toggle('show', !!m.error);
+    guide.classList.toggle('show', !m.error && !!m.guide);
+    guideText(m.guide || '');
+    document.getElementById('file').textContent = m.title || 'the score';
     if (!m.error) show(m.pages);
     status.textContent = (m.error ? 'failed' : 'compiled') + ' in ' + m.millis + ' ms';
   };
@@ -403,6 +460,34 @@ mod tests {
         let mut out = String::new();
         std::io::Read::read_to_string(&mut s, &mut out).unwrap();
         out
+    }
+
+    /// A score without music compiles, and the preview offers a way to start;
+    /// the guide goes once there is music, and never comes with an error.
+    #[test]
+    fn an_empty_score_gets_a_guide() {
+        let dir = std::env::temp_dir().join(format!("rastrum-empty-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("new.ras");
+        let args = crate::Args { input: Some(file.clone()), ..Default::default() };
+        let p = Preview::start(0, "new.ras", None).unwrap();
+        let mut guide = |text: &str| {
+            std::fs::write(&file, text).unwrap();
+            let (result, map) = crate::watch::compile_for_preview(&args);
+            p.update(result, map, 1.0);
+            let st = p.shared.state.lock().unwrap();
+            assert_eq!(st.error, None, "{text}");
+            st.map.as_ref().and_then(|m| m.engraving.no_music.clone())
+        };
+        for empty in ["", "// only a comment", "#set info(title: [Study])\n#time(3/4)\n", "#let a = [ c4 ]"] {
+            assert!(guide(empty).is_some_and(|g| g.contains("#part(flute)")), "{empty}");
+        }
+        assert!(guide("#movement(one)[ ]").is_some_and(|g| g.contains("inside a movement")));
+        assert_eq!(guide(rastrum_core::STARTER_PART), None);
+        assert_eq!(guide("#part(flute)[ ]"), None);
+        let html = get(&p.url, "/");
+        assert!(html.contains("String quartet") && !html.contains("/*STARTS*/"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

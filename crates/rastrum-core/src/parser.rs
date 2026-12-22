@@ -1301,6 +1301,10 @@ impl<'l> Parser<'l> {
         let close = self.open_body(start, "part")?;
         let mut p = self.part_with_body(handle, handle_span, instrument, name, short_name, start, End::Char(close));
         p.instrument_span = instrument_span;
+        // Empty brackets, as while the part is being written: an empty staff.
+        if p.staves.is_empty() {
+            p.staves.push(StaffDef { span: p.span, ..Default::default() });
+        }
         Some(p)
     }
 

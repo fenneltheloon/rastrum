@@ -699,7 +699,7 @@ fn to_lsp_diagnostic(d: &rastrum_core::Diagnostic, text: &str, dir: &Path, main:
             Some(json!({ "location": { "uri": Url::from_file_path(&p).ok()?, "range": range(&t, l.start, l.end) }, "message": l.message }))
         })
         .collect();
-    let fixes: Vec<Value> = d.suggestions.iter().filter(|s| s.file == d.file).map(|s| json!({ "title": format!("{} (`{}`)", s.message, s.replacement), "range": range(text, s.start, s.end), "newText": s.replacement })).collect();
+    let fixes: Vec<Value> = d.suggestions.iter().filter(|s| s.file == d.file).map(|s| json!({ "title": format!("{} (`{}`)", s.message, s.replacement.trim()), "range": range(text, s.start, s.end), "newText": s.replacement })).collect();
     let mut v = json!({
         "range": range(text, start, end),
         "severity": if d.is_error() { 1 } else { 2 },
