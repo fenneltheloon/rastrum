@@ -711,6 +711,9 @@ fn check_project_in_font(src: &str, loader: Loader, opts: &Options) -> Vec<Diagn
         return diags;
     }
     let opts = &opts.with_template(doc);
+    if opts.template.as_deref() != Some("blank") {
+        check_no_music(doc, sources, &mut diags);
+    }
     if !doc.movements.is_empty() {
         work::check(doc, sources, opts, &mut diags);
         return diags;

@@ -947,6 +947,19 @@ mod tests {
         }
     }
 
+    /// Engraving, checking and the editors' analysis all report a score
+    /// without music, once.
+    #[test]
+    fn no_music_is_reported_everywhere() {
+        let count = |d: &[crate::Diagnostic]| d.iter().filter(|d| d.code == W0023).count();
+        let opts = crate::Options::default();
+        for (src, n) in [("", 1), ("#set info(title: [Study])", 1), ("#movement(one)[ ]", 1), (crate::STARTER_PART, 0), ("#part(flute)[ ]", 0), ("#set layout(template: \"blank\")", 0)] {
+            assert_eq!(count(&crate::engrave(src, &opts).unwrap().diagnostics), n, "engrave: {src}");
+            assert_eq!(count(&crate::check(src)), n, "check: {src}");
+            assert_eq!(count(&crate::analysis::analyze(src, &crate::source::no_loader, &opts).diagnostics), n, "analyze: {src}");
+        }
+    }
+
     #[test]
     fn codes_are_unique_and_explained() {
         for (i, c) in CODES.iter().enumerate() {
