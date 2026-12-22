@@ -254,7 +254,7 @@ Each text item has a role, and the #cross-link("/reference/elements.typ")[elemen
 set and show rules name styles one or more roles: `lyric` (`lyrics`), `chord`
 (`chords`), `name` (`instrument-name`), `tempo`, `metronome`,
 `expression` (`markup`, staff text), `system-text`, `measure-number`
-(`bar-numbers`), `rehearsal` (`mark`), `ottava`, `volta`, `label` (`player-label`),
+(`bar-numbers`), `rehearsal` (`mark`), `tuplet` (`tuplets`), `ottava`, `volta`, `label` (`player-label`),
 `cue-label`, `tacet`, `part-name` (a part's name on its first page and title page),
 `running-header` (the line at the top of later pages), `page-number`, `instrument-change` (the warning before a doubling), `instrument-label`, `tab` (tablature fret numbers, set in `text.tab-font`),
 `tuning` (tuning and capo labels), `harp-pedals` (`pedals`, harp pedal

@@ -402,6 +402,8 @@ style_group!(NameStyle, "names", "Instrument names", "Instrument names at the st
 style_group!(TupletStyle, "tuplets", "Tuplets", "Tuplet brackets and numbers." {
     bracket: String = s("auto"); "`auto` (only when the tuplet is not exactly one beam), `always` or `never`."
     number: String = s("number"); "`number` (3), `ratio` (3:2) or `none`."
+    number_font: String = s("text"); "`text` (italic digits of the text font, which `#show tuplets: set text(…)` restyles) or `music` (the music font's own tuplet digits, bold italic in Bravura)."
+    size: f64 = 2.1; "Text size of the numbers. The default makes the digits 1.5 spaces high (*Behind Bars*, p. 193)."
     bracket_thickness: f64 = 0.16; "Bracket line thickness."
 });
 
@@ -1009,6 +1011,8 @@ const CATEGORY_OF_KEY: &[(&str, Category)] = {
         ("bar-numbers.enclosure", Engraving),
         ("bar-numbers.restart", Notation),
         ("bar-numbers.split-bars", Notation),
+        ("tuplets.number-font", Engraving),
+        ("tuplets.size", Engraving),
         ("tuplets.bracket-thickness", Engraving),
         ("rests.multi-rest-width", Engraving),
         ("bar-repeats.number-size", Engraving),
@@ -1094,6 +1098,7 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("page.title-page", &["auto", "on", "off"]),
     ("accidentals.duration", &["common-practice", "second-viennese", "modernist"]),
     ("tab.show", &["both", "notation", "tab"]),
+    ("tuplets.number-font", &["text", "music"]),
     ("fingering.placement", &["auto", "above", "below", "left"]),
     ("fingering.substitution", &["arc", "dash"]),
     ("fingering.valves", &["dash", "inline", "plus", "stacked"]),
