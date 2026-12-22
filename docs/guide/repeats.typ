@@ -10,6 +10,9 @@ the music needs no start barline:
 #part(flute)[ |: c4 d e f | g1 :| a4 g f e | d1 |. ]
 ```
 
+A repeat can also start or end inside a bar, after a pickup for example: see
+#cross-link("/guide/bars.typ", reference: <barlines-inside-a-bar>)[Barlines inside a bar].
+
 = First and second endings
 <first-and-second-endings>
 `#volta(n)` (or `#volta[1.-3.]`) starts an ending bracket at the bar where it

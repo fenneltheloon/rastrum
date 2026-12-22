@@ -74,7 +74,7 @@ In a Typst document (copy or symlink `typst/rastrum` to your local package direc
 | `~` | tie: `c2~ c8` |
 | `(` `)` | slur: `(c d e)` or LilyPond-style `c( d e)` |
 | `[` `]` | manual beam |
-| `|` `||` `|.` `|:` `:|` `:|:` `|!` | barlines; `|` is also a bar check |
+| `|` `||` `|.` `|:` `:|` `:|:` `|!` | barlines; `|` is also a bar check, the others can stand inside a bar |
 | `#chords[ Cmaj7 s2 F s2 ]` | chord symbols on spacers, beside a staff or (at the top level) for the whole score (`b`/`#` render as ♭/♯) |
 | `#tuplet(3)[ c8 d e ]`, `#tuplet(5:4)[ … ]` | tuplets, one for each three (or five) notes (`#tuplet(3:2)[ … ]` also works; `unit: 8` names the note value counted) |
 
@@ -105,7 +105,7 @@ Put whitespace between a note and a command, and between two commands: `c4 ferma
 * Articulations and ornaments: `fermata staccatissimo trill turn mordent prall upbow downbow harmonic open stopped snap breath caesura`
 * Staff and system text: `c4^"dolce"` (above), `c4_"pizz."` (below), `c4-"cantabile"` (automatic); Typst markup and options with `#markup`, e.g. `c4_#markup(size: 9pt)[_sub._ #p]`; in `#global[ … ]` it is system text
 * Pedal: `ped`, `pedup`
-* Structure (placed where they occur): `#key(d, major)`, `#time(6/8)`, `#time(3+2+2/8)`, `#time(common)`, `#clef(bass)`, `#tempo(4.=120)[Allegro]`, `#partial(4)`, `mark` (auto letters) or `#mark[B]`, `#volta(1)`, `segno`, `coda`, `break`, `#ottava(1)` / `#ottava(0)`
+* Structure (placed where they occur): `#key(d, major)`, `#time(6/8)`, `#time(3+2+2/8)`, `#time(common)`, `#time(none)` (free meter), `#bar-length(5/4)`, `#cadenza[ … ]`, `#clef(bass)`, `#tempo(4.=120)[Allegro]`, `#partial(4)`, `mark` (auto letters) or `#mark[B]`, `#volta(1)`, `segno`, `coda`, `break`, `#ottava(1)` / `#ottava(0)`
 * Voices: `stemup`, `stemdown`, `stemauto`
 * Grace notes: `#grace[e16 f#]`, `#acciaccatura[e8]`
 

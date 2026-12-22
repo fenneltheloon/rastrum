@@ -67,6 +67,11 @@ The same music under each rule:
 Under common practice, the F♯ in the second bar gets a cautionary sharp because
 the bar before had an F natural. Cautionaries are described next.
 
+Bars without a meter, and cadenzas, have few barlines to cancel an accidental.
+There, common practice gives way to a rule of their own
+(`free-meter.accidentals`): see
+#cross-link("/guide/free-meter.typ", reference: <free-meter-accidentals>)[Free meter].
+
 == Staves of one instrument
 <staves-of-one-instrument>
 An accidental belongs to its staff: an F♯ in a piano's right hand does not

@@ -165,7 +165,7 @@ fn attacca(d: &Document) -> Option<Option<String>> {
     fn scan(items: &[Item]) -> Option<Option<String>> {
         items.iter().find_map(|i| match i {
             Item::Cmd { cmd: Command::Attacca(t), .. } => Some(t.clone()),
-            Item::Tuplet { items, .. } | Item::Grace { items, .. } | Item::Only { items, .. } | Item::Cue { items, .. } => scan(items),
+            Item::Tuplet { items, .. } | Item::Grace { items, .. } | Item::Only { items, .. } | Item::Cue { items, .. } | Item::Cadenza { items, .. } => scan(items),
             _ => None,
         })
     }
@@ -181,7 +181,7 @@ fn cue_errors(d: &Document, roster: &[PartDef], number: usize, title: Option<&st
                     out.push(cue);
                     cues(items, out);
                 }
-                Item::Tuplet { items, .. } | Item::Grace { items, .. } | Item::Only { items, .. } => cues(items, out),
+                Item::Tuplet { items, .. } | Item::Grace { items, .. } | Item::Only { items, .. } | Item::Cadenza { items, .. } => cues(items, out),
                 _ => {}
             }
         }
