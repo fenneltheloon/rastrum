@@ -553,6 +553,12 @@ is an error, E0116.)
 W0003, "bar check failed", r##"A `|` in the music is a bar check: it must fall on a barline. When the
 durations before it do not fill the bar, the warning points at the `|`.
 
+Any other barline (`||`, `:|`, `|:`, `|!`) may be written inside a bar, and is
+drawn there without ending it. A barline at the end of the music ends the last
+bar early; that gives this warning too, unless the short bar makes up a whole
+one with a pickup, or with the beats around a repeat inside a bar. Where a bar
+is meant to have another length, say so with `#bar-length`.
+
 ```rastrum
 #time(4/4)
 #part(violin)[ c4 d e | f1 ]
@@ -586,7 +592,8 @@ that is never ended runs to the end of its music.
 ```
 "##;
 W0006, "command has no effect here", r##"The command is ignored where it is: a clef at the top level, `#transpose`
-inside a part, `#tab` on an instrument without strings, a page setting inside
+inside a part, `#partial` or `#bar-length` in the middle of a bar, `#time` in a
+cadenza, `#tab` on an instrument without strings, a page setting inside
 a movement.
 
 ```rastrum

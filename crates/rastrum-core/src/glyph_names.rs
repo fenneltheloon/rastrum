@@ -63,7 +63,7 @@ pub const GLYPH_NAMES: &[&str] = &[
     "accidentalThreeQuarterTonesSharpStein", "accidentalNarrowReversedFlat",
     // time signatures
     "timeSig0", "timeSig1", "timeSig2", "timeSig3", "timeSig4", "timeSig5", "timeSig6",
-    "timeSig7", "timeSig8", "timeSig9", "timeSigCommon", "timeSigCutCommon", "timeSigPlus",
+    "timeSig7", "timeSig8", "timeSig9", "timeSigCommon", "timeSigCutCommon", "timeSigX", "timeSigPlus",
     // rests
     "restDoubleWhole", "restWhole", "restHalf", "restQuarter", "rest8th", "rest16th",
     "rest32nd", "rest64th", "rest128th",

@@ -36,6 +36,10 @@ pub struct TimeSig {
 pub enum TimeSymbol {
     Common,
     Cut,
+    /// Free meter (`#time(none)`), with nothing drawn.
+    Free,
+    /// Free meter, with the X that cancels a time signature (Gould, p. 611).
+    X,
 }
 
 impl TimeSig {
@@ -51,12 +55,21 @@ impl TimeSig {
             TimeSpec::Additive(g, d) => TimeSig { num: g.iter().sum(), den: *d, groups: g.clone(), symbol: None },
             TimeSpec::Common => TimeSig { symbol: Some(TimeSymbol::Common), ..TimeSig::new(4, 4) },
             TimeSpec::Cut => TimeSig { symbol: Some(TimeSymbol::Cut), ..TimeSig::new(2, 2) },
+            TimeSpec::None => TimeSig { symbol: Some(TimeSymbol::Free), ..TimeSig::new(4, 4) },
         }
+    }
+    /// Free meter (`#time(none)`): its bars last from barline to barline, and
+    /// its notes beam in quarters.
+    pub fn is_free(&self) -> bool {
+        matches!(self.symbol, Some(TimeSymbol::Free | TimeSymbol::X))
     }
     /// Number of main beats in the bar, if they are evenly spaced: 3/4 and 9/8
     /// have 3, 4/4 and 12/8 have 4, 2/2 and 6/8 have 2. Irregular meters
     /// (5/8, 7/8, 3+2+2/8) have uneven beats and give `None`.
     pub fn even_beats(&self) -> Option<u32> {
+        if self.is_free() {
+            return None;
+        }
         if !self.groups.is_empty() {
             let g0 = self.groups[0];
             return self.groups.iter().all(|&g| g == g0).then_some(self.groups.len() as u32);
@@ -608,11 +621,56 @@ pub struct Bar {
     /// or compresses this bar to fit the top part's bar (a 9/8 bar against
     /// 3/4 has scale 2/3). Event times and durations are in score time.
     pub scale: Frac,
+    /// The bar has no meter: free meter, or a cadenza that is its own bar.
+    pub free: bool,
+    /// Cadenzas inside the bar, where its meter stops: start and length.
+    pub stops: Vec<(Frac, Frac)>,
 }
 
 impl Bar {
     pub fn end(&self) -> Frac {
         self.start + self.len
+    }
+    /// The written time from the start of the bar to `t`, without the
+    /// cadenzas in it; inside one, the time from where it starts.
+    pub fn offset(&self, t: Frac) -> Frac {
+        let mut off = t - self.start;
+        for &(at, len) in &self.stops {
+            if t >= at + len {
+                off = off - len;
+            } else if t >= at {
+                return t - at;
+            }
+        }
+        off / self.scale
+    }
+    /// Which beat of the bar `t` is in, for automatic beams: notes with
+    /// different numbers are not beamed together. Without a meter, beats are
+    /// quarters. `custom`: the groups of `#beamgroups`.
+    pub fn beam_group_at(&self, t: Frac, custom: &[u32]) -> i64 {
+        let off = self.offset(t);
+        // Which stretch of the bar between cadenzas, or which cadenza.
+        let mut stretch = 0;
+        for &(at, len) in &self.stops {
+            if t >= at + len {
+                stretch += 2;
+            } else if t >= at {
+                stretch += 1;
+            }
+        }
+        let quarters = self.free || stretch % 2 == 1;
+        let (bounds, len) = if quarters && custom.is_empty() {
+            (vec![Frac::new(1, 4)], Frac::new(1, 4))
+        } else {
+            (self.time.beam_groups(custom), self.time.len())
+        };
+        // Pickup beats line up with the end of a full bar.
+        let off = if self.pickup && !quarters { off + len - self.len / self.scale } else { off };
+        // A bar longer than its meter goes on with the same groups.
+        let cycle = off.floor_div(len);
+        let within = off - len * Frac::int(cycle);
+        let beat = bounds.iter().filter(|b| **b <= within).count() as i64 + cycle * (bounds.len() as i64 + 1);
+        beat + stretch * 1_000_000
     }
     /// Concert key the bar ends in.
     pub fn end_key(&self) -> Key {
@@ -629,6 +687,10 @@ pub struct Staff {
     pub clefs: Vec<(Frac, ClefKind)>,
     /// This staff's bars.
     pub bars: Vec<Bar>,
+    /// Barlines drawn inside its bars, in time order: they do not end the
+    /// bar. Single and dashed ones are this part's own; the others (double,
+    /// final and repeat barlines) go through every staff.
+    pub inner_bars: Vec<(Frac, BarType)>,
     /// Written key per bar, at its start.
     pub keys: Vec<Key>,
     /// Written key changes inside bars (`#key` in the middle of a bar), in
@@ -826,6 +888,14 @@ impl Staff {
     pub fn bar_at(&self, t: Frac) -> usize {
         bar_index(&self.bars, t)
     }
+    /// The start of the stretch of bar `bi` that `t` is in: the bar's start,
+    /// or the last barline inside it before `t`. A dashed barline only shows
+    /// how the bar divides, so it starts nothing.
+    pub fn stretch_start(&self, bi: usize, t: Frac) -> Frac {
+        let start = self.bars.get(bi).map_or(Frac::ZERO, |b| b.start);
+        let inner = self.inner_bars.iter().rev().find(|(at, k)| *at <= t && *k != BarType::Dashed).map(|b| b.0);
+        inner.map_or(start, |i| i.max(start))
+    }
     /// Written key at `t`.
     pub fn key_at(&self, t: Frac) -> Key {
         let bi = self.bar_at(t);
@@ -936,12 +1006,15 @@ pub struct Measure {
     /// bar goes on in the next measure, on the next system, and no barline
     /// ends this one (`#break` written inside a bar).
     pub split_end: bool,
-    /// The measure goes on with a bar begun in the measure before, on the
-    /// system before: no time signature, its bar number in parentheses.
+    /// The measure goes on with a bar begun in the measure before (on the
+    /// system before, or after a repeat or double barline inside the bar): no
+    /// time signature, its bar number in parentheses.
     pub split_start: bool,
     /// Number of the top staff's bar at the start.
     pub number: i32,
     pub pickup: bool,
+    /// The top staff's bar has no meter (see [`Bar::free`]).
+    pub free: bool,
     pub volta: Option<String>,
     /// Where the volta is written.
     pub volta_span: Span,
@@ -1003,6 +1076,14 @@ struct TimeKeys {
     spans: Vec<(Frac, bool, Span)>,
     /// Polymeter alignment: the mode and the reference (top) part's meters.
     align: Option<(Align, Vec<(Frac, TimeSig)>)>,
+    /// Bars given their own length, by start: `#bar-length`, and `#partial`
+    /// after the start of the music, whose bar is not counted (`false`).
+    lens: Vec<(Frac, Frac, bool)>,
+    /// Barlines written so far: they end the bars of free meter.
+    barlines: Vec<Frac>,
+    /// The meters set for every part (`#global`, the top level). A bar of
+    /// free meter that comes from there is shared by every part.
+    shared: Vec<(Frac, TimeSig)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -1013,7 +1094,7 @@ enum Align {
 
 /// Score time per written time for a bar in `part` against a `reference` bar.
 fn meter_scale(mode: Align, part: &TimeSig, reference: &TimeSig) -> Frac {
-    if part.len() == reference.len() {
+    if part.len() == reference.len() || part.is_free() || reference.is_free() {
         return Frac::int(1);
     }
     let fits = match mode {
@@ -1071,24 +1152,86 @@ impl TimeKeys {
         self.keys.push((t, k));
         self.keys.sort_by(|a, b| a.0.cmp(&b.0));
     }
-    /// Length of the bar starting at `t` (given the pickup).
-    fn bar_len_at(&self, t: Frac, partial: Option<Frac>) -> Frac {
-        if t.is_zero() {
-            if let Some(p) = partial {
-                return p;
+    /// The length of the bar starting at `t`, given the pickup, the bars with
+    /// a length of their own, and the cadenzas, which either are the bar or
+    /// lengthen it.
+    fn bar_len_at(&self, t: Frac, tl: &Timeline) -> Frac {
+        if let Some(c) = tl.cadenza_at(t) {
+            return c.len;
+        }
+        let own = self.lens.iter().find(|l| l.0 == t).map(|l| l.1);
+        let mut len = match (tl.partial, own) {
+            (Some(p), _) if t.is_zero() => p,
+            (_, Some(l)) => l * self.scale_at(t),
+            _ if self.time_at(t).is_free() => return self.free_len(t, tl),
+            _ => self.time_at(t).len() * self.scale_at(t),
+        };
+        for c in &tl.cadenzas {
+            if c.start > t && c.start < t + len {
+                len = len + c.len;
             }
         }
-        self.time_at(t).len() * self.scale_at(t)
+        len
+    }
+    /// The length of the bar of free meter starting at `t`: to the next
+    /// barline written in the part (or in any part, if they share the meter),
+    /// the next time signature, or the end of the music.
+    fn free_len(&self, t: Frac, tl: &Timeline) -> Frac {
+        let next = |v: &[Frac]| v.iter().copied().filter(|b| *b > t).min();
+        let shared = if self.shares_meter(t) { next(&tl.free_bars) } else { None };
+        let change = self.times.iter().map(|x| x.0).filter(|b| *b > t).min();
+        let end = [next(&self.barlines), shared, change].into_iter().flatten().min().or((tl.end > t).then_some(tl.end));
+        match end {
+            Some(e) => e - t,
+            // Nothing says how long it is: a convenient length.
+            None if tl.surveying => Frac::ZERO,
+            None => Frac::int(1),
+        }
+    }
+    /// Whether the meter at `t` is one set for every part.
+    fn shares_meter(&self, t: Frac) -> bool {
+        self.times.iter().filter(|x| x.0 <= t).next_back().is_some_and(|x| self.shared.contains(x))
     }
 }
 
-/// Score-wide events: pickup, marks, breaks, voltas.
+/// Score-wide events: pickup, marks, breaks, voltas, cadenzas.
 #[derive(Default)]
 struct Timeline {
     partial: Option<Frac>,
     marks: Vec<(Frac, Mark, Span)>,
     breaks: Vec<(Frac, Span)>,
     voltas: Vec<(Frac, String, Span)>,
+    /// Every part's cadenzas, by start (see [`survey`]).
+    cadenzas: Vec<Cadenza>,
+    /// Barlines any part writes in a free meter that every part shares.
+    free_bars: Vec<Frac>,
+    /// Where the music ends, once known.
+    end: Frac,
+    /// The last bar is cut off at `end`, by a barline written there.
+    short_end: bool,
+    /// Only finding cadenzas and barlines (see [`survey`]).
+    surveying: bool,
+    /// The cadenzas met while surveying.
+    found: Vec<Cadenza>,
+}
+
+/// A `#cadenza[ … ]`: when it starts and how long its music is.
+#[derive(Clone, Debug, PartialEq)]
+struct Cadenza {
+    start: Frac,
+    len: Frac,
+    spec: ast::CadenzaSpec,
+    span: Span,
+}
+
+impl Timeline {
+    fn cadenza_at(&self, t: Frac) -> Option<&Cadenza> {
+        self.cadenzas.iter().find(|c| c.start == t && !c.len.is_zero())
+    }
+    /// `t` is strictly inside a cadenza.
+    fn in_cadenza(&self, t: Frac) -> bool {
+        self.cadenzas.iter().any(|c| c.start < t && t < c.start + c.len)
+    }
 }
 
 struct Ctx<'a> {
@@ -1403,6 +1546,8 @@ struct VoiceBuilder<'a, 'b> {
     /// `#ossia`s read in this voice, numbered from `ossia_base`.
     ossias: Vec<OssiaSrc>,
     ossia_base: usize,
+    /// Inside a `#cadenza[ … ]`, where there is no meter and nothing waits.
+    in_cadenza: bool,
 }
 
 impl<'a, 'b> VoiceBuilder<'a, 'b> {
@@ -1600,8 +1745,104 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
         if let Some(d) = d {
             self.last = d;
         }
-        let v = dur_value(self.last.log, self.last.dots) * self.factor * self.tk.scale_at(self.time);
+        let v = dur_value(self.last.log, self.last.dots) * self.factor * self.scale();
         (self.last.log, self.last.dots, v)
+    }
+
+    /// Score time per written time here.
+    fn scale(&self) -> Frac {
+        if self.in_cadenza { Frac::int(1) } else { self.tk.scale_at(self.time) }
+    }
+
+    /// A length of `v` from now, held through the cadenzas of other parts
+    /// that start inside it.
+    fn hold(&self, mut v: Frac) -> Frac {
+        if !self.in_cadenza {
+            for c in &self.tl.cadenzas {
+                if c.start > self.time && c.start < self.time + v {
+                    v = v + c.len;
+                }
+            }
+        }
+        v
+    }
+
+    /// Wait for a cadenza of another part that starts now: a bar rest under a
+    /// pause where it is a bar of its own, else a gap in the bar.
+    fn wait(&mut self) {
+        if self.in_cadenza {
+            return;
+        }
+        let Some(c) = self.tl.cadenza_at(self.time).cloned() else { return };
+        let rest = self.main_lane && self.bar_bounds(self.time).0 == self.time;
+        let mut ev = Event::new(self.time, c.len, 1, 0, if rest { EvKind::MeasureRest } else { EvKind::Skip }, c.span);
+        if rest {
+            if c.spec.pause {
+                ev.arts.push(Articulation::Fermata);
+            }
+            if self.cx.part_score && !c.spec.label.is_empty() {
+                ev.texts.push(Markup { text: c.spec.label.clone(), placement: ast::Placement::Above, span: ast::Written(c.span), ..Markup::default() });
+            }
+        }
+        self.push_event(ev);
+    }
+
+    /// Whether `item` belongs to the music after a barline here, so that a
+    /// cadenza of another part comes before it.
+    fn waits_for_cadenza(item: &Item) -> bool {
+        match item {
+            // What closes or marks the note before.
+            Item::Bar { .. } | Item::SlurEnd { .. } | Item::BeamEnd | Item::Tie { .. } | Item::SlurStart { postfix: true, .. } | Item::BeamStart { postfix: true } => false,
+            // These wait inside, or are the cadenza.
+            Item::Cadenza { .. } | Item::Voices { .. } | Item::Divisi { .. } | Item::Only { .. } | Item::DynamicsLine { .. } | Item::ChordsLine { .. } => false,
+            Item::Cmd { cmd, .. } => matches!(
+                cmd,
+                Command::Key { .. }
+                    | Command::KeyNone
+                    | Command::Time(_)
+                    | Command::Clef(_)
+                    | Command::Tempo(_)
+                    | Command::Partial(_)
+                    | Command::BarLength(..)
+                    | Command::Rehearsal { .. }
+                    | Command::Segno
+                    | Command::Coda
+                    | Command::Volta(_)
+                    | Command::Ottava(_)
+                    | Command::Tuning { .. }
+                    | Command::Capo(_)
+                    | Command::Position(_)
+                    | Command::PositionMark { .. }
+                    | Command::LineStart { .. }
+                    | Command::LineOpen { here: true, .. }
+                    | Command::CountStart { .. }
+                    | Command::SetInstrument { .. }
+                    | Command::Pedals(_)
+                    | Command::Drawbars(_)
+                    | Command::TextHere(_)
+            ),
+            _ => true,
+        }
+    }
+
+    /// Whether the next music in `items` is a cadenza of this voice's own.
+    fn cadenza_next(items: &[Item]) -> Option<bool> {
+        items.iter().find_map(|i| match i {
+            Item::Cadenza { .. } => Some(true),
+            Item::Voices { .. } | Item::Divisi { .. } | Item::Cue { .. } => i.blocks().first().and_then(|b| Self::cadenza_next(b)),
+            Item::Note { .. }
+            | Item::Chord { .. }
+            | Item::Repeat { .. }
+            | Item::Rest { .. }
+            | Item::Skip { .. }
+            | Item::MeasureRest { .. }
+            | Item::MeasureSkip { .. }
+            | Item::BarRepeat { .. }
+            | Item::Slash { .. }
+            | Item::Slashes { .. }
+            | Item::Tuplet { .. } => Some(false),
+            _ => None,
+        })
     }
 
     /// The start and length of the bar that holds time `t` (in this voice's
@@ -1609,7 +1850,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
     fn bar_bounds(&self, t: Frac) -> (Frac, Frac) {
         let mut start = Frac::ZERO;
         for _ in 0..100_000 {
-            let mut len = self.tk.bar_len_at(start, self.tl.partial);
+            let mut len = self.tk.bar_len_at(start, self.tl);
             if let Some((ct, _)) = self.tk.times.iter().find(|(ct, _)| *ct > start && *ct < start + len) {
                 len = *ct - start;
             }
@@ -1623,22 +1864,27 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
 
     /// The length from now to the next beat of the bar, as a note value.
     fn to_next_beat(&self) -> (u8, u8, Frac) {
+        if self.in_cadenza {
+            return (3, 0, Frac::new(1, 4));
+        }
         let (start, len) = self.bar_bounds(self.time);
         let scale = self.tk.scale_at(start);
-        let off = self.time - start;
-        let pickup = self.tl.partial.is_some() && start.is_zero();
+        // The meter stops during a cadenza inside the bar.
+        let stopped = |to: Frac| self.tl.cadenzas.iter().filter(|c| c.start > start && c.start < to).fold(Frac::ZERO, |a, c| a + c.len);
+        let off = self.time - start - stopped(self.time);
+        let len = len - stopped(start + len);
+        let pickup = self.tl.partial.is_some() && start.is_zero() || self.tk.lens.iter().any(|l| l.0 == start && !l.2);
         let sig = self.tk.time_at(start);
         // A pickup bar's beats are the last ones of a full bar.
         let shift = if pickup { sig.len() * scale - len } else { Frac::ZERO };
-        let end = sig
-            .beats()
-            .into_iter()
-            .map(|b| b * scale - shift)
-            .find(|&b| b > off)
-            .map_or(len, |b| b.min(len));
-        let v = if end > off { end - off } else { sig.len() * scale / Frac::int(sig.beats().len().max(1) as i64) };
+        // A bar longer than its meter goes on with the same beats.
+        let bar = sig.len() * scale;
+        let cycle = bar * Frac::int((off + shift).floor_div(bar));
+        let next = sig.beats().into_iter().map(|b| b * scale + cycle - shift).find(|&b| b > off);
+        let end = if len > Frac::ZERO { next.map_or(len, |b| b.min(len)) } else { next.unwrap_or(off) };
+        let v = if end > off { end - off } else { bar / Frac::int(sig.beats().len().max(1) as i64) };
         let (log, dots, _) = decompose(v / scale).first().copied().unwrap_or((3, 0, v));
-        (log, dots, v)
+        (log, dots, self.hold(v))
     }
 
     /// `#bar-repeat(bars, times: n)`: `bars × times` bars, each one bar of a
@@ -1660,7 +1906,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
         if let Some(fb) = first_bar {
             let mut t = fb;
             while t < self.time && full < bars {
-                t = t + self.tk.bar_len_at(t, self.tl.partial);
+                t = t + self.tk.bar_len_at(t, self.tl);
                 full += 1;
             }
         }
@@ -1682,6 +1928,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
         for _ in 0..times {
             run += 1;
             for index in 0..bars {
+                self.wait();
                 let len = self.bar_bounds(self.time).1;
                 self.push_event(Event::new(self.time, len, 1, 0, EvKind::BarRepeat { bars, index, run }, span));
             }
@@ -1834,14 +2081,17 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
     }
 
     fn run(&mut self, items: &[Item]) {
-        for item in items {
+        for (i, item) in items.iter().enumerate() {
+            if self.tl.cadenza_at(self.time).is_some() && Self::waits_for_cadenza(item) && Self::cadenza_next(&items[i..]) != Some(true) {
+                self.wait();
+            }
             match item {
                 Item::Note { pitch, dur, arts, span } => {
                     let heads = self.heads(std::slice::from_ref(pitch));
                     self.last_heads = heads.clone();
                     self.repeat_kind = Some(EvKind::Note);
                     let (log, dots, v) = self.duration(*dur);
-                    let mut ev = Event::new(self.time, v, log, dots, EvKind::Note, *span);
+                    let mut ev = Event::new(self.time, self.hold(v), log, dots, EvKind::Note, *span);
                     ev.heads = heads;
                     ev.arts = arts.clone();
                     self.push_event(ev);
@@ -1856,7 +2106,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     self.last_heads = heads.iter().map(|h| Head { tie: false, ..h.clone() }).collect();
                     self.repeat_kind = Some(EvKind::Note);
                     let (log, dots, v) = self.duration(*dur);
-                    let mut ev = Event::new(self.time, v, log, dots, EvKind::Note, *span);
+                    let mut ev = Event::new(self.time, self.hold(v), log, dots, EvKind::Note, *span);
                     ev.heads = heads;
                     ev.arts = arts.clone();
                     if let Some(t) = pitches.iter().find_map(|p| p.tie) {
@@ -1878,11 +2128,11 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                                 .label("a duration on its own repeats the last note, chord or rest")
                                 .help("write the pitch: `a4 8` is a quarter A and an eighth A");
                             // Keep time as a spacer would.
-                            self.push_event(Event::new(self.time, v, log, dots, EvKind::Skip, *span));
+                            self.push_event(Event::new(self.time, self.hold(v), log, dots, EvKind::Skip, *span));
                             continue;
                         }
                     };
-                    let mut ev = Event::new(self.time, v, log, dots, kind, *span);
+                    let mut ev = Event::new(self.time, self.hold(v), log, dots, kind, *span);
                     if kind == EvKind::Note {
                         // The same pitches, without what was written on them
                         // alone: their fingerings, a forced or cautionary accidental.
@@ -1900,20 +2150,29 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 Item::Rest { dur, arts, span } => {
                     self.repeat_kind = Some(EvKind::Rest);
                     let (log, dots, v) = self.duration(*dur);
-                    let mut ev = Event::new(self.time, v, log, dots, EvKind::Rest, *span);
+                    let mut ev = Event::new(self.time, self.hold(v), log, dots, EvKind::Rest, *span);
                     ev.arts = arts.clone();
                     self.push_event(ev);
                 }
                 Item::Skip { dur, count, span } => {
                     self.repeat_kind = Some(EvKind::Skip);
                     let (log, dots, v) = self.duration(*dur);
-                    let ev = Event::new(self.time, v * Frac::int(*count as i64), log, dots, EvKind::Skip, *span);
+                    let v = self.hold(v * Frac::int(*count as i64));
+                    let ev = Event::new(self.time, v, log, dots, EvKind::Skip, *span);
                     self.push_event(ev);
                 }
                 Item::MeasureRest { count, span } => {
                     self.repeat_kind = Some(EvKind::MeasureRest);
                     for _ in 0..*count {
-                        let len = self.tk.bar_len_at(self.time, self.tl.partial);
+                        if self.in_cadenza {
+                            // No bars here: a rest as long as one of the meter.
+                            for (log, dots, v) in decompose(self.tk.time_at(self.time).len()) {
+                                self.push_event(Event::new(self.time, v, log, dots, EvKind::Rest, *span));
+                            }
+                            continue;
+                        }
+                        self.wait();
+                        let len = self.tk.bar_len_at(self.time, self.tl);
                         let ev = Event::new(self.time, len, 1, 0, EvKind::MeasureRest, *span);
                         self.push_event(ev);
                     }
@@ -1925,7 +2184,15 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     self.repeat_kind = Some(EvKind::Skip);
                     let mut len = Frac::ZERO;
                     for _ in 0..*count {
-                        len = len + self.tk.bar_len_at(self.time + len, self.tl.partial);
+                        if self.in_cadenza {
+                            len = len + self.tk.time_at(self.time).len();
+                            continue;
+                        }
+                        // Over a cadenza of another part, and the bar after it.
+                        if let Some(c) = self.tl.cadenza_at(self.time + len) {
+                            len = len + c.len;
+                        }
+                        len = len + self.tk.bar_len_at(self.time + len, self.tl);
                     }
                     self.push_event(Event::new(self.time, len, 1, 0, EvKind::Skip, *span));
                 }
@@ -1933,7 +2200,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 Item::Slash { dur, arts, span } => {
                     self.repeat_kind = Some(EvKind::Slash);
                     let (log, dots, v) = match dur {
-                        Some(d) => (d.log, d.dots, dur_value(d.log, d.dots) * self.factor * self.tk.scale_at(self.time)),
+                        Some(d) => (d.log, d.dots, self.hold(dur_value(d.log, d.dots) * self.factor * self.scale())),
                         None => self.to_next_beat(),
                     };
                     let mut ev = Event::new(self.time, v, log, dots, EvKind::Slash, *span);
@@ -1941,17 +2208,50 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     self.push_event(ev);
                 }
                 Item::Slashes { bars, span } => {
-                    let (start, len) = self.bar_bounds(self.time);
-                    let mut end = start + len;
+                    let mut end = if self.in_cadenza {
+                        self.time + self.tk.time_at(self.time).len() * Frac::int(*bars as i64)
+                    } else {
+                        let (start, len) = self.bar_bounds(self.time);
+                        start + len
+                    };
                     for _ in 1..*bars {
-                        end = end + self.tk.bar_len_at(end, self.tl.partial);
+                        if self.in_cadenza {
+                            break;
+                        }
+                        if let Some(c) = self.tl.cadenza_at(end) {
+                            end = end + c.len;
+                        }
+                        end = end + self.tk.bar_len_at(end, self.tl);
                     }
                     while self.time < end {
+                        self.wait();
                         let (log, dots, v) = self.to_next_beat();
                         self.push_event(Event::new(self.time, v, log, dots, EvKind::Slash, *span));
                     }
                 }
-                Item::Bar { kind, span } => self.bars.push((self.time, *kind, *span)),
+                Item::Bar { kind, span } => {
+                    self.bars.push((self.time, *kind, *span));
+                    if !self.in_cadenza && *kind != BarType::Dashed {
+                        self.tk.barlines.push(self.time);
+                    }
+                }
+                Item::Cadenza { spec, items, span } => {
+                    let start = self.time;
+                    let outer = std::mem::replace(&mut self.in_cadenza, true);
+                    self.run(items);
+                    self.in_cadenza = outer;
+                    if outer {
+                        continue;
+                    }
+                    let len = self.time - start;
+                    if self.tl.surveying {
+                        self.tl.found.push(Cadenza { start, len, spec: spec.clone(), span: *span });
+                    }
+                    // Another part's cadenza at the same time may be longer.
+                    if let Some(rest) = self.tl.cadenza_at(start).map(|c| c.len - len).filter(|r| *r > Frac::ZERO) {
+                        self.push_event(Event::new(self.time, rest, 1, 0, EvKind::Skip, *span));
+                    }
+                }
                 Item::DynamicsLine { place, items, span } => {
                     self.lines.push((Lane::Dynamics { at: self.time, place: *place, span: *span }, items.clone()));
                 }
@@ -2133,6 +2433,16 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
         }
     }
 
+    /// Give the bar that starts now its own length.
+    fn set_bar_length(&mut self, len: Frac, counted: bool, name: &str, span: Span) {
+        if self.bar_bounds(self.time).0 != self.time {
+            self.cx.warn(span, format!("`#{name}` has no effect here")).code(W0006).label("in the middle of a bar").help("write it at the start of the bar, after the `|`");
+            return;
+        }
+        self.tk.lens.retain(|l| l.0 != self.time);
+        self.tk.lens.push((self.time, len, counted));
+    }
+
     fn command(&mut self, cmd: Command, span: Span) {
         match cmd {
             Command::Look(look) => self.look = look,
@@ -2144,6 +2454,9 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
             Command::KeyNone => {
                 self.tk.set_key(self.time, Key::open());
                 self.tk.written(self.time, true, span);
+            }
+            Command::Time(_) | Command::Partial(_) | Command::BarLength(..) if self.in_cadenza => {
+                self.cx.warn(span, "a cadenza has no meter").code(W0006).label("left out").help("write it after the cadenza");
             }
             Command::Time(spec) => {
                 self.tk.set_time(self.time, TimeSig::from_spec(&spec));
@@ -2162,9 +2475,10 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 if self.time.is_zero() {
                     self.tl.partial = Some(dur_value(d.log, d.dots));
                 } else {
-                    self.cx.warn(span, "`#partial` has no effect here").code(W0006).note("a pickup bar can only begin the music");
+                    self.set_bar_length(dur_value(d.log, d.dots), false, "partial", span);
                 }
             }
+            Command::BarLength(n, d) => self.set_bar_length(Frac::new(n as i64, d as i64), true, "bar-length", span),
             // Empty label = automatic; numbered once the bars are known.
             Command::Rehearsal { label, enclosure, scope } => self.tl.marks.push((self.time, Mark::Rehearsal(label.clone().unwrap_or_default(), enclosure.clone(), scope), span)),
             Command::Segno => self.tl.marks.push((self.time, Mark::Segno, span)),
@@ -2371,6 +2685,7 @@ fn new_builder<'a, 'b>(cx: &'a mut Ctx<'b>, tl: &'a mut Timeline, tk: &'a mut Ti
         main_lane: false,
         ossias: vec![],
         ossia_base: 0,
+        in_cadenza: false,
     }
 }
 
@@ -2545,16 +2860,28 @@ fn source_text(sources: &Sources, span: Span) -> String {
 }
 
 /// Bars for one part's time/key changes, covering at least up to `end`.
-fn compute_bars(tk: &TimeKeys, partial: Option<Frac>, end: Frac) -> Vec<Bar> {
+fn compute_bars(tk: &TimeKeys, tl: &Timeline, style: &Style, end: Frac) -> Vec<Bar> {
     let mut bars: Vec<Bar> = vec![];
     let mut t = Frac::ZERO;
-    let mut number = if partial.is_some() { 0 } else { 1 };
+    // The number of the next bar that counts.
+    let mut number = 1;
+    let sign = style.free_meter.signature.as_str();
     loop {
-        let sig = tk.time_at(t);
-        let mut len = tk.bar_len_at(t, partial);
+        let mut sig = tk.time_at(t);
+        if sig.is_free() {
+            let shown = sign == "always" || sign != "never" && !t.is_zero();
+            sig.symbol = Some(if shown { TimeSymbol::X } else { TimeSymbol::Free });
+        }
+        let free = sig.is_free();
+        let cadenza = tl.cadenza_at(t).is_some();
+        let pickup = !cadenza && (t.is_zero() && tl.partial.is_some() || tk.lens.iter().any(|l| l.0 == t && !l.2));
+        let mut len = tk.bar_len_at(t, tl);
         // A time change strictly inside this bar truncates it.
         if let Some((ct, _)) = tk.times.iter().find(|(ct, _)| *ct > t && *ct < t + len) {
             len = *ct - t;
+        }
+        if tl.short_end && t < end && t + len > end {
+            len = end - t;
         }
         let key = tk.key_at(t);
         let mut inner_keys: Vec<(Frac, Key)> = vec![];
@@ -2569,24 +2896,144 @@ fn compute_bars(tk: &TimeKeys, partial: Option<Frac>, end: Frac) -> Vec<Bar> {
         bars.push(Bar {
             start: t,
             len,
-            show_time: prev.map_or(true, |p| p.time != sig),
+            show_time: prev.map_or(true, |p| if free { !p.time.is_free() && sign != "never" } else { p.time != sig }),
             time: sig,
             key_change: prev.map_or(false, |p| p.end_key() != key),
             key,
             inner_keys,
             bar_end: BarType::Single,
             repeat_start: false,
-            number,
-            pickup: t.is_zero() && partial.is_some(),
-            scale: tk.scale_at(t),
+            // A pickup takes the number of the bar before it: 0 at the start.
+            number: if pickup { number - 1 } else { number },
+            pickup,
+            scale: if cadenza { Frac::int(1) } else { tk.scale_at(t) },
+            free: free || cadenza,
+            stops: tl.cadenzas.iter().filter(|c| c.start > t && c.start < t + len).map(|c| (c.start, c.len)).collect(),
         });
-        number += 1;
+        if !pickup {
+            number += 1;
+        }
         t = t + len;
         if t >= end || bars.len() > 100_000 {
             break;
         }
     }
     bars
+}
+
+/// Whether the music has cadenzas or free meter.
+fn uses_free_time(doc: &ast::Document) -> bool {
+    fn any(items: &[Item]) -> bool {
+        items.iter().any(|i| matches!(i, Item::Cadenza { .. } | Item::Cmd { cmd: Command::Time(TimeSpec::None), .. }) || i.blocks().into_iter().any(any))
+    }
+    any(&doc.globals) || any(&doc.global_music) || doc.parts.iter().flat_map(|p| &p.staves).flat_map(|s| &s.voices).any(|v| any(v))
+}
+
+/// Find where every part's cadenzas fall and how long they are, and where the
+/// bars of free meter end, and put them in `tl`: a part's own music does not
+/// say how long it waits for another. Returns the barlines each part writes.
+///
+/// A cadenza moves what comes after it in every part, so the parts are read
+/// again until nothing moves; each reading settles at least the next cadenza.
+/// `order` is the order to read the parts in, the one that sets the pulse first.
+fn survey(sources: &Sources, doc: &ast::Document, order: &[usize], base: &TimeKeys, align: Option<Align>, tl: &mut Timeline) -> Vec<Vec<Frac>> {
+    let mut scratch = vec![];
+    let mut cx = Ctx { sources, diags: &mut scratch, part_score: false, handles: vec![], legacy_pitch: false, spellings: vec![] };
+    let mut barlines: Vec<Vec<Frac>> = vec![vec![]; doc.parts.len()];
+    let (mut cadenzas, mut free_bars, mut end): (Vec<Cadenza>, Vec<Frac>, Frac) = (vec![], vec![], Frac::ZERO);
+    for _ in 0..200 {
+        let mut now = Timeline { partial: tl.partial, cadenzas: cadenzas.clone(), free_bars: free_bars.clone(), end, surveying: true, ..Timeline::default() };
+        let mut global = base.clone();
+        if !doc.global_music.is_empty() {
+            let mut vb = new_builder(&mut cx, &mut now, &mut global, Pitch::new(6, 0, 4), String::new());
+            vb.global = true;
+            vb.run(&doc.global_music);
+        }
+        global.shared = global.times.clone();
+        let mut new_barlines = vec![vec![]; doc.parts.len()];
+        let (mut new_free, mut new_end) = (vec![], Frac::ZERO);
+        let mut reference: Option<Vec<(Frac, TimeSig)>> = None;
+        for &pi in order {
+            let pdef = &doc.parts[pi];
+            let inst = instruments::lookup(&pdef.instrument);
+            let mut tk = global.clone();
+            if let (Some(mode), Some(r)) = (align, &reference) {
+                tk.align = Some((mode, r.clone()));
+            }
+            // Earlier barlines of this part, for its rests in free meter.
+            let known = barlines[pi].len();
+            tk.barlines = barlines[pi].clone();
+            for v in pdef.staves.iter().flat_map(|s| &s.voices) {
+                let mut queue = std::collections::VecDeque::from([(None, v.clone())]);
+                while let Some((at, items)) = queue.pop_front() {
+                    let mut vb = new_builder(&mut cx, &mut now, &mut tk, Pitch::new(6, 0, 4), String::new());
+                    vb.drum_lines = inst.filter(|i| i.percussion).map(|i| i.staff_lines);
+                    vb.main_lane = at.is_none();
+                    if let Some(at) = at.filter(|a| *a > Frac::ZERO) {
+                        vb.push_event(Event::new(Frac::ZERO, at, 0, 0, EvKind::Skip, Span::default()));
+                        vb.in_cadenza = vb.tl.in_cadenza(at);
+                    }
+                    vb.run(&items);
+                    new_end = new_end.max(vb.time);
+                    for (lane, items) in std::mem::take(&mut vb.lines) {
+                        if let Lane::Voice { at, .. } = lane {
+                            queue.push_back((Some(at), items));
+                        }
+                    }
+                }
+            }
+            let mut mine = tk.barlines.split_off(known);
+            mine.extend(&global.barlines);
+            mine.sort();
+            mine.dedup();
+            // Barlines that end bars of a free meter every part shares.
+            let before = |t: Frac| tk.times.iter().filter(|x| x.0 < t).next_back();
+            new_free.extend(mine.iter().copied().filter(|t| before(*t).is_some_and(|x| x.1.is_free() && tk.shared.contains(x))));
+            new_barlines[pi] = mine;
+            reference.get_or_insert(tk.times);
+        }
+        new_free.sort();
+        new_free.dedup();
+        // Cadenzas at the same time last as long as the longest.
+        let mut found = std::mem::take(&mut now.found);
+        found.retain(|c| !c.len.is_zero());
+        found.sort_by(|a, b| a.start.cmp(&b.start).then(b.len.cmp(&a.len)));
+        found.dedup_by(|a, b| a.start == b.start);
+        let same = found == cadenzas && new_free == free_bars && new_barlines == barlines && new_end == end;
+        (cadenzas, free_bars, barlines, end) = (found, new_free, new_barlines, new_end);
+        if same {
+            break;
+        }
+    }
+    (tl.cadenzas, tl.free_bars, tl.end) = (cadenzas, free_bars, end);
+    barlines
+}
+
+/// Where a barline other than `|` is written at the end of the music, but
+/// another part's bar rests (or the spacers of its lines) go on to the end of
+/// the bar: cut them off there. Returns that time and the barline's place.
+fn early_end(staves: &mut [Staff], staff_bars: &mut [(usize, Vec<(Frac, BarType, Span)>)]) -> Option<(Frac, Span)> {
+    let filler = |v: &Voice, e: &Event| e.kind == EvKind::MeasureRest || e.kind == EvKind::Skip && (v.dyn_place.is_some() || v.chords.is_some());
+    let voices = || staves.iter().flat_map(|s| &s.voices);
+    let end = voices().flat_map(|v| v.events.iter().filter(|e| !filler(v, e)).map(|e| e.end())).max()?;
+    let (_, _, span) = *staff_bars.iter().flat_map(|b| &b.1).find(|b| b.0 == end && !matches!(b.1, BarType::Single | BarType::Dashed | BarType::RepeatStart))?;
+    if voices().flat_map(|v| &v.events).any(|e| e.time >= end && !e.dur.is_zero()) {
+        return None;
+    }
+    // A barline after it must be at the end of those rests.
+    let last = |si: usize| staves[si].voices.iter().filter_map(|v| v.events.last()).map(|e| e.end()).max();
+    if staff_bars.iter().any(|(si, bars)| bars.iter().any(|b| b.0 > end && Some(b.0) != last(*si))) {
+        return None;
+    }
+    for e in staves.iter_mut().flat_map(|s| &mut s.voices).filter_map(|v| v.events.last_mut()) {
+        if e.end() > end {
+            e.dur = end - e.time;
+        }
+    }
+    for b in staff_bars.iter_mut().flat_map(|b| &mut b.1) {
+        b.0 = b.0.min(end);
+    }
+    Some((end, span))
 }
 
 pub fn build(sources: &Sources, doc: &ast::Document, opts: &Options, style: &Style, diags: &mut Vec<Diagnostic>) -> Score {
@@ -2611,7 +3058,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
     let part_score = opts.is_part_score();
     let mut cx = Ctx { sources, diags, part_score, handles: doc.parts.iter().map(|p| p.handle.clone()).collect(), legacy_pitch: opts.legacy_pitch, spellings: vec![] };
     let mut tl = Timeline::default();
-    let mut global_tk = TimeKeys { times: vec![(Frac::ZERO, TimeSig::new(4, 4))], keys: vec![(Frac::ZERO, Key::default())], spans: vec![], align: None };
+    let mut global_tk = TimeKeys { times: vec![(Frac::ZERO, TimeSig::new(4, 4))], keys: vec![(Frac::ZERO, Key::default())], spans: vec![], ..TimeKeys::default() };
     let align = match style.polymeter.align.as_str() {
         "beats" => Some(Align::Beats),
         "bars" => Some(Align::Bars),
@@ -2641,6 +3088,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 }
                 Command::Tempo(t) => tl.marks.push((Frac::ZERO, Mark::Tempo(t.clone()), *span)),
                 Command::Partial(d) => tl.partial = Some(dur_value(d.log, d.dots)),
+                Command::BarLength(n, d) => global_tk.lens.push((Frac::ZERO, Frac::new(*n as i64, *d as i64), true)),
                 Command::Transpose(w) => concert = w == "concert",
                 Command::Clef(_) => {
                     cx.warn(*span, "a top-level clef has no effect").code(W0006).help("put `#clef(…)` inside a part");
@@ -2648,6 +3096,25 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 _ => {}
             }
         }
+    }
+    // Is a part in this engraving?
+    let included = |pi: usize, pdef: &ast::PartDef| -> bool {
+        // `#show @label: none`: read for cues, but no staff.
+        if opts.hidden.contains(&pdef.handle) {
+            return false;
+        }
+        let Some(sel) = &opts.parts else { return true };
+        let inst_id = instruments::lookup(&pdef.instrument).map(|i| i.id).unwrap_or("");
+        // A part score names its players by label only.
+        sel.iter().any(|s| s == &pdef.handle)
+            || opts.part.is_none() && sel.iter().any(|s| s == &pi.to_string() || s.eq_ignore_ascii_case(&pdef.instrument) || s == inst_id || pdef.name.as_deref() == Some(s.as_str()))
+    };
+    // Cadenzas and free meter: where every part's fall, before any is built.
+    global_tk.shared = global_tk.times.clone();
+    let mut part_barlines: Vec<Vec<Frac>> = vec![];
+    if uses_free_time(doc) {
+        let order: Vec<usize> = (0..doc.parts.len()).filter(|&i| included(i, &doc.parts[i])).chain((0..doc.parts.len()).filter(|&i| !included(i, &doc.parts[i]))).collect();
+        part_barlines = survey(sources, doc, &order, &global_tk, align, &mut tl);
     }
     // The `#global[ … ]` timeline: structural commands for every part.
     if !doc.global_music.is_empty() {
@@ -2660,6 +3127,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
             vb.cx.warn(span, "notes in `#global[ … ]` are ignored").code(W0006).help("move through time with spacers like `s1*8`");
         }
     }
+    global_tk.shared = global_tk.times.clone();
     // The system-wide chord line: symbols on spacers, by time.
     let mut chords = vec![];
     let mut chord_spans = vec![];
@@ -2695,21 +3163,8 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
     }
 
     for (pi, pdef) in doc.parts.iter().enumerate() {
-        // `#show @label: none`: read for cues, but no staff.
-        if opts.hidden.contains(&pdef.handle) {
+        if !included(pi, pdef) {
             continue;
-        }
-        if let Some(sel) = &opts.parts {
-            let inst_id = instruments::lookup(&pdef.instrument).map(|i| i.id).unwrap_or("");
-            // A part score names its players by label only.
-            let matched = sel.iter().any(|s| {
-                s == &pdef.handle
-            }) || opts.part.is_none() && sel.iter().any(|s| {
-                s == &pi.to_string() || s == &pdef.handle || s.eq_ignore_ascii_case(&pdef.instrument) || s == inst_id || pdef.name.as_deref() == Some(s.as_str())
-            });
-            if !matched {
-                continue;
-            }
         }
         let inst = instruments::lookup(&pdef.instrument).unwrap_or(fallback);
         let known = instruments::lookup(&pdef.instrument).is_some();
@@ -2731,6 +3186,9 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         // The first part sets the pulse; the others line up with it.
         if let (Some(mode), Some(reference)) = (align, part_tks.first()) {
             tk.align = Some((mode, reference.times.clone()));
+        }
+        if let Some(b) = part_barlines.get(pi) {
+            tk.barlines = b.clone();
         }
 
         let mut raw_changes = vec![];
@@ -2797,7 +3255,12 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 vb.main_lane = matches!(lane, Lane::Main);
                 vb.divisi_base = divisi_src.len();
                 vb.ossia_base = ossia_src.len();
+                // A line or voice written in a cadenza goes on without a meter.
+                vb.in_cadenza = start.is_some_and(|(at, _)| vb.tl.in_cadenza(at));
                 vb.run(items);
+                if vb.main_lane {
+                    vb.wait();
+                }
                 divisi_src.append(&mut vb.divisi);
                 ossia_src.append(&mut vb.ossias);
                 if let Lane::Ossia { id, at, .. } = lane {
@@ -2860,6 +3323,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 bars: vec![],
                 keys: vec![],
                 inner_keys: vec![],
+                inner_bars: vec![],
                 chord_transposition: vec![],
                 voices,
                 verses: sdef.lyrics.len(),
@@ -2962,10 +3426,19 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
             }
         }
     }
+    // A barline written where the music ends, inside a bar, ends the bar
+    // there: the short last bar of a piece with a pickup.
+    let mut short_end = None;
+    if let Some((at, span)) = early_end(&mut staves, &mut staff_bars) {
+        short_end = Some(span);
+        tl.short_end = true;
+        end = at;
+    }
+    tl.end = end;
     let part_bars: Vec<Vec<Bar>> = if parts.is_empty() {
         vec![]
     } else {
-        part_tks.iter().map(|tk| compute_bars(tk, tl.partial, end)).collect()
+        part_tks.iter().map(|tk| compute_bars(tk, &tl, style, end)).collect()
     };
     for st in &mut staves {
         st.bars = part_bars[st.part].clone();
@@ -2990,12 +3463,35 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
     read_fingerings(&mut cx, &parts, &mut staves, style, &crate::rules::hidden(&doc.rules));
 
     // Barlines and bar checks, per staff (shared with the staff's part).
+    // Barlines inside bars that go through every staff:
+    let mut splits: Vec<(Frac, BarType)> = vec![];
     for (si, bars) in &staff_bars {
         let part = staves[*si].part;
         for (bt, kind, span) in bars {
             let pb = &staves[*si].bars;
             let mi = pb.iter().position(|m| m.start == *bt);
             let me = pb.iter().position(|m| m.end() == *bt);
+            // Any barline but `|`, which checks the bar, may stand inside one.
+            if mi.is_none() && me.is_none() && *bt > Frac::ZERO && (*kind != BarType::Single || tl.in_cadenza(*bt)) {
+                if matches!(kind, BarType::Single | BarType::Dashed) {
+                    for st in staves.iter_mut().filter(|s| s.part == part) {
+                        st.sources.bars.push((*bt, *span));
+                        if !st.inner_bars.iter().any(|b| b.0 == *bt) {
+                            st.inner_bars.push((*bt, *kind));
+                        }
+                    }
+                } else {
+                    for st in staves.iter_mut().filter(|s| s.part == part) {
+                        st.sources.bars.push((*bt, *span));
+                    }
+                    match splits.iter_mut().find(|s| s.0 == *bt) {
+                        Some(s) if matches!((s.1, *kind), (BarType::RepeatEnd, BarType::RepeatStart) | (BarType::RepeatStart, BarType::RepeatEnd)) => s.1 = BarType::RepeatBoth,
+                        Some(_) => {}
+                        None => splits.push((*bt, *kind)),
+                    }
+                }
+                continue;
+            }
             if mi.is_none() && me.is_none() && *bt > Frac::ZERO {
                 let n = pb[bar_index(pb, *bt)].number;
                 {
@@ -3030,6 +3526,24 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
             }
         }
     }
+    splits.sort_by(|a, b| a.0.cmp(&b.0));
+    for st in &mut staves {
+        st.inner_bars.retain(|b| !splits.iter().any(|s| s.0 == b.0));
+        st.inner_bars.extend(splits.iter().filter(|s| s.0 < st.bars.last().map_or(end, |b| b.end())));
+        st.inner_bars.sort_by(|a, b| a.0.cmp(&b.0));
+    }
+    if let (Some(span), Some(st)) = (short_end, staves.first()) {
+        let last = st.bars.last().unwrap();
+        let (len, full) = (last.offset(last.end()), last.time.len());
+        // It makes up a whole bar with a pickup, or with the beats after a
+        // repeat inside a bar.
+        let pickups = st.bars.iter().filter(|b| b.pickup).map(|b| b.len / b.scale);
+        let after = splits.iter().map(|s| full - st.bars[st.bar_at(s.0)].offset(s.0));
+        if !last.free && len < full && !pickups.chain(after).any(|p| p + len == full) {
+            let n = last.number;
+            cx.warn(span, "bar check failed").code(W0003).label(format!("the music ends inside bar {n}")).help("check the durations of the last bar, or give it its length with `#bar-length`");
+        }
+    }
     for st in &mut staves {
         let last = st.bars.len() - 1;
         if st.bars[last].bar_end == BarType::Single {
@@ -3042,7 +3556,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
     let part_bars: Vec<Vec<Bar>> = (0..part_bars.len())
         .map(|pi| staves.iter().find(|s| s.part == pi).map(|s| s.bars.clone()).unwrap_or_else(|| part_bars[pi].clone()))
         .collect();
-    let mut measures = common_measures(&staves, &part_bars, end, &tl);
+    let mut measures = common_measures(&staves, &part_bars, end, &tl, &splits);
     apply_breaks(&mut measures, &tl.breaks, &opts.split_bars, &staves, &mut cx);
     // In a work with movements, bar numbers may run on from the movement before.
     for m in measures.iter_mut() {
@@ -3106,8 +3620,13 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
     // ── per staff post-processing ──
     // Bars split between systems (`#break` inside a bar): notes across the
     // break are tied over it, as over a barline.
-    let cuts: Vec<Frac> = measures.iter().filter(|m| m.split_start).map(|m| m.start).collect();
+    let shared_cuts: Vec<Frac> = measures.iter().filter(|m| m.split_start).map(|m| m.start).collect();
     for staff in staves.iter_mut() {
+        // And over this part's own barlines inside a cadenza.
+        let mut cuts = shared_cuts.clone();
+        cuts.extend(staff.inner_bars.iter().filter(|b| b.1 == BarType::Single).map(|b| b.0));
+        cuts.sort();
+        cuts.dedup();
         let part = &parts[staff.part];
         for v in &mut staff.voices {
             split_at_barlines(v, &staff.bars, &cuts);
@@ -3317,7 +3836,10 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
 
 /// Score measures from the parts' bars: one per bar when every part shares its
 /// barlines, otherwise one per stretch between barlines common to all parts.
-fn common_measures(staves: &[Staff], part_bars: &[Vec<Bar>], end: Frac, tl: &Timeline) -> Vec<Measure> {
+///
+/// `splits` are the barlines inside bars that go through every staff: the
+/// measure is split there, and its second part goes on with the bar.
+fn common_measures(staves: &[Staff], part_bars: &[Vec<Bar>], end: Frac, tl: &Timeline, splits: &[(Frac, BarType)]) -> Vec<Measure> {
     if part_bars.is_empty() {
         return vec![Measure {
             start: Frac::ZERO,
@@ -3332,6 +3854,7 @@ fn common_measures(staves: &[Staff], part_bars: &[Vec<Bar>], end: Frac, tl: &Tim
             split_start: false,
             number: 1,
             pickup: false,
+            free: false,
             volta: None,
             volta_span: Span::default(),
             aligned: true,
@@ -3375,10 +3898,26 @@ fn common_measures(staves: &[Staff], part_bars: &[Vec<Bar>], end: Frac, tl: &Tim
             split_start: false,
             number: tb.number,
             pickup: tb.pickup,
+            free: tb.free,
             volta: None,
             volta_span: Span::default(),
             aligned,
         });
+    }
+    for &(t, kind) in splits {
+        let i = measure_index(&measures, t);
+        if t <= measures[i].start || t >= measures[i].start + measures[i].len {
+            continue;
+        }
+        let second = split_measure(&mut measures, i, t);
+        second.repeat_start = matches!(kind, BarType::RepeatStart | BarType::RepeatBoth);
+        measures[i].bar_end = match kind {
+            BarType::RepeatBoth => BarType::RepeatEnd,
+            // The repeat sign itself is drawn before the second part; at the
+            // end of a system the bar just breaks off.
+            BarType::RepeatStart => BarType::Invisible,
+            k => k,
+        };
     }
     for (vt, label, span) in &tl.voltas {
         let i = measure_index(&measures, *vt);
@@ -3451,24 +3990,32 @@ fn apply_breaks(measures: &mut Vec<Measure>, breaks: &[(Frac, Span)], auto: &[Fr
                     .help("move `#break` to the start of a beat");
             }
         }
-        let mut second = measures[i].clone();
-        second.start = t;
-        second.len = end - t;
-        second.show_time = false;
-        second.key_change = false;
-        second.repeat_start = false;
-        second.volta = None;
-        second.volta_span = Span::default();
-        second.split_start = true;
-        second.aligned = false;
+        split_measure(measures, i, t);
         let first = &mut measures[i];
-        first.len = t - first.start;
         first.bar_end = BarType::Invisible;
         first.break_after = true;
         first.split_end = true;
-        first.aligned = false;
-        measures.insert(i + 1, second);
     }
+}
+
+/// Split measure `i` at `t`, inside its bar. Returns the second part, which
+/// goes on with the bar; the caller chooses the barline between them.
+fn split_measure(measures: &mut Vec<Measure>, i: usize, t: Frac) -> &mut Measure {
+    let mut second = measures[i].clone();
+    second.start = t;
+    second.len = measures[i].start + measures[i].len - t;
+    second.show_time = false;
+    second.key_change = false;
+    second.repeat_start = false;
+    second.volta = None;
+    second.volta_span = Span::default();
+    second.split_start = true;
+    second.aligned = false;
+    let first = &mut measures[i];
+    first.len = t - first.start;
+    first.aligned = false;
+    measures.insert(i + 1, second);
+    &mut measures[i + 1]
 }
 
 pub fn measure_index(measures: &[Measure], t: Frac) -> usize {
@@ -3570,7 +4117,10 @@ fn split_at_barlines(v: &mut Voice, bars: &[Bar], cuts: &[Frac]) {
                 last_of.push(out.len() - 1);
                 continue;
             }
-            e.kind = EvKind::Rest;
+            // Without a meter there are no beats to show: each piece is a bar rest.
+            if !bars[bi].free && bars[bi].stops.is_empty() {
+                e.kind = EvKind::Rest;
+            }
         }
         // Cut into segments at each barline.
         let mut t = e.time;
@@ -3581,7 +4131,7 @@ fn split_at_barlines(v: &mut Voice, bars: &[Bar], cuts: &[Frac]) {
             let seg_end = end.min(seg_end(t, bi));
             // Note values are written values: undo the bar's polymeter scale.
             let scale = bars[bi].scale;
-            let pieces = if e.kind == EvKind::Skip {
+            let pieces = if matches!(e.kind, EvKind::Skip | EvKind::MeasureRest) {
                 vec![(e.log, e.dots, seg_end - t)]
             } else if bar_rest {
                 // The pieces of a whole-bar rest show the beats.
@@ -4510,6 +5060,119 @@ mod tests {
         assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
         assert_eq!(s.measures[2].time, TimeSig::new(3, 4));
         assert!(matches!(&s.marks[0].1, Mark::Rehearsal(l, _, _) if l == "A"));
+    }
+
+    /// Start, length, number and closing barline of each measure, over 8.
+    fn measures_in_eighths(s: &Score) -> Vec<(i64, i64, i32, BarType)> {
+        let e = |f: Frac| (f * Frac::int(8)).floor_div(Frac::int(1));
+        s.measures.iter().map(|m| (e(m.start), e(m.len), m.number, m.bar_end)).collect()
+    }
+
+    #[test]
+    fn repeat_barline_inside_a_bar() {
+        use BarType::*;
+        // Issue 159: the bar goes on after the repeat, and is counted once.
+        let (s, d) = build_src("#partial(8) #part(flute)[ c8 | 8 8 8 8 8 8 8 :|: 8 | 8 8 8 8 8 8 8 8 | c2.. :| ] #part(cello)[ r8 | c1 | R | R ]");
+        assert!(d.is_empty(), "{d:?}");
+        assert_eq!(measures_in_eighths(&s), [(0, 1, 0, Single), (1, 7, 1, RepeatEnd), (8, 1, 1, Single), (9, 8, 2, Single), (17, 7, 3, RepeatEnd)]);
+        assert!(s.measures[2].repeat_start && s.measures[2].split_start);
+        // The cello's whole note is tied over the repeat, and its last bar rest is cut short.
+        let cello: Vec<i64> = s.staves[1].voices[0].events.iter().map(|e| (e.dur * Frac::int(8)).floor_div(Frac::int(1))).collect();
+        assert_eq!(cello, [1, 7, 1, 8, 7]);
+        // `|` is still a check.
+        assert_eq!(codes(&build_src("#part(flute)[ c4 d | e f g a ]").1), ["W0003"]);
+        // A short last bar that makes up nothing is probably a mistake.
+        assert_eq!(codes(&build_src("#part(flute)[ c4 d e f | c2. |. ]").1), ["W0003"]);
+        assert_eq!(codes(&build_src("#part(flute)[ #partial(4) c4 | c4 d e f | c2. |. ]").1), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn dashed_barline_inside_a_bar_belongs_to_its_part() {
+        let (s, d) = build_src("#time(5/4) #part(flute)[ c4 d e |! f g ] #part(cello)[ R ]");
+        assert!(d.is_empty(), "{d:?}");
+        assert_eq!(s.measures.len(), 1);
+        assert_eq!(s.staves[0].inner_bars, [(Frac::new(3, 4), BarType::Dashed)]);
+        assert!(s.staves[1].inner_bars.is_empty());
+    }
+
+    #[test]
+    fn bars_with_their_own_length() {
+        use BarType::*;
+        let (s, d) = build_src("#part(flute)[ c4 d e f | #bar-length(5/4) g4 a b c d | #bar-length(2.) e4 f g || #partial(4) a | b1 ]");
+        assert!(d.is_empty(), "{d:?}");
+        assert_eq!(measures_in_eighths(&s), [(0, 8, 1, Single), (8, 10, 2, Single), (18, 6, 3, Double), (24, 2, 3, Single), (26, 8, 4, Final)]);
+        assert!(s.measures[1..].iter().all(|m| !m.show_time));
+        assert_eq!(codes(&build_src("#part(flute)[ c4 #bar-length(5/4) d e f ]").1), ["W0006"]);
+    }
+
+    #[test]
+    fn free_meter_lasts_from_barline_to_barline() {
+        // The bars of a shared free meter come from any part's barlines.
+        let (s, d) = build_src("#part(cello)[ R | R | R | R ] #part(flute)[ c1 | c4 d e f g a b | c d e | c1 ] #global[ s1 #time(none) s4*10 #time(4/4) ]");
+        assert!(d.is_empty(), "{d:?}");
+        let m: Vec<(i64, i64)> = measures_in_eighths(&s).iter().map(|m| (m.0, m.1)).collect();
+        assert_eq!(m, [(0, 8), (8, 14), (22, 6), (28, 8)]);
+        let show: Vec<bool> = s.measures.iter().map(|m| m.show_time).collect();
+        assert_eq!(show, [true, true, false, true], "the meter is restated after free meter");
+        assert_eq!(s.staves[0].bars[1].time.symbol, Some(TimeSymbol::X));
+        // At the start there is no time signature to cancel.
+        let (s, _) = build_src("#time(none) #part(flute)[ c4 d e f g | a b ]");
+        assert_eq!(s.staves[0].bars[0].time.symbol, Some(TimeSymbol::Free));
+        assert_eq!(s.measures.len(), 2);
+    }
+
+    #[test]
+    fn other_parts_wait_for_a_cadenza() {
+        let src = "#global[ s1*2 #key(D) ] #part(flute)[ c1 | d1 | e1 ] #part(violin)[ c1 | #cadenza[ c4 d e f | g a b |! c d ] | d1 | #cadenza[ c2 ] | e1 ] #part(cello)[ c1*2 | #cadenza[ c1 ] ]";
+        let src = src.replace("c1*2 | #cadenza[ c1 ]", "c1 | d1 | e1");
+        let (s, d) = build_src(&src);
+        assert!(d.is_empty(), "{d:?}");
+        let m: Vec<(i64, i64)> = measures_in_eighths(&s).iter().map(|m| (m.0, m.1)).collect();
+        assert_eq!(m, [(0, 8), (8, 18), (26, 8), (34, 4), (38, 8)]);
+        assert!(s.measures[1].free && s.measures[3].free && !s.measures[2].free);
+        for si in [0, 2] {
+            let v = &s.staves[si].voices[0].events;
+            assert_eq!(v.iter().map(|e| e.kind == EvKind::MeasureRest).collect::<Vec<_>>(), [false, true, false, true, false]);
+            assert!(v[1].arts.contains(&Articulation::Fermata));
+        }
+        // Score-wide changes after it move with the music.
+        assert!(s.measures[4].key_change && !s.measures[2].key_change);
+        // Barlines in the cadenza are the soloist's own.
+        assert_eq!(s.staves[1].inner_bars.iter().map(|b| b.1).collect::<Vec<_>>(), [BarType::Single, BarType::Dashed]);
+        assert!(s.staves[0].inner_bars.is_empty());
+    }
+
+    #[test]
+    fn cadenza_inside_a_bar_stops_the_meter() {
+        let (s, d) = build_src("#part(violin)[ c2 #cadenza[ c4 d e ] g2 | c1 ] #part(cello)[ c2 r | R ] #part(viola)[ c1 | c1 ]");
+        assert!(d.is_empty(), "{d:?}");
+        let m: Vec<(i64, i64)> = measures_in_eighths(&s).iter().map(|m| (m.0, m.1)).collect();
+        assert_eq!(m, [(0, 14), (14, 8)]);
+        // A note that lasts over it is held, and keeps its written value.
+        let held = &s.staves[2].voices[0].events[0];
+        assert_eq!((held.log, held.dur), (1, Frac::new(7, 4)));
+        // A cadenza has no meter of its own.
+        assert_eq!(codes(&build_src("#part(violin)[ #cadenza[ #time(3/4) c4 ] ]").1), ["W0006"]);
+        // Two at once last as long as the longer.
+        let (s, d) = build_src("#part(violin)[ #cadenza[ c4 d e ] | c1 ] #part(viola)[ #cadenza[ c2 fermata ] | c1 ]");
+        assert!(d.is_empty(), "{d:?}");
+        assert_eq!(s.measures[0].len, Frac::new(3, 4));
+    }
+
+    #[test]
+    fn accidentals_without_a_meter_last_for_the_note() {
+        let shown = |src: &str| -> Vec<Option<i8>> { build_src(src).0.staves[0].voices[0].events.iter().map(|e| e.heads[0].accidental).collect() };
+        // Repeated straight away it is not restated; later it is.
+        assert_eq!(shown("#time(none) #part(flute)[ f#4 f# g f# g ]"), [Some(1), None, None, Some(1), None]);
+        assert_eq!(shown("#part(flute)[ #cadenza[ f#4 f g ] ]"), [Some(1), Some(0), None]);
+        assert_eq!(shown("#part(flute)[ f#4 g f# g ]"), [Some(1), None, None, None]);
+        let mut style = Style::default();
+        style.free_meter.accidentals = "bar".into();
+        let (doc, mut diags, sources) = crate::parser::parse("#time(none) #part(flute)[ f#4 g f# ]");
+        let s = build(&sources, &doc, &Options::default(), &style, &mut diags);
+        assert_eq!(s.staves[0].voices[0].events[2].heads[0].accidental, None);
+        // A repeat barline inside a bar ends an accidental, as a barline does.
+        assert_eq!(shown("#part(flute)[ f#4 g :|: f# g ]"), [Some(1), None, Some(1), None]);
     }
 
     #[test]
