@@ -45,6 +45,9 @@ pub struct Engraving {
     pub main: PathBuf,
     pub dir: PathBuf,
     pub systems: Vec<SystemLinks>,
+    /// For a score without music yet (W0023): what to write, for the
+    /// preview's guide.
+    pub no_music: Option<String>,
 }
 
 thread_local! {
@@ -58,7 +61,8 @@ pub fn record(out: &rastrum_core::Output, main: &Path, dir: &Path) {
         .iter()
         .map(|s| SystemLinks { svg: svg_hash(s.svg.as_bytes()), width: s.width, height: s.height, links: s.links.clone() })
         .collect();
-    LAST.with(|l| *l.borrow_mut() = Some(Engraving { main: main.to_path_buf(), dir: dir.to_path_buf(), systems }));
+    let no_music = out.diagnostics.iter().find(|d| d.code == rastrum_core::codes::W0023).map(|d| d.help.join("\n"));
+    LAST.with(|l| *l.borrow_mut() = Some(Engraving { main: main.to_path_buf(), dir: dir.to_path_buf(), systems, no_music }));
 }
 
 /// Take the engraving recorded since the last call.

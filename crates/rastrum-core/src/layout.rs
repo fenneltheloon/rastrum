@@ -402,7 +402,8 @@ pub fn engrave(score: &Score, style: &Style, page: &PageOut, opts: &Options) -> 
     #[cfg(test)]
     spacing_tests::STEMS.with(|x| *x.borrow_mut() = e.shapes.iter().map(|st| st.iter().map(|v| v.iter().map(|sh| sh.stem).collect()).collect()).collect());
     e.compute_units();
-    let systems = e.break_systems();
+    // A score without parts has no staves to draw: no systems.
+    let systems = if score.staves.is_empty() { vec![] } else { e.break_systems() };
     e.system_times = systems
         .iter()
         .map(|p| {

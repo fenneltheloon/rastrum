@@ -832,6 +832,24 @@ Break on a beat:
 #part(flute)[ c4 d8 e8 #break f4 g ]
 ```
 "##;
+W0023, "no music yet", r##"The score has settings, or nothing at all, but no part, so there is nothing to
+draw. This is how every new file starts. The preview shows examples to start
+from until there is music; the other commands write the title, if there is one,
+on an otherwise empty page.
+
+```rastrum
+#set info(title: [Study])
+#time(3/4)
+```
+
+Write a part:
+
+```rastrum
+#set info(title: [Study])
+#time(3/4)
+#part(flute)[ c4 d e | f2. ]
+```
+"##;
 }
 
 #[cfg(test)]

@@ -343,6 +343,26 @@ pub(crate) fn check_hidden_in_score(doc: &ast::Document, sources: &Sources, styl
     }
 }
 
+/// A part to start from, for a score without music.
+pub const STARTER_PART: &str = "#part(flute)[ c4 d e f | g1 |. ]";
+
+/// A warning when no part is written anywhere: the score is valid, but there
+/// is nothing to draw, as in a new file.
+pub(crate) fn check_no_music(doc: &ast::Document, sources: &Sources, diags: &mut Vec<Diagnostic>) {
+    if !doc.parts.is_empty() || doc.movements.iter().any(|m| !m.doc.parts.is_empty()) {
+        return;
+    }
+    let w = diagnostic::Builder::push(diags, sources, Diagnostic::warning(sources, ast::Span::default(), "the score has no music yet")).code(codes::W0023);
+    if !doc.movements.is_empty() {
+        w.help("parts go inside a movement: `#movement(…)[ #part(flute)[ … ] ]`");
+        return;
+    }
+    let text = sources.text_of("").unwrap_or_default();
+    let at = ast::Span { start: text.len(), end: text.len() };
+    let gap = if text.is_empty() || text.ends_with('\n') { "" } else { "\n" };
+    w.help("music goes in a part: `#part(flute)[ … ]`").suggest(at, format!("{gap}{STARTER_PART}\n"), "add a part to start from");
+}
+
 /// Engrave a parsed project: evaluate and lay out (see [`incremental`]).
 pub(crate) fn engrave_parsed(parsed: &incremental::Parsed, opts: &Options) -> Result<Output, Vec<Diagnostic>> {
     let (doc, sources) = (&parsed.doc, &parsed.sources);
@@ -351,6 +371,9 @@ pub(crate) fn engrave_parsed(parsed: &incremental::Parsed, opts: &Options) -> Re
         return Err(diags);
     }
     let opts = &opts.with_template(doc);
+    if opts.template.as_deref() != Some("blank") {
+        check_no_music(doc, sources, &mut diags);
+    }
     if !doc.movements.is_empty() {
         return work::engrave(doc, sources, opts, diags).map(|mut out| {
             part_name_header(&mut out, opts);

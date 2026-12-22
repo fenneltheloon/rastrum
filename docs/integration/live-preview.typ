@@ -24,6 +24,13 @@ the terminal, with the source line marked), and the score comes back as soon as
 the errors are fixed. The header shows how long the last compilation took. The
 `−` and `+` buttons zoom; the zoom is remembered.
 
+A score with no music yet, such as a new, empty file, is not an error. The
+preview shows a short guide with starting points to copy into the file: one
+part, or any of the templates the editors offer (piano, choir, string quartet,
+lead sheet and so on). The title appears as soon as you write one, and the
+guide goes away with the first part. A part with empty brackets,
+`#part(flute)[ ]`, already shows its staff.
+
 Every option of `compile` works: `--part`, `--only`, `--movement`, `--paper`,
 `--set` and the rest. `--port` picks the port (default 3737, `0` for any free
 one). The server listens on `127.0.0.1` only, so it is not reachable from other
