@@ -33,6 +33,7 @@
   system-text: (:),
   measure-number: (:),
   rehearsal: (:),
+  tuplet: (:),
   ottava: (:),
   volta: (:),
   label: (:),

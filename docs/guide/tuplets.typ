@@ -42,13 +42,37 @@ Each tuplet is beamed on its own by default, even when two tuplets fall in the
 same beat group. To let beams run across tuplets, set `#set beams(join-tuplets: true)`.
 
 A tuplet whose notes form exactly one beam needs no bracket, so only the number
-is printed. Other tuplets, such as quarter-note triplets, get a bracket.
+is printed, centred on the beam. Other tuplets, such as quarter-note triplets, get a bracket.
 
 ```rastrum
 #set tuplets(bracket: always, number: ratio)
 #part(flute)[ #tuplet(3)[ c8 d e ] #tuplet(3)[ f4 g a ] ]
 ```
 
+= The look of the numbers
+<tuplet-numbers>
+Numbers are set in the text font, in italic and not bold, with digits 1.5
+staff spaces high (Gould, #emph[Behind Bars], p. 193). They are the `tuplets`
+element, so a #cross-link("/layout/rules.typ")[show rule] restyles them, and
+`tuplets.size` changes their size:
+
+```rastrum
+#set tuplets(size: 2.4)
+#show tuplets: set text(weight: "bold")
+#part(flute)[ #tuplet(3)[ g'8 a b c d e ] #tuplet(3)[ f4 d b ] ]
+```
+
+`#set tuplets(number-font: music)` uses the music font's own tuplet digits
+instead, which are bold italic in Bravura. Show rules on the text do not reach
+those:
+
+```rastrum
+#set tuplets(number-font: music)
+#part(flute)[ #tuplet(3)[ g'8 a b c d e ] #tuplet(3)[ f4 d b ] ]
+```
+
+= Settings
+<tuplet-settings>
 #table(
   columns: 2,
   table.header([Setting], [Values]),
@@ -56,6 +80,10 @@ is printed. Other tuplets, such as quarter-note triplets, get a bracket.
   [`auto`, `always`, `never`],
   [`tuplets.number`],
   [`number` (3), `ratio` (3:2), `none`],
+  [`tuplets.number-font`],
+  [`text`, `music`],
+  [`tuplets.size`],
+  [text size in staff spaces (2.1)],
   [`tuplets.bracket-thickness`],
   [line thickness],
 )

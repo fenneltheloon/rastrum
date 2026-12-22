@@ -152,6 +152,8 @@ Override any of them with a rule of your own, such as
   [rehearsal marks are bold],
   [`#show volta: set text(weight: "bold")`],
   [volta labels are bold],
+  [`#show tuplets: set text(style: "italic")`],
+  [#cross-link("/guide/tuplets.typ")[tuplet] numbers are italic],
   [`#show ottava: set text(style: "italic")`],
   [#emph[8va]],
   [`#show line: set text(style: "italic")`],

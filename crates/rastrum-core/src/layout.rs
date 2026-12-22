@@ -3859,8 +3859,22 @@ impl<'a> Engraver<'a> {
                 "none" => String::new(),
                 _ => t.num.to_string(),
             };
-            let lw = digits_width_tuplet(&label);
-            let mid = (xa + xb) / 2.0;
+            // The music font's numbers are drawn 1.5 spaces high, as text of
+            // the default size is.
+            let music_font = ts.number_font == "music";
+            let scale = ts.size / 2.1;
+            let lw = if music_font { digits_width_tuplet(&label) * scale } else { text_width(&label, ts.size, false) };
+            let mut mid = (xa + xb) / 2.0;
+            // Without a bracket the number belongs to the beam: centred
+            // between its outer stems, and as far from it on a sloped beam as
+            // on a flat one.
+            let line = beam.filter(|_| beamed && !bracket).and_then(|g| lines.get(g)?.as_ref());
+            if let Some((bl, stems)) = line {
+                let (x0, x1) = stems.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), s| (a.min(s.1), b.max(s.1)));
+                mid = (x0 + x1) / 2.0;
+                let (l, r) = (bl.y((mid - lw / 2.0).max(x0)), bl.y((mid + lw / 2.0).min(x1)));
+                ext = if above { (l.min(r) - 0.7).min(-2.5) } else { (l.max(r) + 0.7).max(2.5) };
+            }
             let yb = ext;
             let from = c.boxes.len();
             if bracket {
@@ -3872,8 +3886,13 @@ impl<'a> Engraver<'a> {
                 c.line(xb, yb, xb, yb - sign * 0.7, th);
             }
             if !label.is_empty() {
-                let ny = if bracket { yb + 0.7 } else if above { yb } else { yb + 1.4 };
-                draw_digits(c, &label, mid - lw / 2.0, ny, "tuplet");
+                // Digits stand on the baseline, 1.5 spaces high at the default size.
+                let ny = if bracket { yb + 0.75 * scale } else if above { yb } else { yb + 1.5 * scale };
+                if music_font {
+                    draw_tuplet_digits(c, &label, mid - lw / 2.0, ny, scale);
+                } else {
+                    c.text(mid, ny, label, ts.size, "middle", "italic", "tuplet");
+                }
             }
             c.link_to(from, (si, vi, 0), Drawn::Tuplet(n));
         }
@@ -5201,6 +5220,14 @@ fn digits_width_tuplet(s: &str) -> f64 {
     s.chars().map(|d| if d == ':' { glyph("tupletColon").width() } else { glyph(&format!("tuplet{d}")).width() }).sum()
 }
 
+fn draw_tuplet_digits(c: &mut Canvas, s: &str, mut x: f64, y: f64, scale: f64) {
+    for ch in s.chars() {
+        let g = if ch == ':' { glyph("tupletColon") } else { glyph(&format!("tuplet{ch}")) };
+        c.glyph_scaled(g.name, x, y, scale, scale);
+        x += g.width() * scale;
+    }
+}
+
 /// The glyph of a rhythm slash.
 const SLASH_GLYPH: &str = "noteheadSlashHorizontalEnds";
 
@@ -5213,7 +5240,6 @@ fn draw_digits(c: &mut Canvas, s: &str, mut x: f64, y: f64, family: &str) {
     for ch in s.chars() {
         let name = match ch {
             '+' => "timeSigPlus".to_string(),
-            ':' => "tupletColon".to_string(),
             d => format!("{family}{d}"),
         };
         let g = glyph(&name);
@@ -5471,6 +5497,28 @@ mod tests {
         let out = engrave(src, opts).unwrap_or_else(|d| panic!("{d:?}"));
         let sys = &out.systems[0];
         sys.texts.iter().cloned().map(|mut t| { t.y -= sys.staves[0]; t }).collect()
+    }
+
+    #[test]
+    fn tuplet_numbers_are_centred_on_their_beam() {
+        // Stems down and up, on flat and sloped beams.
+        for music in ["g'8 a b", "f'8 a c", "c8 e g", "c8 c c"] {
+            let out = engrave(&format!("#part(flute)[ #tuplet(3)[ {music} ] r4 r2 ]"), &Options::default()).unwrap();
+            let sys = &out.systems[0];
+            let n = sys.texts.iter().find(|t| t.role == "tuplet").unwrap();
+            assert_eq!((n.text.as_str(), n.style, n.anchor), ("3", "italic", "middle"));
+            let attr = |l: &str, a: &str| l.split_once(&format!(" {a}=\"")).and_then(|(_, r)| r.split('"').next()?.parse::<f64>().ok());
+            let mut stems: Vec<f64> = sys.svg.split("<line").filter(|l| attr(l, "stroke-width") == Some(0.12) && attr(l, "x1") == attr(l, "x2")).filter_map(|l| attr(l, "x1")).collect();
+            stems.sort_by(f64::total_cmp);
+            assert_eq!(stems.len(), 3, "{music}: {stems:?}");
+            assert!((n.x - (stems[0] + stems[2]) / 2.0).abs() < 0.01, "{music}: {} {stems:?}", n.x);
+        }
+    }
+
+    #[test]
+    fn tuplet_numbers_in_the_music_font() {
+        let src = "#set tuplets(number-font: music)\n#part(flute)[ #tuplet(3)[ c8 d e ] r4 r2 ]";
+        assert!(texts(src, &Options::default()).iter().all(|t| t.role != "tuplet"));
     }
 
     #[test]
