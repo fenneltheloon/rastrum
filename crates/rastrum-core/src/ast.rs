@@ -377,6 +377,8 @@ pub enum TimeSpec {
     Additive(Vec<u32>, u32),
     Common,
     Cut,
+    /// `#time(none)`: free meter, from here to the next time signature.
+    None,
 }
 
 /// Where a text goes: `^` above, `_` below, `-` automatic.
@@ -476,6 +478,9 @@ pub enum Command {
     Clef(String),
     Tempo(TempoSpec),
     Partial(Duration),
+    /// `#bar-length(5/4)`: the bar that starts here lasts this long, whatever
+    /// the meter (a fraction of a whole note).
+    BarLength(u32, u32),
     Dynamic(String),
     /// Hairpins carry an optional name (`<@a`) so several can overlap.
     HairpinCresc(Option<String>),
@@ -764,6 +769,36 @@ pub enum Item {
     /// alternative to the music from where it is written, on a small staff
     /// beside the part's for as long as it lasts.
     Ossia { spec: OssiaSpec, items: Vec<Item>, span: Span },
+    /// `#cadenza[ … ]`: music out of the meter. The meter stops where it
+    /// starts and goes on where it ends, and the other parts wait.
+    Cadenza { spec: CadenzaSpec, items: Vec<Item>, span: Span },
+}
+
+impl Item {
+    /// The music inside this item, one list per bracketed block.
+    pub fn blocks(&self) -> Vec<&[Item]> {
+        match self {
+            Item::Tuplet { items, .. }
+            | Item::Grace { items, .. }
+            | Item::Only { items, .. }
+            | Item::Cue { items, .. }
+            | Item::DynamicsLine { items, .. }
+            | Item::ChordsLine { items, .. }
+            | Item::Ossia { items, .. }
+            | Item::Cadenza { items, .. } => vec![items],
+            Item::Voices { voices: v, .. } | Item::Divisi { divisions: v, .. } => v.iter().map(|b| b.as_slice()).collect(),
+            _ => vec![],
+        }
+    }
+}
+
+/// The options of a `#cadenza`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct CadenzaSpec {
+    /// `pause:`: a pause on the bar rest of the parts that wait.
+    pub pause: bool,
+    /// `label:`: the text over that rest in part scores (empty: none).
+    pub label: String,
 }
 
 /// The options of an `#ossia`.

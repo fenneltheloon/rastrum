@@ -1827,7 +1827,7 @@ impl<'l> Parser<'l> {
                 | Item::Voices { span, .. }
                 | Item::Divisi { span, .. }
                 | Item::Ossia { span, .. } => *span,
-                Item::Tuplet { items, .. } => {
+                Item::Tuplet { items, .. } | Item::Cadenza { items, .. } => {
                     self.check_chords_line(items, whole);
                     continue;
                 }
@@ -1856,7 +1856,7 @@ impl<'l> Parser<'l> {
                 | Item::BarRepeat { span, .. }
                 | Item::Slash { span, .. }
                 | Item::Slashes { span, .. } => *span,
-                Item::Tuplet { items, .. } => {
+                Item::Tuplet { items, .. } | Item::Cadenza { items, .. } => {
                     self.check_dynamics_line(items, whole);
                     continue;
                 }
@@ -4206,6 +4206,7 @@ impl<'l> Parser<'l> {
                 let ts = match a.text.as_str() {
                     "common" | "C" => Some(TimeSpec::Common),
                     "cut" | "C|" => Some(TimeSpec::Cut),
+                    "none" => Some(TimeSpec::None),
                     _ => self.sub(&a, |p| p.time_fraction()),
                 };
                 match ts {
@@ -4215,7 +4216,7 @@ impl<'l> Parser<'l> {
                     }
                     Some(ts) => Command::Time(ts),
                     None => {
-                        self.arg_error(&a, "expected a time signature like `3/4`, `6/8`, `2+3/8`, `common` or `cut`");
+                        self.arg_error(&a, "expected a time signature like `3/4`, `6/8`, `2+3/8`, `common`, `cut` or `none`");
                         return None;
                     }
                 }
@@ -4287,6 +4288,35 @@ impl<'l> Parser<'l> {
                     Some(d) => Command::Partial(d),
                     None => {
                         self.error(start, "expected a note value").code(E0008).help(format!("e.g. `#{written}(4)` for a quarter-note pickup"));
+                        return None;
+                    }
+                }
+            }
+            "bar-length" => {
+                let arg = call.get(0, "length").cloned();
+                let len = arg.as_ref().and_then(|a| {
+                    if a.text.contains('/') {
+                        self.sub(a, |p| p.time_fraction()).and_then(|t| match t {
+                            TimeSpec::Fraction(n, d) => Some((n, d)),
+                            TimeSpec::Additive(g, d) => Some((g.iter().sum(), d)),
+                            _ => None,
+                        })
+                    } else {
+                        // A note value: 2^(dots+1) - 1 of its smallest dot.
+                        self.sub(a, |p| p.duration()).map(|d| {
+                            let dots = d.dots.min(4) as u32;
+                            (((1 << (dots + 1)) - 1) * 2, (1u32 << d.log) << dots)
+                        })
+                    }
+                });
+                match len {
+                    Some((n, d)) if n > 0 && d.is_power_of_two() && d <= 1024 => Command::BarLength(n, d),
+                    _ => {
+                        match &arg {
+                            Some(a) => self.arg_error(a, format!("`{}` is not the length of a bar", a.text)),
+                            None => self.error(start, "expected the length of the bar").code(E0008),
+                        }
+                        .help(format!("e.g. `#{written}(5/4)` or `#{written}(2.)`"));
                         return None;
                     }
                 }
@@ -4744,6 +4774,17 @@ impl<'l> Parser<'l> {
                 }
                 let items = self.music_of(written, &mut call, start, "#cue(@oboe)[R*2]")?;
                 return Some(Item::Cue { cue, items, span: self.sp(start) });
+            }
+            "cadenza" => {
+                let mut spec = CadenzaSpec { pause: true, label: "cadenza".into() };
+                if let Some(a) = call.named("pause").cloned() {
+                    spec.pause = self.bool_arg(&a).unwrap_or(true);
+                }
+                if let Some(a) = call.named("label") {
+                    spec.label = a.text.trim_matches('"').to_string();
+                }
+                let items = self.music_of(written, &mut call, start, "#cadenza[ c8 d e f g4 ]")?;
+                return Some(Item::Cadenza { spec, items, span: self.sp(start) });
             }
             "bar-repeat" | "slashes" => {
                 let count = |p: &mut Self, i: usize, key: &str| -> u32 {
