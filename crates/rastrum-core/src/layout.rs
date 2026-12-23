@@ -140,6 +140,59 @@ fn acc_lead(h: &crate::model::Head, asc: f64) -> f64 {
     l
 }
 
+/// Gap between two columns of accidentals.
+const ACC_COLUMN_GAP: f64 = 0.12;
+
+/// Stack the accidentals of the heads that `take` picks in columns from the
+/// top down, right-aligned, with the first column ending at `right`. Returns
+/// the x of each accidental glyph, and the left edge of all of them.
+fn stack_accidentals(heads: &[crate::model::Head], take: impl Fn(usize) -> bool, right: f64, asc: f64) -> (Vec<Option<f64>>, Option<f64>) {
+    let mut columns: Vec<(f64, Vec<i32>)> = vec![]; // (width, positions)
+    let mut col_of = vec![None; heads.len()];
+    for (i, h) in heads.iter().enumerate().rev() {
+        if h.accidental.is_none() || !take(i) {
+            continue;
+        }
+        let ci = match columns.iter().position(|(_, poss)| poss.iter().all(|p| (p - h.pos).abs() >= 6)) {
+            Some(ci) => ci,
+            None => {
+                columns.push((0.0, vec![]));
+                columns.len() - 1
+            }
+        };
+        columns[ci].1.push(h.pos);
+        columns[ci].0 = f64::max(columns[ci].0, acc_width(h, asc));
+        col_of[i] = Some(ci);
+    }
+    // The right edge of each column.
+    let mut col_right = vec![];
+    let mut x = right;
+    for (cw, _) in &columns {
+        col_right.push(x);
+        x -= cw + ACC_COLUMN_GAP;
+    }
+    let dx = heads.iter().zip(&col_of).map(|(h, ci)| ci.map(|ci: usize| col_right[ci] - acc_width(h, asc) + acc_lead(h, asc))).collect();
+    (dx, (!columns.is_empty()).then_some(x + ACC_COLUMN_GAP))
+}
+
+/// Draw a head's accidental with its glyph at `ax`: an archaic natural goes in
+/// front, and parentheses go around both.
+fn draw_accidental(c: &mut Canvas, h: &crate::model::Head, ax: f64, asc: f64) {
+    let Some(alter) = h.accidental else { return };
+    let ag = acc_glyph(alter);
+    let y = ypos(h.pos);
+    let mut lx = ax;
+    if h.natural_prefix {
+        lx -= glyph("accidentalNatural").width() * asc + NATURAL_GAP;
+        c.glyph_scaled("accidentalNatural", lx, y, asc, asc);
+    }
+    c.glyph_scaled(ag, ax, y, asc, asc);
+    if h.cautionary {
+        c.glyph_scaled("accidentalParensLeft", lx - glyph("accidentalParensLeft").width() * asc, y, asc, asc);
+        c.glyph_scaled("accidentalParensRight", ax + glyph(ag).width() * asc, y, asc, asc);
+    }
+}
+
 fn art_glyph(a: Articulation, above: bool) -> Option<&'static str> {
     use Articulation::*;
     Some(match (a, above) {
@@ -213,6 +266,22 @@ struct Shape {
     /// edge of the column right of it (relative to the note origin).
     finger_left: f64,
     finger_right: f64,
+}
+
+/// Gap between two grace notes without accidentals.
+const GRACE_GAP: f64 = 0.45;
+
+/// How far ledger lines reach beyond a grace note's head.
+const GRACE_LEDGER: f64 = 0.2;
+
+/// The grace notes before a note, from their left edge.
+struct GraceLayout {
+    /// x of each grace note's head.
+    head_x: Vec<f64>,
+    /// x of the accidentals of each grace note, relative to its head.
+    acc_dx: Vec<Vec<Option<f64>>>,
+    /// Room for all of them, with the gap before the main note.
+    width: f64,
 }
 
 #[derive(Clone, Debug)]
@@ -810,57 +879,19 @@ impl<'a> Engraver<'a> {
         let moved_left = |i: usize| sh.split[i] == -1;
         let min_dx = (0..n).filter(|&i| !moved_left(i)).map(|i| sh.head_dx[i]).fold(0.0, f64::min);
         let max_dx = sh.head_dx.iter().cloned().fold(0.0, f64::max);
-        // Accidentals: stack in columns from the top down.
-        sh.acc_dx = vec![None; n];
-        let mut columns: Vec<(f64, Vec<i32>)> = vec![]; // (width, positions)
-        let mut left = -min_dx;
-        let mut col_of = vec![usize::MAX; n];
-        for i in (0..n).rev() {
+        // Accidentals: stacked in columns, except next to altered unisons.
+        let (acc_dx, acc_left) = stack_accidentals(&e.heads, |i| !moved_left(i) && !sh.gap_acc[i], min_dx - self.st.notes.accidental_gap, asc);
+        sh.acc_dx = acc_dx;
+        for i in (0..n).filter(|&i| sh.gap_acc[i] && !moved_left(i)) {
             let h = &e.heads[i];
-            if h.accidental.is_none() || moved_left(i) {
-                continue;
-            }
-            if sh.gap_acc[i] {
-                let ax = sh.head_dx[i] - self.st.notes.accidental_gap - acc_width(h, asc);
-                sh.acc_dx[i] = Some(ax + acc_lead(h, asc));
-                continue;
-            }
-            let aw = acc_width(h, asc);
-            let ci = match columns.iter().position(|(_, poss)| poss.iter().all(|p| (p - h.pos).abs() >= 6)) {
-                Some(ci) => ci,
-                None => {
-                    columns.push((0.0, vec![]));
-                    columns.len() - 1
-                }
-            };
-            columns[ci].1.push(h.pos);
-            columns[ci].0 = f64::max(columns[ci].0, aw);
-            col_of[i] = ci;
-        }
-        let mut col_x = vec![];
-        let mut x = min_dx - self.st.notes.accidental_gap;
-        for (cw, _) in &columns {
-            x -= cw;
-            col_x.push(x);
-            x -= 0.12;
-        }
-        for i in 0..n {
-            if col_of[i] == usize::MAX {
-                continue;
-            }
-            let h = &e.heads[i];
-            let colw = columns[col_of[i]].0;
-            // right-align within the column
-            let ax = col_x[col_of[i]] + colw - acc_width(h, asc);
+            let ax = sh.head_dx[i] - self.st.notes.accidental_gap - acc_width(h, asc);
             sh.acc_dx[i] = Some(ax + acc_lead(h, asc));
         }
-        if !columns.is_empty() {
-            left = left.max(-x - 0.12);
-        }
+        let mut left = (-min_dx).max(acc_left.map_or(f64::NEG_INFINITY, |l| -l));
         // Altered unisons moved to the left of the stem go beyond the
         // accidentals of the chord, with their own accidentals further left.
         if (0..n).any(moved_left) {
-            let edge = if columns.is_empty() { min_dx - self.st.notes.accidental_gap } else { x + 0.12 - self.st.notes.accidental_gap };
+            let edge = acc_left.unwrap_or(min_dx) - self.st.notes.accidental_gap;
             for i in (0..n).filter(|&i| moved_left(i)) {
                 let h = &e.heads[i];
                 sh.head_dx[i] = edge - w;
@@ -881,7 +912,7 @@ impl<'a> Engraver<'a> {
         }
         // Grace notes sit to the left.
         if !e.graces.is_empty() {
-            left += self.grace_width(e);
+            left += self.grace_layout(e).width;
         }
         sh.left = left;
         let head_right = max_dx + w;
@@ -902,10 +933,24 @@ impl<'a> Engraver<'a> {
         }
     }
 
-    fn grace_width(&self, e: &Event) -> f64 {
-        let gs = self.st.notes.grace_scale * Self::k(e);
-        let step = self.head_w(3) * gs + 0.45;
-        e.graces.len() as f64 * step + 0.5
+    /// Where the grace notes before a note go.
+    fn grace_layout(&self, e: &Event) -> GraceLayout {
+        let ns = &self.st.notes;
+        let gs = ns.grace_scale * Self::k(e);
+        let hw = self.head_w(3) * gs;
+        let mut l = GraceLayout { head_x: vec![], acc_dx: vec![], width: 0.0 };
+        for (i, g) in e.graces.iter().enumerate() {
+            let (dx, left) = stack_accidentals(&g.heads, |_| true, -ns.accidental_gap * gs, ns.accidental_scale * gs);
+            // Accidentals may use the gap after the grace note before them, up
+            // to its ledger lines.
+            let acc = left.map_or(0.0, |l| -l);
+            l.width += if i == 0 { acc } else { (acc + GRACE_LEDGER).max(GRACE_GAP) };
+            l.head_x.push(l.width);
+            l.acc_dx.push(dx);
+            l.width += hw;
+        }
+        l.width += GRACE_GAP + 0.5;
+        l
     }
 
     /// Offset noteheads of two voices that would collide at the same time,
@@ -3213,20 +3258,7 @@ impl<'a> Engraver<'a> {
             c.in_color(self.head_color(e, h), |c| c.glyph_scaled(g, hx, ypos(h.pos), gs, gs));
             let before = c.set_color(acc_color.clone().or_else(|| c.color.clone()));
             if let Some(Some(ax)) = sh.acc_dx.get(i) {
-                let ag = acc_glyph(h.accidental.unwrap_or(0));
-                let ax = x + ax;
-                // Archaic cancellation: a natural in front (inside any parentheses).
-                let mut lx = ax;
-                if h.natural_prefix {
-                    lx -= glyph("accidentalNatural").width() * asc + NATURAL_GAP;
-                    c.glyph_scaled("accidentalNatural", lx, ypos(h.pos), asc, asc);
-                }
-                c.glyph_scaled(ag, ax, ypos(h.pos), asc, asc);
-                if h.cautionary {
-                    let pl = glyph("accidentalParensLeft");
-                    c.glyph_scaled("accidentalParensLeft", lx - pl.width() * asc, ypos(h.pos), asc, asc);
-                    c.glyph_scaled("accidentalParensRight", ax + glyph(ag).width() * asc, ypos(h.pos), asc, asc);
-                }
+                draw_accidental(c, h, x + ax, asc);
             }
             c.set_color(before);
             if e.dots > 0 {
@@ -3300,37 +3332,47 @@ impl<'a> Engraver<'a> {
         let gs = ns.grace_scale * Self::k(e);
         let n = e.graces.len();
         let hw = glyph("noteheadBlack").width() * self.hs * gs;
-        let step = hw + 0.45;
-        let acc_left = sh.acc_dx.iter().flatten().cloned().fold(0.0, f64::min);
-        let mut gx = x + acc_left - 0.5 - n as f64 * step;
+        let gl = self.grace_layout(e);
+        // Left edge of the main note with its accidentals and fingerings.
+        let mut main_left = sh.head_dx.iter().cloned().fold(0.0, f64::min);
+        for (h, ax) in e.heads.iter().zip(&sh.acc_dx) {
+            if let Some(ax) = ax {
+                main_left = main_left.min(ax - acc_lead(h, ns.accidental_scale * Self::k(e)));
+            }
+        }
+        let flw = self.finger_left_width(e);
+        if flw > 0.0 {
+            main_left = main_left.min(sh.finger_left - flw);
+        }
+        let gx0 = x + main_left - gl.width;
+        let acc_color = Style::color(&self.st.accidentals.color);
         let beamed = n > 1 && self.st.beams.grace_beams && e.graces.iter().all(|g| g.log >= 4);
         let stem_len = ns.stem_length * gs + 0.4;
         // Stem x and head extremes per grace.
         let mut stems = vec![];
-        for gn in &e.graces {
+        for ((gn, hx), acc_dx) in e.graces.iter().zip(&gl.head_x).zip(&gl.acc_dx) {
+            let gx = gx0 + hx;
             let hg = head_glyph(3, Notehead::Normal);
             let hi = gn.heads.iter().map(|h| h.pos).max().unwrap_or(0);
             let lo = gn.heads.iter().map(|h| h.pos).min().unwrap_or(0);
-            for h in &gn.heads {
+            for (h, ax) in gn.heads.iter().zip(acc_dx) {
                 c.glyph_scaled(hg, gx, ypos(h.pos), self.hs * gs, self.hs * gs);
-                if let Some(a) = h.accidental {
-                    let ag = acc_glyph(a);
-                    c.glyph_scaled(ag, gx - glyph(ag).width() * gs - 0.15, ypos(h.pos), gs, gs);
+                if let Some(ax) = ax {
+                    c.in_color(acc_color.clone(), |c| draw_accidental(c, h, gx + ax, ns.accidental_scale * gs));
                 }
             }
             let mut p = top_line + 2;
             while p <= hi {
-                c.line(gx - 0.2, ypos(p), gx + hw + 0.2, ypos(p), self.st.staves.ledger_line_thickness);
+                c.line(gx - GRACE_LEDGER, ypos(p), gx + hw + GRACE_LEDGER, ypos(p), self.st.staves.ledger_line_thickness);
                 p += 2;
             }
             let mut p = -top_line - 2;
             while p >= lo {
-                c.line(gx - 0.2, ypos(p), gx + hw + 0.2, ypos(p), self.st.staves.ledger_line_thickness);
+                c.line(gx - GRACE_LEDGER, ypos(p), gx + hw + GRACE_LEDGER, ypos(p), self.st.staves.ledger_line_thickness);
                 p -= 2;
             }
             let sx = gx + hw - ns.stem_thickness * gs / 2.0;
             stems.push((sx, ypos(lo) - 0.1, ypos(hi) - stem_len, gn.log));
-            gx += step;
         }
         let st_t = ns.stem_thickness * 0.8;
         if beamed {
@@ -5513,6 +5555,62 @@ mod tests {
             assert_eq!(stems.len(), 3, "{music}: {stems:?}");
             assert!((n.x - (stems[0] + stems[2]) / 2.0).abs() < 0.01, "{music}: {} {stems:?}", n.x);
         }
+    }
+
+    /// Small glyphs (grace notes) of the first system, as (name, x, scale),
+    /// left to right.
+    fn small_glyphs(src: &str) -> Vec<(String, f64, f64)> {
+        let out = engrave(src, &Options::default()).unwrap_or_else(|d| panic!("{d:?}"));
+        let mut v: Vec<(String, f64, f64)> = out.systems[0]
+            .svg
+            .split("<use xlink:href=\"#g-")
+            .skip(1)
+            .filter_map(|t| {
+                let num = |f: &str| t.split("/>").next()?.split_once(f)?.1.split(' ').next()?.parse::<f64>().ok();
+                Some((t.split('"').next()?.to_string(), num("translate(")?, num("scale(")?))
+            })
+            .filter(|g| g.2 < 0.7)
+            .collect();
+        v.sort_by(|a, b| a.1.total_cmp(&b.1));
+        v
+    }
+
+    #[test]
+    fn grace_accidentals_are_drawn_like_main_ones() {
+        let accidentals = |src: &str| small_glyphs(src).into_iter().filter(|g| g.0.starts_with("accidental")).collect::<Vec<_>>();
+        let names = |src: &str| accidentals(src).into_iter().map(|g| g.0).collect::<Vec<_>>();
+        // `?` puts them in parentheses.
+        assert_eq!(names("#part(flute)[ #grace[f?16] g4 r r2 ]"), ["accidentalParensLeft", "accidentalNatural", "accidentalParensRight"]);
+        // An archaic cancellation has its natural in front.
+        let archaic = "#set accidentals(double-cancellation: archaic)\n#part(flute)[ f##4 #grace[f#16] g4 r2 ]";
+        assert_eq!(names(archaic), ["accidentalNatural", "accidentalSharp"]);
+        // `notes.accidental-scale` counts too.
+        assert_eq!(accidentals("#set notes(accidental-scale: 0.5)\n#part(flute)[ #grace[f#16] g4 r r2 ]")[0].2, 0.31);
+    }
+
+    #[test]
+    fn grace_accidentals_have_room() {
+        // Every accidental stays right of the notehead before it.
+        let g = small_glyphs("#part(flute)[ #grace[f#16 g#? a#] b4 r r2 ]");
+        let names: Vec<&str> = g.iter().map(|g| g.0.as_str()).collect();
+        let (sharp, head) = ("accidentalSharp", "noteheadBlack");
+        assert_eq!(names, [sharp, head, "accidentalParensLeft", sharp, "accidentalParensRight", head, sharp, head]);
+        for w in g.windows(2) {
+            let right = w[0].1 + super::glyph(&w[0].0).width() * w[0].2;
+            assert!(w[1].1 > right - 0.01, "{w:?}");
+        }
+        // Left-hand fingerings of the main note stay clear of grace notes.
+        let x = |src: &str| small_glyphs(src)[0].1;
+        let main = |src: &str| {
+            let svg = engrave(src, &Options::default()).unwrap().systems[0].svg.clone();
+            svg.split_once("#g-noteheadBlack\"").and_then(|(_, t)| t.split_once("translate(")?.1.split(' ').next()?.parse::<f64>().ok()).unwrap()
+        };
+        let (plain, fingered) = ("#part(guitar)[ #tab(show: notation) #grace[c16] e4 r r2 ]", "#part(guitar)[ #tab(show: notation) #grace[c16] e4-2 r r2 ]");
+        assert!(main(fingered) - x(fingered) > main(plain) - x(plain) + 0.5);
+        // In a chord they stack in columns.
+        let g = small_glyphs("#part(flute)[ #grace[<c# e#>16] g4 r r2 ]");
+        let sharps: Vec<f64> = g.iter().filter(|g| g.0 == sharp).map(|g| g.1).collect();
+        assert!(sharps[1] - sharps[0] > super::glyph(sharp).width() * 0.62, "{sharps:?}");
     }
 
     #[test]
