@@ -18,7 +18,17 @@
       "configuration": "./language-configuration.json"
     }],
     "grammars": [
-      { "language": "rastrum", "scopeName": "source.rastrum", "path": "./syntaxes/rastrum.tmLanguage.json" },
+      {
+        "language": "rastrum",
+        "scopeName": "source.rastrum",
+        "path": "./syntaxes/rastrum.tmLanguage.json",
+        "unbalancedBracketScopes": [
+          "keyword.operator.slur.rastrum",
+          "keyword.operator.articulation.rastrum",
+          "support.function.dynamic.rastrum",
+          "support.function.hairpin.rastrum"
+        ]
+      },
       {
         "scopeName": "markup.rastrum.typst-injection",
         "path": "./syntaxes/typst-injection.json",

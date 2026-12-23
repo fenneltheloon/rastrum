@@ -87,7 +87,17 @@ command.
 #strong[The grammars.] The TextMate grammar (`editors/vscode/syntaxes`) serves VS
 Code and JetBrains IDEs; the tree-sitter grammar
 (`editors/tree-sitter-rastrum`) serves Neovim, Zed, Helix and Emacs. Both are
-lexical: the real checking is the language server's. A test checks that the
+lexical: the real checking is the language server's. The TextMate grammar
+has a context for each kind of bracket, so that a letter `a` to `g` is a note
+only in music: options in parentheses, text (`#tempo[Allegro]`,
+`title: [Suite in D]`), lyrics, chord symbols and dynamics lines each have
+patterns of their own. A new command goes in its lists: commands whose
+brackets hold text, commands that take arguments, and commands that may be
+written without `#`. Tests in `crates/rastrum-cli/src/highlighting.rs` check
+that every command and drum name is highlighted, and that in every example of
+this book the notes highlighted are the notes the compiler reads. The Sublime
+syntax in the Typst package is generated from it: after a change, run
+`RASTRUM_UPDATE_DOCS=1 cargo test -p rastrum-cli`. Another test checks that the
 tree-sitter highlights and the Notepad++ language name every command in the
 command table, and that the copies of the queries match.
 
