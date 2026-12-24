@@ -14,6 +14,8 @@ mod fonts;
 mod lsp;
 mod mdbook;
 #[cfg(test)]
+mod highlighting;
+#[cfg(test)]
 mod sublime_syntax;
 mod overlay;
 mod preview;

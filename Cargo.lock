@@ -2554,6 +2554,7 @@ dependencies = [
  "rastrum-ide",
  "serde",
  "serde_json",
+ "syntect",
  "toml",
  "ttf-parser",
  "typst",
