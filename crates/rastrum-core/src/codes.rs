@@ -857,6 +857,23 @@ Write a part:
 #part(flute)[ c4 d e | f2. ]
 ```
 "##;
+W0024, "playing technique without its note", r##"A playing technique (`#slide`, `#bend`, `#harmonic`, `#vibrato`, …) goes after
+a note, not a rest, and a slide or bend with no more said leads to the note
+right after it. A string bends only up from the fret it is held at, so a bend
+cannot go to a lower note unless the string is bent already.
+
+Here a rest follows the slide:
+
+```rastrum
+#part(guitar)[ c4 #slide r d2 ]
+```
+
+Slide to a note, or away from one:
+
+```rastrum
+#part(guitar)[ c4 #slide d e #slide(out: down) r ]
+```
+"##;
 }
 
 #[cfg(test)]

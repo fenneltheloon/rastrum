@@ -222,6 +222,11 @@ fn merge(parts: &[Part], staves: &[Staff], group: &[usize], style: &Style, nmeas
                                 e.heads.push(h.clone());
                             }
                         }
+                        for t in &other.techniques {
+                            if !e.techniques.iter().any(|x| x.0 == t.0) {
+                                e.techniques.push(t.clone());
+                            }
+                        }
                         for a in &other.arts {
                             if !e.arts.contains(a) {
                                 e.arts.push(*a);

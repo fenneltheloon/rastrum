@@ -453,6 +453,9 @@ pub enum Notehead {
     CircleX,
     Triangle,
     Diamond,
+    /// An open diamond, whatever the note value: the touched note of an
+    /// artificial harmonic (Gould).
+    DiamondOpen,
     Slash,
 }
 

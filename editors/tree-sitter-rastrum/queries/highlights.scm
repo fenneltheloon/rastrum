@@ -63,7 +63,8 @@
   "staccato" "staff" "stem" "stemauto" "stemdown" "stemup" "stopped" "stops" "sul" "sustainOff"
   "sustainOn" "tab" "tablature" "tempo" "tenuto" "text" "time" "times" "tr" "transpose" "trill"
   "tuning" "tuplet" "turn" "unped" "upbow" "voiceOne" "voiceTwo" "voices" "vline" "volta"
-  "pppppp" "ppppp" "pppp" "ffff" "fffff" "ffffff" "sfpp" "sfzp" "pf"))
+  "pppppp" "ppppp" "pppp" "ffff" "fffff" "ffffff" "sfpp" "sfzp" "pf"
+  "bend" "gliss" "glissando" "let-ring" "lv" "palm-mute" "prebend" "slide" "vibrato"))
 
 ["(" ")" "[" "]"] @punctuation.bracket
 ["," "="] @punctuation.delimiter

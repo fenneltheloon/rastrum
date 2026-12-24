@@ -219,6 +219,9 @@ pub(crate) fn insert(
                     ev.pedal = None;
                 }
                 ev.arts.retain(|a| keep_articulation(*a, &set));
+                if !set.techniques {
+                    ev.techniques.clear();
+                }
                 if !set.dynamics {
                     ev.dynamics.clear();
                     ev.dynamic_spans.clear();
@@ -569,6 +572,11 @@ mod tests {
         assert_eq!(n[0].arts, vec![Fermata]);
         assert!(n[0].texts.is_empty());
         assert_eq!(n[1].texts[0].text, "dolce");
+        // Slides and bends follow `techniques`.
+        let src = "#part(guitar)[ c4 #slide g' #vibrato r2 ]\n#part(flute)[ #cue(@guitar)[R] ]";
+        let shown = |src: &str| cue_voice(&build(src, Some("flute")).0).events.iter().map(|e| e.techniques.len()).sum::<usize>();
+        assert_eq!(shown(src), 1);
+        assert_eq!(shown(&src.replace("@guitar", "@guitar, techniques: off")), 0);
         // Lyrics are in by default.
         let (s, _) = build("#part(soprano)[ c4 d e f #lyrics[ Glo- ri- a, oh ] ]\n#part(flute)[ #cue(@soprano)[R] ]", Some("flute"));
         assert!(cue_voice(&s).events.iter().any(|e| !e.lyrics.is_empty()));
