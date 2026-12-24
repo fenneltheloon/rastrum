@@ -60,7 +60,9 @@ rests are one `R*n`. This is all of `parts/horn1.ras`:
 <the-result>
 #example(source("score.ras"), files: files, hide-source: true, page: true, pages: (1, 5))
 
-Staves with nothing to play are hidden after the first system
+The strokes between the systems of a page are
+#cross-link("/layout/spacing.typ", reference: <system-dividers>)[system dividers],
+which a score this large gets by itself. Staves with nothing to play are hidden after the first system
 (`#set staves(hide-empty: true)` in `house.ras`), so quiet variations take less
 room. The first horn's part, with its rests combined:
 

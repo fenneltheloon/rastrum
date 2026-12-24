@@ -98,7 +98,7 @@
   let body(a, b, first) = block(width: cw, {
     set text(font: font, size: 10pt)
     if first and tb != none { tb }
-    rastrum.render-systems(slice(a, b), scope: scope)
+    rastrum.render-systems(slice(a, b), scope: scope, divider-outset: calc.min(ml, mr) / 2)
   })
   let fits(a, b, first) = measure(body(a, b, first)).height <= ch
   let breaks-before(i) = mvs.any(m => m.first_system == i and m.start in ("page", "odd-page"))

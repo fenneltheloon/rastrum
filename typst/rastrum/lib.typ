@@ -518,13 +518,32 @@
   })
 }
 
+/// A system divider, midway in the space `above` the system it is placed in.
+/// Left out when the system above is on another page or in another column.
+#let _system-divider(d, sp, above, width, side, outset) = place(top + left, context {
+  let last = query(selector(<rastrum-system>).before(here())).at(-1, default: none)
+  if last != none {
+    let (a, b) = (last.location().position(), here().position())
+    if a.page != b.page or a.x != b.x { return }
+  }
+  let h = (d.ascent + d.descent) * sp
+  let w = d.ink * sp
+  let mark(x) = place(top + left, dx: x, dy: -(above + h) / 2, image(bytes(d.svg), format: "svg", width: w, height: h))
+  if side != "right" { mark(-outset) }
+  if side != "left" { mark(width + outset - w) }
+})
+
 /// Render the systems of an engraving (as returned by `engrave`).
 /// `staff-space` and `system-gap` default to the engraving's style.
 ///
 /// In a work with movements, each movement starts with its heading
 /// (`headings: false` leaves them out) and, with `page-breaks: true`, on a new
 /// page where its `movements.start` setting says so.
-#let render-systems(data, staff-space: auto, system-gap: auto, styles: default-styles, font: auto, page-breaks: false, headings: true, scope: (:)) = {
+///
+/// Between two systems on a page goes a divider, where the score's
+/// `system-dividers` settings ask for one; `divider-outset` is how far it
+/// reaches out from the systems into the margins.
+#let render-systems(data, staff-space: auto, system-gap: auto, styles: default-styles, font: auto, page-breaks: false, headings: true, scope: (:), divider-outset: 0pt) = {
   let scopes = data.at("scopes", default: ())
   let sp = if staff-space == auto { staff-space-of(data) } else { staff-space }
   let gap = if system-gap == auto { data.style.page.at("system-gap") * sp } else { system-gap }
@@ -572,8 +591,15 @@
     }
     if i < n {
       let sys = data.systems.at(i)
+      let divider = if i == 0 or lead != none { none } else { sys.at("divider", default: none) }
+      let above = if i == 0 or lead != none { 0pt } else { gap }
+      // Room for the divider's strokes between the systems.
+      if divider != none and system-gap == auto { above = calc.max(above, (divider.ascent + divider.descent + 1) * sp) }
+      let marked = data.systems.any(s => "divider" in s)
       // A system that ends inside a bar stays on the page of the next (parts).
-      block(breakable: false, sticky: sys.at("keep_with_next", default: false), above: if i == 0 or lead != none { 0pt } else { gap }, below: 0pt, {
+      block(breakable: false, sticky: sys.at("keep_with_next", default: false), above: above, below: 0pt, {
+        if divider != none { _system-divider(divider, sp, above, sys.width * sp, data.style.system-dividers.side, divider-outset) }
+        if marked { place(top + left, [#metadata(none) <rastrum-system>]) }
         if lead != none and headings { movement-heading(lead, style: data.style, font: font, rules: _scope-rules(data, lead.at("scope", default: 0)), scope: scope) }
         render-system(sys, staff-space: sp, styles: styles, font: font, style: data.style, scopes: scopes, scope: scope)
       })
@@ -925,7 +951,10 @@
   }
   [#metadata((rastrum-music: (id, "start")))]
   if p.at("title-block") { title-block(data.header, style: st, font: font, rules: rules, scope: scope, part-name: part, border: border, fit: _title-fit(data)) }
-  render-systems(data, system-gap: system-gap, styles: styles, font: font, page-breaks: true, scope: scope)
+  // Dividers reach halfway into the margin (Gould, p. 521).
+  let side-margins = _page-args(data).margin
+  let outset = calc.min(side-margins.left, side-margins.right) / 2
+  render-systems(data, system-gap: system-gap, styles: styles, font: font, page-breaks: true, scope: scope, divider-outset: outset)
   [#metadata((rastrum-music: (id, "end")))]
   // A booklet has a multiple of four pages; `rastrum compile` imposes them.
   if binding == "booklet" {
