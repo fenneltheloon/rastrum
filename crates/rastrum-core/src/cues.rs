@@ -8,9 +8,10 @@
 
 use serde_json::Value;
 
-use crate::ast::{Articulation, Placement, Span};
-use crate::instruments::ClefKind;
-use crate::model::{used_transposition, CueReq, Dir, EvKind, Event, Hairpin, Part, Score, Staff, Tuplet, Voice};
+use crate::ast::{Articulation, Placement, Span, Technique};
+use crate::fretted::FretPrefs;
+use crate::instruments::{ClefKind, Notehead};
+use crate::model::{assign_frets, used_transposition, CueReq, Dir, EvKind, Event, Frets, Hairpin, Part, Score, Staff, Tuplet, Voice};
 use crate::pitch::{Frac, Interval, Pitch};
 use crate::style::{CueStyle, Style};
 
@@ -201,6 +202,9 @@ pub(crate) fn insert(
             };
             let set = settings(style, &req.spec.overrides);
             let octave = req.spec.overrides.iter().find(|(k, _)| k == "octave").and_then(|(_, v)| v.as_i64()).unwrap_or(0) as i32;
+            // On a tab staff the cue is in the host's fret numbers: it has no
+            // clef, and is not written in any transposition.
+            let on_tab = staves[si].tab.is_some();
             let src_trans = used_transposition(src_part.instrument_at(req.start), concert);
             let host_trans = used_transposition(parts[host_part].instrument_at(req.start), concert);
 
@@ -266,6 +270,14 @@ pub(crate) fn insert(
                     h.written = w;
                     h.accidental = None;
                 }
+                if on_tab {
+                    // The staff cued from may be notation, where techniques
+                    // add notes that are not played.
+                    if ev.techniques.iter().any(|t| matches!(t.0, Technique::ArtificialHarmonic { .. })) {
+                        ev.heads.retain(|h| h.head != Notehead::DiamondOpen);
+                    }
+                    ev.graces.retain(|g| !g.prebend);
+                }
                 map[ei] = picked.len();
                 picked.push(ev);
             }
@@ -284,7 +296,9 @@ pub(crate) fn insert(
             }
             // Clef: the cued part's, or the host's moved by octaves to sit near the staff.
             let mut shift = 0;
-            if set.clef == "host" {
+            if on_tab {
+                shift = fret_cue(&mut picked, src_part, src_staff.percussion, &parts[host_part], octave, style);
+            } else if set.clef == "host" {
                 let mid = |t: Frac| {
                     let mut c = host_clefs[0].1;
                     for (ct, k) in &host_clefs {
@@ -314,7 +328,7 @@ pub(crate) fn insert(
                     }
                     c
                 };
-                let first = src_staff.clef_at(req.start);
+                let first = cued_clef(src_staff, src_part, req.start);
                 let mut changed = first != host_at(req.start);
                 if changed {
                     clef_changes.push((req.start, first));
@@ -322,7 +336,7 @@ pub(crate) fn insert(
                         clef_after.push(req.start);
                     }
                 }
-                for (t, c) in &src_staff.clefs {
+                for (t, c) in src_staff.clefs.iter().filter(|_| src_staff.tab.is_none()) {
                     if *t > req.start && *t < req.end {
                         clef_changes.push((*t, *c));
                         changed = true;
@@ -335,7 +349,7 @@ pub(crate) fn insert(
             }
             // Stems up, over the part's own music, unless the cue lies lower:
             // below the part's notes, or below the middle line where it rests.
-            let clef_for = |t: Frac| if set.clef == "host" { clef_in(&host_clefs, t) } else { src_staff.clef_at(t) };
+            let clef_for = |t: Frac| if set.clef == "host" { clef_in(&host_clefs, t) } else { cued_clef(src_staff, src_part, t) };
             let mean = |v: &[(i32, i32)]| v.iter().map(|x| x.0).sum::<i32>() as f64 / v.len().max(1) as f64;
             let cue_pos: Vec<(i32, i32)> = picked
                 .iter()
@@ -349,7 +363,10 @@ pub(crate) fn insert(
                 .filter(|e| e.kind == EvKind::Note && e.time < req.end && e.end() > req.start)
                 .flat_map(|e| { let m = clef_in(&host_clefs, e.time).info().middle; e.heads.iter().map(move |h| (h.pitch.transpose(host_trans.neg()).diatonic() - m, 0)) })
                 .collect();
-            let up = if host_pos.is_empty() { mean(&cue_pos) >= 0.0 } else { mean(&cue_pos) >= mean(&host_pos) };
+            let up = if on_tab {
+                // Fret numbers have no height to follow.
+                style.tab.stem_direction != "down"
+            } else if host_pos.is_empty() { mean(&cue_pos) >= 0.0 } else { mean(&cue_pos) >= mean(&host_pos) };
             for e in &mut picked {
                 e.stem = Some(if up { Dir::Up } else { Dir::Down });
                 // Its texts go outside the staff at the stem end, whatever
@@ -361,7 +378,7 @@ pub(crate) fn insert(
             // The label, on the stem side (or always above).
             let mode = set.transpose.as_str();
             let mut octaves = -octave - shift;
-            if matches!(mode, "auto" | "written") {
+            if matches!(mode, "auto" | "written") && !on_tab {
                 octaves += src_trans.octaves().unwrap_or(0);
             }
             if let Some(l) = cue_label(&set, src_part, req.start, src_trans, octaves) {
@@ -448,6 +465,60 @@ pub(crate) fn insert(
         let _ = parts;
         i = j;
     }
+}
+
+/// The clef a cued staff is read in: a tab staff has none of its own, so its
+/// instrument's.
+fn cued_clef(staff: &Staff, part: &Part, t: Frac) -> ClefKind {
+    if staff.tab.is_some() { part.instrument_at(t).clefs[0] } else { staff.clef_at(t) }
+}
+
+/// Put a cue on the strings of the tab staff that shows it: the frets where
+/// its own player finds the notes, moved by whole octaves if they are out of
+/// reach or high on the neck (the octaves moved are returned). Notes with no place on the strings
+/// (unpitched percussion, or a range too wide) become rhythmic slashes.
+fn fret_cue(picked: &mut [Event], from: &Part, unpitched: bool, host: &Part, octave: i32, style: &Style) -> i32 {
+    let Some(frets) = &host.frets else { return 0 };
+    let shape = &style.noteheads.shape;
+    let at = picked[0].time;
+    let same_strings = from.frets.as_ref().is_some_and(|f| f.tuning_at(at) == frets.tuning_at(at) && f.capo_at(at) == frets.capo_at(at));
+    for h in picked.iter_mut().flat_map(|e| e.heads.iter_mut().chain(e.graces.iter_mut().flat_map(|g| g.heads.iter_mut()))) {
+        // Another player's strings, where the two are strung alike.
+        h.string = h.fret.map(|f| f.string).filter(|_| same_strings && octave == 0);
+    }
+    // Not steered by the host's own `#position`s.
+    let frets = Frets { positions: vec![], ..frets.clone() };
+    let prefs = FretPrefs { max_span: style.tab.max_span.min(12) as u8, prefer_open: style.tab.prefer_open_strings };
+    if !unpitched {
+        // Within the first octave of the strings if it can be, as a cue in the
+        // host's clef sits near the staff; a like guitar's frets stay as they are.
+        const SHIFTS: [i32; 7] = [0, -1, 1, -2, 2, -3, 3];
+        let near = if same_strings { 24 } else { 12 };
+        for (shift, highest) in SHIFTS.map(|s| (s, near)).into_iter().chain(SHIFTS.map(|s| (s, u8::MAX))) {
+            let mut voice = Voice { events: picked.to_vec(), ..Voice::default() };
+            for h in voice.events.iter_mut().flat_map(|e| e.heads.iter_mut().chain(e.graces.iter_mut().flat_map(|g| g.heads.iter_mut()))) {
+                h.pitch = h.pitch.transpose(Interval::new(7 * (octave + shift), 12 * (octave + shift)));
+                if shift != 0 {
+                    h.string = None;
+                }
+            }
+            assign_frets(&mut [&mut voice], &frets, prefs, shape);
+            let reached = |e: &Event| e.is_rhythmic_slash(shape) || e.heads.iter().chain(e.graces.iter().flat_map(|g| &g.heads)).all(|h| h.fret.is_some_and(|f| f.fret <= highest) || h.dead);
+            if voice.events.iter().all(reached) {
+                picked.clone_from_slice(&voice.events);
+                return shift;
+            }
+        }
+    }
+    for e in picked {
+        e.heads.truncate(1);
+        e.graces.clear();
+        e.techniques.clear();
+        for h in &mut e.heads {
+            h.look.shape = Some("slash".into());
+        }
+    }
+    0
 }
 
 /// The clef in force at `t`.
@@ -546,6 +617,34 @@ mod tests {
         let v = s.staves[0].voices.iter().find(|v| v.cue).unwrap();
         assert_eq!(v.slurs.len(), 1);
         assert!(v.events.iter().all(|e| e.cue_label.is_none()));
+    }
+
+    #[test]
+    fn cues_on_tab() {
+        let shown = |src: &str| {
+            let (s, d) = build(src, Some("guitar"));
+            assert!(errors(&d).is_empty(), "{d:?}");
+            // The cue brings no clef to a tab staff.
+            assert_eq!(s.staves[0].clefs, [(Frac::ZERO, ClefKind::Tab)]);
+            let v = cue_voice(&s);
+            let label = v.events.iter().find_map(|e| e.cue_label.as_ref().map(|l| l.0.clone())).unwrap_or_default();
+            let frets: Vec<_> = v.events.iter().filter(|e| e.kind == EvKind::Note).map(|e| e.heads[0].fret.map(|f| (f.string, f.fret))).collect();
+            (label, frets, v.events.iter().any(|e| e.is_rhythmic_slash("normal")))
+        };
+        let host = "#part(guitar)[ #tab(show: tab) #cue(@XX)[R] ]";
+        // Where the guitar finds the notes; high on the neck, octaves lower.
+        assert_eq!(shown(&format!("#part(oboe)[ e4 c r2 ]\n{}", host.replace("XX", "oboe"))), ("Ob.".into(), vec![Some((1, 12)), Some((1, 8))], false));
+        assert_eq!(shown(&format!("#part(flute)[ e''4 g r2 ]\n{}", host.replace("XX", "flute"))).0, "Fl. 22ma");
+        // Another guitar's own strings, tab or not.
+        for tab in ["", "#tab(show: tab)", "#tab(show: notation)"] {
+            let src = format!("#part(electric-guitar)[ {tab} 5s2 4 9s3 r2 ]\n{}", host.replace("XX", "electric-guitar"));
+            assert_eq!(shown(&src).1, [Some((2, 5)), Some((3, 9))], "{tab}");
+        }
+        // Drums have no pitch: a rhythm in slashes.
+        assert!(shown(&format!("#part(drums)[ bd4 sn bd sn ]\n{}", host.replace("XX", "drums"))).2);
+        // Cued from a tab staff, the notes are in the instrument's clef.
+        let (s, _) = build("#part(guitar)[ #tab(show: tab) e4 g b e ]\n#part(flute)[ #cue(@guitar)[R] ]", Some("flute"));
+        assert_eq!(s.staves[0].clefs[0].1, ClefKind::Treble8vb);
     }
 
     fn cue_voice(s: &Score) -> &Voice {

@@ -87,9 +87,29 @@ a string given (`c4s3`, or a tab note) always keeps it.
 #part(guitar)[ #tab(show: tab) a4 b c d | #position(fret: 7) a4 b c d |. ]
 ```
 
-If no string can play a note (out of range, or because the other notes of the
-chord already use every string that could), the tab shows `?` and Rastrum gives
+If no string can play a note (out of range, or because the other notes struck
+with it already use every string that could), the tab shows `?` and Rastrum gives
 a warning.
+
+= Two voices
+<two-voices>
+Voices on one staff (see #cross-link("/guide/notes.typ")[Notes and rests]) share the
+strings of one instrument, so their frets are chosen together. Notes that sound
+at the same time never share a string, whether they start together or one is
+still held, unless both voices have the same note. In tab with rhythms, the
+upper voice's stems go up and the lower one's down:
+
+```rastrum
+#time(4/4)
+#part(guitar)[
+  #tab(show: tab)
+  #voices[ e4 g c b | a2 g8 e d4 ][ c,2 e | f4 c b2 ] |.
+]
+```
+
+When a note can only be played on the string another voice is holding, it takes
+the string and Rastrum warns that the held note is cut off
+(#cross-link("/reference/diagnostics.typ", reference: <w0008>)[W0008]).
 
 = Playing techniques
 <playing-techniques>
@@ -237,6 +257,13 @@ middle of the slash instead:
 For slashes with no stems, one a beat, write `/` or `#slashes` (see
 #cross-link("/guide/repeats.typ", reference: <rhythm-slashes>)[Rhythm slashes]).
 
+= Cues and condensed scores
+<cues-and-condensed-scores>
+A tab staff shown on its own has #cross-link("/guide/cues.typ", reference: <cues-on-tablature>)[cues] in
+small fret numbers. With notation, the cue is on the notation staff and the tab
+stays empty. In a condensed score, two guitars can share a notation staff but not
+a tab staff; see #cross-link("/layout/condensing.typ", reference: <fretted-instruments>)[Condensed scores].
+
 = Tunings
 <tunings>
 Every fretted instrument starts in its standard tuning. `#tuning` changes it,
@@ -317,7 +344,7 @@ engraving practice:
   table.header([Setting], [Default], [Choices]),
   [`tab.stem-direction`],
   [`up`],
-  [`up`, `down`],
+  [`up`, `down`; with #link(<two-voices>)[two voices], each goes its own way],
   [`tab.stem-end`],
   [`outside-staff`],
   [`outside-staff`, `outermost-note`, `innermost-note`],
@@ -332,7 +359,7 @@ engraving practice:
   [gap between a fret number and the stem, for the other two],
   [`tab.stem-enclosure-align`],
   [`edge`],
-  [`edge`, `centered`],
+  [`edge` (of the fret number: right for a stem up, left for a stem down), `centered`],
   [`tab.slash-stem-align`],
   [`edge`],
   [`edge`, `centered`, for #link(<rhythmic-slashes>)[rhythmic slashes]],

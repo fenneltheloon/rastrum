@@ -256,6 +256,25 @@ barline instead, so the player sees that the clef belongs to the cue and not to
 their own music. `octave:` moves one cue by hand:
 `#cue(@cello, clef: host, octave: 1)`.
 
+= Cues on tablature
+<cues-on-tablature>
+A part that shows only #cross-link("/guide/tablature.typ")[tablature] has its cues in small
+fret numbers: the sounding notes, on the strings where its own player finds
+them. `cues.transpose` and `cues.clef` do not apply. A cue that is out of reach,
+or goes above the twelfth fret, moves by whole octaves, and its label says so.
+
+#example(part: "guitar", ```rastrum
+#time(4/4)
+#part(flute)[ c'4 e8( d) c4 g | a8 b c d e2 | R ]
+#part(guitar)[ #tab(show: tab) #cue(@flute)[R*2] | <e,, b' e>1 |. ]
+```)
+
+A cue from another fretted instrument in the same tuning keeps that player's
+strings and frets. Notes that have no place on the strings, such as a drum part,
+are shown as small #cross-link("/guide/tablature.typ", reference: <rhythmic-slashes>)[rhythmic slashes].
+
+A part with both notation and tab has the cue on its notation staff only.
+
 = Accidentals after a cue
 <accidentals-after-a-cue>
 A cue's accidentals count like the part's own for the rest of the bar. When the

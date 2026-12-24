@@ -152,7 +152,23 @@ fn pitches(v: &Voice, idx: &[usize]) -> Vec<Vec<i32>> {
 /// Merge the parts of `group` into one part with one staff, or `None` if the
 /// music cannot be condensed.
 fn merge(parts: &[Part], staves: &[Staff], group: &[usize], style: &Style, nmeasures: usize) -> Option<(Part, Staff)> {
-    let players: Vec<&Staff> = group.iter().map(|&p| &staves[parts[p].staves.start]).collect();
+    // One notation staff each. A tab staff is one player's hands: two players'
+    // fret numbers would land on the same strings, so tab alone is never
+    // shared, and a linked tab staff is left out of a shared staff.
+    let mut players: Vec<&Staff> = vec![];
+    for &p in group {
+        let mut notation = staves[parts[p].staves.clone()].iter().filter(|s| s.tab.is_none());
+        players.push(notation.next()?);
+        if notation.next().is_some() {
+            return None;
+        }
+    }
+    // Strung alike: with another tuning or capo, the written notes of one
+    // player are not the other's.
+    let strung = |p: usize| parts[p].frets.as_ref().map(|f| (&f.tunings, &f.capos));
+    if group.iter().any(|&p| strung(p) != strung(group[0])) {
+        return None;
+    }
     if players.iter().any(|s| s.voices.len() != 1) {
         return None;
     }
@@ -430,6 +446,28 @@ mod tests {
         assert_eq!(s.staves.len(), 1);
         assert_eq!(s.staves[0].voices[1].events.len(), 2);
         assert!(s.staves[0].voices[1].events.iter().all(|e| e.stem == Some(crate::model::Dir::Down)));
+    }
+
+    #[test]
+    fn fretted_parts_share_notation_only() {
+        let two = |tab: &str, more: &str| {
+            condensed(&format!(
+                "{more}\n#part(guitar1, name: \"Guitar 1\")[ {tab} e4 g b e ]\n#part(guitar2, name: \"Guitar 2\")[ {tab} c4 e g c ]"
+            ))
+        };
+        let group = "#set condense(groups: [[\"Guitar 1\", \"Guitar 2\"]])";
+        // Notation is shared as for any instrument; tab never is.
+        assert_eq!(two("#tab(show: notation)", "").staves.len(), 1);
+        assert_eq!(two("#tab(show: tab)", "").staves.len(), 2);
+        assert_eq!(two("#tab(show: tab)", group).staves.len(), 2);
+        // Linked staves stay as they are, unless asked: then without the tab.
+        assert_eq!(two("", "").staves.len(), 4);
+        let s = two("", group);
+        assert_eq!((s.parts.len(), s.staves.len()), (1, 1));
+        assert!(s.staves[0].tab.is_none());
+        // Players with different tunings or capos do not share a staff.
+        let s = condensed("#part(guitar1)[ #tab(show: notation) e4 g b e ]\n#part(guitar2)[ #tab(show: notation) #capo(fret: 2) e4 g b e ]");
+        assert_eq!(s.staves.len(), 2);
     }
 
     #[test]
