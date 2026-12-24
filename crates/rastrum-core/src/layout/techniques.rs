@@ -262,7 +262,6 @@ impl Engraver<'_> {
         let st = &self.s.staves[si];
         let v = &st.voices[vi];
         let ts = &self.st.techniques;
-        let size = self.st.tab.fret_size;
         let half = staff_half_height(st);
         let t = ts.bend_thickness;
         let rhythms = st.tab.as_ref().is_some_and(|t| t.rhythms);
@@ -278,8 +277,8 @@ impl Engraver<'_> {
             }
         }
         // The arrow at a note stands beside its stem, which goes the same way.
-        let stemmed = |e: &Event| rhythms && e.log >= 1 && self.tab_dir(e) == Dir::Up;
-        let tip_x = |cx: f64, e: &Event| if stemmed(e) { cx - 0.65 } else { cx };
+        let stemmed = |ei: usize| rhythms && v.events[ei].log >= 1 && self.tab_dir(si, vi, ei) == Dir::Up;
+        let tip_x = |cx: f64, ei: usize| if stemmed(ei) { cx - 0.65 } else { cx };
         // Its amount is over it, and keeps to its side of the stem.
         let amount = |c: &mut Canvas, x: f64, y: f64, quarters: u32, scope: u32, stem: bool| {
             let (x, anchor) = if stem { (x + 0.45, "end") } else { (x, "middle") };
@@ -292,13 +291,14 @@ impl Engraver<'_> {
                 continue;
             }
             let cx = if here { self.tab_cx(plan, si, vi, ei) } else { 0.0 };
-            let frets = self.frets_of(si, vi, ei, size);
+            let size = self.fret_size(e);
+            let frets = self.frets_of(si, vi, ei);
             let there = next.filter(|n| x.has(n.measure)).map(|_| self.tab_cx(plan, si, vi, ei + 1));
-            let next_frets = if next.is_some() { self.frets_of(si, vi, ei + 1, size) } else { vec![] };
+            let next_frets = if next.is_some() { self.frets_of(si, vi, ei + 1) } else { vec![] };
             // A bent string held over a tie.
             if e.heads.iter().any(|h| h.bent > 0 && h.tie) && next.is_some_and(|n| n.heads.iter().any(|h| h.bent > 0)) {
-                let xa = if here { tip_x(cx, e) + 0.4 } else { x.x0 + plan.prefix - 0.6 };
-                let xb = there.zip(next).map_or(x.x_end - 0.4, |(nx, n)| tip_x(nx, n));
+                let xa = if here { tip_x(cx, ei) + 0.4 } else { x.x0 + plan.prefix - 0.6 };
+                let xb = there.map_or(x.x_end - 0.4, |nx| tip_x(nx, ei + 1));
                 if xb > xa + 0.4 {
                     c.dashed(xa, tips[ei], xb, tips[ei], t, 0.5, 0.4);
                 }
@@ -344,10 +344,10 @@ impl Engraver<'_> {
                     Technique::PreBend { quarters, scope } if here => {
                         let top = frets.iter().map(|f| f.y).fold(f64::INFINITY, f64::min) - size * 0.45;
                         // Upright from the number, unless a stem stands there.
-                        let xt = tip_x(cx, e);
+                        let xt = tip_x(cx, ei);
                         c.line(xt, top, xt, tips[ei] + 0.6, t);
                         arrowhead(c, (xt, tips[ei]), true);
-                        amount(c, xt, tips[ei], *quarters as u32, *scope, stemmed(e));
+                        amount(c, xt, tips[ei], *quarters as u32, *scope, stemmed(ei));
                     }
                     Technique::BendBy { quarters, release, scope } if here => {
                         let w = frets.iter().map(|f| f.w).fold(0.0, f64::max);
@@ -370,14 +370,14 @@ impl Engraver<'_> {
                         if change == 0 {
                             continue;
                         }
-                        let xb = there.map_or(x.x_end - 0.4, |nc| tip_x(nc, nx));
+                        let xb = there.map_or(x.x_end - 0.4, |nc| tip_x(nc, ei + 1));
                         let mid = |a: f64, b: f64| (a + b) / 2.0;
                         if change > 0 {
                             // Up: from the number, or from the arrow of the bend before.
                             let peak = (xb, tips[ei + 1]);
                             let bent = e.heads.iter().any(|h| h.bent > 0);
                             let starts: Vec<(f64, f64)> = if bent {
-                                vec![(tip_x(cx, e), tips[ei])]
+                                vec![(tip_x(cx, ei), tips[ei])]
                             } else {
                                 frets.iter().zip(&ups).filter(|(_, d)| **d > 0).map(|(f, _)| (cx + f.w / 2.0 + 0.15, f.y)).collect()
                             };
@@ -389,20 +389,20 @@ impl Engraver<'_> {
                             if there.is_some() {
                                 arrowhead(c, peak, true);
                                 let up = nx.heads.iter().map(|h| h.bent).max().unwrap_or(0);
-                                amount(c, peak.0, peak.1, up as u32 * 2, *scope, stemmed(nx));
+                                amount(c, peak.0, peak.1, up as u32 * 2, *scope, stemmed(ei + 1));
                             }
                         } else {
                             // Down, to the fret it returns to or to a smaller bend.
                             let released = nx.heads.iter().all(|h| h.bent == 0);
                             let y = if released { next_frets.iter().map(|f| f.y).fold(f64::INFINITY, f64::min) - size * 0.5 } else { tips[ei + 1] };
                             let y = if y < tips[ei] + 0.8 { tips[ei] + 0.8 } else { y };
-                            let a = if here { (tip_x(cx, e), tips[ei]) } else { (x.x0 + plan.prefix - 0.6, tips[ei]) };
+                            let a = if here { (tip_x(cx, ei), tips[ei]) } else { (x.x0 + plan.prefix - 0.6, tips[ei]) };
                             if there.is_some() {
                                 bend_curve(c, a, (xb, y - 0.6), t);
                                 arrowhead(c, (xb, y), false);
                                 if !released {
                                     let left = nx.heads.iter().map(|h| h.bent).max().unwrap_or(0);
-                                    let gap = if stemmed(nx) { 0.95 } else { 0.5 };
+                                    let gap = if stemmed(ei + 1) { 0.95 } else { 0.5 };
                                     c.text_in(*scope, xb + gap, y - 0.3, bend_text(left as u32 * 2, &ts.bend_full), ts.size, "start", "normal", "bend");
                                 }
                             } else {
@@ -437,14 +437,13 @@ impl Engraver<'_> {
         let st = &self.s.staves[si];
         let v = &st.voices[vi];
         let ss = &self.st.slurs;
-        let size = self.st.tab.fret_size;
         let rhythms = st.tab.as_ref().is_some_and(|t| t.rhythms);
         for (n, &(a, b)) in v.slurs.iter().enumerate() {
             let (ea, eb) = (&v.events[a], &v.events[b]);
             if eb.measure < x.m_first || ea.measure > x.m_last {
                 continue;
             }
-            let above = !(rhythms && self.tab_dir(ea) == Dir::Up);
+            let above = !(rhythms && self.tab_dir(si, vi, a) == Dir::Up);
             let sign = if above { -1.0 } else { 1.0 };
             let edge = |k: usize| -> Option<f64> {
                 if self.tab_slash(&v.events[k]) {
@@ -452,7 +451,7 @@ impl Engraver<'_> {
                 }
                 let ys = v.events[k].heads.iter().map(|h| self.tab_y(si, h));
                 let y = if above { ys.reduce(f64::min) } else { ys.reduce(f64::max) }?;
-                Some(y + sign * size * 0.5)
+                Some(y + sign * self.fret_size(&v.events[k]) * 0.5)
             };
             let (starts, ends) = (x.has(ea.measure), x.has(eb.measure));
             let (Some(ya), Some(yb)) = (edge(a), edge(b)) else { continue };
@@ -520,7 +519,7 @@ impl Engraver<'_> {
                 "none" => String::new(),
                 _ => t.num.to_string(),
             };
-            let above = self.tab_dir(&v.events[t.first]) == Dir::Up;
+            let above = self.tab_dir(si, vi, t.first) == Dir::Up;
             let sign = if above { -1.0 } else { 1.0 };
             let beam = self.shapes[si][vi][t.first].beam;
             let beamed = beam.is_some_and(|g| {
@@ -533,7 +532,7 @@ impl Engraver<'_> {
                 _ => !beamed,
             };
             let ends: Vec<(f64, f64)> = (t.first..=t.last).filter_map(|i| stems[i].map(|s| (s.0, s.2))).collect();
-            let staff_edge = sign * (staff_half_height(st) + self.st.tab.stem_length);
+            let staff_edge = sign * (staff_half_height(st) + self.st.tab.stem_length * Self::k(&v.events[t.first]));
             let outer = ends.iter().map(|s| s.1).fold(staff_edge, |a, b| if above { a.min(b) } else { a.max(b) });
             let xa = self.ex(plan, si, vi, t.first) - 0.2;
             let xb = self.ex(plan, si, vi, t.last) + self.shapes[si][vi][t.last].head_w + 0.2;
@@ -588,8 +587,13 @@ impl Engraver<'_> {
                 continue;
             }
             let cx = self.tab_cx(plan, si, vi, ei);
-            let stems_up = tab.rhythms && self.tab_dir(e) == Dir::Up;
+            let stems_up = tab.rhythms && self.tab_dir(si, vi, ei) == Dir::Up;
+            // With another voice, each keeps its own side, outside its stems.
+            let own_side = tab.rhythms && self.shapes[si][vi][ei].shared;
             let mut below = half + a_st.gap + 0.2;
+            if own_side && !stems_up {
+                below = below.max(c.bottom_over(cx - 0.5, cx + 0.5) + a_st.gap);
+            }
             let mut arts = e.arts.clone();
             arts.sort_by_key(|a| (!super::art_is_close(*a) && *a != Articulation::Marcato, art_far_rank(*a)));
             c.in_color(Style::color(&a_st.color), |c| {
@@ -608,7 +612,7 @@ impl Engraver<'_> {
                         _ => {}
                     }
                     let close = super::art_is_close(a) || a == Articulation::Marcato;
-                    let above = !(close && stems_up);
+                    let above = !close || stems_up == own_side;
                     let Some(gn) = art_glyph(a, above) else { continue };
                     let b = glyph(gn).bbox.map(|v| v * sc);
                     let gx = cx - (b[0] + b[2]) / 2.0;

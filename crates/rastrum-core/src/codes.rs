@@ -615,7 +615,12 @@ W0007, "nothing to show", r##"An empty chord, a part with no music, or a cue tha
 ```
 "##;
 W0008, "not playable on the fingerboard", r##"A fret is past the end of the fingerboard, or a note cannot be played with
-the tuning and capo together with the rest of its chord. The tab shows `?`.
+the tuning and capo together with the rest of its chord, or with the other
+voice's notes that start with it. The tab shows `?`.
+
+The same warning marks a note that needs the string another voice is still
+holding, and so cuts the held note off. Shorten the held note, or choose
+another string for one of them (`c4s3`).
 
 ```rastrum
 #part(guitar)[ 30s1 ]

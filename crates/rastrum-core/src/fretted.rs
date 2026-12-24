@@ -234,17 +234,32 @@ impl Default for FretPrefs {
     }
 }
 
-/// One moment to fret: the semitones sounding together, each with a string
-/// forced by the score (`c4s5`) or left to the engine, and the hand position
-/// asked for with `#position`.
+/// One note to fret.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FretNote {
+    /// Sounding semitones.
+    pub semitones: i32,
+    /// The string forced by the score (`c4s5`); `None` leaves it to the engine.
+    pub string: Option<u8>,
+    /// Still sounding from the event before, in another voice: its string is
+    /// taken, but it is not plucked again.
+    pub held: bool,
+    /// The note of the event before that it goes on from, and what it costs
+    /// to leave that note's string (slides, bends and slurs stay on one
+    /// string; ties and held notes cannot leave it, see [`STAY`]).
+    pub from: Option<(usize, f64)>,
+}
+
+/// The cost of leaving a string that a note cannot leave.
+pub const STAY: f64 = 1000.0;
+
+/// One moment to fret: the notes sounding together, in every voice of the
+/// staff, and the hand position asked for with `#position`.
 #[derive(Clone, Debug, Default)]
 pub struct FretEvent {
-    pub notes: Vec<(i32, Option<u8>)>,
+    pub notes: Vec<FretNote>,
     pub position: Option<u8>,
     pub capo: u8,
-    /// What it costs a note to leave the string of the note before (slides,
-    /// bends and slurs stay on one string).
-    pub follow: f64,
 }
 
 /// The engine's answer for one note.
@@ -256,16 +271,19 @@ pub type FretResult = Option<Fretting>;
 /// Each event's possible fingerings are scored on their own (stretch, height
 /// on the neck, distance from a requested position) and then a shortest path
 /// through the whole sequence adds the cost of moving between them. Notes no
-/// string can reach come back as `None`.
+/// string can reach come back as `None`, and so do held notes whose string
+/// another note has to take.
 pub fn assign(tuning: &Tuning, events: &[FretEvent], prefs: FretPrefs) -> Vec<Vec<FretResult>> {
     const MAX_CANDIDATES: usize = 48;
+    // Held notes leave less choice, so more of the dearer fingerings matter.
+    const MAX_CANDIDATES_HELD: usize = 120;
     // Candidate fingerings per event: (cost, lowest and highest stopped fret, frettings).
     let per_event: Vec<Vec<(f64, f64, f64, Vec<FretResult>)>> = events
         .iter()
         .map(|ev| {
             let mut c = chord_candidates(tuning, ev, prefs);
             c.sort_by(|a, b| a.0.total_cmp(&b.0));
-            c.truncate(MAX_CANDIDATES);
+            c.truncate(if ev.notes.iter().any(|n| n.held) { MAX_CANDIDATES_HELD } else { MAX_CANDIDATES });
             c
         })
         .collect();
@@ -286,12 +304,21 @@ pub fn assign(tuning: &Tuning, events: &[FretEvent], prefs: FretPrefs) -> Vec<Ve
                 // shift costs a little, more the further it goes.
                 let span = prefs.max_span.max(1) as f64;
                 let move_cost = if pos.is_nan() || ppos.is_nan() || (*pos >= *ppos && *hi <= ppos + span - 1.0) { 0.0 } else { 0.2 + (pos - ppos).abs() * 0.1 };
-                let leaves = if events[i].follow > 0.0 {
-                    pfrets.iter().zip(frets).filter(|(a, b)| matches!((a, b), (Some(a), Some(b)) if a.string != b.string)).count()
-                } else {
-                    0
-                };
-                let c = best[i - 1][j].0 + move_cost + leaves as f64 * events[i].follow;
+                let leaves: f64 = events[i]
+                    .notes
+                    .iter()
+                    .zip(frets)
+                    .filter_map(|(n, f)| {
+                        let (k, cost) = n.from?;
+                        match (pfrets.get(k)?, f) {
+                            (Some(a), Some(b)) => (a.string != b.string).then_some(cost),
+                            // A note that was cut off does not sound again.
+                            (None, Some(_)) if n.held => Some(cost),
+                            _ => None,
+                        }
+                    })
+                    .sum();
+                let c = best[i - 1][j].0 + move_cost + leaves;
                 if c < bc {
                     bc = c;
                     bj = j;
@@ -327,9 +354,9 @@ fn chord_candidates(tuning: &Tuning, ev: &FretEvent, prefs: FretPrefs) -> Vec<(f
     let options: Vec<Vec<Fretting>> = ev
         .notes
         .iter()
-        .map(|&(semi, forced)| {
-            let all = tuning.candidates(semi, ev.capo);
-            match forced {
+        .map(|n| {
+            let all = tuning.candidates(n.semitones, ev.capo);
+            match n.string {
                 Some(s) => all.into_iter().filter(|f| f.string == s).collect(),
                 None => all,
             }
@@ -338,12 +365,15 @@ fn chord_candidates(tuning: &Tuning, ev: &FretEvent, prefs: FretPrefs) -> Vec<(f
     // Notes that cannot be played are left out of the search and come back as None.
     let playable: Vec<usize> = (0..options.len()).filter(|&i| !options[i].is_empty()).collect();
     let mut out = Vec::new();
-    // Each note takes a string of its own. When the chord cannot be played
+    // Each note takes a string of its own. A held note may be cut off (at a
+    // cost) by a note that needs its string. When the chord cannot be played
     // whole, notes may be left out (at a high cost) so the rest still are.
+    #[allow(clippy::too_many_arguments)]
     fn walk(
         k: usize,
         playable: &[usize],
         options: &[Vec<Fretting>],
+        notes: &[FretNote],
         current: &mut Vec<Option<Fretting>>,
         out: &mut Vec<Vec<Option<Fretting>>>,
         limit: usize,
@@ -361,23 +391,23 @@ fn chord_candidates(tuning: &Tuning, ev: &FretEvent, prefs: FretPrefs) -> Vec<(f
                 continue;
             }
             current.push(Some(*f));
-            walk(k + 1, playable, options, current, out, limit, allow_drop);
+            walk(k + 1, playable, options, notes, current, out, limit, allow_drop);
             current.pop();
         }
-        if allow_drop {
+        if allow_drop || notes[playable[k]].held {
             current.push(None);
-            walk(k + 1, playable, options, current, out, limit, allow_drop);
+            walk(k + 1, playable, options, notes, current, out, limit, allow_drop);
             current.pop();
         }
     }
     let mut combos = Vec::new();
-    walk(0, &playable, &options, &mut Vec::new(), &mut combos, 4096, false);
+    walk(0, &playable, &options, &ev.notes, &mut Vec::new(), &mut combos, 4096, false);
     if combos.is_empty() {
-        walk(0, &playable, &options, &mut Vec::new(), &mut combos, 4096, true);
+        walk(0, &playable, &options, &ev.notes, &mut Vec::new(), &mut combos, 4096, true);
         combos.retain(|c| c.iter().any(|f| f.is_some()));
     }
     for combo in combos {
-        let dropped = combo.iter().filter(|f| f.is_none()).count();
+        let dropped: f64 = playable.iter().zip(&combo).filter(|(_, f)| f.is_none()).map(|(&i, _)| if ev.notes[i].held { 60.0 } else { 100.0 }).sum();
         let combo: Vec<Option<Fretting>> = combo;
         let stopped: Vec<u8> = combo.iter().flatten().map(|f| f.fret).filter(|&f| f > 0).collect();
         let (lo, hi) = (stopped.iter().min().copied(), stopped.iter().max().copied());
@@ -385,7 +415,7 @@ fn chord_candidates(tuning: &Tuning, ev: &FretEvent, prefs: FretPrefs) -> Vec<(f
             (Some(l), Some(h)) => h - l,
             _ => 0,
         };
-        let mut cost = dropped as f64 * 100.0;
+        let mut cost = dropped;
         if span > prefs.max_span {
             cost += 20.0 + (span - prefs.max_span) as f64 * 10.0;
         }
@@ -428,6 +458,10 @@ mod tests {
 
     fn semi(s: &str) -> i32 {
         parse_scientific(s).unwrap().semitones()
+    }
+
+    fn note(semitones: i32, string: Option<u8>) -> FretNote {
+        FretNote { semitones, string, ..Default::default() }
     }
 
     #[test]
@@ -473,16 +507,16 @@ mod tests {
     fn open_chords_and_scales() {
         let t = standard_tuning("guitar").unwrap();
         // C major chord: C3 E3 G3 C4 E4 → x32010.
-        let ev = FretEvent { notes: ["C3", "E3", "G3", "C4", "E4"].iter().map(|s| (semi(s), None)).collect(), ..Default::default() };
+        let ev = FretEvent { notes: ["C3", "E3", "G3", "C4", "E4"].iter().map(|s| note(semi(s), None)).collect(), ..Default::default() };
         let r = assign(&t, &[ev], FretPrefs::default());
         let got: Vec<_> = r[0].iter().map(|f| f.map(|f| (f.string, f.fret)).unwrap()).collect();
         assert_eq!(got, vec![(5, 3), (4, 2), (3, 0), (2, 1), (1, 0)]);
         // A melody climbs one string before it jumps up the neck.
-        let evs: Vec<FretEvent> = ["E4", "G4", "B4", "E5"].iter().map(|s| FretEvent { notes: vec![(semi(s), None)], ..Default::default() }).collect();
+        let evs: Vec<FretEvent> = ["E4", "G4", "B4", "E5"].iter().map(|s| FretEvent { notes: vec![note(semi(s), None)], ..Default::default() }).collect();
         let r = assign(&t, &evs, FretPrefs::default());
         assert_eq!(r[1][0], Some(Fretting { string: 1, fret: 3 }), "{r:?}");
         // A scale stays in first position.
-        let evs: Vec<FretEvent> = ["G3", "A3", "B3", "C4", "D4"].iter().map(|s| FretEvent { notes: vec![(semi(s), None)], ..Default::default() }).collect();
+        let evs: Vec<FretEvent> = ["G3", "A3", "B3", "C4", "D4"].iter().map(|s| FretEvent { notes: vec![note(semi(s), None)], ..Default::default() }).collect();
         let r = assign(&t, &evs, FretPrefs::default());
         assert!(r.iter().all(|n| n[0].unwrap().fret <= 3), "{r:?}");
     }
@@ -490,17 +524,38 @@ mod tests {
     #[test]
     fn forced_strings_and_positions() {
         let t = standard_tuning("guitar").unwrap();
-        let ev = FretEvent { notes: vec![(semi("C4"), Some(3))], ..Default::default() };
+        let ev = FretEvent { notes: vec![note(semi("C4"), Some(3))], ..Default::default() };
         assert_eq!(assign(&t, &[ev], FretPrefs::default())[0][0], Some(Fretting { string: 3, fret: 5 }));
         // #position(7): A4 at fret 10 on string 2 rather than 5 on string 1.
-        let ev = FretEvent { notes: vec![(semi("A4"), None)], position: Some(7), ..Default::default() };
+        let ev = FretEvent { notes: vec![note(semi("A4"), None)], position: Some(7), ..Default::default() };
         assert_eq!(assign(&t, &[ev], FretPrefs::default())[0][0], Some(Fretting { string: 2, fret: 10 }));
         // When two notes need the same string, one is left out.
-        let ev = FretEvent { notes: vec![(semi("E2"), None), (semi("F2"), None)], ..Default::default() };
+        let ev = FretEvent { notes: vec![note(semi("E2"), None), note(semi("F2"), None)], ..Default::default() };
         let r = assign(&t, &[ev], FretPrefs::default());
         assert_eq!(r[0].iter().filter(|f| f.is_some()).count(), 1);
         // Out of range notes come back as None.
-        let ev = FretEvent { notes: vec![(semi("C2"), None)], ..Default::default() };
+        let ev = FretEvent { notes: vec![note(semi("C2"), None)], ..Default::default() };
         assert_eq!(assign(&t, &[ev], FretPrefs::default())[0][0], None);
+    }
+
+    #[test]
+    fn held_notes_keep_their_string() {
+        let t = standard_tuning("guitar").unwrap();
+        // E5 held over E4: only string 1 reaches E5 low on the neck, so E4 goes to string 2.
+        let held = |s, k| FretNote { semitones: semi(s), held: true, from: Some((k, STAY)), ..Default::default() };
+        let evs = [
+            FretEvent { notes: vec![note(semi("E5"), None), note(semi("C4"), None)], ..Default::default() },
+            FretEvent { notes: vec![held("E5", 0), note(semi("E4"), None)], ..Default::default() },
+        ];
+        let r = assign(&t, &evs, FretPrefs::default());
+        assert_eq!(r[0][0], r[1][0]);
+        assert_ne!(r[1][0].unwrap().string, r[1][1].unwrap().string);
+        // Two notes that need string 6: the held one is cut off, not the new one.
+        let evs = [
+            FretEvent { notes: vec![note(semi("E2"), None)], ..Default::default() },
+            FretEvent { notes: vec![held("E2", 0), note(semi("F2"), None)], ..Default::default() },
+        ];
+        let r = assign(&t, &evs, FretPrefs::default());
+        assert_eq!(r[1], vec![None, Some(Fretting { string: 6, fret: 1 })]);
     }
 }

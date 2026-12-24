@@ -47,6 +47,28 @@ pub(super) fn roman(n: u8) -> String {
     s
 }
 
+/// The outline round the fret numbers of a long note.
+struct Enclosure {
+    cx: f64,
+    cy: f64,
+    /// Half its width and height.
+    rx: f64,
+    ry: f64,
+    /// The radii of its corners: `rx` and `ry` make an ellipse.
+    corner: (f64, f64),
+}
+
+impl Enclosure {
+    /// Where the outline is above (stem up) or below its middle, at `x`.
+    fn y_at(&self, x: f64, dir: Dir) -> f64 {
+        let (crx, cry) = self.corner;
+        // How far into the corner `x` is, from 0 to 1.
+        let u = (((x - self.cx).abs() - (self.rx - crx)) / crx.max(1e-6)).clamp(0.0, 1.0);
+        let h = self.ry - cry * (1.0 - (1.0 - u * u).sqrt());
+        self.cy + if dir == Dir::Up { -h } else { h }
+    }
+}
+
 impl<'a> Engraver<'a> {
     fn tab_spacing(&self, si: usize) -> f64 {
         self.s.staves[si].tab.as_ref().map_or(1.0, |t| t.line_spacing)
@@ -57,12 +79,26 @@ impl<'a> Engraver<'a> {
         -(h.pos as f64) / 2.0 * self.tab_spacing(si)
     }
 
-    pub(super) fn tab_dir(&self, e: &Event) -> Dir {
-        match e.stem {
+    /// The stem direction of an event: `tab.stem-direction`, unless another
+    /// voice sounds with it, when each voice's stems go its own way.
+    pub(super) fn tab_dir(&self, si: usize, vi: usize, ei: usize) -> Dir {
+        let e = &self.s.staves[si].voices[vi].events[ei];
+        let sh = &self.shapes[si][vi][ei];
+        // A beamed group goes one way, even if only some of it is shared.
+        let beam = sh.beam.map(|g| &self.beams[si][vi][g].events[..]).unwrap_or(&[]);
+        match e.stem.or_else(|| beam.iter().find_map(|&i| self.s.staves[si].voices[vi].events[i].stem)) {
             Some(d) => d,
+            None if sh.shared || beam.iter().any(|&i| self.shapes[si][vi][i].shared) => {
+                if self.upper(si, vi, e.measure) { Dir::Up } else { Dir::Down }
+            }
             None if self.st.tab.stem_direction == "down" => Dir::Down,
             None => Dir::Up,
         }
+    }
+
+    /// The size of an event's fret numbers: cues are smaller.
+    pub(super) fn fret_size(&self, e: &Event) -> f64 {
+        self.st.tab.fret_size * Self::k(e)
     }
 
     /// Whether event `ei` is a rhythmic slash rather than fret numbers.
@@ -81,6 +117,11 @@ impl<'a> Engraver<'a> {
     /// The glyph of a rhythmic slash.
     fn tab_slash_glyph(e: &Event) -> &'static str {
         super::head_glyph(e.log, Notehead::Slash)
+    }
+
+    /// How wide it is drawn.
+    fn tab_slash_width(e: &Event) -> f64 {
+        glyph(Self::tab_slash_glyph(e)).width() * Self::k(e)
     }
 
     /// The label of a fret number: the fret, `X` for a dead note, `?` when no
@@ -167,10 +208,11 @@ impl<'a> Engraver<'a> {
 
     /// What stands on the staff for a note: its fret numbers, or one slash on
     /// the middle.
-    pub(super) fn frets_of(&self, si: usize, vi: usize, ei: usize, size: f64) -> Vec<Fret> {
+    pub(super) fn frets_of(&self, si: usize, vi: usize, ei: usize) -> Vec<Fret> {
         let e = &self.s.staves[si].voices[vi].events[ei];
+        let size = self.fret_size(e);
         if self.tab_slash(e) {
-            return vec![Fret { y: 0.0, w: glyph(Self::tab_slash_glyph(e)).width(), text_w: 0.0, label: String::new(), shown: Shown::Hidden }];
+            return vec![Fret { y: 0.0, w: Self::tab_slash_width(e), text_w: 0.0, label: String::new(), shown: Shown::Hidden }];
         }
         let mut frets: Vec<Fret> = e
             .heads
@@ -212,12 +254,12 @@ impl<'a> Engraver<'a> {
     }
 
     /// Square brackets round tied fret numbers centred at `cx`.
-    fn draw_tab_brackets(&self, c: &mut Canvas, si: usize, cx: f64, frets: &[Fret]) {
+    fn draw_tab_brackets(&self, c: &mut Canvas, si: usize, cx: f64, frets: &[Fret], size: f64) {
         let ts = &self.st.tab;
         let (t, hook) = (ts.bracket_thickness, ts.bracket_hook.max(ts.bracket_thickness));
         for g in self.tie_brackets(si, frets) {
             let (first, last) = (&frets[g[0]], &frets[g[g.len() - 1]]);
-            let (top, bottom) = (first.y - ts.fret_size * 0.46, last.y + ts.fret_size * 0.46);
+            let (top, bottom) = (first.y - size * 0.46, last.y + size * 0.46);
             let half = first.w / 2.0;
             for (edge, hooks) in [(cx - half, cx - half), (cx + half - t, cx + half - hook)] {
                 c.rect(edge, top, t, bottom - top);
@@ -233,7 +275,7 @@ impl<'a> Engraver<'a> {
             return 0.0;
         }
         let ts = &self.st.tab;
-        let w: f64 = e.graces.iter().map(|g| g.heads.iter().map(|h| text_width(&Self::fret_label(h), ts.fret_size * ts.grace_scale, false)).fold(0.0, f64::max) + 0.35).sum();
+        let w: f64 = e.graces.iter().map(|g| g.heads.iter().map(|h| text_width(&Self::fret_label(h), self.fret_size(e) * ts.grace_scale, false)).fold(0.0, f64::max) + 0.35).sum();
         w + 0.3
     }
 
@@ -242,30 +284,20 @@ impl<'a> Engraver<'a> {
         let st = &self.s.staves[si];
         let tab = st.tab.as_ref().unwrap();
         let ts = &self.st.tab;
-        let size = ts.fret_size;
         for vi in 0..st.voices.len() {
-            for g in &mut self.beams[si][vi] {
-                let first = &st.voices[vi].events[g.events[0]];
-                g.dir = match first.stem {
-                    Some(d) => d,
-                    None if ts.stem_direction == "down" => Dir::Down,
-                    None => Dir::Up,
-                };
+            let dirs: Vec<Dir> = self.beams[si][vi].iter().map(|g| self.tab_dir(si, vi, g.events[0])).collect();
+            for (g, d) in self.beams[si][vi].iter_mut().zip(dirs) {
+                g.dir = d;
             }
             let rooms: Vec<(f64, f64)> = st.voices[vi].events.iter().map(|e| self.technique_room(e)).collect();
             let grace_widths: Vec<f64> = st.voices[vi].events.iter().map(|e| self.tab_grace_width(e)).collect();
             for ei in 0..st.voices[vi].events.len() {
                 let e = &st.voices[vi].events[ei];
-                let frets = if e.kind == EvKind::Note { self.frets_of(si, vi, ei, size) } else { vec![] };
-                let slash = self.tab_slash(e).then(|| glyph(Self::tab_slash_glyph(e)).width());
-                let dir = self.tab_dir(e);
+                let frets = if e.kind == EvKind::Note { self.frets_of(si, vi, ei) } else { vec![] };
+                let slash = self.tab_slash(e).then(|| Self::tab_slash_width(e));
+                let dir = self.tab_dir(si, vi, ei);
                 let sh = &mut self.shapes[si][vi][ei];
                 sh.x_off = 0.0;
-                if st.voices[vi].cue {
-                    sh.left = 0.0;
-                    sh.right = 0.0;
-                    continue;
-                }
                 match e.kind {
                     EvKind::Note => {
                         let w = slash.unwrap_or_else(|| frets.iter().map(|f| f.w).fold(0.0, f64::max));
@@ -292,6 +324,11 @@ impl<'a> Engraver<'a> {
                     EvKind::Rest if !tab.rhythms => {
                         sh.left = 0.0;
                         sh.right = 0.0;
+                    }
+                    // Clear of the strings when another voice, or a cue, has them.
+                    EvKind::MeasureRest if sh.shared => {
+                        let out = 2 * (staff_half_height(st) + 1.0).ceil() as i32;
+                        sh.rest_pos = if dir == Dir::Up { out } else { -out };
                     }
                     _ => {}
                 }
@@ -350,9 +387,6 @@ impl<'a> Engraver<'a> {
 
         let ext = Extent { m_first, m_last, x0, x_end };
         for (vi, v) in st.voices.iter().enumerate() {
-            if v.cue {
-                continue;
-            }
             let mut stems: Vec<Option<(f64, f64, f64)>> = vec![None; v.events.len()];
             for (ei, e) in v.events.iter().enumerate() {
                 if e.measure < m_first || e.measure > m_last {
@@ -382,40 +416,43 @@ impl<'a> Engraver<'a> {
         }
     }
 
-    /// Stem geometry for a tab event: (x, inner y, outer y).
-    fn tab_stem(&self, si: usize, cx: f64, frets: &[Fret], dir: Dir, enclosure: Option<(f64, f64, f64, f64)>) -> (f64, f64, f64) {
+    /// Stem geometry for a tab event: (x, inner y, outer y). `enclosure` is
+    /// the one drawn round its fret numbers, which keeps the stem outside.
+    fn tab_stem(&self, si: usize, e: &Event, cx: f64, frets: &[Fret], dir: Dir, enclosure: Option<&Enclosure>) -> (f64, f64, f64) {
         let ts = &self.st.tab;
+        let k = Self::k(e);
         let half = staff_half_height(&self.s.staves[si]);
-        let size = ts.fret_size;
-        let num_half = size * 0.38;
+        let num_half = self.fret_size(e) * 0.38;
         let (top_note, bottom_note) = frets.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |a, f| (a.0.min(f.y), a.1.max(f.y)));
         let sign = if dir == Dir::Up { -1.0 } else { 1.0 };
         let edge = sign * half;
-        let inner = match ts.stem_end.as_str() {
-            "outermost-note" if frets.iter().any(|f| f.shown != Shown::Hidden) => {
-                let n = if dir == Dir::Up { top_note } else { bottom_note };
-                n + sign * (num_half + ts.stem_fret_gap)
-            }
-            "innermost-note" if frets.iter().any(|f| f.shown != Shown::Hidden) => {
-                let n = if dir == Dir::Up { bottom_note } else { top_note };
-                n + sign * (num_half + ts.stem_fret_gap)
-            }
-            _ => edge + sign * ts.stem_staff_gap,
-        };
-        // An enclosure keeps the stem outside it.
-        let inner = match enclosure {
-            Some((_, ey0, _, _)) if dir == Dir::Up => inner.min(ey0),
-            Some((_, _, _, ey1)) => inner.max(ey1),
-            None => inner,
-        };
-        let outer = edge + sign * ts.stem_length;
-        let outer = if dir == Dir::Up { outer.min(inner - 1.0) } else { outer.max(inner + 1.0) };
+        // At the edge of the enclosed numbers, not of the enclosure: right
+        // for a stem up, left for a stem down, as on noteheads.
         let mut x = cx;
-        if let Some((ex0, _, ex1, _)) = enclosure {
-            if ts.stem_enclosure_align == "edge" {
-                x = if dir == Dir::Up { ex1 - 0.3 } else { ex0 + 0.3 };
-            }
+        if enclosure.is_some() && ts.stem_enclosure_align == "edge" {
+            let w = frets.iter().filter(|f| f.shown != Shown::Hidden).map(|f| f.w).fold(0.0, f64::max);
+            x -= sign * (w - self.st.notes.stem_thickness) / 2.0;
         }
+        let visible = frets.iter().any(|f| f.shown != Shown::Hidden);
+        let to_note = |n: f64| match enclosure {
+            Some(en) => en.y_at(x, dir),
+            None => n + sign * (num_half + ts.stem_fret_gap),
+        };
+        let inner = match ts.stem_end.as_str() {
+            "outermost-note" if visible => to_note(if dir == Dir::Up { top_note } else { bottom_note }),
+            "innermost-note" if visible => to_note(if dir == Dir::Up { bottom_note } else { top_note }),
+            _ => {
+                let clear = edge + sign * ts.stem_staff_gap;
+                // An enclosure can reach out of the staff.
+                match enclosure.map(|en| en.y_at(x, dir)) {
+                    Some(y) if dir == Dir::Up => clear.min(y),
+                    Some(y) => clear.max(y),
+                    None => clear,
+                }
+            }
+        };
+        let outer = edge + sign * ts.stem_length * k;
+        let outer = if dir == Dir::Up { outer.min(inner - k) } else { outer.max(inner + k) };
         (x, inner, outer)
     }
 
@@ -430,7 +467,8 @@ impl<'a> Engraver<'a> {
         let x = self.ex(plan, si, vi, ei);
         let cx = x + sh.head_w / 2.0;
         let half = staff_half_height(st);
-        let dir = self.tab_dir(e);
+        let dir = self.tab_dir(si, vi, ei);
+        let k = Self::k(e);
         match e.kind {
             EvKind::Skip => return None,
             EvKind::Rest => {
@@ -467,11 +505,11 @@ impl<'a> Engraver<'a> {
         }
         if self.tab_slash(e) {
             let stem = self.draw_tab_slash(c, si, vi, ei, cx);
-            self.draw_tab_graces(c, si, vi, ei, cx - glyph(Self::tab_slash_glyph(e)).width() / 2.0);
+            self.draw_tab_graces(c, si, vi, ei, cx - Self::tab_slash_width(e) / 2.0);
             return stem;
         }
-        let size = ts.fret_size;
-        let frets = self.frets_of(si, vi, ei, size);
+        let size = self.fret_size(e);
+        let frets = self.frets_of(si, vi, ei);
         let visible: Vec<&Fret> = frets.iter().filter(|f| f.shown != Shown::Hidden).collect();
         // Enclosures round notes longer than a quarter.
         let mut enclosure = None;
@@ -490,27 +528,28 @@ impl<'a> Engraver<'a> {
                 let cy = (top + bot) / 2.0;
                 c.erase(cx - rx, cy - ry, 2.0 * rx, 2.0 * ry);
                 c.stroke_ellipse(cx, cy, rx, ry, t);
-                enclosure = Some((cx - rx, cy - ry, cx + rx, cy + ry));
+                enclosure = Some(Enclosure { cx, cy, rx, ry, corner: (rx, ry) });
             } else {
                 let px = 0.15 + ts.rectangle_padding_x;
                 let py = 0.05 + ts.rectangle_padding_y;
                 let (x0, y0, w0, h0) = (cx - w / 2.0 - px, top - py, w + 2.0 * px, bot - top + 2.0 * py);
                 c.erase(x0, y0, w0, h0);
-                c.stroke_round_rect(x0, y0, w0, h0, (w0 / 2.0).min(0.8), t);
-                enclosure = Some((x0, y0, x0 + w0, y0 + h0));
+                let r = (w0 / 2.0).min(0.8);
+                c.stroke_round_rect(x0, y0, w0, h0, r, t);
+                enclosure = Some(Enclosure { cx, cy: y0 + h0 / 2.0, rx: w0 / 2.0, ry: h0 / 2.0, corner: (r, r) });
             }
         }
         // Stem first, so the erased backgrounds of the fret numbers cut it.
         let mut stem = None;
         if tab.rhythms && e.log >= 2 {
-            let (sx, inner, outer) = self.tab_stem(si, cx, &frets, dir, enclosure);
+            let (sx, inner, outer) = self.tab_stem(si, e, cx, &frets, dir, enclosure.as_ref());
             if sh.beam.is_none() {
                 self.draw_tab_stem(c, e, dir, (sx, inner, outer));
             }
             stem = Some((sx, inner, outer));
             // Rhythm dots.
             if e.dots > 0 && ts.dots != "next-to-notes" {
-                let ds = self.st.notes.dot_scale;
+                let ds = self.st.notes.dot_scale * k;
                 let y = if dir == Dir::Up { inner - 0.35 } else { inner + 0.35 };
                 for d in 0..e.dots {
                     c.glyph_scaled("augmentationDot", sx + 0.35 + d as f64 * 0.5 * ds, y, ds, ds);
@@ -524,14 +563,14 @@ impl<'a> Engraver<'a> {
             }
             c.text(cx, f.y + size * 0.36, f.label.clone(), size, "middle", "normal", "tab");
             if tab.rhythms && e.dots > 0 && ts.dots == "next-to-notes" {
-                let ds = self.st.notes.dot_scale;
-                let right = enclosure.map_or(cx + f.w / 2.0, |e| e.2.max(cx + f.w / 2.0));
+                let ds = self.st.notes.dot_scale * k;
+                let right = enclosure.as_ref().map_or(cx + f.w / 2.0, |en| cx + en.rx);
                 for d in 0..e.dots {
                     c.glyph_scaled("augmentationDot", right + 0.25 + d as f64 * 0.5 * ds, f.y - self.tab_spacing(si) / 2.0, ds, ds);
                 }
             }
         }
-        self.draw_tab_brackets(c, si, cx, &frets);
+        self.draw_tab_brackets(c, si, cx, &frets, size);
         self.draw_tab_graces(c, si, vi, ei, cx - visible.iter().map(|f| f.w).fold(0.0, f64::max) / 2.0);
         stem
     }
@@ -541,7 +580,8 @@ impl<'a> Engraver<'a> {
         let t = self.st.notes.stem_thickness;
         c.line(x, inner, x, outer, t);
         if let Some(fg) = flag_glyph(e.log, dir == Dir::Up) {
-            c.glyph(fg, x - t / 2.0, outer);
+            let k = Self::k(e);
+            c.glyph_scaled(fg, x - t / 2.0, outer, k, k);
         }
     }
 
@@ -553,20 +593,21 @@ impl<'a> Engraver<'a> {
         let tab = st.tab.as_ref().unwrap();
         let ts = &self.st.tab;
         let e = &st.voices[vi].events[ei];
-        let dir = self.tab_dir(e);
+        let dir = self.tab_dir(si, vi, ei);
+        let k = Self::k(e);
         let name = Self::tab_slash_glyph(e);
         let g = glyph(name);
-        let half_w = g.width() / 2.0;
+        let half_w = g.width() * k / 2.0;
         if !tab.rhythms {
             // With no ties to join them, tied slashes would read as strums.
             if !self.slash_tied_in(si, vi, ei) {
-                c.glyph(name, cx - half_w, 0.0);
+                c.glyph_scaled(name, cx - half_w, 0.0, k, k);
             }
             return None;
         }
-        c.glyph(name, cx - half_w, 0.0);
+        c.glyph_scaled(name, cx - half_w, 0.0, k, k);
         // Dots go in the space at (or just above) the middle of the staff.
-        let ds = self.st.notes.dot_scale;
+        let ds = self.st.notes.dot_scale * k;
         let dot_y = if tab.strings % 2 == 0 { 0.0 } else { -tab.line_spacing / 2.0 };
         for d in 0..e.dots {
             c.glyph_scaled("augmentationDot", cx + half_w + 0.25 + d as f64 * 0.5 * ds, dot_y, ds, ds);
@@ -582,16 +623,16 @@ impl<'a> Engraver<'a> {
         let (x, join) = if ts.slash_stem_align == "centered" {
             // A black slash is one stroke through its centre; the upper stroke
             // of a hollow one passes about halfway up.
-            (cx, if e.log == 2 { sign * g.bbox[3] / 2.0 } else { 0.0 })
+            (cx, if e.log == 2 { sign * g.bbox[3] * k / 2.0 } else { 0.0 })
         } else if dir == Dir::Up {
             let (ax, ay) = g.anchor("stemUpSE").unwrap_or((g.width(), g.top()));
-            (left + ax - t / 2.0, ay)
+            (left + ax * k - t / 2.0, ay * k)
         } else {
             let (ax, ay) = g.anchor("stemDownNW").unwrap_or((0.0, g.bottom()));
-            (left + ax + t / 2.0, ay)
+            (left + ax * k + t / 2.0, ay * k)
         };
         let inner = join + sign * ts.slash_stem_gap;
-        let outer = sign * (staff_half_height(st) + ts.stem_length).max(sign * inner + 1.0);
+        let outer = sign * (staff_half_height(st) + ts.stem_length * k).max(sign * inner + k);
         if self.shapes[si][vi][ei].beam.is_none() {
             self.draw_tab_stem(c, e, dir, (x, inner, outer));
         }
@@ -605,9 +646,10 @@ impl<'a> Engraver<'a> {
         let tab = st.tab.as_ref().unwrap();
         let ts = &self.st.tab;
         let e = &st.voices[vi].events[ei];
-        let size = ts.fret_size;
+        let size = self.fret_size(e);
         let half = staff_half_height(st);
-        let dir = self.tab_dir(e);
+        let dir = self.tab_dir(si, vi, ei);
+        let k = Self::k(e);
         if !e.graces.is_empty() {
             let gs = ts.grace_scale;
             let gsize = size * gs;
@@ -619,11 +661,11 @@ impl<'a> Engraver<'a> {
                 if tab.rhythms && ts.grace_stems {
                     let sign = if dir == Dir::Up { -1.0 } else { 1.0 };
                     let inner = sign * (half + ts.stem_staff_gap);
-                    let outer = inner + sign * ts.stem_length * 0.7;
+                    let outer = inner + sign * ts.stem_length * 0.7 * k;
                     let t = self.st.notes.stem_thickness * 0.8;
                     c.line(gcx, inner, gcx, outer, t);
                     if let Some(fg) = flag_glyph(g.log.max(4), dir == Dir::Up) {
-                        c.glyph_scaled(fg, gcx - t / 2.0, outer, gs * 0.8, gs * 0.8);
+                        c.glyph_scaled(fg, gcx - t / 2.0, outer, gs * 0.8 * k, gs * 0.8 * k);
                     }
                     if g.slash {
                         c.line(gcx - 0.5, outer - sign * 1.2, gcx + 0.6, outer - sign * 0.4, t);
@@ -655,11 +697,14 @@ impl<'a> Engraver<'a> {
             for &(_, x, inner) in &pts {
                 c.line(x, inner, x, outer, t);
             }
+            // A cue's beams are as small as its notes.
+            let k = Self::k(&v.events[g.events[0]]);
+            let thickness = bs.thickness * k;
             let count = |ei: usize| v.events[ei].log.saturating_sub(3) as usize;
             let max = pts.iter().map(|p| count(p.0)).max().unwrap_or(1);
-            let gap = bs.thickness + bs.spacing;
+            let gap = thickness + bs.spacing * k;
             for level in 0..max {
-                let y = if up { outer + level as f64 * gap } else { outer - level as f64 * gap - bs.thickness };
+                let y = if up { outer + level as f64 * gap } else { outer - level as f64 * gap - thickness };
                 for i in 0..pts.len() {
                     if count(pts[i].0) <= level {
                         continue;
@@ -672,7 +717,7 @@ impl<'a> Engraver<'a> {
                         None if i + 1 < pts.len() => (pts[i].1, pts[i].1 + 1.0),
                         None => (pts[i].1 - 1.0, pts[i].1),
                     };
-                    c.rect(xa - t / 2.0, y, xb - xa + t, bs.thickness);
+                    c.rect(xa - t / 2.0, y, xb - xa + t, thickness);
                 }
             }
         }
@@ -687,7 +732,6 @@ impl<'a> Engraver<'a> {
             return;
         }
         let v = &self.s.staves[si].voices[vi];
-        let size = ts.fret_size;
         for (ei, e) in v.events.iter().enumerate() {
             if e.kind != EvKind::Note || e.measure < m_first || e.measure > m_last {
                 continue;
@@ -696,8 +740,9 @@ impl<'a> Engraver<'a> {
             if self.tab_slash(e) || self.tab_slash(next) {
                 continue;
             }
-            let frets = self.frets_of(si, vi, ei, size);
-            let next_frets = if next.measure <= m_last { self.frets_of(si, vi, ei + 1, size) } else { vec![] };
+            let size = self.fret_size(e);
+            let frets = self.frets_of(si, vi, ei);
+            let next_frets = if next.measure <= m_last { self.frets_of(si, vi, ei + 1) } else { vec![] };
             let x = self.ex(plan, si, vi, ei) + self.shapes[si][vi][ei].head_w / 2.0;
             let nx = if next.measure <= m_last { self.ex(plan, si, vi, ei + 1) + self.shapes[si][vi][ei + 1].head_w / 2.0 } else { x_end + 1.0 };
             let tied: Vec<usize> = (0..e.heads.len()).filter(|&hi| e.heads[hi].tie && next.heads.iter().any(|h| h.pitch.semitones() == e.heads[hi].pitch.semitones())).collect();
@@ -741,10 +786,10 @@ impl<'a> Engraver<'a> {
                 continue;
             }
             let side = |ei: usize, right: bool| {
-                let w = glyph(Self::tab_slash_glyph(&v.events[ei])).width() / 2.0;
+                let w = Self::tab_slash_width(&v.events[ei]) / 2.0;
                 self.ex(plan, si, vi, ei) + self.shapes[si][vi][ei].head_w / 2.0 + if right { w } else { -w }
             };
-            let sign = if self.tab_dir(e) == Dir::Up { 1.0 } else { -1.0 };
+            let sign = if self.tab_dir(si, vi, ei) == Dir::Up { 1.0 } else { -1.0 };
             let x1 = side(ei, true) + 0.1;
             let x2 = if next.measure <= m_last { side(ei + 1, false) - 0.1 } else { x_end - 0.2 };
             if x2 > x1 {
@@ -880,6 +925,37 @@ mod tests {
 
     fn svg(src: &str) -> String {
         engrave(src).systems.iter().map(|s| s.svg.clone()).collect()
+    }
+
+    /// The stems of the first system: (x, inner y, outer y).
+    fn stems(src: &str) -> Vec<(f64, f64, f64)> {
+        let t = crate::style::Style::default().notes.stem_thickness;
+        let svg = svg(src);
+        let lines = svg.split("<line ").skip(1).filter_map(|l| {
+            let at = |k: &str| l.split(&format!("{k}=\"")).nth(1)?.split('"').next()?.parse::<f64>().ok();
+            Some((at("x1")?, at("y1")?, at("x2")?, at("y2")?, at("stroke-width")?))
+        });
+        lines.filter(|l| l.0 == l.2 && (l.4 - t).abs() < 1e-6).map(|l| (l.0, l.1, l.3)).collect()
+    }
+
+    #[test]
+    fn stems_of_two_voices_go_apart() {
+        let s = stems("#part(guitar)[ #tab(show: tab) #voices[ e'4 d c b ][ c2 a ] ]");
+        assert_eq!((s.iter().filter(|s| s.2 < s.1).count(), s.iter().filter(|s| s.2 > s.1).count()), (4, 2));
+        // One voice follows `tab.stem-direction`.
+        assert!(stems("#part(guitar)[ #tab(show: tab) e4 g b e ]").iter().all(|s| s.2 < s.1));
+    }
+
+    #[test]
+    fn stems_join_enclosures_at_the_edge_of_the_number() {
+        let x = |set: &str| stems(&format!("#set tab({set}enclosures: ellipse, stem-end: outermost-note)\n#part(guitar)[ #tab(show: tab) g2 r ]"))[0];
+        let mid = x("stem-enclosure-align: centered, ");
+        let (up, down) = (x(""), x("stem-direction: down, "));
+        // Up on the right, down on the left, as far from the middle.
+        assert!(up.0 > mid.0 && down.0 < mid.0);
+        assert!((up.0 + down.0 - 2.0 * mid.0).abs() < 0.01);
+        // The outline curves away beside its middle, so the stem is longer.
+        assert!(up.1 - up.2 > mid.1 - mid.2, "{up:?} {mid:?}");
     }
 
     fn frets(src: &str) -> usize {
