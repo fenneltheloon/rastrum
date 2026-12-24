@@ -310,6 +310,9 @@ pub struct Event {
     pub cue: Option<f64>,
     /// The label on a cue (its instrument name), and whether it goes above.
     pub cue_label: Option<(String, bool)>,
+    /// The first of `labels` is the end label of a cue before this event
+    /// (`cues.end-label`).
+    pub cue_end: bool,
     /// Index of the score measure (layout unit) containing this event.
     pub measure: usize,
     /// Index of the staff's own bar containing this event.
@@ -356,7 +359,7 @@ impl HarpPedals {
 /// field, so a field added later must be added here too.
 impl std::hash::Hash for Event {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        let Event { time, dur, log, dots, kind, heads, arts, trill_upper, trill_acc, dynamics, dynamic_spans, texts, finger_src, labels, chord_symbol, chord_span, tuplet, beam_start, beam_end, no_beam, auto_beam, beat_groups, stem, lyrics, graces, pedal, pedal_span, ottava, ottava_span, tie_in, tie_span, slur_spans, cue, cue_label, measure, bar, harp_pedals, drawbars, drawbar_spans, cue_span, look, span } = self;
+        let Event { time, dur, log, dots, kind, heads, arts, trill_upper, trill_acc, dynamics, dynamic_spans, texts, finger_src, labels, chord_symbol, chord_span, tuplet, beam_start, beam_end, no_beam, auto_beam, beat_groups, stem, lyrics, graces, pedal, pedal_span, ottava, ottava_span, tie_in, tie_span, slur_spans, cue, cue_label, cue_end, measure, bar, harp_pedals, drawbars, drawbar_spans, cue_span, look, span } = self;
         time.hash(state);
         dur.hash(state);
         log.hash(state);
@@ -391,6 +394,7 @@ impl std::hash::Hash for Event {
         slur_spans.hash(state);
         cue.map(f64::to_bits).hash(state);
         cue_label.hash(state);
+        cue_end.hash(state);
         measure.hash(state);
         bar.hash(state);
         harp_pedals.hash(state);
@@ -454,6 +458,7 @@ impl Event {
             slur_spans: vec![],
             cue: None,
             cue_label: None,
+            cue_end: false,
             measure: 0,
             bar: 0,
             harp_pedals: None,
@@ -4276,6 +4281,7 @@ fn split_at_barlines(v: &mut Voice, bars: &[Bar], cuts: &[Frac]) {
                     piece.dynamic_spans.clear();
                     piece.texts.clear();
                     piece.labels.clear();
+                    piece.cue_end = false;
                     piece.graces.clear();
                     piece.arts.retain(|a| matches!(a, Articulation::Fermata));
                     piece.lyrics.iter_mut().for_each(|l| *l = None);

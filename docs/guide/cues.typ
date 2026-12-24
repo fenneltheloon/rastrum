@@ -109,7 +109,8 @@ one cue with a named argument of the same name:
 
 Technique words are texts such as #emph[pizz.], #emph[arco], #emph[con sord.], #emph[sul pont.],
 #emph[col legno] or #emph[flz.]: they follow `cues.techniques` even while `cues.text` is
-off, because they change what the player hears. Bowings (up-bow, down-bow) are
+off, because they change what the player hears. A cue's texts go on the side of
+its stems, even if the cued part has them on the other side. Bowings (up-bow, down-bow) are
 always left out, since they only matter to the cued player.
 
 Key and time signatures, tempo and rehearsal marks never come from a cue: the
@@ -144,13 +145,13 @@ label above the staff.
   [add `8va` or `8vb` when the cue is drawn an octave from where it sounds],
   [`cues.label-staff-gap`],
   [1],
-  [least distance from the label to the outermost staff line, in spaces],
+  [least distance from the label, the cue's texts and the end label to the outermost staff line, in spaces],
   [`cues.label-gap`],
   [0.5],
-  [least distance from the label to the cue's notes, stems and slurs],
+  [least distance from the label, the cue's texts and the end label to notes, stems and slurs],
   [`cues.end-label`],
   [empty],
-  [text on the part's own next entry after the cue, such as `Play`],
+  [text on the part's own next entry after the cue, such as `Play`, just clear of that note],
 )
 
 With `cues.label-pitch` off, the label names the instrument only: a cue of the
