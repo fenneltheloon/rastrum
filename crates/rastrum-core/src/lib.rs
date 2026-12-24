@@ -663,6 +663,10 @@ pub fn resolve_style(doc: &ast::Document, sources: &Sources, opts: &Options, dia
         let names: Vec<&str> = style::PAPERS.iter().map(|p| p.0).collect();
         problems.push(format!("unknown paper size `{}` for `page.size`; using a4 (use a name such as {}, `auto`, or `210mm x 297mm`)", style.page.size, names[..6].join(", ")));
     }
+    // (Music embedded in a document has a width of its own, and no page.)
+    if opts.line_width_mm.is_none() && opts.width.is_none() {
+        problems.extend(style.settings_without_paper());
+    }
     for p in problems {
         // Point at the offending entry when it came from the source.
         let span = doc
@@ -801,12 +805,30 @@ mod layout_tests {
         assert_eq!(vertical(&format!("#set page(paper: \"auto\")\n{music}")), (4.0, 4.0));
         assert_eq!(vertical(&format!("#set page(paper: \"auto\")\n#set info(copyright: [2026])\n{music}")), (4.0, 10.0));
         assert_eq!(vertical(&format!("#set page(paper: \"auto\", margin: 5mm)\n#set info(copyright: [2026])\n{music}")), (5.0, 5.0));
-        assert_eq!(vertical(&format!("#set info(copyright: [2026])\n{music}")), (15.0, 18.0));
+        assert_eq!(vertical(&format!("#set page(paper: \"a4\")\n#set info(copyright: [2026])\n{music}")), (15.0, 18.0));
         // Movements on new pages: page numbers at the foot, or at the top.
         let two = format!("#movement(a)[ {music} ]\n#movement(b)[ {music} ]");
         assert_eq!(vertical(&format!("#set page(paper: \"auto\")\n{two}")), (4.0, 10.0));
         assert_eq!(vertical(&format!("#set page(paper: \"auto\", number-position: top)\n{two}")), (10.0, 4.0));
         assert_eq!(vertical(&format!("#set page(paper: \"auto\", numbering: none)\n{two}")), (4.0, 4.0));
+    }
+
+    #[test]
+    fn the_page_fits_the_music_unless_a_size_is_set() {
+        let page = |set: &str| {
+            let out = engrave(&format!("{set}\n#part(flute)[ c1 |. ]"), &Options::default()).unwrap();
+            (out.page.width_mm, out.page.height_mm, out.diagnostics.len())
+        };
+        assert_eq!(page(""), (None, None, 0));
+        assert_eq!(page("#set page(margin: 10mm)"), (None, None, 0));
+        assert_eq!(page("#set page(paper: \"a5\")"), (Some(148.0), Some(210.0), 0));
+        assert_eq!(page("#set page(width: 180mm)"), (Some(180.0), None, 0));
+        assert_eq!(page("#set page(width: 100mm, height: 120mm)"), (Some(100.0), Some(120.0), 0));
+        // Settings of the paper, with no paper to apply them to.
+        assert_eq!(page("#set page(flipped: true)"), (None, None, 1));
+        assert_eq!(page("#set page(binding: \"duplex\")"), (None, None, 1));
+        assert_eq!(page("#set layout(template: \"blank\", blank-pages: 2)"), (None, None, 1));
+        assert_eq!(page("#set page(paper: \"a5\", flipped: true, binding: \"duplex\")").2, 0);
     }
 
     #[test]
@@ -864,11 +886,11 @@ mod layout_tests {
 
     #[test]
     fn page_sides_and_binding_settings() {
-        let out = engrave("#set page(binding: \"booklet\", gutter: 6mm, first-side: left, title-page: off)\n#part(fl)[ c1 |. ]", &Options::default()).unwrap();
+        let out = engrave("#set page(paper: \"a4\", binding: \"booklet\", gutter: 6mm, first-side: left, title-page: off)\n#part(fl)[ c1 |. ]", &Options::default()).unwrap();
         assert_eq!((out.style.page.binding.as_str(), out.style.page.first_side.as_str(), out.style.page.title_page.as_str()), ("booklet", "left", "off"));
         assert_eq!(out.page.gutter_mm, 6.0);
         // The gutter narrows the systems, and counts only with a binding.
-        let plain = engrave("#set page(gutter: 6mm)\n#part(fl)[ c1 |. ]", &Options::default()).unwrap();
+        let plain = engrave("#set page(paper: \"a4\", gutter: 6mm)\n#part(fl)[ c1 |. ]", &Options::default()).unwrap();
         assert_eq!(plain.page.gutter_mm, 0.0);
         assert!((plain.page.line_width - out.page.line_width) * out.page.staff_space_mm > 5.9);
         let bad = engrave("#set page(binding: \"spiral\")\n#part(fl)[ c1 |. ]", &Options::default()).unwrap();
@@ -919,7 +941,7 @@ mod layout_tests {
         assert_eq!(out.systems[0].staves.len(), 3);
         assert!(out.systems.iter().all(|s| !s.svg.contains("noteheadBlack") && s.texts.iter().all(|t| t.role != "tempo")));
         // No parts: one staff.
-        let plain = engrave("#set layout(template: \"blank\", blank-pages: 2)", &Options::default()).unwrap();
+        let plain = engrave("#set page(paper: \"a4\")\n#set layout(template: \"blank\", blank-pages: 2)", &Options::default()).unwrap();
         assert_eq!(plain.systems[0].staves.len(), 1);
         assert_eq!(plain.style.layout.blank_pages, 2);
         assert!(plain.diagnostics.is_empty());

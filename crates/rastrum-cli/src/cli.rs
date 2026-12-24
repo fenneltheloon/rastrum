@@ -258,11 +258,11 @@ struct Output {
 #[derive(ClapArgs, Debug)]
 #[command(next_help_heading = "Engraving")]
 struct Score {
-    /// Paper: a4 (default), a3, letter, …, any Typst paper name, a size like
-    /// `230mm x 305mm`, or `auto` to fit the page to the music (`page.size`)
+    /// Paper: auto (default: the page fits the music), a4, letter, …, any
+    /// Typst paper name, or a size like `230mm x 305mm` (`page.size`)
     #[arg(long, value_name = "SIZE")]
     paper: Vec<String>,
-    /// Rotate the paper (`page.orientation`)
+    /// Rotate the paper given by `--paper` or the score (`page.orientation`)
     #[arg(long)]
     landscape: bool,
     /// Distance between staff lines, in mm unless a unit is given (`page.staff-space`)

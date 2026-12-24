@@ -592,7 +592,11 @@
 /// With `part-name: true` (a part score), the `instrument` field goes at the
 /// top left, level with the title, as in Dorico's part layouts; `border`
 /// frames it.
-#let title-block(header, style: none, font: auto, rules: (), scope: (:), part-name: false, border: true) = {
+///
+/// The block fills the width it is given. Where there is none, on a page with
+/// `width: auto`, `fit: (min: 80mm, max: 170mm)` makes it as wide as its text
+/// within those limits.
+#let title-block(header, style: none, font: auto, rules: (), scope: (:), part-name: false, border: true, fit: none) = {
   let ts = if style == none { (:) } else { style.text }
   let size(k, d) = ts.at(k, default: d) * 1pt
   let f = if font != auto { font } else { _fonts(style, "title") }
@@ -619,37 +623,63 @@
   let corner = if part-name and get("instrument") != none {
     _part-name-box(header, style, font, rules, scope, border)
   } else { none }
-  if items.len() > 0 or corner != none {
-    set text(top-edge: "cap-height", bottom-edge: "baseline")
-    let middle = if items.len() > 0 { stack(dir: ttb, ..items) } else { [] }
-    if corner == none {
-      align(center, middle)
-    } else {
-      // As wide again on the right, to keep the title in the middle; on a
-      // page too narrow for both, the part's name goes above the title.
-      layout(size => {
-        let w = measure(corner).width + 1pt
-        let gap = 0.8em.to-absolute()
-        if measure(middle).width + 2 * (w + gap) <= size.width {
-          grid(columns: (w, 1fr, w), column-gutter: gap, align(left + top, corner), align(center, middle), [])
-        } else {
-          stack(dir: ttb, spacing: gap, align(left, corner), align(center, middle))
-        }
-      })
-    }
-  }
+  let middle = if items.len() > 0 { stack(dir: ttb, ..items) } else { [] }
   let hs = size("header-size", 11)
   let left-col = ("lyricist", "poet").filter(k => get(k) != none).map(k => show-as(k, hs))
   if get("instrument") != none and not part-name { left-col.push(text(size: hs, style: "italic", styled("part-name", get("instrument"), rules, scope: scope))) }
   let right-col = ("composer", "arranger", "opus").filter(k => get(k) != none).map(k => show-as(k, hs))
-  if left-col.len() + right-col.len() > 0 {
-    v(0.4em)
-    grid(columns: (1fr, 1fr),
-      align(left, left-col.join(linebreak())),
-      align(right, right-col.join(linebreak())),
-    )
+  let credits = (left-col, right-col).filter(c => c.len() > 0)
+
+  let body = {
+    if items.len() > 0 or corner != none {
+      set text(top-edge: "cap-height", bottom-edge: "baseline")
+      if corner == none {
+        align(center, middle)
+      } else {
+        // As wide again on the right, to keep the title in the middle; on a
+        // page too narrow for both, the part's name goes above the title.
+        layout(size => {
+          let w = measure(corner).width + 1pt
+          let gap = 0.8em.to-absolute()
+          if measure(middle).width + 2 * (w + gap) <= size.width {
+            grid(columns: (w, 1fr, w), column-gutter: gap, align(left + top, corner), align(center, middle), [])
+          } else {
+            stack(dir: ttb, spacing: gap, align(left, corner), align(center, middle))
+          }
+        })
+      }
+    }
+    if credits.len() > 0 {
+      v(0.4em)
+      // One side alone has the whole width.
+      grid(columns: credits.map(_ => 1fr),
+        ..if left-col.len() > 0 { (align(left, left-col.join(linebreak())),) },
+        ..if right-col.len() > 0 { (align(right, right-col.join(linebreak())),) },
+      )
+    }
+    v(1.2em)
   }
-  v(1.2em)
+  if fit == none { return body }
+  // A page that fits the music has no width to align against: give the block
+  // the width of the music, or its own if it is wider.
+  context {
+    let wide(it) = measure(it).width
+    let sides = credits.map(c => wide(c.join(linebreak())))
+    let row = if sides.len() == 2 { 2 * calc.max(..sides) + 1em.to-absolute() } else { sides.at(0, default: 0pt) }
+    // (A hair more than measured, so that nothing wraps by rounding.)
+    let own = calc.max(wide(middle), if corner == none { 0pt } else { wide(corner) }, row) + 0.1pt
+    block(width: calc.min(calc.max(own, fit.min), fit.max), above: 0pt, below: 0pt, body)
+  }
+}
+
+/// The widths a title block may take over an engraving on a page that fits
+/// the music (`title-block`'s `fit`): at least the widest system's, at most
+/// the longest line's. `none` when the page has a width.
+#let _title-fit(data) = {
+  if data.page.width_mm != none { return none }
+  let sp = staff-space-of(data)
+  let widest = calc.max(0pt, ..data.systems.map(s => s.width * sp))
+  (min: widest, max: calc.max(widest, calc.min(170mm, data.page.line_width * sp)))
 }
 
 /// Engrave and place a score in the document, filling the available width.
@@ -847,7 +877,7 @@
     if m.lead >= 2 { pagebreak(to: "odd") }
   }
   [#metadata((rastrum-music: (id, "start")))]
-  if p.at("title-block") { title-block(data.header, style: st, font: font, rules: rules, scope: scope, part-name: part, border: border) }
+  if p.at("title-block") { title-block(data.header, style: st, font: font, rules: rules, scope: scope, part-name: part, border: border, fit: _title-fit(data)) }
   render-systems(data, system-gap: system-gap, styles: styles, font: font, page-breaks: true, scope: scope)
   [#metadata((rastrum-music: (id, "end")))]
   // A booklet has a multiple of four pages; `rastrum compile` imposes them.
@@ -864,9 +894,9 @@
 }
 
 /// A complete standalone score document: page setup, title block, systems.
-/// Paper, margins and staff size follow the style (`page.size`: `"a4"` by
-/// default, any paper name, `"auto"` to fit the music, with narrow margins, or
-/// `"230mm x 305mm"`).
+/// Paper, margins and staff size follow the style (`page.size`: `"auto"` by
+/// default, which fits the page to the music, with narrow margins; any paper
+/// name; or `"230mm x 305mm"`).
 #let score-document(
   source,
   paper: none,

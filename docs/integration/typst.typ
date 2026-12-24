@@ -89,7 +89,7 @@ music. Use it as the whole content of a `.typ` file:
 #score-document(read("score.ras"), paper: "us-letter", style: ("condense.enabled": true))
 ```
 
-Arguments: `source`, `paper` (sets `page.size`), `landscape` (bool), `style`,
+Arguments: `source`, `paper` (sets `page.size`; without it, the score's own, or a page fitted to the music), `landscape` (bool, for a page with a paper size), `style`,
 `font`, `loader`, `files`, plus `transpose`, `parts`, `part` and `movements`.
 
 In a work with #cross-link("/guide/movements.typ")[movements], each movement starts with

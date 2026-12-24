@@ -12,7 +12,7 @@
 //!   whole example with the part-score template), `page` (show whole pages on the
 //!   score's paper, as `rastrum compile` writes them) or `snippet` (show the
 //!   music cropped, as `rastrum compile --paper auto`). Without either, an
-//!   example that sets the paper, margins, page numbers or a copyright line
+//!   example with a `#set page(…)` rule
 //!   is shown on its pages and every other example as a snippet. Either way
 //!   the example goes through the same Typst typesetting as the command line,
 //!   so its fonts, title block and layout are the real output.
@@ -190,7 +190,7 @@ fn html_escape(s: &str) -> String {
 
 /// Settings in an example that only show on a whole page: it is then drawn on
 /// its paper rather than as a snippet.
-const PAGE_SETTINGS: [&str; 9] = ["page.size", "page.orientation", "page.width", "page.height", "page.margin", "page.page-numbers", "copyright", "#set page", "#set info"];
+const PAGE_SETTINGS: [&str; 7] = ["page.size", "page.orientation", "page.width", "page.height", "page.margin", "page.page-numbers", "#set page"];
 
 fn example(info: &str, body: &str, files: &mut HashMap<String, String>) -> Result<String, String> {
     let mut hide_source = false;
@@ -498,7 +498,7 @@ mod tests {
         let md = "# T\n\n```rastrum\n#part(flute)[ c4 d e f ]\n```\n\n{{#rastrum style-reference beams}}\n\n```toml\n```rastrum\n```\n";
         let out = process(md).unwrap();
         assert!(out.contains("<div class=\"rastrum-output\"><svg"));
-        let page = process("```rastrum,page\n#set info(title: [T])\n#part(flute)[ c4 ]\n```\n").unwrap();
+        let page = process("```rastrum\n#set info(title: [T])\n#set page(paper: \"a4\")\n#part(flute)[ c4 ]\n```\n").unwrap();
         assert!(page.contains("rastrum-page") && page.contains("<code>a4</code> · 210 × 297 mm · 1 page"), "{page}");
         assert!(out.contains("`beams.thickness`"));
         assert!(out.contains("```toml\n```rastrum\n```"));
