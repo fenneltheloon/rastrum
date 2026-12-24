@@ -11,9 +11,10 @@
 //! engraver rather than by Typst: it is found by path or by family name in the
 //! same places, with its metadata beside it or in the standard SMuFL folders.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use rastrum_core::{MusicFont, MusicFontRequest};
 #[cfg(feature = "embed-typst")]
@@ -21,8 +22,8 @@ use typst::text::FontInfo;
 #[cfg(feature = "embed-typst")]
 use typst_kit::fonts::FontPath;
 
-/// Where fonts come from, set once from the command line and rastrum.toml.
-#[derive(Clone, Debug, Default)]
+/// Where fonts come from: the command line and rastrum.toml.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct FontConfig {
     /// Folders (searched recursively) and font files.
     pub paths: Vec<PathBuf>,
@@ -30,16 +31,52 @@ pub struct FontConfig {
     pub ignore_system: bool,
 }
 
-static CONFIG: OnceLock<FontConfig> = OnceLock::new();
+/// The process's configuration, from its command line.
+static CONFIG: OnceLock<Arc<FontConfig>> = OnceLock::new();
+
+thread_local! {
+    /// The configuration of the project this thread is compiling, in the
+    /// language server.
+    static PROJECT: RefCell<Option<Arc<FontConfig>>> = const { RefCell::new(None) };
+}
 
 /// Set the font configuration. Call before the first compilation; later
 /// calls are ignored.
 pub fn configure(cfg: FontConfig) {
-    let _ = CONFIG.set(cfg);
+    let _ = CONFIG.set(Arc::new(cfg));
 }
 
-pub fn config() -> &'static FontConfig {
-    CONFIG.get_or_init(FontConfig::default)
+/// Compile with a project's fonts on this thread from now on: `cfg`'s paths,
+/// then the process's own. The language server serves projects with different
+/// `[fonts]` settings, which can also change while it runs.
+pub fn configure_project(mut cfg: FontConfig) {
+    let base = process_config();
+    cfg.paths.extend(base.paths.iter().cloned());
+    cfg.ignore_system |= base.ignore_system;
+    PROJECT.with(|p| *p.borrow_mut() = Some(Arc::new(cfg)));
+}
+
+fn process_config() -> Arc<FontConfig> {
+    CONFIG.get_or_init(Default::default).clone()
+}
+
+/// The configuration to compile with on this thread.
+pub fn config() -> Arc<FontConfig> {
+    PROJECT.with(|p| p.borrow().clone()).unwrap_or_else(process_config)
+}
+
+/// A value computed once for each font configuration, and kept: a process
+/// sees few of them.
+pub struct PerConfig<T: 'static>(Mutex<Option<HashMap<Arc<FontConfig>, &'static T>>>);
+
+impl<T> PerConfig<T> {
+    pub const fn new() -> Self {
+        PerConfig(Mutex::new(None))
+    }
+
+    pub fn get(&self, init: impl FnOnce() -> T) -> &'static T {
+        self.0.lock().unwrap().get_or_insert_with(HashMap::new).entry(config()).or_insert_with(|| Box::leak(Box::new(init())))
+    }
 }
 
 /// `RASTRUM_FONT_PATHS`: paths separated as in `PATH`.
@@ -63,11 +100,14 @@ pub fn user_fonts() -> Vec<(FontPath, FontInfo)> {
     out
 }
 
-/// The system's fonts, scanned once.
+/// The system's fonts, scanned once; none if they are left out.
 #[cfg(feature = "embed-typst")]
 fn system_fonts() -> &'static [(PathBuf, FontInfo)] {
+    if config().ignore_system {
+        return &[];
+    }
     static SYSTEM: OnceLock<Vec<(PathBuf, FontInfo)>> = OnceLock::new();
-    SYSTEM.get_or_init(|| if config().ignore_system { vec![] } else { typst_kit::fonts::system().map(|(p, i)| (p.path, i)).collect() })
+    SYSTEM.get_or_init(|| typst_kit::fonts::system().map(|(p, i)| (p.path, i)).collect())
 }
 
 /// The folders where SMuFL fonts keep their metadata
@@ -123,9 +163,7 @@ fn find_family(family: &str) -> Option<(PathBuf, u32, String)> {
     static SYSTEM: OnceLock<fontdb::Database> = OnceLock::new();
     let system = SYSTEM.get_or_init(|| {
         let mut db = fontdb::Database::new();
-        if !config().ignore_system {
-            db.load_system_fonts();
-        }
+        db.load_system_fonts();
         db
     });
     let pick = |db: &fontdb::Database| {
@@ -140,7 +178,7 @@ fn find_family(family: &str) -> Option<(PathBuf, u32, String)> {
             .min_by_key(|(score, ..)| *score)
             .map(|(_, p, i, n)| (p, i, n))
     };
-    pick(&user).or_else(|| pick(system))
+    pick(&user).or_else(|| if config().ignore_system { None } else { pick(system) })
 }
 
 /// The family name of a font file's first face.
@@ -178,8 +216,8 @@ pub fn music_font(req: &MusicFontRequest, base: &Path) -> Result<Option<&'static
     if req.font.is_empty() {
         return Ok(None);
     }
-    static CACHE: Mutex<Option<HashMap<(String, String, Vec<String>, PathBuf), Option<&'static MusicFont>>>> = Mutex::new(None);
-    let key = (req.font.clone(), req.metadata.clone(), req.variations.clone(), base.to_path_buf());
+    static CACHE: Mutex<Option<HashMap<(Arc<FontConfig>, String, String, Vec<String>, PathBuf), Option<&'static MusicFont>>>> = Mutex::new(None);
+    let key = (config(), req.font.clone(), req.metadata.clone(), req.variations.clone(), base.to_path_buf());
     let variations = rastrum_core::glyphs::parse_variations(&req.variations).map_err(|e| format!("music.variations: {e}"))?;
     if let Some(hit) = CACHE.lock().unwrap().as_ref().and_then(|c| c.get(&key).copied()) {
         return Ok(hit);
@@ -226,6 +264,23 @@ pub fn music_font(req: &MusicFontRequest, base: &Path) -> Result<Option<&'static
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_project_has_its_own_fonts() {
+        let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/bravura");
+        let find = |paths: Vec<PathBuf>| {
+            configure_project(FontConfig { paths, ignore_system: true });
+            let req = MusicFontRequest { font: "Bravura".into(), ..Default::default() };
+            music_font(&req, Path::new(".")).unwrap().is_some()
+        };
+        assert!(!find(vec![]));
+        assert!(find(vec![assets.clone()]), "the font path is new");
+        assert!(!find(vec![]), "and another project does not have it");
+        static COUNT: PerConfig<usize> = PerConfig::new();
+        let none = COUNT.get(|| config().paths.len());
+        configure_project(FontConfig { paths: vec![assets], ignore_system: true });
+        assert_eq!(*COUNT.get(|| config().paths.len()), none + 1);
+    }
 
     #[test]
     fn paths_and_names() {

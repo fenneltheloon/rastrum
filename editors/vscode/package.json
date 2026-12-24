@@ -86,6 +86,7 @@
         "rastrum.preview.syncScroll": { "type": "boolean", "default": false, "description": "The editor follows the preview as you scroll it." },
         "rastrum.preview.openIn": { "type": "string", "enum": ["editor", "browser"], "default": "editor", "description": "Where the preview opens." },
         "rastrum.compileArgs": { "type": "array", "items": { "type": "string" }, "default": [], "markdownDescription": "Extra command-line options for every compilation, such as `[\"--paper\", \"a5\"]` or `[\"--condensed\"]`." },
+        "rastrum.updateOn": { "type": "string", "enum": ["type", "save"], "default": "type", "enumDescriptions": ["At a pause in typing", "When you save. Auto save does not count"], "description": "When errors, inlay hints and the preview update." },
         "rastrum.debounce": { "type": "number", "default": 200, "description": "Milliseconds to wait after typing before checking and recompiling." }
       }
     }

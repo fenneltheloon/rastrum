@@ -15,13 +15,16 @@ Settings (in `settings.json`):
     "rastrum": {
       "initialization_options": {
         "inlayHints": { "barNumbers": "every", "pitches": true },
-        "preview": { "openBrowser": true }
+        "preview": { "openBrowser": true },
+        "updateOn": "type"
       }
     }
   },
   "inlay_hints": { "enabled": true }
 }
 ```
+
+`"updateOn": "save"` checks and updates the preview only when you save.
 
 Zed has no buttons for extensions, so the preview and exports are tasks:
 copy `tasks.json` from this folder into `.zed/tasks.json` of your project

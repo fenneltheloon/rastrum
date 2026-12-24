@@ -265,8 +265,9 @@ fn merged_packages(user: &Path, ours: &Path, dir: &Path) -> bool {
 /// The families and characters of the fonts rastrum brings (the bundled
 /// Noto fonts and the font paths), read once.
 fn own_fonts() -> &'static (std::collections::HashSet<String>, std::collections::HashSet<char>) {
-    static FONTS: OnceLock<(std::collections::HashSet<String>, std::collections::HashSet<char>)> = OnceLock::new();
-    FONTS.get_or_init(|| {
+    type Own = (std::collections::HashSet<String>, std::collections::HashSet<char>);
+    static FONTS: crate::fonts::PerConfig<Own> = crate::fonts::PerConfig::new();
+    FONTS.get(|| {
         let mut db = fontdb::Database::new();
         if let Ok(s) = support() {
             db.load_fonts_dir(s.join("fonts"));

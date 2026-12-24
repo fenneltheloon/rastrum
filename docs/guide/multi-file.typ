@@ -175,6 +175,9 @@ With it:
   part of movement III. Errors are reported as for the whole project. Without
   a project file, compiling an included file on its own works as before.
 - `build` writes to `output`: `build/score.pdf` and `build/score.parts/`.
+- Editors use it too: the errors, the preview and the exports of any file of the
+  project are the ones the command line gives. See
+  #cross-link("/integration/language-server.typ", reference: <the-main-file>)[Language server].
 
 `rastrum build --watch` (on `compile` and `parts` too) rebuilds whenever any
 file of the project changes, until you stop it with Ctrl-C, and `rastrum preview` shows the score in the browser as you edit any of its files. An edit

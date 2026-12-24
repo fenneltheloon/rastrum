@@ -79,6 +79,13 @@ struct Args {
     typst: Option<PathBuf>,
 }
 
+impl Args {
+    /// Where the command line and the project look for fonts.
+    fn font_config(&self) -> fonts::FontConfig {
+        fonts::FontConfig { paths: self.font_paths.clone(), ignore_system: self.ignore_system_fonts }
+    }
+}
+
 /// Whether diagnostics are drawn in colour (`--color`).
 static COLOR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -123,9 +130,9 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let mut paths = args.font_paths.clone();
-    paths.extend(fonts::env_paths());
-    fonts::configure(fonts::FontConfig { paths, ignore_system: args.ignore_system_fonts });
+    let mut font_config = args.font_config();
+    font_config.paths.extend(fonts::env_paths());
+    fonts::configure(font_config);
     external::configure(args.typst.clone());
     if args.cmd == "preview" {
         return watch::preview(&args);
@@ -183,14 +190,16 @@ struct Project {
     path: PathBuf,
     src: String,
     files: RefCell<HashMap<String, String>>,
+    /// The revision of each file's text, "" for the main file (see `overlay`).
+    revisions: RefCell<HashMap<String, overlay::Revision>>,
 }
 
 impl Project {
     fn open(args: &Args) -> Result<Project, String> {
         let path = args.input.clone().ok_or("missing input file")?;
         watch::depend_on([path.clone()]);
-        let src = overlay::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-        Ok(Project { path, src, files: RefCell::new(HashMap::new()) })
+        let (src, rev) = overlay::read_revision(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        Ok(Project { path, src, files: RefCell::new(HashMap::new()), revisions: RefCell::new(HashMap::from([(String::new(), rev)])) })
     }
 
     fn dir(&self) -> PathBuf {
@@ -204,7 +213,8 @@ impl Project {
         }
         let p = self.dir().join(rel);
         watch::depend_on([p.clone()]);
-        let text = overlay::read(&p).map_err(|e| format!("cannot read {}: {e}", p.display()))?;
+        let (text, rev) = overlay::read_revision(&p).map_err(|e| format!("cannot read {}: {e}", p.display()))?;
+        self.revisions.borrow_mut().insert(rel.to_string(), rev);
         self.files.borrow_mut().insert(rel.to_string(), text.clone());
         Ok(text)
     }
@@ -302,18 +312,41 @@ struct ProjectConfig {
     output: Option<PathBuf>,
 }
 
+/// The nearest `rastrum.toml` at or above `dir`.
+fn config_file(dir: &Path) -> Option<PathBuf> {
+    let start = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    start.ancestors().map(|d| d.join("rastrum.toml")).find(|f| f.is_file())
+}
+
 /// The nearest `rastrum.toml` at or above `dir`: its folder and settings.
 fn find_config(dir: &Path) -> Result<Option<(PathBuf, Config)>, String> {
-    let start = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
-    for d in start.ancestors() {
-        let f = d.join("rastrum.toml");
-        if f.is_file() {
-            let text = std::fs::read_to_string(&f).map_err(|e| format!("cannot read {}: {e}", f.display()))?;
-            let cfg: Config = toml::from_str(&text).map_err(|e| format!("{}: {e}", f.display()))?;
-            return Ok(Some((d.to_path_buf(), cfg)));
-        }
+    let Some(f) = config_file(dir) else { return Ok(None) };
+    let text = std::fs::read_to_string(&f).map_err(|e| format!("cannot read {}: {e}", f.display()))?;
+    let cfg: Config = toml::from_str(&text).map_err(|e| format!("{}: {e}", f.display()))?;
+    Ok(Some((f.parent().unwrap_or(dir).to_path_buf(), cfg)))
+}
+
+/// What is wrong with a `rastrum.toml`, for editors to show in it: the
+/// message and the bytes it is about.
+fn config_problem(text: &str, root: &Path) -> Option<(String, std::ops::Range<usize>)> {
+    /// Only where the main file is named.
+    #[derive(serde::Deserialize)]
+    struct Main {
+        main: Option<toml::Spanned<PathBuf>>,
     }
-    Ok(None)
+    #[derive(serde::Deserialize)]
+    struct Named {
+        project: Option<Main>,
+    }
+    if let Err(e) = toml::from_str::<Config>(text) {
+        return Some((e.message().to_string(), e.span().unwrap_or(0..0)));
+    }
+    let main = toml::from_str::<Named>(text).ok()?.project?.main?;
+    let path = root.join(main.get_ref());
+    match std::fs::canonicalize(&path) {
+        Ok(_) => None,
+        Err(e) => Some((format!("cannot read the main file {}: {e}", path.display()), main.span())),
+    }
 }
 
 /// Apply the project around the input, if any: the main file when no input is
@@ -367,8 +400,8 @@ fn in_project(mut a: Args) -> Result<Args, String> {
     let main_dir = main.parent().unwrap_or(Path::new("."));
     let Ok(rel) = input.strip_prefix(main_dir) else { return Ok(a) };
     let rel = rel.to_string_lossy().replace('\\', "/");
-    let src = std::fs::read_to_string(&main).map_err(|e| format!("cannot read {}: {e}", main.display()))?;
-    let load = |p: &str| std::fs::read_to_string(main_dir.join(p)).map_err(|e| e.to_string());
+    let src = overlay::read(&main).map_err(|e| format!("cannot read {}: {e}", main.display()))?;
+    let load = |p: &str| overlay::read(&main_dir.join(p)).map_err(|e| e.to_string());
     let Some(owner) = rastrum_core::file_owner(&src, &load, &rel) else { return Ok(a) };
     eprintln!("{} is part of {}: engraving it in context", rel, main.display());
     if a.output.is_none() {
@@ -408,7 +441,7 @@ fn ras_document(project: &Project, opts: &Options) -> Result<Doc, String> {
         }
     };
     project.report(&engraved.diagnostics);
-    srcmap::record(&engraved, &project.path, &project.dir());
+    srcmap::record(&engraved, &project.path, &project.dir(), project.revisions.borrow().clone());
     typeset_with(&engraved, project.dir(), Some(project))
 }
 

@@ -11,8 +11,8 @@ it.
 
 = What it does
 <what-it-does>
-#strong[Diagnostics.] Every error and warning of `rastrum check`, as you type,
-in every file of the project (a file the main file includes gets its own).
+#strong[Diagnostics.] Every error and warning of `rastrum check`, as you type
+(or #link(<when-it-updates>)[only when you save]), in every file of the project (a file the main file includes gets its own).
 Each has its code (`E0006`; `rastrum explain E0006` explains it), its notes
 and help, and the places it relates to. Where the compiler suggests a fix
 (`#stacato` → `#staccato`), the editor offers it as a quick fix.
@@ -66,19 +66,60 @@ their uses; `#include "path"` is a link to the file.
 
 #strong[The preview], below.
 
-= The main file
+= The project
 <the-main-file>
 A file that another includes is checked as part of the whole project: the
 main file named by `rastrum.toml`, or else a `.ras` file in the same folder
 or up to two above that includes it. Its diagnostics, hints and hovers then
 know the key, meter, variables and parts the main file sets.
 
+Everything in `rastrum.toml` applies as on the command line, to the
+diagnostics, the preview and the exports:
+
+#table(
+  columns: 2,
+  table.header([Setting], [In the editor]),
+  [`[project] main`],
+  [the file that is compiled, whichever of the project's files you are in. The
+    preview of an included file shows its movement, or its part of the movement],
+  [`[project] output`],
+  [where #emph[Export Full Score and Parts] (`rastrum.exportParts`) writes, as
+    `rastrum build` does],
+  [`[fonts]`],
+  [the text and music fonts],
+)
+
+Two projects open in one editor each use their own. A change to `rastrum.toml`
+applies when the file is saved, and so does a change made outside the editor to
+a file the project includes, if the editor can watch files for the server
+(otherwise at the next check). A mistake in `rastrum.toml`, such as an unknown
+setting or a main file that does not exist, is shown as an error in it. After
+adding a font to a folder that is already in `[fonts] paths`, restart the server.
+
+= When it updates
+<when-it-updates>
+The setting `updateOn` says when the diagnostics, the inlay hints and the preview
+update:
+
+- `type`, the default: at each pause in typing (`debounce`), from the unsaved
+  text.
+- `save`: only when you save. Saves the editor makes by itself, after a delay or
+  when it loses the focus, do not count, in editors that say why they save (the
+  reason in `textDocument/willSave`; VS Code does). In an editor that does not
+  say, every save counts.
+
+Between saves the hints and the preview show the score as it was last checked,
+but still find their place in the text you have edited since: a click in the
+preview selects the right note, and the preview follows the cursor. Opening a
+file, and the preview and export commands, always use the text as it is.
+
 = The preview
 <the-preview>
 The command `rastrum.preview` starts the #cross-link("/integration/live-preview.typ")[live preview]
 inside the language server and returns its address; the editor shows it (VS
 Code beside the editor, others in the browser). The preview compiles from the
-editor's unsaved text, so it follows typing, not saving.
+editor's unsaved text, so it follows typing, not saving (unless
+#link(<when-it-updates>)[`updateOn`] is `save`).
 
 - #strong[Click-to-source.] A click on a note, rest or chord, or on a dynamic,
   hairpin, slur, tie, text, mark, lyric, chord symbol, line, clef, key
@@ -106,13 +147,15 @@ with `workspace/didChangeConfiguration`:
   "inlayHints": { "barNumbers": "every", "barPrefix": "m.", "pitches": false, "durations": false },
   "preview": { "followCursor": true, "syncScroll": false, "openBrowser": false, "port": 0 },
   "compileArgs": ["--paper", "a5"],
+  "updateOn": "type",
   "debounce": 200
 }
 ```
 
 `preview.openBrowser` opens the preview in the browser when it starts, for
 editors without a web view. `preview.port` fixes its port (0: any free one).
-`compileArgs` are command-line options for every compilation. `debounce` is
+`compileArgs` are command-line options for every compilation. `updateOn` is
+`type` or `save` (#link(<when-it-updates>)[When it updates]). `debounce` is
 how long to wait after a keystroke before checking, in milliseconds.
 
 = Commands
@@ -137,7 +180,9 @@ URI.
   [`{ "path" }`, next to the main file],
   [`rastrum.exportParts`],
   [uri],
-  [`{ "path" }`: the full score, and every part score in `<score>.parts/`],
+  [`{ "path" }`, the folder of part scores: the whole project's full score and
+    every part score in `<score>.parts/`, in the project's `output` folder if it
+    names one],
   [`rastrum.profile`],
   [uri],
   [`{ "markdown" }`: the #cross-link("/integration/cli.typ", reference: <rastrum-profile>)[profile] table],
@@ -168,5 +213,6 @@ URI.
 = Protocol notes
 <protocol-notes>
 Positions are UTF-16, the protocol's default. Documents are synchronized
-whole on every change. Diagnostics are published for every file of a
+whole on every change. The server registers for changes to `**/rastrum.toml` and
+`**/*.ras` (`workspace/didChangeWatchedFiles`) with clients that allow it. Diagnostics are published for every file of a
 project, with the document's version.

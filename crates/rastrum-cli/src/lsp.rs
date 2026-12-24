@@ -13,6 +13,10 @@
 //! - commands for the editors' buttons: export (PDF, SVG, PNG, every part
 //!   score), profile, preview.
 //!
+//! A file is compiled as the command line compiles it: with the main file,
+//! fonts and output folder of the nearest `rastrum.toml`, which the client is
+//! asked to watch.
+//!
 //! Commands (`workspace/executeCommand`), each taking the document's URI
 //! first:
 //!
@@ -26,7 +30,7 @@
 //! | `rastrum.profile` | uri | `{ markdown }` |
 //! | `rastrum.templates` | | the score templates |
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -42,6 +46,7 @@ use rastrum_ide::HintConfig;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::overlay::{Revision, Side};
 use crate::preview::Preview;
 use crate::Args;
 
@@ -54,8 +59,21 @@ struct Settings {
     preview: PreviewSettings,
     /// Extra command-line options for every compilation (`--paper a5`).
     compile_args: Vec<String>,
+    /// When to check, and update the preview.
+    update_on: UpdateOn,
     /// How long to wait after a keystroke before checking, in ms.
     debounce: Option<u64>,
+}
+
+/// When the diagnostics, the hints and the preview update.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum UpdateOn {
+    /// At a pause in typing.
+    #[default]
+    Type,
+    /// When the user saves; not when the editor saves by itself.
+    Save,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -85,6 +103,8 @@ struct Doc {
 /// The analysis of one project (a main file and what it includes).
 struct Project {
     analysis: Arc<Analysis>,
+    /// The revision of each file that was analyzed (see `overlay`).
+    revisions: HashMap<String, Revision>,
     /// The main file's folder: event and diagnostic files are relative to it.
     dir: PathBuf,
     main: PathBuf,
@@ -94,9 +114,25 @@ struct Project {
 
 struct PreviewHandle {
     preview: Preview,
+    /// The file it was opened on, and the main file of its project.
+    path: PathBuf,
     main: PathBuf,
     compile: Sender<Args>,
-    args: Args,
+}
+
+impl PreviewHandle {
+    /// Compile the preview again, on its own thread.
+    fn compile(&mut self, args: Args) {
+        if let Some(main) = args.input.as_ref().filter(|m| **m != self.main) {
+            self.main = main.clone();
+            self.preview.set_title(&file_name(main));
+        }
+        let _ = self.compile.send(args);
+    }
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default()
 }
 
 struct Server {
@@ -109,6 +145,12 @@ struct Server {
     deadline: Option<Instant>,
     preview: Option<PreviewHandle>,
     hint_refresh: bool,
+    /// The main file each document was last checked in.
+    mains: HashMap<Url, PathBuf>,
+    /// The `rastrum.toml` files with an error shown in them.
+    bad_configs: HashSet<PathBuf>,
+    /// Documents the editor is saving by itself.
+    auto_saves: HashSet<Url>,
 }
 
 static NEXT_ID: AtomicI32 = AtomicI32::new(1);
@@ -135,7 +177,7 @@ pub fn run() -> ExitCode {
 /// Serve one client on `conn` until it exits: true after a clean shutdown.
 fn serve(conn: Connection) -> bool {
     let caps = json!({
-        "textDocumentSync": { "openClose": true, "change": 1, "save": { "includeText": false } },
+        "textDocumentSync": { "openClose": true, "change": 1, "willSave": true, "save": { "includeText": false } },
         "completionProvider": { "triggerCharacters": ["#", "@", "-", "(", ",", " "], "resolveProvider": false },
         "hoverProvider": true,
         "inlayHintProvider": true,
@@ -165,7 +207,12 @@ fn serve(conn: Connection) -> bool {
         settings = serde_json::from_value(o.clone()).unwrap_or_default();
     }
     let hint_refresh = init.pointer("/capabilities/workspace/inlayHint/refreshSupport").and_then(Value::as_bool).unwrap_or(false);
-    let mut server = Server { out: conn.sender.clone(), docs: HashMap::new(), settings, projects: HashMap::new(), dirty: vec![], deadline: None, preview: None, hint_refresh };
+    let mut server = Server { out: conn.sender.clone(), docs: HashMap::new(), settings, projects: HashMap::new(), dirty: vec![], deadline: None, preview: None, hint_refresh, mains: HashMap::new(), bad_configs: HashSet::new(), auto_saves: HashSet::new() };
+    if init.pointer("/capabilities/workspace/didChangeWatchedFiles/dynamicRegistration").and_then(Value::as_bool).unwrap_or(false) {
+        let watchers = json!([{ "globPattern": "**/rastrum.toml" }, { "globPattern": "**/*.ras" }]);
+        let registration = json!({ "id": "rastrum-files", "method": "workspace/didChangeWatchedFiles", "registerOptions": { "watchers": watchers } });
+        request(&server.out, "client/registerCapability", json!({ "registrations": [registration] }));
+    }
     eprintln!("rastrum lsp {} ready", env!("CARGO_PKG_VERSION"));
     let ok = server.main_loop(&conn.receiver, &conn);
     drop(server);
@@ -236,11 +283,27 @@ impl Server {
                 if let Ok(path) = uri.to_file_path() {
                     crate::overlay::set(&path, Some(doc.text.clone()));
                 }
-                let wait = Duration::from_millis(self.settings.debounce.unwrap_or(200));
-                self.mark(uri, wait);
+                if self.settings.update_on == UpdateOn::Type {
+                    self.mark(uri, self.debounce());
+                }
+            }
+            // Comes before every save, with the reason for it.
+            "textDocument/willSave" => {
+                if let Ok(p) = serde_json::from_value::<lsp::WillSaveTextDocumentParams>(n.params) {
+                    if p.reason == lsp::TextDocumentSaveReason::MANUAL {
+                        self.auto_saves.remove(&p.text_document.uri);
+                    } else {
+                        self.auto_saves.insert(p.text_document.uri);
+                    }
+                }
             }
             "textDocument/didSave" => {
                 if let Ok(p) = serde_json::from_value::<lsp::DidSaveTextDocumentParams>(n.params) {
+                    // Auto save never checks: typing already did, or the
+                    // user asked to wait until they save.
+                    if self.auto_saves.remove(&p.text_document.uri) {
+                        return;
+                    }
                     self.mark(p.text_document.uri, Duration::ZERO);
                 }
             }
@@ -250,13 +313,29 @@ impl Server {
                         crate::overlay::set(&path, None);
                     }
                     self.docs.remove(&p.text_document.uri);
+                    self.mains.remove(&p.text_document.uri);
+                    self.auto_saves.remove(&p.text_document.uri);
+                }
+            }
+            "workspace/didChangeWatchedFiles" => {
+                let Ok(p) = serde_json::from_value::<lsp::DidChangeWatchedFilesParams>(n.params) else { return };
+                for change in p.changes {
+                    if let Ok(path) = change.uri.to_file_path() {
+                        self.changed_on_disk(&path);
+                    }
                 }
             }
             "workspace/didChangeConfiguration" => {
                 if let Ok(p) = serde_json::from_value::<lsp::DidChangeConfigurationParams>(n.params) {
                     let s = p.settings.get("rastrum").cloned().unwrap_or(p.settings);
                     if let Ok(s) = serde_json::from_value::<Settings>(s) {
+                        let recheck = s.compile_args != self.settings.compile_args || s.update_on != self.settings.update_on;
                         self.settings = s;
+                        if recheck {
+                            for uri in self.docs.keys().cloned().collect::<Vec<_>>() {
+                                self.mark(uri, Duration::ZERO);
+                            }
+                        }
                         if let Some(p) = &self.preview {
                             p.preview.set_sync_scroll(self.settings.preview.sync_scroll);
                         }
@@ -267,6 +346,36 @@ impl Server {
                 }
             }
             _ => {}
+        }
+    }
+
+    fn debounce(&self) -> Duration {
+        Duration::from_millis(self.settings.debounce.unwrap_or(200))
+    }
+
+    /// A `rastrum.toml` or a score was written, created or deleted: check the
+    /// open documents it may affect.
+    fn changed_on_disk(&mut self, path: &Path) {
+        let path = canonical(path);
+        let is_config = path.file_name().is_some_and(|n| n == "rastrum.toml");
+        let open: Vec<(Url, PathBuf)> = self.docs.keys().filter_map(|u| Some((u.clone(), canonical(&u.to_file_path().ok()?)))).collect();
+        // What is open is compiled from the editor, not the disk.
+        if !is_config && open.iter().any(|(_, p)| *p == path) {
+            return;
+        }
+        if is_config && !path.is_file() {
+            self.check_config(&path);
+        }
+        let Some(changed_dir) = path.parent() else { return };
+        for (uri, doc) in open {
+            let affected = if is_config {
+                doc.starts_with(changed_dir)
+            } else {
+                self.mains.get(&uri).and_then(|m| canonical(m).parent().map(|d| changed_dir.starts_with(d))).unwrap_or(false)
+            };
+            if affected {
+                self.mark(uri, self.debounce());
+            }
         }
     }
 
@@ -285,32 +394,76 @@ impl Server {
     fn check_dirty(&mut self) {
         let dirty = std::mem::take(&mut self.dirty);
         let mut mains = vec![];
+        let mut configs = HashSet::new();
         for uri in dirty {
             let Ok(path) = uri.to_file_path() else { continue };
             if path.extension().is_some_and(|e| e == "typ") {
                 continue;
             }
+            if let Some(config) = path.parent().and_then(crate::config_file) {
+                if configs.insert(config.clone()) {
+                    self.check_config(&config);
+                }
+            }
             let args = project_args(&path, &self.settings.compile_args);
             if let Some(main) = args.input.clone() {
+                if self.docs.contains_key(&uri) {
+                    let before = self.mains.insert(uri, main.clone());
+                    if let Some(old) = before.filter(|old| *old != main && !self.mains.values().any(|m| m == old)) {
+                        self.forget(&old);
+                    }
+                }
                 if !mains.iter().any(|(m, _): &(PathBuf, Args)| *m == main) {
                     mains.push((main, args));
                 }
             }
         }
-        for (main, args) in mains {
-            self.analyze(&main, &args);
+        for (main, args) in &mains {
+            self.analyze(main, args);
         }
         if self.hint_refresh {
             request(&self.out, "workspace/inlayHint/refresh", Value::Null);
         }
         // The preview compiles in its own thread.
-        if let Some(p) = &self.preview {
-            let _ = p.compile.send(p.args.clone());
+        let compile_args = &self.settings.compile_args;
+        if let Some(p) = &mut self.preview {
+            // Asked again each time: rastrum.toml may have changed.
+            let args = preview_args(&p.path, compile_args);
+            let typst = p.path.extension().is_some_and(|e| e == "typ");
+            if typst || args.input.as_ref().is_some_and(|m| mains.iter().any(|(main, _)| main == m)) {
+                p.compile(args);
+            }
+        }
+    }
+
+    /// Show what is wrong with a `rastrum.toml` in it, or that nothing is
+    /// any more.
+    fn check_config(&mut self, config: &Path) {
+        // Deleted: nothing is wrong with it.
+        let text = std::fs::read_to_string(config).unwrap_or_default();
+        let problem = crate::config_problem(&text, config.parent().unwrap_or(Path::new(".")));
+        if problem.is_some() {
+            self.bad_configs.insert(config.to_path_buf());
+        } else if !self.bad_configs.remove(config) {
+            return;
+        }
+        let Ok(uri) = Url::from_file_path(config) else { return };
+        let diagnostics: Vec<Value> = problem.into_iter().map(|(message, at)| json!({ "range": range(&text, at.start, at.end), "severity": 1, "source": "rastrum", "message": message })).collect();
+        notify(&self.out, "textDocument/publishDiagnostics", json!({ "uri": uri, "diagnostics": diagnostics }));
+    }
+
+    /// Drop a project no open document belongs to any more, and its
+    /// diagnostics.
+    fn forget(&mut self, main: &Path) {
+        let Some(project) = self.projects.remove(main) else { return };
+        for uri in project.published {
+            notify(&self.out, "textDocument/publishDiagnostics", json!({ "uri": uri, "diagnostics": [] }));
         }
     }
 
     /// Check a project and publish its diagnostics.
     fn analyze(&mut self, main: &Path, args: &Args) {
+        crate::fonts::configure_project(args.font_config());
         let Ok(project) = crate::Project::open(args) else { return };
         let mut opts = project.with_music_font(&crate::engrave_opts(args));
         // Every part and movement: the whole project's diagnostics and notes.
@@ -333,7 +486,7 @@ impl Server {
             let version = self.docs.get(&uri).map(|d| d.version);
             notify(&self.out, "textDocument/publishDiagnostics", json!({ "uri": uri, "diagnostics": diagnostics, "version": version }));
         }
-        self.projects.insert(main.to_path_buf(), Project { analysis: Arc::new(analysis), dir, main: main.to_path_buf(), published });
+        self.projects.insert(main.to_path_buf(), Project { analysis: Arc::new(analysis), revisions: project.revisions.take(), dir, main: main.to_path_buf(), published });
     }
 
     /// The text of a file: the open buffer, else the disk.
@@ -341,17 +494,35 @@ impl Server {
         crate::overlay::read(path).unwrap_or_default()
     }
 
-    /// The analysis events written in `path`, analyzing its project first if needed.
+    /// The analysis events written in `path`, analyzing its project first if
+    /// needed. The last analysis will do when the client can be told to ask
+    /// again after the next one, and between saves with `updateOn: save`: its
+    /// events move with the text, and those in rewritten text are left out.
     fn events_of(&mut self, path: &Path) -> Vec<EventInfo> {
         let args = project_args(path, &self.settings.compile_args);
         let Some(main) = args.input.clone() else { return vec![] };
-        if !self.projects.contains_key(&main) || self.dirty.iter().any(|u| u.to_file_path().ok().as_deref() == Some(path)) {
+        let can_wait = self.hint_refresh || self.settings.update_on == UpdateOn::Save;
+        if !self.projects.contains_key(&main) || !can_wait && self.dirty.iter().any(|u| u.to_file_path().ok().as_deref() == Some(path)) {
             self.dirty.retain(|u| u.to_file_path().ok().as_deref() != Some(path));
             self.analyze(&main, &args);
         }
         let Some(p) = self.projects.get(&main) else { return vec![] };
-        let rel = relative(path, &p.main, &p.dir);
-        p.analysis.events.iter().filter(|e| Some(&e.file) == rel.as_ref()).cloned().collect()
+        let Some(rel) = relative(path, &p.main, &p.dir) else { return vec![] };
+        let events = p.analysis.events.iter().filter(|e| e.file == rel).cloned();
+        let rev = p.revisions.get(&rel).copied().unwrap_or_default();
+        if !crate::overlay::edited_since(path, rev) {
+            return events.collect();
+        }
+        let text = self.text_of(path);
+        events
+            .filter_map(|mut e| {
+                let (start, kept) = crate::overlay::to_now(path, rev, e.start, Side::Start);
+                let (end, _) = crate::overlay::to_now(path, rev, e.end, Side::End);
+                (e.start, e.end) = (start, end);
+                e.line = position(&text, start).line as usize + 1;
+                (kept && start < end).then_some(e)
+            })
+            .collect()
     }
 
     fn doc_text(&self, uri: &Url) -> Result<String, String> {
@@ -527,17 +698,12 @@ impl Server {
         match cmd {
             "rastrum.preview" => {
                 let path = path()?;
-                let mut args = project_args(&path, &self.settings.compile_args);
-                args.cmd = "preview".into();
+                let args = preview_args(&path, &self.settings.compile_args);
                 let main = args.input.clone().ok_or("no input")?;
-                let title = main.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
+                let title = file_name(&main);
                 if let Some(p) = &mut self.preview {
-                    if p.main != main || p.args.parts != args.parts {
-                        p.main = main.clone();
-                        p.args = args.clone();
-                        p.preview.set_title(&title);
-                    }
-                    let _ = p.compile.send(args);
+                    p.path = path;
+                    p.compile(args);
                     return Ok(json!({ "url": p.preview.url, "port": p.preview.port }));
                 }
                 let out = self.out.clone();
@@ -558,6 +724,7 @@ impl Server {
                             args = a;
                         }
                         let start = Instant::now();
+                        crate::fonts::configure_project(args.font_config());
                         let (result, map) = crate::watch::compile_for_preview(&args);
                         pv.update(result, map, start.elapsed().as_secs_f64() * 1000.0);
                         rastrum_core::incremental::evict(crate::watch::MAX_AGE);
@@ -569,7 +736,7 @@ impl Server {
                 }
                 let url = preview.url.clone();
                 let port = preview.port;
-                self.preview = Some(PreviewHandle { preview, main, compile: tx, args });
+                self.preview = Some(PreviewHandle { preview, path, main, compile: tx });
                 Ok(json!({ "url": url, "port": port }))
             }
             "rastrum.stopPreview" => {
@@ -591,23 +758,26 @@ impl Server {
                 let input = args.input.clone().ok_or("no input")?;
                 let out = args.output.clone().map(|o| o.with_extension(&fmt)).unwrap_or_else(|| input.with_extension(&fmt));
                 args.format = Some(fmt.clone());
+                crate::fonts::configure_project(args.font_config());
                 args.output = Some(out.clone());
                 let doc = crate::document(&args).map_err(|e| crate::watch::strip_ansi(e.strip_prefix(crate::RENDERED).unwrap_or(&e)))?;
                 doc.export(&out, &fmt, args.ppi)?;
                 Ok(json!({ "path": out }))
             }
             "rastrum.exportParts" => {
-                let path = path()?;
-                let mut args = project_args(&path, &self.settings.compile_args);
-                args.cmd = "build".into();
+                // The whole project, from any of its files, into its output
+                // folder: as `rastrum build` there.
+                let main = project_args(&path()?, &self.settings.compile_args).input.ok_or("no input")?;
+                let mut args = project_args_for("build", &main, &self.settings.compile_args);
                 args.parts.clear();
+                crate::fonts::configure_project(args.font_config());
                 crate::build(&args).map_err(|e| crate::watch::strip_ansi(e.strip_prefix(crate::RENDERED).unwrap_or(&e)))?;
-                let input = args.input.ok_or("no input")?;
-                Ok(json!({ "path": input.with_extension("parts") }))
+                Ok(json!({ "path": args.output.unwrap_or(main).with_extension("parts") }))
             }
             "rastrum.profile" => {
                 let path = path()?;
                 let args = project_args(&path, &self.settings.compile_args);
+                crate::fonts::configure_project(args.font_config());
                 Ok(json!({ "markdown": crate::profile::report(&args)? }))
             }
             "rastrum.templates" => Ok(serde_json::to_value(rastrum_ide::templates::TEMPLATES).unwrap_or_default()),
@@ -620,8 +790,20 @@ impl Server {
 /// rastrum.toml, or a file nearby that includes it), and for an included
 /// file the part and movement it holds.
 fn project_args(path: &Path, extra: &[String]) -> Args {
+    project_args_for("compile", path, extra)
+}
+
+/// The arguments the preview of a file compiles with.
+fn preview_args(path: &Path, extra: &[String]) -> Args {
+    let mut args = project_args(path, extra);
+    args.cmd = "preview".into();
+    args
+}
+
+fn project_args_for(cmd: &str, path: &Path, extra: &[String]) -> Args {
     let argv = ["compile".to_string(), path.display().to_string()].into_iter().chain(extra.iter().cloned());
-    let a = crate::parse_args(argv).unwrap_or_default();
+    let mut a = crate::parse_args(argv).unwrap_or_default();
+    a.cmd = cmd.into();
     let mut a = crate::in_project(a.clone()).unwrap_or(a);
     if a.input.as_deref().is_some_and(|i| same_file(i, path)) {
         if let Some((main, owner)) = includer(path) {
@@ -664,9 +846,12 @@ fn includer(path: &Path) -> Option<(PathBuf, rastrum_core::ast::FileOwner)> {
     None
 }
 
+fn canonical(p: &Path) -> PathBuf {
+    std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
+}
+
 fn same_file(a: &Path, b: &Path) -> bool {
-    let c = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-    c(a) == c(b)
+    canonical(a) == canonical(b)
 }
 
 /// `path` as the analysis names files: "" for the main file.
@@ -674,8 +859,7 @@ fn relative(path: &Path, main: &Path, dir: &Path) -> Option<String> {
     if same_file(path, main) {
         return Some(String::new());
     }
-    let c = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-    Some(c(path).strip_prefix(c(dir)).ok()?.to_string_lossy().replace('\\', "/"))
+    Some(canonical(path).strip_prefix(canonical(dir)).ok()?.to_string_lossy().replace('\\', "/"))
 }
 
 fn to_lsp_diagnostic(d: &rastrum_core::Diagnostic, text: &str, dir: &Path, main: &Path) -> Value {
@@ -879,6 +1063,171 @@ mod tests {
         send(Message::Notification(Notification { method: "exit".into(), params: Value::Null }));
         assert!(t.join().unwrap());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A client of a server of its own, for one test.
+    struct Client {
+        conn: Connection,
+        server: std::thread::JoinHandle<bool>,
+        dir: PathBuf,
+        requests: i32,
+    }
+
+    impl Client {
+        /// Start a server on a new folder with these files.
+        fn start(name: &str, options: Value, files: &[(&str, &str)]) -> Client {
+            let dir = std::env::temp_dir().join(format!("rastrum-lsp-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let dir = std::fs::canonicalize(dir).unwrap();
+            let (server, conn) = Connection::memory();
+            let mut client = Client { conn, server: std::thread::spawn(move || serve(server)), dir, requests: 0 };
+            for (file, text) in files {
+                client.write(file, text);
+            }
+            let init = client.request("initialize", json!({ "capabilities": {}, "initializationOptions": options }));
+            assert_eq!(init["capabilities"]["textDocumentSync"]["willSave"], true);
+            client.notify("initialized", json!({}));
+            client
+        }
+
+        fn write(&self, file: &str, text: &str) {
+            let path = self.dir.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+
+        fn uri(&self, file: &str) -> Url {
+            Url::from_file_path(self.dir.join(file)).unwrap()
+        }
+
+        fn notify(&self, method: &str, params: Value) {
+            self.conn.sender.send(Message::Notification(Notification { method: method.into(), params })).unwrap();
+        }
+
+        fn request(&mut self, method: &str, params: Value) -> Value {
+            self.requests += 1;
+            let id = RequestId::from(self.requests);
+            self.conn.sender.send(Message::Request(Request { id: id.clone(), method: method.into(), params })).unwrap();
+            loop {
+                match self.conn.receiver.recv_timeout(Duration::from_secs(60)).expect("an answer") {
+                    Message::Response(r) if r.id == id => return r.result.unwrap_or_else(|| panic!("{method}: {:?}", r.error)),
+                    _ => {}
+                }
+            }
+        }
+
+        fn open(&self, file: &str) {
+            let text = std::fs::read_to_string(self.dir.join(file)).unwrap();
+            self.notify("textDocument/didOpen", json!({ "textDocument": { "uri": self.uri(file), "languageId": "rastrum", "version": 1, "text": text } }));
+        }
+
+        fn change(&self, file: &str, text: &str) {
+            self.notify("textDocument/didChange", json!({ "textDocument": { "uri": self.uri(file), "version": 2 }, "contentChanges": [{ "text": text }] }));
+        }
+
+        /// Save, for a reason: 1 by hand, 2 after a delay, 3 on losing focus.
+        fn save(&self, file: &str, reason: i32) {
+            self.notify("textDocument/willSave", json!({ "textDocument": { "uri": self.uri(file) }, "reason": reason }));
+            self.notify("textDocument/didSave", json!({ "textDocument": { "uri": self.uri(file) } }));
+        }
+
+        fn changed_on_disk(&self, file: &str) {
+            self.notify("workspace/didChangeWatchedFiles", json!({ "changes": [{ "uri": self.uri(file), "type": 2 }] }));
+        }
+
+        /// The next diagnostics published for a file: their messages.
+        fn diagnostics(&self, file: &str) -> Vec<String> {
+            let uri = json!(self.uri(file));
+            loop {
+                if let Message::Notification(n) = self.conn.receiver.recv_timeout(Duration::from_secs(60)).expect("diagnostics") {
+                    if n.method == "textDocument/publishDiagnostics" && n.params["uri"] == uri {
+                        return n.params["diagnostics"].as_array().unwrap().iter().map(|d| d["message"].as_str().unwrap().to_string()).collect();
+                    }
+                }
+            }
+        }
+
+        /// Whether nothing is published for a while.
+        fn quiet(&self) -> bool {
+            self.conn.receiver.recv_timeout(Duration::from_millis(600)).is_err()
+        }
+
+        fn bar_numbers(&mut self, file: &str) -> Vec<(u64, String)> {
+            let range = json!({ "start": { "line": 0, "character": 0 }, "end": { "line": 99, "character": 0 } });
+            let hints = self.request("textDocument/inlayHint", json!({ "textDocument": { "uri": self.uri(file) }, "range": range }));
+            hints.as_array().unwrap().iter().map(|h| (h["position"]["character"].as_u64().unwrap(), h["label"].as_str().unwrap().to_string())).collect()
+        }
+
+        fn stop(mut self) {
+            self.request("shutdown", Value::Null);
+            self.notify("exit", Value::Null);
+            assert!(self.server.join().unwrap());
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    const BAD: &str = "#part(flute)[ c4 d e #nosuch f | g1 ]";
+
+    #[test]
+    fn with_update_on_save_only_the_users_own_saves_check() {
+        let mut c = Client::start("save", json!({ "updateOn": "save" }), &[("song.ras", "#part(flute)[ c4 d #nosuch e f | g1 ]")]);
+        c.open("song.ras");
+        assert_eq!(c.diagnostics("song.ras").len(), 1);
+        c.change("song.ras", "#part(flute)[ c4 d e f | g1 ]");
+        assert!(c.quiet(), "typing does not check");
+        c.save("song.ras", 2);
+        c.save("song.ras", 3);
+        assert!(c.quiet(), "auto save does not check");
+        c.save("song.ras", 1);
+        assert!(c.diagnostics("song.ras").is_empty(), "a save by hand checks");
+        assert_eq!(c.bar_numbers("song.ras"), [(14, "m.1".into()), (25, "m.2".into())]);
+        // Between saves, the hints of the last check follow the text.
+        c.change("song.ras", "#part(flute)[ c4 d8 e f4 f | g1 ]");
+        assert_eq!(c.bar_numbers("song.ras"), [(14, "m.1".into()), (29, "m.2".into())]);
+        // An editor that does not say why it saves.
+        c.change("song.ras", BAD);
+        c.notify("textDocument/didSave", json!({ "textDocument": { "uri": c.uri("song.ras") } }));
+        assert_eq!(c.diagnostics("song.ras").len(), 1);
+        // Back to checking as you type.
+        c.notify("workspace/didChangeConfiguration", json!({ "settings": { "rastrum": { "updateOn": "type" } } }));
+        assert_eq!(c.diagnostics("song.ras").len(), 1);
+        c.change("song.ras", "#part(flute)[ c1 ]");
+        assert!(c.diagnostics("song.ras").is_empty());
+        c.save("song.ras", 2);
+        assert!(c.quiet(), "auto save does not check what typing did");
+        c.stop();
+    }
+
+    #[test]
+    fn a_change_to_the_project_file_applies() {
+        let files = [("rastrum.toml", "[project]\nmain = \"a.ras\"\noutput = \"build/\"\n"), ("a.ras", "#part(flute)[ #include \"parts/flute.ras\" ]"), ("b.ras", "#part(flute)[ c1 | #include \"parts/flute.ras\" ]"), ("parts/flute.ras", "c4 #nosuch d e f")];
+        let mut c = Client::start("project", json!({ "debounce": 0 }), &files);
+        c.open("parts/flute.ras");
+        assert_eq!(c.diagnostics("parts/flute.ras").len(), 1);
+        // Another main file.
+        c.write("rastrum.toml", "[project]\nmain = \"b.ras\"\noutput = \"build/\"\n");
+        c.changed_on_disk("rastrum.toml");
+        assert!(c.diagnostics("parts/flute.ras").is_empty(), "the old project's are cleared");
+        assert_eq!(c.diagnostics("parts/flute.ras").len(), 1);
+        // Mistakes are shown in the project file, until they are put right.
+        c.write("rastrum.toml", "[project]\nmain = \"nosuch.ras\"\n");
+        c.changed_on_disk("rastrum.toml");
+        assert!(c.diagnostics("rastrum.toml")[0].contains("cannot read the main file"));
+        c.write("rastrum.toml", "[project]\nmian = \"a.ras\"\n");
+        c.changed_on_disk("rastrum.toml");
+        assert!(c.diagnostics("rastrum.toml")[0].contains("mian"));
+        c.write("rastrum.toml", "[project]\nmain = \"b.ras\"\noutput = \"build/\"\n");
+        c.changed_on_disk("rastrum.toml");
+        assert!(c.diagnostics("rastrum.toml").is_empty());
+        // The full score and parts go where `rastrum build` puts them.
+        c.change("parts/flute.ras", "c4 d e f");
+        while !c.diagnostics("parts/flute.ras").is_empty() {}
+        assert_eq!(c.bar_numbers("parts/flute.ras")[0].1, "m.2", "in b.ras");
+        let out = c.request("workspace/executeCommand", json!({ "command": "rastrum.exportParts", "arguments": [c.uri("parts/flute.ras")] }));
+        assert_eq!(out["path"], json!(c.dir.join("build/b.parts")));
+        assert!(c.dir.join("build/b.pdf").is_file() && c.dir.join("build/b.parts/flute.pdf").is_file());
+        c.stop();
     }
 
     #[test]

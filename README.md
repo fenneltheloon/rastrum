@@ -55,7 +55,7 @@ In a Typst document (copy or symlink `typst/rastrum` to your local package direc
 
 ## Editors
 
-`rastrum lsp` is a language server with a live preview built in: diagnostics with quick fixes, completion and score templates, hovers, inlay hints (bar numbers, pitches, durations), click-to-source in the preview and a preview that follows the cursor. `editors/` has support for VS Code, Neovim and Vim, Emacs, Zed, JetBrains IDEs, Helix and Notepad++, including a tree-sitter grammar. `./install.sh` sets up the editors it finds. See the documentation's *Editors* chapter.
+`rastrum lsp` is a language server with a live preview built in: diagnostics with quick fixes, completion and score templates, hovers, inlay hints (bar numbers, pitches, durations), click-to-source in the preview and a preview that follows the cursor. It uses the project's `rastrum.toml` (main file, output folder, fonts), and can wait for you to save instead of following your typing. `editors/` has support for VS Code, Neovim and Vim, Emacs, Zed, JetBrains IDEs, Helix and Notepad++, including a tree-sitter grammar. `./install.sh` sets up the editors it finds. See the documentation's *Editors* chapter.
 
 ## The language
 
