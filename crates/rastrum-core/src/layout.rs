@@ -2761,7 +2761,6 @@ impl<'a> Engraver<'a> {
     fn draw_staff(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, sys_index: usize, m_first: usize, m_last: usize, x0: f64, x_end: f64, is_top: bool, is_bottom: bool, system_chords: bool) {
         let s = self.s;
         let st = &s.staves[si];
-        self.draw_fret_labels(c, plan, si, sys_index, m_first, m_last, x0);
         if st.tab.is_some() {
             self.draw_tab_staff(c, plan, si, sys_index, m_first, m_last, x0, x_end, is_top, is_bottom, system_chords);
             return;
@@ -2904,6 +2903,7 @@ impl<'a> Engraver<'a> {
             self.draw_tuplets(c, plan, si, vi, m_first, m_last, &lines);
         }
         self.draw_counts(c, plan, si, m_first, m_last);
+        self.draw_fret_labels(c, plan, si, sys_index, m_first, m_last, x0);
         // Expression layer: dynamics, hairpins, lyrics, chords, texts.
         self.draw_annotations(c, plan, si, m_first, m_last, x0, x_end, is_top, is_bottom, system_chords);
         // An ossia's label where it starts, above its music, at the size of a
@@ -4374,8 +4374,7 @@ impl<'a> Engraver<'a> {
                 let bass_only = prev.is_some_and(|(pt, p)| self.repeated_bass(p, text, pt, *t));
                 prev = Some((*t, text));
                 if in_sys(mi) {
-                    let bar = st.bar_at(*t);
-                    let iv = st.chord_transposition.get(bar).copied().unwrap_or_default();
+                    let iv = st.chord_transposition_at(*t);
                     let shown = crate::chord_symbols::transpose(text, iv, cs);
                     let (d, capo) = self.chord_pair(si, &shown, *t, bass_only);
                     system_row.push((self.x_of(plan, *t, mi), d, capo, ((si, 0, 0), Drawn::SystemChord(n))));
@@ -5574,6 +5573,18 @@ mod tests {
         let out = engrave(src, opts).unwrap_or_else(|d| panic!("{d:?}"));
         let sys = &out.systems[0];
         sys.texts.iter().cloned().map(|mut t| { t.y -= sys.staves[0]; t }).collect()
+    }
+
+    #[test]
+    fn capo_labels_clear_the_notes_under_them() {
+        let label = |src: &str| texts(src, &Options::default()).into_iter().find(|t| t.text == "Capo V").unwrap();
+        let low = label("#part(guitar)[ c4 d #capo(fret: 5) a d, ]");
+        // `a''` is written above the staff, where the label would be.
+        let high = label("#part(guitar)[ c4 d #capo(fret: 5) a''4 d,, ]");
+        assert!(high.y < low.y - 1.0, "{} {}", high.y, low.y);
+        // Over a tab staff's stems too.
+        let tab = label("#part(guitar)[ #tab(show: tab) c4 d #capo(fret: 5) a d, ]");
+        assert!(tab.y < low.y - 1.0, "{} {}", tab.y, low.y);
     }
 
     #[test]

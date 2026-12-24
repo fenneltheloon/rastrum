@@ -321,6 +321,7 @@ impl<'a> Engraver<'a> {
         if !tab.alone {
             self.draw_linked_tab_lines(c, plan, si, ext);
         }
+        self.draw_fret_labels(c, plan, si, sys_index, m_first, m_last, x0);
         if tab.alone {
             self.draw_annotations(c, plan, si, m_first, m_last, x0, x_end, is_top, is_bottom, system_chords);
         } else if is_bottom {
@@ -700,7 +701,8 @@ impl<'a> Engraver<'a> {
         }
     }
 
-    /// The tuning and capo labels of a fretted part, above its first staff.
+    /// The tuning and capo labels of a fretted part, above its first staff
+    /// and the music already drawn there.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_fret_labels(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, sys_index: usize, m_first: usize, m_last: usize, x0: f64) {
         let s = self.s;
@@ -795,7 +797,9 @@ impl<'a> Engraver<'a> {
         let x_end = self.unit_end_x(plan, plan.units.end - 1);
         for (x, l, what) in merged {
             let w = text_width(&l, size, false);
-            c.linked((si, 0, 0), what, |c| c.text(x.min(x_end - w).max(x0), top, l, size, "start", "normal", "tuning"));
+            let x = x.min(x_end - w).max(x0);
+            let y = top.min(c.top_over(x, x + w) - 0.25 * size - 0.3);
+            c.linked((si, 0, 0), what, |c| c.text(x, y, l, size, "start", "normal", "tuning"));
         }
     }
 }
