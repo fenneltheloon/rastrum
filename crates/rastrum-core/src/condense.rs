@@ -42,7 +42,7 @@ pub fn condense(score: &mut Score, style: &Style) {
             continue;
         }
         let group = groups.iter().find(|g| g.first() == Some(&pi)).cloned().unwrap_or_else(|| vec![pi]);
-        let merged = if group.len() > 1 { merge(&old_parts, &old_staves, &group, style, score.measures.len()) } else { None };
+        let merged = if group.len() > 1 { merge(&old_parts, &old_staves, &group, style, score.measures.len(), score.concert) } else { None };
         let new_index = score.parts.len();
         match merged {
             Some((mut part, mut staff)) => {
@@ -151,7 +151,7 @@ fn pitches(v: &Voice, idx: &[usize]) -> Vec<Vec<i32>> {
 
 /// Merge the parts of `group` into one part with one staff, or `None` if the
 /// music cannot be condensed.
-fn merge(parts: &[Part], staves: &[Staff], group: &[usize], style: &Style, nmeasures: usize) -> Option<(Part, Staff)> {
+fn merge(parts: &[Part], staves: &[Staff], group: &[usize], style: &Style, nmeasures: usize, concert: bool) -> Option<(Part, Staff)> {
     // One notation staff each. A tab staff is one player's hands: two players'
     // fret numbers would land on the same strings, so tab alone is never
     // shared, and a linked tab staff is left out of a shared staff.
@@ -176,6 +176,16 @@ fn merge(parts: &[Part], staves: &[Staff], group: &[usize], style: &Style, nmeas
     if players.iter().any(|s| s.bars.iter().map(|b| b.start).collect::<Vec<_>>() != bar_starts) {
         return None;
     }
+    // Octave lines added for one player are not the other's: read in place,
+    // then chosen again for the shared staff.
+    let players: Vec<Staff> = players
+        .into_iter()
+        .map(|s| {
+            let mut s = s.clone();
+            crate::clefs::without_lines(&mut s);
+            s
+        })
+        .collect();
     let voices: Vec<&Voice> = players.iter().map(|s| &s.voices[0]).collect();
 
     // Choose a mode per measure.
@@ -379,6 +389,7 @@ fn merge(parts: &[Part], staves: &[Staff], group: &[usize], style: &Style, nmeas
     let short = format!("{} {}", strip_number(&base.short), nums);
     let mut staff = players[0].clone();
     staff.voices = out;
+    crate::clefs::choose_again(&mut staff, base, concert, style);
     Some((Part { name, short, ..base.clone() }, staff))
 }
 

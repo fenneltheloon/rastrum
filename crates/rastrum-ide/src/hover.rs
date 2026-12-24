@@ -154,8 +154,15 @@ pub fn element_doc(name: &str) -> Option<String> {
 pub fn instrument_doc(word: &str) -> Option<String> {
     let id = rastrum_core::instruments::instrument_of_handle(word);
     let i = rastrum_core::instruments::lookup(id)?;
-    let clefs: Vec<String> = i.clefs.iter().map(|c| format!("{c:?}").to_lowercase()).collect();
+    let clefs: Vec<String> = i.clefs.iter().map(|c| format!("`{}`", c.name())).collect();
     let mut s = format!("**{}** (`{}`)\n\nclef: {} · {}", i.name, i.id, clefs.join(" + "), i.tradition);
+    let others: Vec<String> = i.other_clefs().iter().map(|c| format!("`{}`", c.name())).collect();
+    if !others.is_empty() {
+        s.push_str(&format!("\n\nalso reads: {}", others.join(", ")));
+    }
+    if !i.octave_lines().is_empty() {
+        s.push_str(&format!("\n\noctave lines: {}", i.octave_lines()));
+    }
     if i.transposing() {
         s.push_str(" · transposing");
     }

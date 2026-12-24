@@ -503,6 +503,12 @@ style_group!(OssiaStyle, "ossia", "Ossia", "Ossia staves (`#ossia[ … ]`): an a
     barlines: String = s("dotted"); "How barlines join an ossia staff to the part's: `dotted`, `solid` or `none`."
 });
 
+style_group!(ClefStyle, "clefs", "Clefs and octave lines", "Choosing clefs and octave lines to fit the music (Gould, *Behind Bars*, pp. 7–8 and 32–34). They are chosen among those the instrument's players read. A `#clef` in the music holds from there on, until `#clef(auto)`; so does an `#ottava`, until `#ottava(auto)`." {
+    auto: bool = true; "Choose clefs where the music writes none. When off, a staff stays in its instrument's usual clef until a `#clef`."
+    octave_lines: bool = true; "Add 8va, 8vb, 15ma and 15mb lines to very high or low passages where the music writes none, for instruments that use them."
+    ledger_lines: u32 = 3; "How many ledger lines are read comfortably. A longer passage past them changes clef or takes an octave line. Instruments that read more before an octave line, such as flutes and strings (four), keep the difference."
+});
+
 style_group!(CueStyle, "cues", "Cues", "Cue notes in part scores (`#cue(@oboe)[R*2]`): what they include, how big they are and how they are transposed. Any setting can also be given to one cue as a named argument (`#cue(@oboe, slurs: false)`)." {
     articulations: bool = true; "Include articulations: staccato, tenuto, accents, marcato, breath marks and caesuras."
     ornaments: bool = true; "Include trills, turns and mordents."
@@ -748,6 +754,7 @@ pub struct Style {
     pub condense: CondenseStyle,
     pub divisi: DivisiStyle,
     pub ossia: OssiaStyle,
+    pub clefs: ClefStyle,
     pub cues: CueStyle,
     pub tab: TabStyle,
     pub techniques: TechniqueStyle,
@@ -804,6 +811,7 @@ impl Style {
             CondenseStyle::group_doc(),
             DivisiStyle::group_doc(),
             OssiaStyle::group_doc(),
+            ClefStyle::group_doc(),
             CueStyle::group_doc(),
             TabStyle::group_doc(),
             TechniqueStyle::group_doc(),
@@ -1020,6 +1028,7 @@ const CATEGORY_OF_GROUP: &[(&str, Category)] = {
         ("condense", Layout),
         ("divisi", Notation),
         ("ossia", Engraving),
+        ("clefs", Notation),
         ("cues", Notation),
         ("tab", Engraving),
         ("techniques", Engraving),

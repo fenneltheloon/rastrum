@@ -992,15 +992,13 @@ fn instruments(query: Option<&str>) {
             .clefs
             .iter()
             .map(|c| match c {
-                ClefKind::Treble => "treble".into(),
-                ClefKind::Treble8vb => "treble_8".into(),
-                ClefKind::Bass => "bass".into(),
-                ClefKind::Alto => "alto".into(),
                 ClefKind::Percussion => format!("perc ({} line{})", i.staff_lines, if i.staff_lines == 1 { "" } else { "s" }),
-                other => format!("{other:?}").to_lowercase(),
+                other => other.name().to_string(),
             })
             .collect();
-        println!("{:<22} {:<24} {:<22} {:<16} {}", i.id, i.name, clefs.join(" + "), transposition_name(i.transposition), i.tradition);
+        let others: Vec<&str> = i.other_clefs().iter().map(|c| c.name()).collect();
+        let clefs = if others.is_empty() { clefs.join(" + ") } else { format!("{} ({})", clefs.join(" + "), others.join(", ")) };
+        println!("{:<22} {:<24} {:<22} {:<16} {}", i.id, i.name, clefs, transposition_name(i.transposition), i.tradition);
     }
 }
 

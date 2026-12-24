@@ -1253,7 +1253,8 @@ impl<'a> Engraver<'a> {
                 .flat_map(|e| e.texts.iter().filter(|m| m.fit_bar))
                 .map(|m| staff_text(m, self.markup_size(m, self.st.text.expression_size)).width() + 3.0)
                 .fold(0.0, f64::max);
-            u.width = self.st.rests.multi_rest_width.max(fit);
+            let last = &s.measures[u.last];
+            u.width = self.st.rests.multi_rest_width.max(fit) + self.clef_before_width(last.start + last.len);
             return;
         }
         let lyric_size = self.st.text.lyric_size;
@@ -1466,15 +1467,7 @@ impl<'a> Engraver<'a> {
         }
         let mut tail = 0.0;
         // A clef change at the next barline is drawn before it: make room.
-        let clef_w = s
-            .staves
-            .iter()
-            .flat_map(|st| st.clefs.iter().filter(|(t, _)| *t == end && !t.is_zero() && !st.clefs_after.contains(t)))
-            .map(|(_, c)| c.change_width())
-            .fold(0.0, f64::max);
-        if clef_w > 0.0 {
-            tail += clef_w + CLEF_CHANGE_GAP + 0.4;
-        }
+        tail += self.clef_before_width(end);
         // A barline wider than a single line (double, final, end repeat)
         // reaches left of the measure's end: keep the last note's room clear of it.
         tail += self.bar_end_reach(u.last);
@@ -1557,6 +1550,18 @@ impl<'a> Engraver<'a> {
             BarType::RepeatBoth => thick / 2.0 + tts + dots,
             _ => 0.0,
         }
+    }
+
+    /// Room for clef changes drawn before the barline at `t`.
+    fn clef_before_width(&self, t: Frac) -> f64 {
+        let w = self
+            .s
+            .staves
+            .iter()
+            .flat_map(|st| st.clefs.iter().filter(|(ct, _)| *ct == t && !t.is_zero() && !st.clefs_after.contains(ct)))
+            .map(|(_, c)| c.change_width())
+            .fold(0.0, f64::max);
+        if w > 0.0 { w + CLEF_CHANGE_GAP + 0.4 } else { 0.0 }
     }
 
     /// Room for clef changes drawn after the barline at `t` (cue clefs).
@@ -2864,7 +2869,10 @@ impl<'a> Engraver<'a> {
                 continue;
             }
             let mi = s.measure_at(*t);
-            if mi < m_first || mi > m_last || *t == s.measures[m_first].start {
+            // A change at the start of the next system is announced at the
+            // end of this one (Gould, p. 7).
+            let warning = mi == m_last + 1 && *t == s.measures[mi].start && st.ossia.is_none() && !st.clefs_after.contains(t);
+            if !warning && (mi < m_first || mi > m_last || *t == s.measures[m_first].start) {
                 continue;
             }
             if st.ossia.is_some() && !self.st.ossia.clef {
@@ -2872,7 +2880,7 @@ impl<'a> Engraver<'a> {
             }
             let info = clef.info();
             let g = clef.change_glyph();
-            let gx = self.clef_change_x(plan, si, *t, mi, *clef);
+            let gx = if warning { x_end - self.bar_end_reach(m_last) - clef.change_width() - CLEF_CHANGE_GAP } else { self.clef_change_x(plan, si, *t, mi, *clef) };
             let k = clef.change_scale();
             c.linked((si, 0, 0), Drawn::Clef(*t), |c| c.glyph_scaled(g, gx, ypos(info.glyph_pos), k, k));
         }
@@ -3139,7 +3147,8 @@ impl<'a> Engraver<'a> {
                         return; // drawn once for the whole multi-rest
                     }
                     let start = plan.unit_x[ui - plan.units.start];
-                    let end = self.unit_end_x(plan, ui);
+                    let last = &self.s.measures[u.last];
+                    let end = self.unit_end_x(plan, ui) - self.clef_before_width(last.start + last.len);
                     let (l, r) = (start + 1.5, end - 1.5);
                     c.rect(l, -0.5, r - l, 1.0);
                     c.line(l, -1.0, l, 1.0, self.st.barlines.thin_thickness * 1.5);
@@ -4765,42 +4774,65 @@ impl<'a> Engraver<'a> {
             }
         }
 
-        // Ottava brackets.
+        // Ottava brackets: those written, on their voice, then those added to
+        // fit the music, which go for every voice on the staff.
+        // Octaves, first and last event, and whether the line comes from the
+        // system before and goes on in the next.
+        let mut brackets: Vec<(i8, (usize, usize), (usize, usize), (bool, bool))> = vec![];
         for (vi, v) in st.voices.iter().enumerate() {
+            let written = |e: &crate::model::Event| e.ottava != 0 && e.ottava_by_hand == Some(true);
+            let shown = |e: &crate::model::Event| written(e) && in_sys(e.measure);
             let mut k = 0;
             while k < v.events.len() {
                 let o = v.events[k].ottava;
-                if o == 0 || !in_sys(v.events[k].measure) {
+                if !shown(&v.events[k]) {
                     k += 1;
                     continue;
                 }
                 let start = k;
-                while k + 1 < v.events.len() && v.events[k + 1].ottava == o && in_sys(v.events[k + 1].measure) {
+                while k + 1 < v.events.len() && v.events[k + 1].ottava == o && shown(&v.events[k + 1]) {
                     k += 1;
                 }
-                let xa = self.ex(plan, si, vi, start);
-                let xb = self.ex(plan, si, vi, k) + self.shapes[si][vi][k].head_w;
-                let label = match o {
-                    1 => "8va",
-                    -1 => "8vb",
-                    2 => "15ma",
-                    -2 => "15mb",
-                    _ => "8va",
-                };
-                let es = ts.expression_size;
-                let y = if o > 0 { c.min_y.min(-half) - 0.6 } else { c.max_y.max(half) + 1.8 };
-                let from = c.boxes.len();
-                c.text(xa, y, label, es, "start", "italic", "ottava");
-                let lx = xa + text_width(label, es, false) + 0.3;
-                let ly = y - es * 0.35;
-                if xb > lx {
-                    c.dashed(lx, ly, xb, ly, OCTAVE_LINE, 0.6, 0.4);
-                    let hook = if o > 0 { 0.8 } else { -0.8 };
-                    c.line(xb, ly, xb, ly + hook, OCTAVE_LINE);
-                }
-                c.link_to(from, (si, vi, start), Drawn::Ottava);
+                let on = |i: Option<usize>| i.and_then(|i| v.events.get(i)).is_some_and(|e| written(e) && e.ottava == o);
+                brackets.push((o, (vi, start), (vi, k), (on(start.checked_sub(1)), on(Some(k + 1)))));
                 k += 1;
             }
+        }
+        for &(from, to, o) in &st.octave_lines {
+            let under = |e: &crate::model::Event| e.is_note() && e.cue.is_none() && e.ottava == o && e.time >= from && e.time < to;
+            let on = || st.voices.iter().enumerate().flat_map(|(vi, v)| v.events.iter().enumerate().filter(|(_, e)| under(e)).map(move |(ei, e)| (e.time, vi, ei, e.measure)));
+            let here = || on().filter(|n| in_sys(n.3));
+            if let (Some(a), Some(b)) = (here().min(), here().max()) {
+                brackets.push((o, (a.1, a.2), (b.1, b.2), (on().any(|n| n.3 < m_first), on().any(|n| n.3 > m_last))));
+            }
+        }
+        for (o, (va, a), (vb, b), (goes_on, continues)) in brackets {
+            let xa = self.ex(plan, si, va, a);
+            // Across a system break the line runs to the last barline, and
+            // starts again with its label in brackets (Gould, p. 30).
+            let xb = if continues { x_end } else { self.ex(plan, si, vb, b) + self.shapes[si][vb][b].head_w };
+            let label = match o {
+                -1 => "8vb",
+                2 => "15ma",
+                -2 => "15mb",
+                _ => "8va",
+            };
+            let label = &if goes_on { format!("({label})") } else { label.to_string() };
+            let es = ts.expression_size;
+            let y = if o > 0 { c.min_y.min(-half) - 0.6 } else { c.max_y.max(half) + 1.8 };
+            let from = c.boxes.len();
+            c.text(xa, y, label.as_str(), es, "start", "italic", "ottava");
+            let lx = xa + text_width(label, es, false) + 0.3;
+            let ly = y - es * 0.35;
+            // One short note still gets a corner, to show that it is alone
+            // under the line (Gould, p. 31).
+            let xb = xb.max(lx + 0.6);
+            c.dashed(lx, ly, xb, ly, OCTAVE_LINE, 0.6, 0.4);
+            if !continues {
+                let hook = if o > 0 { 0.8 } else { -0.8 };
+                c.line(xb, ly, xb, ly + hook, OCTAVE_LINE);
+            }
+            c.link_to(from, (si, va, a), Drawn::Ottava);
         }
 
         // System-level marks on the top visible staff only.

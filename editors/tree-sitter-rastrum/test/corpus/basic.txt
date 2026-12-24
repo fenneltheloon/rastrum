@@ -299,3 +299,35 @@ Free meter, cadenza and barlines inside bars
       (barline)
       (note)
       (barline))))
+
+==================
+Automatic clefs and octave lines
+==================
+
+#set clefs(octave-lines: false)
+#part(cello)[ #clef(auto) c4 #ottava(auto) e ]
+
+---
+
+(source_file
+  (set_rule
+    (word)
+    (arguments
+      (named_argument
+        (argument_name)
+        (word))))
+  (command
+    (command_name)
+    (arguments
+      (word))
+    (body
+      (command
+        (command_name)
+        (arguments
+          (word)))
+      (note)
+      (command
+        (command_name)
+        (arguments
+          (word)))
+      (note))))

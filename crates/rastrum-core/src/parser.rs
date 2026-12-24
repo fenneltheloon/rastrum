@@ -4407,8 +4407,8 @@ impl<'l> Parser<'l> {
                     self.error(start, "expected a clef").code(E0008).help("e.g. `#clef(bass)`");
                     return None;
                 };
-                if crate::instruments::ClefKind::parse(&a.text).is_none() {
-                    self.arg_error(&a, format!("unknown clef `{}`", a.text)).help("expected treble, bass, alto, tenor, treble_8, bass_8, percussion, …");
+                if a.text != "auto" && crate::instruments::ClefKind::parse(&a.text).is_none() {
+                    self.arg_error(&a, format!("unknown clef `{}`", a.text)).help("expected treble, bass, alto, tenor, treble_8, bass_8, percussion, … or auto");
                     return None;
                 }
                 Command::Clef(a.text)
@@ -4560,11 +4560,14 @@ impl<'l> Parser<'l> {
                 Command::Volta(label)
             }
             "ottava" => {
-                let n = call.get(0, "octaves").and_then(|a| a.text.parse::<i8>().ok());
+                let a = call.get(0, "octaves");
+                let auto = a.is_some_and(|a| a.text == "auto");
+                let n = a.and_then(|a| a.text.parse::<i8>().ok());
                 match n {
+                    _ if auto => Command::OttavaAuto,
                     Some(n) if (-2..=2).contains(&n) => Command::Ottava(n),
                     _ => {
-                        self.error(start, "expected `#ottava(1)` (8va), `#ottava(-1)` (8vb), `#ottava(2)` (15ma) or `#ottava(0)` (end)").code(E0008);
+                        self.error(start, "expected `#ottava(1)` (8va), `#ottava(-1)` (8vb), `#ottava(2)` (15ma), `#ottava(0)` (end) or `#ottava(auto)`").code(E0008);
                         return None;
                     }
                 }

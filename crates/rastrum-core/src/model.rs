@@ -304,6 +304,10 @@ pub struct Event {
     /// Where the pedal mark is written.
     pub pedal_span: Span,
     pub ottava: i8,
+    /// Whether the octave line (or its absence) is written, `#ottava(1)` or
+    /// `#ottava(0)`, or asked to be chosen, `#ottava(auto)`; `None` before
+    /// any `#ottava`.
+    pub ottava_by_hand: Option<bool>,
     /// Where the `#ottava` in effect at this event is written.
     pub ottava_span: Span,
     /// This event continues a tie from the previous one.
@@ -367,7 +371,7 @@ impl HarpPedals {
 /// field, so a field added later must be added here too.
 impl std::hash::Hash for Event {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        let Event { time, dur, log, dots, kind, heads, arts, techniques, trill_upper, trill_acc, dynamics, dynamic_spans, texts, finger_src, labels, chord_symbol, chord_span, tuplet, beam_start, beam_end, no_beam, auto_beam, beat_groups, stem, lyrics, graces, pedal, pedal_span, ottava, ottava_span, tie_in, tie_span, slur_spans, cue, cue_label, cue_end, measure, bar, harp_pedals, drawbars, drawbar_spans, cue_span, look, span } = self;
+        let Event { time, dur, log, dots, kind, heads, arts, techniques, trill_upper, trill_acc, dynamics, dynamic_spans, texts, finger_src, labels, chord_symbol, chord_span, tuplet, beam_start, beam_end, no_beam, auto_beam, beat_groups, stem, lyrics, graces, pedal, pedal_span, ottava, ottava_by_hand, ottava_span, tie_in, tie_span, slur_spans, cue, cue_label, cue_end, measure, bar, harp_pedals, drawbars, drawbar_spans, cue_span, look, span } = self;
         time.hash(state);
         dur.hash(state);
         log.hash(state);
@@ -397,6 +401,7 @@ impl std::hash::Hash for Event {
         pedal.hash(state);
         pedal_span.hash(state);
         ottava.hash(state);
+        ottava_by_hand.hash(state);
         ottava_span.hash(state);
         tie_in.hash(state);
         tie_span.hash(state);
@@ -462,6 +467,7 @@ impl Event {
             pedal: None,
             pedal_span: Span::default(),
             ottava: 0,
+            ottava_by_hand: None,
             ottava_span: Span::default(),
             tie_in: false,
             tie_span: Span::default(),
@@ -716,6 +722,12 @@ pub struct Staff {
     pub lines: u8,
     pub percussion: bool,
     pub clefs: Vec<(Frac, ClefKind)>,
+    /// From when on its clef is written by hand (or by a cue), or chosen to
+    /// fit the music. Chosen before the first entry.
+    pub clefs_by_hand: Vec<(Frac, bool)>,
+    /// Octave lines added to fit the music: start, end and octaves. Those
+    /// written with `#ottava` are only on the events of their voice.
+    pub octave_lines: Vec<(Frac, Frac, i8)>,
     /// This staff's bars.
     pub bars: Vec<Bar>,
     /// Barlines drawn inside its bars, in time order: they do not end the
@@ -1752,8 +1764,11 @@ struct VoiceBuilder<'a, 'b> {
     clefs: Vec<(Frac, ClefKind)>,
     /// Where each of `clefs` is written.
     clef_spans: Vec<(Frac, Span)>,
+    /// As `Staff::clefs_by_hand`.
+    clefs_by_hand: Vec<(Frac, bool)>,
     bars: Vec<(Frac, BarType, Span)>,
     ottava: i8,
+    ottava_by_hand: Option<bool>,
     ottava_span: Span,
     auto_beam: bool,
     beat_groups: Vec<u32>,
@@ -1940,6 +1955,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
         ev.stem = self.stem;
         ev.look = self.look.clone();
         ev.ottava = self.ottava;
+        ev.ottava_by_hand = self.ottava_by_hand;
         ev.ottava_span = self.ottava_span;
         ev.auto_beam = self.auto_beam;
         ev.beat_groups = self.beat_groups.clone();
@@ -2123,6 +2139,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     | Command::Coda
                     | Command::Volta(_)
                     | Command::Ottava(_)
+                    | Command::OttavaAuto
                     | Command::Tuning { .. }
                     | Command::Capo(_)
                     | Command::Position(_)
@@ -2793,6 +2810,8 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 self.tk.written(self.time, false, span);
             }
             Command::Clef(name) => {
+                self.clefs_by_hand.retain(|(t, _)| *t != self.time);
+                self.clefs_by_hand.push((self.time, name != "auto"));
                 if let Some(c) = ClefKind::parse(&name) {
                     self.clefs.retain(|(t, _)| *t != self.time);
                     self.clefs.push((self.time, c));
@@ -2818,7 +2837,8 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
             Command::StemUp => self.stem = Some(Dir::Up),
             Command::StemDown => self.stem = Some(Dir::Down),
             Command::StemAuto => self.stem = None,
-            Command::Ottava(n) => (self.ottava, self.ottava_span) = (n, span),
+            Command::Ottava(n) => (self.ottava, self.ottava_by_hand, self.ottava_span) = (n, Some(true), span),
+            Command::OttavaAuto => (self.ottava, self.ottava_by_hand, self.ottava_span) = (0, Some(false), span),
             Command::AutoBeam(on) => self.auto_beam = on,
             Command::BeamGroups(g) => self.beat_groups = g,
             // Handled for the whole movement when the work is assembled.
@@ -2990,8 +3010,10 @@ fn new_builder<'a, 'b>(cx: &'a mut Ctx<'b>, tl: &'a mut Timeline, tk: &'a mut Ti
         stem: None,
         clefs: vec![],
         clef_spans: vec![],
+        clefs_by_hand: vec![],
         bars: vec![],
         ottava: 0,
+        ottava_by_hand: None,
         ottava_span: Span::default(),
         auto_beam: true,
         beat_groups: vec![],
@@ -3538,6 +3560,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
             let mut voices = Vec::new();
             let mut clefs = vec![(Frac::ZERO, clef)];
             let mut clef_spans = vec![];
+            let mut clefs_by_hand = vec![(Frac::ZERO, !style.clefs.auto)];
             let mut bars = Vec::new();
             // The staff's voices; the further voices of `#voices` and the
             // dynamics lines start where they were written. Dynamics lines
@@ -3582,6 +3605,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 vb.handle = pdef.handle.clone();
                 vb.clefs = clefs.clone();
                 vb.clef_spans = clef_spans.clone();
+                vb.clefs_by_hand = clefs_by_hand.clone();
                 vb.drum_lines = if inst.percussion { Some(inst.staff_lines) } else { None };
                 vb.frets = frets.take();
                 vb.instrument = inst.id.to_string();
@@ -3604,6 +3628,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                     }
                     vb.clefs = clefs.clone();
                     vb.clef_spans = clef_spans.clone();
+                    vb.clefs_by_hand = clefs_by_hand.clone();
                 }
                 if !matches!(lane, Lane::Main) {
                     vb.finish_line();
@@ -3637,6 +3662,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 }
                 clefs = vb.clefs.clone();
                 clef_spans = vb.clef_spans.clone();
+                clefs_by_hand = vb.clefs_by_hand.clone();
                 bars.extend(vb.bars.drain(..));
                 let staff_index = staves.len();
                 cue_reqs.extend(vb.cues.drain(..).map(|c| (staff_index, c)));
@@ -3653,6 +3679,8 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 lines: inst.staff_lines,
                 percussion: inst.percussion,
                 clefs,
+                clefs_by_hand,
+                octave_lines: vec![],
                 bars: vec![],
                 keys: vec![],
                 inner_keys: vec![],
@@ -3942,6 +3970,13 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         }
     }
 
+    // ── clefs and octave lines that fit the music ──
+    for st in &mut staves {
+        let part = &parts[st.part];
+        let capo = |t: Frac| part.frets.as_ref().filter(|_| style.capo.notation == "transposed").map_or(Interval::UNISON, |fr| capo_interval(fr.capo_at(t)));
+        crate::clefs::choose(st, part, concert, style, &|e, h| h.pitch.transpose(used_transposition(part.instrument_at(e.time), concert).add(capo(e.time)).neg()).diatonic());
+    }
+
     // ── cues: the cued parts' notes, as extra voices ──
     // A cue's brackets hold the part's rests; its own notes there are drawn
     // under the cue, in the cue's clef.
@@ -4126,6 +4161,12 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
     crate::divisi::apply(&mut parts, &mut staves, &measures, style, &mut |sp, m| {
         cx.warn(sp, m).code(W0021);
     });
+    // A divided staff has only its own players' music to fit.
+    for part in parts.iter().filter(|p| p.divisi.iter().any(|d| d.mode == ast::DivisiMode::Staves)) {
+        for st in &mut staves[part.staves.clone()] {
+            crate::clefs::choose_again(st, part, concert, style);
+        }
+    }
     // Ossias: each on a small staff of its own.
     crate::ossia::apply(&mut parts, &mut staves, style);
 
