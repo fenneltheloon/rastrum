@@ -114,9 +114,17 @@ without rhythms draws the slashes without stems, and leaves out those tied to
 the one before.
 
 The stem joins the corner of the slash: the upper right corner when it points
-up, the lower left when it points down. `tab.slash-stem-align: centered` puts it
-over the middle of the slash instead, and `tab.slash-stem-gap` opens a gap
-between the two.
+up, the lower left when it points down. `tab.slash-stem-gap` opens a gap between
+the two. With `tab.slash-stem-align` set to `centered`, stems stand over the
+middle of the slash instead:
+
+```rastrum
+#time(4/4)
+#set tab(slash-stem-align: centered)
+#part(electric-guitar)[
+  #tab(show: tab) #notehead(slash)[ b4 b8 b b4 b8 b | b2. b4 ] |.
+]
+```
 
 For slashes with no stems, one a beat, write `/` or `#slashes` (see
 #cross-link("/guide/repeats.typ", reference: <rhythm-slashes>)[Rhythm slashes]).
