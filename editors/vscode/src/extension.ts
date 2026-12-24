@@ -33,6 +33,7 @@ function settings() {
       port: 0,
     },
     compileArgs: c.get<string[]>("compileArgs", []),
+    updateOn: c.get<string>("updateOn", "type"),
     debounce: c.get<number>("debounce", 200),
   };
 }

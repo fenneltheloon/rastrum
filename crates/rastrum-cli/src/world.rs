@@ -17,9 +17,10 @@ use typst_layout::PagedDocument;
 
 use crate::bundle::{unpack, PKG_LIB, PKG_TOML, PKG_WASM};
 
+/// The fonts of the current font configuration.
 fn fonts() -> &'static FontStore {
-    static FONTS: OnceLock<FontStore> = OnceLock::new();
-    FONTS.get_or_init(|| {
+    static FONTS: crate::fonts::PerConfig<FontStore> = crate::fonts::PerConfig::new();
+    FONTS.get(|| {
         let mut store = FontStore::new();
         // The user's fonts first, so that they win over bundled fonts of the
         // same family.
@@ -50,6 +51,9 @@ pub struct RWorld {
     root: PathBuf,
     main: FileId,
     memory: HashMap<FileId, Bytes>,
+    /// Kept here because Typst compiles on threads of its own, and the font
+    /// configuration belongs to the thread that made this world.
+    fonts: &'static FontStore,
     /// Project files read from disk, for watch mode.
     read_from_disk: std::sync::Mutex<std::collections::BTreeSet<PathBuf>>,
 }
@@ -73,7 +77,7 @@ impl RWorld {
         if virtual_main {
             memory.insert(main, Bytes::new(main_text.into_bytes()));
         }
-        RWorld { root, main, memory, read_from_disk: Default::default() }
+        RWorld { root, main, memory, fonts: fonts(), read_from_disk: Default::default() }
     }
 
     /// The project files compilations of this world read from disk.
@@ -216,7 +220,7 @@ impl World for RWorld {
         library()
     }
     fn book(&self) -> &LazyHash<FontBook> {
-        fonts().book()
+        self.fonts.book()
     }
     fn main(&self) -> FileId {
         self.main
@@ -230,7 +234,7 @@ impl World for RWorld {
         self.read(id)
     }
     fn font(&self, index: usize) -> Option<Font> {
-        fonts().font(index)
+        self.fonts.font(index)
     }
     fn today(&self, offset: Option<typst::foundations::Duration>) -> Option<Datetime> {
         let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64;

@@ -42,7 +42,8 @@
 
 (defcustom rastrum-initialization-options
   '(:inlayHints (:barNumbers "every" :barPrefix "m." :pitches :json-false :durations :json-false)
-    :preview (:followCursor t :syncScroll :json-false :openBrowser :json-false :port 0))
+    :preview (:followCursor t :syncScroll :json-false :openBrowser :json-false :port 0)
+    :updateOn "type")
   "Settings sent to the language server (see the documentation's Editors chapter)."
   :type 'plist)
 

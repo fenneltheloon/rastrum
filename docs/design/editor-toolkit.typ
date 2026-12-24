@@ -54,7 +54,11 @@ instruments, so completion offers exactly what the compiler accepts.
 #strong[`rastrum lsp`] (`crates/rastrum-cli/src/lsp.rs`) turns those into LSP
 messages. Open buffers go into an overlay that the compiler reads before the
 disk, so everything follows unsaved text. Checking waits for a pause in
-typing (`debounce`). The preview compiles on its own thread, so typing is
+typing (`debounce`), or for a save by hand (`updateOn`). The overlay remembers
+the edits to each buffer, so that what was compiled a while ago (the preview's
+source map, the notes behind the hints) finds its places in the text as it is
+now. Each compilation first sets its thread's font configuration from the
+project's `rastrum.toml`; font stores are kept for each configuration. The preview compiles on its own thread, so typing is
 never blocked by Typst.
 
 #strong[The source map] (`srcmap.rs`) finds each system's SVG image on the typeset

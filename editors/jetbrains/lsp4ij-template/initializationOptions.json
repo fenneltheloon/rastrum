@@ -1,4 +1,5 @@
 {
   "inlayHints": { "barNumbers": "every", "barPrefix": "m.", "pitches": false, "durations": false },
-  "preview": { "followCursor": true, "syncScroll": false, "openBrowser": true, "port": 0 }
+  "preview": { "followCursor": true, "syncScroll": false, "openBrowser": true, "port": 0 },
+  "updateOn": "type"
 }

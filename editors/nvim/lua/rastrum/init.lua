@@ -18,6 +18,7 @@ local defaults = {
     inlayHints = { barNumbers = "every", barPrefix = "m.", pitches = false, durations = false },
     preview = { followCursor = true, syncScroll = false, openBrowser = false, port = 0 },
     compileArgs = {},
+    updateOn = "type", -- or "save": check and update the preview on :write only
     debounce = 200,
   },
   follow_cursor = true,

@@ -6,7 +6,7 @@
 [language-server.rastrum]
 command = "rastrum"
 args = ["lsp"]
-config = { inlayHints = { barNumbers = "every", pitches = false }, preview = { openBrowser = true } }
+config = { inlayHints = { barNumbers = "every", pitches = false }, preview = { openBrowser = true }, updateOn = "type" }
 
 [[language]]
 name = "rastrum"

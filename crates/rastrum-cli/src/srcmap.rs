@@ -8,9 +8,12 @@
 //! on a page (the preview following the cursor).
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use rastrum_core::SourceLink;
+
+use crate::overlay::{self, Revision, Side};
 #[cfg(feature = "embed-typst")]
 use typst::layout::{Frame, FrameItem, Point, Transform};
 
@@ -45,6 +48,9 @@ pub struct Engraving {
     pub main: PathBuf,
     pub dir: PathBuf,
     pub systems: Vec<SystemLinks>,
+    /// The revision of each file that was engraved, to follow edits made
+    /// since (see `overlay`).
+    pub revisions: HashMap<String, Revision>,
     /// For a score without music yet (W0023): what to write, for the
     /// preview's guide.
     pub no_music: Option<String>,
@@ -55,14 +61,14 @@ thread_local! {
 }
 
 /// Record an engraving (called by the compiler for every `.ras` score).
-pub fn record(out: &rastrum_core::Output, main: &Path, dir: &Path) {
+pub fn record(out: &rastrum_core::Output, main: &Path, dir: &Path, revisions: HashMap<String, Revision>) {
     let systems = out
         .systems
         .iter()
         .map(|s| SystemLinks { svg: svg_hash(s.svg.as_bytes()), width: s.width, height: s.height, links: s.links.clone() })
         .collect();
     let no_music = out.diagnostics.iter().find(|d| d.code == rastrum_core::codes::W0023).map(|d| d.help.join("\n"));
-    LAST.with(|l| *l.borrow_mut() = Some(Engraving { main: main.to_path_buf(), dir: dir.to_path_buf(), systems, no_music }));
+    LAST.with(|l| *l.borrow_mut() = Some(Engraving { main: main.to_path_buf(), dir: dir.to_path_buf(), systems, revisions, no_music }));
 }
 
 /// Take the engraving recorded since the last call.
@@ -210,7 +216,23 @@ impl SourceMap {
             .filter(inside)
             .min_by(|a, b| area(a).total_cmp(&area(b)))
             .or_else(|| sys.links.iter().filter(|l| dist(l) < 9.0).min_by(|a, b| dist(a).total_cmp(&dist(b))))?;
-        Some(Jump { path: if link.file.is_empty() { self.engraving.main.clone() } else { self.engraving.dir.join(&link.file) }, line: link.line, column: link.column, start: link.start, end: link.end })
+        Some(self.jump(link))
+    }
+
+    /// Where a link leads in its file as it is now: the score may have been
+    /// edited since it was engraved.
+    fn jump(&self, link: &SourceLink) -> Jump {
+        let path = if link.file.is_empty() { self.engraving.main.clone() } else { self.engraving.dir.join(&link.file) };
+        let rev = self.engraving.revisions.get(&link.file).copied().unwrap_or_default();
+        let mut jump = Jump { line: link.line, column: link.column, start: link.start, end: link.end, path };
+        if overlay::edited_since(&jump.path, rev) {
+            jump.start = overlay::to_now(&jump.path, rev, link.start, Side::Start).0;
+            jump.end = overlay::to_now(&jump.path, rev, link.end, Side::End).0.max(jump.start);
+            if let Ok(text) = overlay::read(&jump.path) {
+                (jump.line, jump.column) = overlay::line_column(&text, jump.start);
+            }
+        }
+        jump
     }
 
     /// The start of the system at height `y` (a fraction) of page `page`:
@@ -225,13 +247,15 @@ impl SourceMap {
         let notes = || sys.links.iter().filter(|l| l.what == rastrum_core::Drawn::Event);
         let top = notes().map(|l| l.staff).min()?;
         let link = notes().filter(|l| l.staff == top).min_by(|a, b| a.bbox[0].total_cmp(&b.bbox[0]))?;
-        Some(Jump { path: if link.file.is_empty() { self.engraving.main.clone() } else { self.engraving.dir.join(&link.file) }, line: link.line, column: link.column, start: link.start, end: link.end })
+        Some(self.jump(link))
     }
 
     /// The box on the pages of what is written at byte `offset` of `path`:
     /// the note under the cursor, or the last one before it.
     pub fn find(&self, path: &Path, offset: usize) -> Option<PageBox> {
         let rel = self.relative(path)?;
+        let rev = self.engraving.revisions.get(&rel).copied().unwrap_or_default();
+        let offset = overlay::to_then(path, rev, offset);
         let mut best: Option<(usize, &SourceLink)> = None;
         for (si, sys) in self.engraving.systems.iter().enumerate() {
             for l in sys.links.iter().filter(|l| l.file == rel && l.start <= offset) {

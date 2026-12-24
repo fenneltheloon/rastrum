@@ -22,6 +22,9 @@ Typst:
   #cross-link("/integration/language-server.typ")[Language server].
 - #strong[The live preview], run by the language server from your unsaved text:
   click a note to jump to its source, and the preview follows your cursor.
+- #strong[Projects.] The main file, output folder and fonts of a
+  #cross-link("/guide/multi-file.typ", reference: <the-project-file>)[`rastrum.toml`] apply in the editor as on
+  the command line; see #cross-link("/integration/language-server.typ", reference: <the-main-file>)[The project].
 - #strong[Buttons] (or commands, in editors without buttons) for the preview,
   export to PDF, SVG and PNG, the full score with every part, and profiling.
 
@@ -130,13 +133,19 @@ top of an empty file, typing `template` offers the same templates.
   [`rastrum.compileArgs`],
   [`[]`],
   [extra options for every compilation: `["--paper", "a5"]`],
+  [`rastrum.updateOn`],
+  [`type`],
+  [when errors, hints and the preview update: at a pause as you `type`, or when you `save`],
   [`rastrum.debounce`],
   [`200`],
   [milliseconds to wait after typing before checking],
 )
 
 The preview, the error underlines and the inlay hints follow the text as you
-type; there is no need to save. The preview also works in a remote window
+type; there is no need to save. If that is too much for a large score or a
+small computer, set `rastrum.updateOn` to `save`: they then update only when you
+save the file yourself (`Ctrl+S`). VS Code's auto save does not count, whether
+after a delay or when the window loses focus. The preview also works in a remote window
 (Remote SSH, Codespaces, code-server): VS Code forwards its port.
 
 If completions and error underlines do not appear, open the #emph[Rastrum] output
@@ -165,6 +174,9 @@ without it, `syntax/rastrum.vim` highlights. Commands: `:RastrumPreview`
 (opens the preview in the browser; a click there moves Neovim's cursor),
 `:RastrumExport [pdf|svg|png|parts]`, `:RastrumProfile`, `:RastrumFollow`
 and `:RastrumNew [template]`. Inlay hints are turned on for Rastrum buffers.
+`updateOn = "save"` in `settings` checks and updates the preview on `:write` only.
+Neovim does not tell the server which writes an auto-save plugin made, so
+those count too.
 
 = Vim
 <vim>
