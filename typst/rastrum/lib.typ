@@ -865,7 +865,8 @@
 
 /// A complete standalone score document: page setup, title block, systems.
 /// Paper, margins and staff size follow the style (`page.size`: `"a4"` by
-/// default, any paper name, `"auto"` to fit the music, or `"230mm x 305mm"`).
+/// default, any paper name, `"auto"` to fit the music, with narrow margins, or
+/// `"230mm x 305mm"`).
 #let score-document(
   source,
   paper: none,

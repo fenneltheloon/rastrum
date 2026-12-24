@@ -8,7 +8,8 @@ aliases: `letter`, `legal`, `tabloid`/`ledger`, `executive`, `b4`, `b5`, `9x12`
 (concert) and `9.5x12.5` (part), plus the tablet aliases `ipad-air` (`ipad`),
 `ipad-air-13` and `ipad-pro-12.9` (`ipad-pro-13`), `remarkable-2` and
 `remarkable-paper-pro`. Custom sizes are written `width x height`, for
-example `230mm x 305mm` or `9in x 12in`, and `auto` fits the page to the music.
+example `230mm x 305mm` or `9in x 12in`, and `auto` fits the page to the music,
+with #cross-link("/layout/pages.typ", reference: <margins>)[narrow margins].
 
 #papers-reference()
 
