@@ -184,6 +184,9 @@ file of the project changes, until you stop it with Ctrl-C, and `rastrum preview
 to one movement's file lays out only that movement again; see
 #cross-link("/integration/live-preview.typ")[Live preview].
 
+For a full-size example, see
+#cross-link("/guide/large-project.typ")[A large project].
+
 = Starting a project
 <starting-a-project>
 `rastrum new` with `--movements` creates the folder, `rastrum.toml`, a main

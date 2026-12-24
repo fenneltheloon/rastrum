@@ -33,6 +33,7 @@ rastrum compile score.ras --condensed --set bar-numbers.show=all
 rastrum style beams                           # list style settings
 rastrum build examples/project/score.ras      # full score + one part score per part
 rastrum compile score.ras --part horn1        # one part score
+rastrum build examples/passacaglia/score.ras  # a large project: 16 players, 200 bars
 rastrum parts examples/orchestra.ras          # every part score
 rastrum check score.ras                       # errors & warnings with source excerpts
 rastrum migrate old.ras                       # convert a score from before note names followed the key

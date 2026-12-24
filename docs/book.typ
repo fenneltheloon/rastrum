@@ -57,6 +57,7 @@
     - #chapter("guide/variables.typ")[Variables]
     - #chapter("guide/movements.typ")[Movements]
     - #chapter("guide/multi-file.typ")[Multi-file projects]
+    - #chapter("guide/large-project.typ")[A large project]
     - #chapter("guide/header.typ")[Score header]
     = Layout and engraving
     - #chapter("layout/style.typ")[The style system]
