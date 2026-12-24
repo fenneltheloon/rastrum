@@ -84,10 +84,10 @@ style_group!(PageStyle, "page", "Page", "Paper, margins and the size of the musi
     orientation: String = s("portrait"); "`portrait` or `landscape`."
     width: String = s(""); "Overrides the paper width: a length (`180mm`, `7in`, `500pt`) or `auto` to fit the widest system (systems then break only at `#break`)."
     height: String = s(""); "Overrides the paper height: a length or `auto` to fit all systems on one page."
-    margin_top: String = s("15mm"); "Top margin (a length)."
-    margin_bottom: String = s("18mm"); "Bottom margin."
-    margin_left: String = s("15mm"); "Left margin."
-    margin_right: String = s("15mm"); "Right margin."
+    margin_top: String = s("auto"); "Top margin: a length, or `auto`: 15mm on paper; 4mm when the page size is `auto`, or 10mm if a later page has a running header or a page number at the top."
+    margin_bottom: String = s("auto"); "Bottom margin: a length, or `auto`: 18mm on paper; 4mm when the page size is `auto`, or 10mm if a copyright line or page numbers go there."
+    margin_left: String = s("auto"); "Left margin: a length, or `auto`: 15mm on paper, 4mm when the page size is `auto`."
+    margin_right: String = s("auto"); "Right margin: a length, or `auto`: 15mm on paper, 4mm when the page size is `auto`."
     staff_space: String = s("auto"); "Distance between two staff lines (the rastral size). `auto` picks a size from the number of staves: 1.75mm for up to 4 staves, 1.5mm for up to 8, 1.25mm for up to 14, else 1.1mm. A 5-line staff is 4 spaces tall."
     system_gap: f64 = 4.0; "Extra vertical space between systems."
     page_numbers: bool = true; "Print page numbers (not on the first page of music)."
@@ -911,8 +911,17 @@ impl Style {
         self.layout.bars_per_system.trim().parse::<usize>().ok().filter(|n| *n > 0)
     }
 
+    /// Whether the page shrinks to fit the music: `page.size` is `auto`, or
+    /// the width and the height both are.
+    pub fn page_fits_music(&self) -> bool {
+        self.page.size.trim().eq_ignore_ascii_case("auto") || self.page_size_mm() == (None, None)
+    }
+
+    /// The margins in mm: top, right, bottom, left. An `auto` margin is
+    /// narrow on a page that fits the music (see [`Style::page_fits_music`]).
     pub fn margins_mm(&self) -> (f64, f64, f64, f64) {
-        let p = |s: &str, d: f64| parse_length_mm(s).unwrap_or(d);
+        let fits = self.page_fits_music();
+        let p = |s: &str, paper: f64| parse_length_mm(s).unwrap_or(if fits { SNIPPET_MARGIN_MM } else { paper });
         (p(&self.page.margin_top, 15.0), p(&self.page.margin_right, 15.0), p(&self.page.margin_bottom, 18.0), p(&self.page.margin_left, 15.0))
     }
 
@@ -1413,6 +1422,12 @@ fn coerce(v: Value, current: &Value) -> Value {
     }
 }
 
+/// An `auto` margin of a page that fits the music.
+pub const SNIPPET_MARGIN_MM: f64 = 4.0;
+
+/// The same at the top or bottom, where a header or footer is printed in it.
+pub const SNIPPET_MARGIN_WITH_TEXT_MM: f64 = 10.0;
+
 /// Parse a length (`15mm`, `1.5cm`, `0.75in`, `12pt`, bare number = mm) into mm.
 /// Returns `None` for `auto` or unparsable input.
 pub fn parse_length_mm(s: &str) -> Option<f64> {
@@ -1591,6 +1606,27 @@ mod tests {
             let (g, f) = key.split_once('.').unwrap();
             assert!(allowed.contains(&d[g][f].as_str().unwrap()), "{key}");
         }
+    }
+
+    #[test]
+    fn margins_follow_the_page_size() {
+        let m = |v: Value| {
+            let (st, problems) = Style::resolve(&[&v]);
+            assert!(problems.is_empty(), "{problems:?}");
+            st.margins_mm()
+        };
+        let paper = (15.0, 15.0, 18.0, 15.0);
+        assert_eq!(m(json!({})), paper);
+        assert_eq!(m(json!({"page.size": "a5"})), paper);
+        // One free dimension is still a page of paper, or a scroll of it.
+        assert_eq!(m(json!({"page.height": "auto"})), paper);
+        assert_eq!(m(json!({"page.size": "180mm x auto"})), paper);
+        let snippet = (4.0, 4.0, 4.0, 4.0);
+        assert_eq!(m(json!({"page.size": "auto"})), snippet);
+        assert_eq!(m(json!({"page.size": "auto", "page.width": "120mm"})), snippet);
+        assert_eq!(m(json!({"page.width": "auto", "page.height": "auto"})), snippet);
+        // A margin that is set stays, side by side with automatic ones.
+        assert_eq!(m(json!({"page.size": "auto", "page.margin-left": "15mm", "page.margin-top": "0"})), (0.0, 4.0, 4.0, 15.0));
     }
 
     #[test]

@@ -418,7 +418,7 @@ fn setting_names(element: &str, replace: Range<usize>) -> Vec<Completion> {
             return out;
         }
         "page" => {
-            for (n, d) in [("paper", "a paper or tablet name (`a4`, `letter`, `ipad`), a size (`230mm x 305mm`) or `auto`"), ("margin", "a length, or `(top: …, x: …)`"), ("flipped", "landscape: `true`"), ("width", "a length"), ("height", "a length"), ("numbering", "page numbers: `\"1\"`, `none`")] {
+            for (n, d) in [("paper", "a paper or tablet name (`a4`, `letter`, `ipad`), a size (`230mm x 305mm`) or `auto`"), ("margin", "a length, `auto` (narrow when the paper is `auto`), or `(top: …, x: …)`"), ("flipped", "landscape: `true`"), ("width", "a length"), ("height", "a length"), ("numbering", "page numbers: `\"1\"`, `none`")] {
                 out.push(arg(n, "page".into(), d));
             }
             // The `page` style settings, except those the Typst names above set.

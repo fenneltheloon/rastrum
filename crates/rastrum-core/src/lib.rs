@@ -377,6 +377,7 @@ pub(crate) fn engrave_parsed(parsed: &incremental::Parsed, opts: &Options) -> Re
     if !doc.movements.is_empty() {
         return work::engrave(doc, sources, opts, diags).map(|mut out| {
             part_name_header(&mut out, opts);
+            room_for_page_text(&mut out);
             out
         });
     }
@@ -415,6 +416,7 @@ pub(crate) fn engrave_parsed(parsed: &incremental::Parsed, opts: &Options) -> Re
     out.diagnostics = diags;
     check_missing_glyphs(&mut out, &doc, sources, opts);
     part_name_header(&mut out, opts);
+    room_for_page_text(&mut out);
     Ok(out)
 }
 
@@ -440,6 +442,31 @@ fn part_name_header(out: &mut Output, opts: &Options) {
     }
     let names: Vec<String> = out.parts.iter().map(|n| escape_markup(n)).collect();
     out.header.insert("instrument".into(), serde_json::Value::String(names.join(", ")));
+}
+
+/// Widen the narrow `auto` margins of a page that fits the music where the
+/// host prints in them: the copyright line at the foot of the first page, and
+/// the page numbers and running header of the pages after it. Such a page
+/// ends only where a movement starts a new one.
+fn room_for_page_text(out: &mut Output) {
+    if !out.style.page_fits_music() {
+        return;
+    }
+    let p = &out.style.page;
+    let part = out.style.layout.template == "parts";
+    let on = |v: &str| v == "on" || (v == "auto" && part);
+    let later_pages = out.movements.iter().any(|m| matches!(m.start.as_str(), "page" | "odd-page"));
+    let numbers_on_top = p.number_position == "top" || (p.number_position == "auto" && part);
+    let copyright = out.header.get("copyright").and_then(|v| v.as_str()).is_some_and(|v| !v.is_empty());
+    let header = later_pages && (on(&p.running_header) || (p.page_numbers && numbers_on_top));
+    let footer = copyright || (later_pages && p.page_numbers && !numbers_on_top);
+    let automatic = |v: &str| style::parse_length_mm(v).is_none();
+    if header && automatic(&p.margin_top) {
+        out.page.margin_top_mm = style::SNIPPET_MARGIN_WITH_TEXT_MM;
+    }
+    if footer && automatic(&p.margin_bottom) {
+        out.page.margin_bottom_mm = style::SNIPPET_MARGIN_WITH_TEXT_MM;
+    }
 }
 
 /// Plain text as Typst markup that shows it as it is.
@@ -762,6 +789,24 @@ mod layout_tests {
 
     fn bars(out: &Output) -> Vec<i32> {
         out.systems.iter().map(|s| s.measures.1 - s.measures.0 + 1).collect()
+    }
+
+    #[test]
+    fn snippet_margins_leave_room_for_page_text() {
+        let vertical = |src: &str| {
+            let out = engrave(src, &Options::default()).unwrap();
+            (out.page.margin_top_mm, out.page.margin_bottom_mm)
+        };
+        let music = "#part(flute)[ c1 |. ]";
+        assert_eq!(vertical(&format!("#set page(paper: \"auto\")\n{music}")), (4.0, 4.0));
+        assert_eq!(vertical(&format!("#set page(paper: \"auto\")\n#set info(copyright: [2026])\n{music}")), (4.0, 10.0));
+        assert_eq!(vertical(&format!("#set page(paper: \"auto\", margin: 5mm)\n#set info(copyright: [2026])\n{music}")), (5.0, 5.0));
+        assert_eq!(vertical(&format!("#set info(copyright: [2026])\n{music}")), (15.0, 18.0));
+        // Movements on new pages: page numbers at the foot, or at the top.
+        let two = format!("#movement(a)[ {music} ]\n#movement(b)[ {music} ]");
+        assert_eq!(vertical(&format!("#set page(paper: \"auto\")\n{two}")), (4.0, 10.0));
+        assert_eq!(vertical(&format!("#set page(paper: \"auto\", number-position: top)\n{two}")), (10.0, 4.0));
+        assert_eq!(vertical(&format!("#set page(paper: \"auto\", numbering: none)\n{two}")), (4.0, 4.0));
     }
 
     #[test]

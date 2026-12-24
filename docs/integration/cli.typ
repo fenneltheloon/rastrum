@@ -25,7 +25,7 @@ access.
 ```sh
 rastrum compile score.ras                              # score.pdf, A4
 rastrum compile score.ras --paper letter --landscape
-rastrum compile motif.ras --paper auto -o motif.svg     # page fits the music
+rastrum compile motif.ras --paper auto -o motif.svg     # page fits the music, with narrow margins
 rastrum compile score.ras --condensed --staff-space 1.3
 rastrum compile score.ras --set spacing.factor=1.2 --set text.font="EB Garamond"
 rastrum compile article.typ
