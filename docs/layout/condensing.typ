@@ -28,7 +28,7 @@ conventional practice uses:
   columns: 2,
   table.header([Situation], [Result]),
   [identical music],
-  [one line, marked #strong[a2] (`condense.unison-label`)],
+  [one line],
   [only one player has notes],
   [that player's line, marked #strong[1.] or #strong[2.]],
   [same rhythm, different notes],
@@ -39,9 +39,27 @@ conventional practice uses:
   [a rest],
 )
 
-A label is printed only when the arrangement changes. When both players return
-after a solo, the label is #strong[1.2.]. Dynamics, articulations, slurs and hairpins
-are kept.
+Dynamics, articulations, slurs and hairpins are kept.
+
+== Labels
+<condensing-labels>
+A staff named #emph[Flute 1.2] is read as both flutes playing, apart or in unison, so
+only passages where some of the players rest are labelled: #strong[1.], #strong[2.], or
+#strong[1.3.] when two of three play. When all of them come back on a single line
+straight after such a passage, it is marked #strong[a2] (or #strong[a3]), since it would
+otherwise read as the solo going on.
+
+#emph[Behind Bars] (p. 527) asks for more: a label at every change between unison and
+separate lines. `condense.unison-labels: always` prints those, #strong[a2] and
+#strong[1.2.], and `never` leaves out the #strong[a2] after a solo too.
+`condense.unison-label` is the text of the label.
+
+#example(width: 170mm, ```rastrum
+#set condense(enabled: true, unison-labels: always)
+#time(4/4)
+#part(flute1, name: "Flute 1")[ c'4 d e f | g2 g | c,1 |. ]
+#part(flute2, name: "Flute 2")[ c'4 d e f | e2 e | c1 |. ]
+```)
 
 Lines of spacers, `#dynamics[ … ]` and `#chords[ … ]`, do not count as voices:
 players who have them share a staff like any others. A mark that both players

@@ -469,7 +469,7 @@ style_group!(FreeMeterStyle, "free-meter", "Free meter", "Music without a meter 
     accidentals: String = s("each-note"); "How long an accidental lasts in bars without a meter and in cadenzas, which have few barlines to cancel it, under the `common-practice` rule: `each-note` (that note, the same note repeated straight after it, and its beamed group) or `bar` (to the next barline, as in other bars)."
 });
 
-style_group!(CondenseStyle, "condense", "Condensing", "Condensed scores: several players of the same instrument share a staff, and staves that are empty in a system are hidden. Follows common practice: pairs of like instruments are combined; identical lines become one line marked `a2`; when only one player plays it is labelled `1.` or `2.`; lines with the same rhythm become chords; independent lines become two voices (player 1 stems up, player 2 stems down)." {
+style_group!(CondenseStyle, "condense", "Condensing", "Condensed scores: several players of the same instrument share a staff, and staves that are empty in a system are hidden. Follows common practice: pairs of like instruments are combined; identical lines become one line; when only one player plays it is labelled `1.` or `2.`; lines with the same rhythm become chords; independent lines become two voices (player 1 stems up, player 2 stems down)." {
     enabled: bool = false; "Turn condensing on."
     pair_same_instruments: bool = true; "Automatically condense consecutive parts with the same instrument (two flutes, four horns, …)."
     max_players: u32 = 2; "Largest number of players per condensed staff."
@@ -477,7 +477,8 @@ style_group!(CondenseStyle, "condense", "Condensing", "Condensed scores: several
     groups: Vec<Vec<String>> = vec![]; "Explicit groups of parts to condense, by instrument id, name or index, e.g. `[[\"Horn 1\", \"Horn 3\"], [\"Horn 2\", \"Horn 4\"]]`. Parts in an explicit group must be consecutive."
     exclude_families: Vec<String> = vec![s("strings"), s("voice"), s("keyboard"), s("percussion")]; "Families never condensed automatically."
     chords: bool = true; "Combine lines with identical rhythm into chords on one stem."
-    unison_label: String = s("a2"); "Label for passages where all players play the same notes (`a2`, `a 2`, `unis.`)."
+    unison_label: String = s("a2"); "Label for passages where all players play the same notes (`a2`, `a 2`, `unis.`). A final 2 becomes the number of players."
+    unison_labels: String = s("auto"); "Label passages where all players play: `auto` (one line straight after a solo is marked `a2`, so that it does not read as the solo going on; otherwise the staff's name says enough), `always` (wherever the players come together or part, `a2` and `1.2.`, as Gould asks for) or `never`."
     player_labels: bool = true; "Label passages played by one player (`1.`, `2.`)."
     hide_empty_staves: bool = true; "Hide staves that are empty in a system (first system excepted, unless `staves.hide-empty-first-system`)."
 });

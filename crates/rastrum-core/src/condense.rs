@@ -7,7 +7,8 @@
 //! * **rest** – nobody plays: one set of rests.
 //! * **solo** – one player plays: their music alone, labelled `1.` / `2.` when
 //!   the player changes.
-//! * **unison** – all players play the same notes: one line, labelled `a2`.
+//! * **unison** – all players play the same notes: one line, labelled `a2` only
+//!   straight after a solo (`condense.unison-labels`).
 //! * **chords** – same rhythm, different pitches: chords on shared stems.
 //! * **voices** – independent lines: player 1 stems up, player 2 stems down.
 //!
@@ -225,6 +226,7 @@ fn merge(parts: &[Part], staves: &[Staff], group: &[usize], style: &Style, nmeas
     // (player, src event) → (dst voice, dst event)
     let mut map: HashMap<(usize, usize), (usize, usize)> = HashMap::new();
     let mut prev_label: Option<String> = None;
+    let mut after_some = false;
     for (m, mode) in modes.iter().enumerate() {
         let idx: Vec<Vec<usize>> = voices.iter().map(|v| measure_events(v, m)).collect();
         let Some(&first) = idx[0].first() else { continue };
@@ -233,8 +235,10 @@ fn merge(parts: &[Part], staves: &[Staff], group: &[usize], style: &Style, nmeas
         let (label, primary, secondary): (Option<String>, usize, Option<usize>) = match *mode {
             Mode::Rest => (None, 0, None),
             Mode::Solo(p) => (style.condense.player_labels.then(|| format!("{}.", labels[p])), p, None),
-            Mode::Unison => (Some(style.condense.unison_label.clone()), 0, None),
+            Mode::Unison => (Some(unison_label(&style.condense.unison_label, labels.len())), 0, None),
             Mode::Chord => (Some(labels.join(".") + "."), 0, None),
+            // Two of three or more: which two.
+            Mode::Voices(a, b) if labels.len() > 2 => (style.condense.player_labels.then(|| format!("{}.{}.", labels[a], labels[b])), a, Some(b)),
             Mode::Voices(a, b) => (Some(labels.join(".") + "."), a, Some(b)),
         };
         // Copy the primary player's events into voice 0.
@@ -318,20 +322,27 @@ fn merge(parts: &[Part], staves: &[Staff], group: &[usize], style: &Style, nmeas
                 out[1].events.push(s);
             }
         }
-        // Label where the arrangement changes (not for rests).
+        // Labels say which players play when some rest. When all play, the
+        // staff's name says so; only one line straight after such a passage
+        // would read as going on with fewer players, so it is marked `a2`.
         if *mode != Mode::Rest {
-            let show = match (&label, &prev_label) {
+            let some_rest = matches!(mode, Mode::Solo(_)) || matches!(mode, Mode::Voices(..)) && labels.len() > 2;
+            let changed = match (&label, &prev_label) {
                 (Some(l), Some(p)) => l != p,
-                (Some(_), None) => !(matches!(mode, Mode::Chord | Mode::Voices(..)) && m == 0),
+                (Some(_), None) => some_rest || *mode == Mode::Unison,
                 _ => false,
             };
-            if show {
-                if let (Some(l), Some(fc)) = (&label, first_copied) {
-                    if !matches!(mode, Mode::Chord | Mode::Voices(..)) || prev_label.is_some() {
-                        out[0].events[fc].labels.push(l.clone());
-                    }
-                }
+            let show = changed
+                && match style.condense.unison_labels.as_str() {
+                    _ if some_rest => true,
+                    "always" => true,
+                    "never" => false,
+                    _ => *mode == Mode::Unison && after_some && prev_label.is_some(),
+                };
+            if let (true, Some(l), Some(fc)) = (show, &label, first_copied) {
+                out[0].events[fc].labels.push(l.clone());
             }
+            after_some = some_rest;
             prev_label = label;
         }
     }
@@ -412,6 +423,11 @@ fn merge(parts: &[Part], staves: &[Staff], group: &[usize], style: &Style, nmeas
     let mut staff = players[0].clone();
     staff.voices = out;
     Some((Part { name, short, ..base.clone() }, staff))
+}
+
+/// The label of a unison of `n` players: `a2` for two, `a3` for three.
+fn unison_label(label: &str, n: usize) -> String {
+    label.strip_suffix('2').map_or(label.to_string(), |a| format!("{a}{n}"))
 }
 
 /// A dynamic that only one player has holds for the others.
@@ -573,9 +589,9 @@ mod tests {
         assert_eq!(s.parts.len(), 2);
         assert_eq!(s.parts[0].name, "Horn 1.2");
         let v0 = &s.staves[0].voices[0];
-        // Bar 1 unison → a2 label; bar 2 → "1."; bar 3 chords; bar 4 → "2."
+        // Only the solos are labelled.
         let labels: Vec<_> = v0.events.iter().flat_map(|e| e.labels.clone()).collect();
-        assert_eq!(labels, vec!["a2", "1.", "1.2.", "2."]);
+        assert_eq!(labels, vec!["1.", "2."]);
         // Chords in bar 3: two heads per event.
         let bar3: Vec<_> = v0.events.iter().filter(|e| e.measure == 2).collect();
         assert!(bar3.iter().all(|e| e.heads.len() == 2));
@@ -609,7 +625,6 @@ mod tests {
         let s = flutes(&format!("{line} c1 | d1"), &format!("{line} c1 | d1"));
         assert_eq!((s.staves.len(), hairpins(&s)), (1, 1));
         assert_eq!(dynamics(&s), [d(0.0, "p", None), d(4.0, "f", None)]);
-        assert_eq!(s.staves[0].voices[0].events[0].labels, ["a2"]);
         // One player's line holds for both, and the same mark on a note and in a line is one mark.
         let s = flutes(&format!("{line} c1 | d1"), "c1-p | d1-f");
         assert_eq!((s.staves.len(), hairpins(&s)), (1, 1));
@@ -624,6 +639,31 @@ mod tests {
         assert_eq!(flutes("#voices[ c1 ][ s1 ]", "c1").staves.len(), 1);
         // Two voices of music still do.
         assert_eq!(flutes("#voices[ e1 ][ c1 ]", "c1").staves.len(), 2);
+    }
+
+    #[test]
+    fn labels_when_all_play() {
+        let labels = |set: &str, one: &str, two: &str| -> Vec<String> {
+            let s = condensed(&format!("{set}\n#part(flute1)[ {one} ]\n#part(flute2)[ {two} ]"));
+            assert_eq!(s.staves.len(), 1);
+            s.staves[0].voices[0].events.iter().flat_map(|e| e.labels.clone()).collect()
+        };
+        let always = "#set condense(unison-labels: always)";
+        let never = "#set condense(unison-labels: never)";
+        // Unison, chord, unison: the staff's name says that both play.
+        let (one, two) = ("c1 | e | c", "c1 | c | c");
+        assert!(labels("", one, two).is_empty());
+        assert_eq!(labels(always, one, two), ["a2", "1.2.", "a2"]);
+        // One line after a solo would read as the solo going on, across rests too.
+        let (one, two) = ("c1 | R | c", "R | R | c1");
+        assert_eq!(labels("", one, two), ["1.", "a2"]);
+        assert_eq!(labels(never, one, two), ["1."]);
+        // Two notes after a solo speak for themselves.
+        assert_eq!(labels("", "c1 | e | c", "R | c1 | c"), ["1."]);
+        // Three players: which two play.
+        let s = condensed("#set condense(max-players: 3)\n#part(flute1)[ e1 | c ]\n#part(flute2)[ R | c1 ]\n#part(flute3)[ c1 | c ]");
+        let all: Vec<String> = s.staves[0].voices[0].events.iter().flat_map(|e| e.labels.clone()).collect();
+        assert_eq!(all, ["1.3.", "a3"]);
     }
 
     #[test]
