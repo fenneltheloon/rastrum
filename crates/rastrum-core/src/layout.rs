@@ -4893,8 +4893,13 @@ impl<'a> Engraver<'a> {
                 let w = text_width(label, size, false);
                 // The extent of the cue's own notation under the label.
                 let (mut top, mut bot) = (f64::INFINITY, f64::NEG_INFINITY);
+                if st.tab.is_some() {
+                    // Everything a tab staff has here is drawn already.
+                    top = c.top_over(x, x + w);
+                    bot = c.bottom_over(x, x + w);
+                }
                 for (ej, f) in v.events.iter().enumerate().skip(ei) {
-                    if !in_sys(f.measure) {
+                    if !in_sys(f.measure) || st.tab.is_some() {
                         break;
                     }
                     let fx = self.ex(plan, si, vi, ej);

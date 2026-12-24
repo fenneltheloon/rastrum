@@ -64,6 +64,24 @@ see #cross-link("/guide/divisi.typ")[Divisi].
 Explicit `groups` name parts by instrument id, name or index. Parts in a group
 must be next to each other in the score.
 
+== Fretted instruments
+<fretted-instruments>
+A tab staff shows one player's hands, so two players never share one: their fret
+numbers would fall on the same strings.
+
+- Parts that show only notation (`#tab(show: notation)`) are combined like any
+  others, if they have the same tuning and capo.
+- Parts that show notation and tab stay separate. Name them in `groups` to put
+  them on one notation staff, without the tab.
+- Parts that show only tab always stay separate.
+
+#example(width: 170mm, ```rastrum
+#set condense(enabled: true, groups: [["Guitar 1", "Guitar 2"]])
+#time(4/4)
+#part(guitar1, name: "Guitar 1")[ e4 g b g | c8 b a g e2 |. ]
+#part(guitar2, name: "Guitar 2")[ c4 e g e | c2 b |. ]
+```)
+
 = Hiding empty staves
 <hiding-empty-staves>
 With condensing on, a staff whose instruments rest for a whole system is hidden

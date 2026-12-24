@@ -1393,7 +1393,6 @@ pub(crate) fn capo_interval(fret: u8) -> Interval {
     Interval::new(STEPS[(f % 12) as usize] + 7 * (f / 12), f)
 }
 
-/// Choose strings and frets for every note and grace note of a voice.
 /// Read every fingering for the instrument that plays it (see
 /// [`crate::fingering`]), add string numbers, and word position, hand, sul
 /// and barré labels.
@@ -1469,50 +1468,114 @@ fn open_string(fr: &Frets, t: Frac, pitch: Pitch) -> Option<u8> {
     (1..=tuning.len() as u8).find(|&s| tuning.semitones(Fretting { string: s, fret: 0 }, capo) == Some(pitch.semitones()))
 }
 
-fn assign_frets(v: &mut Voice, fr: &Frets, prefs: FretPrefs, shape: &str) {
-    bend_frets(v);
+/// The heads of one note or grace note of a voice: voice, event, grace.
+type HeadsAt = (usize, usize, Option<usize>);
+
+/// Choose strings and frets for every note and grace note of the voices of a
+/// staff, together: no two notes sounding at once share a string, in one voice
+/// or in two, unless they are the same pitch. Returns the notes that take the
+/// string of a note another voice still holds: their voice, event and head.
+pub(crate) fn assign_frets(voices: &mut [&mut Voice], fr: &Frets, prefs: FretPrefs, shape: &str) -> Vec<(usize, usize, usize)> {
+    use crate::fretted::{FretNote, STAY};
     // How strongly each note wants to stay on the string of the one before:
     // a bend cannot leave it, a slide hardly, and hammer-ons and pull-offs
     // (slurs) are played on one string where the hand allows it.
-    let mut follow = vec![0.0f64; v.events.len()];
-    for &(a, b) in &v.slurs {
-        follow[a + 1..=b].iter_mut().for_each(|f| *f = 1.0);
-    }
-    for ei in 1..v.events.len() {
-        for (t, _) in &v.events[ei - 1].techniques {
-            match t {
-                Technique::Bend { .. } => follow[ei] = 1000.0,
-                Technique::Slide { .. } => follow[ei] = follow[ei].max(10.0),
-                _ => {}
+    let mut follow: Vec<Vec<f64>> = vec![];
+    for v in voices.iter_mut() {
+        bend_frets(v);
+        let mut f = vec![0.0f64; v.events.len()];
+        for &(a, b) in &v.slurs {
+            f[a + 1..=b].iter_mut().for_each(|f| *f = 1.0);
+        }
+        for ei in 1..v.events.len() {
+            for (t, _) in &v.events[ei - 1].techniques {
+                match t {
+                    Technique::Bend { .. } => f[ei] = STAY,
+                    Technique::Slide { .. } => f[ei] = f[ei].max(10.0),
+                    _ => {}
+                }
             }
         }
+        follow.push(f);
     }
-    // The events to fret, in order: (event, grace index or None).
-    let mut keys: Vec<(usize, Option<usize>)> = vec![];
+    // The moments to fret, in order: the graces of each time, then its notes
+    // in all voices. A rhythmic slash has no pitch to play, so it neither
+    // moves the hand nor takes a string.
+    let mut moments: Vec<(Frac, Vec<HeadsAt>)> = vec![];
+    let mut starts: Vec<(Frac, usize, usize)> = vec![];
+    for (vi, v) in voices.iter().enumerate() {
+        starts.extend(v.events.iter().enumerate().filter(|(_, e)| e.kind == EvKind::Note && fr.tuning_at(e.time).is_some()).map(|(ei, e)| (e.time, vi, ei)));
+    }
+    starts.sort();
+    for now in starts.chunk_by(|a, b| a.0 == b.0) {
+        for &(t, vi, ei) in now {
+            moments.extend((0..voices[vi].events[ei].graces.len()).map(|gi| (t, vec![(vi, ei, Some(gi))])));
+        }
+        let main: Vec<HeadsAt> = now.iter().filter(|&&(_, vi, ei)| !voices[vi].events[ei].is_rhythmic_slash(shape)).map(|&(_, vi, ei)| (vi, ei, None)).collect();
+        if !main.is_empty() {
+            moments.push((now[0].0, main));
+        }
+    }
+    let heads_at = |voices: &[&mut Voice], (vi, ei, gi): HeadsAt| -> Vec<(i32, Option<u8>)> {
+        let e = &voices[vi].events[ei];
+        let heads = gi.map_or(&e.heads, |gi| &e.graces[gi].heads);
+        heads.iter().map(|h| (h.pitch.semitones() - h.bent as i32, h.string)).collect()
+    };
+    // Each moment's notes, and which note every head is: heads of the same
+    // pitch in different voices are one note on one string.
     let mut evs: Vec<FretEvent> = vec![];
-    let mut tunings: Vec<Tuning> = vec![];
-    for (ei, e) in v.events.iter().enumerate() {
-        if e.kind != EvKind::Note {
-            continue;
+    let mut heads_of: Vec<Vec<(HeadsAt, usize, usize)>> = vec![];
+    let mut held: Vec<(usize, usize)> = vec![];
+    for (t, struck) in &moments {
+        held.retain(|&(vi, ei)| voices[vi].events[ei].end() > *t && !struck.iter().any(|s| s.0 == vi && s.2.is_none()));
+        let mut notes: Vec<FretNote> = vec![];
+        let mut heads: Vec<(HeadsAt, usize, usize)> = vec![];
+        let before = heads_of.last();
+        let all = struck.iter().map(|&at| (at, false)).chain(held.iter().map(|&(vi, ei)| ((vi, ei, None), true)));
+        for (at, is_held) in all {
+            let (vi, ei, gi) = at;
+            let e = &voices[vi].events[ei];
+            for (hi, (semitones, string)) in heads_at(voices, at).into_iter().enumerate() {
+                // The note this one goes on from: itself when held, the
+                // tied note, or the one a slur, slide or bend comes from.
+                let note_of = |ei: usize, hi: usize| before.and_then(|b| b.iter().find(|h| h.0 == (vi, ei, None) && h.1 == hi)).map(|h| h.2);
+                let from = if is_held {
+                    note_of(ei, hi).map(|k| (k, STAY))
+                } else if gi.is_none() && e.graces.is_empty() && ei > 0 {
+                    let prev = &voices[vi].events[ei - 1];
+                    let tied = prev.heads.iter().position(|p| p.tie && p.pitch.semitones() == e.heads[hi].pitch.semitones());
+                    let tied = tied.and_then(|p| note_of(ei - 1, p)).map(|k| (k, STAY));
+                    let follows = || note_of(ei - 1, hi).filter(|_| follow[vi][ei] > 0.0).map(|k| (k, follow[vi][ei]));
+                    tied.or_else(follows)
+                } else {
+                    None
+                };
+                let same = heads.iter().map(|h| (h.0 .0, h.2)).find(|&(ov, k)| {
+                    let n = &notes[k];
+                    ov != vi && n.semitones == semitones && (n.string.is_none() || string.is_none() || n.string == string)
+                });
+                let k = match same {
+                    Some((_, k)) => {
+                        let n = &mut notes[k];
+                        n.string = n.string.or(string);
+                        n.from = [n.from, from].into_iter().flatten().max_by(|a, b| a.1.total_cmp(&b.1));
+                        k
+                    }
+                    None => {
+                        notes.push(FretNote { semitones, string, held: is_held, from });
+                        notes.len() - 1
+                    }
+                };
+                heads.push((at, hi, k));
+            }
         }
-        let Some(tuning) = fr.tuning_at(e.time) else { continue };
-        let capo = fr.capo_at(e.time);
-        let position = fr.position_at(e.time);
-        let mut push = |heads: &[Head], key: (usize, Option<usize>)| {
-            keys.push(key);
-            let follow = if key.1.is_none() && e.graces.is_empty() { follow[ei] } else { 0.0 };
-            evs.push(FretEvent { notes: heads.iter().map(|h| (h.pitch.semitones() - h.bent as i32, h.string)).collect(), position, capo, follow });
-            tunings.push(tuning.clone());
-        };
-        for (gi, g) in e.graces.iter().enumerate() {
-            push(&g.heads, (ei, Some(gi)));
-        }
-        // A rhythmic slash has no pitch to play, so it does not move the hand.
-        if !e.is_rhythmic_slash(shape) {
-            push(&e.heads, (ei, None));
-        }
+        evs.push(FretEvent { notes, position: fr.position_at(*t), capo: fr.capo_at(*t) });
+        heads_of.push(heads);
+        held.extend(struck.iter().filter(|s| s.2.is_none()).map(|s| (s.0, s.1)));
     }
     // Runs with one tuning are assigned together.
+    let tunings: Vec<Tuning> = moments.iter().filter_map(|m| fr.tuning_at(m.0)).collect();
+    let mut taken = vec![];
     let mut start = 0;
     while start < evs.len() {
         let mut end = start + 1;
@@ -1520,30 +1583,43 @@ fn assign_frets(v: &mut Voice, fr: &Frets, prefs: FretPrefs, shape: &str) {
             end += 1;
         }
         let res = crate::fretted::assign(&tunings[start], &evs[start..end], prefs);
-        for (k, r) in res.into_iter().enumerate() {
-            let (ei, gi) = keys[start + k];
-            let heads = match gi {
-                Some(gi) => &mut v.events[ei].graces[gi].heads,
-                None => &mut v.events[ei].heads,
-            };
-            for (h, f) in heads.iter_mut().zip(r) {
-                h.fret = f;
+        for (m, r) in (start..end).zip(res) {
+            let struck = |at: &HeadsAt| moments[m].1.contains(at);
+            for &(at, hi, k) in heads_of[m].iter().filter(|h| struck(&h.0)) {
+                let (vi, ei, gi) = at;
+                let e = &mut voices[vi].events[ei];
+                match gi {
+                    Some(gi) => e.graces[gi].heads[hi].fret = r[k],
+                    None => e.heads[hi].fret = r[k],
+                }
+            }
+            // A note on the string of one that is still held.
+            for &((vi, ei, gi), hi, k) in heads_of[m].iter().filter(|h| struck(&h.0) && h.0 .2.is_none()) {
+                debug_assert!(gi.is_none());
+                let on = r[k].map(|f| f.string);
+                let cuts = heads_of[m].iter().any(|h| !struck(&h.0) && h.2 != k && on.is_some() && voices[h.0 .0].events[h.0 .1].heads[h.1].fret.map(|f| f.string) == on);
+                if cuts {
+                    taken.push((vi, ei, hi));
+                }
             }
         }
         start = end;
     }
     // A tied note stays on its string.
-    for ei in 1..v.events.len() {
-        let (a, b) = v.events.split_at_mut(ei);
-        let prev = &a[ei - 1];
-        for h in &mut b[0].heads {
-            if let Some(p) = prev.heads.iter().find(|p| p.tie && p.pitch.semitones() == h.pitch.semitones()) {
-                if p.fret.is_some() {
-                    h.fret = p.fret;
+    for v in voices.iter_mut() {
+        for ei in 1..v.events.len() {
+            let (a, b) = v.events.split_at_mut(ei);
+            let prev = &a[ei - 1];
+            for h in &mut b[0].heads {
+                if let Some(p) = prev.heads.iter().find(|p| p.tie && p.pitch.semitones() == h.pitch.semitones()) {
+                    if p.fret.is_some() {
+                        h.fret = p.fret;
+                    }
                 }
             }
         }
     }
+    taken
 }
 
 /// Work out how far the string is bent at every note of `v`: up to the note
@@ -3606,15 +3682,25 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         // the tab staff.
         if let (Some(fr), true) = (&frets, staves.len() > first_staff) {
             let prefs = FretPrefs { max_span: style.tab.max_span.min(12) as u8, prefer_open: style.tab.prefer_open_strings };
-            for v in staves[first_staff].voices.iter_mut().filter(|v| !v.cue) {
-                let shape = &style.noteheads.shape;
-                assign_frets(v, fr, prefs, shape);
+            let shape = &style.noteheads.shape;
+            let mut voices: Vec<&mut Voice> = staves[first_staff].voices.iter_mut().filter(|v| !v.cue).collect();
+            let taken = assign_frets(&mut voices, fr, prefs, shape);
+            for (vi, ei, hi) in taken {
+                let e = &voices[vi].events[ei];
+                let h = &e.heads[hi];
+                let string = h.fret.map_or(0, |f| f.string);
+                cx.warn(e.span, format!("{} cuts off a note held in another voice", h.pitch.name()))
+                    .code(W0008)
+                    .label(format!("both need string {string}"))
+                    .help("shorten the held note, or choose another string for one of them, e.g. `c4s3`");
+            }
+            for v in &voices {
                 for e in &v.events {
                     let heads: &[Head] = if e.is_rhythmic_slash(shape) { &[] } else { &e.heads };
                     for h in heads.iter().chain(e.graces.iter().flat_map(|g| g.heads.iter())) {
                         if h.fret.is_none() && !h.dead {
                             let on = h.string.map(|s| format!(" on string {s}")).unwrap_or_default();
-                            cx.warn(e.span, format!("{} cannot be played{on} with this tuning and capo", h.pitch.name())).code(W0008).label("the tab shows `?`").note("it must be playable together with the other notes of the chord");
+                            cx.warn(e.span, format!("{} cannot be played{on} with this tuning and capo", h.pitch.name())).code(W0008).label("the tab shows `?`").note("it must be playable together with the notes that sound with it");
                         }
                     }
                 }
@@ -4653,6 +4739,36 @@ mod tests {
         let (doc, mut diags, sources) = crate::parser::parse(src);
         let s = build(&sources, &doc, &Options::default(), &Style::default(), &mut diags);
         (s, diags)
+    }
+
+    #[test]
+    fn voices_share_the_strings() {
+        let voices = |music: &str| {
+            let (doc, mut diags, sources) = crate::parser::parse(&format!("#time(4/4)\n#part(guitar)[ #voices{music} ]"));
+            let opts = crate::Options::default();
+            let style = crate::resolve_style(&doc, &sources, &opts, &mut diags);
+            let s = build(&sources, &doc, &opts, &style, &mut diags);
+            let at = |v: usize| s.staves[0].voices[v].events.iter().filter(|e| e.kind == EvKind::Note).map(|e| e.heads[0].fret.map(|f| (f.string, f.fret))).collect::<Vec<_>>();
+            (at(0), at(1), diags.iter().map(|d| d.code).collect::<Vec<_>>())
+        };
+        // Struck together, and under a held note.
+        let (a, b, d) = voices("[ e'1 ][ e4 d c b ]");
+        assert!(d.is_empty(), "{d:?}");
+        assert!(b.iter().all(|n| n.unwrap().0 != a[0].unwrap().0), "{a:?} {b:?}");
+        // Over a tie too.
+        let (a, b, _) = voices("[ e'2~ e2 ][ r4 e d c ]");
+        assert_eq!(a[0], a[1]);
+        assert!(b.iter().all(|n| n.unwrap().0 != a[0].unwrap().0), "{a:?} {b:?}");
+        // The same note in both voices is one note on one string.
+        let (a, b, _) = voices("[ c4 d e f ][ c1 ]");
+        assert_eq!(a[0], b[0]);
+        // A written string is kept, and the other voice makes room.
+        let (a, b, _) = voices("[ b2 b ][ g2s2 g ]");
+        assert_eq!(b[0].unwrap().0, 2);
+        assert_ne!(a[0].unwrap().0, 2);
+        // Two notes that need the lowest string: the later cuts off the first.
+        let (a, b, d) = voices("[ r2 f,2 ][ e,,1 ]");
+        assert_eq!((a, b, d), (vec![Some((6, 1))], vec![Some((6, 0))], vec!["W0008"]));
     }
 
     /// The frets, how far the strings are bent, and the warnings of a guitar part.
