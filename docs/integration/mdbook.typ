@@ -36,11 +36,10 @@ An example is shown in one of two ways:
 
 - #strong[As a snippet]: the music on a page fitted around it, exactly as
   `rastrum compile --paper auto` writes it. Most examples are shown this way.
-- #strong[On its pages]: whole sheets of the score's paper (A4 unless the example
-  says otherwise), as plain `rastrum compile` writes them, with margins,
-  footer and page breaks, and a caption naming the paper. An example that sets
-  `page.size`, `page.orientation`, `page.width`, `page.height`, a margin,
-  `page.page-numbers` or a `copyright` line is shown this way automatically.
+- #strong[On its pages]: whole sheets of the paper the example sets, as plain
+  `rastrum compile` writes them, with margins, footer and page breaks, and a
+  caption naming the paper. An example with a `#set page(…)` rule is shown this
+  way automatically. If it names no paper size, its page is fitted to the music.
 
 Options follow the language name, separated by commas:
 

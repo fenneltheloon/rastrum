@@ -26,9 +26,9 @@ cargo install rastrum-cli                     # the `rastrum` command, from crat
 cargo build --release -p rastrum-cli          # or build by hand: target/release/rastrum
 # already have Typst 0.15+? leave it out of the binary and use yours:
 #   cargo build --release -p rastrum-cli --no-default-features
-rastrum compile examples/minuet.ras           # → examples/minuet.pdf (A4)
+rastrum compile examples/minuet.ras           # → examples/minuet.pdf, page fitted to the music
 rastrum compile score.ras -o score.png        # pdf | svg | png
-rastrum compile motif.ras --paper auto -o motif.svg   # page fits the music
+rastrum compile score.ras --paper a4          # on paper, over as many pages as it takes
 rastrum compile score.ras --condensed --set bar-numbers.show=all
 rastrum style beams                           # list style settings
 rastrum build examples/project/score.ras      # full score + one part score per part
@@ -193,7 +193,7 @@ shiroa serve --root . --mode static-html --font-path assets/fonts docs
 Highlights:
 
 * **Style system**: 125 settings in 18 groups (`page`, `text`, `beams`, `slurs`, `dynamics`, `condense`, …), set in set rules, with `--set key=value`, or Typst's `style:` argument.
-* **Pages**: A4 by default; any named paper (`letter`, `a3`, `concert`, …), a custom `230mm x 305mm`, or `auto` to fit the page to the music, with narrow margins.
+* **Pages**: fitted to the music by default (`auto`), with narrow margins; or any named paper (`a4`, `letter`, `concert`, …) or a custom `230mm x 305mm`.
 * **Text**: Noto Serif by default for all text, titles included (`text.font`; `text.display-font` picks another font for titles); the CLI embeds Noto Serif and Noto Sans as variable fonts (every weight and width). Variable fonts work for text (`weight`, `stretch`, `variations`) and for music (`music.variations`). `--font-path` (or `[fonts] paths` in rastrum.toml) adds your own text and music fonts.
 * **Polymeter**: time and key signatures belong to parts; meters with the same number of beats (3/4 and 9/8, 4/4 and 12/8) line up bar for bar, others where their barlines coincide (`polymeter.align`).
 * **Condensed scores**: `condense.enabled` pairs like instruments (a2, 1., 2., chords or voices) and hides empty staves.

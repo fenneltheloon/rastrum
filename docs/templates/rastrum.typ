@@ -17,9 +17,8 @@
 //   part labelled `horn`), `template: "parts"`, and `page: true` (show whole
 //   pages on the score's paper, as `rastrum compile` writes them) or
 //   `page: false` (a snippet: the music cropped, as `rastrum compile --paper
-//   auto`). Without `page:`, an example that sets the paper, margins, page
-//   numbers or a copyright line is shown on its pages and every other
-//   example as a snippet.
+//   auto`). Without `page:`, an example with a `#set page(…)` rule is shown
+//   on its pages and every other example as a snippet.
 
 #import "/typst/rastrum/lib.typ" as rastrum
 #import "@preview/cmarker:0.1.10"
@@ -38,7 +37,7 @@
 
 /// Settings in an example that only show on a whole page: it is then drawn
 /// on its paper rather than as a snippet.
-#let _page-settings = ("page.size", "page.orientation", "page.width", "page.height", "page.margin", "page.page-numbers", "copyright", "#set page", "#set info")
+#let _page-settings = ("page.size", "page.orientation", "page.width", "page.height", "page.margin", "page.page-numbers", "#set page")
 
 /// The source of an example, as a code block. Shown as `ras`, so the show
 /// rule for ```` ```rastrum ```` blocks leaves it alone.
@@ -63,18 +62,22 @@
   let gutter = data.page.at("gutter_mm", default: 0) * 1mm
   let binding = p.at("binding", default: "none")
   let sp = rastrum.staff-space-of(data)
-  let widest = calc.max(0pt, ..data.systems.map(s => s.width * sp))
-  let cw = if args.width == auto { widest } else { args.width - ml - mr - if binding != "none" { gutter } else { 0pt } }
+  let part = st.at("layout", default: (:)).at("template", default: "score") == "parts"
+  let border = p.at("part-name-border", default: true)
+  let rules = rastrum._scope-rules(data, 0)
+  let tb = if p.at("title-block") { rastrum.title-block(data.header, style: st, rules: rules, scope: scope, part-name: part, border: border, fit: rastrum._title-fit(data)) } else { none }
+  let fit = rastrum._title-fit(data)
+  let cw = if args.width == auto {
+    let title = if tb != none { measure(text(font: rastrum._fonts(st, "body"), size: 10pt, tb)).width } else { 0pt }
+    calc.max(fit.min, title)
+  } else { args.width - ml - mr - if binding != "none" { gutter } else { 0pt } }
   let ch = if args.height == auto { float.inf * 1pt } else { args.height - mt - mb }
   let numbers = p.at("page-numbers")
-  let part = st.at("layout", default: (:)).at("template", default: "score") == "parts"
   let pos = p.at("number-position", default: "auto")
   let top-numbers = numbers and (pos == "top" or (pos == "auto" and part))
   let bottom-numbers = numbers and not top-numbers
   let rh = p.at("running-header", default: "auto")
   let running = rh == "on" or (rh == "auto" and part)
-  let border = p.at("part-name-border", default: true)
-  let rules = rastrum._scope-rules(data, 0)
   let field(k) = { let v = data.header.at(k, default: none); if v == none or v == "" { none } else { rastrum._field(v, scope: scope) } }
   let hs = st.text.at("header-size", default: 11) * 1pt
   let font = rastrum._fonts(st, "body")
@@ -83,7 +86,6 @@
   // one, and a movement that starts on a new page breaks it.
   let n = data.systems.len()
   let mvs = data.at("movements", default: ())
-  let tb = if p.at("title-block") { rastrum.title-block(data.header, style: st, rules: rules, scope: scope, part-name: part, border: border) } else { none }
   let slice(a, b) = {
     let last = b >= n
     data + (
