@@ -372,10 +372,10 @@ pub fn engrave(doc: &Document, sources: &Sources, opts: &Options, mut diags: Vec
         if let Some(score) = &b.score {
             let pg = crate::page_for(&b.style, &b.opts, max_staves);
             let pg = crate::render::PageOut { staff_space_mm: page.staff_space_mm, line_width: page.line_width, ..pg };
-            let mut o = crate::incremental::layout(score, &b.style, &pg, &b.opts);
+            let mut o = crate::measure::layout(score, &b.style, &pg, &b.opts, scope);
             let split = b.doc.as_ref().and_then(|dd| crate::split_long_bars(&o, &b.opts, |oo| model::build(sources, dd, oo, &b.style, &mut vec![])));
             if let Some(split) = &split {
-                o = crate::incremental::layout(split, &b.style, &pg, &b.opts);
+                o = crate::measure::layout(split, &b.style, &pg, &b.opts, scope);
             }
             let score = split.as_ref().unwrap_or(score);
             crate::render::resolve_links(&mut o.systems, score, sources);

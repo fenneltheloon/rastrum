@@ -9,7 +9,8 @@
 use super::{ypos, Engraver, SystemPlan};
 use crate::ast::{CrescSpec, LineSpec, LineText, VLineSpec};
 use crate::model::{Event, Hairpin};
-use crate::render::{markup_plain, text_width, Canvas, Drawn};
+use crate::measure::Text;
+use crate::render::{Canvas, Drawn};
 use crate::style::{LineStyle, Style};
 
 /// Lanes for spans over events, as `(start, end)`: spans that overlap get
@@ -425,7 +426,10 @@ impl Engraver<'_> {
         let cs = &self.st.cresc;
         let size = self.st.text.expression_size;
         let gap = cs.text_gap;
-        let width = |t: &LineText| if t.markup { text_width(&markup_plain(&t.text), size, false) * 1.12 } else { text_width(&t.text, size, false) };
+        let width = |t: &LineText| {
+            let d = Text::line("cresc", spec.scope, t, size);
+            d.measured().unwrap_or_else(|| d.estimate() * if t.markup { 1.12 } else { 1.0 })
+        };
         let plain = |t: &str| (!t.is_empty()).then(|| LineText { text: t.to_string(), markup: false });
         let nonempty = |t: &Option<LineText>| t.clone().filter(|t| !t.text.trim().is_empty());
 

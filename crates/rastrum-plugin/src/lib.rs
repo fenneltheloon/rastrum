@@ -11,6 +11,10 @@
 //!   object mapping include paths (relative to the main file) to their text;
 //!   `font` a SMuFL music font file and `metadata` its metadata JSON (both
 //!   may be empty: Bravura, or no metadata).
+//! - `texts(src, opts, files, font, metadata)`: the texts of that engraving
+//!   whose width the engraver can only guess, as JSON. Engrave again with
+//!   their widths as Typst measures them in the option `text-widths` (key to
+//!   staff spaces), and the texts clear each other whatever their font.
 //! - `music_font(src, opts, files)`: the music font the score asks for, as
 //!   JSON `{font, metadata}` (empty strings for Bravura).
 //! - `missing(src, files)`: JSON list of included paths not in `files` yet.
@@ -105,6 +109,18 @@ const MAX_AGE: usize = 32;
 /// Engrave `src` with JSON `opts`, the included `files` and a music font
 /// (`font`, `metadata`; empty for Bravura); returns the engraving as JSON.
 pub fn render_impl(src: &[u8], opts: &[u8], files: &[u8], font: &[u8], metadata: &[u8]) -> Result<Vec<u8>, String> {
+    serde_json::to_vec(&engrave(src, opts, files, font, metadata)?).map_err(|e| e.to_string())
+}
+
+/// The texts of the engraving [`render_impl`] returns for the same arguments
+/// that Typst must measure, as JSON (see `rastrum_core::measure`); with
+/// `"measure-all": true` in the options, every text whose width matters.
+pub fn texts_impl(src: &[u8], opts: &[u8], files: &[u8], font: &[u8], metadata: &[u8]) -> Result<Vec<u8>, String> {
+    let all = serde_json::from_slice::<serde_json::Value>(opts).is_ok_and(|o| o["measure-all"] == true);
+    serde_json::to_vec(&rastrum_core::measure::text_requests(&engrave(src, opts, files, font, metadata)?, all)).map_err(|e| e.to_string())
+}
+
+fn engrave(src: &[u8], opts: &[u8], files: &[u8], font: &[u8], metadata: &[u8]) -> Result<rastrum_core::Output, String> {
     rastrum_core::incremental::evict(MAX_AGE);
     let src = utf8(src)?;
     let raw: serde_json::Value = if opts.is_empty() { serde_json::Value::Null } else { serde_json::from_slice(opts).map_err(|e| format!("rastrum: invalid options: {e}"))? };
@@ -119,10 +135,7 @@ pub fn render_impl(src: &[u8], opts: &[u8], files: &[u8], font: &[u8], metadata:
         let f = rastrum_core::glyphs::load_instance(font, (!metadata.is_empty()).then_some(metadata), &variations).map_err(|e| format!("rastrum: music font: {e}"))?;
         opts.music_font = Some(f.key.to_string());
     }
-    match rastrum_core::engrave_project(src, &loader, &opts) {
-        Ok(out) => serde_json::to_vec(&out).map_err(|e| e.to_string()),
-        Err(diags) => Err(format_errors(&diags, &name, src, &files)),
-    }
+    rastrum_core::engrave_project(src, &loader, &opts).map_err(|diags| format_errors(&diags, &name, src, &files))
 }
 
 /// The music font the score asks for: `{"font": …, "metadata": …}`.
@@ -257,6 +270,13 @@ pub extern "C" fn render(src_len: usize, opts_len: usize, files_len: usize, font
 
 #[cfg(target_arch = "wasm32")]
 #[no_mangle]
+pub extern "C" fn texts(src_len: usize, opts_len: usize, files_len: usize, font_len: usize, metadata_len: usize) -> i32 {
+    let a = args(&[src_len, opts_len, files_len, font_len, metadata_len]);
+    reply(texts_impl(&a[0], &a[1], &a[2], &a[3], &a[4]))
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
 pub extern "C" fn music_font(src_len: usize, opts_len: usize, files_len: usize) -> i32 {
     let a = args(&[src_len, opts_len, files_len]);
     reply(music_font_impl(&a[0], &a[1], &a[2]))
@@ -372,6 +392,23 @@ mod tests {
         assert!(bad["text"].as_str().unwrap().contains("error[E0006]"), "{bad}");
         let good: serde_json::Value = serde_json::from_slice(&diagnose_impl(b"#part(violin)[ c4 d e f ]", b"", b"").unwrap()).unwrap();
         assert_eq!(good, serde_json::json!({ "ok": true, "text": "" }));
+    }
+
+    #[test]
+    fn texts_are_measured_and_laid_out_again() {
+        let src = b"#part(violin)[ b4^#markup[#wide] b^\"x\" b b ]";
+        let json = |b: Vec<u8>| serde_json::from_slice::<serde_json::Value>(&b).unwrap();
+        let ask = json(texts_impl(src, b"", b"", b"", b"").unwrap());
+        assert_eq!(ask["texts"].as_array().unwrap().len(), 1, "{ask}");
+        let all = json(texts_impl(src, br#"{"measure-all": true}"#, b"", b"", b"").unwrap());
+        assert_eq!(all["texts"].as_array().unwrap().len(), 2, "{all}");
+        let opts = serde_json::json!({ "text-widths": { ask["texts"][0]["key"].as_str().unwrap(): 30.0 } }).to_string();
+        let raised = |opts: &[u8]| {
+            let out = json(render_impl(src, opts, b"", b"", b"").unwrap());
+            let y = |t: &str| out["systems"][0]["texts"].as_array().unwrap().iter().find(|x| x["text"] == t).unwrap()["y"].as_f64().unwrap();
+            y("#wide") - y("x") > 1.0
+        };
+        assert!(!raised(b"") && raised(opts.as_bytes()));
     }
 
     #[test]

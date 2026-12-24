@@ -473,11 +473,20 @@ impl Job {
     /// How many pages a booklet has, padded: the package records it at the
     /// end of the document.
     fn query_pages(&self) -> Result<usize, String> {
+        let text = self.query("<rastrum-booklet-pages>")?;
+        text.trim().parse().map_err(|_| format!("cannot count the booklet's pages: `{}`", text.trim()))
+    }
+
+    /// The value of the document's one `metadata` that `selector` finds, as
+    /// JSON.
+    pub fn query(&self, selector: &str) -> Result<String, String> {
         let mut cmd = self.command("query", &self.main)?;
-        cmd.arg("<rastrum-booklet-pages>").arg("--field").arg("value").arg("--one");
+        cmd.arg(selector).arg("--field").arg("value").arg("--one");
         let output = cmd.output().map_err(|e| format!("cannot run `typst query`: {e}"))?;
-        let text = String::from_utf8_lossy(&output.stdout);
-        text.trim().parse().map_err(|_| format!("cannot count the booklet's pages: {}", String::from_utf8_lossy(&output.stderr).trim()))
+        if !output.status.success() {
+            return Err(format!("`typst query` failed: {}", String::from_utf8_lossy(&output.stderr).trim()));
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).to_string())
     }
 
     fn compile(&self, main: &Path, out: &Path, fmt: &str, ppi: f64) -> Result<(), String> {
