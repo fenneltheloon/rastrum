@@ -29,7 +29,8 @@ commands (blocks).
 #part(label, name: "Full name", short: "Short")[   label: instrument id + optional number
   music                                         single staff, single voice
   #lyrics(verse: "1.")[ syl- la- bles ]         one verse, labelled "1."
-  #dynamics(place: above)[ s2 s2-< | s1-f ]     marks where no note starts
+  #dynamics(place: above)[ s2 s2-< | s1-f ]     marks where no note starts; beside
+                                                #staff blocks: centred between them
   #staff[ #voices[ … ][ … ] ]                   several staves / voices
   #divisi(mode: auto, solo: 1)[ … ][ … ]        the section splits (chords, voices or staves)
   #ossia(place: above)[ … ]                     an alternative passage on a small staff

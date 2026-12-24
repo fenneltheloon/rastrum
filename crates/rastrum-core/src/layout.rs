@@ -4313,7 +4313,7 @@ impl<'a> Engraver<'a> {
                 let size = self.markup_size(m, self.st.text.expression_size);
                 let style = markup_style(m);
                 let anchor = if m.anchor.is_empty() { "start" } else { m.anchor };
-                let w = text_width(&shown_text(m), size, style.starts_with("bold"));
+                let w = staff_text(m, size).width();
                 let (x0, x1) = span_of(start, w, anchor);
                 let blocked = c.bottom_over(x0 - 0.3, x1 + 0.3);
                 let (tx, y) = if blocked.is_finite() { (x, c.bottom_over(x - 0.3, x + w + 0.3).max(0.0) + 0.3 + size * 0.75) } else { (start, 0.0) };

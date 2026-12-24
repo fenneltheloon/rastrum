@@ -244,7 +244,8 @@ movements, and movements do not nest.
 ```
 "##;
 E0106, "staves, voices and dynamics lines", r##"Staves do not nest; the voices of a staff are written together with
-`#voices[ … ][ … ]`; a dynamics line holds spacers, not notes.
+`#voices[ … ][ … ]`; a dynamics line holds spacers, not notes. A dynamics line
+may stand in a part beside its staves, but a chords line goes inside a staff.
 
 ```rastrum,fail
 #part(piano)[ #staff[ c1 ] #staff[ #voices[ e2 f ][ c2 d ] #dynamics[ c1 ] ] ]

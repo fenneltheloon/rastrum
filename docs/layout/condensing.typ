@@ -43,6 +43,25 @@ A label is printed only when the arrangement changes. When both players return
 after a solo, the label is #strong[1.2.]. Dynamics, articulations, slurs and hairpins
 are kept.
 
+Lines of spacers, `#dynamics[ … ]` and `#chords[ … ]`, do not count as voices:
+players who have them share a staff like any others. A mark that both players
+have at the same place is printed once, and a mark that only one of them has
+holds for both. In a solo bar, only the marks of the player who plays are shown.
+
+Players whose dynamics or hairpins disagree in a bar are written as two voices
+there, even if they play the same notes. The first player's dynamics go above
+the staff and the second's below, each at the stem end of its voice
+(#emph[Behind Bars], p. 323):
+
+#example(width: 170mm, ```rastrum
+#set condense(enabled: true)
+#time(4/4)
+#part(flute1, name: "Flute 1")[ #dynamics[ 2-p 2-< | 1-f | 2-< 2-f | 1-p ] c'1 | d | e | c |. ]
+#part(flute2, name: "Flute 2")[ #dynamics[ 2-p 2-< | 1-f | 2-> 2-p | 1 ] c'1 | d | c | c |. ]
+```)
+
+Groups of three or more players whose dynamics disagree keep their own staves.
+
 = Which parts are combined
 <which-parts-are-combined>
 By default, consecutive parts with the same instrument are paired: two flutes,

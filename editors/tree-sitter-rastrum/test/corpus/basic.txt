@@ -299,3 +299,32 @@ Free meter, cadenza and barlines inside bars
       (barline)
       (note)
       (barline))))
+
+========================================
+A dynamics line beside staves
+========================================
+
+#part(piano)[ #staff[ c1 ] #dynamics[ 1-p ] #staff[ e1 ] ]
+
+----------------------------------------
+
+(source_file
+  (command
+    (command_name)
+    (arguments
+      (word))
+    (body
+      (command
+        (command_name)
+        (body
+          (note)))
+      (command
+        (command_name)
+        (body
+          (bare_duration)
+          (attachment
+            (dynamic))))
+      (command
+        (command_name)
+        (body
+          (note))))))
