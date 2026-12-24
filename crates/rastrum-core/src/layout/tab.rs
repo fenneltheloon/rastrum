@@ -460,10 +460,23 @@ impl<'a> Engraver<'a> {
             return None;
         }
         let sign = if dir == Dir::Up { -1.0 } else { 1.0 };
-        let end = if dir == Dir::Up { g.bbox[3] } else { -g.bbox[1] };
-        let inner = sign * (end + ts.slash_stem_gap);
+        // Where the stem meets the slash: the font's anchor at its upper right
+        // (stem up) or lower left corner, or the stroke above its centre.
+        let left = cx - half_w;
+        let t = self.st.notes.stem_thickness;
+        let (x, join) = if ts.slash_stem_align == "centered" {
+            // A black slash is one stroke through its centre; the upper stroke
+            // of a hollow one passes about halfway up.
+            (cx, if e.log == 2 { sign * g.bbox[3] / 2.0 } else { 0.0 })
+        } else if dir == Dir::Up {
+            let (ax, ay) = g.anchor("stemUpSE").unwrap_or((g.width(), g.top()));
+            (left + ax - t / 2.0, ay)
+        } else {
+            let (ax, ay) = g.anchor("stemDownNW").unwrap_or((0.0, g.bottom()));
+            (left + ax + t / 2.0, ay)
+        };
+        let inner = join + sign * ts.slash_stem_gap;
         let outer = sign * (staff_half_height(st) + ts.stem_length).max(sign * inner + 1.0);
-        let x = if ts.slash_stem_align == "centered" { cx } else { cx - sign * (half_w - self.st.notes.stem_thickness / 2.0) };
         if self.shapes[si][vi][ei].beam.is_none() {
             self.draw_tab_stem(c, e, dir, (x, inner, outer));
         }
@@ -779,7 +792,7 @@ mod tests {
     fn slash_stems_follow_their_settings() {
         let with = |set: &str| svg(&format!("#set tab({set})\n#part(guitar)[ #tab(show: tab) #notehead(slash)[ b4 b b b ] ]"));
         let default = svg("#part(guitar)[ #tab(show: tab) #notehead(slash)[ b4 b b b ] ]");
-        assert_eq!(default, with("slash-stem-align: edge, slash-stem-gap: -0.5"));
+        assert_eq!(default, with("slash-stem-align: edge, slash-stem-gap: 0"));
         assert_ne!(default, with("slash-stem-align: centered"));
         assert_ne!(default, with("slash-stem-gap: 0.25"));
         // The stem joins the slash wherever fret numbers' stems start.

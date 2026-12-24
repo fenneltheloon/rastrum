@@ -113,18 +113,10 @@ and it does not affect the frets chosen for the notes around it. A tab staff
 without rhythms draws the slashes without stems, and leaves out those tied to
 the one before.
 
-The stem runs into the side of the slash. `tab.slash-stem-align` puts it in the
-`centered` position instead, and `tab.slash-stem-gap` sets the space between
-the end of the slash and the stem. The default is −0.5, an overlap of half a
-staff space, so that the two always join:
-
-```rastrum
-#time(4/4)
-#set tab(slash-stem-align: centered)
-#part(electric-guitar)[
-  #tab(show: tab) #notehead(slash)[ b4 b8 b b4 b8 b | b2. b4 ] |.
-]
-```
+The stem joins the corner of the slash: the upper right corner when it points
+up, the lower left when it points down. `tab.slash-stem-align: centered` puts it
+over the middle of the slash instead, and `tab.slash-stem-gap` opens a gap
+between the two.
 
 For slashes with no stems, one a beat, write `/` or `#slashes` (see
 #cross-link("/guide/repeats.typ", reference: <rhythm-slashes>)[Rhythm slashes]).
@@ -206,8 +198,8 @@ engraving practice:
   [`edge`],
   [`edge`, `centered`, for #link(<rhythmic-slashes>)[rhythmic slashes]],
   [`tab.slash-stem-gap`],
-  [−0.5],
-  [gap between a rhythmic slash and its stem; negative values overlap],
+  [0],
+  [gap between a rhythmic slash and its stem; 0 joins them],
   [`tab.grace-stems`],
   [`true`],
   [stems on grace notes when the tab has rhythms],
