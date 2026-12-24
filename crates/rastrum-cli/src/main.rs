@@ -224,6 +224,13 @@ impl Project {
         rastrum_core::engrave_project(&self.src, &|p: &str| self.load(p), &opts)
     }
 
+    /// Engrave for typesetting: with the real widths of the score's texts
+    /// (see [`with_measured_texts`]).
+    fn engrave_measured(&self, opts: &Options) -> Result<rastrum_core::Output, Vec<Diagnostic>> {
+        let opts = self.with_music_font(opts);
+        with_measured_texts(&opts, |o| rastrum_core::engrave_project(&self.src, &|p: &str| self.load(p), o))
+    }
+
     /// The options with the music font the score asks for, found and loaded
     /// (see `fonts::music_font`). A font that cannot be loaded is reported
     /// and the score is drawn in Bravura.
@@ -433,7 +440,7 @@ fn typeset_ras(args: &Args, project: &Project, opts: &Options, out: &Path) -> Re
 
 /// Engrave a score and typeset it, printing its diagnostics.
 fn ras_document(project: &Project, opts: &Options) -> Result<Doc, String> {
-    let engraved = match project.engrave(opts) {
+    let engraved = match project.engrave_measured(opts) {
         Ok(o) => o,
         Err(diags) => {
             project.report(&diags);
@@ -443,6 +450,48 @@ fn ras_document(project: &Project, opts: &Options) -> Result<Doc, String> {
     project.report(&engraved.diagnostics);
     srcmap::record(&engraved, &project.path, &project.dir(), project.revisions.borrow().clone());
     typeset_with(&engraved, project.dir(), Some(project))
+}
+
+/// Engrave with `engrave`, have Typst measure the texts whose width the
+/// engraver could only guess (markup, other fonts, show rules), and engrave
+/// again with those widths, so that texts neither collide nor leave gaps.
+/// If Typst cannot measure them (a mistake in the score's markup), the
+/// estimates stand: typesetting the engraving reports what is wrong.
+pub fn with_measured_texts(opts: &Options, engrave: impl Fn(&Options) -> Result<rastrum_core::Output, Vec<Diagnostic>>) -> Result<rastrum_core::Output, Vec<Diagnostic>> {
+    let out = engrave(opts)?;
+    let texts = rastrum_core::measure::text_requests(&out, false);
+    if texts.texts.is_empty() {
+        return Ok(out);
+    }
+    match measure_texts(&texts) {
+        Some(text_widths) => engrave(&Options { text_widths, ..opts.clone() }),
+        None => Ok(out),
+    }
+}
+
+/// The widths of texts, in staff spaces, as the package typesets them.
+fn measure_texts(texts: &rastrum_core::measure::TextRequests) -> Option<std::collections::BTreeMap<String, f64>> {
+    let data = serde_json::to_value(texts).ok()?;
+    let files = vec![("/__texts__.json".to_string(), serde_json::to_vec(&data).ok()?)];
+    let main = "#import \"@local/rastrum:0.1.0\": measure-texts\n\
+                #context [#metadata(measure-texts(json(\"/__texts__.json\"))) <rastrum-text-widths>]\n";
+    if external::active() {
+        let mut job = external::Job::generated(main, files).ok()?;
+        if !external::needs_system_fonts(&data) {
+            job = job.without_system_fonts();
+        }
+        return serde_json::from_str(&job.query("<rastrum-text-widths>").ok()?).ok();
+    }
+    #[cfg(feature = "embed-typst")]
+    {
+        let mut w = world::RWorld::new(PathBuf::from("."), main.to_string(), true);
+        for (path, data) in files {
+            w.add_project_file(&path, data);
+        }
+        serde_json::from_value(w.query_value("rastrum-text-widths")?).ok()
+    }
+    #[cfg(not(feature = "embed-typst"))]
+    unreachable!("without embedded Typst, the installed one is always used")
 }
 
 /// Marks an error message that is already drawn (diagnostics), so it is
@@ -816,7 +865,7 @@ fn migrate(args: &Args) -> Result<(), String> {
 
 fn engrave_json(args: &Args) -> Result<(), String> {
     let project = Project::open(args)?;
-    match project.engrave(&engrave_opts(args)) {
+    match project.engrave_measured(&engrave_opts(args)) {
         Ok(out) => {
             println!("{}", serde_json::to_string_pretty(&out).map_err(|e| e.to_string())?);
             Ok(())
@@ -1117,6 +1166,25 @@ mod tests {
     }
 
     use super::*;
+
+    /// Typst measures markup the engraver cannot read, and the texts stack
+    /// by their real widths.
+    #[test]
+    fn markup_is_laid_out_with_its_real_width() {
+        // The estimate sees no text in `#upper("…")`, and too much in `#hide`.
+        let src = r#"#part(violin)[ b4^#markup[#upper("molto espressivo")] b^#markup[x] b b | b4^#markup[#text(size: 1pt)[molto espressivo]] b^#markup[y] b b ]"#;
+        let opts = Options { width: Some(100.0), ..Default::default() };
+        let engrave = |o: &Options| rastrum_core::engrave(src, o);
+        let raised = |out: &rastrum_core::Output| {
+            let y: Vec<f64> = out.systems[0].texts.iter().filter(|t| t.role == "expression").map(|t| t.y).collect();
+            (y[1] < y[0] - 1.0, y[3] < y[2] - 1.0)
+        };
+        assert_eq!(raised(&engrave(&opts).unwrap()), (false, true));
+        assert_eq!(raised(&with_measured_texts(&opts, engrave).unwrap()), (true, false));
+        // Markup Typst cannot evaluate keeps its estimate, for typesetting to report.
+        let bad = |o: &Options| rastrum_core::engrave("#part(violin)[ c4^#markup[#foo] d e f ]", o);
+        assert!(with_measured_texts(&opts, bad).is_ok());
+    }
 
     /// A booklet's pages, padded to a multiple of four, go two to a sheet.
     #[cfg(feature = "embed-typst")]

@@ -38,6 +38,16 @@ so the score itself restyles its text:
 #part(soprano)[ #chords[ C s1 | G7 s1 ] c'4 d e f | g1 | #lyrics[ la la la la la ] ]
 ```
 
+The engraver lays the music out before Typst sets the text, so it needs to
+know how wide each text will be. It knows the widths of plain text in Noto Serif.
+Where those do not hold (another font, italics, markup, a show rule), Typst
+first measures the text as it will be set, and the engraver places it with
+that width. This covers the texts that share the space above and below the
+staff: staff and system text, tempo and rehearsal marks, the texts of `#line`,
+`#cresc` and technique lines, labels, and harp pedal, drawbar and organ
+markings. The room for lyrics, chord symbols, instrument names, fingerings and
+numbers is still estimated from Noto Serif's widths.
+
 In Typst, the `styles:` argument still maps a role to extra `text()`
 arguments, below every rule of the score.
 

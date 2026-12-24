@@ -11,6 +11,7 @@ use std::fmt::Write;
 use serde::Serialize;
 
 use crate::glyphs::{glyph, GlyphData};
+use crate::measure::Text;
 use crate::Diagnostic;
 
 #[derive(Clone, Debug, Serialize)]
@@ -46,6 +47,10 @@ pub struct TextItem {
     /// markup (standalone SVG): chord symbols, whose markup draws them.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub plain: String,
+    /// The key and size the text was laid out with (see [`crate::measure`]):
+    /// an ossia staff is reduced afterwards.
+    #[serde(skip)]
+    pub(crate) probe: Option<(u128, f64)>,
 }
 
 /// The frame of an enclosed text, in staff spaces. The host draws it round
@@ -725,22 +730,24 @@ impl Canvas {
 
     pub fn text(&mut self, x: f64, y: f64, text: impl Into<String>, size: f64, anchor: &'static str, style: &'static str, role: &'static str) {
         let text = text.into();
-        let w = text_width(&text, size, style.starts_with("bold"));
+        let t = Text::plain(role, self.scope, &text, size).styled(style);
+        let (w, probe) = (t.width(), t.key().map(|k| (k, size)));
         self.grow_text(x, y, w, size, anchor);
-        self.texts.push(TextItem { x, y, text, size, anchor, style, role, markup: false, args: String::new(), scope: self.scope, enclosure: None, plain: String::new() });
+        self.texts.push(TextItem { x, y, text, size, anchor, style, role, markup: false, args: String::new(), scope: self.scope, enclosure: None, plain: String::new(), probe });
     }
 
     /// Staff or system text: plain or Typst markup, with extra `text()`
-    /// arguments. The width of markup is estimated from its visible characters.
+    /// arguments. Without a measured width, that of markup is estimated from
+    /// its visible characters.
     pub fn markup(&mut self, x: f64, y: f64, text: &str, markup: bool, size: f64, anchor: &'static str, style: &'static str, role: &'static str, args: &str) {
-        let shown = if markup { markup_plain(text) } else { text.to_string() };
-        let w = text_width(&shown, size, style.starts_with("bold"));
+        let t = Text { role, style, scope: self.scope, text, markup, args, size };
+        let (w, probe) = (t.width(), t.key().map(|k| (k, size)));
         self.grow_text(x, y, w, size, anchor);
         if markup && !markup_dynamics(text).is_empty() {
             // Dynamic glyphs (`#p`) hang further below the baseline than letters.
             self.grow(x, y, x, y + 0.9);
         }
-        self.texts.push(TextItem { x, y, text: text.to_string(), size, anchor, style, role, markup, args: args.to_string(), scope: self.scope, enclosure: None, plain: String::new() });
+        self.texts.push(TextItem { x, y, text: text.to_string(), size, anchor, style, role, markup, args: args.to_string(), scope: self.scope, enclosure: None, plain: String::new(), probe });
     }
 
     /// [`Canvas::text`] under the rules of `scope`.
@@ -757,7 +764,7 @@ impl Canvas {
     #[allow(clippy::too_many_arguments)]
     pub fn enclosed_text(&mut self, scope: u32, x: f64, y: f64, text: impl Into<String>, size: f64, anchor: &'static str, style: &'static str, role: &'static str, shape: &str, stroke: f64, pad_x: f64) {
         let text = text.into();
-        let w = text_width(&text, size, style.starts_with("bold"));
+        let w = Text::plain(role, scope, &text, size).styled(style).width();
         self.text_in(scope, x, y, text, size, anchor, style, role);
         let left = match anchor {
             "middle" => x - w / 2.0,
@@ -805,7 +812,7 @@ impl Canvas {
             _ => x,
         };
         self.grow(x0, y - d.top.max(0.6) * size, x0 + w, y - d.bottom.min(0.0) * size);
-        self.texts.push(TextItem { x, y, text: d.markup.clone(), size, anchor, style: "normal", role: "chord", markup: true, args: String::new(), scope: self.scope, enclosure: None, plain: d.plain.clone() });
+        self.texts.push(TextItem { x, y, text: d.markup.clone(), size, anchor, style: "normal", role: "chord", markup: true, args: String::new(), scope: self.scope, enclosure: None, plain: d.plain.clone(), probe: None });
     }
 
     fn grow_text(&mut self, x: f64, y: f64, w: f64, size: f64, anchor: &str) {

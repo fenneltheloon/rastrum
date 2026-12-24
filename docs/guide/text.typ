@@ -140,6 +140,21 @@ Any other Typst `text()` argument may be given too, written as a Typst value:
 If the markup itself has an error (an unknown function, an unclosed
 bracket), Typst reports it when the score is typeset.
 
+== How much room a text takes
+<how-much-room-a-text-takes>
+Typst measures a text before the engraver places it: with its own font, size
+and markup, and under the score's rules. So texts clear each other, and a line
+starts where its text ends, whatever the markup makes of them:
+
+```rastrum
+#set text(font: "Noto Sans")
+#part(violin)[
+  b4^#markup[#upper("sul ponticello")] b b^#markup[_ord._] b |
+  b4^#markup[#text(size: 0.6em)[quasi niente]] b b^#markup[*sonore*] b |
+  #line(text: [#smallcaps[rallentando]])[ b4 b b b ] |.
+]
+```
+
 = Dynamics in text
 <dynamics-in-text>
 A dynamic inside markup, as in #emph[sub.] #strong[p] or #emph[poco a poco] … #strong[f], is

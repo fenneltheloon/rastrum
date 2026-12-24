@@ -167,6 +167,21 @@ exercise sheets, flash cards, analysis with annotations.
 Arguments: `source`, `width` (staff spaces), `line-width` (length), `style`,
 `transpose`, `parts`, `part`, `movements`, `loader`, `files`.
 
+`engrave` estimates how wide the score's texts are. `score` and the other
+functions that typeset a score have Typst measure them first (see
+#cross-link("/layout/text.typ", reference: <how-text-is-set>)[How text is set]).
+To do the same in your own layout, call `engrave-measured` in a `context`,
+with the `font`, `styles` and `scope` you render the systems with, if any:
+
+```typst
+#context {
+  let data = engrave-measured(read("etude.ras"), line-width: 120mm)
+  for sys in data.systems {
+    render-system(sys, staff-space: staff-space-of(data), style: data.style, scopes: data.scopes)
+  }
+}
+```
+
 == Building blocks
 <building-blocks>
 #table(
@@ -178,6 +193,8 @@ Arguments: `source`, `width` (staff spaces), `line-width` (length), `style`,
   [all systems as blocks, with movement headings],
   [`movement-heading(m, style:, font:, rules:, scope:)`],
   [one movement's heading (an entry of `data.movements`)],
+  [`engrave-measured(source, styles:, font:, scope:, ..)`],
+  [`engrave` with the real widths of the texts; takes `engrave`'s arguments, in `context`],
   [`staff-space-of(data)`],
   [the staff space an engraving was made for],
   [`title-block(header, style:, font:, rules:, scope:, part-name: false, border: true)`],
