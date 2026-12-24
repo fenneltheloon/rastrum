@@ -70,6 +70,7 @@ const CASES: &[(&str, &str, &str)] = &[
     ("#set chords(half-diminished: \"slashed-circle-7\")", "chords", "entity.name.type.element"),
     ("#set chords(half-diminished: \"slashed-circle-7\")", "half-diminished", "variable.parameter.option"),
     ("#set page(margin: (left: 10mm, bottom: 5mm))", "bottom", "variable.parameter.option"),
+    ("#set page(margin: (left: 10mm, rest: auto))", "auto", "constant.language"),
     ("#set mark(enclosure: circle)", "circle", "support.constant.property-value"),
     ("#show names: none", "names", "entity.name.type.element"),
     ("#show names: none", "none", "constant.language"),

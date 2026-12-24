@@ -22,7 +22,7 @@ Typst's names, as in a Typst document:
   [`flipped: true`],
   [landscape],
   [`margin: 15mm`, `margin: (x: 12mm, top: 20mm)`],
-  [the margins: one length, or `top`, `bottom`, `left`, `right`, `x`, `y` and `rest`],
+  [the margins: one length or `auto`, or `top`, `bottom`, `left`, `right`, `x`, `y` and `rest`],
   [`numbering: none`],
   [no page numbers],
   [`staff-space: 1.5mm`, `system-gap: 5`, `title-block: false`, `auto-width: 120mm`],
@@ -90,6 +90,10 @@ Use `#set page(auto-width: none)` to keep everything on one line.
 rastrum compile motif.ras --paper auto -o motif.svg
 ```
 
+The margins shrink too, to 4 mm on every side, so that the snippet brings little
+white space of its own; #cross-link("/layout/pages.typ", reference: <margins>)[set them] for more or less, such as
+`margin: 0mm` for none.
+
 Most examples in this book are engraved this way: the box around one is the
 edge of its page. Examples about the page itself are shown on their paper.
 
@@ -104,7 +108,14 @@ edge of its page. Examples about the page itself are shown on their paper.
 `margin` takes one length for every side, or a dictionary of sides, as in
 Typst: `top`, `bottom`, `left`, `right`, `x` (left and right), `y` (top and
 bottom) and `rest` (the sides not named). Lengths are `15mm`, `0.75in` and so
-on. The defaults are 15 mm, with 18 mm at the bottom.
+on.
+
+The default is `auto`, for each side on its own: 15 mm on paper, with 18 mm at
+the bottom, and 4 mm when the paper is `auto`
+(#cross-link("/layout/pages.typ", reference: <auto-size-for-snippets>)[a snippet]). A snippet's top or bottom margin is 10 mm where
+something is printed in it: the `copyright` line, or the page numbers and
+running header when movements start new pages. A page with a set width and
+`height: auto` keeps the margins of paper.
 
 ```rastrum
 #set page(paper: "a6", margin: (left: 30mm, top: 40mm))
