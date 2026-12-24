@@ -8,7 +8,7 @@
 
 use serde_json::Value;
 
-use crate::ast::{Articulation, Span};
+use crate::ast::{Articulation, Placement, Span};
 use crate::instruments::ClefKind;
 use crate::model::{used_transposition, CueReq, Dir, EvKind, Event, Hairpin, Part, Score, Staff, Tuplet, Voice};
 use crate::pitch::{Frac, Interval, Pitch};
@@ -349,6 +349,11 @@ pub(crate) fn insert(
             let up = if host_pos.is_empty() { mean(&cue_pos) >= 0.0 } else { mean(&cue_pos) >= mean(&host_pos) };
             for e in &mut picked {
                 e.stem = Some(if up { Dir::Up } else { Dir::Down });
+                // Its texts go outside the staff at the stem end, whatever
+                // side the cued part has them on.
+                for m in &mut e.texts {
+                    m.placement = if up { Placement::Above } else { Placement::Below };
+                }
             }
             // The label, on the stem side (or always above).
             let mode = set.transpose.as_str();
@@ -363,7 +368,13 @@ pub(crate) fn insert(
             // A label on the part's own next entry, such as "Play".
             if !set.end_label.is_empty() {
                 if let Some(e) = staves[si].voices.iter_mut().filter(|v| !v.cue).flat_map(|v| v.events.iter_mut()).filter(|e| e.kind == EvKind::Note && e.time >= req.end).min_by_key(|e| e.time) {
-                    e.labels.insert(0, set.end_label.clone());
+                    // One label, however many cues lead up to the entry.
+                    if e.cue_end {
+                        e.labels[0] = set.end_label.clone();
+                    } else {
+                        e.labels.insert(0, set.end_label.clone());
+                        e.cue_end = true;
+                    }
                 }
             }
 
@@ -634,6 +645,10 @@ mod tests {
         assert!(errors(&d).is_empty(), "{d:?}");
         let host = &s.staves[0].voices[0];
         assert_eq!(host.events.iter().find(|e| e.kind == EvKind::Note).unwrap().labels, vec!["Play".to_string()]);
+        // Two cues before one entry label it once.
+        let two = "#part(cello)[ c,1 | d | e ]\n#part(flute)[ #cue(@cello, end-label: Play)[R] | #cue(@cello, end-label: Play)[R] | c''1 ]";
+        let (s, _) = build(two, Some("flute"));
+        assert_eq!(s.staves[0].voices[0].events.iter().flat_map(|e| e.labels.clone()).collect::<Vec<_>>(), vec!["Play".to_string()]);
         let src2 = "#part(cello)[ c,1 | d | e ]\n#part(flute)[ c''1 | #cue(@cello, clef-position: after)[R] | c''1 ]";
         let (s, d) = build(src2, Some("flute"));
         assert!(errors(&d).is_empty(), "{d:?}");
