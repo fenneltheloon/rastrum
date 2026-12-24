@@ -3,7 +3,7 @@
 
 #import "/docs/templates/rastrum.typ": is-html
 
-#let _fills = (plain: white, engine: rgb("#cfe0ff"), typst: rgb("#d3f0e0"))
+#let _fills = (plain: white, engine: rgb("#cfe0ff"), typst: rgb("#d3f0e0"), note: none)
 #let _ink = rgb("#1d2430")
 
 #let _sign(n) = if n > 0 { 1 } else if n < 0 { -1 } else { 0 }
@@ -34,7 +34,7 @@
 /// - alt (str): What it shows, for screen readers.
 /// - groups (array): `(x, y, width, height, title)`, drawn behind the boxes.
 /// - boxes (array): `(x, y, width, height, kind, title, detail)`, where
-///   `kind` is `"plain"`, `"engine"` or `"typst"`.
+///   `kind` is `"plain"`, `"engine"`, `"typst"` or `"note"` (no box).
 /// - arrows (array): `((x, y), (x, y), label)`; `label` may be `none`.
 #let diagram(alt: "", width: 540, height: 300, groups: (), boxes: (), arrows: ()) = {
   let drawing = block(width: width * 1pt + 24pt, height: height * 1pt + 24pt, inset: 12pt, fill: white, breakable: false, {
@@ -46,7 +46,7 @@
       place(dx: x * 1pt, dy: (y + 7) * 1pt, box(width: w * 1pt, align(center, strong(title))))
     }
     for (x, y, w, h, kind, title, detail) in boxes {
-      place(dx: x * 1pt, dy: y * 1pt, rect(width: w * 1pt, height: h * 1pt, radius: 4pt, inset: 4pt, fill: _fills.at(kind), stroke: 0.9pt + _ink, align(center + horizon, {
+      place(dx: x * 1pt, dy: y * 1pt, rect(width: w * 1pt, height: h * 1pt, radius: 4pt, inset: 4pt, fill: _fills.at(kind), stroke: if kind != "note" { 0.9pt + _ink }, align(center + horizon, {
         title
         linebreak()
         text(8.5pt, detail)
@@ -55,6 +55,6 @@
     for (from, to, label) in arrows { _arrow(from, to, label) }
   })
   if is-html {
-    html.elem("div", attrs: (class: "rastrum-output", role: "img", "aria-label": alt), html.frame(drawing))
+    html.elem("div", attrs: (class: "rastrum-output rastrum-diagram", role: "img", "aria-label": alt), html.frame(drawing))
   } else { drawing }
 }
