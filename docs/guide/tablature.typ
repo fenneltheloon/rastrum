@@ -116,8 +116,9 @@ tuning where it happens. `tab.tuning-label` switches these labels off.
 = Capos
 <capos>
 `#capo(fret: 2)` puts a capo on the second fret, and `#capo(fret: 0)` takes it
-off. Both can go anywhere in the music, though a change is clearest at a
-barline. The capo is printed above the staff (`Capo II`).
+off. Both can go anywhere in the music, also
+#link(<capo-changes-in-the-middle-of-a-bar>)[in the middle of a bar]. The capo
+is printed above the staff (`Capo II`), where it goes on, moves or comes off.
 
 Tab frets always count from the capo: with a capo on 2, the open strings are
 written `0`. The notation follows the setting `capo.notation`:
@@ -137,6 +138,28 @@ Pitches are always entered at sounding pitch, like every other part.
 
 `capo.label` switches the label off, and `capo.roman` chooses between
 `Capo II` and `Capo 2`.
+
+== Capo changes in the middle of a bar
+<capo-changes-in-the-middle-of-a-bar>
+A capo change applies from the note it is written before. The label is printed
+above that note, and with `capo.notation: transposed` the notation is transposed
+from there on. The new key signature is drawn just before the note, after a
+double barline, like
+#cross-link("/guide/keys-and-meters.typ", reference: <key-changes-in-the-middle-of-a-bar>)[any key change inside a bar].
+Here every bar sounds in D major:
+
+```rastrum
+#time(4/4)
+#key(d, major)
+#part(guitar)[
+  #tab(show: both) #capo(fret: 2) d4 f #capo(fret: 0) a f |
+  d4 f #capo(fret: 5) a8 f d a | <d a' d f>1 |.
+]
+```
+
+`#set barlines(double-before-mid-bar-key-change: false)` leaves the double
+barline out. In a part without key signatures, or with `capo.notation: sounding`,
+the label alone marks the change.
 
 = How tablature looks
 <how-tablature-looks>

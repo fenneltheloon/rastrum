@@ -57,6 +57,9 @@ written before it in the bar no longer apply. To remind the player of what the
 change altered, set `cautionary.mid-bar-key-change` (see
 #cross-link("/layout/accidentals.typ", reference: <key-changes>)[Key changes]).
 
+A capo change inside a bar can change the written key in the same way: see
+#cross-link("/guide/tablature.typ", reference: <capo-changes-in-the-middle-of-a-bar>)[Capo changes in the middle of a bar].
+
 = Time signatures
 <time-signatures>
 ```rastrum
