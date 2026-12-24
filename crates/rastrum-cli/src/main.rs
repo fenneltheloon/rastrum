@@ -495,7 +495,7 @@ pub fn typeset_with(engraved: &rastrum_core::Output, dir: PathBuf, files: Option
         // takes to report the score's markup errors then.
         let (engraved, files) = (engraved.clone(), FileSnapshot::of(files));
         let explain = move || {
-            let diags = markup_diagnostics(&engraved, &files);
+            let diags = markup_diagnostics(Some(&engraved), &files);
             (!diags.is_empty()).then(|| format!("{RENDERED}{}", rastrum_core::diagnostic::render_all(&diags, &files, color())))
         };
         return Ok(Doc::External(job.on_package_error(Box::new(explain))));
@@ -520,7 +520,7 @@ fn typeset_embedded(engraved: &rastrum_core::Output, dir: PathBuf, files: Option
     };
     if let Some(files) = files {
         if errs.iter().any(|e| w.in_package(e)) {
-            let diags = markup_diagnostics(engraved, files);
+            let diags = markup_diagnostics(Some(engraved), files);
             if !diags.is_empty() {
                 return Err(format!("{RENDERED}{}", rastrum_core::diagnostic::render_all(&diags, files, color())));
             }
@@ -564,44 +564,56 @@ impl rastrum_core::diagnostic::Files for FileSnapshot {
     }
 }
 
-/// Check each piece of Typst markup in an engraving on its own, and report
-/// its errors at the markup's place in the source files.
-fn markup_diagnostics(engraved: &rastrum_core::Output, files: &dyn rastrum_core::diagnostic::Files) -> Vec<Diagnostic> {
-    let mut names: Vec<String> = engraved.systems.iter().flat_map(|s| s.dynamics.keys().cloned()).collect();
+/// Check each piece of Typst code in a score's sources on its own (markup in
+/// text and header fields, `text()` arguments, show rules) and report its
+/// errors where it is written. With the score's engraving, markup that is not
+/// in the sources (from `--style`) is checked too, and reported without a
+/// place if nothing else is wrong.
+fn markup_diagnostics(engraved: Option<&rastrum_core::Output>, files: &dyn rastrum_core::diagnostic::Files) -> Vec<Diagnostic> {
+    use rastrum_core::source::TypstKind;
+    let main = files.text("").unwrap_or_default();
+    let parsed = rastrum_core::parse(&main, &|p: &str| files.text(p).ok_or_else(|| format!("cannot read `{p}`")));
+    let sources = &parsed.sources;
+    let texts: Vec<&str> = engraved.iter().flat_map(|e| &e.systems).flat_map(|s| &s.texts).filter(|t| t.markup && t.role != "chord").map(|t| t.text.as_str()).collect();
+    // A system's texts share the dynamics any of them names.
+    let mut names: Vec<String> = sources.typst.iter().filter(|t| t.kind == TypstKind::Text).map(|t| t.code.as_str()).chain(texts.iter().copied()).flat_map(rastrum_core::render::markup_dynamics).map(str::to_string).collect();
     names.sort();
     names.dedup();
-    let mut seen = std::collections::HashSet::new();
-    let mut out = vec![];
-    let file_names: Vec<String> = std::iter::once(String::new()).chain(files_of(files)).collect();
-    let texts: Vec<_> = engraved.systems.iter().flat_map(|s| &s.texts).filter(|t| t.markup && t.role != "chord").filter(|t| seen.insert(t.text.clone())).collect();
-    let rules = rules_to_check(engraved);
+    let mut seen: std::collections::HashSet<&str> = sources.typst.iter().map(|t| t.code.as_str()).collect();
+    let unwritten: Vec<&str> = texts.into_iter().filter(|t| seen.insert(t)).collect();
     // All of it checked at once: with an installed Typst, one run.
-    let mut queries: Vec<(String, Vec<String>)> = texts.iter().map(|t| (t.text.clone(), names.clone())).collect();
-    queries.extend(rules.iter().map(|(_, _, code)| (code.clone(), vec![])));
+    let mut queries: Vec<(String, Vec<String>)> = sources.typst.iter().map(|t| (t.program(), if t.kind == TypstKind::Text { names.clone() } else { vec![] })).collect();
+    queries.extend(unwritten.iter().map(|t| (t.to_string(), names.clone())));
     let mut results = markup_errors_all(&queries);
-    let rule_results = results.split_off(texts.len());
-    for (t, errors) in texts.into_iter().zip(results) {
+    let unwritten = results.split_off(sources.typst.len());
+    let mut out: Vec<Diagnostic> = vec![];
+    for (t, errors) in sources.typst.iter().zip(results) {
+        let (label, note) = match t.kind {
+            TypstKind::Text => ("in this Typst markup", "staff and system text in brackets is Typst markup"),
+            TypstKind::Header => ("in this Typst markup", "a header field in brackets is Typst markup"),
+            TypstKind::Argument => ("in this Typst value", "this is an argument of Typst's `text()`"),
+            TypstKind::Rule => ("in this Typst code", "show rules on text are Typst code, which Typst evaluates on the text they select"),
+        };
         for (range, msg, hints) in errors {
+            let mut d = Diagnostic::error(sources, t.span_of(range), msg);
+            d.code = rastrum_core::codes::E0204;
+            d.label = label.into();
+            d.help = hints;
+            d.notes.push(note.into());
+            // A file included twice is read twice.
+            if !out.iter().any(|o| (&o.file, o.start, o.end, &o.message) == (&d.file, d.start, d.end, &d.message)) {
+                out.push(d);
+            }
+        }
+    }
+    if out.is_empty() {
+        for (_, msg, hints) in unwritten.into_iter().flatten() {
             let mut d = Diagnostic::unlocated(rastrum_core::Severity::Error, msg);
             d.code = rastrum_core::codes::E0204;
-            d.label = "in this Typst markup".into();
             d.help = hints;
-            d.notes.push("staff and system text in brackets is Typst markup".into());
-            // Find the markup in the sources: content inside `[ … ]`.
-            if let Some((file, at)) = file_names.iter().find_map(|f| find_markup(&files.text(f)?, &t.text).map(|at| (f.clone(), at))) {
-                let text = files.text(&file).unwrap_or_default();
-                let (start, end) = (at + range.start, at + range.end.max(range.start + 1).min(t.text.len()));
-                let before = &text[..start];
-                d.file = file;
-                d.start = start;
-                d.end = end;
-                d.line = before.matches('\n').count() + 1;
-                d.column = before[before.rfind('\n').map_or(0, |i| i + 1)..].chars().count() + 1;
-            }
             out.push(d);
         }
     }
-    out.extend(rule_diagnostics(&rules, rule_results, files, &file_names));
     out
 }
 
@@ -611,89 +623,26 @@ pub(crate) type MarkupError = (std::ops::Range<usize>, String, Vec<String>);
 
 /// The Typst errors of each piece of markup, evaluated on its own with its
 /// names (dynamics) defined: by the embedded Typst when rastrum has one,
-/// else by the installed one.
+/// else by the installed one. Results are kept, so that the language server
+/// evaluates only what an edit changed.
 fn markup_errors_all(queries: &[(String, Vec<String>)]) -> Vec<Vec<MarkupError>> {
-    #[cfg(feature = "embed-typst")]
-    return queries.iter().map(|(text, names)| world::RWorld::markup_errors(text, names)).collect();
-    #[cfg(not(feature = "embed-typst"))]
-    external::markup_errors(queries)
-}
-
-/// The score's set and show rules on text that are not the defaults, each
-/// once: the rule, the code before its body as Typst is given it, and that
-/// code.
-fn rules_to_check(engraved: &rastrum_core::Output) -> Vec<(&rastrum_core::rules::RuleOut, String, String)> {
-    use rastrum_core::ast::RuleKind;
-    let defaults = rastrum_core::rules::defaults();
+    type Known = HashMap<(String, Vec<String>), Vec<MarkupError>>;
+    static KNOWN: std::sync::Mutex<Option<Known>> = std::sync::Mutex::new(None);
+    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    let known = known.get_or_insert_with(HashMap::new);
+    if known.len() > 10_000 {
+        known.clear();
+    }
     let mut seen = std::collections::HashSet::new();
-    let mut out = vec![];
-    for r in engraved.scopes.iter().flatten().filter(|r| !defaults.contains(r)) {
-        if !seen.insert((r.kind, r.selector.clone(), r.body.clone())) {
-            continue;
-        }
-        let (prefix, code) = match r.kind {
-            RuleKind::Set => ("#set text(".to_string(), format!("#set text({})\nx", r.body)),
-            RuleKind::Show if r.selector.is_empty() && r.element.is_empty() => ("#show: ".to_string(), format!("#show: {}\nx", r.body)),
-            RuleKind::Show if r.element.is_empty() => (format!("#show {}: ", r.selector), format!("#show {}: {}\nx", r.selector, r.body)),
-            RuleKind::Show => ("#show <x>: ".to_string(), format!("#show <x>: {}\n#box[x]<x>", r.body)),
-        };
-        out.push((r, prefix, code));
+    let new: Vec<(String, Vec<String>)> = queries.iter().filter(|q| !known.contains_key(*q) && seen.insert(*q)).cloned().collect();
+    #[cfg(feature = "embed-typst")]
+    let results = Some(new.iter().map(|(text, names)| world::RWorld::markup_errors(text, names)).collect::<Vec<_>>());
+    #[cfg(not(feature = "embed-typst"))]
+    let results = external::markup_errors(&new);
+    if let Some(results) = results {
+        known.extend(new.into_iter().zip(results));
     }
-    out
-}
-
-/// Check each of the score's set and show rules on its own, and report its
-/// errors at the rule in the source files.
-fn rule_diagnostics(rules: &[(&rastrum_core::rules::RuleOut, String, String)], results: Vec<Vec<MarkupError>>, files: &dyn rastrum_core::diagnostic::Files, file_names: &[String]) -> Vec<Diagnostic> {
-    use rastrum_core::ast::RuleKind;
-    let mut out = vec![];
-    for ((r, prefix, _), errors) in rules.iter().zip(results) {
-        let r = *r;
-        for (range, msg, hints) in errors {
-            let mut d = Diagnostic::unlocated(rastrum_core::Severity::Error, msg);
-            d.code = rastrum_core::codes::E0204;
-            d.label = "in this Typst code".into();
-            d.help = hints;
-            d.notes.push("set and show rules on text are Typst code, which Typst evaluates on the text they select".into());
-            // A show rule's transform is in the source as it is; a set rule
-            // is found by its element.
-            let found = file_names.iter().find_map(|f| {
-                let text = files.text(f)?;
-                let at = match r.kind {
-                    RuleKind::Show => text.match_indices(&r.body).map(|(i, _)| i).find(|&i| text[..i].trim_end().ends_with(':'))?,
-                    RuleKind::Set => text.find(&format!("#set {}(", r.element))?,
-                };
-                Some((f.clone(), text, at))
-            });
-            if let Some((file, text, at)) = found {
-                let (start, end) = match r.kind {
-                    RuleKind::Show => {
-                        let s = at + range.start.saturating_sub(prefix.len()).min(r.body.len());
-                        (s, (at + range.end.saturating_sub(prefix.len()).min(r.body.len())).max(s + 1))
-                    }
-                    RuleKind::Set => (at, at + text[at..].find(')').map_or(4, |i| i + 1)),
-                };
-                let before = &text[..start];
-                d.file = file;
-                d.start = start;
-                d.end = end.min(text.len());
-                d.line = before.matches('\n').count() + 1;
-                d.column = before[before.rfind('\n').map_or(0, |i| i + 1)..].chars().count() + 1;
-            }
-            out.push(d);
-        }
-    }
-    out
-}
-
-/// Where `markup` starts in `text` as the content of a `[ … ]` block.
-fn find_markup(text: &str, markup: &str) -> Option<usize> {
-    text.match_indices(markup).map(|(i, _)| i).find(|&i| text[..i].trim_end().ends_with('['))
-}
-
-/// The included files a renderer knows about.
-fn files_of(files: &dyn rastrum_core::diagnostic::Files) -> Vec<String> {
-    files.included()
+    queries.iter().map(|q| known.get(q).cloned().unwrap_or_default()).collect()
 }
 
 fn compile(args: &Args) -> Result<(), String> {
@@ -784,10 +733,11 @@ fn check(args: &Args) -> Result<(), String> {
     let project = Project::open(args)?;
     let opts = project.with_music_font(&Options { style: Value::Object(args.style.clone()), ..Default::default() });
     let mut diags = rastrum_core::check_project_with(&project.src, &|p: &str| project.load(p), &opts);
-    // Typst markup in staff and system text is checked by Typst itself.
+    // Typst code in the score (markup, `text()` arguments, show rules) is
+    // checked by Typst itself.
     if !diags.iter().any(|d| d.is_error()) {
         if let Ok(out) = project.engrave(&engrave_opts(args)) {
-            diags.extend(markup_diagnostics(&out, &project));
+            diags.extend(markup_diagnostics(Some(&out), &project));
         }
     }
     if args.json {
@@ -1136,13 +1086,34 @@ mod tests {
         let out = rastrum_core::engrave(src, &Options::default()).unwrap();
         let files = std::collections::HashMap::new();
         let shown = rastrum_core::diagnostic::MapFiles { main_name: "m.ras", main: src, files: &files };
-        let diags = markup_diagnostics(&out, &shown);
+        let diags = markup_diagnostics(Some(&out), &shown);
         assert_eq!(diags.len(), 1, "{diags:?}");
         let d = &diags[0];
         assert_eq!((d.code, d.line, d.column, &src[d.start..d.end]), ("E0204", 1, 38, "foo"));
         let pdf = std::env::temp_dir().join(format!("rastrum-markup-{}.pdf", std::process::id()));
         let err = typeset_with(&out, std::env::temp_dir(), Some(&shown)).and_then(|d| d.export(&pdf, "pdf", 72.0)).unwrap_err();
         assert!(err.contains("error[E0204]: unknown variable: foo"), "{err}");
+    }
+
+    /// Every kind of Typst code in a score is reported where it is written,
+    /// each time it is, and not where the same text stands in a comment.
+    #[test]
+    fn typst_errors_are_found_wherever_typst_code_is_written() {
+        let part = "// not here: [#foo]\n#show mark: nope\n#part(violin)[ c4^#markup[ #foo ] d_#markup(fill: rde)[x] e^#markup[é #foo] f ]\n";
+        let src = "#set info(title: [A #bar])\n#set text(fill: blu)\n#include \"violin.ras\"\n#part(cello)[ c4 #line(dashed, text: [#baz]) d e f #endline | c1^#markup[#p #emph(p)] ]\n";
+        let files = std::collections::HashMap::from([("violin.ras".to_string(), part.to_string())]);
+        let shown = rastrum_core::diagnostic::MapFiles { main_name: "m.ras", main: src, files: &files };
+        let mut found: Vec<_> = markup_diagnostics(None, &shown)
+            .into_iter()
+            .map(|d| {
+                assert_eq!(d.code, "E0204");
+                let text = if d.file.is_empty() { src } else { part };
+                (d.file.clone(), d.line, text[d.start..d.end].to_string())
+            })
+            .collect();
+        found.sort();
+        let at = |f: &str, l: usize, t: &str| (f.to_string(), l, t.to_string());
+        assert_eq!(found, [at("", 1, "bar"), at("", 2, "blu"), at("", 4, "baz"), at("violin.ras", 2, "nope"), at("violin.ras", 3, "foo"), at("violin.ras", 3, "foo"), at("violin.ras", 3, "rde")]);
     }
 
     use super::*;
