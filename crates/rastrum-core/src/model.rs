@@ -407,6 +407,21 @@ impl std::hash::Hash for Event {
 }
 
 impl Event {
+    /// A rhythmic slash: a note whose heads are all slashes, by their own
+    /// `#notehead(slash)` or by `noteheads.shape` (`default_shape`, unless set
+    /// in music). It gives a rhythm and no pitch to finger, so a tab staff
+    /// draws the slash and no fret number.
+    pub(crate) fn is_rhythmic_slash(&self, default_shape: &str) -> bool {
+        let slash = |s: &str| crate::noteheads::shape_name(s) == Some("slash");
+        let shape = self.look.shape.as_deref().unwrap_or(default_shape);
+        self.kind == EvKind::Note
+            && !self.heads.is_empty()
+            && self.heads.iter().all(|h| match h.look.shape.as_deref() {
+                Some(s) => slash(s),
+                None => h.head == Notehead::Slash || (h.head == Notehead::Normal && slash(shape)),
+            })
+    }
+
     pub(crate) fn new(time: Frac, dur: Frac, log: u8, dots: u8, kind: EvKind, span: Span) -> Event {
         Event {
             time,
@@ -1439,7 +1454,7 @@ fn open_string(fr: &Frets, t: Frac, pitch: Pitch) -> Option<u8> {
     (1..=tuning.len() as u8).find(|&s| tuning.semitones(Fretting { string: s, fret: 0 }, capo) == Some(pitch.semitones()))
 }
 
-fn assign_frets(v: &mut Voice, fr: &Frets, prefs: FretPrefs) {
+fn assign_frets(v: &mut Voice, fr: &Frets, prefs: FretPrefs, shape: &str) {
     // The events to fret, in order: (event, grace index or None).
     let mut keys: Vec<(usize, Option<usize>)> = vec![];
     let mut evs: Vec<FretEvent> = vec![];
@@ -1459,7 +1474,10 @@ fn assign_frets(v: &mut Voice, fr: &Frets, prefs: FretPrefs) {
         for (gi, g) in e.graces.iter().enumerate() {
             push(&g.heads, (ei, Some(gi)));
         }
-        push(&e.heads, (ei, None));
+        // A rhythmic slash has no pitch to play, so it does not move the hand.
+        if !e.is_rhythmic_slash(shape) {
+            push(&e.heads, (ei, None));
+        }
     }
     // Runs with one tuning are assigned together.
     let mut start = 0;
@@ -3466,9 +3484,11 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         if let (Some(fr), true) = (&frets, staves.len() > first_staff) {
             let prefs = FretPrefs { max_span: style.tab.max_span.min(12) as u8, prefer_open: style.tab.prefer_open_strings };
             for v in staves[first_staff].voices.iter_mut().filter(|v| !v.cue) {
-                assign_frets(v, fr, prefs);
+                let shape = &style.noteheads.shape;
+                assign_frets(v, fr, prefs, shape);
                 for e in &v.events {
-                    for h in e.heads.iter().chain(e.graces.iter().flat_map(|g| g.heads.iter())) {
+                    let heads: &[Head] = if e.is_rhythmic_slash(shape) { &[] } else { &e.heads };
+                    for h in heads.iter().chain(e.graces.iter().flat_map(|g| g.heads.iter())) {
                         if h.fret.is_none() && !h.dead {
                             let on = h.string.map(|s| format!(" on string {s}")).unwrap_or_default();
                             cx.warn(e.span, format!("{} cannot be played{on} with this tuning and capo", h.pitch.name())).code(W0008).label("the tab shows `?`").note("it must be playable together with the other notes of the chord");
