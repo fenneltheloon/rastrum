@@ -4186,6 +4186,14 @@ impl<'a> Engraver<'a> {
         let v = &self.s.staves[si].voices[vi];
         let line_below = dyn_line_below(v, staff_below);
         let below = |e: &Event| e.dyn_above.map_or(line_below, |above| !above);
+        // The dynamics a hairpin meets at `e`: its own, or those of another
+        // voice on the same line (condensing prints a shared one once).
+        let row = |v: &crate::model::Voice, e: &Event| (v.dyn_line == Some(DynPlace::Between), e.dyn_above.map_or(dyn_line_below(v, staff_below), |above| !above));
+        let dynamics_at = |e: &'_ Event| -> Vec<String> {
+            let others = || self.s.staves[si].voices.iter().flat_map(|o| o.events.iter().map(move |x| (o, x)));
+            let own = Some(e).filter(|e| !e.dynamics.is_empty());
+            own.or_else(|| others().find(|(o, x)| x.time == e.time && !x.dynamics.is_empty() && row(o, x) == row(v, e)).map(|(_, x)| x)).map_or(vec![], |x| x.dynamics.clone())
+        };
         let mut any_below = false;
         // Right edge of the previous dynamic: dense dynamics never touch.
         let mut dyn_right = f64::NEG_INFINITY;
@@ -4221,6 +4229,7 @@ impl<'a> Engraver<'a> {
             }
             let dyn_below = below(ea);
             let dyn_y = if dyn_below { below_y } else { above_y };
+            let (ea_dynamics, eb_dynamics) = (dynamics_at(ea), dynamics_at(eb));
             let starts = in_sys(ea.measure);
             let ends = in_sys(eb.measure);
             // Does another hairpin in the same lane meet this one at its ends?
@@ -4229,8 +4238,8 @@ impl<'a> Engraver<'a> {
             let xa = if starts {
                 let x = self.ex(plan, si, vi, h.start);
                 let w = self.shapes[si][vi][h.start].head_w;
-                if !ea.dynamics.is_empty() {
-                    x + w / 2.0 + ea.dynamics.iter().map(|d| dynamic_width(d) * dsc).sum::<f64>() / 2.0 + gap * 0.6
+                if !ea_dynamics.is_empty() {
+                    x + w / 2.0 + ea_dynamics.iter().map(|d| dynamic_width(d) * dsc).sum::<f64>() / 2.0 + gap * 0.6
                 } else if meets_start {
                     x + w / 2.0 + gap / 2.0
                 } else {
@@ -4242,8 +4251,8 @@ impl<'a> Engraver<'a> {
             let xb = if ends {
                 let x = self.ex(plan, si, vi, h.end);
                 let w = self.shapes[si][vi][h.end].head_w;
-                if !eb.dynamics.is_empty() {
-                    x + w / 2.0 - eb.dynamics.iter().map(|d| dynamic_width(d) * dsc).sum::<f64>() / 2.0 - gap * 0.6
+                if !eb_dynamics.is_empty() {
+                    x + w / 2.0 - eb_dynamics.iter().map(|d| dynamic_width(d) * dsc).sum::<f64>() / 2.0 - gap * 0.6
                 } else if meets_end {
                     x + w / 2.0 - gap / 2.0
                 } else {
@@ -4252,6 +4261,10 @@ impl<'a> Engraver<'a> {
             } else {
                 x_end - 0.5
             };
+            // Between two staves barlines go through the line: a hairpin may
+            // cross one, but not finish on it (Gould, p. 105).
+            let bar_x = (v.dyn_line == Some(DynPlace::Between) && ends && eb.measure > m_first && self.s.measures[eb.measure].start == eb.time).then(|| self.barline_x_before(plan, eb.measure));
+            let xb = bar_x.filter(|x| (xb - x).abs() < 1.2).map_or(xb, |x| x - 0.4);
             let yc = dyn_y - DYNAMIC_MIDDLE + lane * if dyn_below { dy.hairpin_lane_gap } else { -dy.hairpin_lane_gap };
             let text_form = h.look.as_ref().is_some_and(|l| l.form.as_deref().unwrap_or(&sty.cresc.form) == "text");
             if text_form {
@@ -5959,6 +5972,24 @@ mod tests {
         let p = &out.systems[0].dynamics["p"];
         assert!(p.svg.contains("dynamicPiano") || p.svg.contains("<path"));
         assert!(p.width > 0.0 && p.ascent > 0.0 && p.descent > 0.0);
+    }
+
+    #[test]
+    fn dynamics_line_between_staves() {
+        // Distances of the hairpin's middle from the outer lines it is between.
+        let gaps = |upper: &str, lower: &str| {
+            let src = format!("#part(piano)[ #staff[ {upper} ] #dynamics[ 2-< 2-! ] #staff[ {lower} ] ]");
+            let out = crate::engrave(&src, &crate::Options::default()).unwrap();
+            let sys = &out.systems[0];
+            let b = sys.links.iter().find(|l| matches!(l.what, crate::render::Drawn::Hairpin(_))).unwrap().bbox;
+            let y = (b[1] + b[3]) / 2.0;
+            (y - sys.staves[0] - 2.0, sys.staves[1] - 2.0 - y)
+        };
+        let (above, below) = gaps("c''1", "c1");
+        assert!((above - below).abs() < 0.2 && above > 2.0, "{above} {below}");
+        // Low notes above it push it down, and the staves apart.
+        let (low, rest) = gaps("c,,1", "c1");
+        assert!(low > rest + 0.5 && low + rest > above + below, "{low} {rest}");
     }
 
     #[test]

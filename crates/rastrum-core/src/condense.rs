@@ -257,6 +257,7 @@ fn merge(parts: &[Part], staves: &[Staff], group: &[usize], style: &Style, nmeas
                                 e.heads.push(h.clone());
                             }
                         }
+                        take_dynamics(&mut e, other);
                         for t in &other.techniques {
                             if !e.techniques.iter().any(|x| x.0 == t.0) {
                                 e.techniques.push(t.clone());
@@ -282,6 +283,7 @@ fn merge(parts: &[Part], staves: &[Staff], group: &[usize], style: &Style, nmeas
                     if p != primary {
                         if let Some(&(_, d)) = idx[primary].get(k).and_then(|&pi| map.get(&(primary, pi))) {
                             map.insert((p, j), (0, d));
+                            take_dynamics(&mut out[0].events[d], &voices[p].events[j]);
                         }
                     }
                 }
@@ -410,6 +412,14 @@ fn merge(parts: &[Part], staves: &[Staff], group: &[usize], style: &Style, nmeas
     let mut staff = players[0].clone();
     staff.voices = out;
     Some((Part { name, short, ..base.clone() }, staff))
+}
+
+/// A dynamic that only one player has holds for the others.
+fn take_dynamics(e: &mut Event, other: &Event) {
+    if e.dynamics.is_empty() {
+        e.dynamics = other.dynamics.clone();
+        e.dynamic_spans = other.dynamic_spans.clone();
+    }
 }
 
 /// A staff's one voice of music and its lines of spacers, or `None` if it has
@@ -603,6 +613,8 @@ mod tests {
         // One player's line holds for both, and the same mark on a note and in a line is one mark.
         let s = flutes(&format!("{line} c1 | d1"), "c1-p | d1-f");
         assert_eq!((s.staves.len(), hairpins(&s)), (1, 1));
+        assert_eq!(dynamics(&s).len(), 2);
+        let s = flutes("c1 | d1", "c1-p | b1-f");
         assert_eq!(dynamics(&s).len(), 2);
         // Only the marks of the player shown in a solo bar.
         let s = flutes("#dynamics[ 1-p | 1-f ] c1 | R", "#dynamics[ 1-mf | 1-f ] R | d1");
