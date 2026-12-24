@@ -535,7 +535,7 @@ pub const COMMANDS: &[CommandDoc] = &[
             named("strings", "string", "Open strings from the lowest up, such as `\"D2 A2 D3 G3 B3 E4\"`. `G4/5` is a string that starts at fret 5, like a banjo's fifth string."),
         ]),
     C::new(&["capo"], "Fretted instruments", Here,
-        "Put a capo on (or take it off with `fret: 0`) from here on. Tab frets count from the capo; the notation follows `capo.notation`.",
+        "Put a capo on (or take it off with `fret: 0`) from here on, also in the middle of a bar. Tab frets count from the capo; the notation follows `capo.notation`.",
         "#capo(fret: 2) a4 b c d #capo(fret: 0) e1")
         .params(&[named("fret", "number", "The fret the capo is on; `0` takes it off.")]),
     C::new(&["position"], "Fingering", Here,

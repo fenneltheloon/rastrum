@@ -724,12 +724,14 @@ pub struct Staff {
     pub inner_bars: Vec<(Frac, BarType)>,
     /// Written key per bar, at its start.
     pub keys: Vec<Key>,
-    /// Written key changes inside bars (`#key` in the middle of a bar), in
-    /// time order: the time, the new key and the key it replaces.
+    /// Written key changes inside bars (`#key` in the middle of a bar, or a
+    /// `#capo` that moves the notation), in time order: the time, the new
+    /// key and the key it replaces.
     pub inner_keys: Vec<(Frac, Key, Key)>,
-    /// Per bar: the interval that takes concert chord symbols to this
-    /// staff's written pitch (the instrument's transposition, without a capo).
-    pub chord_transposition: Vec<Interval>,
+    /// The interval that takes concert chord symbols to this staff's written
+    /// pitch (the instrument's transposition, without a capo), from each
+    /// time on: every bar's start, and the key and capo changes inside it.
+    pub chord_transposition: Vec<(Frac, Interval)>,
     pub voices: Vec<Voice>,
     pub verses: usize,
     /// Times of clef changes, at a barline, that are drawn after the barline
@@ -943,6 +945,10 @@ impl Staff {
             Some(b) => self.inner_keys.iter().rev().find(|k| k.0 > b.start && k.0 < b.end()).map_or(start, |k| k.1),
             None => start,
         }
+    }
+    /// The interval from concert chord symbols to written ones at `t`.
+    pub fn chord_transposition_at(&self, t: Frac) -> Interval {
+        self.chord_transposition.iter().rev().find(|c| c.0 <= t).map_or(Interval::UNISON, |c| c.1)
     }
     /// The written key change inside a bar at `t`: the new key and the old.
     pub fn inner_key_at(&self, t: Frac) -> Option<(Key, Key)> {
@@ -2868,6 +2874,8 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 Some(f) => {
                     f.capos.retain(|(t, _)| *t != self.time);
                     f.capos.push((self.time, n));
+                    // In time order, whichever voice writes them.
+                    f.capos.sort_by_key(|c| c.0);
                     f.capo_spans.retain(|(t, _)| *t != self.time);
                     f.capo_spans.push((self.time, span));
                 }
@@ -4005,7 +4013,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
             }
         };
         let mut written_iv: Vec<Interval> = vec![];
-        // Per bar: the written intervals from each key change inside it.
+        // Per bar: the written intervals from each key or capo change inside it.
         let mut inner_iv: Vec<Vec<(Frac, Interval)>> = vec![];
         let mut keys = vec![];
         let mut inner_keys = vec![];
@@ -4015,11 +4023,20 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
             written_iv.push(iv);
             let mut prev = k;
             let mut ivs = vec![];
-            for (t, ck) in &b.inner_keys {
-                let (nk, niv) = written_key(*ck, *t);
-                ivs.push((*t, niv));
-                if nk != prev {
-                    inner_keys.push((*t, nk, prev));
+            // Where the concert key or the capo changes inside the bar.
+            let mut changes: Vec<Frac> = b.inner_keys.iter().map(|k| k.0).collect();
+            if let (Some(fr), "transposed") = (&part.frets, style.capo.notation.as_str()) {
+                changes.extend(fr.capos.iter().map(|c| c.0).filter(|t| *t > b.start && *t < b.end()));
+            }
+            changes.sort();
+            changes.dedup();
+            for t in changes {
+                let concert_key = b.inner_keys.iter().rev().find(|k| k.0 <= t).map_or(b.key, |k| k.1);
+                let (nk, niv) = written_key(concert_key, t);
+                ivs.push((t, niv));
+                // An octave (a capo on 12) moves the notes but not the key.
+                if (nk.fifths(), nk.mode) != (prev.fifths(), prev.mode) {
+                    inner_keys.push((t, nk, prev));
                     prev = nk;
                 }
             }
@@ -4030,27 +4047,29 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         // Chord symbols follow the instrument's transposition and the key's
         // respelling, but not a capo: they name the sounding chords, and
         // the capo's shapes are drawn above them.
-        staff.chord_transposition = staff.bars.iter().enumerate().map(|(i, b)| written_iv[i].add(capo_iv(b.start))).collect();
-        let simplify = style.transposition.simpler_accidentals && written_iv.iter().any(|iv| !iv.is_unison());
+        staff.chord_transposition = staff
+            .bars
+            .iter()
+            .enumerate()
+            .flat_map(|(i, b)| std::iter::once((b.start, written_iv[i])).chain(inner_iv[i].iter().copied()))
+            .map(|(t, iv)| (t, iv.add(capo_iv(t))))
+            .collect();
+        let simplify = style.transposition.simpler_accidentals && written_iv.iter().chain(inner_iv.iter().flatten().map(|x| &x.1)).any(|iv| !iv.is_unison());
         let to_written = |p: Pitch, iv: Interval| -> Pitch {
             let w = p.transpose(iv);
             if simplify && w.alter.abs() >= 2 && p.alter.abs() < 2 { w.simplified() } else { w }
         };
         let clefs = staff.clefs.clone();
         let bars = staff.bars.clone();
-        let chord_iv = staff.chord_transposition.clone();
-        for v in &mut staff.voices {
+        let mut voices = std::mem::take(&mut staff.voices);
+        for v in &mut voices {
             for e in &mut v.events {
                 e.measure = measure_index(&measures, e.time);
                 e.bar = bar_index(&bars, e.time);
-                // The written interval of the key in effect at the event.
-                let seg = inner_iv[e.bar].iter().rev().find(|(t, _)| *t <= e.time).copied();
-                let seg_iv = seg.map(|x| x.1);
+                // The written interval of the key and capo in effect at the event.
+                let seg_iv = inner_iv[e.bar].iter().rev().find(|(t, _)| *t <= e.time).map(|x| x.1);
                 if let Some(cs) = &e.chord_symbol {
-                    let iv = match seg {
-                        Some((t, iv)) => iv.add(capo_iv(t)),
-                        None => chord_iv[e.bar],
-                    };
+                    let iv = staff.chord_transposition_at(e.time);
                     if !iv.is_unison() {
                         e.chord_symbol = Some(crate::chord_symbols::transpose(cs, iv, &style.chords));
                     }
@@ -4101,6 +4120,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 e.heads.sort_by_key(|h| (h.pos, h.written.alter));
             }
         }
+        staff.voices = voices;
     }
     // Divisi: chords, voices or divided staves.
     crate::divisi::apply(&mut parts, &mut staves, &measures, style, &mut |sp, m| {
@@ -4763,9 +4783,9 @@ mod tests {
         let (a, b, _) = voices("[ c4 d e f ][ c1 ]");
         assert_eq!(a[0], b[0]);
         // A written string is kept, and the other voice makes room.
-        let (a, b, _) = voices("[ b2 b ][ g2s2 g ]");
-        assert_eq!(b[0].unwrap().0, 2);
-        assert_ne!(a[0].unwrap().0, 2);
+        let (a, b, _) = voices("[ e2 r ][ 8s1 2 r ]");
+        assert_eq!(b[0], Some((1, 8)));
+        assert_ne!(a[0].unwrap().0, 1);
         // Two notes that need the lowest string: the later cuts off the first.
         let (a, b, d) = voices("[ r2 f,2 ][ e,,1 ]");
         assert_eq!((a, b, d), (vec![Some((6, 1))], vec![Some((6, 0))], vec!["W0008"]));
@@ -4928,6 +4948,43 @@ mod tests {
         assert_eq!((st.keys[0].fifths(), st.inner_keys[0].1.fifths()), (2, 4));
         let w: Vec<_> = st.voices[0].events.iter().map(|e| e.heads[0].written.name()).collect();
         assert_eq!(w, ["d5", "g5", "g#5", "d#5"]);
+    }
+
+    #[test]
+    fn capo_changes_in_the_middle_of_a_bar() {
+        let written = |s: &Score| -> Vec<String> { s.staves[0].voices.iter().flat_map(|v| &v.events).flat_map(|e| &e.heads).map(|h| h.written.name()).collect() };
+        // Concert D major with a capo on 2 is written C major, then D major
+        // from the note after the capo comes off.
+        let src = "#key(d, major) #part(guitar)[ #capo(fret: 2) d4 f #capo(fret: 0) d f | d f d f ]";
+        let (s, d) = build_src(src);
+        assert!(d.is_empty(), "{d:?}");
+        assert_eq!(sounding(src)[..4], ["d4", "f#4", "d4", "f#4"]);
+        assert_eq!(written(&s), ["c4", "e4", "d4", "f#4", "d4", "f#4", "d4", "f#4"]);
+        let st = &s.staves[0];
+        assert_eq!(st.inner_keys.iter().map(|k| (k.0, k.1.fifths(), k.2.fifths())).collect::<Vec<_>>(), [(Frac::new(1, 2), 2, 0)]);
+        // The next bar goes on in the new key: no change at its barline.
+        assert!(!st.bars[1].key_change && !s.measures[1].key_change);
+        // With a key change in the same bar, before the capo and at it.
+        let (s, _) = build_src("#key(d, major) #part(guitar)[ #capo(fret: 2) d4 #key(e, major) e #capo(fret: 4) e #key(a, major) #capo(fret: 0) a, ]");
+        assert_eq!(written(&s), ["c4", "d4", "c4", "a3"]);
+        assert_eq!(s.staves[0].inner_keys.iter().map(|k| k.1.fifths()).collect::<Vec<_>>(), [2, 0, 3]);
+        // A capo written in the second voice moves both voices.
+        let (s, _) = build_src("#key(d, major) #part(guitar)[ #voices[ d'2 d ][ d,2 #capo(fret: 2) d ] ]");
+        assert_eq!(s.staves[0].inner_keys.len(), 1);
+        // Notation at sounding pitch does not move.
+        let mut style = Style::default();
+        style.capo.notation = "sounding".into();
+        let (doc, mut diags, sources) = crate::parser::parse("#key(d, major) #part(guitar)[ d4 f #capo(fret: 2) d f ]");
+        let s = build(&sources, &doc, &Options::default(), &style, &mut diags);
+        assert!(s.staves[0].inner_keys.is_empty());
+        assert_eq!(written(&s), ["d4", "f#4", "d4", "f#4"]);
+        // An octave moves the notes and leaves the key signature alone.
+        let (s, _) = build_src("#key(d, major) #part(guitar)[ d4 f #capo(fret: 12) d' f ]");
+        assert!(s.staves[0].inner_keys.is_empty());
+        assert_eq!(written(&s), ["d4", "f#4", "d4", "f#4"]);
+        // Chord symbols name the sounding chords throughout.
+        let (s, _) = build_src("#key(d, major) #part(guitar)[ #chords[ D2 D ] d4 f #capo(fret: 2) d f ]");
+        assert!(s.staves[0].chord_transposition.iter().all(|c| c.1.is_unison()));
     }
 
     #[test]

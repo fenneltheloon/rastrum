@@ -475,7 +475,7 @@ fn cued_clef(staff: &Staff, part: &Part, t: Frac) -> ClefKind {
 
 /// Put a cue on the strings of the tab staff that shows it: the frets where
 /// its own player finds the notes, moved by whole octaves if they are out of
-/// reach (the octaves moved are returned). Notes with no place on the strings
+/// reach or high on the neck (the octaves moved are returned). Notes with no place on the strings
 /// (unpitched percussion, or a range too wide) become rhythmic slashes.
 fn fret_cue(picked: &mut [Event], from: &Part, unpitched: bool, host: &Part, octave: i32, style: &Style) -> i32 {
     let Some(frets) = &host.frets else { return 0 };
@@ -490,7 +490,11 @@ fn fret_cue(picked: &mut [Event], from: &Part, unpitched: bool, host: &Part, oct
     let frets = Frets { positions: vec![], ..frets.clone() };
     let prefs = FretPrefs { max_span: style.tab.max_span.min(12) as u8, prefer_open: style.tab.prefer_open_strings };
     if !unpitched {
-        for shift in [0, -1, 1, -2, 2, -3, 3] {
+        // Within the first octave of the strings if it can be, as a cue in the
+        // host's clef sits near the staff; a like guitar's frets stay as they are.
+        const SHIFTS: [i32; 7] = [0, -1, 1, -2, 2, -3, 3];
+        let near = if same_strings { 24 } else { 12 };
+        for (shift, highest) in SHIFTS.map(|s| (s, near)).into_iter().chain(SHIFTS.map(|s| (s, u8::MAX))) {
             let mut voice = Voice { events: picked.to_vec(), ..Voice::default() };
             for h in voice.events.iter_mut().flat_map(|e| e.heads.iter_mut().chain(e.graces.iter_mut().flat_map(|g| g.heads.iter_mut()))) {
                 h.pitch = h.pitch.transpose(Interval::new(7 * (octave + shift), 12 * (octave + shift)));
@@ -499,7 +503,7 @@ fn fret_cue(picked: &mut [Event], from: &Part, unpitched: bool, host: &Part, oct
                 }
             }
             assign_frets(&mut [&mut voice], &frets, prefs, shape);
-            let reached = |e: &Event| e.is_rhythmic_slash(shape) || e.heads.iter().chain(e.graces.iter().flat_map(|g| &g.heads)).all(|h| h.fret.is_some() || h.dead);
+            let reached = |e: &Event| e.is_rhythmic_slash(shape) || e.heads.iter().chain(e.graces.iter().flat_map(|g| &g.heads)).all(|h| h.fret.is_some_and(|f| f.fret <= highest) || h.dead);
             if voice.events.iter().all(reached) {
                 picked.clone_from_slice(&voice.events);
                 return shift;
@@ -628,9 +632,9 @@ mod tests {
             (label, frets, v.events.iter().any(|e| e.is_rhythmic_slash("normal")))
         };
         let host = "#part(guitar)[ #tab(show: tab) #cue(@XX)[R] ]";
-        // Where the guitar finds the notes; out of reach, an octave lower.
-        assert_eq!(shown(&format!("#part(oboe)[ e4 g r2 ]\n{}", host.replace("XX", "oboe"))), ("Ob.".into(), vec![Some((1, 12)), Some((1, 15))], false));
-        assert_eq!(shown(&format!("#part(flute)[ e''4 g r2 ]\n{}", host.replace("XX", "flute"))).0, "Fl. 15ma");
+        // Where the guitar finds the notes; high on the neck, octaves lower.
+        assert_eq!(shown(&format!("#part(oboe)[ e4 c r2 ]\n{}", host.replace("XX", "oboe"))), ("Ob.".into(), vec![Some((1, 12)), Some((1, 8))], false));
+        assert_eq!(shown(&format!("#part(flute)[ e''4 g r2 ]\n{}", host.replace("XX", "flute"))).0, "Fl. 22ma");
         // Another guitar's own strings, tab or not.
         for tab in ["", "#tab(show: tab)", "#tab(show: notation)"] {
             let src = format!("#part(electric-guitar)[ {tab} 5s2 4 9s3 r2 ]\n{}", host.replace("XX", "electric-guitar"));

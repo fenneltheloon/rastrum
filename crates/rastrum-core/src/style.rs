@@ -570,11 +570,11 @@ style_group!(TabStyle, "tab", "Tablature", "Fretted instruments: which staves th
     ellipse_padding: f64 = 0.0; "Extra padding inside ellipse and circle enclosures."
     rectangle_padding_x: f64 = 0.3; "Extra horizontal padding inside rounded-rectangle enclosures."
     rectangle_padding_y: f64 = 0.0; "Extra vertical padding inside rounded-rectangle enclosures."
-    ties: String = s("hide-except-bar-start"); "Tied notes: `show` (fret numbers with ties), `parentheses-with-ties`, `parentheses` (no ties), `hide-except-bar-start` (hidden, but shown in parentheses at the start of a bar), `hide` (fret numbers and ties hidden) or `brackets` (hidden, but shown in square brackets at the start of a bar)."
+    ties: String = s("hide-except-bar-start"); "Tied notes: `show` (fret numbers with ties), `parentheses-with-ties`, `parentheses` (no ties), `hide-except-bar-start` (hidden, but shown in parentheses at the start of a bar), `hide` (fret numbers and ties hidden), `brackets` (hidden, with square brackets round each number that is shown) or `brackets-grouped` (the same, with one pair of brackets round numbers on neighbouring strings). A hidden number is still shown when a slide, bend, open tie or slur starts from it: in parentheses, or in the brackets of the last two."
     chord_ties: String = s("each"); "Ties in chords: `each` (a tie for every pair of notes) or `single` (one tie for the chord)."
     tie_style: String = s("solid"); "Ties: `solid` or `dashed`."
-    bracket_thickness: f64 = 0.1667; "Thickness of square brackets round tied fret numbers."
-    bracket_hook: f64 = 0.5; "Length of the hooks of square brackets."
+    bracket_thickness: f64 = 0.1667; "Thickness of the square brackets round tied fret numbers, for `brackets` and `brackets-grouped`."
+    bracket_hook: f64 = 0.5; "Length of the hooks of those square brackets, which end where the number begins: longer hooks make wider brackets."
     articulations: String = s("auto"); "Articulations, ornaments and fermatas on the tab staff: `auto` shows them only when tab is shown without notation; `on` or `off`."
     natural_harmonics: String = s("angle-brackets"); "The touched fret of a natural harmonic: in `angle-brackets` (<12>), in `parentheses` or `plain`."
     artificial_harmonics: String = s("parentheses"); "The touched fret of an artificial harmonic, after the stopped one: in `parentheses` (5(17)), in `angle-brackets` or `hide`."
@@ -1171,7 +1171,7 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("tab.dots", &["outside-staff", "next-to-notes"]),
     ("tab.enclosures", &["none", "ellipse", "rounded-rectangle"]),
     ("tab.single-enclosure", &["circle", "ellipse"]),
-    ("tab.ties", &["show", "parentheses-with-ties", "parentheses", "hide-except-bar-start", "hide", "brackets"]),
+    ("tab.ties", &["show", "parentheses-with-ties", "parentheses", "hide-except-bar-start", "hide", "brackets", "brackets-grouped"]),
     ("tab.chord-ties", &["each", "single"]),
     ("chords.system", &["groups", "top", "parts", "none"]),
     ("chords.place", &["above", "below"]),

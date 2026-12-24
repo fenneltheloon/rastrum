@@ -260,8 +260,8 @@ their own music. `octave:` moves one cue by hand:
 <cues-on-tablature>
 A part that shows only #cross-link("/guide/tablature.typ")[tablature] has its cues in small
 fret numbers: the sounding notes, on the strings where its own player finds
-them. `cues.transpose` and `cues.clef` do not apply. If a note is out of reach,
-the whole cue moves by octaves and the label says so.
+them. `cues.transpose` and `cues.clef` do not apply. A cue that is out of reach,
+or goes above the twelfth fret, moves by whole octaves, and its label says so.
 
 #example(part: "guitar", ```rastrum
 #time(4/4)

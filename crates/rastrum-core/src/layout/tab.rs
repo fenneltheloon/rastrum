@@ -24,10 +24,12 @@ enum Shown {
     Brackets,
 }
 
-/// One fret number as laid out: centre x, line y, width, label.
+/// One fret number as laid out: line y, width with any brackets, width of the
+/// label alone, label.
 pub(super) struct Fret {
     pub y: f64,
     pub w: f64,
+    text_w: f64,
     label: String,
     shown: Shown,
 }
@@ -163,6 +165,13 @@ impl<'a> Engraver<'a> {
         prev.kind == EvKind::Note && !self.tab_slash(prev) && prev.heads.iter().any(|p| p.tie && p.pitch.semitones() == h.pitch.semitones())
     }
 
+    /// Whether something starts at event `ei` that needs its fret number to be
+    /// seen: a slide, a bend, an open tie or a slur.
+    fn attached(&self, si: usize, vi: usize, ei: usize) -> bool {
+        let v = &self.s.staves[si].voices[vi];
+        v.events[ei].techniques.iter().any(|t| !matches!(t.0, Technique::ArtificialHarmonic { .. })) || v.slurs.iter().any(|s| s.0 == ei)
+    }
+
     fn fret_shown(&self, si: usize, vi: usize, ei: usize, h: &Head) -> Shown {
         let v = &self.s.staves[si].voices[vi];
         // A bent string stays at its fret: the arrow shows the note. Let back
@@ -183,9 +192,9 @@ impl<'a> Engraver<'a> {
         match self.st.tab.ties.as_str() {
             "show" => Shown::Plain,
             "parentheses-with-ties" | "parentheses" => Shown::Parens,
-            "hide" => Shown::Hidden,
-            "brackets" if bar_start => Shown::Brackets,
-            "hide-except-bar-start" if bar_start => Shown::Parens,
+            "brackets" | "brackets-grouped" if self.attached(si, vi, ei) => Shown::Brackets,
+            "hide" if self.attached(si, vi, ei) => Shown::Parens,
+            "hide-except-bar-start" if bar_start || self.attached(si, vi, ei) => Shown::Parens,
             _ => Shown::Hidden,
         }
     }
@@ -193,7 +202,6 @@ impl<'a> Engraver<'a> {
     fn fret_text(f: &str, shown: Shown) -> String {
         match shown {
             Shown::Parens => format!("({f})"),
-            Shown::Brackets => format!("[{f}]"),
             _ => f.to_string(),
         }
     }
@@ -204,16 +212,61 @@ impl<'a> Engraver<'a> {
         let e = &self.s.staves[si].voices[vi].events[ei];
         let size = self.fret_size(e);
         if self.tab_slash(e) {
-            return vec![Fret { y: 0.0, w: Self::tab_slash_width(e), label: String::new(), shown: Shown::Hidden }];
+            return vec![Fret { y: 0.0, w: Self::tab_slash_width(e), text_w: 0.0, label: String::new(), shown: Shown::Hidden }];
         }
-        e.heads
+        let mut frets: Vec<Fret> = e
+            .heads
             .iter()
             .map(|h| {
                 let shown = self.fret_shown(si, vi, ei, h);
                 let label = Self::fret_text(&self.fret_label_in(e, h), shown);
-                Fret { y: self.tab_y(si, h), w: text_width(&label, size, false), label, shown }
+                let text_w = text_width(&label, size, false);
+                // The hooks of a bracket end where the number begins.
+                let w = if shown == Shown::Brackets { text_w + 2.0 * self.st.tab.bracket_hook.max(self.st.tab.bracket_thickness) } else { text_w };
+                Fret { y: self.tab_y(si, h), w, text_w, label, shown }
             })
-            .collect()
+            .collect();
+        // Numbers in one bracket share its width.
+        for group in self.tie_brackets(si, &frets) {
+            let w = group.iter().map(|&i| frets[i].w).fold(0.0, f64::max);
+            for i in group {
+                frets[i].w = w;
+            }
+        }
+        frets
+    }
+
+    /// The fret numbers in each pair of square brackets, from the top: one
+    /// each, or with `brackets-grouped` those on neighbouring strings together.
+    fn tie_brackets(&self, si: usize, frets: &[Fret]) -> Vec<Vec<usize>> {
+        let mut order: Vec<usize> = (0..frets.len()).filter(|&i| frets[i].shown == Shown::Brackets).collect();
+        order.sort_by(|&a, &b| frets[a].y.total_cmp(&frets[b].y));
+        let grouped = self.st.tab.ties == "brackets-grouped";
+        let reach = self.tab_spacing(si) * 1.01;
+        let mut groups: Vec<Vec<usize>> = vec![];
+        for i in order {
+            match groups.last_mut() {
+                Some(g) if grouped && frets[i].y - frets[g[g.len() - 1]].y <= reach => g.push(i),
+                _ => groups.push(vec![i]),
+            }
+        }
+        groups
+    }
+
+    /// Square brackets round tied fret numbers centred at `cx`.
+    fn draw_tab_brackets(&self, c: &mut Canvas, si: usize, cx: f64, frets: &[Fret], size: f64) {
+        let ts = &self.st.tab;
+        let (t, hook) = (ts.bracket_thickness, ts.bracket_hook.max(ts.bracket_thickness));
+        for g in self.tie_brackets(si, frets) {
+            let (first, last) = (&frets[g[0]], &frets[g[g.len() - 1]]);
+            let (top, bottom) = (first.y - size * 0.46, last.y + size * 0.46);
+            let half = first.w / 2.0;
+            for (edge, hooks) in [(cx - half, cx - half), (cx + half - t, cx + half - hook)] {
+                c.rect(edge, top, t, bottom - top);
+                c.rect(hooks, top, hook, t);
+                c.rect(hooks, bottom - t, hook, t);
+            }
+        }
     }
 
     /// Room for the grace notes before an event.
@@ -355,6 +408,7 @@ impl<'a> Engraver<'a> {
         if !tab.alone {
             self.draw_linked_tab_lines(c, plan, si, ext);
         }
+        self.draw_fret_labels(c, plan, si, sys_index, m_first, m_last, x0);
         if tab.alone {
             self.draw_annotations(c, plan, si, m_first, m_last, x0, x_end, is_top, is_bottom, system_chords);
         } else if is_bottom {
@@ -505,7 +559,7 @@ impl<'a> Engraver<'a> {
         // Fret numbers.
         for f in &visible {
             if ts.erase_background && enclosure.is_none() {
-                c.erase(cx - f.w / 2.0 - 0.1, f.y - size * 0.4, f.w + 0.2, size * 0.8);
+                c.erase(cx - f.text_w / 2.0 - 0.1, f.y - size * 0.4, f.text_w + 0.2, size * 0.8);
             }
             c.text(cx, f.y + size * 0.36, f.label.clone(), size, "middle", "normal", "tab");
             if tab.rhythms && e.dots > 0 && ts.dots == "next-to-notes" {
@@ -516,6 +570,7 @@ impl<'a> Engraver<'a> {
                 }
             }
         }
+        self.draw_tab_brackets(c, si, cx, &frets, size);
         self.draw_tab_graces(c, si, vi, ei, cx - visible.iter().map(|f| f.w).fold(0.0, f64::max) / 2.0);
         stem
     }
@@ -745,7 +800,8 @@ impl<'a> Engraver<'a> {
         }
     }
 
-    /// The tuning and capo labels of a fretted part, above its first staff.
+    /// The tuning and capo labels of a fretted part, above its first staff
+    /// and the music already drawn there.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_fret_labels(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, sys_index: usize, m_first: usize, m_last: usize, x0: f64) {
         let s = self.s;
@@ -840,7 +896,9 @@ impl<'a> Engraver<'a> {
         let x_end = self.unit_end_x(plan, plan.units.end - 1);
         for (x, l, what) in merged {
             let w = text_width(&l, size, false);
-            c.linked((si, 0, 0), what, |c| c.text(x.min(x_end - w).max(x0), top, l, size, "start", "normal", "tuning"));
+            let x = x.min(x_end - w).max(x0);
+            let y = top.min(c.top_over(x, x + w) - 0.25 * size - 0.3);
+            c.linked((si, 0, 0), what, |c| c.text(x, y, l, size, "start", "normal", "tuning"));
         }
     }
 }
@@ -933,6 +991,47 @@ mod tests {
         assert_ne!(default, with("slash-stem-gap: 0.25"));
         // The stem joins the slash wherever fret numbers' stems start.
         assert_eq!(default, with("stem-end: innermost-note"));
+    }
+
+    /// Fret numbers, and the rectangles of brackets, of two bars of music.
+    fn tied(ties: &str, music: &str) -> (Vec<String>, usize) {
+        let src = |music: &str| format!("#set tab(ties: {ties}, clef: false, erase-background: false)\n#part(guitar)[ #tab(show: tab, rhythms: off) {music} ]");
+        let rects = |s: &str| svg(s).matches("<rect").count();
+        let out = engrave(&src(music));
+        let frets = out.systems.iter().flat_map(|s| &s.texts).filter(|t| t.role == "tab").map(|t| t.text.clone()).collect();
+        // Against the same music with every number shown.
+        (frets, rects(&src(music)) - rects(&src(music).replace(ties, "parentheses")))
+    }
+
+    #[test]
+    fn tied_numbers_show_what_is_attached_to_them() {
+        let slide = "5s3 1~ | 5s3 2 #slide(out: up) r |";
+        let plain = "5s3 1~ | 5s3 2 r |";
+        assert_eq!(tied("hide", plain).0, ["5"]);
+        assert_eq!(tied("hide", slide).0, ["5", "(5)"]);
+        assert_eq!(tied("brackets", plain), (vec!["5".into()], 0));
+        // Two brackets of three strokes, round a number without parentheses.
+        assert_eq!(tied("brackets", slide), (vec!["5".into(), "5".into()], 6));
+        // A slur from the tied note, and a slide in the middle of a bar.
+        assert_eq!(tied("brackets", "5s3 2~ (5s3 4 7s3) |").1, 6);
+        assert_eq!(tied("hide-except-bar-start", "5s3 2~ 5s3 4 #slide 7s3 |").0, ["5", "(5)", "7"]);
+    }
+
+    #[test]
+    fn brackets_group_neighbouring_strings() {
+        let near = "<5s3 9s4>1~ | <5s3 9s4>2 #slide(out: up) r |";
+        assert_eq!(tied("brackets", near).1, 12);
+        assert_eq!(tied("brackets-grouped", near).1, 6);
+        // Strings 2, 3 and 5: two groups.
+        assert_eq!(tied("brackets-grouped", "<5s2 5s3 7s5>1~ | <5s2 5s3 7s5>2 #slide(out: up) r |").1, 12);
+    }
+
+    #[test]
+    fn brackets_follow_their_settings() {
+        let with = |set: &str| svg(&format!("#set tab(ties: brackets{set})\n#part(guitar)[ 5s3 1~ | 5s3 2 #slide(out: up) r | ]"));
+        assert_eq!(with(""), with(", bracket-thickness: 0.1667, bracket-hook: 0.5"));
+        assert_ne!(with(""), with(", bracket-thickness: 0.3"));
+        assert_ne!(with(""), with(", bracket-hook: 0.8"));
     }
 
     #[test]

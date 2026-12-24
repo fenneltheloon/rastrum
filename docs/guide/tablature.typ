@@ -103,7 +103,7 @@ upper voice's stems go up and the lower one's down:
 #time(4/4)
 #part(guitar)[
   #tab(show: tab)
-  #voices[ e'4 d c b | e2 d8 c b4 ][ c,2 a | e'4 d c2 ] |.
+  #voices[ e4 g c b | a2 g8 e d4 ][ c,2 e | f4 c b2 ] |.
 ]
 ```
 
@@ -289,8 +289,9 @@ tuning where it happens. `tab.tuning-label` switches these labels off.
 = Capos
 <capos>
 `#capo(fret: 2)` puts a capo on the second fret, and `#capo(fret: 0)` takes it
-off. Both can go anywhere in the music, though a change is clearest at a
-barline. The capo is printed above the staff (`Capo II`).
+off. Both can go anywhere in the music, also
+#link(<capo-changes-in-the-middle-of-a-bar>)[in the middle of a bar]. The capo
+is printed above the staff (`Capo II`), where it goes on, moves or comes off.
 
 Tab frets always count from the capo: with a capo on 2, the open strings are
 written `0`. The notation follows the setting `capo.notation`:
@@ -310,6 +311,28 @@ Pitches are always entered at sounding pitch, like every other part.
 
 `capo.label` switches the label off, and `capo.roman` chooses between
 `Capo II` and `Capo 2`.
+
+== Capo changes in the middle of a bar
+<capo-changes-in-the-middle-of-a-bar>
+A capo change applies from the note it is written before. The label is printed
+above that note, and with `capo.notation: transposed` the notation is transposed
+from there on. The new key signature is drawn just before the note, after a
+double barline, like
+#cross-link("/guide/keys-and-meters.typ", reference: <key-changes-in-the-middle-of-a-bar>)[any key change inside a bar].
+Here every bar sounds in D major:
+
+```rastrum
+#time(4/4)
+#key(d, major)
+#part(guitar)[
+  #tab(show: both) #capo(fret: 2) d4 f #capo(fret: 0) a f |
+  d4 f #capo(fret: 5) a8 f d a | <d a' d f>1 |.
+]
+```
+
+`#set barlines(double-before-mid-bar-key-change: false)` leaves the double
+barline out. In a part without key signatures, or with `capo.notation: sounding`,
+the label alone marks the change.
 
 = How tablature looks
 <how-tablature-looks>
@@ -363,13 +386,19 @@ engraving practice:
   [hide the staff lines behind fret numbers],
   [`tab.ties`],
   [`hide-except-bar-start`],
-  [`show`, `parentheses-with-ties`, `parentheses`, `hide-except-bar-start`, `hide`, `brackets`],
+  [`show`, `parentheses-with-ties`, `parentheses`, `hide-except-bar-start`, `hide`, `brackets`, `brackets-grouped`; see #link(<tied-notes>)[Tied notes]],
   [`tab.chord-ties`],
   [`each`],
   [`each`, `single`],
   [`tab.tie-style`],
   [`solid`],
   [`solid`, `dashed`],
+  [`tab.bracket-thickness`],
+  [0.1667],
+  [thickness of the square brackets of `tab.ties`],
+  [`tab.bracket-hook`],
+  [0.5],
+  [length of their hooks],
   [`tab.articulations`],
   [`auto`],
   [`auto` (only without notation), `on`, `off`],
@@ -384,8 +413,8 @@ engraving practice:
   [H and P over slurs],
 )
 
-Lengths are in staff spaces. The thickness and padding of enclosures and
-brackets, the space between strings (`tab.line-spacing`) and the size of fret
+Lengths are in staff spaces. The thickness and padding of enclosures,
+the space between strings (`tab.line-spacing`) and the size of fret
 numbers are settings too, and slides, bends, vibrato, P.M. and #emph[let ring] have
 the #cross-link("/reference/style.typ", reference: <playing-techniques-techniques>)[`techniques` group]; the #cross-link("/reference/style.typ", reference: <tablature-tab>)[style reference]
 lists them all. Fret numbers use `text.tab-font` (Noto Sans by default).
@@ -395,3 +424,45 @@ lists them all. Fret numbers use `text.tab-font` (Noto Sans by default).
 #set tab(enclosures: ellipse, ties: parentheses-with-ties, dots: next-to-notes)
 #part(guitar)[ #tab(show: tab) <g, d' g b>2.~ | <g d' g b>4 a8 b c4 | d2. |. ]
 ```
+
+== Tied notes
+<tied-notes>
+A tied note is not plucked again, so its fret number can be left out.
+`tab.ties` sets how much of it shows:
+
+#table(
+  columns: 2,
+  table.header([Value], [A note tied to the one before]),
+  [`show`],
+  [its fret number, with a tie],
+  [`parentheses-with-ties`],
+  [its number in parentheses, with a tie],
+  [`parentheses`],
+  [its number in parentheses, no tie],
+  [`hide-except-bar-start`],
+  [hidden, but in parentheses at the start of a bar],
+  [`hide`],
+  [hidden],
+  [`brackets`],
+  [hidden; a number that has to show is in square brackets],
+  [`brackets-grouped`],
+  [the same, with one pair of brackets round numbers on neighbouring strings],
+)
+
+A hidden number still shows when something starts from it that would make no
+sense without it: a slide, a bend, an open tie or a slur. It is in parentheses
+with `hide` and `hide-except-bar-start`, and in square brackets with the last
+two.
+
+```rastrum
+#set tab(ties: brackets)
+#part(guitar)[ #tab(show: tab) <9s4 5s3>1~ | <9s4 5s3>2 #slide(out: up) r |. ]
+```
+
+```rastrum
+#set tab(ties: brackets-grouped)
+#part(guitar)[ #tab(show: tab) <9s4 5s3>1~ | <9s4 5s3>2 #slide(out: up) r |. ]
+```
+
+The hooks of a bracket end where the number begins, so a longer
+`tab.bracket-hook` makes the brackets wider.
