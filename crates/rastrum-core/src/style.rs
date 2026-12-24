@@ -558,6 +558,8 @@ style_group!(TabStyle, "tab", "Tablature", "Fretted instruments: which staves th
     stem_staff_gap: f64 = 0.5; "Gap between the outermost string and the inner end of a stem, for `outside-staff`."
     stem_fret_gap: f64 = 0.125; "Gap between the outside of a fret number and the inner end of a stem, for `outermost-note` and `innermost-note`."
     stem_enclosure_align: String = s("edge"); "Horizontal alignment of stems on enclosed fret numbers: `edge` (at the side of the enclosure) or `centered`."
+    slash_stem_align: String = s("edge"); "Horizontal alignment of stems on rhythmic slashes (notes with slash noteheads): `edge` (at the upper right corner of the slash for a stem up, the lower left for a stem down, as on a notation staff) or `centered`."
+    slash_stem_gap: f64 = 0.0; "Gap between a rhythmic slash and the inner end of its stem. `0`: they join. Negative: the stem runs on past the join."
     grace_stems: bool = true; "Draw stems on grace notes when the tab staff has rhythms."
     grace_scale: f64 = 0.8; "Size of grace-note fret numbers."
     dots: String = s("outside-staff"); "Rhythm dots: `outside-staff` (beside the stem) or `next-to-notes` (beside the fret numbers)."
@@ -1130,6 +1132,7 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("tab.stem-direction", &["up", "down"]),
     ("tab.stem-end", &["outside-staff", "outermost-note", "innermost-note"]),
     ("tab.stem-enclosure-align", &["edge", "centered"]),
+    ("tab.slash-stem-align", &["edge", "centered"]),
     ("tab.dots", &["outside-staff", "next-to-notes"]),
     ("tab.enclosures", &["none", "ellipse", "rounded-rectangle"]),
     ("tab.single-enclosure", &["circle", "ellipse"]),

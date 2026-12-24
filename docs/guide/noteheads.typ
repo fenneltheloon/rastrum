@@ -54,6 +54,9 @@ The shapes are `normal`, `x` (also `cross`), `circle-x`, `diamond` (also
 `circled`. Each has a breve, whole, half and black form, chosen by the note's
 value. `#notehead` is written `#head` too.
 
+On a tab staff, notes with slash noteheads are drawn as slashes instead of fret
+numbers (see #cross-link("/guide/tablature.typ", reference: <rhythmic-slashes>)[Rhythmic slashes]).
+
 For a whole score, or from a point in the music on, set the shape:
 
 ```rastrum
