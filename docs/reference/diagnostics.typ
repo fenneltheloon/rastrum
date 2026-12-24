@@ -97,9 +97,17 @@ Warnings come with the music:
 
 = Typst markup in text
 <typst-markup-in-text>
-Staff and system text in brackets (`#markup[…]`) is Typst markup, which Typst
-evaluates when the score is typeset. On the command line a mistake in it is
-reported at its place in the `.ras` file, as `E0204`, with Typst's message:
+Some of a score is Typst code, which Typst evaluates when the score is typeset:
+
+- text in brackets: staff and system text (`#markup[…]`), text on lines
+  (`#line(text: […])`), fingerings, organ marks and header fields
+  (`#set info(title: […])`);
+- arguments passed on to Typst's `text()`, in `#markup(fill: red)[…]` and
+  `#set text(…)`;
+- show rules (`#show mark: …`).
+
+A mistake in it is reported where it is written in the `.ras` file, as `E0204`,
+with Typst's message:
 
 ```text
 error[E0204]: unknown variable: foo
@@ -111,8 +119,9 @@ error[E0204]: unknown variable: foo
   = note: staff and system text in brackets is Typst markup
 ```
 
-`rastrum check` checks the markup too. In the Typst package, such a mistake
-is reported by Typst inside the package.
+`rastrum check` and the language server check all of this too, including text
+that is not in the score being compiled. In the Typst package, such a mistake is
+reported by Typst inside the package.
 
 = In Typst and as data
 <in-typst-and-as-data>
