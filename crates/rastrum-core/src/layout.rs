@@ -4415,11 +4415,17 @@ impl<'a> Engraver<'a> {
         let _ = above_y;
         const TEXT_GAP: f64 = 0.3;
         let music = c.boxes.len();
-        let above_at = |c: &Canvas, x0: f64, x1: f64| {
-            c.boxes[..music].iter().filter(|b| b[2] >= x0 - TEXT_GAP && b[0] <= x1 + TEXT_GAP).map(|b| b[1]).fold(f64::INFINITY, f64::min).min(-half) - 0.8
+        let over = |c: &Canvas, x0: f64, x1: f64| {
+            c.boxes[..music].iter().filter(|b| b[2] >= x0 - TEXT_GAP && b[0] <= x1 + TEXT_GAP).fold((f64::INFINITY, f64::NEG_INFINITY), |(t, b), x| (t.min(x[1]), b.max(x[3])))
         };
-        let below_at = |c: &Canvas, x0: f64, x1: f64, size: f64| {
-            c.boxes[..music].iter().filter(|b| b[2] >= x0 - TEXT_GAP && b[0] <= x1 + TEXT_GAP).map(|b| b[3]).fold(f64::NEG_INFINITY, f64::max).max(half) + 0.8 + size * 0.75
+        let above_at = |c: &Canvas, x0: f64, x1: f64| over(c, x0, x1).0.min(-half) - 0.8;
+        let below_at = |c: &Canvas, x0: f64, x1: f64, size: f64| over(c, x0, x1).1.max(half) + 0.8 + size * 0.75;
+        // The baseline of a text that belongs to a cue (its own texts, the
+        // label where it ends), as far out as the cue's label.
+        let cue_at = |c: &Canvas, x0: f64, x1: f64, size: f64, below: bool| {
+            let (top, bot) = over(c, x0, x1);
+            let cs = &sty.cues;
+            if below { (half + cs.label_staff_gap).max(bot + cs.label_gap) + size * 0.75 } else { (-half - cs.label_staff_gap).min(top - cs.label_gap) - size * 0.25 }
         };
         // Placed texts: x0, x1, top, bottom.
         let mut placed: Vec<[f64; 4]> = vec![];
@@ -4452,9 +4458,11 @@ impl<'a> Engraver<'a> {
             // clears the ones before it, which are on the canvas.
             // The lower voice of a staff with several voices puts its text below.
             let lower_voice = music_voices.len() > 1 && music_voices.iter().position(|&v| v == vi).is_some_and(|k| k > 0);
-            for l in &e.labels {
+            for (n, l) in e.labels.iter().enumerate() {
                 let w = text_width(l, ts.label_size, false);
-                let y = if lower_voice { clear(x, x + w, ts.label_size, below_at(c, x, x + w, ts.label_size), false) } else { clear(x, x + w, ts.label_size, above_at(c, x, x + w), true) };
+                let y = if n == 0 && e.cue_end {
+                    clear(x, x + w, ts.label_size, cue_at(c, x, x + w, ts.label_size, lower_voice), !lower_voice)
+                } else if lower_voice { clear(x, x + w, ts.label_size, below_at(c, x, x + w, ts.label_size), false) } else { clear(x, x + w, ts.label_size, above_at(c, x, x + w), true) };
                 c.linked((si, vi, ei), Drawn::Event, |c| c.text(x, y, l.clone(), ts.label_size, "start", "normal", "label"));
             }
             for (n, m) in e.texts.iter().enumerate() {
@@ -4468,7 +4476,9 @@ impl<'a> Engraver<'a> {
                     Placement::Below => true,
                     Placement::Auto => lower_voice,
                 };
-                let y = if goes_below { clear(x0, x1, size, below_at(c, x0, x1, size), false) } else { clear(x0, x1, size, above_at(c, x0, x1), true) };
+                let y = if st.voices[vi].cue {
+                    clear(x0, x1, size, cue_at(c, x0, x1, size, goes_below), !goes_below)
+                } else if goes_below { clear(x0, x1, size, below_at(c, x0, x1, size), false) } else { clear(x0, x1, size, above_at(c, x0, x1), true) };
                 c.linked((si, vi, ei), Drawn::Text(n), |c| c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, if m.role.is_empty() { "expression" } else { m.role }, &m.args));
             }
         }
@@ -5784,6 +5794,30 @@ mod tests {
         let t = texts(r#"#part(violin)[ a''4 b c d | g,,1^"dolce" ]"#, &Options::default());
         let dolce = t.iter().find(|t| t.text == "dolce").unwrap();
         assert!(dolce.y > -4.0, "{}", dolce.y);
+    }
+
+    #[test]
+    fn cue_texts_sit_by_the_cue() {
+        let src = |set: &str| format!(r#"{set}
+#part(piccolo)[ R | g'4( a b c) | R*3 ]
+#part(cello)[ R*2 | c,4^"pizz." e g c | e1 | R ]
+#part(violin)[ c'1 | #cue(@piccolo)[R] | #cue(@cello, end-label: Play)[R*2] | c1 |. ]"#);
+        let opts = Options { part: Some("violin".into()), ..Options::default() };
+        let y = |set: &str, name: &str| {
+            let t = texts(&src(set), &opts);
+            let i = t.iter().find(|i| i.text == name).unwrap_or_else(|| panic!("{name}"));
+            (i.y, i.size)
+        };
+        // Stems down: the text is below the staff, outside the cue's label.
+        let ((pizz, size), (vc, vc_size)) = (y("", "pizz."), y("", "Vc."));
+        assert!(pizz - size * 0.75 >= vc + vc_size * 0.25 + 0.5 - 1e-6, "{pizz} {vc}");
+        // The end label is just over its note, not up with the piccolo's.
+        let ((play, size), (picc, _)) = (y("", "Play"), y("", "Picc. 8va"));
+        assert!(play < -2.0 && play > picc + 1.0, "{play} {picc}");
+        // Both keep the cue label's distances.
+        assert!((y("#set cues(label-gap: 1.5)", "Play").0 - (play - 1.0)).abs() < 1e-6);
+        assert!((y("#set cues(label-staff-gap: 6)", "Play").0 - (-8.0 - size * 0.25)).abs() < 1e-6);
+        assert!(y("#set cues(label-gap: 1.5)", "pizz.").0 > pizz + 0.9);
     }
 
     #[test]
