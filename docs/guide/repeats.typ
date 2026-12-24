@@ -105,4 +105,5 @@ the notes around them alone: in `c8 /2 d`, the `d` is still an eighth.
 Write the slashes apart: `//` starts a comment, as does `/*`.
 
 These are slashes in place of the music, with no stems. To write a rhythm with
-slash noteheads, on stems, give the notes slash noteheads instead.
+slash noteheads, on stems, give the notes slash noteheads instead, on tab
+staves too (see #cross-link("/guide/tablature.typ", reference: <rhythmic-slashes>)[Rhythmic slashes]).
