@@ -453,6 +453,7 @@ style_group!(LyricStyle, "lyrics", "Lyrics", "Placement of lyrics." {
     distance: f64 = 2.6; "Distance from the lowest notation to the first line of lyrics."
     line_height: f64 = 1.25; "Distance between verses, relative to the lyric size."
     hyphen_width: f64 = 0.6; "Length of hyphens between syllables."
+    hyphen_gap: f64 = 0.6; "Room kept on each side of a hyphen: the notes are spaced so that the hyphen and this room fit between its syllables, also across a barline. In a system too full for that, the room closes up first, then the hyphen shortens to half its length, and one that still has no room is left out."
     extender_thickness: f64 = 0.16; "Thickness of melisma extender lines."
     melisma_left: bool = true; "Align a syllable that starts a melisma (one with an extender line) with the left edge of its note, as is usual in vocal music; `false` centres it like the others."
     verse_gap: f64 = 0.8; "Gap between a verse label (`#lyrics(verse: \"2.\")`) and the first syllable."

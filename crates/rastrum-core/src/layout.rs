@@ -1272,8 +1272,8 @@ impl<'a> Engraver<'a> {
         };
         let mut only_measure_rests = true;
         // Syllables of each lyric line (staff, verse): time and the room
-        // they take left and right of the note.
-        let mut lyric_lines: std::collections::BTreeMap<(usize, usize), Vec<(Frac, f64, f64)>> = Default::default();
+        // they take left and right of the note, and right before a barline.
+        let mut lyric_lines: std::collections::BTreeMap<(usize, usize), Vec<(Frac, f64, f64, f64)>> = Default::default();
         for (si, st) in s.staves.iter().enumerate() {
             for (vi, v) in st.voices.iter().enumerate() {
                 for (ei, e) in v.events.iter().enumerate() {
@@ -1293,9 +1293,9 @@ impl<'a> Engraver<'a> {
                     let mut ly: f64 = 0.0;
                     for (verse, l) in e.lyrics.iter().enumerate() {
                         let Some(l) = l else { continue };
-                        let (left, right) = lyric_extent(l, lyric_size, sh.head_w, &self.st.lyrics);
+                        let (left, right, at_barline) = lyric_extent(l, lyric_size, sh.head_w, &self.st.lyrics);
                         ly = ly.max(left);
-                        lyric_lines.entry((si, verse)).or_default().push((e.time, left, right));
+                        lyric_lines.entry((si, verse)).or_default().push((e.time, left, right, at_barline));
                     }
                     let (cl, mut cw) = self.chord_room(si, vi, ei);
                     // Texts that must fit in their bar reserve room like chord symbols.
@@ -1350,7 +1350,7 @@ impl<'a> Engraver<'a> {
         let col_of = |t: Frac| cols.binary_search_by(|c| c.0.cmp(&t)).ok();
         let mut lead = pad + cols[0].1;
         if cols[0].3 > 0.0 {
-            lead = lead.max(cols[0].3 - 0.6);
+            lead = lead.max(cols[0].3 - LYRIC_LEAD);
         }
         if m.repeat_start && u.first > 0 {
             lead += 1.2;
@@ -1438,19 +1438,20 @@ impl<'a> Engraver<'a> {
                 if same {
                     a.1 = a.1.max(b.1);
                     a.2 = a.2.max(b.2);
+                    a.3 = a.3.max(b.3);
                 }
                 same
             });
             for w in list.windows(2) {
                 if let (Some(i), Some(j)) = (col_of(w[0].0), col_of(w[1].0)) {
                     if j > i {
-                        mins.push((i, j, w[0].2 + w[1].1 + 0.3));
+                        mins.push((i, j, w[0].2 + w[1].1 + LYRIC_GAP));
                     }
                 }
             }
-            if let Some(&(t, _, ly)) = list.last() {
+            if let Some(&(t, _, _, ly)) = list.last() {
                 if let Some(i) = col_of(t) {
-                    mins.push((i, n, ly + 0.3));
+                    mins.push((i, n, ly + LYRIC_GAP));
                 }
             }
         }
@@ -4331,8 +4332,7 @@ impl<'a> Engraver<'a> {
                             _ => x_end,
                         };
                         let gap = nx - right;
-                        if gap > 0.5 {
-                            let hw = ly.hyphen_width.min(gap * 0.5);
+                        if let Some(hw) = hyphen_length(gap, ly) {
                             let hx = right + gap / 2.0 - hw / 2.0;
                             c.line(hx, y - ls * 0.25, hx + hw, y - ls * 0.25, ly.extender_thickness * 1.2);
                         }
@@ -5176,11 +5176,38 @@ fn lyric_start(l: &crate::model::Lyric, size: f64, head_w: f64, melisma_left: bo
 }
 
 /// Room a syllable takes left and right of its notehead's centre, with its
-/// verse label and the space its hyphen needs.
-fn lyric_extent(l: &crate::model::Lyric, size: f64, head_w: f64, st: &crate::style::LyricStyle) -> (f64, f64) {
+/// verse label and the space its hyphen needs: left, right when the next
+/// syllable is in the same bar, and right when it is after the barline.
+fn lyric_extent(l: &crate::model::Lyric, size: f64, head_w: f64, st: &crate::style::LyricStyle) -> (f64, f64, f64) {
     let start = lyric_start(l, size, head_w, st.melisma_left);
     let label = l.label.as_ref().map_or(0.0, |t| text_width(t, size, false) + st.verse_gap);
-    (-start + label + 0.35, start + lyric_width(&l.text, size) + if l.hyphen { 1.2 } else { 0.35 })
+    let end = start + lyric_width(&l.text, size);
+    if !l.hyphen {
+        return (-start + label + LYRIC_PAD, end + LYRIC_PAD, end + LYRIC_PAD);
+    }
+    // The hyphen's room, less what is left before the next syllable anyway.
+    let hyphen = st.hyphen_width + 2.0 * st.hyphen_gap;
+    let after = end + (hyphen - LYRIC_PAD - LYRIC_GAP).max(0.0);
+    let at_barline = end + (hyphen - LYRIC_PAD - LYRIC_GAP + LYRIC_LEAD).max(0.0);
+    (-start + label + LYRIC_PAD, after, at_barline)
+}
+
+/// Room beside a syllable, the further distance between two of them, and how
+/// far the first syllable of a bar may reach back over the barline.
+const LYRIC_PAD: f64 = 0.35;
+const LYRIC_GAP: f64 = 0.3;
+const LYRIC_LEAD: f64 = 0.6;
+
+/// Least room between a hyphen and the syllables around it, in a system too
+/// full for `lyrics.hyphen-gap`.
+const MIN_HYPHEN_GAP: f64 = 0.2;
+
+/// Length of the hyphen drawn in a gap between two syllables: shortened to
+/// as little as half where there is no room for all of it, and left out
+/// where even that would touch the syllables (Gould, p. 448).
+fn hyphen_length(gap: f64, st: &crate::style::LyricStyle) -> Option<f64> {
+    let room = gap - 2.0 * MIN_HYPHEN_GAP.min(st.hyphen_gap);
+    (room > 0.0 && room >= st.hyphen_width / 2.0).then(|| st.hyphen_width.min(room))
 }
 
 fn shown_text(m: &Markup) -> String {
@@ -5590,6 +5617,58 @@ mod tests {
         // Over a tab staff's stems too.
         let tab = label("#part(guitar)[ #tab(show: tab) c4 d #capo(fret: 5) a d, ]");
         assert!(tab.y < low.y - 1.0, "{} {}", tab.y, low.y);
+    }
+
+    /// Length of each hyphen of the first system, and the gap between the
+    /// syllables around it. Every syllable but the last must be hyphenated.
+    fn hyphens(music: &str, lyrics: &str, set: &str) -> Vec<(f64, f64)> {
+        let src = format!("{set}\n#part(soprano)[ {music} #lyrics[ {lyrics} ] ]");
+        let out = engrave(&src, &Options::default()).unwrap_or_else(|d| panic!("{d:?}"));
+        let sys = &out.systems[0];
+        let mut ends: Vec<(f64, f64)> = sys
+            .texts
+            .iter()
+            .filter(|t| t.role == "lyric")
+            .map(|t| super::span_of(t.x, super::text_width(&t.text, t.size, false), t.anchor))
+            .collect();
+        ends.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let attr = |l: &str, a: &str| l.split_once(&format!(" {a}=\"")).and_then(|(_, r)| r.split('"').next()?.parse::<f64>().ok());
+        let lines: Vec<(f64, f64)> = sys.svg.split("<line").filter(|l| attr(l, "stroke-width").is_some_and(|w| (w - 0.192).abs() < 0.001)).filter_map(|l| Some((attr(l, "x1")?, attr(l, "x2")?))).collect();
+        ends.windows(2)
+            .map(|w| {
+                let (a, b) = (w[0].1, w[1].0);
+                let len = lines.iter().find(|l| l.0 >= a && l.1 <= b).map_or(0.0, |l| l.1 - l.0);
+                (len, b - a)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn hyphens_have_room_between_close_syllables() {
+        let words = "strength- strength- strength- strength- strength- strength- strength- strength";
+        let one_bar = "#time(2/4) g'16 a b a g a b c";
+        let bars = "#time(1/8) g'8 | a | b | a | g | a | b | c";
+        for music in [one_bar, bars] {
+            for (set, width) in [("", 0.6), ("#set lyrics(hyphen-width: 1.5)", 1.5)] {
+                let found = hyphens(music, words, set);
+                assert!(!found.is_empty());
+                for (len, gap) in found {
+                    assert!((len - width).abs() < 0.01, "{music} {set}: {len}");
+                    assert!(gap > width + 1.2 - 0.02, "{music} {set}: {gap}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn hyphens_without_room_shorten_and_then_disappear() {
+        let st = crate::style::LyricStyle::default();
+        let len = |gap| super::hyphen_length(gap, &st);
+        assert_eq!(len(1.8), Some(0.6));
+        assert_eq!(len(1.01), Some(0.6));
+        assert!(len(0.8).is_some_and(|l| (l - 0.4).abs() < 1e-9));
+        assert_eq!(len(0.6), None);
+        assert_eq!(len(-1.0), None);
     }
 
     #[test]

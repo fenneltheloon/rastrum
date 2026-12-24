@@ -69,6 +69,25 @@ carries on:
 ]
 ```
 
+= Hyphens
+<hyphens>
+The notes are spaced so that every hyphen fits between its syllables with some
+room on each side, also when the word goes on after a barline:
+
+```rastrum
+#time(2/4)
+#part(soprano)[
+  g'16 a b a g a b c | b8 a16 g a4 |
+  #lyrics[ in- de- scrib- a- ble, ev- er- last- | ing ech- o- ing ]
+]
+```
+
+`lyrics.hyphen-width` sets the length of the hyphens and `lyrics.hyphen-gap`
+the room on each side. When a system is too full for all of that, as when one
+long bar has to be squeezed onto a line, the room closes up first and then the
+hyphen gets shorter, to no less than half its length. A hyphen that would still touch its
+syllables is left out.
+
 = Verses
 <verses>
 Each `#lyrics` block is one verse, set on a line of its own below the one
