@@ -68,7 +68,7 @@ one cue with a named argument of the same name:
   [trills, turns, mordents],
   [`cues.techniques`],
   [on],
-  [harmonics, open and stopped, snap pizzicato, and technique words],
+  [harmonics, slides, bends, vibrato, palm muting, open and stopped, snap pizzicato, and technique words],
   [`cues.fermatas`],
   [off],
   [fermatas],

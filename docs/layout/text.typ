@@ -28,7 +28,7 @@ The title block uses `text.title-size`, `text.subtitle-size` and
 The engraver does not draw text itself. For each system it returns a list of
 positioned text items, each with a #strong[role] (`lyric`, `chord`, `name`, `tempo`,
 `expression` for staff text, `system-text`, `measure-number`, `rehearsal`, `tuplet`, `ottava`, `volta`,
-`label`, `tab` for fret numbers, `tuning` for tuning and capo labels, `fingering`, `pluck`, `string-number`, `position`, `barre`, `sul` and `hand` for #cross-link("/guide/fingering.typ")[fingering]). Typst sets them, so the text gets real font shaping, kerning and
+`label`, `tab` for fret numbers, `palm-mute`, `let-ring`, `harmonic`, `bend`, `slide` and `slur-letter` for #cross-link("/guide/tablature.typ", reference: <playing-techniques>)[playing techniques], `tuning` for tuning and capo labels, `fingering`, `pluck`, `string-number`, `position`, `barre`, `sul` and `hand` for #cross-link("/guide/fingering.typ")[fingering]). Typst sets them, so the text gets real font shaping, kerning and
 fallback. Each role is an element that #cross-link("/layout/rules.typ")[set and show rules] name,
 so the score itself restyles its text:
 

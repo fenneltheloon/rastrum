@@ -3188,6 +3188,17 @@ impl<'l> Parser<'l> {
             self.count_command(&name, call, start, items);
             return;
         }
+        if let Some(role) = ["vibrato", "palm-mute", "let-ring"].into_iter().find(|r| *r == canonical) {
+            if let Some(Content::Music(music)) = call.body.take() {
+                // `#palm-mute[ … ]`: a line over the music.
+                self.check_args(&name, &call, entry);
+                let label = if role == "vibrato" { self.vibrato_width(&call).unwrap_or_default() } else { String::new() };
+                items.push(self.cmd(Command::LineStart { role, label, scope: self.scope }, start));
+                items.extend(music);
+                items.push(self.cmd(Command::LineEnd { role }, start));
+                return;
+            }
+        }
         if matches!(canonical.as_str(), "sul" | "barre") {
             self.check_args(&name, &call, entry);
             self.line_command(&canonical, &name, call, start, items);
@@ -3344,6 +3355,130 @@ impl<'l> Parser<'l> {
         items.push(self.cmd(Command::LineStart { role, label, scope: self.scope }, start));
         items.extend(music);
         items.push(self.cmd(Command::LineEnd { role }, start));
+    }
+
+    /// `wide` or nothing, from the arguments of `#vibrato`; `None` after an
+    /// error.
+    fn vibrato_width(&mut self, call: &Call) -> Option<String> {
+        match call.get(0, "width").cloned() {
+            Some(a) => Some(if self.word_choice(&a, "a vibrato width", &["normal", "wide"])? == "wide" { "wide".into() } else { String::new() }),
+            None => Some(String::new()),
+        }
+    }
+
+    /// The amount of a string bend in quarter tones: `1/2`, `1 1/2`, `full`.
+    fn bend_amount(&mut self, a: &Arg) -> Option<u8> {
+        let mut quarters = 0;
+        let mut ok = !a.text.trim().is_empty();
+        for w in a.text.trim().split([' ', '+']).filter(|w| !w.is_empty()) {
+            let q = match w {
+                "full" => Some(4),
+                "1/4" | "¼" => Some(1),
+                "1/2" | "½" => Some(2),
+                "3/4" | "¾" => Some(3),
+                "3/2" => Some(6),
+                "5/2" => Some(10),
+                _ => w.parse::<u8>().ok().filter(|n| (1..=4).contains(n)).map(|n| n * 4),
+            };
+            ok &= q.is_some();
+            quarters += q.unwrap_or(0);
+        }
+        if !ok || quarters == 0 || quarters > 16 {
+            self.arg_error(a, format!("`{}` is not a bend amount", a.text.trim())).help("in whole tones: `1/4`, `1/2` (a semitone), `1` or `full` (a tone), `1 1/2`, `2`");
+            return None;
+        }
+        Some(quarters)
+    }
+
+    /// One of a few words, or an error that says what was expected.
+    fn word_choice(&mut self, a: &Arg, what: &str, allowed: &[&str]) -> Option<String> {
+        let v = a.text.trim();
+        if allowed.contains(&v) {
+            return Some(v.to_string());
+        }
+        let list = allowed.iter().map(|w| format!("`{w}`")).collect::<Vec<_>>().join(", ");
+        self.arg_error(a, format!("`{v}` is not {what}")).help(format!("expected {list}"));
+        None
+    }
+
+    /// `#slide`, `#bend`, `#prebend`, `#harmonic(…)`, and `#vibrato`,
+    /// `#palm-mute` and `#let-ring` on one note.
+    fn technique(&mut self, name: &str, call: &Call, start: usize) -> Option<Command> {
+        let scope = self.scope;
+        Some(match name {
+            "slide" => {
+                let wavy = match call.get(0, "style").cloned() {
+                    Some(a) => Some(self.word_choice(&a, "a slide style", &["straight", "wavy"])? == "wavy"),
+                    None => None,
+                };
+                let into = call.named("in").cloned();
+                let out = call.named("out").cloned();
+                let text = call.named("text").map(|a| a.text.clone());
+                if into.is_some() as u8 + out.is_some() as u8 + text.is_some() as u8 > 1 {
+                    self.error(start, "a slide goes one way").code(E0008).help("write two commands for a note with a slide on both sides: `c4 #slide(in: below) #slide(out: down)`; `text:` belongs to a slide to the next note");
+                    return None;
+                }
+                Command::Technique(if let Some(a) = into {
+                    Technique::SlideIn { below: self.word_choice(&a, "where a slide comes from", &["below", "above"])? == "below", wavy, scope }
+                } else if let Some(a) = out {
+                    Technique::SlideOut { down: self.word_choice(&a, "where a slide goes", &["up", "down"])? == "down", wavy, scope }
+                } else {
+                    Technique::Slide { wavy, text, scope }
+                })
+            }
+            "bend" => {
+                let release = call.named("release").cloned().and_then(|a| self.bool_arg(&a)).unwrap_or(false);
+                match call.get(0, "amount").cloned() {
+                    Some(a) => Command::Technique(Technique::BendBy { quarters: self.bend_amount(&a)?, release, scope }),
+                    None if release => {
+                        self.error(start, "`release:` needs the amount of the bend").code(E0008).help("e.g. `#bend(1/2, release: true)`; to let a bend back down to a written note, use `#bend` again: `g4 #bend a #bend g`");
+                        return None;
+                    }
+                    None => Command::Technique(Technique::Bend { scope }),
+                }
+            }
+            "prebend" => {
+                let quarters = match call.get(0, "amount").cloned() {
+                    Some(a) => {
+                        let q = self.bend_amount(&a)?;
+                        if q % 2 == 1 {
+                            self.arg_error(&a, "a pre-bend is a whole number of semitones").help("the written note is the sounding one, so the fretted note is `1/2`, `1`, `1 1/2` or `2` tones below it");
+                            return None;
+                        }
+                        q
+                    }
+                    None => 4,
+                };
+                Command::Technique(Technique::PreBend { quarters, scope })
+            }
+            "harmonic" => {
+                let kind = match call.get(0, "kind").cloned() {
+                    Some(a) => self.word_choice(&a, "a kind of harmonic", &["natural", "artificial", "pinch"])?,
+                    None => "natural".into(),
+                };
+                let touch = call.named("touch").cloned();
+                match (kind.as_str(), touch) {
+                    ("artificial", None) => Command::Technique(Technique::ArtificialHarmonic { touch: 0 }),
+                    ("artificial", Some(a)) => match a.text.trim().parse::<u8>() {
+                        Ok(n) if TOUCH_POINTS.iter().any(|t| t.0 == n) => Command::Technique(Technique::ArtificialHarmonic { touch: n }),
+                        _ => {
+                            self.arg_error(&a, format!("no harmonic sounds {} semitones up", a.text.trim())).help("a string has harmonics 3, 4, 5, 7, 9, 12, 19 and 24 semitones above the stopped note");
+                            return None;
+                        }
+                    },
+                    (_, Some(a)) => {
+                        self.arg_error(&a, "`touch:` is for artificial harmonics").help("e.g. `#harmonic(artificial, touch: 5)`");
+                        return None;
+                    }
+                    ("pinch", None) => Command::NoteLine { role: "harmonic", label: String::new(), scope },
+                    _ => Command::Articulation(Articulation::Harmonic),
+                }
+            }
+            "vibrato" => Command::NoteLine { role: "vibrato", label: self.vibrato_width(call)?, scope },
+            "palm-mute" => Command::NoteLine { role: "palm-mute", label: String::new(), scope },
+            "let-ring" => Command::Technique(Technique::LetRing),
+            _ => return None,
+        })
     }
 
     /// The look of a line from the arguments of `#line(…)`; `None` after an
@@ -4073,6 +4208,10 @@ impl<'l> Parser<'l> {
                 };
                 return Some(self.cmd(Command::Trill(alter), start));
             }
+        }
+        if matches!(name, "slide" | "bend" | "prebend" | "harmonic" | "vibrato" | "palm-mute" | "let-ring") {
+            let cmd = self.technique(name, &call, start)?;
+            return Some(self.cmd(cmd, start));
         }
         if let Some(a) = articulation_named(name) {
             return Some(self.cmd(Command::Articulation(a), start));
@@ -5093,6 +5232,10 @@ fn organ_list(a: &Arg) -> Vec<String> {
 fn typst_string(s: &str) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
 }
+
+/// Where a string can be touched for a harmonic: semitones and diatonic
+/// steps above the open or stopped string.
+pub(crate) const TOUCH_POINTS: &[(u8, i32)] = &[(3, 2), (4, 2), (5, 3), (7, 4), (9, 5), (12, 7), (19, 11), (24, 14)];
 
 fn articulation_named(name: &str) -> Option<Articulation> {
     Some(match name {

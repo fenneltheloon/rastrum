@@ -6,7 +6,9 @@
 //! horizontal at the stems' outer ends. Every choice follows the `tab` style
 //! group.
 
+use super::techniques::Extent;
 use super::{flag_glyph, rest_glyph, staff_half_height, time_sig_width, Engraver, SystemPlan};
+use crate::ast::{Articulation, Technique};
 use crate::model::{Dir, EvKind, Event, Head};
 use crate::render::{text_width, Canvas, Drawn};
 use crate::glyphs::glyph;
@@ -21,9 +23,9 @@ enum Shown {
 }
 
 /// One fret number as laid out: centre x, line y, width, label.
-struct Fret {
-    y: f64,
-    w: f64,
+pub(super) struct Fret {
+    pub y: f64,
+    pub w: f64,
     label: String,
     shown: Shown,
 }
@@ -47,11 +49,11 @@ impl<'a> Engraver<'a> {
     }
 
     /// y of a head's string line on a tab staff.
-    fn tab_y(&self, si: usize, h: &Head) -> f64 {
+    pub(super) fn tab_y(&self, si: usize, h: &Head) -> f64 {
         -(h.pos as f64) / 2.0 * self.tab_spacing(si)
     }
 
-    fn tab_dir(&self, e: &Event) -> Dir {
+    pub(super) fn tab_dir(&self, e: &Event) -> Dir {
         match e.stem {
             Some(d) => d,
             None if self.st.tab.stem_direction == "down" => Dir::Down,
@@ -61,6 +63,31 @@ impl<'a> Engraver<'a> {
 
     /// The label of a fret number: the fret, `X` for a dead note, `?` when no
     /// string can play the note.
+    /// Harmonics add the touched fret: `<12>`, `5(17)`.
+    fn fret_label_in(&self, e: &Event, h: &Head) -> String {
+        let f = Self::fret_label(h);
+        let around = |how: &str, f: &str| match how {
+            "angle-brackets" => format!("<{f}>"),
+            "parentheses" => format!("({f})"),
+            _ => f.to_string(),
+        };
+        if h.dead {
+            return f;
+        }
+        for (t, _) in &e.techniques {
+            if let (Technique::ArtificialHarmonic { touch }, Some(at)) = (t, h.fret) {
+                return match self.st.tab.artificial_harmonics.as_str() {
+                    "hide" => f,
+                    how => format!("{f}{}", around(how, &(at.fret as u32 + *touch as u32).to_string())),
+                };
+            }
+        }
+        if e.arts.contains(&Articulation::Harmonic) {
+            return around(&self.st.tab.natural_harmonics, &f);
+        }
+        f
+    }
+
     fn fret_label(h: &Head) -> String {
         if h.dead {
             "X".into()
@@ -77,6 +104,16 @@ impl<'a> Engraver<'a> {
     }
 
     fn fret_shown(&self, si: usize, vi: usize, ei: usize, h: &Head) -> Shown {
+        let v = &self.s.staves[si].voices[vi];
+        // A bent string stays at its fret: the arrow shows the note. Let back
+        // down, the fret is shown again in parentheses.
+        if h.bent > 0 && !Self::prebent(&v.events[ei]) {
+            return Shown::Hidden;
+        }
+        let bend = |e: &Event| e.kind == EvKind::Note && e.techniques.iter().any(|t| matches!(t.0, Technique::Bend { .. }));
+        if ei > 0 && bend(&v.events[ei - 1]) && v.events[ei - 1].heads.iter().any(|p| p.bent > 0 && p.fret == h.fret) {
+            return Shown::Parens;
+        }
         if !self.tied_in(si, vi, ei, h) {
             return Shown::Plain;
         }
@@ -101,16 +138,26 @@ impl<'a> Engraver<'a> {
         }
     }
 
-    fn frets_of(&self, si: usize, vi: usize, ei: usize, size: f64) -> Vec<Fret> {
+    pub(super) fn frets_of(&self, si: usize, vi: usize, ei: usize, size: f64) -> Vec<Fret> {
         let e = &self.s.staves[si].voices[vi].events[ei];
         e.heads
             .iter()
             .map(|h| {
                 let shown = self.fret_shown(si, vi, ei, h);
-                let label = Self::fret_text(&Self::fret_label(h), shown);
+                let label = Self::fret_text(&self.fret_label_in(e, h), shown);
                 Fret { y: self.tab_y(si, h), w: text_width(&label, size, false), label, shown }
             })
             .collect()
+    }
+
+    /// Room for the grace notes before an event.
+    pub(super) fn tab_grace_width(&self, e: &Event) -> f64 {
+        if e.graces.is_empty() {
+            return 0.0;
+        }
+        let ts = &self.st.tab;
+        let w: f64 = e.graces.iter().map(|g| g.heads.iter().map(|h| text_width(&Self::fret_label(h), ts.fret_size * ts.grace_scale, false)).fold(0.0, f64::max) + 0.35).sum();
+        w + 0.3
     }
 
     // ── shapes ──────────────────────────────────────────────────────────
@@ -128,6 +175,8 @@ impl<'a> Engraver<'a> {
                     None => Dir::Up,
                 };
             }
+            let rooms: Vec<(f64, f64)> = st.voices[vi].events.iter().map(|e| self.technique_room(e)).collect();
+            let grace_widths: Vec<f64> = st.voices[vi].events.iter().map(|e| self.tab_grace_width(e)).collect();
             for ei in 0..st.voices[vi].events.len() {
                 let e = &st.voices[vi].events[ei];
                 let frets = if e.kind == EvKind::Note { self.frets_of(si, vi, ei, size) } else { vec![] };
@@ -144,11 +193,7 @@ impl<'a> Engraver<'a> {
                         let w = frets.iter().map(|f| f.w).fold(0.0, f64::max);
                         let half_head = sh.head_w / 2.0;
                         let mut left = (w / 2.0 - half_head).max(0.0) + 0.1;
-                        if !e.graces.is_empty() {
-                            let gs = ts.grace_scale;
-                            let gw: f64 = e.graces.iter().map(|g| g.heads.iter().map(|h| text_width(&Self::fret_label(h), size * gs, false)).fold(0.0, f64::max) + 0.35).sum();
-                            left += gw + 0.3;
-                        }
+                        left += grace_widths[ei];
                         let mut right = half_head + w / 2.0 + 0.1;
                         if e.dots > 0 && tab.rhythms {
                             if ts.dots == "next-to-notes" {
@@ -160,8 +205,9 @@ impl<'a> Engraver<'a> {
                         if tab.rhythms && e.log >= 4 && sh.beam.is_none() && dir == Dir::Up {
                             right = right.max(half_head + 1.1);
                         }
-                        sh.left = left;
-                        sh.right = right;
+                        let (tl, tr) = rooms[ei];
+                        sh.left = left + tl;
+                        sh.right = right + tr;
                         sh.stem = Some(dir);
                         sh.acc_dx = vec![None; e.heads.len()];
                     }
@@ -224,6 +270,7 @@ impl<'a> Engraver<'a> {
         }
         self.draw_bar_numbers(c, plan, si, sys_index, m_first, x0, is_top);
 
+        let ext = Extent { m_first, m_last, x0, x_end };
         for (vi, v) in st.voices.iter().enumerate() {
             if v.cue {
                 continue;
@@ -239,6 +286,15 @@ impl<'a> Engraver<'a> {
                 self.draw_tab_beams(c, si, vi, &stems);
             }
             self.draw_tab_ties(c, plan, si, vi, m_first, m_last, x_end);
+            self.draw_tab_slurs(c, plan, si, vi, ext);
+            self.draw_tab_techniques(c, plan, si, vi, ext);
+            if tab.rhythms {
+                self.draw_tab_tuplets(c, si, vi, ext, &stems, plan);
+            }
+            self.draw_tab_articulations(c, plan, si, vi, ext);
+        }
+        if !tab.alone {
+            self.draw_linked_tab_lines(c, plan, si, ext);
         }
         if tab.alone {
             self.draw_annotations(c, plan, si, m_first, m_last, x0, x_end, is_top, is_bottom, system_chords);

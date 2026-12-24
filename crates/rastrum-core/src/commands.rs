@@ -280,7 +280,44 @@ pub const COMMANDS: &[CommandDoc] = &[
     C::new(&["upbow"], "Techniques", Note, "Up-bow, above the staff (shorthand: `-u` after the note).", "c4 #upbow d-u e-d"),
     C::new(&["downbow"], "Techniques", Note, "Down-bow, above the staff (shorthand: `-d` after the note).", "c4 #downbow d-d e-u"),
     C::new(&["retake"], "Techniques", Note, "Bow retake: a comma above the staff after the note, telling the player to lift the bow and start again from the same end.", "c4-d d #retake e-d f"),
-    C::new(&["harmonic", "flageolet"], "Techniques", Note, "Harmonic circle.", "c4 #harmonic d"),
+    C::new(&["harmonic", "flageolet"], "Techniques", Note,
+        "A harmonic. `natural` (the default) puts a circle over the note, and its fret in angle brackets on a tab staff, where the written note is the fret touched. `artificial` keeps the written note as the stopped one and adds an open diamond where the string is touched; on a tab staff the touched fret follows in parentheses. `pinch` prints P.H.",
+        "c4 #harmonic d #harmonic(artificial) e #harmonic(pinch) f")
+        .params(&[
+            opt("kind", "natural | artificial | pinch", "The kind of harmonic. Default `natural`."),
+            named("touch", "3 | 4 | 5 | 7 | 9 | 12 | 19 | 24", "Artificial harmonics: how many semitones (frets) above the stopped note the string is touched. Default 12 on fretted instruments, 5 (a fourth) on others."),
+        ]),
+    C::new(&["slide", "gliss", "glissando"], "Techniques", Note,
+        "A slide (glissando) to the next note: a line between the two, from notehead to notehead and from fret number to fret number. A slur over the two notes says that the second is not plucked. `in:` slides into the note from an unspecified pitch and `out:` away from it, with no second note.",
+        "c4 #slide g' f( #gliss(wavy, text: \"gliss.\") d) | e2 #slide(in: below) g #slide(out: down)")
+        .params(&[
+            opt("style", "straight | wavy", "The line. Default `techniques.slide-style`."),
+            named("text", "string", "Text over the line, `\"gliss.\"`. Default `techniques.slide-text`."),
+            named("in", "below | above", "Slide into the note from below or above."),
+            named("out", "up | down", "Slide away from the note, up or down."),
+        ]),
+    C::new(&["bend"], "Techniques", Note,
+        "A string bend. Without an amount it bends the string to the next note, or lets it back down to it: notation joins the two noteheads with an angled line; tab draws an arrow with the amount bent (½, full) and keeps the fret. With an amount, `#bend(1/2)`, the note itself is bent, with no note written for where it goes.",
+        "g'4 #bend a #bend g e #bend(1/4) | g2 #bend(1/2, release: true) r")
+        .params(&[
+            opt("amount", "1/4 | 1/2 | 3/4 | 1 | 1 1/2 | 2 | full", "How far, in whole tones: `1/2` is a semitone, `1` or `full` a tone. Left out: to the next note."),
+            named("release", "bool", "Let the string back down after the bend. Needs an amount."),
+        ]),
+    C::new(&["prebend"], "Techniques", Note,
+        "A pre-bend: the string is bent before it is plucked. The written note is the sounding one; the fretted pitch is printed before it as a small stemless note in parentheses, and tab shows its fret with an upright arrow. `#bend` after it releases the string to the next note.",
+        "a'4 #prebend(1) #bend g e2")
+        .params(&[opt("amount", "1/2 | 1 | 1 1/2 | 2 | full", "How far the string is bent, in whole tones. Default `1`.")]),
+    C::new(&["vibrato"], "Techniques", Note,
+        "Vibrato: a wavy line over the note before it, for as long as it lasts, or over the music in brackets.",
+        "c4 #vibrato d #vibrato(wide)[ e f ]")
+        .params(&[opt("width", "normal | wide", "How wide the vibrato is. Default `normal`.")])
+        .music("notes"),
+    C::new(&["palm-mute"], "Techniques", Note,
+        "Palm muting: P.M. at the note before it, or P.M. and a dashed line over the music in brackets.",
+        "c8 #palm-mute d #palm-mute[ e f g a b c ]").music("notes"),
+    C::new(&["let-ring", "lv"], "Techniques", Note,
+        "Let the strings ring. After a note or chord: open (laissez vibrer) ties. With music in brackets: *let ring* and a dashed line over it.",
+        "c4 #let-ring r #let-ring[ c8 e g c ]").music("notes"),
     C::new(&["open"], "Techniques", Note, "Open (brass).", "c4 #open d #stopped"),
     C::new(&["stopped"], "Techniques", Note, "Stopped (+).", "c4 #stopped d"),
     C::new(&["snap", "snappizz"], "Techniques", Note, "Snap (Bartók) pizzicato.", "c4 #snap d"),

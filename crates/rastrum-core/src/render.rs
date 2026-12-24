@@ -156,6 +156,8 @@ pub enum Drawn {
     ChordSymbol,
     Pedal,
     Tie,
+    /// Its `n`th playing technique (a slide, a bend).
+    Technique(usize),
     HarpPedals,
     /// Its `n`th drawbar setting; the ottava bracket starting at it; the
     /// label of the cue starting at it.
@@ -206,6 +208,7 @@ fn link_span(l: &SourceLink, score: &crate::model::Score) -> Option<crate::ast::
         Drawn::Lyric(n) => event.and_then(|e| e.lyrics.get(n)).and_then(|l| l.as_ref()).map(|l| l.span).and_then(written).or(ev_span),
         Drawn::ChordSymbol => event.map(|e| e.chord_span).and_then(written).or(ev_span),
         Drawn::Pedal => event.map(|e| e.pedal_span).and_then(written).or(ev_span),
+        Drawn::Technique(n) => event.and_then(|e| e.techniques.get(n)).map(|t| t.1).and_then(written).or(ev_span),
         Drawn::Tie => event.map(|e| e.tie_span).and_then(written).or(ev_span),
         Drawn::Drawbars(n) => event.and_then(|e| e.drawbar_spans.get(n).copied()).and_then(written).or(ev_span),
         Drawn::Ottava => event.map(|e| e.ottava_span).and_then(written).or(ev_span),

@@ -21,6 +21,7 @@ use crate::Options;
 mod fingering;
 mod lines;
 mod tab;
+mod techniques;
 
 /// Space between a clef change drawn before a barline and the barline.
 const CLEF_CHANGE_GAP: f64 = 0.6;
@@ -63,6 +64,10 @@ fn head_glyph(log: u8, head: Notehead) -> &'static str {
             0 | 1 => "noteheadDiamondWhole",
             2 => "noteheadDiamondHalf",
             _ => "noteheadDiamondBlack",
+        },
+        Notehead::DiamondOpen => match log {
+            0 | 1 => "noteheadDiamondWhole",
+            _ => "noteheadDiamondHalf",
         },
         Notehead::Slash => match log {
             0 | 1 => "noteheadSlashWhiteWhole",
@@ -931,6 +936,9 @@ impl<'a> Engraver<'a> {
             sh.finger_right = sh.right + 0.3;
             sh.right += frw + 0.3;
         }
+        let (tl, tr) = self.technique_room(e);
+        sh.left += tl;
+        sh.right += tr;
     }
 
     /// Where the grace notes before a note go.
@@ -943,11 +951,12 @@ impl<'a> Engraver<'a> {
             let (dx, left) = stack_accidentals(&g.heads, |_| true, -ns.accidental_gap * gs, ns.accidental_scale * gs);
             // Accidentals may use the gap after the grace note before them, up
             // to its ledger lines.
-            let acc = left.map_or(0.0, |l| -l);
+            let paren = if g.prebend { 0.45 * gs } else { 0.0 };
+            let acc = left.map_or(0.0, |l| -l) + paren;
             l.width += if i == 0 { acc } else { (acc + GRACE_LEDGER).max(GRACE_GAP) };
             l.head_x.push(l.width);
             l.acc_dx.push(dx);
-            l.width += hw;
+            l.width += hw + paren;
         }
         l.width += GRACE_GAP + 0.5;
         l
@@ -2891,6 +2900,7 @@ impl<'a> Engraver<'a> {
                 self.draw_ties(c, plan, si, vi, m_first, m_last, x0, x_end);
                 self.draw_slurs(c, plan, si, vi, m_first, m_last, x_end, &lines);
             });
+            self.draw_techniques(c, plan, si, vi, techniques::Extent { m_first, m_last, x0, x_end });
             self.draw_tuplets(c, plan, si, vi, m_first, m_last, &lines);
         }
         self.draw_counts(c, plan, si, m_first, m_last);
@@ -3355,6 +3365,24 @@ impl<'a> Engraver<'a> {
             let hg = head_glyph(3, Notehead::Normal);
             let hi = gn.heads.iter().map(|h| h.pos).max().unwrap_or(0);
             let lo = gn.heads.iter().map(|h| h.pos).min().unwrap_or(0);
+            if gn.prebend {
+                // In parentheses, joined to the note it is bent to.
+                let k = self.hs * gs;
+                let left = acc_dx.iter().zip(&gn.heads).filter_map(|(a, h)| a.map(|a| a - acc_lead(h, ns.accidental_scale * gs))).fold(0.0, f64::min);
+                for h in &gn.heads {
+                    let y = ypos(h.pos);
+                    c.glyph_scaled("noteheadParenthesisLeft", gx + left - 0.1 - glyph("noteheadParenthesisLeft").width() * k, y, k, k);
+                    c.glyph_scaled("noteheadParenthesisRight", gx + hw + 0.1, y, k, k);
+                }
+                let up = sh.stem != Some(Dir::Up);
+                let outer = |heads: &[crate::model::Head]| ypos(if up { heads.iter().map(|h| h.pos).max() } else { heads.iter().map(|h| h.pos).min() }.unwrap_or(0));
+                let sign = if up { -1.0 } else { 1.0 };
+                let (a, b) = ((gx + hw / 2.0, outer(&gn.heads) + sign * 0.6), (x + sh.head_w / 2.0, outer(&e.heads) + sign * 0.8));
+                let m = ((a.0 + b.0) / 2.0, if up { a.1.min(b.1) - 0.7 } else { a.1.max(b.1) + 0.7 });
+                let t = self.st.techniques.bend_thickness;
+                c.line(a.0, a.1, m.0, m.1, t);
+                c.line(m.0, m.1, b.0, b.1, t);
+            }
             for (h, ax) in gn.heads.iter().zip(acc_dx) {
                 c.glyph_scaled(hg, gx, ypos(h.pos), self.hs * gs, self.hs * gs);
                 if let Some(ax) = ax {
@@ -3401,7 +3429,7 @@ impl<'a> Engraver<'a> {
                 c.line(s0.0 - 0.6, y + 0.6, s0.0 + 0.7, y - 0.4, ns.stem_thickness);
             }
         } else {
-            for (s, gn) in stems.iter().zip(&e.graces) {
+            for (s, gn) in stems.iter().zip(&e.graces).filter(|(_, g)| !g.prebend) {
                 c.line(s.0, s.1, s.0, s.2, st_t);
                 if let Some(fg) = flag_glyph(gn.log.max(4), true) {
                     c.glyph_scaled(fg, s.0 - ns.stem_thickness * gs / 2.0, s.2, gs, gs);
@@ -4550,19 +4578,16 @@ impl<'a> Engraver<'a> {
         // `#sul` and `#barre` lines: the label, then a line to the last note.
         for (vi, v) in st.voices.iter().enumerate() {
             for (n, l) in v.text_lines.iter().enumerate() {
-                let (ea, eb) = (&v.events[l.start], &v.events[l.end]);
-                if eb.measure < m_first || ea.measure > m_last {
-                    continue;
-                }
-                let starts_here = ea.measure >= m_first;
-                let ends_here = eb.measure <= m_last;
-                let xa = if starts_here { self.ex(plan, si, vi, l.start) } else { plan.unit_x[0] };
-                let xb = if ends_here { self.ex(plan, si, vi, l.end) + self.shapes[si][vi][l.end].head_w } else { x_end - 0.5 };
-                let size = ts.expression_size;
-                let label = if starts_here { l.label.clone() } else { format!("({})", l.label) };
+                let Some((xa, xb, label, ends_here)) = self.text_line_extent(plan, si, vi, l, techniques::Extent { m_first, m_last, x0, x_end }) else { continue };
+                let size = if l.role == "sul" || l.role == "barre" { ts.expression_size } else { sty.techniques.size };
                 let lw = text_width(&label, size, false);
                 let y = clear(xa, xb.max(xa + lw), size, above_at(c, xa, xb.max(xa + lw)), true);
                 let from = c.boxes.len();
+                if l.role != "sul" && l.role != "barre" {
+                    self.draw_technique_line(c, l, label, xa, xb, y, ends_here);
+                    c.link_to(from, (si, vi, 0), Drawn::TextLine(n));
+                    continue;
+                }
                 c.text_in(l.scope, xa, y, label, size, "start", "normal", l.role);
                 let lx = xa + lw + 0.4;
                 let ly = y - size * 0.35;
