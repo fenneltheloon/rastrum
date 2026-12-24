@@ -11,6 +11,8 @@
 }
 /* At the size of the music on paper (Typst sizes frames in em). */
 .rastrum-output svg { width: auto !important; height: auto !important; max-width: 100%; display: block; }
+/* Diagrams stay legible on a phone: they scroll sideways instead of shrinking. */
+.rastrum-diagram svg { min-width: 560px; }
 .rastrum-pages {
   display: flex;
   flex-wrap: wrap;

@@ -1,0 +1,119 @@
+#import "/docs/book.typ": book-page
+#import "/docs/templates/rastrum.typ": *
+#import "/docs/templates/diagram.typ": diagram
+
+#show: book-page.with(title: "Architecture")
+
+Rastrum is one engraving engine, `rastrum-core`, reached two ways. The `rastrum`
+command calls it natively; Typst documents call the same code compiled to
+WebAssembly. Both hand the engraving to the same Typst package, which sets the
+text and places the music on pages.
+
+#diagram(
+  alt: "The rastrum command, for editors and .ras files, and the WebAssembly plugin, for Typst documents, both call rastrum-core. It parses, evaluates and lays out a score. The engraving goes to the Typst package, which can send measured text widths back for a second layout, and the Typst compiler writes the pages.",
+  width: 540,
+  height: 796,
+  groups: (
+    (0, 240, 540, 210, "rastrum-core: the engine"),
+    (0, 600, 540, 90, "Syntax highlighting"),
+    (0, 706, 540, 90, "Building and shipping"),
+  ),
+  boxes: (
+    (12, 0, 116, 62, "plain", [*Editors*], [VS Code, Neovim, Zed, Helix, Emacs, JetBrains]),
+    (146, 0, 116, 62, "plain", [*Score*], [`.ras` files, joined with `#include`]),
+    (408, 0, 120, 62, "plain", [*Typst documents*], [yours, and this book]),
+    (12, 112, 250, 78, "plain", [*`rastrum-cli`*], [the `rastrum` command: compile, watch, live preview, language server. Typst, the package and the text fonts are built in]),
+    (298, 112, 88, 78, "plain", [*`rastrum-ide`*], [completion, hovers, hints, outline]),
+    (408, 112, 120, 78, "plain", [*`rastrum-plugin`*], [the engine as `rastrum.wasm`]),
+    (12, 264, 128, 50, "plain", [*Shared tables*], [commands, style, instruments]),
+    (206, 264, 128, 50, "note", [*Cached phases*], [an edit redoes only the work it affects]),
+    (400, 264, 128, 50, "plain", [*Glyph outlines*], [Bravura, or another SMuFL font]),
+    (12, 346, 128, 92, "engine", [*Parse*], [hand-written parser #linebreak() `parser.rs`]),
+    (206, 346, 128, 92, "engine", [*Evaluate*], [pitches, bars, cues, divisi, ossias, accidentals, condensing #linebreak() `model.rs`]),
+    (400, 346, 128, 92, "engine", [*Layout*], [spacing, system breaks, drawing #linebreak() `layout.rs`]),
+    (400, 502, 128, 74, "plain", [*Engraving*], [one SVG per system, and positioned text]),
+    (206, 502, 128, 74, "typst", [*Typst package*], [`lib.typ` measures and sets text, places systems]),
+    (12, 502, 128, 74, "typst", [*Typst compiler*], [lays out pages, writes PDF, SVG or PNG]),
+    (12, 624, 128, 54, "plain", [*Tree-sitter grammar*], [Neovim, Zed, Helix, Emacs]),
+    (206, 624, 128, 54, "plain", [*TextMate grammar*], [VS Code, JetBrains]),
+    (400, 624, 128, 54, "plain", [*Sublime syntax*], [code in Typst and this book]),
+    (12, 730, 250, 54, "plain", [*`rastrum-install`*], [builds the command, sets up the Typst package and editors]),
+    (278, 730, 250, 54, "plain", [*GitHub Actions*], [builds this book on each pull request; a tag ships the binaries, package and crates]),
+  ),
+  arrows: (
+    ((70, 62), (70, 112), "LSP"),
+    ((204, 62), (204, 112), "reads"),
+    ((468, 62), (468, 112), "via the package"),
+    ((262, 151), (298, 151), "uses"),
+    ((137, 190), (137, 240), "calls natively"),
+    ((342, 190), (342, 240), "reads tables"),
+    ((468, 190), (468, 240), "wraps"),
+    ((76, 314), (76, 346), none),
+    ((464, 314), (464, 346), none),
+    ((140, 392), (206, 392), "syntax tree"),
+    ((334, 392), (400, 392), "score"),
+    ((464, 438), (464, 502), none),
+    ((270, 502), (270, 450), "text widths, for a second layout"),
+    ((400, 539), (334, 539), "as JSON"),
+    ((206, 539), (140, 539), "content"),
+    ((334, 651), (400, 651), "generates"),
+  ),
+)
+
+= The engine
+<the-engine>
+`rastrum-core` compiles a score in phases:
+
++ #strong[Parse] (`parser.rs`): the main file and what it `#include`s become a
+  syntax tree (`ast.rs`).
++ #strong[Evaluate] (`model.rs`): the tree, the options and the style become a
+  score of parts, staves, voices and events. Pitches, bars and ties are
+  resolved here, and cues, divisi, ossias, accidentals and condensing applied.
++ #strong[Layout] (`layout.rs`): the score is spaced, broken into systems and
+  drawn.
+
+The result is one SVG per system, holding only the music, and a list of
+positioned texts, which Typst sets in the document's fonts. The host then puts
+the systems on pages.
+
+The engine has no text fonts, so it estimates how wide each text is. Where the
+estimate may be wrong (markup, another font, a show rule), the Typst package
+measures the text (`measure-texts`), and the engine lays the score out again
+with those widths. See
+#cross-link("/layout/text.typ", reference: <how-text-is-set>)[How text is set].
+
+Each phase is cached (`incremental.rs`), so an edit redoes only the work it
+affects. In a work with several movements, changing one lays out only that one.
+
+The parser, the editors and this book's reference pages all read the same
+tables of commands, style settings and instruments, so they agree on what
+exists.
+
+= The two routes
+<the-two-routes>
+- #strong[`rastrum score.ras`]: the command engraves natively, then has Typst
+  typeset a small document that passes the engraving to the package. The Typst
+  compiler, the package and the text fonts are built into the binary; a build
+  without the `embed-typst` feature runs the installed `typst` instead. See
+  #cross-link("/integration/cli.typ")[Command line].
+- #strong[A Typst document]: importing the package loads `rastrum.wasm`, which
+  engraves while Typst compiles. See
+  #cross-link("/integration/typst.typ")[Typst package].
+
+= Where things live
+<where-things-live>
+#table(
+  columns: 2,
+  table.header([Folder], [What it holds]),
+  [`crates/rastrum-core`], [The engine. Its build script extracts Bravura's glyph outlines from `assets/bravura`.],
+  [`crates/rastrum-cli`], [The `rastrum` command: compiling, watching, the live preview and the language server.],
+  [`crates/rastrum-ide`], [Completion, hovers, hints and navigation, independent of any editor.],
+  [`crates/rastrum-plugin`], [The WebAssembly plugin. `scripts/build-plugin.sh` builds it into the package.],
+  [`crates/rastrum-install`], [The installer: builds the command, and sets up the Typst package and editors.],
+  [`typst/rastrum`], [The Typst package: `lib.typ`, `rastrum.wasm` and the syntax for highlighting.],
+  [`editors`], [Editor extensions, the tree-sitter grammar and the TextMate grammar. The package's Sublime syntax is generated from the TextMate one.],
+  [`docs`], [This book.],
+)
+
+#cross-link("/design/editor-toolkit.typ")[The editor toolkit] describes the
+language server and the live preview in more detail.

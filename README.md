@@ -204,6 +204,8 @@ Highlights:
 
 ## Architecture
 
+[Architecture](docs/design/architecture.typ) in the book has a diagram of how these fit together.
+
 ```
 crates/rastrum-core     parser → semantic model → engraver → SVG + text overlays
   build.rs              extracts Bravura outlines + SMuFL metadata into a compact table

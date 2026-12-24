@@ -77,6 +77,7 @@
     - #chapter("integration/rust.typ")[Rust library]
     - #chapter("integration/mdbook.typ")[Documentation preprocessor]
     = Design notes
+    - #chapter("design/architecture.typ")[Architecture]
     - #chapter("design/editor-toolkit.typ")[The editor toolkit]
     - #chapter("design/playback.typ")[Playback (proposal)]
     - #chapter("design/releasing.typ")[Releasing]
