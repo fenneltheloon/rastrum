@@ -46,6 +46,10 @@ A part score's pages are laid out as in Dorico's part layouts:
   gives the part's name and the title, and the page number is in the outer top
   corner: on the right of a right-hand page and on the left of a left-hand one.
 
+A part score has later pages when it has a
+#cross-link("/layout/pages.typ", reference: <paper>)[paper size]; without one, its page is fitted to the
+music like any other.
+
 #example(page: true, part: "violin", ```rastrum
 #set info(title: [Perpetuum], composer: [A. Composer], copyright: [© 2026 A. Composer])
 #set page(paper: "a6")

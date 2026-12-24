@@ -23,9 +23,10 @@ them as `@local/rastrum:0.1.0`. `--root` sets the project root for Typst's file
 access.
 
 ```sh
-rastrum compile score.ras                              # score.pdf, A4
+rastrum compile score.ras                              # score.pdf, the page fitted to the music
+rastrum compile score.ras --paper a4                   # on A4, over as many pages as it takes
 rastrum compile score.ras --paper letter --landscape
-rastrum compile motif.ras --paper auto -o motif.svg     # page fits the music, with narrow margins
+rastrum compile score.ras --paper auto -o score.svg     # fitted to the music, whatever paper the score sets
 rastrum compile score.ras --condensed --staff-space 1.3
 rastrum compile score.ras --set spacing.factor=1.2 --set text.font="EB Garamond"
 rastrum compile article.typ

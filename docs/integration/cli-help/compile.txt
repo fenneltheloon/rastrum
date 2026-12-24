@@ -27,11 +27,11 @@ Output:
       --ppi <N>          Resolution for PNG output [default: 144]
 
 Engraving:
-      --paper <SIZE>            Paper: a4 (default), a3, letter, …, any Typst
-                                paper name, a size like `230mm x 305mm`, or
-                                `auto` to fit the page to the music
-                                (`page.size`)
-      --landscape               Rotate the paper (`page.orientation`)
+      --paper <SIZE>            Paper: auto (default: the page fits the music),
+                                a4, letter, …, any Typst paper name, or a size
+                                like `230mm x 305mm` (`page.size`)
+      --landscape               Rotate the paper given by `--paper` or the score
+                                (`page.orientation`)
       --staff-space <MM>        Distance between staff lines, in mm unless a
                                 unit is given (`page.staff-space`)
       --set <KEY=VALUE>         Override a style setting (repeatable), e.g.

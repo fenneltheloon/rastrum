@@ -80,10 +80,10 @@ style_group!(LayoutStyle, "layout", "Layout", "What kind of output the file is, 
 });
 
 style_group!(PageStyle, "page", "Page", "Paper, margins and the size of the music on the page. Used by the CLI and by `score-document`; the engraver itself only needs the resulting line width." {
-    size: String = s("a4"); "Paper size: a named size (`a4`, `a5`, `a3`, `us-letter`/`letter`, `us-legal`/`legal`, `us-tabloid`/`tabloid`, `iso-b4`/`b4`, `jis-b5`, `concert` (9×12 in), `part` (9.5×12.5 in), … — see the paper size reference), `auto` (the page shrinks to fit the music, for snippets), or a custom size such as `210mm x 297mm`, `9in x 12in` or `180mm x auto`."
-    orientation: String = s("portrait"); "`portrait` or `landscape`."
-    width: String = s(""); "Overrides the paper width: a length (`180mm`, `7in`, `500pt`) or `auto` to fit the widest system (systems then break only at `#break`)."
-    height: String = s(""); "Overrides the paper height: a length or `auto` to fit all systems on one page."
+    size: String = s("auto"); "Paper size: `auto` (the default: the page is sized to fit the music, all of it on one page), a named size (`a4`, `a5`, `a3`, `us-letter`/`letter`, `us-legal`/`legal`, `us-tabloid`/`tabloid`, `iso-b4`/`b4`, `jis-b5`, `concert` (9×12 in), `part` (9.5×12.5 in), … — see the paper size reference), or a custom size such as `210mm x 297mm`, `9in x 12in` or `180mm x auto`."
+    orientation: String = s("portrait"); "`portrait` or `landscape`. Turns a named or custom paper size; a page sized to fit the music has nothing to turn."
+    width: String = s(""); "Sets the page width, or overrides the paper's: a length (`180mm`, `7in`, `500pt`) or `auto` to fit the widest system (systems then break only at `#break`)."
+    height: String = s(""); "Sets the page height, or overrides the paper's: a length or `auto` to fit all systems on one page."
     margin_top: String = s("auto"); "Top margin: a length, or `auto`: 15mm on paper; 4mm when the page size is `auto`, or 10mm if a later page has a running header or a page number at the top."
     margin_bottom: String = s("auto"); "Bottom margin: a length, or `auto`: 18mm on paper; 4mm when the page size is `auto`, or 10mm if a copyright line or page numbers go there."
     margin_left: String = s("auto"); "Left margin: a length, or `auto`: 15mm on paper, 4mm when the page size is `auto`."
@@ -912,10 +912,32 @@ impl Style {
         self.layout.bars_per_system.trim().parse::<usize>().ok().filter(|n| *n > 0)
     }
 
-    /// Whether the page shrinks to fit the music: `page.size` is `auto`, or
-    /// the width and the height both are.
+    /// Whether the page shrinks to fit the music: the width and the height
+    /// are both `auto`, or `page.size` is and at most one of them is set.
     pub fn page_fits_music(&self) -> bool {
-        self.page.size.trim().eq_ignore_ascii_case("auto") || self.page_size_mm() == (None, None)
+        match self.page_size_mm() {
+            (None, None) => true,
+            (Some(_), Some(_)) => false,
+            _ => self.page.size.trim().eq_ignore_ascii_case("auto"),
+        }
+    }
+
+    /// Page settings that need a sheet of paper, on a page sized to fit the
+    /// music: they do nothing useful there, so the host warns about them.
+    pub fn settings_without_paper(&self) -> Vec<String> {
+        let (w, h) = self.page_size_mm();
+        let mut v = Vec::new();
+        let mut warn = |key: &str, what: &str| v.push(format!("`{key}` {what}, but the page is sized to fit the music; name a paper size, such as `#set page(paper: \"a4\")`"));
+        if self.page.orientation == "landscape" && w.is_none() && h.is_none() {
+            warn("page.orientation", "turns the paper");
+        }
+        if self.page.binding != "none" && (w.is_none() || h.is_none()) {
+            warn("page.binding", "binds sheets of one size");
+        }
+        if self.layout.template == "blank" && self.layout.blank_pages > 1 && self.layout.blank_systems.trim() == "auto" && h.is_none() {
+            warn("layout.blank-pages", "fills pages with staves");
+        }
+        v
     }
 
     /// The margins in mm: top, right, bottom, left. An `auto` margin is
@@ -1617,12 +1639,15 @@ mod tests {
             st.margins_mm()
         };
         let paper = (15.0, 15.0, 18.0, 15.0);
-        assert_eq!(m(json!({})), paper);
+        assert_eq!(m(json!({"page.size": "a4"})), paper);
         assert_eq!(m(json!({"page.size": "a5"})), paper);
         // One free dimension is still a page of paper, or a scroll of it.
-        assert_eq!(m(json!({"page.height": "auto"})), paper);
+        assert_eq!(m(json!({"page.size": "a4", "page.height": "auto"})), paper);
         assert_eq!(m(json!({"page.size": "180mm x auto"})), paper);
+        // A width and a height are a paper size of their own.
+        assert_eq!(m(json!({"page.width": "9in", "page.height": "12in"})), paper);
         let snippet = (4.0, 4.0, 4.0, 4.0);
+        assert_eq!(m(json!({})), snippet);
         assert_eq!(m(json!({"page.size": "auto"})), snippet);
         assert_eq!(m(json!({"page.size": "auto", "page.width": "120mm"})), snippet);
         assert_eq!(m(json!({"page.width": "auto", "page.height": "auto"})), snippet);

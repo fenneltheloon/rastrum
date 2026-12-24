@@ -542,6 +542,9 @@ W0002, "style setting", r##"A style setting is unknown or has a value it does no
 used. `rastrum style` lists every setting. (In a set rule, an unknown setting
 is an error, E0116.)
 
+It is also given for a page setting that needs paper (`flipped`, `binding`,
+`blank-pages`) when no paper size is set and the page is sized to fit the music.
+
 ```rastrum
 #set accidentals(duration: baroque)
 #part(violin)[ c8 d e f ]

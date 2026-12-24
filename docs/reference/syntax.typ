@@ -17,7 +17,7 @@ commands (blocks).
 #tempo(4=120, parens: true)[Allegro]            tempo mark
 #transpose(concert)                             concert-pitch score
 #set info(title: [Sonata], composer: "…")       header fields
-#set page(paper: "a5", margin: 15mm)            paper and margins (a length or `auto`)
+#set page(paper: "a5", margin: 15mm)            paper (default: fits the music) and margins
 #set text(size: 9pt)                            set rule: settings for every text
 #show tempo: set text(weight: "regular")        show-set rule: one element's text
 #show "pizz.": smallcaps                        show rule: how text is shown
