@@ -246,7 +246,6 @@ Working now: everything shown in `examples/` (piano, harp pedal diagrams and org
 
 Planned:
 - cross-staff beaming
-- slash and rhythm notation
 - tremolos
 - courtesy key/time signatures at line ends
 - MIDI and MusicXML export

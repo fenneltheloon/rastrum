@@ -447,6 +447,9 @@ impl Engraver<'_> {
             let above = !(rhythms && self.tab_dir(ea) == Dir::Up);
             let sign = if above { -1.0 } else { 1.0 };
             let edge = |k: usize| -> Option<f64> {
+                if self.tab_slash(&v.events[k]) {
+                    return Some(sign * 1.2);
+                }
                 let ys = v.events[k].heads.iter().map(|h| self.tab_y(si, h));
                 let y = if above { ys.reduce(f64::min) } else { ys.reduce(f64::max) }?;
                 Some(y + sign * size * 0.5)
@@ -756,6 +759,9 @@ mod tests {
         let letters = "#set tab(slur-letters: true, show: tab)\n#part(guitar)[ (5s3 8 7s3 5s3) r r2 ]";
         assert_eq!(texts(letters, &["slur-letter"]), ["H", "P"]);
         assert!(texts(&letters.replace("true", "false"), &["slur-letter"]).is_empty());
+        // Between rhythmic slashes, whatever their pitch, a slur is on the middle of the staff.
+        let slashes = |m: &str| engraved(&format!("#part(guitar)[ #tab(show: tab) #notehead(slash)[ {m} ] ]")).svg;
+        assert_eq!(slashes("(b4 b) #slide b r"), slashes("(g4 g) #slide g r"));
         let svg = |m: &str| engraved(&format!("#part(guitar)[ #tab(show: tab) {m} ]")).svg;
         let triplet = "#part(guitar)[ #tab(show: tab) #tuplet(3)[ 5s3 8 7s3 5s3 ] r4 r2 ]";
         assert_ne!(svg("(5s3 4 7s3) r2"), svg("5s3 4 7s3 r2"));

@@ -3,12 +3,14 @@
 //! A tab staff has one line per string, `tab.line-spacing` apart, string 1 at
 //! the top. Notes are fret numbers on their string's line; with rhythms, stems
 //! stand clear of the staff (or start at the fret numbers), and beams are
-//! horizontal at the stems' outer ends. Every choice follows the `tab` style
+//! horizontal at the stems' outer ends. Notes with slash noteheads are rhythmic
+//! slashes on the middle of the staff, with their stems joined to them. Every choice follows the `tab` style
 //! group.
 
 use super::techniques::Extent;
 use super::{flag_glyph, rest_glyph, staff_half_height, time_sig_width, Engraver, SystemPlan};
 use crate::ast::{Articulation, Technique};
+use crate::instruments::Notehead;
 use crate::model::{Dir, EvKind, Event, Head};
 use crate::render::{text_width, Canvas, Drawn};
 use crate::glyphs::glyph;
@@ -61,9 +63,26 @@ impl<'a> Engraver<'a> {
         }
     }
 
+    /// Whether event `ei` is a rhythmic slash rather than fret numbers.
+    pub(super) fn tab_slash(&self, e: &Event) -> bool {
+        e.is_rhythmic_slash(&self.st.noteheads.shape)
+    }
+
+    /// Whether rhythmic slash `ei` continues a tie from the slash before.
+    fn slash_tied_in(&self, si: usize, vi: usize, ei: usize) -> bool {
+        let events = &self.s.staves[si].voices[vi].events;
+        let Some(prev) = ei.checked_sub(1).map(|i| &events[i]) else { return false };
+        let same = |p: &Head| events[ei].heads.iter().any(|h| h.pitch.semitones() == p.pitch.semitones());
+        self.tab_slash(prev) && self.tab_slash(&events[ei]) && prev.heads.iter().any(|p| p.tie && same(p))
+    }
+
+    /// The glyph of a rhythmic slash.
+    fn tab_slash_glyph(e: &Event) -> &'static str {
+        super::head_glyph(e.log, Notehead::Slash)
+    }
+
     /// The label of a fret number: the fret, `X` for a dead note, `?` when no
-    /// string can play the note.
-    /// Harmonics add the touched fret: `<12>`, `5(17)`.
+    /// string can play the note. Harmonics add the touched fret: `<12>`, `5(17)`.
     fn fret_label_in(&self, e: &Event, h: &Head) -> String {
         let f = Self::fret_label(h);
         let around = |how: &str, f: &str| match how {
@@ -100,7 +119,7 @@ impl<'a> Engraver<'a> {
     fn tied_in(&self, si: usize, vi: usize, ei: usize, h: &Head) -> bool {
         let v = &self.s.staves[si].voices[vi];
         let Some(prev) = ei.checked_sub(1).map(|i| &v.events[i]) else { return false };
-        prev.kind == EvKind::Note && prev.heads.iter().any(|p| p.tie && p.pitch.semitones() == h.pitch.semitones())
+        prev.kind == EvKind::Note && !self.tab_slash(prev) && prev.heads.iter().any(|p| p.tie && p.pitch.semitones() == h.pitch.semitones())
     }
 
     fn fret_shown(&self, si: usize, vi: usize, ei: usize, h: &Head) -> Shown {
@@ -138,8 +157,13 @@ impl<'a> Engraver<'a> {
         }
     }
 
+    /// What stands on the staff for a note: its fret numbers, or one slash on
+    /// the middle.
     pub(super) fn frets_of(&self, si: usize, vi: usize, ei: usize, size: f64) -> Vec<Fret> {
         let e = &self.s.staves[si].voices[vi].events[ei];
+        if self.tab_slash(e) {
+            return vec![Fret { y: 0.0, w: glyph(Self::tab_slash_glyph(e)).width(), label: String::new(), shown: Shown::Hidden }];
+        }
         e.heads
             .iter()
             .map(|h| {
@@ -180,6 +204,7 @@ impl<'a> Engraver<'a> {
             for ei in 0..st.voices[vi].events.len() {
                 let e = &st.voices[vi].events[ei];
                 let frets = if e.kind == EvKind::Note { self.frets_of(si, vi, ei, size) } else { vec![] };
+                let slash = self.tab_slash(e).then(|| glyph(Self::tab_slash_glyph(e)).width());
                 let dir = self.tab_dir(e);
                 let sh = &mut self.shapes[si][vi][ei];
                 sh.x_off = 0.0;
@@ -190,13 +215,13 @@ impl<'a> Engraver<'a> {
                 }
                 match e.kind {
                     EvKind::Note => {
-                        let w = frets.iter().map(|f| f.w).fold(0.0, f64::max);
+                        let w = slash.unwrap_or_else(|| frets.iter().map(|f| f.w).fold(0.0, f64::max));
                         let half_head = sh.head_w / 2.0;
                         let mut left = (w / 2.0 - half_head).max(0.0) + 0.1;
                         left += grace_widths[ei];
                         let mut right = half_head + w / 2.0 + 0.1;
                         if e.dots > 0 && tab.rhythms {
-                            if ts.dots == "next-to-notes" {
+                            if ts.dots == "next-to-notes" || slash.is_some() {
                                 right += 0.3 + 0.5 * e.dots as f64;
                             } else {
                                 right = right.max(half_head + 0.5 + 0.5 * e.dots as f64);
@@ -386,6 +411,11 @@ impl<'a> Engraver<'a> {
             }
             EvKind::Note => {}
         }
+        if self.tab_slash(e) {
+            let stem = self.draw_tab_slash(c, si, vi, ei, cx);
+            self.draw_tab_graces(c, si, vi, ei, cx - glyph(Self::tab_slash_glyph(e)).width() / 2.0);
+            return stem;
+        }
         let size = ts.fret_size;
         let frets = self.frets_of(si, vi, ei, size);
         let visible: Vec<&Fret> = frets.iter().filter(|f| f.shown != Shown::Hidden).collect();
@@ -420,12 +450,8 @@ impl<'a> Engraver<'a> {
         let mut stem = None;
         if tab.rhythms && e.log >= 2 {
             let (sx, inner, outer) = self.tab_stem(si, cx, &frets, dir, enclosure);
-            let t = self.st.notes.stem_thickness;
             if sh.beam.is_none() {
-                c.line(sx, inner, sx, outer, t);
-                if let Some(fg) = flag_glyph(e.log, dir == Dir::Up) {
-                    c.glyph(fg, sx - t / 2.0, outer);
-                }
+                self.draw_tab_stem(c, e, dir, (sx, inner, outer));
             }
             stem = Some((sx, inner, outer));
             // Rhythm dots.
@@ -451,11 +477,86 @@ impl<'a> Engraver<'a> {
                 }
             }
         }
-        // Grace notes: small fret numbers to the left.
+        self.draw_tab_graces(c, si, vi, ei, cx - visible.iter().map(|f| f.w).fold(0.0, f64::max) / 2.0);
+        stem
+    }
+
+    /// An unbeamed stem with its flag.
+    fn draw_tab_stem(&self, c: &mut Canvas, e: &Event, dir: Dir, (x, inner, outer): (f64, f64, f64)) {
+        let t = self.st.notes.stem_thickness;
+        c.line(x, inner, x, outer, t);
+        if let Some(fg) = flag_glyph(e.log, dir == Dir::Up) {
+            c.glyph(fg, x - t / 2.0, outer);
+        }
+    }
+
+    /// Draw a rhythmic slash centred at `cx` on the middle of the staff, with
+    /// its dots; returns its stem (x, inner, outer) when it has one. The stem
+    /// always joins the slash, whatever `tab.stem-end` says of fret numbers.
+    fn draw_tab_slash(&self, c: &mut Canvas, si: usize, vi: usize, ei: usize, cx: f64) -> Option<(f64, f64, f64)> {
+        let st = &self.s.staves[si];
+        let tab = st.tab.as_ref().unwrap();
+        let ts = &self.st.tab;
+        let e = &st.voices[vi].events[ei];
+        let dir = self.tab_dir(e);
+        let name = Self::tab_slash_glyph(e);
+        let g = glyph(name);
+        let half_w = g.width() / 2.0;
+        if !tab.rhythms {
+            // With no ties to join them, tied slashes would read as strums.
+            if !self.slash_tied_in(si, vi, ei) {
+                c.glyph(name, cx - half_w, 0.0);
+            }
+            return None;
+        }
+        c.glyph(name, cx - half_w, 0.0);
+        // Dots go in the space at (or just above) the middle of the staff.
+        let ds = self.st.notes.dot_scale;
+        let dot_y = if tab.strings % 2 == 0 { 0.0 } else { -tab.line_spacing / 2.0 };
+        for d in 0..e.dots {
+            c.glyph_scaled("augmentationDot", cx + half_w + 0.25 + d as f64 * 0.5 * ds, dot_y, ds, ds);
+        }
+        if e.log < 2 {
+            return None;
+        }
+        let sign = if dir == Dir::Up { -1.0 } else { 1.0 };
+        // Where the stem meets the slash: the font's anchor at its upper right
+        // (stem up) or lower left corner, or the stroke above its centre.
+        let left = cx - half_w;
+        let t = self.st.notes.stem_thickness;
+        let (x, join) = if ts.slash_stem_align == "centered" {
+            // A black slash is one stroke through its centre; the upper stroke
+            // of a hollow one passes about halfway up.
+            (cx, if e.log == 2 { sign * g.bbox[3] / 2.0 } else { 0.0 })
+        } else if dir == Dir::Up {
+            let (ax, ay) = g.anchor("stemUpSE").unwrap_or((g.width(), g.top()));
+            (left + ax - t / 2.0, ay)
+        } else {
+            let (ax, ay) = g.anchor("stemDownNW").unwrap_or((0.0, g.bottom()));
+            (left + ax + t / 2.0, ay)
+        };
+        let inner = join + sign * ts.slash_stem_gap;
+        let outer = sign * (staff_half_height(st) + ts.stem_length).max(sign * inner + 1.0);
+        if self.shapes[si][vi][ei].beam.is_none() {
+            self.draw_tab_stem(c, e, dir, (x, inner, outer));
+        }
+        Some((x, inner, outer))
+    }
+
+    /// Grace notes: small fret numbers to the left of the main note, whose
+    /// left side is at `left`.
+    fn draw_tab_graces(&self, c: &mut Canvas, si: usize, vi: usize, ei: usize, left: f64) {
+        let st = &self.s.staves[si];
+        let tab = st.tab.as_ref().unwrap();
+        let ts = &self.st.tab;
+        let e = &st.voices[vi].events[ei];
+        let size = ts.fret_size;
+        let half = staff_half_height(st);
+        let dir = self.tab_dir(e);
         if !e.graces.is_empty() {
             let gs = ts.grace_scale;
             let gsize = size * gs;
-            let mut gx = cx - visible.iter().map(|f| f.w).fold(0.0, f64::max) / 2.0 - 0.3;
+            let mut gx = left - 0.3;
             for g in e.graces.iter().rev() {
                 let labels: Vec<(f64, String)> = g.heads.iter().map(|h| (self.tab_y(si, h), Self::fret_label(h))).collect();
                 let w = labels.iter().map(|(_, l)| text_width(l, gsize, false)).fold(0.0, f64::max);
@@ -482,7 +583,6 @@ impl<'a> Engraver<'a> {
                 gx -= w + 0.35;
             }
         }
-        stem
     }
 
     /// Horizontal beams at the stems' outer ends.
@@ -527,6 +627,7 @@ impl<'a> Engraver<'a> {
     #[allow(clippy::too_many_arguments)]
     fn draw_tab_ties(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, vi: usize, m_first: usize, m_last: usize, x_end: f64) {
         let ts = &self.st.tab;
+        self.draw_tab_slash_ties(c, plan, si, vi, m_first, m_last, x_end);
         if !matches!(ts.ties.as_str(), "show" | "parentheses-with-ties") {
             return;
         }
@@ -537,6 +638,9 @@ impl<'a> Engraver<'a> {
                 continue;
             }
             let Some(next) = v.events.get(ei + 1).filter(|n| n.kind == EvKind::Note) else { continue };
+            if self.tab_slash(e) || self.tab_slash(next) {
+                continue;
+            }
             let frets = self.frets_of(si, vi, ei, size);
             let next_frets = if next.measure <= m_last { self.frets_of(si, vi, ei + 1, size) } else { vec![] };
             let x = self.ex(plan, si, vi, ei) + self.shapes[si][vi][ei].head_w / 2.0;
@@ -562,6 +666,36 @@ impl<'a> Engraver<'a> {
                     let ss = &self.st.slurs;
                     c.linked((si, vi, ei), Drawn::Tie, |c| c.curve(x1, y, x2, y, bulge, ss.tie_midpoint_thickness, ss.tie_endpoint_thickness));
                 }
+            }
+        }
+    }
+
+    /// Ties between rhythmic slashes. They are part of the rhythm, so they are
+    /// drawn whenever the staff shows rhythms, whatever `tab.ties` says of
+    /// fret numbers: one tie for each slash, on the side away from the stems.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_tab_slash_ties(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, vi: usize, m_first: usize, m_last: usize, x_end: f64) {
+        let st = &self.s.staves[si];
+        if !st.tab.as_ref().is_some_and(|t| t.rhythms) {
+            return;
+        }
+        let v = &st.voices[vi];
+        for (ei, pair) in v.events.windows(2).enumerate() {
+            let (e, next) = (&pair[0], &pair[1]);
+            if e.measure < m_first || e.measure > m_last || !self.slash_tied_in(si, vi, ei + 1) {
+                continue;
+            }
+            let side = |ei: usize, right: bool| {
+                let w = glyph(Self::tab_slash_glyph(&v.events[ei])).width() / 2.0;
+                self.ex(plan, si, vi, ei) + self.shapes[si][vi][ei].head_w / 2.0 + if right { w } else { -w }
+            };
+            let sign = if self.tab_dir(e) == Dir::Up { 1.0 } else { -1.0 };
+            let x1 = side(ei, true) + 0.1;
+            let x2 = if next.measure <= m_last { side(ei + 1, false) - 0.1 } else { x_end - 0.2 };
+            if x2 > x1 {
+                let ss = &self.st.slurs;
+                let y = 0.8 * sign;
+                c.linked((si, vi, ei), Drawn::Tie, |c| c.curve(x1, y, x2, y, 0.6 * sign, ss.tie_midpoint_thickness, ss.tie_endpoint_thickness));
             }
         }
     }
@@ -673,5 +807,62 @@ fn dashed_arc(c: &mut Canvas, x1: f64, x2: f64, y: f64, bulge: f64, t: f64) {
     for i in (0..n).step_by(2) {
         let (a, b) = (pt(i as f64 / n as f64), pt((i + 1) as f64 / n as f64));
         c.line(a.0, a.1, b.0, b.1, t);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    const SLASH: &str = "<use xlink:href=\"#g-noteheadSlashVerticalEnds\"";
+
+    fn engrave(src: &str) -> crate::Output {
+        let out = crate::engrave(src, &crate::Options::default()).unwrap();
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+        out
+    }
+
+    fn svg(src: &str) -> String {
+        engrave(src).systems.iter().map(|s| s.svg.clone()).collect()
+    }
+
+    fn frets(src: &str) -> usize {
+        engrave(src).systems.iter().flat_map(|s| &s.texts).filter(|t| t.role == "tab").count()
+    }
+
+    #[test]
+    fn slash_noteheads_are_slashes_on_tab() {
+        let src = "#part(guitar)[ #tab(show: tab) e4 #notehead(slash)[ b b ] g ]";
+        assert_eq!(svg(src).matches(SLASH).count(), 2);
+        assert_eq!(frets(src), 2);
+        // Set for the score, or from a point in the music on.
+        assert_eq!(frets("#set noteheads(shape: slash)\n#part(guitar)[ #tab(show: tab) e4 b b g ]"), 0);
+        assert_eq!(frets("#part(guitar)[ #tab(show: tab) e4 #set noteheads(shape: slash) b b g ]"), 1);
+        // On both staves when the tab is linked to notation.
+        assert_eq!(svg("#part(guitar)[ #notehead(slash)[ b4 b b b ] ]").matches(SLASH).count(), 8);
+        // Other shapes keep their fret numbers.
+        assert_eq!(frets("#part(guitar)[ #tab(show: tab) e4 #notehead(x)[ b b ] g ]"), 4);
+    }
+
+    #[test]
+    fn slashes_need_no_playable_pitch() {
+        // `engrave` asserts that nothing warns: C1 is below the guitar.
+        svg("#part(guitar)[ #tab(show: tab) #notehead(slash)[ c,,,4 c c c ] ]");
+    }
+
+    #[test]
+    fn slash_stems_follow_their_settings() {
+        let with = |set: &str| svg(&format!("#set tab({set})\n#part(guitar)[ #tab(show: tab) #notehead(slash)[ b4 b b b ] ]"));
+        let default = svg("#part(guitar)[ #tab(show: tab) #notehead(slash)[ b4 b b b ] ]");
+        assert_eq!(default, with("slash-stem-align: edge, slash-stem-gap: 0"));
+        assert_ne!(default, with("slash-stem-align: centered"));
+        assert_ne!(default, with("slash-stem-gap: 0.25"));
+        // The stem joins the slash wherever fret numbers' stems start.
+        assert_eq!(default, with("stem-end: innermost-note"));
+    }
+
+    #[test]
+    fn tied_slashes() {
+        // Under notation, without rhythms, only the first of two tied slashes.
+        assert_eq!(svg("#part(guitar)[ #notehead(slash)[ b4~ b b b ] ]").matches(SLASH).count(), 7);
+        assert_eq!(svg("#part(guitar)[ #tab(show: tab) #notehead(slash)[ b4~ b b b ] ]").matches(SLASH).count(), 4);
     }
 }

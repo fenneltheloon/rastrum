@@ -199,6 +199,44 @@ finger touches the string, 12 unless you say otherwise.
 fret is written. Slides, vibrato, artificial harmonics and open ties work for
 every instrument, see #cross-link("/guide/articulations.typ", reference: <slides-and-vibrato>)[Slides, vibrato and harmonics].
 
+= Rhythmic slashes
+<rhythmic-slashes>
+To give a strumming rhythm and leave the fingering to the player, write the
+notes with slash noteheads: `#notehead(slash)[ … ]` for a passage, or
+`#set noteheads(shape: slash)` from there on (see
+#cross-link("/guide/noteheads.typ", reference: <notehead-shapes>)[Notehead shapes]). The tab
+staff then draws slashes on its middle line in place of fret numbers, with
+stems, beams, dots and ties when it shows rhythms:
+
+```rastrum
+#time(4/4)
+#part(electric-guitar)[
+  #tab(show: tab)
+  <e,, b' e>4 #notehead(slash)[ b'4 b8 b b4 | b4. b8~ b2 ] |.
+]
+```
+
+The pitch only places the slash on the notation staff, so any pitch will do,
+and it does not affect the frets chosen for the notes around it. A tab staff
+without rhythms draws the slashes without stems, and leaves out those tied to
+the one before.
+
+The stem joins the corner of the slash: the upper right corner when it points
+up, the lower left when it points down. `tab.slash-stem-gap` opens a gap between
+the two. With `tab.slash-stem-align` set to `centered`, stems stand over the
+middle of the slash instead:
+
+```rastrum
+#time(4/4)
+#set tab(slash-stem-align: centered)
+#part(electric-guitar)[
+  #tab(show: tab) #notehead(slash)[ b4 b8 b b4 b8 b | b2. b4 ] |.
+]
+```
+
+For slashes with no stems, one a beat, write `/` or `#slashes` (see
+#cross-link("/guide/repeats.typ", reference: <rhythm-slashes>)[Rhythm slashes]).
+
 = Tunings
 <tunings>
 Every fretted instrument starts in its standard tuning. `#tuning` changes it,
@@ -272,6 +310,12 @@ engraving practice:
   [`tab.stem-enclosure-align`],
   [`edge`],
   [`edge`, `centered`],
+  [`tab.slash-stem-align`],
+  [`edge`],
+  [`edge`, `centered`, for #link(<rhythmic-slashes>)[rhythmic slashes]],
+  [`tab.slash-stem-gap`],
+  [0],
+  [gap between a rhythmic slash and its stem; 0 joins them],
   [`tab.grace-stems`],
   [`true`],
   [stems on grace notes when the tab has rhythms],
@@ -280,7 +324,7 @@ engraving practice:
   [size of grace-note fret numbers],
   [`tab.dots`],
   [`outside-staff`],
-  [`outside-staff`, `next-to-notes`],
+  [`outside-staff`, `next-to-notes`; always next to rhythmic slashes],
   [`tab.enclosures`],
   [`none`],
   [`none`, `ellipse`, `rounded-rectangle`, for notes longer than a quarter],
