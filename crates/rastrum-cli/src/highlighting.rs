@@ -1,0 +1,222 @@
+//! Tests of the TextMate grammar: what it highlights, against what the
+//! compiler reads. They run the Sublime syntax generated from it (see
+//! [`crate::sublime_syntax`]), as Typst does.
+
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+
+use rastrum_core::commands::{self, Body, Scope};
+use syntect::parsing::{ParseState, ScopeStack, SyntaxDefinition, SyntaxSet, SyntaxSetBuilder};
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+struct Highlighter(SyntaxSet);
+
+/// A stretch of text with its innermost scope (`""` for none).
+#[derive(Debug)]
+struct Token {
+    range: Range<usize>,
+    scope: String,
+}
+
+impl Highlighter {
+    fn new() -> Self {
+        let json = std::fs::read_to_string(root().join("editors/vscode/syntaxes/rastrum.tmLanguage.json")).unwrap();
+        let mut set = SyntaxSetBuilder::new();
+        set.add(SyntaxDefinition::load_from_str(&crate::sublime_syntax::generate(&json), true, None).unwrap());
+        Highlighter(set.build())
+    }
+
+    fn tokens(&self, src: &str) -> Vec<Token> {
+        let mut state = ParseState::new(&self.0.syntaxes()[0]);
+        let mut stack = ScopeStack::new();
+        let mut out: Vec<Token> = vec![];
+        let mut line_start = 0;
+        for line in src.split_inclusive('\n') {
+            let mut at = 0;
+            let mut push = |r: Range<usize>, stack: &ScopeStack| {
+                if !line[r.clone()].trim().is_empty() {
+                    let scope = if stack.len() > 1 { stack.as_slice().last().unwrap().build_string() } else { String::new() };
+                    out.push(Token { range: line_start + r.start..line_start + r.end, scope });
+                }
+            };
+            for (i, op) in state.parse_line(line, &self.0).unwrap() {
+                push(at..i, &stack);
+                at = i;
+                stack.apply(&op).unwrap();
+            }
+            push(at..line.len(), &stack);
+            line_start += line.len();
+        }
+        out
+    }
+
+    /// The innermost scope of the first `word` in `src`, with its token.
+    fn scope_of(&self, src: &str, word: &str) -> (String, String) {
+        let at = src.find(word).unwrap_or_else(|| panic!("no `{word}` in `{src}`"));
+        let t = self.tokens(src).into_iter().find(|t| t.range.contains(&at)).unwrap();
+        (t.scope, src[t.range].trim().to_string())
+    }
+}
+
+/// `(source, word, scope)`: the token `word` has a scope that starts with this.
+const CASES: &[(&str, &str, &str)] = &[
+    // Words of arguments and text are not notes.
+    ("#set info(title: [x], subtitle: [D major for Double Bass], composer: [y])", "D major for Double Bass", "string.unquoted.content"),
+    ("#set info(title: [Josefin's Waltz], composer: [y])", "composer", "variable.parameter.option"),
+    ("#set info(title: [Josefin's Waltz])", "Josefin's Waltz", "string.unquoted.content"),
+    ("#set chords(half-diminished: \"slashed-circle-7\")", "chords", "entity.name.type.element"),
+    ("#set chords(half-diminished: \"slashed-circle-7\")", "half-diminished", "variable.parameter.option"),
+    ("#set page(margin: (left: 10mm, bottom: 5mm))", "bottom", "variable.parameter.option"),
+    ("#set mark(enclosure: circle)", "circle", "support.constant.property-value"),
+    ("#show names: none", "names", "entity.name.type.element"),
+    ("#show names: none", "none", "constant.language"),
+    ("#show @oboe: none", "@oboe", "entity.name.type.label"),
+    ("#show \"pizz.\": smallcaps", "smallcaps", "support.constant.property-value"),
+    ("#show mark: set text(fill: red) c4", "c", "variable.parameter.pitch"),
+    ("#show mark: upper\nc4", "c", "variable.parameter.pitch"),
+    ("#tempo(4=96)[Allegro [a b] c] d", "Allegro ", "string.unquoted.content"),
+    ("#tempo(4=96)[Allegro [a b] c] d", "d", "variable.parameter.pitch"),
+    ("#tempo(4=96) d", "d", "variable.parameter.pitch"),
+    ("#part(cello, name: \"Cello\")[ c4 ]", "cello", "entity.name.type.label"),
+    ("#lyrics(verse: \"1.\")[ glad day ] c", "glad", "string.unquoted.lyric"),
+    ("#lyrics[ a- bed ]", "a", "string.unquoted.lyric"),
+    ("#chords[ Bb7(#9)/F s2 ]", "Bb7(#9)/F", "string.unquoted.chord"),
+    ("#let changes = [ Cmaj7 c8[ d] F ped ] e", "F ped", "string.unquoted.chord"),
+    // Notes and what is attached to them.
+    ("f#4", "#", "constant.character.accidental"),
+    ("c4_ d", "_", "keyword.operator.articulation"),
+    ("d_ e", "d", "variable.parameter.pitch"),
+    ("c4^3 d", "^3", "constant.numeric.fingering"),
+    ("c4-sfzp d", "-sfzp", "support.function.dynamic"),
+    ("c4^\"dolce\" d", "dolce", "string.quoted.double.markup"),
+    ("<c e~ g-3>4* f", "f", "variable.parameter.pitch"),
+    ("<c e~ g-3>4* f", "~", "keyword.operator.tie"),
+    ("hh8 bd", "bd", "variable.parameter.pitch.drum"),
+    ("#dynamics[ s2 f | s1 ]", "f", "support.function.dynamic"),
+    ("#dynamics[ s2 < | s1 ! ]", "<", "support.function.hairpin"),
+    ("/* a /* b */ c */ d", "d", "variable.parameter.pitch"),
+    // `#ped` takes no arguments, so this is a slur; `#line` takes some.
+    ("g4 #ped( d e)", "(", "keyword.operator.slur"),
+    ("g4 #line(dashed) d", "dashed", "support.constant.property-value"),
+    // A command glued to a note is an error (issue #11).
+    ("c4#p", "#p", "invalid.illegal"),
+    ("f#p", "#p", "invalid.illegal"),
+    ("f##p", "#p", "invalid.illegal"),
+    ("c4#<", "#<", "invalid.illegal"),
+    ("c4#text[a b]", "#text", "invalid.illegal"),
+    ("c4#text[a b]", "a b", "string.unquoted.content"),
+    ("c4 #p#<", "#<", "invalid.illegal"),
+    ("c4fermata", "fermata", "invalid.illegal"),
+    ("f# #p", "#p", "support.function.dynamic"),
+    ("c4_#markup[a]", "#markup", "support.function.command"),
+    ("#key(d, major)#time(3/4)", "#time", "support.function.command"),
+];
+
+#[test]
+fn highlights_each_construct() {
+    let h = Highlighter::new();
+    let mut wrong = vec![];
+    for (src, word, want) in CASES {
+        let (scope, token) = h.scope_of(src, word);
+        if !scope.starts_with(want) || token != word.trim() {
+            wrong.push(format!("`{word}` in `{src}`: `{token}` is `{scope}`, not `{want}`"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn highlights_every_command() {
+    let h = Highlighter::new();
+    let mut wrong = vec![];
+    let mut check = |src: String, word: &str, want: &[&str]| {
+        let (scope, token) = h.scope_of(&src, word);
+        if !want.iter().any(|w| scope.starts_with(w)) || token != word {
+            wrong.push(format!("`{word}` in `{src}`: `{token}` is `{scope}`"));
+        }
+    };
+    let command = ["support.function", "keyword.control"];
+    for n in commands::all_names() {
+        let (c, _) = commands::lookup(n).unwrap();
+        if commands::DYNAMICS.contains(&n) {
+            check(format!("c4 #{n} d"), &format!("#{n}"), &command);
+            check(format!("c4-{n} d"), &format!("-{n}"), &["support.function.dynamic"]);
+            continue;
+        }
+        check(format!("c4 #{n} d"), &format!("#{n}"), &command);
+        if c.scope != Scope::Structure && n.starts_with(|c: char| c.is_ascii_alphabetic()) && !["set", "show"].contains(&n) {
+            check(format!("c4 {n} d"), n, &command);
+        }
+        if c.takes_args() && !["set", "show"].contains(&n) {
+            check(format!("c4 #{n}(deadbeef) d"), "deadbeef", &["support.constant.property-value", "entity.name.type.label"]);
+        }
+        if c.body == Body::Text && n != "lyrics" {
+            check(format!("c4 #{n}[deadbeef] d"), "deadbeef", &["string.unquoted.content"]);
+        }
+    }
+    for d in rastrum_core::instruments::DRUMS.iter().chain(rastrum_core::instruments::HAND_DRUMS) {
+        // `open` is also a command, and `cb` a C flat.
+        for n in d.names.iter().filter(|n| commands::lookup(n).is_none() && **n != "cb") {
+            check(format!("r4 {n}8 r"), n, &["variable.parameter.pitch"]);
+        }
+    }
+    assert!(wrong.is_empty(), "add these to rastrum.tmLanguage.json:\n{}", wrong.join("\n"));
+}
+
+/// Every example in the book and in `examples/`: what is highlighted as a
+/// note is a note, every note is highlighted as one, and nothing is marked
+/// as an error.
+#[test]
+fn notes_are_what_the_compiler_reads() {
+    let h = Highlighter::new();
+    let mut sources: Vec<(String, String, PathBuf)> = vec![];
+    let mut dirs = vec![root().join("docs"), root().join("examples")];
+    while let Some(d) = dirs.pop() {
+        for e in std::fs::read_dir(d).unwrap().map(|e| e.unwrap().path()) {
+            let name = e.display().to_string();
+            if e.is_dir() {
+                dirs.push(e);
+            } else if name.ends_with(".ras") {
+                sources.push((name, std::fs::read_to_string(&e).unwrap(), e.parent().unwrap().into()));
+            } else if name.ends_with(".typ") {
+                let text = std::fs::read_to_string(&e).unwrap();
+                for block in text.split("```rastrum\n").skip(1) {
+                    sources.push((name.clone(), block.split("```").next().unwrap().to_string(), e.parent().unwrap().into()));
+                }
+            }
+        }
+    }
+    let (mut checked, mut wrong) = (0, vec![]);
+    for (name, src, dir) in &sources {
+        let load = |p: &str| std::fs::read_to_string(dir.join(p)).map_err(|e| e.to_string());
+        let a = rastrum_core::analysis::analyze(src, &load, &Default::default());
+        if a.diagnostics.iter().any(|d| d.is_error()) {
+            continue;
+        }
+        checked += 1;
+        let tokens = h.tokens(src);
+        let events: Vec<_> = a.events.iter().filter(|e| e.file.is_empty()).collect();
+        for t in &tokens {
+            let text = &src[t.range.clone()];
+            if t.scope.starts_with("invalid") {
+                wrong.push(format!("{name}: `{text}` is marked as an error"));
+            }
+            // Grace notes, variables and notes merged in condensed staves
+            // are not events of their own.
+            let known = ["#let", "condens", "#grace", "#acciaccatura", "#appoggiatura", "#slashed-grace"].iter().any(|g| src.contains(g));
+            if t.scope.starts_with("variable.parameter.pitch") && !known && !events.iter().any(|e| e.kind == "note" && e.start <= t.range.start && t.range.end <= e.end) {
+                wrong.push(format!("{name}: `{text}` at {} is not a note", t.range.start));
+            }
+        }
+        for e in events.iter().filter(|e| e.kind == "note") {
+            if !src[e.start..].starts_with(|c: char| c.is_ascii_digit() || c == '#') && !tokens.iter().any(|t| t.scope.starts_with("variable.parameter.pitch") && e.start <= t.range.start && t.range.end <= e.end) {
+                wrong.push(format!("{name}: the note `{}` is not highlighted", &src[e.start..e.end]));
+            }
+        }
+    }
+    assert!(checked > 100, "only {checked} examples compile");
+    assert!(wrong.is_empty(), "{} of {checked} examples:\n{}", wrong.len(), wrong.join("\n"));
+}

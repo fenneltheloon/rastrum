@@ -1,101 +1,475 @@
 {
   "scopeName": "source.rastrum",
   "name": "Rastrum",
-  "patterns": [
-    { "name": "comment.line.double-slash.rastrum", "match": "//.*$" },
-    { "name": "comment.line.percentage.rastrum", "match": "%.*$" },
-    { "name": "comment.block.rastrum", "begin": "/\\*", "end": "\\*/" },
-    {
-      "begin": "(#(?:title|subtitle|composer|arranger|lyricist|poet|opus|copyright|dedication|piece|instrument|date|source|tagline))(?=\\[)",
-      "beginCaptures": { "1": { "name": "keyword.other.header.rastrum" } },
-      "end": "(?<=\\])",
-      "patterns": [{ "name": "string.unquoted.content.rastrum", "begin": "\\[", "end": "\\]", "patterns": [{ "name": "constant.character.escape.rastrum", "match": "\\\\." }] }]
-    },
-    {
-      "match": "(#let)\\s+([A-Za-z][A-Za-z0-9_-]*)",
-      "captures": { "1": { "name": "keyword.control.rastrum" }, "2": { "name": "variable.other.rastrum" } }
-    },
-    {
-      "begin": "(#(?:part|movement|tacet|parts))(?=\\()",
-      "beginCaptures": { "1": { "name": "keyword.control.rastrum" } },
-      "end": "(?<=\\))",
-      "patterns": [{ "include": "#arguments" }]
-    },
-    {
-      "comment": "A #chords[ … ] line: chord symbols need no quotes there (Cmaj7, Bb7(#9)/F, D|C, (G7), N.C., F ped).",
-      "begin": "(#chords)(?=[\\[(])", "beginCaptures": { "1": { "name": "keyword.control.rastrum" } }, "end": "(?<=\\])",
+  "patterns": [{"include": "#music"}],
+  "repository": {
+    "comments": {
       "patterns": [
-        { "begin": "\\(", "end": "\\)", "patterns": [{ "include": "#arguments" }] },
-        { "begin": "\\[", "end": "\\]", "patterns": [
-          {"name": "string.unquoted.chord.rastrum", "match": "(?<![A-Za-z0-9#])(?:N\\.C\\.?|NC|\\(?[A-G](?:#|b|♯|♭)*(?:[0-9#b♯♭+°øΔ^,/-]|\\([^()\\[\\]\"\\n]*\\)|maj|min|mi|ma|m|M|dim|aug|sus|add|alt|omit|no|o|[A-G])*(?:\\|[A-G](?:#|b|♯|♭)*(?:[0-9#b♯♭+°øΔ^,/-]|\\([^()\\[\\]\"\\n]*\\)|maj|min|mi|ma|m|M|dim|aug|sus|add|alt|omit|no|o|[A-G])*)*\\)?(?:\\s+(?:ped\\.?|pedal|bass|only|root|ionian|dorian|phrygian|lydian|mixolydian|aeolian|locrian|lydian dominant|melodic minor|harmonic minor|whole tone)\\b)?)(?![A-Za-z])"},
-          { "include": "$self" }
-        ] }
+        {"name": "comment.line.double-slash.rastrum", "match": "//.*$"},
+        {"name": "comment.line.percentage.rastrum", "match": "(?<![^\\s()\\[\\]|~])%.*$"},
+        {"include": "#block-comment"}
       ]
     },
-    { "name": "keyword.control.rastrum", "match": "#(?:part|movement|staff|voices|divisi|dynamics|chords|lyrics|global|style|score|parts|include|tacet|set|show)\\b" },
-    {
-      "begin": "([\\^_-])(\")",
-      "beginCaptures": { "1": { "name": "keyword.operator.placement.rastrum" }, "2": { "name": "punctuation.definition.string.begin.rastrum" } },
+    "block-comment": {
+      "name": "comment.block.rastrum",
+      "begin": "/\\*",
+      "end": "\\*/",
+      "patterns": [{"include": "#block-comment"}]
+    },
+    "string": {
+      "name": "string.quoted.double.rastrum",
+      "begin": "\"",
       "end": "\"",
-      "endCaptures": { "0": { "name": "punctuation.definition.string.end.rastrum" } },
-      "contentName": "string.quoted.double.markup.rastrum",
-      "patterns": [{ "name": "constant.character.escape.rastrum", "match": "\\\\." }]
+      "patterns": [{"name": "constant.character.escape.rastrum", "match": "\\\\."}]
     },
-    { "name": "keyword.operator.placement.rastrum", "match": "[\\^_-](?=#(?:markup|text|fingering|finger)\\b)" },
-    { "name": "constant.numeric.fingering.rastrum", "match": "(?<=[^\\s(\\[|])[-^_](?:\\d+|[tT]\\d*|[hRL])(?:-(?:\\d+|[tT]\\d*|[hRL]))*(?![A-Za-z0-9.])" },
-    { "name": "constant.numeric.fingering.rastrum", "match": "(?<=[^\\s(\\[|])\\+[pimacex1-5]+(?![A-Za-z0-9])" },
-    { "name": "string.quoted.double.rastrum", "begin": "\"", "end": "\"", "patterns": [{ "name": "constant.character.escape.rastrum", "match": "\\\\." }] },
-    { "name": "keyword.operator.bowing.rastrum", "match": "(?<=\\S)-[du](?![A-Za-z])" },
-    { "name": "support.function.dynamic.rastrum", "match": "-(?:!(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|fp|fz|rfz?|sfzp|n|pf)|(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|fp|fz|rfz?|sfzp|n|pf)[<>]?)(@[A-Za-z0-9_-]+)?" },
-    { "name": "support.function.hairpin.rastrum", "match": "-[<>!](@[A-Za-z0-9_-]+)?" },
-    { "name": "support.function.dynamic.rastrum", "match": "#(?:!(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|fp|fz|rfz?|sfzp|n|pf)\\b|(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|fp|fz|rfz?|sfzp|n|pf)[<>])(@[A-Za-z0-9_-]+)?" },
-    { "name": "support.function.hairpin.rastrum", "match": "#[<>!](@[A-Za-z0-9_-]+)?" },
-    { "name": "support.function.dynamic.rastrum", "match": "#(p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|fp|fz|rfz?|sfzp|n|pf)\\b(?![(\\[])" },
-    {
-      "begin": "(#)(markup|text|fingering|finger|mark|rehearsal|tempo|volta|ending)(?=[(\\[])",
-      "beginCaptures": { "1": { "name": "support.function.command.rastrum" }, "2": { "name": "support.function.command.rastrum" } },
-      "end": "(?<=\\])|(?=\\s)",
+    "content": {
+      "comment": "Text in brackets, `[Allegro _molto_]`: brackets nest, and nothing in it is music.",
+      "begin": "\\[",
+      "beginCaptures": {"0": {"name": "punctuation.definition.content.begin.rastrum"}},
+      "end": "\\]",
+      "endCaptures": {"0": {"name": "punctuation.definition.content.end.rastrum"}},
+      "contentName": "string.unquoted.content.rastrum",
       "patterns": [
-        { "include": "#arguments" },
-        { "name": "string.unquoted.content.rastrum", "begin": "\\[", "end": "\\]", "patterns": [{ "name": "constant.character.escape.rastrum", "match": "\\\\." }] }
+        {"name": "constant.character.escape.rastrum", "match": "\\\\."},
+        {"include": "#content"},
+        {"name": "support.function.command.rastrum", "match": "#[A-Za-z_][A-Za-z0-9_-]*"}
       ]
     },
-    {
-      "begin": "(#[A-Za-z0-9][A-Za-z0-9-]*)(?=\\()",
-      "beginCaptures": { "1": { "name": "support.function.command.rastrum" } },
-      "end": "(?<=\\))",
-      "patterns": [{ "include": "#arguments" }]
+    "arguments": {
+      "comment": "Options in parentheses. Words in them are never notes.",
+      "begin": "\\(",
+      "beginCaptures": {"0": {"name": "punctuation.definition.arguments.begin.rastrum"}},
+      "end": "\\)",
+      "endCaptures": {"0": {"name": "punctuation.definition.arguments.end.rastrum"}},
+      "patterns": [
+        {
+          "name": "entity.name.type.label.rastrum",
+          "match": "(?<=#(?:part|movement)\\()\\s*[A-Za-z][A-Za-z0-9_-]*(?=\\s*[,)])"
+        },
+        {"include": "#values"}
+      ]
     },
-    { "name": "support.function.command.rastrum", "match": "#[A-Za-z0-9][A-Za-z0-9-]*" },
-    { "name": "support.function.command.rastrum", "match": "(?<=^|[\\s(\\[])(?:slashed-grace|staccatissimo|appoggiatura|acciaccatura|beamgroups|sustainOff|textbelow|tablature|rehearsal|retake|anacrusis|linebreak|flageolet|endline|vline|line|transpose|sustainOn|voiceTwo|staccato|voiceOne|position|harmonic|autobeam|oneVoice|snappizz|stemdown|stemauto|marcato|beaming|caesura|breathe|stopped|fermata|downbow|partial|mordent|attacca|markup|stemup|breath|accent|tuplet|tuning|ottava|nobeam|ending|pickup|tenuto|above|unped|pedal|prall|upbow|times|trill|grace|volta|below|break|pedup|tempo|segno|time|stem|open|snap|coda|loco|clef|turn|only|mark|text|expr|capo|cue|key|ped|tab|tr|rh|lh)(?=$|[\\s()\\[\\]|])" },
-    { "name": "entity.name.tag.span.rastrum", "match": "[()](@[A-Za-z0-9_-]+)?" },
-    { "name": "keyword.operator.barline.rastrum", "match": ":?\\|[:.|!]?|:\\|" },
-    { "name": "constant.numeric.tuplet.rastrum", "match": "\\b\\d+(?::\\d+|/\\d+)?(?=\\{)" },
-    { "name": "constant.numeric.duration.rastrum", "match": "(?<=^|[\\s\\[~|])(?:0|1|2|4|8|16|32|64|128)\\.*(?=$|[\\s\\]\\[()~|*>_^-])" },
-    { "name": "markup.italic.rest.rastrum", "match": "\\b[rRsS](?:\\d+\\.*)?(?:\\*\\d+)?\\b" },
-    {
-      "match": "\\b([a-g])((?:#(?![A-Za-z<])|x|b|n)*)([!?]*)([',]*)((?:\\d+)?\\.*)((?:[*>]|[_^](?![\"#]))*)",
+    "values": {
+      "patterns": [
+        {"include": "#comments"},
+        {"include": "#string"},
+        {"include": "#content"},
+        {"include": "#arguments"},
+        {
+          "match": "(@)([A-Za-z0-9_][A-Za-z0-9_-]*)",
+          "captures": {
+            "1": {"name": "punctuation.definition.reference.rastrum"},
+            "2": {"name": "entity.name.type.label.rastrum"}
+          }
+        },
+        {
+          "match": "(?<![A-Za-z0-9_-])([A-Za-z_][A-Za-z0-9_.-]*)\\s*(:)",
+          "captures": {"1": {"name": "variable.parameter.option.rastrum"}, "2": {"name": "punctuation.separator.rastrum"}}
+        },
+        {
+          "name": "support.function.command.rastrum",
+          "match": "(?<![A-Za-z0-9_-])[A-Za-z_][A-Za-z0-9_.-]*(?=\\()"
+        },
+        {
+          "name": "constant.language.rastrum",
+          "match": "(?<![A-Za-z0-9_-])(?:true|false|on|off|yes|no|none|auto|default)(?![A-Za-z0-9_-])"
+        },
+        {
+          "name": "constant.numeric.rastrum",
+          "match": "(?<![A-Za-z0-9_])-?(?:\\d+(?:[/+=.:~-]\\d*)*|\\.\\d+)(?:(?:pt|mm|cm|in|em|fr|deg|sp)(?![A-Za-z0-9_-])|%)?(?![A-Za-z0-9_])"
+        },
+        {
+          "comment": "Any other word is a value: `major`, `circle`, `f#`.",
+          "name": "support.constant.property-value.rastrum",
+          "match": "(?<![A-Za-z0-9_.-])[A-Za-z_][A-Za-z0-9_-]*[#♯♭]*"
+        },
+        {"name": "keyword.operator.rastrum", "match": "=>"}
+      ]
+    },
+    "let": {
+      "comment": "A variable may hold chord symbols for a `#chords` line, so its music is read like one.",
+      "begin": "(#let)\\b\\s*([A-Za-z_][A-Za-z0-9_-]*)?\\s*(=)?\\s*(?=\\[)",
+      "beginCaptures": {
+        "1": {"name": "keyword.control.rastrum"},
+        "2": {"name": "variable.other.rastrum"},
+        "3": {"name": "keyword.operator.assignment.rastrum"}
+      },
+      "end": "(?<=\\])",
+      "patterns": [{"include": "#chords-body"}]
+    },
+    "rules": {
+      "patterns": [
+        {
+          "comment": "`#set element(…)`",
+          "begin": "(#set)\\b[ \\t]*([A-Za-z_][A-Za-z0-9_-]*)(?=\\()",
+          "beginCaptures": {"1": {"name": "keyword.control.rastrum"}, "2": {"name": "entity.name.type.element.rastrum"}},
+          "end": "(?<=\\))",
+          "patterns": [{"include": "#arguments"}]
+        },
+        {
+          "comment": "`#show element: set text(…)` ends at its closing parenthesis.",
+          "begin": "(#show)\\b[ \\t]*(?:(@[A-Za-z0-9_-]+)|(\"(?:\\\\.|[^\"\\\\])*\")|(regex)\\(\\s*(\"(?:\\\\.|[^\"\\\\])*\")\\s*\\)|([A-Za-z_][A-Za-z0-9_-]*)(?:[.(][^:\\n]*)?)?[ \\t]*(:)[ \\t]*(set)[ \\t]+([A-Za-z_][A-Za-z0-9_-]*)(?=\\()",
+          "beginCaptures": {
+            "1": {"name": "keyword.control.rastrum"},
+            "2": {"name": "entity.name.type.label.rastrum"},
+            "3": {"name": "string.quoted.double.rastrum"},
+            "4": {"name": "support.function.command.rastrum"},
+            "5": {"name": "string.regexp.rastrum"},
+            "6": {"name": "entity.name.type.element.rastrum"},
+            "7": {"name": "punctuation.separator.rastrum"},
+            "8": {"name": "keyword.control.rastrum"},
+            "9": {"name": "entity.name.type.element.rastrum"}
+          },
+          "end": "(?<=\\))",
+          "patterns": [{"include": "#arguments"}]
+        },
+        {
+          "comment": "Any other show rule runs to the end of its line, or of its block.",
+          "begin": "(#show)\\b[ \\t]*(?:(@[A-Za-z0-9_-]+)|(\"(?:\\\\.|[^\"\\\\])*\")|(regex)\\(\\s*(\"(?:\\\\.|[^\"\\\\])*\")\\s*\\)|([A-Za-z_][A-Za-z0-9_-]*)(?:[.(][^:\\n]*)?)?[ \\t]*(:)[ \\t]*",
+          "beginCaptures": {
+            "1": {"name": "keyword.control.rastrum"},
+            "2": {"name": "entity.name.type.label.rastrum"},
+            "3": {"name": "string.quoted.double.rastrum"},
+            "4": {"name": "support.function.command.rastrum"},
+            "5": {"name": "string.regexp.rastrum"},
+            "6": {"name": "entity.name.type.element.rastrum"},
+            "7": {"name": "punctuation.separator.rastrum"}
+          },
+          "end": "$|;|(?=\\])",
+          "patterns": [{"include": "#values"}]
+        }
+      ]
+    },
+    "lyrics": {
+      "comment": "Syllables are words, not notes.",
+      "begin": "(#lyrics)(?=\\(|\\s*\\[)",
+      "beginCaptures": {"1": {"name": "keyword.control.rastrum"}},
+      "end": "(?<=\\])|(?<=\\))(?!\\s*\\[)",
+      "patterns": [{"include": "#arguments"}, {"include": "#lyrics-body"}]
+    },
+    "lyrics-body": {
+      "begin": "\\[",
+      "beginCaptures": {"0": {"name": "punctuation.section.brackets.begin.rastrum"}},
+      "end": "\\]",
+      "endCaptures": {"0": {"name": "punctuation.section.brackets.end.rastrum"}},
+      "patterns": [
+        {"name": "comment.line.double-slash.rastrum", "match": "(?<![^\\s\\[])//.*$"},
+        {"include": "#comments"},
+        {"include": "#string"},
+        {"name": "keyword.control.rastrum", "match": "#include\\b"},
+        {"name": "keyword.operator.barline.rastrum", "match": "(?<![^\\s\\[])\\|[|.]?(?=[\\s\\]]|$)"},
+        {"name": "keyword.operator.lyric.rastrum", "match": "(?<![^\\s\\[])(?:__?|--?)(?=[\\s\\]]|$)"},
+        {
+          "match": "([^\\s\\]\\\"]+?)(-?)(?=[\\s\\]\\\"]|$)",
+          "captures": {"1": {"name": "string.unquoted.lyric.rastrum"}, "2": {"name": "keyword.operator.lyric.rastrum"}}
+        }
+      ]
+    },
+    "chords": {
+      "comment": "Chord symbols need no quotes here: Cmaj7, Bb7(#9)/F, D|C, (G7), N.C., F ped.",
+      "begin": "(#chords)(?=\\(|\\s*\\[)",
+      "beginCaptures": {"1": {"name": "keyword.control.rastrum"}},
+      "end": "(?<=\\])|(?<=\\))(?!\\s*\\[)",
+      "patterns": [{"include": "#arguments"}, {"include": "#chords-body"}]
+    },
+    "chords-body": {
+      "begin": "\\[",
+      "beginCaptures": {"0": {"name": "punctuation.section.brackets.begin.rastrum"}},
+      "end": "\\]",
+      "endCaptures": {"0": {"name": "punctuation.section.brackets.end.rastrum"}},
+      "patterns": [
+        {"include": "#comments"},
+        {"include": "#chord-symbol"},
+        {"include": "#chords-body"},
+        {"include": "#music"}
+      ]
+    },
+    "chord-symbol": {
+      "name": "string.unquoted.chord.rastrum",
+      "match": "(?<![A-Za-z0-9#])(?:(?:N\\.C\\.?|NC)(?=[\\s|\\])\\\"]|$)|\\([A-G](?:[^\\s()\\[\\]\\\"|/]|/(?![/*])|\\([^()\\[\\]\\\"\\n]*\\))*(?:\\|[A-G](?:[^\\s()\\[\\]\\\"|/]|/(?![/*])|\\([^()\\[\\]\\\"\\n]*\\))*)*\\)|[A-G](?:[^\\s()\\[\\]\\\"|/]|/(?![/*])|\\([^()\\[\\]\\\"\\n]*\\))*(?:\\|[A-G](?:[^\\s()\\[\\]\\\"|/]|/(?![/*])|\\([^()\\[\\]\\\"\\n]*\\))*)*(?:[ \\t]+(?:ped\\.?|pedal|bass|only|root|ionian|dorian|phrygian|lydian dominant|lydian|mixolydian|aeolian|locrian|melodic minor|harmonic minor|whole tone)(?![A-Za-z]))?)"
+    },
+    "dynamics": {
+      "comment": "Between the spacers of a dynamics line, dynamics and hairpins stand on their own.",
+      "begin": "(#dynamics)(?=\\(|\\s*\\[)",
+      "beginCaptures": {"1": {"name": "keyword.control.rastrum"}},
+      "end": "(?<=\\])|(?<=\\))(?!\\s*\\[)",
+      "patterns": [{"include": "#arguments"}, {"include": "#dynamics-body"}]
+    },
+    "dynamics-body": {
+      "begin": "\\[",
+      "beginCaptures": {"0": {"name": "punctuation.section.brackets.begin.rastrum"}},
+      "end": "\\]",
+      "endCaptures": {"0": {"name": "punctuation.section.brackets.end.rastrum"}},
+      "patterns": [
+        {"include": "#comments"},
+        {"include": "#bare-dynamic"},
+        {"include": "#dynamics-body"},
+        {"include": "#music"}
+      ]
+    },
+    "bare-dynamic": {
+      "patterns": [
+        {
+          "match": "(?<![^\\s()\\[\\]|])(!?(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf)[<>]?)(@[A-Za-z0-9_-]+)?(?=[\\s()\\[\\]|#]|$)",
+          "captures": {"1": {"name": "support.function.dynamic.rastrum"}, "2": {"name": "entity.name.tag.span.rastrum"}}
+        },
+        {
+          "match": "(?<![^\\s()\\[\\]|])([<>!])(@[A-Za-z0-9_-]+)?(?=[\\s()\\[\\]|#]|$)",
+          "captures": {"1": {"name": "support.function.hairpin.rastrum"}, "2": {"name": "entity.name.tag.span.rastrum"}}
+        }
+      ]
+    },
+    "structure": {
+      "patterns": [
+        {
+          "begin": "(#(?:chords|cue|divisi|dynamics|global|lyrics|movement|only|ossia|part|parts|score|staff|tab|voices))(?=\\()",
+          "beginCaptures": {"1": {"name": "keyword.control.rastrum"}},
+          "end": "(?<=\\))",
+          "patterns": [{"include": "#arguments"}]
+        },
+        {
+          "name": "keyword.control.rastrum",
+          "match": "#(?:chords|cue|divisi|dynamics|global|include|let|lyrics|movement|only|ossia|part|parts|score|set|show|staff|tab|voices)(?![A-Za-z0-9_-])"
+        }
+      ]
+    },
+    "old": {
+      "comment": "Spellings the compiler rejects, with the new one in its message.",
+      "patterns": [
+        {
+          "begin": "(#(?:title|subtitle|composer|arranger|lyricist|poet|opus|copyright|dedication|piece|instrument|date|source|tagline))(?=[(\\[])",
+          "beginCaptures": {"1": {"name": "invalid.deprecated.rastrum"}},
+          "end": "(?<=\\])|(?<=\\))(?!\\[)",
+          "patterns": [{"include": "#arguments"}, {"include": "#content"}]
+        },
+        {
+          "name": "invalid.deprecated.rastrum",
+          "match": "#(?:style|voice|tacet)(?=[(\\[])|\\\\(?:[A-Za-z_][A-Za-z0-9_-]*|[<>!])|[{}]"
+        }
+      ]
+    },
+    "commands": {
+      "patterns": [
+        {
+          "comment": "A command glued to the note or command before it (`c4#p`, `f#text[x]`) is an error: they need a space.",
+          "begin": "(?<=[A-Za-z0-9#',.!?*>~])(#(?:attacca|ending|finger|fingering|manual|mark|markup|pedals|rehearsal|stops|tempo|text|volta))(?=[(\\[])",
+          "beginCaptures": {"1": {"name": "invalid.illegal.missing-space.rastrum"}},
+          "end": "(?<=\\])|(?<=\\))(?!\\[)",
+          "patterns": [{"include": "#arguments"}, {"include": "#content"}]
+        },
+        {
+          "begin": "(?<=[A-Za-z0-9#',.!?*>~])(#(?:(?:anacrusis|autobeam|bar-count|bar-length|bar-repeat|barre|beamgroups|beaming|cadenza|capo|clef|count|cresc|decresc|dim|drawbars|endline|grace|hand|head|key|line|notehead|ottava|partial|percent|pickup|position|registration|repeat-bars|slashes|stem|sul|tablature|time|times|tr|transpose|trill|tuning|tuplet|vline)|[<>!]))(@[A-Za-z0-9_-]+)?(?=\\()",
+          "beginCaptures": {
+            "1": {"name": "invalid.illegal.missing-space.rastrum"},
+            "2": {"name": "entity.name.tag.span.rastrum"}
+          },
+          "end": "(?<=\\))",
+          "patterns": [{"include": "#arguments"}]
+        },
+        {
+          "name": "invalid.illegal.missing-space.rastrum",
+          "match": "(?<=[A-Za-z0-9#',.!?*>~])#(?:(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf)[<>](?:@[A-Za-z0-9_-]+)?|!?[A-Za-z0-9_][A-Za-z0-9_-]*|[<>!](?:@[A-Za-z0-9_-]+)?)"
+        },
+        {
+          "comment": "Commands whose brackets hold text.",
+          "begin": "(#(?:attacca|ending|finger|fingering|manual|mark|markup|pedals|rehearsal|stops|tempo|text|volta))(?=[(\\[])",
+          "beginCaptures": {"1": {"name": "support.function.command.rastrum"}},
+          "end": "(?<=\\])|(?<=\\))(?!\\[)",
+          "patterns": [{"include": "#arguments"}, {"include": "#content"}]
+        },
+        {
+          "comment": "Commands that take arguments. After any other (`#ped( d e)`) a parenthesis is a slur.",
+          "begin": "(#(?:anacrusis|autobeam|bar-count|bar-length|bar-repeat|barre|beamgroups|beaming|cadenza|capo|clef|count|cresc|decresc|dim|drawbars|endline|grace|hand|head|key|line|notehead|ottava|partial|percent|pickup|position|registration|repeat-bars|slashes|stem|sul|tablature|time|times|tr|transpose|trill|tuning|tuplet|vline))(@[A-Za-z0-9_-]+)?(?=\\()",
+          "beginCaptures": {"1": {"name": "support.function.command.rastrum"}, "2": {"name": "entity.name.tag.span.rastrum"}},
+          "end": "(?<=\\))",
+          "patterns": [{"include": "#arguments"}]
+        },
+        {
+          "begin": "(#[<>!])(@[A-Za-z0-9_-]+)?(?=\\()",
+          "beginCaptures": {"1": {"name": "support.function.hairpin.rastrum"}, "2": {"name": "entity.name.tag.span.rastrum"}},
+          "end": "(?<=\\))",
+          "patterns": [{"include": "#arguments"}]
+        },
+        {
+          "match": "(#(?:(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf)[<>]|!(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf)(?![A-Za-z0-9_-])|(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf)(?![A-Za-z0-9_-])))(@[A-Za-z0-9_-]+)?",
+          "captures": {"1": {"name": "support.function.dynamic.rastrum"}, "2": {"name": "entity.name.tag.span.rastrum"}}
+        },
+        {
+          "match": "(#[<>!])(@[A-Za-z0-9_-]+)?",
+          "captures": {"1": {"name": "support.function.hairpin.rastrum"}, "2": {"name": "entity.name.tag.span.rastrum"}}
+        },
+        {"name": "support.function.command.rastrum", "match": "#[A-Za-z0-9_][A-Za-z0-9_-]*"},
+        {
+          "comment": "`c4fermata`",
+          "name": "invalid.illegal.missing-space.rastrum",
+          "match": "(?<=[0-9])[A-Za-z]{2}[A-Za-z0-9_-]*"
+        },
+        {
+          "name": "support.function.command.rastrum",
+          "match": "(?<![A-Za-z0-9_#@-])(?:accent|acciaccatura|anacrusis|appoggiatura|attacca|autobeam|bar-count|bar-length|bar-repeat|barre|beamgroups|beaming|break|breath|breathe|cadenza|caesura|capo|clef|coda|count|cresc|cue|decresc|dim|divisi|downbow|drawbars|ending|endline|fermata|finger|fingering|flageolet|grace|hand|harmonic|head|key|lh|line|linebreak|loco|manual|marcato|mark|markup|mordent|nobeam|notehead|oneVoice|only|open|ossia|ottava|partial|ped|pedal|pedals|pedup|percent|pickup|position|prall|registration|rehearsal|repeat-bars|retake|rh|segno|slashed-grace|slashes|snap|snappizz|staccatissimo|staccato|stem|stemauto|stemdown|stemup|stopped|stops|sul|sustainOff|sustainOn|tab|tablature|tempo|tenuto|text|time|times|tr|transpose|trill|tuning|tuplet|turn|unped|upbow|vline|voiceOne|voices|voiceTwo|volta)(?![A-Za-z0-9_-])"
+        }
+      ]
+    },
+    "attached": {
+      "comment": "What attaches to the note before: text, fingering, bowing, dynamics, hairpins.",
+      "patterns": [
+        {
+          "begin": "([\\^_-])(\")",
+          "beginCaptures": {
+            "1": {"name": "keyword.operator.placement.rastrum"},
+            "2": {"name": "punctuation.definition.string.begin.rastrum"}
+          },
+          "end": "\"",
+          "endCaptures": {"0": {"name": "punctuation.definition.string.end.rastrum"}},
+          "contentName": "string.quoted.double.markup.rastrum",
+          "patterns": [{"name": "constant.character.escape.rastrum", "match": "\\\\."}]
+        },
+        {
+          "begin": "([\\^_-])(#(?:markup|text|fingering|finger))(?=[(\\[])",
+          "beginCaptures": {
+            "1": {"name": "keyword.operator.placement.rastrum"},
+            "2": {"name": "support.function.command.rastrum"}
+          },
+          "end": "(?<=\\])|(?<=\\))(?!\\[)",
+          "patterns": [{"include": "#arguments"}, {"include": "#content"}]
+        },
+        {
+          "name": "constant.numeric.fingering.rastrum",
+          "match": "(?<=[^\\s(\\[|])[\\^_-](?:\\d+|[tT]\\d*|[hRL])(?:-(?:\\d+|[tT]\\d*|[hRL]))*(?![A-Za-z0-9.])"
+        },
+        {
+          "name": "constant.numeric.fingering.rastrum",
+          "match": "(?<=[^\\s(\\[|])\\+[pimacex1-5]+(?![A-Za-z0-9])"
+        },
+        {"name": "keyword.operator.bowing.rastrum", "match": "(?<=\\S)-[du](?![A-Za-z])"},
+        {
+          "match": "(-(?:!(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf)|(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf)[<>]?))(?![A-Za-z])(@[A-Za-z0-9_-]+)?",
+          "captures": {"1": {"name": "support.function.dynamic.rastrum"}, "2": {"name": "entity.name.tag.span.rastrum"}}
+        },
+        {
+          "match": "(-[<>!])(@[A-Za-z0-9_-]+)?",
+          "captures": {"1": {"name": "support.function.hairpin.rastrum"}, "2": {"name": "entity.name.tag.span.rastrum"}}
+        }
+      ]
+    },
+    "chord": {
+      "comment": "`<c e g>4`. `|` and `]` cannot be in a chord, so an unfinished one ends there.",
+      "begin": "(?<![-#<>])<(?=[^\\s@()\\[\\]|#])",
+      "beginCaptures": {"0": {"name": "punctuation.definition.chord.begin.rastrum"}},
+      "end": "(>)((?:128|64|32|16|8|4|2|1|0)(?!\\d)\\.*)?((?:[*>]|[\\^_](?![\\\"]|#(?:markup|text|fingering|finger)\\b|(?:\\d+|[tT]\\d*|[hRL])(?![A-Za-z0-9.])))*)|(?=[|\\]])",
+      "endCaptures": {
+        "1": {"name": "punctuation.definition.chord.end.rastrum"},
+        "2": {"name": "constant.numeric.duration.rastrum"},
+        "3": {"name": "keyword.operator.articulation.rastrum"}
+      },
+      "patterns": [
+        {"include": "#comments"},
+        {
+          "begin": "(#(?:notehead|head))(?=\\()",
+          "beginCaptures": {"1": {"name": "support.function.command.rastrum"}},
+          "end": "(?<=\\))",
+          "patterns": [{"include": "#arguments"}]
+        },
+        {
+          "name": "constant.numeric.fingering.rastrum",
+          "match": "(?<=\\S)[\\^_-](?:\\d+|[tT]\\d*|[hRL])(?:-(?:\\d+|[tT]\\d*|[hRL]))*(?![A-Za-z0-9.])"
+        },
+        {"name": "constant.numeric.fingering.rastrum", "match": "(?<=\\S)\\+[pimacex1-5]+(?![A-Za-z0-9])"},
+        {"include": "#tab-note"},
+        {"include": "#pitch"},
+        {"include": "#drum"},
+        {"name": "keyword.operator.tie.rastrum", "match": "~"}
+      ]
+    },
+    "tab-note": {
+      "match": "(?<![A-Za-z0-9_#])(\\d+|x)(s\\d+)(?![A-Za-z0-9])",
+      "captures": {"1": {"name": "variable.parameter.pitch.rastrum"}, "2": {"name": "constant.numeric.string.rastrum"}}
+    },
+    "pitch": {
+      "comment": "A letter a-g that is not part of a word. A `#` before a letter or `<` begins a command, not a sharp.",
+      "match": "(?<![A-Za-z0-9_#@])([a-g])((?:#(?![A-Za-z_<]|[>!]@)|x|b|n)*)(?![A-Za-rt-z]|s(?!\\d))([!?]*)([',]*)(s\\d+)?((?:128|64|32|16|8|4|2|1|0)(?!\\d)\\.*)?(s\\d+)?",
       "captures": {
-        "1": { "name": "variable.parameter.pitch.rastrum" },
-        "2": { "name": "constant.character.accidental.rastrum" },
-        "4": { "name": "keyword.operator.octave.rastrum" },
-        "5": { "name": "constant.numeric.duration.rastrum" },
-        "6": { "name": "keyword.operator.articulation.rastrum" }
+        "1": {"name": "variable.parameter.pitch.rastrum"},
+        "2": {"name": "constant.character.accidental.rastrum"},
+        "3": {"name": "constant.character.accidental.rastrum"},
+        "4": {"name": "keyword.operator.octave.rastrum"},
+        "5": {"name": "constant.numeric.string.rastrum"},
+        "6": {"name": "constant.numeric.duration.rastrum"},
+        "7": {"name": "constant.numeric.string.rastrum"}
       }
     },
-    { "name": "keyword.operator.tie.rastrum", "match": "~" }
-  ],
-  "repository": {
-    "arguments": {
-      "begin": "\\(",
-      "end": "\\)",
+    "drum": {
+      "match": "(?<![A-Za-z0-9_#@-])(bass-drum|bass|bell|bdl|bd|cowbell|china|crash|clap|cymc|cymr|cb|ch|cl|cr|doum|dha|dum|floortom|ftl|ft|ghost|ghe|ge|hihat-pedal|hihat-open|handclap|hightom|hihat|high|hhc|hho|hhp|hit|hf|hh|hi|ht|kick2|kick|ka|lowfloortom|low|lo|lt|midtom|muted|mute|mt|na|open|ride-bell|rimshot|ride|rim|rb|rd|sidestick|splash|snare|slap|spl|sd|sn|ss|tambourine|tamb|tomh|toml|tomm|tone|tak|tek|tin|ta|te|ti|woodblock|wb|ws|x)((?:128|64|32|16|8|4|2|1|0)(?!\\d)\\.*)?(?![A-Za-z0-9_])",
+      "captures": {
+        "1": {"name": "variable.parameter.pitch.drum.rastrum"},
+        "2": {"name": "constant.numeric.duration.rastrum"}
+      }
+    },
+    "notes": {
       "patterns": [
-        { "name": "string.quoted.double.rastrum", "begin": "\"", "end": "\"", "patterns": [{ "name": "constant.character.escape.rastrum", "match": "\\\\." }] },
-        { "match": "(@)([a-z][a-z0-9-]*)", "captures": { "1": { "name": "punctuation.definition.reference.rastrum" }, "2": { "name": "entity.name.type.label.rastrum" } } },
-        { "match": "(?<=#(?:part|movement)\\()([a-z][a-z0-9-]*)(?=\\s*[,)])", "name": "entity.name.type.label.rastrum" },
-        { "match": "([A-Za-z][A-Za-z0-9_-]*)\\s*(:)", "captures": { "1": { "name": "variable.parameter.option.rastrum" }, "2": { "name": "punctuation.separator.rastrum" } } },
-        { "name": "constant.language.rastrum", "match": "\\b(true|false|on|off|none|auto|default)\\b" },
-        { "name": "constant.numeric.rastrum", "match": "-?\\d+(?:[/+=.:-]\\d*)*" }
+        {
+          "match": "(?<![A-Za-z0-9_-])([rRsS])((?:128|64|32|16|8|4|2|1|0)(?!\\d)\\.*)?(\\*\\d+)?(?![A-Za-z0-9])",
+          "captures": {
+            "1": {"name": "variable.language.rest.rastrum"},
+            "2": {"name": "constant.numeric.duration.rastrum"},
+            "3": {"name": "constant.numeric.multiplier.rastrum"}
+          }
+        },
+        {"include": "#tab-note"},
+        {"include": "#pitch"},
+        {"include": "#drum"},
+        {
+          "match": "(?<=^|[\\s(\\[|~])/(?![/*])((?:128|64|32|16|8|4|2|1|0)(?!\\d)\\.*)?",
+          "captures": {
+            "0": {"name": "variable.language.slash.rastrum"},
+            "1": {"name": "constant.numeric.duration.rastrum"}
+          }
+        },
+        {
+          "comment": "A duration on its own repeats the last note (`a4 8`).",
+          "match": "(?<=^|[\\s(\\[|~])((?:128|64|32|16|8|4|2|1|0)(?!\\d)\\.*)(\\*\\d+)?(?![A-Za-z0-9.:/{])",
+          "captures": {
+            "1": {"name": "constant.numeric.duration.rastrum"},
+            "2": {"name": "constant.numeric.multiplier.rastrum"}
+          }
+        },
+        {"name": "constant.numeric.multiplier.rastrum", "match": "(?<=^|[\\s(\\[|])\\*\\d+"},
+        {
+          "name": "keyword.operator.articulation.rastrum",
+          "match": "(?<=[^\\s(\\[|])(?:[*>]|[\\^_](?![\\\"]|#(?:markup|text|fingering|finger)\\b))+"
+        }
+      ]
+    },
+    "marks": {
+      "patterns": [
+        {
+          "name": "keyword.operator.barline.rastrum",
+          "match": ":\\|\\|:|:\\|[:.|]?|\\.\\|:|\\|\\|:|\\|[:.|!]?"
+        },
+        {"name": "keyword.operator.tie.rastrum", "match": "~"},
+        {
+          "match": "([()])(@[A-Za-z0-9_-]+)?",
+          "captures": {"1": {"name": "keyword.operator.slur.rastrum"}, "2": {"name": "entity.name.tag.span.rastrum"}}
+        },
+        {"name": "entity.name.tag.span.rastrum", "match": "@[A-Za-z0-9_-]+"}
+      ]
+    },
+    "music": {
+      "patterns": [
+        {"include": "#comments"},
+        {"include": "#let"},
+        {"include": "#rules"},
+        {"include": "#lyrics"},
+        {"include": "#chords"},
+        {"include": "#dynamics"},
+        {"include": "#old"},
+        {"include": "#structure"},
+        {"include": "#commands"},
+        {"include": "#attached"},
+        {"include": "#chord"},
+        {"include": "#notes"},
+        {"include": "#marks"},
+        {"include": "#string"}
       ]
     }
   }

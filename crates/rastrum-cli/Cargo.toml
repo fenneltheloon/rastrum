@@ -49,5 +49,9 @@ ttf-parser = { version = "0.25", default-features = false, features = ["std", "o
 fontdb = { version = "0.23", default-features = false, features = ["std", "fs", "memmap", "fontconfig"] }
 zstd = { version = "0.13", default-features = false }
 
+[dev-dependencies]
+# Tests highlight scores with the generated Sublime grammar, as Typst does.
+syntect = { version = "5.3", default-features = false, features = ["parsing", "yaml-load", "regex-fancy"] }
+
 [build-dependencies]
 zstd = { version = "0.13", default-features = false }
