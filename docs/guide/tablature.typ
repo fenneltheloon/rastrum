@@ -359,13 +359,19 @@ engraving practice:
   [hide the staff lines behind fret numbers],
   [`tab.ties`],
   [`hide-except-bar-start`],
-  [`show`, `parentheses-with-ties`, `parentheses`, `hide-except-bar-start`, `hide`, `brackets`],
+  [`show`, `parentheses-with-ties`, `parentheses`, `hide-except-bar-start`, `hide`, `brackets`, `brackets-grouped`; see #link(<tied-notes>)[Tied notes]],
   [`tab.chord-ties`],
   [`each`],
   [`each`, `single`],
   [`tab.tie-style`],
   [`solid`],
   [`solid`, `dashed`],
+  [`tab.bracket-thickness`],
+  [0.1667],
+  [thickness of the square brackets of `tab.ties`],
+  [`tab.bracket-hook`],
+  [0.5],
+  [length of their hooks],
   [`tab.articulations`],
   [`auto`],
   [`auto` (only without notation), `on`, `off`],
@@ -380,8 +386,8 @@ engraving practice:
   [H and P over slurs],
 )
 
-Lengths are in staff spaces. The thickness and padding of enclosures and
-brackets, the space between strings (`tab.line-spacing`) and the size of fret
+Lengths are in staff spaces. The thickness and padding of enclosures,
+the space between strings (`tab.line-spacing`) and the size of fret
 numbers are settings too, and slides, bends, vibrato, P.M. and #emph[let ring] have
 the #cross-link("/reference/style.typ", reference: <playing-techniques-techniques>)[`techniques` group]; the #cross-link("/reference/style.typ", reference: <tablature-tab>)[style reference]
 lists them all. Fret numbers use `text.tab-font` (Noto Sans by default).
@@ -391,3 +397,45 @@ lists them all. Fret numbers use `text.tab-font` (Noto Sans by default).
 #set tab(enclosures: ellipse, ties: parentheses-with-ties, dots: next-to-notes)
 #part(guitar)[ #tab(show: tab) <g, d' g b>2.~ | <g d' g b>4 a8 b c4 | d2. |. ]
 ```
+
+== Tied notes
+<tied-notes>
+A tied note is not plucked again, so its fret number can be left out.
+`tab.ties` sets how much of it shows:
+
+#table(
+  columns: 2,
+  table.header([Value], [A note tied to the one before]),
+  [`show`],
+  [its fret number, with a tie],
+  [`parentheses-with-ties`],
+  [its number in parentheses, with a tie],
+  [`parentheses`],
+  [its number in parentheses, no tie],
+  [`hide-except-bar-start`],
+  [hidden, but in parentheses at the start of a bar],
+  [`hide`],
+  [hidden],
+  [`brackets`],
+  [hidden; a number that has to show is in square brackets],
+  [`brackets-grouped`],
+  [the same, with one pair of brackets round numbers on neighbouring strings],
+)
+
+A hidden number still shows when something starts from it that would make no
+sense without it: a slide, a bend, an open tie or a slur. It is in parentheses
+with `hide` and `hide-except-bar-start`, and in square brackets with the last
+two.
+
+```rastrum
+#set tab(ties: brackets)
+#part(guitar)[ #tab(show: tab) <9s4 5s3>1~ | <9s4 5s3>2 #slide(out: up) r |. ]
+```
+
+```rastrum
+#set tab(ties: brackets-grouped)
+#part(guitar)[ #tab(show: tab) <9s4 5s3>1~ | <9s4 5s3>2 #slide(out: up) r |. ]
+```
+
+The hooks of a bracket end where the number begins, so a longer
+`tab.bracket-hook` makes the brackets wider.
