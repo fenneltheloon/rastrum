@@ -14,7 +14,8 @@ use crate::glyphs::{defaults, glyph, EngravingDefaults};
 use crate::instruments::{Family, Notehead, StaffGrouping};
 use crate::model::{Bar, Dir, EvKind, Event, Mark, Score, Staff, TimeSig, TimeSymbol};
 use crate::pitch::{Frac, Key, FLAT_ORDER, SHARP_ORDER};
-use crate::render::{markup_plain, text_width, Canvas, Drawn, Output, PageOut, SystemOut};
+use crate::measure::Text;
+use crate::render::{text_width, Canvas, Drawn, Output, PageOut, SystemOut};
 use crate::style::Style;
 use crate::Options;
 
@@ -1250,7 +1251,7 @@ impl<'a> Engraver<'a> {
                 .flat_map(|v| v.events.iter())
                 .filter(|e| e.measure >= u.first && e.measure <= u.last)
                 .flat_map(|e| e.texts.iter().filter(|m| m.fit_bar))
-                .map(|m| text_width(&shown_text(m), self.markup_size(m, self.st.text.expression_size), markup_style(m).starts_with("bold")) + 3.0)
+                .map(|m| staff_text(m, self.markup_size(m, self.st.text.expression_size)).width() + 3.0)
                 .fold(0.0, f64::max);
             u.width = self.st.rests.multi_rest_width.max(fit);
             return;
@@ -1301,7 +1302,7 @@ impl<'a> Engraver<'a> {
                     // Texts that must fit in their bar reserve room like chord symbols.
                     for m in e.texts.iter().filter(|m| m.fit_bar) {
                         let size = self.markup_size(m, self.st.text.expression_size);
-                        cw = cw.max(text_width(&shown_text(m), size, markup_style(m).starts_with("bold")) + 1.0);
+                        cw = cw.max(staff_text(m, size).width() + 1.0);
                     }
                     let mut left = sh.left;
                     if st.clefs.iter().any(|(t, _)| *t == e.time && !t.is_zero() && *t != m.start) {
@@ -2917,7 +2918,7 @@ impl<'a> Engraver<'a> {
                 let mi = s.measure_at(g.0);
                 let x = self.x_of(plan, g.0, mi) - 0.3;
                 let size = self.st.text.expression_size / o.scale;
-                let w = text_width(&g.2, size, false);
+                let w = Text::plain("ossia", c.scope, &g.2, size).styled("italic").width();
                 let y = c.top_over(x, x + w).min(-staff_half_height(st)) - 0.6;
                 c.text(x, y, g.2.clone(), size, "start", "italic", "ossia");
             }
@@ -2926,7 +2927,7 @@ impl<'a> Engraver<'a> {
         if let Some(label) = self.divisi_system_label(si, sys_index) {
             let x = self.x_of(plan, s.measures[m_first].start, m_first) - 0.3;
             let size = self.st.text.label_size;
-            let w = text_width(&label, size, false);
+            let w = Text::plain("label", c.scope, &label, size).width();
             let y = c.top_over(x, x + w).min(-2.5) - 0.5;
             c.text(x, y, label, size, "start", "normal", "label");
         }
@@ -4458,7 +4459,7 @@ impl<'a> Engraver<'a> {
             // The lower voice of a staff with several voices puts its text below.
             let lower_voice = music_voices.len() > 1 && music_voices.iter().position(|&v| v == vi).is_some_and(|k| k > 0);
             for (n, l) in e.labels.iter().enumerate() {
-                let w = text_width(l, ts.label_size, false);
+                let w = Text::plain("label", c.scope, l, ts.label_size).width();
                 let y = if n == 0 && e.cue_end {
                     clear(x, x + w, ts.label_size, cue_at(c, x, x + w, ts.label_size, lower_voice), !lower_voice)
                 } else if lower_voice { clear(x, x + w, ts.label_size, below_at(c, x, x + w, ts.label_size), false) } else { clear(x, x + w, ts.label_size, above_at(c, x, x + w), true) };
@@ -4468,7 +4469,7 @@ impl<'a> Engraver<'a> {
                 let size = self.markup_size(m, ts.expression_size);
                 let style = markup_style(m);
                 let anchor = if m.anchor.is_empty() { "start" } else { m.anchor };
-                let w = text_width(&shown_text(m), size, style.starts_with("bold"));
+                let w = staff_text(m, size).width();
                 let (x0, x1) = span_of(x, w, anchor);
                 let goes_below = match m.placement {
                     Placement::Above => false,
@@ -4525,7 +4526,7 @@ impl<'a> Engraver<'a> {
                     _ => None,
                 };
                 let end_text = l.spec.end_text.clone().filter(|_| ends);
-                let width = |t: &crate::ast::LineText| text_width(&if t.markup { markup_plain(&t.text) } else { t.text.clone() }, size, false);
+                let width = |t: &crate::ast::LineText| Text::line("line", l.spec.scope, t, size).width();
                 let gap = lst.text_gap;
                 let bx0 = start_text.as_ref().map_or(xa, |t| xa + width(t) + gap);
                 let bx1 = end_text.as_ref().map_or(xb, |t| xb - width(t) - gap);
@@ -4589,7 +4590,7 @@ impl<'a> Engraver<'a> {
             for (n, l) in v.text_lines.iter().enumerate() {
                 let Some((xa, xb, label, ends_here)) = self.text_line_extent(plan, si, vi, l, techniques::Extent { m_first, m_last, x0, x_end }) else { continue };
                 let size = if l.role == "sul" || l.role == "barre" { ts.expression_size } else { sty.techniques.size };
-                let lw = text_width(&label, size, false);
+                let lw = Text::plain(l.role, l.scope, &label, size).width();
                 let y = clear(xa, xb.max(xa + lw), size, above_at(c, xa, xb.max(xa + lw)), true);
                 let from = c.boxes.len();
                 if l.role != "sul" && l.role != "barre" {
@@ -4644,7 +4645,7 @@ impl<'a> Engraver<'a> {
                     let scope = p.scope;
                     let from = c.boxes.len();
                     if let Some(t) = &p.text {
-                        let w = text_width(&crate::render::markup_plain(t), size, false);
+                        let w = Text { markup: true, ..Text::plain("harp-pedals", scope, t, size) }.width();
                         let y = if below { clear(x, x + w, size, below_at(c, x, x + w, size), false) } else { clear(x, x + w, size, above_at(c, x, x + w), true) };
                         c.markup_in(scope, x, y, t, true, size, "start", "normal", "harp-pedals", "");
                     } else if show == "diagram" && p.full() {
@@ -4686,7 +4687,7 @@ impl<'a> Engraver<'a> {
                         // Lines stack outwards from the staff: the inner one first.
                         let order: Vec<&String> = if below { lines.iter().collect() } else { lines.iter().rev().collect() };
                         for t in order {
-                            let w = text_width(t, size, false);
+                            let w = Text::plain("harp-pedals", scope, t, size).width();
                             let pad = if enc == "none" { 0.0 } else { 0.5 };
                             let (xa, xb) = (x - pad, x + w + pad);
                             let y = if below { clear(xa, xb, size + pad, below_at(c, xa, xb, size) + pad, false) } else { clear(xa, xb, size + pad, above_at(c, xa, xb) - pad, true) };
@@ -4723,7 +4724,7 @@ impl<'a> Engraver<'a> {
                     let text = if show == "numbers" || !draw_diagram { if label.is_empty() { numbers.clone() } else { format!("{label}: {numbers}") } } else if show == "both" { numbers.clone() } else { String::new() };
                     // From the staff outwards: the numbers, the diagram, its label.
                     if !text.is_empty() {
-                        let w = text_width(&text, size, false);
+                        let w = Text::plain("drawbars", d.scope, &text, size).width();
                         let y = clear(x, x + w, size, above_at(c, x, x + w), true);
                         c.text_in(d.scope, x, y, text, size, "start", "normal", "drawbars");
                     }
@@ -4862,7 +4863,7 @@ impl<'a> Engraver<'a> {
             let size = self.markup_size(m, ts.tempo_size);
             let style = markup_style(m);
             let anchor = if m.anchor.is_empty() { "start" } else { m.anchor };
-            let w = text_width(&shown_text(m), size, style.starts_with("bold"));
+            let w = system_text(m, size).width();
             let (xa, xb) = span_of(x, w, anchor);
             let (_, y) = rows.place(xa, xb, size, 0);
             c.linked((0, 0, 0), Drawn::Mark(n), |c| c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, "system-text", &m.args));
@@ -4889,7 +4890,7 @@ impl<'a> Engraver<'a> {
                     continue;
                 }
                 let x = self.ex(plan, si, vi, ei);
-                let w = text_width(label, size, false);
+                let w = Text::plain("cue-label", c.scope, label, size).width();
                 // The extent of the cue's own notation under the label.
                 let (mut top, mut bot) = (f64::INFINITY, f64::NEG_INFINITY);
                 if st.tab.is_some() {
@@ -5009,14 +5010,14 @@ impl<'a> Engraver<'a> {
                     let mut tx = x;
                     if let Some(text) = &tp.text {
                         c.text(tx, y, text.clone(), size, "start", "bold", "tempo");
-                        tx += text_width(text, size, true) + 0.7;
+                        tx += Text::plain("tempo", tp.scope, text, size).styled("bold").width() + 0.7;
                     }
                     if let (Some(beat), Some(bpm)) = (&tp.beat, &tp.bpm) {
                         // Parentheses only when written: `tempo "Allegro" (4=120)`.
                         let paren = tp.paren;
                         if paren {
                             c.text(tx, y, "(", size * 0.9, "start", "normal", "metronome");
-                            tx += text_width("(", size * 0.9, false) + 0.08;
+                            tx += Text::plain("metronome", tp.scope, "(", size * 0.9).width() + 0.08;
                         }
                         let g = metronome_glyph(beat.log);
                         let sc = ms.metronome_scale;
@@ -5034,7 +5035,7 @@ impl<'a> Engraver<'a> {
                 }
                 Mark::Rehearsal(label, enclosure, scope) => {
                     let size = ts.rehearsal_size;
-                    let w = text_width(label, size, true);
+                    let w = Text::plain("rehearsal", *scope, label, size).styled("bold").width();
                     let shape = enclosure.as_deref().unwrap_or(ms.rehearsal_enclosure.as_str());
                     // At a barline inside the system the mark is centred on it.
                     let on_bar = at_start && mi > m_first && ms.rehearsal_align != "note" && cursor.map_or(true, |(ct, _)| ct != *t);
@@ -5106,26 +5107,27 @@ impl<'a> Engraver<'a> {
         })
     }
 
-    /// Estimated width of a system mark, for stacking.
+    /// Width of a system mark, for stacking.
     fn mark_width(&self, mark: &Mark) -> f64 {
         let ts = &self.st.text;
         let ms = &self.st.marks;
         match mark {
             Mark::Tempo(tp) => {
-                let mut w = tp.text.as_ref().map_or(0.0, |t| text_width(t, ts.tempo_size, true) + 0.7);
+                let mut w = tp.text.as_ref().map_or(0.0, |t| Text::plain("tempo", tp.scope, t, ts.tempo_size).styled("bold").width() + 0.7);
                 if let (Some(beat), Some(bpm)) = (&tp.beat, &tp.bpm) {
                     let g = glyph(metronome_glyph(beat.log));
                     w += g.advance.max(g.width()) * ms.metronome_scale + 0.6 * beat.dots as f64;
-                    w += text_width(&format!(" = {bpm}{}", if tp.paren { "()" } else { "" }), ts.tempo_size * 0.9, false) + 0.3;
+                    let number = |t: &str| Text::plain("metronome", tp.scope, t, ts.tempo_size * 0.9).width();
+                    w += if tp.paren { number("(") + number(&format!(" = {bpm})")) } else { number(&format!(" = {bpm}")) } + 0.3;
                 }
                 w
             }
-            Mark::Rehearsal(l, _, _) => text_width(l, ts.rehearsal_size, true) + 1.0,
+            Mark::Rehearsal(l, _, scope) => Text::plain("rehearsal", *scope, l, ts.rehearsal_size).styled("bold").width() + 1.0,
             Mark::Segno => glyph("segno").width(),
             Mark::Coda => glyph("coda").width(),
             Mark::Text(m) => {
                 let size = self.markup_size(m, ts.tempo_size);
-                text_width(&shown_text(m), size, markup_style(m).starts_with("bold"))
+                system_text(m, size).width()
             }
         }
     }
@@ -5142,7 +5144,6 @@ fn markup_style(m: &Markup) -> &'static str {
     }
 }
 
-/// The characters a staff or system text shows, for its width.
 /// Punctuation that hangs outside a syllable: lyrics centre on the word alone.
 fn lyric_punct(c: char) -> bool {
     matches!(c, ',' | '.' | ';' | ':' | '!' | '?' | '"' | '\'' | '(' | ')' | '\u{2018}' | '\u{2019}' | '\u{201C}' | '\u{201D}' | '\u{00BF}' | '\u{00A1}')
@@ -5210,8 +5211,15 @@ fn hyphen_length(gap: f64, st: &crate::style::LyricStyle) -> Option<f64> {
     (room > 0.0 && room >= st.hyphen_width / 2.0).then(|| st.hyphen_width.min(room))
 }
 
-fn shown_text(m: &Markup) -> String {
-    if m.markup { markup_plain(&m.text) } else { m.text.clone() }
+/// A text beside the staff, as it is typeset at `size`.
+fn staff_text(m: &Markup, size: f64) -> Text<'_> {
+    let role = if m.role.is_empty() { "expression" } else { m.role };
+    Text { role, style: markup_style(m), scope: m.scope, text: &m.text, markup: m.markup, args: &m.args, size }
+}
+
+/// A system text, as it is typeset at `size`.
+fn system_text(m: &Markup, size: f64) -> Text<'_> {
+    Text { role: "system-text", ..staff_text(m, size) }
 }
 
 /// Horizontal extent of a text of width `w` anchored at `x`.

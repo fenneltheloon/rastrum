@@ -86,6 +86,46 @@
   files
 }
 
+/// The plugin's arguments for `engrave`, whose options these are.
+/// `text-widths`: the widths Typst measured, by key; `measure-all`: ask for
+/// every text to measure (see `engrave-measured`).
+#let _engrave-args(  source,
+  width: none,
+  line-width: none,
+  style: (:),
+  transpose: none,
+  parts: none,
+  part: none,
+  template: none,
+  movements: none,
+  loader: none,
+  files: (:),
+  name: none,
+  music-font: none,
+  music-font-metadata: none,
+  text-widths: (:),
+  measure-all: false,
+) = {
+  let src = _to-string(source)
+  let files = load-includes(src, loader: loader, files: files)
+  let opts = (style: style)
+  if name != none { opts.insert("name", str(name)) }
+  if width != none { opts.insert("width", float(width)) }
+  if line-width != none { opts.insert("line-width-mm", line-width / 1mm) }
+  if transpose != none { opts.insert("transpose", transpose) }
+  if parts != none { opts.insert("parts", parts.map(str)) }
+  if part != none { opts.insert("part", str(part)) }
+  if template != none { opts.insert("template", str(template)) }
+  if movements != none { opts.insert("movements", movements.map(str)) }
+  if text-widths.len() > 0 { opts.insert("text-widths", text-widths) }
+  if measure-all { opts.insert("measure-all", true) }
+  if music-font != none and type(music-font) != bytes {
+    panic("rastrum: `music-font` is the font file's bytes: `music-font: read(\"Leland.otf\", encoding: none)`")
+  }
+  let as-bytes(x) = if x == none { bytes(()) } else if type(x) == bytes { x } else { bytes(x) }
+  (bytes(src), bytes(json.encode(opts)), bytes(json.encode(files)), as-bytes(music-font), as-bytes(music-font-metadata))
+}
+
 /// Run the engraver and return its raw output as a dictionary:
 /// `(width, systems: ((width, height, svg, texts, staves, measures, dynamics, glyphs), ..),
 ///   header, parts, page, style, diagnostics)`.
@@ -113,39 +153,10 @@
 ///   warning without it: see `music-font-request`.)
 /// - music-font-metadata: the font's SMuFL metadata
 ///   (`read("fonts/leland_metadata.json")`), or `none`.
-#let engrave(
-  source,
-  width: none,
-  line-width: none,
-  style: (:),
-  transpose: none,
-  parts: none,
-  part: none,
-  template: none,
-  movements: none,
-  loader: none,
-  files: (:),
-  name: none,
-  music-font: none,
-  music-font-metadata: none,
-) = {
-  let src = _to-string(source)
-  let files = load-includes(src, loader: loader, files: files)
-  let opts = (style: style)
-  if name != none { opts.insert("name", str(name)) }
-  if width != none { opts.insert("width", float(width)) }
-  if line-width != none { opts.insert("line-width-mm", line-width / 1mm) }
-  if transpose != none { opts.insert("transpose", transpose) }
-  if parts != none { opts.insert("parts", parts.map(str)) }
-  if part != none { opts.insert("part", str(part)) }
-  if template != none { opts.insert("template", str(template)) }
-  if movements != none { opts.insert("movements", movements.map(str)) }
-  if music-font != none and type(music-font) != bytes {
-    panic("rastrum: `music-font` is the font file's bytes: `music-font: read(\"Leland.otf\", encoding: none)`")
-  }
-  let as-bytes(x) = if x == none { bytes(()) } else if type(x) == bytes { x } else { bytes(x) }
-  json(_plugin().render(bytes(src), bytes(json.encode(opts)), bytes(json.encode(files)), as-bytes(music-font), as-bytes(music-font-metadata)))
-}
+///
+/// The engraver estimates how wide texts are; `engrave-measured` engraves with
+/// their real widths.
+#let engrave(source, ..options) = json(_plugin().render(.._engrave-args(source, ..options)))
 
 /// The music font a score names with `#set music(font: …, metadata: …)`:
 /// `(font: "fonts/Leland.otf", metadata: "")`, empty strings for Bravura.
@@ -392,7 +403,9 @@
   }
 }
 
-#let _text-item(t, sp, styles, font, st, rule-fn, dynamics: (:), glyphs: (:)) = {
+/// A text of an engraving as it is typeset: its font and style, the score's
+/// rules, and its frame.
+#let _text-body(t, sp, styles, font, st, rule-fn, dynamics: (:), glyphs: (:)) = {
   let style = if t.style == "italic" or t.style == "bold-italic" { "italic" } else { "normal" }
   let weight = if t.style == "bold" or t.style == "bold-italic" { "bold" } else { "regular" }
   let extra = styles.at(t.role, default: (:))
@@ -413,7 +426,12 @@
   let enc = t.at("enclosure", default: none)
   if enc != none { inner = _enclose(inner, enc, sp) }
   // Defaults first; then the score's rules, innermost last.
-  let body = text(..args, rule-fn(t.role)(inner))
+  text(..args, rule-fn(t.role)(inner))
+}
+
+#let _text-item(t, sp, ..options) = {
+  let body = _text-body(t, sp, ..options)
+  let enc = t.at("enclosure", default: none)
   // The frame sits round the text, so the text itself stays where the
   // engraver put it.
   let shift = if enc == none { 0pt } else if t.anchor == "start" { -enc.pad.at(0) * sp } else if t.anchor == "end" { enc.pad.at(2) * sp } else { 0pt }
@@ -434,6 +452,35 @@
       _text-item(t, sp, styles, font, style, role => _rule-fn(rules, role, scope: scope), dynamics: sys.at("dynamics", default: (:)), glyphs: sys.at("glyphs", default: (:)))
     }
   })
+}
+
+/// The widths of the texts the engraver asks for, in staff spaces, by key:
+/// `req` is what the plugin's `texts` returns. They are typeset just as
+/// `render-system` does. Call in `context`.
+#let measure-texts(req, styles: default-styles, font: auto, scope: (:)) = {
+  let sp = req.staff_space_mm * 1mm
+  let widths = (:)
+  for t in req.texts {
+    let rules = req.scopes.at(t.scope, default: ())
+    let body = _text-body(t, sp, styles, font, req.style, role => _rule-fn(rules, role, scope: scope), dynamics: req.dynamics)
+    widths.insert(t.key, measure(body).width / sp)
+  }
+  widths
+}
+
+/// Engrave as `engrave` does, with the real widths of staff and system text:
+/// Typst measures them in their own fonts, so they neither collide nor leave
+/// gaps, whatever the font or markup. Takes `engrave`'s options, and the
+/// `styles`, `font` and `scope` the engraving will be rendered with. Call in
+/// `context`.
+#let engrave-measured(source, styles: default-styles, font: auto, scope: (:), loader: none, files: (:), ..options) = {
+  let src = _to-string(source)
+  let files = load-includes(src, loader: loader, files: files)
+  // With fonts or styles of the document's own, no estimate holds.
+  let all = font != auto or styles != default-styles
+  let req = json(_plugin().texts(.._engrave-args(src, files: files, measure-all: all, ..options)))
+  let widths = measure-texts(req, styles: styles, font: font, scope: scope)
+  engrave(src, files: files, text-widths: widths, ..options)
 }
 
 /// The staff space an engraving was made for.
@@ -712,14 +759,14 @@
   let st = style
   if staff-space != auto { st.insert("page.staff-space", _mm(staff-space)) }
   let draw(w) = {
-    let data = engrave(src, line-width: w, style: st, files: files, ..options)
+    let data = engrave-measured(src, line-width: w, style: st, files: files, styles: styles, font: font, scope: scope, ..options)
     if header { title-block(data.header, style: data.style, font: font, rules: _scope-rules(data, 0), scope: scope) }
     // A single movement shows its heading only with `header: true`.
     let headings = header or data.at("movements", default: ()).len() > 1
     render-systems(data, system-gap: system-gap, styles: styles, font: font, headings: headings, scope: scope)
   }
   if width != auto {
-    draw(width)
+    context draw(width)
   } else {
     layout(size => {
       let w = if size.width == float.inf * 1pt { 160mm } else { size.width }
@@ -911,8 +958,8 @@
   let st = style
   if paper != none { st.insert("page.size", paper) }
   if landscape == true { st.insert("page.orientation", "landscape") }
-  let data = engrave(source, style: st, loader: loader, files: files, ..options)
-  engraved-document(data, font: font, scope: scope)
+  let files = load-includes(source, loader: loader, files: files)
+  context engraved-document(engrave-measured(source, style: st, files: files, font: font, scope: scope, ..options), font: font, scope: scope)
 }
 
 /// Every part score of a project in one document, each starting on a new page
@@ -936,11 +983,13 @@
   let st = style
   if paper != none { st.insert("page.size", paper) }
   for (i, label) in labels.enumerate() {
-    let data = engrave(src, part: label, style: st, files: files, ..options)
-    // Each part of a bound set starts on a right-hand page of its own.
-    if i > 0 and data.style.page.at("binding", default: "none") != "none" { pagebreak(weak: true, to: "odd") }
-    counter(page).update(1)
-    engraved-document(data, font: font, scope: scope, id: i)
+    context {
+      let data = engrave-measured(src, part: label, style: st, files: files, font: font, scope: scope, ..options)
+      // Each part of a bound set starts on a right-hand page of its own.
+      if i > 0 and data.style.page.at("binding", default: "none") != "none" { pagebreak(weak: true, to: "odd") }
+      counter(page).update(1)
+      engraved-document(data, font: font, scope: scope, id: i)
+    }
   }
 }
 

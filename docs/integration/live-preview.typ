@@ -115,11 +115,16 @@ computation framework Typst is built on:
   [the files and the options are unchanged],
   [Layout],
   [spacing, line breaking and drawing, one movement at a time],
-  [that movement's music, style and page are unchanged],
+  [that movement's music, style, page and measured text widths are unchanged],
   [Export],
   [Typst places the systems on pages and writes the PDF, SVG or PNG],
   [each system that is unchanged is reused from the last compilation],
 )
+
+When a score has text whose width the engraver cannot tell by itself (see
+#cross-link("/layout/text.typ", reference: <how-text-is-set>)[How text is set]), Typst measures
+that text after the first layout, and the movements where it matters are laid
+out once more. The measurements are memoized too.
 
 Two things make the reuse fine-grained:
 

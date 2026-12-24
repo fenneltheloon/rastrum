@@ -12,6 +12,7 @@ use super::{art_far_rank, art_glyph, digits_width_tuplet, draw_tuplet_digits, st
 use crate::ast::{Articulation, Technique};
 use crate::glyphs::glyph;
 use crate::model::{Dir, EvKind, Event, TextLine};
+use crate::measure::Text;
 use crate::render::{text_width, Canvas, Drawn};
 use crate::style::Style;
 
@@ -668,7 +669,7 @@ impl Engraver<'_> {
             Look::plain("wavy", LINE * 1.25, None, st).draw(c, (xa, y - up), (xb, y - up), false, false, (0.0, 1.0));
             return;
         }
-        let lw = text_width(&label, ts.size, false);
+        let lw = Text::plain(l.role, l.scope, &label, ts.size).width();
         c.text_in(l.scope, xa, y, label, ts.size, "start", "normal", l.role);
         let (lx, ly) = (xa + lw + 0.4, y - ts.size * 0.35);
         if l.end > l.start && xb > lx {

@@ -19,7 +19,7 @@ pub fn report(args: &Args) -> Result<String, String> {
     let analysis = rastrum_core::analysis::analyze(&project.src, &|p: &str| project.load(p), &opts);
     let evaluate = t.elapsed();
     let t = Instant::now();
-    let engraved = project.engrave(&opts).map_err(|d| format!("the score has {} error(s): run `rastrum check`", d.iter().filter(|d| d.is_error()).count()))?;
+    let engraved = project.engrave_measured(&opts).map_err(|d| format!("the score has {} error(s): run `rastrum check`", d.iter().filter(|d| d.is_error()).count()))?;
     let layout = t.elapsed();
     let t = Instant::now();
     let doc = crate::typeset_with(&engraved, project.dir(), Some(&project))?;
@@ -29,7 +29,7 @@ pub fn report(args: &Args) -> Result<String, String> {
     let export = t.elapsed();
     // Again, as after an edit that changes nothing: what the caches save.
     let t = Instant::now();
-    let again = project.engrave(&opts).map_err(|_| String::from("second compile failed"))?;
+    let again = project.engrave_measured(&opts).map_err(|_| String::from("second compile failed"))?;
     let _ = crate::typeset_with(&again, project.dir(), Some(&project))?;
     let warm = t.elapsed();
     let ms = |d: std::time::Duration| format!("{:.1} ms", d.as_secs_f64() * 1000.0);

@@ -3,7 +3,7 @@
 // the code.
 //
 // Examples go through the Typst package in this repository
-// (`typst/rastrum`), the same `engrave` and title block as `rastrum compile`,
+// (`typst/rastrum`), the same engraver and title block as `rastrum compile`,
 // so their fonts, title blocks and layout are the real output.
 //
 // - A ```` ```rastrum ```` block is engraved under its source (see
@@ -208,7 +208,7 @@
     return
   }
   assert(report.ok, message: "example failed to engrave:\n" + src + "\n" + report.text)
-  let data = rastrum.engrave(src, ..opts)
+  let data = rastrum.engrave-measured(src, ..opts)
   let sheets = engraved-pages(data)
   if page {
     _elem("div", attrs: (class: "rastrum-pages"), sheets.map(s => _elem("figure", attrs: (class: "rastrum-page"), _frame(s))).join())

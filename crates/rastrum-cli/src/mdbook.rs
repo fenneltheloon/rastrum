@@ -236,7 +236,7 @@ fn example(info: &str, body: &str, files: &mut HashMap<String, String>) -> Resul
     let style = if page { serde_json::json!({}) } else { serde_json::json!({ "page.size": "auto", "page.auto-width": width }) };
     let opts = rastrum_core::Options { style, part, template, ..Default::default() };
     let loader = |p: &str| files.get(p).cloned().ok_or_else(|| format!("`{p}` is not defined on this page (add a block with `file={p}`)"));
-    let result = rastrum_core::engrave_project(body, &loader, &opts);
+    let result = crate::with_measured_texts(&opts, |o| rastrum_core::engrave_project(body, &loader, o));
     // Diagnostics drawn as the command line draws them, without colour.
     let shown = rastrum_core::diagnostic::MapFiles { main_name: "score.ras", main: body, files };
     let draw = |d: &[rastrum_core::Diagnostic]| -> String { d.iter().map(|d| d.render(&shown, false)).collect::<Vec<_>>().join("\n").trim_end().to_string() };
