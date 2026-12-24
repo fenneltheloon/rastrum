@@ -156,6 +156,16 @@ impl RWorld {
         typst::compile::<PagedDocument>(self).output.map_err(|e| e.to_vec())
     }
 
+    /// The value of the document's one `metadata` labelled `label`, as JSON;
+    /// `None` if the document has errors.
+    pub fn query_value(&self, label: &str) -> Option<serde_json::Value> {
+        use typst::introspection::{Introspector, MetadataElem};
+        let doc = self.compile_raw_quiet().ok()?;
+        let label = typst::foundations::Label::new(typst::utils::PicoStr::intern(label))?;
+        let found = doc.introspector().query_label(label).ok()?.to_packed::<MetadataElem>()?.value.clone();
+        serde_json::to_value(found).ok()
+    }
+
     /// A Typst diagnostic drawn like Rastrum's own, rustc-style: the span's
     /// source line, Typst's hints as `help:` and its trace as labels.
     pub fn format_diag(&self, d: &SourceDiagnostic) -> String {

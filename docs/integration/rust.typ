@@ -108,6 +108,8 @@ A program that compiles over and over (an editor, a preview server) calls
   [also write `<text>` elements into each system's SVG],
   [`style: serde_json::Value`],
   [style overrides (dotted or nested)],
+  [`text_widths: BTreeMap<String, f64>`],
+  [the widths of texts as your program typesets them, in staff spaces (see #cross-link("/integration/rust.typ", reference: <measured-text>)[Measured text])],
 )
 
 `rastrum_core::part_score_labels(src, loader)` lists the labels of the parts
@@ -115,6 +117,27 @@ that get a part score without engraving anything.
 
 `Options` deserialises from JSON with kebab-case keys, which is how the Typst
 plugin receives it.
+
+= Measured text
+<measured-text>
+The engraver has no text fonts, so it estimates the width of a text from the
+advance widths of Noto Serif. `measure::text_requests(&out, all)` lists the texts
+of an engraving whose estimate may be wrong: those with markup, in another font or
+italics, or under a show rule. With `all`, it lists every text whose measured
+width the layout uses. Measure them as you will typeset them, and engrave again:
+
+```rust
+use rastrum_core::{engrave, measure, Options};
+
+let out = engrave(src, &Options::default())?;
+let ask = measure::text_requests(&out, false);
+let text_widths = ask.texts.iter().map(|t| (t.key.clone(), my_width(t))).collect();
+let out = engrave(src, &Options { text_widths, ..Default::default() })?;
+```
+
+The first engraving is memoized, and a movement is laid out again only when one
+of its texts is not as wide as estimated. Texts without a width keep their
+estimate.
 
 = The output
 <the-output>

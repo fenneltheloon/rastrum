@@ -24,6 +24,7 @@ pub mod glyphs;
 pub mod incremental;
 pub mod instruments;
 pub mod layout;
+pub mod measure;
 pub mod model;
 pub mod noteheads;
 pub mod parser;
@@ -110,6 +111,10 @@ pub struct Options {
     /// [`Output::long_bars`]): system breaks inside those bars.
     #[serde(skip)]
     pub split_bars: Vec<pitch::Frac>,
+    /// The widths of texts as the host typesets them, in staff spaces, by
+    /// the keys of [`measure::text_requests`]. Texts without one are laid
+    /// out by an estimate.
+    pub text_widths: std::collections::BTreeMap<String, f64>,
 }
 
 impl Options {
@@ -223,6 +228,7 @@ impl Default for Options {
             music_font: None,
             legacy_pitch: false,
             split_bars: vec![],
+            text_widths: Default::default(),
         }
     }
 }
@@ -401,10 +407,10 @@ pub(crate) fn engrave_parsed(parsed: &incremental::Parsed, opts: &Options) -> Re
         return Err(diags);
     }
     let page = page_for(&style, opts, score.staves.len());
-    let mut out = incremental::layout(&score, &style, &page, opts);
+    let mut out = measure::layout(&score, &style, &page, opts, 0);
     let score = match split_long_bars(&out, opts, |o| model::build(sources, &doc, o, &style, &mut vec![])) {
         Some(split) => {
-            out = incremental::layout(&split, &style, &page, opts);
+            out = measure::layout(&split, &style, &page, opts, 0);
             split
         }
         None => score,
