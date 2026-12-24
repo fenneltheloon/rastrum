@@ -581,20 +581,20 @@ impl Job {
 /// main), checked with the installed Typst: each piece is a file of its own,
 /// all included by one document. Typst stops at the first piece that fails,
 /// so that piece is set aside and the rest checked again, until they pass.
-/// If Typst cannot be run, nothing is reported (typesetting reports it).
+/// `None` if Typst cannot be run (typesetting reports it).
 #[cfg_attr(feature = "embed-typst", allow(dead_code))]
-pub fn markup_errors(queries: &[(String, Vec<String>)]) -> Vec<Vec<crate::MarkupError>> {
+pub fn markup_errors(queries: &[(String, Vec<String>)]) -> Option<Vec<Vec<crate::MarkupError>>> {
     let mut out = vec![vec![]; queries.len()];
     if queries.is_empty() {
-        return out;
+        return Some(out);
     }
-    let Ok(root) = scratch() else { return out };
+    let Ok(root) = scratch() else { return None };
     let _cleanup = Cleanup(root.clone());
     let mut prefixes = vec![];
     for (i, (text, names)) in queries.iter().enumerate() {
         let prefix: String = names.iter().map(|n| format!("#let {n} = []\n")).collect();
         if std::fs::write(root.join(format!("s{i}.typ")), format!("{prefix}{text}")).is_err() {
-            return out;
+            return None;
         }
         prefixes.push(prefix);
     }
@@ -603,7 +603,7 @@ pub fn markup_errors(queries: &[(String, Vec<String>)]) -> Vec<Vec<crate::Markup
         let main: String = pending.iter().map(|i| format!("#include \"s{i}.typ\"\n")).collect();
         let job = Job { root: root.clone(), main: root.join("main.typ"), owned: None, svgs: OnceLock::new(), system_fonts: true, on_package_error: None, booklet: false };
         if std::fs::write(&job.main, main).is_err() {
-            break;
+            return None;
         }
         let Err(stderr) = job.run_plain(&root.join("out.pdf")) else { break };
         let mut failed = vec![];
@@ -619,11 +619,11 @@ pub fn markup_errors(queries: &[(String, Vec<String>)]) -> Vec<Vec<crate::Markup
             failed.push(i);
         }
         if failed.is_empty() {
-            break;
+            return None;
         }
         pending.retain(|i| !failed.contains(i));
     }
-    out
+    Some(out)
 }
 
 /// Removes a folder when dropped.

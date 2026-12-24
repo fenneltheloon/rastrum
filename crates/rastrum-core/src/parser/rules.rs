@@ -162,6 +162,7 @@ impl<'l> Parser<'l> {
                     let value = if a.quoted {
                         escape_markup(&a.text)
                     } else if let Some(inner) = v.strip_prefix('[').and_then(|v| v.strip_suffix(']')) {
+                        self.typst_markup_arg(TypstKind::Header, a);
                         inner.trim().to_string()
                     } else if v == "none" {
                         String::new()
@@ -232,7 +233,10 @@ impl<'l> Parser<'l> {
                     // Typst markup: `[Muta in]`, or a string shown as it is.
                     let v = a.text.trim();
                     match v.strip_prefix('[').and_then(|v| v.strip_suffix(']')) {
-                        Some(inner) if !a.quoted => serde_json::Value::String(inner.trim().to_string()),
+                        Some(inner) if !a.quoted => {
+                            self.typst_markup_arg(TypstKind::Text, a);
+                            serde_json::Value::String(inner.trim().to_string())
+                        }
                         _ if a.quoted => serde_json::Value::String(escape_markup(&a.text)),
                         _ => {
                             self.arg_error(a, format!("expected text for `{k}`")).code(E0116).help(format!("write `{k}: [Typst markup]` or `{k}: \"plain text\"`"));
@@ -250,8 +254,10 @@ impl<'l> Parser<'l> {
                 };
                 parts.style.push(StyleEntry { key, value, span: Span { start: a.start + self.base, end: a.end + self.base } });
             } else if el.is_some_and(|e| e.is_text()) && r::TEXT_ARGS.contains(&k.as_str()) {
-                let v = format!("{k}: {}", r::typst_value(&k, a.text.trim(), a.quoted));
+                let value = r::typst_value(&k, a.text.trim(), a.quoted);
+                let v = format!("{k}: {value}");
                 if t == "text" {
+                    self.typst_text_arg(a, &k, &value);
                     typst.push(v);
                 } else {
                     text_args.push(v);
@@ -539,6 +545,7 @@ impl<'l> Parser<'l> {
             return None;
         }
         self.skip_inline_ws();
+        let body_at = self.pos;
         let body = if self.rest().starts_with("set ") { self.set_body() } else { self.typst_until(false) };
         let span = self.sp(start);
         if in_music_leftover(&body) {
@@ -554,12 +561,24 @@ impl<'l> Parser<'l> {
         let sel = selector.trim().to_string();
         let head: String = sel.chars().take_while(|&c| is_ident_char(c)).collect();
         let sel_span = self.g(sel_start, sel_end);
+        let body_span = self.g(body_at, body_at + body.len());
+        // As the package applies it: a text element's rule to a labelled box.
+        let mut checked = |before: String, after: &'static str| {
+            self.sources.typst.push(TypstSource { kind: TypstKind::Rule, span: body_span, before, code: body.clone(), after });
+        };
         if sel.is_empty() || sel.starts_with(['"', '<']) || r::TYPST_SELECTORS.iter().any(|t| sel == *t || sel.starts_with(&format!("{t}.")) || sel.starts_with(&format!("{t}("))) || head == "regex" {
+            checked(if sel.is_empty() { "#show: ".into() } else { format!("#show {sel}: ") }, "\nx");
             return Some(Rule { kind: RuleKind::Show, element: String::new(), selector: sel, body, span });
         }
         match r::element(&head) {
-            Some(e) if e.name == "text" && sel == "text" => Some(Rule { kind: RuleKind::Show, element: String::new(), selector: sel, body, span }),
-            Some(e) if e.is_text() && sel == head => Some(Rule { kind: RuleKind::Show, element: e.name.to_string(), selector: String::new(), body, span }),
+            Some(e) if e.name == "text" && sel == "text" => {
+                checked("#show text: ".into(), "\nx");
+                Some(Rule { kind: RuleKind::Show, element: String::new(), selector: sel, body, span })
+            }
+            Some(e) if e.is_text() && sel == head => {
+                checked("#show <x>: ".into(), "\n#box[x]<x>");
+                Some(Rule { kind: RuleKind::Show, element: e.name.to_string(), selector: String::new(), body, span })
+            }
             Some(_) if sel != head => {
                 self.error_at(sel_span, format!("`{sel}` cannot select part of `{head}`")).code(E0115).help(format!("a show rule selects every `{head}`: `#show {head}: …`; put the rule inside a part or a block to limit it"));
                 None

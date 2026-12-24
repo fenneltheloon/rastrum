@@ -468,9 +468,11 @@ below) and a `placement:` option must agree.
 #part(violin)[ c4^"dolce" d e f ]
 ```
 "##;
-E0204, "error in Typst markup", r##"Staff and system text is Typst markup, which Typst evaluates when the score
-is typeset. A mistake in it (an unknown variable such as `#foo`, an unclosed
-bracket) is reported at the text in the `.ras` file, with Typst's message.
+E0204, "error in Typst markup", r##"Text in brackets (staff and system text, header fields) is Typst markup, and
+`text()` arguments and show rules are Typst code, which Typst evaluates when the
+score is typeset. A mistake in it (an unknown variable such as `#foo`, an
+unclosed `*`) is reported where it is written in the `.ras` file, with Typst's
+message.
 
 ```text
 #part(violin)[ c4^#markup[*dolce] d e f ]
