@@ -16,9 +16,14 @@ Create a file called `hello.ras`:
 Compile it, and you get the page above:
 
 ```sh
-rastrum compile hello.ras          # → hello.pdf on A4 paper
+rastrum compile hello.ras          # → hello.pdf
 rastrum compile hello.ras -o hello.png
+rastrum compile hello.ras --paper a4   # on A4 paper
 ```
+
+The page is sized to fit the music unless you choose a
+#cross-link("/layout/pages.typ", reference: <paper>)[paper size], with `--paper` or with
+`#set page(paper: "a4")` in the file.
 
 The pieces of the file:
 

@@ -4,7 +4,8 @@
 #show: book-page.with(title: "Pages and paper sizes")
 
 `#set page(…)` sets the paper, orientation, margins and the staff size, with
-Typst's names, as in a Typst document:
+Typst's names, as in a Typst document. Without a paper size, the page is
+#cross-link("/layout/pages.typ", reference: <auto-size>)[sized to fit the music]:
 
 #example(page: true, ```rastrum
 #set info(title: [Étude])
@@ -18,9 +19,9 @@ Typst's names, as in a Typst document:
   [`paper: "a5"`],
   [the paper size],
   [`width: 9in`, `height: 12in`],
-  [a custom size, or one dimension of the paper],
+  [a custom size, or one dimension of it],
   [`flipped: true`],
-  [landscape],
+  [landscape, for a page with a paper size],
   [`margin: 15mm`, `margin: (x: 12mm, top: 20mm)`],
   [the margins: one length or `auto`, or `top`, `bottom`, `left`, `right`, `x`, `y` and `rest`],
   [`numbering: none`],
@@ -35,10 +36,10 @@ Typst's names, as in a Typst document:
 = Paper
 <paper>
 ```text
-#set page(paper: "a4")                // the default
-#set page(paper: "us-letter")         // a named size
+#set page(paper: "auto")              // fit the page to the music: the default
+#set page(paper: "a4")                // a named size
+#set page(paper: "us-letter")         // another
 #set page(width: 9in, height: 12in)   // a custom size
-#set page(paper: "auto")              // fit the page to the music
 #set page(paper: "ipad-pro-13")       // a tablet screen
 ```
 
@@ -56,8 +57,9 @@ the music sizes `concert` (9 × 12 in, customary for scores) and `part`
 `galaxy-tab-s` and `remarkable`, for reading parts on a tablet. See the #cross-link("/reference/papers.typ")[paper sizes]. An unknown
 name gives a warning and falls back to A4.
 `flipped: true` rotates the paper. `width` and `height` override one
-dimension: `#set page(height: auto)` gives a page as tall as the music, for
-scrolling.
+dimension: `#set page(paper: "a4", height: auto)` gives a page as wide as A4 and
+as tall as the music, for scrolling. Without a `paper`, a dimension you leave
+out fits the music.
 
 On the command line: `--paper letter`, `--paper "230mm x 305mm"`,
 `--paper auto`, `--landscape`.
@@ -79,18 +81,28 @@ are smaller than paper, so narrower margins help:
 #part(violin)[ e'4 d c b | a2 g | f4 e d c | b,1 |. ]
 ```
 
-= Auto size for snippets
-<auto-size-for-snippets>
-With `#set page(paper: "auto")` the page shrinks around the music, which suits examples
-for documents, slides and web pages. Systems are as wide as their content, up
-to `auto-width` (170mm by default); longer music wraps onto more systems.
-Use `#set page(auto-width: none)` to keep everything on one line.
+= Auto size
+<auto-size>
+Unless a paper size is set, the page is sized to fit the music, which suits
+reading on a screen and examples for documents, slides and web pages. Systems
+are as wide as their content, up to `auto-width` (170mm by default); longer
+music wraps onto more systems, all on one page. Only a movement that starts a
+new page makes another. The title block is as wide as the music, or wider if
+its text needs it. Use `#set page(auto-width: none)` to keep everything on one
+line.
+
+Music to print needs a paper size, in the file (`#set page(paper: "a4")`) or on
+the command line (`--paper a4`). So do the settings that work on sheets of
+paper: `flipped`, `binding`, and `blank-pages` with the
+#cross-link("/layout/templates.typ", reference: <empty-staves>)[`blank` template]. Without
+one they give a warning. `#set page(paper: "auto")` and `--paper auto` ask for
+the fitted page by name, for instance to override a file's own paper:
 
 ```sh
-rastrum compile motif.ras --paper auto -o motif.svg
+rastrum compile score.ras --paper auto -o score.svg
 ```
 
-The margins shrink too, to 4 mm on every side, so that the snippet brings little
+The margins are narrow, 4 mm on every side, so that the page brings little
 white space of its own; #cross-link("/layout/pages.typ", reference: <margins>)[set them] for more or less, such as
 `margin: 0mm` for none.
 
@@ -99,7 +111,6 @@ edge of its page. Examples about the page itself are shown on their paper.
 
 #example(page: false, ```rastrum
 #set info(title: [Motif])
-#set page(paper: "auto")
 #part(violin)[ g8 a b c d4 g |. ]
 ```)
 
@@ -110,11 +121,11 @@ Typst: `top`, `bottom`, `left`, `right`, `x` (left and right), `y` (top and
 bottom) and `rest` (the sides not named). Lengths are `15mm`, `0.75in` and so
 on.
 
-The default is `auto`, for each side on its own: 15 mm on paper, with 18 mm at
-the bottom, and 4 mm when the paper is `auto`
-(#cross-link("/layout/pages.typ", reference: <auto-size-for-snippets>)[a snippet]). A snippet's top or bottom margin is 10 mm where
+The default is `auto`, for each side on its own: 4 mm when the page
+is #cross-link("/layout/pages.typ", reference: <auto-size>)[sized to fit the music], and 15 mm on
+paper, with 18 mm at the bottom. A fitted page's top or bottom margin is 10 mm where
 something is printed in it: the `copyright` line, or the page numbers and
-running header when movements start new pages. A page with a set width and
+running header when movements start new pages. A paper with
 `height: auto` keeps the margins of paper.
 
 ```rastrum
@@ -168,7 +179,7 @@ Set a fixed size with `#set page(staff-space: 2mm)` or `--staff-space 2`.
   [leave out the header fields above the music],
 )
 
-Music that does not fit on one page runs onto the next. In a full score, page
+Music that does not fit on one page of paper runs onto the next. In a full score, page
 numbers start on page 2, at the foot of the page, and the `copyright` line goes
 at the foot of the first:
 
@@ -200,7 +211,7 @@ Printed music is read two pages at a time: a left-hand page (verso) and a
 right-hand page (recto) face each other on the stand, and the player turns the
 page after the right-hand one. Rastrum decides which side each page is on, puts
 page numbers in the outer corners, and can add a title page or impose the pages
-as a booklet.
+as a booklet. All of this needs a #cross-link("/layout/pages.typ", reference: <paper>)[paper size].
 
 #table(
   columns: 2,
@@ -269,7 +280,7 @@ part prints on A3 sheets; a `part`-sized (9.5 × 12.5 in) part on 19 × 12.5 in
 sheets.
 
 ```sh
-rastrum compile horn.ras --set page.binding=booklet -o horn-booklet.pdf
+rastrum compile horn.ras --paper a4 --set page.binding=booklet -o horn-booklet.pdf
 ```
 
 `rastrum compile` writes the sheets, with its built-in Typst or an installed
@@ -279,4 +290,4 @@ own.
 
 `gutter` widens the margin on the bound edge, on the left of right-hand pages
 and the right of left-hand pages, so that the music clears the binding:
-`#set page(binding: "duplex", gutter: 6mm)`. It counts only with a binding.
+`#set page(paper: "a4", binding: "duplex", gutter: 6mm)`. It counts only with a binding.

@@ -130,10 +130,11 @@ of a file whose own template is `lead-sheet`.
 The `blank` template turns a file into manuscript paper. Each part keeps its
 staves, its name, its clefs and the opening key and meter; the music, lyrics,
 chord symbols, tempo marks and bar numbers are left out. The first system is
-followed by as many more as fill the page:
+followed by as many more as fill the page, so name the paper:
 
 #example(page: true, ```rastrum
 #set layout(template: "blank")
+#set page(paper: "a4")
 #set info(title: [Sketches])
 #key(d, major)
 #time(3/4)
@@ -142,11 +143,11 @@ followed by as many more as fill the page:
 ```)
 
 A file with no parts at all gives one treble staff per system:
-`#set layout(template: "blank", blank-pages: 4)` is four pages of plain
-manuscript paper. Systems run the full width, with no barlines inside them.
+`#set layout(template: "blank", blank-pages: 4)` with `#set page(paper: "a4")` is
+four pages of plain manuscript paper. Systems run the full width, with no barlines inside them.
 The blank template's settings come after the file's own: it never shows bar
 numbers, condenses staves or folds bars into multi-bar rests. On a page of `auto`
-height, such as a snippet, it shows eight systems unless `blank-systems` says
+height, the default, it shows eight systems unless `blank-systems` says
 otherwise.
 
 = Bars per system
