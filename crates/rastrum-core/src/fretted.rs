@@ -237,11 +237,14 @@ impl Default for FretPrefs {
 /// One moment to fret: the semitones sounding together, each with a string
 /// forced by the score (`c4s5`) or left to the engine, and the hand position
 /// asked for with `#position`.
-#[derive(Clone, Debug, Default, Hash)]
+#[derive(Clone, Debug, Default)]
 pub struct FretEvent {
     pub notes: Vec<(i32, Option<u8>)>,
     pub position: Option<u8>,
     pub capo: u8,
+    /// What it costs a note to leave the string of the note before (slides,
+    /// bends and slurs stay on one string).
+    pub follow: f64,
 }
 
 /// The engine's answer for one note.
@@ -271,19 +274,24 @@ pub fn assign(tuning: &Tuning, events: &[FretEvent], prefs: FretPrefs) -> Vec<Ve
     let mut best: Vec<Vec<(f64, usize)>> = Vec::with_capacity(events.len());
     for (i, cands) in per_event.iter().enumerate() {
         let mut row = Vec::with_capacity(cands.len());
-        for (cost, pos, hi, _) in cands {
+        for (cost, pos, hi, frets) in cands {
             if i == 0 || per_event[i - 1].is_empty() {
                 row.push((*cost, usize::MAX));
                 continue;
             }
             let prev = &per_event[i - 1];
             let (mut bc, mut bj) = (f64::INFINITY, 0);
-            for (j, (_, ppos, _, _)) in prev.iter().enumerate() {
+            for (j, (_, ppos, _, pfrets)) in prev.iter().enumerate() {
                 // Notes under the hand where it already is cost nothing; a
                 // shift costs a little, more the further it goes.
                 let span = prefs.max_span.max(1) as f64;
                 let move_cost = if pos.is_nan() || ppos.is_nan() || (*pos >= *ppos && *hi <= ppos + span - 1.0) { 0.0 } else { 0.2 + (pos - ppos).abs() * 0.1 };
-                let c = best[i - 1][j].0 + move_cost;
+                let leaves = if events[i].follow > 0.0 {
+                    pfrets.iter().zip(frets).filter(|(a, b)| matches!((a, b), (Some(a), Some(b)) if a.string != b.string)).count()
+                } else {
+                    0
+                };
+                let c = best[i - 1][j].0 + move_cost + leaves as f64 * events[i].follow;
                 if c < bc {
                     bc = c;
                     bj = j;
@@ -485,7 +493,7 @@ mod tests {
         let ev = FretEvent { notes: vec![(semi("C4"), Some(3))], ..Default::default() };
         assert_eq!(assign(&t, &[ev], FretPrefs::default())[0][0], Some(Fretting { string: 3, fret: 5 }));
         // #position(7): A4 at fret 10 on string 2 rather than 5 on string 1.
-        let ev = FretEvent { notes: vec![(semi("A4"), None)], position: Some(7), capo: 0 };
+        let ev = FretEvent { notes: vec![(semi("A4"), None)], position: Some(7), ..Default::default() };
         assert_eq!(assign(&t, &[ev], FretPrefs::default())[0][0], Some(Fretting { string: 2, fret: 10 }));
         // When two notes need the same string, one is left out.
         let ev = FretEvent { notes: vec![(semi("E2"), None), (semi("F2"), None)], ..Default::default() };

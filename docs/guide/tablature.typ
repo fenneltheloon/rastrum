@@ -91,6 +91,114 @@ If no string can play a note (out of range, or because the other notes of the
 chord already use every string that could), the tab shows `?` and Rastrum gives
 a warning.
 
+= Playing techniques
+<playing-techniques>
+Slurs, slides, bends and the other techniques are entered once, like the notes,
+and drawn on both staves. A slur on a tab staff is a hammer-on or a pull-off:
+
+```rastrum
+#time(4/4)
+#part(guitar)[
+  (5s3 8 7s3) (7s3 5s3) 5s3 4 #slide 9s3 |
+  8s2 4 #bend 10s2 #bend 8s2 #vibrato r |
+  #palm-mute[ 0s6 8 0s6 0s6 0s6 ] #let-ring[ 3s5 2s4 0s3 1s2 ] |.
+]
+```
+
+#table(
+  columns: 3,
+  table.header([Command], [Notation], [Tab]),
+  [`( … )`],
+  [slur],
+  [slur over the fret numbers; with `tab.slur-letters`, H and P over it],
+  [`#slide`],
+  [line between the noteheads],
+  [line between the fret numbers],
+  [`#slide(in: below)` `#slide(out: down)`],
+  [short line into or out of the note],
+  [the same],
+  [`#bend`],
+  [angled line between the noteheads],
+  [arrow with the amount bent],
+  [`#bend(1/2)` `#prebend(1)`],
+  [curve with the amount; small note in parentheses],
+  [arrow with the amount],
+  [`#harmonic`],
+  [circle over the note],
+  [fret in angle brackets, `<12>`],
+  [`#harmonic(artificial)`],
+  [open diamond where the string is touched],
+  [stopped fret, then the touched one: `5(17)`],
+  [`#harmonic(pinch)`],
+  [],
+  [P.H.],
+  [`#vibrato` `#vibrato(wide)[ … ]`],
+  [],
+  [wavy line],
+  [`#palm-mute[ … ]`],
+  [],
+  [P.M. and a dashed line],
+  [`#let-ring` `#let-ring[ … ]`],
+  [open ties],
+  [open ties; #emph[let ring] and a dashed line],
+)
+
+The words and wavy lines go over the tab staff only when a part shows both
+staves. `techniques.staves` puts them over the `notation`, or over `both`. When
+only one of the staves is shown, it has all of them.
+
+A tab staff shown on its own has articulations, ornaments, fermatas and tuplet
+numbers too, because there is no notation to carry them. `tab.articulations`
+can be `on` or `off` to change that.
+
+```rastrum
+#time(4/4)
+#part(guitar)[ #tab(show: tab)
+  #tuplet(3)[ 5s3 8 7s3 5s3 ] 7s3 4 #slide(out: down) 12s2 #harmonic 5s3 fermata #vibrato |.
+]
+```
+
+== Bends
+<bends>
+Write every note at the pitch it sounds. `#bend` between two notes bends the
+string from the first to the second, or lets it back down, so the second note
+stays on the same string and fret. The tab shows the fret the finger holds, an
+arrow up with the interval, and an arrow down to the fret in parentheses when
+the string is released. A tie holds the bend.
+
+`#bend(1/4)` bends the note itself, for blues curls and other bends whose goal
+is not written out. The amount is in whole tones: `1/2` is a semitone, `1` or
+`full` a whole tone. Add `release: true` to let the string back down.
+
+`#prebend(1)` bends the string before it is plucked. The written note is again
+the sounding one; the tab shows the fret held, with an upright arrow.
+
+```rastrum
+#time(4/4)
+#part(guitar)[
+  8s2 4 #bend 10s2 ~ 10s2 #bend 8s2 |
+  10s2 4 #prebend(1) #bend 8s2 5s3 #bend(1/4) 7s3 #bend(1/2, release: true) |.
+]
+```
+
+A string bends only upward. `#bend` to a lower note is a warning unless the
+string is bent already.
+
+== Harmonics
+<harmonics>
+For a natural harmonic, write the note at the fret touched. For an artificial
+one, write the stopped note; `touch:` says how many frets higher the other
+finger touches the string, 12 unless you say otherwise.
+
+```rastrum
+#time(4/4)
+#part(guitar)[ 12s2 4 #harmonic 7s3 #harmonic 5s3 #harmonic(artificial) 5s3 #harmonic(artificial, touch: 7) | 5s3 1 #harmonic(pinch) |. ]
+```
+
+`tab.natural-harmonics` and `tab.artificial-harmonics` choose how the touched
+fret is written. Slides, vibrato, artificial harmonics and open ties work for
+every instrument, see #cross-link("/guide/articulations.typ", reference: <slides-and-vibrato>)[Slides, vibrato and harmonics].
+
 = Rhythmic slashes
 <rhythmic-slashes>
 To give a strumming rhythm and leave the fingering to the player, write the
@@ -258,11 +366,24 @@ engraving practice:
   [`tab.tie-style`],
   [`solid`],
   [`solid`, `dashed`],
+  [`tab.articulations`],
+  [`auto`],
+  [`auto` (only without notation), `on`, `off`],
+  [`tab.natural-harmonics`],
+  [`angle-brackets`],
+  [`angle-brackets`, `parentheses`, `plain`],
+  [`tab.artificial-harmonics`],
+  [`parentheses`],
+  [`parentheses`, `angle-brackets`, `hide`],
+  [`tab.slur-letters`],
+  [`false`],
+  [H and P over slurs],
 )
 
 Lengths are in staff spaces. The thickness and padding of enclosures and
 brackets, the space between strings (`tab.line-spacing`) and the size of fret
-numbers are settings too; the #cross-link("/reference/style.typ", reference: <tablature-tab>)[style reference]
+numbers are settings too, and slides, bends, vibrato, P.M. and #emph[let ring] have
+the #cross-link("/reference/style.typ", reference: <playing-techniques-techniques>)[`techniques` group]; the #cross-link("/reference/style.typ", reference: <tablature-tab>)[style reference]
 lists them all. Fret numbers use `text.tab-font` (Noto Sans by default).
 
 ```rastrum

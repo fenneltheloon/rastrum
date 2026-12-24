@@ -257,6 +257,7 @@ set and show rules name styles one or more roles: `lyric` (`lyrics`), `chord`
 (`bar-numbers`), `rehearsal` (`mark`), `tuplet` (`tuplets`), `ottava`, `volta`, `label` (`player-label`),
 `cue-label`, `tacet`, `part-name` (a part's name on its first page and title page),
 `running-header` (the line at the top of later pages), `page-number`, `instrument-change` (the warning before a doubling), `instrument-label`, `tab` (tablature fret numbers, set in `text.tab-font`),
+`palm-mute`, `let-ring`, `harmonic`, `bend`, `slide` and `slur-letter` (playing techniques),
 `tuning` (tuning and capo labels), `harp-pedals` (`pedals`, harp pedal
 changes), `registration`, `manual` and `stops` (organ marks), `drawbars`
 (drawbar registration numbers), and the #cross-link("/guide/fingering.typ")[fingering] roles `fingering`, `pluck`,

@@ -575,6 +575,26 @@ style_group!(TabStyle, "tab", "Tablature", "Fretted instruments: which staves th
     tie_style: String = s("solid"); "Ties: `solid` or `dashed`."
     bracket_thickness: f64 = 0.1667; "Thickness of square brackets round tied fret numbers."
     bracket_hook: f64 = 0.5; "Length of the hooks of square brackets."
+    articulations: String = s("auto"); "Articulations, ornaments and fermatas on the tab staff: `auto` shows them only when tab is shown without notation; `on` or `off`."
+    natural_harmonics: String = s("angle-brackets"); "The touched fret of a natural harmonic: in `angle-brackets` (<12>), in `parentheses` or `plain`."
+    artificial_harmonics: String = s("parentheses"); "The touched fret of an artificial harmonic, after the stopped one: in `parentheses` (5(17)), in `angle-brackets` or `hide`."
+    slur_letters: bool = false; "Print H (hammer-on) or P (pull-off) over each pair of slurred notes on one string."
+});
+
+style_group!(TechniqueStyle, "techniques", "Playing techniques", "Slides, string bends, vibrato, palm muting, let ring and harmonics, on notation and tab staves. Their texts are the `slide`, `bend`, `palm-mute`, `let-ring` and `harmonic` elements." {
+    staves: String = s("tab"); "Where P.M., *let ring*, vibrato and P.H. go when a part shows notation and tab: over the `tab` staff, over the `notation`, or `both`. Slides, bends and slurs are always on both."
+    slide_style: String = s("straight"); "The line of a slide: `straight` or `wavy`."
+    slide_text: String = s(""); "Text over a slide to the next note, such as `gliss.`."
+    slide_thickness: f64 = 0.16; "Thickness of slide lines."
+    slide_length: f64 = 1.6; "Length of a slide into or out of a note."
+    bend_thickness: f64 = 0.13; "Thickness of bend lines."
+    bend_height: f64 = 1.8; "How far above a tab staff the arrow of a bend reaches."
+    bend_full: String = s("full"); "The text for a bend of a whole tone."
+    vibrato_height: f64 = 0.5; "Height of the wavy line of vibrato, from crest to trough. Wide vibrato is twice as high."
+    palm_mute_text: String = s("P.M."); "The text of palm muting."
+    let_ring_text: String = s("let ring"); "The text of `#let-ring[ … ]`."
+    pinch_text: String = s("P.H."); "The text of a pinch harmonic."
+    size: f64 = 1.4; "Text size of technique texts and bend amounts."
 });
 
 style_group!(CapoStyle, "capo", "Capo", "How a capo changes the notation of fretted instruments. Tab frets always count from the capo." {
@@ -729,6 +749,7 @@ pub struct Style {
     pub ossia: OssiaStyle,
     pub cues: CueStyle,
     pub tab: TabStyle,
+    pub techniques: TechniqueStyle,
     pub capo: CapoStyle,
     pub pedals: PedalStyle,
     pub drawbars: DrawbarStyle,
@@ -784,6 +805,7 @@ impl Style {
             OssiaStyle::group_doc(),
             CueStyle::group_doc(),
             TabStyle::group_doc(),
+            TechniqueStyle::group_doc(),
             CapoStyle::group_doc(),
             PedalStyle::group_doc(),
             DrawbarStyle::group_doc(),
@@ -968,6 +990,7 @@ const CATEGORY_OF_GROUP: &[(&str, Category)] = {
         ("ossia", Engraving),
         ("cues", Notation),
         ("tab", Engraving),
+        ("techniques", Engraving),
         ("capo", Notation),
         ("pedals", Notation),
         ("drawbars", Notation),
@@ -1036,6 +1059,13 @@ const CATEGORY_OF_KEY: &[(&str, Category)] = {
         ("tab.max-span", Notation),
         ("tab.prefer-open-strings", Notation),
         ("tab.tuning-label", Notation),
+        ("tab.slur-letters", Notation),
+        ("techniques.staves", Notation),
+        ("techniques.slide-text", Notation),
+        ("techniques.bend-full", Notation),
+        ("techniques.palm-mute-text", Notation),
+        ("techniques.let-ring-text", Notation),
+        ("techniques.pinch-text", Notation),
         ("capo.roman", Engraving),
         ("pedals.placement", Engraving),
         ("pedals.stack", Engraving),
@@ -1129,6 +1159,11 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("ossia.place", &["above", "below"]),
     ("ossia.barlines", &["dotted", "solid", "none"]),
     ("tab.rhythms", &["auto", "on", "off"]),
+    ("tab.articulations", &["auto", "on", "off"]),
+    ("tab.natural-harmonics", &["angle-brackets", "parentheses", "plain"]),
+    ("tab.artificial-harmonics", &["parentheses", "angle-brackets", "hide"]),
+    ("techniques.staves", &["tab", "notation", "both"]),
+    ("techniques.slide-style", &["straight", "wavy"]),
     ("tab.stem-direction", &["up", "down"]),
     ("tab.stem-end", &["outside-staff", "outermost-note", "innermost-note"]),
     ("tab.stem-enclosure-align", &["edge", "centered"]),

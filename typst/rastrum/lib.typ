@@ -23,7 +23,7 @@
 #let _plugin() = plugin("rastrum.wasm")
 
 /// Extra `text()` arguments per text role. Roles: lyric, chord, name, tempo,
-/// expression (staff text), system-text, measure-number, rehearsal, tuplet, ottava, volta, label, tab (fret numbers), tuning (tuning and capo labels), fingering, pluck (right-hand fingers), string-number, position, barre, sul, line (text on lines), hand (r.h. / l.h.), harp-pedals (harp pedal changes), registration, manual and stops (organ marks), drawbars (drawbar registration numbers).
+/// expression (staff text), system-text, measure-number, rehearsal, tuplet, ottava, volta, label, tab (fret numbers), palm-mute, let-ring, harmonic, bend and slide (playing techniques), slur-letter (H and P over tab slurs), tuning (tuning and capo labels), fingering, pluck (right-hand fingers), string-number, position, barre, sul, line (text on lines), hand (r.h. / l.h.), harp-pedals (harp pedal changes), registration, manual and stops (organ marks), drawbars (drawbar registration numbers).
 #let default-styles = (
   lyric: (:),
   chord: (weight: "regular"),
@@ -38,6 +38,12 @@
   volta: (:),
   label: (:),
   tab: (:),
+  palm-mute: (:),
+  let-ring: (:),
+  harmonic: (:),
+  bend: (:),
+  slide: (:),
+  slur-letter: (:),
   tuning: (:),
   fingering: (:),
   pluck: (:),

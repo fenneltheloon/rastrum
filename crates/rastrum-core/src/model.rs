@@ -14,7 +14,7 @@
 
 
 use crate::fretted::{FretEvent, FretPrefs, Fretting, Tuning};
-use crate::ast::{self, Articulation, BarType, Command, Item, Markup, Span, TempoSpec, TimeSpec};
+use crate::ast::{self, Articulation, BarType, Command, Item, Markup, Span, Technique, TempoSpec, TimeSpec};
 use crate::instruments::{self, ClefKind, Family, Instrument, Notehead, StaffGrouping};
 use crate::pitch::{Frac, Interval, Key, Mode, Pitch};
 use crate::source::Sources;
@@ -232,6 +232,9 @@ pub struct Head {
     pub fingers: Vec<crate::fingering::Finger>,
     /// `#notehead(…)` on this note: its shape and colour.
     pub look: ast::HeadLook,
+    /// Fretted instruments: how far the string is bent when the note sounds,
+    /// in semitones. Its `fret` is the one held, below the written pitch.
+    pub bent: u8,
 }
 
 #[derive(Clone, Debug, Hash)]
@@ -251,6 +254,9 @@ pub struct GraceNote {
     pub heads: Vec<Head>,
     pub log: u8,
     pub slash: bool,
+    /// The fretted pitch of a pre-bent note: small, stemless and in
+    /// parentheses, joined to the note by the bend's line.
+    pub prebend: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -262,6 +268,8 @@ pub struct Event {
     pub kind: EvKind,
     pub heads: Vec<Head>,
     pub arts: Vec<Articulation>,
+    /// Slides, bends, harmonics and open ties, with where each is written.
+    pub techniques: Vec<(Technique, Span)>,
     /// `#trill(upper: flat)`: the trill's upper note, when its accidental was given
     /// (concert pitch until transposed, then written pitch).
     pub trill_upper: Option<Pitch>,
@@ -359,7 +367,7 @@ impl HarpPedals {
 /// field, so a field added later must be added here too.
 impl std::hash::Hash for Event {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        let Event { time, dur, log, dots, kind, heads, arts, trill_upper, trill_acc, dynamics, dynamic_spans, texts, finger_src, labels, chord_symbol, chord_span, tuplet, beam_start, beam_end, no_beam, auto_beam, beat_groups, stem, lyrics, graces, pedal, pedal_span, ottava, ottava_span, tie_in, tie_span, slur_spans, cue, cue_label, cue_end, measure, bar, harp_pedals, drawbars, drawbar_spans, cue_span, look, span } = self;
+        let Event { time, dur, log, dots, kind, heads, arts, techniques, trill_upper, trill_acc, dynamics, dynamic_spans, texts, finger_src, labels, chord_symbol, chord_span, tuplet, beam_start, beam_end, no_beam, auto_beam, beat_groups, stem, lyrics, graces, pedal, pedal_span, ottava, ottava_span, tie_in, tie_span, slur_spans, cue, cue_label, cue_end, measure, bar, harp_pedals, drawbars, drawbar_spans, cue_span, look, span } = self;
         time.hash(state);
         dur.hash(state);
         log.hash(state);
@@ -367,6 +375,7 @@ impl std::hash::Hash for Event {
         kind.hash(state);
         heads.hash(state);
         arts.hash(state);
+        techniques.hash(state);
         trill_upper.hash(state);
         trill_acc.hash(state);
         dynamics.hash(state);
@@ -431,6 +440,7 @@ impl Event {
             kind,
             heads: vec![],
             arts: vec![],
+            techniques: vec![],
             trill_upper: None,
             trill_acc: None,
             dynamics: vec![],
@@ -611,7 +621,8 @@ pub struct TextLine {
     /// The first and last event.
     pub start: usize,
     pub end: usize,
-    /// The element: `sul` or `barre`.
+    /// The element: `sul`, `barre`, `vibrato`, `palm-mute`, `let-ring` or
+    /// `harmonic`.
     pub role: &'static str,
     /// As written (`g`, `½5`) until read for the instrument, then as printed.
     pub label: String,
@@ -1444,7 +1455,11 @@ fn read_fingerings(cx: &mut Ctx, parts: &[Part], staves: &mut [Staff], style: &S
                     .into_iter()
                     .map(|mut l| {
                         let t = v.events.get(l.start).map_or(Frac::ZERO, |e| e.time);
-                        l.label = if l.role == "sul" { fg::sul_label(&l.label, part.instrument_at(t).id, style) } else { fg::barre_label(&l.label, style) };
+                        match l.role {
+                            "sul" => l.label = fg::sul_label(&l.label, part.instrument_at(t).id, style),
+                            "barre" => l.label = fg::barre_label(&l.label, style),
+                            _ => {}
+                        }
                         l
                     })
                     .collect();
@@ -1461,6 +1476,23 @@ fn open_string(fr: &Frets, t: Frac, pitch: Pitch) -> Option<u8> {
 }
 
 fn assign_frets(v: &mut Voice, fr: &Frets, prefs: FretPrefs, shape: &str) {
+    bend_frets(v);
+    // How strongly each note wants to stay on the string of the one before:
+    // a bend cannot leave it, a slide hardly, and hammer-ons and pull-offs
+    // (slurs) are played on one string where the hand allows it.
+    let mut follow = vec![0.0f64; v.events.len()];
+    for &(a, b) in &v.slurs {
+        follow[a + 1..=b].iter_mut().for_each(|f| *f = 1.0);
+    }
+    for ei in 1..v.events.len() {
+        for (t, _) in &v.events[ei - 1].techniques {
+            match t {
+                Technique::Bend { .. } => follow[ei] = 1000.0,
+                Technique::Slide { .. } => follow[ei] = follow[ei].max(10.0),
+                _ => {}
+            }
+        }
+    }
     // The events to fret, in order: (event, grace index or None).
     let mut keys: Vec<(usize, Option<usize>)> = vec![];
     let mut evs: Vec<FretEvent> = vec![];
@@ -1474,7 +1506,8 @@ fn assign_frets(v: &mut Voice, fr: &Frets, prefs: FretPrefs, shape: &str) {
         let position = fr.position_at(e.time);
         let mut push = |heads: &[Head], key: (usize, Option<usize>)| {
             keys.push(key);
-            evs.push(FretEvent { notes: heads.iter().map(|h| (h.pitch.semitones(), h.string)).collect(), position, capo });
+            let follow = if key.1.is_none() && e.graces.is_empty() { follow[ei] } else { 0.0 };
+            evs.push(FretEvent { notes: heads.iter().map(|h| (h.pitch.semitones() - h.bent as i32, h.string)).collect(), position, capo, follow });
             tunings.push(tuning.clone());
         };
         for (gi, g) in e.graces.iter().enumerate() {
@@ -1514,6 +1547,77 @@ fn assign_frets(v: &mut Voice, fr: &Frets, prefs: FretPrefs, shape: &str) {
                 if p.fret.is_some() {
                     h.fret = p.fret;
                 }
+            }
+        }
+    }
+}
+
+/// Work out how far the string is bent at every note of `v`: up to the note
+/// after a `#bend`, held over ties, and before a `#prebend` note is plucked.
+fn bend_frets(v: &mut Voice) {
+    for ei in 0..v.events.len() {
+        let (before, rest) = v.events.split_at_mut(ei);
+        let e = &mut rest[0];
+        if e.kind != EvKind::Note {
+            continue;
+        }
+        let prev = before.last().filter(|p| p.kind == EvKind::Note);
+        let bends = prev.is_some_and(|p| p.techniques.iter().any(|t| matches!(t.0, Technique::Bend { .. })));
+        let pre = e.techniques.iter().find_map(|t| if let Technique::PreBend { quarters, .. } = t.0 { Some(quarters / 2) } else { None });
+        for (hi, h) in e.heads.iter_mut().enumerate() {
+            let semis = h.pitch.semitones();
+            let from = prev.and_then(|p| if bends { p.heads.get(hi) } else { p.heads.iter().find(|x| x.tie && x.pitch.semitones() == semis) });
+            // A string bends only up from the fret it is held at.
+            let up = from.map_or(0, |p| semis - (p.pitch.semitones() - p.bent as i32));
+            h.bent = pre.unwrap_or(up.clamp(0, 12) as u8);
+        }
+    }
+}
+
+/// The notes that techniques add to a notation staff: the touched note of an
+/// artificial harmonic, and the fretted note before a pre-bend.
+fn add_technique_notes(v: &mut Voice) {
+    for e in &mut v.events {
+        for (t, _) in e.techniques.clone() {
+            match t {
+                Technique::ArtificialHarmonic { touch } => {
+                    let steps = crate::parser::TOUCH_POINTS.iter().find(|p| p.0 == touch).map_or(7, |p| p.1);
+                    let added: Vec<Head> = e.heads.iter().map(|h| {
+                        let p = h.pitch.transpose(Interval::new(steps, touch as i32));
+                        Head { pitch: p, written: p, head: Notehead::DiamondOpen, look: ast::HeadLook { shape: None, color: h.look.color.clone() }, fingers: vec![], finger_src: vec![], string: None, string_written: false, force: false, ask_cautionary: false, written_accidental: false, ..h.clone() }
+                    }).collect();
+                    e.heads.extend(added);
+                }
+                Technique::PreBend { quarters, .. } => {
+                    let semis = quarters as i32 / 2;
+                    let steps = (semis + 1) / 2;
+                    let heads = e.heads.iter().map(|h| {
+                        let p = h.pitch.transpose(Interval::new(-steps, -semis));
+                        Head { pitch: p, written: p, tie: false, fingers: vec![], finger_src: vec![], force: false, ask_cautionary: false, written_accidental: false, ..h.clone() }
+                    }).collect();
+                    e.graces.push(GraceNote { heads, log: 3, slash: false, prebend: true });
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Warn about slides and bends with no note to go to, and bends below the
+/// fret the string is held at.
+fn check_techniques(cx: &mut Ctx, v: &Voice, fretted: bool) {
+    for (ei, e) in v.events.iter().enumerate() {
+        for (t, span) in e.techniques.iter().filter(|t| t.0.to_next()) {
+            let bend = matches!(t, Technique::Bend { .. });
+            let what = if bend { "bend" } else { "slide" };
+            let Some(next) = v.events.get(ei + 1).filter(|n| n.kind == EvKind::Note) else {
+                let help = if bend { "give the amount for a bend with no note after it: `#bend(1/2)`" } else { "slide away from a note with `#slide(out: down)`" };
+                cx.warn(*span, format!("a {what} needs a note to go to")).code(W0024).label("no note comes after it").help(help);
+                continue;
+            };
+            let below = |(a, b): (&Head, &Head)| b.pitch.semitones() < a.pitch.semitones() - a.bent as i32;
+            if bend && fretted && e.heads.iter().zip(&next.heads).any(below) {
+                cx.warn(*span, "a string cannot be bent below its fret").code(W0024).label("the next note is lower than the fretted one").help("use `#slide`, or start from a bent string with `#prebend`");
             }
         }
     }
@@ -1637,7 +1741,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 if let Some(d) = instruments::lookup_drum(name, lines) {
                     let pos = if lines == 2 { d.pos * 2 } else { d.pos };
                     let p = Pitch::from_diatonic(34 + pos, 0);
-                    heads.push(Head { pitch: p, written: p, pos, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, written_accidental: false, tie: spec.tie.is_some(), head: d.head, string: None, fret: None, dead: false, finger_src: vec![], string_written: false, fingers: vec![], look: spec.look.clone() });
+                    heads.push(Head { pitch: p, written: p, pos, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, written_accidental: false, tie: spec.tie.is_some(), head: d.head, string: None, fret: None, dead: false, finger_src: vec![], string_written: false, fingers: vec![], look: spec.look.clone(), bent: 0 });
                     continue;
                 }
             }
@@ -1650,7 +1754,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 }
                 let dead = fret.is_none();
                 let head = if dead { Notehead::X } else { Notehead::Normal };
-                heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, written_accidental: false, tie: spec.tie.is_some(), head, string: Some(string), fret: None, dead, finger_src: spec.fingering.clone(), string_written: true, fingers: vec![], look: spec.look.clone() });
+                heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, written_accidental: false, tie: spec.tie.is_some(), head, string: Some(string), fret: None, dead, finger_src: spec.fingering.clone(), string_written: true, fingers: vec![], look: spec.look.clone(), bent: 0 });
                 continue;
             }
             // Pitches follow the concert key: in D major `f` is F♯, `fn` F♮.
@@ -1679,7 +1783,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     self.cx.warn(spec.span, format!("`s{n}` chooses a string, but {name} has no strings")).code(W0006).label("ignored");
                 }
             }
-            heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: spec.cautionary, force, written_accidental: spec.alter == Some(key_alter) && !self.cx.legacy_pitch, tie: spec.tie.is_some(), head: Notehead::Normal, string: spec.string, fret: None, dead: false, finger_src: spec.fingering.clone(), string_written: spec.string.is_some(), fingers: vec![], look: spec.look.clone() });
+            heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: spec.cautionary, force, written_accidental: spec.alter == Some(key_alter) && !self.cx.legacy_pitch, tie: spec.tie.is_some(), head: Notehead::Normal, string: spec.string, fret: None, dead: false, finger_src: spec.fingering.clone(), string_written: spec.string.is_some(), fingers: vec![], look: spec.look.clone(), bent: 0 });
         }
         heads
     }
@@ -2088,6 +2192,25 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 }
             }
             Command::Articulation(a) => ev.arts.push(a),
+            Command::Technique(t) => {
+                if ev.kind != EvKind::Note {
+                    self.cx.warn(span, "a playing technique needs a note").code(W0024).label("on a rest");
+                    return;
+                }
+                // Without `touch:`, where the instrument's players touch it.
+                let t = match t {
+                    Technique::ArtificialHarmonic { touch: 0 } => Technique::ArtificialHarmonic { touch: if self.frets.is_some() { 12 } else { 5 } },
+                    t => t,
+                };
+                ev.techniques.push((t, span));
+            }
+            Command::NoteLine { role, label, scope } => {
+                if ev.kind != EvKind::Note {
+                    self.cx.warn(span, "a playing technique needs a note").code(W0024).label("on a rest");
+                } else {
+                    self.voice.text_lines.push(TextLine { start: idx, end: idx, role, label, scope, span });
+                }
+            }
             Command::Trill(alter) => {
                 if !ev.arts.contains(&Articulation::Trill) {
                     ev.arts.push(Articulation::Trill);
@@ -2530,7 +2653,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                         };
                         last = heads.clone();
                         let log = d.map(|d| d.log).unwrap_or(4).max(3);
-                        self.pending_graces.push(GraceNote { heads, log, slash: *slash });
+                        self.pending_graces.push(GraceNote { heads, log, slash: *slash, prebend: false });
                     }
                 }
                 Item::Cmd { cmd, span } => self.command(cmd.clone(), *span),
@@ -3597,6 +3720,17 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         old_style_spellings(&mut cx, &parts, &part_bars);
     }
     read_fingerings(&mut cx, &parts, &mut staves, style, &crate::rules::hidden(&doc.rules));
+    for st in staves.iter_mut() {
+        let part = &parts[st.part];
+        for v in st.voices.iter_mut().filter(|v| !v.cue) {
+            if st.index_in_part == 0 || st.tab.is_none() {
+                check_techniques(&mut cx, v, part.frets.is_some());
+            }
+            if st.tab.is_none() {
+                add_technique_notes(v);
+            }
+        }
+    }
 
     // Barlines and bar checks, per staff (shared with the staff's part).
     // Barlines inside bars that go through every staff:
@@ -4304,6 +4438,7 @@ fn split_at_barlines(v: &mut Voice, bars: &[Bar], cuts: &[Frac]) {
                     piece.cue_end = false;
                     piece.graces.clear();
                     piece.arts.retain(|a| matches!(a, Articulation::Fermata));
+                    piece.techniques.retain(|t| t.0.at_end());
                     piece.lyrics.iter_mut().for_each(|l| *l = None);
                     piece.beam_start = false;
                 }
@@ -4315,6 +4450,7 @@ fn split_at_barlines(v: &mut Voice, bars: &[Bar], cuts: &[Frac]) {
                 }
                 if !is_last {
                     piece.arts.retain(|a| !matches!(a, Articulation::Fermata));
+                    piece.techniques.retain(|t| !t.0.at_end());
                     piece.beam_end = false;
                 }
                 out.push(piece);
@@ -4537,6 +4673,59 @@ mod tests {
         let (doc, mut diags, sources) = crate::parser::parse(src);
         let s = build(&sources, &doc, &Options::default(), &Style::default(), &mut diags);
         (s, diags)
+    }
+
+    /// The frets, how far the strings are bent, and the warnings of a guitar part.
+    fn frets(music: &str) -> (Vec<Vec<(u8, u8, u8)>>, Vec<&'static str>) {
+        let (s, d) = build_src(&format!("#part(guitar)[ {music} ]"));
+        let events = s.staves[0].voices[0].events.iter().filter(|e| e.kind == EvKind::Note);
+        let of = |e: &Event| e.heads.iter().filter_map(|h| h.fret.map(|f| (f.string, f.fret, h.bent))).collect();
+        (events.map(of).collect(), d.iter().map(|d| d.code).collect())
+    }
+
+    #[test]
+    fn bent_notes_keep_their_fret() {
+        let (f, d) = frets("8s2 4 #bend 10s2 ~ 10s2 #bend 8s2");
+        assert_eq!(d, Vec::<&str>::new());
+        assert_eq!(f, [[(2, 8, 0)], [(2, 8, 2)], [(2, 8, 2)], [(2, 8, 0)]]);
+        // Written as notation, the second note goes on the string of the first.
+        let (f, _) = frets("g'4 #bend a r2");
+        assert_eq!((f[0][0].0, f[0][0].1, f[1][0].2), (f[1][0].0, f[1][0].1, 2));
+        // A pre-bend sounds its note from a lower fret.
+        assert_eq!(frets("10s2 4 #prebend(1) #bend 8s2 r2").0, [[(2, 8, 2)], [(2, 8, 0)]]);
+    }
+
+    #[test]
+    fn a_slide_stays_on_its_string() {
+        let (f, _) = frets("d'4 #slide g r2");
+        assert_eq!(f[0][0].0, f[1][0].0);
+    }
+
+    #[test]
+    fn techniques_without_their_note_warn() {
+        for bad in ["c4 #slide r r2", "c2 c4 c #bend", "10s2 4 #bend 8s2 r2", "r4 #vibrato c c2"] {
+            assert_eq!(frets(bad).1, ["W0024"], "{bad}");
+        }
+        for good in ["c4 #slide d r2", "c4 #slide(out: down) r r2", "c4 #bend(1/2, release: true) r r2", "c4 #let-ring r r2"] {
+            assert!(frets(good).1.is_empty(), "{good}");
+        }
+    }
+
+    #[test]
+    fn a_note_over_a_barline_keeps_its_technique_where_it_applies() {
+        let (s, _) = build_src("#time(4/4)\n#part(violin)[ c2. d2 #slide e2. | c2. d2 #slide(in: below) e2. ]");
+        let v = &s.staves[0].voices[0].events;
+        let at: Vec<Frac> = v.iter().filter(|e| !e.techniques.is_empty()).map(|e| e.time).collect();
+        // The slide leaves the last piece of the first d, and enters the first of the second.
+        assert_eq!(at, [Frac::int(1), Frac::new(11, 4)]);
+    }
+
+    #[test]
+    fn artificial_harmonics_add_the_touched_note() {
+        let (s, _) = build_src("#part(violin)[ a'1 #harmonic(artificial) ]\n#part(guitar)[ 5s3 1 #harmonic(artificial) ]");
+        let heads = |st: usize| s.staves[st].voices[0].events[0].heads.iter().map(|h| h.pitch.semitones()).collect::<Vec<_>>();
+        assert_eq!(heads(0)[1] - heads(0)[0], 5);
+        assert_eq!(heads(1)[1] - heads(1)[0], 12);
     }
 
     fn texts(s: &Score, st: usize) -> Vec<(Frac, String)> {

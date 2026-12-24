@@ -164,8 +164,8 @@ time there. Its lines go on the dynamics line's side of the staff:
 = Lines from note to note
 <lines-from-note-to-note>
 `attach: notes` draws the line from notehead to notehead, angled when the
-notes are, instead of level above the staff: a voice moving between notes, a
-glissando-like connection. Its texts go above its ends and its middle:
+notes are, instead of level above the staff: a voice moving between notes, say.
+(A glissando is #cross-link("/guide/articulations.typ", reference: <slides-and-vibrato>)[`#slide`].) Its texts go above its ends and its middle:
 
 ```rastrum
 #part(violin)[ c4 #line(attach: notes, end: arrow) d e g' #endline | #line(attach: notes, dashed)[ c,2 a' ] |. ]

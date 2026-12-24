@@ -358,6 +358,43 @@ pub enum Articulation {
     Caesura,
 }
 
+/// A playing technique drawn from its note, on notation and tab staves alike:
+/// what a slide, a bend or a harmonic adds to the note before the command.
+#[derive(Clone, Debug, PartialEq, Hash)]
+pub enum Technique {
+    /// `#slide`: a line to the next note.
+    Slide { wavy: Option<bool>, text: Option<String>, scope: u32 },
+    /// `#slide(in: below)`: into the note from an unspecified pitch.
+    SlideIn { below: bool, wavy: Option<bool>, scope: u32 },
+    /// `#slide(out: down)`: away from the note to an unspecified pitch.
+    SlideOut { down: bool, wavy: Option<bool>, scope: u32 },
+    /// `#bend`: the string is bent (or released) to the next note.
+    Bend { scope: u32 },
+    /// `#bend(1/2, release: true)`: the note itself is bent by this many
+    /// quarter tones, and let back down.
+    BendBy { quarters: u8, release: bool, scope: u32 },
+    /// `#prebend(1)`: the string is bent before it is plucked, by this many
+    /// quarter tones; the written pitch is the sounding one.
+    PreBend { quarters: u8, scope: u32 },
+    /// `#harmonic(artificial, touch: 12)`: the note is stopped, and touched
+    /// this many semitones higher.
+    ArtificialHarmonic { touch: u8 },
+    /// `#let-ring` on one note: open (laissez vibrer) ties.
+    LetRing,
+}
+
+impl Technique {
+    /// It leads to the next note.
+    pub fn to_next(&self) -> bool {
+        matches!(self, Technique::Slide { .. } | Technique::Bend { .. })
+    }
+    /// It belongs to the end of the note, so to the last of the tied notes a
+    /// long note is written as (else to the first).
+    pub fn at_end(&self) -> bool {
+        self.to_next() || matches!(self, Technique::SlideOut { .. } | Technique::LetRing)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum BarType {
     Single,
@@ -491,6 +528,11 @@ pub enum Command {
     /// hairpin does (by name, at a dynamic or `!`).
     Cresc { cresc: bool, id: Option<String>, spec: Box<CrescSpec> },
     Articulation(Articulation),
+    /// `#slide`, `#bend(1)`, `#harmonic(pinch)`: a technique on the note before.
+    Technique(Technique),
+    /// `#palm-mute`, `#vibrato`, `#harmonic(pinch)` on the one note before
+    /// (see `LineStart` for a passage).
+    NoteLine { role: &'static str, label: String, scope: u32 },
     /// `#trill(upper: flat)`: a trill whose upper note has this alteration (concert pitch).
     Trill(i8),
     /// Staff or system text: `^"dolce"`, `_"pizz."`, `-"text"`,
