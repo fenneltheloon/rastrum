@@ -26,7 +26,7 @@ use crate::commands::{self, CommandDoc};
 use crate::instruments;
 use crate::pitch::Mode;
 use crate::model::closest;
-use crate::source::{self, Loader, Sources};
+use crate::source::{self, Loader, Sources, TypstKind, TypstSource};
 use crate::codes::*;
 use crate::diagnostic::Builder;
 use crate::Diagnostic;
@@ -3495,6 +3495,7 @@ impl<'l> Parser<'l> {
         }
         for (key, slot) in [("text", &mut spec.text), ("middle", &mut spec.middle), ("end-text", &mut spec.end_text)] {
             if let Some(a) = call.named(key) {
+                self.typst_markup_arg(TypstKind::Text, a);
                 let t = a.text.trim();
                 *slot = Some(if !a.quoted && t.starts_with('[') && t.ends_with(']') {
                     LineText { text: t[1..t.len() - 1].to_string(), markup: true }
@@ -3601,6 +3602,7 @@ impl<'l> Parser<'l> {
         }
         for (key, slot) in [("text", &mut spec.text), ("middle", &mut spec.middle), ("spread", &mut spec.spread), ("end-text", &mut spec.end_text)] {
             if let Some(a) = call.named(key) {
+                self.typst_markup_arg(TypstKind::Text, a);
                 *slot = Some(Self::line_text(a));
             }
         }
@@ -3791,8 +3793,18 @@ impl<'l> Parser<'l> {
             let open = self.pos;
             self.bump();
             call.body = Some(match entry.body {
-                commands::Body::Text if matches!(entry.name(), "markup" | "pedals" | "manual" | "stops") => Content::Text(self.markup_block(open)),
-                commands::Body::Text => Content::Text(self.text_block(open)),
+                commands::Body::Text if matches!(entry.name(), "markup" | "pedals" | "manual" | "stops") => {
+                    let text = self.markup_block(open);
+                    self.typst_markup(TypstKind::Text, open + 1, self.pos.saturating_sub(1).max(open + 1));
+                    Content::Text(text)
+                }
+                commands::Body::Text => {
+                    let text = self.text_block(open);
+                    if entry.name() == "fingering" {
+                        self.typst_markup(TypstKind::Text, open + 1, self.pos.saturating_sub(1).max(open + 1));
+                    }
+                    Content::Text(text)
+                }
                 _ => Content::Music(self.music_seq(End::Char(']'))),
             });
         }
@@ -4019,6 +4031,31 @@ impl<'l> Parser<'l> {
             self.error_in(here, here + next.len(), format!("missing space between `{written}` and `{next}`")).code(E0003).suggest(sp, " ", "add a space");
         }
         self.cmd_end = self.pos;
+    }
+
+    /// Record Typst markup written at `start..end` of the file, for its
+    /// mistakes to be reported there.
+    fn typst_markup(&mut self, kind: TypstKind, start: usize, end: usize) {
+        let raw = &self.src[start..end];
+        let code = raw.trim().to_string();
+        let start = start + raw.len() - raw.trim_start().len();
+        let span = self.g(start, start + code.len());
+        if !code.is_empty() {
+            self.sources.typst.push(TypstSource { kind, span, before: String::new(), code, after: "" });
+        }
+    }
+
+    /// Record an argument's value if it is markup in brackets.
+    fn typst_markup_arg(&mut self, kind: TypstKind, a: &Arg) {
+        if !a.quoted && a.text.len() >= 2 && a.text.starts_with('[') && a.text.ends_with(']') {
+            self.typst_markup(kind, a.start + 1, a.end - 1);
+        }
+    }
+
+    /// Record an argument passed on to Typst's `text()`, as `key: value`.
+    fn typst_text_arg(&mut self, a: &Arg, key: &str, value: &str) {
+        let span = self.g(a.start, a.end);
+        self.sources.typst.push(TypstSource { kind: TypstKind::Argument, span, before: format!("#text({key}: "), code: value.to_string(), after: ")[x]" });
     }
 
     /// Typst markup after `[`, up to the matching `]`. Brackets nest, and
@@ -4666,6 +4703,7 @@ impl<'l> Parser<'l> {
                 let mut lines: Vec<String> = vec![];
                 for (key, label) in ORGAN_DIVISIONS {
                     if let Some(a) = call.named(key) {
+                        self.typst_markup_arg(TypstKind::Text, a);
                         lines.push(format!("*{label}* {}", organ_value(a)));
                     }
                 }
@@ -5022,6 +5060,7 @@ impl<'l> Parser<'l> {
                     let wants_string = matches!(k, "weight" | "font" | "lang" | "region" | "number-type");
                     let plain = !v.is_empty() && !v.starts_with(['(', '"']) && !v.starts_with(|c: char| c.is_ascii_digit());
                     let value = if a.quoted || (wants_string && plain) { typst_string(v) } else { v.to_string() };
+                    self.typst_text_arg(&a, k, &value);
                     args.push(format!("{k}: {value}"));
                 }
             }

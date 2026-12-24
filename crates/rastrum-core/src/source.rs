@@ -5,6 +5,8 @@
 //! Each file gets a disjoint range of offsets, so spans stay plain integers
 //! while diagnostics can still name the file they come from.
 
+use crate::ast::Span;
+
 /// Loads an included file. The path is relative to the main file's folder
 /// (already joined with the including file's folder and normalized).
 pub type Loader<'a> = &'a dyn Fn(&str) -> Result<String, String>;
@@ -26,11 +28,60 @@ pub struct SourceFile {
 #[derive(Clone, Debug, Default)]
 pub struct Sources {
     pub files: Vec<SourceFile>,
+    /// The Typst code written in the sources, in the order it was read.
+    pub typst: Vec<TypstSource>,
+}
+
+/// Typst code written in a score: markup in brackets (`#markup[…]`,
+/// `title: […]`), a `text()` argument (`fill: red`) or a show rule's
+/// transform. Typst evaluates it when the score is typeset, so its mistakes
+/// are found by evaluating `before` + `code` + `after`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TypstSource {
+    pub kind: TypstKind,
+    /// Where `code` is written.
+    pub span: Span,
+    pub before: String,
+    pub code: String,
+    pub after: &'static str,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TypstKind {
+    /// Markup in text in the music, where dynamics are defined (`#p`).
+    Text,
+    /// Markup in a header field.
+    Header,
+    /// An argument of Typst's `text()`.
+    Argument,
+    /// A show rule's selector and transform.
+    Rule,
+}
+
+impl TypstSource {
+    /// The code as Typst is given it to check.
+    pub fn program(&self) -> String {
+        format!("{}{}{}", self.before, self.code, self.after)
+    }
+
+    /// The place in the sources of the bytes `range` of [`program`]: the
+    /// whole of the code when the range is outside it, or when the code is
+    /// not in the source letter for letter.
+    ///
+    /// [`program`]: TypstSource::program
+    pub fn span_of(&self, range: std::ops::Range<usize>) -> Span {
+        let (at, len) = (self.before.len(), self.code.len());
+        if range.start < at || range.start >= at + len || self.span.end - self.span.start != len {
+            return self.span;
+        }
+        let start = self.span.start + range.start - at;
+        Span { start, end: (self.span.start + range.end.min(at + len) - at).max(start + 1) }
+    }
 }
 
 impl Sources {
     pub fn single(text: &str) -> Sources {
-        Sources { files: vec![SourceFile { name: String::new(), text: text.to_string(), base: 0 }] }
+        Sources { files: vec![SourceFile { name: String::new(), text: text.to_string(), base: 0 }], typst: vec![] }
     }
 
     /// Add a file and return its index.

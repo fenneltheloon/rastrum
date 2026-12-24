@@ -468,7 +468,10 @@ impl Server {
         let mut opts = project.with_music_font(&crate::engrave_opts(args));
         // Every part and movement: the whole project's diagnostics and notes.
         (opts.part, opts.parts, opts.movements) = (None, None, None);
-        let analysis = rastrum_core::analysis::analyze(&project.src, &|p: &str| project.load(p), &opts);
+        let mut analysis = rastrum_core::analysis::analyze(&project.src, &|p: &str| project.load(p), &opts);
+        if !analysis.diagnostics.iter().any(|d| d.is_error()) {
+            analysis.diagnostics.extend(crate::markup_diagnostics(None, &project));
+        }
         let dir = project.dir();
         let mut by_file: HashMap<Url, Vec<Value>> = HashMap::new();
         for d in &analysis.diagnostics {
@@ -1168,6 +1171,18 @@ mod tests {
     }
 
     const BAD: &str = "#part(flute)[ c4 d e #nosuch f | g1 ]";
+
+    /// Mistakes Typst finds in the score's markup show as you type.
+    #[test]
+    fn typst_markup_is_checked() {
+        let c = Client::start("markup", json!({}), &[("song.ras", "#part(flute)[ c4^#markup[_dolce_ #foo] d e f ]")]);
+        c.open("song.ras");
+        let found = c.diagnostics("song.ras");
+        assert!(found.len() == 1 && found[0].starts_with("unknown variable: foo"), "{found:?}");
+        c.change("song.ras", "#part(flute)[ c4^#markup[_dolce_ #p] d e f ]");
+        assert!(c.diagnostics("song.ras").is_empty());
+        c.stop();
+    }
 
     #[test]
     fn with_update_on_save_only_the_users_own_saves_check() {
