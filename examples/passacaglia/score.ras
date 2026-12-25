@@ -1,0 +1,34 @@
+// A large project: sixteen players, 200 bars, one file per player.
+// An eight-bar ground is heard twenty-five times: the theme, then twenty-four
+// variations, each with a rehearsal mark. Variations 12 to 15 are in C major.
+//
+// From this folder:
+//   rastrum build                       the full score and sixteen parts, in build/
+//   rastrum compile parts/horn1.ras     one player's music, in context
+//   rastrum preview                     the score in the browser, as you edit
+#set info(title: [Passacaglia], subtitle: [for orchestra], composer: [Rastrum example])
+#include "house.ras"
+#include "global.ras"
+
+#part(flute, name: "Flute")[ #include "parts/flute.ras" ]
+#part(oboe, name: "Oboe")[ #include "parts/oboe.ras" ]
+#part(clarinet, name: "Clarinet in B♭")[ #include "parts/clarinet.ras" ]
+#part(bassoon, name: "Bassoon")[ #include "parts/bassoon.ras" ]
+
+#part(horn1, name: "Horn in F 1", short: "Hn. 1")[ #include "parts/horn1.ras" ]
+#part(horn2, name: "Horn in F 2", short: "Hn. 2")[ #include "parts/horn2.ras" ]
+#part(trumpet1, name: "Trumpet in B♭ 1", short: "Tpt. 1")[ #include "parts/trumpet1.ras" ]
+#part(trumpet2, name: "Trumpet in B♭ 2", short: "Tpt. 2")[ #include "parts/trumpet2.ras" ]
+#part(trombone, name: "Trombone")[ #include "parts/trombone.ras" ]
+#part(tuba, name: "Tuba")[ #include "parts/tuba.ras" ]
+
+#part(timpani, name: "Timpani")[ #include "parts/timpani.ras" ]
+
+#part(violin1, name: "Violin I", short: "Vln. I")[ #include "parts/violin1.ras" ]
+#part(violin2, name: "Violin II", short: "Vln. II")[ #include "parts/violin2.ras" ]
+#part(viola, name: "Viola")[ #include "parts/viola.ras" ]
+#part(cello, name: "Violoncello")[ #include "parts/cello.ras" ]
+#part(double-bass, name: "Double Bass")[ #include "parts/double-bass.ras" ]
+
+#score[ #set page(paper: "a3") ]
+#parts[ #set page(paper: "a4") ]

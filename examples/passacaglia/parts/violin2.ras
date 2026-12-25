@@ -1,0 +1,84 @@
+// Theme to Variation 1 (bars 1–16)
+R*16 |
+
+// Variation 2 (bars 17–24)
+e,8(-mp^#markup[_cantabile_] f g4 f) | a( f8 e d4) | a'( g8 f e4) | g4.( an8 bn4) |
+b4.( c8 e4) | a,4.( b8 c4) | bn( an8 g f4) | d2. |
+
+// Variation 3 (bars 25–32)
+e-p | e | f | d |
+e | f | d | d |
+
+// Variation 4 (bars 33–40)
+r4 e e | r e e | r f f | r d d |
+r e e | r f f | r d d | r d d |
+
+// Variation 5 (bars 41–48)
+r e e | r e e | r f f | r d d |
+r e e | r f f | r d d | r d d |
+
+// Variation 6 (bars 49–56)
+R*8 |
+
+// Variation 7 (bars 57–64)
+r4 e-p e | r e e | r f f | r d d |
+r e e | r f f | r d d | r d d |
+
+// Variation 8 to Variation 9 (bars 65–80)
+R*16 |
+
+// Variation 10 (bars 81–88)
+e8-f g f g a g | e g b g b g | f g a b c a | d bn g bn d bn |
+b d c d e d | a c e c e c | g-< an bn c d bn | an f d f an f |
+
+// Variation 11 (bars 89–96)
+e16-ff f g f g a b a g a g f | e g b g e g b g e g b g | c b a b a g f g a g a b | g an bn an bn c d c bn c bn an |
+b d f d b d f d b d f d | e d c d c b a b c b c d | g, an bn an bn c d c bn c bn an | d, f an f d f an f d f an f |
+
+// Variation 12 (bars 97–104)
+R*8 |
+
+// Variation 13 (bars 105–112)
+e2.-p^#markup[_con sordino_] | e | f | d |
+e | f | d | d |
+
+// Variation 14 (bars 113–120)
+e8 g f g a g | e g b g b g | f g a b c a | d b g b d b |
+b d c d e d | a c e c e c | g-< a b c d b | a f d f a f |
+
+// Variation 15 (bars 121–128)
+e-f g b g b g | e f g a b g | c a f a c a | g b a b c b |
+b d f d f d | a b c d e c | d b g b d b | d, f e f g f |
+
+// Variation 16 (bars 129–136)
+R*8 |
+
+// Variation 17 (bars 137–144)
+r4 e-p^"pizz." e | r e e | r f f | r d d |
+r e e | r f f | r d d | r d d |
+
+// Variation 18 (bars 145–152)
+R*8 |
+
+// Variation 19 (bars 153–160)
+e8-mp^"arco" g b g b g | e f g a b g | c a f a c a | g bn an bn c bn |
+b d f d f d | a b c d e c | d bn g bn d bn | d, f e f g f |
+
+// Variation 20 (bars 161–168)
+R*8 |
+
+// Variation 21 (bars 169–176)
+b8-mf g e g b g | e g f g a g | f a c a c a | g an bn c d bn |
+f' d b d f d | a c b c d c | g-< bn d bn d bn | d, e f g an f |
+
+// Variation 22 (bars 177–184)
+e-f g f g a g | e g b g b g | f g a b c a | d bn g bn d bn |
+b d c d e d | a c e c e c | g-< an bn c d bn | an f d f an f |
+
+// Variation 23 (bars 185–192)
+e16-ff f g f g a b a g a g f | e g b g e g b g e g b g | c b a b a g f g a g a b | g an bn an bn c d c bn c bn an |
+b d f d b d f d b d f d | e d c d c b a b c b c d | g, an bn an bn c d c bn c bn an | d, f an f d f an f d f an f |
+
+// Variation 24 (bars 193–200)
+e2.^#markup[_largamente_] | e | f | d |
+e | f | d | en fermata |.

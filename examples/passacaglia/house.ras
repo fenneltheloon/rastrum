@@ -1,0 +1,3 @@
+// How the score and the parts look.
+#set mark(sequence: numbers)
+#set staves(hide-empty: true)

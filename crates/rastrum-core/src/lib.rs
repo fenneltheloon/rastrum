@@ -903,6 +903,57 @@ mod layout_tests {
         assert!(bad.diagnostics.iter().any(|d| d.message.contains("page.binding")), "{:?}", bad.diagnostics);
     }
 
+    /// A score of `n` parts of the given instrument, on several systems.
+    fn many_parts(n: usize, instrument: &str, set: &str) -> String {
+        let mut src = format!("#set page(paper: \"a4\")\n{set}\n");
+        for i in 0..n {
+            src += &format!("#part(p{i}, instrument: {instrument})[ {} ]\n", "c8 d e f g f e d | ".repeat(24));
+        }
+        src
+    }
+
+    fn dividers(src: &str, o: &Options) -> Vec<bool> {
+        let out = engrave(src, o).unwrap();
+        assert!(out.systems.len() > 1, "one system only");
+        out.systems.iter().map(|s| s.divider.is_some()).collect()
+    }
+
+    #[test]
+    fn system_dividers_in_large_scores() {
+        let o = Options::default();
+        let on = |src: &str| {
+            let d = dividers(src, &o);
+            // Never above the first system; the others all agree.
+            assert!(!d[0]);
+            assert!(d[1..].iter().all(|x| *x == d[1]));
+            d[1]
+        };
+        assert!(on(&many_parts(10, "flute", "")));
+        assert!(!on(&many_parts(9, "flute", "")));
+        assert!(!on(&many_parts(10, "soprano", "")), "choral scores keep their staves");
+        assert!(!on(&many_parts(10, "flute", "#set system-dividers(show: none)")));
+        assert!(on(&many_parts(2, "flute", "#set system-dividers(show: all)")));
+        assert!(on(&many_parts(4, "flute", "#set system-dividers(min-parts: 4)")));
+        // Part scores have none.
+        let part = Options { part: Some("p0".into()), ..Options::default() };
+        assert!(dividers(&many_parts(10, "flute", ""), &part).iter().all(|d| !d));
+    }
+
+    #[test]
+    fn system_divider_glyphs() {
+        let width = |set: &str| {
+            let out = engrave(&many_parts(2, "flute", &format!("#set system-dividers(show: all, {set})")), &Options::default()).unwrap();
+            assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+            // The standalone SVG draws them too, without overlapping systems.
+            assert!(out.to_combined_svg(out.style.page.system_gap, 10.0).contains("</svg>"));
+            out.systems[1].divider.as_ref().unwrap().ink
+        };
+        let (n, l, x) = (width("length: normal"), width("length: long"), width("length: extra-long, side: both"));
+        assert!(n < l && l < x, "{n} {l} {x}");
+        let bad = engrave(&many_parts(2, "flute", "#set system-dividers(side: \"top\")"), &Options::default()).unwrap();
+        assert!(bad.diagnostics.iter().any(|d| d.message.contains("system-dividers.side")), "{:?}", bad.diagnostics);
+    }
+
     #[test]
     fn lead_sheet_template_from_the_file() {
         let src = format!("#set layout(template: \"lead-sheet\")\n{BLUES}");
