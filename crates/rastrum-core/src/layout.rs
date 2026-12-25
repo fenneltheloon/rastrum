@@ -251,6 +251,9 @@ struct Shape {
     /// it is drawn as one of several voices (stem to its voice's side).
     /// Alone, even in a bar with other voices, it is drawn as one voice.
     shared: bool,
+    /// A rest that is not drawn: another voice's music fills its bar, or
+    /// another voice's rest stands for both.
+    hidden: bool,
     head_dx: Vec<f64>,
     /// Accidental x offsets relative to the (shifted) note origin.
     acc_dx: Vec<Option<f64>>,
@@ -668,6 +671,7 @@ impl<'a> Engraver<'a> {
         self.shapes = s.staves.iter().map(|st| st.voices.iter().map(|v| vec![Shape::default(); v.events.len()]).collect()).collect();
         self.beams = s.staves.iter().map(|st| st.voices.iter().map(|_| vec![]).collect()).collect();
         for (si, st) in s.staves.iter().enumerate() {
+            self.hide_voice_rests(si);
             self.mark_shared(si);
             for (vi, v) in st.voices.iter().enumerate() {
                 // Beam groups first: they decide stem directions.
@@ -698,6 +702,90 @@ impl<'a> Engraver<'a> {
         }
     }
 
+    /// Leave out the rests that several voices on a staff do not need, as
+    /// Gould asks outside strict counterpoint (*Behind Bars*, pp. 37, 312, 528):
+    ///
+    /// - a voice's bar rest in a bar that the other voices fill
+    ///   (`rests.voice-bar-rests` shows it);
+    /// - all but one of the same rest in several voices (`rests.share`).
+    ///
+    /// A cue neither fills a bar for the part's own voices nor shares their
+    /// rests. A rest with articulations (a fermata) of its own stays.
+    fn hide_voice_rests(&mut self, si: usize) {
+        let st = &self.s.staves[si];
+        let own: Vec<usize> = (0..st.voices.len()).filter(|&vi| !st.voices[vi].cue).collect();
+        if own.len() < 2 {
+            return;
+        }
+        if !self.st.rests.voice_bar_rests {
+            // What can fill a bar: anything but bar rests, in time order.
+            let music: Vec<(usize, Vec<(Frac, Frac)>)> = own
+                .iter()
+                .map(|&vi| {
+                    let sounding = |e: &&Event| !matches!(e.kind, EvKind::Skip | EvKind::MeasureRest) && e.dur > Frac::ZERO;
+                    (vi, st.voices[vi].events.iter().filter(sounding).map(|e| (e.time, e.end())).collect())
+                })
+                .collect();
+            for &vi in &own {
+                for (ei, e) in st.voices[vi].events.iter().enumerate() {
+                    if e.kind != EvKind::MeasureRest || !e.arts.is_empty() {
+                        continue;
+                    }
+                    let mut t = e.time;
+                    while t < e.end() {
+                        let next = music.iter().filter(|(ovi, _)| *ovi != vi).filter_map(|(_, spans)| {
+                            let i = spans.partition_point(|s| s.0 <= t).checked_sub(1)?;
+                            Some(spans[i].1).filter(|end| *end > t)
+                        });
+                        let Some(end) = next.max() else { break };
+                        t = end;
+                    }
+                    self.shapes[si][vi][ei].hidden = t >= e.end();
+                }
+            }
+        }
+        if !self.st.rests.share {
+            return;
+        }
+        let mut rests: HashMap<(Frac, Frac), Vec<(usize, usize)>> = HashMap::new();
+        for &vi in &own {
+            for (ei, e) in st.voices[vi].events.iter().enumerate() {
+                if matches!(e.kind, EvKind::Rest | EvKind::MeasureRest) && e.graces.is_empty() && !self.shapes[si][vi][ei].hidden {
+                    rests.entry((e.time, e.dur)).or_default().push((vi, ei));
+                }
+            }
+        }
+        rests.retain(|_, r| r.len() > 1);
+        for ((from, dur), group) in rests {
+            // While yet another voice sounds, rests stay on their voices'
+            // sides: only voices on the same side share one.
+            let end = from + dur;
+            let others = st.voices.iter().enumerate().filter(|(vi, _)| !group.iter().any(|g| g.0 == *vi)).any(|(vi, v)| {
+                let first = v.events.partition_point(|e| e.end() <= from);
+                v.events[first..].iter().enumerate().take_while(|(_, e)| e.time < end).any(|(k, e)| e.kind != EvKind::Skip && !self.shapes[si][vi][first + k].hidden)
+            });
+            let sides: Vec<Vec<(usize, usize)>> = if others {
+                let (up, down) = group.iter().partition(|&&(vi, ei)| self.upper(si, vi, st.voices[vi].events[ei].measure));
+                vec![up, down]
+            } else {
+                vec![group]
+            };
+            for side in sides {
+                let event = |(vi, ei): (usize, usize)| &st.voices[vi].events[ei];
+                // The first one stays, or the first with articulations.
+                let Some(&kept) = side.iter().find(|&&r| !event(r).arts.is_empty()).or(side.first()) else { continue };
+                let k = event(kept);
+                for &r in side.iter().filter(|&&r| r != kept) {
+                    let e = event(r);
+                    let same = (e.kind, e.log, e.dots, e.tuplet.is_some()) == (k.kind, k.log, k.dots, k.tuplet.is_some());
+                    if same && (e.arts.is_empty() || e.arts == k.arts) {
+                        self.shapes[si][r.0][r.1].hidden = true;
+                    }
+                }
+            }
+        }
+    }
+
     /// Mark the events that sound together with another voice's note or
     /// rest. A voice that has stopped (or not yet started) leaves the rest
     /// of the bar to the other as one voice: Gould (Behind Bars, "Two parts
@@ -712,11 +800,15 @@ impl<'a> Engraver<'a> {
         let spans: Vec<Vec<(Frac, Frac)>> = st
             .voices
             .iter()
-            .map(|v| v.events.iter().filter(|e| e.kind != EvKind::Skip && e.dur > Frac::ZERO).map(|e| (e.time, e.time + e.dur)).collect())
+            .enumerate()
+            .map(|(vi, v)| {
+                let drawn = |(ei, e): &(usize, &Event)| e.kind != EvKind::Skip && e.dur > Frac::ZERO && !self.shapes[si][vi][*ei].hidden;
+                v.events.iter().enumerate().filter(drawn).map(|(_, e)| (e.time, e.time + e.dur)).collect()
+            })
             .collect();
         for (vi, v) in st.voices.iter().enumerate() {
             for (ei, e) in v.events.iter().enumerate() {
-                if e.kind == EvKind::Skip || !self.multi(si, e.measure) {
+                if e.kind == EvKind::Skip || self.shapes[si][vi][ei].hidden || !self.multi(si, e.measure) {
                     continue;
                 }
                 let (a, b) = (e.time, e.time + e.dur.max(Frac::new(1, 1024)));
@@ -780,6 +872,9 @@ impl<'a> Engraver<'a> {
             sh.head_w = sh.head_w.max(widest);
         }
         let multi = sh.shared;
+        if sh.hidden {
+            return;
+        }
         match e.kind {
             EvKind::Note => {}
             EvKind::Rest => {
@@ -3135,6 +3230,7 @@ impl<'a> Engraver<'a> {
         let x = self.ex(plan, si, vi, ei);
         self.cur.set((si, vi, ei));
         match e.kind {
+            _ if sh.hidden => {}
             EvKind::Skip => {}
             EvKind::Rest => {
                 let g = rest_glyph(e.log);
@@ -5636,6 +5732,66 @@ mod tests {
         let out = engrave(src, opts).unwrap_or_else(|d| panic!("{d:?}"));
         let sys = &out.systems[0];
         sys.texts.iter().cloned().map(|mut t| { t.y -= sys.staves[0]; t }).collect()
+    }
+
+    /// The rests drawn for `#voices` on a violin staff: how they are written
+    /// and where (half-spaces above the middle line), left to right.
+    fn voice_rests(music: &str) -> Vec<(&'static str, i32)> {
+        voice_rests_with("", music)
+    }
+
+    /// The same, with settings at the top of the file.
+    fn voice_rests_with(set: &str, music: &str) -> Vec<(&'static str, i32)> {
+        let src = format!("{set}\n#part(violin)[ {music} ]");
+        let out = engrave(&src, &Options::default()).unwrap_or_else(|d| panic!("{d:?}"));
+        let sys = &out.systems[0];
+        let attr = |tag: &str, name: &str| tag.split_once(&format!(" {name}=\""))?.1.split('"').next()?.parse::<f64>().ok();
+        let mut rests: Vec<(f64, &'static str, i32)> = sys
+            .svg
+            .split("<use")
+            .skip(1)
+            .filter_map(|tag| {
+                let name = ["restWhole", "restHalf", "restQuarter"].into_iter().find(|n| tag.contains(&format!("#g-{n}\"")))?;
+                Some((attr(tag, "x")?, name, (-2.0 * (attr(tag, "y")? - sys.staves[0])).round() as i32))
+            })
+            .collect();
+        rests.sort_by(|a, b| a.0.total_cmp(&b.0).then(b.2.cmp(&a.2)));
+        rests.into_iter().map(|r| (r.1, r.2)).collect()
+    }
+
+    #[test]
+    fn a_voices_bar_rest_is_left_out_where_another_voice_fills_the_bar() {
+        assert_eq!(voice_rests("#voices[ r1 ][ f'4 g a b ]"), []);
+        assert_eq!(voice_rests("#voices[ f'4 g a b ][ R ]"), []);
+        // Rests of the playing voice count: it makes up the bar.
+        assert_eq!(voice_rests("#voices[ r1 ][ r4 g' a b ]"), [("restQuarter", 0)]);
+        // A voice that leaves part of the bar empty does not.
+        assert_eq!(voice_rests("#voices[ r1 ][ c'4 d s2 ]").len(), 1);
+        // A fermata of its own keeps it.
+        assert_eq!(voice_rests("#voices[ r1 #fermata ][ c'4 d e f ]").len(), 1);
+        assert_eq!(voice_rests_with("#set rests(voice-bar-rests: true)", "#voices[ r1 ][ c'4 d e f ]").len(), 1);
+    }
+
+    #[test]
+    fn the_other_voice_takes_normal_stems_where_a_bar_rest_is_left_out() {
+        // The staff reads as if the resting voice were not there.
+        let svg = |music: &str| engrave(&format!("#part(violin)[ {music} ]"), &Options::default()).unwrap().systems[0].svg.clone();
+        assert_eq!(svg("#voices[ r1 ][ c'4 d e f ]"), svg("c'4 d e f"));
+        assert_eq!(svg("#voices[ a4 b8 c d2 ][ r1 ]"), svg("a4 b8 c d2"));
+    }
+
+    #[test]
+    fn voices_that_rest_together_share_a_rest() {
+        assert_eq!(voice_rests("#voices[ r1 ][ R ]"), [("restWhole", 2)]);
+        assert_eq!(voice_rests("#voices[ r4 d'' e f ][ r4 f' g a ]"), [("restQuarter", 0)]);
+        // Different values need their own rests, on their own sides.
+        assert_eq!(voice_rests("#voices[ r2 d'' ][ r4 f' g a ]"), [("restHalf", 4), ("restQuarter", -4)]);
+        // While a third voice sounds, only voices on the same side share.
+        assert_eq!(voice_rests("#voices[ r2 d'' ][ c'1 ][ r2 f'' ]").len(), 1);
+        assert_eq!(voice_rests("#voices[ r2 d'' ][ r2 c' ][ a'1 ]").len(), 2);
+        // Strict counterpoint.
+        assert_eq!(voice_rests_with("#set rests(share: false)", "#voices[ r1 ][ R ]").len(), 2);
+        assert_eq!(voice_rests_with("#set rests(share: false)", "#voices[ r4 d'' e f ][ r4 f' g a ]").len(), 2);
     }
 
     #[test]

@@ -414,9 +414,11 @@ style_group!(TupletStyle, "tuplets", "Tuplets", "Tuplet brackets and numbers." {
     bracket_thickness: f64 = 0.16; "Bracket line thickness."
 });
 
-style_group!(RestStyle, "rests", "Rests", "Full-bar and multi-bar rests." {
+style_group!(RestStyle, "rests", "Rests", "Full-bar and multi-bar rests, and rests of several voices on a staff." {
     multi_rests: String = s("auto"); "Combine consecutive empty bars into multi-bar rests: `auto` (in single-part scores and extracted parts), `on` or `off`."
     multi_rest_width: f64 = 14.0; "Width of a multi-bar rest."
+    voice_bar_rests: bool = false; "Show a voice's full-bar rest in a bar that other voices on the staff fill. Normally it is left out, and the other voices take the stems of a staff without it; strict counterpoint shows it for every voice (*Behind Bars*, pp. 312–313)."
+    share: bool = true; "Draw one rest where voices on the same staff rest together for the same value. `false` gives each voice its own, as in strict counterpoint (*Behind Bars*, pp. 37 and 528)."
 });
 
 style_group!(BarRepeatStyle, "bar-repeats", "Bar repeats", "Bar repeat signs (`#bar-repeat`)." {
@@ -1082,6 +1084,8 @@ const CATEGORY_OF_KEY: &[(&str, Category)] = {
         ("tuplets.size", Engraving),
         ("tuplets.bracket-thickness", Engraving),
         ("rests.multi-rest-width", Engraving),
+        ("rests.voice-bar-rests", Notation),
+        ("rests.share", Notation),
         ("bar-repeats.number-size", Engraving),
         ("bar-repeats.number-gap", Engraving),
         ("count.size", Engraving),
