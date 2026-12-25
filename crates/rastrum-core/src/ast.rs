@@ -730,6 +730,19 @@ pub struct DrawbarSpec {
     pub scope: u32,
 }
 
+/// Where the marks of a `#dynamics[ … ]` line go.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum DynPlace {
+    /// Where the staff's own dynamics go.
+    #[default]
+    Auto,
+    Above,
+    Below,
+    /// Centred between this staff and the next one of the part: a line
+    /// written in the part, beside its `#staff[ … ]` blocks.
+    Between,
+}
+
 #[derive(Clone, Debug, Hash)]
 pub enum Item {
     Note {
@@ -797,9 +810,8 @@ pub enum Item {
     /// next, not on the spacer before it.
     Unattached { cmd: Command, span: Span },
     /// `#dynamics(place: above)[ s2 s2-< | s1-f ]`: spacers that carry marks,
-    /// running beside the music from where the line is written. `place` is
-    /// `Some(true)` above the staff, `Some(false)` below, `None` the staff's default.
-    DynamicsLine { place: Option<bool>, items: Vec<Item>, span: Span },
+    /// running beside the music from where the line is written.
+    DynamicsLine { place: DynPlace, items: Vec<Item>, span: Span },
     /// `#chords(place: below)[ "F7" s2 "Bb7" s2 ]`: a line of spacers that
     /// carries chord symbols beside the music of its staff, from where it is
     /// written. `place` is `Some(true)` above the staff, `Some(false)` below,

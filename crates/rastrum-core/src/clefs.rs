@@ -11,8 +11,9 @@
 //!   rather than frequent changes, and the usual clef wherever it will do;
 //! - an octave line only from the clef no higher (or lower) clef can relieve,
 //!   and never for a few isolated notes;
-//! - change at a barline, else between beats, after rests or between phrases,
-//!   and never within a tie.
+//! - change at a barline, or inside the bar where that saves more reading:
+//!   between beats, after rests or between phrases, and never within a tie
+//!   (`clefs.changes: "barlines"` keeps clefs to the barlines).
 //!
 //! Every note that starts on the staff is read in each clef, with and without
 //! an octave line, at a cost: its ledger lines, and a little for an unusual
@@ -64,6 +65,9 @@ struct Slice {
     lines: bool,
     /// How badly the place before it suits a change.
     place: f64,
+    /// Whether a new clef for it would go at a barline: it is the first in
+    /// its bar, and nothing is held over from the bar before.
+    at_barline: bool,
 }
 
 /// Takes part in the choice: the part's own music on this staff.
@@ -202,13 +206,13 @@ fn place(staff: &Staff, t: Frac, last_end: Frac) -> f64 {
                 let short = |e: &Event| e.kind == EvKind::Note && e.log >= 3 && bar.beam_group_at(e.time, &e.beat_groups) == bar.beam_group_at(t, &e.beat_groups);
                 next > 0 && short(&v.events[next - 1]) && v.events.get(next).is_some_and(|e| short(e))
             });
-            if beamed { 4.0 } else { 2.0 }
+            if beamed { 3.0 } else { 1.0 }
         } else if whole(Frac::new(1, 4)) || bar.free && whole(Frac::new(1, 8)) {
-            4.0
+            3.0
         } else if whole(Frac::new(1, 8)) {
-            6.0
+            4.5
         } else {
-            10.0
+            9.0
         }
     };
     // After rests: the first note of an entry.
@@ -280,7 +284,7 @@ fn slices(staff: &Staff, style: &Style, written: &dyn Fn(&Event, &Head) -> i32) 
         let weight = match e.dur.f64() {
             d if d >= 0.75 => 2.0,
             d if d >= 0.5 => 1.5,
-            d => (d * 8.0).clamp(0.4, 1.0),
+            d => (d * 8.0).sqrt().clamp(0.4, 1.0),
         };
         match out.last_mut() {
             Some(s) if s.time == e.time => {
@@ -292,14 +296,18 @@ fn slices(staff: &Staff, style: &Style, written: &dyn Fn(&Event, &Head) -> i32) 
             }
             last => {
                 let end = last.map_or(e.end(), |s| s.end.max(e.end()));
-                out.push(Slice { time: e.time, end, low, high, weight, fixed: by_hand(staff, e.time).then(|| staff.clef_at(e.time)), lines, place: 0.0 });
+                out.push(Slice { time: e.time, end, low, high, weight, fixed: by_hand(staff, e.time).then(|| staff.clef_at(e.time)), lines, place: 0.0, at_barline: false });
             }
         }
     }
     let mut last_end = Frac::ZERO;
+    let mut before = Frac::new(-1, 1);
     for s in &mut out {
         s.place = place(staff, s.time, last_end);
+        let bar = staff.bars[staff.bar_at(s.time)].start;
+        s.at_barline = last_end <= bar && before < bar;
         last_end = s.end;
+        before = s.time;
     }
     out
 }
@@ -373,6 +381,7 @@ pub(crate) fn choose(staff: &mut Staff, part: &Part, concert: bool, style: &Styl
     let mut cost = vec![f64::INFINITY; ns * nk];
     let mut back: Vec<Vec<u32>> = Vec::with_capacity(slices.len());
     let mut chosen_inst: Option<&Instrument> = None;
+    let barlines_only = style.clefs.changes == "barlines";
     for (i, s) in slices.iter().enumerate() {
         let inst = part.instrument_at(s.time);
         let clefs = clefs_read(inst, si, concert);
@@ -403,6 +412,9 @@ pub(crate) fn choose(staff: &mut Staff, part: &Part, concert: bool, style: &Styl
                     let mut change = 0.0;
                     if st.clef != pst.clef && !free {
                         change += CLEF_CHANGE;
+                        if barlines_only && !s.at_barline {
+                            change += NEVER;
+                        }
                     }
                     if st.ottava != pst.ottava {
                         change += OCTAVE_CHANGE * ((st.ottava != 0) as i32 + (pst.ottava != 0) as i32) as f64;
@@ -477,7 +489,7 @@ pub(crate) fn choose(staff: &mut Staff, part: &Part, concert: bool, style: &Styl
                 // Before the barline, even if rests come first.
                 None => {
                     let bar = staff.bars[staff.bar_at(s.time)].start;
-                    if p.time < bar && p.end <= bar { bar } else { s.time }
+                    if s.at_barline { bar } else { s.time }
                 }
             },
         };
@@ -619,6 +631,17 @@ mod tests {
         for (t, _) in &clefs("#part(cello)[ c4 d e a'~ | a a' g a | g a g a | g1 ]")[1..] {
             assert_ne!(*t, 1.0);
         }
+        // Inside the bar where the music leaps there; or only at barlines.
+        let leap = "#part(cello)[ c4 e g8 a b c | c,4 e g''8 a b g | c4 b a g | c,,,1 ]";
+        assert_eq!(clefs(leap), [(0.0, Bass), (1.5, Treble), (3.0, Bass)]);
+        let at_barlines = |src: &str| styled(src, json!({"clefs.changes": "barlines"})).staves[0].clefs.clone();
+        assert_eq!(at_barlines(leap), [(Frac::ZERO, Bass), (Frac::int(1), Treble), (Frac::int(3), Bass)]);
+        // An entry after rests changes at the barline either way.
+        let entry = "#part(cello)[ c4 d e f | r2 g''4 a | b a g f | e1 ]";
+        assert_eq!(clefs(entry), [(0.0, Bass), (1.0, Treble)]);
+        assert_eq!(at_barlines(entry), [(Frac::ZERO, Bass), (Frac::int(1), Treble)]);
+        // Never while a note is held over the barline, but `#clef(auto)` may.
+        assert_eq!(at_barlines("#part(cello)[ c4 d e f | #clef(bass) g2 #clef(auto) g''4 a | b a g f | e1 ]").len(), 2);
         // A repeated section ends in the clef it starts in.
         let c = clefs("#part(cello)[ |: c4 d e f | g'8 a b c d c b a | g4 a b c | c a g e :| c,,1 ]");
         assert_eq!(c.iter().rev().find(|c| c.0 < 4.0).unwrap().1, c[0].1, "{c:?}");

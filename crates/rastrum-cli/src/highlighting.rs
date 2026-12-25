@@ -98,6 +98,9 @@ const CASES: &[(&str, &str, &str)] = &[
     ("hh8 bd", "bd", "variable.parameter.pitch.drum"),
     ("#dynamics[ s2 f | s1 ]", "f", "support.function.dynamic"),
     ("#dynamics[ s2 < | s1 ! ]", "<", "support.function.hairpin"),
+    // Beside the staves of a part.
+    ("#part(piano)[ #staff[ c1 ] #dynamics[ 2 mf 2 ] #staff[ e1 ] ]", "mf", "support.function.dynamic"),
+    ("#part(piano)[ #staff[ c1 ] #dynamics[ 2 mf 2 ] #staff[ e1 ] ]", "e", "variable.parameter.pitch"),
     ("/* a /* b */ c */ d", "d", "variable.parameter.pitch"),
     // `#ped` takes no arguments, so this is a slur; `#line` takes some.
     ("g4 #ped( d e)", "(", "keyword.operator.slur"),

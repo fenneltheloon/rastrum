@@ -488,8 +488,7 @@ fn setting_values(element: &str, name: &str, replace: Range<usize>) -> Vec<Compl
             _ => {}
         }
     }
-    let group = rules::element(element).and_then(|e| e.group).unwrap_or(element);
-    let key = format!("{group}.{name}");
+    let key = rules::element(element).and_then(|e| e.style_key(name)).unwrap_or_else(|| format!("{element}.{name}"));
     for g in Style::docs() {
         if let Some(s) = g.settings.iter().find(|s| s.key == key) {
             if s.ty == "bool" {
@@ -582,7 +581,7 @@ mod tests {
         assert!(!labels_at("#show tempo: |").contains(&"none".to_string()));
         assert!(labels_at("#set names(|").contains(&"show:".to_string()));
         assert!(labels_at("#set clefs(|").contains(&"ledger-lines:".to_string()));
-        for (at, want) in [("#part(cello)[ #clef(|", "tenor"), ("#part(cello)[ #clef(|", "auto"), ("#part(flute)[ #ottava(|", "auto")] {
+        for (at, want) in [("#part(cello)[ #clef(|", "tenor"), ("#part(cello)[ #clef(|", "auto"), ("#part(flute)[ #ottava(|", "auto"), ("#set clefs(changes: |", "\"barlines\""), ("#set ottava(|", "label-font:"), ("#set ottava(label-font: |", "\"music\"")] {
             assert!(labels_at(at).contains(&want.to_string()), "{at} {want}");
         }
         let v = labels_at("#mark(enclosure: |");
@@ -631,6 +630,7 @@ mod tests {
         assert!(labels_at("#let motif = [ c d ]\n#part(flute)[ #mo| ]").contains(&"#motif".to_string()));
         assert!(labels_at("#part(oboe)[ c1 ]\n#part(flute)[ #cue(@|) ]").contains(&"oboe".to_string()));
         assert!(labels_at("#part(flute)[ c4-m| ]").contains(&"mf".to_string()));
+        assert!(labels_at("#part(piano)[ #staff[ c1 ] #dyn| #staff[ c1 ] ]").contains(&"#dynamics".to_string()));
         assert!(labels_at("pia|").iter().any(|l| l.starts_with("template:")));
         assert!(labels_at("// #ke|").is_empty());
     }

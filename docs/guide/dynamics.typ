@@ -228,8 +228,9 @@ crescendo begins on beat 4:
 #part(violin)[ c4 d e f | g2 #dynamics[ s4 s4-< | s1-f ] a2 | b1 | c1 |. ]
 ```
 
-To cover the whole staff, write it first. In a part with several staves, put
-it inside the `#staff[ … ]` it belongs to:
+To cover the whole staff, write it first. In a part with several staves, a line
+inside a `#staff[ … ]` belongs to that staff (for marks centred between the
+staves, see #link(<dynamics-between-two-staves>)[below]):
 
 ```rastrum
 #part(piano)[
@@ -265,6 +266,29 @@ bar 5, and #emph[f] at bar 6. With `-` it goes at the start of its spacer:
 A dynamics line never changes stems or rests. It holds only spacers, bars and
 marks: a note or rest in it is an error. A hairpin in it needs its end in the
 same line, a dynamic or `-!`.
+
+== Dynamics between two staves
+<dynamics-between-two-staves>
+Dynamics that apply to both hands of a piano go in the middle, between the
+staves (#emph[Behind Bars], p. 323). Write the dynamics line in the part, beside its
+staves, and its marks are centred there. The staves move apart if the
+notes leave no room. A text on the line follows the dynamic it is written with:
+
+```rastrum
+#part(piano)[
+  #staff[ c'4( b a g) | a2 g | f1 |. ]
+  #dynamics[ 2-p-"dolce" 2-< | 2-mf 2-> | 1-pp ]
+  #staff[ c8 g' e g c, g' e g | f4 a e g | <f, c' a'>1 |. ]
+]
+```
+
+This line always starts at the beginning of the music, wherever it is written
+among the staves: use `S` or `*n` to pass over bars. In a part with three
+staves or more, it goes between the two staves it is written between, or
+between the first two if it is written before or after all of them. With
+`place: above` it goes above the first staff, and with `place: below` below the
+last. Dynamics written on notes, or on a line inside a staff, stay with that
+staff.
 
 = Style settings
 <style-settings>

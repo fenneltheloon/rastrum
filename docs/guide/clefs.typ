@@ -19,8 +19,21 @@ music, and changes when a longer passage would need many ledger lines:
 
 The choice follows Gould (_Behind Bars_, pp. 7–8). A part stays in one clef as
 long as it can: a few notes on ledger lines do not change it. A change goes
-before a barline if possible, otherwise between beats, after rests or between
-slurred phrases, and never within a tie. A clef the instrument's players do not
+before a barline, or inside the bar where that is easier to read. There it comes
+between beats, after rests or between slurred phrases, and never within a tie:
+
+```rastrum
+#part(cello)[ c16 d e f g a b c d e f g a b c d | e d c b a g f e d c b a g f e d | c1 ]
+```
+
+`#set clefs(changes: "barlines")` keeps the chosen clefs to the barlines:
+
+```rastrum
+#set clefs(changes: "barlines")
+#part(cello)[ c16 d e f g a b c d e f g a b c d | e d c b a g f e d c b a g f e d | c1 ]
+```
+
+A clef the instrument's players do not
 read is never used, so a trumpet stays in the treble clef and a tuba in the bass
 clef. The #cross-link("/reference/instruments.typ")[instrument reference] lists
 the clefs and octave lines of each instrument.
@@ -76,12 +89,24 @@ notes in place.
 A line that goes on in the next system runs to the last barline, and starts
 again there with its label in brackets.
 
+The labels (8va, 8vb, 15ma and 15mb) are glyphs of the
+#cross-link("/layout/text.typ")[music font]. To set them as text, which show rules
+can restyle, choose the text font:
+
+```rastrum
+#set ottava(label-font: "text")
+#show ottava: set text(fill: blue)
+#part(flute)[ #ottava(1) d''4 e f g | a1 #ottava(0) ]
+```
+
 = Settings
 <clef-settings>
 ```typ
 #set clefs(auto: false)          // each staff stays in its usual clef
 #set clefs(octave-lines: false)  // no octave lines but those you write
 #set clefs(ledger-lines: 4)      // read more ledger lines before changing
+#set clefs(changes: "barlines")  // no clef changes inside a bar
+#set clefs(octave-label-font: "text") // 8va in the text font
 ```
 
 #style-reference(arg: "clefs")

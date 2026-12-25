@@ -113,7 +113,7 @@ style_group!(TextStyle, "text", "Text", "Fonts and sizes for every kind of text.
     header_size: f64 = 11.0; "Composer, lyricist, arranger and opus size in points."
     lyric_size: f64 = 2.1; "Lyrics."
     chord_size: f64 = 2.4; "Chord symbols."
-    expression_size: f64 = 2.0; "Staff text (`^\"dolce\"`, `#markup[…]`) and ottava labels."
+    expression_size: f64 = 2.0; "Staff text (`^\"dolce\"`, `#markup[…]`) and, with `clefs.octave-label-font: \"text\"`, octave line labels."
     tempo_size: f64 = 2.3; "Tempo marks and system text (`^\"Fine\"` in `#global[ … ]`)."
     name_size: f64 = 2.1; "Instrument names at the start of systems."
     rehearsal_size: f64 = 2.8; "Rehearsal marks (about 14pt at the default rastral size, as in Dorico and MuseScore)."
@@ -476,7 +476,7 @@ style_group!(FreeMeterStyle, "free-meter", "Free meter", "Music without a meter 
     accidentals: String = s("each-note"); "How long an accidental lasts in bars without a meter and in cadenzas, which have few barlines to cancel it, under the `common-practice` rule: `each-note` (that note, the same note repeated straight after it, and its beamed group) or `bar` (to the next barline, as in other bars)."
 });
 
-style_group!(CondenseStyle, "condense", "Condensing", "Condensed scores: several players of the same instrument share a staff, and staves that are empty in a system are hidden. Follows common practice: pairs of like instruments are combined; identical lines become one line marked `a2`; when only one player plays it is labelled `1.` or `2.`; lines with the same rhythm become chords; independent lines become two voices (player 1 stems up, player 2 stems down)." {
+style_group!(CondenseStyle, "condense", "Condensing", "Condensed scores: several players of the same instrument share a staff, and staves that are empty in a system are hidden. Follows common practice: pairs of like instruments are combined; identical lines become one line; when only one player plays it is labelled `1.` or `2.`; lines with the same rhythm become chords; independent lines become two voices (player 1 stems up, player 2 stems down)." {
     enabled: bool = false; "Turn condensing on."
     pair_same_instruments: bool = true; "Automatically condense consecutive parts with the same instrument (two flutes, four horns, …)."
     max_players: u32 = 2; "Largest number of players per condensed staff."
@@ -484,7 +484,8 @@ style_group!(CondenseStyle, "condense", "Condensing", "Condensed scores: several
     groups: Vec<Vec<String>> = vec![]; "Explicit groups of parts to condense, by instrument id, name or index, e.g. `[[\"Horn 1\", \"Horn 3\"], [\"Horn 2\", \"Horn 4\"]]`. Parts in an explicit group must be consecutive."
     exclude_families: Vec<String> = vec![s("strings"), s("voice"), s("keyboard"), s("percussion")]; "Families never condensed automatically."
     chords: bool = true; "Combine lines with identical rhythm into chords on one stem."
-    unison_label: String = s("a2"); "Label for passages where all players play the same notes (`a2`, `a 2`, `unis.`)."
+    unison_label: String = s("a2"); "Label for passages where all players play the same notes (`a2`, `a 2`, `unis.`). A final 2 becomes the number of players."
+    unison_labels: String = s("auto"); "Label passages where all players play: `auto` (one line straight after a solo is marked `a2`, so that it does not read as the solo going on; otherwise the staff's name says enough), `always` (wherever the players come together or part, `a2` and `1.2.`, as Gould asks for) or `never`."
     player_labels: bool = true; "Label passages played by one player (`1.`, `2.`)."
     hide_empty_staves: bool = true; "Hide staves that are empty in a system (first system excepted, unless `staves.hide-empty-first-system`)."
 });
@@ -513,6 +514,8 @@ style_group!(OssiaStyle, "ossia", "Ossia", "Ossia staves (`#ossia[ … ]`): an a
 style_group!(ClefStyle, "clefs", "Clefs and octave lines", "Choosing clefs and octave lines to fit the music (Gould, *Behind Bars*, pp. 7–8 and 32–34). They are chosen among those the instrument's players read. A `#clef` in the music holds from there on, until `#clef(auto)`; so does an `#ottava`, until `#ottava(auto)`." {
     auto: bool = true; "Choose clefs where the music writes none. When off, a staff stays in its instrument's usual clef until a `#clef`."
     octave_lines: bool = true; "Add 8va, 8vb, 15ma and 15mb lines to very high or low passages where the music writes none, for instruments that use them."
+    changes: String = s("anywhere"); "Where a chosen clef may change: `anywhere` (at a barline, or inside the bar where that is easier to read) or `barlines` (at barlines only). A `#clef` you write goes where you put it."
+    octave_label_font: String = s("music"); "Labels of octave lines (8va, 15mb): `music` (the music font's glyphs) or `text` (italics of the text font at `text.expression-size`, which `#show ottava: set text(…)` restyles)."
     ledger_lines: u32 = 3; "How many ledger lines are read comfortably. A longer passage past them changes clef or takes an octave line. Instruments that read more before an octave line, such as flutes and strings (four), keep the difference."
 });
 
@@ -1088,6 +1091,7 @@ const CATEGORY_OF_KEY: &[(&str, Category)] = {
         ("bar-numbers.restart", Notation),
         ("bar-numbers.split-bars", Notation),
         ("tuplets.number-font", Engraving),
+        ("clefs.octave-label-font", Engraving),
         ("tuplets.size", Engraving),
         ("tuplets.bracket-thickness", Engraving),
         ("rests.multi-rest-width", Engraving),
@@ -1182,6 +1186,8 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("accidentals.duration", &["common-practice", "second-viennese", "modernist"]),
     ("tab.show", &["both", "notation", "tab"]),
     ("tuplets.number-font", &["text", "music"]),
+    ("clefs.changes", &["anywhere", "barlines"]),
+    ("clefs.octave-label-font", &["music", "text"]),
     ("fingering.placement", &["auto", "above", "below", "left"]),
     ("fingering.substitution", &["arc", "dash"]),
     ("fingering.valves", &["dash", "inline", "plus", "stacked"]),

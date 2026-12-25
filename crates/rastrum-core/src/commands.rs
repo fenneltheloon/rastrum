@@ -701,10 +701,10 @@ pub const COMMANDS: &[CommandDoc] = &[
         .at("in a part")
         .music("music"),
     C::new(&["dynamics"], "Blocks and header", Structure,
-        "A line of spacers that runs beside the music from where it is written and carries dynamics, hairpins and other marks at beats where no note starts. Write it first to cover the whole staff. It never changes stems or rests.",
+        "A line of spacers that runs beside the music from where it is written and carries dynamics, hairpins and other marks at beats where no note starts. Write it first to cover the whole staff. In a part, beside its `#staff[ … ]` blocks, it starts with the music and its marks are centred between the two staves (the ones it is written between, or the first two). It never changes stems or rests.",
         "#part(violin)[ #dynamics[ s2 s2-< | s1-f ] c1 | d1 ]")
         .at("in music, a part or a staff")
-        .params(&[opt("place", "above | below | auto", "Where its marks go: above or below the staff, or `auto` (the default): where the staff's dynamics go.")])
+        .params(&[opt("place", "above | below | auto", "Where its marks go: above or below the staff, or `auto` (the default): where the staff's dynamics go, or between the staves for a line beside them (then `above` is above the first staff and `below` is below the last).")])
         .music("spacers"),
     C::new(&["chords"], "Blocks and header", Structure,
         "Chord symbols, each written as a quoted string before the spacer it goes on. In music it is a line that runs beside the staff from where it is written; at the top level it is the score's system-wide chord line, drawn above each group of staves (`chords.system`). It never changes stems or rests.",
