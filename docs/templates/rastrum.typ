@@ -18,7 +18,9 @@
 //   pages on the score's paper, as `rastrum compile` writes them) or
 //   `page: false` (a snippet: the music cropped, as `rastrum compile --paper
 //   auto`). Without `page:`, an example with a `#set page(…)` rule is shown
-//   on its pages and every other example as a snippet.
+//   on its pages and every other example as a snippet. `pages: (1, 5)` shows
+//   only those pages of a long score, and `files: (path: text)` passes files
+//   for `#include` that the page does not define itself.
 
 #import "/typst/rastrum/lib.typ" as rastrum
 #import "@preview/cmarker:0.1.10"
@@ -96,7 +98,7 @@
   let body(a, b, first) = block(width: cw, {
     set text(font: font, size: 10pt)
     if first and tb != none { tb }
-    rastrum.render-systems(slice(a, b), scope: scope)
+    rastrum.render-systems(slice(a, b), scope: scope, divider-outset: calc.min(ml, mr) / 2)
   })
   let fits(a, b, first) = measure(body(a, b, first)).height <= ch
   let breaks-before(i) = mvs.any(m => m.first_system == i and m.start in ("page", "odd-page"))
@@ -180,9 +182,11 @@
   part: none,
   template: none,
   page: auto,
+  pages: auto,
+  files: (:),
 ) = context {
   let src = if type(source) == content and source.has("text") { source.text } else { str(source) }
-  let files = _files.get()
+  let files = _files.get() + files
   if file != none {
     _files.update(f => f + ((file): src))
     _elem("div", attrs: (class: "rastrum-file"), raw(file))
@@ -211,13 +215,14 @@
   let data = rastrum.engrave-measured(src, ..opts)
   let sheets = engraved-pages(data)
   if page {
-    _elem("div", attrs: (class: "rastrum-pages"), sheets.map(s => _elem("figure", attrs: (class: "rastrum-page"), _frame(s))).join())
+    let shown = if pages == auto { sheets } else { pages.map(n => sheets.at(n - 1)) }
+    _elem("div", attrs: (class: "rastrum-pages"), shown.map(s => _elem("figure", attrs: (class: "rastrum-page"), _frame(s))).join())
     let size = data.style.page.size
     let (w, h) = (data.page.width_mm, data.page.height_mm)
     let dims = if w != none and h != none { _fmt-mm(w) + " × " + _fmt-mm(h) + " mm" } else if w != none { _fmt-mm(w) + " mm wide" } else { "fitted to the music" }
     let named = if size == "" or size.contains(" ") { [] } else { [#raw(size) · ] }
     let count = sheets.len()
-    _elem("div", attrs: (class: "rastrum-paper"), [#named#dims · #count page#if count != 1 [s]])
+    _elem("div", attrs: (class: "rastrum-paper"), [#named#dims · #if pages != auto and pages.len() < count [page#if pages.len() > 1 [s] #pages.map(str).join(", ", last: " and ") of #count] else [#count page#if count != 1 [s]]])
   } else {
     _elem("div", attrs: (class: "rastrum-output"), sheets.map(_frame).join())
   }

@@ -106,6 +106,8 @@ pub const GLYPH_NAMES: &[&str] = &[
     "metNoteDoubleWhole", "metNoteWhole", "metNoteHalfUp", "metNoteQuarterUp", "metNote8thUp",
     "metNote16thUp", "metAugmentationDot",
     // instrument techniques
+    // system dividers
+    "systemDivider", "systemDividerLong", "systemDividerExtraLong",
     "harpPedalRaised", "harpPedalCentered", "harpPedalLowered", "harpPedalDivider",
     "keyboardPedalPed", "keyboardPedalUp", "stringsUpBow", "stringsDownBow",
     "stringsThumbPosition", "keyboardPedalToe1", "keyboardPedalToe2", "keyboardPedalHeel1", "keyboardPedalHeel2",

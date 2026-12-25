@@ -33,6 +33,7 @@ rastrum compile score.ras --condensed --set bar-numbers.show=all
 rastrum style beams                           # list style settings
 rastrum build examples/project/score.ras      # full score + one part score per part
 rastrum compile score.ras --part horn1        # one part score
+rastrum build examples/passacaglia/score.ras  # a large project: 16 players, 200 bars
 rastrum parts examples/orchestra.ras          # every part score
 rastrum check score.ras                       # errors & warnings with source excerpts
 rastrum migrate old.ras                       # convert a score from before note names followed the key
@@ -198,6 +199,7 @@ Highlights:
 * **Pages**: fitted to the music by default (`auto`), with narrow margins; or any named paper (`a4`, `letter`, `concert`, …) or a custom `230mm x 305mm`.
 * **Text**: Noto Serif by default for all text, titles included (`text.font`; `text.display-font` picks another font for titles); the CLI embeds Noto Serif and Noto Sans as variable fonts (every weight and width). Variable fonts work for text (`weight`, `stretch`, `variations`) and for music (`music.variations`). `--font-path` (or `[fonts] paths` in rastrum.toml) adds your own text and music fonts.
 * **Polymeter**: time and key signatures belong to parts; meters with the same number of beats (3/4 and 9/8, 4/4 and 12/8) line up bar for bar, others where their barlines coincide (`polymeter.align`).
+* **System dividers**: on by default between the systems of scores with ten or more parts (`#set system-dividers(show: none)` turns them off).
 * **Condensed scores**: `condense.enabled` pairs like instruments (a2, 1., 2., chords or voices) and hides empty staves.
 * **Multi-file projects**: `#include` parts, lyrics and house styles; `#part(flute)[ #include "parts/flute/2.ras" ]` in a movement for one file per player; an optional `rastrum.toml` so every command works from any folder of the project, compiles one included file in context and rebuilds with `--watch`.
 * **Movements**: `#movement(adagio, title: "Adagio")[ … ]` blocks with headings, tacet lines in part scores, `#attacca`, and bar numbers that restart or run on.

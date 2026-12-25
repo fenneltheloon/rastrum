@@ -121,3 +121,43 @@ overfull.
 
 Staves move apart when their contents (high and low notes, dynamics, lyrics)
 would otherwise collide.
+
+= System dividers
+<system-dividers>
+Large scores get system dividers: a pair of thick diagonal strokes between two
+systems on a page, which shows at a glance where one system ends and the next
+begins. They sit midway between the systems and reach halfway into the margin,
+as Gould describes (_Behind Bars_, "System dividers"). Nothing is needed to turn
+them on: a full score of ten parts or more has them wherever a page holds more
+than one system. Smaller scores, part scores, lead sheets and scores for voices
+alone do not, and there is none above a movement's first system.
+
+#example(page: false, ```rastrum
+#set info(title: [Dividers])
+#set page(auto-width: 90mm)
+#set system-dividers(show: all)
+#time(4/4)
+#part(violin)[ e'4 d c b | a2 g | f4 e d c | b1 | e4 f g a | b2 c | d4 c b a | g1 |. ]
+#part(cello)[ c1 | f | d | g, | c | e | f2 d | g,1 |. ]
+```)
+
+#table(
+  columns: 2,
+  table.header([Setting], [Effect]),
+  [`show`],
+  [`auto` (large scores), `all` (between any two systems on a page) or `none`],
+  [`min-parts`],
+  [how many parts a score needs with `show: auto` (10)],
+  [`side`],
+  [`left`, `right` or `both`, which helps when systems are very close together],
+  [`length`],
+  [`normal`, `long` or `extra-long` strokes],
+)
+
+```rastrum
+#set system-dividers(side: both, length: long)
+#set system-dividers(show: none)
+```
+
+The strokes come from the music font. Where `page.system-gap` leaves too little
+space for them, the systems move apart to make room.

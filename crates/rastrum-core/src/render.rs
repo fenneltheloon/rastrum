@@ -104,6 +104,11 @@ pub struct SystemOut {
     /// (Gould, p. 490).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub keep_with_next: bool,
+    /// The divider to draw between this system and the one above it, when
+    /// both are on the same page (`system-dividers`). `None` for the first
+    /// system of a movement.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub divider: Option<InlineGlyphs>,
     /// Dynamics that this system's markup texts name (`#p`), by name.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub dynamics: std::collections::BTreeMap<String, InlineGlyphs>,
@@ -386,6 +391,23 @@ impl Output {
                 y += size * 0.6;
             }
             let Some(sys) = self.systems.get(si) else { break };
+            if let Some(d) = &sys.divider {
+                // Midway between the systems, with room for the strokes.
+                let h = d.ascent + d.descent;
+                let extra = (h + 1.0 - gap).max(0.0);
+                y += extra;
+                let top = y - (gap + extra + h) / 2.0;
+                if let Some((defs_in, rest)) = d.svg.split_once("<defs>").and_then(|x| x.1.split_once("</defs>")) {
+                    defs.extend(defs_in.split("/>").filter(|p| !p.is_empty()).map(|p| format!("{p}/>")));
+                    let inner = rest.strip_suffix("</svg>").unwrap_or(rest);
+                    let side = self.style.system_dividers.side.as_str();
+                    for (on, x) in [(side != "right", 0.0), (side != "left", width - d.ink)] {
+                        if on {
+                            write!(body, r#"<g transform="translate({} {})">{inner}</g>"#, f(x), f(top + d.ascent)).unwrap();
+                        }
+                    }
+                }
+            }
             if let Some((d, rest)) = sys.svg.split_once("<defs>").and_then(|x| x.1.split_once("</defs>")) {
                 for p in d.split("/>").filter(|p| !p.is_empty()) {
                     defs.insert(format!("{p}/>"));

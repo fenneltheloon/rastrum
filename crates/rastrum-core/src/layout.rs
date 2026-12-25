@@ -2321,7 +2321,30 @@ impl<'a> Engraver<'a> {
             links: norm.links,
             staves: mids.iter().map(|m| m - top).collect(),
             measures: (s.measures[m_first].number, s.measures[m_last].number),
+            divider: (sys_index > 0 && self.divides_systems()).then(|| {
+                inline_glyph(match self.st.system_dividers.length.as_str() {
+                    "long" => "systemDividerLong",
+                    "extra-long" => "systemDividerExtraLong",
+                    _ => "systemDivider",
+                })
+            }),
             keep_with_next: s.measures[m_last].split_end && self.o.is_part_score(),
+        }
+    }
+
+    /// Whether dividers go between this score's systems (`system-dividers`).
+    /// Gould (p. 521) puts them in orchestral and ensemble scores, not in
+    /// chamber or choral ones, whose systems all look alike.
+    fn divides_systems(&self) -> bool {
+        let st = &self.st.system_dividers;
+        match st.show.as_str() {
+            "all" => true,
+            "none" => false,
+            _ => {
+                let full_score = !self.o.is_part_score() && matches!(self.st.layout.template.as_str(), "" | "score");
+                let parts: std::collections::BTreeSet<usize> = self.s.staves.iter().map(|s| s.part).collect();
+                full_score && parts.len() >= st.min_parts as usize && parts.iter().any(|&p| self.s.parts[p].family != Family::Voice)
+            }
         }
     }
 

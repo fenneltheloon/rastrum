@@ -1,0 +1,58 @@
+// Theme to Variation 5 (bars 1–48)
+R*48 |
+
+// Variation 6 (bars 49–56)
+g'8-mf^#markup[_leggiero_] b a b c b | a c e c e c | a b c d e c | f d bn d f d |
+e g f g a g | c, e g e g e | bn c d e f d | d bn g bn d bn |
+
+// Variation 7 (bars 57–64)
+g b d b d b | a b c d e c | e c a c e c | bn d c d e d |
+e g b g b g | c, d e f g e | f d bn d f d | g, bn an bn c bn |
+
+// Variation 8 to Variation 9 (bars 65–80)
+R*16 |
+
+// Variation 10 (bars 81–88)
+c4(-f a8 g f4) | a4.( b8 c4) | a8( b c4 b) | bn4.( c8 d4) |
+g( f8 e d4) | c2( b4) | bn4.(-< c8 d4) | g,2. |
+
+// Variation 11 (bars 89–96)
+g-ff | a | f | g |
+g | f | g | g |
+
+// Variation 12 (bars 97–104)
+c4(-p^#markup[_dolce_] a8 g f4) | a8( b c4 b) | a8( b c4 b) | b8( c d4 c) |
+e4.( f8 g4) | f( d8 c b4) | b8( c d4 c) | g2. |
+
+// Variation 13 (bars 105–112)
+R*8 |
+
+// Variation 14 (bars 113–120)
+r4 g-p g | r a a | r f f | r g g |
+r g g | r f f | r g-< g | r g g |
+
+// Variation 15 (bars 121–128)
+g8-f b d b d b | a b c d e c | e c a c e c | b d c d e d |
+e g b g b g | c, d e f g e | f d b d f d | g, b a b c b |
+
+// Variation 16 to Variation 17 (bars 129–144)
+R*16 |
+
+// Variation 18 (bars 145–152)
+g4.(-mp^#markup[_dolce_] a8 c4) | a2( g4) | a8( b c4 b) | bn8( c d4 c) |
+e4.( f8 g4) | c,4.( d8 f4) | d( c8 bn an4) | g2. |
+
+// Variation 19 to Variation 21 (bars 153–176)
+R*24 |
+
+// Variation 22 (bars 177–184)
+g2(-f f4) | a8( b c4 b) | a2( g4) | bn8( c d4 c) |
+e2( d4) | c8( d f4 d) | bn2(-< an4) | g2. |
+
+// Variation 23 (bars 185–192)
+g8-ff b d b d b | a b c d e c | e c a c e c | bn d c d e d |
+e g b g b g | c, d e f g e | f d bn d f d | g, bn an bn c bn |
+
+// Variation 24 (bars 193–200)
+g2.^#markup[_largamente_] | a | f | g |
+g | f | g | g fermata |.
