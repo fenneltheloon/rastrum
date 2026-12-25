@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 
-use crate::ast::{Articulation, BarType, Markup, Placement, TextSize};
+use crate::ast::{Articulation, BarType, DynPlace, Markup, Placement, TextSize};
 use crate::glyphs::{defaults, glyph, EngravingDefaults};
 use crate::instruments::{Family, Notehead, StaffGrouping};
 use crate::model::{Bar, Dir, EvKind, Event, Mark, Score, Staff, TimeSig, TimeSymbol};
@@ -2200,6 +2200,28 @@ impl<'a> Engraver<'a> {
             canvases.push(Some(c));
         }
 
+        // Dynamics lines between two staves, each on its own canvas: they are
+        // centred once the distance between the staves is known.
+        let extent = techniques::Extent { m_first, m_last, x0, x_end };
+        let mut between: Vec<Vec<Canvas>> = (0..staff_count).map(|_| vec![]).collect();
+        for si in (0..staff_count).filter(|&si| vis[si]) {
+            for (vi, _) in s.staves[si].voices.iter().enumerate().filter(|(_, v)| v.dyn_line == Some(DynPlace::Between)) {
+                let c = self.draw_between(plan, si, vi, extent);
+                if c.boxes.is_empty() {
+                    continue;
+                }
+                if (si + 1..staff_count).any(|i| vis[i] && s.staves[i].part == s.staves[si].part) {
+                    between[si].push(c);
+                } else if let Some(own) = &mut canvases[si] {
+                    // No staff to go between in this system: below its own.
+                    let half = staff_half_height(&s.staves[si]) * self.staff_k(si);
+                    let y = between_bounds(&c, own, half, &Canvas::new(), 0.0).0.max(half + self.st.dynamics.staff_distance);
+                    own.append(c, 0.0, y);
+                }
+            }
+        }
+        let mut centred: Vec<(Canvas, f64)> = vec![];
+
         // Vertical stacking.
         let mut mids = vec![f64::NAN; staff_count];
         let mut prev: Option<usize> = None;
@@ -2224,7 +2246,22 @@ impl<'a> Engraver<'a> {
                         self.st.staves.gap
                     };
                     let need = prev_bot + self.st.staves.clearance - top_ext;
-                    mids[pi] + need.max(min_gap + staff_half_height(ps) * pk + half)
+                    let ph = staff_half_height(ps) * pk;
+                    let mut dist = need.max(min_gap + ph + half);
+                    let lines = if ps.part == st.part { std::mem::take(&mut between[pi]) } else { vec![] };
+                    // How near the staves a line can go: its middle from the
+                    // middle of the staff above (least) and below (most).
+                    let bounds: Vec<(f64, f64)> = lines.iter().map(|l| between_bounds(l, pc, ph, c, half)).collect();
+                    for (lo, hi) in &bounds {
+                        dist = dist.max(lo - hi);
+                    }
+                    for (l, (lo, hi)) in lines.into_iter().zip(bounds) {
+                        // Centred between the staves' outer lines. Hairpins
+                        // and letters are centred a little above the baseline.
+                        let y = ((ph + dist - half) / 2.0 + DYNAMIC_MIDDLE).clamp(lo, (dist + hi).max(lo));
+                        centred.push((l, mids[pi] + y));
+                    }
+                    mids[pi] + dist
                 }
             };
             mids[si] = y;
@@ -2235,6 +2272,9 @@ impl<'a> Engraver<'a> {
             if let Some(c) = c {
                 sys.append(c, 0.0, mids[si]);
             }
+        }
+        for (c, y) in centred {
+            sys.append(c, 0.0, y);
         }
 
         // Barlines and connections.
@@ -4156,6 +4196,172 @@ impl<'a> Engraver<'a> {
         if above { outer.min(staff_edge) } else { outer.max(staff_edge) }
     }
 
+    /// The dynamics and hairpins of voice `vi` of staff `si`, on a line at
+    /// `above_y` or `below_y` (from the staff's middle line). Returns whether
+    /// any of them went below.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_dynamics(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, vi: usize, ex: techniques::Extent, (above_y, below_y): (f64, f64), staff_below: bool) -> bool {
+        let techniques::Extent { m_first, m_last, x0, x_end } = ex;
+        let in_sys = |m: usize| m >= m_first && m <= m_last;
+        let sty = self.st;
+        let dy = &sty.dynamics;
+        let dsc = dy.scale;
+        let v = &self.s.staves[si].voices[vi];
+        let line_below = dyn_line_below(v, staff_below);
+        let below = |e: &Event| e.dyn_above.map_or(line_below, |above| !above);
+        // The dynamics a hairpin meets at `e`: its own, or those of another
+        // voice on the same line (condensing prints a shared one once).
+        let row = |v: &crate::model::Voice, e: &Event| (v.dyn_line == Some(DynPlace::Between), e.dyn_above.map_or(dyn_line_below(v, staff_below), |above| !above));
+        let dynamics_at = |e: &'_ Event| -> Vec<String> {
+            let others = || self.s.staves[si].voices.iter().flat_map(|o| o.events.iter().map(move |x| (o, x)));
+            let own = Some(e).filter(|e| !e.dynamics.is_empty());
+            own.or_else(|| others().find(|(o, x)| x.time == e.time && !x.dynamics.is_empty() && row(o, x) == row(v, e)).map(|(_, x)| x)).map_or(vec![], |x| x.dynamics.clone())
+        };
+        let mut any_below = false;
+        // Right edge of the previous dynamic: dense dynamics never touch.
+        let mut dyn_right = f64::NEG_INFINITY;
+        for (ei, e) in v.events.iter().enumerate() {
+            if !in_sys(e.measure) || e.dynamics.is_empty() {
+                continue;
+            }
+            let dyn_below = below(e);
+            let dyn_y = if dyn_below { below_y } else { above_y };
+            let x = self.ex(plan, si, vi, ei);
+            let w = self.shapes[si][vi][ei].head_w;
+            let dsc = dsc * Self::k(e);
+            let total: f64 = e.dynamics.iter().map(|d| dynamic_width(d) * dsc + 0.4).sum::<f64>() - 0.4;
+            let mut dx = (x + w / 2.0 - total / 2.0).max(dyn_right + 0.5);
+            dyn_right = dx + total;
+            c.in_color(Style::color(&dy.color), |c| {
+                for (n, d) in e.dynamics.iter().enumerate() {
+                    dx = c.linked((si, vi, ei), Drawn::Dynamic(n), |c| draw_dynamic(c, d, dx, dyn_y, dsc)) + 0.4;
+                }
+            });
+            any_below |= dyn_below;
+        }
+        // Hairpins. Overlapping ones are stacked in lanes away from the
+        // staff; hairpins that only touch end-to-start share a lane.
+        let lanes = lines::span_lanes(&v.hairpins.iter().map(|h| (h.start, h.end)).collect::<Vec<_>>(), true);
+        let gap = dy.hairpin_gap;
+        for (hi, h) in v.hairpins.iter().enumerate() {
+            let lane = lanes[hi] as f64;
+            let ea = &v.events[h.start];
+            let eb = &v.events[h.end];
+            if eb.measure < m_first || ea.measure > m_last {
+                continue;
+            }
+            let dyn_below = below(ea);
+            let dyn_y = if dyn_below { below_y } else { above_y };
+            let (ea_dynamics, eb_dynamics) = (dynamics_at(ea), dynamics_at(eb));
+            let starts = in_sys(ea.measure);
+            let ends = in_sys(eb.measure);
+            // Does another hairpin in the same lane meet this one at its ends?
+            let meets_end = v.hairpins.iter().enumerate().any(|(k, o)| k != hi && lanes[k] == lanes[hi] && o.start == h.end);
+            let meets_start = v.hairpins.iter().enumerate().any(|(k, o)| k != hi && lanes[k] == lanes[hi] && o.end == h.start);
+            let xa = if starts {
+                let x = self.ex(plan, si, vi, h.start);
+                let w = self.shapes[si][vi][h.start].head_w;
+                if !ea_dynamics.is_empty() {
+                    x + w / 2.0 + ea_dynamics.iter().map(|d| dynamic_width(d) * dsc).sum::<f64>() / 2.0 + gap * 0.6
+                } else if meets_start {
+                    x + w / 2.0 + gap / 2.0
+                } else {
+                    x
+                }
+            } else {
+                x0 + plan.prefix
+            };
+            let xb = if ends {
+                let x = self.ex(plan, si, vi, h.end);
+                let w = self.shapes[si][vi][h.end].head_w;
+                if !eb_dynamics.is_empty() {
+                    x + w / 2.0 - eb_dynamics.iter().map(|d| dynamic_width(d) * dsc).sum::<f64>() / 2.0 - gap * 0.6
+                } else if meets_end {
+                    x + w / 2.0 - gap / 2.0
+                } else {
+                    x + w + 0.3
+                }
+            } else {
+                x_end - 0.5
+            };
+            // Between two staves barlines go through the line: a hairpin may
+            // cross one, but not finish on it (Gould, p. 105).
+            let bar_x = (v.dyn_line == Some(DynPlace::Between) && ends && eb.measure > m_first && self.s.measures[eb.measure].start == eb.time).then(|| self.barline_x_before(plan, eb.measure));
+            let xb = bar_x.filter(|x| (xb - x).abs() < 1.2).map_or(xb, |x| x - 0.4);
+            let yc = dyn_y - DYNAMIC_MIDDLE + lane * if dyn_below { dy.hairpin_lane_gap } else { -dy.hairpin_lane_gap };
+            let text_form = h.look.as_ref().is_some_and(|l| l.form.as_deref().unwrap_or(&sty.cresc.form) == "text");
+            if text_form {
+                // *cresc. - - -*: words and a line, which may be short.
+                let span = lines::CrescPlace { si, vi, hi, xa, xb, yc, starts, ends, x_end, m_first, m_last };
+                self.draw_cresc_text(c, plan, h, &span);
+                any_below |= dyn_below;
+                continue;
+            }
+            if xb <= xa + 0.5 {
+                continue;
+            }
+            let open = dy.hairpin_opening / 2.0;
+            let (open_l, open_r) = if h.cresc {
+                (if starts { 0.0 } else { open * 0.5 }, if ends { open } else { open * 0.8 })
+            } else {
+                (if starts { open } else { open * 0.8 }, if ends { 0.0 } else { open * 0.5 })
+            };
+            match &h.look {
+                None => {
+                    let t = dy.hairpin_thickness;
+                    c.in_color(Style::color(&dy.color), |c| {
+                        c.linked((si, vi, 0), Drawn::Hairpin(hi), |c| {
+                            c.line(xa, yc - open_l, xb, yc - open_r, t);
+                            c.line(xa, yc + open_l, xb, yc + open_r, t);
+                        });
+                    });
+                }
+                Some(look) => {
+                    let from = c.boxes.len();
+                    self.draw_styled_hairpin(c, look, (xa, xb, yc), (open_l, open_r), (starts, ends));
+                    c.link_to(from, (si, vi, 0), Drawn::Hairpin(hi));
+                }
+            }
+            any_below |= dyn_below;
+        }
+        any_below
+    }
+
+    /// The marks of a dynamics line that goes between two staves, on a line
+    /// at y = 0. Its texts follow the dynamics (Gould, p. 495), below the
+    /// line where a hairpin is in the way.
+    fn draw_between(&self, plan: &SystemPlan, si: usize, vi: usize, ex: techniques::Extent) -> Canvas {
+        let mut c = Canvas::new();
+        c.scope = self.s.parts[self.s.staves[si].part].scope;
+        self.draw_dynamics(&mut c, plan, si, vi, ex, (0.0, 0.0), true);
+        for (ei, e) in self.s.staves[si].voices[vi].events.iter().enumerate() {
+            if e.measure < ex.m_first || e.measure > ex.m_last {
+                continue;
+            }
+            let x = self.ex(plan, si, vi, ei);
+            let mut start = x;
+            if !e.dynamics.is_empty() {
+                let w = self.shapes[si][vi][ei].head_w;
+                let total: f64 = e.dynamics.iter().map(|d| dynamic_width(d) * self.st.dynamics.scale + 0.4).sum::<f64>() - 0.4;
+                start = x + w / 2.0 + total / 2.0 + 0.6;
+            }
+            for (n, m) in e.texts.iter().enumerate().filter(|(_, m)| m.placement == Placement::Auto) {
+                let size = self.markup_size(m, self.st.text.expression_size);
+                let style = markup_style(m);
+                let anchor = if m.anchor.is_empty() { "start" } else { m.anchor };
+                let w = staff_text(m, size).width();
+                let (x0, x1) = span_of(start, w, anchor);
+                let blocked = c.bottom_over(x0 - 0.3, x1 + 0.3);
+                let (tx, y) = if blocked.is_finite() { (x, c.bottom_over(x - 0.3, x + w + 0.3).max(0.0) + 0.3 + size * 0.75) } else { (start, 0.0) };
+                c.linked((si, vi, ei), Drawn::Text(n), |c| c.markup_in(m.scope, tx, y, &m.text, m.markup, size, anchor, style, if m.role.is_empty() { "expression" } else { m.role }, &m.args));
+                if !blocked.is_finite() {
+                    start = x1 + 0.6;
+                }
+            }
+        }
+        c
+    }
+
     // ── annotations ─────────────────────────────────────────────────────
     #[allow(clippy::too_many_arguments)]
     fn draw_annotations(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, m_first: usize, m_last: usize, x0: f64, x_end: f64, is_top: bool, is_bottom: bool, system_chords: bool) {
@@ -4180,107 +4386,11 @@ impl<'a> Engraver<'a> {
         let staff_below = !(vocal && dy.vocal_above);
         let below_y = (half + dy.staff_distance).max(note_bot + dy.note_clearance);
         let above_y = (-half - 2.0).min(note_top - 1.2);
-        let dsc = dy.scale;
         let mut has_dyn_below = false;
+        let extent = techniques::Extent { m_first, m_last, x0, x_end };
         for (vi, v) in st.voices.iter().enumerate() {
-            let dyn_below = v.dyn_place.map_or(staff_below, |above| !above);
-            let dyn_y = if dyn_below { below_y } else { above_y };
-            // Right edge of the previous dynamic: dense dynamics never touch.
-            let mut dyn_right = f64::NEG_INFINITY;
-            for (ei, e) in v.events.iter().enumerate() {
-                if !in_sys(e.measure) || e.dynamics.is_empty() {
-                    continue;
-                }
-                let x = self.ex(plan, si, vi, ei);
-                let w = self.shapes[si][vi][ei].head_w;
-                let dsc = dsc * Self::k(e);
-                let total: f64 = e.dynamics.iter().map(|d| dynamic_width(d) * dsc + 0.4).sum::<f64>() - 0.4;
-                let mut dx = (x + w / 2.0 - total / 2.0).max(dyn_right + 0.5);
-                dyn_right = dx + total;
-                c.in_color(Style::color(&dy.color), |c| {
-                    for (n, d) in e.dynamics.iter().enumerate() {
-                        dx = c.linked((si, vi, ei), Drawn::Dynamic(n), |c| draw_dynamic(c, d, dx, dyn_y, dsc)) + 0.4;
-                    }
-                });
-                has_dyn_below |= dyn_below;
-            }
-            // Hairpins. Overlapping ones are stacked in lanes away from the
-            // staff; hairpins that only touch end-to-start share a lane.
-            let lanes = lines::span_lanes(&v.hairpins.iter().map(|h| (h.start, h.end)).collect::<Vec<_>>(), true);
-            let gap = dy.hairpin_gap;
-            for (hi, h) in v.hairpins.iter().enumerate() {
-                let lane = lanes[hi] as f64;
-                let ea = &v.events[h.start];
-                let eb = &v.events[h.end];
-                if eb.measure < m_first || ea.measure > m_last {
-                    continue;
-                }
-                let starts = in_sys(ea.measure);
-                let ends = in_sys(eb.measure);
-                // Does another hairpin in the same lane meet this one at its ends?
-                let meets_end = v.hairpins.iter().enumerate().any(|(k, o)| k != hi && lanes[k] == lanes[hi] && o.start == h.end);
-                let meets_start = v.hairpins.iter().enumerate().any(|(k, o)| k != hi && lanes[k] == lanes[hi] && o.end == h.start);
-                let xa = if starts {
-                    let x = self.ex(plan, si, vi, h.start);
-                    let w = self.shapes[si][vi][h.start].head_w;
-                    if !ea.dynamics.is_empty() {
-                        x + w / 2.0 + ea.dynamics.iter().map(|d| dynamic_width(d) * dsc).sum::<f64>() / 2.0 + gap * 0.6
-                    } else if meets_start {
-                        x + w / 2.0 + gap / 2.0
-                    } else {
-                        x
-                    }
-                } else {
-                    x0 + plan.prefix
-                };
-                let xb = if ends {
-                    let x = self.ex(plan, si, vi, h.end);
-                    let w = self.shapes[si][vi][h.end].head_w;
-                    if !eb.dynamics.is_empty() {
-                        x + w / 2.0 - eb.dynamics.iter().map(|d| dynamic_width(d) * dsc).sum::<f64>() / 2.0 - gap * 0.6
-                    } else if meets_end {
-                        x + w / 2.0 - gap / 2.0
-                    } else {
-                        x + w + 0.3
-                    }
-                } else {
-                    x_end - 0.5
-                };
-                let yc = dyn_y - 0.55 + lane * if dyn_below { dy.hairpin_lane_gap } else { -dy.hairpin_lane_gap };
-                let text_form = h.look.as_ref().is_some_and(|l| l.form.as_deref().unwrap_or(&sty.cresc.form) == "text");
-                if text_form {
-                    // *cresc. - - -*: words and a line, which may be short.
-                    let span = lines::CrescPlace { si, vi, hi, xa, xb, yc, starts, ends, x_end, m_first, m_last };
-                    self.draw_cresc_text(c, plan, h, &span);
-                    has_dyn_below |= dyn_below;
-                    continue;
-                }
-                if xb <= xa + 0.5 {
-                    continue;
-                }
-                let open = dy.hairpin_opening / 2.0;
-                let (open_l, open_r) = if h.cresc {
-                    (if starts { 0.0 } else { open * 0.5 }, if ends { open } else { open * 0.8 })
-                } else {
-                    (if starts { open } else { open * 0.8 }, if ends { 0.0 } else { open * 0.5 })
-                };
-                match &h.look {
-                    None => {
-                        let t = dy.hairpin_thickness;
-                        c.in_color(Style::color(&dy.color), |c| {
-                            c.linked((si, vi, 0), Drawn::Hairpin(hi), |c| {
-                                c.line(xa, yc - open_l, xb, yc - open_r, t);
-                                c.line(xa, yc + open_l, xb, yc + open_r, t);
-                            });
-                        });
-                    }
-                    Some(look) => {
-                        let from = c.boxes.len();
-                        self.draw_styled_hairpin(c, look, (xa, xb, yc), (open_l, open_r), (starts, ends));
-                        c.link_to(from, (si, vi, 0), Drawn::Hairpin(hi));
-                    }
-                }
-                has_dyn_below |= dyn_below;
+            if v.dyn_line != Some(DynPlace::Between) {
+                has_dyn_below |= self.draw_dynamics(c, plan, si, vi, extent, (above_y, below_y), staff_below);
             }
         }
 
@@ -4488,7 +4598,9 @@ impl<'a> Engraver<'a> {
                 } else if lower_voice { clear(x, x + w, ts.label_size, below_at(c, x, x + w, ts.label_size), false) } else { clear(x, x + w, ts.label_size, above_at(c, x, x + w), true) };
                 c.linked((si, vi, ei), Drawn::Event, |c| c.text(x, y, l.clone(), ts.label_size, "start", "normal", "label"));
             }
-            for (n, m) in e.texts.iter().enumerate() {
+            // A line between two staves draws its own texts, except those placed.
+            let between = st.voices[vi].dyn_line == Some(DynPlace::Between);
+            for (n, m) in e.texts.iter().enumerate().filter(|(_, m)| !between || m.placement != Placement::Auto) {
                 let size = self.markup_size(m, ts.expression_size);
                 let style = markup_style(m);
                 let anchor = if m.anchor.is_empty() { "start" } else { m.anchor };
@@ -4521,7 +4633,7 @@ impl<'a> Engraver<'a> {
             // of several voices puts its lines below.
             let spacers = |v: &crate::model::Voice| !v.events.is_empty() && v.events.iter().all(|e| e.kind == EvKind::Skip);
             let auto_below = if spacers(v) {
-                v.dyn_place.map_or(staff_below, |above| !above)
+                dyn_line_below(v, staff_below)
             } else {
                 let voices: Vec<usize> = music_voices.iter().copied().filter(|&m| !spacers(&st.voices[m])).collect();
                 (voices.len() > 1 && voices.iter().position(|&m| m == vi).is_some_and(|k| k > 0)) || lst.placement == "below"
@@ -5158,6 +5270,33 @@ impl<'a> Engraver<'a> {
 
 /// The text style of a staff or system text: upright and regular unless
 /// its `style:` / `weight:` say otherwise.
+/// How far the middle of dynamics and hairpins is above their baseline.
+const DYNAMIC_MIDDLE: f64 = 0.55;
+
+/// The least distance of a line of dynamics `l` between two staves from the
+/// middle of the upper one, and the most (negative) from the middle of the
+/// lower one, clear of what each staff draws (`upper`, `lower`) where the
+/// marks are and of its outer line (`upper_half`, `lower_half`).
+fn between_bounds(l: &Canvas, upper: &Canvas, upper_half: f64, lower: &Canvas, lower_half: f64) -> (f64, f64) {
+    const GAP: f64 = 0.5;
+    l.boxes.iter().fold((f64::NEG_INFINITY, f64::INFINITY), |(lo, hi), b| {
+        let (x0, x1) = (b[0] - GAP, b[2] + GAP);
+        let bottom = upper.bottom_over(x0, x1).max(upper_half);
+        let top = lower.top_over(x0, x1).min(-lower_half);
+        (lo.max(bottom + GAP - b[1]), hi.min(top - GAP - b[3]))
+    })
+}
+
+/// Whether the marks of voice `v` go below its staff, where the staff's own
+/// dynamics go below it or not (`staff_below`).
+fn dyn_line_below(v: &crate::model::Voice, staff_below: bool) -> bool {
+    match v.dyn_line {
+        Some(DynPlace::Above) => false,
+        Some(DynPlace::Below | DynPlace::Between) => true,
+        Some(DynPlace::Auto) | None => staff_below,
+    }
+}
+
 fn markup_style(m: &Markup) -> &'static str {
     match (m.italic.unwrap_or(false), m.bold.unwrap_or(false)) {
         (true, true) => "bold-italic",
@@ -5856,6 +5995,24 @@ mod tests {
         let p = &out.systems[0].dynamics["p"];
         assert!(p.svg.contains("dynamicPiano") || p.svg.contains("<path"));
         assert!(p.width > 0.0 && p.ascent > 0.0 && p.descent > 0.0);
+    }
+
+    #[test]
+    fn dynamics_line_between_staves() {
+        // Distances of the hairpin's middle from the outer lines it is between.
+        let gaps = |upper: &str, lower: &str| {
+            let src = format!("#part(piano)[ #staff[ {upper} ] #dynamics[ 2-< 2-! ] #staff[ {lower} ] ]");
+            let out = crate::engrave(&src, &crate::Options::default()).unwrap();
+            let sys = &out.systems[0];
+            let b = sys.links.iter().find(|l| matches!(l.what, crate::render::Drawn::Hairpin(_))).unwrap().bbox;
+            let y = (b[1] + b[3]) / 2.0;
+            (y - sys.staves[0] - 2.0, sys.staves[1] - 2.0 - y)
+        };
+        let (above, below) = gaps("c''1", "c1");
+        assert!((above - below).abs() < 0.2 && above > 2.0, "{above} {below}");
+        // Low notes above it push it down, and the staves apart.
+        let (low, rest) = gaps("c,,1", "c1");
+        assert!(low > rest + 0.5 && low + rest > above + below, "{low} {rest}");
     }
 
     #[test]
