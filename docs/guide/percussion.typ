@@ -59,3 +59,10 @@ map to the right line automatically:
 ```
 
 Sticking (`x8-R x-L`) and mallet numbers attach to notes like fingerings; see #cross-link("/guide/fingering.typ", reference: <woodwinds-harp-and-percussion>)[Fingering].
+
+= Several instruments
+<several-instruments>
+A percussionist who moves between instruments, such as triangle and
+glockenspiel, changes with `#set instrument(…)`. Each kind of staff they need is
+a staff of its own, or the one staff changes: see
+#cross-link("/guide/doublings.typ", reference: <percussionists>)[Players and doublings].

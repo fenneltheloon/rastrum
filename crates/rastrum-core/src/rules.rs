@@ -87,7 +87,7 @@ pub const ELEMENTS: &[Element] = &[
     text("player-label", &["label"], "Player labels on condensed staves (`1.`, `2.`, `a2`)."),
     text("cue-label", &["cue-label"], "The name over a cue."),
     text("instrument-change", &["instrument-change"], "The warning in the rests before a player changes instrument, *To Piccolo*: its `supplement` and the new instrument's name. Hide it with `#show instrument-change: none`.")
-        .settings(&[("supplement", "instruments.change-supplement"), ("short", "instruments.change-short")]),
+        .settings(&[("supplement", "instruments.change-supplement"), ("short", "instruments.change-short"), ("staff", "instruments.staff"), ("hide-unused", "instruments.hide-unused")]),
     text("instrument-label", &["instrument-label"], "The new instrument's name above its first note after a change. Hide it with `#show instrument-label: none`."),
     text("tab", &["tab"], "Fret numbers on tab staves. Its style settings are the `tab` group.").group("tab"),
     text("palm-mute", &["palm-mute"], "Palm muting, `#palm-mute[ … ]`: P.M. with its line. The style settings of playing techniques are the `techniques` group.").group("techniques"),

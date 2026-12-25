@@ -126,6 +126,9 @@ pub fn parse_project(src: &str, loader: Loader) -> (Document, Vec<Diagnostic>, S
         diags: Vec::new(),
         vars: HashMap::new(),
         drum_lines: None,
+        part_drums: None,
+        staves_seen: 0,
+        many_staves: false,
         loader,
         stack: vec![],
         cmd_end: usize::MAX,
@@ -185,6 +188,13 @@ struct Parser<'l> {
     vars: HashMap<String, Vec<Item>>,
     /// Some(lines) while parsing a percussion part.
     drum_lines: Option<u8>,
+    /// `drum_lines` at the start of the part.
+    part_drums: Option<u8>,
+    /// `#staff`s read so far in the part.
+    staves_seen: usize,
+    /// The part changes to an instrument with several staves. Percussion has
+    /// one, so the part's further staves hold pitched music only.
+    many_staves: bool,
     loader: Loader<'l>,
     /// Files being included (for cycle detection).
     stack: Vec<String>,
@@ -1332,6 +1342,9 @@ impl<'l> Parser<'l> {
     fn part_with_body(&mut self, handle: String, handle_span: Span, instrument: String, name: Option<String>, short_name: Option<String>, start: usize, end: End) -> PartDef {
         let inst = instruments::lookup(&instrument);
         self.drum_lines = inst.filter(|i| i.percussion).map(|i| i.staff_lines);
+        self.part_drums = self.drum_lines;
+        self.staves_seen = 0;
+        self.many_staves = false;
         let outer_part = self.cur_part.replace(handle.clone());
         let mut body = PartBody::default();
         let (scope, outer_scope) = (self.scope, self.part_scope.take());
@@ -1606,6 +1619,11 @@ impl<'l> Parser<'l> {
         let Some(close) = self.open_body(start, "staff") else { return st };
         let mut implicit: Vec<Item> = Vec::new();
         let scope = self.scope;
+        // Each staff starts on the player's first instrument.
+        if self.staves_seen > 0 {
+            self.drum_lines = self.part_drums.filter(|_| !self.many_staves);
+        }
+        self.staves_seen += 1;
         self.staff_body(&mut st, &mut implicit, start, End::Char(close));
         self.scope = scope;
         if !implicit.is_empty() {
@@ -1671,10 +1689,18 @@ impl<'l> Parser<'l> {
             }
         }
         let mut voices = vec![];
+        // The voices start together, on the same instrument; the music after
+        // them goes on from the first.
+        let (drums, mut after) = (self.drum_lines, self.drum_lines);
         while self.peek() == Some('[') {
             self.bump();
+            self.drum_lines = drums;
             voices.push(self.music_seq(End::Char(']')));
+            if voices.len() == 1 {
+                after = self.drum_lines;
+            }
         }
+        self.drum_lines = after;
         if voices.is_empty() {
             self.error(start, "expected the voices in brackets").code(E0106).help("one block for each voice: `#voices[ e2 f ][ c2 d ]`");
             return None;
@@ -3718,9 +3744,9 @@ impl<'l> Parser<'l> {
             return None;
         }
         let call = self.call(entry);
-        for a in call.args.iter().filter(|a| a.name.as_deref().is_some_and(|n| !matches!(n, "id" | "name" | "short"))).cloned().collect::<Vec<_>>() {
+        for a in call.args.iter().filter(|a| a.name.as_deref().is_some_and(|n| !matches!(n, "id" | "name" | "short" | "staff"))).cloned().collect::<Vec<_>>() {
             let k = a.name.clone().unwrap_or_default();
-            self.arg_error(&a, format!("`#set instrument` has no option `{k}`")).label("unknown option").note("the options are: id, name, short");
+            self.arg_error(&a, format!("`#set instrument` has no option `{k}`")).label("unknown option").note("the options are: id, name, short, staff");
         }
         let Some(a) = call.get(0, "id").cloned() else {
             self.error(start, "name the instrument: `#set instrument(piccolo)`").code(E0114);
@@ -3737,7 +3763,21 @@ impl<'l> Parser<'l> {
         };
         let name = text("name");
         let short = text("short");
-        Some(self.cmd(Command::SetInstrument { id, name, short }, start))
+        let staff = match call.named("staff").cloned() {
+            None => None,
+            Some(a) => {
+                let v = StaffChange::parse(a.text.trim().trim_matches('"'));
+                if v.is_none() {
+                    self.arg_error(&a, format!("unknown staff `{}`", a.text)).help("`staff: change` changes the staff the player reads, `staff: new` gives the instrument a staff of its own, and `staff: auto` chooses");
+                }
+                v
+            }
+        };
+        if let Some(i) = instruments::lookup(&id) {
+            self.drum_lines = i.percussion.then_some(i.staff_lines);
+            self.many_staves |= i.clefs.len() > 1;
+        }
+        Some(self.cmd(Command::SetInstrument { id, name, short, staff }, start))
     }
 
     /// Shorthands that join a dynamic and a hairpin in one command: `#p<` and

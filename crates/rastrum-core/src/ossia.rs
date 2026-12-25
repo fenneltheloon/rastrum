@@ -25,7 +25,11 @@ pub fn apply(parts: &mut [Part], staves: &mut Vec<Staff>, style: &Style) {
     let default_above = style.ossia.place != "below";
     for (pi, part) in parts.iter_mut().enumerate() {
         let first = staves.len();
-        for st in &old[part.staves.clone()] {
+        // Staves drawn in one place stay together (`crate::doubling`).
+        let place = |s: &Staff| s.place.as_ref().map(|p| (p.slot, p.row));
+        for row in old[part.staves.clone()].chunk_by(|a, b| place(a).is_some() && place(a) == place(b)) {
+        let (mut aboves, mut mains, mut belows) = (vec![], vec![], vec![]);
+        for st in row {
             let mut main = st.clone();
             main.ossia_src.clear();
             main.voices.retain(|v| v.ossia.is_none());
@@ -43,10 +47,14 @@ pub fn apply(parts: &mut [Part], staves: &mut Vec<Staff>, style: &Style) {
                     below = Some(o);
                 }
             }
-            for mut s in above.into_iter().chain(std::iter::once(main)).chain(below) {
-                s.part = pi;
-                staves.push(s);
-            }
+            aboves.extend(above);
+            mains.push(main);
+            belows.extend(below);
+        }
+        for mut s in aboves.into_iter().chain(mains).chain(belows) {
+            s.part = pi;
+            staves.push(s);
+        }
         }
         for (k, s) in staves[first..].iter_mut().enumerate() {
             s.index_in_part = k;
@@ -60,6 +68,7 @@ fn ossia_staff(st: &Staff, ids: &[usize], above: bool, style: &Style) -> Staff {
     let mut o = st.clone();
     o.ossia_src.clear();
     o.divisi = None;
+    o.place = None;
     o.verses = 0;
     o.voices = st.voices.iter().filter(|v| v.ossia.is_some_and(|i| ids.contains(&i))).cloned().collect();
     for v in &mut o.voices {

@@ -8,7 +8,7 @@
 //! group.
 
 use super::techniques::Extent;
-use super::{flag_glyph, rest_glyph, staff_half_height, time_sig_width, Engraver, SystemPlan};
+use super::{places, flag_glyph, rest_glyph, staff_half_height, time_sig_width, Engraver, SystemPlan};
 use crate::ast::{Articulation, Technique};
 use crate::instruments::Notehead;
 use crate::model::{Dir, EvKind, Event, Head};
@@ -345,25 +345,33 @@ impl<'a> Engraver<'a> {
         let ts = &self.st.tab;
         let sp = tab.line_spacing;
         let half = staff_half_height(st);
-        for i in 0..tab.strings {
-            let y = -half + i as f64 * sp;
-            c.line(x0, y, x_end, y, self.st.staves.line_thickness);
+        for (a, b) in self.line_runs(plan, si, x0, x_end) {
+            for i in 0..tab.strings {
+                let y = -half + i as f64 * sp;
+                c.line(a, y, b, y, self.st.staves.line_thickness);
+            }
         }
         // TAB clef, sized to the staff.
         let pf = self.prefix(plan.units.start, sys_index == 0);
+        let t0 = s.measures[m_first].start;
         if ts.clef && tab.strings > 1 {
-            let name = if tab.strings <= 4 { "4stringTabClef" } else { "6stringTabClef" };
-            let g = glyph(name);
-            let gh = g.bbox[3] - g.bbox[1];
-            let k = if gh > 0.0 { (2.0 * half * 0.86 / gh).min(2.0) } else { 1.0 };
-            let t0 = s.measures[m_first].start;
-            c.linked((si, 0, 0), Drawn::Clef(t0), |c| c.glyph_scaled(name, x0 + pf.clef_x, (g.bbox[1] + g.bbox[3]) / 2.0 * k, k, k));
+            let (name, k, y) = self.tab_clef(tab.strings, half);
+            if places::there(st, t0) {
+                c.linked((si, 0, 0), Drawn::Clef(t0), |c| c.glyph_scaled(name, x0 + pf.clef_x, y, k, k));
+            }
+            // Where the staff starts partway through the system.
+            let end = s.measures[m_last].start + s.measures[m_last].len;
+            for (t, clef) in st.clefs.iter().filter(|x| x.0 > t0 && x.0 < end) {
+                let x = self.clef_change_x(plan, si, *t, s.measure_at(*t), *clef);
+                let small = clef.change_scale();
+                c.linked((si, 0, 0), Drawn::Clef(*t), |c| c.glyph_scaled(name, x, y * small, k * small, k * small));
+            }
         }
         // Time signatures only when tab stands alone.
         if tab.alone {
             let m0 = &s.measures[m_first];
             let b0 = &st.bars[st.bar_at(m0.start)];
-            if sys_index == 0 || (b0.show_time && b0.start == m0.start) {
+            if places::there(st, t0) && (sys_index == 0 || (b0.show_time && b0.start == m0.start)) {
                 let tw = self.max_time_width(m0.start);
                 let w = time_sig_width(&b0.time);
                 c.linked((si, 0, 0), Drawn::Time(b0.start), |c| self.draw_time(c, x0 + pf.time_x + (tw - w) / 2.0, &b0.time));
@@ -372,9 +380,9 @@ impl<'a> Engraver<'a> {
                 let u = &self.units[ui];
                 let m = &s.measures[u.first];
                 let b = &st.bars[st.bar_at(m.start)];
-                if b.show_time && b.start == m.start {
+                if b.show_time && b.start == m.start && places::there(st, m.start) {
                     let mut cx = plan.unit_x[ui - plan.units.start] - u.change_width + 0.5 + self.clef_after_width(m.start);
-                    if m.key_change {
+                    if self.shows_keys(u.first) {
                         let maxk = s.staves.iter().map(|o| o.key_at(m.start).fifths().abs()).max().unwrap_or(0);
                         cx += maxk as f64 * 1.1 + 0.6;
                     }
@@ -383,7 +391,9 @@ impl<'a> Engraver<'a> {
                 }
             }
         }
-        self.draw_bar_numbers(c, plan, si, sys_index, m_first, x0, is_top);
+        if self.row_lead(si, m_first, m_last) == si {
+            self.draw_bar_numbers(c, plan, si, sys_index, m_first, x0, is_top);
+        }
 
         let ext = Extent { m_first, m_last, x0, x_end };
         for (vi, v) in st.voices.iter().enumerate() {
@@ -807,8 +817,8 @@ impl<'a> Engraver<'a> {
         let s = self.s;
         let st = &s.staves[si];
         let part = &s.parts[st.part];
-        let Some(fr) = &part.frets else { return };
-        if part.staves.start != si {
+        let Some(fr) = part.frets_on(st.place.as_ref()) else { return };
+        if st.place.as_ref().map_or(part.staves.start != si, |p| p.row != 0) {
             return;
         }
         let size = self.st.text.expression_size;
@@ -818,8 +828,8 @@ impl<'a> Engraver<'a> {
             mi >= m_first && mi <= m_last
         };
         let mut labels: Vec<(f64, String, Drawn)> = vec![];
-        let tuning_text = |t: &crate::fretted::Tuning, changed: bool| -> Option<String> {
-            let std = fr.standard.as_ref();
+        let tuning_text = |t: &crate::fretted::Tuning, at: crate::pitch::Frac, changed: bool| -> Option<String> {
+            let std = fr.standard_at(at);
             if !changed && std == Some(t) {
                 return None;
             }
@@ -854,7 +864,7 @@ impl<'a> Engraver<'a> {
             let mut parts = vec![];
             if self.st.tab.tuning_label {
                 if let Some(t) = fr.tuning_at(crate::pitch::Frac::ZERO) {
-                    if let Some(l) = tuning_text(&t, false) {
+                    if let Some(l) = tuning_text(&t, crate::pitch::Frac::ZERO, false) {
                         parts.push(l);
                     }
                 }
@@ -871,12 +881,16 @@ impl<'a> Engraver<'a> {
             if t.is_zero() || !in_sys(*t) || !self.st.tab.tuning_label {
                 continue;
             }
-            if let Some(l) = tuning_text(tuning, true) {
+            // An instrument taken up is standard, with no capo, unless it says.
+            if tuning.len() == 0 {
+                continue;
+            }
+            if let Some(l) = tuning_text(tuning, *t, !fr.taken_up_at(*t)) {
                 labels.push((self.x_of(plan, *t, s.measure_at(*t)), l, Drawn::Tuning(*t)));
             }
         }
         for (t, n) in &fr.capos {
-            if t.is_zero() || !in_sys(*t) || !self.st.capo.label {
+            if t.is_zero() || !in_sys(*t) || !self.st.capo.label || *n == 0 && fr.taken_up_at(*t) {
                 continue;
             }
             labels.push((self.x_of(plan, *t, s.measure_at(*t)), capo_text(*n), Drawn::Capo(*t)));

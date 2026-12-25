@@ -190,11 +190,12 @@ pub(crate) fn insert(
             };
             let src_part = &full.parts[pi];
             let staff_no = req.spec.staff.unwrap_or(1) as usize;
-            if staff_no > src_part.staves.len() {
-                warn(req.span, format!("`{}` has {} staff(s); there is no staff {staff_no} to cue", req.spec.part, src_part.staves.len()));
+            let Some(src_index) = src_part.staff_at(&full.staves, staff_no - 1, req.start) else {
+                let n = (0..src_part.staves.len()).take_while(|&k| src_part.staff_at(&full.staves, k, req.start).is_some()).count();
+                warn(req.span, format!("`{}` has {n} staff(s); there is no staff {staff_no} to cue", req.spec.part));
                 continue;
-            }
-            let src_staff = &full.staves[src_part.staves.start + staff_no - 1];
+            };
+            let src_staff = &full.staves[src_index];
             let voice_no = req.spec.voice.unwrap_or(1) as usize;
             let Some(src_voice) = src_staff.voices.get(voice_no - 1) else {
                 warn(req.span, format!("staff {staff_no} of `{}` has {} voice(s); there is no voice {voice_no} to cue", req.spec.part, src_staff.voices.len()));

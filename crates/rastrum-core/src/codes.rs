@@ -331,18 +331,26 @@ the parts different lengths.
 ```
 "##;
 E0114, "invalid instrument change", r##"A player changes instrument with `#set instrument(id)`, written in their
-music. The id must be a built-in instrument, and the new instrument must keep
-the staff the player reads: the same number of staves, the same kind of staff
-(pitched or percussion, with the same number of lines), and no tablature.
+music. The id must be a built-in instrument. Where it has other staves than the
+instrument before, the part's staves are its staves from there on, so a staff it
+does not have must be empty (spacers) while it is played. A change to an
+instrument with another number of staves, or between drums and pitches, is
+written in the first voice of the part's first staff.
 
 ```rastrum,fail
-#part(flute)[ c''1 | r1 | #set instrument(piano) c1 ]
+#part(piano)[
+  #staff[ c'1 | #set instrument(flute) g1 ]
+  #staff[ c1 | e1 ]
+]
 ```
 
-Write music for an instrument with another kind of staff as a part of its own:
+Here the flute has one staff, but there is music on the second:
 
 ```rastrum
-#part(flute)[ c''1 | r1 | #set instrument(piccolo) c1 ]
+#part(piano)[
+  #staff[ c'1 | #set instrument(flute) g1 ]
+  #staff[ c1 | S ]
+]
 ```
 "##;
 E0115, "unknown element in a rule", r##"A set or show rule names the element it applies to. Set rules name a text
