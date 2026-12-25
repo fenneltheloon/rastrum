@@ -105,7 +105,7 @@ fn legacy_hint(word: &str, head: &str) -> String {
 pub use crate::commands::DYNAMICS;
 
 /// Parse a single self-contained source (includes are reported as errors).
-/// Music that is nothing but `#dynamics[ … ]` lines (and no notes of its own).
+/// Music that is nothing but `#dynamics[ … ]` and `#chords[ … ]` lines (and no notes of its own).
 fn only_lines(items: &[Item]) -> bool {
     !items.is_empty() && items.iter().all(|i| matches!(i, Item::DynamicsLine { .. } | Item::ChordsLine { .. }))
 }
@@ -1343,7 +1343,7 @@ impl<'l> Parser<'l> {
         let mut staves = body.staves;
         let mut implicit = body.implicit;
         if only_lines(&body.implicit_voice) && implicit.voices.is_empty() && !staves.is_empty() {
-            self.error(start, "a dynamics line outside the staves of a part that has staves").code(E0106).help("put each `#dynamics[ … ]` inside the `#staff[ … ]` it belongs to");
+            self.part_lines(body.implicit_voice, &body.implicit_after, &mut staves);
         } else if !body.implicit_voice.is_empty() {
             implicit.voices.insert(0, body.implicit_voice);
         }
@@ -1357,6 +1357,37 @@ impl<'l> Parser<'l> {
         }
         self.drum_lines = None;
         PartDef { handle, handle_span, instrument, instrument_span: None, name, short_name, staves, scope: part_scope, span: self.sp(start), implicit: false }
+    }
+
+    /// `#dynamics[ … ]` lines written in a part beside its staves. They are
+    /// centred between two staves: the ones they are written between, or the
+    /// first two when written before or after all the staves. With `place`
+    /// they go above the first staff or below the last. Each becomes a line of
+    /// the staff it hangs on, from the start of the music.
+    fn part_lines(&mut self, lines: Vec<Item>, after: &[usize], staves: &mut [StaffDef]) {
+        let last = staves.len() - 1;
+        for (line, &after) in lines.into_iter().zip(after).rev() {
+            let (place, items, span) = match line {
+                Item::DynamicsLine { place, items, span } => (place, items, span),
+                Item::ChordsLine { span, .. } => {
+                    self.error_at(span, "a chords line outside the staves of a part that has staves").code(E0106).help("put each `#chords[ … ]` inside the `#staff[ … ]` it belongs to");
+                    continue;
+                }
+                _ => continue,
+            };
+            let (staff, place) = match place {
+                DynPlace::Above => (0, place),
+                DynPlace::Below => (last, place),
+                _ if last == 0 => (0, DynPlace::Auto),
+                _ if (1..=last).contains(&after) => (after - 1, DynPlace::Between),
+                _ => (0, DynPlace::Between),
+            };
+            let line = Item::DynamicsLine { place, items, span };
+            match staves[staff].voices.first_mut() {
+                Some(v) => v.insert(0, line),
+                None => staves[staff].voices.push(vec![line]),
+            }
+        }
     }
 
     // ── movements ──────────────────────────────────────────────────────
@@ -1522,6 +1553,7 @@ impl<'l> Parser<'l> {
                 }
                 _ => {
                     let items = self.music_seq_until_block(end);
+                    body.implicit_after.resize(body.implicit_voice.len() + items.len(), body.staves.len());
                     body.implicit_voice.extend(items);
                 }
             }
@@ -1751,12 +1783,12 @@ impl<'l> Parser<'l> {
     /// start), as a voice of spacers, so it never changes stems or rests.
     fn dynamics_line(&mut self, start: usize) -> Option<Item> {
         let args = if self.peek() == Some('(') { self.struct_args() } else { vec![] };
-        let mut place = None;
+        let mut place = DynPlace::Auto;
         for a in &args {
             match (a.name.as_deref(), a.text.trim()) {
-                (Some("place"), "above") => place = Some(true),
-                (Some("place"), "below") => place = Some(false),
-                (Some("place"), "auto") => place = None,
+                (Some("place"), "above") => place = DynPlace::Above,
+                (Some("place"), "below") => place = DynPlace::Below,
+                (Some("place"), "auto") => place = DynPlace::Auto,
                 (Some("place"), v) => {
                     let v = v.to_string();
                     self.arg_error(a, format!("unknown placement `{v}`")).help("`place` is `above`, `below` or `auto`");
@@ -5306,6 +5338,8 @@ struct PartBody {
     staves: Vec<StaffDef>,
     implicit: StaffDef,
     implicit_voice: Vec<Item>,
+    /// For each item of `implicit_voice`, the number of staves written before it.
+    implicit_after: Vec<usize>,
 }
 
 /// True if `w` is a note name with accidentals only (`f`, `bb`, `cn`), so
@@ -5763,7 +5797,7 @@ mod tests {
         // A block may be a dynamics line.
         let (doc, diags, _) = parse("#part(violin)[ #voices[ c1 | d1 ][ #dynamics(place: above)[ s2 s2-< | s1-f ] ] | e1 ]");
         assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
-        assert!(matches!(&doc.parts[0].staves[0].voices[0][0], Item::Voices { voices, .. } if matches!(voices[1][0], Item::DynamicsLine { place: Some(true), .. })));
+        assert!(matches!(&doc.parts[0].staves[0].voices[0][0], Item::Voices { voices, .. } if matches!(voices[1][0], Item::DynamicsLine { place: DynPlace::Above, .. })));
         for (src, want) in [
             ("#part(violin)[ #voice[ e1 ] #voice[ c1 ] ]", "`#voices[ e2 f ][ c2 d ]`"),
             ("#part(violin)[ #voices c1 ]", "expected the voices in brackets"),
@@ -5832,7 +5866,7 @@ mod tests {
         assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
         let v = &doc.parts[0].staves[0].voices;
         assert_eq!(v.len(), 1);
-        assert!(matches!(&v[0][1], Item::DynamicsLine { place: Some(true), items, .. } if matches!(items[0], Item::Skip { .. })));
+        assert!(matches!(&v[0][1], Item::DynamicsLine { place: DynPlace::Above, items, .. } if matches!(items[0], Item::Skip { .. })));
         // Written first: from the start of the staff.
         let (doc, diags, _) = parse("#part(piano)[ #staff[ #dynamics[ s2 s-p ] c1 ] #staff[ c,1 ] ]");
         assert!(diags.iter().all(|d| !d.is_error()), "{diags:?}");
@@ -5841,7 +5875,7 @@ mod tests {
         assert!(line(&v[0][0]) && matches!(v[0][1], Item::Note { .. }));
         for (src, want) in [
             ("#part(violin)[ c1 #dynamics[ s2 c2-< ] ]", "holds spacers, not notes"),
-            ("#part(piano)[ #staff[ c1 ] #dynamics[ s1-p ] ]", "inside the `#staff[ … ]`"),
+            ("#part(piano)[ #staff[ c1 ] #chords[ C s1 ] ]", "inside the `#staff[ … ]`"),
             ("#part(violin)[ c1 #dynamics(place: left)[ s1-p ] ]", "`above`, `below` or `auto`"),
             ("#part(violin)[ c1 #dynamics(above)[ s1-p ] ]", "name the option: `#dynamics(place: above)"),
             ("#part(violin)[ #dynamics[ s1 #dynamics[ s1-p ] ] c1 ]", "do not nest"),
@@ -5849,6 +5883,27 @@ mod tests {
             let (_, diags, _) = parse(src);
             assert!(diags.iter().any(|d| d.is_error() && d.full_text().contains(want)), "{src}: {diags:?}");
         }
+    }
+
+    #[test]
+    fn dynamics_line_beside_staves() {
+        // (staff, place) of each line, for a part of three staves.
+        let lines = |body: &str| -> Vec<(usize, DynPlace)> {
+            let (doc, diags, _) = parse(&format!("#part(organ)[ {body} ]"));
+            assert!(diags.is_empty(), "{body}: {diags:?}");
+            let staves = doc.parts[0].staves.iter().enumerate();
+            staves.flat_map(|(k, s)| s.voices[0].iter().filter_map(move |i| if let Item::DynamicsLine { place, .. } = i { Some((k, *place)) } else { None })).collect()
+        };
+        let (st, dy) = ("#staff[ c1 ]", "#dynamics[ 1-p ]");
+        assert_eq!(lines(&format!("{dy} {st} {st} {st}")), [(0, DynPlace::Between)]);
+        assert_eq!(lines(&format!("{st} {dy} {st} {st}")), [(0, DynPlace::Between)]);
+        assert_eq!(lines(&format!("{st} {st} {dy} {st}")), [(1, DynPlace::Between)]);
+        assert_eq!(lines(&format!("{st} {st} {st} {dy}")), [(0, DynPlace::Between)]);
+        assert_eq!(lines(&format!("{st} {dy} {st} {dy} {st}")), [(0, DynPlace::Between), (1, DynPlace::Between)]);
+        assert_eq!(lines(&format!("{st} #dynamics(place: above)[ 1-p ] {st}")), [(0, DynPlace::Above)]);
+        assert_eq!(lines(&format!("#dynamics(place: below)[ 1-p ] {st} {st}")), [(1, DynPlace::Below)]);
+        // One staff: nothing to go between.
+        assert_eq!(lines(&format!("{dy} {st}")), [(0, DynPlace::Auto)]);
     }
 
     #[test]

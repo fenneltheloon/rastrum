@@ -1,5 +1,5 @@
 // A condensed wind section: pairs of like instruments share a staff.
-// Identical lines print once marked "a2", solos are marked "1." or "2.",
+// Identical lines print once, solos are marked "1." or "2.",
 // lines in the same rhythm become chords and independent lines become voices.
 // Staves that are empty for a whole system are hidden after the first system.
 #set info(title: [Condensed Winds], composer: [Rastrum example])

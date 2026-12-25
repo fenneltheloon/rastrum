@@ -74,7 +74,7 @@ pub fn apply(parts: &mut [Part], staves: &mut Vec<Staff>, measures: &[Measure], 
 
 /// Is voice `v` one of the music voices that every divided staff repeats?
 fn is_music(v: &Voice) -> bool {
-    !v.cue && v.dyn_place.is_none() && v.chords.is_none() && v.ossia.is_none()
+    !v.cue && v.dyn_line.is_none() && v.chords.is_none() && v.ossia.is_none()
 }
 
 /// The written pitches of an event, in semitones.
@@ -601,7 +601,7 @@ fn split(st: &Staff, measures: &[Measure], style: &Style, warn: &mut dyn FnMut(S
             let v = &st.voices[vi];
             // Every staff repeats the other voices and dynamics; the
             // first keeps cues and chord symbols.
-            if v.ossia.is_none() && (k == 0 || is_music(v) || v.dyn_place.is_some()) {
+            if v.ossia.is_none() && (k == 0 || is_music(v) || v.dyn_line.is_some()) {
                 let mut v = v.clone();
                 v.divisi = None;
                 s.voices.push(v);

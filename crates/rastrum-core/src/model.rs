@@ -278,6 +278,9 @@ pub struct Event {
     pub dynamics: Vec<String>,
     /// Where each of `dynamics` is written (empty where Rastrum added it).
     pub dynamic_spans: Vec<Span>,
+    /// The side of the staff its dynamics, and hairpins that start here, go
+    /// on, where condensing chose one (`Some(true)`: above).
+    pub dyn_above: Option<bool>,
     /// Staff text (`^"dolce"`, `#markup[…]`).
     pub texts: Vec<Markup>,
     /// Fingerings written after the note or chord (`c4-3`, `<c e g>4-135`),
@@ -367,7 +370,7 @@ impl HarpPedals {
 /// field, so a field added later must be added here too.
 impl std::hash::Hash for Event {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        let Event { time, dur, log, dots, kind, heads, arts, techniques, trill_upper, trill_acc, dynamics, dynamic_spans, texts, finger_src, labels, chord_symbol, chord_span, tuplet, beam_start, beam_end, no_beam, auto_beam, beat_groups, stem, lyrics, graces, pedal, pedal_span, ottava, ottava_span, tie_in, tie_span, slur_spans, cue, cue_label, cue_end, measure, bar, harp_pedals, drawbars, drawbar_spans, cue_span, look, span } = self;
+        let Event { time, dur, log, dots, kind, heads, arts, techniques, trill_upper, trill_acc, dynamics, dynamic_spans, dyn_above, texts, finger_src, labels, chord_symbol, chord_span, tuplet, beam_start, beam_end, no_beam, auto_beam, beat_groups, stem, lyrics, graces, pedal, pedal_span, ottava, ottava_span, tie_in, tie_span, slur_spans, cue, cue_label, cue_end, measure, bar, harp_pedals, drawbars, drawbar_spans, cue_span, look, span } = self;
         time.hash(state);
         dur.hash(state);
         log.hash(state);
@@ -380,6 +383,7 @@ impl std::hash::Hash for Event {
         trill_acc.hash(state);
         dynamics.hash(state);
         dynamic_spans.hash(state);
+        dyn_above.hash(state);
         texts.hash(state);
         finger_src.hash(state);
         labels.hash(state);
@@ -445,6 +449,7 @@ impl Event {
             trill_acc: None,
             dynamics: vec![],
             dynamic_spans: vec![],
+            dyn_above: None,
             texts: vec![],
             finger_src: vec![],
             labels: vec![],
@@ -576,9 +581,8 @@ pub struct Voice {
     pub vlines: Vec<VLine>,
     /// A voice of cue notes, added over the part's own music (`#cue`).
     pub cue: bool,
-    /// A `#dynamics[ … ]` line: where its marks go. `Some(true)` above the
-    /// staff, `Some(false)` below, `None` the staff's default.
-    pub dyn_place: Option<bool>,
+    /// A `#dynamics[ … ]` line: where its marks go. `None` for any other voice.
+    pub dyn_line: Option<ast::DynPlace>,
     /// A `#chords[ … ]` line: `Some(true)` with its symbols above the
     /// staff, `Some(false)` below. `None` for any other voice.
     pub chords: Option<bool>,
@@ -2961,7 +2965,7 @@ enum Lane {
     /// The music of an `#ossia` from time `at` (its number in the staff).
     Ossia { at: Frac, prev: Pitch, look: ast::Look, span: Span, id: usize },
     /// A `#dynamics[ … ]` line from time `at`.
-    Dynamics { at: Frac, place: Option<bool>, span: Span },
+    Dynamics { at: Frac, place: ast::DynPlace, span: Span },
     /// A `#chords[ … ]` line from time `at`.
     Chords { at: Frac, place: Option<bool>, span: Span },
 }
@@ -3346,7 +3350,7 @@ fn survey(sources: &Sources, doc: &ast::Document, order: &[usize], base: &TimeKe
 /// another part's bar rests (or the spacers of its lines) go on to the end of
 /// the bar: cut them off there. Returns that time and the barline's place.
 fn early_end(staves: &mut [Staff], staff_bars: &mut [(usize, Vec<(Frac, BarType, Span)>)]) -> Option<(Frac, Span)> {
-    let filler = |v: &Voice, e: &Event| e.kind == EvKind::MeasureRest || e.kind == EvKind::Skip && (v.dyn_place.is_some() || v.chords.is_some());
+    let filler = |v: &Voice, e: &Event| e.kind == EvKind::MeasureRest || e.kind == EvKind::Skip && (v.dyn_line.is_some() || v.chords.is_some());
     let voices = || staves.iter().flat_map(|s| &s.voices);
     let end = voices().flat_map(|v| v.events.iter().filter(|e| !filler(v, e)).map(|e| e.end())).max()?;
     let (_, _, span) = *staff_bars.iter().flat_map(|b| &b.1).find(|b| b.0 == end && !matches!(b.1, BarType::Single | BarType::Dashed | BarType::RepeatStart))?;
@@ -3568,7 +3572,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                         Some((at, span))
                     }
                     Lane::Dynamics { at, place, span } => {
-                        vb.voice.dyn_place = place;
+                        vb.voice.dyn_line = Some(place);
                         Some((at, span))
                     }
                     Lane::Chords { at, place, span } => {
