@@ -1,0 +1,42 @@
+// Theme to Variation 8 (bars 1–72)
+R*72 |
+
+// Variation 9 (bars 73–80)
+c2.-mf | c | c | bn |
+b | c | bn | bn |
+
+// Variation 10 (bars 81–88)
+R*8 |
+
+// Variation 11 (bars 89–96)
+c2.-ff | c | c | bn |
+b | c | bn | bn |
+
+// Variation 12 to Variation 14 (bars 97–120)
+R*24 |
+
+// Variation 15 (bars 121–128)
+c2.-mf | c | c | b |
+b | c | b | b |
+
+// Variation 16 to Variation 19 (bars 129–160)
+R*32 |
+
+// Variation 20 (bars 161–168)
+e4(-f^#markup[_marcato_] d8 c b4) | e( d8 c b4) | f'4.( g8 a4) | g8( an g4 an) |
+g( a8 g f4) | f2( e4) | d8( e g4 e) | bn2. |
+
+// Variation 21 (bars 169–176)
+R*8 |
+
+// Variation 22 (bars 177–184)
+c2(-f b4) | c8( d e4 d) | f2( e4) | g8( an g4 an) |
+g2( f4) | f8( g a4 g) | d2(-< c4) | bn2. |
+
+// Variation 23 (bars 185–192)
+c-ff | c | c | bn |
+b | c | bn | bn |
+
+// Variation 24 (bars 193–200)
+c^#markup[_largamente_] | c | c | bn |
+b | c | bn | c fermata |.

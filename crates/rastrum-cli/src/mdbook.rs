@@ -534,6 +534,11 @@ mod tests {
         let mut in_example = false;
         for line in typ.lines() {
             let t = line.trim_start();
+            // Examples whose source is a project in `examples/` are checked
+            // by `the_large_project_engraves`.
+            if t.starts_with("#example(source(") {
+                continue;
+            }
             if let Some(rest) = t.strip_prefix("#example(") {
                 let (args, _) = rest.split_once("```rastrum").expect("an example's source is a ```rastrum block");
                 let mut info = String::from("```rastrum");
@@ -564,6 +569,21 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn the_large_project_engraves() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/passacaglia");
+        let main = std::fs::read_to_string(dir.join("score.ras")).unwrap();
+        let loader = |p: &str| std::fs::read_to_string(dir.join(p)).map_err(|e| e.to_string());
+        for part in [None, Some("horn1".to_string())] {
+            let score = part.is_none();
+            let options = rastrum_core::Options { part, ..Default::default() };
+            let out = rastrum_core::engrave_project(&main, &loader, &options).unwrap();
+            assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+            assert!(out.systems.len() > 1);
+            assert_eq!(out.systems[1].divider.is_some(), score, "a large score has system dividers, a part has none");
+        }
     }
 
     #[test]

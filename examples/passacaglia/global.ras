@@ -1,0 +1,14 @@
+// What every player shares: key, meter, tempo and rehearsal marks.
+#key(c, minor)
+#time(3/4)
+#tempo(4=72)[Andante]
+#global[
+  s2.*8 |                                              // Theme
+  #mark s2.*8 | #mark s2.*8 | #mark s2.*8 | #mark s2.*8 |   // Variations 1–4
+  #mark s2.*8 | #mark s2.*8 | #mark s2.*8 | #mark s2.*8 |   // 5–8
+  #mark s2.*8 | #mark s2.*8 | #mark s2.*8 |                 // 9–11
+  #key(c, major) #mark #tempo(4=66)[Più tranquillo] s2.*8 | #mark s2.*8 | #mark s2.*8 | #mark s2.*8 |   // 12–15
+  #key(c, minor) #mark #tempo(4=72)[Tempo primo] s2.*8 | #mark s2.*8 | #mark s2.*8 |   // 16–18
+  #mark s2.*8 | #mark s2.*8 | #mark s2.*8 | #mark s2.*8 | #mark s2.*8 |   // 19–23
+  #mark #tempo(4=60)[Largamente] s2.*8 |.                   // 24
+]

@@ -139,6 +139,13 @@ style_group!(StaffStyle, "staves", "Staves", "Staff lines, vertical spacing and 
     color: String = s("auto"); "Colour of staff lines and ledger lines; `auto` is black."
 });
 
+style_group!(SystemDividerStyle, "system-dividers", "System dividers", "The pair of thick diagonal strokes between two systems on a page, which shows at a glance where one system ends (Gould, *Behind Bars*, \"System dividers\"). They sit midway between the systems and reach halfway into the margin." {
+    show: String = s("auto"); "`auto` (in full scores of at least `system-dividers.min-parts` parts, unless every part is a voice), `all` (between any two systems on a page, in part scores too) or `none`."
+    min_parts: u32 = 10; "With `show: auto`: how many parts a score needs to get dividers. Chamber scores, which keep all their staves in every system, do not need them."
+    side: String = s("left"); "Where they go: `left`, `right` or `both` (which helps when systems are very close together)."
+    length: String = s("normal"); "Length of the strokes: `normal`, `long` or `extra-long`."
+});
+
 style_group!(NoteStyle, "notes", "Notes", "Noteheads, stems, dots, accidentals and voices." {
     notehead_scale: f64 = 1.08; "Size of noteheads relative to the font's design size (1.0 = exactly one staff space tall). Slash noteheads keep the font's size, so their ends sit on the staff lines."
     stem_thickness: f64 = 0.12; "Stem thickness."
@@ -720,6 +727,7 @@ pub struct Style {
     pub text: TextStyle,
     pub music: MusicStyle,
     pub staves: StaffStyle,
+    pub system_dividers: SystemDividerStyle,
     pub notes: NoteStyle,
     pub noteheads: NoteheadStyle,
     pub accidentals: AccidentalStyle,
@@ -776,6 +784,7 @@ impl Style {
             TextStyle::group_doc(),
             MusicStyle::group_doc(),
             StaffStyle::group_doc(),
+            SystemDividerStyle::group_doc(),
             NoteStyle::group_doc(),
             NoteheadStyle::group_doc(),
             AccidentalStyle::group_doc(),
@@ -992,6 +1001,7 @@ const CATEGORY_OF_GROUP: &[(&str, Category)] = {
         ("text", Engraving),
         ("music", Engraving),
         ("staves", Engraving),
+        ("system-dividers", Layout),
         ("notes", Engraving),
         ("noteheads", Notation),
         ("accidentals", Notation),
@@ -1188,6 +1198,9 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("cresc.poco", crate::parser::POCO_PLACES),
     ("hand.labels", &["english", "italian", "french", "german"]),
     ("divisi.mode", &["auto", "chords", "voices", "staves"]),
+    ("system-dividers.show", &["auto", "all", "none"]),
+    ("system-dividers.side", &["left", "right", "both"]),
+    ("system-dividers.length", &["normal", "long", "extra-long"]),
     ("ossia.place", &["above", "below"]),
     ("ossia.barlines", &["dotted", "solid", "none"]),
     ("tab.rhythms", &["auto", "on", "off"]),
