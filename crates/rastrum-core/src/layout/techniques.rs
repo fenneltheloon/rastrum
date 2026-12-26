@@ -584,7 +584,7 @@ impl Engraver<'_> {
         let sc = a_st.scale;
         let half = staff_half_height(st);
         for (ei, e) in st.voices[vi].events.iter().enumerate() {
-            if e.arts.is_empty() || !x.has(e.measure) || !matches!(e.kind, EvKind::Note | EvKind::Rest) || (e.kind == EvKind::Rest && !tab.rhythms) {
+            if e.arts.is_empty() || self.shapes[si][vi][ei].hidden || !x.has(e.measure) || !matches!(e.kind, EvKind::Note | EvKind::Rest) || (e.kind == EvKind::Rest && !tab.rhythms) {
                 continue;
             }
             let cx = self.tab_cx(plan, si, vi, ei);
