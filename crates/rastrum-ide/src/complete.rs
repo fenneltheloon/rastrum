@@ -7,7 +7,7 @@
 use std::ops::Range;
 
 use rastrum_core::commands::{self, Body, CommandDoc, ParamKind, Scope};
-use rastrum_core::rules;
+use rastrum_core::rules::{self, FieldKind};
 use rastrum_core::style::Style;
 
 use crate::syntax::{self, Node};
@@ -105,6 +105,16 @@ pub fn complete(text: &str, offset: usize) -> Vec<Completion> {
     // `@label`: a part.
     if before == b'@' {
         return labels(text, word);
+    }
+    // `#show element.where(…`: a field, or its value.
+    if let Some((e, inside)) = where_args(text, ws) {
+        return field_args(e, inside, word);
+    }
+    // `#show element.`: `where`.
+    if before == b'.' {
+        if let Some(sel) = show_selector(text, ws - 1).filter(|s| rules::element(s).is_some_and(|e| e.fields().next().is_some())) {
+            return vec![Completion::new("where", CompletionKind::Command, word).detail("select by field").doc(format!("Only the `{sel}` texts with these fields.")).snippet("where($1): $0")];
+        }
     }
     // `#set ` / `#show `: an element.
     let line_start = text[..ws].rfind('\n').map_or(0, |i| i + 1);
@@ -312,8 +322,9 @@ const HIDEABLE: &[&str] = &["instrument-name", "instrument-change", "instrument-
 /// show-set rule for text.
 fn show_bodies(sel: &str, replace: Range<usize>) -> Vec<Completion> {
     let mut out = vec![];
-    let el = rules::element(sel);
-    if sel.starts_with('@') || el.is_some_and(|e| HIDEABLE.contains(&e.name)) {
+    let (name, all) = sel.split_once(".where(").map_or((sel, true), |(n, _)| (n, false));
+    let el = rules::element(name);
+    if sel.starts_with('@') || all && el.is_some_and(|e| HIDEABLE.contains(&e.name)) {
         let doc = if sel.starts_with('@') { "Read the part, for cues, but give it no staff." } else { "Hide it, with no room kept for it." };
         out.push(Completion::new("none", CompletionKind::Value, replace.clone()).detail("hide it").doc(doc));
     }
@@ -321,6 +332,36 @@ fn show_bodies(sel: &str, replace: Range<usize>) -> Vec<Completion> {
         out.push(Completion::new("set text(…)", CompletionKind::Value, replace.clone()).detail("style its text").snippet("set text($0)"));
     }
     out
+}
+
+/// The selector written after the last `#show` on the line, up to `end`.
+fn show_selector(text: &str, end: usize) -> Option<&str> {
+    let line = &text[text[..end].rfind('\n').map_or(0, |i| i + 1)..end];
+    line.rfind("#show ").map(|i| line[i + "#show ".len()..].trim_start())
+}
+
+/// Inside the parentheses of `#show element.where(…)` at `at`: the element,
+/// and what is written in them so far.
+pub(crate) fn where_args(text: &str, at: usize) -> Option<(&'static rules::Element, &str)> {
+    let (name, inside) = show_selector(text, at)?.split_once(".where(")?;
+    let closed = inside.split('"').step_by(2).any(|s| s.contains(')'));
+    rules::element(name).filter(|_| !closed).map(|e| (e, inside))
+}
+
+/// The fields `.where(…)` takes, or the values of the one being written.
+fn field_args(e: &rules::Element, inside: &str, replace: Range<usize>) -> Vec<Completion> {
+    let current = inside.rsplit(',').next().unwrap_or("");
+    if let Some((name, _)) = current.split_once(':') {
+        return match e.fields().find(|f| f.name == name.trim()).map(|f| f.kind) {
+            Some(FieldKind::Bool) => values("bool", replace),
+            Some(FieldKind::Word(w)) => values(&w.join(" | "), replace),
+            _ => vec![],
+        };
+    }
+    e.fields()
+        .filter(|f| !inside.contains(&format!("{}:", f.name)))
+        .map(|f| Completion::new(format!("{}:", f.name), CompletionKind::Argument, replace.clone()).detail(f.kind.describe()).doc(f.doc).snippet(format!("{}: $0", f.name)).filter_as(f.name))
+        .collect()
 }
 
 /// What a command's argument list can take at the cursor.
@@ -601,6 +642,13 @@ mod tests {
         assert!(labels_at("#show @oboe: |").contains(&"none".to_string()));
         assert!(!labels_at("#show tempo: |").contains(&"none".to_string()));
         assert!(labels_at("#set names(|").contains(&"show:".to_string()));
+        assert_eq!(labels_at("#show lyrics.|"), ["where"]);
+        assert!(labels_at("#show title.|").is_empty());
+        assert_eq!(labels_at("#show lyrics.where(|"), ["verse:", "text:"]);
+        assert_eq!(labels_at("#part(flute)[ c1 #show names.where(short: true, p|"), ["part:", "text:"]);
+        assert_eq!(labels_at("#show names.where(short: |"), ["true", "false"]);
+        assert_eq!(labels_at("#show markup.where(placement: |"), ["above", "below", "auto"]);
+        assert_eq!(labels_at("#show names.where(short: true): |"), ["set text(…)"]);
         assert!(labels_at("#set clefs(|").contains(&"ledger-lines:".to_string()));
         for (at, want) in [("#part(cello)[ #clef(|", "tenor"), ("#part(cello)[ #clef(|", "auto"), ("#part(flute)[ #ottava(|", "auto"), ("#set clefs(changes: |", "\"barlines\""), ("#set ottava(|", "label-font:"), ("#set ottava(label-font: |", "\"music\"")] {
             assert!(labels_at(at).contains(&want.to_string()), "{at} {want}");

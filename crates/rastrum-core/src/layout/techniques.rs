@@ -501,8 +501,8 @@ impl Engraver<'_> {
         }
         // On one level, clear of the slurs and stems under them.
         let y = found.iter().map(|f| c.top_over(f.1 - 0.5, f.1 + 0.5)).fold(-half, f64::min) - 0.5;
-        for (_, mid, l) in found {
-            c.text(mid, y, l, size, "middle", "normal", "slur-letter");
+        for (k, mid, l) in found {
+            c.text_in(v.events[k].scope, mid, y, l, size, "middle", "normal", "slur-letter");
         }
     }
 
@@ -560,7 +560,7 @@ impl Engraver<'_> {
                 if music {
                     draw_tuplet_digits(c, &label, mid - lw / 2.0, y, scale);
                 } else {
-                    c.text(mid, y, label, ts.size, "middle", "italic", "tuplet");
+                    c.with_fields(&super::tuplet_fields(t), |c| c.text_in(v.events[t.first].scope, mid, y, label, ts.size, "middle", "italic", "tuplet"));
                 }
             }
             c.link_to(from, (si, vi, 0), Drawn::Tuplet(n));

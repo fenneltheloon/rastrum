@@ -24,10 +24,9 @@ use std::rc::Rc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::ast::RuleKind;
 use crate::incremental::hash128;
 use crate::render::{markup_plain, text_width, InlineGlyphs, Output, PageOut, TextItem};
-use crate::rules::RuleOut;
+use crate::rules::{FieldValue, RuleOut};
 use crate::style::Style;
 use crate::Options;
 
@@ -108,12 +107,19 @@ pub(crate) struct Text<'a> {
     /// It has an enclosure (see `render::Enclosure`), whose room below the
     /// baseline holds the descenders.
     pub framed: bool,
+    /// What show rules can select it by (see `rules::Field`).
+    pub fields: &'a [(&'static str, FieldValue)],
 }
 
 impl<'a> Text<'a> {
     /// Plain text in the upright, regular style.
     pub fn plain(role: &'a str, scope: u32, text: &'a str, size: f64) -> Self {
-        Text { role, style: "normal", scope, text, markup: false, args: "", size, framed: false }
+        Text { role, style: "normal", scope, text, markup: false, args: "", size, framed: false, fields: &[] }
+    }
+
+    /// The same text with these fields.
+    pub fn with(self, fields: &'a [(&'static str, FieldValue)]) -> Self {
+        Text { fields, ..self }
     }
 
     /// The same text in `style`.
@@ -132,7 +138,7 @@ impl<'a> Text<'a> {
     }
 
     pub(crate) fn key(&self) -> Option<u128> {
-        (!ESTIMATED.contains(&self.role)).then(|| hash128(&(self.role, self.style, self.scope, self.text, self.markup, self.args, self.size.to_bits(), self.framed)))
+        (!ESTIMATED.contains(&self.role)).then(|| hash128(&(self.role, self.style, self.scope, self.text, self.markup, self.args, self.size.to_bits(), self.framed, self.fields)))
     }
 
     pub fn estimate(&self) -> f64 {
@@ -184,7 +190,9 @@ pub(crate) fn with_extents<R>(extents: &BTreeMap<String, Extent>, f: impl FnOnce
 /// A drawn text's key among the host's measurements. `scope` is added to its
 /// own: the scopes of a movement follow those of the movements before it.
 fn request_key(t: &TextItem, scope: u32) -> Option<u128> {
-    Text { role: t.role, style: t.style, scope: t.scope + scope, text: &t.text, markup: t.markup, args: &t.args, size: t.size, framed: t.enclosure.is_some() }.key()
+    // Rules with fields give a text another scope once it is laid out.
+    let own = t.laid_out_scope.unwrap_or(t.scope);
+    Text { role: t.role, style: t.style, scope: own + scope, text: &t.text, markup: t.markup, args: &t.args, size: t.size, framed: t.enclosure.is_some(), fields: &t.fields }.key()
 }
 
 /// Lay out one score, with the host's measured extents where they differ
@@ -279,12 +287,11 @@ pub fn text_requests(out: &Output, all: bool) -> TextRequests {
 /// bold that the engraver takes to be bold.
 fn estimate_holds(t: &TextItem, rules: &[RuleOut], defaults: &[RuleOut]) -> bool {
     let bold = t.style == "bold";
-    let applies = |r: &&RuleOut| r.roles.contains(&t.role) || r.roles.contains(&"*") || (r.kind == RuleKind::Show && r.roles.is_empty());
     !t.markup
         && t.args.is_empty()
         && (bold || t.style == "normal")
         && t.text.bytes().all(|b| (b' '..=b'~').contains(&b))
-        && rules.iter().filter(applies).all(|r| bold && defaults.contains(r) && r.body.contains("weight: \"bold\""))
+        && rules.iter().filter(|r| r.applies(t.role)).all(|r| bold && defaults.contains(r) && r.body.contains("weight: \"bold\""))
 }
 
 #[cfg(test)]

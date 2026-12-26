@@ -92,15 +92,16 @@ impl<'a> Used<'a> {
     fn new(out: &'a Output, header: bool) -> Used<'a> {
         let texts = || out.systems.iter().flat_map(|s| &s.texts);
         // `score` shows the headings of a work even without its header.
-        let movements = out.movements.iter().filter(|_| header || out.movements.len() > 1);
-        let fields: Vec<_> = out.header.iter().filter(|_| header).chain(movements.flat_map(|m| &m.header)).collect();
-        // A rule is evaluated for the texts it applies to.
-        let roles: HashSet<&str> = texts().map(|t| t.role).chain(fields.iter().map(|(k, _)| k.as_str())).collect();
-        let rules = || out.scopes.iter().flatten().filter(|r| r.roles.is_empty() || r.roles.iter().any(|x| *x == "*" || roles.contains(x)));
+        let movements = || out.movements.iter().filter(|_| header || out.movements.len() > 1);
+        let fields: Vec<_> = out.header.iter().filter(|_| header).map(|f| (0, f)).chain(movements().flat_map(|m| m.header.iter().map(|f| (m.scope, f)))).collect();
+        // A rule is evaluated for the texts in its scope that it applies to.
+        let places: HashSet<(u32, &str)> =
+            texts().map(|t| (t.scope, t.role)).chain(fields.iter().map(|(scope, (k, _))| (*scope, k.as_str()))).chain(movements().map(|m| (m.scope, "movement-heading"))).collect();
+        let rules = || places.iter().flat_map(|&(scope, role)| out.scopes.get(scope as usize).into_iter().flatten().filter(move |r| r.applies(role)));
         let is_set = |r: &&rastrum_core::rules::RuleOut| r.kind == rastrum_core::ast::RuleKind::Set;
         Used {
             texts: texts().filter(|t| t.markup && t.role != "chord").map(|t| t.text.trim()).collect(),
-            header: fields.iter().filter_map(|(_, v)| v.as_str()).collect(),
+            header: fields.iter().filter_map(|(_, (_, v))| v.as_str()).collect(),
             args: texts().map(|t| t.args.as_str()).filter(|a| !a.is_empty()).chain(rules().filter(is_set).map(|r| r.body.as_str())).collect(),
             shows: rules().filter(|r| !is_set(r)).map(|r| r.body.as_str()).collect(),
         }
@@ -262,6 +263,8 @@ mod tests {
             ("#set text(fill: blu)\n#part(violin)[ c4 d e f ]", "1:17", "unknown variable: blu"),
             ("#show markup: it => upper(ti)\n#part(violin)[ c4^\"x\" d e f ]", "1:27", "unknown variable: ti"),
             ("#show \"x\": nope\n#part(violin)[ c4^\"x\" d e f ]", "1:12", "unknown variable: nope"),
+            ("#show markup.where(text: \"x\"): nope\n#part(violin)[ c4^\"x\" d e f ]", "1:32", "unknown variable: nope"),
+            ("#part(violin)[ #show markup: nope\nc4^\"x\" d e f ]", "1:30", "unknown variable: nope"),
         ] {
             let e = render(src, &opts).expect_err(src);
             assert!(e.contains(&format!("error[E0204]: {message}")) && e.contains(&format!(" m.ras:{at}\n")), "{src}\n{e}");
@@ -278,6 +281,9 @@ mod tests {
             "#part(violin)[ c4^#markup[#(1, 2).map(n => n) #let f((a, b), c: 1, ..d) = [#a#b#c#d]] d e f ]",
             "#show markup: frame\n#part(violin)[ c4^\"x\" d e f ]",
             "#show \"never\": it => foo\n#part(violin)[ c4^\"x\" d e f ]",
+            // The flute has staff text, but not under this rule.
+            "#part(violin)[ #show markup: nope\nc4 d e f ]\n#part(flute)[ c4^\"x\" d e f ]",
+            "#show markup.where(text: \"y\"): nope\n#part(violin)[ c4^\"x\" d e f ]",
             // Not typeset: no rehearsal mark, no header, an unused variable.
             "#show mark: nope\n#part(violin)[ c4 d e f ]",
             "#set info(title: [A #bar])\n#part(violin)[ c4 d e f ]",

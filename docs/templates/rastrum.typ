@@ -373,12 +373,13 @@
 /// The elements that set and show rules name.
 #let elements-reference() = {
   let els = rastrum.elements()
-  [`#set text(…)` takes Typst's `text()` arguments. Every other text element takes the settings listed; its text is styled with a show-set rule, `#show element: set text(…)`, as in Typst.]
+  [`#set text(…)` takes Typst's `text()` arguments. Every other text element takes the settings listed; its text is styled with a show-set rule, `#show element: set text(…)`, as in Typst. `#show element.where(field: value): …` selects by the fields listed, and by `text`, what the text says.]
   let text-els = els.filter(e => e.at("roles", default: ()).len() > 0)
-  _table(4, ([Element], [What it is], [Settings], [Default rule]), text-els.map(e => {
+  _table(5, ([Element], [What it is], [Settings], [Fields], [Default rule]), text-els.map(e => {
     let settings = e.settings.map(((a, k)) => [#raw(a) (#raw(k))])
     if e.group != none { settings.push([the #cross-link("/reference/style.typ")[#raw(e.group)] settings]) }
-    (raw(e.name), md(e.doc), settings.join([, ]), if e.defaults != "" { raw("#show " + e.name + ": set text(" + e.defaults + ")") })
+    let fields = e.fields.map(f => [#raw(f.name): #md(f.doc)])
+    (raw(e.name), md(e.doc), settings.join([, ]), fields.join(linebreak()), if e.defaults != "" { raw("#show " + e.name + ": set text(" + e.defaults + ")") })
   }))
   let groups = rastrum.style-docs().map(g => g.key)
   let text-groups = els.map(e => e.group).filter(g => g != none)
