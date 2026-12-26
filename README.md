@@ -195,7 +195,7 @@ shiroa serve --root . --mode static-html --font-path assets/fonts docs
 
 Highlights:
 
-* **Style system**: 125 settings in 18 groups (`page`, `text`, `beams`, `slurs`, `dynamics`, `condense`, …), set in set rules, with `--set key=value`, or Typst's `style:` argument.
+* **Style system**: 126 settings in 18 groups (`page`, `text`, `beams`, `slurs`, `dynamics`, `condense`, …), set in set rules, with `--set key=value`, or Typst's `style:` argument.
 * **Pages**: fitted to the music by default (`auto`), with narrow margins; or any named paper (`a4`, `letter`, `concert`, …) or a custom `230mm x 305mm`.
 * **Text**: Noto Serif by default for all text, titles included (`text.font`; `text.display-font` picks another font for titles); the CLI embeds Noto Serif and Noto Sans as variable fonts (every weight and width). Variable fonts work for text (`weight`, `stretch`, `variations`) and for music (`music.variations`). `--font-path` (or `[fonts] paths` in rastrum.toml) adds your own text and music fonts.
 * **Polymeter**: time and key signatures belong to parts; meters with the same number of beats (3/4 and 9/8, 4/4 and 12/8) line up bar for bar, others where their barlines coincide (`polymeter.align`).

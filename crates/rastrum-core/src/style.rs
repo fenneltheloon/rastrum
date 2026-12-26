@@ -485,6 +485,7 @@ style_group!(CondenseStyle, "condense", "Condensing", "Condensed scores: several
     horn_pairing: String = s("1.2,3.4"); "How four horns are paired: `1.2,3.4` or `1.3,2.4` (high and low horns)."
     groups: Vec<Vec<String>> = vec![]; "Explicit groups of parts to condense, by instrument id, name or index, e.g. `[[\"Horn 1\", \"Horn 3\"], [\"Horn 2\", \"Horn 4\"]]`. Parts in an explicit group must be consecutive."
     exclude_families: Vec<String> = vec![s("strings"), s("voice"), s("keyboard"), s("percussion")]; "Families never condensed automatically."
+    order: String = s("register"); "Where players of a section who are on different instruments go: `register` (a player on a higher instrument goes above the others: piccolo above flute) or `players` (always in player order)."
     chords: bool = true; "Combine lines with identical rhythm into chords on one stem."
     unison_label: String = s("a2"); "Label for passages where all players play the same notes (`a2`, `a 2`, `unis.`). A final 2 becomes the number of players."
     unison_labels: String = s("auto"); "Label passages where all players play: `auto` (one line straight after a solo is marked `a2`, so that it does not read as the solo going on; otherwise the staff's name says enough), `always` (wherever the players come together or part, `a2` and `1.2.`, as Gould asks for) or `never`."
@@ -1188,6 +1189,7 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("page.binding", &["none", "duplex", "booklet"]),
     ("page.title-page", &["auto", "on", "off"]),
     ("accidentals.duration", &["common-practice", "second-viennese", "modernist"]),
+    ("condense.order", &["register", "players"]),
     ("tab.show", &["both", "notation", "tab"]),
     ("tuplets.number-font", &["text", "music"]),
     ("clefs.changes", &["anywhere", "barlines"]),

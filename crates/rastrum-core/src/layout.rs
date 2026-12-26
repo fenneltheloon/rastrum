@@ -2503,9 +2503,10 @@ impl<'a> Engraver<'a> {
             _ => {
                 let full_score = !self.o.is_part_score() && matches!(self.st.layout.template.as_str(), "" | "score");
                 let mut parts: std::collections::BTreeSet<usize> = self.s.staves.iter().map(|s| s.part).collect();
-                // Players who sometimes share a staff count as one.
-                for x in self.s.condensed.iter().flat_map(|g| g.staves.iter().skip(1)) {
-                    parts.remove(&x.part);
+                // Of the staves that take turns, count those of one system.
+                for g in &self.s.condensed {
+                    let shown: Vec<usize> = g.shown(0, 0).iter().map(|x| x.part).collect();
+                    parts.retain(|p| shown.contains(p) || g.staves.iter().all(|x| x.part != *p));
                 }
                 full_score && parts.len() >= st.min_parts as usize && parts.iter().any(|&p| self.s.parts[p].family != Family::Voice)
             }
@@ -3138,7 +3139,7 @@ impl<'a> Engraver<'a> {
         let at = self.system_times.iter().position(|t| t.0 == s.measures[m_first].start)?;
         let (from, to) = *self.system_times.get(at.checked_sub(1)?)?;
         let last = (0..m_first).rfind(|&m| s.measures[m].start < to)?;
-        if g.shown(s.measure_at(from), last).iter().any(|y| y.part == pi) {
+        if g.shown(s.measure_at(from), last).iter().any(|y| y.players == x.players) {
             return None;
         }
         (m_first..=m_last).find_map(|m| x.labels[m].as_deref().map(|l| (m, l))).filter(|l| !l.1.is_empty())

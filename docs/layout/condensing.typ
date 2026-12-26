@@ -131,6 +131,11 @@ transpositions, octaves included, do not share a staff, even in a concert-pitch
 score, and a player preferably changes staff between systems. In detail:
 
 - The staves change only at a system break. Write `#break` to choose where.
+- A player on a higher instrument goes above the rest of the section, and back
+  afterwards: the piccolo above the flutes, a bass clarinet below the clarinets.
+  This includes a third flute who is not on the shared staff. To keep the staves
+  in player order, which #emph[Behind Bars] describes as usual, write
+  `#set condense(order: players)`.
 - A player who rests between two instruments can still be on the shared staff,
   until the system where they play the new one.
 - Players who start on different instruments are paired too, if they are next to

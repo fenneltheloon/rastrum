@@ -29,12 +29,17 @@
 //! then holds the shared staves and each player's own, and layout shows one
 //! or the other per system (see [`CondensedGroup`]). While a player rests
 //! between two instruments, either will do.
+//!
+//! Where they are apart, a player on a higher instrument goes above the
+//! others (piccolo above flute), or stays in player order
+//! (`condense.order`). A staff that is needed in two places is in the score
+//! twice.
 
 use std::collections::{BTreeSet, HashMap};
 
 use crate::ast::{DynPlace, Markup};
 use crate::instruments::Instrument;
-use crate::model::{used_transposition, CondensedGroup, Dir, EvKind, Event, Hairpin, InstrumentChange, Line, Measure, Part, Score, SharedStaff, Staff, Tuplet, VLine, Voice};
+use crate::model::{used_transposition, CondensedGroup, Dir, EvKind, Event, Hairpin, Holding, InstrumentChange, Line, Measure, Part, Score, SharedStaff, Staff, Tuplet, VLine, Voice};
 use crate::pitch::Frac;
 use crate::style::Style;
 
@@ -59,7 +64,8 @@ struct Group {
 
 pub fn condense(score: &mut Score, style: &Style) {
     let groups = find_groups(score, style);
-    if groups.is_empty() {
+    let sections = sections(score, style, &groups);
+    if groups.is_empty() && sections.is_empty() {
         return;
     }
     let old_parts = std::mem::take(&mut score.parts);
@@ -69,42 +75,51 @@ pub fn condense(score: &mut Score, style: &Style) {
         if done[pi] {
             continue;
         }
-        let group = groups.iter().find(|g| g.players[0] == pi);
-        let players = group.map_or(vec![pi], |g| g.players.clone());
-        // Which players are on the same instrument in each measure, and the
-        // sets of them that some system may put on one staff.
-        let alike = group.map_or(vec![], |g| alike(g, &old_parts, score.concert));
-        let together = group.map_or(vec![], |g| Hands::of(g, &alike, &old_parts, &old_staves, score).together(score.measures.len()));
-        let mut shared: Vec<(Vec<usize>, Merged)> = vec![];
-        for set in shared_sets(&together) {
-            let members: Vec<usize> = set.iter().map(|&k| players[k]).collect();
-            let here: Vec<bool> = together.iter().map(|ids| set.iter().all(|&k| ids[k] == ids[set[0]])).collect();
-            if let Some(m) = merge(&old_parts, &old_staves, &members, &alike, style, &score.measures, &here, score.concert) {
-                shared.push((set, m));
-            }
-        }
+        let players = sections.iter().find(|s| s[0] == pi).cloned().unwrap_or_else(|| vec![pi]);
         for &p in &players {
             done[p] = true;
         }
-        let always = |set: &[usize]| set.len() == players.len() && together.iter().all(|ids| ids.iter().all(|i| *i == ids[0]));
-        // The players' own staves, where they are ever apart.
-        let mut rows: Vec<(Vec<usize>, Option<Merged>)> = shared.into_iter().map(|(set, m)| (set, Some(m))).collect();
-        if !rows.iter().any(|(set, _)| always(set)) {
-            rows.extend((0..players.len()).map(|k| (vec![k], None)));
+        let holds = holdings(&players, &groups, &old_parts, &old_staves, score, style);
+        // The staves two or more players share in some system.
+        let mut shared: HashMap<Vec<usize>, Merged> = HashMap::new();
+        for set in runs(&holds).iter().flat_map(|h| h.sets()).filter(|set| set.len() > 1).collect::<BTreeSet<_>>() {
+            let members: Vec<usize> = set.iter().map(|&k| players[k]).collect();
+            let alike = groups.iter().find(|g| g.players.contains(&members[0])).map_or(vec![], |g| alike(g, &old_parts, score.concert));
+            let here: Vec<bool> = holds.iter().map(|h| set.iter().all(|&k| h.together[k] == h.together[set[0]])).collect();
+            if let Some(m) = merge(&old_parts, &old_staves, &members, &alike, style, &score.measures, &here, score.concert) {
+                shared.insert(set, m);
+            }
         }
-        rows.sort_by_key(|(set, _)| (set[0], std::cmp::Reverse(set.len())));
-        let mut alternatives = vec![];
-        for (set, merged) in rows {
+        // Every order of staves that some system needs, and the staves that
+        // hold them all: a system shows some of them, in this order.
+        let mut orders: Vec<Vec<Vec<usize>>> = runs(&holds).iter().map(|h| h.staves(&|set| shared.contains_key(set))).collect();
+        orders.sort_by_key(|o| (o.len(), !o.is_sorted(), o.clone()));
+        orders.dedup();
+        let mut rows: Vec<Vec<usize>> = vec![];
+        for order in &orders {
+            let mut from = 0;
+            for set in order {
+                match rows[from..].iter().position(|r| r == set) {
+                    Some(at) => from += at + 1,
+                    None => {
+                        rows.push(set.clone());
+                        from = rows.len();
+                    }
+                }
+            }
+        }
+        let mut staves = vec![];
+        for set in rows {
             let new_index = score.parts.len();
             let first = score.staves.len();
-            let (mut part, staves, labels) = match merged {
-                Some(m) => (m.part, vec![m.staff], m.labels),
+            let (mut part, own, labels) = match shared.get(&set) {
+                Some(m) => (m.part.clone(), vec![m.staff.clone()], m.labels.clone()),
                 None => {
                     let p = &old_parts[players[set[0]]];
                     (p.clone(), old_staves[p.staves.clone()].to_vec(), vec![])
                 }
             };
-            for mut st in staves {
+            for mut st in own {
                 st.part = new_index;
                 // A key change that no player's own staff has there.
                 for b in st.bars.iter().filter(|b| b.key_change) {
@@ -117,12 +132,76 @@ pub fn condense(score: &mut Score, style: &Style) {
             }
             part.staves = first..score.staves.len();
             score.parts.push(part);
-            alternatives.push(SharedStaff { players: set, part: new_index, labels });
+            staves.push(SharedStaff { players: set, part: new_index, labels });
         }
-        if alternatives.iter().any(|a| a.players.len() > 1) && alternatives.len() > 1 {
-            score.condensed.push(CondensedGroup { together, staves: alternatives });
+        if orders.len() > 1 {
+            score.condensed.push(CondensedGroup { holds, staves });
         }
     }
+}
+
+/// The players whose staves are put in order together, as part indices: each
+/// group, and with it its neighbours who start on the same instrument if any
+/// of them changes instrument (a third flute who takes the piccolo goes above
+/// the staff of the first two).
+fn sections(score: &Score, style: &Style, groups: &[Group]) -> Vec<Vec<usize>> {
+    let parts = &score.parts;
+    let mut id: Vec<usize> = (0..parts.len()).collect();
+    let join = |id: &mut Vec<usize>, a: usize, b: usize| {
+        let (to, from) = (id[a].min(id[b]), id[a].max(id[b]));
+        id.iter_mut().filter(|x| **x == from).for_each(|x| *x = to);
+    };
+    for g in groups {
+        g.players.iter().for_each(|&p| join(&mut id, g.players[0], p));
+    }
+    if style.condense.pair_same_instruments {
+        let alone = |p: &Part| excluded(p, style) || p.staves.len() != 1;
+        for run in (0..parts.len()).collect::<Vec<_>>().chunk_by(|&a, &b| !alone(&parts[a]) && !alone(&parts[b]) && parts[a].instrument.id == parts[b].instrument.id) {
+            if run.iter().any(|&p| !parts[p].changes.is_empty()) {
+                run.iter().for_each(|&p| join(&mut id, run[0], p));
+            }
+        }
+    }
+    (0..parts.len()).map(|k| (0..parts.len()).filter(|&p| id[p] == k).collect::<Vec<_>>()).filter(|s| s.len() > 1).collect()
+}
+
+/// What each of `players` holds in each measure.
+fn holdings(players: &[usize], groups: &[Group], parts: &[Part], staves: &[Staff], score: &Score, style: &Style) -> Vec<Holding> {
+    // Lowest notes stand for how high an instrument is.
+    let register = |i: &Instrument| i.range.map(|r| r.0).filter(|_| style.condense.order != "players");
+    let mut out: Vec<Holding> = score
+        .measures
+        .iter()
+        .map(|m| Holding { together: (0..players.len()).collect(), highest: vec![None; players.len()], held: players.iter().map(|&p| register(parts[p].instrument_at(m.start))).collect() })
+        .collect();
+    for (k, &p) in players.iter().enumerate() {
+        for e in staves[parts[p].staves.clone()].iter().flat_map(|s| &s.voices).filter(|v| !v.cue).flat_map(|v| &v.events).filter(|e| sounds(e)) {
+            let h = &mut out[e.measure].highest[k];
+            *h = (*h).max(register(parts[p].instrument_at(e.time)));
+        }
+    }
+    for g in groups.iter().filter(|g| players.contains(&g.players[0])) {
+        let at: Vec<usize> = g.players.iter().map(|p| players.iter().position(|q| q == p).unwrap()).collect();
+        let together = Hands::of(g, &alike(g, parts, score.concert), parts, staves, score).together(score.measures.len());
+        for (h, ids) in out.iter_mut().zip(together) {
+            for (i, &id) in ids.iter().enumerate() {
+                h.together[at[i]] = at[id];
+            }
+        }
+    }
+    out
+}
+
+/// What players hold over every run of measures, any of which a system can
+/// hold: each different one once.
+fn runs(holds: &[Holding]) -> BTreeSet<Holding> {
+    let mut all = BTreeSet::new();
+    let mut ending: BTreeSet<Holding> = BTreeSet::new();
+    for h in holds {
+        ending = ending.iter().map(|e| e.then(h)).chain([h.clone()]).collect();
+        all.extend(ending.iter().cloned());
+    }
+    all
 }
 
 /// What the players of a group hold and play.
@@ -225,17 +304,10 @@ fn counts_as(i: &'static Instrument, alike: &[&'static str]) -> &'static str {
     if alike.contains(&i.id) { alike[0] } else { i.id }
 }
 
-/// The sets of two or more players that some system may put on one staff: a
-/// system can hold any run of measures, and players share a staff in it if
-/// they can in each of them.
-fn shared_sets(together: &[Vec<usize>]) -> BTreeSet<Vec<usize>> {
-    let mut all: BTreeSet<Vec<usize>> = BTreeSet::new();
-    let mut ending: BTreeSet<Vec<usize>> = BTreeSet::new();
-    for ids in together {
-        ending = ending.iter().map(|e| crate::model::both_together(e, ids)).chain([ids.clone()]).collect();
-        all.extend(ending.iter().cloned());
-    }
-    all.iter().flat_map(|ids| (0..ids.len()).map(move |k| (0..ids.len()).filter(|&o| ids[o] == k).collect::<Vec<_>>())).filter(|set| set.len() > 1).collect()
+/// Whether a part's family is never condensed automatically.
+fn excluded(p: &Part, style: &Style) -> bool {
+    let fam = format!("{:?}", p.family).to_lowercase();
+    style.condense.exclude_families.iter().any(|f| f.eq_ignore_ascii_case(&fam) || (f == "plucked-strings" && fam == "pluckedstrings"))
 }
 
 /// The players to condense, in groups of two or more.
@@ -271,14 +343,10 @@ fn find_groups(score: &Score, style: &Style) -> Vec<Group> {
         groups.push(Group { players, explicit: false });
     };
     // Runs of players who start on the same instrument.
-    let excluded = |p: &Part| {
-        let fam = format!("{:?}", p.family).to_lowercase();
-        cs.exclude_families.iter().any(|f| f.eq_ignore_ascii_case(&fam) || (f == "plucked-strings" && fam == "pluckedstrings"))
-    };
     let max = cs.max_players.max(2) as usize;
     let mut i = 0;
     while i < parts.len() {
-        if used[i] || excluded(&parts[i]) || parts[i].staves.len() != 1 {
+        if used[i] || excluded(&parts[i], style) || parts[i].staves.len() != 1 {
             i += 1;
             continue;
         }
@@ -302,7 +370,7 @@ fn find_groups(score: &Score, style: &Style) -> Vec<Group> {
     // Players left over who are both on some instrument, though they start on
     // different ones: clarinets in A and B♭.
     let played: Vec<Vec<&str>> = parts.iter().map(|p| played_instruments(p, &score.staves)).collect();
-    let free = |used: &[bool], i: usize| !used[i] && !excluded(&parts[i]) && parts[i].staves.len() == 1;
+    let free = |used: &[bool], i: usize| !used[i] && !excluded(&parts[i], style) && parts[i].staves.len() == 1;
     let mut i = 0;
     while i < parts.len() {
         let mut run = vec![i];
@@ -1120,7 +1188,7 @@ mod tests {
     #[test]
     fn a_doubling_player_leaves_the_shared_staff() {
         let s = condensed(PICCOLO);
-        assert_eq!(systems(&s), [vec!["Flute 1.2"], vec!["Flute 1", "Piccolo"], vec!["Flute 1.2"]]);
+        assert_eq!(systems(&s), [vec!["Flute 1.2"], vec!["Piccolo", "Flute 1"], vec!["Flute 1.2"]]);
         // The shared staff is empty where the players are apart.
         let shared = &s.staves[0].voices[0];
         assert!(shared.events.iter().filter(|e| e.measure == 2).all(|e| e.kind == crate::model::EvKind::Skip));
@@ -1185,7 +1253,7 @@ mod tests {
              #part(flute2, name: \"Flute 2\")[ e1 | e | #break e ]\n\
              #part(flute3, name: \"Flute 3\")[ c1 | #set instrument(piccolo) c | #set instrument(flute) c ]",
         );
-        assert_eq!(systems(&s), [vec!["Flute 1.2.3"], vec!["Flute 1.2", "Piccolo"], vec!["Flute 1.2.3"]]);
+        assert_eq!(systems(&s), [vec!["Flute 1.2.3"], vec!["Piccolo", "Flute 1.2"], vec!["Flute 1.2.3"]]);
     }
 
     #[test]
@@ -1194,5 +1262,26 @@ mod tests {
         assert_eq!(super::shared_name("Flute 2", 1, &two), "Flute 1.2");
         assert_eq!(super::shared_name("Cl. 2 (A)", 1, &two), "Cl. 1.2 (A)");
         assert_eq!(super::shared_name("Clarinet in A", 0, &two), "Clarinet in A 1.2");
+    }
+
+    #[test]
+    fn higher_instruments_go_above() {
+        // The third flute is not on the first two's staff, but in their section.
+        let three = |set: &str, id: &str| {
+            condensed(&format!(
+                "{set}\n#part(flute1, name: \"Flute 1\")[ c'1 | #break c | #break c ]\n#part(flute2, name: \"Flute 2\")[ g1 | g | g ]\n\
+                 #part(flute3, name: \"Flute 3\")[ e1 | #set instrument({id}) e | #set instrument(flute) e ]\n#part(oboe)[ c1 | c | c ]"
+            ))
+        };
+        let middle = |set: &str, id: &str| systems(&three(set, id))[1].clone();
+        assert_eq!(systems(&three("", "piccolo")), [vec!["Flute 1.2", "Flute 3", "Oboe"], vec!["Piccolo", "Flute 1.2", "Oboe"], vec!["Flute 1.2", "Flute 3", "Oboe"]]);
+        assert_eq!(middle("#set condense(order: players)", "piccolo"), ["Flute 1.2", "Piccolo", "Oboe"]);
+        assert_eq!(middle("", "alto-flute"), ["Flute 1.2", "Alto Flute", "Oboe"]);
+        // A higher first player's neighbour goes above when the first goes low.
+        let s = condensed("#part(clarinet1, name: \"Clarinet 1\")[ #set instrument(bass-clarinet) c1 | #break #set instrument(clarinet) c ]\n#part(clarinet2, name: \"Clarinet 2\")[ c1 | c ]");
+        assert_eq!(systems(&s), [vec!["Clarinet 2", "Bass Clarinet"], vec!["Clarinet 1.2"]]);
+        // Clarinets in A and B♭ are as high as each other.
+        let s = condensed("#part(clarinet1, name: \"Clarinet 1\")[ #set instrument(clarinet-a) c1 | #break #set instrument(clarinet) c ]\n#part(clarinet2, name: \"Clarinet 2\")[ c1 | c ]");
+        assert_eq!(systems(&s)[0], ["Clarinet in A", "Clarinet 2"]);
     }
 }
