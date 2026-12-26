@@ -39,10 +39,10 @@ so the score itself restyles its text:
 ```
 
 The engraver lays the music out before Typst sets the text, so it needs to
-know how wide each text will be. It knows the widths of plain text in Noto Serif.
-Where those do not hold (another font, italics, markup, a show rule), Typst
-first measures the text as it will be set, and the engraver places it with
-that width. This covers the texts that share the space above and below the
+know how wide and how tall each text will be. It knows this for plain text in
+Noto Serif. Where that does not hold (another font, italics, markup, a show
+rule that changes the size or adds a frame), Typst first measures the text as
+it will be set, and the engraver gives it that much room. This covers the texts that share the space above and below the
 staff: staff and system text, tempo and rehearsal marks, the texts of `#line`,
 `#cresc` and technique lines, labels, and harp pedal, drawbar and organ
 markings. The room for lyrics, chord symbols, instrument names, fingerings and

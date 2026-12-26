@@ -14,8 +14,8 @@ use crate::glyphs::{defaults, glyph, EngravingDefaults};
 use crate::instruments::{Family, Notehead, StaffGrouping};
 use crate::model::{Bar, Dir, EvKind, Event, Mark, Score, Staff, TimeSig, TimeSymbol};
 use crate::pitch::{Frac, Key, FLAT_ORDER, SHARP_ORDER};
-use crate::measure::Text;
-use crate::render::{text_width, Canvas, Drawn, Output, PageOut, SystemOut};
+use crate::measure::{Extent, Text};
+use crate::render::{text_width, Canvas, Drawn, Enclosure, Output, PageOut, SystemOut};
 use crate::style::Style;
 use crate::Options;
 
@@ -3203,8 +3203,8 @@ impl<'a> Engraver<'a> {
                 let mi = s.measure_at(g.0);
                 let x = self.x_of(plan, g.0, mi) - 0.3;
                 let size = self.st.text.expression_size / o.scale;
-                let w = Text::plain("ossia", c.scope, &g.2, size).styled("italic").width();
-                let y = c.top_over(x, x + w).min(-staff_half_height(st)) - 0.6;
+                let t = Text::plain("ossia", c.scope, &g.2, size).styled("italic").extent();
+                let y = c.top_over(x, x + t.width).min(-staff_half_height(st)) - 0.6 - t.lower(size);
                 c.text(x, y, g.2.clone(), size, "start", "italic", "ossia");
             }
         }
@@ -3212,8 +3212,8 @@ impl<'a> Engraver<'a> {
         if let Some(label) = self.divisi_system_label(si, sys_index) {
             let x = self.x_of(plan, s.measures[m_first].start, m_first) - 0.3;
             let size = self.st.text.label_size;
-            let w = Text::plain("label", c.scope, &label, size).width();
-            let y = c.top_over(x, x + w).min(-2.5) - 0.5;
+            let t = Text::plain("label", c.scope, &label, size).extent();
+            let y = c.top_over(x, x + t.width).min(-2.5) - 0.5 - t.lower(size);
             c.text(x, y, label, size, "start", "normal", "label");
         }
     }
@@ -4589,10 +4589,11 @@ impl<'a> Engraver<'a> {
                 let size = self.markup_size(m, self.st.text.expression_size);
                 let style = markup_style(m);
                 let anchor = if m.anchor.is_empty() { "start" } else { m.anchor };
-                let w = staff_text(m, size).width();
+                let extent = staff_text(m, size).extent();
+                let w = extent.width;
                 let (x0, x1) = span_of(start, w, anchor);
                 let blocked = c.bottom_over(x0 - 0.3, x1 + 0.3);
-                let (tx, y) = if blocked.is_finite() { (x, c.bottom_over(x - 0.3, x + w + 0.3).max(0.0) + 0.3 + size * 0.75) } else { (start, 0.0) };
+                let (tx, y) = if blocked.is_finite() { (x, c.bottom_over(x - 0.3, x + w + 0.3).max(0.0) + 0.3 + extent.above) } else { (start, 0.0) };
                 c.linked((si, vi, ei), Drawn::Text(n), |c| c.markup_in(m.scope, tx, y, &m.text, m.markup, size, anchor, style, if m.role.is_empty() { "expression" } else { m.role }, &m.args));
                 if !blocked.is_finite() {
                     start = x1 + 0.6;
@@ -4791,28 +4792,30 @@ impl<'a> Engraver<'a> {
         let over = |c: &Canvas, x0: f64, x1: f64| {
             c.boxes[..music].iter().filter(|b| b[2] >= x0 - TEXT_GAP && b[0] <= x1 + TEXT_GAP).fold((f64::INFINITY, f64::NEG_INFINITY), |(t, b), x| (t.min(x[1]), b.max(x[3])))
         };
-        let above_at = |c: &Canvas, x0: f64, x1: f64| over(c, x0, x1).0.min(-half) - 0.8;
-        let below_at = |c: &Canvas, x0: f64, x1: f64, size: f64| over(c, x0, x1).1.max(half) + 0.8 + size * 0.75;
+        // The baseline of what reaches `lower` further down than a line of
+        // text does (see `Extent::lower`), or `above` its baseline.
+        let above_at = |c: &Canvas, x0: f64, x1: f64, lower: f64| over(c, x0, x1).0.min(-half) - 0.8 - lower;
+        let below_at = |c: &Canvas, x0: f64, x1: f64, above: f64| over(c, x0, x1).1.max(half) + 0.8 + above;
         // The baseline of a text that belongs to a cue (its own texts, the
         // label where it ends), as far out as the cue's label.
-        let cue_at = |c: &Canvas, x0: f64, x1: f64, size: f64, below: bool| {
+        let cue_at = |c: &Canvas, x0: f64, x1: f64, t: Extent, below: bool| {
             let (top, bot) = over(c, x0, x1);
             let cs = &sty.cues;
-            if below { (half + cs.label_staff_gap).max(bot + cs.label_gap) + size * 0.75 } else { (-half - cs.label_staff_gap).min(top - cs.label_gap) - size * 0.25 }
+            if below { (half + cs.label_staff_gap).max(bot + cs.label_gap) + t.above } else { (-half - cs.label_staff_gap).min(top - cs.label_gap) - t.below }
         };
         // Placed texts: x0, x1, top, bottom.
         let mut placed: Vec<[f64; 4]> = vec![];
-        let mut clear = |x0: f64, x1: f64, size: f64, mut y: f64, up: bool| -> f64 {
+        let mut clear = |x0: f64, x1: f64, t: Extent, mut y: f64, up: bool| -> f64 {
             loop {
-                let (t, b) = (y - size * 0.75, y + size * 0.25);
-                let hit = placed.iter().find(|p| x0 < p[1] + 2.0 * TEXT_GAP && x1 > p[0] - 2.0 * TEXT_GAP && t < p[3] && b > p[2]);
+                let (top, bottom) = (y - t.above, y + t.below);
+                let hit = placed.iter().find(|p| x0 < p[1] + 2.0 * TEXT_GAP && x1 > p[0] - 2.0 * TEXT_GAP && top < p[3] && bottom > p[2]);
                 match hit {
-                    Some(p) if up => y = p[2] - size * 0.25 - 0.15,
-                    Some(p) => y = p[3] + size * 0.75 + 0.15,
+                    Some(p) if up => y = p[2] - t.below - 0.15,
+                    Some(p) => y = p[3] + t.above + 0.15,
                     None => break,
                 }
             }
-            placed.push([x0, x1, y - size * 0.75, y + size * 0.25]);
+            placed.push([x0, x1, y - t.above, y + t.below]);
             y
         };
         let music_voices: Vec<usize> = (0..st.voices.len()).filter(|&vi| !st.voices[vi].cue).collect();
@@ -4840,10 +4843,11 @@ impl<'a> Engraver<'a> {
             let lower_voice = music_voices.len() > 1 && music_voices.iter().position(|&v| v == vi).is_some_and(|k| k > 0);
             let again = restated.iter().filter(|r| vi == 0 && r.0 == ei).map(|r| &r.1);
             for (n, l) in again.chain(&e.labels).enumerate() {
-                let w = Text::plain("label", c.scope, l, ts.label_size).width();
+                let t = Text::plain("label", c.scope, l, ts.label_size).extent();
+                let x1 = x + t.width;
                 let y = if n == 0 && e.cue_end {
-                    clear(x, x + w, ts.label_size, cue_at(c, x, x + w, ts.label_size, lower_voice), !lower_voice)
-                } else if lower_voice { clear(x, x + w, ts.label_size, below_at(c, x, x + w, ts.label_size), false) } else { clear(x, x + w, ts.label_size, above_at(c, x, x + w), true) };
+                    clear(x, x1, t, cue_at(c, x, x1, t, lower_voice), !lower_voice)
+                } else if lower_voice { clear(x, x1, t, below_at(c, x, x1, t.above), false) } else { clear(x, x1, t, above_at(c, x, x1, t.lower(ts.label_size)), true) };
                 c.linked((si, vi, ei), Drawn::Event, |c| c.text(x, y, l.clone(), ts.label_size, "start", "normal", "label"));
             }
             // A line between two staves draws its own texts, except those placed.
@@ -4852,16 +4856,16 @@ impl<'a> Engraver<'a> {
                 let size = self.markup_size(m, ts.expression_size);
                 let style = markup_style(m);
                 let anchor = if m.anchor.is_empty() { "start" } else { m.anchor };
-                let w = staff_text(m, size).width();
-                let (x0, x1) = span_of(x, w, anchor);
+                let t = staff_text(m, size).extent();
+                let (x0, x1) = span_of(x, t.width, anchor);
                 let goes_below = match m.placement {
                     Placement::Above => false,
                     Placement::Below => true,
                     Placement::Auto => lower_voice,
                 };
                 let y = if st.voices[vi].cue {
-                    clear(x0, x1, size, cue_at(c, x0, x1, size, goes_below), !goes_below)
-                } else if goes_below { clear(x0, x1, size, below_at(c, x0, x1, size), false) } else { clear(x0, x1, size, above_at(c, x0, x1), true) };
+                    clear(x0, x1, t, cue_at(c, x0, x1, t, goes_below), !goes_below)
+                } else if goes_below { clear(x0, x1, t, below_at(c, x0, x1, t.above), false) } else { clear(x0, x1, t, above_at(c, x0, x1, t.lower(size)), true) };
                 c.linked((si, vi, ei), Drawn::Text(n), |c| c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, if m.role.is_empty() { "expression" } else { m.role }, &m.args));
             }
         }
@@ -4920,23 +4924,24 @@ impl<'a> Engraver<'a> {
                 let toward = if below { -1.0 } else { 1.0 };
                 let (cap_up, cap_down) = look.cap_reach(toward, starts, ends);
                 let hw = look.half_width();
-                let has_text = start_text.is_some() || end_text.is_some() || l.spec.middle.is_some();
                 let (mut a, mut b) = (hw.max(cap_up), hw.max(cap_down));
-                if has_text {
-                    a = a.max(size * 0.4);
-                    b = b.max(size * 0.6);
+                for t in [&start_text, &end_text, &l.spec.middle].into_iter().flatten() {
+                    let e = Text::line("line", l.spec.scope, t, size).extent();
+                    a = a.max(e.above - size * 0.35);
+                    b = b.max(e.below + size * 0.35);
                 }
                 let h = a + b;
+                let shape = Extent::line(xb - xa, h);
                 let dist = lst.staff_distance;
                 // Outside the lines of lower lanes that it overlaps.
                 let lane = lanes[k];
                 let under = drawn.iter().filter(|d| d.4 < lane && d.5 == below && d.0 < xb && xa < d.1);
                 let y = if below {
                     let bound = under.map(|d| d.3).fold(f64::NEG_INFINITY, f64::max) + dist + 0.75 * h;
-                    clear(xa, xb, h, (below_at(c, xa, xb, h) - 0.8 + dist).max(bound), false)
+                    clear(xa, xb, shape, (below_at(c, xa, xb, shape.above) - 0.8 + dist).max(bound), false)
                 } else {
                     let bound = under.map(|d| d.2).fold(f64::INFINITY, f64::min) - dist - 0.25 * h;
-                    clear(xa, xb, h, (above_at(c, xa, xb) + 0.8 - dist - 0.25 * h).min(bound), true)
+                    clear(xa, xb, shape, (above_at(c, xa, xb, 0.0) + 0.8 - dist - 0.25 * h).min(bound), true)
                 };
                 let ly = y + 0.25 * h - b;
                 drawn.push((xa, xb, ly - a, ly + b, lane, below));
@@ -4973,8 +4978,9 @@ impl<'a> Engraver<'a> {
             for (n, l) in v.text_lines.iter().enumerate() {
                 let Some((xa, xb, label, ends_here)) = self.text_line_extent(plan, si, vi, l, techniques::Extent { m_first, m_last, x0, x_end }) else { continue };
                 let size = if l.role == "sul" || l.role == "barre" { ts.expression_size } else { sty.techniques.size };
-                let lw = Text::plain(l.role, l.scope, &label, size).width();
-                let y = clear(xa, xb.max(xa + lw), size, above_at(c, xa, xb.max(xa + lw)), true);
+                let t = Text::plain(l.role, l.scope, &label, size).extent();
+                let lw = t.width;
+                let y = clear(xa, xb.max(xa + lw), t, above_at(c, xa, xb.max(xa + lw), t.lower(size)), true);
                 let from = c.boxes.len();
                 if l.role != "sul" && l.role != "barre" {
                     self.draw_technique_line(c, l, label, xa, xb, y, ends_here);
@@ -5028,15 +5034,17 @@ impl<'a> Engraver<'a> {
                     let scope = p.scope;
                     let from = c.boxes.len();
                     if let Some(t) = &p.text {
-                        let w = Text { markup: true, ..Text::plain("harp-pedals", scope, t, size) }.width();
-                        let y = if below { clear(x, x + w, size, below_at(c, x, x + w, size), false) } else { clear(x, x + w, size, above_at(c, x, x + w), true) };
+                        let e = Text { markup: true, ..Text::plain("harp-pedals", scope, t, size) }.extent();
+                        let x1 = x + e.width;
+                        let y = if below { clear(x, x1, e, below_at(c, x, x1, e.above), false) } else { clear(x, x1, e, above_at(c, x, x1, e.lower(size)), true) };
                         c.markup_in(scope, x, y, t, true, size, "start", "normal", "harp-pedals", "");
                     } else if show == "diagram" && p.full() {
                         let k = 1.2 * ps.scale;
                         let h = 3.0 * k;
                         let w = 8.0 * k;
-                        // `clear` places a text of size `h` between y - 0.75h and y + 0.25h.
-                        let y = if below { clear(x, x + w, h, below_at(c, x, x + w, h) - 0.25 * h + 0.1, false) } else { clear(x, x + w, h, above_at(c, x, x + w) + 0.25 * h - 0.2, true) };
+                        // `clear` places a line of text of size `h` between y - 0.75h and y + 0.25h.
+                        let e = Extent::line(w, h);
+                        let y = if below { clear(x, x + w, e, below_at(c, x, x + w, e.above) - 0.25 * h + 0.1, false) } else { clear(x, x + w, e, above_at(c, x, x + w, 0.0) + 0.25 * h - 0.2, true) };
                         let base = y + 0.25 * h;
                         let mut gx = x;
                         for (i, step) in [1u8, 0, 6, 2, 3, 4, 5].into_iter().enumerate() {
@@ -5070,10 +5078,11 @@ impl<'a> Engraver<'a> {
                         // Lines stack outwards from the staff: the inner one first.
                         let order: Vec<&String> = if below { lines.iter().collect() } else { lines.iter().rev().collect() };
                         for t in order {
-                            let w = Text::plain("harp-pedals", scope, t, size).width();
+                            let e = Text::plain("harp-pedals", scope, t, size).enclosed(enc).extent();
                             let pad = if enc == "none" { 0.0 } else { 0.5 };
-                            let (xa, xb) = (x - pad, x + w + pad);
-                            let y = if below { clear(xa, xb, size + pad, below_at(c, xa, xb, size) + pad, false) } else { clear(xa, xb, size + pad, above_at(c, xa, xb) - pad, true) };
+                            let (xa, xb) = (x - pad, x + e.width + pad);
+                            let framed = Extent { width: xb - xa, above: e.above + 0.75 * pad, below: e.below + 0.25 * pad };
+                            let y = if below { clear(xa, xb, framed, below_at(c, xa, xb, e.above) + pad, false) } else { clear(xa, xb, framed, above_at(c, xa, xb, e.lower(size)) - pad, true) };
                             if enc == "none" {
                                 c.text_in(scope, x, y, t.clone(), size, "start", "normal", "harp-pedals");
                             } else {
@@ -5107,12 +5116,12 @@ impl<'a> Engraver<'a> {
                     let text = if show == "numbers" || !draw_diagram { if label.is_empty() { numbers.clone() } else { format!("{label}: {numbers}") } } else if show == "both" { numbers.clone() } else { String::new() };
                     // From the staff outwards: the numbers, the diagram, its label.
                     if !text.is_empty() {
-                        let w = Text::plain("drawbars", d.scope, &text, size).width();
-                        let y = clear(x, x + w, size, above_at(c, x, x + w), true);
+                        let t = Text::plain("drawbars", d.scope, &text, size).extent();
+                        let y = clear(x, x + t.width, t, above_at(c, x, x + t.width, t.lower(size)), true);
                         c.text_in(d.scope, x, y, text, size, "start", "normal", "drawbars");
                     }
                     if draw_diagram {
-                        let y = clear(x, x + dw, dh, above_at(c, x, x + dw) + 0.25 * dh - 0.2, true);
+                        let y = clear(x, x + dw, Extent::line(dw, dh), above_at(c, x, x + dw, 0.0) + 0.25 * dh - 0.2, true);
                         let top = y - 0.75 * dh;
                         let line = 0.12 * k;
                         c.line(x - 0.1 * k, top, x + dw + 0.1 * k, top, line);
@@ -5138,8 +5147,8 @@ impl<'a> Engraver<'a> {
                             }
                         }
                         if !label.is_empty() && show != "numbers" {
-                            let w = text_width(label, size, false);
-                            let y = clear(x, x + w, size, above_at(c, x, x + w).min(top - 0.3), true);
+                            let t = Text::plain("drawbars", d.scope, label, size).extent();
+                            let y = clear(x, x + t.width, t, above_at(c, x, x + t.width, t.lower(size)).min(top - 0.3 - t.lower(size)), true);
                             c.text_in(d.scope, x, y, label, size, "start", "normal", "drawbars");
                         }
                     }
@@ -5264,7 +5273,7 @@ impl<'a> Engraver<'a> {
         let s = self.s;
         let ts = &self.st.text;
         let in_sys = |m: usize| m >= m_first && m <= m_last;
-        let mut rows = TextRows::new(c.max_y.max(half) + 1.2 + ts.tempo_size * 0.75, 1.0);
+        let mut rows = TextRows::new(c.max_y.max(half) + 1.2 + ts.tempo_size * 0.75);
         let mut marks: Vec<(usize, Frac, &Markup)> = s
             .marks
             .iter()
@@ -5284,9 +5293,9 @@ impl<'a> Engraver<'a> {
             let size = self.markup_size(m, ts.tempo_size);
             let style = markup_style(m);
             let anchor = if m.anchor.is_empty() { "start" } else { m.anchor };
-            let w = system_text(m, size).width();
-            let (xa, xb) = span_of(x, w, anchor);
-            let (_, y) = rows.place(xa, xb, size, 0);
+            let e = system_text(m, size).extent();
+            let (xa, xb) = span_of(x, e.width, anchor);
+            let y = rows.place(xa, xb, size, e);
             c.linked((0, 0, 0), Drawn::Mark(n), |c| c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, "system-text", &m.args));
         }
     }
@@ -5311,7 +5320,8 @@ impl<'a> Engraver<'a> {
                     continue;
                 }
                 let x = self.ex(plan, si, vi, ei);
-                let w = Text::plain("cue-label", c.scope, label, size).width();
+                let t = Text::plain("cue-label", c.scope, label, size).extent();
+                let w = t.width;
                 // The extent of the cue's own notation under the label.
                 let (mut top, mut bot) = (f64::INFINITY, f64::NEG_INFINITY);
                 if st.tab.is_some() {
@@ -5357,9 +5367,9 @@ impl<'a> Engraver<'a> {
                     }
                 }
                 let y = if *above {
-                    (-half - cs.label_staff_gap).min(top - cs.label_gap) - size * 0.25
+                    (-half - cs.label_staff_gap).min(top - cs.label_gap) - t.below
                 } else {
-                    (half + cs.label_staff_gap).max(bot + cs.label_gap) + size * 0.75
+                    (half + cs.label_staff_gap).max(bot + cs.label_gap) + t.above
                 };
                 c.linked((si, vi, ei), Drawn::CueLabel, |c| c.text(x, y, label.clone(), size, "start", "normal", "cue-label"));
             }
@@ -5427,7 +5437,7 @@ impl<'a> Engraver<'a> {
                 Mark::Tempo(tp) => {
                     let outer = std::mem::replace(&mut c.scope, tp.scope);
                     let size = ts.tempo_size;
-                    let y = baseline(c, x, x + width, size * 0.25);
+                    let y = baseline(c, x, x + width, self.tempo_below(tp));
                     let mut tx = x;
                     if let Some(text) = &tp.text {
                         c.text(tx, y, text.clone(), size, "start", "bold", "tempo");
@@ -5456,8 +5466,9 @@ impl<'a> Engraver<'a> {
                 }
                 Mark::Rehearsal(label, enclosure, scope) => {
                     let size = ts.rehearsal_size;
-                    let w = Text::plain("rehearsal", *scope, label, size).styled("bold").width();
                     let shape = enclosure.as_deref().unwrap_or(ms.rehearsal_enclosure.as_str());
+                    let extent = Text::plain("rehearsal", *scope, label, size).styled("bold").enclosed(shape).extent();
+                    let w = extent.width;
                     // At a barline inside the system the mark is centred on it.
                     let on_bar = at_start && mi > m_first && ms.rehearsal_align != "note" && cursor.map_or(true, |(ct, _)| ct != *t);
                     let bar = if on_bar { self.barline_centre(plan, mi) } else { None };
@@ -5467,15 +5478,10 @@ impl<'a> Engraver<'a> {
                     };
                     let (stroke, pad_x) = (0.16, 0.4);
                     let (left, right) = span_of(x, w, anchor);
-                    // The enclosure's reach around the text (see `Canvas::enclosed_text`).
-                    let (xa, xb, desc) = match shape {
-                        "box" => (left - pad_x - stroke, right + pad_x + stroke, size * 0.25 + stroke),
-                        "circle" => {
-                            let rx = (w / 2.0 + pad_x + 0.05).max(size * 0.62);
-                            let mid = (left + right) / 2.0;
-                            (mid - rx - stroke, mid + rx + stroke, size * 0.29 + stroke)
-                        }
-                        _ => (left, right, size * 0.25),
+                    // The enclosure's reach around the text.
+                    let (xa, xb, desc) = match Enclosure::around(shape, extent, size, stroke, pad_x) {
+                        Some((e, _, down)) => (left - e.pad[0] - stroke, right + e.pad[2] + stroke, down + stroke),
+                        None => (left, right, extent.below),
                     };
                     let y = baseline(c, xa, xb, desc);
                     // The enclosure is part of the text, drawn by Typst, so
@@ -5495,7 +5501,7 @@ impl<'a> Engraver<'a> {
                     let style = markup_style(m);
                     let anchor = if m.anchor.is_empty() { "start" } else { m.anchor };
                     let (xa, xb) = span_of(x, width, anchor);
-                    let y = baseline(c, xa, xb, size * 0.25);
+                    let y = baseline(c, xa, xb, system_text(m, size).extent().below);
                     c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, "system-text", &m.args);
                     cursor = Some((*t, x + width + 0.8));
                 }
@@ -5528,6 +5534,17 @@ impl<'a> Engraver<'a> {
         })
     }
 
+    /// How far a tempo mark's texts reach below their baseline.
+    fn tempo_below(&self, tp: &crate::ast::TempoSpec) -> f64 {
+        let size = self.st.text.tempo_size;
+        let word = tp.text.as_ref().map(|t| Text::plain("tempo", tp.scope, t, size).styled("bold").extent().below);
+        let number = tp.beat.as_ref().and(tp.bpm.as_ref()).map(|bpm| {
+            let s = format!(" = {bpm}{}", if tp.paren { ")" } else { "" });
+            Text::plain("metronome", tp.scope, &s, size * 0.9).extent().below
+        });
+        word.into_iter().chain(number).reduce(f64::max).map_or(size * 0.25, |b| if word.is_none() { b + size * 0.025 } else { b })
+    }
+
     /// Width of a system mark, for stacking.
     fn mark_width(&self, mark: &Mark) -> f64 {
         let ts = &self.st.text;
@@ -5543,7 +5560,7 @@ impl<'a> Engraver<'a> {
                 }
                 w
             }
-            Mark::Rehearsal(l, _, scope) => Text::plain("rehearsal", *scope, l, ts.rehearsal_size).styled("bold").width() + 1.0,
+            Mark::Rehearsal(l, enc, scope) => Text::plain("rehearsal", *scope, l, ts.rehearsal_size).styled("bold").enclosed(enc.as_deref().unwrap_or(&ms.rehearsal_enclosure)).width() + 1.0,
             Mark::Segno => glyph("segno").width(),
             Mark::Coda => glyph("coda").width(),
             Mark::Text(m) => {
@@ -5662,7 +5679,7 @@ fn hyphen_length(gap: f64, st: &crate::style::LyricStyle) -> Option<f64> {
 /// A text beside the staff, as it is typeset at `size`.
 fn staff_text(m: &Markup, size: f64) -> Text<'_> {
     let role = if m.role.is_empty() { "expression" } else { m.role };
-    Text { role, style: markup_style(m), scope: m.scope, text: &m.text, markup: m.markup, args: &m.args, size }
+    Text { role, style: markup_style(m), scope: m.scope, text: &m.text, markup: m.markup, args: &m.args, size, framed: false }
 }
 
 /// A system text, as it is typeset at `size`.
@@ -5679,41 +5696,43 @@ fn span_of(x: f64, w: f64, anchor: &str) -> (f64, f64) {
     }
 }
 
-/// Rows of text stacked away from the staff (`dir` -1 = upwards, 1 = down),
-/// each remembering how far right it is filled.
+/// Rows of text stacked down from the staff, each remembering how far right
+/// it is filled.
 struct TextRows {
     base: f64,
-    dir: f64,
-    /// (baseline, right end, tallest size) of each row.
-    rows: Vec<(f64, f64, f64)>,
+    rows: Vec<TextRow>,
+}
+
+struct TextRow {
+    /// The baseline of its texts.
+    y: f64,
+    right: f64,
+    /// How much further its texts may reach up, and do reach down, than
+    /// lines of plain text.
+    higher: f64,
+    lower: f64,
 }
 
 impl TextRows {
-    fn new(base: f64, dir: f64) -> Self {
-        TextRows { base, dir, rows: vec![] }
+    fn new(base: f64) -> Self {
+        TextRows { base, rows: vec![] }
     }
 
-    /// The first row from `min_row` on with room from `x0` to `x1`; returns
-    /// it and its baseline.
-    fn place(&mut self, x0: f64, x1: f64, size: f64, min_row: usize) -> (usize, f64) {
+    /// The baseline of a text of extent `t` at `size`: that of the first row
+    /// with room for it from `x0` to `x1`.
+    fn place(&mut self, x0: f64, x1: f64, size: f64, t: Extent) -> f64 {
         const GAP: f64 = 0.6;
-        let mut r = min_row;
-        while r < self.rows.len() && x0 < self.rows[r].1 + GAP {
-            r += 1;
-        }
-        while self.rows.len() <= r {
-            let y = match self.rows.last() {
-                None => self.base,
-                // Going down, the baseline moves by the new row's ascent; going
-                // up, by the row below's height.
-                Some(&(y, _, h)) => y + self.dir * (if self.dir > 0.0 { size } else { h.max(size) }) * 1.1,
-            };
-            self.rows.push((y, f64::NEG_INFINITY, size));
+        let higher = (t.above - size * 0.75).max(0.0);
+        let lower = t.lower(size).max(0.0);
+        let r = self.rows.iter().position(|r| x0 >= r.right + GAP && higher <= r.higher + 0.05).unwrap_or(self.rows.len());
+        if r == self.rows.len() {
+            let y = higher + self.rows.last().map_or(self.base, |p| p.y + p.lower + size * 1.1);
+            self.rows.push(TextRow { y, right: f64::NEG_INFINITY, higher, lower });
         }
         let row = &mut self.rows[r];
-        row.1 = row.1.max(x1);
-        row.2 = row.2.max(size);
-        (r, row.0)
+        row.right = row.right.max(x1);
+        row.lower = row.lower.max(lower);
+        row.y
     }
 }
 

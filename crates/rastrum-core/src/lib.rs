@@ -113,10 +113,10 @@ pub struct Options {
     /// [`Output::long_bars`]): system breaks inside those bars.
     #[serde(skip)]
     pub split_bars: Vec<pitch::Frac>,
-    /// The widths of texts as the host typesets them, in staff spaces, by
-    /// the keys of [`measure::text_requests`]. Texts without one are laid
-    /// out by an estimate.
-    pub text_widths: std::collections::BTreeMap<String, f64>,
+    /// The widths and heights of texts as the host typesets them, in staff
+    /// spaces, by the keys of [`measure::text_requests`]. Texts without one
+    /// are laid out by an estimate.
+    pub text_extents: std::collections::BTreeMap<String, measure::Extent>,
 }
 
 impl Options {
@@ -230,7 +230,7 @@ impl Default for Options {
             music_font: None,
             legacy_pitch: false,
             split_bars: vec![],
-            text_widths: Default::default(),
+            text_extents: Default::default(),
         }
     }
 }
