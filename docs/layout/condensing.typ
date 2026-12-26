@@ -82,7 +82,7 @@ Groups of three or more players whose dynamics disagree keep their own staves.
 
 = Which parts are combined
 <which-parts-are-combined>
-By default, consecutive parts with the same instrument are paired: two flutes,
+By default, consecutive parts that start on the same instrument are paired: two flutes,
 two oboes, four horns (as 1.2 and 3.4), and so on, up to
 `condense.max-players` per staff. Families in `condense.exclude-families`,
 by default strings, voices, keyboards and percussion, are never condensed
@@ -100,6 +100,56 @@ see #cross-link("/guide/divisi.typ")[Divisi].
 
 Explicit `groups` name parts by instrument id, name or index. Parts in a group
 must be next to each other in the score.
+
+== Players who change instrument
+<players-who-change-instrument>
+Players share a staff only while they are on the same instrument. When one of them
+#cross-link("/guide/doublings.typ", reference: <changing-instrument>)[changes instrument],
+as when Flute 2 takes the piccolo, each player is on their own staff in every system
+where the instruments differ, and the shared staff comes back afterwards:
+
+#example(width: 170mm, ```rastrum
+#set condense(enabled: true)
+#time(4/4)
+#part(flute1, name: "Flute 1", short: "Fl. 1")[
+  g'4 a b c | d1 | #break
+  c4 b a g | a2 b | #break
+  a4 g f e | d1 |.
+]
+#part(flute2, name: "Flute 2", short: "Fl. 2")[
+  e4 f g a | r1 |
+  #set instrument(piccolo)
+  e'4 d c b | c1 |
+  #set instrument(flute)
+  r1 | b,1 |.
+]
+#part(oboe)[ g1 | g | g | f | f | g |. ]
+```)
+
+This follows #emph[Behind Bars] (pp. 531–532): instruments with different
+transpositions, octaves included, do not share a staff, even in a concert-pitch
+score, and a player preferably changes staff between systems. In detail:
+
+- The staves change only at a system break. Write `#break` to choose where.
+- A player on a higher instrument goes above the rest of the section, and back
+  afterwards: the piccolo above the flutes, a bass clarinet below the clarinets.
+  This includes a third flute who is not on the shared staff. To keep the staves
+  in player order, which #emph[Behind Bars] describes as usual, write
+  `#set condense(order: players)`.
+- A player who rests between two instruments can still be on the shared staff,
+  until the system where they play the new one.
+- Players who start on different instruments are paired too, if they are next to
+  each other and both play some instrument: clarinets in A and B♭ share a staff
+  in the systems where both are in A.
+- If two of three players stay on the same instrument, they go on sharing.
+- On a shared staff, #emph[To Piccolo] and the new instrument's name have the
+  player's number (#strong[2. To Piccolo]), unless all the players change together.
+- In the first system back on the shared staff, #strong[1.] or #strong[2.] is
+  printed again if only that player plays.
+
+An explicit group of different instruments, such as tuba and bass trombone, shares a
+staff if their starting instruments are written with the same transposition. A
+clarinet in A and one in B♭ stay on two staves.
 
 == Fretted instruments
 <fretted-instruments>
