@@ -83,6 +83,7 @@
     ("\\S-\\(-[du]\\)\\_>" 1 font-lock-builtin-face)
     ("\\(?:^\\|[^[:alnum:]]\\)\\(#[[:alpha:]_][[:alnum:]_-]*\\)" 1 font-lock-function-name-face)
     ("#let\\s-+\\([[:alpha:]][[:alnum:]_-]*\\)" 1 font-lock-variable-name-face)
+    ("#show\\s-+[[:alpha:]-]+\\.\\(where\\)(" 1 font-lock-function-name-face)
     ("@[[:alnum:]_][[:alnum:]_-]*" . font-lock-constant-face)
     ("\\([[:alpha:]_][[:alnum:]_-]*\\)\\s-*:" 1 font-lock-property-name-face)
     (":|:\\|:|\\||[|.:!]?" . font-lock-builtin-face)
@@ -155,7 +156,9 @@
      :language 'rastrum :feature 'keyword
      '(["#let" "#include" "#set" "#show"] @font-lock-keyword-face
        (command name: (command_name) @font-lock-function-name-face)
-       (set_rule element: (word) @font-lock-type-face))
+       (set_rule element: (word) @font-lock-type-face)
+       (where_selector element: (word) @font-lock-type-face)
+       (where) @font-lock-function-name-face)
      :language 'rastrum :feature 'constant
      '((label) @font-lock-constant-face
        (dynamic) @font-lock-constant-face

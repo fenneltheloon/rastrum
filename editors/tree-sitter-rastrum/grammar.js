@@ -93,10 +93,13 @@ module.exports = grammar({
     set_rule: $ => prec.right(seq('#set', field('element', $.word), optional(field('arguments', $.arguments)))),
     show_rule: $ => seq(
       '#show',
-      optional(field('selector', choice($.word, $.string, $.label, $.call))),
+      optional(field('selector', choice($.word, $.string, $.label, $.call, $.where_selector))),
       ':',
       optional(field('transform', $.transform)),
     ),
+    // `lyrics.where(verse: 2)`: the texts of an element with these fields.
+    where_selector: $ => seq(field('element', $.word), field('method', $.where), field('arguments', $.arguments)),
+    where: _ => token.immediate('.where'),
     transform: _ => token(prec(-1, /[^\n]+/)),
 
     string: $ => seq('"', repeat(choice($.escape, token.immediate(prec(1, /[^"\\\n]+/)))), '"'),

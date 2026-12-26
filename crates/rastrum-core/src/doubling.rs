@@ -318,14 +318,16 @@ fn voice(src: &Staff, vi: usize, here: &dyn Fn(Frac) -> bool, spans: &[(Frac, Fr
             if stop <= t {
                 break;
             }
+            // What fills in is under the rules in music in effect there.
+            let filler = |at: Frac, dur: Frac, log: u8, dots: u8, kind: EvKind| Event { scope: src.scope_at(at).unwrap_or(0), ..Event::new(at, dur, log, dots, kind, Span::default()) };
             if !rests || span.is_none() {
-                out.push(None, Event::new(t, stop - t, 0, 0, EvKind::Skip, Span::default()));
+                out.push(None, filler(t, stop - t, 0, 0, EvKind::Skip));
             } else if t == b.start && stop == b.end() {
-                out.push(None, Event::new(t, b.len, 1, 0, EvKind::MeasureRest, Span::default()));
+                out.push(None, filler(t, b.len, 1, 0, EvKind::MeasureRest));
             } else {
                 let mut at = t;
                 for (log, dots, d) in beat_rests(t - b.start, stop - b.start, &b.time) {
-                    out.push(None, Event::new(at, d, log, dots, EvKind::Rest, Span::default()));
+                    out.push(None, filler(at, d, log, dots, EvKind::Rest));
                     at = at + d;
                 }
             }

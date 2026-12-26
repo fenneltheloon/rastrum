@@ -49,6 +49,14 @@ pub fn hover(text: &str, offset: usize, events: &[EventInfo]) -> Option<(String,
             return Some((format!("```rastrum\n#{word}\n```\nVariable: inserts the music of `#let {word} = [ … ]`."), w.start - 1..w.end));
         }
     }
+    // A field of `#show element.where(…)`.
+    if b.get(w.end) == Some(&b':') {
+        if let Some((e, _)) = crate::complete::where_args(text, w.start) {
+            if let Some(f) = e.fields().find(|f| f.name == word) {
+                return Some((format!("`{}`: {}, e.g. `{}`\n\n{}", f.name, f.kind.describe(), f.example, f.doc), w));
+            }
+        }
+    }
     let cx = syntax::context(text, offset);
     if let Some(node) = &cx.in_args {
         // A setting of `#set element(…)`.
@@ -145,6 +153,10 @@ pub fn element_doc(name: &str) -> Option<String> {
         if !e.defaults.is_empty() {
             s.push_str(&format!("\n\nBy default: `#show {}: set text({})`", e.name, e.defaults));
         }
+        let fields: Vec<String> = e.fields().map(|f| format!("`{}`", f.name)).collect();
+        if !fields.is_empty() {
+            s.push_str(&format!("\n\nFields for `#show {}.where(…)`: {}", e.name, fields.join(", ")));
+        }
         return Some(s);
     }
     Style::docs().into_iter().find(|g| g.key == name).map(|g| format!("**{}** style group: {}\n\n{}\n\n`rastrum style {}` lists its settings.", g.key, g.title, g.doc, g.key))
@@ -190,6 +202,8 @@ mod tests {
         assert!(at("#part(vio|lin1)[ c1 ]").unwrap().contains("Violin"));
         let n = at("#key(d, major)\n#part(flute)[ c'4 f|4 ]").unwrap();
         assert!(n.contains("F♯") && n.contains("bar 1, beat 2"), "{n}");
+        assert!(at("#show lyrics.where(ver|se: 2): upper").unwrap().contains("counted from 1"));
+        assert!(at("#show lyr|ics.where(verse: 2): upper").unwrap().contains("`verse`, `text`"));
         assert!(at("#set be|ams(thickness: 0.6)").unwrap().contains("style group"));
     }
 }

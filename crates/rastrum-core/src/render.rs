@@ -12,6 +12,7 @@ use serde::Serialize;
 
 use crate::glyphs::{glyph, GlyphData};
 use crate::measure::{Extent, Text};
+use crate::rules::FieldValue;
 use crate::Diagnostic;
 
 #[derive(Clone, Debug, Serialize)]
@@ -51,6 +52,27 @@ pub struct TextItem {
     /// an ossia staff is reduced afterwards.
     #[serde(skip)]
     pub(crate) probe: Option<(u128, f64)>,
+    /// What show rules can select it by, besides what it says (see
+    /// [`crate::rules::Field`]).
+    #[serde(skip)]
+    pub(crate) fields: Vec<(&'static str, FieldValue)>,
+    /// The scope it was laid out with, where rules with fields gave it
+    /// another one since (see `rules::resolve_fields`).
+    #[serde(skip)]
+    pub(crate) laid_out_scope: Option<u32>,
+}
+
+impl TextItem {
+    /// What it says, without formatting.
+    pub(crate) fn plain_text(&self) -> std::borrow::Cow<'_, str> {
+        if !self.plain.is_empty() {
+            self.plain.as_str().into()
+        } else if self.markup {
+            markup_plain(&self.text).into()
+        } else {
+            self.text.as_str().into()
+        }
+    }
 }
 
 /// The frame of an enclosed text, in staff spaces. The host draws it round
@@ -531,6 +553,8 @@ pub struct Canvas {
     pub max_x: f64,
     /// The rules scope of the texts drawn now (see [`TextItem::scope`]).
     pub scope: u32,
+    /// The fields of the texts drawn now (see [`TextItem::fields`]).
+    pub(crate) fields: Vec<(&'static str, FieldValue)>,
     /// The box of everything drawn, (x0, y0, x1, y1), for skylines.
     pub boxes: Vec<[f64; 4]>,
     /// The colour drawn in now (`None`: black).
@@ -792,24 +816,40 @@ impl Canvas {
     /// Plain text that goes in an enclosure of `shape`, if that draws one.
     #[allow(clippy::too_many_arguments)]
     fn enclosable(&mut self, x: f64, y: f64, text: String, size: f64, anchor: &'static str, style: &'static str, role: &'static str, shape: &str) {
-        let t = Text::plain(role, self.scope, &text, size).styled(style).enclosed(shape);
+        let t = Text::plain(role, self.scope, &text, size).with(&self.fields).styled(style).enclosed(shape);
         let (e, probe) = (t.extent(), t.key().map(|k| (k, size)));
         self.grow_text(x, y, e, anchor);
-        self.texts.push(TextItem { x, y, text, size, anchor, style, role, markup: false, args: String::new(), scope: self.scope, enclosure: None, plain: String::new(), probe });
+        self.texts.push(TextItem { x, y, text, size, anchor, style, role, markup: false, args: String::new(), scope: self.scope, enclosure: None, plain: String::new(), probe, fields: self.fields.clone(), laid_out_scope: None });
     }
 
     /// Staff or system text: plain or Typst markup, with extra `text()`
     /// arguments. Without a measured extent, the width of markup is estimated from
     /// its visible characters.
     pub fn markup(&mut self, x: f64, y: f64, text: &str, markup: bool, size: f64, anchor: &'static str, style: &'static str, role: &'static str, args: &str) {
-        let t = Text { role, style, scope: self.scope, text, markup, args, size, framed: false };
+        let t = Text { role, style, scope: self.scope, text, markup, args, size, framed: false, fields: &self.fields };
         let (e, probe) = (t.extent(), t.key().map(|k| (k, size)));
         self.grow_text(x, y, e, anchor);
         if markup && !markup_dynamics(text).is_empty() {
             // Dynamic glyphs (`#p`) hang further below the baseline than letters.
             self.grow(x, y, x, y + 0.9);
         }
-        self.texts.push(TextItem { x, y, text: text.to_string(), size, anchor, style, role, markup, args: args.to_string(), scope: self.scope, enclosure: None, plain: String::new(), probe });
+        self.texts.push(TextItem { x, y, text: text.to_string(), size, anchor, style, role, markup, args: args.to_string(), scope: self.scope, enclosure: None, plain: String::new(), probe, fields: self.fields.clone(), laid_out_scope: None });
+    }
+
+    /// Draw texts with these fields (see [`crate::rules::Field`]).
+    pub fn with_fields<R>(&mut self, fields: &[(&'static str, FieldValue)], f: impl FnOnce(&mut Self) -> R) -> R {
+        let outer = std::mem::replace(&mut self.fields, fields.to_vec());
+        let r = f(self);
+        self.fields = outer;
+        r
+    }
+
+    /// Draw texts under the rules of `scope`.
+    pub fn in_scope<R>(&mut self, scope: u32, f: impl FnOnce(&mut Self) -> R) -> R {
+        let outer = std::mem::replace(&mut self.scope, scope);
+        let r = f(self);
+        self.scope = outer;
+        r
     }
 
     /// [`Canvas::text`] under the rules of `scope`.
@@ -826,7 +866,7 @@ impl Canvas {
     #[allow(clippy::too_many_arguments)]
     pub fn enclosed_text(&mut self, scope: u32, x: f64, y: f64, text: impl Into<String>, size: f64, anchor: &'static str, style: &'static str, role: &'static str, shape: &str, stroke: f64, pad_x: f64) {
         let text = text.into();
-        let extent = Text::plain(role, scope, &text, size).styled(style).enclosed(shape).extent();
+        let extent = Text::plain(role, scope, &text, size).with(&self.fields).styled(style).enclosed(shape).extent();
         let w = extent.width;
         let outer = std::mem::replace(&mut self.scope, scope);
         self.enclosable(x, y, text, size, anchor, style, role, shape);
@@ -864,7 +904,7 @@ impl Canvas {
             _ => x,
         };
         self.grow(x0, y - d.top.max(0.6) * size, x0 + w, y - d.bottom.min(0.0) * size);
-        self.texts.push(TextItem { x, y, text: d.markup.clone(), size, anchor, style: "normal", role: "chord", markup: true, args: String::new(), scope: self.scope, enclosure: None, plain: d.plain.clone(), probe: None });
+        self.texts.push(TextItem { x, y, text: d.markup.clone(), size, anchor, style: "normal", role: "chord", markup: true, args: String::new(), scope: self.scope, enclosure: None, plain: d.plain.clone(), probe: None, fields: self.fields.clone(), laid_out_scope: None });
     }
 
     fn grow_text(&mut self, x: f64, y: f64, e: Extent, anchor: &str) {

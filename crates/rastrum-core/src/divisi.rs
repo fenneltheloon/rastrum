@@ -171,6 +171,7 @@ fn fill(st: &Staff, measures: &[Measure], from: Frac, to: Frac, kind: EvKind, sp
             let mut e = Event::new(at, d, log, dots, kind, span);
             e.measure = mi;
             e.bar = bi;
+            e.scope = st.scope_at(at).unwrap_or(0);
             out.push(e);
             at = at + d;
         }

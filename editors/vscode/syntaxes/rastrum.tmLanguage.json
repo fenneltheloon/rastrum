@@ -107,6 +107,35 @@
           "patterns": [{"include": "#arguments"}]
         },
         {
+          "comment": "`#show element.where(field: value)`: its transform is read by the two rules after it.",
+          "begin": "(#show)\\b[ \\t]*([A-Za-z_][A-Za-z0-9_-]*)\\.(where)(?=\\()",
+          "beginCaptures": {
+            "1": {"name": "keyword.control.rastrum"},
+            "2": {"name": "entity.name.type.element.rastrum"},
+            "3": {"name": "support.function.command.rastrum"}
+          },
+          "end": "(?<=\\))",
+          "patterns": [{"include": "#arguments"}]
+        },
+        {
+          "comment": "`: set text(…)` after `.where(…)`.",
+          "begin": "(?<=\\))[ \\t]*(:)[ \\t]*(set)[ \\t]+([A-Za-z_][A-Za-z0-9_-]*)(?=\\()",
+          "beginCaptures": {
+            "1": {"name": "punctuation.separator.rastrum"},
+            "2": {"name": "keyword.control.rastrum"},
+            "3": {"name": "entity.name.type.element.rastrum"}
+          },
+          "end": "(?<=\\))",
+          "patterns": [{"include": "#arguments"}]
+        },
+        {
+          "comment": "`: transform` after `.where(…)`, to the end of the line. Not a repeat barline after a slur, `) :|`.",
+          "begin": "(?<=\\))[ \\t]*(:)(?![|:])[ \\t]*",
+          "beginCaptures": {"1": {"name": "punctuation.separator.rastrum"}},
+          "end": "$|;|(?=\\])",
+          "patterns": [{"include": "#values"}]
+        },
+        {
           "comment": "`#show element: set text(…)` ends at its closing parenthesis.",
           "begin": "(#show)\\b[ \\t]*(?:(@[A-Za-z0-9_-]+)|(\"(?:\\\\.|[^\"\\\\])*\")|(regex)\\(\\s*(\"(?:\\\\.|[^\"\\\\])*\")\\s*\\)|([A-Za-z_][A-Za-z0-9_-]*)(?:[.(][^:\\n]*)?)?[ \\t]*(:)[ \\t]*(set)[ \\t]+([A-Za-z_][A-Za-z0-9_-]*)(?=\\()",
           "beginCaptures": {
@@ -155,6 +184,7 @@
       "patterns": [
         {"name": "comment.line.double-slash.rastrum", "match": "(?<![^\\s\\[])//.*$"},
         {"include": "#comments"},
+        {"include": "#rules"},
         {"include": "#string"},
         {"name": "keyword.control.rastrum", "match": "#include\\b"},
         {"name": "keyword.operator.barline.rastrum", "match": "(?<![^\\s\\[])\\|[|.]?(?=[\\s\\]]|$)"},

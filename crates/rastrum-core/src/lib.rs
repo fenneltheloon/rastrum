@@ -419,6 +419,7 @@ pub(crate) fn engrave_parsed(parsed: &incremental::Parsed, opts: &Options) -> Re
     };
     render::resolve_links(&mut out.systems, &score, sources);
     out.scopes = rules::flatten(&base_rules(&doc), &doc.scopes);
+    rules::resolve_fields(&mut out);
     out.labels = doc.parts.iter().map(|p| p.handle.clone()).collect();
     out.part_scores = part_scores(&parsed.doc);
     out.diagnostics = diags;
