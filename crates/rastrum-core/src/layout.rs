@@ -19,6 +19,7 @@ use crate::render::{text_width, Canvas, Drawn, Enclosure, Output, PageOut, Syste
 use crate::style::Style;
 use crate::Options;
 
+mod places;
 mod fingering;
 mod lines;
 mod tab;
@@ -1402,7 +1403,7 @@ impl<'a> Engraver<'a> {
                     }
                     let mut left = sh.left;
                     if st.clefs.iter().any(|(t, _)| *t == e.time && !t.is_zero() && *t != m.start) {
-                        left += 3.0;
+                        left += 3.0 + places::start_key_room(st, e.time);
                     }
                     if let Some((k, old)) = st.inner_key_at(e.time).filter(|_| e.time != m.start && st.tab.is_none()) {
                         left += self.mid_key_room(k, old);
@@ -1573,7 +1574,7 @@ impl<'a> Engraver<'a> {
         u.springs = Some(Springs { times, lead, lead_gap, gaps, mins, tail });
         // Key / time changes at the start of the measure (drawn when not at a system start).
         let mut cw = 0.0;
-        if m.key_change {
+        if self.shows_keys(u.first) {
             let maxk = s.staves.iter().map(|st| {
                 let b = st.bar_at(m.start);
                 st.keys[b].fifths().abs().max(st.keys[b.saturating_sub(1)].fifths().abs())
@@ -1689,6 +1690,15 @@ impl<'a> Engraver<'a> {
                 None => c.change_width(),
             })
             .fold(0.0, f64::max);
+        // So does a staff that starts here (`crate::doubling`).
+        let w = self
+            .s
+            .staves
+            .iter()
+            .filter(|st| places::starts(st, t))
+            .filter(|st| st.clefs_after.contains(&t))
+            .map(|st| st.clef_at(t).change_width())
+            .fold(w, f64::max);
         if w > 0.0 { w + CLEF_CHANGE_GAP + 0.4 } else { 0.0 }
     }
 
@@ -1707,7 +1717,7 @@ impl<'a> Engraver<'a> {
     // ── line breaking ───────────────────────────────────────────────────
     fn name_of(&self, p: &crate::model::Part, first: bool, t: Frac) -> Option<String> {
         let show = self.st.names.show.as_str();
-        if show == "none" || (self.s.parts.len() == 1 && (!self.st.names.single_part || !first)) {
+        if matches!(show, "none" | "staves") || (self.s.parts.len() == 1 && (!self.st.names.single_part || !first)) {
             return None;
         }
         // After an instrument change, the new instrument's names.
@@ -1739,6 +1749,20 @@ impl<'a> Engraver<'a> {
     fn names_width(&self, first: bool) -> f64 {
         let mut w: f64 = 0.0;
         for p in &self.s.parts {
+            let slots = self.slots(p, None);
+            if !slots.is_empty() {
+                let times = std::iter::once(Frac::ZERO).chain(p.changes.iter().map(|c| c.time));
+                // Any of the staves may be shown alone, or with the others.
+                let sets = std::iter::once(slots.clone()).chain(slots.iter().map(|&s| vec![s])).collect::<Vec<_>>();
+                for (t, set) in times.flat_map(|t| sets.iter().map(move |s| (t, s))) {
+                    for (_, name) in self.place_names(p, first, t, set) {
+                        for line in name.split('\n') {
+                            w = w.max(text_width(line, self.st.text.name_size, false));
+                        }
+                    }
+                }
+                continue;
+            }
             // Any system may start after an instrument change.
             let times = std::iter::once(Frac::ZERO).chain(if first { vec![] } else { p.changes.iter().map(|c| c.time).collect() });
             for t in times {
@@ -1767,15 +1791,17 @@ impl<'a> Engraver<'a> {
         if self.s.staves.len() > 1 {
             sp = 0.5;
         }
-        if self.s.parts.iter().any(|p| p.staves.len() > 1 && p.grouping == StaffGrouping::Brace) {
+        if self.s.parts.iter().any(places::braced) {
             sp = sp.max(0.8 + self.st.brackets.brace_width);
         }
         if !self.bracket_groups().is_empty() {
-            let braces = self.s.parts.iter().any(|p| p.staves.len() > 1 && p.divisi.is_empty());
+            let braces = self.s.parts.iter().any(|p| p.staves.len() > 1 && p.divisi.is_empty() && (self.slots(p, None).is_empty() || places::braced(p)));
             sp = sp.max(1.4 + self.st.brackets.thickness + if braces { self.st.brackets.brace_width + 0.4 } else { 0.0 });
         }
         // Room for a sub-bracket outside the bracket.
         if self.st.divisi.sub_bracket && self.s.parts.iter().any(|p| p.divisi.iter().any(|d| d.mode == crate::ast::DivisiMode::Staves)) {
+            sp += 1.0;
+        } else if self.s.parts.iter().any(|p| self.slots(p, None).len() > 1) {
             sp += 1.0;
         }
         sp
@@ -1784,11 +1810,12 @@ impl<'a> Engraver<'a> {
     /// Clef, key, time and start-repeat positions at a system start.
     fn prefix(&self, unit: usize, first_system: bool) -> Prefix {
         let m = &self.s.measures[self.units[unit].first];
-        let clef_w = self.s.staves.iter().map(|st| glyph(st.clef_at(m.start).info().glyph).width()).fold(0.0, f64::max);
+        let there = || self.s.staves.iter().filter(|st| places::there(st, m.start));
+        let clef_w = there().map(|st| glyph(st.clef_at(m.start).info().glyph).width()).fold(0.0, f64::max);
         let clef_x = 0.8;
         let mut x = clef_x + clef_w + 0.9;
         let key_x = x;
-        let maxk = self.s.staves.iter().map(|st| st.key_at(m.start).fifths().abs()).max().unwrap_or(0);
+        let maxk = there().map(|st| st.key_at(m.start).fifths().abs()).max().unwrap_or(0);
         if maxk > 0 {
             x += maxk as f64 * (glyph("accidentalSharp").width() + 0.1) + 0.7;
         }
@@ -2195,6 +2222,7 @@ impl<'a> Engraver<'a> {
                 };
             }
         }
+        self.show_places(&mut vis, m_first, m_last);
         // Players who are on different instruments in the system are on staves
         // of their own, and otherwise on a shared one.
         for g in &s.condensed {
@@ -2299,15 +2327,19 @@ impl<'a> Engraver<'a> {
         // The staves without ossia staves: what barlines, brackets, names and
         // system marks go by.
         let main_vis: Vec<bool> = vis.iter().enumerate().map(|(i, v)| *v && s.staves[i].ossia.is_none()).collect();
-        let top_staff = main_vis.iter().position(|v| *v).unwrap_or(0);
-        let bottom_staff = main_vis.iter().rposition(|v| *v).unwrap_or(0);
+        // Staves drawn in one place, one after the other, stack as one: the
+        // first stands for them.
+        let lead: Vec<usize> = (0..staff_count).map(|i| if main_vis[i] { self.row_lead(i, m_first, m_last) } else { i }).collect();
+        let lead_vis: Vec<bool> = main_vis.iter().enumerate().map(|(i, v)| *v && lead[i] == i).collect();
+        let top_staff = lead_vis.iter().position(|v| *v).unwrap_or(0);
+        let bottom_staff = lead_vis.iter().rposition(|v| *v).unwrap_or(0);
 
-        let chord_staves = self.system_chord_staves(&main_vis);
+        let chord_staves = self.system_chord_staves(&lead_vis);
 
         // Draw each staff into its own canvas (y relative to its middle line).
         let mut canvases: Vec<Option<Canvas>> = vec![];
         for si in 0..staff_count {
-            if !vis[si] {
+            if !vis[si] || lead[si] != si {
                 canvases.push(None);
                 continue;
             }
@@ -2320,6 +2352,10 @@ impl<'a> Engraver<'a> {
                 self.draw_staff(&mut c, &plan.scaled(1.0 / k), si, sys_index, m_first, m_last, x0 / k, x_end / k, false, false, false);
                 canvases.push(Some(c.scaled(k)));
                 continue;
+            }
+            // The others in its place first, so that system marks clear them.
+            for i in (si + 1..staff_count).filter(|&i| lead[i] == si) {
+                self.draw_staff(&mut c, plan, i, sys_index, m_first, m_last, x0, x_end, false, false, false);
             }
             self.draw_staff(&mut c, plan, si, sys_index, m_first, m_last, x0, x_end, si == top_staff, si == bottom_staff, chord_staves[si]);
             canvases.push(Some(c));
@@ -2335,9 +2371,9 @@ impl<'a> Engraver<'a> {
                 if c.boxes.is_empty() {
                     continue;
                 }
-                if (si + 1..staff_count).any(|i| vis[i] && s.staves[i].part == s.staves[si].part) {
-                    between[si].push(c);
-                } else if let Some(own) = &mut canvases[si] {
+                if (si + 1..staff_count).any(|i| vis[i] && lead[i] == i && s.staves[i].part == s.staves[si].part) {
+                    between[lead[si]].push(c);
+                } else if let Some(own) = &mut canvases[lead[si]] {
                     // No staff to go between in this system: below its own.
                     let half = staff_half_height(&s.staves[si]) * self.staff_k(si);
                     let y = between_bounds(&c, own, half, &Canvas::new(), 0.0).0.max(half + self.st.dynamics.staff_distance);
@@ -2349,12 +2385,13 @@ impl<'a> Engraver<'a> {
 
         // Vertical stacking.
         let mut mids = vec![f64::NAN; staff_count];
+        let half_of = |si: usize| (si..staff_count).filter(|&i| i == si || lead[i] == si).map(|i| staff_half_height(&s.staves[i]) * self.staff_k(i)).fold(0.0, f64::max);
         let mut prev: Option<usize> = None;
         for si in 0..staff_count {
             let Some(c) = &canvases[si] else { continue };
             let st = &s.staves[si];
             let k = self.staff_k(si);
-            let half = staff_half_height(st) * k;
+            let half = half_of(si);
             let top_ext = c.min_y.min(-half).min(-2.0 * k);
             let y = match prev {
                 None => -top_ext,
@@ -2362,7 +2399,7 @@ impl<'a> Engraver<'a> {
                     let ps = &s.staves[pi];
                     let pc = canvases[pi].as_ref().unwrap();
                     let pk = self.staff_k(pi);
-                    let prev_bot = pc.max_y.max(staff_half_height(ps) * pk).max(2.0 * pk);
+                    let prev_bot = pc.max_y.max(half_of(pi)).max(2.0 * pk);
                     let min_gap = if st.ossia.is_some() || ps.ossia.is_some() {
                         self.st.staves.gap_within_part.min(3.0)
                     } else if ps.part == st.part {
@@ -2371,7 +2408,7 @@ impl<'a> Engraver<'a> {
                         self.st.staves.gap
                     };
                     let need = prev_bot + self.st.staves.clearance - top_ext;
-                    let ph = staff_half_height(ps) * pk;
+                    let ph = half_of(pi);
                     let mut dist = need.max(min_gap + ph + half);
                     let lines = if ps.part == st.part { std::mem::take(&mut between[pi]) } else { vec![] };
                     // How near the staves a line can go: its middle from the
@@ -2392,6 +2429,9 @@ impl<'a> Engraver<'a> {
             mids[si] = y;
             prev = Some(si);
         }
+        for si in 0..staff_count {
+            mids[si] = mids[lead[si]];
+        }
         let mut sys = Canvas::new();
         for (si, c) in canvases.into_iter().enumerate() {
             if let Some(c) = c {
@@ -2407,10 +2447,30 @@ impl<'a> Engraver<'a> {
             self.draw_barlines(c, plan, &mids, &main_vis, x0);
             self.draw_ossia_barlines(c, plan, &mids, &vis, x0);
         });
-        self.draw_brackets(&mut sys, &mids, &main_vis, x0);
+        let t0 = s.measures[first_unit.first].start;
+        let start_vis: Vec<bool> = main_vis.iter().enumerate().map(|(i, v)| *v && places::there(&s.staves[i], t0)).collect();
+        self.draw_brackets(&mut sys, &mids, &start_vis, x0, t0);
         for p in &s.parts {
+            // A player's staves for several instruments: each named.
+            let slots = self.slots(p, Some(&start_vis));
+            if !slots.is_empty() {
+                let size = self.st.text.name_size;
+                sys.scope = p.scope;
+                for (slot, name) in self.place_names(p, sys_index == 0, t0, &slots) {
+                    let shown: Vec<usize> = p.staves.clone().filter(|&i| start_vis[i] && s.staves[i].place.as_ref().is_some_and(|x| x.slot == slot)).collect();
+                    let (Some(&a), Some(&b)) = (shown.first(), shown.last()) else { continue };
+                    let lines: Vec<&str> = name.split('\n').collect();
+                    let cy = (mids[a] + mids[b]) / 2.0 + size * 0.33 - (lines.len() as f64 - 1.0) * size * 0.6;
+                    sys.linked((a, 0, 0), Drawn::Part, |sys| {
+                        for (li, line) in lines.iter().enumerate() {
+                            sys.text(x0 - self.bracket_space() - 1.0, cy + li as f64 * size * 1.2, *line, size, "end", "normal", "name");
+                        }
+                    });
+                }
+                sys.scope = 0;
+                continue;
+            }
             // Divided staves: each named on its own.
-            let t0 = s.measures[first_unit.first].start;
             if p.staves.clone().any(|i| main_vis[i] && s.staves[i].divisi.is_some()) {
                 let size = self.st.text.name_size;
                 sys.scope = p.scope;
@@ -2560,7 +2620,7 @@ impl<'a> Engraver<'a> {
         let st = &s.staves[si];
         let o = st.ossia.as_ref()?;
         let p = &s.parts[st.part];
-        let ok = |i: &usize| vis[*i] && s.staves[*i].ossia.is_none();
+        let ok = |i: &usize| vis[*i] && s.staves[*i].ossia.is_none() && o.segments.iter().any(|g| places::there(&s.staves[*i], g.0));
         if o.above { (si + 1..p.staves.end).find(ok) } else { (p.staves.start..si).rev().find(ok) }
     }
 
@@ -2658,12 +2718,15 @@ impl<'a> Engraver<'a> {
         let s = self.s;
         let spans = self.barline_spans(vis);
         let shown: Vec<usize> = (0..s.staves.len()).filter(|&i| vis[i]).collect();
+        let (Some(&first), Some(&last)) = (shown.first(), shown.last()) else { return };
         // System start line.
-        if shown.len() > 1 {
-            c.line(x0, self.staff_top(mids, shown[0]), x0, self.staff_bot(mids, *shown.last().unwrap()), self.st.barlines.thin_thickness);
+        let t0 = s.measures[self.units[plan.units.start].first].start;
+        let at_start = self.at_barline(first, last, vis, t0, false, true);
+        if at_start.len() > 1 {
+            let (top, bottom) = self.reach(mids, &at_start);
+            c.line(x0, top, x0, bottom, self.st.barlines.thin_thickness);
         }
-        let span_mids = |a: usize, b: usize| -> (Vec<f64>, Vec<&Staff>) {
-            let idx: Vec<usize> = (a..=b).filter(|&i| vis[i]).collect();
+        let span_mids = |idx: &[usize]| -> (Vec<f64>, Vec<&Staff>) {
             (idx.iter().map(|&i| mids[i]).collect(), idx.iter().map(|&i| &s.staves[i]).collect())
         };
         for ui in plan.units.clone() {
@@ -2676,13 +2739,20 @@ impl<'a> Engraver<'a> {
             }
             let end = s.measures[u.last].start + s.measures[u.last].len;
             if s.measures[u.last].split_end && self.split_bar_mark() {
-                self.draw_split_bar_mark(c, x, mids, &shown);
+                self.draw_split_bar_mark(c, x, mids, &self.at_barline(first, last, vis, end, true, false));
             }
             for &(a, b) in &spans {
-                let (ms, sts) = span_mids(a, b);
+                // Through the staves that end here, and those that start.
+                let idx = self.at_barline(a, b, vis, end, true, ui + 1 < plan.units.end);
+                if idx.is_empty() {
+                    continue;
+                }
+                let (top, bottom) = self.reach(mids, &idx);
+                // The dots of a start repeat are on the staves that go on.
+                let (ms, sts) = span_mids(&self.at_barline(a, b, vis, end, kind != BarType::RepeatStart, kind == BarType::RepeatStart));
                 let from = c.boxes.len();
-                self.barline(c, x, self.staff_top(mids, a), self.staff_bot(mids, b), kind, &ms, &sts);
-                self.link_barline(c, from, end, (a..=b).filter(|&i| vis[i]), mids);
+                self.barline(c, x, top, bottom, kind, &ms, &sts);
+                self.link_barline(c, from, end, idx.iter().copied(), mids);
             }
         }
         // Start-repeat at the beginning of the system.
@@ -2690,10 +2760,15 @@ impl<'a> Engraver<'a> {
         if let Some(rx) = pf.repeat_x {
             let start = s.measures[self.units[plan.units.start].first].start;
             for &(a, b) in &spans {
-                let (ms, sts) = span_mids(a, b);
+                let idx = self.at_barline(a, b, vis, start, false, true);
+                if idx.is_empty() {
+                    continue;
+                }
+                let (ms, sts) = span_mids(&idx);
+                let (top, bottom) = self.reach(mids, &idx);
                 let from = c.boxes.len();
-                self.barline(c, x0 + rx, self.staff_top(mids, a), self.staff_bot(mids, b), BarType::RepeatStart, &ms, &sts);
-                self.link_barline(c, from, start, (a..=b).filter(|&i| vis[i]), mids);
+                self.barline(c, x0 + rx, top, bottom, BarType::RepeatStart, &ms, &sts);
+                self.link_barline(c, from, start, idx.iter().copied(), mids);
             }
         }
         // Double barlines before key changes inside bars: through each run of
@@ -2716,7 +2791,7 @@ impl<'a> Engraver<'a> {
                     times.sort();
                     times.dedup();
                     for t in times {
-                        let changes = |i: usize| vis[i] && s.staves[i].tab.is_none() && s.staves[i].inner_key_at(t).is_some();
+                        let changes = |i: usize| vis[i] && places::there(&s.staves[i], t) && s.staves[i].tab.is_none() && s.staves[i].inner_key_at(t).is_some();
                         for &(a, b) in &spans {
                             let mut i = a;
                             while i <= b {
@@ -2764,12 +2839,16 @@ impl<'a> Engraver<'a> {
                 let own = st.bars.windows(2).filter(|_| !m.aligned).map(|w| (w[1].start, w[0].bar_end));
                 let inside = |b: &(Frac, BarType)| b.0 > m.start && b.0 < m.start + m.len;
                 for (t, kind) in own.chain(st.inner_bars.iter().copied()).filter(inside) {
+                    let idx = self.at_barline(idx[0], *idx.last().unwrap(), vis, t, true, false);
+                    if idx.is_empty() {
+                        continue;
+                    }
                     let x = self.inner_bar_x(plan, t, mi);
-                    let last = *idx.last().unwrap();
+                    let (top, bottom) = self.reach(mids, &idx);
                     let ms: Vec<f64> = idx.iter().map(|&i| mids[i]).collect();
                     let sts: Vec<&Staff> = idx.iter().map(|&i| &s.staves[i]).collect();
                     let from = c.boxes.len();
-                    self.barline(c, x, self.staff_top(mids, first), self.staff_bot(mids, last), kind, &ms, &sts);
+                    self.barline(c, x, top, bottom, kind, &ms, &sts);
                     self.link_barline(c, from, t, idx.iter().copied(), mids);
                 }
             }
@@ -2849,13 +2928,25 @@ impl<'a> Engraver<'a> {
         }
     }
 
-    fn draw_brackets(&self, c: &mut Canvas, mids: &[f64], vis: &[bool], x0: f64) {
+    fn draw_brackets(&self, c: &mut Canvas, mids: &[f64], vis: &[bool], x0: f64, t0: Frac) {
         let s = self.s;
         let bw = self.st.brackets.brace_width;
+        let sub_bracket = |c: &mut Canvas, shown: &[usize]| {
+            let (top, bot) = self.reach(mids, shown);
+            let x = x0 - self.bracket_space() + 0.35;
+            let w = 0.16;
+            c.rect(x, top, w, bot - top);
+            c.rect(x, top, 0.9, w);
+            c.rect(x, bot - w, 0.9, w);
+        };
         // Braces for multi-staff instruments.
         for p in &s.parts {
+            let (mut braced, several) = self.place_groups(p, vis, t0);
             let shown: Vec<usize> = p.staves.clone().filter(|&i| vis[i]).collect();
-            if shown.len() > 1 && p.grouping == StaffGrouping::Brace {
+            if shown.len() > 1 && p.grouping == StaffGrouping::Brace && self.slots(p, None).is_empty() {
+                braced.push(shown);
+            }
+            for shown in braced {
                 let top = self.staff_top(mids, shown[0]);
                 let bot = self.staff_bot(mids, *shown.last().unwrap());
                 let h = bot - top;
@@ -2864,21 +2955,18 @@ impl<'a> Engraver<'a> {
                 let sx = bw / g.width();
                 c.glyph_scaled("brace", x0 - 0.3 - bw, bot, sx, sy);
             }
+            // A sub-bracket joins one player's instruments.
+            if !several.is_empty() {
+                sub_bracket(c, &several);
+            }
         }
         // Sub-brackets joining a section's divided staves, outside the bracket.
         if self.st.divisi.sub_bracket {
             for p in s.parts.iter().filter(|p| !p.divisi.is_empty()) {
                 let shown: Vec<usize> = p.staves.clone().filter(|&i| vis[i] && s.staves[i].divisi.is_some()).collect();
-                if shown.len() < 2 {
-                    continue;
+                if shown.len() >= 2 {
+                    sub_bracket(c, &shown);
                 }
-                let top = self.staff_top(mids, shown[0]);
-                let bot = self.staff_bot(mids, *shown.last().unwrap());
-                let x = x0 - self.bracket_space() + 0.35;
-                let w = 0.16;
-                c.rect(x, top, w, bot - top);
-                c.rect(x, top, 0.9, w);
-                c.rect(x, bot - w, 0.9, w);
             }
         }
         // Brackets for instrument families.
@@ -2890,7 +2978,7 @@ impl<'a> Engraver<'a> {
             }
             let top = self.staff_top(mids, shown[0]);
             let bot = self.staff_bot(mids, *shown.last().unwrap());
-            let has_brace = s.parts[a..=b].iter().any(|p| p.staves.len() > 1 && p.grouping == StaffGrouping::Brace);
+            let has_brace = s.parts[a..=b].iter().any(places::braced);
             let bx = x0 - 0.7 - t - if has_brace { bw + 0.4 } else { 0.0 };
             c.rect(bx, top - 0.25, t, bot - top + 0.5);
             let sc = t / 0.5;
@@ -2964,7 +3052,7 @@ impl<'a> Engraver<'a> {
         // Staff lines: over the system, or an ossia staff's music in it.
         let line_runs: Vec<(f64, f64)> = match &st.ossia {
             Some(o) => o.segments.iter().filter_map(|g| self.ossia_extent(plan, si, g.0, g.1, x0, x_end)).collect(),
-            None => vec![(x0, x_end)],
+            None => self.line_runs(plan, si, x0, x_end),
         };
         c.in_color(self.staff_color(), |c| {
             for &(a, b) in &line_runs {
@@ -2990,7 +3078,7 @@ impl<'a> Engraver<'a> {
             }
         }
         // Prefix: clef, key, time (an ossia staff's only where it is there).
-        let at_start = st.ossia.as_ref().is_none_or(|o| o.segments.iter().any(|g| g.0 <= m0.start && g.1 > m0.start));
+        let at_start = places::there(st, m0.start) && st.ossia.as_ref().is_none_or(|o| o.segments.iter().any(|g| g.0 <= m0.start && g.1 > m0.start));
         let pf = self.prefix(plan.units.start, sys_index == 0);
         let clef = st.clef_at(m0.start);
         let ci = clef.info();
@@ -3009,7 +3097,7 @@ impl<'a> Engraver<'a> {
         }
 
         // Bar numbers.
-        if st.ossia.is_none() {
+        if st.ossia.is_none() && self.row_lead(si, m_first, m_last) == si {
             self.draw_bar_numbers(c, plan, si, sys_index, m_first, x0, is_top);
         }
 
@@ -3017,14 +3105,14 @@ impl<'a> Engraver<'a> {
         for ui in plan.units.clone().skip(1) {
             let u = &self.units[ui];
             let m = &s.measures[u.first];
-            if st.ossia.as_ref().is_some_and(|o| !o.segments.iter().any(|g| g.0 < m.start && g.1 > m.start)) {
+            if !places::there(st, m.start) || st.ossia.as_ref().is_some_and(|o| !o.segments.iter().any(|g| g.0 < m.start && g.1 > m.start)) {
                 continue;
             }
             let mut cx = plan.unit_x[ui - plan.units.start] - u.change_width + 0.5 + self.clef_after_width(m.start);
             let bi = st.bar_at(m.start);
             let b = &st.bars[bi];
-            if m.key_change {
-                if b.start == m.start && b.key_change {
+            if self.shows_keys(u.first) {
+                if b.start == m.start && b.key_change && !places::starts(st, m.start) {
                     cx = c.linked((si, 0, 0), Drawn::Key(m.start), |c| self.draw_key(c, cx, st.keys[bi], Some(st.keys[bi.saturating_sub(1)]), st.clef_at(m.start)));
                     cx += 0.6;
                 } else {
@@ -3045,7 +3133,7 @@ impl<'a> Engraver<'a> {
                 continue;
             }
             for b in &st.bars {
-                if b.start > m.start && b.start < m.start + m.len && b.show_time {
+                if b.start > m.start && b.start < m.start + m.len && b.show_time && places::there(st, b.start) {
                     let bx = self.inner_bar_x(plan, b.start, mi);
                     c.linked((si, 0, 0), Drawn::Time(b.start), |c| self.draw_time(c, bx + 0.7, &b.time));
                 }
@@ -3059,7 +3147,7 @@ impl<'a> Engraver<'a> {
             let mi = s.measure_at(*t);
             // A change at the start of the next system is announced at the
             // end of this one (Gould, p. 7).
-            let warning = mi == m_last + 1 && *t == s.measures[mi].start && st.ossia.is_none() && !st.clefs_after.contains(t);
+            let warning = mi == m_last + 1 && *t == s.measures[mi].start && st.ossia.is_none() && !st.clefs_after.contains(t) && st.place.as_ref().is_none_or(|p| p.there_before(*t));
             if !warning && (mi < m_first || mi > m_last || *t == s.measures[m_first].start) {
                 continue;
             }
@@ -3072,8 +3160,9 @@ impl<'a> Engraver<'a> {
             let k = clef.change_scale();
             c.linked((si, 0, 0), Drawn::Clef(*t), |c| c.glyph_scaled(g, gx, ypos(info.glyph_pos), k, k));
         }
+        self.draw_start_keys(c, plan, si, m_first, m_last);
         // Key changes inside bars: just before the notes there.
-        for (t, k, old) in &st.inner_keys {
+        for (t, k, old) in st.inner_keys.iter().filter(|k| places::there(st, k.0)) {
             let mi = s.measure_at(*t);
             if mi < m_first || mi > m_last || *t == s.measures[mi].start {
                 continue;
@@ -3197,7 +3286,7 @@ impl<'a> Engraver<'a> {
         } else {
             // Left of a key change at the same time.
             let key_room = st.inner_key_at(t).map_or(0.0, |(k, old)| self.mid_key_room(k, old));
-            ex - clef.change_width() - 0.8 - self.max_left_at(si, t) - key_room
+            ex - clef.change_width() - 0.8 - self.max_left_at(si, t) - key_room - places::start_key_room(st, t)
         }
     }
 
@@ -4932,7 +5021,7 @@ impl<'a> Engraver<'a> {
                     let below = match place {
                         "above" => false,
                         "below" => true,
-                        _ => st.index_in_part == 0,
+                        _ => st.place.as_ref().map_or(st.index_in_part, |p| p.row) == 0,
                     };
                     let show = match p.show.as_deref() {
                         Some(sh) => sh,

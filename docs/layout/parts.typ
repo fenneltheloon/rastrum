@@ -71,7 +71,8 @@ The part's name is the `instrument` header field, which a part score fills in
 with the part's `name` when the file does not give one. A part score that
 several players share keeps the names before their staves, to tell them apart,
 and puts their names together at the top, unless the file names it:
-`#set info(instrument: [Flutes 1–2])`.
+`#set info(instrument: [Flutes 1–2])`. So does a player with
+#cross-link("/guide/doublings.typ", reference: <percussionists>)[a staff for each instrument].
 
 #table(
   columns: 2,

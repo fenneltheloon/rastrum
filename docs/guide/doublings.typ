@@ -15,7 +15,9 @@ Most players hold one instrument for a whole work, and their label can simply
 be the instrument (`#part(oboe)`). A player who #emph[doubles], such as a flautist
 who also plays piccolo, a clarinettist with clarinets in B♭ and A, or a reed
 player with clarinet, saxophone and flute, starts on one instrument and changes
-to others. Their music stays in one part, on one staff, and in one part score.
+to others. Their music stays in one part and in one part score, on a staff that
+changes with the instrument or on a staff for each (see
+#link(<another-kind-of-staff>)[Another kind of staff]).
 
 = The starting instrument
 <the-starting-instrument>
@@ -114,21 +116,131 @@ Write these rules at the top of the file, or in `#score[ … ]` or
 `#parts[ … ]` for one kind of output: `#score[ #show instrument-change: none ]`
 leaves the warnings out of the full score.
 
-== What can change
-<what-can-change>
-An instrument change keeps the staff the player reads, so the new instrument
-needs:
+= Another kind of staff
+<another-kind-of-staff>
+Flute and piccolo are read from the same staff. A triangle and a glockenspiel
+are not, nor are a flute and a piano, or a guitar and a mandolin in tablature.
+There are two ways to write such a change:
 
-- the same number of staves (no flute to piano),
-- the same kind of staff: pitched or percussion, with the same number of
-  lines,
-- no tablature: changes to and from fretted instruments are not supported yet.
+- #strong[The staff changes] (`staff: change`). From the change on, it has the new
+  instrument's lines, clef, key signature, tablature and number of staves. This
+  suits a player who puts one instrument down to play another. Gould (_Behind
+  Bars_, "Stave layout for a doubling part") asks for it: more staves suggest more
+  players.
+- #strong[Each instrument has a staff of its own] (`staff: new`). This suits a player
+  who attends to several instruments at once, even if only one sounds at a time.
 
-Anything else is an error. For now, write that music as a part of its own.
+By default (`staff: auto`) Rastrum chooses: a percussionist's instruments get a
+staff for each kind they need, and for everyone else the staff changes.
 
-#example(fail: true, ```rastrum
-#part(perc1, instrument: triangle)[ x4 x x x | #set instrument(glockenspiel) c1 ]
-```)
+== Percussionists
+<percussionists>
+```rastrum
+#set layout(bars-per-system: 3)
+#time(4/4)
+#key(d, major)
+#part(perc1, name: "Percussion 1", short: "Perc. 1", instrument: triangle)[
+  x4 x x x | x2 r |
+  #set instrument(glockenspiel) d4 e f a |
+  #set instrument(triangle) x4 x #set instrument(glockenspiel) f8 e d4 |
+  R | #set instrument(snare-drum) x8 x x x x4 x |.
+]
+```
+
+- Instruments that need the same kind of staff share it: above, the snare drum
+  is on the triangle's line. Xylophone and vibraphone share one staff too.
+- A thin bracket joins the player's staves, and each is named, in the player's
+  part score as well.
+- A system shows only the staves that play in it.
+  `#set instrument-change(hide-unused: false)` shows them all in every system.
+- The warnings and names in the music are printed when an instrument first
+  appears on a staff. Going back to a staff that already shows the instrument
+  prints neither.
+
+For the same music on one staff, choose `change`:
+
+```rastrum
+#set layout(bars-per-system: 3)
+#set instrument-change(staff: change)
+#time(4/4)
+#key(d, major)
+#part(perc1, name: "Percussion 1", short: "Perc. 1", instrument: triangle)[
+  x4 x x x | x2 r |
+  #set instrument(glockenspiel) d4 e f a |
+  #set instrument(triangle) x4 x #set instrument(glockenspiel) f8 e d4 |.
+]
+```
+
+== Changing the number of staves
+<changing-the-number-of-staves>
+A flautist who goes to the piano needs a second staff. Write the part with as
+many `#staff[ … ]` blocks as its largest instrument has, and spacers (`S*3` is
+three bars) in the staves that the instrument in hand does not have. Write the
+change in the first staff:
+
+```rastrum
+#time(4/4)
+#key(d, major)
+#part(reed1, name: "Reed 1", short: "Rd. 1", instrument: flute)[
+  #staff[
+    d4 e f g | a2 r | #set instrument(piano) <d,, f a>2 <e g a> | <d f a>2 r |
+    #set instrument(flute) a'4 g f e | d1 |.
+  ]
+  #staff[ S*2 | d2 a | d2 r | S*2 ]
+]
+#part(cello)[ d1 | a | d | d | a | d |. ]
+```
+
+The second staff starts and stops at the change, and the brace is drawn on
+systems that start with both staves. Music on a staff the instrument does not have is
+an error. If a part has only one staff of music, its piano or marimba stays on
+one staff.
+
+== Fretted instruments
+<fretted-instruments>
+A change to a fretted instrument brings its tablature, with as many lines as it
+has strings. Each instrument keeps its own tuning and capo: a guitar put
+down in drop D with a capo is still tuned so when it is picked up again, and the
+label says so.
+
+```rastrum
+#set layout(bars-per-system: 2)
+#time(4/4)
+#key(g, major)
+#part(guitar1, name: "Guitar 1", instrument: guitar)[
+  #tuning(preset: drop-d) d,,4 a' d f | r1 |
+  #set instrument(mandolin) g'8 a b c d4 g, | r1 |
+  #set instrument(guitar) d,,4 a' d f |.
+]
+```
+
+== Reading the notes after a change
+<reading-the-notes-after-a-change>
+After a change between drums and pitches, or to an instrument with another
+number of staves, the first note is read as at the start of a part: near the
+middle line of the new instrument's clef. Drum names are those of the new
+instrument's staff.
+
+#cross-link("/guide/clefs.typ")[Clefs and octave lines] are chosen for the instrument in
+hand, and a `#clef` written for one instrument does not carry over to one that needs
+another kind of staff.
+
+Write such a change in the first voice of the part's first staff; the other
+voices and staves follow it. In a further voice that itself goes from drums to
+pitches, repeat the `#set instrument(…)`.
+
+== Choosing
+<choosing>
+#table(
+  columns: 2,
+  table.header([Write], [For]),
+  [`#set instrument(glockenspiel, staff: new)`],
+  [one change: `change`, `new` or `auto`],
+  [`#set instrument-change(staff: new)`],
+  [the whole score],
+  [`#score[ #set instrument-change(staff: change) ]`],
+  [the full score only: a compact score, with a staff for each instrument in the parts],
+)
 
 = In works with movements
 <in-works-with-movements>
