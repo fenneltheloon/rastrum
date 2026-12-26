@@ -1319,7 +1319,7 @@ impl<'l> Parser<'l> {
     }
 
     /// An instrument id argument, `instrument: clarinet-a` or the first
-    /// argument of `#set instrument(…)`: checked against the instrument list.
+    /// argument of `#instrument-change(…)`: checked against the instrument list.
     fn instrument_arg(&mut self, a: &Arg) -> Option<(String, Span)> {
         let t = a.text.trim();
         let span = Span { start: a.start + self.base, end: a.end + self.base };
@@ -3151,10 +3151,10 @@ impl<'l> Parser<'l> {
             }
             return;
         }
-        if name == "set" && !top_level && self.rest().trim_start_matches([' ', '\t']).split(|c: char| !is_ident_char(c)).next() == Some("instrument") {
-            if let Some(item) = self.set_rule(start) {
-                items.push(item);
-            }
+        if name == "set" && !top_level && self.at_old_instrument_change() {
+            self.skip_inline_ws();
+            self.ident();
+            self.old_instrument_change(start, items);
             return;
         }
         if matches!(name.as_str(), "set" | "show") && !top_level {
@@ -3163,10 +3163,7 @@ impl<'l> Parser<'l> {
         }
         if STRUCTURE.contains(&name.as_str()) || HEADER_KEYS.contains(&name.as_str()) {
             if name == "instrument" && self.peek() == Some('(') {
-                let call_start = self.pos;
-                self.skip_call_syntax();
-                let args = self.src[call_start..self.pos].to_string();
-                self.error(start, "`#instrument` is a header field, not an instrument change").code(E0114).help(format!("to change instrument, write `#set instrument{args}`"));
+                self.old_instrument_change(start, items);
                 return;
             }
             self.skip_call_syntax();
@@ -3724,32 +3721,10 @@ impl<'l> Parser<'l> {
         }
     }
 
-    /// After `#set` in music: `#set instrument(piccolo, name: "…", short: "…")`.
-    fn set_rule(&mut self, start: usize) -> Option<Item> {
-        self.skip_inline_ws();
-        let target = self.ident();
-        if target != "instrument" {
-            self.skip_call_syntax();
-            let msg = if target.is_empty() {
-                "expected what to set after `#set`: `#set instrument(piccolo)`".to_string()
-            } else {
-                format!("`#set {target}` is not available: in music, `#set` changes the instrument, `#set instrument(piccolo)` (set rules for other elements are planned, see issue #34)")
-            };
-            self.error(start, msg).code(E0115);
-            return None;
-        }
-        let entry = commands::lookup("set").map(|(c, _)| c)?;
-        if self.peek() != Some('(') {
-            self.error(start, "name the instrument: `#set instrument(piccolo)`").code(E0114);
-            return None;
-        }
-        let call = self.call(entry);
-        for a in call.args.iter().filter(|a| a.name.as_deref().is_some_and(|n| !matches!(n, "id" | "name" | "short" | "staff"))).cloned().collect::<Vec<_>>() {
-            let k = a.name.clone().unwrap_or_default();
-            self.arg_error(&a, format!("`#set instrument` has no option `{k}`")).label("unknown option").note("the options are: id, name, short, staff");
-        }
+    /// `#instrument-change(piccolo, name: "…", short: "…", staff: new)`.
+    fn instrument_change(&mut self, call: &Call, start: usize) -> Option<Command> {
         let Some(a) = call.get(0, "id").cloned() else {
-            self.error(start, "name the instrument: `#set instrument(piccolo)`").code(E0114);
+            self.error(start, "expected the instrument to change to").code(E0114).help("e.g. `#instrument-change(piccolo)`");
             return None;
         };
         let (id, _) = self.instrument_arg(&a)?;
@@ -3777,7 +3752,31 @@ impl<'l> Parser<'l> {
             self.drum_lines = i.percussion.then_some(i.staff_lines);
             self.many_staves |= i.clefs.len() > 1;
         }
-        Some(self.cmd(Command::SetInstrument { id, name, short, staff }, start))
+        Some(Command::ChangeInstrument { id, name, short, staff })
+    }
+
+    /// `#set instrument(piccolo)` (as instrument changes were once written)
+    /// or `#instrument(piccolo)`, with `self.pos` at the `(`: an error that
+    /// gives the command to write, read as that command so that the music
+    /// after it is read for the new instrument.
+    fn old_instrument_change(&mut self, start: usize, items: &mut Vec<Item>) {
+        let written = self.src[start..self.pos].to_string();
+        let span = self.g(start, self.pos);
+        self.error_at(span, format!("`{written}(…)` does not change the instrument")).code(E0114).suggest(span, "#instrument-change", "an instrument change is a command");
+        let Some((entry, _)) = commands::lookup("instrument-change") else { return };
+        let call = self.call(entry);
+        self.check_args("instrument-change", &call, entry);
+        if let Some(cmd) = self.instrument_change(&call, start) {
+            items.push(self.cmd(cmd, start));
+        }
+    }
+
+    /// At a `#set instrument(` whose first argument has no name: an
+    /// instrument, where a set rule takes named settings only.
+    fn at_old_instrument_change(&self) -> bool {
+        let Some(args) = self.rest().trim_start_matches([' ', '\t']).strip_prefix("instrument(") else { return false };
+        let first = args.split([',', ')']).next().unwrap_or("");
+        !first.trim().is_empty() && !first.contains(':')
     }
 
     /// Shorthands that join a dynamic and a hairpin in one command: `#p<` and
@@ -4485,6 +4484,7 @@ impl<'l> Parser<'l> {
                 }
                 Command::Clef(a.text)
             }
+            "instrument-change" => self.instrument_change(&call, start)?,
             "tempo" => {
                 let mut tp = TempoSpec { text: None, beat: None, bpm: None, paren: false, scope: self.scope };
                 for a in call.args.clone() {

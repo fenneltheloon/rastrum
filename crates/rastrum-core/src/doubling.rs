@@ -1,6 +1,6 @@
 //! Players whose instruments need different kinds of staff: a percussionist
 //! with triangle and glockenspiel, a flautist who also plays the piano, a
-//! guitarist who takes up the mandolin (`#set instrument(…)`).
+//! guitarist who takes up the mandolin (`#instrument-change(…)`).
 //!
 //! What happens to the staff is the score's choice (`instruments.staff`, or
 //! `staff:` on one change). Either the staff itself *changes*: Gould (*Behind
@@ -374,7 +374,7 @@ mod tests {
         s.staves.iter().map(|st| st.place.as_ref().map_or((9, 9, st.lines), |p| (p.slot, p.row, st.lines))).collect()
     }
 
-    const PERC: &str = "#part(p, instrument: triangle)[ x1 | r2 #set instrument(glockenspiel) d4 e | #set instrument(snare-drum) x1 | #set instrument(glockenspiel) d1 |. ]";
+    const PERC: &str = "#part(p, instrument: triangle)[ x1 | r2 #instrument-change(glockenspiel) d4 e | #instrument-change(snare-drum) x1 | #instrument-change(glockenspiel) d1 |. ]";
 
     #[test]
     fn a_percussionist_gets_a_staff_for_each_kind() {
@@ -407,7 +407,7 @@ mod tests {
 
     #[test]
     fn a_flautist_at_the_piano_gets_its_second_staff() {
-        let src = "#part(kbd, instrument: flute)[ #staff[ c''1 | #set instrument(piano) c1 | #set instrument(flute) c1 ] #staff[ S | c1 | S ] ]";
+        let src = "#part(kbd, instrument: flute)[ #staff[ c''1 | #instrument-change(piano) c1 | #instrument-change(flute) c1 ] #staff[ S | c1 | S ] ]";
         let s = build(src);
         assert_eq!(slots(&s), [(0, 0, 5), (0, 1, 5)]);
         assert_eq!(s.staves[0].place.as_ref().unwrap().spans, [(Frac::ZERO, Frac::int(3))]);
@@ -419,7 +419,7 @@ mod tests {
 
     #[test]
     fn each_fretted_instrument_keeps_its_tuning_and_capo() {
-        let s = build("#part(g, instrument: guitar)[ #capo(fret: 2) #tuning(preset: drop-d) g4 b d g | #set instrument(mandolin) g4 b d g | #set instrument(guitar) g,4 b d g |. ]");
+        let s = build("#part(g, instrument: guitar)[ #capo(fret: 2) #tuning(preset: drop-d) g4 b d g | #instrument-change(mandolin) g4 b d g | #instrument-change(guitar) g,4 b d g |. ]");
         // The notation goes on; the tab staff changes from six strings to four.
         assert_eq!(slots(&s), [(0, 0, 5), (0, 1, 6), (0, 1, 4)]);
         let fr = s.parts[0].frets.as_ref().unwrap();
@@ -431,7 +431,7 @@ mod tests {
 
     #[test]
     fn clefs_and_octave_lines_suit_the_instrument_in_hand() {
-        let src = "#part(p, instrument: triangle)[ x1 | x1 | #set instrument(cello) c''1 | d | e | #set instrument(triangle) x1 | #set instrument(piano) c'''1 | b | a |. ]";
+        let src = "#part(p, instrument: triangle)[ x1 | x1 | #instrument-change(cello) c''1 | d | e | #instrument-change(triangle) x1 | #instrument-change(piano) c'''1 | b | a |. ]";
         let s = build(src);
         // The triangle's line never gets a clef of the others'.
         assert!(s.staves[0].clefs.iter().all(|c| c.1 == ClefKind::Percussion));
@@ -440,16 +440,16 @@ mod tests {
         assert_eq!(st.clef_at(Frac::int(7)), ClefKind::Treble);
         assert_eq!(st.octave_lines.iter().map(|l| l.0).collect::<Vec<_>>(), [Frac::int(6)]);
         // A written clef holds for the instrument it is written for.
-        let s = build("#part(p, instrument: piano)[ #staff[ #clef(alto) c1 | #set instrument(flute) c''1 | d |. ] #staff[ c1 | S*2 |. ] ]");
+        let s = build("#part(p, instrument: piano)[ #staff[ #clef(alto) c1 | #instrument-change(flute) c''1 | d |. ] #staff[ c1 | S*2 |. ] ]");
         assert_eq!((s.staves[0].clef_at(Frac::ZERO), s.staves[0].clef_at(Frac::int(1))), (ClefKind::Alto, ClefKind::Treble));
         // The bass staff shows its clef where it appears.
-        let s = build("#part(p, instrument: flute)[ #staff[ c''1 | #set instrument(piano) c1 | c |. ] #staff[ S | c1 | c |. ] ]");
+        let s = build("#part(p, instrument: flute)[ #staff[ c''1 | #instrument-change(piano) c1 | c |. ] #staff[ S | c1 | c |. ] ]");
         assert_eq!(s.staves[1].clefs, [(Frac::ZERO, ClefKind::Bass), (Frac::int(1), ClefKind::Bass)]);
     }
 
     #[test]
     fn systems_show_the_staves_that_play() {
-        let src = "#set layout(bars-per-system: 2)\n#part(p, instrument: triangle)[ x1 | #set instrument(glockenspiel) d1 | d1 | e1 | #set instrument(triangle) x1 |. ]\n#part(violin)[ c''1 | d | e | f | g |. ]";
+        let src = "#set layout(bars-per-system: 2)\n#part(p, instrument: triangle)[ x1 | #instrument-change(glockenspiel) d1 | d1 | e1 | #instrument-change(triangle) x1 |. ]\n#part(violin)[ c''1 | d | e | f | g |. ]";
         let shown = |src: &str| engrave(src, &Options::default()).unwrap().systems.iter().map(|s| s.staves.iter().filter(|y| y.is_finite()).count()).collect::<Vec<_>>();
         assert_eq!(shown(src), [3, 2, 2]);
         assert_eq!(shown(&format!("#set instrument-change(hide-unused: false)\n{src}")), [3, 3, 3]);

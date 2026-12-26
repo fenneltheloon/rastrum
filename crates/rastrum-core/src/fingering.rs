@@ -577,7 +577,7 @@ mod tests {
 
     #[test]
     fn instrument_changes_change_the_reading() {
-        let f = fingers("#part(player, instrument: flute)[ c4-13 r2. | #set instrument(trumpet) c4-13 r2. ]");
+        let f = fingers("#part(player, instrument: flute)[ c4-13 r2. | #instrument-change(trumpet) c4-13 r2. ]");
         // On flute `-13` is fingers 1 and 3 (a substitution on one note); on trumpet, one valve combination.
         assert_eq!(f, vec![vec!["1/3".to_string()], vec!["1–3".into()]]);
     }

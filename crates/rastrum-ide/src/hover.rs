@@ -62,7 +62,7 @@ pub fn hover(text: &str, offset: usize, events: &[EventInfo]) -> Option<(String,
             return element_doc(word).map(|d| (d, w));
         }
         // An instrument id.
-        if node.name == "part" || word_is_instrument_arg(text, w.start) {
+        if matches!(node.name.as_str(), "part" | "instrument-change") || word_is_instrument_arg(text, w.start) {
             if let Some(d) = instrument_doc(word) {
                 return Some((d, w));
             }
@@ -188,6 +188,9 @@ mod tests {
         assert!(at("#part(flute)[ c4 #ferm|ata ]").unwrap().contains("#fermata"));
         assert!(at("#set beams(thick|ness: 0.6)").unwrap().contains("beams.thickness"));
         assert!(at("#part(vio|lin1)[ c1 ]").unwrap().contains("Violin"));
+        assert!(at("#part(flute)[ r1 #instrument-ch|ange(piccolo) c1 ]").unwrap().contains("#instrument-change"));
+        assert!(at("#part(flute)[ r1 #instrument-change(pic|colo) c1 ]").unwrap().contains("**Piccolo**"));
+        assert!(at("#show instr|ument: upper").unwrap().contains("header field"));
         let n = at("#key(d, major)\n#part(flute)[ c'4 f|4 ]").unwrap();
         assert!(n.contains("F♯") && n.contains("bar 1, beat 2"), "{n}");
         assert!(at("#set be|ams(thickness: 0.6)").unwrap().contains("style group"));

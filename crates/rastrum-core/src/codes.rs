@@ -330,8 +330,8 @@ the parts different lengths.
 #part(violin)[ c4 d #only(in: parts)[ #break ] e f ]
 ```
 "##;
-E0114, "invalid instrument change", r##"A player changes instrument with `#set instrument(id)`, written in their
-music. The id must be a built-in instrument. Where it has other staves than the
+E0114, "invalid instrument change", r##"A player changes instrument with `#instrument-change(id)`, written in their
+music (not `#set instrument(id)`: `instrument` in a rule is the header field). The id must be a built-in instrument. Where it has other staves than the
 instrument before, the part's staves are its staves from there on, so a staff it
 does not have must be empty (spacers) while it is played. A change to an
 instrument with another number of staves, or between drums and pitches, is
@@ -339,7 +339,7 @@ written in the first voice of the part's first staff.
 
 ```rastrum,fail
 #part(piano)[
-  #staff[ c'1 | #set instrument(flute) g1 ]
+  #staff[ c'1 | #instrument-change(flute) g1 ]
   #staff[ c1 | e1 ]
 ]
 ```
@@ -348,7 +348,7 @@ Here the flute has one staff, but there is music on the second:
 
 ```rastrum
 #part(piano)[
-  #staff[ c'1 | #set instrument(flute) g1 ]
+  #staff[ c'1 | #instrument-change(flute) g1 ]
   #staff[ c1 | S ]
 ]
 ```

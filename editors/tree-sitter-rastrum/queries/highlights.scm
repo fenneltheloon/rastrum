@@ -55,7 +55,7 @@
   "bar-length" "bar-repeat" "barre" "beamgroups" "beaming" "break" "breath" "breathe" "cadenza" "caesura" "capo"
   "chords" "clef" "coda" "count" "cresc" "cue" "decresc" "dim" "divisi" "downbow" "drawbars" "dynamics"
   "ending" "f" "fermata" "ff" "fff" "finger" "fingering" "flageolet" "fp" "fz" "global" "grace"
-  "endline" "hand" "harmonic" "head" "key" "lh" "line" "linebreak" "loco" "lyrics" "manual" "marcato" "mark"
+  "endline" "hand" "harmonic" "head" "instrument-change" "key" "lh" "line" "linebreak" "loco" "lyrics" "manual" "marcato" "mark"
   "markup" "mf" "mordent" "movement" "mp" "n" "nobeam" "notehead" "oneVoice" "only" "open" "ossia" "ossia"
   "ottava" "p" "part" "partial" "parts" "ped" "pedal" "pedals" "pedup" "percent" "pickup"
   "position" "pp" "ppp" "prall" "registration" "rehearsal" "repeat-bars" "retake" "rf" "rfz" "rh" "score"

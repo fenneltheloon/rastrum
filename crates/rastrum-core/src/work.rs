@@ -499,7 +499,7 @@ mod tests {
     const REEDS: &str = r#"#set info(title: [Suite])
 #movement(title: "Prelude")[
   #part(flute)[ c''1 | d1 |. ]
-  #part(reed1, name: "Reed 1", instrument: clarinet)[ c'1 | R | #set instrument(alto-sax) c1 |. ]
+  #part(reed1, name: "Reed 1", instrument: clarinet)[ c'1 | R | #instrument-change(alto-sax) c1 |. ]
   #part(oboe)[ c''1 | d1 | e1 |. ]
 ]
 #movement(title: "Air")[

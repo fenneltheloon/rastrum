@@ -50,7 +50,7 @@ substitution 4⁀3; on a trumpet `d4-13` is one combination of valves 1 and 3.
 After a chord, a fingering gives one finger per note, so it must have as many
 fingers as the chord has notes; a substitution inside a chord is written on its
 pitch, `<c-4-3 e g>1`. When a player changes instrument with
-`#set instrument(…)`, the fingerings that follow are read for the new
+`#instrument-change(…)`, the fingerings that follow are read for the new
 instrument.
 
 A fingering the instrument does not use (a sixth finger on piano, thumb

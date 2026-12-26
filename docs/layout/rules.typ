@@ -57,8 +57,6 @@ element takes depends on what it is:
   `subtitle`, `composer`, `copyright`, …. A value in brackets is Typst markup,
   `title: [*Bold* and _emphasis_]`; a value in quotes is plain text, shown
   as it is written.
-- #strong[`instrument`], in a player's music, changes the instrument: see
-  #cross-link("/guide/doublings.typ")[doubling].
 
 A setting written as an argument of one command still wins over set rules,
 as in Typst: `#markup(fill: red)[…]` is red whatever

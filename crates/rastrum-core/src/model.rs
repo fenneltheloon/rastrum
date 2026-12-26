@@ -1041,7 +1041,7 @@ pub struct Part {
     /// A player who is tacet in this movement, shown on its first system only
     /// (`movements.first-system: all`).
     pub tacet: bool,
-    /// `#set instrument(…)` changes, in time order: the player picks up
+    /// `#instrument-change(…)` changes, in time order: the player picks up
     /// another instrument from each one's time.
     pub changes: Vec<InstrumentChange>,
     /// The rules in music in effect where the part's music starts (see
@@ -1056,7 +1056,7 @@ pub struct Part {
     pub divisi_merged: Vec<Event>,
 }
 
-/// The player changes instrument: `#set instrument(piccolo)`.
+/// The player changes instrument: `#instrument-change(piccolo)`.
 #[derive(Clone, Debug, Hash)]
 pub struct InstrumentChange {
     /// When the new instrument takes over: the start of the bar if only
@@ -1073,7 +1073,7 @@ pub struct InstrumentChange {
     pub staff: Option<ast::StaffChange>,
     /// Which of the player's staves it is played on (see [`StaffPlace::slot`]).
     pub slot: usize,
-    /// Where `#set instrument(…)` was written.
+    /// Where `#instrument-change(…)` was written.
     pub written: Frac,
     pub span: Span,
 }
@@ -1913,7 +1913,7 @@ fn resolve_relative(prev: Pitch, step: u8, alter: i8, marks: i8) -> Pitch {
 /// Tunings, capos and positions by instrument id.
 pub(crate) type FretsById = Vec<(&'static str, Frets)>;
 
-/// A `#set instrument(…)` as written.
+/// A `#instrument-change(…)` as written.
 struct RawChange {
     time: Frac,
     id: String,
@@ -1983,7 +1983,7 @@ struct VoiceBuilder<'a, 'b> {
     /// `#tab(show: …, rhythms: …)`.
     tab_show: Option<String>,
     tab_rhythms: Option<String>,
-    /// `#set instrument(…)`s read in this voice.
+    /// `#instrument-change(…)`s read in this voice.
     inst_changes: Vec<RawChange>,
     /// Texts for the next note (`#position(3)`).
     pending_texts: Vec<Markup>,
@@ -2054,7 +2054,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 .error(span, format!("the change to {} is not in the part's first voice", new.name))
                 .code(E0114)
                 .label("the other voices and staves were read without it")
-                .help("write this `#set instrument(…)` in the first voice of the part's first staff");
+                .help("write this `#instrument-change(…)` in the first voice of the part's first staff");
         }
         self.insts.push((self.time, new));
         self.insts.sort_by_key(|i| i.0);
@@ -2409,7 +2409,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     | Command::LineStart { .. }
                     | Command::LineOpen { here: true, .. }
                     | Command::CountStart { .. }
-                    | Command::SetInstrument { .. }
+                    | Command::ChangeInstrument { .. }
                     | Command::Pedals(_)
                     | Command::Drawbars(_)
                     | Command::TextHere(_)
@@ -3169,7 +3169,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 }
             },
             Command::Pedals(_) | Command::TextHere(_) | Command::Drawbars(_) => self.next_cmds.push((cmd, span)),
-            Command::SetInstrument { id, name, short, staff } => {
+            Command::ChangeInstrument { id, name, short, staff } => {
                 self.take_up(&id, span);
                 self.inst_changes.retain(|c| c.time != self.time);
                 self.inst_changes.push(RawChange { time: self.time, id, name, short, staff, span });
@@ -3383,7 +3383,7 @@ pub(crate) fn fret_staff(cx: &mut Ctx, staff: &mut Staff, fr: &Frets, style: &St
     }
 }
 
-/// Check a part's `#set instrument(…)` changes, give each its names, and say
+/// Check a part's `#instrument-change(…)` changes, give each its names, and say
 /// which of the player's staves it is played on.
 fn instrument_changes(start: &'static Instrument, staves: usize, name: &str, short: &str, mut raw: Vec<RawChange>, style: &Style) -> Vec<InstrumentChange> {
     raw.sort_by_key(|c| c.time);
@@ -5501,7 +5501,7 @@ mod tests {
 
     #[test]
     fn instrument_option_and_changes() {
-        let (s, d) = build_src("#key(c, major)\n#part(reed1, name: \"Reed 1\", instrument: clarinet)[ c'1 | r2 #set instrument(clarinet-a) r2 | c1 | r1 | #set instrument(clarinet) c1 ]");
+        let (s, d) = build_src("#key(c, major)\n#part(reed1, name: \"Reed 1\", instrument: clarinet)[ c'1 | r2 #instrument-change(clarinet-a) r2 | c1 | r1 | #instrument-change(clarinet) c1 ]");
         assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
         let p = &s.parts[0];
         assert_eq!((p.instrument.id, p.name.as_str()), ("clarinet", "Reed 1"));
@@ -5526,7 +5526,7 @@ mod tests {
 
     #[test]
     fn instrument_change_text_and_clef() {
-        let src = "#set instrument-change(supplement: [Muta in], short: true)\n#show instrument-label: none\n#part(flute2, instrument: flute)[ c''1 | r1 | #set instrument(alto-flute, short: \"A. Fl.\") c1 ]";
+        let src = "#set instrument-change(supplement: [Muta in], short: true)\n#show instrument-label: none\n#part(flute2, instrument: flute)[ c''1 | r1 | #instrument-change(alto-flute, short: \"A. Fl.\") c1 ]";
         let (doc, mut diags, sources) = crate::parser::parse(src);
         let style = crate::resolve_style(&doc, &sources, &Options::default(), &mut diags);
         let s = build(&sources, &doc, &Options::default(), &style, &mut diags);
@@ -5535,18 +5535,18 @@ mod tests {
         assert_eq!(s.staves[0].voices[0].events.iter().flat_map(|e| &e.texts).map(|m| m.role).collect::<Vec<_>>(), vec!["instrument-change"]);
         assert_eq!(s.parts[0].names_at(Frac::int(2)).1, "A. Fl.");
         // Viola ↔ violin changes clef at the change.
-        let (s, d) = build_src("#part(violin)[ c'1 | r1 | #set instrument(viola) c,1 ]");
+        let (s, d) = build_src("#part(violin)[ c'1 | r1 | #instrument-change(viola) c,1 ]");
         assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
         assert_eq!(s.staves[0].clefs.last().map(|c| (c.0, c.1)), Some((Frac::int(2), ClefKind::Alto)));
         // The warning prefers a whole-bar rest to the first rest, and fits its bar.
-        let (s, d) = build_src("#part(flute)[ c''2 r2 | r1 | #set instrument(piccolo) c1 ]");
+        let (s, d) = build_src("#part(flute)[ c''2 r2 | r1 | #instrument-change(piccolo) c1 ]");
         assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
         let e = s.staves[0].voices[0].events.iter().find(|e| !e.texts.is_empty()).unwrap();
         assert_eq!((e.kind, e.time), (EvKind::MeasureRest, Frac::int(1)));
         assert!(e.texts[0].fit_bar);
         // `#show instrument-change: none` leaves the warning out, here only in
         // the full score.
-        let src = "#score[ #show instrument-change: none ]\n#part(flute)[ c''1 | r1 | #set instrument(piccolo) c1 ]";
+        let src = "#score[ #show instrument-change: none ]\n#part(flute)[ c''1 | r1 | #instrument-change(piccolo) c1 ]";
         let out = crate::engrave(src, &Options::default()).unwrap();
         let roles: Vec<&str> = out.systems.iter().flat_map(|s| &s.texts).map(|t| t.role).collect();
         assert!(!roles.contains(&"instrument-change") && roles.contains(&"instrument-label"), "{roles:?}");
@@ -5557,15 +5557,23 @@ mod tests {
     #[test]
     fn instrument_changes_that_are_errors() {
         // Music on a staff the new instrument does not have.
-        let (_, d) = build_src("#part(piano)[ #staff[ c'1 | #set instrument(flute) c1 ] #staff[ c1 | c1 ] ]");
+        let (_, d) = build_src("#part(piano)[ #staff[ c'1 | #instrument-change(flute) c1 ] #staff[ c1 | c1 ] ]");
         assert!(d.iter().any(|d| d.is_error() && d.full_text().contains("Flute has one staff")), "{d:?}");
         // Drums or pitches: the other voices must know which.
-        let (_, d) = build_src("#part(p, instrument: piano)[ #staff[ c'1 | c1 ] #staff[ c1 | #set instrument(triangle) s1 ] ]");
+        let (_, d) = build_src("#part(p, instrument: piano)[ #staff[ c'1 | c1 ] #staff[ c1 | #instrument-change(triangle) s1 ] ]");
         assert!(d.iter().any(|d| d.is_error() && d.full_text().contains("first voice")), "{d:?}");
-        let (_, d) = build_src("#part(flute)[ c''1 | #set instrument(picolo) c1 ]");
+        let (_, d) = build_src("#part(flute)[ c''1 | #instrument-change(picolo) c1 ]");
         assert!(d.iter().any(|d| d.full_text().contains("did you mean `piccolo`")), "{d:?}");
-        let (_, d) = build_src("#part(flute)[ c''1 | #instrument(piccolo) c1 ]");
-        assert!(d.iter().any(|d| d.full_text().contains("#set instrument(piccolo)")), "{d:?}");
+        // The old set rule and the bare name are read as the command, with a fix.
+        for old in ["#instrument", "#set instrument"] {
+            let src = format!("#part(p, instrument: piano)[ c''1 | {old}(triangle) x1 ]");
+            let (_, d) = build_src(&src);
+            let errors: Vec<_> = d.iter().filter(|d| d.is_error()).collect();
+            assert_eq!(errors.len(), 1, "{old}: {d:?}");
+            assert_eq!(errors[0].code, E0114);
+            let s = &errors[0].suggestions[0];
+            assert_eq!((&src[s.start..s.end], s.replacement.as_str()), (old, "#instrument-change"));
+        }
         // A label that is not an instrument asks for `instrument:`.
         let (_, d) = build_src("#part(reed1)[ c1 ]");
         assert!(d.iter().any(|d| d.full_text().contains("instrument: clarinet")), "{d:?}");

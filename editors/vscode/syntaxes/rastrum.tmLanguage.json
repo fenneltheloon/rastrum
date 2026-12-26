@@ -258,7 +258,7 @@
           "patterns": [{"include": "#arguments"}, {"include": "#content"}]
         },
         {
-          "begin": "(?<=[A-Za-z0-9#',.!?*>~])(#(?:(?:anacrusis|autobeam|bar-count|bar-length|bar-repeat|barre|beamgroups|beaming|bend|cadenza|capo|clef|count|cresc|decresc|dim|drawbars|endline|flageolet|gliss|glissando|grace|hand|harmonic|head|key|let-ring|line|lv|notehead|ottava|palm-mute|partial|percent|pickup|position|prebend|registration|repeat-bars|slashes|slide|stem|sul|tablature|time|times|tr|transpose|trill|tuning|tuplet|vibrato|vline)|[<>!]))(@[A-Za-z0-9_-]+)?(?=\\()",
+          "begin": "(?<=[A-Za-z0-9#',.!?*>~])(#(?:(?:anacrusis|autobeam|bar-count|bar-length|bar-repeat|barre|beamgroups|beaming|bend|cadenza|capo|clef|count|cresc|decresc|dim|drawbars|endline|flageolet|gliss|glissando|grace|hand|harmonic|head|instrument-change|key|let-ring|line|lv|notehead|ottava|palm-mute|partial|percent|pickup|position|prebend|registration|repeat-bars|slashes|slide|stem|sul|tablature|time|times|tr|transpose|trill|tuning|tuplet|vibrato|vline)|[<>!]))(@[A-Za-z0-9_-]+)?(?=\\()",
           "beginCaptures": {
             "1": {"name": "invalid.illegal.missing-space.rastrum"},
             "2": {"name": "entity.name.tag.span.rastrum"}
@@ -279,7 +279,7 @@
         },
         {
           "comment": "Commands that take arguments. After any other (`#ped( d e)`) a parenthesis is a slur.",
-          "begin": "(#(?:anacrusis|autobeam|bar-count|bar-length|bar-repeat|barre|beamgroups|beaming|bend|cadenza|capo|clef|count|cresc|decresc|dim|drawbars|endline|flageolet|gliss|glissando|grace|hand|harmonic|head|key|let-ring|line|lv|notehead|ottava|palm-mute|partial|percent|pickup|position|prebend|registration|repeat-bars|slashes|slide|stem|sul|tablature|time|times|tr|transpose|trill|tuning|tuplet|vibrato|vline))(@[A-Za-z0-9_-]+)?(?=\\()",
+          "begin": "(#(?:anacrusis|autobeam|bar-count|bar-length|bar-repeat|barre|beamgroups|beaming|bend|cadenza|capo|clef|count|cresc|decresc|dim|drawbars|endline|flageolet|gliss|glissando|grace|hand|harmonic|head|instrument-change|key|let-ring|line|lv|notehead|ottava|palm-mute|partial|percent|pickup|position|prebend|registration|repeat-bars|slashes|slide|stem|sul|tablature|time|times|tr|transpose|trill|tuning|tuplet|vibrato|vline))(@[A-Za-z0-9_-]+)?(?=\\()",
           "beginCaptures": {"1": {"name": "support.function.command.rastrum"}, "2": {"name": "entity.name.tag.span.rastrum"}},
           "end": "(?<=\\))",
           "patterns": [{"include": "#arguments"}]
@@ -306,7 +306,7 @@
         },
         {
           "name": "support.function.command.rastrum",
-          "match": "(?<![A-Za-z0-9_#@-])(?:accent|acciaccatura|anacrusis|appoggiatura|attacca|autobeam|bar-count|bar-length|bar-repeat|barre|beamgroups|beaming|bend|break|breath|breathe|cadenza|caesura|capo|clef|coda|count|cresc|cue|decresc|dim|divisi|downbow|drawbars|ending|endline|fermata|finger|fingering|flageolet|gliss|glissando|grace|hand|harmonic|head|key|let-ring|lh|line|linebreak|loco|lv|manual|marcato|mark|markup|mordent|nobeam|notehead|oneVoice|only|open|ossia|ottava|palm-mute|partial|ped|pedal|pedals|pedup|percent|pickup|position|prall|prebend|registration|rehearsal|repeat-bars|retake|rh|segno|slashed-grace|slashes|slide|snap|snappizz|staccatissimo|staccato|stem|stemauto|stemdown|stemup|stopped|stops|sul|sustainOff|sustainOn|tab|tablature|tempo|tenuto|text|time|times|tr|transpose|trill|tuning|tuplet|turn|unped|upbow|vibrato|vline|voiceOne|voices|voiceTwo|volta)(?![A-Za-z0-9_-])"
+          "match": "(?<![A-Za-z0-9_#@-])(?:accent|acciaccatura|anacrusis|appoggiatura|attacca|autobeam|bar-count|bar-length|bar-repeat|barre|beamgroups|beaming|bend|break|breath|breathe|cadenza|caesura|capo|clef|coda|count|cresc|cue|decresc|dim|divisi|downbow|drawbars|ending|endline|fermata|finger|fingering|flageolet|gliss|glissando|grace|hand|harmonic|head|instrument-change|key|let-ring|lh|line|linebreak|loco|lv|manual|marcato|mark|markup|mordent|nobeam|notehead|oneVoice|only|open|ossia|ottava|palm-mute|partial|ped|pedal|pedals|pedup|percent|pickup|position|prall|prebend|registration|rehearsal|repeat-bars|retake|rh|segno|slashed-grace|slashes|slide|snap|snappizz|staccatissimo|staccato|stem|stemauto|stemdown|stemup|stopped|stops|sul|sustainOff|sustainOn|tab|tablature|tempo|tenuto|text|time|times|tr|transpose|trill|tuning|tuplet|turn|unped|upbow|vibrato|vline|voiceOne|voices|voiceTwo|volta)(?![A-Za-z0-9_-])"
         }
       ]
     },
