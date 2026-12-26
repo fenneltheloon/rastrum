@@ -155,7 +155,7 @@ Override any of them with a rule of your own, such as
   [`#show tuplets: set text(style: "italic")`],
   [#cross-link("/guide/tuplets.typ")[tuplet] numbers are italic],
   [`#show ottava: set text(style: "italic")`],
-  [#emph[8va]],
+  [#emph[8va], where octave line labels are #cross-link("/guide/clefs.typ", reference: <ottava-lines>)[set as text]],
   [`#show line: set text(style: "italic")`],
   [#emph[rit.] on a #cross-link("/guide/lines.typ")[line]],
   [`#show tacet: set text(style: "italic")`],

@@ -179,6 +179,8 @@ pub(crate) fn insert(
         let mut cursor = Frac::ZERO;
         let mut clef_changes: Vec<(Frac, ClefKind)> = vec![];
         let mut clef_after: Vec<Frac> = vec![];
+        // Where the cues' clefs are in force, not the part's own.
+        let mut cue_clefs: Vec<(Frac, Frac)> = vec![];
         for (_, req) in &reqs[i..j] {
             if req.start < cursor {
                 warn(req.span, "this cue overlaps the cue before it on the same staff; it is left out".into());
@@ -219,6 +221,7 @@ pub(crate) fn insert(
                 let mut ev = e.clone();
                 ev.cue = Some(set.size);
                 ev.ottava = 0;
+                ev.ottava_by_hand = None;
                 ev.labels.clear();
                 if !set.lines {
                     ev.pedal = None;
@@ -343,6 +346,9 @@ pub(crate) fn insert(
                         changed = true;
                     }
                 }
+                if changed {
+                    cue_clefs.push((req.start, req.end));
+                }
                 // Back to the host's clef after the cue, unless the music ends there.
                 if changed && req.end < staff_end {
                     clef_changes.push((req.end, host_at(req.end)));
@@ -447,6 +453,12 @@ pub(crate) fn insert(
         }
         if !voice.events.is_empty() {
             let staff = &mut staves[si];
+            for (a, b) in cue_clefs {
+                let after = staff.clefs_by_hand.iter().rev().find(|r| r.0 <= b).is_some_and(|r| r.1);
+                staff.clefs_by_hand.retain(|r| r.0 < a || r.0 > b);
+                staff.clefs_by_hand.extend([(a, true), (b, after)]);
+                staff.clefs_by_hand.sort_by_key(|r| r.0);
+            }
             for (t, c) in clef_changes {
                 staff.clefs.retain(|(ct, _)| *ct != t);
                 staff.clefs.push((t, c));

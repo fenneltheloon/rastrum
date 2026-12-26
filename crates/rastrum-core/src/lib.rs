@@ -15,6 +15,7 @@ pub mod analysis;
 pub mod ast;
 pub mod chord_symbols;
 pub mod codes;
+mod clefs;
 pub mod color;
 pub mod commands;
 pub mod diagnostic;

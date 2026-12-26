@@ -157,7 +157,7 @@ fn deal(cx: &mut Ctx, part: &mut Part, written: &mut [Staff], changing: &Changin
                     let (full, short) = part.names_at(s.from);
                     names.push((s.from, full.to_string(), short.to_string()));
                 }
-                let mut st = staff(&written[kind.source], &kind, &played, &spans, row, &before);
+                let mut st = staff(&written[kind.source], &kind, &played, &spans, row, &before, !style.clefs.auto);
                 st.place = Some(StaffPlace {
                     slot,
                     row,
@@ -240,7 +240,7 @@ fn frets(stretches: &[&Stretch], by_id: &FretsById) -> Frets {
 
 /// A staff with the music of `src` that is `played` on it: rests while it is
 /// there and the player is elsewhere, and nothing where it is not there.
-fn staff<'a>(src: &Staff, kind: &Row, played: &[&Stretch], spans: &[(Frac, Frac)], row: usize, before: &dyn Fn(Frac) -> Option<&'a Row>) -> Staff {
+fn staff<'a>(src: &Staff, kind: &Row, played: &[&Stretch], spans: &[(Frac, Frac)], row: usize, before: &dyn Fn(Frac) -> Option<&'a Row>, by_hand: bool) -> Staff {
     let here = |t: Frac| played.iter().any(|s| s.holds(t));
     let mut st = src.clone();
     st.lines = kind.lines;
@@ -286,6 +286,15 @@ fn staff<'a>(src: &Staff, kind: &Row, played: &[&Stretch], spans: &[(Frac, Frac)
     }
     clefs.sort_by_key(|c| c.0);
     st.clefs = clefs;
+    // A written clef holds for the instrument it is written for.
+    st.clefs_by_hand.retain(|r| here(r.0));
+    for s in played {
+        let from = if std::ptr::eq(*s, played[0]) { Frac::ZERO } else { s.from };
+        if !st.clefs_by_hand.iter().any(|r| r.0 == from) {
+            st.clefs_by_hand.push((from, by_hand));
+        }
+    }
+    st.clefs_by_hand.sort_by_key(|r| r.0);
     st
 }
 
@@ -416,6 +425,24 @@ mod tests {
         assert_eq!((at(0), at(1), at(2)), ((6, 2), (4, 0), (6, 2)));
         assert_eq!(fr.tuning_at(Frac::int(2)).unwrap().names()[0], "D");
         assert!(s.staves.iter().flat_map(|st| &st.voices).flat_map(|v| &v.events).flat_map(|e| &e.heads).all(|h| h.fret.is_some()));
+    }
+
+    #[test]
+    fn clefs_and_octave_lines_suit_the_instrument_in_hand() {
+        let src = "#part(p, instrument: triangle)[ x1 | x1 | #set instrument(cello) c''1 | d | e | #set instrument(triangle) x1 | #set instrument(piano) c'''1 | b | a |. ]";
+        let s = build(src);
+        // The triangle's line never gets a clef of the others'.
+        assert_eq!(s.staves[0].clefs, [(Frac::ZERO, ClefKind::Percussion)]);
+        let st = s.staves.iter().find(|st| !st.percussion).unwrap();
+        assert_ne!(st.clef_at(Frac::int(3)), ClefKind::Bass);
+        assert_eq!(st.clef_at(Frac::int(7)), ClefKind::Treble);
+        assert_eq!(st.octave_lines.iter().map(|l| l.0).collect::<Vec<_>>(), [Frac::int(6)]);
+        // A written clef holds for the instrument it is written for.
+        let s = build("#part(p, instrument: piano)[ #staff[ #clef(alto) c1 | #set instrument(flute) c''1 | d |. ] #staff[ c1 | S*2 |. ] ]");
+        assert_eq!((s.staves[0].clef_at(Frac::ZERO), s.staves[0].clef_at(Frac::int(1))), (ClefKind::Alto, ClefKind::Treble));
+        // The bass staff shows its clef where it appears.
+        let s = build("#part(p, instrument: flute)[ #staff[ c''1 | #set instrument(piano) c1 | c |. ] #staff[ S | c1 | c |. ] ]");
+        assert_eq!(s.staves[1].clefs, [(Frac::ZERO, ClefKind::Bass), (Frac::int(1), ClefKind::Bass)]);
     }
 
     #[test]

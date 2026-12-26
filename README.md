@@ -166,6 +166,8 @@ Bar lines inside `#lyrics` are ignored, so you can use them to keep your place.
 
 ### Instruments
 
+Clefs and octave lines are chosen to fit the music, among those each instrument's players read; `#clef(tenor)` and `#ottava(1)` set them by hand and `#clef(auto)` and `#ottava(auto)` hand them back.
+
 There are over 100 instruments with default clefs, transpositions, ranges (out-of-range notes produce a warning), staff counts and family brackets.
 Run `rastrum instruments` for the full table. Some examples:
 

@@ -68,7 +68,8 @@ text and places the music on pages.
   syntax tree (`ast.rs`).
 + #strong[Evaluate] (`model.rs`): the tree, the options and the style become a
   score of parts, staves, voices and events. Pitches, bars and ties are
-  resolved here, and cues, divisi, ossias, accidentals, doublings and condensing applied.
+  resolved here, and doublings (`doubling.rs`), clefs and octave lines (`clefs.rs`),
+  cues, divisi, ossias, accidentals and condensing applied.
 + #strong[Layout] (`layout.rs`): the score is spaced, broken into systems and
   drawn.
 

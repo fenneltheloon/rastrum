@@ -393,8 +393,8 @@ pub const COMMANDS: &[CommandDoc] = &[
         "Time signature from this point. Inside a part it affects that part only (staves may have different meters); at the top level or in `#global[ … ]` it affects every part.",
         "#time(3/4) c4 d e | #time(6/8) c8 d e f g a")
         .params(&[req("meter", "n/d | a+b/d | common | cut | none", "`3/4`, `6/8`, additive `2+2+3/8`, or the symbols `common` (C) and `cut` (¢). `none` is free meter: each bar lasts to the next written barline.")]),
-    C::new(&["clef"], "Structure", Here, "Clef change.", "c4 d e f | #clef(bass) c,4 b a g")
-        .params(&[req("name", "clef", "treble, bass, alto, tenor, soprano, mezzosoprano, baritone, treble_8, treble^8, treble^15, bass_8, bass^8, percussion.")]),
+    C::new(&["clef"], "Structure", Here, "Clef change. Until the first one, the clef is chosen to fit the music, among those the instrument's players read; a written clef holds until the next, or `#clef(auto)`.", "c4 d e f | #clef(bass) c,4 b a g")
+        .params(&[req("name", "clef", "treble, bass, alto, tenor, soprano, mezzosoprano, baritone, treble_8, treble^8, treble^15, bass_8, bass^8, percussion; or `auto`, to have the clef chosen to fit the music again.")]),
     C::new(&["tempo"], "Structure", Anywhere, "Tempo mark: text, a metronome mark or both.",
         "#tempo(4=72)[Andante] c4 d e f | #tempo(4=60, parens: true)[Meno mosso] g1")
         .params(&[
@@ -455,9 +455,9 @@ pub const COMMANDS: &[CommandDoc] = &[
         .text("text"),
     C::new(&["break", "linebreak"], "Structure", Here, "Force a system break here. At a barline, the system ends there; inside a bar, the bar is divided between the two systems, with no barline at the end of the first and the bar number in parentheses on the second (Gould). Divide a bar between whole beats.", "c1 | #break d1"),
     C::new(&["ottava"], "Structure", Here,
-        "Ottava line. Pitches stay as written in the input; the notes are drawn an octave lower under the line.",
+        "Ottava line. Pitches stay as written in the input; the notes are drawn an octave lower under the line. Until the first one, very high and low passages get octave lines by themselves on instruments that use them.",
         "#ottava(1) c''4 d e f #ottava(0) g1")
-        .params(&[req("octaves", "-2 … 2", "`1` 8va, `-1` 8vb, `2` 15ma, `-2` 15mb, `0` ends the line.")]),
+        .params(&[req("octaves", "1 | -1 | 2 | -2 | 0 | auto", "`1` 8va, `-1` 8vb, `2` 15ma, `-2` 15mb, `0` ends the line; `auto` has octave lines added where the music needs them again.")]),
     C::new(&["8va"], "Structure", Here, "Shorthand for `#ottava(1)`.", "#8va c''4 d e f #loco g1"),
     C::new(&["8vb"], "Structure", Here, "Shorthand for `#ottava(-1)`.", "#8vb c4 d e f #loco g1"),
     C::new(&["15ma"], "Structure", Here, "Shorthand for `#ottava(2)`.", "#15ma c'''4 d e f #loco g1"),

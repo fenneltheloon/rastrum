@@ -38,7 +38,7 @@ Two marks on a single note always win over the rules: `!` prints the accidental
   columns: 2,
   table.header([Value], [Rule]),
   [`common-practice` (default)],
-  [An accidental applies to every later note at the same staff position (in one octave only) until the end of the bar, in every voice on the staff. Notes in the key signature need no accidental.],
+  [An accidental applies to every later note at the same staff position (in one octave only) until the end of the bar, in every voice on the staff, but not past a change of clef or into or out of an octave line. Notes in the key signature need no accidental.],
   [`second-viennese`],
   [An accidental applies to one note only, and every note shows one: naturals and key-signature notes included.],
   [`modernist`],

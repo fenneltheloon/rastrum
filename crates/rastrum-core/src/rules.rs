@@ -83,7 +83,7 @@ pub const ELEMENTS: &[Element] = &[
     text("count", &["count"], "Bar counts over a stretch of music, `#count[ … ]`: (4) (8). Its style settings are the `count` group.").group("count"),
     text("tuplets", &["tuplet"], "Tuplet numbers and ratios. The brackets are drawn by the engraver; their style settings are the `tuplets` group.").group("tuplets").defaults("style: \"italic\""),
     text("volta", &["volta"], "Volta (ending) labels.").defaults("weight: \"bold\""),
-    text("ottava", &["ottava"], "Ottava labels (8va, 15mb).").defaults("style: \"italic\""),
+    text("ottava", &["ottava"], "Octave line labels (8va, 15mb), when set as text: `#set ottava(label-font: \"text\")`. By default they are glyphs of the music font, which text rules leave alone.").settings(&[("label-font", "clefs.octave-label-font")]).defaults("style: \"italic\""),
     text("player-label", &["label"], "Player labels on condensed staves (`1.`, `2.`, `a2`)."),
     text("cue-label", &["cue-label"], "The name over a cue."),
     text("instrument-change", &["instrument-change"], "The warning in the rests before a player changes instrument, *To Piccolo*: its `supplement` and the new instrument's name. Hide it with `#show instrument-change: none`.")
