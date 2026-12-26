@@ -87,7 +87,7 @@
 }
 
 /// The plugin's arguments for `engrave`, whose options these are.
-/// `text-widths`: the widths Typst measured, by key; `measure-all`: ask for
+/// `text-extents`: the room texts take as Typst measured it, by key; `measure-all`: ask for
 /// every text to measure (see `engrave-measured`).
 #let _engrave-args(  source,
   width: none,
@@ -103,7 +103,7 @@
   name: none,
   music-font: none,
   music-font-metadata: none,
-  text-widths: (:),
+  text-extents: (:),
   measure-all: false,
 ) = {
   let src = _to-string(source)
@@ -117,7 +117,7 @@
   if part != none { opts.insert("part", str(part)) }
   if template != none { opts.insert("template", str(template)) }
   if movements != none { opts.insert("movements", movements.map(str)) }
-  if text-widths.len() > 0 { opts.insert("text-widths", text-widths) }
+  if text-extents.len() > 0 { opts.insert("text-extents", text-extents) }
   if measure-all { opts.insert("measure-all", true) }
   if music-font != none and type(music-font) != bytes {
     panic("rastrum: `music-font` is the font file's bytes: `music-font: read(\"Leland.otf\", encoding: none)`")
@@ -154,8 +154,8 @@
 /// - music-font-metadata: the font's SMuFL metadata
 ///   (`read("fonts/leland_metadata.json")`), or `none`.
 ///
-/// The engraver estimates how wide texts are; `engrave-measured` engraves with
-/// their real widths.
+/// The engraver estimates how large texts are; `engrave-measured` engraves with
+/// their real widths and heights.
 #let engrave(source, ..options) = json(_plugin().render(.._engrave-args(source, ..options)))
 
 /// The music font a score names with `#set music(font: …, metadata: …)`:
@@ -373,43 +373,59 @@
   if i < scopes.len() { scopes.at(i) } else { () }
 }
 
+/// `body` on a line that adds no height of its own.
+#let _on-baseline(body) = align(left, text(top-edge: "baseline", bottom-edge: "baseline", body))
+
+/// How far `body` reaches "above" or "below" its baseline: measured next to a
+/// strut that hangs below the baseline, or stands on it. Call in `context`.
+#let _reach(body, side) = {
+  let far = 1000pt
+  let strut = box(width: 0pt, height: far, baseline: if side == "above" { far } else { 0pt })
+  measure(_on-baseline([#body#strut])).height - far
+}
+
 /// Place `body` with its baseline at `y` (and its start, middle or end at
 /// `x`), whatever show rules made of it: its height above the baseline is
 /// measured next to a strut that hangs below it.
 #let _place-baseline(x, y, anchor, body) = context {
-  let deep = 1000pt
-  let strut = box(width: 0pt, height: deep, baseline: deep)
-  let line(b) = align(left, text(top-edge: "baseline", bottom-edge: "baseline", b))
-  let above = measure(line([#body#strut])).height - deep
+  let line(b) = _on-baseline(b)
+  let above = _reach(body, "above")
   let w = measure(body).width
   let dx = if anchor == "start" { x } else if anchor == "middle" { x - w / 2 } else { x - w }
   place(top + left, dx: dx, dy: y - above, line(body))
 }
 
 /// `body` in the frame `enc` (an engraving's `enclosure`): a box, or an
-/// ellipse centred on the text. The stroke takes the text's colour.
+/// ellipse centred on the text, enlarged for letters that a rule made larger.
+/// The stroke takes the text's colour.
 #let _enclose(body, enc, sp) = context {
   let p = enc.pad.map(v => v * sp)
   let paint = text.fill
-  let inset = (left: p.at(0), top: p.at(1), right: p.at(2), bottom: p.at(3))
   if enc.shape == "circle" {
-    let w = measure(body).width
-    box(inset: inset, {
-      place(top + left, dx: w / 2 - enc.rx * sp, dy: -p.at(1), ellipse(width: 2 * enc.rx * sp, height: 2 * enc.ry * sp, stroke: enc.stroke * sp + paint))
+    let (width: w, height: cap) = measure(body)
+    // The cap height the engraver drew the circle for; fonts differ a little.
+    let k = cap / ((enc.cy + enc.ry - enc.pad.at(1)) * sp)
+    if k < 1.1 { k = 1 }
+    let (ry, cy) = (enc.ry * k * sp, enc.cy * k * sp)
+    let rx = calc.max(ry, w / 2 + p.at(0))
+    let top-pad = cy + ry - cap
+    box(inset: (x: rx - w / 2, top: top-pad, bottom: ry - cy), {
+      place(top + left, dx: w / 2 - rx, dy: -top-pad, ellipse(width: 2 * rx, height: 2 * ry, stroke: enc.stroke * sp + paint))
       body
     })
   } else {
+    let inset = (left: p.at(0), top: p.at(1), right: p.at(2), bottom: p.at(3))
     box(inset: inset, stroke: enc.stroke * sp + paint, body)
   }
 }
 
 /// A text of an engraving as it is typeset: its font and style, the score's
-/// rules, and its frame.
-#let _text-body(t, sp, styles, font, st, rule-fn, dynamics: (:), glyphs: (:)) = {
+/// rules, and its frame. `bottom-edge` is that of `text()`, for measuring.
+#let _text-body(t, sp, styles, font, st, rule-fn, dynamics: (:), glyphs: (:), bottom-edge: "baseline") = {
   let style = if t.style == "italic" or t.style == "bold-italic" { "italic" } else { "normal" }
   let weight = if t.style == "bold" or t.style == "bold-italic" { "bold" } else { "regular" }
   let extra = styles.at(t.role, default: (:))
-  let args = (size: t.size * sp, style: style, weight: weight, top-edge: "cap-height", bottom-edge: "baseline")
+  let args = (size: t.size * sp, style: style, weight: weight, top-edge: "cap-height", bottom-edge: bottom-edge)
   args.insert("font", if font != auto { font } else { _fonts(st, t.role) })
   for (k, v) in extra { args.insert(k, v) }
   // Staff and system text is Typst markup, with its own `text()` arguments,
@@ -454,23 +470,36 @@
   })
 }
 
-/// The widths of the texts the engraver asks for, in staff spaces, by key:
-/// `req` is what the plugin's `texts` returns. They are typeset just as
-/// `render-system` does. Call in `context`.
+/// The room that the texts the engraver asks for take, by key: `(width, above,
+/// below)` in staff spaces, the last two from the baseline. `req` is what the
+/// plugin's `texts` returns. They are typeset just as `render-system` does.
+/// Call in `context`.
 #let measure-texts(req, styles: default-styles, font: auto, scope: (:)) = {
   let sp = req.staff_space_mm * 1mm
-  let widths = (:)
+  let extents = (:)
   for t in req.texts {
     let rules = req.scopes.at(t.scope, default: ())
-    let body = _text-body(t, sp, styles, font, req.style, role => _rule-fn(rules, role, scope: scope), dynamics: req.dynamics)
-    widths.insert(t.key, measure(body).width / sp)
+    let typeset(edge) = _text-body(t, sp, styles, font, req.style, role => _rule-fn(rules, role, scope: scope), dynamics: req.dynamics, bottom-edge: edge)
+    let body = typeset("baseline")
+    // The engraver counts 0.75 em above the baseline and 0.25 em below it for
+    // a line of text, a little more than Noto Serif's capitals (0.714 em) and
+    // less than its descenders (0.293 em).
+    let above = _reach(body, "above") / sp + 0.036 * t.size
+    // What hangs below the baseline (a frame's inset, more lines), and what
+    // the descenders add to it.
+    let low = _reach(body, "below") / sp
+    let descent = _reach(typeset("descender"), "below") / sp - low - 0.043 * t.size
+    // Descenders fit in a frame's inset, but hang below a last line. (In an
+    // enclosure of the engraver's they are inside it.)
+    let below = if low > t.size or t.at("framed", default: false) { low + 0.25 * t.size } else { calc.max(low, descent) }
+    extents.insert(t.key, (measure(body).width / sp, above, below))
   }
-  widths
+  extents
 }
 
-/// Engrave as `engrave` does, with the real widths of staff and system text:
-/// Typst measures them in their own fonts, so they neither collide nor leave
-/// gaps, whatever the font or markup. Takes `engrave`'s options, and the
+/// Engrave as `engrave` does, with the real widths and heights of staff and
+/// system text: Typst measures them under the score's rules, so they neither
+/// collide nor leave gaps, whatever the font, size, frame or markup. Takes `engrave`'s options, and the
 /// `styles`, `font` and `scope` the engraving will be rendered with. Call in
 /// `context`.
 #let engrave-measured(source, styles: default-styles, font: auto, scope: (:), loader: none, files: (:), ..options) = {
@@ -479,8 +508,8 @@
   // With fonts or styles of the document's own, no estimate holds.
   let all = font != auto or styles != default-styles
   let req = json(_plugin().texts(.._engrave-args(src, files: files, measure-all: all, ..options)))
-  let widths = measure-texts(req, styles: styles, font: font, scope: scope)
-  engrave(src, files: files, text-widths: widths, ..options)
+  let extents = measure-texts(req, styles: styles, font: font, scope: scope)
+  engrave(src, files: files, text-extents: extents, ..options)
 }
 
 /// The staff space an engraving was made for.

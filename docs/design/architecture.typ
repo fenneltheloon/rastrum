@@ -10,7 +10,7 @@ WebAssembly. Both hand the engraving to the same Typst package, which sets the
 text and places the music on pages.
 
 #diagram(
-  alt: "The rastrum command, for editors and .ras files, and the WebAssembly plugin, for Typst documents, both call rastrum-core. It parses, evaluates and lays out a score. The engraving goes to the Typst package, which can send measured text widths back for a second layout, and the Typst compiler writes the pages.",
+  alt: "The rastrum command, for editors and .ras files, and the WebAssembly plugin, for Typst documents, both call rastrum-core. It parses, evaluates and lays out a score. The engraving goes to the Typst package, which can send measured text sizes back for a second layout, and the Typst compiler writes the pages.",
   width: 540,
   height: 796,
   groups: (
@@ -53,7 +53,7 @@ text and places the music on pages.
     ((140, 392), (206, 392), "syntax tree"),
     ((334, 392), (400, 392), "score"),
     ((464, 438), (464, 502), none),
-    ((270, 502), (270, 450), "text widths, for a second layout"),
+    ((270, 502), (270, 450), "text sizes, for a second layout"),
     ((400, 539), (334, 539), "as JSON"),
     ((206, 539), (140, 539), "content"),
     ((334, 651), (400, 651), "generates"),
@@ -77,10 +77,10 @@ The result is one SVG per system, holding only the music, and a list of
 positioned texts, which Typst sets in the document's fonts. The host then puts
 the systems on pages.
 
-The engine has no text fonts, so it estimates how wide each text is. Where the
+The engine has no text fonts, so it estimates how large each text is. Where the
 estimate may be wrong (markup, another font, a show rule), the Typst package
 measures the text (`measure-texts`), and the engine lays the score out again
-with those widths. See
+with those widths and heights. See
 #cross-link("/layout/text.typ", reference: <how-text-is-set>)[How text is set].
 
 Each phase is cached (`incremental.rs`), so an edit redoes only the work it
