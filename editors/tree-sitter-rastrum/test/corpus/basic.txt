@@ -65,6 +65,27 @@ Rules and variables
   (slur))
 
 ========================================
+Show rules with fields
+========================================
+
+#show lyrics.where(verse: 2): upper
+c4
+
+----------------------------------------
+
+(source_file
+  (show_rule
+    selector: (where_selector
+      element: (word)
+      method: (where)
+      arguments: (arguments
+        (named_argument
+          name: (argument_name)
+          (number)))))
+  (word)
+  (note))
+
+========================================
 Comments and strings
 ========================================
 

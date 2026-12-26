@@ -279,7 +279,8 @@ set and show rules name styles one or more roles: `lyric` (`lyrics`), `chord`
 changes), `registration`, `manual` and `stops` (organ marks), `drawbars`
 (drawbar registration numbers), and the #cross-link("/guide/fingering.typ")[fingering] roles `fingering`, `pluck`,
 `string-number`, `position`, `barre`, `sul` and `hand`. Each text names its rules by `scope`,
-an index into `data.scopes`; a text of role `R` is a box labelled
+an index into `data.scopes` (rules with `.where(…)` are
+already resolved: only the texts they select have a scope with them); a text of role `R` is a box labelled
 `<rastrum-R>`, which the element's show rules select. A text with an
 `enclosure` (rehearsal marks, enclosed bar numbers) has its frame drawn inside
 that box, so show rules reach the frame too. Texts are placed by their

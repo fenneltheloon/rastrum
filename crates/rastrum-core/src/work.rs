@@ -420,6 +420,7 @@ pub fn engrave(doc: &Document, sources: &Sources, opts: &Options, mut diags: Vec
             scope,
         });
     }
+    crate::rules::resolve_fields(&mut out);
     out.diagnostics = diags;
     crate::check_missing_glyphs(&mut out, &wd, sources, &wo);
     Ok(out)

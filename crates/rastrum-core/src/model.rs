@@ -245,6 +245,8 @@ pub struct Lyric {
     pub extend_until: Option<usize>,
     /// The verse's label (`#lyrics(verse: "2.")`), on its first syllable.
     pub label: Option<String>,
+    /// The rules in music it is under (see [`ast::ScopeNode`]).
+    pub scope: u32,
     /// Where the syllable is written.
     pub span: Span,
 }
@@ -291,6 +293,8 @@ pub struct Event {
     pub chord_symbol: Option<String>,
     /// Where the chord symbol is written.
     pub chord_span: Span,
+    /// The rules in music the chord symbol is under.
+    pub chord_scope: u32,
     pub tuplet: Option<usize>,
     pub beam_start: bool,
     pub beam_end: bool,
@@ -313,6 +317,8 @@ pub struct Event {
     pub ottava_by_hand: Option<bool>,
     /// Where the `#ottava` in effect at this event is written.
     pub ottava_span: Span,
+    /// The rules in music that `#ottava` is under.
+    pub ottava_scope: u32,
     /// This event continues a tie from the previous one.
     pub tie_in: bool,
     /// Where the tie from this event (`~`) is written.
@@ -342,6 +348,10 @@ pub struct Event {
     pub cue_span: Span,
     /// How the note looks, as set in music (`#set noteheads(…)`).
     pub look: ast::Look,
+    /// The rules in music it is under (see [`ast::ScopeNode`]): for its fret
+    /// numbers, string numbers, labels and whatever else is not written as a
+    /// text with a scope of its own.
+    pub scope: u32,
     pub span: Span,
 }
 
@@ -374,7 +384,7 @@ impl HarpPedals {
 /// field, so a field added later must be added here too.
 impl std::hash::Hash for Event {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        let Event { time, dur, log, dots, kind, heads, arts, techniques, trill_upper, trill_acc, dynamics, dynamic_spans, dyn_above, texts, finger_src, labels, chord_symbol, chord_span, tuplet, beam_start, beam_end, no_beam, auto_beam, beat_groups, stem, lyrics, graces, pedal, pedal_span, ottava, ottava_by_hand, ottava_span, tie_in, tie_span, slur_spans, cue, cue_label, cue_end, measure, bar, harp_pedals, drawbars, drawbar_spans, cue_span, look, span } = self;
+        let Event { time, dur, log, dots, kind, heads, arts, techniques, trill_upper, trill_acc, dynamics, dynamic_spans, dyn_above, texts, finger_src, labels, chord_symbol, chord_span, chord_scope, tuplet, beam_start, beam_end, no_beam, auto_beam, beat_groups, stem, lyrics, graces, pedal, pedal_span, ottava, ottava_by_hand, ottava_span, ottava_scope, tie_in, tie_span, slur_spans, cue, cue_label, cue_end, measure, bar, harp_pedals, drawbars, drawbar_spans, cue_span, look, scope, span } = self;
         time.hash(state);
         dur.hash(state);
         log.hash(state);
@@ -393,6 +403,7 @@ impl std::hash::Hash for Event {
         labels.hash(state);
         chord_symbol.hash(state);
         chord_span.hash(state);
+        chord_scope.hash(state);
         tuplet.hash(state);
         beam_start.hash(state);
         beam_end.hash(state);
@@ -407,6 +418,7 @@ impl std::hash::Hash for Event {
         ottava.hash(state);
         ottava_by_hand.hash(state);
         ottava_span.hash(state);
+        ottava_scope.hash(state);
         tie_in.hash(state);
         tie_span.hash(state);
         slur_spans.hash(state);
@@ -420,6 +432,7 @@ impl std::hash::Hash for Event {
         drawbar_spans.hash(state);
         cue_span.hash(state);
         look.hash(state);
+        scope.hash(state);
         span.hash(state);
     }
 }
@@ -460,6 +473,7 @@ impl Event {
             labels: vec![],
             chord_symbol: None,
             chord_span: Span::default(),
+            chord_scope: 0,
             tuplet: None,
             beam_start: false,
             beam_end: false,
@@ -474,6 +488,7 @@ impl Event {
             ottava: 0,
             ottava_by_hand: None,
             ottava_span: Span::default(),
+            ottava_scope: 0,
             tie_in: false,
             tie_span: Span::default(),
             slur_spans: vec![],
@@ -487,6 +502,7 @@ impl Event {
             drawbar_spans: vec![],
             cue_span: Span::default(),
             look: ast::Look::default(),
+            scope: 0,
             span,
         }
     }
@@ -924,6 +940,15 @@ impl Frets {
 }
 
 impl Staff {
+    /// The rules in music in effect at `t`: those of the first note, rest or
+    /// spacer of its music from there on. `None` for a staff with none.
+    pub fn scope_at(&self, t: Frac) -> Option<u32> {
+        let music = |v: &&Voice| !v.cue && v.dyn_line.is_none() && v.chords.is_none() && !v.events.is_empty();
+        let events = &self.voices.iter().find(music)?.events;
+        let next = events.partition_point(|e| e.time < t).min(events.len() - 1);
+        Some(events[next].scope)
+    }
+
     pub fn clef_at(&self, t: Frac) -> ClefKind {
         let mut c = self.clefs[0].1;
         for (ct, k) in &self.clefs {
@@ -991,7 +1016,7 @@ pub struct Part {
     /// another instrument from each one's time.
     pub changes: Vec<InstrumentChange>,
     /// The rules in music in effect where the part's music starts (see
-    /// [`ast::ScopeNode`]): for its name, lyrics and other texts.
+    /// [`ast::ScopeNode`]): for texts that belong to no note.
     pub scope: u32,
     /// `#divisi` passages, in time order. When any is on separate staves,
     /// the part's first staff is the section's own staff and the others are
@@ -1017,6 +1042,8 @@ pub struct InstrumentChange {
     pub label_short: String,
     /// Where `#set instrument(…)` was written.
     pub written: Frac,
+    /// The rules in music it is under.
+    pub scope: u32,
     pub span: Span,
 }
 
@@ -1071,6 +1098,10 @@ pub struct Measure {
     pub volta: Option<String>,
     /// Where the volta is written.
     pub volta_span: Span,
+    /// The rules in music the volta is under, and those of `#global[ … ]`
+    /// that its bar number is under.
+    pub volta_scope: u32,
+    pub number_scope: u32,
     /// Every staff's bar starts here and ends with this measure.
     pub aligned: bool,
 }
@@ -1103,6 +1134,8 @@ pub struct Score {
     /// Where each of `marks` and of `chords` is written.
     pub mark_spans: Vec<Span>,
     pub chord_spans: Vec<Span>,
+    /// The rules in music each of `chords` is under.
+    pub chord_scopes: Vec<u32>,
     /// Players who share a staff in some systems and not in others.
     pub condensed: Vec<CondensedGroup>,
 }
@@ -1333,7 +1366,11 @@ struct Timeline {
     partial: Option<Frac>,
     marks: Vec<(Frac, Mark, Span)>,
     breaks: Vec<(Frac, Span)>,
-    voltas: Vec<(Frac, String, Span)>,
+    /// Each ending: its label, the rules in music it is under, and where it
+    /// is written.
+    voltas: Vec<(Frac, String, u32, Span)>,
+    /// The rules in `#global[ … ]` in effect from each time on.
+    scopes: Vec<(Frac, u32)>,
     /// Every part's cadenzas, by start (see [`survey`]).
     cadenzas: Vec<Cadenza>,
     /// Barlines any part writes in a free meter that every part shares.
@@ -1358,6 +1395,11 @@ struct Cadenza {
 }
 
 impl Timeline {
+    /// The rules that the number of a bar from `t` is under.
+    fn number_scope_at(&self, t: Frac) -> u32 {
+        self.scopes.iter().rev().find(|s| s.0 <= t).map_or(0, |s| s.1)
+    }
+
     fn cadenza_at(&self, t: Frac) -> Option<&Cadenza> {
         self.cadenzas.iter().find(|c| c.start == t && !c.len.is_zero())
     }
@@ -1387,6 +1429,8 @@ struct Ctx<'a> {
 pub(crate) struct CueReq {
     pub start: Frac,
     pub end: Frac,
+    /// The rules in music it is under.
+    pub scope: u32,
     pub spec: ast::CueSpec,
     pub span: Span,
 }
@@ -1536,7 +1580,7 @@ fn read_fingerings(cx: &mut Ctx, parts: &[Part], staves: &mut [Staff], style: &S
                         if let (Some(s), true, false) = (h.string, h.string_written, e.tie_in) {
                             let repeated = single && last_string == Some(s);
                             if let (Some(sn), false, false) = (fg::string_number(s, &fcx), repeated, hidden.iter().any(|x| x == "string-number")) {
-                                h.fingers.push(sn);
+                                h.fingers.push(fg::Finger { scope: e.scope, ..sn });
                             }
                         }
                     }
@@ -1818,6 +1862,10 @@ fn resolve_relative(prev: Pitch, step: u8, alter: i8, marks: i8) -> Pitch {
     Pitch::from_diatonic(d, alter)
 }
 
+/// `#set instrument(…)` as written: time, instrument id, names, the rules in
+/// music it is under and where it is written.
+type InstChange = (Frac, String, Option<String>, Option<String>, u32, Span);
+
 struct VoiceBuilder<'a, 'b> {
     cx: &'a mut Ctx<'b>,
     tl: &'a mut Timeline,
@@ -1827,7 +1875,8 @@ struct VoiceBuilder<'a, 'b> {
     prev: Pitch,
     factor: Frac,
     voice: Voice,
-    pending_symbol: Option<(String, Span)>,
+    /// A chord symbol for the next event, and the rules in music it is under.
+    pending_symbol: Option<(String, u32, Span)>,
     pending_slurs: Vec<(Option<String>, Span)>,
     pending_beam: bool,
     pending_graces: Vec<GraceNote>,
@@ -1870,8 +1919,8 @@ struct VoiceBuilder<'a, 'b> {
     /// `#tab(show: …, rhythms: …)`.
     tab_show: Option<String>,
     tab_rhythms: Option<String>,
-    /// `#set instrument(…)`: time, instrument id, names and where written.
-    inst_changes: Vec<(Frac, String, Option<String>, Option<String>, Span)>,
+    /// `#set instrument(…)`s so far.
+    inst_changes: Vec<InstChange>,
     /// Texts for the next note (`#position(3)`).
     pending_texts: Vec<Markup>,
     /// Open `#sul`/`#barre` lines: role, label, scope, first event, and the
@@ -1879,6 +1928,10 @@ struct VoiceBuilder<'a, 'b> {
     open_lines: Vec<(&'static str, String, u32, usize, Option<Option<u8>>, Span)>,
     /// How notes look from here on (`#set noteheads(…)` in music).
     look: ast::Look,
+    /// The rules in music the notes are under, innermost last.
+    scopes: Vec<u32>,
+    /// The rules in music the `#ottava` in effect is under.
+    ottava_scope: u32,
     /// Open `#count[ … ]`s.
     open_counts: Vec<BarCount>,
     /// The heads of the last note or chord, for a bare duration (`a4 8`)
@@ -2035,16 +2088,24 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
         Some(spell_semitones(semis, sharps))
     }
 
+    /// The rules in music in effect here (see [`ast::ScopeNode`]).
+    fn scope(&self) -> u32 {
+        self.scopes.last().copied().unwrap_or(0)
+    }
+
     fn push_event(&mut self, mut ev: Event) {
         ev.stem = self.stem;
         ev.look = self.look.clone();
+        ev.scope = self.scope();
+        ev.ottava_scope = self.ottava_scope;
         ev.ottava = self.ottava;
         ev.ottava_by_hand = self.ottava_by_hand;
         ev.ottava_span = self.ottava_span;
         ev.auto_beam = self.auto_beam;
         ev.beat_groups = self.beat_groups.clone();
-        if let Some((s, sp)) = self.pending_symbol.take() {
+        if let Some((s, scope, sp)) = self.pending_symbol.take() {
             ev.chord_symbol = Some(s);
+            ev.chord_scope = scope;
             ev.chord_span = sp;
         }
         if self.pending_beam {
@@ -2718,7 +2779,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     // second voice is still the lower one.
                     let base = self.voice.slot.unwrap_or(0);
                     for (k, v) in music.iter().enumerate().skip(1) {
-                        self.lines.push((Lane::Voice { at, prev, look: self.look.clone(), span: *span, divisi: None, slot: base + k }, (*v).clone()));
+                        self.lines.push((Lane::Voice { at, prev, look: self.look.clone(), scope: self.scope(), span: *span, divisi: None, slot: base + k }, (*v).clone()));
                     }
                     if let Some(first) = music.first() {
                         self.run(first);
@@ -2729,7 +2790,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     // this voice goes on as written.
                     let id = self.ossia_base + self.ossias.len();
                     self.ossias.push(OssiaSrc { start: self.time, end: self.time, spec: spec.clone(), clefs: vec![], span: *span });
-                    self.lines.push((Lane::Ossia { at: self.time, prev: self.prev, look: self.look.clone(), span: *span, id }, items.clone()));
+                    self.lines.push((Lane::Ossia { at: self.time, prev: self.prev, look: self.look.clone(), scope: self.scope(), span: *span, id }, items.clone()));
                 }
                 Item::Divisi { spec, divisions, span } => {
                     // Each division after the first is a voice from here; the
@@ -2742,7 +2803,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     let id = self.divisi_base + self.divisi.len();
                     let base = self.voice.slot.unwrap_or(0);
                     for (k, v) in divisions.iter().enumerate().skip(1) {
-                        self.lines.push((Lane::Voice { at, prev, look: self.look.clone(), span: *span, divisi: own.then_some((id, k)), slot: base + k }, v.clone()));
+                        self.lines.push((Lane::Voice { at, prev, look: self.look.clone(), scope: self.scope(), span: *span, divisi: own.then_some((id, k)), slot: base + k }, v.clone()));
                     }
                     if own {
                         // Reserve the passage's number before reading the first
@@ -2797,7 +2858,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                         }
                     }
                 }
-                Item::ChordSymbol(s, sp) => self.pending_symbol = Some((s.clone(), *sp)),
+                Item::ChordSymbol(s, sp) => self.pending_symbol = Some((s.clone(), self.scope(), *sp)),
                 Item::Tuplet { num, den, unit, items, span } => {
                     if *num == 0 || *den == 0 {
                         self.cx.error(*span, "a tuplet's ratio cannot be zero").code(E0202);
@@ -2855,7 +2916,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                         }
                         e.note(format!("the parts are: {all}"));
                     } else if self.time > start {
-                        self.cues.push(CueReq { start, end: self.time, spec: cue.clone(), span: *span });
+                        self.cues.push(CueReq { start, end: self.time, scope: self.scope(), spec: cue.clone(), span: *span });
                     } else {
                         self.cx.warn(*span, "an empty `#cue[…]` shows nothing").code(W0007).help("put the music it covers in the brackets, e.g. `#cue(@oboe)[R*2]`");
                     }
@@ -2877,6 +2938,16 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
     fn command(&mut self, cmd: Command, span: Span) {
         match cmd {
             Command::Look(look) => self.look = look,
+            Command::RuleScope(_) | Command::RuleScopeEnd(_) => {
+                match cmd {
+                    Command::RuleScope(id) => self.scopes.push(id),
+                    Command::RuleScopeEnd(n) => self.scopes.truncate(self.scopes.len().saturating_sub(n as usize)),
+                    _ => {}
+                }
+                if self.global {
+                    self.tl.scopes.push((self.time, self.scope()));
+                }
+            }
             Command::Key { tonic, mode } => {
                 let k = Key { tonic: Pitch::new(tonic.step, tonic.absolute_alter(), 4), mode };
                 self.tk.set_key(self.time, k);
@@ -2917,12 +2988,12 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
             Command::Segno => self.tl.marks.push((self.time, Mark::Segno, span)),
             Command::Coda => self.tl.marks.push((self.time, Mark::Coda, span)),
             Command::Break => self.tl.breaks.push((self.time, span)),
-            Command::Volta(s) => self.tl.voltas.push((self.time, s, span)),
+            Command::Volta(s) => self.tl.voltas.push((self.time, s, self.scope(), span)),
             Command::StemUp => self.stem = Some(Dir::Up),
             Command::StemDown => self.stem = Some(Dir::Down),
             Command::StemAuto => self.stem = None,
-            Command::Ottava(n) => (self.ottava, self.ottava_by_hand, self.ottava_span) = (n, Some(true), span),
-            Command::OttavaAuto => (self.ottava, self.ottava_by_hand, self.ottava_span) = (0, Some(false), span),
+            Command::Ottava(n) => (self.ottava, self.ottava_by_hand, self.ottava_span, self.ottava_scope) = (n, Some(true), span, self.scope()),
+            Command::OttavaAuto => (self.ottava, self.ottava_by_hand, self.ottava_span, self.ottava_scope) = (0, Some(false), span, self.scope()),
             Command::AutoBeam(on) => self.auto_beam = on,
             Command::BeamGroups(g) => self.beat_groups = g,
             // Handled for the whole movement when the work is assembled.
@@ -2991,7 +3062,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
             Command::Pedals(_) | Command::TextHere(_) | Command::Drawbars(_) => self.next_cmds.push((cmd, span)),
             Command::SetInstrument { id, name, short } => {
                 self.inst_changes.retain(|c| c.0 != self.time);
-                self.inst_changes.push((self.time, id, name, short, span));
+                self.inst_changes.push((self.time, id, name, short, self.scope(), span));
             }
             Command::Position(p) => {
                 if let Some(f) = self.frets.as_mut() {
@@ -3061,9 +3132,9 @@ enum Lane {
     /// A voice of `#voices[ … ][ … ]` after the first, from time `at`, its
     /// relative pitches continuing from `prev`; or a division of a
     /// `#divisi` after the first (`divisi`: the passage and division).
-    Voice { at: Frac, prev: Pitch, look: ast::Look, span: Span, divisi: Option<(usize, usize)>, slot: usize },
+    Voice { at: Frac, prev: Pitch, look: ast::Look, scope: u32, span: Span, divisi: Option<(usize, usize)>, slot: usize },
     /// The music of an `#ossia` from time `at` (its number in the staff).
-    Ossia { at: Frac, prev: Pitch, look: ast::Look, span: Span, id: usize },
+    Ossia { at: Frac, prev: Pitch, look: ast::Look, scope: u32, span: Span, id: usize },
     /// A `#dynamics[ … ]` line from time `at`.
     Dynamics { at: Frac, place: ast::DynPlace, span: Span },
     /// A `#chords[ … ]` line from time `at`.
@@ -3114,6 +3185,8 @@ fn new_builder<'a, 'b>(cx: &'a mut Ctx<'b>, tl: &'a mut Timeline, tk: &'a mut Ti
         pending_texts: vec![],
         open_lines: vec![],
         look: ast::Look::default(),
+        scopes: vec![],
+        ottava_scope: 0,
         open_counts: vec![],
         last_heads: vec![],
         repeat_kind: None,
@@ -3130,12 +3203,12 @@ fn new_builder<'a, 'b>(cx: &'a mut Ctx<'b>, tl: &'a mut Timeline, tk: &'a mut Ti
 
 /// Check a part's `#set instrument(…)` changes and give each its names. A
 /// change must keep the number of staves and the kind of staff.
-fn instrument_changes(cx: &mut Ctx, start: &'static Instrument, name: &str, short: &str, mut raw: Vec<(Frac, String, Option<String>, Option<String>, Span)>) -> Vec<InstrumentChange> {
+fn instrument_changes(cx: &mut Ctx, start: &'static Instrument, name: &str, short: &str, mut raw: Vec<InstChange>) -> Vec<InstrumentChange> {
     raw.sort_by(|a, b| a.0.cmp(&b.0));
     raw.dedup_by(|a, b| a.0 == b.0);
     let mut out = vec![];
     let mut cur = start;
-    for (time, id, n, sh, span) in raw {
+    for (time, id, n, sh, scope, span) in raw {
         let Some(new) = instruments::lookup(&id) else { continue };
         let fretted = |i: &Instrument| crate::fretted::is_fretted(i.id);
         let why = if new.clefs.len() != cur.clefs.len() {
@@ -3165,7 +3238,7 @@ fn instrument_changes(cx: &mut Ctx, start: &'static Instrument, name: &str, shor
             (full, abbr)
         };
         cur = new;
-        out.push(InstrumentChange { time, instrument: new, name: full, short: abbr, label, label_short, written: time, span });
+        out.push(InstrumentChange { time, instrument: new, name: full, short: abbr, label, label_short, written: time, scope, span });
     }
     out
 }
@@ -3227,14 +3300,14 @@ fn place_instrument_changes(part: &mut Part, staves: &mut [Staff], style: &Style
             };
             if let Some(e) = target {
                 if !text.is_empty() {
-                    e.texts.push(ast::Markup { text, markup: true, system: Some(false), placement: ast::Placement::Above, fit_bar: true, role: "instrument-change", scope: part.scope, span: ast::Written(c.span), ..Default::default() });
+                    e.texts.push(ast::Markup { text, markup: true, system: Some(false), placement: ast::Placement::Above, fit_bar: true, role: "instrument-change", scope: c.scope, span: ast::Written(c.span), ..Default::default() });
                 }
             }
         }
         if !hidden.iter().any(|h| h == "instrument-label") {
             if let Some(e) = voice.events.iter_mut().find(|e| e.kind == EvKind::Note && e.time >= c.time) {
                 if !c.label.is_empty() {
-                    e.texts.insert(0, ast::Markup { text: c.label.clone(), system: Some(false), placement: ast::Placement::Above, role: "instrument-label", scope: part.scope, span: ast::Written(c.span), ..Default::default() });
+                    e.texts.insert(0, ast::Markup { text: c.label.clone(), system: Some(false), placement: ast::Placement::Above, role: "instrument-label", scope: c.scope, span: ast::Written(c.span), ..Default::default() });
                 }
             }
         }
@@ -3570,6 +3643,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
     // The system-wide chord line: symbols on spacers, by time.
     let mut chords = vec![];
     let mut chord_spans = vec![];
+    let mut chord_scopes = vec![];
     if !doc.system_chords.is_empty() {
         let mut tk = global_tk.clone();
         let mut vb = new_builder(&mut cx, &mut tl, &mut tk, Pitch::new(6, 0, 4), "chords".into());
@@ -3577,6 +3651,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         vb.finish_line();
         chords = vb.voice.events.iter().filter_map(|e| e.chord_symbol.clone().map(|c| (e.time, c))).collect();
         chord_spans = vb.voice.events.iter().filter(|e| e.chord_symbol.is_some()).map(|e| e.chord_span).collect();
+        chord_scopes = vb.voice.events.iter().filter(|e| e.chord_symbol.is_some()).map(|e| e.chord_scope).collect();
     }
     if let Some(t) = &opts.transpose {
         concert = t == "concert";
@@ -3661,15 +3736,17 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                         vb.voice.slot = Some(voices.len());
                         None
                     }
-                    Lane::Voice { at, prev, look, span, divisi, slot } => {
+                    Lane::Voice { at, prev, look, scope, span, divisi, slot } => {
                         vb.prev = prev;
+                        vb.scopes = vec![scope];
                         vb.look = look;
                         vb.voice.divisi = divisi;
                         vb.voice.slot = Some(slot);
                         Some((at, span))
                     }
-                    Lane::Ossia { at, prev, look, span, id } => {
+                    Lane::Ossia { at, prev, look, scope, span, id } => {
                         vb.prev = prev;
+                        vb.scopes = vec![scope];
                         vb.look = look;
                         vb.voice.ossia = Some(id);
                         Some((at, span))
@@ -4320,7 +4397,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         }
     }
 
-    let mut score = Score { header: doc.header.clone(), parts, staves, measures, marks, concert, auto_marks, chords, mark_spans, chord_spans, condensed: vec![] };
+    let mut score = Score { header: doc.header.clone(), parts, staves, measures, marks, concert, auto_marks, chords, mark_spans, chord_spans, chord_scopes, condensed: vec![] };
     if style.condense.enabled {
         crate::condense::condense(&mut score, style);
     }
@@ -4350,6 +4427,8 @@ fn common_measures(staves: &[Staff], part_bars: &[Vec<Bar>], end: Frac, tl: &Tim
             free: false,
             volta: None,
             volta_span: Span::default(),
+            volta_scope: 0,
+            number_scope: tl.number_scope_at(Frac::ZERO),
             aligned: true,
         }];
     }
@@ -4394,6 +4473,8 @@ fn common_measures(staves: &[Staff], part_bars: &[Vec<Bar>], end: Frac, tl: &Tim
             free: tb.free,
             volta: None,
             volta_span: Span::default(),
+            volta_scope: 0,
+            number_scope: tl.number_scope_at(t),
             aligned,
         });
     }
@@ -4412,10 +4493,11 @@ fn common_measures(staves: &[Staff], part_bars: &[Vec<Bar>], end: Frac, tl: &Tim
             k => k,
         };
     }
-    for (vt, label, span) in &tl.voltas {
+    for (vt, label, scope, span) in &tl.voltas {
         let i = measure_index(&measures, *vt);
         measures[i].volta = Some(label.clone());
         measures[i].volta_span = *span;
+        measures[i].volta_scope = *scope;
     }
     measures
 }
@@ -4502,6 +4584,7 @@ fn split_measure(measures: &mut Vec<Measure>, i: usize, t: Frac) -> &mut Measure
     second.repeat_start = false;
     second.volta = None;
     second.volta_span = Span::default();
+    second.volta_scope = 0;
     second.split_start = true;
     second.aligned = false;
     let first = &mut measures[i];
@@ -4740,7 +4823,7 @@ fn assign_lyrics(v: &mut Voice, verse: usize, verses: usize, vdef: &ast::Verse) 
             continue;
         }
         let label = label.take();
-        e.lyrics[verse] = Some(Lyric { text: s.text.clone(), hyphen: s.hyphen, extend_until: None, label, span: s.span });
+        e.lyrics[verse] = Some(Lyric { text: s.text.clone(), hyphen: s.hyphen, extend_until: None, label, scope: s.scope, span: s.span });
     }
     // Extenders: a syllable without hyphen followed by more notes before the next syllable.
     let n = v.events.len();
@@ -5962,7 +6045,7 @@ fn harp_pedals(cx: &mut Ctx, part: &Part, staves: &mut [Staff], style: &Style) {
         let mut p = e.harp_pedals.take().unwrap_or_default();
         p.auto = true;
         p.generated = true;
-        p.scope = part.scope;
+        p.scope = e.scope;
         e.harp_pedals = Some(p);
     }
 
@@ -6035,7 +6118,7 @@ fn harp_pedals(cx: &mut Ctx, part: &Part, staves: &mut [Staff], style: &Style) {
             let rest_bars = bars.iter().filter(|(s, e)| *s >= pe && *e <= n.time).count() as u32;
             if st.repeat_after_tacet > 0 && rest_bars >= st.repeat_after_tacet && state.iter().all(Option::is_some) {
                 let e = &mut staves[nk.0].voices[nk.1].events[nk.2];
-                let mut p = e.harp_pedals.take().unwrap_or_else(|| HarpPedals { generated: true, scope: part.scope, ..Default::default() });
+                let mut p = e.harp_pedals.take().unwrap_or_else(|| HarpPedals { generated: true, scope: e.scope, ..Default::default() });
                 p.pedals = state;
                 p.show = p.show.or(Some("diagram".into()));
                 e.harp_pedals = Some(p);
@@ -6073,7 +6156,7 @@ fn harp_pedals(cx: &mut Ctx, part: &Part, staves: &mut [Staff], style: &Style) {
                 }
                 let at = rest.unwrap_or(nk);
                 let e = &mut staves[at.0].voices[at.1].events[at.2];
-                let mut p = e.harp_pedals.take().unwrap_or_else(|| HarpPedals { generated: true, scope: part.scope, span: n.span, ..Default::default() });
+                let mut p = e.harp_pedals.take().unwrap_or_else(|| HarpPedals { generated: true, scope: e.scope, span: n.span, ..Default::default() });
                 p.pedals[step] = Some(alter);
                 e.harp_pedals = Some(p);
                 state[step] = Some(alter);

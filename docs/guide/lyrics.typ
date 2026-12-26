@@ -106,6 +106,10 @@ before the verse's first syllable:
 ]
 ```
 
+To style one verse, select it by its number:
+`#show lyrics.where(verse: 2): set text(style: "italic")` (see
+#cross-link("/layout/rules.typ", reference: <selecting-by-field>)[selecting by field]).
+
 When two syllables share a note (an #strong[elision]), join them with `~`: they
 are drawn with an undertie between them and count as one syllable:
 

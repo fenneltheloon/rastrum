@@ -349,7 +349,9 @@ E0115, "unknown element in a rule", r##"A set or show rule names the element it 
 element (`tempo`, `markup`, `mark`, `title`, …), a style group (`beams`,
 `slurs`, …), `page` or `info`. Show rules select a text element, a string or
 regex in text, or a Typst element in text such as `strong`. Elements the
-engraver draws (beams, noteheads, dynamics) take set rules only.
+engraver draws (beams, noteheads, dynamics) take set rules only. A text element
+can be narrowed by its fields, `#show lyrics.where(verse: 2): …`: the message
+lists the fields that it has.
 
 ```rastrum,fail
 #show tempp: set text(weight: "regular")

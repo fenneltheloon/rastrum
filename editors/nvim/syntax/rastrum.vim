@@ -15,6 +15,7 @@ syn region  rastrumString start=+"+ skip=+\\.+ end=+"+ contains=@Spell
 " Generic commands first: the more specific matches below win.
 syn match   rastrumCommand "\(^\|[^A-Za-z0-9]\)\zs#[A-Za-z_][A-Za-z0-9_-]*"
 syn match   rastrumKeyword "#\(let\|include\|set\|show\)\>"
+syn match   rastrumCommand "\(#show\s\+[A-Za-z-]\+\)\@<=\.where\ze("
 syn match   rastrumStructure "#\(part\|staff\|voices\|divisi\|movement\|global\|score\|parts\|lyrics\|dynamics\|chords\|only\|cue\|tab\)\>"
 syn match   rastrumDynamic "#\(p\{1,6}\|f\{1,6}\|mp\|mf\|sfz\=\|sffz\|sfpp\=\|fp\|fz\|rfz\=\|sfzp\|n\|pf\)\>"
 syn match   rastrumDynamic "\(\S\)\@<=-!\=\(p\{1,6}\|f\{1,6}\|mp\|mf\|sfz\=\|sffz\|sfpp\=\|fp\|fz\|rfz\=\|sfzp\|n\|pf\)[<>]\="
@@ -22,7 +23,7 @@ syn match   rastrumDynamic "\(\S\)\@<=-[<>!]\(@[A-Za-z0-9_-]\+\)\="
 syn match   rastrumBowing  "\(\S\)\@<=-[du]\>"
 syn match   rastrumLabel "@[A-Za-z0-9_][A-Za-z0-9_-]*"
 syn match   rastrumArgName "\<[A-Za-z_][A-Za-z0-9_-]*\ze\s*:" contained
-syn region  rastrumArgs matchgroup=rastrumParen start="\(#[A-Za-z_][A-Za-z0-9_-]*\|#set\s\+[A-Za-z-]\+\)\@<=(" end=")" contains=rastrumArgName,rastrumString,rastrumNumber,rastrumLabel,rastrumArgs,rastrumComment,rastrumCommand transparent
+syn region  rastrumArgs matchgroup=rastrumParen start="\(#[A-Za-z_][A-Za-z0-9_-]*\|#set\s\+[A-Za-z-]\+\|#show\s\+[A-Za-z-]\+\.where\)\@<=(" end=")" contains=rastrumArgName,rastrumString,rastrumNumber,rastrumLabel,rastrumArgs,rastrumComment,rastrumCommand transparent
 syn match   rastrumNumber "\<\d\+\(\.\d\+\)\=\(pt\|mm\|cm\|in\|em\|sp\)\=\>" contained
 syn match   rastrumNote "\(^\|[^A-Za-z0-9#]\)\zs[a-g]\(#\|bb\|b\|x\|n\)*[!?]\=[',]*\(0\|1\|2\|4\|8\|16\|32\|64\|128\)\=\.*\ze\($\|[^A-Za-z]\)"
 " `a4 8`: a duration on its own repeats the last note.

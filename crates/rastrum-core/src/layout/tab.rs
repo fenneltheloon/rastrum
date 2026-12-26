@@ -13,6 +13,7 @@ use crate::ast::{Articulation, Technique};
 use crate::instruments::Notehead;
 use crate::model::{Dir, EvKind, Event, Head};
 use crate::render::{text_width, Canvas, Drawn};
+use crate::rules::FieldValue;
 use crate::glyphs::glyph;
 
 /// How a fret number is drawn.
@@ -31,6 +32,8 @@ pub(super) struct Fret {
     pub w: f64,
     text_w: f64,
     label: String,
+    /// Its string and fret, for show rules to select it by.
+    fields: Vec<(&'static str, FieldValue)>,
     shown: Shown,
 }
 
@@ -45,6 +48,13 @@ pub(super) fn roman(n: u8) -> String {
         }
     }
     s
+}
+
+/// The fields of a fret number: its string and fret (a dead note has none).
+fn fret_fields(h: &Head) -> Vec<(&'static str, FieldValue)> {
+    let string = h.fret.map(|f| f.string).or(h.string).map(|s| ("string", FieldValue::Int(s as i64)));
+    let fret = h.fret.filter(|_| !h.dead).map(|f| ("fret", FieldValue::Int(f.fret as i64)));
+    string.into_iter().chain(fret).collect()
 }
 
 /// The outline round the fret numbers of a long note.
@@ -212,7 +222,7 @@ impl<'a> Engraver<'a> {
         let e = &self.s.staves[si].voices[vi].events[ei];
         let size = self.fret_size(e);
         if self.tab_slash(e) {
-            return vec![Fret { y: 0.0, w: Self::tab_slash_width(e), text_w: 0.0, label: String::new(), shown: Shown::Hidden }];
+            return vec![Fret { y: 0.0, w: Self::tab_slash_width(e), text_w: 0.0, label: String::new(), fields: vec![], shown: Shown::Hidden }];
         }
         let mut frets: Vec<Fret> = e
             .heads
@@ -223,7 +233,7 @@ impl<'a> Engraver<'a> {
                 let text_w = text_width(&label, size, false);
                 // The hooks of a bracket end where the number begins.
                 let w = if shown == Shown::Brackets { text_w + 2.0 * self.st.tab.bracket_hook.max(self.st.tab.bracket_thickness) } else { text_w };
-                Fret { y: self.tab_y(si, h), w, text_w, label, shown }
+                Fret { y: self.tab_y(si, h), w, text_w, label, fields: fret_fields(h), shown }
             })
             .collect();
         // Numbers in one bracket share its width.
@@ -562,7 +572,7 @@ impl<'a> Engraver<'a> {
             if ts.erase_background && enclosure.is_none() {
                 c.erase(cx - f.text_w / 2.0 - 0.1, f.y - size * 0.4, f.text_w + 0.2, size * 0.8);
             }
-            c.text(cx, f.y + size * 0.36, f.label.clone(), size, "middle", "normal", "tab");
+            c.with_fields(&f.fields, |c| c.text_in(e.scope, cx, f.y + size * 0.36, f.label.clone(), size, "middle", "normal", "tab"));
             if tab.rhythms && e.dots > 0 && ts.dots == "next-to-notes" {
                 let ds = self.st.notes.dot_scale * k;
                 let right = enclosure.as_ref().map_or(cx + f.w / 2.0, |en| cx + en.rx);
@@ -656,8 +666,8 @@ impl<'a> Engraver<'a> {
             let gsize = size * gs;
             let mut gx = left - 0.3;
             for g in e.graces.iter().rev() {
-                let labels: Vec<(f64, String)> = g.heads.iter().map(|h| (self.tab_y(si, h), Self::fret_label(h))).collect();
-                let w = labels.iter().map(|(_, l)| text_width(l, gsize, false)).fold(0.0, f64::max);
+                let labels: Vec<(f64, String, _)> = g.heads.iter().map(|h| (self.tab_y(si, h), Self::fret_label(h), fret_fields(h))).collect();
+                let w = labels.iter().map(|(_, l, _)| text_width(l, gsize, false)).fold(0.0, f64::max);
                 let gcx = gx - w / 2.0;
                 if tab.rhythms && ts.grace_stems {
                     let sign = if dir == Dir::Up { -1.0 } else { 1.0 };
@@ -672,11 +682,11 @@ impl<'a> Engraver<'a> {
                         c.line(gcx - 0.5, outer - sign * 1.2, gcx + 0.6, outer - sign * 0.4, t);
                     }
                 }
-                for (y, l) in &labels {
+                for (y, l, fields) in &labels {
                     if ts.erase_background {
                         c.erase(gcx - w / 2.0 - 0.08, y - gsize * 0.4, w + 0.16, gsize * 0.8);
                     }
-                    c.text(gcx, y + gsize * 0.36, l.clone(), gsize, "middle", "normal", "tab");
+                    c.with_fields(fields, |c| c.text_in(e.scope, gcx, y + gsize * 0.36, l.clone(), gsize, "middle", "normal", "tab"));
                 }
                 gx -= w + 0.35;
             }
@@ -899,7 +909,11 @@ impl<'a> Engraver<'a> {
             let w = text_width(&l, size, false);
             let x = x.min(x_end - w).max(x0);
             let y = top.min(c.top_over(x, x + w) - 0.25 * size - 0.3);
-            c.linked((si, 0, 0), what, |c| c.text(x, y, l, size, "start", "normal", "tuning"));
+            let scope = match what {
+                Drawn::Tuning(t) | Drawn::Capo(t) => self.scope_at(si, t),
+                _ => c.scope,
+            };
+            c.linked((si, 0, 0), what, |c| c.text_in(scope, x, y, l, size, "start", "normal", "tuning"));
         }
     }
 }

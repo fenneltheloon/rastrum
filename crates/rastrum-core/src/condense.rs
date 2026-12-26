@@ -533,6 +533,7 @@ fn merge(parts: &[Part], staves: &[Staff], group: &[usize], alike: &[&'static st
             let mut s = Event::new(m_start, m_end - m_start, 1, 0, EvKind::Skip, Default::default());
             s.measure = m;
             s.bar = voices[0].events[first].bar;
+            s.scope = voices[0].events[first].scope;
             s
         };
         if *mode == Mode::Apart {
@@ -803,8 +804,8 @@ fn shared_part(staff: &Staff, group: &[usize], parts: &[Part], labels: &[String]
             let now = at(k, time);
             if now.0.id != instrument.id || (&now.1, &now.2) != (&name, &short) {
                 (instrument, name, short) = now;
-                let span = parts[group[k]].changes.iter().rfind(|c| c.time <= time).map(|c| c.span).unwrap_or_default();
-                part.changes.push(InstrumentChange { time, instrument, name: name.clone(), short: short.clone(), label: name.clone(), label_short: short.clone(), written: time, span });
+                let (scope, span) = parts[group[k]].changes.iter().rfind(|c| c.time <= time).map(|c| (c.scope, c.span)).unwrap_or_default();
+                part.changes.push(InstrumentChange { time, instrument, name: name.clone(), short: short.clone(), label: name.clone(), label_short: short.clone(), written: time, scope, span });
             }
         }
     }
@@ -867,7 +868,7 @@ fn place_change_texts(texts: Vec<ChangeText>, labels: &[String], modes: &[Mode],
         times.dedup();
         for (i, &t) in times.iter().enumerate() {
             let mut e = Event::new(t, times.get(i + 1).copied().unwrap_or(end) - t, 1, 0, EvKind::Skip, Default::default());
-            (e.measure, e.bar) = (whole[0].measure, whole[0].bar);
+            (e.measure, e.bar, e.scope) = (whole[0].measure, whole[0].bar, whole[0].scope);
             e.texts = spacers.iter().filter(|s| s.0 == t).map(|s| s.1.clone()).collect();
             line.events.push(e);
         }
@@ -949,7 +950,7 @@ fn shared_line(line: &Voice, p: usize, modes: &[Mode], disagree: &[bool], out: &
     for e in &mut v.events {
         if !shown(e.measure) {
             let mut blank = Event::new(e.time, e.dur, e.log, e.dots, EvKind::Skip, e.span);
-            (blank.measure, blank.bar, blank.tuplet) = (e.measure, e.bar, e.tuplet);
+            (blank.measure, blank.bar, blank.tuplet, blank.scope) = (e.measure, e.bar, e.tuplet, e.scope);
             *e = blank;
             continue;
         }
