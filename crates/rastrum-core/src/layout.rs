@@ -16,6 +16,7 @@ use crate::model::{Bar, Dir, EvKind, Event, Mark, Score, Staff, TimeSig, TimeSym
 use crate::pitch::{Frac, Key, FLAT_ORDER, SHARP_ORDER};
 use crate::measure::{Extent, Text};
 use crate::render::{text_width, Canvas, Drawn, Enclosure, Output, PageOut, SystemOut};
+use crate::rules::FieldValue;
 use crate::style::Style;
 use crate::Options;
 
@@ -445,8 +446,9 @@ struct Engraver<'a> {
 
 use crate::chord_symbols::Drawn as ChordDrawn;
 
-/// What a chord symbol in a row links to (see [`Drawn`]).
-type ChordLink = ((usize, usize, usize), Drawn);
+/// What a chord symbol in a row links to (see [`Drawn`]), and the rules in
+/// music it is under.
+type ChordLink = ((usize, usize, usize), Drawn, u32);
 /// A chord symbol for a row: where, what, its capo symbol and its link.
 type ChordItem = (f64, ChordDrawn, Option<ChordDrawn>, ChordLink);
 /// A chord symbol placed in a row: x, anchor, left edge, what, capo, link.
@@ -1715,6 +1717,22 @@ impl<'a> Engraver<'a> {
     }
 
     // ── line breaking ───────────────────────────────────────────────────
+    /// The rules in music in effect on staff `si` at `t`.
+    fn scope_at(&self, si: usize, t: Frac) -> u32 {
+        let st = &self.s.staves[si];
+        st.scope_at(t).unwrap_or(self.s.parts[st.part].scope)
+    }
+
+    /// The fields of an instrument name, on the first system or a later one.
+    fn name_fields(&self, p: &crate::model::Part, first: bool, name: &str) -> [(&'static str, FieldValue); 3] {
+        let short = match self.st.names.show.as_str() {
+            "full" => false,
+            "short" => true,
+            _ => !first,
+        };
+        [("part", p.handle.clone().into()), ("short", FieldValue::Bool(short)), ("text", name.replace('\n', " ").into())]
+    }
+
     fn name_of(&self, p: &crate::model::Part, first: bool, t: Frac) -> Option<String> {
         let show = self.st.names.show.as_str();
         if matches!(show, "none" | "staves") || (self.s.parts.len() == 1 && (!self.st.names.single_part || !first)) {
@@ -2344,8 +2362,9 @@ impl<'a> Engraver<'a> {
                 continue;
             }
             let mut c = Canvas::new();
-            // Texts on a staff follow the rules where its part's music starts.
-            c.scope = s.parts[s.staves[si].part].scope;
+            // Texts that belong to no note follow the rules in effect where
+            // the system starts.
+            c.scope = self.scope_at(si, s.measures[m_first].start);
             if let Some(o) = &s.staves[si].ossia {
                 // An ossia staff: drawn at full size in units 1/k as large, then reduced.
                 let k = o.scale;
@@ -2455,36 +2474,34 @@ impl<'a> Engraver<'a> {
             let slots = self.slots(p, Some(&start_vis));
             if !slots.is_empty() {
                 let size = self.st.text.name_size;
-                sys.scope = p.scope;
                 for (slot, name) in self.place_names(p, sys_index == 0, t0, &slots) {
                     let shown: Vec<usize> = p.staves.clone().filter(|&i| start_vis[i] && s.staves[i].place.as_ref().is_some_and(|x| x.slot == slot)).collect();
                     let (Some(&a), Some(&b)) = (shown.first(), shown.last()) else { continue };
                     let lines: Vec<&str> = name.split('\n').collect();
                     let cy = (mids[a] + mids[b]) / 2.0 + size * 0.33 - (lines.len() as f64 - 1.0) * size * 0.6;
-                    sys.linked((a, 0, 0), Drawn::Part, |sys| {
+                    let fields = self.name_fields(p, sys_index == 0, &name);
+                    sys.linked((a, 0, 0), Drawn::Part, |sys| sys.in_scope(self.scope_at(a, t0), |sys| sys.with_fields(&fields, |sys| {
                         for (li, line) in lines.iter().enumerate() {
                             sys.text(x0 - self.bracket_space() - 1.0, cy + li as f64 * size * 1.2, *line, size, "end", "normal", "name");
                         }
-                    });
+                    })));
                 }
-                sys.scope = 0;
                 continue;
             }
             // Divided staves: each named on its own.
             if p.staves.clone().any(|i| main_vis[i] && s.staves[i].divisi.is_some()) {
                 let size = self.st.text.name_size;
-                sys.scope = p.scope;
                 for si in p.staves.clone().filter(|&i| main_vis[i]) {
                     let Some(name) = self.divided_name(p, sys_index == 0, t0, s.staves[si].divisi.unwrap_or(0)) else { continue };
                     let lines: Vec<&str> = name.split('\n').collect();
                     let cy = mids[si] + size * 0.33 - (lines.len() as f64 - 1.0) * size * 0.6;
-                    sys.linked((si, 0, 0), Drawn::Part, |sys| {
+                    let fields = self.name_fields(p, sys_index == 0, &name);
+                    sys.linked((si, 0, 0), Drawn::Part, |sys| sys.in_scope(self.scope_at(si, t0), |sys| sys.with_fields(&fields, |sys| {
                         for (li, line) in lines.iter().enumerate() {
                             sys.text(x0 - self.bracket_space() - 1.0, cy + li as f64 * size * 1.2, *line, size, "end", "normal", "name");
                         }
-                    });
+                    })));
                 }
-                sys.scope = 0;
                 continue;
             }
             let Some(name) = self.name_of(p, sys_index == 0, s.measures[first_unit.first].start) else { continue };
@@ -2496,13 +2513,14 @@ impl<'a> Engraver<'a> {
             let top = mids[shown[0]];
             let bot = mids[*shown.last().unwrap()];
             let lines: Vec<&str> = name.split('\n').collect();
-            sys.scope = p.scope;
+            sys.scope = self.scope_at(shown[0], t0);
+            let fields = self.name_fields(p, sys_index == 0, &name);
             let cy = (top + bot) / 2.0 + size * 0.33 - (lines.len() as f64 - 1.0) * size * 0.6;
-            sys.linked((shown[0], 0, 0), Drawn::Part, |sys| {
+            sys.linked((shown[0], 0, 0), Drawn::Part, |sys| sys.with_fields(&fields, |sys| {
                 for (li, line) in lines.iter().enumerate() {
                     sys.text(x0 - self.bracket_space() - 1.0, cy + li as f64 * size * 1.2, *line, size, "end", "normal", "name");
                 }
-            });
+            }));
             if p.tacet && sys_index == 0 {
                 let x = x0 + (x_end - x0) / 2.0;
                 sys.text(x, (top + bot) / 2.0 + 0.7, self.st.movements.tacet_text.clone(), self.st.text.name_size, "middle", "italic", "tacet");
@@ -2998,7 +3016,9 @@ impl<'a> Engraver<'a> {
         };
         // A bar that goes on from the system before (Gould, p. 490).
         let label = if self.s.measures[mi].split_start && bn.split_bars != "plain" { format!("({n})") } else { n.to_string() };
-        c.linked((si, 0, 0), Drawn::BarNumber(mi), |c| c.enclosed_text(0, x, y, label, bn.size, anchor, style, "measure-number", bn.enclosure.as_str(), 0.12, 0.35));
+        c.linked((si, 0, 0), Drawn::BarNumber(mi), |c| {
+            c.with_fields(&[("number", FieldValue::Int(n as i64))], |c| c.enclosed_text(self.s.measures[mi].number_scope, x, y, label, bn.size, anchor, style, "measure-number", bn.enclosure.as_str(), 0.12, 0.35))
+        });
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -3312,7 +3332,9 @@ impl<'a> Engraver<'a> {
                     let w = text_width(&label, cs.size, false);
                     let mid = (start + end) / 2.0;
                     let under = c.top_over(mid - w / 2.0, mid + w / 2.0).min(top);
-                    c.linked((si, vi, 0), Drawn::Count(ci), |c| c.text_in(bc.scope, mid, under - cs.gap, label, cs.size, "middle", "normal", "count"));
+                    c.linked((si, vi, 0), Drawn::Count(ci), |c| {
+                        c.with_fields(&[("number", FieldValue::Int(n as i64))], |c| c.text_in(bc.scope, mid, under - cs.gap, label, cs.size, "middle", "normal", "count"))
+                    });
                 }
             }
         }
@@ -4266,7 +4288,7 @@ impl<'a> Engraver<'a> {
                 if music_font {
                     draw_tuplet_digits(c, &label, mid - lw / 2.0, ny, scale);
                 } else {
-                    c.text(mid, ny, label, ts.size, "middle", "italic", "tuplet");
+                    c.with_fields(&tuplet_fields(t), |c| c.text_in(v.events[t.first].scope, mid, ny, label, ts.size, "middle", "italic", "tuplet"));
                 }
             }
             c.link_to(from, (si, vi, 0), Drawn::Tuplet(n));
@@ -4407,7 +4429,7 @@ impl<'a> Engraver<'a> {
         let mut outer = if above { f64::INFINITY } else { f64::NEG_INFINITY };
         let mut capos = vec![];
         for ((x, anchor, x0, d, capo, link), y) in pieces.iter().zip(&ys) {
-            c.linked(link.0, link.1, |c| c.chord_symbol(*x, *y, anchor, d, size));
+            c.linked(link.0, link.1, |c| c.in_scope(link.2, |c| c.chord_symbol(*x, *y, anchor, d, size)));
             let (t, b) = (y - d.top * size, y - d.bottom * size);
             outer = if above { outer.min(t) } else { outer.max(b) };
             if let Some(k) = capo {
@@ -4426,7 +4448,7 @@ impl<'a> Engraver<'a> {
                 kys.iter_mut().for_each(|v| *v = y);
             }
             for ((x, anchor, _, k, _, link), y) in capos.iter().zip(&kys) {
-                c.linked(link.0, link.1, |c| c.chord_symbol(*x, *y, anchor, k, size));
+                c.linked(link.0, link.1, |c| c.in_scope(link.2, |c| c.chord_symbol(*x, *y, anchor, k, size)));
                 outer = if above { outer.min(y - k.top * size) } else { outer.max(y - k.bottom * size) };
             }
         }
@@ -4572,7 +4594,7 @@ impl<'a> Engraver<'a> {
     /// line where a hairpin is in the way.
     fn draw_between(&self, plan: &SystemPlan, si: usize, vi: usize, ex: techniques::Extent) -> Canvas {
         let mut c = Canvas::new();
-        c.scope = self.s.parts[self.s.staves[si].part].scope;
+        c.scope = self.scope_at(si, self.s.measures[ex.m_first].start);
         self.draw_dynamics(&mut c, plan, si, vi, ex, (0.0, 0.0), true);
         for (ei, e) in self.s.staves[si].voices[vi].events.iter().enumerate() {
             if e.measure < ex.m_first || e.measure > ex.m_last {
@@ -4594,7 +4616,7 @@ impl<'a> Engraver<'a> {
                 let (x0, x1) = span_of(start, w, anchor);
                 let blocked = c.bottom_over(x0 - 0.3, x1 + 0.3);
                 let (tx, y) = if blocked.is_finite() { (x, c.bottom_over(x - 0.3, x + w + 0.3).max(0.0) + 0.3 + extent.above) } else { (start, 0.0) };
-                c.linked((si, vi, ei), Drawn::Text(n), |c| c.markup_in(m.scope, tx, y, &m.text, m.markup, size, anchor, style, if m.role.is_empty() { "expression" } else { m.role }, &m.args));
+                c.linked((si, vi, ei), Drawn::Text(n), |c| c.with_fields(placement_field(m), |c| c.markup_in(m.scope, tx, y, &m.text, m.markup, size, anchor, style, if m.role.is_empty() { "expression" } else { m.role }, &m.args)));
                 if !blocked.is_finite() {
                     start = x1 + 0.6;
                 }
@@ -4675,6 +4697,7 @@ impl<'a> Engraver<'a> {
                     // The text, with an undertie for each elision (`~`). A
                     // single word is anchored where its estimated width
                     // matters least: its middle, or its start at a melisma.
+                    let outer = (std::mem::replace(&mut c.scope, l.scope), std::mem::replace(&mut c.fields, vec![("verse", FieldValue::Int(verse as i64 + 1))]));
                     let mut px = left;
                     if !l.text.contains('~') {
                         if ly.melisma_left && l.extend_until.is_some() {
@@ -4697,6 +4720,7 @@ impl<'a> Engraver<'a> {
                     if let Some(label) = &l.label {
                         c.text(left - ly.verse_gap, y, label.clone(), ls, "end", "normal", "lyric");
                     }
+                    (c.scope, c.fields) = outer;
                     if l.hyphen {
                         let next = v.events[ei + 1..].iter().enumerate().find_map(|(k, n)| n.lyrics.get(verse).and_then(|x| x.as_ref()).map(|nl| (k, n, nl)));
                         let nx = match next {
@@ -4736,7 +4760,7 @@ impl<'a> Engraver<'a> {
         for (vi, v) in st.voices.iter().enumerate() {
             for (ei, e) in v.events.iter().enumerate() {
                 if let (true, Some((d, capo))) = (in_sys(e.measure), self.chords.get(&(si, vi, ei))) {
-                    let item = (self.ex(plan, si, vi, ei), d.clone(), capo.clone(), ((si, vi, ei), Drawn::ChordSymbol));
+                    let item = (self.ex(plan, si, vi, ei), d.clone(), capo.clone(), ((si, vi, ei), Drawn::ChordSymbol, e.chord_scope));
                     if v.chords.unwrap_or(true) { own_above.push(item) } else { own_below.push(item) }
                 }
             }
@@ -4752,7 +4776,7 @@ impl<'a> Engraver<'a> {
                     let iv = st.chord_transposition_at(*t);
                     let shown = crate::chord_symbols::transpose(text, iv, cs);
                     let (d, capo) = self.chord_pair(si, &shown, *t, bass_only);
-                    system_row.push((self.x_of(plan, *t, mi), d, capo, ((si, 0, 0), Drawn::SystemChord(n))));
+                    system_row.push((self.x_of(plan, *t, mi), d, capo, ((si, 0, 0), Drawn::SystemChord(n), s.chord_scopes.get(n).copied().unwrap_or(0))));
                 }
             }
         }
@@ -4843,12 +4867,12 @@ impl<'a> Engraver<'a> {
             let lower_voice = music_voices.len() > 1 && music_voices.iter().position(|&v| v == vi).is_some_and(|k| k > 0);
             let again = restated.iter().filter(|r| vi == 0 && r.0 == ei).map(|r| &r.1);
             for (n, l) in again.chain(&e.labels).enumerate() {
-                let t = Text::plain("label", c.scope, l, ts.label_size).extent();
+                let t = Text::plain("label", e.scope, l, ts.label_size).extent();
                 let x1 = x + t.width;
                 let y = if n == 0 && e.cue_end {
                     clear(x, x1, t, cue_at(c, x, x1, t, lower_voice), !lower_voice)
                 } else if lower_voice { clear(x, x1, t, below_at(c, x, x1, t.above), false) } else { clear(x, x1, t, above_at(c, x, x1, t.lower(ts.label_size)), true) };
-                c.linked((si, vi, ei), Drawn::Event, |c| c.text(x, y, l.clone(), ts.label_size, "start", "normal", "label"));
+                c.linked((si, vi, ei), Drawn::Event, |c| c.text_in(e.scope, x, y, l.clone(), ts.label_size, "start", "normal", "label"));
             }
             // A line between two staves draws its own texts, except those placed.
             let between = st.voices[vi].dyn_line == Some(DynPlace::Between);
@@ -4866,7 +4890,7 @@ impl<'a> Engraver<'a> {
                 let y = if st.voices[vi].cue {
                     clear(x0, x1, t, cue_at(c, x0, x1, t, goes_below), !goes_below)
                 } else if goes_below { clear(x0, x1, t, below_at(c, x0, x1, t.above), false) } else { clear(x0, x1, t, above_at(c, x0, x1, t.lower(size)), true) };
-                c.linked((si, vi, ei), Drawn::Text(n), |c| c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, if m.role.is_empty() { "expression" } else { m.role }, &m.args));
+                c.linked((si, vi, ei), Drawn::Text(n), |c| c.with_fields(placement_field(m), |c| c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, if m.role.is_empty() { "expression" } else { m.role }, &m.args)));
             }
         }
 
@@ -5205,7 +5229,9 @@ impl<'a> Engraver<'a> {
                 let label = &if goes_on { format!("({label})") } else { label.to_string() };
                 let es = ts.expression_size;
                 let y = if o > 0 { c.min_y.min(-half) - 0.6 } else { c.max_y.max(half) + 1.8 };
-                c.text(xa, y, label.as_str(), es, "start", "italic", "ottava");
+                let first = &st.voices[va].events[a];
+                let scope = if first.ottava_by_hand == Some(true) { first.ottava_scope } else { first.scope };
+                c.with_fields(&[("octaves", FieldValue::Int(o as i64))], |c| c.text_in(scope, xa, y, label.as_str(), es, "start", "italic", "ottava"));
                 (xa + text_width(label, es, false) + 0.3, y - es * 0.35)
             } else {
                 let g = glyph(sign);
@@ -5296,7 +5322,7 @@ impl<'a> Engraver<'a> {
             let e = system_text(m, size).extent();
             let (xa, xb) = span_of(x, e.width, anchor);
             let y = rows.place(xa, xb, size, e);
-            c.linked((0, 0, 0), Drawn::Mark(n), |c| c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, "system-text", &m.args));
+            c.linked((0, 0, 0), Drawn::Mark(n), |c| c.with_fields(placement_field(m), |c| c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, "system-text", &m.args)));
         }
     }
 
@@ -5320,7 +5346,7 @@ impl<'a> Engraver<'a> {
                     continue;
                 }
                 let x = self.ex(plan, si, vi, ei);
-                let t = Text::plain("cue-label", c.scope, label, size).extent();
+                let t = Text::plain("cue-label", e.scope, label, size).extent();
                 let w = t.width;
                 // The extent of the cue's own notation under the label.
                 let (mut top, mut bot) = (f64::INFINITY, f64::NEG_INFINITY);
@@ -5371,7 +5397,7 @@ impl<'a> Engraver<'a> {
                 } else {
                     (half + cs.label_staff_gap).max(bot + cs.label_gap) + t.above
                 };
-                c.linked((si, vi, ei), Drawn::CueLabel, |c| c.text(x, y, label.clone(), size, "start", "normal", "cue-label"));
+                c.linked((si, vi, ei), Drawn::CueLabel, |c| c.text_in(e.scope, x, y, label.clone(), size, "start", "normal", "cue-label"));
             }
         }
     }
@@ -5401,7 +5427,7 @@ impl<'a> Engraver<'a> {
                 if matches!(s.measures[end].bar_end, BarType::RepeatEnd) {
                     c.line(xb, y, xb, y + 2.0, t);
                 }
-                c.text_in(0, xa + 0.5, y + 1.6, label.clone(), ts.volta_size, "start", "bold", "volta");
+                c.text_in(m.volta_scope, xa + 0.5, y + 1.6, label.clone(), ts.volta_size, "start", "bold", "volta");
                 c.link_to(from, (0, 0, 0), Drawn::Volta(mi));
                 mi = end + 1;
                 continue;
@@ -5435,20 +5461,21 @@ impl<'a> Engraver<'a> {
             let from = c.boxes.len();
             match mark {
                 Mark::Tempo(tp) => {
-                    let outer = std::mem::replace(&mut c.scope, tp.scope);
+                    let fields = tempo_fields(tp);
+                    let outer = (std::mem::replace(&mut c.scope, tp.scope), std::mem::replace(&mut c.fields, fields.clone()));
                     let size = ts.tempo_size;
                     let y = baseline(c, x, x + width, self.tempo_below(tp));
                     let mut tx = x;
                     if let Some(text) = &tp.text {
                         c.text(tx, y, text.clone(), size, "start", "bold", "tempo");
-                        tx += Text::plain("tempo", tp.scope, text, size).styled("bold").width() + 0.7;
+                        tx += Text::plain("tempo", tp.scope, text, size).with(&fields).styled("bold").width() + 0.7;
                     }
                     if let (Some(beat), Some(bpm)) = (&tp.beat, &tp.bpm) {
                         // Parentheses only when written: `tempo "Allegro" (4=120)`.
                         let paren = tp.paren;
                         if paren {
                             c.text(tx, y, "(", size * 0.9, "start", "normal", "metronome");
-                            tx += Text::plain("metronome", tp.scope, "(", size * 0.9).width() + 0.08;
+                            tx += Text::plain("metronome", tp.scope, "(", size * 0.9).with(&fields).width() + 0.08;
                         }
                         let g = metronome_glyph(beat.log);
                         let sc = ms.metronome_scale;
@@ -5461,7 +5488,7 @@ impl<'a> Engraver<'a> {
                         let s = format!(" = {bpm}{}", if paren { ")" } else { "" });
                         c.text(tx + 0.1, y, s, size * 0.9, "start", "normal", "metronome");
                     }
-                    c.scope = outer;
+                    (c.scope, c.fields) = outer;
                     cursor = Some((*t, x + width + 0.8));
                 }
                 Mark::Rehearsal(label, enclosure, scope) => {
@@ -5502,7 +5529,7 @@ impl<'a> Engraver<'a> {
                     let anchor = if m.anchor.is_empty() { "start" } else { m.anchor };
                     let (xa, xb) = span_of(x, width, anchor);
                     let y = baseline(c, xa, xb, system_text(m, size).extent().below);
-                    c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, "system-text", &m.args);
+                    c.with_fields(placement_field(m), |c| c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, "system-text", &m.args));
                     cursor = Some((*t, x + width + 0.8));
                 }
             }
@@ -5537,10 +5564,11 @@ impl<'a> Engraver<'a> {
     /// How far a tempo mark's texts reach below their baseline.
     fn tempo_below(&self, tp: &crate::ast::TempoSpec) -> f64 {
         let size = self.st.text.tempo_size;
-        let word = tp.text.as_ref().map(|t| Text::plain("tempo", tp.scope, t, size).styled("bold").extent().below);
+        let fields = tempo_fields(tp);
+        let word = tp.text.as_ref().map(|t| Text::plain("tempo", tp.scope, t, size).with(&fields).styled("bold").extent().below);
         let number = tp.beat.as_ref().and(tp.bpm.as_ref()).map(|bpm| {
             let s = format!(" = {bpm}{}", if tp.paren { ")" } else { "" });
-            Text::plain("metronome", tp.scope, &s, size * 0.9).extent().below
+            Text::plain("metronome", tp.scope, &s, size * 0.9).with(&fields).extent().below
         });
         word.into_iter().chain(number).reduce(f64::max).map_or(size * 0.25, |b| if word.is_none() { b + size * 0.025 } else { b })
     }
@@ -5551,11 +5579,12 @@ impl<'a> Engraver<'a> {
         let ms = &self.st.marks;
         match mark {
             Mark::Tempo(tp) => {
-                let mut w = tp.text.as_ref().map_or(0.0, |t| Text::plain("tempo", tp.scope, t, ts.tempo_size).styled("bold").width() + 0.7);
+                let fields = tempo_fields(tp);
+                let mut w = tp.text.as_ref().map_or(0.0, |t| Text::plain("tempo", tp.scope, t, ts.tempo_size).with(&fields).styled("bold").width() + 0.7);
                 if let (Some(beat), Some(bpm)) = (&tp.beat, &tp.bpm) {
                     let g = glyph(metronome_glyph(beat.log));
                     w += g.advance.max(g.width()) * ms.metronome_scale + 0.6 * beat.dots as f64;
-                    let number = |t: &str| Text::plain("metronome", tp.scope, t, ts.tempo_size * 0.9).width();
+                    let number = |t: &str| Text::plain("metronome", tp.scope, t, ts.tempo_size * 0.9).with(&fields).width();
                     w += if tp.paren { number("(") + number(&format!(" = {bpm})")) } else { number(&format!(" = {bpm}")) } + 0.3;
                 }
                 w
@@ -5676,10 +5705,35 @@ fn hyphen_length(gap: f64, st: &crate::style::LyricStyle) -> Option<f64> {
     (room > 0.0 && room >= st.hyphen_width / 2.0).then(|| st.hyphen_width.min(room))
 }
 
+/// The fields of a staff or system text: the side it is written on.
+fn placement_field(m: &Markup) -> &'static [(&'static str, FieldValue)] {
+    const fn on(side: &'static str) -> [(&'static str, FieldValue); 1] {
+        [("placement", FieldValue::Text(std::borrow::Cow::Borrowed(side)))]
+    }
+    static ABOVE: [(&str, FieldValue); 1] = on("above");
+    static BELOW: [(&str, FieldValue); 1] = on("below");
+    static AUTO: [(&str, FieldValue); 1] = on("auto");
+    match m.placement {
+        Placement::Above => &ABOVE,
+        Placement::Below => &BELOW,
+        _ => &AUTO,
+    }
+}
+
+/// The fields of a tempo mark's texts.
+fn tempo_fields(tp: &crate::ast::TempoSpec) -> Vec<(&'static str, FieldValue)> {
+    tp.bpm.iter().map(|b| ("bpm", b.clone().into())).collect()
+}
+
+/// The fields of a tuplet's number.
+fn tuplet_fields(t: &crate::model::Tuplet) -> [(&'static str, FieldValue); 2] {
+    [("actual", FieldValue::Int(t.num as i64)), ("normal", FieldValue::Int(t.den as i64))]
+}
+
 /// A text beside the staff, as it is typeset at `size`.
 fn staff_text(m: &Markup, size: f64) -> Text<'_> {
     let role = if m.role.is_empty() { "expression" } else { m.role };
-    Text { role, style: markup_style(m), scope: m.scope, text: &m.text, markup: m.markup, args: &m.args, size, framed: false }
+    Text { role, style: markup_style(m), scope: m.scope, text: &m.text, markup: m.markup, args: &m.args, size, framed: false, fields: placement_field(m) }
 }
 
 /// A system text, as it is typeset at `size`.

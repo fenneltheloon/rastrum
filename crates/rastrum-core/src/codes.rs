@@ -331,11 +331,13 @@ the parts different lengths.
 ```
 "##;
 E0114, "invalid instrument change", r##"A player changes instrument with `#instrument-change(id)`, written in their
-music (not `#set instrument(id)`: `instrument` in a rule is the header field). The id must be a built-in instrument. Where it has other staves than the
-instrument before, the part's staves are its staves from there on, so a staff it
-does not have must be empty (spacers) while it is played. A change to an
-instrument with another number of staves, or between drums and pitches, is
-written in the first voice of the part's first staff.
+music. (`#set instrument(id)`, the old spelling, is an error: in a rule,
+`instrument` is the header field.) The id must be a built-in instrument. Where
+it has other staves than the instrument before, the part's staves are its
+staves from there on, so a staff it does not have must be empty (spacers) while
+it is played. A change to an instrument with another number of staves, or
+between drums and pitches, is written in the first voice of the part's first
+staff.
 
 ```rastrum,fail
 #part(piano)[
@@ -357,7 +359,9 @@ E0115, "unknown element in a rule", r##"A set or show rule names the element it 
 element (`tempo`, `markup`, `mark`, `title`, …), a style group (`beams`,
 `slurs`, …), `page` or `info`. Show rules select a text element, a string or
 regex in text, or a Typst element in text such as `strong`. Elements the
-engraver draws (beams, noteheads, dynamics) take set rules only.
+engraver draws (beams, noteheads, dynamics) take set rules only. A text element
+can be narrowed by its fields, `#show lyrics.where(verse: 2): …`: the message
+lists the fields that it has.
 
 ```rastrum,fail
 #show tempp: set text(weight: "regular")

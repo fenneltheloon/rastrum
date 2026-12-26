@@ -69,6 +69,9 @@ as in Typst: `#markup(fill: red)[…]` is red whatever
 - a text element: `#show tempo: upper`, `#show title: set text(fill: navy)`.
   A show-set rule, `#show element: set text(…)`, is how a text element's
   text is styled, as `#show heading: set text(…)` is in Typst;
+- some of an element's texts, by their fields:
+  `#show lyrics.where(verse: 2): set text(style: "italic")` (see
+  #link(<selecting-by-field>)[selecting by field]);
 - a piece of text or a regex, in any text: `#show "pizz.": smallcaps`,
   `#show regex("\d+"): set text(red)`;
 - a Typst element inside text, such as `strong` or `emph`;
@@ -120,6 +123,35 @@ lines. Prefer the size settings of the
 #cross-link("/layout/text.typ")[text style] for those. The words of a
 `#cresc` or `#dim` stay on the line of the dynamics, whatever their size.
 
+= Selecting by field
+<selecting-by-field>
+As in Typst, `.where(field: value)` after an element selects only its texts
+with that value: one verse of the lyrics, one rehearsal mark, one player's name.
+
+```rastrum
+#show lyrics.where(verse: 2): set text(style: "italic")
+#show mark.where(text: "B"): set text(fill: maroon)
+#show markup.where(placement: below): set text(fill: blue)
+#part(soprano)[
+  #mark c4^"dolce" d e f | #mark g2_"sotto voce" c, |.
+  #lyrics(verse: "1.")[ All peo- ple that on earth ]
+  #lyrics(verse: "2.")[ Him serve with mirth, his praise ]
+]
+```
+
+With several fields, a text must have all of them:
+`#show names.where(part: "violin1", short: true): …`. Every element that the
+engraver places has the field `text`, what the text says without its
+formatting. The others are listed with the #link(<elements>)[elements]. The
+texts of the page, such as the title and the page numbers, have no fields,
+except that `movement-heading` has `number`.
+
+Numbers and `true` or `false` are written as they are, text in quotes; a single
+word may go without them (`placement: below`). `.where` goes in show rules, at
+the top of a file or in music; a set rule's settings apply to the whole
+element. `text.where(…)` is Typst's own, with the fields of Typst's
+#link("https://typst.app/docs/reference/text/text/")[`text`].
+
 = Where rules apply
 <where-rules-apply>
 As in Typst, a rule applies to what follows it within its block:
@@ -140,10 +172,38 @@ As in Typst, a rule applies to what follows it within its block:
 ```
 
 Rules at the top of a file, a movement or an output block apply to the whole
-of it, wherever they are written. Rules in music cover staff and system text,
-tempo and rehearsal marks from where they are written. The part's other texts,
-its name, lyrics, chord symbols, ottava and cue labels, follow the rules
-written before its first note.
+of it, wherever they are written. Rules in music cover the texts written or
+drawn after them:
+
+- a text written as a command (staff and system text, tempo and rehearsal
+  marks, endings, `#ottava`, a cue's label, the texts of
+  `#instrument-change(…)`) follows the rules in effect where it is written;
+- lyrics and chord symbols follow the rules in effect at their `#lyrics[ … ]`
+  or `#chords[ … ]`, and a rule inside those brackets covers the syllables or
+  symbols after it;
+- what the engraver adds to notes (fret and string numbers, tuplet numbers,
+  player labels, automatic octave lines) follows the rules in effect at the
+  note;
+- a part's name follows the rules in effect where each system starts, so a
+  rule in the middle of a part changes its name on the systems after it;
+- bar numbers belong to no part: they follow the rules in `#global[ … ]`, from
+  the next bar to the end of the score.
+
+```rastrum
+#global[ s1*2 #show bar-numbers: set text(fill: maroon)
+]
+#set bar-numbers(show: all)
+#part(soprano)[
+  #chords[ C s1 G s1 #show chords: set text(fill: blue)
+    C s1 ]
+  c4 d e f | g2 g | c,1 |.
+  #lyrics[ La la la la, #show lyrics: set text(style: "italic")
+    la la la. ]
+]
+```
+
+A rule in music for a text that is not there, such as the title, or bar numbers
+in a part, has no effect, and gives a warning that shows where to write it.
 
 Style settings (layout, notation and engraving), `page` and `info` apply to the whole score or movement,
 so they are set outside music; in music they are an error that shows where

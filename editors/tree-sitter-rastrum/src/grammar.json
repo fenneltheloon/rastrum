@@ -581,6 +581,10 @@
                   {
                     "type": "SYMBOL",
                     "name": "call"
+                  },
+                  {
+                    "type": "SYMBOL",
+                    "name": "where_selector"
                   }
                 ]
               }
@@ -611,6 +615,42 @@
           ]
         }
       ]
+    },
+    "where_selector": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "FIELD",
+          "name": "element",
+          "content": {
+            "type": "SYMBOL",
+            "name": "word"
+          }
+        },
+        {
+          "type": "FIELD",
+          "name": "method",
+          "content": {
+            "type": "SYMBOL",
+            "name": "where"
+          }
+        },
+        {
+          "type": "FIELD",
+          "name": "arguments",
+          "content": {
+            "type": "SYMBOL",
+            "name": "arguments"
+          }
+        }
+      ]
+    },
+    "where": {
+      "type": "IMMEDIATE_TOKEN",
+      "content": {
+        "type": "STRING",
+        "value": ".where"
+      }
     },
     "transform": {
       "type": "TOKEN",

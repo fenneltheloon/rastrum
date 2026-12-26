@@ -220,6 +220,9 @@ pub(crate) fn insert(
                 }
                 let mut ev = e.clone();
                 ev.cue = Some(set.size);
+                // Its own texts follow the cued part's rules; what the
+                // engraver adds follows those here.
+                (ev.scope, ev.chord_scope) = (req.scope, req.scope);
                 ev.ottava = 0;
                 ev.ottava_by_hand = None;
                 ev.labels.clear();
@@ -259,6 +262,7 @@ pub(crate) fn insert(
                 if set.lyrics {
                     for l in ev.lyrics.iter_mut().flatten() {
                         l.extend_until = None;
+                        l.scope = req.scope;
                     }
                 } else {
                     ev.lyrics.clear();

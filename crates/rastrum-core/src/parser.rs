@@ -146,6 +146,8 @@ pub fn parse_project(src: &str, loader: Loader) -> (Document, Vec<Diagnostic>, S
         legacy_body: false,
         scopes: vec![],
         scope: 0,
+        note_scope: 0,
+        note_scopes: 0,
         line_count: 0,
         part_scope: None,
         look: Look::default(),
@@ -235,6 +237,10 @@ struct Parser<'l> {
     /// (0: none). See [`ScopeNode`].
     scopes: Vec<ScopeNode>,
     scope: u32,
+    /// The scope the notes read so far were told they are under (the last
+    /// [`Command::RuleScope`] in this voice), and how many were told so.
+    note_scope: u32,
+    note_scopes: u32,
     /// Lines over bracketed music so far: each gets a name of its own.
     line_count: u32,
     /// How notes look in the music being read (`#set noteheads(…)` in
@@ -831,7 +837,13 @@ impl<'l> Parser<'l> {
                 }
                 if let Some(c) = self.open_body(start, "global") {
                     let outer = self.spacer_line.replace(SpacerLine::Global);
-                    let items = self.music_seq(End::Char(c));
+                    let scope = self.scope;
+                    let mut items = self.music_seq_in(End::Char(c));
+                    // Bar numbers follow the rules written here, to the end
+                    // of the score even if the block's spacers end before.
+                    self.tell_scope(&mut items);
+                    self.scope = scope;
+                    self.tell_scope(&mut vec![]);
                     self.spacer_line = outer;
                     doc.global_music.extend(items);
                 }
@@ -1348,9 +1360,11 @@ impl<'l> Parser<'l> {
         let outer_part = self.cur_part.replace(handle.clone());
         let mut body = PartBody::default();
         let (scope, outer_scope) = (self.scope, self.part_scope.take());
+        let note_scope = std::mem::take(&mut self.note_scope);
         self.part_body(&mut body, start, end);
         let part_scope = self.part_scope.take().unwrap_or(self.scope);
         self.scope = scope;
+        self.note_scope = note_scope;
         self.part_scope = outer_scope;
         self.cur_part = outer_part;
         let mut staves = body.staves;
@@ -1545,7 +1559,9 @@ impl<'l> Parser<'l> {
             let s = self.pos;
             if self.eat_include() {
                 if let Some(saved) = self.enter_include(s) {
+                    let scope = self.scope;
                     self.part_body(body, 0, End::Eof);
+                    self.scope = scope;
                     self.leave_include(saved);
                 }
                 continue;
@@ -1618,14 +1634,14 @@ impl<'l> Parser<'l> {
         let mut st = StaffDef::default();
         let Some(close) = self.open_body(start, "staff") else { return st };
         let mut implicit: Vec<Item> = Vec::new();
-        let scope = self.scope;
+        let (scope, note_scope) = (self.scope, std::mem::take(&mut self.note_scope));
         // Each staff starts on the player's first instrument.
         if self.staves_seen > 0 {
             self.drum_lines = self.part_drums.filter(|_| !self.many_staves);
         }
         self.staves_seen += 1;
         self.staff_body(&mut st, &mut implicit, start, End::Char(close));
-        self.scope = scope;
+        (self.scope, self.note_scope) = (scope, note_scope);
         if !implicit.is_empty() {
             st.voices.insert(0, implicit);
         }
@@ -1648,7 +1664,9 @@ impl<'l> Parser<'l> {
             let s = self.pos;
             if self.eat_include() {
                 if let Some(saved) = self.enter_include(s) {
+                    let scope = self.scope;
                     self.staff_body(st, implicit, 0, End::Eof);
+                    self.scope = scope;
                     self.leave_include(saved);
                 }
                 continue;
@@ -1676,7 +1694,16 @@ impl<'l> Parser<'l> {
     fn old_voice(&mut self, start: usize) -> Option<Vec<Item>> {
         let c = self.open_body(start, "voice")?;
         self.error_in(start, start + "#voice".len(), "there is no `#voice`").code(E0106).help("write the voices of a staff together: `#voices[ e2 f ][ c2 d ]`");
-        Some(self.music_seq(End::Char(c)))
+        Some(self.own_line(End::Char(c)))
+    }
+
+    /// Music that starts a voice or line of its own, whose notes are yet to
+    /// be told the rules they are under.
+    fn own_line(&mut self, end: End) -> Vec<Item> {
+        let note_scope = std::mem::take(&mut self.note_scope);
+        let items = self.music_seq(end);
+        self.note_scope = note_scope;
+        items
     }
 
     /// After `#voices`: `[ … ][ … ]`, each block one voice, the blocks
@@ -1831,7 +1858,7 @@ impl<'l> Parser<'l> {
         }
         let c = self.open_body(start, "dynamics")?;
         let outer = self.spacer_line.replace(SpacerLine::Dynamics);
-        let items = self.music_seq(End::Char(c));
+        let items = self.own_line(End::Char(c));
         self.spacer_line = outer;
         let whole = self.sp(start);
         self.check_dynamics_line(&items, whole);
@@ -1867,7 +1894,7 @@ impl<'l> Parser<'l> {
         let c = self.open_body(start, "chords")?;
         self.chord_symbols += 1;
         let outer = self.spacer_line.replace(SpacerLine::Chords);
-        let items = self.music_seq(End::Char(c));
+        let items = self.own_line(End::Char(c));
         self.spacer_line = outer;
         self.chord_symbols -= 1;
         let whole = self.sp(start);
@@ -1940,7 +1967,10 @@ impl<'l> Parser<'l> {
     /// After `#lyrics`: `(verse: "1.")[ … ]`.
     fn lyrics(&mut self, start: usize) -> Verse {
         let label = self.verse_label();
-        Verse { label, syllables: self.lyric_syllables(start) }
+        let scope = self.scope;
+        let syllables = self.lyric_syllables(start);
+        self.scope = scope;
+        Verse { label, syllables }
     }
 
     /// `(verse: "1.")` after `#lyrics`, if there.
@@ -1998,9 +2028,16 @@ impl<'l> Parser<'l> {
             let s = self.pos;
             if self.eat_include() {
                 if let Some(saved) = self.enter_include(s) {
+                    let scope = self.scope;
                     self.lyric_items(out, s, End::Eof);
+                    self.scope = scope;
                     self.leave_include(saved);
                 }
+                continue;
+            }
+            if let Some(kw) = self.at_rule() {
+                self.pos += 1 + kw.len();
+                self.rule_in_lyrics(kw, s);
                 continue;
             }
             let text = if self.peek() == Some('"') {
@@ -2021,15 +2058,15 @@ impl<'l> Parser<'l> {
                 continue;
             }
             if text == "_" || text == "__" {
-                out.push(Syllable { text: String::new(), hyphen: false, skip: true, span: self.sp(s) });
+                out.push(Syllable { text: String::new(), hyphen: false, skip: true, scope: self.scope, span: self.sp(s) });
             } else if text == "--" || text == "-" {
                 if let Some(last) = out.last_mut() {
                     last.hyphen = true;
                 }
             } else if let Some(t) = text.strip_suffix('-') {
-                out.push(Syllable { text: t.to_string(), hyphen: true, skip: false, span: self.sp(s) });
+                out.push(Syllable { text: t.to_string(), hyphen: true, skip: false, scope: self.scope, span: self.sp(s) });
             } else {
-                out.push(Syllable { text, hyphen: false, skip: false, span: self.sp(s) });
+                out.push(Syllable { text, hyphen: false, skip: false, scope: self.scope, span: self.sp(s) });
             }
         }
     }
@@ -2038,11 +2075,21 @@ impl<'l> Parser<'l> {
     /// Parse music until `#staff`/`#voice`/`#lyrics`, an `#include` or the
     /// part's or staff's closing bracket (`end`).
     fn music_seq_until_block(&mut self, end: End) -> Vec<Item> {
-        let (scope, look) = (self.scope, self.look.clone());
+        // Rules last to the end of the part or staff, past `#lyrics` and
+        // `#staff` blocks and included files.
+        let look = self.look.clone();
         let mut items = self.music_seq_until_block_in(end);
-        self.scope = scope;
         self.restore_look(look, &mut items);
         items
+    }
+
+    /// Tell the notes that follow which rules they are under, if that changed.
+    fn tell_scope(&mut self, items: &mut Vec<Item>) {
+        if self.note_scope != self.scope {
+            items.push(Item::Cmd { cmd: Command::RuleScope(self.scope), span: Span::default() });
+            self.note_scope = self.scope;
+            self.note_scopes += 1;
+        }
     }
 
     /// At the end of a block: notes look again as they did before it.
@@ -2084,8 +2131,12 @@ impl<'l> Parser<'l> {
     /// Parse music items until `end`.
     fn music_seq(&mut self, end: End) -> Vec<Item> {
         let (scope, look) = (self.scope, self.look.clone());
+        let (note_scope, told) = (self.note_scope, self.note_scopes);
         let mut items = self.music_seq_in(end);
-        self.scope = scope;
+        if self.note_scopes > told {
+            items.push(Item::Cmd { cmd: Command::RuleScopeEnd(self.note_scopes - told), span: Span::default() });
+        }
+        (self.scope, self.note_scope, self.note_scopes) = (scope, note_scope, told);
         self.restore_look(look, &mut items);
         items
     }
@@ -2146,6 +2197,10 @@ impl<'l> Parser<'l> {
         let Some(c) = self.peek() else { return };
         if self.part_scope.is_none() && self.at_rule().is_none() {
             self.part_scope = Some(self.scope);
+        }
+        // Lines beside the music tell it themselves.
+        if self.at_rule().is_none() && !self.at_hash("chords") && !self.at_hash("dynamics") {
+            self.tell_scope(items);
         }
         if self.bare_dynamic(items, start) {
             return;

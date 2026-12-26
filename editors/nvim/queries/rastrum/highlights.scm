@@ -9,6 +9,8 @@
 (let_binding name: (word) @variable)
 (set_rule element: (word) @type)
 (show_rule selector: (word) @type)
+(where_selector element: (word) @type)
+(where) @function.method
 (show_rule ":" @punctuation.delimiter)
 (transform) @string.special
 

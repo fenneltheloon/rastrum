@@ -262,6 +262,7 @@ contexts:
         - match: '(?<![^\s\[])//.*$'
           scope: comment.line.double-slash.rastrum
         - include: comments
+        - include: rules
         - include: string
         - match: '#include\b'
           scope: keyword.control.rastrum
@@ -350,6 +351,31 @@ contexts:
         - match: '(?<=\))'
           pop: true
         - include: arguments
+    - match: '(#show)\b[ \t]*([A-Za-z_][A-Za-z0-9_-]*)\.(where)(?=\()'
+      captures:
+        1: keyword.control.rastrum
+        2: entity.name.type.element.rastrum
+        3: support.function.command.rastrum
+      push:
+        - match: '(?<=\))'
+          pop: true
+        - include: arguments
+    - match: '(?<=\))[ \t]*(:)[ \t]*(set)[ \t]+([A-Za-z_][A-Za-z0-9_-]*)(?=\()'
+      captures:
+        1: punctuation.separator.rastrum
+        2: keyword.control.rastrum
+        3: entity.name.type.element.rastrum
+      push:
+        - match: '(?<=\))'
+          pop: true
+        - include: arguments
+    - match: '(?<=\))[ \t]*(:)(?![|:])[ \t]*'
+      captures:
+        1: punctuation.separator.rastrum
+      push:
+        - match: '$|;|(?=\])'
+          pop: true
+        - include: values
     - match: '(#show)\b[ \t]*(?:(@[A-Za-z0-9_-]+)|("(?:\\.|[^"\\])*")|(regex)\(\s*("(?:\\.|[^"\\])*")\s*\)|([A-Za-z_][A-Za-z0-9_-]*)(?:[.(][^:\n]*)?)?[ \t]*(:)[ \t]*(set)[ \t]+([A-Za-z_][A-Za-z0-9_-]*)(?=\()'
       captures:
         1: keyword.control.rastrum

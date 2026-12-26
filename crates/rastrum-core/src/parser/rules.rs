@@ -1,7 +1,7 @@
 //! `#set` and `#show` rules (see [`crate::rules`]).
 
 use super::*;
-use crate::rules::{self as r, Element};
+use crate::rules::{self as r, Element, FieldValue};
 
 fn article(w: &str) -> &'static str {
     if w.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" }
@@ -91,6 +91,11 @@ fn in_music_leftover(body: &str) -> bool {
     false
 }
 
+/// What follows an element in a selector, if it is `.where( … )`.
+fn where_args(after: &str) -> Option<&str> {
+    after.strip_prefix(".where(")?.strip_suffix(')')
+}
+
 impl<'l> Parser<'l> {
     /// After `#set` or `#show` (the word read, `start` at `#`). `in_music`:
     /// written in music, where only rules for text are allowed.
@@ -105,7 +110,7 @@ impl<'l> Parser<'l> {
             // before the systems, and no room kept for them. It is the
             // setting `names.show: none`, so `#set names(show: full)` brings
             // them back.
-            if let Some(rule) = rule.as_ref().filter(|r| r.element == "instrument-name" && r.body.trim() == "none") {
+            if let Some(rule) = rule.as_ref().filter(|r| r.element == "instrument-name" && r.fields.is_empty() && r.body.trim() == "none") {
                 if in_music {
                     self.error_at(rule.span, "instrument names are hidden from a whole output, not from music").code(E0115).help("write `#show names: none` at the top of the file, in a movement or in `#score[ … ]`/`#parts[ … ]`");
                     return RuleParts::default();
@@ -302,7 +307,7 @@ impl<'l> Parser<'l> {
                 .note("only `#set text(…)` takes `text()` arguments directly; other elements take them as `#show element: set text(…)`");
         }
         if !typst.is_empty() {
-            parts.rule = Some(Rule { kind: RuleKind::Set, element: t.to_string(), selector: String::new(), body: typst.join(", "), span });
+            parts.rule = Some(Rule { kind: RuleKind::Set, element: t.to_string(), selector: String::new(), fields: vec![], body: typst.join(", "), span });
         }
     }
 
@@ -564,24 +569,28 @@ impl<'l> Parser<'l> {
         let sel_span = self.g(sel_start, sel_end);
         let body_span = self.g(body_at, body_at + body.len());
         // As the package applies it: a text element's rule to a labelled box.
-        let mut checked = |before: String, after: &'static str| {
-            self.sources.typst.push(TypstSource { kind: TypstKind::Rule, span: body_span, before, code: body.clone(), after });
-        };
+        let checked = |before: String, after: &'static str| TypstSource { kind: TypstKind::Rule, span: body_span, before, code: body.clone(), after };
         if sel.is_empty() || sel.starts_with(['"', '<']) || r::TYPST_SELECTORS.iter().any(|t| sel == *t || sel.starts_with(&format!("{t}.")) || sel.starts_with(&format!("{t}("))) || head == "regex" {
-            checked(if sel.is_empty() { "#show: ".into() } else { format!("#show {sel}: ") }, "\nx");
-            return Some(Rule { kind: RuleKind::Show, element: String::new(), selector: sel, body, span });
+            self.sources.typst.push(checked(if sel.is_empty() { "#show: ".into() } else { format!("#show {sel}: ") }, "\nx"));
+            return Some(Rule { kind: RuleKind::Show, element: String::new(), selector: sel, fields: vec![], body, span });
         }
         match r::element(&head) {
-            Some(e) if e.name == "text" && sel == "text" => {
-                checked("#show text: ".into(), "\nx");
-                Some(Rule { kind: RuleKind::Show, element: String::new(), selector: sel, body, span })
+            Some(e) if e.name == "text" && (sel == "text" || where_args(&sel[4..]).is_some()) => {
+                // Typst's own `text`, with its fields: `text.where(size: 9pt)`.
+                self.sources.typst.push(checked(format!("#show {sel}: "), "\nx"));
+                Some(Rule { kind: RuleKind::Show, element: String::new(), selector: sel, fields: vec![], body, span })
             }
             Some(e) if e.is_text() && sel == head => {
-                checked("#show <x>: ".into(), "\n#box[x]<x>");
-                Some(Rule { kind: RuleKind::Show, element: e.name.to_string(), selector: String::new(), body, span })
+                self.sources.typst.push(checked("#show <x>: ".into(), "\n#box[x]<x>"));
+                Some(Rule { kind: RuleKind::Show, element: e.name.to_string(), selector: String::new(), fields: vec![], body, span })
             }
-            Some(_) if sel != head => {
-                self.error_at(sel_span, format!("`{sel}` cannot select part of `{head}`")).code(E0115).help(format!("a show rule selects every `{head}`: `#show {head}: …`; put the rule inside a part or a block to limit it"));
+            Some(e) if e.is_text() && e.name != "text" && where_args(&sel[head.len()..]).is_some() => {
+                let fields = self.where_fields(e, sel_start + head.len(), sel_end)?;
+                self.sources.typst.push(checked("#show <x>: ".into(), "\n#box[x]<x>"));
+                Some(Rule { kind: RuleKind::Show, element: e.name.to_string(), selector: String::new(), fields, body, span })
+            }
+            Some(e) if sel != head && e.is_text() => {
+                self.error_at(sel_span, format!("`{sel}` cannot select part of `{head}`")).code(E0115).help(format!("select every `{head}`, `#show {head}: …`, or those with a field, `#show {head}.where({}: …): …`", e.fields().next().map_or("text", |f| f.name)));
                 None
             }
             _ if r::style_groups().contains(&head.as_str()) || matches!(head.as_str(), "page" | "info") => {
@@ -599,6 +608,51 @@ impl<'l> Parser<'l> {
                 None
             }
         }
+    }
+
+    /// The arguments of `.where(verse: 2)`, written in `from..to`: the fields
+    /// of `e` that a text must have. `None` after an error.
+    fn where_fields(&mut self, e: &'static Element, from: usize, to: usize) -> Option<Vec<(&'static str, FieldValue)>> {
+        let (pos, src) = (self.pos, self.src.clone());
+        self.src = Rc::from(&src[..to]);
+        self.pos = from + self.src[from..].find('(').unwrap_or(0) + 1;
+        let mut args = vec![];
+        self.arg_list(&mut args);
+        (self.pos, self.src) = (pos, src);
+        let known: Vec<String> = e.fields().map(|f| f.name.to_string()).collect();
+        let listed = known.iter().map(|k| format!("`{k}`")).collect::<Vec<_>>().join(", ");
+        let mut out = vec![];
+        let mut ok = true;
+        for a in &args {
+            let Some(name) = a.name.clone() else {
+                ok = false;
+                self.arg_error(a, "`where` takes named fields only").code(E0115).help(format!("write `{}.where(field: value)`", e.name));
+                continue;
+            };
+            let Some(field) = e.fields().find(|f| f.name == name) else {
+                ok = false;
+                let near = closest(&name, &known).map(str::to_string);
+                let mut d = self.arg_error(a, format!("`{}` has no field `{name}`", e.name)).code(E0115);
+                if let Some(n) = near {
+                    d = d.help(format!("did you mean `{n}`?"));
+                }
+                d.note(if known.is_empty() { format!("`{}` has no fields to select by", e.name) } else { format!("the fields of `{}` are {listed}", e.name) });
+                continue;
+            };
+            match field.read(a.text.trim(), a.quoted) {
+                Some(v) => out.push((field.name, v)),
+                None => {
+                    ok = false;
+                    self.arg_error(a, format!("`{name}` is {}", field.kind.describe())).code(E0115).help(format!("e.g. `#show {}.where({name}: {}): …`", e.name, field.example));
+                }
+            }
+        }
+        if args.is_empty() {
+            let span = self.g(from, to);
+            self.error_at(span, "`where` needs a field").code(E0115).help(format!("e.g. `#show {}.where(…): …`{}", e.name, if known.is_empty() { String::new() } else { format!("; its fields are {listed}") }));
+            return None;
+        }
+        ok.then_some(out)
     }
 
     /// `#show @oboe: none`: the part is read, so cues can show it, but it gets
@@ -718,9 +772,35 @@ impl<'l> Parser<'l> {
             self.error_at(span, "a part is hidden from a whole output, not from music").code(E0115).help(format!("write `#show @{label}: none` at the top of the file, in a movement or in `#score[ … ]`/`#parts[ … ]`"));
         }
         if let Some(rule) = parts.rule {
+            self.check_reach(&rule);
             self.scopes.push(ScopeNode { parent: self.scope, rule });
             self.scope = self.scopes.len() as u32;
         }
+    }
+
+    /// A rule in `#lyrics[ … ]`, for the syllables after it.
+    pub(super) fn rule_in_lyrics(&mut self, kw: &str, start: usize) {
+        let mut items = vec![];
+        let look = self.look.clone();
+        self.rule_in_music(kw, start, &mut items);
+        self.look = look;
+        if !items.is_empty() {
+            let span = self.sp(start);
+            self.warn(span, "how notes look cannot change in lyrics").code(W0006).help("write the rule in the music");
+        }
+    }
+
+    /// Warn about a rule in music for a text that music does not have.
+    fn check_reach(&mut self, rule: &Rule) {
+        let global = matches!(self.spacer_line, Some(SpacerLine::Global));
+        let (what, help) = if r::PAGE_TEXTS.contains(&rule.element.as_str()) {
+            ("belongs to the page, not to music", "write it at the top of the file, in a movement or in `#score[ … ]`/`#parts[ … ]`")
+        } else if rule.element == "bar-numbers" && !global {
+            ("counts the bars of the whole score, not of one part", "write it in `#global[ … ]`, to apply from there on, or at the top of the file")
+        } else {
+            return;
+        };
+        self.warn(rule.span, format!("a rule for `{}` has no effect here", rule.element)).code(W0006).label(what).help(help);
     }
 
     /// A rule at the top level of a file, movement or output block.

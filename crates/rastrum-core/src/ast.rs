@@ -110,6 +110,9 @@ pub struct Rule {
     pub element: String,
     /// A show rule's Typst selector, when `element` is empty.
     pub selector: String,
+    /// `.where(verse: 2)` after the element: the rule applies only to the
+    /// texts whose fields have these values.
+    pub fields: Vec<(&'static str, crate::rules::FieldValue)>,
     /// A set rule's `text()` arguments (`#set text(…)`), or a show rule's
     /// transform (`upper`, `set text(…)`).
     pub body: String,
@@ -154,8 +157,7 @@ pub struct PartDef {
     pub short_name: Option<String>,
     pub staves: Vec<StaffDef>,
     /// The rules in music in effect where the part's music starts (those
-    /// written before its first note): for its name, lyrics, chord symbols
-    /// and other texts that are not written as commands.
+    /// written before its first note): for texts that belong to no note.
     pub scope: u32,
     pub span: Span,
     /// The sketch part made from music written at the top level of a file
@@ -193,6 +195,8 @@ pub struct Syllable {
     pub hyphen: bool,
     /// `_`: no syllable, extend the previous one (melisma).
     pub skip: bool,
+    /// The rules in music it is under (see [`ScopeNode`]).
+    pub scope: u32,
     /// Where it is written.
     pub span: Span,
 }
@@ -609,6 +613,12 @@ pub enum Command {
     /// `#set noteheads(…)`, `#set notes(color: …)` in music, and the start
     /// and end of `#notehead(…)[ … ]`: how notes look from here on.
     Look(Look),
+    /// The rules in music that the notes from here on are under (see
+    /// [`ScopeNode`]).
+    RuleScope(u32),
+    /// The end of a block with this many [`Command::RuleScope`]s in it: the
+    /// notes are under the rules from before them again.
+    RuleScopeEnd(u32),
     /// `#notehead(x, color: red)` after a note: that note's heads.
     Notehead(HeadLook),
     /// Text that belongs to the next note rather than the one before it:
