@@ -107,6 +107,9 @@ keep their written value.
 #part(clarinet)[ c4. d | r2. | e4. r | r2. | R | f2. ]
 ```
 
+Where several voices share a staff, a rest that another voice makes unnecessary
+is not printed: see #cross-link("/guide/parts.typ", reference: <rests-in-several-voices>)[Rests in several voices].
+
 Spacers hold a voice's place without printing anything. They are useful when a
 second voice enters partway through a bar:
 

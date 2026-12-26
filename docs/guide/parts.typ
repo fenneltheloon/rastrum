@@ -157,8 +157,8 @@ A section that splits into lines, such as violins playing #emph[div.], is writte
 with #cross-link("/guide/divisi.typ")[`#divisi`] rather than `#voices`: it chooses between chords,
 voices and separate staves, and marks the split and the return to #emph[unis.]
 
-Where only one voice has notes, for example while the other rests with spacers,
-its stems follow the normal rules. Force a direction with `stemup`,
+Where only one voice has notes, for example while the other has a full-bar rest
+or spacers, its stems follow the normal rules. Force a direction with `stemup`,
 `stemdown` and `stemauto`.
 
 Voices that touch or cross are offset following the usual engraving
@@ -190,6 +190,39 @@ conventions (Gould, #emph[Behind Bars]):
 ```
 
 These rules are switched by `notes.voice-offset` and `notes.rest-avoidance`.
+
+== Rests in several voices
+<rests-in-several-voices>
+Each voice is written with all its rests, but only the rests a reader needs are
+printed (Gould, #emph[Behind Bars], pp. 37, 312 and 528):
+
+- A voice's full-bar rest is left out where the other voices fill the bar. The
+  music that is left takes the stems and slurs of a staff with one voice.
+- Voices that rest together for the same value share one rest, in its normal
+  place on the staff. Where every voice rests for the whole bar, there is one
+  full-bar rest.
+- Voices that rest for different values each keep their own rests, above and
+  below the middle line, and so does a voice that rests for part of a bar.
+
+```rastrum
+#part(violin)[
+  #voices[ r1 | r4 d' c b | r2 c | r1 | c1 ][ c4 d e f | r4 f g8 a g4 | r4 e d c | r1 | e1 ]
+]
+```
+
+A rest with a fermata or another articulation of its own is always printed, and
+a full-bar rest stays where spacers leave part of the bar empty in the other
+voices. In a bar with a cue, the part's own rests stay too.
+
+Strict counterpoint shows every voice's rests throughout. Two settings do that,
+one for each rule:
+
+```rastrum
+#set rests(voice-bar-rests: true, share: false)
+#part(violin)[
+  #voices[ r1 | r4 d' c b | r1 | c1 ][ c4 d e f | r4 f g8 a g4 | r1 | e1 ]
+]
+```
 
 = Brackets and grouping
 <brackets-and-grouping>

@@ -470,6 +470,7 @@ impl<'a> Engraver<'a> {
         let dir = self.tab_dir(si, vi, ei);
         let k = Self::k(e);
         match e.kind {
+            _ if sh.hidden => return None,
             EvKind::Skip => return None,
             EvKind::Rest => {
                 if tab.rhythms {
