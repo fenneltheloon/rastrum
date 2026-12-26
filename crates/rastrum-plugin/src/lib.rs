@@ -12,9 +12,10 @@
 //!   `font` a SMuFL music font file and `metadata` its metadata JSON (both
 //!   may be empty: Bravura, or no metadata).
 //! - `texts(src, opts, files, font, metadata)`: the texts of that engraving
-//!   whose width the engraver can only guess, as JSON. Engrave again with
-//!   their widths as Typst measures them in the option `text-widths` (key to
-//!   staff spaces), and the texts clear each other whatever their font.
+//!   whose size the engraver can only guess, as JSON. Engrave again with
+//!   what Typst measures in the option `text-extents` (key to `[width, above,
+//!   below]`, in staff spaces from the baseline), and the texts clear each
+//!   other whatever their font, size or frame.
 //! - `music_font(src, opts, files)`: the music font the score asks for, as
 //!   JSON `{font, metadata}` (empty strings for Bravura).
 //! - `missing(src, files)`: JSON list of included paths not in `files` yet.
@@ -405,7 +406,7 @@ mod tests {
         assert_eq!(ask["texts"].as_array().unwrap().len(), 1, "{ask}");
         let all = json(texts_impl(src, br#"{"measure-all": true}"#, b"", b"", b"").unwrap());
         assert_eq!(all["texts"].as_array().unwrap().len(), 2, "{all}");
-        let opts = serde_json::json!({ "text-widths": { ask["texts"][0]["key"].as_str().unwrap(): 30.0 } }).to_string();
+        let opts = serde_json::json!({ "text-extents": { ask["texts"][0]["key"].as_str().unwrap(): [30.0, 1.0, 0.3] } }).to_string();
         let raised = |opts: &[u8]| {
             let out = json(render_impl(src, opts, b"", b"", b"").unwrap());
             let y = |t: &str| out["systems"][0]["texts"].as_array().unwrap().iter().find(|x| x["text"] == t).unwrap()["y"].as_f64().unwrap();

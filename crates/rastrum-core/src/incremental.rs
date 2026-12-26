@@ -114,7 +114,7 @@ fn engrave_tracked(world: Tracked<dyn World + '_>, opts: &Options) -> Result<Out
 /// edits elsewhere in the project (another movement, a comment) reuse it.
 pub fn layout(score: &crate::model::Score, style: &Style, page: &PageOut, opts: &Options) -> Output {
     if BYPASS.with(|b| b.get()) {
-        return crate::measure::with_widths(&opts.text_widths, || crate::layout::engrave(score, style, page, opts));
+        return crate::measure::with_extents(&opts.text_extents, || crate::layout::engrave(score, style, page, opts));
     }
     let key = hash128(&(hash128(score), content_hash(&(style, page, opts))));
     layout_memoized(Keyed { key, value: LayoutInput { score, style, page, opts } })
@@ -132,7 +132,7 @@ fn layout_memoized(input: Keyed<LayoutInput<'_>>) -> Output {
     let i = input.value;
     #[cfg(test)]
     LAYOUTS.with(|n| n.set(n.get() + 1));
-    crate::measure::with_widths(&i.opts.text_widths, || crate::layout::engrave(i.score, i.style, i.page, i.opts))
+    crate::measure::with_extents(&i.opts.text_extents, || crate::layout::engrave(i.score, i.style, i.page, i.opts))
 }
 
 /// A value whose hash is given rather than computed: comemo hashes it in

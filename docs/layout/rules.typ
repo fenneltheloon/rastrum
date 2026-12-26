@@ -99,10 +99,28 @@ use anything in Typst's standard library; in the #cross-link("/integration/typst
 package] the `scope:` argument adds your own
 functions.
 
-Show rules change text only. A rehearsal mark's enclosure, and a bar number's, is part of its text: `#show mark: set text(fill: red)` colours the letter and its circle, and `#show mark: rotate.with(-10deg)` turns both. To draw your own frame instead, set `enclosure: none` and wrap the mark in a show rule, `#show mark: box.with(stroke: 0.6pt, inset: 2pt, radius: 2pt)`. The engraver places each text before Typst sets
-it, so a show rule that makes a text much wider or taller than it was (a
-bigger size, a long replacement) can crowd its neighbours. Prefer the size
-settings of the #cross-link("/layout/text.typ")[text style] for size.
+Show rules change text only. A rehearsal mark's enclosure, and a bar number's, is part of its text: `#show mark: set text(fill: red)` colours the letter and its circle, and `#show mark: rotate.with(-10deg)` turns both. To draw your own frame instead, set `enclosure: none` and wrap the mark in a show rule, `#show mark: box.with(stroke: 0.6pt, inset: 2pt, radius: 2pt)`. 
+
+Typst measures the texts that rules change before the engraver places them, so
+a mark in capitals, at a larger size or in a frame keeps clear of the music and
+of its neighbours, and the staves move apart where they must:
+
+```rastrum
+#show tempo: upper
+#show markup: set text(size: 1.5em)
+#show mark: box.with(inset: 3pt, stroke: 0.6pt)
+#set mark(enclosure: none)
+#tempo(4=72)[Andante]
+#part(violin)[ #mark c'4^"dolce" d e f | #mark g1_"sotto" ]
+#part(cello)[ c4^"dolce" d e f | g1 ]
+```
+
+Some texts keep the room of their usual size, and a rule that enlarges them can
+make them crowd their neighbours: lyrics, chord symbols, instrument names,
+fingerings and the numbers and labels of bars, tuplets, endings and octave
+lines. Prefer the size settings of the
+#cross-link("/layout/text.typ")[text style] for those. The words of a
+`#cresc` or `#dim` stay on the line of the dynamics, whatever their size.
 
 = Where rules apply
 <where-rules-apply>

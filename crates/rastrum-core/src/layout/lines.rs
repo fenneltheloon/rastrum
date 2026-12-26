@@ -428,7 +428,7 @@ impl Engraver<'_> {
         let gap = cs.text_gap;
         let width = |t: &LineText| {
             let d = Text::line("cresc", spec.scope, t, size);
-            d.measured().unwrap_or_else(|| d.estimate() * if t.markup { 1.12 } else { 1.0 })
+            d.measured().map(|e| e.width).unwrap_or_else(|| d.estimate() * if t.markup { 1.12 } else { 1.0 })
         };
         let plain = |t: &str| (!t.is_empty()).then(|| LineText { text: t.to_string(), markup: false });
         let nonempty = |t: &Option<LineText>| t.clone().filter(|t| !t.text.trim().is_empty());
@@ -584,10 +584,11 @@ impl Engraver<'_> {
                 look.draw(c, (xa, ya), (xb, yb), starts, ends, toward);
                 // Its texts: above (or below) the line at its start, middle and end.
                 let size = self.st.text.expression_size;
-                let dy = if top { -look.half_width() - ls.text_gap } else { look.half_width() + ls.text_gap + size * 0.75 };
                 let texts = [(&l.spec.text, xa, ya, "start", starts), (&l.spec.middle, (xa + xb) / 2.0, (ya + yb) / 2.0, "middle", true), (&l.spec.end_text, xb, yb, "end", ends)];
                 for (t, x, y, anchor, shown) in texts {
                     if let (Some(t), true) = (t, shown) {
+                        let e = Text::line("line", l.spec.scope, t, size).extent();
+                        let dy = if top { -look.half_width() - ls.text_gap - e.lower(size) } else { look.half_width() + ls.text_gap + e.above };
                         c.markup_in(l.spec.scope, x, y + dy, &t.text, t.markup, size, anchor, "normal", "line", "");
                     }
                 }

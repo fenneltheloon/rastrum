@@ -11,7 +11,7 @@ use std::fmt::Write;
 use serde::Serialize;
 
 use crate::glyphs::{glyph, GlyphData};
-use crate::measure::Text;
+use crate::measure::{Extent, Text};
 use crate::Diagnostic;
 
 #[derive(Clone, Debug, Serialize)]
@@ -67,6 +67,41 @@ pub struct Enclosure {
     pub ry: f64,
     pub cy: f64,
     pub rect: [f64; 4],
+}
+
+impl Enclosure {
+    /// True for the shapes that draw something.
+    pub(crate) fn draws(shape: &str) -> bool {
+        matches!(shape, "box" | "circle")
+    }
+
+    /// The frame `shape` round a text of extent `t` at font size `size`, and
+    /// how far it reaches above and below the text's baseline (without its
+    /// stroke). `None` for a shape that draws nothing. Its `rect` is left for
+    /// the caller, who knows where the text is.
+    pub(crate) fn around(shape: &str, t: Extent, size: f64, stroke: f64, pad_x: f64) -> Option<(Self, f64, f64)> {
+        let cap = size * 0.7;
+        // What a show rule adds: a larger size, inside the enclosure, or a
+        // frame of its own round it, which reaches below the baseline too.
+        let (more, low) = ((t.above - size * 0.75).max(0.0), t.lower(size).max(0.0));
+        match shape {
+            "box" => {
+                let pad = [pad_x, size * 0.15, pad_x, size * 0.25];
+                Some((Enclosure { shape: "box", stroke, pad, rx: 0.0, ry: 0.0, cy: 0.0, rect: [0.0; 4] }, cap + pad[1] + more, pad[3] + low))
+            }
+            "circle" => {
+                // A circle for one or two characters, an ellipse for longer
+                // labels. The host enlarges it for larger letters.
+                let ry = size * 0.62;
+                let cy = size * 0.33;
+                let k = 1.0 + (more - low).max(0.0) / cap;
+                let rx = (t.width / 2.0 + pad_x + 0.05).max(ry * k);
+                let pad = [rx - t.width / 2.0, cy + ry - cap, rx - t.width / 2.0, ry - cy];
+                Some((Enclosure { shape: "circle", stroke, pad, rx, ry, cy, rect: [0.0; 4] }, (cy + ry) * k + more.min(low), (ry - cy) * k + low))
+            }
+            _ => None,
+        }
+    }
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -751,20 +786,25 @@ impl Canvas {
     }
 
     pub fn text(&mut self, x: f64, y: f64, text: impl Into<String>, size: f64, anchor: &'static str, style: &'static str, role: &'static str) {
-        let text = text.into();
-        let t = Text::plain(role, self.scope, &text, size).styled(style);
-        let (w, probe) = (t.width(), t.key().map(|k| (k, size)));
-        self.grow_text(x, y, w, size, anchor);
+        self.enclosable(x, y, text.into(), size, anchor, style, role, "none");
+    }
+
+    /// Plain text that goes in an enclosure of `shape`, if that draws one.
+    #[allow(clippy::too_many_arguments)]
+    fn enclosable(&mut self, x: f64, y: f64, text: String, size: f64, anchor: &'static str, style: &'static str, role: &'static str, shape: &str) {
+        let t = Text::plain(role, self.scope, &text, size).styled(style).enclosed(shape);
+        let (e, probe) = (t.extent(), t.key().map(|k| (k, size)));
+        self.grow_text(x, y, e, anchor);
         self.texts.push(TextItem { x, y, text, size, anchor, style, role, markup: false, args: String::new(), scope: self.scope, enclosure: None, plain: String::new(), probe });
     }
 
     /// Staff or system text: plain or Typst markup, with extra `text()`
-    /// arguments. Without a measured width, that of markup is estimated from
+    /// arguments. Without a measured extent, the width of markup is estimated from
     /// its visible characters.
     pub fn markup(&mut self, x: f64, y: f64, text: &str, markup: bool, size: f64, anchor: &'static str, style: &'static str, role: &'static str, args: &str) {
-        let t = Text { role, style, scope: self.scope, text, markup, args, size };
-        let (w, probe) = (t.width(), t.key().map(|k| (k, size)));
-        self.grow_text(x, y, w, size, anchor);
+        let t = Text { role, style, scope: self.scope, text, markup, args, size, framed: false };
+        let (e, probe) = (t.extent(), t.key().map(|k| (k, size)));
+        self.grow_text(x, y, e, anchor);
         if markup && !markup_dynamics(text).is_empty() {
             // Dynamic glyphs (`#p`) hang further below the baseline than letters.
             self.grow(x, y, x, y + 0.9);
@@ -786,30 +826,20 @@ impl Canvas {
     #[allow(clippy::too_many_arguments)]
     pub fn enclosed_text(&mut self, scope: u32, x: f64, y: f64, text: impl Into<String>, size: f64, anchor: &'static str, style: &'static str, role: &'static str, shape: &str, stroke: f64, pad_x: f64) {
         let text = text.into();
-        let w = Text::plain(role, scope, &text, size).styled(style).width();
-        self.text_in(scope, x, y, text, size, anchor, style, role);
+        let extent = Text::plain(role, scope, &text, size).styled(style).enclosed(shape).extent();
+        let w = extent.width;
+        let outer = std::mem::replace(&mut self.scope, scope);
+        self.enclosable(x, y, text, size, anchor, style, role, shape);
+        self.scope = outer;
         let left = match anchor {
             "middle" => x - w / 2.0,
             "end" => x - w,
             _ => x,
         };
-        let cap = size * 0.7;
-        let e = match shape {
-            "box" => {
-                let pad = [pad_x, size * 0.15, pad_x, size * 0.25];
-                let rect = [left - pad[0], y - cap - pad[1], left + w + pad[2], y + pad[3]];
-                Enclosure { shape: "box", stroke, pad, rx: 0.0, ry: 0.0, cy: 0.0, rect }
-            }
-            "circle" => {
-                // A circle for one or two characters, an ellipse for longer labels.
-                let ry = size * 0.62;
-                let rx = (w / 2.0 + pad_x + 0.05).max(ry);
-                let cy = size * 0.33;
-                let rect = [left + w / 2.0 - rx, y - cy - ry, left + w / 2.0 + rx, y - cy + ry];
-                Enclosure { shape: "circle", stroke, pad: [rx - w / 2.0, cy + ry - cap, rx - w / 2.0, ry - cy], rx, ry, cy, rect }
-            }
-            _ => return,
-        };
+        let Some((mut e, up, down)) = Enclosure::around(shape, extent, size, stroke, pad_x) else { return };
+        let mid = left + w / 2.0;
+        let reach = w / 2.0 + e.pad[0];
+        e.rect = [mid - reach, y - up, mid + reach, y + down];
         self.grow(e.rect[0] - stroke, e.rect[1] - stroke, e.rect[2] + stroke, e.rect[3] + stroke);
         if let Some(t) = self.texts.last_mut() {
             t.enclosure = Some(e);
@@ -837,13 +867,14 @@ impl Canvas {
         self.texts.push(TextItem { x, y, text: d.markup.clone(), size, anchor, style: "normal", role: "chord", markup: true, args: String::new(), scope: self.scope, enclosure: None, plain: d.plain.clone(), probe: None });
     }
 
-    fn grow_text(&mut self, x: f64, y: f64, w: f64, size: f64, anchor: &str) {
+    fn grow_text(&mut self, x: f64, y: f64, e: Extent, anchor: &str) {
+        let w = e.width;
         let x0 = match anchor {
             "middle" => x - w / 2.0,
             "end" => x - w,
             _ => x,
         };
-        self.grow(x0, y - size * 0.75, x0 + w, y + size * 0.25);
+        self.grow(x0, y - e.above, x0 + w, y + e.below);
     }
 
     /// Append another canvas translated by (dx, dy).

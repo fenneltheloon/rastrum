@@ -1,26 +1,28 @@
-//! Real widths of text for layout.
+//! Real widths and heights of text for layout.
 //!
 //! The engraver has no text fonts: it estimates a text's width from the
-//! advance widths of Noto Serif ([`text_width`]). That is right for plain
-//! text in the default font, and a guess for everything else: another font,
-//! italics, Typst markup (`#smallcaps[…]`, `#h(1em)`, nested functions), show
-//! rules. Only the host, Typst, can tell how wide those are. So a host that
+//! advance widths of Noto Serif ([`text_width`]), and its height from its size.
+//! That is right for plain text in the default font, and a guess for
+//! everything else: another font, italics, Typst markup (`#smallcaps[…]`,
+//! `#h(1em)`, nested functions), and show rules that change the size, put the
+//! text in a frame or replace it. Only the host, Typst, can tell how much room
+//! those take ([`Extent`]). So a host that
 //! wants texts to clear each other engraves twice:
 //!
 //! 1. Engrave, and ask [`text_requests`] which texts to measure: those whose
 //!    estimate cannot be relied on.
-//! 2. Measure them as they will be typeset, and engrave again with the widths
-//!    in [`Options::text_widths`](crate::Options::text_widths).
+//! 2. Measure them as they will be typeset, and engrave again with the extents
+//!    in [`Options::text_extents`](crate::Options::text_extents).
 //!
 //! The first engraving is memoized (see [`crate::incremental`]), and a
-//! movement is laid out again only when a width differs from its estimate,
+//! movement is laid out again only when an extent differs from its estimate,
 //! so the second costs little when the estimates were right.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::ast::RuleKind;
 use crate::incremental::hash128;
@@ -29,18 +31,69 @@ use crate::rules::RuleOut;
 use crate::style::Style;
 use crate::Options;
 
-/// Roles whose layout does not use measured widths: the spacing of the music
+/// Roles whose layout does not use measured extents: the spacing of the music
 /// is worked out from estimates (lyrics, chord symbols, names), or the text
 /// is a few digits or letters.
 const ESTIMATED: &[&str] = &[
     "lyric", "chord", "name", "measure-number", "tuplet", "count", "tab", "tuning", "volta", "ottava", "fingering", "pluck", "string-number", "bend", "slide", "slur-letter", "tacet",
 ];
 
-/// Widths closer to the estimate than this (in staff spaces) change nothing
+/// Extents closer to the estimate than this (in staff spaces) change nothing
 /// worth laying out again.
 const TOLERANCE: f64 = 0.05;
 
-/// A text as it is typeset: everything its width depends on.
+/// The room a text takes, in staff spaces: its width, and its reach above and
+/// below its baseline (that of its first line). As JSON, `[width, above, below]`.
+///
+/// `above` and `below` allow for ascenders and descenders whether or not the
+/// text has any, so that texts line up: three quarters and a quarter of the
+/// font size for a line of plain text.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(from = "[f64; 3]", into = "[f64; 3]")]
+pub struct Extent {
+    pub width: f64,
+    pub above: f64,
+    pub below: f64,
+}
+
+impl From<[f64; 3]> for Extent {
+    fn from([width, above, below]: [f64; 3]) -> Self {
+        Extent { width, above, below }
+    }
+}
+
+impl From<Extent> for [f64; 3] {
+    fn from(e: Extent) -> Self {
+        [e.width, e.above, e.below]
+    }
+}
+
+impl Extent {
+    /// One line of plain text of this width at font size `size`.
+    pub fn line(width: f64, size: f64) -> Self {
+        Extent { width, above: size * 0.75, below: size * 0.25 }
+    }
+
+    /// How much further below its baseline it reaches than a line of plain
+    /// text at `size` (negative: less far).
+    pub(crate) fn lower(&self, size: f64) -> f64 {
+        self.below - size * 0.25
+    }
+
+    fn scaled(self, k: f64) -> Self {
+        Extent { width: self.width * k, above: self.above * k, below: self.below * k }
+    }
+
+    fn is_finite(&self) -> bool {
+        <[f64; 3]>::from(*self).iter().all(|v| v.is_finite())
+    }
+
+    fn differs(&self, o: &Extent) -> bool {
+        <[f64; 3]>::from(*self).iter().zip(<[f64; 3]>::from(*o)).any(|(a, b)| (a - b).abs() > TOLERANCE)
+    }
+}
+
+/// A text as it is typeset: everything its extent depends on.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Text<'a> {
     pub role: &'a str,
@@ -52,17 +105,25 @@ pub(crate) struct Text<'a> {
     /// More arguments for Typst's `text()`, as in [`TextItem::args`].
     pub args: &'a str,
     pub size: f64,
+    /// It has an enclosure (see `render::Enclosure`), whose room below the
+    /// baseline holds the descenders.
+    pub framed: bool,
 }
 
 impl<'a> Text<'a> {
     /// Plain text in the upright, regular style.
     pub fn plain(role: &'a str, scope: u32, text: &'a str, size: f64) -> Self {
-        Text { role, style: "normal", scope, text, markup: false, args: "", size }
+        Text { role, style: "normal", scope, text, markup: false, args: "", size, framed: false }
     }
 
     /// The same text in `style`.
     pub fn styled(self, style: &'a str) -> Self {
         Text { style, ..self }
+    }
+
+    /// The same text in an enclosure of this shape, if it draws one.
+    pub fn enclosed(self, shape: &str) -> Self {
+        Text { framed: crate::render::Enclosure::draws(shape), ..self }
     }
 
     /// A text of a line (`#line`, `#cresc`).
@@ -71,7 +132,7 @@ impl<'a> Text<'a> {
     }
 
     pub(crate) fn key(&self) -> Option<u128> {
-        (!ESTIMATED.contains(&self.role)).then(|| hash128(&(self.role, self.style, self.scope, self.text, self.markup, self.args, self.size.to_bits())))
+        (!ESTIMATED.contains(&self.role)).then(|| hash128(&(self.role, self.style, self.scope, self.text, self.markup, self.args, self.size.to_bits(), self.framed)))
     }
 
     pub fn estimate(&self) -> f64 {
@@ -79,69 +140,74 @@ impl<'a> Text<'a> {
         if self.markup { text_width(&markup_plain(self.text), self.size, bold) } else { text_width(self.text, self.size, bold) }
     }
 
-    /// The width the host measured, if it did.
-    pub fn measured(&self) -> Option<f64> {
-        WIDTHS.with(|w| {
+    /// The extent the host measured, if it did.
+    pub fn measured(&self) -> Option<Extent> {
+        EXTENTS.with(|w| {
             let w = w.borrow();
             if w.is_empty() { None } else { w.get(&self.key()?).copied() }
         })
     }
 
-    /// The measured width, else the estimate, in staff spaces.
+    /// The measured extent, else the estimate, in staff spaces.
+    pub fn extent(&self) -> Extent {
+        self.measured().unwrap_or_else(|| Extent::line(self.estimate(), self.size))
+    }
+
+    /// The width of [`Text::extent`].
     pub fn width(&self) -> f64 {
-        self.measured().unwrap_or_else(|| self.estimate())
+        self.extent().width
     }
 }
 
 thread_local! {
-    /// The measured widths of the layout running on this thread.
-    static WIDTHS: RefCell<Rc<HashMap<u128, f64>>> = RefCell::default();
+    /// The measured extents of the layout running on this thread.
+    static EXTENTS: RefCell<Rc<HashMap<u128, Extent>>> = RefCell::default();
 }
 
 fn name(key: u128) -> String {
     format!("{key:032x}")
 }
 
-/// Run a layout with the measured widths of its options.
-pub(crate) fn with_widths<R>(widths: &BTreeMap<String, f64>, f: impl FnOnce() -> R) -> R {
-    struct Restore(Rc<HashMap<u128, f64>>);
+/// Run a layout with the measured extents of its options.
+pub(crate) fn with_extents<R>(extents: &BTreeMap<String, Extent>, f: impl FnOnce() -> R) -> R {
+    struct Restore(Rc<HashMap<u128, Extent>>);
     impl Drop for Restore {
         fn drop(&mut self) {
-            WIDTHS.with(|w| std::mem::swap(&mut *w.borrow_mut(), &mut self.0));
+            EXTENTS.with(|w| std::mem::swap(&mut *w.borrow_mut(), &mut self.0));
         }
     }
-    let map = widths.iter().filter_map(|(k, w)| Some((u128::from_str_radix(k, 16).ok()?, *w))).collect();
-    let _restore = Restore(WIDTHS.with(|w| w.replace(Rc::new(map))));
+    let map = extents.iter().filter_map(|(k, w)| Some((u128::from_str_radix(k, 16).ok()?, *w))).collect();
+    let _restore = Restore(EXTENTS.with(|w| w.replace(Rc::new(map))));
     f()
 }
 
 /// A drawn text's key among the host's measurements. `scope` is added to its
 /// own: the scopes of a movement follow those of the movements before it.
 fn request_key(t: &TextItem, scope: u32) -> Option<u128> {
-    Text { role: t.role, style: t.style, scope: t.scope + scope, text: &t.text, markup: t.markup, args: &t.args, size: t.size }.key()
+    Text { role: t.role, style: t.style, scope: t.scope + scope, text: &t.text, markup: t.markup, args: &t.args, size: t.size, framed: t.enclosure.is_some() }.key()
 }
 
-/// Lay out one score, with the host's measured widths where they differ from
-/// the estimates. `scope` is where the score's rule scopes start in the
+/// Lay out one score, with the host's measured extents where they differ
+/// from the estimates. `scope` is where the score's rule scopes start in the
 /// output's.
 pub(crate) fn layout(score: &crate::model::Score, style: &Style, page: &PageOut, opts: &Options, scope: u32) -> Output {
-    if opts.text_widths.is_empty() {
+    if opts.text_extents.is_empty() {
         return crate::incremental::layout(score, style, page, opts);
     }
-    let mut own = Options { text_widths: BTreeMap::new(), ..opts.clone() };
+    let mut own = Options { text_extents: BTreeMap::new(), ..opts.clone() };
     let out = crate::incremental::layout(score, style, page, &own);
     // Only this score's texts, so that a text changed in another movement
     // leaves this one's cached layout valid.
     let mut differs = false;
     for t in out.systems.iter().flat_map(|s| &s.texts) {
         let (Some((key, size)), Some(asked)) = (t.probe, request_key(t, scope)) else { continue };
-        let Some(w) = opts.text_widths.get(&name(asked)).filter(|w| w.is_finite()) else { continue };
+        let Some(e) = opts.text_extents.get(&name(asked)).filter(|e| e.is_finite()) else { continue };
         // An ossia staff is laid out at full size and then reduced.
-        let w = w * size / t.size;
+        let e = e.scaled(size / t.size);
         let bold = t.style.starts_with("bold");
         let plain = if t.markup { markup_plain(&t.text) } else { t.text.clone() };
-        differs |= (w - text_width(&plain, size, bold)).abs() > TOLERANCE;
-        own.text_widths.insert(name(key), w);
+        differs |= e.differs(&Extent::line(text_width(&plain, size, bold), size));
+        own.text_extents.insert(name(key), e);
     }
     if differs { crate::incremental::layout(score, style, page, &own) } else { out }
 }
@@ -164,9 +230,9 @@ pub struct TextOnly {
     pub text: crate::style::TextStyle,
 }
 
-/// One text to measure: the fields of a [`TextItem`] that its width depends
-/// on. Its width, in staff spaces, goes in
-/// [`Options::text_widths`](crate::Options::text_widths) under `key`.
+/// One text to measure: the fields of a [`TextItem`] that its extent depends
+/// on. Its extent goes in
+/// [`Options::text_extents`](crate::Options::text_extents) under `key`.
 #[derive(Clone, Debug, Serialize)]
 pub struct TextRequest {
     pub key: String,
@@ -177,10 +243,15 @@ pub struct TextRequest {
     pub markup: bool,
     pub args: String,
     pub scope: u32,
+    /// The text goes in an enclosure, whose room below the baseline holds the
+    /// descenders: `below` is 0.25 em and what hangs below the baseline
+    /// besides (a frame of a show rule), not the descenders.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub framed: bool,
 }
 
-/// The texts of `out` whose width the engraver could only guess, each once.
-/// `all`: every text whose layout uses its width, for a host that typesets
+/// The texts of `out` whose extent the engraver could only guess, each once.
+/// `all`: every text whose layout uses its extent, for a host that typesets
 /// text in fonts or styles of its own.
 pub fn text_requests(out: &Output, all: bool) -> TextRequests {
     let mut seen = std::collections::HashSet::new();
@@ -195,7 +266,7 @@ pub fn text_requests(out: &Output, all: bool) -> TextRequests {
                 continue;
             }
             if seen.insert(key) {
-                texts.push(TextRequest { key: name(key), text: t.text.clone(), size: t.size, style: t.style, role: t.role, markup: t.markup, args: t.args.clone(), scope: t.scope });
+                texts.push(TextRequest { key: name(key), text: t.text.clone(), size: t.size, style: t.style, role: t.role, markup: t.markup, args: t.args.clone(), scope: t.scope, framed: t.enclosure.is_some() });
             }
         }
         dynamics.extend(sys.dynamics.iter().map(|(k, v)| (k.clone(), v.clone())));
@@ -203,7 +274,7 @@ pub fn text_requests(out: &Output, all: bool) -> TextRequests {
     TextRequests { texts, scopes: out.scopes.clone(), dynamics, style: TextOnly { text: out.style.text.clone() }, staff_space_mm: out.page.staff_space_mm }
 }
 
-/// True if a text in the default font is as wide as its estimate says: plain
+/// True if a text in the default font is as large as its estimate says: plain
 /// ASCII, upright, and under no rule but the default ones that make a text
 /// bold that the engraver takes to be bold.
 fn estimate_holds(t: &TextItem, rules: &[RuleOut], defaults: &[RuleOut]) -> bool {
@@ -220,16 +291,21 @@ fn estimate_holds(t: &TextItem, rules: &[RuleOut], defaults: &[RuleOut]) -> bool
 mod tests {
     use super::*;
 
-    fn opts(widths: BTreeMap<String, f64>) -> Options {
-        Options { width: Some(100.0), text_widths: widths, ..Default::default() }
+    fn opts(text_extents: BTreeMap<String, Extent>) -> Options {
+        Options { width: Some(100.0), text_extents, ..Default::default() }
     }
 
-    fn engrave(src: &str, widths: BTreeMap<String, f64>) -> Output {
-        crate::engrave(src, &opts(widths)).unwrap()
+    fn engrave(src: &str, extents: BTreeMap<String, Extent>) -> Output {
+        crate::engrave(src, &opts(extents)).unwrap()
     }
 
     /// Engrave as a host does, whose font gives a text the width `f`.
     fn measured(src: &str, f: impl Fn(&TextRequest) -> f64) -> Output {
+        sized(src, |t| Extent::line(f(t), t.size))
+    }
+
+    /// Engrave as a host does that gives a text the extent `f`.
+    fn sized(src: &str, f: impl Fn(&TextRequest) -> Extent) -> Output {
         let req = text_requests(&engrave(src, BTreeMap::new()), false);
         engrave(src, req.texts.iter().map(|t| (t.key.clone(), f(t))).collect())
     }
@@ -294,6 +370,60 @@ mod tests {
             y(&o, "x") < y(&o, "#wide") - 0.5
         };
         assert!(raised(30.0) && !raised(0.5));
+    }
+
+    /// A text in a frame that reaches `d` further up and down than its line.
+    fn framed(t: &TextRequest, d: f64) -> Extent {
+        let e = Extent::line(2.0, t.size);
+        Extent { above: e.above + d, below: e.below + d, ..e }
+    }
+
+    #[test]
+    fn tall_texts_move_away_from_the_music() {
+        let at = |src: &str, text: &str, d: f64| y(&sized(src, |t| framed(t, if t.text == text { d } else { 0.0 })), text);
+        // Above the staff a text rises by what hangs below its baseline, and
+        // below it falls by what stands above.
+        let rule = "#show markup: box.with(inset: 3pt)\n";
+        for (src, dir) in [("b4^\"x\" b b b", -1.0), ("b4_\"x\" b b b", 1.0)] {
+            let src = format!("{rule}#part(violin)[ {src} ]");
+            assert!((at(&src, "x", 2.0) - at(&src, "x", 0.0) - 2.0 * dir).abs() < 1e-6, "{src}");
+        }
+        for (src, text, dir) in [
+            ("#show tempo: box.with(inset: 3pt)\n#tempo[Lento] #part(violin)[ b1 ]", "Lento", -1.0),
+            ("#show mark: box.with(inset: 3pt)\n#part(violin)[ #mark b1 ]", "A", -1.0),
+            ("#show mark: box.with(inset: 3pt)\n#part(violin)[ #mark(enclosure: none) b1 ]", "A", -1.0),
+            ("#show system-text: box.with(inset: 3pt)\n#global[ #markup[x] s1 ]\n#part(violin)[ b1 ]", "x", -1.0),
+            ("#show system-text: box.with(inset: 3pt)\n#global[ s1_\"x\" ]\n#part(violin)[ b1 ]", "x", 1.0),
+        ] {
+            assert!((at(src, text, 2.0) - at(src, text, 0.0) - 2.0 * dir).abs() < 1e-6, "{src}");
+        }
+    }
+
+    #[test]
+    fn tall_texts_clear_each_other_and_the_next_staff() {
+        let src = "#show markup: set text(size: 3em)\n#tempo[Allegro molto] #part(violin)[ b4^\"x\" b b b ] #part(viola)[ c4^\"z\" c c c ]";
+        let out = |d: f64| sized(src, |t| framed(t, d));
+        let (flat, tall) = (out(0.0), out(3.0));
+        // The tempo mark goes above the staff text's top.
+        let top = |o: &Output, d: f64| y(o, "x") - 0.75 * o.systems[0].texts.iter().find(|t| t.text == "x").unwrap().size - d;
+        assert!(y(&tall, "Allegro molto") < top(&tall, 3.0), "{} {}", y(&tall, "Allegro molto"), top(&tall, 3.0));
+        let apart = |o: &Output| o.systems[0].staves[1] - o.systems[0].staves[0];
+        assert!(apart(&tall) > apart(&flat) + 3.0, "the staves make room for the viola's text");
+        assert!(tall.systems[0].height > flat.systems[0].height + 6.0);
+    }
+
+    #[test]
+    fn tall_line_texts_move_their_line() {
+        let src = "#show line: set text(size: 3em)\n#part(violin)[ #line(text: \"rit.\")[ b4 b b b ] ]";
+        let at = |d: f64| y(&sized(src, |t| framed(t, d)), "rit.");
+        assert!((at(2.0) - at(0.0) + 2.0).abs() < 1e-6, "{} {}", at(0.0), at(2.0));
+    }
+
+    #[test]
+    fn extents_are_json_triples() {
+        let e: Extent = serde_json::from_str("[3.0, 1.2, 0.4]").unwrap();
+        assert_eq!(e, Extent { width: 3.0, above: 1.2, below: 0.4 });
+        assert_eq!(serde_json::to_string(&e).unwrap(), "[3.0,1.2,0.4]");
     }
 
     #[test]
