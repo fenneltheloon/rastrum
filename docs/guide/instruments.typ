@@ -63,9 +63,10 @@ organ].
 = Sketch staves
 <sketch-staves>
 For a sketch, an exercise, or music not tied to one instrument, use a sketch
-staff: `sketch-treble`, `sketch-bass`, `sketch-alto` or `sketch-tenor` (`sketch`
-is short for `sketch-treble`). A sketch staff is a single staff in that clef, at
-concert pitch. It has no usual range, so it never gives range warnings, and it
+staff: `sketch-treble`, `sketch-bass`, `sketch-alto` or `sketch-tenor`. A sketch
+staff is a single staff in that clef, at concert pitch. Plain `sketch` starts
+from the treble clef and moves to the bass clef, or takes an octave line, where
+#cross-link("/guide/clefs.typ", reference: <automatic-clefs>)[the music calls for it]. It has no usual range, so it never gives range warnings, and it
 shows no instrument name unless you give the part one.
 
 ```rastrum

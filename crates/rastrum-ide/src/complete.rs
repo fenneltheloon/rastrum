@@ -379,6 +379,11 @@ fn values(spec: &str, replace: Range<usize>) -> Vec<Completion> {
     if spec == "bool" {
         return ["true", "false"].iter().map(|v| Completion::new(*v, CompletionKind::Value, replace.clone())).collect();
     }
+    if spec == "clef" {
+        let name = |v: &str| Completion::new(v, CompletionKind::Value, replace.clone());
+        let clefs = rastrum_core::instruments::ClefKind::NAMES.iter().filter(|c| c.0 != "tab").map(|c| name(c.0));
+        return std::iter::once(name("auto").detail("chosen to fit the music")).chain(clefs).collect();
+    }
     if spec.contains("instrument") {
         return instrument_ids(replace);
     }
@@ -483,8 +488,7 @@ fn setting_values(element: &str, name: &str, replace: Range<usize>) -> Vec<Compl
             _ => {}
         }
     }
-    let group = rules::element(element).and_then(|e| e.group).unwrap_or(element);
-    let key = format!("{group}.{name}");
+    let key = rules::element(element).and_then(|e| e.style_key(name)).unwrap_or_else(|| format!("{element}.{name}"));
     for g in Style::docs() {
         if let Some(s) = g.settings.iter().find(|s| s.key == key) {
             if s.ty == "bool" {
@@ -576,6 +580,10 @@ mod tests {
         assert!(labels_at("#show @oboe: |").contains(&"none".to_string()));
         assert!(!labels_at("#show tempo: |").contains(&"none".to_string()));
         assert!(labels_at("#set names(|").contains(&"show:".to_string()));
+        assert!(labels_at("#set clefs(|").contains(&"ledger-lines:".to_string()));
+        for (at, want) in [("#part(cello)[ #clef(|", "tenor"), ("#part(cello)[ #clef(|", "auto"), ("#part(flute)[ #ottava(|", "auto"), ("#set clefs(changes: |", "\"barlines\""), ("#set ottava(|", "label-font:"), ("#set ottava(label-font: |", "\"music\"")] {
+            assert!(labels_at(at).contains(&want.to_string()), "{at} {want}");
+        }
         let v = labels_at("#mark(enclosure: |");
         assert!(v.contains(&"circle".to_string()), "{v:?}");
     }

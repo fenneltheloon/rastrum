@@ -217,6 +217,9 @@ pub fn instruments_impl() -> Result<Vec<u8>, String> {
                 "tradition": i.tradition,
                 "family": format!("{:?}", i.family),
                 "staves": i.clefs.len(),
+                "clefs": i.clefs.iter().map(|c| c.name()).collect::<Vec<_>>(),
+                "other-clefs": i.other_clefs().iter().map(|c| c.name()).collect::<Vec<_>>(),
+                "octave-lines": i.octave_lines(),
                 "transposing": i.transposing(),
                 "transposition": rastrum_core::instruments::transposition_name(i.transposition),
             })

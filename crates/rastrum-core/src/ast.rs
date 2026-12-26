@@ -512,6 +512,7 @@ pub enum Command {
     Key { tonic: PitchSpec, mode: Mode },
     KeyNone,
     Time(TimeSpec),
+    /// A clef by name, or `auto` to have it chosen from here on.
     Clef(String),
     Tempo(TempoSpec),
     Partial(Duration),
@@ -550,7 +551,9 @@ pub enum Command {
     StemAuto,
     Volta(String),
     Transpose(String),
-        Ottava(i8),
+    Ottava(i8),
+    /// `#ottava(auto)`: octave lines are chosen from here on.
+    OttavaAuto,
     /// `#nobeam`: keep the preceding note out of automatic beams.
     NoBeam,
     /// `#autobeam(on|off)`: switch automatic beaming for this voice.

@@ -38,6 +38,29 @@ pub struct ClefInfo {
 }
 
 impl ClefKind {
+    /// Every clef `#clef` takes, by the name the documentation uses.
+    pub const NAMES: &'static [(&'static str, ClefKind)] = &[
+        ("treble", ClefKind::Treble),
+        ("bass", ClefKind::Bass),
+        ("alto", ClefKind::Alto),
+        ("tenor", ClefKind::Tenor),
+        ("soprano", ClefKind::Soprano),
+        ("mezzosoprano", ClefKind::MezzoSoprano),
+        ("baritone", ClefKind::Baritone),
+        ("treble_8", ClefKind::Treble8vb),
+        ("treble^8", ClefKind::Treble8va),
+        ("treble^15", ClefKind::Treble15ma),
+        ("bass_8", ClefKind::Bass8vb),
+        ("bass^8", ClefKind::Bass8va),
+        ("percussion", ClefKind::Percussion),
+        ("tab", ClefKind::Tab),
+    ];
+
+    /// The clef's name, as `#clef` takes it.
+    pub fn name(self) -> &'static str {
+        Self::NAMES.iter().find(|n| n.1 == self).map_or("", |n| n.0)
+    }
+
     pub fn parse(s: &str) -> Option<ClefKind> {
         Some(match s {
             "treble" | "g" | "violin" => ClefKind::Treble,
@@ -144,6 +167,32 @@ pub struct Instrument {
     /// Whether this instrument conventionally uses key signatures.
     pub key_signature: bool,
     pub grouping: StaffGrouping,
+    /// The clefs and octave lines its players read.
+    pub reading: Reading,
+}
+
+/// What players of an instrument are used to reading, for choosing clefs and
+/// octave lines (Gould, *Behind Bars*: Tables 2 and 3, and "Clefs" and
+/// "Octave signs" of each chapter).
+#[derive(Clone, Copy, Debug, Hash)]
+pub struct Reading {
+    /// The clefs besides each staff's own, the more usual first.
+    pub clefs: &'static [ClefKind],
+    /// Ledger lines above the highest clef before an 8va line helps; 0 for
+    /// instruments that do not use one.
+    pub octave_above: u8,
+    /// As above, below the lowest clef, for an 8vb line.
+    pub octave_below: u8,
+    /// Whether 15ma and 15mb lines are used too.
+    pub two_octaves: bool,
+    /// Ledger lines read below the usual clef before a lower one, if not as
+    /// many as elsewhere; else 0.
+    pub low_ledgers: u8,
+}
+
+impl Reading {
+    /// The staff's own clef, and no octave lines.
+    const PLAIN: Reading = Reading { clefs: &[], octave_above: 0, octave_below: 0, two_octaves: false, low_ledgers: 0 };
 }
 
 impl Instrument {
@@ -158,6 +207,24 @@ impl Instrument {
         let written = Pitch::from_diatonic(clef.info().middle, 0);
         let p = written.transpose(self.transposition);
         Pitch::from_diatonic(p.diatonic(), 0)
+    }
+    /// The clefs its players read besides each staff's own.
+    pub fn other_clefs(&self) -> Vec<ClefKind> {
+        self.reading.clefs.iter().filter(|c| !self.clefs.contains(c)).copied().collect()
+    }
+    /// The octave lines its players read: `8va`, `8va, 8vb`, or empty.
+    pub fn octave_lines(&self) -> String {
+        let r = &self.reading;
+        let mut out = vec![];
+        for (used, one, two) in [(r.octave_above > 0, "8va", "15ma"), (r.octave_below > 0, "8vb", "15mb")] {
+            if used {
+                out.push(one);
+                if r.two_octaves {
+                    out.push(two);
+                }
+            }
+        }
+        out.join(", ")
     }
     pub fn transposing(&self) -> bool {
         !self.transposition.is_unison()
@@ -208,7 +275,7 @@ fn interval_name(iv: Interval) -> String {
     format!("{} {}{}", if down { "−" } else { "+" }, quality, steps + 1)
 }
 
-use ClefKind::{Alto, Bass, Treble, Treble8vb};
+use ClefKind::{Alto, Bass, Tenor, Treble, Treble8vb};
 use Family::*;
 use StaffGrouping::*;
 
@@ -237,6 +304,7 @@ const fn inst(
         percussion: false,
         key_signature: true,
         grouping: if clefs.len() > 1 { Brace } else { Single },
+        reading: Reading::PLAIN,
     }
 }
 
@@ -255,6 +323,7 @@ const fn perc(id: &'static str, aliases: &'static [&'static str], name: &'static
         percussion: true,
         key_signature: false,
         grouping: Single,
+        reading: Reading::PLAIN,
     }
 }
 
@@ -264,6 +333,30 @@ const fn sketch(id: &'static str, aliases: &'static [&'static str], name: &'stat
     Instrument { range: None, ..inst(id, aliases, name, "", Sketch, "sketch", clef, P1, (0, 127)) }
 }
 
+/// Also read in `clefs`, the more usual first.
+const fn reads(mut i: Instrument, clefs: &'static [ClefKind]) -> Instrument {
+    i.reading.clefs = clefs;
+    i
+}
+
+/// Uses 8va lines, past `ledgers` ledger lines above the staff.
+const fn high(mut i: Instrument, ledgers: u8) -> Instrument {
+    i.reading.octave_above = ledgers;
+    i
+}
+
+/// Reads `ledgers` ledger lines below its usual clef before a lower one.
+const fn low_ledgers(mut i: Instrument, ledgers: u8) -> Instrument {
+    i.reading.low_ledgers = ledgers;
+    i
+}
+
+/// Keyboards and harps: either clef on either staff, and octave lines freely.
+const fn two_hands(mut i: Instrument) -> Instrument {
+    i.reading = Reading { clefs: &[Treble, Bass], octave_above: 3, octave_below: 3, two_octaves: matches!(i.family, Keyboard), low_ledgers: 0 };
+    i
+}
+
 const fn no_key(mut i: Instrument) -> Instrument {
     i.key_signature = false;
     i
@@ -271,8 +364,8 @@ const fn no_key(mut i: Instrument) -> Instrument {
 
 pub static INSTRUMENTS: &[Instrument] = &[
     // ── Orchestral woodwinds ────────────────────────────────────────────
-    inst("piccolo", &["picc"], "Piccolo", "Picc.", Woodwind, "orchestral", &[Treble], UP_8, (74, 108)),
-    inst("flute", &["fl"], "Flute", "Fl.", Woodwind, "orchestral", &[Treble], P1, (60, 96)),
+    high(inst("piccolo", &["picc"], "Piccolo", "Picc.", Woodwind, "orchestral", &[Treble], UP_8, (74, 108)), 4),
+    high(inst("flute", &["fl"], "Flute", "Fl.", Woodwind, "orchestral", &[Treble], P1, (60, 96)), 4),
     inst("alto-flute", &[], "Alto Flute", "A. Fl.", Woodwind, "orchestral", &[Treble], DOWN_P4, (55, 91)),
     inst("bass-flute", &[], "Bass Flute", "B. Fl.", Woodwind, "orchestral", &[Treble], DOWN_8, (48, 84)),
     inst("oboe", &["ob"], "Oboe", "Ob.", Woodwind, "orchestral", &[Treble], P1, (58, 91)),
@@ -281,8 +374,8 @@ pub static INSTRUMENTS: &[Instrument] = &[
     inst("clarinet-a", &[], "Clarinet in A", "Cl.", Woodwind, "orchestral", &[Treble], DOWN_MIN3, (49, 93)),
     inst("clarinet-eb", &["eb-clarinet"], "Clarinet in E♭", "E♭ Cl.", Woodwind, "orchestral", &[Treble], UP_MIN3, (55, 98)),
     inst("bass-clarinet", &["bcl"], "Bass Clarinet", "B. Cl.", Woodwind, "orchestral", &[Treble], DOWN_M9, (34, 77)),
-    inst("bassoon", &["bsn", "fagott"], "Bassoon", "Bsn.", Woodwind, "orchestral", &[Bass], P1, (34, 75)),
-    inst("contrabassoon", &["cbsn"], "Contrabassoon", "Cbsn.", Woodwind, "orchestral", &[Bass], DOWN_8, (22, 53)),
+    reads(inst("bassoon", &["bsn", "fagott"], "Bassoon", "Bsn.", Woodwind, "orchestral", &[Bass], P1, (34, 75)), &[Tenor]),
+    reads(inst("contrabassoon", &["cbsn"], "Contrabassoon", "Cbsn.", Woodwind, "orchestral", &[Bass], DOWN_8, (22, 53)), &[Tenor]),
     inst("recorder", &["soprano-recorder"], "Recorder", "Rec.", Woodwind, "early", &[Treble], UP_8, (72, 98)),
     inst("alto-recorder", &["treble-recorder"], "Alto Recorder", "A. Rec.", Woodwind, "early", &[Treble], P1, (65, 91)),
     // ── Saxophones (jazz / concert band) ────────────────────────────────
@@ -292,14 +385,14 @@ pub static INSTRUMENTS: &[Instrument] = &[
     inst("baritone-sax", &["bari-sax", "baritone-saxophone", "bs"], "Baritone Saxophone", "Bar. Sax.", Saxophone, "jazz", &[Treble], DOWN_M13, (36, 69)),
     inst("bass-sax", &["bass-saxophone"], "Bass Saxophone", "B. Sax.", Saxophone, "jazz", &[Treble], DOWN_M16, (32, 64)),
     // ── Brass ───────────────────────────────────────────────────────────
-    no_key(inst("horn", &["french-horn", "horn-f", "hn"], "Horn in F", "Hn.", Brass, "orchestral", &[Treble], DOWN_P5, (34, 77))),
+    no_key(low_ledgers(reads(inst("horn", &["french-horn", "horn-f", "hn"], "Horn in F", "Hn.", Brass, "orchestral", &[Treble], DOWN_P5, (34, 77)), &[Bass]), 4)),
     inst("trumpet", &["trumpet-bb", "tpt"], "Trumpet in B♭", "Tpt.", Brass, "orchestral", &[Treble], DOWN_M2, (52, 82)),
     inst("trumpet-c", &[], "Trumpet in C", "Tpt.", Brass, "orchestral", &[Treble], P1, (54, 84)),
     inst("cornet", &[], "Cornet in B♭", "Cnt.", Brass, "band", &[Treble], DOWN_M2, (52, 82)),
     inst("flugelhorn", &["flugel"], "Flugelhorn", "Flgh.", Brass, "jazz", &[Treble], DOWN_M2, (52, 80)),
-    inst("trombone", &["tbn"], "Trombone", "Tbn.", Brass, "orchestral", &[Bass], P1, (40, 72)),
+    reads(inst("trombone", &["tbn"], "Trombone", "Tbn.", Brass, "orchestral", &[Bass], P1, (40, 72)), &[Tenor]),
     inst("bass-trombone", &["btbn"], "Bass Trombone", "B. Tbn.", Brass, "orchestral", &[Bass], P1, (34, 67)),
-    inst("euphonium", &["euph", "baritone-horn"], "Euphonium", "Euph.", Brass, "band", &[Bass], P1, (34, 70)),
+    reads(inst("euphonium", &["euph", "baritone-horn"], "Euphonium", "Euph.", Brass, "band", &[Bass], P1, (34, 70)), &[Tenor]),
     inst("tuba", &["tba"], "Tuba", "Tba.", Brass, "orchestral", &[Bass], P1, (28, 58)),
     // ── Percussion ──────────────────────────────────────────────────────
     no_key(inst("timpani", &["timp"], "Timpani", "Timp.", Percussion, "orchestral", &[Bass], P1, (40, 57))),
@@ -310,33 +403,33 @@ pub static INSTRUMENTS: &[Instrument] = &[
     perc("tambourine", &["tamb"], "Tambourine", "Tamb.", Percussion, "orchestral", 1),
     perc("percussion", &["perc"], "Percussion", "Perc.", Percussion, "orchestral", 5),
     perc("drums", &["drumset", "drum-kit", "kit"], "Drum Set", "Dr.", Rhythm, "jazz/popular", 5),
-    inst("glockenspiel", &["glock", "orchestral-bells"], "Glockenspiel", "Glock.", Percussion, "orchestral", &[Treble], UP_15, (79, 108)),
-    inst("xylophone", &["xylo"], "Xylophone", "Xyl.", Percussion, "orchestral", &[Treble], UP_8, (65, 108)),
-    inst("vibraphone", &["vibes", "vib"], "Vibraphone", "Vib.", Percussion, "jazz", &[Treble], P1, (53, 89)),
-    Instrument { grouping: Brace, ..inst("marimba", &["mar"], "Marimba", "Mar.", Percussion, "orchestral", &[Treble, Bass], P1, (45, 96)) },
+    high(inst("glockenspiel", &["glock", "orchestral-bells"], "Glockenspiel", "Glock.", Percussion, "orchestral", &[Treble], UP_15, (79, 108)), 3),
+    high(inst("xylophone", &["xylo"], "Xylophone", "Xyl.", Percussion, "orchestral", &[Treble], UP_8, (65, 108)), 3),
+    high(inst("vibraphone", &["vibes", "vib"], "Vibraphone", "Vib.", Percussion, "jazz", &[Treble], P1, (53, 89)), 3),
+    Instrument { grouping: Brace, ..high(reads(inst("marimba", &["mar"], "Marimba", "Mar.", Percussion, "orchestral", &[Treble, Bass], P1, (45, 96)), &[Treble, Bass]), 3) },
     inst("tubular-bells", &["chimes"], "Tubular Bells", "T. Bells", Percussion, "orchestral", &[Treble], P1, (60, 77)),
     // ── Keyboards ───────────────────────────────────────────────────────
-    inst("piano", &["pno", "pf"], "Piano", "Pno.", Keyboard, "orchestral", &[Treble, Bass], P1, (21, 108)),
-    inst("organ", &["org"], "Organ", "Org.", Keyboard, "orchestral", &[Treble, Bass, Bass], P1, (36, 96)),
-    inst("harpsichord", &["hpsd", "cembalo"], "Harpsichord", "Hpsd.", Keyboard, "early", &[Treble, Bass], P1, (29, 89)),
-    inst("celesta", &["cel"], "Celesta", "Cel.", Keyboard, "orchestral", &[Treble, Bass], UP_8, (60, 108)),
-    inst("harp", &["hp"], "Harp", "Hp.", PluckedStrings, "orchestral", &[Treble, Bass], P1, (23, 104)),
-    inst("electric-piano", &["rhodes", "epiano"], "Electric Piano", "E. Pno.", Keyboard, "jazz/popular", &[Treble, Bass], P1, (28, 103)),
-    inst("drawbar-organ", &["hammond-organ", "hammond", "jazz-organ"], "Drawbar Organ", "Org.", Keyboard, "jazz/popular", &[Treble, Bass], P1, (36, 96)),
-    inst("keyboard", &["keys"], "Keyboard", "Kbd.", Keyboard, "popular", &[Treble, Bass], P1, (21, 108)),
-    inst("synth", &["synthesizer"], "Synthesizer", "Synth.", Keyboard, "popular", &[Treble, Bass], P1, (21, 108)),
-    inst("accordion", &["acc"], "Accordion", "Acc.", Keyboard, "world", &[Treble, Bass], P1, (29, 96)),
-    inst("bandoneon", &[], "Bandoneon", "Bdn.", Keyboard, "world (tango)", &[Treble, Bass], P1, (33, 93)),
+    two_hands(inst("piano", &["pno", "pf"], "Piano", "Pno.", Keyboard, "orchestral", &[Treble, Bass], P1, (21, 108))),
+    reads(inst("organ", &["org"], "Organ", "Org.", Keyboard, "orchestral", &[Treble, Bass, Bass], P1, (36, 96)), &[Treble, Bass]),
+    two_hands(inst("harpsichord", &["hpsd", "cembalo"], "Harpsichord", "Hpsd.", Keyboard, "early", &[Treble, Bass], P1, (29, 89))),
+    two_hands(inst("celesta", &["cel"], "Celesta", "Cel.", Keyboard, "orchestral", &[Treble, Bass], UP_8, (60, 108))),
+    two_hands(inst("harp", &["hp"], "Harp", "Hp.", PluckedStrings, "orchestral", &[Treble, Bass], P1, (23, 104))),
+    two_hands(inst("electric-piano", &["rhodes", "epiano"], "Electric Piano", "E. Pno.", Keyboard, "jazz/popular", &[Treble, Bass], P1, (28, 103))),
+    reads(inst("drawbar-organ", &["hammond-organ", "hammond", "jazz-organ"], "Drawbar Organ", "Org.", Keyboard, "jazz/popular", &[Treble, Bass], P1, (36, 96)), &[Treble, Bass]),
+    two_hands(inst("keyboard", &["keys"], "Keyboard", "Kbd.", Keyboard, "popular", &[Treble, Bass], P1, (21, 108))),
+    two_hands(inst("synth", &["synthesizer"], "Synthesizer", "Synth.", Keyboard, "popular", &[Treble, Bass], P1, (21, 108))),
+    reads(inst("accordion", &["acc"], "Accordion", "Acc.", Keyboard, "world", &[Treble, Bass], P1, (29, 96)), &[Treble, Bass]),
+    reads(inst("bandoneon", &[], "Bandoneon", "Bdn.", Keyboard, "world (tango)", &[Treble, Bass], P1, (33, 93)), &[Treble, Bass]),
     // ── Strings ─────────────────────────────────────────────────────────
-    inst("violin", &["vln", "vn", "fiddle"], "Violin", "Vln.", Strings, "orchestral", &[Treble], P1, (55, 103)),
-    inst("viola", &["vla", "va"], "Viola", "Vla.", Strings, "orchestral", &[Alto], P1, (48, 91)),
-    inst("cello", &["violoncello", "vc", "vlc"], "Violoncello", "Vc.", Strings, "orchestral", &[Bass], P1, (36, 81)),
-    inst("double-bass", &["contrabass", "db", "cb", "upright-bass", "string-bass"], "Double Bass", "Db.", Strings, "orchestral/jazz", &[Bass], DOWN_8, (28, 67)),
+    high(inst("violin", &["vln", "vn", "fiddle"], "Violin", "Vln.", Strings, "orchestral", &[Treble], P1, (55, 103)), 4),
+    high(reads(inst("viola", &["vla", "va"], "Viola", "Vla.", Strings, "orchestral", &[Alto], P1, (48, 91)), &[Treble]), 4),
+    high(reads(inst("cello", &["violoncello", "vc", "vlc"], "Violoncello", "Vc.", Strings, "orchestral", &[Bass], P1, (36, 81)), &[Tenor, Treble]), 4),
+    high(reads(inst("double-bass", &["contrabass", "db", "cb", "upright-bass", "string-bass"], "Double Bass", "Db.", Strings, "orchestral/jazz", &[Bass], DOWN_8, (28, 67)), &[Tenor, Treble]), 4),
     // ── Guitars & plucked ───────────────────────────────────────────────
-    inst("guitar", &["classical-guitar", "acoustic-guitar", "gtr"], "Guitar", "Gtr.", PluckedStrings, "popular", &[Treble8vb], P1, (40, 88)),
-    inst("electric-guitar", &["e-guitar", "egtr"], "Electric Guitar", "E. Gtr.", Rhythm, "popular", &[Treble8vb], P1, (40, 88)),
-    inst("jazz-guitar", &[], "Guitar", "Gtr.", Rhythm, "jazz", &[Treble8vb], P1, (40, 88)),
-    inst("bass-guitar", &["electric-bass", "e-bass", "bass-gtr"], "Bass", "Bass", Rhythm, "jazz/popular", &[Bass], DOWN_8, (28, 67)),
+    high(inst("guitar", &["classical-guitar", "acoustic-guitar", "gtr"], "Guitar", "Gtr.", PluckedStrings, "popular", &[Treble8vb], P1, (40, 88)), 4),
+    high(inst("electric-guitar", &["e-guitar", "egtr"], "Electric Guitar", "E. Gtr.", Rhythm, "popular", &[Treble8vb], P1, (40, 88)), 4),
+    high(inst("jazz-guitar", &[], "Guitar", "Gtr.", Rhythm, "jazz", &[Treble8vb], P1, (40, 88)), 4),
+    high(inst("bass-guitar", &["electric-bass", "e-bass", "bass-gtr"], "Bass", "Bass", Rhythm, "jazz/popular", &[Bass], DOWN_8, (28, 67)), 4),
     inst("mandolin", &["mand"], "Mandolin", "Mand.", PluckedStrings, "folk", &[Treble], P1, (55, 88)),
     inst("banjo", &["bjo"], "Banjo", "Bjo.", PluckedStrings, "folk", &[Treble8vb], P1, (48, 81)),
     inst("ukulele", &["uke"], "Ukulele", "Uke.", PluckedStrings, "popular", &[Treble], P1, (60, 81)),
@@ -357,7 +450,7 @@ pub static INSTRUMENTS: &[Instrument] = &[
     perc("tabla", &[], "Tabla", "Tbl.", World, "Hindustani", 2),
     inst("veena", &["vina"], "Veena", "Vna.", World, "Carnatic", &[Treble8vb], P1, (43, 84)),
     inst("oud", &["ud"], "Oud", "Oud", World, "Arabic/Turkish", &[Treble8vb], P1, (38, 77)),
-    inst("qanun", &["kanun"], "Qanun", "Qan.", World, "Arabic/Turkish", &[Treble, Bass], P1, (43, 89)),
+    reads(inst("qanun", &["kanun"], "Qanun", "Qan.", World, "Arabic/Turkish", &[Treble, Bass], P1, (43, 89)), &[Treble, Bass]),
     inst("ney", &["nay"], "Ney", "Ney", World, "Arabic/Persian/Turkish", &[Treble], P1, (57, 88)),
     inst("santur", &["santoor"], "Santur", "Snt.", World, "Persian", &[Treble], P1, (52, 88)),
     inst("tar", &["setar"], "Tar", "Tar", World, "Persian", &[Treble8vb], P1, (48, 79)),
@@ -366,16 +459,16 @@ pub static INSTRUMENTS: &[Instrument] = &[
     perc("riq", &["daf"], "Riq", "Riq", World, "Arabic", 1),
     inst("erhu", &[], "Erhu", "Erhu", World, "Chinese", &[Treble], P1, (62, 93)),
     inst("pipa", &[], "Pipa", "Pipa", World, "Chinese", &[Treble], P1, (45, 88)),
-    inst("guzheng", &["zheng"], "Guzheng", "Zheng", World, "Chinese", &[Treble, Bass], P1, (38, 88)),
+    reads(inst("guzheng", &["zheng"], "Guzheng", "Zheng", World, "Chinese", &[Treble, Bass], P1, (38, 88)), &[Treble, Bass]),
     inst("dizi", &[], "Dizi", "Dizi", World, "Chinese", &[Treble], P1, (67, 96)),
     inst("koto", &[], "Koto", "Koto", World, "Japanese", &[Treble], P1, (50, 86)),
     inst("shakuhachi", &[], "Shakuhachi", "Shak.", World, "Japanese", &[Treble], P1, (62, 88)),
     inst("shamisen", &[], "Shamisen", "Sham.", World, "Japanese", &[Treble8vb], P1, (47, 79)),
     perc("taiko", &[], "Taiko", "Taiko", World, "Japanese", 1),
-    inst("gayageum", &["kayagum"], "Gayageum", "Gay.", World, "Korean", &[Treble], P1, (43, 79)),
+    reads(inst("gayageum", &["kayagum"], "Gayageum", "Gay.", World, "Korean", &[Treble], P1, (43, 79)), &[Bass]),
     inst("gamelan", &["saron", "gender"], "Gamelan (Saron)", "Sar.", World, "Indonesian", &[Treble], P1, (60, 84)),
     perc("djembe", &[], "Djembe", "Dj.", World, "West African", 1),
-    inst("kora", &[], "Kora", "Kora", World, "West African", &[Treble, Bass], P1, (41, 77)),
+    reads(inst("kora", &[], "Kora", "Kora", World, "West African", &[Treble, Bass], P1, (41, 77)), &[Treble, Bass]),
     inst("balafon", &[], "Balafon", "Bal.", World, "West African", &[Treble], P1, (55, 84)),
     inst("mbira", &["kalimba"], "Mbira", "Mb.", World, "Southern African", &[Treble], P1, (48, 84)),
     inst("steelpan", &["steel-pan", "tenor-pan", "steel-drum"], "Steelpan", "Pan", World, "Caribbean", &[Treble], P1, (60, 88)),
@@ -391,17 +484,19 @@ pub static INSTRUMENTS: &[Instrument] = &[
     inst("uilleann-pipes", &[], "Uilleann Pipes", "U. P.", World, "Irish", &[Treble], P1, (62, 86)),
     perc("bodhran", &[], "Bodhrán", "Bodh.", World, "Irish", 1),
     no_key(inst("bagpipes", &["highland-pipes", "great-highland-bagpipe"], "Bagpipes", "Pipes", World, "Scottish", &[Treble], UP_MIN2, (68, 82))),
-    inst("hardanger-fiddle", &["hardingfele"], "Hardanger Fiddle", "Hf.", World, "Norwegian", &[Treble], P1, (57, 96)),
-    inst("nyckelharpa", &[], "Nyckelharpa", "Nyck.", World, "Swedish", &[Alto], P1, (48, 84)),
+    high(inst("hardanger-fiddle", &["hardingfele"], "Hardanger Fiddle", "Hf.", World, "Norwegian", &[Treble], P1, (57, 96)), 4),
+    reads(inst("nyckelharpa", &[], "Nyckelharpa", "Nyck.", World, "Swedish", &[Alto], P1, (48, 84)), &[Treble]),
     inst("harmonica", &["harp-blues", "mouth-organ"], "Harmonica", "Harm.", World, "blues/folk", &[Treble], P1, (60, 96)),
     inst("didgeridoo", &["didjeridu"], "Didgeridoo", "Didj.", World, "Aboriginal Australian", &[Bass], P1, (31, 55)),
     inst("concertina", &[], "Concertina", "Conc.", World, "folk", &[Treble], P1, (55, 96)),
     inst("pan-flute", &["panpipes", "nai"], "Pan Flute", "Pan Fl.", World, "Romanian/Andean", &[Treble], P1, (60, 96)),
     // ── Sketch staves (no range, no name) ───────────────────────────────
-    sketch("sketch-treble", &["sketch", "treble-staff"], "Sketch (treble clef)", &[Treble]),
+    // Music with no instrument is read like a keyboard's, in one staff.
+    Instrument { reading: Reading { clefs: &[Bass], octave_above: 3, octave_below: 3, two_octaves: true, low_ledgers: 0 }, ..sketch("sketch", &[], "Sketch", &[Treble]) },
+    sketch("sketch-treble", &["treble-staff"], "Sketch (treble clef)", &[Treble]),
     sketch("sketch-bass", &["bass-staff"], "Sketch (bass clef)", &[Bass]),
     sketch("sketch-alto", &["alto-staff"], "Sketch (alto clef)", &[Alto]),
-    sketch("sketch-tenor", &["tenor-staff"], "Sketch (tenor clef)", &[ClefKind::Tenor]),
+    sketch("sketch-tenor", &["tenor-staff"], "Sketch (tenor clef)", &[Tenor]),
     inst("contrabass-clarinet", &[], "Contrabass Clarinet", "Cb. Cl.", Woodwind, "orchestral", &[Treble], Interval::new(-15, -26), (22, 65)),
 ];
 
@@ -522,13 +617,21 @@ mod tests {
         assert_eq!(ids.len(), INSTRUMENTS.len(), "duplicate instrument ids");
     }
     #[test]
+    fn clef_names() {
+        for &(n, c) in ClefKind::NAMES {
+            assert_eq!((ClefKind::parse(n), c.name()), (Some(c), n));
+        }
+    }
+    #[test]
     fn sketch_staves() {
         for (id, clef) in [("sketch-treble", ClefKind::Treble), ("sketch-bass", ClefKind::Bass), ("sketch-alto", ClefKind::Alto), ("sketch-tenor", ClefKind::Tenor)] {
             let i = lookup(id).unwrap();
             assert!(i.is_sketch() && i.range.is_none() && !i.transposing(), "{id}");
             assert_eq!(i.clefs, &[clef]);
         }
-        assert_eq!(lookup("sketch").unwrap().id, "sketch-treble");
+        // Bare music reads treble and bass; a sketch staff keeps the clef it names.
+        assert_eq!(lookup("sketch").unwrap().reading.clefs, &[ClefKind::Bass]);
+        assert!(lookup("sketch-treble").unwrap().reading.clefs.is_empty());
     }
     #[test]
     fn reference_pitches() {

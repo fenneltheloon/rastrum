@@ -81,6 +81,8 @@ fn ossia_staff(st: &Staff, ids: &[usize], above: bool, style: &Style) -> Staff {
         clefs.insert(0, (Frac::ZERO, clefs.first().map_or(st.clefs[0].1, |c| c.1)));
     }
     o.clefs = clefs;
+    o.clefs_by_hand = vec![(Frac::ZERO, true)];
+    o.octave_lines.clear();
     // A clef at a barline goes after it, with room made there.
     o.clefs_after = srcs.iter().map(|s| s.start).filter(|t| st.bars.iter().any(|b| b.start == *t)).collect();
     o.sources.clefs.clear();
