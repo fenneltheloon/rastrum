@@ -1103,6 +1103,86 @@ pub struct Score {
     /// Where each of `marks` and of `chords` is written.
     pub mark_spans: Vec<Span>,
     pub chord_spans: Vec<Span>,
+    /// Players who share a staff in some systems and not in others.
+    pub condensed: Vec<CondensedGroup>,
+}
+
+/// Players of a section, who share staves while they are on the same
+/// instrument (see [`crate::condense`]). A system shows the staves whose
+/// players are together in all of it.
+#[derive(Clone, Debug, Hash)]
+pub struct CondensedGroup {
+    /// Per measure, what the players hold.
+    pub holds: Vec<Holding>,
+    /// The shared staves and the players' own, in the order they are drawn:
+    /// one that goes in different places in different systems is here twice.
+    pub staves: Vec<SharedStaff>,
+}
+
+/// What the players of a section hold in a measure or a run of measures.
+#[derive(Clone, Debug, Hash, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Holding {
+    /// A number for each player: the same for those who can share a staff.
+    pub together: Vec<usize>,
+    /// The lowest note of the highest instrument each player plays.
+    pub highest: Vec<Option<i32>>,
+    /// The same for the instrument each holds at the start.
+    pub held: Vec<Option<i32>>,
+}
+
+#[derive(Clone, Debug, Hash)]
+pub struct SharedStaff {
+    /// Its players, by their place in the section.
+    pub players: Vec<usize>,
+    /// Its part in the score.
+    pub part: usize,
+    /// Per measure of a shared staff: who plays (`1.`), empty if everyone
+    /// does; `None` where nobody does or the players are apart.
+    pub labels: Vec<Option<String>>,
+}
+
+impl Holding {
+    /// This stretch and the one after it, as one.
+    pub(crate) fn then(&self, next: &Holding) -> Holding {
+        let (a, b) = (&self.together, &next.together);
+        Holding {
+            together: (0..a.len()).map(|k| (0..k).find(|&o| (a[o], b[o]) == (a[k], b[k])).unwrap_or(k)).collect(),
+            highest: self.highest.iter().zip(&next.highest).map(|(x, y)| (*x).max(*y)).collect(),
+            held: self.held.clone(),
+        }
+    }
+
+    /// The players who are together, in player order.
+    pub(crate) fn sets(&self) -> Vec<Vec<usize>> {
+        let ids = &self.together;
+        (0..ids.len()).filter(|&k| ids[..k].iter().all(|i| *i != ids[k])).map(|k| (k..ids.len()).filter(|&o| ids[o] == ids[k]).collect()).collect()
+    }
+
+    /// The players of each staff, from the top. Players together who have no
+    /// shared staff (`shared`), as their music does not fit on one, keep
+    /// their own. Those on a higher instrument go above; instruments within
+    /// a whole tone, as clarinets in A and B♭, are as high as each other.
+    pub(crate) fn staves(&self, shared: &dyn Fn(&[usize]) -> bool) -> Vec<Vec<usize>> {
+        let mut sets: Vec<Vec<usize>> = self.sets().into_iter().flat_map(|s| if s.len() == 1 || shared(&s) { vec![s] } else { s.into_iter().map(|k| vec![k]).collect() }).collect();
+        sets.sort();
+        let height = |set: &[usize]| set.iter().filter_map(|&k| self.highest[k]).max().or(self.held[set[0]]);
+        let mut out: Vec<Vec<usize>> = vec![];
+        for set in sets {
+            let above = |o: &Vec<usize>| matches!((height(&set), height(o)), (Some(a), Some(b)) if a > b + 2);
+            let at = out.iter().rposition(|o| !above(o)).map_or(0, |i| i + 1);
+            out.insert(at, set);
+        }
+        out
+    }
+}
+
+impl CondensedGroup {
+    /// The staves shown in a system of measures `first..=last`.
+    pub fn shown(&self, first: usize, last: usize) -> Vec<&SharedStaff> {
+        let all = self.holds[first + 1..=last].iter().fold(self.holds[first].clone(), |a, b| a.then(b));
+        let mut rest = self.staves.iter();
+        all.staves(&|set| self.staves.iter().any(|s| s.players == set)).iter().filter_map(|set| rest.find(|s| s.players == *set)).collect()
+    }
 }
 
 impl Score {
@@ -4240,7 +4320,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         }
     }
 
-    let mut score = Score { header: doc.header.clone(), parts, staves, measures, marks, concert, auto_marks, chords, mark_spans, chord_spans };
+    let mut score = Score { header: doc.header.clone(), parts, staves, measures, marks, concert, auto_marks, chords, mark_spans, chord_spans, condensed: vec![] };
     if style.condense.enabled {
         crate::condense::condense(&mut score, style);
     }

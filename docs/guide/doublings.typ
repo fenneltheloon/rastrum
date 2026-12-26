@@ -156,8 +156,9 @@ whatever the player changed to at the end of the movement before.
 <cues-and-condensing>
 A #cross-link("/guide/cues.typ")[cue] is written in the transposition of the instrument the host
 plays at the cue, and labelled with the cued player's instrument at that time.
-#cross-link("/layout/condensing.typ")[Condensing] compares players by their starting
-instruments.
+#cross-link("/layout/condensing.typ")[Condensing] puts players on one staff in the
+systems where they are on the same instrument, and on staves of their own where they
+are not: see #cross-link("/layout/condensing.typ", reference: <players-who-change-instrument>)[Players who change instrument].
 
 = Part scores
 <part-scores>
