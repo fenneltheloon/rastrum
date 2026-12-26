@@ -355,8 +355,8 @@
 /// The built-in instruments, all or one family (`"woodwind"`).
 #let instruments-reference(family: none) = {
   let list = rastrum.instruments().filter(i => family == none or lower(i.family) == family)
-  _table(7, ([Id], [Name], [Short], [Family], [Staves], [Transposition], [Aliases]), list.map(i => (
-    raw(i.id), i.name, i.short, lower(i.family), str(i.staves), i.transposition, i.aliases.map(raw).join([, ]),
+  _table(8, ([Id], [Name], [Short], [Family], [Clefs], [Octave lines], [Transposition], [Aliases]), list.map(i => (
+    raw(i.id), i.name, i.short, lower(i.family), i.clefs.map(raw).join([ + ]) + if i.other-clefs.len() > 0 [; #i.other-clefs.map(raw).join([, ])], i.octave-lines, i.transposition, i.aliases.map(raw).join([, ]),
   )))
 }
 

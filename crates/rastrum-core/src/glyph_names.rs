@@ -100,6 +100,9 @@ pub const GLYPH_NAMES: &[&str] = &[
     // repeats & navigation
     "repeatDot", "segno", "coda", "repeat1Bar", "repeat2Bars", "repeat4Bars",
     "repeatBarSlash", "repeatBarUpperDot", "repeatBarLowerDot",
+    // octave lines
+    "ottavaAlta", "ottavaBassaVb", "quindicesimaAlta", "quindicesimaBassaMb",
+    "octaveParensLeft", "octaveParensRight",
     // rhythm slashes
     "noteheadSlashHorizontalEnds",
     // metronome marks

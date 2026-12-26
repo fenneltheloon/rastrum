@@ -276,7 +276,7 @@ notes leave no room. A text on the line follows the dynamic it is written with:
 
 ```rastrum
 #part(piano)[
-  #staff[ c''4( b a g) | a2 g | f1 |. ]
+  #staff[ c'4( b a g) | a2 g | f1 |. ]
   #dynamics[ 2-p-"dolce" 2-< | 2-mf 2-> | 1-pp ]
   #staff[ c8 g' e g c, g' e g | f4 a e g | <f, c' a'>1 |. ]
 ]

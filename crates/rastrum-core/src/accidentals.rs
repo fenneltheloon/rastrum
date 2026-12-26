@@ -20,8 +20,9 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::Articulation;
+use crate::instruments::ClefKind;
 use crate::model::{EvKind, Event, Head, Staff};
-use crate::pitch::Pitch;
+use crate::pitch::{Key, Pitch};
 use crate::style::Style;
 
 /// How a cautionary is shown.
@@ -72,6 +73,8 @@ struct Mark {
     shown: bool,
     /// Order of the note on the staff, to look at what was played after it.
     seq: usize,
+    /// The clef and octave line it was written in.
+    read: (ClefKind, i8),
 }
 
 struct Settings {
@@ -336,6 +339,7 @@ pub(crate) fn compute(staves: &mut [&mut Staff], style: &Style) {
             cur_inner = inner;
         }
         let key = staff.key_at(ev_time);
+        let read = (staff.clef_at(ev_time), staff.voices[vi].events[ei].ottava);
         // Key change at the start of this bar: the key it replaced.
         let old_key = (staff.bars[bi].key_change && bi > 0).then(|| staff.end_key(bi - 1));
 
@@ -357,14 +361,14 @@ pub(crate) fn compute(staves: &mut [&mut Staff], style: &Style) {
                     let required = match cfg.rule {
                         Rule::Viennese => true,
                         Rule::Modernist(false) => p.alter != key.alter_for(p.step),
-                        _ => p.alter != expected(&seen, p) || from_other_staff(&seen, &printed_on, si, p),
+                        _ => p.alter != expected(&seen, p) || from_other_staff(&seen, &printed_on, si, p) || read_otherwise(&seen, si, read, p, key),
                     };
                     let written = if h.written_accidental && !required { cfg.written } else { Caution::None };
                     let show = required || h.force || h.ask_cautionary || written != Caution::None;
                     set_head(h, show, h.ask_cautionary || !h.force && written == Caution::Paren, cfg.archaic && show && p.alter.abs() == 1 && replaced(&seen, p) == 2 * p.alter);
                     seq += 1;
                     let src = if staff.voices[vi].cue { Source::Cue } else { Source::Grace };
-                    seen.insert(p.diatonic(), Mark { pitch: p, voice: gv, staff: si, src, shown: show, seq });
+                    seen.insert(p.diatonic(), Mark { pitch: p, voice: gv, staff: si, src, shown: show, seq, read });
                     if show {
                         printed_on.insert((si, p.diatonic()), p.alter);
                     }
@@ -408,7 +412,7 @@ pub(crate) fn compute(staves: &mut [&mut Staff], style: &Style) {
 
             // Required accidentals.
             let required = match cfg.rule {
-                Rule::Common | Rule::Modernist(true) => p.alter != expected(&before, p) || from_other_staff(&before, &printed_on, si, p),
+                Rule::Common | Rule::Modernist(true) => p.alter != expected(&before, p) || from_other_staff(&before, &printed_on, si, p) || read_otherwise(&before, si, read, p, key),
                 Rule::Modernist(false) | Rule::Viennese => {
                     let base = cfg.rule == Rule::Viennese || p.alter != key.alter_for(p.step);
                     let repeat_in_bar = !cfg.bar_always && bar_pitches.contains(&(si, d, p.alter));
@@ -531,7 +535,7 @@ pub(crate) fn compute(staves: &mut [&mut Staff], style: &Style) {
             for h in &e.heads {
                 let p = h.written;
                 seq += 1;
-                seen.insert(p.diatonic(), Mark { pitch: p, voice: gv, staff: si, src, shown: h.accidental.is_some(), seq });
+                seen.insert(p.diatonic(), Mark { pitch: p, voice: gv, staff: si, src, shown: h.accidental.is_some(), seq, read });
                 if h.accidental.is_some() {
                     bar_pitches.insert((si, p.diatonic(), p.alter));
                     printed_on.insert((si, p.diatonic()), p.alter);
@@ -563,7 +567,7 @@ pub(crate) fn compute(staves: &mut [&mut Staff], style: &Style) {
                 seq += 1;
                 let up = Pitch { alter, ..natural_upper };
                 printed_on.insert((si, du), alter);
-                seen.insert(du, Mark { pitch: up, voice: gv, staff: si, src: if is_cue { Source::Cue } else { Source::Trill }, shown: true, seq });
+                seen.insert(du, Mark { pitch: up, voice: gv, staff: si, src: if is_cue { Source::Cue } else { Source::Trill }, shown: true, seq, read });
                 sounded.push((seq, pc(up), up.step));
             }
         }
@@ -586,6 +590,13 @@ pub(crate) fn compute(staves: &mut [&mut Staff], style: &Style) {
 fn from_other_staff(seen: &HashMap<i32, Mark>, printed_on: &HashMap<(usize, i32), i8>, si: usize, p: Pitch) -> bool {
     let d = p.diatonic();
     seen.get(&d).map_or(false, |m| m.staff != si && m.shown && m.pitch.alter == p.alter && printed_on.get(&(si, d)) != Some(&p.alter))
+}
+
+/// Is `p` altered, and was its alteration written earlier in the bar in
+/// another clef or under another octave line? "An accidental holds good only
+/// in the clef in which it is written" (Gould, pp. 78–79).
+fn read_otherwise(seen: &HashMap<i32, Mark>, si: usize, read: (ClefKind, i8), p: Pitch, key: Key) -> bool {
+    p.alter != key.alter_for(p.step) && seen.get(&p.diatonic()).is_some_and(|m| m.staff == si && m.pitch.alter == p.alter && m.read != read)
 }
 
 fn set_head(h: &mut Head, show: bool, paren: bool, natural: bool) {
