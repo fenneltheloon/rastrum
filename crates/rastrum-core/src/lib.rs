@@ -38,6 +38,7 @@ pub mod style;
 mod condense;
 mod cues;
 mod divisi;
+mod doubling;
 mod ossia;
 pub mod work;
 
@@ -626,10 +627,10 @@ pub(crate) fn for_output(doc: &ast::Document, sources: &Sources, opts: &Options,
         }
         // One player's part names them at the top of the first page, not
         // before each system. Parts a few players share keep their staves'
-        // names, to tell them apart.
+        // names, to tell them apart, and so do one player's several staves.
         let shown = d.parts.iter().filter(|p| !d.hidden_parts.iter().any(|(h, _)| h == &p.handle)).count();
         if opts.part.is_some() || shown <= 1 {
-            d.style.push(ast::StyleEntry { key: "names.show".into(), value: serde_json::Value::String("none".into()), span: ast::Span::default() });
+            d.style.push(ast::StyleEntry { key: "names.show".into(), value: serde_json::Value::String("staves".into()), span: ast::Span::default() });
         }
         // `#parts[ … ]` applies to every part score; `#parts(@a, @b)[ … ]` and
         // `#parts(@a)[ … ]` to the part score of one of those players.
@@ -842,7 +843,7 @@ mod layout_tests {
     fn part_layout_names_the_part_at_the_top_not_before_the_systems() {
         let src = "#set info(title: [Duo])\n#part(fl, name: \"Flute 1*\")[ c1 |. ]\n#part(cl, name: \"Clarinet\")[ c1 |. ]\n";
         let part = engrave(src, &Options { part: Some("fl".into()), ..Default::default() }).unwrap();
-        assert_eq!(part.style.names.show, "none");
+        assert_eq!(part.style.names.show, "staves");
         assert_eq!(part.header["instrument"], "Flute 1\\*");
         assert_eq!(part.style.layout.template, "parts");
         // The full score keeps its names and has no part name.

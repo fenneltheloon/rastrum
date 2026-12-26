@@ -29,7 +29,7 @@ text and places the music on pages.
     (206, 264, 128, 50, "note", [*Cached phases*], [an edit redoes only the work it affects]),
     (400, 264, 128, 50, "plain", [*Glyph outlines*], [Bravura, or another SMuFL font]),
     (12, 346, 128, 92, "engine", [*Parse*], [hand-written parser #linebreak() `parser.rs`]),
-    (206, 346, 128, 92, "engine", [*Evaluate*], [pitches, bars, cues, divisi, ossias, accidentals, condensing #linebreak() `model.rs`]),
+    (206, 346, 128, 92, "engine", [*Evaluate*], [pitches, bars, cues, divisi, ossias, accidentals, doublings, condensing #linebreak() `model.rs`]),
     (400, 346, 128, 92, "engine", [*Layout*], [spacing, system breaks, drawing #linebreak() `layout.rs`]),
     (400, 502, 128, 74, "plain", [*Engraving*], [one SVG per system, and positioned text]),
     (206, 502, 128, 74, "typst", [*Typst package*], [`lib.typ` measures and sets text, places systems]),
@@ -68,8 +68,8 @@ text and places the music on pages.
   syntax tree (`ast.rs`).
 + #strong[Evaluate] (`model.rs`): the tree, the options and the style become a
   score of parts, staves, voices and events. Pitches, bars and ties are
-  resolved here, and clefs and octave lines (`clefs.rs`), cues, divisi, ossias, accidentals
-  and condensing applied.
+  resolved here, and doublings (`doubling.rs`), clefs and octave lines (`clefs.rs`),
+  cues, divisi, ossias, accidentals and condensing applied.
 + #strong[Layout] (`layout.rs`): the score is spaced, broken into systems and
   drawn.
 

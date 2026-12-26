@@ -353,9 +353,16 @@ pub(crate) fn choose(staff: &mut Staff, part: &Part, concert: bool, style: &Styl
     if staff.percussion || staff.tab.is_some() || staff.bars.is_empty() {
         return;
     }
-    let si = staff.index_in_part;
+    // The staff's row, and the instruments played on it: not every one of a
+    // player's, if they have staves of their own ([`crate::doubling`]).
+    let place = staff.place.clone();
+    let si = place.as_ref().map_or(staff.index_in_part, |p| p.row);
+    let taken_up: Vec<(Frac, &Instrument)> = match &place {
+        Some(p) => p.instruments.iter().filter(|i| !i.0.is_zero()).copied().collect(),
+        None => part.changes.iter().map(|c| (c.time, c.instrument)).collect(),
+    };
     // Nothing to choose: one clef, no octave lines.
-    let insts: Vec<&Instrument> = std::iter::once(part.instrument).chain(part.changes.iter().map(|c| c.instrument)).collect();
+    let insts: Vec<&Instrument> = std::iter::once(part.instrument_on(place.as_ref(), Frac::ZERO)).chain(taken_up.iter().map(|c| c.1)).collect();
     if insts.iter().all(|i| i.percussion || clefs_read(i, si, concert).len() == 1 && i.reading.octave_above == 0 && i.reading.octave_below == 0) {
         return;
     }
@@ -383,7 +390,7 @@ pub(crate) fn choose(staff: &mut Staff, part: &Part, concert: bool, style: &Styl
     let mut chosen_inst: Option<&Instrument> = None;
     let barlines_only = style.clefs.changes == "barlines";
     for (i, s) in slices.iter().enumerate() {
-        let inst = part.instrument_at(s.time);
+        let inst = part.instrument_on(place.as_ref(), s.time);
         let clefs = clefs_read(inst, si, concert);
         let new_inst = chosen_inst.is_some_and(|p| !std::ptr::eq(p, inst));
         chosen_inst = Some(inst);
@@ -484,8 +491,8 @@ pub(crate) fn choose(staff: &mut Staff, part: &Part, concert: bool, style: &Styl
             None => region,
             Some((p, _)) if p.time < region => region,
             Some((_, c)) if c == path[i].clef => continue,
-            Some((p, _)) => match part.changes.iter().rev().find(|c| c.time > p.time && c.time <= s.time) {
-                Some(c) => c.time,
+            Some((p, _)) => match taken_up.iter().rev().find(|c| c.0 > p.time && c.0 <= s.time) {
+                Some(c) => c.0,
                 // Before the barline, even if rests come first.
                 None => {
                     let bar = staff.bars[staff.bar_at(s.time)].start;
@@ -502,6 +509,13 @@ pub(crate) fn choose(staff: &mut Staff, part: &Part, concert: bool, style: &Styl
     }
     // A clef already in force is not drawn again.
     clefs.dedup_by(|b, a| a.1 == b.1);
+    // Except where the staff itself starts partway.
+    for (t, _) in place.iter().flat_map(|p| &p.spans).filter(|s| !s.0.is_zero()) {
+        let k = clefs.partition_point(|c| c.0 <= *t);
+        if clefs[k - 1].0 != *t {
+            clefs.insert(k, (*t, clefs[k - 1].1));
+        }
+    }
     staff.clefs = clefs;
 
     // ── the octave lines ──

@@ -277,7 +277,9 @@ at the start or anywhere later in the piece:
 
 A non-standard tuning is printed above the first system, with only the strings
 that differ from standard (`6 = D`). A change later in the piece prints the new
-tuning where it happens. `tab.tuning-label` switches these labels off.
+tuning where it happens. `tab.tuning-label` switches these labels off. A player
+who #cross-link("/guide/doublings.typ", reference: <fretted-instruments>)[changes instrument]
+finds each one tuned as they left it.
 
 ```rastrum
 #time(4/4)
