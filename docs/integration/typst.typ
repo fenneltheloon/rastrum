@@ -193,8 +193,8 @@ with the `font`, `styles` and `scope` you render the systems with, if any:
   [all systems as blocks, with movement headings],
   [`movement-heading(m, style:, font:, rules:, scope:)`],
   [one movement's heading (an entry of `data.movements`)],
-  [`engrave-measured(source, styles:, font:, scope:, ..)`],
-  [`engrave` with the real widths of the texts; takes `engrave`'s arguments, in `context`],
+  [`engrave-measured(source, styles:, font:, scope:, header: true, ..)`],
+  [`engrave` with the real widths of the texts; takes `engrave`'s arguments, in `context`; `header: false` for a layout without the header fields, whose mistakes are then no errors],
   [`staff-space-of(data)`],
   [the staff space an engraving was made for],
   [`title-block(header, style:, font:, rules:, scope:, part-name: false, border: true)`],
@@ -309,6 +309,26 @@ A score given as a string or read from a file has no name of its own; pass
 ```typ
 #score(read("song.ras"), name: "song.ras", loader: p => read(p))
 ```
+
+Mistakes in the score's own Typst code (markup, `text()` arguments, show rules)
+are drawn the same way when they are syntax errors or names nothing defines:
+
+```text
+error[E0204]: unclosed delimiter
+ --> song.ras:1:27
+  |
+1 | #part(violin)[ c4^#markup[*dolce] d e f ]
+  |                           ^ in this Typst markup
+  |
+  = note: staff and system text in brackets is Typst markup
+```
+
+Only code that is typeset counts: a header field's mistake is no error of
+`score(…)` without `header: true`. Names in `scope` are known. What Typst finds
+only when it runs the code, such as a wrong type, it reports inside the package,
+at an `eval` in `lib.typ`; run `rastrum check song.ras` to see the place in the
+score. The plugin knows the syntax of Typst 0.15; with another version, Typst
+reports all of these mistakes itself.
 
 Warnings are available from `check(…)` and in `engrave(…).diagnostics`, as
 dictionaries with the code, place, label, notes, help and suggested fixes.

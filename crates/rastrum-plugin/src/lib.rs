@@ -18,7 +18,7 @@
 //! - `music_font(src, opts, files)`: the music font the score asks for, as
 //!   JSON `{font, metadata}` (empty strings for Bravura).
 //! - `missing(src, files)`: JSON list of included paths not in `files` yet.
-//! - `check(src, files)`: diagnostics as JSON.
+//! - `check(src, files, opts)`: diagnostics as JSON.
 //! - `diagnose(src, opts, files)`: engrave as `render` does and report the
 //!   outcome as JSON `{ok, text}`: whether it engraved, and its errors or
 //!   warnings drawn as the command line draws them (empty when there are
@@ -36,10 +36,16 @@
 //! compilations: in a live preview (`typst watch`, tinymist), recompiling a
 //! document after an edit reuses the unchanged parts of each score.
 //!
+//! The option `typst` (`{version, names, scope, header}`) describes the Typst
+//! the plugin runs in. With it, mistakes in the score's Typst code are errors
+//! of the score too, reported where they are written (see `markup`).
+//!
 //! Errors come back drawn as rustc draws them (code, source line, marks,
 //! help), so Typst shows them as they are.
 
 use std::collections::HashMap;
+
+mod markup;
 
 #[cfg(target_arch = "wasm32")]
 #[link(wasm_import_module = "typst_env")]
@@ -125,6 +131,7 @@ fn engrave(src: &[u8], opts: &[u8], files: &[u8], font: &[u8], metadata: &[u8]) 
     let src = utf8(src)?;
     let raw: serde_json::Value = if opts.is_empty() { serde_json::Value::Null } else { serde_json::from_slice(opts).map_err(|e| format!("rastrum: invalid options: {e}"))? };
     let name = main_name(&raw);
+    let host = markup::Host::of(&raw);
     let mut opts: rastrum_core::Options = if opts.is_empty() { Default::default() } else { serde_json::from_value(raw).map_err(|e| format!("rastrum: invalid options: {e}"))? };
     let files = files_of(files)?;
     let loader = |p: &str| files.get(p).cloned().ok_or_else(|| format!("file `{p}` was not provided (pass `loader: path => read(path)` to rastrum)"));
@@ -135,7 +142,18 @@ fn engrave(src: &[u8], opts: &[u8], files: &[u8], font: &[u8], metadata: &[u8]) 
         let f = rastrum_core::glyphs::load_instance(font, (!metadata.is_empty()).then_some(metadata), &variations).map_err(|e| format!("rastrum: music font: {e}"))?;
         opts.music_font = Some(f.key.to_string());
     }
-    rastrum_core::engrave_project(src, &loader, &opts).map_err(|diags| format_errors(&diags, &name, src, &files))
+    engrave_checked(src, &loader, &opts, host.as_ref()).map_err(|diags| format_errors(&diags, &name, src, &files))
+}
+
+/// Engrave a project, and check the Typst code that `host` will evaluate.
+fn engrave_checked(src: &str, loader: rastrum_core::source::Loader, opts: &rastrum_core::Options, host: Option<&markup::Host>) -> Result<rastrum_core::Output, Vec<rastrum_core::Diagnostic>> {
+    let out = rastrum_core::engrave_project(src, loader, opts)?;
+    let mistakes = host.map(|h| markup::check(&rastrum_core::parse(src, loader).sources, h, Some(&out))).unwrap_or_default();
+    if mistakes.is_empty() {
+        Ok(out)
+    } else {
+        Err(mistakes)
+    }
 }
 
 /// The music font the score asks for: `{"font": …, "metadata": …}`.
@@ -151,10 +169,18 @@ pub fn missing_impl(src: &[u8], files: &[u8]) -> Result<Vec<u8>, String> {
     serde_json::to_vec(&rastrum_core::missing_includes(utf8(src)?, &files)).map_err(|e| e.to_string())
 }
 
-pub fn check_impl(src: &[u8], files: &[u8]) -> Result<Vec<u8>, String> {
+/// Every diagnostic of a score as JSON, those of its Typst code included if
+/// the options describe the Typst it is for.
+pub fn check_impl(src: &[u8], files: &[u8], opts: &[u8]) -> Result<Vec<u8>, String> {
+    let src = utf8(src)?;
+    let opts: serde_json::Value = if opts.is_empty() { serde_json::Value::Null } else { serde_json::from_slice(opts).map_err(|e| format!("rastrum: invalid options: {e}"))? };
     let files = files_of(files)?;
     let loader = |p: &str| files.get(p).cloned().ok_or_else(|| format!("file `{p}` was not provided"));
-    serde_json::to_vec(&rastrum_core::check_project(utf8(src)?, &loader)).map_err(|e| e.to_string())
+    let mut diags = rastrum_core::check_project(src, &loader);
+    if let Some(host) = markup::Host::of(&opts).filter(|_| !diags.iter().any(|d| d.is_error())) {
+        diags.extend(markup::check(&rastrum_core::parse(src, &loader).sources, &host, None));
+    }
+    serde_json::to_vec(&diags).map_err(|e| e.to_string())
 }
 
 /// Engrave, then `{"ok": …, "text": …}`: whether the score engraved, and every
@@ -164,10 +190,11 @@ pub fn diagnose_impl(src: &[u8], opts: &[u8], files: &[u8]) -> Result<Vec<u8>, S
     let src = utf8(src)?;
     let raw: serde_json::Value = if opts.is_empty() { serde_json::Value::Null } else { serde_json::from_slice(opts).map_err(|e| format!("rastrum: invalid options: {e}"))? };
     let name = main_name(&raw);
+    let host = markup::Host::of(&raw);
     let opts: rastrum_core::Options = if opts.is_empty() { Default::default() } else { serde_json::from_value(raw).map_err(|e| format!("rastrum: invalid options: {e}"))? };
     let files = files_of(files)?;
     let loader = |p: &str| files.get(p).cloned().ok_or_else(|| format!("file `{p}` was not provided"));
-    let (ok, diags) = match rastrum_core::engrave_project(src, &loader, &opts) {
+    let (ok, diags) = match engrave_checked(src, &loader, &opts, host.as_ref()) {
         Ok(out) => (true, out.diagnostics),
         Err(d) => (false, d),
     };
@@ -294,9 +321,9 @@ pub extern "C" fn missing(src_len: usize, files_len: usize) -> i32 {
 
 #[cfg(target_arch = "wasm32")]
 #[no_mangle]
-pub extern "C" fn check(src_len: usize, files_len: usize) -> i32 {
-    let a = args(&[src_len, files_len]);
-    reply(check_impl(&a[0], &a[1]))
+pub extern "C" fn check(src_len: usize, files_len: usize, opts_len: usize) -> i32 {
+    let a = args(&[src_len, files_len, opts_len]);
+    reply(check_impl(&a[0], &a[1], &a[2]))
 }
 
 #[cfg(target_arch = "wasm32")]
