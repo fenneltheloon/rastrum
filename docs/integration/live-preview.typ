@@ -115,7 +115,7 @@ computation framework Typst is built on:
   [the files and the options are unchanged],
   [Layout],
   [spacing, line breaking and drawing, one movement at a time],
-  [that movement's music, style, page and measured text widths are unchanged],
+  [that movement's music, style, page and measured text sizes are unchanged],
   [Export],
   [Typst places the systems on pages and writes the PDF, SVG or PNG],
   [each system that is unchanged is reused from the last compilation],

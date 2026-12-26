@@ -688,7 +688,10 @@ impl Engraver<'_> {
             for (n, l) in v.text_lines.iter().enumerate() {
                 let Some((xa, xb, label, ends)) = self.text_line_extent(plan, si, vi, l, x) else { continue };
                 let top = c.top_over(xa - 0.2, xb + 0.2).min(-half);
-                c.linked((si, vi, 0), Drawn::TextLine(n), |c| self.draw_technique_line(c, l, label, xa, xb, top - 0.7, ends));
+                c.linked((si, vi, 0), Drawn::TextLine(n), |c| {
+                    let lower = Text::plain(l.role, l.scope, &label, self.st.techniques.size).extent().lower(self.st.techniques.size);
+                    self.draw_technique_line(c, l, label, xa, xb, top - 0.7 - lower, ends)
+                });
             }
         }
     }

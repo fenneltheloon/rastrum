@@ -167,7 +167,7 @@ exercise sheets, flash cards, analysis with annotations.
 Arguments: `source`, `width` (staff spaces), `line-width` (length), `style`,
 `transpose`, `parts`, `part`, `movements`, `loader`, `files`.
 
-`engrave` estimates how wide the score's texts are. `score` and the other
+`engrave` estimates how large the score's texts are. `score` and the other
 functions that typeset a score have Typst measure them first (see
 #cross-link("/layout/text.typ", reference: <how-text-is-set>)[How text is set]).
 To do the same in your own layout, call `engrave-measured` in a `context`,
@@ -194,7 +194,7 @@ with the `font`, `styles` and `scope` you render the systems with, if any:
   [`movement-heading(m, style:, font:, rules:, scope:)`],
   [one movement's heading (an entry of `data.movements`)],
   [`engrave-measured(source, styles:, font:, scope:, header: true, ..)`],
-  [`engrave` with the real widths of the texts; takes `engrave`'s arguments, in `context`; `header: false` for a layout without the header fields, whose mistakes are then no errors],
+  [`engrave` with the real sizes of the texts; takes `engrave`'s arguments, in `context`; `header: false` for a layout without the header fields, whose mistakes are then no errors],
   [`staff-space-of(data)`],
   [the staff space an engraving was made for],
   [`title-block(header, style:, font:, rules:, scope:, part-name: false, border: true)`],

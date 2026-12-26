@@ -224,7 +224,7 @@ impl Project {
         rastrum_core::engrave_project(&self.src, &|p: &str| self.load(p), &opts)
     }
 
-    /// Engrave for typesetting: with the real widths of the score's texts
+    /// Engrave for typesetting: with the real sizes of the score's texts
     /// (see [`with_measured_texts`]).
     fn engrave_measured(&self, opts: &Options) -> Result<rastrum_core::Output, Vec<Diagnostic>> {
         let opts = self.with_music_font(opts);
@@ -452,9 +452,9 @@ fn ras_document(project: &Project, opts: &Options) -> Result<Doc, String> {
     typeset_with(&engraved, project.dir(), Some(project))
 }
 
-/// Engrave with `engrave`, have Typst measure the texts whose width the
+/// Engrave with `engrave`, have Typst measure the texts whose size the
 /// engraver could only guess (markup, other fonts, show rules), and engrave
-/// again with those widths, so that texts neither collide nor leave gaps.
+/// again with what it measured, so that texts neither collide nor leave gaps.
 /// If Typst cannot measure them (a mistake in the score's markup), the
 /// estimates stand: typesetting the engraving reports what is wrong.
 pub fn with_measured_texts(opts: &Options, engrave: impl Fn(&Options) -> Result<rastrum_core::Output, Vec<Diagnostic>>) -> Result<rastrum_core::Output, Vec<Diagnostic>> {
@@ -464,23 +464,23 @@ pub fn with_measured_texts(opts: &Options, engrave: impl Fn(&Options) -> Result<
         return Ok(out);
     }
     match measure_texts(&texts) {
-        Some(text_widths) => engrave(&Options { text_widths, ..opts.clone() }),
+        Some(text_extents) => engrave(&Options { text_extents, ..opts.clone() }),
         None => Ok(out),
     }
 }
 
-/// The widths of texts, in staff spaces, as the package typesets them.
-fn measure_texts(texts: &rastrum_core::measure::TextRequests) -> Option<std::collections::BTreeMap<String, f64>> {
+/// The extents of texts, in staff spaces, as the package typesets them.
+fn measure_texts(texts: &rastrum_core::measure::TextRequests) -> Option<std::collections::BTreeMap<String, rastrum_core::measure::Extent>> {
     let data = serde_json::to_value(texts).ok()?;
     let files = vec![("/__texts__.json".to_string(), serde_json::to_vec(&data).ok()?)];
     let main = "#import \"@local/rastrum:0.1.0\": measure-texts\n\
-                #context [#metadata(measure-texts(json(\"/__texts__.json\"))) <rastrum-text-widths>]\n";
+                #context [#metadata(measure-texts(json(\"/__texts__.json\"))) <rastrum-text-extents>]\n";
     if external::active() {
         let mut job = external::Job::generated(main, files).ok()?;
         if !external::needs_system_fonts(&data) {
             job = job.without_system_fonts();
         }
-        return serde_json::from_str(&job.query("<rastrum-text-widths>").ok()?).ok();
+        return serde_json::from_str(&job.query("<rastrum-text-extents>").ok()?).ok();
     }
     #[cfg(feature = "embed-typst")]
     {
@@ -488,7 +488,7 @@ fn measure_texts(texts: &rastrum_core::measure::TextRequests) -> Option<std::col
         for (path, data) in files {
             w.add_project_file(&path, data);
         }
-        serde_json::from_value(w.query_value("rastrum-text-widths")?).ok()
+        serde_json::from_value(w.query_value("rastrum-text-extents")?).ok()
     }
     #[cfg(not(feature = "embed-typst"))]
     unreachable!("without embedded Typst, the installed one is always used")
@@ -1172,6 +1172,34 @@ mod tests {
         // Markup Typst cannot evaluate keeps its estimate, for typesetting to report.
         let bad = |o: &Options| rastrum_core::engrave("#part(violin)[ c4^#markup[#foo] d e f ]", o);
         assert!(with_measured_texts(&opts, bad).is_ok());
+    }
+
+    /// Show rules that make a text larger or put it in a frame make room for it.
+    #[test]
+    fn show_rules_that_enlarge_a_text_move_it() {
+        let ys = |rule: &str, music: &str, role: &str| {
+            let src = format!("{rule}\n#part(violin)[ {music} ]");
+            let out = with_measured_texts(&Options { width: Some(60.0), ..Default::default() }, |o: &Options| rastrum_core::engrave(&src, o)).unwrap();
+            let sys = &out.systems[0];
+            sys.texts.iter().find(|t| t.role == role).unwrap().y - sys.staves[0]
+        };
+        // 1.75 mm to a staff space: a 7 mm frame reaches 4 spaces further.
+        let frame = |e: &str| format!("#show {e}: box.with(inset: 7mm)");
+        let moved = |e: &str, music: &str, role: &str| ys(&frame(e), music, role) - ys("", music, role);
+        let near = |a: f64, b: f64| (a - b).abs() < 0.06;
+        let mark = moved("mark", "#mark b1", "rehearsal");
+        assert!(near(mark, -4.0), "round the mark's box: {mark}");
+        // Without an enclosure the frame holds the descenders, a quarter of the size.
+        let text = moved("markup", "b1^\"x\"", "expression");
+        assert!((-4.0..-3.0).contains(&text), "{text}");
+        assert!(near(moved("markup", "b1_\"x\"", "expression"), 4.0));
+        // Twice the size doubles the descent, and the ascent of a text below.
+        let double = "#show markup: set text(size: 2em)";
+        let up = ys(double, "b1^\"x\"", "expression") - ys("", "b1^\"x\"", "expression");
+        let down = ys(double, "b1_\"x\"", "expression") - ys("", "b1_\"x\"", "expression");
+        assert!((-0.7..-0.4).contains(&up) && (1.3..1.6).contains(&down), "{up} {down}");
+        // A rule that leaves the size alone leaves the text where it was.
+        assert!(near(ys("#show markup: set text(fill: red)", "b1^\"x\"", "expression"), ys("", "b1^\"x\"", "expression")));
     }
 
     /// A booklet's pages, padded to a multiple of four, go two to a sheet.
