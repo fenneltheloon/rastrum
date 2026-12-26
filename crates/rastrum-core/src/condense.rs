@@ -20,11 +20,21 @@
 //!
 //! Groups of more than two players are condensed only when every bar fits one
 //! of the first four modes (or has at most two active players).
+//!
+//! Players who change instrument (`#set instrument(…)`) share a staff only
+//! while they play the same instrument: instruments with different
+//! transpositions do not share one, even in a concert-pitch score (Gould,
+//! p. 531). A player goes to a staff of their own, or back, at a system
+//! break (Gould, p. 532, prefers that to a move inside a system). The score
+//! then holds the shared staves and each player's own, and layout shows one
+//! or the other per system (see [`CondensedGroup`]). While a player rests
+//! between two instruments, either will do.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
-use crate::ast::DynPlace;
-use crate::model::{Dir, EvKind, Event, Hairpin, Line, Part, Score, Staff, Tuplet, VLine, Voice};
+use crate::ast::{DynPlace, Markup};
+use crate::instruments::Instrument;
+use crate::model::{used_transposition, CondensedGroup, Dir, EvKind, Event, Hairpin, InstrumentChange, Line, Measure, Part, Score, SharedStaff, Staff, Tuplet, VLine, Voice};
 use crate::pitch::Frac;
 use crate::style::Style;
 
@@ -35,11 +45,21 @@ enum Mode {
     Unison,
     Chord,
     Voices(usize, usize),
+    /// The players are on different instruments, each on their own staff.
+    Apart,
+}
+
+/// Players to put on shared staves.
+struct Group {
+    /// Part indices, in score order.
+    players: Vec<usize>,
+    /// Named in `condense.groups`.
+    explicit: bool,
 }
 
 pub fn condense(score: &mut Score, style: &Style) {
     let groups = find_groups(score, style);
-    if groups.iter().all(|g| g.len() < 2) {
+    if groups.is_empty() {
         return;
     }
     let old_parts = std::mem::take(&mut score.parts);
@@ -49,42 +69,181 @@ pub fn condense(score: &mut Score, style: &Style) {
         if done[pi] {
             continue;
         }
-        let group = groups.iter().find(|g| g.first() == Some(&pi)).cloned().unwrap_or_else(|| vec![pi]);
-        let merged = if group.len() > 1 { merge(&old_parts, &old_staves, &group, style, score.measures.len(), score.concert) } else { None };
-        let new_index = score.parts.len();
-        match merged {
-            Some((mut part, mut staff)) => {
-                for &g in &group {
-                    done[g] = true;
-                }
-                staff.part = new_index;
-                part.staves = score.staves.len()..score.staves.len() + 1;
-                score.staves.push(staff);
-                score.parts.push(part);
+        let group = groups.iter().find(|g| g.players[0] == pi);
+        let players = group.map_or(vec![pi], |g| g.players.clone());
+        // Which players are on the same instrument in each measure, and the
+        // sets of them that some system may put on one staff.
+        let alike = group.map_or(vec![], |g| alike(g, &old_parts, score.concert));
+        let together = group.map_or(vec![], |g| Hands::of(g, &alike, &old_parts, &old_staves, score).together(score.measures.len()));
+        let mut shared: Vec<(Vec<usize>, Merged)> = vec![];
+        for set in shared_sets(&together) {
+            let members: Vec<usize> = set.iter().map(|&k| players[k]).collect();
+            let here: Vec<bool> = together.iter().map(|ids| set.iter().all(|&k| ids[k] == ids[set[0]])).collect();
+            if let Some(m) = merge(&old_parts, &old_staves, &members, &alike, style, &score.measures, &here, score.concert) {
+                shared.push((set, m));
             }
-            None => {
-                done[pi] = true;
-                let p = &old_parts[pi];
-                let first = score.staves.len();
-                for st in &old_staves[p.staves.clone()] {
-                    let mut st = st.clone();
-                    st.part = new_index;
-                    score.staves.push(st);
+        }
+        for &p in &players {
+            done[p] = true;
+        }
+        let always = |set: &[usize]| set.len() == players.len() && together.iter().all(|ids| ids.iter().all(|i| *i == ids[0]));
+        // The players' own staves, where they are ever apart.
+        let mut rows: Vec<(Vec<usize>, Option<Merged>)> = shared.into_iter().map(|(set, m)| (set, Some(m))).collect();
+        if !rows.iter().any(|(set, _)| always(set)) {
+            rows.extend((0..players.len()).map(|k| (vec![k], None)));
+        }
+        rows.sort_by_key(|(set, _)| (set[0], std::cmp::Reverse(set.len())));
+        let mut alternatives = vec![];
+        for (set, merged) in rows {
+            let new_index = score.parts.len();
+            let first = score.staves.len();
+            let (mut part, staves, labels) = match merged {
+                Some(m) => (m.part, vec![m.staff], m.labels),
+                None => {
+                    let p = &old_parts[players[set[0]]];
+                    (p.clone(), old_staves[p.staves.clone()].to_vec(), vec![])
                 }
-                let mut p = p.clone();
-                p.staves = first..score.staves.len();
-                score.parts.push(p);
+            };
+            for mut st in staves {
+                st.part = new_index;
+                // A key change that no player's own staff has there.
+                for b in st.bars.iter().filter(|b| b.key_change) {
+                    let mi = score.measure_at(b.start);
+                    if score.measures[mi].start == b.start {
+                        score.measures[mi].key_change = true;
+                    }
+                }
+                score.staves.push(st);
             }
+            part.staves = first..score.staves.len();
+            score.parts.push(part);
+            alternatives.push(SharedStaff { players: set, part: new_index, labels });
+        }
+        if alternatives.iter().any(|a| a.players.len() > 1) && alternatives.len() > 1 {
+            score.condensed.push(CondensedGroup { together, staves: alternatives });
         }
     }
 }
 
-/// Groups of part indices to condense (each sorted by score order).
-fn find_groups(score: &Score, style: &Style) -> Vec<Vec<usize>> {
+/// What the players of a group hold and play.
+struct Hands {
+    /// Per player and measure: the instruments played in it (each with the
+    /// time it is taken up, inside the measure).
+    plays: Vec<Vec<Vec<(Frac, &'static str)>>>,
+    /// Per player and measure without notes: the instruments they may be
+    /// taken to hold, from the one last played to the one played next.
+    may: Vec<Vec<Vec<&'static str>>>,
+}
+
+impl Hands {
+    fn of(group: &Group, alike: &[&'static str], parts: &[Part], staves: &[Staff], score: &Score) -> Hands {
+        let name = |i| counts_as(i, alike);
+        let (mut plays, mut may) = (vec![], vec![]);
+        for &p in &group.players {
+            let part = &parts[p];
+            let mut mine: Vec<Vec<(Frac, &'static str)>> = vec![vec![]; score.measures.len()];
+            let mut events: Vec<&Event> = staves[part.staves.clone()].iter().flat_map(|s| &s.voices).filter(|v| !v.cue).flat_map(|v| &v.events).filter(|e| sounds(e)).collect();
+            events.sort_by_key(|e| e.time);
+            for e in events {
+                let id = name(part.instrument_at(e.time));
+                let here = &mut mine[e.measure];
+                if here.last().is_none_or(|l| l.1 != id) {
+                    here.push((if here.is_empty() { Frac::ZERO } else { e.time }, id));
+                }
+            }
+            let mut holds = vec![];
+            for (m, meas) in score.measures.iter().enumerate() {
+                let end = meas.start + meas.len;
+                let before = mine[..m].iter().rev().find_map(|x| x.last()).map(|x| x.1);
+                let after = mine[m..].iter().find_map(|x| x.first()).map(|x| x.1);
+                let mut any = vec![before.unwrap_or(name(part.instrument_at(Frac::ZERO)))];
+                any.push(name(part.instrument_at(meas.start)));
+                any.extend(part.changes.iter().rfind(|c| c.time < end).map(|c| name(c.instrument)));
+                any.extend(after);
+                any.sort();
+                any.dedup();
+                holds.push(any);
+            }
+            plays.push(mine);
+            may.push(holds);
+        }
+        Hands { plays, may }
+    }
+
+    /// For each of `n` measures, a number per player: the same for players
+    /// who can share a staff there.
+    fn together(&self, n: usize) -> Vec<Vec<usize>> {
+        let count = self.plays.len();
+        (0..n)
+            .map(|m| {
+                let playing: Vec<&Vec<(Frac, &str)>> = self.plays.iter().map(|p| &p[m]).collect();
+                let resting = |k: usize| playing[k].is_empty();
+                let keys: Vec<Vec<(Frac, &str)>> = (0..count)
+                    .map(|k| {
+                        if !resting(k) {
+                            return playing[k].clone();
+                        }
+                        // The instrument that puts them with the most others,
+                        // first of all with someone who plays.
+                        let with = |id: &str| {
+                            let play = playing.iter().filter(|p| p.len() == 1 && p[0].1 == id).count();
+                            let rest = (0..count).filter(|&o| resting(o) && self.may[o][m].contains(&id)).count();
+                            (play, rest)
+                        };
+                        let best = self.may[k][m].iter().copied().rev().max_by_key(|id| with(id)).unwrap_or_default();
+                        vec![(Frac::ZERO, best)]
+                    })
+                    .collect();
+                keys.iter().map(|k| keys.iter().position(|o| o == k).unwrap()).collect()
+            })
+            .collect()
+    }
+}
+
+fn sounds(e: &Event) -> bool {
+    matches!(e.kind, EvKind::Note | EvKind::Slash | EvKind::BarRepeat { .. })
+}
+
+/// Instruments that count as one: for an explicit group, its players'
+/// starting instruments, if they are written alike (tuba and bass trombone).
+fn alike(group: &Group, parts: &[Part], concert: bool) -> Vec<&'static str> {
+    if !group.explicit {
+        return vec![];
+    }
+    let written = |i: &Instrument| {
+        let t = used_transposition(i, concert);
+        // Octaves apart, the notes and the key signature are written alike.
+        (t.steps.rem_euclid(7), t.semis.rem_euclid(12))
+    };
+    let starts = || group.players.iter().map(|&p| parts[p].instrument);
+    let first = written(parts[group.players[0]].instrument);
+    starts().filter(|i| written(i) == first).map(|i| i.id).collect()
+}
+
+/// What an instrument counts as, given the ones [`alike`].
+fn counts_as(i: &'static Instrument, alike: &[&'static str]) -> &'static str {
+    if alike.contains(&i.id) { alike[0] } else { i.id }
+}
+
+/// The sets of two or more players that some system may put on one staff: a
+/// system can hold any run of measures, and players share a staff in it if
+/// they can in each of them.
+fn shared_sets(together: &[Vec<usize>]) -> BTreeSet<Vec<usize>> {
+    let mut all: BTreeSet<Vec<usize>> = BTreeSet::new();
+    let mut ending: BTreeSet<Vec<usize>> = BTreeSet::new();
+    for ids in together {
+        ending = ending.iter().map(|e| crate::model::both_together(e, ids)).chain([ids.clone()]).collect();
+        all.extend(ending.iter().cloned());
+    }
+    all.iter().flat_map(|ids| (0..ids.len()).map(move |k| (0..ids.len()).filter(|&o| ids[o] == k).collect::<Vec<_>>())).filter(|set| set.len() > 1).collect()
+}
+
+/// The players to condense, in groups of two or more.
+fn find_groups(score: &Score, style: &Style) -> Vec<Group> {
     let cs = &style.condense;
     let parts = &score.parts;
     let mut used = vec![false; parts.len()];
-    let mut groups: Vec<Vec<usize>> = vec![];
+    let mut groups: Vec<Group> = vec![];
     // Explicit groups first.
     for g in &cs.groups {
         let mut idx: Vec<usize> = g
@@ -101,17 +260,22 @@ fn find_groups(score: &Score, style: &Style) -> Vec<Vec<usize>> {
             for &i in &idx {
                 used[i] = true;
             }
-            groups.push(idx);
+            groups.push(Group { players: idx, explicit: true });
         }
     }
     if !cs.pair_same_instruments {
         return groups;
     }
-    // Runs of the same instrument.
+    let mut add = |used: &mut Vec<bool>, players: Vec<usize>| {
+        players.iter().for_each(|&i| used[i] = true);
+        groups.push(Group { players, explicit: false });
+    };
+    // Runs of players who start on the same instrument.
     let excluded = |p: &Part| {
         let fam = format!("{:?}", p.family).to_lowercase();
         cs.exclude_families.iter().any(|f| f.eq_ignore_ascii_case(&fam) || (f == "plucked-strings" && fam == "pluckedstrings"))
     };
+    let max = cs.max_players.max(2) as usize;
     let mut i = 0;
     while i < parts.len() {
         if used[i] || excluded(&parts[i]) || parts[i].staves.len() != 1 {
@@ -124,19 +288,45 @@ fn find_groups(score: &Score, style: &Style) -> Vec<Vec<usize>> {
         }
         let run: Vec<usize> = (i..=j).collect();
         if run.len() > 1 {
-            let max = cs.max_players.max(2) as usize;
             if run.len() == 4 && parts[i].instrument.id == "horn" && cs.horn_pairing.replace(' ', "") == "1.3,2.4" {
-                groups.push(vec![run[0], run[2]]);
-                groups.push(vec![run[1], run[3]]);
+                add(&mut used, vec![run[0], run[2]]);
+                add(&mut used, vec![run[1], run[3]]);
             } else {
-                for chunk in run.chunks(max) {
-                    groups.push(chunk.to_vec());
+                for chunk in run.chunks(max).filter(|c| c.len() > 1) {
+                    add(&mut used, chunk.to_vec());
                 }
             }
         }
         i = j + 1;
     }
+    // Players left over who are both on some instrument, though they start on
+    // different ones: clarinets in A and B♭.
+    let played: Vec<Vec<&str>> = parts.iter().map(|p| played_instruments(p, &score.staves)).collect();
+    let free = |used: &[bool], i: usize| !used[i] && !excluded(&parts[i]) && parts[i].staves.len() == 1;
+    let mut i = 0;
+    while i < parts.len() {
+        let mut run = vec![i];
+        while free(&used, i) && run.len() < max && i + run.len() < parts.len() {
+            let next = i + run.len();
+            if !free(&used, next) || !run.iter().all(|&r| played[r].iter().any(|id| played[next].contains(id))) {
+                break;
+            }
+            run.push(next);
+        }
+        i += run.len();
+        if run.len() > 1 {
+            add(&mut used, run);
+        }
+    }
     groups
+}
+
+/// The instruments a player has notes on.
+fn played_instruments(part: &Part, staves: &[Staff]) -> Vec<&'static str> {
+    let mut ids: Vec<&str> = staves[part.staves.clone()].iter().flat_map(|s| &s.voices).filter(|v| !v.cue).flat_map(|v| &v.events).filter(|e| sounds(e)).map(|e| part.instrument_at(e.time).id).collect();
+    ids.sort();
+    ids.dedup();
+    ids
 }
 
 fn measure_events(v: &Voice, m: usize) -> Vec<usize> {
@@ -157,9 +347,19 @@ fn pitches(v: &Voice, idx: &[usize]) -> Vec<Vec<i32>> {
     idx.iter().map(|&i| v.events[i].heads.iter().map(|h| h.written.semitones()).collect()).collect()
 }
 
+/// Players on one staff.
+struct Merged {
+    part: Part,
+    staff: Staff,
+    /// See [`SharedStaff::labels`].
+    labels: Vec<Option<String>>,
+}
+
 /// Merge the parts of `group` into one part with one staff, or `None` if the
-/// music cannot be condensed.
-fn merge(parts: &[Part], staves: &[Staff], group: &[usize], style: &Style, nmeasures: usize, concert: bool) -> Option<(Part, Staff)> {
+/// music cannot be condensed. `here`: the measures where the players are on
+/// the same instrument; the others are left empty.
+fn merge(parts: &[Part], staves: &[Staff], group: &[usize], alike: &[&'static str], style: &Style, measures: &[Measure], here: &[bool], concert: bool) -> Option<Merged> {
+    let nmeasures = measures.len();
     // One notation staff each. A tab staff is one player's hands: two players'
     // fret numbers would land on the same strings, so tab alone is never
     // shared, and a linked tab staff is left out of a shared staff.
@@ -183,11 +383,20 @@ fn merge(parts: &[Part], staves: &[Staff], group: &[usize], style: &Style, nmeas
     }
     // Octave lines added for one player are not the other's: read in place,
     // then chosen again for the shared staff.
+    // The warnings and names of instrument changes are added at the end.
+    let mut changes: Vec<ChangeText> = vec![];
     let players: Vec<Staff> = players
         .into_iter()
-        .map(|s| {
+        .enumerate()
+        .map(|(player, s)| {
             let mut s = s.clone();
             crate::clefs::without_lines(&mut s);
+            for e in s.voices.iter_mut().flat_map(|v| &mut v.events) {
+                let (time, measure) = (e.time, e.measure);
+                let of_change = |t: &Markup| matches!(t.role, "instrument-change" | "instrument-label");
+                changes.extend(e.texts.iter().filter(|t| of_change(t) && here[measure]).map(|t| ChangeText { player, time, measure, text: t.clone() }));
+                e.texts.retain(|t| !of_change(t));
+            }
             s
         })
         .collect();
@@ -200,11 +409,20 @@ fn merge(parts: &[Part], staves: &[Staff], group: &[usize], style: &Style, nmeas
     }
     let marks: Vec<Marks> = voices.iter().zip(&lines).map(|(v, l)| Marks::of(v, l)).collect();
 
+    if !voices.iter().any(|v| v.events.iter().any(|e| here[e.measure] && sounds(e))) {
+        return None;
+    }
+
     // Choose a mode per measure.
     let mut modes = vec![];
     // Bars where the players' dynamics disagree.
     let mut disagree = vec![];
     for m in 0..nmeasures {
+        if !here[m] {
+            modes.push(Mode::Apart);
+            disagree.push(false);
+            continue;
+        }
         let idx: Vec<Vec<usize>> = voices.iter().map(|v| measure_events(v, m)).collect();
         let playing: Vec<usize> = (0..voices.len()).filter(|&p| idx[p].iter().any(|&i| voices[p].events[i].kind == EvKind::Note)).collect();
         let span = idx[0].first().zip(idx[0].last()).map(|(&a, &b)| (voices[0].events[a].time, voices[0].events[b].end()));
@@ -237,13 +455,25 @@ fn merge(parts: &[Part], staves: &[Staff], group: &[usize], style: &Style, nmeas
     let mut map: HashMap<(usize, usize), (usize, usize)> = HashMap::new();
     let mut prev_label: Option<String> = None;
     let mut after_some = false;
+    let mut in_force: Vec<Option<String>> = vec![None; nmeasures];
     for (m, mode) in modes.iter().enumerate() {
         let idx: Vec<Vec<usize>> = voices.iter().map(|v| measure_events(v, m)).collect();
         let Some(&first) = idx[0].first() else { continue };
         let m_start = voices[0].events[first].time;
         let m_end = idx[0].last().map(|&i| voices[0].events[i].end()).unwrap_or(m_start);
+        let empty = || {
+            let mut s = Event::new(m_start, m_end - m_start, 1, 0, EvKind::Skip, Default::default());
+            s.measure = m;
+            s.bar = voices[0].events[first].bar;
+            s
+        };
+        if *mode == Mode::Apart {
+            out.iter_mut().for_each(|v| v.events.push(empty()));
+            (prev_label, after_some) = (None, false);
+            continue;
+        }
         let (label, primary, secondary): (Option<String>, usize, Option<usize>) = match *mode {
-            Mode::Rest => (None, 0, None),
+            Mode::Rest | Mode::Apart => (None, 0, None),
             Mode::Solo(p) => (style.condense.player_labels.then(|| format!("{}.", labels[p])), p, None),
             Mode::Unison => (Some(unison_label(&style.condense.unison_label, labels.len())), 0, None),
             Mode::Chord => (Some(labels.join(".") + "."), 0, None),
@@ -325,18 +555,14 @@ fn merge(parts: &[Part], staves: &[Staff], group: &[usize], style: &Style, nmeas
                     out[1].events.push(e);
                 }
             }
-            None => {
-                let mut s = Event::new(m_start, m_end - m_start, 1, 0, EvKind::Skip, Default::default());
-                s.measure = m;
-                s.bar = voices[0].events[first].bar;
-                out[1].events.push(s);
-            }
+            None => out[1].events.push(empty()),
         }
         // Labels say which players play when some rest. When all play, the
         // staff's name says so; only one line straight after such a passage
         // would read as going on with fewer players, so it is marked `a2`.
         if *mode != Mode::Rest {
             let some_rest = matches!(mode, Mode::Solo(_)) || matches!(mode, Mode::Voices(..)) && labels.len() > 2;
+            in_force[m] = Some(label.clone().filter(|_| some_rest).unwrap_or_default());
             let changed = match (&label, &prev_label) {
                 (Some(l), Some(p)) => l != p,
                 (Some(_), None) => some_rest || *mode == Mode::Unison,
@@ -426,14 +652,159 @@ fn merge(parts: &[Part], staves: &[Staff], group: &[usize], style: &Style, nmeas
         }
     }
 
-    let base = &parts[group[0]];
-    let nums = labels.join(".");
-    let name = format!("{} {}", strip_number(&base.name), nums);
-    let short = format!("{} {}", strip_number(&base.short), nums);
+    let line = place_change_texts(changes, &labels, &modes, &mut out, style);
+    out.extend(line);
+
     let mut staff = players[0].clone();
     staff.voices = out;
-    crate::clefs::choose_again(&mut staff, base, concert, style);
-    Some((Part { name, short, ..base.clone() }, staff))
+    let leads = leads(&staff, group, parts, &players, measures, here, alike);
+    follow(&mut staff, &players, &leads);
+    let part = shared_part(&staff, group, parts, &labels, &leads);
+    crate::clefs::choose_again(&mut staff, &part, concert, style);
+    Some(Merged { part, staff, labels: in_force })
+}
+
+/// The player each bar of a shared staff takes its instrument from: its key,
+/// clef and names. A player who rests may already hold another instrument.
+fn leads(staff: &Staff, group: &[usize], parts: &[Part], players: &[Staff], measures: &[Measure], here: &[bool], alike: &[&'static str]) -> Vec<usize> {
+    let mut lead = 0;
+    let mut out = vec![];
+    for (bi, b) in staff.bars.iter().enumerate() {
+        let shared = measures.iter().zip(here).any(|(m, h)| *h && m.start < b.end() && m.start + m.len > b.start);
+        let note = |k: usize| players[k].voices.iter().flat_map(|v| &v.events).find(|e| e.bar == bi && here[e.measure] && sounds(e)).map(|e| e.time);
+        if let Some((k, t)) = (0..players.len()).find_map(|k| note(k).map(|t| (k, t))).filter(|_| shared) {
+            let on = |k: usize| counts_as(parts[group[k]].instrument_at(t), alike);
+            if on(lead) != on(k) {
+                lead = k;
+            }
+        }
+        out.push(lead);
+    }
+    out
+}
+
+/// Give a shared staff, a copy of the first player's, the keys and clefs of
+/// the player who leads in each bar.
+fn follow(staff: &mut Staff, players: &[Staff], leads: &[usize]) {
+    if leads.iter().all(|&l| l == 0) {
+        return;
+    }
+    let runs: Vec<(Frac, Frac, usize)> = staff.bars.iter().zip(leads).map(|(b, &l)| (b.start, b.end(), l)).collect();
+    fn splice<T: Clone>(runs: &[(Frac, Frac, usize)], of: impl Fn(usize) -> Vec<(Frac, T)>) -> Vec<(Frac, T)> {
+        let mut out: Vec<(Frac, T)> = vec![];
+        for (i, &(from, to, k)) in runs.iter().enumerate() {
+            let list = of(k);
+            if i == 0 || runs[i - 1].2 != k {
+                out.extend(list.iter().rev().find(|x| x.0 <= from).map(|x| (from, x.1.clone())));
+            } else {
+                out.extend(list.iter().filter(|x| x.0 == from).cloned());
+            }
+            out.extend(list.iter().filter(|x| x.0 > from && x.0 < to).cloned());
+        }
+        out
+    }
+    staff.clefs = splice(&runs, |k| players[k].clefs.clone());
+    staff.clefs.dedup_by(|b, a| a.1 == b.1);
+    staff.clefs_by_hand = splice(&runs, |k| players[k].clefs_by_hand.clone());
+    staff.chord_transposition = splice(&runs, |k| players[k].chord_transposition.clone());
+    staff.inner_keys = runs.iter().flat_map(|&(from, to, k)| players[k].inner_keys.iter().filter(move |x| x.0 > from && x.0 < to)).cloned().collect();
+    for (bi, &k) in leads.iter().enumerate() {
+        staff.keys[bi] = players[k].keys[bi];
+        staff.bars[bi] = players[k].bars[bi].clone();
+        if bi > 0 && leads[bi - 1] != k {
+            let (before, now) = (staff.end_key(bi - 1), staff.keys[bi]);
+            staff.bars[bi].key_change = (before.fifths(), before.mode) != (now.fifths(), now.mode);
+        }
+    }
+}
+
+/// The part of a shared staff: the instruments and names of the players who
+/// lead, with everyone's numbers.
+fn shared_part(staff: &Staff, group: &[usize], parts: &[Part], labels: &[String], leads: &[usize]) -> Part {
+    let at = |k: usize, t: Frac| {
+        let p = &parts[group[k]];
+        let (name, short) = p.names_at(t);
+        (p.instrument_at(t), shared_name(name, k, labels), shared_name(short, k, labels))
+    };
+    let base = &parts[group[0]];
+    let (mut instrument, mut name, mut short) = at(leads.first().copied().unwrap_or(0), Frac::ZERO);
+    let mut part = Part { instrument, name: name.clone(), short: short.clone(), changes: vec![], ..base.clone() };
+    for (b, &k) in staff.bars.iter().zip(leads) {
+        let inside = parts[group[k]].changes.iter().map(|c| c.time).filter(|t| *t > b.start && *t < b.end());
+        for time in std::iter::once(b.start).chain(inside) {
+            let now = at(k, time);
+            if now.0.id != instrument.id || (&now.1, &now.2) != (&name, &short) {
+                (instrument, name, short) = now;
+                let span = parts[group[k]].changes.iter().rfind(|c| c.time <= time).map(|c| c.span).unwrap_or_default();
+                part.changes.push(InstrumentChange { time, instrument, name: name.clone(), short: short.clone(), label: name.clone(), label_short: short.clone(), written: time, span });
+            }
+        }
+    }
+    part
+}
+
+/// Player `k`'s name with everyone's numbers: `Flute 1` and `Cl. 1 (A)` of
+/// players 1 and 2 become `Flute 1.2` and `Cl. 1.2 (A)`.
+fn shared_name(name: &str, k: usize, labels: &[String]) -> String {
+    let nums = labels.join(".");
+    let words: Vec<&str> = name.split(' ').collect();
+    match words.iter().position(|w| w.trim_end_matches('.') == labels[k]) {
+        Some(at) if player_number(name).is_none() => words.iter().enumerate().map(|(i, w)| if i == at { nums.as_str() } else { w }).collect::<Vec<_>>().join(" "),
+        _ => format!("{} {}", strip_number(name), nums),
+    }
+}
+
+/// The warning before a player's instrument change, or the name after it.
+struct ChangeText {
+    player: usize,
+    time: Frac,
+    measure: usize,
+    text: Markup,
+}
+
+/// Put the texts of instrument changes on a shared staff: once if every
+/// player has it, else with the player's number (`2. To Flute`: Gould,
+/// p. 532). Returns a line of spacers for those with no note or rest there.
+fn place_change_texts(texts: Vec<ChangeText>, labels: &[String], modes: &[Mode], out: &mut [Voice], style: &Style) -> Option<Voice> {
+    let mut placed: Vec<(Frac, Markup)> = vec![];
+    for c in &texts {
+        let everyone = (0..labels.len()).all(|p| texts.iter().any(|o| (o.player, o.time) == (p, c.time) && (o.text.role, &o.text.text) == (c.text.role, &c.text.text)));
+        let mut text = c.text.clone();
+        if everyone {
+            if c.player > 0 {
+                continue;
+            }
+        } else if !(c.text.role == "instrument-label" && style.condense.player_labels && modes[c.measure] == Mode::Solo(c.player)) {
+            // (A solo is labelled with the player's number already.)
+            text.text = if text.markup { format!("{}\\. {}", labels[c.player], text.text) } else { format!("{}. {}", labels[c.player], text.text) };
+        }
+        placed.push((c.time, text));
+    }
+    let mut spacers = vec![];
+    for (time, text) in placed {
+        match out.iter_mut().flat_map(|v| &mut v.events).find(|e| e.time == time && e.kind != EvKind::Skip) {
+            Some(e) => e.texts.push(text),
+            None => spacers.push((time, text)),
+        }
+    }
+    if spacers.is_empty() {
+        return None;
+    }
+    // One spacer per measure, divided where a text goes.
+    let mut line = Voice::default();
+    for whole in out[0].events.chunk_by(|a, b| a.measure == b.measure) {
+        let (start, end) = (whole[0].time, whole[whole.len() - 1].end());
+        let mut times: Vec<Frac> = std::iter::once(start).chain(spacers.iter().map(|s| s.0).filter(|t| *t > start && *t < end)).collect();
+        times.sort();
+        times.dedup();
+        for (i, &t) in times.iter().enumerate() {
+            let mut e = Event::new(t, times.get(i + 1).copied().unwrap_or(end) - t, 1, 0, EvKind::Skip, Default::default());
+            (e.measure, e.bar) = (whole[0].measure, whole[0].bar);
+            e.texts = spacers.iter().filter(|s| s.0 == t).map(|s| s.1.clone()).collect();
+            line.events.push(e);
+        }
+    }
+    Some(line)
 }
 
 /// The label of a unison of `n` players: `a2` for two, `a3` for three.
@@ -499,6 +870,7 @@ fn hairpin_times(v: &Voice, h: &Hairpin) -> (Frac, Frac, bool) {
 /// (`out`). `None` if nothing is left of it.
 fn shared_line(line: &Voice, p: usize, modes: &[Mode], disagree: &[bool], out: &[Voice]) -> Option<Voice> {
     let shown = |m: usize| match modes.get(m) {
+        Some(Mode::Apart) => false,
         Some(Mode::Solo(q)) => p == *q,
         Some(Mode::Voices(a, b)) => p == *a || p == *b,
         _ => true,
@@ -722,5 +1094,105 @@ mod tests {
         assert_eq!(s.staves.len(), 2);
         let out = engrave("#set condense(enabled: true)\n#part(violin1)[ c1 ]\n#part(violin2)[ c1 ]", &Options::default()).unwrap();
         assert_eq!(out.systems[0].staves.len(), 2);
+    }
+
+    /// The parts shown in each system of `src`, divided at its `#break`s.
+    fn systems(s: &crate::model::Score) -> Vec<Vec<String>> {
+        let mut out = vec![];
+        let mut first = 0;
+        for (m, meas) in s.measures.iter().enumerate() {
+            if meas.break_after || m + 1 == s.measures.len() {
+                let hidden: Vec<usize> = s.condensed.iter().flat_map(|g| {
+                    let shown: Vec<usize> = g.shown(first, m).iter().map(|x| x.part).collect();
+                    g.staves.iter().map(|x| x.part).filter(move |p| !shown.contains(p))
+                }).collect();
+                let t = meas.start;
+                out.push(s.parts.iter().enumerate().filter(|(i, _)| !hidden.contains(i)).map(|(_, p)| p.names_at(t).0.to_string()).collect());
+                first = m + 1;
+            }
+        }
+        out
+    }
+
+    const PICCOLO: &str = "#part(flute1, name: \"Flute 1\")[ g'1 | a | #break a | g | #break g | a ]\n\
+        #part(flute2, name: \"Flute 2\")[ e'1 | r1 | #set instrument(piccolo) c1 | r1 | #set instrument(flute) r1 | d,1 ]";
+
+    #[test]
+    fn a_doubling_player_leaves_the_shared_staff() {
+        let s = condensed(PICCOLO);
+        assert_eq!(systems(&s), [vec!["Flute 1.2"], vec!["Flute 1", "Piccolo"], vec!["Flute 1.2"]]);
+        // The shared staff is empty where the players are apart.
+        let shared = &s.staves[0].voices[0];
+        assert!(shared.events.iter().filter(|e| e.measure == 2).all(|e| e.kind == crate::model::EvKind::Skip));
+        // Who changes instrument is said on it.
+        let texts: Vec<&str> = s.staves[0].voices.iter().flat_map(|v| &v.events).flat_map(|e| &e.texts).map(|t| t.text.as_str()).collect();
+        // ("To Flute" is in a system where they are apart, unless it ends sooner.)
+        assert_eq!(texts, ["2\\. To Piccolo", "2\\. To Flute", "2. Flute"]);
+        // Players who never part keep only the shared staff.
+        assert!(condensed("#part(flute1)[ c'1 ]\n#part(flute2)[ a1 ]").condensed.is_empty());
+    }
+
+    #[test]
+    fn labels_are_said_again_on_the_shared_staff() {
+        // Flute 1 is alone from bar 2; its label is in a system on two staves.
+        let src = format!("#set condense(enabled: true)\n{PICCOLO}\n#part(oboe)[ c1 | c | c | c | c | c ]");
+        let out = engrave(&src, &Options::default()).unwrap();
+        let labels = |i: usize| -> Vec<&str> { out.systems[i].texts.iter().filter(|t| t.role == "label").map(|t| t.text.as_str()).collect() };
+        assert_eq!(out.systems.iter().map(|s| s.staves.iter().filter(|y| y.is_finite()).count()).collect::<Vec<_>>(), [2, 3, 2]);
+        assert_eq!((labels(0), labels(1), labels(2)), (vec!["1."], vec![], vec!["1."]));
+    }
+
+    #[test]
+    fn clarinets_meet_on_one_instrument() {
+        let s = condensed(
+            "#key(d, major)\n\
+             #part(clarinet1, name: \"Clarinet 1\")[ d1 | r1 | #break #set instrument(clarinet-a) d1 | e | r1 | r1 | #set instrument(clarinet) d1 ]\n\
+             #part(clarinet2, name: \"Clarinet 2\", instrument: clarinet-a)[ d1 | r1 | r1 | c | #set instrument(clarinet) r1 | r1 | b1 ]",
+        );
+        assert_eq!(systems(&s), [vec!["Clarinet 1", "Clarinet 2"], vec!["Clarinet 1.2"]]);
+        let staff = &s.staves[0];
+        assert_eq!(s.parts[0].instrument_at(crate::pitch::Frac::int(2)).id, "clarinet-a");
+        // In F major on A clarinets, and in E major on B♭ clarinets.
+        let fifths: Vec<i32> = staff.keys.iter().map(|k| k.fifths() as i32).collect();
+        assert_eq!((fifths[2], fifths[3], fifths[6]), (-1, -1, 4));
+        // Players who never play the same instrument are not paired.
+        assert_eq!(condensed("#part(clarinet1)[ c1 ]\n#part(clarinet2, instrument: clarinet-a)[ c1 ]").parts.len(), 2);
+        // Nor on a staff written for one of them, if asked to share it.
+        let group = "#set condense(groups: [[\"0\", \"1\"]])\n";
+        assert_eq!(condensed(&format!("{group}#part(clarinet1)[ c1 ]\n#part(clarinet2, instrument: clarinet-a)[ c1 ]")).staves.len(), 2);
+        assert_eq!(condensed(&format!("{group}#part(tuba)[ c,1 ]\n#part(bass-trombone)[ c,1 ]")).staves.len(), 1);
+    }
+
+    #[test]
+    fn a_shared_staff_follows_the_player_who_plays() {
+        // Clarinet 1 rests, still on the B♭ clarinet, when clarinet 2 comes in on the A clarinet.
+        let s = condensed(
+            "#key(d, major)\n\
+             #part(clarinet1, name: \"Clarinet 1\")[ d1 | r1 | r1 | #set instrument(clarinet-a) d1 ]\n\
+             #part(clarinet2, name: \"Clarinet 2\")[ d1 | #set instrument(clarinet-a) d1 | d1 | d1 ]",
+        );
+        assert!(s.condensed.is_empty());
+        let st = &s.staves[0];
+        assert_eq!(st.keys.iter().map(|k| k.fifths() as i32).collect::<Vec<_>>(), [4, -1, -1, -1]);
+        assert_eq!(st.bars.iter().map(|b| b.key_change).collect::<Vec<_>>(), [false, true, false, false]);
+    }
+
+    #[test]
+    fn two_of_three_share_a_staff() {
+        let s = condensed(
+            "#set condense(max-players: 3)\n\
+             #part(flute1, name: \"Flute 1\")[ c'1 | #break c | #break c ]\n\
+             #part(flute2, name: \"Flute 2\")[ e1 | e | #break e ]\n\
+             #part(flute3, name: \"Flute 3\")[ c1 | #set instrument(piccolo) c | #set instrument(flute) c ]",
+        );
+        assert_eq!(systems(&s), [vec!["Flute 1.2.3"], vec!["Flute 1.2", "Piccolo"], vec!["Flute 1.2.3"]]);
+    }
+
+    #[test]
+    fn names_of_shared_staves() {
+        let two = ["1".to_string(), "2".to_string()];
+        assert_eq!(super::shared_name("Flute 2", 1, &two), "Flute 1.2");
+        assert_eq!(super::shared_name("Cl. 2 (A)", 1, &two), "Cl. 1.2 (A)");
+        assert_eq!(super::shared_name("Clarinet in A", 0, &two), "Clarinet in A 1.2");
     }
 }

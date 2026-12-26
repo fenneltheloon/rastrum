@@ -1103,6 +1103,48 @@ pub struct Score {
     /// Where each of `marks` and of `chords` is written.
     pub mark_spans: Vec<Span>,
     pub chord_spans: Vec<Span>,
+    /// Players who share a staff in some systems and not in others.
+    pub condensed: Vec<CondensedGroup>,
+}
+
+/// Players who share a staff only while they are on the same instrument
+/// (see [`crate::condense`]). A system shows the staves whose players are
+/// together in all of it.
+#[derive(Clone, Debug, Hash)]
+pub struct CondensedGroup {
+    /// Per measure, a number for each player: the same for those who can
+    /// share a staff there.
+    pub together: Vec<Vec<usize>>,
+    /// The shared staves, and each player's own.
+    pub staves: Vec<SharedStaff>,
+}
+
+#[derive(Clone, Debug, Hash)]
+pub struct SharedStaff {
+    /// Its players, by their place in the group.
+    pub players: Vec<usize>,
+    /// Its part in the score.
+    pub part: usize,
+    /// Per measure of a shared staff: who plays (`1.`), empty if everyone
+    /// does; `None` where nobody does or the players are apart.
+    pub labels: Vec<Option<String>>,
+}
+
+impl CondensedGroup {
+    /// The staves shown in a system of measures `first..=last`.
+    pub fn shown(&self, first: usize, last: usize) -> Vec<&SharedStaff> {
+        let ids = self.together[first..=last].iter().skip(1).fold(self.together[first].clone(), |a, b| both_together(&a, b));
+        let set = |k: usize| (0..ids.len()).filter(|&o| ids[o] == ids[k]).collect::<Vec<_>>();
+        let shared = |players: &[usize]| self.staves.iter().any(|s| s.players == players);
+        // Music that does not fit on one staff stays on the players' own.
+        self.staves.iter().filter(|s| s.players == set(s.players[0]) || s.players.len() == 1 && !shared(&set(s.players[0]))).collect()
+    }
+}
+
+/// The players who are together in both `a` and `b`, numbered by the first
+/// player of each set.
+pub(crate) fn both_together(a: &[usize], b: &[usize]) -> Vec<usize> {
+    (0..a.len()).map(|k| (0..k).find(|&o| (a[o], b[o]) == (a[k], b[k])).unwrap_or(k)).collect()
 }
 
 impl Score {
@@ -4240,7 +4282,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         }
     }
 
-    let mut score = Score { header: doc.header.clone(), parts, staves, measures, marks, concert, auto_marks, chords, mark_spans, chord_spans };
+    let mut score = Score { header: doc.header.clone(), parts, staves, measures, marks, concert, auto_marks, chords, mark_spans, chord_spans, condensed: vec![] };
     if style.condense.enabled {
         crate::condense::condense(&mut score, style);
     }
