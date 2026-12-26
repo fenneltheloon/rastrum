@@ -603,8 +603,8 @@ pub enum Command {
     CountStart { every: Option<u32>, from: u32, parens: Option<bool>, scope: u32 },
     CountEnd,
     /// `#set instrument(piccolo, name: "…", short: "…")`: the player changes
-    /// instrument from here on.
-    SetInstrument { id: String, name: Option<String>, short: Option<String> },
+    /// instrument from here on. `staff:` says what happens to the staff.
+    SetInstrument { id: String, name: Option<String>, short: Option<String>, staff: Option<StaffChange> },
     /// `#pedals("d c# bb | eb f g a")`: harp pedals from here on.
     Pedals(PedalSpec),
     /// `#drawbars("88 8000 000", manual: lower)`: a drawbar organ's setting
@@ -879,6 +879,30 @@ pub struct OssiaSpec {
     pub label: Option<String>,
     /// `clef:`, else the staff's clef where the ossia starts.
     pub clef: Option<String>,
+}
+
+/// What an instrument change does to the staff (`staff:`,
+/// `instruments.staff`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum StaffChange {
+    /// A staff for each instrument for a percussionist whose instruments
+    /// need different kinds of staff; otherwise the one staff changes.
+    Auto,
+    /// The staff itself changes: its lines, clef, strings and number of staves.
+    Change,
+    /// The new instrument has a staff of its own.
+    New,
+}
+
+impl StaffChange {
+    pub fn parse(s: &str) -> Option<StaffChange> {
+        Some(match s {
+            "auto" => StaffChange::Auto,
+            "change" => StaffChange::Change,
+            "new" => StaffChange::New,
+            _ => return None,
+        })
+    }
 }
 
 /// How a divisi passage is notated.

@@ -201,7 +201,7 @@ pub const ELEMENTS: &[Element] = &[
     text("player-label", &["label"], "Player labels on condensed staves (`1.`, `2.`, `a2`)."),
     text("cue-label", &["cue-label"], "The name over a cue."),
     text("instrument-change", &["instrument-change"], "The warning in the rests before a player changes instrument, *To Piccolo*: its `supplement` and the new instrument's name. Hide it with `#show instrument-change: none`.")
-        .settings(&[("supplement", "instruments.change-supplement"), ("short", "instruments.change-short")]),
+        .settings(&[("supplement", "instruments.change-supplement"), ("short", "instruments.change-short"), ("staff", "instruments.staff"), ("hide-unused", "instruments.hide-unused")]),
     text("instrument-label", &["instrument-label"], "The new instrument's name above its first note after a change. Hide it with `#show instrument-label: none`."),
     text("tab", &["tab"], "Fret numbers on tab staves. Its style settings are the `tab` group.").group("tab")
         .fields_of(&[
@@ -489,6 +489,14 @@ mod tests {
         let names = "#set names(show: full, single-part: true)\n#part(flute)[ c'1 #break #show names: upper\n d ]\n#part(oboe)[ c'1 d ]";
         assert_eq!(upper(names, "name"), ["Flute"]);
         assert_eq!(styled(names).iter().filter(|t| t.0 == "name").count(), 4);
+    }
+
+    #[test]
+    fn rules_reach_a_players_other_staves() {
+        // The glockenspiel's staff has only fillers where the systems start.
+        let src = |rule: &str| format!("#set names(show: full)\n#part(p, instrument: triangle)[ x1 | #break {rule}\n x1 | #set instrument(glockenspiel) d1 |. ]\n#part(violin)[ c''1 | d | e |. ]");
+        assert_eq!(upper(&src("#show names: upper"), "name"), ["Triangle", "Glockenspiel"]);
+        assert_eq!(upper(&format!("#show names.where(text: \"Glockenspiel\"): upper\n{}", src("")), "name"), ["Glockenspiel"]);
     }
 
     #[test]

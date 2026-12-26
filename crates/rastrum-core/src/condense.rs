@@ -438,12 +438,24 @@ fn merge(parts: &[Part], staves: &[Staff], group: &[usize], alike: &[&'static st
         if notation.next().is_some() {
             return None;
         }
+        // Nor one that is there only for some of the player's instruments
+        // (see [`crate::doubling`]).
+        let bars = &players.last()?.bars;
+        let (from, to) = (bars.first()?.start, bars.last()?.end());
+        if players.last()?.place.as_ref().is_some_and(|x| x.spans != [(from, to)]) {
+            return None;
+        }
     }
     // Strung alike: with another tuning or capo, the written notes of one
     // player are not the other's.
-    let strung = |p: usize| parts[p].frets.as_ref().map(|f| (&f.tunings, &f.capos));
-    if group.iter().any(|&p| strung(p) != strung(group[0])) {
-        return None;
+    // Only where they play on the shared staff: a player on the mandolin
+    // elsewhere can still share with one who stays on the guitar.
+    let strung = |p: usize, t: Frac| parts[p].frets.as_ref().map(|f| (f.tuning_at(t), f.capo_at(t)));
+    for (st, &p) in players.iter().zip(group) {
+        let mut played = st.voices.iter().filter(|v| !v.cue).flat_map(|v| &v.events).filter(|e| here[e.measure] && sounds(e));
+        if played.any(|e| strung(p, e.time) != strung(group[0], e.time)) {
+            return None;
+        }
     }
     let bar_starts: Vec<Frac> = players[0].bars.iter().map(|b| b.start).collect();
     if players.iter().any(|s| s.bars.iter().map(|b| b.start).collect::<Vec<_>>() != bar_starts) {
@@ -726,6 +738,8 @@ fn merge(parts: &[Part], staves: &[Staff], group: &[usize], alike: &[&'static st
 
     let mut staff = players[0].clone();
     staff.voices = out;
+    // The shared part's names, not the first player's.
+    staff.place = None;
     let leads = leads(&staff, group, parts, &players, measures, here, alike);
     follow(&mut staff, &players, &leads);
     let part = shared_part(&staff, group, parts, &labels, &leads);
@@ -805,7 +819,7 @@ fn shared_part(staff: &Staff, group: &[usize], parts: &[Part], labels: &[String]
             if now.0.id != instrument.id || (&now.1, &now.2) != (&name, &short) {
                 (instrument, name, short) = now;
                 let (scope, span) = parts[group[k]].changes.iter().rfind(|c| c.time <= time).map(|c| (c.scope, c.span)).unwrap_or_default();
-                part.changes.push(InstrumentChange { time, instrument, name: name.clone(), short: short.clone(), label: name.clone(), label_short: short.clone(), written: time, scope, span });
+                part.changes.push(InstrumentChange { time, instrument, staff: None, slot: 0, name: name.clone(), short: short.clone(), label: name.clone(), label_short: short.clone(), written: time, scope, span });
             }
         }
     }
@@ -1029,6 +1043,31 @@ mod tests {
         let opts = Options { style: json!({"condense.enabled": true}), ..Default::default() };
         let style = crate::resolve_style(&doc, &sources, &opts, &mut diags);
         crate::model::build(&sources, &doc, &opts, &style, &mut diags)
+    }
+
+    #[test]
+    fn players_whose_staff_changes_kind() {
+        let run = |a: &str, b: &str| {
+            let src = format!("#set condense(enabled: true)\n#set tab(show: \"notation\")\n{a}\n{b}\n#part(oboe)[ g1 | g | g |. ]");
+            engrave(&src, &Options::default()).unwrap().systems[0].clone()
+        };
+        let names = |s: &crate::render::SystemOut| s.texts.iter().filter(|t| t.role == "name").map(|t| t.text.clone()).collect::<Vec<_>>();
+        // Guitars that take up the mandolin, together or not: the notation
+        // goes on, and is shared as for any other doubling.
+        let gtr = |n: u8| format!("#part(guitar{n})[ e4 g b e | #set instrument(mandolin) g4 b d g | b a g f |. ]");
+        assert_eq!(names(&run(&gtr(1), &gtr(2))), ["Guitar 1.2", "Oboe"]);
+        // They share where both are on the guitar, though one leaves it.
+        let sys = |k: usize| {
+            let src = format!("#set condense(enabled: true)\n#set tab(show: \"notation\")\n{}\n#part(guitar2)[ c4 e g c | c e g c |. ]\n#part(oboe)[ g1 | g |. ]", "#part(guitar1)[ e4 g b e | #break #set instrument(mandolin) g4 b d g |. ]");
+            names(&engrave(&src, &Options::default()).unwrap().systems[k])
+        };
+        assert_eq!((sys(0), sys(1).len()), (vec!["Guitar 1.2".to_string(), "Oboe".to_string()], 3));
+        // A flautist with a staff for the triangle is on staves of their own.
+        for staff in ["new", "change"] {
+            let second = format!("#part(flute2)[ e'4 f g a | #set instrument(triangle, staff: {staff}) x4 x x x | x1 |. ]");
+            let sys = run("#part(flute1)[ g'4 a b c | d1 | c |. ]", &second);
+            assert_eq!(names(&sys).iter().filter(|n| *n == "Flute").count(), 2, "{:?}", names(&sys));
+        }
     }
 
     #[test]

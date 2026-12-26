@@ -384,3 +384,32 @@ A dynamics line beside staves
         (command_name)
         (body
           (note))))))
+
+========================================
+Instrument changes
+========================================
+
+#part(perc1, instrument: triangle)[ x4 #set instrument(glockenspiel, staff: new) c4 ]
+
+----------------------------------------
+
+(source_file
+  (command
+    (command_name)
+    (arguments
+      (word)
+      (number)
+      (named_argument
+        (argument_name)
+        (word)))
+    (body
+      (word)
+      (bare_duration)
+      (set_rule
+        (word)
+        (arguments
+          (word)
+          (named_argument
+            (argument_name)
+            (word))))
+      (note))))

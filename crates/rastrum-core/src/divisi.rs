@@ -182,7 +182,7 @@ fn fill(st: &Staff, measures: &[Measure], from: Frac, to: Frac, kind: EvKind, sp
 
 /// A voice being assembled from the events of a staff's voices.
 #[derive(Default)]
-struct Out {
+pub(crate) struct Out {
     voice: Voice,
     /// (source voice, source event) → event here.
     map: HashMap<(usize, usize), usize>,
@@ -191,7 +191,7 @@ struct Out {
 }
 
 impl Out {
-    fn push(&mut self, src: Option<(usize, usize)>, e: Event) -> usize {
+    pub(crate) fn push(&mut self, src: Option<(usize, usize)>, e: Event) -> usize {
         let i = self.voice.events.len();
         if let Some(s) = src {
             self.map.insert(s, i);
@@ -200,15 +200,15 @@ impl Out {
         self.voice.events.push(e);
         i
     }
-    fn copy(&mut self, st: &Staff, src: (usize, usize)) -> usize {
+    pub(crate) fn copy(&mut self, st: &Staff, src: (usize, usize)) -> usize {
         let e = st.voices[src.0].events[src.1].clone();
         self.push(Some(src), e)
     }
-    fn end(&self) -> Frac {
+    pub(crate) fn end(&self) -> Frac {
         self.voice.events.last().map_or(Frac::ZERO, |e| e.end())
     }
     /// Carry over the spans of the source voices whose ends are both here.
-    fn finish(mut self, st: &Staff) -> Voice {
+    pub(crate) fn finish(mut self, st: &Staff) -> Voice {
         let map = &self.map;
         let get = |v: usize, i: usize| map.get(&(v, i)).copied();
         let out = &mut self.voice;

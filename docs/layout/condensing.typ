@@ -142,6 +142,8 @@ score, and a player preferably changes staff between systems. In detail:
   each other and both play some instrument: clarinets in A and B♭ share a staff
   in the systems where both are in A.
 - If two of three players stay on the same instrument, they go on sharing.
+- A player who also plays an instrument that needs #cross-link("/guide/doublings.typ", reference: <another-kind-of-staff>)[another kind of staff],
+  such as a flautist with a triangle, is on staves of their own throughout.
 - On a shared staff, #emph[To Piccolo] and the new instrument's name have the
   player's number (#strong[2. To Piccolo]), unless all the players change together.
 - In the first system back on the shared staff, #strong[1.] or #strong[2.] is
