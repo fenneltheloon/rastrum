@@ -195,12 +195,12 @@ shiroa serve --root . --mode static-html --font-path assets/fonts docs
 
 Highlights:
 
-* **Style system**: 125 settings in 18 groups (`page`, `text`, `beams`, `slurs`, `dynamics`, `condense`, …), set in set rules, with `--set key=value`, or Typst's `style:` argument.
+* **Style system**: 126 settings in 18 groups (`page`, `text`, `beams`, `slurs`, `dynamics`, `condense`, …), set in set rules, with `--set key=value`, or Typst's `style:` argument.
 * **Pages**: fitted to the music by default (`auto`), with narrow margins; or any named paper (`a4`, `letter`, `concert`, …) or a custom `230mm x 305mm`.
 * **Text**: Noto Serif by default for all text, titles included (`text.font`; `text.display-font` picks another font for titles); the CLI embeds Noto Serif and Noto Sans as variable fonts (every weight and width). Variable fonts work for text (`weight`, `stretch`, `variations`) and for music (`music.variations`). `--font-path` (or `[fonts] paths` in rastrum.toml) adds your own text and music fonts.
 * **Polymeter**: time and key signatures belong to parts; meters with the same number of beats (3/4 and 9/8, 4/4 and 12/8) line up bar for bar, others where their barlines coincide (`polymeter.align`).
 * **System dividers**: on by default between the systems of scores with ten or more parts (`#set system-dividers(show: none)` turns them off).
-* **Condensed scores**: `condense.enabled` pairs like instruments (a2, 1., 2., chords or voices) and hides empty staves.
+* **Condensed scores**: `condense.enabled` pairs like instruments (a2, 1., 2., chords or voices) hides empty staves, and gives a player who changes instrument a staff of their own.
 * **Multi-file projects**: `#include` parts, lyrics and house styles; `#part(flute)[ #include "parts/flute/2.ras" ]` in a movement for one file per player; an optional `rastrum.toml` so every command works from any folder of the project, compiles one included file in context and rebuilds with `--watch`.
 * **Movements**: `#movement(adagio, title: "Adagio")[ … ]` blocks with headings, tacet lines in part scores, `#attacca`, and bar numbers that restart or run on.
 * **Accidentals**: common-practice, Second Viennese School or modernist duration rules, with cautionary accidentals (plain or in parentheses) for every common case, trill intervals and split-stem altered unisons. See `accidentals`, `cautionary` and related style groups.

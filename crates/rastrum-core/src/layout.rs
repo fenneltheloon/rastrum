@@ -1603,6 +1603,20 @@ impl<'a> Engraver<'a> {
         kind
     }
 
+    /// The barline at the end of measure `mi` in a system that shows the
+    /// staves `vis`: a key change only on staves left out of it (see
+    /// [`crate::model::CondensedGroup`]) makes no double barline.
+    fn bar_end_kind_on(&self, mi: usize, vis: &[bool]) -> BarType {
+        let kind = self.bar_end_kind(mi);
+        let s = self.s;
+        if s.condensed.is_empty() || kind != BarType::Double || s.measures[mi].bar_end == BarType::Double || s.measures[mi].time.is_free() != s.measures[mi + 1].time.is_free() {
+            return kind;
+        }
+        let t = s.measures[mi + 1].start;
+        let seen = s.staves.iter().zip(vis).any(|(st, v)| *v && st.bars.iter().any(|b| b.start == t && b.key_change));
+        if seen { kind } else { BarType::Single }
+    }
+
     /// Whether a bar divided between systems is marked where it breaks off.
     fn split_bar_mark(&self) -> bool {
         match self.st.barlines.split_bar_mark.as_str() {
@@ -2209,6 +2223,16 @@ impl<'a> Engraver<'a> {
             }
         }
         self.show_places(&mut vis, m_first, m_last);
+        // Players who are on different instruments in the system are on staves
+        // of their own, and otherwise on a shared one.
+        for g in &s.condensed {
+            let shown: Vec<usize> = g.shown(m_first, m_last).iter().map(|x| x.part).collect();
+            for x in g.staves.iter().filter(|x| !shown.contains(&x.part)) {
+                for si in s.parts[x.part].staves.clone() {
+                    vis[si] = false;
+                }
+            }
+        }
         // Tacet players shown for the movement's first system only.
         if sys_index > 0 {
             for p in s.parts.iter().filter(|p| p.tacet) {
@@ -2220,6 +2244,7 @@ impl<'a> Engraver<'a> {
         if !hide || (sys_index == 0 && !self.st.staves.hide_empty_first_system) || s.parts.len() < 2 {
             return vis;
         }
+        let lead = vis.iter().position(|v| *v).unwrap_or(0);
         for p in s.parts.iter().filter(|p| !p.tacet) {
             let empty = s.staves[p.staves.clone()].iter().enumerate().filter(|(k, _)| vis[p.staves.start + k]).all(|(_, st)| {
                 st.voices.iter().all(|v| v.events.iter().filter(|e| e.measure >= m_first && e.measure <= m_last).all(|e| e.kind != EvKind::Note))
@@ -2231,7 +2256,7 @@ impl<'a> Engraver<'a> {
             }
         }
         if vis.iter().all(|v| !v) {
-            vis[0] = true;
+            vis[lead] = true;
         }
         vis
     }
@@ -2537,7 +2562,12 @@ impl<'a> Engraver<'a> {
             "none" => false,
             _ => {
                 let full_score = !self.o.is_part_score() && matches!(self.st.layout.template.as_str(), "" | "score");
-                let parts: std::collections::BTreeSet<usize> = self.s.staves.iter().map(|s| s.part).collect();
+                let mut parts: std::collections::BTreeSet<usize> = self.s.staves.iter().map(|s| s.part).collect();
+                // Of the staves that take turns, count those of one system.
+                for g in &self.s.condensed {
+                    let shown: Vec<usize> = g.shown(0, 0).iter().map(|x| x.part).collect();
+                    parts.retain(|p| shown.contains(p) || g.staves.iter().all(|x| x.part != *p));
+                }
                 full_score && parts.len() >= st.min_parts as usize && parts.iter().any(|&p| self.s.parts[p].family != Family::Voice)
             }
         }
@@ -2672,7 +2702,7 @@ impl<'a> Engraver<'a> {
                 let through = o.segments.iter().any(|g| g.0 < t && t <= g.1);
                 let starts = o.segments.iter().any(|g| g.0 == t) && ui + 1 < plan.units.end;
                 if through {
-                    let kind = self.bar_end_kind(u.last);
+                    let kind = self.bar_end_kind_on(u.last, vis);
                     let kind = if matches!(kind, BarType::RepeatEnd | BarType::RepeatStart | BarType::RepeatBoth) { BarType::Single } else { kind };
                     self.barline(c, x, self.staff_top(mids, si), self.staff_bot(mids, si), kind, &[mids[si]], &[&s.staves[si]]);
                 }
@@ -2702,7 +2732,7 @@ impl<'a> Engraver<'a> {
         for ui in plan.units.clone() {
             let u = &self.units[ui];
             let x = self.unit_end_x(plan, ui);
-            let mut kind = self.bar_end_kind(u.last);
+            let mut kind = self.bar_end_kind_on(u.last, vis);
             let next_repeat = u.last + 1 < s.measures.len() && s.measures[u.last + 1].repeat_start && ui + 1 < plan.units.end;
             if next_repeat {
                 kind = if kind == BarType::RepeatEnd { BarType::RepeatBoth } else { BarType::RepeatStart };
@@ -3186,6 +3216,22 @@ impl<'a> Engraver<'a> {
             let y = c.top_over(x, x + w).min(-2.5) - 0.5;
             c.text(x, y, label, size, "start", "normal", "label");
         }
+    }
+
+    /// The label of a passage where some of a shared staff's players rest,
+    /// said again in the first system after they were on staves of their own:
+    /// the measure it goes in, and who plays.
+    fn restated_label(&self, si: usize, m_first: usize, m_last: usize) -> Option<(usize, &str)> {
+        let s = self.s;
+        let pi = s.staves[si].part;
+        let (g, x) = s.condensed.iter().find_map(|g| Some((g, g.staves.iter().find(|x| x.part == pi && x.players.len() > 1)?)))?;
+        let at = self.system_times.iter().position(|t| t.0 == s.measures[m_first].start)?;
+        let (from, to) = *self.system_times.get(at.checked_sub(1)?)?;
+        let last = (0..m_first).rfind(|&m| s.measures[m].start < to)?;
+        if g.shown(s.measure_at(from), last).iter().any(|y| y.players == x.players) {
+            return None;
+        }
+        (m_first..=m_last).find_map(|m| x.labels[m].as_deref().map(|l| (m, l))).filter(|l| !l.1.is_empty())
     }
 
     /// Gould's traditional layout of divided staves: `div.` at the start of
@@ -4771,9 +4817,16 @@ impl<'a> Engraver<'a> {
         };
         let music_voices: Vec<usize> = (0..st.voices.len()).filter(|&vi| !st.voices[vi].cue).collect();
         let mut items: Vec<(f64, usize, usize)> = vec![];
+        // The first note of a passage whose players are named again.
+        let restated = self.restated_label(si, m_first, m_last).and_then(|(m, l)| {
+            let ei = st.voices.first()?.events.iter().position(|e| e.measure == m && e.kind == EvKind::Note)?;
+            let labelled = st.voices[0].events.iter().any(|e| e.measure == m && !e.labels.is_empty());
+            (!labelled).then(|| (ei, l.to_string()))
+        });
         for (vi, v) in st.voices.iter().enumerate() {
             for (ei, e) in v.events.iter().enumerate() {
-                if in_sys(e.measure) && (!e.labels.is_empty() || !e.texts.is_empty()) {
+                let again = vi == 0 && restated.as_ref().is_some_and(|r| r.0 == ei);
+                if in_sys(e.measure) && (again || !e.labels.is_empty() || !e.texts.is_empty()) {
                     items.push((self.ex(plan, si, vi, ei), vi, ei));
                 }
             }
@@ -4785,7 +4838,8 @@ impl<'a> Engraver<'a> {
             // clears the ones before it, which are on the canvas.
             // The lower voice of a staff with several voices puts its text below.
             let lower_voice = music_voices.len() > 1 && music_voices.iter().position(|&v| v == vi).is_some_and(|k| k > 0);
-            for (n, l) in e.labels.iter().enumerate() {
+            let again = restated.iter().filter(|r| vi == 0 && r.0 == ei).map(|r| &r.1);
+            for (n, l) in again.chain(&e.labels).enumerate() {
                 let w = Text::plain("label", c.scope, l, ts.label_size).width();
                 let y = if n == 0 && e.cue_end {
                     clear(x, x + w, ts.label_size, cue_at(c, x, x + w, ts.label_size, lower_voice), !lower_voice)
