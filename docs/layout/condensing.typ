@@ -118,9 +118,9 @@ where the instruments differ, and the shared staff comes back afterwards:
 ]
 #part(flute2, name: "Flute 2", short: "Fl. 2")[
   e4 f g a | r1 |
-  #set instrument(piccolo)
+  #instrument-change(piccolo)
   e'4 d c b | c1 |
-  #set instrument(flute)
+  #instrument-change(flute)
   r1 | b,1 |.
 ]
 #part(oboe)[ g1 | g | g | f | f | g |. ]

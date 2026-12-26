@@ -728,7 +728,7 @@
   let middle = if items.len() > 0 { stack(dir: ttb, ..items) } else { [] }
   let hs = size("header-size", 11)
   let left-col = ("lyricist", "poet").filter(k => get(k) != none).map(k => show-as(k, hs))
-  if get("instrument") != none and not part-name { left-col.push(text(size: hs, style: "italic", styled("part-name", get("instrument"), rules, scope: scope))) }
+  if get("instrument") != none and not part-name { left-col.push(show-as("instrument", hs)) }
   let right-col = ("composer", "arranger", "opus").filter(k => get(k) != none).map(k => show-as(k, hs))
   let credits = (left-col, right-col).filter(c => c.len() > 0)
 
