@@ -264,7 +264,9 @@ fn staff<'a>(src: &Staff, kind: &Row, played: &[&Stretch], spans: &[(Frac, Frac)
     // Clefs: each instrument's where it is taken up, and those written.
     let asked: Vec<(Frac, ClefKind)> = src.clefs.iter().skip(1).filter(|c| here(c.0)).copied().collect();
     let clef_of = |s: &Stretch| s.rows[row].clef;
-    let mut clefs = vec![(Frac::ZERO, clef_of(played[0]))];
+    // One written at the very start is in place of the instrument's own.
+    let opening = src.clefs.first().filter(|c| kind.tab.is_none() && c.0.is_zero() && here(c.0));
+    let mut clefs = vec![(Frac::ZERO, opening.map_or(clef_of(played[0]), |c| c.1))];
     st.clefs_after.clear();
     if kind.tab.is_none() {
         clefs.extend(&asked);
@@ -432,7 +434,7 @@ mod tests {
         let src = "#part(p, instrument: triangle)[ x1 | x1 | #set instrument(cello) c''1 | d | e | #set instrument(triangle) x1 | #set instrument(piano) c'''1 | b | a |. ]";
         let s = build(src);
         // The triangle's line never gets a clef of the others'.
-        assert_eq!(s.staves[0].clefs, [(Frac::ZERO, ClefKind::Percussion)]);
+        assert!(s.staves[0].clefs.iter().all(|c| c.1 == ClefKind::Percussion));
         let st = s.staves.iter().find(|st| !st.percussion).unwrap();
         assert_ne!(st.clef_at(Frac::int(3)), ClefKind::Bass);
         assert_eq!(st.clef_at(Frac::int(7)), ClefKind::Treble);

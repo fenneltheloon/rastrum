@@ -221,6 +221,10 @@ number of staves, the first note is read as at the start of a part: near the
 middle line of the new instrument's clef. Drum names are those of the new
 instrument's staff.
 
+#cross-link("/guide/clefs.typ")[Clefs and octave lines] are chosen for the instrument in
+hand, and a `#clef` written for one instrument does not carry over to one that needs
+another kind of staff.
+
 Write such a change in the first voice of the part's first staff; the other
 voices and staves follow it. In a further voice that itself goes from drums to
 pitches, repeat the `#set instrument(…)`.
