@@ -86,9 +86,22 @@
   files
 }
 
+#let _std-names = dictionary(std).keys()
+
+/// What the plugin needs to know of this Typst to find mistakes in a score's
+/// markup, `text()` arguments and show rules, and report them where they are
+/// written: a package cannot catch the errors of `eval`. `scope`: the names
+/// rules and header fields may use (`none`: not known); `header`: whether the
+/// header fields are typeset.
+#let _typst-host(scope: none, header: true) = {
+  let v = sys.version
+  (version: (v.major, v.minor, v.patch), names: _std-names, scope: if scope != none { scope.keys() }, header: header)
+}
+
 /// The plugin's arguments for `engrave`, whose options these are.
-/// `text-extents`: the room texts take as Typst measured it, by key; `measure-all`: ask for
-/// every text to measure (see `engrave-measured`).
+/// `text-extents`: the room texts take as Typst measured it, by key;
+/// `measure-all`: ask for every text to measure (see `engrave-measured`);
+/// `typst-host`: see `_typst-host`.
 #let _engrave-args(  source,
   width: none,
   line-width: none,
@@ -105,10 +118,11 @@
   music-font-metadata: none,
   text-extents: (:),
   measure-all: false,
+  typst-host: _typst-host(),
 ) = {
   let src = _to-string(source)
   let files = load-includes(src, loader: loader, files: files)
-  let opts = (style: style)
+  let opts = (style: style, typst: typst-host)
   if name != none { opts.insert("name", str(name)) }
   if width != none { opts.insert("width", float(width)) }
   if line-width != none { opts.insert("line-width-mm", line-width / 1mm) }
@@ -172,7 +186,7 @@
 #let check(source, loader: none, files: (:)) = {
   let src = _to-string(source)
   let files = load-includes(src, loader: loader, files: files)
-  json(_plugin().check(bytes(src), bytes(json.encode(files))))
+  json(_plugin().check(bytes(src), bytes(json.encode(files)), bytes(json.encode((typst: _typst-host())))))
 }
 
 /// Engrave as `engrave` does, but report instead of failing: `(ok, text)`,
@@ -182,7 +196,7 @@
 #let diagnose(source, style: (:), part: none, template: none, loader: none, files: (:), name: none) = {
   let src = _to-string(source)
   let files = load-includes(src, loader: loader, files: files)
-  let opts = (style: style)
+  let opts = (style: style, typst: _typst-host())
   if name != none { opts.insert("name", str(name)) }
   if part != none { opts.insert("part", str(part)) }
   if template != none { opts.insert("template", str(template)) }
@@ -499,17 +513,19 @@
 
 /// Engrave as `engrave` does, with the real widths and heights of staff and
 /// system text: Typst measures them under the score's rules, so they neither
-/// collide nor leave gaps, whatever the font, size, frame or markup. Takes `engrave`'s options, and the
-/// `styles`, `font` and `scope` the engraving will be rendered with. Call in
-/// `context`.
-#let engrave-measured(source, styles: default-styles, font: auto, scope: (:), loader: none, files: (:), ..options) = {
+/// collide nor leave gaps, whatever the font, size, frame or markup. Takes
+/// `engrave`'s options, and the `styles`, `font` and `scope` the engraving
+/// will be rendered with. With `header: false`, mistakes in the header fields
+/// are no errors, for a layout that leaves them out. Call in `context`.
+#let engrave-measured(source, styles: default-styles, font: auto, scope: (:), loader: none, files: (:), header: true, ..options) = {
   let src = _to-string(source)
+  let host = _typst-host(scope: scope, header: header)
   let files = load-includes(src, loader: loader, files: files)
   // With fonts or styles of the document's own, no estimate holds.
   let all = font != auto or styles != default-styles
-  let req = json(_plugin().texts(.._engrave-args(src, files: files, measure-all: all, ..options)))
+  let req = json(_plugin().texts(.._engrave-args(src, files: files, measure-all: all, typst-host: host, ..options)))
   let extents = measure-texts(req, styles: styles, font: font, scope: scope)
-  engrave(src, files: files, text-extents: extents, ..options)
+  engrave(src, files: files, text-extents: extents, typst-host: host, ..options)
 }
 
 /// The staff space an engraving was made for.
@@ -814,7 +830,7 @@
   let st = style
   if staff-space != auto { st.insert("page.staff-space", _mm(staff-space)) }
   let draw(w) = {
-    let data = engrave-measured(src, line-width: w, style: st, files: files, styles: styles, font: font, scope: scope, ..options)
+    let data = engrave-measured(src, line-width: w, style: st, files: files, styles: styles, font: font, scope: scope, header: header, ..options)
     if header { title-block(data.header, style: data.style, font: font, rules: _scope-rules(data, 0), scope: scope) }
     // A single movement shows its heading only with `header: true`.
     let headings = header or data.at("movements", default: ()).len() > 1

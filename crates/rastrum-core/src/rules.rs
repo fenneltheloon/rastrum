@@ -335,7 +335,7 @@ pub struct RuleOut {
 
 impl RuleOut {
     /// Whether the rule applies to a text of `role`, whatever its fields.
-    pub(crate) fn applies(&self, role: &str) -> bool {
+    pub fn applies(&self, role: &str) -> bool {
         self.roles.iter().any(|r| *r == role || *r == "*") || (self.kind == RuleKind::Show && self.roles.is_empty())
     }
 }

@@ -202,7 +202,7 @@
   let opts = (style: style, part: part, template: template, files: files)
   // Straight to the plugin: a file the page does not define is an error the
   // example shows, as the command line shows it.
-  let o = (style: style, name: "score.ras")
+  let o = (style: style, name: "score.ras", typst: rastrum._typst-host())
   if part != none { o.insert("part", part) }
   if template != none { o.insert("template", template) }
   let report = json(rastrum._plugin().diagnose(bytes(src), bytes(json.encode(o)), bytes(json.encode(files))))
