@@ -120,8 +120,13 @@ error[E0204]: unknown variable: foo
 ```
 
 `rastrum check` and the language server check all of this too, including text
-that is not in the score being compiled. In the Typst package, such a mistake is
-reported by Typst inside the package.
+that is not in the score being compiled.
+
+In the #cross-link("/integration/typst.typ", reference: <errors>)[Typst package],
+syntax errors (an unclosed `*`) and unknown names are reported in the same way.
+Other mistakes, such as an argument of the wrong type (`#text(size: red)[…]` in markup),
+are reported by Typst inside the package, which has no way to catch them:
+`rastrum check` shows where they are.
 
 = In Typst and as data
 <in-typst-and-as-data>

@@ -6,6 +6,7 @@
 //! while diagnostics can still name the file they come from.
 
 use crate::ast::Span;
+use crate::diagnostic::Diagnostic;
 
 /// Loads an included file. The path is relative to the main file's folder
 /// (already joined with the including file's folder and normalized).
@@ -76,6 +77,25 @@ impl TypstSource {
         }
         let start = self.span.start + range.start - at;
         Span { start, end: (self.span.start + range.end.min(at + len) - at).max(start + 1) }
+    }
+
+    /// A Typst error at the bytes `range` of [`program`], reported where the
+    /// code is written (E0204).
+    ///
+    /// [`program`]: TypstSource::program
+    pub fn error(&self, sources: &Sources, range: std::ops::Range<usize>, message: String, hints: Vec<String>) -> Diagnostic {
+        let (label, note) = match self.kind {
+            TypstKind::Text => ("in this Typst markup", "staff and system text in brackets is Typst markup"),
+            TypstKind::Header => ("in this Typst markup", "a header field in brackets is Typst markup"),
+            TypstKind::Argument => ("in this Typst value", "this is an argument of Typst's `text()`"),
+            TypstKind::Rule => ("in this Typst code", "show rules on text are Typst code, which Typst evaluates on the text they select"),
+        };
+        let mut d = Diagnostic::error(sources, self.span_of(range), message);
+        d.code = crate::codes::E0204;
+        d.label = label.into();
+        d.help = hints;
+        d.notes.push(note.into());
+        d
     }
 }
 

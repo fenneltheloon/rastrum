@@ -637,18 +637,8 @@ fn markup_diagnostics(engraved: Option<&rastrum_core::Output>, files: &dyn rastr
     let unwritten = results.split_off(sources.typst.len());
     let mut out: Vec<Diagnostic> = vec![];
     for (t, errors) in sources.typst.iter().zip(results) {
-        let (label, note) = match t.kind {
-            TypstKind::Text => ("in this Typst markup", "staff and system text in brackets is Typst markup"),
-            TypstKind::Header => ("in this Typst markup", "a header field in brackets is Typst markup"),
-            TypstKind::Argument => ("in this Typst value", "this is an argument of Typst's `text()`"),
-            TypstKind::Rule => ("in this Typst code", "show rules on text are Typst code, which Typst evaluates on the text they select"),
-        };
         for (range, msg, hints) in errors {
-            let mut d = Diagnostic::error(sources, t.span_of(range), msg);
-            d.code = rastrum_core::codes::E0204;
-            d.label = label.into();
-            d.help = hints;
-            d.notes.push(note.into());
+            let d = t.error(sources, range, msg, hints);
             // A file included twice is read twice.
             if !out.iter().any(|o| (&o.file, o.start, o.end, &o.message) == (&d.file, d.start, d.end, &d.message)) {
                 out.push(d);
