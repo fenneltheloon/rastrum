@@ -49,7 +49,7 @@ struct Cli {
     #[arg(long, value_delimiter = ',', value_name = "LIST")]
     languages: Option<Vec<String>>,
     /// Music fonts to download, besides the built-in Bravura: a
-    /// comma-separated list of leland, petaluma, finale-maestro,
+    /// comma-separated list of leland, petaluma, emmentaler, finale-maestro,
     /// finale-broadway, musejazz, leipzig, sebastian and gootville, or `all`
     /// or `none` (the default).
     #[arg(long, value_delimiter = ',', value_name = "LIST")]
@@ -122,7 +122,7 @@ fn real_main(cli: Cli) -> Result<ExitCode, String> {
             println!("  {:<16} {:<24} {} (built in)", "", b.covers, b.family);
         }
         for m in fonts::MUSIC_FONTS {
-            println!("  {:<16} {:<24} {} ({})", m.key, m.pack.family, m.summary, fonts::megabytes(m.pack.size()));
+            println!("  {:<16} {:<24} {} ({})", m.key, m.name, m.summary, fonts::megabytes(m.pack.size()));
         }
         return Ok(ExitCode::SUCCESS);
     }

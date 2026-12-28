@@ -145,6 +145,7 @@ where the font's designer put them.
   table.header([Font], [`--music-fonts`], [Style]),
   [Leland], [`leland`], [MuseScore's default, after Leland Smith's SCORE; with Edwin, its text font],
   [Petaluma], [`petaluma`], [handwritten, after the Real Book; with Petaluma Script for the text],
+  [Emmentaler], [`emmentaler`], [LilyPond's font, in MuseScore's SMuFL version, called MScore],
   [Finale Maestro], [`finale-maestro`], [the classic Finale look],
   [Finale Broadway], [`finale-broadway`], [handwritten Broadway copyist style; with Finale Broadway Text],
   [MuseJazz], [`musejazz`], [handwritten jazz charts; with MuseJazz Text],
@@ -152,6 +153,13 @@ where the font's designer put them.
   [Sebastian], [`sebastian`], [a traditional engraved look],
   [Gootville], [`gootville`], [rounded and bold, after LilyPond's Gonville],
 )
+
+LilyPond's own Emmentaler files are not SMuFL fonts, so the installer gets the
+version MuseScore converted. Its family name is MScore, so a score asks for it with
+`#set music(font: "MScore")`.
+
+Most of these fonts have fewer symbols than Bravura. Rastrum draws the ones a
+font lacks from Bravura, with a warning.
 
 Installing a music font does not change your scores: name it in the score
 (see #cross-link("/layout/text.typ", reference: <the-music-font>)[The music font]),
@@ -170,8 +178,9 @@ the standard SMuFL folder, `~/.local/share/SMuFL/Fonts` on Linux (see
 the others). To remove a font, delete its files.
 
 They come from the projects that publish them (Google Fonts, MuseScore,
-Steinberg, RISM and Sebastian's authors), all under the SIL Open Font
-License. The installer fetches one fixed version of each and checks its SHA-256,
+Steinberg, RISM and Sebastian's authors), under the SIL Open Font
+License, except MScore, which is under the GNU GPL with an exception for
+documents that use the font: your scores are not affected. The installer fetches one fixed version of each and checks its SHA-256,
 and leaves alone a font that is already there. If a download fails, the
 rest of the installation goes on; run the installer again for that font.
 
@@ -243,7 +252,7 @@ name them. Other options change that:
   [`--languages LIST`],
   [languages to download Noto fonts for, as tags or names (`ja`, `Japanese`), separated by commas; or `detected` (the languages your computer is set to), `all`, `none`. Default: `detected` in the interactive installer, `none` with `--yes`],
   [`--music-fonts LIST`],
-  [music fonts to download: `leland`, `petaluma`, `finale-maestro`, `finale-broadway`, `musejazz`, `leipzig`, `sebastian`, `gootville`, separated by commas; or `all`, `none` (the default)],
+  [music fonts to download: `leland`, `petaluma`, `emmentaler`, `finale-maestro`, `finale-broadway`, `musejazz`, `leipzig`, `sebastian`, `gootville`, separated by commas; or `all`, `none` (the default)],
   [`--list-fonts`],
   [list the languages and music fonts, and stop],
   [`--no-build`],

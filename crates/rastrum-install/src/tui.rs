@@ -531,7 +531,7 @@ impl App {
             .map(|(m, on)| {
                 ListItem::new(Line::from(vec![
                     Self::checkbox(*on),
-                    Span::raw(format!("{:<24}", m.pack.family)),
+                    Span::raw(format!("{:<24}", m.name)),
                     Span::styled(format!("{:>8}", fonts::megabytes(m.pack.size())), Style::new().dark_gray()),
                 ]))
             })
@@ -689,7 +689,7 @@ impl App {
                 )],
                 Screen::MusicFonts => match self.music_fonts.get(self.selected()) {
                     Some((m, _)) => vec![
-                        Line::raw(format!("{}: {}.", m.pack.family, m.summary)),
+                        Line::raw(format!("{}: {}.", m.name, m.summary)),
                         Line::raw(format!("Use it in a score with #set music(font: \"{}\"). Bravura, the default, is built in.", m.pack.family)),
                     ],
                     None => vec![],

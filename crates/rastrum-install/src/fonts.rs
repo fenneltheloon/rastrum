@@ -51,6 +51,8 @@ pub struct Language {
 pub struct MusicFont {
     /// For `--music-fonts`.
     pub key: &'static str,
+    /// As the installer lists it. Scores name the pack's family.
+    pub name: &'static str,
     pub summary: &'static str,
     pub pack: Pack,
 }
@@ -399,6 +401,7 @@ pub static LANGUAGES: &[Language] = &[
 pub static MUSIC_FONTS: &[MusicFont] = &[
     MusicFont {
         key: "leland",
+        name: "Leland",
         summary: "MuseScore's default, after Leland Smith's SCORE; with Edwin, its text font",
         pack: Pack {
             family: "Leland",
@@ -414,6 +417,7 @@ pub static MUSIC_FONTS: &[MusicFont] = &[
     },
     MusicFont {
         key: "petaluma",
+        name: "Petaluma",
         summary: "handwritten, after the Real Book; with Petaluma Script for the text",
         pack: Pack {
             family: "Petaluma",
@@ -425,7 +429,20 @@ pub static MUSIC_FONTS: &[MusicFont] = &[
         },
     },
     MusicFont {
+        key: "emmentaler",
+        name: "Emmentaler (MScore)",
+        summary: "LilyPond's font, in MuseScore's SMuFL version, called MScore",
+        pack: Pack {
+            family: "MScore",
+            files: &[
+                font(MUSESCORE, "fonts/mscore/MScore.otf", 168000, "15233615956e93f9f5295b8a6602a5add1216f462c03a6b6852255e135f16336"),
+                metadata(MUSESCORE, "fonts/mscore/metadata.json", 110324, "7f6646e640ff5e0d601c08cd60c6eb04bfef187a174ae286e620d667ba747f7a"),
+            ],
+        },
+    },
+    MusicFont {
         key: "finale-maestro",
+        name: "Finale Maestro",
         summary: "the classic Finale look",
         pack: Pack {
             family: "Finale Maestro",
@@ -437,6 +454,7 @@ pub static MUSIC_FONTS: &[MusicFont] = &[
     },
     MusicFont {
         key: "finale-broadway",
+        name: "Finale Broadway",
         summary: "handwritten Broadway copyist style; with Finale Broadway Text",
         pack: Pack {
             family: "Finale Broadway",
@@ -449,6 +467,7 @@ pub static MUSIC_FONTS: &[MusicFont] = &[
     },
     MusicFont {
         key: "musejazz",
+        name: "MuseJazz",
         summary: "handwritten jazz charts; with MuseJazz Text",
         pack: Pack {
             family: "MuseJazz",
@@ -461,6 +480,7 @@ pub static MUSIC_FONTS: &[MusicFont] = &[
     },
     MusicFont {
         key: "leipzig",
+        name: "Leipzig",
         summary: "Verovio's default, a traditional engraved look",
         pack: Pack {
             family: "Leipzig",
@@ -472,6 +492,7 @@ pub static MUSIC_FONTS: &[MusicFont] = &[
     },
     MusicFont {
         key: "sebastian",
+        name: "Sebastian",
         summary: "a traditional engraved look",
         pack: Pack {
             family: "Sebastian",
@@ -483,6 +504,7 @@ pub static MUSIC_FONTS: &[MusicFont] = &[
     },
     MusicFont {
         key: "gootville",
+        name: "Gootville",
         summary: "rounded and bold, after LilyPond's Gonville",
         pack: Pack {
             family: "Gootville",
