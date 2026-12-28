@@ -347,6 +347,7 @@ fn voice(src: &Staff, vi: usize, here: &dyn Fn(Frac) -> bool, spans: &[(Frac, Fr
     new.cue = v.cue;
     new.dyn_line = v.dyn_line;
     new.chords = v.chords;
+    new.symbols = v.symbols;
     new.divisi = v.divisi;
     new.ossia = v.ossia;
     new.slot = v.slot;

@@ -6,7 +6,7 @@ use super::part::{decimal, hidden, side, PartWriter, Rank, What};
 use super::spans::{ottavas, Kind};
 use super::text;
 use super::xml::{Attrs, Xml};
-use crate::ast::{DrawbarSpec, LineText, Placement, StopJambSpec};
+use crate::ast::{DrawbarSpec, LineText, Placement, StopJambSpec, SymbolKind};
 use crate::model::{dur_value, Event, HarpPedals, Mark, Staff, TextLine, Voice};
 use crate::pitch::{Frac, STEP_NAMES};
 use crate::tweak::Obj;
@@ -271,9 +271,13 @@ impl PartWriter<'_> {
         // pedal is down.
         let mut harp = [None; 7];
         let mut down = false;
+        if v.symbols != SymbolKind::Chords {
+            let line = v.events.iter().filter_map(|e| Some((e.time, e.chord_symbol.as_deref()?, self.shown(at.0, e.measure) && !hidden(e.tweak(Obj::Symbol(v.symbols))))));
+            self.analysis(at, v.symbols, &line.collect::<Vec<_>>(), v.chords.unwrap_or(false));
+        }
         for e in &v.events {
             let shown = self.shown(at.0, e.measure);
-            if let Some(text) = e.chord_symbol.as_deref().filter(|_| shown && !hidden(e.tweak(Obj::ChordSymbol))) {
+            if let Some(text) = e.chord_symbol.as_deref().filter(|_| v.symbols == SymbolKind::Chords && shown && !hidden(e.tweak(Obj::Symbol(SymbolKind::Chords)))) {
                 // A cue has its chord symbols as it writes them.
                 let iv = if v.cue { crate::pitch::Interval::UNISON } else { st.chord_transposition_at(e.time) };
                 self.harmony(at.0, at.1, e.time, text, iv, v.chords.unwrap_or(true));

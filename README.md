@@ -77,6 +77,8 @@ In a Typst document (copy or symlink `typst/rastrum` to your local package direc
 | `[` `]` | manual beam |
 | `|` `||` `|.` `|:` `:|` `:|:` `|!` | barlines; `|` is also a bar check, the others can stand inside a bar |
 | `#chords[ Cmaj7 s2 F s2 ]` | chord symbols on spacers, beside a staff or (at the top level) for the whole score (`b`/`#` render as ♭/♯) |
+| `#numerals[ I 2 V6/5 2 ]` `c4 #numeral[V7]` | Roman numerals, as a line like `#chords` or on a note |
+| `#figured-bass[ <6>2 <6 4>2 ]` `c4 #figures[6]` | figured bass, as a line like `#chords` or on a note |
 | `#tuplet(3)[ c8 d e ]`, `#tuplet(5:4)[ … ]` | tuplets, one for each three (or five) notes (`#tuplet(3:2)[ … ]` also works; `unit: 8` names the note value counted) |
 
 Durations carry forward, so `c4 d e f` is four quarter notes.

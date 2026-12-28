@@ -51,6 +51,8 @@
     - #chapter("guide/percussion.typ")[Percussion]
     - #chapter("guide/lyrics.typ")[Lyrics]
     - #chapter("guide/chord-symbols.typ")[Chord symbols]
+    - #chapter("guide/roman-numerals.typ")[Roman numerals]
+    - #chapter("guide/figured-bass.typ")[Figured bass]
     - #chapter("guide/text.typ")[Staff and system text]
     - #chapter("guide/marks.typ")[Tempo and rehearsal marks]
     - #chapter("guide/repeats.typ")[Repeats and endings]

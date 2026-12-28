@@ -35,7 +35,7 @@ use crate::Options;
 /// is worked out from estimates (lyrics, chord symbols, names), or the text
 /// is a few digits or letters.
 const ESTIMATED: &[&str] = &[
-    "lyric", "chord", "name", "measure-number", "tuplet", "count", "tab", "tuning", "volta", "ottava", "fingering", "pluck", "string-number", "bend", "slide", "slur-letter", "tacet",
+    "lyric", "chord", "numeral", "figured-bass", "name", "measure-number", "tuplet", "count", "tab", "tuning", "volta", "ottava", "fingering", "pluck", "string-number", "bend", "slide", "slur-letter", "tacet",
 ];
 
 /// Extents closer to the estimate than this (in staff spaces) change nothing

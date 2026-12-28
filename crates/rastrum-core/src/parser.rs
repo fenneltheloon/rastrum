@@ -46,7 +46,7 @@ pub const HEADER_KEYS: &[&str] = &[
 /// ([`HEADER_KEYS`]) are set with `#set info(…)`; the old `#title[…]` is an error.
 pub const STRUCTURE: &[&str] = &[
     "part", "staff", "voice", "dynamics", "chords", "lyrics", "global", "movement", "tacet", "let", "include", "style", "score", "parts",
-    "lyric", "chord-symbol",
+    "lyric", "chord-symbol", "numerals", "numeral", "figured-bass", "figures",
 ];
 
 /// The command spelling of an old bare statement, for the error message:
@@ -108,7 +108,7 @@ fn legacy_hint(word: &str, head: &str) -> String {
 pub use crate::commands::DYNAMICS;
 
 /// Parse a single self-contained source (includes are reported as errors).
-/// Music that is nothing but `#dynamics[ … ]` and `#chords[ … ]` lines (and no notes of its own).
+/// Music that is nothing but `#dynamics[ … ]`, `#chords[ … ]` and such lines (and no notes of its own).
 fn only_lines(items: &[Item]) -> bool {
     !items.is_empty() && items.iter().all(|i| matches!(i, Item::DynamicsLine { .. } | Item::ChordsLine { .. }))
 }
@@ -142,8 +142,9 @@ pub fn parse_project(src: &str, loader: Loader) -> (Document, Vec<Diagnostic>, S
         cur_part: None,
         outer_vars: None,
         global_span: None,
-        chords_span: None,
+        symbols_span: None,
         chord_symbols: 0,
+        symbol_line: None,
         spacer_line: None,
         owners: vec![],
         legacy_body: false,
@@ -220,11 +221,15 @@ struct Parser<'l> {
     outer_vars: Option<Vec<String>>,
     /// Where a work-level `#global[ … ]` was written.
     global_span: Option<Span>,
-    /// Where a work-level system `#chords[ … ]` was written.
-    chords_span: Option<Span>,
+    /// Where a work-level system `#chords[ … ]`, `#numerals[ … ]` or
+    /// `#figured-bass[ … ]` was written.
+    symbols_span: Option<(SymbolKind, Span)>,
     /// Inside a `#chords[ … ]` line or a `#let` body: a quoted string in
     /// music is a chord symbol (elsewhere it is an error).
     chord_symbols: u32,
+    /// Which of these lines it is. In a `#let` body, `None`: what a symbol
+    /// means is settled by the line that uses the variable.
+    symbol_line: Option<SymbolKind>,
     /// Inside a line that holds only spacers (`#dynamics`, `#chords`,
     /// `#global`): a bare duration is a spacer (`#dynamics[ 2 2-< | 1-f ]`)
     /// and `*n` is `n` bars of spacer. Text, and in a dynamics line dynamics
@@ -748,7 +753,7 @@ impl<'l> Parser<'l> {
                 continue;
             }
             match word.as_str() {
-                w if HEADER_KEYS.contains(&w) || (STRUCTURE.contains(&w) && !matches!(w, "staff" | "voice" | "dynamics" | "chords" | "lyrics")) => {
+                w if HEADER_KEYS.contains(&w) || (STRUCTURE.contains(&w) && !matches!(w, "staff" | "voice" | "dynamics" | "chords" | "numerals" | "figured-bass" | "lyrics")) => {
                     let w = w.to_string();
                     if matches!(w.as_str(), "score" | "parts") && !self.at_output_block(&w) {
                         self.pos = start;
@@ -851,22 +856,29 @@ impl<'l> Parser<'l> {
                     doc.global_music.extend(items);
                 }
             }
-            "chords" => {
-                // System-wide: one line of chord symbols for the whole score.
+            "chords" | "numerals" | "figured-bass" => {
+                // System-wide: one line of symbols for the whole score.
+                let Some(kind) = SymbolKind::from_line(&word) else { return };
                 if !self.in_movement {
-                    self.chords_span.get_or_insert(self.sp(start));
+                    self.symbols_span.get_or_insert((kind, self.sp(start)));
                 }
-                if let Some(Item::ChordsLine { place, items, span }) = self.chords_line(start) {
+                if let Some(Item::ChordsLine { place, items, span, .. }) = self.symbol_line(kind, start) {
                     if place.is_some() {
-                        self.error_at(span, "a system-wide chords line has no `place`")
+                        let line = kind.a_line().trim_start_matches("a ");
+                        let choices = if kind == SymbolKind::Chords { "`groups`, `top`, `parts` or `none`" } else { "`bottom`, `groups`, `top`, `parts` or `none`" };
+                        self.error_at(span, format!("a system-wide {line} has no `place`"))
                             .code(E0117)
-                            .help("choose the staves it is drawn on with the style setting `chords.system`: `groups`, `top`, `parts` or `none`");
+                            .help(format!("choose the staves it is drawn on with the style setting `{}.system`: {choices}", kind.line()));
                     }
-                    doc.system_chords.extend(items);
+                    match kind {
+                        SymbolKind::Chords => doc.system_chords.extend(items),
+                        SymbolKind::Numerals => doc.system_numerals.extend(items),
+                        SymbolKind::Figures => doc.system_figures.extend(items),
+                    }
                 }
             }
             "style" => self.old_style_block(start),
-            "lyric" | "chord-symbol" => {
+            "lyric" | "chord-symbol" | "numeral" | "figures" => {
                 self.skip_call_syntax();
                 self.misplaced(word, start);
             }
@@ -1401,6 +1413,15 @@ impl<'l> Parser<'l> {
         for (line, &after) in lines.into_iter().zip(after).rev() {
             let (place, items, span) = match line {
                 Item::DynamicsLine { place, items, span } => (place, items, span),
+                // The bass and its analysis go with the last staff.
+                Item::ChordsLine { kind: SymbolKind::Numerals | SymbolKind::Figures, place, .. } => {
+                    let staff = &mut staves[if place == Some(true) { 0 } else { last }];
+                    match staff.voices.first_mut() {
+                        Some(v) => v.insert(0, line),
+                        None => staff.voices.push(vec![line]),
+                    }
+                    continue;
+                }
                 Item::ChordsLine { span, .. } => {
                     self.error_at(span, "a chords line outside the staves of a part that has staves").code(E0106).help("put each `#chords[ … ]` inside the `#staff[ … ]` it belongs to");
                     continue;
@@ -1495,11 +1516,12 @@ impl<'l> Parser<'l> {
                 .code(E0105)
                 .help(format!("this work has movements, so `#part({})[ … ]` goes inside each `#movement[ … ]` it plays in", p.handle));
         }
-        if let Some(sp) = self.chords_span {
-            self.error_at(sp, "a system-wide `#chords[ … ]` outside the movements of a work")
+        if let Some((kind, sp)) = self.symbols_span {
+            let line = kind.line();
+            self.error_at(sp, format!("a system-wide `#{line}[ … ]` outside the movements of a work"))
                 .code(E0105)
                 .help("put it inside the movement it belongs to")
-                .note("this work has movements, and the spacers of `#chords[ … ]` count the bars of one movement");
+                .note(format!("this work has movements, and the spacers of `#{line}[ … ]` count the bars of one movement"));
         }
         if let Some(sp) = self.global_span {
             self.error_at(sp, "`#global[ … ]` outside the movements of a work")
@@ -1874,9 +1896,11 @@ impl<'l> Parser<'l> {
     /// chord symbols: `#chords[ F7 s2 Bb7 s2 | F7 s1 ]`. In music it
     /// runs beside the staff from where it is written; at the top level it is
     /// the score's system-wide chord line.
-    fn chords_line(&mut self, start: usize) -> Option<Item> {
+    /// `#numerals[ … ]` and `#figured-bass[ … ]` work the same way.
+    fn symbol_line(&mut self, kind: SymbolKind, start: usize) -> Option<Item> {
+        let name = kind.line();
         let mut args = if self.peek() == Some('(') { self.struct_args() } else { vec![] };
-        let tweak = commands::lookup("chords").and_then(|(entry, _)| self.take_tweak(&mut args, entry));
+        let tweak = commands::lookup(name).and_then(|(entry, _)| self.take_tweak(&mut args, entry));
         let mut place = None;
         for a in &args {
             match (a.name.as_deref(), a.text.trim()) {
@@ -1889,30 +1913,32 @@ impl<'l> Parser<'l> {
                 }
                 (None, _) => {
                     let sp = self.g(a.start, a.start);
-                    self.arg_error(a, "`#chords` takes named options only").suggest(sp, "place: ", "name the option");
+                    self.arg_error(a, format!("`#{name}` takes named options only")).suggest(sp, "place: ", "name the option");
                 }
                 (Some(k), _) => {
                     let k = k.to_string();
-                    self.arg_error(a, format!("`#chords` has no option `{k}`")).label("unknown option").help("the options are `place` and those every object takes (`color`, `scale`, …)");
+                    self.arg_error(a, format!("`#{name}` has no option `{k}`")).label("unknown option").help("the options are `place` and those every object takes (`color`, `scale`, …)");
                 }
             }
         }
-        let c = self.open_body(start, "chords")?;
+        let c = self.open_body(start, name)?;
         self.chord_symbols += 1;
+        let outer_kind = self.symbol_line.replace(kind);
         let outer = self.spacer_line.replace(SpacerLine::Chords);
         let items = self.own_line(End::Char(c));
         self.spacer_line = outer;
+        self.symbol_line = outer_kind;
         self.chord_symbols -= 1;
         let whole = self.sp(start);
-        self.check_chords_line(&items, whole);
+        self.check_symbol_line(kind, &items, whole);
         let items = match tweak {
             Some(t) => each_symbol(items, &t),
             None => items,
         };
-        Some(Item::ChordsLine { place, items, span: whole })
+        Some(Item::ChordsLine { kind, place, items, span: whole })
     }
 
-    fn check_chords_line(&mut self, items: &[Item], whole: Span) {
+    fn check_symbol_line(&mut self, kind: SymbolKind, items: &[Item], whole: Span) {
         for it in items {
             let span = match it {
                 Item::Note { span, .. }
@@ -1927,20 +1953,20 @@ impl<'l> Parser<'l> {
                 | Item::Divisi { span, .. }
                 | Item::Ossia { span, .. } => *span,
                 Item::Tuplet { items, .. } | Item::Cadenza { items, .. } => {
-                    self.check_chords_line(items, whole);
+                    self.check_symbol_line(kind, items, whole);
                     continue;
                 }
                 Item::Grace { .. } | Item::Cue { .. } => whole,
                 Item::DynamicsLine { span, .. } | Item::ChordsLine { span, .. } => {
-                    self.error_at(*span, "lines do not nest in a chords line").code(E0117);
+                    self.error_at(*span, format!("lines do not nest in {}", kind.a_line())).code(E0117);
                     continue;
                 }
                 _ => continue,
             };
-            self.error_at(span, "a chords line holds chord symbols on spacers, not notes or rests")
+            self.error_at(span, format!("{} holds {} on spacers, not notes or rests", kind.a_line(), kind.symbols()))
                 .code(E0117)
-                .secondary(whole, "in this chords line")
-                .help("move through time with spacers: `#chords[ F7 s2 Bb7 s2 ]`");
+                .secondary(whole, format!("in this{}", kind.a_line().trim_start_matches('a')))
+                .help(format!("move through time with spacers: `{}`", kind.example()));
         }
     }
 
@@ -2232,8 +2258,15 @@ impl<'l> Parser<'l> {
             self.part_scope = Some(self.scope);
         }
         // Lines beside the music tell it themselves.
-        if self.at_rule().is_none() && !self.at_hash("chords") && !self.at_hash("dynamics") {
+        if self.at_rule().is_none() && !SymbolKind::ALL.iter().any(|k| self.at_hash(k.line())) && !self.at_hash("dynamics") {
             self.tell_scope(items);
+        }
+        // Figures come before hairpins, which `<#>` looks like.
+        if c == '<' && self.chord_symbols > 0 && matches!(self.symbol_line, None | Some(SymbolKind::Figures)) {
+            if let Some(s) = self.bare_figures() {
+                items.push(Item::ChordSymbol(s, self.sp(start)));
+                return;
+            }
         }
         if self.bare_dynamic(items, start) {
             return;
@@ -2241,7 +2274,7 @@ impl<'l> Parser<'l> {
         // In a `#chords` line (or a variable it may use), a chord symbol needs
         // no quotes: `Cmaj7`, `Bb7(#11)/F`, `D|C`, `(G7)`, `N.C.`, `F ped`.
         if self.chord_symbols > 0 && self.drum_lines.is_none() {
-            if let Some(s) = self.bare_chord_symbol() {
+            if let Some(s) = self.bare_symbol() {
                 items.push(Item::ChordSymbol(s, self.sp(start)));
                 return;
             }
@@ -2972,6 +3005,94 @@ impl<'l> Parser<'l> {
         Some(PitchSpec { step, alter, octave_marks, force_accidental: force, cautionary, drum: None, string, tab: None, fingering: vec![], look: Default::default(), acc: None, tie: None, span: self.sp(start) })
     }
 
+    /// A symbol written without quotes in a `#chords` or `#numerals` line, or
+    /// in a variable that may be used in one, where notes win. (Figures have
+    /// brackets of their own: [`Parser::bare_figures`].)
+    fn bare_symbol(&mut self) -> Option<String> {
+        match self.symbol_line {
+            Some(SymbolKind::Chords) => self.bare_chord_symbol(),
+            Some(SymbolKind::Numerals) => self.bare_numeral(),
+            Some(SymbolKind::Figures) => None,
+            None => self.bare_numeral().or_else(|| self.bare_chord_symbol()),
+        }
+    }
+
+    /// A Roman numeral up to the next space, bar line or bracket: `V7`,
+    /// `viio6/5`, `#iv`, `V7/V`, `(V7)`, with a key before it (`G: V7`) and a
+    /// second reading after a `|` that touches both (`vi|G: ii`).
+    fn bare_numeral(&mut self) -> Option<String> {
+        use crate::numerals::{key_prefix, parse, starts};
+        let r = self.rest();
+        let sure = self.symbol_line.is_some();
+        let mut at = 0;
+        loop {
+            // The key, alone or with the numeral after it.
+            let key = key_prefix(&r[at..]).map(|(_, n)| at + n);
+            let body = key.map_or(at, |k| k + r[k..].len() - r[k..].trim_start_matches([' ', '\t']).len());
+            let open = r[body..].starts_with('(') as usize;
+            if !starts(&r[body + open..]) {
+                match key {
+                    Some(k) if sure => {
+                        at = k;
+                        break;
+                    }
+                    _ => return None,
+                }
+            }
+            let end = r[body..].find(|c: char| c.is_whitespace() || "|[]\"".contains(c)).map_or(r.len(), |i| body + i);
+            let end = ["//", "/*"].iter().filter_map(|c| r[body..end].find(c)).min().map_or(end, |i| body + i);
+            at = end;
+            let more = r[at..].strip_prefix('|').is_some_and(|n| key_prefix(n).is_some() || starts(n.trim_start_matches('(')));
+            if !more {
+                break;
+            }
+            at += 1;
+        }
+        let text = r[..at].to_string();
+        if parse(&text).is_none() {
+            // In a variable, only what is surely a numeral.
+            if !sure {
+                return None;
+            }
+            let start = self.pos;
+            self.error_in(start, start + at, format!("`{text}` is not a Roman numeral"))
+                .code(E0117)
+                .label("expected a numeral such as `V7`, `ii6/5` or `V7/V`")
+                .help(format!("quote it to print it as it is: `\"{text}\"`"));
+        } else if let Some(name) = r.strip_prefix('#').filter(|_| !sure) {
+            // `#iv` may also use another variable.
+            let end = name.find(|c: char| !is_ident_char(c)).unwrap_or(name.len());
+            if self.vars.contains_key(&name[..end]) || commands::is_command(&name[..end]) {
+                return None;
+            }
+        }
+        self.pos += at;
+        Some(text)
+    }
+
+    /// Figures in angle brackets, `<6 4>`: what is inside them.
+    fn bare_figures(&mut self) -> Option<String> {
+        let inside = self.rest().strip_prefix('<')?;
+        let end = inside.find(['>', '\n'])?;
+        let closed = inside[end..].starts_with('>');
+        let text = inside[..end].trim().to_string();
+        if self.symbol_line.is_none() {
+            // `< 2 >` is two hairpins round a spacer.
+            let spaced = inside[..end].len() != text.len();
+            if !closed || spaced || !crate::figured_bass::unlike_notes(&text) {
+                return None;
+            }
+        } else if !closed || crate::figured_bass::parse(&text).is_none() {
+            let start = self.pos;
+            self.error_in(start, start + end + 1 + closed as usize, "these are not figures")
+                .code(E0117)
+                .label("expected figures such as `<6>`, `<6 4>`, `<#>` or `<b7 _ 3>`")
+                .help("text goes in quotes: `\"tasto solo\" 1`");
+        }
+        self.pos += 1 + end + closed as usize;
+        Some(text)
+    }
+
     /// At a tab note: digits or `x`, then `s` and the string's number (`2s4`, `xs5`).
     /// A chord symbol written without quotes, read up to the next space, bar
     /// line or bracket: it starts with a capital note name (`C`, `Bb`), `N.C.`
@@ -3240,8 +3361,19 @@ impl<'l> Parser<'l> {
         if !top_level && self.dynamic_hairpin(&name, start, items) {
             return;
         }
-        if name == "chord-symbol" && !top_level && self.chord_symbols > 0 {
+        if let Some(kind) = SymbolKind::from_single(&name).filter(|_| !top_level) {
             let Some((entry, _)) = commands::lookup(&name) else { return };
+            // A numeral or figures may also stand on a note.
+            let here = match self.symbol_line {
+                Some(line) => line == kind,
+                None if kind == SymbolKind::Chords => self.chord_symbols > 0,
+                None => self.spacer_line != Some(SpacerLine::Global),
+            };
+            if !here {
+                self.skip_call_syntax();
+                self.misplaced(&name, start);
+                return;
+            }
             let mut call = self.call(entry);
             self.check_args(&name, &call, entry);
             match call.body {
@@ -3249,10 +3381,10 @@ impl<'l> Parser<'l> {
                     if let Some(t) = call.tweak.take() {
                         items.push(self.cmd(Command::TweakNext(t), start));
                     }
-                    items.push(Item::ChordSymbol(t.trim().to_string(), self.sp(start)));
+                    items.push(Item::Symbol { kind, text: t.trim().trim_matches('"').to_string(), span: self.sp(start) });
                 }
                 _ => {
-                    self.error(start, "`#chord-symbol` needs the symbol in brackets").code(E0008).help("e.g. `#chord-symbol(color: red)[C7]`");
+                    self.error(start, format!("`#{name}` needs the symbol in brackets")).code(E0008).help(format!("e.g. `{}`", kind.single_example()));
                 }
             }
             return;
@@ -3275,9 +3407,9 @@ impl<'l> Parser<'l> {
             }
             return;
         }
-        if name == "chords" && !top_level {
-            // Inline: a line of chord symbols from this point in the music.
-            if let Some(line) = self.chords_line(start) {
+        if let Some(kind) = SymbolKind::from_line(&name).filter(|_| !top_level) {
+            // Inline: a line of symbols from this point in the music.
+            if let Some(line) = self.symbol_line(kind, start) {
                 items.push(line);
             }
             return;
@@ -3385,9 +3517,14 @@ impl<'l> Parser<'l> {
         }
     }
 
-    /// `#lyric` or `#chord-symbol` outside its line.
+    /// `#lyric`, `#chord-symbol` and the like outside their line.
     fn misplaced(&mut self, name: &str, start: usize) {
-        let (line, eg) = if name == "lyric" { ("lyrics", "#lyrics[ #lyric(color: red)[Glo-] ri- a ]") } else { ("chords", "#chords[ #chord-symbol(color: red)[C7] s1 ]") };
+        let (line, eg) = match name {
+            "lyric" => ("lyrics", "#lyrics[ #lyric(color: red)[Glo-] ri- a ]"),
+            "numeral" => ("numerals", "#numerals[ I 2 #numeral(color: red)[V7] 2 ]"),
+            "figures" => ("figured-bass", "#figured-bass[ <6>2 #figures(color: red)[6 4] 2 ]"),
+            _ => ("chords", "#chords[ #chord-symbol(color: red)[C7] s1 ]"),
+        };
         self.error(start, format!("`#{name}` goes in a `#{line}[ … ]` line")).code(E0007).help(format!("e.g. `{eg}`"));
     }
 
@@ -6407,6 +6544,52 @@ mod tests {
     }
 
     #[test]
+    fn numerals_and_figured_bass_lines() {
+        fn symbols(items: &[Item]) -> Vec<(SymbolKind, String)> {
+            items
+                .iter()
+                .filter_map(|i| match i {
+                    Item::Symbol { kind, text, .. } => Some((*kind, text.clone())),
+                    Item::ChordSymbol(s, _) => Some((SymbolKind::Chords, s.clone())),
+                    _ => None,
+                })
+                .collect()
+        }
+        let texts = |v: Vec<(SymbolKind, String)>| v.into_iter().map(|s| s.1).collect::<Vec<_>>();
+        let ok = |src: &str| {
+            let (doc, diags, _) = parse(src);
+            assert!(diags.iter().all(|d| !d.is_error()), "{src}: {diags:?}");
+            doc
+        };
+        let tail = "#part(cello)[ c1 | c1 | c1 | c1 ]";
+        let doc = ok(&format!("#numerals[ G: I 2 V6/5 2 | #ivo7/V 2 bVI 2 | vi|G: ii 2 (V7) s2| \"T\" 2 Ger+6 2 ] {tail}"));
+        assert_eq!(texts(symbols(&doc.system_numerals)), ["G: I", "V6/5", "#ivo7/V", "bVI", "vi|G: ii", "(V7)", "T", "Ger+6"]);
+        let doc = ok(&format!("#figured-bass[ <6>2 <6 4> 2 | <#>2 <- 3>2 | <b6 [5]>1 | \"tasto solo\" 1 ] {tail}"));
+        assert_eq!(texts(symbols(&doc.system_figures)), ["6", "6 4", "#", "- 3", "b6 [5]", "tasto solo"]);
+
+        // In a staff, a line or a mark on a note.
+        let doc = ok("#part(cello)[ #numerals(place: above)[ I 1 ] c1 #numeral[V7/V] | c1 #figures[6 4] ]");
+        let v = &doc.parts[0].staves[0].voices[0];
+        assert!(matches!(&v[0], Item::ChordsLine { kind: SymbolKind::Numerals, place: Some(true), .. }), "{v:?}");
+
+        // A variable holds them, and a numeral is not mistaken for one.
+        ok("#let bass = [ <6>s2 <7>s2 ] #let an = [ I s2 V7 s2 ] #part(cello)[ #figured-bass[ #bass ] #numerals[ #an ] c1 ]");
+        // Chords of notes in a variable stay notes.
+        let doc = ok("#let ch = [ <c e>2 <b d>2 ] #part(cello)[ #ch ]");
+        assert!(symbols(&doc.parts[0].staves[0].voices[0]).is_empty());
+
+        for (src, want) in [
+            ("#part(cello)[ #numerals[ I c1 ] ]", "E0117"),
+            ("#part(cello)[ #figured-bass[ <6> c1 ] ]", "E0117"),
+            ("#numerals(place: above)[ I 1 ] #part(cello)[ c1 ]", "E0117"),
+            ("#figured-bass(plac: above)[ <6>1 ] #part(cello)[ c1 ]", "E0008"),
+        ] {
+            let (_, diags, _) = parse(src);
+            assert!(diags.iter().any(|d| d.is_error() && d.code == want), "{src}: {diags:?}");
+        }
+    }
+
+    #[test]
     fn dynamics_line() {
         // Marks where the notes have no onset: spacers that run beside the music.
         let line = |i: &Item| matches!(i, Item::DynamicsLine { .. });
@@ -6615,7 +6798,7 @@ fn each_symbol(line: Vec<Item>, outer: &Tweak) -> Vec<Item> {
     for item in line {
         match item {
             Item::Tuplet { num, den, unit, items, span } => out.push(Item::Tuplet { num, den, unit, items: each_symbol(items, outer), span }),
-            Item::ChordSymbol(_, span) => {
+            Item::ChordSymbol(_, span) | Item::Symbol { span, .. } => {
                 if let Some(Item::Cmd { cmd: Command::TweakNext(own), .. }) = out.last_mut() {
                     **own = std::mem::take(&mut **own).within(outer);
                 } else {

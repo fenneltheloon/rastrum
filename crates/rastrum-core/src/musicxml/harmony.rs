@@ -1,5 +1,6 @@
 //! Chord symbols as `<harmony>`.
 
+use super::part::side;
 use super::xml::{Attrs, Xml};
 use crate::chord_symbols::{self, Chord, Degree, Kind, Note, Quality, Seventh, Sus, Symbol};
 use crate::pitch::STEP_NAMES;
@@ -145,22 +146,26 @@ fn chord(x: &mut Xml, c: &Chord) {
     }
 }
 
+/// Text in a line of symbols that is not one of them.
+pub(super) fn words(x: &mut Xml, text: &str, attrs: Attrs, above: bool, staff: Option<&str>) {
+    x.open("direction", &[("placement", side(above))]);
+    x.open("direction-type", &[]);
+    x.leaf("words", attrs, text);
+    x.close();
+    if let Some(s) = staff {
+        x.leaf("staff", &[], s);
+    }
+    x.close();
+}
+
 /// A chord symbol, already at written pitch, for staff `staff`. Text that is
 /// not a chord symbol Rastrum reads becomes a text above or below the staff.
 pub(super) fn harmony(x: &mut Xml, text: &str, above: bool, staff: Option<&str>) {
-    let placement = if above { "above" } else { "below" };
     let Some(sym) = chord_symbols::parse(text) else {
-        x.open("direction", &[("placement", placement)]);
-        x.open("direction-type", &[]);
-        x.leaf("words", &[], &chord_symbols::written(text));
-        x.close();
-        if let Some(s) = staff {
-            x.leaf("staff", &[], s);
-        }
-        x.close();
+        words(x, &chord_symbols::written(text), &[], above, staff);
         return;
     };
-    let attrs: Attrs = &[("placement", placement)];
+    let attrs: Attrs = &[("placement", side(above))];
     x.open("harmony", attrs);
     match &sym.kind {
         Kind::Chord(c) => chord(x, c),

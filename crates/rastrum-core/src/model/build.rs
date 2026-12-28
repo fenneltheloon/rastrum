@@ -71,9 +71,9 @@ impl Keys {
     fn new(doc: &ast::Document) -> Keys {
         // Named so that a field added later must be placed here too. Rules
         // for text and output blocks have been applied, or are Typst's.
-        let ast::Document { header, globals, global_music, system_chords, style: _, rules, scopes: _, parts, hidden_parts: _, outputs: _, movements: _, file_owners: _ } = doc;
+        let ast::Document { header, globals, global_music, system_chords, system_numerals, system_figures, style: _, rules, scopes: _, parts, hidden_parts: _, outputs: _, movements: _, file_owners: _ } = doc;
         let parts: Vec<u128> = parts.iter().map(hash128_with_spans).collect();
-        let doc = hash128_with_spans(&(header, globals, global_music, system_chords, crate::rules::hidden(rules), &parts));
+        let doc = hash128_with_spans(&(header, globals, global_music, system_chords, system_numerals, system_figures, crate::rules::hidden(rules), &parts));
         Keys { parts, doc }
     }
 }
@@ -236,6 +236,7 @@ fn read(key: u128, input: &ReadInput) -> PartRead {
         // go last, so the voices keep their places (odd ones lower).
         let mut queue: std::collections::VecDeque<(Lane, Vec<Item>)> = sdef.voices.iter().map(|items| (Lane::Main, items.clone())).collect();
         let mut dyn_lines = Vec::new();
+        let mut on_notes = vec![];
         let mut divisi_src: Vec<DivisiSrc> = vec![];
         let mut ossia_src: Vec<OssiaSrc> = vec![];
         while let Some((lane, items)) = queue.pop_front() {
@@ -265,8 +266,9 @@ fn read(key: u128, input: &ReadInput) -> PartRead {
                     vb.voice.dyn_line = Some(place);
                     Some((at, span))
                 }
-                Lane::Chords { at, place, span } => {
-                    vb.voice.chords = Some(place.unwrap_or(style.chords.place != "below"));
+                Lane::Symbols { kind, at, place, span } => {
+                    vb.voice.chords = Some(place.unwrap_or(style.symbols_above(kind)));
+                    vb.voice.symbols = kind;
                     Some((at, span))
                 }
             };
@@ -292,6 +294,7 @@ fn read(key: u128, input: &ReadInput) -> PartRead {
             if vb.main_lane {
                 vb.wait();
             }
+            on_notes.append(&mut vb.on_notes);
             divisi_src.append(&mut vb.divisi);
             ossia_src.append(&mut vb.ossias);
             if let Lane::Ossia { id, at, .. } = lane {
@@ -342,13 +345,14 @@ fn read(key: u128, input: &ReadInput) -> PartRead {
             bars.extend(vb.bars.drain(..));
             let staff_index = staves.len();
             cue_reqs.extend(vb.cues.drain(..).map(|c| (staff_index, c)));
-            if matches!(lane, Lane::Dynamics { .. } | Lane::Chords { .. }) {
+            if matches!(lane, Lane::Dynamics { .. } | Lane::Symbols { .. }) {
                 dyn_lines.push(vb.voice);
             } else {
                 voices.push(vb.voice);
             }
         }
         voices.extend(dyn_lines);
+        voices.extend(lines_on_notes(on_notes, style));
         staves.push(Staff {
             part: 0,
             index_in_part: si,
@@ -664,8 +668,9 @@ struct FinishInput<'a> {
     index: usize,
     concert: bool,
     part_score: bool,
-    /// `#show chords: none`: no chord symbols, and no room kept for them.
-    hide_chords: bool,
+    /// `#show chords: none`, `#show numerals: none`: which symbols are hidden,
+    /// with no room kept for them.
+    hide_symbols: [bool; 3],
     /// Where the music ends.
     end: Frac,
     /// Barlines inside bars that go through every staff.
@@ -693,12 +698,12 @@ struct PartFinished {
 }
 
 fn finish_part(input: FinishInput) -> Arc<PartFinished> {
-    let FinishInput { sources: _, style: _, settled, index, concert, part_score, hide_chords, end, splits, measures, cued } = &input;
+    let FinishInput { sources: _, style: _, settled, index, concert, part_score, hide_symbols, end, splits, measures, cued } = &input;
     if crate::incremental::bypassed() {
         return Arc::new(finish(&input));
     }
     // The part has no use for where the measures' endings are written.
-    let key = hash128(&(settled.key, index, concert, part_score, hide_chords, end, splits, measures, cued.map(|c| c.0)));
+    let key = hash128(&(settled.key, index, concert, part_score, hide_symbols, end, splits, measures, cued.map(|c| c.0)));
     finish_memoized(Keyed { key, value: input })
 }
 
@@ -708,7 +713,7 @@ fn finish_memoized(input: Keyed<FinishInput<'_>>) -> Arc<PartFinished> {
 }
 
 fn finish(input: &FinishInput) -> PartFinished {
-    let &FinishInput { sources, style, settled, index, concert, part_score, hide_chords, end, splits, measures, cued } = input;
+    let &FinishInput { sources, style, settled, index, concert, part_score, hide_symbols, end, splits, measures, cued } = input;
     let mut diags = vec![];
     let mut steps = Steps::default();
     let mut cx = Ctx { sources, diags: &mut diags, part_score: false, handles: vec![], legacy_pitch: false, spellings: vec![] };
@@ -743,8 +748,8 @@ fn finish(input: &FinishInput) -> PartFinished {
         }
     }
     steps.end(cx.diags);
-    if hide_chords {
-        staves.iter_mut().flat_map(|s| &mut s.voices).flat_map(|v| &mut v.events).for_each(|e| e.chord_symbol = None);
+    if hide_symbols.contains(&true) {
+        staves.iter_mut().flat_map(|s| &mut s.voices).filter(|v| hide_symbols[v.symbols as usize]).flat_map(|v| &mut v.events).for_each(|e| e.chord_symbol = None);
     }
     if let Some((_, full)) = cued {
         crate::cues::insert(&mut staves, &parts, cue_reqs.clone(), full, concert, style, &style.chords.system_staves(part_score), &mut |sp, m| {
@@ -1074,19 +1079,30 @@ fn whole(input: &WholeInput) -> Whole {
     let mut chords = vec![];
     let mut chord_spans = vec![];
     let mut chord_scopes = vec![];
-    let hide_chords = crate::rules::hidden(&doc.rules).iter().any(|e| e == "chords");
-    if !doc.system_chords.is_empty() {
+    let mut chord_kinds = vec![];
+    let hidden = crate::rules::hidden(&doc.rules);
+    let hide_symbols = SymbolKind::ALL.map(|k| hidden.iter().any(|e| e == k.line()));
+    for (kind, items) in SymbolKind::ALL.into_iter().zip([&doc.system_chords, &doc.system_numerals, &doc.system_figures]) {
+        if items.is_empty() {
+            continue;
+        }
         let mut tk = global_tk.clone();
-        let mut vb = new_builder(&mut cx, &mut tl, &mut tk, Pitch::new(6, 0, 4), "chords".into());
-        vb.run(&doc.system_chords);
+        let mut vb = new_builder(&mut cx, &mut tl, &mut tk, Pitch::new(6, 0, 4), kind.line().into());
+        vb.voice.symbols = kind;
+        vb.system_symbols = true;
+        vb.run(items);
         vb.finish_line();
-        chords = vb.voice.events.iter().filter_map(|e| e.chord_symbol.clone().map(|c| (e.time, c))).collect();
-        chord_spans = vb.voice.events.iter().filter(|e| e.chord_symbol.is_some()).map(|e| e.chord_span).collect();
-        let tweaks: Vec<_> = vb.voice.events.iter().filter_map(|e| Some((e.time, Obj::ChordSymbol, e.tweak(Obj::ChordSymbol)?.clone()))).collect();
+        let tweaks: Vec<_> = vb.voice.events.iter().filter_map(|e| Some((e.time, Obj::Symbol(kind), e.tweak(Obj::Symbol(kind))?.clone()))).collect();
         vb.tl.tweaks.extend(tweaks);
-        chord_scopes = vb.voice.events.iter().filter(|e| e.chord_symbol.is_some()).map(|e| e.chord_scope).collect();
-        if hide_chords {
-            (chords, chord_spans, chord_scopes) = (vec![], vec![], vec![]);
+        if hide_symbols[kind as usize] {
+            continue;
+        }
+        for e in vb.voice.events {
+            let Some(text) = e.chord_symbol else { continue };
+            chords.push((e.time, text));
+            chord_kinds.push(kind);
+            chord_spans.push(e.chord_span);
+            chord_scopes.push(e.chord_scope);
         }
     }
     if let Some(t) = &opts.transpose {
@@ -1229,7 +1245,7 @@ fn whole(input: &WholeInput) -> Whole {
         .enumerate()
         .map(|(index, p)| {
             let cued = full.as_ref().filter(|_| !p.cues.is_empty());
-            finish_part(FinishInput { sources, style, settled: p, index, concert, part_score, hide_chords, end, splits: &splits, measures: &measures, cued })
+            finish_part(FinishInput { sources, style, settled: p, index, concert, part_score, hide_symbols, end, splits: &splits, measures: &measures, cued })
         })
         .collect();
     merge_diags(cx.diags, sources, finished.iter().map(|p| (&p.diags[..], &p.steps)));
@@ -1256,11 +1272,11 @@ fn whole(input: &WholeInput) -> Whole {
     }
     let auto_marks = n_auto - opts.first_mark;
     let contents: Vec<u128> = finished.iter().map(|p| p.content).collect();
-    let mut score = Score { header: doc.header.clone(), parts, staves, measures, marks, concert, auto_marks, chords, mark_spans, chord_spans, chord_scopes, tweaks: std::mem::take(&mut tl.tweaks), condensed: vec![] };
+    let mut score = Score { header: doc.header.clone(), parts, staves, measures, marks, concert, auto_marks, chords, chord_kinds, mark_spans, chord_spans, chord_scopes, tweaks: std::mem::take(&mut tl.tweaks), condensed: vec![] };
     // Condensing only depends on the parts and the style, so it need not be
     // hashed. Named so that a field added later is placed here too.
-    let Score { header, parts: _, staves: _, measures, marks, concert, auto_marks, chords, mark_spans: _, chord_spans: _, chord_scopes, tweaks, condensed: _ } = &score;
-    let content = hash128(&(style_key, contents, header, measures, marks, concert, auto_marks, chords, chord_scopes, tweaks));
+    let Score { header, parts: _, staves: _, measures, marks, concert, auto_marks, chords, chord_kinds, mark_spans: _, chord_spans: _, chord_scopes, tweaks, condensed: _ } = &score;
+    let content = hash128(&(style_key, contents, header, measures, marks, concert, auto_marks, chords, chord_kinds, chord_scopes, tweaks));
     if style.condense.enabled {
         crate::condense::condense(&mut score, style);
     }

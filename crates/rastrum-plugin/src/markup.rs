@@ -100,7 +100,7 @@ impl<'a> Used<'a> {
         let rules = || places.iter().flat_map(|&(scope, role)| out.scopes.get(scope as usize).into_iter().flatten().filter(move |r| r.applies(role)));
         let is_set = |r: &&rastrum_core::rules::RuleOut| r.kind == rastrum_core::ast::RuleKind::Set;
         Used {
-            texts: texts().filter(|t| t.markup && t.role != "chord").map(|t| t.text.trim()).collect(),
+            texts: texts().filter(|t| t.markup && !rastrum_core::ast::SymbolKind::is_role(t.role)).map(|t| t.text.trim()).collect(),
             header: fields.iter().filter_map(|(_, (_, v))| v.as_str()).collect(),
             args: texts().map(|t| t.args.as_str()).filter(|a| !a.is_empty()).chain(rules().filter(is_set).map(|r| r.body.as_str())).collect(),
             shows: rules().filter(|r| !is_set(r)).map(|r| r.body.as_str()).collect(),

@@ -11,6 +11,12 @@ const CHORD_PART = /[A-G](#|b|♯|♭)*([0-9#b♯♭+°øΔ^,\/-]|\([^()\[\]"\n]
 
 const DYNAMIC = /(p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|fp|fz|rfz?|sfzp|n|pf)/;
 
+// A Roman numeral after its accidentals: `V7`, `viio6/5`, `Ger+6`, `V7/V`.
+const NUMERAL = /(I|II|III|IV|V|VI|VII|i|ii|iii|iv|v|vi|vii|Ger|Cad|It|Fr|Ct|N)(dim|°|º|o|ø|Ø|h)?(maj7|M7|Δ7|\([#bn]*[0-9]+\)|[0-9#+\/–-]|b[0-9])*(\/[#b]*(I|II|III|IV|V|VI|VII|i|ii|iii|iv|v|vi|vii))*/;
+
+// One figure of figured bass: `6`, `b7`, `#`, `[5+]`, `6\`, `5/`, `_`, `-`.
+const FIGURE = /[(\[]*([#bnx]*[0-9]+[#bnx+]*[\\\/]?|#|\+|_|-)[)\]]*/;
+
 module.exports = grammar({
   name: 'rastrum',
 
@@ -34,6 +40,8 @@ module.exports = grammar({
       $.chord,
       $.rest,
       $.chord_symbol,
+      $.numeral,
+      $.figures,
       $.slash,
       $.barline,
       $.label,
@@ -48,6 +56,17 @@ module.exports = grammar({
 
     line_comment: _ => token(prec(5, choice(seq('//', /[^\n]*/), seq('%', /[^\n]*/)))),
     block_comment: _ => token(prec(5, seq('/*', /[^*]*\*+([^/*][^*]*\*+)*/, '/'))),
+
+    // A Roman numeral in `#numerals[ … ]`, written without quotes. Before
+    // the commands, which `#iv` looks like; a key (`G:`) and the parentheses
+    // of `(V7)` are read apart. A flat has the precedence of the note `b`.
+    numeral: _ => choice(
+      token(seq(/#*/, NUMERAL)),
+      token(prec(2, seq(/bb?/, NUMERAL))),
+    ),
+    // Figures in `#figured-bass[ … ]`, `<6 4>2`, with the time they take.
+    // `< 2 >`, with spaces, is hairpins in a line of dynamics.
+    figures: _ => token(seq('<', FIGURE, repeat(seq(/[ \t]+/, FIGURE)), />(0|1|2|4|8|16|32|64|128)?\.*/)),
 
     // `#name`, `#name(args)`, `#name[body]`, `#name(args)[body][body]`
     command: $ => prec.right(seq(

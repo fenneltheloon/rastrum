@@ -14,10 +14,11 @@
 //! - [`part`]: the measures of a part and what goes between its notes.
 //! - `directions`: dynamics, texts, lines, harp pedals, drawbars.
 //! - `note`: notes and rests with their notations and lyrics.
-//! - `harmony`, `sounds`, `repeats`, `spans`, `text`: chord symbols,
-//!   instrument sounds, bar repeats written out, the numbers of overlapping
+//! - `harmony`, `analysis`, `sounds`, `repeats`, `spans`, `text`: chord
+//!   symbols, Roman numerals and figured bass, instrument sounds, bar repeats written out, the numbers of overlapping
 //!   spans, and markup as words.
 
+mod analysis;
 mod directions;
 mod harmony;
 mod note;

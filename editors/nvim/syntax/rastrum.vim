@@ -16,7 +16,7 @@ syn region  rastrumString start=+"+ skip=+\\.+ end=+"+ contains=@Spell
 syn match   rastrumCommand "\(^\|[^A-Za-z0-9]\)\zs#[A-Za-z_][A-Za-z0-9_-]*"
 syn match   rastrumKeyword "#\(let\|include\|set\|show\)\>"
 syn match   rastrumCommand "\(#show\s\+[A-Za-z-]\+\)\@<=\.where\ze("
-syn match   rastrumStructure "#\(part\|staff\|voices\|divisi\|movement\|global\|score\|parts\|lyrics\|dynamics\|chords\|only\|cue\|tab\)\>"
+syn match   rastrumStructure "#\(part\|staff\|voices\|divisi\|movement\|global\|score\|parts\|lyrics\|dynamics\|chords\|numerals\|figured-bass\|only\|cue\|tab\)\>"
 syn match   rastrumDynamic "#\(p\{1,6}\|f\{1,6}\|mp\|mf\|sfz\=\|sffz\|sfpp\=\|fp\|fz\|rfz\=\|sfzp\|n\|pf\)\>"
 syn match   rastrumDynamic "\(\S\)\@<=-!\=\(p\{1,6}\|f\{1,6}\|mp\|mf\|sfz\=\|sffz\|sfpp\=\|fp\|fz\|rfz\=\|sfzp\|n\|pf\)[<>]\="
 syn match   rastrumDynamic "\(\S\)\@<=-[<>!]\(@[A-Za-z0-9_-]\+\)\="
@@ -37,7 +37,18 @@ syn match   rastrumOperator "[~()<>*]"
 " `Bb7(#9)/F`, `D|C`, `(G7)`, `N.C.`, `F ped`).
 syn match   rastrumChordSymbol "\(^\|[^A-Za-z0-9#]\)\zs\(N\.C\.\=\|NC\|(\=[A-G]\([^ \t\[\]"|(]\|([^()\[\]"]*)\)*\(|[A-G]\([^ \t\[\]"|(]\|([^()\[\]"]*)\)*\)*)\=\)\(\s\+\(ped\.\=\|pedal\|bass\|ionian\|dorian\|phrygian\|lydian\|mixolydian\|aeolian\|locrian\|melodic minor\|harmonic minor\|whole tone\)\>\)\=" contained
 syn region  rastrumChordsLine matchgroup=rastrumStructure start="#chords\(([^)]*)\)\=\[" end="\]" contains=rastrumChordSymbol,rastrumRest,rastrumBarline,rastrumComment,rastrumString,rastrumCommand,rastrumLabel transparent
+" `#numerals[ … ]`: `V7`, `bVI`, `#ivo7/V`, `G: V6/5`, `vi|G: ii`; and
+" `#figured-bass[ … ]`: `<6 4>`, `<b7 #>`. One on a note is `#numeral[V7]`.
+syn match   rastrumNumeral "\(^\|[[:space:][|]\)\zs\([A-Ga-g][#b]*:[ \t]*\)\=(\=[#bn]*\([IV]\+\|[iv]\+\|Ger\|Cad\|It\|Fr\|Ct\|N\)[^ \t\[\]"|]*" contained
+syn region  rastrumNumeralsLine matchgroup=rastrumStructure start="#numerals\(([^)]*)\)\=\[" end="\]" contains=rastrumRest,rastrumBarline,rastrumComment,rastrumString,rastrumCommand,rastrumLabel,rastrumNumeral transparent
+syn match   rastrumFigures "<[^<>|]*>" contained
+syn region  rastrumFiguresLine matchgroup=rastrumStructure start="#figured-bass\(([^)]*)\)\=\[" end="\]" contains=rastrumFigures,rastrumRest,rastrumBarline,rastrumComment,rastrumString,rastrumCommand,rastrumLabel transparent
+syn region  rastrumFiguresText start="\[" end="\]" contained contains=rastrumFiguresText
+syn region  rastrumOnNote matchgroup=rastrumCommand start="#\(numeral\|figures\)\(([^)]*)\)\=\ze\[" end="\]\@<=" contains=rastrumFiguresText transparent
 
+hi def link rastrumNumeral String
+hi def link rastrumFigures String
+hi def link rastrumFiguresText String
 hi def link rastrumTodo      Todo
 hi def link rastrumComment   Comment
 hi def link rastrumString    String

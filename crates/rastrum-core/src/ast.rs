@@ -34,6 +34,9 @@ pub struct Document {
     /// The top-level `#chords[ … ]` blocks: one system-wide line of chord
     /// symbols on spacers, drawn above each group of staves (`chords.system`).
     pub system_chords: Vec<Item>,
+    /// The same of `#numerals[ … ]` and of `#figured-bass[ … ]`.
+    pub system_numerals: Vec<Item>,
+    pub system_figures: Vec<Item>,
     /// Settings from set rules, as dotted keys (`beams.thickness`).
     pub style: Vec<StyleEntry>,
     /// Set and show rules for text, written at this level (the whole file, or
@@ -839,6 +842,89 @@ pub enum DynPlace {
     Between,
 }
 
+/// What the symbols of a line of spacers are.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum SymbolKind {
+    /// Chord symbols, `#chords[ C7 1 ]`.
+    #[default]
+    Chords,
+    /// Roman numerals, `#numerals[ V7 1 ]`.
+    Numerals,
+    /// Figured bass, `#figured-bass[ <6 4>1 ]`.
+    Figures,
+}
+
+impl SymbolKind {
+    pub const ALL: [SymbolKind; 3] = [SymbolKind::Chords, SymbolKind::Numerals, SymbolKind::Figures];
+
+    /// The command of the line, which is also its element and style group.
+    pub fn line(self) -> &'static str {
+        match self {
+            SymbolKind::Chords => "chords",
+            SymbolKind::Numerals => "numerals",
+            SymbolKind::Figures => "figured-bass",
+        }
+    }
+    pub fn from_line(name: &str) -> Option<SymbolKind> {
+        SymbolKind::ALL.into_iter().find(|k| k.line() == name)
+    }
+    /// The command of one symbol.
+    pub fn single(self) -> &'static str {
+        match self {
+            SymbolKind::Chords => "chord-symbol",
+            SymbolKind::Numerals => "numeral",
+            SymbolKind::Figures => "figures",
+        }
+    }
+    pub fn from_single(name: &str) -> Option<SymbolKind> {
+        SymbolKind::ALL.into_iter().find(|k| k.single() == name)
+    }
+    /// What the symbols are called.
+    pub fn symbols(self) -> &'static str {
+        match self {
+            SymbolKind::Chords => "chord symbols",
+            SymbolKind::Numerals => "Roman numerals",
+            SymbolKind::Figures => "figures",
+        }
+    }
+    /// What the line is called, with its article.
+    pub fn a_line(self) -> &'static str {
+        match self {
+            SymbolKind::Chords => "a chords line",
+            SymbolKind::Numerals => "a numerals line",
+            SymbolKind::Figures => "a figured bass line",
+        }
+    }
+    /// A line of this kind, for error messages.
+    pub fn example(self) -> &'static str {
+        match self {
+            SymbolKind::Chords => "#chords[ F7 s2 Bb7 s2 ]",
+            SymbolKind::Numerals => "#numerals[ I s2 V7 s2 ]",
+            SymbolKind::Figures => "#figured-bass[ <6>2 <6 4>2 ]",
+        }
+    }
+    /// One symbol, for error messages.
+    pub fn single_example(self) -> &'static str {
+        match self {
+            SymbolKind::Chords => "#chord-symbol(color: red)[C7]",
+            SymbolKind::Numerals => "#numeral[V7]",
+            SymbolKind::Figures => "#figures[6 4]",
+        }
+    }
+    /// The text role of the symbols.
+    pub fn role(self) -> &'static str {
+        match self {
+            SymbolKind::Chords => "chord",
+            SymbolKind::Numerals => "numeral",
+            SymbolKind::Figures => "figured-bass",
+        }
+    }
+    /// Whether texts of this role are markup that Rastrum writes itself.
+    pub fn is_role(role: &str) -> bool {
+        SymbolKind::ALL.iter().any(|k| k.role() == role)
+    }
+}
+
 #[derive(Clone, Debug, Hash)]
 pub enum Item {
     Note {
@@ -889,7 +975,12 @@ pub enum Item {
     BeamStart { postfix: bool },
     BeamEnd,
     Tie { span: Span },
+    /// A symbol of the line it is in (`#chords`, `#numerals`,
+    /// `#figured-bass`), on the spacer after it.
     ChordSymbol(String, Span),
+    /// `#numeral[V7]`, `#figures[6 4]`: on the note before it, or in a line of
+    /// its kind, one of the line's symbols.
+    Symbol { kind: SymbolKind, text: String, span: Span },
     /// `#tuplet(3)[ … ]`: music in regridded time, `num` notes where there are
     /// normally `den`. `unit` is the note value counted, if written.
     Tuplet { num: u32, den: u32, unit: Option<Duration>, items: Vec<Item>, span: Span },
@@ -911,8 +1002,9 @@ pub enum Item {
     /// `#chords(place: below)[ "F7" s2 "Bb7" s2 ]`: a line of spacers that
     /// carries chord symbols beside the music of its staff, from where it is
     /// written. `place` is `Some(true)` above the staff, `Some(false)` below,
-    /// `None` the default (`chords.place`).
-    ChordsLine { place: Option<bool>, items: Vec<Item>, span: Span },
+    /// `None` the default (`chords.place`). `#numerals[ … ]` and
+    /// `#figured-bass[ … ]` are the same with their own `kind`.
+    ChordsLine { kind: SymbolKind, place: Option<bool>, items: Vec<Item>, span: Span },
     /// `#voices[ … ][ … ]`: voices sharing the staff from where it is
     /// written. The first goes on in the enclosing voice.
     Voices { voices: Vec<Vec<Item>>, span: Span },

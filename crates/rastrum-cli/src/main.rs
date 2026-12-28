@@ -631,7 +631,7 @@ fn markup_diagnostics(engraved: Option<&rastrum_core::Output>, files: &dyn rastr
     let main = files.text("").unwrap_or_default();
     let parsed = rastrum_core::parse(&main, &|p: &str| files.text(p).ok_or_else(|| format!("cannot read `{p}`")));
     let sources = &parsed.sources;
-    let texts: Vec<&str> = engraved.iter().flat_map(|e| &e.systems).flat_map(|s| &s.texts).filter(|t| t.markup && t.role != "chord").map(|t| t.text.as_str()).collect();
+    let texts: Vec<&str> = engraved.iter().flat_map(|e| &e.systems).flat_map(|s| &s.texts).filter(|t| t.markup && !rastrum_core::ast::SymbolKind::is_role(t.role)).map(|t| t.text.as_str()).collect();
     // A system's texts share the dynamics any of them names.
     let mut names: Vec<String> = sources.typst.iter().filter(|t| t.kind == TypstKind::Text).map(|t| t.code.as_str()).chain(texts.iter().copied()).flat_map(rastrum_core::render::markup_dynamics).map(str::to_string).collect();
     names.sort();

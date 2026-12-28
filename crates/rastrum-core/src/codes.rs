@@ -399,7 +399,7 @@ cannot be set in music, where a rule applies only to what follows it.
 #part(flute)[ c''1 ]
 ```
 "##;
-E0117, "chord symbols outside a chords line", r##"Chord symbols are written in a `#chords[ … ]` line, on spacers that keep time
+E0117, "chord symbols, numerals or figures out of place", r##"Chord symbols are written in a `#chords[ … ]` line, on spacers that keep time
 beside the music, as dynamics are in a `#dynamics[ … ]` line, and need no
 quotes there. A quoted string in ordinary music is an error, and so is a note
 or rest in a chords line. A
@@ -415,6 +415,12 @@ Move the symbols into a chords line:
 ```rastrum
 #part(violin)[ #chords[ C s2 G7 s2 | C s1 ] c2 d2 | e1 ]
 ```
+
+`#numerals[ … ]` and `#figured-bass[ … ]` lines work the same way. What is
+written in one without quotes must be a Roman numeral (`V7`, `ii6/5`) or figures
+in angle brackets (`<6 4>`); quote other text to print it as it is, as in
+`#numerals[ "T" s1 ]`. A single one goes on its note: `c4 #numeral[V7]`,
+`c4 #figures[6 4]`.
 "##;
 E0118, "every part is hidden", r##"`#show @label: none` hides a part from an output while keeping its music
 for cues. A score whose every part is hidden has nothing to engrave: keep the
@@ -619,7 +625,7 @@ that is never ended runs to the end of its music.
 W0006, "command has no effect here", r##"The command is ignored where it is: a clef at the top level, `#transpose`
 inside a part, `#partial` or `#bar-length` in the middle of a bar, `#time` in a
 cadenza, `#tab` on an instrument without strings, a page setting inside
-a movement.
+a movement, a chord symbol, numeral or figures with no spacer before the next.
 
 ```rastrum
 #part(violin)[ #tab(show: tab) c4 d e f ]

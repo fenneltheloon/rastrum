@@ -65,6 +65,10 @@ file, except the breaks you write.
   [verses, syllables, extenders and elisions],
   [chord symbols],
   [root, quality, bass and every alteration, in each part's transposition],
+  [#cross-link("/guide/roman-numerals.typ")[Roman numerals]],
+  [`<numeral>` in `<harmony>`, with quality, inversion, alterations, applied chords and the key named before them; the two readings of a pivot chord as two],
+  [#cross-link("/guide/figured-bass.typ")[figured bass]],
+  [`<figured-bass>` before its note, with the time of each column under a held note, accidentals, strokes, brackets and hold lines],
   [tablature],
   [strings, frets, tuning, capo, bends, hammer-ons, pull-offs, harmonics],
   [percussion],
@@ -106,6 +110,32 @@ for drawbars. They are written as text at the same place:
 - `#stop-jamb` as a list of its knobs, with a `+` before those that are drawn, as
   in the source;
 - `#drawbars` as its digits (`Lower: 00 8080 000`).
+
+= Roman numerals and figured bass
+<analysis-export>
+A numeral keeps the text it is printed with, beside what it means. `V6/5/V` is
+a dominant seventh on the fifth degree in first inversion, applied to a major
+chord on the fifth:
+
+```xml
+<harmony placement="below" arrangement="horizontal">
+  <numeral><numeral-root text="V">5</numeral-root></numeral>
+  <kind text="6/5">dominant</kind>
+  <inversion>1</inversion>
+  <numeral><numeral-root text="V">5</numeral-root></numeral>
+  <kind text="">major</kind>
+</harmony>
+```
+
+A key named in the line (`G: V`) goes with every numeral after it, hidden where
+it is not printed. Without one, numerals are in the key of the key signature.
+`vi` and `vii` in a minor key are on the raised degrees. A numeral with a plain
+`7` is a dominant seventh if it is upper case, except where the key makes it a
+major seventh (`I7` and `IV7` in major, `III7` and `VI7` in minor). `It`, `Fr`
+and `Ger` stand on the raised fourth degree, and `Cad` on the first.
+
+Quoted words in either line, such as `"T"` or `"tasto solo"`, are written as
+text, and so is a key with no numeral after it.
 
 = What is lost
 <what-is-lost>

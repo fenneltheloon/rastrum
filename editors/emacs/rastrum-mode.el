@@ -73,10 +73,44 @@
       (setq found (rastrum--in-chords-line (match-beginning 1))))
     found))
 
+(defconst rastrum--numeral
+  (concat "\\(?:^\\|[][ \t|]\\)\\(\\(?:[A-Ga-g][#b]*:[ \t]*\\)?(?[#bn]*"
+          "\\(?:[IV]+\\|[iv]+\\|Ger\\|Cad\\|It\\|Fr\\|Ct\\|N\\)[^][ \t\n\"|]*\\)")
+  "A Roman numeral written without quotes (`V7', `bVI', `G: V6/5').")
+
+(defun rastrum--match-in (command regexp limit)
+  "Find REGEXP in the brackets of a COMMAND (a regexp), up to LIMIT."
+  (let ((case-fold-search nil) found)
+    (while (and (not found) (re-search-forward regexp limit t))
+      (setq found
+            (save-excursion
+              (save-match-data
+                (let ((open (car (last (nth 9 (syntax-ppss (match-beginning 1)))))))
+                  ;; Figures are in brackets of their own: look outside them.
+                  (while (and open (eq (char-after open) ?<))
+                    (setq open (nth 1 (syntax-ppss open))))
+                  (and open
+                       (eq (char-after open) ?\[)
+                       (progn (goto-char open) t)
+                       (looking-back (concat "#" command "\\(?:([^)]*)\\)?")
+                                     (line-beginning-position))))))))
+    found))
+
+(defun rastrum--match-numeral (limit)
+  "Font-lock matcher for numerals in `#numerals' and `#numeral', up to LIMIT."
+  (rastrum--match-in "numerals?" rastrum--numeral limit))
+
+(defun rastrum--match-figures (limit)
+  "Font-lock matcher for figures in `#figured-bass' lines, up to LIMIT."
+  (rastrum--match-in "figured-bass" "\\(<[^<>|\n]*>\\)" limit))
+
 (defconst rastrum-font-lock-keywords
   `((rastrum--match-chord-symbol 1 font-lock-string-face)
+    (rastrum--match-numeral 1 font-lock-string-face t)
+    (rastrum--match-figures 1 font-lock-string-face t)
+    ("#figures\\(?:([^)]*)\\)?\\[\\([^]\n]*\\)" 1 font-lock-string-face)
     (("#\\(?:let\\|include\\|set\\|show\\)\\_>" . font-lock-keyword-face)
-    ("#\\(?:part\\|staff\\|voices\\|divisi\\|movement\\|global\\|score\\|parts\\|lyrics\\|dynamics\\|chords\\|only\\|cue\\|tab\\)\\_>" . font-lock-keyword-face)
+    ("#\\(?:part\\|staff\\|voices\\|divisi\\|movement\\|global\\|score\\|parts\\|lyrics\\|dynamics\\|chords\\|numerals\\|figured-bass\\|only\\|cue\\|tab\\)\\_>" . font-lock-keyword-face)
     (,(concat "#" rastrum--dynamics "\\_>") . font-lock-constant-face)
     (,(concat "\\S-\\(-!?" rastrum--dynamics "[<>]?\\)") 1 font-lock-constant-face)
     ("\\S-\\(-[<>!]\\)" 1 font-lock-constant-face)

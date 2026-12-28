@@ -898,6 +898,30 @@ pub const COMMANDS: &[CommandDoc] = &[
         .at("in `#chords`")
         .text("symbol")
         .object(),
+    C::new(&["numerals"], "Blocks and header", Structure,
+        "Roman numeral analysis, each numeral written before the spacer it goes on: `V7`, `viio6/5`, `V7/V`, with a key before it (`G: V7`) or two readings of a pivot chord (`vi|G: ii`). In music it is a line that runs beside the staff from where it is written; at the top level it is the score's own line, drawn below each system (`numerals.system`). `#numeral[…]` writes one on a note.",
+        "#part(piano)[ #numerals[ I s2 V7 s2 | I s1 ] <c e g>2 <b d f g> | <c e g>1 ]")
+        .at("at the top level, or in music, a part or a staff")
+        .params(&[opt("place", "above | below | auto", "In music only: where the numerals go, above or below the staff, or `auto` (the default): `numerals.place`.")])
+        .music("spacers").object(),
+    C::new(&["numeral"], "Blocks and header", Structure,
+        "A Roman numeral on the note before it, `c4 #numeral[V7]`, or in `#numerals` one with options: `#numeral(color: red)[V7]`.",
+        "#part(piano)[ <c e g>2 #numeral[I] <b d g>2 #numeral[V6] ]")
+        .at("after a note, or in `#numerals`")
+        .text("numeral")
+        .object(),
+    C::new(&["figured-bass"], "Blocks and header", Structure,
+        "Figured bass, each column of figures in angle brackets, the highest first, before the time it takes: `<6>2 <6 4>2`. `#`, `b` and `n` are accidentals, `6\\` and `5/` have a stroke through them, `_` leaves a row empty and `-` holds the figure before with a line. In music it is a line that runs beside the staff from where it is written; at the top level it is the score's own line, drawn below each system (`figured-bass.system`). `#figures[…]` writes one column on a note.",
+        "#part(cello)[ #figured-bass[ <6>2 <6 5>2 | <_>1 ] e2 f | g1 ]")
+        .at("at the top level, or in music, a part or a staff")
+        .params(&[opt("place", "above | below | auto", "In music only: where the figures go, above or below the staff, or `auto` (the default): `figured-bass.place`.")])
+        .music("spacers").object(),
+    C::new(&["figures"], "Blocks and header", Structure,
+        "Figures on the bass note before them, `c4 #figures[6 4]`, or in `#figured-bass` a column with options: `#figures(color: red)[6 4]`.",
+        "#part(cello)[ e2 #figures[6] f #figures[6 5] | g1 ]")
+        .at("after a note, or in `#figured-bass`")
+        .text("figures")
+        .object(),
     C::new(&["global"], "Blocks and header", Structure,
         "Changes over time that apply to every part: spacers (`s1*4`) and structural commands such as `#key`, `#time`, `#mark` and `#break`.",
         "#global[ s1*2 #time(3/4) ]\n#part(flute)[ c1 | d | e2. ]")

@@ -415,6 +415,21 @@ mod tests {
     }
 
     #[test]
+    fn numerals_and_figures_are_drawn_from_slices_as_from_the_whole_score() {
+        let music = r##"#numerals[ C: I 1*2 V6/5 1*2 vi|G: ii 1*4 V7 1*4 I 1*4 ]
+#figured-bass[ 1*2 | <6 5>1 | <- ->1 | <7 #>1*2 | <- ->1*2 | <4>2 <3>2 | <->1 | 1*6 ]
+#part(violin)[ c''1 | d | e | f | g | a | b | c | d | e | f | g | a | b | c | c |. ]
+#part(cello)[ c1 #figures[6 4] | c #numeral[V] | c | c | #figured-bass[ <9>1 | <->1 | <->1 | <->1 ] c | c | c | c | c | c | c | c | c | c | c | c |. ]"##;
+        for set in ["", "#set numerals(system: parts)\n#set figured-bass(system: groups)", "#set numerals(system: (@violin))\n#set figured-bass(system: none, part-scores: all)"] {
+            let src = format!("{set}\n{music}");
+            for part in [None, Some("violin"), Some("cello")] {
+                let (out, _) = checked(&src, &Options { part: part.map(String::from), ..width(45.0) });
+                assert!(out.systems.len() > 2, "{set}");
+            }
+        }
+    }
+
+    #[test]
     fn examples_are_drawn_from_slices_as_from_the_whole_score() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
         let mut count = 0;

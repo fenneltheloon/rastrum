@@ -328,7 +328,7 @@ fn elements(replace: Range<usize>, show: bool) -> Vec<Completion> {
 }
 
 /// Elements that `#show element: none` hides.
-const HIDEABLE: &[&str] = &["chords", "instrument-name", "instrument-change", "instrument-label"];
+const HIDEABLE: &[&str] = &["chords", "numerals", "figured-bass", "instrument-name", "instrument-change", "instrument-label"];
 
 /// After `#show selector:`: `none` where the element can be hidden, and a
 /// show-set rule for text.

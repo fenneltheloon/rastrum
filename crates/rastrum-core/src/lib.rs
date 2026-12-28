@@ -14,6 +14,8 @@ mod accidentals;
 pub mod analysis;
 pub mod ast;
 pub mod chord_symbols;
+pub mod figured_bass;
+pub mod numerals;
 pub mod codes;
 mod clefs;
 pub mod color;
@@ -194,6 +196,8 @@ fn blank_staves(d: &mut ast::Document) {
     };
     d.global_music.clear();
     d.system_chords.clear();
+    d.system_numerals.clear();
+    d.system_figures.clear();
     d.parts.retain(|p| p.has_music());
     if d.parts.is_empty() {
         let (doc, _, _) = parser::parse("#part(staff, instrument: voice, name: \"\")[ s1 ]");

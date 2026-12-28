@@ -8,17 +8,18 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 
+use super::analysis::Column;
 use super::note::Follow;
 use super::sounds::{self, Sound};
 use super::spans::Spans;
 use super::xml::Xml;
 use super::{Exported, STAFF_TENTHS};
-use crate::ast::{BarType, Markup, Placement};
+use crate::ast::{BarType, Markup, Placement, SymbolKind};
 use crate::instruments::{ClefKind, Family, Instrument, StaffGrouping};
 use crate::layout::Notated;
 use crate::model::{capo_interval, used_transposition, Bar, Event, EvKind, Mark, Measure, Part, Score, Staff, TimeSig, TimeSymbol, Voice};
 use crate::pitch::{Frac, Interval, Key, Mode, STEP_NAMES};
-use crate::style::Style;
+use crate::style::{ChordStaves, Style};
 use crate::tweak::{self, Obj, Tweak};
 
 /// Where an item goes among those at the same time.
@@ -31,6 +32,8 @@ pub(super) enum Rank {
     System,
     Harmony,
     Direction,
+    /// Right before the note they are under.
+    Figures,
 }
 
 /// Something written between the notes, at a time.
@@ -47,6 +50,8 @@ pub(super) enum What {
     Xml(String),
     /// Merged with the other attributes at its time.
     Attributes(Attributes),
+    /// Written before the note that sounds at its time.
+    Figures(Column),
 }
 
 /// The children of an `<attributes>`, each kind in its place.
@@ -246,6 +251,11 @@ impl<'a> PartWriter<'a> {
         self.score.marks.iter().for_each(|m| add(m.0));
         self.score.chords.iter().for_each(|c| add(c.0));
         div
+    }
+
+    /// The written time at score time `t`.
+    pub(super) fn warp_at(&self, t: Frac) -> Frac {
+        self.warp.at(t)
     }
 
     /// A written length in divisions.
@@ -660,12 +670,19 @@ impl<'a> PartWriter<'a> {
             }
         }
         for sp in 0..self.part.staves.len() {
-            if !self.nt.chord_staves[self.part.staves.start + sp] {
-                continue;
-            }
-            let st = self.staff(sp);
-            for (t, text) in &self.score.chords {
-                self.harmony(sp, 0, *t, text, st.chord_transposition_at(*t), true);
+            for kind in SymbolKind::ALL.into_iter().filter(|k| self.nt.symbol_staves[*k as usize][self.part.staves.start + sp]) {
+                let of_kind = self.score.chords.iter().zip(&self.score.chord_kinds).filter(|(_, k)| **k == kind).map(|(c, _)| c);
+                let hidden = |t: Frac| tweak::at(&self.score.tweaks, t, Obj::Symbol(kind)).is_some_and(|t| t.hide);
+                let line: Vec<(Frac, &str, bool)> = of_kind.map(|(t, text)| (*t, text.as_str(), !hidden(*t))).collect();
+                if kind == SymbolKind::Chords {
+                    let st = self.staff(sp);
+                    for (t, text, _) in line.into_iter().filter(|l| l.2) {
+                        self.harmony(sp, 0, t, text, st.chord_transposition_at(t), true);
+                    }
+                } else {
+                    let above = self.style.symbol_staves(kind, self.ex.opts.is_part_score()) == ChordStaves::Top;
+                    self.analysis((sp, 0), kind, &line, above);
+                }
             }
         }
     }
@@ -765,6 +782,7 @@ impl<'a> PartWriter<'a> {
             }
             for vi in 0..st.voices.len().max(1) {
                 let mut items = self.items.remove(&(mi, sp, vi)).unwrap_or_default();
+                self.settle_figures(mi, sp, vi, &mut items);
                 items.sort_by_key(|i| (i.at, i.rank));
                 self.voice(&mut out, mi, sp, vi, items);
             }
@@ -802,6 +820,7 @@ impl<'a> PartWriter<'a> {
             out.go(self, i.at);
             match i.what {
                 What::Xml(s) => out.x.raw(&s),
+                What::Figures(c) => c.write(out.x, None),
                 What::Attributes(mut a) => {
                     while let Some(next) = items.next_if(|n| n.at == i.at && n.rank == Rank::Attributes) {
                         if let What::Attributes(b) = next.what {

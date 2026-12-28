@@ -982,7 +982,7 @@ fn shared_line(line: &Voice, p: usize, modes: &[Mode], disagree: &[bool], out: &
             e.dynamic_spans.clear();
         }
         e.texts.retain(|t| !printed.iter().any(|x| x.texts.iter().any(|u| u.text == t.text)));
-        if printed.iter().any(|x| x.chord_symbol == e.chord_symbol) {
+        if out.iter().filter(|o| o.symbols == line.symbols).flat_map(|o| &o.events).any(|x| x.time == e.time && x.chord_symbol == e.chord_symbol) {
             e.chord_symbol = None;
         }
         if printed.iter().any(|x| x.pedal == e.pedal) {

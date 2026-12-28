@@ -266,7 +266,7 @@
 #let _fonts(st, role) = {
   let t = if st == none { (:) } else { st.at("text", default: (:)) }
   let base = t.at("font", default: "Noto Serif")
-  let special = if role == "lyric" { t.at("lyric-font", default: "") } else if role == "chord" { t.at("chord-font", default: "") } else if role == "tab" { t.at("tab-font", default: "Noto Sans") } else if role == "display" { t.at("display-font", default: "") } else { "" }
+  let special = if role == "lyric" { t.at("lyric-font", default: "") } else if role == "chord" { t.at("chord-font", default: "") } else if role == "numeral" { t.at("numeral-font", default: "") } else if role == "tab" { t.at("tab-font", default: "Noto Sans") } else if role == "display" { t.at("display-font", default: "") } else { "" }
   let first = if special != "" { special } else { base }
   if role == "tab" {
     (first, "Noto Sans", base, "Noto Serif", "Noto Music")
@@ -307,12 +307,15 @@
 // writes it). Lengths are in em of the chord symbol's size.
 
 /// A music font glyph from the system's `glyphs`, at the size of the text
-/// around it: a SMuFL font's em is four staff spaces.
+/// around it, and in its colour: a SMuFL font's em is four staff spaces.
 #let _cs-glyph(g) = context {
   let u = text.size / 4
+  let svg = if type(text.fill) == std.color {
+    g.svg.replace("fill=\"#000\"", "fill=\"" + text.fill.to-hex() + "\"", count: 1)
+  } else { g.svg }
   h(g.left * u)
   box(width: g.ink * u, height: 0pt, place(top + left, dy: -g.ascent * u,
-    image(bytes(g.svg), format: "svg", width: g.ink * u, height: (g.ascent + g.descent) * u)))
+    image(bytes(svg), format: "svg", width: g.ink * u, height: (g.ascent + g.descent) * u)))
   h((g.width - g.left - g.ink) * u)
 }
 
@@ -351,15 +354,6 @@
   parts.push(box(width: w, align(center, lower)))
   box(baseline: -base * size, stack(dir: ttb, spacing: gap * size, ..parts))
 }
-
-/// The names chord symbol markup uses, with the system's `glyphs`.
-#let _chord-scope(glyphs) = (
-  "cs-glyph": name => _cs-glyph(glyphs.at(name)),
-  "cs-raise": _cs-raise,
-  "cs-stack": _cs-stack,
-  "cs-tall": _cs-tall,
-  "cs-frac": _cs-frac,
-)
 
 /// Typst code for the rules a text of `role` is under: `set text(…)` for
 /// each set rule on it, and each show rule on it or on text in general.
@@ -417,6 +411,19 @@
   let dx = if anchor == "start" { x } else if anchor == "middle" { x - w / 2 } else { x - w }
   place(top + left, dx: dx, dy: y - above, line(body))
 }
+
+/// `body` drawn from here with its baseline `dy` lower, taking no room.
+#let _cs-under(dy, body) = context box(width: 0pt, height: 0pt, _place-baseline(0pt, dy * text.size, "start", box(width: measure(body).width + 1pt, body)))
+
+/// The names chord symbol markup uses, with the system's `glyphs`.
+#let _chord-scope(glyphs) = (
+  "cs-glyph": name => _cs-glyph(glyphs.at(name)),
+  "cs-raise": _cs-raise,
+  "cs-stack": _cs-stack,
+  "cs-tall": _cs-tall,
+  "cs-frac": _cs-frac,
+  "cs-under": _cs-under,
+)
 
 /// `body` in the frame `enc` (an engraving's `enclosure`): a box, or an
 /// ellipse centred on the text, enlarged for letters that a rule made larger.
@@ -495,7 +502,7 @@
   let own-args = if own != "" { eval("(" + own + ",)") } else { (:) }
   let scope = (:)
   for (name, g) in dynamics { scope.insert(name, _inline-dynamic(g, sp)) }
-  if t.role == "chord" { scope += _chord-scope(glyphs) }
+  if t.role in ("chord", "numeral", "figured-bass") { scope += _chord-scope(glyphs) }
   let inner = _music-symbols(text(..own-args, if markup { eval(t.text, mode: "markup", scope: scope) } else { t.text }))
   // A frame round the text (rehearsal marks, bar numbers) is part of it, so
   // that the element's show rules reach it.

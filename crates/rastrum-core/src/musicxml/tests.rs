@@ -185,6 +185,53 @@ fn chord_symbols_stand_before_their_notes() {
 }
 
 #[test]
+fn roman_numerals_are_numerals_in_their_keys() {
+    let x = xml("#key(c, major) #part(cello)[ #numerals[ I 2 V6/5/V 2 | vi|G: ii 2 V7(b9) 2 | bVI 2 \"T\" 2 | a: viio7 1 ] c2 f# | a d, | ab g | g#1 ]");
+    let h = all(&x, "harmony");
+    assert_eq!(h.len(), 7);
+    assert_eq!(h[0], "<harmony placement=\"below\"><numeral><numeral-root text=\"I\">1</numeral-root></numeral><kind text=\"\">major</kind></harmony>");
+    // An applied chord, then what it is applied to.
+    assert_eq!((texts(h[1], "numeral-root"), texts(h[1], "kind"), texts(h[1], "inversion")), (vec!["5".into(), "5".into()], vec!["dominant".into(), "major".into()], vec!["1".to_string()]));
+    // Both readings of a pivot chord; the new key holds after it.
+    assert!(!h[2].contains("numeral-key"));
+    assert!(h[3].contains("<numeral-key><numeral-fifths>1</numeral-fifths><numeral-mode>major</numeral-mode></numeral-key>"));
+    assert!(h[4].contains("<numeral-key print-object=\"no\"><numeral-fifths>1<"));
+    assert!(h[4].contains("<kind text=\"7(♭9)\">dominant</kind><degree print-object=\"no\"><degree-value>9</degree-value><degree-alter>-1</degree-alter><degree-type>add</degree-type></degree>"));
+    assert!(h[5].contains("<numeral-root text=\"VI\">6</numeral-root><numeral-alter>-1</numeral-alter>"));
+    // The raised seventh of a minor key.
+    assert!(h[6].contains("<numeral-root text=\"vii\">7</numeral-root><numeral-alter print-object=\"no\">1</numeral-alter><numeral-key><numeral-fifths>0</numeral-fifths><numeral-mode>minor<"));
+    assert!(h[6].contains("<kind text=\"°7\">diminished-seventh</kind>"));
+    assert_eq!(texts(&x, "words"), ["T"]);
+}
+
+#[test]
+fn figures_stand_before_their_notes_with_their_time() {
+    let x = xml("#part(cello)[ #figured-bass[ <6 b5>2 <4>4 <3>4 | 2 <7 #>2 | <- _>1 | \"tasto solo\" 2 <6\\ (4+)>2 ] c2 d | c1 | c | c2 d ]");
+    let f = all(&x, "figured-bass");
+    assert_eq!(f[0], "<figured-bass placement=\"below\"><figure><figure-number>6</figure-number></figure><figure><prefix>flat</prefix><figure-number>5</figure-number></figure></figured-bass>");
+    let time = |s: &str| texts(s, "duration").pop();
+    assert_eq!((time(f[1]), time(f[2])), (Some("1".into()), Some("1".into())));
+    // The first figures under the whole note come at its second half.
+    assert!(f[3].contains("print-object=\"no\"") && time(f[3]) == Some("2".into()) && time(f[4]) == Some("2".into()), "{f:?}");
+    assert!(f[4].contains("<figure-number>7</figure-number><extend type=\"start\"/>") && f[4].contains("<figure><prefix>sharp</prefix></figure>"));
+    assert!(f[5].contains("<figure><extend type=\"stop\"/></figure><figure/>"));
+    assert!(f[6].contains("<suffix>back-slash</suffix>") && f[6].contains("<suffix>plus</suffix><level parentheses=\"yes\"/>"));
+    assert!(x.contains("<words font-style=\"italic\">tasto solo</words>"));
+    assert!(!x.contains("<forward>") && !x.contains("<backup>"));
+    assert!(x.contains("</figured-bass><note"));
+}
+
+#[test]
+fn analysis_is_written_on_the_staff_that_shows_it() {
+    let src = "#numerals[ I 1 ] #figured-bass[ <6>1 ] #part(flute)[ c1 ] #part(piano)[ #staff[ e1 ] #staff[ c1 ] ]";
+    let x = xml(src);
+    let parts = all(&x, "part");
+    assert!(!parts[0].contains("numeral") && !parts[0].contains("figure"));
+    assert!(parts[1].contains("</kind><staff>2</staff></harmony><figured-bass"), "{x}");
+    assert!(xml(&format!("#show numerals: none\n#set figured-bass(system: top) {src}")).matches("placement=\"above\"").count() == 1);
+}
+
+#[test]
 fn drums_are_unpitched_instruments() {
     let x = xml("#part(drums)[ hh8 hh sn4 bd2 ]");
     assert_eq!(all(&x, "unpitched").len(), 4);
