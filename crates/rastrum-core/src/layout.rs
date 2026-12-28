@@ -465,14 +465,15 @@ struct WholeVoice {
 }
 
 use crate::chord_symbols::Drawn as ChordDrawn;
+use crate::style::ChordStaves;
 
 /// What a chord symbol in a row links to (see [`Drawn`]), and the rules in
 /// music it is under.
 type ChordLink = ((usize, usize, usize), Drawn, u32);
-/// A chord symbol for a row: where, what, its capo symbol and its link.
-type ChordItem = (f64, ChordDrawn, Option<ChordDrawn>, ChordLink);
-/// A chord symbol placed in a row: x, anchor, left edge, what, capo, link.
-type ChordPiece = (f64, &'static str, f64, ChordDrawn, Option<ChordDrawn>, ChordLink);
+/// A chord symbol for a row: where, what, its capo symbol, its size and its link.
+type ChordItem = (f64, ChordDrawn, Option<ChordDrawn>, f64, ChordLink);
+/// A chord symbol placed in a row: x, anchor, left edge, what, capo, size, link.
+type ChordPiece = (f64, &'static str, f64, ChordDrawn, Option<ChordDrawn>, f64, ChordLink);
 
 /// Width of the mark where a bar divided between systems breaks off.
 const SPLIT_MARK_WIDTH: f64 = 1.0;
@@ -1290,7 +1291,7 @@ impl<'a> Engraver<'a> {
                 }
             }
         }
-        if self.st.chords.system != "none" {
+        if !self.system_chord_widths.is_empty() {
             for (t, _) in &s.chords {
                 all_rest[s.measure_at(*t)] = false;
             }
@@ -1470,12 +1471,10 @@ impl<'a> Engraver<'a> {
             }
         }
         // The system-wide chord line.
-        if self.st.chords.system != "none" {
-            for (i, (t, _)) in s.chords.iter().enumerate() {
-                if s.measure_at(*t) == u.first {
-                    let (l, r) = self.chord_extent(self.system_chord_widths[i] * chord_size);
-                    add(*t, 0.0, 0.0, 0.0, r, l);
-                }
+        for ((t, _), w) in s.chords.iter().zip(&self.system_chord_widths) {
+            if s.measure_at(*t) == u.first {
+                let (l, r) = self.chord_extent(w * chord_size);
+                add(*t, 0.0, 0.0, 0.0, r, l);
             }
         }
         if cols.is_empty() {
@@ -2240,8 +2239,9 @@ impl<'a> Engraver<'a> {
     }
 
     /// The staves that show the system-wide chord line in a system with
-    /// these visible staves (`chords.system`): the highest shown staff of
-    /// each group, of each part, or of the system.
+    /// these visible staves (`chords.system`, `chords.part-scores`): the
+    /// highest shown staff of each group, of each part, of each part named,
+    /// or of the system.
     fn system_chord_staves(&self, vis: &[bool]) -> Vec<bool> {
         let s = self.s;
         let mut out = vec![false; vis.len()];
@@ -2249,21 +2249,22 @@ impl<'a> Engraver<'a> {
             return out;
         }
         let first_shown = |parts: std::ops::RangeInclusive<usize>| parts.flat_map(|pi| s.parts[pi].staves.clone()).find(|&si| vis[si]);
-        match self.st.chords.system.as_str() {
-            "none" => {}
-            "top" => {
+        let staves = self.st.chords.system_staves(self.part_score());
+        match &staves {
+            ChordStaves::Nowhere => {}
+            ChordStaves::Top => {
                 if let Some(si) = vis.iter().position(|v| *v) {
                     out[si] = true;
                 }
             }
-            "parts" => {
-                for pi in 0..s.parts.len() {
+            ChordStaves::Parts | ChordStaves::Labelled(_) => {
+                for pi in (0..s.parts.len()).filter(|&pi| staves.include(&s.parts[pi])) {
                     if let Some(si) = first_shown(pi..=pi) {
                         out[si] = true;
                     }
                 }
             }
-            _ => {
+            ChordStaves::Groups => {
                 let groups = self.bracket_groups();
                 let mut pi = 0;
                 while pi < s.parts.len() {
@@ -2276,6 +2277,11 @@ impl<'a> Engraver<'a> {
             }
         }
         out
+    }
+
+    /// Engraving a part score, not a full score.
+    fn part_score(&self) -> bool {
+        self.st.layout.template == "parts"
     }
 
     fn bracket_groups(&self) -> Vec<(usize, usize)> {
@@ -4398,21 +4404,40 @@ impl<'a> Engraver<'a> {
                     let Some(text) = &e.chord_symbol else { continue };
                     let bass_only = prev.is_some_and(|(pt, p)| self.repeated_bass(p, text, pt, e.time));
                     prev = Some((e.time, text));
-                    map.insert((si, vi, ei), self.chord_pair(si, text, e.time, bass_only));
+                    let shown = if e.cue.is_some() { text.clone() } else { self.written_chord(si, text, e.time) };
+                    map.insert((si, vi, ei), self.chord_pair(si, &shown, e.time, bass_only));
                 }
             }
         }
         self.chords = map;
+        // The system-wide line: the widest each symbol is on the staves that
+        // show it. Empty when none does.
+        let staves: Vec<usize> = self.system_chord_staves(&vec![true; s.staves.len()]).iter().enumerate().filter(|(_, v)| **v).map(|(si, _)| si).collect();
         let mut prev: Option<(Frac, &str)> = None;
-        let mut widths = vec![];
+        let (mut widths, mut bass) = (vec![], vec![]);
         for (t, text) in &s.chords {
             let bass_only = prev.is_some_and(|(pt, p)| self.repeated_bass(p, text, pt, *t));
             prev = Some((*t, text));
-            self.system_chord_bass.push(bass_only);
-            let (d, capo) = self.chord_pair(0, text, *t, bass_only);
-            widths.push(d.width.max(capo.map_or(0.0, |c| c.width)));
+            bass.push(bass_only);
+            let width = |&si: &usize| {
+                let (d, capo) = self.chord_pair(si, &self.written_chord(si, text, *t), *t, bass_only);
+                d.width.max(capo.map_or(0.0, |c| c.width))
+            };
+            widths.push(staves.iter().map(width).fold(0.0, f64::max));
         }
-        self.system_chord_widths = widths;
+        self.system_chord_widths = if staves.is_empty() { vec![] } else { widths };
+        self.system_chord_bass = bass;
+    }
+
+    /// A sounding chord symbol at `t` as staff `si` writes it.
+    fn written_chord(&self, si: usize, text: &str, t: Frac) -> String {
+        let iv = self.s.staves[si].chord_transposition_at(t);
+        if iv.is_unison() { text.to_string() } else { crate::chord_symbols::transpose(text, iv, &self.st.chords) }
+    }
+
+    /// The size of an event's chord symbol: a cue's is as small as its notes.
+    fn event_chord_size(&self, e: &crate::model::Event) -> f64 {
+        self.st.text.chord_size * e.cue.unwrap_or(1.0)
     }
 
     /// Is `cur` the chord before (`prev`, at `pt`) over a new bass, close
@@ -4463,16 +4488,16 @@ impl<'a> Engraver<'a> {
     /// Room the chord symbol of an event takes left and right of its note.
     fn chord_room(&self, si: usize, vi: usize, ei: usize) -> (f64, f64) {
         match self.chords.get(&(si, vi, ei)) {
-            Some((d, capo)) => self.chord_extent(d.width.max(capo.as_ref().map_or(0.0, |c| c.width)) * self.st.text.chord_size),
+            Some((d, capo)) => self.chord_extent(d.width.max(capo.as_ref().map_or(0.0, |c| c.width)) * self.event_chord_size(&self.s.staves[si].voices[vi].events[ei])),
             None => (0.0, 0.0),
         }
     }
 
     /// Where a chord symbol at a note at `x` goes: the anchor's x, the
     /// anchor, and its left edge.
-    fn chord_x(&self, x: f64, head: f64, d: &ChordDrawn) -> (f64, &'static str, f64) {
+    fn chord_x(&self, x: f64, head: f64, d: &ChordDrawn, size: f64) -> (f64, &'static str, f64) {
         let cs = &self.st.chords;
-        let w = d.width * self.st.text.chord_size;
+        let w = d.width * size;
         match cs.align.as_str() {
             "center" => (x + head / 2.0, "middle", x + head / 2.0 - w / 2.0),
             "right" => (x + head, "end", x + head - w),
@@ -4484,12 +4509,12 @@ impl<'a> Engraver<'a> {
     /// the staff edge `staff_edge`, clear of the music and of the row drawn
     /// before (`edge`, which is moved out past this row). Returns the top
     /// of the row.
-    fn place_chord_row(&self, c: &mut Canvas, pieces: &[ChordPiece], size: f64, staff_edge: f64, above: bool, edge: &mut Option<f64>) -> f64 {
+    fn place_chord_row(&self, c: &mut Canvas, pieces: &[ChordPiece], staff_edge: f64, above: bool, edge: &mut Option<f64>) -> f64 {
         let cs = &self.st.chords;
         let sign = if above { -1.0 } else { 1.0 };
         let ideal = staff_edge + sign * cs.staff_distance;
         // The baseline of each symbol that keeps its inner edge clear.
-        let fit = |c: &Canvas, x0: f64, w: f64, top: f64, bottom: f64, ideal: f64, gap: f64, edge: Option<f64>| -> f64 {
+        let fit = |c: &Canvas, x0: f64, w: f64, top: f64, bottom: f64, ideal: f64, gap: f64, edge: Option<f64>, size: f64| -> f64 {
             let x1 = x0 + w;
             if above {
                 let mut lim = ideal;
@@ -4511,14 +4536,15 @@ impl<'a> Engraver<'a> {
                 lim + top * size
             }
         };
-        let mut ys: Vec<f64> = pieces.iter().map(|(_, _, x0, d, _, _)| fit(c, *x0, d.width * size, d.top, d.bottom, ideal, cs.protrusion_distance, *edge)).collect();
+        let mut ys: Vec<f64> = pieces.iter().map(|(_, _, x0, d, _, size, _)| fit(c, *x0, d.width * size, d.top, d.bottom, ideal, cs.protrusion_distance, *edge, *size)).collect();
         if cs.align_system && !ys.is_empty() {
             let y = if above { ys.iter().copied().fold(f64::INFINITY, f64::min) } else { ys.iter().copied().fold(f64::NEG_INFINITY, f64::max) };
             ys.iter_mut().for_each(|v| *v = y);
         }
         let mut outer = if above { f64::INFINITY } else { f64::NEG_INFINITY };
         let mut capos = vec![];
-        for ((x, anchor, x0, d, capo, link), y) in pieces.iter().zip(&ys) {
+        for ((x, anchor, x0, d, capo, size, link), y) in pieces.iter().zip(&ys) {
+            let size = *size;
             c.linked(link.0, link.1, |c| c.in_scope(link.2, |c| c.chord_symbol(*x, *y, anchor, d, size)));
             let (t, b) = (y - d.top * size, y - d.bottom * size);
             outer = if above { outer.min(t) } else { outer.max(b) };
@@ -4528,16 +4554,17 @@ impl<'a> Engraver<'a> {
                     let mid = x0 + d.width * size / 2.0;
                     (mid, "middle", mid - w / 2.0)
                 };
-                capos.push((kx, ka, kx0, k.clone(), if above { t } else { b }, *link));
+                capos.push((kx, ka, kx0, k.clone(), if above { t } else { b }, size, *link));
             }
         }
         if !capos.is_empty() {
-            let mut kys: Vec<f64> = capos.iter().map(|(_, _, _, k, inner, _)| if above { inner - cs.capo_distance + k.bottom.min(0.0) * size } else { inner + cs.capo_distance + k.top * size }).collect();
+            let mut kys: Vec<f64> = capos.iter().map(|(_, _, _, k, inner, size, _)| if above { inner - cs.capo_distance + k.bottom.min(0.0) * size } else { inner + cs.capo_distance + k.top * size }).collect();
             if cs.align_system {
                 let y = if above { kys.iter().copied().fold(f64::INFINITY, f64::min) } else { kys.iter().copied().fold(f64::NEG_INFINITY, f64::max) };
                 kys.iter_mut().for_each(|v| *v = y);
             }
-            for ((x, anchor, _, k, _, link), y) in capos.iter().zip(&kys) {
+            for ((x, anchor, _, k, _, size, link), y) in capos.iter().zip(&kys) {
+                let size = *size;
                 c.linked(link.0, link.1, |c| c.in_scope(link.2, |c| c.chord_symbol(*x, *y, anchor, k, size)));
                 outer = if above { outer.min(y - k.top * size) } else { outer.max(y - k.bottom * size) };
             }
@@ -4842,14 +4869,13 @@ impl<'a> Engraver<'a> {
         // Chord symbols: the staff's `#chords` lines, above or below, and
         // the system-wide line on the staves `chords.system` chooses, each
         // a row of its own, with capo chord symbols in a row above theirs.
-        let cs = &sty.chords;
         let head = self.head_w(2);
         let mut own_above: Vec<ChordItem> = vec![];
         let mut own_below: Vec<ChordItem> = vec![];
         for (vi, v) in st.voices.iter().enumerate() {
             for (ei, e) in v.events.iter().enumerate() {
                 if let (true, Some((d, capo))) = (in_sys(e.measure), self.chords.get(&(si, vi, ei))) {
-                    let item = (self.ex(plan, si, vi, ei), d.clone(), capo.clone(), ((si, vi, ei), Drawn::ChordSymbol, e.chord_scope));
+                    let item = (self.ex(plan, si, vi, ei), d.clone(), capo.clone(), self.event_chord_size(e), ((si, vi, ei), Drawn::ChordSymbol, e.chord_scope));
                     if v.chords.unwrap_or(true) { own_above.push(item) } else { own_below.push(item) }
                 }
             }
@@ -4859,14 +4885,12 @@ impl<'a> Engraver<'a> {
             for (n, (t, text)) in s.chords.iter().enumerate() {
                 let mi = s.measure_at(*t);
                 if in_sys(mi) {
-                    let iv = st.chord_transposition_at(*t);
-                    let shown = crate::chord_symbols::transpose(text, iv, cs);
+                    let shown = self.written_chord(si, text, *t);
                     let (d, capo) = self.chord_pair(si, &shown, *t, self.system_chord_bass[n]);
-                    system_row.push((self.x_of(plan, *t, mi), d, capo, ((si, 0, 0), Drawn::SystemChord(n), s.chord_scopes.get(n).copied().unwrap_or(0))));
+                    system_row.push((self.x_of(plan, *t, mi), d, capo, ts.chord_size, ((si, 0, 0), Drawn::SystemChord(n), s.chord_scopes.get(n).copied().unwrap_or(0))));
                 }
             }
         }
-        let size = ts.chord_size;
         let mut rows_above: Vec<Vec<ChordItem>> = vec![];
         rows_above.extend([own_above, system_row].into_iter().filter(|r| !r.is_empty()));
         // The edge the next row must clear (above: its top), and whether a
@@ -4874,20 +4898,20 @@ impl<'a> Engraver<'a> {
         let mut edge: Option<f64> = None;
         for row in rows_above {
             let mut pieces = vec![];
-            for (x, d, capo, link) in &row {
-                let (x, anchor, x0) = self.chord_x(*x, head, d);
-                pieces.push((x, anchor, x0, d.clone(), capo.clone(), *link));
+            for (x, d, capo, size, link) in &row {
+                let (x, anchor, x0) = self.chord_x(*x, head, d, *size);
+                pieces.push((x, anchor, x0, d.clone(), capo.clone(), *size, *link));
             }
-            let top = self.place_chord_row(c, &pieces, size, -half, true, &mut edge);
+            let top = self.place_chord_row(c, &pieces, -half, true, &mut edge);
             above_y = above_y.min(top - 0.2);
         }
         if !own_below.is_empty() {
             let mut edge = None;
-            let pieces: Vec<_> = own_below.iter().map(|(x, d, capo, link)| {
-                let (x, anchor, x0) = self.chord_x(*x, head, d);
-                (x, anchor, x0, d.clone(), capo.clone(), *link)
+            let pieces: Vec<_> = own_below.iter().map(|(x, d, capo, size, link)| {
+                let (x, anchor, x0) = self.chord_x(*x, head, d, *size);
+                (x, anchor, x0, d.clone(), capo.clone(), *size, *link)
             }).collect();
-            self.place_chord_row(c, &pieces, size, half, false, &mut edge);
+            self.place_chord_row(c, &pieces, half, false, &mut edge);
         }
         // Lines from note to note and beside chords: part of the music,
         // which the texts keep clear of.
@@ -6473,6 +6497,76 @@ mod tests {
         assert_eq!(count("top"), 1);
         assert_eq!(count("parts"), 3);
         assert_eq!(count("none"), 0);
+    }
+
+    /// The chord symbols of an output, as drawn.
+    fn chord_texts(src: &str, part: Option<&str>) -> Vec<(String, f64)> {
+        let opts = Options { part: part.map(String::from), ..Default::default() };
+        let out = engrave(src, &opts).unwrap_or_else(|d| panic!("{src}: {d:?}"));
+        assert!(out.diagnostics.is_empty(), "{src}: {:?}", out.diagnostics);
+        out.systems.iter().flat_map(|s| &s.texts).filter(|t| t.role == "chord").map(|t| (t.plain.clone(), t.size)).collect()
+    }
+
+    #[test]
+    fn system_chords_on_labelled_parts() {
+        let music = r#"#chords[ C s1 ]
+#part(horn)[ e1 ] #part(guitar)[ #tab(show: notation) c1 ] #part(piano)[ #staff[ g1 ] #staff[ c,1 ] ]"#;
+        let count = |set: &str, part: Option<&str>| chord_texts(&format!("#set chords({set})\n{music}"), part).len();
+        // The full score, and the horn's and the guitar's part scores.
+        for (set, want) in [
+            ("system: (@guitar, @piano)", [2, 0, 1]),
+            ("system: @guitar", [1, 0, 1]),
+            ("system: top", [1, 1, 1]),
+            ("system: none", [0, 0, 0]),
+            ("system: top, part-scores: (@guitar)", [1, 0, 1]),
+            ("system: top, part-scores: none", [1, 0, 0]),
+            ("system: none, part-scores: all", [0, 1, 1]),
+            ("system: (@piano), part-scores: all", [1, 1, 1]),
+        ] {
+            assert_eq!([count(set, None), count(set, Some("horn")), count(set, Some("guitar"))], want, "{set}");
+        }
+        // In an output block, by category, and in a movement's part score.
+        assert_eq!(chord_texts(&format!("#parts[ #set layout(chords: (system: (@guitar))) ]\n{music}"), Some("horn")).len(), 0);
+        let work = format!("#set chords(part-scores: (@guitar))\n#movement[ {music} ]");
+        assert_eq!([None, Some("horn"), Some("guitar")].map(|p| chord_texts(&work, p).len()), [3, 0, 1]);
+        // A staff that players share shows it for any of them.
+        let flutes = "#set condense(enabled: true)\n#set chords(system: (@flute2))\n#chords[ C s1 ]\n#part(flute1)[ e'1 ] #part(flute2)[ c'1 ] #part(cello)[ c1 ]";
+        assert_eq!(chord_texts(flutes, None).len(), 1);
+    }
+
+    #[test]
+    fn bars_without_shown_chords_rest_together() {
+        let src = |set: &str| format!("{set}\n#chords[ C s1 | F s1 | G s1 | C s1 ]\n#part(horn)[ R | R | R | c1 ] #part(guitar)[ c1 | c | c | c ]");
+        let width = |set: &str| engrave(&src(set), &Options { part: Some("horn".into()), ..Default::default() }).unwrap().systems[0].width;
+        let (all, none) = (width(""), width("#set chords(part-scores: none)"));
+        assert!(none < all, "{none} {all}");
+        // `#show chords: none` keeps no room either.
+        assert_eq!(width("#show chords: none"), none);
+        assert_eq!(width("#parts[ #show chords: none ]"), none);
+    }
+
+    #[test]
+    fn cue_chord_symbols() {
+        let music = r#"#chords[ F s1 | C s2 Bb7/D s2 | F s1 ]
+#part(horn)[ c1 | #cue(@tenor, chord-symbols: on)[ R ] | c1 ]
+#part(tenor, instrument: tenor-sax)[ c1 | d1 | c1 ]"#;
+        // At the cue's size and in the horn's transposition, in the middle of
+        // the cued note too.
+        let horn = |set: &str, music: &str| chord_texts(&format!("{set}\n{music}"), Some("horn"));
+        let cue = 2.4 * 0.75;
+        assert_eq!(horn("#set chords(part-scores: none)", music), [("G".to_string(), cue), ("F7/A".to_string(), cue)]);
+        // Not a second time where the horn has the line itself…
+        assert_eq!(horn("", music).iter().map(|c| c.1).collect::<Vec<_>>(), [2.4; 4]);
+        // …or chord symbols of its own there.
+        let own = music.replace("#part(horn)[ c1 |", "#part(horn)[ #chords[ s1 | A s1 ] c1 |");
+        assert_eq!(horn("#set chords(part-scores: none)", &own), [("E".to_string(), 2.4)]);
+        // The cued part's own line comes before the system-wide one, from its
+        // sounding chords.
+        let tenor = music.replace("tenor-sax)[ c1", "tenor-sax)[ #chords[ s1 | s4 D s2. ] c1");
+        assert_eq!(horn("#set chords(part-scores: none)", &tenor), [("A".to_string(), cue)]);
+        // In the pitch the cue is written in.
+        let concert = music.replace("chord-symbols: on", "chord-symbols: on, transpose: concert");
+        assert_eq!(horn("#set chords(part-scores: none)", &concert)[0].0, "C");
     }
 
     #[test]

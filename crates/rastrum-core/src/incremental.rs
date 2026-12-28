@@ -401,6 +401,20 @@ mod tests {
     }
 
     #[test]
+    fn chord_lines_are_drawn_from_slices_as_from_the_whole_score() {
+        let music = r##"#chords[ C s1*4 Am s1*4 F s1*4 G s1*4 ]
+#part(horn)[ c'4 d e f | g f e d | c1 | d | e | f | #cue(@guitar)[ R | R | R ] | c4 d e f | g1 | f | e | d | c | c |. ]
+#part(guitar)[ #tab(show: notation) c4 d e f | g a b c | d1 | e | f | g | a | b | c | d | e | f | g | a | b | c |. ]"##;
+        for set in ["", "system: none", "system: (@guitar)", "system: (@horn), part-scores: none", "system: none, part-scores: all"] {
+            let src = format!("#set chords({set})\n{music}");
+            for part in [None, Some("horn"), Some("guitar")] {
+                let (out, _) = checked(&src, &Options { part: part.map(String::from), ..width(45.0) });
+                assert!(out.systems.len() > 2, "{set}");
+            }
+        }
+    }
+
+    #[test]
     fn examples_are_drawn_from_slices_as_from_the_whole_score() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
         let mut count = 0;

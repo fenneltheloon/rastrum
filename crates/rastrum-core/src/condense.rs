@@ -814,7 +814,7 @@ fn shared_part(staff: &Staff, group: &[usize], parts: &[Part], labels: &[String]
     };
     let base = &parts[group[0]];
     let (mut instrument, mut name, mut short) = at(leads.first().copied().unwrap_or(0), Frac::ZERO);
-    let mut part = Part { instrument, name: name.clone(), short: short.clone(), changes: vec![], ..base.clone() };
+    let mut part = Part { instrument, name: name.clone(), short: short.clone(), changes: vec![], players: group.iter().flat_map(|&p| parts[p].players.clone()).collect(), ..base.clone() };
     for (b, &k) in staff.bars.iter().zip(leads) {
         let inside = parts[group[k]].changes.iter().map(|c| c.time).filter(|t| *t > b.start && *t < b.end());
         for time in std::iter::once(b.start).chain(inside) {

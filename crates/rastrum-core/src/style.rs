@@ -254,7 +254,8 @@ style_group!(ArticulationStyle, "articulations", "Articulations", "Articulations
 
 style_group!(ChordStyle, "chords", "Chord symbols", "Chord symbols from `#chords[ … ]` lines: how they are spelled and drawn, and where they go. `preset` sets every setting of how they look at once, in one of nine conventions; settings written with it, or after it, change it. Their font and size are `text.chord-font` and `text.chord-size`; distances are in staff spaces." {
     preset: String = s("default"); "A set of appearance settings at once: `default`, `boston`, `brandt-roemer`, `indiana`, `new-york`, `nashville`, `jazz-standards`, `ross` or `japanese` (see the chord symbols chapter). Settings written in the same rule, or later, win over it."
-    system: String = s("groups"); "Staves that show the system-wide `#chords[ … ]` line, written at the top level: `groups` (above the top staff of each bracketed group, and of each part outside a group), `top` (above the top staff of each system), `parts` (above the top staff of every part) or `none`. Hidden empty staves are skipped: the symbols go on the group's highest staff that is shown."
+    system: String = s("groups"); "Staves that show the system-wide `#chords[ … ]` line, written at the top level: `groups` (above the top staff of each bracketed group, and of each part outside a group), `top` (above the top staff of each system), `parts` (above the top staff of every part), `none`, or the labels of the parts that show it, above the top staff of each: `@guitar` or `(@guitar, @piano)`. Hidden empty staves are skipped: the symbols go on the highest staff of the group, or of the part, that is shown. Part scores follow it too, unless `chords.part-scores` says otherwise."
+    part_scores: String = s("auto"); "Part scores that show the system-wide `#chords[ … ]` line: `auto` (as `chords.system` says: those of the parts it names, or else all of them, or with `none` none), `all`, `none`, or the labels of the parts whose part scores show it: `@guitar` or `(@guitar, @piano)`."
     place: String = s("above"); "Side of the staff for a `#chords[ … ]` line written in music without `place`: `above` or `below`."
     root: String = s("letters"); "How roots are named: `letters` (C♯), `solfege` (Do♯) or `nashville` (scale degrees of the key: ♭3)."
     root_accidental: String = s("baseline"); "Position of the root's accidental: `baseline`, `superscript` or `subscript`."
@@ -535,7 +536,7 @@ style_group!(CueStyle, "cues", "Cues", "Cue notes in part scores (`#cue(@oboe)[R
     tuplets: bool = true; "Include tuplet brackets and numbers."
     text: bool = false; "Include staff text (`^\"…\"`, `#markup[…]`)."
     lyrics: bool = true; "Include the lyrics of a sung part."
-    chord_symbols: bool = false; "Include chord symbols."
+    chord_symbols: bool = false; "Include chord symbols, at the size of the cue: the cued part's, or else the system-wide line's, wherever they fall. Left out where the part showing the cue has chord symbols of its own."
     grace_notes: bool = true; "Include grace notes."
     lines: bool = false; "Include horizontal lines, such as pedal lines."
     label: String = s("short"); "The name on the cue: `short` (the cued part's short name), `full`, `none`, or any other text."
@@ -1085,6 +1086,7 @@ const CATEGORY_OF_KEY: &[(&str, Category)] = {
         ("beams.max-slope", Engraving),
         ("beams.min-stem", Engraving),
         ("chords.system", Layout),
+        ("chords.part-scores", Layout),
         ("barlines.connect", Layout),
         ("barlines.double-before-key-change", Notation),
         ("barlines.double-before-mid-bar-key-change", Notation),
@@ -1248,6 +1250,7 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("tab.ties", &["show", "parentheses-with-ties", "parentheses", "hide-except-bar-start", "hide", "brackets", "brackets-grouped"]),
     ("tab.chord-ties", &["each", "single"]),
     ("chords.system", &["groups", "top", "parts", "none"]),
+    ("chords.part-scores", &["auto", "all", "none"]),
     ("chords.place", &["above", "below"]),
     ("chords.preset", &["default", "boston", "brandt-roemer", "indiana", "new-york", "nashville", "jazz-standards", "ross", "japanese"]),
     ("chords.root", &["letters", "solfege", "nashville"]),
@@ -1353,12 +1356,83 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("second-viennese.beamed-repeats", &["always", "once"]),
 ];
 
+/// Settings of [`CHOICES`] that take part labels (`(@guitar, @piano)`) too.
+pub const LABEL_SETTINGS: &[&str] = &["chords.system", "chords.part-scores"];
+
+/// The part labels in the value of one of [`LABEL_SETTINGS`], without their
+/// `@`: `(@guitar, @piano)`, or as text `@guitar, @piano`. `None` if the
+/// value is something else.
+pub fn labels_in(v: &Value) -> Option<Vec<String>> {
+    let words: Vec<&str> = match v {
+        Value::String(s) => s.trim().trim_start_matches('(').trim_end_matches(')').split(',').collect(),
+        Value::Array(a) => a.iter().map(|x| x.as_str()).collect::<Option<_>>()?,
+        _ => return None,
+    };
+    let labels: Vec<String> = words.iter().map(|w| w.trim()).filter(|w| !w.is_empty()).map(|w| w.strip_prefix('@').filter(|l| !l.is_empty() && l.chars().all(crate::parser::is_ident_char)).map(str::to_string)).collect::<Option<_>>()?;
+    (!labels.is_empty()).then_some(labels)
+}
+
+/// Where the system-wide chord line goes in one output (see
+/// [`ChordStyle::system_staves`]).
+#[derive(Clone, Debug, PartialEq)]
+pub enum ChordStaves {
+    Nowhere,
+    /// Above the top staff of each bracketed group.
+    Groups,
+    /// Above the top staff of the system.
+    Top,
+    /// Above the top staff of every part.
+    Parts,
+    /// Above the top staff of each part with one of these labels.
+    Labelled(Vec<String>),
+}
+
+impl ChordStyle {
+    /// Where the system-wide chord line goes: `chords.system`, and in a part
+    /// score `chords.part-scores`.
+    pub fn system_staves(&self, part_score: bool) -> ChordStaves {
+        let read = |v: &str| match v {
+            "none" => ChordStaves::Nowhere,
+            "top" => ChordStaves::Top,
+            "parts" => ChordStaves::Parts,
+            v => labels_in(&Value::String(v.into())).map_or(ChordStaves::Groups, ChordStaves::Labelled),
+        };
+        let system = read(&self.system);
+        match self.part_scores.as_str() {
+            _ if !part_score => system,
+            "auto" => system,
+            "all" => match system {
+                ChordStaves::Nowhere | ChordStaves::Labelled(_) => ChordStaves::Groups,
+                s => s,
+            },
+            v => read(v),
+        }
+    }
+}
+
+impl ChordStaves {
+    /// Whether the staves of a part may show the line. A staff that players
+    /// share shows it for any of them.
+    pub fn include(&self, part: &crate::model::Part) -> bool {
+        match self {
+            ChordStaves::Nowhere => false,
+            ChordStaves::Labelled(l) => part.players.iter().any(|p| l.contains(p)),
+            _ => true,
+        }
+    }
+}
+
 /// Reset settings with an unknown word to their default, with a warning.
 fn check_choices(merged: &mut Value, problems: &mut Vec<String>) {
     let defaults = serde_json::to_value(Style::default()).unwrap();
     for (key, allowed) in CHOICES {
         let (group, field) = key.split_once('.').unwrap();
         let v = &mut merged[group][field];
+        let takes_labels = LABEL_SETTINGS.contains(key);
+        if let Some(l) = labels_in(v).filter(|_| takes_labels) {
+            *v = Value::String(l.iter().map(|l| format!("@{l}")).collect::<Vec<_>>().join(", "));
+            continue;
+        }
         // `on`/`off` read as booleans; keep them as words where words are expected.
         let b = v.as_bool().or_else(|| match v.as_str() {
             Some("true") => Some(true),
@@ -1379,7 +1453,8 @@ fn check_choices(merged: &mut Value, problems: &mut Vec<String>) {
         let ok = v.as_str().map_or(false, |s| allowed.contains(&s));
         if !ok {
             let shown = v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string());
-            problems.push(format!("unknown value `{shown}` for `{key}` (expected {})", allowed.iter().map(|a| format!("`{a}`")).collect::<Vec<_>>().join(", ")));
+            let labels = if takes_labels { ", or part labels such as `(@guitar, @piano)`" } else { "" };
+            problems.push(format!("unknown value `{shown}` for `{key}` (expected {}{labels})", allowed.iter().map(|a| format!("`{a}`")).collect::<Vec<_>>().join(", ")));
             *v = defaults[group][field].clone();
         }
     }
