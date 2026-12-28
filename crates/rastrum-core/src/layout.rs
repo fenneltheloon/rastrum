@@ -7,7 +7,7 @@
 //!
 //! Every tunable distance comes from [`Style`]; see the style reference.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use crate::ast::{Articulation, BarType, DynPlace, Markup, Placement, TextSize};
 use crate::glyphs::{defaults, glyph, EngravingDefaults};
@@ -23,6 +23,7 @@ use crate::Options;
 mod places;
 mod fingering;
 mod lines;
+mod slice;
 mod tab;
 mod techniques;
 
@@ -437,11 +438,30 @@ struct Engraver<'a> {
     finger_edges: std::cell::RefCell<HashMap<(usize, usize, usize), (f64, f64)>>,
     /// Each chord symbol of the staves' chords lines, drawn: (staff,
     /// voice, event) → the symbol, and the capo chord above it.
-    chords: HashMap<(usize, usize, usize), (ChordDrawn, Option<ChordDrawn>)>,
+    chords: BTreeMap<(usize, usize, usize), (ChordDrawn, Option<ChordDrawn>)>,
     /// The system-wide line's symbols at concert pitch, for spacing.
     system_chord_widths: Vec<f64>,
-    /// Each system's stretch of time, once the systems are planned.
-    system_times: Vec<(Frac, Frac)>,
+    /// Whether each of them shows only its bass (see [`Engraver::repeated_bass`]).
+    system_chord_bass: Vec<bool>,
+    /// [staff][voice]: what drawing a system asks about a whole voice.
+    whole: Vec<Vec<WholeVoice>>,
+    /// Per staff, the first and last measure with a note under each of its
+    /// `octave_lines`.
+    octave_reach: Vec<Vec<Option<(usize, usize)>>>,
+}
+
+/// What drawing a system asks about the whole of a voice, worked out once
+/// before the systems are drawn.
+#[derive(Clone, Debug, Default, Hash)]
+struct WholeVoice {
+    /// The lane of each of its hairpins. Overlapping ones are stacked in
+    /// lanes away from the staff; those that only touch share one.
+    hairpin_lanes: Vec<usize>,
+    /// The lane of each of its lines over the music (0 for lines from note
+    /// to note, which have none).
+    line_lanes: Vec<usize>,
+    /// It has only spacers.
+    spacers: bool,
 }
 
 use crate::chord_symbols::Drawn as ChordDrawn;
@@ -473,9 +493,11 @@ pub fn engrave(score: &Score, style: &Style, page: &PageOut, opts: &Options) -> 
         hs: style.notes.notehead_scale,
         cur: Default::default(),
         finger_edges: Default::default(),
-        chords: HashMap::new(),
+        chords: BTreeMap::new(),
         system_chord_widths: vec![],
-        system_times: vec![],
+        system_chord_bass: vec![],
+        whole: vec![],
+        octave_reach: vec![],
     };
     e.compute_chords();
     e.compute_activity();
@@ -484,14 +506,9 @@ pub fn engrave(score: &Score, style: &Style, page: &PageOut, opts: &Options) -> 
     spacing_tests::STEMS.with(|x| *x.borrow_mut() = e.shapes.iter().map(|st| st.iter().map(|v| v.iter().map(|sh| sh.stem).collect()).collect()).collect());
     e.compute_units();
     // A score without parts has no staves to draw: no systems.
-    let systems = if score.staves.is_empty() { vec![] } else { e.break_systems() };
-    e.system_times = systems
-        .iter()
-        .map(|p| {
-            let (a, b) = (e.units[p.units.start].first, e.units[p.units.end - 1].last);
-            (score.measures[a].start, score.measures[b].start + score.measures[b].len)
-        })
-        .collect();
+    let mut systems = if score.staves.is_empty() { vec![] } else { e.break_systems() };
+    e.compute_whole();
+    e.resolve_systems(&mut systems);
     let mut out = Output {
         width: page.line_width,
         systems: vec![],
@@ -506,9 +523,7 @@ pub fn engrave(score: &Score, style: &Style, page: &PageOut, opts: &Options) -> 
         diagnostics: vec![],
         long_bars: e.long_bars(),
     };
-    for (i, sys) in systems.iter().enumerate() {
-        out.systems.push(e.draw_system(sys, i));
-    }
+    out.systems = slice::draw_systems(&e, &systems);
     out
 }
 
@@ -525,6 +540,22 @@ struct SystemPlan {
     /// Per unit of the system: column positions and width before justification.
     cols: Vec<Vec<(Frac, f64, f64)>>,
     widths: Vec<f64>,
+    /// What the music outside the system decides about it.
+    around: Around,
+}
+
+/// What a system shows that depends on the systems before it or on the whole
+/// score (see [`Engraver::resolve_systems`]).
+#[derive(Clone, Debug, Default, Hash)]
+struct Around {
+    /// Which staves are shown.
+    vis: Vec<bool>,
+    /// Per staff: a condensing label said again, and the measure it goes in.
+    restated: Vec<Option<(usize, String)>>,
+    /// Per staff: the label where a section divides onto staves or joins again.
+    divisi: Vec<Option<String>>,
+    /// A divider goes between it and the system above.
+    divider: bool,
 }
 
 impl SystemPlan {
@@ -1376,10 +1407,8 @@ impl<'a> Engraver<'a> {
         let mut lyric_lines: std::collections::BTreeMap<(usize, usize), Vec<(Frac, f64, f64, f64)>> = Default::default();
         for (si, st) in s.staves.iter().enumerate() {
             for (vi, v) in st.voices.iter().enumerate() {
-                for (ei, e) in v.events.iter().enumerate() {
-                    if e.measure != u.first {
-                        continue;
-                    }
+                for ei in events_in(v, u.first) {
+                    let e = &v.events[ei];
                     if e.kind == EvKind::Skip {
                         // A spacer in a chords line takes the room of its symbol.
                         let (cl, cw) = self.chord_room(si, vi, ei);
@@ -1472,8 +1501,8 @@ impl<'a> Engraver<'a> {
                     .staves
                     .iter()
                     .flat_map(|st| st.voices.iter())
-                    .flat_map(|v| v.events.iter())
-                    .filter(|e| e.measure == u.first && e.kind != EvKind::Skip && e.time <= t && t < e.time + e.dur)
+                    .flat_map(|v| &v.events[events_in(v, u.first)])
+                    .filter(|e| e.kind != EvKind::Skip && e.time <= t && t < e.time + e.dur)
                     .map(|e| e.dur)
                     .min()
                     .map_or(delta, |d| d.max(delta));
@@ -1485,8 +1514,8 @@ impl<'a> Engraver<'a> {
         if !only_measure_rests && self.st.spacing.even_rhythms {
             let col_at = |t: Frac| if t == end { Some(n) } else { cols.binary_search_by(|c| c.0.cmp(&t)).ok() };
             let mut by_dur: std::collections::BTreeMap<Frac, Vec<(usize, usize)>> = Default::default();
-            for e in s.staves.iter().flat_map(|st| st.voices.iter()).flat_map(|v| v.events.iter()) {
-                if e.measure != u.first || !matches!(e.kind, EvKind::Note | EvKind::Rest | EvKind::Slash) {
+            for e in s.staves.iter().flat_map(|st| st.voices.iter()).flat_map(|v| &v.events[events_in(v, u.first)]) {
+                if !matches!(e.kind, EvKind::Note | EvKind::Rest | EvKind::Slash) {
                     continue;
                 }
                 if let (Some(i), Some(j)) = (col_at(e.time), col_at(e.time + e.dur)) {
@@ -2139,10 +2168,58 @@ impl<'a> Engraver<'a> {
                 unit_x.push(x);
                 x += widths[k - i] * scale;
             }
-            plans.push(SystemPlan { units: i..j, first, prefix, indent, scale, unit_x, cols, widths });
+            plans.push(SystemPlan { units: i..j, first, prefix, indent, scale, unit_x, cols, widths, around: Around::default() });
             i = j;
         }
         plans
+    }
+
+    /// Work out what drawing a system asks about whole voices and staves, so
+    /// that a system is drawn from its own music alone (see [`slice`]).
+    fn compute_whole(&mut self) {
+        let voice = |v: &crate::model::Voice| {
+            let shown: Vec<usize> = (0..v.lines.len()).filter(|&i| !v.lines[i].spec.notes).collect();
+            let lanes = lines::span_lanes(&shown.iter().map(|&i| (v.lines[i].start, v.lines[i].end)).collect::<Vec<_>>(), false);
+            let mut line_lanes = vec![0; v.lines.len()];
+            for (&i, lane) in shown.iter().zip(lanes) {
+                line_lanes[i] = lane;
+            }
+            WholeVoice {
+                hairpin_lanes: lines::span_lanes(&v.hairpins.iter().map(|h| (h.start, h.end)).collect::<Vec<_>>(), true),
+                line_lanes,
+                spacers: !v.events.is_empty() && v.events.iter().all(|e| e.kind == EvKind::Skip),
+            }
+        };
+        self.whole = self.s.staves.iter().map(|st| st.voices.iter().map(voice).collect()).collect();
+        let reach = |st: &Staff, line: &(Frac, Frac, i8)| {
+            let on = || notes_under(st, *line).map(|n| n.3);
+            Some((on().min()?, on().max()?))
+        };
+        self.octave_reach = self.s.staves.iter().map(|st| st.octave_lines.iter().map(|l| reach(st, l)).collect()).collect();
+    }
+
+    /// Work out what each system shows because of the systems before it or
+    /// of the whole score.
+    fn resolve_systems(&self, plans: &mut [SystemPlan]) {
+        let s = self.s;
+        let divides = self.divides_systems();
+        let mut before: Option<(Frac, Frac)> = None;
+        for (i, plan) in plans.iter_mut().enumerate() {
+            let (m_first, m_last) = self.measures_of(plan);
+            let now = (s.measures[m_first].start, s.measures[m_last].start + s.measures[m_last].len);
+            plan.around = Around {
+                vis: self.visible_staves(m_first, m_last, i),
+                restated: (0..s.staves.len()).map(|si| self.restated_label(si, m_first, m_last, before).map(|(m, l)| (m, l.to_string()))).collect(),
+                divisi: (0..s.staves.len()).map(|si| self.divisi_system_label(si, now, before)).collect(),
+                divider: i > 0 && divides,
+            };
+            before = Some(now);
+        }
+    }
+
+    /// The first and last measure of a system.
+    fn measures_of(&self, plan: &SystemPlan) -> (usize, usize) {
+        (self.units[plan.units.start].first, self.units[plan.units.end - 1].last)
     }
 
     /// The staves that show the system-wide chord line in a system with
@@ -2332,7 +2409,7 @@ impl<'a> Engraver<'a> {
     }
 
     // ── drawing ─────────────────────────────────────────────────────────
-    fn draw_system(&self, plan: &SystemPlan, sys_index: usize) -> SystemOut {
+    fn draw_system(&self, plan: &SystemPlan) -> SystemOut {
         let s = self.s;
         let first_unit = &self.units[plan.units.start];
         let last_unit = &self.units[plan.units.end - 1];
@@ -2341,7 +2418,7 @@ impl<'a> Engraver<'a> {
         let x0 = plan.indent;
         let x_end = self.unit_end_x(plan, plan.units.end - 1);
         let staff_count = s.staves.len();
-        let vis = self.visible_staves(m_first, m_last, sys_index);
+        let vis = plan.around.vis.clone();
         // The staves without ossia staves: what barlines, brackets, names and
         // system marks go by.
         let main_vis: Vec<bool> = vis.iter().enumerate().map(|(i, v)| *v && s.staves[i].ossia.is_none()).collect();
@@ -2368,15 +2445,15 @@ impl<'a> Engraver<'a> {
             if let Some(o) = &s.staves[si].ossia {
                 // An ossia staff: drawn at full size in units 1/k as large, then reduced.
                 let k = o.scale;
-                self.draw_staff(&mut c, &plan.scaled(1.0 / k), si, sys_index, m_first, m_last, x0 / k, x_end / k, false, false, false);
+                self.draw_staff(&mut c, &plan.scaled(1.0 / k), si, m_first, m_last, x0 / k, x_end / k, false, false, false);
                 canvases.push(Some(c.scaled(k)));
                 continue;
             }
             // The others in its place first, so that system marks clear them.
             for i in (si + 1..staff_count).filter(|&i| lead[i] == si) {
-                self.draw_staff(&mut c, plan, i, sys_index, m_first, m_last, x0, x_end, false, false, false);
+                self.draw_staff(&mut c, plan, i, m_first, m_last, x0, x_end, false, false, false);
             }
-            self.draw_staff(&mut c, plan, si, sys_index, m_first, m_last, x0, x_end, si == top_staff, si == bottom_staff, chord_staves[si]);
+            self.draw_staff(&mut c, plan, si, m_first, m_last, x0, x_end, si == top_staff, si == bottom_staff, chord_staves[si]);
             canvases.push(Some(c));
         }
 
@@ -2474,12 +2551,12 @@ impl<'a> Engraver<'a> {
             let slots = self.slots(p, Some(&start_vis));
             if !slots.is_empty() {
                 let size = self.st.text.name_size;
-                for (slot, name) in self.place_names(p, sys_index == 0, t0, &slots) {
+                for (slot, name) in self.place_names(p, plan.first, t0, &slots) {
                     let shown: Vec<usize> = p.staves.clone().filter(|&i| start_vis[i] && s.staves[i].place.as_ref().is_some_and(|x| x.slot == slot)).collect();
                     let (Some(&a), Some(&b)) = (shown.first(), shown.last()) else { continue };
                     let lines: Vec<&str> = name.split('\n').collect();
                     let cy = (mids[a] + mids[b]) / 2.0 + size * 0.33 - (lines.len() as f64 - 1.0) * size * 0.6;
-                    let fields = self.name_fields(p, sys_index == 0, &name);
+                    let fields = self.name_fields(p, plan.first, &name);
                     sys.linked((a, 0, 0), Drawn::Part, |sys| sys.in_scope(self.scope_at(a, t0), |sys| sys.with_fields(&fields, |sys| {
                         for (li, line) in lines.iter().enumerate() {
                             sys.text(x0 - self.bracket_space() - 1.0, cy + li as f64 * size * 1.2, *line, size, "end", "normal", "name");
@@ -2492,10 +2569,10 @@ impl<'a> Engraver<'a> {
             if p.staves.clone().any(|i| main_vis[i] && s.staves[i].divisi.is_some()) {
                 let size = self.st.text.name_size;
                 for si in p.staves.clone().filter(|&i| main_vis[i]) {
-                    let Some(name) = self.divided_name(p, sys_index == 0, t0, s.staves[si].divisi.unwrap_or(0)) else { continue };
+                    let Some(name) = self.divided_name(p, plan.first, t0, s.staves[si].divisi.unwrap_or(0)) else { continue };
                     let lines: Vec<&str> = name.split('\n').collect();
                     let cy = mids[si] + size * 0.33 - (lines.len() as f64 - 1.0) * size * 0.6;
-                    let fields = self.name_fields(p, sys_index == 0, &name);
+                    let fields = self.name_fields(p, plan.first, &name);
                     sys.linked((si, 0, 0), Drawn::Part, |sys| sys.in_scope(self.scope_at(si, t0), |sys| sys.with_fields(&fields, |sys| {
                         for (li, line) in lines.iter().enumerate() {
                             sys.text(x0 - self.bracket_space() - 1.0, cy + li as f64 * size * 1.2, *line, size, "end", "normal", "name");
@@ -2504,7 +2581,7 @@ impl<'a> Engraver<'a> {
                 }
                 continue;
             }
-            let Some(name) = self.name_of(p, sys_index == 0, s.measures[first_unit.first].start) else { continue };
+            let Some(name) = self.name_of(p, plan.first, s.measures[first_unit.first].start) else { continue };
             let shown: Vec<usize> = p.staves.clone().filter(|&i| main_vis[i]).collect();
             if shown.is_empty() {
                 continue;
@@ -2514,14 +2591,14 @@ impl<'a> Engraver<'a> {
             let bot = mids[*shown.last().unwrap()];
             let lines: Vec<&str> = name.split('\n').collect();
             sys.scope = self.scope_at(shown[0], t0);
-            let fields = self.name_fields(p, sys_index == 0, &name);
+            let fields = self.name_fields(p, plan.first, &name);
             let cy = (top + bot) / 2.0 + size * 0.33 - (lines.len() as f64 - 1.0) * size * 0.6;
             sys.linked((shown[0], 0, 0), Drawn::Part, |sys| sys.with_fields(&fields, |sys| {
                 for (li, line) in lines.iter().enumerate() {
                     sys.text(x0 - self.bracket_space() - 1.0, cy + li as f64 * size * 1.2, *line, size, "end", "normal", "name");
                 }
             }));
-            if p.tacet && sys_index == 0 {
+            if p.tacet && plan.first {
                 let x = x0 + (x_end - x0) / 2.0;
                 sys.text(x, (top + bot) / 2.0 + 0.7, self.st.movements.tacet_text.clone(), self.st.text.name_size, "middle", "italic", "tacet");
             }
@@ -2559,7 +2636,7 @@ impl<'a> Engraver<'a> {
             links: norm.links,
             staves: mids.iter().map(|m| m - top).collect(),
             measures: (s.measures[m_first].number, s.measures[m_last].number),
-            divider: (sys_index > 0 && self.divides_systems()).then(|| {
+            divider: plan.around.divider.then(|| {
                 inline_glyph(match self.st.system_dividers.length.as_str() {
                     "long" => "systemDividerLong",
                     "extra-long" => "systemDividerExtraLong",
@@ -3022,7 +3099,7 @@ impl<'a> Engraver<'a> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn draw_bar_numbers(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, sys_index: usize, m_first: usize, x0: f64, is_top: bool) {
+    fn draw_bar_numbers(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, m_first: usize, x0: f64, is_top: bool) {
         let s = self.s;
         let st = &s.staves[si];
         let half = staff_half_height(st);
@@ -3032,7 +3109,7 @@ impl<'a> Engraver<'a> {
             let hide_split = |mi: usize| s.measures[mi].split_start && self.st.bar_numbers.split_bars == "none"
                 // A pickup after the start of the music is not counted.
                 || mi > 0 && s.measures[mi].pickup;
-            if sys_index > 0 && mode == "system" && !hide_split(m_first) {
+            if !plan.first && mode == "system" && !hide_split(m_first) {
                 self.draw_bar_number(c, si, m_first, x0, y, s.measures[m_first].number, "start");
             }
             if mode == "interval" || mode == "all" {
@@ -3061,11 +3138,11 @@ impl<'a> Engraver<'a> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn draw_staff(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, sys_index: usize, m_first: usize, m_last: usize, x0: f64, x_end: f64, is_top: bool, is_bottom: bool, system_chords: bool) {
+    fn draw_staff(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, m_first: usize, m_last: usize, x0: f64, x_end: f64, is_top: bool, is_bottom: bool, system_chords: bool) {
         let s = self.s;
         let st = &s.staves[si];
         if st.tab.is_some() {
-            self.draw_tab_staff(c, plan, si, sys_index, m_first, m_last, x0, x_end, is_top, is_bottom, system_chords);
+            self.draw_tab_staff(c, plan, si, m_first, m_last, x0, x_end, is_top, is_bottom, system_chords);
             return;
         }
         let m0 = &s.measures[m_first];
@@ -3099,7 +3176,7 @@ impl<'a> Engraver<'a> {
         }
         // Prefix: clef, key, time (an ossia staff's only where it is there).
         let at_start = places::there(st, m0.start) && st.ossia.as_ref().is_none_or(|o| o.segments.iter().any(|g| g.0 <= m0.start && g.1 > m0.start));
-        let pf = self.prefix(plan.units.start, sys_index == 0);
+        let pf = self.prefix(plan.units.start, plan.first);
         let clef = st.clef_at(m0.start);
         let ci = clef.info();
         if at_start {
@@ -3110,7 +3187,7 @@ impl<'a> Engraver<'a> {
             c.linked((si, 0, 0), Drawn::Key(m0.start), |c| self.draw_key(c, x0 + pf.key_x, key, None, clef));
         }
         let b0 = &st.bars[st.bar_at(m0.start)];
-        if at_start && (sys_index == 0 || (b0.show_time && b0.start == m0.start)) {
+        if at_start && (plan.first || (b0.show_time && b0.start == m0.start)) {
             let tw = self.max_time_width(m0.start);
             let w = time_sig_width(&b0.time);
             c.linked((si, 0, 0), Drawn::Time(b0.start), |c| self.draw_time(c, x0 + pf.time_x + (tw - w) / 2.0, &b0.time));
@@ -3118,7 +3195,7 @@ impl<'a> Engraver<'a> {
 
         // Bar numbers.
         if st.ossia.is_none() && self.row_lead(si, m_first, m_last) == si {
-            self.draw_bar_numbers(c, plan, si, sys_index, m_first, x0, is_top);
+            self.draw_bar_numbers(c, plan, si, m_first, x0, is_top);
         }
 
         // Mid-system key/time changes.
@@ -3210,7 +3287,7 @@ impl<'a> Engraver<'a> {
             self.draw_tuplets(c, plan, si, vi, m_first, m_last, &lines);
         }
         self.draw_counts(c, plan, si, m_first, m_last);
-        self.draw_fret_labels(c, plan, si, sys_index, m_first, m_last, x0);
+        self.draw_fret_labels(c, plan, si, m_first, m_last, x0);
         // Expression layer: dynamics, hairpins, lyrics, chords, texts.
         self.draw_annotations(c, plan, si, m_first, m_last, x0, x_end, is_top, is_bottom, system_chords);
         // An ossia's label where it starts, above its music, at the size of a
@@ -3229,24 +3306,23 @@ impl<'a> Engraver<'a> {
             }
         }
         // A section that divides onto staves, or joins again, at this system.
-        if let Some(label) = self.divisi_system_label(si, sys_index) {
+        if let Some(label) = &plan.around.divisi[si] {
             let x = self.x_of(plan, s.measures[m_first].start, m_first) - 0.3;
             let size = self.st.text.label_size;
-            let t = Text::plain("label", c.scope, &label, size).extent();
+            let t = Text::plain("label", c.scope, label, size).extent();
             let y = c.top_over(x, x + t.width).min(-2.5) - 0.5 - t.lower(size);
-            c.text(x, y, label, size, "start", "normal", "label");
+            c.text(x, y, label.clone(), size, "start", "normal", "label");
         }
     }
 
     /// The label of a passage where some of a shared staff's players rest,
     /// said again in the first system after they were on staves of their own:
     /// the measure it goes in, and who plays.
-    fn restated_label(&self, si: usize, m_first: usize, m_last: usize) -> Option<(usize, &str)> {
+    fn restated_label(&self, si: usize, m_first: usize, m_last: usize, before: Option<(Frac, Frac)>) -> Option<(usize, &str)> {
         let s = self.s;
         let pi = s.staves[si].part;
         let (g, x) = s.condensed.iter().find_map(|g| Some((g, g.staves.iter().find(|x| x.part == pi && x.players.len() > 1)?)))?;
-        let at = self.system_times.iter().position(|t| t.0 == s.measures[m_first].start)?;
-        let (from, to) = *self.system_times.get(at.checked_sub(1)?)?;
+        let (from, to) = before?;
         let last = (0..m_first).rfind(|&m| s.measures[m].start < to)?;
         if g.shown(s.measure_at(from), last).iter().any(|y| y.players == x.players) {
             return None;
@@ -3258,27 +3334,23 @@ impl<'a> Engraver<'a> {
     /// the first system on divided staves (or where their number changes),
     /// on the top one; `unis.` (or `tutti`) at the start of the first system
     /// back on one staff.
-    fn divisi_system_label(&self, si: usize, sys_index: usize) -> Option<String> {
+    fn divisi_system_label(&self, si: usize, (from, to): (Frac, Frac), system_before: Option<(Frac, Frac)>) -> Option<String> {
         let s = self.s;
         let st = &s.staves[si];
         let p = &s.parts[st.part];
         if p.divisi.is_empty() || p.staves.len() < 2 {
             return None;
         }
-        let (from, to) = *self.system_times.get(sys_index)?;
         let now = p.divided_staves(from, to);
-        let before = match sys_index.checked_sub(1).and_then(|i| self.system_times.get(i)) {
-            Some(&(a, b)) => p.divided_staves(a, b),
-            None => 0,
-        };
+        let before = system_before.map_or(0, |(a, b)| p.divided_staves(a, b));
         let staves = |d: &&crate::model::DivisiPassage| d.mode == crate::ast::DivisiMode::Staves;
         match st.divisi {
             Some(0) if now > 0 && now != before => {
                 let d = p.divisi.iter().filter(staves).find(|d| d.start < to && d.end > from)?;
                 (!d.solo).then(|| self.st.divisi.label.clone())
             }
-            None if now == 0 && before > 0 && sys_index > 0 => {
-                let (a, b) = self.system_times[sys_index - 1];
+            None if now == 0 && before > 0 => {
+                let (a, b) = system_before?;
                 p.divisi.iter().filter(staves).rfind(|d| d.start < b && d.end > a).map(|d| d.unison.clone())
             }
             _ => None,
@@ -4301,7 +4373,7 @@ impl<'a> Engraver<'a> {
     /// spacing, which needs their widths.
     fn compute_chords(&mut self) {
         let s = self.s;
-        let mut map = HashMap::new();
+        let mut map = BTreeMap::new();
         for (si, st) in s.staves.iter().enumerate() {
             for (vi, v) in st.voices.iter().enumerate() {
                 let mut prev: Option<(Frac, &str)> = None;
@@ -4319,6 +4391,7 @@ impl<'a> Engraver<'a> {
         for (t, text) in &s.chords {
             let bass_only = prev.is_some_and(|(pt, p)| self.repeated_bass(p, text, pt, *t));
             prev = Some((*t, text));
+            self.system_chord_bass.push(bass_only);
             let (d, capo) = self.chord_pair(0, text, *t, bass_only);
             widths.push(d.width.max(capo.map_or(0.0, |c| c.width)));
         }
@@ -4501,9 +4574,8 @@ impl<'a> Engraver<'a> {
             });
             any_below |= dyn_below;
         }
-        // Hairpins. Overlapping ones are stacked in lanes away from the
-        // staff; hairpins that only touch end-to-start share a lane.
-        let lanes = lines::span_lanes(&v.hairpins.iter().map(|h| (h.start, h.end)).collect::<Vec<_>>(), true);
+        // Hairpins, each in its lane.
+        let lanes = &self.whole[si][vi].hairpin_lanes;
         let gap = dy.hairpin_gap;
         for (hi, h) in v.hairpins.iter().enumerate() {
             let lane = lanes[hi] as f64;
@@ -4767,15 +4839,12 @@ impl<'a> Engraver<'a> {
         }
         let mut system_row: Vec<ChordItem> = vec![];
         if system_chords {
-            let mut prev: Option<(Frac, &str)> = None;
             for (n, (t, text)) in s.chords.iter().enumerate() {
                 let mi = s.measure_at(*t);
-                let bass_only = prev.is_some_and(|(pt, p)| self.repeated_bass(p, text, pt, *t));
-                prev = Some((*t, text));
                 if in_sys(mi) {
                     let iv = st.chord_transposition_at(*t);
                     let shown = crate::chord_symbols::transpose(text, iv, cs);
-                    let (d, capo) = self.chord_pair(si, &shown, *t, bass_only);
+                    let (d, capo) = self.chord_pair(si, &shown, *t, self.system_chord_bass[n]);
                     system_row.push((self.x_of(plan, *t, mi), d, capo, ((si, 0, 0), Drawn::SystemChord(n), s.chord_scopes.get(n).copied().unwrap_or(0))));
                 }
             }
@@ -4845,10 +4914,10 @@ impl<'a> Engraver<'a> {
         let music_voices: Vec<usize> = (0..st.voices.len()).filter(|&vi| !st.voices[vi].cue).collect();
         let mut items: Vec<(f64, usize, usize)> = vec![];
         // The first note of a passage whose players are named again.
-        let restated = self.restated_label(si, m_first, m_last).and_then(|(m, l)| {
-            let ei = st.voices.first()?.events.iter().position(|e| e.measure == m && e.kind == EvKind::Note)?;
-            let labelled = st.voices[0].events.iter().any(|e| e.measure == m && !e.labels.is_empty());
-            (!labelled).then(|| (ei, l.to_string()))
+        let restated = plan.around.restated[si].as_ref().and_then(|(m, l)| {
+            let ei = st.voices.first()?.events.iter().position(|e| e.measure == *m && e.kind == EvKind::Note)?;
+            let labelled = st.voices[0].events.iter().any(|e| e.measure == *m && !e.labels.is_empty());
+            (!labelled).then(|| (ei, l.clone()))
         });
         for (vi, v) in st.voices.iter().enumerate() {
             for (ei, e) in v.events.iter().enumerate() {
@@ -4902,16 +4971,16 @@ impl<'a> Engraver<'a> {
         for (vi, v) in st.voices.iter().enumerate() {
             drawn.retain(|_| false);
             let shown: Vec<usize> = (0..v.lines.len()).filter(|&i| !v.lines[i].spec.notes).collect();
-            let lanes = lines::span_lanes(&shown.iter().map(|&i| (v.lines[i].start, v.lines[i].end)).collect::<Vec<_>>(), false);
+            let lanes: Vec<usize> = shown.iter().map(|&i| self.whole[si][vi].line_lanes[i]).collect();
             let mut order: Vec<usize> = (0..shown.len()).collect();
             order.sort_by_key(|&k| (lanes[k], v.lines[shown[k]].start));
             // A dynamics line's lines go on its side of the staff; the lower
             // of several voices puts its lines below.
-            let spacers = |v: &crate::model::Voice| !v.events.is_empty() && v.events.iter().all(|e| e.kind == EvKind::Skip);
-            let auto_below = if spacers(v) {
+            let spacers = |vi: usize| self.whole[si][vi].spacers;
+            let auto_below = if spacers(vi) {
                 dyn_line_below(v, staff_below)
             } else {
-                let voices: Vec<usize> = music_voices.iter().copied().filter(|&m| !spacers(&st.voices[m])).collect();
+                let voices: Vec<usize> = music_voices.iter().copied().filter(|&m| !spacers(m)).collect();
                 (voices.len() > 1 && voices.iter().position(|&m| m == vi).is_some_and(|k| k > 0)) || lst.placement == "below"
             };
             for k in order {
@@ -5205,12 +5274,10 @@ impl<'a> Engraver<'a> {
                 k += 1;
             }
         }
-        for &(from, to, o) in &st.octave_lines {
-            let under = |e: &crate::model::Event| e.is_note() && e.cue.is_none() && e.ottava == o && e.time >= from && e.time < to;
-            let on = || st.voices.iter().enumerate().flat_map(|(vi, v)| v.events.iter().enumerate().filter(|(_, e)| under(e)).map(move |(ei, e)| (e.time, vi, ei, e.measure)));
-            let here = || on().filter(|n| in_sys(n.3));
-            if let (Some(a), Some(b)) = (here().min(), here().max()) {
-                brackets.push((o, (a.1, a.2), (b.1, b.2), (on().any(|n| n.3 < m_first), on().any(|n| n.3 > m_last))));
+        for (line, reach) in st.octave_lines.iter().zip(&self.octave_reach[si]) {
+            let here = || notes_under(st, *line).filter(|n| in_sys(n.3));
+            if let (Some(a), Some(b), Some((first, last))) = (here().min(), here().max(), reach) {
+                brackets.push((line.2, (a.1, a.2), (b.1, b.2), (*first < m_first, *last > m_last)));
             }
         }
         for (o, (va, a), (vb, b), (goes_on, continues)) in brackets {
@@ -5598,6 +5665,18 @@ impl<'a> Engraver<'a> {
             }
         }
     }
+}
+
+/// The numbers of a voice's events in a measure. Events are in time order.
+fn events_in(v: &crate::model::Voice, measure: usize) -> std::ops::Range<usize> {
+    v.events.partition_point(|e| e.measure < measure)..v.events.partition_point(|e| e.measure <= measure)
+}
+
+/// The notes under an octave line of a staff that was added to fit the
+/// music: time, voice, event and measure.
+fn notes_under(st: &Staff, (from, to, o): (Frac, Frac, i8)) -> impl Iterator<Item = (Frac, usize, usize, usize)> + '_ {
+    let under = move |e: &Event| e.is_note() && e.cue.is_none() && e.ottava == o && e.time >= from && e.time < to;
+    st.voices.iter().enumerate().flat_map(move |(vi, v)| v.events.iter().enumerate().filter(move |(_, e)| under(e)).map(move |(ei, e)| (e.time, vi, ei, e.measure)))
 }
 
 /// The text style of a staff or system text: upright and regular unless
