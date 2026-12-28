@@ -28,6 +28,8 @@ pub struct Settings {
     pub ratios: Vec<f32>,
     pub follow_cursor: bool,
     pub sync_scroll: bool,
+    /// Dark pages in the previews while the theme is dark.
+    pub dark_pages: bool,
     /// The last session.
     pub folder: Option<PathBuf>,
     pub open: Vec<PathBuf>,
@@ -52,6 +54,7 @@ impl Default for Settings {
             ratios: vec![],
             follow_cursor: true,
             sync_scroll: false,
+            dark_pages: false,
             folder: None,
             open: vec![],
             active: 0,

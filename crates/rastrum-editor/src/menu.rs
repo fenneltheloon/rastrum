@@ -46,6 +46,7 @@ pub enum Command {
     TextSmaller,
     FollowCursor,
     SyncScroll,
+    DarkPages,
     Theme(Choice),
     GoToLine,
     Definition,
@@ -184,6 +185,7 @@ pub fn menus() -> Vec<Menu> {
                 Item(C::Theme(Choice::Auto), "Automatic Theme", None),
                 Item(C::Theme(Choice::Light), "Light Theme", None),
                 Item(C::Theme(Choice::Dark), "Dark Theme", None),
+                Item(C::DarkPages, "Dark Pages with the Dark Theme", None),
             ],
         },
         Menu {

@@ -39,12 +39,30 @@ pub fn box_on(pages: &[Rectangle], b: &PageBox) -> Option<Rectangle> {
     Some(r.expand(3.0))
 }
 
+/// Dark paper: not quite black, as the ink on it is not quite white.
+const DARK: u8 = 14;
+const LIGHT: u8 = 238;
+const PAPER: Color = Color::from_rgb8(DARK, DARK, DARK);
+
+/// Swap light and dark in an opaque image. Colours keep their hue.
+pub fn darken(rgba: &mut [u8]) {
+    let soft: [u8; 256] = std::array::from_fn(|i| (DARK as usize + i * (LIGHT - DARK) as usize / 255) as u8);
+    for p in rgba.chunks_exact_mut(4) {
+        let (max, min) = (p[0].max(p[1]).max(p[2]) as i16, p[0].min(p[1]).min(p[2]) as i16);
+        for c in &mut p[..3] {
+            *c = soft[(*c as i16 + 255 - max - min) as usize];
+        }
+    }
+}
+
 pub struct Pages<'a, Message> {
     pub places: Vec<Rectangle>,
     pub images: Vec<Option<&'a Handle>>,
     /// At least this wide.
     pub width: f32,
     pub highlight: Option<PageBox>,
+    /// The pages are dark, their images drawn by [`darken`].
+    pub night: bool,
     pub on_click: Box<dyn Fn(usize, f64, f64) -> Message + 'a>,
     /// The wheel was turned with Ctrl (or ⌘) held: up or down.
     pub on_zoom: Box<dyn Fn(bool) -> Message + 'a>,
@@ -112,16 +130,17 @@ impl<Message> Widget<Message, Theme, Renderer> for Pages<'_, Message> {
                 continue;
             }
             let border = iced::Border { color: c.edge, width: 1.0, radius: 0.0.into() };
-            renderer.fill_quad(renderer::Quad { bounds: r.expand(1.0), border, ..Default::default() }, Color::WHITE);
+            renderer.fill_quad(renderer::Quad { bounds: r.expand(1.0), border, ..Default::default() }, if self.night { PAPER } else { Color::WHITE });
             if let Some(h) = image {
                 renderer.draw_image(Image::new((*h).clone()).snap(true), r, clip);
             }
         }
+        let accent = theme::colors(self.night).accent;
         if let Some(b) = self.highlight.and_then(|b| box_on(&self.places, &b)) {
             // In a layer of its own: images are drawn over boxes.
             renderer.with_layer(clip, |r| {
-                let border = iced::Border { color: theme::colors(false).accent.scale_alpha(0.7), width: 1.5, radius: 3.0.into() };
-                r.fill_quad(renderer::Quad { bounds: b + offset, border, ..Default::default() }, theme::colors(false).accent.scale_alpha(0.16));
+                let border = iced::Border { color: accent.scale_alpha(0.7), width: 1.5, radius: 3.0.into() };
+                r.fill_quad(renderer::Quad { bounds: b + offset, border, ..Default::default() }, accent.scale_alpha(0.16));
             });
         }
     }
@@ -136,6 +155,17 @@ impl<'a, Message: 'a> From<Pages<'a, Message>> for Element<'a, Message, Theme, R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dark_pages_keep_hues() {
+        let mut p = [255, 255, 255, 255, 0, 0, 0, 255, 200, 0, 0, 255, 0, 40, 160, 255];
+        darken(&mut p);
+        assert_eq!(p[..3], [DARK; 3]);
+        assert_eq!(p[4..7], [LIGHT; 3]);
+        // A dark red becomes a light one, a dark blue a light one.
+        assert!(p[8] == LIGHT && p[9] == p[10] && p[9] < 80);
+        assert!(p[14] > p[13] && p[13] > p[12] && p[14] == LIGHT);
+    }
 
     #[test]
     fn pages_are_centred_below_each_other() {

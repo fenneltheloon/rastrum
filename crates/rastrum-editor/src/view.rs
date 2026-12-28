@@ -3,14 +3,14 @@
 use std::path::Path;
 
 use iced::widget::{button, checkbox, column, container, markdown, mouse_area, opaque, pane_grid, pick_list, pin, radio, row, rule, scrollable, sensor, space, stack, text, text_input};
-use iced::{alignment, font, padding, Background, Border, Element, Font, Length, Padding, Theme, Vector};
+use iced::{alignment, font, padding, Background, Border, Element, Font, Length, Padding, Point, Theme, Vector};
 use rastrum_cli::session::View;
 use rastrum_core::Severity;
 use rastrum_install::exec::Outcome;
 use rastrum_install::fonts;
 use rastrum_install::plan::TypstSource;
 
-use crate::app::{After, App, Dialog, Doc, Message, Preview, Slot, Zoom, EDITOR, FIELD, FIND};
+use crate::app::{After, App, Dialog, Doc, PopUp, Message, Preview, Slot, Zoom, EDITOR, FIELD, FIND};
 use crate::code::CodeEditor;
 use crate::menu::{menus, Command, Entry, Layout};
 use crate::native;
@@ -153,9 +153,14 @@ pub fn view(app: &App) -> El<'_> {
         // A click anywhere below the menu bar closes the menu.
         let away = opaque(mouse_area(space().width(Length::Fill).height(Length::Fill)).on_press(Message::MenuOpen(None)).on_right_press(Message::MenuOpen(None)));
         Some(column![space().height(top), stack![away, pin(opaque(dropdown(app, i))).x(menu_x(i)).y(0)]].into())
-    } else if let Some((path, at)) = &app.row_menu {
-        let away = opaque(mouse_area(space().width(Length::Fill).height(Length::Fill)).on_press(Message::RowMenu(None)).on_right_press(Message::RowMenu(None)));
-        Some(column![space().height(top), stack![away, pin(opaque(row_menu(path))).position(*at)]].into())
+    } else if let Some((what, at)) = &app.popped {
+        let away = opaque(mouse_area(space().width(Length::Fill).height(Length::Fill)).on_press(Message::ClosePopUp).on_right_press(Message::ClosePopUp));
+        let (menu, at) = match what {
+            PopUp::Row(path) => (row_menu(path), *at),
+            // Under the button, and inside the window.
+            PopUp::Export(view) => (export_menu(app, view), Point::new((at.x - 30.0).min(app.settings.window.0 - EXPORT - 8.0).max(0.0), at.y + 14.0)),
+        };
+        Some(column![space().height(top), stack![away, pin(opaque(menu)).position(at)]].into())
     } else {
         None
     };
@@ -217,7 +222,7 @@ fn explorer(app: &App) -> El<'_> {
         let name = text(&r.name).wrapping(text::Wrapping::None);
         let label = row![container(sign(mark).size(12)).width(16), if score { name } else { name.style(muted) }].align_y(alignment::Vertical::Center);
         let b = button(label).width(Length::Fill).padding(Padding { top: 2.0, bottom: 2.0, left: 4.0 + 14.0 * r.depth as f32, right: 4.0 }).style(flat(active == Some(&r.path))).on_press(Message::Row(r.path.clone(), r.folder));
-        mouse_area(b).on_right_press(Message::RowMenu(Some(r.path.clone()))).into()
+        mouse_area(b).on_right_press(Message::PopUp(PopUp::Row(r.path.clone()))).into()
     });
     let list = scrolling(column(rows).width(Length::Fill).padding(padding::right(8))).height(Length::Fill).direction(thin());
     let all = column![container(head).padding(Padding { top: 6.0, bottom: 4.0, left: 10.0, right: 6.0 }), list];
@@ -266,7 +271,11 @@ fn code(app: &App) -> El<'_> {
     let Some(doc) = app.doc() else { return welcome(app) };
     let tabs = app.docs.iter().map(|d| tab(d, Some(d.id) == app.active));
     let side = scrollable::Direction::Horizontal(scrollable::Scrollbar::new().width(3).scroller_width(3));
-    let mut all = column![container(scrolling(row(tabs)).direction(side)).width(Length::Fill).style(panel), across()];
+    let mut head = row![container(scrolling(row(tabs)).direction(side)).width(Length::Fill)].align_y(alignment::Vertical::Center);
+    if app.previews.is_empty() {
+        head = head.push(container(export(app, &View::Score)).padding([0, 6]));
+    }
+    let mut all = column![container(head).style(panel), across()];
     if doc.conflict {
         let banner = row![
             text("This file has changed on the disk, and here.").width(Length::Fill),
@@ -288,7 +297,7 @@ fn code(app: &App) -> El<'_> {
         metrics: app.metrics,
         dark: app.dark(),
         list_open: app.list.is_some(),
-        covered: app.dialog.is_some() || app.menu.is_some() || app.row_menu.is_some(),
+        covered: app.dialog.is_some() || app.menu.is_some() || app.popped.is_some(),
         on_action: Box::new(Message::Code),
     };
     all = all.push(container(stack![Element::from(editor), popup(app, doc)]).width(Length::Fill).height(Length::Fill).style(filled(|c| c.code)));
@@ -434,20 +443,26 @@ impl std::fmt::Display for Shown {
 fn preview<'a>(app: &'a App, p: &'a Preview) -> El<'a> {
     let id = p.id;
     let views: Vec<Shown> = [View::Score, View::File].into_iter().chain(app.parts.iter().cloned().map(View::Part)).map(Shown).collect();
+    // What fits: the arrow keys and the menus do the rest in a narrow pane.
+    let room = |width: f32| p.size.width == 0.0 || p.size.width >= width;
     let small = |label, m| button(sign(label).center()).width(24).padding([2, 0]).style(flat(false)).on_press(m);
     let percent = if p.pages.is_some() { format!("{:.0}%", p.scale() * 75.0) } else { String::new() };
-    let head = row![
-        pick_list(views, Some(Shown(p.view.clone())), move |s| Message::Show(id, s.0)).padding([3, 8]).text_size(12.5).style(picker),
-        space().width(Length::Fill),
-        text(if p.error.is_none() && p.millis > 0.0 { format!("{:.0} ms", p.millis) } else { String::new() }).size(11).style(muted),
-        tip(small("−", Message::ZoomBy(id, 1.0 / 1.2)), "Smaller"),
-        text(percent).size(12),
-        tip(small("+", Message::ZoomBy(id, 1.2)), "Larger"),
-        tip(button(text("Fit").size(12)).padding([3, 7]).style(flat(p.zoom == Zoom::Fit)).on_press(Message::ZoomTo(id, Zoom::Fit)), "As wide as the pane"),
-        tip(small("×", Message::ClosePreview(id)), "Close this preview"),
-    ]
-    .spacing(4)
-    .align_y(alignment::Vertical::Center);
+    let show = pick_list(views, Some(Shown(p.view.clone())), move |s| Message::Show(id, s.0)).padding([3, 8]).text_size(12.5).style(picker);
+    let mut head = row![container(if room(300.0) { show } else { show.width(Length::Fill) }).width(Length::Fill)].spacing(4).align_y(alignment::Vertical::Center);
+    if room(430.0) {
+        head = head.push(text(if p.error.is_none() && p.millis > 0.0 { format!("{:.0} ms", p.millis) } else { String::new() }).size(11).style(muted));
+    }
+    if room(270.0) {
+        head = head.push(tip(small("−", Message::ZoomBy(id, 1.0 / 1.2)), "Smaller"));
+        if room(380.0) {
+            head = head.push(text(percent).size(12));
+        }
+        head = head.push(tip(small("+", Message::ZoomBy(id, 1.2)), "Larger"));
+    }
+    if room(330.0) {
+        head = head.push(tip(button(text("Fit").size(12)).padding([3, 7]).style(flat(p.zoom == Zoom::Fit)).on_press(Message::ZoomTo(id, Zoom::Fit)), "As wide as the pane"));
+    }
+    head = head.push(export(app, &p.view)).push(tip(small("×", Message::ClosePreview(id)), "Close this preview"));
     let mut all = column![container(head).padding([4, 6]).height(34).center_y(34), across()];
     if let Some(e) = &p.error {
         // The problems panel has the whole story.
@@ -474,6 +489,7 @@ fn preview<'a>(app: &'a App, p: &'a Preview) -> El<'a> {
             images: p.images.iter().map(|i| i.as_ref().map(|i| &i.handle)).collect(),
             width: p.width(),
             highlight: p.highlight,
+            night: app.night(),
             on_click: Box::new(move |page, x, y| Message::Click(id, page, x, y)),
             on_zoom: Box::new(move |up| Message::ZoomBy(id, if up { 1.12 } else { 1.0 / 1.12 })),
         };
@@ -485,6 +501,30 @@ fn preview<'a>(app: &'a App, p: &'a Preview) -> El<'a> {
     };
     let body = sensor(container(body).width(Length::Fill).height(Length::Fill).style(filled(|c| c.desk))).key(id).on_show(move |s| Message::PreviewSized(id, s)).on_resize(move |s| Message::PreviewSized(id, s));
     container(all.push(body)).width(Length::Fill).height(Length::Fill).clip(true).style(panel).into()
+}
+
+const EXPORT: f32 = 210.0;
+
+/// The export button. Its menu has the choices of the other editors.
+fn export<'a>(app: &'a App, view: &View) -> El<'a> {
+    let can = app.state(Command::Export("pdf")).0;
+    let label = row![text("Export").size(12.5), sign("▾").size(9).style(muted)].spacing(5).align_y(alignment::Vertical::Center);
+    button(label).padding([3, 8]).style(plain).on_press_maybe(can.then(|| Message::PopUp(PopUp::Export(view.clone())))).into()
+}
+
+fn export_menu<'a>(app: &App, view: &View) -> El<'a> {
+    let item = |label, c: Command, m| button(text(label)).width(Length::Fill).padding([4, 10]).style(flat(false)).on_press_maybe(app.state(c).0.then_some(m));
+    let format = |label, f| item(label, Command::Export(f), Message::Export(view.clone(), f));
+    let items = column![
+        format("PDF…", "pdf"),
+        format("SVG…", "svg"),
+        format("PNG…", "png"),
+        format("MusicXML…", "musicxml"),
+        format("Compressed MusicXML…", "mxl"),
+        container(across()).padding([4, 8]),
+        item("Full Score and Parts", Command::ExportParts, Message::Run(Command::ExportParts)),
+    ];
+    container(items).width(EXPORT).padding(5).style(raised).into()
 }
 
 fn picker(t: &Theme, s: pick_list::Status) -> pick_list::Style {
@@ -548,9 +588,10 @@ fn status(app: &App) -> El<'_> {
         items = items.push(small(format!("Line {}, column {}", l + 1, c + 1)).style(muted));
     }
     // The layouts, always at hand.
-    let layouts = [("Code", Layout::Code), ("Code + 1", Layout::Previews(1)), ("Code + 2", Layout::Previews(2)), ("Preview", Layout::PreviewOnly)];
-    let layouts = layouts.into_iter().map(|(name, l)| button(small(name.into())).padding([1, 6]).style(flat(app.layout() == Some(l))).on_press(Message::Run(Command::Layout(l))).into());
-    items = items.push(row(layouts).spacing(2));
+    let many = app.previews.len().max(2);
+    let layouts = [("Code".into(), Layout::Code), ("Code + 1".into(), Layout::Previews(1)), (format!("Code + {many}"), Layout::Previews(many)), ("Preview".into(), Layout::PreviewOnly)];
+    let layouts = layouts.into_iter().map(|(name, l)| button(small(name)).padding([1, 6]).style(flat(app.layout() == Some(l))).on_press(Message::Run(Command::Layout(l))).into());
+    items = items.push(row(layouts).spacing(2)).push(button(small("Add Preview".into())).padding([1, 8]).style(plain).on_press(Message::Run(Command::AddPreview)));
     container(items).padding([2, 8]).height(26).center_y(26).width(Length::Fill).style(panel).into()
 }
 
@@ -610,6 +651,7 @@ fn preferences(app: &App) -> El<'_> {
     column![
         text("Preferences").size(18).font(BOLD),
         row![label("Theme"), themes].align_y(alignment::Vertical::Center),
+        checkbox(s.dark_pages).label("With the dark theme, the previews are light on dark too").on_toggle(|_| Message::Run(Command::DarkPages)),
         row![label("Code font"), fonts].align_y(alignment::Vertical::Center),
         row![label("Code size"), size].align_y(alignment::Vertical::Center),
         sample,

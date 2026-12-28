@@ -58,7 +58,7 @@ In a Typst document (import versions listed on [Typst Universe](https://typst.ap
 
 ## Editors
 
-The desktop editor (`rastrum-editor`) has one or several live previews with click-to-source, completion, quick fixes, light and dark themes, and this documentation for reading offline. Its installers can also set up the `rastrum` command, the Typst package, fonts and other editors. See the documentation's *The desktop editor* chapter.
+The desktop editor (`rastrum-editor`) has any number of live previews with click-to-source, completion, quick fixes, light and dark themes, and this documentation for reading offline. Its installers can also set up the `rastrum` command, the Typst package, fonts and other editors. See the documentation's *The desktop editor* chapter.
 
 `rastrum lsp` is a language server with a live preview built in: diagnostics with quick fixes, completion and score templates, hovers, inlay hints (bar numbers, pitches, durations), click-to-source in the preview and a preview that follows the cursor. It uses the project's `rastrum.toml` (main file, output folder, fonts), and can wait for you to save instead of following your typing. `editors/` has support for VS Code, Neovim and Vim, Emacs, Zed, JetBrains IDEs, Helix and Notepad++, including a tree-sitter grammar. `./install.sh` sets up the editors it finds. See the documentation's *Other editors* chapter.
 

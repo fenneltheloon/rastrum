@@ -50,9 +50,15 @@ stays, with the first error above it.
 
 #strong[Layouts.] The View menu and the buttons at the bottom right choose
 between the code only, the code and one preview, the code and two previews,
-and only the preview. #emph[View → Add a Preview] adds as many more as you
+and only the previews. #emph[Add Preview], beside them, adds as many more as you
 like, each with a view of its own: the full score beside the horn
-part, say. They stand side by side or one above the other. Drag the lines between them to resize them.
+part, say. Up to three stand side by side, or one above the other
+(#emph[View → Previews One Above the Other]); more make a grid. Drag the lines
+between them to resize them.
+
+#strong[Dark pages.] #emph[View → Dark Pages with the Dark Theme] shows the
+music light on dark while the theme is dark, for working at night. Colours keep
+their hue. Only the previews change: what you export stays as it is printed.
 
 #image("/docs/images/desktop-editor-dark.png", alt: "The editor in its dark theme with two previews: the full score of an orchestral chorale and its flute part")
 
@@ -73,8 +79,9 @@ part, say. They stand side by side or one above the other. Drag the lines betwee
 
 = Exporting
 <exporting>
-#emph[File → Export] writes what the first preview shows as PDF, SVG, PNG or
-#cross-link("/integration/musicxml.typ")[MusicXML].
+The #emph[Export] button of a preview writes what that preview shows as PDF, SVG,
+PNG or #cross-link("/integration/musicxml.typ")[MusicXML], plain or compressed.
+#emph[File → Export] does so for the first preview.
 #emph[Full Score and Parts] writes the full score and every part score to
 the project's output folder, as `rastrum build` does.
 

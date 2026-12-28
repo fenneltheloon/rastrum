@@ -23,7 +23,7 @@ use crate::menu::{self, Command, Layout};
 use crate::settings::Settings;
 use crate::theme;
 use crate::worker::{self, background, Done};
-use crate::{docs, native, pages, setup};
+use crate::{docs, native, pages, panes, setup};
 
 pub const EDITOR: &str = "code";
 pub const FIND: &str = "find";
@@ -133,6 +133,15 @@ impl Preview {
     }
 }
 
+/// A short menu where the mouse was pressed.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PopUp {
+    /// Of a file or folder in the explorer.
+    Row(PathBuf),
+    /// The formats to export a view to.
+    Export(View),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Slot {
     Explorer,
@@ -180,10 +189,11 @@ pub enum Message {
     Code(Action),
     Key(keyboard::Event),
     Compiled(Done),
-    Drawn { preview: u64, page: usize, id: u128, scale: f32, image: Result<Handle, String> },
+    Drawn { preview: u64, page: usize, id: u128, scale: f32, night: bool, image: Result<Handle, String> },
     // The explorer.
     Row(PathBuf, bool),
-    RowMenu(Option<PathBuf>),
+    PopUp(PopUp),
+    ClosePopUp,
     NewIn(PathBuf, bool),
     Rename(PathBuf),
     Mouse(Point),
@@ -230,6 +240,8 @@ pub enum Message {
     Folder(PathBuf),
     PickedFolder(Option<PathBuf>),
     SavedAs(u64, Option<PathBuf>, Option<After>),
+    /// Export this view.
+    Export(View, &'static str),
     ExportTo(PathBuf, View, &'static str, Option<PathBuf>),
     Exported(Result<Vec<PathBuf>, String>),
     Pasted(Option<String>),
@@ -253,6 +265,8 @@ pub struct App {
     pub settings: Settings,
     saved_settings: Settings,
     pub system: Mode,
+    /// Whether the pages' images are dark ones.
+    drawn_night: bool,
     pub metrics: Metrics,
     pub fonts: Vec<String>,
     window: Option<window::Id>,
@@ -266,7 +280,7 @@ pub struct App {
     /// The size of the code's text area.
     code: Size,
     pub menu: Option<usize>,
-    pub row_menu: Option<(PathBuf, Point)>,
+    pub popped: Option<(PopUp, Point)>,
     pub mouse: Point,
     pub dialog: Option<Dialog>,
     pub find: Finder,
@@ -288,7 +302,7 @@ pub struct App {
 
 /// Menu items with a check mark.
 pub fn is_check(c: Command) -> bool {
-    matches!(c, Command::Explorer | Command::Problems | Command::Layout(_) | Command::StackPreviews | Command::FollowCursor | Command::SyncScroll | Command::Theme(_))
+    matches!(c, Command::Explorer | Command::Problems | Command::Layout(_) | Command::StackPreviews | Command::FollowCursor | Command::SyncScroll | Command::DarkPages | Command::Theme(_))
 }
 
 impl App {
@@ -305,6 +319,7 @@ impl App {
         fonts.dedup();
         let mut app = App {
             system: Mode::None,
+            drawn_night: false,
             metrics: Metrics::new(Font::MONOSPACE, settings.code_size),
             fonts,
             window: None,
@@ -317,7 +332,7 @@ impl App {
             previews: vec![],
             code: Size::new(600.0, 600.0),
             menu: None,
-            row_menu: None,
+            popped: None,
             mouse: Point::ORIGIN,
             dialog: None,
             find: Finder::default(),
@@ -392,6 +407,11 @@ impl App {
             Some(d) => format!("{}{} — Rastrum", if d.buffer.is_dirty() { "• " } else { "" }, d.name()),
             None => "Rastrum".into(),
         }
+    }
+
+    /// Whether the previews' pages are dark.
+    pub fn night(&self) -> bool {
+        self.settings.dark_pages && self.dark()
     }
 
     pub fn dark(&self) -> bool {
@@ -584,6 +604,14 @@ impl App {
     /// What was drawn before stays until the new image is there.
     fn draw_pages(&mut self) -> Task<Message> {
         let factor = self.factor;
+        let night = self.night();
+        if night != self.drawn_night {
+            self.drawn_night = night;
+            for p in &mut self.previews {
+                p.images.iter_mut().for_each(|i| *i = None);
+                p.drawing.clear();
+            }
+        }
         let mut tasks = vec![];
         for p in &mut self.previews {
             let Some(doc) = p.pages.clone() else { continue };
@@ -611,10 +639,13 @@ impl App {
                 let (doc, preview) = (doc.clone(), p.id);
                 tasks.push(background(
                     move || {
-                        let r = doc.render(i, scale as f64);
+                        let mut r = doc.render(i, scale as f64);
+                        if night {
+                            pages::darken(&mut r.rgba);
+                        }
                         Handle::from_rgba(r.width, r.height, r.rgba)
                     },
-                    move |image| Message::Drawn { preview, page: i, id, scale, image },
+                    move |image| Message::Drawn { preview, page: i, id, scale, night, image },
                 ));
             }
         }
@@ -735,7 +766,7 @@ impl App {
         }
         if matches!(action, Action::Focused) {
             self.menu = None;
-            self.row_menu = None;
+            self.popped = None;
             return Task::none();
         }
         let typed = match &action {
@@ -1013,53 +1044,20 @@ impl App {
         self.previews.push(Preview::new(id, view));
     }
 
+    fn shape(&self) -> panes::Shape {
+        panes::Shape { explorer: self.settings.explorer, code: self.settings.code, stacked: self.settings.stacked }
+    }
+
     /// Lay the panes out as the settings say.
     fn arrange(&mut self) {
-        use pane_grid::{Axis, Configuration};
-        let ratio = |i: usize, default: f32| self.settings.ratios.get(i).copied().filter(|r| (0.02..0.98).contains(r)).unwrap_or(default);
-        let split = |axis, ratio, a, b| Configuration::Split { axis, ratio, a: Box::new(a), b: Box::new(b) };
         let slots: Vec<Slot> = self.previews.iter().map(|p| Slot::Preview(p.id)).collect();
-        let axis = if self.settings.stacked { Axis::Horizontal } else { Axis::Vertical };
-        let mut previews: Option<Configuration<Slot>> = None;
-        for (i, s) in slots.iter().enumerate().rev() {
-            let one = Configuration::Pane(*s);
-            previews = Some(match previews {
-                None => one,
-                Some(rest) => split(axis, ratio(2 + i, 1.0 / (slots.len() - i) as f32), one, rest),
-            });
-        }
-        // The code is there when nothing else would be.
-        let main = match (self.settings.code || slots.is_empty(), previews) {
-            (true, Some(p)) => split(Axis::Vertical, ratio(1, if slots.len() > 1 && !self.settings.stacked { 0.38 } else { 0.48 }), Configuration::Pane(Slot::Code), p),
-            (false, Some(p)) => p,
-            _ => Configuration::Pane(Slot::Code),
-        };
-        let all = if self.settings.explorer { split(Axis::Vertical, ratio(0, 0.17), Configuration::Pane(Slot::Explorer), main) } else { main };
-        self.grid = pane_grid::State::with_configuration(all);
+        self.grid = pane_grid::State::with_configuration(panes::arrange(&self.shape(), &slots, &self.settings.ratios));
     }
 
     /// Keep the share a divider was dragged to.
     fn resized(&mut self, e: pane_grid::ResizeEvent) {
         self.grid.resize(e.split, e.ratio);
-        // The dividers from the left: the explorer's, the code's, the previews'.
-        let mut slot = if self.settings.explorer { 0 } else { 1 };
-        if slot == 1 && !self.settings.code {
-            slot = 2;
-        }
-        let mut node = self.grid.layout();
-        while let pane_grid::Node::Split { id, b, .. } = node {
-            if *id == e.split {
-                let defaults = [0.17, 0.48, 0.5, 0.5];
-                while self.settings.ratios.len() <= slot {
-                    let n = self.settings.ratios.len();
-                    self.settings.ratios.push(defaults.get(n).copied().unwrap_or(0.5));
-                }
-                self.settings.ratios[slot] = e.ratio;
-                return;
-            }
-            slot = if slot == 0 && !self.settings.code { 2 } else { slot + 1 };
-            node = b;
-        }
+        panes::keep(&self.shape(), self.grid.layout(), e.split, e.ratio, &mut self.settings.ratios);
     }
 
     fn lay_out(&mut self, layout: Layout) -> Task<Message> {
@@ -1274,10 +1272,8 @@ impl App {
         self.watched = want;
     }
 
-    fn export(&mut self, format: &'static str) -> Task<Message> {
+    fn export(&mut self, view: View, format: &'static str) -> Task<Message> {
         let Some(d) = self.doc() else { return Task::none() };
-        // What the first preview shows, or else the whole score.
-        let view = self.previews.first().map_or(View::Score, |p| p.view.clone());
         let path = d.path.clone();
         let to = session::export_path(&path, &view, format);
         let dialog = rfd::AsyncFileDialog::new().set_title(format!("Export {}", format.to_uppercase())).set_directory(to.parent().filter(|p| p.is_dir()).or(path.parent()).unwrap_or(Path::new("."))).set_file_name(to.file_name().unwrap_or_default().to_string_lossy()).add_filter(format.to_uppercase(), &[format]);
@@ -1323,6 +1319,7 @@ impl App {
             C::StackPreviews => self.settings.stacked,
             C::FollowCursor => self.settings.follow_cursor,
             C::SyncScroll => self.settings.sync_scroll,
+            C::DarkPages => self.settings.dark_pages,
             C::Theme(t) => self.settings.theme == t,
             _ => false,
         });
@@ -1332,7 +1329,7 @@ impl App {
     fn run(&mut self, c: Command) -> Task<Message> {
         use Command as C;
         self.menu = None;
-        self.row_menu = None;
+        self.popped = None;
         if !self.state(c).0 {
             return Task::none();
         }
@@ -1365,7 +1362,8 @@ impl App {
                     None => Task::none(),
                 }
             }
-            C::Export(f) => self.export(f),
+            // What the first preview shows, or else the whole score.
+            C::Export(f) => self.export(self.previews.first().map_or(View::Score, |p| p.view.clone()), f),
             C::ExportParts => {
                 let Some(path) = self.doc().map(|d| d.path.clone()) else { return Task::none() };
                 self.busy += 1;
@@ -1476,13 +1474,17 @@ impl App {
                 self.settings.follow_cursor = !self.settings.follow_cursor;
                 Task::batch([self.follow_cursor(), self.keep_settings()])
             }
+            C::DarkPages => {
+                self.settings.dark_pages = !self.settings.dark_pages;
+                Task::batch([self.draw_pages(), self.keep_settings()])
+            }
             C::SyncScroll => {
                 self.settings.sync_scroll = !self.settings.sync_scroll;
                 self.keep_settings()
             }
             C::Theme(t) => {
                 self.settings.theme = t;
-                self.keep_settings()
+                Task::batch([self.draw_pages(), self.keep_settings()])
             }
             C::GoToLine => self.show(Dialog::Line(String::new())),
             C::Definition => self.definition(),
@@ -1550,7 +1552,8 @@ impl App {
             Message::Code(a) => self.act(a),
             Message::Key(k) => self.key(k),
             Message::Compiled(d) => self.compiled(d),
-            Message::Drawn { preview, page, id, scale, image } => {
+            Message::Drawn { night, .. } if night != self.drawn_night => Task::none(),
+            Message::Drawn { preview, page, id, scale, image, .. } => {
                 let Some(p) = self.preview(preview) else { return Task::none() };
                 p.drawing.retain(|d| *d != (page, id, scale.to_bits()));
                 let current = p.pages.as_ref().is_some_and(|d| page < d.len() && d.id(page) == id);
@@ -1563,7 +1566,7 @@ impl App {
             }
 
             Message::Row(path, folder) => {
-                self.row_menu = None;
+                self.popped = None;
                 if folder {
                     self.explorer.toggle(&path);
                     self.watch();
@@ -1582,16 +1585,20 @@ impl App {
                 self.mouse = at;
                 Task::none()
             }
-            Message::RowMenu(path) => {
-                self.row_menu = path.map(|p| (p, self.mouse));
+            Message::ClosePopUp => {
+                self.popped = None;
+                Task::none()
+            }
+            Message::PopUp(what) => {
+                self.popped = Some((what, self.mouse));
                 Task::none()
             }
             Message::NewIn(folder, make_folder) => {
-                self.row_menu = None;
+                self.popped = None;
                 self.show(Dialog::Name { folder, make_folder, rename: None, name: if make_folder { String::new() } else { "score.ras".into() }, error: None })
             }
             Message::Rename(path) => {
-                self.row_menu = None;
+                self.popped = None;
                 let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
                 self.show(Dialog::Name { folder: path.parent().unwrap_or(Path::new("")).to_path_buf(), make_folder: false, rename: Some(path), name, error: None })
             }
@@ -1839,6 +1846,10 @@ impl App {
             }
             Message::SavedAs(id, Some(path), then) => self.saved_as(id, path, then),
             Message::SavedAs(..) => Task::none(),
+            Message::Export(view, format) => {
+                self.popped = None;
+                self.export(view, format)
+            }
             Message::ExportTo(path, view, format, Some(out)) => {
                 self.busy += 1;
                 self.status = Some((format!("Exporting {}…", out.file_name().unwrap_or_default().to_string_lossy()), false));
@@ -1872,7 +1883,7 @@ impl App {
                         self.status = Some((format!("Cannot open {url}: {e}"), true));
                     }
                 }
-                Task::none()
+                self.draw_pages()
             }
 
             Message::Window(id, e) => match e {
@@ -1908,7 +1919,7 @@ impl App {
     fn key(&mut self, event: keyboard::Event) -> Task<Message> {
         let keyboard::Event::KeyPressed { key, physical_key, modifiers, .. } = event else { return Task::none() };
         if key == keyboard::Key::Named(keyboard::key::Named::Escape) {
-            if self.menu.take().is_some() || self.row_menu.take().is_some() {
+            if self.menu.take().is_some() || self.popped.take().is_some() {
                 return Task::none();
             }
             return self.receive(if self.dialog.is_some() { Message::CloseDialog } else { Message::CloseFind });

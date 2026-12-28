@@ -18,6 +18,7 @@ mod highlight;
 mod menu;
 mod native;
 mod pages;
+mod panes;
 mod settings;
 mod setup;
 mod theme;

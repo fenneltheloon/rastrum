@@ -49,7 +49,7 @@ copyright = "Apache-2.0"
 icons = ["packaging/icon-32.png", "packaging/icon-128.png", "packaging/icon-256.png", "packaging/icon-512.png", "packaging/icon.icns", "packaging/icon.ico"]
 out-dir = "../../target/installers"
 resources = [{ src = "../../target/rastrum-files", target = "rastrum-files" }]
-file-associations = [{ extensions = ["ras"], name = "Rastrum score", description = "Rastrum score", mime-type = "text/x-rastrum", role = "Editor" }]
+file-associations = [{ extensions = ["ras"], name = "Rastrum score", description = "Rastrum score", mime-type = "text/x-rastrum", role = "editor" }]
 
 [package.metadata.packager.macos]
 # Signed without an identity: Apple silicon runs nothing unsigned.
