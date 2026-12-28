@@ -709,7 +709,8 @@ impl<'a> Engraver<'a> {
     /// Gould asks outside strict counterpoint (*Behind Bars*, pp. 37, 312, 528):
     ///
     /// - a voice's bar rest in a bar that the other voices fill
-    ///   (`rests.voice-bar-rests` shows it);
+    ///   (`rests.voice-bar-rests` shows it), and in a pickup bar the rests of
+    ///   a voice that has nothing else there;
     /// - all but one of the same rest in several voices (`rests.share`).
     ///
     /// A cue neither fills a bar for the part's own voices nor shares their
@@ -717,21 +718,35 @@ impl<'a> Engraver<'a> {
     fn hide_voice_rests(&mut self, si: usize) {
         let st = &self.s.staves[si];
         let own: Vec<usize> = (0..st.voices.len()).filter(|&vi| !st.voices[vi].cue).collect();
+        if self.st.rests.pickup == "hidden" {
+            for &vi in &own {
+                for (ei, e) in st.voices[vi].events.iter().enumerate() {
+                    if e.kind == EvKind::MeasureRest && st.bars[e.bar].pickup && e.arts.is_empty() {
+                        self.shapes[si][vi][ei].hidden = true;
+                    }
+                }
+            }
+        }
         if own.len() < 2 {
             return;
         }
         if !self.st.rests.voice_bar_rests {
+            // Pickup bars show how long their rests are: a voice with only
+            // rests in one has a bar rest there, in one or more pieces.
+            let playing: std::collections::HashSet<(usize, usize)> =
+                own.iter().flat_map(|&vi| st.voices[vi].events.iter().filter(|e| !matches!(e.kind, EvKind::Skip | EvKind::Rest | EvKind::MeasureRest) || !e.graces.is_empty()).map(move |e| (vi, e.bar))).collect();
+            let bar_rest = |vi: usize, e: &Event| e.kind == EvKind::MeasureRest || e.kind == EvKind::Rest && st.bars[e.bar].pickup && !playing.contains(&(vi, e.bar));
             // What can fill a bar: anything but bar rests, in time order.
             let music: Vec<(usize, Vec<(Frac, Frac)>)> = own
                 .iter()
                 .map(|&vi| {
-                    let sounding = |e: &&Event| !matches!(e.kind, EvKind::Skip | EvKind::MeasureRest) && e.dur > Frac::ZERO;
+                    let sounding = |e: &&Event| e.kind != EvKind::Skip && !bar_rest(vi, e) && e.dur > Frac::ZERO;
                     (vi, st.voices[vi].events.iter().filter(sounding).map(|e| (e.time, e.end())).collect())
                 })
                 .collect();
             for &vi in &own {
                 for (ei, e) in st.voices[vi].events.iter().enumerate() {
-                    if e.kind != EvKind::MeasureRest || !e.arts.is_empty() {
+                    if !bar_rest(vi, e) || !e.arts.is_empty() {
                         continue;
                     }
                     let mut t = e.time;
@@ -1264,13 +1279,15 @@ impl<'a> Engraver<'a> {
         self.unit_of_measure = vec![0; nm];
         while i < nm {
             let mut j = i;
-            if condense && !s.measures[i].free && all_rest[i] && has_any[i] && s.measures[i].aligned && !inner_key[i] {
+            // A pickup is not counted, so it is not one of the bars of rest.
+            if condense && !s.measures[i].free && !s.measures[i].pickup && all_rest[i] && has_any[i] && s.measures[i].aligned && !inner_key[i] {
                 while j + 1 < nm
                     && all_rest[j + 1]
                     && !inner_key[j + 1]
                     && has_any[j + 1]
                     && s.measures[j + 1].aligned
                     && !s.measures[j + 1].free
+                    && !s.measures[j + 1].pickup
                     && !mark_measures[j + 1]
                     && !s.measures[j + 1].key_change
                     && !s.measures[j + 1].show_time

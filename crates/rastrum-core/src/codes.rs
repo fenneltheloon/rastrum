@@ -897,6 +897,30 @@ Slide to a note, or away from one:
 #part(guitar)[ c4 #slide d e #slide(out: down) r ]
 ```
 "##;
+W0025, "tuplet of rests", r##"A `#tuplet` has a tuplet in it with no notes, only rests. Its number and bracket
+would tell the player nothing, so the rests it lasts are shown without them: a
+full-bar rest where it fills a bar, and otherwise rests on the beats.
+
+Here three half-note rests in the time of two fill the bar:
+
+```rastrum
+#part(flute)[ c4 d e f | #tuplet(3)[ r2 r r ] | g1 ]
+```
+
+Write the rest itself:
+
+```rastrum
+#part(flute)[ c4 d e f | R | g1 ]
+```
+
+To show tuplets of rests as they are written, without this warning, set
+`tuplets.rests`:
+
+```rastrum
+#set tuplets(rests: written)
+#part(flute)[ c4 d e f | #tuplet(3)[ r2 r r ] | g1 ]
+```
+"##;
 }
 
 #[cfg(test)]

@@ -283,6 +283,6 @@ those parts, without the part settings or cues.
 
 `rests.multi-rests` is `auto` by default. Auto turns multi-bar rests on for
 single-part scores and part scores, and off in full scores. Bars with a cue
-in them are never folded into a multi-bar rest. Any bar whose rest fills it counts as an
+in them and `#partial` pickup bars are never folded into a multi-bar rest. Any bar whose rest fills it counts as an
 empty bar, whether it was written `R` or as a rest of the bar's length such as
 `r1` in 4/4 (see #cross-link("/guide/notes.typ", reference: <rests>)[Rests]).
