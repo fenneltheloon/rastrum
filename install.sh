@@ -1,6 +1,6 @@
 #!/bin/sh
 # The Rastrum installer: builds and installs `rastrum`, installs the Typst
-# package and sets up your editors. It asks before changing anything.
+# package and the fonts you choose, and sets up your editors. It asks before changing anything.
 #
 #   ./install.sh                 interactive
 #   ./install.sh --yes           no questions: build, Typst package, every editor found

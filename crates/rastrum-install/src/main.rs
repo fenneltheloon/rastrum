@@ -1,5 +1,5 @@
 //! The Rastrum installer: builds and installs `rastrum`, installs the Typst
-//! package and sets up editors. Run it from a checkout with `./install.sh`
+//! package and fonts, and sets up editors. Run it from a checkout with `./install.sh`
 //! (or `install.ps1` on Windows), or `cargo run -p rastrum-install`.
 //!
 //! In a terminal it is an interactive (ratatui) interface; `--yes` runs the
@@ -8,6 +8,7 @@
 mod editors;
 mod env;
 mod exec;
+mod fonts;
 mod plan;
 mod tui;
 
@@ -25,8 +26,8 @@ use plan::{Options, TypstInfo, TypstSource};
 #[command(
     name = "rastrum-install",
     version,
-    about = "Build and install Rastrum, and set up your editors",
-    long_about = "Build and install Rastrum, and set up your editors.\n\nIn a terminal this opens an interactive installer. With --yes it runs without asking, using the options below."
+    about = "Build and install Rastrum, download fonts, and set up your editors",
+    long_about = "Build and install Rastrum, download fonts for your languages and music fonts, and set up your editors.\n\nIn a terminal this opens an interactive installer. With --yes it runs without asking, using the options below."
 )]
 struct Cli {
     /// Run without the interactive interface, using the options given.
@@ -40,6 +41,19 @@ struct Cli {
     /// editor found on this computer), `all` or `none`.
     #[arg(long, value_delimiter = ',', value_name = "LIST")]
     editors: Option<Vec<String>>,
+    /// Languages to download Noto fonts for: a comma-separated list of tags
+    /// or names such as ja,ar,hi (see --list-fonts), or `detected` (the
+    /// languages this computer is set to), `all` or `none`. Latin, Greek and
+    /// Cyrillic need no extra font. [default: detected in the interactive
+    /// interface, none with --yes]
+    #[arg(long, value_delimiter = ',', value_name = "LIST")]
+    languages: Option<Vec<String>>,
+    /// Music fonts to download, besides the built-in Bravura: a
+    /// comma-separated list of leland, petaluma, finale-maestro,
+    /// finale-broadway, musejazz, leipzig, sebastian and gootville, or `all`
+    /// or `none` (the default).
+    #[arg(long, value_delimiter = ',', value_name = "LIST")]
+    music_fonts: Option<Vec<String>>,
     /// Do not build and install the `rastrum` command.
     #[arg(long)]
     no_build: bool,
@@ -61,6 +75,9 @@ struct Cli {
     /// List the editors found on this computer and exit.
     #[arg(long)]
     list_editors: bool,
+    /// List the languages and music fonts there are fonts for and exit.
+    #[arg(long)]
+    list_fonts: bool,
     /// The Rastrum checkout to install from (default: the one this installer
     /// was built from).
     #[arg(long, value_name = "DIR")]
@@ -92,6 +109,19 @@ fn real_main(cli: Cli) -> Result<ExitCode, String> {
         return Ok(ExitCode::SUCCESS);
     }
 
+    if cli.list_fonts {
+        println!("Languages (--languages):");
+        for l in fonts::LANGUAGES {
+            println!("  {:<16} {:<24} {:<30} {:>8}", l.key, l.name, l.font.family, fonts::megabytes(l.font.size()));
+        }
+        println!("\nMusic fonts (--music-fonts):");
+        for m in fonts::MUSIC_FONTS {
+            println!("  {:<16} {:<24} {} ({})", m.key, m.pack.family, m.summary, fonts::megabytes(m.pack.size()));
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+
+    let interactive = !cli.yes && !cli.dry_run && std::io::stdout().is_terminal() && std::io::stdin().is_terminal();
     let typst = TypstInfo::detect(&env);
     let detected: Vec<EditorId> = found.iter().filter(|f| f.found.is_some()).map(|f| f.id).collect();
     let editors = match &cli.editors {
@@ -104,10 +134,16 @@ fn real_main(cli: Cli) -> Result<ExitCode, String> {
         root: cli.root.clone(),
         typst_package: !cli.no_typst_package,
         rebuild_plugin: cli.rebuild_plugin,
+        languages: match &cli.languages {
+            Some(list) => fonts::parse_languages(list)?,
+            // Some of these fonts are large: a script asks for them by name.
+            None if interactive => fonts::detect(),
+            None => Vec::new(),
+        },
+        music_fonts: fonts::parse_music(cli.music_fonts.as_deref().unwrap_or_default())?,
         editors,
     };
 
-    let interactive = !cli.yes && !cli.dry_run && std::io::stdout().is_terminal() && std::io::stdin().is_terminal();
     if interactive {
         return tui::run(env, options, typst, found);
     }

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use crate::editors::{self, EditorId};
 use crate::env::{self, Env};
+use crate::fonts::{self, Download, Language, MusicFont};
 
 /// Which Typst compiler the `rastrum` binary uses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
@@ -25,6 +26,9 @@ pub struct Options {
     pub root: Option<PathBuf>,
     pub typst_package: bool,
     pub rebuild_plugin: bool,
+    /// Languages to install the Noto fonts for.
+    pub languages: Vec<&'static Language>,
+    pub music_fonts: Vec<&'static MusicFont>,
     pub editors: Vec<EditorId>,
 }
 
@@ -87,6 +91,9 @@ pub enum Action {
     /// replacing what an earlier run put there. If the file has no markers
     /// but contains `unless`, it is already set up by hand: leave it.
     Block { path: PathBuf, comment: &'static str, body: String, unless: Option<&'static str> },
+    /// Download font files, checking each against its SHA-256; files already
+    /// there are left alone.
+    Download { files: Vec<Download> },
 }
 
 #[derive(Clone, Debug)]
@@ -204,6 +211,8 @@ pub fn build(env: &Env, o: &Options, typst: &TypstInfo) -> Plan {
         );
     }
 
+    fonts::plan(&o.languages, &o.music_fonts, env, &mut plan);
+
     for id in &o.editors {
         editors::plan(*id, env, &mut plan);
     }
@@ -226,6 +235,16 @@ pub fn describe(env: &Env, a: &Action) -> String {
         }
         Action::Write { path, keep, .. } => {
             format!("write {}{}", env.show(path), if *keep { " (unless it exists)" } else { "" })
+        }
+        Action::Download { files } => {
+            let mut dirs: Vec<String> = Vec::new();
+            for dir in files.iter().filter_map(|d| d.dst.parent()).map(|p| env.show(p)) {
+                if !dirs.contains(&dir) {
+                    dirs.push(dir);
+                }
+            }
+            let count = if files.len() == 1 { "1 file".into() } else { format!("{} files", files.len()) };
+            format!("download {count} → {}", dirs.join(", "))
         }
         Action::Block { path, .. } => format!("edit  {} (a marked Rastrum section)", env.show(path)),
     }

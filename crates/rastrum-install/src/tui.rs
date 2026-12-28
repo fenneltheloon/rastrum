@@ -15,6 +15,7 @@ use ratatui::{DefaultTerminal, Frame};
 use crate::editors::Found;
 use crate::env::Env;
 use crate::exec::{self, Event, Outcome};
+use crate::fonts::{self, Language, MusicFont};
 use crate::plan::{self, Options, Plan, TypstInfo, TypstSource};
 
 const ACCENT: Color = Color::Cyan;
@@ -22,6 +23,8 @@ const ACCENT: Color = Color::Cyan;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Screen {
     Options,
+    Languages,
+    MusicFonts,
     Editors,
     Review,
     Running,
@@ -50,6 +53,10 @@ struct App {
     env: Env,
     options: Options,
     typst: TypstInfo,
+    languages: Vec<(&'static Language, bool)>,
+    music_fonts: Vec<(&'static MusicFont, bool)>,
+    /// The languages this computer is set to.
+    detected: Vec<&'static str>,
     editors: Vec<(Found, bool)>,
     screen: Screen,
     list: ListState,
@@ -73,6 +80,9 @@ pub fn run(env: Env, mut options: Options, typst: TypstInfo, found: Vec<Found>) 
     let mut app = App {
         env,
         editors: editors.collect(),
+        languages: fonts::LANGUAGES.iter().map(|l| (l, options.languages.iter().any(|o| o.key == l.key))).collect(),
+        music_fonts: fonts::MUSIC_FONTS.iter().map(|m| (m, options.music_fonts.iter().any(|o| o.key == m.key))).collect(),
+        detected: fonts::detect().iter().map(|l| l.key).collect(),
         options,
         typst,
         screen: Screen::Options,
@@ -114,6 +124,25 @@ pub fn run(env: Env, mut options: Options, typst: TypstInfo, found: Vec<Found>) 
         println!("Installer closed: nothing was changed.");
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn toggle_all<T>(rows: &mut [(T, bool)]) {
+    let all = rows.iter().all(|(_, on)| *on);
+    for (_, on) in rows {
+        *on = !all;
+    }
+}
+
+fn chosen<T: Copy>(rows: &[(T, bool)]) -> Vec<T> {
+    rows.iter().filter(|(_, on)| *on).map(|(t, _)| *t).collect()
+}
+
+/// `Music fonts (2 chosen, 1.4 MB)`.
+fn count_title(what: &str, count: usize, size: u64) -> String {
+    match count {
+        0 => format!("{what} (none chosen)"),
+        _ => format!("{what} ({count} chosen, {})", fonts::megabytes(size)),
+    }
 }
 
 impl App {
@@ -180,10 +209,15 @@ impl App {
             KeyCode::PageDown => self.list.select(Some((self.selected() + 10).min(len.saturating_sub(1)))),
             KeyCode::Char(' ') | KeyCode::Char('x') => self.toggle(),
             KeyCode::Left | KeyCode::Right | KeyCode::Char('h') | KeyCode::Char('l') if self.screen == Screen::Options => self.toggle(),
-            KeyCode::Char('a') if self.screen == Screen::Editors => {
-                let all = self.editors.iter().all(|(_, on)| *on);
-                for (_, on) in &mut self.editors {
-                    *on = !all;
+            KeyCode::Char('a') => match self.screen {
+                Screen::Languages => toggle_all(&mut self.languages),
+                Screen::MusicFonts => toggle_all(&mut self.music_fonts),
+                Screen::Editors => toggle_all(&mut self.editors),
+                _ => {}
+            },
+            KeyCode::Char('d') if self.screen == Screen::Languages => {
+                for (l, on) in &mut self.languages {
+                    *on = self.detected.contains(&l.key);
                 }
             }
             KeyCode::Char('d') if self.screen == Screen::Editors => {
@@ -208,6 +242,8 @@ impl App {
     fn list_len(&self) -> usize {
         match self.screen {
             Screen::Options => ROWS.len(),
+            Screen::Languages => self.languages.len(),
+            Screen::MusicFonts => self.music_fonts.len(),
             Screen::Editors => self.editors.len(),
             Screen::Review | Screen::Running => self.plan.steps.len(),
             Screen::Done => 0,
@@ -227,6 +263,16 @@ impl App {
                 Row::Package => self.options.typst_package = !self.options.typst_package,
                 Row::Plugin => self.options.rebuild_plugin = !self.options.rebuild_plugin,
             },
+            Screen::Languages => {
+                if let Some((_, on)) = self.languages.get_mut(i) {
+                    *on = !*on;
+                }
+            }
+            Screen::MusicFonts => {
+                if let Some((_, on)) = self.music_fonts.get_mut(i) {
+                    *on = !*on;
+                }
+            }
             Screen::Editors => {
                 if let Some((_, on)) = self.editors.get_mut(i) {
                     *on = !*on;
@@ -238,14 +284,23 @@ impl App {
 
     fn go(&mut self, screen: Screen) {
         self.screen = screen;
-        self.list.select(Some(0));
+        // The language list is long: start at the first one chosen.
+        let first = match screen {
+            Screen::Languages => self.languages.iter().position(|(_, on)| *on).unwrap_or(0),
+            _ => 0,
+        };
+        self.list = ListState::default().with_selected(Some(first));
     }
 
     fn next(&mut self) {
         match self.screen {
-            Screen::Options => self.go(Screen::Editors),
+            Screen::Options => self.go(Screen::Languages),
+            Screen::Languages => self.go(Screen::MusicFonts),
+            Screen::MusicFonts => self.go(Screen::Editors),
             Screen::Editors => {
                 self.options.editors = self.editors.iter().filter(|(_, on)| *on).map(|(f, _)| f.id).collect();
+                self.options.languages = chosen(&self.languages);
+                self.options.music_fonts = chosen(&self.music_fonts);
                 self.plan = plan::build(&self.env, &self.options, &self.typst);
                 self.go(Screen::Review);
             }
@@ -265,7 +320,9 @@ impl App {
 
     fn back(&mut self) {
         match self.screen {
-            Screen::Editors => self.go(Screen::Options),
+            Screen::Languages => self.go(Screen::Options),
+            Screen::MusicFonts => self.go(Screen::Languages),
+            Screen::Editors => self.go(Screen::MusicFonts),
             Screen::Review => self.go(Screen::Editors),
             Screen::Done => self.go(Screen::Running),
             _ => {}
@@ -292,6 +349,7 @@ impl App {
         // the review, the log and the next steps take the whole screen.
         let body_height = match self.screen {
             Screen::Options => Constraint::Length(ROWS.len() as u16 + 2),
+            Screen::MusicFonts => Constraint::Length(self.music_fonts.len() as u16 + 2),
             Screen::Editors => Constraint::Length(self.editors.len() as u16 + 2),
             _ => Constraint::Fill(1),
         };
@@ -306,6 +364,8 @@ impl App {
         self.draw_header(f, header);
         match self.screen {
             Screen::Options => self.draw_options(f, body),
+            Screen::Languages => self.draw_languages(f, body),
+            Screen::MusicFonts => self.draw_music_fonts(f, body),
             Screen::Editors => self.draw_editors(f, body),
             Screen::Review => self.draw_review(f, body),
             Screen::Running => self.draw_running(f, body),
@@ -324,15 +384,21 @@ impl App {
     }
 
     fn draw_header(&self, f: &mut Frame, area: Rect) {
-        let steps = ["Options", "Editors", "Review", "Install", "Next steps"];
+        let steps = ["Options", "Languages", "Music fonts", "Editors", "Review", "Install", "Next steps"];
         let current = match self.screen {
             Screen::Options => 0,
-            Screen::Editors => 1,
-            Screen::Review => 2,
-            Screen::Running => 3,
-            Screen::Done => 4,
+            Screen::Languages => 1,
+            Screen::MusicFonts => 2,
+            Screen::Editors => 3,
+            Screen::Review => 4,
+            Screen::Running => 5,
+            Screen::Done => 6,
         };
-        let mut spans = vec![Span::styled(" 𝄞 Rastrum installer ", Style::new().fg(Color::Black).bg(ACCENT).bold()), Span::raw("  ")];
+        let title = Line::from(vec![
+            Span::styled(" 𝄞 Rastrum installer ", Style::new().fg(Color::Black).bg(ACCENT).bold()),
+            Span::styled(format!("  from {}", self.env.show(&self.env.repo)), Style::new().dark_gray()),
+        ]);
+        let mut spans = vec![Span::raw(" ")];
         for (i, s) in steps.iter().enumerate() {
             let style = if i == current {
                 Style::new().fg(ACCENT).bold()
@@ -341,12 +407,12 @@ impl App {
             } else {
                 Style::new().dark_gray()
             };
-            spans.push(Span::styled(format!("{}. {s}", i + 1), style));
+            spans.push(Span::styled(*s, style));
             if i + 1 < steps.len() {
-                spans.push(Span::styled("  ›  ", Style::new().dark_gray()));
+                spans.push(Span::styled(" › ", Style::new().dark_gray()));
             }
         }
-        let text = vec![Line::from(spans), Line::styled(format!(" from {}", self.env.show(&self.env.repo)), Style::new().dark_gray())];
+        let text = vec![title, Line::from(spans)];
         f.render_widget(Paragraph::new(text).block(Block::new().padding(Padding::top(0))), area);
     }
 
@@ -411,6 +477,53 @@ impl App {
             ListItem::new(Line::from(vec![Self::checkbox(o.rebuild_plugin), Span::raw("Rebuild the engraver plugin (WebAssembly) first")])),
         ];
         let list = List::new(items).block(Self::panel("What to install")).highlight_style(Self::highlight()).highlight_symbol("› ");
+        f.render_stateful_widget(list, area, &mut self.list);
+    }
+
+    fn draw_languages(&mut self, f: &mut Frame, area: Rect) {
+        let items: Vec<ListItem> = self
+            .languages
+            .iter()
+            .map(|(l, on)| {
+                let mut spans = vec![
+                    Self::checkbox(*on),
+                    Span::raw(format!("{:<24}", l.name)),
+                    Span::styled(format!("{:<30} {:>8}", l.font.family, fonts::megabytes(l.font.size())), Style::new().dark_gray()),
+                ];
+                if self.detected.contains(&l.key) {
+                    spans.push(Span::styled("  your system", Style::new().fg(Color::Green)));
+                }
+                ListItem::new(Line::from(spans))
+            })
+            .collect();
+        let languages = chosen(&self.languages);
+        // Languages can share a font, which is downloaded once.
+        let size = fonts::language_packs(&languages).iter().map(|p| p.size()).sum();
+        let list = List::new(items)
+            .block(Self::panel(count_title("Languages in your scores", languages.len(), size)))
+            .highlight_style(Self::highlight())
+            .highlight_symbol("› ");
+        f.render_stateful_widget(list, area, &mut self.list);
+    }
+
+    fn draw_music_fonts(&mut self, f: &mut Frame, area: Rect) {
+        let items: Vec<ListItem> = self
+            .music_fonts
+            .iter()
+            .map(|(m, on)| {
+                ListItem::new(Line::from(vec![
+                    Self::checkbox(*on),
+                    Span::raw(format!("{:<24}", m.pack.family)),
+                    Span::styled(format!("{:>8}", fonts::megabytes(m.pack.size())), Style::new().dark_gray()),
+                ]))
+            })
+            .collect();
+        let fonts = chosen(&self.music_fonts);
+        let size = fonts.iter().map(|m| m.pack.size()).sum();
+        let list = List::new(items)
+            .block(Self::panel(count_title("Music fonts", fonts.len(), size)))
+            .highlight_style(Self::highlight())
+            .highlight_symbol("› ");
         f.render_stateful_widget(list, area, &mut self.list);
     }
 
@@ -555,6 +668,16 @@ impl App {
         } else {
             match self.screen {
                 Screen::Options => self.option_help(),
+                Screen::Languages => vec![Line::raw(
+                    "Downloads the Noto font of each language you choose into your font folder, for lyrics, titles and other text. Latin, Greek and Cyrillic scripts need nothing: Noto Serif is built in.",
+                )],
+                Screen::MusicFonts => match self.music_fonts.get(self.selected()) {
+                    Some((m, _)) => vec![
+                        Line::raw(format!("{}: {}.", m.pack.family, m.summary)),
+                        Line::raw(format!("Use it in a score with #set music(font: \"{}\"). Bravura, the default, is built in.", m.pack.family)),
+                    ],
+                    None => vec![],
+                },
                 Screen::Editors => match self.editors.get(self.selected()) {
                     Some((f, _)) => vec![Line::raw(f.id.summary())],
                     None => vec![],
@@ -599,6 +722,8 @@ impl App {
     fn draw_footer(&self, f: &mut Frame, area: Rect) {
         let keys: &[(&str, &str)] = match self.screen {
             Screen::Options => &[("↑↓", "move"), ("space/←→", "change"), ("enter", "next"), ("q", "quit")],
+            Screen::Languages => &[("↑↓", "move"), ("space", "choose"), ("a", "all/none"), ("d", "detected"), ("enter", "next"), ("esc", "back"), ("q", "quit")],
+            Screen::MusicFonts => &[("↑↓", "move"), ("space", "choose"), ("a", "all/none"), ("enter", "next"), ("esc", "back"), ("q", "quit")],
             Screen::Editors => &[("↑↓", "move"), ("space", "choose"), ("a", "all/none"), ("d", "detected"), ("enter", "next"), ("esc", "back"), ("q", "quit")],
             Screen::Review => &[("↑↓", "scroll"), ("enter", "install"), ("esc", "back"), ("q", "quit")],
             Screen::Running if self.finished => &[("enter", "next steps"), ("q", "quit")],
