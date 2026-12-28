@@ -641,7 +641,7 @@ mod tests {
     use crate::model::{Dir, EvKind, Score};
     use crate::{engrave, Options};
 
-    fn build(src: &str) -> (Score, Vec<crate::Diagnostic>) {
+    fn build(src: &str) -> (crate::model::Built, Vec<crate::Diagnostic>) {
         let (doc, mut diags, sources) = crate::parser::parse(src);
         let opts = Options::default();
         let style = crate::resolve_style(&doc, &sources, &opts, &mut diags);

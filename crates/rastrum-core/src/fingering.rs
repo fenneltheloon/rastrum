@@ -507,10 +507,10 @@ pub fn roman(n: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{EvKind, Score};
+    use crate::model::EvKind;
     use crate::{Diagnostic, Options};
 
-    fn build(src: &str) -> (Score, Vec<Diagnostic>) {
+    fn build(src: &str) -> (crate::model::Built, Vec<Diagnostic>) {
         let (doc, mut diags, sources) = crate::parser::parse(src);
         let opts = Options::default();
         let (doc, opts) = crate::for_output(&doc, &sources, &opts, &mut diags).expect("output");

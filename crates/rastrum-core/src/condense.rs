@@ -1038,7 +1038,7 @@ mod tests {
     use crate::{engrave, Options};
     use serde_json::json;
 
-    fn condensed(src: &str) -> crate::model::Score {
+    fn condensed(src: &str) -> crate::model::Built {
         let (doc, mut diags, sources) = crate::parser::parse(src);
         let opts = Options { style: json!({"condense.enabled": true}), ..Default::default() };
         let style = crate::resolve_style(&doc, &sources, &opts, &mut diags);
@@ -1103,7 +1103,7 @@ mod tests {
         all
     }
 
-    fn flutes(one: &str, two: &str) -> crate::model::Score {
+    fn flutes(one: &str, two: &str) -> crate::model::Built {
         condensed(&format!("#part(flute1, name: \"Flute 1\")[ {one} ]\n#part(flute2, name: \"Flute 2\")[ {two} ]"))
     }
 

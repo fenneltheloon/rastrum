@@ -433,7 +433,7 @@ pub(crate) fn engrave_parsed(parsed: &incremental::Parsed, opts: &Options) -> Re
 /// between systems, when the first layout found any (`layout.split-long-bars`).
 /// `build` builds it with the options given (its diagnostics were reported
 /// by the first build).
-pub(crate) fn split_long_bars(out: &Output, opts: &Options, build: impl FnOnce(&Options) -> model::Score) -> Option<model::Score> {
+pub(crate) fn split_long_bars(out: &Output, opts: &Options, build: impl FnOnce(&Options) -> model::Built) -> Option<model::Built> {
     if out.long_bars.is_empty() {
         return None;
     }

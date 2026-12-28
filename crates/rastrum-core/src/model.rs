@@ -13,6 +13,9 @@
 //! are in *score time*; [`Bar::scale`] converts back to written values.
 
 
+mod build;
+pub use build::{build, Built};
+
 use crate::fretted::{FretEvent, FretPrefs, Fretting, Tuning};
 use crate::ast::{self, Articulation, BarType, Command, Item, Markup, Span, Technique, TempoSpec, TimeSpec};
 use crate::instruments::{self, ClefKind, Family, Instrument, Notehead, StaffGrouping};
@@ -1318,7 +1321,7 @@ impl Score {
 // ── builder ──────────────────────────────────────────────────────────────
 
 /// Time and key signature changes for one scope (global or one part).
-#[derive(Clone, Default)]
+#[derive(Clone, Default, Hash)]
 struct TimeKeys {
     times: Vec<(Frac, TimeSig)>,
     keys: Vec<(Frac, Key)>,
@@ -1446,7 +1449,7 @@ impl TimeKeys {
 }
 
 /// Score-wide events: pickup, marks, breaks, voltas, cadenzas.
-#[derive(Default)]
+#[derive(Clone, Default, Hash)]
 struct Timeline {
     partial: Option<Frac>,
     marks: Vec<(Frac, Mark, Span)>,
@@ -1471,7 +1474,7 @@ struct Timeline {
 }
 
 /// A `#cadenza[ … ]`: when it starts and how long its music is.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Hash)]
 struct Cadenza {
     start: Frac,
     len: Frac,
@@ -1506,8 +1509,10 @@ pub(crate) struct Ctx<'a> {
     legacy_pitch: bool,
     /// Notes on a step the key alters: part label, time, step, the written
     /// accidental and the key's, where written. For `W0014`.
-    spellings: Vec<(String, Frac, u8, Option<i8>, i8, Span)>,
+    spellings: Vec<Spelling>,
 }
+
+type Spelling = (String, Frac, u8, Option<i8>, i8, Span);
 
 /// A `#cue` as written: where it is and what it shows.
 #[derive(Clone, Debug, Hash)]
@@ -3400,6 +3405,7 @@ fn add_frets(frets: &mut FretsById, inst: &Instrument) {
 }
 
 /// How a fretted part is shown: `#tab(show: …, rhythms: …)` or the style.
+#[derive(Clone)]
 pub(crate) struct TabShown {
     pub show: String,
     pub rhythms: String,
@@ -3789,37 +3795,6 @@ fn survey(sources: &Sources, doc: &ast::Document, order: &[usize], base: &TimeKe
     barlines
 }
 
-/// Where a barline other than `|` is written at the end of the music, but
-/// another part's bar rests (or the spacers of its lines) go on to the end of
-/// the bar: cut them off there. Returns that time and the barline's place.
-fn early_end(staves: &mut [Staff], staff_bars: &mut [(usize, Vec<(Frac, BarType, Span)>)]) -> Option<(Frac, Span)> {
-    let filler = |v: &Voice, e: &Event| e.kind == EvKind::MeasureRest || e.kind == EvKind::Skip && (v.dyn_line.is_some() || v.chords.is_some());
-    let voices = || staves.iter().flat_map(|s| &s.voices);
-    let end = voices().flat_map(|v| v.events.iter().filter(|e| !filler(v, e)).map(|e| e.end())).max()?;
-    let (_, _, span) = *staff_bars.iter().flat_map(|b| &b.1).find(|b| b.0 == end && !matches!(b.1, BarType::Single | BarType::Dashed | BarType::RepeatStart))?;
-    if voices().flat_map(|v| &v.events).any(|e| e.time >= end && !e.dur.is_zero()) {
-        return None;
-    }
-    // A barline after it must be at the end of those rests.
-    let last = |si: usize| staves[si].voices.iter().filter_map(|v| v.events.last()).map(|e| e.end()).max();
-    if staff_bars.iter().any(|(si, bars)| bars.iter().any(|b| b.0 > end && Some(b.0) != last(*si))) {
-        return None;
-    }
-    for e in staves.iter_mut().flat_map(|s| &mut s.voices).filter_map(|v| v.events.last_mut()) {
-        if e.end() > end {
-            e.dur = end - e.time;
-        }
-    }
-    for b in staff_bars.iter_mut().flat_map(|b| &mut b.1) {
-        b.0 = b.0.min(end);
-    }
-    Some((end, span))
-}
-
-pub fn build(sources: &Sources, doc: &ast::Document, opts: &Options, style: &Style, diags: &mut Vec<Diagnostic>) -> Score {
-    build_inner(sources, doc, opts, style, diags, true)
-}
-
 /// The transposition a part is written in: its instrument's, or in a concert
 /// score only its octave displacement.
 pub(crate) fn used_transposition(inst: &Instrument, concert: bool) -> Interval {
@@ -3834,834 +3809,12 @@ pub(crate) fn used_transposition(inst: &Instrument, concert: bool) -> Interval {
     }
 }
 
-fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &Style, diags: &mut Vec<Diagnostic>, with_cues: bool) -> Score {
-    let part_score = opts.is_part_score();
-    let mut cx = Ctx { sources, diags, part_score, handles: doc.parts.iter().map(|p| p.handle.clone()).collect(), legacy_pitch: opts.legacy_pitch, spellings: vec![] };
-    let mut tl = Timeline::default();
-    let mut global_tk = TimeKeys { times: vec![(Frac::ZERO, TimeSig::new(4, 4))], keys: vec![(Frac::ZERO, Key::default())], spans: vec![], ..TimeKeys::default() };
-    let align = match style.polymeter.align.as_str() {
-        "beats" => Some(Align::Beats),
-        "bars" => Some(Align::Bars),
-        "none" => None,
-        other => {
-            cx.warn(Span::default(), format!("unknown `polymeter.align` value `{other}`")).code(W0002).help("expected `beats`, `bars` or `none`");
-            Some(Align::Beats)
-        }
-    };
-    let mut concert = false;
-
-    // Top-level directives.
-    for item in &doc.globals {
-        if let Item::Cmd { cmd, span } = item {
-            match cmd {
-                Command::Key { tonic, mode } => {
-                    global_tk.set_key(Frac::ZERO, Key { tonic: Pitch::new(tonic.step, tonic.absolute_alter(), 4), mode: *mode });
-                    global_tk.written(Frac::ZERO, true, *span);
-                }
-                Command::KeyNone => {
-                    global_tk.set_key(Frac::ZERO, Key::open());
-                    global_tk.written(Frac::ZERO, true, *span);
-                }
-                Command::Time(spec) => {
-                    global_tk.set_time(Frac::ZERO, TimeSig::from_spec(spec));
-                    global_tk.written(Frac::ZERO, false, *span);
-                }
-                Command::Tempo(t) => tl.marks.push((Frac::ZERO, Mark::Tempo(t.clone()), *span)),
-                Command::Partial(d) => tl.partial = Some(dur_value(d.log, d.dots)),
-                Command::BarLength(n, d) => global_tk.lens.push((Frac::ZERO, Frac::new(*n as i64, *d as i64), true)),
-                Command::Transpose(w) => concert = w == "concert",
-                Command::Clef(_) => {
-                    cx.warn(*span, "a top-level clef has no effect").code(W0006).help("put `#clef(…)` inside a part");
-                }
-                _ => {}
-            }
-        }
-    }
-    // Is a part in this engraving?
-    let included = |pi: usize, pdef: &ast::PartDef| -> bool {
-        // `#show @label: none`: read for cues, but no staff.
-        if opts.hidden.contains(&pdef.handle) {
-            return false;
-        }
-        let Some(sel) = &opts.parts else { return true };
-        let inst_id = instruments::lookup(&pdef.instrument).map(|i| i.id).unwrap_or("");
-        // A part score names its players by label only.
-        sel.iter().any(|s| s == &pdef.handle)
-            || opts.part.is_none() && sel.iter().any(|s| s == &pi.to_string() || s.eq_ignore_ascii_case(&pdef.instrument) || s == inst_id || pdef.name.as_deref() == Some(s.as_str()))
-    };
-    // Cadenzas and free meter: where every part's fall, before any is built.
-    global_tk.shared = global_tk.times.clone();
-    let mut part_barlines: Vec<Vec<Frac>> = vec![];
-    if uses_free_time(doc) {
-        let order: Vec<usize> = (0..doc.parts.len()).filter(|&i| included(i, &doc.parts[i])).chain((0..doc.parts.len()).filter(|&i| !included(i, &doc.parts[i]))).collect();
-        part_barlines = survey(sources, doc, &order, &global_tk, align, &mut tl);
-    }
-    // The `#global[ … ]` timeline: structural commands for every part.
-    if !doc.global_music.is_empty() {
-        let mut vb = new_builder(&mut cx, &mut tl, &mut global_tk, Pitch::new(6, 0, 4), "global".into());
-        vb.global = true;
-        vb.run(&doc.global_music);
-        vb.finish_line();
-        if vb.voice.events.iter().any(|e| e.kind == EvKind::Note) {
-            let span = vb.voice.events.iter().find(|e| e.kind == EvKind::Note).unwrap().span;
-            vb.cx.warn(span, "notes in `#global[ … ]` are ignored").code(W0006).help("move through time with spacers like `s1*8`");
-        }
-    }
-    global_tk.shared = global_tk.times.clone();
-    // The system-wide chord line: symbols on spacers, by time.
-    let mut chords = vec![];
-    let mut chord_spans = vec![];
-    let mut chord_scopes = vec![];
-    if !doc.system_chords.is_empty() {
-        let mut tk = global_tk.clone();
-        let mut vb = new_builder(&mut cx, &mut tl, &mut tk, Pitch::new(6, 0, 4), "chords".into());
-        vb.run(&doc.system_chords);
-        vb.finish_line();
-        chords = vb.voice.events.iter().filter_map(|e| e.chord_symbol.clone().map(|c| (e.time, c))).collect();
-        chord_spans = vb.voice.events.iter().filter(|e| e.chord_symbol.is_some()).map(|e| e.chord_span).collect();
-        chord_scopes = vb.voice.events.iter().filter(|e| e.chord_symbol.is_some()).map(|e| e.chord_scope).collect();
-    }
-    if let Some(t) = &opts.transpose {
-        concert = t == "concert";
-    }
-
-    let fallback = instruments::lookup("voice").unwrap();
-    let mut parts = Vec::new();
-    let mut staves: Vec<Staff> = Vec::new();
-    let mut part_tks: Vec<TimeKeys> = Vec::new();
-    let mut changing_parts: Vec<Option<crate::doubling::Changing>> = Vec::new();
-    let mut staff_bars: Vec<(usize, Vec<(Frac, BarType, Span)>)> = Vec::new();
-    let mut cue_reqs: Vec<(usize, CueReq)> = Vec::new();
-
-    // Part labels are unique across the project.
-    for (pi, pdef) in doc.parts.iter().enumerate() {
-        if let Some(first) = doc.parts[..pi].iter().find(|p| p.handle == pdef.handle) {
-            let n = doc.parts.iter().filter(|p| p.instrument == pdef.instrument).count();
-            cx.error(pdef.handle_span, format!("two parts are labelled `{}`", pdef.handle))
-                .code(E0107)
-                .label("second use")
-                .secondary(first.handle_span, "first used here")
-                .help(format!("number them, e.g. `{i}1` … `{i}{n}`", i = pdef.instrument));
-        }
-    }
-
-    for (pi, pdef) in doc.parts.iter().enumerate() {
-        if !included(pi, pdef) {
-            continue;
-        }
-        let inst = instruments::lookup(&pdef.instrument).unwrap_or(fallback);
-        let known = instruments::lookup(&pdef.instrument).is_some();
-        if !known {
-            let h = &pdef.handle;
-            let inst_id = pdef.instrument.clone();
-            let mut w = cx.warn(pdef.handle_span, format!("unknown instrument `{inst_id}`")).code(W0001).label("using a treble-clef staff");
-            if let Some(c) = instruments::suggest(&inst_id) {
-                let fixed = format!("{c}{}", &h[inst_id.len().min(h.len())..]);
-                w = w.suggest(pdef.handle_span, fixed, format!("did you mean the {c}?"));
-            }
-            w.help(format!("if `{h}` names the player, give the instrument: `#part({h}, instrument: clarinet)`")).note("a part without `instrument:` takes its instrument from its label: `violin1` is a violin; run `rastrum instruments` for the list");
-        }
-        let name = pdef.name.clone().unwrap_or_else(|| if known { inst.name.to_string() } else { title_case(&pdef.instrument) });
-        let short = pdef.short_name.clone().unwrap_or_else(|| if known { inst.short.to_string() } else { name.clone() });
-        let part_index = parts.len();
-        let first_staff = staves.len();
-        let mut tk = global_tk.clone();
-        // The first part sets the pulse; the others line up with it.
-        if let (Some(mode), Some(reference)) = (align, part_tks.first()) {
-            tk.align = Some((mode, reference.times.clone()));
-        }
-        if let Some(b) = part_barlines.get(pi) {
-            tk.barlines = b.clone();
-        }
-
-        let mut raw_changes = vec![];
-        let mut frets: FretsById = vec![];
-        add_frets(&mut frets, inst);
-        let mut insts = vec![(Frac::ZERO, inst)];
-        let mut tab_show: Option<String> = None;
-        let mut tab_rhythms: Option<String> = None;
-
-        for (si, sdef) in pdef.staves.iter().enumerate() {
-            let clef = *inst.clefs.get(si).unwrap_or(inst.clefs.last().unwrap());
-            let mut reference = insts[0].1.reference_pitch(si);
-            if si >= insts[0].1.clefs.len() {
-                reference = Pitch::from_diatonic(clef.info().middle, 0);
-            }
-            let mut voices = Vec::new();
-            let mut clefs = vec![(Frac::ZERO, clef)];
-            let mut clef_spans = vec![];
-            let mut clefs_by_hand = vec![(Frac::ZERO, !style.clefs.auto)];
-            let mut bars = Vec::new();
-            // The staff's voices; the further voices of `#voices` and the
-            // dynamics lines start where they were written. Dynamics lines
-            // go last, so the voices keep their places (odd ones lower).
-            let mut queue: std::collections::VecDeque<(Lane, Vec<Item>)> = sdef.voices.iter().map(|items| (Lane::Main, items.clone())).collect();
-            let mut dyn_lines = Vec::new();
-            let mut divisi_src: Vec<DivisiSrc> = vec![];
-            let mut ossia_src: Vec<OssiaSrc> = vec![];
-            while let Some((lane, items)) = queue.pop_front() {
-                let items = &items;
-                let mut vb = new_builder(&mut cx, &mut tl, &mut tk, reference, name.clone());
-                let start = match lane.clone() {
-                    Lane::Main => {
-                        vb.voice.slot = Some(voices.len());
-                        None
-                    }
-                    Lane::Voice { at, prev, look, scope, span, divisi, slot } => {
-                        vb.prev = prev;
-                        vb.scopes = vec![scope];
-                        vb.look = look;
-                        vb.voice.divisi = divisi;
-                        vb.voice.slot = Some(slot);
-                        Some((at, span))
-                    }
-                    Lane::Ossia { at, prev, look, scope, span, id } => {
-                        vb.prev = prev;
-                        vb.scopes = vec![scope];
-                        vb.look = look;
-                        vb.voice.ossia = Some(id);
-                        Some((at, span))
-                    }
-                    Lane::Dynamics { at, place, span } => {
-                        vb.voice.dyn_line = Some(place);
-                        Some((at, span))
-                    }
-                    Lane::Chords { at, place, span } => {
-                        vb.voice.chords = Some(place.unwrap_or(style.chords.place != "below"));
-                        Some((at, span))
-                    }
-                };
-                if let Some((at, span)) = start.filter(|(at, _)| *at > Frac::ZERO) {
-                    vb.push_event(Event::new(Frac::ZERO, at, 0, 0, EvKind::Skip, span));
-                }
-                vb.handle = pdef.handle.clone();
-                vb.clefs = clefs.clone();
-                vb.clef_spans = clef_spans.clone();
-                vb.clefs_by_hand = clefs_by_hand.clone();
-                vb.frets = std::mem::take(&mut frets);
-                vb.insts = std::mem::take(&mut insts);
-                vb.staff_index = si;
-                vb.leads = si == 0 && voices.is_empty() && dyn_lines.is_empty();
-                vb.read_afresh = vb.afresh_until(start.map_or(Frac::ZERO, |s| s.0));
-                vb.main_lane = matches!(lane, Lane::Main);
-                vb.divisi_base = divisi_src.len();
-                vb.ossia_base = ossia_src.len();
-                // A line or voice written in a cadenza goes on without a meter.
-                vb.in_cadenza = start.is_some_and(|(at, _)| vb.tl.in_cadenza(at));
-                vb.run(items);
-                if vb.main_lane {
-                    vb.wait();
-                }
-                divisi_src.append(&mut vb.divisi);
-                ossia_src.append(&mut vb.ossias);
-                if let Lane::Ossia { id, at, .. } = lane {
-                    // Its end, and its own clef changes, which the staff does not take.
-                    if let Some(o) = ossia_src.get_mut(id) {
-                        o.end = vb.time;
-                        o.clefs = vb.clefs.iter().filter(|c| c.0 >= at && !clefs.contains(c)).copied().collect();
-                    }
-                    vb.clefs = clefs.clone();
-                    vb.clef_spans = clef_spans.clone();
-                    vb.clefs_by_hand = clefs_by_hand.clone();
-                }
-                if !matches!(lane, Lane::Main) {
-                    vb.finish_line();
-                }
-                raw_changes.extend(vb.inst_changes.drain(..));
-                frets = std::mem::take(&mut vb.frets);
-                insts = std::mem::take(&mut vb.insts);
-                tab_show = vb.tab_show.take().or(tab_show);
-                tab_rhythms = vb.tab_rhythms.take().or(tab_rhythms);
-                queue.extend(std::mem::take(&mut vb.lines));
-                if let (Lane::Dynamics { span, .. }, false) = (&lane, vb.open_hairpins.is_empty()) {
-                    vb.cx.warn(*span, "a hairpin in a dynamics line is never ended").code(W0005).help("end it in the same line with a dynamic or `-!`, as in `s2 s2-< | s1-f`");
-                    vb.open_hairpins.drain();
-                }
-                for (_, start, (cresc, span, look)) in vb.open_hairpins.drain() {
-                    let end = vb.voice.events.len().saturating_sub(1);
-                    if end > start {
-                        vb.voice.hairpins.push(Hairpin { start, end, cresc, span, look });
-                    }
-                }
-                // A line never ended runs to the end of its voice, as a hairpin does.
-                for (id, start, (spec, span)) in vb.open_lines_by_name.drain() {
-                    let n = id.filter(|i| !i.starts_with('\u{0}')).map(|i| format!("@{i}")).unwrap_or_default();
-                    vb.cx.warn(sdef.span, format!("line `#line{n}` is never ended in {name}")).code(W0005).help(format!("end it with `#endline{n}` after its last note"));
-                    let end = vb.voice.events.len().saturating_sub(1);
-                    vb.voice.lines.push(Line { start, end, spec, span });
-                }
-                vb.pending_lines.clear();
-                for (id, _, _) in vb.open_slurs.drain(..) {
-                    let n = id.map(|i| format!("@{i}")).unwrap_or_default();
-                    vb.cx.warn(sdef.span, format!("slur `({n}` is never closed in {name}")).code(W0005);
-                }
-                clefs = vb.clefs.clone();
-                clef_spans = vb.clef_spans.clone();
-                clefs_by_hand = vb.clefs_by_hand.clone();
-                bars.extend(vb.bars.drain(..));
-                let staff_index = staves.len();
-                cue_reqs.extend(vb.cues.drain(..).map(|c| (staff_index, c)));
-                if matches!(lane, Lane::Dynamics { .. } | Lane::Chords { .. }) {
-                    dyn_lines.push(vb.voice);
-                } else {
-                    voices.push(vb.voice);
-                }
-            }
-            voices.extend(dyn_lines);
-            staves.push(Staff {
-                part: part_index,
-                index_in_part: si,
-                lines: inst.staff_lines,
-                percussion: inst.percussion,
-                clefs,
-                clefs_by_hand,
-                octave_lines: vec![],
-                bars: vec![],
-                keys: vec![],
-                inner_keys: vec![],
-                inner_bars: vec![],
-                chord_transposition: vec![],
-                voices,
-                verses: sdef.lyrics.len(),
-                clefs_after: vec![],
-                tab: None,
-                sources: StaffSources { clefs: clef_spans, part: pdef.handle_span, ..Default::default() },
-                divisi: None,
-                divisi_src,
-                ossia: None,
-                ossia_src,
-                place: None,
-            });
-            let staff = staves.last_mut().unwrap();
-            for (verse, vdef) in sdef.lyrics.iter().enumerate() {
-                if let Some(v0) = staff.voices.get_mut(0) {
-                    let syls = &vdef.syllables;
-                    let used = assign_lyrics(v0, verse, sdef.lyrics.len(), vdef);
-                    if let (Some(first), Some(last)) = (syls.get(used), syls.last()) {
-                        let extra = syls.len() - used;
-                        let span = Span { start: first.span.start, end: last.span.end };
-                        cx.warn(span, format!("{extra} more syllable{} than notes", if extra == 1 { "" } else { "s" }))
-                            .code(W0018)
-                            .label("these syllables have no note to go under")
-                            .help("each syllable takes the next note that starts a word or syllable: notes under a slur after its first note and tied notes take none")
-                            .note("check for a missing or extra hyphen (`syl-`), and use `_` to leave a note without a syllable");
-                    }
-                }
-            }
-            staff_bars.push((staves.len() - 1, bars));
-        }
-        // Fretted instruments: choose strings and frets, then add or swap in
-        // the tab staff. With instrument changes, once those are settled.
-        let tab_shown = TabShown { show: tab_show.unwrap_or_else(|| style.tab.show.clone()), rhythms: tab_rhythms.unwrap_or_else(|| style.tab.rhythms.clone()) };
-        let changing = !raw_changes.is_empty();
-        let own_frets = if changing { None } else { frets.first().map(|f| f.1.clone()) };
-        if let (Some(fr), true) = (&own_frets, staves.len() > first_staff) {
-            fret_staff(&mut cx, &mut staves[first_staff], fr, style);
-            let strings = fr.tuning_at(Frac::ZERO).map(|t| t.len() as u8).unwrap_or(6);
-            match tab_shown.show.as_str() {
-                "notation" => {}
-                "tab" => {
-                    let st = &mut staves[first_staff];
-                    st.tab = Some(tab_shown.staff(strings, true, style));
-                    st.clefs = vec![(Frac::ZERO, ClefKind::Tab)];
-                    st.lines = strings;
-                }
-                _ => {
-                    let mut st = staves[first_staff].clone();
-                    st.index_in_part = staves.len() - first_staff;
-                    st.tab = Some(tab_shown.staff(strings, false, style));
-                    st.clefs = vec![(Frac::ZERO, ClefKind::Tab)];
-                    st.lines = strings;
-                    without_lyrics(&mut st);
-                    let bars = staff_bars.iter().find(|(i, _)| *i == first_staff).map(|(_, b)| b.clone()).unwrap_or_default();
-                    staves.push(st);
-                    staff_bars.push((staves.len() - 1, bars));
-                }
-            }
-        }
-        if staves.len() == first_staff {
-            cx.warn(pdef.handle_span, format!("part `{name}` has no music")).code(W0007);
-            continue;
-        }
-        // Sketch staves are unlabelled unless the part names itself; `name`
-        // stays as is above so diagnostics can still say which part.
-        let (name, short) = if known && inst.is_sketch() && pdef.name.is_none() {
-            (String::new(), pdef.short_name.clone().unwrap_or_default())
-        } else {
-            (name, short)
-        };
-        let changes = instrument_changes(inst, staves.len() - first_staff, &name, &short, raw_changes, style);
-        changing_parts.push(changing.then_some(crate::doubling::Changing { frets, tab: tab_shown }));
-        parts.push(Part { handle: pdef.handle.clone(), name, short, instrument: inst, family: inst.family, grouping: inst.grouping, staves: first_staff..staves.len(), tacet: opts.tacet_staves.contains(&pdef.handle), frets: own_frets, changes, scope: pdef.scope, divisi: vec![], divisi_merged: vec![] });
-        part_tks.push(tk);
-    }
-
-    // ── bars per part ──
-    let mut end = Frac::ZERO;
-    for st in &staves {
-        for v in &st.voices {
-            if let Some(e) = v.events.last() {
-                end = end.max(e.end());
-            }
-        }
-    }
-    // A barline written where the music ends, inside a bar, ends the bar
-    // there: the short last bar of a piece with a pickup.
-    let mut short_end = None;
-    if let Some((at, span)) = early_end(&mut staves, &mut staff_bars) {
-        short_end = Some(span);
-        tl.short_end = true;
-        end = at;
-    }
-    tl.end = end;
-    let part_bars: Vec<Vec<Bar>> = if parts.is_empty() {
-        vec![]
-    } else {
-        part_tks.iter().map(|tk| compute_bars(tk, &tl, style, end)).collect()
-    };
-    for st in &mut staves {
-        st.bars = part_bars[st.part].clone();
-        for &(t, key, span) in &part_tks[st.part].spans {
-            if key { &mut st.sources.keys } else { &mut st.sources.times }.push((t, span));
-        }
-    }
-    // Instrument changes: from the bar line when only rests come before them
-    // in their bar; the new instrument's clefs; the warnings in the music.
-    for pi in 0..parts.len() {
-        if !parts[pi].changes.is_empty() {
-            place_instrument_changes(&mut parts[pi], &mut staves, style, &crate::rules::hidden(&doc.rules));
-        }
-    }
-    // Instruments that need other kinds of staff: the staff changes, or the
-    // player gets another.
-    crate::doubling::apply(&mut cx, &mut parts, &mut staves, &mut staff_bars, &mut cue_reqs, changing_parts, style);
-    // Harp pedals: settings worked out, notes checked.
-    for part in &parts {
-        harp_pedals(&mut cx, part, &mut staves, style);
-    }
-    if !cx.legacy_pitch {
-        old_style_spellings(&mut cx, &parts, &part_bars);
-    }
-    read_fingerings(&mut cx, &parts, &mut staves, style, &crate::rules::hidden(&doc.rules));
-    for st in staves.iter_mut() {
-        let part = &parts[st.part];
-        for v in st.voices.iter_mut().filter(|v| !v.cue) {
-            if st.index_in_part == 0 || st.tab.is_none() {
-                check_techniques(&mut cx, v, part.frets_on(st.place.as_ref()).is_some());
-            }
-            if st.tab.is_none() {
-                add_technique_notes(v);
-            }
-        }
-    }
-
-    // Barlines and bar checks, per staff (shared with the staff's part).
-    // Barlines inside bars that go through every staff:
-    let mut splits: Vec<(Frac, BarType)> = vec![];
-    for (si, bars) in &staff_bars {
-        let part = staves[*si].part;
-        for (bt, kind, span) in bars {
-            let pb = &staves[*si].bars;
-            let mi = pb.iter().position(|m| m.start == *bt);
-            let me = pb.iter().position(|m| m.end() == *bt);
-            // Any barline but `|`, which checks the bar, may stand inside one.
-            if mi.is_none() && me.is_none() && *bt > Frac::ZERO && (*kind != BarType::Single || tl.in_cadenza(*bt)) {
-                if matches!(kind, BarType::Single | BarType::Dashed) {
-                    for st in staves.iter_mut().filter(|s| s.part == part) {
-                        st.sources.bars.push((*bt, *span));
-                        if !st.inner_bars.iter().any(|b| b.0 == *bt) {
-                            st.inner_bars.push((*bt, *kind));
-                        }
-                    }
-                } else {
-                    for st in staves.iter_mut().filter(|s| s.part == part) {
-                        st.sources.bars.push((*bt, *span));
-                    }
-                    match splits.iter_mut().find(|s| s.0 == *bt) {
-                        Some(s) if matches!((s.1, *kind), (BarType::RepeatEnd, BarType::RepeatStart) | (BarType::RepeatStart, BarType::RepeatEnd)) => s.1 = BarType::RepeatBoth,
-                        Some(_) => {}
-                        None => splits.push((*bt, *kind)),
-                    }
-                }
-                continue;
-            }
-            if mi.is_none() && me.is_none() && *bt > Frac::ZERO {
-                let n = pb[bar_index(pb, *bt)].number;
-                {
-                    let pn = if parts[part].name.is_empty() { parts[part].instrument.name.to_string() } else { parts[part].name.clone() };
-                    cx.warn(*span, "bar check failed").code(W0003).label(format!("this `|` falls inside bar {n} of {pn}")).help("check the durations of the bar before it");
-                }
-                continue;
-            }
-            for st in staves.iter_mut().filter(|s| s.part == part) {
-                st.sources.bars.push((*bt, *span));
-                match kind {
-                    BarType::RepeatStart => {
-                        if let Some(i) = mi {
-                            st.bars[i].repeat_start = true;
-                        }
-                    }
-                    BarType::RepeatBoth => {
-                        if let Some(i) = mi {
-                            st.bars[i].repeat_start = true;
-                        }
-                        if let Some(i) = me {
-                            st.bars[i].bar_end = BarType::RepeatEnd;
-                        }
-                    }
-                    BarType::Single => {}
-                    k => {
-                        if let Some(i) = me {
-                            st.bars[i].bar_end = *k;
-                        }
-                    }
-                }
-            }
-        }
-    }
-    splits.sort_by(|a, b| a.0.cmp(&b.0));
-    for st in &mut staves {
-        st.inner_bars.retain(|b| !splits.iter().any(|s| s.0 == b.0));
-        st.inner_bars.extend(splits.iter().filter(|s| s.0 < st.bars.last().map_or(end, |b| b.end())));
-        st.inner_bars.sort_by(|a, b| a.0.cmp(&b.0));
-    }
-    if let (Some(span), Some(st)) = (short_end, staves.first()) {
-        let last = st.bars.last().unwrap();
-        let (len, full) = (last.offset(last.end()), last.time.len());
-        // It makes up a whole bar with a pickup, or with the beats after a
-        // repeat inside a bar.
-        let pickups = st.bars.iter().filter(|b| b.pickup).map(|b| b.len / b.scale);
-        let after = splits.iter().map(|s| full - st.bars[st.bar_at(s.0)].offset(s.0));
-        if !last.free && len < full && !pickups.chain(after).any(|p| p + len == full) {
-            let n = last.number;
-            cx.warn(span, "bar check failed").code(W0003).label(format!("the music ends inside bar {n}")).help("check the durations of the last bar, or give it its length with `#bar-length`");
-        }
-    }
-    for st in &mut staves {
-        let last = st.bars.len() - 1;
-        if st.bars[last].bar_end == BarType::Single {
-            st.bars[last].bar_end = BarType::Final;
-        }
-    }
-
-    // ── score measures: stretches between barlines common to all parts ──
-    // Barline kinds were written to the staves; read the parts' bars back from them.
-    let part_bars: Vec<Vec<Bar>> = (0..part_bars.len())
-        .map(|pi| staves.iter().find(|s| s.part == pi).map(|s| s.bars.clone()).unwrap_or_else(|| part_bars[pi].clone()))
-        .collect();
-    let mut measures = common_measures(&staves, &part_bars, end, &tl, &splits);
-    apply_breaks(&mut measures, &tl.breaks, &opts.split_bars, &staves, &mut cx);
-    // In a work with movements, bar numbers may run on from the movement before.
-    for m in measures.iter_mut() {
-        m.number += opts.first_bar;
-    }
-
-    // Rehearsal marks without a label are numbered in order.
-    let mut marks = std::mem::take(&mut tl.marks);
-    marks.sort_by(|a, b| a.0.cmp(&b.0));
-    let (mut marks, mark_spans): (Vec<(Frac, Mark)>, Vec<Span>) = marks.into_iter().map(|(t, m, sp)| ((t, m), sp)).unzip();
-    let mut n_auto = opts.first_mark;
-    for (t, m) in &mut marks {
-        if let Mark::Rehearsal(label, _, _) = m {
-            if label.is_empty() {
-                *label = match style.marks.rehearsal_sequence.as_str() {
-                    "numbers" => (n_auto + 1).to_string(),
-                    "bar-numbers" | "measures" => measures[measure_index(&measures, *t)].number.to_string(),
-                    _ => {
-                        let letters: Vec<char> = ('A'..='Z').filter(|c| *c != 'I' || !style.marks.rehearsal_skip_i).collect();
-                        let k = n_auto % letters.len();
-                        let rep = n_auto / letters.len() + 1;
-                        letters[k].to_string().repeat(rep)
-                    }
-                };
-                n_auto += 1;
-            }
-        }
-    }
-
-    // ── clefs and octave lines that fit the music ──
-    for st in &mut staves {
-        let part = &parts[st.part];
-        let capo = |t: Frac| part.frets.as_ref().filter(|_| style.capo.notation == "transposed").map_or(Interval::UNISON, |fr| capo_interval(fr.capo_at(t)));
-        crate::clefs::choose(st, part, concert, style, &|e, h| h.pitch.transpose(used_transposition(part.instrument_at(e.time), concert).add(capo(e.time)).neg()).diatonic());
-    }
-
-    // ── cues: the cued parts' notes, as extra voices ──
-    // A cue's brackets hold the part's rests; its own notes there are drawn
-    // under the cue, in the cue's clef.
-    for (si, req) in &cue_reqs {
-        let own = staves[*si].voices.iter().filter(|v| !v.cue).flat_map(|v| &v.events).filter(|e| e.kind == EvKind::Note && e.time >= req.start && e.time < req.end).min_by_key(|e| e.time);
-        if let Some(e) = own {
-            cx.warn(e.span, "this note is inside a cue, which is meant to hold only rests")
-                .code(W0020)
-                .secondary(req.span, "in this cue")
-                .help(format!("close the cue's brackets where the part comes back in: `#cue(@{})[ R ] …`", req.spec.part))
-                .note("the part's own notes inside a cue are drawn under it, in the cued part's clef");
-        }
-    }
-    let show_cues = with_cues && (part_score || style.cues.in_score);
-    if show_cues && !cue_reqs.is_empty() {
-        // The cued parts may not be in this engraving (a part score): build
-        // the whole score, without cues or condensing, and read them from it.
-        let mut full_opts = opts.clone();
-        full_opts.parts = None;
-        full_opts.hidden.clear();
-        full_opts.part = None;
-        full_opts.template = None;
-        let mut full_style = style.clone();
-        full_style.condense.enabled = false;
-        let mut scratch = vec![];
-        let full = build_inner(sources, doc, &full_opts, &full_style, &mut scratch, false);
-        crate::cues::insert(&mut staves, &parts, cue_reqs, &full, concert, style, &mut |sp, m| {
-            cx.warn(sp, m).code(W0010);
-        });
-    }
-
-    // ── per staff post-processing ──
-    // Bars split between systems (`#break` inside a bar): notes across the
-    // break are tied over it, as over a barline.
-    let shared_cuts: Vec<Frac> = measures.iter().filter(|m| m.split_start).map(|m| m.start).collect();
-    for staff in staves.iter_mut() {
-        // And over this part's own barlines inside a cadenza.
-        let mut cuts = shared_cuts.clone();
-        cuts.extend(staff.inner_bars.iter().filter(|b| b.1 == BarType::Single).map(|b| b.0));
-        cuts.sort();
-        cuts.dedup();
-        let part = &parts[staff.part];
-        for v in &mut staff.voices {
-            split_at_barlines(v, &staff.bars, &cuts);
-            measure_rests_from_bar_rests(v, &staff.bars);
-        }
-        let place = staff.place.clone();
-        // Written keys per bar, and the interval that takes concert pitch to
-        // written pitch there (the instrument's transposition plus any
-        // enharmonic respelling of the key, which the notes follow).
-        // A capo writes the notation as if the capo were the nut.
-        let capo_iv = |t: Frac| -> Interval {
-            match part.frets_on(place.as_ref()) {
-                Some(fr) if style.capo.notation == "transposed" => capo_interval(fr.capo_at(t)),
-                _ => Interval::UNISON,
-            }
-        };
-        // The written key for a concert key at `t`, and the interval to it.
-        let written_key = |key: Key, t: Frac| -> (Key, Interval) {
-            let inst = part.instrument_on(place.as_ref(), t);
-            let trans = used_transposition(inst, concert).add(capo_iv(t));
-            let transposing = !trans.is_unison();
-            if staff.tab.is_some() || staff.percussion || !inst.key_signature {
-                (Key::open(), trans.neg())
-            } else if key.mode == Mode::None || !transposing {
-                (key, trans.neg())
-            } else {
-                let (k, respell) = key.transpose_spelled(trans.neg(), style.transposition.fewer_key_accidentals);
-                (k, trans.neg().add(respell))
-            }
-        };
-        let mut written_iv: Vec<Interval> = vec![];
-        // Per bar: the written intervals from each key or capo change inside it.
-        let mut inner_iv: Vec<Vec<(Frac, Interval)>> = vec![];
-        let mut keys = vec![];
-        let mut inner_keys = vec![];
-        for b in &staff.bars {
-            let (k, iv) = written_key(b.key, b.start);
-            keys.push(k);
-            written_iv.push(iv);
-            let mut prev = k;
-            let mut ivs = vec![];
-            // Where the concert key or the capo changes inside the bar.
-            let mut changes: Vec<Frac> = b.inner_keys.iter().map(|k| k.0).collect();
-            if let (Some(fr), "transposed") = (part.frets_on(place.as_ref()), style.capo.notation.as_str()) {
-                changes.extend(fr.capos.iter().map(|c| c.0).filter(|t| *t > b.start && *t < b.end()));
-            }
-            changes.sort();
-            changes.dedup();
-            for t in changes {
-                let concert_key = b.inner_keys.iter().rev().find(|k| k.0 <= t).map_or(b.key, |k| k.1);
-                let (nk, niv) = written_key(concert_key, t);
-                ivs.push((t, niv));
-                // An octave (a capo on 12) moves the notes but not the key.
-                if (nk.fifths(), nk.mode) != (prev.fifths(), prev.mode) {
-                    inner_keys.push((t, nk, prev));
-                    prev = nk;
-                }
-            }
-            inner_iv.push(ivs);
-        }
-        staff.keys = keys;
-        staff.inner_keys = inner_keys;
-        // Chord symbols follow the instrument's transposition and the key's
-        // respelling, but not a capo: they name the sounding chords, and
-        // the capo's shapes are drawn above them.
-        staff.chord_transposition = staff
-            .bars
-            .iter()
-            .enumerate()
-            .flat_map(|(i, b)| std::iter::once((b.start, written_iv[i])).chain(inner_iv[i].iter().copied()))
-            .map(|(t, iv)| (t, iv.add(capo_iv(t))))
-            .collect();
-        let simplify = style.transposition.simpler_accidentals && written_iv.iter().chain(inner_iv.iter().flatten().map(|x| &x.1)).any(|iv| !iv.is_unison());
-        let to_written = |p: Pitch, iv: Interval| -> Pitch {
-            let w = p.transpose(iv);
-            if simplify && w.alter.abs() >= 2 && p.alter.abs() < 2 { w.simplified() } else { w }
-        };
-        let clefs = staff.clefs.clone();
-        let bars = staff.bars.clone();
-        let mut voices = std::mem::take(&mut staff.voices);
-        for v in &mut voices {
-            for e in &mut v.events {
-                e.measure = measure_index(&measures, e.time);
-                e.bar = bar_index(&bars, e.time);
-                // The written interval of the key and capo in effect at the event.
-                let seg_iv = inner_iv[e.bar].iter().rev().find(|(t, _)| *t <= e.time).map(|x| x.1);
-                if let Some(cs) = &e.chord_symbol {
-                    let iv = staff.chord_transposition_at(e.time);
-                    if !iv.is_unison() {
-                        e.chord_symbol = Some(crate::chord_symbols::transpose(cs, iv, &style.chords));
-                    }
-                }
-                if staff.percussion {
-                    continue;
-                }
-                if let Some(tab) = &staff.tab {
-                    // Tab: one line per string, string 1 at the top.
-                    let n = tab.strings as i32;
-                    for h in e.heads.iter_mut().chain(e.graces.iter_mut().flat_map(|g| g.heads.iter_mut())) {
-                        let s = h.fret.map(|f| f.string).or(h.string).unwrap_or(1) as i32;
-                        h.pos = (n - 1) - 2 * (s - 1);
-                        h.accidental = None;
-                    }
-                    e.heads.sort_by_key(|h| h.pos);
-                    continue;
-                }
-                let mut clef = clefs[0].1;
-                for (ct, k) in &clefs {
-                    if *ct <= e.time {
-                        clef = *k;
-                    }
-                }
-                let ott = e.ottava;
-                let cue = e.cue.is_some();
-                // An instrument change partway through the bar: the notes after it
-                // are in the new transposition (the key signature follows at the bar line).
-                let inst = part.instrument_on(place.as_ref(), e.time);
-                let iv = if std::ptr::eq(inst, part.instrument_on(place.as_ref(), bars[e.bar].start)) { seg_iv.unwrap_or(written_iv[e.bar]) } else { used_transposition(inst, concert).add(capo_iv(e.time)).neg() };
-                if let Some(u) = e.trill_upper {
-                    e.trill_upper = Some(to_written(u, iv));
-                }
-                for h in e.heads.iter_mut().chain(e.graces.iter_mut().flat_map(|g| g.heads.iter_mut())) {
-                    if cue {
-                        // Cue notes were given their written pitch when the cue was made.
-                        h.pos = h.written.diatonic() - clef.info().middle;
-                        continue;
-                    }
-                    let mut w = to_written(h.pitch, iv);
-                    if ott != 0 {
-                        w = w.transpose(Interval::new(-7 * ott as i32, -12 * ott as i32));
-                    }
-                    h.written = w;
-                    h.pos = w.diatonic() - clef.info().middle;
-                }
-                // Altered unisons: the lower alteration first.
-                e.heads.sort_by_key(|h| (h.pos, h.written.alter));
-            }
-        }
-        staff.voices = voices;
-    }
-    // Divisi: chords, voices or divided staves.
-    crate::divisi::apply(&mut parts, &mut staves, &measures, style, &mut |sp, m| {
-        cx.warn(sp, m).code(W0021);
-    });
-    // A divided staff has only its own players' music to fit.
-    for part in parts.iter().filter(|p| p.divisi.iter().any(|d| d.mode == ast::DivisiMode::Staves)) {
-        for st in &mut staves[part.staves.clone()] {
-            crate::clefs::choose_again(st, part, concert, style);
-        }
-    }
-    // Ossias: each on a small staff of its own.
-    crate::ossia::apply(&mut parts, &mut staves, style);
-
-    // Printed accidentals: per staff, or across an instrument's staves.
-    let pitched = |st: &Staff| !st.percussion && st.tab.is_none();
-    if style.accidentals.scope == "instrument" {
-        // A divided section's staves are read separately: each is its own players'.
-        for part in parts.iter().filter(|p| !p.divisi.iter().any(|d| d.mode == ast::DivisiMode::Staves)) {
-            // Each of a player's instruments on staves of their own is one too.
-            let mut group: Vec<&mut Staff> = staves[part.staves.clone()].iter_mut().filter(|st| pitched(st)).collect();
-            for group in group.chunk_by_mut(|a, b| a.place.as_ref().map(|p| p.slot) == b.place.as_ref().map(|p| p.slot)) {
-                let aligned = group.windows(2).all(|w| w[0].bars.iter().map(|b| b.start).eq(w[1].bars.iter().map(|b| b.start)));
-                if aligned {
-                    crate::accidentals::compute(group, style);
-                } else {
-                    for st in group {
-                        crate::accidentals::compute(&mut [st], style);
-                    }
-                }
-            }
-        }
-        for part in parts.iter().filter(|p| p.divisi.iter().any(|d| d.mode == ast::DivisiMode::Staves)) {
-            for st in staves[part.staves.clone()].iter_mut().filter(|st| pitched(st)) {
-                crate::accidentals::compute(&mut [st], style);
-            }
-        }
-    } else {
-        for st in staves.iter_mut().filter(|st| pitched(st)) {
-            crate::accidentals::compute(&mut [st], style);
-        }
-    }
-
-    // Range warnings (sounding pitch), once for music written on several
-    // staves (a divided section's).
-    let mut warned = std::collections::HashSet::new();
-    for part in &parts {
-        for st in &staves[part.staves.clone()] {
-            if st.percussion || st.tab.is_some() {
-                continue;
-            }
-            for v in st.voices.iter().filter(|v| !v.cue) {
-                for e in &v.events {
-                    let Some((lo, hi)) = part.instrument_at(e.time).range else { continue };
-                    let name = part.names_at(e.time).0;
-                    let name = if name.is_empty() { part.instrument_at(e.time).name } else { name };
-                    for h in &e.heads {
-                        let s = h.pitch.semitones();
-                        if (s < lo - 2 || s > hi + 2) && warned.insert((e.span.start, e.span.end, s)) {
-                            cx.warn(e.span, format!("{} is outside the usual range of {}", h.pitch.name(), name)).code(W0004);
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    let auto_marks = n_auto - opts.first_mark;
-    // A capo change can change the written key without the concert key
-    // changing: show the new key signature there.
-    for st in staves.iter_mut().filter(|st| (parts[st.part].frets.is_some() || !parts[st.part].changes.is_empty()) && st.tab.is_none()) {
-        for i in 1..st.bars.len() {
-            let before = st.end_key(i - 1);
-            if (st.keys[i].fifths(), st.keys[i].mode) != (before.fifths(), before.mode) && !st.bars[i].key_change {
-                st.bars[i].key_change = true;
-                let mi = measure_index(&measures, st.bars[i].start);
-                if measures[mi].start == st.bars[i].start {
-                    measures[mi].key_change = true;
-                }
-            }
-        }
-    }
-
-    let mut score = Score { header: doc.header.clone(), parts, staves, measures, marks, concert, auto_marks, chords, mark_spans, chord_spans, chord_scopes, condensed: vec![] };
-    if style.condense.enabled {
-        crate::condense::condense(&mut score, style);
-    }
-    score
-}
-
 /// Score measures from the parts' bars: one per bar when every part shares its
 /// barlines, otherwise one per stretch between barlines common to all parts.
 ///
 /// `splits` are the barlines inside bars that go through every staff: the
 /// measure is split there, and its second part goes on with the bar.
-fn common_measures(staves: &[Staff], part_bars: &[Vec<Bar>], end: Frac, tl: &Timeline, splits: &[(Frac, BarType)]) -> Vec<Measure> {
+fn common_measures(part_bars: &[&[Bar]], end: Frac, tl: &Timeline, splits: &[(Frac, BarType)]) -> Vec<Measure> {
     if part_bars.is_empty() {
         return vec![Measure {
             start: Frac::ZERO,
@@ -4690,7 +3843,7 @@ fn common_measures(staves: &[Staff], part_bars: &[Vec<Bar>], end: Frac, tl: &Tim
         common.retain(|t| pb.iter().any(|b| b.start == *t));
     }
     let last_end = part_bars.iter().map(|pb| pb.last().unwrap().end()).max().unwrap_or(end);
-    let top = &part_bars[staves.first().map_or(0, |s| s.part)];
+    let top = part_bars[0];
     let mut measures: Vec<Measure> = vec![];
     for (i, &t) in common.iter().enumerate() {
         let next = common.get(i + 1).copied().unwrap_or(last_end);
@@ -4762,7 +3915,7 @@ fn common_measures(staves: &[Staff], part_bars: &[Vec<Bar>], end: Frac, tl: &Tim
 ///
 /// `auto` are the breaks that divide bars too wide for a system (see
 /// [`Options::split_bars`]): one that cannot be made is left out, silently.
-fn apply_breaks(measures: &mut Vec<Measure>, breaks: &[(Frac, Span)], auto: &[Frac], staves: &[Staff], cx: &mut Ctx) {
+fn apply_breaks(measures: &mut Vec<Measure>, breaks: &[(Frac, Span)], auto: &[Frac], staves: &[&Staff], cx: &mut Ctx) {
     let mut breaks: Vec<(Frac, Option<Span>)> = breaks.iter().map(|(t, s)| (*t, Some(*s))).collect();
     breaks.extend(auto.iter().map(|t| (*t, None)));
     breaks.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.is_some().cmp(&a.1.is_some())));
@@ -5215,7 +4368,7 @@ mod tests {
         assert_eq!(held[2], (Frac::new(1, 2), Frac::new(5, 4), 2));
     }
 
-    fn build_src(src: &str) -> (Score, Vec<Diagnostic>) {
+    fn build_src(src: &str) -> (crate::model::Built, Vec<Diagnostic>) {
         let (doc, mut diags, sources) = crate::parser::parse(src);
         let s = build(&sources, &doc, &Options::default(), &Style::default(), &mut diags);
         (s, diags)
@@ -6038,7 +5191,7 @@ mod tests {
         assert_eq!(s.staves[1].bars.len(), 3);
     }
 
-    fn build_styled(src: &str, align: &str) -> (Score, Vec<Diagnostic>) {
+    fn build_styled(src: &str, align: &str) -> (crate::model::Built, Vec<Diagnostic>) {
         let (doc, mut diags, sources) = crate::parser::parse(src);
         let (style, _) = Style::resolve(&[&serde_json::json!({ "polymeter.align": align })]);
         let s = build(&sources, &doc, &Options::default(), &style, &mut diags);

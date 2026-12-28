@@ -176,7 +176,7 @@ impl RWorld {
         }
         for t in &d.trace {
             if let Some((file, start, end, line, column)) = self.locate(t.span) {
-                out.labels.push(rastrum_core::diagnostic::Label { file, start, end, line, column, message: t.v.to_string() });
+                out.labels.push(rastrum_core::diagnostic::Label { file, start, end, line, column, message: t.v.to_string(), at: Default::default() });
             }
         }
         for h in &d.hints {

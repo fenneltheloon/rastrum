@@ -10,7 +10,7 @@ fn main() {
     let score = model(&src);
     eprintln!("parse+model {:?}", t.elapsed());
     let t = Instant::now();
-    let h = rastrum_core::incremental::hash128(&score);
+    let h = score.content_hash();
     eprintln!("content hash of the score {:?} ({h:x})", t.elapsed());
     let t = Instant::now();
     rastrum_core::engrave(&src, &opts).unwrap();

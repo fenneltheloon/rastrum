@@ -112,11 +112,11 @@ fn engrave_tracked(world: Tracked<dyn World + '_>, opts: &Options) -> Result<Out
 /// Lay out one score (phase 3), memoized on its content: the music, style,
 /// page and options, but not where in the source the music was written, so
 /// edits elsewhere in the project (another movement, a comment) reuse it.
-pub fn layout(score: &crate::model::Score, style: &Style, page: &PageOut, opts: &Options) -> Output {
-    if BYPASS.with(|b| b.get()) {
+pub fn layout(score: &crate::model::Built, style: &Style, page: &PageOut, opts: &Options) -> Output {
+    if bypassed() {
         return crate::measure::with_extents(&opts.text_extents, || crate::layout::engrave(score, style, page, opts));
     }
-    let key = hash128(&(hash128(score), content_hash(&(style, page, opts))));
+    let key = hash128(&(score.content_hash(), content_hash(&(style, page, opts))));
     layout_memoized(Keyed { key, value: LayoutInput { score, style, page, opts } })
 }
 
@@ -137,9 +137,9 @@ fn layout_memoized(input: Keyed<LayoutInput<'_>>) -> Output {
 
 /// A value whose hash is given rather than computed: comemo hashes it in
 /// O(1). The key must change whenever the value's meaning does.
-struct Keyed<T> {
-    key: u128,
-    value: T,
+pub(crate) struct Keyed<T> {
+    pub key: u128,
+    pub value: T,
 }
 
 impl<T> Hash for Keyed<T> {
@@ -155,12 +155,29 @@ pub fn evict(max_age: usize) {
     comemo::evict(max_age);
 }
 
+/// Whether to compile without the caches of the model and the layout.
+pub(crate) fn bypassed() -> bool {
+    BYPASS.with(|b| b.get())
+}
+
+/// Count a part read into the model.
+#[cfg(test)]
+pub(crate) fn count_part() {
+    PARTS.with(|n| n.set(n.get() + 1));
+}
+
 thread_local! {
-    /// Set to compile without the layout cache (tests compare against it).
+    /// Set while hashing with source positions ([`hash128_with_spans`]).
+    static HASH_SPANS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Set to compile without the model and layout caches (tests compare
+    /// against it).
     static BYPASS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Layouts actually computed on this thread (tests).
     #[cfg(test)]
     static LAYOUTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Parts actually read into the model on this thread (tests).
+    #[cfg(test)]
+    static PARTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// A 128-bit SipHash of a value. Source [`Span`](crate::ast::Span)s hash as
@@ -171,6 +188,28 @@ pub fn hash128<T: Hash + ?Sized>(value: &T) -> u128 {
     let mut h = siphasher::sip128::SipHasher13::new();
     value.hash(&mut h);
     h.finish128().as_u128()
+}
+
+/// As [`hash128`], but source positions count: for the caches of values that
+/// hold them. An edit elsewhere leaves most of them as they are (see
+/// [`crate::source`]).
+pub fn hash128_with_spans<T: Hash + ?Sized>(value: &T) -> u128 {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            HASH_SPANS.with(|h| h.set(self.0));
+        }
+    }
+    let _restore = Restore(HASH_SPANS.with(|h| h.replace(true)));
+    hash128(value)
+}
+
+/// Hash a span: as nothing, except in [`hash128_with_spans`].
+pub(crate) fn hash_span<H: Hasher>(span: &crate::ast::Span, state: &mut H) {
+    if HASH_SPANS.with(|h| h.get()) {
+        state.write_usize(span.start);
+        state.write_usize(span.end);
+    }
 }
 
 /// A 128-bit hash of a value's `Debug` form, for values that hold floats or
