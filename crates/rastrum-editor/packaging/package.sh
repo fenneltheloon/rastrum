@@ -58,6 +58,20 @@ cp editors/rastrum.vsix "$files/editors/"
 cp -R docs/book "$files/docs"
 
 cp LICENSE "$files/"
+
+# cargo-packager downloads the AppImage's AppRun as a file that only its owner
+# can run, which appimagetool now refuses. A file already there is kept.
+case " ${formats[*]} " in
+  *" appimage "*)
+    arch="${target%%-*}"
+    arch="${arch:-$(uname -m)}"
+    tools="${XDG_CACHE_HOME:-$HOME/.cache}/.cargo-packager/AppImage"
+    mkdir -p "$tools"
+    [ -f "$tools/AppRun-$arch" ] || curl -sSfL -o "$tools/AppRun-$arch" "https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-$arch"
+    chmod 755 "$tools/AppRun-$arch"
+    ;;
+esac
+
 formats_list=$(IFS=,; echo "${formats[*]}")
 cd crates/rastrum-editor
 cargo packager --release --formats "$formats_list" ${args[@]+"${args[@]}"}
