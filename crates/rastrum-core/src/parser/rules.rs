@@ -216,6 +216,7 @@ impl<'l> Parser<'l> {
         // need a show-set rule (`#show title: set text(…)`).
         let mut text_args: Vec<String> = vec![];
         let mut kept: Vec<String> = vec![];
+        let first = parts.style.len();
         for a in named {
             if !(el.is_some_and(|e| e.is_text()) && t != "text" && r::TEXT_ARGS.contains(&a.name.as_deref().unwrap_or_default()) && el.and_then(|e| e.style_key(a.name.as_deref().unwrap_or_default())).is_none()) {
                 kept.push(format!("{}: {}", a.name.as_deref().unwrap_or_default(), if a.quoted { format!("\"{}\"", a.text) } else { a.text.trim().to_string() }));
@@ -295,6 +296,8 @@ impl<'l> Parser<'l> {
                 }
             }
         }
+        // A preset comes before the settings written with it, which win over it.
+        parts.style[first..].sort_by_key(|e| e.key != "chords.preset");
         if !text_args.is_empty() {
             let mut fix = vec![];
             if !kept.is_empty() {
@@ -950,6 +953,39 @@ mod tests {
         assert!(e.iter().any(|m| m.contains("#instrument-change(piccolo)")), "{e:?}");
         let e = errors("#set instrument(style: \"normal\")\n#part(flute)[ c1 ]");
         assert!(e.iter().any(|m| m.contains("#show instrument: set text(style: \"normal\")")), "{e:?}");
+    }
+
+    #[test]
+    fn chord_presets_follow_the_order_of_the_rules() {
+        let minor = |rules: &str| {
+            let out = crate::engrave(&format!("{rules}\n#part(flute)[ c1 ]"), &crate::Options::default()).unwrap();
+            assert!(out.diagnostics.is_empty(), "{rules}: {:?}", out.diagnostics);
+            out.style.chords.minor
+        };
+        assert_eq!(minor("#set chords(minor: mi)"), "mi");
+        // Within a rule the settings win over the preset, in any order.
+        assert_eq!(minor("#set chords(minor: mi, preset: indiana)"), "mi");
+        assert_eq!(minor("#set engraving(chords: (minor: mi, preset: indiana))"), "mi");
+        // Between rules, the later one wins.
+        assert_eq!(minor("#set chords(preset: indiana)\n#set chords(minor: mi)"), "mi");
+        assert_eq!(minor("#set chords(minor: mi)\n#set chords(preset: indiana)"), "minus");
+        assert_eq!(minor("#set chords(minor: mi)\n#score[ #set chords(preset: indiana) ]"), "minus");
+    }
+
+    #[test]
+    fn part_labels_in_settings() {
+        let check = |rules: &str| crate::check(&format!("{rules}\n#chords[ C s1 ]\n#part(guitar)[ c1 ]\n#part(piano)[ c1 ]"));
+        assert!(check("#set chords(system: (@guitar, @piano), part-scores: @piano)").is_empty());
+        // An unknown label, where it is written and with the closest one.
+        for rules in ["#set chords(system: (@piano, @guitr))", "#parts[ #set chords(part-scores: (@guitr)) ]"] {
+            let d = check(rules);
+            assert_eq!(d.len(), 1, "{rules}: {d:?}");
+            assert!(d[0].is_error() && d[0].full_text().contains("no part is labelled `@guitr`"), "{d:?}");
+            assert_eq!(d[0].column, rules.find("guitr").unwrap() + 1);
+        }
+        // Without `@` it is not a label.
+        let d = check("#set chords(system: (guitar))");
+        assert!(d.len() == 1 && d[0].full_text().contains("part labels such as `(@guitar, @piano)`"), "{d:?}");
     }
 
     #[test]

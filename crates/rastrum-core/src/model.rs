@@ -290,6 +290,8 @@ pub struct Event {
     pub finger_src: Vec<ast::Fingering>,
     /// Condensing labels (`1.`, `2.`, `a2`), drawn above.
     pub labels: Vec<String>,
+    /// The sounding chord, which is transposed with its staff when drawn
+    /// (see [`Staff::chord_transposition`]). In a cue, as the cue writes it.
     pub chord_symbol: Option<String>,
     /// Where the chord symbol is written.
     pub chord_span: Span,
@@ -1055,6 +1057,9 @@ impl Staff {
 pub struct Part {
     /// The part's label (`violin1`).
     pub handle: String,
+    /// The labels of the players on its staves: its own, or everyone's on a
+    /// staff that players share (see [`crate::condense`]).
+    pub players: Vec<String>,
     pub name: String,
     pub short: String,
     pub instrument: &'static Instrument,
@@ -4199,7 +4204,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         };
         let changes = instrument_changes(inst, staves.len() - first_staff, &name, &short, raw_changes, style);
         changing_parts.push(changing.then_some(crate::doubling::Changing { frets, tab: tab_shown }));
-        parts.push(Part { handle: pdef.handle.clone(), name, short, instrument: inst, family: inst.family, grouping: inst.grouping, staves: first_staff..staves.len(), tacet: opts.tacet_staves.contains(&pdef.handle), frets: own_frets, changes, scope: pdef.scope, divisi: vec![], divisi_merged: vec![] });
+        parts.push(Part { handle: pdef.handle.clone(), players: vec![pdef.handle.clone()], name, short, instrument: inst, family: inst.family, grouping: inst.grouping, staves: first_staff..staves.len(), tacet: opts.tacet_staves.contains(&pdef.handle), frets: own_frets, changes, scope: pdef.scope, divisi: vec![], divisi_merged: vec![] });
         part_tks.push(tk);
     }
 
@@ -4406,6 +4411,11 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 .note("the part's own notes inside a cue are drawn under it, in the cued part's clef");
         }
     }
+    // `#show chords: none`: no chord symbols, and no room kept for them.
+    if crate::rules::hidden(&doc.rules).iter().any(|e| e == "chords") {
+        (chords, chord_spans, chord_scopes) = (vec![], vec![], vec![]);
+        staves.iter_mut().flat_map(|s| &mut s.voices).flat_map(|v| &mut v.events).for_each(|e| e.chord_symbol = None);
+    }
     let show_cues = with_cues && (part_score || style.cues.in_score);
     if show_cues && !cue_reqs.is_empty() {
         // The cued parts may not be in this engraving (a part score): build
@@ -4419,7 +4429,7 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
         full_style.condense.enabled = false;
         let mut scratch = vec![];
         let full = build_inner(sources, doc, &full_opts, &full_style, &mut scratch, false);
-        crate::cues::insert(&mut staves, &parts, cue_reqs, &full, concert, style, &mut |sp, m| {
+        crate::cues::insert(&mut staves, &parts, cue_reqs, &full, concert, style, &style.chords.system_staves(part_score), &mut |sp, m| {
             cx.warn(sp, m).code(W0010);
         });
     }
@@ -4520,12 +4530,6 @@ fn build_inner(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
                 e.bar = bar_index(&bars, e.time);
                 // The written interval of the key and capo in effect at the event.
                 let seg_iv = inner_iv[e.bar].iter().rev().find(|(t, _)| *t <= e.time).map(|x| x.1);
-                if let Some(cs) = &e.chord_symbol {
-                    let iv = staff.chord_transposition_at(e.time);
-                    if !iv.is_unison() {
-                        e.chord_symbol = Some(crate::chord_symbols::transpose(cs, iv, &style.chords));
-                    }
-                }
                 if staff.percussion {
                     continue;
                 }

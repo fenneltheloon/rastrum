@@ -315,7 +315,7 @@ fn elements(replace: Range<usize>, show: bool) -> Vec<Completion> {
 }
 
 /// Elements that `#show element: none` hides.
-const HIDEABLE: &[&str] = &["instrument-name", "instrument-change", "instrument-label"];
+const HIDEABLE: &[&str] = &["chords", "instrument-name", "instrument-change", "instrument-label"];
 
 /// After `#show selector:`: `none` where the element can be hidden, and a
 /// show-set rule for text.
@@ -374,7 +374,7 @@ fn arguments(text: &str, node: &Node, offset: usize, word: Range<usize>) -> Vec<
     if node.name == "set" {
         let element = node.detail.as_str();
         return match named {
-            Some(n) => setting_values(element, n, word),
+            Some(n) => setting_values(text, element, n, word),
             None => setting_names(element, word),
         };
     }
@@ -521,7 +521,7 @@ fn paper_names(replace: Range<usize>) -> Vec<Completion> {
 }
 
 /// Values of a setting, where they are few.
-fn setting_values(element: &str, name: &str, replace: Range<usize>) -> Vec<Completion> {
+fn setting_values(text: &str, element: &str, name: &str, replace: Range<usize>) -> Vec<Completion> {
     if element == "page" {
         match name {
             "paper" => return paper_names(replace),
@@ -536,7 +536,11 @@ fn setting_values(element: &str, name: &str, replace: Range<usize>) -> Vec<Compl
                 return values("bool", replace);
             }
             if let Some((_, choices)) = rastrum_core::style::CHOICES.iter().find(|(k, _)| *k == key) {
-                return choices.iter().map(|c| Completion::new(format!("\"{c}\""), CompletionKind::Value, replace.clone()).detail(s.ty)).collect();
+                let mut v: Vec<Completion> = choices.iter().map(|c| Completion::new(format!("\"{c}\""), CompletionKind::Value, replace.clone()).detail(s.ty)).collect();
+                if rastrum_core::style::LABEL_SETTINGS.contains(&key.as_str()) {
+                    v.extend(part_labels(text).into_iter().map(|l| Completion::new(format!("@{l}"), CompletionKind::Label, replace.clone()).detail("part")));
+                }
+                return v;
             }
             // Choices are listed in the doc as `a`, `b` or `c`.
             let mut v: Vec<Completion> = vec![];
@@ -632,6 +636,10 @@ mod tests {
         for (at, want) in [("#part(cello)[ #clef(|", "tenor"), ("#part(cello)[ #clef(|", "auto"), ("#part(flute)[ #ottava(|", "auto"), ("#set clefs(changes: |", "\"barlines\""), ("#set ottava(|", "label-font:"), ("#set ottava(label-font: |", "\"music\"")] {
             assert!(labels_at(at).contains(&want.to_string()), "{at} {want}");
         }
+        let v = labels_at("#part(guitar)[ c1 ]\n#set chords(system: |");
+        assert!(v.contains(&"\"top\"".to_string()) && v.contains(&"@guitar".to_string()), "{v:?}");
+        assert_eq!(labels_at("#part(guitar)[ c1 ]\n#set chords(part-scores: (@|"), ["guitar"]);
+        assert!(labels_at("#show chords: |").contains(&"none".to_string()));
         let v = labels_at("#mark(enclosure: |");
         assert!(v.contains(&"circle".to_string()), "{v:?}");
     }

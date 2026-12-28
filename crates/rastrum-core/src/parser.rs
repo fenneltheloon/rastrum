@@ -250,7 +250,7 @@ struct Parser<'l> {
     part_scope: Option<u32>,
 }
 
-fn is_ident_char(c: char) -> bool {
+pub(crate) fn is_ident_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '-' || c == '_'
 }
 

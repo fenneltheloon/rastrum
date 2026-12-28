@@ -94,6 +94,8 @@ The setting `chords.system` chooses the staves:
   [above the top staff of every part],
   [`none`],
   [nowhere: the line is not drawn],
+  [`(@guitar, @piano)`],
+  [above the top staff of each of these parts only],
 )
 
 ```rastrum
@@ -107,9 +109,68 @@ The setting `chords.system` chooses the staves:
 ```
 
 When the staff that would show the symbols is hidden because it is empty, they
-go on the highest staff of the group that is shown. In a part score the part's
-own top staff shows them. The groups are the ones the brackets draw (see
+go on the highest staff of the group that is shown. The groups are the ones the brackets draw (see
 `brackets.by-family`); with `#set brackets(show: off)` every part is its own group.
+
+== Only some parts
+<only-some-parts>
+A big band or pit score often wants chord symbols over the rhythm section only.
+Name those parts by their #cross-link("/guide/parts.typ", reference: <labels>)[labels], one (`@guitar`) or several in
+parentheses. Each shows the line above its top staff, and the other parts show
+none, in the full score and in their part scores:
+
+```rastrum
+#set chords(system: (@guitar, @piano))
+#key(f, major)
+#time(4/4)
+#chords[ F7 s1 | Bb7 s2 Bdim7 s2 | F7 s1 ]
+#part(trumpet)[ c'4 a f2 | b2 ab | f1 |. ]
+#part(guitar)[ #tab(show: notation) <f a eb'>1 | <f ab d'> | <f a eb'> |. ]
+#part(piano)[ #staff[ <a eb'>1 | <ab d'> | <a eb'> |. ] #staff[ f,1 | b2 b | f1 |. ] ]
+```
+
+A part named here that is hidden in a system, because it rests, shows no
+symbols there. A staff that players share in a #cross-link("/layout/condensing.typ")[condensed score] shows them if
+any of its players is named. A label that no part has is an error.
+
+== In part scores
+<in-part-scores>
+A part score shows the line above the part's own top staff. `chords.part-scores`
+chooses which part scores do:
+
+#table(
+  columns: 2,
+  table.header([Value], [Part scores that show the system-wide line]),
+  [`auto`],
+  [those of the parts that `system` names, or every one when it names none (the default); with `system: none`, none],
+  [`all`],
+  [every one, whatever `system` says],
+  [`none`],
+  [none],
+  [`(@guitar, @piano)`],
+  [those of these parts],
+)
+
+Together the two settings make the choices Dorico gives for a player: chord
+symbols in the full score and the parts, in the full score only, or in the
+parts only. Here the full score shows the line once, at the top, and only the
+guitarist's and the pianist's parts have it:
+
+```text
+#set chords(system: top, part-scores: (@guitar, @piano))
+```
+
+`#set chords(system: none, part-scores: all)` leaves it out of the full score.
+Neither setting changes a part's own `#chords[ … ]` lines, which are part of its
+music. The horn's part score without the line, whose rests then make one
+multi-bar rest:
+
+#example(part: "horn", ```rastrum
+#set chords(part-scores: (@guitar))
+#chords[ F s1 | Bb s1 | C7 s1 | F s1 ]
+#part(horn)[ R | R | R | f1 |. ]
+#part(guitar)[ #tab(show: notation) f1 | b | c | f |. ]
+```)
 
 A system-wide chords block has no `place`. In a work with movements, write it
 inside the movement it belongs to, as with `#global[ … ]`.
@@ -201,7 +262,8 @@ after a capital letter as ♭ and ♯.
 <presets>
 `chords.preset` sets every appearance setting at once, in one of nine
 conventions, like Dorico's appearance presets. Settings written in the same set
-rule, or in a later one, change the preset:
+rule, in any order, or in a later one, change the preset. A preset replaces the
+appearance settings of the rules before it, as a later rule always does:
 
 ```rastrum
 #set chords(preset: indiana, alteration-parentheses: always)
@@ -677,5 +739,10 @@ The font and size of chord symbols are `text.chord-font` and `text.chord-size`.
 In Typst you can restyle them with
 `styles: (chord: (font: "Inter", weight: "bold"))`.
 
-Chord symbols leave a bar out of a multi-bar rest. Cues show the cued staff's
-chord symbols at the cued notes when `cues.chord-symbols` is on.
+`#show chords: none` leaves out every chord symbol and the room it takes; in
+`#score[ … ]` or `#parts[ … ]`, only from that output. `#set chords(system: none)` leaves
+out the system-wide line alone.
+
+A bar with a chord symbol is never part of a multi-bar rest. Cues show the
+cued part's chord symbols, at cue size, when `cues.chord-symbols` is on: see
+#cross-link("/guide/cues.typ", reference: <chord-symbols-in-a-cue>)[Chord symbols in a cue].

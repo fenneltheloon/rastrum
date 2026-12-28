@@ -400,8 +400,10 @@ pub(crate) fn engrave_parsed(parsed: &incremental::Parsed, opts: &Options) -> Re
     }
     let opts = &opts;
     let mut style = resolve_style(&doc, sources, opts, &mut diags);
-    // The template this output was engraved with, for the host.
-    style.layout.template = if opts.is_part_score() { "parts".into() } else { opts.template.clone().unwrap_or_else(|| "score".into()) };
+    // (`score` when neither the file nor the host names one.)
+    if !opts.is_part_score() && opts.template.is_none() {
+        style.layout.template = "score".into();
+    }
     check_music_font(&doc, &style, sources, opts, &mut diags);
     check_hidden_in_score(&parsed.doc, sources, &style, opts, &mut diags);
     let score = model::build(sources, &doc, opts, &style, &mut diags);
@@ -553,6 +555,27 @@ pub(crate) fn check_outputs(doc: &ast::Document, sources: &Sources, diags: &mut 
     for (h, sp) in hidden {
         unknown_part(h, *sp, &handles, sources, diags);
     }
+    // Part labels in settings: `#set chords(system: (@guitar, @piano))`.
+    let docs = || std::iter::once(doc).chain(doc.movements.iter().map(|m| &m.doc));
+    for e in docs().flat_map(|d| d.style.iter().chain(d.outputs.iter().flat_map(|b| &b.style))) {
+        if !style::LABEL_SETTINGS.contains(&e.key.as_str()) {
+            continue;
+        }
+        for h in style::labels_in(&e.value).unwrap_or_default() {
+            unknown_part(&h, label_span(&h, e.span, sources), &handles, sources, diags);
+        }
+    }
+}
+
+/// Where the label `@h` is written in `sp`, or all of `sp`.
+fn label_span(h: &str, sp: ast::Span, sources: &Sources) -> ast::Span {
+    let f = sources.file_of(sp.start);
+    let text = f.text.get(sp.start - f.base..sp.end - f.base).unwrap_or_default();
+    let whole = |at: usize| !text[at + 1 + h.len()..].starts_with(parser::is_ident_char);
+    match text.match_indices(&format!("@{h}")).find(|(at, _)| whole(*at)) {
+        Some((at, m)) => ast::Span { start: sp.start + at, end: sp.start + at + m.len() },
+        None => sp,
+    }
 }
 
 /// An error if `h` is not one of `handles`.
@@ -561,6 +584,9 @@ fn unknown_part(h: &str, sp: ast::Span, handles: &[String], sources: &Sources, d
         return;
     }
     let near = model::closest(h, handles).map(str::to_string);
+    // The label without its `@`, which a suggestion leaves in place.
+    let f = sources.file_of(sp.start);
+    let sp = if f.text.get(sp.start - f.base..).is_some_and(|t| t.starts_with('@')) { ast::Span { start: sp.start + 1, ..sp } } else { sp };
     let mut e = diagnostic::Builder::push(diags, sources, Diagnostic::error(sources, sp, format!("no part is labelled `@{h}`"))).code(codes::E0108).label("unknown part");
     if let Some(n) = near {
         e = e.suggest(sp, n, "a part with a similar label exists");
@@ -664,10 +690,21 @@ pub(crate) fn for_output(doc: &ast::Document, sources: &Sources, opts: &Options,
 pub fn resolve_style(doc: &ast::Document, sources: &Sources, opts: &Options, diags: &mut Vec<Diagnostic>) -> Style {
     let mut layer = serde_json::Map::new();
     for e in &doc.style {
+        // A preset replaces the settings written before it, as any later rule
+        // does (those written in the same rule come after it: see `set_group`).
+        if e.key == "chords.preset" {
+            layer.extend(e.value.as_str().and_then(chord_symbols::preset).into_iter().flatten());
+        }
         layer.insert(e.key.clone(), e.value.clone());
     }
     let layer = serde_json::Value::Object(layer);
-    let (style, mut problems) = Style::resolve(&[&layer, &opts.style]);
+    let (mut style, mut problems) = Style::resolve(&[&layer, &opts.style]);
+    // The template this output is engraved with, for the layout and the host.
+    if opts.is_part_score() {
+        style.layout.template = "parts".into();
+    } else if let Some(t) = &opts.template {
+        style.layout.template = t.clone();
+    }
     if style::paper_size_mm(&style.page.size).is_none() {
         let names: Vec<&str> = style::PAPERS.iter().map(|p| p.0).collect();
         problems.push(format!("unknown paper size `{}` for `page.size`; using a4 (use a name such as {}, `auto`, or `210mm x 297mm`)", style.page.size, names[..6].join(", ")));
@@ -681,6 +718,7 @@ pub fn resolve_style(doc: &ast::Document, sources: &Sources, opts: &Options, dia
         let span = doc
             .style
             .iter()
+            .rev()
             .find(|e| p.contains(&format!("`{}`", e.key)))
             .map(|e| e.span)
             .unwrap_or_default();

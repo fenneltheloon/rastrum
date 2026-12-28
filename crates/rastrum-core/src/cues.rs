@@ -13,7 +13,7 @@ use crate::fretted::FretPrefs;
 use crate::instruments::{ClefKind, Notehead};
 use crate::model::{assign_frets, used_transposition, CueReq, Dir, EvKind, Event, Frets, Hairpin, Part, Score, Staff, Tuplet, Voice};
 use crate::pitch::{Frac, Interval, Pitch};
-use crate::style::{CueStyle, Style};
+use crate::style::{ChordStaves, CueStyle, Style};
 
 /// The cue settings for one cue: the style's, with the cue's own overrides.
 fn settings(style: &Style, overrides: &[(String, Value)]) -> CueStyle {
@@ -154,6 +154,31 @@ fn cue_label(set: &CueStyle, part: &Part, at: Frac, trans: Interval, octaves: i3
     (!name.is_empty()).then_some(name)
 }
 
+/// The sounding chord symbols of a cue, with their times and where they are
+/// written: those of the cued staff's `#chords` lines, else of another staff
+/// of its part, else of the system-wide line.
+fn cued_chords(full: &Score, part: usize, staff: usize, req: &CueReq) -> Vec<(Frac, String, Span)> {
+    let within = |t: Frac| t >= req.start && t < req.end;
+    let own = |st: &Staff| -> Vec<(Frac, String, Span)> {
+        let mut v: Vec<_> = st.voices.iter().filter(|v| v.chords.is_some()).flat_map(|v| &v.events).filter(|e| within(e.time)).filter_map(|e| Some((e.time, e.chord_symbol.clone()?, e.chord_span))).collect();
+        v.sort_by_key(|c| c.0);
+        v.dedup_by_key(|c| c.0);
+        v
+    };
+    let others = full.staves.iter().enumerate().filter(|(i, st)| st.part == part && *i != staff).map(|(_, st)| st);
+    std::iter::once(&full.staves[staff]).chain(others).map(own).find(|v| !v.is_empty()).unwrap_or_else(|| {
+        full.chords.iter().zip(&full.chord_spans).filter(|((t, _), _)| within(*t)).map(|((t, c), sp)| (*t, c.clone(), *sp)).collect()
+    })
+}
+
+/// Whether the part showing a cue has chord symbols of its own during it: in
+/// its `#chords` lines, or in the system-wide line where it shows that.
+fn shows_chords(staves: &[Staff], part: &Part, pi: usize, full: &Score, line: &ChordStaves, req: &CueReq) -> bool {
+    let within = |t: Frac| t >= req.start && t < req.end;
+    line.include(part) && full.chords.iter().any(|(t, _)| within(*t))
+        || staves.iter().filter(|st| st.part == pi).flat_map(|st| &st.voices).filter(|v| v.chords.is_some() && !v.cue).flat_map(|v| &v.events).any(|e| e.chord_symbol.is_some() && within(e.time))
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn insert(
     staves: &mut [Staff],
@@ -162,6 +187,7 @@ pub(crate) fn insert(
     full: &Score,
     concert: bool,
     style: &Style,
+    chord_staves: &ChordStaves,
     warn: &mut dyn FnMut(Span, String),
 ) {
     reqs.sort_by(|a, b| (a.0, a.1.start).cmp(&(b.0, b.1.start)));
@@ -177,6 +203,9 @@ pub(crate) fn insert(
         let staff_end = staves[si].bars.last().map(|b| b.start + b.len).unwrap_or(Frac::ZERO);
         let mut voice = Voice { cue: true, ..Voice::default() };
         let mut cursor = Frac::ZERO;
+        // The cues' chord symbols: a chords line of the staff, and its end.
+        let mut chords = Voice { cue: true, chords: Some(style.chords.place != "below"), ..Voice::default() };
+        let mut chords_to = Frac::ZERO;
         let mut clef_changes: Vec<(Frac, ClefKind)> = vec![];
         let mut clef_after: Vec<Frac> = vec![];
         // Where the cues' clefs are in force, not the part's own.
@@ -239,19 +268,6 @@ pub(crate) fn insert(
                 }
                 // Technique words follow `techniques`; other text follows `text`.
                 ev.texts.retain(|m| if is_technique(&m.text) { set.techniques } else { set.text });
-                // Chord symbols come from the cued staff's `#chords` lines,
-                // at the cued notes.
-                ev.chord_symbol = None;
-                if set.chord_symbols {
-                    ev.chord_symbol = src_staff
-                        .voices
-                        .iter()
-                        .filter(|v| v.chords.is_some())
-                        .flat_map(|v| v.events.iter())
-                        .find(|c| c.time == e.time && c.chord_symbol.is_some())
-                        .and_then(|c| c.chord_symbol.clone())
-                        .or_else(|| e.chord_symbol.clone());
-                }
                 if !set.grace_notes {
                     ev.graces.clear();
                 }
@@ -292,6 +308,25 @@ pub(crate) fn insert(
             if picked.is_empty() {
                 warn(req.span, format!("`{}` plays nothing during this cue", req.spec.part));
                 continue;
+            }
+            // Chord symbols, wherever they fall in the cue, unless the part
+            // showing it has its own there.
+            if set.chord_symbols && !shows_chords(staves, &parts[host_part], host_part, full, chord_staves, req) {
+                let c = cue_pitch(Pitch::new(0, 0, 4), &set.transpose, host_trans, src_trans);
+                let iv = Interval::new(c.diatonic() - Pitch::new(0, 0, 4).diatonic(), c.semitones() - Pitch::new(0, 0, 4).semitones());
+                let symbols = cued_chords(full, pi, src_index, req);
+                for (n, (t, text, span)) in symbols.iter().enumerate() {
+                    let end = symbols.get(n + 1).map_or(req.end, |s| s.0);
+                    if *t > chords_to {
+                        chords.events.push(Event::new(chords_to, *t - chords_to, 3, 0, EvKind::Skip, req.span));
+                    }
+                    let mut ev = Event::new(*t, end - *t, 3, 0, EvKind::Skip, req.span);
+                    ev.chord_symbol = Some(crate::chord_symbols::transpose(text, iv, &style.chords));
+                    (ev.chord_span, ev.scope, ev.chord_scope) = (*span, req.scope, req.scope);
+                    ev.cue = Some(set.size);
+                    chords.events.push(ev);
+                    chords_to = end;
+                }
             }
             // Ties into or out of the span have nothing to connect to.
             picked[0].tie_in = false;
@@ -478,6 +513,9 @@ pub(crate) fn insert(
             staff.clefs = kept;
             staff.clefs_after.extend(clef_after);
             staff.voices.push(voice);
+            if !chords.events.is_empty() {
+                staff.voices.push(chords);
+            }
         }
         let _ = parts;
         i = j;
