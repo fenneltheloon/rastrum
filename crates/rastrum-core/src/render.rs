@@ -430,7 +430,7 @@ pub struct Output {
     pub parts: Vec<String>,
     /// Labels of every part in the project (`violin1`), engraved or not.
     pub labels: Vec<String>,
-    /// Labels of the parts that get a part score (see `#parts(only: …)`).
+    /// Labels of the parts that get a part score (see `#set part(@a, @b, …)`).
     pub part_scores: Vec<String>,
     pub page: PageOut,
     /// The effective style (defaults + score + host overrides).

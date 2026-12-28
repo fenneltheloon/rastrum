@@ -153,9 +153,9 @@ Keys take any mode: `major minor dorian phrygian lydian mixolydian locrian`, or 
   #voices[ hh8 hh <hh sn> hh hh hh <hh sn> hh ][ bd4 r8 bd bd4 r ]
 ]
 
-#score[ #transpose(concert) #set page(paper: "a3") ]   // full-score settings
-#parts[ #set page(paper: "a4") ]                        // part-score settings
-#parts(@horn)[ #set info(subtitle: [Horn in F]) ]               // one part score
+#set score(transpose: concert, page: (paper: "a3"))      // full-score settings
+#set part(page: (paper: "a4"))                           // part-score settings
+#set part(@horn, info: (subtitle: [Horn in F]))         // one part score
 // #only(in: parts)[break] keeps commands in the part scores only
 
 // A work in movements: each movement holds the parts that play in it.

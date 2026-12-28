@@ -125,6 +125,28 @@
           "patterns": [{"include": "#arguments"}]
         },
         {
+          "comment": "`#show score: it => { show names: none; it }`: rules for one output, over several lines.",
+          "begin": "(#show)\\b[ \\t]*(score|part)(?:\\.(where)\\([^)\\n]*\\))?[ \\t]*(:)[ \\t]*\\(?[A-Za-z_][A-Za-z0-9_-]*\\)?[ \\t]*(=>)[ \\t]*(\\{)",
+          "beginCaptures": {
+            "1": {"name": "keyword.control.rastrum"},
+            "2": {"name": "entity.name.type.element.rastrum"},
+            "3": {"name": "support.function.command.rastrum"},
+            "4": {"name": "punctuation.separator.rastrum"},
+            "5": {"name": "keyword.operator.rastrum"},
+            "6": {"name": "punctuation.section.braces.begin.rastrum"}
+          },
+          "end": "\\}",
+          "endCaptures": {"0": {"name": "punctuation.section.braces.end.rastrum"}},
+          "patterns": [
+            {
+              "match": "(?<![A-Za-z0-9_.-])(set|show)[ \\t]+([A-Za-z_][A-Za-z0-9_-]*)?",
+              "captures": {"1": {"name": "keyword.control.rastrum"}, "2": {"name": "entity.name.type.element.rastrum"}}
+            },
+            {"include": "#code-braces"},
+            {"include": "#values"}
+          ]
+        },
+        {
           "comment": "`#show element.where(field: value)`: its transform is read by the two rules after it.",
           "begin": "(#show)\\b[ \\t]*([A-Za-z_][A-Za-z0-9_-]*)\\.(where)(?=\\()",
           "beginCaptures": {
@@ -186,6 +208,11 @@
           "patterns": [{"include": "#values"}]
         }
       ]
+    },
+    "code-braces": {
+      "begin": "\\{",
+      "end": "\\}",
+      "patterns": [{"include": "#code-braces"}, {"include": "#values"}]
     },
     "lyrics": {
       "comment": "Syllables are words, not notes.",
@@ -370,14 +397,14 @@
     "structure": {
       "patterns": [
         {
-          "begin": "(#(?:chords|cue|divisi|dynamics|figured-bass|global|lyrics|movement|numerals|only|ossia|part|parts|score|staff|tab|voices))(?=\\()",
+          "begin": "(#(?:chords|cue|divisi|dynamics|figured-bass|global|lyrics|movement|numerals|only|ossia|part|staff|tab|voices))(?=\\()",
           "beginCaptures": {"1": {"name": "keyword.control.rastrum"}},
           "end": "(?<=\\))",
           "patterns": [{"include": "#arguments"}]
         },
         {
           "name": "keyword.control.rastrum",
-          "match": "#(?:chords|cue|divisi|dynamics|figured-bass|global|include|let|lyrics|movement|numerals|only|ossia|part|parts|score|set|show|staff|tab|voices)(?![A-Za-z0-9_-])"
+          "match": "#(?:chords|cue|divisi|dynamics|figured-bass|global|include|let|lyrics|movement|numerals|only|ossia|part|set|show|staff|tab|voices)(?![A-Za-z0-9_-])"
         }
       ]
     },
@@ -392,7 +419,7 @@
         },
         {
           "name": "invalid.deprecated.rastrum",
-          "match": "#(?:style|voice|tacet)(?=[(\\[])|\\\\(?:[A-Za-z_][A-Za-z0-9_-]*|[<>!])|[{}]"
+          "match": "#(?:style|score|parts|voice|tacet)(?=[(\\[])|\\\\(?:[A-Za-z_][A-Za-z0-9_-]*|[<>!])|[{}]"
         }
       ]
     },

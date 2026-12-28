@@ -136,7 +136,7 @@ fn movement_doc(work: &Document, mi: usize, roster: &[PartDef], sources: &Source
             Builder::push(diags, sources, Diagnostic::warning(sources, e.span, format!("`{}` is ignored inside a movement", e.key)))
                 .code(W0006)
                 .note("it applies to the whole work")
-                .help("set it at the top level, or in `#score[ … ]` / `#parts[ … ]`");
+                .help("set it at the top level, or in `#set score(…)` / `#set part(…)`");
         } else {
             d.style.push(e.clone());
         }
@@ -547,8 +547,8 @@ mod tests {
     #[test]
     fn part_scores_of_several_players() {
         // A shared part score is a file of the players' parts, engraved with the
-        // parts template: written pitch, multi-bar rests, `#parts[ … ]` settings.
-        let src = "#parts[ #set info(subtitle: [Parts]) ]\n#score[ #set info(subtitle: [Score]) ]\n#part(flute1)[ c''1 | R*3 | c1 ]\n#part(flute2)[ a'1 | R*3 | a1 ]";
+        // parts template: written pitch, multi-bar rests, `#set part(…)` settings.
+        let src = "#set part(info: (subtitle: [Parts]))\n#set score(info: (subtitle: [Score]))\n#part(flute1)[ c''1 | R*3 | c1 ]\n#part(flute2)[ a'1 | R*3 | a1 ]";
         let out = engrave(src, &Options { template: Some("parts".into()), ..Default::default() }).unwrap();
         assert_eq!(out.header.get("subtitle").and_then(|v| v.as_str()), Some("Parts"));
         assert_eq!(out.parts.len(), 2);
@@ -557,9 +557,9 @@ mod tests {
         // With movements too: a movement where none of them play is still listed.
         let out = engrave(REEDS, &Options { template: Some("parts".into()), ..Default::default() }).unwrap();
         assert_eq!(out.movements.len(), 3);
-        // `#parts(…, of: …)` points to the file.
-        let bad = format!("#parts(flutes, of: (@flute1, @flute2))\n{src}");
-        assert!(errors(&engrave(&bad, &Options::default())).iter().any(|e| e.contains("of:")));
+        // `of:` is no setting of a part score.
+        let bad = format!("#set part(of: (@flute1, @flute2))\n{src}");
+        assert!(errors(&engrave(&bad, &Options::default())).iter().any(|e| e.contains("there is no element `of`")));
     }
 
     #[test]

@@ -61,9 +61,9 @@ the same music, so the same parts can be engraved as any of them.
   columns: 2,
   table.header([Template], [What it changes]),
   [`score`],
-  [nothing: the file's own settings and its `#score[ … ]` block],
+  [nothing: the file's own settings and its `#set score(…)`],
   [`parts`],
-  [written pitch, uncondensed, multi-bar rests, the file's `#parts[ … ]` blocks and cues, and the #cross-link("/layout/parts.typ", reference: <the-part-layout>)[part layout]: the part's name at the top left instead of before each system, a running header and page numbers in the outer top corners. See also #cross-link("/layout/parts.typ", reference: <part-scores-of-several-players>)[part scores of several players]],
+  [written pitch, uncondensed, multi-bar rests, the file's `#set part(…)` settings and cues, and the #cross-link("/layout/parts.typ", reference: <the-part-layout>)[part layout]: the part's name at the top left instead of before each system, a running header and page numbers in the outer top corners. See also #cross-link("/layout/parts.typ", reference: <part-scores-of-several-players>)[part scores of several players]],
   [`lead-sheet`],
   [concert pitch, `bars-per-system: 4`, no instrument names (`#show names: none`)],
   [`blank`],
@@ -74,11 +74,11 @@ The lead-sheet template's settings come before the file's own, so the file can
 change any of them: `#transpose(written)` keeps a lead sheet for B♭
 instruments at written pitch, and `#set layout(bars-per-system: 2)` or
 `#set names(show: full)` overrides the template. A lead sheet does not read
-`#score[ … ]` or `#parts[ … ]` blocks.
+`#set score(…)` or `#set part(…)`.
 
 The parts template is the one a single player's part score uses. Its settings
 come after the file's, so a part score is always uncondensed unless the
-file's `#parts[ … ]` block says otherwise.
+file's `#set part(…)` says otherwise.
 
 A file that is a shared part score, such as two flutes on one stand, says so
 itself:
@@ -97,18 +97,18 @@ so `rastrum compile flutes.ras` engraves it as a part score with no
 == Where the template is set
 <where-the-template-is-set>
 The template is chosen before anything else is read: it decides whether the
-`#score[ … ]` or `#parts[ … ]` blocks apply. So `template:` goes at the top of
-the main file, or in a file it includes at the top level. In an output block or
+`#set score(…)` or `#set part(…)` applies. So `template:` goes at the top of
+the main file, or in a file it includes at the top level. In `#set score(…)`, `#set part(…)` or
 a movement it is an error:
 
 #example(fail: true, ```rastrum
-#parts[ #set layout(template: "lead-sheet") ]
+#set part(layout: (template: "lead-sheet"))
 #part(flute)[ c1 ]
 ```)
 
 `bars-per-system` and any other layout setting may go wherever other
-engraving settings go, including `#score[ … ]` and `#parts[ … ]`:
-`#parts[ #set layout(bars-per-system: 4) ]` gives every part score four bars
+engraving settings go, including `#set score(…)` and `#set part(…)`:
+`#set part(layout: (bars-per-system: 4))` gives every part score four bars
 a system.
 
 == The command line and Typst win

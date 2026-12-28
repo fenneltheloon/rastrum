@@ -13,7 +13,5 @@
 #include "parts/piano.ras"
 
 // The full score on A4; the part scores on A5 with bar numbers on every bar.
-#score[ #set page(paper: "a4") ]
-#parts[
-  #set page(paper: "a5") #set bar-numbers(show: all)
-]
+#set score(page: (paper: "a4"))
+#set part(page: (paper: "a5"), bar-numbers: (show: all))

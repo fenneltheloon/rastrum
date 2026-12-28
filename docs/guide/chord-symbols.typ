@@ -740,7 +740,7 @@ In Typst you can restyle them with
 `styles: (chord: (font: "Inter", weight: "bold"))`.
 
 `#show chords: none` leaves out every chord symbol and the room it takes; in
-`#score[ … ]` or `#parts[ … ]`, only from that output. `#set chords(system: none)` leaves
+`#set score(…)` or `#set part(…)`, only from that output. `#set chords(system: none)` leaves
 out the system-wide line alone.
 
 A bar with a chord symbol is never part of a multi-bar rest. Cues show the
