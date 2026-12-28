@@ -40,6 +40,8 @@ let svg = out.to_combined_svg(4.0, 8.0); // standalone SVG of all systems
   [draw diagnostics as rustc does; `files` is a `diagnostic::Files` (`SourceFiles`, `MapFiles`, or your own)],
   [`codes::explain(code)`, `codes::CODES`],
   [the explanation of each diagnostic code],
+  [`musicxml::export(src, loader, &Options) -> Result<MusicXml, …>`],
+  [the score as #cross-link("/integration/musicxml.typ")[MusicXML]: a file for each movement (`files[].xml`)],
   [`missing_includes(src, &files)`],
   [included paths not yet in `files` (for hosts without file access)],
   [`resolve_style(&doc, &sources, &opts, &mut diags) -> Style`],

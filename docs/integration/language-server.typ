@@ -179,8 +179,9 @@ URI.
   [uri, position],
   [`true` if the note there is drawn; highlights it in the preview],
   [`rastrum.export`],
-  [uri, `"pdf"` | `"svg"` | `"png"`],
-  [`{ "path" }`, next to the main file],
+  [uri, `"pdf"` | `"svg"` | `"png"` | `"musicxml"` | `"mxl"`],
+  [`{ "path" }`, next to the main file. For MusicXML also `"paths"`, a file for each
+    movement],
   [`rastrum.exportParts`],
   [uri],
   [`{ "path" }`, the folder of part scores: the whole project's full score and

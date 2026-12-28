@@ -28,6 +28,7 @@ mod jamb;
 mod lines;
 mod slice;
 mod tab;
+pub(crate) use tab::fret_labels;
 mod techniques;
 
 /// Space between a clef change drawn before a barline and the barline.
@@ -304,7 +305,7 @@ fn break_glyph(a: Articulation, t: Option<&Tweak>) -> Option<(&'static str, f64)
 }
 
 /// The accidentals an ornament shows: of its lower and of its upper note.
-fn ornament_accidentals(a: Articulation, e: &Event, t: Option<&Tweak>) -> (Option<i8>, Option<i8>) {
+pub(crate) fn ornament_accidentals(a: Articulation, e: &Event, t: Option<&Tweak>) -> (Option<i8>, Option<i8>) {
     let read = |name: &str| match t.and_then(|t| t.opt(name))? {
         "double-flat" => Some(-2),
         "flat" => Some(-1),
@@ -616,27 +617,7 @@ pub const UNBROKEN: f64 = 1.0e5;
 const SPLIT_MARK_WIDTH: f64 = 1.0;
 
 pub fn engrave(score: &Score, style: &Style, page: &PageOut, opts: &Options) -> Output {
-    let mut e = Engraver {
-        s: score,
-        st: style,
-        page,
-        o: opts,
-        ed: defaults(),
-        shapes: vec![],
-        beams: vec![],
-        units: vec![],
-        unit_of_measure: vec![],
-        active: vec![],
-        cue_up: vec![],
-        hs: style.notes.notehead_scale,
-        cur: Default::default(),
-        finger_edges: Default::default(),
-        chords: BTreeMap::new(),
-        system_chord_widths: vec![],
-        system_chord_bass: vec![],
-        whole: vec![],
-        octave_reach: vec![],
-    };
+    let mut e = Engraver::new(score, style, page, opts);
     e.compute_chords();
     e.compute_activity();
     e.compute_shapes();
@@ -663,6 +644,54 @@ pub fn engrave(score: &Score, style: &Style, page: &PageOut, opts: &Options) -> 
     };
     out.systems = slice::draw_systems(&e, &systems);
     out
+}
+
+/// What the engraving decides about notes and staves before anything has a
+/// place on the page, for exporting the score (see [`crate::musicxml`]).
+pub(crate) struct Notated {
+    /// [staff][voice][event]: where its stem points, if it has one.
+    pub stems: Vec<Vec<Vec<Option<Dir>>>>,
+    /// [staff][voice][event]: a rest that is left out, as another voice's
+    /// music or rest stands for it.
+    pub hidden: Vec<Vec<Vec<bool>>>,
+    /// [staff][voice]: the events under each beam.
+    pub beams: Vec<Vec<Vec<Vec<usize>>>>,
+    /// [staff][voice][event][head]: the glyph of each notehead.
+    pub heads: Vec<Vec<Vec<Vec<&'static str>>>>,
+    /// Which staves show the system-wide chord symbols.
+    pub chord_staves: Vec<bool>,
+    /// The parts each bracket joins, first and last.
+    pub brackets: Vec<(usize, usize)>,
+}
+
+pub(crate) fn notated(score: &Score, style: &Style, page: &PageOut, opts: &Options) -> Notated {
+    let mut e = Engraver::new(score, style, page, opts);
+    e.compute_activity();
+    e.compute_shapes();
+    let voices = || score.staves.iter().enumerate().map(|(si, st)| st.voices.iter().enumerate().map(move |(vi, v)| (si, st, vi, v)));
+    let stem = |si: usize, st: &Staff, vi: usize, ei: usize| match &st.tab {
+        Some(tab) => tab.rhythms.then(|| e.tab_dir(si, vi, ei)),
+        None => e.shapes[si][vi][ei].stem,
+    };
+    Notated {
+        stems: voices().map(|vs| vs.map(|(si, st, vi, v)| (0..v.events.len()).map(|ei| stem(si, st, vi, ei)).collect()).collect()).collect(),
+        hidden: e.shapes.iter().map(|st| st.iter().map(|v| v.iter().map(|sh| sh.hidden).collect()).collect()).collect(),
+        beams: e.beams.iter().map(|st| st.iter().map(|v| v.iter().map(|g| g.events.clone()).collect()).collect()).collect(),
+        heads: voices()
+            .map(|vs| {
+                vs.map(|(si, st, vi, v)| {
+                    let glyphs = |(ei, ev): (usize, &Event)| {
+                        let up = stem(si, st, vi, ei) != Some(Dir::Down);
+                        ev.heads.iter().map(|h| e.head_glyph_of(si, ev, h, up)).collect()
+                    };
+                    v.events.iter().enumerate().map(glyphs).collect()
+                })
+                .collect()
+            })
+            .collect(),
+        chord_staves: e.system_chord_staves(&score.staves.iter().map(|st| st.ossia.is_none()).collect::<Vec<_>>()),
+        brackets: e.bracket_groups(),
+    }
 }
 
 /// A planned system: a range of units and the stretch factor.
@@ -714,6 +743,31 @@ struct Prefix {
 }
 
 impl<'a> Engraver<'a> {
+    /// An engraver that has worked nothing out yet.
+    fn new(score: &'a Score, style: &'a Style, page: &'a PageOut, opts: &'a Options) -> Engraver<'a> {
+        Engraver {
+            s: score,
+            st: style,
+            page,
+            o: opts,
+            ed: defaults(),
+            shapes: vec![],
+            beams: vec![],
+            units: vec![],
+            unit_of_measure: vec![],
+            active: vec![],
+            cue_up: vec![],
+            hs: style.notes.notehead_scale,
+            cur: Default::default(),
+            finger_edges: Default::default(),
+            chords: BTreeMap::new(),
+            system_chord_widths: vec![],
+            system_chord_bass: vec![],
+            whole: vec![],
+            octave_reach: vec![],
+        }
+    }
+
     fn head_w(&self, log: u8) -> f64 {
         glyph(head_glyph(log, Notehead::Normal)).width() * self.hs
     }

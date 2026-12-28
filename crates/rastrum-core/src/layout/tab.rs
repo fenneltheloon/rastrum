@@ -13,7 +13,9 @@ use crate::ast::{Articulation, Technique};
 use crate::instruments::Notehead;
 use crate::model::{Dir, EvKind, Event, Head};
 use crate::render::{text_width, Canvas, Drawn};
+use crate::pitch::Frac;
 use crate::rules::FieldValue;
+use crate::style::Style;
 use crate::tweak::{self, Obj, Tweak};
 use crate::glyphs::glyph;
 
@@ -870,72 +872,18 @@ impl<'a> Engraver<'a> {
             mi >= m_first && mi <= m_last
         };
         let mut labels: Vec<(f64, String, Drawn)> = vec![];
-        let tuning_text = |t: &crate::fretted::Tuning, at: crate::pitch::Frac, changed: bool| -> Option<String> {
-            let std = fr.standard_at(at);
-            if !changed && std == Some(t) {
-                return None;
-            }
-            let names = t.names();
-            let n = names.len();
-            // Strings that differ from standard tuning, as "6 = D"; all of
-            // them when the string count differs.
-            match std {
-                Some(sd) if sd.len() == n => {
-                    let sn = sd.names();
-                    let diff: Vec<String> = (0..n).filter(|&i| names[i] != sn[i] || t.strings[n - 1 - i].open != sd.strings[n - 1 - i].open).map(|i| format!("{} = {}", n - i, names[i])).collect();
-                    if diff.is_empty() {
-                        Some("Standard tuning".into())
-                    } else {
-                        Some(diff.join("  "))
-                    }
+        for (t, label, tuning) in fret_labels(fr, self.st) {
+            let x = if t.is_zero() {
+                if !plan.first || m_first != 0 {
+                    continue;
                 }
-                _ => Some(format!("Tuning: {}", names.join(" "))),
-            }
-        };
-        let capo_text = |n: u8| -> String {
-            if n == 0 {
-                "Capo off".into()
-            } else if self.st.capo.roman {
-                format!("Capo {}", roman(n))
+                x0 + plan.prefix
+            } else if in_sys(t) {
+                self.x_of(plan, t, s.measure_at(t))
             } else {
-                format!("Capo {n}")
-            }
-        };
-        if plan.first && m_first == 0 {
-            let x = x0 + plan.prefix;
-            let mut parts = vec![];
-            if self.st.tab.tuning_label {
-                if let Some(t) = fr.tuning_at(crate::pitch::Frac::ZERO) {
-                    if let Some(l) = tuning_text(&t, crate::pitch::Frac::ZERO, false) {
-                        parts.push(l);
-                    }
-                }
-            }
-            let capo = fr.capo_at(crate::pitch::Frac::ZERO);
-            if self.st.capo.label && capo > 0 {
-                parts.push(capo_text(capo));
-            }
-            if !parts.is_empty() {
-                labels.push((x, parts.join("   "), Drawn::Tuning(crate::pitch::Frac::ZERO)));
-            }
-        }
-        for (t, tuning) in &fr.tunings {
-            if t.is_zero() || !in_sys(*t) || !self.st.tab.tuning_label {
                 continue;
-            }
-            // An instrument taken up is standard, with no capo, unless it says.
-            if tuning.len() == 0 {
-                continue;
-            }
-            if let Some(l) = tuning_text(tuning, *t, !fr.taken_up_at(*t)) {
-                labels.push((self.x_of(plan, *t, s.measure_at(*t)), l, Drawn::Tuning(*t)));
-            }
-        }
-        for (t, n) in &fr.capos {
-            if t.is_zero() || !in_sys(*t) || !self.st.capo.label || *n == 0 && fr.taken_up_at(*t) {
-                continue;
-            }
-            labels.push((self.x_of(plan, *t, s.measure_at(*t)), capo_text(*n), Drawn::Capo(*t)));
+            };
+            labels.push((x, label, if tuning { Drawn::Tuning(t) } else { Drawn::Capo(t) }));
         }
         // Labels at the same place share a line.
         labels.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -1105,4 +1053,59 @@ mod tests {
         assert_eq!(svg("#part(guitar)[ #notehead(slash)[ b4~ b b b ] ]").matches(SLASH).count(), 7);
         assert_eq!(svg("#part(guitar)[ #tab(show: tab) #notehead(slash)[ b4~ b b b ] ]").matches(SLASH).count(), 4);
     }
+}
+
+/// The tuning and capo labels of a fretted part: when, the text, and whether
+/// it is (also) about the tuning.
+pub(crate) fn fret_labels(fr: &crate::model::Frets, st: &Style) -> Vec<(Frac, String, bool)> {
+    let tuning_text = |t: &crate::fretted::Tuning, at: Frac, changed: bool| -> Option<String> {
+        let std = fr.standard_at(at);
+        if !changed && std == Some(t) {
+            return None;
+        }
+        let names = t.names();
+        let n = names.len();
+        // Strings that differ from standard tuning, as "6 = D"; all of
+        // them when the string count differs.
+        match std {
+            Some(sd) if sd.len() == n => {
+                let sn = sd.names();
+                let diff: Vec<String> = (0..n).filter(|&i| names[i] != sn[i] || t.strings[n - 1 - i].open != sd.strings[n - 1 - i].open).map(|i| format!("{} = {}", n - i, names[i])).collect();
+                if diff.is_empty() {
+                    Some("Standard tuning".into())
+                } else {
+                    Some(diff.join("  "))
+                }
+            }
+            _ => Some(format!("Tuning: {}", names.join(" "))),
+        }
+    };
+    let capo_text = |n: u8| -> String {
+        if n == 0 {
+            "Capo off".into()
+        } else if st.capo.roman {
+            format!("Capo {}", roman(n))
+        } else {
+            format!("Capo {n}")
+        }
+    };
+    let mut labels = vec![];
+    let tuning = fr.tuning_at(Frac::ZERO).filter(|_| st.tab.tuning_label).and_then(|t| tuning_text(&t, Frac::ZERO, false));
+    let capo = Some(fr.capo_at(Frac::ZERO)).filter(|c| st.capo.label && *c > 0).map(capo_text);
+    let first: Vec<String> = [tuning, capo].into_iter().flatten().collect();
+    if !first.is_empty() {
+        labels.push((Frac::ZERO, first.join("   "), true));
+    }
+    if st.tab.tuning_label {
+        // An instrument taken up is standard, with no capo, unless it says.
+        for (t, tuning) in fr.tunings.iter().filter(|t| !t.0.is_zero() && t.1.len() > 0) {
+            labels.extend(tuning_text(tuning, *t, !fr.taken_up_at(*t)).map(|l| (*t, l, true)));
+        }
+    }
+    if st.capo.label {
+        for (t, n) in fr.capos.iter().filter(|c| !c.0.is_zero() && !(c.1 == 0 && fr.taken_up_at(c.0))) {
+            labels.push((*t, capo_text(*n), false));
+        }
+    }
+    labels
 }

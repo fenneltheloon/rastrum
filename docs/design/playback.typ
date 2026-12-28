@@ -53,9 +53,9 @@ them) that say how a library plays each technique: a keyswitch for #emph[pizz.],
 a CC for mutes. The performance is plain data, memoized like the other
 phases, and tested on its own.
 
-Output at this stage: `rastrum midi score.ras` (a Standard MIDI File) and
-MusicXML export, which also give NotePerformer and MuseSounds users a path
-through Dorico, Sibelius or MuseScore.
+Output at this stage: `rastrum midi score.ras` (a Standard MIDI File).
+NotePerformer and MuseSounds users already have a path through Dorico, Sibelius
+or MuseScore with the #cross-link("/integration/musicxml.typ")[MusicXML export].
 
 == 2. The player
 <2-the-player>

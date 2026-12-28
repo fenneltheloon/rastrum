@@ -29,6 +29,8 @@ system-typst = []
 [dependencies]
 clap = { version = "4.6.10", features = ["derive", "wrap_help"] }
 crossbeam-channel = "0.5"
+# Compressed MusicXML (.mxl) is a zip file.
+flate2 = "1"
 lsp-server = "0.7"
 lsp-types = "0.95"
 notify = "8"

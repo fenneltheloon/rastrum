@@ -153,6 +153,20 @@ one). Empty for a work without `#movement` blocks.
 ]
 ```
 
+== `musicxml`
+<musicxml-function>
+The score as #cross-link("/integration/musicxml.typ")[MusicXML], as a list with one entry
+for each movement: `(movement, handle, title, xml)`, the last the text of the
+file. Without movements the list has one entry, whose other fields are `none`.
+Takes `engrave`'s arguments. A Typst document cannot write files, but it can
+attach the text to the PDF:
+
+```typst
+#for m in musicxml(read("quartet.ras")) {
+  pdf.attach("quartet-" + str(m.movement) + ".musicxml", bytes(m.xml), mime-type: "application/vnd.recordare.musicxml+xml")
+}
+```
+
 == `engrave`
 <engrave>
 Runs the engraver and returns the raw result as a dictionary (see
