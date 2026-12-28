@@ -2733,13 +2733,24 @@ impl<'l> Parser<'l> {
         let touches = self.attached_to_previous(start);
         self.pos += len;
         let after = self.peek();
-        // `(` and `[` after a bare mark start a slur or beam: `fermata( d)`.
+        // `(` after a bare mark starts a slur: `fermata( d)`.
         let wants_args = self.at_args(entry) || (after == Some('[') && entry.body != commands::Body::None && !entry.is_mark() && articulation_named(entry.name()).is_none());
         if wants_args {
             let sp = self.g(start, start);
             self.error_in(start, start + name.len(), format!("`{name}` with {} needs its `#`", if after == Some('(') { "arguments" } else { "content" }))
                 .code(E0004)
                 .suggest(sp, "#", "write the command with `#`, as in Typst");
+        } else if after == Some('[') {
+            // Neither content nor clearly a beam.
+            let sp = self.g(self.pos, self.pos);
+            let mut e = self
+                .error_in(start, start + name.len() + 1, format!("`{name}` without `#` cannot have brackets"))
+                .code(E0004)
+                .suggest(sp, " ", "to beam the notes in the brackets, add a space");
+            if entry.body != commands::Body::None {
+                e = e.help(format!("to put it on each note in the brackets, write `#{name}[ … ]`"));
+            }
+            drop(e);
         } else if touches {
             let sp = self.g(start, start);
             self.error_in(start, start + name.len(), format!("missing space before `{name}`")).code(E0003).suggest(sp, " ", "it is separate from the note: add a space");
@@ -5820,6 +5831,14 @@ mod tests {
         assert!(one("c4 #note(rotate: 20)").contains("20"));
         assert!(one("c4 #note()").contains("`#note` needs an option"));
         assert!(one("c4 #prall(colour: red)").contains("colour"));
+        // A bare command has no brackets: neither content nor a beam.
+        for src in ["c8 fermata[ d e]", "c8 fermata[d e]", "c8 ped[ d e]"] {
+            assert!(one(src).contains("without `#` cannot have brackets"), "{src}");
+        }
+        assert!(one("c8 fermata[ d e]").contains("`#fermata[ … ]`"));
+        let beam = |src: &str| notes(&format!("#part(violin)[ {src} ]")).iter().position(|i| matches!(i, Item::BeamStart { postfix: false }));
+        assert_eq!([beam("c8 fermata [d e]"), beam("c8 fermata [ d e]"), beam("c8 #fermata [d e]")], [Some(2); 3]);
+        assert_eq!(beam("c8 #fermata[ d e ]"), None);
     }
 
     #[test]

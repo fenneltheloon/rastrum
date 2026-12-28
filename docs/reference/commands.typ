@@ -32,7 +32,8 @@ whitespace: `c4 fermata`, `f# fermata`, `#mark[A] c1`. (`c4fermata` and
 `#p#<` are errors that show the spaced spelling.) A word that is a note keeps
 meaning the note, and on a percussion staff a drum name such as `open` is the
 drum. Writing `#` on a command without arguments is allowed too (`#fermata`).
-Commands may touch brackets: `[a8 fermata( b)]`.
+A command may touch the brackets of the beams and slurs around it, except an opening
+`[`: `[a8 fermata( b)]`.
 
 Dynamics and hairpins attach to their note with `-` instead: `c4-p`, `c4-f`,
 `c4-mf<`, `c4-<`, `e2-!`, `c4-f-<`. The `-` sets them apart from notes, so
@@ -46,8 +47,9 @@ also takes the options `scale`, `dx`, `dy`, `rotate`, `skew`, `origin`, `color`,
 #cross-link("/guide/adjusting.typ")[Adjusting one object]. Text arguments may be quoted
 (`#part(violin, name: "Violin I")`). As in Typst, the parentheses and brackets must follow the
 name directly, without a space. After a mark, a `(` that holds no option starts
-a slur, `c4 #fermata( d e)`, and a bare mark leaves a following `[` alone, so
-`c8 fermata[ d e]` starts a beam where `#fermata[ d e ]` puts one on each note. In text content, write `\]` for a literal `]`.
+a slur, `c4 #fermata( d e)`. A bare command never has brackets: `fermata[ d e ]`
+is an error. Write `#fermata[ d e ]` to put a fermata on each note, or
+`fermata [d e]`, with a space, for a beam after it. In text content, write `\]` for a literal `]`.
 
 An unknown name, or a misspelt one, is an error with a suggestion. The old
 LilyPond-style `\name` spelling is an error too, and the message names the new
