@@ -1,0 +1,105 @@
+//! What the editor remembers between runs, in
+//! `<config folder>/rastrum/editor.json`.
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+use crate::theme::Choice;
+
+pub const CODE_FONT: &str = "Noto Sans Mono";
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Settings {
+    pub theme: Choice,
+    /// The code's font family.
+    pub code_font: String,
+    pub code_size: f32,
+    pub explorer: bool,
+    pub problems: bool,
+    /// Whether the code is shown, and how many previews.
+    pub code: bool,
+    pub previews: usize,
+    /// Previews one above the other, not side by side.
+    pub stacked: bool,
+    /// The share of the explorer, of the code beside the previews, and of
+    /// each preview in what is left.
+    pub ratios: Vec<f32>,
+    pub follow_cursor: bool,
+    pub sync_scroll: bool,
+    /// The last session.
+    pub folder: Option<PathBuf>,
+    pub open: Vec<PathBuf>,
+    pub active: usize,
+    pub recent: Vec<PathBuf>,
+    pub window: (f32, f32),
+    /// The setup window was shown.
+    pub set_up: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            theme: Choice::Auto,
+            code_font: CODE_FONT.into(),
+            code_size: 14.0,
+            explorer: true,
+            problems: false,
+            code: true,
+            previews: 1,
+            stacked: false,
+            ratios: vec![],
+            follow_cursor: true,
+            sync_scroll: false,
+            folder: None,
+            open: vec![],
+            active: 0,
+            recent: vec![],
+            window: (1360.0, 860.0),
+            set_up: false,
+        }
+    }
+}
+
+fn file() -> Option<PathBuf> {
+    let dir = std::env::var_os("RASTRUM_EDITOR_CONFIG").map(PathBuf::from).or_else(|| Some(dirs::config_dir()?.join("rastrum")))?;
+    Some(dir.join("editor.json"))
+}
+
+impl Settings {
+    /// The settings kept, or the defaults.
+    pub fn load() -> Settings {
+        file().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    }
+
+    pub fn save(&self) {
+        let Some(f) = file() else { return };
+        let write = || -> std::io::Result<()> {
+            std::fs::create_dir_all(f.parent().expect("a folder"))?;
+            let tmp = f.with_extension("json.tmp");
+            std::fs::write(&tmp, serde_json::to_string_pretty(self)?)?;
+            std::fs::rename(&tmp, &f)
+        };
+        if let Err(e) = write() {
+            eprintln!("cannot write {}: {e}", f.display());
+        }
+    }
+
+    pub fn remember(&mut self, folder: &std::path::Path) {
+        self.recent.retain(|r| r != folder);
+        self.recent.insert(0, folder.to_path_buf());
+        self.recent.truncate(8);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn older_settings_still_load() {
+        let s: Settings = serde_json::from_str(r#"{ "theme": "dark", "codeSize": 16, "gone": 1 }"#).unwrap();
+        assert_eq!((s.theme, s.code_size, s.code_font.as_str(), s.previews), (Choice::Dark, 16.0, CODE_FONT, 1));
+    }
+}

@@ -1,0 +1,32 @@
+[package]
+name = "rastrum-editor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+# Built from a checkout; not on crates.io.
+publish = false
+description = "The Rastrum desktop editor: a file explorer, the source and a live preview side by side"
+
+[dependencies]
+dirs = "6"
+iced = { version = "0.14", default-features = false, features = ["wgpu", "tiny-skia", "x11", "wayland", "thread-pool", "image-without-codecs", "advanced", "markdown", "crisp", "web-colors", "linux-theme-detection"] }
+fontdb = "0.23"
+notify = "8"
+open = "5"
+rastrum-cli.workspace = true
+rastrum-core.workspace = true
+rastrum-ide.workspace = true
+rastrum-install = { path = "../rastrum-install" }
+rfd = "0.15"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+syntect = { version = "5.3", default-features = false, features = ["parsing", "yaml-load", "regex-fancy"] }
+unicode-segmentation = "1"
+
+# The menu bar of the system. Linux has none for windows like these: there
+# the editor draws its own.
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+muda = { version = "0.17", default-features = false }
+

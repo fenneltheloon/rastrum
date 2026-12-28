@@ -5,11 +5,6 @@
 //! In a terminal it is an interactive (ratatui) interface; `--yes` runs the
 //! same steps without asking, for scripts.
 
-mod editors;
-mod env;
-mod exec;
-mod fonts;
-mod plan;
 mod tui;
 
 use std::io::IsTerminal;
@@ -18,9 +13,10 @@ use std::process::ExitCode;
 
 use clap::Parser;
 
-use editors::EditorId;
-use exec::{Event, Outcome};
-use plan::{Options, TypstInfo, TypstSource};
+use rastrum_install::editors::{self, EditorId};
+use rastrum_install::exec::{self, Event, Outcome};
+use rastrum_install::plan::{self, Options, TypstInfo, TypstSource};
+use rastrum_install::{env, fonts};
 
 #[derive(Parser)]
 #[command(
@@ -72,6 +68,13 @@ struct Cli {
     /// engraver's code).
     #[arg(long)]
     rebuild_plugin: bool,
+    /// Also build and install the desktop editor, `rastrum-editor`.
+    #[arg(long)]
+    desktop_editor: bool,
+    /// Also install the documentation for reading offline: the desktop
+    /// editor's Help menu opens it.
+    #[arg(long)]
+    offline_docs: bool,
     /// List the editors found on this computer and exit.
     #[arg(long)]
     list_editors: bool,
@@ -138,8 +141,11 @@ fn real_main(cli: Cli) -> Result<ExitCode, String> {
         build: !cli.no_build,
         typst: cli.typst,
         root: cli.root.clone(),
+        bin: None,
         typst_package: !cli.no_typst_package,
         rebuild_plugin: cli.rebuild_plugin,
+        desktop_editor: cli.desktop_editor,
+        docs: cli.offline_docs,
         languages: match &cli.languages {
             Some(list) => fonts::parse_languages(list)?,
             // Some of these fonts are large: a script asks for them by name.
