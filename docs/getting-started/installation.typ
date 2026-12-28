@@ -342,8 +342,13 @@ Emacs, Zed, JetBrains IDEs, Helix and Notepad++.
 
 = The Typst package
 <the-typst-package>
-The package lives in `typst/rastrum` (`lib.typ` and the compiled engraver,
-`rastrum.wasm`). Install it as a local package:
+Each release is submitted to #link("https://typst.app/universe")[Typst Universe].
+A version that is listed there needs no installation: import it as
+`@preview/rastrum:<version>`, and Typst downloads it.
+
+For a version that is not listed, or to use your own checkout, install it as a
+local package. It lives in `typst/rastrum` (`lib.typ` and the compiled engraver,
+`rastrum.wasm`):
 
 ```sh
 # macOS

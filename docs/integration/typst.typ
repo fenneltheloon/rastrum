@@ -7,6 +7,11 @@
 #import "@local/rastrum:0.1.0": score, rastrum-blocks
 ```
 
+`@local` is the package as you #cross-link("/getting-started/installation.typ", reference: <the-typst-package>)[installed it yourself].
+Versions listed on #link("https://typst.app/universe")[Typst Universe] need no
+installation: import them as `@preview/rastrum:<version>`. The `rastrum` command
+takes both.
+
 = Functions
 <functions>
 == `score`

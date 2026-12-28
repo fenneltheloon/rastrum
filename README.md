@@ -41,7 +41,7 @@ rastrum instruments sax                       # browse instrument defaults
 rastrum new quartet.ras --instruments violin,violin,viola,cello
 ```
 
-In a Typst document (copy or symlink `typst/rastrum` to your local package directory as `rastrum/0.1.0`):
+In a Typst document (import versions listed on [Typst Universe](https://typst.app/universe) as `@preview/rastrum:<version>`; for others, copy or symlink `typst/rastrum` to your local package directory as `rastrum/0.1.0`):
 
 ```typst
 #import "@local/rastrum:0.1.0": score, rastrum-blocks

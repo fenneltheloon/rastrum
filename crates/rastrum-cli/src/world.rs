@@ -15,7 +15,7 @@ use typst::{Library, LibraryExt, World, WorldExt};
 use typst_kit::fonts::FontStore;
 use typst_layout::PagedDocument;
 
-use crate::bundle::{unpack, PKG_LIB, PKG_TOML, PKG_WASM};
+use crate::bundle::{unpack, PKG_LIB, PKG_SYNTAX, PKG_TOML, PKG_VERSION, PKG_WASM};
 
 /// The fonts of the current font configuration.
 fn fonts() -> &'static FontStore {
@@ -67,11 +67,12 @@ impl RWorld {
     pub fn new(root: PathBuf, main_text: String, virtual_main: bool) -> RWorld {
         let mut memory = HashMap::new();
         for ns in ["local", "preview"] {
-            let spec: PackageSpec = format!("@{ns}/rastrum:0.1.0").parse().unwrap();
+            let spec: PackageSpec = format!("@{ns}/rastrum:{PKG_VERSION}").parse().unwrap();
             let file = |p: &str| RootedPath::new(VirtualRoot::Package(spec.clone()), VirtualPath::new(p).unwrap()).intern();
             memory.insert(file("/lib.typ"), Bytes::new(PKG_LIB.as_bytes().to_vec()));
             memory.insert(file("/typst.toml"), Bytes::new(PKG_TOML.as_bytes().to_vec()));
             memory.insert(file("/rastrum.wasm"), Bytes::new(PKG_WASM.to_vec()));
+            memory.insert(file("/rastrum.sublime-syntax"), Bytes::new(PKG_SYNTAX.to_vec()));
         }
         let main = project_id("/__main__.typ");
         if virtual_main {

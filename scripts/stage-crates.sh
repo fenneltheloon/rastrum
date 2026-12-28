@@ -24,5 +24,5 @@ mkdir -p "$core" "$ide" "$cli/typst-package"
 for d in "$core" "$ide" "$cli"; do cp "$root/LICENSE" "$d/"; done
 cp -R "$root/assets/bravura" "$core/bravura"
 cp -R "$root/assets/fonts" "$cli/fonts"
-cp "$root/typst/rastrum/lib.typ" "$root/typst/rastrum/typst.toml" "$root/typst/rastrum/rastrum.wasm" "$cli/typst-package/"
+for f in lib.typ typst.toml rastrum.wasm rastrum.sublime-syntax; do cp "$root/typst/rastrum/$f" "$cli/typst-package/"; done
 echo "staged crates/rastrum-{core,ide,cli}/bundled"

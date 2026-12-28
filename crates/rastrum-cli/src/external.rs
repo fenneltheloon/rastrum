@@ -24,9 +24,6 @@ use crate::bundle;
 /// The oldest Typst whose output rastrum's package is written for.
 pub const MIN_VERSION: (u32, u32) = (0, 15);
 
-/// The package's version, as Typst documents import it (`@local/rastrum:0.1.0`).
-const PKG_VERSION: &str = "0.1.0";
-
 static CONFIGURED: OnceLock<Option<PathBuf>> = OnceLock::new();
 
 /// Set the Typst to run: `--typst`, else `RASTRUM_TYPST`. Call once, before
@@ -120,7 +117,7 @@ fn support() -> Result<&'static Path, String> {
     DIR.get_or_init(|| {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        (bundle::PKG_LIB, bundle::PKG_TOML, bundle::PKG_WASM).hash(&mut h);
+        (bundle::PKG_LIB, bundle::PKG_TOML, bundle::PKG_WASM, bundle::PKG_SYNTAX).hash(&mut h);
         // The fonts too, so a rastrum that bundles another set unpacks its own.
         bundle::FONTS.iter().for_each(|(name, packed)| (name, packed.len()).hash(&mut h));
         let dir = cache_dir().join(format!("typst-{}-{:016x}", env!("CARGO_PKG_VERSION"), h.finish()));
@@ -133,11 +130,12 @@ fn support() -> Result<&'static Path, String> {
         let tmp = dir.with_extension(format!("tmp-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         for ns in ["local", "preview"] {
-            let pkg = tmp.join("packages").join(ns).join("rastrum").join(PKG_VERSION);
+            let pkg = tmp.join("packages").join(ns).join("rastrum").join(bundle::PKG_VERSION);
             std::fs::create_dir_all(&pkg).map_err(err)?;
             std::fs::write(pkg.join("lib.typ"), bundle::PKG_LIB).map_err(err)?;
             std::fs::write(pkg.join("typst.toml"), bundle::PKG_TOML).map_err(err)?;
             std::fs::write(pkg.join("rastrum.wasm"), bundle::PKG_WASM).map_err(err)?;
+            std::fs::write(pkg.join("rastrum.sublime-syntax"), bundle::PKG_SYNTAX).map_err(err)?;
         }
         let fonts = tmp.join("fonts");
         std::fs::create_dir_all(&fonts).map_err(err)?;
@@ -438,7 +436,7 @@ impl Job {
         self.compile(&self.main, &pages, "pdf", ppi)?;
         let n = self.query_pages()?;
         let sheets = self.root.join("__booklet__.typ");
-        let doc = format!("#import \"@local/rastrum:0.1.0\": booklet\n#booklet(read(\"/__pages__.pdf\", encoding: none), pages: {n})\n");
+        let doc = format!("#import \"@local/rastrum:{}\": booklet\n#booklet(read(\"/__pages__.pdf\", encoding: none), pages: {n})\n", bundle::PKG_VERSION);
         std::fs::write(&sheets, doc).map_err(|e| format!("cannot write {}: {e}", sheets.display()))?;
         let result = self.compile(&sheets, out, fmt, ppi);
         let _ = std::fs::remove_file(&sheets);
