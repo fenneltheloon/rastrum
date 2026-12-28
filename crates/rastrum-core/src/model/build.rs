@@ -493,6 +493,28 @@ fn settle(key: u128, input: &SettleInput) -> PartSettled {
             if key { &mut st.sources.keys } else { &mut st.sources.times }.push((t, span));
         }
     }
+    // Tuplets of nothing but rests.
+    if style.tuplets.rests == "collapse" {
+        let mut told = vec![];
+        for st in &mut staves {
+            for v in &mut st.voices {
+                for (span, rests, mixed) in collapse_rest_tuplets(v, &st.bars) {
+                    // A tab staff has the same music as its notation.
+                    if told.contains(&span) {
+                        continue;
+                    }
+                    told.push(span);
+                    let (what, label) = if mixed { ("one of these tuplets holds only rests", "its rests are shown as") } else { ("this tuplet holds only rests", "shown as") };
+                    cx.warn(span, what)
+                        .code(W0025)
+                        .label(format!("{label} `{rests}`, without the tuplet"))
+                        .help(format!("write `{rests}` for the rests, outside the tuplet"))
+                        .note("`#set tuplets(rests: written)` shows such tuplets as written");
+                }
+            }
+        }
+        steps.end(cx.diags);
+    }
     // Instrument changes: from the bar line when only rests come before them
     // in their bar; the new instrument's clefs; the warnings in the music.
     if !parts[0].changes.is_empty() {
@@ -727,6 +749,7 @@ fn finish(input: &FinishInput) -> PartFinished {
     // ── per staff post-processing ──
     // Bars split between systems (`#break` inside a bar): notes across the
     // break are tied over it, as over a barline.
+    let pickup_values = style.rests.pickup == "duration";
     let shared_cuts: Vec<Frac> = measures.iter().filter(|m| m.split_start).map(|m| m.start).collect();
     for staff in staves.iter_mut() {
         // And over this part's own barlines inside a cadenza.
@@ -736,8 +759,8 @@ fn finish(input: &FinishInput) -> PartFinished {
         cuts.dedup();
         let part = &parts[staff.part];
         for v in &mut staff.voices {
-            split_at_barlines(v, &staff.bars, &cuts);
-            measure_rests_from_bar_rests(v, &staff.bars);
+            split_at_barlines(v, &staff.bars, &cuts, pickup_values);
+            measure_rests_from_bar_rests(v, &staff.bars, pickup_values);
         }
         let place = staff.place.clone();
         // Written keys per bar, and the interval that takes concert pitch to

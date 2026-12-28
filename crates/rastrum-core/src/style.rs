@@ -411,6 +411,7 @@ style_group!(NameStyle, "names", "Instrument names", "Instrument names at the st
 style_group!(TupletStyle, "tuplets", "Tuplets", "Tuplet brackets and numbers." {
     bracket: String = s("auto"); "`auto` (only when the tuplet is not exactly one beam), `always` or `never`."
     number: String = s("number"); "`number` (3), `ratio` (3:2) or `none`."
+    rests: String = s("collapse"); "A tuplet that holds only rests: `collapse` (the rests it lasts, without the tuplet: a full-bar rest where it fills a bar) or `written` (its own rests, with the bracket and number)."
     number_font: String = s("text"); "`text` (italic digits of the text font, which `#show tuplets: set text(…)` restyles) or `music` (the music font's own tuplet digits, bold italic in Bravura)."
     size: f64 = 2.1; "Text size of the numbers. The default makes the digits 1.5 spaces high (*Behind Bars*, p. 193)."
     bracket_thickness: f64 = 0.16; "Bracket line thickness."
@@ -419,6 +420,7 @@ style_group!(TupletStyle, "tuplets", "Tuplets", "Tuplet brackets and numbers." {
 style_group!(RestStyle, "rests", "Rests", "Full-bar and multi-bar rests, and rests of several voices on a staff." {
     multi_rests: String = s("auto"); "Combine consecutive empty bars into multi-bar rests: `auto` (in single-part scores and extracted parts), `on` or `off`."
     multi_rest_width: f64 = 14.0; "Width of a multi-bar rest."
+    pickup: String = s("duration"); "A rest that fills a pickup bar (`#partial`), `R` or a single written rest: `duration` (rests of the pickup's own length), `whole` (a centred whole rest, as in any other bar) or `hidden` (nothing)."
     voice_bar_rests: bool = false; "Show a voice's full-bar rest in a bar that other voices on the staff fill. Normally it is left out, and the other voices take the stems of a staff without it; strict counterpoint shows it for every voice (*Behind Bars*, pp. 312–313)."
     share: bool = true; "Draw one rest where voices on the same staff rest together for the same value. `false` gives each voice its own, as in strict counterpoint (*Behind Bars*, pp. 37 and 528)."
 });
@@ -1105,6 +1107,7 @@ const CATEGORY_OF_KEY: &[(&str, Category)] = {
         ("rests.multi-rest-width", Engraving),
         ("rests.voice-bar-rests", Notation),
         ("rests.share", Notation),
+        ("rests.pickup", Notation),
         ("bar-repeats.number-size", Engraving),
         ("bar-repeats.number-gap", Engraving),
         ("count.size", Engraving),
@@ -1197,6 +1200,8 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("condense.order", &["register", "players"]),
     ("tab.show", &["both", "notation", "tab"]),
     ("tuplets.number-font", &["text", "music"]),
+    ("tuplets.rests", &["collapse", "written"]),
+    ("rests.pickup", &["duration", "whole", "hidden"]),
     ("clefs.changes", &["anywhere", "barlines"]),
     ("clefs.octave-label-font", &["music", "text"]),
     ("fingering.placement", &["auto", "above", "below", "left"]),
