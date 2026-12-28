@@ -3946,10 +3946,17 @@ impl<'a> Engraver<'a> {
     }
 
     fn draw_graces(&self, c: &mut Canvas, x: f64, e: &Event, sh: &Shape, top_line: i32) {
+        // One adjustment for the whole group, or one for each of its notes.
+        let first = tweak::rest(&e.graces[0].tweak);
+        let whole = e.graces.iter().all(|g| g.tweak == e.graces[0].tweak);
+        c.tweaked(first.as_ref().filter(|_| whole), None, |c| self.draw_graces_in(c, x, e, sh, top_line, !whole));
+    }
+
+    /// `each`: the notes are adjusted one by one.
+    fn draw_graces_in(&self, c: &mut Canvas, x: f64, e: &Event, sh: &Shape, top_line: i32, each: bool) {
         let ns = &self.st.notes;
-        let gs = ns.grace_scale * Self::k(e);
         let n = e.graces.len();
-        let hw = glyph("noteheadBlack").width() * self.hs * gs;
+        let size_of = |g: &crate::model::GraceNote| ns.grace_scale * Self::k(e) * tweak::size(&g.tweak);
         let gl = self.grace_layout(e);
         // Left edge of the main note with its accidentals and fingerings.
         let mut main_left = sh.head_dx.iter().cloned().fold(0.0, f64::min);
@@ -3965,12 +3972,15 @@ impl<'a> Engraver<'a> {
         let gx0 = x + main_left - gl.width;
         let acc_color = Style::color(&self.st.accidentals.color);
         let beamed = n > 1 && self.st.beams.grace_beams && e.graces.iter().all(|g| g.log >= 4);
-        let stem_len = ns.stem_length * gs + 0.4;
         // Stem x and head extremes per grace.
         let mut stems = vec![];
         for ((gn, hx), acc_dx) in e.graces.iter().zip(&gl.head_x).zip(&gl.acc_dx) {
             let gx = gx0 + hx;
+            let gs = size_of(gn);
+            let hw = glyph("noteheadBlack").width() * self.hs * gs;
+            let stem_len = ns.stem_length * gs + 0.4;
             let hg = head_glyph(3, Notehead::Normal);
+            let mark = c.mark();
             let hi = gn.heads.iter().map(|h| h.pos).max().unwrap_or(0);
             let lo = gn.heads.iter().map(|h| h.pos).min().unwrap_or(0);
             if gn.prebend {
@@ -4007,11 +4017,15 @@ impl<'a> Engraver<'a> {
                 c.line(gx - GRACE_LEDGER, ypos(p), gx + hw + GRACE_LEDGER, ypos(p), self.st.staves.ledger_line_thickness);
                 p -= 2;
             }
+            if each {
+                c.adjust(&mark, tweak::rest(&gn.tweak).as_ref(), None);
+            }
             let sx = gx + hw - ns.stem_thickness * gs / 2.0;
             stems.push((sx, ypos(lo) - 0.1, ypos(hi) - stem_len, gn.log));
         }
         let st_t = ns.stem_thickness * 0.8;
         if beamed {
+            let gs = size_of(&e.graces[0]);
             // One beam over all grace notes, sloped gently with the melody.
             let (xa, xb) = (stems[0].0, stems.last().unwrap().0);
             let dy = (stems.last().unwrap().2 - stems[0].2).clamp(-0.6, 0.6);
@@ -4038,12 +4052,17 @@ impl<'a> Engraver<'a> {
             }
         } else {
             for (s, gn) in stems.iter().zip(&e.graces).filter(|(_, g)| !g.prebend) {
+                let gs = size_of(gn);
+                let mark = c.mark();
                 c.line(s.0, s.1, s.0, s.2, st_t);
                 if let Some(fg) = flag_glyph(gn.log.max(4), true) {
                     c.glyph_scaled(fg, s.0 - ns.stem_thickness * gs / 2.0, s.2, gs, gs);
                 }
                 if gn.slash {
                     c.line(s.0 - 0.7, s.2 + 1.6, s.0 + 0.9, s.2 + 0.4, ns.stem_thickness);
+                }
+                if each {
+                    c.adjust(&mark, tweak::rest(&gn.tweak).as_ref(), None);
                 }
             }
         }
@@ -4349,6 +4368,9 @@ impl<'a> Engraver<'a> {
             }
             let colors: Vec<Option<String>> = stems.iter().map(|s| self.note_color(&v.events[s.0])).collect();
             let shared = colors.first().filter(|c0| colors.iter().all(|c| c == *c0)).cloned().flatten();
+            // As with the colour, a beam fades with its notes, or goes with them.
+            let look = |s: &(usize, f64, f64)| v.events[s.0].tweak(Obj::Event).map_or((1.0, false), |t| (t.opacity, t.hide));
+            let faded = stems.first().map(look).filter(|l| stems.iter().all(|s| look(s) == *l)).unwrap_or((1.0, false));
             let mark = c.mark();
             let before = c.set_color(Style::color(&bs.color).or(shared).or_else(|| c.color.clone()));
             let half_stem = stem_t / 2.0;
@@ -4391,6 +4413,7 @@ impl<'a> Engraver<'a> {
             // Its height and slope are those of its line, so the stems reach it.
             let rest = own.map(|t| Tweak { dy: 0.0, rotate: 0.0, ..t.unscaled() });
             c.adjust(&mark, rest.as_ref(), None);
+            c.adjust(&mark, Some(&Tweak { opacity: faded.0, hide: faded.1, ..Tweak::default() }), None);
         }
     }
 
@@ -6581,6 +6604,193 @@ pub(crate) fn beam_event_groups(st: &Staff, vi: usize, bs: &crate::style::BeamSt
 #[cfg(test)]
 mod tests {
     use crate::{engrave, Options};
+
+    /// Music with each object in its long form: `@` is where its options go.
+    const OBJECTS: &[(&str, &str)] = &[
+        ("p", "c4 #p(@) d e f"),
+        ("<", "c4 #<(@) d e f-f"),
+        (">", "c4 #>(@) d e f-p"),
+        ("cresc", "c4 #cresc(@) d e f | g1-f"),
+        ("dim", "c4 #dim(@) d e f | g1-p"),
+        ("staccato", "c4 #staccato(@) d2."),
+        ("tenuto", "c4 #tenuto(@) d2."),
+        ("accent", "c4 #accent(@) d2."),
+        ("marcato", "c4 #marcato(@) d2."),
+        ("staccatissimo", "c4 #staccatissimo(@) d2."),
+        ("fermata", "c4 #fermata(long, @) d2."),
+        ("trill", "c4 #trill(flat, @) d2."),
+        ("turn", "c4 #turn(@) d2."),
+        ("mordent", "c4 #mordent(@) d2."),
+        ("prall", "c4 #prall(@) d2."),
+        ("upbow", "c4 #upbow(@) d2."),
+        ("downbow", "c4 #downbow(@) d2."),
+        ("retake", "c4 #retake(@) d2."),
+        ("harmonic", "c4 #harmonic(@) d2."),
+        ("open", "c4 #open(@) d2."),
+        ("stopped", "c4 #stopped(@) d2."),
+        ("snap", "c4 #snap(@) d2."),
+        ("breath", "c4 #breath(@) d2."),
+        ("caesura", "c4 #caesura(@) d2."),
+        ("slide", "c4 #slide(@) g'2."),
+        ("bend", "c4 #bend(1/2, @) g'2."),
+        ("prebend", "c4 #prebend(1, @) g'2."),
+        ("vibrato", "#vibrato(@)[ c4 d e f ]"),
+        ("palm-mute", "#palm-mute(@)[ c4 d e f ]"),
+        ("let-ring", "c4 #let-ring(@) r2."),
+        ("markup", "c4 #text(@)[dolce] d2."),
+        ("ped", "c4 #ped(@) d2 #pedup e4"),
+        ("pedup", "c4 #ped d2 #pedup(@) e4"),
+        ("line", "#line(@)[ c4 d e f ]"),
+        ("vline", "<c e g>4 #vline(@) d2."),
+        ("key", "#key(D, @) c1"),
+        ("time", "#time(3/4, @) c2."),
+        ("clef", "#clef(bass, @) c1"),
+        ("tempo", "#tempo(4=96, @)[Allegro] c1"),
+        ("barline", "c1 #barline(double, @) c1"),
+        ("bar-number", "c1 | #bar-number(show: true, @) c1"),
+        ("mark", "#mark(@)[A] c1"),
+        ("segno", "#segno(@) c1"),
+        ("coda", "#coda(@) c1"),
+        ("volta", "#volta(1, @) c1 :|"),
+        ("bar-repeat", "c1 | #bar-repeat(@) | c1"),
+        ("cue", "#cue(@oboe, @)[ R ]"),
+        ("count", "#count(1, @)[ c1 | c1 ]"),
+        ("slashes", "#slashes(@) | c1"),
+        ("ottava", "#ottava(1, @) c''1 #ottava(0)"),
+        ("8va", "#8va(@) c''1 #loco"),
+        ("8vb", "#8vb(@) c1 #loco"),
+        ("15ma", "#15ma(@) c''1 #loco"),
+        ("stem", "c4 #stem(@) d2."),
+        ("note", "c4 #note(@) d2."),
+        ("rest", "r4 #rest(@) d2."),
+        ("accidental", "c#4 #accidental(@) d2."),
+        ("dots", "c4. #dots(@) d8 e2"),
+        ("flag", "c8 #flag(@) r r4 r2"),
+        ("tie", "c2 #tie(@) c"),
+        ("slur", "#slur(@)[ c4 d e f ]"),
+        ("beam", "c8 #beam(@) d e f g2"),
+        ("notehead", "c4 #notehead(@) d2."),
+        ("divisi", "#divisi(@)[ e1 ][ c1 ]"),
+        ("grace", "#grace(@)[d16 e] c1"),
+        ("acciaccatura", "#acciaccatura(@)[d8] c1"),
+        ("appoggiatura", "#appoggiatura(@)[d8] c1"),
+        ("tuplet", "#tuplet(3:2, @)[ c4 d e ] f2"),
+        ("tuning", "#tuning(preset: drop-d, @) c1"),
+        ("capo", "#capo(fret: 2, @) c1"),
+        ("position", "#position(5, @) c1"),
+        ("fingering", "c4 #finger(@)[1] d2."),
+        ("rh", "c4 #rh(@) d2."),
+        ("lh", "c4 #lh(@) d2."),
+        ("hand", "c4 #hand(left, @) d2."),
+        ("sul", "#sul(g, @)[ c1 ]"),
+        ("barre", "#barre(5, @)[ c1 ]"),
+        ("pedals", "#pedals(\"d c# bb | eb f g a\", @) d1"),
+        ("registration", "#registration(sw: \"Oboe 8'\", @) c1"),
+        ("manual", "#manual(sw, @) c1"),
+        ("stops", "c4 #stops(add: \"Trumpet 8'\", @) d2."),
+        ("drawbars", "#drawbars(\"88 8000 000\", @) c1"),
+        ("instrument-change", "r1 | #instrument-change(piccolo, @) c1"),
+        ("chords", "#chords(@)[ C7 s2. ] c1"),
+        ("chord-symbol", "#chords[ #chord-symbol(@)[C7] s2. ] c1"),
+        ("lyrics", "c1 #lyrics(@)[ la ]"),
+        ("lyric", "c1 #lyrics[ #lyric(@)[la] ]"),
+        ("attacca", "c1 |. #attacca(@)"),
+    ];
+
+    /// `music` with `opts` for its object, engraved on an instrument that has
+    /// it: the notation and its texts as one SVG.
+    fn object_svg(music: &str, opts: &str) -> String {
+        let part = ["bend(", "tuning", "capo", "position", "barre", "palm-mute"].iter().any(|c| music.contains(c));
+        let id = match () {
+            _ if part => "guitar",
+            _ if music.contains("#pedals") => "harp",
+            _ if music.contains("#drawbars") => "drawbar-organ",
+            _ if ["registration", "manual", "stops"].iter().any(|c| music.contains(c)) => "organ",
+            _ if music.contains("instrument-change") => "flute",
+            _ if music.contains("lyric") => "soprano",
+            _ => "violin",
+        };
+        let music = if opts.is_empty() {
+            // These do nothing without options, and say so.
+            let idle = ["note", "rest", "accidental", "dots", "flag", "stem", "beam", "notehead"].map(|n| format!(" #{n}(@)"));
+            idle.iter().fold(music.to_string(), |m, i| m.replace(i, "")).replace(", @)", ")").replace("(@)", "()")
+        } else {
+            music.replace("@)", &format!("{opts})"))
+        };
+        let src = match () {
+            _ if music.contains("#attacca") => format!("#movement[ #part(violin)[ {music} ] ] #movement[ #part(violin)[ c1 ] ]"),
+            _ if music.contains("#cue") => format!("#set cues(in-score: true) #part(oboe)[ c1 ] #part(violin)[ {music} ]"),
+            _ => format!("#part({id})[ {music} ]"),
+        };
+        let out = engrave(&src, &Options::default()).unwrap_or_else(|d| panic!("{music}: {d:?}"));
+        assert!(out.diagnostics.is_empty(), "{music}: {:?}", out.diagnostics);
+        out.to_combined_svg(4.0, 10.0)
+    }
+
+    /// Every object takes the options they share, and they show.
+    #[test]
+    fn every_object_can_be_adjusted() {
+        let mut wrong = vec![];
+        for c in crate::commands::COMMANDS.iter().filter(|c| c.object) {
+            let Some((name, music)) = OBJECTS.iter().find(|o| c.names.contains(&o.0)) else {
+                wrong.push(format!("`#{}` takes options but is not in the test's list", c.name()));
+                continue;
+            };
+            let plain = object_svg(music, "");
+            let svg = object_svg(music, "color: rgb(\"#12ab34\"), opacity: 37%");
+            for shown in ["#12ab34", r#"opacity="0.37""#] {
+                if plain.contains(shown) || !svg.contains(shown) {
+                    wrong.push(format!("{name}: {shown}"));
+                }
+            }
+            for opts in ["scale: 1.5", "scale: (x: 0.5)", "dx: 1", "dy: -1", "rotate: 20deg", "skew: 10deg", "origin: left + bottom, rotate: 20deg", "hide: true"] {
+                // A beam always reaches its first and last stem.
+                if object_svg(music, opts) == plain && (*name, opts) != ("beam", "scale: (x: 0.5)") {
+                    wrong.push(format!("{name}: {opts} changes nothing"));
+                }
+            }
+            if object_svg(music, "scale: 1, dx: 0, rotate: 0deg, opacity: 100%, hide: false") != plain {
+                wrong.push(format!("{name}: options that change nothing"));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// The y (up is negative) of the first `glyph` drawn, from the middle line.
+    fn glyph_y(src: &str, glyph: &str) -> f64 {
+        let out = engrave(src, &Options::default()).unwrap_or_else(|d| panic!("{d:?}"));
+        let sys = &out.systems[0];
+        let tag = sys.svg.split("<use").find(|t| t.contains(&format!("#g-{glyph}\""))).unwrap_or_else(|| panic!("{glyph}: {}", sys.svg));
+        let y = match tag.split_once("translate(") {
+            Some((_, at)) => at.split([' ', ')']).nth(1),
+            None => tag.split_once(" y=\"").unwrap().1.split('"').next(),
+        };
+        y.unwrap().parse::<f64>().unwrap() - sys.staves[0]
+    }
+
+    #[test]
+    fn options_of_one_mark() {
+        let bar = |m: &str| format!("#part(violin)[ {m} ]");
+        // The side of the staff.
+        assert!(glyph_y(&bar("c'4 #accent(placement: above) d2."), "articAccentAbove") < -2.0);
+        assert!(glyph_y(&bar("c'4 #prall(placement: below) d2."), "ornamentShortTrill") > 2.0);
+        assert!(glyph_y(&bar("c'4 #p(placement: above) d2."), "dynamicPiano") < -2.0);
+        // Signs and accidentals.
+        glyph_y(&bar("c4 #fermata(long) d2."), "fermataLongAbove");
+        glyph_y(&bar("c4 #mordent(lower: sharp) d2."), "accidentalSharp");
+        glyph_y(&bar("c#4 #accidental(brackets: true) d2."), "accidentalBracketLeft");
+        // A bar number of its own.
+        let numbers = |m: &str| texts(&bar(m), &Options::default()).iter().filter(|t| t.role == "measure-number").map(|t| t.text.clone()).collect::<Vec<_>>();
+        assert_eq!(numbers("c1 | #bar-number(show: true) d1 | e1"), ["2"]);
+        assert!(numbers("c1 | d1 | e1").is_empty());
+        // The long form without options is the short one.
+        for (long, short) in [("c4 #p(@) d2.", "c4-p d2."), ("c4 #<(@) d2.-f", "c4-< d2.-f"), ("c4 #accent(@) d2.", "c4> d2."), ("c2 #tie(@) c", "c2~ c"), ("#slur(@)[ c4 d e2 ]", "c4( d e2)"), ("#beam(@)[ c8 d e f ] g2", "[c8 d e f] g2"), ("c1 #barline(double, @) c1", "c1 || c1")] {
+            assert_eq!(object_svg(long, "dx: 0"), object_svg(short, ""), "{long}");
+        }
+        // Options with content reach every note in it.
+        let svg = object_svg("#accent(@)[ c4 d e f ]", "color: rgb(\"#12ab34\")");
+        assert_eq!(svg.matches("<g fill=\"#12ab34\"").count(), 4, "{svg}");
+    }
 
     fn attacca_is_markup(t: &[crate::render::TextItem]) -> bool {
         t.iter().any(|i| i.text == "attacca" && i.markup)

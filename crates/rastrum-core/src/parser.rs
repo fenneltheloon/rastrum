@@ -1874,7 +1874,8 @@ impl<'l> Parser<'l> {
     /// runs beside the staff from where it is written; at the top level it is
     /// the score's system-wide chord line.
     fn chords_line(&mut self, start: usize) -> Option<Item> {
-        let args = if self.peek() == Some('(') { self.struct_args() } else { vec![] };
+        let mut args = if self.peek() == Some('(') { self.struct_args() } else { vec![] };
+        let tweak = commands::lookup("chords").and_then(|(entry, _)| self.take_tweak(&mut args, entry));
         let mut place = None;
         for a in &args {
             match (a.name.as_deref(), a.text.trim()) {
@@ -1891,7 +1892,7 @@ impl<'l> Parser<'l> {
                 }
                 (Some(k), _) => {
                     let k = k.to_string();
-                    self.arg_error(a, format!("`#chords` has no option `{k}`")).label("unknown option").help("the only option is `place`");
+                    self.arg_error(a, format!("`#chords` has no option `{k}`")).label("unknown option").help("the options are `place` and those every object takes (`color`, `scale`, …)");
                 }
             }
         }
@@ -1903,6 +1904,10 @@ impl<'l> Parser<'l> {
         self.chord_symbols -= 1;
         let whole = self.sp(start);
         self.check_chords_line(&items, whole);
+        let items = match tweak {
+            Some(t) => each_symbol(items, &t),
+            None => items,
+        };
         Some(Item::ChordsLine { place, items, span: whole })
     }
 
@@ -3385,7 +3390,7 @@ impl<'l> Parser<'l> {
             "dots" => Adjusted::Dots,
             "flag" => Adjusted::Flag,
             "beam" if call.body.is_none() => Adjusted::Beam,
-            "stem" if call.body.is_some() || call.tweak.is_some() => {
+            "stem" if call.body.is_some() || call.args.is_empty() && call.options || call.tweak.is_some() => {
                 let dir = match call.get(0, "direction").cloned() {
                     None => None,
                     Some(a) => match a.text.as_str() {
@@ -3446,7 +3451,7 @@ impl<'l> Parser<'l> {
         self.check_args(written, call, entry);
         let passage = matches!(call.body, Some(Content::Music(_)));
         let tweak = call.tweak.take().unwrap_or_default();
-        if *tweak == Tweak::default() && !matches!(what, Adjusted::Stem(Some(_))) && call.args.is_empty() {
+        if !call.options {
             self.error(start, format!("`#{written}` needs an option")).code(E0008).help(format!("e.g. `#{written}(color: red)` or `#{written}(dy: -0.5)`"));
         }
         let cmd = self.cmd(Command::Adjust { what, tweak, passage }, start);
@@ -3521,6 +3526,7 @@ impl<'l> Parser<'l> {
             self.bump();
             self.arg_list(&mut args);
         }
+        let written_without = args.is_empty();
         let tweak = self.take_tweak(&mut args, entry);
         let call = Call { args, ..Call::default() };
         self.check_args(written, &call, entry);
@@ -3531,7 +3537,7 @@ impl<'l> Parser<'l> {
         if let Some(a) = call.named("color").cloned() {
             look.color = Some(self.look_value("noteheads.color", &a)?);
         }
-        if look == HeadLook::default() {
+        if written_without {
             self.error(start, format!("`#{written}` needs a shape, a colour or another option")).code(E0008).help("e.g. `#notehead(x)`, `#notehead(diamond, color: red)` or `#notehead(color: blue)`");
             return None;
         }
@@ -4087,6 +4093,7 @@ impl<'l> Parser<'l> {
         if self.at_args(entry) {
             self.bump();
             self.arg_list(&mut call.args);
+            call.options = !call.args.is_empty();
             call.tweak = self.take_tweak(&mut call.args, entry);
             // `#line(dashed)@a`: the name may follow the arguments too.
             if named_span && call.span_id.is_none() && self.peek() == Some('@') {
@@ -5542,6 +5549,8 @@ struct Call {
     span_id: Option<String>,
     /// The options that adjust the object, taken out of `args`.
     tweak: Tw,
+    /// Options were written, if only `scale: 1`.
+    options: bool,
 }
 
 impl Call {
@@ -5775,6 +5784,42 @@ mod tests {
     fn error_messages(src: &str) -> Vec<String> {
         let (_, diags, _) = parse(src);
         diags.iter().filter(|d| d.is_error()).map(|d| d.full_text()).collect()
+    }
+
+    #[test]
+    fn options_or_a_slur() {
+        let kinds = |src: &str| {
+            notes(&format!("#part(violin)[ {src} ]"))
+                .iter()
+                .map(|i| match i {
+                    Item::Note { .. } => "note",
+                    Item::SlurStart { .. } => "(",
+                    Item::SlurEnd { .. } => ")",
+                    Item::Cmd { cmd: Command::TweakNext(_), .. } => "tweak",
+                    Item::Cmd { cmd: Command::Adjust { .. }, .. } => "adjust",
+                    _ => "mark",
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(kinds("c4 #accent( d)"), ["note", "mark", "(", "note", ")"]);
+        assert_eq!(kinds("c4 #accent(d e)"), ["note", "mark", "(", "note", "note", ")"]);
+        assert_eq!(kinds("c4 #accent(scale: 1.2) d"), ["note", "tweak", "mark", "note"]);
+        assert_eq!(kinds("c4 #fermata(long)( d)"), ["note", "tweak", "mark", "(", "note", ")"]);
+        assert_eq!(kinds("#accent[ c4 d ] e"), ["note", "mark", "note", "mark", "note"]);
+        assert_eq!(kinds("c4 #note(color: red) #note(dx: 1)[ d e ]"), ["note", "adjust", "note", "adjust", "note", "adjust"]);
+    }
+
+    #[test]
+    fn option_errors() {
+        let one = |src: &str| {
+            let e = error_messages(&format!("#part(violin)[ {src} ]"));
+            assert_eq!(e.len(), 1, "{src}: {e:?}");
+            e[0].clone()
+        };
+        assert!(one("c4 #prall(scale: big)").contains("`big` is not a value of `scale`"));
+        assert!(one("c4 #note(rotate: 20)").contains("20"));
+        assert!(one("c4 #note()").contains("`#note` needs an option"));
+        assert!(one("c4 #prall(colour: red)").contains("colour"));
     }
 
     #[test]
@@ -6427,6 +6472,26 @@ fn own_value(p: &commands::Param, v: &str) -> Result<Option<String>, String> {
             }
         }
     }
+}
+
+/// A chords line with each of its symbols adjusted by `outer` as well.
+fn each_symbol(line: Vec<Item>, outer: &Tweak) -> Vec<Item> {
+    let mut out: Vec<Item> = Vec::with_capacity(line.len() * 2);
+    for item in line {
+        match item {
+            Item::Tuplet { num, den, unit, items, span } => out.push(Item::Tuplet { num, den, unit, items: each_symbol(items, outer), span }),
+            Item::ChordSymbol(_, span) => {
+                if let Some(Item::Cmd { cmd: Command::TweakNext(own), .. }) = out.last_mut() {
+                    **own = std::mem::take(&mut **own).within(outer);
+                } else {
+                    out.push(Item::Cmd { cmd: Command::TweakNext(Box::new(outer.clone())), span });
+                }
+                out.push(item);
+            }
+            item => out.push(item),
+        }
+    }
+    out
 }
 
 /// `music` with `mark` after each of its notes and slashes (`notes`) and

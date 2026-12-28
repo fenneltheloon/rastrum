@@ -185,3 +185,6 @@ For the whole score, each group of the notation has a colour setting:
 Text, such as staff text, tempo marks and lyrics, is coloured with a show-set
 rule, as in Typst: `#show tempo: set text(fill: red)` (see #cross-link("/layout/rules.typ")[set and show
 rules]).
+
+To adjust one note, or its accidental, stem, flag, dots or beam, see
+#cross-link("/guide/adjusting.typ")[Adjusting one object].

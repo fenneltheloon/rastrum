@@ -3420,7 +3420,8 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
             Command::AutoBeam(on) => self.auto_beam = on,
             Command::BeamGroups(g) => self.beat_groups = g,
             // Handled for the whole movement when the work is assembled.
-            Command::Attacca(_) => {}
+            // `work` prints it, with its adjustment.
+            Command::Attacca(_) => self.tweak_next = None,
             Command::Transpose(_) => {
                 self.cx.warn(span, "`#transpose` has no effect here").code(W0006).help("put it at the top level of the file");
             }

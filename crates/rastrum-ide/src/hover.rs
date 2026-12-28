@@ -198,6 +198,8 @@ mod tests {
     #[test]
     fn hovers() {
         assert!(at("#part(flute)[ c4 #ferm|ata ]").unwrap().contains("#fermata"));
+        assert!(at("#part(flute)[ c4 #prall(sca|le: 1.1) ]").unwrap().contains("Size relative"));
+        assert!(at("#part(flute)[ c4 #pra|ll ]").unwrap().contains("As every object: `scale`"));
         assert!(at("#set beams(thick|ness: 0.6)").unwrap().contains("beams.thickness"));
         assert!(at("#part(vio|lin1)[ c1 ]").unwrap().contains("Violin"));
         assert!(at("#part(flute)[ r1 #instrument-ch|ange(piccolo) c1 ]").unwrap().contains("#instrument-change"));

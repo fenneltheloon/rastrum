@@ -140,7 +140,7 @@ module.exports = grammar({
     fingering: _ => token.immediate(prec(3, /([-^_][0-9tThRL][0-9]*)+|\+[pimacex1-5]+/)),
     articulation: _ => token.immediate(prec(1, /[*_>^.-]/)),
 
-    number: _ => token(/[0-9]+(\.[0-9]+)?(pt|mm|cm|in|em|sp|%)?/),
+    number: _ => token(/[0-9]+(\.[0-9]+)?(pt|mm|cm|in|em|sp|deg|rad|%)?/),
     word: _ => token(/[A-Za-z_À-￿][A-Za-z_À-￿]*('[A-Za-z]+)?(-[A-Za-z_À-￿]+)*/),
     punctuation: _ => token(prec(-1, /[^\s\[\]()"#@|<>~A-Za-z0-9\/]+|[<>]/)),
   },

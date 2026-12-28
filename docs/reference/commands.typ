@@ -40,11 +40,14 @@ Dynamics and hairpins attach to their note with `-` instead: `c4-p`, `c4-f`,
 #cross-link("/guide/dynamics.typ")[Dynamics and hairpins].
 
 Arguments are separated by commas. Named arguments (`enclosure: circle`)
-override a style setting for that one instance. Text arguments may be quoted
+override a style setting for that one instance. Every object of the notation
+also takes the options `scale`, `dx`, `dy`, `rotate`, `skew`, `origin`, `color`,
+`opacity` and `hide`, shown as `…` in the signatures: see
+#cross-link("/guide/adjusting.typ")[Adjusting one object]. Text arguments may be quoted
 (`#part(violin, name: "Violin I")`). As in Typst, the parentheses and brackets must follow the
-name directly, without a space. Commands that take no arguments leave a
-following `(` or `[` alone, so `c4 ped( d e)` starts a slur and `c8 ped[ d e]`
-a beam. In text content, write `\]` for a literal `]`.
+name directly, without a space. After a mark, a `(` that holds no option starts
+a slur, `c4 #fermata( d e)`, and a bare mark leaves a following `[` alone, so
+`c8 fermata[ d e]` starts a beam where `#fermata[ d e ]` puts one on each note. In text content, write `\]` for a literal `]`.
 
 An unknown name, or a misspelt one, is an error with a suggestion. The old
 LilyPond-style `\name` spelling is an error too, and the message names the new

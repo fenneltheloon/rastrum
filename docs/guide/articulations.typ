@@ -54,6 +54,19 @@ the `articulations` style group:
 #part(violin)[ c4* d> e^ f fermata ]
 ```
 
+To change one mark, write it with options: its size, side, position or colour,
+the shape of a fermata, breath mark or caesura, and the accidentals of a turn or
+mordent. A mark with music in brackets goes on each of its notes:
+
+```rastrum
+#part(violin)[
+  c'4 #prall(scale: 1.4) d #accent(placement: below, color: red) e #turn(slashed, upper: flat) f #mordent(lower: sharp) |
+  #staccato[ g8 f e d ] c4 #breath(tick) c #fermata(long) |.
+]
+```
+
+#cross-link("/guide/adjusting.typ")[Adjusting one object] lists the options.
+
 See the #cross-link("/reference/commands.typ", reference: <articulations>)[command reference] for the full list.
 
 Fingerings attach the same way as these marks; see #cross-link("/guide/fingering.typ")[Fingering].

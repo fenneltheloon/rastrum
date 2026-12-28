@@ -64,6 +64,7 @@
   "segno" "sf" "sffz" "sfp" "sfz" "slashed-grace" "slashes" "snap" "snappizz" "staccatissimo"
   "staccato" "staff" "stem" "stemauto" "stemdown" "stemup" "stopped" "stops" "sul" "sustainOff"
   "sustainOn" "tab" "tablature" "tempo" "tenuto" "text" "time" "times" "tr" "transpose" "trill"
+  "barline" "bar-number" "note" "rest" "accidental" "dots" "flag" "tie" "slur" "beam" "lyric" "chord-symbol"
   "tuning" "tuplet" "turn" "unped" "upbow" "voiceOne" "voiceTwo" "voices" "vline" "volta"
   "pppppp" "ppppp" "pppp" "ffff" "fffff" "ffffff" "sfpp" "sfzp" "pf"
   "bend" "gliss" "glissando" "let-ring" "lv" "palm-mute" "prebend" "slide" "vibrato"))

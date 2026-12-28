@@ -434,7 +434,7 @@
 }
 
 /// `body` in the colour and opacity that the text `t` is adjusted to
-/// (`#expr(color: red, opacity: 50%)[dolce]`), which win over the rules.
+/// (`#text(color: red, opacity: 50%)[dolce]`), which win over the rules.
 #let _tinted(body, t) = {
   let color = t.at("color", default: none)
   let opacity = t.at("opacity", default: none)
@@ -458,6 +458,16 @@
   let body = box(width: 5000pt, height: 5000pt, f(0pt, 0pt))
   let at = (origin: top + left)
   place(top + left, dx: x, dy: y, rotate(calc.atan2(a, b), ..at, skew(ax: slant, ..at, scale(x: sx * 100%, y: sy * 100%, ..at, body))))
+}
+
+/// A line of text set flush right, adjusted by `fx` about the end of its
+/// baseline. It keeps its place.
+#let _adjusted-line(line, fx, sp) = {
+  hide(line)
+  if fx.at("opacity", default: 1) > 0 {
+    let put(x, y) = _place-baseline(x, y, "end", _tinted(line, fx))
+    place(bottom + right, box(width: 0pt, height: 0pt, _place-transformed(fx.dx * sp, fx.dy * sp, fx.at("transform", default: (1, 0, 0, 1)), put)))
+  }
 }
 
 /// A text of an engraving as it is typeset: its font and style, the score's
@@ -679,7 +689,9 @@
         render-system(sys, staff-space: sp, styles: styles, font: font, style: data.style, scopes: scopes, scope: scope)
       })
       for m in mvs.filter(m => m.systems > 0 and m.first_system + m.systems - 1 == i and m.attacca != none) {
-        block(width: sys.width * sp, above: 0.4em, below: 0pt, align(right, text(size: 10pt, styled("tacet", m.attacca, _scope-rules(data, m.at("scope", default: 0)), scope: scope))))
+        let line = styled("tacet", m.attacca, _scope-rules(data, m.at("scope", default: 0)), scope: scope)
+        let fx = m.at("attacca_fx", default: none)
+        block(width: sys.width * sp, above: 0.4em, below: 0pt, align(right, text(size: 10pt, if fx == none { line } else { _adjusted-line(line, fx, sp) })))
       }
     }
   }

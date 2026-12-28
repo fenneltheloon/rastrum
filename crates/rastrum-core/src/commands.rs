@@ -134,6 +134,12 @@ impl CommandDoc {
         self.object || !self.params.is_empty()
     }
 
+    /// The options every object takes, if it is one: `` `scale`, `dx`, … ``.
+    pub fn common_names(&self) -> Option<String> {
+        let own = self.params.len();
+        self.object.then(|| self.all_params().skip(own).map(|p| format!("`{}`", p.name)).collect::<Vec<_>>().join(", "))
+    }
+
     /// A mark with nothing but options that adjust it. It is usually written
     /// with none, and `(` after it then starts a slur: `c4 #accent( d)`.
     pub fn is_mark(&self) -> bool {
@@ -345,7 +351,7 @@ pub const COMMANDS: &[CommandDoc] = &[
     C::new(&["fermata"], "Articulations", Note, "Fermata over the note or rest. A shape says how long it is held: `#fermata(short)`, `#fermata(long)`.", "c2 d #fermata | e #fermata(long) f").params(FERMATA).music("notes").object(),
     // ── Ornaments ──
     C::new(&["trill", "tr"], "Ornaments", Note, "Trill sign. The upper note is the next note of the scale, as the key signature and earlier accidentals make it; give its accidental to change it, which prints that accidental above the sign.", "c2 #trill d #trill(upper: flat) c")
-        .params(&[opt("upper", "flat | sharp | natural | double-sharp | double-flat", "Accidental of the upper note, in concert pitch. Also `b`, `#`, `n`, `x`, `bb`.")]).object(),
+        .params(&[opt("upper", "flat | sharp | natural | double-sharp | double-flat", "Accidental of the upper note, in concert pitch. Also `b`, `#`, `n`, `x`, `bb`."), PLACEMENT]).object(),
     C::new(&["turn"], "Ornaments", Note, "Turn.", "c2 #turn d #turn(inverted, upper: flat)").params(TURN).music("notes").object(),
     C::new(&["mordent"], "Ornaments", Note, "Mordent.", "c2 #mordent d #mordent(lower: sharp)").params(MORDENT).music("notes").object(),
     C::new(&["prall"], "Ornaments", Note, "Short trill (pralltriller).", "c2 #prall d #prall(scale: 1.1)").params(PRALL).music("notes").object(),
@@ -359,6 +365,7 @@ pub const COMMANDS: &[CommandDoc] = &[
         .params(&[
             opt("kind", "natural | artificial | pinch", "The kind of harmonic. Default `natural`."),
             named("touch", "3 | 4 | 5 | 7 | 9 | 12 | 19 | 24", "Artificial harmonics: how many semitones (frets) above the stopped note the string is touched. Default 12 on fretted instruments, 5 (a fourth) on others."),
+            PLACEMENT,
         ]).object(),
     C::new(&["slide", "gliss", "glissando"], "Techniques", Note,
         "A slide (glissando) to the next note: a line between the two, from notehead to notehead and from fret number to fret number. A slur over the two notes says that the second is not plucked. `in:` slides into the note from an unspecified pitch and `out:` away from it, with no second note.",
@@ -535,7 +542,7 @@ pub const COMMANDS: &[CommandDoc] = &[
     C::new(&["attacca"], "Structure", Here,
         "Go straight on to the next movement: prints *attacca* (or the text given as content, `#attacca[attacca subito]`) after the movement's last bar and keeps the next movement on the same page. Write it in any one part.",
         "c1 |. #attacca")
-        .text("text"),
+        .text("text").object(),
     C::new(&["break", "linebreak"], "Structure", Here, "Force a system break here. At a barline, the system ends there; inside a bar, the bar is divided between the two systems, with no barline at the end of the first and the bar number in parentheses on the second (Gould). Divide a bar between whole beats.", "c1 | #break d1"),
     C::new(&["ottava"], "Structure", Here,
         "Ottava line. Pitches stay as written in the input; the notes are drawn an octave lower under the line. Until the first one, very high and low passages get octave lines by themselves on instruments that use them.",
@@ -836,11 +843,11 @@ pub const COMMANDS: &[CommandDoc] = &[
         .params(&[opt("place", "above | below | auto", "Where its marks go: above or below the staff, or `auto` (the default): where the staff's dynamics go, or between the staves for a line beside them (then `above` is above the first staff and `below` is below the last).")])
         .music("spacers"),
     C::new(&["chords"], "Blocks and header", Structure,
-        "Chord symbols, each written as a quoted string before the spacer it goes on. In music it is a line that runs beside the staff from where it is written; at the top level it is the score's system-wide chord line, drawn above each group of staves (`chords.system`). It never changes stems or rests.",
+        "Chord symbols, each written as a quoted string before the spacer it goes on. In music it is a line that runs beside the staff from where it is written; at the top level it is the score's system-wide chord line, drawn above each group of staves (`chords.system`). It never changes stems or rests. Options such as `color` adjust every symbol; `#chord-symbol(…)[G7]` adjusts one.",
         "#part(guitar)[ #chords[ C s2 G7 s2 | C s1 ] e2 d | c1 ]")
         .at("at the top level, or in music, a part or a staff")
         .params(&[opt("place", "above | below | auto", "In music only: where the symbols go, above or below the staff, or `auto` (the default): `chords.place`.")])
-        .music("spacers"),
+        .music("spacers").object(),
     C::new(&["lyrics"], "Blocks and header", Structure,
         "One verse of lyrics, set under the first voice. Options adjust every syllable; `#lyric(…)[Glo-]` adjusts one. `syl-` continues a word, `_` skips a note, `~` joins two words on one note, `|` is ignored; `#include \"verse.txt\"` reads the syllables from a file.",
         "#part(soprano)[ c4 d e #lyrics(verse: \"1.\")[ Glo- ri- a ] ]")

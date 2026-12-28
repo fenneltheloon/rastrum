@@ -66,7 +66,7 @@ pub struct TextItem {
     pub fx: TextFx,
 }
 
-/// The adjustment of a text (`#expr(rotate: 10deg, opacity: 50%)[dolce]`):
+/// The adjustment of a text (`#text(rotate: 10deg, opacity: 50%)[dolce]`):
 /// applied to the text as the host typeset it.
 #[derive(Clone, Debug, Default, Serialize, PartialEq)]
 pub struct TextFx {
@@ -79,6 +79,34 @@ pub struct TextFx {
     pub color: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub opacity: Option<f64>,
+}
+
+/// The adjustment of a line of text the host sets itself (`#attacca`), about
+/// the end of its baseline.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct LineFx {
+    /// Where that point moves to, in staff spaces.
+    pub dx: f64,
+    pub dy: f64,
+    #[serde(flatten)]
+    pub fx: TextFx,
+}
+
+impl LineFx {
+    /// Size of the text in staff spaces, about.
+    const SIZE: f64 = 2.2;
+
+    /// `None` for a tweak that changes nothing.
+    pub(crate) fn new(tweak: &Tweak, text: &str) -> Option<LineFx> {
+        if tweak.is_plain() {
+            return None;
+        }
+        let e = Text::plain("tacet", 0, text, Self::SIZE).extent();
+        let [a, b, c, d, dx, dy] = tweak.matrix([-e.width, -e.above, 0.0, e.below], Some((0.0, 0.0)));
+        let transform = ([a, b, c, d] != [1.0, 0.0, 0.0, 1.0]).then_some([a, b, c, d]);
+        let opacity = if tweak.hide { 0.0 } else { tweak.opacity };
+        Some(LineFx { dx, dy, fx: TextFx { transform, color: tweak.color.clone(), opacity: (opacity < 1.0).then_some(opacity) } })
+    }
 }
 
 impl TextItem {
@@ -431,6 +459,9 @@ pub struct MovementOut {
     pub tacet_list: Option<String>,
     /// Text after the last bar when the movement ends `#attacca`.
     pub attacca: Option<String>,
+    /// How that text is adjusted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attacca_fx: Option<LineFx>,
     /// Heading size in points and alignment, from the movement's style.
     pub heading_size: f64,
     pub heading_align: String,
@@ -496,7 +527,16 @@ impl Output {
             y += sys.height + gap;
             for m in self.movements.iter().filter(|m| m.systems > 0 && m.first_system + m.systems - 1 == si) {
                 if let Some(t) = &m.attacca {
-                    write!(body, r##"<text x="{}" y="{}" font-family="{font}, serif" font-size="2.2" font-style="italic" text-anchor="end" fill="#000">{}</text>"##, f(sys.width), f(y - gap + 0.5), escape(t)).unwrap();
+                    let (x, y0) = (sys.width, y - gap + 0.5);
+                    if let Some(l) = &m.attacca_fx {
+                        let [a, b, c, d] = l.fx.transform.unwrap_or([1.0, 0.0, 0.0, 1.0]);
+                        let matrix = [a, b, c, d, x + l.dx - a * x - c * y0, y0 + l.dy - b * x - d * y0];
+                        body.push_str(&open_group(&Fx { matrix, color: l.fx.color.clone(), opacity: l.fx.opacity.unwrap_or(1.0) }));
+                    }
+                    write!(body, r##"<text x="{}" y="{}" font-family="{font}, serif" font-size="2.2" font-style="italic" text-anchor="end"{}>{}</text>"##, f(x), f(y0), if m.attacca_fx.is_some() { "" } else { r##" fill="#000""## }, escape(t)).unwrap();
+                    if m.attacca_fx.is_some() {
+                        body.push_str("</g>");
+                    }
                     y += 1.5;
                 }
             }

@@ -142,3 +142,7 @@ As with rehearsal marks, the enclosure is part of the bar number's text, so
 Pickup bars are numbered 0, so the first full bar is bar 1. In a work with
 #cross-link("/guide/movements.typ")[movements], each movement starts again from bar 1 unless
 `bar-numbers.restart` is `never`.
+
+`#bar-number(show: true)` in a bar prints its number, `show: false` leaves it out,
+and `#barline(double, color: red)` is a barline with options: see
+#cross-link("/guide/adjusting.typ", reference: <signs-of-the-staff>)[Adjusting one object].

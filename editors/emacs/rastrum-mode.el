@@ -58,13 +58,13 @@
   "A chord symbol written without quotes (`Cmaj7', `Bb7(#9)/F', `F ped').")
 
 (defun rastrum--in-chords-line (pos)
-  "Whether POS is inside a `#chords[ … ]' line."
+  "Whether POS is in a `#chords[ … ]' line or `#chord-symbol(…)[ … ]'."
   (let ((open (car (last (nth 9 (syntax-ppss pos))))))
     (and open
          (eq (char-after open) ?\[)
          (save-excursion
            (goto-char open)
-           (looking-back "#chords\\(?:([^)]*)\\)?" (line-beginning-position))))))
+           (looking-back "#ch\\(?:ords\\|ord-symbol\\)\\(?:([^)]*)\\)?" (line-beginning-position))))))
 
 (defun rastrum--match-chord-symbol (limit)
   "Font-lock matcher for chord symbols in `#chords' lines, up to LIMIT."
@@ -88,7 +88,7 @@
     ("\\([[:alpha:]_][[:alnum:]_-]*\\)\\s-*:" 1 font-lock-property-name-face)
     (":|:\\|:|\\||[|.:!]?" . font-lock-builtin-face)
     ("\\_<[rRsS]\\(?:0\\|1\\|2\\|4\\|8\\|16\\|32\\|64\\|128\\)?\\.*\\(?:\\*[0-9]+\\)?\\_>" . font-lock-builtin-face)
-    ("\\_<[0-9]+\\(?:\\.[0-9]+\\)?\\(?:pt\\|mm\\|cm\\|in\\|em\\)\\_>" . font-lock-number-face))
+    ("\\_<[0-9]+\\(?:\\.[0-9]+\\)?\\(?:pt\\|mm\\|cm\\|in\\|em\\|deg\\|rad\\)\\_>" . font-lock-number-face))
   "Highlighting for `rastrum-mode'.")
 
 (defvar rastrum-mode-syntax-table
