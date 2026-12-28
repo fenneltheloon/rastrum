@@ -84,7 +84,9 @@ with those widths and heights. See
 #cross-link("/layout/text.typ", reference: <how-text-is-set>)[How text is set].
 
 Each phase is cached (`incremental.rs`), so an edit redoes only the work it
-affects. In a work with several movements, changing one lays out only that one.
+affects. In a work with several movements, changing one lays out only that one,
+and within it only the systems whose music or spacing changed are drawn again
+(`layout/slice.rs`).
 
 Evaluation is cached part by part (`model/build.rs`). Each part goes through
 three steps, and what all parts share is settled between them:
