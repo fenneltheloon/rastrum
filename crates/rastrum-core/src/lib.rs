@@ -74,10 +74,10 @@ pub struct Options {
     /// smaller full score.
     pub parts: Option<Vec<String>>,
     /// Engrave the part score of the part with this label: the score's
-    /// `#parts[ … ]` settings apply, and its cues are drawn.
+    /// `#set part(…)` settings apply, and its cues are drawn.
     pub part: Option<String>,
     /// `"parts"`: engrave the whole input with the part-score template (written
-    /// pitch, uncondensed, multi-bar rests, `#parts[ … ]` settings and cues),
+    /// pitch, uncondensed, multi-bar rests, `#set part(…)` settings and cues),
     /// as for a file that holds or includes the parts a few players share.
     /// `None` or `"score"`: the score template, unless `part` is set.
     pub template: Option<String>,
@@ -278,7 +278,7 @@ pub struct MusicFontRequest {
 }
 
 /// The music font a project asks for (see [`MusicFontRequest`]). A work
-/// has one music font, set at its top or in `#score[ … ]`/`#parts[ … ]`.
+/// has one music font, set at its top or in `#set score(…)`/`#set part(…)`.
 pub fn music_font_request(src: &str, loader: Loader, opts: &Options) -> MusicFontRequest {
     let parsed = parse(src, loader);
     let mut doc = parsed.doc.clone();
@@ -354,7 +354,7 @@ pub(crate) fn check_hidden_in_score(doc: &ast::Document, sources: &Sources, styl
         diagnostic::Builder::push(diags, sources, Diagnostic::warning(sources, *sp, format!("`@{h}` is hidden in a full score, where cues are not drawn, so its music shows nowhere")))
             .code(codes::W0019)
             .help("for a part score that only cues it, add `#set layout(template: \"parts\")`, or engrave the part scores with `rastrum parts` or `--part <label>`")
-            .help(format!("to hide it from the full score only, write `#score[ #show @{h}: none ]`; from the part scores only, `#parts[ #show @{h}: none ]`"))
+            .help(format!("to hide it from the full score only, write `#set score(show: (@{h}: none))`; from the part scores only, `#set part(show: (@{h}: none))`"))
             .note("cues appear in part scores only; `#set cues(in-score: on)` draws them in the full score too");
     }
 }
@@ -411,7 +411,7 @@ pub(crate) fn check_long_system(doc: &ast::Document, score: &model::Score, style
 }
 
 /// [`check_long_system`] without engraving: by the settings of the output
-/// these options ask for, those in `#score[ … ]` or `#parts[ … ]` included.
+/// these options ask for, those in `#set score(…)` or `#set part(…)` included.
 pub(crate) fn check_long_output(doc: &ast::Document, score: &model::Score, sources: &Sources, opts: &Options, diags: &mut Vec<Diagnostic>) {
     if let Some((doc, opts)) = for_output(doc, sources, opts, &mut vec![]) {
         let style = resolve_style(&doc, sources, &opts, &mut vec![]);
@@ -558,7 +558,7 @@ pub fn parse(src: &str, loader: Loader) -> std::sync::Arc<incremental::Parsed> {
 }
 
 /// Labels of the parts that get a part score: every part, unless
-/// `#parts(@a, @b)[ … ]` blocks name some.
+/// `#set part(@a, @b, …)` rules name some.
 pub fn part_scores(doc: &ast::Document) -> Vec<String> {
     let mut only: Option<Vec<String>> = None;
     for b in doc.outputs.iter().chain(doc.movements.iter().flat_map(|m| &m.doc.outputs)) {
@@ -592,7 +592,7 @@ pub fn movement_titles(src: &str, loader: Loader) -> Result<Vec<Option<String>>,
     Ok(work::titles(&parsed.doc))
 }
 
-/// Every part label used by `#parts(…)` blocks must name a part.
+/// Every part label used by `#set part(…)` must name a part.
 pub(crate) fn check_outputs(doc: &ast::Document, sources: &Sources, diags: &mut Vec<Diagnostic>) {
     let handles: Vec<String> = if doc.movements.is_empty() { doc.parts.iter().map(|p| p.handle.clone()).collect() } else { work::roster(doc).into_iter().map(|p| p.handle).collect() };
     check_output_blocks(doc.outputs.iter().chain(doc.movements.iter().flat_map(|m| &m.doc.outputs)), &handles, sources, diags);
@@ -641,7 +641,7 @@ fn unknown_part(h: &str, sp: ast::Span, handles: &[String], sources: &Sources, d
     e.note(format!("the parts are: {}", handles.join(", ")));
 }
 
-/// Every part label in these `#parts(…)` blocks must be one of `handles`.
+/// Every part label in these `#set part(…)` rules must be one of `handles`.
 pub(crate) fn check_output_blocks<'a>(outputs: impl Iterator<Item = &'a ast::OutputBlock>, handles: &[String], sources: &Sources, diags: &mut Vec<Diagnostic>) {
     for b in outputs {
         let list: Vec<(String, ast::Span)> = match &b.target {
@@ -706,8 +706,8 @@ pub(crate) fn for_output(doc: &ast::Document, sources: &Sources, opts: &Options,
         if opts.part.is_some() || shown <= 1 {
             d.style.push(ast::StyleEntry { key: "names.show".into(), value: serde_json::Value::String("staves".into()), span: ast::Span::default() });
         }
-        // `#parts[ … ]` applies to every part score; `#parts(@a, @b)[ … ]` and
-        // `#parts(@a)[ … ]` to the part score of one of those players.
+        // `#set part(…)` applies to every part score; `#set part(@a, @b, …)` and
+        // `#set part(@a, …)` to the part score of one of those players.
         let named = |x: &str| opts.part.as_deref() == Some(x);
         for b in &doc.outputs {
             if let ast::OutputTarget::Parts { only } = &b.target {
@@ -998,8 +998,8 @@ mod layout_tests {
         let score = engrave(src, &Options::default()).unwrap();
         assert_ne!(score.style.names.show, "none");
         assert!(score.header.get("instrument").is_none());
-        // The file's own part name wins; `#parts[ … ]` can bring names back.
-        let own = format!("#set info(instrument: [Flute])\n#parts[ #set names(show: full) ]\n{src}");
+        // The file's own part name wins; `#set part(…)` can bring names back.
+        let own = format!("#set info(instrument: [Flute])\n#set part(names: (show: full))\n{src}");
         let part = engrave(&own, &Options { part: Some("fl".into()), ..Default::default() }).unwrap();
         assert_eq!(part.header["instrument"], "Flute");
         assert_eq!(part.style.names.show, "full");
@@ -1024,8 +1024,8 @@ mod layout_tests {
             // No room is kept for them.
             assert!(out.systems[0].svg != shown.systems[0].svg);
         }
-        // In `#score[ … ]` it hides them from the full score only.
-        let src = format!("#score[ #show names: none ]\n#parts[ #set names(show: full) ]\n{duo}");
+        // In `#set score(…)` it hides them from the full score only.
+        let src = format!("#set score(show: (names: none))\n#set part(names: (show: full))\n{duo}");
         assert_eq!(engrave(&src, &Options::default()).unwrap().style.names.show, "none");
         assert_eq!(engrave(&src, &Options { part: Some("fl".into()), ..Default::default() }).unwrap().style.names.show, "full");
         // A set rule after it brings them back.
@@ -1131,7 +1131,7 @@ mod layout_tests {
 
     #[test]
     fn parts_template_from_the_file() {
-        let src = "#set layout(template: \"parts\")\n#parts[ #set layout(bars-per-system: 2) ]\n#time(4/4)\n#part(fl1)[ c1 | d | e | f |. ]\n#part(fl2)[ c1 | d | e | f |. ]\n";
+        let src = "#set layout(template: \"parts\")\n#set part(layout: (bars-per-system: 2))\n#time(4/4)\n#part(fl1)[ c1 | d | e | f |. ]\n#part(fl2)[ c1 | d | e | f |. ]\n";
         let out = engrave(src, &Options::default()).unwrap();
         assert_eq!(bars(&out), vec![2, 2]);
         assert_eq!(out.style.rests.multi_rests, "on");
@@ -1198,7 +1198,7 @@ mod layout_tests {
     #[test]
     fn template_only_at_the_top() {
         let msgs = |src: &str| check(src).into_iter().filter(|d| d.is_error()).map(|d| d.message).collect::<Vec<_>>();
-        assert_eq!(msgs("#parts[ #set layout(template: \"parts\") ]\n#part(fl)[ c1 ]"), vec!["the template cannot be set in an output block"]);
+        assert_eq!(msgs("#set part(layout: (template: \"parts\"))\n#part(fl)[ c1 ]"), vec!["the template cannot be set in `#set score(…)` or `#set part(…)`"]);
         assert_eq!(msgs("#movement(a)[ #set layout(template: \"parts\")\n#part(fl)[ c1 ] ]"), vec!["the template cannot be set in a movement"]);
         assert_eq!(msgs("#set layout(template: \"leadsheet\")\n#part(fl)[ c1 ]"), vec!["there is no template `leadsheet`"]);
         assert!(msgs("#set layout(template: \"lead-sheet\", bars-per-system: 4)\n#part(fl)[ c1 ]").is_empty());

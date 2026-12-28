@@ -15,6 +15,8 @@ pub(super) struct RuleParts {
     pub header: Vec<(String, String)>,
     /// `#show @label: none`: a part to read but not show.
     pub hide: Option<(String, Span)>,
+    /// `#set score(…)`, `#set part(…)`: the settings of one kind of output.
+    pub output: Option<OutputBlock>,
     /// Settings of how notes look, set in music (`#set noteheads(shape: x)`).
     pub look: Vec<(String, String)>,
 }
@@ -105,7 +107,7 @@ impl<'l> Parser<'l> {
             // them back.
             if let Some(rule) = rule.as_ref().filter(|r| r.element == "instrument-name" && r.fields.is_empty() && r.body.trim() == "none") {
                 if in_music {
-                    self.error_at(rule.span, "instrument names are hidden from a whole output, not from music").code(E0115).help("write `#show names: none` at the top of the file, in a movement or in `#score[ … ]`/`#parts[ … ]`");
+                    self.error_at(rule.span, "instrument names are hidden from a whole output, not from music").code(E0115).help("write `#show names: none` at the top of the file, in a movement or in `#set score(…)`/`#set part(…)`");
                     return RuleParts::default();
                 }
                 let style = vec![StyleEntry { key: "names.show".into(), value: serde_json::Value::String("none".into()), span: rule.span }];
@@ -130,7 +132,15 @@ impl<'l> Parser<'l> {
         let mut args = vec![];
         self.arg_list(&mut args);
         let span = self.sp(start);
-        let mut parts = RuleParts::default();
+        if matches!(target.as_str(), "score" | "part") {
+            if in_music {
+                self.error_at(span, format!("the settings of the {} cannot be set in music", if target == "score" { "full score" } else { "part scores" }))
+                    .code(E0116)
+                    .help(format!("write `#set {target}(…)` at the top of the file, or in a movement"));
+                return RuleParts::default();
+            }
+            return RuleParts { output: Some(self.set_output(&target, &args, span)), ..Default::default() };
+        }
         if target == "instrument" && args.first().is_some_and(|a| a.name.is_none()) {
             self.error_at(span, "`#set instrument(…)` does not change the instrument").code(E0114).help("a player changes instrument in their music: `#part(flute)[ … #instrument-change(piccolo) … ]`");
             return RuleParts::default();
@@ -138,15 +148,23 @@ impl<'l> Parser<'l> {
         for a in args.iter().filter(|a| a.name.is_none()) {
             self.arg_error(a, format!("`#set {target}` takes named settings only")).code(E0116).help(format!("write `#set {target}(setting: value)`"));
         }
-        let mut named: Vec<Arg> = args.into_iter().filter(|a| a.name.is_some()).collect();
+        let named: Vec<Arg> = args.into_iter().filter(|a| a.name.is_some()).collect();
+        let mut parts = RuleParts::default();
+        self.set_target(&target, name_span, span, named, in_music, &mut parts);
+        parts
+    }
+
+    /// The settings of one element, group or category: the arguments of
+    /// `#set target(…)`, or `target: (…)` in `#set score(…)`.
+    fn set_target(&mut self, target: &str, name_span: Span, span: Span, mut named: Vec<Arg>, in_music: bool, parts: &mut RuleParts) {
         if target == "layout" && !in_music {
             named.retain(|a| a.name.as_deref() != Some("template") || self.layout_template(a));
         }
-        match target.as_str() {
+        match target {
             "info" => {
                 if in_music {
-                    self.error_at(span, "header fields cannot be set in music").code(E0116).help("write `#set info(…)` at the top of the file, in a movement or in `#score[ … ]`/`#parts[ … ]`");
-                    return parts;
+                    self.error_at(span, "header fields cannot be set in music").code(E0116).help("write `#set info(…)` at the top of the file, in a movement or in `#set score(…)`/`#set part(…)`");
+                    return;
                 }
                 for a in &named {
                     let k = a.name.clone().unwrap_or_default();
@@ -177,25 +195,158 @@ impl<'l> Parser<'l> {
             }
             "page" => {
                 if in_music {
-                    self.error_at(span, "the page cannot be set in music").code(E0116).help("write `#set page(…)` at the top of the file, or in `#score[ … ]`/`#parts[ … ]`");
-                    return parts;
+                    self.error_at(span, "the page cannot be set in music").code(E0116).help("write `#set page(…)` at the top of the file, or in `#set score(…)`/`#set part(…)`");
+                    return;
                 }
                 for a in &named {
                     self.page_arg(a, &mut parts.style);
                 }
             }
-            "notation" | "engraving" => self.set_category(&target, span, &named, in_music, &mut parts),
+            "notation" | "engraving" => self.set_category(target, span, &named, in_music, parts),
             "layout" => {
                 // Its own settings (`template`, `bars-per-system`), then groups.
                 let (own, groups): (Vec<Arg>, Vec<Arg>) = named.into_iter().partition(|a| crate::style::Style::keys().contains(&format!("layout.{}", a.name.as_deref().unwrap_or_default())));
                 if !own.is_empty() {
-                    self.set_group("layout", name_span, span, &own, in_music, &mut parts);
+                    self.set_group("layout", name_span, span, &own, in_music, parts);
                 }
-                self.set_category("layout", span, &groups, in_music, &mut parts);
+                self.set_category("layout", span, &groups, in_music, parts);
             }
-            t => self.set_group(t, name_span, span, &named, in_music, &mut parts),
+            t => self.set_group(t, name_span, span, &named, in_music, parts),
         }
-        parts
+    }
+
+    /// Where the name of a named argument is written.
+    fn name_span(&self, a: &Arg) -> Span {
+        let before = self.src[..a.start].trim_end().trim_end_matches(':').trim_end();
+        let len = a.name.as_ref().map_or(0, |n| n.len());
+        self.g(before.len().saturating_sub(len), before.len())
+    }
+
+    /// The entries of a dictionary argument, `(paper: "a5", margin: 10mm)`,
+    /// read where they are written, so errors point at them.
+    fn dict_args(&mut self, a: &Arg) -> Vec<Arg> {
+        let saved = self.pos;
+        self.pos = a.start + 1;
+        let mut inner = vec![];
+        self.arg_list(&mut inner);
+        self.pos = saved;
+        inner
+    }
+
+    /// `#set score(…)` and `#set part(…)`: settings for the full score or the
+    /// part scores only. Each argument is what a set rule names, with its
+    /// settings in a dictionary (`page: (paper: "a4")`), or `transpose:`, or
+    /// `show:` with show rules. `#set part(@horn, …)` names the part scores.
+    fn set_output(&mut self, kind: &str, args: &[Arg], span: Span) -> OutputBlock {
+        let was = std::mem::replace(&mut self.in_output, true);
+        let mut inner = Document::default();
+        let mut refs = vec![];
+        for a in args {
+            let Some(k) = a.name.clone() else {
+                if kind == "part" {
+                    refs.extend(self.ref_arg(a, "#set part(@LABEL, …)"));
+                } else {
+                    self.arg_error(a, "`#set score` takes named settings only").code(E0116).help("write `#set score(page: (paper: \"a4\"))`; `#set part(@horn, …)` is for one part score");
+                }
+                continue;
+            };
+            let v = a.text.trim();
+            let dict = !a.quoted && v.starts_with('(') && v.ends_with(')');
+            match k.as_str() {
+                "transpose" => match v {
+                    "written" | "concert" => {
+                        let cmd = Command::Transpose(v.to_string());
+                        let span = self.g(a.start, a.end);
+                        inner.globals.push(Item::Cmd { cmd, span });
+                    }
+                    _ => {
+                        self.arg_error(a, "expected `written` or `concert`").code(E0116).help(format!("write `#set {kind}(transpose: concert)`"));
+                    }
+                },
+                "show" if dict => self.output_show_rules(a, &mut inner),
+                "show" => {
+                    self.arg_error(a, "`show` takes show rules in a dictionary").code(E0116).help(format!("write `#set {kind}(show: (names: none, tempo: upper))`"));
+                }
+                "score" | "part" => {
+                    self.arg_error(a, format!("`#set {kind}` cannot hold `{k}`")).code(E0116).help(format!("write `#set {k}(…)` on its own"));
+                }
+                _ if dict => {
+                    let entries = self.dict_args(a);
+                    for x in entries.iter().filter(|x| x.name.is_none()) {
+                        self.arg_error(x, format!("`{k}` takes named settings only")).code(E0116).help(format!("write `#set {kind}({k}: (setting: value))`"));
+                    }
+                    let named = entries.into_iter().filter(|x| x.name.is_some()).collect();
+                    let (at, whole) = (self.name_span(a), self.g(a.start, a.end));
+                    let mut got = RuleParts::default();
+                    self.set_target(&k, at, whole, named, false, &mut got);
+                    Self::apply_rule(&mut inner, got);
+                }
+                _ => {
+                    let (known, hidden) = (r::all_names().contains(&k.as_str()) || r::element(&k).is_some(), v == "none");
+                    let fields = r::INFO_FIELDS.contains(&k.as_str());
+                    let page = matches!(k.as_str(), "paper" | "margin" | "width" | "height" | "flipped" | "numbering" | "staff-space");
+                    let shown = if a.quoted { format!("\"{}\"", a.text) } else { v.to_string() };
+                    let help = if hidden && known {
+                        format!("to hide it, write `#set {kind}(show: ({k}: none))`")
+                    } else if fields {
+                        format!("write `#set {kind}(info: ({k}: {shown}))`")
+                    } else if page {
+                        format!("write `#set {kind}(page: ({k}: {shown}))`")
+                    } else {
+                        format!("write `#set {kind}({}: (setting: value))`, e.g. `#set {kind}(page: (paper: \"a4\"))`", if known { k.as_str() } else { "element" })
+                    };
+                    let msg = if known { format!("`{k}` takes its settings as a dictionary") } else { format!("`#set {kind}` has no setting `{k}`") };
+                    self.arg_error(a, msg).code(E0116).help(help);
+                }
+            }
+        }
+        self.in_output = was;
+        let target = match (kind, refs.len()) {
+            ("score", _) => OutputTarget::Score,
+            (_, 0) => OutputTarget::Parts { only: None },
+            (_, 1) => OutputTarget::Part(refs[0].0.clone(), refs[0].1),
+            _ => OutputTarget::Parts { only: Some(refs) },
+        };
+        OutputBlock { target, header: inner.header, globals: inner.globals, style: inner.style, rules: inner.rules, hidden_parts: inner.hidden_parts, span }
+    }
+
+    /// `show: (names: none, "pizz.": smallcaps, @oboe: none)` in `#set
+    /// score(…)`: each entry is what follows `#show`.
+    fn output_show_rules(&mut self, a: &Arg, doc: &mut Document) {
+        let (pos, src) = (self.pos, self.src.clone());
+        let close = a.start + a.text.trim_end().len() - 1;
+        self.pos = a.start + 1;
+        loop {
+            self.src = Rc::from(&src[..close]);
+            self.skip_ws();
+            if self.at_eof() {
+                break;
+            }
+            let start = self.pos;
+            if self.peek() == Some('"') {
+                self.string();
+            }
+            self.skip_value();
+            let end = self.pos;
+            if end > start {
+                self.src = Rc::from(&src[..end]);
+                self.pos = start;
+                let got = self.rule_statement("show", start, false);
+                self.skip_ws();
+                if !self.at_eof() && self.pos > start {
+                    let from = self.pos;
+                    self.error_in(from, end, "expected `,` between two show rules").code(E0002);
+                }
+                Self::apply_rule(doc, got);
+            }
+            self.src = Rc::from(&src[..close]);
+            self.pos = end;
+            self.skip_ws();
+            if !self.eat(',') && !self.at_eof() {
+                self.bump();
+            }
+        }
+        (self.pos, self.src) = (pos, src);
     }
 
     /// `#set group(setting: value, …)`: a text element, an element with
@@ -226,7 +377,7 @@ impl<'l> Parser<'l> {
                 }
                 if in_music {
                     let shown = format!("#set {t}({k}: {})", a.text);
-                    self.arg_error(a, format!("`{k}` is {} {} setting, which applies to the whole score", article(crate::style::category(&key).name()), crate::style::category(&key).name())).code(E0116).help(format!("write `{shown}` at the top of the file, or in `#score[ … ]`/`#parts[ … ]`"));
+                    self.arg_error(a, format!("`{k}` is {} {} setting, which applies to the whole score", article(crate::style::category(&key).name()), crate::style::category(&key).name())).code(E0116).help(format!("write `{shown}` at the top of the file, or in `#set score(…)`/`#set part(…)`"));
                     continue;
                 }
                 let value = if r::MARKUP_SETTINGS.contains(&key.as_str()) {
@@ -326,12 +477,7 @@ impl<'l> Parser<'l> {
                 let _ = e;
                 continue;
             }
-            // Read the dictionary's entries where they are written, so errors point at them.
-            let saved = self.pos;
-            self.pos = a.start + 1;
-            let mut inner = vec![];
-            self.arg_list(&mut inner);
-            self.pos = saved;
+            let inner = self.dict_args(a);
             for x in inner.iter().filter(|x| x.name.is_none()) {
                 self.arg_error(x, format!("`{g}` takes named settings only")).code(E0116).help(format!("write `#set {cat}({g}: (setting: value))`"));
             }
@@ -340,19 +486,19 @@ impl<'l> Parser<'l> {
             match g.as_str() {
                 "page" => {
                     if in_music {
-                        self.error_at(span, "the page cannot be set in music").code(E0116).help("write it at the top of the file, or in `#score[ … ]`/`#parts[ … ]`");
+                        self.error_at(span, "the page cannot be set in music").code(E0116).help("write it at the top of the file, or in `#set score(…)`/`#set part(…)`");
                         continue;
                     }
                     for x in &inner {
                         self.page_arg(x, &mut got.style);
                     }
                 }
-                "info" | "layout" | "notation" | "engraving" => {
+                "info" | "layout" | "notation" | "engraving" | "score" | "part" => {
                     self.arg_error(a, format!("`{g}` is not a group of {cat} settings")).code(E0116).help(format!("write `#set {g}(…)` on its own"));
                     continue;
                 }
                 _ => {
-                    let gs = self.g(a.start, a.end);
+                    let gs = self.name_span(a);
                     self.set_group(&g, gs, span, &inner, in_music, &mut got);
                 }
             }
@@ -398,7 +544,7 @@ impl<'l> Parser<'l> {
         let v = a.text.trim().trim_matches('"').to_string();
         if self.in_output || self.in_movement {
             let (inside, why) = if self.in_output {
-                ("an output block", "the template decides which output blocks apply")
+                ("`#set score(…)` or `#set part(…)`", "the template decides which of the two applies")
             } else {
                 ("a movement", "every movement of a work is engraved with the same template")
             };
@@ -436,7 +582,7 @@ impl<'l> Parser<'l> {
         if let Some(n) = near {
             e = e.suggest(span, n.clone(), format!("did you mean `{n}`?"));
         }
-        e.note("set rules name a text element (`tempo`, `markup`, `title`, …), a style group (`beams`, `slurs`, …), `layout`, `notation`, `engraving`, `page` or `info`");
+        e.note("set rules name a text element (`tempo`, `markup`, `title`, …), a style group (`beams`, `slurs`, …), `layout`, `notation`, `engraving`, `page`, `info`, `score` or `part`");
         None
     }
 
@@ -765,7 +911,7 @@ impl<'l> Parser<'l> {
         }
         if let Some((label, _)) = &parts.hide {
             let span = self.sp(start);
-            self.error_at(span, "a part is hidden from a whole output, not from music").code(E0115).help(format!("write `#show @{label}: none` at the top of the file, in a movement or in `#score[ … ]`/`#parts[ … ]`"));
+            self.error_at(span, "a part is hidden from a whole output, not from music").code(E0115).help(format!("write `#show @{label}: none` at the top of the file, in a movement or in `#set score(…)`/`#set part(…)`"));
         }
         if let Some(rule) = parts.rule {
             self.check_reach(&rule);
@@ -790,7 +936,7 @@ impl<'l> Parser<'l> {
     fn check_reach(&mut self, rule: &Rule) {
         let global = matches!(self.spacer_line, Some(SpacerLine::Global));
         let (what, help) = if r::PAGE_TEXTS.contains(&rule.element.as_str()) {
-            ("belongs to the page, not to music", "write it at the top of the file, in a movement or in `#score[ … ]`/`#parts[ … ]`")
+            ("belongs to the page, not to music", "write it at the top of the file, in a movement or in `#set score(…)`/`#set part(…)`")
         } else if rule.element == "bar-numbers" && !global {
             ("counts the bars of the whole score, not of one part", "write it in `#global[ … ]`, to apply from there on, or at the top of the file")
         } else {
@@ -799,9 +945,14 @@ impl<'l> Parser<'l> {
         self.warn(rule.span, format!("a rule for `{}` has no effect here", rule.element)).code(W0006).label(what).help(help);
     }
 
-    /// A rule at the top level of a file, movement or output block.
+    /// A rule at the top level of a file or movement.
     pub(super) fn rule_top(&mut self, doc: &mut Document, kw: &str, start: usize) {
         let parts = self.rule_statement(kw, start, false);
+        Self::apply_rule(doc, parts);
+    }
+
+    /// Add what a rule gives to the document it is written in.
+    fn apply_rule(doc: &mut Document, parts: RuleParts) {
         doc.style.extend(parts.style);
         for (k, v) in parts.header {
             doc.header.retain(|(hk, _)| *hk != k);
@@ -813,6 +964,7 @@ impl<'l> Parser<'l> {
             doc.rules.push(rule);
         }
         doc.hidden_parts.extend(parts.hide);
+        doc.outputs.extend(parts.output);
     }
 
     /// The old `#title[…]` (or `#title("…")`): an error that shows the set rule.
@@ -839,6 +991,82 @@ impl<'l> Parser<'l> {
             e.suggest(span, fix, "write the settings as set rules, one for each group")
         };
         let _ = e;
+    }
+
+    /// The old `#score[ … ]`, `#parts[ … ]` and `#parts(@horn)[ … ]`: an
+    /// error that shows the set rule to write.
+    pub(super) fn old_output_block(&mut self, word: &str, start: usize) {
+        let kind = if word == "score" { "score" } else { "part" };
+        let mut args: Vec<String> = vec![];
+        if self.eat('(') {
+            let mut refs = vec![];
+            self.arg_list(&mut refs);
+            args.extend(refs.iter().filter(|a| a.name.is_none()).map(|a| format!("@{}", a.text.trim().trim_start_matches(['@', '<']).trim_end_matches('>'))));
+        }
+        self.skip_ws();
+        let mut whole = true;
+        if matches!(self.peek(), Some('[' | '{')) {
+            let Some(c) = self.open_body(start, word) else { return };
+            whole = self.old_output_body(End::Char(c), &mut args);
+        }
+        let span = self.sp(start);
+        let what = if word == "score" { "the full score" } else { "part scores" };
+        let e = self.error_at(span, format!("settings for {what} are set with `#set {kind}(…)`")).code(E0110);
+        let _ = if whole {
+            e.suggest(span, format!("#set {kind}({})", args.join(", ")), "write the block as a set rule")
+        } else {
+            e.help(format!("write each rule as an argument, `#set {kind}(page: (paper: \"a4\"), show: (names: none))`; an included file of settings becomes a file with its own `#set {kind}(…)`"))
+        };
+    }
+
+    /// The rules of an old output block as arguments of `#set score(…)`.
+    /// False if something in it has no place there.
+    fn old_output_body(&mut self, end: End, args: &mut Vec<String>) -> bool {
+        let (mut shows, mut whole) = (vec![], true);
+        loop {
+            self.skip_ws();
+            if self.at_eof() || self.eat_end(end) {
+                break;
+            }
+            let s = self.pos;
+            if self.at_hash("show") {
+                self.pos += "#show".len();
+                self.skip_inline_ws();
+                let selector = self.typst_until(true);
+                self.eat(':');
+                self.skip_inline_ws();
+                let body = if self.rest().starts_with("set ") { self.set_body() } else { self.typst_until(false) };
+                shows.push(format!("{selector}: {body}"));
+            } else if self.at_hash("set") || self.at_hash("transpose") {
+                self.bump();
+                let mut name = self.ident();
+                if name == "set" {
+                    self.skip_inline_ws();
+                    name = self.ident();
+                }
+                let from = self.pos + 1;
+                if self.eat('(') {
+                    self.arg_list(&mut vec![]);
+                    let inside = self.src[from..self.pos.max(from + 1) - 1].trim().trim_end_matches(',');
+                    args.push(if name == "transpose" { format!("transpose: {inside}") } else { format!("{name}: ({inside})") });
+                } else {
+                    whole = false;
+                }
+            } else {
+                whole = false;
+                if self.eat('#') {
+                    self.ident();
+                    self.skip_call_syntax();
+                }
+                if self.pos == s {
+                    self.bump();
+                }
+            }
+        }
+        if !shows.is_empty() {
+            args.push(format!("show: ({})", shows.join(", ")));
+        }
+        whole
     }
 
     /// `#set` or `#show` next, as a whole word: which one.
@@ -962,7 +1190,7 @@ mod tests {
         // Between rules, the later one wins.
         assert_eq!(minor("#set chords(preset: indiana)\n#set chords(minor: mi)"), "mi");
         assert_eq!(minor("#set chords(minor: mi)\n#set chords(preset: indiana)"), "minus");
-        assert_eq!(minor("#set chords(minor: mi)\n#score[ #set chords(preset: indiana) ]"), "minus");
+        assert_eq!(minor("#set chords(minor: mi)\n#set score(chords: (preset: indiana))"), "minus");
     }
 
     #[test]
@@ -970,7 +1198,7 @@ mod tests {
         let check = |rules: &str| crate::check(&format!("{rules}\n#chords[ C s1 ]\n#part(guitar)[ c1 ]\n#part(piano)[ c1 ]"));
         assert!(check("#set chords(system: (@guitar, @piano), part-scores: @piano)").is_empty());
         // An unknown label, where it is written and with the closest one.
-        for rules in ["#set chords(system: (@piano, @guitr))", "#parts[ #set chords(part-scores: (@guitr)) ]"] {
+        for rules in ["#set chords(system: (@piano, @guitr))", "#set part(chords: (part-scores: (@guitr)))"] {
             let d = check(rules);
             assert_eq!(d.len(), 1, "{rules}: {d:?}");
             assert!(d[0].is_error() && d[0].full_text().contains("no part is labelled `@guitr`"), "{d:?}");
@@ -979,6 +1207,83 @@ mod tests {
         // Without `@` it is not a label.
         let d = check("#set chords(system: (guitar))");
         assert!(d.len() == 1 && d[0].full_text().contains("part labels such as `(@guitar, @piano)`"), "{d:?}");
+    }
+
+    #[test]
+    fn settings_of_one_output() {
+        use crate::ast::OutputTarget;
+        let src = "#set score( // the full score
+  transpose: concert, page: (paper: \"a3\", /* , ) */ margin: (x: 10mm)),
+  info: (subtitle: [Full (score], tagline: \"a), b\"), engraving: (beams: (thickness: 0.6)), layout: (bars-per-system: 3),
+  show: (names: none, tempo: set text(weight: \"regular\", fill: red), // a rule
+    \"pizz., arco\": smallcaps, mark.where(text: \"B\"): it => [(#it, x)], @oboe: none,), // the end
+)
+#set part(page: (paper: \"a5\"))
+#set part(@horn, info: (subtitle: [Horn in F]))
+#set part(@oboe, @horn)
+#part(oboe)[ c1 ]
+#part(horn)[ c1 ]";
+        let (doc, d, _) = crate::parser::parse(src);
+        assert!(d.is_empty(), "{d:?}");
+        // Nothing reaches the other output.
+        assert!(doc.style.is_empty() && doc.rules.is_empty() && doc.header.is_empty() && doc.globals.is_empty() && doc.hidden_parts.is_empty());
+        let o = &doc.outputs[0];
+        assert_eq!(o.target, OutputTarget::Score);
+        assert_eq!(o.header, [("subtitle".to_string(), "Full (score".to_string()), ("tagline".into(), "a), b".into())]);
+        assert_eq!(o.globals.len(), 1);
+        let keys: Vec<&str> = o.style.iter().map(|e| e.key.as_str()).collect();
+        assert_eq!(keys, ["page.size", "page.margin-left", "page.margin-right", "beams.thickness", "layout.bars-per-system", "names.show"]);
+        let rules: Vec<(&str, &str, &str)> = o.rules.iter().map(|r| (r.element.as_str(), r.selector.as_str(), r.body.as_str())).collect();
+        assert_eq!(rules, [("tempo", "", "set text(weight: \"regular\", fill: red)"), ("", "\"pizz., arco\"", "smallcaps"), ("mark", "", "it => [(#it, x)]")]);
+        assert_eq!(o.hidden_parts[0].0, "oboe");
+        assert_eq!(doc.outputs[1].target, OutputTarget::Parts { only: None });
+        assert!(matches!(&doc.outputs[2].target, OutputTarget::Part(h, _) if h == "horn"));
+        assert!(matches!(&doc.outputs[3].target, OutputTarget::Parts { only: Some(l) } if l.len() == 2));
+        // In a movement, for that movement.
+        let (doc, d, _) = crate::parser::parse("#movement(one)[ #set score(mark: (enclosure: circle))\n#part(oboe)[ c1 ] ]");
+        assert!(d.is_empty() && doc.outputs.is_empty() && doc.movements[0].doc.outputs.len() == 1, "{d:?}");
+    }
+
+    #[test]
+    fn settings_of_one_output_errors() {
+        for (rule, want) in [
+            ("#set score(@oboe, page: (paper: \"a4\"))", "`#set score` takes named settings only"),
+            ("#set part(oboe)", "a reference to a part needs `@`"),
+            ("#set score(names: none)", "`#set score(show: (names: none))`"),
+            ("#set score(paper: \"a4\")", "`#set score(page: (paper: \"a4\"))`"),
+            ("#set part(subtitle: [Horn])", "`#set part(info: (subtitle: [Horn]))`"),
+            ("#set score(transpose: sounding)", "expected `written` or `concert`"),
+            ("#set score(show: none)", "`show` takes show rules in a dictionary"),
+            ("#set score(show: (tempo: upper mark: lower))", "a show rule runs to the end of its line"),
+            ("#set score(part: (page: (paper: \"a4\")))", "`#set score` cannot hold `part`"),
+            ("#set score(bems: (thickness: 1))", "did you mean `beams`?"),
+            ("#set score(beams: (thicknes: 1))", "did you mean `thickness`?"),
+            ("#set part(layout: (template: \"parts\"))", "the template cannot be set in"),
+            ("#part(horn)[ #set score(page: (paper: \"a4\")) c1 ]", "the settings of the full score cannot be set in music"),
+        ] {
+            let e = errors(&format!("{rule}\n#part(oboe)[ c1 ]"));
+            assert!(e.len() == 1 && e[0].contains(want), "{rule}: {e:?}");
+        }
+    }
+
+    /// The blocks that `#set score(…)` and `#set part(…)` replace show the
+    /// rule to write, and that rule works.
+    #[test]
+    fn old_output_blocks() {
+        for (old, new) in [
+            ("#score[ #transpose(concert) #set page(paper: \"a3\") ]", "#set score(transpose: concert, page: (paper: \"a3\"))"),
+            ("#parts[ #set page(paper: \"a4\") #show names: none\n #show tempo: set text(fill: red) ]", "#set part(page: (paper: \"a4\"), show: (names: none, tempo: set text(fill: red)))"),
+            ("#parts(@horn, @oboe)[ ]", "#set part(@horn, @oboe)"),
+        ] {
+            let parts = "#part(oboe)[ c1 ]\n#part(horn)[ c1 ]";
+            let (_, d, _) = crate::parser::parse(&format!("{old}\n{parts}"));
+            assert_eq!(d.len(), 1, "{old}: {d:?}");
+            assert_eq!(d[0].code, "E0110");
+            assert!(d[0].full_text().contains(new), "{old}: {}", d[0].full_text());
+            assert!(errors(&format!("{new}\n{parts}")).is_empty(), "{new}");
+        }
+        let e = errors("#score[ #include \"a.ras\" ]\n#part(oboe)[ c1 ]");
+        assert!(e.len() == 1 && e[0].contains("becomes a file with its own `#set score(…)`"), "{e:?}");
     }
 
     #[test]

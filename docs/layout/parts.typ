@@ -77,9 +77,9 @@ and puts their names together at the top, unless the file names it:
 #table(
   columns: 2,
   table.header([Setting], [Effect]),
-  [`#parts[ #set names(show: full) ]`],
+  [`#set part(names: (show: full))`],
   [instrument names before the systems after all],
-  [`#score[ #show names: none ]`],
+  [`#set score(show: (names: none))`],
   [no instrument names before the full score's systems],
   [`#set page(part-name-border: false)`],
   [the part's name without its frame],
@@ -95,9 +95,10 @@ and puts their names together at the top, unless the file names it:
 
 = Settings per output
 <settings-per-output>
-Two optional top-level blocks change one kind of output. They hold what the top
-level of a file holds, apart from music: header fields, `#set …()`, and
-top-level commands such as `#transpose(concert)`.
+`#set score(…)` changes the full score only, and `#set part(…)` the part scores
+only. Both go at the top level of a file or in a movement, never in music. Each
+argument names what a set rule names, with its settings in a dictionary:
+`#set page(paper: "a3")` for one output is `#set score(page: (paper: "a3"))`.
 
 #example(render: false, ```rastrum
 #set info(title: [Chorale])
@@ -105,41 +106,71 @@ top-level commands such as `#transpose(concert)`.
 #include "parts/winds.ras"
 #include "parts/strings.ras"
 
-#score[                         // the full score only
-  #transpose(concert)
-  #set page(paper: "a3") #set bar-numbers(show: all)
-]
+#set score(                     // the full score only
+  transpose: concert,
+  page: (paper: "a3"),
+  bar-numbers: (show: all),
+)
 
-#parts[                         // every part score
-  #set page(paper: "a4", staff-space: 1.75mm)
-]
+#set part(                      // every part score
+  page: (paper: "a4", staff-space: 1.75mm),
+)
 
-#parts(@horn1)[            // one part score, on top of the block above
-  #set info(subtitle: [Horn in F 1])
-  #set page(paper: "letter")
-]
+#set part(@horn1,               // one part score, on top of the rule above
+  info: (subtitle: [Horn in F 1]),
+  page: (paper: "letter"),
+)
 ```)
+
+#table(
+  columns: 2,
+  table.header([Argument], [What it holds]),
+  [`page`, `info`, `layout`, `notation`, `engraving`, any element or style group],
+  [the settings its set rule takes, in a dictionary: `mark: (enclosure: circle)`],
+  [`transpose`],
+  [`concert` or `written`, as in `#transpose(concert)`],
+  [`show`],
+  [show rules, each as it is written after `#show`:
+    `show: (names: none, tempo: upper, "pizz.": smallcaps, @oboe: none)`],
+  [`@label`, in `#set part(…)` only],
+  [the part scores the settings are for; none means every one],
+)
+
+Show rules style the text of one output, or leave something out of it:
+
+#example(page: true, ```rastrum
+#set info(title: [Evening Song])
+#set score(show: (
+  tempo: set text(fill: maroon),
+  fingering: none,
+))
+#part(violin)[ #tempo(4=72)[Andante] c'4-1 d e f | g1 |. ]
+```)
+
+The same setting may be given in several rules: a later one wins. The blocks
+`#score[ … ]` and `#parts[ … ]` of earlier versions are errors that show the
+set rule to write.
 
 Settings stack from general to specific:
 
 + the main file (and what it includes)
-+ `#score[ … ]`, or for part scores `#parts[ … ]`
-+ `#parts(@label)[ … ]`
++ `#set score(…)`, or for part scores `#set part(…)`
++ `#set part(@label, …)`
 + `--set` on the command line, or `style:` in Typst
 
-Which of them applies depends on the output's template: `#score[ … ]` for the
-score template, `#parts[ … ]` for the parts template. A file can choose its own
+Which of them applies depends on the output's template: `#set score(…)` for the
+score template, `#set part(…)` for the parts template. A file can choose its own
 template with `#set layout(template: …)`; see #cross-link("/layout/templates.typ")[templates and
 layout].
 
-`#parts(@oboe, @horn1, @horn2)[ … ]` applies its settings to those parts
-and limits the part scores to them. With no such block anywhere, every part
-gets a part score. These blocks take only references to parts, and every
-reference must name a part:
+`#set part(@oboe, @horn1, @horn2, …)`, with several parts, applies its settings
+to those parts and limits the part scores to them; it may have no settings at
+all. With no such rule anywhere, every part gets a part score. Every reference
+must name a part:
 
 #example(fail: true, ```rastrum
 #part(oboe)[ c1 ]
-#parts(@oboe, @hron)[ #set page(paper: "a5") ]
+#set part(@oboe, @hron, page: (paper: "a5"))
 ```)
 
 = Part scores of several players
@@ -178,10 +209,10 @@ engraved. Without it, `rastrum compile flutes.ras --template parts` (or
 layout].
 
 The parts template engraves at written pitch, uncondensed, with multi-bar
-rests and the file's `#parts[ … ]` settings, the same as a single player's
+rests and the file's `#set part(…)` settings, the same as a single player's
 part score. Each player gets their own staff. To put them on one staff,
-#cross-link("/layout/condensing.typ")[condensed] as in a full score, turn condensing on in the
-file's `#parts[ … ]` block: `#parts[ #set condense(enabled: on) ]`.
+#cross-link("/layout/condensing.typ")[condensed] as in a full score, turn condensing on with
+`#set part(…)`: `#set part(condense: (enabled: on))`.
 The project keeps no list of shared part scores: the files are the list.
 
 == Parts that are only there to be cued
@@ -216,10 +247,10 @@ element in Typst:
   from every output while a full score is engraved shows nowhere, and Rastrum
   warns (#cross-link("/reference/diagnostics.typ", reference: <w0019>)[W0019]). Set `template: "parts"`
   as above, engrave the parts with `rastrum parts` or `--part`, or hide the part
-  from one output only with `#score[ … ]` or `#parts[ … ]`.
+  from one output only with `#set score(…)` or `#set part(…)`.
 - Like any rule, it applies to the block it is written in: the whole file, a
-  #cross-link("/guide/movements.typ")[movement], or one output, `#score[ #show @oboe: none ]`.
-  `#parts[ #show @oboe: none ]` hides it from every part score, and from the
+  #cross-link("/guide/movements.typ")[movement], or one output, `#set score(show: (@oboe: none))`.
+  `#set part(show: (@oboe: none))` hides it from every part score, and from the
   list of part scores.
 - A part score asked for by name, `--part oboe` or `part: "oboe"`, always shows
   that player.

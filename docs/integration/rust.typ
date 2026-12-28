@@ -106,7 +106,7 @@ A program that compiles over and over (an editor, a preview server) calls
   [`parts: Option<Vec<String>>`],
   [a smaller full score of these parts (label, index, instrument id or name)],
   [`part: Option<String>`],
-  [the part score of the part with this label: `#parts[ … ]` settings and cues apply],
+  [the part score of the part with this label: `#set part(…)` settings and cues apply],
   [`embed_text: bool`],
   [also write `<text>` elements into each system's SVG],
   [`style: serde_json::Value`],

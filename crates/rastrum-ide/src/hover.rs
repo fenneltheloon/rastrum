@@ -7,6 +7,7 @@ use rastrum_core::commands;
 use rastrum_core::rules;
 use rastrum_core::style::Style;
 
+use crate::complete::{SetPath, OUTPUT_SETTINGS};
 use crate::syntax;
 
 fn is_word(c: u8) -> bool {
@@ -59,6 +60,20 @@ pub fn hover(text: &str, offset: usize, events: &[EventInfo]) -> Option<(String,
     }
     let cx = syntax::context(text, offset);
     if let Some(node) = &cx.in_args {
+        // In the dictionaries of `#set score(page: (paper: …))`.
+        if node.name == "set" && node.detail_range != w {
+            let from = node.args.as_ref().map_or(w.start, |a| a.start.min(w.start));
+            if let Some(at) = SetPath::read(&node.detail, &text[from..w.start]) {
+                if b.get(w.end) != Some(&b':') {
+                    return None;
+                }
+                let doc = match at.element() {
+                    Some((e, _)) => setting_doc(e, word).or_else(|| element_doc(word)),
+                    None => element_doc(word).or_else(|| OUTPUT_SETTINGS.iter().find(|s| s.0 == word).map(|(n, v, d)| format!("`{n}`: {v}\n\n{d}"))),
+                };
+                return doc.map(|d| (d, w));
+            }
+        }
         // A setting of `#set element(…)`.
         if node.name == "set" && b.get(w.end) == Some(&b':') {
             if let Some(d) = setting_doc(&node.detail, word) {
@@ -148,6 +163,11 @@ pub fn setting_doc(element: &str, name: &str) -> Option<String> {
 
 /// Documentation of a rule's element or style group.
 pub fn element_doc(name: &str) -> Option<String> {
+    match name {
+        "score" => return Some("**score**: settings for the full score only\n\nEach element's settings go in a dictionary: `#set score(transpose: concert, page: (paper: \"a3\"), show: (names: none))`.".into()),
+        "part" => return Some("**part**: settings for the part scores only\n\nOf every part, `#set part(page: (paper: \"a4\"))`, or of one, `#set part(@horn, info: (subtitle: [Horn in F]))`. Naming several, `#set part(@oboe, @horn)`, also limits which parts get a part score.".into()),
+        _ => {}
+    }
     if let Some(e) = rules::element(name) {
         let mut s = format!("**{}** element\n\n{}", e.name, e.doc);
         if !e.defaults.is_empty() {
@@ -209,6 +229,11 @@ mod tests {
         assert!(n.contains("F♯") && n.contains("bar 1, beat 2"), "{n}");
         assert!(at("#show lyrics.where(ver|se: 2): upper").unwrap().contains("counted from 1"));
         assert!(at("#show lyr|ics.where(verse: 2): upper").unwrap().contains("`verse`, `text`"));
+        assert!(at("#set sco|re(page: (paper: \"a3\"))").unwrap().contains("full score only"));
+        assert!(at("#set score(page: (pa|per: \"a3\"))").unwrap().contains("page.size"));
+        assert!(at("#set score(trans|pose: concert)").unwrap().contains("concert pitch"));
+        assert!(at("#set part(@horn, be|ams: (thickness: 1))\n#part(horn)[ c1 ]").unwrap().contains("style group"));
+        assert!(at("#set layout(page: (pa|per: \"a3\"))").unwrap().contains("page.size"));
         assert!(at("#set be|ams(thickness: 0.6)").unwrap().contains("style group"));
     }
 }

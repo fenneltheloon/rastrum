@@ -65,7 +65,7 @@ A player who changes instrument in the music does so with a command,
 In a work with #cross-link("/guide/movements.typ")[movements], the header fields at the top of the
 work make the title block, and `#set info(…)` inside a movement gives that
 movement's heading: a song's poet, a piece's composer, a movement's subtitle.
-In `#score[ … ]` and `#parts[ … ]`, it gives the fields of that output (a part
+In `#set score(…)` and `#set part(…)`, it gives the fields of that output (a part
 score's `subtitle: [Horn in F]`).
 
 The dedication, title and subtitle are set close together, as one group.

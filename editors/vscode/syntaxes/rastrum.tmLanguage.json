@@ -370,14 +370,14 @@
     "structure": {
       "patterns": [
         {
-          "begin": "(#(?:chords|cue|divisi|dynamics|figured-bass|global|lyrics|movement|numerals|only|ossia|part|parts|score|staff|tab|voices))(?=\\()",
+          "begin": "(#(?:chords|cue|divisi|dynamics|figured-bass|global|lyrics|movement|numerals|only|ossia|part|staff|tab|voices))(?=\\()",
           "beginCaptures": {"1": {"name": "keyword.control.rastrum"}},
           "end": "(?<=\\))",
           "patterns": [{"include": "#arguments"}]
         },
         {
           "name": "keyword.control.rastrum",
-          "match": "#(?:chords|cue|divisi|dynamics|figured-bass|global|include|let|lyrics|movement|numerals|only|ossia|part|parts|score|set|show|staff|tab|voices)(?![A-Za-z0-9_-])"
+          "match": "#(?:chords|cue|divisi|dynamics|figured-bass|global|include|let|lyrics|movement|numerals|only|ossia|part|set|show|staff|tab|voices)(?![A-Za-z0-9_-])"
         }
       ]
     },
@@ -392,7 +392,7 @@
         },
         {
           "name": "invalid.deprecated.rastrum",
-          "match": "#(?:style|voice|tacet)(?=[(\\[])|\\\\(?:[A-Za-z_][A-Za-z0-9_-]*|[<>!])|[{}]"
+          "match": "#(?:style|score|parts|voice|tacet)(?=[(\\[])|\\\\(?:[A-Za-z_][A-Za-z0-9_-]*|[<>!])|[{}]"
         }
       ]
     },

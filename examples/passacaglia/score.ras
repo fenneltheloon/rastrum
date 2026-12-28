@@ -30,5 +30,5 @@
 #part(cello, name: "Violoncello")[ #include "parts/cello.ras" ]
 #part(double-bass, name: "Double Bass")[ #include "parts/double-bass.ras" ]
 
-#score[ #set page(paper: "a3") ]
-#parts[ #set page(paper: "a4") ]
+#set score(page: (paper: "a3"))
+#set part(page: (paper: "a4"))

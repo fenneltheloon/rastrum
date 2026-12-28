@@ -110,7 +110,7 @@
     (rastrum--match-figures 1 font-lock-string-face t)
     ("#figures\\(?:([^)]*)\\)?\\[\\([^]\n]*\\)" 1 font-lock-string-face)
     (("#\\(?:let\\|include\\|set\\|show\\)\\_>" . font-lock-keyword-face)
-    ("#\\(?:part\\|staff\\|voices\\|divisi\\|movement\\|global\\|score\\|parts\\|lyrics\\|dynamics\\|chords\\|numerals\\|figured-bass\\|only\\|cue\\|tab\\)\\_>" . font-lock-keyword-face)
+    ("#\\(?:part\\|staff\\|voices\\|divisi\\|movement\\|global\\|lyrics\\|dynamics\\|chords\\|numerals\\|figured-bass\\|only\\|cue\\|tab\\)\\_>" . font-lock-keyword-face)
     (,(concat "#" rastrum--dynamics "\\_>") . font-lock-constant-face)
     (,(concat "\\S-\\(-!?" rastrum--dynamics "[<>]?\\)") 1 font-lock-constant-face)
     ("\\S-\\(-[<>!]\\)" 1 font-lock-constant-face)

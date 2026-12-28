@@ -89,7 +89,7 @@ the same instrument need numbers:
 Everything else refers to a player by their label with `@`, as Typst refers to a
 label: #cross-link("/guide/cues.typ")[cues]
 (`#cue(@violin1)`), #cross-link("/layout/parts.typ")[output settings]
-(`#parts(@violin1)[ … ]`); and, without the `@`, part scores on the command line
+(`#set part(@violin1, …)`); and, without the `@`, part scores on the command line
 (`--part violin1`, which writes `violin1.pdf`) and in Typst
 (`part: "violin1"`). Renaming a part's display name, or changing its
 instrument, changes none of these.

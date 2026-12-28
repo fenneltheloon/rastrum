@@ -76,7 +76,8 @@ module.exports = grammar({
     )),
     command_name: _ => token(choice(/#[A-Za-z_][A-Za-z0-9_]*(-[A-Za-z0-9_]+)*/, /#[<>!]/)),
 
-    arguments: $ => seq(token.immediate('('), repeat($._argument), ')'),
+    // Before `slur`, which would read `(@horn` of `#cue(@horn)` as a labelled slur.
+    arguments: $ => seq(token.immediate(prec(6, '(')), repeat($._argument), ')'),
     _argument: $ => choice(
       $.named_argument,
       $._value,

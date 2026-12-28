@@ -53,6 +53,8 @@ element takes depends on what it is:
   `#set engraving(beams: (thickness: 0.6))`. `layout` also takes the output's
   `template` and `bars-per-system`. See #cross-link("/layout/style.typ", reference: <three-kinds-of-setting>)[the style system]
   and #cross-link("/layout/templates.typ")[templates and layout].
+- #strong[`score`] and #strong[`part`] take all of these for one kind of output, the full score or
+  the part scores: `#set score(page: (paper: "a3"))`. See #cross-link("/layout/parts.typ", reference: <settings-per-output>)[settings per output].
 - #strong[`info`] takes the #cross-link("/guide/header.typ")[header fields]: `title`,
   `subtitle`, `composer`, `copyright`, …. A value in brackets is Typst markup,
   `title: [*Bold* and _emphasis_]`; a value in quotes is plain text, shown
@@ -79,15 +81,15 @@ as in Typst: `#markup(fill: red)[…]` is red whatever
 
 A part, `@label`, takes only `none`: `#show @oboe: none` reads the part, so
 #cross-link("/guide/cues.typ")[cues] can show it, but gives it no staff. Write it at the top
-of a file, in a movement or in an output block; see #cross-link("/layout/parts.typ", reference: <parts-that-are-only-there-to-be-cued>)[parts that are only there
+of a file, in a movement, or for one output in `#set score(…)` or `#set part(…)`; see #cross-link("/layout/parts.typ", reference: <parts-that-are-only-there-to-be-cued>)[parts that are only there
 to be cued].
 
 `none` hides an element: `#show instrument-change: none` leaves out the
 warning before a doubling, `#show chords: none` leaves out the chord symbols (`numerals` and `figured-bass` work the same way), and `#show names: none` (or
 `#show instrument-name: none`) leaves out the instrument names before the
 systems, with no room kept for them. Instrument names are hidden from a whole
-output, so write that rule at the top of a file, in a movement or in an output
-block: `#score[ #show names: none ]` hides them from the full score only. It is
+output, so write that rule at the top of a file, in a movement or for one
+output: `#set score(show: (names: none))` hides them from the full score only. It is
 the same as `#set names(show: none)`, and a later `#set names(show: full)`
 brings them back.
 
@@ -158,7 +160,7 @@ As in Typst, a rule applies to what follows it within its block:
 
 - at the top of a file, to the whole score;
 - in a #cross-link("/guide/movements.typ")[movement], to that movement;
-- in `#score[ … ]` or `#parts[ … ]`, to #cross-link("/layout/parts.typ")[that output];
+- in `#set score(…)` or `#set part(…)`, to #cross-link("/layout/parts.typ")[that output];
 - in music, from where it is written to the end of the block it is in: the
   part, the staff, one voice of `#voices`, `#global[ … ]`.
 
@@ -171,7 +173,7 @@ As in Typst, a rule applies to what follows it within its block:
 ]
 ```
 
-Rules at the top of a file, a movement or an output block apply to the whole
+Rules at the top of a file or a movement, and those for one output, apply to the whole
 of it, wherever they are written. Rules in music cover the texts written or
 drawn after them:
 
