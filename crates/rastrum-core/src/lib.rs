@@ -374,6 +374,46 @@ pub(crate) fn check_no_music(doc: &ast::Document, sources: &Sources, diags: &mut
     w.help("music goes in a part: `#part(flute)[ … ]`").suggest(at, format!("{gap}{STARTER_PART}\n"), "add a part to start from");
 }
 
+/// The most bars on one system that still pass for a snippet: about three or
+/// four systems of a page of paper.
+const SNIPPET_BARS: usize = 16;
+
+/// I0001: a long score on one system because no page size was chosen. One
+/// that says how its page is sized, `auto` included, is taken at its word, as
+/// is music embedded in a document, which has a width of its own.
+pub(crate) fn check_long_system(doc: &ast::Document, score: &model::Score, style: &Style, sources: &Sources, opts: &Options, diags: &mut Vec<Diagnostic>) {
+    const SIZES: [&str; 4] = ["page.size", "page.width", "page.height", "page.auto-width"];
+    let chosen = |k: &str| doc.style.iter().any(|e| e.key == k) || opts.style.get(k).is_some() || k.split_once('.').is_some_and(|(g, f)| opts.style.get(g).is_some_and(|g| g.get(f).is_some()));
+    if opts.line_width_mm.is_some() || opts.width.is_some() || style.layout.template == "blank" || SIZES.iter().any(|k| chosen(k)) || diags.iter().any(|d| d.code == codes::I0001) {
+        return;
+    }
+    // The most bars between two places where a system must end.
+    let (mut run, mut longest) = (0, 0);
+    for m in &score.measures {
+        run += usize::from(!m.split_start);
+        longest = longest.max(run);
+        if m.break_after || style.bars_per_system().is_some_and(|n| run >= n) {
+            run = 0;
+        }
+    }
+    if longest <= SNIPPET_BARS {
+        return;
+    }
+    diagnostic::Builder::push(diags, sources, Diagnostic::info(sources, ast::Span::default(), format!("no page size is set, so {longest} bars go on one long system")))
+        .code(codes::I0001)
+        .help("to keep one long system, say so with `#set page(paper: \"auto\")`")
+        .suggest(sources.span(0, 0, 0), "#set page(paper: \"a4\")\n", "for pages to read or print, name a paper size");
+}
+
+/// [`check_long_system`] without engraving: by the settings of the output
+/// these options ask for, those in `#score[ … ]` or `#parts[ … ]` included.
+pub(crate) fn check_long_output(doc: &ast::Document, score: &model::Score, sources: &Sources, opts: &Options, diags: &mut Vec<Diagnostic>) {
+    if let Some((doc, opts)) = for_output(doc, sources, opts, &mut vec![]) {
+        let style = resolve_style(&doc, sources, &opts, &mut vec![]);
+        check_long_system(&doc, score, &style, sources, &opts, diags);
+    }
+}
+
 /// Engrave a parsed project: evaluate and lay out (see [`incremental`]).
 pub(crate) fn engrave_parsed(parsed: &incremental::Parsed, opts: &Options) -> Result<Output, Vec<Diagnostic>> {
     let (doc, sources) = (&parsed.doc, &parsed.sources);
@@ -410,6 +450,7 @@ pub(crate) fn engrave_parsed(parsed: &incremental::Parsed, opts: &Options) -> Re
     check_music_font(&doc, &style, sources, opts, &mut diags);
     check_hidden_in_score(&parsed.doc, sources, &style, opts, &mut diags);
     let score = model::build(sources, &doc, opts, &style, &mut diags);
+    check_long_system(&doc, &score, &style, sources, opts, &mut diags);
     if diags.iter().any(|d| d.is_error()) {
         return Err(diags);
     }
@@ -751,9 +792,9 @@ pub fn page_for(style: &Style, opts: &Options, staves: usize) -> PageOut {
     let line_mm = match (opts.line_width_mm, w) {
         (Some(l), _) => l,
         (None, Some(w)) => w - ml - mr - style.gutter_mm(),
-        (None, None) => style::parse_length_mm(&style.page.auto_width).unwrap_or(f64::INFINITY),
+        (None, None) => style::parse_length_mm(&style.page.auto_width).unwrap_or(if style.layout.template == "blank" { style::BLANK_WIDTH_MM } else { f64::INFINITY }),
     };
-    let width = opts.width.unwrap_or(if line_mm.is_finite() { line_mm / sp } else { 1.0e5 });
+    let width = opts.width.unwrap_or(if line_mm.is_finite() { line_mm / sp } else { layout::UNBROKEN });
     PageOut {
         width_mm: w,
         height_mm: h,
@@ -801,7 +842,8 @@ fn check_project_in_font(src: &str, loader: Loader, opts: &Options) -> Vec<Diagn
     let style = resolve_style(doc, sources, opts, &mut diags);
     check_music_font(doc, &style, sources, opts, &mut diags);
     check_hidden_in_score(doc, sources, &style, opts, &mut diags);
-    let _ = model::build(sources, doc, opts, &style, &mut diags);
+    let score = model::build(sources, doc, opts, &style, &mut diags);
+    check_long_output(doc, &score, sources, opts, &mut diags);
     diags
 }
 
@@ -856,9 +898,70 @@ mod layout_tests {
         assert_eq!(vertical(&format!("#set page(paper: \"a4\")\n#set info(copyright: [2026])\n{music}")), (15.0, 18.0));
         // Movements on new pages: page numbers at the foot, or at the top.
         let two = format!("#movement(a)[ {music} ]\n#movement(b)[ {music} ]");
+        assert_eq!(vertical(&format!("#set page(paper: \"auto\")\n{two}")), (4.0, 4.0));
+        let two = format!("#set movements(start: page)\n{two}");
         assert_eq!(vertical(&format!("#set page(paper: \"auto\")\n{two}")), (4.0, 10.0));
         assert_eq!(vertical(&format!("#set page(paper: \"auto\", number-position: top)\n{two}")), (10.0, 4.0));
         assert_eq!(vertical(&format!("#set page(paper: \"auto\", numbering: none)\n{two}")), (4.0, 4.0));
+    }
+
+    /// The width of each system, in staff spaces.
+    fn system_widths(out: &Output) -> Vec<f64> {
+        out.systems.iter().map(|s| (s.width * 10.0).round() / 10.0).collect()
+    }
+
+    #[test]
+    fn an_auto_page_is_one_long_system() {
+        let music = |brk: &str| format!("#part(flute)[ {} {brk} {} c1 |. ]", "c8 d e f g f e d | ".repeat(20), "c8 d e f g f e d | ".repeat(16));
+        let long = engrave(&music(""), &Options::default()).unwrap();
+        assert_eq!(bars(&long), vec![37]);
+        assert_eq!(long.page.width_mm, None);
+        // `height: auto` alone sets no width to break at.
+        assert_eq!(bars(&engrave(&format!("#set page(height: auto)\n{}", music("")), &Options::default()).unwrap()), vec![37]);
+        // A `#break` still ends a system, and the systems share a right edge.
+        let two = engrave(&music("#break"), &Options::default()).unwrap();
+        assert_eq!(bars(&two), vec![20, 17]);
+        let e = system_widths(&two);
+        assert_eq!(e[0], e[1]);
+        assert!(two.systems[0].width < long.systems[0].width);
+        // So do those of `bars-per-system`; `ragged` leaves them as they are.
+        let four = engrave(&format!("#set layout(bars-per-system: 9)\n{}", music("")), &Options::default()).unwrap();
+        assert_eq!(bars(&four), vec![9, 9, 9, 9, 1]);
+        let e = system_widths(&four);
+        assert!(e[..4].iter().all(|x| *x == e[0]) && e[4] < e[0], "{e:?}");
+        let ragged = engrave(&format!("#set spacing(justify: \"ragged\")\n{}", music("#break")), &Options::default()).unwrap();
+        let e = system_widths(&ragged);
+        assert!(e[0] != e[1], "{e:?}");
+    }
+
+    #[test]
+    fn a_width_with_an_auto_height_is_one_tall_page_of_full_systems() {
+        let music = format!("#part(flute)[ {} c1 |. ]", "c8 d e f g f e d | ".repeat(20));
+        let systems = |set: &str| engrave(&format!("{set}\n{music}"), &Options::default()).unwrap();
+        let tall = systems("#set page(paper: \"a4\", height: auto)");
+        assert_eq!((tall.page.width_mm, tall.page.height_mm), (Some(210.0), None));
+        // The systems are those of the paper.
+        let paper = systems("#set page(paper: \"a4\")");
+        assert!(tall.systems.len() > 2);
+        assert!(tall.systems.iter().map(|s| &s.svg).eq(paper.systems.iter().map(|s| &s.svg)));
+        // `auto-width`: longer music fills it, shorter keeps its own width.
+        let max = systems("#set page(auto-width: 120mm)");
+        let e = system_widths(&max);
+        assert!(e.len() > 2 && e[..e.len() - 1].iter().all(|x| *x == e[0]), "{e:?}");
+        let short = |set: &str| engrave(&format!("{set}\n#part(flute)[ c1 |. ]"), &Options::default()).unwrap().systems[0].width;
+        assert_eq!(short("#set page(auto-width: 120mm)"), short(""));
+    }
+
+    #[test]
+    fn movements_share_a_page_of_auto_height() {
+        let starts = |set: &str| {
+            let src = format!("{set}\n#movement(a)[ #part(fl)[ c1 |. ] ]\n#movement(b)[ #part(fl)[ c1 |. ] ]");
+            engrave(&src, &Options::default()).unwrap().movements[1].start.clone()
+        };
+        assert_eq!(starts(""), "system");
+        assert_eq!(starts("#set page(width: 180mm)"), "system");
+        assert_eq!(starts("#set page(paper: \"a4\")"), "page");
+        assert_eq!(starts("#set movements(start: page)"), "page");
     }
 
     #[test]
@@ -1079,7 +1182,7 @@ mod layout_tests {
     #[test]
     fn long_bars_are_divided_at_beats() {
         let run = "c32 d e f g a b c b a g f e d c b ".repeat(4);
-        let src = format!("#time(8/4)\n#part(flute)[ {run} ]\n");
+        let src = format!("#set page(width: 178mm)\n#time(8/4)\n#part(flute)[ {run} ]\n");
         let out = engrave(&src, &Options::default()).unwrap();
         assert_eq!(out.systems.len(), 2, "one bar, on two systems");
         assert!(out.systems[1].texts.iter().any(|t| t.text == "(1)"));

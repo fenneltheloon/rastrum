@@ -96,6 +96,8 @@
   }
   let body(a, b, first) = block(width: cw, {
     set text(font: font, size: 10pt)
+    // (The book's theme centres frames; a short last system starts at the left.)
+    set align(left)
     if first and tb != none { tb }
     rastrum.render-systems(slice(a, b), scope: scope, divider-outset: calc.min(ml, mr) / 2)
   })
@@ -195,8 +197,8 @@
   if not hide-source { _source(src) }
   if not render { return }
   let page = if page == auto { _page-settings.any(k => src.contains(k)) } else { page }
-  // A snippet is exactly `rastrum compile --paper auto`; a page example is
-  // plain `rastrum compile`, on the score's own paper.
+  // A snippet is `rastrum compile --paper auto` that breaks at the width of
+  // the book; a page example is plain `rastrum compile`, on the score's own paper.
   let style = if page { (:) } else { ("page.size": "auto", "page.auto-width": rastrum._mm(width)) }
   let opts = (style: style, part: part, template: template, files: files)
   // Straight to the plugin: a file the page does not define is an error the

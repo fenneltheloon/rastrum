@@ -28,6 +28,9 @@ help: a command with a similar name exists
   paper sizes. A score with no music yet
   (#cross-link("/reference/diagnostics.typ", reference: <w0023>)[W0023]) is a warning too: it
   gives a page with only the title, if there is one.
+- #strong[Information] (`I…`) is worth knowing, but nothing is wrong: a long score
+  with no page size is one very wide system
+  (#cross-link("/reference/diagnostics.typ", reference: <i0001>)[I0001]). It is not counted as a warning.
 
 A diagnostic is made of:
 
@@ -133,7 +136,8 @@ are reported by Typst inside the package, which has no way to catch them:
 In Typst, a score with errors stops compilation with the same drawing (after
 Typst's `plugin errored with:`); pass `name: "song.ras"` to `score` or
 `engrave` to show the file's name. `check(…)` returns every diagnostic as a
-dictionary, and `rastrum check --json` prints them as JSON:
+dictionary, and `rastrum check --json` prints them as JSON
+(`severity` is `error`, `warning` or `info`):
 
 ```json
 {

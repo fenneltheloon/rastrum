@@ -786,7 +786,7 @@ fn check(args: &Args) -> Result<(), String> {
     if project.report(&diags) {
         Err(String::new())
     } else {
-        if diags.is_empty() {
+        if diags.iter().all(|d| d.severity == rastrum_core::Severity::Info) {
             eprintln!("{}: ok", project.path.display());
         }
         Ok(())

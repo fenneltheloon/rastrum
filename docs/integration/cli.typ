@@ -26,7 +26,7 @@ access.
 rastrum compile score.ras                              # score.pdf, the page fitted to the music
 rastrum compile score.ras --paper a4                   # on A4, over as many pages as it takes
 rastrum compile score.ras --paper letter --landscape
-rastrum compile score.ras --paper auto -o score.svg     # fitted to the music, whatever paper the score sets
+rastrum compile score.ras --paper auto -o score.svg     # one long system, whatever paper the score sets
 rastrum compile score.ras --condensed --staff-space 1.3
 rastrum compile score.ras --set spacing.factor=1.2 --set text.font="EB Garamond"
 rastrum compile article.typ
@@ -128,7 +128,7 @@ rastrum profile score.ras
 
 = `rastrum check`
 <rastrum-check>
-Parses and builds the score without engraving. It prints every error and warning
+Parses and builds the score without engraving. It prints every error, warning and piece of information
 as the Rust compiler does: a code, the file, line and column, the source line
 with the problem marked, and help with the fix (see
 #cross-link("/reference/diagnostics.typ")[Diagnostics]). It also checks the Typst markup of

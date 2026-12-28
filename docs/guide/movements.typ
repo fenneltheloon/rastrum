@@ -222,7 +222,7 @@ its own header fields.
   [`roman` (I. Allegro), `arabic` (1. Allegro), `none` (Allegro)],
   [`movements.start`],
   [`auto`],
-  [`auto` (a new page in the full score, a new system under the heading in part scores), `system`, `page`, `odd-page`],
+  [`auto` (a new page in the full score, a new system under the heading in part scores and on a page of `auto` height), `system`, `page`, `odd-page`],
   [`movements.heading-align`],
   [`left`],
   [`left`, `center`],
