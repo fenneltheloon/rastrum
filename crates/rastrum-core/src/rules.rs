@@ -180,7 +180,7 @@ pub const ELEMENTS: &[Element] = &[
         .defaults("weight: \"bold\""),
     text("lyrics", &["lyric"], "Lyrics. Its style settings are the `lyrics` group.").group("lyrics")
         .fields_of(&[field("verse", FieldKind::Int, "2", "The verse, counted from 1 in the order of the staff's `#lyrics` blocks.")]),
-    text("chords", &["chord"], "Chord symbols, written in `#chords[ … ]` lines. Its style settings are the `chords` group.").group("chords"),
+    text("chords", &["chord"], "Chord symbols, written in `#chords[ … ]` lines. Hide them with `#show chords: none`. Its style settings are the `chords` group.").group("chords"),
     text("instrument-name", &["name"], "Instrument names before the systems; `names` for short. Hide them with `#show names: none`. Its style settings are the `names` group.").group("names")
         .fields_of(&[
             field("part", FieldKind::Text, "\"violin1\"", "The part's label."),

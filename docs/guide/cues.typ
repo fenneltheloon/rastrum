@@ -95,7 +95,7 @@ one cue with a named argument of the same name:
   [lyrics of a sung part],
   [`cues.chord-symbols`],
   [off],
-  [chord symbols],
+  [chord symbols, where the part showing the cue has none (see #link(<chord-symbols-in-a-cue>)[below])],
   [`cues.lines`],
   [off],
   [horizontal lines, such as pedal lines],
@@ -115,6 +115,29 @@ always left out, since they only matter to the cued player.
 
 Key and time signatures, tempo and rehearsal marks never come from a cue: the
 part showing it already has them.
+
+= Chord symbols in a cue
+<chord-symbols-in-a-cue>
+With `chord-symbols: on`, a cue shows the chord symbols of the bars it covers at
+the size of its notes. Each is at its own time, whether or not a cued note
+starts there. They come from the cued part's `#chords[ … ]` lines, or from the
+#cross-link("/guide/chord-symbols.typ", reference: <for-the-whole-score>)[system-wide line] when the part has none in those bars, and
+are transposed as the cue is:
+
+#example(part: "horn", ```rastrum
+#set chords(system: (@guitar))
+#set cues(chord-symbols: on)
+#key(f, major)
+#time(4/4)
+#chords[ F7 s1 | Bb7 s2 Bdim7 s2 | F7/C s2. C7 s4 | F s1 ]
+#part(horn)[ c4 d e f | #cue(@tenor)[ R*2 ] | f1 |. ]
+#part(tenor, instrument: tenor-sax)[ c1 | d1 | f2 c | f1 |. ]
+#part(guitar)[ #tab(show: notation) f1 | b | c | f |. ]
+```)
+
+A part that shows chord symbols of its own in those bars, in its `#chords[ … ]`
+lines or because it shows the system-wide line, does not get them a second
+time in the cue.
 
 = Stems and the label
 <stems-and-the-label>

@@ -198,6 +198,8 @@ printed (Gould, #emph[Behind Bars], pp. 37, 312 and 528):
 
 - A voice's full-bar rest is left out where the other voices fill the bar. The
   music that is left takes the stems and slurs of a staff with one voice.
+  In a pickup bar this goes for a voice that only rests there, however its rests
+  are written.
 - Voices that rest together for the same value share one rest, in its normal
   place on the staff. Where every voice rests for the whole bar, there is one
   full-bar rest.

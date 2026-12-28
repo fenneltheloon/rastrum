@@ -413,3 +413,24 @@ Instrument changes
             (argument_name)
             (word))))
       (note))))
+
+========================================
+Part labels in a setting
+========================================
+
+#set chords(system: (@guitar, @piano), part-scores: none)
+
+----------------------------------------
+
+(source_file
+  (set_rule
+    (word)
+    (arguments
+      (named_argument
+        (argument_name)
+        (tuple
+          (label)
+          (label)))
+      (named_argument
+        (argument_name)
+        (word)))))

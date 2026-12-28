@@ -252,3 +252,40 @@ Inside a part it applies to that part only, so in a score write it in
 it: write the barline #cross-link("/guide/bars.typ", reference: <barlines-inside-a-bar>)[inside the bar]. For a
 bar of any other length, see
 #cross-link("/guide/free-meter.typ", reference: <bars-with-their-own-length>)[Bars with their own length].
+
+== Rests in a pickup
+<rests-in-a-pickup>
+A part that does not play in the pickup writes `R`, as for any other bar. It is
+shown as the rests the pickup lasts, on the last beats of the bar, so the player
+sees how long it is:
+
+```rastrum
+#partial(4.)
+#part(flute)[ g8 a b | c1 ]
+#part(cello)[ R | c1 ]
+```
+
+`rests.pickup` changes this:
+
+#table(
+  columns: 2,
+  table.header([Value], [A rest that fills a pickup bar]),
+  [`duration`],
+  [rests of the pickup's own length (the default)],
+  [`whole`],
+  [a centred whole rest, as in any other bar],
+  [`hidden`],
+  [nothing: the staff is empty until bar 1],
+)
+
+```rastrum
+#set rests(pickup: whole)
+#partial(4.)
+#part(flute)[ g8 a b | c1 ]
+#part(cello)[ R | c1 ]
+```
+
+`whole` and `hidden` treat a single written rest that fills the pickup, such as
+`r4` after `#partial(4)`, like `R`. A rest with a fermata or another
+articulation is always shown. A pickup is not a counted bar, so it is
+never part of a multi-bar rest.

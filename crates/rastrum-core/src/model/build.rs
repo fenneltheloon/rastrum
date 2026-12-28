@@ -434,7 +434,7 @@ fn read(key: u128, input: &ReadInput) -> PartRead {
         (name, short)
     };
     let changes = instrument_changes(inst, staves.len(), &name, &short, raw_changes, style);
-    let part = Part { handle: pdef.handle.clone(), name, short, instrument: inst, family: inst.family, grouping: inst.grouping, staves: 0..staves.len(), tacet, frets: own_frets, changes, scope: pdef.scope, divisi: vec![], divisi_merged: vec![] };
+    let part = Part { handle: pdef.handle.clone(), players: vec![pdef.handle.clone()], name, short, instrument: inst, family: inst.family, grouping: inst.grouping, staves: 0..staves.len(), tacet, frets: own_frets, changes, scope: pdef.scope, divisi: vec![], divisi_merged: vec![] };
     let spellings = std::mem::take(&mut cx.spellings);
     PartRead { key, part: Some(part), staves, staff_bars, cues: cue_reqs, changing: changing.then_some(Changing { frets, tab: tab_shown }), tk, tl, spellings, diags }
 }
@@ -497,6 +497,28 @@ fn settle(key: u128, input: &SettleInput) -> PartSettled {
         for &(t, key, span) in &read.tk.spans {
             if key { &mut st.sources.keys } else { &mut st.sources.times }.push((t, span));
         }
+    }
+    // Tuplets of nothing but rests.
+    if style.tuplets.rests == "collapse" {
+        let mut told = vec![];
+        for st in &mut staves {
+            for v in &mut st.voices {
+                for (span, rests, mixed) in collapse_rest_tuplets(v, &st.bars) {
+                    // A tab staff has the same music as its notation.
+                    if told.contains(&span) {
+                        continue;
+                    }
+                    told.push(span);
+                    let (what, label) = if mixed { ("one of these tuplets holds only rests", "its rests are shown as") } else { ("this tuplet holds only rests", "shown as") };
+                    cx.warn(span, what)
+                        .code(W0025)
+                        .label(format!("{label} `{rests}`, without the tuplet"))
+                        .help(format!("write `{rests}` for the rests, outside the tuplet"))
+                        .note("`#set tuplets(rests: written)` shows such tuplets as written");
+                }
+            }
+        }
+        steps.end(cx.diags);
     }
     // Instrument changes: from the bar line when only rests come before them
     // in their bar; the new instrument's clefs; the warnings in the music.
@@ -639,6 +661,9 @@ struct FinishInput<'a> {
     /// The part's number in the score.
     index: usize,
     concert: bool,
+    part_score: bool,
+    /// `#show chords: none`: no chord symbols, and no room kept for them.
+    hide_chords: bool,
     /// Where the music ends.
     end: Frac,
     /// Barlines inside bars that go through every staff.
@@ -666,12 +691,12 @@ struct PartFinished {
 }
 
 fn finish_part(input: FinishInput) -> Arc<PartFinished> {
-    let FinishInput { sources: _, style: _, settled, index, concert, end, splits, measures, cued } = &input;
+    let FinishInput { sources: _, style: _, settled, index, concert, part_score, hide_chords, end, splits, measures, cued } = &input;
     if crate::incremental::bypassed() {
         return Arc::new(finish(&input));
     }
     // The part has no use for where the measures' endings are written.
-    let key = hash128(&(settled.key, index, concert, end, splits, measures, cued.map(|c| c.0)));
+    let key = hash128(&(settled.key, index, concert, part_score, hide_chords, end, splits, measures, cued.map(|c| c.0)));
     finish_memoized(Keyed { key, value: input })
 }
 
@@ -681,7 +706,7 @@ fn finish_memoized(input: Keyed<FinishInput<'_>>) -> Arc<PartFinished> {
 }
 
 fn finish(input: &FinishInput) -> PartFinished {
-    let &FinishInput { sources, style, settled, index, concert, end, splits, measures, cued } = input;
+    let &FinishInput { sources, style, settled, index, concert, part_score, hide_chords, end, splits, measures, cued } = input;
     let mut diags = vec![];
     let mut steps = Steps::default();
     let mut cx = Ctx { sources, diags: &mut diags, part_score: false, handles: vec![], legacy_pitch: false, spellings: vec![] };
@@ -716,8 +741,11 @@ fn finish(input: &FinishInput) -> PartFinished {
         }
     }
     steps.end(cx.diags);
+    if hide_chords {
+        staves.iter_mut().flat_map(|s| &mut s.voices).flat_map(|v| &mut v.events).for_each(|e| e.chord_symbol = None);
+    }
     if let Some((_, full)) = cued {
-        crate::cues::insert(&mut staves, &parts, cue_reqs.clone(), full, concert, style, &mut |sp, m| {
+        crate::cues::insert(&mut staves, &parts, cue_reqs.clone(), full, concert, style, &style.chords.system_staves(part_score), &mut |sp, m| {
             cx.warn(sp, m).code(W0010);
         });
     }
@@ -726,6 +754,7 @@ fn finish(input: &FinishInput) -> PartFinished {
     // ── per staff post-processing ──
     // Bars split between systems (`#break` inside a bar): notes across the
     // break are tied over it, as over a barline.
+    let pickup_values = style.rests.pickup == "duration";
     let shared_cuts: Vec<Frac> = measures.iter().filter(|m| m.split_start).map(|m| m.start).collect();
     for staff in staves.iter_mut() {
         // And over this part's own barlines inside a cadenza.
@@ -735,8 +764,8 @@ fn finish(input: &FinishInput) -> PartFinished {
         cuts.dedup();
         let part = &parts[staff.part];
         for v in &mut staff.voices {
-            split_at_barlines(v, &staff.bars, &cuts);
-            measure_rests_from_bar_rests(v, &staff.bars);
+            split_at_barlines(v, &staff.bars, &cuts, pickup_values);
+            measure_rests_from_bar_rests(v, &staff.bars, pickup_values);
         }
         let place = staff.place.clone();
         // Written keys per bar, and the interval that takes concert pitch to
@@ -819,12 +848,6 @@ fn finish(input: &FinishInput) -> PartFinished {
                 e.bar = bar_index(&bars, e.time);
                 // The written interval of the key and capo in effect at the event.
                 let seg_iv = inner_iv[e.bar].iter().rev().find(|(t, _)| *t <= e.time).map(|x| x.1);
-                if let Some(cs) = &e.chord_symbol {
-                    let iv = staff.chord_transposition_at(e.time);
-                    if !iv.is_unison() {
-                        e.chord_symbol = Some(crate::chord_symbols::transpose(cs, iv, &style.chords));
-                    }
-                }
                 if staff.percussion {
                     continue;
                 }
@@ -1049,6 +1072,7 @@ fn whole(input: &WholeInput) -> Whole {
     let mut chords = vec![];
     let mut chord_spans = vec![];
     let mut chord_scopes = vec![];
+    let hide_chords = crate::rules::hidden(&doc.rules).iter().any(|e| e == "chords");
     if !doc.system_chords.is_empty() {
         let mut tk = global_tk.clone();
         let mut vb = new_builder(&mut cx, &mut tl, &mut tk, Pitch::new(6, 0, 4), "chords".into());
@@ -1059,6 +1083,9 @@ fn whole(input: &WholeInput) -> Whole {
         let tweaks: Vec<_> = vb.voice.events.iter().filter_map(|e| Some((e.time, Obj::ChordSymbol, e.tweak(Obj::ChordSymbol)?.clone()))).collect();
         vb.tl.tweaks.extend(tweaks);
         chord_scopes = vb.voice.events.iter().filter(|e| e.chord_symbol.is_some()).map(|e| e.chord_scope).collect();
+        if hide_chords {
+            (chords, chord_spans, chord_scopes) = (vec![], vec![], vec![]);
+        }
     }
     if let Some(t) = &opts.transpose {
         concert = t == "concert";
@@ -1200,7 +1227,7 @@ fn whole(input: &WholeInput) -> Whole {
         .enumerate()
         .map(|(index, p)| {
             let cued = full.as_ref().filter(|_| !p.cues.is_empty());
-            finish_part(FinishInput { sources, style, settled: p, index, concert, end, splits: &splits, measures: &measures, cued })
+            finish_part(FinishInput { sources, style, settled: p, index, concert, part_score, hide_chords, end, splits: &splits, measures: &measures, cued })
         })
         .collect();
     merge_diags(cx.diags, sources, finished.iter().map(|p| (&p.diags[..], &p.steps)));

@@ -300,6 +300,8 @@ pub struct Event {
     pub finger_src: Vec<ast::Fingering>,
     /// Condensing labels (`1.`, `2.`, `a2`), drawn above.
     pub labels: Vec<String>,
+    /// The sounding chord, which is transposed with its staff when drawn
+    /// (see [`Staff::chord_transposition`]). In a cue, as the cue writes it.
     pub chord_symbol: Option<String>,
     /// Where the chord symbol is written.
     pub chord_span: Span,
@@ -467,6 +469,23 @@ impl Event {
 }
 
 impl Event {
+    /// Nothing is written on it: no marks, texts, dynamics or grace notes.
+    fn is_bare(&self) -> bool {
+        self.arts.is_empty()
+            && self.techniques.is_empty()
+            && self.dynamics.is_empty()
+            && self.texts.is_empty()
+            && self.labels.is_empty()
+            && self.finger_src.is_empty()
+            && self.chord_symbol.is_none()
+            && self.graces.is_empty()
+            && self.pedal.is_none()
+            && self.harp_pedals.is_none()
+            && self.drawbars.is_empty()
+            && self.cue_label.is_none()
+            && self.lyrics.iter().all(Option::is_none)
+    }
+
     /// A rhythmic slash: a note whose heads are all slashes, by their own
     /// `#notehead(slash)` or by `noteheads.shape` (`default_shape`, unless set
     /// in music). It gives a rhythm and no pitch to finger, so a tab staff
@@ -735,6 +754,18 @@ pub struct Bar {
 }
 
 impl Bar {
+    /// Rests filling `from..to` of the bar that show its beats (see
+    /// [`beat_rests`]), as (log, dots, length in score time). A pickup bar's
+    /// beats are the last ones of a full bar.
+    fn rests(&self, from: Frac, to: Frac) -> Vec<(u8, u8, Frac)> {
+        let stopped = self.stops.iter().filter(|s| s.0 + s.1 <= from).fold(Frac::ZERO, |a, s| a + s.1);
+        let full = self.time.len();
+        let len = self.len / self.scale;
+        let shift = if self.pickup && len < full { full - len } else { Frac::ZERO };
+        let at = |t: Frac| (t - self.start - stopped) / self.scale + shift;
+        beat_rests(at(from), at(to), &self.time).into_iter().map(|(l, d, v)| (l, d, v * self.scale)).collect()
+    }
+
     pub fn end(&self) -> Frac {
         self.start + self.len
     }
@@ -1108,6 +1139,9 @@ impl Staff {
 pub struct Part {
     /// The part's label (`violin1`).
     pub handle: String,
+    /// The labels of the players on its staves: its own, or everyone's on a
+    /// staff that players share (see [`crate::condense`]).
+    pub players: Vec<String>,
     pub name: String,
     pub short: String,
     pub instrument: &'static Instrument,
@@ -4257,15 +4291,16 @@ pub(crate) fn title_case(s: &str) -> String {
 
 /// A rest that fills its whole bar is a whole-bar rest, drawn and spaced as
 /// `R` is: `r1` in 4/4, `r2.` in 6/8 or 3/4, or a longer rest that
-/// `split_at_barlines` cut at the barline. A tuplet rest, a rest with grace
-/// notes, and a rest that fills a pickup bar keep their written value.
-fn measure_rests_from_bar_rests(v: &mut Voice, bars: &[Bar]) {
+/// `split_at_barlines` cut at the barline. A tuplet rest and a rest with grace
+/// notes keep their written value, and so does a rest that fills a pickup bar
+/// where those show their length (`pickup_values`, from `rests.pickup`).
+fn measure_rests_from_bar_rests(v: &mut Voice, bars: &[Bar], pickup_values: bool) {
     for e in v.events.iter_mut() {
         if e.kind != EvKind::Rest || e.tuplet.is_some() || !e.graces.is_empty() {
             continue;
         }
         let b = &bars[bar_index(bars, e.time)];
-        if !b.pickup && e.time == b.start && e.dur == b.len {
+        if !(b.pickup && pickup_values) && e.time == b.start && e.dur == b.len {
             e.kind = EvKind::MeasureRest;
         }
     }
@@ -4299,8 +4334,9 @@ pub(crate) fn beat_rests(from: Frac, to: Frac, time: &TimeSig) -> Vec<(u8, u8, F
 
 /// Split notes and rests that cross barlines, or the `cuts` where a bar is
 /// divided between systems, into tied pieces. A whole-bar rest in a divided
-/// bar becomes a rest in each piece.
-fn split_at_barlines(v: &mut Voice, bars: &[Bar], cuts: &[Frac]) {
+/// bar becomes a rest in each piece. In a pickup bar it becomes the rests the
+/// bar lasts, if `pickup_values` (`rests.pickup: duration`).
+fn split_at_barlines(v: &mut Voice, bars: &[Bar], cuts: &[Frac], pickup_values: bool) {
     // The end of the stretch from `t`: the bar's end, or a cut before it.
     let seg_end = |t: Frac, bi: usize| -> Frac {
         let b_end = bars[bi].end();
@@ -4314,21 +4350,24 @@ fn split_at_barlines(v: &mut Voice, bars: &[Bar], cuts: &[Frac]) {
         first_of.push(out.len());
         let bi = bar_index(bars, e.time);
         let b_end = seg_end(e.time, bi);
-        if e.end() <= b_end || e.tuplet.is_some() || e.kind.is_bar_repeat() || e.dur.is_zero() {
+        // Without a meter there are no beats to show.
+        let metered = !bars[bi].free && bars[bi].stops.is_empty();
+        let bar_rest = e.kind == EvKind::MeasureRest;
+        let spell_out = bar_rest && bars[bi].pickup && pickup_values && metered;
+        if (e.end() <= b_end && !spell_out) || e.tuplet.is_some() || e.kind.is_bar_repeat() || e.dur.is_zero() {
             out.push(e);
             last_of.push(out.len() - 1);
             continue;
         }
         let mut e = e;
-        let bar_rest = e.kind == EvKind::MeasureRest;
         if bar_rest {
-            if b_end >= bars[bi].end() {
+            if b_end >= bars[bi].end() && !spell_out {
                 out.push(e);
                 last_of.push(out.len() - 1);
                 continue;
             }
-            // Without a meter there are no beats to show: each piece is a bar rest.
-            if !bars[bi].free && bars[bi].stops.is_empty() {
+            // Otherwise each piece is a bar rest.
+            if metered {
                 e.kind = EvKind::Rest;
             }
         }
@@ -4345,8 +4384,7 @@ fn split_at_barlines(v: &mut Voice, bars: &[Bar], cuts: &[Frac]) {
                 vec![(e.log, e.dots, seg_end - t)]
             } else if bar_rest {
                 // The pieces of a whole-bar rest show the beats.
-                let b = &bars[bi];
-                beat_rests((t - b.start) / scale, (seg_end - b.start) / scale, &b.time).into_iter().map(|(l, d, v)| (l, d, v * scale)).collect()
+                bars[bi].rests(t, seg_end)
             } else {
                 decompose((seg_end - t) / scale).into_iter().map(|(l, d, v)| (l, d, v * scale)).collect()
             };
@@ -4388,6 +4426,13 @@ fn split_at_barlines(v: &mut Voice, bars: &[Bar], cuts: &[Frac]) {
         }
         last_of.push(out.len() - 1);
     }
+    v.events = out;
+    renumber(v, &first_of, &last_of);
+}
+
+/// After `v.events` changed: point everything that names an event by its
+/// place at the first or the last of the events it became.
+fn renumber(v: &mut Voice, first_of: &[usize], last_of: &[usize]) {
     for (s, e) in &mut v.slurs {
         *s = first_of[*s];
         *e = last_of[*e];
@@ -4411,14 +4456,155 @@ fn split_at_barlines(v: &mut Voice, bars: &[Bar], cuts: &[Frac]) {
         t.first = first_of[t.first];
         t.last = last_of[t.last];
     }
-    for e in &mut out {
-        for l in e.lyrics.iter_mut().flatten() {
-            if let Some(u) = l.extend_until {
-                l.extend_until = Some(last_of[u]);
-            }
+    for l in v.events.iter_mut().flat_map(|e| &mut e.lyrics).flatten() {
+        if let Some(u) = l.extend_until {
+            l.extend_until = Some(last_of[u]);
         }
     }
-    v.events = out;
+}
+
+/// A tuplet of nothing but rests says no more than the rests it lasts, so it
+/// becomes those (`tuplets.rests: collapse`): a bar rest where it fills a bar,
+/// alone or with the tuplets of rests around it, else rests on the beats.
+/// Inside another tuplet it becomes rests of that one.
+///
+/// A tuplet stays as written where that would lose something: something
+/// written on or tied to a rest after the first, grace notes, or a length no
+/// rests add up to. Returns where each tuplet that is gone was written, with
+/// what stands in its place and whether the same `#tuplet` has notes too.
+fn collapse_rest_tuplets(v: &mut Voice, bars: &[Bar]) -> Vec<(Span, String, bool)> {
+    // Events that a slur, hairpin or line starts or ends on.
+    let mut held: Vec<usize> = vec![];
+    held.extend(v.slurs.iter().flat_map(|s| [s.0, s.1]));
+    held.extend(v.hairpins.iter().flat_map(|h| [h.start, h.end]));
+    held.extend(v.lines.iter().flat_map(|l| [l.start, l.end]));
+    held.extend(v.vlines.iter().map(|l| l.at));
+    held.extend(v.text_lines.iter().flat_map(|l| [l.start, l.end]));
+    let bare = |i: usize| -> bool { v.events[i].is_bare() && !held.contains(&i) };
+    let only_rests = |t: &Tuplet| {
+        let (a, b) = (v.events[t.first].time, v.events[t.last].end());
+        v.events[t.first..=t.last].iter().all(|e| e.kind == EvKind::Rest && e.graces.is_empty())
+            && (t.first + 1..=t.last).all(bare)
+            // The rests are not contiguous over another part's cadenza.
+            && !bars.iter().any(|m| m.stops.iter().any(|s| s.0 >= a && s.0 < b))
+    };
+    let inside = |t: &Tuplet, o: &Tuplet| (o.first, o.last) != (t.first, t.last) && o.first <= t.first && t.last <= o.last;
+    // The outermost tuplets of rests, in order, with the tuplet each is in.
+    let empty: Vec<bool> = v.tuplets.iter().map(only_rests).collect();
+    let mut gone: Vec<(usize, Option<usize>)> = vec![];
+    for (i, t) in v.tuplets.iter().enumerate().filter(|(i, _)| empty[*i]) {
+        // Of two over the same events, the outer one was added last.
+        let outer = |(j, o): &(usize, &Tuplet)| inside(t, o) || (*j > i && (o.first, o.last) == (t.first, t.last));
+        if !v.tuplets.iter().enumerate().any(|o| outer(&o) && empty[o.0]) {
+            let around = v.tuplets.iter().enumerate().filter(outer).min_by_key(|(j, o)| (o.last - o.first, *j));
+            gone.push((i, around.map(|o| o.0)));
+        }
+    }
+    gone.sort_by_key(|g| v.tuplets[g.0].first);
+
+    // Tuplets one after another are one rest.
+    let mut runs: Vec<(Vec<usize>, Option<usize>)> = vec![];
+    for (i, around) in gone {
+        let first = v.tuplets[i].first;
+        match runs.last_mut() {
+            Some((run, o)) if *o == around && v.tuplets[*run.last().unwrap()].last + 1 == first && bare(first) => run.push(i),
+            _ => runs.push((vec![i], around)),
+        }
+    }
+
+    // What each run becomes: (first event, last event, the new ones).
+    let mut found = vec![];
+    let mut swaps: Vec<(usize, usize, Vec<Event>)> = vec![];
+    for (run, around) in runs {
+        let (a, b) = (v.tuplets[run[0]].first, v.tuplets[*run.last().unwrap()].last);
+        let (from, to) = (v.events[a].time, v.events[b].end());
+        let mut new: Vec<Event> = vec![];
+        let mut words: Vec<String> = vec![];
+        let mut put = |t: Frac, log: u8, dots: u8, dur: Frac, kind: EvKind| {
+            let mut e = v.events[a].clone();
+            if !new.is_empty() {
+                e = Event { look: e.look, scope: e.scope, ottava: e.ottava, ottava_by_hand: e.ottava_by_hand, ottava_span: e.ottava_span, ottava_scope: e.ottava_scope, auto_beam: e.auto_beam, beat_groups: e.beat_groups, lyrics: e.lyrics, ..Event::new(t, dur, log, dots, kind, e.span) };
+            }
+            (e.time, e.dur, e.log, e.dots, e.kind, e.tuplet) = (t, dur, log, dots, kind, around);
+            words.push(if kind == EvKind::MeasureRest { "R".into() } else { format!("r{}{}", if log == 0 { 0 } else { 1u32 << (log - 1) }, ".".repeat(dots as usize)) });
+            new.push(e);
+        };
+        let mut t = from;
+        while t < to {
+            let bar = &bars[bar_index(bars, t)];
+            let end = if bar.end() > t { bar.end().min(to) } else { to };
+            if around.is_none() && !bar.free && t == bar.start && end == bar.end() {
+                put(t, 1, 0, bar.len, EvKind::MeasureRest);
+                t = end;
+                continue;
+            }
+            let pieces = match around {
+                // Values in the time of the tuplets around it.
+                Some(_) => {
+                    let (l, k) = (v.tuplets[run[0]].first, v.tuplets[run[0]].last);
+                    let ratio = v.tuplets.iter().enumerate().filter(|(j, o)| !empty[*j] && o.first <= l && k <= o.last).fold(bar.scale, |r, (_, o)| r * Frac::new(o.den as i64, o.num as i64));
+                    decompose((end - t) / ratio).into_iter().map(|(l, d, x)| (l, d, x * ratio)).collect()
+                }
+                None if bar.free => decompose((end - t) / bar.scale).into_iter().map(|(l, d, x)| (l, d, x * bar.scale)).collect(),
+                None => bar.rests(t, end),
+            };
+            let mut at = t;
+            for (log, dots, dur) in pieces {
+                put(at, log, dots, dur, EvKind::Rest);
+                at = at + dur;
+            }
+            if at != end {
+                break;
+            }
+            t = end;
+        }
+        // No rests add up to it (a tuplet left short): as written.
+        if t < to {
+            continue;
+        }
+        let mut spans: Vec<Span> = run.iter().map(|&i| v.tuplets[i].span).collect();
+        spans.dedup();
+        found.extend(spans.into_iter().map(|s| (s, words.join(" "), v.tuplets.iter().zip(&empty).any(|(t, e)| !e && t.span == s))));
+        swaps.push((a, b, new));
+    }
+    if swaps.is_empty() {
+        return found;
+    }
+
+    // Leave out the tuplets, then put in the rests.
+    let mut place = vec![None; v.tuplets.len()];
+    let mut kept = vec![];
+    for (i, t) in std::mem::take(&mut v.tuplets).into_iter().enumerate() {
+        if !swaps.iter().any(|(a, b, _)| *a <= t.first && t.last <= *b) || !empty[i] {
+            place[i] = Some(kept.len());
+            kept.push(t);
+        }
+    }
+    v.tuplets = kept;
+    let old = std::mem::take(&mut v.events);
+    let (mut first_of, mut last_of) = (vec![], vec![]);
+    let mut swaps = swaps.into_iter().peekable();
+    // The last event of the run being replaced, and its rests' places.
+    let mut run: Option<(usize, usize, usize)> = None;
+    for (i, e) in old.into_iter().enumerate() {
+        if let Some((_, b, new)) = swaps.next_if(|s| s.0 == i) {
+            run = Some((b, v.events.len(), v.events.len() + new.len() - 1));
+            v.events.extend(new);
+        }
+        if let Some((_, first, last)) = run.filter(|r| i <= r.0) {
+            first_of.push(first);
+            last_of.push(last);
+            continue;
+        }
+        first_of.push(v.events.len());
+        last_of.push(v.events.len());
+        v.events.push(e);
+    }
+    renumber(v, &first_of, &last_of);
+    for e in &mut v.events {
+        e.tuplet = e.tuplet.and_then(|t| place[t]);
+    }
+    found
 }
 
 /// Put a verse's syllables under the notes of `v`. Returns how many
@@ -5086,6 +5272,14 @@ mod tests {
 
     #[test]
     fn bar_filling_rests_are_measure_rests() {
+        // `build_src` with the source's settings.
+        let build_src = |src: &str| {
+            let (doc, mut diags, sources) = crate::parser::parse(src);
+            let opts = Options::default();
+            let style = crate::resolve_style(&doc, &sources, &opts, &mut diags);
+            let s = build(&sources, &doc, &opts, &style, &mut diags);
+            (s, diags)
+        };
         let kinds = |src: &str| -> Vec<EvKind> {
             let (s, d) = build_src(src);
             assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
@@ -5100,12 +5294,78 @@ mod tests {
         assert_eq!(kinds("#time(2/4) #part(flute)[ r1 | c2 ]"), vec![M, M, N]);
         // A rest that fills a pickup bar keeps its written value.
         assert_eq!(kinds("#partial(4) #part(flute)[ r4 | c1 ]"), vec![Rr, N]);
+        // `R` there is the rests the pickup lasts, on the last beats of the bar.
+        let durs = |src: &str| -> Vec<(EvKind, Frac)> { build_src(src).0.staves[0].voices[0].events.iter().map(|e| (e.kind, e.dur)).collect() };
+        let f = Frac::new;
+        assert_eq!(durs("#partial(4) #part(flute)[ R | c1 ]"), vec![(Rr, f(1, 4)), (N, f(1, 1))]);
+        assert_eq!(durs("#partial(4.) #part(flute)[ R | R ]"), vec![(Rr, f(1, 8)), (Rr, f(1, 4)), (M, f(1, 1))]);
+        assert_eq!(durs("#time(6/8) #partial(4.) #part(flute)[ R | R ]"), vec![(Rr, f(3, 8)), (M, f(3, 4))]);
+        assert_eq!(durs("#part(flute)[ c1 || #partial(2.) R | c1 ]")[1..3], [(Rr, f(1, 4)), (Rr, f(1, 2))]);
+        // Or a full-bar rest, whichever way it is written.
+        for set in ["whole", "hidden"] {
+            for rest in ["R", "r4"] {
+                assert_eq!(kinds(&format!("#set rests(pickup: {set}) #partial(4) #part(flute)[ {rest} | c1 ]")), vec![M, N], "{set} {rest}");
+            }
+        }
         // Second voices too, and the bar rest then avoids the other voice.
         let (s, _) = build_src("#part(flute)[ #voices[ c''2 d | e1 ][ r1 | c1 ] ]");
         assert_eq!(s.staves[0].voices[1].events[0].kind, M);
         // A bar of only such rests is folded into a multi-bar rest like `R*n`.
         let (s, _) = build_src("#part(flute)[ c1 | r1 | r1 | c1 ]");
         assert!(s.staves[0].voices[0].events[1..3].iter().all(|e| e.kind == M));
+    }
+
+    #[test]
+    fn tuplets_of_rests_are_plain_rests() {
+        // `build_src` with the source's settings.
+        let build_src = |src: &str| {
+            let (doc, mut diags, sources) = crate::parser::parse(src);
+            let opts = Options::default();
+            let style = crate::resolve_style(&doc, &sources, &opts, &mut diags);
+            let s = build(&sources, &doc, &opts, &style, &mut diags);
+            (s, diags)
+        };
+        use EvKind::{MeasureRest as M, Note as N, Rest as Rr};
+        let f = Frac::new;
+        // The events, how many tuplets there are, and the codes of the warnings.
+        let read = |src: &str| {
+            let (s, d) = build_src(src);
+            assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
+            let v = &s.staves[0].voices[0];
+            for (i, t) in v.tuplets.iter().enumerate() {
+                assert!(v.events[t.first..=t.last].iter().any(|e| e.tuplet == Some(i)) || v.tuplets.len() > 1);
+            }
+            (v.events.iter().map(|e| (e.kind, e.time, e.dur)).collect::<Vec<_>>(), v.tuplets.len(), d.iter().map(|d| d.code).collect::<Vec<_>>())
+        };
+        let one = |music: &str| read(&format!("#part(flute)[ {music} ]"));
+        let z = Frac::ZERO;
+        // Filling a bar, alone or several together.
+        assert_eq!(one("#tuplet(3)[ r2 r r ] | c1"), (vec![(M, z, f(1, 1)), (N, f(1, 1), f(1, 1))], 0, vec![W0025]));
+        assert_eq!(one("#tuplet(3)[ r4 r r r r r ] | c1").0[0], (M, z, f(1, 1)));
+        assert_eq!(one("#tuplet(3)[ r4 r r ] #tuplet(3)[ r4 r r ] | c1"), (vec![(M, z, f(1, 1)), (N, f(1, 1), f(1, 1))], 0, vec![W0025, W0025]));
+        assert_eq!(one("#tuplet(3)[ r1 r r ] | c1").0[..2], [(M, z, f(1, 1)), (M, f(1, 1), f(1, 1))]);
+        // Less than a bar: rests on the beats.
+        assert_eq!(one("#tuplet(3)[ r8 r r ] c2.").0[0], (Rr, z, f(1, 4)));
+        assert_eq!(one("c4 #tuplet(3)[ r4 r r ] d").0[1..3], [(Rr, f(1, 4), f(1, 4)), (Rr, f(1, 2), f(1, 4))]);
+        // Only the tuplets without notes; the others keep their notes.
+        let (ev, n, d) = one("#tuplet(3)[ c8 d e r r r r8 d e ] f4");
+        assert_eq!((ev.len(), ev[3], n, d), (8, (Rr, f(1, 4), f(1, 4)), 2, vec![W0025]));
+        // Inside another tuplet: a rest of that one. A tuplet of such tuplets goes too.
+        let (ev, n, _) = one("#tuplet(3)[ c8 #tuplet(3)[ r16 r r ] d8 ] e2.");
+        assert_eq!((ev[1], n), ((Rr, f(1, 12), f(1, 12)), 1));
+        assert_eq!(one("#tuplet(3)[ r8 #tuplet(3)[ r16 r r ] r8 ] e2.").0[0], (Rr, z, f(1, 4)));
+        // Kept where something would be lost, or no rests add up to it.
+        assert_eq!(one("#tuplet(3)[ r8 r-p r ] c2.").1, 1);
+        assert_eq!(one("#tuplet(3)[ r8 r ] c2.").1, 1);
+        // Slurs, hairpins and lyrics after it stay on their notes.
+        let (s, _) = build_src("#part(flute)[ #tuplet(3)[ r8 r r ] c4( d-< e)-f ]");
+        let v = &s.staves[0].voices[0];
+        assert_eq!((v.slurs[0], v.hairpins[0].start, v.hairpins[0].end), ((1, 3), 2, 3));
+        // As written, without a warning.
+        assert_eq!(read("#set tuplets(rests: written) #part(flute)[ #tuplet(3)[ r2 r r ] ]").1, 1);
+        assert!(read("#set tuplets(rests: written) #part(flute)[ #tuplet(3)[ r2 r r ] ]").2.is_empty());
+        // Once for a guitar's notation and tab.
+        assert_eq!(read("#part(guitar)[ #tuplet(3)[ r2 r r ] ]").2, [W0025]);
     }
 
     #[test]
