@@ -240,7 +240,7 @@ pub struct Head {
     pub bent: u8,
 }
 
-#[derive(Clone, Debug, Hash)]
+#[derive(Clone, Debug)]
 pub struct Lyric {
     pub text: String,
     pub hyphen: bool,
@@ -387,7 +387,17 @@ impl HarpPedals {
 /// field, so a field added later must be added here too.
 impl std::hash::Hash for Event {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        let Event { time, dur, log, dots, kind, heads, arts, techniques, trill_upper, trill_acc, dynamics, dynamic_spans, dyn_above, texts, finger_src, labels, chord_symbol, chord_span, chord_scope, tuplet, beam_start, beam_end, no_beam, auto_beam, beat_groups, stem, lyrics, graces, pedal, pedal_span, ottava, ottava_by_hand, ottava_span, ottava_scope, tie_in, tie_span, slur_spans, cue, cue_label, cue_end, measure, bar, harp_pedals, drawbars, drawbar_spans, cue_span, look, scope, span } = self;
+        self.hash_as(self.measure, self.bar, self.tuplet, |event| event, state);
+    }
+}
+
+impl Event {
+    /// Hash the event with other numbers for its measure, bar and tuplet and
+    /// for the events its lyrics' lines go to: the hash of the event as it is
+    /// in a slice of the score, without making it (see `layout::slice`).
+    pub(crate) fn hash_as<H: std::hash::Hasher>(&self, in_measure: usize, in_bar: usize, in_tuplet: Option<usize>, until: impl Fn(usize) -> usize, state: &mut H) {
+        use std::hash::Hash;
+        let Event { time, dur, log, dots, kind, heads, arts, techniques, trill_upper, trill_acc, dynamics, dynamic_spans, dyn_above, texts, finger_src, labels, chord_symbol, chord_span, chord_scope, tuplet: _, beam_start, beam_end, no_beam, auto_beam, beat_groups, stem, lyrics, graces, pedal, pedal_span, ottava, ottava_by_hand, ottava_span, ottava_scope, tie_in, tie_span, slur_spans, cue, cue_label, cue_end, measure: _, bar: _, harp_pedals, drawbars, drawbar_spans, cue_span, look, scope, span } = self;
         time.hash(state);
         dur.hash(state);
         log.hash(state);
@@ -407,14 +417,17 @@ impl std::hash::Hash for Event {
         chord_symbol.hash(state);
         chord_span.hash(state);
         chord_scope.hash(state);
-        tuplet.hash(state);
+        in_tuplet.hash(state);
         beam_start.hash(state);
         beam_end.hash(state);
         no_beam.hash(state);
         auto_beam.hash(state);
         beat_groups.hash(state);
         stem.hash(state);
-        lyrics.hash(state);
+        lyrics.len().hash(state);
+        for l in lyrics {
+            l.as_ref().map(|Lyric { text, hyphen, extend_until, label, scope, span }| (text, hyphen, extend_until.map(&until), label, scope, span)).hash(state);
+        }
         graces.hash(state);
         pedal.hash(state);
         pedal_span.hash(state);
@@ -428,8 +441,8 @@ impl std::hash::Hash for Event {
         cue.map(f64::to_bits).hash(state);
         cue_label.hash(state);
         cue_end.hash(state);
-        measure.hash(state);
-        bar.hash(state);
+        in_measure.hash(state);
+        in_bar.hash(state);
         harp_pedals.hash(state);
         drawbars.hash(state);
         drawbar_spans.hash(state);
