@@ -111,10 +111,16 @@ fn real_main(cli: Cli) -> Result<ExitCode, String> {
 
     if cli.list_fonts {
         println!("Languages (--languages):");
+        for b in &fonts::BUILT_IN_TEXT {
+            println!("  {:<16} {:<24} {:<30} built in", "", b.covers, b.family);
+        }
         for l in fonts::LANGUAGES {
             println!("  {:<16} {:<24} {:<30} {:>8}", l.key, l.name, l.font.family, fonts::megabytes(l.font.size()));
         }
         println!("\nMusic fonts (--music-fonts):");
+        for b in &fonts::BUILT_IN_MUSIC {
+            println!("  {:<16} {:<24} {} (built in)", "", b.covers, b.family);
+        }
         for m in fonts::MUSIC_FONTS {
             println!("  {:<16} {:<24} {} ({})", m.key, m.pack.family, m.summary, fonts::megabytes(m.pack.size()));
         }

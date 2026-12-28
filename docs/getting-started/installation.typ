@@ -86,7 +86,8 @@ The choice is greyed out when no suitable `typst` is on your `PATH`.
 == Fonts
 <fonts-the-installer-downloads>
 Bravura, for the music, and Noto Serif, for text in the Latin, Greek and
-Cyrillic scripts, are in the `rastrum` binary. The installer downloads others
+Cyrillic scripts, are in the `rastrum` binary, with Noto Sans and Noto Music. The
+font screens show them at the top as #emph[built in], with nothing to choose. The installer downloads others
 if you choose them, and needs `curl` (part of Windows and macOS) or
 `wget` for that.
 

@@ -55,6 +55,20 @@ pub struct MusicFont {
     pub pack: Pack,
 }
 
+/// A font in the binary: shown beside the others, with nothing to choose.
+#[derive(Debug)]
+pub struct BuiltIn {
+    pub covers: &'static str,
+    pub family: &'static str,
+}
+
+pub static BUILT_IN_TEXT: [BuiltIn; 2] = [
+    BuiltIn { covers: "Latin, Greek, Cyrillic", family: "Noto Serif, Noto Sans" },
+    BuiltIn { covers: "Music symbols in text", family: "Noto Music" },
+];
+
+pub static BUILT_IN_MUSIC: [BuiltIn; 1] = [BuiltIn { covers: "Bravura", family: "the default" }];
+
 const fn font(source: &'static str, path: &'static str, size: u64, sha256: &'static str) -> FontFile {
     FontFile { kind: Kind::Font, source, path, size, sha256 }
 }

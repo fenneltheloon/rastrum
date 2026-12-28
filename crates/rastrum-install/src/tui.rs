@@ -15,7 +15,7 @@ use ratatui::{DefaultTerminal, Frame};
 use crate::editors::Found;
 use crate::env::Env;
 use crate::exec::{self, Event, Outcome};
-use crate::fonts::{self, Language, MusicFont};
+use crate::fonts::{self, BuiltIn, Language, MusicFont};
 use crate::plan::{self, Options, Plan, TypstInfo, TypstSource};
 
 const ACCENT: Color = Color::Cyan;
@@ -349,7 +349,7 @@ impl App {
         // the review, the log and the next steps take the whole screen.
         let body_height = match self.screen {
             Screen::Options => Constraint::Length(ROWS.len() as u16 + 2),
-            Screen::MusicFonts => Constraint::Length(self.music_fonts.len() as u16 + 2),
+            Screen::MusicFonts => Constraint::Length((fonts::BUILT_IN_MUSIC.len() + self.music_fonts.len()) as u16 + 2),
             Screen::Editors => Constraint::Length(self.editors.len() as u16 + 2),
             _ => Constraint::Fill(1),
         };
@@ -480,6 +480,26 @@ impl App {
         f.render_stateful_widget(list, area, &mut self.list);
     }
 
+    /// A font screen's panel, with the fonts in the binary at its top: they
+    /// stay in sight and cannot be chosen. Returns the room left for the list.
+    fn draw_built_in(f: &mut Frame, area: Rect, title: String, built_in: &[BuiltIn]) -> Rect {
+        let panel = Self::panel(title);
+        let [top, rest] = Layout::vertical([Constraint::Length(built_in.len() as u16), Constraint::Fill(1)]).areas(panel.inner(area));
+        f.render_widget(panel, area);
+        let lines: Vec<Line> = built_in
+            .iter()
+            .map(|b| {
+                Line::from(vec![
+                    Span::styled("   ✓  ", Style::new().fg(Color::Green)),
+                    Span::styled(format!("{:<24}{:<30} ", b.covers, b.family), Style::new().dark_gray()),
+                    Span::styled("built in", Style::new().fg(Color::Green)),
+                ])
+            })
+            .collect();
+        f.render_widget(Paragraph::new(lines), top);
+        rest
+    }
+
     fn draw_languages(&mut self, f: &mut Frame, area: Rect) {
         let items: Vec<ListItem> = self
             .languages
@@ -499,10 +519,8 @@ impl App {
         let languages = chosen(&self.languages);
         // Languages can share a font, which is downloaded once.
         let size = fonts::language_packs(&languages).iter().map(|p| p.size()).sum();
-        let list = List::new(items)
-            .block(Self::panel(count_title("Languages in your scores", languages.len(), size)))
-            .highlight_style(Self::highlight())
-            .highlight_symbol("› ");
+        let area = Self::draw_built_in(f, area, count_title("Languages in your scores", languages.len(), size), &fonts::BUILT_IN_TEXT);
+        let list = List::new(items).highlight_style(Self::highlight()).highlight_symbol("› ");
         f.render_stateful_widget(list, area, &mut self.list);
     }
 
@@ -520,10 +538,8 @@ impl App {
             .collect();
         let fonts = chosen(&self.music_fonts);
         let size = fonts.iter().map(|m| m.pack.size()).sum();
-        let list = List::new(items)
-            .block(Self::panel(count_title("Music fonts", fonts.len(), size)))
-            .highlight_style(Self::highlight())
-            .highlight_symbol("› ");
+        let area = Self::draw_built_in(f, area, count_title("Music fonts", fonts.len(), size), &fonts::BUILT_IN_MUSIC);
+        let list = List::new(items).highlight_style(Self::highlight()).highlight_symbol("› ");
         f.render_stateful_widget(list, area, &mut self.list);
     }
 
