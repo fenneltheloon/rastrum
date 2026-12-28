@@ -152,7 +152,7 @@
 /// - transpose: "written" or "concert".
 /// - parts: only engrave these parts, as a smaller full score (labels, indices or names).
 /// - part: engrave the part score of the part with this label (`"violin1"`):
-///   the score's `#parts[ … ]` settings apply and its cues are drawn.
+///   the score's `#set part(…)` settings apply and its cues are drawn.
 /// - template: "parts" engraves the whole source with the part-score template,
 ///   as for a file that holds or includes the parts several players share;
 ///   "lead-sheet" with the lead-sheet template (concert pitch, four bars a
@@ -213,7 +213,7 @@
 #let musicxml(source, ..options) = json(_plugin().musicxml(.._engrave-args(source, ..options))).files
 
 /// Labels of the parts that get a part score, in score order: every part, or
-/// those named by the score's `#parts(@a, @b)[…]` blocks.
+/// those named by the score's `#set part(@a, @b, …)` rules.
 #let part-labels(source, loader: none, files: (:)) = {
   let src = _to-string(source)
   let files = load-includes(src, loader: loader, files: files)

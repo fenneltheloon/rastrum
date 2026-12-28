@@ -99,7 +99,9 @@ fn legacy_hint(word: &str, head: &str) -> String {
             let name = head.split('=').next().unwrap_or("name").trim();
             format!("#let {} = [ … ]", if name.is_empty() { "name" } else { name })
         }
-        "parts" if head.starts_with('(') => format!("#parts{}[ … ]", head.trim().replace("part: ", "@")),
+        "score" => "#set score(…)".into(),
+        "parts" if head.starts_with('(') => format!("#set part({}, …)", head.trim().trim_matches(['(', ')']).replace("part: ", "@")),
+        "parts" => "#set part(…)".into(),
         "style" | "layout" | "settings" => "#set group(setting: value)".into(),
         w => format!("#{w}[ … ]"),
     }
@@ -209,7 +211,7 @@ struct Parser<'l> {
     cmd_end: usize,
     /// Inside a `#movement[ … ]` block.
     in_movement: bool,
-    /// Inside a `#score[ … ]` or `#parts[ … ]` block.
+    /// Inside `#set score(…)` or `#set part(…)`.
     in_output: bool,
     /// The `#movement` being parsed, for "movements do not nest".
     movement_open: Span,
@@ -838,7 +840,7 @@ impl<'l> Parser<'l> {
                 }
             }
             "let" => self.let_binding(start),
-            "score" | "parts" => self.output_block(doc, word, start),
+            "score" | "parts" => self.old_output_block(word, start),
             "global" => {
                 if !self.in_movement {
                     self.global_span.get_or_insert(self.sp(start));
@@ -892,156 +894,10 @@ impl<'l> Parser<'l> {
         }
     }
 
-    // ── output blocks: `#score[ … ]`, `#parts[ … ]`, `#parts(@horn)[ … ]` ──
-
-    /// After the word `score` or `parts`: is a block (or `parts(…)`) next?
+    /// After the old word `score` or `parts`: is a block (or `parts(…)`) next?
     fn at_output_block(&self, word: &str) -> bool {
         let r = self.rest();
         (word == "parts" && r.starts_with('(')) || r.trim_start().starts_with('{')
-    }
-
-    fn output_block(&mut self, doc: &mut Document, word: &str, start: usize) {
-        let mut target = if word == "score" { OutputTarget::Score } else { OutputTarget::Parts { only: None } };
-        if word == "parts" && self.eat('(') {
-            let mut args = vec![];
-            self.arg_list(&mut args);
-            // `#parts(@horn)[ … ]`: that part; `#parts(@oboe, @horn1)`: those;
-            let mut list = vec![];
-            for a in args {
-                match a.name.as_deref() {
-                    None => list.extend(self.ref_arg(&a, "#parts(@LABEL)[ … ]")),
-                    Some("of") => {
-                        self.arg_error(&a, "`#parts(…)` has no option `of:`").help("a part score for several players is a file that holds or includes their parts, engraved with the parts template: `#set layout(template: \"parts\")` at the top of that file");
-                    }
-                    Some(k @ ("part" | "only")) => {
-                        let refs = self.handle_list(&a).into_iter().map(|(h, _)| format!("@{h}")).collect::<Vec<_>>().join(", ");
-                        let k = k.to_string();
-                        self.arg_error(&a, format!("`#parts(…)` has no option `{k}:`")).help(format!("name the parts with `@`: `#parts({refs})[ … ]`"));
-                    }
-                    Some(k) => {
-                        let k = k.to_string();
-                        self.arg_error(&a, format!("`#parts(…)` has no option `{k}:`")).help("it takes only part scores: `#parts(@horn)`");
-                    }
-                }
-            }
-            target = match list.len() {
-                0 => target,
-                1 => OutputTarget::Part(list[0].0.clone(), list[0].1),
-                _ => OutputTarget::Parts { only: Some(list) },
-            };
-        }
-        let Some(close) = self.open_body(start, word) else { return };
-        let mut inner = Document::default();
-        let was = std::mem::replace(&mut self.in_output, true);
-        self.output_body(&mut inner, start, word, End::Char(close));
-        self.in_output = was;
-        doc.outputs.push(OutputBlock { target, header: inner.header, globals: inner.globals, style: inner.style, rules: inner.rules, hidden_parts: inner.hidden_parts, span: self.sp(start) });
-    }
-
-    /// Part labels in an argument: `horn` or `(oboe, horn)`, with their spans.
-    fn handle_list(&mut self, a: &Arg) -> Vec<(String, Span)> {
-        let mut out = vec![];
-        let text = &self.src[a.start..a.end];
-        let mut i = 0;
-        let bytes: Vec<char> = text.chars().collect();
-        let mut off = 0;
-        while i < bytes.len() {
-            let c = bytes[i];
-            if is_ident_char(c) {
-                let s = off;
-                let mut w = String::new();
-                while i < bytes.len() && is_ident_char(bytes[i]) {
-                    w.push(bytes[i]);
-                    off += bytes[i].len_utf8();
-                    i += 1;
-                }
-                out.push((w, self.g(a.start + s, a.start + off)));
-                continue;
-            }
-            if !matches!(c, '(' | ')' | ',' | '@' | ' ' | '\t' | '\n' | '\r') {
-                let sp = self.g(a.start + off, a.start + off + c.len_utf8());
-                self.error_at(sp, format!("unexpected `{c}` in a list of parts")).code(E0002).help("write part labels without brackets, e.g. `(oboe, horn1)`");
-            }
-            off += c.len_utf8();
-            i += 1;
-        }
-        if out.is_empty() {
-            self.arg_error(a, "expected part labels").help("e.g. `horn` or `(oboe, horn)`");
-        }
-        out
-    }
-
-    /// The inside of an output block: set and show rules, top-level commands, includes.
-    fn output_body(&mut self, doc: &mut Document, start: usize, word: &str, end: End) {
-        loop {
-            self.skip_ws();
-            if self.at_eof() {
-                if let End::Char(c) = end {
-                    self.unclosed(start, start + 1 + word.len(), c, &format!("`#{word}` block"));
-                }
-                return;
-            }
-            if self.eat_end(end) {
-                return;
-            }
-            let s = self.pos;
-            if let Some(kw) = self.at_rule() {
-                self.pos += 1 + kw.len();
-                self.rule_top(doc, kw, s);
-                continue;
-            }
-            if let Some(k) = self.at_structure() {
-                self.pos += 1 + k.len();
-                match k {
-                    k if HEADER_KEYS.contains(&k) => self.old_header_field(k, s),
-                    "style" => self.old_style_block(s),
-                    "include" => {
-                        if let Some(saved) = self.enter_include(s) {
-                            self.output_body(doc, 0, word, End::Eof);
-                            self.leave_include(saved);
-                        }
-                    }
-                    _ => {
-                        self.skip_call_syntax();
-                        self.error(s, format!("`#{k}` cannot go in a `#{word}` block"))
-                            .code(E0007)
-                            .note(format!("a `#{word}` block holds set and show rules (`#set info(subtitle: […])`, `#set page(…)`) and top-level commands such as `#transpose(concert)`"));
-                    }
-                }
-                continue;
-            }
-            if self.peek() == Some('#') {
-                self.bump();
-                let w = self.ident();
-                self.pos = s;
-                match commands::lookup(&w) {
-                    Some((c, _)) if c.scope.top_level() => {
-                        let mut items = Vec::new();
-                        self.hash_top_level(&mut items);
-                        doc.globals.extend(items);
-                    }
-                    _ => {
-                        self.pos = s + 1 + w.len();
-                        self.skip_call_syntax();
-                        self.error(s, format!("`#{w}` cannot go in a `#{word}` block"))
-                            .code(E0007)
-                            .note("only top-level commands such as `#transpose(concert)` can");
-                    }
-                }
-                continue;
-            }
-            let w = self.ident();
-            if HEADER_KEYS.contains(&w.as_str()) || matches!(w.as_str(), "style" | "layout" | "settings" | "include") {
-                self.legacy_statement(&w, s);
-                continue;
-            }
-            if w.is_empty() {
-                self.bump();
-            }
-            self.error(s, format!("unexpected content in a `#{word}` block"))
-                .code(E0007)
-                .note(format!("a `#{word}` block holds set and show rules (`#set info(subtitle: […])`, `#set page(…)`) and top-level commands such as `#transpose(concert)`"));
-        }
     }
 
     /// Music at the top level of a file: the implicit sketch part. Music
@@ -3445,6 +3301,7 @@ impl<'l> Parser<'l> {
                 "voice" => "nowhere now: write the voices together, `#voices[ e2 f ][ c2 d ]`",
                 "staff" | "lyrics" => "directly inside a `#part[ … ]` (lyrics may also go in a `#staff[ … ]`)",
                 _ if HEADER_KEYS.contains(&name.as_str()) => "nowhere now: header fields are set with `#set info(…)` at the top level of a file or movement",
+                "score" | "parts" => "nowhere now: settings for one output are set with `#set score(…)` and `#set part(…)` at the top level of a file or movement",
                 "style" => "nowhere now: settings are set rules, `#set beams(thickness: 0.6)`, at the top level of a file or movement",
                 _ => "at the top level of a file or movement, not in music",
             };
@@ -4364,6 +4221,41 @@ impl<'l> Parser<'l> {
         None
     }
 
+    /// Skip an argument's value: to the `,`, comment or closing bracket after
+    /// it. Brackets nest; in parentheses, strings and comments are skipped
+    /// whole, and in `[markup]` only square brackets count.
+    fn skip_value(&mut self) {
+        let mut open: Vec<char> = vec![];
+        while let Some(c) = self.peek() {
+            match (open.last(), c) {
+                (Some('['), '\\') => {
+                    self.bump();
+                }
+                (Some('['), '[') => open.push(c),
+                (Some('['), ']') => {
+                    open.pop();
+                }
+                (Some('['), _) => {}
+                (Some(_), '"') => {
+                    self.string();
+                    continue;
+                }
+                (Some(_), '/') if matches!(self.peek_at(1), Some('/' | '*')) => {
+                    self.skip_ws();
+                    continue;
+                }
+                (None, '/') if self.peek_at(1) == Some('/') => break,
+                (_, '(' | '[' | '{') => open.push(c),
+                (None, ')' | ']' | '}' | ',') => break,
+                (Some(_), ')' | ']' | '}') => {
+                    open.pop();
+                }
+                _ => {}
+            }
+            self.bump();
+        }
+    }
+
     /// Arguments after `(`: `value` or `name: value`, separated by commas.
     fn arg_list(&mut self, out: &mut Vec<Arg>) {
         let open = self.pos.saturating_sub(1);
@@ -4394,17 +4286,7 @@ impl<'l> Parser<'l> {
                 let text = self.string().unwrap_or_default();
                 Arg { name, start: vs, end: self.pos, text, quoted: true }
             } else {
-                let mut depth = 0i32;
-                while let Some(c) = self.peek() {
-                    match c {
-                        '(' | '[' | '{' => depth += 1,
-                        ')' | ']' | '}' if depth == 0 => break,
-                        ')' | ']' | '}' => depth -= 1,
-                        ',' if depth == 0 => break,
-                        _ => {}
-                    }
-                    self.bump();
-                }
+                self.skip_value();
                 let raw = self.src[vs..self.pos].trim_end().to_string();
                 Arg { name, start: vs, end: vs + raw.len(), text: raw, quoted: false }
             };
@@ -6266,7 +6148,7 @@ mod tests {
             ("include \"a.ras\"", "#include \"a.ras\""),
             ("movement <adagio> \"Adagio\" { }", "#movement(adagio, title: \"Adagio\")[ … ]"),
             ("#part(piano)[ staff { c1 } ]", "#staff[ … ]"),
-            ("#part(flute)[ c1 ]\nparts(part: flute) { }", "#parts(@flute)[ … ]"),
+            ("#part(flute)[ c1 ]\nparts(part: flute) { }", "#set part(@flute, …)"),
             ("#part(flute) { c1 }", "#part[ … ]"),
         ];
         for (src, hint) in cases {

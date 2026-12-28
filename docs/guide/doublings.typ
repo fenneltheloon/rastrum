@@ -112,8 +112,8 @@ as in Typst:
 ]
 ```
 
-Write these rules at the top of the file, or in `#score[ … ]` or
-`#parts[ … ]` for one kind of output: `#score[ #show instrument-change: none ]`
+Write these rules at the top of the file, or in `#set score(…)` or
+`#set part(…)` for one kind of output: `#show score: it => { show instrument-change: none; it }`
 leaves the warnings out of the full score.
 
 = Another kind of staff
@@ -238,7 +238,7 @@ pitches, repeat the `#instrument-change(…)`.
   [one change: `change`, `new` or `auto`],
   [`#set instrument-change(staff: new)`],
   [the whole score],
-  [`#score[ #set instrument-change(staff: change) ]`],
+  [`#set score(instrument-change: (staff: change))`],
   [the full score only: a compact score, with a staff for each instrument in the parts],
 )
 

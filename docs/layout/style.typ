@@ -80,12 +80,12 @@ Values are numbers, `true`/`false`, quoted strings, bare words (`all`,
 = Where each kind applies
 <where-each-kind-applies>
 Every setting can go at the top of a file, in a #cross-link("/guide/movements.typ")[movement],
-or in the #cross-link("/layout/parts.typ", reference: <settings-per-output>)[output blocks] `#score[ … ]` and
-`#parts[ … ]`. Each kind has a natural place, as in Dorico, where layout options
+or for #cross-link("/layout/parts.typ", reference: <settings-per-output>)[one output], in `#set score(…)` and
+`#set part(…)`. Each kind has a natural place, as in Dorico, where layout options
 belong to a layout and notation options to a flow:
 
 - #strong[layout] settings usually differ between the full score and the parts, so
-  they often go in `#score[ … ]` and `#parts[ … ]`;
+  they often go in `#set score(…)` and `#set part(…)`;
 - #strong[notation] settings belong to the music, so they go at the top of the file
   or in a movement;
 - #strong[engraving] settings are the house style, usually a file of rules

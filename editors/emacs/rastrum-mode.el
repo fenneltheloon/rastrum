@@ -109,8 +109,10 @@
     (rastrum--match-numeral 1 font-lock-string-face t)
     (rastrum--match-figures 1 font-lock-string-face t)
     ("#figures\\(?:([^)]*)\\)?\\[\\([^]\n]*\\)" 1 font-lock-string-face)
-    (("#\\(?:let\\|include\\|set\\|show\\)\\_>" . font-lock-keyword-face)
-    ("#\\(?:part\\|staff\\|voices\\|divisi\\|movement\\|global\\|score\\|parts\\|lyrics\\|dynamics\\|chords\\|numerals\\|figured-bass\\|only\\|cue\\|tab\\)\\_>" . font-lock-keyword-face)
+    ("#\\(?:let\\|include\\|set\\|show\\)\\_>" . font-lock-keyword-face)
+    ;; In `#show score: it => { show names: none; it }'.
+    ("\\(?:^\\|[{;:]\\)\\s-*\\(set\\|show\\)\\s-+[[:alpha:]@\"]" 1 font-lock-keyword-face)
+    ("#\\(?:part\\|staff\\|voices\\|divisi\\|movement\\|global\\|lyrics\\|dynamics\\|chords\\|numerals\\|figured-bass\\|only\\|cue\\|tab\\)\\_>" . font-lock-keyword-face)
     (,(concat "#" rastrum--dynamics "\\_>") . font-lock-constant-face)
     (,(concat "\\S-\\(-!?" rastrum--dynamics "[<>]?\\)") 1 font-lock-constant-face)
     ("\\S-\\(-[<>!]\\)" 1 font-lock-constant-face)
@@ -119,10 +121,10 @@
     ("#let\\s-+\\([[:alpha:]][[:alnum:]_-]*\\)" 1 font-lock-variable-name-face)
     ("#show\\s-+[[:alpha:]-]+\\.\\(where\\)(" 1 font-lock-function-name-face)
     ("@[[:alnum:]_][[:alnum:]_-]*" . font-lock-constant-face)
-    ("\\([[:alpha:]_][[:alnum:]_-]*\\)\\s-*:" 1 font-lock-property-name-face)
+    ("\\([[:alpha:]_][[:alnum:]_-]*\\)\\s-*:" 1 'font-lock-property-name-face)
     (":|:\\|:|\\||[|.:!]?" . font-lock-builtin-face)
     ("\\_<[rRsS]\\(?:0\\|1\\|2\\|4\\|8\\|16\\|32\\|64\\|128\\)?\\.*\\(?:\\*[0-9]+\\)?\\_>" . font-lock-builtin-face)
-    ("\\_<[0-9]+\\(?:\\.[0-9]+\\)?\\(?:pt\\|mm\\|cm\\|in\\|em\\|deg\\|rad\\)\\_>" . font-lock-number-face))
+    ("\\_<[0-9]+\\(?:\\.[0-9]+\\)?\\(?:pt\\|mm\\|cm\\|in\\|em\\|deg\\|rad\\)\\_>" 0 'font-lock-number-face))
   "Highlighting for `rastrum-mode'.")
 
 (defvar rastrum-mode-syntax-table
@@ -204,7 +206,7 @@
      '((argument_name) @font-lock-property-name-face
        (let_binding name: (word) @font-lock-variable-name-face))
      :language 'rastrum :feature 'number
-     '((number) @font-lock-number-face (fingering) @font-lock-number-face))))
+     '((number) @font-lock-number-face (fingering) @font-lock-number-face)))
   "Tree-sitter highlighting for `rastrum-ts-mode'.")
 
 ;;;###autoload

@@ -210,7 +210,7 @@ the instanced outlines (the metadata describes the default instance), and an
 axis the font does not have is an error that lists the font's axes.
 
 The music font is one per score: set it at the top of the main file, or in
-`#score[ … ]` / `#parts[ … ]` for one kind of output.
+`#set score(…)` / `#set part(…)` for one kind of output.
 
 Rastrum warns (#cross-link("/reference/diagnostics.typ")[W0016]) and draws in Bravura when:
 

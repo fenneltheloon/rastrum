@@ -224,7 +224,7 @@ command line and editors.
 = Full score and part scores
 <full-score-and-part-scores>
 A project written this way gives the full score and a part score for every
-player: `rastrum build score.ras`. `#score[ … ]` and `#parts[ … ]` blocks set the
+player: `rastrum build score.ras`. `#set score(…)` and `#set part(…)` set the
 page size, header and style for each, and parts can #cross-link("/guide/cues.typ")[cue] each other
 across files, since cues refer to parts by label rather than by file. A file
 that includes a part only to cue it hides its staff with `#show @label: none`.

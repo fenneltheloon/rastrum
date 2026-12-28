@@ -270,7 +270,7 @@ Number them:
 #part(violin2)[ e1 ]
 ```
 "##;
-E0108, "unknown part", r##"A reference `@label` (in `#cue`, `#parts(…)`, `#show @label: none` or a `--part` option) names no
+E0108, "unknown part", r##"A reference `@label` (in `#cue`, `#set part(@label, …)`, `#show @label: none` or a `--part` option) names no
 part. The error suggests a label with a similar spelling.
 
 ```rastrum,fail
@@ -286,10 +286,11 @@ part. The error suggests a label with a similar spelling.
 E0109, "unknown movement", r##"A movement selected by handle or number (the `--movement` option, or
 `movements:` in Typst) does not exist. The note lists the movements.
 "##;
-E0110, "header command or style block", r##"Header fields and style settings are set rules, as in Typst. `#title[…]`,
+E0110, "header command, style block or output block", r##"Header fields and style settings are set rules, as in Typst. `#title[…]`,
 `#composer[…]` and the other header commands are written `#set info(…)`, and
 a `#style[ … ]` block becomes one set rule for each group of settings. The
-error shows the rules to write.
+blocks `#score[ … ]` and `#parts[ … ]` are written `#set score(…)` and `#set part(…)`,
+and their show rules `#show score: …` and `#show part: …`. The error shows the rules to write.
 
 ```rastrum,fail
 #title[Sonatina]
@@ -799,9 +800,9 @@ Pick what the file is for:
   `rastrum parts` and `--part drums` engrave part scores too, whatever the
   template.
 - A full score without the bass's staff, and part scores that show it:
-  `#score[ #show @bass-guitar: none ]`.
+  `#show score: it => { show @bass-guitar: none; it }`.
 - Part scores without the bass, and a full score that shows it:
-  `#parts[ #show @bass-guitar: none ]`.
+  `#show part: it => { show @bass-guitar: none; it }`.
 - Cues in the full score as well: `#set cues(in-score: on)`.
 
 ```rastrum
@@ -1098,8 +1099,8 @@ mod tests {
             (set("#set page(paper: \"auto\")"), 0),
             (set("#set page(width: 180mm)"), 0),
             (set("#set page(auto-width: 150mm)"), 0),
-            (set("#score[ #set page(paper: \"a4\") ]"), 0),
-            (set("#parts[ #set page(paper: \"a4\") ]"), 1),
+            (set("#set score(page: (paper: \"a4\"))"), 0),
+            (set("#set part(page: (paper: \"a4\"))"), 1),
             (set("#set layout(bars-per-system: 4)"), 0),
             (set("#set layout(template: \"lead-sheet\")"), 0),
             (set("#set layout(template: \"blank\")"), 0),

@@ -197,7 +197,7 @@ Fingerings are often left out of a conductor's score; a show rule in the
 score's settings does that, and the part scores keep them:
 
 ```text
-#score[ #show fingering: none ]
+#show score: it => { show fingering: none; it }
 ```
 
 See the #cross-link("/reference/style.typ", reference: <fingering-fingering>)[style reference] for every setting.
