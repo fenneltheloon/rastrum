@@ -58,10 +58,33 @@ case "$(uname -s)" in
     for _ in $(seq 30); do [ -f "$exe" ] && break; sleep 2; done
     test -f "$(dirname "$exe")/rastrum-files/docs/index.html"
     "$(dirname "$exe")/rastrum-files/bin/rastrum.exe" --version
+    # The window itself: Windows' own first-run screens may cover it.
+    cat > "$work/shot.ps1" <<'PS'
+param($out)
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @"
+using System; using System.Drawing; using System.Runtime.InteropServices;
+public static class Shot {
+  [StructLayout(LayoutKind.Sequential)] struct Rect { public int L, T, R, B; }
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr w, out Rect r);
+  [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr w, IntPtr dc, uint flags);
+  public static void Save(IntPtr w, string path) {
+    Rect r; GetWindowRect(w, out r);
+    using (var b = new Bitmap(r.R - r.L, r.B - r.T)) {
+      using (var g = Graphics.FromImage(b)) { var dc = g.GetHdc(); PrintWindow(w, dc, 2); g.ReleaseHdc(dc); }
+      b.Save(path);
+    }
+  }
+}
+"@
+$p = Get-Process rastrum-editor | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1
+Write-Output "window: $($p.MainWindowTitle)"
+[Shot]::Save($p.MainWindowHandle, $out)
+PS
     look() {
       "$exe" "${@:2}" 2> "$shots/$1.log" &
       sleep 15
-      powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; \$b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; \$i = New-Object Drawing.Bitmap \$b.Width, \$b.Height; [Drawing.Graphics]::FromImage(\$i).CopyFromScreen(0, 0, 0, 0, \$i.Size); \$i.Save('$(cygpath -w "$shots/$1.png")')"
+      powershell -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$work/shot.ps1")" "$(cygpath -w "$shots/$1.png")"
+      test -f "$shots/$1.png"
       taskkill //F //IM rastrum-editor.exe
     }
     export RASTRUM_EDITOR_CONFIG=$(cygpath -w "$RASTRUM_EDITOR_CONFIG")

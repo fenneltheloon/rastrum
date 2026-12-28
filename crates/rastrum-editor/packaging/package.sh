@@ -37,12 +37,12 @@ files=target/rastrum-files
 rm -rf "$files"
 mkdir -p "$files/bin" "$files/typst/rastrum" "$files/editors"
 
-# The rastrum command, without and with Typst in it.
+# The rastrum command, without and with Typst in it. The second is built along
+# with the editor: on its own, it would have Typst compiled once more.
 cargo build --release --locked -p rastrum-cli --no-default-features ${args[@]+"${args[@]}"}
 cp "$out/rastrum$exe" "$files/bin/rastrum-slim$exe"
-cargo build --release --locked -p rastrum-cli ${args[@]+"${args[@]}"}
+cargo build --release --locked -p rastrum-cli -p rastrum-editor ${args[@]+"${args[@]}"}
 cp "$out/rastrum$exe" "$files/bin/rastrum$exe"
-cargo build --release --locked -p rastrum-editor ${args[@]+"${args[@]}"}
 
 # The Typst package and the plugins for other editors.
 scripts/stage-typst-package.sh target/typst-package-staged > /dev/null

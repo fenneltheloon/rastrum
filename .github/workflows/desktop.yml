@@ -44,10 +44,24 @@ jobs:
   # What is the same on every system: the book and the VS Code extension.
   shared:
     runs-on: ubuntu-latest
+    outputs:
+      some: ${{ steps.systems.outputs.some }}
+      all: ${{ steps.systems.outputs.all }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.REF }}
+      - name: List the systems
+        id: systems
+        run: |
+          some='{"name":"linux-x86_64","target":"x86_64-unknown-linux-gnu","os":"ubuntu-22.04"},
+            {"name":"macos-arm64","target":"aarch64-apple-darwin","os":"macos-latest"},
+            {"name":"windows-x86_64","target":"x86_64-pc-windows-msvc","os":"windows-latest"}'
+          more='{"name":"linux-arm64","target":"aarch64-unknown-linux-gnu","os":"ubuntu-22.04-arm"},
+            {"name":"macos-x86_64","target":"x86_64-apple-darwin","os":"macos-latest"},
+            {"name":"windows-arm64","target":"aarch64-pc-windows-msvc","os":"windows-11-arm"}'
+          echo "some=$(jq -nc "[$some]")" >> "$GITHUB_OUTPUT"
+          echo "all=$(jq -nc "[$some, $more]")" >> "$GITHUB_OUTPUT"
       - name: Build the book
         run: |
           curl -sSfL "https://github.com/Myriad-Dreamin/shiroa/releases/download/$SHIROA_VERSION/shiroa-x86_64-unknown-linux-gnu.tar.gz" | tar xz -C "$RUNNER_TEMP"
@@ -77,14 +91,13 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
+      # Pull requests try one of each system. The others, which differ in the
+      # processor only, wait for main and for releases.
       matrix:
-        include:
-          - { name: linux-x86_64, target: x86_64-unknown-linux-gnu, os: ubuntu-22.04 }
-          - { name: linux-arm64, target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm }
-          - { name: macos-arm64, target: aarch64-apple-darwin, os: macos-latest }
-          - { name: macos-x86_64, target: x86_64-apple-darwin, os: macos-latest }
-          - { name: windows-x86_64, target: x86_64-pc-windows-msvc, os: windows-latest }
-          - { name: windows-arm64, target: aarch64-pc-windows-msvc, os: windows-11-arm }
+        include: ${{ fromJSON(github.event_name == 'pull_request' && needs.shared.outputs.some || needs.shared.outputs.all) }}
+    env:
+      # Slow, and only makes the programs smaller and a little faster.
+      CARGO_PROFILE_RELEASE_LTO: ${{ github.event_name == 'pull_request' && 'off' || 'thin' }}
     defaults:
       run:
         shell: bash
@@ -98,6 +111,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: desktop-${{ matrix.name }}
+          # Typst takes minutes to compile: keep it for the next push even
+          # when something after it fails.
+          cache-on-failure: true
       - uses: actions/download-artifact@v4
         with:
           name: desktop-shared
