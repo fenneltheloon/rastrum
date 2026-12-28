@@ -166,7 +166,7 @@ fn cued_chords(full: &Score, part: usize, staff: usize, req: &CueReq) -> Vec<(Fr
         v
     };
     let others = full.staves.iter().enumerate().filter(|(i, st)| st.part == part && *i != staff).map(|(_, st)| st);
-    std::iter::once(&full.staves[staff]).chain(others).map(own).find(|v| !v.is_empty()).unwrap_or_else(|| {
+    std::iter::once(&full.staves[staff]).chain(others).map(|s| own(s)).find(|v| !v.is_empty()).unwrap_or_else(|| {
         full.chords.iter().zip(&full.chord_spans).filter(|((t, _), _)| within(*t)).map(|((t, c), sp)| (*t, c.clone(), *sp)).collect()
     })
 }
@@ -593,7 +593,7 @@ mod tests {
     use crate::{Diagnostic, Options};
 
     /// Build the score for an output: the full score, or `part`'s part score.
-    fn build(src: &str, part: Option<&str>) -> (Score, Vec<Diagnostic>) {
+    fn build(src: &str, part: Option<&str>) -> (crate::model::Built, Vec<Diagnostic>) {
         let (doc, mut diags, sources) = crate::parser::parse(src);
         crate::check_outputs(&doc, &sources, &mut diags);
         let opts = Options { part: part.map(String::from), ..Default::default() };
@@ -864,7 +864,7 @@ mod tests {
     }
 
     /// Build with the parts template, as a shared part-score file is.
-    fn build_template(src: &str, template: &str) -> (Score, Vec<Diagnostic>) {
+    fn build_template(src: &str, template: &str) -> (crate::model::Built, Vec<Diagnostic>) {
         let (doc, mut diags, sources) = crate::parser::parse(src);
         crate::check_outputs(&doc, &sources, &mut diags);
         let opts = Options { template: Some(template.into()), ..Default::default() };

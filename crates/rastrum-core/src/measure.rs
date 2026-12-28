@@ -198,7 +198,7 @@ fn request_key(t: &TextItem, scope: u32) -> Option<u128> {
 /// Lay out one score, with the host's measured extents where they differ
 /// from the estimates. `scope` is where the score's rule scopes start in the
 /// output's.
-pub(crate) fn layout(score: &crate::model::Score, style: &Style, page: &PageOut, opts: &Options, scope: u32) -> Output {
+pub(crate) fn layout(score: &crate::model::Built, style: &Style, page: &PageOut, opts: &Options, scope: u32) -> Output {
     if opts.text_extents.is_empty() {
         return crate::incremental::layout(score, style, page, opts);
     }

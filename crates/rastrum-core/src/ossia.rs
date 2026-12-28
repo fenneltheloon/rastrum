@@ -118,7 +118,7 @@ fn ossia_staff(st: &Staff, ids: &[usize], above: bool, style: &Style) -> Staff {
 mod tests {
     use crate::{engrave, Options};
 
-    fn build(src: &str) -> crate::model::Score {
+    fn build(src: &str) -> crate::model::Built {
         let (doc, mut diags, sources) = crate::parser::parse(src);
         let opts = Options::default();
         let style = crate::resolve_style(&doc, &sources, &opts, &mut diags);

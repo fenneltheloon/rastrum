@@ -589,18 +589,17 @@ pub(crate) fn choose_again(staff: &mut Staff, part: &Part, concert: bool, style:
 #[cfg(test)]
 mod tests {
     use crate::instruments::ClefKind::{self, *};
-    use crate::model::Score;
     use crate::pitch::Frac;
     use crate::Options;
     use serde_json::json;
 
-    fn styled(src: &str, style: serde_json::Value) -> Score {
+    fn styled(src: &str, style: serde_json::Value) -> crate::model::Built {
         let (doc, mut diags, sources) = crate::parser::parse(src);
         let opts = Options { style, ..Default::default() };
         let style = crate::resolve_style(&doc, &sources, &opts, &mut diags);
         crate::model::build(&sources, &doc, &opts, &style, &mut diags)
     }
-    fn score(src: &str) -> Score {
+    fn score(src: &str) -> crate::model::Built {
         styled(src, json!({}))
     }
     /// The clefs of the first staff: when each starts, in whole notes.

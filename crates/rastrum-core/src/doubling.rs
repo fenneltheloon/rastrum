@@ -28,6 +28,7 @@ use crate::style::Style;
 
 /// What a part that changes instrument brings: the tunings and capos of its
 /// fretted instruments, and how their tablature is shown.
+#[derive(Clone)]
 pub(crate) struct Changing {
     pub frets: FretsById,
     pub tab: TabShown,
@@ -359,7 +360,7 @@ mod tests {
     use crate::pitch::Frac;
     use crate::{engrave, Options};
 
-    fn build(src: &str) -> Score {
+    fn build(src: &str) -> crate::model::Built {
         let (doc, mut diags, sources) = crate::parser::parse(src);
         let opts = Options::default();
         let style = crate::resolve_style(&doc, &sources, &opts, &mut diags);

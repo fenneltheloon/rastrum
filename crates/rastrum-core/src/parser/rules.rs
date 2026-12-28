@@ -7,13 +7,6 @@ fn article(w: &str) -> &'static str {
     if w.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" }
 }
 
-impl Arg {
-    /// True if this argument wrote the style entry `e`.
-    fn span_end_matches(&self, e: &StyleEntry, base: usize) -> bool {
-        e.span.start == self.start + base && e.span.end == self.end + base
-    }
-}
-
 /// What one rule gives: a rule for Typst, style settings, header fields.
 #[derive(Default)]
 pub(super) struct RuleParts {
@@ -259,7 +252,7 @@ impl<'l> Parser<'l> {
                 } else {
                     self.arg_json(a)
                 };
-                parts.style.push(StyleEntry { key, value, span: Span { start: a.start + self.base, end: a.end + self.base } });
+                parts.style.push(StyleEntry { key, value, span: self.g(a.start, a.end) });
             } else if el.is_some_and(|e| e.is_text()) && r::TEXT_ARGS.contains(&k.as_str()) {
                 let value = r::typst_value(&k, a.text.trim(), a.quoted);
                 let v = format!("{k}: {value}");
@@ -359,7 +352,7 @@ impl<'l> Parser<'l> {
                     continue;
                 }
                 _ => {
-                    let gs = Span { start: a.start + self.base, end: a.end + self.base };
+                    let gs = self.g(a.start, a.end);
                     self.set_group(&g, gs, span, &inner, in_music, &mut got);
                 }
             }
@@ -377,7 +370,7 @@ impl<'l> Parser<'l> {
                 }
                 reported.push(e.span);
                 let (grp, field) = e.key.split_once('.').unwrap_or((e.key.as_str(), ""));
-                let written = inner.iter().find(|x| x.span_end_matches(&e, self.base));
+                let written = inner.iter().find(|x| self.g(x.start, x.end) == e.span);
                 let k = written.and_then(|x| x.name.clone()).unwrap_or_else(|| field.to_string());
                 let shown = written.map(|x| if x.quoted { format!("\"{}\"", x.text) } else { x.text.trim().to_string() }).unwrap_or_else(|| "…".into());
                 let own = if grp == "page" || crate::rules::element(&g).is_some() { g.clone() } else { grp.to_string() };
@@ -465,7 +458,7 @@ impl<'l> Parser<'l> {
     /// One argument of `#set page(…)`: Typst's names, or a `page` style setting.
     fn page_arg(&mut self, a: &Arg, style: &mut Vec<StyleEntry>) {
         let k = a.name.clone().unwrap_or_default();
-        let span = Span { start: a.start + self.base, end: a.end + self.base };
+        let span = self.g(a.start, a.end);
         let v = a.text.trim().to_string();
         let mut set = |key: &str, value: serde_json::Value| style.push(StyleEntry { key: format!("page.{key}"), value, span });
         let s = |x: &str| serde_json::Value::String(x.to_string());

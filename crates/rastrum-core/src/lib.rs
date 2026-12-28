@@ -366,7 +366,7 @@ pub(crate) fn check_no_music(doc: &ast::Document, sources: &Sources, diags: &mut
         return;
     }
     let text = sources.text_of("").unwrap_or_default();
-    let at = ast::Span { start: text.len(), end: text.len() };
+    let at = sources.span(0, text.len(), text.len());
     let gap = if text.is_empty() || text.ends_with('\n') { "" } else { "\n" };
     w.help("music goes in a part: `#part(flute)[ … ]`").suggest(at, format!("{gap}{STARTER_PART}\n"), "add a part to start from");
 }
@@ -435,7 +435,7 @@ pub(crate) fn engrave_parsed(parsed: &incremental::Parsed, opts: &Options) -> Re
 /// between systems, when the first layout found any (`layout.split-long-bars`).
 /// `build` builds it with the options given (its diagnostics were reported
 /// by the first build).
-pub(crate) fn split_long_bars(out: &Output, opts: &Options, build: impl FnOnce(&Options) -> model::Score) -> Option<model::Score> {
+pub(crate) fn split_long_bars(out: &Output, opts: &Options, build: impl FnOnce(&Options) -> model::Built) -> Option<model::Built> {
     if out.long_bars.is_empty() {
         return None;
     }
@@ -569,8 +569,7 @@ pub(crate) fn check_outputs(doc: &ast::Document, sources: &Sources, diags: &mut 
 
 /// Where the label `@h` is written in `sp`, or all of `sp`.
 fn label_span(h: &str, sp: ast::Span, sources: &Sources) -> ast::Span {
-    let f = sources.file_of(sp.start);
-    let text = f.text.get(sp.start - f.base..sp.end - f.base).unwrap_or_default();
+    let text = sources.text_in(sp);
     let whole = |at: usize| !text[at + 1 + h.len()..].starts_with(parser::is_ident_char);
     match text.match_indices(&format!("@{h}")).find(|(at, _)| whole(*at)) {
         Some((at, m)) => ast::Span { start: sp.start + at, end: sp.start + at + m.len() },
@@ -585,8 +584,7 @@ fn unknown_part(h: &str, sp: ast::Span, handles: &[String], sources: &Sources, d
     }
     let near = model::closest(h, handles).map(str::to_string);
     // The label without its `@`, which a suggestion leaves in place.
-    let f = sources.file_of(sp.start);
-    let sp = if f.text.get(sp.start - f.base..).is_some_and(|t| t.starts_with('@')) { ast::Span { start: sp.start + 1, ..sp } } else { sp };
+    let sp = if sources.text_in(sp).starts_with('@') { ast::Span { start: sp.start + 1, ..sp } } else { sp };
     let mut e = diagnostic::Builder::push(diags, sources, Diagnostic::error(sources, sp, format!("no part is labelled `@{h}`"))).code(codes::E0108).label("unknown part");
     if let Some(n) = near {
         e = e.suggest(sp, n, "a part with a similar label exists");
