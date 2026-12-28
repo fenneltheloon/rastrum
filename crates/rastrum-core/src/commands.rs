@@ -589,6 +589,21 @@ pub const COMMANDS: &[CommandDoc] = &[
             named("placement", "between | above | below", "Between the harp's staves (default), above the staff it is written in, or below it. Overrides `pedals.placement`."),
         ])
         .text("text"),
+    C::new(&["levers"], "Harp and organ", Here,
+        "A lever harp's levers from here on. Strings are spelled like notes: with an octave (`f#4`, C4 is middle C) one string, without one (`f#`) every string of that letter. All seven letters make a full setting, printed as note names; fewer make a change, printed as a hollow diamond on the staff for a single string and as a name for a whole letter. `auto` works out a full setting from the notes that follow. The music is checked against the levers, and a note they cannot play gives a warning. What the strings sound with the levers down is `levers.tuning`, E♭ major by default.",
+        "#levers(\"c d e f g a b\") c'4 d e f | #levers(\"f#5\") f#1")
+        .params(&[
+            req("levers", "string | auto", "The strings, `\"c d eb f g a bb\"`, `\"f#4 c#5\"`, or `auto`."),
+            named("show", "diamonds | names | none", "How to print it; `none` changes the levers silently. Overrides `levers.opening` and `levers.changes`."),
+            named("placement", "between | above | below", "Where the names go: between the harp's staves (default), above the staff it is written in, or below it. Overrides `levers.placement`."),
+        ]),
+    C::new(&["salzedo"], "Harp and organ", Note,
+        "A harp technique's sign, from Carlos Salzedo's *Modern Study of the Harp*, at the note, rest or spacer before it: `c4 #salzedo(thunder)`. Signs go above the staff (below it for the lower voice), and those that damp with both hands between the harp's staves. Explain a sign in words where it first appears.",
+        "c4 #salzedo(thunder) d r #salzedo(damp-both) e #salzedo(tam-tam, placement: below)")
+        .params(&[
+            req("sign", "suppleness | oboic-flux | thunder | whistling | metallic | metallic-one-string | tam-tam | upper-end | timpanic | fluidic-left | fluidic-right | aeolian-up | aeolian-down | isolated | snare-drum | muffle | damp-both | damp-low | damp-below | damp-above | metal-rod | tuning-key | tuning-key-handle | tuning-key-shank | tuning-key-gliss | string-noise", "The sign."),
+            named("placement", "above | below | between", "Where it goes: above or below the staff, or between the harp's staves. Default: the sign's usual place."),
+        ]),
     C::new(&["registration"], "Harp and organ", Here,
         "An organ registration: one line per division, then the couplers, above the staff from the next note on. At the start of a part it is the opening registration. A value in quotes is printed as written, with footages typeset (`8'` → 8′, `2 2/3'` → 2⅔′); a value in brackets is Typst markup.",
         "#registration(sw: \"Gedackt 8', Oboe 8'\", gt: \"Principal 8'\", ped: \"Subbass 16'\", couplers: \"Sw/Gt\") c4 d e f")
@@ -886,6 +901,8 @@ mod tests {
                     "fret" => "5",
                     "division" => "gt",
                     "setting" => "\"888000000\"",
+                    "sign" => "thunder",
+                    "levers" => "auto",
                     other => panic!("no sample value for parameter `{other}`"),
                 };
                 src = format!("#{n}({v})");
