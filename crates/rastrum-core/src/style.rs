@@ -192,6 +192,7 @@ style_group!(CautionaryStyle, "cautionary", "Cautionary accidentals", "Cautionar
     restate_after_cancellation: bool = false; "When a key change prints cancellation naturals (to C major or an open key), also give the following notes of those letters a cautionary: in the style of `cautionary.key-change`, or in parentheses when that is `none`."
     after_enharmonic: bool = true; "Keep a reminder on a note even when an enharmonic equivalent of the earlier accidental has been played since (B♭, then A♯, then B still gets ♮). `false` drops it."
     augmented_diminished: String = s("none"); "A note without an accidental that forms an augmented or diminished interval with a note that has one: sounding with it on the staff, or just before it in any voice on the staff (melodic tritones excepted)."
+    augmented_diminished_across_bars: bool = false; "Let `cautionary.augmented-diminished` look back over the barline: the first note of a bar in its voice is also compared with the last note of the bar before (A♯, then D in the next bar gets ♮). `false` compares notes of the same bar only. A reminder the note already gets from `cautionary.next-bar` stays as it is."
     suppress_other_voices: bool = true; "Leave out reminders on a note that repeats the pitch and octave of an accidental in another voice of the staff. A note on another staff of the instrument always shows it again (`accidentals.scope: instrument`). `false` gives such notes a cautionary, which helps in complex music for one player across voices."
 });
 

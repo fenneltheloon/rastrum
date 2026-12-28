@@ -156,6 +156,9 @@ on the first note at that position in the bar, unless `cautionary.restate` is
   [`augmented-diminished`],
   [`none`],
   [a note forming an augmented or diminished interval],
+  [`augmented-diminished-across-bars`],
+  [`false`],
+  [`true`: melodic augmented and diminished intervals also count over a barline (see below)],
 )
 
 Reminders in the same bar and in the next bar, with the defaults:
@@ -327,6 +330,23 @@ Across voices, the A♯ of the upper voice gives the lower voice's D a reminder:
   #voices[ a#'4 r b r ][ r4 d r d ]
 ]
 ```
+
+A melodic interval counts only inside a bar, as in Dorico; the examples in
+Gould's _Behind Bars_ (p. 82) are also within one bar. To look back over the
+barline too, set `augmented-diminished-across-bars` to `true`. The first note of
+a bar in its voice is then also compared with the last note of the bar before in
+each voice, if that note showed its accidental. Here the D after the barline
+gets a reminder because of the A♯:
+
+```rastrum
+#set cautionary(augmented-diminished: parentheses, augmented-diminished-across-bars: true)
+#time(2/4)
+#part(sketch)[ b4 a# | d d | f# d# | f2 ]
+```
+
+A note that already gets a reminder from the `next-bar` settings keeps that one.
+The F in the last bar forms a diminished third with the D♯, but its natural is
+the `next-bar` reminder of the F♯, without parentheses.
 
 == Other voices
 <other-voices>
