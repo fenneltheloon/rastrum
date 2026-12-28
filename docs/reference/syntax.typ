@@ -158,6 +158,8 @@ always matches the parser; the #cross-link("/reference/commands.typ")[command re
   [Salzedo's harp signs],
   [`#registration(sw: "…", gt: "…", ped: "…")` `#manual(gt)` `#stops(add: "…", off: "…")`],
   [organ registration, manual and stop changes, at the next note],
+  [`#stop-jamb(sw: "+Oboe 8', Mixture", couplers: "+Sw/Gt")`],
+  [a picture of the organ's drawknobs at the next note; `+` marks those drawn],
   [`#drawbars("88 8000 000")`],
   [a drawbar organ setting, as a diagram],
   [`attacca`, `#attacca[attacca subito]`],

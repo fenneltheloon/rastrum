@@ -62,7 +62,7 @@
   "ottava" "p" "part" "partial" "parts" "ped" "pedal" "pedals" "pedup" "percent" "pickup"
   "position" "pp" "ppp" "prall" "registration" "rehearsal" "repeat-bars" "retake" "rf" "rfz" "rh" "salzedo" "score"
   "segno" "sf" "sffz" "sfp" "sfz" "slashed-grace" "slashes" "snap" "snappizz" "staccatissimo"
-  "staccato" "staff" "stem" "stemauto" "stemdown" "stemup" "stopped" "stops" "sul" "sustainOff"
+  "staccato" "staff" "stem" "stemauto" "stemdown" "stemup" "stop-jamb" "stopped" "stops" "sul" "sustainOff"
   "sustainOn" "tab" "tablature" "tempo" "tenuto" "text" "time" "times" "tr" "transpose" "trill"
   "barline" "bar-number" "note" "rest" "accidental" "dots" "flag" "tie" "slur" "beam" "lyric" "chord-symbol"
   "tuning" "tuplet" "turn" "unped" "upbow" "voiceOne" "voiceTwo" "voices" "vline" "volta"

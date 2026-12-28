@@ -173,6 +173,18 @@ impl Enclosure {
     }
 }
 
+impl Enclosure {
+    /// [`Enclosure::around`] a block of lines, with more room above and below.
+    pub(crate) fn around_block(shape: &str, t: Extent, size: f64, stroke: f64, pad_x: f64) -> Option<(Self, f64, f64)> {
+        let more = size * 0.15;
+        Self::around(shape, t, size, stroke, pad_x).map(|(mut e, up, down)| {
+            e.pad[1] += more;
+            e.pad[3] += more;
+            (e, up + more, down + more)
+        })
+    }
+}
+
 fn is_zero(n: &u32) -> bool {
     *n == 0
 }
@@ -277,6 +289,8 @@ pub enum Drawn {
     /// Its `n`th drawbar setting; the ottava bracket starting at it; the
     /// label of the cue starting at it.
     Drawbars(usize),
+    /// Its `n`th stop-jamb diagram.
+    StopJamb(usize),
     Ottava,
     CueLabel,
     /// The `n`th slur, hairpin, line, vertical line, text line (`#sul`,
@@ -326,6 +340,7 @@ fn link_span(l: &SourceLink, score: &crate::model::Score) -> Option<crate::ast::
         Drawn::Technique(n) => event.and_then(|e| e.techniques.get(n)).map(|t| t.1).and_then(written).or(ev_span),
         Drawn::Tie => event.map(|e| e.tie_span).and_then(written).or(ev_span),
         Drawn::Drawbars(n) => event.and_then(|e| e.drawbar_spans.get(n).copied()).and_then(written).or(ev_span),
+        Drawn::StopJamb(n) => event.and_then(|e| e.stop_jambs.get(n)).map(|j| j.1).and_then(written).or(ev_span),
         Drawn::Ottava => event.map(|e| e.ottava_span).and_then(written).or(ev_span),
         Drawn::CueLabel => event.map(|e| e.cue_span).and_then(written).or(ev_span),
         Drawn::HarpPedals => event.and_then(|e| e.harp_pedals.as_ref()).map(|p| p.span).and_then(written).or(ev_span),
@@ -581,7 +596,12 @@ pub fn text_elements(texts: &[TextItem], font: &str) -> String {
             let m = [m[0], m[1], m[2], m[3], t.x - m[0] * t.x - m[2] * t.y, t.y - m[1] * t.x - m[3] * t.y];
             s.push_str(&open_group(&Fx { matrix: m, color: t.fx.color.clone(), opacity: t.fx.opacity.unwrap_or(1.0) }));
         }
-        write!(s, r#"<text x="{}" y="{}" font-size="{}" text-anchor="{}"{style}>{}</text>"#, f(t.x), f(t.y), f(t.size), t.anchor, escape(&plain)).unwrap();
+        // The baseline of a block is its first line's.
+        let lines: Vec<String> = if t.plain.is_empty() && t.markup { block_lines(t.role, &t.text).into_iter().map(|l| markup_plain(l).trim().to_string()).collect() } else { vec![plain] };
+        for (i, line) in lines.iter().enumerate() {
+            let y = t.y + i as f64 * LINE_PITCH * t.size;
+            write!(s, r#"<text x="{}" y="{}" font-size="{}" text-anchor="{}"{style}>{}</text>"#, f(t.x), f(y), f(t.size), t.anchor, escape(line)).unwrap();
+        }
         if let Some(e) = &t.enclosure {
             let [x0, y0, x1, y1] = e.rect;
             if e.shape == "circle" {
@@ -743,6 +763,15 @@ pub fn markup_plain(s: &str) -> String {
         }
     }
     out
+}
+
+/// The distance between the lines of a block (a registration), in em:
+/// Noto Serif's cap height and the leading lib.typ sets.
+pub(crate) const LINE_PITCH: f64 = 1.214;
+
+/// The lines of a text's markup: a registration's, else the text as one.
+pub(crate) fn block_lines<'t>(role: &str, text: &'t str) -> Vec<&'t str> {
+    if role == "registration" { text.split(crate::parser::LINE_BREAK).collect() } else { vec![text] }
 }
 
 /// Estimated advance width of text, in staff spaces. Calibrated for Noto
@@ -1068,16 +1097,37 @@ impl Canvas {
     pub fn enclosed_text(&mut self, scope: u32, x: f64, y: f64, text: impl Into<String>, size: f64, anchor: &'static str, style: &'static str, role: &'static str, shape: &str, stroke: f64, pad_x: f64) {
         let text = text.into();
         let extent = Text::plain(role, scope, &text, size).with(&self.fields).styled(style).enclosed(shape).extent();
-        let w = extent.width;
         let outer = std::mem::replace(&mut self.scope, scope);
         self.enclosable(x, y, text, size, anchor, style, role, shape);
         self.scope = outer;
+        self.frame_last(x, y, extent, anchor, Enclosure::around(shape, extent, size, stroke, pad_x));
+    }
+
+    /// A block of markup (a registration) in an enclosure of `shape`, its
+    /// first baseline at `y`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn block_in(&mut self, scope: u32, x: f64, y: f64, text: &str, size: f64, role: &'static str, shape: &str, stroke: f64, pad_x: f64) {
+        let t = Text { markup: true, ..Text::plain(role, scope, text, size) }.with(&self.fields).enclosed(shape);
+        let (extent, probe) = (t.extent(), t.key().map(|k| (k, size)));
+        let outer = std::mem::replace(&mut self.scope, scope);
+        self.markup(x, y, text, true, size, "start", "normal", role, "");
+        self.scope = outer;
+        if let Some(t) = self.texts.last_mut() {
+            t.probe = probe;
+        }
+        self.frame_last(x, y, extent, "start", Enclosure::around_block(shape, extent, size, stroke, pad_x));
+    }
+
+    /// Put the text drawn last, of this extent, in an enclosure.
+    fn frame_last(&mut self, x: f64, y: f64, extent: Extent, anchor: &str, frame: Option<(Enclosure, f64, f64)>) {
+        let w = extent.width;
         let left = match anchor {
             "middle" => x - w / 2.0,
             "end" => x - w,
             _ => x,
         };
-        let Some((mut e, up, down)) = Enclosure::around(shape, extent, size, stroke, pad_x) else { return };
+        let Some((mut e, up, down)) = frame else { return };
+        let stroke = e.stroke;
         let mid = left + w / 2.0;
         let reach = w / 2.0 + e.pad[0];
         e.rect = [mid - reach, y - up, mid + reach, y + down];
@@ -1154,6 +1204,9 @@ impl Canvas {
         for mut t in other.texts {
             t.x += dx;
             t.y += dy;
+            if let Some(e) = &mut t.enclosure {
+                e.rect = [e.rect[0] + dx, e.rect[1] + dy, e.rect[2] + dx, e.rect[3] + dy];
+            }
             self.texts.push(t);
         }
         for mut l in other.links {
