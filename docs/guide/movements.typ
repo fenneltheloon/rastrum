@@ -224,8 +224,8 @@ its own header fields.
   [`auto`],
   [`auto` (a new page in the full score, a new system under the heading in part scores and on a page of `auto` height), `system`, `page`, `odd-page`],
   [`movements.heading-align`],
-  [`left`],
-  [`left`, `center`],
+  [`center`],
+  [`center`, `left`],
   [`movements.heading-size`],
   [13],
   [points],
@@ -252,6 +252,24 @@ its own header fields.
 These are style settings, so the full score and the parts can differ in the
 usual way: `#parts[ #set movements(start: page) ]`. The whole work uses one
 staff size, chosen from its largest movement unless `page.staff-space` sets it.
+
+Headings are centered on the page, under the title:
+
+#example(page: true, ```rastrum
+#set page(width: 120mm, height: auto, margin: 8mm)
+#set info(title: [Sonatina])
+#set movements(start: system)
+#movement(title: "Allegro")[ #part(flute)[ c'4 d e f | g1 |. ] ]
+#movement(title: "Adagio")[ #set info(composer: [after Clementi]) #part(flute)[ e'2 d | c1 |. ] ]
+```)
+
+A movement's subtitle and its line of tacet players are centered with the
+heading. Its poet stays at the left and its composer at the right. On a page
+#cross-link("/layout/pages.typ", reference: <auto-size>)[sized to fit the music], the headings are centered over
+the music, or under the title where that is wider.
+
+To start headings at the left margin instead, write
+`#set movements(heading-align: left)`.
 
 == Attacca
 <attacca>

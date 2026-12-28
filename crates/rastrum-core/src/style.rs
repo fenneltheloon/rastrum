@@ -596,7 +596,7 @@ style_group!(CueStyle, "cues", "Cues", "Cue notes in part scores (`#cue(@oboe)[R
 style_group!(MovementStyle, "movements", "Movements", "Works in several movements (`#movement(adagio, title: \"Adagio\")[ … ]`): headings, where movements start, which staves the first system shows, and tacet movements in part scores." {
     numbers: String = s("roman"); "Number in the heading: `roman` (I. Allegro), `arabic` (1. Allegro) or `none` (Allegro)."
     start: String = s("auto"); "Where a movement starts: `auto` (a new page in the full score; a new system under the heading in part scores and on a page of `auto` height), `system`, `page` or `odd-page`. `#attacca` keeps the next movement on the same page."
-    heading_align: String = s("left"); "Heading alignment: `left` or `center`."
+    heading_align: String = s("center"); "Heading alignment: `center` (in the middle of the page, under the title) or `left`."
     heading_size: f64 = 13.0; "Heading text size, in points."
     gap: f64 = 4.0; "Extra space above a heading that starts in the middle of a page, in staff spaces."
     first_system: String = s("playing"); "Staves on a movement's first system: `playing` (every player with music in the movement), `all` (every player in the work, with *tacet* on the staves of those who sit it out) or `sounding` (only staves with notes on that system)."
