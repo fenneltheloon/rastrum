@@ -80,10 +80,10 @@ style_group!(LayoutStyle, "layout", "Layout", "What kind of output the file is, 
 });
 
 style_group!(PageStyle, "page", "Page", "Paper, margins and the size of the music on the page. Used by the CLI and by `score-document`; the engraver itself only needs the resulting line width." {
-    size: String = s("auto"); "Paper size: `auto` (the default: the page is sized to fit the music, all of it on one page), a named size (`a4`, `a5`, `a3`, `us-letter`/`letter`, `us-legal`/`legal`, `us-tabloid`/`tabloid`, `iso-b4`/`b4`, `jis-b5`, `concert` (9×12 in), `part` (9.5×12.5 in), … — see the paper size reference), or a custom size such as `210mm x 297mm`, `9in x 12in` or `180mm x auto`."
+    size: String = s("auto"); "Paper size: `auto` (the default: the page is sized to fit the music, one long system), a named size (`a4`, `a5`, `a3`, `us-letter`/`letter`, `us-legal`/`legal`, `us-tabloid`/`tabloid`, `iso-b4`/`b4`, `jis-b5`, `concert` (9×12 in), `part` (9.5×12.5 in), … — see the paper size reference), or a custom size such as `210mm x 297mm`, `9in x 12in` or `180mm x auto`."
     orientation: String = s("portrait"); "`portrait` or `landscape`. Turns a named or custom paper size; a page sized to fit the music has nothing to turn."
-    width: String = s(""); "Sets the page width, or overrides the paper's: a length (`180mm`, `7in`, `500pt`) or `auto` to fit the widest system (systems then break only at `#break`)."
-    height: String = s(""); "Sets the page height, or overrides the paper's: a length or `auto` to fit all systems on one page."
+    width: String = s(""); "Sets the page width, or overrides the paper's: a length (`180mm`, `7in`, `500pt`) or `auto` for one long system (it then breaks only at `#break`, `layout.bars-per-system` and `page.auto-width`)."
+    height: String = s(""); "Sets the page height, or overrides the paper's: a length, or `auto` for one page as tall as the music: with a width set, one long page to scroll."
     margin_top: String = s("auto"); "Top margin: a length, or `auto`: 15mm on paper; 4mm when the page size is `auto`, or 10mm if a later page has a running header or a page number at the top."
     margin_bottom: String = s("auto"); "Bottom margin: a length, or `auto`: 18mm on paper; 4mm when the page size is `auto`, or 10mm if a copyright line or page numbers go there."
     margin_left: String = s("auto"); "Left margin: a length, or `auto`: 15mm on paper, 4mm when the page size is `auto`."
@@ -99,7 +99,7 @@ style_group!(PageStyle, "page", "Page", "Paper, margins and the size of the musi
     title_page: String = s("auto"); "A title page before the music: `on`, `off` or `auto` (when the binding needs a right-hand page before music that starts on the left)."
     gutter: String = s("0mm"); "With `duplex` or `booklet` binding: extra margin on the bound edge (the left of right-hand pages, the right of left-hand pages)."
     title_block: bool = true; "Typeset the title, subtitle, composer and other header fields above the first system."
-    auto_width: String = s("170mm"); "Width used when `page.width` (or `page.size`) is `auto` and the music has no explicit line breaks that make it narrower. Use `none` for a single unbroken system."
+    auto_width: String = s("none"); "The widest systems may be on a page as wide as the music (`page.width`, or `page.size`, is `auto`): a length, at which longer music breaks into systems that fill it, or `none` (the default) for one long system. Paper has a width of its own."
 });
 
 style_group!(TextStyle, "text", "Text", "Fonts and sizes for every kind of text. Sizes are in staff spaces (1 staff space at the default 1.75mm rastral size ≈ 5pt)." {
@@ -556,7 +556,7 @@ style_group!(CueStyle, "cues", "Cues", "Cue notes in part scores (`#cue(@oboe)[R
 
 style_group!(MovementStyle, "movements", "Movements", "Works in several movements (`#movement(adagio, title: \"Adagio\")[ … ]`): headings, where movements start, which staves the first system shows, and tacet movements in part scores." {
     numbers: String = s("roman"); "Number in the heading: `roman` (I. Allegro), `arabic` (1. Allegro) or `none` (Allegro)."
-    start: String = s("auto"); "Where a movement starts: `auto` (a new page in the full score, a new system under the heading in part scores), `system`, `page` or `odd-page`. `#attacca` keeps the next movement on the same page."
+    start: String = s("auto"); "Where a movement starts: `auto` (a new page in the full score; a new system under the heading in part scores and on a page of `auto` height), `system`, `page` or `odd-page`. `#attacca` keeps the next movement on the same page."
     heading_align: String = s("left"); "Heading alignment: `left` or `center`."
     heading_size: f64 = 13.0; "Heading text size, in points."
     gap: f64 = 4.0; "Extra space above a heading that starts in the middle of a page, in staff spaces."
@@ -1587,6 +1587,8 @@ pub const SNIPPET_MARGIN_MM: f64 = 4.0;
 
 /// The same at the top or bottom, where a header or footer is printed in it.
 pub const SNIPPET_MARGIN_WITH_TEXT_MM: f64 = 10.0;
+/// How wide the `blank` template's staves are on a page without a width.
+pub const BLANK_WIDTH_MM: f64 = 170.0;
 
 /// Parse a length (`15mm`, `1.5cm`, `0.75in`, `12pt`, bare number = mm) into mm.
 /// Returns `None` for `auto` or unparsable input.

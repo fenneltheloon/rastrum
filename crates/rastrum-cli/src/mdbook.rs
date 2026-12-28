@@ -231,8 +231,8 @@ fn example(info: &str, body: &str, files: &mut HashMap<String, String>) -> Resul
     if !render {
         return Ok(out);
     }
-    // A snippet is exactly `rastrum compile --paper auto`; a page example is
-    // plain `rastrum compile`, on the score's own paper.
+    // A snippet is `rastrum compile --paper auto` that breaks at the width of
+    // the book; a page example is plain `rastrum compile`, on the score's own paper.
     let style = if page { serde_json::json!({}) } else { serde_json::json!({ "page.size": "auto", "page.auto-width": width }) };
     let opts = rastrum_core::Options { style, part, template, ..Default::default() };
     let loader = |p: &str| files.get(p).cloned().ok_or_else(|| format!("`{p}` is not defined on this page (add a block with `file={p}`)"));

@@ -92,6 +92,7 @@ fn analyze_in_font(src: &str, loader: Loader, opts: &Options) -> Analysis {
         let style = crate::resolve_style(doc, sources, opts, &mut diags);
         crate::check_music_font(doc, &style, sources, opts, &mut diags);
         let score = crate::model::build(sources, doc, opts, &style, &mut diags);
+        crate::check_long_output(doc, &score, sources, opts, &mut diags);
         collect(&score, sources, 0, &mut events);
     }
     Analysis { diagnostics: diags, events }

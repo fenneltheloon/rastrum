@@ -607,6 +607,10 @@ type ChordItem = (f64, ChordDrawn, Option<ChordDrawn>, f64, ChordLink);
 /// A chord symbol placed in a row: x, anchor, left edge, what, capo, size, link.
 type ChordPiece = (f64, &'static str, f64, ChordDrawn, Option<ChordDrawn>, f64, ChordLink);
 
+/// The line width, in staff spaces, that stands for no limit: music on a page
+/// as wide as it needs stays on one system.
+pub const UNBROKEN: f64 = 1.0e5;
+
 /// Width of the mark where a bar divided between systems breaks off.
 const SPLIT_MARK_WIDTH: f64 = 1.0;
 
@@ -2128,9 +2132,6 @@ impl<'a> Engraver<'a> {
         self.st.spacing.justify.as_str()
     }
 
-    /// Choose line breaks that balance the systems (minimum total squared
-    /// slack, like Knuth–Plass for paragraphs), honouring forced breaks and
-    /// avoiding a nearly empty last system.
     /// The width a bar needs for the bar repeat sign in it (or half of one
     /// on its barline), so that a sign of many slashes stays inside its bars.
     fn bar_repeat_room(&self, mi: usize) -> f64 {
@@ -2178,7 +2179,7 @@ impl<'a> Engraver<'a> {
     /// one): into as few pieces as fit, as even as the beats allow, each
     /// ending on a beat.
     fn long_bars(&self) -> Vec<Frac> {
-        if !self.st.layout.split_long_bars || self.page.line_width >= 1.0e5 {
+        if !self.st.layout.split_long_bars || self.page.line_width >= UNBROKEN {
             return vec![];
         }
         let mut out = vec![];
@@ -2250,8 +2251,78 @@ impl<'a> Engraver<'a> {
         starts
     }
 
-    fn choose_breaks(&self) -> Vec<usize> {
-        let total = self.page.line_width;
+    /// Whether a system must end after unit `j`, when it starts at unit `i`:
+    /// at a `#break`, or once it holds `layout.bars-per-system` bars.
+    fn must_end(&self, i: usize, j: usize) -> bool {
+        let (a, b) = (self.units[i].first, self.units[j].last);
+        self.s.measures[b].break_after || self.st.bars_per_system().is_some_and(|n| self.bars_in(a, b) >= n)
+    }
+
+    /// The width systems fill, and where each ends. On a page as wide as the
+    /// music, a system ends only where the score asks for it, and all of them
+    /// are as wide as the widest, so that they share a right edge; if that is
+    /// wider than `page.auto-width`, they break and fill that width as on paper.
+    fn system_ends(&self) -> (f64, Vec<usize>) {
+        let line = self.page.line_width;
+        // Empty staves have no music to give them a width.
+        if !self.page.fit_width || (self.st.layout.template == "blank" && line < UNBROKEN) {
+            return (line, self.choose_breaks(line));
+        }
+        let mut ends = vec![];
+        let mut widest: f64 = 0.0;
+        let mut i = 0;
+        while i < self.units.len() {
+            let j = (i..self.units.len()).find(|&j| self.must_end(i, j)).unwrap_or(self.units.len() - 1);
+            let first = i == 0;
+            let start = self.names_width(first) + self.bracket_space() + self.prefix(i, first).end;
+            widest = widest.max(start + self.place_units(i..j + 1, f64::INFINITY).2);
+            i = j + 1;
+            ends.push(i);
+        }
+        if widest <= line {
+            (widest, ends)
+        } else {
+            (line, self.choose_breaks(line))
+        }
+    }
+
+    /// Space the units of a system at one stretch, so equal durations get
+    /// equal room in every measure, narrower if that overflows `avail`: the
+    /// columns and width of each unit, and the width of them all.
+    fn place_units(&self, units: std::ops::Range<usize>, avail: f64) -> (Vec<Vec<(Frac, f64, f64)>>, Vec<f64>, f64) {
+        let max_stretch = self.units[units.clone()].iter().map(|u| u.stretch).fold(1.0, f64::max);
+        let place = |s: f64| -> (Vec<Vec<(Frac, f64, f64)>>, Vec<f64>) {
+            self.units[units.clone()]
+                .iter()
+                .map(|u| match &u.springs {
+                    Some(sp) => sp.place(s),
+                    None => (u.cols.clone(), u.width),
+                })
+                .unzip()
+        };
+        let changes: f64 = self.units[units.clone()].iter().skip(1).map(|u| u.change_width).sum();
+        let total_at = |w: &[f64]| w.iter().sum::<f64>() + changes;
+        let (mut cols, mut widths) = place(max_stretch);
+        if total_at(&widths) > avail && max_stretch > 1.0 {
+            let (mut lo, mut hi) = (1.0, max_stretch);
+            for _ in 0..24 {
+                let mid = (lo + hi) / 2.0;
+                if total_at(&place(mid).1) > avail {
+                    hi = mid;
+                } else {
+                    lo = mid;
+                }
+            }
+            (cols, widths) = place(lo);
+        }
+        let total = total_at(&widths);
+        (cols, widths, total)
+    }
+
+    /// Choose line breaks that balance the systems (minimum total squared
+    /// slack, like Knuth–Plass for paragraphs), honouring forced breaks and
+    /// avoiding a nearly empty last system.
+    fn choose_breaks(&self, total: f64) -> Vec<usize> {
         let n = self.units.len();
         if n == 0 {
             return vec![];
@@ -2320,86 +2391,30 @@ impl<'a> Engraver<'a> {
     }
 
     fn break_systems(&self) -> Vec<SystemPlan> {
-        let total = self.page.line_width;
         let mut plans = vec![];
         let mut i = 0;
         let n = self.units.len();
-        let fit = self.page.fit_width;
-        let ends = if fit { vec![] } else { self.choose_breaks() };
-        let keep = self.inside_bar_repeats();
-        let mut ends_iter = ends.into_iter();
-        while i < n {
+        let (total, ends) = self.system_ends();
+        for j in ends {
             let first = plans.is_empty();
             let indent = self.names_width(first) + self.bracket_space();
             let prefix = self.prefix(i, first).end;
             let avail = total - indent - prefix;
-            let mut used = 0.0;
-            let stop = ends_iter.next();
-            let mut j = i;
-            while j < n {
-                let u = &self.units[j];
-                let w = u.width + if j > i { u.change_width } else { 0.0 };
-                if stop.map_or(j > i && used + w > avail, |e| j >= e) {
-                    break;
-                }
-                used += w;
-                j += 1;
-                let bars = self.bars_in(self.units[i].first, u.last);
-                if self.s.measures[u.last].break_after || self.st.bars_per_system().is_some_and(|n| bars >= n) {
-                    break;
-                }
-            }
-            // Filling systems greedily (fit width): end before a multi-bar
-            // repeat sign rather than inside it.
-            if stop.is_none() && j < n && keep[self.units[j - 1].last] && !self.s.measures[self.units[j - 1].last].break_after {
-                if let Some(k) = (i + 1..j).rev().find(|&k| !keep[self.units[k - 1].last]) {
-                    for u in &self.units[k..j] {
-                        used -= u.width + u.change_width;
-                    }
-                    j = k;
-                }
-            }
+            let used: f64 = (i..j).map(|k| self.units[k].width + if k > i { self.units[k].change_width } else { 0.0 }).sum();
             let last_system = j >= n;
             let only_system = last_system && plans.is_empty();
             let fill = self.st.spacing.last_system_fill;
-            // Space the whole system at one stretch, so equal durations get
-            // equal room in every measure; narrow it again if that overflows.
-            let max_stretch = self.units[i..j].iter().map(|u| u.stretch).fold(1.0, f64::max);
-            let place = |s: f64| -> (Vec<Vec<(Frac, f64, f64)>>, Vec<f64>) {
-                self.units[i..j]
-                    .iter()
-                    .map(|u| match &u.springs {
-                        Some(sp) => sp.place(s),
-                        None => (u.cols.clone(), u.width),
-                    })
-                    .unzip()
-            };
-            let changes: f64 = (i + 1..j).map(|k| self.units[k].change_width).sum();
-            let total_at = |w: &[f64]| w.iter().sum::<f64>() + changes;
-            let (mut cols, mut widths) = place(max_stretch);
-            if total_at(&widths) > avail && max_stretch > 1.0 {
-                let (mut lo, mut hi) = (1.0, max_stretch);
-                for _ in 0..24 {
-                    let mid = (lo + hi) / 2.0;
-                    if total_at(&place(mid).1) > avail {
-                        hi = mid;
-                    } else {
-                        lo = mid;
-                    }
-                }
-                (cols, widths) = place(lo);
-            }
+            // (A hair of slack: the widest system is exactly `avail` wide.)
+            let (cols, widths, natural) = self.place_units(i..j, avail + 1e-6);
             // Whether the last system is full enough to stretch goes by the
             // measures' own widths, as used for line breaking.
             let auto_ragged = if only_system { used < avail * fill.min(0.35) } else { used < avail * fill };
-            let natural = total_at(&widths);
-            let ragged = self.page.fit_width
-                || match self.justify_mode() {
-                    "ragged" => true,
-                    "all" => false,
-                    "ragged-last" => last_system,
-                    _ => last_system && auto_ragged,
-                };
+            let ragged = match self.justify_mode() {
+                "ragged" => true,
+                "all" => false,
+                "ragged-last" => last_system,
+                _ => last_system && auto_ragged,
+            };
             let scale = if ragged && natural <= avail { 1.0 } else { avail / natural };
             let mut unit_x = vec![];
             let mut x = indent + prefix;

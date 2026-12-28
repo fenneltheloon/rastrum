@@ -944,6 +944,29 @@ the right position, octave by octave: change it before the note with `#levers`.
 A note that no lever gives (D♭ on a string tuned to D♮) needs another spelling
 or another tuning.
 "##;
+I0001, "long score without a page size", r##"Unless a page size is set, the page fits the music, which is one long system.
+That suits a snippet, but a whole score (more than 16 bars with no system break)
+becomes a page too wide to read or print. Nothing is wrong with the
+score: this is information, not a warning.
+
+```rastrum
+#let phrase = [ c4 d e f | g f e d | e d c b | c1 | ]
+#part(violin)[ #phrase #phrase #phrase #phrase #phrase ]
+```
+
+(The documentation breaks this example to fit its own page.)
+
+Name a paper size, or a width for one tall page (`#set page(width: 180mm)`):
+
+```rastrum
+#set page(paper: "a5")
+#let phrase = [ c4 d e f | g f e d | e d c b | c1 | ]
+#part(violin)[ #phrase #phrase #phrase #phrase #phrase ]
+```
+
+If one long system is what you want, `#set page(paper: "auto")` says so and
+the message goes away, as it does with `--paper auto` on the command line.
+"##;
 }
 
 #[cfg(test)]
@@ -1045,6 +1068,52 @@ mod tests {
             assert_eq!(count(&crate::check(src)), n, "check: {src}");
             assert_eq!(count(&crate::analysis::analyze(src, &crate::source::no_loader, &opts).diagnostics), n, "analyze: {src}");
         }
+    }
+
+    /// A long score without a page size is reported everywhere, once, as
+    /// information; one that chose its page, or is short, is not.
+    #[test]
+    fn a_long_score_without_a_page_size_is_reported() {
+        let opts = crate::Options::default();
+        let part = |n: usize, extra: &str| format!("#part(flute)[ {} {extra} c1 |. ]", "c4 d e f | ".repeat(n - 1));
+        let work = format!("#movement(a)[ {0} ]\n#movement(b)[ {0} ]", part(20, ""));
+        let count = |d: &[crate::Diagnostic]| {
+            assert!(d.iter().all(|d| d.code != I0001 || d.severity == crate::Severity::Info));
+            d.iter().filter(|d| d.code == I0001).count()
+        };
+        let set = |s: &str| format!("{s}\n{}", part(40, ""));
+        for (src, n) in [
+            (part(16, ""), 0),
+            (part(17, ""), 1),
+            (format!("#part(flute)[ {0} #break {0} c1 |. ]", "c4 d e f | ".repeat(12)), 0),
+            (work, 1),
+            (set("#set page(margin: 5mm)"), 1),
+            (set("#set page(paper: \"a4\")"), 0),
+            (set("#set page(paper: \"auto\")"), 0),
+            (set("#set page(width: 180mm)"), 0),
+            (set("#set page(auto-width: 150mm)"), 0),
+            (set("#score[ #set page(paper: \"a4\") ]"), 0),
+            (set("#parts[ #set page(paper: \"a4\") ]"), 1),
+            (set("#set layout(bars-per-system: 4)"), 0),
+            (set("#set layout(template: \"lead-sheet\")"), 0),
+            (set("#set layout(template: \"blank\")"), 0),
+        ] {
+            assert_eq!(count(&crate::engrave(&src, &opts).unwrap().diagnostics), n, "engrave: {src}");
+            assert_eq!(count(&crate::check(&src)), n, "check: {src}");
+            assert_eq!(count(&crate::analysis::analyze(&src, &crate::source::no_loader, &opts).diagnostics), n, "analyze: {src}");
+        }
+        // The host's own page counts too, and so does a width to fit into.
+        let long = part(40, "");
+        for o in [crate::Options { style: serde_json::json!({ "page.size": "auto" }), ..Default::default() }, crate::Options { line_width_mm: Some(150.0), ..Default::default() }] {
+            assert_eq!(count(&crate::engrave(&long, &o).unwrap().diagnostics), 0);
+        }
+        // The fix it suggests is one.
+        let out = crate::engrave(&long, &opts).unwrap();
+        let s = &out.diagnostics[0].suggestions[0];
+        assert_eq!(count(&crate::check(&format!("{}{long}", s.replacement))), 0);
+        // Not counted as a warning.
+        let drawn = out.diagnostics[0].render(&crate::diagnostic::MapFiles { main_name: "score.ras", main: &long, files: &Default::default() }, false);
+        assert!(drawn.starts_with("info[I0001]"), "{drawn}");
     }
 
     #[test]
