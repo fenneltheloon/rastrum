@@ -1,28 +1,23 @@
 # Tests the desktop editor and makes its installers on Linux, macOS and
-# Windows. A pull request that touches the editor, or what goes in its
-# installers, gets them as artifacts of the run; release.yml calls this for
-# a release, which gets them as files.
+# Windows. That takes long, so of the pull requests only those that change the
+# editor or the installer run it, and get the installers as artifacts;
+# desktop-check.yml is the quick check for the others. release.yml calls this
+# for a release, which gets the installers as files.
 name: Desktop editor
 
 on:
   push:
     branches: [main]
     paths:
-      - "crates/**"
-      - "Cargo.lock"
-      - "Cargo.toml"
-      - "typst/rastrum/**"
-      - "editors/**"
-      - "assets/**"
+      - "crates/rastrum-editor/**"
+      - "crates/rastrum-install/**"
+      - "scripts/stage-typst-package.sh"
       - ".github/workflows/desktop.yml"
   pull_request:
     paths:
-      - "crates/**"
-      - "Cargo.lock"
-      - "Cargo.toml"
-      - "typst/rastrum/**"
-      - "editors/**"
-      - "assets/**"
+      - "crates/rastrum-editor/**"
+      - "crates/rastrum-install/**"
+      - "scripts/stage-typst-package.sh"
       - ".github/workflows/desktop.yml"
   workflow_dispatch:
   workflow_call:
@@ -34,6 +29,11 @@ on:
 
 permissions:
   contents: read
+
+# A new push to a pull request stops the run of the one before.
+concurrency:
+  group: desktop-editor-${{ inputs.ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   REF: ${{ inputs.ref || github.ref }}
