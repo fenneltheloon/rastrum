@@ -132,7 +132,7 @@ exists.
   [`crates/rastrum-cli`], [The `rastrum` command: compiling, watching, the live preview and the language server.],
   [`crates/rastrum-ide`], [Completion, hovers, hints and navigation, independent of any editor.],
   [`crates/rastrum-plugin`], [The WebAssembly plugin. It also checks a score's Typst code with Typst's own parser, since a package cannot catch the errors of `eval`. `scripts/build-plugin.sh` builds it into the package.],
-  [`crates/rastrum-install`], [The installer: builds the command, and sets up the Typst package and editors.],
+  [`crates/rastrum-install`], [The installer: builds the command, downloads fonts, and sets up the Typst package and editors. Its font catalogue is `fonts.rs`.],
   [`typst/rastrum`], [The Typst package: `lib.typ`, `rastrum.wasm` and the syntax for highlighting.],
   [`editors`], [Editor extensions, the tree-sitter grammar and the TextMate grammar. The package's Sublime syntax is generated from the TextMate one.],
   [`docs`], [This book.],
