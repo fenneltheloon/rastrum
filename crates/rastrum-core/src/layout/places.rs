@@ -33,7 +33,64 @@ pub(super) fn braced(p: &Part) -> bool {
     p.staves.len() > 1 && (p.grouping == StaffGrouping::Brace || p.changes.iter().any(|c| c.instrument.grouping == StaffGrouping::Brace))
 }
 
+/// Which staves of its instrument a staff is joined to, by a brace and by
+/// barlines. Only an organ's staves are not all joined: the pedal staff stands
+/// apart from the manuals (Gould, p. 342; Ross, p. 151).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum StaffSet {
+    /// All staves of the instrument.
+    Whole,
+    /// An organ's manual staves: those of one manual, if each has a pair.
+    Manual(usize),
+    /// An organ's pedal staff.
+    Pedal,
+}
+
 impl Engraver<'_> {
+    /// The staves of its instrument that staff `si` is joined to. An organ on
+    /// three staves or more has its pedals on the lowest; two staves are its
+    /// manuals.
+    pub(super) fn staff_set(&self, si: usize) -> StaffSet {
+        let s = self.s;
+        let st = &s.staves[si];
+        let p = &s.parts[st.part];
+        let slot = |st: &Staff| st.place.as_ref().map(|x| x.slot);
+        // The instruments that share a slot's staves have as many staves each.
+        let inst = st.place.as_ref().and_then(|x| x.instruments.first()).map_or(p.instrument, |i| i.1);
+        if inst.id != "organ" || !p.divisi.is_empty() || st.ossia.is_some() {
+            return StaffSet::Whole;
+        }
+        let own = || p.staves.clone().filter(|&i| s.staves[i].ossia.is_none() && slot(&s.staves[i]) == slot(st));
+        // Staves of one row are drawn in the same place.
+        let row = |i: usize| s.staves[i].place.as_ref().map_or_else(|| own().take_while(|&j| j < i).count(), |x| x.row);
+        let rows = own().map(row).max().map_or(0, |r| r + 1);
+        let (k, manuals) = (row(si), rows.saturating_sub(1));
+        match rows {
+            0..=2 => StaffSet::Whole,
+            _ if k == manuals => StaffSet::Pedal,
+            _ if manuals % 2 == 0 => StaffSet::Manual(k / 2),
+            _ => StaffSet::Manual(0),
+        }
+    }
+
+    /// The braces among an instrument's `shown` staves: one round
+    /// all of them, or round the manuals of an organ. Its pedal staff never has
+    /// a brace (Gould, p. 343).
+    pub(super) fn braces_in(&self, shown: &[usize]) -> Vec<Vec<usize>> {
+        shown
+            .chunk_by(|&a, &b| self.staff_set(a) == self.staff_set(b))
+            .filter(|g| g.len() > 1)
+            .map(|g| g.to_vec())
+            .collect()
+    }
+
+    /// The first and last staff that an instrument's name is centred on: an
+    /// organ's manuals, as in Dorico, and all `shown` staves of any other.
+    pub(super) fn name_reach(&self, shown: &[usize]) -> Option<(usize, usize)> {
+        let manuals = || shown.iter().copied().filter(|&i| self.staff_set(i) != StaffSet::Pedal);
+        manuals().next().zip(manuals().last()).or(shown.first().copied().zip(shown.last().copied()))
+    }
+
     /// The music time a system shows.
     fn span_of(&self, m_first: usize, m_last: usize) -> (Frac, Frac) {
         let (a, b) = (&self.s.measures[m_first], &self.s.measures[m_last]);
