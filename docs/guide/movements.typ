@@ -253,6 +253,21 @@ These are style settings, so the full score and the parts can differ in the
 usual way: `#parts[ #set movements(start: page) ]`. The whole work uses one
 staff size, chosen from its largest movement unless `page.staff-space` sets it.
 
+Headings start at the left margin. To center them on the page, under the title:
+
+#example(page: true, ```rastrum
+#set page(width: 120mm, height: auto, margin: 8mm)
+#set info(title: [Sonatina])
+#set movements(heading-align: center, start: system)
+#movement(title: "Allegro")[ #part(flute)[ c'4 d e f | g1 |. ] ]
+#movement(title: "Adagio")[ #set info(composer: [after Clementi]) #part(flute)[ e'2 d | c1 |. ] ]
+```)
+
+A movement's subtitle and its line of tacet players are centered with the
+heading. Its poet stays at the left and its composer at the right. On a page
+#cross-link("/layout/pages.typ", reference: <auto-size>)[sized to fit the music], the headings are centered over
+the music, or under the title where that is wider.
+
 == Attacca
 <attacca>
 `#attacca`, written anywhere in a movement's music, prints #emph[attacca] after the

@@ -496,7 +496,8 @@ impl Output {
                 }
                 let size = 3.2;
                 y += size;
-                write!(body, r##"<text x="0" y="{}" font-family="{font}, serif" font-size="{}" font-weight="bold" fill="#000">{}</text>"##, f(y), f(size), escape(&line)).unwrap();
+                let (x, anchor) = if m.heading_align == "center" { (width / 2.0, r#" text-anchor="middle""#) } else { (0.0, "") };
+                write!(body, r##"<text x="{}" y="{}"{anchor} font-family="{font}, serif" font-size="{}" font-weight="bold" fill="#000">{}</text>"##, f(x), f(y), f(size), escape(&line)).unwrap();
                 y += size * 0.6;
             }
             let Some(sys) = self.systems.get(si) else { break };

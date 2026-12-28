@@ -67,11 +67,10 @@
   let part = st.at("layout", default: (:)).at("template", default: "score") == "parts"
   let border = p.at("part-name-border", default: true)
   let rules = rastrum._scope-rules(data, 0)
-  let tb = if p.at("title-block") { rastrum.title-block(data.header, style: st, rules: rules, scope: scope, part-name: part, border: border, fit: rastrum._title-fit(data)) } else { none }
-  let fit = rastrum._title-fit(data)
+  let tb = if p.at("title-block") { rastrum.title-block(data.header, style: st, rules: rules, scope: scope, part-name: part, border: border, fit: rastrum._title-fit(data, scope: scope)) } else { none }
   let cw = if args.width == auto {
     let title = if tb != none { measure(text(font: rastrum._fonts(st, "body"), size: 10pt, tb)).width } else { 0pt }
-    calc.max(fit.min, title)
+    calc.max(rastrum._page-fit(data, page-breaks: false, scope: scope).min, title)
   } else { args.width - ml - mr - if binding != "none" { gutter } else { 0pt } }
   let ch = if args.height == auto { float.inf * 1pt } else { args.height - mt - mb }
   let numbers = p.at("page-numbers")
