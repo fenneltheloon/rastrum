@@ -1004,7 +1004,7 @@ fn shared_line(line: &Voice, p: usize, modes: &[Mode], disagree: &[bool], out: &
     v.counts.retain(|n| !out.iter().any(|o| o.counts.iter().any(|x| (x.start, x.end) == (n.start, n.end))));
     let spans = v.hairpins.len() + v.lines.len() + v.text_lines.len() + v.vlines.len() + v.counts.len();
     let marked = |e: &Event| {
-        !(e.dynamics.is_empty() && e.texts.is_empty() && e.labels.is_empty() && e.arts.is_empty() && e.drawbars.is_empty()) || e.chord_symbol.is_some() || e.pedal.is_some() || e.harp_pedals.is_some()
+        !(e.dynamics.is_empty() && e.texts.is_empty() && e.labels.is_empty() && e.arts.is_empty() && e.drawbars.is_empty() && e.stop_jambs.is_empty()) || e.chord_symbol.is_some() || e.pedal.is_some() || e.harp_pedals.is_some()
     };
     (spans > 0 || v.events.iter().any(marked)).then_some(v)
 }

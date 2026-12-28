@@ -490,6 +490,10 @@ pub struct Markup {
     /// The engraver widens the bar so the text fits inside it, clear of the
     /// next bar's texts (instrument-change warnings).
     pub fit_bar: bool,
+    /// Of a registration, `enclosure:` (`none`, `box`) and `placement:`
+    /// (`auto`, `staff`, `system`); `None`: the style's choice.
+    pub enclosure: Option<String>,
+    pub place: Option<String>,
     /// The text's role (the element its rules name); empty: staff or system
     /// text (`expression`, `system-text`).
     pub role: &'static str,
@@ -643,6 +647,8 @@ pub enum Command {
     /// `#drawbars("88 8000 000", manual: lower)`: a drawbar organ's setting
     /// from here on.
     Drawbars(DrawbarSpec),
+    /// `#stop-jamb(sw: "+Oboe 8', Mixture")`: a picture of the drawknobs.
+    StopJamb(StopJambSpec),
     /// `#set noteheads(…)`, `#set notes(color: …)` in music, and the start
     /// and end of `#notehead(…)[ … ]`: how notes look from here on.
     Look(Look),
@@ -798,6 +804,26 @@ pub struct DrawbarSpec {
     pub scope: u32,
     /// The options every object takes.
     pub tweak: Tw,
+}
+
+/// The drawknobs of an organ, `#stop-jamb(sw: "+Oboe 8', Mixture", …)`.
+#[derive(Clone, Debug, Hash, PartialEq)]
+pub struct StopJambSpec {
+    /// Division keys (`sw`) and their knobs, in the order they are written.
+    pub divisions: Vec<(&'static str, Vec<StopKnob>)>,
+    pub couplers: Vec<StopKnob>,
+    /// `placement:` `auto`, `staff` or `system`; `None`: `stop-jamb.placement`.
+    pub placement: Option<String>,
+    pub scope: u32,
+    /// The options every object takes.
+    pub tweak: Tw,
+}
+
+/// One drawknob: its label, and whether it is drawn.
+#[derive(Clone, Debug, Hash, PartialEq)]
+pub struct StopKnob {
+    pub label: String,
+    pub drawn: bool,
 }
 
 /// Where the marks of a `#dynamics[ … ]` line go.
