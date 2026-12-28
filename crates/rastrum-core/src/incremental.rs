@@ -377,7 +377,7 @@ mod tests {
 #part(flute)[
   #count[ c'4( d e f | g a b c | d c b a | g f e d) ] |
   #line(dashed, text: "rit.", end-text: "a tempo")[ c4-< d e f | g a b c | d-f c b a ] | g1~ |
-  g1 | #tuplet(3)[ c8 d e ] f4( g8 a b c) | #cresc(poco: middle)[ d,4 e f g | a b c d | e1 ] | c1 |.
+  g1 | #tuplet(3)[ c8 d e ] f4( g8 a b c) | #cresc(poco: middle) [ d,4 e f g | a b c d | e1 ] | c1 |.
   #lyrics[ la la la la | la la la la | la __ | la la- la ]
 ]
 #part(guitar)[

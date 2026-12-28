@@ -249,6 +249,11 @@ pub(crate) fn insert(
                 }
                 let mut ev = e.clone();
                 ev.cue = Some(set.size);
+                // One-off adjustments are for the cued part's own page.
+                ev.tweaks.clear();
+                ev.texts.iter_mut().for_each(|m| m.tweak = None);
+                ev.lyrics.iter_mut().flatten().for_each(|l| l.tweak = None);
+                ev.graces.iter_mut().for_each(|g| g.tweak = None);
                 // Its own texts follow the cued part's rules; what the
                 // engraver adds follows those here.
                 (ev.scope, ev.chord_scope) = (req.scope, req.scope);
@@ -293,6 +298,7 @@ pub(crate) fn insert(
                     }
                     h.written = w;
                     h.accidental = None;
+                    (h.acc, h.look.tweak) = (None, None);
                 }
                 if on_tab {
                     // The staff cued from may be notation, where techniques
@@ -430,6 +436,9 @@ pub(crate) fn insert(
             if let Some(l) = cue_label(&set, src_part, req.start, src_trans, octaves) {
                 picked[0].cue_label = Some((l, up || set.label_placement == "above"));
                 picked[0].cue_span = req.span;
+                if let Some(t) = &req.tweak {
+                    picked[0].adjust(crate::tweak::Obj::CueLabel, t);
+                }
             }
             // A label on the part's own next entry, such as "Play".
             if !set.end_label.is_empty() {
@@ -467,7 +476,7 @@ pub(crate) fn insert(
             if set.dynamics {
                 for h in &src_voice.hairpins {
                     if let (Some(a), Some(b)) = (at(h.start), at(h.end)) {
-                        voice.hairpins.push(Hairpin { start: a, end: b, cresc: h.cresc, span: h.span, look: h.look.clone() });
+                        voice.hairpins.push(Hairpin { start: a, end: b, cresc: h.cresc, span: h.span, look: h.look.clone(), tweak: None });
                     }
                 }
             }
@@ -480,7 +489,7 @@ pub(crate) fn insert(
                 for t in &src_voice.tuplets {
                     if let (Some(a), Some(b)) = (at(t.first), at(t.last)) {
                         let ti = voice.tuplets.len();
-                        voice.tuplets.push(Tuplet { num: t.num, den: t.den, first: a, last: b, span: t.span });
+                        voice.tuplets.push(Tuplet { num: t.num, den: t.den, first: a, last: b, span: t.span, tweak: None });
                         for e in &mut voice.events[a..=b] {
                             if e.tuplet.is_none() && e.kind == EvKind::Note {
                                 e.tuplet = Some(ti);

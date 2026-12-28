@@ -477,6 +477,7 @@ fn split(st: &Staff, measures: &[Measure], style: &Style, warn: &mut dyn FnMut(S
                                         e.arts.push(*a);
                                     }
                                 }
+                                crate::tweak::merge_marks(&mut e.tweaks, &other.tweaks);
                                 also.push(o);
                             }
                             e.heads.sort_by_key(|h| (h.pos, h.written.alter));

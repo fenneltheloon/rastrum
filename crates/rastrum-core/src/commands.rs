@@ -68,6 +68,10 @@ pub struct Param {
     /// The accepted values, for people: `box | circle | none`, `bool`, `duration`.
     pub values: &'static str,
     pub doc: &'static str,
+    /// Read into the object's adjustment as it is written, checked against
+    /// `values` (see [`crate::tweak::Tweak::opts`]).
+    #[serde(skip)]
+    pub own: bool,
 }
 
 /// What a command takes in brackets after its name.
@@ -101,6 +105,9 @@ pub struct CommandDoc {
     /// A signature written by hand, for commands that are not function calls
     /// (`#let name = [music]`, `#include "path"`).
     pub syntax: &'static str,
+    /// It draws an object: it takes the options that every object takes too
+    /// ([`crate::tweak::COMMON`]).
+    pub object: bool,
 }
 
 impl CommandDoc {
@@ -109,7 +116,14 @@ impl CommandDoc {
     }
 
     pub fn param(&self, name: &str) -> Option<&'static Param> {
-        self.params.iter().find(|p| p.name == name)
+        self.all_params().find(|p| p.name == name)
+    }
+
+    /// Its own options, then the ones every object takes.
+    pub fn all_params(&self) -> impl Iterator<Item = &'static Param> {
+        let params = self.params;
+        let common: &'static [Param] = if self.object { crate::tweak::COMMON } else { &[] };
+        params.iter().chain(common.iter().filter(move |c| params.iter().all(|p| p.name != c.name)))
     }
 
     pub fn positional(&self) -> impl Iterator<Item = &'static Param> {
@@ -117,7 +131,19 @@ impl CommandDoc {
     }
 
     pub fn takes_args(&self) -> bool {
-        !self.params.is_empty()
+        self.object || !self.params.is_empty()
+    }
+
+    /// The options every object takes, if it is one: `` `scale`, `dx`, … ``.
+    pub fn common_names(&self) -> Option<String> {
+        let own = self.params.len();
+        self.object.then(|| self.all_params().skip(own).map(|p| format!("`{}`", p.name)).collect::<Vec<_>>().join(", "))
+    }
+
+    /// A mark with nothing but options that adjust it, usually written with
+    /// none.
+    pub fn is_mark(&self) -> bool {
+        self.object && self.params.iter().all(|p| p.own)
     }
 
     /// Where the command goes, for people.
@@ -132,7 +158,7 @@ impl CommandDoc {
         }
         let mut s = format!("#{}", self.name());
         if self.takes_args() {
-            let parts: Vec<String> = self
+            let mut parts: Vec<String> = self
                 .params
                 .iter()
                 .map(|p| match p.kind {
@@ -141,6 +167,9 @@ impl CommandDoc {
                     ParamKind::Named => format!("{}: {}", p.name, p.values),
                 })
                 .collect();
+            if self.object {
+                parts.push("…".into());
+            }
             s.push_str(&format!("({})", parts.join(", ")));
         }
         if self.body != Body::None {
@@ -150,7 +179,11 @@ impl CommandDoc {
     }
 
     const fn new(names: &'static [&'static str], category: &'static str, scope: Scope, doc: &'static str, example: &'static str) -> Self {
-        CommandDoc { names, category, scope, params: &[], body: Body::None, body_label: "", doc, example, place: "", syntax: "" }
+        CommandDoc { names, category, scope, params: &[], body: Body::None, body_label: "", doc, example, place: "", syntax: "", object: false }
+    }
+    const fn object(mut self) -> Self {
+        self.object = true;
+        self
     }
     const fn at(mut self, place: &'static str) -> Self {
         self.place = place;
@@ -186,6 +219,8 @@ impl Serialize for CommandDoc {
             scope: Scope,
             place: &'a str,
             params: &'a [Param],
+            /// Whether it takes the options of [`crate::tweak::COMMON`] too.
+            object: bool,
             body: Body,
             body_label: &'a str,
             doc: &'a str,
@@ -198,6 +233,7 @@ impl Serialize for CommandDoc {
             scope: self.scope,
             place: self.place(),
             params: self.params,
+            object: self.object,
             body: self.body,
             body_label: self.body_label,
             doc: self.doc,
@@ -208,13 +244,21 @@ impl Serialize for CommandDoc {
 }
 
 const fn req(name: &'static str, values: &'static str, doc: &'static str) -> Param {
-    Param { name, kind: ParamKind::Required, values, doc }
+    Param { name, kind: ParamKind::Required, values, doc, own: false }
 }
 const fn opt(name: &'static str, values: &'static str, doc: &'static str) -> Param {
-    Param { name, kind: ParamKind::Optional, values, doc }
+    Param { name, kind: ParamKind::Optional, values, doc, own: false }
 }
 const fn named(name: &'static str, values: &'static str, doc: &'static str) -> Param {
-    Param { name, kind: ParamKind::Named, values, doc }
+    Param { name, kind: ParamKind::Named, values, doc, own: false }
+}
+/// An option read into the object's adjustment, by name.
+const fn own(name: &'static str, values: &'static str, doc: &'static str) -> Param {
+    Param { name, kind: ParamKind::Named, values, doc, own: true }
+}
+/// The same, also given by position.
+const fn own_first(name: &'static str, values: &'static str, doc: &'static str) -> Param {
+    Param { name, kind: ParamKind::Optional, values, doc, own: true }
 }
 
 /// Every dynamic the parser accepts, written bare (`p`, `mf`) or as `#name`.
@@ -226,7 +270,35 @@ pub const DYNAMICS: &[&str] = &[
 use Scope::*;
 type C = CommandDoc;
 
+const OPENING: Param = own("opening", "number", "How far apart its lines are at the wide end, in staff spaces. Default `dynamics.hairpin-opening`.");
+
 const HAIRPIN_ID: &[Param] = &[opt("id", "name", "Name the hairpin so it can overlap others; same as writing `@name` after the command.")];
+
+const PLACEMENT: Param = own("placement", "above | below | auto", "The side of the staff it goes on. Default `auto`: where its kind of mark goes.");
+
+const DYNAMIC: &[Param] = &[PLACEMENT, own("parentheses", "bool", "Print it in parentheses, as an editor's dynamic.")];
+const ARTICULATION: &[Param] = &[PLACEMENT];
+const FERMATA: &[Param] = &[
+    own_first("shape", "normal | short | long | very-short | very-long | short-henze | long-henze", "How long it is held: `short` is angular, `long` square, `very-short` and `very-long` doubled; the Henze signs are half circles. Default `normal`."),
+    PLACEMENT,
+];
+const ACCIDENTALS: &str = "flat | sharp | natural | double-sharp | double-flat";
+const TURN: &[Param] = &[
+    own_first("style", "normal | inverted | slashed", "`inverted` starts from the lower note; `slashed` is the same, as a turn struck through. Default `normal`."),
+    own("upper", ACCIDENTALS, "Accidental of the upper note, printed above the sign."),
+    own("lower", ACCIDENTALS, "Accidental of the lower note, printed below the sign."),
+    PLACEMENT,
+];
+const MORDENT: &[Param] = &[own("lower", ACCIDENTALS, "Accidental of the lower note, printed below the sign."), PLACEMENT];
+const PRALL: &[Param] = &[own("upper", ACCIDENTALS, "Accidental of the upper note, printed above the sign."), PLACEMENT];
+const BREATH: &[Param] = &[own_first("shape", "comma | tick | upbow | salzedo", "The sign. Default `comma`.")];
+const CAESURA: &[Param] = &[own_first("shape", "normal | short | thick | curved | single", "The sign. Default `normal`.")];
+const CURVE: &[Param] = &[
+    own_first("style", "solid | dashed | dotted", "The curve. Dashed is the usual sign of an editor's slur or tie. Default `solid`."),
+    PLACEMENT,
+    own("height", "number", "How far it arches from the line between its ends, in staff spaces."),
+    own("thickness", "number", "Its thickness in the middle, in staff spaces."),
+];
 
 const HAIRPIN_PARAMS: &[Param] = &[
     opt("id", "name", "Name the hairpin so it can overlap others; same as writing `@name` after the command."),
@@ -234,6 +306,8 @@ const HAIRPIN_PARAMS: &[Param] = &[
     named("parentheses", "bool", "Draw the hairpin in parentheses."),
     named("thickness", "number", "Line thickness in staff spaces. Default `dynamics.hairpin-thickness`."),
     named("color", "color", "A Typst colour. Default `dynamics.color`."),
+    OPENING,
+    PLACEMENT,
 ];
 
 const CRESC_PARAMS: &[Param] = &[
@@ -252,44 +326,47 @@ const CRESC_PARAMS: &[Param] = &[
     named("parentheses", "bool", "A hairpin in parentheses. Default `cresc.parentheses`."),
     named("color", "color", "A Typst colour for the line or hairpin. Default `cresc.color`. Colour the text with `#show cresc: set text(fill: …)`."),
     named("id", "name", "Name it so it can overlap other hairpins; same as writing `@name` after the command."),
+    OPENING,
+    PLACEMENT,
 ];
 
 pub const COMMANDS: &[CommandDoc] = &[
     // ── Dynamics ──
     C::new(&["p", "pp", "ppp", "mp", "mf", "f", "ff", "fff", "fp", "sf", "sfz", "sffz", "sfp", "fz", "rf", "rfz", "n", "…"], "Dynamics", Note,
-        "A dynamic under its note (above it on vocal staves), attached to the note with `-`: `c4-p`, `c4-f`. Any combination from pppppp to ffffff, plus sf, sfz, sffz, sfp, sfpp, fp, fz, rf, rfz, sfzp, n (niente) and pf. A dynamic also ends an unnamed hairpin. Shorthands join a dynamic and a hairpin: `-p<` and `-mf>` start a hairpin on the dynamic, `-!f` ends the open hairpin on it. Several attach in a row: `c4-f-<`. The command form `#p` works too.",
-        "c4-p d e-mf f-f g-sfz"),
-    C::new(&["<"], "Dynamics", Note, "Start a crescendo hairpin at its note, attached with `-`: `c4-<`. A name (`c4-<@a`) lets several hairpins overlap. `#<(dashed)` takes the hairpin options of `#cresc`.", "c4-< d e f-ff").params(HAIRPIN_PARAMS),
-    C::new(&[">"], "Dynamics", Note, "Start a diminuendo hairpin at its note, attached with `-`: `c4->`.", "c4-> d e f-p").params(HAIRPIN_PARAMS),
+        "A dynamic under its note (above it on vocal staves), attached to the note with `-`: `c4-p`, `c4-f`. Any combination from pppppp to ffffff, plus sf, sfz, sffz, sfp, sfpp, fp, fz, rf, rfz, sfzp, n (niente) and pf. A dynamic also ends an unnamed hairpin. Shorthands join a dynamic and a hairpin: `-p<` and `-mf>` start a hairpin on the dynamic, `-!f` ends the open hairpin on it. Several attach in a row: `c4-f-<`. The command form `#p` works too, and takes options: `#p(parentheses: true)`.",
+        "c4-p d e-mf f-f g-sfz").params(DYNAMIC).object(),
+    C::new(&["<"], "Dynamics", Note, "Start a crescendo hairpin at its note, attached with `-`: `c4-<`. A name (`c4-<@a`) lets several hairpins overlap. `#<(dashed)` takes the hairpin options of `#cresc`.", "c4-< d e f-ff").params(HAIRPIN_PARAMS).object(),
+    C::new(&[">"], "Dynamics", Note, "Start a diminuendo hairpin at its note, attached with `-`: `c4->`.", "c4-> d e f-p").params(HAIRPIN_PARAMS).object(),
     C::new(&["cresc"], "Dynamics", Note,
         "Start a crescendo written out at its note: *cresc.* and a line to where it ends, at the next dynamic, at `!` or where the next hairpin starts, as a hairpin does. `#cresc(hairpin)` draws a hairpin instead. Its look comes from the `cresc` style group unless an option says otherwise; its text is the `cresc` element. Text values are plain text in quotes or Typst markup in brackets.",
-        "c4 #cresc d e f | g1-f").params(CRESC_PARAMS),
-    C::new(&["dim", "decresc"], "Dynamics", Note, "Start a diminuendo written out at its note: *dim.* (or *decresc.*) and a line, with the options of `#cresc`.", "c4 #dim(poco: spread) d e f | g1-p").params(CRESC_PARAMS),
+        "c4 #cresc d e f | g1-f").params(CRESC_PARAMS).object(),
+    C::new(&["dim", "decresc"], "Dynamics", Note, "Start a diminuendo written out at its note: *dim.* (or *decresc.*) and a line, with the options of `#cresc`.", "c4 #dim(poco: spread) d e f | g1-p").params(CRESC_PARAMS).object(),
     C::new(&["!"], "Dynamics", Note, "End the hairpin (unnamed, or the one named with `-!@a`) at its note, attached with `-`.", "c4-< d e-! f").params(HAIRPIN_ID),
     // ── Articulations ──
-    C::new(&["staccato"], "Articulations", Note, "Staccato dot (shorthand: `*` after the note).", "c4 #staccato d*"),
-    C::new(&["tenuto"], "Articulations", Note, "Tenuto line (shorthand: `_`).", "c4 #tenuto d_"),
-    C::new(&["accent"], "Articulations", Note, "Accent (shorthand: `>`).", "c4 #accent d>"),
-    C::new(&["marcato"], "Articulations", Note, "Marcato (shorthand: `^`).", "c4 #marcato d^"),
-    C::new(&["staccatissimo"], "Articulations", Note, "Staccatissimo wedge.", "c4 #staccatissimo d"),
-    C::new(&["fermata"], "Articulations", Note, "Fermata over the note or rest.", "c2 d #fermata"),
+    C::new(&["staccato"], "Articulations", Note, "Staccato dot (shorthand: `*` after the note).", "c4 #staccato d*").params(ARTICULATION).music("notes").object(),
+    C::new(&["tenuto"], "Articulations", Note, "Tenuto line (shorthand: `_`).", "c4 #tenuto d_").params(ARTICULATION).music("notes").object(),
+    C::new(&["accent"], "Articulations", Note, "Accent (shorthand: `>`).", "c4 #accent d>").params(ARTICULATION).music("notes").object(),
+    C::new(&["marcato"], "Articulations", Note, "Marcato (shorthand: `^`).", "c4 #marcato d^").params(ARTICULATION).music("notes").object(),
+    C::new(&["staccatissimo"], "Articulations", Note, "Staccatissimo wedge.", "c4 #staccatissimo d").params(ARTICULATION).music("notes").object(),
+    C::new(&["fermata"], "Articulations", Note, "Fermata over the note or rest. A shape says how long it is held: `#fermata(short)`, `#fermata(long)`.", "c2 d #fermata | e #fermata(long) f").params(FERMATA).music("notes").object(),
     // ── Ornaments ──
     C::new(&["trill", "tr"], "Ornaments", Note, "Trill sign. The upper note is the next note of the scale, as the key signature and earlier accidentals make it; give its accidental to change it, which prints that accidental above the sign.", "c2 #trill d #trill(upper: flat) c")
-        .params(&[opt("upper", "flat | sharp | natural | double-sharp | double-flat", "Accidental of the upper note, in concert pitch. Also `b`, `#`, `n`, `x`, `bb`.")]),
-    C::new(&["turn"], "Ornaments", Note, "Turn.", "c2 #turn d"),
-    C::new(&["mordent"], "Ornaments", Note, "Mordent.", "c2 #mordent d"),
-    C::new(&["prall"], "Ornaments", Note, "Short trill (pralltriller).", "c2 #prall d"),
+        .params(&[opt("upper", "flat | sharp | natural | double-sharp | double-flat", "Accidental of the upper note, in concert pitch. Also `b`, `#`, `n`, `x`, `bb`."), PLACEMENT]).object(),
+    C::new(&["turn"], "Ornaments", Note, "Turn.", "c2 #turn d #turn(inverted, upper: flat)").params(TURN).music("notes").object(),
+    C::new(&["mordent"], "Ornaments", Note, "Mordent.", "c2 #mordent d #mordent(lower: sharp)").params(MORDENT).music("notes").object(),
+    C::new(&["prall"], "Ornaments", Note, "Short trill (pralltriller).", "c2 #prall d #prall(scale: 1.1)").params(PRALL).music("notes").object(),
     // ── Techniques ──
-    C::new(&["upbow"], "Techniques", Note, "Up-bow, above the staff (shorthand: `-u` after the note).", "c4 #upbow d-u e-d"),
-    C::new(&["downbow"], "Techniques", Note, "Down-bow, above the staff (shorthand: `-d` after the note).", "c4 #downbow d-d e-u"),
-    C::new(&["retake"], "Techniques", Note, "Bow retake: a comma above the staff after the note, telling the player to lift the bow and start again from the same end.", "c4-d d #retake e-d f"),
+    C::new(&["upbow"], "Techniques", Note, "Up-bow, above the staff (shorthand: `-u` after the note).", "c4 #upbow d-u e-d").params(ARTICULATION).music("notes").object(),
+    C::new(&["downbow"], "Techniques", Note, "Down-bow, above the staff (shorthand: `-d` after the note).", "c4 #downbow d-d e-u").params(ARTICULATION).music("notes").object(),
+    C::new(&["retake"], "Techniques", Note, "Bow retake: a comma above the staff after the note, telling the player to lift the bow and start again from the same end.", "c4-d d #retake e-d f").music("notes").object(),
     C::new(&["harmonic", "flageolet"], "Techniques", Note,
         "A harmonic. `natural` (the default) puts a circle over the note, and its fret in angle brackets on a tab staff, where the written note is the fret touched. `artificial` keeps the written note as the stopped one and adds an open diamond where the string is touched; on a tab staff the touched fret follows in parentheses. `pinch` prints P.H.",
         "c4 #harmonic d #harmonic(artificial) e #harmonic(pinch) f")
         .params(&[
             opt("kind", "natural | artificial | pinch", "The kind of harmonic. Default `natural`."),
             named("touch", "3 | 4 | 5 | 7 | 9 | 12 | 19 | 24", "Artificial harmonics: how many semitones (frets) above the stopped note the string is touched. Default 12 on fretted instruments, 5 (a fourth) on others."),
-        ]),
+            PLACEMENT,
+        ]).object(),
     C::new(&["slide", "gliss", "glissando"], "Techniques", Note,
         "A slide (glissando) to the next note: a line between the two, from notehead to notehead and from fret number to fret number. A slur over the two notes says that the second is not plucked. `in:` slides into the note from an unspecified pitch and `out:` away from it, with no second note.",
         "c4 #slide g' f( #gliss(wavy, text: \"gliss.\") d) | e2 #slide(in: below) g #slide(out: down)")
@@ -298,34 +375,34 @@ pub const COMMANDS: &[CommandDoc] = &[
             named("text", "string", "Text over the line, `\"gliss.\"`. Default `techniques.slide-text`."),
             named("in", "below | above", "Slide into the note from below or above."),
             named("out", "up | down", "Slide away from the note, up or down."),
-        ]),
+        ]).object(),
     C::new(&["bend"], "Techniques", Note,
         "A string bend. Without an amount it bends the string to the next note, or lets it back down to it: notation joins the two noteheads with an angled line; tab draws an arrow with the amount bent (½, full) and keeps the fret. With an amount, `#bend(1/2)`, the note itself is bent, with no note written for where it goes.",
         "g'4 #bend a #bend g e #bend(1/4) | g2 #bend(1/2, release: true) r")
         .params(&[
             opt("amount", "1/4 | 1/2 | 3/4 | 1 | 1 1/2 | 2 | full", "How far, in whole tones: `1/2` is a semitone, `1` or `full` a tone. Left out: to the next note."),
             named("release", "bool", "Let the string back down after the bend. Needs an amount."),
-        ]),
+        ]).object(),
     C::new(&["prebend"], "Techniques", Note,
         "A pre-bend: the string is bent before it is plucked. The written note is the sounding one; the fretted pitch is printed before it as a small stemless note in parentheses, and tab shows its fret with an upright arrow. `#bend` after it releases the string to the next note.",
         "a'4 #prebend(1) #bend g e2")
-        .params(&[opt("amount", "1/2 | 1 | 1 1/2 | 2 | full", "How far the string is bent, in whole tones. Default `1`.")]),
+        .params(&[opt("amount", "1/2 | 1 | 1 1/2 | 2 | full", "How far the string is bent, in whole tones. Default `1`.")]).object(),
     C::new(&["vibrato"], "Techniques", Note,
         "Vibrato: a wavy line over the note before it, for as long as it lasts, or over the music in brackets.",
         "c4 #vibrato d #vibrato(wide)[ e f ]")
         .params(&[opt("width", "normal | wide", "How wide the vibrato is. Default `normal`.")])
-        .music("notes"),
+        .music("notes").object(),
     C::new(&["palm-mute"], "Techniques", Note,
         "Palm muting: P.M. at the note before it, or P.M. and a dashed line over the music in brackets.",
-        "c8 #palm-mute d #palm-mute[ e f g a b c ]").music("notes"),
+        "c8 #palm-mute d #palm-mute[ e f g a b c ]").music("notes").object(),
     C::new(&["let-ring", "lv"], "Techniques", Note,
         "Let the strings ring. After a note or chord: open (laissez vibrer) ties. With music in brackets: *let ring* and a dashed line over it.",
-        "c4 #let-ring r #let-ring[ c8 e g c ]").music("notes"),
-    C::new(&["open"], "Techniques", Note, "Open (brass).", "c4 #open d #stopped"),
-    C::new(&["stopped"], "Techniques", Note, "Stopped (+).", "c4 #stopped d"),
-    C::new(&["snap", "snappizz"], "Techniques", Note, "Snap (Bartók) pizzicato.", "c4 #snap d"),
-    C::new(&["breath", "breathe"], "Techniques", Note, "Breath mark after the note.", "c2 #breath d"),
-    C::new(&["caesura"], "Techniques", Note, "Caesura after the note.", "c2 #caesura d"),
+        "c4 #let-ring r #let-ring[ c8 e g c ]").music("notes").object(),
+    C::new(&["open"], "Techniques", Note, "Open (brass).", "c4 #open d #stopped").params(ARTICULATION).music("notes").object(),
+    C::new(&["stopped"], "Techniques", Note, "Stopped (+).", "c4 #stopped d").params(ARTICULATION).music("notes").object(),
+    C::new(&["snap", "snappizz"], "Techniques", Note, "Snap (Bartók) pizzicato.", "c4 #snap d").params(ARTICULATION).music("notes").object(),
+    C::new(&["breath", "breathe"], "Techniques", Note, "Breath mark after the note.", "c2 #breath d").params(BREATH).music("notes").object(),
+    C::new(&["caesura"], "Techniques", Note, "Caesura after the note.", "c2 #caesura d").params(CAESURA).music("notes").object(),
     // ── Text ──
     C::new(&["markup", "text"], "Text", Note,
         "Staff or system text at the preceding note. Bracketed content is Typst markup: `*bold*`, `_emphasis_`, `#smallcaps[…]` and any other Typst markup work, and a dynamic is written `#p`, `#mf`, … and drawn in the music font. Parentheses hold options only; the text goes in the brackets. The shorthand attaches plain text to the note: `c4^\"dolce\"` (above), `c4_\"pizz.\"` (below) or `c4-\"text\"` (automatic); `#markup` attaches the same way, `c4_#markup[_sub._ #p]`, or stands on its own after the note. In a part it is staff text; in `#global[ … ]`, or with `system: true`, it is system text (above the top staff or below the bottom one, in the score and every part). Text is upright and regular unless its options or markup say otherwise. Named arguments other than those below are Typst `text()` arguments, given as Typst values: `fill: red`, `font: \"Noto Sans\"`, `tracking: 0.5pt`.",
@@ -350,9 +427,9 @@ pub const COMMANDS: &[CommandDoc] = &[
             named("ligatures", "bool", "Typst standard ligatures."),
             named("number-type", "lining | old-style", "Typst number style."),
         ])
-        .text("markup"),
-    C::new(&["ped", "pedal", "sustainOn"], "Text", Note, "Sustain pedal down at the preceding note.", "c2 #ped d #pedup"),
-    C::new(&["pedup", "unped", "sustainOff"], "Text", Note, "Sustain pedal up.", "c2 #ped d #pedup"),
+        .text("markup").object(),
+    C::new(&["ped", "pedal", "sustainOn"], "Text", Note, "Sustain pedal down at the preceding note.", "c2 #ped d #pedup").object(),
+    C::new(&["pedup", "unped", "sustainOff"], "Text", Note, "Sustain pedal up.", "c2 #ped d #pedup").object(),
     // ── Lines ──
     C::new(&["line"], "Lines", Note,
         "A line over a stretch of music. With music in brackets it runs from the first note to the last: `#line(dashed)[ c4 d e f ]`. Without, it starts at the note before it and runs to `#endline` (or to where the next line of the same name starts), like a hairpin: `c4 #line(wavy) d e f #endline`. A name, `#line@a` and `#endline@a`, lets lines overlap; overlapping lines are stacked away from the staff. Its look comes from the `lines` style group unless an argument says otherwise; its text is the `line` element. Text values are plain text in quotes (`\"rit.\"`) or Typst markup in brackets (`[_poco a poco_]`).",
@@ -370,7 +447,7 @@ pub const COMMANDS: &[CommandDoc] = &[
             named("color", "color", "A Typst colour, `red`, `rgb(\"#c00\")`. Default `lines.color`."),
             named("id", "name", "Name the line so it can overlap others; same as writing `@name` after the command."),
         ])
-        .music("notes"),
+        .music("notes").object(),
     C::new(&["endline"], "Lines", Note, "End the open line (unnamed, or the one named with `#endline@a`) at the note before: the line runs to the end of that note.", "c4 #line(dashed) d e f #endline g")
         .params(&[opt("id", "name", "The name of the line to end; same as writing `@name` after the command.")]),
     C::new(&["vline"], "Lines", Note,
@@ -383,7 +460,7 @@ pub const COMMANDS: &[CommandDoc] = &[
             named("side", "left | right", "Which side of the chord. Default `left`."),
             named("thickness", "number", "Line thickness in staff spaces. Default `lines.thickness`."),
             named("color", "color", "A Typst colour. Default `lines.color`."),
-        ]),
+        ]).object(),
     // ── Structure ──
     C::new(&["key"], "Structure", Anywhere,
         "Key signature from this point. Inside a part it affects that part only; at the top level or in `#global[ … ]` it affects every part. Note names written after it follow it: in D major `f` is F♯ and `fn` is F♮. Without a mode, the case of the tonic gives it: `#key(D)` is D major and `#key(d)` D minor.",
@@ -391,13 +468,13 @@ pub const COMMANDS: &[CommandDoc] = &[
         .params(&[
             req("tonic", "pitch | none", "The tonic, written like a note (`d`, `f#`, `bb`): an uppercase letter (`D`, `F#`, `Bb`) is major and a lowercase one minor when no mode follows. `none` removes the key signature."),
             opt("mode", "major | minor | dorian | phrygian | lydian | mixolydian | locrian", "Overrides the tonic's case. Default: major for an uppercase tonic, minor for a lowercase one."),
-        ]),
+        ]).object(),
     C::new(&["time"], "Structure", Anywhere,
         "Time signature from this point. Inside a part it affects that part only (staves may have different meters); at the top level or in `#global[ … ]` it affects every part.",
         "#time(3/4) c4 d e | #time(6/8) c8 d e f g a")
-        .params(&[req("meter", "n/d | a+b/d | common | cut | none", "`3/4`, `6/8`, additive `2+2+3/8`, or the symbols `common` (C) and `cut` (¢). `none` is free meter: each bar lasts to the next written barline.")]),
+        .params(&[req("meter", "n/d | a+b/d | common | cut | none", "`3/4`, `6/8`, additive `2+2+3/8`, or the symbols `common` (C) and `cut` (¢). `none` is free meter: each bar lasts to the next written barline.")]).object(),
     C::new(&["clef"], "Structure", Here, "Clef change. Until the first one, the clef is chosen to fit the music, among those the instrument's players read; a written clef holds until the next, or `#clef(auto)`.", "c4 d e f | #clef(bass) c,4 b a g")
-        .params(&[req("name", "clef", "treble, bass, alto, tenor, soprano, mezzosoprano, baritone, treble_8, treble^8, treble^15, bass_8, bass^8, percussion; or `auto`, to have the clef chosen to fit the music again.")]),
+        .params(&[req("name", "clef", "treble, bass, alto, tenor, soprano, mezzosoprano, baritone, treble_8, treble^8, treble^15, bass_8, bass^8, percussion; or `auto`, to have the clef chosen to fit the music again.")]).object(),
     C::new(&["tempo"], "Structure", Anywhere, "Tempo mark: text, a metronome mark or both.",
         "#tempo(4=72)[Andante] c4 d e f | #tempo(4=60, parens: true)[Meno mosso] g1")
         .params(&[
@@ -406,7 +483,17 @@ pub const COMMANDS: &[CommandDoc] = &[
             named("bpm", "number | range", "The speed of the metronome mark, instead of `beat=bpm`."),
             named("parens", "bool", "Print the metronome mark in parentheses. Default `false`."),
         ])
-        .text("text"),
+        .text("text").object(),
+    C::new(&["barline"], "Structure", Here,
+        "A barline with options: `#barline(double, color: red)`. Without a kind it is a single one, `|`.",
+        "c4 d e f #barline(dashed, opacity: 50%) g1 #barline(final)")
+        .params(&[opt("kind", "single | double | final | dashed | repeat-start | repeat-end | repeat-both", "The kind of barline: `|`, `||`, `|.`, `|!`, `|:`, `:|` or `:|:`. Default `single`.")])
+        .object(),
+    C::new(&["bar-number"], "Structure", Here,
+        "The number of the bar it is written in: shown where it would not be, left out, or adjusted.",
+        "c1 | #bar-number(show: true, scale: 1.3) d1 | e1")
+        .params(&[own("show", "bool", "`true`: print it; `false`: leave it out. Default: as the `bar-numbers` settings say.")])
+        .object(),
     C::new(&["partial", "pickup", "anacrusis"], "Structure", Anywhere, "Pickup bar of the given length: at the very start, or at a later barline, where a new section begins with a pickup. It is not counted in the bar numbers.", "#partial(4) g4 | c d e f")
         .params(&[req("length", "duration", "The length of the pickup: `4`, `8`, `4.`.")]),
     C::new(&["bar-length"], "Structure", Anywhere,
@@ -426,19 +513,19 @@ pub const COMMANDS: &[CommandDoc] = &[
         .params(&[
             named("enclosure", "box | circle | none", "Overrides the `marks.rehearsal-enclosure` style for this mark."),
         ])
-        .text("label"),
-    C::new(&["segno"], "Structure", Here, "Segno sign.", "#segno c1"),
-    C::new(&["coda"], "Structure", Here, "Coda sign.", "#coda c1"),
+        .text("label").object(),
+    C::new(&["segno"], "Structure", Here, "Segno sign.", "#segno c1").object(),
+    C::new(&["coda"], "Structure", Here, "Coda sign.", "#coda c1").object(),
     C::new(&["volta", "ending"], "Structure", Here, "Volta bracket (first/second ending) starting at this bar.", "|: c1 | #volta(1) d1 :| #volta(2) e1 |.")
         .params(&[opt("number", "number", "The ending number: `1` prints \"1.\". Give any other label as content: `#volta[1.–3.]`.")])
-        .text("label"),
+        .text("label").object(),
     C::new(&["bar-repeat", "repeat-bars", "percent"], "Structure", Here,
         "A bar repeat: play the last `bars` bars again. It takes as many bars as it repeats (times `times:`), starting at a barline, and draws a repeat sign instead of the music: one slash between two dots, with one slash for each bar it repeats, in the bar for one bar, and for more bars on the middle barline (or in the middle bar) with the number of bars above it. Any number of bars works, not only 1, 2 and 4, and a system never breaks inside its bars. Written bare, `bar-repeat`, it repeats the last bar once.",
         "c4 d e f | bar-repeat | g4 a b c | d1 | #bar-repeat(2) | #bar-repeat(times: 2)")
         .params(&[
             opt("bars", "number", "How many bars to repeat: the bars just before it. Default 1."),
             named("times", "number", "How many times to repeat them in a row: `#bar-repeat(times: 4)` is four one-bar repeats. Default 1."),
-        ]),
+        ]).object(),
     C::new(&["count", "bar-count"], "Structure", Here,
         "Count the bars of the bracketed music: they are numbered from `from`, and every `every`th number is printed above the staff, in parentheses: (4) (8) (12). It counts any bars, a run of bar repeats or a vamp, and is styled with the `count` element and the `count` style group. Over a run of bar repeats, start it at the written bar, so the first repeat is 2.",
         "#count[ c4 d e f | #bar-repeat(times: 7) ] | g1")
@@ -447,40 +534,74 @@ pub const COMMANDS: &[CommandDoc] = &[
             named("from", "number", "The number of the first bar. Default 1."),
             named("parentheses", "bool", "Overrides `count.parentheses`."),
         ])
-        .music("music"),
+        .music("music").object(),
     C::new(&["slashes"], "Structure", Here,
         "Rhythm slashes, one a beat, from here to the end of the bar, or of the `bars`th bar counting this one: the player improvises or plays the chords above. A single slash is written `/`, and lasts to the next beat (`/4`, `/2.` give it a length).",
         "#slashes | c4 d e f | / / g2 | #slashes(2)")
-        .params(&[opt("bars", "number", "How many bars to fill, counting the bar it starts in. Default 1.")]),
+        .params(&[opt("bars", "number", "How many bars to fill, counting the bar it starts in. Default 1.")]).object(),
     C::new(&["attacca"], "Structure", Here,
         "Go straight on to the next movement: prints *attacca* (or the text given as content, `#attacca[attacca subito]`) after the movement's last bar and keeps the next movement on the same page. Write it in any one part.",
         "c1 |. #attacca")
-        .text("text"),
+        .text("text").object(),
     C::new(&["break", "linebreak"], "Structure", Here, "Force a system break here. At a barline, the system ends there; inside a bar, the bar is divided between the two systems, with no barline at the end of the first and the bar number in parentheses on the second (Gould). Divide a bar between whole beats.", "c1 | #break d1"),
     C::new(&["ottava"], "Structure", Here,
         "Ottava line. Pitches stay as written in the input; the notes are drawn an octave lower under the line. Until the first one, very high and low passages get octave lines by themselves on instruments that use them.",
         "#ottava(1) c''4 d e f #ottava(0) g1")
-        .params(&[req("octaves", "1 | -1 | 2 | -2 | 0 | auto", "`1` 8va, `-1` 8vb, `2` 15ma, `-2` 15mb, `0` ends the line; `auto` has octave lines added where the music needs them again.")]),
-    C::new(&["8va"], "Structure", Here, "Shorthand for `#ottava(1)`.", "#8va c''4 d e f #loco g1"),
-    C::new(&["8vb"], "Structure", Here, "Shorthand for `#ottava(-1)`.", "#8vb c4 d e f #loco g1"),
-    C::new(&["15ma"], "Structure", Here, "Shorthand for `#ottava(2)`.", "#15ma c'''4 d e f #loco g1"),
+        .params(&[req("octaves", "1 | -1 | 2 | -2 | 0 | auto", "`1` 8va, `-1` 8vb, `2` 15ma, `-2` 15mb, `0` ends the line; `auto` has octave lines added where the music needs them again.")]).object(),
+    C::new(&["8va"], "Structure", Here, "Shorthand for `#ottava(1)`.", "#8va c''4 d e f #loco g1").object(),
+    C::new(&["8vb"], "Structure", Here, "Shorthand for `#ottava(-1)`.", "#8vb c4 d e f #loco g1").object(),
+    C::new(&["15ma"], "Structure", Here, "Shorthand for `#ottava(2)`.", "#15ma c'''4 d e f #loco g1").object(),
     C::new(&["loco"], "Structure", Here, "Shorthand for `#ottava(0)`: end the ottava line.", "#8va c''4 d e f #loco g1"),
     C::new(&["transpose"], "Structure", TopLevel, "Engrave transposing instruments at written pitch (default) or concert pitch.", "#transpose(concert)")
         .params(&[req("pitch", "written | concert", "`written` (default) or `concert`.")]),
     // ── Voices and beams ──
-    C::new(&["stem"], "Voices and beams", Here, "Stem direction from here on.", "#stem(up) c4 d #stem(auto) e f")
-        .params(&[req("direction", "up | down | auto", "`auto` restores the default.")]),
+    C::new(&["stem"], "Voices and beams", Here,
+        "Stem direction from here on: `#stem(up)`. With any other option it adjusts the stem of the note before instead, `c4 #stem(length: 5)`, and with music in brackets the stems of that music only, `#stem(down)[ c4 d ]`.",
+        "#stem(up) c4 d #stem(auto) e #stem(length: 5) #stem(down)[ f ]")
+        .params(&[
+            opt("direction", "up | down | auto", "`auto` restores the default."),
+            own("length", "number", "Its length from the notehead, in staff spaces. An octave (3.5) is the normal length."),
+        ])
+        .music("notes")
+        .object(),
     C::new(&["stemup", "voiceOne"], "Voices and beams", Here, "Shorthand for `#stem(up)`.", "#stemup c4 d e f"),
     C::new(&["stemdown", "voiceTwo"], "Voices and beams", Here, "Shorthand for `#stem(down)`.", "#stemdown c4 d e f"),
     C::new(&["stemauto", "oneVoice"], "Voices and beams", Here, "Shorthand for `#stem(auto)`.", "#stemup c4 d #stemauto e f"),
+    C::new(&["note"], "Notes", Note,
+        "Adjust the note or chord before it, with its stem, flag, accidentals, dots and marks, or each note of the music in brackets: `#note(color: red)[ c4 d ]`. A scaled note is drawn as a cue-sized one is, its stem and beams with it.",
+        "c4 #note(color: red) d #note(scale: 0.8, opacity: 60%)[ e f ]").music("notes").object(),
+    C::new(&["rest"], "Notes", Note,
+        "Adjust the rest before it (or the bar rest or bar repeat), or each rest of the music in brackets.",
+        "c4 r #rest(dy: -1) d r #rest(color: gray)").music("notes").object(),
+    C::new(&["accidental"], "Notes", Note,
+        "Adjust the accidentals of the note or chord before it, of the pitch before it inside a chord, `<c# #accidental(dx: -0.3) e>`, or of each note of the music in brackets. It changes the accidentals that are printed; write `c#!` to print one that is not needed.",
+        "c#4 #accidental(parentheses: true) <eb #accidental(dx: -0.3) g> f2")
+        .params(&[own("parentheses", "bool", "Put it in parentheses."), own("brackets", "bool", "Put it in square brackets, as an editor's accidental.")])
+        .music("notes")
+        .object(),
+    C::new(&["dots"], "Notes", Note, "Adjust the augmentation dots of the note or rest before it, or of the music in brackets.", "c4. #dots(dx: 0.3) d8 e2").music("notes").object(),
+    C::new(&["flag"], "Notes", Note, "Adjust the flag of the note before it, or the flags of the music in brackets.", "c8 #nobeam #flag(color: red) r d4 e2").music("notes").object(),
+    C::new(&["tie"], "Notes", Note,
+        "Tie the note before it to the next, as `~` does, with options: `c2 #tie(dashed) c`.",
+        "c2 #tie(dashed) c").params(CURVE).object(),
+    C::new(&["slur"], "Notes", Here,
+        "A slur with options over the music in brackets. Without brackets it starts at the note before it and ends at `)`, as `(` does; `#slur(dashed)@a` ends at `)@a`.",
+        "#slur(dashed)[ c4 d e f ] | #slur(placement: below, height: 2)[ g a ] b2").params(CURVE).music("notes").object(),
+    C::new(&["beam"], "Voices and beams", Here,
+        "A beam with options over the music in brackets. Without brackets, it adjusts the beam that the note before it is in: `c8 d #beam(color: red)`.",
+        "#beam(direction: down)[ c8 d e f ] g8 a #beam(thickness: 0.4) b c")
+        .params(&[own("direction", "up | down | auto", "The side of the notes it goes on."), own("thickness", "number", "Its thickness in staff spaces. Default `beams.thickness`.")])
+        .music("notes")
+        .object(),
     C::new(&["notehead", "head"], "Notes", Note,
         "The shape or colour of a notehead. After a note or chord it changes that note's heads: `c4 #notehead(x)`. Inside a chord, after a pitch, it changes that pitch's head only: `<c g' #notehead(diamond)>` (a harmonic). With music in brackets it changes the passage: `#notehead(slash)[ c4 c c c ]`. The shape wins over `noteheads.shape`, shape notes and note names; see the `noteheads` settings.",
         "c4 #notehead(x) d <e g #notehead(diamond)> #notehead(color: red)[ f e ] d c")
         .params(&[
             opt("shape", "normal | x | circle-x | diamond | triangle | triangle-down | slash | square | plus | circled", "The notehead's shape. Default: unchanged."),
             named("color", "color", "The notehead's colour, a Typst colour: `red`, `rgb(\"#c00\")`. With music in brackets, the colour of the whole notes (as `notes.color`)."),
+            own("parentheses", "bool", "Put the notehead in parentheses: a note that is optional, or not sounded again."),
         ])
-        .music("notes"),
+        .music("notes").object(),
     C::new(&["nobeam"], "Voices and beams", Note, "Keep the preceding note out of automatic beams.", "c8 d #nobeam e f g a b c"),
     C::new(&["autobeam"], "Voices and beams", Here, "Switch automatic beaming for this voice. With it off, only `[ ]` beams are drawn.", "#autobeam(off) c8 d [e f g] a b c")
         .params(&[req("on", "bool", "`on`/`true` or `off`/`false`.")]),
@@ -512,15 +633,18 @@ pub const COMMANDS: &[CommandDoc] = &[
         .music("the alternative music"),
     C::new(&["grace"], "Voices and beams", Here, "Grace notes before the next note (consecutive eighths are beamed).", "c4 #grace[d16 e] f4 g a")
         .params(&[named("slash", "bool", "Draw a slash through the first stem. Default `false`.")])
-        .music("notes"),
-    C::new(&["acciaccatura", "slashed-grace"], "Voices and beams", Here, "Slashed grace note(s).", "c4 #acciaccatura[d8] e4 f g").music("notes"),
-    C::new(&["appoggiatura"], "Voices and beams", Here, "Unslashed grace note(s).", "c4 #appoggiatura[d8] e4 f g").music("notes"),
+        .music("notes").object(),
+    C::new(&["acciaccatura", "slashed-grace"], "Voices and beams", Here, "Slashed grace note(s).", "c4 #acciaccatura[d8] e4 f g").music("notes").object(),
+    C::new(&["appoggiatura"], "Voices and beams", Here, "Unslashed grace note(s).", "c4 #appoggiatura[d8] e4 f g").music("notes").object(),
     C::new(&["tuplet", "times"], "Voices and beams", Here, "Tuplets: n notes in the time of m, written `#tuplet(n:m)[ … ]`. The ratio may be one number: `#tuplet(3)` is three in the time of two, `#tuplet(5)` five in the time of four. It holds any amount of music, across barlines too, and prints one tuplet for each n notes.", "#tuplet(3:2)[c8 d e] #tuplet(3)[f g a] b4")
         .params(&[
             opt("ratio", "n:m | n", "`3:2` is three in the time of two (`3/2` works too). A single number takes the usual ratio: 3→3:2, 5→5:4. Default `3:2`."),
             named("unit", "duration", "The note value counted: `#tuplet(3, unit: 8)` prints a tuplet for each three eighths. Default: read from the music."),
+            own("number", "number | ratio | none", "What is printed. Default `tuplets.number`."),
+            own("bracket", "auto | always | never", "Whether it has a bracket. Default `tuplets.bracket`."),
+            PLACEMENT,
         ])
-        .music("notes"),
+        .music("notes").object(),
     // ── Fretted instruments ──
     C::new(&["tab", "tablature"], "Fretted instruments", Here,
         "Which staves a fretted part shows: notation and tablature linked (`both`), `notation` alone or `tab` alone. Applies to the whole part; the default is the style setting `tab.show`. With brackets and no arguments, `#tab[3s5 8 2s4]` groups tab notes, which are allowed anywhere in music.",
@@ -536,18 +660,18 @@ pub const COMMANDS: &[CommandDoc] = &[
         .params(&[
             named("preset", "standard | drop-d | dadgad | open-g | …", "A named tuning for this instrument; see the tuning list."),
             named("strings", "string", "Open strings from the lowest up, such as `\"D2 A2 D3 G3 B3 E4\"`. `G4/5` is a string that starts at fret 5, like a banjo's fifth string."),
-        ]),
+        ]).object(),
     C::new(&["capo"], "Fretted instruments", Here,
         "Put a capo on (or take it off with `fret: 0`) from here on, also in the middle of a bar. Tab frets count from the capo; the notation follows `capo.notation`.",
         "#capo(fret: 2) a4 b c d #capo(fret: 0) e1")
-        .params(&[named("fret", "number", "The fret the capo is on; `0` takes it off.")]),
+        .params(&[named("fret", "number", "The fret the capo is on; `0` takes it off.")]).object(),
     C::new(&["position"], "Fingering", Here,
         "A hand position. With a number, `half` or `thumb`, it prints the position above the next note (III, ½ pos., *thumb pos.*; see the `position` element). On a fretted part a number also steers the automatic choice of strings and frets toward that position from here on. `fret:` only steers, printing nothing, and `fret: auto` lets the engine choose freely again.",
         "#position(fret: 5) a4 b c d #position(fret: auto) e1 | #position(3) d'4 e f g")
         .params(&[
             opt("position", "number | half | thumb", "The position to print: `3` prints III, `half` ½ pos., `thumb` *thumb pos.* (cello and double bass)."),
             named("fret", "number | auto", "Steer the fret choice of a fretted part to this fret, without printing anything; `auto` lets the engine choose freely again."),
-        ]),
+        ]).object(),
     C::new(&["fingering", "finger"], "Fingering", Note,
         "A fingering written as text, at the preceding note: inflected trombone positions (`♭4`), woodwind alternate fingerings (`T + 1`), anything the shorthand does not cover. It is styled like the fingering shorthand (`c4-3`), with the `fingering` element's rules, and attaches the same way: `c4-#finger[♭4]` (automatic), `c4^#finger[…]` (above), `c4_#finger[…]` (below). Named arguments other than those below are Typst `text()` arguments.",
         "c4-#finger[♭4] d e^#finger(editorial: true)[2] f")
@@ -560,16 +684,16 @@ pub const COMMANDS: &[CommandDoc] = &[
             named("style", "normal | italic | oblique", "Typst font style."),
             named("weight", "regular | bold | …", "Typst font weight."),
         ])
-        .text("fingering"),
-    C::new(&["rh"], "Fingering", Note, "Right hand: prints r.h. (or the `hand` element's labels) at the preceding note. Usually written bare, `c4 rh`.", "c4 rh d e #rh f"),
-    C::new(&["lh"], "Fingering", Note, "Left hand: prints l.h. (or the `hand` element's labels) at the preceding note. Usually written bare, `c4 lh`.", "c4 lh d e #lh f"),
+        .text("fingering").object(),
+    C::new(&["rh"], "Fingering", Note, "Right hand: prints r.h. (or the `hand` element's labels) at the preceding note. Usually written bare, `c4 rh`.", "c4 rh d e #rh f").object(),
+    C::new(&["lh"], "Fingering", Note, "Left hand: prints l.h. (or the `hand` element's labels) at the preceding note. Usually written bare, `c4 lh`.", "c4 lh d e #lh f").object(),
     C::new(&["hand"], "Fingering", Note, "A hand mark at the preceding note: `#hand(right)` is the same as `rh`, `#hand(left)` as `lh`.", "c4 #hand(left) d e f")
-        .params(&[req("hand", "right | left", "Which hand plays the note.")]),
+        .params(&[req("hand", "right | left", "Which hand plays the note.")]).object(),
     C::new(&["sul"], "Fingering", Here,
         "Play the bracketed music on one string: prints *sul G* (or the string's Roman numeral, with `#set sul(style: roman)`) and a dashed line over the music. The string is a letter (`g`, `d`, `a`, `e`, `c`) or a number counted from the highest string (`4`), which always prints as a Roman numeral.",
         "#sul(g)[ d'4 e f g ]")
         .params(&[req("string", "letter | number", "The string: `g`, `d`, `4`.")])
-        .music("notes"),
+        .music("notes").object(),
     C::new(&["barre"], "Fingering", Here,
         "A barré over the bracketed music: prints C V (½C V for a partial barré) and a line over the music, and steers the automatic fret choice to that fret.",
         "#barre(5)[ a,4 c e a ]")
@@ -577,7 +701,7 @@ pub const COMMANDS: &[CommandDoc] = &[
             req("fret", "number", "The fret the finger lies across."),
             named("partial", "bool", "A partial barré (½C)."),
         ])
-        .music("notes"),
+        .music("notes").object(),
     // ── Harp and organ ──
     C::new(&["pedals"], "Harp and organ", Here,
         "Harp pedals from here on. All seven pedals make a full setting, printed as a pedal diagram; fewer make a change, printed as note names (C♯ F♮). Pedals are spelled like notes: `d`, `c#`, `bb` (B♭), `en`; a pedal with no accidental is natural and `|` is only for reading. `auto` works out a full setting from the notes that follow. The music is checked against the pedals, and a note they cannot play gives a warning. Text in brackets is printed instead of the pedals.",
@@ -588,7 +712,7 @@ pub const COMMANDS: &[CommandDoc] = &[
             named("enclosure", "none | box | circle", "A frame round a change. Overrides `pedals.enclosure`."),
             named("placement", "between | above | below", "Between the harp's staves (default), above the staff it is written in, or below it. Overrides `pedals.placement`."),
         ])
-        .text("text"),
+        .text("text").object(),
     C::new(&["levers"], "Harp and organ", Here,
         "A lever harp's levers from here on. Strings are spelled like notes: with an octave (`f#4`, C4 is middle C) one string, without one (`f#`) every string of that letter. All seven letters make a full setting, printed as note names; fewer make a change, printed as a hollow diamond on the staff for a single string and as a name for a whole letter. `auto` works out a full setting from the notes that follow. The music is checked against the levers, and a note they cannot play gives a warning. What the strings sound with the levers down is `levers.tuning`, E♭ major by default.",
         "#levers(\"c d e f g a b\") c'4 d e f | #levers(\"f#5\") f#1")
@@ -596,14 +720,14 @@ pub const COMMANDS: &[CommandDoc] = &[
             req("levers", "string | auto", "The strings, `\"c d eb f g a bb\"`, `\"f#4 c#5\"`, or `auto`."),
             named("show", "diamonds | names | none", "How to print it; `none` changes the levers silently. Overrides `levers.opening` and `levers.changes`."),
             named("placement", "between | above | below", "Where the names go: between the harp's staves (default), above the staff it is written in, or below it. Overrides `levers.placement`."),
-        ]),
+        ]).object(),
     C::new(&["salzedo"], "Harp and organ", Note,
         "A harp technique's sign, from Carlos Salzedo's *Modern Study of the Harp*, at the note, rest or spacer before it: `c4 #salzedo(thunder)`. Signs go above the staff (below it for the lower voice), and those that damp with both hands between the harp's staves. Explain a sign in words where it first appears.",
         "c4 #salzedo(thunder) d r #salzedo(damp-both) e #salzedo(tam-tam, placement: below)")
         .params(&[
             req("sign", "suppleness | oboic-flux | thunder | whistling | metallic | metallic-one-string | tam-tam | upper-end | timpanic | fluidic-left | fluidic-right | aeolian-up | aeolian-down | isolated | snare-drum | muffle | damp-both | damp-low | damp-below | damp-above | metal-rod | tuning-key | tuning-key-handle | tuning-key-shank | tuning-key-gliss | string-noise", "The sign."),
             named("placement", "above | below | between", "Where it goes: above or below the staff, or between the harp's staves. Default: the sign's usual place."),
-        ]),
+        ]).object(),
     C::new(&["registration"], "Harp and organ", Here,
         "An organ registration: one line per division, then the couplers, above the staff from the next note on. At the start of a part it is the opening registration. A value in quotes is printed as written, with footages typeset (`8'` → 8′, `2 2/3'` → 2⅔′); a value in brackets is Typst markup.",
         "#registration(sw: \"Gedackt 8', Oboe 8'\", gt: \"Principal 8'\", ped: \"Subbass 16'\", couplers: \"Sw/Gt\") c4 d e f")
@@ -617,7 +741,7 @@ pub const COMMANDS: &[CommandDoc] = &[
             named("echo", "string | markup", "Echo."),
             named("ped", "string | markup", "Pedal."),
             named("couplers", "string | array", "Couplers, `\"Sw/Gt, Gt/Ped\"` or `(\"Sw/Gt\", \"Gt/Ped\")`."),
-        ]),
+        ]).object(),
     C::new(&["manual"], "Harp and organ", Here,
         "The division this staff plays from the next note on, above the staff: *Gt.*, *Sw.*. Text in brackets is printed instead.",
         "#manual(sw) c4 d e f | #manual(gt) g1")
@@ -625,7 +749,7 @@ pub const COMMANDS: &[CommandDoc] = &[
             req("division", "gt | sw | ch | pos | solo | bomb | echo | ped", "The division."),
             named("placement", "above | below", "Default `above`."),
         ])
-        .text("text"),
+        .text("text").object(),
     C::new(&["stops"], "Harp and organ", Here,
         "Stops added and taken off at the next note, above the staff: + Trumpet 8′, − Mixture. Text in brackets is printed instead, for pistons and anything else (`#stops[Gen. 4]`).",
         "c4 d #stops(add: \"Trumpet 8'\", off: \"Mixture\") e f")
@@ -635,7 +759,7 @@ pub const COMMANDS: &[CommandDoc] = &[
             named("division", "gt | sw | ch | pos | solo | bomb | echo | ped", "Name the division before the changes (Sw.: + Oboe 8′)."),
             named("placement", "above | below", "Default `above`."),
         ])
-        .text("text"),
+        .text("text").object(),
     C::new(&["drawbars"], "Harp and organ", Here,
         "A drawbar organ's setting from the next note on, as a drawbar diagram or its registration number (88 8000 000).",
         "#drawbars(\"88 8000 000\") c4 d e f")
@@ -643,7 +767,7 @@ pub const COMMANDS: &[CommandDoc] = &[
             req("setting", "string", "Nine digits 0–8 for a manual (spaces are ignored), two for the pedal."),
             named("manual", "upper | lower | pedal", "Which manual; labelled when not `upper`. Default `upper`."),
             named("show", "diagram | numbers | both", "Overrides `drawbars.show`."),
-        ]),
+        ]).object(),
     // ── Parts and cues ──
     C::new(&["cue"], "Parts and cues", Here,
         "A cue: the bracketed music is this part's own (usually rests); over it, the notes another part plays at the same time are drawn small, labelled with that part's name. The cue reads the other part's music when the score is engraved, so it always matches. Cues appear in part scores only, unless `cues.in-score` is on. The part comes first, then named options in any order; every `cues` style setting can be given to one cue.",
@@ -678,7 +802,7 @@ pub const COMMANDS: &[CommandDoc] = &[
             named("clef-position", "before | after", "Overrides `cues.clef-position`."),
             named("octave", "number", "Moves this cue by whole octaves, e.g. `-1`."),
         ])
-        .music("music"),
+        .music("music").object(),
     C::new(&["instrument-change"], "Parts and cues", Here,
         "The player changes instrument, from here to the end of the part or the next change: transposition, clef, key signature, range and the name on later systems. The part shows \"To Piccolo\" in the rests before the change and the new instrument's name at its first note; the `instrument-change` and `instrument-label` elements style them.",
         "c''4 d e f | r1 | #instrument-change(piccolo) g4 a b c")
@@ -687,7 +811,7 @@ pub const COMMANDS: &[CommandDoc] = &[
             named("name", "string", "Its name, for the first note and later systems. Default: the instrument's own, or the part's where the player returns to the instrument they started on."),
             named("short", "string", "Its short name, for later systems."),
             named("staff", "auto | change | new", "What happens to the staff where the instrument needs another kind: `change` changes the staff from here on, `new` gives the instrument a staff of its own, and `auto` is `new` between percussion instruments and `change` otherwise. Overrides `#set instrument-change(staff: …)`."),
-        ]),
+        ]).object(),
     // ── Rules ──
     C::new(&["set"], "Rules", Anywhere,
         "A set rule, as in Typst: change the settings of an element from here on. At the top of a file it applies to the whole score; in a movement, to that movement; in `#score[ … ]` or `#parts[ … ]`, to that output; in music, to what follows it in the same block. `#set text(…)` takes Typst's `text()` arguments and applies to every text; other text elements (`tempo`, `markup`, `mark`, `title`, …; see the element list) take only their own engraving settings, and their text is styled with a show-set rule, `#show tempo: set text(weight: \"regular\")`, as in Typst; style groups (`beams`, `slurs`, …) take their style settings; `#set page(…)` takes Typst's page arguments and `#set info(…)` the header fields. Engraving settings, `page` and `info` apply to the whole score, so they are set outside music.",
@@ -734,17 +858,29 @@ pub const COMMANDS: &[CommandDoc] = &[
         .params(&[opt("place", "above | below | auto", "Where its marks go: above or below the staff, or `auto` (the default): where the staff's dynamics go, or between the staves for a line beside them (then `above` is above the first staff and `below` is below the last).")])
         .music("spacers"),
     C::new(&["chords"], "Blocks and header", Structure,
-        "Chord symbols, each written as a quoted string before the spacer it goes on. In music it is a line that runs beside the staff from where it is written; at the top level it is the score's system-wide chord line, drawn above each group of staves (`chords.system`). It never changes stems or rests.",
+        "Chord symbols, each written as a quoted string before the spacer it goes on. In music it is a line that runs beside the staff from where it is written; at the top level it is the score's system-wide chord line, drawn above each group of staves (`chords.system`). It never changes stems or rests. Options such as `color` adjust every symbol; `#chord-symbol(…)[G7]` adjusts one.",
         "#part(guitar)[ #chords[ C s2 G7 s2 | C s1 ] e2 d | c1 ]")
         .at("at the top level, or in music, a part or a staff")
         .params(&[opt("place", "above | below | auto", "In music only: where the symbols go, above or below the staff, or `auto` (the default): `chords.place`.")])
-        .music("spacers"),
+        .music("spacers").object(),
     C::new(&["lyrics"], "Blocks and header", Structure,
-        "One verse of lyrics, set under the first voice. `syl-` continues a word, `_` skips a note, `~` joins two words on one note, `|` is ignored; `#include \"verse.txt\"` reads the syllables from a file.",
+        "One verse of lyrics, set under the first voice. Options adjust every syllable; `#lyric(…)[Glo-]` adjusts one. `syl-` continues a word, `_` skips a note, `~` joins two words on one note, `|` is ignored; `#include \"verse.txt\"` reads the syllables from a file.",
         "#part(soprano)[ c4 d e #lyrics(verse: \"1.\")[ Glo- ri- a ] ]")
         .at("in a part or staff")
         .params(&[named("verse", "string", "A label printed before the verse's first syllable: `verse: \"2.\"`.")])
-        .text("syllables"),
+        .text("syllables").object(),
+    C::new(&["lyric"], "Blocks and header", Structure,
+        "A syllable with options: `#lyric(color: red)[Glo-]`, where a plain one is written bare.",
+        "#part(soprano)[ c4 d e #lyrics[ #lyric(color: red)[Glo-] ri- a ] ]")
+        .at("in `#lyrics`")
+        .text("syllable")
+        .object(),
+    C::new(&["chord-symbol"], "Blocks and header", Structure,
+        "A chord symbol with options: `#chord-symbol(dy: -1)[C7]`, where a plain one is written bare.",
+        "#part(guitar)[ #chords[ #chord-symbol(color: red)[C7] s1 ] c1 ]")
+        .at("in `#chords`")
+        .text("symbol")
+        .object(),
     C::new(&["global"], "Blocks and header", Structure,
         "Changes over time that apply to every part: spacers (`s1*4`) and structural commands such as `#key`, `#time`, `#mark` and `#break`.",
         "#global[ s1*2 #time(3/4) ]\n#part(flute)[ c1 | d | e2. ]")
@@ -919,6 +1055,7 @@ mod tests {
                 "registration" => src = "#registration(gt: \"Principal 8'\")".into(),
                 "stops" => src = "#stops(add: \"Oboe 8'\")".into(),
                 "notehead" | "head" => src = format!("#{n}(x)"),
+                "note" | "rest" | "accidental" | "dots" | "flag" | "beam" | "bar-number" | "stem" => src = format!("#{n}(dy: 1)"),
                 _ => {}
             }
             match c.body {
@@ -937,10 +1074,10 @@ mod tests {
 
     #[test]
     fn signatures() {
-        assert_eq!(lookup("mark").unwrap().0.signature(), "#mark(enclosure: box | circle | none)[label]");
-        assert_eq!(lookup("fermata").unwrap().0.signature(), "#fermata");
+        assert_eq!(lookup("mark").unwrap().0.signature(), "#mark(enclosure: box | circle | none, …)[label]");
+        assert_eq!(lookup("fermata").unwrap().0.signature(), "#fermata(shape?, placement: above | below | auto, …)[notes]");
         assert_eq!(lookup("decresc").unwrap().1, "dim");
-        assert_eq!(lookup("<").unwrap().0.signature(), "#<(id?, style: solid | dashed | dotted, parentheses: bool, thickness: number, color: color)");
+        assert_eq!(lookup("<").unwrap().0.signature(), "#<(id?, style: solid | dashed | dotted, parentheses: bool, thickness: number, color: color, opening: number, placement: above | below | auto, …)");
         assert_eq!(lookup("sfz").unwrap().1, "sfz");
     }
 }

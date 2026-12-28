@@ -276,7 +276,9 @@ know every sign, so explain each one in words where it first appears:
 )
 
 The signs are the glyphs of the music font from U+E684 on, and
-`articulations.scale` sets their size.
+`articulations.scale` sets their size. One sign, pedal change or lever change takes the
+options of #cross-link("/guide/adjusting.typ")[every object]:
+`#salzedo(thunder, scale: 1.3)`, `#levers("f#5", color: red)`.
 
 = Organ registration
 <organ-registration>

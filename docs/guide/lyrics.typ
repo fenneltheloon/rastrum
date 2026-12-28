@@ -132,6 +132,9 @@ Lyrics can live in their own file. See #cross-link("/guide/multi-file.typ")[Mult
 
 = Style
 <style>
+One syllable can have a colour, size or place of its own, `#lyric(color: red)[Glo-]`:
+see #cross-link("/guide/adjusting.typ", reference: <lyrics-and-chord-symbols>)[Adjusting one object].
+
 Lyric size and font are `text.lyric-size` and `text.lyric-font` (see
 #cross-link("/layout/text.typ")[Text and fonts]); `#show lyrics: set text(…)` restyles
 them. Placement is set by the `lyrics` style group:

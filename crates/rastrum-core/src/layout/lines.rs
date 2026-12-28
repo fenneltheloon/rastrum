@@ -313,7 +313,7 @@ fn escape_markup(t: &str) -> String {
 
 /// One parenthesis round a hairpin, at `x`, centred on `y`, `h` high:
 /// bulging left for the opening one.
-fn parenthesis(c: &mut Canvas, x: f64, y: f64, h: f64, open: bool) {
+pub(super) fn parenthesis(c: &mut Canvas, x: f64, y: f64, h: f64, open: bool) {
     let (bulge, w) = (0.3 * (h / 2.0).clamp(0.6, 1.6), 0.16);
     let dir = if open { -1.0 } else { 1.0 };
     let n = 16;
@@ -581,6 +581,7 @@ impl Engraver<'_> {
                 let (ya, yb) = (if starts { ya } else { yb }, if ends { yb } else { ya });
                 let toward = if top { (0.0, 1.0) } else { (0.0, -1.0) };
                 let from = c.boxes.len();
+                let mark = c.mark();
                 look.draw(c, (xa, ya), (xb, yb), starts, ends, toward);
                 // Its texts: above (or below) the line at its start, middle and end.
                 let size = self.st.text.expression_size;
@@ -592,6 +593,7 @@ impl Engraver<'_> {
                         c.markup_in(l.spec.scope, x, y + dy, &t.text, t.markup, size, anchor, "normal", "line", "");
                     }
                 }
+                c.adjust(&mark, l.tweak.as_deref(), None);
                 c.link_to(from, (si, vi, 0), Drawn::Line(n));
             }
             for (n, vl) in v.vlines.iter().enumerate() {
@@ -612,7 +614,7 @@ impl Engraver<'_> {
                 let reach = 0.55 * k;
                 let (top, bot) = (head_y(e, true) - reach, head_y(e, false) + reach);
                 let look = Look::of_vertical(&vl.spec, ls);
-                c.linked((si, vi, 0), Drawn::VLine(n), |c| look.draw(c, (lx, top), (lx, bot), true, true, toward));
+                c.linked((si, vi, 0), Drawn::VLine(n), |c| c.tweaked(vl.tweak.as_deref(), None, |c| look.draw(c, (lx, top), (lx, bot), true, true, toward)));
             }
         }
     }

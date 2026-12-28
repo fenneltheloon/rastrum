@@ -7,6 +7,7 @@ use crate::instruments::StaffGrouping;
 use crate::model::{EvKind, Part, Staff};
 use crate::pitch::Frac;
 use crate::render::Drawn;
+use crate::tweak::{self, Obj};
 
 /// The gap between a clef and the key signature after it, where a staff starts.
 const START_KEY_GAP: f64 = 0.3;
@@ -119,7 +120,7 @@ impl Engraver<'_> {
             } else {
                 self.clef_change_x(plan, si, t, mi, clef) + clef.change_width() + START_KEY_GAP
             };
-            c.linked((si, 0, 0), Drawn::Key(t), |c| self.draw_key(c, x, st.key_at(t), None, clef));
+            c.linked((si, 0, 0), Drawn::Key(t), |c| c.tweaked(tweak::at(&st.tweaks, t, Obj::Key), None, |c| self.draw_key(c, x, st.key_at(t), None, clef)));
         }
     }
 

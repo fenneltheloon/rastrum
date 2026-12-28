@@ -8,13 +8,14 @@
 //! staff to the amount bent or back down to the fret the string returns to.
 
 use super::lines::Look;
-use super::{art_far_rank, art_glyph, digits_width_tuplet, draw_tuplet_digits, staff_half_height, ypos, Engraver, SystemPlan};
+use super::{art_far_rank, art_glyph, break_glyph, draw_curve, digits_width_tuplet, draw_tuplet_digits, staff_half_height, ypos, Engraver, SystemPlan};
 use crate::ast::{Articulation, Technique};
 use crate::glyphs::glyph;
 use crate::model::{Dir, EvKind, Event, TextLine};
 use crate::measure::Text;
 use crate::render::{text_width, Canvas, Drawn};
 use crate::style::Style;
+use crate::tweak::{Obj, Tweak};
 
 /// The text lines that are playing techniques.
 const TECHNIQUE_LINES: &[&str] = &["vibrato", "palm-mute", "let-ring", "harmonic"];
@@ -156,6 +157,7 @@ impl Engraver<'_> {
             let left = ex - (sh.left - room_l) - 0.25 * k;
             for (n, (t, _)) in e.techniques.iter().enumerate() {
                 let from = c.boxes.len();
+                let mark = c.mark();
                 match t {
                     Technique::Slide { wavy, text, scope } => {
                         let Some(nx) = next else { continue };
@@ -228,6 +230,7 @@ impl Engraver<'_> {
                     }
                     _ => {}
                 }
+                c.adjust(&mark, e.tweak(Obj::Technique(n)), None);
                 c.link_to(from, (si, vi, ei), Drawn::Technique(n));
             }
         }
@@ -306,6 +309,7 @@ impl Engraver<'_> {
             }
             for (n, (tech, _)) in e.techniques.iter().enumerate() {
                 let from = c.boxes.len();
+                let mark = c.mark();
                 match tech {
                     Technique::Slide { wavy, text, scope } => {
                         let Some(nx) = next else { continue };
@@ -418,6 +422,7 @@ impl Engraver<'_> {
                     }
                     _ => {}
                 }
+                c.adjust(&mark, e.tweak(Obj::Technique(n)), None);
                 c.link_to(from, (si, vi, ei), Drawn::Technique(n));
             }
         }
@@ -444,7 +449,8 @@ impl Engraver<'_> {
             if eb.measure < x.m_first || ea.measure > x.m_last {
                 continue;
             }
-            let above = !(rhythms && self.tab_dir(si, vi, a) == Dir::Up);
+            let own = ea.tweak(Obj::Slur(v.slurs[..n].iter().filter(|s| s.0 == a).count()));
+            let above = own.and_then(Tweak::above).unwrap_or(!(rhythms && self.tab_dir(si, vi, a) == Dir::Up));
             let sign = if above { -1.0 } else { 1.0 };
             let edge = |k: usize| -> Option<f64> {
                 if self.tab_slash(&v.events[k]) {
@@ -472,7 +478,7 @@ impl Engraver<'_> {
                 }
             }
             let color = Style::color(&ss.color);
-            c.in_color(color, |c| c.linked((si, vi, 0), Drawn::Slur(n), |c| c.curve(x1, y1, x2, y2, sign * h, ss.midpoint_thickness, ss.endpoint_thickness)));
+            c.in_color(color, |c| c.linked((si, vi, 0), Drawn::Slur(n), |c| draw_curve(c, own, x1, y1, x2, y2, sign * h, ss.midpoint_thickness, ss.endpoint_thickness)));
         }
         if self.st.tab.slur_letters {
             self.draw_slur_letters(c, plan, si, vi, x);
@@ -515,19 +521,21 @@ impl Engraver<'_> {
             if !x.has(v.events[t.first].measure) || !x.has(v.events[t.last].measure) {
                 continue;
             }
-            let label = match ts.number.as_str() {
+            let own = t.tweak.as_deref();
+            let label = match own.and_then(|t| t.opt("number")).unwrap_or(&ts.number) {
                 "ratio" => format!("{}:{}", t.num, t.den),
                 "none" => String::new(),
                 _ => t.num.to_string(),
             };
-            let above = self.tab_dir(si, vi, t.first) == Dir::Up;
+            let stems_above = self.tab_dir(si, vi, t.first) == Dir::Up;
+            let above = own.and_then(Tweak::above).unwrap_or(stems_above);
             let sign = if above { -1.0 } else { 1.0 };
             let beam = self.shapes[si][vi][t.first].beam;
-            let beamed = beam.is_some_and(|g| {
+            let beamed = above == stems_above && beam.is_some_and(|g| {
                 let g = &self.beams[si][vi][g].events;
                 g.first() == Some(&t.first) && g.last() == Some(&t.last)
             });
-            let bracket = match ts.bracket.as_str() {
+            let bracket = match own.and_then(|t| t.opt("bracket")).unwrap_or(&ts.bracket) {
                 "always" => true,
                 "never" => false,
                 _ => !beamed,
@@ -546,6 +554,7 @@ impl Engraver<'_> {
             let lw = if music { digits_width_tuplet(&label) * scale } else { text_width(&label, ts.size, false) };
             let yb = outer + sign * 0.7;
             let from = c.boxes.len();
+            let mark = c.mark();
             if bracket {
                 let th = ts.bracket_thickness;
                 let gap = if label.is_empty() { 0.0 } else { lw / 2.0 + 0.4 };
@@ -563,6 +572,7 @@ impl Engraver<'_> {
                     c.with_fields(&super::tuplet_fields(t), |c| c.text_in(v.events[t.first].scope, mid, y, label, ts.size, "middle", "italic", "tuplet"));
                 }
             }
+            c.adjust(&mark, own, None);
             c.link_to(from, (si, vi, 0), Drawn::Tuplet(n));
         }
     }
@@ -599,30 +609,29 @@ impl Engraver<'_> {
             arts.sort_by_key(|a| (!super::art_is_close(*a) && *a != Articulation::Marcato, art_far_rank(*a)));
             c.in_color(Style::color(&a_st.color), |c| {
                 for a in arts {
-                    match a {
+                    if a == Articulation::Harmonic {
                         // Shown by the brackets round the fret.
-                        Articulation::Harmonic => continue,
-                        Articulation::Breath | Articulation::Retake => {
-                            c.glyph_scaled("breathMarkComma", cx + 1.4, -half - 0.6, sc, sc);
-                            continue;
-                        }
-                        Articulation::Caesura => {
-                            c.glyph_scaled("caesura", cx + 1.4, -half, sc, sc);
-                            continue;
-                        }
-                        _ => {}
+                        continue;
+                    }
+                    let own = e.tweak(Obj::Art(a));
+                    let sc = sc * own.map_or(1.0, Tweak::size);
+                    let rest = own.map(Tweak::rest);
+                    if let Some((g, up)) = break_glyph(a, own) {
+                        let (gx, gy) = (cx + 1.4, -half - up);
+                        c.tweaked(rest.as_ref(), Some((gx, gy)), |c| c.glyph_scaled(g, gx, gy, sc, sc));
+                        continue;
                     }
                     let close = super::art_is_close(a) || a == Articulation::Marcato;
-                    let above = !close || stems_up == own_side;
-                    let Some(gn) = art_glyph(a, above) else { continue };
+                    let above = own.and_then(Tweak::above).unwrap_or(!close || stems_up == own_side);
+                    let Some(gn) = art_glyph(a, above, own) else { continue };
                     let b = glyph(gn).bbox.map(|v| v * sc);
                     let gx = cx - (b[0] + b[2]) / 2.0;
                     if above {
                         // Glyph boxes have y up: its bottom goes on `y`.
                         let y = c.top_over(gx + b[0], gx + b[2]).min(-half) - a_st.gap;
-                        c.glyph_scaled(gn, gx, y + b[1], sc, sc);
+                        c.tweaked(rest.as_ref(), Some((cx, y)), |c| c.glyph_scaled(gn, gx, y + b[1], sc, sc));
                     } else {
-                        c.glyph_scaled(gn, gx, below + b[3], sc, sc);
+                        c.tweaked(rest.as_ref(), Some((cx, below)), |c| c.glyph_scaled(gn, gx, below + b[3], sc, sc));
                         below += b[3] - b[1] + a_st.stack_gap;
                     }
                 }
@@ -690,7 +699,7 @@ impl Engraver<'_> {
                 let top = c.top_over(xa - 0.2, xb + 0.2).min(-half);
                 c.linked((si, vi, 0), Drawn::TextLine(n), |c| {
                     let lower = Text::plain(l.role, l.scope, &label, self.st.techniques.size).extent().lower(self.st.techniques.size);
-                    self.draw_technique_line(c, l, label, xa, xb, top - 0.7 - lower, ends)
+                    c.tweaked(l.tweak.as_deref(), None, |c| self.draw_technique_line(c, l, label, xa, xb, top - 0.7 - lower, ends))
                 });
             }
         }

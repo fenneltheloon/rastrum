@@ -136,6 +136,7 @@ pub struct Finger {
     pub markup: Option<Markup>,
     /// The rules in music it is under.
     pub scope: u32,
+    pub tweak: crate::tweak::Tw,
 }
 
 /// A problem found while reading a fingering.
@@ -335,7 +336,7 @@ pub(crate) fn resolve(pitch_src: &[Vec<Fingering>], event_src: &[Fingering], cx:
     let make = |f: &Fingering, parts: Vec<Part>, cx: &Context| -> Finger {
         let (side, forced) = cx.side(f, f.pluck);
         let stacked = cx.kind == Kind::Valves && cx.style.fingering.valves == "stacked";
-        Finger { parts, stacked, role: if f.pluck { "pluck" } else { "fingering" }, side, forced, editorial: f.editorial, circled: false, markup: None, scope: f.scope }
+        Finger { parts, stacked, role: if f.pluck { "pluck" } else { "fingering" }, side, forced, editorial: f.editorial, circled: false, markup: None, scope: f.scope, tweak: f.tweak.clone() }
     };
     let pedal_check = |reads: &[Read], f: &Fingering, problems: &mut Vec<Problem>| {
         if reads.iter().any(|r| r.pedal) && f.placement == Placement::Auto {
@@ -420,7 +421,7 @@ pub(crate) fn string_number(string: u8, cx: &Context) -> Option<Finger> {
             }
         }
     };
-    Some(Finger { parts: vec![Part::Text(text)], stacked: false, role: "string-number", side, forced: false, editorial: false, circled: style == "circled", markup: None, scope: 0 })
+    Some(Finger { parts: vec![Part::Text(text)], stacked: false, role: "string-number", side, forced: false, editorial: false, circled: style == "circled", markup: None, scope: 0, tweak: None })
 }
 
 /// The open strings of a bowed instrument, from the highest.

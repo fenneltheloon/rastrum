@@ -434,6 +434,43 @@
   }
 }
 
+/// `body` in the colour and opacity that the text `t` is adjusted to
+/// (`#text(color: red, opacity: 50%)[dolce]`), which win over the rules.
+#let _tinted(body, t) = {
+  let color = t.at("color", default: none)
+  let opacity = t.at("opacity", default: none)
+  if color == none and opacity == none { return body }
+  context {
+    let fill = if color != none { rgb(color) } else { text.fill }
+    if opacity != none and type(fill) == std.color { fill = fill.transparentize((1 - opacity) * 100%) }
+    text(fill: fill, body)
+  }
+}
+
+/// Place what `f(x, y)` places at (`x`, `y`), transformed about that point by
+/// the matrix `m`, `(a, b, c, d)` as in SVG.
+#let _place-transformed(x, y, m, f) = {
+  let (a, b, c, d) = m
+  // As a slant after a scaling, then a turn.
+  let sx = calc.sqrt(a * a + b * b)
+  let sy = (a * d - b * c) / sx
+  let slant = calc.atan((a * c + b * d) / (sx * sy))
+  // The box is only a corner to transform about, wide enough for any text.
+  let body = box(width: 5000pt, height: 5000pt, f(0pt, 0pt))
+  let at = (origin: top + left)
+  place(top + left, dx: x, dy: y, rotate(calc.atan2(a, b), ..at, skew(ax: slant, ..at, scale(x: sx * 100%, y: sy * 100%, ..at, body))))
+}
+
+/// A line of text set flush right, adjusted by `fx` about the end of its
+/// baseline. It keeps its place.
+#let _adjusted-line(line, fx, sp) = {
+  hide(line)
+  if fx.at("opacity", default: 1) > 0 {
+    let put(x, y) = _place-baseline(x, y, "end", _tinted(line, fx))
+    place(bottom + right, box(width: 0pt, height: 0pt, _place-transformed(fx.dx * sp, fx.dy * sp, fx.at("transform", default: (1, 0, 0, 1)), put)))
+  }
+}
+
 /// A text of an engraving as it is typeset: its font and style, the score's
 /// rules, and its frame. `bottom-edge` is that of `text()`, for measuring.
 #let _text-body(t, sp, styles, font, st, rule-fn, dynamics: (:), glyphs: (:), bottom-edge: "baseline") = {
@@ -456,6 +493,7 @@
   // that the element's show rules reach it.
   let enc = t.at("enclosure", default: none)
   if enc != none { inner = _enclose(inner, enc, sp) }
+  inner = _tinted(inner, t)
   // Defaults first; then the score's rules, innermost last.
   text(..args, rule-fn(t.role)(inner))
 }
@@ -466,7 +504,9 @@
   // The frame sits round the text, so the text itself stays where the
   // engraver put it.
   let shift = if enc == none { 0pt } else if t.anchor == "start" { -enc.pad.at(0) * sp } else if t.anchor == "end" { enc.pad.at(2) * sp } else { 0pt }
-  _place-baseline(t.x * sp + shift, t.y * sp, t.anchor, body)
+  let put(x, y) = _place-baseline(x + shift, y, t.anchor, body)
+  let m = t.at("transform", default: none)
+  if m == none { put(t.x * sp, t.y * sp) } else { _place-transformed(t.x * sp, t.y * sp, m, put) }
 }
 
 /// Render one engraved system as a block. `style` is the engraving's `style`
@@ -650,7 +690,9 @@
         render-system(sys, staff-space: sp, styles: styles, font: font, style: data.style, scopes: scopes, scope: scope)
       })
       for m in mvs.filter(m => m.systems > 0 and m.first_system + m.systems - 1 == i and m.attacca != none) {
-        block(width: sys.width * sp, above: 0.4em, below: 0pt, align(right, text(size: 10pt, styled("tacet", m.attacca, _scope-rules(data, m.at("scope", default: 0)), scope: scope))))
+        let line = styled("tacet", m.attacca, _scope-rules(data, m.at("scope", default: 0)), scope: scope)
+        let fx = m.at("attacca_fx", default: none)
+        block(width: sys.width * sp, above: 0.4em, below: 0pt, align(right, text(size: 10pt, if fx == none { line } else { _adjusted-line(line, fx, sp) })))
       }
     }
   }

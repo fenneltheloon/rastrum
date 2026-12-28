@@ -8,12 +8,13 @@
 //! group.
 
 use super::techniques::Extent;
-use super::{places, flag_glyph, rest_glyph, staff_half_height, time_sig_width, Engraver, SystemPlan};
+use super::{beam_tweak, draw_curve, places, flag_glyph, rest_glyph, staff_half_height, stem_rest, time_sig_width, Engraver, SystemPlan};
 use crate::ast::{Articulation, Technique};
 use crate::instruments::Notehead;
 use crate::model::{Dir, EvKind, Event, Head};
 use crate::render::{text_width, Canvas, Drawn};
 use crate::rules::FieldValue;
+use crate::tweak::{self, Obj, Tweak};
 use crate::glyphs::glyph;
 
 /// How a fret number is drawn.
@@ -367,14 +368,14 @@ impl<'a> Engraver<'a> {
         if ts.clef && tab.strings > 1 {
             let (name, k, y) = self.tab_clef(tab.strings, half);
             if places::there(st, t0) {
-                c.linked((si, 0, 0), Drawn::Clef(t0), |c| c.glyph_scaled(name, x0 + pf.clef_x, y, k, k));
+                c.linked((si, 0, 0), Drawn::Clef(t0), |c| c.tweaked(tweak::at(&st.tweaks, t0, Obj::Clef), Some((x0 + pf.clef_x, y)), |c| c.glyph_scaled(name, x0 + pf.clef_x, y, k, k)));
             }
             // Where the staff starts partway through the system.
             let end = s.measures[m_last].start + s.measures[m_last].len;
             for (t, clef) in st.clefs.iter().filter(|x| x.0 > t0 && x.0 < end) {
                 let x = self.clef_change_x(plan, si, *t, s.measure_at(*t), *clef);
                 let small = clef.change_scale();
-                c.linked((si, 0, 0), Drawn::Clef(*t), |c| c.glyph_scaled(name, x, y * small, k * small, k * small));
+                c.linked((si, 0, 0), Drawn::Clef(*t), |c| c.tweaked(tweak::at(&st.tweaks, *t, Obj::Clef), Some((x, y * small)), |c| c.glyph_scaled(name, x, y * small, k * small, k * small)));
             }
         }
         // Time signatures only when tab stands alone.
@@ -384,7 +385,7 @@ impl<'a> Engraver<'a> {
             if places::there(st, t0) && (plan.first || (b0.show_time && b0.start == m0.start)) {
                 let tw = self.max_time_width(m0.start);
                 let w = time_sig_width(&b0.time);
-                c.linked((si, 0, 0), Drawn::Time(b0.start), |c| self.draw_time(c, x0 + pf.time_x + (tw - w) / 2.0, &b0.time));
+                c.linked((si, 0, 0), Drawn::Time(b0.start), |c| c.tweaked(tweak::at(&st.tweaks, b0.start, Obj::Time), None, |c| self.draw_time(c, x0 + pf.time_x + (tw - w) / 2.0, &b0.time)));
             }
             for ui in plan.units.clone().skip(1) {
                 let u = &self.units[ui];
@@ -397,7 +398,7 @@ impl<'a> Engraver<'a> {
                         cx += maxk as f64 * 1.1 + 0.6;
                     }
                     let w = time_sig_width(&b.time);
-                    c.linked((si, 0, 0), Drawn::Time(b.start), |c| self.draw_time(c, cx + (self.max_time_width(m.start) - w) / 2.0, &b.time));
+                    c.linked((si, 0, 0), Drawn::Time(b.start), |c| c.tweaked(tweak::at(&st.tweaks, b.start, Obj::Time), None, |c| self.draw_time(c, cx + (self.max_time_width(m.start) - w) / 2.0, &b.time)));
                 }
             }
         }
@@ -412,7 +413,9 @@ impl<'a> Engraver<'a> {
                 if e.measure < m_first || e.measure > m_last {
                     continue;
                 }
-                stems[ei] = self.draw_tab_event(c, plan, si, vi, ei);
+                // What `draw_event` draws, it adjusts.
+                let own = if tab.alone && !matches!(e.kind, EvKind::Note | EvKind::Rest) { None } else { Self::event_tweak(e) };
+                stems[ei] = c.tweaked(own.as_ref(), None, |c| self.draw_tab_event(c, plan, si, vi, ei));
             }
             if tab.rhythms {
                 self.draw_tab_beams(c, si, vi, &stems);
@@ -471,7 +474,9 @@ impl<'a> Engraver<'a> {
                 }
             }
         };
-        let outer = edge + sign * ts.stem_length * k;
+        let own = e.tweak(Obj::Stem);
+        let length = own.and_then(|t| t.number("length")).unwrap_or(ts.stem_length * k) * own.map_or(1.0, |t| t.scale.1.abs());
+        let outer = edge + sign * length;
         let outer = if dir == Dir::Up { outer.min(inner - k) } else { outer.max(inner + k) };
         (x, inner, outer)
     }
@@ -497,9 +502,12 @@ impl<'a> Engraver<'a> {
                     let g = rest_glyph(e.log);
                     let y = if dir == Dir::Up { -half - ts.stem_staff_gap - ts.stem_length * 0.5 } else { half + ts.stem_staff_gap + ts.stem_length * 0.5 };
                     c.glyph(g, x, y);
-                    for d in 0..e.dots {
-                        c.glyph("augmentationDot", x + glyph(g).width() + 0.35 + d as f64 * 0.5, y - 0.5);
-                    }
+                    let dx = x + glyph(g).width() + 0.35;
+                    c.tweaked(e.tweak(Obj::Dots), Some((dx, y - 0.5)), |c| {
+                        for d in 0..e.dots {
+                            c.glyph("augmentationDot", dx + d as f64 * 0.5, y - 0.5);
+                        }
+                    });
                 }
                 return None;
             }
@@ -572,9 +580,11 @@ impl<'a> Engraver<'a> {
             if e.dots > 0 && ts.dots != "next-to-notes" {
                 let ds = self.st.notes.dot_scale * k;
                 let y = if dir == Dir::Up { inner - 0.35 } else { inner + 0.35 };
-                for d in 0..e.dots {
-                    c.glyph_scaled("augmentationDot", sx + 0.35 + d as f64 * 0.5 * ds, y, ds, ds);
-                }
+                c.tweaked(e.tweak(Obj::Dots), Some((sx + 0.35, y)), |c| {
+                    for d in 0..e.dots {
+                        c.glyph_scaled("augmentationDot", sx + 0.35 + d as f64 * 0.5 * ds, y, ds, ds);
+                    }
+                });
             }
         }
         // Fret numbers.
@@ -586,9 +596,12 @@ impl<'a> Engraver<'a> {
             if tab.rhythms && e.dots > 0 && ts.dots == "next-to-notes" {
                 let ds = self.st.notes.dot_scale * k;
                 let right = enclosure.as_ref().map_or(cx + f.w / 2.0, |en| cx + en.rx);
-                for d in 0..e.dots {
-                    c.glyph_scaled("augmentationDot", right + 0.25 + d as f64 * 0.5 * ds, f.y - self.tab_spacing(si) / 2.0, ds, ds);
-                }
+                let dy = f.y - self.tab_spacing(si) / 2.0;
+                c.tweaked(e.tweak(Obj::Dots), Some((right + 0.25, dy)), |c| {
+                    for d in 0..e.dots {
+                        c.glyph_scaled("augmentationDot", right + 0.25 + d as f64 * 0.5 * ds, dy, ds, ds);
+                    }
+                });
             }
         }
         self.draw_tab_brackets(c, si, cx, &frets, size);
@@ -599,11 +612,13 @@ impl<'a> Engraver<'a> {
     /// An unbeamed stem with its flag.
     fn draw_tab_stem(&self, c: &mut Canvas, e: &Event, dir: Dir, (x, inner, outer): (f64, f64, f64)) {
         let t = self.st.notes.stem_thickness;
-        c.line(x, inner, x, outer, t);
-        if let Some(fg) = flag_glyph(e.log, dir == Dir::Up) {
-            let k = Self::k(e);
-            c.glyph_scaled(fg, x - t / 2.0, outer, k, k);
-        }
+        c.tweaked(stem_rest(e).as_ref(), Some((x, inner)), |c| {
+            c.line(x, inner, x, outer, self.stem_width(e));
+            if let Some(fg) = flag_glyph(e.log, dir == Dir::Up) {
+                let k = Self::k(e);
+                c.tweaked(e.tweak(Obj::Flag), Some((x - t / 2.0, outer)), |c| c.glyph_scaled(fg, x - t / 2.0, outer, k, k));
+            }
+        });
     }
 
     /// Draw a rhythmic slash centred at `cx` on the middle of the staff, with
@@ -630,9 +645,11 @@ impl<'a> Engraver<'a> {
         // Dots go in the space at (or just above) the middle of the staff.
         let ds = self.st.notes.dot_scale * k;
         let dot_y = if tab.strings % 2 == 0 { 0.0 } else { -tab.line_spacing / 2.0 };
-        for d in 0..e.dots {
-            c.glyph_scaled("augmentationDot", cx + half_w + 0.25 + d as f64 * 0.5 * ds, dot_y, ds, ds);
-        }
+        c.tweaked(e.tweak(Obj::Dots), Some((cx + half_w + 0.25, dot_y)), |c| {
+            for d in 0..e.dots {
+                c.glyph_scaled("augmentationDot", cx + half_w + 0.25 + d as f64 * 0.5 * ds, dot_y, ds, ds);
+            }
+        });
         if e.log < 2 {
             return None;
         }
@@ -676,6 +693,9 @@ impl<'a> Engraver<'a> {
             let gsize = size * gs;
             let mut gx = left - 0.3;
             for g in e.graces.iter().rev() {
+                let gsize = gsize * tweak::size(&g.tweak);
+                let gs = gs * tweak::size(&g.tweak);
+                let mark = c.mark();
                 let labels: Vec<(f64, String, _)> = g.heads.iter().map(|h| (self.tab_y(si, h), Self::fret_label(h), fret_fields(h))).collect();
                 let w = labels.iter().map(|(_, l, _)| text_width(l, gsize, false)).fold(0.0, f64::max);
                 let gcx = gx - w / 2.0;
@@ -698,6 +718,7 @@ impl<'a> Engraver<'a> {
                     }
                     c.with_fields(fields, |c| c.text_in(e.scope, gcx, y + gsize * 0.36, l.clone(), gsize, "middle", "normal", "tab"));
                 }
+                c.adjust(&mark, tweak::rest(&g.tweak).as_ref(), None);
                 gx -= w + 0.35;
             }
         }
@@ -715,12 +736,18 @@ impl<'a> Engraver<'a> {
             }
             let up = g.dir == Dir::Up;
             let outer = g.events.iter().filter_map(|&ei| stems[ei].map(|s| s.2)).fold(if up { f64::INFINITY } else { f64::NEG_INFINITY }, |a, b| if up { a.min(b) } else { a.max(b) });
-            for &(_, x, inner) in &pts {
-                c.line(x, inner, x, outer, t);
+            let own = beam_tweak(v, &g.events);
+            // The stems reach a beam that is moved up or down.
+            let outer = outer + own.map_or(0.0, |t| t.dy);
+            for &(ei, x, inner) in &pts {
+                let e = &v.events[ei];
+                let note = e.tweak(Obj::Event).map(|t| Tweak { opacity: t.opacity, hide: t.hide, color: t.color.clone(), ..Tweak::default() });
+                c.tweaked(note.as_ref(), None, |c| c.tweaked(stem_rest(e).as_ref(), Some((x, inner)), |c| c.line(x, inner, x, outer, self.stem_width(e))));
             }
+            let mark = c.mark();
             // A cue's beams are as small as its notes.
             let k = Self::k(&v.events[g.events[0]]);
-            let thickness = bs.thickness * k;
+            let thickness = own.and_then(|t| t.number("thickness")).unwrap_or(bs.thickness * k) * own.map_or(1.0, |t| t.scale.1.abs());
             let count = |ei: usize| v.events[ei].log.saturating_sub(3) as usize;
             let max = pts.iter().map(|p| count(p.0)).max().unwrap_or(1);
             let gap = thickness + bs.spacing * k;
@@ -741,6 +768,7 @@ impl<'a> Engraver<'a> {
                     c.rect(xa - t / 2.0, y, xb - xa + t, thickness);
                 }
             }
+            c.adjust(&mark, own.map(|t| Tweak { dy: 0.0, ..t.unscaled() }).as_ref(), None);
         }
     }
 
@@ -780,12 +808,13 @@ impl<'a> Engraver<'a> {
                     continue;
                 }
                 // Below the number; a single chord tie goes over the top note.
-                let (y, bulge) = if single { (f.y - size * 0.45, -0.6) } else { (f.y + size * 0.4, 0.6) };
-                if ts.tie_style == "dashed" {
-                    dashed_arc(c, x1, x2, y, bulge, 0.12);
+                let own = e.tweak(Obj::Tie);
+                let (y, bulge) = if own.and_then(Tweak::above).unwrap_or(single) { (f.y - size * 0.45, -0.6) } else { (f.y + size * 0.4, 0.6) };
+                if ts.tie_style == "dashed" && own.and_then(|t| t.opt("style")).is_none() {
+                    c.linked((si, vi, ei), Drawn::Tie, |c| c.tweaked(own, None, |c| dashed_arc(c, x1, x2, y, bulge, 0.12)));
                 } else {
                     let ss = &self.st.slurs;
-                    c.linked((si, vi, ei), Drawn::Tie, |c| c.curve(x1, y, x2, y, bulge, ss.tie_midpoint_thickness, ss.tie_endpoint_thickness));
+                    c.linked((si, vi, ei), Drawn::Tie, |c| draw_curve(c, own, x1, y, x2, y, bulge, ss.tie_midpoint_thickness, ss.tie_endpoint_thickness));
                 }
             }
         }
@@ -810,13 +839,15 @@ impl<'a> Engraver<'a> {
                 let w = Self::tab_slash_width(&v.events[ei]) / 2.0;
                 self.ex(plan, si, vi, ei) + self.shapes[si][vi][ei].head_w / 2.0 + if right { w } else { -w }
             };
-            let sign = if self.tab_dir(si, vi, ei) == Dir::Up { 1.0 } else { -1.0 };
+            let own = e.tweak(Obj::Tie);
+            let above = own.and_then(Tweak::above).unwrap_or(self.tab_dir(si, vi, ei) != Dir::Up);
+            let sign = if above { -1.0 } else { 1.0 };
             let x1 = side(ei, true) + 0.1;
             let x2 = if next.measure <= m_last { side(ei + 1, false) - 0.1 } else { x_end - 0.2 };
             if x2 > x1 {
                 let ss = &self.st.slurs;
                 let y = 0.8 * sign;
-                c.linked((si, vi, ei), Drawn::Tie, |c| c.curve(x1, y, x2, y, 0.6 * sign, ss.tie_midpoint_thickness, ss.tie_endpoint_thickness));
+                c.linked((si, vi, ei), Drawn::Tie, |c| draw_curve(c, own, x1, y, x2, y, 0.6 * sign, ss.tie_midpoint_thickness, ss.tie_endpoint_thickness));
             }
         }
     }
@@ -927,7 +958,12 @@ impl<'a> Engraver<'a> {
                 Drawn::Tuning(t) | Drawn::Capo(t) => self.scope_at(si, t),
                 _ => c.scope,
             };
-            c.linked((si, 0, 0), what, |c| c.text_in(scope, x, y, l, size, "start", "normal", "tuning"));
+            // A tuning and a capo in one label are adjusted together.
+            let own = match what {
+                Drawn::Tuning(t) | Drawn::Capo(t) => tweak::at(&st.tweaks, t, Obj::Tuning).or_else(|| tweak::at(&st.tweaks, t, Obj::Capo)),
+                _ => None,
+            };
+            c.linked((si, 0, 0), what, |c| c.tweaked(own, Some((x, y)), |c| c.text_in(scope, x, y, l, size, "start", "normal", "tuning")));
         }
     }
 }

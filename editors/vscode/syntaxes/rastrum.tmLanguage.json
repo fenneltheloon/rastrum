@@ -76,7 +76,7 @@
         },
         {
           "name": "constant.numeric.rastrum",
-          "match": "(?<![A-Za-z0-9_])-?(?:\\d+(?:[/+=.:~-]\\d*)*|\\.\\d+)(?:(?:pt|mm|cm|in|em|fr|deg|sp)(?![A-Za-z0-9_-])|%)?(?![A-Za-z0-9_])"
+          "match": "(?<![A-Za-z0-9_])-?(?:\\d+(?:[/+=.:~-]\\d*)*|\\.\\d+)(?:(?:pt|mm|cm|in|em|fr|deg|rad|sp)(?![A-Za-z0-9_-])|%)?(?![A-Za-z0-9_])"
         },
         {
           "comment": "Any other word is a value: `major`, `circle`, `f#`.",
@@ -184,6 +184,22 @@
       "patterns": [
         {"name": "comment.line.double-slash.rastrum", "match": "(?<![^\\s\\[])//.*$"},
         {"include": "#comments"},
+        {
+          "comment": "One with options: `#lyric(color: red)[…]`.",
+          "begin": "(#lyric)(?=\\(|\\s*\\[)",
+          "beginCaptures": {"1": {"name": "support.function.command.rastrum"}},
+          "end": "(?<=\\])|(?<=\\))(?!\\s*\\[)",
+          "patterns": [
+            {"include": "#arguments"},
+            {
+              "begin": "\\[",
+              "beginCaptures": {"0": {"name": "punctuation.section.brackets.begin.rastrum"}},
+              "end": "\\]",
+              "endCaptures": {"0": {"name": "punctuation.section.brackets.end.rastrum"}},
+              "patterns": [{"name": "string.unquoted.lyric.rastrum", "match": "[^\\]]+"}]
+            }
+          ]
+        },
         {"include": "#rules"},
         {"include": "#string"},
         {"name": "keyword.control.rastrum", "match": "#include\\b"},
@@ -209,6 +225,22 @@
       "endCaptures": {"0": {"name": "punctuation.section.brackets.end.rastrum"}},
       "patterns": [
         {"include": "#comments"},
+        {
+          "comment": "One with options: `#chord-symbol(color: red)[…]`.",
+          "begin": "(#chord-symbol)(?=\\(|\\s*\\[)",
+          "beginCaptures": {"1": {"name": "support.function.command.rastrum"}},
+          "end": "(?<=\\])|(?<=\\))(?!\\s*\\[)",
+          "patterns": [
+            {"include": "#arguments"},
+            {
+              "begin": "\\[",
+              "beginCaptures": {"0": {"name": "punctuation.section.brackets.begin.rastrum"}},
+              "end": "\\]",
+              "endCaptures": {"0": {"name": "punctuation.section.brackets.end.rastrum"}},
+              "patterns": [{"name": "string.unquoted.chord.rastrum", "match": "[^\\]]+"}]
+            }
+          ]
+        },
         {"include": "#chord-symbol"},
         {"include": "#chords-body"},
         {"include": "#music"}
@@ -288,11 +320,17 @@
           "patterns": [{"include": "#arguments"}, {"include": "#content"}]
         },
         {
-          "begin": "(?<=[A-Za-z0-9#',.!?*>~])(#(?:(?:anacrusis|autobeam|bar-count|bar-length|bar-repeat|barre|beamgroups|beaming|bend|cadenza|capo|clef|count|cresc|decresc|dim|drawbars|endline|flageolet|gliss|glissando|grace|hand|harmonic|head|instrument-change|key|let-ring|levers|line|lv|notehead|ottava|palm-mute|partial|percent|pickup|position|prebend|registration|repeat-bars|salzedo|slashes|slide|stem|sul|tablature|time|times|tr|transpose|trill|tuning|tuplet|vibrato|vline)|[<>!]))(@[A-Za-z0-9_-]+)?(?=\\()",
+          "begin": "(?<=[A-Za-z0-9#',.!?*>~])(#(?:(?:anacrusis|autobeam|bar-count|bar-length|bar-repeat|barline|barre|beamgroups|beaming|bend|cadenza|capo|clef|count|cresc|decresc|dim|drawbars|endline|flageolet|gliss|glissando|grace|hand|harmonic|head|instrument-change|key|levers|line|notehead|ottava|partial|percent|pickup|position|prebend|registration|repeat-bars|salzedo|slashes|slide|stem|sul|tablature|time|times|tr|transpose|trill|tuning|tuplet|vibrato|vline)|[<>!]))(@[A-Za-z0-9_-]+)?(?=\\()",
           "beginCaptures": {
             "1": {"name": "invalid.illegal.missing-space.rastrum"},
             "2": {"name": "entity.name.tag.span.rastrum"}
           },
+          "end": "(?<=\\))",
+          "patterns": [{"include": "#arguments"}]
+        },
+        {
+          "begin": "(?<=[A-Za-z0-9#',.!?*>~])(#(?:15ma|8va|8vb|accent|acciaccatura|accidental|appoggiatura|bar-number|beam|breath|breathe|caesura|coda|dots|downbow|fermata|flag|let-ring|lh|lv|marcato|mordent|note|open|palm-mute|ped|pedal|pedup|prall|rest|retake|rh|segno|slashed-grace|slur|snap|snappizz|staccatissimo|staccato|stopped|sustainOff|sustainOn|tenuto|tie|turn|unped|upbow|p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf))(?=\\()",
+          "beginCaptures": {"1": {"name": "invalid.illegal.missing-space.rastrum"}},
           "end": "(?<=\\))",
           "patterns": [{"include": "#arguments"}]
         },
@@ -308,9 +346,22 @@
           "patterns": [{"include": "#arguments"}, {"include": "#content"}]
         },
         {
-          "comment": "Commands that take arguments. After any other (`#ped( d e)`) a parenthesis is a slur.",
-          "begin": "(#(?:anacrusis|autobeam|bar-count|bar-length|bar-repeat|barre|beamgroups|beaming|bend|cadenza|capo|clef|count|cresc|decresc|dim|drawbars|endline|flageolet|gliss|glissando|grace|hand|harmonic|head|instrument-change|key|let-ring|levers|line|lv|notehead|ottava|palm-mute|partial|percent|pickup|position|prebend|registration|repeat-bars|salzedo|slashes|slide|stem|sul|tablature|time|times|tr|transpose|trill|tuning|tuplet|vibrato|vline))(@[A-Za-z0-9_-]+)?(?=\\()",
+          "comment": "Commands that take arguments, and may have a name (`#line(dashed)@a`).",
+          "begin": "(#(?:anacrusis|autobeam|bar-count|bar-length|bar-repeat|barline|barre|beamgroups|beaming|bend|cadenza|capo|clef|count|cresc|decresc|dim|drawbars|endline|flageolet|gliss|glissando|grace|hand|harmonic|head|instrument-change|key|levers|line|notehead|ottava|partial|percent|pickup|position|prebend|registration|repeat-bars|salzedo|slashes|slide|stem|sul|tablature|time|times|tr|transpose|trill|tuning|tuplet|vibrato|vline))(@[A-Za-z0-9_-]+)?(?=\\()",
           "beginCaptures": {"1": {"name": "support.function.command.rastrum"}, "2": {"name": "entity.name.tag.span.rastrum"}},
+          "end": "(?<=\\))",
+          "patterns": [{"include": "#arguments"}]
+        },
+        {
+          "comment": "Marks. A parenthesis that touches one holds its options; a slur after it has a space, `#accent (d e)`.",
+          "begin": "(#(?:15ma|8va|8vb|accent|acciaccatura|accidental|appoggiatura|bar-number|beam|breath|breathe|caesura|coda|dots|downbow|fermata|flag|let-ring|lh|lv|marcato|mordent|note|open|palm-mute|ped|pedal|pedup|prall|rest|retake|rh|segno|slashed-grace|slur|snap|snappizz|staccatissimo|staccato|stopped|sustainOff|sustainOn|tenuto|tie|turn|unped|upbow))(?=\\()",
+          "beginCaptures": {"1": {"name": "support.function.command.rastrum"}},
+          "end": "(?<=\\))",
+          "patterns": [{"include": "#arguments"}]
+        },
+        {
+          "begin": "(#(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf))(?=\\()",
+          "beginCaptures": {"1": {"name": "support.function.dynamic.rastrum"}},
           "end": "(?<=\\))",
           "patterns": [{"include": "#arguments"}]
         },
@@ -336,7 +387,7 @@
         },
         {
           "name": "support.function.command.rastrum",
-          "match": "(?<![A-Za-z0-9_#@-])(?:accent|acciaccatura|anacrusis|appoggiatura|attacca|autobeam|bar-count|bar-length|bar-repeat|barre|beamgroups|beaming|bend|break|breath|breathe|cadenza|caesura|capo|clef|coda|count|cresc|cue|decresc|dim|divisi|downbow|drawbars|ending|endline|fermata|finger|fingering|flageolet|gliss|glissando|grace|hand|harmonic|head|instrument-change|key|let-ring|levers|lh|line|linebreak|loco|lv|manual|marcato|mark|markup|mordent|nobeam|notehead|oneVoice|only|open|ossia|ottava|palm-mute|partial|ped|pedal|pedals|pedup|percent|pickup|position|prall|prebend|registration|rehearsal|repeat-bars|retake|rh|salzedo|segno|slashed-grace|slashes|slide|snap|snappizz|staccatissimo|staccato|stem|stemauto|stemdown|stemup|stopped|stops|sul|sustainOff|sustainOn|tab|tablature|tempo|tenuto|text|time|times|tr|transpose|trill|tuning|tuplet|turn|unped|upbow|vibrato|vline|voiceOne|voices|voiceTwo|volta)(?![A-Za-z0-9_-])"
+          "match": "(?<![A-Za-z0-9_#@-])(?:accent|acciaccatura|accidental|anacrusis|appoggiatura|attacca|autobeam|bar-count|bar-length|bar-number|bar-repeat|barline|barre|beam|beamgroups|beaming|bend|break|breath|breathe|cadenza|caesura|capo|clef|coda|count|cresc|cue|decresc|dim|divisi|dots|downbow|drawbars|ending|endline|fermata|finger|fingering|flag|flageolet|gliss|glissando|grace|hand|harmonic|head|instrument-change|key|let-ring|levers|lh|line|linebreak|loco|lv|manual|marcato|mark|markup|mordent|nobeam|note|notehead|oneVoice|only|open|ossia|ottava|palm-mute|partial|ped|pedal|pedals|pedup|percent|pickup|position|prall|prebend|registration|rehearsal|repeat-bars|rest|retake|rh|salzedo|segno|slashed-grace|slashes|slide|slur|snap|snappizz|staccatissimo|staccato|stem|stemauto|stemdown|stemup|stopped|stops|sul|sustainOff|sustainOn|tab|tablature|tempo|tenuto|text|tie|time|times|tr|transpose|trill|tuning|tuplet|turn|unped|upbow|vibrato|vline|voiceOne|voices|voiceTwo|volta)(?![A-Za-z0-9_-])"
         }
       ]
     },
@@ -395,7 +446,7 @@
       "patterns": [
         {"include": "#comments"},
         {
-          "begin": "(#(?:notehead|head))(?=\\()",
+          "begin": "(#(?:notehead|head|accidental))(?=\\()",
           "beginCaptures": {"1": {"name": "support.function.command.rastrum"}},
           "end": "(?<=\\))",
           "patterns": [{"include": "#arguments"}]

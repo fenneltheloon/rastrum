@@ -290,6 +290,16 @@ between the first two if it is written before or after all of them. With
 last. Dynamics written on notes, or on a line inside a staff, stay with that
 staff.
 
+= One dynamic or hairpin
+<one-dynamic-or-hairpin>
+A dynamic written with its name takes options, `parentheses` and `placement`
+among them, and so does a hairpin (`opening`, `thickness`). #cross-link("/guide/adjusting.typ")[Adjusting one object]
+has the rest:
+
+```rastrum
+#part(viola)[ c4 #p(parentheses: true) d #<(opening: 2, color: blue) e f | g1 #f(scale: 1.4) |. ]
+```
+
 = Style settings
 <style-settings>
 #table(

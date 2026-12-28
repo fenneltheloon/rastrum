@@ -23,7 +23,8 @@ and help, and the places it relates to. Where the compiler suggests a fix
 commands at the top level, music commands in music), each as a snippet with
 its required arguments and its brackets: `#tuplet` inserts
 `#tuplet(ratio)[ … ]`. In a command's parentheses, its named arguments and
-their values (`#mark(enclosure: ` offers `box`, `circle`, `none`); in
+their values (`#mark(enclosure: ` offers `box`, `circle`, `none`), then the
+#cross-link("/guide/adjusting.typ", reference: <common-options>)[options every object takes]; in
 `#part(`, the instruments; in `#set beams(`, the group's style settings, with
 their type and default; in `#set page(`, Typst's page arguments and the
 `page` settings (`binding`, `first-side`, `gutter`, …), with every paper

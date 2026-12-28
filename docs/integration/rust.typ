@@ -158,7 +158,9 @@ Output
 │   ├── svg               the music (paths only; glyphs as <defs>)
 │   ├── texts[]           { x, y (baseline), text, size, anchor, style, role,
 │   │                       markup, args, scope (index into scopes),
-│   │                       enclosure { shape, stroke, pad, rx, ry, cy, rect } }
+│   │                       enclosure { shape, stroke, pad, rx, ry, cy, rect },
+│   │                       transform [a, b, c, d] (as in SVG, about x, y),
+│   │                       color, opacity (when it is adjusted) }
 │   ├── staves[]          y of each staff's middle line (NaN when hidden)
 │   └── measures          first and last bar number
 ├── header                title, composer, … (Typst markup)
@@ -175,7 +177,8 @@ Output
 │                           { number, handle, title, heading ("II. Adagio"),
 │                             header, first_system, systems, start (none,
 │                             system, page, odd-page), tacet, tacet_text,
-│                             tacet_list, attacca, heading_size,
+│                             tacet_list, attacca, attacca_fx { dx, dy,
+│                             transform, color, opacity }, heading_size,
 │                             heading_align, gap, scope }
 └── diagnostics[]         { severity, code, message, file, start, end, line,
                             column, label, labels[], notes[], help[],

@@ -196,6 +196,16 @@ pub fn command_snippet(c: &CommandDoc, name: &str) -> String {
         };
     }
     let mut s = format!("#{name}");
+    // A mark is mostly written as it is; its options are offered in `(`.
+    if c.is_mark() {
+        return match c.name() {
+            // Nothing without an option.
+            "note" | "rest" | "accidental" | "dots" | "flag" | "bar-number" => s + "($0)",
+            _ if c.body == Body::Text => s + "($1)[$0]",
+            _ if c.body == Body::Music && c.scope == Scope::Here => s + "[ $0 ]",
+            _ => s,
+        };
+    }
     let mut required: Vec<_> = c.params.iter().filter(|p| p.kind == ParamKind::Required).collect();
     // With no required argument, the first optional one is worth a placeholder.
     if required.is_empty() {
@@ -227,7 +237,7 @@ pub fn command_snippet(c: &CommandDoc, name: &str) -> String {
 /// A command's documentation, Markdown.
 pub fn command_doc(c: &CommandDoc) -> String {
     let mut d = format!("```rastrum\n{}\n```\n\n{}\n", c.signature(), c.doc);
-    if !c.params.is_empty() {
+    if c.takes_args() {
         d.push('\n');
         for p in c.params {
             let kind = match p.kind {
@@ -236,6 +246,9 @@ pub fn command_doc(c: &CommandDoc) -> String {
                 ParamKind::Named => ", named",
             };
             d.push_str(&format!("- `{}` ({}{kind}): {}\n", p.name, p.values, p.doc));
+        }
+        if let Some(names) = c.common_names() {
+            d.push_str(&format!("- As every object: {names}\n"));
         }
     }
     if c.names.len() > 1 {
@@ -395,7 +408,7 @@ fn arguments(text: &str, node: &Node, offset: usize, word: Range<usize>) -> Vec<
         }
     }
     // Named arguments not given yet.
-    for p in c.params {
+    for p in c.all_params() {
         if inside.contains(&format!("{}:", p.name)) {
             continue;
         }
@@ -433,6 +446,8 @@ fn values(spec: &str, replace: Range<usize>) -> Vec<Completion> {
     }
     spec.split('|')
         .map(str::trim)
+        // Kinds of values rather than values.
+        .filter(|v| !matches!(*v, "number" | "percent" | "angle" | "color" | "text"))
         .filter(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '"' | '.')))
         .map(|v| Completion::new(v, CompletionKind::Value, replace.clone()))
         .collect()
@@ -644,11 +659,29 @@ mod tests {
         assert!(v.contains(&"circle".to_string()), "{v:?}");
     }
 
+    /// Every object offers its own options, then those they all take.
+    #[test]
+    fn object_options() {
+        let labels = |src: &str| complete(&src.replace('|', ""), src.find('|').unwrap()).into_iter().map(|c| c.label).collect::<Vec<_>>();
+        let common = ["scale:", "dx:", "dy:", "rotate:", "skew:", "origin:", "color:", "opacity:", "hide:"];
+        assert_eq!(labels("#part(p)[ c4 #prall(|) ]"), [&["upper:", "placement:"][..], &common].concat());
+        assert_eq!(labels("#part(p)[ c4 #note(|) ]"), common);
+        assert_eq!(labels("#part(p)[ c4 #p(scale: 1.2, |) ]"), [&["placement:", "parentheses:"][..], &common[1..]].concat());
+        assert!(labels("#part(p)[ c4 #fermata(|) ]").starts_with(&["normal".into(), "short".into()]));
+        assert_eq!(labels("#part(p)[ c4 #prall(hide: |) ]"), ["true", "false"]);
+        assert_eq!(labels("#part(p)[ c4 #prall(origin: |) ]"), ["center", "left", "right", "top", "bottom"]);
+        assert_eq!(labels("#part(p)[ c4 #prall(scale: |) ]"), Vec::<String>::new());
+        assert!(labels("#part(p)[ c4 #acc| ]").contains(&"#accidental".into()));
+        // A mark is inserted as it is mostly written.
+        let snippet = |n: &str| command_snippet(commands::lookup(n).unwrap().0, n);
+        assert_eq!([snippet("fermata"), snippet("note"), snippet("slur"), snippet("lyric")], ["#fermata", "#note($0)", "#slur[ $0 ]", "#lyric($1)[$0]"]);
+    }
+
     #[test]
     fn instrument_changes() {
         let labels = |src: &str| complete(&src.replace('|', ""), src.find('|').unwrap()).into_iter().map(|c| c.label).collect::<Vec<_>>();
         assert!(labels("#part(p)[ #instrument-change(gl|) ]").contains(&"glockenspiel".to_string()));
-        assert_eq!(labels("#part(p)[ #instrument-change(piano, short: \"P\", |) ]"), ["name:", "staff:"]);
+        assert_eq!(labels("#part(p)[ #instrument-change(piano, short: \"P\", |) ]")[..3], ["name:", "staff:", "scale:"]);
         assert_eq!(labels("#part(p)[ #instrument-change(piano, staff: |) ]"), ["auto", "change", "new"]);
         assert!(labels("#part(p)[ #instr| ]").contains(&"#instrument-change".to_string()));
         // The header field is an element like the others.
