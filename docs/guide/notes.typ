@@ -99,8 +99,9 @@ A rest that fills its whole bar is a full-bar rest however it is written:
 (`r1` in 2/4 fills two bars). It is drawn and spaced exactly as `R` is: a
 centred whole rest (a breve rest in bars of 4/2 and longer), and in a part a run
 of such bars is combined into a multi-bar rest just as `R*n` is. A rest in a
-tuplet, a rest after grace notes, and a rest that fills a `#partial` pickup bar
-keep their written value.
+tuplet and a rest after grace notes keep their written value. A pickup bar shows
+how long its rest is: see
+#cross-link("/guide/keys-and-meters.typ", reference: <rests-in-a-pickup>)[Rests in a pickup].
 
 ```rastrum
 #time(6/8)
