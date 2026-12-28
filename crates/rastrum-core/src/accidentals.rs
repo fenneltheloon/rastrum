@@ -96,6 +96,8 @@ struct Settings {
     restate_after_cancellation: bool,
     after_enharmonic: bool,
     augmented_diminished: Caution,
+    /// Melodic intervals reach back over the barline.
+    augmented_diminished_across_bars: bool,
     suppress_other_voices: bool,
     /// Modernist: restate a note repeated straight away.
     immediate_always: bool,
@@ -134,6 +136,7 @@ impl Settings {
             restate_after_cancellation: c.restate_after_cancellation,
             after_enharmonic: c.after_enharmonic,
             augmented_diminished: Caution::parse(&c.augmented_diminished),
+            augmented_diminished_across_bars: c.augmented_diminished_across_bars,
             suppress_other_voices: c.suppress_other_voices,
             immediate_always: true,
             beamed_always: true,
@@ -579,7 +582,7 @@ pub(crate) fn compute(staves: &mut [&mut Staff], style: &Style) {
     let cfg = &metered;
     if cfg.rule == Rule::Common && cfg.augmented_diminished != Caution::None {
         for staff in staves.iter_mut() {
-            augmented_diminished_pass(staff, cfg.augmented_diminished);
+            augmented_diminished_pass(staff, cfg.augmented_diminished, cfg.augmented_diminished_across_bars);
         }
     }
 }
@@ -608,12 +611,22 @@ fn set_head(h: &mut Head, show: bool, paren: bool, natural: bool) {
 /// Reminders on notes forming augmented or diminished intervals with a note
 /// that shows an accidental. Harmonic intervals are with the notes sounding
 /// with it on the staff, tritones included. Melodic intervals are with the
-/// note before it in each voice on the staff, tritones excepted.
-fn augmented_diminished_pass(staff: &mut Staff, mode: Caution) {
+/// note before it in each voice on the staff, tritones excepted: within the
+/// bar, or with `across_bars` also from the bar before, for the first note of
+/// a bar in its voice. Notes that already show an accidental, such as a
+/// next-bar reminder, are left as they are.
+fn augmented_diminished_pass(staff: &mut Staff, mode: Caution, across_bars: bool) {
     let mut add: Vec<(usize, usize, usize)> = vec![];
     for (vi, v) in staff.voices.iter().enumerate() {
+        // The bar of the last note before in this voice, tied ones included.
+        let mut last_bar: Option<usize> = None;
         for (ei, e) in v.events.iter().enumerate() {
-            if e.kind != EvKind::Note || e.tie_in {
+            if e.kind != EvKind::Note {
+                continue;
+            }
+            let reach_back = across_bars && last_bar != Some(e.bar);
+            last_bar = Some(e.bar);
+            if e.tie_in {
                 continue;
             }
             let mut harmonic: Vec<&Head> = e.heads.iter().collect();
@@ -621,7 +634,8 @@ fn augmented_diminished_pass(staff: &mut Staff, mode: Caution) {
             for (ovi, ov) in staff.voices.iter().enumerate() {
                 let mut before: Option<&Event> = None;
                 for (oei, oe) in ov.events.iter().enumerate() {
-                    if oe.kind != EvKind::Note || oe.bar != e.bar || (ovi == vi && oei == ei) {
+                    let in_reach = oe.bar == e.bar || reach_back && oe.bar + 1 == e.bar;
+                    if oe.kind != EvKind::Note || !in_reach || (ovi == vi && oei == ei) {
                         continue;
                     }
                     if oe.time <= e.time && e.time < oe.end() {
@@ -839,6 +853,29 @@ mod tests {
         let src = "#part(piano)[ #voices[ f#4 r2. ][ r4 c' r2 ] ]";
         let lower = score(src, ad()).staves[0].voices[1].events.iter().flat_map(|e| e.heads.iter().map(|h| h.accidental)).collect::<Vec<_>>();
         assert_eq!(lower, [None]);
+    }
+
+    #[test]
+    fn melodic_intervals_across_bars() {
+        let across = |mode: &str| json!({"cautionary.augmented-diminished": mode, "cautionary.augmented-diminished-across-bars": true});
+        // A♯, then D in the next bar: only when asked, and only its first note.
+        let src = "#time(2/4) #part(violin)[ b4 a# | d d ]";
+        assert_eq!(marks(src, json!({"cautionary.augmented-diminished": "parentheses"}))[2..], ["d5:-", "d5:-"]);
+        assert_eq!(marks(src, across("parentheses"))[2..], ["d5:(n)", "d5:-"]);
+        // Nothing without the reminders themselves.
+        assert_eq!(marks(src, across("none"))[2..], ["d5:-", "d5:-"]);
+        // Only the last note of the bar before counts, and only that bar.
+        assert_eq!(marks("#time(2/4) #part(violin)[ a#4 b | d2 ]", across("show"))[2], "d5:-");
+        assert_eq!(marks("#time(2/4) #part(violin)[ b4 a# | r2 | d2 ]", across("show"))[2], "d5:-");
+        // Melodic tritones stay out.
+        assert_eq!(marks("#time(2/4) #part(violin)[ g4 f# | c'2 ]", across("show"))[2], "c5:-");
+        // The next-bar reminder takes precedence: F♮ is also a diminished
+        // third from D♯, but keeps the next-bar style.
+        assert_eq!(marks("#time(2/4) #part(violin)[ f#4 d# | f2 ]", across("parentheses"))[2], "f4:n");
+        // From another voice, for the first note of the bar in its own voice.
+        let src = "#time(2/4) #part(piano)[ #voices[ b4 a# | r2 ][ r2 | d'4 d ] ]";
+        let lower = score(src, across("show")).staves[0].voices[1].events.iter().flat_map(|e| e.heads.iter().map(|h| h.accidental)).collect::<Vec<_>>();
+        assert_eq!(lower, [Some(0), None]);
     }
 
     #[test]
