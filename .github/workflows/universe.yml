@@ -5,7 +5,9 @@
 # typst/packages and opens the pull request there. The package is published
 # when Typst's reviewers merge it. Pull requests that change the package, and
 # runs by hand on a branch, only do the check. Running it by hand on a tag
-# submits that tag again.
+# submits that tag again. For a tag from before this workflow (v0.1.0), run it
+# on main and give the tag: the code is the tag's, and the README, manifest and
+# licenses are main's.
 #
 # Needs the secret TYPST_PACKAGES_TOKEN. See docs/design/releasing.typ.
 name: Publish to Typst Universe
@@ -19,6 +21,10 @@ on:
       - "scripts/stage-typst-package.sh"
       - ".github/workflows/universe.yml"
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Older tag to submit, such as v0.1.0, when running on a branch"
+        required: false
 
 permissions:
   contents: read
@@ -28,18 +34,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Check the tag matches the package version
-        if: github.ref_type == 'tag'
-        run: |
-          version=$(sed -n 's/^version *= *"\(.*\)"/\1/p' typst/rastrum/typst.toml)
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::tag $GITHUB_REF_NAME does not match version $version in typst/rastrum/typst.toml"
-            exit 1
-          fi
+        with:
+          fetch-depth: 0 # for the older tag
 
       - name: Stage the package
-        run: scripts/stage-typst-package.sh packages/preview
+        env:
+          OLD_TAG: ${{ inputs.tag }}
+        run: scripts/stage-typst-package.sh packages/preview "$OLD_TAG"
+
+      - name: Check the tag matches the package version
+        if: github.ref_type == 'tag' || inputs.tag
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          version=$(ls packages/preview/rastrum)
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::tag $TAG does not match the package's version $version"
+            exit 1
+          fi
 
       - name: Check the package
         # Fails on warnings too: Typst's reviewers see the same report.
@@ -53,7 +65,7 @@ jobs:
           path: packages/preview
 
   submit:
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' || inputs.tag
     needs: check
     runs-on: ubuntu-latest
     steps:

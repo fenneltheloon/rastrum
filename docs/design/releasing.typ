@@ -99,6 +99,11 @@ version. To submit a tag again, for example after an expired token, run the
 workflow by hand from the Actions tab and choose the tag. A pull request that is
 still open is updated.
 
+A tag from before this workflow, such as `v0.1.0`, does not have it. To submit
+one, run the workflow on `main` and give the tag. The code is then the tag's; the
+README, the manifest and the licenses come from `main`, without the functions in
+the README's table that the release does not have.
+
 == Setting it up
 <universe-setup>
 + Fork #link("https://github.com/typst/packages/fork")[`typst/packages`], keeping
