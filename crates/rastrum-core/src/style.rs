@@ -377,7 +377,7 @@ style_group!(BarlineStyle, "barlines", "Barlines", "Barline thickness and how ba
     thick_thickness: f64 = 0.5; "Thick (final, repeat) barline thickness."
     separation: f64 = 0.4; "Gap between the two lines of a double barline."
     repeat_dot_separation: f64 = 0.16; "Gap between repeat dots and the barline."
-    connect: String = s("groups"); "Barlines through staves: `groups` (through bracketed families and multi-staff instruments), `all` (through the whole system), `parts` (through each instrument's staves only) or `none`."
+    connect: String = s("groups"); "Barlines through staves: `groups` (through bracketed families and multi-staff instruments), `all` (through the whole system), `parts` (through each instrument's staves only) or `none`. With `groups` and `parts`, an organ's pedal staff has its own barlines."
     double_before_key_change: bool = true; "Draw a double barline before a key change."
     double_before_mid_bar_key_change: bool = true; "Draw a double barline before a key change in the middle of a bar. It does not start a new bar: bar numbers are unchanged."
     padding: f64 = 1.1; "Space between a barline and the first note after it."

@@ -92,6 +92,10 @@ change with `show: none` is not written, but counts for the next one.
       …
 ```
 
+An #cross-link("/guide/harp-and-organ.typ", reference: <organ-staves>)[organ's] brace
+(`<part-symbol>`) covers its manual staves only. That also tells programs to give
+the pedal staff barlines of its own.
+
 MusicXML has nothing for the levers of a lever harp, for organ registration or
 for drawbars. They are written as text at the same place:
 

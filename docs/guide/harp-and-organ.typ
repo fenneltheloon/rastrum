@@ -283,6 +283,29 @@ The signs are the glyphs of the music font from U+E684 on, and
 options of #cross-link("/guide/adjusting.typ")[every object]:
 `#salzedo(thunder, scale: 1.3)`, `#levers("f#5", color: red)`.
 
+= Organ staves
+<organ-staves>
+An organ part has three staves: the right hand, the left hand and the pedals,
+in that order. A brace and the barlines join the two manual staves. The pedal
+staff is outside the brace and has barlines of its own, so the player sees at
+once which staff is for the feet (Gould, p. 342; Ross, p. 151). Only the line
+at the start of the system joins all three. The name stands beside the manuals.
+
+```rastrum
+#time(4/4)
+#part(organ)[
+  #staff[ c4 d e f | g1 |. ]
+  #staff[ c1 | b,1 |. ]
+  #staff[ c,1 | d1 |. ]
+]
+```
+
+- With two staves, both are manuals, joined like a piano's.
+- With more than three, the lowest is the pedal staff. Four manual staves are
+  two manuals of two staves each, and each pair has its own brace and barlines.
+
+`#set barlines(connect: all)` draws the barlines through the pedal staff too.
+
 = Organ registration
 <organ-registration>
 Organ music marks which division (manual or pedal) each staff plays and which

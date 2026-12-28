@@ -99,6 +99,22 @@ fn silent_pedal_changes_are_not_written_but_count() {
 }
 
 #[test]
+fn an_organs_pedal_staff_is_outside_the_brace() {
+    let organ = |set: &str, staves: usize| xml(&format!("{set} #part(organ)[ {} ]", "#staff[ c1 ]".repeat(staves)));
+    let brace = |a: u8, b: u8| format!("<part-symbol top-staff=\"{a}\" bottom-staff=\"{b}\">brace</part-symbol>");
+    assert_eq!(all(&organ("", 2), "part-symbol"), [brace(1, 2)]);
+    let x = organ("", 3);
+    assert_eq!(all(&x, "part-symbol"), [brace(1, 2)]);
+    assert!(all(&x, "part-group").is_empty());
+    assert_eq!(all(&organ("", 5), "part-symbol"), [brace(1, 2), brace(3, 4)]);
+    assert_eq!(texts(&organ("#set barlines(connect: all)", 3), "group-barline"), ["yes"]);
+    assert_eq!(all(&xml("#part(piano)[ #staff[ c1 ] #staff[ c1 ] ]"), "part-symbol"), [brace(1, 2)]);
+    // An ossia staff between its manuals is within the brace.
+    let x = xml("#part(organ)[ #staff[ c1 ] #staff[ #ossia[ d1 ] c1 ] #staff[ c1 ] ]");
+    assert_eq!(all(&x, "part-symbol"), [brace(1, 3)]);
+}
+
+#[test]
 fn organ_registration_and_drawbars_are_words() {
     let x = xml("#part(organ)[ #staff[ #registration(sw: \"Gedackt 8'\", ped: \"Subbass 16'\") #manual(sw) c1 | #stops(add: \"Trumpet 8'\", off: \"Mixture IV\") d | #stops[Gen. 4] e ] #staff[ R1*3 ] #staff[ R1*3 ] ]");
     let words = texts(&x, "words");
