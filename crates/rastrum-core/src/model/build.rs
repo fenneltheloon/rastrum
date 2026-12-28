@@ -228,6 +228,7 @@ fn read(key: u128, input: &ReadInput) -> PartRead {
         let mut voices = Vec::new();
         let mut clefs = vec![(Frac::ZERO, clef)];
         let mut clef_spans = vec![];
+        let mut staff_tweaks = vec![];
         let mut clefs_by_hand = vec![(Frac::ZERO, !style.clefs.auto)];
         let mut bars = Vec::new();
         // The staff's voices; the further voices of `#voices` and the
@@ -275,6 +276,7 @@ fn read(key: u128, input: &ReadInput) -> PartRead {
             vb.handle = pdef.handle.clone();
             vb.clefs = clefs.clone();
             vb.clef_spans = clef_spans.clone();
+            vb.staff_tweaks = std::mem::take(&mut staff_tweaks);
             vb.clefs_by_hand = clefs_by_hand.clone();
             vb.frets = std::mem::take(&mut frets);
             vb.insts = std::mem::take(&mut insts);
@@ -315,26 +317,27 @@ fn read(key: u128, input: &ReadInput) -> PartRead {
                 vb.cx.warn(*span, "a hairpin in a dynamics line is never ended").code(W0005).help("end it in the same line with a dynamic or `-!`, as in `s2 s2-< | s1-f`");
                 vb.open_hairpins.drain();
             }
-            for (_, start, (cresc, span, look)) in vb.open_hairpins.drain() {
+            for (_, start, (cresc, span, look, tweak)) in vb.open_hairpins.drain() {
                 let end = vb.voice.events.len().saturating_sub(1);
                 if end > start {
-                    vb.voice.hairpins.push(Hairpin { start, end, cresc, span, look });
+                    vb.voice.hairpins.push(Hairpin { start, end, cresc, span, look, tweak });
                 }
             }
             // A line never ended runs to the end of its voice, as a hairpin does.
-            for (id, start, (spec, span)) in vb.open_lines_by_name.drain() {
+            for (id, start, (spec, span, tweak)) in vb.open_lines_by_name.drain() {
                 let n = id.filter(|i| !i.starts_with('\u{0}')).map(|i| format!("@{i}")).unwrap_or_default();
                 vb.cx.warn(sdef.span, format!("line `#line{n}` is never ended in {name}")).code(W0005).help(format!("end it with `#endline{n}` after its last note"));
                 let end = vb.voice.events.len().saturating_sub(1);
-                vb.voice.lines.push(Line { start, end, spec, span });
+                vb.voice.lines.push(Line { start, end, spec, span, tweak });
             }
             vb.pending_lines.clear();
-            for (id, _, _) in vb.open_slurs.drain(..) {
+            for (id, ..) in vb.open_slurs.drain(..) {
                 let n = id.map(|i| format!("@{i}")).unwrap_or_default();
                 vb.cx.warn(sdef.span, format!("slur `({n}` is never closed in {name}")).code(W0005);
             }
             clefs = vb.clefs.clone();
             clef_spans = vb.clef_spans.clone();
+            staff_tweaks = std::mem::take(&mut vb.staff_tweaks);
             clefs_by_hand = vb.clefs_by_hand.clone();
             bars.extend(vb.bars.drain(..));
             let staff_index = staves.len();
@@ -369,6 +372,7 @@ fn read(key: u128, input: &ReadInput) -> PartRead {
             ossia: None,
             ossia_src,
             place: None,
+            tweaks: staff_tweaks,
         });
         let staff = staves.last_mut().unwrap();
         for (verse, vdef) in sdef.lyrics.iter().enumerate() {
@@ -488,6 +492,7 @@ fn settle(key: u128, input: &SettleInput) -> PartSettled {
     }
     let part_bars = compute_bars(&read.tk, tl, style, end);
     for st in &mut staves {
+        st.tweaks.extend(read.tk.tweaks.iter().cloned());
         st.bars = part_bars.clone();
         for &(t, key, span) in &read.tk.spans {
             if key { &mut st.sources.keys } else { &mut st.sources.times }.push((t, span));
@@ -977,22 +982,28 @@ fn whole(input: &WholeInput) -> Whole {
     let mut concert = false;
 
     // Top-level directives.
+    let mut next: Tw = None;
     for item in &doc.globals {
         if let Item::Cmd { cmd, span } = item {
+            let tweak = next.take();
             match cmd {
+                Command::TweakNext(t) => next = Some(t.clone()),
                 Command::Key { tonic, mode } => {
                     global_tk.set_key(Frac::ZERO, Key { tonic: Pitch::new(tonic.step, tonic.absolute_alter(), 4), mode: *mode });
-                    global_tk.written(Frac::ZERO, true, *span);
+                    global_tk.written(Frac::ZERO, true, *span, tweak);
                 }
                 Command::KeyNone => {
                     global_tk.set_key(Frac::ZERO, Key::open());
-                    global_tk.written(Frac::ZERO, true, *span);
+                    global_tk.written(Frac::ZERO, true, *span, tweak);
                 }
                 Command::Time(spec) => {
                     global_tk.set_time(Frac::ZERO, TimeSig::from_spec(spec));
-                    global_tk.written(Frac::ZERO, false, *span);
+                    global_tk.written(Frac::ZERO, false, *span, tweak);
                 }
-                Command::Tempo(t) => tl.marks.push((Frac::ZERO, Mark::Tempo(t.clone()), *span)),
+                Command::Tempo(t) => {
+                    tl.marks.push((Frac::ZERO, Mark::Tempo(t.clone()), *span));
+                    set_tweak(&mut tl.tweaks, Frac::ZERO, Obj::Tempo, tweak);
+                }
                 Command::Partial(d) => tl.partial = Some(dur_value(d.log, d.dots)),
                 Command::BarLength(n, d) => global_tk.lens.push((Frac::ZERO, Frac::new(*n as i64, *d as i64), true)),
                 Command::Transpose(w) => concert = w == "concert",
@@ -1045,6 +1056,8 @@ fn whole(input: &WholeInput) -> Whole {
         vb.finish_line();
         chords = vb.voice.events.iter().filter_map(|e| e.chord_symbol.clone().map(|c| (e.time, c))).collect();
         chord_spans = vb.voice.events.iter().filter(|e| e.chord_symbol.is_some()).map(|e| e.chord_span).collect();
+        let tweaks: Vec<_> = vb.voice.events.iter().filter_map(|e| Some((e.time, Obj::ChordSymbol, e.tweak(Obj::ChordSymbol)?.clone()))).collect();
+        vb.tl.tweaks.extend(tweaks);
         chord_scopes = vb.voice.events.iter().filter(|e| e.chord_symbol.is_some()).map(|e| e.chord_scope).collect();
     }
     if let Some(t) = &opts.transpose {
@@ -1086,6 +1099,7 @@ fn whole(input: &WholeInput) -> Whole {
         tl.breaks.extend(&read.tl.breaks);
         tl.voltas.extend(read.tl.voltas.iter().cloned());
         tl.scopes.extend(&read.tl.scopes);
+        tl.tweaks.extend(read.tl.tweaks.iter().cloned());
         if read.part.is_some() {
             reads.push(read);
         }
@@ -1213,11 +1227,11 @@ fn whole(input: &WholeInput) -> Whole {
     }
     let auto_marks = n_auto - opts.first_mark;
     let contents: Vec<u128> = finished.iter().map(|p| p.content).collect();
-    let mut score = Score { header: doc.header.clone(), parts, staves, measures, marks, concert, auto_marks, chords, mark_spans, chord_spans, chord_scopes, condensed: vec![] };
+    let mut score = Score { header: doc.header.clone(), parts, staves, measures, marks, concert, auto_marks, chords, mark_spans, chord_spans, chord_scopes, tweaks: std::mem::take(&mut tl.tweaks), condensed: vec![] };
     // Condensing only depends on the parts and the style, so it need not be
     // hashed. Named so that a field added later is placed here too.
-    let Score { header, parts: _, staves: _, measures, marks, concert, auto_marks, chords, mark_spans: _, chord_spans: _, chord_scopes, condensed: _ } = &score;
-    let content = hash128(&(style_key, contents, header, measures, marks, concert, auto_marks, chords, chord_scopes));
+    let Score { header, parts: _, staves: _, measures, marks, concert, auto_marks, chords, mark_spans: _, chord_spans: _, chord_scopes, tweaks, condensed: _ } = &score;
+    let content = hash128(&(style_key, contents, header, measures, marks, concert, auto_marks, chords, chord_scopes, tweaks));
     if style.condense.enabled {
         crate::condense::condense(&mut score, style);
     }

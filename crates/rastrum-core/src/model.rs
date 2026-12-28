@@ -23,6 +23,7 @@ use crate::pitch::{Frac, Interval, Key, Mode, Pitch};
 use crate::source::Sources;
 use crate::style::Style;
 use crate::codes::*;
+use crate::tweak::{self, Obj, Timed, Tw, Tweak};
 use crate::diagnostic::Builder;
 use crate::{Diagnostic, Options};
 
@@ -235,6 +236,8 @@ pub struct Head {
     pub fingers: Vec<crate::fingering::Finger>,
     /// `#notehead(…)` on this note: its shape and colour.
     pub look: ast::HeadLook,
+    /// `#accidental(…)` on this note.
+    pub acc: Tw,
     /// Fretted instruments: how far the string is bent when the note sounds,
     /// in semitones. Its `fret` is the one held, below the written pitch.
     pub bent: u8,
@@ -252,6 +255,8 @@ pub struct Lyric {
     pub scope: u32,
     /// Where the syllable is written.
     pub span: Span,
+    /// The options every object takes.
+    pub tweak: Tw,
 }
 
 #[derive(Clone, Debug, Hash)]
@@ -262,6 +267,8 @@ pub struct GraceNote {
     /// The fretted pitch of a pre-bent note: small, stemless and in
     /// parentheses, joined to the note by the bend's line.
     pub prebend: bool,
+    /// The options every object takes.
+    pub tweak: Tw,
 }
 
 #[derive(Clone, Debug)]
@@ -355,6 +362,9 @@ pub struct Event {
     /// numbers, string numbers, labels and whatever else is not written as a
     /// text with a scope of its own.
     pub scope: u32,
+    /// How the event, and what it carries that has no record of its own, is
+    /// adjusted (`#prall(scale: 1.1)`).
+    pub tweaks: Vec<(Obj, Tweak)>,
     pub span: Span,
 }
 
@@ -374,6 +384,8 @@ pub struct HarpPedals {
     pub text: Option<String>,
     pub scope: u32,
     pub span: Span,
+    /// The options every object takes.
+    pub tweak: Tw,
 }
 
 impl HarpPedals {
@@ -397,7 +409,7 @@ impl Event {
     /// in a slice of the score, without making it (see `layout::slice`).
     pub(crate) fn hash_as<H: std::hash::Hasher>(&self, in_measure: usize, in_bar: usize, in_tuplet: Option<usize>, until: impl Fn(usize) -> usize, state: &mut H) {
         use std::hash::Hash;
-        let Event { time, dur, log, dots, kind, heads, arts, techniques, trill_upper, trill_acc, dynamics, dynamic_spans, dyn_above, texts, finger_src, labels, chord_symbol, chord_span, chord_scope, tuplet: _, beam_start, beam_end, no_beam, auto_beam, beat_groups, stem, lyrics, graces, pedal, pedal_span, ottava, ottava_by_hand, ottava_span, ottava_scope, tie_in, tie_span, slur_spans, cue, cue_label, cue_end, measure: _, bar: _, harp_pedals, drawbars, drawbar_spans, cue_span, look, scope, span } = self;
+        let Event { time, dur, log, dots, kind, heads, arts, techniques, trill_upper, trill_acc, dynamics, dynamic_spans, dyn_above, texts, finger_src, labels, chord_symbol, chord_span, chord_scope, tuplet: _, beam_start, beam_end, no_beam, auto_beam, beat_groups, stem, lyrics, graces, pedal, pedal_span, ottava, ottava_by_hand, ottava_span, ottava_scope, tie_in, tie_span, slur_spans, cue, cue_label, cue_end, measure: _, bar: _, harp_pedals, drawbars, drawbar_spans, cue_span, look, scope, tweaks, span } = self;
         time.hash(state);
         dur.hash(state);
         log.hash(state);
@@ -426,7 +438,7 @@ impl Event {
         stem.hash(state);
         lyrics.len().hash(state);
         for l in lyrics {
-            l.as_ref().map(|Lyric { text, hyphen, extend_until, label, scope, span }| (text, hyphen, extend_until.map(&until), label, scope, span)).hash(state);
+            l.as_ref().map(|Lyric { text, hyphen, extend_until, label, scope, span, tweak }| (text, hyphen, extend_until.map(&until), label, scope, span, tweak)).hash(state);
         }
         graces.hash(state);
         pedal.hash(state);
@@ -449,6 +461,7 @@ impl Event {
         cue_span.hash(state);
         look.hash(state);
         scope.hash(state);
+        tweaks.hash(state);
         span.hash(state);
     }
 }
@@ -519,8 +532,17 @@ impl Event {
             cue_span: Span::default(),
             look: ast::Look::default(),
             scope: 0,
+            tweaks: vec![],
             span,
         }
+    }
+    /// How `obj` is adjusted.
+    pub fn tweak(&self, obj: Obj) -> Option<&Tweak> {
+        self.tweaks.iter().find(|t| t.0 == obj).map(|t| &t.1)
+    }
+    /// Adjust `obj`, inside any adjustment it has.
+    pub(crate) fn adjust(&mut self, obj: Obj, tweak: &Tweak) {
+        tweak::add(&mut self.tweaks, obj, tweak);
     }
     pub fn end(&self) -> Frac {
         self.time + self.dur
@@ -538,6 +560,8 @@ pub struct Tuplet {
     pub last: usize,
     /// Where it is written.
     pub span: Span,
+    /// The options every object takes.
+    pub tweak: Tw,
 }
 
 #[derive(Clone, Debug, Hash)]
@@ -550,6 +574,8 @@ pub struct Hairpin {
     /// How it looks, for `#cresc(…)` and `#dim(…)` (and `#<(…)` with
     /// options); `None`: a plain hairpin, `-<`.
     pub look: Option<Box<ast::CrescSpec>>,
+    /// The options every object takes.
+    pub tweak: Tw,
 }
 
 /// A line over a stretch of music (`#line(dashed)[ … ]`, `c4 #line@a … #endline@a`),
@@ -561,6 +587,8 @@ pub struct Line {
     pub spec: ast::LineSpec,
     /// Where it starts in the source.
     pub span: Span,
+    /// The options every object takes.
+    pub tweak: Tw,
 }
 
 /// A vertical line beside the chord of an event (`#vline`).
@@ -570,6 +598,8 @@ pub struct VLine {
     pub spec: ast::VLineSpec,
     /// Where it is written.
     pub span: Span,
+    /// The options every object takes.
+    pub tweak: Tw,
 }
 
 /// Spans that are open while a voice is read, by name (`None`: the unnamed
@@ -655,6 +685,8 @@ pub struct BarCount {
     pub scope: u32,
     /// Where it starts in the source.
     pub span: Span,
+    /// The options every object takes.
+    pub tweak: Tw,
 }
 
 /// A labelled line over a stretch of music: `sul G - - -`, `C V - - -┐`.
@@ -671,6 +703,8 @@ pub struct TextLine {
     pub scope: u32,
     /// Where it starts in the source.
     pub span: Span,
+    /// The options every object takes.
+    pub tweak: Tw,
 }
 
 /// One bar of one part (all staves of a part share their bars).
@@ -802,6 +836,9 @@ pub struct Staff {
     /// A staff of a player whose instruments need different kinds of staff
     /// (see [`crate::doubling`]).
     pub place: Option<StaffPlace>,
+    /// How its clefs, key and time signatures, tuning and capo labels are
+    /// adjusted, by time.
+    pub tweaks: Timed,
 }
 
 /// Where a staff belongs among those of a player who changes between
@@ -1119,6 +1156,8 @@ pub struct InstrumentChange {
     /// The rules in music it is under.
     pub scope: u32,
     pub span: Span,
+    /// How its texts are adjusted.
+    pub tweak: Tw,
 }
 
 impl Part {
@@ -1237,6 +1276,9 @@ pub struct Score {
     pub chord_spans: Vec<Span>,
     /// The rules in music each of `chords` is under.
     pub chord_scopes: Vec<u32>,
+    /// How barlines, bar numbers, voltas, marks and the system-wide chord
+    /// symbols are adjusted, by time.
+    pub tweaks: Timed,
     /// Players who share a staff in some systems and not in others.
     pub condensed: Vec<CondensedGroup>,
 }
@@ -1341,6 +1383,8 @@ struct TimeKeys {
     /// Where each change is written: its time, whether it is a key (else a
     /// meter) and its span.
     spans: Vec<(Frac, bool, Span)>,
+    /// How the signatures are adjusted.
+    tweaks: Timed,
     /// Polymeter alignment: the mode and the reference (top) part's meters.
     align: Option<(Align, Vec<(Frac, TimeSig)>)>,
     /// Bars given their own length, by start: `#bar-length`, and `#partial`
@@ -1405,7 +1449,8 @@ impl TimeKeys {
             None => Frac::int(1),
         }
     }
-    fn written(&mut self, t: Frac, key: bool, span: Span) {
+    fn written(&mut self, t: Frac, key: bool, span: Span, tweak: Tw) {
+        set_tweak(&mut self.tweaks, t, if key { Obj::Key } else { Obj::Time }, tweak);
         self.spans.retain(|(tt, k, _)| *tt != t || *k != key);
         self.spans.push((t, key, span));
     }
@@ -1472,6 +1517,8 @@ struct Timeline {
     voltas: Vec<(Frac, String, u32, Span)>,
     /// The rules in `#global[ … ]` in effect from each time on.
     scopes: Vec<(Frac, u32)>,
+    /// How what is drawn at a time for every part is adjusted.
+    tweaks: Timed,
     /// Every part's cadenzas, by start (see [`survey`]).
     cadenzas: Vec<Cadenza>,
     /// Barlines any part writes in a free meter that every part shares.
@@ -1536,6 +1583,8 @@ pub(crate) struct CueReq {
     pub scope: u32,
     pub spec: ast::CueSpec,
     pub span: Span,
+    /// How its label is adjusted.
+    pub tweak: Tw,
 }
 
 impl Ctx<'_> {
@@ -1910,7 +1959,7 @@ fn add_technique_notes(v: &mut Voice) {
                     let steps = crate::parser::TOUCH_POINTS.iter().find(|p| p.0 == touch).map_or(7, |p| p.1);
                     let added: Vec<Head> = e.heads.iter().map(|h| {
                         let p = h.pitch.transpose(Interval::new(steps, touch as i32));
-                        Head { pitch: p, written: p, head: Notehead::DiamondOpen, look: ast::HeadLook { shape: None, color: h.look.color.clone() }, fingers: vec![], finger_src: vec![], string: None, string_written: false, force: false, ask_cautionary: false, written_accidental: false, ..h.clone() }
+                        Head { pitch: p, written: p, head: Notehead::DiamondOpen, look: ast::HeadLook { shape: None, color: h.look.color.clone(), tweak: None }, acc: None, fingers: vec![], finger_src: vec![], string: None, string_written: false, force: false, ask_cautionary: false, written_accidental: false, ..h.clone() }
                     }).collect();
                     e.heads.extend(added);
                 }
@@ -1921,7 +1970,7 @@ fn add_technique_notes(v: &mut Voice) {
                         let p = h.pitch.transpose(Interval::new(-steps, -semis));
                         Head { pitch: p, written: p, tie: false, fingers: vec![], finger_src: vec![], force: false, ask_cautionary: false, written_accidental: false, ..h.clone() }
                     }).collect();
-                    e.graces.push(GraceNote { heads, log: 3, slash: false, prebend: true });
+                    e.graces.push(GraceNote { heads, log: 3, slash: false, prebend: true, tweak: None });
                 }
                 _ => {}
             }
@@ -1985,6 +2034,25 @@ struct RawChange {
     /// The rules in music it is under.
     scope: u32,
     span: Span,
+    tweak: Tw,
+}
+
+/// A hairpin before its end is known: whether it grows, where it is
+/// written, its look and its adjustment.
+type OpenHairpin = (bool, Span, Option<Box<ast::CrescSpec>>, Tw);
+
+/// A `#sul`, `#barre` or technique line before its end is known.
+#[derive(Clone)]
+struct OpenLine {
+    role: &'static str,
+    label: String,
+    scope: u32,
+    /// The number of its first event.
+    start: usize,
+    /// The hand position before a barré.
+    before: Option<Option<u8>>,
+    span: Span,
+    tweak: Tw,
 }
 
 struct VoiceBuilder<'a, 'b> {
@@ -1997,20 +2065,25 @@ struct VoiceBuilder<'a, 'b> {
     factor: Frac,
     voice: Voice,
     /// A chord symbol for the next event, and the rules in music it is under.
-    pending_symbol: Option<(String, u32, Span)>,
-    pending_slurs: Vec<(Option<String>, Span)>,
+    pending_symbol: Option<(String, u32, Span, Tw)>,
+    pending_slurs: Vec<(Option<String>, Span, Tw)>,
     pending_beam: bool,
+    pending_beam_tweak: Tw,
+    /// How the next item is adjusted.
+    tweak_next: Tw,
+    /// As `Staff::tweaks`: clefs, tunings and capos.
+    staff_tweaks: Timed,
     pending_graces: Vec<GraceNote>,
-    pending_cmds: Vec<(Command, Span)>,
+    pending_cmds: Vec<(Command, Span, Tw)>,
     /// Commands for the next event (`#pedals`, `#manual`, `#drawbars`).
-    next_cmds: Vec<(Command, Span)>,
-    open_slurs: Vec<(Option<String>, usize, Span)>,
+    next_cmds: Vec<(Command, Span, Tw)>,
+    open_slurs: Vec<(Option<String>, usize, Span, Tw)>,
     /// Open hairpins by name (`None` = the unnamed one).
-    open_hairpins: OpenSpans<(bool, Span, Option<Box<ast::CrescSpec>>)>,
+    open_hairpins: OpenSpans<OpenHairpin>,
     /// Open lines by name; lines over bracketed music have names of their own.
-    open_lines_by_name: OpenSpans<(ast::LineSpec, Span)>,
+    open_lines_by_name: OpenSpans<(ast::LineSpec, Span, Tw)>,
     /// `#line(…)[ … ]` met before its first event: it starts at the next one.
-    pending_lines: Vec<(Option<String>, ast::LineSpec, Span)>,
+    pending_lines: Vec<(Option<String>, ast::LineSpec, Span, Tw)>,
     /// `#dynamics[ … ]` lines and the further voices of `#voices[ … ][ … ]`
     /// met in this voice, each to be built from where it was written.
     lines: Vec<(Lane, Vec<Item>)>,
@@ -2052,9 +2125,8 @@ struct VoiceBuilder<'a, 'b> {
     inst_changes: Vec<RawChange>,
     /// Texts for the next note (`#position(3)`).
     pending_texts: Vec<Markup>,
-    /// Open `#sul`/`#barre` lines: role, label, scope, first event, and the
-    /// hand position before a barré.
-    open_lines: Vec<(&'static str, String, u32, usize, Option<Option<u8>>, Span)>,
+    /// Open `#sul`/`#barre` lines.
+    open_lines: Vec<OpenLine>,
     /// How notes look from here on (`#set noteheads(…)` in music).
     look: ast::Look,
     /// The rules in music the notes are under, innermost last.
@@ -2154,7 +2226,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 if let Some(d) = instruments::lookup_drum(name, lines) {
                     let pos = if lines == 2 { d.pos * 2 } else { d.pos };
                     let p = Pitch::from_diatonic(34 + pos, 0);
-                    heads.push(Head { pitch: p, written: p, pos, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, written_accidental: false, tie: spec.tie.is_some(), head: d.head, string: None, fret: None, dead: false, finger_src: vec![], string_written: false, fingers: vec![], look: spec.look.clone(), bent: 0 });
+                    heads.push(Head { pitch: p, written: p, pos, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, written_accidental: false, tie: spec.tie.is_some(), head: d.head, string: None, fret: None, dead: false, finger_src: vec![], string_written: false, fingers: vec![], look: spec.look.clone(), acc: spec.acc.clone(), bent: 0 });
                     continue;
                 }
             }
@@ -2167,7 +2239,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 }
                 let dead = fret.is_none();
                 let head = if dead { Notehead::X } else { Notehead::Normal };
-                heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, written_accidental: false, tie: spec.tie.is_some(), head, string: Some(string), fret: None, dead, finger_src: spec.fingering.clone(), string_written: true, fingers: vec![], look: spec.look.clone(), bent: 0 });
+                heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, written_accidental: false, tie: spec.tie.is_some(), head, string: Some(string), fret: None, dead, finger_src: spec.fingering.clone(), string_written: true, fingers: vec![], look: spec.look.clone(), acc: spec.acc.clone(), bent: 0 });
                 continue;
             }
             // Pitches follow the concert key: in D major `f` is F♯, `fn` F♮.
@@ -2196,7 +2268,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     self.cx.warn(spec.span, format!("`s{n}` chooses a string, but {name} has no strings")).code(W0006).label("ignored");
                 }
             }
-            heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: spec.cautionary, force, written_accidental: spec.alter == Some(key_alter) && !self.cx.legacy_pitch, tie: spec.tie.is_some(), head: Notehead::Normal, string: spec.string, fret: None, dead: false, finger_src: spec.fingering.clone(), string_written: spec.string.is_some(), fingers: vec![], look: spec.look.clone(), bent: 0 });
+            heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: spec.cautionary, force, written_accidental: spec.alter == Some(key_alter) && !self.cx.legacy_pitch, tie: spec.tie.is_some(), head: Notehead::Normal, string: spec.string, fret: None, dead: false, finger_src: spec.fingering.clone(), string_written: spec.string.is_some(), fingers: vec![], look: spec.look.clone(), acc: spec.acc.clone(), bent: 0 });
         }
         heads
     }
@@ -2296,7 +2368,10 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
         ev.ottava_span = self.ottava_span;
         ev.auto_beam = self.auto_beam;
         ev.beat_groups = self.beat_groups.clone();
-        if let Some((s, scope, sp)) = self.pending_symbol.take() {
+        if let Some((s, scope, sp, tw)) = self.pending_symbol.take() {
+            if let Some(t) = tw {
+                ev.adjust(Obj::ChordSymbol, &t);
+            }
             ev.chord_symbol = Some(s);
             ev.chord_scope = scope;
             ev.chord_span = sp;
@@ -2304,31 +2379,39 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
         if self.pending_beam {
             ev.beam_start = true;
             self.pending_beam = false;
+            if let Some(t) = self.pending_beam_tweak.take() {
+                ev.adjust(Obj::Beam, &t);
+            }
         }
         ev.graces = std::mem::take(&mut self.pending_graces);
         if matches!(ev.kind, EvKind::Note | EvKind::Rest | EvKind::Slash) {
             ev.texts.extend(std::mem::take(&mut self.pending_texts));
         }
         let idx = self.voice.events.len();
-        for (id, sp) in std::mem::take(&mut self.pending_slurs) {
-            self.open_slurs.push((id, idx, sp));
+        for (id, sp, tw) in std::mem::take(&mut self.pending_slurs) {
+            self.open_slurs.push((id, idx, sp, tw));
         }
-        for (id, spec, sp) in std::mem::take(&mut self.pending_lines) {
-            self.open_lines_by_name.open(id, idx, (spec, sp));
+        for (id, spec, sp, tw) in std::mem::take(&mut self.pending_lines) {
+            self.open_lines_by_name.open(id, idx, (spec, sp, tw));
         }
-        for (cmd, span) in std::mem::take(&mut self.next_cmds) {
+        for (cmd, span, tweak) in std::mem::take(&mut self.next_cmds) {
             match cmd {
+                Command::Ottava(_) => {
+                    if let Some(t) = &tweak {
+                        ev.adjust(Obj::Ottava, t);
+                    }
+                }
                 Command::TextHere(ms) => {
-                    ev.texts.extend(ms.into_iter().map(|m| Markup { span: ast::Written(span), ..m }));
+                    ev.texts.extend(ms.into_iter().map(|m| Markup { span: ast::Written(span), tweak: tweak.clone(), ..m }));
                     // A registration goes outside the other texts at its note.
                     ev.texts.sort_by_key(|m| m.role == "registration");
                 }
                 Command::Drawbars(d) => {
-                    ev.drawbars.push(d);
+                    ev.drawbars.push(ast::DrawbarSpec { tweak, ..d });
                     ev.drawbar_spans.push(span);
                 }
                 Command::Pedals(p) => {
-                    let mut hp = HarpPedals { auto: p.auto, show: p.show, enclosure: p.enclosure, placement: p.placement, text: p.text, scope: p.scope, span, ..Default::default() };
+                    let mut hp = HarpPedals { auto: p.auto, show: p.show, enclosure: p.enclosure, placement: p.placement, text: p.text, scope: p.scope, span, tweak, ..Default::default() };
                     for (step, alter) in p.pedals {
                         hp.pedals[step as usize] = Some(alter);
                     }
@@ -2347,8 +2430,8 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
         }
         self.time = ev.end();
         self.voice.events.push(ev);
-        for (cmd, span) in std::mem::take(&mut self.pending_cmds) {
-            self.attach(cmd, span);
+        for (cmd, span, tweak) in std::mem::take(&mut self.pending_cmds) {
+            self.attach(cmd, span, tweak);
         }
     }
 
@@ -2360,7 +2443,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
 
     /// Divide the events from `first` on, the music of a `#tuplet`, into its
     /// tuplets. `self.factor` is the factor of the music around it.
-    fn group_tuplets(&mut self, first: usize, num: u32, den: u32, unit: Option<ast::Duration>, span: Span) {
+    fn group_tuplets(&mut self, first: usize, num: u32, den: u32, unit: Option<ast::Duration>, span: Span, tweak: Tw) {
         let ratio = self.factor * Frac::new(den as i64, num as i64);
         let scale = if self.in_cadenza { Frac::int(1) } else { self.tk.scale_at(self.voice.events[first].time) };
         // What cannot be divided: a note or rest, or a whole tuplet inside this one.
@@ -2393,7 +2476,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     continue;
                 }
                 let ti = self.voice.tuplets.len();
-                self.voice.tuplets.push(Tuplet { num, den, first: a, last: b, span });
+                self.voice.tuplets.push(Tuplet { num, den, first: a, last: b, span, tweak: tweak.clone() });
                 for e in &mut self.voice.events[a..=b] {
                     e.tuplet.get_or_insert(ti);
                 }
@@ -2558,7 +2641,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
 
     /// `#bar-repeat(bars, times: n)`: `bars × times` bars, each one bar of a
     /// repeat sign.
-    fn bar_repeat(&mut self, bars: u32, times: u32, span: Span) {
+    fn bar_repeat(&mut self, bars: u32, times: u32, span: Span, tweak: Tw) {
         let (start, len) = self.bar_bounds(self.time);
         if self.time != start {
             let rest = start + len - self.time;
@@ -2599,27 +2682,47 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
             for index in 0..bars {
                 self.wait();
                 let len = self.bar_bounds(self.time).1;
-                self.push_off_grid(Event::new(self.time, len, 1, 0, EvKind::BarRepeat { bars, index, run }, span));
+                let mut ev = Event::new(self.time, len, 1, 0, EvKind::BarRepeat { bars, index, run }, span);
+                if let Some(t) = &tweak {
+                    ev.adjust(Obj::Event, t);
+                }
+                self.push_off_grid(ev);
             }
         }
     }
 
     /// Attach a post-event command to the most recent event.
-    fn attach(&mut self, cmd: Command, span: Span) {
+    fn attach(&mut self, cmd: Command, span: Span, tweak: Tw) {
         let Some(idx) = self.voice.events.len().checked_sub(1) else {
-            self.pending_cmds.push((cmd, span));
+            self.pending_cmds.push((cmd, span, tweak));
             return;
         };
+        if let Command::Adjust { what, tweak, passage } = cmd {
+            self.adjust_last(what, &tweak, passage, span);
+            return;
+        }
         let (inst, fretted) = (self.instrument().map(|i| i.id), self.fretted());
         let ev = &mut self.voice.events[idx];
+        // What the adjustment of a mark without a record of its own is for.
+        let obj = match &cmd {
+            Command::Dynamic(d) => crate::commands::DYNAMICS.iter().find(|n| *n == d).map(|n| Obj::Dynamic(n)),
+            Command::Articulation(a) => Some(Obj::Art(*a)),
+            Command::Trill(_) => Some(Obj::Art(Articulation::Trill)),
+            Command::Technique(_) => Some(Obj::Technique(ev.techniques.len())),
+            Command::Pedal | Command::PedalUp => Some(Obj::Pedal),
+            _ => None,
+        };
+        if let (Some(obj), Some(t)) = (obj, &tweak) {
+            ev.adjust(obj, t);
+        }
         match cmd {
             Command::Dynamic(d) => {
                 ev.dynamics.push(d);
                 ev.dynamic_spans.push(span);
                 // A dynamic ends the unnamed hairpin only; named ones need `\!@name`.
-                if let Some((start, (cresc, hs, look))) = self.take_hairpin(&None) {
+                if let Some((start, (cresc, hs, look, tweak))) = self.take_hairpin(&None) {
                     if start < idx {
-                        self.voice.hairpins.push(Hairpin { start, end: idx, cresc, span: hs, look });
+                        self.voice.hairpins.push(Hairpin { start, end: idx, cresc, span: hs, look, tweak });
                     }
                 }
             }
@@ -2640,7 +2743,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 if ev.kind != EvKind::Note {
                     self.cx.warn(span, "a playing technique needs a note").code(W0024).label("on a rest");
                 } else {
-                    self.voice.text_lines.push(TextLine { start: idx, end: idx, role, label, scope, span });
+                    self.voice.text_lines.push(TextLine { start: idx, end: idx, role, label, scope, span, tweak });
                 }
             }
             Command::Trill(alter) => {
@@ -2654,6 +2757,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
             }
             Command::Markup(mut m) => {
                 m.span = ast::Written(span);
+                m.tweak = tweak;
                 // System text goes on the timeline: once per system, in every part.
                 if self.global && m.system == Some(false) {
                     self.cx.warn(span, "`system: false` has no effect here").code(W0006).note("text in `#global[ … ]` is always system text");
@@ -2675,7 +2779,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                             h.string = open_string(frets, ev.time, h.pitch);
                         }
                     }
-                    ev.finger_src.push(f);
+                    ev.finger_src.push(ast::Fingering { tweak, ..f });
                 }
             }
             Command::Notehead(look) => {
@@ -2683,12 +2787,12 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     self.cx.warn(span, "a notehead needs a note").code(W0013).label("on a rest");
                 } else {
                     for h in &mut ev.heads {
-                        h.look = ast::HeadLook { shape: look.shape.clone().or(h.look.shape.take()), color: look.color.clone().or(h.look.color.take()) };
+                        h.look = ast::HeadLook { shape: look.shape.clone().or(h.look.shape.take()), color: look.color.clone().or(h.look.color.take()), tweak: nest(h.look.tweak.take(), look.tweak.as_deref()) };
                     }
                 }
             }
             Command::Hand { right, scope } => {
-                ev.texts.push(Markup { text: if right { "right" } else { "left" }.into(), role: "hand", scope, span: ast::Written(span), ..Markup::default() });
+                ev.texts.push(Markup { text: if right { "right" } else { "left" }.into(), role: "hand", scope, span: ast::Written(span), tweak, ..Markup::default() });
             }
             Command::Pedal => (ev.pedal, ev.pedal_span) = (Some(true), span),
             Command::PedalUp => (ev.pedal, ev.pedal_span) = (Some(false), span),
@@ -2701,14 +2805,14 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     _ => unreachable!(),
                 };
                 // Starting a hairpin ends the open one with the same name.
-                if let Some((start, (c, hs, lk))) = self.open_hairpins.open(id, idx, (cresc, span, look)) {
+                if let Some((start, (c, hs, lk, tw))) = self.open_hairpins.open(id, idx, (cresc, span, look, tweak)) {
                     if start < idx {
-                        self.voice.hairpins.push(Hairpin { start, end: idx, cresc: c, span: hs, look: lk });
+                        self.voice.hairpins.push(Hairpin { start, end: idx, cresc: c, span: hs, look: lk, tweak: tw });
                     }
                 }
             }
             Command::HairpinEnd(id) => match self.open_hairpins.take(&id) {
-                Some((start, (cresc, hs, look))) if start < idx => self.voice.hairpins.push(Hairpin { start, end: idx, cresc, span: hs, look }),
+                Some((start, (cresc, hs, look, tweak))) if start < idx => self.voice.hairpins.push(Hairpin { start, end: idx, cresc, span: hs, look, tweak }),
                 Some((start, payload)) => {
                     // `\!` right after `\<` on the same note: end at the next note.
                     self.open_hairpins.open(id, start, payload);
@@ -2722,15 +2826,15 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
             },
             Command::LineOpen { id, spec, here: false } => {
                 // Like a hairpin: starting a line ends the open one with the same name.
-                if let Some((start, (spec, ls))) = self.open_lines_by_name.open(id, idx, (spec, span)) {
-                    self.voice.lines.push(Line { start, end: idx, spec, span: ls });
+                if let Some((start, (spec, ls, tweak))) = self.open_lines_by_name.open(id, idx, (spec, span, tweak)) {
+                    self.voice.lines.push(Line { start, end: idx, spec, span: ls, tweak });
                 }
             }
             Command::VLine(spec) => {
                 if ev.kind != EvKind::Note {
                     self.cx.warn(span, "a vertical line needs a note or chord").code(W0013).label("on a rest");
                 } else {
-                    self.voice.vlines.push(VLine { at: idx, spec, span });
+                    self.voice.vlines.push(VLine { at: idx, spec, span, tweak });
                 }
             }
             _ => {}
@@ -2747,7 +2851,58 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
         }
     }
 
-    fn take_hairpin(&mut self, id: &Option<String>) -> Option<(usize, (bool, Span, Option<Box<ast::CrescSpec>>))> {
+    /// Adjust `what` of the last event: of all the events that an item such
+    /// as `R*4` made.
+    fn adjust_last(&mut self, what: ast::Adjusted, tweak: &Tweak, passage: bool, span: Span) {
+        use ast::Adjusted;
+        let Some(last) = self.voice.events.last() else { return };
+        let (written, kind) = (last.span, last.kind);
+        let fits = match what {
+            Adjusted::Rest => matches!(kind, EvKind::Rest | EvKind::MeasureRest | EvKind::BarRepeat { .. }),
+            Adjusted::Dots => matches!(kind, EvKind::Note | EvKind::Rest | EvKind::Slash),
+            _ => matches!(kind, EvKind::Note | EvKind::Slash),
+        };
+        if !fits {
+            if !passage {
+                let (name, needs) = match what {
+                    Adjusted::Rest => ("rest", "a rest"),
+                    Adjusted::Dots => ("dots", "a note or rest"),
+                    Adjusted::Accidental => ("accidental", "a note"),
+                    Adjusted::Flag => ("flag", "a note"),
+                    Adjusted::Beam => ("beam", "a note"),
+                    Adjusted::Stem(_) => ("stem", "a note"),
+                    Adjusted::Note => ("note", "a note"),
+                };
+                self.cx.warn(span, format!("`#{name}` needs {needs} before it")).code(W0013).label("nothing to adjust here");
+            }
+            return;
+        }
+        let n = self.voice.events.iter().rev().take_while(|e| e.span == written && e.kind == kind).count().max(1);
+        let from = self.voice.events.len() - n;
+        for ev in &mut self.voice.events[from..] {
+            let obj = match what {
+                Adjusted::Note | Adjusted::Rest => Obj::Event,
+                Adjusted::Dots => Obj::Dots,
+                Adjusted::Flag => Obj::Flag,
+                Adjusted::Beam => Obj::Beam,
+                Adjusted::Stem(dir) => {
+                    if let Some(up) = dir {
+                        ev.stem = up.map(|up| if up { Dir::Up } else { Dir::Down });
+                    }
+                    Obj::Stem
+                }
+                Adjusted::Accidental => {
+                    for h in &mut ev.heads {
+                        h.acc = nest(h.acc.take(), Some(tweak));
+                    }
+                    continue;
+                }
+            };
+            ev.adjust(obj, tweak);
+        }
+    }
+
+    fn take_hairpin(&mut self, id: &Option<String>) -> Option<(usize, OpenHairpin)> {
         self.open_hairpins.take(id)
     }
 
@@ -2761,7 +2916,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
         }
         let Some(end) = self.voice.events.len().checked_sub(1) else { return };
         match self.open_lines_by_name.take(&id) {
-            Some((start, (spec, span))) => self.voice.lines.push(Line { start, end, spec, span }),
+            Some((start, (spec, span, tweak))) => self.voice.lines.push(Line { start, end, spec, span, tweak }),
             None => {
                 let name = id.map(|i| format!("@{i}")).unwrap_or_default();
                 self.cx.warn(span, format!("`#endline{name}` ends no line")).code(W0005).label("no line with this name is open");
@@ -2774,7 +2929,9 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
             if self.tl.cadenza_at(self.time).is_some() && Self::waits_for_cadenza(item) && Self::cadenza_next(&items[i..]) != Some(true) {
                 self.wait();
             }
+            let tweak = self.tweak_next.take();
             match item {
+                Item::Cmd { cmd: Command::TweakNext(t), .. } => self.tweak_next = Some(t.clone()),
                 Item::Note { pitch, dur, arts, span } => {
                     let heads = self.heads(std::slice::from_ref(pitch));
                     self.last_heads = heads.clone();
@@ -2828,7 +2985,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                         ev.heads = self
                             .last_heads
                             .iter()
-                            .map(|h| Head { force: false, ask_cautionary: false, written_accidental: false, finger_src: vec![], ..h.clone() })
+                            .map(|h| Head { force: false, ask_cautionary: false, written_accidental: false, finger_src: vec![], acc: None, look: ast::HeadLook { tweak: None, ..h.look.clone() }, ..h.clone() })
                             .collect();
                     }
                     if kind != EvKind::Skip {
@@ -2885,7 +3042,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     }
                     self.push_off_grid(Event::new(self.time, len, 1, 0, EvKind::Skip, *span));
                 }
-                Item::BarRepeat { bars, times, span } => self.bar_repeat(*bars, *times, *span),
+                Item::BarRepeat { bars, times, span } => self.bar_repeat(*bars, *times, *span, tweak),
                 Item::Slash { dur, arts, span } => {
                     self.repeat_kind = Some(EvKind::Slash);
                     let (log, dots, v) = match dur {
@@ -2919,11 +3076,16 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     while self.time < end {
                         self.wait();
                         let (log, dots, v) = self.to_next_beat();
-                        self.push_off_grid(Event::new(self.time, v, log, dots, EvKind::Slash, *span));
+                        let mut ev = Event::new(self.time, v, log, dots, EvKind::Slash, *span);
+                        if let Some(t) = &tweak {
+                            ev.adjust(Obj::Event, t);
+                        }
+                        self.push_off_grid(ev);
                     }
                 }
                 Item::Bar { kind, span } => {
                     self.bars.push((self.time, *kind, *span));
+                    set_tweak(&mut self.tl.tweaks, self.time, Obj::Barline, tweak);
                     if !self.in_cadenza && *kind != BarType::Dashed {
                         self.tk.barlines.push(self.time);
                     }
@@ -3012,18 +3174,22 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     }
                 }
                 Item::SlurStart { postfix: true, id, span } if !self.voice.events.is_empty() => {
-                    self.open_slurs.push((id.clone(), self.voice.events.len() - 1, *span));
+                    self.open_slurs.push((id.clone(), self.voice.events.len() - 1, *span, tweak));
                 }
-                Item::SlurStart { id, span, .. } => self.pending_slurs.push((id.clone(), *span)),
+                Item::SlurStart { id, span, .. } => self.pending_slurs.push((id.clone(), *span, tweak)),
                 Item::SlurEnd { id, span: end_span } => {
                     // Close the most recent slur with the same name (unnamed slurs nest).
                     let found = self.open_slurs.iter().rposition(|s| &s.0 == id);
                     match (found, self.voice.events.len().checked_sub(1)) {
                         (Some(i), Some(e)) => {
-                            let (_, s, sp) = self.open_slurs.remove(i);
+                            let (_, s, sp, tw) = self.open_slurs.remove(i);
                             if s < e {
                                 self.voice.slurs.push((s, e));
-                                self.voice.events[s].slur_spans.push(sp);
+                                let ev = &mut self.voice.events[s];
+                                if let Some(t) = tw {
+                                    ev.adjust(Obj::Slur(ev.slur_spans.len()), &t);
+                                }
+                                ev.slur_spans.push(sp);
                             }
                         }
                         _ => {
@@ -3038,7 +3204,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 Item::BeamStart { postfix: true } if !self.voice.events.is_empty() => {
                     self.voice.events.last_mut().unwrap().beam_start = true;
                 }
-                Item::BeamStart { .. } => self.pending_beam = true,
+                Item::BeamStart { .. } => (self.pending_beam, self.pending_beam_tweak) = (true, tweak),
                 Item::BeamEnd => {
                     if let Some(e) = self.voice.events.last_mut() {
                         e.beam_end = true;
@@ -3047,12 +3213,15 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 Item::Tie { span } => {
                     if let Some(e) = self.voice.events.last_mut() {
                         e.tie_span = *span;
+                        if let Some(t) = &tweak {
+                            e.adjust(Obj::Tie, t);
+                        }
                         for h in &mut e.heads {
                             h.tie = true;
                         }
                     }
                 }
-                Item::ChordSymbol(s, sp) => self.pending_symbol = Some((s.clone(), self.scope(), *sp)),
+                Item::ChordSymbol(s, sp) => self.pending_symbol = Some((s.clone(), self.scope(), *sp, tweak)),
                 Item::Tuplet { num, den, unit, items, span } => {
                     if *num == 0 || *den == 0 {
                         self.cx.error(*span, "a tuplet's ratio cannot be zero").code(E0202);
@@ -3064,7 +3233,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     self.run(items);
                     self.factor = saved;
                     if self.voice.events.len() > first {
-                        self.group_tuplets(first, *num, *den, *unit, *span);
+                        self.group_tuplets(first, *num, *den, *unit, *span, tweak);
                     }
                 }
                 Item::Grace { items, slash } => {
@@ -3079,18 +3248,18 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                                     self.cx.error(*span, "no note to repeat").code(E0119).label("a duration on its own repeats the last note");
                                     continue;
                                 }
-                                (last.iter().map(|h| Head { force: false, ask_cautionary: false, written_accidental: false, finger_src: vec![], ..h.clone() }).collect(), *dur)
+                                (last.iter().map(|h| Head { force: false, ask_cautionary: false, written_accidental: false, finger_src: vec![], acc: None, look: ast::HeadLook { tweak: None, ..h.look.clone() }, ..h.clone() }).collect(), *dur)
                             }
                             _ => continue,
                         };
                         last = heads.clone();
                         let log = d.map(|d| d.log).unwrap_or(4).max(3);
-                        self.pending_graces.push(GraceNote { heads, log, slash: *slash, prebend: false });
+                        self.pending_graces.push(GraceNote { heads, log, slash: *slash, prebend: false, tweak: tweak.clone() });
                     }
                 }
-                Item::Cmd { cmd, span } => self.command(cmd.clone(), *span),
+                Item::Cmd { cmd, span } => self.command(cmd.clone(), *span, tweak),
                 // Attached to what comes next: the next spacer, or the line's end.
-                Item::Unattached { cmd, span } => self.pending_cmds.push((cmd.clone(), *span)),
+                Item::Unattached { cmd, span } => self.pending_cmds.push((cmd.clone(), *span, None)),
                 Item::Only { parts, items, .. } => {
                     if *parts == self.cx.part_score {
                         self.run(items);
@@ -3110,7 +3279,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                         }
                         e.note(format!("the parts are: {all}"));
                     } else if self.time > start {
-                        self.cues.push(CueReq { start, end: self.time, scope: self.scope(), spec: cue.clone(), span: *span });
+                        self.cues.push(CueReq { start, end: self.time, scope: self.scope(), spec: cue.clone(), span: *span, tweak });
                     } else {
                         self.cx.warn(*span, "an empty `#cue[…]` shows nothing").code(W0007).help("put the music it covers in the brackets, e.g. `#cue(@oboe)[R*2]`");
                     }
@@ -3129,7 +3298,8 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
         self.tk.lens.push((self.time, len, counted));
     }
 
-    fn command(&mut self, cmd: Command, span: Span) {
+    fn command(&mut self, cmd: Command, span: Span, tweak: Tw) {
+        let now = self.time;
         match cmd {
             Command::Look(look) => self.look = look,
             Command::RuleScope(_) | Command::RuleScopeEnd(_) => {
@@ -3145,18 +3315,18 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
             Command::Key { tonic, mode } => {
                 let k = Key { tonic: Pitch::new(tonic.step, tonic.absolute_alter(), 4), mode };
                 self.tk.set_key(self.time, k);
-                self.tk.written(self.time, true, span);
+                self.tk.written(self.time, true, span, tweak);
             }
             Command::KeyNone => {
                 self.tk.set_key(self.time, Key::open());
-                self.tk.written(self.time, true, span);
+                self.tk.written(self.time, true, span, tweak);
             }
             Command::Time(_) | Command::Partial(_) | Command::BarLength(..) if self.in_cadenza => {
                 self.cx.warn(span, "a cadenza has no meter").code(W0006).label("left out").help("write it after the cadenza");
             }
             Command::Time(spec) => {
                 self.tk.set_time(self.time, TimeSig::from_spec(&spec));
-                self.tk.written(self.time, false, span);
+                self.tk.written(self.time, false, span, tweak);
             }
             Command::Clef(name) => {
                 self.clefs_by_hand.retain(|(t, _)| *t != self.time);
@@ -3166,9 +3336,13 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     self.clefs.push((self.time, c));
                     self.clef_spans.retain(|(t, _)| *t != self.time);
                     self.clef_spans.push((self.time, span));
+                    set_tweak(&mut self.staff_tweaks, now, Obj::Clef, tweak);
                 }
             }
-            Command::Tempo(t) => self.tl.marks.push((self.time, Mark::Tempo(t), span)),
+            Command::Tempo(t) => {
+                self.tl.marks.push((self.time, Mark::Tempo(t), span));
+                set_tweak(&mut self.tl.tweaks, now, Obj::Tempo, tweak);
+            }
             Command::Partial(d) => {
                 if self.time.is_zero() {
                     self.tl.partial = Some(dur_value(d.log, d.dots));
@@ -3178,15 +3352,36 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
             }
             Command::BarLength(n, d) => self.set_bar_length(Frac::new(n as i64, d as i64), true, "bar-length", span),
             // Empty label = automatic; numbered once the bars are known.
-            Command::Rehearsal { label, enclosure, scope } => self.tl.marks.push((self.time, Mark::Rehearsal(label.clone().unwrap_or_default(), enclosure.clone(), scope), span)),
-            Command::Segno => self.tl.marks.push((self.time, Mark::Segno, span)),
-            Command::Coda => self.tl.marks.push((self.time, Mark::Coda, span)),
+            Command::Rehearsal { label, enclosure, scope } => {
+                self.tl.marks.push((self.time, Mark::Rehearsal(label.clone().unwrap_or_default(), enclosure.clone(), scope), span));
+                set_tweak(&mut self.tl.tweaks, now, Obj::Rehearsal, tweak);
+            }
+            Command::Segno => {
+                self.tl.marks.push((self.time, Mark::Segno, span));
+                set_tweak(&mut self.tl.tweaks, now, Obj::Segno, tweak);
+            }
+            Command::Coda => {
+                self.tl.marks.push((self.time, Mark::Coda, span));
+                set_tweak(&mut self.tl.tweaks, now, Obj::Coda, tweak);
+            }
+            Command::BarNumber => {
+                let bar = self.bar_bounds(now).0;
+                set_tweak(&mut self.tl.tweaks, bar, Obj::BarNumber, tweak);
+            }
             Command::Break => self.tl.breaks.push((self.time, span)),
-            Command::Volta(s) => self.tl.voltas.push((self.time, s, self.scope(), span)),
+            Command::Volta(s) => {
+                self.tl.voltas.push((self.time, s, self.scope(), span));
+                set_tweak(&mut self.tl.tweaks, now, Obj::Volta, tweak);
+            }
             Command::StemUp => self.stem = Some(Dir::Up),
             Command::StemDown => self.stem = Some(Dir::Down),
             Command::StemAuto => self.stem = None,
-            Command::Ottava(n) => (self.ottava, self.ottava_by_hand, self.ottava_span, self.ottava_scope) = (n, Some(true), span, self.scope()),
+            Command::Ottava(n) => {
+                (self.ottava, self.ottava_by_hand, self.ottava_span, self.ottava_scope) = (n, Some(true), span, self.scope());
+                if tweak.is_some() {
+                    self.next_cmds.push((cmd, span, tweak));
+                }
+            }
             Command::OttavaAuto => (self.ottava, self.ottava_by_hand, self.ottava_span, self.ottava_scope) = (0, Some(false), span, self.scope()),
             Command::AutoBeam(on) => self.auto_beam = on,
             Command::BeamGroups(g) => self.beat_groups = g,
@@ -3234,6 +3429,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                         frets.tunings.push((now, t));
                         frets.tuning_spans.retain(|(tt, _)| *tt != now);
                         frets.tuning_spans.push((now, span));
+                        set_tweak(&mut self.staff_tweaks, now, Obj::Tuning, tweak);
                     }
                     Err(e) => {
                         self.cx.error(tspan, e).code(E0201);
@@ -3248,17 +3444,18 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     f.capos.sort_by_key(|c| c.0);
                     f.capo_spans.retain(|(t, _)| *t != now);
                     f.capo_spans.push((now, span));
+                    set_tweak(&mut self.staff_tweaks, now, Obj::Capo, tweak);
                 }
                 (_, None) => {
                     let p = self.part_name.clone();
                     self.cx.warn(span, "`#capo` applies to fretted instruments").code(W0006).label(format!("{p} is not one"));
                 }
             },
-            Command::Pedals(_) | Command::TextHere(_) | Command::Drawbars(_) => self.next_cmds.push((cmd, span)),
+            Command::Pedals(_) | Command::TextHere(_) | Command::Drawbars(_) => self.next_cmds.push((cmd, span, tweak)),
             Command::ChangeInstrument { id, name, short, staff } => {
                 self.take_up(&id, span);
                 self.inst_changes.retain(|c| c.time != self.time);
-                self.inst_changes.push(RawChange { time: self.time, id, name, short, staff, scope: self.scope(), span });
+                self.inst_changes.push(RawChange { time: self.time, id, name, short, staff, scope: self.scope(), span, tweak });
             }
             Command::Position(p) => {
                 self.set_position(p);
@@ -3267,7 +3464,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 if fret.is_some() {
                     self.set_position(fret);
                 }
-                self.pending_texts.push(Markup { text: label, role: "position", placement: ast::Placement::Above, scope, span: ast::Written(span), ..Markup::default() });
+                self.pending_texts.push(Markup { text: label, role: "position", placement: ast::Placement::Above, scope, span: ast::Written(span), tweak, ..Markup::default() });
             }
             Command::LineStart { role, label, scope } => {
                 let mut before = None;
@@ -3281,10 +3478,10 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     }
                 }
                 let first = self.voice.events.len();
-                self.open_lines.push((role, label, scope, first, before, span));
+                self.open_lines.push(OpenLine { role, label, scope, start: first, before, span, tweak });
             }
             Command::CountStart { every, from, parens, scope } => {
-                self.open_counts.push(BarCount { start: self.time, end: self.time, every, from, parens, scope, span });
+                self.open_counts.push(BarCount { start: self.time, end: self.time, every, from, parens, scope, span, tweak });
             }
             Command::CountEnd => {
                 if let Some(mut c) = self.open_counts.pop() {
@@ -3294,22 +3491,38 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     }
                 }
             }
-            Command::LineOpen { id, spec, here: true } => self.pending_lines.push((id, spec, span)),
+            Command::LineOpen { id, spec, here: true } => self.pending_lines.push((id, spec, span, tweak)),
             Command::LineClose(id) => self.close_line(id, span),
             Command::LineEnd { role } => {
-                if let Some(i) = self.open_lines.iter().rposition(|l| l.0 == role) {
-                    let (role, label, scope, start, before, ls) = self.open_lines.remove(i);
+                if let Some(i) = self.open_lines.iter().rposition(|l| l.role == role) {
+                    let OpenLine { role, label, scope, start, before, span: ls, tweak } = self.open_lines.remove(i);
                     let end = self.voice.events.len();
                     if end > start {
-                        self.voice.text_lines.push(TextLine { start, end: end - 1, role, label, scope, span: ls });
+                        self.voice.text_lines.push(TextLine { start, end: end - 1, role, label, scope, span: ls, tweak });
                     }
                     if let Some(p) = before {
                         self.set_position(p);
                     }
                 }
             }
-            other => self.attach(other, span),
+            other => self.attach(other, span, tweak),
         }
+    }
+}
+
+/// Say how `obj` at `t` is adjusted; what was said before is forgotten.
+fn set_tweak(list: &mut Timed, t: Frac, obj: Obj, tweak: Tw) {
+    list.retain(|x| (x.0, x.1) != (t, obj));
+    if let Some(tw) = tweak {
+        list.push((t, obj, *tw));
+    }
+}
+
+/// The adjustment `inner`, inside `outer`.
+fn nest(inner: Tw, outer: Option<&Tweak>) -> Tw {
+    match outer {
+        Some(o) => Some(Box::new(inner.map_or_else(Tweak::default, |t| *t).within(o))),
+        None => inner,
     }
 }
 
@@ -3343,6 +3556,9 @@ fn new_builder<'a, 'b>(cx: &'a mut Ctx<'b>, tl: &'a mut Timeline, tk: &'a mut Ti
         pending_symbol: None,
         pending_slurs: vec![],
         pending_beam: false,
+        pending_beam_tweak: None,
+        tweak_next: None,
+        staff_tweaks: vec![],
         pending_graces: vec![],
         pending_cmds: vec![],
         next_cmds: vec![],
@@ -3481,7 +3697,7 @@ fn instrument_changes(start: &'static Instrument, staves: usize, name: &str, sho
     // The instruments played so far and on which staves, the latest last.
     let mut played: Vec<(&'static Instrument, usize)> = vec![(start, 0)];
     let mut slots = 1;
-    for RawChange { time, id, name: n, short: sh, staff, scope, span } in raw {
+    for RawChange { time, id, name: n, short: sh, staff, scope, span, tweak } in raw {
         let Some(new) = instruments::lookup(&id) else { continue };
         let (cur, slot) = *played.last().unwrap();
         let choice = staff.or_else(|| ast::StaffChange::parse(&style.instruments.staff)).unwrap_or(ast::StaffChange::Auto);
@@ -3512,7 +3728,7 @@ fn instrument_changes(start: &'static Instrument, staves: usize, name: &str, sho
             (full, abbr)
         };
         played.push((new, slot));
-        out.push(InstrumentChange { time, instrument: new, name: full, short: abbr, label, label_short, staff, slot, written: time, scope, span });
+        out.push(InstrumentChange { time, instrument: new, name: full, short: abbr, label, label_short, staff, slot, written: time, scope, span, tweak });
     }
     out
 }
@@ -3590,14 +3806,14 @@ fn place_instrument_changes(part: &mut Part, staves: &mut [Staff], style: &Style
             };
             if let Some(e) = target {
                 if !text.is_empty() {
-                    e.texts.push(ast::Markup { text, markup: true, system: Some(false), placement: ast::Placement::Above, fit_bar: true, role: "instrument-change", scope: c.scope, span: ast::Written(c.span), ..Default::default() });
+                    e.texts.push(ast::Markup { text, markup: true, system: Some(false), placement: ast::Placement::Above, fit_bar: true, role: "instrument-change", scope: c.scope, tweak: c.tweak.clone(), span: ast::Written(c.span), ..Default::default() });
                 }
             }
         }
         if !hidden.iter().any(|h| h == "instrument-label") {
             if let Some(e) = voice.events.iter_mut().find(|e| e.kind == EvKind::Note && e.time >= c.time) {
                 if !c.label.is_empty() {
-                    e.texts.insert(0, ast::Markup { text: c.label.clone(), system: Some(false), placement: ast::Placement::Above, role: "instrument-label", scope: c.scope, span: ast::Written(c.span), ..Default::default() });
+                    e.texts.insert(0, ast::Markup { text: c.label.clone(), system: Some(false), placement: ast::Placement::Above, role: "instrument-label", scope: c.scope, tweak: c.tweak.clone(), span: ast::Written(c.span), ..Default::default() });
                 }
             }
         }
@@ -4241,7 +4457,7 @@ fn assign_lyrics(v: &mut Voice, verse: usize, verses: usize, vdef: &ast::Verse) 
             continue;
         }
         let label = label.take();
-        e.lyrics[verse] = Some(Lyric { text: s.text.clone(), hyphen: s.hyphen, extend_until: None, label, scope: s.scope, span: s.span });
+        e.lyrics[verse] = Some(Lyric { text: s.text.clone(), hyphen: s.hyphen, extend_until: None, label, scope: s.scope, span: s.span, tweak: s.tweak.clone() });
     }
     // Extenders: a syllable without hyphen followed by more notes before the next syllable.
     let n = v.events.len();

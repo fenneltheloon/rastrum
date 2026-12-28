@@ -299,6 +299,7 @@ impl<'a> Engraver<'a> {
                 mark_spans: vec![],
                 chord_spans: vec![],
                 chord_scopes: vec![],
+                tweaks: s.tweaks.iter().filter(|x| x.0 >= w.from && x.0 <= w.end).cloned().collect(),
                 // Who is shown is worked out; only that there are such players.
                 condensed: s.condensed.iter().map(|_| CondensedGroup { holds: vec![], staves: vec![] }).collect(),
             },
@@ -406,6 +407,7 @@ impl<'a> Engraver<'a> {
             divisi: st.divisi,
             ossia: st.ossia.clone(),
             place: st.place.clone(),
+            tweaks: st.tweaks.iter().filter(|x| inside(x.0)).cloned().collect(),
         }));
         origins
     }

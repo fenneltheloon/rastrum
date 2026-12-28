@@ -78,6 +78,12 @@ pub const GLYPH_NAMES: &[&str] = &[
     "articStaccatissimoAbove", "articStaccatissimoBelow", "articTenutoStaccatoAbove",
     "articTenutoStaccatoBelow", "articAccentStaccatoAbove", "articAccentStaccatoBelow",
     "articMarcatoStaccatoAbove", "articMarcatoStaccatoBelow",
+    "fermataShortAbove", "fermataShortBelow", "fermataLongAbove", "fermataLongBelow",
+    "fermataVeryShortAbove", "fermataVeryShortBelow", "fermataVeryLongAbove", "fermataVeryLongBelow",
+    "fermataShortHenzeAbove", "fermataShortHenzeBelow", "fermataLongHenzeAbove", "fermataLongHenzeBelow",
+    "breathMarkTick", "breathMarkUpbow", "breathMarkSalzedo", "caesuraCurved",
+    "caesuraShort", "caesuraSingleStroke", "caesuraThick", "ornamentTurnSlash",
+    "accidentalBracketLeft", "accidentalBracketRight",
     "fermataAbove", "fermataBelow", "breathMarkComma", "caesura",
     // ornaments
     "ornamentTrill", "ornamentTurn", "ornamentTurnInverted", "ornamentShortTrill", "ornamentMordent",

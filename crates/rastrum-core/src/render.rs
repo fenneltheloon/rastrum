@@ -13,6 +13,7 @@ use serde::Serialize;
 use crate::glyphs::{glyph, GlyphData};
 use crate::measure::{Extent, Text};
 use crate::rules::FieldValue;
+use crate::tweak::{self, Tweak};
 use crate::Diagnostic;
 
 #[derive(Clone, Debug, Serialize)]
@@ -60,6 +61,24 @@ pub struct TextItem {
     /// another one since (see `rules::resolve_fields`).
     #[serde(skip)]
     pub(crate) laid_out_scope: Option<u32>,
+    /// How it is adjusted (see [`crate::tweak`]).
+    #[serde(flatten)]
+    pub fx: TextFx,
+}
+
+/// The adjustment of a text (`#expr(rotate: 10deg, opacity: 50%)[dolce]`):
+/// applied to the text as the host typeset it.
+#[derive(Clone, Debug, Default, Serialize, PartialEq)]
+pub struct TextFx {
+    /// The matrix `[a, b, c, d]` (as in SVG) about the point the text is
+    /// placed by, (`x`, `y`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transform: Option<[f64; 4]>,
+    /// `#rrggbb`: wins over the colour rules give it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opacity: Option<f64>,
 }
 
 impl TextItem {
@@ -512,18 +531,68 @@ pub fn text_elements(texts: &[TextItem], font: &str) -> String {
             _ => "",
         };
         let plain = if !t.plain.is_empty() { t.plain.clone() } else if t.markup { markup_plain(&t.text) } else { t.text.clone() };
+        let adjusted = t.fx != TextFx::default();
+        let ink = t.fx.color.as_deref().unwrap_or("#000");
+        if adjusted {
+            let m = t.fx.transform.unwrap_or([1.0, 0.0, 0.0, 1.0]);
+            // About the text's own point.
+            let m = [m[0], m[1], m[2], m[3], t.x - m[0] * t.x - m[2] * t.y, t.y - m[1] * t.x - m[3] * t.y];
+            s.push_str(&open_group(&Fx { matrix: m, color: t.fx.color.clone(), opacity: t.fx.opacity.unwrap_or(1.0) }));
+        }
         write!(s, r#"<text x="{}" y="{}" font-size="{}" text-anchor="{}"{style}>{}</text>"#, f(t.x), f(t.y), f(t.size), t.anchor, escape(&plain)).unwrap();
         if let Some(e) = &t.enclosure {
             let [x0, y0, x1, y1] = e.rect;
             if e.shape == "circle" {
-                write!(s, r##"<ellipse cx="{}" cy="{}" rx="{}" ry="{}" fill="none" stroke="#000" stroke-width="{}"/>"##, f((x0 + x1) / 2.0), f((y0 + y1) / 2.0), f(e.rx), f(e.ry), f(e.stroke)).unwrap();
+                write!(s, r##"<ellipse cx="{}" cy="{}" rx="{}" ry="{}" fill="none" stroke="{ink}" stroke-width="{}"/>"##, f((x0 + x1) / 2.0), f((y0 + y1) / 2.0), f(e.rx), f(e.ry), f(e.stroke)).unwrap();
             } else {
-                write!(s, r##"<rect x="{}" y="{}" width="{}" height="{}" fill="none" stroke="#000" stroke-width="{}"/>"##, f(x0), f(y0), f(x1 - x0), f(y1 - y0), f(e.stroke)).unwrap();
+                write!(s, r##"<rect x="{}" y="{}" width="{}" height="{}" fill="none" stroke="{ink}" stroke-width="{}"/>"##, f(x0), f(y0), f(x1 - x0), f(y1 - y0), f(e.stroke)).unwrap();
             }
+        }
+        if adjusted {
+            s.push_str("</g>");
         }
     }
     s.push_str("</g>");
     s
+}
+
+/// What a group of drawn elements is adjusted by.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fx {
+    pub matrix: [f64; 6],
+    /// Wins over the colours set inside the group.
+    pub color: Option<String>,
+    pub opacity: f64,
+}
+
+/// The opening tag of the group for `fx`.
+fn open_group(fx: &Fx) -> String {
+    let mut s = String::from("<g");
+    let m = fx.matrix;
+    if m != [1.0, 0.0, 0.0, 1.0, 0.0, 0.0] {
+        // More digits for the factors: they apply to coordinates of a
+        // hundred staff spaces and more.
+        let p = |v: f64| format!("{}", (v * 1e6).round() / 1e6 + 0.0);
+        write!(s, r#" transform="matrix({} {} {} {} {} {})""#, p(m[0]), p(m[1]), p(m[2]), p(m[3]), f(m[4]), f(m[5])).unwrap();
+    }
+    if fx.opacity < 1.0 {
+        write!(s, r#" opacity="{}""#, f(fx.opacity)).unwrap();
+    }
+    if let Some(c) = &fx.color {
+        write!(s, r#" fill="{c}" color="{c}""#).unwrap();
+    }
+    s.push('>');
+    s
+}
+
+/// How much a canvas held at some point (see [`Canvas::mark`]).
+#[derive(Clone, Debug)]
+pub struct Mark {
+    els: usize,
+    texts: usize,
+    boxes: usize,
+    links: usize,
+    bounds: [f64; 4],
 }
 
 #[derive(Clone, Debug)]
@@ -532,6 +601,8 @@ pub enum El {
     Line { x1: f64, y1: f64, x2: f64, y2: f64, w: f64, dash: Option<(f64, f64)> },
     Rect { x: f64, y: f64, w: f64, h: f64, stroke: Option<f64> },
     Path { d: String },
+    /// A path drawn as a line (dashed slurs).
+    Stroke { d: String, w: f64, dash: (f64, f64) },
     Poly { pts: Vec<(f64, f64)> },
     Ellipse { cx: f64, cy: f64, rx: f64, ry: f64, stroke: f64 },
     /// A white rectangle that hides what is under it (staff lines behind fret numbers).
@@ -541,6 +612,9 @@ pub enum El {
     /// What follows is drawn in this colour (`#rrggbb`), or in black again
     /// (`None`), until the next change.
     Color(Option<String>),
+    /// What follows, up to its `Close`, is adjusted.
+    Open(Box<Fx>),
+    Close,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -664,6 +738,13 @@ pub fn text_width(s: &str, size: f64, bold: bool) -> f64 {
     w * size
 }
 
+impl Mark {
+    /// The number of boxes at the mark.
+    pub(crate) fn boxes(&self) -> usize {
+        self.boxes
+    }
+}
+
 impl Canvas {
     pub fn new() -> Canvas {
         Canvas { min_y: f64::INFINITY, max_y: f64::NEG_INFINITY, min_x: f64::INFINITY, max_x: f64::NEG_INFINITY, ..Default::default() }
@@ -703,6 +784,71 @@ impl Canvas {
         let before = self.set_color(Some(color));
         f(self);
         self.set_color(before);
+    }
+
+    /// A point to adjust what is drawn after it from (see [`Canvas::adjust`]).
+    pub fn mark(&self) -> Mark {
+        Mark { els: self.els.len(), texts: self.texts.len(), boxes: self.boxes.len(), links: self.links.len(), bounds: [self.min_x, self.min_y, self.max_x, self.max_y] }
+    }
+
+    /// Draw with `f` and adjust what it drew by `tweak`. `anchor` is the
+    /// point the object is placed by, if it is not its centre.
+    pub fn tweaked<R>(&mut self, tweak: Option<&Tweak>, anchor: Option<(f64, f64)>, f: impl FnOnce(&mut Canvas) -> R) -> R {
+        let mark = self.mark();
+        let r = f(self);
+        self.adjust(&mark, tweak, anchor);
+        r
+    }
+
+    /// Adjust what was drawn since `mark` by `tweak` (see [`Canvas::tweaked`]).
+    /// The colour drawn in must be the same as at the mark.
+    pub fn adjust(&mut self, mark: &Mark, tweak: Option<&Tweak>, anchor: Option<(f64, f64)>) {
+        let Some(tweak) = tweak.filter(|t| !t.is_plain()) else { return };
+        let mut rect = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+        let include = |r: &mut [f64; 4], b: &[f64; 4]| *r = [r[0].min(b[0]), r[1].min(b[1]), r[2].max(b[2]), r[3].max(b[3])];
+        for b in &self.boxes[mark.boxes..] {
+            include(&mut rect, b);
+        }
+        if rect[0] > rect[2] {
+            return;
+        }
+        let m = tweak.matrix(rect, anchor);
+        let mut bounds = mark.bounds;
+        for b in &mut self.boxes[mark.boxes..] {
+            *b = tweak::transform_box(&m, *b);
+            include(&mut bounds, b);
+        }
+        [self.min_x, self.min_y, self.max_x, self.max_y] = bounds;
+        for l in &mut self.links[mark.links..] {
+            l.bbox = tweak::transform_box(&m, l.bbox);
+        }
+        if tweak.hide {
+            self.els.truncate(mark.els);
+            self.texts.truncate(mark.texts);
+            return;
+        }
+        if self.els.len() > mark.els {
+            self.els.insert(mark.els, El::Open(Box::new(Fx { matrix: m, color: tweak.color.clone(), opacity: tweak.opacity })));
+            self.els.push(El::Close);
+        }
+        for t in &mut self.texts[mark.texts..] {
+            let (x, y) = tweak::apply(&m, (t.x, t.y));
+            if let Some(e) = &mut t.enclosure {
+                let (dx, dy) = (x - t.x, y - t.y);
+                e.rect = [e.rect[0] + dx, e.rect[1] + dy, e.rect[2] + dx, e.rect[3] + dy];
+            }
+            (t.x, t.y) = (x, y);
+            let inner = t.fx.transform.unwrap_or([1.0, 0.0, 0.0, 1.0]);
+            let all = tweak::multiply(&m, &[inner[0], inner[1], inner[2], inner[3], 0.0, 0.0]);
+            let all = [all[0], all[1], all[2], all[3]];
+            t.fx.transform = (all != [1.0, 0.0, 0.0, 1.0]).then_some(all);
+            if t.fx.color.is_none() {
+                t.fx.color = tweak.color.clone();
+            }
+            if tweak.opacity < 1.0 {
+                t.fx.opacity = Some(t.fx.opacity.unwrap_or(1.0) * tweak.opacity);
+            }
+        }
     }
 
     /// Record that what was drawn since `boxes` held `from` boxes is the event
@@ -809,6 +955,19 @@ impl Canvas {
         self.els.push(El::Path { d });
     }
 
+    /// A dashed or dotted curve (editorial ties and slurs) from (x1,y1) to
+    /// (x2,y2) bulging by `h`, `w` thick, `on` and `off` the dash and gap.
+    #[allow(clippy::too_many_arguments)]
+    pub fn curve_dashed(&mut self, x1: f64, y1: f64, x2: f64, y2: f64, h: f64, w: f64, on: f64, off: f64) {
+        let dx = x2 - x1;
+        let (c1y, c2y) = (y1 + (y2 - y1) * 0.25 + h, y2 - (y2 - y1) * 0.25 + h);
+        let d = format!("M{} {} C{} {} {} {} {} {}", f(x1), f(y1), f(x1 + dx * 0.25), f(c1y), f(x2 - dx * 0.25), f(c2y), f(x2), f(y2));
+        self.grow(x1, y1, x2, y2);
+        let peak = (y1 + y2) / 2.0 + h * 0.75;
+        self.grow(x1, peak, x2, peak);
+        self.els.push(El::Stroke { d, w, dash: (on, off) });
+    }
+
     pub fn text(&mut self, x: f64, y: f64, text: impl Into<String>, size: f64, anchor: &'static str, style: &'static str, role: &'static str) {
         self.enclosable(x, y, text.into(), size, anchor, style, role, "none");
     }
@@ -819,7 +978,7 @@ impl Canvas {
         let t = Text::plain(role, self.scope, &text, size).with(&self.fields).styled(style).enclosed(shape);
         let (e, probe) = (t.extent(), t.key().map(|k| (k, size)));
         self.grow_text(x, y, e, anchor);
-        self.texts.push(TextItem { x, y, text, size, anchor, style, role, markup: false, args: String::new(), scope: self.scope, enclosure: None, plain: String::new(), probe, fields: self.fields.clone(), laid_out_scope: None });
+        self.texts.push(TextItem { x, y, text, size, anchor, style, role, markup: false, args: String::new(), scope: self.scope, enclosure: None, plain: String::new(), probe, fields: self.fields.clone(), laid_out_scope: None, fx: TextFx::default() });
     }
 
     /// Staff or system text: plain or Typst markup, with extra `text()`
@@ -833,7 +992,7 @@ impl Canvas {
             // Dynamic glyphs (`#p`) hang further below the baseline than letters.
             self.grow(x, y, x, y + 0.9);
         }
-        self.texts.push(TextItem { x, y, text: text.to_string(), size, anchor, style, role, markup, args: args.to_string(), scope: self.scope, enclosure: None, plain: String::new(), probe, fields: self.fields.clone(), laid_out_scope: None });
+        self.texts.push(TextItem { x, y, text: text.to_string(), size, anchor, style, role, markup, args: args.to_string(), scope: self.scope, enclosure: None, plain: String::new(), probe, fields: self.fields.clone(), laid_out_scope: None, fx: TextFx::default() });
     }
 
     /// Draw texts with these fields (see [`crate::rules::Field`]).
@@ -904,7 +1063,7 @@ impl Canvas {
             _ => x,
         };
         self.grow(x0, y - d.top.max(0.6) * size, x0 + w, y - d.bottom.min(0.0) * size);
-        self.texts.push(TextItem { x, y, text: d.markup.clone(), size, anchor, style: "normal", role: "chord", markup: true, args: String::new(), scope: self.scope, enclosure: None, plain: d.plain.clone(), probe: None, fields: self.fields.clone(), laid_out_scope: None });
+        self.texts.push(TextItem { x, y, text: d.markup.clone(), size, anchor, style: "normal", role: "chord", markup: true, args: String::new(), scope: self.scope, enclosure: None, plain: d.plain.clone(), probe: None, fields: self.fields.clone(), laid_out_scope: None, fx: TextFx::default() });
     }
 
     fn grow_text(&mut self, x: f64, y: f64, e: Extent, anchor: &str) {
@@ -932,11 +1091,18 @@ impl Canvas {
                 El::Line { x1, y1, x2, y2, w, dash } => El::Line { x1: x1 + dx, y1: y1 + dy, x2: x2 + dx, y2: y2 + dy, w, dash },
                 El::Rect { x, y, w, h, stroke } => El::Rect { x: x + dx, y: y + dy, w, h, stroke },
                 El::Path { d } => El::Path { d: translate_path(&d, dx, dy) },
+                El::Stroke { d, w, dash } => El::Stroke { d: translate_path(&d, dx, dy), w, dash },
                 El::Poly { pts } => El::Poly { pts: pts.into_iter().map(|(x, y)| (x + dx, y + dy)).collect() },
                 El::Ellipse { cx, cy, rx, ry, stroke } => El::Ellipse { cx: cx + dx, cy: cy + dy, rx, ry, stroke },
                 El::Erase { x, y, w, h } => El::Erase { x: x + dx, y: y + dy, w, h },
                 El::RoundRect { x, y, w, h, r, stroke } => El::RoundRect { x: x + dx, y: y + dy, w, h, r, stroke },
                 El::Color(c) => El::Color(c),
+                El::Open(mut fx) => {
+                    let m = tweak::multiply(&fx.matrix, &[1.0, 0.0, 0.0, 1.0, -dx, -dy]);
+                    fx.matrix = tweak::multiply(&[1.0, 0.0, 0.0, 1.0, dx, dy], &m);
+                    El::Open(fx)
+                }
+                El::Close => El::Close,
             });
         }
         // The other canvas ends in its own colour: go back to this one's.
@@ -976,11 +1142,18 @@ impl Canvas {
                 El::Line { x1, y1, x2, y2, w, dash } => El::Line { x1: sc(x1), y1: sc(y1), x2: sc(x2), y2: sc(y2), w: sc(w), dash: dash.map(|(a, b)| (sc(a), sc(b))) },
                 El::Rect { x, y, w, h, stroke } => El::Rect { x: sc(x), y: sc(y), w: sc(w), h: sc(h), stroke: stroke.map(sc) },
                 El::Path { d } => El::Path { d: scale_path(&d, k) },
+                El::Stroke { d, w, dash } => El::Stroke { d: scale_path(&d, k), w: sc(w), dash: (sc(dash.0), sc(dash.1)) },
                 El::Poly { pts } => El::Poly { pts: pts.into_iter().map(|(x, y)| (sc(x), sc(y))).collect() },
                 El::Ellipse { cx, cy, rx, ry, stroke } => El::Ellipse { cx: sc(cx), cy: sc(cy), rx: sc(rx), ry: sc(ry), stroke: sc(stroke) },
                 El::Erase { x, y, w, h } => El::Erase { x: sc(x), y: sc(y), w: sc(w), h: sc(h) },
                 El::RoundRect { x, y, w, h, r, stroke } => El::RoundRect { x: sc(x), y: sc(y), w: sc(w), h: sc(h), r: sc(r), stroke: sc(stroke) },
                 El::Color(c) => El::Color(c),
+                El::Open(mut fx) => {
+                    fx.matrix[4] *= k;
+                    fx.matrix[5] *= k;
+                    El::Open(fx)
+                }
+                El::Close => El::Close,
             })
             .collect();
         out.texts = self
@@ -1033,18 +1206,39 @@ impl Canvas {
             write!(s, r#"<path id="{}" d="{}"/>"#, glyph_id(name), g.path).unwrap();
         }
         s.push_str("</defs><g fill=\"#000\" stroke=\"none\" color=\"#000\">");
-        // A colour is a group round what is drawn in it.
-        let mut colored = false;
+        // A colour is a group round what is drawn in it, inside the group of
+        // an adjusted object, whose own colour wins.
+        let mut ink: Option<&String> = None;
+        let mut colored: Option<&String> = None;
+        let mut groups: Vec<bool> = vec![];
         for el in &self.els {
-            match el {
+            let want = match el {
                 El::Color(c) => {
-                    if colored {
-                        s.push_str("</g>");
-                    }
-                    colored = c.is_some();
-                    if let Some(c) = c {
-                        write!(s, r#"<g fill="{c}" color="{c}">"#).unwrap();
-                    }
+                    ink = c.as_ref();
+                    continue;
+                }
+                El::Open(_) | El::Close => None,
+                _ if groups.last() == Some(&true) => None,
+                _ => ink,
+            };
+            if want != colored {
+                if colored.is_some() {
+                    s.push_str("</g>");
+                }
+                if let Some(c) = want {
+                    write!(s, r#"<g fill="{c}" color="{c}">"#).unwrap();
+                }
+                colored = want;
+            }
+            match el {
+                El::Color(_) => {}
+                El::Open(fx) => {
+                    s.push_str(&open_group(fx));
+                    groups.push(fx.color.is_some() || groups.last() == Some(&true));
+                }
+                El::Close => {
+                    s.push_str("</g>");
+                    groups.pop();
                 }
                 El::Glyph { g, x, y, sx, sy } => {
                     if *sx == 1.0 && *sy == 1.0 {
@@ -1075,6 +1269,12 @@ impl Canvas {
                     .unwrap(),
                 },
                 El::Path { d } => write!(s, r#"<path d="{d}"/>"#).unwrap(),
+                El::Stroke { d, w, dash } => write!(
+                    s,
+                    r#"<path d="{d}" fill="none" stroke="currentColor" stroke-width="{}" stroke-linecap="{}" stroke-dasharray="{} {}"/>"#,
+                    f(*w), if dash.0 == 0.0 { "round" } else { "butt" }, f(dash.0), f(dash.1)
+                )
+                .unwrap(),
                 El::Ellipse { cx, cy, rx, ry, stroke } => write!(
                     s,
                     r##"<ellipse cx="{}" cy="{}" rx="{}" ry="{}" fill="none" stroke="currentColor" stroke-width="{}"/>"##,
@@ -1100,7 +1300,7 @@ impl Canvas {
                 }
             }
         }
-        if colored {
+        if colored.is_some() {
             s.push_str("</g>");
         }
         s.push_str("</g>");

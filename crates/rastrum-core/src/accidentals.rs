@@ -601,7 +601,8 @@ fn read_otherwise(seen: &HashMap<i32, Mark>, si: usize, read: (ClefKind, i8), p:
 
 fn set_head(h: &mut Head, show: bool, paren: bool, natural: bool) {
     h.accidental = show.then_some(h.written.alter);
-    h.cautionary = show && paren;
+    // `#accidental(parentheses: …)` has the last word.
+    h.cautionary = show && h.acc.as_ref().and_then(|t| t.flag("parentheses")).unwrap_or(paren);
     h.natural_prefix = show && natural;
 }
 

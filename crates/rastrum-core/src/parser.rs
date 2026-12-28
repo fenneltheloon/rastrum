@@ -26,6 +26,7 @@ use crate::commands::{self, CommandDoc};
 use crate::instruments;
 use crate::pitch::Mode;
 use crate::model::closest;
+use crate::tweak::{self, Tw, Tweak};
 use crate::source::{self, Loader, Sources, TypstKind, TypstSource};
 use crate::codes::*;
 use crate::diagnostic::Builder;
@@ -44,6 +45,7 @@ pub const HEADER_KEYS: &[&str] = &[
 /// ([`HEADER_KEYS`]) are set with `#set info(…)`; the old `#title[…]` is an error.
 pub const STRUCTURE: &[&str] = &[
     "part", "staff", "voice", "dynamics", "chords", "lyrics", "global", "movement", "tacet", "let", "include", "style", "score", "parts",
+    "lyric", "chord-symbol",
 ];
 
 /// The command spelling of an old bare statement, for the error message:
@@ -863,6 +865,10 @@ impl<'l> Parser<'l> {
                 }
             }
             "style" => self.old_style_block(start),
+            "lyric" | "chord-symbol" => {
+                self.skip_call_syntax();
+                self.misplaced(word, start);
+            }
             "staff" | "voice" | "dynamics" | "lyrics" => {
                 self.skip_call_syntax();
                 self.error(start, format!("`#{word}[ … ]` goes inside a part"))
@@ -1964,20 +1970,28 @@ impl<'l> Parser<'l> {
 
     /// After `#lyrics`: `(verse: "1.")[ … ]`.
     fn lyrics(&mut self, start: usize) -> Verse {
-        let label = self.verse_label();
+        let (label, tweak) = self.verse_label();
         let scope = self.scope;
-        let syllables = self.lyric_syllables(start);
+        let mut syllables = self.lyric_syllables(start);
         self.scope = scope;
+        if let Some(outer) = tweak {
+            for s in &mut syllables {
+                s.tweak = Some(Box::new(s.tweak.take().map_or_else(Tweak::default, |t| *t).within(&outer)));
+            }
+        }
         Verse { label, syllables }
     }
 
-    /// `(verse: "1.")` after `#lyrics`, if there.
-    fn verse_label(&mut self) -> Option<String> {
+    /// `(verse: "1.")` after `#lyrics`, if there: the label, and how the
+    /// syllables are adjusted.
+    fn verse_label(&mut self) -> (Option<String>, Tw) {
         if self.peek() != Some('(') {
-            return None;
+            return (None, None);
         }
         let mut label = None;
-        for a in &self.struct_args() {
+        let mut args = self.struct_args();
+        let tweak = commands::lookup("lyrics").and_then(|(entry, _)| self.take_tweak(&mut args, entry));
+        for a in &args {
             match (a.name.as_deref(), a.text.trim()) {
                 (Some("verse"), v) => label = Some(v.trim_start_matches('[').trim_end_matches(']').to_string()).filter(|v| !v.is_empty()),
                 (None, _) => {
@@ -1986,11 +2000,11 @@ impl<'l> Parser<'l> {
                 }
                 (Some(k), _) => {
                     let k = k.to_string();
-                    self.arg_error(a, format!("`#lyrics` has no option `{k}`")).label("unknown option").help("the only option is `verse`: `#lyrics(verse: \"2.\")[ … ]`");
+                    self.arg_error(a, format!("`#lyrics` has no option `{k}`")).label("unknown option").help("the options are `verse`, `#lyrics(verse: \"2.\")[ … ]`, and those every object takes (`color`, `scale`, …)");
                 }
             }
         }
-        label
+        (label, tweak)
     }
 
     fn lyric_syllables(&mut self, start: usize) -> Vec<Syllable> {
@@ -2038,7 +2052,22 @@ impl<'l> Parser<'l> {
                 self.rule_in_lyrics(kw, s);
                 continue;
             }
-            let text = if self.peek() == Some('"') {
+            let mut tweak = None;
+            let text = if self.at_hash("lyric") {
+                // `#lyric(color: red)[Glo-]`
+                self.pos += "#lyric".len();
+                let Some((entry, _)) = commands::lookup("lyric") else { continue };
+                let mut call = self.call(entry);
+                self.check_args("lyric", &call, entry);
+                tweak = call.tweak.take();
+                match call.body {
+                    Some(Content::Text(t)) if !t.trim().is_empty() => t.trim().to_string(),
+                    _ => {
+                        self.error(s, "`#lyric` needs its syllable in brackets").code(E0008).help("e.g. `#lyric(color: red)[Glo-]`");
+                        continue;
+                    }
+                }
+            } else if self.peek() == Some('"') {
                 self.string().unwrap_or_default()
             } else {
                 let s = self.pos;
@@ -2056,15 +2085,15 @@ impl<'l> Parser<'l> {
                 continue;
             }
             if text == "_" || text == "__" {
-                out.push(Syllable { text: String::new(), hyphen: false, skip: true, scope: self.scope, span: self.sp(s) });
+                out.push(Syllable { text: String::new(), hyphen: false, skip: true, scope: self.scope, tweak, span: self.sp(s) });
             } else if text == "--" || text == "-" {
                 if let Some(last) = out.last_mut() {
                     last.hyphen = true;
                 }
             } else if let Some(t) = text.strip_suffix('-') {
-                out.push(Syllable { text: t.to_string(), hyphen: true, skip: false, scope: self.scope, span: self.sp(s) });
+                out.push(Syllable { text: t.to_string(), hyphen: true, skip: false, scope: self.scope, tweak, span: self.sp(s) });
             } else {
-                out.push(Syllable { text, hyphen: false, skip: false, scope: self.scope, span: self.sp(s) });
+                out.push(Syllable { text, hyphen: false, skip: false, scope: self.scope, tweak, span: self.sp(s) });
             }
         }
     }
@@ -2252,10 +2281,22 @@ impl<'l> Parser<'l> {
                             }
                             // `<c g' #notehead(diamond)>`: this pitch's head.
                             self.skip_ws();
-                            while self.at_hash("notehead") || self.at_hash("head") {
+                            while self.at_hash("notehead") || self.at_hash("head") || self.at_hash("accidental") {
                                 let hs = self.pos;
                                 self.bump();
                                 let name = self.ident();
+                                if name == "accidental" {
+                                    // `<c# #accidental(dx: -0.3) e>`: this pitch's accidental.
+                                    let Some((entry, _)) = commands::lookup(&name) else { continue };
+                                    let mut call = self.call(entry);
+                                    self.check_args(&name, &call, entry);
+                                    if call.body.is_some() {
+                                        self.error(hs, "an accidental in a chord takes no music").code(E0008).help("write `<c# #accidental(dx: -0.3) e>`");
+                                    }
+                                    p.acc = call.tweak.take().or(p.acc);
+                                    self.skip_ws();
+                                    continue;
+                                }
                                 if let Some(look) = self.notehead_args(&name, hs) {
                                     p.look = merge_head(p.look, look);
                                 }
@@ -2360,7 +2401,7 @@ impl<'l> Parser<'l> {
                 } else {
                     name
                 };
-                let bare = commands::lookup(&target).is_some_and(|(c, _)| !c.takes_args() && c.body == commands::Body::None && target != "f");
+                let bare = commands::lookup(&target).is_some_and(|(c, _)| (c.is_mark() || !c.takes_args() && c.body == commands::Body::None) && target != "f");
                 let spelled = if bare { target.clone() } else { format!("#{target}") };
                 let is_dynamic = DYNAMICS.contains(&target.as_str()) || matches!(target.as_str(), "<" | ">" | "!");
                 let sp = self.g(start, start + 1);
@@ -2687,7 +2728,8 @@ impl<'l> Parser<'l> {
         let touches = self.attached_to_previous(start);
         self.pos += len;
         let after = self.peek();
-        let wants_args = (after == Some('(') && entry.takes_args()) || (after == Some('[') && entry.body != commands::Body::None);
+        // `(` and `[` after a bare mark start a slur or beam: `fermata( d)`.
+        let wants_args = self.at_args(entry) || (after == Some('[') && entry.body != commands::Body::None && !entry.is_mark() && articulation_named(entry.name()).is_none());
         if wants_args {
             let sp = self.g(start, start);
             self.error_in(start, start + name.len(), format!("`{name}` with {} needs its `#`", if after == Some('(') { "arguments" } else { "content" }))
@@ -2698,10 +2740,12 @@ impl<'l> Parser<'l> {
             self.error_in(start, start + name.len(), format!("missing space before `{name}`")).code(E0003).suggest(sp, " ", "it is separate from the note: add a space");
         }
         let canonical = canonical.to_string();
-        let call = if wants_args || (matches!(entry.name(), "cresc" | "dim" | "<" | ">" | "!" | "line" | "endline") && after == Some('@')) { self.call(entry) } else { Call::default() };
-        self.check_args(&name, &call, entry);
-        if let Some(item) = self.build_command(&canonical, &name, call, start) {
-            items.push(item);
+        let mut call = if wants_args || (matches!(entry.name(), "cresc" | "dim" | "<" | ">" | "!" | "line" | "endline") && after == Some('@')) { self.call(entry) } else { Call::default() };
+        if !self.adjusting_command(entry, &name, &mut call, start, items) {
+            self.check_args(&name, &call, entry);
+            if let Some(item) = self.build_command(&canonical, &name, call, start) {
+                items.push(item);
+            }
         }
         self.cmd_end = self.pos;
         true
@@ -2845,6 +2889,7 @@ impl<'l> Parser<'l> {
                     tab: None,
                     fingering: vec![],
                     look: Default::default(),
+                    acc: None,
                     tie: None,
                     span: self.sp(start),
                 });
@@ -2907,7 +2952,7 @@ impl<'l> Parser<'l> {
             }
         }
         let string = self.string_suffix();
-        Some(PitchSpec { step, alter, octave_marks, force_accidental: force, cautionary, drum: None, string, tab: None, fingering: vec![], look: Default::default(), tie: None, span: self.sp(start) })
+        Some(PitchSpec { step, alter, octave_marks, force_accidental: force, cautionary, drum: None, string, tab: None, fingering: vec![], look: Default::default(), acc: None, tie: None, span: self.sp(start) })
     }
 
     /// At a tab note: digits or `x`, then `s` and the string's number (`2s4`, `xs5`).
@@ -3025,6 +3070,7 @@ impl<'l> Parser<'l> {
             tab: Some(fret),
             fingering: vec![],
             look: Default::default(),
+            acc: None,
             tie: None,
             span: self.sp(start),
         })
@@ -3176,6 +3222,23 @@ impl<'l> Parser<'l> {
         if !top_level && self.dynamic_hairpin(&name, start, items) {
             return;
         }
+        if name == "chord-symbol" && !top_level && self.chord_symbols > 0 {
+            let Some((entry, _)) = commands::lookup(&name) else { return };
+            let mut call = self.call(entry);
+            self.check_args(&name, &call, entry);
+            match call.body {
+                Some(Content::Text(t)) if !t.trim().is_empty() => {
+                    if let Some(t) = call.tweak.take() {
+                        items.push(self.cmd(Command::TweakNext(t), start));
+                    }
+                    items.push(Item::ChordSymbol(t.trim().to_string(), self.sp(start)));
+                }
+                _ => {
+                    self.error(start, "`#chord-symbol` needs the symbol in brackets").code(E0008).help("e.g. `#chord-symbol(color: red)[C7]`");
+                }
+            }
+            return;
+        }
         if name == "voices" && !top_level {
             if let Some(v) = self.voices(start) {
                 items.push(v);
@@ -3224,6 +3287,10 @@ impl<'l> Parser<'l> {
                 return;
             }
             self.skip_call_syntax();
+            if matches!(name.as_str(), "lyric" | "chord-symbol") {
+                self.misplaced(&name, start);
+                return;
+            }
             let place = match name.as_str() {
                 "voice" => "nowhere now: write the voices together, `#voices[ e2 f ][ c2 d ]`",
                 "staff" | "lyrics" => "directly inside a `#part[ … ]` (lyrics may also go in a `#staff[ … ]`)",
@@ -3285,6 +3352,113 @@ impl<'l> Parser<'l> {
             return;
         }
         let mut call = self.call(entry);
+        if self.adjusting_command(entry, &name, &mut call, start, items) {
+            return;
+        }
+        // The adjustment goes right before what it adjusts.
+        let n = items.len();
+        if let Some(t) = call.tweak.take() {
+            items.push(self.cmd(Command::TweakNext(t), start));
+        }
+        let told = items.len();
+        self.place_command(entry, &canonical, &name, call, start, items);
+        if items.len() == told {
+            items.truncate(n);
+        }
+    }
+
+    /// `#lyric` or `#chord-symbol` outside its line.
+    fn misplaced(&mut self, name: &str, start: usize) {
+        let (line, eg) = if name == "lyric" { ("lyrics", "#lyrics[ #lyric(color: red)[Glo-] ri- a ]") } else { ("chords", "#chords[ #chord-symbol(color: red)[C7] s1 ]") };
+        self.error(start, format!("`#{name}` goes in a `#{line}[ … ]` line")).code(E0007).help(format!("e.g. `{eg}`"));
+    }
+
+    /// Commands that adjust what the shorthands write (`#note(…)`,
+    /// `#stem(length: 5)`, `#slur(…)[ … ]`), and marks written round music
+    /// (`#accent[ c4 d ]`: on each note). False if `entry` is none of them.
+    fn adjusting_command(&mut self, entry: &CommandDoc, written: &str, call: &mut Call, start: usize, items: &mut Vec<Item>) -> bool {
+        let name = entry.name();
+        let what = match name {
+            "note" => Adjusted::Note,
+            "rest" => Adjusted::Rest,
+            "accidental" => Adjusted::Accidental,
+            "dots" => Adjusted::Dots,
+            "flag" => Adjusted::Flag,
+            "beam" if call.body.is_none() => Adjusted::Beam,
+            "stem" if call.body.is_some() || call.tweak.is_some() => {
+                let dir = match call.get(0, "direction").cloned() {
+                    None => None,
+                    Some(a) => match a.text.as_str() {
+                        "up" => Some(Some(true)),
+                        "down" => Some(Some(false)),
+                        "auto" => Some(None),
+                        other => {
+                            let other = other.to_string();
+                            self.arg_error(&a, format!("unknown stem direction `{other}`")).help("expected up, down or auto");
+                            None
+                        }
+                    },
+                };
+                Adjusted::Stem(dir)
+            }
+            "slur" | "beam" | "tie" => {
+                self.check_args(written, call, entry);
+                if let Some(t) = call.tweak.take() {
+                    items.push(self.cmd(Command::TweakNext(t), start));
+                }
+                let span = self.sp(start);
+                let body = match call.body.take() {
+                    Some(Content::Music(m)) => Some(m),
+                    _ => None,
+                };
+                match (name, body) {
+                    ("tie", _) => items.push(Item::Tie { span }),
+                    ("beam", body) => {
+                        items.push(Item::BeamStart { postfix: false });
+                        items.extend(body.unwrap_or_default());
+                        items.push(Item::BeamEnd);
+                    }
+                    (_, Some(music)) => {
+                        self.line_count += 1;
+                        let id = Some(format!("\u{0}{}", self.line_count));
+                        items.push(Item::SlurStart { postfix: false, id: id.clone(), span });
+                        items.extend(music);
+                        items.push(Item::SlurEnd { id, span });
+                    }
+                    (_, None) => items.push(Item::SlurStart { postfix: true, id: call.span_id.take(), span }),
+                }
+                return true;
+            }
+            _ if articulation_named(name).is_some() && matches!(call.body, Some(Content::Music(_))) => {
+                self.check_args(written, call, entry);
+                let Some(Content::Music(music)) = call.body.take() else { return true };
+                let mut mark = vec![];
+                if let Some(t) = call.tweak.take() {
+                    mark.push(self.cmd(Command::TweakNext(t), start));
+                }
+                mark.extend(self.build_command(name, written, std::mem::take(call), start));
+                let rests = matches!(name, "fermata" | "breath" | "caesura");
+                items.extend(on_each(music, true, rests, &mark));
+                return true;
+            }
+            _ => return false,
+        };
+        self.check_args(written, call, entry);
+        let passage = matches!(call.body, Some(Content::Music(_)));
+        let tweak = call.tweak.take().unwrap_or_default();
+        if *tweak == Tweak::default() && !matches!(what, Adjusted::Stem(Some(_))) && call.args.is_empty() {
+            self.error(start, format!("`#{written}` needs an option")).code(E0008).help(format!("e.g. `#{written}(color: red)` or `#{written}(dy: -0.5)`"));
+        }
+        let cmd = self.cmd(Command::Adjust { what, tweak, passage }, start);
+        match call.body.take() {
+            Some(Content::Music(music)) => items.extend(on_each(music, what != Adjusted::Rest, matches!(what, Adjusted::Rest | Adjusted::Dots), std::slice::from_ref(&cmd))),
+            _ => items.push(cmd),
+        }
+        true
+    }
+
+    /// The items of a call that is none of the special forms above.
+    fn place_command(&mut self, entry: &CommandDoc, canonical: &str, name: &str, mut call: Call, start: usize, items: &mut Vec<Item>) {
         if canonical == "tab" {
             if let Some(Content::Music(group)) = call.body.take() {
                 // `#tab[3s5 8 2s4]`: a group of tab notes.
@@ -3296,14 +3470,14 @@ impl<'l> Parser<'l> {
             }
         }
         if canonical == "count" {
-            self.check_args(&name, &call, entry);
-            self.count_command(&name, call, start, items);
+            self.check_args(name, &call, entry);
+            self.count_command(name, call, start, items);
             return;
         }
         if let Some(role) = ["vibrato", "palm-mute", "let-ring"].into_iter().find(|r| *r == canonical) {
             if let Some(Content::Music(music)) = call.body.take() {
                 // `#palm-mute[ … ]`: a line over the music.
-                self.check_args(&name, &call, entry);
+                self.check_args(name, &call, entry);
                 let label = if role == "vibrato" { self.vibrato_width(&call).unwrap_or_default() } else { String::new() };
                 items.push(self.cmd(Command::LineStart { role, label, scope: self.scope }, start));
                 items.extend(music);
@@ -3311,15 +3485,15 @@ impl<'l> Parser<'l> {
                 return;
             }
         }
-        if matches!(canonical.as_str(), "sul" | "barre") {
-            self.check_args(&name, &call, entry);
-            self.line_command(&canonical, &name, call, start, items);
+        if matches!(canonical, "sul" | "barre") {
+            self.check_args(name, &call, entry);
+            self.line_command(canonical, name, call, start, items);
             return;
         }
         if canonical == "line" {
             if let Some(Content::Music(music)) = call.body.take() {
                 // `#line(…)[ … ]`: from the first note of the music to its last.
-                self.check_args(&name, &call, entry);
+                self.check_args(name, &call, entry);
                 let Some(spec) = self.line_spec(&call) else { return };
                 if call.span_id.is_some() || call.named("id").is_some() {
                     self.error(start, "a line over bracketed music needs no name").code(E0008).help("it ends with its music; name a line that starts and ends at notes: `c4 #line@a d e #endline@a`");
@@ -3332,8 +3506,8 @@ impl<'l> Parser<'l> {
                 return;
             }
         }
-        self.check_args(&name, &call, entry);
-        if let Some(item) = self.build_command(&canonical, &name, call, start) {
+        self.check_args(name, &call, entry);
+        if let Some(item) = self.build_command(canonical, name, call, start) {
             items.push(item);
         }
     }
@@ -3347,9 +3521,10 @@ impl<'l> Parser<'l> {
             self.bump();
             self.arg_list(&mut args);
         }
+        let tweak = self.take_tweak(&mut args, entry);
         let call = Call { args, ..Call::default() };
         self.check_args(written, &call, entry);
-        let mut look = HeadLook::default();
+        let mut look = HeadLook { tweak, ..HeadLook::default() };
         if let Some(a) = call.get(0, "shape").cloned() {
             look.shape = Some(self.look_value("noteheads.shape", &a)?);
         }
@@ -3357,7 +3532,7 @@ impl<'l> Parser<'l> {
             look.color = Some(self.look_value("noteheads.color", &a)?);
         }
         if look == HeadLook::default() {
-            self.error(start, format!("`#{written}` needs a shape or a colour")).code(E0008).help("e.g. `#notehead(x)`, `#notehead(diamond, color: red)` or `#notehead(color: blue)`");
+            self.error(start, format!("`#{written}` needs a shape, a colour or another option")).code(E0008).help("e.g. `#notehead(x)`, `#notehead(diamond, color: red)` or `#notehead(color: blue)`");
             return None;
         }
         Some(look)
@@ -3390,7 +3565,11 @@ impl<'l> Parser<'l> {
         self.look = look.clone();
         items.push(self.cmd(Command::Look(look), start));
         self.bump();
-        let music = self.music_seq(End::Char(']'));
+        let mut music = self.music_seq(End::Char(']'));
+        if head.tweak.is_some() {
+            let cmd = self.cmd(Command::Notehead(HeadLook { tweak: head.tweak, ..HeadLook::default() }), start);
+            music = on_each(music, true, false, &[cmd]);
+        }
         items.extend(music);
         self.restore_look(outer, items);
     }
@@ -3901,13 +4080,14 @@ impl<'l> Parser<'l> {
     /// commands without arguments leave them alone, so `c4#p( d e)` starts a slur.
     fn call(&mut self, entry: &CommandDoc) -> Call {
         let mut call = Call::default();
-        let named_span = matches!(entry.name(), "cresc" | "dim" | "<" | ">" | "!" | "line" | "endline");
+        let named_span = matches!(entry.name(), "cresc" | "dim" | "<" | ">" | "!" | "line" | "endline" | "slur");
         if named_span && self.peek() == Some('@') {
             call.span_id = self.span_id();
         }
-        if entry.takes_args() && self.peek() == Some('(') {
+        if self.at_args(entry) {
             self.bump();
             self.arg_list(&mut call.args);
+            call.tweak = self.take_tweak(&mut call.args, entry);
             // `#line(dashed)@a`: the name may follow the arguments too.
             if named_span && call.span_id.is_none() && self.peek() == Some('@') {
                 call.span_id = self.span_id();
@@ -3937,6 +4117,66 @@ impl<'l> Parser<'l> {
             });
         }
         call
+    }
+
+    /// At the `(` of a command's arguments. After a mark, which is mostly
+    /// written without, `(` may start a slur instead: `c4 #accent( d)`. It
+    /// holds arguments if they are named, or a choice the mark offers
+    /// (`#fermata(long)`), or if it is empty.
+    fn at_args(&self, entry: &CommandDoc) -> bool {
+        if self.peek() != Some('(') || !entry.takes_args() {
+            return false;
+        }
+        if !entry.is_mark() {
+            return true;
+        }
+        let inside = &self.rest()[1..];
+        let r = inside.trim_start();
+        let word = r.find(|c: char| !is_ident_char(c)).unwrap_or(r.len());
+        let after = r[word..].trim_start();
+        if word == 0 {
+            return r.starts_with(')');
+        }
+        if after.starts_with(':') {
+            return !after.starts_with(":|");
+        }
+        let choice = entry.positional().any(|p| choices(p.values).any(|c| c == &r[..word]));
+        after.starts_with([',', ')']) && (choice || word > 3 && r.len() == inside.len())
+    }
+
+    /// Take the options that adjust what `entry` draws out of `args`: those
+    /// every object takes, and the object's own that are read here.
+    fn take_tweak(&mut self, args: &mut Vec<Arg>, entry: &CommandDoc) -> Tw {
+        if !entry.object {
+            return None;
+        }
+        let mut t = Tweak::default();
+        let mut first = entry.positional().next().filter(|p| p.own);
+        for a in std::mem::take(args) {
+            let own = match &a.name {
+                Some(k) => entry.params.iter().find(|p| p.name == k),
+                None => first.take(),
+            };
+            match (own, a.name.as_deref()) {
+                (Some(p), _) if p.own => match own_value(p, a.text.trim()) {
+                    Ok(Some(v)) => {
+                        t.opts.retain(|o| o.0 != p.name);
+                        t.opts.push((p.name, v));
+                    }
+                    Ok(None) => {}
+                    Err(expected) => {
+                        self.arg_error(&a, format!("`{}` is not a value of `{}`", a.text.trim(), p.name)).help(format!("expected {expected}"));
+                    }
+                },
+                (None, Some(k)) if tweak::is_common(k) => {
+                    if let Err(expected) = t.set(k, &a.text) {
+                        self.arg_error(&a, format!("`{}` is not a value of `{k}`", a.text.trim())).help(format!("expected {expected}"));
+                    }
+                }
+                _ => args.push(a),
+            }
+        }
+        (t != Tweak::default()).then(|| Box::new(t))
     }
 
     /// Arguments after `(`: `value` or `name: value`, separated by commas.
@@ -4117,6 +4357,8 @@ impl<'l> Parser<'l> {
         } else {
             let n = items.len();
             self.hash_call(items, false);
+            // After its adjustment, if it has one.
+            let n = n + matches!(items.get(n), Some(Item::Cmd { cmd: Command::TweakNext(_), .. })) as usize;
             if let Some(Item::Cmd { cmd: Command::Fingering(f), .. }) = items.get_mut(n) {
                 if placement != Placement::Auto {
                     f.placement = placement;
@@ -4284,7 +4526,7 @@ impl<'l> Parser<'l> {
         for a in &call.args {
             match &a.name {
                 Some(k) if entry.param(k).is_none() => {
-                    let keys: Vec<&str> = entry.params.iter().map(|p| p.name).collect();
+                    let keys: Vec<&str> = entry.all_params().map(|p| p.name).collect();
                     let owned: Vec<String> = keys.iter().map(|k| k.to_string()).collect();
                     let near = closest(k, &owned).map(str::to_string);
                     let valid = if keys.is_empty() { "it takes no options".to_string() } else { format!("the options are: {}", keys.join(", ")) };
@@ -4297,6 +4539,10 @@ impl<'l> Parser<'l> {
                     let _ = e.note(valid);
                 }
                 Some(_) => {}
+                None if max == 0 && entry.params.is_empty() && entry.object => {
+                    let a = a.clone();
+                    self.arg_error(&a, format!("`#{name}` takes named options only")).help(format!("e.g. `#{name}(scale: 1.1)`"));
+                }
                 None if max == 0 && !entry.params.is_empty() => {
                     let a = a.clone();
                     let first = entry.params[0].name;
@@ -4932,7 +5178,7 @@ impl<'l> Parser<'l> {
                     }
                     None => None,
                 };
-                Command::Drawbars(DrawbarSpec { digits, manual, show, scope: self.scope })
+                Command::Drawbars(DrawbarSpec { digits, manual, show, scope: self.scope, tweak: None })
             }
             "8va" => Command::Ottava(1),
             "8vb" => Command::Ottava(-1),
@@ -4977,11 +5223,32 @@ impl<'l> Parser<'l> {
                     Some("down") => Command::StemDown,
                     Some("auto") => Command::StemAuto,
                     _ => {
-                        self.error(start, "expected `#stem(up)`, `#stem(down)` or `#stem(auto)`").code(E0008);
+                        self.error(start, "expected `#stem(up)`, `#stem(down)` or `#stem(auto)`").code(E0008).help("or adjust the stem of the note before: `#stem(length: 5)`");
                         return None;
                     }
                 }
             }
+            "barline" => {
+                let kind = match call.get(0, "kind").cloned() {
+                    None => BarType::Single,
+                    Some(a) => match a.text.trim() {
+                        "single" | "|" => BarType::Single,
+                        "double" | "||" => BarType::Double,
+                        "final" | "|." => BarType::Final,
+                        "dashed" | "|!" => BarType::Dashed,
+                        "repeat-start" | "|:" => BarType::RepeatStart,
+                        "repeat-end" | ":|" => BarType::RepeatEnd,
+                        "repeat-both" | ":|:" => BarType::RepeatBoth,
+                        other => {
+                            let other = other.to_string();
+                            self.arg_error(&a, format!("unknown barline `{other}`")).help("expected single, double, final, dashed, repeat-start, repeat-end or repeat-both");
+                            BarType::Single
+                        }
+                    },
+                };
+                return Some(Item::Bar { kind, span: self.sp(start) });
+            }
+            "bar-number" => Command::BarNumber,
             "only" => {
                 let parts = match call.named("in").cloned() {
                     Some(a) => match a.text.as_str() {
@@ -5273,6 +5540,8 @@ struct Call {
     body: Option<Content>,
     /// `@name` after a hairpin command.
     span_id: Option<String>,
+    /// The options that adjust the object, taken out of `args`.
+    tweak: Tw,
 }
 
 impl Call {
@@ -6120,5 +6389,76 @@ mod tab_tests {
 
 /// A notehead written on a pitch, over an earlier one on the same pitch.
 fn merge_head(old: HeadLook, new: HeadLook) -> HeadLook {
-    HeadLook { shape: new.shape.or(old.shape), color: new.color.or(old.color) }
+    HeadLook { shape: new.shape.or(old.shape), color: new.color.or(old.color), tweak: new.tweak.or(old.tweak) }
+}
+
+/// The choices in the `values` of a parameter: `up | down | auto`.
+fn choices(values: &str) -> impl Iterator<Item = &str> {
+    values.split('|').map(str::trim)
+}
+
+/// The value of an option read into an adjustment, checked against its
+/// `values`; `None` for `auto`. The error says what was expected.
+fn own_value(p: &commands::Param, v: &str) -> Result<Option<String>, String> {
+    match p.values {
+        "bool" => match v {
+            "true" | "on" | "yes" => Ok(Some("true".into())),
+            "false" | "off" | "no" => Ok(Some("false".into())),
+            _ => Err("`true` or `false`".into()),
+        },
+        "number" => match v.parse::<f64>() {
+            Ok(n) if n > 0.0 && n <= 100.0 => Ok(Some(n.to_string())),
+            _ => Err(format!("a number of staff spaces, e.g. `{}: 1.5`", p.name)),
+        },
+        values => {
+            // The signs of the accidentals, as `#trill` takes them.
+            let v = match v {
+                "b" | "♭" => "flat",
+                "#" | "♯" => "sharp",
+                "n" | "♮" => "natural",
+                "x" | "𝄪" => "double-sharp",
+                "bb" | "𝄫" => "double-flat",
+                v => v,
+            };
+            match v {
+                "auto" if choices(values).any(|c| c == "auto") => Ok(None),
+                v if choices(values).any(|c| c == v) => Ok(Some(v.to_string())),
+                _ => Err(choices(values).map(|c| format!("`{c}`")).collect::<Vec<_>>().join(", ")),
+            }
+        }
+    }
+}
+
+/// `music` with `mark` after each of its notes and slashes (`notes`) and
+/// rests (`rests`), also in the blocks inside it.
+fn on_each(music: Vec<Item>, notes: bool, rests: bool, mark: &[Item]) -> Vec<Item> {
+    let inside = |items: Vec<Item>| on_each(items, notes, rests, mark);
+    let mut out = Vec::with_capacity(music.len() * 2);
+    let mut music = music.into_iter().peekable();
+    while let Some(item) = music.next() {
+        let marked = match &item {
+            Item::Note { .. } | Item::Chord { .. } | Item::Slash { .. } | Item::Slashes { .. } => notes,
+            Item::Rest { .. } | Item::MeasureRest { .. } | Item::BarRepeat { .. } => rests,
+            Item::Repeat { .. } => true,
+            _ => false,
+        };
+        out.push(match item {
+            Item::Tuplet { num, den, unit, items, span } => Item::Tuplet { num, den, unit, items: inside(items), span },
+            Item::Cue { cue, items, span } => Item::Cue { cue, items: inside(items), span },
+            Item::Ossia { spec, items, span } => Item::Ossia { spec, items: inside(items), span },
+            Item::Cadenza { spec, items, span } => Item::Cadenza { spec, items: inside(items), span },
+            Item::Voices { voices, span } => Item::Voices { voices: voices.into_iter().map(inside).collect(), span },
+            Item::Divisi { spec, divisions, span } => Item::Divisi { spec, divisions: divisions.into_iter().map(inside).collect(), span },
+            item => item,
+        });
+        if !marked {
+            continue;
+        }
+        // After what is written on the note itself, which wins.
+        while music.peek().is_some_and(|i| matches!(i, Item::Cmd { cmd, .. } if !matches!(cmd, Command::TweakNext(_)))) {
+            out.extend(music.next());
+        }
+        out.extend(mark.iter().cloned());
+    }
+    out
 }
