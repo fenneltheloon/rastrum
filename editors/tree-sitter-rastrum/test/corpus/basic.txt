@@ -389,7 +389,7 @@ A dynamics line beside staves
 Instrument changes
 ========================================
 
-#part(perc1, instrument: triangle)[ x4 #set instrument(glockenspiel, staff: new) c4 ]
+#part(perc1, instrument: triangle)[ x4 #instrument-change(glockenspiel, staff: new) c4 ]
 
 ----------------------------------------
 
@@ -405,8 +405,8 @@ Instrument changes
     (body
       (word)
       (bare_duration)
-      (set_rule
-        (word)
+      (command
+        (command_name)
         (arguments
           (word)
           (named_argument

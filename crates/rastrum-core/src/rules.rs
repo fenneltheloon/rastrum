@@ -116,7 +116,7 @@ const PLACEMENT: Field = field("placement", FieldKind::Word(&["above", "below", 
 /// headings, which the page lays out rather than the engraver. Rules in music
 /// do not reach them, and they have no `text` field.
 pub const PAGE_TEXTS: &[&str] = &[
-    "movement-heading", "title", "subtitle", "composer", "arranger", "opus", "lyricist", "poet", "dedication", "copyright", "part-name", "running-header", "page-number",
+    "movement-heading", "title", "subtitle", "composer", "arranger", "opus", "lyricist", "poet", "dedication", "copyright", "instrument", "part-name", "running-header", "page-number",
 ];
 
 const fn text(name: &'static str, roles: &'static [&'static str], doc: &'static str) -> Element {
@@ -241,7 +241,9 @@ pub const ELEMENTS: &[Element] = &[
     text("poet", &["poet"], "The poet, left of the title block.").defaults("style: \"italic\""),
     text("dedication", &["dedication"], "The dedication, above the title.").defaults("style: \"italic\""),
     text("copyright", &["copyright"], "The copyright line at the foot of the first page."),
-    text("part-name", &["part-name"], "The part's name in the title block (the `instrument` header field): at the top left of a part score's first page, in a frame (`page.part-name-border`), and on its title page."),
+    text("instrument", &["instrument", "part-name"], "The `instrument` header field in the title block: left, under the lyricist and poet, and as the part's name in a part score (`part-name`). An instrument change in the music is `#instrument-change(…)`.").defaults("style: \"italic\""),
+    // After `instrument`, whose rules reach it too.
+    text("part-name", &["part-name"], "The `instrument` header field where it names a part score: at the top left of its first page, in a frame (`page.part-name-border`), and on its title page. Rules for `instrument` apply to it too.").defaults("style: \"normal\""),
     text("running-header", &["running-header"], "The part's name and the title, centred at the top of the pages after the first (`page.running-header`).").defaults("style: \"italic\""),
     text("page-number", &["page-number"], "Page numbers (`page.number-position`)."),
 ];
@@ -290,7 +292,7 @@ pub fn style_groups() -> Vec<&'static str> {
     crate::style::Style::docs().into_iter().map(|g| g.key).collect()
 }
 
-/// Every name a set rule takes: elements, style groups, `page`, `info`, `instrument`.
+/// Every name a set rule takes: elements, style groups, `page`, `info`, ….
 pub fn all_names() -> Vec<&'static str> {
     let mut v: Vec<&'static str> = ELEMENTS.iter().map(|e| e.name).collect();
     for g in style_groups() {
@@ -298,7 +300,7 @@ pub fn all_names() -> Vec<&'static str> {
             v.push(g);
         }
     }
-    v.extend(["page", "info", "instrument", "notation", "engraving"]);
+    v.extend(["page", "info", "notation", "engraving"]);
     v
 }
 
@@ -494,7 +496,7 @@ mod tests {
     #[test]
     fn rules_reach_a_players_other_staves() {
         // The glockenspiel's staff has only fillers where the systems start.
-        let src = |rule: &str| format!("#set names(show: full)\n#part(p, instrument: triangle)[ x1 | #break {rule}\n x1 | #set instrument(glockenspiel) d1 |. ]\n#part(violin)[ c''1 | d | e |. ]");
+        let src = |rule: &str| format!("#set names(show: full)\n#part(p, instrument: triangle)[ x1 | #break {rule}\n x1 | #instrument-change(glockenspiel) d1 |. ]\n#part(violin)[ c''1 | d | e |. ]");
         assert_eq!(upper(&src("#show names: upper"), "name"), ["Triangle", "Glockenspiel"]);
         assert_eq!(upper(&format!("#show names.where(text: \"Glockenspiel\"): upper\n{}", src("")), "name"), ["Glockenspiel"]);
     }

@@ -351,9 +351,9 @@ mod drawn_link_tests {
         let src = "#part(drawbar-organ)[ #staff[ #drawbars(\"88 8000 000\") c'1 ] #staff[ c1 ] ]";
         let got = written(src);
         assert!(has(&got, "Drawbars", "#drawbars(\"88 8000 000\")"), "{got:?}");
-        let src = "#part(flute)[ c''1 | r1 | #set instrument(piccolo) c1 ]";
+        let src = "#part(flute)[ c''1 | r1 | #instrument-change(piccolo) c1 ]";
         let got = written(src);
-        assert!(got.iter().any(|(k, w)| k == "Text" && w == "#set instrument(piccolo)"), "{got:?}");
+        assert!(got.iter().any(|(k, w)| k == "Text" && w == "#instrument-change(piccolo)"), "{got:?}");
         let src = "#part(oboe)[ c'1 | d1 ]\n#part(flute)[ #cue(@oboe)[R] | e'1 ]";
         let out = crate::engrave(src, &Options { part: Some("flute".into()), ..Options::default() }).unwrap();
         let got: Vec<&str> = out.systems.iter().flat_map(|s| &s.links).filter(|l| l.what == Drawn::CueLabel).map(|l| &src[l.start..l.end]).collect();

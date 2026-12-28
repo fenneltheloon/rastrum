@@ -88,7 +88,7 @@ and puts their names together at the top, unless the file names it:
   [`#set page(number-position: bottom)`],
   [page numbers at the foot of the page, centred],
   [`#show part-name: set text(weight: "bold")`],
-  [the part's name in bold (the element is `part-name`)],
+  [the part's name in bold (the element is `part-name`; rules for `instrument`, the header field, apply too)],
   [`#show running-header: set text(style: "normal")`],
   [the running header upright (it is italic by default)],
 )

@@ -602,9 +602,9 @@ pub enum Command {
     /// `None`: the `count` style's default.
     CountStart { every: Option<u32>, from: u32, parens: Option<bool>, scope: u32 },
     CountEnd,
-    /// `#set instrument(piccolo, name: "…", short: "…")`: the player changes
+    /// `#instrument-change(piccolo, name: "…", short: "…")`: the player changes
     /// instrument from here on. `staff:` says what happens to the staff.
-    SetInstrument { id: String, name: Option<String>, short: Option<String>, staff: Option<StaffChange> },
+    ChangeInstrument { id: String, name: Option<String>, short: Option<String>, staff: Option<StaffChange> },
     /// `#pedals("d c# bb | eb f g a")`: harp pedals from here on.
     Pedals(PedalSpec),
     /// `#drawbars("88 8000 000", manual: lower)`: a drawbar organ's setting

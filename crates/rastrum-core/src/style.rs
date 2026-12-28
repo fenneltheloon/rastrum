@@ -402,7 +402,7 @@ style_group!(BarNumberStyle, "bar-numbers", "Bar numbers", "Which bar numbers ar
 });
 
 style_group!(NameStyle, "names", "Instrument names", "Instrument names at the start of systems." {
-    show: String = s("full-then-short"); "`full-then-short`, `full`, `short`, `staves` (only the staves of a player who has one for each instrument, `#set instrument(…, staff: new)`; what one player's part score uses) or `none`."
+    show: String = s("full-then-short"); "`full-then-short`, `full`, `short`, `staves` (only the staves of a player who has one for each instrument, `#instrument-change(…, staff: new)`; what one player's part score uses) or `none`."
     single_part: bool = true; "Show the name when the score has only one part."
 });
 
@@ -641,10 +641,10 @@ style_group!(DrawbarStyle, "drawbars", "Drawbars", "How drawbar organ settings (
     scale: f64 = 1.0; "Size of the drawbar diagram."
 });
 
-style_group!(InstrumentStyle, "instruments", "Instrument changes", "What a part shows where the player changes instrument with `#set instrument(…)`." {
+style_group!(InstrumentStyle, "instruments", "Instrument changes", "What a part shows where the player changes instrument with `#instrument-change(…)`." {
     change_supplement: String = s("To"); "Typst markup before the new instrument's name in the warning in the rests (the `instrument-change` element's `supplement`): `To`, `Muta in`, `Take`. Empty: the name alone."
     change_short: bool = false; "Name the new instrument in the warning by its short name (`To Picc.`), not its full name (the `instrument-change` element's `short`)."
-    staff: String = s("auto"); "What happens to the staff where the new instrument needs another kind of staff (the `instrument-change` element's `staff`; `#set instrument(…, staff: …)` sets it for one change): `change` changes the staff itself from there on, its lines, clef, strings and number of staves; `new` gives each instrument a staff of its own, shown in the systems where it plays; `auto` is `new` between percussion instruments, whose player attends to several at once, and `change` for everyone else. With `auto`, instruments that use the same kind of staff share it."
+    staff: String = s("auto"); "What happens to the staff where the new instrument needs another kind of staff (the `instrument-change` element's `staff`; `#instrument-change(…, staff: …)` sets it for one change): `change` changes the staff itself from there on, its lines, clef, strings and number of staves; `new` gives each instrument a staff of its own, shown in the systems where it plays; `auto` is `new` between percussion instruments, whose player attends to several at once, and `change` for everyone else. With `auto`, instruments that use the same kind of staff share it."
     hide_unused: bool = true; "Leave out the staves of a player with several (`staff: new`) in systems where that instrument does not play. `false`: show them all in every system."
 });
 

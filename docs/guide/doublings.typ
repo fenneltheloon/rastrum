@@ -33,23 +33,23 @@ With it, the label is free to name the player: `reed1`, `doubler`, `perc2`.
 
 = Changing instrument
 <changing-instrument>
-`#set instrument(…)` in the music changes the instrument from that point to
-the end of the part, or to the next change. As in Typst, a set rule applies to
-everything after it, here the rest of the part:
+`#instrument-change(…)` in the music changes the instrument from that point to
+the end of the part, or to the next change. Set and show rules
+change how things look; this is a command, because it changes what is played:
 
 ```rastrum
 #time(4/4)
 #key(d, major)
 #part(flute2, name: "Flute 2", short: "Fl. 2", instrument: flute)[
   d'4 e f g | a1 | R*2 |
-  #set instrument(piccolo)
+  #instrument-change(piccolo)
   a4 b c d | e1 | r1 |
-  #set instrument(flute)
+  #instrument-change(flute)
   d,2 a | d1 |.
 ]
 #part(reed1, name: "Reed 1", instrument: clarinet)[
   d4 e f g | a1 | r2
-  #set instrument(clarinet-a)
+  #instrument-change(clarinet-a)
   r2 | a4 b c d | e1 | d1 | r1 | d1 | a1 |.
 ]
 ```
@@ -66,9 +66,9 @@ From the change on, the part uses the new instrument's:
 - #strong[names]: later systems show the new instrument's short name (#emph[Picc.]). A
   change back to the starting instrument brings back the part's own names
   (#emph[Fl. 2]). Give other names with `name:` and `short:`:
-  `#set instrument(clarinet-a, short: "Cl. in A")`.
+  `#instrument-change(clarinet-a, short: "Cl. in A")`.
 
-Write `#set instrument(…)` where the new instrument starts playing. If only
+Write `#instrument-change(…)` where the new instrument starts playing. If only
 rests come before it in its bar, the change takes effect at the bar line, so
 the new key signature and clef go there. If notes come before it in its bar, the
 notes after it use the new transposition at once, and the key signature follows
@@ -107,7 +107,7 @@ as in Typst:
 #show instrument-change: set text(style: "italic")
 #part(clarinet1, name: "Clarinet 1")[
   c2 d | e1 | r1 |
-  #set instrument(clarinet-a, short: "Cl. 1 (A)")
+  #instrument-change(clarinet-a, short: "Cl. 1 (A)")
   c2 d | e1 |.
 ]
 ```
@@ -141,9 +141,9 @@ staff for each kind they need, and for everyone else the staff changes.
 #key(d, major)
 #part(perc1, name: "Percussion 1", short: "Perc. 1", instrument: triangle)[
   x4 x x x | x2 r |
-  #set instrument(glockenspiel) d4 e f a |
-  #set instrument(triangle) x4 x #set instrument(glockenspiel) f8 e d4 |
-  R | #set instrument(snare-drum) x8 x x x x4 x |.
+  #instrument-change(glockenspiel) d4 e f a |
+  #instrument-change(triangle) x4 x #instrument-change(glockenspiel) f8 e d4 |
+  R | #instrument-change(snare-drum) x8 x x x x4 x |.
 ]
 ```
 
@@ -166,8 +166,8 @@ For the same music on one staff, choose `change`:
 #key(d, major)
 #part(perc1, name: "Percussion 1", short: "Perc. 1", instrument: triangle)[
   x4 x x x | x2 r |
-  #set instrument(glockenspiel) d4 e f a |
-  #set instrument(triangle) x4 x #set instrument(glockenspiel) f8 e d4 |.
+  #instrument-change(glockenspiel) d4 e f a |
+  #instrument-change(triangle) x4 x #instrument-change(glockenspiel) f8 e d4 |.
 ]
 ```
 
@@ -183,8 +183,8 @@ change in the first staff:
 #key(d, major)
 #part(reed1, name: "Reed 1", short: "Rd. 1", instrument: flute)[
   #staff[
-    d4 e f g | a2 r | #set instrument(piano) <d,, f a>2 <e g a> | <d f a>2 r |
-    #set instrument(flute) a'4 g f e | d1 |.
+    d4 e f g | a2 r | #instrument-change(piano) <d,, f a>2 <e g a> | <d f a>2 r |
+    #instrument-change(flute) a'4 g f e | d1 |.
   ]
   #staff[ S*2 | d2 a | d2 r | S*2 ]
 ]
@@ -209,8 +209,8 @@ label says so.
 #key(g, major)
 #part(guitar1, name: "Guitar 1", instrument: guitar)[
   #tuning(preset: drop-d) d,,4 a' d f | r1 |
-  #set instrument(mandolin) g'8 a b c d4 g, | r1 |
-  #set instrument(guitar) d,,4 a' d f |.
+  #instrument-change(mandolin) g'8 a b c d4 g, | r1 |
+  #instrument-change(guitar) d,,4 a' d f |.
 ]
 ```
 
@@ -227,14 +227,14 @@ another kind of staff.
 
 Write such a change in the first voice of the part's first staff; the other
 voices and staves follow it. In a further voice that itself goes from drums to
-pitches, repeat the `#set instrument(…)`.
+pitches, repeat the `#instrument-change(…)`.
 
 == Choosing
 <choosing>
 #table(
   columns: 2,
   table.header([Write], [For]),
-  [`#set instrument(glockenspiel, staff: new)`],
+  [`#instrument-change(glockenspiel, staff: new)`],
   [one change: `change`, `new` or `auto`],
   [`#set instrument-change(staff: new)`],
   [the whole score],

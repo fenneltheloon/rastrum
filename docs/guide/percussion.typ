@@ -63,6 +63,6 @@ Sticking (`x8-R x-L`) and mallet numbers attach to notes like fingerings; see #c
 = Several instruments
 <several-instruments>
 A percussionist who moves between instruments, such as triangle and
-glockenspiel, changes with `#set instrument(…)`. Each kind of staff they need is
+glockenspiel, changes with `#instrument-change(…)`. Each kind of staff they need is
 a staff of its own, or the one staff changes: see
 #cross-link("/guide/doublings.typ", reference: <percussionists>)[Players and doublings].

@@ -23,7 +23,7 @@ always full, always short, or none.
 
 `instrument:` says which instrument the player starts on. Without it, the
 label names the instrument (see below). A player can pick up another
-instrument partway through with `#set instrument(…)`; see
+instrument partway through with `#instrument-change(…)`; see
 #cross-link("/guide/doublings.typ")[Players and doublings].
 
 ```rastrum

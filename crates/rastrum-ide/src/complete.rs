@@ -295,7 +295,6 @@ fn elements(replace: Range<usize>, show: bool) -> Vec<Completion> {
             c = c.detail(match name {
                 "page" => "paper, margins and Typst page arguments",
                 "info" => "header fields: title, composer, …",
-                "instrument" => "change the player's instrument",
                 _ => "",
             });
         }
@@ -374,9 +373,6 @@ fn arguments(text: &str, node: &Node, offset: usize, word: Range<usize>) -> Vec<
     let positional_index = inside.matches(',').count();
     if node.name == "set" {
         let element = node.detail.as_str();
-        if element == "instrument" {
-            return instrument_change(named, inside, word);
-        }
         return match named {
             Some(n) => setting_values(element, n, word),
             None => setting_names(element, word),
@@ -403,7 +399,8 @@ fn arguments(text: &str, node: &Node, offset: usize, word: Range<usize>) -> Vec<
         if inside.contains(&format!("{}:", p.name)) {
             continue;
         }
-        if p.kind == ParamKind::Required && positional_index == 0 {
+        // Being written now, or given already without its name.
+        if p.kind == ParamKind::Required && (positional_index == 0 || !inside.split(',').next().unwrap_or("").contains(':')) {
             continue;
         }
         out.push(Completion::new(format!("{}:", p.name), CompletionKind::Argument, word.clone()).detail(p.values).doc(p.doc).snippet(format!("{}: $0", p.name)).filter_as(p.name));
@@ -453,24 +450,6 @@ fn instrument_ids(replace: Range<usize>) -> Vec<Completion> {
             c
         })
         .collect()
-}
-
-/// The arguments of `#set instrument(…)` in music.
-fn instrument_change(named: Option<&str>, inside: &str, word: Range<usize>) -> Vec<Completion> {
-    const ARGS: [(&str, &str, &str); 3] = [
-        ("name", "string", "The new instrument's name, for the first note and later systems."),
-        ("short", "string", "Its short name, for later systems."),
-        ("staff", "auto | change | new", "What happens to the staff where the instrument needs another kind: the staff changes from here on, or the instrument gets a staff of its own."),
-    ];
-    match named {
-        Some(n) => ARGS.iter().find(|a| a.0 == n).map_or(vec![], |a| values(a.1, word)),
-        None if !inside.contains(',') => instrument_ids(word),
-        None => ARGS
-            .iter()
-            .filter(|a| !inside.contains(&format!("{}:", a.0)))
-            .map(|a| Completion::new(format!("{}:", a.0), CompletionKind::Argument, word.clone()).detail(a.1).doc(a.2.to_string()).snippet(format!("{}: $0", a.0)).filter_as(a.0))
-            .collect(),
-    }
 }
 
 /// The settings `#set element(…)` takes.
@@ -660,9 +639,12 @@ mod tests {
     #[test]
     fn instrument_changes() {
         let labels = |src: &str| complete(&src.replace('|', ""), src.find('|').unwrap()).into_iter().map(|c| c.label).collect::<Vec<_>>();
-        assert!(labels("#part(p)[ #set instrument(gl|) ]").contains(&"glockenspiel".to_string()));
-        assert_eq!(labels("#part(p)[ #set instrument(piano, short: \"P\", |) ]"), ["name:", "staff:"]);
-        assert_eq!(labels("#part(p)[ #set instrument(piano, staff: |) ]"), ["auto", "change", "new"]);
+        assert!(labels("#part(p)[ #instrument-change(gl|) ]").contains(&"glockenspiel".to_string()));
+        assert_eq!(labels("#part(p)[ #instrument-change(piano, short: \"P\", |) ]"), ["name:", "staff:"]);
+        assert_eq!(labels("#part(p)[ #instrument-change(piano, staff: |) ]"), ["auto", "change", "new"]);
+        assert!(labels("#part(p)[ #instr| ]").contains(&"#instrument-change".to_string()));
+        // The header field is an element like the others.
+        assert!(labels("#show instr|").contains(&"instrument".to_string()));
     }
 
     #[test]

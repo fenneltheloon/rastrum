@@ -138,6 +138,10 @@ impl<'l> Parser<'l> {
         self.arg_list(&mut args);
         let span = self.sp(start);
         let mut parts = RuleParts::default();
+        if target == "instrument" && args.first().is_some_and(|a| a.name.is_none()) {
+            self.error_at(span, "`#set instrument(…)` does not change the instrument").code(E0114).help("a player changes instrument in their music: `#part(flute)[ … #instrument-change(piccolo) … ]`");
+            return RuleParts::default();
+        }
         for a in args.iter().filter(|a| a.name.is_none()) {
             self.arg_error(a, format!("`#set {target}` takes named settings only")).code(E0116).help(format!("write `#set {target}(setting: value)`"));
         }
@@ -186,9 +190,6 @@ impl<'l> Parser<'l> {
                 for a in &named {
                     self.page_arg(a, &mut parts.style);
                 }
-            }
-            "instrument" => {
-                self.error_at(span, "`#set instrument(…)` goes in a player's music").code(E0114).help("write it in the part where the player changes instrument: `#part(flute)[ … #set instrument(piccolo) … ]`");
             }
             "notation" | "engraving" => self.set_category(&target, span, &named, in_music, &mut parts),
             "layout" => {
@@ -350,7 +351,7 @@ impl<'l> Parser<'l> {
                         self.page_arg(x, &mut got.style);
                     }
                 }
-                "info" | "instrument" | "layout" | "notation" | "engraving" => {
+                "info" | "layout" | "notation" | "engraving" => {
                     self.arg_error(a, format!("`{g}` is not a group of {cat} settings")).code(E0116).help(format!("write `#set {g}(…)` on its own"));
                     continue;
                 }
@@ -592,7 +593,7 @@ impl<'l> Parser<'l> {
                 self.error_at(sel_span, format!("`{sel}` cannot select part of `{head}`")).code(E0115).help(format!("select every `{head}`, `#show {head}: …`, or those with a field, `#show {head}.where({}: …): …`", e.fields().next().map_or("text", |f| f.name)));
                 None
             }
-            _ if r::style_groups().contains(&head.as_str()) || matches!(head.as_str(), "page" | "info" | "instrument") => {
+            _ if r::style_groups().contains(&head.as_str()) || matches!(head.as_str(), "page" | "info") => {
                 self.error_at(sel_span, format!("`{head}` is not text, so a show rule cannot change it")).code(E0115).help(format!("change its settings with `#set {head}(…)`"));
                 None
             }
@@ -939,6 +940,16 @@ mod tests {
         for w in ["`beams.thickness` is an engraving setting, not a notation one", "`page` takes its settings as a dictionary", "text settings are engraving settings, not layout ones", "`info` is not a group of engraving settings", "`auto` is a notation setting, which applies to the whole score"] {
             assert!(e.iter().any(|m| m.contains(w)), "no error containing {w:?} in {e:?}");
         }
+    }
+
+    /// `instrument` is the header field, styled like the others (issue #43).
+    #[test]
+    fn the_instrument_field_is_an_element() {
+        assert!(errors("#set info(instrument: [Flute])\n#show instrument: set text(style: \"normal\")\n#show instrument: smallcaps\n#part(flute)[ c1 ]").is_empty());
+        let e = errors("#set instrument(piccolo)\n#part(flute)[ c1 ]");
+        assert!(e.iter().any(|m| m.contains("#instrument-change(piccolo)")), "{e:?}");
+        let e = errors("#set instrument(style: \"normal\")\n#part(flute)[ c1 ]");
+        assert!(e.iter().any(|m| m.contains("#show instrument: set text(style: \"normal\")")), "{e:?}");
     }
 
     #[test]

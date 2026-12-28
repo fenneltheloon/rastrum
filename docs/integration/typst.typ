@@ -272,7 +272,7 @@ set and show rules name styles one or more roles: `lyric` (`lyrics`), `chord`
 (`chords`), `name` (`instrument-name`), `tempo`, `metronome`,
 `expression` (`markup`, staff text), `system-text`, `measure-number`
 (`bar-numbers`), `rehearsal` (`mark`), `tuplet` (`tuplets`), `ottava`, `volta`, `label` (`player-label`),
-`cue-label`, `tacet`, `part-name` (a part's name on its first page and title page),
+`cue-label`, `tacet`, `instrument` (the header field in the title block), `part-name` (the same field as a part's name on its first page and title page; also styled by `instrument`),
 `running-header` (the line at the top of later pages), `page-number`, `instrument-change` (the warning before a doubling), `instrument-label`, `tab` (tablature fret numbers, set in `text.tab-font`),
 `palm-mute`, `let-ring`, `harmonic`, `bend`, `slide` and `slur-letter` (playing techniques),
 `tuning` (tuning and capo labels), `harp-pedals` (`pedals`, harp pedal

@@ -661,12 +661,21 @@ pub const COMMANDS: &[CommandDoc] = &[
             named("octave", "number", "Moves this cue by whole octaves, e.g. `-1`."),
         ])
         .music("music"),
+    C::new(&["instrument-change"], "Parts and cues", Here,
+        "The player changes instrument, from here to the end of the part or the next change: transposition, clef, key signature, range and the name on later systems. The part shows \"To Piccolo\" in the rests before the change and the new instrument's name at its first note; the `instrument-change` and `instrument-label` elements style them.",
+        "c''4 d e f | r1 | #instrument-change(piccolo) g4 a b c")
+        .params(&[
+            req("id", "instrument id", "The instrument to change to: `piccolo`, `clarinet-a`."),
+            named("name", "string", "Its name, for the first note and later systems. Default: the instrument's own, or the part's where the player returns to the instrument they started on."),
+            named("short", "string", "Its short name, for later systems."),
+            named("staff", "auto | change | new", "What happens to the staff where the instrument needs another kind: `change` changes the staff from here on, `new` gives the instrument a staff of its own, and `auto` is `new` between percussion instruments and `change` otherwise. Overrides `#set instrument-change(staff: …)`."),
+        ]),
     // ── Rules ──
     C::new(&["set"], "Rules", Anywhere,
-        "A set rule, as in Typst: change the settings of an element from here on. At the top of a file it applies to the whole score; in a movement, to that movement; in `#score[ … ]` or `#parts[ … ]`, to that output; in music, to what follows it in the same block. `#set text(…)` takes Typst's `text()` arguments and applies to every text; other text elements (`tempo`, `markup`, `mark`, `title`, …; see the element list) take only their own engraving settings, and their text is styled with a show-set rule, `#show tempo: set text(weight: \"regular\")`, as in Typst; style groups (`beams`, `slurs`, …) take their style settings; `#set page(…)` takes Typst's page arguments and `#set info(…)` the header fields. Engraving settings, `page` and `info` apply to the whole score, so they are set outside music. In music, `#set instrument(…)` changes the player's instrument from here on: transposition, clef, key signature, range and the name on later systems. The part shows \"To Piccolo\" in the rests before the change and the new instrument's name at its first note. Where the instrument needs another kind of staff, `staff: change` changes the staff from there on and `staff: new` gives the instrument one of its own; `auto`, the default, is `new` between percussion instruments and `change` otherwise.",
-        "#set text(size: 9pt) c''4^\"dolce\" d e f | r1 | #set instrument(piccolo) g4 a b c")
+        "A set rule, as in Typst: change the settings of an element from here on. At the top of a file it applies to the whole score; in a movement, to that movement; in `#score[ … ]` or `#parts[ … ]`, to that output; in music, to what follows it in the same block. `#set text(…)` takes Typst's `text()` arguments and applies to every text; other text elements (`tempo`, `markup`, `mark`, `title`, …; see the element list) take only their own engraving settings, and their text is styled with a show-set rule, `#show tempo: set text(weight: \"regular\")`, as in Typst; style groups (`beams`, `slurs`, …) take their style settings; `#set page(…)` takes Typst's page arguments and `#set info(…)` the header fields. Engraving settings, `page` and `info` apply to the whole score, so they are set outside music.",
+        "#set text(size: 9pt) c''4^\"dolce\" d e f")
         .params(&[
-            req("element", "element(settings)", "What to set and how: `text(size: 9pt)`, `mark(enclosure: circle)`, `beams(thickness: 0.6)`, `page(paper: \"a5\")`, `info(title: [Sonata])`, `instrument(piccolo)`, `instrument(glockenspiel, staff: new)`."),
+            req("element", "element(settings)", "What to set and how: `text(size: 9pt)`, `mark(enclosure: circle)`, `beams(thickness: 0.6)`, `page(paper: \"a5\")`, `info(title: [Sonata])`."),
         ])
         .syntax("#set element(setting: value, …)"),
     C::new(&["show"], "Rules", Anywhere,
@@ -691,7 +700,7 @@ pub const COMMANDS: &[CommandDoc] = &[
             req("label", "label", "The instrument id, optionally numbered: `violin1`. Unique in the project; everything else refers to the part by it, as `@violin1`."),
             opt("name", "string", "The full name, printed before the first system. `\"\"` hides it."),
             opt("short", "string", "The short name, printed before later systems."),
-            named("instrument", "instrument id", "The instrument the player starts on: `instrument: clarinet-a`. Default: the label without its number. Change it later with `#set instrument(…)`."),
+            named("instrument", "instrument id", "The instrument the player starts on: `instrument: clarinet-a`. Default: the label without its number. Change it later with `#instrument-change(…)`."),
             named("part-score", "label", "A part score shared with the other players who name it: `part-score: flutes` makes `flutes.pdf`. The player then gets no part score of their own."),
         ])
         .music("music"),
@@ -870,7 +879,7 @@ mod tests {
             // Commands with required named arguments.
             match n {
                 "cue" => src = "#cue(@oboe)".into(),
-                "set" => src = "#set instrument(piccolo)".into(),
+                "set" => src = "#set text(size: 9pt)".into(),
                 "show" => src = "#show tempo: upper\n".into(),
                 "only" => src = "#only(in: parts)".into(),
                 "tuning" => src = "#tuning(preset: drop-d)".into(),

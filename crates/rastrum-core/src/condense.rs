@@ -21,7 +21,7 @@
 //! Groups of more than two players are condensed only when every bar fits one
 //! of the first four modes (or has at most two active players).
 //!
-//! Players who change instrument (`#set instrument(…)`) share a staff only
+//! Players who change instrument (`#instrument-change(…)`) share a staff only
 //! while they play the same instrument: instruments with different
 //! transpositions do not share one, even in a concert-pitch score (Gould,
 //! p. 531). A player goes to a staff of their own, or back, at a system
@@ -1054,17 +1054,17 @@ mod tests {
         let names = |s: &crate::render::SystemOut| s.texts.iter().filter(|t| t.role == "name").map(|t| t.text.clone()).collect::<Vec<_>>();
         // Guitars that take up the mandolin, together or not: the notation
         // goes on, and is shared as for any other doubling.
-        let gtr = |n: u8| format!("#part(guitar{n})[ e4 g b e | #set instrument(mandolin) g4 b d g | b a g f |. ]");
+        let gtr = |n: u8| format!("#part(guitar{n})[ e4 g b e | #instrument-change(mandolin) g4 b d g | b a g f |. ]");
         assert_eq!(names(&run(&gtr(1), &gtr(2))), ["Guitar 1.2", "Oboe"]);
         // They share where both are on the guitar, though one leaves it.
         let sys = |k: usize| {
-            let src = format!("#set condense(enabled: true)\n#set tab(show: \"notation\")\n{}\n#part(guitar2)[ c4 e g c | c e g c |. ]\n#part(oboe)[ g1 | g |. ]", "#part(guitar1)[ e4 g b e | #break #set instrument(mandolin) g4 b d g |. ]");
+            let src = format!("#set condense(enabled: true)\n#set tab(show: \"notation\")\n{}\n#part(guitar2)[ c4 e g c | c e g c |. ]\n#part(oboe)[ g1 | g |. ]", "#part(guitar1)[ e4 g b e | #break #instrument-change(mandolin) g4 b d g |. ]");
             names(&engrave(&src, &Options::default()).unwrap().systems[k])
         };
         assert_eq!((sys(0), sys(1).len()), (vec!["Guitar 1.2".to_string(), "Oboe".to_string()], 3));
         // A flautist with a staff for the triangle is on staves of their own.
         for staff in ["new", "change"] {
-            let second = format!("#part(flute2)[ e'4 f g a | #set instrument(triangle, staff: {staff}) x4 x x x | x1 |. ]");
+            let second = format!("#part(flute2)[ e'4 f g a | #instrument-change(triangle, staff: {staff}) x4 x x x | x1 |. ]");
             let sys = run("#part(flute1)[ g'4 a b c | d1 | c |. ]", &second);
             assert_eq!(names(&sys).iter().filter(|n| *n == "Flute").count(), 2, "{:?}", names(&sys));
         }
@@ -1223,7 +1223,7 @@ mod tests {
     }
 
     const PICCOLO: &str = "#part(flute1, name: \"Flute 1\")[ g'1 | a | #break a | g | #break g | a ]\n\
-        #part(flute2, name: \"Flute 2\")[ e'1 | r1 | #set instrument(piccolo) c1 | r1 | #set instrument(flute) r1 | d,1 ]";
+        #part(flute2, name: \"Flute 2\")[ e'1 | r1 | #instrument-change(piccolo) c1 | r1 | #instrument-change(flute) r1 | d,1 ]";
 
     #[test]
     fn a_doubling_player_leaves_the_shared_staff() {
@@ -1254,8 +1254,8 @@ mod tests {
     fn clarinets_meet_on_one_instrument() {
         let s = condensed(
             "#key(d, major)\n\
-             #part(clarinet1, name: \"Clarinet 1\")[ d1 | r1 | #break #set instrument(clarinet-a) d1 | e | r1 | r1 | #set instrument(clarinet) d1 ]\n\
-             #part(clarinet2, name: \"Clarinet 2\", instrument: clarinet-a)[ d1 | r1 | r1 | c | #set instrument(clarinet) r1 | r1 | b1 ]",
+             #part(clarinet1, name: \"Clarinet 1\")[ d1 | r1 | #break #instrument-change(clarinet-a) d1 | e | r1 | r1 | #instrument-change(clarinet) d1 ]\n\
+             #part(clarinet2, name: \"Clarinet 2\", instrument: clarinet-a)[ d1 | r1 | r1 | c | #instrument-change(clarinet) r1 | r1 | b1 ]",
         );
         assert_eq!(systems(&s), [vec!["Clarinet 1", "Clarinet 2"], vec!["Clarinet 1.2"]]);
         let staff = &s.staves[0];
@@ -1276,8 +1276,8 @@ mod tests {
         // Clarinet 1 rests, still on the B♭ clarinet, when clarinet 2 comes in on the A clarinet.
         let s = condensed(
             "#key(d, major)\n\
-             #part(clarinet1, name: \"Clarinet 1\")[ d1 | r1 | r1 | #set instrument(clarinet-a) d1 ]\n\
-             #part(clarinet2, name: \"Clarinet 2\")[ d1 | #set instrument(clarinet-a) d1 | d1 | d1 ]",
+             #part(clarinet1, name: \"Clarinet 1\")[ d1 | r1 | r1 | #instrument-change(clarinet-a) d1 ]\n\
+             #part(clarinet2, name: \"Clarinet 2\")[ d1 | #instrument-change(clarinet-a) d1 | d1 | d1 ]",
         );
         assert!(s.condensed.is_empty());
         let st = &s.staves[0];
@@ -1291,7 +1291,7 @@ mod tests {
             "#set condense(max-players: 3)\n\
              #part(flute1, name: \"Flute 1\")[ c'1 | #break c | #break c ]\n\
              #part(flute2, name: \"Flute 2\")[ e1 | e | #break e ]\n\
-             #part(flute3, name: \"Flute 3\")[ c1 | #set instrument(piccolo) c | #set instrument(flute) c ]",
+             #part(flute3, name: \"Flute 3\")[ c1 | #instrument-change(piccolo) c | #instrument-change(flute) c ]",
         );
         assert_eq!(systems(&s), [vec!["Flute 1.2.3"], vec!["Piccolo", "Flute 1.2"], vec!["Flute 1.2.3"]]);
     }
@@ -1310,7 +1310,7 @@ mod tests {
         let three = |set: &str, id: &str| {
             condensed(&format!(
                 "{set}\n#part(flute1, name: \"Flute 1\")[ c'1 | #break c | #break c ]\n#part(flute2, name: \"Flute 2\")[ g1 | g | g ]\n\
-                 #part(flute3, name: \"Flute 3\")[ e1 | #set instrument({id}) e | #set instrument(flute) e ]\n#part(oboe)[ c1 | c | c ]"
+                 #part(flute3, name: \"Flute 3\")[ e1 | #instrument-change({id}) e | #instrument-change(flute) e ]\n#part(oboe)[ c1 | c | c ]"
             ))
         };
         let middle = |set: &str, id: &str| systems(&three(set, id))[1].clone();
@@ -1318,10 +1318,10 @@ mod tests {
         assert_eq!(middle("#set condense(order: players)", "piccolo"), ["Flute 1.2", "Piccolo", "Oboe"]);
         assert_eq!(middle("", "alto-flute"), ["Flute 1.2", "Alto Flute", "Oboe"]);
         // A higher first player's neighbour goes above when the first goes low.
-        let s = condensed("#part(clarinet1, name: \"Clarinet 1\")[ #set instrument(bass-clarinet) c1 | #break #set instrument(clarinet) c ]\n#part(clarinet2, name: \"Clarinet 2\")[ c1 | c ]");
+        let s = condensed("#part(clarinet1, name: \"Clarinet 1\")[ #instrument-change(bass-clarinet) c1 | #break #instrument-change(clarinet) c ]\n#part(clarinet2, name: \"Clarinet 2\")[ c1 | c ]");
         assert_eq!(systems(&s), [vec!["Clarinet 2", "Bass Clarinet"], vec!["Clarinet 1.2"]]);
         // Clarinets in A and B♭ are as high as each other.
-        let s = condensed("#part(clarinet1, name: \"Clarinet 1\")[ #set instrument(clarinet-a) c1 | #break #set instrument(clarinet) c ]\n#part(clarinet2, name: \"Clarinet 2\")[ c1 | c ]");
+        let s = condensed("#part(clarinet1, name: \"Clarinet 1\")[ #instrument-change(clarinet-a) c1 | #break #instrument-change(clarinet) c ]\n#part(clarinet2, name: \"Clarinet 2\")[ c1 | c ]");
         assert_eq!(systems(&s)[0], ["Clarinet in A", "Clarinet 2"]);
     }
 }

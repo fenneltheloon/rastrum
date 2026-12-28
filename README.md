@@ -107,7 +107,7 @@ Put whitespace between a note and a command, and between two commands: `c4 ferma
 * Playing techniques, on notation and tab staves: `#slide` `#gliss` `#bend` `#prebend` `#harmonic(artificial)` `#vibrato` `#palm-mute[ … ]` `#let-ring[ … ]`
 * Staff and system text: `c4^"dolce"` (above), `c4_"pizz."` (below), `c4-"cantabile"` (automatic); Typst markup and options with `#markup`, e.g. `c4_#markup(size: 9pt)[_sub._ #p]`; in `#global[ … ]` it is system text
 * Pedal: `ped`, `pedup`
-* Structure (placed where they occur): `#key(d, major)`, `#time(6/8)`, `#time(3+2+2/8)`, `#time(common)`, `#time(none)` (free meter), `#bar-length(5/4)`, `#cadenza[ … ]`, `#clef(bass)`, `#tempo(4.=120)[Allegro]`, `#partial(4)`, `mark` (auto letters) or `#mark[B]`, `#volta(1)`, `segno`, `coda`, `break`, `#ottava(1)` / `#ottava(0)`
+* Structure (placed where they occur): `#key(d, major)`, `#time(6/8)`, `#time(3+2+2/8)`, `#time(common)`, `#time(none)` (free meter), `#bar-length(5/4)`, `#cadenza[ … ]`, `#clef(bass)`, `#instrument-change(piccolo)`, `#tempo(4.=120)[Allegro]`, `#partial(4)`, `mark` (auto letters) or `#mark[B]`, `#volta(1)`, `segno`, `coda`, `break`, `#ottava(1)` / `#ottava(0)`
 * Voices: `stemup`, `stemdown`, `stemauto`
 * Grace notes: `#grace[e16 f#]`, `#acciaccatura[e8]`
 
