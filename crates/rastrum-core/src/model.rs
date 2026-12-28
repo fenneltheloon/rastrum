@@ -293,6 +293,8 @@ pub struct Event {
     pub finger_src: Vec<ast::Fingering>,
     /// Condensing labels (`1.`, `2.`, `a2`), drawn above.
     pub labels: Vec<String>,
+    /// The sounding chord, which is transposed with its staff when drawn
+    /// (see [`Staff::chord_transposition`]). In a cue, as the cue writes it.
     pub chord_symbol: Option<String>,
     /// Where the chord symbol is written.
     pub chord_span: Span,
@@ -1071,6 +1073,9 @@ impl Staff {
 pub struct Part {
     /// The part's label (`violin1`).
     pub handle: String,
+    /// The labels of the players on its staves: its own, or everyone's on a
+    /// staff that players share (see [`crate::condense`]).
+    pub players: Vec<String>,
     pub name: String,
     pub short: String,
     pub instrument: &'static Instrument,
