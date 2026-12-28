@@ -11,4 +11,4 @@
   auto_start_server = true
   ```
 
-- **Preview and export**: *Run → Run…* with `rastrum preview "$(FULL_CURRENT_PATH)" --open --jump "notepad++ -n{line} -c{column} {file}"`, and `rastrum compile "$(FULL_CURRENT_PATH)"`; *Save* each to give it a menu entry and a shortcut.
+- **Preview and export**: *Run → Run…* with `rastrum preview "$(FULL_CURRENT_PATH)" --open --jump "notepad++ -n{line} -c{column} {file}"`, and `rastrum compile "$(FULL_CURRENT_PATH)"` (with `-f musicxml` for MusicXML); *Save* each to give it a menu entry and a shortcut.

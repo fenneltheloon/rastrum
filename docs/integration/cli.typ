@@ -16,7 +16,8 @@ correct one, and the exit status is 2.
 Engraves a `.ras` file (with everything it includes) and typesets it with the
 built-in Typst compiler. The output format follows the extension of `-o`, or
 `-f`. A multi-page PNG or SVG output writes one file per page (`score-1.png`,
-`score-2.png`, …).
+`score-2.png`, …). `-o score.musicxml` or `-o score.mxl` writes
+#cross-link("/integration/musicxml.typ")[MusicXML] for other notation programs.
 
 `compile` also accepts `.typ` documents. The Rastrum package is available to
 them as `@local/rastrum:0.1.0`. `--root` sets the project root for Typst's file
@@ -29,6 +30,7 @@ rastrum compile score.ras --paper letter --landscape
 rastrum compile score.ras --paper auto -o score.svg     # one long system, whatever paper the score sets
 rastrum compile score.ras --condensed --staff-space 1.3
 rastrum compile score.ras --set spacing.factor=1.2 --set text.font="EB Garamond"
+rastrum compile score.ras -o score.musicxml            # for other notation programs
 rastrum compile article.typ
 ```
 
@@ -49,6 +51,7 @@ those movements.
 Writes the full score and every part score: `score.pdf`, and
 `score.parts/<label>.pdf` for each part. With `-o out/score.pdf` the part scores
 go to `out/score.parts/`. See #cross-link("/layout/parts.typ")[Full score and part scores].
+`-f musicxml` writes them all as #cross-link("/integration/musicxml.typ")[MusicXML].
 
 = `rastrum parts`
 <rastrum-parts>

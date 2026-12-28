@@ -11,7 +11,7 @@ Everything for writing Rastrum scores in VS Code, from the `rastrum` language se
 - a live preview beside the editor: click a note to jump to its source; the preview follows the cursor (`rastrum.preview.followCursor`) and, optionally, the editor follows the preview's scrolling (`rastrum.preview.syncScroll`);
 - the project's `rastrum.toml`: its main file, output folder and fonts are used for errors, the preview and exports, and a change to it applies at once;
 - errors, hints and the preview only when you save, if you prefer (`"rastrum.updateOn": "save"`; auto save does not count);
-- buttons in the editor's title bar: **Preview**, **Export** (PDF, SVG, PNG, full score and parts) and **Profile**.
+- buttons in the editor's title bar: **Preview**, **Export** (PDF, SVG, PNG, MusicXML, full score and parts) and **Profile**.
 
 ## Install
 

@@ -173,10 +173,10 @@ async function exportAs(format: string) {
   if (!editor) return;
   await editor.document.save().then(undefined, () => undefined);
   const r = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: `Rastrum: exporting ${format.toUpperCase()}` }, () =>
-    run<{ path: string }>("rastrum.export", editor.document.uri.toString(), format),
+    run<{ path: string; paths?: string[] }>("rastrum.export", editor.document.uri.toString(), format),
   );
   if (!r) return;
-  const pick = await vscode.window.showInformationMessage(`Wrote ${r.path}`, "Open", "Reveal");
+  const pick = await vscode.window.showInformationMessage(`Wrote ${(r.paths ?? [r.path]).join(", ")}`, "Open", "Reveal");
   const uri = vscode.Uri.file(r.path);
   if (pick === "Open") vscode.env.openExternal(uri);
   if (pick === "Reveal") vscode.commands.executeCommand("revealFileInOS", uri);
@@ -190,6 +190,8 @@ export async function activate(context: vscode.ExtensionContext) {
   sub.push(vscode.commands.registerCommand("rastrum.exportPdf", () => exportAs("pdf")));
   sub.push(vscode.commands.registerCommand("rastrum.exportSvg", () => exportAs("svg")));
   sub.push(vscode.commands.registerCommand("rastrum.exportPng", () => exportAs("png")));
+  sub.push(vscode.commands.registerCommand("rastrum.exportMusicXml", () => exportAs("musicxml")));
+  sub.push(vscode.commands.registerCommand("rastrum.exportMxl", () => exportAs("mxl")));
   sub.push(
     vscode.commands.registerCommand("rastrum.exportParts", async () => {
       const editor = activeRastrum();

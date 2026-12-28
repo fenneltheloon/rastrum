@@ -339,6 +339,13 @@ pub(crate) fn scores(doc: &Document, sources: &Sources, opts: &Options, diags: &
     built.into_iter().filter_map(|b| b.score.map(|s| (b.index + 1, s))).collect()
 }
 
+/// Every selected movement in which music is played: its number from 1, its
+/// score and what it is engraved with (see [`crate::musicxml`]).
+pub(crate) fn engravings(doc: &Document, sources: &Sources, opts: &Options, diags: &mut Vec<Diagnostic>) -> Vec<(usize, crate::model::Built, Style, Options)> {
+    let Some((built, _)) = build_all(doc, sources, opts, diags) else { return vec![] };
+    built.into_iter().filter_map(|b| b.score.map(|s| (b.index + 1, s, b.style, b.opts))).collect()
+}
+
 /// Engrave a work with movements: every selected movement, one after another.
 pub fn engrave(doc: &Document, sources: &Sources, opts: &Options, mut diags: Vec<Diagnostic>) -> Result<Output, Vec<Diagnostic>> {
     let Some((built, roster)) = build_all(doc, sources, opts, &mut diags) else { return Err(diags) };

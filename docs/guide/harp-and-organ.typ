@@ -149,6 +149,9 @@ The `pedals` style group holds the defaults. `#set pedals(…)` changes them, an
   [size of the diagram],
 )
 
+In a #cross-link("/integration/musicxml.typ", reference: <harp-and-organ-export>)[MusicXML export],
+settings and changes are both written as pedal diagrams.
+
 = Lever harps
 <lever-harps>
 A lever harp (`lever-harp`, also `celtic-harp`, `folk-harp` and `irish-harp`) has no

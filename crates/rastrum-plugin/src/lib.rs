@@ -24,6 +24,9 @@
 //!   outcome as JSON `{ok, text}`: whether it engraved, and its errors or
 //!   warnings drawn as the command line draws them (empty when there are
 //!   none). For showing an example's diagnostics instead of failing.
+//! - `musicxml(src, opts, files, font, metadata)`: the score as MusicXML:
+//!   JSON `{files: [{movement, handle, title, xml}], diagnostics}`, a file for
+//!   each movement. Takes `render`'s arguments.
 //! - `part_scores(src, files)`: JSON list of the labels of parts that get a part score.
 //! - `movement_titles(src, files)`: JSON list of the movements' titles (`null` for none).
 //! - `explain(code)`: the explanation of a diagnostic code as JSON
@@ -127,7 +130,26 @@ pub fn texts_impl(src: &[u8], opts: &[u8], files: &[u8], font: &[u8], metadata: 
     serde_json::to_vec(&rastrum_core::measure::text_requests(&engrave(src, opts, files, font, metadata)?, all)).map_err(|e| e.to_string())
 }
 
+/// The score as MusicXML, as JSON: `{files: [{movement, handle, title, xml}],
+/// diagnostics}`. Takes the arguments of [`render_impl`].
+pub fn musicxml_impl(src: &[u8], opts: &[u8], files: &[u8], font: &[u8], metadata: &[u8]) -> Result<Vec<u8>, String> {
+    let export = with_project(src, opts, files, font, metadata, |src, loader, opts, _| rastrum_core::musicxml::export(src, loader, opts))?;
+    serde_json::to_vec(&export).map_err(|e| e.to_string())
+}
+
 fn engrave(src: &[u8], opts: &[u8], files: &[u8], font: &[u8], metadata: &[u8]) -> Result<rastrum_core::Output, String> {
+    with_project(src, opts, files, font, metadata, engrave_checked)
+}
+
+/// Do something with a project the host describes, and draw its errors.
+fn with_project<T>(
+    src: &[u8],
+    opts: &[u8],
+    files: &[u8],
+    font: &[u8],
+    metadata: &[u8],
+    run: impl Fn(&str, rastrum_core::source::Loader, &rastrum_core::Options, Option<&markup::Host>) -> Result<T, Vec<rastrum_core::Diagnostic>>,
+) -> Result<T, String> {
     rastrum_core::incremental::evict(MAX_AGE);
     let src = utf8(src)?;
     let raw: serde_json::Value = if opts.is_empty() { serde_json::Value::Null } else { serde_json::from_slice(opts).map_err(|e| format!("rastrum: invalid options: {e}"))? };
@@ -143,7 +165,7 @@ fn engrave(src: &[u8], opts: &[u8], files: &[u8], font: &[u8], metadata: &[u8]) 
         let f = rastrum_core::glyphs::load_instance(font, (!metadata.is_empty()).then_some(metadata), &variations).map_err(|e| format!("rastrum: music font: {e}"))?;
         opts.music_font = Some(f.key.to_string());
     }
-    engrave_checked(src, &loader, &opts, host.as_ref()).map_err(|diags| format_errors(&diags, &name, src, &files))
+    run(src, &loader, &opts, host.as_ref()).map_err(|diags| format_errors(&diags, &name, src, &files))
 }
 
 /// Engrave a project, and check the Typst code that `host` will evaluate.
@@ -301,6 +323,13 @@ pub extern "C" fn render(src_len: usize, opts_len: usize, files_len: usize, font
 
 #[cfg(target_arch = "wasm32")]
 #[no_mangle]
+pub extern "C" fn musicxml(src_len: usize, opts_len: usize, files_len: usize, font_len: usize, metadata_len: usize) -> i32 {
+    let a = args(&[src_len, opts_len, files_len, font_len, metadata_len]);
+    reply(musicxml_impl(&a[0], &a[1], &a[2], &a[3], &a[4]))
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
 pub extern "C" fn texts(src_len: usize, opts_len: usize, files_len: usize, font_len: usize, metadata_len: usize) -> i32 {
     let a = args(&[src_len, opts_len, files_len, font_len, metadata_len]);
     reply(texts_impl(&a[0], &a[1], &a[2], &a[3], &a[4]))
@@ -423,6 +452,18 @@ mod tests {
         assert!(bad["text"].as_str().unwrap().contains("error[E0006]"), "{bad}");
         let good: serde_json::Value = serde_json::from_slice(&diagnose_impl(b"#part(violin)[ c4 d e f ]", b"", b"").unwrap()).unwrap();
         assert_eq!(good, serde_json::json!({ "ok": true, "text": "" }));
+    }
+
+    #[test]
+    fn scores_are_written_as_musicxml() {
+        let src = b"#movement(title: \"Allegro\")[ #part(violin)[ c4 d e f ] ] #movement(b)[ #part(violin)[ g1 ] ]";
+        let out: serde_json::Value = serde_json::from_slice(&musicxml_impl(src, b"", b"", b"", b"").unwrap()).unwrap();
+        assert_eq!(out["files"].as_array().unwrap().len(), 2);
+        assert_eq!(out["files"][0]["title"], "Allegro");
+        assert_eq!(out["files"][1]["handle"], "b");
+        assert!(out["files"][1]["xml"].as_str().unwrap().contains("<step>G</step>"));
+        let e = musicxml_impl(b"#part(violin)[ c4 #stacato d ]", b"", b"", b"", b"").unwrap_err();
+        assert!(e.contains("error[E0006]"), "{e}");
     }
 
     #[test]

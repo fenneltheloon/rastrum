@@ -26,7 +26,7 @@ Typst:
   #cross-link("/guide/multi-file.typ", reference: <the-project-file>)[`rastrum.toml`] apply in the editor as on
   the command line; see #cross-link("/integration/language-server.typ", reference: <the-main-file>)[The project].
 - #strong[Buttons] (or commands, in editors without buttons) for the preview,
-  export to PDF, SVG and PNG, the full score with every part, and profiling.
+  export to PDF, SVG, PNG and #cross-link("/integration/musicxml.typ")[MusicXML], the full score with every part, and profiling.
 
 Every editor below needs `rastrum` on your `PATH` (see
 #cross-link("/getting-started/installation.typ")[Installation]). The files are in the
@@ -97,7 +97,7 @@ Open a `.ras` file. The editor's title bar has three buttons:
   beside the editor. Click a note, or a dynamic, slur, clef or anything else
   written in the score, and the editor selects it in the source; move the
   cursor and the preview highlights what is under it.
-- #strong[Export]: PDF, SVG, PNG, or the full score and every part score.
+- #strong[Export]: PDF, SVG, PNG, MusicXML (plain or compressed), or the full score and every part score.
 - #strong[Profile]: how long each phase of a compilation takes.
 
 #emph[Rastrum: New Score from Template] starts a score from a template; at the
@@ -172,7 +172,7 @@ new `rastrum`, run #emph[Rastrum: Restart Language Server].
 `:TSInstall rastrum` (with nvim-treesitter) builds the tree-sitter grammar;
 without it, `syntax/rastrum.vim` highlights. Commands: `:RastrumPreview`
 (opens the preview in the browser; a click there moves Neovim's cursor),
-`:RastrumExport [pdf|svg|png|parts]`, `:RastrumProfile`, `:RastrumFollow`
+`:RastrumExport [pdf|svg|png|musicxml|mxl|parts]`, `:RastrumProfile`, `:RastrumFollow`
 and `:RastrumNew [template]`. Inlay hints are turned on for Rastrum buffers.
 `updateOn = "save"` in `settings` checks and updates the preview on `:write` only.
 Neovim does not tell the server which writes an auto-save plugin made, so

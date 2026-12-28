@@ -1,0 +1,265 @@
+use super::*;
+
+fn export_with(src: &str, opts: serde_json::Value) -> Vec<MusicXmlFile> {
+    let none = |p: &str| Err(format!("no file {p}"));
+    match export(src, &none, &serde_json::from_value(opts).unwrap()) {
+        Ok(x) => x.files,
+        Err(d) => panic!("{:?}", d.iter().map(|d| &d.message).collect::<Vec<_>>()),
+    }
+}
+
+/// The file without the space between its elements.
+fn xml(src: &str) -> String {
+    squash(&export_with(src, serde_json::json!({}))[0].xml)
+}
+
+fn squash(xml: &str) -> String {
+    xml.lines().map(str::trim_start).collect()
+}
+
+/// The elements `name`, whole.
+fn all<'a>(xml: &'a str, name: &str) -> Vec<&'a str> {
+    let (open, close) = (format!("<{name}"), format!("</{name}>"));
+    let mut out = vec![];
+    let mut rest = xml;
+    while let Some(i) = rest.find(&open) {
+        rest = &rest[i..];
+        if !rest[open.len()..].starts_with([' ', '>', '/']) {
+            rest = &rest[open.len()..];
+            continue;
+        }
+        let tag = rest.find('>').unwrap();
+        let end = if rest[..tag].ends_with('/') { tag + 1 } else { rest.find(&close).unwrap() + close.len() };
+        out.push(&rest[..end]);
+        rest = &rest[end..];
+    }
+    out
+}
+
+/// The text of the elements `name`.
+fn texts(xml: &str, name: &str) -> Vec<String> {
+    all(xml, name).iter().map(|e| e[e.find('>').unwrap() + 1..e.rfind("</").unwrap_or(e.len())].to_string()).collect()
+}
+
+/// The notes as `C#4:2`, rests as `r:1`, of the first part.
+fn notes(xml: &str) -> String {
+    let one = |n: &&str| {
+        let get = |k: &str| texts(n, k).pop();
+        let alter = match get("alter").as_deref() {
+            Some("1") => "#",
+            Some("-1") => "b",
+            None => "",
+            Some(a) => panic!("{a}"),
+        };
+        let pitch = get("step").map_or("r".into(), |s| format!("{s}{alter}{}", get("octave").unwrap()));
+        format!("{}{pitch}:{}", if n.contains("<chord/>") { "+" } else { "" }, get("duration").unwrap_or("0".into()))
+    };
+    all(all(xml, "part")[0], "note").iter().map(one).collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn a_score_has_its_titles_parts_and_measures() {
+    let x = xml("#set info(title: \"A & B\", composer: \"C. Clavier\") #key(g, major) #time(3/4) #part(flute)[ g'4 f8. r16 e4~ | e2. ] #part(cello)[ g,2. | r4 d'2 |. ]");
+    assert!(x.contains("<work-title>A &amp; B</work-title>"));
+    assert!(x.contains("<creator type=\"composer\">C. Clavier</creator>"));
+    assert_eq!(texts(&x, "part-name"), ["Flute", "Violoncello"]);
+    assert_eq!(texts(&x, "instrument-sound"), ["wind.flutes.flute", "strings.cello"]);
+    assert_eq!(all(&x, "measure").len(), 4);
+    assert!(x.contains("<divisions>4</divisions><key><fifths>1</fifths><mode>major</mode></key><time><beats>3</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef>"));
+    assert_eq!(notes(&x), "G5:4 F#5:3 r:1 E5:4 E5:12");
+    assert!(x.contains("<tie type=\"start\"/>") && x.contains("<tied type=\"stop\"/>"));
+    assert_eq!(all(&x, "bar-style"), ["<bar-style>light-heavy</bar-style>"; 2]);
+    assert!(all(&x, "beam").is_empty());
+}
+
+#[test]
+fn harp_pedals_are_the_whole_setting_in_pedal_order() {
+    let x = xml("#part(harp)[ #staff[ #pedals(\"d c# b | e f g a\") c#4 d e f | r2 #pedals(\"cn bb\") r2 | c1 ] #staff[ R1*3 ] ]");
+    let settings = all(&x, "harp-pedals");
+    assert_eq!(settings.len(), 2);
+    for (s, alters) in settings.iter().zip([["0", "1", "0", "0", "0", "0", "0"], ["0", "0", "-1", "0", "0", "0", "0"]]) {
+        assert_eq!(texts(s, "pedal-step"), ["D", "C", "B", "E", "F", "G", "A"]);
+        assert_eq!(texts(s, "pedal-alter"), alters);
+    }
+    // Between the staves; the change in the middle of its bar.
+    assert_eq!(x.matches("<direction placement=\"below\"><direction-type><harp-pedals>").count(), 2);
+    let change = x.rfind("<harp-pedals>").unwrap();
+    assert!(x[..change].matches("<rest/>").count() == 1);
+    // Without a setting, the one the engraving works out.
+    let x = xml("#key(eb, major) #time(3/4) #part(harp)[ #staff[ g4 an b ] #staff[ e,2. ] ]");
+    assert_eq!(texts(all(&x, "harp-pedals")[0], "pedal-alter"), ["0", "0", "-1", "-1", "0", "0", "0"]);
+}
+
+#[test]
+fn silent_pedal_changes_are_not_written_but_count() {
+    let x = xml("#part(harp)[ #staff[ #pedals(\"d c b | e f g a\") c1 | #pedals(\"f#\", show: none) f# | #pedals(\"c#\") c# ] #staff[ R1*3 ] ]");
+    let settings = all(&x, "harp-pedals");
+    assert_eq!(settings.len(), 2);
+    assert_eq!(texts(settings[1], "pedal-alter"), ["0", "1", "0", "0", "1", "0", "0"]);
+}
+
+#[test]
+fn organ_registration_and_drawbars_are_words() {
+    let x = xml("#part(organ)[ #staff[ #registration(sw: \"Gedackt 8'\", ped: \"Subbass 16'\") #manual(sw) c1 | #stops(add: \"Trumpet 8'\", off: \"Mixture IV\") d | #stops[Gen. 4] e ] #staff[ R1*3 ] #staff[ R1*3 ] ]");
+    let words = texts(&x, "words");
+    let line = words.join("|");
+    for w in ["Gedackt 8′", "Subbass 16′", "Trumpet 8′", "Mixture IV", "Gen. 4"] {
+        assert!(line.contains(w), "{w} in {line}");
+    }
+    // The division's name is bold, its stops are not.
+    assert!(x.contains("font-weight=\"bold\">Sw.</words>"), "{line}");
+    assert!(all(&x, "direction").iter().all(|d| d.contains("placement=\"above\"")));
+
+    let x = xml("#part(drawbar-organ)[ #staff[ #drawbars(\"88 8000 000\") c1 | #drawbars(\"00 8080 000\", manual: lower) d ] #staff[ R1*2 ] ]");
+    assert_eq!(texts(&x, "words"), ["88 8000 000", "Lower: 00 8080 000"]);
+}
+
+#[test]
+fn transposing_parts_are_written_or_at_concert_pitch() {
+    let src = "#key(c, major) #part(clarinet)[ c4 e g b ]";
+    let of = |t: &str| squash(&export_with(src, serde_json::json!({ "transpose": t }))[0].xml);
+    let x = of("written");
+    assert_eq!(notes(&x), "D5:1 F#5:1 A5:1 C#6:1");
+    assert!(x.contains("<transpose><diatonic>-1</diatonic><chromatic>-2</chromatic></transpose>"));
+    assert!(x.contains("<fifths>2</fifths>"));
+    let x = of("concert");
+    assert_eq!(notes(&x), "C5:1 E5:1 G5:1 B5:1");
+    assert!(x.contains("<concert-score/>") && !x.contains("<transpose>"));
+    assert!(x.contains("<for-part><part-transpose><diatonic>-1</diatonic><chromatic>-2</chromatic></part-transpose></for-part>"));
+}
+
+#[test]
+fn notes_have_what_is_written_on_them() {
+    let x = xml("#part(violin)[ c4> d* #text[dolce] e( f) | #tuplet(3)[ g8 a b ] c4 trill c2 fermata ]");
+    for part in ["<accent", "<staccato", "<slur ", "<trill-mark", "<fermata", ">dolce</words>", "<actual-notes>3</actual-notes><normal-notes>2</normal-notes>", "<tuplet type=\"start\"", "<beam number=\"1\">continue</beam>"] {
+        assert!(x.contains(part), "{part}: {x}");
+    }
+    assert_eq!(x.matches("<slur type=\"start\"").count(), 1);
+    assert_eq!(x.matches("<slur type=\"stop\"").count(), 1);
+}
+
+#[test]
+fn voices_share_a_measure() {
+    let x = xml("#part(piano)[ #staff[ #voices[ g'2 a ][ c4 d e f ] ] #staff[ <c, e g>1 ] ]");
+    assert_eq!(x.matches("<staves>2</staves>").count(), 1);
+    assert_eq!(all(&x, "backup").len(), 2);
+    assert!(x.contains("<chord/>"));
+    let voices = |s: &str| all(&x, "note").iter().filter(|n| n.contains(&format!("<staff>{s}</staff>"))).map(|n| texts(n, "voice")[0].clone()).collect::<std::collections::BTreeSet<_>>().len();
+    assert_eq!((voices("1"), voices("2")), (2, 1));
+}
+
+#[test]
+fn chord_symbols_stand_before_their_notes() {
+    let x = xml("#part(guitar)[ #chords[ C s2 Am7/G s2 | N.C. s1 ] e2 e | f1 ]");
+    assert_eq!(texts(&x, "kind"), ["major", "minor-seventh", "none"]);
+    assert!(x.contains("<bass><bass-step>G</bass-step></bass>"));
+    // The second is written between the notes, without moving in time.
+    assert!(all(&x, "measure")[0].contains("</note><harmony"), "{x}");
+    assert!(!all(&x, "measure")[0].contains("<forward>"));
+}
+
+#[test]
+fn drums_are_unpitched_instruments() {
+    let x = xml("#part(drums)[ hh8 hh sn4 bd2 ]");
+    assert_eq!(all(&x, "unpitched").len(), 4);
+    assert!(!x.contains("<pitch>"));
+    assert_eq!(all(&x, "score-instrument").len(), 3);
+    assert_eq!(all(&x, "midi-unpitched").len(), 3);
+    assert!(x.contains("<sign>percussion</sign>"));
+}
+
+#[test]
+fn tab_staves_have_strings_and_frets() {
+    let x = xml("#part(guitar)[ e4 g b e ]");
+    assert_eq!(all(&x, "staff-tuning").len(), 6);
+    assert!(x.contains("<sign>TAB</sign>"));
+    let tab: Vec<_> = all(&x, "note").into_iter().filter(|n| n.contains("<staff>2</staff>")).collect();
+    assert_eq!(tab.len(), 4);
+    assert!(tab.iter().all(|n| n.contains("<string>") && n.contains("<fret>")));
+}
+
+#[test]
+fn repeats_and_endings_are_barlines() {
+    let x = xml("#part(flute)[ |: c1 | #volta(1) d1 :| #volta(2) e1 |. ]");
+    assert_eq!(all(&x, "repeat"), ["<repeat direction=\"forward\"/>", "<repeat direction=\"backward\"/>"]);
+    let endings = all(&x, "ending");
+    assert_eq!(endings.len(), 4, "{endings:?}");
+    assert!(endings[0].contains("type=\"start\"") && endings[1].contains("type=\"stop\""));
+}
+
+#[test]
+fn a_bar_that_lasts_longer_than_the_others_is_as_long_in_all() {
+    // Three bars of 4/4 and four of 3/4 meet once.
+    let x = xml("#part(flute)[ #time(3/4) c4 d e | f e d | e f g | c,2. ] #part(cello)[ #time(4/4) c1 | a, | f ]");
+    assert_eq!(all(&x, "measure").len(), 2);
+    assert_eq!(x.matches("<barline location=\"middle\">").count(), 3 + 2);
+}
+
+#[test]
+fn movements_are_files() {
+    let src = "#movement(allegro, title: \"Allegro assai\")[ #part(flute)[ c1 ] ] #movement(title: \"Adagio\")[ #part(flute)[ d1 ] ]";
+    let files = export_with(src, serde_json::json!({}));
+    assert_eq!(files.iter().map(MusicXmlFile::suffix).collect::<Vec<_>>(), ["-1-allegro", "-2-adagio"]);
+    assert!(files[1].xml.contains("<movement-number>2</movement-number>") && files[1].xml.contains("<movement-title>Adagio</movement-title>"));
+    let one = export_with(src, serde_json::json!({ "movements": ["2"] }));
+    assert_eq!(one.len(), 1);
+    assert_eq!(one[0].movement, Some(2));
+}
+
+#[test]
+fn part_scores_and_condensed_players_have_parts_of_their_own() {
+    let src = "#set condense(enabled: true) #part(flute1, instrument: flute)[ c1 ] #part(flute2, instrument: flute)[ a1 ]";
+    let of = |o| squash(&export_with(src, o)[0].xml);
+    assert_eq!(all(&of(serde_json::json!({})), "score-part").len(), 2);
+    assert_eq!(notes(&of(serde_json::json!({ "part": "flute2" }))), "A4:4");
+}
+
+#[test]
+fn a_score_without_music_gives_no_file() {
+    assert!(export_with("#set info(title: \"Soon\")", serde_json::json!({})).is_empty());
+    let none = |p: &str| Err(format!("no file {p}"));
+    assert!(export("#part(flute)[ c4 #nosuch ]", &none, &Options::default()).is_err());
+}
+
+/// The time each measure takes, checked note by note: no voice goes over the
+/// end of the measure or before its start, and the writing ends at its end.
+#[test]
+fn measures_of_the_examples_add_up() {
+    for (name, src) in [
+        ("band", include_str!("../../../../examples/band.ras")),
+        ("chorale", include_str!("../../../../examples/chorale.ras")),
+        ("features", include_str!("../../../../examples/features.ras")),
+        ("leadsheet", include_str!("../../../../examples/leadsheet.ras")),
+        ("orchestra", include_str!("../../../../examples/orchestra.ras")),
+        ("polymeter", include_str!("../../../../examples/polymeter.ras")),
+        ("world", include_str!("../../../../examples/world.ras")),
+    ] {
+        let x = xml(src);
+        let lengths = |part: &str| -> Vec<f64> {
+            let mut divisions = 1.0;
+            all(part, "measure")
+                .iter()
+                .enumerate()
+                .map(|(i, m)| {
+                    if let Some(d) = texts(m, "divisions").first() {
+                        divisions = d.parse().unwrap();
+                    }
+                    let (mut at, mut end) = (0i64, 0);
+                    let mut rest = *m;
+                    while let Some(d) = rest.find("<duration>") {
+                        let n: i64 = rest[d + 10..].split('<').next().unwrap().parse().unwrap();
+                        let before = &rest[..d];
+                        at += if before.ends_with("<backup>") { -n } else if before[before.rfind("<note").unwrap_or(0)..].contains("<chord/>") { 0 } else { n };
+                        assert!(at >= 0, "{name}, measure {}", i + 1);
+                        end = end.max(at);
+                        rest = &rest[d + 10..];
+                    }
+                    assert_eq!(at, end, "{name}, measure {}", i + 1);
+                    end as f64 / divisions
+                })
+                .collect()
+        };
+        let parts: Vec<Vec<f64>> = all(&x, "part").into_iter().map(lengths).collect();
+        assert!(parts.iter().all(|p| *p == parts[0]), "{name}: {parts:?}");
+    }
+}

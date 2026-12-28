@@ -83,6 +83,10 @@ measures the text (`measure-texts`), and the engine lays the score out again
 with those widths and heights. See
 #cross-link("/layout/text.typ", reference: <how-text-is-set>)[How text is set].
 
+The #cross-link("/integration/musicxml.typ")[MusicXML export] (`musicxml.rs`) starts from
+the evaluated score instead. It asks the layout for stems, beams, noteheads and
+the rests it leaves out, so the file says what the page shows.
+
 Each phase is cached (`incremental.rs`), so an edit redoes only the work it
 affects. In a work with several movements, changing one lays out only that one,
 and within it only the systems whose music or spacing changed are drawn again

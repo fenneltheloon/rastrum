@@ -204,6 +204,13 @@
   json(_plugin().diagnose(bytes(src), bytes(json.encode(opts)), bytes(json.encode(files))))
 }
 
+/// The score as MusicXML 4.0, for notation programs and players: a list of
+/// `(movement, handle, title, xml)`, one entry for each movement, or a single
+/// one for a work without movements (its `movement`, `handle` and `title` are
+/// `none`). `xml` is the text of the file. Takes `engrave`'s options: `part`
+/// for a part score, `transpose: "concert"`, …
+#let musicxml(source, ..options) = json(_plugin().musicxml(.._engrave-args(source, ..options))).files
+
 /// Labels of the parts that get a part score, in score order: every part, or
 /// those named by the score's `#parts(@a, @b)[…]` blocks.
 #let part-labels(source, loader: none, files: (:)) = {
