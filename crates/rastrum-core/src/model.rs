@@ -2186,8 +2186,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
     /// `rastrum migrate`: the key-relative spelling of a note written with
     /// the old absolute accidentals, as a suggestion (`W0015`).
     fn suggest_spelling(&mut self, spec: &ast::PitchSpec, old: i8, key_alter: i8) {
-        let f = self.cx.sources.file_of(spec.span.start);
-        let local = spec.span.start - f.base;
+        let (f, local) = self.cx.sources.local(spec.span.start);
         let text = &f.text[local..];
         // The letter, then the accidental as the parser read it.
         let b = text.as_bytes();
@@ -3626,7 +3625,7 @@ fn old_style_spellings(cx: &mut Ctx, parts: &[Part], part_bars: &[Vec<Bar>]) {
         };
         let l = letter.to_ascii_lowercase();
         let pn = if part.name.is_empty() { part.instrument.name.to_string() } else { part.name.clone() };
-        let shown = source_text(cx.sources, marked.5);
+        let shown = cx.sources.text_in(marked.5);
         cx.warn(bare.5, format!("`{l}` is {letter}{} in this key", sign(bare.4)))
             .code(W0014)
             .label(format!("{letter}{}, like the `{}` in this bar", sign(bare.4), shown))
@@ -3635,12 +3634,6 @@ fn old_style_spellings(cx: &mut Ctx, parts: &[Part], part_bars: &[Vec<Bar>]) {
             .note(format!("in {pn}, a note without an accidental takes the key signature's"))
             .help("a file written when note names were absolute can be converted with `rastrum migrate`");
     }
-}
-
-fn source_text(sources: &Sources, span: Span) -> String {
-    let f = sources.file_of(span.start);
-    let (a, b) = (span.start.saturating_sub(f.base), span.end.saturating_sub(f.base));
-    f.text.get(a..b.min(f.text.len())).unwrap_or("").to_string()
 }
 
 /// Bars for one part's time/key changes, covering at least up to `end`.

@@ -366,7 +366,7 @@ pub(crate) fn check_no_music(doc: &ast::Document, sources: &Sources, diags: &mut
         return;
     }
     let text = sources.text_of("").unwrap_or_default();
-    let at = ast::Span { start: text.len(), end: text.len() };
+    let at = sources.span(0, text.len(), text.len());
     let gap = if text.is_empty() || text.ends_with('\n') { "" } else { "\n" };
     w.help("music goes in a part: `#part(flute)[ … ]`").suggest(at, format!("{gap}{STARTER_PART}\n"), "add a part to start from");
 }
