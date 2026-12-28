@@ -40,10 +40,12 @@ commands (blocks).
 #movement(handle, title: "Full name")[          one movement: what the top level holds
   #part(cello)[ #include "parts/cello/2.ras" ]  its players; anyone else is tacet
 ]
-#score[ #set …, #show …, #commands ]      full-score settings
-#parts[ … ]                                     settings for every part score
-#parts(@horn1)[ … ]                             settings for one part score
-#parts(@oboe, @horn1)[ … ]                      only these parts get part scores
+#set score(page: (…), info: (…), …)             full-score settings
+#set part(page: (…), info: (…), …)              settings for every part score
+#show score: it => { show …; it }               show rules for the full score
+#show part: it => { show …; it }                show rules for every part score
+#set part(@horn1, …)                            settings for one part score
+#set part(@oboe, @horn1, …)                     only these parts get part scores
 ```
 
 = Structural commands

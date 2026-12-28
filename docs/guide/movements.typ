@@ -62,7 +62,7 @@ A movement holds what the top level of a file holds, for that movement only:
   of a variable of the whole work is an error.
 - #strong[Set and show rules] apply to that movement. `page.*` settings there give a
   warning and are ignored, since a movement does not get its own paper.
-- #strong[`#score[ … ]` and `#parts[ … ]`] apply to that movement's share of those
+- #strong[`#set score(…)` and `#set part(…)`] apply to that movement's share of those
   outputs, on top of the work's own blocks.
 - #strong[`#include`] works as usual. A movement can live in its own file, and a file
   can hold a whole `#movement[ … ]` block. See
@@ -109,7 +109,7 @@ Each movement ends with a final barline unless you write another.
 <players-across-movements>
 A part label names a player for the whole work. `#part(violin1)[ … ]` in two
 movements is the same player, so they get one part score, and
-#cross-link("/guide/cues.typ")[cues], `#parts(@violin1)`, `--part violin1` and Typst's
+#cross-link("/guide/cues.typ")[cues], `#set part(@violin1, …)`, `--part violin1` and Typst's
 `part: "violin1"` all work as for a single movement.
 
 == Which players play, and in what order
@@ -250,7 +250,7 @@ its own header fields.
 )
 
 These are style settings, so the full score and the parts can differ in the
-usual way: `#parts[ #set movements(start: page) ]`. The whole work uses one
+usual way: `#set part(movements: (start: page))`. The whole work uses one
 staff size, chosen from its largest movement unless `page.staff-space` sets it.
 
 Headings are centered on the page, under the title:

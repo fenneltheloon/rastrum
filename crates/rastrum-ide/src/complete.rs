@@ -119,11 +119,13 @@ pub fn complete(text: &str, offset: usize) -> Vec<Completion> {
     // `#set ` / `#show `: an element.
     let line_start = text[..ws].rfind('\n').map_or(0, |i| i + 1);
     let lead = text[line_start..ws].trim_end();
-    if let Some(kw) = ["#set", "#show"].iter().find(|k| lead.ends_with(*k)) {
-        return elements(word, *kw == "#show");
+    if let Some(kw) = ["set", "show"].into_iter().find(|k| ends_with_rule(lead, k)) {
+        return elements(word, kw == "show");
     }
     // `#show element: `: what to show it as.
-    if let Some(sel) = lead.strip_prefix("#show ").and_then(|l| l.strip_suffix(':')) {
+    // Also in `it => { show element: … }`.
+    let statement = lead.rsplit([';', '{']).next().unwrap_or("").trim_start();
+    if let Some(sel) = statement.trim_start_matches('#').strip_prefix("show ").and_then(|l| l.strip_suffix(':')) {
         return show_bodies(sel.trim(), word);
     }
     if let Some(node) = &cx.in_args {
@@ -137,6 +139,12 @@ pub fn complete(text: &str, offset: usize) -> Vec<Completion> {
         return templates(word);
     }
     vec![]
+}
+
+/// True if a line up to the cursor ends with `#set`, or with `set` where a
+/// statement of a Typst function may start (`it => { set`).
+fn ends_with_rule(lead: &str, kw: &str) -> bool {
+    lead.strip_suffix(kw).is_some_and(|l| l.trim_end().is_empty() || l.ends_with('#') || l.trim_end().ends_with(['{', ';', ':']))
 }
 
 /// The commands that fit here, and the file's variables.
@@ -309,12 +317,14 @@ fn elements(replace: Range<usize>, show: bool) -> Vec<Completion> {
             c = c.detail(match name {
                 "page" => "paper, margins and Typst page arguments",
                 "info" => "header fields: title, composer, …",
+                "score" => "settings for the full score only",
+                "part" => "settings for the part scores only",
                 _ => "",
             });
         }
         if !show {
             c = c.snippet(format!("{name}($0)"));
-        } else if !rules::element(name).is_some_and(|e| e.is_text()) {
+        } else if !matches!(name, "score" | "part") && !rules::element(name).is_some_and(|e| e.is_text()) {
             continue;
         }
         out.push(c);
@@ -335,6 +345,9 @@ const HIDEABLE: &[&str] = &["chords", "numerals", "figured-bass", "instrument-na
 /// show-set rule for text.
 fn show_bodies(sel: &str, replace: Range<usize>) -> Vec<Completion> {
     let mut out = vec![];
+    if matches!(sel.split('.').next(), Some("score" | "part")) {
+        out.push(Completion::new("it => { … }", CompletionKind::Value, replace.clone()).detail("rules for this output").doc("A function that applies set and show rules to this output, and ends with it.").snippet("it => {\n\t$0\n\tit\n}"));
+    }
     let (name, all) = sel.split_once(".where(").map_or((sel, true), |(n, _)| (n, false));
     let el = rules::element(name);
     if sel.starts_with('@') || all && el.is_some_and(|e| HIDEABLE.contains(&e.name)) {
@@ -387,6 +400,10 @@ fn arguments(text: &str, node: &Node, offset: usize, word: Range<usize>) -> Vec<
     let positional_index = inside.matches(',').count();
     if node.name == "set" {
         let element = node.detail.as_str();
+        // `#set score(page: (paper: …))`, `#set layout(page: (…))`.
+        if let Some(at) = SetPath::read(element, inside) {
+            return at.complete(text, word);
+        }
         return match named {
             Some(n) => setting_values(text, element, n, word),
             None => setting_names(element, word),
@@ -420,6 +437,101 @@ fn arguments(text: &str, node: &Node, offset: usize, word: Range<usize>) -> Vec<
         out.push(Completion::new(format!("{}:", p.name), CompletionKind::Argument, word.clone()).detail(p.values).doc(p.doc).snippet(format!("{}: $0", p.name)).filter_as(p.name));
     }
     out
+}
+
+/// What `#set part(…)` and `#set score(…)` take besides elements.
+pub(crate) const OUTPUT_SETTINGS: &[(&str, &str, &str)] = &[
+    ("transpose", "written | concert", "Engrave this output at written or concert pitch."),
+];
+
+/// Where the cursor is in a set rule that holds the settings of several
+/// elements in dictionaries: `score`, `part`, `layout`, `notation` and
+/// `engraving`.
+pub(crate) struct SetPath<'a> {
+    /// The rule's own name: `score`.
+    rule: &'a str,
+    /// The dictionaries that hold the cursor, outermost first: `page`.
+    path: Vec<&'a str>,
+    /// What is written of the entry at the cursor.
+    entry: &'a str,
+}
+
+impl<'a> SetPath<'a> {
+    /// `inside`: the rule's arguments up to the cursor. `None` for a rule
+    /// that sets one element, or outside every dictionary of a category.
+    pub(crate) fn read(rule: &'a str, inside: &'a str) -> Option<SetPath<'a>> {
+        let output = matches!(rule, "score" | "part");
+        if !output && !matches!(rule, "layout" | "notation" | "engraving") {
+            return None;
+        }
+        let (mut path, mut starts) = (vec![], vec![0]);
+        let b = inside.as_bytes();
+        let mut i = 0;
+        while i < b.len() {
+            match b[i] {
+                b'"' => {
+                    i += 1;
+                    while i < b.len() && b[i] != b'"' {
+                        i += if b[i] == b'\\' { 2 } else { 1 };
+                    }
+                }
+                b'/' if b.get(i + 1) == Some(&b'/') => {
+                    while i < b.len() && b[i] != b'\n' {
+                        i += 1;
+                    }
+                    *starts.last_mut()? = i;
+                    continue;
+                }
+                b'(' | b'[' | b'{' => {
+                    let entry = &inside[*starts.last()?..i];
+                    path.push(entry.split_once(':').map_or("", |(k, _)| k.trim()));
+                    starts.push(i + 1);
+                }
+                b')' | b']' | b'}' if starts.len() > 1 => {
+                    path.pop();
+                    starts.pop();
+                }
+                b',' => *starts.last_mut()? = i + 1,
+                _ => {}
+            }
+            i += 1;
+        }
+        let entry = inside.get(*starts.last()?..)?;
+        (output || !path.is_empty()).then_some(SetPath { rule, path, entry })
+    }
+
+    /// The element whose settings the cursor is in, and how many
+    /// dictionaries deep they are.
+    pub(crate) fn element(&self) -> Option<(&'a str, usize)> {
+        match (self.path.first()?, self.path.get(1)) {
+            (&("layout" | "notation" | "engraving"), Some(e)) if matches!(self.rule, "score" | "part") => Some((e, 2)),
+            (e, _) => Some((e, 1)),
+        }
+    }
+
+    fn complete(&self, text: &str, word: Range<usize>) -> Vec<Completion> {
+        let named = self.entry.split_once(':').map(|(n, _)| n.trim());
+        if let Some((element, depth)) = self.element() {
+            return match (self.path.get(depth).copied(), named) {
+                (Some(setting), _) | (None, Some(setting)) => setting_values(text, element, setting, word),
+                (None, None) => setting_names(element, word),
+            };
+        }
+        if let Some(n) = named {
+            return if n == "transpose" { values("written | concert", word) } else { vec![] };
+        }
+        let mut out: Vec<Completion> = OUTPUT_SETTINGS
+            .iter()
+            .map(|(n, d, doc)| Completion::new(format!("{n}:"), CompletionKind::Setting, word.clone()).detail(*d).doc(*doc).snippet(format!("{n}: $0")).filter_as(n))
+            .collect();
+        for mut c in elements(word, false).into_iter().filter(|c| !matches!(c.label.as_str(), "score" | "part")) {
+            c.insert = format!("{}: ($0)", c.label);
+            c.filter = Some(c.label.clone());
+            c.label.push(':');
+            out.push(c);
+        }
+        out
+    }
 }
 
 impl Completion {
@@ -705,13 +817,42 @@ mod tests {
             let p = rastrum_core::parse(&src, &|_: &str| Err(String::new()));
             assert!(!p.diags.iter().any(|d| format!("{d:?}").contains("has no setting")), "{n}");
         }
+        // For one output, and in a category, in a dictionary.
+        assert_eq!(labels_at("#set score(page: (|"), names);
+        assert_eq!(labels_at("#set part(@horn, layout: (page: (|"), names);
+        assert_eq!(labels_at("#set layout(page: (|"), names);
         let papers = labels_at("#set page(paper: |");
+        assert_eq!(labels_at("#set score(transpose: concert, page: (margin: (x: 1mm, y: 2mm), paper: |"), papers);
         for p in ["\"a4\"", "\"letter\"", "\"ipad-pro-13\"", "\"ipad-air\"", "\"kindle-scribe\"", "\"auto\""] {
             assert!(papers.contains(&p.to_string()), "{p} {papers:?}");
         }
         assert_eq!(labels_at("#set page(binding: |"), ["\"none\"", "\"duplex\"", "\"booklet\""]);
         assert!(labels_at("#show part-|").iter().any(|l| l.starts_with("part-name")));
         assert!(labels_at("#set running-h|").contains(&"running-header".to_string()));
+    }
+
+    #[test]
+    fn settings_of_one_output() {
+        assert!(labels_at("#set sc|").contains(&"score".to_string()));
+        let v = labels_at("#set score(|");
+        for n in ["transpose:", "page:", "info:", "beams:", "mark:", "layout:"] {
+            assert!(v.contains(&n.to_string()), "{n} {v:?}");
+        }
+        assert!(!v.contains(&"part:".to_string()));
+        assert_eq!(labels_at("#set score(page: (paper: \"a4\"), // a comment, (\n transpose: |"), ["written", "concert"]);
+        assert!(labels_at("#set part(info: (|").contains(&"subtitle:".to_string()));
+        assert_eq!(labels_at("#part(horn)[ c1 ]\n#set part(@|"), ["horn"]);
+        assert!(!labels_at("#set score(|").contains(&"show:".to_string()));
+        for at in ["#show sc|", "#show score: it => { show |", "#show score: it => {\n  show names: none\n  show |"] {
+            let v = labels_at(at);
+            assert!(v.contains(&"score".to_string()) && v.contains(&"tempo".to_string()), "{at} {v:?}");
+        }
+        assert_eq!(labels_at("#show part: |"), ["it => { … }", "set text(…)"]);
+        assert!(labels_at("#show score: set |").contains(&"text".to_string()));
+        assert!(labels_at("#show score: it => {\n  show chords: |").contains(&"none".to_string()));
+        // The old blocks are not offered.
+        let v = labels_at("#|");
+        assert!(!v.contains(&"#score".to_string()) && !v.contains(&"#parts".to_string()));
     }
 
     #[test]

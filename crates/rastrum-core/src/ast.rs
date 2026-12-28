@@ -49,7 +49,7 @@ pub struct Document {
     /// Parts hidden by `#show @label: none`: they are read (a cue can show
     /// them) but get no staff in this output.
     pub hidden_parts: Vec<(String, Span)>,
-    /// `#score[ … ]`, `#parts[ … ]` and `#parts(@horn)[ … ]` blocks, in order.
+    /// `#set score(…)`, `#set part(…)` and `#set part(@horn, …)`, in order.
     pub outputs: Vec<OutputBlock>,
     /// `#movement(handle, title: "Name")[ … ]` blocks, in order. Empty for a work of
     /// one movement written without them.
@@ -83,14 +83,14 @@ pub struct FileOwner {
     pub part: Option<String>,
 }
 
-/// Which output a `score`/`parts` block, or an `#only`, applies to.
+/// Which output a `#set score(…)` or `#set part(…)` applies to.
 #[derive(Clone, Debug, PartialEq, Hash)]
 pub enum OutputTarget {
-    /// `#score[ … ]`: the full score.
+    /// `#set score(…)`: the full score.
     Score,
-    /// `#parts[ … ]` or `#parts(@oboe, @horn)[ … ]`: every part score, or those listed.
+    /// `#set part(…)` or `#set part(@oboe, @horn, …)`: every part score, or those listed.
     Parts { only: Option<Vec<(String, Span)>> },
-    /// `#parts(@horn)[ … ]`: one part score.
+    /// `#set part(@horn, …)`: one part score.
     Part(String, Span),
 }
 

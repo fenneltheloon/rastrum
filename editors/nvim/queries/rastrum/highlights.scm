@@ -13,11 +13,14 @@
 (where) @function.method
 (show_rule ":" @punctuation.delimiter)
 (transform) @string.special
+(function (word) @keyword (#any-of? @keyword "set" "show"))
+(function (call name: (word) @type))
+(parameter) @punctuation.bracket
 
 ;; Commands: `#name`. Structural ones are keywords.
 (command name: (command_name) @function)
 ((command name: (command_name) @keyword)
-  (#match? @keyword "^#(part|staff|voices|divisi|movement|global|score|parts|lyrics|dynamics|chords|numerals|figured-bass|only|cue|tab)$"))
+  (#match? @keyword "^#(part|staff|voices|divisi|movement|global|lyrics|dynamics|chords|numerals|figured-bass|only|cue|tab)$"))
 ((command name: (command_name) @constant.builtin)
   (#match? @constant.builtin "^#(p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|fp|fz|rfz?|sfzp|n|pf|[<>!])$"))
 (call name: (word) @function)
@@ -61,8 +64,8 @@
   "ending" "f" "fermata" "ff" "fff" "finger" "fingering" "flageolet" "fp" "fz" "global" "grace"
   "endline" "hand" "harmonic" "head" "instrument-change" "key" "lh" "line" "linebreak" "loco" "lyrics" "manual" "marcato" "mark"
   "markup" "mf" "mordent" "movement" "mp" "n" "nobeam" "notehead" "oneVoice" "only" "open" "ossia" "ossia"
-  "ottava" "p" "part" "partial" "parts" "ped" "pedal" "pedals" "pedup" "percent" "pickup"
-  "position" "pp" "ppp" "prall" "registration" "rehearsal" "repeat-bars" "retake" "rf" "rfz" "rh" "salzedo" "score"
+  "ottava" "p" "part" "partial" "ped" "pedal" "pedals" "pedup" "percent" "pickup"
+  "position" "pp" "ppp" "prall" "registration" "rehearsal" "repeat-bars" "retake" "rf" "rfz" "rh" "salzedo"
   "segno" "sf" "sffz" "sfp" "sfz" "slashed-grace" "slashes" "snap" "snappizz" "staccatissimo"
   "staccato" "staff" "stem" "stemauto" "stemdown" "stemup" "stop-jamb" "stopped" "stops" "sul" "sustainOff"
   "sustainOn" "tab" "tablature" "tempo" "tenuto" "text" "time" "times" "tr" "transpose" "trill"

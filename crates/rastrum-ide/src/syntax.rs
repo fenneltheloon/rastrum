@@ -251,7 +251,7 @@ pub fn outline(text: &str) -> Vec<Node> {
 }
 
 /// Commands that give a file its structure: what an outline shows.
-pub const STRUCTURE: &[&str] = &["part", "staff", "voices", "divisi", "movement", "let", "global", "score", "parts", "lyrics", "dynamics", "chords", "numerals", "figured-bass", "include", "cue", "only", "tab"];
+pub const STRUCTURE: &[&str] = &["part", "staff", "voices", "divisi", "movement", "let", "global", "lyrics", "dynamics", "chords", "numerals", "figured-bass", "include", "cue", "only", "tab"];
 
 /// True if `offset` is inside a comment or a string.
 pub fn in_trivia(text: &str, offset: usize) -> bool {
@@ -288,9 +288,9 @@ pub struct Context {
 
 impl Context {
     /// True if the cursor is in music (a part, a staff, a variable), not at
-    /// the top level of a file, a movement or a `#score`/`#parts` block.
+    /// the top level of a file or a movement.
     pub fn in_music(&self) -> bool {
-        self.enclosing.iter().any(|n| !matches!(n.as_str(), "movement" | "score" | "parts" | "only"))
+        self.enclosing.iter().any(|n| !matches!(n.as_str(), "movement" | "only"))
     }
 }
 

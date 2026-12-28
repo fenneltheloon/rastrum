@@ -831,14 +831,14 @@ pub const COMMANDS: &[CommandDoc] = &[
         ]).object(),
     // ── Rules ──
     C::new(&["set"], "Rules", Anywhere,
-        "A set rule, as in Typst: change the settings of an element from here on. At the top of a file it applies to the whole score; in a movement, to that movement; in `#score[ … ]` or `#parts[ … ]`, to that output; in music, to what follows it in the same block. `#set text(…)` takes Typst's `text()` arguments and applies to every text; other text elements (`tempo`, `markup`, `mark`, `title`, …; see the element list) take only their own engraving settings, and their text is styled with a show-set rule, `#show tempo: set text(weight: \"regular\")`, as in Typst; style groups (`beams`, `slurs`, …) take their style settings; `#set page(…)` takes Typst's page arguments and `#set info(…)` the header fields. Engraving settings, `page` and `info` apply to the whole score, so they are set outside music.",
+        "A set rule, as in Typst: change the settings of an element from here on. At the top of a file it applies to the whole score; in a movement, to that movement; in music, to what follows it in the same block. `#set text(…)` takes Typst's `text()` arguments and applies to every text; other text elements (`tempo`, `markup`, `mark`, `title`, …; see the element list) take only their own engraving settings, and their text is styled with a show-set rule, `#show tempo: set text(weight: \"regular\")`, as in Typst; style groups (`beams`, `slurs`, …) take their style settings; `#set page(…)` takes Typst's page arguments and `#set info(…)` the header fields. Engraving settings, `page` and `info` apply to the whole score, so they are set outside music. `#set score(…)` and `#set part(…)` hold settings for the full score or the part scores only, each element's in a dictionary; `#set part(@horn, …)` is for one part score, and `#set part(@oboe, @horn, …)` also limits which players get one.",
         "#set text(size: 9pt) c''4^\"dolce\" d e f")
         .params(&[
-            req("element", "element(settings)", "What to set and how: `text(size: 9pt)`, `mark(enclosure: circle)`, `beams(thickness: 0.6)`, `page(paper: \"a5\")`, `info(title: [Sonata])`."),
+            req("element", "element(settings)", "What to set and how: `text(size: 9pt)`, `mark(enclosure: circle)`, `beams(thickness: 0.6)`, `page(paper: \"a5\")`, `info(title: [Sonata])`, `score(page: (paper: \"a3\"), transpose: concert)`."),
         ])
         .syntax("#set element(setting: value, …)"),
     C::new(&["show"], "Rules", Anywhere,
-        "A show rule, as in Typst: change how text is shown. The selector is a text element (`tempo`, `mark`, `markup`, `title`, …), text (`\"pizz.\"`, `regex(\"…\")`), a Typst element in text (`strong`, `emph`) or nothing (every text). The transform is any Typst code that a Typst show rule takes, `upper`, `box.with(stroke: 0.5pt)`, `it => [(#it)]` or a show-set rule, `set text(weight: \"regular\")`, which styles the selected text as in Typst. The transform runs to the end of the line; a show-set rule ends at its closing parenthesis. Typst evaluates it on every text it selects, under the same scoping as `#set`.",
+        "A show rule, as in Typst: change how text is shown. The selector is a text element (`tempo`, `mark`, `markup`, `title`, …), text (`\"pizz.\"`, `regex(\"…\")`), a Typst element in text (`strong`, `emph`) or nothing (every text). The transform is any Typst code that a Typst show rule takes, `upper`, `box.with(stroke: 0.5pt)`, `it => [(#it)]` or a show-set rule, `set text(weight: \"regular\")`, which styles the selected text as in Typst. The transform runs to the end of the line; a show-set rule ends at its closing parenthesis. Typst evaluates it on every text it selects, under the same scoping as `#set`. `#show score: …` and `#show part: …` (or `#show part.where(label: \"horn\"): …`) hold rules for the full score or the part scores only: a set rule, or a function such as `it => { show names: none; it }`.",
         "#show \"pizz.\": smallcaps\nc4_\"pizz.\" d e f")
         .params(&[
             req("selector", "element | string | regex | Typst element", "What to transform; nothing before the `:` selects every text."),
@@ -946,17 +946,6 @@ pub const COMMANDS: &[CommandDoc] = &[
         "#include \"parts/flute.ras\"")
         .at("anywhere")
         .syntax("#include \"path\""),
-    C::new(&["score"], "Blocks and header", Structure,
-        "Settings for the full score only: set and show rules (`#set info(subtitle: […])`, `#set page(…)`) and top-level commands such as `#transpose(concert)`.",
-        "#score[ #set info(subtitle: [Full score]) #set page(paper: \"a4\") ]\n#part(flute)[ c1 ]")
-        .at("top level, movement")
-        .music("settings"),
-    C::new(&["parts"], "Blocks and header", Structure,
-        "Settings for part scores: every one (`#parts[ … ]`), one (`#parts(@horn)[ … ]`) or some (`#parts(@oboe, @horn)[ … ]`, which also limits which players get a part score). A part score that several players share, named with `part-score:` on their parts, is referred to by its label too: `#parts(@flutes)[ … ]`.",
-        "#parts(@horn)[ #set info(subtitle: [Horn in F]) ]\n#part(horn)[ c1 ]")
-        .at("top level, movement")
-        .params(&[opt("parts", "@label, …", "The part scores the settings apply to.")])
-        .music("settings"),
 ];
 
 /// The dynamics entry (its names list is only a sample of `DYNAMICS`).

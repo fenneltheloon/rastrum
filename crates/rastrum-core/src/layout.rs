@@ -7628,7 +7628,7 @@ mod tests {
             assert_eq!([count(set, None), count(set, Some("horn")), count(set, Some("guitar"))], want, "{set}");
         }
         // In an output block, by category, and in a movement's part score.
-        assert_eq!(chord_texts(&format!("#parts[ #set layout(chords: (system: (@guitar))) ]\n{music}"), Some("horn")).len(), 0);
+        assert_eq!(chord_texts(&format!("#set part(layout: (chords: (system: (@guitar))))\n{music}"), Some("horn")).len(), 0);
         let work = format!("#set chords(part-scores: (@guitar))\n#movement[ {music} ]");
         assert_eq!([None, Some("horn"), Some("guitar")].map(|p| chord_texts(&work, p).len()), [3, 0, 1]);
         // A staff that players share shows it for any of them.
@@ -7644,7 +7644,7 @@ mod tests {
         assert!(none < all, "{none} {all}");
         // `#show chords: none` keeps no room either.
         assert_eq!(width("#show chords: none"), none);
-        assert_eq!(width("#parts[ #show chords: none ]"), none);
+        assert_eq!(width("#show part: it => { show chords: none; it }"), none);
     }
 
     #[test]

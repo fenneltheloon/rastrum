@@ -101,7 +101,7 @@ leaves out its heading unless you pass `header: true`.
 == `part-scores`
 <part-scores>
 Every part score of a project in one document, each starting on a new page with
-its own page setup, title block and page numbers. The score's `#parts[ … ]`
+its own page setup, title block and page numbers. The score's `#set part(…)`
 settings apply, and each part shows its #cross-link("/guide/cues.typ")[cues].
 
 ```typst
@@ -138,7 +138,7 @@ Arguments: `pdf` (the PDF's bytes) and `pages` (how many pages it has).
 == `part-labels`
 <part-labels>
 The labels of the parts that get a part score, in score order: every part, or
-those named by the score's `#parts(@…, @…)` blocks. A part score that several
+those named by the score's `#set part(@…, @…)` rules. A part score that several
 players share is a file of their parts, engraved with `template: "parts"`
 (see #cross-link("/layout/parts.typ", reference: <part-scores-of-several-players>)[Part scores of several players]).
 
