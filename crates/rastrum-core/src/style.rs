@@ -648,6 +648,20 @@ style_group!(LeverStyle, "levers", "Harp levers", "How a lever harp is tuned, an
     scale: f64 = 1.0; "Size of the diamonds."
 });
 
+style_group!(RegistrationStyle, "registration", "Organ registration", "How organ registrations (`#registration`) are printed." {
+    enclosure: String = s("none"); "A frame round the whole block: `none` or `box`."
+    placement: String = s("auto"); "Where the block goes. `auto`: at the start of the music, above the first system at its left, over the tempo, if the organ is at the top of the score; elsewhere above its staff. `staff`: always above its staff. `system`: always above the whole system."
+});
+
+style_group!(StopJambStyle, "stop-jamb", "Stop jambs", "How pictures of an organ's drawknobs (`#stop-jamb`) are drawn." {
+    left: String = s("ped echo sw"); "The divisions on the left jamb, from the outside in."
+    right: String = s("gt pos ch bomb solo"); "The divisions on the right jamb, from the inside out. A division named on neither side goes at the end."
+    rows: u32 = 8; "The most knobs in a column; a division with more takes another column."
+    frame: bool = true; "Draw a frame round each jamb."
+    placement: String = s("auto"); "Where the diagram goes: `auto`, `staff` or `system`, as for `registration.placement`."
+    scale: f64 = 1.0; "Size of the diagram and its names."
+});
+
 style_group!(DrawbarStyle, "drawbars", "Drawbars", "How drawbar organ settings (`#drawbars`) are printed." {
     show: String = s("diagram"); "`diagram` (nine bars, each pulled out as far as its setting), `numbers` (the registration number, 88 8000 000) or `both`."
     shading: bool = true; "Shade the bars by group, as on the instrument: the brown sub-harmonics (16′, 5⅓′) hatched, the black upper harmonics filled, the white ones outlined. `false`: every bar outlined."
@@ -790,6 +804,8 @@ pub struct Style {
     pub capo: CapoStyle,
     pub pedals: PedalStyle,
     pub levers: LeverStyle,
+    pub registration: RegistrationStyle,
+    pub stop_jamb: StopJambStyle,
     pub drawbars: DrawbarStyle,
     pub instruments: InstrumentStyle,
     pub movements: MovementStyle,
@@ -849,6 +865,8 @@ impl Style {
             CapoStyle::group_doc(),
             PedalStyle::group_doc(),
             LeverStyle::group_doc(),
+            RegistrationStyle::group_doc(),
+            StopJambStyle::group_doc(),
             DrawbarStyle::group_doc(),
             InstrumentStyle::group_doc(),
             MovementStyle::group_doc(),
@@ -1068,6 +1086,8 @@ const CATEGORY_OF_GROUP: &[(&str, Category)] = {
         ("capo", Notation),
         ("pedals", Notation),
         ("levers", Notation),
+        ("registration", Engraving),
+        ("stop-jamb", Engraving),
         ("drawbars", Notation),
         ("instruments", Notation),
         ("movements", Layout),
@@ -1345,6 +1365,9 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("levers.changes", &["diamonds", "names", "none"]),
     ("levers.placement", &["between", "above", "below"]),
     ("levers.check", &["warn", "off"]),
+    ("registration.enclosure", &["none", "box"]),
+    ("registration.placement", &["auto", "staff", "system"]),
+    ("stop-jamb.placement", &["auto", "staff", "system"]),
     ("drawbars.show", &["diagram", "numbers", "both"]),
     ("accidentals.double-cancellation", &["modern", "archaic"]),
     ("accidentals.altered-unisons", &["split-stem", "single-stem"]),

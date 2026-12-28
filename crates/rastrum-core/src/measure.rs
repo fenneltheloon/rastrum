@@ -153,6 +153,15 @@ impl<'a> Text<'a> {
         if self.markup { text_width(&markup_plain(self.text), self.size, bold) } else { text_width(self.text, self.size, bold) }
     }
 
+    /// The extent as [`Text::estimate`] has it. The baseline of a block of
+    /// lines is its first line's.
+    fn guess(&self) -> Extent {
+        let lines = crate::render::block_lines(self.role, self.text);
+        let width = lines.iter().map(|l| Text { text: l.trim(), ..*self }.estimate()).fold(0.0, f64::max);
+        let line = Extent::line(if lines.len() > 1 { width } else { self.estimate() }, self.size);
+        Extent { below: line.below + (lines.len() - 1) as f64 * crate::render::LINE_PITCH * self.size, ..line }
+    }
+
     /// The extent the host measured, if it did.
     pub fn measured(&self) -> Option<Extent> {
         let extents = current();
@@ -167,7 +176,7 @@ impl<'a> Text<'a> {
 
     /// The measured extent, else the estimate, in staff spaces.
     pub fn extent(&self) -> Extent {
-        self.measured().unwrap_or_else(|| Extent::line(self.estimate(), self.size))
+        self.measured().unwrap_or_else(|| self.guess())
     }
 
     /// The width of [`Text::extent`].
@@ -250,9 +259,7 @@ pub(crate) fn layout(score: &crate::model::Built, style: &Style, page: &PageOut,
         let Some(e) = opts.text_extents.get(&name(asked)).filter(|e| e.is_finite()) else { continue };
         // An ossia staff is laid out at full size and then reduced.
         let e = e.scaled(size / t.size);
-        let bold = t.style.starts_with("bold");
-        let plain = if t.markup { markup_plain(&t.text) } else { t.text.clone() };
-        differs |= e.differs(&Extent::line(text_width(&plain, size, bold), size));
+        differs |= e.differs(&Text { style: t.style, markup: t.markup, ..Text::plain(t.role, 0, &t.text, size) }.guess());
         own.text_extents.insert(name(key), e);
     }
     if differs { crate::incremental::layout(score, style, page, &own) } else { out }

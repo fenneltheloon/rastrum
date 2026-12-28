@@ -359,6 +359,8 @@ pub struct Event {
     pub drawbars: Vec<ast::DrawbarSpec>,
     /// Where each of `drawbars` is written.
     pub drawbar_spans: Vec<Span>,
+    /// Stop-jamb diagrams at this event, and where each is written.
+    pub stop_jambs: Vec<(ast::StopJambSpec, Span)>,
     /// Where the `#cue` whose label is on this event is written.
     pub cue_span: Span,
     /// How the note looks, as set in music (`#set noteheads(…)`).
@@ -414,7 +416,7 @@ impl Event {
     /// in a slice of the score, without making it (see `layout::slice`).
     pub(crate) fn hash_as<H: std::hash::Hasher>(&self, in_measure: usize, in_bar: usize, in_tuplet: Option<usize>, until: impl Fn(usize) -> usize, state: &mut H) {
         use std::hash::Hash;
-        let Event { time, dur, log, dots, kind, heads, arts, techniques, trill_upper, trill_acc, dynamics, dynamic_spans, dyn_above, texts, finger_src, labels, chord_symbol, chord_span, chord_scope, tuplet: _, beam_start, beam_end, no_beam, auto_beam, beat_groups, stem, lyrics, graces, pedal, pedal_span, ottava, ottava_by_hand, ottava_span, ottava_scope, tie_in, tie_span, slur_spans, cue, cue_label, cue_end, measure: _, bar: _, harp_pedals, levers, drawbars, drawbar_spans, cue_span, look, scope, tweaks, span } = self;
+        let Event { time, dur, log, dots, kind, heads, arts, techniques, trill_upper, trill_acc, dynamics, dynamic_spans, dyn_above, texts, finger_src, labels, chord_symbol, chord_span, chord_scope, tuplet: _, beam_start, beam_end, no_beam, auto_beam, beat_groups, stem, lyrics, graces, pedal, pedal_span, ottava, ottava_by_hand, ottava_span, ottava_scope, tie_in, tie_span, slur_spans, cue, cue_label, cue_end, measure: _, bar: _, harp_pedals, levers, drawbars, drawbar_spans, stop_jambs, cue_span, look, scope, tweaks, span } = self;
         time.hash(state);
         dur.hash(state);
         log.hash(state);
@@ -464,6 +466,7 @@ impl Event {
         levers.hash(state);
         drawbars.hash(state);
         drawbar_spans.hash(state);
+        stop_jambs.hash(state);
         cue_span.hash(state);
         look.hash(state);
         scope.hash(state);
@@ -487,6 +490,7 @@ impl Event {
             && self.harp_pedals.is_none()
             && self.levers.is_none()
             && self.drawbars.is_empty()
+            && self.stop_jambs.is_empty()
             && self.cue_label.is_none()
             && self.lyrics.iter().all(Option::is_none)
     }
@@ -554,6 +558,7 @@ impl Event {
             levers: None,
             drawbars: vec![],
             drawbar_spans: vec![],
+            stop_jambs: vec![],
             cue_span: Span::default(),
             look: ast::Look::default(),
             scope: 0,
@@ -2115,7 +2120,7 @@ struct VoiceBuilder<'a, 'b> {
     staff_tweaks: Timed,
     pending_graces: Vec<GraceNote>,
     pending_cmds: Vec<(Command, Span, Tw)>,
-    /// Commands for the next event (`#pedals`, `#levers`, `#manual`, `#drawbars`).
+    /// Commands for the next event (`#pedals`, `#levers`, `#manual`, `#drawbars`, `#stop-jamb`).
     next_cmds: Vec<(Command, Span, Tw)>,
     open_slurs: Vec<(Option<String>, usize, Span, Tw)>,
     /// Open hairpins by name (`None` = the unnamed one).
@@ -2450,6 +2455,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     ev.drawbars.push(ast::DrawbarSpec { tweak, ..d });
                     ev.drawbar_spans.push(span);
                 }
+                Command::StopJamb(j) => ev.stop_jambs.push((ast::StopJambSpec { tweak, ..j }, span)),
                 Command::Pedals(p) => {
                     let mut hp = HarpPedals { auto: p.auto, show: p.show, enclosure: p.enclosure, placement: p.placement, text: p.text, scope: p.scope, span, tweak, ..Default::default() };
                     for (step, alter) in p.pedals {
@@ -2620,6 +2626,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     | Command::Pedals(_)
                     | Command::Levers(_)
                     | Command::Drawbars(_)
+                    | Command::StopJamb(_)
                     | Command::TextHere(_)
             ),
             _ => true,
@@ -3504,7 +3511,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     self.cx.warn(span, "`#capo` applies to fretted instruments").code(W0006).label(format!("{p} is not one"));
                 }
             },
-            Command::Pedals(_) | Command::Levers(_) | Command::TextHere(_) | Command::Drawbars(_) => self.next_cmds.push((cmd, span, tweak)),
+            Command::Pedals(_) | Command::Levers(_) | Command::TextHere(_) | Command::Drawbars(_) | Command::StopJamb(_) => self.next_cmds.push((cmd, span, tweak)),
             Command::ChangeInstrument { id, name, short, staff } => {
                 self.take_up(&id, span);
                 self.inst_changes.retain(|c| c.time != self.time);
@@ -4426,6 +4433,7 @@ fn split_at_barlines(v: &mut Voice, bars: &[Bar], cuts: &[Frac], pickup_values: 
                     piece.levers = None;
                     piece.drawbars.clear();
                     piece.drawbar_spans.clear();
+                    piece.stop_jambs.clear();
                     piece.arts.retain(|a| matches!(a, Articulation::Fermata));
                     piece.techniques.retain(|t| t.0.at_end());
                     piece.lyrics.iter_mut().for_each(|l| *l = None);
@@ -5160,8 +5168,23 @@ mod tests {
         assert_eq!(t[1], (Frac::new(1, 2), "\\+ #\"Trumpet 8′\" − #\"Mixture\"".to_string()));
         let (s, _) = build_src("#part(organ)[ #staff[ #manual(sw) #registration(sw: \"Oboe 8'\", ped: [_Bourdon_ 16'], couplers: (\"Sw/Ped\")) c1 ] #staff[ r1 ] #staff[ r1 ] ]");
         let t: Vec<String> = texts(&s, 0).into_iter().map(|t| t.1).collect();
-        // The manual nearest the staff, then the registration from its last line up.
-        assert_eq!(t, vec!["#\"Sw.\"", "#\"Sw./Ped.\"", "*Ped.* _Bourdon_ 16′", "*Sw.* #\"Oboe 8′\""]);
+        // The manual nearest the staff, then the registration, one block.
+        assert_eq!(t, vec!["#\"Sw.\"", "#box[*Sw.* #\"Oboe 8′\"\n#linebreak()\n*Ped.* _Bourdon_ 16′\n#linebreak()\n#\"Sw./Ped.\"\n]"]);
+    }
+
+    #[test]
+    fn stop_jambs_list_every_knob() {
+        let (s, d) = build_src("#part(organ)[ #staff[ #stop-jamb(gt: \"+Principal 8', Mixture IV\", ped: (\"+ Subbass 16'\"), couplers: \"+Sw/Gt\") c1 ] #staff[ r1 ] #staff[ r1 ] ]");
+        assert!(codes(&d).is_empty(), "{d:?}");
+        let j = &s.staves[0].voices[0].events[0].stop_jambs[0].0;
+        let knobs = |l: &[ast::StopKnob]| l.iter().map(|k| (k.label.clone(), k.drawn)).collect::<Vec<_>>();
+        let k = |l: &str, d: bool| (l.to_string(), d);
+        assert_eq!(j.divisions.iter().map(|x| x.0).collect::<Vec<_>>(), ["gt", "ped"]);
+        assert_eq!(knobs(&j.divisions[0].1), [k("Principal 8′", true), k("Mixture IV", false)]);
+        assert_eq!(knobs(&j.divisions[1].1), [k("Subbass 16′", true)]);
+        assert_eq!(knobs(&j.couplers), [k("Sw./Gt.", true)]);
+        let (_, d) = build_src("#part(organ)[ #staff[ #stop-jamb(placement: system) c1 ] #staff[ r1 ] #staff[ r1 ] ]");
+        assert_eq!(codes(&d), vec![E0206]);
     }
 
     #[test]

@@ -352,6 +352,10 @@ mod drawn_link_tests {
         let src = "#part(drawbar-organ)[ #staff[ #drawbars(\"88 8000 000\") c'1 ] #staff[ c1 ] ]";
         let got = written(src);
         assert!(has(&got, "Drawbars", "#drawbars(\"88 8000 000\")"), "{got:?}");
+        let src = "#part(organ)[ #staff[ #stop-jamb(sw: \"+Oboe 8'\") #registration(sw: \"Oboe 8'\") c'1 ] #staff[ c1 ] #staff[ c1 ] ]";
+        let got = written(src);
+        assert!(has(&got, "StopJamb", "#stop-jamb(sw: \"+Oboe 8'\")"), "{got:?}");
+        assert!(has(&got, "Text", "#registration(sw: \"Oboe 8'\")"), "{got:?}");
         let src = "#part(flute)[ c''1 | r1 | #instrument-change(piccolo) c1 ]";
         let got = written(src);
         assert!(got.iter().any(|(k, w)| k == "Text" && w == "#instrument-change(piccolo)"), "{got:?}");
