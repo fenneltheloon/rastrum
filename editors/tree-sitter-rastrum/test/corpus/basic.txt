@@ -526,7 +526,7 @@ c4 #prall(scale: 1.1, rotate: 15deg) <c# #accidental(dx: -0.3) e> #slur(dashed)[
 Settings for one output
 ========================================
 
-#set part(@horn, transpose: concert, page: (paper: "a4"), show: (names: none, @oboe: none))
+#set part(@horn, transpose: concert, page: (paper: "a4"))
 
 ----------------------------------------
 
@@ -543,13 +543,57 @@ Settings for one output
         (tuple
           (named_argument
             (argument_name)
-            (string))))
-      (named_argument
-        (argument_name)
-        (tuple
+            (string)))))))
+
+========================================
+Show rules for one output
+========================================
+
+#show score: it => {
+  show names: none
+  show @oboe: none; set text(size: 9pt)
+  it
+}
+#show part.where(label: "horn"): it => [
+  #show names: none
+  #it
+]
+
+----------------------------------------
+
+(source_file
+  (show_rule
+    (word)
+    (function
+      (parameter)
+      (word)
+      (word)
+      (operator)
+      (word)
+      (word)
+      (label)
+      (operator)
+      (word)
+      (word)
+      (call
+        (word)
+        (arguments
           (named_argument
             (argument_name)
-            (word))
-          (label)
-          (operator)
-          (word))))))
+            (number))))
+      (word)))
+  (show_rule
+    (where_selector
+      (word)
+      (where)
+      (arguments
+        (named_argument
+          (argument_name)
+          (string))))
+    (function
+      (parameter)
+      (show_rule
+        (word))
+      (word)
+      (command
+        (command_name)))))

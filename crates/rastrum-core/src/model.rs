@@ -5312,7 +5312,7 @@ mod tests {
         assert!(e.texts[0].fit_bar);
         // `#show instrument-change: none` leaves the warning out, here only in
         // the full score.
-        let src = "#set score(show: (instrument-change: none))\n#part(flute)[ c''1 | r1 | #instrument-change(piccolo) c1 ]";
+        let src = "#show score: it => { show instrument-change: none; it }\n#part(flute)[ c''1 | r1 | #instrument-change(piccolo) c1 ]";
         let out = crate::engrave(src, &Options::default()).unwrap();
         let roles: Vec<&str> = out.systems.iter().flat_map(|s| &s.texts).map(|t| t.role).collect();
         assert!(!roles.contains(&"instrument-change") && roles.contains(&"instrument-label"), "{roles:?}");

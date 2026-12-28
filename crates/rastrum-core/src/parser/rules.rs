@@ -100,6 +100,10 @@ impl<'l> Parser<'l> {
             if self.peek() == Some('@') {
                 return RuleParts { hide: self.hide_part(start), ..Default::default() };
             }
+            let word: String = self.rest().chars().take_while(|&c| is_ident_char(c)).collect();
+            if matches!(word.as_str(), "score" | "part") {
+                return RuleParts { output: self.show_output(&word, start, in_music), ..Default::default() };
+            }
             let rule = self.show_rule(start);
             // `#show instrument-name: none` (or `#show names: none`): no names
             // before the systems, and no room kept for them. It is the
@@ -235,8 +239,8 @@ impl<'l> Parser<'l> {
 
     /// `#set score(…)` and `#set part(…)`: settings for the full score or the
     /// part scores only. Each argument is what a set rule names, with its
-    /// settings in a dictionary (`page: (paper: "a4")`), or `transpose:`, or
-    /// `show:` with show rules. `#set part(@horn, …)` names the part scores.
+    /// settings in a dictionary (`page: (paper: "a4")`), or `transpose:`.
+    /// `#set part(@horn, …)` names the part scores.
     fn set_output(&mut self, kind: &str, args: &[Arg], span: Span) -> OutputBlock {
         let was = std::mem::replace(&mut self.in_output, true);
         let mut inner = Document::default();
@@ -263,9 +267,8 @@ impl<'l> Parser<'l> {
                         self.arg_error(a, "expected `written` or `concert`").code(E0116).help(format!("write `#set {kind}(transpose: concert)`"));
                     }
                 },
-                "show" if dict => self.output_show_rules(a, &mut inner),
                 "show" => {
-                    self.arg_error(a, "`show` takes show rules in a dictionary").code(E0116).help(format!("write `#set {kind}(show: (names: none, tempo: upper))`"));
+                    self.arg_error(a, format!("`#set {kind}` holds settings, not show rules")).code(E0116).help(format!("write `#show {kind}: it => {{ show names: none; it }}`"));
                 }
                 "score" | "part" => {
                     self.arg_error(a, format!("`#set {kind}` cannot hold `{k}`")).code(E0116).help(format!("write `#set {k}(…)` on its own"));
@@ -287,7 +290,7 @@ impl<'l> Parser<'l> {
                     let page = matches!(k.as_str(), "paper" | "margin" | "width" | "height" | "flipped" | "numbering" | "staff-space");
                     let shown = if a.quoted { format!("\"{}\"", a.text) } else { v.to_string() };
                     let help = if hidden && known {
-                        format!("to hide it, write `#set {kind}(show: ({k}: none))`")
+                        format!("to hide it, write `#show {kind}: it => {{ show {k}: none; it }}`")
                     } else if fields {
                         format!("write `#set {kind}(info: ({k}: {shown}))`")
                     } else if page {
@@ -310,43 +313,168 @@ impl<'l> Parser<'l> {
         OutputBlock { target, header: inner.header, globals: inner.globals, style: inner.style, rules: inner.rules, hidden_parts: inner.hidden_parts, span }
     }
 
-    /// `show: (names: none, "pizz.": smallcaps, @oboe: none)` in `#set
-    /// score(…)`: each entry is what follows `#show`.
-    fn output_show_rules(&mut self, a: &Arg, doc: &mut Document) {
-        let (pos, src) = (self.pos, self.src.clone());
-        let close = a.start + a.text.trim_end().len() - 1;
-        self.pos = a.start + 1;
+    /// `#show score: …` and `#show part: …`: rules for the full score or the
+    /// part scores only, as a show rule scopes them in Typst. The transform is
+    /// a set rule, `set text(fill: navy)`, or a function that applies rules to
+    /// what it is given, `it => { show names: none; it }`.
+    /// `part.where(label: "horn")` is one part score. `None` after an error.
+    fn show_output(&mut self, kind: &str, start: usize, in_music: bool) -> Option<OutputBlock> {
+        self.ident();
+        let mut target = Some(if kind == "score" { OutputTarget::Score } else { OutputTarget::Parts { only: None } });
+        if self.eat('.') {
+            let method = self.ident();
+            let mut args = vec![];
+            if self.eat('(') {
+                self.arg_list(&mut args);
+            }
+            target = match args.as_slice() {
+                [a] if kind == "part" && method == "where" && a.name.as_deref() == Some("label") => {
+                    let label = a.text.trim().trim_start_matches('@').to_string();
+                    let off = usize::from(a.quoted) + usize::from(!a.quoted && a.text.starts_with('@'));
+                    Some(OutputTarget::Part(label.clone(), self.g(a.start + off, a.start + off + label.len())))
+                }
+                _ => {
+                    let help = if kind == "part" { "one part score is `#show part.where(label: \"horn\"): …`" } else { "there is one full score: write `#show score: …`" };
+                    self.error(start, format!("cannot select this `{kind}`")).code(E0115).help(help);
+                    None
+                }
+            };
+        }
+        self.skip_inline_ws();
+        if !self.eat(':') {
+            self.error(start, "expected `:` after the selector of a show rule").code(E0115).help(format!("write `#show {kind}: set text(size: 9pt)`"));
+            return None;
+        }
+        self.skip_inline_ws();
+        let body = self.pos;
+        let was = std::mem::replace(&mut self.in_output, true);
+        let inner = self.output_transform(kind, body);
+        self.in_output = was;
+        if in_music {
+            self.error(start, format!("rules for the {} cannot be written in music", if kind == "score" { "full score" } else { "part scores" }))
+                .code(E0115)
+                .help(format!("write `#show {kind}: …` at the top of the file, or in a movement"));
+            return None;
+        }
+        let (target, inner) = (target?, inner?);
+        Some(OutputBlock { target, header: inner.header, globals: inner.globals, style: inner.style, rules: inner.rules, hidden_parts: inner.hidden_parts, span: self.sp(start) })
+    }
+
+    /// The transform of `#show score:`, from `body`: the rules it applies.
+    fn output_transform(&mut self, kind: &str, body: usize) -> Option<Document> {
+        let mut inner = Document::default();
+        if self.eat_word("set") {
+            let got = self.rule_statement("set", body, false);
+            self.eat(';');
+            self.apply_output_rule(kind, body, &mut inner, got);
+            return Some(inner);
+        }
+        // `it => { … }` or `it => [ … ]`.
+        let parens = self.eat('(');
+        self.skip_inline_ws();
+        let name = self.ident();
+        self.skip_inline_ws();
+        if parens {
+            self.eat(')');
+            self.skip_inline_ws();
+        }
+        let arrow = !name.is_empty() && self.eat_str("=>");
+        if arrow {
+            self.skip_ws();
+        }
+        let open = self.pos;
+        let markup = self.peek() == Some('[');
+        if !arrow || !(markup || self.peek() == Some('{')) {
+            self.pos = body;
+            self.typst_until(false);
+            self.error(body, format!("the `{kind}` takes a set rule or a function that applies rules to it"))
+                .code(E0115)
+                .help(format!("write `#show {kind}: set text(size: 9pt)`, or `#show {kind}: it => {{ show names: none; it }}`"));
+            return None;
+        }
+        self.bump();
+        let close = if markup { ']' } else { '}' };
+        let mut shown = false;
         loop {
-            self.src = Rc::from(&src[..close]);
             self.skip_ws();
             if self.at_eof() {
+                self.unclosed(open, open + 1, close, "function");
+                return None;
+            }
+            if self.eat(close) {
                 break;
             }
-            let start = self.pos;
-            if self.peek() == Some('"') {
-                self.string();
+            if self.eat(';') {
+                continue;
             }
-            self.skip_value();
-            let end = self.pos;
-            if end > start {
-                self.src = Rc::from(&src[..end]);
-                self.pos = start;
-                let got = self.rule_statement("show", start, false);
-                self.skip_ws();
-                if !self.at_eof() && self.pos > start {
-                    let from = self.pos;
-                    self.error_in(from, end, "expected `,` between two show rules").code(E0002);
+            let s = self.pos;
+            let hash = self.eat('#');
+            if hash == markup {
+                if let Some(kw) = ["set", "show"].into_iter().find(|k| self.eat_word(k)) {
+                    let got = self.rule_statement(kw, s, false);
+                    if shown {
+                        self.error(s, format!("this rule comes after `{name}`, so it applies to nothing")).code(E0115).help(format!("write the rules before `{name}`"));
+                        continue;
+                    }
+                    self.apply_output_rule(kind, s, &mut inner, got);
+                    continue;
                 }
-                Self::apply_rule(doc, got);
+                if !shown && self.eat_word(&name) {
+                    shown = true;
+                    continue;
+                }
             }
-            self.src = Rc::from(&src[..close]);
-            self.pos = end;
-            self.skip_ws();
-            if !self.eat(',') && !self.at_eof() {
+            self.typst_until(false);
+            if self.pos == s {
                 self.bump();
             }
+            let eg = if markup { "#show names: none" } else { "show names: none" };
+            self.error(s, format!("only rules and then `{name}` can go in `#show {kind}`")).code(E0115).help(format!("e.g. `{eg}`"));
+            // One error is enough: skip to the end of the function.
+            let mut depth = 0;
+            while let Some(c) = self.peek() {
+                match c {
+                    '"' => {
+                        self.string();
+                        continue;
+                    }
+                    '(' | '[' | '{' => depth += 1,
+                    ')' | ']' | '}' if depth > 0 => depth -= 1,
+                    c if c == close => {
+                        self.bump();
+                        break;
+                    }
+                    _ => {}
+                }
+                self.bump();
+            }
+            return None;
         }
-        (self.pos, self.src) = (pos, src);
+        if !shown {
+            let it = if markup { format!("#{name}") } else { name.clone() };
+            self.error(body, format!("this function shows nothing: it does not end with `{it}`")).code(E0115).help(format!("write `{it}` after the rules, as in Typst"));
+            return None;
+        }
+        Some(inner)
+    }
+
+    /// Add a rule of `#show score: …` to what it applies; one that is itself
+    /// for one output has no place there.
+    fn apply_output_rule(&mut self, kind: &str, start: usize, inner: &mut Document, got: RuleParts) {
+        if got.output.is_some() {
+            self.error(start, format!("`#show {kind}` cannot hold rules for an output")).code(E0115).help("write them on their own, at the top of the file or in a movement");
+            return;
+        }
+        Self::apply_rule(inner, got);
+    }
+
+    /// Eat the word `w`, if it is next as a whole word.
+    fn eat_word(&mut self, w: &str) -> bool {
+        let whole = self.rest().strip_prefix(w).is_some_and(|r| !r.starts_with(is_ident_char));
+        if whole {
+            self.pos += w.len();
+        }
+        whole
     }
 
     /// `#set group(setting: value, …)`: a text element, an element with
@@ -879,7 +1007,7 @@ impl<'l> Parser<'l> {
                 ')' | ']' | '}' => depth -= 1,
                 ':' if colon && depth == 0 => break,
                 '\n' | ';' if depth == 0 => break,
-                '/' if depth == 0 && self.peek_at(1) == Some('/') => break,
+                '/' if depth == 0 && matches!(self.peek_at(1), Some('/' | '*')) => break,
                 _ => {}
             }
             self.bump();
@@ -997,32 +1125,43 @@ impl<'l> Parser<'l> {
     /// error that shows the set rule to write.
     pub(super) fn old_output_block(&mut self, word: &str, start: usize) {
         let kind = if word == "score" { "score" } else { "part" };
-        let mut args: Vec<String> = vec![];
+        let mut refs: Vec<String> = vec![];
         if self.eat('(') {
-            let mut refs = vec![];
-            self.arg_list(&mut refs);
-            args.extend(refs.iter().filter(|a| a.name.is_none()).map(|a| format!("@{}", a.text.trim().trim_start_matches(['@', '<']).trim_end_matches('>'))));
+            let mut args = vec![];
+            self.arg_list(&mut args);
+            refs.extend(args.iter().filter(|a| a.name.is_none()).map(|a| a.text.trim().trim_start_matches(['@', '<']).trim_end_matches('>').to_string()));
         }
         self.skip_ws();
-        let mut whole = true;
+        let (mut args, mut shows, mut whole) = (vec![], vec![], true);
         if matches!(self.peek(), Some('[' | '{')) {
             let Some(c) = self.open_body(start, word) else { return };
-            whole = self.old_output_body(End::Char(c), &mut args);
+            whole = self.old_output_body(End::Char(c), &mut args, &mut shows);
         }
         let span = self.sp(start);
         let what = if word == "score" { "the full score" } else { "part scores" };
-        let e = self.error_at(span, format!("settings for {what} are set with `#set {kind}(…)`")).code(E0110);
+        let mut fix = vec![];
+        // Several labels alone still say which parts get a part score.
+        if !args.is_empty() || refs.len() > 1 || shows.is_empty() {
+            let all: Vec<String> = refs.iter().map(|h| format!("@{h}")).chain(args).collect();
+            fix.push(format!("#set {kind}({})", all.join(", ")));
+        }
+        if !shows.is_empty() {
+            let selectors = if refs.is_empty() { vec![kind.to_string()] } else { refs.iter().map(|h| format!("part.where(label: \"{h}\")")).collect() };
+            fix.extend(selectors.iter().map(|sel| format!("#show {sel}: it => {{ {}; it }}", shows.join("; "))));
+        }
+        let e = self.error_at(span, format!("rules for {what} are `#set {kind}(…)` and `#show {kind}: …`")).code(E0110);
         let _ = if whole {
-            e.suggest(span, format!("#set {kind}({})", args.join(", ")), "write the block as a set rule")
+            e.suggest(span, fix.join(" "), "write the block as rules")
         } else {
-            e.help(format!("write each rule as an argument, `#set {kind}(page: (paper: \"a4\"), show: (names: none))`; an included file of settings becomes a file with its own `#set {kind}(…)`"))
+            e.help(format!("write the settings as `#set {kind}(page: (paper: \"a4\"))` and the show rules as `#show {kind}: it => {{ show names: none; it }}`; an included file of settings becomes a file with its own `#set {kind}(…)`"))
         };
     }
 
-    /// The rules of an old output block as arguments of `#set score(…)`.
+    /// The rules of an old output block: arguments of `#set score(…)`, and
+    /// show rules.
     /// False if something in it has no place there.
-    fn old_output_body(&mut self, end: End, args: &mut Vec<String>) -> bool {
-        let (mut shows, mut whole) = (vec![], true);
+    fn old_output_body(&mut self, end: End, args: &mut Vec<String>, shows: &mut Vec<String>) -> bool {
+        let mut whole = true;
         loop {
             self.skip_ws();
             if self.at_eof() || self.eat_end(end) {
@@ -1036,7 +1175,7 @@ impl<'l> Parser<'l> {
                 self.eat(':');
                 self.skip_inline_ws();
                 let body = if self.rest().starts_with("set ") { self.set_body() } else { self.typst_until(false) };
-                shows.push(format!("{selector}: {body}"));
+                shows.push(format!("show {selector}: {body}"));
             } else if self.at_hash("set") || self.at_hash("transpose") {
                 self.bump();
                 let mut name = self.ident();
@@ -1062,9 +1201,6 @@ impl<'l> Parser<'l> {
                     self.bump();
                 }
             }
-        }
-        if !shows.is_empty() {
-            args.push(format!("show: ({})", shows.join(", ")));
         }
         whole
     }
@@ -1215,9 +1351,20 @@ mod tests {
         let src = "#set score( // the full score
   transpose: concert, page: (paper: \"a3\", /* , ) */ margin: (x: 10mm)),
   info: (subtitle: [Full (score], tagline: \"a), b\"), engraving: (beams: (thickness: 0.6)), layout: (bars-per-system: 3),
-  show: (names: none, tempo: set text(weight: \"regular\", fill: red), // a rule
-    \"pizz., arco\": smallcaps, mark.where(text: \"B\"): it => [(#it, x)], @oboe: none,), // the end
 )
+#show score: it => { // rules, }
+  show names: none; show tempo: set text(weight: \"regular\", fill: red)
+  show \"pizz., arco\": smallcaps /* } */
+  show mark.where(text: \"B\"): it => [(#it, x)]
+  show @oboe: none
+  set text(size: 9pt)
+  it
+}
+#show part: set text(fill: blue)
+#show part.where(label: \"horn\"): doc => [
+  #show mark: upper
+  #doc
+]
 #set part(page: (paper: \"a5\"))
 #set part(@horn, info: (subtitle: [Horn in F]))
 #set part(@oboe, @horn)
@@ -1232,13 +1379,18 @@ mod tests {
         assert_eq!(o.header, [("subtitle".to_string(), "Full (score".to_string()), ("tagline".into(), "a), b".into())]);
         assert_eq!(o.globals.len(), 1);
         let keys: Vec<&str> = o.style.iter().map(|e| e.key.as_str()).collect();
-        assert_eq!(keys, ["page.size", "page.margin-left", "page.margin-right", "beams.thickness", "layout.bars-per-system", "names.show"]);
+        assert_eq!(keys, ["page.size", "page.margin-left", "page.margin-right", "beams.thickness", "layout.bars-per-system"]);
+        let o = &doc.outputs[1];
+        assert_eq!(o.target, OutputTarget::Score);
+        assert_eq!(o.style[0].key, "names.show");
         let rules: Vec<(&str, &str, &str)> = o.rules.iter().map(|r| (r.element.as_str(), r.selector.as_str(), r.body.as_str())).collect();
-        assert_eq!(rules, [("tempo", "", "set text(weight: \"regular\", fill: red)"), ("", "\"pizz., arco\"", "smallcaps"), ("mark", "", "it => [(#it, x)]")]);
+        assert_eq!(rules, [("tempo", "", "set text(weight: \"regular\", fill: red)"), ("", "\"pizz., arco\"", "smallcaps"), ("mark", "", "it => [(#it, x)]"), ("text", "", "size: 9pt")]);
         assert_eq!(o.hidden_parts[0].0, "oboe");
-        assert_eq!(doc.outputs[1].target, OutputTarget::Parts { only: None });
-        assert!(matches!(&doc.outputs[2].target, OutputTarget::Part(h, _) if h == "horn"));
-        assert!(matches!(&doc.outputs[3].target, OutputTarget::Parts { only: Some(l) } if l.len() == 2));
+        assert_eq!((&doc.outputs[2].target, doc.outputs[2].rules.len()), (&OutputTarget::Parts { only: None }, 1));
+        assert!(matches!(&doc.outputs[3].target, OutputTarget::Part(h, _) if h == "horn") && doc.outputs[3].rules[0].body == "upper");
+        assert_eq!(doc.outputs[4].target, OutputTarget::Parts { only: None });
+        assert!(matches!(&doc.outputs[5].target, OutputTarget::Part(h, _) if h == "horn"));
+        assert!(matches!(&doc.outputs[6].target, OutputTarget::Parts { only: Some(l) } if l.len() == 2));
         // In a movement, for that movement.
         let (doc, d, _) = crate::parser::parse("#movement(one)[ #set score(mark: (enclosure: circle))\n#part(oboe)[ c1 ] ]");
         assert!(d.is_empty() && doc.outputs.is_empty() && doc.movements[0].doc.outputs.len() == 1, "{d:?}");
@@ -1249,12 +1401,18 @@ mod tests {
         for (rule, want) in [
             ("#set score(@oboe, page: (paper: \"a4\"))", "`#set score` takes named settings only"),
             ("#set part(oboe)", "a reference to a part needs `@`"),
-            ("#set score(names: none)", "`#set score(show: (names: none))`"),
+            ("#set score(names: none)", "`#show score: it => { show names: none; it }`"),
             ("#set score(paper: \"a4\")", "`#set score(page: (paper: \"a4\"))`"),
             ("#set part(subtitle: [Horn])", "`#set part(info: (subtitle: [Horn]))`"),
             ("#set score(transpose: sounding)", "expected `written` or `concert`"),
-            ("#set score(show: none)", "`show` takes show rules in a dictionary"),
-            ("#set score(show: (tempo: upper mark: lower))", "a show rule runs to the end of its line"),
+            ("#set score(show: (names: none))", "`#set score` holds settings, not show rules"),
+            ("#show score: upper", "takes a set rule or a function that applies rules"),
+            ("#show score: it => { show names: none }", "does not end with `it`"),
+            ("#show score: it => { show names: none; box(it) }", "only rules and then `it`"),
+            ("#show score: it => { it; show names: none }", "applies to nothing"),
+            ("#show score: it => { set part(page: (paper: \"a4\")); it }", "cannot hold rules for an output"),
+            ("#show score.where(label: \"x\"): set text(size: 9pt)", "cannot select this `score`"),
+            ("#part(horn)[ #show part: set text(size: 9pt)\n c1 ]", "rules for the part scores cannot be written in music"),
             ("#set score(part: (page: (paper: \"a4\")))", "`#set score` cannot hold `part`"),
             ("#set score(bems: (thickness: 1))", "did you mean `beams`?"),
             ("#set score(beams: (thicknes: 1))", "did you mean `thickness`?"),
@@ -1272,7 +1430,8 @@ mod tests {
     fn old_output_blocks() {
         for (old, new) in [
             ("#score[ #transpose(concert) #set page(paper: \"a3\") ]", "#set score(transpose: concert, page: (paper: \"a3\"))"),
-            ("#parts[ #set page(paper: \"a4\") #show names: none\n #show tempo: set text(fill: red) ]", "#set part(page: (paper: \"a4\"), show: (names: none, tempo: set text(fill: red)))"),
+            ("#parts[ #set page(paper: \"a4\") #show names: none\n #show tempo: set text(fill: red) ]", "#set part(page: (paper: \"a4\")) #show part: it => { show names: none; show tempo: set text(fill: red); it }"),
+            ("#parts(@horn)[ #show mark: upper\n ]", "#show part.where(label: \"horn\"): it => { show mark: upper; it }"),
             ("#parts(@horn, @oboe)[ ]", "#set part(@horn, @oboe)"),
         ] {
             let parts = "#part(oboe)[ c1 ]\n#part(horn)[ c1 ]";

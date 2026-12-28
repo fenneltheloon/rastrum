@@ -7644,7 +7644,7 @@ mod tests {
         assert!(none < all, "{none} {all}");
         // `#show chords: none` keeps no room either.
         assert_eq!(width("#show chords: none"), none);
-        assert_eq!(width("#set part(show: (chords: none))"), none);
+        assert_eq!(width("#show part: it => { show chords: none; it }"), none);
     }
 
     #[test]

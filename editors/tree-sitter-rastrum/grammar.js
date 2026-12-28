@@ -115,8 +115,19 @@ module.exports = grammar({
       '#show',
       optional(field('selector', choice($.word, $.string, $.label, $.call, $.where_selector))),
       ':',
-      optional(field('transform', $.transform)),
+      optional(field('transform', choice($.transform, $.function))),
     ),
+    // `#show score: it => { show names: none; it }`, over several lines.
+    function: $ => choice(
+      seq(field('parameter', alias($._code_start, $.parameter)), repeat($._code), '}'),
+      seq(field('parameter', alias($._markup_start, $.parameter)), repeat($._item), ']'),
+    ),
+    // With the opening bracket, so that `it => upper(it)` is not one of them;
+    // `[` only at the end of its line, where `transform` cannot hold the rest.
+    _code_start: _ => token(prec(1, /[A-Za-z_][A-Za-z0-9_-]*[ \t]*=>[ \t]*\{/)),
+    _markup_start: _ => token(prec(1, /[A-Za-z_][A-Za-z0-9_-]*[ \t]*=>[ \t]*\[[ \t]*\r?\n/)),
+    code_block: $ => seq('{', repeat($._code), '}'),
+    _code: $ => choice($._value, $.code_block, ',', ';'),
     // `lyrics.where(verse: 2)`: the texts of an element with these fields.
     where_selector: $ => seq(field('element', $.word), field('method', $.where), field('arguments', $.arguments)),
     where: _ => token.immediate('.where'),

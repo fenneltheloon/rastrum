@@ -76,12 +76,14 @@ as in Typst: `#markup(fill: red)[…]` is red whatever
   #link(<selecting-by-field>)[selecting by field]);
 - a piece of text or a regex, in any text: `#show "pizz.": smallcaps`,
   `#show regex("\d+"): set text(red)`;
+- an output, `score` or `part`, for rules that apply to the full score or the part
+  scores only: `#show score: it => { show names: none; it }` (see #cross-link("/layout/parts.typ", reference: <settings-per-output>)[settings per output]);
 - a Typst element inside text, such as `strong` or `emph`;
 - nothing, for every text: `#show: set text(tracking: 0.02em)`.
 
 A part, `@label`, takes only `none`: `#show @oboe: none` reads the part, so
 #cross-link("/guide/cues.typ")[cues] can show it, but gives it no staff. Write it at the top
-of a file, in a movement, or for one output in `#set score(…)` or `#set part(…)`; see #cross-link("/layout/parts.typ", reference: <parts-that-are-only-there-to-be-cued>)[parts that are only there
+of a file, in a movement, or for one output in `#show score: …` or `#show part: …`; see #cross-link("/layout/parts.typ", reference: <parts-that-are-only-there-to-be-cued>)[parts that are only there
 to be cued].
 
 `none` hides an element: `#show instrument-change: none` leaves out the
@@ -89,7 +91,7 @@ warning before a doubling, `#show chords: none` leaves out the chord symbols (`n
 `#show instrument-name: none`) leaves out the instrument names before the
 systems, with no room kept for them. Instrument names are hidden from a whole
 output, so write that rule at the top of a file, in a movement or for one
-output: `#set score(show: (names: none))` hides them from the full score only. It is
+output: `#show score: it => { show names: none; it }` hides them from the full score only. It is
 the same as `#set names(show: none)`, and a later `#set names(show: full)`
 brings them back.
 
@@ -160,7 +162,7 @@ As in Typst, a rule applies to what follows it within its block:
 
 - at the top of a file, to the whole score;
 - in a #cross-link("/guide/movements.typ")[movement], to that movement;
-- in `#set score(…)` or `#set part(…)`, to #cross-link("/layout/parts.typ")[that output];
+- in `#set score(…)`, `#show score: …` and the same for `part`, to #cross-link("/layout/parts.typ")[that output];
 - in music, from where it is written to the end of the block it is in: the
   part, the staff, one voice of `#voices`, `#global[ … ]`.
 

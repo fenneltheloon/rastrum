@@ -354,7 +354,7 @@ pub(crate) fn check_hidden_in_score(doc: &ast::Document, sources: &Sources, styl
         diagnostic::Builder::push(diags, sources, Diagnostic::warning(sources, *sp, format!("`@{h}` is hidden in a full score, where cues are not drawn, so its music shows nowhere")))
             .code(codes::W0019)
             .help("for a part score that only cues it, add `#set layout(template: \"parts\")`, or engrave the part scores with `rastrum parts` or `--part <label>`")
-            .help(format!("to hide it from the full score only, write `#set score(show: (@{h}: none))`; from the part scores only, `#set part(show: (@{h}: none))`"))
+            .help(format!("to hide it from the full score only, write `#show score: it => {{ show @{h}: none; it }}`; from the part scores only, `#show part: it => {{ show @{h}: none; it }}`"))
             .note("cues appear in part scores only; `#set cues(in-score: on)` draws them in the full score too");
     }
 }
@@ -1025,7 +1025,7 @@ mod layout_tests {
             assert!(out.systems[0].svg != shown.systems[0].svg);
         }
         // In `#set score(…)` it hides them from the full score only.
-        let src = format!("#set score(show: (names: none))\n#set part(names: (show: full))\n{duo}");
+        let src = format!("#show score: it => {{ show names: none; it }}\n#set part(names: (show: full))\n{duo}");
         assert_eq!(engrave(&src, &Options::default()).unwrap().style.names.show, "none");
         assert_eq!(engrave(&src, &Options { part: Some("fl".into()), ..Default::default() }).unwrap().style.names.show, "full");
         // A set rule after it brings them back.

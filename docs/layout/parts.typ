@@ -79,7 +79,7 @@ and puts their names together at the top, unless the file names it:
   table.header([Setting], [Effect]),
   [`#set part(names: (show: full))`],
   [instrument names before the systems after all],
-  [`#set score(show: (names: none))`],
+  [`#show score: it => { show names: none; it }`],
   [no instrument names before the full score's systems],
   [`#set page(part-name-border: false)`],
   [the part's name without its frame],
@@ -129,33 +129,40 @@ argument names what a set rule names, with its settings in a dictionary:
   [the settings its set rule takes, in a dictionary: `mark: (enclosure: circle)`],
   [`transpose`],
   [`concert` or `written`, as in `#transpose(concert)`],
-  [`show`],
-  [show rules, each as it is written after `#show`:
-    `show: (names: none, tempo: upper, "pizz.": smallcaps, @oboe: none)`],
   [`@label`, in `#set part(…)` only],
   [the part scores the settings are for; none means every one],
 )
 
-Show rules style the text of one output, or leave something out of it:
+Show rules for one output work as in Typst: `#show score: …` for the full
+score, `#show part: …` for every part score, and
+`#show part.where(label: "horn1"): …` for one. A set rule after the colon
+styles the whole output. For more, write a function that applies its rules to
+what it is given and ends with it:
 
 #example(page: true, ```rastrum
 #set info(title: [Evening Song])
-#set score(show: (
-  tempo: set text(fill: maroon),
-  fingering: none,
-))
+#show score: set text(fill: navy)
+#show score: it => {
+  show tempo: set text(fill: maroon)
+  show fingering: none
+  it
+}
 #part(violin)[ #tempo(4=72)[Andante] c'4-1 d e f | g1 |. ]
 ```)
 
+The function holds any set or show rule that the top of a file takes, so
+`show @oboe: none` hides a part and `show names: none` the instrument names. It
+can hold nothing else: a score is not a text to put in a box.
+
 The same setting may be given in several rules: a later one wins. The blocks
 `#score[ … ]` and `#parts[ … ]` of earlier versions are errors that show the
-set rule to write.
+rules to write.
 
 Settings stack from general to specific:
 
 + the main file (and what it includes)
-+ `#set score(…)`, or for part scores `#set part(…)`
-+ `#set part(@label, …)`
++ `#set score(…)` and `#show score: …`, or for part scores `#set part(…)` and `#show part: …`
++ `#set part(@label, …)` and `#show part.where(label: …): …`
 + `--set` on the command line, or `style:` in Typst
 
 Which of them applies depends on the output's template: `#set score(…)` for the
@@ -249,8 +256,8 @@ element in Typst:
   as above, engrave the parts with `rastrum parts` or `--part`, or hide the part
   from one output only with `#set score(…)` or `#set part(…)`.
 - Like any rule, it applies to the block it is written in: the whole file, a
-  #cross-link("/guide/movements.typ")[movement], or one output, `#set score(show: (@oboe: none))`.
-  `#set part(show: (@oboe: none))` hides it from every part score, and from the
+  #cross-link("/guide/movements.typ")[movement], or one output, `#show score: it => { show @oboe: none; it }`.
+  `#show part: it => { show @oboe: none; it }` hides it from every part score, and from the
   list of part scores.
 - A part score asked for by name, `--part oboe` or `part: "oboe"`, always shows
   that player.

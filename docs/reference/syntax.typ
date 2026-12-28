@@ -40,8 +40,10 @@ commands (blocks).
 #movement(handle, title: "Full name")[          one movement: what the top level holds
   #part(cello)[ #include "parts/cello/2.ras" ]  its players; anyone else is tacet
 ]
-#set score(page: (…), show: (…), …)             full-score settings
-#set part(page: (…), show: (…), …)              settings for every part score
+#set score(page: (…), info: (…), …)             full-score settings
+#set part(page: (…), info: (…), …)              settings for every part score
+#show score: it => { show …; it }               show rules for the full score
+#show part: it => { show …; it }                show rules for every part score
 #set part(@horn1, …)                            settings for one part score
 #set part(@oboe, @horn1, …)                     only these parts get part scores
 ```

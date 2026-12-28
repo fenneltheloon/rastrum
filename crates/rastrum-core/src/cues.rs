@@ -904,7 +904,7 @@ mod tests {
         let (ob, _) = build(src, Some("oboe"));
         assert_eq!(ob.parts.len(), 1);
         // In `#set score(…)`, only the full score hides it.
-        let src = "#part(oboe)[ c1 ]\n#part(horn)[ #cue(@oboe)[ R1 ] ]\n#set score(show: (@oboe: none))";
+        let src = "#part(oboe)[ c1 ]\n#part(horn)[ #cue(@oboe)[ R1 ] ]\n#show score: it => { show @oboe: none; it }";
         let (full, _) = build(src, None);
         assert_eq!(full.parts.len(), 1);
         let (doc, _, _) = crate::parser::parse(src);
@@ -941,7 +941,7 @@ mod tests {
         assert_eq!(w(src), 1);
         assert_eq!(w(&format!("#set layout(template: \"parts\")\n{src}")), 0);
         assert_eq!(w(&format!("#set cues(in-score: on)\n{src}")), 0);
-        assert_eq!(w(&src.replace("#show @bass-guitar: none", "#set score(show: (@bass-guitar: none))")), 0);
+        assert_eq!(w(&src.replace("#show @bass-guitar: none", "#show score: it => { show @bass-guitar: none; it }")), 0);
         let opts = Options { part: Some("drums".into()), ..Default::default() };
         assert!(crate::engrave(src, &opts).unwrap().diagnostics.iter().all(|d| d.code != crate::codes::W0019));
     }

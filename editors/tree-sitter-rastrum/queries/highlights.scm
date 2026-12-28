@@ -13,6 +13,9 @@
 (where) @function.method
 (show_rule ":" @punctuation.delimiter)
 (transform) @string.special
+(function (word) @keyword (#any-of? @keyword "set" "show"))
+(function (call name: (word) @type))
+(parameter) @punctuation.bracket
 
 ;; Commands: `#name`. Structural ones are keywords.
 (command name: (command_name) @function)

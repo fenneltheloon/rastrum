@@ -119,11 +119,13 @@ pub fn complete(text: &str, offset: usize) -> Vec<Completion> {
     // `#set ` / `#show `: an element.
     let line_start = text[..ws].rfind('\n').map_or(0, |i| i + 1);
     let lead = text[line_start..ws].trim_end();
-    if let Some(kw) = ["#set", "#show"].iter().find(|k| lead.ends_with(*k)) {
-        return elements(word, *kw == "#show");
+    if let Some(kw) = ["set", "show"].into_iter().find(|k| ends_with_rule(lead, k)) {
+        return elements(word, kw == "show");
     }
     // `#show element: `: what to show it as.
-    if let Some(sel) = lead.strip_prefix("#show ").and_then(|l| l.strip_suffix(':')) {
+    // Also in `it => { show element: … }`.
+    let statement = lead.rsplit([';', '{']).next().unwrap_or("").trim_start();
+    if let Some(sel) = statement.trim_start_matches('#').strip_prefix("show ").and_then(|l| l.strip_suffix(':')) {
         return show_bodies(sel.trim(), word);
     }
     if let Some(node) = &cx.in_args {
@@ -137,6 +139,12 @@ pub fn complete(text: &str, offset: usize) -> Vec<Completion> {
         return templates(word);
     }
     vec![]
+}
+
+/// True if a line up to the cursor ends with `#set`, or with `set` where a
+/// statement of a Typst function may start (`it => { set`).
+fn ends_with_rule(lead: &str, kw: &str) -> bool {
+    lead.strip_suffix(kw).is_some_and(|l| l.trim_end().is_empty() || l.ends_with('#') || l.trim_end().ends_with(['{', ';', ':']))
 }
 
 /// The commands that fit here, and the file's variables.
@@ -315,7 +323,7 @@ fn elements(replace: Range<usize>, show: bool) -> Vec<Completion> {
         }
         if !show {
             c = c.snippet(format!("{name}($0)"));
-        } else if !rules::element(name).is_some_and(|e| e.is_text()) {
+        } else if !matches!(name, "score" | "part") && !rules::element(name).is_some_and(|e| e.is_text()) {
             continue;
         }
         out.push(c);
@@ -336,6 +344,9 @@ const HIDEABLE: &[&str] = &["chords", "numerals", "figured-bass", "instrument-na
 /// show-set rule for text.
 fn show_bodies(sel: &str, replace: Range<usize>) -> Vec<Completion> {
     let mut out = vec![];
+    if matches!(sel.split('.').next(), Some("score" | "part")) {
+        out.push(Completion::new("it => { … }", CompletionKind::Value, replace.clone()).detail("rules for this output").doc("A function that applies set and show rules to this output, and ends with it.").snippet("it => {\n\t$0\n\tit\n}"));
+    }
     let (name, all) = sel.split_once(".where(").map_or((sel, true), |(n, _)| (n, false));
     let el = rules::element(name);
     if sel.starts_with('@') || all && el.is_some_and(|e| HIDEABLE.contains(&e.name)) {
@@ -430,7 +441,6 @@ fn arguments(text: &str, node: &Node, offset: usize, word: Range<usize>) -> Vec<
 /// What `#set part(…)` and `#set score(…)` take besides elements.
 pub(crate) const OUTPUT_SETTINGS: &[(&str, &str, &str)] = &[
     ("transpose", "written | concert", "Engrave this output at written or concert pitch."),
-    ("show", "(selector: transform, …)", "Show rules for this output, each as after `#show`: `(names: none, tempo: upper)`."),
 ];
 
 /// Where the cursor is in a set rule that holds the settings of several
@@ -492,10 +502,8 @@ impl<'a> SetPath<'a> {
     /// The element whose settings the cursor is in, and how many
     /// dictionaries deep they are.
     pub(crate) fn element(&self) -> Option<(&'a str, usize)> {
-        let category = |n: &str| matches!(n, "layout" | "notation" | "engraving");
         match (self.path.first()?, self.path.get(1)) {
-            (&"show", _) if !category(self.rule) => None,
-            (c, Some(e)) if category(c) => Some((e, 2)),
+            (&("layout" | "notation" | "engraving"), Some(e)) if matches!(self.rule, "score" | "part") => Some((e, 2)),
             (e, _) => Some((e, 1)),
         }
     }
@@ -508,27 +516,12 @@ impl<'a> SetPath<'a> {
                 (None, None) => setting_names(element, word),
             };
         }
-        if !self.path.is_empty() {
-            // `show: (…)`: a selector, then what to show.
-            return match named {
-                Some(sel) if self.path.len() == 1 => show_bodies(sel, word),
-                None if self.path.len() == 1 => {
-                    let mut v = elements(word, true);
-                    v.iter_mut().filter(|c| !c.snippet).for_each(|c| {
-                        c.insert = format!("{}: $0", c.label);
-                        c.snippet = true;
-                    });
-                    v
-                }
-                _ => vec![],
-            };
-        }
         if let Some(n) = named {
             return if n == "transpose" { values("written | concert", word) } else { vec![] };
         }
         let mut out: Vec<Completion> = OUTPUT_SETTINGS
             .iter()
-            .map(|(n, d, doc)| Completion::new(format!("{n}:"), CompletionKind::Setting, word.clone()).detail(*d).doc(*doc).snippet(if *n == "show" { "show: ($0)".to_string() } else { format!("{n}: $0") }).filter_as(n))
+            .map(|(n, d, doc)| Completion::new(format!("{n}:"), CompletionKind::Setting, word.clone()).detail(*d).doc(*doc).snippet(format!("{n}: $0")).filter_as(n))
             .collect();
         for mut c in elements(word, false).into_iter().filter(|c| !matches!(c.label.as_str(), "score" | "part")) {
             c.insert = format!("{}: ($0)", c.label);
@@ -841,16 +834,21 @@ mod tests {
     fn settings_of_one_output() {
         assert!(labels_at("#set sc|").contains(&"score".to_string()));
         let v = labels_at("#set score(|");
-        for n in ["transpose:", "show:", "page:", "info:", "beams:", "mark:", "layout:"] {
+        for n in ["transpose:", "page:", "info:", "beams:", "mark:", "layout:"] {
             assert!(v.contains(&n.to_string()), "{n} {v:?}");
         }
         assert!(!v.contains(&"part:".to_string()));
         assert_eq!(labels_at("#set score(page: (paper: \"a4\"), // a comment, (\n transpose: |"), ["written", "concert"]);
         assert!(labels_at("#set part(info: (|").contains(&"subtitle:".to_string()));
         assert_eq!(labels_at("#part(horn)[ c1 ]\n#set part(@|"), ["horn"]);
-        let v = labels_at("#set score(show: (tempo: upper, |");
-        assert!(v.contains(&"names".to_string()) || v.contains(&"instrument-name".to_string()), "{v:?}");
-        assert!(labels_at("#set score(show: (chords: |").contains(&"none".to_string()));
+        assert!(!labels_at("#set score(|").contains(&"show:".to_string()));
+        for at in ["#show sc|", "#show score: it => { show |", "#show score: it => {\n  show names: none\n  show |"] {
+            let v = labels_at(at);
+            assert!(v.contains(&"score".to_string()) && v.contains(&"tempo".to_string()), "{at} {v:?}");
+        }
+        assert_eq!(labels_at("#show part: |"), ["it => { … }", "set text(…)"]);
+        assert!(labels_at("#show score: set |").contains(&"text".to_string()));
+        assert!(labels_at("#show score: it => {\n  show chords: |").contains(&"none".to_string()));
         // The old blocks are not offered.
         let v = labels_at("#|");
         assert!(!v.contains(&"#score".to_string()) && !v.contains(&"#parts".to_string()));

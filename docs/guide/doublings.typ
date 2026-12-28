@@ -113,7 +113,7 @@ as in Typst:
 ```
 
 Write these rules at the top of the file, or in `#set score(…)` or
-`#set part(…)` for one kind of output: `#set score(show: (instrument-change: none))`
+`#set part(…)` for one kind of output: `#show score: it => { show instrument-change: none; it }`
 leaves the warnings out of the full score.
 
 = Another kind of staff

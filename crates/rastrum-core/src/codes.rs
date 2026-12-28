@@ -289,8 +289,8 @@ E0109, "unknown movement", r##"A movement selected by handle or number (the `--m
 E0110, "header command, style block or output block", r##"Header fields and style settings are set rules, as in Typst. `#title[…]`,
 `#composer[…]` and the other header commands are written `#set info(…)`, and
 a `#style[ … ]` block becomes one set rule for each group of settings. The
-blocks `#score[ … ]` and `#parts[ … ]` are `#set score(…)` and `#set part(…)`.
-The error shows the rules to write.
+blocks `#score[ … ]` and `#parts[ … ]` are written `#set score(…)` and `#set part(…)`,
+and their show rules `#show score: …` and `#show part: …`. The error shows the rules to write.
 
 ```rastrum,fail
 #title[Sonatina]
@@ -800,9 +800,9 @@ Pick what the file is for:
   `rastrum parts` and `--part drums` engrave part scores too, whatever the
   template.
 - A full score without the bass's staff, and part scores that show it:
-  `#set score(show: (@bass-guitar: none))`.
+  `#show score: it => { show @bass-guitar: none; it }`.
 - Part scores without the bass, and a full score that shows it:
-  `#set part(show: (@bass-guitar: none))`.
+  `#show part: it => { show @bass-guitar: none; it }`.
 - Cues in the full score as well: `#set cues(in-score: on)`.
 
 ```rastrum
