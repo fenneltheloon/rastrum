@@ -579,33 +579,87 @@
 /// A header field's value as content: Typst markup.
 #let _field(v, scope: (:)) = if type(v) == str { eval(v, mode: "markup", scope: scope) } else { v }
 
+/// The texts of a movement's heading: its `lines`, from top to bottom, the
+/// credits at its left and right, which go before line `credits-at`.
+#let _heading-parts(m, style, font, rules, scope) = {
+  let f = if font != auto { font } else { _fonts(style, "title") }
+  let display = if font != auto { font } else { _fonts(style, "display") }
+  let size = m.heading_size * 1pt
+  let hd = m.header
+  let show-as(role, body, size) = {
+    show: _music-symbols
+    text(size: size, font: if role in ("movement-heading", "subtitle") { display } else { f }, styled(role, body, rules, scope: scope))
+  }
+  let field(k) = _field(hd.at(k), scope: scope)
+  let side(..keys) = keys.pos().filter(k => k in hd).map(k => show-as(k, field(k), size * 0.7))
+  let lines = ()
+  if m.tacet {
+    lines.push([#show-as("movement-heading", m.heading, size) #h(0.6em) #show-as("tacet", m.tacet_text, size * 0.9)])
+  } else if m.heading != "" {
+    lines.push(show-as("movement-heading", m.heading, size))
+  }
+  if "subtitle" in hd { lines.push(show-as("subtitle", field("subtitle"), size * 0.8)) }
+  let credits-at = lines.len()
+  if m.tacet_list != none { lines.push(show-as("tacet", m.tacet_list, size * 0.7)) }
+  (lines: lines, credits-at: credits-at, left: side("poet", "lyricist"), right: side("composer", "arranger"))
+}
+
+/// The width a heading's texts need to stay on their lines. Call in `context`.
+#let _heading-width(parts) = {
+  let wide(it) = measure(it).width
+  let sides = (parts.left, parts.right).filter(c => c.len() > 0).map(c => wide(c.join(linebreak())))
+  let row = if sides.len() == 2 { 2 * calc.max(..sides) + 1em.to-absolute() } else { sides.at(0, default: 0pt) }
+  // (A hair more than measured, so that nothing wraps by rounding.)
+  calc.max(row, ..parts.lines.map(wide)) + 0.1pt
+}
+
 /// The heading of a movement: number and name, its own header fields, and
 /// for a tacet movement the word *tacet*. `rules`: the movement's set and
 /// show rules.
-#let movement-heading(m, style: none, font: auto, rules: (), scope: (:)) = {
-  let f = if font != auto { font } else { _fonts(style, "title") }
-  set text(font: f)
-  show: _music-symbols
+///
+/// The heading fills the width it is given. Where there is none, on a page
+/// with `width: auto`, `fit` is a function that returns its width; by default
+/// it is as wide as its text.
+#let movement-heading(m, style: none, font: auto, rules: (), scope: (:), fit: none) = {
   let al = if m.heading_align == "center" { center } else { left }
-  let size = m.heading_size * 1pt
-  let hd = m.header
-  let display = if font != auto { font } else { _fonts(style, "display") }
-  let show-as(role, body, size) = text(size: size, font: if role in ("movement-heading", "subtitle") { display } else { f }, styled(role, body, rules, scope: scope))
-  let field(k) = _field(hd.at(k), scope: scope)
-  block(above: 0pt, below: 0.8em, {
-    if m.tacet {
-      align(al, [#show-as("movement-heading", m.heading, size) #h(0.6em) #show-as("tacet", m.tacet_text, size * 0.9)])
-    } else if m.heading != "" {
-      align(al, show-as("movement-heading", m.heading, size))
-    }
-    if "subtitle" in hd { align(al, show-as("subtitle", field("subtitle"), size * 0.8)) }
-    let l = ("poet", "lyricist").filter(k => k in hd).map(k => show-as(k, field(k), size * 0.7))
-    let r = ("composer", "arranger").filter(k => k in hd).map(k => show-as(k, field(k), size * 0.7))
-    if l.len() + r.len() > 0 {
-      grid(columns: (1fr, 1fr), align(left, l.join(linebreak())), align(right, r.join(linebreak())))
-    }
-    if m.tacet_list != none { align(al, show-as("tacet", m.tacet_list, size * 0.7)) }
-  })
+  let parts = _heading-parts(m, style, font, rules, scope)
+  block(above: 0pt, below: 0.8em, layout(size => {
+    let width = if size.width != float.inf * 1pt { size.width } else if fit != none { fit() } else { _heading-width(parts) }
+    block(width: width, {
+      let credits = (
+        ..if parts.left.len() > 0 { (align(left, parts.left.join(linebreak())),) },
+        ..if parts.right.len() > 0 { (align(right, parts.right.join(linebreak())),) },
+      )
+      for l in parts.lines.slice(0, parts.credits-at) { align(al, l) }
+      // One side alone has the whole width.
+      if credits.len() > 0 { grid(columns: credits.map(_ => 1fr), ..credits) }
+      for l in parts.lines.slice(parts.credits-at) { align(al, l) }
+    })
+  }))
+}
+
+/// The widths of the contents of a page that fits the music, for the page
+/// with the heading of movement `m` (by default the first page): at least
+/// `min`, the widest system's or heading's, and at most `max`, the longest
+/// line's. Call in `context`.
+#let _page-fit(data, m: none, page-breaks: true, headings: true, font: auto, scope: (:)) = {
+  let sp = staff-space-of(data)
+  let mvs = data.at("movements", default: ())
+  let new-page(m) = page-breaks and m.start in ("page", "odd-page")
+  // The movements on the page, and the systems from its start to the next's.
+  let at = if m == none { 0 } else { mvs.position(x => x.number == m.number) }
+  let from = at
+  while from > 0 and not new-page(mvs.at(from)) { from -= 1 }
+  let to = at + 1
+  while to < mvs.len() and not new-page(mvs.at(to)) { to += 1 }
+  let first = if from == 0 { 0 } else { mvs.at(from).first_system }
+  let last = if to < mvs.len() { mvs.at(to).first_system } else { data.systems.len() }
+  let widest = calc.max(0pt, ..data.systems.slice(first, last).map(s => s.width * sp))
+  let own = if headings {
+    mvs.slice(from, calc.min(to, mvs.len())).map(m => _heading-width(_heading-parts(m, data.style, font, _scope-rules(data, m.at("scope", default: 0)), scope)))
+  } else { () }
+  let max = calc.max(widest, calc.min(170mm, data.page.line_width * sp))
+  (min: calc.min(calc.max(widest, ..own), max), max: max, first: from == 0)
 }
 
 /// A system divider, midway in the space `above` the system it is placed in.
@@ -633,7 +687,10 @@
 /// Between two systems on a page goes a divider, where the score's
 /// `system-dividers` settings ask for one; `divider-outset` is how far it
 /// reaches out from the systems into the margins.
-#let render-systems(data, staff-space: auto, system-gap: auto, styles: default-styles, font: auto, page-breaks: false, headings: true, scope: (:), divider-outset: 0pt) = {
+///
+/// On a page with `width: auto`, headings are as wide as the page's music, or
+/// as `title`, the title block above the music, if that is wider.
+#let render-systems(data, staff-space: auto, system-gap: auto, styles: default-styles, font: auto, page-breaks: false, headings: true, scope: (:), divider-outset: 0pt, title: none) = {
   let scopes = data.at("scopes", default: ())
   let sp = if staff-space == auto { staff-space-of(data) } else { staff-space }
   let gap = if system-gap == auto { data.style.page.at("system-gap") * sp } else { system-gap }
@@ -666,6 +723,11 @@
     }
     return
   }
+  let heading(m) = movement-heading(m, style: data.style, font: font, rules: _scope-rules(data, m.at("scope", default: 0)), scope: scope, fit: () => {
+    let data = data + (page: data.page + (staff_space_mm: sp.to-absolute() / 1mm))
+    let page = _page-fit(data, m: m, page-breaks: page-breaks, font: font, scope: scope)
+    if page.first and title != none { calc.max(page.min, measure(title).width) } else { page.min }
+  })
   for i in range(n + 1) {
     let starting = mvs.filter(m => m.first_system == i)
     let lead = none
@@ -674,7 +736,7 @@
       else if page-breaks and m.start == "odd-page" { pagebreak(weak: true, to: "odd") }
       else if m.start != "none" { v(m.gap * sp, weak: true) }
       if m.systems == 0 {
-        if headings { movement-heading(m, style: data.style, font: font, rules: _scope-rules(data, m.at("scope", default: 0)), scope: scope) }
+        if headings { heading(m) }
       } else {
         lead = m
       }
@@ -690,7 +752,7 @@
       block(breakable: false, sticky: sys.at("keep_with_next", default: false), above: above, below: 0pt, {
         if divider != none { _system-divider(divider, sp, above, sys.width * sp, data.style.system-dividers.side, divider-outset) }
         if marked { place(top + left, [#metadata(none) <rastrum-system>]) }
-        if lead != none and headings { movement-heading(lead, style: data.style, font: font, rules: _scope-rules(data, lead.at("scope", default: 0)), scope: scope) }
+        if lead != none and headings { heading(lead) }
         render-system(sys, staff-space: sp, styles: styles, font: font, style: data.style, scopes: scopes, scope: scope)
       })
       for m in mvs.filter(m => m.systems > 0 and m.first_system + m.systems - 1 == i and m.attacca != none) {
@@ -760,7 +822,7 @@
 ///
 /// The block fills the width it is given. Where there is none, on a page with
 /// `width: auto`, `fit: (min: 80mm, max: 170mm)` makes it as wide as its text
-/// within those limits.
+/// within those limits (or a function that returns them, called in `context`).
 #let title-block(header, style: none, font: auto, rules: (), scope: (:), part-name: false, border: true, fit: none) = {
   let ts = if style == none { (:) } else { style.text }
   let size(k, d) = ts.at(k, default: d) * 1pt
@@ -828,6 +890,7 @@
   // A page that fits the music has no width to align against: give the block
   // the width of the music, or its own if it is wider.
   context {
+    let fit = if type(fit) == function { fit() } else { fit }
     let wide(it) = measure(it).width
     let sides = credits.map(c => wide(c.join(linebreak())))
     let row = if sides.len() == 2 { 2 * calc.max(..sides) + 1em.to-absolute() } else { sides.at(0, default: 0pt) }
@@ -838,13 +901,16 @@
 }
 
 /// The widths a title block may take over an engraving on a page that fits
-/// the music (`title-block`'s `fit`): at least the widest system's, at most
-/// the longest line's. `none` when the page has a width.
-#let _title-fit(data) = {
+/// the music (`title-block`'s `fit`): at least the widest system's or that of
+/// a heading on the first page, at most the longest line's. `none` when the
+/// page has a width.
+#let _title-fit(data, font: auto, scope: (:)) = {
   if data.page.width_mm != none { return none }
-  let sp = staff-space-of(data)
-  let widest = calc.max(0pt, ..data.systems.map(s => s.width * sp))
-  (min: widest, max: calc.max(widest, calc.min(170mm, data.page.line_width * sp)))
+  () => {
+    let all = _page-fit(data, page-breaks: false, headings: false)
+    let first = _page-fit(data, font: font, scope: scope)
+    (min: calc.max(all.min, first.min), max: all.max)
+  }
 }
 
 /// Engrave and place a score in the document, filling the available width.
@@ -1042,11 +1108,12 @@
     if m.lead >= 2 { pagebreak(to: "odd") }
   }
   [#metadata((rastrum-music: (id, "start")))]
-  if p.at("title-block") { title-block(data.header, style: st, font: font, rules: rules, scope: scope, part-name: part, border: border, fit: _title-fit(data)) }
+  let title-block = if p.at("title-block") { title-block(data.header, style: st, font: font, rules: rules, scope: scope, part-name: part, border: border, fit: _title-fit(data, font: font, scope: scope)) }
+  title-block
   // Dividers reach halfway into the margin (Gould, p. 521).
   let side-margins = _page-args(data).margin
   let outset = calc.min(side-margins.left, side-margins.right) / 2
-  render-systems(data, system-gap: system-gap, styles: styles, font: font, page-breaks: true, scope: scope, divider-outset: outset)
+  render-systems(data, system-gap: system-gap, styles: styles, font: font, page-breaks: true, scope: scope, divider-outset: outset, title: title-block)
   [#metadata((rastrum-music: (id, "end")))]
   // A booklet has a multiple of four pages; `rastrum compile` imposes them.
   if binding == "booklet" {
