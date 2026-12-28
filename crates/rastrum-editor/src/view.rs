@@ -156,9 +156,9 @@ pub fn view(app: &App) -> El<'_> {
     } else if let Some((what, at)) = &app.popped {
         let away = opaque(mouse_area(space().width(Length::Fill).height(Length::Fill)).on_press(Message::ClosePopUp).on_right_press(Message::ClosePopUp));
         let (menu, at) = match what {
-            PopUp::Row(path) => (row_menu(path), *at),
+            PopUp::Row(path) => (row_menu(path), Point::new(at.x, at.y - top)),
             // Under the button, and inside the window.
-            PopUp::Export(view) => (export_menu(app, view), Point::new((at.x - 30.0).min(app.settings.window.0 - EXPORT - 8.0).max(0.0), at.y + 14.0)),
+            PopUp::Export(view) => (export_menu(app, view), Point::new((at.x - 30.0).min(app.settings.window.0 - EXPORT - 8.0).max(0.0), at.y + 14.0 - top)),
         };
         Some(column![space().height(top), stack![away, pin(opaque(menu)).position(at)]].into())
     } else {
@@ -226,7 +226,7 @@ fn explorer(app: &App) -> El<'_> {
     });
     let list = scrolling(column(rows).width(Length::Fill).padding(padding::right(8))).height(Length::Fill).direction(thin());
     let all = column![container(head).padding(Padding { top: 6.0, bottom: 4.0, left: 10.0, right: 6.0 }), list];
-    mouse_area(container(all).width(Length::Fill).height(Length::Fill).clip(true).style(panel)).on_move(Message::Mouse).into()
+    container(all).width(Length::Fill).height(Length::Fill).clip(true).style(panel).into()
 }
 
 fn scrolling<'a>(e: impl Into<El<'a>>) -> scrollable::Scrollable<'a, Message> {
@@ -508,7 +508,7 @@ const EXPORT: f32 = 210.0;
 /// The export button. Its menu has the choices of the other editors.
 fn export<'a>(app: &'a App, view: &View) -> El<'a> {
     let can = app.state(Command::Export("pdf")).0;
-    let label = row![text("Export").size(12.5), sign("▾").size(9).style(muted)].spacing(5).align_y(alignment::Vertical::Center);
+    let label = row![text("Export").size(12.5), sign("▾").size(12).style(muted)].spacing(5).align_y(alignment::Vertical::Center);
     button(label).padding([3, 8]).style(plain).on_press_maybe(can.then(|| Message::PopUp(PopUp::Export(view.clone())))).into()
 }
 

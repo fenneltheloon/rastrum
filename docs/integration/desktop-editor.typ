@@ -60,6 +60,8 @@ between them to resize them.
 music light on dark while the theme is dark, for working at night. Colours keep
 their hue. Only the previews change: what you export stays as it is printed.
 
+#image("/docs/images/desktop-editor-night.png", alt: "Four previews in a grid with dark pages: the full score, and the flute, oboe and clarinet parts")
+
 #image("/docs/images/desktop-editor-dark.png", alt: "The editor in its dark theme with two previews: the full score of an orchestral chorale and its flute part")
 
 = Writing

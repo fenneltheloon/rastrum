@@ -4,6 +4,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -133,6 +134,14 @@ impl Preview {
     }
 }
 
+/// Where the mouse is in the window: x and y, as bits.
+static MOUSE: AtomicU64 = AtomicU64::new(0);
+
+fn mouse() -> Point {
+    let at = MOUSE.load(Ordering::Relaxed);
+    Point::new(f32::from_bits((at >> 32) as u32), f32::from_bits(at as u32))
+}
+
 /// A short menu where the mouse was pressed.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PopUp {
@@ -196,7 +205,6 @@ pub enum Message {
     ClosePopUp,
     NewIn(PathBuf, bool),
     Rename(PathBuf),
-    Mouse(Point),
     FilesChanged(BTreeSet<PathBuf>),
     // Tabs.
     Tab(u64),
@@ -281,7 +289,6 @@ pub struct App {
     code: Size,
     pub menu: Option<usize>,
     pub popped: Option<(PopUp, Point)>,
-    pub mouse: Point,
     pub dialog: Option<Dialog>,
     pub find: Finder,
     pub list: Option<List>,
@@ -333,7 +340,6 @@ impl App {
             code: Size::new(600.0, 600.0),
             menu: None,
             popped: None,
-            mouse: Point::ORIGIN,
             dialog: None,
             find: Finder::default(),
             list: None,
@@ -425,6 +431,11 @@ impl App {
     pub fn subscription(&self) -> Subscription<Message> {
         let events = iced::event::listen_with(|event, status, window| match event {
             iced::Event::Keyboard(k @ keyboard::Event::KeyPressed { .. }) if status == iced::event::Status::Ignored => Some(Message::Key(k)),
+            iced::Event::Mouse(iced::mouse::Event::CursorMoved { position: p }) => {
+                // Kept aside: a message for each move would draw the window again.
+                MOUSE.store((p.x.to_bits() as u64) << 32 | p.y.to_bits() as u64, Ordering::Relaxed);
+                None
+            }
             iced::Event::Window(e) => Some(Message::Window(
                 window,
                 match e {
@@ -1581,16 +1592,12 @@ impl App {
                 }
                 self.open(&path)
             }
-            Message::Mouse(at) => {
-                self.mouse = at;
-                Task::none()
-            }
             Message::ClosePopUp => {
                 self.popped = None;
                 Task::none()
             }
             Message::PopUp(what) => {
-                self.popped = Some((what, self.mouse));
+                self.popped = Some((what, mouse()));
                 Task::none()
             }
             Message::NewIn(folder, make_folder) => {
