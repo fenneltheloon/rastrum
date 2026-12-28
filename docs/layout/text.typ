@@ -96,8 +96,9 @@ to 900 and every width from 62.5% to 100% is there (see
 #link(<variable-fonts>)[variable fonts]).
 
 The Noto fonts cover the Latin, Greek and Cyrillic scripts. For other scripts
-(Chinese, Japanese, Korean, Arabic, Hebrew, Devanagari, …), install the Noto
-font for that script, or any other font, on your system or in a font path:
+(Chinese, Japanese, Korean, Arabic, Hebrew, Devanagari, …), choose your
+languages in the #cross-link("/getting-started/installation.typ", reference: <fonts-the-installer-downloads>)[installer],
+which downloads the Noto font for each, or install any other font on your system or in a font path:
 Typst falls back to it for the characters the bundled fonts lack.
 
 When you use the Typst package with the standard `typst` binary, the fonts
@@ -167,7 +168,9 @@ Variable fonts in the font paths and on the system work the same way.
 = The music font
 <the-music-font>
 Any #link("https://www.smufl.org")[SMuFL] font can draw the music: Bravura (built in),
-Leland, Petaluma, Finale Maestro, Sebastian and others. Name it with
+Leland, Petaluma, Finale Maestro, Sebastian and others. The
+#cross-link("/getting-started/installation.typ", reference: <fonts-the-installer-downloads>)[installer]
+downloads them with their metadata. Name the font with
 `#set music(font: …)` or `--music-font`:
 
 #example(render: false, ```rastrum

@@ -1,5 +1,5 @@
 # The Rastrum installer for Windows: builds and installs `rastrum`, installs
-# the Typst package and sets up your editors. It asks before changing anything.
+# the Typst package and the fonts you choose, and sets up your editors. It asks before changing anything.
 #
 #   .\install.ps1                interactive
 #   .\install.ps1 --yes          no questions: build, Typst package, every editor found

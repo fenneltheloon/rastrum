@@ -16,5 +16,7 @@ the binary instead of 8.7 MB) and unpacks them on first use. All are under the S
 Noto Music (`ofl/notomusic` in google/fonts) is a static font, regular weight
 only, 124 kB.
 
-Other scripts and fonts come from the font paths (`--font-path`, `[fonts]
+The installer downloads Noto fonts for other scripts, and music fonts, into the
+user's font folder (`crates/rastrum-install/src/fonts.rs` lists them). Other
+fonts come from the font paths (`--font-path`, `[fonts]
 paths` in rastrum.toml) and the system's fonts.

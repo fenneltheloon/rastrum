@@ -47,7 +47,7 @@ From a checkout of the repository, run the installer:
 .\install.ps1       # Windows (PowerShell)
 ```
 
-It opens an interactive installer in the terminal that walks through three
+It opens an interactive installer in the terminal that walks through five
 screens and then shows its progress:
 
 + #strong[What to install.] Building and installing the `rastrum` command (with
@@ -55,6 +55,12 @@ screens and then shows its progress:
   below); installing the #link(<the-typst-package>)[Typst package] as
   `@local/rastrum`; and rebuilding the engraver plugin, which you only need
   after changing the engraver's code.
++ #strong[Languages.] The languages your scores have words in, for the ones whose
+  script the built-in fonts lack. The installer downloads the
+  Noto font for each. The language your computer is set to is already ticked. See
+  #link(<fonts-the-installer-downloads>)[Fonts] below.
++ #strong[Music fonts.] Fonts to draw the music in besides Bravura, which is built
+  in: Leland, Petaluma, Finale Maestro and others.
 + #strong[Editors.] Every editor the installer knows, with the ones found on your
   computer already ticked. What it does for each is in the table below.
 + #strong[Review.] Every step, with each file it will write or change. Nothing
@@ -76,6 +82,107 @@ of the size) that runs your `typst`. The output is the same, but the live
 preview and watch mode are slower, since every edit starts `typst` afresh
 instead of reusing the built-in compiler's work in memory (see #link(<using-the-typst-you-already-have>)[Using the Typst you already have]).
 The choice is greyed out when no suitable `typst` is on your `PATH`.
+
+== Fonts
+<fonts-the-installer-downloads>
+Bravura, for the music, and Noto Serif, for text in the Latin, Greek and
+Cyrillic scripts, are in the `rastrum` binary, with Noto Sans and Noto Music. The
+font screens show them at the top as #emph[built in], with nothing to choose. The installer downloads others
+if you choose them, and needs `curl` (part of Windows and macOS) or
+`wget` for that.
+
+#strong[Languages.] Each language gets the Noto font of its script, the serif design where
+there is one, to match Noto Serif. Rastrum then uses it by itself for the
+characters Noto Serif lacks. Most are under 1 MB; the Chinese, Japanese and
+Korean ones are 14 to 25 MB each.
+
+#table(
+  columns: 2,
+  table.header([Font], [Languages]),
+  [Noto Naskh Arabic], [Arabic, Kurdish (Sorani), Pashto, Persian, Sindhi, Uyghur],
+  [Noto Nastaliq Urdu], [Urdu],
+  [Noto Sans Canadian Aboriginal], [Inuktitut],
+  [Noto Sans Cherokee], [Cherokee],
+  [Noto Sans NKo], [N'Ko],
+  [Noto Sans Syriac], [Syriac],
+  [Noto Sans Thaana], [Dhivehi],
+  [Noto Sans Tifinagh], [Tamazight],
+  [Noto Serif Armenian], [Armenian],
+  [Noto Serif Bengali], [Assamese, Bengali],
+  [Noto Serif Devanagari], [Hindi, Marathi, Nepali, Sanskrit],
+  [Noto Serif Ethiopic], [Amharic, Tigrinya],
+  [Noto Serif Georgian], [Georgian],
+  [Noto Serif Gujarati], [Gujarati],
+  [Noto Serif Gurmukhi], [Punjabi],
+  [Noto Serif HK], [Cantonese],
+  [Noto Serif Hebrew], [Hebrew, Yiddish],
+  [Noto Serif JP], [Japanese],
+  [Noto Serif KR], [Korean],
+  [Noto Serif Kannada], [Kannada],
+  [Noto Serif Khmer], [Khmer],
+  [Noto Serif Lao], [Lao],
+  [Noto Serif Malayalam], [Malayalam],
+  [Noto Serif Myanmar], [Burmese],
+  [Noto Serif Oriya], [Odia],
+  [Noto Serif SC], [Chinese (Simplified)],
+  [Noto Serif Sinhala], [Sinhala],
+  [Noto Serif TC], [Chinese (Traditional)],
+  [Noto Serif Tamil], [Tamil],
+  [Noto Serif Telugu], [Telugu],
+  [Noto Serif Thai], [Thai],
+  [Noto Serif Tibetan], [Tibetan],
+)
+
+Chinese, Japanese and Korean share many characters but draw some of them
+differently. If you install more than one of these fonts, name the one a score should
+use: `#set text(font: "Noto Serif JP")`.
+
+#strong[Music fonts.] Each comes with its SMuFL metadata, so stems and flags attach
+where the font's designer put them.
+
+#table(
+  columns: 3,
+  table.header([Font], [`--music-fonts`], [Style]),
+  [Leland], [`leland`], [MuseScore's default, after Leland Smith's SCORE; with Edwin, its text font],
+  [Petaluma], [`petaluma`], [handwritten, after the Real Book; with Petaluma Script for the text],
+  [Emmentaler], [`emmentaler`], [LilyPond's font, in MuseScore's SMuFL version, called MScore],
+  [Finale Maestro], [`finale-maestro`], [the classic Finale look],
+  [Finale Broadway], [`finale-broadway`], [handwritten Broadway copyist style; with Finale Broadway Text],
+  [MuseJazz], [`musejazz`], [handwritten jazz charts; with MuseJazz Text],
+  [Leipzig], [`leipzig`], [Verovio's default, a traditional engraved look],
+  [Sebastian], [`sebastian`], [a traditional engraved look],
+  [Gootville], [`gootville`], [rounded and bold, after LilyPond's Gonville],
+)
+
+LilyPond's own Emmentaler files are not SMuFL fonts, so the installer gets the
+version MuseScore converted. Its family name is MScore, so a score asks for it with
+`#set music(font: "MScore")`.
+
+Most of these fonts have fewer symbols than Bravura. Rastrum draws the ones a
+font lacks from Bravura, with a warning.
+
+Installing a music font does not change your scores: name it in the score
+(see #cross-link("/layout/text.typ", reference: <the-music-font>)[The music font]),
+with its text font if you like:
+
+#example(render: false, ```rastrum
+#set music(font: "Petaluma")
+#set text(font: "Petaluma Script")
+```)
+
+The fonts go to your own font folder, where other programs find them
+too: `~/.local/share/fonts/rastrum` on Linux, `~/Library/Fonts` on macOS and
+`%LOCALAPPDATA%\Microsoft\Windows\Fonts` on Windows. The metadata goes to
+the standard SMuFL folder, `~/.local/share/SMuFL/Fonts` on Linux (see
+#cross-link("/layout/text.typ", reference: <the-music-font>)[The music font] for
+the others). To remove a font, delete its files.
+
+They come from the projects that publish them (Google Fonts, MuseScore,
+Steinberg, RISM and Sebastian's authors), under the SIL Open Font
+License, except MScore, which is under the GNU GPL with an exception for
+documents that use the font: your scores are not affected. The installer fetches one fixed version of each and checks its SHA-256,
+and leaves alone a font that is already there. If a download fails, the
+rest of the installation goes on; run the installer again for that font.
 
 == What it sets up in each editor
 <what-it-sets-up-in-each-editor>
@@ -120,12 +227,15 @@ up in that file by hand, it leaves the file alone.
 == Without the interactive screens
 <without-the-interactive-screens>
 `--yes` installs without asking: it builds `rastrum`, installs the Typst
-package and sets up every editor it finds. Other options narrow that down:
+package and sets up every editor it finds. It downloads no fonts unless you
+name them. Other options change that:
 
 ```sh
 ./install.sh --yes --editors nvim,vscode     # only these editors
 ./install.sh --yes --no-build --editors all  # editors only
 ./install.sh --yes --typst system            # use your own Typst
+./install.sh --yes --languages ja,ar --music-fonts leland,petaluma
+./install.sh --list-fonts                    # languages and music fonts, with sizes
 ./install.sh --dry-run                       # print the steps; change nothing
 ./install.sh --list-editors                  # which editors it finds
 ```
@@ -139,6 +249,12 @@ package and sets up every editor it finds. Other options narrow that down:
   [print every step and what it would change, then stop],
   [`--editors LIST`],
   [`vscode`, `nvim`, `vim`, `emacs`, `zed`, `jetbrains`, `helix`, `notepad++`, separated by commas; or `detected` (the default), `all`, `none`],
+  [`--languages LIST`],
+  [languages to download Noto fonts for, as tags or names (`ja`, `Japanese`), separated by commas; or `detected` (the languages your computer is set to), `all`, `none`. Default: `detected` in the interactive installer, `none` with `--yes`],
+  [`--music-fonts LIST`],
+  [music fonts to download: `leland`, `petaluma`, `emmentaler`, `finale-maestro`, `finale-broadway`, `musejazz`, `leipzig`, `sebastian`, `gootville`, separated by commas; or `all`, `none` (the default)],
+  [`--list-fonts`],
+  [list the languages and music fonts, and stop],
   [`--no-build`],
   [do not build and install `rastrum`],
   [`--typst embedded|system`],

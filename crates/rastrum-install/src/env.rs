@@ -56,6 +56,25 @@ impl Env {
         dirs::data_dir().unwrap_or_else(|| self.xdg_data())
     }
 
+    /// The user's font folder, which the system searches: `~/.local/share/fonts`
+    /// on Linux (in a `rastrum` folder), `~/Library/Fonts` on macOS and
+    /// `%LOCALAPPDATA%\Microsoft\Windows\Fonts` on Windows.
+    pub fn font_dir(&self) -> PathBuf {
+        if cfg!(windows) {
+            self.local_data_dir().join("Microsoft").join("Windows").join("Fonts")
+        } else if cfg!(target_os = "macos") {
+            self.home.join("Library/Fonts")
+        } else {
+            self.xdg_data().join("fonts/rastrum")
+        }
+    }
+
+    /// The user's folder for the metadata of SMuFL fonts, as the SMuFL
+    /// specification gives it for each system.
+    pub fn smufl_dir(&self) -> PathBuf {
+        self.local_data_dir().join("SMuFL").join("Fonts")
+    }
+
     /// A path for display, with the home folder shortened to `~`.
     pub fn show(&self, p: &Path) -> String {
         match p.strip_prefix(&self.home) {
