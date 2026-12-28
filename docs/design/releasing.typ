@@ -134,7 +134,9 @@ still open is updated.
 A tag from before this workflow, such as `v0.1.0`, does not have it. To submit
 one, run the workflow on `main` and give the tag. The code is then the tag's; the
 README, the manifest and the licenses come from `main`, without the functions in
-the README's table that the release does not have.
+the README's table that the release does not have. A change that a release needs
+for Typst Universe goes in `scripts/universe/<tag>.patch`, which is applied to its
+`lib.typ`: for `v0.1.0`, the one that sets text in the document's font.
 
 == Setting it up
 <universe-setup>

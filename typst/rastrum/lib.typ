@@ -10,9 +10,9 @@
 //   ```)
 //
 // The engraver runs as a WebAssembly plugin and returns one SVG per system.
-// Text (lyrics, chord symbols, names, tempo marks…) is typeset by Typst, so
-// fonts come from the score's style (`text.font`, Noto Serif by default) or
-// from the `font:` argument.
+// Text (lyrics, chord symbols, names, tempo marks…) is typeset by Typst,
+// in the document's font. The score (`text.font` and the like) and the
+// `font:` argument choose another.
 //
 // Every engraving setting can be changed with `style:` — a dictionary with
 // dotted keys (`("beams.thickness": 0.6)`) or nested groups
@@ -103,7 +103,9 @@
 /// The plugin's arguments for `engrave`, whose options these are.
 /// `text-extents`: the room texts take as Typst measured it, by key;
 /// `measure-all`: ask for every text to measure (see `engrave-measured`);
-/// `typst-host`: see `_typst-host`.
+/// `typst-host`: see `_typst-host`;
+/// `document-fonts`: leave the fonts the score does not set empty, for the
+/// document's own (see `_fonts`).
 #let _engrave-args(  source,
   width: none,
   line-width: none,
@@ -121,6 +123,7 @@
   text-extents: (:),
   measure-all: false,
   typst-host: _typst-host(),
+  document-fonts: false,
 ) = {
   let src = _to-string(source)
   let files = load-includes(src, loader: loader, files: files)
@@ -134,12 +137,20 @@
   if template != none { opts.insert("template", str(template)) }
   if movements != none { opts.insert("movements", movements.map(str)) }
   if text-extents.len() > 0 { opts.insert("text-extents", text-extents) }
+  if document-fonts { opts.insert("document-fonts", true) }
   if measure-all { opts.insert("measure-all", true) }
   if music-font != none and type(music-font) != bytes {
     panic("rastrum: `music-font` is the font file's bytes: `music-font: read(\"Leland.otf\", encoding: none)`")
   }
   let as-bytes(x) = if x == none { bytes(()) } else if type(x) == bytes { x } else { bytes(x) }
   (bytes(src), bytes(json.encode(opts)), bytes(json.encode(files)), as-bytes(music-font), as-bytes(music-font-metadata))
+}
+
+/// Notes in an engraving's style whether its fonts are the document's, for
+/// `_fonts`.
+#let _mark-fonts(data, document-fonts) = {
+  data.style.text.insert("document-fonts", document-fonts)
+  data
 }
 
 /// Run the engraver and return its raw output as a dictionary:
@@ -172,7 +183,9 @@
 ///
 /// The engraver estimates how large texts are; `engrave-measured` engraves with
 /// their real widths and heights.
-#let engrave(source, ..options) = json(_plugin().render(.._engrave-args(source, ..options)))
+#let engrave(source, document-fonts: true, ..options) = {
+  _mark-fonts(json(_plugin().render(.._engrave-args(source, document-fonts: document-fonts, ..options))), document-fonts)
+}
 
 /// The music font a score names with `#set music(font: …, metadata: …)`:
 /// `(font: "fonts/Leland.otf", metadata: "")`, empty strings for Bravura.
@@ -258,21 +271,35 @@
 /// The engraver's version, as a string.
 #let version() = str(_plugin().version())
 
-/// The font list for a text role, from the engraved style (with fallbacks).
-/// Noto Music comes last, for the music symbols of Unicode (♩ ♪ ♭ ♮ ♯, 𝄞, …)
-/// that the text fonts lack.
-/// Role `display` is the title, subtitle and movement headings: `text.display-font`,
-/// or the text font when that is empty.
+/// The font list for a text role, from the engraved style, or `none` for the
+/// document's own font. Role `display` is the title, subtitle and movement
+/// headings: `text.display-font`, or the text font when that is empty.
+///
+/// Engravings of the `rastrum` command always name a font, and end the list
+/// with the Noto fonts it has with it: Noto Music comes last, for the music
+/// symbols of Unicode (♩ ♪ ♭ ♮ ♯, 𝄞, …) that the text fonts lack. A document
+/// may not have them, and Typst warns of fonts it cannot find.
 #let _fonts(st, role) = {
   let t = if st == none { (:) } else { st.at("text", default: (:)) }
-  let base = t.at("font", default: "Noto Serif")
-  let special = if role == "lyric" { t.at("lyric-font", default: "") } else if role == "chord" { t.at("chord-font", default: "") } else if role == "numeral" { t.at("numeral-font", default: "") } else if role == "tab" { t.at("tab-font", default: "Noto Sans") } else if role == "display" { t.at("display-font", default: "") } else { "" }
+  let base = t.at("font", default: "")
+  let special = if role in ("lyric", "chord", "numeral", "tab", "display") { t.at(role + "-font", default: "") } else { "" }
+  if t.at("document-fonts", default: st == none) {
+    let fonts = (special, base).filter(f => f != "")
+    return if fonts.len() > 0 { fonts }
+  }
   let first = if special != "" { special } else { base }
   if role == "tab" {
     (first, "Noto Sans", base, "Noto Serif", "Noto Music")
   } else {
     (first, base, "Noto Serif", "Noto Sans", "Noto Music")
   }
+}
+
+/// The `font` argument of `text()` for a role: `font` if given, else what the
+/// score sets, else none, which leaves the document's font.
+#let _font-args(font, st, role) = {
+  let f = if font != auto { font } else { _fonts(st, role) }
+  if f == none { (:) } else { (font: f) }
 }
 
 /// Music symbols in text at a size that matches the text. Noto Music draws
@@ -493,7 +520,7 @@
   let weight = if t.style == "bold" or t.style == "bold-italic" { "bold" } else { "regular" }
   let extra = styles.at(t.role, default: (:))
   let args = (size: t.size * sp, style: style, weight: weight, top-edge: "cap-height", bottom-edge: bottom-edge)
-  args.insert("font", if font != auto { font } else { _fonts(st, t.role) })
+  args += _font-args(font, st, t.role)
   for (k, v) in extra { args.insert(k, v) }
   // Staff and system text is Typst markup, with its own `text()` arguments,
   // which win over set rules as explicit arguments do in Typst.
@@ -576,15 +603,15 @@
 /// `engrave`'s options, and the `styles`, `font` and `scope` the engraving
 /// will be rendered with. With `header: false`, mistakes in the header fields
 /// are no errors, for a layout that leaves them out. Call in `context`.
-#let engrave-measured(source, styles: default-styles, font: auto, scope: (:), loader: none, files: (:), header: true, ..options) = {
+#let engrave-measured(source, styles: default-styles, font: auto, scope: (:), loader: none, files: (:), header: true, document-fonts: true, ..options) = {
   let src = _to-string(source)
   let host = _typst-host(scope: scope, header: header)
   let files = load-includes(src, loader: loader, files: files)
   // With fonts or styles of the document's own, no estimate holds.
   let all = font != auto or styles != default-styles
-  let req = json(_plugin().texts(.._engrave-args(src, files: files, measure-all: all, typst-host: host, ..options)))
+  let req = _mark-fonts(json(_plugin().texts(.._engrave-args(src, files: files, measure-all: all, typst-host: host, document-fonts: document-fonts, ..options))), document-fonts)
   let extents = measure-texts(req, styles: styles, font: font, scope: scope)
-  engrave(src, files: files, text-extents: extents, typst-host: host, ..options)
+  engrave(src, files: files, text-extents: extents, typst-host: host, document-fonts: document-fonts, ..options)
 }
 
 /// The staff space an engraving was made for.
@@ -596,13 +623,13 @@
 /// The texts of a movement's heading: its `lines`, from top to bottom, the
 /// credits at its left and right, which go before line `credits-at`.
 #let _heading-parts(m, style, font, rules, scope) = {
-  let f = if font != auto { font } else { _fonts(style, "title") }
-  let display = if font != auto { font } else { _fonts(style, "display") }
+  let f = _font-args(font, style, "title")
+  let display = _font-args(font, style, "display")
   let size = m.heading_size * 1pt
   let hd = m.header
   let show-as(role, body, size) = {
     show: _music-symbols
-    text(size: size, font: if role in ("movement-heading", "subtitle") { display } else { f }, styled(role, body, rules, scope: scope))
+    text(size: size, ..if role in ("movement-heading", "subtitle") { display } else { f }, styled(role, body, rules, scope: scope))
   }
   let field(k) = _field(hd.at(k), scope: scope)
   let side(..keys) = keys.pos().filter(k => k in hd).map(k => show-as(k, field(k), size * 0.7))
@@ -785,8 +812,8 @@
   if v == none or v == "" { return none }
   let ts = if style == none { (:) } else { style.text }
   let size = if size == auto { ts.at("header-size", default: 11) * 1.2pt } else { size }
-  let f = if font != auto { font } else { _fonts(style, "title") }
-  let body = text(size: size, font: f, top-edge: "cap-height", bottom-edge: "baseline", styled("part-name", _field(v, scope: scope), rules, scope: scope))
+  let f = _font-args(font, style, "title")
+  let body = text(size: size, ..f, top-edge: "cap-height", bottom-edge: "baseline", styled("part-name", _field(v, scope: scope), rules, scope: scope))
   if border { box(stroke: 0.6pt, inset: (x: 0.4em, y: 0.45em), body) } else { body }
 }
 
@@ -797,12 +824,12 @@
 #let title-page(header, style: none, font: auto, rules: (), scope: (:), border: true) = {
   let ts = if style == none { (:) } else { style.text }
   let size(k, d) = ts.at(k, default: d) * 1pt
-  let f = if font != auto { font } else { _fonts(style, "title") }
-  let display = if font != auto { font } else { _fonts(style, "display") }
-  set text(font: f, top-edge: "cap-height", bottom-edge: "baseline")
+  let f = _font-args(font, style, "title")
+  let display = _font-args(font, style, "display")
+  set text(..f, top-edge: "cap-height", bottom-edge: "baseline")
   show: _music-symbols
   let get(k) = { let v = header.at(k, default: none); if v == none or v == "" { none } else { _field(v, scope: scope) } }
-  let show-as(role, size) = text(size: size, font: if role in ("title", "subtitle") { display } else { f }, styled(role, get(role), rules, scope: scope))
+  let show-as(role, size) = text(size: size, ..if role in ("title", "subtitle") { display } else { f }, styled(role, get(role), rules, scope: scope))
   // Groups of lines, with the space above each group.
   let groups = ()
   if get("dedication") != none { groups.push((0pt, show-as("dedication", size("header-size", 11)))) }
@@ -840,12 +867,12 @@
 #let title-block(header, style: none, font: auto, rules: (), scope: (:), part-name: false, border: true, fit: none) = {
   let ts = if style == none { (:) } else { style.text }
   let size(k, d) = ts.at(k, default: d) * 1pt
-  let f = if font != auto { font } else { _fonts(style, "title") }
-  set text(font: f)
+  let f = _font-args(font, style, "title")
+  set text(..f)
   show: _music-symbols
   let get(k) = { let v = header.at(k, default: none); if v == none or v == "" { none } else { _field(v, scope: scope) } }
-  let display = if font != auto { font } else { _fonts(style, "display") }
-  let show-as(role, size) = text(size: size, font: if role in ("title", "subtitle") { display } else { f }, styled(role, get(role), rules, scope: scope))
+  let display = _font-args(font, style, "display")
+  let show-as(role, size) = text(size: size, ..if role in ("title", "subtitle") { display } else { f }, styled(role, get(role), rules, scope: scope))
   if header.keys().filter(k => k in ("title", "subtitle", "composer", "lyricist", "poet", "arranger", "opus", "dedication", "instrument")).len() == 0 { return }
   // Lines are measured from cap height to baseline, so each gap is the
   // visible space between two lines, with no paragraph spacing added.
@@ -983,9 +1010,9 @@
 #let rastrum-blocks(body, ..args) = context {
   // Raw blocks switch to a monospace font at a smaller size; scores should use
   // the surrounding document's text style instead.
-  let size = text.size
+  let (size, font) = (text.size, text.font)
   let render(it) = {
-    set text(size: size)
+    set text(size: size, font: font)
     score(it.text, ..args)
   }
   show raw.where(lang: "rastrum"): render
@@ -1110,7 +1137,7 @@
       }
     },
   )
-  set text(font: if font != auto { font } else { _fonts(st, "body") }, size: 10pt)
+  set text(.._font-args(font, st, "body"), size: 10pt)
   // The pages before the music: a title page, and a blank page when the
   // music must start on a right-hand page of a bound document.
   context {

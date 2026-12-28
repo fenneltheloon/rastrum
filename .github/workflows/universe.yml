@@ -19,6 +19,7 @@ on:
     paths:
       - "typst/rastrum/**"
       - "scripts/stage-typst-package.sh"
+      - "scripts/universe/**"
       - ".github/workflows/universe.yml"
   workflow_dispatch:
     inputs:

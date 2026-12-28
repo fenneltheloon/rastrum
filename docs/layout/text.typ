@@ -5,7 +5,9 @@
 
 Music symbols come from a SMuFL music font, #strong[Bravura] by default. All text
 (title, names, lyrics, tempo marks, expressions, chord symbols) uses #strong[Noto
-Serif] by default. Change the text font with `text.font`:
+Serif] by default. In a Typst document that uses the
+#cross-link("/integration/typst.typ")[Rastrum package], the default is the document's own font instead.
+Change the text font with `text.font`:
 
 ```rastrum
 #set text(font: "Noto Sans")
@@ -16,7 +18,7 @@ Serif] by default. Change the text font with `text.font`:
 `text.display-font` sets the font of the title, subtitle and movement
 headings. When it is empty (the default) they use `text.font`.
 `text.lyric-font`, `text.chord-font` and `text.numeral-font` set separate fonts
-for lyrics, chord symbols and Roman numerals. Tablature fret numbers use `text.tab-font`, #strong[Noto Sans] by default,
+for lyrics, chord symbols and Roman numerals. Tablature fret numbers use `text.tab-font`, #strong[Noto Sans] by default (in a Typst document, `text.font`),
 and their size is `tab.fret-size` (see #cross-link("/guide/tablature.typ")[tablature]). Sizes are set per kind of text: `text.lyric-size`, `text.chord-size`, `text.numeral-size`,
 `text.expression-size`, `text.tempo-size`, `text.name-size`,
 `text.rehearsal-size`, `text.volta-size` and `text.label-size`, in staff spaces.

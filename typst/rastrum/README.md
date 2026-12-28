@@ -72,10 +72,8 @@ covers the markup, every setting and all the functions.
 
 ## Fonts
 
-The music symbols are built in. Text is set in Noto Serif by default, and in
-Noto Sans in tablature. A package cannot carry fonts, so install
-[Noto](https://fonts.google.com/noto) or add its files to your project, or
-choose a font you have:
+The music symbols are built in. Titles, lyrics, tempo marks and all other text
+are set in your document's font. To choose another for a score, use `font:`:
 
 ````typ
 #import "@preview/rastrum:0.1.0": score
