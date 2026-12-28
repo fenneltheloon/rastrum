@@ -889,7 +889,11 @@ fn to_lsp_diagnostic(d: &rastrum_core::Diagnostic, text: &str, dir: &Path, main:
     let fixes: Vec<Value> = d.suggestions.iter().filter(|s| s.file == d.file).map(|s| json!({ "title": format!("{} (`{}`)", s.message, s.replacement.trim()), "range": range(text, s.start, s.end), "newText": s.replacement })).collect();
     let mut v = json!({
         "range": range(text, start, end),
-        "severity": if d.is_error() { 1 } else { 2 },
+        "severity": match d.severity {
+            rastrum_core::Severity::Error => 1,
+            rastrum_core::Severity::Warning => 2,
+            rastrum_core::Severity::Info => 3,
+        },
         "source": "rastrum",
         "message": message,
     });

@@ -374,6 +374,46 @@ pub(crate) fn check_no_music(doc: &ast::Document, sources: &Sources, diags: &mut
     w.help("music goes in a part: `#part(flute)[ … ]`").suggest(at, format!("{gap}{STARTER_PART}\n"), "add a part to start from");
 }
 
+/// The most bars on one system that still pass for a snippet: about three or
+/// four systems of a page of paper.
+const SNIPPET_BARS: usize = 16;
+
+/// I0001: a long score on one system because no page size was chosen. One
+/// that says how its page is sized, `auto` included, is taken at its word, as
+/// is music embedded in a document, which has a width of its own.
+pub(crate) fn check_long_system(doc: &ast::Document, score: &model::Score, style: &Style, sources: &Sources, opts: &Options, diags: &mut Vec<Diagnostic>) {
+    const SIZES: [&str; 4] = ["page.size", "page.width", "page.height", "page.auto-width"];
+    let chosen = |k: &str| doc.style.iter().any(|e| e.key == k) || opts.style.get(k).is_some() || k.split_once('.').is_some_and(|(g, f)| opts.style.get(g).is_some_and(|g| g.get(f).is_some()));
+    if opts.line_width_mm.is_some() || opts.width.is_some() || style.layout.template == "blank" || SIZES.iter().any(|k| chosen(k)) || diags.iter().any(|d| d.code == codes::I0001) {
+        return;
+    }
+    // The most bars between two places where a system must end.
+    let (mut run, mut longest) = (0, 0);
+    for m in &score.measures {
+        run += usize::from(!m.split_start);
+        longest = longest.max(run);
+        if m.break_after || style.bars_per_system().is_some_and(|n| run >= n) {
+            run = 0;
+        }
+    }
+    if longest <= SNIPPET_BARS {
+        return;
+    }
+    diagnostic::Builder::push(diags, sources, Diagnostic::info(sources, ast::Span::default(), format!("no page size is set, so {longest} bars go on one long system")))
+        .code(codes::I0001)
+        .help("to keep one long system, say so with `#set page(paper: \"auto\")`")
+        .suggest(sources.span(0, 0, 0), "#set page(paper: \"a4\")\n", "for pages to read or print, name a paper size");
+}
+
+/// [`check_long_system`] without engraving: by the settings of the output
+/// these options ask for, those in `#score[ … ]` or `#parts[ … ]` included.
+pub(crate) fn check_long_output(doc: &ast::Document, score: &model::Score, sources: &Sources, opts: &Options, diags: &mut Vec<Diagnostic>) {
+    if let Some((doc, opts)) = for_output(doc, sources, opts, &mut vec![]) {
+        let style = resolve_style(&doc, sources, &opts, &mut vec![]);
+        check_long_system(&doc, score, &style, sources, &opts, diags);
+    }
+}
+
 /// Engrave a parsed project: evaluate and lay out (see [`incremental`]).
 pub(crate) fn engrave_parsed(parsed: &incremental::Parsed, opts: &Options) -> Result<Output, Vec<Diagnostic>> {
     let (doc, sources) = (&parsed.doc, &parsed.sources);
@@ -410,6 +450,7 @@ pub(crate) fn engrave_parsed(parsed: &incremental::Parsed, opts: &Options) -> Re
     check_music_font(&doc, &style, sources, opts, &mut diags);
     check_hidden_in_score(&parsed.doc, sources, &style, opts, &mut diags);
     let score = model::build(sources, &doc, opts, &style, &mut diags);
+    check_long_system(&doc, &score, &style, sources, opts, &mut diags);
     if diags.iter().any(|d| d.is_error()) {
         return Err(diags);
     }
@@ -801,7 +842,8 @@ fn check_project_in_font(src: &str, loader: Loader, opts: &Options) -> Vec<Diagn
     let style = resolve_style(doc, sources, opts, &mut diags);
     check_music_font(doc, &style, sources, opts, &mut diags);
     check_hidden_in_score(doc, sources, &style, opts, &mut diags);
-    let _ = model::build(sources, doc, opts, &style, &mut diags);
+    let score = model::build(sources, doc, opts, &style, &mut diags);
+    check_long_output(doc, &score, sources, opts, &mut diags);
     diags
 }
 

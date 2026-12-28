@@ -11,7 +11,7 @@ it.
 
 = What it does
 <what-it-does>
-#strong[Diagnostics.] Every error and warning of `rastrum check`, as you type
+#strong[Diagnostics.] Every error, warning and piece of information of `rastrum check`, as you type
 (or #link(<when-it-updates>)[only when you save]), in every file of the project (a file the main file includes gets its own).
 Mistakes in Typst markup in the score's text are among them, found by Typst
 (#cross-link("/reference/diagnostics.typ", reference: <typst-markup-in-text>)[Typst markup in text]).

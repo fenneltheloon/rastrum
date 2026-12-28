@@ -314,6 +314,7 @@ fn build_all(doc: &Document, sources: &Sources, opts: &Options, diags: &mut Vec<
             }
         }
         let score = model::build(sources, &dd, &oo, &style, diags);
+        crate::check_long_system(&dd, &score, &style, sources, &oo, diags);
         if let Some(m) = score.measures.last() {
             last_bar = m.number;
         }

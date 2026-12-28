@@ -31,6 +31,8 @@ use crate::source::Sources;
 pub enum Severity {
     Error,
     Warning,
+    /// Worth knowing, but nothing is wrong with the score.
+    Info,
 }
 
 /// A secondary span with a message ("the part was opened here").
@@ -151,6 +153,9 @@ impl Diagnostic {
     pub fn warning(sources: &Sources, span: Span, msg: impl Into<String>) -> Diagnostic {
         Self::at(sources, span, Severity::Warning, msg)
     }
+    pub fn info(sources: &Sources, span: Span, msg: impl Into<String>) -> Diagnostic {
+        Self::at(sources, span, Severity::Info, msg)
+    }
     pub fn is_error(&self) -> bool {
         self.severity == Severity::Error
     }
@@ -235,6 +240,7 @@ impl std::fmt::Display for Diagnostic {
         let kind = match self.severity {
             Severity::Error => "error",
             Severity::Warning => "warning",
+            Severity::Info => "info",
         };
         if self.is_located() {
             if !self.file.is_empty() {
@@ -356,7 +362,7 @@ pub fn render_all(diags: &[Diagnostic], files: &dyn Files, color: bool) -> Strin
         out.push('\n');
     }
     let errors = diags.iter().filter(|d| d.is_error()).count();
-    let warnings = diags.len() - errors;
+    let warnings = diags.iter().filter(|d| d.severity == Severity::Warning).count();
     let c = Colors::new(color);
     let plural = |n: usize, w: &str| if n == 1 { format!("1 {w}") } else { format!("{n} {w}s") };
     if errors > 0 {
@@ -375,6 +381,7 @@ struct Colors {
     on: bool,
     error: &'static str,
     warning: &'static str,
+    info: &'static str,
     blue: &'static str,
     bold: &'static str,
     green: &'static str,
@@ -382,7 +389,7 @@ struct Colors {
 
 impl Colors {
     fn new(on: bool) -> Colors {
-        Colors { on, error: "\x1b[1;31m", warning: "\x1b[1;33m", blue: "\x1b[1;34m", bold: "\x1b[1m", green: "\x1b[1;32m" }
+        Colors { on, error: "\x1b[1;31m", warning: "\x1b[1;33m", info: "\x1b[1;36m", blue: "\x1b[1;34m", bold: "\x1b[1m", green: "\x1b[1;32m" }
     }
     fn paint(&self, code: &str, s: &str) -> String {
         if self.on && !s.is_empty() {
@@ -412,6 +419,7 @@ impl Renderer<'_> {
         let (kind, color) = match d.severity {
             Severity::Error => ("error", c.error),
             Severity::Warning => ("warning", c.warning),
+            Severity::Info => ("info", c.info),
         };
         let head = if d.code.is_empty() { kind.to_string() } else { format!("{kind}[{}]", d.code) };
         let mut out = format!("{}{}\n", c.paint(color, &head), c.paint(c.bold, &format!(": {}", d.message)));

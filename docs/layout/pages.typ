@@ -119,7 +119,11 @@ music: without a width there is nothing to break the systems at.
 With `#set page(auto-width: 120mm)`, a short score keeps its own width, and a
 longer one breaks into systems that fill 120 mm. The default is `none`, no limit.
 
-A long score makes a very wide page. Some PDF readers show no page wider than
+A long score makes a very wide page, which is seldom wanted. So a score with
+more than 16 bars on one system and no page size of its own gets a message
+(#cross-link("/reference/diagnostics.typ", reference: <i0001>)[I0001]) from the command line and
+in the editor, with a fix that adds `#set page(paper: "a4")`. Setting `paper: "auto"`,
+or any other size, turns the message off. Some PDF readers show no page wider than
 200 inches (5.08 m), about 100 to 200 bars; SVG has no such limit, and nor
 does a page with a width.
 

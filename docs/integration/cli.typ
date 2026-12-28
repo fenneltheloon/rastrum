@@ -128,7 +128,7 @@ rastrum profile score.ras
 
 = `rastrum check`
 <rastrum-check>
-Parses and builds the score without engraving. It prints every error and warning
+Parses and builds the score without engraving. It prints every error, warning and piece of information
 as the Rust compiler does: a code, the file, line and column, the source line
 with the problem marked, and help with the fix (see
 #cross-link("/reference/diagnostics.typ")[Diagnostics]). It also checks the Typst markup of
