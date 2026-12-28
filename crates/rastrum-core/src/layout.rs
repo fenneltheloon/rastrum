@@ -21,6 +21,7 @@ use crate::salzedo::SignPlace;
 use crate::style::Style;
 use crate::tweak::{self, Obj, Tweak};
 use crate::Options;
+use places::StaffSet;
 
 mod places;
 mod fingering;
@@ -669,6 +670,10 @@ pub(crate) struct Notated {
     pub symbol_staves: [Vec<bool>; 3],
     /// The parts each bracket joins, first and last.
     pub brackets: Vec<(usize, usize)>,
+    /// The braces of each part with an organ's pedal staff, which stands
+    /// outside them: the first and last staff of each, counted from the part's
+    /// first. Empty for other parts, whose staves are all joined.
+    pub organ_braces: Vec<Vec<(usize, usize)>>,
 }
 
 pub(crate) fn notated(score: &Score, style: &Style, page: &PageOut, opts: &Options) -> Notated {
@@ -698,6 +703,7 @@ pub(crate) fn notated(score: &Score, style: &Style, page: &PageOut, opts: &Optio
             .collect(),
         symbol_staves: SymbolKind::ALL.map(|k| e.system_symbol_staves(k, &score.staves.iter().map(|st| st.ossia.is_none()).collect::<Vec<_>>())),
         brackets: e.bracket_groups(),
+        organ_braces: score.parts.iter().map(|p| e.organ_braces(p)).collect(),
     }
 }
 
@@ -2918,6 +2924,7 @@ impl<'a> Engraver<'a> {
                     let shown: Vec<usize> = p.staves.clone().filter(|&i| start_vis[i] && s.staves[i].place.as_ref().is_some_and(|x| x.slot == slot)).collect();
                     let (Some(&a), Some(&b)) = (shown.first(), shown.last()) else { continue };
                     let lines: Vec<&str> = name.split('\n').collect();
+                    let (a, b) = self.name_reach(&shown).unwrap_or((a, b));
                     let cy = (mids[a] + mids[b]) / 2.0 + size * 0.33 - (lines.len() as f64 - 1.0) * size * 0.6;
                     let fields = self.name_fields(p, plan.first, &name);
                     sys.linked((a, 0, 0), Drawn::Part, |sys| sys.in_scope(self.scope_at(a, t0), |sys| sys.with_fields(&fields, |sys| {
@@ -2955,7 +2962,8 @@ impl<'a> Engraver<'a> {
             let lines: Vec<&str> = name.split('\n').collect();
             sys.scope = self.scope_at(shown[0], t0);
             let fields = self.name_fields(p, plan.first, &name);
-            let cy = (top + bot) / 2.0 + size * 0.33 - (lines.len() as f64 - 1.0) * size * 0.6;
+            let (a, b) = self.name_reach(&shown).unwrap_or((shown[0], shown[0]));
+            let cy = (mids[a] + mids[b]) / 2.0 + size * 0.33 - (lines.len() as f64 - 1.0) * size * 0.6;
             sys.linked((shown[0], 0, 0), Drawn::Part, |sys| sys.with_fields(&fields, |sys| {
                 for (li, line) in lines.iter().enumerate() {
                     sys.text(x0 - self.bracket_space() - 1.0, cy + li as f64 * size * 1.2, *line, size, "end", "normal", "name");
@@ -3035,27 +3043,28 @@ impl<'a> Engraver<'a> {
     fn barline_spans(&self, vis: &[bool]) -> Vec<(usize, usize)> {
         let s = self.s;
         let groups = self.bracket_groups();
-        let key = |si: usize| -> usize {
+        // The group a staff is in, and its set of staves within an organ.
+        let key = |si: usize| -> (usize, StaffSet) {
             let pi = s.staves[si].part;
             match self.st.barlines.connect.as_str() {
-                "all" => 0,
-                "none" => 10_000 + si,
-                "parts" => 1 + pi,
+                "all" => (0, StaffSet::Whole),
+                "none" => (10_000 + si, StaffSet::Whole),
+                "parts" => (1 + pi, self.staff_set(si)),
                 _ => match groups.iter().position(|g| g.0 <= pi && pi <= g.1) {
-                    Some(gi) if s.parts[pi].family != Family::Voice => 5_000 + gi,
-                    _ => 1 + pi,
+                    Some(gi) if s.parts[pi].family != Family::Voice => (5_000 + gi, self.staff_set(si)),
+                    _ => (1 + pi, self.staff_set(si)),
                 },
             }
         };
         let mut spans: Vec<(usize, usize)> = vec![];
-        let mut last_key = usize::MAX;
+        let mut last_key = None;
         for si in (0..s.staves.len()).filter(|&i| vis[i]) {
             let k = key(si);
             match spans.last_mut() {
-                Some(sp) if k == last_key => sp.1 = si,
+                Some(sp) if Some(k) == last_key => sp.1 = si,
                 _ => spans.push((si, si)),
             }
-            last_key = k;
+            last_key = Some(k);
         }
         spans
     }
@@ -3287,6 +3296,7 @@ impl<'a> Engraver<'a> {
         }
         // Barlines of individual parts inside polymetric stretches, and
         // inside bars (dashed ones, and those of a cadenza).
+        let joined = self.st.barlines.connect == "all";
         for ui in plan.units.clone() {
             let mi = self.units[ui].first;
             let m = &s.measures[mi];
@@ -3297,17 +3307,19 @@ impl<'a> Engraver<'a> {
                 let own = st.bars.windows(2).filter(|_| !m.aligned).map(|w| (w[1].start, w[0].bar_end));
                 let inside = |b: &(Frac, BarType)| b.0 > m.start && b.0 < m.start + m.len;
                 for (t, kind) in own.chain(st.inner_bars.iter().copied()).filter(inside) {
-                    let idx = self.at_barline(idx[0], *idx.last().unwrap(), vis, t, true, false);
-                    if idx.is_empty() {
-                        continue;
+                    for set in idx.chunk_by(|&i, &j| joined || self.staff_set(i) == self.staff_set(j)) {
+                        let idx = self.at_barline(set[0], *set.last().unwrap(), vis, t, true, false);
+                        if idx.is_empty() {
+                            continue;
+                        }
+                        let x = self.inner_bar_x(plan, t, mi);
+                        let (top, bottom) = self.reach(mids, &idx);
+                        let ms: Vec<f64> = idx.iter().map(|&i| mids[i]).collect();
+                        let sts: Vec<&Staff> = idx.iter().map(|&i| &*s.staves[i]).collect();
+                        let from = c.mark();
+                        self.barline(c, x, top, bottom, kind, &ms, &sts);
+                        self.link_barline(c, &from, t, idx.iter().copied(), mids);
                     }
-                    let x = self.inner_bar_x(plan, t, mi);
-                    let (top, bottom) = self.reach(mids, &idx);
-                    let ms: Vec<f64> = idx.iter().map(|&i| mids[i]).collect();
-                    let sts: Vec<&Staff> = idx.iter().map(|&i| &*s.staves[i]).collect();
-                    let from = c.mark();
-                    self.barline(c, x, top, bottom, kind, &ms, &sts);
-                    self.link_barline(c, &from, t, idx.iter().copied(), mids);
                 }
             }
         }
@@ -3406,7 +3418,7 @@ impl<'a> Engraver<'a> {
             if shown.len() > 1 && p.grouping == StaffGrouping::Brace && self.slots(p, None).is_empty() {
                 braced.push(shown);
             }
-            for shown in braced {
+            for shown in braced.iter().flat_map(|b| self.braces_in(b)) {
                 let top = self.staff_top(mids, shown[0]);
                 let bot = self.staff_bot(mids, *shown.last().unwrap());
                 let h = bot - top;
@@ -8135,3 +8147,66 @@ mod spacing_tests {
     }
 }
 
+#[cfg(test)]
+mod organ_tests {
+    use crate::{engrave, Options};
+
+    /// How many braces a score's first system has, and the lengths of its
+    /// vertical lines at least a staff high (the system's own line first).
+    fn drawn(src: &str) -> (usize, Vec<f64>) {
+        let out = engrave(src, &Options::default()).unwrap();
+        let svg = &out.systems[0].svg;
+        let attr = |tag: &str, name: &str| -> f64 {
+            let Some(i) = tag.find(&format!(" {name}=\"")) else { return 0.0 };
+            tag[i + name.len() + 3..].split('"').next().unwrap().parse().unwrap()
+        };
+        let braces = svg.matches("<use xlink:href=\"#g-brace\"").count();
+        let lines = svg.split('<').filter(|t| t.starts_with("line") && attr(t, "x1") == attr(t, "x2")).map(|t| attr(t, "y2") - attr(t, "y1")).filter(|h| *h > 3.9).collect();
+        (braces, lines)
+    }
+
+    fn organ(set: &str, staves: &[&str]) -> (usize, Vec<f64>) {
+        drawn(&format!("{set}\n#part(organ)[ {} ]", staves.iter().map(|m| format!("#staff[ {m} ]")).collect::<String>()))
+    }
+
+    #[test]
+    fn the_pedal_staff_has_its_own_barlines_and_no_brace() {
+        let (braces, l) = organ("", &["c4 d e f | g1", "c1 | c1", "c,1 | c1"]);
+        assert_eq!(braces, 1);
+        // The system's line, then each barline: the manuals', the pedals'.
+        assert_eq!(l.len(), 5, "{l:?}");
+        assert!(l[0] > l[1] && l[1] > 8.0 && (l[2] - 4.0).abs() < 0.01, "{l:?}");
+        assert_eq!(l[1..3], l[3..5]);
+        // `all` joins every staff.
+        let (braces, l) = organ("#set barlines(connect: all)", &["c4 d e f | g1", "c1 | c1", "c,1 | c1"]);
+        assert_eq!((braces, l.len()), (1, 3));
+        assert!(l.iter().all(|h| *h == l[0]), "{l:?}");
+    }
+
+    #[test]
+    fn barlines_inside_a_bar_leave_the_pedal_staff_apart() {
+        let (_, l) = organ("", &["c4 d |! e f", "c2 |! c", "c,2 |! c"]);
+        assert!(l[1..].iter().all(|h| *h < l[0]), "{l:?}");
+    }
+
+    #[test]
+    fn organ_manuals_alone_are_joined() {
+        let (braces, l) = organ("", &["c4 d e f | g1", "c1 | c1"]);
+        assert_eq!((braces, l.len()), (1, 3));
+        assert!(l.iter().all(|h| *h == l[0]), "{l:?}");
+    }
+
+    #[test]
+    fn each_pair_of_manual_staves_is_a_group() {
+        let (braces, l) = organ("", &["c1", "c1", "c1", "c1", "c,1"]);
+        assert_eq!((braces, l.len()), (2, 4), "{l:?}");
+        // Without pairs, the manuals stay together.
+        assert_eq!(organ("", &["c1", "c1", "c1", "c,1"]).0, 1);
+    }
+
+    #[test]
+    fn a_player_changing_to_the_organ_keeps_the_grouping() {
+        let (braces, l) = drawn("#part(p, instrument: organ)[ #staff[ c1 | #instrument-change(piano) c1 ] #staff[ c1 | c1 ] #staff[ c,1 | r1 ] ]");
+        assert!(braces >= 1 && l[1..].iter().all(|h| *h < l[0]), "{l:?}");
+    }
+}

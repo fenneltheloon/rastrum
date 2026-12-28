@@ -327,7 +327,8 @@ fn credits(x: &mut Xml, ex: &Exported, page: &PageOut) {
 fn part_list(x: &mut Xml, ex: &Exported, writers: &[PartWriter]) {
     let connect = ex.style.barlines.connect.as_str();
     x.open("part-list", &[]);
-    let all = connect == "all" && writers.len() > 1;
+    // An organ's pedal staff has its own barlines unless a group joins them.
+    let all = connect == "all" && (writers.len() > 1 || ex.parts.iter().any(|&p| !ex.notated.organ_braces[p].is_empty()));
     if all {
         x.open("part-group", &[("type", "start"), ("number", "1")]);
         x.leaf("group-symbol", &[], "none");

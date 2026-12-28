@@ -419,7 +419,13 @@ impl<'a> PartWriter<'a> {
             x.number("staves", n as i64);
             start.staves = x.text;
             let mut x = Xml::at(4);
-            x.leaf("part-symbol", &[("top-staff", "1"), ("bottom-staff", &n.to_string())], if self.part.grouping == StaffGrouping::Brace { "brace" } else { "bracket" });
+            // A symbol that leaves staves out, as an organ's leaves its pedal
+            // staff, also parts their barlines.
+            let organ = &self.nt.organ_braces[self.pi];
+            let whole = [(0, n - 1)];
+            for (a, b) in if organ.is_empty() { &whole[..] } else { organ } {
+                x.leaf("part-symbol", &[("top-staff", &(a + 1).to_string()), ("bottom-staff", &(b + 1).to_string())], if self.part.grouping == StaffGrouping::Brace { "brace" } else { "bracket" });
+            }
             start.symbol = x.text;
         }
         self.attributes(0, Frac::ZERO, start);

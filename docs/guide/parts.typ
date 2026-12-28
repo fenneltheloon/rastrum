@@ -100,7 +100,8 @@ The older spellings, such as `part <violin> "Violin I" { … }` or
 = Staves
 <staves>
 An instrument with more than one staff, such as piano, harp or organ, has one
-`#staff[ … ]` block per staff. They are joined by a brace:
+`#staff[ … ]` block per staff. They are joined by a brace, except that an
+#cross-link("/guide/harp-and-organ.typ", reference: <organ-staves>)[organ's pedal staff] stands apart from its manuals:
 
 ```rastrum
 #part(piano)[
@@ -231,7 +232,7 @@ one for each rule:
 <brackets-and-grouping>
 Parts are bracketed by instrument family: woodwinds, brass, percussion and
 strings each get a bracket, and keyboards get braces. Barlines connect the
-staves of each group. Change this with the `brackets` and `barlines.connect`
+staves of each group, but an organ's pedal staff has barlines of its own. Change this with the `brackets` and `barlines.connect`
 settings:
 
 ```rastrum
