@@ -110,6 +110,16 @@ fn organ_registration_and_drawbars_are_words() {
     assert!(x.contains("font-weight=\"bold\">Sw.</words>"), "{line}");
     assert!(all(&x, "direction").iter().all(|d| d.contains("placement=\"above\"")));
 
+    // One block, in a frame; the jamb's drawn knobs have a plus.
+    let src = "#set registration(enclosure: box) #part(organ)[ #staff[ #registration(sw: \"Oboe 8'\", ped: \"Subbass 16'\", placement: system) c1 | #stop-jamb(sw: \"+Oboe 8', Flute 4'\", ped: \"+Subbass 16'\", couplers: \"+Sw/Ped\") c ] #staff[ R1*2 ] #staff[ R1*2 ] ]";
+    let x = &export_with(src, serde_json::json!({}))[0].xml;
+    let blocks = all(x, "direction");
+    assert_eq!(blocks.len(), 2, "{x}");
+    assert_eq!(texts(blocks[0], "words"), ["Sw.", " Oboe 8′\n", "Ped.", " Subbass 16′"]);
+    assert!(blocks[0].contains("system=\"only-top\"") && blocks[0].contains("enclosure=\"rectangle\""));
+    assert_eq!(texts(blocks[1], "words"), ["Sw.", " +Oboe 8′, Flute 4′\n", "Ped.", " +Subbass 16′\n", "+Sw./Ped."]);
+    assert!(!blocks[1].contains("enclosure") && !blocks[1].contains("only-top"));
+
     let x = xml("#part(drawbar-organ)[ #staff[ #drawbars(\"88 8000 000\") c1 | #drawbars(\"00 8080 000\", manual: lower) d ] #staff[ R1*2 ] ]");
     assert_eq!(texts(&x, "words"), ["88 8000 000", "Lower: 00 8080 000"]);
 }

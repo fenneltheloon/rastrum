@@ -23,7 +23,7 @@
 #let _plugin() = plugin("rastrum.wasm")
 
 /// Extra `text()` arguments per text role. Roles: lyric, chord, name, tempo,
-/// expression (staff text), system-text, measure-number, rehearsal, tuplet, ottava, volta, label, tab (fret numbers), palm-mute, let-ring, harmonic, bend and slide (playing techniques), slur-letter (H and P over tab slurs), tuning (tuning and capo labels), fingering, pluck (right-hand fingers), string-number, position, barre, sul, line (text on lines), hand (r.h. / l.h.), harp-pedals (harp pedal changes), levers (lever harp settings), registration, manual and stops (organ marks), drawbars (drawbar registration numbers).
+/// expression (staff text), system-text, measure-number, rehearsal, tuplet, ottava, volta, label, tab (fret numbers), palm-mute, let-ring, harmonic, bend and slide (playing techniques), slur-letter (H and P over tab slurs), tuning (tuning and capo labels), fingering, pluck (right-hand fingers), string-number, position, barre, sul, line (text on lines), hand (r.h. / l.h.), harp-pedals (harp pedal changes), levers (lever harp settings), registration, manual, stops and stop-jamb (organ marks), drawbars (drawbar registration numbers).
 #let default-styles = (
   lyric: (:),
   chord: (weight: "regular"),
@@ -58,6 +58,7 @@
   registration: (:),
   manual: (:),
   stops: (:),
+  stop-jamb: (:),
   drawbars: (:),
 )
 
@@ -502,7 +503,10 @@
   if enc != none { inner = _enclose(inner, enc, sp) }
   inner = _tinted(inner, t)
   // Defaults first; then the score's rules, innermost last.
-  text(..args, rule-fn(t.role)(inner))
+  let body = text(..args, rule-fn(t.role)(inner))
+  // The lines of a registration, which rules can set apart. In a box, since
+  // paragraph settings would part it from the text it is measured next to.
+  if t.role == "registration" { box({ set par(leading: 0.5em); body }) } else { body }
 }
 
 #let _text-item(t, sp, ..options) = {

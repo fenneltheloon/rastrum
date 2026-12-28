@@ -61,10 +61,20 @@ impl Writer {
         }
     }
 
+    /// A new line, without the space round it.
+    fn line_break(&mut self, chars: &mut Chars) {
+        while chars.next_if(|c| c.is_whitespace()).is_some() {}
+        if let Some(r) = self.runs.last_mut() {
+            r.text.truncate(r.text.trim_end().len());
+            r.text.push('\n');
+        }
+    }
+
     /// Markup up to the bracket that closes it, or the end.
     fn markup(&mut self, chars: &mut Chars, mut look: Look) {
         while let Some(c) = chars.next() {
             match c {
+                '\\' if chars.peek().is_none_or(|c| c.is_whitespace()) => self.line_break(chars),
                 '\\' => {
                     if let Some(n) = chars.next() {
                         self.push(&n.to_string(), look);
@@ -82,6 +92,12 @@ impl Writer {
                     self.push(&s, look);
                 }
                 '#' if chars.peek().is_some_and(|c| c.is_ascii_alphabetic()) => self.code(chars, look),
+                // Any white space is one space.
+                c if c.is_whitespace() => {
+                    if !self.runs.last().is_some_and(|r| r.text.ends_with([' ', '\n'])) {
+                        self.push(" ", look);
+                    }
+                }
                 c => self.push(&c.to_string(), look),
             }
         }
@@ -121,6 +137,9 @@ impl Writer {
             chars.next();
             let prints = matches!(name.as_str(), "strong" | "emph" | "upper" | "lower" | "smallcaps" | "text" | "underline" | "overline" | "strike" | "highlight" | "super" | "sub" | "box");
             self.arguments(chars, &mut look, prints);
+        }
+        if name == "linebreak" {
+            self.line_break(chars);
         }
         while chars.peek() == Some(&'[') {
             chars.next();
@@ -199,6 +218,12 @@ mod tests {
         assert_eq!(show("#text(weight: \"bold\", \"solo\")"), "!solo");
         assert_eq!(show("#smallcaps[tutti] #h(1em)#sym.dots."), "tutti .");
         assert_eq!(show("#\"a_b\""), "a_b");
+    }
+
+    #[test]
+    fn lines_break_where_they_are_told_to() {
+        assert_eq!(show("#box[*Sw.* Oboe\n#linebreak()\n*Ped.* _Bourdon_\n]"), "!Sw.| Oboe\n|!Ped.| |/Bourdon");
+        assert_eq!(show("a \\ b\n  c"), "a\nb c");
     }
 
     #[test]

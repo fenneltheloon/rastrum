@@ -516,7 +516,7 @@ octave for a single string:
 "##;
 E0206, "invalid organ mark", r##"`#manual` and `#stops(division: …)` take a division (`gt`, `sw`, `ch`,
 `pos`, `solo`, `bomb`, `echo`, `ped`), `#registration` needs at least one
-division, `#stops` needs stops to add or take off (or text in brackets), and
+division, `#stop-jamb` the stops of one, `#stops` needs stops to add or take off (or text in brackets), and
 `#drawbars` takes nine digits from 0 to 8 (two for the pedal).
 
 ```rastrum,fail

@@ -93,9 +93,15 @@ change with `show: none` is not written, but counts for the next one.
 ```
 
 MusicXML has nothing for the levers of a lever harp, for organ registration or
-for drawbars. They are written as text at the same place: `#levers` as note
-names, `#registration`, `#manual` and `#stops` as they are printed, and
-`#drawbars` as its digits (`Lower: 00 8080 000`).
+for drawbars. They are written as text at the same place:
+
+- `#levers` as note names;
+- `#registration` as one block, a line for each division, with its frame if it
+  has one. `placement: system` puts it above the whole system there too;
+- `#manual` and `#stops` as they are printed;
+- `#stop-jamb` as a list of its knobs, with a `+` before those that are drawn, as
+  in the source;
+- `#drawbars` as its digits (`Lower: 00 8080 000`).
 
 = What is lost
 <what-is-lost>

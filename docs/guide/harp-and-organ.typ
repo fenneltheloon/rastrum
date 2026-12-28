@@ -297,8 +297,7 @@ staff they are about.
 == Registration
 <registration>
 `#registration(…)` takes one argument per division and a `couplers` list. It
-prints one line per division above the staff, then the couplers. At the start
-of a part it is the opening registration; later it marks a new section.
+prints one line per division, then the couplers, as one block.
 
 ```rastrum
 #time(4/4)
@@ -317,6 +316,96 @@ The division keys are `gt`, `sw`, `ch`, `pos`, `solo`, `bomb`, `echo` and
 markup, `sw: [_Voix céleste_ 8']`. Couplers are a string separated by commas,
 or an array, `couplers: ("Sw/Gt", "Gt/Ped")`; division names in them get their
 abbreviations (`Sw/Gt` prints Sw./Gt.).
+
+The opening registration goes above the first system, at its left and over the
+tempo, where organists look for it (Gould, p. 347). A later one goes above its
+staff, at the note after it. So does the opening one when other players stand
+above the organ in the score, since it is not theirs. `placement: staff` or
+`placement: system` chooses for one registration, and `registration.placement`
+for all.
+
+`enclosure: box` puts a frame round the whole block, and
+`#set registration(enclosure: box)` does so for every one:
+
+```rastrum
+#set registration(enclosure: box)
+#tempo(4=66)[Andante]
+#time(4/4)
+#part(organ)[
+  #staff[
+    #registration(sw: "Gedackt 8', Oboe 8'", gt: "Principal 8', Octave 4'", ped: "Subbass 16'", couplers: "Sw/Gt")
+    #manual(sw) c4 d e f | #registration(gt: "Flute 8'", ped: "Bourdon 16'") #manual(gt) g1
+  ]
+  #staff[ c1 | b,1 ]
+  #staff[ c,1 | d1 ]
+]
+```
+
+#table(
+  columns: 3,
+  table.header([Setting], [Default], [Choices]),
+  [`registration.enclosure`],
+  [`none`],
+  [`none`, `box`],
+  [`registration.placement`],
+  [`auto`],
+  [`auto` (the opening one above the system, others above the staff), `staff`, `system`],
+)
+
+== Stop jambs
+<stop-jambs>
+`#stop-jamb(…)` draws the knobs of the console as the player sees them. List
+every stop of each division, longest pipes first, with a `+` before those that
+are drawn: their knobs are filled, the others are open. It takes the same
+division keys and `couplers` as `#registration`, in strings or arrays.
+
+```rastrum
+#time(4/4)
+#part(organ)[
+  #staff[
+    #stop-jamb(
+      sw: "+Gedackt 8', Salicional 8', +Principal 4', +Oboe 8'",
+      gt: "+Principal 8', Rohrflöte 8', +Octave 4', Mixture IV",
+      ped: "+Subbass 16', +Octave 8', Posaune 16'",
+      couplers: "+Sw/Gt, Sw/Ped, +Gt/Ped",
+    )
+    c4 d e f | g1
+  ]
+  #staff[ c1 | b,1 ]
+  #staff[ c,1 | d1 ]
+]
+```
+
+The Pedal and Swell stand on the left jamb and the Great and Choir on the
+right, the usual plan of a drawknob console, with the couplers between them.
+For an organ laid out another way, name the divisions of each side in order:
+`#set stop-jamb(left: "ped gt", right: "sw")`. The diagram shows only what you
+write in it: `#stops` and `#registration` do not change its knobs.
+
+#table(
+  columns: 3,
+  table.header([Setting], [Default], [Choices]),
+  [`stop-jamb.left`],
+  [`ped echo sw`],
+  [the divisions on the left jamb, from the outside in],
+  [`stop-jamb.right`],
+  [`gt pos ch bomb solo`],
+  [the divisions on the right jamb, from the inside out],
+  [`stop-jamb.rows`],
+  [8],
+  [the most knobs in a column; a larger division takes more columns],
+  [`stop-jamb.frame`],
+  [`true`],
+  [a frame round each jamb],
+  [`stop-jamb.placement`],
+  [`auto`],
+  [`auto`, `staff`, `system`, as for `registration.placement`],
+  [`stop-jamb.scale`],
+  [1.0],
+  [size of the diagram and its names],
+)
+
+`#show stop-jamb: set text(…)` styles the names.
 
 == Manual and stop changes
 <manual-and-stop-changes>

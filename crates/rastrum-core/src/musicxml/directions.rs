@@ -6,7 +6,7 @@ use super::part::{decimal, hidden, side, PartWriter, Rank, What};
 use super::spans::{ottavas, Kind};
 use super::text;
 use super::xml::{Attrs, Xml};
-use crate::ast::{DrawbarSpec, LineText, Markup, Placement};
+use crate::ast::{DrawbarSpec, LineText, Placement, StopJambSpec};
 use crate::model::{dur_value, Event, HarpPedals, Mark, Staff, TextLine, Voice};
 use crate::pitch::{Frac, STEP_NAMES};
 use crate::tweak::Obj;
@@ -71,6 +71,24 @@ fn drawbars(d: &DrawbarSpec) -> String {
         "pedal" => format!("Pedal: {numbers}"),
         _ => numbers,
     }
+}
+
+/// The knobs of a stop jamb as text, a line for each division and one for the
+/// couplers, with a `+` before those that are drawn as in the source.
+fn stop_jamb(j: &StopJambSpec) -> Vec<text::Run> {
+    let label = |key: &str| crate::parser::ORGAN_DIVISIONS.iter().find(|d| d.0 == key).map_or("", |d| d.1);
+    let lines = j.divisions.iter().map(|(key, knobs)| (label(key), knobs)).chain((!j.couplers.is_empty()).then_some(("", &j.couplers)));
+    let mut out: Vec<text::Run> = vec![];
+    let mut push = |text: String, bold| out.push(text::Run { text, italic: false, bold });
+    let last = j.divisions.len() + usize::from(!j.couplers.is_empty()) - 1;
+    for (i, (name, knobs)) in lines.enumerate() {
+        let list = knobs.iter().map(|k| format!("{}{}", if k.drawn { "+" } else { "" }, k.label)).collect::<Vec<_>>().join(", ");
+        if !name.is_empty() {
+            push(name.to_string(), true);
+        }
+        push(format!("{}{list}{}", if name.is_empty() { "" } else { " " }, if i < last { "\n" } else { "" }), false);
+    }
+    out
 }
 
 impl PartWriter<'_> {
@@ -151,7 +169,7 @@ impl PartWriter<'_> {
                     return None;
                 }
                 let text = text::plain(&m.text, m.markup);
-                styled(x, m);
+                styled(x, &text::runs(&m.text, m.markup, m.italic == Some(true), m.bold == Some(true)), false);
                 // Jumps, as they are usually worded.
                 let t = text.to_lowercase();
                 if t.starts_with("d.c.") || t.starts_with("da capo") {
@@ -294,9 +312,14 @@ impl PartWriter<'_> {
                     Placement::Below => false,
                     Placement::Auto => above && v.dyn_line != Some(crate::ast::DynPlace::Between),
                 };
-                if !text::plain(&m.text, m.markup).is_empty() {
-                    self.put(at, e.time, Rank::Direction, Some(above), |x| styled(x, m));
-                }
+                let registration = m.role == "registration";
+                let boxed = registration && m.enclosure.as_deref().unwrap_or(&self.style.registration.enclosure) == "box";
+                let top = registration && m.place.as_deref().unwrap_or(&self.style.registration.placement) == "system";
+                self.block(at, e.time, above, top, &text::runs(&m.text, m.markup, m.italic == Some(true), m.bold == Some(true)), boxed);
+            }
+            for (j, _) in e.stop_jambs.iter().filter(|(j, _)| !hidden(j.tweak.as_deref())) {
+                let top = j.placement.as_deref().unwrap_or(&self.style.stop_jamb.placement) == "system";
+                self.block(at, e.time, true, top, &stop_jamb(j), false);
             }
             self.dynamics(st, at, v, e);
             if let Some(press) = e.pedal.filter(|_| !hidden(e.tweak(Obj::Pedal))) {
@@ -313,6 +336,20 @@ impl PartWriter<'_> {
                 });
             }
         }
+    }
+
+    /// A text of some runs, `top` for one above the whole system; nothing if
+    /// it prints nothing.
+    fn block(&mut self, at: (usize, usize), t: Frac, above: bool, top: bool, runs: &[text::Run], boxed: bool) {
+        if runs.is_empty() {
+            return;
+        }
+        let mut attrs = vec![("placement", side(above))];
+        if top {
+            attrs.push(("system", "only-top"));
+        }
+        let xml = self.direction(at.0, Some(at.1), &attrs, |x| styled(x, runs, boxed), |_| {});
+        self.item(at.0, at.1, t, Rank::Direction, What::Xml(xml));
     }
 
     fn dynamics(&mut self, st: &Staff, at: (usize, usize), v: &Voice, e: &Event) {
@@ -592,17 +629,19 @@ fn words(x: &mut Xml, attrs: Attrs, text: &str) {
     x.close();
 }
 
-/// A text with the parts of it that are italic or bold; nothing if it prints
-/// nothing.
-fn styled(x: &mut Xml, m: &Markup) {
-    let runs = text::runs(&m.text, m.markup, m.italic == Some(true), m.bold == Some(true));
+/// A text with the parts of it that are italic or bold, in a frame or not;
+/// nothing if it prints nothing.
+fn styled(x: &mut Xml, runs: &[text::Run], boxed: bool) {
     if runs.is_empty() {
         return;
     }
     x.open("direction-type", &[]);
     for r in runs {
         let mut attrs = vec![("font-style", if r.italic { "italic" } else { "normal" }), ("font-weight", if r.bold { "bold" } else { "normal" })];
-        if r.text.starts_with(' ') || r.text.ends_with(' ') {
+        if boxed {
+            attrs.push(("enclosure", "rectangle"));
+        }
+        if r.text.starts_with(' ') || r.text.ends_with(' ') || r.text.contains('\n') {
             attrs.push(("xml:space", "preserve"));
         }
         x.leaf("words", &attrs, &r.text);

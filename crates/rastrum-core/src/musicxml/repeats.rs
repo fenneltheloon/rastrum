@@ -86,6 +86,7 @@ fn voice(score: &Score, st: &Staff, v: &Voice) -> Voice {
             c.labels.clear();
             c.lyrics.clear();
             c.drawbars.clear();
+            c.stop_jambs.clear();
             (c.chord_symbol, c.pedal, c.harp_pedals, c.levers, c.cue_label) = (None, None, None, None, None);
             if i + 1 == to {
                 c.heads.iter_mut().for_each(|h| h.tie = false);

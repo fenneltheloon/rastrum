@@ -249,7 +249,7 @@ cargo build -p rastrum-cli                 # the CLI embeds the package at build
 
 ## Status and roadmap
 
-Working now: everything shown in `examples/` (piano, harp pedal diagrams, lever harps and organ registration, chorale with verses, lead sheet, orchestra with transposed parts, rock band with drum kit, world instruments, tuplets, grace notes, ottavas, voltas, repeats, multi-measure rests in parts, part scores with live cues).
+Working now: everything shown in `examples/` (piano, harp pedal diagrams, lever harps, organ registration and stop jambs, chorale with verses, lead sheet, orchestra with transposed parts, rock band with drum kit, world instruments, tuplets, grace notes, ottavas, voltas, repeats, multi-measure rests in parts, part scores with live cues).
 
 Planned:
 - cross-staff beaming

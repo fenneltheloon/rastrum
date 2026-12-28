@@ -236,6 +236,7 @@ impl Origin {
             | Drawn::HarpPedals
             | Drawn::HarpLevers
             | Drawn::Drawbars(_)
+            | Drawn::StopJamb(_)
             | Drawn::Ottava
             | Drawn::CueLabel) => {
                 l.event += voice.map_or(0, |v| v.event);

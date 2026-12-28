@@ -5189,10 +5189,12 @@ impl<'l> Parser<'l> {
                     self.error(start, "expected at least one division").code(E0206).help("e.g. `#registration(sw: \"Gedackt 8'\", gt: \"Principal 8'\", ped: \"Subbass 16'\")`");
                     return None;
                 }
-                // Texts at one note stack outwards from the staff, so the
-                // last line comes first.
-                let scope = self.scope;
-                Command::TextHere(lines.into_iter().rev().map(|text| Markup { text, markup: true, placement: Placement::Above, system: Some(false), scope, role: "registration", ..Markup::default() }).collect())
+                let enclosure = self.one_of(&call, "enclosure", &["none", "box"]);
+                let place = self.one_of(&call, "placement", &["auto", "staff", "system"]);
+                // One block, whose baseline is its first line's. (The breaks go on
+                // lines of their own, so that a comment in a value ends there.)
+                let text = format!("#box[{}\n]", lines.join(&format!("\n{LINE_BREAK}\n")));
+                Command::TextHere(vec![Markup { text, markup: true, placement: Placement::Above, system: Some(false), scope: self.scope, role: "registration", enclosure, place, ..Markup::default() }])
             }
             "manual" => {
                 let Some(a) = call.get(0, "division").cloned() else {
@@ -5273,6 +5275,29 @@ impl<'l> Parser<'l> {
                     None => None,
                 };
                 Command::Drawbars(DrawbarSpec { digits, manual, show, scope: self.scope, tweak: None })
+            }
+            "stop-jamb" => {
+                let knobs = |a: &Arg, label: fn(&str) -> String| -> Vec<StopKnob> {
+                    let knob = |s: String| match s.strip_prefix('+') {
+                        Some(l) => StopKnob { label: label(l.trim()), drawn: true },
+                        None => StopKnob { label: label(&s), drawn: false },
+                    };
+                    organ_list(a).into_iter().map(knob).filter(|k| !k.label.is_empty()).collect()
+                };
+                let mut divisions = vec![];
+                for (key, _) in ORGAN_DIVISIONS {
+                    let list = call.named(key).map(|a| knobs(a, footages)).unwrap_or_default();
+                    if !list.is_empty() {
+                        divisions.push((*key, list));
+                    }
+                }
+                if divisions.is_empty() {
+                    self.error(start, "expected the stops of at least one division").code(E0206).help("list every stop, with `+` before those drawn: `#stop-jamb(sw: \"+Gedackt 8', Oboe 8'\", ped: \"+Subbass 16'\")`");
+                    return None;
+                }
+                let couplers = call.named("couplers").map(|a| knobs(a, coupler_text)).unwrap_or_default();
+                let placement = self.one_of(&call, "placement", &["auto", "staff", "system"]);
+                Command::StopJamb(StopJambSpec { divisions, couplers, placement, scope: self.scope, tweak: None })
             }
             "8va" => Command::Ottava(1),
             "8vb" => Command::Ottava(-1),
@@ -5686,6 +5711,9 @@ pub const VLINE_CAPS: &[&str] = &["none", "arrow", "open-arrow", "hook", "bar"];
 /// Organ divisions: the key in `#registration(…)` and `#manual(…)`, and the
 /// printed label.
 pub const ORGAN_DIVISIONS: &[(&str, &str)] = &[("solo", "Solo"), ("echo", "Echo"), ("bomb", "Bomb."), ("sw", "Sw."), ("ch", "Ch."), ("pos", "Pos."), ("gt", "Gt."), ("ped", "Ped.")];
+
+/// What stands between the lines of a registration's markup.
+pub(crate) const LINE_BREAK: &str = "#linebreak()";
 
 /// Harp pedals spelled like notes: `"d c# bb | eb f g a"`, `"f# cn"`.
 /// Returns (step, alteration) pairs, C = 0.

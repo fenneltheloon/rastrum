@@ -24,6 +24,7 @@ use crate::Options;
 
 mod places;
 mod fingering;
+mod jamb;
 mod lines;
 mod slice;
 mod tab;
@@ -5496,6 +5497,16 @@ impl<'a> Engraver<'a> {
             let between = st.voices[vi].dyn_line == Some(DynPlace::Between);
             for (n, m) in e.texts.iter().enumerate().filter(|(_, m)| !between || m.placement != Placement::Auto) {
                 let size = self.markup_size(m, ts.expression_size);
+                if m.role == "registration" {
+                    if !self.above_system(plan, (si, vi, ei), m.place.as_deref(), &sty.registration.placement) {
+                        let (frame, up, down) = self.registration_frame(m, size);
+                        let (xa, xb) = (x - frame.0, x + frame.1);
+                        let t = Extent { width: xb - xa, above: up, below: down };
+                        let y = clear(xa, xb, t, above_at(c, xa, xb, t.lower(size)), true);
+                        self.draw_registration(c, (si, vi, ei), n, x, y);
+                    }
+                    continue;
+                }
                 let style = markup_style(m);
                 let anchor = if m.anchor.is_empty() { "start" } else { m.anchor };
                 let t = staff_text(m, size).extent();
@@ -5825,6 +5836,13 @@ impl<'a> Engraver<'a> {
                     c.adjust(&mark, d.tweak.as_deref(), None);
                     c.link_to(from, (si, vi, ei), Drawn::Drawbars(di));
                 }
+                for (ji, (j, _)) in e.stop_jambs.iter().enumerate() {
+                    if !self.above_system(plan, (si, vi, ei), j.placement.as_deref(), &sty.stop_jamb.placement) {
+                        let l = jamb::JambLayout::of(j, sty);
+                        let y = clear(x, x + l.width, Extent { width: l.width, above: l.height, below: 0.0 }, above_at(c, x, x + l.width, 0.0), true);
+                        c.linked((si, vi, ei), Drawn::StopJamb(ji), |c| l.draw(c, j, x, y - l.height));
+                    }
+                }
             }
         }
 
@@ -5912,6 +5930,7 @@ impl<'a> Engraver<'a> {
         // System-level marks on the top visible staff only.
         if is_top {
             self.draw_system_marks(c, plan, m_first, m_last, x0, half);
+            self.draw_organ_marks(c, plan, m_first, m_last, x0, half);
         }
         // System text below the system, on the bottom visible staff.
         if is_bottom {
@@ -6208,6 +6227,82 @@ impl<'a> Engraver<'a> {
         }
     }
 
+    /// Whether a registration or stop jamb at an event goes above the whole
+    /// system, not above its staff: `own`, its `placement:`, else the style's.
+    fn above_system(&self, plan: &SystemPlan, (si, vi, ei): (usize, usize, usize), own: Option<&str>, style: &str) -> bool {
+        let (s, st) = (self.s, &self.s.staves[si]);
+        if st.voices[vi].cue || st.ossia.is_some() {
+            return false;
+        }
+        match own.unwrap_or(style) {
+            "staff" => false,
+            "system" => true,
+            // The opening one, at the top left of the first page (Gould,
+            // p. 347), unless other players stand above the organ.
+            _ => {
+                let top = (0..s.staves.len()).find(|&i| plan.around.vis[i] && s.staves[i].ossia.is_none());
+                plan.first && st.voices[vi].events[ei].time == s.measures[self.units[plan.units.start].first].start && top.is_some_and(|i| s.staves[i].part == st.part)
+            }
+        }
+    }
+
+    /// A registration's enclosure.
+    fn registration_shape<'m>(&'m self, m: &'m Markup) -> &'m str {
+        m.enclosure.as_deref().unwrap_or(&self.st.registration.enclosure)
+    }
+
+    /// How far a registration reaches with its frame: left and right of its
+    /// start, above and below its first baseline.
+    fn registration_frame(&self, m: &Markup, size: f64) -> ((f64, f64), f64, f64) {
+        let shape = self.registration_shape(m);
+        let t = staff_text(m, size).enclosed(shape).extent();
+        match Enclosure::around_block(shape, t, size, REGISTRATION_STROKE, REGISTRATION_PAD) {
+            Some((e, up, down)) => ((e.pad[0] + REGISTRATION_STROKE, t.width + e.pad[2] + REGISTRATION_STROKE), up + REGISTRATION_STROKE, down + REGISTRATION_STROKE),
+            None => ((0.0, t.width), t.above, t.below),
+        }
+    }
+
+    /// Draw the registration that is text `n` of an event, its text starting
+    /// at `x` and its first baseline at `y`.
+    fn draw_registration(&self, c: &mut Canvas, at: (usize, usize, usize), n: usize, x: f64, y: f64) {
+        let m = &self.s.staves[at.0].voices[at.1].events[at.2].texts[n];
+        let size = self.markup_size(m, self.st.text.expression_size);
+        let shape = self.registration_shape(m);
+        c.linked(at, Drawn::Text(n), |c| c.tweaked(tweak::rest(&m.tweak).as_ref(), Some((x, y)), |c| c.with_fields(placement_field(m), |c| c.block_in(m.scope, x, y, &m.text, size, m.role, shape, REGISTRATION_STROKE, REGISTRATION_PAD))));
+    }
+
+    /// Registrations and stop jambs above the whole system, outside its
+    /// tempo and other marks.
+    fn draw_organ_marks(&self, c: &mut Canvas, plan: &SystemPlan, m_first: usize, m_last: usize, x0: f64, half: f64) {
+        let sty = self.st;
+        let pad = sty.marks.padding;
+        let floor = -half - sty.marks.staff_distance;
+        for (si, st) in self.s.staves.iter().enumerate().filter(|(si, _)| plan.around.vis[*si]) {
+            for (vi, v) in st.voices.iter().enumerate() {
+                for (ei, e) in v.events.iter().enumerate().filter(|(_, e)| e.measure >= m_first && e.measure <= m_last) {
+                    let at = (si, vi, ei);
+                    let left = if e.time == self.s.measures[m_first].start { x0 } else { self.ex(plan, si, vi, ei) };
+                    // The lowest a thing `xa..xb` wide can reach.
+                    let bottom = |c: &Canvas, xb: f64| c.top_over(left - pad, xb + pad).min(floor) - pad;
+                    for (n, m) in e.texts.iter().enumerate().filter(|(_, m)| m.role == "registration") {
+                        if self.above_system(plan, at, m.place.as_deref(), &sty.registration.placement) {
+                            let ((l, r), _, down) = self.registration_frame(m, self.markup_size(m, sty.text.expression_size));
+                            let y = bottom(c, left + l + r) - down;
+                            self.draw_registration(c, at, n, left + l, y);
+                        }
+                    }
+                    for (n, (j, _)) in e.stop_jambs.iter().enumerate() {
+                        if self.above_system(plan, at, j.placement.as_deref(), &sty.stop_jamb.placement) {
+                            let l = jamb::JambLayout::of(j, sty);
+                            let y = bottom(c, left + l.width) - l.height;
+                            c.linked(at, Drawn::StopJamb(n), |c| l.draw(c, j, left, y));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// The middle of the barline at the start of measure `mi`, when that
     /// barline is inside the system (not at its start).
     fn barline_centre(&self, plan: &SystemPlan, mi: usize) -> Option<f64> {
@@ -6486,6 +6581,9 @@ fn metronome_glyph(log: u8) -> &'static str {
 }
 
 const OCTAVE_LINE: f64 = 0.16;
+/// The frame of a registration and its padding left and right.
+const REGISTRATION_STROKE: f64 = 0.12;
+const REGISTRATION_PAD: f64 = 0.6;
 /// The height of an octave line's 8 (Gould, p. 28).
 const OCTAVE_SIGN: f64 = 1.5;
 
@@ -6911,6 +7009,7 @@ mod tests {
         ("registration", "#registration(sw: \"Oboe 8'\", @) c1"),
         ("manual", "#manual(sw, @) c1"),
         ("stops", "c4 #stops(add: \"Trumpet 8'\", @) d2."),
+        ("stop-jamb", "#stop-jamb(sw: \"+Oboe 8'\", @) c1"),
         ("drawbars", "#drawbars(\"88 8000 000\", @) c1"),
         ("instrument-change", "r1 | #instrument-change(piccolo, @) c1"),
         ("chords", "#chords(@)[ C7 s2. ] c1"),
@@ -6929,7 +7028,7 @@ mod tests {
             _ if music.contains("#pedals") || music.contains("#salzedo") => "harp",
             _ if music.contains("#levers") => "lever-harp",
             _ if music.contains("#drawbars") => "drawbar-organ",
-            _ if ["registration", "manual", "stops"].iter().any(|c| music.contains(c)) => "organ",
+            _ if ["registration", "manual", "stop"].iter().any(|c| music.contains(c)) => "organ",
             _ if music.contains("instrument-change") => "flute",
             _ if music.contains("lyric") => "soprano",
             _ => "violin",
@@ -6978,6 +7077,56 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    #[test]
+    fn registrations_stand_above_the_system_or_their_staff() {
+        let organ = |cmd: &str| format!("#part(organ)[ #staff[ {cmd} b'4 b b b ] #staff[ r1 ] #staff[ r1 ] ]");
+        let reg = "#registration(sw: \"Oboe 8'\", ped: \"Subbass 16'\", @)";
+        // Its place, and that of the tempo mark.
+        let at = |src: &str| {
+            let t = texts(&format!("#tempo[Lento] {src}"), &Options::default());
+            let of = |role: &str| t.iter().find(|t| t.role == role).map(|t| (t.x, t.y)).unwrap();
+            (of("registration"), of("tempo"))
+        };
+        let (r, t) = at(&organ(&reg.replace(", @", "")));
+        assert!((r.0 - t.0).abs() < 1e-6 && r.1 < t.1 - 2.0, "the opening one is over the tempo: {r:?} {t:?}");
+        let (r, t) = at(&organ(&reg.replace('@', "placement: staff")));
+        assert!(r.0 > t.0 + 1.0, "at its note: {r:?} {t:?}");
+        // In an ensemble it is the organ's own, unless it is said to go above.
+        let flute = "#part(flute)[ c''1 ] ";
+        let (r, t) = at(&format!("{flute}{}", organ(&reg.replace(", @", ""))));
+        assert!(r.1 > t.1, "above the organ, under the flute: {r:?} {t:?}");
+        let (r, t) = at(&format!("{flute}{}", organ(&reg.replace('@', "placement: system"))));
+        assert!(r.1 < t.1, "above the flute: {r:?} {t:?}");
+    }
+
+    #[test]
+    fn a_registration_is_framed_as_one_block() {
+        let src = "#set registration(enclosure: box) #part(organ)[ #staff[ #registration(sw: \"Oboe 8'\", ped: \"Subbass 16'\") b'1 ] #staff[ r1 ] #staff[ r1 ] ]";
+        let t = texts(src, &Options::default());
+        let r: Vec<_> = t.iter().filter(|t| t.role == "registration").collect();
+        assert_eq!(r.len(), 1);
+        let [_, top, _, bottom] = r[0].enclosure.as_ref().unwrap().rect;
+        assert!(bottom - top > 2.0 * crate::render::LINE_PITCH * r[0].size, "it holds both lines");
+    }
+
+    #[test]
+    fn stop_jamb_knobs() {
+        let discs = |opts: &str| {
+            let src = format!("{opts} #part(organ)[ #staff[ #stop-jamb(sw: \"+Oboe 8', Flute 8', Mixture\", gt: \"+Trumpet 8'\") b'1 ] #staff[ r1 ] #staff[ r1 ] ]");
+            let out = engrave(&src, &Options::default()).unwrap();
+            let names: Vec<(String, f64)> = out.systems[0].texts.iter().filter(|t| t.role == "stop-jamb").map(|t| (t.text.clone(), t.x)).collect();
+            (out.systems[0].svg.matches("<ellipse").count(), names)
+        };
+        let x = |n: &[(String, f64)], s: &str| n.iter().find(|t| t.0 == s).unwrap().1;
+        let (knobs, n) = discs("");
+        assert_eq!(knobs, 4);
+        assert!(x(&n, "Sw.") < x(&n, "Gt."));
+        assert!((x(&n, "Oboe 8′") - x(&n, "Mixture")).abs() < 1e-6);
+        let (_, n) = discs("#set stop-jamb(left: \"gt\", right: \"\", rows: 2)");
+        assert!(x(&n, "Gt.") < x(&n, "Sw."), "a division on neither side goes last");
+        assert!(x(&n, "Mixture") > x(&n, "Oboe 8′") + 1.0, "a second column");
     }
 
     /// The y (up is negative) of the first `glyph` drawn, from the middle line.
