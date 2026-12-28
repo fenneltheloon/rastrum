@@ -56,7 +56,8 @@ tablature].
 = Harp and organ
 <harp-and-organ>
 Harp parts know their pedals: `#pedals` sets them, and every note is checked
-against them. Organ parts take registrations, manual and stop changes, and
+against them. Lever harps (`lever-harp`) have `#levers`, string by string, and
+`#salzedo` prints Salzedo's harp signs. Organ parts take registrations, manual and stop changes, and
 drawbar organs (`drawbar-organ`) take drawbar settings. See #cross-link("/guide/harp-and-organ.typ")[Harp and
 organ].
 

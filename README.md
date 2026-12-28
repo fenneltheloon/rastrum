@@ -171,7 +171,7 @@ Clefs and octave lines are chosen to fit the music, among those each instrument'
 There are over 100 instruments with default clefs, transpositions, ranges (out-of-range notes produce a warning), staff counts and family brackets.
 Run `rastrum instruments` for the full table. Some examples:
 
-* **Orchestral**: `piccolo` (+8ve), `flute`, `oboe`, `english-horn` (−P5), `clarinet` (B♭), `clarinet-a`, `bass-clarinet`, `bassoon`, `horn` (F, no key signature), `trumpet` (B♭), `trombone`, `tuba`, `timpani`, `glockenspiel` (+2 8ves), `xylophone`, `harp`, `celesta`, `violin`, `viola` (alto clef), `cello`, `double-bass` (−8ve)
+* **Orchestral**: `piccolo` (+8ve), `flute`, `oboe`, `english-horn` (−P5), `clarinet` (B♭), `clarinet-a`, `bass-clarinet`, `bassoon`, `horn` (F, no key signature), `trumpet` (B♭), `trombone`, `tuba`, `timpani`, `glockenspiel` (+2 8ves), `xylophone`, `harp`, `lever-harp`, `celesta`, `violin`, `viola` (alto clef), `cello`, `double-bass` (−8ve)
 * **Jazz**: `alto-sax` (−M6), `tenor-sax` (−M9), `baritone-sax` (−M13), `flugelhorn`, `vibraphone`, `jazz-guitar`, `upright-bass`, `drums`
 * **Popular**: `voice`, `electric-guitar` (treble 8vb clef), `bass-guitar` (−8ve), `keyboard`, `synth`, `drums`
 * **Choral**: `soprano`, `mezzo-soprano`, `alto`, `tenor` (treble 8vb), `baritone`, `bass`. Vocal staves place dynamics above the staff to keep them clear of lyrics.
@@ -248,7 +248,7 @@ cargo build -p rastrum-cli                 # the CLI embeds the package at build
 
 ## Status and roadmap
 
-Working now: everything shown in `examples/` (piano, harp pedal diagrams and organ registration, chorale with verses, lead sheet, orchestra with transposed parts, rock band with drum kit, world instruments, tuplets, grace notes, ottavas, voltas, repeats, multi-measure rests in parts, part scores with live cues).
+Working now: everything shown in `examples/` (piano, harp pedal diagrams, lever harps and organ registration, chorale with verses, lead sheet, orchestra with transposed parts, rock band with drum kit, world instruments, tuplets, grace notes, ottavas, voltas, repeats, multi-measure rests in parts, part scores with live cues).
 
 Planned:
 - cross-staff beaming

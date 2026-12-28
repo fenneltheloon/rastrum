@@ -83,7 +83,8 @@ cautionary are style settings: see
 - Music in a variable (`#let motif = [ f g a ]`) follows the key where it is
   used, so the same variable can sound different in two keys.
 - Only note names in music follow the key. The arguments of commands are
-  absolute: the tonic in `#key(f#, minor)`, harp pedals in `#pedals(…)`,
+  absolute: the tonic in `#key(f#, minor)`, harp pedals in `#pedals(…)`, levers in
+  `#levers(…)`,
   string tunings in `#tuning(…)`, `#trill(upper: …)` and chord symbols such
   as `"F7"`. Tab notes (`2s4`) are given by fret, and drum notes by name.
 

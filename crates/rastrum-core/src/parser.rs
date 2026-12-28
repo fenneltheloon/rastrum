@@ -25,6 +25,7 @@ use crate::ast::*;
 use crate::commands::{self, CommandDoc};
 use crate::instruments;
 use crate::pitch::Mode;
+use crate::salzedo::SignPlace;
 use crate::model::closest;
 use crate::source::{self, Loader, Sources, TypstKind, TypstSource};
 use crate::codes::*;
@@ -3939,6 +3940,16 @@ impl<'l> Parser<'l> {
         call
     }
 
+    /// The named argument `key`, one of `allowed`; anything else is an error.
+    fn one_of(&mut self, call: &Call, key: &str, allowed: &[&str]) -> Option<String> {
+        let a = call.named(key)?.clone();
+        if allowed.contains(&a.text.as_str()) {
+            return Some(a.text);
+        }
+        self.arg_error(&a, format!("unknown `{key}` value `{}`", a.text)).help(format!("expected {}", allowed.join(", ")));
+        None
+    }
+
     /// Arguments after `(`: `value` or `name: value`, separated by commas.
     fn arg_list(&mut self, out: &mut Vec<Arg>) {
         let open = self.pos.saturating_sub(1);
@@ -4830,6 +4841,46 @@ impl<'l> Parser<'l> {
                     return None;
                 }
                 Command::Pedals(spec)
+            }
+            "levers" => {
+                let mut spec = LeverSpec { scope: self.scope, ..LeverSpec::default() };
+                let help = "spell strings like notes, `#levers(\"c d eb f g a bb\")` for a full setting, `#levers(\"f#4\")` for one string, or write `#levers(auto)`";
+                let Some(a) = call.get(0, "levers").cloned() else {
+                    self.error(start, "expected the levers").code(E0205).help(help);
+                    return None;
+                };
+                if !a.quoted && a.text == "auto" {
+                    spec.auto = true;
+                } else {
+                    match crate::levers::parse_levers(&a.text) {
+                        Ok(l) => spec.levers = l,
+                        Err(e) => {
+                            self.arg_error(&a, e).code(E0205).help(help);
+                            return None;
+                        }
+                    }
+                }
+                spec.show = self.one_of(&call, "show", &["diamonds", "names", "none"]);
+                spec.placement = self.one_of(&call, "placement", &["between", "above", "below"]);
+                Command::Levers(spec)
+            }
+            "salzedo" => {
+                let names = || crate::salzedo::HARP_SIGNS.iter().map(|s| s.name).collect::<Vec<_>>().join(", ");
+                let Some(a) = call.get(0, "sign").cloned() else {
+                    self.error(start, "expected the sign").code(E0008).help(format!("`#salzedo(thunder)`; the signs are {}", names()));
+                    return None;
+                };
+                let Some(sign) = crate::salzedo::harp_sign(&a.text) else {
+                    self.arg_error(&a, format!("unknown harp sign `{}`", a.text)).help(format!("expected {}", names()));
+                    return None;
+                };
+                let place = match self.one_of(&call, "placement", &["above", "below", "between"]).as_deref() {
+                    Some("above") => SignPlace::Above,
+                    Some("below") => SignPlace::Below,
+                    Some(_) => SignPlace::Between,
+                    None => sign.place,
+                };
+                Command::Articulation(Articulation::Harp(sign, place))
             }
             "registration" => {
                 let mut lines: Vec<String> = vec![];
