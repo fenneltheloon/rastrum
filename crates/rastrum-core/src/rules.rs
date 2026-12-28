@@ -225,6 +225,7 @@ pub const ELEMENTS: &[Element] = &[
     text("cresc", &["cresc"], "The text of `#cresc` and `#dim`: *cresc.*, *dim.*, *poco a poco* and the texts along their lines. The lines and hairpins are drawn by the engraver; their style settings are the `cresc` group.").group("cresc").defaults("style: \"italic\""),
     text("hand", &["hand"], "Hand marks, `rh` and `lh`. Its style settings are the `hand` group.").group("hand"),
     text("pedals", &["harp-pedals"], "Harp pedal changes written as note names (C♯ F♮). The diagram is drawn by the engraver; its style settings are the `pedals` group.").group("pedals"),
+    text("levers", &["levers"], "The levers of a lever harp written as note names: the setting at the start and changes to every string of a letter. The diamonds of single strings are drawn by the engraver; their style settings are the `levers` group.").group("levers"),
     text("registration", &["registration"], "Organ registrations, `#registration(…)`: one line per division."),
     text("manual", &["manual"], "Organ manual changes, `#manual(gt)`: *Gt.*, *Sw.*."),
     text("stops", &["stops"], "Organ stop changes, `#stops(add: …)`: + Trumpet 8′."),

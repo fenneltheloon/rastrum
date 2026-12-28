@@ -45,7 +45,7 @@ impl Kind {
         match inst.family {
             Family::Keyboard => Kind::Keyboard,
             Family::Strings => Kind::Bowed { thumb: matches!(id, "cello" | "double-bass") },
-            Family::PluckedStrings if id == "harp" => Kind::Harp,
+            Family::PluckedStrings if matches!(id, "harp" | crate::levers::LEVER_HARP) => Kind::Harp,
             Family::Brass if id.contains("trombone") => Kind::Slide,
             Family::Brass => Kind::Valves,
             Family::Woodwind | Family::Saxophone => Kind::Woodwind,

@@ -117,6 +117,15 @@ pub const GLYPH_NAMES: &[&str] = &[
     // instrument techniques
     // system dividers
     "systemDivider", "systemDividerLong", "systemDividerExtraLong",
+    // harp techniques (`salzedo.rs`)
+    "harpSalzedoSlideWithSuppleness", "harpSalzedoOboicFlux", "harpSalzedoThunderEffect",
+    "harpSalzedoWhistlingSounds", "harpSalzedoMetallicSounds", "harpSalzedoMetallicSoundsOneString",
+    "harpSalzedoTamTamSounds", "harpSalzedoPlayUpperEnd", "harpSalzedoTimpanicSounds",
+    "harpSalzedoMuffleTotally", "harpSalzedoFluidicSoundsLeft", "harpSalzedoFluidicSoundsRight",
+    "harpSalzedoAeolianAscending", "harpSalzedoAeolianDescending", "harpSalzedoIsolatedSounds",
+    "harpSalzedoSnareDrum", "harpSalzedoDampLowStrings", "harpSalzedoDampBothHands",
+    "harpSalzedoDampBelow", "harpSalzedoDampAbove", "harpMetalRod", "harpTuningKey",
+    "harpTuningKeyHandle", "harpTuningKeyShank", "harpTuningKeyGlissando", "harpStringNoiseStem",
     "harpPedalRaised", "harpPedalCentered", "harpPedalLowered", "harpPedalDivider",
     "keyboardPedalPed", "keyboardPedalUp", "stringsUpBow", "stringsDownBow",
     "stringsThumbPosition", "keyboardPedalToe1", "keyboardPedalToe2", "keyboardPedalHeel1", "keyboardPedalHeel2",

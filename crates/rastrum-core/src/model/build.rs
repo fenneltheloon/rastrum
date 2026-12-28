@@ -531,6 +531,8 @@ fn settle(key: u128, input: &SettleInput) -> PartSettled {
     steps.end(cx.diags);
     // Harp pedals: settings worked out, notes checked.
     harp_pedals(&mut cx, &parts[0], &mut staves, style);
+    // The same for the levers of a lever harp.
+    crate::levers::harp_levers(&mut cx, &parts[0], &mut staves, style);
     steps.end(cx.diags);
     if !cx.legacy_pitch {
         old_style_spellings(&mut cx, &parts, std::slice::from_ref(&part_bars));

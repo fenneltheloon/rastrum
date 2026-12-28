@@ -23,6 +23,7 @@ use crate::pitch::{Frac, Interval, Key, Mode, Pitch};
 use crate::source::Sources;
 use crate::style::Style;
 use crate::codes::*;
+use crate::levers::HarpLevers;
 use crate::tweak::{self, Obj, Timed, Tw, Tweak};
 use crate::diagnostic::Builder;
 use crate::{Diagnostic, Options};
@@ -352,6 +353,8 @@ pub struct Event {
     pub bar: usize,
     /// A harp pedal setting or change at this event.
     pub harp_pedals: Option<HarpPedals>,
+    /// A lever harp's setting or change at this event.
+    pub levers: Option<HarpLevers>,
     /// Drawbar organ settings at this event.
     pub drawbars: Vec<ast::DrawbarSpec>,
     /// Where each of `drawbars` is written.
@@ -411,7 +414,7 @@ impl Event {
     /// in a slice of the score, without making it (see `layout::slice`).
     pub(crate) fn hash_as<H: std::hash::Hasher>(&self, in_measure: usize, in_bar: usize, in_tuplet: Option<usize>, until: impl Fn(usize) -> usize, state: &mut H) {
         use std::hash::Hash;
-        let Event { time, dur, log, dots, kind, heads, arts, techniques, trill_upper, trill_acc, dynamics, dynamic_spans, dyn_above, texts, finger_src, labels, chord_symbol, chord_span, chord_scope, tuplet: _, beam_start, beam_end, no_beam, auto_beam, beat_groups, stem, lyrics, graces, pedal, pedal_span, ottava, ottava_by_hand, ottava_span, ottava_scope, tie_in, tie_span, slur_spans, cue, cue_label, cue_end, measure: _, bar: _, harp_pedals, drawbars, drawbar_spans, cue_span, look, scope, tweaks, span } = self;
+        let Event { time, dur, log, dots, kind, heads, arts, techniques, trill_upper, trill_acc, dynamics, dynamic_spans, dyn_above, texts, finger_src, labels, chord_symbol, chord_span, chord_scope, tuplet: _, beam_start, beam_end, no_beam, auto_beam, beat_groups, stem, lyrics, graces, pedal, pedal_span, ottava, ottava_by_hand, ottava_span, ottava_scope, tie_in, tie_span, slur_spans, cue, cue_label, cue_end, measure: _, bar: _, harp_pedals, levers, drawbars, drawbar_spans, cue_span, look, scope, tweaks, span } = self;
         time.hash(state);
         dur.hash(state);
         log.hash(state);
@@ -458,6 +461,7 @@ impl Event {
         in_measure.hash(state);
         in_bar.hash(state);
         harp_pedals.hash(state);
+        levers.hash(state);
         drawbars.hash(state);
         drawbar_spans.hash(state);
         cue_span.hash(state);
@@ -481,6 +485,7 @@ impl Event {
             && self.graces.is_empty()
             && self.pedal.is_none()
             && self.harp_pedals.is_none()
+            && self.levers.is_none()
             && self.drawbars.is_empty()
             && self.cue_label.is_none()
             && self.lyrics.iter().all(Option::is_none)
@@ -546,6 +551,7 @@ impl Event {
             measure: 0,
             bar: 0,
             harp_pedals: None,
+            levers: None,
             drawbars: vec![],
             drawbar_spans: vec![],
             cue_span: Span::default(),
@@ -1622,7 +1628,7 @@ pub(crate) struct CueReq {
 }
 
 impl Ctx<'_> {
-    fn warn(&mut self, span: Span, msg: impl Into<String>) -> Builder<'_> {
+    pub(crate) fn warn(&mut self, span: Span, msg: impl Into<String>) -> Builder<'_> {
         Builder::push(self.diags, self.sources, Diagnostic::warning(self.sources, span, msg))
     }
     pub(crate) fn error(&mut self, span: Span, msg: impl Into<String>) -> Builder<'_> {
@@ -2109,7 +2115,7 @@ struct VoiceBuilder<'a, 'b> {
     staff_tweaks: Timed,
     pending_graces: Vec<GraceNote>,
     pending_cmds: Vec<(Command, Span, Tw)>,
-    /// Commands for the next event (`#pedals`, `#manual`, `#drawbars`).
+    /// Commands for the next event (`#pedals`, `#levers`, `#manual`, `#drawbars`).
     next_cmds: Vec<(Command, Span, Tw)>,
     open_slurs: Vec<(Option<String>, usize, Span, Tw)>,
     /// Open hairpins by name (`None` = the unnamed one).
@@ -2459,6 +2465,14 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     }
                     ev.harp_pedals = Some(hp);
                 }
+                Command::Levers(l) => {
+                    let mut l = HarpLevers::new(l, span, tweak);
+                    // Two at one time: the later wins, string by string.
+                    if let Some(old) = ev.levers.take() {
+                        l.over(old);
+                    }
+                    ev.levers = Some(l);
+                }
                 _ => {}
             }
         }
@@ -2604,6 +2618,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     | Command::CountStart { .. }
                     | Command::ChangeInstrument { .. }
                     | Command::Pedals(_)
+                    | Command::Levers(_)
                     | Command::Drawbars(_)
                     | Command::TextHere(_)
             ),
@@ -3489,7 +3504,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     self.cx.warn(span, "`#capo` applies to fretted instruments").code(W0006).label(format!("{p} is not one"));
                 }
             },
-            Command::Pedals(_) | Command::TextHere(_) | Command::Drawbars(_) => self.next_cmds.push((cmd, span, tweak)),
+            Command::Pedals(_) | Command::Levers(_) | Command::TextHere(_) | Command::Drawbars(_) => self.next_cmds.push((cmd, span, tweak)),
             Command::ChangeInstrument { id, name, short, staff } => {
                 self.take_up(&id, span);
                 self.inst_changes.retain(|c| c.time != self.time);
@@ -4407,6 +4422,10 @@ fn split_at_barlines(v: &mut Voice, bars: &[Bar], cuts: &[Frac], pickup_values: 
                     piece.labels.clear();
                     piece.cue_end = false;
                     piece.graces.clear();
+                    piece.harp_pedals = None;
+                    piece.levers = None;
+                    piece.drawbars.clear();
+                    piece.drawbar_spans.clear();
                     piece.arts.retain(|a| matches!(a, Articulation::Fermata));
                     piece.techniques.retain(|t| t.0.at_end());
                     piece.lyrics.iter_mut().for_each(|l| *l = None);
@@ -5916,7 +5935,10 @@ fn harp_pedals(cx: &mut Ctx, part: &Part, staves: &mut [Staff], style: &Style) {
             let e = &mut staves[k.0].voices[k.1].events[k.2];
             if let Some(p) = e.harp_pedals.take() {
                 let name = if part.name.is_empty() { part.instrument.name.to_string() } else { part.name.clone() };
-                cx.warn(p.span, "`#pedals` applies to harps").code(W0006).label(format!("{name} is not one"));
+                let w = cx.warn(p.span, "`#pedals` applies to harps").code(W0006).label(format!("{name} is not one"));
+                if part.instrument.id == crate::levers::LEVER_HARP {
+                    let _ = w.help("a lever harp has no pedals: `#levers(…)` sets its levers");
+                }
             }
         }
         return;

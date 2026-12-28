@@ -17,6 +17,7 @@ use crate::pitch::{Frac, Key, FLAT_ORDER, SHARP_ORDER};
 use crate::measure::{Extent, Text};
 use crate::render::{text_width, Canvas, Drawn, Enclosure, Output, PageOut, SystemOut};
 use crate::rules::FieldValue;
+use crate::salzedo::SignPlace;
 use crate::style::Style;
 use crate::tweak::{self, Obj, Tweak};
 use crate::Options;
@@ -250,6 +251,7 @@ fn art_glyph(a: Articulation, above: bool, t: Option<&Tweak>) -> Option<&'static
         (Open, _) => "brassMuteOpen",
         (Stopped, _) => "brassMuteClosed",
         (Snap, _) => "pluckedSnapPizzicatoAbove",
+        (Harp(sign, _), _) => sign.glyph,
         (Breath, _) | (Caesura, _) | (Retake, _) => return None,
     })
 }
@@ -318,7 +320,7 @@ fn ornament_accidentals(a: Articulation, e: &Event, t: Option<&Tweak>) -> (Optio
 fn art_far_rank(a: Articulation) -> u8 {
     use Articulation::*;
     match a {
-        UpBow | DownBow | Harmonic | Open | Stopped | Snap => 0,
+        UpBow | DownBow | Harmonic | Open | Stopped | Snap | Harp(..) => 0,
         Fermata => 2,
         _ => 1,
     }
@@ -366,7 +368,20 @@ struct Shape {
     /// edge of the column right of it (relative to the note origin).
     finger_left: f64,
     finger_right: f64,
+    /// Left edge of the diamonds of a lever harp's changes, which go before
+    /// everything else at the event (relative to its origin).
+    levers: f64,
 }
+
+/// The diamonds of a lever change, from their left edge: the string's staff
+/// position, its accidental, and the x of the accidental and of the diamond.
+struct LeverLayout {
+    marks: Vec<(i32, i8, f64, f64)>,
+    /// Room for all of them, with the gap before the note.
+    width: f64,
+}
+
+const LEVER_DIAMOND: &str = "noteheadDiamondHalf";
 
 /// Gap between two grace notes without accidentals.
 const GRACE_GAP: f64 = 0.45;
@@ -858,6 +873,13 @@ impl<'a> Engraver<'a> {
                 for (ei, e) in v.events.iter().enumerate() {
                     let mut sh = std::mem::take(&mut self.shapes[si][vi][ei]);
                     self.shape_event(si, vi, e, &mut sh);
+                    if let Some(l) = self.lever_layout(si, e) {
+                        // A full-bar rest is centred, so the diamonds go at the start of its bar.
+                        if e.kind != EvKind::MeasureRest {
+                            sh.left += l.width;
+                            sh.levers = -sh.left;
+                        }
+                    }
                     self.shapes[si][vi][ei] = sh;
                 }
             }
@@ -1227,6 +1249,67 @@ impl<'a> Engraver<'a> {
         let (tl, tr) = self.technique_room(e);
         sh.left += tl;
         sh.right += tr;
+    }
+
+    /// The diamonds of the lever change at an event, if it has any: one for
+    /// each string, in columns where their accidentals would touch.
+    fn lever_layout(&self, si: usize, e: &Event) -> Option<LeverLayout> {
+        let st = &self.s.staves[si];
+        let levers = e.levers.as_ref()?;
+        let strings = levers.diamonds(self.st);
+        if strings.is_empty() || st.percussion || st.tab.is_some() {
+            return None;
+        }
+        let k = self.st.levers.scale * Self::k(e) * tweak::size(&levers.tweak);
+        let asc = self.st.notes.accidental_scale * k;
+        let middle = st.clef_at(e.time).info().middle;
+        let mut columns: Vec<Vec<(i32, i8)>> = vec![];
+        for p in strings.iter().rev() {
+            let pos = p.diatonic() - 7 * e.ottava as i32 - middle;
+            // An accidental is about three spaces tall.
+            match columns.iter_mut().find(|c| c.iter().all(|m| (m.0 - pos).abs() >= 6)) {
+                Some(c) => c.push((pos, p.alter)),
+                None => columns.push(vec![(pos, p.alter)]),
+            }
+        }
+        let gap = self.st.notes.accidental_gap * k;
+        let head = glyph(LEVER_DIAMOND).width() * k;
+        let mut l = LeverLayout { marks: vec![], width: 0.0 };
+        for c in columns {
+            let acc = |a: i8| glyph(acc_glyph(a)).width() * asc;
+            let hx = l.width + c.iter().map(|m| acc(m.1)).fold(0.0, f64::max) + gap;
+            l.marks.extend(c.iter().map(|&(pos, a)| (pos, a, hx - gap - acc(a), hx)));
+            l.width = hx + head + GRACE_GAP;
+        }
+        l.width += 0.4;
+        Some(l)
+    }
+
+    /// Lever changes of a lever harp: a hollow diamond at the string's pitch
+    /// with the accidental its lever gives it. Harpists read a diamond as a
+    /// lever to move, not a note to play.
+    fn draw_levers(&self, c: &mut Canvas, x: f64, e: &Event, at: (usize, usize, usize)) {
+        let Some(l) = self.lever_layout(at.0, e) else { return };
+        let own = e.levers.as_ref().and_then(|l| l.tweak.as_deref());
+        let k = self.st.levers.scale * Self::k(e) * own.map_or(1.0, Tweak::size);
+        let asc = self.st.notes.accidental_scale * k;
+        let x = x + self.shapes[at.0][at.1][at.2].levers;
+        let st = &self.s.staves[at.0];
+        let top_line = staff_half_height(st) as i32 * 2;
+        let (ext, t) = (self.st.staves.ledger_line_extension * k, self.st.staves.ledger_line_thickness);
+        let from = c.boxes.len();
+        let mark = c.mark();
+        for (pos, alter, ax, hx) in l.marks {
+            let (hx, w) = (x + hx, glyph(LEVER_DIAMOND).width() * k);
+            for p in (top_line + 2..=pos.max(-pos)).step_by(2) {
+                let y = ypos(if pos > 0 { p } else { -p });
+                c.in_color(self.staff_color(), |c| c.line(hx - ext, y, hx + w + ext, y, t));
+            }
+            c.glyph_scaled(acc_glyph(alter), x + ax, ypos(pos), asc, asc);
+            c.glyph_scaled(LEVER_DIAMOND, hx, ypos(pos), k, k);
+        }
+        c.adjust(&mark, own.map(Tweak::rest).as_ref(), None);
+        c.link_to(from, at, Drawn::HarpLevers);
     }
 
     /// Where the grace notes before a note go.
@@ -3671,6 +3754,9 @@ impl<'a> Engraver<'a> {
     #[allow(clippy::too_many_arguments)]
     /// Draw an event in its colour (`notes.color`, or set in music).
     fn draw_event(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, vi: usize, ei: usize, e: &Event, tip: Option<f64>) {
+        if e.levers.is_some() {
+            self.draw_levers(c, self.ex(plan, si, vi, ei), e, (si, vi, ei));
+        }
         let from = c.boxes.len();
         c.tweaked(Self::event_tweak(e).as_ref(), None, |c| {
             c.in_color(self.note_color(e), |c| self.draw_event_in(c, plan, si, vi, ei, e, tip));
@@ -3686,7 +3772,14 @@ impl<'a> Engraver<'a> {
         self.cur.set((si, vi, ei));
         match e.kind {
             _ if sh.hidden => {}
-            EvKind::Skip => {}
+            EvKind::Skip => {
+                // A damping sign where no note starts.
+                if e.arts.iter().any(|a| matches!(a, Articulation::Harp(..))) {
+                    let mut e = e.clone();
+                    e.arts.retain(|a| matches!(a, Articulation::Harp(..)));
+                    self.draw_articulations(c, x, sh.head_w, &e, sh, si, true, None);
+                }
+            }
             EvKind::Rest => {
                 let g = rest_glyph(e.log);
                 let mut pos = sh.rest_pos;
@@ -4181,6 +4274,15 @@ impl<'a> Engraver<'a> {
         // them: bowings nearest, ornaments next, fermatas outermost.
         let mut arts = e.arts.clone();
         arts.sort_by_key(|a| art_far_rank(*a));
+        // Harp signs may go on the other side from the rest of the marks.
+        let upper_staff = st.place.as_ref().map_or(st.index_in_part, |p| p.row) == 0;
+        let grand = self.s.parts[st.part].staves.len() > 1;
+        let harp_above = |place: SignPlace| match place {
+            SignPlace::Above => true,
+            SignPlace::Below => false,
+            SignPlace::Between if grand => !upper_staff,
+            _ => !far_below,
+        };
         for pass in 0..2 {
             if pass == 1 && has_fingers {
                 let (top, bottom) = self.draw_fingers(c, x, w, e, sh, multi_voice, above.edge, below.edge);
@@ -4205,7 +4307,15 @@ impl<'a> Engraver<'a> {
                     c.tweaked(left_over.as_ref(), Some((gx, gy)), |c| c.glyph_scaled(g, gx, gy, sc, sc));
                     continue;
                 }
-                let up = own.and_then(Tweak::above).unwrap_or(if close { close_above } else { !far_below });
+                if let Articulation::Harp(sign, SignPlace::Stem) = a {
+                    self.draw_stem_sign(c, x, e, sh, si, sign.glyph, tip, rest, own);
+                    continue;
+                }
+                let up = match a {
+                    Articulation::Harp(_, place) => harp_above(*place),
+                    _ if close => own.and_then(Tweak::above).unwrap_or(close_above),
+                    _ => own.and_then(Tweak::above).unwrap_or(!far_below),
+                };
                 let side = if up { &mut above } else { &mut below };
                 let sign = if up { -1.0 } else { 1.0 };
                 let further = |a: f64, b: f64| if up { a.min(b) } else { a.max(b) };
@@ -4269,6 +4379,27 @@ impl<'a> Engraver<'a> {
                 }
             }
         }
+    }
+
+    /// A sign on a note's stem, halfway along the part outside the noteheads;
+    /// where there is no stem, above the note or rest.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_stem_sign(&self, c: &mut Canvas, x: f64, e: &Event, sh: &Shape, si: usize, name: &str, tip: Option<f64>, rest: bool, own: Option<&Tweak>) {
+        let k = self.st.articulations.scale * Self::k(e) * own.map_or(1.0, Tweak::size);
+        let hi = e.heads.iter().map(|h| h.pos).max().unwrap_or(sh.rest_pos);
+        let lo = e.heads.iter().map(|h| h.pos).min().unwrap_or(sh.rest_pos);
+        let (cx, cy) = match sh.stem.filter(|_| !rest && e.log >= 2) {
+            Some(dir) => {
+                let (sx, _, y1) = self.stem_geometry(si, x, e, dir);
+                let near = if dir == Dir::Up { ypos(hi) - 0.5 * k } else { ypos(lo) + 0.5 * k };
+                (sx, (near + tip.unwrap_or(y1)) / 2.0)
+            }
+            None => (x + sh.head_w / 2.0, ypos(hi) - 2.5 * k),
+        };
+        let b = glyph(name).bbox;
+        c.tweaked(own.map(Tweak::rest).as_ref(), Some((cx, cy)), |c| {
+            c.glyph_scaled(name, cx - k * (b[0] + b[2]) / 2.0, cy + k * (b[1] + b[3]) / 2.0, k, k);
+        });
     }
 
     // ── beams ───────────────────────────────────────────────────────────
@@ -5541,6 +5672,26 @@ impl<'a> Engraver<'a> {
                     c.adjust(&mark, p.tweak.as_deref(), None);
                     c.link_to(from, (si, vi, ei), Drawn::HarpPedals);
                 }
+                // The levers of a lever harp, as names.
+                if let Some(l) = &e.levers {
+                    let t = l.names(sty);
+                    if !t.is_empty() {
+                        let below = match l.placement.as_deref().unwrap_or(sty.levers.placement.as_str()) {
+                            "above" => false,
+                            "below" => true,
+                            _ => st.place.as_ref().map_or(st.index_in_part, |p| p.row) == 0,
+                        };
+                        let size = ts.expression_size * tweak::size(&l.tweak);
+                        let from = c.boxes.len();
+                        let mark = c.mark();
+                        let e = Text::plain("levers", l.scope, &t, size).extent();
+                        let x1 = x + e.width;
+                        let y = if below { clear(x, x1, e, below_at(c, x, x1, e.above), false) } else { clear(x, x1, e, above_at(c, x, x1, e.lower(size)), true) };
+                        c.text_in(l.scope, x, y, t, size, "start", "normal", "levers");
+                        c.adjust(&mark, tweak::rest(&l.tweak).as_ref(), Some((x, y)));
+                        c.link_to(from, (si, vi, ei), Drawn::HarpLevers);
+                    }
+                }
                 for (di, d) in e.drawbars.iter().enumerate() {
                     let from = c.boxes.len();
                     let mark = c.mark();
@@ -6686,6 +6837,8 @@ mod tests {
         ("sul", "#sul(g, @)[ c1 ]"),
         ("barre", "#barre(5, @)[ c1 ]"),
         ("pedals", "#pedals(\"d c# bb | eb f g a\", @) d1"),
+        ("levers", "#levers(\"f#5\", @) c1"),
+        ("salzedo", "c4 #salzedo(thunder, @) d2."),
         ("registration", "#registration(sw: \"Oboe 8'\", @) c1"),
         ("manual", "#manual(sw, @) c1"),
         ("stops", "c4 #stops(add: \"Trumpet 8'\", @) d2."),
@@ -6704,7 +6857,8 @@ mod tests {
         let part = ["bend(", "tuning", "capo", "position", "barre", "palm-mute"].iter().any(|c| music.contains(c));
         let id = match () {
             _ if part => "guitar",
-            _ if music.contains("#pedals") => "harp",
+            _ if music.contains("#pedals") || music.contains("#salzedo") => "harp",
+            _ if music.contains("#levers") => "lever-harp",
             _ if music.contains("#drawbars") => "drawbar-organ",
             _ if ["registration", "manual", "stops"].iter().any(|c| music.contains(c)) => "organ",
             _ if music.contains("instrument-change") => "flute",

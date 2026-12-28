@@ -273,6 +273,7 @@ pub enum Drawn {
     /// Its `n`th playing technique (a slide, a bend).
     Technique(usize),
     HarpPedals,
+    HarpLevers,
     /// Its `n`th drawbar setting; the ottava bracket starting at it; the
     /// label of the cue starting at it.
     Drawbars(usize),
@@ -328,6 +329,7 @@ fn link_span(l: &SourceLink, score: &crate::model::Score) -> Option<crate::ast::
         Drawn::Ottava => event.map(|e| e.ottava_span).and_then(written).or(ev_span),
         Drawn::CueLabel => event.map(|e| e.cue_span).and_then(written).or(ev_span),
         Drawn::HarpPedals => event.and_then(|e| e.harp_pedals.as_ref()).map(|p| p.span).and_then(written).or(ev_span),
+        Drawn::HarpLevers => event.and_then(|e| e.levers.as_ref()).map(|l| l.span).and_then(written).or(ev_span),
         Drawn::Slur(n) => {
             let v = voice?;
             let &(a, _) = v.slurs.get(n)?;

@@ -60,14 +60,14 @@
   "endline" "hand" "harmonic" "head" "instrument-change" "key" "lh" "line" "linebreak" "loco" "lyrics" "manual" "marcato" "mark"
   "markup" "mf" "mordent" "movement" "mp" "n" "nobeam" "notehead" "oneVoice" "only" "open" "ossia" "ossia"
   "ottava" "p" "part" "partial" "parts" "ped" "pedal" "pedals" "pedup" "percent" "pickup"
-  "position" "pp" "ppp" "prall" "registration" "rehearsal" "repeat-bars" "retake" "rf" "rfz" "rh" "score"
+  "position" "pp" "ppp" "prall" "registration" "rehearsal" "repeat-bars" "retake" "rf" "rfz" "rh" "salzedo" "score"
   "segno" "sf" "sffz" "sfp" "sfz" "slashed-grace" "slashes" "snap" "snappizz" "staccatissimo"
   "staccato" "staff" "stem" "stemauto" "stemdown" "stemup" "stopped" "stops" "sul" "sustainOff"
   "sustainOn" "tab" "tablature" "tempo" "tenuto" "text" "time" "times" "tr" "transpose" "trill"
   "barline" "bar-number" "note" "rest" "accidental" "dots" "flag" "tie" "slur" "beam" "lyric" "chord-symbol"
   "tuning" "tuplet" "turn" "unped" "upbow" "voiceOne" "voiceTwo" "voices" "vline" "volta"
   "pppppp" "ppppp" "pppp" "ffff" "fffff" "ffffff" "sfpp" "sfzp" "pf"
-  "bend" "gliss" "glissando" "let-ring" "lv" "palm-mute" "prebend" "slide" "vibrato"))
+  "bend" "gliss" "glissando" "let-ring" "levers" "lv" "palm-mute" "prebend" "slide" "vibrato"))
 
 ["(" ")" "[" "]"] @punctuation.bracket
 ["," "="] @punctuation.delimiter

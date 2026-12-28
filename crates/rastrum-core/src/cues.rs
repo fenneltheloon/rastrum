@@ -59,7 +59,7 @@ fn keep_articulation(a: Articulation, set: &CueStyle) -> bool {
         Trill | Turn | Mordent | Prall => set.ornaments,
         // Bowings only matter to the cued player.
         UpBow | DownBow | Retake => false,
-        Harmonic | Open | Stopped | Snap => set.techniques,
+        Harmonic | Open | Stopped | Snap | Harp(..) => set.techniques,
         Staccato | Tenuto | Marcato | Accent | Staccatissimo | Breath | Caesura => set.articulations,
     }
 }
