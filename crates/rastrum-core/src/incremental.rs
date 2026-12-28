@@ -32,6 +32,9 @@
 //!   (`system`), on the content of the slice of the score that the system
 //!   shows (see `layout::slice`) and on the measured text extents it asked
 //!   for. An edit to a note draws only the systems whose slice it is in.
+//! - All of this up to the layout is kept as a draft. Engraving again with
+//!   measured text extents starts from it, and draws only the systems with a
+//!   text that is not as large as estimated (see [`crate::measure`]).
 //!
 //! A movement that is reused does not look its systems up, so they age while
 //! only other things change. Once [`evict`] has dropped them, the next edit to
@@ -42,6 +45,7 @@
 //! running host (watch mode, a preview server, a Typst plugin instance) calls
 //! [`evict`] after each compilation.
 
+use std::collections::BTreeSet;
 use std::fmt::{self, Debug, Write as _};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -50,6 +54,8 @@ use comemo::{Track, Tracked};
 
 use crate::ast::Document;
 use crate::diagnostic::Diagnostic;
+use crate::draft::Draft;
+use crate::layout::Laid;
 use crate::measure::Extents;
 use crate::render::{Output, PageOut, SystemOut};
 use crate::source::{Loader, Sources};
@@ -120,16 +126,25 @@ pub fn engrave(world: &dyn World, opts: &Options) -> Result<Output, Vec<Diagnost
 
 #[comemo::memoize]
 fn engrave_tracked(world: Tracked<dyn World + '_>, opts: &Options) -> Result<Output, Vec<Diagnostic>> {
-    let parsed = parse_tracked(world);
-    crate::engrave_parsed(&parsed, opts)
+    // The measured texts come last, so that engraving again with them
+    // evaluates and spaces nothing.
+    let draft = if opts.text_extents.is_empty() { draft_tracked(world, opts)? } else { draft_tracked(world, &Options { text_extents: Default::default(), ..opts.clone() })? };
+    Ok(draft.output(&parse_tracked(world).sources, &opts.text_extents))
+}
+
+/// Evaluate a project and lay it out by estimates of its texts' extents,
+/// memoized on the files it reads and on the options (without extents).
+#[comemo::memoize]
+fn draft_tracked(world: Tracked<dyn World + '_>, opts: &Options) -> Result<Arc<Draft>, Vec<Diagnostic>> {
+    Draft::new(&parse_tracked(world), opts).map(Arc::new)
 }
 
 /// Lay out one score (phase 3), memoized on its content: the music, style,
 /// page and options, but not where in the source the music was written, so
 /// edits elsewhere in the project (another movement, a comment) reuse it.
-pub fn layout(score: &crate::model::Built, style: &Style, page: &PageOut, opts: &Options) -> Output {
+pub fn layout(score: &crate::model::Built, style: &Style, page: &PageOut, opts: &Options) -> Arc<Laid> {
     if bypassed() {
-        return crate::measure::with_extents(&opts.text_extents, || crate::layout::engrave(score, style, page, opts));
+        return Arc::new(crate::measure::with_extents(&opts.text_extents, || crate::layout::engrave(score, style, page, opts)));
     }
     let key = hash128(&(score.content_hash(), content_hash(&(style, page, opts))));
     layout_memoized(Keyed { key, value: LayoutInput { score, style, page, opts } })
@@ -143,11 +158,11 @@ struct LayoutInput<'a> {
 }
 
 #[comemo::memoize]
-fn layout_memoized(input: Keyed<LayoutInput<'_>>) -> Output {
+fn layout_memoized(input: Keyed<LayoutInput<'_>>) -> Arc<Laid> {
     let i = input.value;
     #[cfg(test)]
     LAYOUTS.with(|n| n.set(n.get() + 1));
-    crate::measure::with_extents(&i.opts.text_extents, || crate::layout::engrave(i.score, i.style, i.page, i.opts))
+    Arc::new(crate::measure::with_extents(&i.opts.text_extents, || crate::layout::engrave(i.score, i.style, i.page, i.opts)))
 }
 
 /// Draw one system of a layout, memoized on `key`, the hash of all it is
@@ -158,21 +173,21 @@ fn layout_memoized(input: Keyed<LayoutInput<'_>>) -> Output {
 /// must not draw the others anew. The engraver looks them up through a
 /// thread-local, so the lookups are noted while it draws and made again
 /// through the tracked map, which is how comemo learns of them.
-pub(crate) fn system(key: u128, draw: impl FnOnce() -> SystemOut) -> SystemOut {
+pub(crate) fn system(key: u128, draw: impl FnOnce() -> SystemOut) -> (SystemOut, BTreeSet<u128>) {
     let extents = crate::measure::current();
     let out = system_memoized(Keyed { key, value: Box::new(draw) }, extents.track());
-    SystemOut::clone(&out)
+    (*out).clone()
 }
 
 #[comemo::memoize]
-fn system_memoized(draw: Keyed<Box<dyn FnOnce() -> SystemOut + '_>>, extents: Tracked<Extents>) -> Arc<SystemOut> {
+fn system_memoized(draw: Keyed<Box<dyn FnOnce() -> SystemOut + '_>>, extents: Tracked<Extents>) -> Arc<(SystemOut, BTreeSet<u128>)> {
     #[cfg(test)]
     SYSTEMS.with(|n| n.set(n.get() + 1));
     let (out, asked) = crate::measure::noting_lookups(draw.value);
-    for text in asked {
+    for &text in &asked {
         extents.get(text);
     }
-    Arc::new(out)
+    Arc::new((out, asked))
 }
 
 /// A value whose hash is given rather than computed: comemo hashes it in
@@ -342,7 +357,9 @@ mod tests {
     fn fresh(src: &str, opts: &Options, loader: Loader) -> Result<Output, Vec<Diagnostic>> {
         BYPASS.with(|x| x.set(true));
         let (doc, diags, sources) = crate::parser::parse_project(src, loader);
-        let out = crate::engrave_parsed(&Parsed { doc, diags, sources, failed_loads: vec![] }, opts);
+        let parsed = Parsed { doc, diags, sources, failed_loads: vec![] };
+        let estimates = Options { text_extents: Default::default(), ..opts.clone() };
+        let out = Draft::new(&parsed, &estimates).map(|d| d.output(&parsed.sources, &opts.text_extents));
         BYPASS.with(|x| x.set(false));
         out
     }
@@ -505,6 +522,42 @@ mod tests {
         assert_eq!(drawn, 1);
         let (b, drawn) = checked(src, &sized(2.0, 31.0));
         assert_eq!((drawn, &a.systems[0].svg), (1, &b.systems[0].svg));
+    }
+
+    #[test]
+    fn measured_texts_evaluate_and_space_nothing_again() {
+        let music = "#part(violin)[ b4^#markup[*one*] b^\"x\" b b | b1 | #ossia[ b4^#markup[*two*] b b b ] b4 b b b |. ]";
+        let long = "#part(violin)[ b4^#markup[*one*] b^\"x\" b b b b b b b b b b b b b b |. ]";
+        for (src, opts) in [
+            (format!("#set layout(bars-per-system: 1)\n{music}"), width(80.0)),
+            (format!("#movement[ {music} ]\n#movement[ {music} ]"), width(80.0)),
+            // A bar divided between systems, so laid out twice by itself.
+            (format!("#time(16/4)\n#set layout(split-long-bars: true)\n{long}"), Options { part: Some("violin".into()), ..width(30.0) }),
+        ] {
+            let texts = crate::measure::text_requests(&crate::engrave(&src, &opts).unwrap(), false).texts;
+            assert!(!texts.is_empty(), "{src}");
+            let sized = Options { text_extents: texts.iter().map(|t| (t.key.clone(), crate::measure::Extent::line(25.0, 4.0))).collect(), ..opts };
+            let counts = || (LAYOUTS.with(|n| n.get()), PARTS.with(|n| n.get()));
+            let before = counts();
+            let out = crate::engrave(&src, &sized).unwrap();
+            assert_eq!(counts(), before, "{src}");
+            assert!(out.systems.len() > 1, "{src}");
+            let fresh = fresh(&src, &sized, &crate::source::no_loader).unwrap();
+            assert_eq!(systems(&out), systems(&fresh));
+        }
+    }
+
+    #[test]
+    fn texts_that_the_spacing_makes_room_for_space_it_again() {
+        // The warning of an instrument change fits in its bar.
+        let src = "#show instrument-change: set text(tracking: 1pt)\n#show markup: set text(tracking: 1pt)\n#part(flute)[ c'4 d e f | R*4 | #instrument-change(piccolo) c'4 d e f |. ]";
+        let texts = crate::measure::text_requests(&crate::engrave(src, &width(200.0)).unwrap(), false).texts;
+        let sized = |w: f64| Options { text_extents: texts.iter().map(|t| (t.key.clone(), crate::measure::Extent::line(w, 2.0))).collect(), ..width(200.0) };
+        let before = LAYOUTS.with(|n| n.get());
+        let (narrow, _) = checked(src, &sized(1.0));
+        let (wide, _) = checked(src, &sized(60.0));
+        assert_eq!(LAYOUTS.with(|n| n.get()) - before, 2);
+        assert_ne!(narrow.systems[0].svg, wide.systems[0].svg);
     }
 
     #[test]

@@ -7,7 +7,8 @@
 //!
 //! Every tunable distance comes from [`Style`]; see the style reference.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
 
 use crate::ast::{Articulation, BarType, DynPlace, Markup, Placement, SymbolKind, TextSize};
 use crate::glyphs::{defaults, glyph, EngravingDefaults};
@@ -557,6 +558,19 @@ struct Engraver<'a> {
     page: &'a PageOut,
     o: &'a Options,
     ed: &'static EngravingDefaults,
+    /// Notehead scale.
+    hs: f64,
+    /// The event being drawn (staff, voice, event), and the outer edges of
+    /// each event's fingerings above and below, for slurs to clear.
+    cur: std::cell::Cell<(usize, usize, usize)>,
+    finger_edges: std::cell::RefCell<HashMap<(usize, usize, usize), (f64, f64)>>,
+    w: Arc<Worked>,
+}
+
+/// What is worked out about the music before any system is drawn: how its
+/// notes look and where they go. A [`Laid`] keeps it, to draw systems again.
+#[derive(Clone, Debug, Default)]
+struct Worked {
     shapes: Vec<Vec<Vec<Shape>>>,
     beams: Vec<Vec<Vec<BeamGroup>>>,
     units: Vec<Unit>,
@@ -565,12 +579,6 @@ struct Engraver<'a> {
     active: Vec<Vec<Vec<bool>>>,
     /// Per staff and measure: the stem direction of a cue there (up = true).
     cue_up: Vec<Vec<Option<bool>>>,
-    /// Notehead scale.
-    hs: f64,
-    /// The event being drawn (staff, voice, event), and the outer edges of
-    /// each event's fingerings above and below, for slurs to clear.
-    cur: std::cell::Cell<(usize, usize, usize)>,
-    finger_edges: std::cell::RefCell<HashMap<(usize, usize, usize), (f64, f64)>>,
     /// Each chord symbol of the staves' chords lines, drawn: (staff,
     /// voice, event) → the symbol, and the capo chord above it.
     chords: BTreeMap<(usize, usize, usize), (ChordDrawn, Option<ChordDrawn>)>,
@@ -587,6 +595,20 @@ struct Engraver<'a> {
     /// Per staff, the first and last measure with a note under each of its
     /// `octave_lines`.
     octave_reach: Vec<Vec<Option<(usize, usize)>>>,
+}
+
+impl std::ops::Deref for Engraver<'_> {
+    type Target = Worked;
+    fn deref(&self) -> &Worked {
+        &self.w
+    }
+}
+
+impl std::ops::DerefMut for Engraver<'_> {
+    /// Only while the music is worked out: nothing else holds it then.
+    fn deref_mut(&mut self) -> &mut Worked {
+        Arc::make_mut(&mut self.w)
+    }
 }
 
 /// What drawing a system asks about the whole of a voice, worked out once
@@ -624,21 +646,25 @@ const SPLIT_MARK_WIDTH: f64 = 1.0;
 /// The least gap between two numerals, or two columns of figures.
 const ANALYSIS_GAP: f64 = 1.0;
 
-pub fn engrave(score: &Score, style: &Style, page: &PageOut, opts: &Options) -> Output {
+pub fn engrave(score: &Score, style: &Style, page: &PageOut, opts: &Options) -> Laid {
     let mut e = Engraver::new(score, style, page, opts);
-    e.compute_chords();
-    e.compute_activity();
-    e.compute_shapes();
-    #[cfg(test)]
-    spacing_tests::STEMS.with(|x| *x.borrow_mut() = e.shapes.iter().map(|st| st.iter().map(|v| v.iter().map(|sh| sh.stem).collect()).collect()).collect());
-    e.compute_units();
-    // A score without parts has no staves to draw: no systems.
-    let mut systems = if score.staves.is_empty() { vec![] } else { e.break_systems() };
-    e.compute_whole();
-    e.resolve_systems(&mut systems);
-    let mut out = Output {
+    let (plans, spaced_by) = crate::measure::noting_lookups(|| {
+        e.compute_chords();
+        e.compute_activity();
+        e.compute_shapes();
+        #[cfg(test)]
+        spacing_tests::STEMS.with(|x| *x.borrow_mut() = e.shapes.iter().map(|st| st.iter().map(|v| v.iter().map(|sh| sh.stem).collect()).collect()).collect());
+        e.compute_units();
+        // A score without parts has no staves to draw: no systems.
+        let mut plans = if score.staves.is_empty() { vec![] } else { e.break_systems() };
+        e.compute_whole();
+        e.resolve_systems(&mut plans);
+        plans
+    });
+    let (systems, drawn_by) = slice::draw_systems(&e, &plans).into_iter().unzip();
+    let out = Output {
         width: page.line_width,
-        systems: vec![],
+        systems,
         header: score.header.iter().map(|(k, v)| (k.clone(), serde_json::Value::String(v.clone()))).collect(),
         parts: score.parts.iter().map(|p| p.name.clone()).collect(),
         labels: vec![],
@@ -650,8 +676,41 @@ pub fn engrave(score: &Score, style: &Style, page: &PageOut, opts: &Options) -> 
         diagnostics: vec![],
         long_bars: e.long_bars(),
     };
-    out.systems = slice::draw_systems(&e, &systems);
-    out
+    Laid { out, worked: e.w, plans, spaced_by, drawn_by }
+}
+
+/// A score laid out, with what it takes to draw some of its systems again.
+pub struct Laid {
+    pub out: Output,
+    worked: Arc<Worked>,
+    plans: Vec<SystemPlan>,
+    /// The texts whose measured extents the spacing asked for, and those that
+    /// drawing each system did (see [`crate::measure`]).
+    spaced_by: BTreeSet<u128>,
+    drawn_by: Vec<BTreeSet<u128>>,
+}
+
+impl Laid {
+    /// Whether the music is spaced by one of the texts of `extents`.
+    pub(crate) fn spaced_by(&self, extents: &crate::measure::Extents) -> bool {
+        self.spaced_by.iter().any(|k| extents.has(*k))
+    }
+
+    /// The engraving with the measured extents in force. The spacing does not
+    /// depend on them ([`Laid::spaced_by`]), so only the systems that asked
+    /// for one are drawn again. `score`, `style`, `page` and `opts` are those
+    /// it was laid out with.
+    pub(crate) fn redrawn(&self, score: &Score, style: &Style, page: &PageOut, opts: &Options) -> Output {
+        let extents = crate::measure::current();
+        let again: Vec<usize> = (0..self.plans.len()).filter(|&i| self.drawn_by[i].iter().any(|k| extents.has(*k))).collect();
+        let e = Engraver::with(score, style, page, opts, self.worked.clone());
+        let plans: Vec<&SystemPlan> = again.iter().map(|&i| &self.plans[i]).collect();
+        let mut out = self.out.clone();
+        for (i, (system, _)) in again.into_iter().zip(slice::draw_systems(&e, plans)) {
+            out.systems[i] = system;
+        }
+        out
+    }
 }
 
 /// What the engraving decides about notes and staves before anything has a
@@ -758,28 +817,12 @@ struct Prefix {
 impl<'a> Engraver<'a> {
     /// An engraver that has worked nothing out yet.
     fn new(score: &'a Score, style: &'a Style, page: &'a PageOut, opts: &'a Options) -> Engraver<'a> {
-        Engraver {
-            s: score,
-            st: style,
-            page,
-            o: opts,
-            ed: defaults(),
-            shapes: vec![],
-            beams: vec![],
-            units: vec![],
-            unit_of_measure: vec![],
-            active: vec![],
-            cue_up: vec![],
-            hs: style.notes.notehead_scale,
-            cur: Default::default(),
-            finger_edges: Default::default(),
-            chords: BTreeMap::new(),
-            system_chord_widths: vec![],
-            system_chord_bass: vec![],
-            system_analysis: vec![],
-            whole: vec![],
-            octave_reach: vec![],
-        }
+        Engraver::with(score, style, page, opts, Default::default())
+    }
+
+    /// An engraver that knows what was worked out before.
+    fn with(score: &'a Score, style: &'a Style, page: &'a PageOut, opts: &'a Options, w: Arc<Worked>) -> Engraver<'a> {
+        Engraver { s: score, st: style, page, o: opts, ed: defaults(), hs: style.notes.notehead_scale, cur: Default::default(), finger_edges: Default::default(), w }
     }
 
     fn head_w(&self, log: u8) -> f64 {
@@ -1533,8 +1576,8 @@ impl<'a> Engraver<'a> {
                     continue;
                 }
                 let g = glyph(if e.kind == EvKind::MeasureRest { "restWhole" } else { rest_glyph(e.log) });
-                let sh = &mut self.shapes[si][vi][ei];
                 let half = 0.5 * self.hs;
+                let sh = &mut self.shapes[si][vi][ei];
                 if upper {
                     let top = ypos(hi) - half;
                     // need ypos(pos) - bbox[1] <= top - pad

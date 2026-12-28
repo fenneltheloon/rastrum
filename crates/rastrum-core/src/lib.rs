@@ -44,6 +44,7 @@ pub mod tweak;
 mod condense;
 mod cues;
 mod divisi;
+mod draft;
 mod doubling;
 mod ossia;
 pub mod work;
@@ -421,67 +422,6 @@ pub(crate) fn check_long_output(doc: &ast::Document, score: &model::Score, sourc
         let style = resolve_style(&doc, sources, &opts, &mut vec![]);
         check_long_system(&doc, score, &style, sources, &opts, diags);
     }
-}
-
-/// Engrave a parsed project: evaluate and lay out (see [`incremental`]).
-pub(crate) fn engrave_parsed(parsed: &incremental::Parsed, opts: &Options) -> Result<Output, Vec<Diagnostic>> {
-    let (doc, sources) = (&parsed.doc, &parsed.sources);
-    let mut diags = parsed.diags.clone();
-    if diags.iter().any(|d| d.is_error()) {
-        return Err(diags);
-    }
-    let opts = &opts.with_template(doc);
-    if opts.template.as_deref() != Some("blank") {
-        check_no_music(doc, sources, &mut diags);
-    }
-    if !doc.movements.is_empty() {
-        return work::engrave(doc, sources, opts, diags).map(|mut out| {
-            part_name_header(&mut out, opts);
-            room_for_page_text(&mut out);
-            out
-        });
-    }
-    check_outputs(doc, sources, &mut diags);
-    let Some((doc, opts)) = for_output(doc, sources, opts, &mut diags) else {
-        return Err(diags);
-    };
-    if !doc.parts.is_empty() && doc.parts.iter().all(|p| opts.hidden.contains(&p.handle)) {
-        let (_, sp) = doc.hidden_parts.last().cloned().unwrap_or_default();
-        diagnostic::Builder::push(&mut diags, sources, Diagnostic::error(sources, sp, "every part is hidden, so there is nothing to engrave")).code(codes::E0118).help("keep `#show @label: none` for the parts that are only there to be cued");
-        return Err(diags);
-    }
-    let opts = &opts;
-    let mut style = resolve_style(&doc, sources, opts, &mut diags);
-    // (`score` when neither the file nor the host names one.)
-    if !opts.is_part_score() && opts.template.is_none() {
-        style.layout.template = "score".into();
-    }
-    check_music_font(&doc, &style, sources, opts, &mut diags);
-    check_hidden_in_score(&parsed.doc, sources, &style, opts, &mut diags);
-    let score = model::build(sources, &doc, opts, &style, &mut diags);
-    check_long_system(&doc, &score, &style, sources, opts, &mut diags);
-    if diags.iter().any(|d| d.is_error()) {
-        return Err(diags);
-    }
-    let page = page_for(&style, opts, score.staves.len());
-    let mut out = measure::layout(&score, &style, &page, opts, 0);
-    let score = match split_long_bars(&out, opts, |o| model::build(sources, &doc, o, &style, &mut vec![])) {
-        Some(split) => {
-            out = measure::layout(&split, &style, &page, opts, 0);
-            split
-        }
-        None => score,
-    };
-    render::resolve_links(&mut out.systems, &score, sources);
-    out.scopes = rules::flatten(&base_rules(&doc), &doc.scopes);
-    rules::resolve_fields(&mut out);
-    out.labels = doc.parts.iter().map(|p| p.handle.clone()).collect();
-    out.part_scores = part_scores(&parsed.doc);
-    out.diagnostics = diags;
-    check_missing_glyphs(&mut out, &doc, sources, opts);
-    part_name_header(&mut out, opts);
-    room_for_page_text(&mut out);
-    Ok(out)
 }
 
 /// The score built again with its bars too wide for a system divided

@@ -1272,6 +1272,32 @@ mod tests {
         }
     }
 
+    /// An edit in one system leaves the other pages as they were, to the hash
+    /// the preview names them by, so that it renders and loads only one.
+    #[cfg(feature = "embed-typst")]
+    #[test]
+    fn an_edit_changes_only_its_page() {
+        let line = "c'8 d e f g a b c | ".repeat(6);
+        let part = |note: &str| format!("#part(fl, name: \"Flute\")[ {line} #mark {line} c'8 d e {note} g a b c | {line} c1 |. ]");
+        let head = "#set info(title: [Study], composer: [A. Composer], copyright: [Free])\n#set page(paper: \"a6\")\n";
+        let one = |note: &str| format!("{head}{}", part(note));
+        let two = |note: &str| format!("{head}#movement(title: \"One\")[ {} ]\n#movement(title: \"Two\")[ #set info(composer: [B. Composer]) {} ]", part("f"), part(note));
+        let pages = |src: &str, style: &serde_json::Value| {
+            let out = rastrum_core::engrave(src, &Options { style: style.clone(), ..Default::default() }).unwrap();
+            let Doc::Paged(doc) = typeset(&out, std::env::temp_dir()).unwrap() else { unreachable!() };
+            doc.pages().iter().map(typst::utils::hash128).collect::<Vec<_>>()
+        };
+        let edits: [&dyn Fn(&str) -> String; 2] = [&one, &two];
+        for score in edits {
+            for style in [serde_json::json!({}), serde_json::json!({"layout.template": "parts"}), serde_json::json!({"page.binding": "duplex"}), serde_json::json!({"system-dividers.show": "all"})] {
+                let (a, b) = (pages(&score("f"), &style), pages(&score("a"), &style));
+                let changed: Vec<usize> = (0..a.len()).filter(|&i| a[i] != b[i]).collect();
+                assert!(a.len() == b.len() && a.len() >= 3, "{style}: {} pages", a.len());
+                assert_eq!(changed.len(), 1, "{style}: pages {changed:?} of {} changed", a.len());
+            }
+        }
+    }
+
     /// A booklet's pages, padded to a multiple of four, go two to a sheet.
     #[cfg(feature = "embed-typst")]
     #[test]

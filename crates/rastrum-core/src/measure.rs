@@ -14,18 +14,23 @@
 //! 2. Measure them as they will be typeset, and engrave again with the extents
 //!    in [`Options::text_extents`](crate::Options::text_extents).
 //!
-//! The first engraving is memoized (see [`crate::incremental`]), and a
-//! movement is laid out again only when an extent differs from its estimate,
-//! so the second costs little when the estimates were right.
+//! The score is parsed, evaluated, spaced and broken into systems once: the
+//! second engraving starts from the layout of the first (see `Estimated`) and
+//! draws again only the systems with a text whose extent differs from its
+//! estimate. Only a text that the spacing makes room for (an instrument
+//! change, which must fit in its bar) has the score spaced again.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
 use crate::incremental::hash128;
+use crate::layout::Laid;
+use crate::model::Built;
 use crate::render::{markup_plain, text_width, InlineGlyphs, Output, PageOut, TextItem};
 use crate::rules::{FieldValue, RuleOut};
 use crate::style::Style;
@@ -196,6 +201,13 @@ impl Extents {
     }
 }
 
+impl Extents {
+    /// Whether the text was measured.
+    pub fn has(&self, key: u128) -> bool {
+        self.0.contains_key(&key)
+    }
+}
+
 thread_local! {
     /// The measured extents of the layout running on this thread.
     static EXTENTS: RefCell<Extents> = RefCell::default();
@@ -242,27 +254,95 @@ fn request_key(t: &TextItem, scope: u32) -> Option<u128> {
     Text { role: t.role, style: t.style, scope: own + scope, text: &t.text, markup: t.markup, args: &t.args, size: t.size, framed: t.enclosure.is_some(), fields: &t.fields }.key()
 }
 
-/// Lay out one score, with the host's measured extents where they differ
-/// from the estimates. `scope` is where the score's rule scopes start in the
-/// output's.
-pub(crate) fn layout(score: &crate::model::Built, style: &Style, page: &PageOut, opts: &Options, scope: u32) -> Output {
-    if opts.text_extents.is_empty() {
-        return crate::incremental::layout(score, style, page, opts);
+/// A score laid out by the estimates, to finish once its texts are measured.
+pub(crate) struct Estimated {
+    score: Built,
+    laid: Arc<Laid>,
+    /// The score built again with its long bars divided between systems,
+    /// when the first layout found any (see [`crate::split_long_bars`]).
+    split: Option<(Built, Arc<Laid>)>,
+}
+
+/// What a score is laid out with.
+#[derive(Clone, Copy)]
+pub(crate) struct Setting<'a> {
+    pub style: &'a Style,
+    pub page: &'a PageOut,
+    /// Without measured extents.
+    pub opts: &'a Options,
+}
+
+impl Setting<'_> {
+    fn layout(&self, score: &Built) -> Arc<Laid> {
+        crate::incremental::layout(score, self.style, self.page, self.opts)
     }
-    let mut own = Options { text_extents: BTreeMap::new(), ..opts.clone() };
-    let out = crate::incremental::layout(score, style, page, &own);
-    // Only this score's texts, so that a text changed in another movement
-    // leaves this one's cached layout valid.
+
+    /// The layout with the measured extents that matter to it, if any do.
+    fn measured(&self, score: &Built, laid: &Laid, own: Option<BTreeMap<String, Extent>>) -> Output {
+        let Some(own) = own else { return laid.out.clone() };
+        with_extents(&own, || {
+            // (Without the caches, the long way, which the tests compare with.)
+            if laid.spaced_by(&current()) || crate::incremental::bypassed() {
+                let opts = Options { text_extents: own.clone(), ..self.opts.clone() };
+                return crate::incremental::layout(score, self.style, self.page, &opts).out.clone();
+            }
+            laid.redrawn(score, self.style, self.page, self.opts)
+        })
+    }
+}
+
+impl Estimated {
+    /// Lay out `score`. `build` builds it again with other options.
+    pub fn new(score: Built, with: Setting, build: impl FnOnce(&Options) -> Built) -> Self {
+        let laid = with.layout(&score);
+        let split = crate::split_long_bars(&laid.out, with.opts, build).map(|s| {
+            let laid = with.layout(&s);
+            (s, laid)
+        });
+        Estimated { score, laid, split }
+    }
+
+    /// The engraving with the host's measured extents where they differ from
+    /// the estimates, and the score it shows. `scope` is where the score's
+    /// rule scopes start in the output's.
+    pub fn output(&self, with: Setting, extents: &BTreeMap<String, Extent>, scope: u32, build: impl FnOnce(&Options) -> Built) -> (Output, Built) {
+        let own = differing(&self.laid.out, extents, scope);
+        // Which bars are too long goes by the spacing, which few texts change.
+        let respaced = own.as_ref().is_some_and(|own| with_extents(own, || self.laid.spaced_by(&current())));
+        if let Some((score, laid)) = self.split.as_ref().filter(|_| !respaced) {
+            return (with.measured(score, laid, differing(&laid.out, extents, scope)), score.clone());
+        }
+        let out = with.measured(&self.score, &self.laid, own);
+        match respaced.then(|| crate::split_long_bars(&out, with.opts, build)).flatten() {
+            Some(score) => {
+                let laid = with.layout(&score);
+                (with.measured(&score, &laid, differing(&laid.out, extents, scope)), score)
+            }
+            None => (out, self.score.clone()),
+        }
+    }
+}
+
+/// The measured extents of the texts of `out`, laid out by the estimates, by
+/// the keys its layout asks for. `None` if none differs from its estimate.
+///
+/// Only this score's texts, so that a text changed in another movement leaves
+/// this one's cached layout valid.
+fn differing(out: &Output, extents: &BTreeMap<String, Extent>, scope: u32) -> Option<BTreeMap<String, Extent>> {
+    if extents.is_empty() {
+        return None;
+    }
+    let mut own = BTreeMap::new();
     let mut differs = false;
     for t in out.systems.iter().flat_map(|s| &s.texts) {
         let (Some((key, size)), Some(asked)) = (t.probe, request_key(t, scope)) else { continue };
-        let Some(e) = opts.text_extents.get(&name(asked)).filter(|e| e.is_finite()) else { continue };
+        let Some(e) = extents.get(&name(asked)).filter(|e| e.is_finite()) else { continue };
         // An ossia staff is laid out at full size and then reduced.
         let e = e.scaled(size / t.size);
         differs |= e.differs(&Text { style: t.style, markup: t.markup, ..Text::plain(t.role, 0, &t.text, size) }.guess());
-        own.text_extents.insert(name(key), e);
+        own.insert(name(key), e);
     }
-    if differs { crate::incremental::layout(score, style, page, &own) } else { out }
+    differs.then_some(own)
 }
 
 /// The texts of an engraving for the host to measure, with what it needs to

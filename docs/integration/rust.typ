@@ -60,7 +60,7 @@ let svg = out.to_combined_svg(4.0, 8.0); // standalone SVG of all systems
   [`model::build(...)`],
   [the semantic score (pitches, bars, voices, spans)],
   [`layout::engrave(...)`],
-  [spacing, line breaking and drawing],
+  [spacing, line breaking and drawing, as a `Laid` whose `out` is the engraving],
   [`Style::docs()`, `Style::keys()`, `Style::resolve(layers)`],
   [the style system],
   [`commands::COMMANDS`, `instruments::INSTRUMENTS`],
@@ -153,9 +153,9 @@ baseline, in staff spaces (in JSON, `[width, above, below]`).
 texts line up. For a text whose request has `framed: true`, which goes in an
 enclosure, `below` is 0.25 em plus only what a show rule adds.
 
-The first engraving is memoized, and a movement is laid out again only when one
-of its texts is not as large as estimated. Texts without an extent keep their
-estimate.
+The second engraving starts from the first, which is memoized: only the systems
+with a text that is not as large as estimated are drawn again. Texts without an
+extent keep their estimate.
 
 = The output
 <the-output>
