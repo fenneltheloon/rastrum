@@ -149,6 +149,135 @@ The `pedals` style group holds the defaults. `#set pedals(…)` changes them, an
   [size of the diagram],
 )
 
+= Lever harps
+<lever-harps>
+A lever harp (`lever-harp`, also `celtic-harp`, `folk-harp` and `irish-harp`) has no
+pedals. Each string has a lever at its top, which raises that one string by a
+semitone and leaves the other octaves alone. With every lever down, the strings
+sound the scale the harp is tuned to, usually E♭ major: an E string then plays
+E♭ or E♮, and an F string F♮ or F♯. For a harp tuned another way, set
+`levers.tuning`: `#set levers(tuning: "c")`.
+
+`#levers("…")` sets the levers from its point in the music on. Strings are
+spelled like notes, as in `#pedals`:
+
+- #strong[with an octave], `f#4`, one string (C4 is middle C);
+- #strong[without one], `f#`, every string of that letter.
+
+```rastrum
+#key(g, major)
+#time(4/4)
+#part(lever-harp)[
+  #staff[ g'4 a b d | r4 #levers("c#6") b c# d | #levers("cn6") c2 a | g1 ]
+  #staff[ g,2 d' | g1 | r4 #levers("f3") fn2. | g1 ]
+]
+```
+
+A change of one string is printed as a hollow diamond at the string's pitch,
+with the accidental its lever gives it: the usual sign in lever harp music for a
+lever to move, not a note to play. It goes just before the note or rest after
+the command, so write it where a hand is free, often in a rest. A change to
+every string of a letter is printed as a name, F♯, between the staves.
+
+All seven letters make a full setting, printed as note names. Single strings can
+differ from the rest: `#levers("c d eb f# g a bb f4")` raises every F but the one
+above middle C. As for a pedal harp, a part without a full setting before its
+first note gets one worked out from the music and the key signature, and
+`#levers(auto)` asks for one at a new section.
+
+Every note is checked against its own string's lever. The warning says which lever
+to move:
+
+```text
+warning[W0026]: C♯6 needs its lever up
+ --> harp.ras:3:43
+  |
+3 |   #staff[ g'4 a b d | r4 #levers("c#5") b c# d ]
+  |                                           ^^ this string is C♮ here
+  |
+  = help: change it before this note: `#levers("c#6")`
+```
+
+A note that no lever gives, such as D♭ on a harp tuned to E♭ major, gets a
+warning that suggests another tuning.
+
+`show: names` prints a change as names with the octave, F♯4, and `show: none`
+moves the levers silently. `placement` puts the names `between` the staves,
+`above` or `below`. The `levers` style group holds the defaults, and `#show levers: set text(…)`
+styles the names:
+
+#table(
+  columns: 3,
+  table.header([Setting], [Default], [Choices]),
+  [`levers.tuning`],
+  [`eb`],
+  [`c`, `f`, `bb`, `eb`, `ab`, `db`, `gb`, `cb`: the major key with every lever down],
+  [`levers.opening`],
+  [`names`],
+  [`names`, `none`: how a full setting is printed],
+  [`levers.changes`],
+  [`diamonds`],
+  [`diamonds`, `names`, `none`: how a change of single strings is printed],
+  [`levers.placement`],
+  [`between`],
+  [`between`, `above`, `below`],
+  [`levers.check`],
+  [`warn`],
+  [`warn`, `off`],
+  [`levers.scale`],
+  [1.0],
+  [size of the diamonds],
+)
+
+= Salzedo's harp signs
+<salzedo-signs>
+Carlos Salzedo's _Modern Study of the Harp_ gave the harp's special effects signs
+of their own. `#salzedo(…)` puts one at the note, rest or spacer before it, on any
+harp:
+
+```rastrum
+#time(4/4)
+#part(harp)[
+  #staff[ c'2 #salzedo(whistling) e #salzedo(timpanic) | g2 #salzedo(tam-tam) r #salzedo(damp-both) | c,2 #salzedo(string-noise) e' #salzedo(aeolian-up) ]
+  #staff[ c,1 #salzedo(thunder) | c2 r | c1 #salzedo(damp-low, placement: below) ]
+]
+```
+
+Signs go above the staff. The two that stop the strings with both hands, `muffle`
+and `damp-both`, go between the staves, and `string-noise` goes on the stem.
+`placement: above`, `below` or `between` moves a sign. Written after a rest or a spacer,
+a damping sign stands exactly where the strings are to be damped. Few players
+know every sign, so explain each one in words where it first appears:
+`c4^"whistling sounds" #salzedo(whistling)`.
+
+#table(
+  columns: 2,
+  table.header([Write], [Meaning]),
+  [`suppleness`], [slide with suppleness],
+  [`oboic-flux`], [oboic flux],
+  [`thunder`], [thunder effect],
+  [`whistling`], [whistling sounds],
+  [`metallic`, `metallic-one-string`], [metallic sounds; on one string],
+  [`tam-tam`], [tam-tam sounds],
+  [`upper-end`], [play at the upper end of the strings],
+  [`timpanic`], [timpanic sounds],
+  [`fluidic-left`, `fluidic-right`], [fluidic sounds, left or right hand],
+  [`aeolian-up`, `aeolian-down`], [ascending or descending aeolian chords],
+  [`isolated`], [isolated sounds],
+  [`snare-drum`], [snare drum effect],
+  [`muffle`], [muffle totally],
+  [`damp-both`], [damp with both hands],
+  [`damp-low`], [damp only the low strings],
+  [`damp-below`, `damp-above`], [damp the strings below or above],
+  [`metal-rod`], [play with a metal rod],
+  [`tuning-key`, `tuning-key-handle`, `tuning-key-shank`], [play with the tuning key, its handle or its shank],
+  [`tuning-key-gliss`], [glissando made by retuning with the key],
+  [`string-noise`], [string noise, on the stem],
+)
+
+The signs are the glyphs of the music font from U+E684 on, and
+`articulations.scale` sets their size.
+
 = Organ registration
 <organ-registration>
 Organ music marks which division (manual or pedal) each staff plays and which

@@ -414,6 +414,7 @@ pub static INSTRUMENTS: &[Instrument] = &[
     two_hands(inst("harpsichord", &["hpsd", "cembalo"], "Harpsichord", "Hpsd.", Keyboard, "early", &[Treble, Bass], P1, (29, 89))),
     two_hands(inst("celesta", &["cel"], "Celesta", "Cel.", Keyboard, "orchestral", &[Treble, Bass], UP_8, (60, 108))),
     two_hands(inst("harp", &["hp"], "Harp", "Hp.", PluckedStrings, "orchestral", &[Treble, Bass], P1, (23, 104))),
+    two_hands(inst("lever-harp", &["celtic-harp", "folk-harp", "irish-harp"], "Lever Harp", "L. Hp.", PluckedStrings, "folk", &[Treble, Bass], P1, (36, 96))),
     two_hands(inst("electric-piano", &["rhodes", "epiano"], "Electric Piano", "E. Pno.", Keyboard, "jazz/popular", &[Treble, Bass], P1, (28, 103))),
     reads(inst("drawbar-organ", &["hammond-organ", "hammond", "jazz-organ"], "Drawbar Organ", "Org.", Keyboard, "jazz/popular", &[Treble, Bass], P1, (36, 96)), &[Treble, Bass]),
     two_hands(inst("keyboard", &["keys"], "Keyboard", "Kbd.", Keyboard, "popular", &[Treble, Bass], P1, (21, 108))),

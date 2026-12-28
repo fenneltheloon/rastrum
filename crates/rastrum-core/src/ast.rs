@@ -359,6 +359,8 @@ pub enum Articulation {
     Open,
     Stopped,
     Snap,
+    /// `#salzedo(thunder)`: a harp technique's sign, and where it goes.
+    Harp(&'static crate::salzedo::HarpSign, crate::salzedo::SignPlace),
     Breath,
     /// Bow retake: a comma above the staff after the note.
     Retake,
@@ -612,6 +614,8 @@ pub enum Command {
     ChangeInstrument { id: String, name: Option<String>, short: Option<String>, staff: Option<StaffChange> },
     /// `#pedals("d c# bb | eb f g a")`: harp pedals from here on.
     Pedals(PedalSpec),
+    /// `#levers("f#4")`: a lever harp's levers from here on.
+    Levers(LeverSpec),
     /// `#drawbars("88 8000 000", manual: lower)`: a drawbar organ's setting
     /// from here on.
     Drawbars(DrawbarSpec),
@@ -731,6 +735,22 @@ pub struct PedalSpec {
     /// The rules in music it is under (see [`ScopeNode`]).
     pub scope: u32,
     pub span: Span,
+}
+
+/// A lever harp's setting or change: `#levers("c d eb f g a bb")`, `#levers("f#4")`.
+#[derive(Clone, Debug, Default, Hash, PartialEq)]
+pub struct LeverSpec {
+    /// Diatonic step (0 = C … 6 = B), alteration (-1, 0, 1) and octave;
+    /// without an octave, every string of that letter.
+    pub levers: Vec<(u8, i8, Option<i8>)>,
+    /// `#levers(auto)`: a full setting worked out from the music that follows.
+    pub auto: bool,
+    /// `show:` `diamonds`, `names` or `none`; `None`: the style's choice.
+    pub show: Option<String>,
+    /// `placement:` of the names: `between`, `above` or `below`.
+    pub placement: Option<String>,
+    /// The rules in music it is under (see [`ScopeNode`]).
+    pub scope: u32,
 }
 
 /// A drawbar organ setting: `#drawbars("88 8000 000")`.

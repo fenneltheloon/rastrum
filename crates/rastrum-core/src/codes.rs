@@ -494,7 +494,7 @@ message.
 Close the strong emphasis: `#markup[*dolce*]`. Plain text in quotes,
 `c4^"dolce"`, is not markup.
 "##;
-E0205, "invalid harp pedals", r##"`#pedals` takes the harp's pedals spelled like notes: a letter and `#`, `b`
+E0205, "invalid harp pedals or levers", r##"`#pedals` takes the harp's pedals spelled like notes: a letter and `#`, `b`
 or `n` (or nothing, for natural). All seven make a full setting; fewer make a
 change. Each pedal can be given once, and a harp pedal is only flat, natural
 or sharp.
@@ -505,6 +505,13 @@ or sharp.
 
 ```rastrum
 #part(harp)[ #pedals("d c# b | e f g a") c1 ]
+```
+
+`#levers` takes the strings of a lever harp in the same spelling, with an
+octave for a single string:
+
+```rastrum
+#part(lever-harp)[ #levers("f#4") f#'1 ]
 ```
 "##;
 E0206, "invalid organ mark", r##"`#manual` and `#stops(division: …)` take a division (`gt`, `sw`, `ch`,
@@ -920,6 +927,22 @@ To show tuplets of rests as they are written, without this warning, set
 #set tuplets(rests: written)
 #part(flute)[ c4 d e f | #tuplet(3)[ r2 r r ] | g1 ]
 ```
+"##;
+W0026, "harp levers cannot play this note", r##"Each string of a lever harp has a lever of its own, which raises that string
+by a semitone. With the usual tuning in E♭ major (`levers.tuning`), an F
+string plays F♮ with its lever down and F♯ with it up. A written note needs its string's lever in
+the right position, octave by octave: change it before the note with `#levers`.
+
+```rastrum
+#part(lever-harp)[ #levers("c d e f g a b") c'4 d e f# ]
+```
+
+```rastrum
+#part(lever-harp)[ #levers("c d e f# g a b") c'4 d e f# ]
+```
+
+A note that no lever gives (D♭ on a string tuned to D♮) needs another spelling
+or another tuning.
 "##;
 }
 

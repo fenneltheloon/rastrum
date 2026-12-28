@@ -638,6 +638,15 @@ style_group!(PedalStyle, "pedals", "Harp pedals", "How harp pedal settings (`#pe
     scale: f64 = 1.0; "Size of the pedal diagram."
 });
 
+style_group!(LeverStyle, "levers", "Harp levers", "How a lever harp is tuned, and how its lever settings (`#levers`) are printed and checked." {
+    tuning: String = s("eb"); "The major key the harp is tuned to with every lever down: `c`, `f`, `bb`, `eb`, `ab`, `db`, `gb` or `cb`. Each lever raises its string by a semitone."
+    opening: String = s("names"); "A full setting (every string, as at the start): `names` (C♮ D♮ E♭ F♯ G♮ A♮ B♭) or `none`."
+    changes: String = s("diamonds"); "A change of single strings: `diamonds` (a hollow diamond with an accidental, on the staff at the string's pitch), `names` (F♯4) or `none`. A change to every string of a letter is always a name (F♯)."
+    placement: String = s("between"); "Where the names go: `between` the harp's two staves, `above` or `below` the staff the setting is written in."
+    check: String = s("warn"); "Check every note of a lever harp against its levers: `warn` gives a warning for a note they cannot play; `off` checks nothing."
+    scale: f64 = 1.0; "Size of the diamonds."
+});
+
 style_group!(DrawbarStyle, "drawbars", "Drawbars", "How drawbar organ settings (`#drawbars`) are printed." {
     show: String = s("diagram"); "`diagram` (nine bars, each pulled out as far as its setting), `numbers` (the registration number, 88 8000 000) or `both`."
     shading: bool = true; "Shade the bars by group, as on the instrument: the brown sub-harmonics (16′, 5⅓′) hatched, the black upper harmonics filled, the white ones outlined. `false`: every bar outlined."
@@ -779,6 +788,7 @@ pub struct Style {
     pub techniques: TechniqueStyle,
     pub capo: CapoStyle,
     pub pedals: PedalStyle,
+    pub levers: LeverStyle,
     pub drawbars: DrawbarStyle,
     pub instruments: InstrumentStyle,
     pub movements: MovementStyle,
@@ -837,6 +847,7 @@ impl Style {
             TechniqueStyle::group_doc(),
             CapoStyle::group_doc(),
             PedalStyle::group_doc(),
+            LeverStyle::group_doc(),
             DrawbarStyle::group_doc(),
             InstrumentStyle::group_doc(),
             MovementStyle::group_doc(),
@@ -1055,6 +1066,7 @@ const CATEGORY_OF_GROUP: &[(&str, Category)] = {
         ("techniques", Engraving),
         ("capo", Notation),
         ("pedals", Notation),
+        ("levers", Notation),
         ("drawbars", Notation),
         ("instruments", Notation),
         ("movements", Layout),
@@ -1138,6 +1150,8 @@ const CATEGORY_OF_KEY: &[(&str, Category)] = {
         ("pedals.stack", Engraving),
         ("pedals.enclosure", Engraving),
         ("pedals.scale", Engraving),
+        ("levers.placement", Engraving),
+        ("levers.scale", Engraving),
         ("drawbars.shading", Engraving),
         ("drawbars.scale", Engraving),
         ("movements.numbers", Engraving),
@@ -1325,6 +1339,11 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("pedals.stack", &["line", "feet"]),
     ("pedals.enclosure", &["none", "box", "circle"]),
     ("pedals.check", &["warn", "off"]),
+    ("levers.tuning", crate::levers::TUNINGS),
+    ("levers.opening", &["names", "none"]),
+    ("levers.changes", &["diamonds", "names", "none"]),
+    ("levers.placement", &["between", "above", "below"]),
+    ("levers.check", &["warn", "off"]),
     ("drawbars.show", &["diagram", "numbers", "both"]),
     ("accidentals.double-cancellation", &["modern", "archaic"]),
     ("accidentals.altered-unisons", &["split-stem", "single-stem"]),
