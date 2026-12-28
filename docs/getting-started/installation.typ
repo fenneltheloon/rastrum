@@ -98,7 +98,7 @@ The choice is greyed out when no suitable `typst` is on your `PATH`.
   [copies the preview and export tasks to your user `tasks.json`],
   [#emph[Install Dev Extension] from Zed],
   [JetBrains IDEs],
-  [adds #emph[Tools → External Tools → Rastrum] (preview, export, profile) to each IDE],
+  [adds #emph[Tools → External Tools → Rastrum] (preview, export to PDF and MusicXML, profile) to each IDE],
   [the TextMate bundle and the LSP4IJ template],
   [Helix],
   [adds Rastrum to `languages.toml`, links the queries and builds the grammar],

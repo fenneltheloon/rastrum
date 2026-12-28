@@ -112,7 +112,8 @@ pub struct Chord {
 }
 
 impl Chord {
-    fn new(root: Note) -> Chord {
+    /// The major triad on `root`.
+    pub(crate) fn major(root: Note) -> Chord {
         Chord { root, quality: Quality::Major, seventh: Seventh::None, top: 0, six: false, sus: Sus::None, alterations: vec![], adds: vec![], omits: vec![], alt: false, bass: None, implied_flat5: false }
     }
     fn six_nine(&self) -> bool {
@@ -120,7 +121,7 @@ impl Chord {
     }
     /// The same chord with another bass note (or none): for "the same chord
     /// over a new bass".
-    fn without_bass(&self) -> Chord {
+    pub(crate) fn without_bass(&self) -> Chord {
         Chord { bass: None, ..self.clone() }
     }
 }
@@ -305,7 +306,7 @@ fn parse_chord(s: &str) -> Option<Chord> {
     let c: Vec<char> = body.trim().chars().collect();
     let mut i = 0;
     let root = parse_note(&c, &mut i)?;
-    let mut ch = Chord::new(root);
+    let mut ch = Chord::major(root);
     ch.bass = bass;
     let mut p = Reader { c, i, depth: 0 };
     let mut first = true;

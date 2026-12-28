@@ -30,6 +30,7 @@ pub mod layout;
 pub mod levers;
 pub mod measure;
 pub mod model;
+pub mod musicxml;
 pub mod noteheads;
 pub mod parser;
 pub mod pitch;

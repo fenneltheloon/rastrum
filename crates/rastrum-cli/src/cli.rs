@@ -242,11 +242,13 @@ struct Input {
 #[derive(ClapArgs, Debug)]
 #[command(next_help_heading = "Output")]
 struct Output {
-    /// Output file (.pdf, .svg or .png); default: the input with .pdf
+    /// Output file (.pdf, .svg, .png, .musicxml or .mxl); default: the input
+    /// with .pdf. MusicXML holds one movement a file: a work with several
+    /// gives a file for each, `score-1-allegro.musicxml`
     #[arg(short, long, value_name = "PATH")]
     output: Option<PathBuf>,
     /// Output format (default: from the output's extension)
-    #[arg(short, long, value_name = "FORMAT", value_parser = ["pdf", "svg", "png"])]
+    #[arg(short, long, value_name = "FORMAT", value_parser = ["pdf", "svg", "png", "musicxml", "mxl"])]
     format: Option<String>,
     /// Resolution for PNG output
     #[arg(long, value_name = "N", default_value_t = 144.0)]

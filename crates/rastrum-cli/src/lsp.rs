@@ -25,7 +25,7 @@
 //! | `rastrum.preview` | uri | `{ url }`: starts (or retargets) the preview |
 //! | `rastrum.stopPreview` | | |
 //! | `rastrum.reveal` | uri, position | highlights the note at the position in the preview |
-//! | `rastrum.export` | uri, format (`pdf`, `svg`, `png`) | `{ path }` |
+//! | `rastrum.export` | uri, format (`pdf`, `svg`, `png`, `musicxml`, `mxl`) | `{ path }`; for MusicXML also `paths`, a file for each movement |
 //! | `rastrum.exportParts` | uri | `{ path }`: the full score and every part score |
 //! | `rastrum.profile` | uri | `{ markdown }` |
 //! | `rastrum.templates` | | the score templates |
@@ -763,6 +763,11 @@ impl Server {
                 args.format = Some(fmt.clone());
                 crate::fonts::configure_project(args.font_config());
                 args.output = Some(out.clone());
+                if crate::musicxml::is_format(&fmt) {
+                    // A work with movements gives a file for each.
+                    let files = crate::musicxml::compile(&args, &out, &fmt)?;
+                    return Ok(json!({ "path": files[0], "paths": files }));
+                }
                 let doc = crate::document(&args).map_err(|e| crate::watch::strip_ansi(e.strip_prefix(crate::RENDERED).unwrap_or(&e)))?;
                 doc.export(&out, &fmt, args.ppi)?;
                 Ok(json!({ "path": out }))
@@ -1246,6 +1251,10 @@ mod tests {
         let out = c.request("workspace/executeCommand", json!({ "command": "rastrum.exportParts", "arguments": [c.uri("parts/flute.ras")] }));
         assert_eq!(out["path"], json!(c.dir.join("build/b.parts")));
         assert!(c.dir.join("build/b.pdf").is_file() && c.dir.join("build/b.parts/flute.pdf").is_file());
+        // MusicXML of one file, next to it.
+        let out = c.request("workspace/executeCommand", json!({ "command": "rastrum.export", "arguments": [c.uri("b.ras"), "musicxml"] }));
+        assert_eq!(out, json!({ "path": c.dir.join("b.musicxml"), "paths": [c.dir.join("b.musicxml")] }));
+        assert!(std::fs::read_to_string(c.dir.join("b.musicxml")).unwrap().contains("<score-partwise version=\"4.0\">"));
         c.stop();
     }
 

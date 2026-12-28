@@ -26,7 +26,8 @@ Settings (in `settings.json`):
 
 `"updateOn": "save"` checks and updates the preview only when you save.
 
-Zed has no buttons for extensions, so the preview and exports are tasks:
+Zed has no buttons for extensions, so the preview and exports (PDF, SVG,
+PNG, MusicXML) are tasks:
 copy `tasks.json` from this folder into `.zed/tasks.json` of your project
 (or your user tasks) and run them with *task: spawn*. `rastrum preview
 --jump "zed {file}:{line}:{column}"` opens the note you click in Zed.

@@ -77,6 +77,7 @@
     - #chapter("integration/live-preview.typ")[Live preview]
     - #chapter("integration/editors.typ")[Editors]
     - #chapter("integration/language-server.typ")[Language server]
+    - #chapter("integration/musicxml.typ")[MusicXML export]
     - #chapter("integration/typst.typ")[Typst package]
     - #chapter("integration/rust.typ")[Rust library]
     - #chapter("integration/mdbook.typ")[Documentation preprocessor]
