@@ -8,7 +8,7 @@ the key, a note's name can be written inside its head, and any note can be
 drawn in colour. Each of these is a setting of the `noteheads` group (and
 `notes.color` for colour), so it can be set for the whole score, and also in
 music, from where it is written to the end of the block it is in. One note or
-one passage changes with `#notehead(…)`.
+one passage changes with `#notehead(…)[…]`.
 
 #table(
   columns: 2,
@@ -27,9 +27,9 @@ one passage changes with `#notehead(…)`.
   [notes and rests in blue],
   [`#set noteheads(color: red)`],
   [noteheads in red, stems and the rest unchanged],
-  [`c4 #notehead(x)`],
+  [`#notehead(x)[c4]`],
   [one note's heads],
-  [`<c g' #notehead(diamond)>`],
+  [`<c #notehead(diamond)[g']>`],
   [one head of a chord],
   [`#notehead(slash)[ c4 c c c ]`],
   [a passage],
@@ -37,14 +37,14 @@ one passage changes with `#notehead(…)`.
 
 = Notehead shapes
 <notehead-shapes>
-`#notehead(shape)` after a note or chord changes its heads; inside a chord,
-after a pitch, it changes that pitch's head only, as for an artificial
-harmonic. With music in brackets it changes every note of the passage:
+`#notehead(shape)[…]` changes the heads of the notes in its brackets, be it one
+note, a chord or a passage. Inside a chord it goes round the pitches whose heads
+change, as for an artificial harmonic:
 
 ```rastrum
 #part(violin)[
-  c4 #notehead(x) d e #notehead(triangle) f |
-  <c g' #notehead(diamond)>2 <d a' #notehead(diamond)> |
+  #notehead(x)[c4] d #notehead(triangle)[e] f |
+  <c #notehead(diamond)[g']>2 <d #notehead(diamond)[a']> |
   #notehead(slash)[ b4 b b b ] | c1 |.
 ]
 ```
@@ -137,14 +137,15 @@ as in Typst: a name (`red`, `blue`, `navy`, `green`, …), `rgb("#c00")`,
 `rgb(200, 0, 0)`, `luma(40%)` or a hex string, `"#cc0000"`. `auto` is the
 default, black, or the colour of what it belongs to.
 
-`#notehead(color: …)` colours one note's heads, or with music in brackets the
-whole notes of a passage, stems and all. In music, `#set notes(color: …)` and
-`#set noteheads(color: …)` colour the notes from there on:
+`#notehead(color: …)[…]` colours the heads of the notes in its brackets, and
+`#note(color: …)[…]` the whole notes, stems and all. In music,
+`#set notes(color: …)` and `#set noteheads(color: …)` colour the notes from there
+on:
 
 ```rastrum
 #part(flute)[
-  c4 d #notehead(color: red) e f |
-  #notehead(color: blue)[ g8 a b c ] d4 r |
+  c4 #notehead(color: red)[d] e f |
+  #note(color: blue)[ g8 a b c ] d4 r |
   #set noteheads(color: green)
   e4 d c2 |.
 ]

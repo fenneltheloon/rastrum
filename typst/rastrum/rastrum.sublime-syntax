@@ -111,7 +111,7 @@ contexts:
           pop: true
         - include: block-comment
   chord:
-    - match: '(?<![-#<>])<(?=[^\s@()\[\]|#])'
+    - match: '(?<![-#<>])<(?=[^\s@()\[\]|#]|#(?:notehead|head|accidental)\b)'
       captures:
         0: punctuation.definition.chord.begin.rastrum
       push:
@@ -121,23 +121,34 @@ contexts:
             2: constant.numeric.duration.rastrum
             3: keyword.operator.articulation.rastrum
           pop: true
-        - include: comments
-        - match: '(#(?:notehead|head|accidental))(?=\()'
+        - include: chord-notes
+  chord-notes:
+    - include: comments
+    - match: '(#(?:notehead|head|accidental))(?=[(\[])'
+      captures:
+        1: support.function.command.rastrum
+      push:
+        - match: '(?<=\])|(?<=\))(?!\[)|(?=[|\]>])'
+          pop: true
+        - include: arguments
+        - match: '\['
           captures:
-            1: support.function.command.rastrum
+            0: punctuation.section.brackets.begin.rastrum
           push:
-            - match: '(?<=\))'
+            - match: '(\])|(?=[|>])'
+              captures:
+                1: punctuation.section.brackets.end.rastrum
               pop: true
-            - include: arguments
-        - match: '(?<=\S)[\^_-](?:\d+|[tT]\d*|[hRL])(?:-(?:\d+|[tT]\d*|[hRL]))*(?![A-Za-z0-9.])'
-          scope: constant.numeric.fingering.rastrum
-        - match: '(?<=\S)\+[pimacex1-5]+(?![A-Za-z0-9])'
-          scope: constant.numeric.fingering.rastrum
-        - include: tab-note
-        - include: pitch
-        - include: drum
-        - match: '~'
-          scope: keyword.operator.tie.rastrum
+            - include: chord-notes
+    - match: '(?<=\S)[\^_-](?:\d+|[tT]\d*|[hRL])(?:-(?:\d+|[tT]\d*|[hRL]))*(?![A-Za-z0-9.])'
+      scope: constant.numeric.fingering.rastrum
+    - match: '(?<=\S)\+[pimacex1-5]+(?![A-Za-z0-9])'
+      scope: constant.numeric.fingering.rastrum
+    - include: tab-note
+    - include: pitch
+    - include: drum
+    - match: '~'
+      scope: keyword.operator.tie.rastrum
   chord-symbol:
     - match: '(?<![A-Za-z0-9#])(?:(?:N\.C\.?|NC)(?=[\s|\])\"]|$)|\([A-G](?:[^\s()\[\]\"|/]|/(?![/*])|\([^()\[\]\"\n]*\))*(?:\|[A-G](?:[^\s()\[\]\"|/]|/(?![/*])|\([^()\[\]\"\n]*\))*)*\)|[A-G](?:[^\s()\[\]\"|/]|/(?![/*])|\([^()\[\]\"\n]*\))*(?:\|[A-G](?:[^\s()\[\]\"|/]|/(?![/*])|\([^()\[\]\"\n]*\))*)*(?:[ \t]+(?:ped\.?|pedal|bass|only|root|ionian|dorian|phrygian|lydian dominant|lydian|mixolydian|aeolian|locrian|melodic minor|harmonic minor|whole tone)(?![A-Za-z]))?)'
       scope: string.unquoted.chord.rastrum

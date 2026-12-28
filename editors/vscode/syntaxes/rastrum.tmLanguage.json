@@ -548,7 +548,7 @@
     },
     "chord": {
       "comment": "`<c e g>4`. `|` and `]` cannot be in a chord, so an unfinished one ends there.",
-      "begin": "(?<![-#<>])<(?=[^\\s@()\\[\\]|#])",
+      "begin": "(?<![-#<>])<(?=[^\\s@()\\[\\]|#]|#(?:notehead|head|accidental)\\b)",
       "beginCaptures": {"0": {"name": "punctuation.definition.chord.begin.rastrum"}},
       "end": "(>)((?:128|64|32|16|8|4|2|1|0)(?!\\d)\\.*)?((?:[*>]|[\\^_](?![\\\"]|#(?:markup|text|fingering|finger)\\b|(?:\\d+|[tT]\\d*|[hRL])(?![A-Za-z0-9.])))*)|(?=[|\\]])",
       "endCaptures": {
@@ -556,13 +556,26 @@
         "2": {"name": "constant.numeric.duration.rastrum"},
         "3": {"name": "keyword.operator.articulation.rastrum"}
       },
+      "patterns": [{"include": "#chord-notes"}]
+    },
+    "chord-notes": {
       "patterns": [
         {"include": "#comments"},
         {
-          "begin": "(#(?:notehead|head|accidental))(?=\\()",
+          "comment": "Round some of the chord's notes: `#accidental(dx: -0.3)[eb]`.",
+          "begin": "(#(?:notehead|head|accidental))(?=[(\\[])",
           "beginCaptures": {"1": {"name": "support.function.command.rastrum"}},
-          "end": "(?<=\\))",
-          "patterns": [{"include": "#arguments"}]
+          "end": "(?<=\\])|(?<=\\))(?!\\[)|(?=[|\\]>])",
+          "patterns": [
+            {"include": "#arguments"},
+            {
+              "begin": "\\[",
+              "beginCaptures": {"0": {"name": "punctuation.section.brackets.begin.rastrum"}},
+              "end": "(\\])|(?=[|>])",
+              "endCaptures": {"1": {"name": "punctuation.section.brackets.end.rastrum"}},
+              "patterns": [{"include": "#chord-notes"}]
+            }
+          ]
         },
         {
           "name": "constant.numeric.fingering.rastrum",

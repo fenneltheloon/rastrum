@@ -372,6 +372,14 @@ pub fn merge_marks(list: &mut Vec<(Obj, Tweak)>, other: &[(Obj, Tweak)]) {
     }
 }
 
+/// The adjustment `inner`, inside `outer`.
+pub fn nest(inner: Tw, outer: Option<&Tweak>) -> Tw {
+    match outer {
+        Some(o) => Some(Box::new(inner.map_or_else(Tweak::default, |t| *t).within(o))),
+        None => inner,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

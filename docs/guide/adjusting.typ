@@ -70,38 +70,45 @@ A mark given music in brackets goes on each note of it, with its options:
 
 = Notes and their parts
 <notes-and-their-parts>
-`#note` adjusts the note or chord before it, with everything on it, or each note
-of the music in its brackets. The parts of a note have names of their own:
+The notes go in the brackets, written as they always are, and the name says
+what of them is adjusted: `#note(color: red)[c4]` is a red C, and
+`#stem(color: red)[c4]` a C with a red stem. The brackets hold one note or as many
+as you like, and each of them is adjusted:
 
 #table(
-  columns: 2,
-  table.header([Command], [Its own options]),
-  [`#note`], [],
-  [`#rest`], [],
-  [`#notehead`], [a shape, `parentheses` (see #cross-link("/guide/noteheads.typ")[Noteheads])],
-  [`#accidental`], [`parentheses`, `brackets`],
-  [`#stem`], [`up`, `down` or `auto`, and `length` in staff spaces],
-  [`#flag`], [],
-  [`#beam`], [`direction`, `thickness`],
-  [`#dots`], [],
+  columns: 3,
+  table.header([Write], [What it adjusts], [Its own options]),
+  [`#note(…)[c4]`], [the note or chord, with everything on it], [],
+  [`#rest(…)[r4]`], [the rest], [],
+  [`#notehead(…)[c4]`], [its noteheads], [a shape, `parentheses` (see #cross-link("/guide/noteheads.typ")[Noteheads])],
+  [`#accidental(…)[f#4]`], [its accidentals], [`parentheses`, `brackets`],
+  [`#stem(…)[c4]`], [its stem], [`up`, `down` or `auto`, and `length` in staff spaces],
+  [`#flag(…)[c8]`], [its flag], [],
+  [`#dots(…)[c4.]`], [its augmentation dots], [],
+  [`#beam(…)[ c8 d ]`], [the beam over the notes, as `[c8 d]` is], [`direction`, `thickness`],
 )
 
 ```rastrum
 #part(oboe)[
-  c4 d #note(scale: 0.7) e #note(color: red) f# #accidental(brackets: true) |
-  g8. #dots(dx: 0.3) a16 r4 #rest(dy: -1) #note(opacity: 40%)[ g8 f e d ] |
-  c8 #beam(color: blue, thickness: 0.7) d e f #notehead(parentheses: true) c4 #stem(length: 6) d |.
+  c4 #note(scale: 0.7)[d] #note(color: red)[e] #accidental(brackets: true)[f#] |
+  #dots(dx: 0.3)[g8.] a16 #rest(dy: -1)[r4] #note(opacity: 40%)[ g8 f e d ] |
+  #beam(color: blue, thickness: 0.7)[ c8 d e #notehead(parentheses: true)[f] ] #stem(length: 6)[c4] d |.
 ]
 ```
 
-Inside a chord, `#accidental` and `#notehead` go after the note they adjust:
+The commands go inside one another, as above, and inside a slur or a beam. The
+notes are read as they would be without them, so octaves and note values carry on
+from the note before. What is written on a note can go in the brackets or after
+them: `#note(scale: 0.7)[c4]-p` is `#note(scale: 0.7)[c4-p]`.
+
+Inside a chord, `#accidental` and `#notehead` go round the notes they adjust:
 
 ```rastrum
-#part(piano)[ <c' eb #accidental(dx: -0.5) g #notehead(diamond, color: red)>1 |. ]
+#part(piano)[ <c' #accidental(dx: -0.5)[eb] #notehead(diamond, color: red)[g]>1 |. ]
 ```
 
-`#beam` adjusts the beam the note before it belongs to. With music in brackets,
-`#beam[ c8 d e f ]` is a beam, as `[c8 d e f]` is.
+`#stem(up)`, `#stem(down)` and `#stem(auto)` without brackets set the direction of
+the stems from there on.
 
 = Slurs, ties and tuplets
 <slurs-ties-tuplets>

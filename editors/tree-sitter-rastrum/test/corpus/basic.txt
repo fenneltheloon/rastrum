@@ -488,7 +488,7 @@ Part labels in a setting
 Options that adjust an object
 ========================================
 
-c4 #prall(scale: 1.1, rotate: 15deg) <c# #accidental(dx: -0.3) e> #slur(dashed)[ d8 e ]
+c4 #prall(scale: 1.1, rotate: 15deg) <#accidental(dx: -0.3)[c#] e>4 #slur(dashed)[ d8 e ] #note(scale: 0.7)[e4]
 
 ----------------------------------------
 
@@ -504,14 +504,15 @@ c4 #prall(scale: 1.1, rotate: 15deg) <c# #accidental(dx: -0.3) e> #slur(dashed)[
         (argument_name)
         (number))))
   (chord
-    (note)
     (command
       (command_name)
       (arguments
         (named_argument
           (argument_name)
           (operator))
-        (number)))
+        (number))
+      (body
+        (note)))
     (note)
     (chord_end))
   (command
@@ -520,6 +521,14 @@ c4 #prall(scale: 1.1, rotate: 15deg) <c# #accidental(dx: -0.3) e> #slur(dashed)[
       (word))
     (body
       (note)
+      (note)))
+  (command
+    (command_name)
+    (arguments
+      (named_argument
+        (argument_name)
+        (number)))
+    (body
       (note))))
 
 ========================================
