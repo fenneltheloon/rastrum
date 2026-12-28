@@ -2294,69 +2294,7 @@ impl<'l> Parser<'l> {
             '<' => {
                 self.bump();
                 let mut pitches = Vec::new();
-                loop {
-                    self.skip_ws();
-                    if self.eat('>') {
-                        break;
-                    }
-                    if self.at_eof() {
-                        self.unclosed(start, start + 1, '>', "chord");
-                        break;
-                    }
-                    let ps = self.pos;
-                    match self.pitch() {
-                        Some(mut p) => {
-                            // `<c e~ g>`: this pitch alone is tied to the next note.
-                            self.chord_note_tie(&mut p);
-                            // `<c-1 e-3 g-5>`: each pitch takes its own fingering.
-                            while self.at_fingering() {
-                                let fs = self.pos;
-                                if let Some(f) = self.fingering() {
-                                    p.fingering.push(f);
-                                } else {
-                                    self.pos = fs;
-                                    break;
-                                }
-                            }
-                            // `<c g' #notehead(diamond)>`: this pitch's head.
-                            self.skip_ws();
-                            while self.at_hash("notehead") || self.at_hash("head") || self.at_hash("accidental") {
-                                let hs = self.pos;
-                                self.bump();
-                                let name = self.ident();
-                                if name == "accidental" {
-                                    // `<c# #accidental(dx: -0.3) e>`: this pitch's accidental.
-                                    let Some((entry, _)) = commands::lookup(&name) else { continue };
-                                    let mut call = self.call(entry);
-                                    self.check_args(&name, &call, entry);
-                                    if call.body.is_some() {
-                                        self.error(hs, "an accidental in a chord takes no music").code(E0008).help("write `<c# #accidental(dx: -0.3) e>`");
-                                    }
-                                    p.acc = call.tweak.take().or(p.acc);
-                                    self.skip_ws();
-                                    continue;
-                                }
-                                if let Some(look) = self.notehead_args(&name, hs) {
-                                    p.look = merge_head(p.look, look);
-                                }
-                                if self.peek() == Some('[') {
-                                    self.error(hs, "a notehead in a chord takes no music").code(E0008).help("write `<c g' #notehead(diamond)>`; put a passage in brackets outside the chord, `#notehead(x)[ c4 d e ]`");
-                                    let open = self.pos;
-                                    self.bump();
-                                    let _ = self.music_seq(End::Char(']'));
-                                    let _ = open;
-                                }
-                                self.skip_ws();
-                            }
-                            self.chord_note_tie(&mut p);
-                            pitches.push(p)
-                        }
-                        None => {
-                            self.bump();
-                            self.error(ps, "expected a pitch inside a chord").code(E0002).label("not a pitch").help("a chord holds pitches: `<c e g>4`");
-                        }
-                    }
-                }
+                self.chord_pitches(start, '>', &mut pitches);
                 let dur = if pitches.iter().any(|p| p.is_tab()) { self.tab_duration() } else { self.duration() };
                 let arts = self.articulations();
                 items.push(Item::Chord { pitches, dur, arts, span: self.sp(start) });
@@ -2679,6 +2617,8 @@ impl<'l> Parser<'l> {
                     return false;
                 }
             }
+            // `<#accidental(dx: -1)[c#] e>`, a chord.
+            Some('<') if starts_chord_part(&r[1..]) => return false,
             Some(c @ ('<' | '>')) if ends(&r[1..]) => (None, Some(c == '<'), false, 1),
             Some(c) if c.is_ascii_alphabetic() => {
                 let w = word(r);
@@ -2896,6 +2836,125 @@ impl<'l> Parser<'l> {
     /// Parse a pitch (or, in percussion parts, a drum name).
     /// `~` on one pitch of a chord: `<c e~ g>4`, also after its fingering
     /// or notehead (`<c e-3~ g>`).
+    /// The pitches of a chord, to its `>`, or those in the brackets of
+    /// `<c #accidental(dx: -0.3)[eb] g>`, to the `]`. `open`: where it opened.
+    fn chord_pitches(&mut self, open: usize, close: char, pitches: &mut Vec<PitchSpec>) {
+        let mut last = None;
+        loop {
+            self.skip_ws();
+            if self.eat(close) {
+                return;
+            }
+            if self.at_eof() {
+                return self.unclosed(open, self.pos.min(open + 1), close, if close == '>' { "chord" } else { "brackets" });
+            }
+            let ps = self.pos;
+            if close == ']' && self.peek() == Some('>') {
+                self.error_in(ps, ps + 1, "expected `]` before the end of the chord").code(E0001);
+                return;
+            }
+            if self.peek() == Some('#') && self.next_is_word_char(1) {
+                self.chord_part(last, pitches);
+                last = None;
+            } else if let Some(p) = self.pitch() {
+                pitches.push(p);
+                last = Some(ps);
+            } else {
+                self.bump();
+                self.error(ps, "expected a pitch inside a chord").code(E0002).label("not a pitch").help("a chord holds pitches: `<c e g>4`");
+                continue;
+            }
+            let Some(mut p) = pitches.pop() else { continue };
+            // `<c e~ g>`: this pitch alone is tied to the next note.
+            self.chord_note_tie(&mut p);
+            // `<c-1 e-3 g-5>`: each pitch takes its own fingering.
+            while self.at_fingering() {
+                let fs = self.pos;
+                if let Some(f) = self.fingering() {
+                    p.fingering.push(f);
+                } else {
+                    self.pos = fs;
+                    break;
+                }
+            }
+            self.chord_note_tie(&mut p);
+            pitches.push(p);
+        }
+    }
+
+    /// `#notehead(diamond)[g']` or `#accidental(dx: -0.3)[eb]` inside a chord:
+    /// the notes in the brackets with that head or accidental. `before`: where
+    /// the pitch before it starts.
+    fn chord_part(&mut self, before: Option<usize>, pitches: &mut Vec<PitchSpec>) {
+        let start = self.pos;
+        self.bump();
+        let name = self.ident();
+        let entry = match commands::lookup(&name) {
+            Some((entry, _)) if matches!(entry.name(), "notehead" | "accidental") => entry,
+            _ => {
+                self.skip_call_syntax();
+                self.error(start, format!("`#{name}` cannot go inside a chord")).code(E0002).help("adjust some of a chord's notes with `<c #notehead(color: red)[e] g>` or `<c #accidental(dx: -0.3)[eb] g>`, and the whole chord with `#note(color: red)[<c e g>4]`");
+                return;
+            }
+        };
+        let (look, acc) = if entry.name() == "notehead" {
+            (self.notehead_args(&name, start), None)
+        } else {
+            let mut call = Call::default();
+            if self.eat('(') {
+                self.arg_list(&mut call.args);
+            }
+            call.options = !call.args.is_empty();
+            call.tweak = self.take_tweak(&mut call.args, entry);
+            self.check_args(&name, &call, entry);
+            if !call.options && self.peek() == Some('[') {
+                self.needs_option(&name, start);
+            }
+            (None, call.tweak)
+        };
+        let open = self.pos;
+        if !self.eat('[') {
+            self.needs_content(entry, &name, start, before);
+            return;
+        }
+        let first = pitches.len();
+        self.chord_pitches(open, ']', pitches);
+        for p in &mut pitches[first..] {
+            if let Some(look) = &look {
+                p.look = std::mem::take(&mut p.look).within(look);
+            }
+            p.acc = crate::tweak::nest(p.acc.take(), acc.as_deref());
+        }
+    }
+
+    /// `#note` or `#note()[c4]`: nothing says how to adjust it.
+    fn needs_option(&mut self, written: &str, start: usize) {
+        self.error(start, format!("`#{written}` needs an option")).code(E0008).help(format!("e.g. `#{written}(color: red)[ … ]` or `#{written}(dy: -0.5)[ … ]`"));
+    }
+
+    /// `c4 #note(color: red)`: a part of a note is adjusted round the note,
+    /// `#note(color: red)[c4]`. `before`: where the note before it starts, if
+    /// that is what it was meant for.
+    fn needs_content(&mut self, entry: &CommandDoc, written: &str, start: usize, before: Option<usize>) {
+        let (eg, what) = match entry.name() {
+            "rest" => ("[r4]", "rest"),
+            "accidental" => ("[f#4]", "note"),
+            "dots" => ("[c4.]", "note"),
+            "flag" => ("[c8]", "note"),
+            "beam" => ("[c8 d e f]", "notes"),
+            _ => ("[c4]", "note"),
+        };
+        let call = self.src[start..self.pos].to_string();
+        let args = if call.contains('(') { "(…)" } else { "" };
+        let note = before.map(|b| (b, self.src[b..start].trim_end().to_string())).filter(|(_, n)| !n.contains(['(', ')', '[', ']', '{', '}', '|', '\n']));
+        let fix = note.filter(|_| !args.is_empty()).map(|(b, n)| (self.g(b, self.pos), format!("{call}[{n}]")));
+        let e = self.error(start, format!("`#{written}{args}` needs its {what} in brackets")).code(E0008).label(format!("which {what}?"));
+        let _ = match fix {
+            Some((sp, new)) => e.suggest(sp, new, format!("put the {what} in the brackets")),
+            None => e.help(format!("write `#{written}(…){eg}`")),
+        };
+    }
+
     fn chord_note_tie(&mut self, p: &mut PitchSpec) {
         let start = self.pos;
         if p.tie.is_none() && self.eat('~') {
@@ -3498,7 +3557,7 @@ impl<'l> Parser<'l> {
         }
         let canonical = canonical.to_string();
         if canonical == "notehead" {
-            self.notehead_command(&name, start, items);
+            self.notehead_command(entry, &name, start, items);
             return;
         }
         let mut call = self.call(entry);
@@ -3539,7 +3598,6 @@ impl<'l> Parser<'l> {
             "accidental" => Adjusted::Accidental,
             "dots" => Adjusted::Dots,
             "flag" => Adjusted::Flag,
-            "beam" if call.body.is_none() => Adjusted::Beam,
             "stem" if call.body.is_some() || call.args.is_empty() && call.options || call.tweak.is_some() => {
                 let dir = match call.get(0, "direction").cloned() {
                     None => None,
@@ -3555,6 +3613,11 @@ impl<'l> Parser<'l> {
                     },
                 };
                 Adjusted::Stem(dir)
+            }
+            "beam" if call.body.is_none() => {
+                self.check_args(written, call, entry);
+                self.needs_content(entry, written, start, None);
+                return true;
             }
             "slur" | "beam" | "tie" => {
                 self.check_args(written, call, entry);
@@ -3593,23 +3656,52 @@ impl<'l> Parser<'l> {
                 }
                 mark.extend(self.build_command(name, written, std::mem::take(call), start));
                 let rests = matches!(name, "fermata" | "breath" | "caesura");
-                items.extend(on_each(music, true, rests, &mark));
+                items.extend(on_each(music, true, rests, false, &mark));
                 return true;
             }
             _ => return false,
         };
         self.check_args(written, call, entry);
-        let passage = matches!(call.body, Some(Content::Music(_)));
         let tweak = call.tweak.take().unwrap_or_default();
+        let Some(Content::Music(music)) = call.body.take() else {
+            let before = self.note_before(items, start, what);
+            self.needs_content(entry, written, start, before);
+            return true;
+        };
         if !call.options {
-            self.error(start, format!("`#{written}` needs an option")).code(E0008).help(format!("e.g. `#{written}(color: red)` or `#{written}(dy: -0.5)`"));
+            self.needs_option(written, start);
         }
-        let cmd = self.cmd(Command::Adjust { what, tweak, passage }, start);
-        match call.body.take() {
-            Some(Content::Music(music)) => items.extend(on_each(music, what != Adjusted::Rest, matches!(what, Adjusted::Rest | Adjusted::Dots), std::slice::from_ref(&cmd))),
-            _ => items.push(cmd),
-        }
+        let (notes, rests) = (what != Adjusted::Rest, matches!(what, Adjusted::Rest | Adjusted::Dots));
+        self.check_adjusts(written, &music, notes, rests, start);
+        let cmd = self.cmd(Command::Adjust { what, tweak }, start);
+        items.extend(on_each(music, notes, rests, true, std::slice::from_ref(&cmd)));
         true
+    }
+
+    /// Where the note (or rest) that a command at `start` follows starts, if
+    /// it is one `what` can adjust.
+    fn note_before(&self, items: &[Item], start: usize, what: Adjusted) -> Option<usize> {
+        let last = items.iter().rfind(|i| !matches!(i, Item::Cmd { .. }))?;
+        let span = match last {
+            Item::Note { span, .. } | Item::Chord { span, .. } if what != Adjusted::Rest => span,
+            Item::Rest { span, .. } if matches!(what, Adjusted::Rest | Adjusted::Dots) => span,
+            _ => return None,
+        };
+        // In this file, and not in a variable.
+        let at = span.start.checked_sub(self.g(0, 0).start)?;
+        (at < start && self.src.is_char_boundary(at)).then_some(at)
+    }
+
+    /// Warn if nothing in the brackets of `#rest(…)[ … ]` can be adjusted.
+    fn check_adjusts(&mut self, written: &str, music: &[Item], notes: bool, rests: bool, start: usize) {
+        if !any_marked(music, notes, rests) {
+            let what = match (notes, rests) {
+                (true, true) => "note or rest",
+                (true, _) => "note",
+                _ => "rest",
+            };
+            self.warn(self.sp(start), format!("there is no {what} in the brackets of `#{written}`")).code(W0006).label("nothing to adjust here");
+        }
     }
 
     /// The items of a call that is none of the special forms above.
@@ -3688,43 +3780,28 @@ impl<'l> Parser<'l> {
             look.color = Some(self.look_value("noteheads.color", &a)?);
         }
         if written_without {
-            self.error(start, format!("`#{written}` needs a shape, a colour or another option")).code(E0008).help("e.g. `#notehead(x)`, `#notehead(diamond, color: red)` or `#notehead(color: blue)`");
+            self.error(start, format!("`#{written}` needs a shape, a colour or another option")).code(E0008).help("e.g. `#notehead(x)[c4]`, `#notehead(diamond, color: red)[c4]` or `#notehead(color: blue)[ c4 d ]`");
             return None;
         }
         Some(look)
     }
 
-    /// `#notehead(x)` after a note, or `#notehead(x)[ … ]` round a passage.
-    fn notehead_command(&mut self, written: &str, start: usize, items: &mut Vec<Item>) {
-        let Some(head) = self.notehead_args(written, start) else {
-            if self.peek() == Some('[') {
-                self.bump();
-                let music = self.music_seq(End::Char(']'));
-                items.extend(music);
+    /// `#notehead(x)[ … ]`: the heads of the notes in the brackets.
+    fn notehead_command(&mut self, entry: &CommandDoc, written: &str, start: usize, items: &mut Vec<Item>) {
+        let head = self.notehead_args(written, start);
+        if !self.eat('[') {
+            // Without options that has been said.
+            if head.is_some() {
+                let before = self.note_before(items, start, Adjusted::Note);
+                self.needs_content(entry, written, start, before);
             }
             return;
-        };
-        if self.peek() != Some('[') {
-            items.push(self.cmd(Command::Notehead(head), start));
-            return;
         }
-        // A passage: its notes look so from the bracket to its end. Its colour
-        // is the notes' colour, stems and all.
         let outer = self.look.clone();
-        let mut look = outer.clone();
-        if head.shape.is_some() {
-            look.shape = head.shape;
-        }
-        if head.color.is_some() {
-            look.color = head.color;
-        }
-        self.look = look.clone();
-        items.push(self.cmd(Command::Look(look), start));
-        self.bump();
         let mut music = self.music_seq(End::Char(']'));
-        if head.tweak.is_some() {
-            let cmd = self.cmd(Command::Notehead(HeadLook { tweak: head.tweak, ..HeadLook::default() }), start);
-            music = on_each(music, true, false, &[cmd]);
+        if let Some(head) = head {
+            self.check_adjusts(written, &music, true, false, start);
+            music = on_each(music, true, false, true, &[self.cmd(Command::Notehead(head), start)]);
         }
         items.extend(music);
         self.restore_look(outer, items);
@@ -5479,7 +5556,7 @@ impl<'l> Parser<'l> {
                     Some("down") => Command::StemDown,
                     Some("auto") => Command::StemAuto,
                     _ => {
-                        self.error(start, "expected `#stem(up)`, `#stem(down)` or `#stem(auto)`").code(E0008).help("or adjust the stem of the note before: `#stem(length: 5)`");
+                        self.error(start, "expected `#stem(up)`, `#stem(down)` or `#stem(auto)`").code(E0008).help("or adjust the stem of one note: `#stem(length: 5)[c4]`");
                         return None;
                     }
                 }
@@ -6059,7 +6136,7 @@ mod tests {
         assert_eq!(kinds("c4 #accent(scale: 1.2) d"), ["note", "tweak", "mark", "note"]);
         assert_eq!(kinds("c4 #fermata(long) ( d)"), ["note", "tweak", "mark", "(", "note", ")"]);
         assert_eq!(kinds("#accent[ c4 d ] e"), ["note", "mark", "note", "mark", "note"]);
-        assert_eq!(kinds("c4 #note(color: red) #note(dx: 1)[ d e ]"), ["note", "adjust", "note", "adjust", "note", "adjust"]);
+        assert_eq!(kinds("c4 #note(color: red)[ d #rest(dy: 1)[r] ] #note(dx: 1)[#stem(up)[d] e]"), ["note", "note", "adjust", "mark", "adjust", "note", "adjust", "adjust", "note", "adjust"]);
     }
 
     #[test]
@@ -6070,8 +6147,8 @@ mod tests {
             e[0].clone()
         };
         assert!(one("c4 #prall(scale: big)").contains("`big` is not a value of `scale`"));
-        assert!(one("c4 #note(rotate: 20)").contains("20"));
-        assert!(one("c4 #note()").contains("`#note` needs an option"));
+        assert!(one("#note(rotate: 20)[c4]").contains("20"));
+        assert!(one("#note()[c4]").contains("`#note` needs an option"));
         assert!(one("c4 #prall(colour: red)").contains("colour"));
         // Parentheses and brackets that touch a command are its options and
         // its content, never a slur or a beam, and a bare command has none.
@@ -6092,6 +6169,55 @@ mod tests {
         let beam = |src: &str| notes(&format!("#part(violin)[ {src} ]")).iter().position(|i| matches!(i, Item::BeamStart { postfix: false }));
         assert_eq!([beam("c8 fermata [d e]"), beam("c8 fermata [ d e]"), beam("c8 #fermata [d e]")], [Some(2); 3]);
         assert_eq!(beam("c8 #fermata[ d e ]"), None);
+    }
+
+    /// A part of a note is adjusted round the note; after it, it is an error
+    /// that says how to write it.
+    #[test]
+    fn parts_of_notes_go_round_them() {
+        let fixed = |src: &str| {
+            let src = format!("#part(violin)[ {src} ]");
+            let (_, diags, _) = parse(&src);
+            let e: Vec<_> = diags.iter().filter(|d| d.is_error()).collect();
+            assert_eq!(e.len(), 1, "{src}: {e:?}");
+            assert!(e[0].message.contains("in brackets"), "{src}: {e:?}");
+            let Some(s) = e[0].suggestions.first() else { return e[0].full_text() };
+            let new = format!("{}{}{}", &src[..s.start], s.replacement, &src[s.end..]);
+            notes(&new);
+            new["#part(violin)[ ".len()..new.len() - 2].to_string()
+        };
+        for (src, new) in [
+            ("d4 e #note(scale: 0.7) f", "d4 #note(scale: 0.7)[e] f"),
+            ("d4 f#-p #accidental(brackets: true)", "d4 #accidental(brackets: true)[f#-p]"),
+            ("g8. #dots(dx: 0.3) a16", "#dots(dx: 0.3)[g8.] a16"),
+            ("r4 #rest(dy: -1)", "#rest(dy: -1)[r4]"),
+            ("c4 #notehead(x) d", "#notehead(x)[c4] d"),
+            ("c4 #stem(up, length: 6) d", "#stem(up, length: 6)[c4] d"),
+            ("<c g'>4 #head(diamond)", "#head(diamond)[<c g'>4]"),
+            ("<c g' #notehead(diamond)>4", "<c #notehead(diamond)[g']>4"),
+            ("<c eb #accidental(dx: -0.5) g>4", "<c #accidental(dx: -0.5)[eb] g>4"),
+        ] {
+            assert_eq!(fixed(src), new);
+        }
+        // Nothing sure to suggest.
+        for src in ["#note(color: red) c4", "c4 #rest(dy: 1)", "[c8 d] #note(color: red)", "c8 #beam(color: red) d", "c8 #flag"] {
+            assert!(fixed(src).contains("write `#"), "{src}");
+        }
+        // In a chord, round one note or more, one in another, with what is on
+        // the note inside or after it.
+        let items = notes("#part(violin)[ <c #notehead(x)[e-3 #accidental(dx: -1)[g#]~] #head(color: red)[#head(plus, color: blue)[b]]-4>4 ]");
+        let [Item::Chord { pitches, .. }] = &items[..] else { panic!("{items:?}") };
+        let got: Vec<_> = pitches.iter().map(|p| (p.look.shape.as_deref(), p.look.color.as_deref(), p.acc.is_some(), p.tie.is_some(), p.fingering.len())).collect();
+        assert_eq!(got, [(None, None, false, false, 0), (Some("x"), None, false, false, 1), (Some("x"), None, true, true, 0), (Some("plus"), Some("blue"), false, false, 1)]);
+        for src in ["<c #note(color: red)[e] g>4", "<#note(color: red)[c] e>4", "<c #p>4"] {
+            let e = error_messages(&format!("#part(violin)[ {src} ]"));
+            assert!(e.len() == 1 && e[0].contains("cannot go inside a chord"), "{src}: {e:?}");
+        }
+        assert!(error_messages("#part(violin)[ <c #notehead(x)[e>4 ]")[0].contains("expected `]`"));
+        // Content with nothing of the kind in it.
+        let warned = |src: &str| parse(&format!("#part(violin)[ {src} ]")).1.iter().any(|d| d.message.contains("in the brackets of"));
+        assert!(warned("#rest(dy: 1)[c4]") && warned("#note(color: red)[]") && warned("#notehead(x)[r4]"));
+        assert!(!warned("#rest(dy: 1)[c4 r]") && !warned("#note(color: red)[#grace[d16] r4]"));
     }
 
     #[test]
@@ -6751,8 +6877,11 @@ mod tab_tests {
 }
 
 /// A notehead written on a pitch, over an earlier one on the same pitch.
-fn merge_head(old: HeadLook, new: HeadLook) -> HeadLook {
-    HeadLook { shape: new.shape.or(old.shape), color: new.color.or(old.color), tweak: new.tweak.or(old.tweak) }
+/// At a command that goes inside a chord, round some of its notes:
+/// `<c #accidental(dx: -0.3)[eb] g>`.
+fn starts_chord_part(s: &str) -> bool {
+    let name = s.strip_prefix('#').map(|s| &s[..s.find(|c| !is_ident_char(c)).unwrap_or(s.len())]);
+    matches!(name, Some("notehead" | "head" | "accidental" | "note"))
 }
 
 /// The choices in the `values` of a parameter: `up | down | auto`.
@@ -6812,10 +6941,23 @@ fn each_symbol(line: Vec<Item>, outer: &Tweak) -> Vec<Item> {
     out
 }
 
+/// Whether [`on_each`] marks anything in `music`, its grace notes included.
+fn any_marked(music: &[Item], notes: bool, rests: bool) -> bool {
+    let inside = |items: &Vec<Item>| any_marked(items, notes, rests);
+    music.iter().any(|i| match i {
+        Item::Note { .. } | Item::Chord { .. } | Item::Slash { .. } | Item::Slashes { .. } => notes,
+        Item::Rest { .. } | Item::MeasureRest { .. } | Item::BarRepeat { .. } => rests,
+        Item::Repeat { .. } => true,
+        Item::Tuplet { items, .. } | Item::Grace { items, .. } | Item::Cue { items, .. } | Item::Ossia { items, .. } | Item::Cadenza { items, .. } => inside(items),
+        Item::Voices { voices: v, .. } | Item::Divisi { divisions: v, .. } => v.iter().any(inside),
+        _ => false,
+    })
+}
+
 /// `music` with `mark` after each of its notes and slashes (`notes`) and
 /// rests (`rests`), also in the blocks inside it.
-fn on_each(music: Vec<Item>, notes: bool, rests: bool, mark: &[Item]) -> Vec<Item> {
-    let inside = |items: Vec<Item>| on_each(items, notes, rests, mark);
+fn on_each(music: Vec<Item>, notes: bool, rests: bool, graces: bool, mark: &[Item]) -> Vec<Item> {
+    let inside = |items: Vec<Item>| on_each(items, notes, rests, graces, mark);
     let mut out = Vec::with_capacity(music.len() * 2);
     let mut music = music.into_iter().peekable();
     while let Some(item) = music.next() {
@@ -6827,6 +6969,7 @@ fn on_each(music: Vec<Item>, notes: bool, rests: bool, mark: &[Item]) -> Vec<Ite
         };
         out.push(match item {
             Item::Tuplet { num, den, unit, items, span } => Item::Tuplet { num, den, unit, items: inside(items), span },
+            Item::Grace { items, slash } if graces => Item::Grace { items: inside(items), slash },
             Item::Cue { cue, items, span } => Item::Cue { cue, items: inside(items), span },
             Item::Ossia { spec, items, span } => Item::Ossia { spec, items: inside(items), span },
             Item::Cadenza { spec, items, span } => Item::Cadenza { spec, items: inside(items), span },

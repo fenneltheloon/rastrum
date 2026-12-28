@@ -200,7 +200,8 @@ pub fn command_snippet(c: &CommandDoc, name: &str) -> String {
     if c.is_mark() {
         return match c.name() {
             // Nothing without an option.
-            "note" | "rest" | "accidental" | "dots" | "flag" | "bar-number" => s + "($0)",
+            "note" | "rest" | "accidental" | "dots" | "flag" => s + "($1)[$0]",
+            "bar-number" => s + "($0)",
             _ if c.body == Body::Text => s + "($1)[$0]",
             _ if c.body == Body::Music && c.scope == Scope::Here => s + "[ $0 ]",
             _ => s,
@@ -665,7 +666,7 @@ mod tests {
         let labels = |src: &str| complete(&src.replace('|', ""), src.find('|').unwrap()).into_iter().map(|c| c.label).collect::<Vec<_>>();
         let common = ["scale:", "dx:", "dy:", "rotate:", "skew:", "origin:", "color:", "opacity:", "hide:"];
         assert_eq!(labels("#part(p)[ c4 #prall(|) ]"), [&["upper:", "placement:"][..], &common].concat());
-        assert_eq!(labels("#part(p)[ c4 #note(|) ]"), common);
+        assert_eq!(labels("#part(p)[ #note(|)[c4] ]"), common);
         assert_eq!(labels("#part(p)[ c4 #p(scale: 1.2, |) ]"), [&["placement:", "parentheses:"][..], &common[1..]].concat());
         assert!(labels("#part(p)[ c4 #fermata(|) ]").starts_with(&["normal".into(), "short".into()]));
         assert_eq!(labels("#part(p)[ c4 #prall(hide: |) ]"), ["true", "false"]);
@@ -674,7 +675,7 @@ mod tests {
         assert!(labels("#part(p)[ c4 #acc| ]").contains(&"#accidental".into()));
         // A mark is inserted as it is mostly written.
         let snippet = |n: &str| command_snippet(commands::lookup(n).unwrap().0, n);
-        assert_eq!([snippet("fermata"), snippet("note"), snippet("slur"), snippet("lyric")], ["#fermata", "#note($0)", "#slur[ $0 ]", "#lyric($1)[$0]"]);
+        assert_eq!([snippet("fermata"), snippet("note"), snippet("slur"), snippet("lyric")], ["#fermata", "#note($1)[$0]", "#slur[ $0 ]", "#lyric($1)[$0]"]);
     }
 
     #[test]

@@ -556,8 +556,8 @@ pub const COMMANDS: &[CommandDoc] = &[
         .params(&[req("pitch", "written | concert", "`written` (default) or `concert`.")]),
     // ── Voices and beams ──
     C::new(&["stem"], "Voices and beams", Here,
-        "Stem direction from here on: `#stem(up)`. With any other option it adjusts the stem of the note before instead, `c4 #stem(length: 5)`, and with music in brackets the stems of that music only, `#stem(down)[ c4 d ]`.",
-        "#stem(up) c4 d #stem(auto) e #stem(length: 5) #stem(down)[ f ]")
+        "Stem direction from here on: `#stem(up)`. With music in brackets it is about the stems of that music only, and takes the options every object takes: `#stem(down)[ c4 d ]`, `#stem(length: 5)[c4]`.",
+        "#stem(up) c4 d #stem(auto) e #stem(down, length: 5)[f]")
         .params(&[
             opt("direction", "up | down | auto", "`auto` restores the default."),
             own("length", "number", "Its length from the notehead, in staff spaces. An octave (3.5) is the normal length."),
@@ -567,20 +567,20 @@ pub const COMMANDS: &[CommandDoc] = &[
     C::new(&["stemup", "voiceOne"], "Voices and beams", Here, "Shorthand for `#stem(up)`.", "#stemup c4 d e f"),
     C::new(&["stemdown", "voiceTwo"], "Voices and beams", Here, "Shorthand for `#stem(down)`.", "#stemdown c4 d e f"),
     C::new(&["stemauto", "oneVoice"], "Voices and beams", Here, "Shorthand for `#stem(auto)`.", "#stemup c4 d #stemauto e f"),
-    C::new(&["note"], "Notes", Note,
-        "Adjust the note or chord before it, with its stem, flag, accidentals, dots and marks, or each note of the music in brackets: `#note(color: red)[ c4 d ]`. A scaled note is drawn as a cue-sized one is, its stem and beams with it.",
-        "c4 #note(color: red) d #note(scale: 0.8, opacity: 60%)[ e f ]").music("notes").object(),
-    C::new(&["rest"], "Notes", Note,
-        "Adjust the rest before it (or the bar rest or bar repeat), or each rest of the music in brackets.",
-        "c4 r #rest(dy: -1) d r #rest(color: gray)").music("notes").object(),
-    C::new(&["accidental"], "Notes", Note,
-        "Adjust the accidentals of the note or chord before it, of the pitch before it inside a chord, `<c# #accidental(dx: -0.3) e>`, or of each note of the music in brackets. It changes the accidentals that are printed; write `c#!` to print one that is not needed.",
-        "c#4 #accidental(parentheses: true) <eb #accidental(dx: -0.3) g> f2")
+    C::new(&["note"], "Notes", Here,
+        "Adjust each note and chord in the brackets, with its stem, flag, accidentals, dots and marks: `#note(color: red)[c4]`. A scaled note is drawn as a cue-sized one is, its stem and beams with it.",
+        "c4 #note(color: red)[d] #note(scale: 0.8, opacity: 60%)[ e f ]").music("notes").object(),
+    C::new(&["rest"], "Notes", Here,
+        "Adjust each rest in the brackets, bar rests and bar repeats included: `#rest(dy: -1)[r4]`.",
+        "c4 #rest(dy: -1)[r] d #rest(color: gray)[r]").music("rests").object(),
+    C::new(&["accidental"], "Notes", Here,
+        "Adjust the accidentals of the notes and chords in the brackets: `#accidental(brackets: true)[f#4]`. Inside a chord it goes round the notes it is for, `<c #accidental(dx: -0.3)[eb] g>`. It changes the accidentals that are printed; write `c#!` to print one that is not needed.",
+        "#accidental(parentheses: true)[c#4] <#accidental(dx: -0.3)[eb] g> f2")
         .params(&[own("parentheses", "bool", "Put it in parentheses."), own("brackets", "bool", "Put it in square brackets, as an editor's accidental.")])
         .music("notes")
         .object(),
-    C::new(&["dots"], "Notes", Note, "Adjust the augmentation dots of the note or rest before it, or of the music in brackets.", "c4. #dots(dx: 0.3) d8 e2").music("notes").object(),
-    C::new(&["flag"], "Notes", Note, "Adjust the flag of the note before it, or the flags of the music in brackets.", "c8 #nobeam #flag(color: red) r d4 e2").music("notes").object(),
+    C::new(&["dots"], "Notes", Here, "Adjust the augmentation dots of the notes and rests in the brackets.", "#dots(dx: 0.3)[c4.] d8 e2").music("notes").object(),
+    C::new(&["flag"], "Notes", Here, "Adjust the flags of the notes in the brackets.", "#flag(color: red)[c8] r d4 e2").music("notes").object(),
     C::new(&["tie"], "Notes", Note,
         "Tie the note before it to the next, as `~` does, with options: `c2 #tie(dashed) c`.",
         "c2 #tie(dashed) c").params(CURVE).object(),
@@ -588,17 +588,17 @@ pub const COMMANDS: &[CommandDoc] = &[
         "A slur with options over the music in brackets. Without brackets it starts at the note before it and ends at `)`, as `(` does; `#slur(dashed)@a` ends at `)@a`.",
         "#slur(dashed)[ c4 d e f ] | #slur(placement: below, height: 2)[ g a ] b2").params(CURVE).music("notes").object(),
     C::new(&["beam"], "Voices and beams", Here,
-        "A beam with options over the music in brackets. Without brackets, it adjusts the beam that the note before it is in: `c8 d #beam(color: red)`.",
-        "#beam(direction: down)[ c8 d e f ] g8 a #beam(thickness: 0.4) b c")
+        "A beam with options over the music in the brackets: `#beam(color: red)[ c8 d ]`. Without options it is the beam that `[c8 d]` is.",
+        "#beam(direction: down)[ c8 d e f ] #beam(thickness: 0.4)[ g8 a b c ]")
         .params(&[own("direction", "up | down | auto", "The side of the notes it goes on."), own("thickness", "number", "Its thickness in staff spaces. Default `beams.thickness`.")])
         .music("notes")
         .object(),
-    C::new(&["notehead", "head"], "Notes", Note,
-        "The shape or colour of a notehead. After a note or chord it changes that note's heads: `c4 #notehead(x)`. Inside a chord, after a pitch, it changes that pitch's head only: `<c g' #notehead(diamond)>` (a harmonic). With music in brackets it changes the passage: `#notehead(slash)[ c4 c c c ]`. The shape wins over `noteheads.shape`, shape notes and note names; see the `noteheads` settings.",
-        "c4 #notehead(x) d <e g #notehead(diamond)> #notehead(color: red)[ f e ] d c")
+    C::new(&["notehead", "head"], "Notes", Here,
+        "The shape or colour of the noteheads in the brackets: `#notehead(x)[c4]`, `#notehead(slash)[ c4 c c c ]`. Inside a chord it goes round the notes it is for: `<c #notehead(diamond)[g']>` (a harmonic). The shape wins over `noteheads.shape`, shape notes and note names; see the `noteheads` settings.",
+        "#notehead(x)[c4] d <e #notehead(diamond)[g]> #notehead(color: red)[ f e ] d c")
         .params(&[
             opt("shape", "normal | x | circle-x | diamond | triangle | triangle-down | slash | square | plus | circled", "The notehead's shape. Default: unchanged."),
-            named("color", "color", "The notehead's colour, a Typst colour: `red`, `rgb(\"#c00\")`. With music in brackets, the colour of the whole notes (as `notes.color`)."),
+            named("color", "color", "The notehead's colour, a Typst colour: `red`, `rgb(\"#c00\")`."),
             own("parentheses", "bool", "Put the notehead in parentheses: a note that is optional, or not sounded again."),
         ])
         .music("notes").object(),
