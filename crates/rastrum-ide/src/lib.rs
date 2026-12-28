@@ -8,10 +8,10 @@
 //! - [`syntax`]: a forgiving scanner that finds commands, their arguments and
 //!   bracketed bodies, comments and strings. Outline, folding and the
 //!   completion context come from it.
-//! - [`complete`]: completions and snippets: commands, their arguments and
+//! - [`mod@complete`]: completions and snippets: commands, their arguments and
 //!   values, style settings, instruments, part labels, dynamics, variables
 //!   and whole-score templates.
-//! - [`hover`]: documentation of commands, settings, elements and
+//! - [`mod@hover`]: documentation of commands, settings, elements and
 //!   instruments, and what a note is (pitch, duration, bar and beat).
 //! - [`hints`]: inlay hints from the compiler's analysis: bar numbers,
 //!   pitches with octaves, durations carried over from the note before.

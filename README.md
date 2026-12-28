@@ -196,6 +196,10 @@ instrument, generated from the code so they never fall out of date.
 shiroa serve --root . --mode static-html --font-path assets/fonts docs
 ```
 
+The Rust API, documented from the comments in the source, is on docs.rs:
+[`rastrum-core`](https://docs.rs/rastrum-core) and
+[`rastrum-ide`](https://docs.rs/rastrum-ide).
+
 Highlights:
 
 * **Style system**: 126 settings in 18 groups (`page`, `text`, `beams`, `slurs`, `dynamics`, `condense`, …), set in set rules, with `--set key=value`, or Typst's `style:` argument.

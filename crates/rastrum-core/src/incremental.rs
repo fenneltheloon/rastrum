@@ -2,7 +2,7 @@
 //!
 //! Rastrum compiles a score in four phases, like Typst:
 //!
-//! 1. **Parse**: the project's files become a [`Document`](crate::ast::Document).
+//! 1. **Parse**: the project's files become a [`Document`].
 //! 2. **Evaluate**: the document, the options and the style become a
 //!    [`Score`](crate::model::Score): parts, staves, voices and events.
 //! 3. **Layout**: the score is spaced, broken into systems and drawn.
@@ -29,7 +29,7 @@
 //!   again; an edit that does not change the music (a comment, spacing in the
 //!   source, a diagnostic-only change) lays out nothing.
 //! - Within a movement that is laid out again, drawing is memoized per system
-//!   ([`system`]), on the content of the slice of the score that the system
+//!   (`system`), on the content of the slice of the score that the system
 //!   shows (see `layout::slice`) and on the measured text extents it asked
 //!   for. An edit to a note draws only the systems whose slice it is in.
 //!

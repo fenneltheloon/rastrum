@@ -5,13 +5,13 @@
 //! engraving shows: transposed or at concert pitch, with its cues, divided
 //! staves and ossias. The layout's decisions that mean something without a
 //! page (beams, stem directions, rests left out) come from the layout itself
-//! (see [`crate::layout::notated`]); positions, spacing and system breaks
+//! (see `crate::layout::notated`); positions, spacing and system breaks
 //! that were not written are left to the program that reads the file.
 //!
 //! A MusicXML file holds one movement, so a work with movements gives one
 //! file for each.
 //!
-//! - [`part`]: the measures of a part and what goes between its notes.
+//! - `part`: the measures of a part and what goes between its notes.
 //! - `directions`: dynamics, texts, lines, harp pedals, drawbars.
 //! - `note`: notes and rests with their notations and lyrics.
 //! - `harmony`, `analysis`, `sounds`, `repeats`, `spans`, `text`: chord

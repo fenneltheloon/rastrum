@@ -6,7 +6,14 @@
 The #link("https://crates.io/crates/rastrum-core")[`rastrum-core`] crate contains
 the whole engraver, and #link("https://crates.io/crates/rastrum-ide")[`rastrum-ide`]
 the editor intelligence (completion, hover, outline) the language server is
-built on. Both are on crates.io:
+built on. Both are on crates.io, and docs.rs has the documentation of their
+published versions, generated from the comments in the source:
+#link("https://docs.rs/rastrum-core")[docs.rs/rastrum-core] and
+#link("https://docs.rs/rastrum-ide")[docs.rs/rastrum-ide]. This page is an
+overview; every module, type and function is listed there. For the code in a
+checkout, see
+#cross-link("/integration/rust.typ", reference: <source-documentation>)[Documentation from the source].
+To use the engraver:
 
 ```toml
 [dependencies]
@@ -189,3 +196,25 @@ Output
 
 All coordinates are in staff spaces, with the origin at the top-left of the
 system. Multiply by the staff space (`page.staff_space_mm`) for physical sizes.
+
+= Documentation from the source
+<source-documentation>
+docs.rs documents the published versions. For the code in a checkout, build the
+same pages with rustdoc:
+
+```sh
+cargo doc --workspace --no-deps --open
+```
+
+This also documents the `rastrum` command (`rastrum-cli`), which docs.rs leaves
+out because it is a program and not a library. Its pages cover its internal
+modules, for work on the command itself; to use it, see
+#cross-link("/integration/cli.typ")[Command line].
+
+The #emph[Docs] workflow (`.github/workflows/docs.yml`) builds them on every pull
+request and fails on a rustdoc warning, such as a link to an item that does not
+exist or is private. To run the same check:
+
+```sh
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
+```
