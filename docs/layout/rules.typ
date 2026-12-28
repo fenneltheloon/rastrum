@@ -83,7 +83,7 @@ of a file, in a movement or in an output block; see #cross-link("/layout/parts.t
 to be cued].
 
 `none` hides an element: `#show instrument-change: none` leaves out the
-warning before a doubling, and `#show names: none` (or
+warning before a doubling, `#show chords: none` leaves out the chord symbols, and `#show names: none` (or
 `#show instrument-name: none`) leaves out the instrument names before the
 systems, with no room kept for them. Instrument names are hidden from a whole
 output, so write that rule at the top of a file, in a movement or in an output
