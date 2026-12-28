@@ -334,7 +334,7 @@ pub struct RuleOut {
     pub body: String,
     /// The fields of `.where(…)`. The host never sees such a rule: the texts
     /// it selects get a scope that has it without its fields, and no other
-    /// scope has it (see [`resolve_fields`]).
+    /// scope has it (see `resolve_fields`).
     #[serde(skip)]
     pub fields: Vec<(&'static str, FieldValue)>,
 }

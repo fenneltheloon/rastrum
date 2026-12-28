@@ -5,7 +5,7 @@
 //! argument, `rastrum --set key=value`). Keys are dotted and kebab-case:
 //! `beams.thickness`, `bar-numbers.show`, `page.size`.
 //!
-//! Every group is declared with [`style_group!`], which also records each
+//! Every group is declared with `style_group!`, which also records each
 //! setting's type, default and description. The documentation's style
 //! reference is generated from that table, so it never goes out of date.
 //!
@@ -1474,7 +1474,7 @@ pub fn labels_in(v: &Value) -> Option<Vec<String>> {
 }
 
 /// Where a system-wide line of chord symbols, numerals or figures goes in
-/// one output (see [`Style::symbol_staves`]). Numerals and figures go below
+/// one output (see `Style::symbol_staves`). Numerals and figures go below
 /// the bottom staff where chord symbols go above the top one.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ChordStaves {

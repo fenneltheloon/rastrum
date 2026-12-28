@@ -894,7 +894,7 @@ pub struct Staff {
     /// The staff's `#ossia`s as written, until they get their staves.
     pub ossia_src: Vec<OssiaSrc>,
     /// A staff of a player whose instruments need different kinds of staff
-    /// (see [`crate::doubling`]).
+    /// (see `crate::doubling`).
     pub place: Option<StaffPlace>,
     /// How its clefs, key and time signatures, tuning and capo labels are
     /// adjusted, by time.
@@ -1169,7 +1169,7 @@ pub struct Part {
     /// The part's label (`violin1`).
     pub handle: String,
     /// The labels of the players on its staves: its own, or everyone's on a
-    /// staff that players share (see [`crate::condense`]).
+    /// staff that players share (see `crate::condense`).
     pub players: Vec<String>,
     pub name: String,
     pub short: String,
@@ -1351,7 +1351,7 @@ pub struct Score {
 }
 
 /// Players of a section, who share staves while they are on the same
-/// instrument (see [`crate::condense`]). A system shows the staves whose
+/// instrument (see `crate::condense`). A system shows the staves whose
 /// players are together in all of it.
 #[derive(Clone, Debug, Hash)]
 pub struct CondensedGroup {

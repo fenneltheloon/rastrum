@@ -1,5 +1,5 @@
 //! Source files of a project and the mapping from global byte offsets (used in
-//! every [`Span`](crate::ast::Span)) back to a file, line and column.
+//! every [`Span`]) back to a file, line and column.
 //!
 //! A project is a main file plus any files it pulls in with `#include "path"`.
 //! Each file gets disjoint ranges of offsets, so spans stay plain integers
