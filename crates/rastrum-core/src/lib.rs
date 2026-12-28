@@ -83,6 +83,9 @@ pub struct Options {
     pub template: Option<String>,
     /// Embed text as `<text>` elements in the SVG (for standalone SVG use).
     pub embed_text: bool,
+    /// The host has a text font of its own, a document's: `text.font` and
+    /// `text.tab-font` are empty unless the score or `style` sets them.
+    pub document_fonts: bool,
     /// Style overrides, applied over the score's own set rules.
     /// Nested (`{"beams": {"thickness": 0.6}}`) or dotted (`{"beams.thickness": 0.6}`).
     pub style: serde_json::Value,
@@ -229,6 +232,7 @@ impl Default for Options {
             part: None,
             template: None,
             embed_text: false,
+            document_fonts: false,
             style: serde_json::Value::Null,
             movements: None,
             first_bar: 0,
@@ -745,7 +749,8 @@ pub fn resolve_style(doc: &ast::Document, sources: &Sources, opts: &Options, dia
         layer.insert(e.key.clone(), e.value.clone());
     }
     let layer = serde_json::Value::Object(layer);
-    let (mut style, mut problems) = Style::resolve(&[&layer, &opts.style]);
+    let base = if opts.document_fonts { serde_json::json!({ "text": { "font": "", "tab-font": "" } }) } else { serde_json::Value::Null };
+    let (mut style, mut problems) = Style::resolve(&[&base, &layer, &opts.style]);
     // The template this output is engraved with, for the layout and the host.
     if opts.is_part_score() {
         style.layout.template = "parts".into();

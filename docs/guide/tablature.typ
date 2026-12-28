@@ -419,7 +419,7 @@ Lengths are in staff spaces. The thickness and padding of enclosures,
 the space between strings (`tab.line-spacing`) and the size of fret
 numbers are settings too, and slides, bends, vibrato, P.M. and #emph[let ring] have
 the #cross-link("/reference/style.typ", reference: <playing-techniques-techniques>)[`techniques` group]; the #cross-link("/reference/style.typ", reference: <tablature-tab>)[style reference]
-lists them all. Fret numbers use `text.tab-font` (Noto Sans by default).
+lists them all. Fret numbers use `text.tab-font` (Noto Sans by default; in a Typst document, the document's font).
 
 ```rastrum
 #time(3/4)

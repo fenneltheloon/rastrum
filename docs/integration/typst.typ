@@ -27,7 +27,7 @@ Engraves a score and places it in the document, filling the available width.
   system-gap: auto,     // length: space between systems; auto = page.system-gap
   style: (:),           // dictionary: style overrides
   styles: default-styles, // dictionary: text() arguments per text role
-  font: auto,           // str | array: font for all text; auto = text.font
+  font: auto,           // str | array: font for all text; auto = text.font, else the document's
   loader: none,         // function: path => read(path), for includes
   files: (:),           // dictionary: path → text, preloaded includes
   scope: (:),           // dictionary: Typst names the score's show rules and markup may use
@@ -281,8 +281,19 @@ returns the path the score names, so a document can read it:
 #score(src, music-font: if req.font != "" { read(req.font, encoding: none) })
 ```
 
-Text fonts are Typst's: anything installed, or in a folder given to
-`typst compile --font-path`.
+= Text fonts
+<text-fonts>
+A score's text is in the document's font: `#set text(font: "EB Garamond")` before
+the score sets its titles, lyrics, tempo marks and fret numbers too. With
+`#show: rastrum-blocks`, put that rule above the show rule. A font the
+score sets itself (`#set text(font: …)`, `text.lyric-font` and the like) wins over
+the document's, and `font:` wins over both. No other font is assumed: characters
+a font lacks come from whichever font Typst finds that has them.
+
+The fonts are Typst's: anything installed, or in a folder given to
+`typst compile --font-path`. To engrave with the fonts the `rastrum` command uses,
+pass `document-fonts: false` (Noto Serif, Noto Sans and Noto Music must then be
+available).
 
 = Text roles
 <text-roles>

@@ -17,10 +17,10 @@ engraved inline from a raw block:
 #part(flute)[ d4 e f g | a b c d | (d c b a) | g f e d |. ]
 ```
 
-Score text is set by Typst in Noto Serif by default; pass `font:` (or the
-`text.font` style setting) to match your document:
+Score text is set in the document's font; pass `font:` (or the `text.font`
+style setting) to choose another:
 
-#score(staff-space: 1.5mm, font: "Noto Sans", ```rastrum
+#score(staff-space: 1.5mm, font: "Noto Serif", ```rastrum
 #key(d, dorian)
 #time(3/4)
 #part(soprano)[

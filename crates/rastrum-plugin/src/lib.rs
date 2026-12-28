@@ -455,6 +455,26 @@ mod tests {
     }
 
     #[test]
+    fn a_document_brings_its_own_fonts() {
+        let text = |src: &str, opts: &str| {
+            let out: serde_json::Value = serde_json::from_slice(&render_impl(src.as_bytes(), opts.as_bytes(), b"", b"", b"").unwrap()).unwrap();
+            let t = &out["style"]["text"];
+            (t["font"].as_str().unwrap().to_string(), t["tab-font"].as_str().unwrap().to_string())
+        };
+        let is = |a: &str, b: &str| (a.to_string(), b.to_string());
+        let src = "#part(violin)[ c4 d e f ]";
+        assert_eq!(text(src, ""), is("Noto Serif", "Noto Sans"));
+        assert_eq!(text(src, r#"{"document-fonts": true}"#), is("", ""));
+        // What the score or the host sets still counts, the default font included.
+        let set = format!("#set text(font: \"Noto Serif\")\n{src}");
+        assert_eq!(text(&set, r#"{"document-fonts": true}"#), is("Noto Serif", ""));
+        assert_eq!(text(src, r#"{"document-fonts": true, "style": {"text.tab-font": "Inter"}}"#), is("", "Inter"));
+        // No estimate holds in a font the engraver does not know.
+        let asked = |opts: &str| serde_json::from_slice::<serde_json::Value>(&texts_impl(b"#part(violin)[ c4^\"dolce\" d e f ]", opts.as_bytes(), b"", b"", b"").unwrap()).unwrap()["texts"].as_array().unwrap().len();
+        assert_eq!((asked(""), asked(r#"{"document-fonts": true}"#)), (0, 1));
+    }
+
+    #[test]
     fn scores_are_written_as_musicxml() {
         let src = b"#movement(title: \"Allegro\")[ #part(violin)[ c4 d e f ] ] #movement(b)[ #part(violin)[ g1 ] ]";
         let out: serde_json::Value = serde_json::from_slice(&musicxml_impl(src, b"", b"", b"", b"").unwrap()).unwrap();

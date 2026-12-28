@@ -105,12 +105,12 @@ style_group!(PageStyle, "page", "Page", "Paper, margins and the size of the musi
 });
 
 style_group!(TextStyle, "text", "Text", "Fonts and sizes for every kind of text. Sizes are in staff spaces (1 staff space at the default 1.75mm rastral size ≈ 5pt)." {
-    font: String = s("Noto Serif"); "Font family for all score text (titles, lyrics, expressions, names, tempo marks). Any font Typst can find works: the bundled Noto fonts, fonts in the font paths (`--font-path`, `[fonts] paths` in rastrum.toml) and the system's fonts. Falls back to Noto Serif when missing."
+    font: String = s("Noto Serif"); "Font family for all score text (titles, lyrics, expressions, names, tempo marks). Any font Typst can find works: the bundled Noto fonts, fonts in the font paths (`--font-path`, `[fonts] paths` in rastrum.toml) and the system's fonts. Falls back to Noto Serif when missing. In a Typst document that uses the Rastrum package, the default is the document's own font."
     display_font: String = s(""); "Font for the title, subtitle and movement headings. Empty (the default): `text.font`."
     lyric_font: String = s(""); "Font for lyrics; empty = `text.font`."
     chord_font: String = s(""); "Font for chord symbols; empty = `text.font`."
     numeral_font: String = s(""); "Font for Roman numerals; empty = `text.font`."
-    tab_font: String = s("Noto Sans"); "Font for tablature fret numbers. Falls back to `text.font` when missing."
+    tab_font: String = s("Noto Sans"); "Font for tablature fret numbers. Falls back to `text.font` when missing, which is also the default in a Typst document that uses the Rastrum package."
     title_size: f64 = 22.0; "Title size in points."
     subtitle_size: f64 = 14.0; "Subtitle size in points."
     header_size: f64 = 11.0; "Composer, lyricist, arranger and opus size in points."
