@@ -84,6 +84,19 @@ impl Engraver<'_> {
             .collect()
     }
 
+    /// The braces of a part that has an organ's pedal staff, for an export:
+    /// the first and last staff of each, counted from the part's first.
+    pub(super) fn organ_braces(&self, p: &Part) -> Vec<(usize, usize)> {
+        let s = self.s;
+        let staves: Vec<usize> = p.staves.clone().filter(|&i| s.staves[i].ossia.is_none()).collect();
+        if !staves.iter().any(|&i| self.staff_set(i) == StaffSet::Pedal) {
+            return vec![];
+        }
+        let slot = |i: usize| s.staves[i].place.as_ref().map(|x| x.slot);
+        let ends = |g: Vec<usize>| (g[0] - p.staves.start, g[g.len() - 1] - p.staves.start);
+        staves.chunk_by(|&a, &b| slot(a) == slot(b)).flat_map(|g| self.braces_in(g)).map(ends).collect()
+    }
+
     /// The first and last staff that an instrument's name is centred on: an
     /// organ's manuals, as in Dorico, and all `shown` staves of any other.
     pub(super) fn name_reach(&self, shown: &[usize]) -> Option<(usize, usize)> {

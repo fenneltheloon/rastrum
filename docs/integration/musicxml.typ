@@ -1,0 +1,129 @@
+#import "/docs/book.typ": book-page
+#import "/docs/templates/rastrum.typ": *
+
+#show: book-page.with(title: "MusicXML export")
+
+#link("https://www.w3.org/2021/06/musicxml40/")[MusicXML] is the format notation programs
+exchange scores in. Rastrum writes MusicXML 4.0, for Dorico, MuseScore,
+Sibelius, Finale, practice apps and anything else that reads it.
+
+```sh
+rastrum compile score.ras -o score.musicxml
+rastrum compile score.ras -o score.mxl                 # compressed
+rastrum compile score.ras -f musicxml --part horn1     # one part score
+rastrum build score.ras -f musicxml                    # the full score and every part
+rastrum compile score.ras -f musicxml --transpose concert
+```
+
+`.musicxml` (or `.xml`, its older name) is plain text; `.mxl` is the same file
+zipped, with everything a program needs to open it. All the options that choose
+what is engraved apply: `--part`, `--only`, `--movement`, `--template`,
+`--transpose`, `--set`.
+
+A MusicXML file holds one movement. A work with
+#cross-link("/guide/movements.typ")[movements] gives a file for each, named after
+the movement's label or title: `score-1-allegro.musicxml`,
+`score-2-adagio.musicxml`. With `--movement adagio` it is one file, named as
+you say.
+
+The editors export too (#cross-link("/integration/editors.typ")[Editors]), and so do the
+Typst package (#cross-link("/integration/typst.typ", reference: <musicxml-function>)[`musicxml`])
+and the Rust library (`rastrum_core::musicxml::export`).
+
+= What is written
+<what-is-written>
+The file has what the score shows, as it shows it: transposing instruments
+in their written pitch with their transposition, or at concert pitch if the
+score is; cues as cue notes; stems and beams as Rastrum engraves them.
+Positions, spacing and system breaks are left to the program that reads the
+file, except the breaks you write.
+
+#table(
+  columns: 2,
+  table.header([In the score], [In MusicXML]),
+  [parts, staves and voices],
+  [a part for each player, with its name, abbreviation and bracket; its staves and voices. The players of a #cross-link("/layout/condensing.typ")[condensed] score each have a part],
+  [instruments and doublings],
+  [an instrument sound, a MIDI program, and the change of instrument where it is taken up],
+  [notes and rests],
+  [pitch, value, tuplets, ties, accidentals (cautionary ones in parentheses too), noteheads and shape notes, colours, grace notes, tremolo strokes],
+  [articulations, ornaments, bowings, fingerings],
+  [their own elements; signs that MusicXML has no element for by their SMuFL name],
+  [slurs, slides, glissandos, vibrato, lines],
+  [the same, with dashed, dotted and wavy styles],
+  [dynamics and hairpins],
+  [`<dynamics>` and `<wedge>`; _cresc._ and _dim._ as words with dashes],
+  [keys, meters, free meter],
+  [with modes, additive meters, common and cut time, `senza misura`],
+  [barlines, repeats, endings, segno, coda, _D.C._ and _D.S._],
+  [with the jumps that playback follows],
+  [bar repeats],
+  [written-out music with the repeat sign over it],
+  [tempo, rehearsal marks, texts],
+  [with tempo for playback; words that are bold or italic stay so],
+  [lyrics],
+  [verses, syllables, extenders and elisions],
+  [chord symbols],
+  [root, quality, bass and every alteration, in each part's transposition],
+  [tablature],
+  [strings, frets, tuning, capo, bends, hammer-ons, pull-offs, harmonics],
+  [percussion],
+  [unpitched notes, each kit piece an instrument with its MIDI key],
+  [divisi and ossias],
+  [staves of the part that are shown only for their passages],
+  [headers],
+  [title, composer, lyricist, arranger, copyright and the others, and as credits on the first page if the page has a size],
+)
+
+= Harp and organ
+<harp-and-organ-export>
+#cross-link("/guide/harp-and-organ.typ", reference: <harp-pedals>)[`#pedals`] is written as
+`<harp-pedals>`, the seven pedals in their order on the harp: D C B E F G A.
+MusicXML always gives the whole setting, so a change of one pedal is written
+with the six that stay as they are, and programs show it as a new diagram. A
+change with `show: none` is not written, but counts for the next one.
+
+```xml
+<direction placement="below">
+  <direction-type>
+    <harp-pedals>
+      <pedal-tuning><pedal-step>D</pedal-step><pedal-alter>0</pedal-alter></pedal-tuning>
+      <pedal-tuning><pedal-step>C</pedal-step><pedal-alter>1</pedal-alter></pedal-tuning>
+      …
+```
+
+An #cross-link("/guide/harp-and-organ.typ", reference: <organ-staves>)[organ's] brace
+(`<part-symbol>`) covers its manual staves only. That also tells programs to give
+the pedal staff barlines of its own.
+
+MusicXML has nothing for the levers of a lever harp, for organ registration or
+for drawbars. They are written as text at the same place:
+
+- `#levers` as note names;
+- `#registration` as one block, a line for each division, with its frame if it
+  has one. `placement: system` puts it above the whole system there too;
+- `#manual` and `#stops` as they are printed;
+- `#stop-jamb` as a list of its knobs, with a `+` before those that are drawn, as
+  in the source;
+- `#drawbars` as its digits (`Lower: 00 8080 000`).
+
+= What is lost
+<what-is-lost>
+Some of a score has no counterpart in MusicXML, or none that programs read:
+
+- #strong[Set and show rules.] Fonts, sizes and the exact spacing are not written;
+  nor are changes that a #cross-link("/layout/rules.typ")[show rule] makes to a text.
+  The staff size, page size and main fonts are.
+- #strong[Typst markup] in texts becomes plain words, bold or italic. Pictures and
+  computed content are left out.
+- #strong[Parts in different meters] (#cross-link("/guide/keys-and-meters.typ")[polymeter]) have
+  measures of the same length in every part, since programs need that: a
+  measure lasts until the barlines of all parts meet, and the part's own
+  barlines inside it are written there.
+- #strong[Nudges and adjustments] (`dx`, `dy`, `scale`): only colours, hidden
+  objects, and the side of the staff are kept.
+- #strong[Slashes on a tab staff] under a notation staff are written on the notation
+  staff only.
+
+Programs also differ in how much of MusicXML they read. If something is
+missing, look for it in the file first: it is text.

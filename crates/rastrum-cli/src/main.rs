@@ -12,6 +12,7 @@ mod doc;
 mod external;
 mod fonts;
 mod lsp;
+mod musicxml;
 mod mdbook;
 #[cfg(test)]
 mod highlighting;
@@ -433,9 +434,16 @@ fn output_format(args: &Args, out: &Path) -> String {
     args.format.clone().unwrap_or_else(|| out.extension().and_then(|e| e.to_str()).unwrap_or("pdf").to_ascii_lowercase())
 }
 
+/// Write a score or part score to `out`, in the format its name or `-f` gives.
 fn typeset_ras(args: &Args, project: &Project, opts: &Options, out: &Path) -> Result<(), String> {
+    let format = output_format(args, out);
+    if musicxml::is_format(&format) {
+        return musicxml::write(project, opts, out, &format).map(drop);
+    }
     let doc = ras_document(project, opts)?;
-    doc.export(out, &output_format(args, out), args.ppi)
+    doc.export(out, &format, args.ppi)?;
+    eprintln!("wrote {}", out.display());
+    Ok(())
 }
 
 /// Engrave a score and typeset it, printing its diagnostics.
@@ -687,8 +695,12 @@ fn markup_errors_all(queries: &[(String, Vec<String>)]) -> Vec<Vec<MarkupError>>
 fn compile(args: &Args) -> Result<(), String> {
     let path = args.input.clone().ok_or("missing input file")?;
     let out = args.output.clone().unwrap_or_else(|| path.with_extension(args.format.as_deref().unwrap_or("pdf")));
+    let format = output_format(args, &out);
+    if musicxml::is_format(&format) {
+        return musicxml::compile(args, &out, &format).map(drop);
+    }
     let doc = document(args)?;
-    doc.export(&out, &output_format(args, &out), args.ppi)?;
+    doc.export(&out, &format, args.ppi)?;
     eprintln!("wrote {}", out.display());
     Ok(())
 }
@@ -717,11 +729,16 @@ fn document(args: &Args) -> Result<Doc, String> {
             return doc.map(Doc::Paged);
         }
     }
+    one_part(args)?;
+    let project = Project::open(args)?;
+    ras_document(&project, &engrave_opts(args))
+}
+
+fn one_part(args: &Args) -> Result<(), String> {
     if args.parts.len() > 1 {
         return Err("`compile` engraves one part score at a time; use `rastrum parts` for several".into());
     }
-    let project = Project::open(args)?;
-    ras_document(&project, &engrave_opts(args))
+    Ok(())
 }
 
 /// One part score per part (or per `--part`), into `<input>.parts/` or `-o <dir>`.
@@ -749,7 +766,6 @@ fn parts(args: &Args) -> Result<PathBuf, String> {
         opts.part = Some(label.clone());
         let out = dir.join(format!("{label}.{fmt}"));
         typeset_ras(args, &project, &opts, &out)?;
-        eprintln!("wrote {}", out.display());
     }
     Ok(dir)
 }
@@ -763,7 +779,6 @@ fn build(args: &Args) -> Result<(), String> {
     let mut opts = engrave_opts(args);
     opts.part = None;
     typeset_ras(args, &project, &opts, &out)?;
-    eprintln!("wrote {}", out.display());
     parts(args)?;
     Ok(())
 }
