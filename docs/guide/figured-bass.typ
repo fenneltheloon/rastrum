@@ -10,7 +10,7 @@ are in angle brackets, the highest first, before the time they take:
 #key(c, major)
 #part(cello)[
   #figured-bass[ 2 <6>2 | <6 5>2 <4 2>2 | <6>2 <4>4 <3>4 | 1 ]
-  c2 e | f g | b, g, | c1 |.
+  c2 e | f g | b, g | c1 |.
 ]
 ```
 
@@ -87,8 +87,8 @@ breaks as long as each column repeats it:
 
 ```rastrum
 #part(cello)[
-  #figured-bass[ <6 4>2 <- 3>2 | <7 5 3>2 <- - ->2 | <- 6 4>2 <- 5 3>2 ]
-  g2 g, | c c, | g, g |.
+  #figured-bass[ <6 4>2 <- 3>2 | <7 5 3>2 <- - ->2 | <6 4>2 <5 3>2 ]
+  g2 g, | c c, | g' g |.
 ]
 ```
 
@@ -99,7 +99,7 @@ A `#let` variable may hold figures on spacers written with their `s`. There,
 
 ```rastrum
 #let romanesca = [ <5>s2 <6>s2 | <5>s2 <6>s2 ]
-#part(cello)[ #figured-bass[ #romanesca ] c2 b, | a, g, |. ]
+#part(cello)[ #figured-bass[ #romanesca ] c2 b | a g |. ]
 ```
 
 = With chord symbols and numerals
@@ -111,8 +111,8 @@ staff, then chord symbols, then numerals:
 #key(c, major)
 #chords[ C 2 G/B 2 | C 1 ]
 #part(piano)[
-  #staff[ <e g c'>2 <d g d'> | <e g c'>1 |. ]
-  #staff[ c2 b, | c1 |. ]
+  #staff[ <e g c>2 <d g d'> | <e g c>1 |. ]
+  #staff[ c2 b | c1 |. ]
   #figured-bass[ 2 <6>2 ]
   #numerals[ I 2 V6 2 | I 1 ]
 ]

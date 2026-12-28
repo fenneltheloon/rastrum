@@ -11,7 +11,7 @@ or stacked, and a key hangs to the left of its numeral:
 ```rastrum
 #key(c, major)
 #part(piano)[
-  #staff[ <e g c'>2 <f a d'> | <d g b> <f g b> | <e g c'>1 |. ]
+  #staff[ <e g c>2 <f a d> | <d g b> <f g b> | <e g c>1 |. ]
   #staff[ c2 f | g g, | c1 |. ]
   #numerals[ C: I s2 ii6 s2 | V s2 V7 s2 | I s1 ]
 ]
@@ -38,7 +38,7 @@ There are three places, and one score can use them all:
 
 ```rastrum
 #key(g, minor)
-#part(cello)[ g2 #numeral[i] c #numeral[iv] | d #numeral[V7] d, | g1 #numeral[i] |. ]
+#part(cello)[ g2 #numeral[i] c, #numeral[iv] | d #numeral[V7] d, | g1 #numeral[i] |. ]
 ```
 
 At the top level it is the score's own line, and stays below the lowest staff
@@ -47,8 +47,8 @@ that is shown:
 ```rastrum
 #key(c, major)
 #numerals[ I 1 | V6/5 1 | I 1 ]
-#part(violin)[ c''1 | b' | c'' |. ]
-#part(cello)[ c1 | b, | c |. ]
+#part(violin)[ c'1 | b | c |. ]
+#part(cello)[ c1 | b | c |. ]
 ```
 
 The setting `numerals.system` chooses other staves, and
@@ -116,9 +116,9 @@ one block, and `numerals.place` for all. A top-level block has no `place`.
 
 ```rastrum
 #key(c, major)
-#part(piano, name: "")[
+#part(cello, name: "")[
   #numerals[ C: I 4 V4/3 4 I6 4 V7/V 4 | V 2 vi|G: ii 2 | viio6/5 4 bVI 4 Ger+6 4 V7(b9) 4 | V6/4-5/3 2 I 2 ]
-  c4 d e f# | g2 a | c4 eb eb d | d2 g, |.
+  c4 d e d | g2 a | d,4 ab ab g | g2 c |.
 ]
 ```
 
@@ -129,7 +129,7 @@ Anything else goes in quotes and is printed as it is written. That is how to
 write functional analysis:
 
 ```rastrum
-#part(cello)[ #numerals[ "T" 2 "Sp" 2 | "D7" 2 "T" 2 ] c2 a, | g, c |. ]
+#part(cello)[ #numerals[ "T" 2 "Sp" 2 | "D7" 2 "T" 2 ] c2 a | g c |. ]
 ```
 
 Text without quotes that is no numeral is an error (#cross-link("/reference/diagnostics.typ")[E0117]).
@@ -138,7 +138,7 @@ A `#let` variable may hold numerals, on spacers written with their `s`:
 
 ```rastrum
 #let cadence = [ ii6 s2 V7 s2 | I s1 ]
-#part(cello)[ #numerals[ #cadence ] f2 g | c1 |. ]
+#part(cello)[ #numerals[ #cadence ] f2 g | c,1 |. ]
 ```
 
 = Appearance
@@ -151,7 +151,7 @@ in capitals, and `align` puts them under the middle of the note:
 #set numerals(case: upper, align: center)
 #set text(numeral-size: 3)
 #show numerals: set text(fill: blue)
-#part(cello)[ #numerals[ I 2 vi 2 | ii6 2 V7 2 ] c2 a, | f g |. ]
+#part(cello)[ #numerals[ I 2 vi 2 | ii6 2 V7 2 ] c2 a | f g |. ]
 ```
 
 `#show numerals: none` hides them, with no room kept for them. Options on

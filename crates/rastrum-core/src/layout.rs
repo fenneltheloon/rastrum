@@ -620,7 +620,7 @@ pub const UNBROKEN: f64 = 1.0e5;
 const SPLIT_MARK_WIDTH: f64 = 1.0;
 
 /// The least gap between two numerals, or two columns of figures.
-const ANALYSIS_GAP: f64 = 0.7;
+const ANALYSIS_GAP: f64 = 1.0;
 
 pub fn engrave(score: &Score, style: &Style, page: &PageOut, opts: &Options) -> Output {
     let mut e = Engraver {
