@@ -119,7 +119,7 @@ pub fn parse_project(src: &str, loader: Loader) -> (Document, Vec<Diagnostic>, S
     let sources = Sources::single(src);
     let mut p = Parser {
         src: Rc::from(src),
-        base: 0,
+        file_index: 0,
         file: String::new(),
         pos: 0,
         sources,
@@ -163,7 +163,7 @@ pub fn parse_project(src: &str, loader: Loader) -> (Document, Vec<Diagnostic>, S
 
 struct Saved {
     src: Rc<str>,
-    base: usize,
+    file_index: usize,
     file: String,
     pos: usize,
 }
@@ -179,8 +179,8 @@ enum SpacerLine {
 struct Parser<'l> {
     /// Text of the file being parsed.
     src: Rc<str>,
-    /// Global offset of `src`'s first byte.
-    base: usize,
+    /// Its number in `sources`.
+    file_index: usize,
     /// Name of the file being parsed (relative to the main file; "" = main).
     file: String,
     /// Position within `src`.
@@ -302,11 +302,11 @@ impl<'l> Parser<'l> {
     }
     /// Global span from a local start to the current position.
     fn sp(&self, start: usize) -> Span {
-        Span { start: start + self.base, end: self.pos.max(start) + self.base }
+        self.g(start, self.pos.max(start))
     }
     /// Global span of the local range `s..e`.
     fn g(&self, s: usize, e: usize) -> Span {
-        Span { start: s + self.base, end: e + self.base }
+        self.sources.span(self.file_index, s, e)
     }
     /// An error from a local start to the current position.
     fn error(&mut self, start: usize, msg: impl Into<String>) -> Builder<'_> {
@@ -585,7 +585,7 @@ impl<'l> Parser<'l> {
     /// name. The label and its span.
     fn label_arg(&mut self, a: &Arg, example: &str) -> Option<(String, Span)> {
         let t = a.text.trim();
-        let span = Span { start: a.start + self.base, end: a.end + self.base };
+        let span = self.g(a.start, a.end);
         let bare = t.trim_start_matches('@').trim_start_matches('<').trim_end_matches('>');
         let ok = !bare.is_empty() && bare.chars().all(is_ident_char) && !a.quoted;
         if ok && bare == t {
@@ -606,7 +606,7 @@ impl<'l> Parser<'l> {
     /// A reference to a part: `@violin1`. The label and its span.
     fn ref_arg(&mut self, a: &Arg, example: &str) -> Option<(String, Span)> {
         let t = a.text.trim();
-        let span = Span { start: a.start + self.base, end: a.end + self.base };
+        let span = self.g(a.start, a.end);
         let bare = t.trim_start_matches('@').trim_start_matches('<').trim_end_matches('>');
         let ok = !bare.is_empty() && bare.chars().all(is_ident_char) && !a.quoted;
         if ok && t.starts_with('@') && &t[1..] == bare {
@@ -656,10 +656,10 @@ impl<'l> Parser<'l> {
         let name = name.to_string();
         self.owners.push(FileOwner { file: name.clone(), movement: self.in_movement.then(|| self.movement_count - 1), part: self.cur_part.clone() });
         let idx = self.sources.add(&name, text.clone());
-        let saved = Saved { src: self.src.clone(), base: self.base, file: std::mem::take(&mut self.file), pos: self.pos };
+        let saved = Saved { src: self.src.clone(), file_index: self.file_index, file: std::mem::take(&mut self.file), pos: self.pos };
         self.stack.push(name.clone());
         self.src = Rc::from(text.as_str());
-        self.base = self.sources.files[idx].base;
+        self.file_index = idx;
         self.file = name;
         self.pos = 0;
         saved
@@ -668,7 +668,7 @@ impl<'l> Parser<'l> {
     fn leave_include(&mut self, s: Saved) {
         self.stack.pop();
         self.src = s.src;
-        self.base = s.base;
+        self.file_index = s.file_index;
         self.file = s.file;
         self.pos = s.pos;
     }
@@ -936,11 +936,11 @@ impl<'l> Parser<'l> {
                     off += bytes[i].len_utf8();
                     i += 1;
                 }
-                out.push((w, Span { start: self.base + a.start + s, end: self.base + a.start + off }));
+                out.push((w, self.g(a.start + s, a.start + off)));
                 continue;
             }
             if !matches!(c, '(' | ')' | ',' | '@' | ' ' | '\t' | '\n' | '\r') {
-                let sp = Span { start: self.base + a.start + off, end: self.base + a.start + off + c.len_utf8() };
+                let sp = self.g(a.start + off, a.start + off + c.len_utf8());
                 self.error_at(sp, format!("unexpected `{c}` in a list of parts")).code(E0002).help("write part labels without brackets, e.g. `(oboe, horn1)`");
             }
             off += c.len_utf8();
@@ -1071,9 +1071,7 @@ impl<'l> Parser<'l> {
         let Some(part) = doc.parts.iter().find(|p| !p.implicit) else { return };
         // Point at the first word of the sketch music, not all of it.
         let span = sketch.span;
-        let f = self.sources.file_of(span.start);
-        let (_, _, _, ls, le) = self.sources.locate(span.start, span.end);
-        let text = &f.text[ls..le];
+        let text = self.sources.text_in(span);
         let word = text.split(char::is_whitespace).next().unwrap_or("");
         let first = Span { start: span.start, end: span.start + word.len().max(1) };
         let handle = part.handle.clone();
@@ -1334,7 +1332,7 @@ impl<'l> Parser<'l> {
     /// argument of `#instrument-change(…)`: checked against the instrument list.
     fn instrument_arg(&mut self, a: &Arg) -> Option<(String, Span)> {
         let t = a.text.trim();
-        let span = Span { start: a.start + self.base, end: a.end + self.base };
+        let span = self.g(a.start, a.end);
         if a.quoted || t.is_empty() || !t.chars().all(|c| is_ident_char(c) || c == '_') {
             self.arg_error(a, "expected an instrument id, written bare: `instrument: clarinet-a` (run `rastrum instruments` for the list)");
             return None;
@@ -2669,6 +2667,10 @@ impl<'l> Parser<'l> {
     fn bare_command(&mut self, items: &mut Vec<Item>, start: usize) -> bool {
         let r = self.rest();
         let len = r.find(|c: char| !is_ident_char(c)).unwrap_or(r.len());
+        // Most words are notes.
+        if commands::lookup(&r[..len]).is_none() {
+            return false;
+        }
         let name = r[..len].to_string();
         if STRUCTURE.contains(&name.as_str()) || HEADER_KEYS.contains(&name.as_str()) || is_pitch_word(&name) || (name == "tab" && r[len..].trim_start().starts_with('{')) {
             return false;
@@ -4271,7 +4273,7 @@ impl<'l> Parser<'l> {
 
     /// An error about one argument (code E0008 unless changed).
     fn arg_error(&mut self, a: &Arg, msg: impl Into<String>) -> Builder<'_> {
-        let span = Span { start: a.start + self.base, end: a.end.max(a.start + 1) + self.base };
+        let span = self.g(a.start, a.end.max(a.start + 1));
         self.error_at(span, msg).code(E0008)
     }
 

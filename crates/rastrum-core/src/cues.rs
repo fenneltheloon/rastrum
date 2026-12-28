@@ -555,7 +555,7 @@ mod tests {
     use crate::{Diagnostic, Options};
 
     /// Build the score for an output: the full score, or `part`'s part score.
-    fn build(src: &str, part: Option<&str>) -> (Score, Vec<Diagnostic>) {
+    fn build(src: &str, part: Option<&str>) -> (crate::model::Built, Vec<Diagnostic>) {
         let (doc, mut diags, sources) = crate::parser::parse(src);
         crate::check_outputs(&doc, &sources, &mut diags);
         let opts = Options { part: part.map(String::from), ..Default::default() };
@@ -826,7 +826,7 @@ mod tests {
     }
 
     /// Build with the parts template, as a shared part-score file is.
-    fn build_template(src: &str, template: &str) -> (Score, Vec<Diagnostic>) {
+    fn build_template(src: &str, template: &str) -> (crate::model::Built, Vec<Diagnostic>) {
         let (doc, mut diags, sources) = crate::parser::parse(src);
         crate::check_outputs(&doc, &sources, &mut diags);
         let opts = Options { template: Some(template.into()), ..Default::default() };

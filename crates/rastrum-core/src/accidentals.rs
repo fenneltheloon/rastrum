@@ -654,7 +654,7 @@ mod tests {
     use crate::model::{build, Score};
     use serde_json::json;
 
-    fn score(src: &str, style: serde_json::Value) -> Score {
+    fn score(src: &str, style: serde_json::Value) -> crate::model::Built {
         let (doc, mut diags, sources) = crate::parser::parse(src);
         let (st, problems) = Style::resolve(&[&style]);
         assert!(problems.is_empty(), "{problems:?}");

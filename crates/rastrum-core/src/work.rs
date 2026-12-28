@@ -8,7 +8,7 @@
 //! labels across movements, so a part score runs through every movement.
 
 use crate::ast::{self, Command, Document, Item, PartDef, StaffDef};
-use crate::model::{self, Score};
+use crate::model;
 use crate::render::{MovementOut, Output};
 use crate::source::Sources;
 use crate::style::Style;
@@ -212,7 +212,7 @@ struct Built {
     opts: Options,
     style: Style,
     /// `None`: the player is tacet in it (part scores).
-    score: Option<Score>,
+    score: Option<crate::model::Built>,
     attacca: Option<String>,
     tacet_list: Option<String>,
     /// The rules its texts start with (see [`crate::base_rules`]).
@@ -321,7 +321,7 @@ fn build_all(doc: &Document, sources: &Sources, opts: &Options, diags: &mut Vec<
 
 /// The score of every selected movement in which music is played, with its
 /// number from 1 (for editors: see [`crate::analysis`]).
-pub(crate) fn scores(doc: &Document, sources: &Sources, opts: &Options, diags: &mut Vec<Diagnostic>) -> Vec<(usize, crate::model::Score)> {
+pub(crate) fn scores(doc: &Document, sources: &Sources, opts: &Options, diags: &mut Vec<Diagnostic>) -> Vec<(usize, crate::model::Built)> {
     let Some((built, _)) = build_all(doc, sources, opts, diags) else { return vec![] };
     built.into_iter().filter_map(|b| b.score.map(|s| (b.index + 1, s))).collect()
 }

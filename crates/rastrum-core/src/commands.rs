@@ -8,6 +8,9 @@
 //! `parser::build_command`; a test checks that every entry is implemented and
 //! that its example parses.
 
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
 use serde::{Serialize, Serializer};
 
 /// Where a command may appear and what it applies to.
@@ -775,7 +778,18 @@ pub fn lookup(name: &str) -> Option<(&'static CommandDoc, &str)> {
     if DYNAMICS.contains(&name) {
         return Some((dynamics_entry(), name));
     }
-    COMMANDS.iter().find(|c| c.names.contains(&name) && name != "…").map(|c| (c, c.name()))
+    // The parser asks for almost every word of the music.
+    static BY_NAME: OnceLock<HashMap<&str, &CommandDoc>> = OnceLock::new();
+    let by_name = BY_NAME.get_or_init(|| {
+        let mut m = HashMap::new();
+        for c in COMMANDS {
+            for n in c.names.iter().filter(|n| **n != "…") {
+                m.entry(*n).or_insert(c);
+            }
+        }
+        m
+    });
+    by_name.get(name).map(|c| (*c, c.name()))
 }
 
 /// True if `name` is a command (so it cannot be a variable name).

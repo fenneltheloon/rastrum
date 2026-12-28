@@ -152,7 +152,7 @@ impl Slice<'_> {
                     let own = EventSlice { events: &events, shapes: &shapes, event: 0, beam: 0, bar: 0, measures: (0, usize::MAX) };
                     crate::incremental::hash128(&own)
                 });
-                self.score.staves[si].voices[vi].events = events;
+                std::sync::Arc::make_mut(&mut self.score.staves[si]).voices[vi].events = events;
                 self.shapes[si].push(shapes);
             }
         }
@@ -381,7 +381,7 @@ impl<'a> Engraver<'a> {
         slice.octave_reach.push(reach);
 
         let clefs: Vec<(Frac, ClefKind)> = w.in_effect(&st.clefs);
-        slice.score.staves.push(Staff {
+        slice.score.staves.push(std::sync::Arc::new(Staff {
             part: st.part,
             index_in_part: st.index_in_part,
             lines: st.lines,
@@ -406,7 +406,7 @@ impl<'a> Engraver<'a> {
             divisi: st.divisi,
             ossia: st.ossia.clone(),
             place: st.place.clone(),
-        });
+        }));
         origins
     }
 

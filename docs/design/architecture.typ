@@ -88,6 +88,22 @@ affects. In a work with several movements, changing one lays out only that one,
 and within it only the systems whose music or spacing changed are drawn again
 (`layout/slice.rs`).
 
+Evaluation is cached part by part (`model/build.rs`). Each part goes through
+three steps, and what all parts share is settled between them:
+
++ #strong[Read]: the part's music becomes voices of events.
++ #strong[Settle]: once every part is read, the end of the music is known, and
+  the part gets its bars, instruments and staves.
++ #strong[Finish]: once the score's measures are known, the part gets its clefs,
+  cues, written pitches, divisi, ossias and accidentals.
+
+The score model records where everything is written, for error messages and
+click-to-source. So that an edit in one part leaves the cached model of the
+others valid, positions are not plain offsets into the project: `source.rs`
+divides each file into segments, one per part, movement or command at the
+margin, and numbers the positions in each from a base with room to spare. Only
+`Sources` turns a position back into a file, line and column.
+
 The parser, the editors and this book's reference pages all read the same
 tables of commands, style settings and instruments, so they agree on what
 exists.

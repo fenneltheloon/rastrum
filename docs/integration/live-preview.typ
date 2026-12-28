@@ -111,8 +111,8 @@ computation framework Typst is built on:
   [the project's files become a syntax tree],
   [none of the files it read changed],
   [Evaluate],
-  [the syntax tree, options and style become the score: parts, staves, voices, events],
-  [the files and the options are unchanged],
+  [the syntax tree, options and style become the score, one part at a time: staves, voices, events],
+  [that part's music, the style, and the meters and barlines all parts share are unchanged],
   [Layout],
   [spacing and line breaking, one movement at a time],
   [that movement's music, style, page and measured text sizes are unchanged],
@@ -129,8 +129,13 @@ When a score has text whose width the engraver cannot tell by itself (see
 that text after the first layout, and the movements where it matters are laid
 out once more. The measurements are memoized too.
 
-Three things make the reuse fine-grained:
+Four things make the reuse fine-grained:
 
+- #strong[Parts are built separately.] Editing one part builds only that part
+  again, along with the parts that show cues. An edit that moves the barlines
+  or the end of the whole score builds the other parts again too, as does one to
+  the first part's meters, which the others line up with. A comment above the
+  parts builds nothing.
 - #strong[Layout is keyed by content, not position.] The layout of a movement is
   reused when its music is the same, wherever in the files it was written. A
   comment, a blank line, or an edit to another movement moves the music in the
@@ -140,8 +145,8 @@ Three things make the reuse fine-grained:
   again, which is quick. Each system is then drawn from a small score with only
   the bars it shows, and what reaches in from outside them: a slur that started
   earlier, the clef and key in force, the lanes that lines share. A system whose
-  slice is the same as before is reused, whatever changed around it. An edit that moves the line breaks or the
-  height of a shared lane draws the systems it moves.
+  slice is the same as before is reused, whatever changed around it. An edit that
+  moves the line breaks or the height of a shared lane draws the systems it moves.
 - #strong[Each system is its own image.] The engraver draws every system as its own
   SVG, and the systems reach Typst as separate files. A system that is the same
   as last time is the same file, so Typst reuses its decoded image and its page
@@ -161,17 +166,17 @@ machine:
   columns: 4,
   table.header([], [First compile], [After editing a note], [After adding a comment]),
   [`rastrum compile`, run again each time],
-  [~940 ms],
-  [~940 ms],
-  [~940 ms],
+  [~900 ms],
+  [~900 ms],
+  [~900 ms],
   [`rastrum watch` (writes the PDF)],
-  [~905 ms],
-  [~480 ms],
-  [~350 ms],
+  [~875 ms],
+  [~370 ms],
+  [~165 ms],
   [`rastrum preview`],
-  [~700 ms],
-  [~270 ms],
-  [~170 ms],
+  [~670 ms],
+  [~180 ms],
+  [~60 ms],
 )
 
 Typical scores are much smaller and recompile in a few tens of milliseconds.

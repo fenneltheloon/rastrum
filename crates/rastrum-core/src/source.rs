@@ -2,8 +2,16 @@
 //! every [`Span`](crate::ast::Span)) back to a file, line and column.
 //!
 //! A project is a main file plus any files it pulls in with `#include "path"`.
-//! Each file gets a disjoint range of offsets, so spans stay plain integers
+//! Each file gets disjoint ranges of offsets, so spans stay plain integers
 //! while diagnostics can still name the file they come from.
+//!
+//! A file is divided into segments, one per part, movement or command at the
+//! margin, and each segment's range has room to spare. Typing in one part then leaves the
+//! offsets of the music in every other part as they were, which lets the
+//! model built from it be reused (see [`incremental`](crate::incremental)).
+//! Where the segments begin only matters for that: any division gives the
+//! same places. An offset is therefore not a position in the project's text;
+//! [`Sources`] converts between the two.
 
 use crate::ast::Span;
 use crate::diagnostic::Diagnostic;
@@ -22,13 +30,44 @@ pub struct SourceFile {
     /// Path relative to the main file's folder; empty for the main file.
     pub name: String,
     pub text: String,
-    /// Global offset of the file's first byte.
-    pub base: usize,
+    /// Its place in [`Sources::files`].
+    index: usize,
+    /// Where each line starts in `text`.
+    lines: Vec<usize>,
+    /// Its segments in [`Sources::segments`].
+    segments: std::ops::Range<usize>,
+}
+
+/// A stretch of a file whose offsets are consecutive.
+#[derive(Clone, Copy, Debug)]
+struct Segment {
+    /// Global offset of its first byte.
+    base: usize,
+    /// Index of its file.
+    file: usize,
+    /// Where it starts in the file's text.
+    start: usize,
+    len: usize,
+}
+
+/// Where the segments of `text` start: at its start, and at every line that
+/// opens with a command at the margin, or with a part or a movement. The first
+/// segment is what comes before any of them, and may be empty, so that a
+/// comment written above the first command moves nothing.
+fn segment_starts(text: &str, lines: &[usize]) -> Vec<usize> {
+    let opens = |l: &&usize| {
+        let line = &text[**l..];
+        let inner = line.trim_start_matches([' ', '\t']);
+        line.starts_with('#') || inner.starts_with("#part(") || inner.starts_with("#movement")
+    };
+    std::iter::once(0).chain(lines.iter().filter(opens).copied()).collect()
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct Sources {
     pub files: Vec<SourceFile>,
+    /// Every file's segments, by offset.
+    segments: Vec<Segment>,
     /// The Typst code written in the sources, in the order it was read.
     pub typst: Vec<TypstSource>,
 }
@@ -70,13 +109,14 @@ impl TypstSource {
     /// not in the source letter for letter.
     ///
     /// [`program`]: TypstSource::program
-    pub fn span_of(&self, range: std::ops::Range<usize>) -> Span {
+    fn span_of(&self, sources: &Sources, range: std::ops::Range<usize>) -> Span {
         let (at, len) = (self.before.len(), self.code.len());
-        if range.start < at || range.start >= at + len || self.span.end - self.span.start != len {
+        let (file, written) = sources.range(self.span);
+        if range.start < at || range.start >= at + len || written.len() != len {
             return self.span;
         }
-        let start = self.span.start + range.start - at;
-        Span { start, end: (self.span.start + range.end.min(at + len) - at).max(start + 1) }
+        let start = written.start + range.start - at;
+        sources.span(file.index, start, (written.start + range.end.min(at + len) - at).max(start + 1))
     }
 
     /// A Typst error at the bytes `range` of [`program`], reported where the
@@ -90,7 +130,7 @@ impl TypstSource {
             TypstKind::Argument => ("in this Typst value", "this is an argument of Typst's `text()`"),
             TypstKind::Rule => ("in this Typst code", "show rules on text are Typst code, which Typst evaluates on the text they select"),
         };
-        let mut d = Diagnostic::error(sources, self.span_of(range), message);
+        let mut d = Diagnostic::error(sources, self.span_of(sources, range), message);
         d.code = crate::codes::E0204;
         d.label = label.into();
         d.help = hints;
@@ -101,30 +141,79 @@ impl TypstSource {
 
 impl Sources {
     pub fn single(text: &str) -> Sources {
-        Sources { files: vec![SourceFile { name: String::new(), text: text.to_string(), base: 0 }], typst: vec![] }
+        let mut s = Sources::default();
+        s.add("", text.to_string());
+        s
     }
 
     /// Add a file and return its index.
     pub fn add(&mut self, name: &str, text: String) -> usize {
-        let base = self.files.last().map_or(0, |f| f.base + f.text.len() + 1);
-        self.files.push(SourceFile { name: name.to_string(), text, base });
-        self.files.len() - 1
+        let file = self.files.len();
+        let lines: Vec<usize> = std::iter::once(0).chain(text.match_indices('\n').map(|(i, _)| i + 1)).collect();
+        let starts = segment_starts(&text, &lines);
+        let first = self.segments.len();
+        for (i, &start) in starts.iter().enumerate() {
+            let len = starts.get(i + 1).copied().unwrap_or(text.len()) - start;
+            // At least one offset more than its bytes, for its end.
+            let base = self.segments.last().map_or(0, |s| s.base + (s.len + 1).next_power_of_two().max(256));
+            self.segments.push(Segment { base, file, start, len });
+        }
+        self.files.push(SourceFile { name: name.to_string(), text, index: file, lines, segments: first..self.segments.len() });
+        file
+    }
+
+    fn segment_of(&self, offset: usize) -> &Segment {
+        &self.segments[self.segments.partition_point(|s| s.base <= offset).max(1) - 1]
+    }
+
+    /// The global span of the bytes `start..end` of file number `file`.
+    pub fn span(&self, file: usize, start: usize, end: usize) -> Span {
+        let segments = &self.segments[self.files[file].segments.clone()];
+        let global = |local: usize| {
+            let s = &segments[segments.partition_point(|s| s.start <= local).max(1) - 1];
+            s.base + local - s.start
+        };
+        let first = global(start);
+        // The end belongs to the segment of the last byte.
+        Span { start: first, end: if end > start { global(end - 1) + 1 } else { first } }
+    }
+
+    /// The file a global offset is in, and the position in its text.
+    pub fn local(&self, offset: usize) -> (&SourceFile, usize) {
+        let s = self.segment_of(offset);
+        (&self.files[s.file], s.start + (offset - s.base).min(s.len))
     }
 
     pub fn file_of(&self, offset: usize) -> &SourceFile {
-        let i = self.files.iter().rposition(|f| f.base <= offset).unwrap_or(0);
-        &self.files[i]
+        self.local(offset).0
+    }
+
+    /// The file and the bytes of it that a global span covers. A span that
+    /// ends in another file goes to the end of the one it starts in.
+    pub fn range(&self, span: Span) -> (&SourceFile, std::ops::Range<usize>) {
+        let (f, start) = self.local(span.start);
+        let end = if span.end > span.start {
+            let (last, at) = self.local(span.end - 1);
+            if std::ptr::eq(last, f) { (at + 1).min(f.text.len()) } else { f.text.len() }
+        } else {
+            start
+        };
+        (f, start..end.max(start))
+    }
+
+    /// The text a global span covers.
+    pub fn text_in(&self, span: Span) -> &str {
+        let (f, r) = self.range(span);
+        f.text.get(r).unwrap_or("")
     }
 
     /// (file name, line, column, local start, local end) for a global span.
     pub fn locate(&self, start: usize, end: usize) -> (String, usize, usize, usize, usize) {
-        let f = self.file_of(start);
-        let ls = start.saturating_sub(f.base).min(f.text.len());
-        let le = end.saturating_sub(f.base).clamp(ls, f.text.len());
-        let before = &f.text[..floor_char(&f.text, ls)];
-        let line = before.matches('\n').count() + 1;
-        let column = before[before.rfind('\n').map_or(0, |i| i + 1)..].chars().count() + 1;
-        (f.name.clone(), line, column, ls, le)
+        let (f, r) = self.range(Span { start, end });
+        let at = floor_char(&f.text, r.start);
+        let line = f.lines.partition_point(|l| *l <= at);
+        let column = f.text[f.lines[line - 1]..at].chars().count() + 1;
+        (f.name.clone(), line, column, r.start, r.end)
     }
 
     pub fn text_of(&self, name: &str) -> Option<&str> {
@@ -183,11 +272,36 @@ mod tests {
     #[test]
     fn locate_across_files() {
         let mut s = Sources::single("ab\ncd");
-        s.add("x.ras", "hello\nworld".into());
-        let base = s.files[1].base;
+        let x = s.add("x.ras", "hello\nworld".into());
+        let base = s.span(x, 0, 1).start;
         let (name, line, col, _, _) = s.locate(base + 7, base + 8);
         assert_eq!((name.as_str(), line, col), ("x.ras", 2, 2));
-        let (name, line, col, _, _) = s.locate(4, 5);
+        let at = s.span(0, 4, 5);
+        let (name, line, col, _, _) = s.locate(at.start, at.end);
         assert_eq!((name.as_str(), line, col), ("", 2, 2));
+    }
+
+    #[test]
+    fn segments_keep_their_offsets() {
+        let text = |first: &str| format!("#key(d)\n#part(flute)[\n  {first}\n]\n  #part(oboe)[ é4 d ]\n");
+        let (a, b) = (text("c4 d"), text("c4 d e f // more\n"));
+        let (sa, sb) = (Sources::single(&a), Sources::single(&b));
+        let (la, lb) = (a.find("d ]").unwrap(), b.find("d ]").unwrap());
+        assert_ne!(la, lb);
+        // Longer music in the flute leaves the oboe's offsets as they were…
+        let span = sa.span(0, la, la + 1);
+        assert_eq!(span, sb.span(0, lb, lb + 1));
+        // …and they are found where each text has them.
+        assert_eq!(sa.locate(span.start, span.end), (String::new(), 5, 19, la, la + 1));
+        assert_eq!(sb.locate(span.start, span.end), (String::new(), 6, 19, lb, lb + 1));
+        // So does a comment above the first command.
+        let c = Sources::single(&format!("// above\n{a}"));
+        assert_eq!(span, c.span(0, la + 9, la + 10));
+        // Every range of the text comes back, across segments too.
+        for s in 0..a.len() {
+            for e in s..=a.len() {
+                assert_eq!(sa.range(sa.span(0, s, e)).1, s..e);
+            }
+        }
     }
 }

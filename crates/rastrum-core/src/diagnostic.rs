@@ -23,7 +23,7 @@
 
 use serde::Serialize;
 
-use crate::ast::Span;
+use crate::ast::{Span, Written};
 use crate::source::Sources;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -42,6 +42,9 @@ pub struct Label {
     pub line: usize,
     pub column: usize,
     pub message: String,
+    /// The global span, for [`Diagnostic::relocated`].
+    #[serde(skip)]
+    pub at: Written,
 }
 
 /// A suggested fix: replace `start..end` of `file` with `replacement`.
@@ -57,6 +60,9 @@ pub struct Suggestion {
     pub column: usize,
     /// The words around the fix as they read with it (`c4 #p`).
     pub preview: String,
+    /// The global span, for [`Diagnostic::relocated`].
+    #[serde(skip)]
+    pub at: Written,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -88,6 +94,9 @@ pub struct Diagnostic {
     pub help: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub suggestions: Vec<Suggestion>,
+    /// The global span, for [`Diagnostic::relocated`].
+    #[serde(skip)]
+    pub at: Written,
 }
 
 impl Diagnostic {
@@ -97,6 +106,23 @@ impl Diagnostic {
         if span != Span::default() {
             let (file, line, column, start, end) = sources.locate(span.start, span.end);
             (d.file, d.line, d.column, d.start, d.end) = (file, line, column, start, end);
+            d.at = Written(span);
+        }
+        d
+    }
+    /// The diagnostic with its places looked up again: `sources` may be a
+    /// later version of the project, in which the same spans have moved.
+    pub fn relocated(&self, sources: &Sources) -> Diagnostic {
+        let mut d = self.clone();
+        if d.is_located() {
+            (d.file, d.line, d.column, d.start, d.end) = sources.locate(d.at.0.start, d.at.0.end);
+        }
+        for l in &mut d.labels {
+            (l.file, l.line, l.column, l.start, l.end) = sources.locate(l.at.0.start, l.at.0.end);
+        }
+        for s in &mut d.suggestions {
+            (s.file, s.line, s.column, s.start, s.end) = sources.locate(s.at.0.start, s.at.0.end);
+            s.preview = suggested(sources, &s.file, s.start, s.end, &s.replacement);
         }
         d
     }
@@ -116,6 +142,7 @@ impl Diagnostic {
             notes: vec![],
             help: vec![],
             suggestions: vec![],
+            at: Written::default(),
         }
     }
     pub fn error(sources: &Sources, span: Span, msg: impl Into<String>) -> Diagnostic {
@@ -147,7 +174,7 @@ impl Diagnostic {
     pub fn secondary(&mut self, sources: &Sources, span: Span, msg: impl Into<String>) -> &mut Self {
         if span != Span::default() {
             let (file, line, column, start, end) = sources.locate(span.start, span.end);
-            self.labels.push(Label { file, start, end, line, column, message: msg.into() });
+            self.labels.push(Label { file, start, end, line, column, message: msg.into(), at: Written(span) });
         }
         self
     }
@@ -163,8 +190,8 @@ impl Diagnostic {
     pub fn suggest(&mut self, sources: &Sources, span: Span, replacement: impl Into<String>, msg: impl Into<String>) -> &mut Self {
         let (file, line, column, start, end) = sources.locate(span.start, span.end);
         let replacement = replacement.into();
-        let preview = sources.text_of(&file).map(|t| preview(t, start, end, &replacement)).unwrap_or_else(|| replacement.clone());
-        self.suggestions.push(Suggestion { message: msg.into(), replacement, file, start, end, line, column, preview });
+        let preview = suggested(sources, &file, start, end, &replacement);
+        self.suggestions.push(Suggestion { message: msg.into(), replacement, file, start, end, line, column, preview, at: Written(span) });
         self
     }
 
@@ -195,6 +222,11 @@ impl Diagnostic {
     pub fn render(&self, files: &dyn Files, color: bool) -> String {
         Renderer { files, c: Colors::new(color) }.render(self)
     }
+}
+
+/// A suggestion's [`preview`](Suggestion::preview).
+fn suggested(sources: &Sources, file: &str, start: usize, end: usize, replacement: &str) -> String {
+    sources.text_of(file).map_or_else(|| replacement.to_string(), |t| preview(t, start, end, replacement))
 }
 
 impl std::fmt::Display for Diagnostic {
@@ -607,7 +639,7 @@ mod tests {
     fn primary_label_and_help() {
         let src = "#part(violin)[ c4 #stacato d e f ]";
         let s = files(src);
-        let mut d = Diagnostic::error(&s, Span { start: 18, end: 26 }, "unknown command `#stacato`");
+        let mut d = Diagnostic::error(&s, s.span(0, 18, 26), "unknown command `#stacato`");
         d.code("E0006").label("not a command or variable").help("define variables with `#let name = [ … ]`");
         let out = render(src, &d);
         assert_eq!(
@@ -620,8 +652,8 @@ mod tests {
     fn secondary_labels_hang_below() {
         let src = "#part(violin)[ c4 d e f\n";
         let s = files(src);
-        let mut d = Diagnostic::error(&s, Span { start: 23, end: 24 }, "unclosed part");
-        d.secondary(&s, Span { start: 13, end: 14 }, "the part opens here");
+        let mut d = Diagnostic::error(&s, s.span(0, 23, 24), "unclosed part");
+        d.secondary(&s, s.span(0, 13, 14), "the part opens here");
         let out = render(src, &d);
         assert!(out.contains("1 | #part(violin)[ c4 d e f\n  |              -         ^\n  |              |\n  |              the part opens here\n"), "{out}");
     }
@@ -630,12 +662,12 @@ mod tests {
     fn suggestion_shows_fixed_line() {
         let src = "#part(violin)[ c4\\p d ]";
         let s = files(src);
-        let mut d = Diagnostic::error(&s, Span { start: 17, end: 18 }, "commands are not written with `\\`");
-        d.suggest(&s, Span { start: 17, end: 18 }, "-", "attach the dynamic with `-`");
+        let mut d = Diagnostic::error(&s, s.span(0, 17, 18), "commands are not written with `\\`");
+        d.suggest(&s, s.span(0, 17, 18), "-", "attach the dynamic with `-`");
         let out = render(src, &d);
         assert!(out.ends_with("help: attach the dynamic with `-`\n  |\n1 | #part(violin)[ c4-p d ]\n  |                  ~\n"), "{out}");
-        let mut d = Diagnostic::error(&s, Span { start: 17, end: 17 }, "x");
-        d.suggest(&s, Span { start: 17, end: 17 }, " ", "add a space");
+        let mut d = Diagnostic::error(&s, s.span(0, 17, 17), "x");
+        d.suggest(&s, s.span(0, 17, 17), " ", "add a space");
         assert!(render(src, &d).contains("1 | #part(violin)[ c4 \\p d ]\n  |                  +\n"));
     }
 
@@ -643,8 +675,8 @@ mod tests {
     fn lines_far_apart_are_elided() {
         let src = "a\nb\nc\nd\ne\n";
         let s = files(src);
-        let mut d = Diagnostic::warning(&s, Span { start: 8, end: 9 }, "w");
-        d.secondary(&s, Span { start: 0, end: 1 }, "here");
+        let mut d = Diagnostic::warning(&s, s.span(0, 8, 9), "w");
+        d.secondary(&s, s.span(0, 0, 1), "here");
         let out = render(src, &d);
         assert!(out.contains("1 | a\n  | - here\n...\n5 | e\n  | ^\n"), "{out}");
     }
