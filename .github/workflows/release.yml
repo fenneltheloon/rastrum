@@ -2,7 +2,8 @@
 # binaries, and the Typst package, to a GitHub release.
 #
 # Pushing a tag such as `v0.2.0` builds that tag and creates its release
-# (publish.yml publishes the crates from the same tag). To release a tag
+# (publish.yml publishes the crates from the same tag, and universe.yml
+# submits the Typst package to Typst Universe). To release a tag
 # again, or to release a commit that has no tag yet, run this workflow by
 # hand from the Actions tab: give the tag, and the commit if the tag does
 # not exist yet. A release that already exists gets its files replaced.
@@ -84,9 +85,7 @@ jobs:
           ref: ${{ env.REF }}
       - name: Package
         run: |
-          version=$(sed -n 's/^version *= *"\(.*\)"/\1/p' typst/rastrum/typst.toml)
-          mkdir -p "pkg/rastrum/$version"
-          cp typst/rastrum/lib.typ typst/rastrum/typst.toml typst/rastrum/rastrum.wasm "pkg/rastrum/$version/"
+          scripts/stage-typst-package.sh pkg
           (cd pkg && zip -qr "../rastrum-typst-package-${TAG}.zip" rastrum)
       - uses: actions/upload-artifact@v4
         with:

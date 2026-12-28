@@ -32,10 +32,14 @@ fn main() {
 
     // The Typst package, which `bundle.rs` embeds from this directory.
     let pkg = find(&[manifest.join("../../typst/rastrum"), manifest.join("bundled/typst-package")], "lib.typ");
-    for f in ["lib.typ", "typst.toml", "rastrum.wasm"] {
+    for f in ["lib.typ", "typst.toml", "rastrum.wasm", "rastrum.sublime-syntax"] {
         println!("cargo:rerun-if-changed={}", pkg.join(f).display());
     }
     println!("cargo:rustc-env=RASTRUM_TYPST_PACKAGE_DIR={}", pkg.display());
+    // The version documents import it by.
+    let toml = std::fs::read_to_string(pkg.join("typst.toml")).expect("read typst.toml");
+    let version = toml.lines().find(|l| l.starts_with("version")).and_then(|l| l.split('"').nth(1)).expect("typst.toml has a version");
+    println!("cargo:rustc-env=RASTRUM_TYPST_PACKAGE_VERSION={version}");
     // Release builds compress harder; debug builds stay quick to build.
     let level = if std::env::var("PROFILE").as_deref() == Ok("release") { 22 } else { 3 };
     for f in FONTS {

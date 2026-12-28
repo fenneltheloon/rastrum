@@ -34,6 +34,11 @@ jobs:
             echo "::error::tag $GITHUB_REF_NAME does not match the workspace version $version"
             exit 1
           fi
+          package=$(sed -n 's/^version *= *"\(.*\)"/\1/p' typst/rastrum/typst.toml)
+          if [ "v$package" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match version $package in typst/rastrum/typst.toml"
+            exit 1
+          fi
 
       - name: Stage bundled files
         run: scripts/stage-crates.sh

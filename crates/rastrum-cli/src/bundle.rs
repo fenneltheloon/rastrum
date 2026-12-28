@@ -7,6 +7,11 @@
 pub const PKG_LIB: &str = include_str!(concat!(env!("RASTRUM_TYPST_PACKAGE_DIR"), "/lib.typ"));
 pub const PKG_TOML: &str = include_str!(concat!(env!("RASTRUM_TYPST_PACKAGE_DIR"), "/typst.toml"));
 pub const PKG_WASM: &[u8] = include_bytes!(concat!(env!("RASTRUM_TYPST_PACKAGE_DIR"), "/rastrum.wasm"));
+pub const PKG_SYNTAX: &[u8] = include_bytes!(concat!(env!("RASTRUM_TYPST_PACKAGE_DIR"), "/rastrum.sublime-syntax"));
+
+/// The package's version, from its typst.toml, as Typst documents import it
+/// (`@local/rastrum:<version>`).
+pub const PKG_VERSION: &str = env!("RASTRUM_TYPST_PACKAGE_VERSION");
 
 /// The text fonts Rastrum ships, embedded so scores look the same
 /// everywhere: Noto Serif (all score text, titles included) and Noto Sans
