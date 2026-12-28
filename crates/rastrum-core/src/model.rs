@@ -3119,7 +3119,10 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 }
                 Item::Bar { kind, span } => {
                     self.bars.push((self.time, *kind, *span));
-                    set_tweak(&mut self.tl.tweaks, self.time, Obj::Barline, tweak);
+                    // `#barline(double, color: red) |`: the plain one adds nothing.
+                    if tweak.is_some() {
+                        set_tweak(&mut self.tl.tweaks, self.time, Obj::Barline, tweak);
+                    }
                     if !self.in_cadenza && *kind != BarType::Dashed {
                         self.tk.barlines.push(self.time);
                     }

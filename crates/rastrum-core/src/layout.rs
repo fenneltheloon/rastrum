@@ -132,12 +132,13 @@ fn acc_glyph(alter: i8) -> &'static str {
 const NATURAL_GAP: f64 = 0.08;
 
 /// What goes round a head's accidental: parentheses, or the brackets of an
-/// editor's accidental, `#accidental(brackets: true)`.
-fn acc_enclosure(h: &crate::model::Head) -> Option<(&'static str, &'static str)> {
+/// editor's accidental, `#accidental(brackets: true)`, and how far they stand
+/// off it: brackets touch it otherwise.
+fn acc_enclosure(h: &crate::model::Head) -> Option<(&'static str, &'static str, f64)> {
     if h.acc.as_ref().is_some_and(|t| t.flag("brackets") == Some(true)) {
-        Some(("accidentalBracketLeft", "accidentalBracketRight"))
+        Some(("accidentalBracketLeft", "accidentalBracketRight", 0.1))
     } else {
-        h.cautionary.then_some(("accidentalParensLeft", "accidentalParensRight"))
+        h.cautionary.then_some(("accidentalParensLeft", "accidentalParensRight", 0.0))
     }
 }
 
@@ -146,7 +147,7 @@ fn acc_enclosure(h: &crate::model::Head) -> Option<(&'static str, &'static str)>
 fn acc_width(h: &crate::model::Head, asc: f64) -> f64 {
     let Some(alter) = h.accidental else { return 0.0 };
     let size = asc * tweak::size(&h.acc);
-    acc_lead(h, asc) + glyph(acc_glyph(alter)).width() * size + acc_enclosure(h).map_or(0.0, |(_, r)| glyph(r).width() * size)
+    acc_lead(h, asc) + glyph(acc_glyph(alter)).width() * size + acc_enclosure(h).map_or(0.0, |(_, r, gap)| (glyph(r).width() + gap) * size)
 }
 
 /// Distance from the left edge of a head's accidental to the accidental glyph.
@@ -156,8 +157,8 @@ fn acc_lead(h: &crate::model::Head, asc: f64) -> f64 {
     if h.natural_prefix {
         l += glyph("accidentalNatural").width() * size + NATURAL_GAP;
     }
-    if let Some((left, _)) = acc_enclosure(h) {
-        l += glyph(left).width() * size;
+    if let Some((left, _, gap)) = acc_enclosure(h) {
+        l += (glyph(left).width() + gap) * size;
     }
     l
 }
@@ -212,9 +213,9 @@ fn draw_accidental(c: &mut Canvas, h: &crate::model::Head, ax: f64, asc: f64) {
             c.glyph_scaled("accidentalNatural", lx, y, asc, asc);
         }
         c.glyph_scaled(ag, ax, y, asc, asc);
-        if let Some((left, right)) = acc_enclosure(h) {
-            c.glyph_scaled(left, lx - glyph(left).width() * asc, y, asc, asc);
-            c.glyph_scaled(right, ax + glyph(ag).width() * asc, y, asc, asc);
+        if let Some((left, right, gap)) = acc_enclosure(h) {
+            c.glyph_scaled(left, lx - (glyph(left).width() + gap) * asc, y, asc, asc);
+            c.glyph_scaled(right, ax + (glyph(ag).width() + gap) * asc, y, asc, asc);
         }
     });
 }
@@ -6784,9 +6785,12 @@ mod tests {
         assert_eq!(numbers("c1 | #bar-number(show: true) d1 | e1"), ["2"]);
         assert!(numbers("c1 | d1 | e1").is_empty());
         // The long form without options is the short one.
-        for (long, short) in [("c4 #p(@) d2.", "c4-p d2."), ("c4 #<(@) d2.-f", "c4-< d2.-f"), ("c4 #accent(@) d2.", "c4> d2."), ("c2 #tie(@) c", "c2~ c"), ("#slur(@)[ c4 d e2 ]", "c4( d e2)"), ("#beam(@)[ c8 d e f ] g2", "[c8 d e f] g2"), ("c1 #barline(double, @) c1", "c1 || c1")] {
+        for (long, short) in [("c4 #p(@) d2.", "c4-p d2."), ("c4 #<(@) d2.-f", "c4-< d2.-f"), ("c4 #accent(@) d2.", "c4> d2."), ("c2 #tie(@) c", "c2~ c"), ("#slur(@)[ c4 d e2 ]", "c4( d e2)"), ("#beam(@)[ c8 d e f ] g2", "[c8 d e f] g2"), ("c1 #barline(double, @) c1", "c1 || c1"), ("c1 #barline(double, @) | c1", "c1 || c1")] {
             assert_eq!(object_svg(long, "dx: 0"), object_svg(short, ""), "{long}");
         }
+        // A plain barline after one with options adds nothing.
+        let red = "color: rgb(\"#12ab34\")";
+        assert_eq!(object_svg("c1 #barline(double, @) | c1", red), object_svg("c1 #barline(double, @) c1", red));
         // Options with content reach every note in it.
         let svg = object_svg("#accent(@)[ c4 d e f ]", "color: rgb(\"#12ab34\")");
         assert_eq!(svg.matches("<g fill=\"#12ab34\"").count(), 4, "{svg}");
