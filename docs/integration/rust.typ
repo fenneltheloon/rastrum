@@ -203,13 +203,18 @@ docs.rs documents the published versions. For the code in a checkout, build the
 same pages with rustdoc:
 
 ```sh
-cargo doc -p rastrum-core -p rastrum-ide --no-deps --open
+cargo doc --workspace --no-deps --open
 ```
+
+This also documents the `rastrum` command (`rastrum-cli`), which docs.rs leaves
+out because it is a program and not a library. Its pages cover its internal
+modules, for work on the command itself; to use it, see
+#cross-link("/integration/cli.typ")[Command line].
 
 The #emph[Docs] workflow (`.github/workflows/docs.yml`) builds them on every pull
 request and fails on a rustdoc warning, such as a link to an item that does not
 exist or is private. To run the same check:
 
 ```sh
-RUSTDOCFLAGS="-D warnings" cargo doc -p rastrum-core -p rastrum-ide -p rastrum-plugin --no-deps
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 ```

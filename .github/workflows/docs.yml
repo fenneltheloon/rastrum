@@ -4,9 +4,9 @@
 # typst/rastrum, so the committed rastrum.wasm must be current
 # (scripts/build-plugin.sh).
 #
-# Also builds the Rust documentation of the library crates, so a rustdoc
-# warning (a broken link, say) fails the pull request. docs.rs publishes it
-# with each release.
+# Also builds the Rust documentation of every crate, so a rustdoc warning
+# (a broken link, say) fails the pull request. docs.rs publishes that of the
+# library crates with each release.
 name: Docs
 
 on:
@@ -48,6 +48,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Build the Rust documentation
-        run: cargo doc -p rastrum-core -p rastrum-ide -p rastrum-plugin --no-deps
+        run: cargo doc --workspace --no-deps
         env:
           RUSTDOCFLAGS: -D warnings
