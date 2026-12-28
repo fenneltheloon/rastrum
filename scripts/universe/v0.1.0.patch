@@ -1,0 +1,150 @@
+Text in the document's own font: Typst Universe packages cannot carry fonts, and
+v0.1.0 asked for the Noto fonts by name. The engraver is the release's own.
+
+--- a/typst/rastrum/lib.typ
++++ b/typst/rastrum/lib.typ
+@@ -10,9 +10,9 @@
+ //   ```)
+ //
+ // The engraver runs as a WebAssembly plugin and returns one SVG per system.
+-// Text (lyrics, chord symbols, names, tempo marks…) is typeset by Typst, so
+-// fonts come from the score's style (`text.font`, Noto Serif by default) or
+-// from the `font:` argument.
++// Text (lyrics, chord symbols, names, tempo marks…) is typeset by Typst,
++// in the document's font. The score (`text.font` and the like) and the
++// `font:` argument choose another.
+ //
+ // Every engraving setting can be changed with `style:` — a dictionary with
+ // dotted keys (`("beams.thickness": 0.6)`) or nested groups
+@@ -190,21 +190,24 @@
+ /// Every built-in instrument.
+ #let instruments() = json(_plugin().instruments())
+ 
+-/// The font list for a text role, from the engraved style (with fallbacks).
+-/// Noto Music comes last, for the music symbols of Unicode (♩ ♪ ♭ ♮ ♯, 𝄞, …)
+-/// that the text fonts lack.
+-/// Role `display` is the title, subtitle and movement headings: `text.display-font`,
+-/// or the text font when that is empty.
++/// The font list for a text role: the fonts the score sets, or `none` for the
++/// document's own font. Role `display` is the title, subtitle and movement
++/// headings: `text.display-font`, or the text font when that is empty.
+ #let _fonts(st, role) = {
+   let t = if st == none { (:) } else { st.at("text", default: (:)) }
+-  let base = t.at("font", default: "Noto Serif")
+-  let special = if role == "lyric" { t.at("lyric-font", default: "") } else if role == "chord" { t.at("chord-font", default: "") } else if role == "tab" { t.at("tab-font", default: "Noto Sans") } else if role == "display" { t.at("display-font", default: "") } else { "" }
+-  let first = if special != "" { special } else { base }
+-  if role == "tab" {
+-    (first, "Noto Sans", base, "Noto Serif", "Noto Music")
+-  } else {
+-    (first, base, "Noto Serif", "Noto Sans", "Noto Music")
+-  }
++  // The engraver's defaults, which only the `rastrum` command has with it,
++  // stand for the document's font.
++  let set-to(key, default) = { let f = t.at(key, default: default); if f == default { "" } else { f } }
++  let special = if role == "tab" { set-to("tab-font", "Noto Sans") } else if role in ("lyric", "chord", "display") { t.at(role + "-font", default: "") } else { "" }
++  let fonts = (special, set-to("font", "Noto Serif")).filter(f => f != "")
++  if fonts.len() > 0 { fonts }
++}
++
++/// The `font` argument of `text()` for a role: `font` if given, else what the
++/// score sets, else none, which leaves the document's font.
++#let _font-args(font, st, role) = {
++  let f = if font != auto { font } else { _fonts(st, role) }
++  if f == none { (:) } else { (font: f) }
+ }
+ 
+ /// Music symbols in text at a size that matches the text. Noto Music draws
+@@ -363,7 +366,7 @@
+   let weight = if t.style == "bold" or t.style == "bold-italic" { "bold" } else { "regular" }
+   let extra = styles.at(t.role, default: (:))
+   let args = (size: t.size * sp, style: style, weight: weight, top-edge: "cap-height", bottom-edge: "baseline")
+-  args.insert("font", if font != auto { font } else { _fonts(st, t.role) })
++  args += _font-args(font, st, t.role)
+   for (k, v) in extra { args.insert(k, v) }
+   // Staff and system text is Typst markup, with its own `text()` arguments,
+   // which win over set rules as explicit arguments do in Typst.
+@@ -412,14 +415,14 @@
+ /// for a tacet movement the word *tacet*. `rules`: the movement's set and
+ /// show rules.
+ #let movement-heading(m, style: none, font: auto, rules: (), scope: (:)) = {
+-  let f = if font != auto { font } else { _fonts(style, "title") }
+-  set text(font: f)
++  let f = _font-args(font, style, "title")
++  set text(..f)
+   show: _music-symbols
+   let al = if m.heading_align == "center" { center } else { left }
+   let size = m.heading_size * 1pt
+   let hd = m.header
+-  let display = if font != auto { font } else { _fonts(style, "display") }
+-  let show-as(role, body, size) = text(size: size, font: if role in ("movement-heading", "subtitle") { display } else { f }, styled(role, body, rules, scope: scope))
++  let display = _font-args(font, style, "display")
++  let show-as(role, body, size) = text(size: size, ..if role in ("movement-heading", "subtitle") { display } else { f }, styled(role, body, rules, scope: scope))
+   let field(k) = _field(hd.at(k), scope: scope)
+   block(above: 0pt, below: 0.8em, {
+     if m.tacet {
+@@ -509,8 +512,8 @@
+   if v == none or v == "" { return none }
+   let ts = if style == none { (:) } else { style.text }
+   let size = if size == auto { ts.at("header-size", default: 11) * 1.2pt } else { size }
+-  let f = if font != auto { font } else { _fonts(style, "title") }
+-  let body = text(size: size, font: f, top-edge: "cap-height", bottom-edge: "baseline", styled("part-name", _field(v, scope: scope), rules, scope: scope))
++  let f = _font-args(font, style, "title")
++  let body = text(size: size, ..f, top-edge: "cap-height", bottom-edge: "baseline", styled("part-name", _field(v, scope: scope), rules, scope: scope))
+   if border { box(stroke: 0.6pt, inset: (x: 0.4em, y: 0.45em), body) } else { body }
+ }
+ 
+@@ -521,12 +524,12 @@
+ #let title-page(header, style: none, font: auto, rules: (), scope: (:), border: true) = {
+   let ts = if style == none { (:) } else { style.text }
+   let size(k, d) = ts.at(k, default: d) * 1pt
+-  let f = if font != auto { font } else { _fonts(style, "title") }
+-  let display = if font != auto { font } else { _fonts(style, "display") }
+-  set text(font: f, top-edge: "cap-height", bottom-edge: "baseline")
++  let f = _font-args(font, style, "title")
++  let display = _font-args(font, style, "display")
++  set text(..f, top-edge: "cap-height", bottom-edge: "baseline")
+   show: _music-symbols
+   let get(k) = { let v = header.at(k, default: none); if v == none or v == "" { none } else { _field(v, scope: scope) } }
+-  let show-as(role, size) = text(size: size, font: if role in ("title", "subtitle") { display } else { f }, styled(role, get(role), rules, scope: scope))
++  let show-as(role, size) = text(size: size, ..if role in ("title", "subtitle") { display } else { f }, styled(role, get(role), rules, scope: scope))
+   // Groups of lines, with the space above each group.
+   let groups = ()
+   if get("dedication") != none { groups.push((0pt, show-as("dedication", size("header-size", 11)))) }
+@@ -560,12 +563,12 @@
+ #let title-block(header, style: none, font: auto, rules: (), scope: (:), part-name: false, border: true) = {
+   let ts = if style == none { (:) } else { style.text }
+   let size(k, d) = ts.at(k, default: d) * 1pt
+-  let f = if font != auto { font } else { _fonts(style, "title") }
+-  set text(font: f)
++  let f = _font-args(font, style, "title")
++  set text(..f)
+   show: _music-symbols
+   let get(k) = { let v = header.at(k, default: none); if v == none or v == "" { none } else { _field(v, scope: scope) } }
+-  let display = if font != auto { font } else { _fonts(style, "display") }
+-  let show-as(role, size) = text(size: size, font: if role in ("title", "subtitle") { display } else { f }, styled(role, get(role), rules, scope: scope))
++  let display = _font-args(font, style, "display")
++  let show-as(role, size) = text(size: size, ..if role in ("title", "subtitle") { display } else { f }, styled(role, get(role), rules, scope: scope))
+   if header.keys().filter(k => k in ("title", "subtitle", "composer", "lyricist", "poet", "arranger", "opus", "dedication", "instrument")).len() == 0 { return }
+   // Lines are measured from cap height to baseline, so each gap is the
+   // visible space between two lines, with no paragraph spacing added.
+@@ -667,9 +670,9 @@
+ #let rastrum-blocks(body, ..args) = context {
+   // Raw blocks switch to a monospace font at a smaller size; scores should use
+   // the surrounding document's text style instead.
+-  let size = text.size
++  let (size, font) = (text.size, text.font)
+   let render(it) = {
+-    set text(size: size)
++    set text(size: size, font: font)
+     score(it.text, ..args)
+   }
+   show raw.where(lang: "rastrum"): render
+@@ -794,7 +797,7 @@
+       }
+     },
+   )
+-  set text(font: if font != auto { font } else { _fonts(st, "body") }, size: 10pt)
++  set text(.._font-args(font, st, "body"), size: 10pt)
+   // The pages before the music: a title page, and a blank page when the
+   // music must start on a right-hand page of a bound document.
+   context {

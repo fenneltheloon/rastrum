@@ -200,7 +200,7 @@
   // A snippet is `rastrum compile --paper auto` that breaks at the width of
   // the book; a page example is plain `rastrum compile`, on the score's own paper.
   let style = if page { (:) } else { ("page.size": "auto", "page.auto-width": rastrum._mm(width)) }
-  let opts = (style: style, part: part, template: template, files: files)
+  let opts = (style: style, part: part, template: template, files: files, document-fonts: false)
   // Straight to the plugin: a file the page does not define is an error the
   // example shows, as the command line shows it.
   let o = (style: style, name: "score.ras", typst: rastrum._typst-host())

@@ -8,7 +8,8 @@
 #
 # With a tag, the package's code is the tag's, for a release made before the
 # package had a README and the rest: those come from this checkout, without
-# the functions in the README's table that the release does not have.
+# the functions in the README's table that the release does not have. If
+# scripts/universe/<tag>.patch exists, it is applied to the release's lib.typ.
 #
 # release.yml zips the result for the GitHub release, and universe.yml
 # submits it to Typst Universe.
@@ -30,6 +31,9 @@ rm -rf "$dst"
 mkdir -p "$dst/images"
 code rastrum.wasm > "$dst/rastrum.wasm"
 code lib.typ > "$dst/lib.typ"
+if [ -n "$tag" ] && [ -f "$root/scripts/universe/$tag.patch" ]; then
+  patch --quiet "$dst/lib.typ" "$root/scripts/universe/$tag.patch"
+fi
 if grep -q '"rastrum.sublime-syntax"' "$dst/lib.typ"; then code rastrum.sublime-syntax > "$dst/rastrum.sublime-syntax"; fi
 sed "s/^version *=.*/version = \"$version\"/" "$src/typst.toml" > "$dst/typst.toml"
 cp "$src/images/minuet.png" "$dst/images/"

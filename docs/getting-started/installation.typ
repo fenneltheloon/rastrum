@@ -370,10 +370,10 @@ The `rastrum` CLI also compiles `.typ` files. It bundles the package, so
 it typesets with.
 
 #blockquote[
-#strong[Fonts.] Scores use Noto Serif for all text, titles included, by default.
-The CLI embeds it, and Noto Music for music symbols in text (♩, ♭, 𝄞).
-If you compile with the stock `typst` binary,
-install them or choose other fonts with `#set text(font: …)`.
+#strong[Fonts.] Scores compiled with `rastrum` use Noto Serif for all text, titles
+included, by default. The CLI embeds it, and Noto Music for music symbols in text
+(♩, ♭, 𝄞). Scores in a Typst document use the document's font, so the package needs
+no fonts of its own.
 ]
 
 = Rebuilding the engraver plugin
