@@ -2734,21 +2734,21 @@ impl<'l> Parser<'l> {
         let touches = self.attached_to_previous(start);
         self.pos += len;
         let after = self.peek();
-        // `(` after a bare mark starts a slur: `fermata( d)`.
+        // Only a command written with `#` has parentheses and brackets.
         let wants_args = self.at_args(entry) || (after == Some('[') && entry.body != commands::Body::None && !entry.is_mark() && articulation_named(entry.name()).is_none());
         if wants_args {
             let sp = self.g(start, start);
             self.error_in(start, start + name.len(), format!("`{name}` with {} needs its `#`", if after == Some('(') { "arguments" } else { "content" }))
                 .code(E0004)
                 .suggest(sp, "#", "write the command with `#`, as in Typst");
-        } else if after == Some('[') {
-            // Neither content nor clearly a beam.
+        } else if let Some(open @ ('(' | '[')) = after {
+            let (what, to) = if open == '(' { ("parentheses", "to slur the notes in the parentheses") } else { ("brackets", "to beam the notes in the brackets") };
             let sp = self.g(self.pos, self.pos);
             let mut e = self
-                .error_in(start, start + name.len() + 1, format!("`{name}` without `#` cannot have brackets"))
+                .error_in(start, start + name.len() + 1, format!("`{name}` without `#` cannot have {what}"))
                 .code(E0004)
-                .suggest(sp, " ", "to beam the notes in the brackets, add a space");
-            if entry.body != commands::Body::None {
+                .suggest(sp, " ", format!("{to}, add a space"));
+            if open == '[' && entry.body != commands::Body::None {
                 e = e.help(format!("to put it on each note in the brackets, write `#{name}[ … ]`"));
             }
             drop(e);
@@ -3216,6 +3216,7 @@ impl<'l> Parser<'l> {
             let sp = self.g(here, here);
             self.error_in(here, here + next.len(), format!("missing space between `{cmd}` and `{next}`")).code(E0003).suggest(sp, " ", "add a space");
         }
+        self.glued_opener(&cmd);
         self.cmd_end = self.pos;
     }
 
@@ -4138,10 +4139,10 @@ impl<'l> Parser<'l> {
         call
     }
 
-    /// At the `(` of a command's arguments. After a mark, which is mostly
-    /// written without, `(` may start a slur instead: `c4 #accent( d)`. It
-    /// holds arguments if they are named, or a choice the mark offers
-    /// (`#fermata(long)`), or if it is empty.
+    /// At the `(` of a command's arguments. `c4 #accent( d)` lacks a space
+    /// before a slur: a mark's parentheses hold arguments if they are named,
+    /// or a choice the mark offers (`#fermata(long)`), or if they are empty.
+    /// Anything else is left for [`Parser::glued_opener`] to report.
     fn at_args(&self, entry: &CommandDoc) -> bool {
         if self.peek() != Some('(') || !entry.takes_args() {
             return false;
@@ -4161,6 +4162,24 @@ impl<'l> Parser<'l> {
         }
         let choice = entry.positional().any(|p| choices(p.values).any(|c| c == &r[..word]));
         after.starts_with([',', ')']) && (choice || word > 3 && r.len() == inside.len())
+    }
+
+    /// Parentheses and brackets that touch a command are its options and its
+    /// content. Those left over after `cmd` were meant as a slur or a beam.
+    fn glued_opener(&mut self, cmd: &str) {
+        let (what, holds, starts) = match self.peek() {
+            Some('(') => ('(', "parentheses that touch a command hold its options", "slur"),
+            Some('[') => ('[', "brackets that touch a command hold its content", "beam"),
+            _ => return,
+        };
+        let here = self.pos;
+        let sp = self.g(here, here);
+        // The command alone, without its own options and content.
+        let name = &cmd[..cmd.find(['(', '[']).unwrap_or(cmd.len())];
+        self.error_in(here, here + 1, format!("missing space between `{name}` and `{what}`"))
+            .code(E0003)
+            .suggest(sp, " ", format!("to start a {starts}, add a space"))
+            .note(format!("{holds}: `#name(options)[content]`"));
     }
 
     /// Take the options that adjust what `entry` draws out of `args`: those
@@ -4357,6 +4376,9 @@ impl<'l> Parser<'l> {
             let sp = self.g(here, here);
             self.error_in(here, here + next.len(), format!("unexpected `{next}` after `{written}`")).code(E0003).suggest(sp, " ", "separate them with a space");
         }
+        if written.contains('#') {
+            self.glued_opener(&written);
+        }
         items.push(self.cmd(Command::Fingering(f), start));
         self.cmd_end = self.pos;
     }
@@ -4428,6 +4450,9 @@ impl<'l> Parser<'l> {
             let here = self.pos;
             let sp = self.g(here, here);
             self.error_in(here, here + next.len(), format!("missing space between `{written}` and `{next}`")).code(E0003).suggest(sp, " ", "add a space");
+        }
+        if written[1..].starts_with('#') {
+            self.glued_opener(&written);
         }
         self.cmd_end = self.pos;
     }
@@ -5863,10 +5888,11 @@ mod tests {
                 })
                 .collect::<Vec<_>>()
         };
-        assert_eq!(kinds("c4 #accent( d)"), ["note", "mark", "(", "note", ")"]);
-        assert_eq!(kinds("c4 #accent(d e)"), ["note", "mark", "(", "note", "note", ")"]);
+        for src in ["c4 #accent ( d)", "c4 accent ( d)", "c4 #accent (d)"] {
+            assert_eq!(kinds(src), ["note", "mark", "(", "note", ")"], "{src}");
+        }
         assert_eq!(kinds("c4 #accent(scale: 1.2) d"), ["note", "tweak", "mark", "note"]);
-        assert_eq!(kinds("c4 #fermata(long)( d)"), ["note", "tweak", "mark", "(", "note", ")"]);
+        assert_eq!(kinds("c4 #fermata(long) ( d)"), ["note", "tweak", "mark", "(", "note", ")"]);
         assert_eq!(kinds("#accent[ c4 d ] e"), ["note", "mark", "note", "mark", "note"]);
         assert_eq!(kinds("c4 #note(color: red) #note(dx: 1)[ d e ]"), ["note", "adjust", "note", "adjust", "note", "adjust"]);
     }
@@ -5882,9 +5908,20 @@ mod tests {
         assert!(one("c4 #note(rotate: 20)").contains("20"));
         assert!(one("c4 #note()").contains("`#note` needs an option"));
         assert!(one("c4 #prall(colour: red)").contains("colour"));
-        // A bare command has no brackets: neither content nor a beam.
+        // Parentheses and brackets that touch a command are its options and
+        // its content, never a slur or a beam, and a bare command has none.
         for src in ["c8 fermata[ d e]", "c8 fermata[d e]", "c8 ped[ d e]"] {
             assert!(one(src).contains("without `#` cannot have brackets"), "{src}");
+        }
+        for src in ["c8 fermata( d e)", "c8 fermata(d e)", "c8 ped( d e)"] {
+            assert!(one(src).contains("without `#` cannot have parentheses"), "{src}");
+        }
+        for (src, what) in [("c8 #fermata( d e)", "`#fermata` and `(`"), ("c8 #ped[ d e]", "`#ped` and `[`"), ("c8 #accent(color: red)( d e)", "`#accent` and `(`"), ("c8 #nobeam( d e)", "`#nobeam` and `(`"), ("c8-#finger[1]( d e)", "`-#finger` and `(`"), ("c8^#text[x]( d e)", "`^#text` and `(`")] {
+            assert!(one(src).contains(&format!("missing space between {what}")), "{src}");
+        }
+        // On notes and their shorthands they touch, as before.
+        for src in ["c8( d e)", "c8[ d e]", "c8-p( d e)", "c8-1( d e)", "[c8 (d fermata) e fermata]"] {
+            notes(&format!("#part(violin)[ {src} ]"));
         }
         assert!(one("c8 fermata[ d e]").contains("`#fermata[ … ]`"));
         let beam = |src: &str| notes(&format!("#part(violin)[ {src} ]")).iter().position(|i| matches!(i, Item::BeamStart { postfix: false }));

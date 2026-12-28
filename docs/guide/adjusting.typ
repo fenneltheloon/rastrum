@@ -57,8 +57,8 @@ about its centre. A larger mark pushes the marks beyond it outward, as it would
 in a style with that size. Moving an object leaves everything else where it is.
 
 The options are named, except an object's main one: `#fermata(long)`,
-`#slur(dashed)`, `#barline(double)`. After a mark, a `(` that holds none of its
-options starts a slur, as before: `c4 #accent( d e)`.
+`#slur(dashed)`, `#barline(double)`. Parentheses that touch a command always
+hold its options, so put a space before a slur: `c4 #accent (d e)`.
 
 = Marks on several notes
 <marks-on-several-notes>

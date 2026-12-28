@@ -140,8 +140,8 @@ impl CommandDoc {
         self.object.then(|| self.all_params().skip(own).map(|p| format!("`{}`", p.name)).collect::<Vec<_>>().join(", "))
     }
 
-    /// A mark with nothing but options that adjust it. It is usually written
-    /// with none, and `(` after it then starts a slur: `c4 #accent( d)`.
+    /// A mark with nothing but options that adjust it, usually written with
+    /// none.
     pub fn is_mark(&self) -> bool {
         self.object && self.params.iter().all(|p| p.own)
     }

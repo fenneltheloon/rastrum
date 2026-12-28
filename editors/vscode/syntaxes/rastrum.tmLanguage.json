@@ -329,7 +329,7 @@
           "patterns": [{"include": "#arguments"}]
         },
         {
-          "begin": "(?<=[A-Za-z0-9#',.!?*>~])(#(?:15ma|8va|8vb|accent|acciaccatura|accidental|appoggiatura|bar-number|beam|breath|breathe|caesura|coda|dots|downbow|fermata|flag|let-ring|lh|lv|marcato|mordent|note|open|palm-mute|ped|pedal|pedup|prall|rest|retake|rh|segno|slashed-grace|slur|snap|snappizz|staccatissimo|staccato|stopped|sustainOff|sustainOn|tenuto|tie|turn|unped|upbow|p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf))(?=\\(\\s*(?:\\)|[A-Za-z][A-Za-z-]*\\s*:(?!\\|)|(?:comma|curved|dashed|dotted|inverted|long|long-henze|normal|salzedo|short|short-henze|single|slashed|solid|thick|tick|upbow|very-long|very-short)\\s*[,)]))",
+          "begin": "(?<=[A-Za-z0-9#',.!?*>~])(#(?:15ma|8va|8vb|accent|acciaccatura|accidental|appoggiatura|bar-number|beam|breath|breathe|caesura|coda|dots|downbow|fermata|flag|let-ring|lh|lv|marcato|mordent|note|open|palm-mute|ped|pedal|pedup|prall|rest|retake|rh|segno|slashed-grace|slur|snap|snappizz|staccatissimo|staccato|stopped|sustainOff|sustainOn|tenuto|tie|turn|unped|upbow|p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf))(?=\\()",
           "beginCaptures": {"1": {"name": "invalid.illegal.missing-space.rastrum"}},
           "end": "(?<=\\))",
           "patterns": [{"include": "#arguments"}]
@@ -346,21 +346,21 @@
           "patterns": [{"include": "#arguments"}, {"include": "#content"}]
         },
         {
-          "comment": "Commands that take arguments. After any other (`#ped( d e)`) a parenthesis is a slur.",
+          "comment": "Commands that take arguments, and may have a name (`#line(dashed)@a`).",
           "begin": "(#(?:anacrusis|autobeam|bar-count|bar-length|bar-repeat|barline|barre|beamgroups|beaming|bend|cadenza|capo|clef|count|cresc|decresc|dim|drawbars|endline|flageolet|gliss|glissando|grace|hand|harmonic|head|instrument-change|key|levers|line|notehead|ottava|partial|percent|pickup|position|prebend|registration|repeat-bars|salzedo|slashes|slide|stem|sul|tablature|time|times|tr|transpose|trill|tuning|tuplet|vibrato|vline))(@[A-Za-z0-9_-]+)?(?=\\()",
           "beginCaptures": {"1": {"name": "support.function.command.rastrum"}, "2": {"name": "entity.name.tag.span.rastrum"}},
           "end": "(?<=\\))",
           "patterns": [{"include": "#arguments"}]
         },
         {
-          "comment": "Marks are mostly written without arguments, and a parenthesis after one is then a slur (`#accent( d e)`). Named options, or a choice the mark offers (`#fermata(long)`), are arguments.",
-          "begin": "(#(?:15ma|8va|8vb|accent|acciaccatura|accidental|appoggiatura|bar-number|beam|breath|breathe|caesura|coda|dots|downbow|fermata|flag|let-ring|lh|lv|marcato|mordent|note|open|palm-mute|ped|pedal|pedup|prall|rest|retake|rh|segno|slashed-grace|slur|snap|snappizz|staccatissimo|staccato|stopped|sustainOff|sustainOn|tenuto|tie|turn|unped|upbow))(?=\\(\\s*(?:\\)|[A-Za-z][A-Za-z-]*\\s*:(?!\\|)|(?:comma|curved|dashed|dotted|inverted|long|long-henze|normal|salzedo|short|short-henze|single|slashed|solid|thick|tick|upbow|very-long|very-short)\\s*[,)]))",
+          "comment": "Marks. A parenthesis that touches one holds its options; a slur after it has a space, `#accent (d e)`.",
+          "begin": "(#(?:15ma|8va|8vb|accent|acciaccatura|accidental|appoggiatura|bar-number|beam|breath|breathe|caesura|coda|dots|downbow|fermata|flag|let-ring|lh|lv|marcato|mordent|note|open|palm-mute|ped|pedal|pedup|prall|rest|retake|rh|segno|slashed-grace|slur|snap|snappizz|staccatissimo|staccato|stopped|sustainOff|sustainOn|tenuto|tie|turn|unped|upbow))(?=\\()",
           "beginCaptures": {"1": {"name": "support.function.command.rastrum"}},
           "end": "(?<=\\))",
           "patterns": [{"include": "#arguments"}]
         },
         {
-          "begin": "(#(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf))(?=\\(\\s*(?:\\)|[A-Za-z][A-Za-z-]*\\s*:(?!\\|)|(?:comma|curved|dashed|dotted|inverted|long|long-henze|normal|salzedo|short|short-henze|single|slashed|solid|thick|tick|upbow|very-long|very-short)\\s*[,)]))",
+          "begin": "(#(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf))(?=\\()",
           "beginCaptures": {"1": {"name": "support.function.dynamic.rastrum"}},
           "end": "(?<=\\))",
           "patterns": [{"include": "#arguments"}]

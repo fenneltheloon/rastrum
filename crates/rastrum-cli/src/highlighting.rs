@@ -116,10 +116,12 @@ const CASES: &[(&str, &str, &str)] = &[
     ("#part(piano)[ #staff[ c1 ] #dynamics[ 2 mf 2 ] #staff[ e1 ] ]", "mf", "support.function.dynamic"),
     ("#part(piano)[ #staff[ c1 ] #dynamics[ 2 mf 2 ] #staff[ e1 ] ]", "e", "variable.parameter.pitch"),
     ("/* a /* b */ c */ d", "d", "variable.parameter.pitch"),
-    // A mark's options are named, so this is a slur; `#line` takes others.
-    ("g4 #ped( d e)", "(", "keyword.operator.slur"),
+    // Touching a command, `(` holds its options; a slur has a space.
+    ("g4 #ped(d e)", "(", "punctuation"),
+    ("g4 #ped (d e)", "(", "keyword.operator.slur"),
+    ("g4 ped (d e)", "(", "keyword.operator.slur"),
     ("g4 #ped(scale: 1.2) d", "scale", "variable.parameter.option"),
-    ("g4 #p( d e)", "(", "keyword.operator.slur"),
+    ("g4 #p (d e)", "(", "keyword.operator.slur"),
     ("g4 #p(rotate: 0.2rad) d", "0.2rad", "constant.numeric"),
     ("g4 #fermata(long) d", "long", "support.constant.property-value"),
     ("<c# #accidental(dx: -1) e>", "dx", "variable.parameter.option"),
@@ -176,7 +178,7 @@ fn highlights_every_command() {
             check(format!("c4 {n} d"), n, &command);
         }
         if c.is_mark() {
-            // Its options are named; anything else in `(` is a slur. A
+            // Its options are named, mostly. A
             // syllable and a chord symbol have cases of their own.
             let src = match n {
                 "lyric" | "chord-symbol" => continue,

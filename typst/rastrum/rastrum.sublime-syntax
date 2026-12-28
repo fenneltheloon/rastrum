@@ -160,7 +160,7 @@ contexts:
         - match: '(?<=\))'
           pop: true
         - include: arguments
-    - match: '(?<=[A-Za-z0-9#'',.!?*>~])(#(?:15ma|8va|8vb|accent|acciaccatura|accidental|appoggiatura|bar-number|beam|breath|breathe|caesura|coda|dots|downbow|fermata|flag|let-ring|lh|lv|marcato|mordent|note|open|palm-mute|ped|pedal|pedup|prall|rest|retake|rh|segno|slashed-grace|slur|snap|snappizz|staccatissimo|staccato|stopped|sustainOff|sustainOn|tenuto|tie|turn|unped|upbow|p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf))(?=\(\s*(?:\)|[A-Za-z][A-Za-z-]*\s*:(?!\|)|(?:comma|curved|dashed|dotted|inverted|long|long-henze|normal|salzedo|short|short-henze|single|slashed|solid|thick|tick|upbow|very-long|very-short)\s*[,)]))'
+    - match: '(?<=[A-Za-z0-9#'',.!?*>~])(#(?:15ma|8va|8vb|accent|acciaccatura|accidental|appoggiatura|bar-number|beam|breath|breathe|caesura|coda|dots|downbow|fermata|flag|let-ring|lh|lv|marcato|mordent|note|open|palm-mute|ped|pedal|pedup|prall|rest|retake|rh|segno|slashed-grace|slur|snap|snappizz|staccatissimo|staccato|stopped|sustainOff|sustainOn|tenuto|tie|turn|unped|upbow|p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf))(?=\()'
       captures:
         1: invalid.illegal.missing-space.rastrum
       push:
@@ -185,14 +185,14 @@ contexts:
         - match: '(?<=\))'
           pop: true
         - include: arguments
-    - match: '(#(?:15ma|8va|8vb|accent|acciaccatura|accidental|appoggiatura|bar-number|beam|breath|breathe|caesura|coda|dots|downbow|fermata|flag|let-ring|lh|lv|marcato|mordent|note|open|palm-mute|ped|pedal|pedup|prall|rest|retake|rh|segno|slashed-grace|slur|snap|snappizz|staccatissimo|staccato|stopped|sustainOff|sustainOn|tenuto|tie|turn|unped|upbow))(?=\(\s*(?:\)|[A-Za-z][A-Za-z-]*\s*:(?!\|)|(?:comma|curved|dashed|dotted|inverted|long|long-henze|normal|salzedo|short|short-henze|single|slashed|solid|thick|tick|upbow|very-long|very-short)\s*[,)]))'
+    - match: '(#(?:15ma|8va|8vb|accent|acciaccatura|accidental|appoggiatura|bar-number|beam|breath|breathe|caesura|coda|dots|downbow|fermata|flag|let-ring|lh|lv|marcato|mordent|note|open|palm-mute|ped|pedal|pedup|prall|rest|retake|rh|segno|slashed-grace|slur|snap|snappizz|staccatissimo|staccato|stopped|sustainOff|sustainOn|tenuto|tie|turn|unped|upbow))(?=\()'
       captures:
         1: support.function.command.rastrum
       push:
         - match: '(?<=\))'
           pop: true
         - include: arguments
-    - match: '(#(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf))(?=\(\s*(?:\)|[A-Za-z][A-Za-z-]*\s*:(?!\|)|(?:comma|curved|dashed|dotted|inverted|long|long-henze|normal|salzedo|short|short-henze|single|slashed|solid|thick|tick|upbow|very-long|very-short)\s*[,)]))'
+    - match: '(#(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf))(?=\()'
       captures:
         1: support.function.dynamic.rastrum
       push:
