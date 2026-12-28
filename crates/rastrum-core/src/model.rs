@@ -17,7 +17,7 @@ mod build;
 pub use build::{build, Built};
 
 use crate::fretted::{FretEvent, FretPrefs, Fretting, Tuning};
-use crate::ast::{self, Articulation, BarType, Command, Item, Markup, Span, Technique, TempoSpec, TimeSpec};
+use crate::ast::{self, Articulation, BarType, Command, Item, Markup, Span, SymbolKind, Technique, TempoSpec, TimeSpec};
 use crate::instruments::{self, ClefKind, Family, Instrument, Notehead, StaffGrouping};
 use crate::pitch::{Frac, Interval, Key, Mode, Pitch};
 use crate::source::Sources;
@@ -684,6 +684,8 @@ pub struct Voice {
     /// A `#chords[ … ]` line: `Some(true)` with its symbols above the
     /// staff, `Some(false)` below. `None` for any other voice.
     pub chords: Option<bool>,
+    /// What the symbols of such a line are.
+    pub symbols: SymbolKind,
     /// `#sul(g)[ … ]` and `#barre(5)[ … ]` lines over the music.
     pub text_lines: Vec<TextLine>,
     /// `#count[ … ]`: bars numbered over a stretch of music.
@@ -1315,7 +1317,11 @@ pub struct Score {
     pub auto_marks: usize,
     /// The system-wide chord line (a top-level `#chords[ … ]`): each symbol
     /// at its time, drawn above the staves `chords.system` chooses.
+    /// Those of the system-wide `#numerals[ … ]` and `#figured-bass[ … ]`
+    /// come after them.
     pub chords: Vec<(Frac, String)>,
+    /// What each of `chords` is.
+    pub chord_kinds: Vec<SymbolKind>,
     /// Where each of `marks` and of `chords` is written.
     pub mark_spans: Vec<Span>,
     pub chord_spans: Vec<Span>,
@@ -2111,6 +2117,10 @@ struct VoiceBuilder<'a, 'b> {
     voice: Voice,
     /// A chord symbol for the next event, and the rules in music it is under.
     pending_symbol: Option<(String, u32, Span, Tw)>,
+    /// Numerals and figures written on notes: they become lines of their own.
+    on_notes: Vec<OnNote>,
+    /// Reading a system-wide line of symbols.
+    system_symbols: bool,
     pending_slurs: Vec<(Option<String>, Span, Tw)>,
     pending_beam: bool,
     pending_beam_tweak: Tw,
@@ -2415,7 +2425,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
         ev.beat_groups = self.beat_groups.clone();
         if let Some((s, scope, sp, tw)) = self.pending_symbol.take() {
             if let Some(t) = tw {
-                ev.adjust(Obj::ChordSymbol, &t);
+                ev.adjust(Obj::Symbol(self.voice.symbols), &t);
             }
             ev.chord_symbol = Some(s);
             ev.chord_scope = scope;
@@ -2897,6 +2907,18 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
         }
     }
 
+    /// A symbol of a `#chords` line or its like, for the next spacer.
+    fn symbol(&mut self, text: &str, span: Span, tweak: Tw) {
+        if let Some((_, _, sp, _)) = &self.pending_symbol {
+            self.cx
+                .warn(*sp, "no spacer comes after this symbol, so the next one takes its place")
+                .code(W0006)
+                .secondary(span, "the next symbol")
+                .help(format!("give each symbol its time: `{}`", self.voice.symbols.example()));
+        }
+        self.pending_symbol = Some((text.to_string(), self.scope(), span, tweak));
+    }
+
     /// At the end of a line of spacers: a chord symbol or an unattached mark
     /// written after the last spacer (`#chords[ C 1 | G7 ]`,
     /// `#global[ s1 "attacca" ]`) goes where the line ends, on an empty
@@ -3169,8 +3191,8 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 Item::DynamicsLine { place, items, span } => {
                     self.lines.push((Lane::Dynamics { at: self.time, place: *place, span: *span }, items.clone()));
                 }
-                Item::ChordsLine { place, items, span } => {
-                    self.lines.push((Lane::Chords { at: self.time, place: *place, span: *span }, items.clone()));
+                Item::ChordsLine { kind, place, items, span } => {
+                    self.lines.push((Lane::Symbols { kind: *kind, at: self.time, place: *place, span: *span }, items.clone()));
                 }
                 Item::Voices { voices, span } => {
                     // A block that is only `#dynamics[ … ]` lines is a dynamics
@@ -3183,7 +3205,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                         for item in v {
                             match item {
                                 Item::DynamicsLine { place, items, span } => self.lines.push((Lane::Dynamics { at, place: *place, span: *span }, items.clone())),
-                                Item::ChordsLine { place, items, span } => self.lines.push((Lane::Chords { at, place: *place, span: *span }, items.clone())),
+                                Item::ChordsLine { kind, place, items, span } => self.lines.push((Lane::Symbols { kind: *kind, at, place: *place, span: *span }, items.clone())),
                                 _ => {}
                             }
                         }
@@ -3280,7 +3302,19 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                         }
                     }
                 }
-                Item::ChordSymbol(s, sp) => self.pending_symbol = Some((s.clone(), self.scope(), *sp, tweak)),
+                Item::ChordSymbol(s, sp) => self.symbol(s, *sp, tweak),
+                Item::Symbol { kind, text, span } => {
+                    if self.voice.symbols == *kind && (self.voice.chords.is_some() || self.system_symbols) {
+                        self.symbol(text, *span, tweak);
+                    } else if self.voice.chords.is_some() || self.system_symbols {
+                        self.cx.error(*span, format!("`#{}` in {}", kind.single(), self.voice.symbols.a_line())).code(E0117).help(format!("it goes on a note, or in its own line, `{}`", kind.example()));
+                    } else if let Some(e) = self.voice.events.last() {
+                        let symbol = OnNote { kind: *kind, time: e.time, text: text.clone(), scope: self.scope(), span: *span, tweak };
+                        self.on_notes.push(symbol);
+                    } else {
+                        self.cx.error(*span, format!("`#{}` has no note to go on", kind.single())).code(E0007).help(format!("write it after its note: `c4 {}`", kind.single_example()));
+                    }
+                }
                 Item::Tuplet { num, den, unit, items, span } => {
                     if *num == 0 || *den == 0 {
                         self.cx.error(*span, "a tuplet's ratio cannot be zero").code(E0202);
@@ -3599,8 +3633,47 @@ enum Lane {
     Ossia { at: Frac, prev: Pitch, look: ast::Look, scope: u32, span: Span, id: usize },
     /// A `#dynamics[ … ]` line from time `at`.
     Dynamics { at: Frac, place: ast::DynPlace, span: Span },
-    /// A `#chords[ … ]` line from time `at`.
-    Chords { at: Frac, place: Option<bool>, span: Span },
+    /// A `#chords[ … ]`, `#numerals[ … ]` or `#figured-bass[ … ]` line from
+    /// time `at`.
+    Symbols { kind: SymbolKind, at: Frac, place: Option<bool>, span: Span },
+}
+
+/// A numeral or figures written on a note, `c4 #numeral[V7]`.
+struct OnNote {
+    kind: SymbolKind,
+    time: Frac,
+    text: String,
+    scope: u32,
+    span: Span,
+    tweak: Tw,
+}
+
+/// The lines that symbols written on the notes of a staff make, one of each
+/// kind.
+fn lines_on_notes(mut symbols: Vec<OnNote>, style: &Style) -> Vec<Voice> {
+    symbols.sort_by_key(|s| (s.kind, s.time));
+    // Two voices may name the same chord at once.
+    symbols.dedup_by(|b, a| (a.kind, a.time, &a.text) == (b.kind, b.time, &b.text));
+    let mut out: Vec<Voice> = vec![];
+    for s in symbols {
+        if out.last().is_none_or(|v| v.symbols != s.kind) {
+            out.push(Voice { chords: Some(style.symbols_above(s.kind)), symbols: s.kind, ..Voice::default() });
+        }
+        let Some(v) = out.last_mut() else { continue };
+        let from = v.events.last().map_or(Frac::ZERO, |e| e.time);
+        match v.events.last_mut() {
+            Some(e) => e.dur = s.time - from,
+            None if s.time > Frac::ZERO => v.events.push(Event::new(Frac::ZERO, s.time, 0, 0, EvKind::Skip, s.span)),
+            None => {}
+        }
+        let mut e = Event::new(s.time, Frac::ZERO, 1, 0, EvKind::Skip, s.span);
+        (e.chord_symbol, e.chord_span, e.chord_scope, e.scope) = (Some(s.text), s.span, s.scope, s.scope);
+        if let Some(t) = &s.tweak {
+            e.adjust(Obj::Symbol(s.kind), t);
+        }
+        v.events.push(e);
+    }
+    out
 }
 
 fn new_builder<'a, 'b>(cx: &'a mut Ctx<'b>, tl: &'a mut Timeline, tk: &'a mut TimeKeys, reference: Pitch, part_name: String) -> VoiceBuilder<'a, 'b> {
@@ -3614,6 +3687,8 @@ fn new_builder<'a, 'b>(cx: &'a mut Ctx<'b>, tl: &'a mut Timeline, tk: &'a mut Ti
         factor: Frac::int(1),
         voice: Voice::default(),
         pending_symbol: None,
+        on_notes: vec![],
+        system_symbols: false,
         pending_slurs: vec![],
         pending_beam: false,
         pending_beam_tweak: None,
@@ -5281,6 +5356,21 @@ mod tests {
         assert_eq!(line.chords, Some(false));
         let ev = line.events.iter().find(|e| e.chord_symbol.is_some()).unwrap();
         assert_eq!((ev.time, ev.chord_symbol.as_deref()), (Frac::new(3, 2), Some("F")));
+    }
+
+    #[test]
+    fn numerals_and_figures_keep_time() {
+        let (s, d) = build_src("#numerals[ I 2 V7 2 | I 1 ]\n#part(cello)[ c2 #figures[6] c #numeral[V] | #figured-bass[ 2 <7>2 ] c1 ]");
+        assert!(d.is_empty(), "{d:?}");
+        assert_eq!(s.chords.iter().map(|(t, c)| (*t, c.as_str())).collect::<Vec<_>>(), [(Frac::ZERO, "I"), (Frac::new(1, 2), "V7"), (Frac::int(1), "I")]);
+        assert!(s.chord_kinds.iter().all(|k| *k == SymbolKind::Numerals));
+        let mut own: Vec<_> = s.staves[0].voices.iter().map(|v| (v.symbols, v)).flat_map(|(k, v)| v.events.iter().filter_map(move |e| Some((e.time, k, e.chord_symbol.clone()?)))).collect();
+        own.sort_by_key(|o| o.0);
+        assert_eq!(own, [(Frac::ZERO, SymbolKind::Figures, "6".into()), (Frac::new(1, 2), SymbolKind::Numerals, "V".into()), (Frac::new(3, 2), SymbolKind::Figures, "7".into())]);
+        // They hold no notes, so they are no part of the music's bars; one
+        // with no time of its own says so.
+        let (_, d) = build_src("#part(cello)[ #numerals[ I V 1 ] c1 ]");
+        assert!(d.iter().any(|d| d.code == "W0006"), "{d:?}");
     }
 
     #[test]

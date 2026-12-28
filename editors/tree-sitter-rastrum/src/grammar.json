@@ -62,6 +62,14 @@
         },
         {
           "type": "SYMBOL",
+          "name": "numeral"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "figures"
+        },
+        {
+          "type": "SYMBOL",
           "name": "slash"
         },
         {
@@ -162,6 +170,83 @@
             }
           ]
         }
+      }
+    },
+    "numeral": {
+      "type": "CHOICE",
+      "members": [
+        {
+          "type": "TOKEN",
+          "content": {
+            "type": "SEQ",
+            "members": [
+              {
+                "type": "PATTERN",
+                "value": "#*"
+              },
+              {
+                "type": "PATTERN",
+                "value": "(I|II|III|IV|V|VI|VII|i|ii|iii|iv|v|vi|vii|Ger|Cad|It|Fr|Ct|N)(dim|°|º|o|ø|Ø|h)?(maj7|M7|Δ7|\\([#bn]*[0-9]+\\)|[0-9#+\\/–-]|b[0-9])*(\\/[#b]*(I|II|III|IV|V|VI|VII|i|ii|iii|iv|v|vi|vii))*"
+              }
+            ]
+          }
+        },
+        {
+          "type": "TOKEN",
+          "content": {
+            "type": "PREC",
+            "value": 2,
+            "content": {
+              "type": "SEQ",
+              "members": [
+                {
+                  "type": "PATTERN",
+                  "value": "bb?"
+                },
+                {
+                  "type": "PATTERN",
+                  "value": "(I|II|III|IV|V|VI|VII|i|ii|iii|iv|v|vi|vii|Ger|Cad|It|Fr|Ct|N)(dim|°|º|o|ø|Ø|h)?(maj7|M7|Δ7|\\([#bn]*[0-9]+\\)|[0-9#+\\/–-]|b[0-9])*(\\/[#b]*(I|II|III|IV|V|VI|VII|i|ii|iii|iv|v|vi|vii))*"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "figures": {
+      "type": "TOKEN",
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "STRING",
+            "value": "<"
+          },
+          {
+            "type": "PATTERN",
+            "value": "[(\\[]*([#bnx]*[0-9]+[#bnx+]*[\\\\\\/]?|#|\\+|_|-)[)\\]]*"
+          },
+          {
+            "type": "REPEAT",
+            "content": {
+              "type": "SEQ",
+              "members": [
+                {
+                  "type": "PATTERN",
+                  "value": "[ \\t]+"
+                },
+                {
+                  "type": "PATTERN",
+                  "value": "[(\\[]*([#bnx]*[0-9]+[#bnx+]*[\\\\\\/]?|#|\\+|_|-)[)\\]]*"
+                }
+              ]
+            }
+          },
+          {
+            "type": "PATTERN",
+            "value": ">(0|1|2|4|8|16|32|64|128)?\\.*"
+          }
+        ]
       }
     },
     "command": {

@@ -269,7 +269,7 @@ Text fonts are Typst's: anything installed, or in a folder given to
 <text-roles>
 Each text item has a role, and the #cross-link("/reference/elements.typ")[element] that
 set and show rules name styles one or more roles: `lyric` (`lyrics`), `chord`
-(`chords`), `name` (`instrument-name`), `tempo`, `metronome`,
+(`chords`), `numeral` (`numerals`), `figured-bass` (the words in it, since the figures are drawn), `name` (`instrument-name`), `tempo`, `metronome`,
 `expression` (`markup`, staff text), `system-text`, `measure-number`
 (`bar-numbers`), `rehearsal` (`mark`), `tuplet` (`tuplets`), `ottava`, `volta`, `label` (`player-label`),
 `cue-label`, `tacet`, `instrument` (the header field in the title block), `part-name` (the same field as a part's name on its first page and title page; also styled by `instrument`),

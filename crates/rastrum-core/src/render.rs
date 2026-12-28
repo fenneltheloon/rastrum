@@ -1145,8 +1145,8 @@ impl Canvas {
         self.scope = outer;
     }
 
-    /// A chord symbol drawn by [`crate::chord_symbols::render`], its
-    /// baseline at `y`.
+    /// A chord symbol drawn by [`crate::chord_symbols::render`], or numeral
+    /// or figures drawn by theirs, its baseline at `y`.
     pub fn chord_symbol(&mut self, x: f64, y: f64, anchor: &'static str, d: &crate::chord_symbols::Drawn, size: f64) {
         let w = d.width * size;
         let x0 = match anchor {
@@ -1154,8 +1154,14 @@ impl Canvas {
             "end" => x - w,
             _ => x,
         };
+        if !d.rows.is_empty() {
+            for (r, (g, gx)) in d.rows.iter().flat_map(|r| r.glyphs.iter().map(move |g| (r, *g))) {
+                self.glyph_scaled(g, x0 + gx * size, y - r.y * size, size / 4.0, size / 4.0);
+            }
+            return;
+        }
         self.grow(x0, y - d.top.max(0.6) * size, x0 + w, y - d.bottom.min(0.0) * size);
-        self.texts.push(TextItem { x, y, text: d.markup.clone(), size, anchor, style: "normal", role: "chord", markup: true, args: String::new(), scope: self.scope, enclosure: None, plain: d.plain.clone(), probe: None, fields: self.fields.clone(), laid_out_scope: None, fx: TextFx::default() });
+        self.texts.push(TextItem { x, y, text: d.markup.clone(), size, anchor, style: "normal", role: d.kind.role(), markup: true, args: String::new(), scope: self.scope, enclosure: None, plain: d.plain.clone(), probe: None, fields: self.fields.clone(), laid_out_scope: None, fx: TextFx::default() });
     }
 
     fn grow_text(&mut self, x: f64, y: f64, e: Extent, anchor: &str) {

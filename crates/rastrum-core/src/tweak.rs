@@ -324,7 +324,8 @@ pub enum Obj {
     Dynamic(&'static str),
     Technique(usize),
     Pedal,
-    ChordSymbol,
+    /// A symbol of a `#chords`, `#numerals` or `#figured-bass` line.
+    Symbol(crate::ast::SymbolKind),
     /// The label of the cue that starts at it.
     CueLabel,
     /// The octave line that starts at it.

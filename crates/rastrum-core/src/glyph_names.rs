@@ -139,4 +139,11 @@ pub const GLYPH_NAMES: &[&str] = &[
     "csymAccidentalFlat", "csymAccidentalSharp", "csymAccidentalNatural",
     "csymAccidentalDoubleFlat", "csymAccidentalDoubleSharp", "csymDiminished",
     "csymHalfDiminished", "csymAugmented", "csymMajorSeventh", "csymMinor",
+    // figured bass
+    "figbass0", "figbass1", "figbass2", "figbass3", "figbass4", "figbass5", "figbass6", "figbass7",
+    "figbass8", "figbass9", "figbass2Raised", "figbass4Raised", "figbass5Raised1", "figbass5Raised3",
+    "figbass6Raised", "figbass7Raised1", "figbass7Diminished", "figbass9Raised", "figbassFlat",
+    "figbassDoubleFlat", "figbassNatural", "figbassSharp", "figbassDoubleSharp", "figbassPlus",
+    "figbassCombiningRaising", "figbassCombiningLowering", "figbassParensLeft", "figbassParensRight",
+    "figbassBracketLeft", "figbassBracketRight",
 ];

@@ -150,7 +150,8 @@ voices last a beat each, and the rest of each half bar is one voice:
 A block can also hold a #cross-link("/guide/dynamics.typ", reference: <marks-between-notes>)[dynamics line],
 `#voices[ c1 | d1 ][ #dynamics[ s2 s2-< | s1-f ] ]`, for marks at beats
 where no note starts, or a #cross-link("/guide/chord-symbols.typ", reference: <on-a-staff>)[chords line],
-`#voices[ c1 | d1 ][ #chords[ C s2 G7 s2 | C s1 ] ]`. Neither changes
+`#voices[ c1 | d1 ][ #chords[ C s2 G7 s2 | C s1 ] ]`. A #cross-link("/guide/roman-numerals.typ")[numerals] or
+#cross-link("/guide/figured-bass.typ")[figured bass] line can go there too. None of them changes
 the stems of the other voices.
 
 A section that splits into lines, such as violins playing #emph[div.], is written

@@ -17,7 +17,7 @@
 ;; Commands: `#name`. Structural ones are keywords.
 (command name: (command_name) @function)
 ((command name: (command_name) @keyword)
-  (#match? @keyword "^#(part|staff|voices|divisi|movement|global|score|parts|lyrics|dynamics|chords|only|cue|tab)$"))
+  (#match? @keyword "^#(part|staff|voices|divisi|movement|global|score|parts|lyrics|dynamics|chords|numerals|figured-bass|only|cue|tab)$"))
 ((command name: (command_name) @constant.builtin)
   (#match? @constant.builtin "^#(p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|fp|fz|rfz?|sfzp|n|pf|[<>!])$"))
 (call name: (word) @function)
@@ -38,6 +38,8 @@
 (chord ["<"] @punctuation.bracket)
 (chord_end) @punctuation.bracket
 (chord_symbol) @string.special
+(numeral) @string.special
+(figures) @string.special
 (rest) @variable.builtin
 (slash) @variable.builtin
 (barline) @punctuation.special
@@ -65,6 +67,7 @@
   "staccato" "staff" "stem" "stemauto" "stemdown" "stemup" "stop-jamb" "stopped" "stops" "sul" "sustainOff"
   "sustainOn" "tab" "tablature" "tempo" "tenuto" "text" "time" "times" "tr" "transpose" "trill"
   "barline" "bar-number" "note" "rest" "accidental" "dots" "flag" "tie" "slur" "beam" "lyric" "chord-symbol"
+  "numerals" "numeral" "figured-bass" "figures"
   "tuning" "tuplet" "turn" "unped" "upbow" "voiceOne" "voiceTwo" "voices" "vline" "volta"
   "pppppp" "ppppp" "pppp" "ffff" "fffff" "ffffff" "sfpp" "sfzp" "pf"
   "bend" "gliss" "glissando" "let-ring" "levers" "lv" "palm-mute" "prebend" "slide" "vibrato"))

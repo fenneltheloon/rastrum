@@ -80,6 +80,7 @@ pub(super) struct Slice<'a> {
     cue_up: Vec<Vec<Option<bool>>>,
     chords: BTreeMap<(usize, usize, usize), (ChordDrawn, Option<ChordDrawn>)>,
     system_chord_bass: Vec<bool>,
+    system_analysis: Vec<Option<ChordDrawn>>,
     whole: Vec<Vec<WholeVoice>>,
     octave_reach: Vec<Vec<Option<(usize, usize)>>>,
 }
@@ -160,7 +161,7 @@ impl Slice<'_> {
     }
 
     fn draw(self, st: &Style, page: &PageOut, o: &Options) -> SystemOut {
-        let Slice { score, plan, events: _, shapes, beams, units, unit_of_measure, cue_up, chords, system_chord_bass, whole, octave_reach } = self;
+        let Slice { score, plan, events: _, shapes, beams, units, unit_of_measure, cue_up, chords, system_chord_bass, system_analysis, whole, octave_reach } = self;
         let e = Engraver {
             s: &score,
             st,
@@ -180,6 +181,7 @@ impl Slice<'_> {
             finger_edges: Default::default(),
             chords,
             system_chord_bass,
+            system_analysis,
             whole,
             octave_reach,
         };
@@ -298,6 +300,7 @@ impl<'a> Engraver<'a> {
                 concert: s.concert,
                 auto_marks: 0,
                 chords: vec![],
+                chord_kinds: vec![],
                 mark_spans: vec![],
                 chord_spans: vec![],
                 chord_scopes: vec![],
@@ -323,6 +326,7 @@ impl<'a> Engraver<'a> {
             cue_up: vec![],
             chords: BTreeMap::new(),
             system_chord_bass: vec![],
+            system_analysis: vec![],
             whole: vec![],
             octave_reach: vec![],
         };
@@ -332,6 +336,8 @@ impl<'a> Engraver<'a> {
         (slice.score.marks, origin.marks) = keep(&s.marks, |_, m| w.has(s.measure_at(m.0)).then(|| m.clone()));
         (slice.score.chords, origin.chords) = keep(&s.chords, |_, c| w.has(s.measure_at(c.0)).then(|| c.clone()));
         slice.score.chord_scopes = origin.chords.iter().map(|&n| s.chord_scopes.get(n).copied().unwrap_or(0)).collect();
+        slice.score.chord_kinds = origin.chords.iter().map(|&n| s.chord_kinds[n]).collect();
+        slice.system_analysis = origin.chords.iter().map(|&n| self.system_analysis[n].clone()).collect();
         slice.system_chord_bass = origin.chords.iter().map(|&n| self.system_chord_bass[n]).collect();
 
         for si in 0..s.staves.len() {
@@ -484,6 +490,7 @@ impl<'a> Engraver<'a> {
             cue: v.cue,
             dyn_line: v.dyn_line,
             chords: v.chords,
+            symbols: v.symbols,
             text_lines: vec![],
             counts: vec![],
             divisi: v.divisi,
@@ -575,7 +582,7 @@ fn hash_f64s<H: Hasher>(values: &[f64], state: &mut H) {
 impl Hash for Slice<'_> {
     fn hash<H: Hasher>(&self, state: &mut H) {
         // `shapes` come with the events.
-        let Slice { score, plan, events, shapes: _, beams, units, unit_of_measure, cue_up, chords, system_chord_bass, whole, octave_reach } = self;
+        let Slice { score, plan, events, shapes: _, beams, units, unit_of_measure, cue_up, chords, system_chord_bass, system_analysis, whole, octave_reach } = self;
         score.hash(state);
         plan.hash(state);
         events.hash(state);
@@ -585,6 +592,7 @@ impl Hash for Slice<'_> {
         cue_up.hash(state);
         chords.hash(state);
         system_chord_bass.hash(state);
+        system_analysis.hash(state);
         whole.hash(state);
         octave_reach.hash(state);
     }
@@ -643,8 +651,17 @@ impl Shape {
 
 impl Hash for ChordDrawn {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        let ChordDrawn { markup, plain, width, top, bottom, glyphs, root_width } = self;
-        (markup, plain, glyphs).hash(state);
-        hash_f64s(&[*width, *top, *bottom, *root_width], state);
+        let ChordDrawn { markup, plain, width, top, bottom, glyphs, root_width, kind, lead, rows } = self;
+        (markup, plain, glyphs, kind).hash(state);
+        hash_f64s(&[*width, *top, *bottom, *root_width, *lead], state);
+        rows.len().hash(state);
+        for crate::figured_bass::Row { y, glyphs, right, hold, held } in rows {
+            (hold, held, glyphs.len()).hash(state);
+            hash_f64s(&[*y, *right], state);
+            for (g, x) in glyphs {
+                g.hash(state);
+                x.to_bits().hash(state);
+            }
+        }
     }
 }

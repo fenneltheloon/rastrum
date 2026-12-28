@@ -144,6 +144,11 @@ chord symbol. Options on `#lyrics` and `#chords` adjust each one in the line:
 ]
 ```
 
+`#numeral(…)[…]` and `#figures(…)[…]` do the same for one
+#cross-link("/guide/roman-numerals.typ")[Roman numeral] or one column of
+#cross-link("/guide/figured-bass.typ")[figures], in a line of them or on a note, and options on
+`#numerals` and `#figured-bass` adjust a whole line.
+
 = What is not moved
 <what-is-not-moved>
 The options change how an object is drawn. The notes keep their spacing, so

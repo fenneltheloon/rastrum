@@ -16,6 +16,7 @@
 //! Text the reader does not understand is shown as it is written, with `b`
 //! and `#` after a root as ♭ and ♯, as before.
 
+use crate::ast::SymbolKind;
 use crate::glyphs::glyph;
 use crate::pitch::{Interval, Key, Pitch};
 use crate::render::text_width;
@@ -706,14 +707,14 @@ pub fn same_but_bass(a: &str, b: &str) -> bool {
 
 /// Cap height of the chord font, in em (Noto Serif's; most text fonts are
 /// within a few percent).
-const CAP: f64 = 0.714;
+pub(crate) const CAP: f64 = 0.714;
 /// Music font staff spaces per em of text: SMuFL's chord symbol glyphs
 /// are drawn for a text of the same point size, one em being four spaces.
 const GLYPH_EM: f64 = 0.25;
 
 /// A piece of a drawn chord symbol. Lengths are in em of the chord size.
 #[derive(Clone, Debug)]
-enum Node {
+pub(crate) enum Node {
     Text(String),
     /// Upper case letters drawn smaller: small capitals in any font.
     Caps(String),
@@ -727,6 +728,8 @@ enum Node {
     /// A parenthesis or slash stretched from `bottom` to `top`.
     Tall { ch: char, bottom: f64, top: f64 },
     Space(f64),
+    /// Pieces drawn from here with their baseline `dy` lower, taking no width.
+    Under { dy: f64, body: Vec<Node> },
     /// One part over another, centred, with a rule of `rule` thickness
     /// (0: none), the lower part's baseline at `base`.
     Frac { top: Vec<Node>, bottom: Vec<Node>, rule: f64, gap: f64, base: f64 },
@@ -734,13 +737,13 @@ enum Node {
 
 /// Width, top and bottom of pieces, in em of the chord size (y up).
 #[derive(Clone, Copy, Debug, Default)]
-struct Box3 {
-    w: f64,
-    top: f64,
-    bottom: f64,
+pub(crate) struct Box3 {
+    pub w: f64,
+    pub top: f64,
+    pub bottom: f64,
 }
 
-fn measure(nodes: &[Node], scale: f64) -> Box3 {
+pub(crate) fn measure(nodes: &[Node], scale: f64) -> Box3 {
     let mut b = Box3 { w: 0.0, top: 0.0, bottom: 0.0 };
     let mut grow = |w: f64, top: f64, bottom: f64| {
         b.w += w;
@@ -770,6 +773,10 @@ fn measure(nodes: &[Node], scale: f64) -> Box3 {
             }
             Node::Tall { ch, bottom, top } => grow(if *ch == '/' { 0.3 } else { 0.35 }, *top, *bottom),
             Node::Space(w) => grow(*w, 0.0, 0.0),
+            Node::Under { dy, body } => {
+                let m = measure(body, scale);
+                grow(0.0, m.top - dy, m.bottom - dy);
+            }
             Node::Frac { top, bottom, rule, gap, base } => {
                 let (t, l) = (measure(top, scale), measure(bottom, scale));
                 let h = t.top - t.bottom + l.top - l.bottom + 2.0 * gap + rule;
@@ -791,7 +798,7 @@ fn num(v: f64) -> String {
 
 /// Typst markup for pieces drawn at `scale` (spaces are in em of the
 /// chord size, so they are divided by the scale they are drawn at).
-fn emit(nodes: &[Node], scale: f64, out: &mut String) {
+pub(crate) fn emit(nodes: &[Node], scale: f64, out: &mut String) {
     for n in nodes {
         match n {
             Node::Text(s) => out.push_str(&quote(s)),
@@ -821,6 +828,11 @@ fn emit(nodes: &[Node], scale: f64, out: &mut String) {
             }
             Node::Tall { ch, bottom, top } => out.push_str(&format!("#cs-tall(\"{ch}\", {}, {})", num(*bottom), num(*top))),
             Node::Space(w) => out.push_str(&format!("#h({}em)", num(w / scale))),
+            Node::Under { dy, body } => {
+                out.push_str(&format!("#cs-under({})[", num(dy / scale)));
+                emit(body, scale, out);
+                out.push(']');
+            }
             Node::Frac { top, bottom, rule, gap, base } => {
                 out.push_str(&format!("#cs-frac({}, {}, {})[", num(*rule), num(*gap), num(*base)));
                 emit(top, scale, out);
@@ -833,7 +845,8 @@ fn emit(nodes: &[Node], scale: f64, out: &mut String) {
 }
 
 /// The text of pieces, for plain output (standalone SVG).
-fn plain(nodes: &[Node], out: &mut String) {
+pub(crate) fn plain(nodes: &[Node], out: &mut String) {
+    let mut under = vec![];
     for n in nodes {
         match n {
             Node::Text(s) => out.push_str(s),
@@ -864,6 +877,12 @@ fn plain(nodes: &[Node], out: &mut String) {
             Node::Tall { ch, .. } => out.push(*ch),
             Node::Space(w) if *w >= 0.1 => out.push(' '),
             Node::Space(_) => {}
+            Node::Under { body, .. } => {
+                // In reading order it comes after what it is under.
+                let mut below = String::new();
+                plain(body, &mut below);
+                under.push(below);
+            }
             Node::Frac { top, bottom, .. } => {
                 plain(top, out);
                 out.push('/');
@@ -871,9 +890,13 @@ fn plain(nodes: &[Node], out: &mut String) {
             }
         }
     }
+    for u in under {
+        out.push(' ');
+        out.push_str(&u);
+    }
 }
 
-fn glyphs_used(nodes: &[Node], out: &mut Vec<&'static str>) {
+pub(crate) fn glyphs_used(nodes: &[Node], out: &mut Vec<&'static str>) {
     for n in nodes {
         match n {
             Node::Glyph(g) => {
@@ -881,7 +904,7 @@ fn glyphs_used(nodes: &[Node], out: &mut Vec<&'static str>) {
                     out.push(g)
                 }
             }
-            Node::Italic(b) | Node::Raise { body: b, .. } => glyphs_used(b, out),
+            Node::Italic(b) | Node::Raise { body: b, .. } | Node::Under { body: b, .. } => glyphs_used(b, out),
             Node::Stack { lines, .. } => lines.iter().for_each(|l| glyphs_used(l, out)),
             Node::Frac { top, bottom, .. } => {
                 glyphs_used(top, out);
@@ -892,7 +915,7 @@ fn glyphs_used(nodes: &[Node], out: &mut Vec<&'static str>) {
     }
 }
 
-/// A drawn chord symbol: Typst markup, its plain text, and its estimated
+/// A drawn chord symbol, Roman numeral or column of figured bass: Typst markup, its plain text, and its estimated
 /// size in em of the chord size (width; top and bottom from the baseline,
 /// y up).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -904,8 +927,25 @@ pub struct Drawn {
     pub bottom: f64,
     /// The music font glyphs the markup uses (`cs-glyph`).
     pub glyphs: Vec<&'static str>,
-    /// The width of the root alone, for centring a symbol above another.
+    /// The width of the root alone, for centring a symbol above another; of a
+    /// numeral or figures, that of what stands at the note.
     pub root_width: f64,
+    pub kind: SymbolKind,
+    /// What hangs left of the note: a numeral's key, a figure's accidental.
+    pub lead: f64,
+    /// The rows of figured bass, which are drawn as glyphs rather than text.
+    pub rows: Vec<crate::figured_bass::Row>,
+}
+
+impl Drawn {
+    /// Pieces of a numeral or figured bass that are only text.
+    pub(crate) fn of(kind: SymbolKind, nodes: &[Node]) -> Drawn {
+        let m = measure(nodes, 1.0);
+        let (mut markup, mut text) = (String::new(), String::new());
+        emit(nodes, 1.0, &mut markup);
+        plain(nodes, &mut text);
+        Drawn { markup, plain: text, width: m.w, top: m.top, bottom: m.bottom, root_width: m.w, kind, ..Drawn::default() }
+    }
 }
 
 /// What the symbol needs to know about where it is.
@@ -1607,7 +1647,7 @@ pub fn render(text: &str, st: &ChordStyle, size: f64, cx: &Context) -> Drawn {
     plain(&nodes, &mut p);
     let mut glyphs = vec![];
     glyphs_used(&nodes, &mut glyphs);
-    Drawn { markup, plain: p, width: m.w, top: m.top, bottom: m.bottom, glyphs, root_width: root_w }
+    Drawn { markup, plain: p, width: m.w, top: m.top, bottom: m.bottom, glyphs, root_width: root_w, ..Drawn::default() }
 }
 
 /// Text that is not a chord symbol Rastrum reads: `b` and `#` after a root

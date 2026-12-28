@@ -125,6 +125,8 @@ fn movement_doc(work: &Document, mi: usize, roster: &[PartDef], sources: &Source
     d.globals = work.globals.iter().chain(&m.doc.globals).cloned().collect();
     d.global_music = m.doc.global_music.clone();
     d.system_chords = m.doc.system_chords.clone();
+    d.system_numerals = m.doc.system_numerals.clone();
+    d.system_figures = m.doc.system_figures.clone();
     d.style = work.style.clone();
     d.rules = work.rules.iter().chain(&m.doc.rules).cloned().collect();
     d.scopes = work.scopes.clone();

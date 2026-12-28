@@ -259,6 +259,55 @@ Chord symbols without quotes
       (rest))))
 
 ========================================
+Roman numerals and figured bass
+========================================
+
+#numerals[ I 2 bVI6 2 | #ivo7/V 2 vi|V6/5 2 | Ger+6 1 ]
+#figured-bass[ <6 4>2 <- 3>2 | <#>2 <b7 _ [5]>2 ]
+#dynamics[ < 2 > 2 ]
+c4 vibrato #violins
+
+----------------------------------------
+
+(source_file
+  (command
+    name: (command_name)
+    body: (body
+      (numeral)
+      (bare_duration)
+      (numeral)
+      (bare_duration)
+      (barline)
+      (numeral)
+      (bare_duration)
+      (numeral)
+      (barline)
+      (numeral)
+      (bare_duration)
+      (barline)
+      (numeral)
+      (bare_duration)))
+  (command
+    name: (command_name)
+    body: (body
+      (figures)
+      (figures)
+      (barline)
+      (figures)
+      (figures)))
+  (command
+    name: (command_name)
+    body: (body
+      (chord
+        (number)
+        (chord_end))
+      (bare_duration)))
+  (note)
+  (word)
+  (command
+    name: (command_name)))
+
+========================================
 Ties on single notes of a chord
 ========================================
 

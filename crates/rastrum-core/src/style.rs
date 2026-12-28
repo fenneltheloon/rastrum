@@ -14,6 +14,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::ast::SymbolKind;
+
 /// Documentation for one setting.
 #[derive(Clone, Debug, Serialize)]
 pub struct SettingDoc {
@@ -107,12 +109,14 @@ style_group!(TextStyle, "text", "Text", "Fonts and sizes for every kind of text.
     display_font: String = s(""); "Font for the title, subtitle and movement headings. Empty (the default): `text.font`."
     lyric_font: String = s(""); "Font for lyrics; empty = `text.font`."
     chord_font: String = s(""); "Font for chord symbols; empty = `text.font`."
+    numeral_font: String = s(""); "Font for Roman numerals; empty = `text.font`."
     tab_font: String = s("Noto Sans"); "Font for tablature fret numbers. Falls back to `text.font` when missing."
     title_size: f64 = 22.0; "Title size in points."
     subtitle_size: f64 = 14.0; "Subtitle size in points."
     header_size: f64 = 11.0; "Composer, lyricist, arranger and opus size in points."
     lyric_size: f64 = 2.1; "Lyrics."
     chord_size: f64 = 2.4; "Chord symbols."
+    numeral_size: f64 = 2.5; "Roman numerals."
     expression_size: f64 = 2.0; "Staff text (`^\"dolce\"`, `#markup[…]`) and, with `clefs.octave-label-font: \"text\"`, octave line labels."
     tempo_size: f64 = 2.3; "Tempo marks and system text (`^\"Fine\"` in `#global[ … ]`)."
     name_size: f64 = 2.1; "Instrument names at the start of systems."
@@ -358,6 +362,41 @@ style_group!(ChordStyle, "chords", "Chord symbols", "Chord symbols from `#chords
     alteration_before_gap: f64 = 0.167; "Gap before the alterations."
     separator_thickness: f64 = 0.1; "Thickness of the line of stacked bass notes and polychords."
     separator_padding: f64 = 0.2; "Gap between that line and the chord symbols above and below it."
+});
+
+style_group!(NumeralStyle, "numerals", "Roman numerals", "Roman numeral analysis from `#numerals[ … ]` lines and `#numeral[…]` on notes: how it is drawn and where it goes. Its font and size are `text.numeral-font` and `text.numeral-size`; distances are in staff spaces." {
+    system: String = s("bottom"); "Staves that show the system-wide `#numerals[ … ]` line, written at the top level: `bottom` (below the bottom staff of each system), `groups` (below the bottom staff of each bracketed group, and of each part outside a group), `parts` (below the bottom staff of every part), `top` (above the top staff of each system), `none`, or the labels of the parts that show it, below the bottom staff of each: `@cello` or `(@piano, @cello)`. Hidden empty staves are skipped."
+    part_scores: String = s("auto"); "Part scores that show the system-wide `#numerals[ … ]` line: `auto` (as `numerals.system` says), `all`, `none`, or the labels of the parts whose part scores show it."
+    place: String = s("below"); "Side of the staff for a `#numerals[ … ]` line without `place`, and for `#numeral[…]` on notes: `above` or `below`."
+    case: String = s("written"); "`written` (upper case for major and lower case for minor chords, as you write them) or `upper` (every numeral in capitals)."
+    align: String = s("left"); "A numeral's place at its note: `left` (it starts at the notehead), `center` or `right`. A key before it (`G: V`) always hangs to the left."
+    align_system: bool = true; "Put all numerals of a staff in a system on one line; otherwise each goes as close to the staff as it can."
+    staff_distance: f64 = 2.5; "Ideal distance between the outer staff line and the numerals."
+    protrusion_distance: f64 = 0.75; "Distance from notes, stems, dynamics, lyrics and other things between the staff and the numerals."
+    line_gap: f64 = 1.0; "Distance from another line of symbols on the same side of the staff."
+    avoid_collisions: bool = true; "Move numerals out from the staff clear of what sticks out of it."
+    superscript_offset: f64 = 0.95; "How far a single figure, `°`, `ø` and `+` are raised."
+    script_scale: f64 = 0.62; "Size of the figures, relative to the numeral."
+    figure_gap: f64 = 0.25; "Vertical gap between stacked figures."
+    key_gap: f64 = 0.6; "Gap between a key and its numeral."
+    reading_gap: f64 = 1.6; "Vertical gap between the two readings of a pivot chord (`vi|G: ii`)."
+});
+
+style_group!(FiguredBassStyle, "figured-bass", "Figured bass", "Figured bass from `#figured-bass[ … ]` lines and `#figures[…]` on notes: how it is drawn and where it goes. The figures are glyphs of the music font; distances are in staff spaces." {
+    system: String = s("bottom"); "Staves that show the system-wide `#figured-bass[ … ]` line, written at the top level: `bottom` (below the bottom staff of each system), `groups` (below the bottom staff of each bracketed group, and of each part outside a group), `parts` (below the bottom staff of every part), `top` (above the top staff of each system), `none`, or the labels of the parts that show it, below the bottom staff of each: `@continuo` or `(@cello, @organ)`. Hidden empty staves are skipped."
+    part_scores: String = s("auto"); "Part scores that show the system-wide `#figured-bass[ … ]` line: `auto` (as `figured-bass.system` says), `all`, `none`, or the labels of the parts whose part scores show it."
+    place: String = s("below"); "Side of the staff for a `#figured-bass[ … ]` line without `place`, and for `#figures[…]` on notes: `below` or `above`."
+    scale: f64 = 1.35; "Size of the figures. At 1 they are as tall as a staff space."
+    align: String = s("center"); "The figures' place at their note: `center` (under the notehead), `left` or `right`. Accidentals before a figure hang to the left."
+    align_system: bool = true; "Line up the figures nearest the staff along the system; otherwise each column goes as close to the staff as it can."
+    staff_distance: f64 = 1.5; "Ideal distance between the outer staff line and the figures."
+    protrusion_distance: f64 = 0.75; "Distance from notes, stems and other things that reach out of the staff."
+    line_gap: f64 = 1.0; "Distance from another line of symbols on the same side of the staff."
+    avoid_collisions: bool = true; "Move figures out from the staff clear of what sticks out of it."
+    row_gap: f64 = 0.45; "Vertical gap between the figures of a column."
+    accidental_gap: f64 = 0.08; "Gap between a figure and its accidental or bracket."
+    line_thickness: f64 = 0.16; "Thickness of the lines that hold a figure (`<->`)."
+    line_padding: f64 = 0.3; "Gap between a figure and its line."
 });
 
 style_group!(DynamicStyle, "dynamics", "Dynamics and hairpins", "Dynamics, hairpins and pedal marks." {
@@ -781,6 +820,8 @@ pub struct Style {
     pub articulations: ArticulationStyle,
     pub dynamics: DynamicStyle,
     pub chords: ChordStyle,
+    pub numerals: NumeralStyle,
+    pub figured_bass: FiguredBassStyle,
     pub barlines: BarlineStyle,
     pub brackets: BracketStyle,
     pub bar_numbers: BarNumberStyle,
@@ -842,6 +883,8 @@ impl Style {
             ArticulationStyle::group_doc(),
             DynamicStyle::group_doc(),
             ChordStyle::group_doc(),
+            NumeralStyle::group_doc(),
+            FiguredBassStyle::group_doc(),
             BarlineStyle::group_doc(),
             BracketStyle::group_doc(),
             BarNumberStyle::group_doc(),
@@ -1063,6 +1106,8 @@ const CATEGORY_OF_GROUP: &[(&str, Category)] = {
         ("articulations", Engraving),
         ("dynamics", Engraving),
         ("chords", Engraving),
+        ("numerals", Engraving),
+        ("figured-bass", Engraving),
         ("barlines", Engraving),
         ("brackets", Engraving),
         ("bar-numbers", Layout),
@@ -1120,6 +1165,10 @@ const CATEGORY_OF_KEY: &[(&str, Category)] = {
         ("beams.min-stem", Engraving),
         ("chords.system", Layout),
         ("chords.part-scores", Layout),
+        ("numerals.system", Layout),
+        ("numerals.part-scores", Layout),
+        ("figured-bass.system", Layout),
+        ("figured-bass.part-scores", Layout),
         ("barlines.connect", Layout),
         ("barlines.double-before-key-change", Notation),
         ("barlines.double-before-mid-bar-key-change", Notation),
@@ -1284,6 +1333,15 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("tab.single-enclosure", &["circle", "ellipse"]),
     ("tab.ties", &["show", "parentheses-with-ties", "parentheses", "hide-except-bar-start", "hide", "brackets", "brackets-grouped"]),
     ("tab.chord-ties", &["each", "single"]),
+    ("numerals.system", &["bottom", "groups", "parts", "top", "none"]),
+    ("numerals.part-scores", &["auto", "all", "none"]),
+    ("numerals.place", &["below", "above"]),
+    ("numerals.case", &["written", "upper"]),
+    ("numerals.align", &["left", "center", "right"]),
+    ("figured-bass.system", &["bottom", "groups", "parts", "top", "none"]),
+    ("figured-bass.part-scores", &["auto", "all", "none"]),
+    ("figured-bass.place", &["below", "above"]),
+    ("figured-bass.align", &["center", "left", "right"]),
     ("chords.system", &["groups", "top", "parts", "none"]),
     ("chords.part-scores", &["auto", "all", "none"]),
     ("chords.place", &["above", "below"]),
@@ -1400,7 +1458,7 @@ pub const CHOICES: &[(&str, &[&str])] = &[
 ];
 
 /// Settings of [`CHOICES`] that take part labels (`(@guitar, @piano)`) too.
-pub const LABEL_SETTINGS: &[&str] = &["chords.system", "chords.part-scores"];
+pub const LABEL_SETTINGS: &[&str] = &["chords.system", "chords.part-scores", "numerals.system", "numerals.part-scores", "figured-bass.system", "figured-bass.part-scores"];
 
 /// The part labels in the value of one of [`LABEL_SETTINGS`], without their
 /// `@`: `(@guitar, @piano)`, or as text `@guitar, @piano`. `None` if the
@@ -1415,8 +1473,9 @@ pub fn labels_in(v: &Value) -> Option<Vec<String>> {
     (!labels.is_empty()).then_some(labels)
 }
 
-/// Where the system-wide chord line goes in one output (see
-/// [`ChordStyle::system_staves`]).
+/// Where a system-wide line of chord symbols, numerals or figures goes in
+/// one output (see [`Style::symbol_staves`]). Numerals and figures go below
+/// the bottom staff where chord symbols go above the top one.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ChordStaves {
     Nowhere,
@@ -1424,6 +1483,8 @@ pub enum ChordStaves {
     Groups,
     /// Above the top staff of the system.
     Top,
+    /// Below the bottom staff of the system.
+    Bottom,
     /// Above the top staff of every part.
     Parts,
     /// Above the top staff of each part with one of these labels.
@@ -1434,21 +1495,68 @@ impl ChordStyle {
     /// Where the system-wide chord line goes: `chords.system`, and in a part
     /// score `chords.part-scores`.
     pub fn system_staves(&self, part_score: bool) -> ChordStaves {
-        let read = |v: &str| match v {
-            "none" => ChordStaves::Nowhere,
-            "top" => ChordStaves::Top,
-            "parts" => ChordStaves::Parts,
-            v => labels_in(&Value::String(v.into())).map_or(ChordStaves::Groups, ChordStaves::Labelled),
-        };
-        let system = read(&self.system);
-        match self.part_scores.as_str() {
-            _ if !part_score => system,
-            "auto" => system,
-            "all" => match system {
-                ChordStaves::Nowhere | ChordStaves::Labelled(_) => ChordStaves::Groups,
-                s => s,
-            },
-            v => read(v),
+        system_staves(&self.system, &self.part_scores, part_score)
+    }
+}
+
+fn system_staves(system: &str, part_scores: &str, part_score: bool) -> ChordStaves {
+    let read = |v: &str| match v {
+        "none" => ChordStaves::Nowhere,
+        "top" => ChordStaves::Top,
+        "bottom" => ChordStaves::Bottom,
+        "parts" => ChordStaves::Parts,
+        v => labels_in(&Value::String(v.into())).map_or(ChordStaves::Groups, ChordStaves::Labelled),
+    };
+    let system = read(system);
+    match part_scores {
+        _ if !part_score => system,
+        "auto" => system,
+        "all" => match system {
+            ChordStaves::Nowhere | ChordStaves::Labelled(_) => ChordStaves::Groups,
+            s => s,
+        },
+        v => read(v),
+    }
+}
+
+/// How a row of chord symbols, numerals or figures is placed at a staff.
+pub(crate) struct SymbolRow {
+    pub staff_distance: f64,
+    pub protrusion_distance: f64,
+    pub line_gap: f64,
+    pub avoid_collisions: bool,
+    pub align_system: bool,
+}
+
+impl Style {
+    /// Where the system-wide line of `kind` goes.
+    pub(crate) fn symbol_staves(&self, kind: SymbolKind, part_score: bool) -> ChordStaves {
+        match kind {
+            SymbolKind::Chords => self.chords.system_staves(part_score),
+            SymbolKind::Numerals => system_staves(&self.numerals.system, &self.numerals.part_scores, part_score),
+            SymbolKind::Figures => system_staves(&self.figured_bass.system, &self.figured_bass.part_scores, part_score),
+        }
+    }
+
+    /// Whether a staff's own symbols of `kind` go above it by default.
+    pub(crate) fn symbols_above(&self, kind: SymbolKind) -> bool {
+        match kind {
+            SymbolKind::Chords => self.chords.place != "below",
+            SymbolKind::Numerals => self.numerals.place == "above",
+            SymbolKind::Figures => self.figured_bass.place == "above",
+        }
+    }
+
+    pub(crate) fn symbol_row(&self, kind: SymbolKind) -> SymbolRow {
+        macro_rules! row {
+            ($g:expr) => {
+                SymbolRow { staff_distance: $g.staff_distance, protrusion_distance: $g.protrusion_distance, line_gap: $g.line_gap, avoid_collisions: $g.avoid_collisions, align_system: $g.align_system }
+            };
+        }
+        match kind {
+            SymbolKind::Chords => row!(self.chords),
+            SymbolKind::Numerals => row!(self.numerals),
+            SymbolKind::Figures => row!(self.figured_bass),
         }
     }
 }

@@ -61,7 +61,7 @@ separate lines. `condense.unison-labels: always` prints those, #strong[a2] and
 #part(flute2, name: "Flute 2")[ c'4 d e f | e2 e | c1 |. ]
 ```)
 
-Lines of spacers, `#dynamics[ … ]` and `#chords[ … ]`, do not count as voices:
+Lines of spacers, `#dynamics[ … ]`, `#chords[ … ]`, `#numerals[ … ]` and `#figured-bass[ … ]`, do not count as voices:
 players who have them share a staff like any others. A mark that both players
 have at the same place is printed once, and a mark that only one of them has
 holds for both. In a solo bar, only the marks of the player who plays are shown.

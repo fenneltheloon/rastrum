@@ -8,7 +8,7 @@
 
 use serde_json::Value;
 
-use crate::ast::{Articulation, Placement, Span, Technique};
+use crate::ast::{Articulation, Placement, Span, SymbolKind, Technique};
 use crate::fretted::FretPrefs;
 use crate::instruments::{ClefKind, Notehead};
 use crate::model::{assign_frets, used_transposition, CueReq, Dir, EvKind, Event, Frets, Hairpin, Part, Score, Staff, Tuplet, Voice};
@@ -160,14 +160,14 @@ fn cue_label(set: &CueStyle, part: &Part, at: Frac, trans: Interval, octaves: i3
 fn cued_chords(full: &Score, part: usize, staff: usize, req: &CueReq) -> Vec<(Frac, String, Span)> {
     let within = |t: Frac| t >= req.start && t < req.end;
     let own = |st: &Staff| -> Vec<(Frac, String, Span)> {
-        let mut v: Vec<_> = st.voices.iter().filter(|v| v.chords.is_some()).flat_map(|v| &v.events).filter(|e| within(e.time)).filter_map(|e| Some((e.time, e.chord_symbol.clone()?, e.chord_span))).collect();
+        let mut v: Vec<_> = st.voices.iter().filter(|v| v.chords.is_some() && v.symbols == SymbolKind::Chords).flat_map(|v| &v.events).filter(|e| within(e.time)).filter_map(|e| Some((e.time, e.chord_symbol.clone()?, e.chord_span))).collect();
         v.sort_by_key(|c| c.0);
         v.dedup_by_key(|c| c.0);
         v
     };
     let others = full.staves.iter().enumerate().filter(|(i, st)| st.part == part && *i != staff).map(|(_, st)| st);
     std::iter::once(&full.staves[staff]).chain(others).map(|s| own(s)).find(|v| !v.is_empty()).unwrap_or_else(|| {
-        full.chords.iter().zip(&full.chord_spans).filter(|((t, _), _)| within(*t)).map(|((t, c), sp)| (*t, c.clone(), *sp)).collect()
+        full.chords.iter().zip(&full.chord_kinds).zip(&full.chord_spans).filter(|(((t, _), k), _)| **k == SymbolKind::Chords && within(*t)).map(|(((t, c), _), sp)| (*t, c.clone(), *sp)).collect()
     })
 }
 
@@ -175,8 +175,8 @@ fn cued_chords(full: &Score, part: usize, staff: usize, req: &CueReq) -> Vec<(Fr
 /// its `#chords` lines, or in the system-wide line where it shows that.
 fn shows_chords(staves: &[Staff], part: &Part, pi: usize, full: &Score, line: &ChordStaves, req: &CueReq) -> bool {
     let within = |t: Frac| t >= req.start && t < req.end;
-    line.include(part) && full.chords.iter().any(|(t, _)| within(*t))
-        || staves.iter().filter(|st| st.part == pi).flat_map(|st| &st.voices).filter(|v| v.chords.is_some() && !v.cue).flat_map(|v| &v.events).any(|e| e.chord_symbol.is_some() && within(e.time))
+    line.include(part) && full.chords.iter().zip(&full.chord_kinds).any(|((t, _), k)| *k == SymbolKind::Chords && within(*t))
+        || staves.iter().filter(|st| st.part == pi).flat_map(|st| &st.voices).filter(|v| v.chords.is_some() && v.symbols == SymbolKind::Chords && !v.cue).flat_map(|v| &v.events).any(|e| e.chord_symbol.is_some() && within(e.time))
 }
 
 #[allow(clippy::too_many_arguments)]

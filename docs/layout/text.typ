@@ -15,9 +15,9 @@ Serif] by default. Change the text font with `text.font`:
 
 `text.display-font` sets the font of the title, subtitle and movement
 headings. When it is empty (the default) they use `text.font`.
-`text.lyric-font` and `text.chord-font` set separate fonts for lyrics and chord
-symbols. Tablature fret numbers use `text.tab-font`, #strong[Noto Sans] by default,
-and their size is `tab.fret-size` (see #cross-link("/guide/tablature.typ")[tablature]). Sizes are set per kind of text: `text.lyric-size`, `text.chord-size`,
+`text.lyric-font`, `text.chord-font` and `text.numeral-font` set separate fonts
+for lyrics, chord symbols and Roman numerals. Tablature fret numbers use `text.tab-font`, #strong[Noto Sans] by default,
+and their size is `tab.fret-size` (see #cross-link("/guide/tablature.typ")[tablature]). Sizes are set per kind of text: `text.lyric-size`, `text.chord-size`, `text.numeral-size`,
 `text.expression-size`, `text.tempo-size`, `text.name-size`,
 `text.rehearsal-size`, `text.volta-size` and `text.label-size`, in staff spaces.
 The title block uses `text.title-size`, `text.subtitle-size` and
@@ -26,7 +26,7 @@ The title block uses `text.title-size`, `text.subtitle-size` and
 = How text is set
 <how-text-is-set>
 The engraver does not draw text itself. For each system it returns a list of
-positioned text items, each with a #strong[role] (`lyric`, `chord`, `name`, `tempo`,
+positioned text items, each with a #strong[role] (`lyric`, `chord`, `numeral`, `figured-bass` for its words, `name`, `tempo`,
 `expression` for staff text, `system-text`, `measure-number`, `rehearsal`, `tuplet`, `ottava`, `volta`,
 `label`, `tab` for fret numbers, `palm-mute`, `let-ring`, `harmonic`, `bend`, `slide` and `slur-letter` for #cross-link("/guide/tablature.typ", reference: <playing-techniques>)[playing techniques], `tuning` for tuning and capo labels, `fingering`, `pluck`, `string-number`, `position`, `barre`, `sul` and `hand` for #cross-link("/guide/fingering.typ")[fingering]). Typst sets them, so the text gets real font shaping, kerning and
 fallback. Each role is an element that #cross-link("/layout/rules.typ")[set and show rules] name,

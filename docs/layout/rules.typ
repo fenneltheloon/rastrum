@@ -83,7 +83,7 @@ of a file, in a movement or in an output block; see #cross-link("/layout/parts.t
 to be cued].
 
 `none` hides an element: `#show instrument-change: none` leaves out the
-warning before a doubling, `#show chords: none` leaves out the chord symbols, and `#show names: none` (or
+warning before a doubling, `#show chords: none` leaves out the chord symbols (`numerals` and `figured-bass` work the same way), and `#show names: none` (or
 `#show instrument-name: none`) leaves out the instrument names before the
 systems, with no room kept for them. Instrument names are hidden from a whole
 output, so write that rule at the top of a file, in a movement or in an output
@@ -178,8 +178,9 @@ drawn after them:
 - a text written as a command (staff and system text, tempo and rehearsal
   marks, endings, `#ottava`, a cue's label, the texts of
   `#instrument-change(…)`) follows the rules in effect where it is written;
-- lyrics and chord symbols follow the rules in effect at their `#lyrics[ … ]`
-  or `#chords[ … ]`, and a rule inside those brackets covers the syllables or
+- lyrics, chord symbols, Roman numerals and the words of a figured bass follow
+  the rules in effect at their `#lyrics[ … ]`, `#chords[ … ]`,
+  `#numerals[ … ]` or `#figured-bass[ … ]`, and a rule inside those brackets covers the syllables or
   symbols after it;
 - what the engraver adds to notes (fret and string numbers, tuplet numbers,
   player labels, automatic octave lines) follows the rules in effect at the
@@ -255,6 +256,6 @@ says otherwise.
 An element has the name of the command that writes it: rehearsal marks are
 written `#mark`, so their rules are `#set mark(…)` and `#show mark: …`. A
 command's other name works in a rule too (`rehearsal`, `ending`,
-`tablature`, and `names` for `instrument-name`). Chord symbols are `chords`, after `#chords[ … ]`.
+`tablature`, `numeral`, `figures`, and `names` for `instrument-name`). Chord symbols are `chords`, after `#chords[ … ]`.
 
 #elements-reference()

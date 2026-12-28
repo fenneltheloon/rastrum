@@ -31,6 +31,8 @@ commands (blocks).
   #lyrics(verse: "1.")[ syl- la- bles ]         one verse, labelled "1."
   #dynamics(place: above)[ s2 s2-< | s1-f ]     marks where no note starts; beside
                                                 #staff blocks: centred between them
+  #figured-bass[ <6>2 <6 4>2 ]                  figures below the staff, as #chords
+                                                and #numerals write their symbols
   #staff[ #voices[ … ][ … ] ]                   several staves / voices
   #divisi(mode: auto, solo: 1)[ … ][ … ]        the section splits (chords, voices or staves)
   #ossia(place: above)[ … ]                     an alternative passage on a small staff
@@ -112,6 +114,10 @@ always matches the parser; the #cross-link("/reference/commands.typ")[command re
   [down-bow, up-bow; after any articulations, before or after a dynamic, see #cross-link("/guide/articulations.typ", reference: <bowings>)[Bowings]],
   [`#chords[ Cmaj7 s2 F s2 ]`],
   [chord symbols on spacers: beside a staff in music (`place: above` / `below`), or system-wide at the top level, see #cross-link("/guide/chord-symbols.typ")[Chord symbols]],
+  [`#numerals[ I 2 V6/5 2 | vi|G: ii 1 ]` / `c4 #numeral[V7]`],
+  [Roman numerals on spacers, beside a staff or system-wide / one on the note before it, see #cross-link("/guide/roman-numerals.typ")[Roman numerals]],
+  [`#figured-bass[ <6>2 <6 4>2 | <- 3>1 ]` / `c4 #figures[6 4]`],
+  [figured bass on spacers, beside a staff or system-wide, `-` holding a figure with a line / figures on the note before them, see #cross-link("/guide/figured-bass.typ")[Figured bass]],
   [`c4-3` `c4^3` `c4_3`],
   [fingering, placed by the instrument / above / below; its meaning depends on the instrument, see #cross-link("/guide/fingering.typ")[Fingering]],
   [`c1-4-3` `c1-43`],

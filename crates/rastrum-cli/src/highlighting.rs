@@ -100,6 +100,18 @@ const CASES: &[(&str, &str, &str)] = &[
     ("#lyrics[ a #lyric(color: red)[bed] c ]", "c ", "string.unquoted.lyric"),
     ("#chords[ #chord-symbol(dy: -1)[Bb7(#9)] s1 ]", "dy", "variable.parameter.option"),
     ("#chords[ #chord-symbol(dy: -1)[Bb7(#9)] s1 ]", "Bb7(#9)", "string.unquoted.chord"),
+    ("#numerals[ bVI6 s2 vi|G: ii s2 ]", "bVI6", "string.unquoted.numeral"),
+    ("#numerals[ bVI6 s2 vi|G: ii s2 ]", "vi|G: ii", "string.unquoted.numeral"),
+    ("#numerals[ #ivo7/V 2 ] d", "#ivo7/V", "string.unquoted.numeral"),
+    ("#numerals[ #ivo7/V 2 ] d", "d", "variable.parameter.pitch"),
+    ("#figured-bass(place: above)[ <b6 4>2 <#>2 ]", "<b6 4>", "string.unquoted.figured-bass"),
+    ("#figured-bass(place: above)[ <b6 4>2 <#>2 ]", "<#>", "string.unquoted.figured-bass"),
+    ("#let bass = [ <6 4>s2 V7 s2 <f d>2 ]", "<6 4>", "string.unquoted.figured-bass"),
+    ("#let bass = [ <6 4>s2 V7 s2 <f d>2 ]", "V7", "string.unquoted.numeral"),
+    ("#let bass = [ <6 4>s2 V7 s2 <f d>2 ]", "f", "variable.parameter.pitch"),
+    ("c4 #numeral(color: red)[V7] d", "color", "variable.parameter.option"),
+    ("c4 #numeral(color: red)[V7] d", "V7", "string.unquoted.numeral"),
+    ("c4 #figures[6 [5]] d", "6 ", "string.unquoted.numeral"),
     // Notes and what is attached to them.
     ("f#4", "#", "constant.character.accidental"),
     ("c4_ d", "_", "keyword.operator.articulation"),
@@ -179,16 +191,16 @@ fn highlights_every_command() {
         }
         if c.is_mark() {
             // Its options are named, mostly. A
-            // syllable and a chord symbol have cases of their own.
+            // syllable and a symbol have cases of their own.
             let src = match n {
-                "lyric" | "chord-symbol" => continue,
+                "lyric" | "chord-symbol" | "numeral" | "figures" => continue,
                 _ => format!("c4 #{n}(color: deadbeef) d"),
             };
             check(src, "deadbeef", &["support.constant.property-value"]);
         } else if c.takes_args() && !["set", "show"].contains(&n) {
             check(format!("c4 #{n}(deadbeef) d"), "deadbeef", &["support.constant.property-value", "entity.name.type.label"]);
         }
-        if c.body == Body::Text && !["lyrics", "lyric", "chord-symbol"].contains(&n) {
+        if c.body == Body::Text && !["lyrics", "lyric", "chord-symbol", "numeral", "figures"].contains(&n) {
             check(format!("c4 #{n}[deadbeef] d"), "deadbeef", &["string.unquoted.content"]);
         }
     }
