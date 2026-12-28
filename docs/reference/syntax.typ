@@ -82,7 +82,7 @@ always matches the parser; the #cross-link("/reference/commands.typ")[command re
   [in a dynamics, chords or global line a duration on its own is a spacer (`2` is `s2`) and `*n` alone is `n` bars of spacer; a mark without `-` `^` `_` stands on its own there and goes after the spacer before it (`#global[ s1 "attacca" ]`), see #cross-link("/guide/notes.typ", reference: <spacers>)[Spacers]],
   [`<c e g>4`],
   [chord],
-  [`c4 #notehead(x)` `<c g' #notehead(diamond)>` `#notehead(slash)[ … ]`],
+  [`#notehead(x)[c4]` `<c #notehead(diamond)[g']>` `#notehead(slash)[ … ]`],
   [a note's notehead shape or colour, one chord pitch's, a passage's, see #cross-link("/guide/noteheads.typ")[Noteheads]],
   [`#set noteheads(shape-notes: four)` `#set notes(color: blue)`],
   [how notes look, also in music to the end of the block: shape, shape notes, names in heads, colour],

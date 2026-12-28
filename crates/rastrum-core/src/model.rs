@@ -24,7 +24,7 @@ use crate::source::Sources;
 use crate::style::Style;
 use crate::codes::*;
 use crate::levers::HarpLevers;
-use crate::tweak::{self, Obj, Timed, Tw, Tweak};
+use crate::tweak::{self, nest, Obj, Timed, Tw, Tweak};
 use crate::diagnostic::Builder;
 use crate::{Diagnostic, Options};
 
@@ -273,6 +273,19 @@ pub struct GraceNote {
     pub prebend: bool,
     /// The options every object takes.
     pub tweak: Tw,
+}
+
+impl GraceNote {
+    /// `#grace[ #note(color: red)[d16] ]`: what was written round it.
+    fn adjust(&mut self, cmd: &Command) {
+        use ast::Adjusted;
+        match cmd {
+            Command::Notehead(look) => self.heads.iter_mut().for_each(|h| h.look = std::mem::take(&mut h.look).within(look)),
+            Command::Adjust { what: Adjusted::Note, tweak } => self.tweak = nest(self.tweak.take(), Some(tweak)),
+            Command::Adjust { what: Adjusted::Accidental, tweak } => self.heads.iter_mut().for_each(|h| h.acc = nest(h.acc.take(), Some(tweak))),
+            _ => {}
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -2766,8 +2779,8 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
             self.pending_cmds.push((cmd, span, tweak));
             return;
         };
-        if let Command::Adjust { what, tweak, passage } = cmd {
-            self.adjust_last(what, &tweak, passage, span);
+        if let Command::Adjust { what, tweak } = cmd {
+            self.adjust_last(what, &tweak);
             return;
         }
         let (inst, fretted) = (self.instrument().map(|i| i.id), self.fretted());
@@ -2852,12 +2865,13 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 }
             }
             Command::Notehead(look) => {
-                if ev.kind != EvKind::Note {
-                    self.cx.warn(span, "a notehead needs a note").code(W0013).label("on a rest");
-                } else {
-                    for h in &mut ev.heads {
-                        h.look = ast::HeadLook { shape: look.shape.clone().or(h.look.shape.take()), color: look.color.clone().or(h.look.color.take()), tweak: nest(h.look.tweak.take(), look.tweak.as_deref()) };
-                    }
+                for h in &mut ev.heads {
+                    h.look = std::mem::take(&mut h.look).within(&look);
+                }
+                // A slash is all head.
+                if ev.kind == EvKind::Slash {
+                    let slash = Tweak { color: look.color.as_deref().and_then(crate::color::parse), ..Tweak::default() };
+                    ev.adjust(Obj::Event, &slash.within(&look.tweak.map(|t| *t).unwrap_or_default()));
                 }
             }
             Command::Hand { right, scope } => {
@@ -2934,7 +2948,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
 
     /// Adjust `what` of the last event: of all the events that an item such
     /// as `R*4` made.
-    fn adjust_last(&mut self, what: ast::Adjusted, tweak: &Tweak, passage: bool, span: Span) {
+    fn adjust_last(&mut self, what: ast::Adjusted, tweak: &Tweak) {
         use ast::Adjusted;
         let Some(last) = self.voice.events.last() else { return };
         let (written, kind) = (last.span, last.kind);
@@ -2944,18 +2958,6 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
             _ => matches!(kind, EvKind::Note | EvKind::Slash),
         };
         if !fits {
-            if !passage {
-                let (name, needs) = match what {
-                    Adjusted::Rest => ("rest", "a rest"),
-                    Adjusted::Dots => ("dots", "a note or rest"),
-                    Adjusted::Accidental => ("accidental", "a note"),
-                    Adjusted::Flag => ("flag", "a note"),
-                    Adjusted::Beam => ("beam", "a note"),
-                    Adjusted::Stem(_) => ("stem", "a note"),
-                    Adjusted::Note => ("note", "a note"),
-                };
-                self.cx.warn(span, format!("`#{name}` needs {needs} before it")).code(W0013).label("nothing to adjust here");
-            }
             return;
         }
         let n = self.voice.events.iter().rev().take_while(|e| e.span == written && e.kind == kind).count().max(1);
@@ -2965,7 +2967,6 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 Adjusted::Note | Adjusted::Rest => Obj::Event,
                 Adjusted::Dots => Obj::Dots,
                 Adjusted::Flag => Obj::Flag,
-                Adjusted::Beam => Obj::Beam,
                 Adjusted::Stem(dir) => {
                     if let Some(up) = dir {
                         ev.stem = up.map(|up| if up { Dir::Up } else { Dir::Down });
@@ -3334,7 +3335,11 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 }
                 Item::Grace { items, slash } => {
                     let mut last = self.last_heads.clone();
+                    let first = self.pending_graces.len();
                     for it in items {
+                        if let (Item::Cmd { cmd, .. }, Some(g)) = (it, self.pending_graces[first..].last_mut()) {
+                            g.adjust(cmd);
+                        }
                         let (heads, d) = match it {
                             Item::Note { pitch, dur, .. } => (self.heads(std::slice::from_ref(pitch)), *dur),
                             Item::Chord { pitches, dur, .. } => (self.heads(pitches), *dur),
@@ -3612,14 +3617,6 @@ fn set_tweak(list: &mut Timed, t: Frac, obj: Obj, tweak: Tw) {
     list.retain(|x| (x.0, x.1) != (t, obj));
     if let Some(tw) = tweak {
         list.push((t, obj, *tw));
-    }
-}
-
-/// The adjustment `inner`, inside `outer`.
-fn nest(inner: Tw, outer: Option<&Tweak>) -> Tw {
-    match outer {
-        Some(o) => Some(Box::new(inner.map_or_else(Tweak::default, |t| *t).within(o))),
-        None => inner,
     }
 }
 
@@ -5625,7 +5622,7 @@ mod tests {
     fn chord_note_ties() {
         // `~` on one pitch of a chord ties that note alone, after a
         // fingering or notehead too; a repeat takes the pitches, not the ties.
-        let (s, d) = build_src("#part(piano)[ <c b' e# d'~>4 d''16 <c e-3~ g #notehead(x)~>4 8 ]");
+        let (s, d) = build_src("#part(piano)[ <c b' e# d'~>4 d''16 <c e-3~ #notehead(x)[g]~>4 8 ]");
         assert!(d.iter().all(|d| d.severity != crate::Severity::Error), "{d:?}");
         let ev = &s.staves[0].voices[0].events;
         let ties = |i: usize| ev[i].heads.iter().map(|h| h.tie).collect::<Vec<_>>();

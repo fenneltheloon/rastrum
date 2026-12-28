@@ -242,9 +242,9 @@ pub struct PitchSpec {
     pub tab: Option<Option<u8>>,
     /// Fingerings written on this pitch inside a chord: `<c-1 e-3 g-5>`.
     pub fingering: Vec<Fingering>,
-    /// `#notehead(…)` written after this pitch inside a chord.
+    /// `#notehead(…)[…]` written round this pitch inside a chord.
     pub look: HeadLook,
-    /// `#accidental(…)` written after this pitch inside a chord.
+    /// `#accidental(…)[…]` written round this pitch inside a chord.
     pub acc: Tw,
     /// `~` written on this pitch inside a chord (`<c e~ g>4`): where, when
     /// only this note of the chord is tied to the next.
@@ -275,6 +275,18 @@ pub struct HeadLook {
     pub color: Option<String>,
     /// The options every object takes, and `parentheses:`.
     pub tweak: Tw,
+}
+
+impl HeadLook {
+    /// This look inside `outer`, which it wins over: `#notehead(x)[ … ]` round
+    /// a note with a look of its own.
+    pub fn within(self, outer: &HeadLook) -> HeadLook {
+        HeadLook {
+            shape: self.shape.or_else(|| outer.shape.clone()),
+            color: self.color.or_else(|| outer.color.clone()),
+            tweak: crate::tweak::nest(self.tweak, outer.tweak.as_deref()),
+        }
+    }
 }
 
 /// One sign of a fingering, as written. What it means depends on the
@@ -544,7 +556,6 @@ pub enum Adjusted {
     Accidental,
     Dots,
     Flag,
-    Beam,
     /// With the direction to give it, if any (`Some(None)`: automatic).
     Stem(Option<Option<bool>>),
 }
@@ -661,15 +672,15 @@ pub enum Command {
     /// The end of a block with this many [`Command::RuleScope`]s in it: the
     /// notes are under the rules from before them again.
     RuleScopeEnd(u32),
-    /// `#notehead(x, color: red)` after a note: that note's heads.
+    /// `#notehead(x, color: red)[…]`, after each note in the brackets: that
+    /// note's heads.
     Notehead(HeadLook),
     /// How the object that follows, the next item or command, is adjusted
     /// (`#prall(scale: 1.1)`).
     TweakNext(Box<Tweak>),
-    /// `#note(…)`, `#stem(length: 5)`: adjust what is drawn of the note
-    /// before. `passage`: written round music (`#note(…)[ … ]`), so notes
-    /// it does not apply to are nothing to warn of.
-    Adjust { what: Adjusted, tweak: Box<Tweak>, passage: bool },
+    /// `#note(…)[…]`, `#stem(length: 5)[…]`, after each note in the brackets:
+    /// adjust what is drawn of that note.
+    Adjust { what: Adjusted, tweak: Box<Tweak> },
     /// `#bar-number(…)`: the number of this bar, with its adjustment.
     BarNumber,
     /// Text that belongs to the next note rather than the one before it:

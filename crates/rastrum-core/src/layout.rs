@@ -7156,16 +7156,16 @@ mod tests {
         ("8va", "#8va(@) c''1 #loco"),
         ("8vb", "#8vb(@) c1 #loco"),
         ("15ma", "#15ma(@) c''1 #loco"),
-        ("stem", "c4 #stem(@) d2."),
-        ("note", "c4 #note(@) d2."),
-        ("rest", "r4 #rest(@) d2."),
-        ("accidental", "c#4 #accidental(@) d2."),
-        ("dots", "c4. #dots(@) d8 e2"),
-        ("flag", "c8 #flag(@) r r4 r2"),
+        ("stem", "#stem(@)[c4] d2."),
+        ("note", "#note(@)[c4] d2."),
+        ("rest", "#rest(@)[r4] d2."),
+        ("accidental", "#accidental(@)[c#4] d2."),
+        ("dots", "#dots(@)[c4.] d8 e2"),
+        ("flag", "#flag(@)[c8] r r4 r2"),
         ("tie", "c2 #tie(@) c"),
         ("slur", "#slur(@)[ c4 d e f ]"),
-        ("beam", "c8 #beam(@) d e f g2"),
-        ("notehead", "c4 #notehead(@) d2."),
+        ("beam", "#beam(@)[ c8 d e f ] g2"),
+        ("notehead", "#notehead(@)[c4] d2."),
         ("divisi", "#divisi(@)[ e1 ][ c1 ]"),
         ("grace", "#grace(@)[d16 e] c1"),
         ("acciaccatura", "#acciaccatura(@)[d8] c1"),
@@ -7215,9 +7215,9 @@ mod tests {
             _ => "violin",
         };
         let music = if opts.is_empty() {
-            // These do nothing without options, and say so.
-            let idle = ["note", "rest", "accidental", "dots", "flag", "stem", "beam", "notehead"].map(|n| format!(" #{n}(@)"));
-            idle.iter().fold(music.to_string(), |m, i| m.replace(i, "")).replace(", @)", ")").replace("(@)", "()")
+            // These need an option: one that changes nothing.
+            let idle = ["note", "rest", "accidental", "dots", "flag", "stem", "notehead"].map(|n| format!("#{n}(@)"));
+            idle.iter().fold(music.to_string(), |m, i| m.replace(i, &i.replace('@', "dx: 0"))).replace(", @)", ")").replace("(@)", "()")
         } else {
             music.replace("@)", &format!("{opts})"))
         };
@@ -7332,7 +7332,7 @@ mod tests {
         // Signs and accidentals.
         glyph_y(&bar("c4 #fermata(long) d2."), "fermataLongAbove");
         glyph_y(&bar("c4 #mordent(lower: sharp) d2."), "accidentalSharp");
-        glyph_y(&bar("c#4 #accidental(brackets: true) d2."), "accidentalBracketLeft");
+        glyph_y(&bar("#accidental(brackets: true)[c#4] d2."), "accidentalBracketLeft");
         // A bar number of its own.
         let numbers = |m: &str| texts(&bar(m), &Options::default()).iter().filter(|t| t.role == "measure-number").map(|t| t.text.clone()).collect::<Vec<_>>();
         assert_eq!(numbers("c1 | #bar-number(show: true) d1 | e1"), ["2"]);

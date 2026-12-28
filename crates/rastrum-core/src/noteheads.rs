@@ -1,7 +1,7 @@
 //! Notehead shapes, shape notes and note names inside noteheads.
 //!
 //! The settings are in the `noteheads` style group (`#set noteheads(shape:
-//! diamond)`); `#notehead(x)` changes one note or a passage. Every shape is a
+//! diamond)`); `#notehead(x)[…]` changes one note or a passage. Every shape is a
 //! SMuFL glyph, chosen by the note's value: breve, whole, half or black.
 
 use crate::pitch::Pitch;
@@ -216,7 +216,7 @@ mod tests {
     fn shapes_are_engraved() {
         let s = svg("#key(g, major)\n#set noteheads(shape-notes: four)\n#part(soprano)[ g4 a b c ]");
         assert!(s.contains("g-noteShapeRoundBlack") && s.contains("g-noteShapeSquareBlack") && !s.contains("g-noteheadBlack\""));
-        let s = svg("#part(flute)[ c4 #notehead(x) <d a' #notehead(diamond)> e f ]");
+        let s = svg("#part(flute)[ #notehead(x)[c4] <d #notehead(diamond)[a']> e f ]");
         assert!(s.contains("g-noteheadXBlack") && s.contains("g-noteheadDiamondBlack") && s.contains("g-noteheadBlack"));
     }
 
@@ -231,9 +231,9 @@ mod tests {
 
     #[test]
     fn colours_are_drawn() {
-        let s = svg("#set slurs(color: rgb(\"#123456\"))\n#part(flute)[ c4( d) #notehead(color: red) e #set notes(color: blue) f ]");
+        let s = svg("#set slurs(color: rgb(\"#123456\"))\n#part(flute)[ c4( d) #notehead(color: red)[e] #set notes(color: blue) f ]");
         assert!(s.contains("fill=\"#123456\"") && s.contains("fill=\"#ff4136\"") && s.contains("fill=\"#0074d9\""));
-        let diags = crate::check("#part(flute)[ c4 #notehead(color: reddish) d ]");
+        let diags = crate::check("#part(flute)[ #notehead(color: reddish)[c4] d ]");
         assert!(diags.iter().any(|d| d.is_error()));
         let diags = crate::check("#part(flute)[ #set noteheads(shape: blob) c4 ]");
         assert!(diags.iter().any(|d| d.is_error()));
