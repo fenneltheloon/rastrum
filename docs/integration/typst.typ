@@ -295,7 +295,8 @@ the score.
 `typst watch` and the tinymist editor extension recompile a document as you
 edit it. Typst reuses every score whose source and options did not change, and
 the Rastrum plugin keeps its own caches between compilations: after an edit to
-one movement of a work, only that movement is engraved again. See
+one movement of a work, only that movement is laid out again, and only the
+systems that changed are drawn. See
 #cross-link("/integration/live-preview.typ", reference: <in-typst>)[Live preview]. `rastrum preview document.typ` also
 previews a Typst document, with the package built in.
 

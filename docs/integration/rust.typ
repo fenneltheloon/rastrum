@@ -68,7 +68,8 @@ relative to the main file's folder, already normalised (`parts/../x.ras` →
 memoized with #link("https://github.com/typst/comemo")[comemo] (the same caches as
 Typst's own, when both are in one program). Calling them again with the same
 sources and options returns the earlier result; after an edit, only the
-movements whose music changed are laid out again. See
+movements whose music changed are laid out again, and in them only the systems
+that changed are drawn. See
 #cross-link("/integration/live-preview.typ", reference: <how-it-is-incremental>)[Live preview].
 
 #table(

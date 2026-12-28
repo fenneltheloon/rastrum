@@ -22,6 +22,14 @@
 //!   positions. Editing one movement of a work lays out only that movement
 //!   again; an edit that does not change the music (a comment, spacing in the
 //!   source, a diagnostic-only change) lays out nothing.
+//! - Within a movement that is laid out again, drawing is memoized per system
+//!   ([`system`]), on the content of the slice of the score that the system
+//!   shows (see `layout::slice`) and on the measured text extents it asked
+//!   for. An edit to a note draws only the systems whose slice it is in.
+//!
+//! A movement that is reused does not look its systems up, so they age while
+//! only other things change. Once [`evict`] has dropped them, the next edit to
+//! the music of that movement draws all of its systems again, once.
 //!
 //! The caches are global, shared with Typst's own (the two use the same
 //! comemo), and live until [`evict`] drops entries that went unused. A long
@@ -36,7 +44,8 @@ use comemo::{Track, Tracked};
 
 use crate::ast::Document;
 use crate::diagnostic::Diagnostic;
-use crate::render::{Output, PageOut};
+use crate::measure::Extents;
+use crate::render::{Output, PageOut, SystemOut};
 use crate::source::{Loader, Sources};
 use crate::style::Style;
 use crate::Options;
@@ -113,7 +122,7 @@ fn engrave_tracked(world: Tracked<dyn World + '_>, opts: &Options) -> Result<Out
 /// page and options, but not where in the source the music was written, so
 /// edits elsewhere in the project (another movement, a comment) reuse it.
 pub fn layout(score: &crate::model::Score, style: &Style, page: &PageOut, opts: &Options) -> Output {
-    if BYPASS.with(|b| b.get()) {
+    if bypassed() {
         return crate::measure::with_extents(&opts.text_extents, || crate::layout::engrave(score, style, page, opts));
     }
     let key = hash128(&(hash128(score), content_hash(&(style, page, opts))));
@@ -133,6 +142,36 @@ fn layout_memoized(input: Keyed<LayoutInput<'_>>) -> Output {
     #[cfg(test)]
     LAYOUTS.with(|n| n.set(n.get() + 1));
     crate::measure::with_extents(&i.opts.text_extents, || crate::layout::engrave(i.score, i.style, i.page, i.opts))
+}
+
+/// Draw one system of a layout, memoized on `key`, the hash of all it is
+/// drawn from, and on the measured extents it asks for.
+///
+/// The extents are tracked by comemo rather than hashed into the key: they
+/// are those of a whole movement, and a text measured again in one system
+/// must not draw the others anew. The engraver looks them up through a
+/// thread-local, so the lookups are noted while it draws and made again
+/// through the tracked map, which is how comemo learns of them.
+pub(crate) fn system(key: u128, draw: impl FnOnce() -> SystemOut) -> SystemOut {
+    let extents = crate::measure::current();
+    let out = system_memoized(Keyed { key, value: Box::new(draw) }, extents.track());
+    SystemOut::clone(&out)
+}
+
+#[comemo::memoize]
+fn system_memoized(draw: Keyed<Box<dyn FnOnce() -> SystemOut + '_>>, extents: Tracked<Extents>) -> Arc<SystemOut> {
+    #[cfg(test)]
+    SYSTEMS.with(|n| n.set(n.get() + 1));
+    let (out, asked) = crate::measure::noting_lookups(draw.value);
+    for text in asked {
+        extents.get(text);
+    }
+    Arc::new(out)
+}
+
+/// Whether caches are bypassed (tests compare against that).
+pub(crate) fn bypassed() -> bool {
+    BYPASS.with(|b| b.get())
 }
 
 /// A value whose hash is given rather than computed: comemo hashes it in
@@ -161,6 +200,9 @@ thread_local! {
     /// Layouts actually computed on this thread (tests).
     #[cfg(test)]
     static LAYOUTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Systems actually drawn on this thread (tests).
+    #[cfg(test)]
+    static SYSTEMS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// A 128-bit SipHash of a value. Source [`Span`](crate::ast::Span)s hash as
@@ -257,6 +299,146 @@ mod tests {
         assert_eq!(a.systems[0].svg, b.systems[0].svg);
         assert_ne!(a.systems[1].svg, b.systems[1].svg);
         assert_eq!(b.systems.iter().map(|s| &s.svg).collect::<Vec<_>>(), fresh.systems.iter().map(|s| &s.svg).collect::<Vec<_>>());
+    }
+
+    /// Engrave without any cache, each system drawn out of the whole score.
+    fn fresh(src: &str, opts: &Options, loader: Loader) -> Result<Output, Vec<Diagnostic>> {
+        let (doc, diags, sources) = crate::parser::parse_project(src, loader);
+        BYPASS.with(|x| x.set(true));
+        let out = crate::engrave_parsed(&Parsed { doc, diags, sources, failed_loads: vec![] }, opts);
+        BYPASS.with(|x| x.set(false));
+        out
+    }
+
+    /// Everything about the systems of an engraving: the drawing, the texts
+    /// and what they link to.
+    fn systems(out: &Output) -> Vec<String> {
+        out.systems.iter().map(|s| format!("{s:?}")).collect()
+    }
+
+    /// Engrave and compare with an engraving without caches. Returns the
+    /// output and how many systems were drawn for it.
+    fn checked(src: &str, opts: &Options) -> (Output, usize) {
+        let before = SYSTEMS.with(|n| n.get());
+        let out = crate::engrave(src, opts).unwrap_or_else(|d| panic!("{src}\n{d:?}"));
+        let drawn = SYSTEMS.with(|n| n.get()) - before;
+        let whole = fresh(src, opts, &crate::source::no_loader).unwrap();
+        assert_eq!(out.systems.len(), whole.systems.len());
+        for (i, (a, b)) in systems(&out).iter().zip(systems(&whole)).enumerate() {
+            assert!(*a == b, "system {} is not drawn as in the whole score, with {:?}:\n{src}", i + 1, opts.width);
+        }
+        (out, drawn)
+    }
+
+    fn width(w: f64) -> Options {
+        Options { width: Some(w), ..Default::default() }
+    }
+
+    /// Music whose marks go over many bars and so over system breaks.
+    const LONG: &str = r##"#global[ s1*2 #tempo(4=80)[Lento] s1*3 #mark s1*4 #key(d, major) s1*3 #markup[poco] s1 ]
+#chords[ C s1 C/E s1 C/G s1 F s1 G s1 G/B s1 Am s1 F s1 G s1 C s1 C/E s1 F s1 C s1 ]
+#part(flute)[
+  #count[ c'4( d e f | g a b c | d c b a | g f e d) ] |
+  #line(dashed, text: "rit.", end-text: "a tempo")[ c4-< d e f | g a b c | d-f c b a ] | g1~ |
+  g1 | #tuplet(3)[ c8 d e ] f4( g8 a b c) | #cresc(poco: middle)[ d,4 e f g | a b c d | e1 ] | c1 |.
+  #lyrics[ la la la la | la la la la | la __ | la la- la ]
+]
+#part(guitar)[
+  #tab(show: both)
+  #palm-mute[ e8 e e e e e e e | e e e e e e e e | e e e e e e e e ] | 8s2 4 #bend 10s2 #bend 8s2 r |
+  (5s3 7s3 5s3 7s3 | 5s3 7s3) 5s3 #slide 9s3 | 9s3 1~ | 9s3 1 |
+  e4 e e e | e e e e | e e e e | e e e e | e1 |.
+]
+#part(piano)[
+  #staff[ #voices[ c''1~ | c1 | d2( e | f1 | g2) f ][ c,4 d e f | e d c d | r1 | r2 c4 d | e1 ] | c4 d e f | g1 | a | b | c4 b a g | f1 | e | d |. ]
+  #staff[ #clef(bass) c,1 | d | #clef(treble) c'' | d | e | #clef(bass) c,, | d | e | f | g | a | b | c |. ]
+]
+"##;
+
+    #[test]
+    fn systems_are_drawn_from_their_slice_as_from_the_whole_score() {
+        for w in [30.0, 45.0, 70.0, 120.0] {
+            let (out, _) = checked(LONG, &width(w));
+            assert!(w > 100.0 || out.systems.len() > 3);
+        }
+    }
+
+    #[test]
+    fn examples_are_drawn_from_slices_as_from_the_whole_score() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+        let mut count = 0;
+        for f in ["band", "chorale", "condensed", "features", "leadsheet", "minuet", "orchestra", "polymeter", "world", "passacaglia/score", "project/score", "suite/score"] {
+            let path = root.join(format!("{f}.ras"));
+            // The published crate has no examples beside it.
+            let Ok(src) = std::fs::read_to_string(&path) else { continue };
+            let load = |p: &str| std::fs::read_to_string(path.with_file_name(p)).map_err(|e| e.to_string());
+            for opts in [Options::default(), width(50.0)] {
+                let out = crate::engrave_project(&src, &load, &opts).unwrap();
+                assert!(systems(&out) == systems(&fresh(&src, &opts, &load).unwrap()), "{f}");
+                count += out.systems.len();
+            }
+        }
+        assert!(count == 0 || count > 50, "{count}");
+    }
+
+    #[test]
+    fn an_edit_draws_only_the_systems_it_changes() {
+        let score = |bar3: &str, bar9: &str| {
+            let bars = |b: &str| (1..=16).map(|n| if n == 3 { bar3 } else if n == 9 { bar9 } else { b }).collect::<Vec<_>>().join(" | ");
+            format!("#set layout(bars-per-system: 2)\n#part(violin)[ {} |. ]\n#part(cello)[ {} |. ]", bars("c'4 d c, d"), "c,1 | ".repeat(15) + "c1")
+        };
+        let opts = width(80.0);
+        let (first, drawn) = checked(&score("c'4 d c, d", "c'4 d c, d"), &opts);
+        assert_eq!((first.systems.len(), drawn), (8, 8));
+        // A pitch, then more notes than before: the events after them move on
+        // in the voice, but the later systems are the same.
+        assert_eq!(checked(&score("c'4 e c, d", "c'4 d c, d"), &opts).1, 1);
+        let (out, drawn) = checked(&score("c'4 d8 e c,4 d", "c'4 d c, d"), &opts);
+        assert_eq!(drawn, 1);
+        // What is reused links to where the music is written now.
+        let src = score("c'4 d8 e c,4 d", "c'4 d c, d");
+        let notes: Vec<&str> = out.systems[7].links.iter().filter(|l| l.what == crate::render::Drawn::Event && l.staff == 0).map(|l| &src[l.start..l.end]).collect();
+        assert_eq!(notes, ["c'4", "d", "c,", "d", "c'4", "d", "c,", "d"]);
+        // Back to what was there before: nothing to draw.
+        assert_eq!(checked(&score("c'4 e c, d", "c'4 d c, d"), &opts).1, 0);
+        // The note a system starts with is also in the slice before, whose
+        // ties, slides and bends may go to it.
+        assert_eq!(checked(&score("g4 d' c, d", "c'4 d c, d"), &opts).1, 2);
+        // A slur to the next system is in both.
+        assert_eq!(checked(&score("c'4 d c, d", "c'4 d c, d").replacen("c, d | c'4 d", "c,( d | c'4) d", 2).replacen("c,( d | c'4) d", "c, d | c'4 d", 1), &opts).1, 2);
+    }
+
+    #[test]
+    fn edits_anywhere_match_a_fresh_engraving() {
+        // Take out and change notes all through the music, with the caches
+        // warm from the versions before.
+        let mut at = 0;
+        while let Some(i) = LONG[at..].find(" e ").map(|i| at + i) {
+            for new in [" f ", " e-p ", " r "] {
+                let src = format!("{}{new}{}", &LONG[..i], &LONG[i + 3..]);
+                if fresh(&src, &width(45.0), &crate::source::no_loader).is_ok() {
+                    checked(&src, &width(45.0));
+                }
+            }
+            at = i + 40;
+        }
+    }
+
+    #[test]
+    fn a_measured_text_draws_only_its_system() {
+        let src = "#set layout(bars-per-system: 1)\n#part(violin)[ b4^#markup[*one*] b^\"x\" b b | b1 | b4^#markup[*two*] b^\"y\" b b |. ]";
+        let texts = crate::measure::text_requests(&crate::engrave(src, &width(80.0)).unwrap(), false).texts;
+        let key = |t: &str| texts.iter().find(|r| r.text == t).unwrap().key.clone();
+        let sized = |one: f64, two: f64| {
+            let e = |w: f64| crate::measure::Extent::line(w, 2.0);
+            Options { text_extents: [(key("*one*"), e(one)), (key("*two*"), e(two))].into(), ..width(80.0) }
+        };
+        // Both systems with a measured text; the one without is reused.
+        assert_eq!(checked(src, &sized(30.0, 30.0)).1, 2);
+        let (a, drawn) = checked(src, &sized(2.0, 30.0));
+        assert_eq!(drawn, 1);
+        let (b, drawn) = checked(src, &sized(2.0, 31.0));
+        assert_eq!((drawn, &a.systems[0].svg), (1, &b.systems[0].svg));
     }
 
     #[test]

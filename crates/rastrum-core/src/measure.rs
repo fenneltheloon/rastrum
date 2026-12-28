@@ -19,7 +19,8 @@
 //! so the second costs little when the estimates were right.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
 use serde::{Deserialize, Serialize};
@@ -64,6 +65,12 @@ impl From<[f64; 3]> for Extent {
 impl From<Extent> for [f64; 3] {
     fn from(e: Extent) -> Self {
         [e.width, e.above, e.below]
+    }
+}
+
+impl Hash for Extent {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        <[f64; 3]>::from(*self).map(f64::to_bits).hash(state);
     }
 }
 
@@ -148,10 +155,14 @@ impl<'a> Text<'a> {
 
     /// The extent the host measured, if it did.
     pub fn measured(&self) -> Option<Extent> {
-        EXTENTS.with(|w| {
-            let w = w.borrow();
-            if w.is_empty() { None } else { w.get(&self.key()?).copied() }
-        })
+        let extents = current();
+        let noting = LOOKUPS.with(|l| l.borrow().is_some());
+        if extents.0.is_empty() && !noting {
+            return None;
+        }
+        let key = self.key()?;
+        LOOKUPS.with(|l| l.borrow_mut().as_mut().map(|l| l.insert(key)));
+        extents.0.get(&key).copied()
     }
 
     /// The measured extent, else the estimate, in staff spaces.
@@ -165,9 +176,36 @@ impl<'a> Text<'a> {
     }
 }
 
+/// The measured extents of a layout, by the key of their text.
+#[derive(Clone, Default)]
+pub(crate) struct Extents(Rc<HashMap<u128, Extent>>);
+
+#[comemo::track]
+impl Extents {
+    pub fn get(&self, key: u128) -> Option<Extent> {
+        self.0.get(&key).copied()
+    }
+}
+
 thread_local! {
     /// The measured extents of the layout running on this thread.
-    static EXTENTS: RefCell<Rc<HashMap<u128, Extent>>> = RefCell::default();
+    static EXTENTS: RefCell<Extents> = RefCell::default();
+    /// The texts looked up in them, while that is noted.
+    static LOOKUPS: RefCell<Option<BTreeSet<u128>>> = const { RefCell::new(None) };
+}
+
+/// The measured extents of the layout running on this thread.
+pub(crate) fn current() -> Extents {
+    EXTENTS.with(|w| w.borrow().clone())
+}
+
+/// Run `f` and return the texts whose measured extents it looked up, whether
+/// or not they had one.
+pub(crate) fn noting_lookups<R>(f: impl FnOnce() -> R) -> (R, BTreeSet<u128>) {
+    LOOKUPS.with(|l| l.replace(Some(BTreeSet::new())));
+    let r = f();
+    let asked = LOOKUPS.with(|l| l.take());
+    (r, asked.unwrap_or_default())
 }
 
 fn name(key: u128) -> String {
@@ -176,14 +214,14 @@ fn name(key: u128) -> String {
 
 /// Run a layout with the measured extents of its options.
 pub(crate) fn with_extents<R>(extents: &BTreeMap<String, Extent>, f: impl FnOnce() -> R) -> R {
-    struct Restore(Rc<HashMap<u128, Extent>>);
+    struct Restore(Extents);
     impl Drop for Restore {
         fn drop(&mut self) {
             EXTENTS.with(|w| std::mem::swap(&mut *w.borrow_mut(), &mut self.0));
         }
     }
     let map = extents.iter().filter_map(|(k, w)| Some((u128::from_str_radix(k, 16).ok()?, *w))).collect();
-    let _restore = Restore(EXTENTS.with(|w| w.replace(Rc::new(map))));
+    let _restore = Restore(EXTENTS.with(|w| w.replace(Extents(Rc::new(map)))));
     f()
 }
 

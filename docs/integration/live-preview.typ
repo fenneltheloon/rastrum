@@ -92,15 +92,15 @@ for a `.typ` document every file Typst read.
 In a Typst document, previewed with `typst watch` or the
 #link("https://github.com/Myriad-Dreamin/tinymist")[tinymist] editor extension, the
 same caches live in the Rastrum plugin. Typst keeps the plugin loaded from one
-compilation to the next, so an edit to one movement of a work engraves only
-that movement again, and a comment or whitespace change engraves nothing.
+compilation to the next, so an edit draws only the systems it changes, and a
+comment or whitespace change engraves nothing.
 Typst itself reuses every score whose source did not change. The plugin runs as
 WebAssembly, which is several times slower than the `rastrum` command, so for a
 large score `rastrum preview` updates faster.
 
 = How it is incremental
 <how-it-is-incremental>
-Like Typst, Rastrum compiles in four phases, and the results of each are
+Like Typst, Rastrum compiles in phases, and the results of each are
 memoized with #link("https://github.com/typst/comemo")[comemo], the incremental
 computation framework Typst is built on:
 
@@ -114,8 +114,11 @@ computation framework Typst is built on:
   [the syntax tree, options and style become the score: parts, staves, voices, events],
   [the files and the options are unchanged],
   [Layout],
-  [spacing, line breaking and drawing, one movement at a time],
+  [spacing and line breaking, one movement at a time],
   [that movement's music, style, page and measured text sizes are unchanged],
+  [Drawing],
+  [the notation of one system at a time],
+  [the music that system shows, its spacing, the style and the page are unchanged],
   [Export],
   [Typst places the systems on pages and writes the PDF, SVG or PNG],
   [each system that is unchanged is reused from the last compilation],
@@ -126,39 +129,49 @@ When a score has text whose width the engraver cannot tell by itself (see
 that text after the first layout, and the movements where it matters are laid
 out once more. The measurements are memoized too.
 
-Two things make the reuse fine-grained:
+Three things make the reuse fine-grained:
 
 - #strong[Layout is keyed by content, not position.] The layout of a movement is
   reused when its music is the same, wherever in the files it was written. A
   comment, a blank line, or an edit to another movement moves the music in the
   source but does not change it, so the movement is not laid out again.
+- #strong[Each system is drawn from its own slice of the score.] When the music of
+  a movement does change, the whole movement is spaced and broken into systems
+  again, which is quick. Each system is then drawn from a small score with only
+  the bars it shows, and what reaches in from outside them: a slur that started
+  earlier, the clef and key in force, the lanes that lines share. A system whose
+  slice is the same as before is reused, whatever changed around it. An edit that moves the line breaks or the
+  height of a shared lane draws the systems it moves.
 - #strong[Each system is its own image.] The engraver draws every system as its own
   SVG, and the systems reach Typst as separate files. A system that is the same
   as last time is the same file, so Typst reuses its decoded image and its page
   layout; only the pages around the edit are laid out and rendered again.
 
 Results that go unused for ten compilations are dropped, so memory stays
-bounded however long the preview runs.
+bounded however long the preview runs. The systems of a movement count as used
+only when that movement is laid out: after more than ten compilations that left
+its music alone, the next edit to it draws all of its systems once more.
 
 == What it costs
 <what-it-costs>
-On a large score (twelve staves, 400 bars, 50 systems, 12 pages), on one core:
+On a large score (twelve staves, 400 bars, 81 systems), on one core of a cloud
+machine:
 
 #table(
   columns: 4,
   table.header([], [First compile], [After editing a note], [After adding a comment]),
   [`rastrum compile`, run again each time],
-  [~260 ms],
-  [~260 ms],
-  [~260 ms],
+  [~940 ms],
+  [~940 ms],
+  [~940 ms],
   [`rastrum watch` (writes the PDF)],
-  [~240 ms],
-  [~205 ms],
-  [~125 ms],
+  [~905 ms],
+  [~480 ms],
+  [~350 ms],
   [`rastrum preview`],
-  [~260 ms],
-  [~150 ms],
-  [~75 ms],
+  [~700 ms],
+  [~270 ms],
+  [~170 ms],
 )
 
 Typical scores are much smaller and recompile in a few tens of milliseconds.
@@ -166,13 +179,13 @@ Typical scores are much smaller and recompile in a few tens of milliseconds.
 == Making large works fast
 <making-large-works-fast>
 - #strong[Split a work into movements.] Each movement is laid out on its own, so an
-  edit lays out only the movement it is in (see
+  edit spaces and draws only in the movement it is in (see
   #cross-link("/guide/movements.typ")[Movements] and
   #cross-link("/guide/multi-file.typ")[Multi-file projects]).
 - #strong[Preview one part.] `rastrum preview --part violin1` engraves one staff
   instead of the whole score.
 - #strong[Preview one movement.] `rastrum preview --movement 3`.
 
-Within one movement, an edit currently lays out the whole movement again (the
-unchanged systems are then reused by Typst). Reusing the drawing of unchanged
-systems inside the engraver is planned.
+Within one movement, only the systems an edit changes are drawn again, but the
+score is still parsed and the movement spaced as a whole, so a very long
+movement takes longer than a short one.

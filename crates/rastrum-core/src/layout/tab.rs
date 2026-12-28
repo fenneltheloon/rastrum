@@ -348,7 +348,7 @@ impl<'a> Engraver<'a> {
 
     // ── drawing ─────────────────────────────────────────────────────────
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn draw_tab_staff(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, sys_index: usize, m_first: usize, m_last: usize, x0: f64, x_end: f64, is_top: bool, is_bottom: bool, system_chords: bool) {
+    pub(super) fn draw_tab_staff(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, m_first: usize, m_last: usize, x0: f64, x_end: f64, is_top: bool, is_bottom: bool, system_chords: bool) {
         let s = self.s;
         let st = &s.staves[si];
         let tab = st.tab.as_ref().unwrap();
@@ -362,7 +362,7 @@ impl<'a> Engraver<'a> {
             }
         }
         // TAB clef, sized to the staff.
-        let pf = self.prefix(plan.units.start, sys_index == 0);
+        let pf = self.prefix(plan.units.start, plan.first);
         let t0 = s.measures[m_first].start;
         if ts.clef && tab.strings > 1 {
             let (name, k, y) = self.tab_clef(tab.strings, half);
@@ -381,7 +381,7 @@ impl<'a> Engraver<'a> {
         if tab.alone {
             let m0 = &s.measures[m_first];
             let b0 = &st.bars[st.bar_at(m0.start)];
-            if places::there(st, t0) && (sys_index == 0 || (b0.show_time && b0.start == m0.start)) {
+            if places::there(st, t0) && (plan.first || (b0.show_time && b0.start == m0.start)) {
                 let tw = self.max_time_width(m0.start);
                 let w = time_sig_width(&b0.time);
                 c.linked((si, 0, 0), Drawn::Time(b0.start), |c| self.draw_time(c, x0 + pf.time_x + (tw - w) / 2.0, &b0.time));
@@ -402,7 +402,7 @@ impl<'a> Engraver<'a> {
             }
         }
         if self.row_lead(si, m_first, m_last) == si {
-            self.draw_bar_numbers(c, plan, si, sys_index, m_first, x0, is_top);
+            self.draw_bar_numbers(c, plan, si, m_first, x0, is_top);
         }
 
         let ext = Extent { m_first, m_last, x0, x_end };
@@ -428,7 +428,7 @@ impl<'a> Engraver<'a> {
         if !tab.alone {
             self.draw_linked_tab_lines(c, plan, si, ext);
         }
-        self.draw_fret_labels(c, plan, si, sys_index, m_first, m_last, x0);
+        self.draw_fret_labels(c, plan, si, m_first, m_last, x0);
         if tab.alone {
             self.draw_annotations(c, plan, si, m_first, m_last, x0, x_end, is_top, is_bottom, system_chords);
         } else if is_bottom {
@@ -824,7 +824,7 @@ impl<'a> Engraver<'a> {
     /// The tuning and capo labels of a fretted part, above its first staff
     /// and the music already drawn there.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn draw_fret_labels(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, sys_index: usize, m_first: usize, m_last: usize, x0: f64) {
+    pub(super) fn draw_fret_labels(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, m_first: usize, m_last: usize, x0: f64) {
         let s = self.s;
         let st = &s.staves[si];
         let part = &s.parts[st.part];
@@ -870,7 +870,7 @@ impl<'a> Engraver<'a> {
                 format!("Capo {n}")
             }
         };
-        if sys_index == 0 && m_first == 0 {
+        if plan.first && m_first == 0 {
             let x = x0 + plan.prefix;
             let mut parts = vec![];
             if self.st.tab.tuning_label {
