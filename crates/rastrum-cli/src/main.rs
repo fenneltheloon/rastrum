@@ -1220,6 +1220,59 @@ mod tests {
         assert!(near(ys("#show markup: set text(fill: red)", "b1^\"x\"", "expression"), ys("", "b1^\"x\"", "expression")));
     }
 
+    /// Headings are in the middle of the page (`movements.heading-align`), on paper and on pages that fit the music, whether or not the
+    /// movement has credits.
+    #[cfg(feature = "embed-typst")]
+    #[test]
+    fn centered_movement_headings_are_in_the_middle() {
+        use typst::layout::{Frame, FrameItem};
+        // The left and right ends of every text on a page, in points.
+        fn texts(frame: &Frame, x: f64, out: &mut Vec<(String, f64, f64)>) {
+            for (pos, item) in frame.items() {
+                let x = x + pos.x.to_pt();
+                match item {
+                    FrameItem::Group(g) => texts(&g.frame, x + g.transform.tx.to_pt(), out),
+                    FrameItem::Text(t) => out.push((t.text.to_string(), x, x + t.width().to_pt())),
+                    _ => {}
+                }
+            }
+        }
+        let head = "#set info(title: [Sonatina with a title wider than its music])\n";
+        let short = "#movement(title: \"One\")[ #part(fl)[ c1 |. ] ]\n#movement(title: \"Two\")[ #set info(composer: [A. Composer]) #part(fl)[ c1 | d1 | e1 |. ] ]\n";
+        let long = "#movement(title: \"One\")[ #part(fl)[ c1 |. ] ]\n#movement(title: \"Two, whose name is much wider than any of its music\")[ #part(fl)[ c1 |. ] ]\n";
+        assert_eq!(rastrum_core::style::Style::default().movements.heading_align, "center");
+        for (src, align, start, paper) in ["", head]
+            .iter()
+            .flat_map(|h| [short, long].map(|m| format!("{h}{m}")))
+            .flat_map(|s| ["left", "center"].map(|a| (s.clone(), a)))
+            .flat_map(|(s, a)| ["system", "page"].map(|b| (s.clone(), a, b)))
+            .flat_map(|(s, a, b)| ["auto", "a4"].map(|p| (s.clone(), a, b, p)))
+        {
+            let style = serde_json::json!({"movements.heading-align": align, "movements.start": start, "page.size": paper});
+            let out = rastrum_core::engrave(&src, &Options { style, ..Default::default() }).unwrap();
+            let margin = out.page.margin_left_mm * 72.0 / 25.4;
+            let Doc::Paged(doc) = typeset(&out, std::env::temp_dir()).unwrap() else { unreachable!() };
+            let mut seen = 0;
+            for page in doc.pages() {
+                let width = page.frame.width().to_pt();
+                let mut found = vec![];
+                texts(&page.frame, 0.0, &mut found);
+                for (text, a, b) in found {
+                    let case = format!("{text} at {a}..{b} of {width}: {align}, {start}, {paper}\n{src}");
+                    assert!(a > margin - 0.5 && b < width - margin + 0.5, "off the page: {case}");
+                    if text.starts_with("I. ") || text.starts_with("II. ") {
+                        seen += 1;
+                        let off = if align == "center" { (a + b) / 2.0 - width / 2.0 } else { a - margin };
+                        assert!(off.abs() < 0.5, "{off} off: {case}");
+                    } else if text.starts_with("Sonatina") {
+                        assert!(((a + b) / 2.0 - width / 2.0).abs() < 0.5, "title: {case}");
+                    }
+                }
+            }
+            assert_eq!(seen, 2, "{align}, {start}, {paper}\n{src}");
+        }
+    }
+
     /// A booklet's pages, padded to a multiple of four, go two to a sheet.
     #[cfg(feature = "embed-typst")]
     #[test]
