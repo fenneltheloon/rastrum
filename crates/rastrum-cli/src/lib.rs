@@ -98,6 +98,9 @@ impl Args {
 /// Whether diagnostics are drawn in colour (`--color`).
 static COLOR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Set by a program that shows the problems itself.
+pub(crate) static QUIET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn color() -> bool {
     COLOR.load(std::sync::atomic::Ordering::Relaxed)
 }
@@ -258,7 +261,9 @@ impl Project {
     /// any were errors.
     fn report(&self, diags: &[Diagnostic]) -> bool {
         if !diags.is_empty() {
-            eprint!("{}", rastrum_core::diagnostic::render_all(diags, self, color()));
+            if !QUIET.load(std::sync::atomic::Ordering::Relaxed) {
+                eprint!("{}", rastrum_core::diagnostic::render_all(diags, self, color()));
+            }
             if diags.iter().any(|d| d.is_error()) {
                 watch::reported(rastrum_core::diagnostic::render_all(diags, self, false));
             }

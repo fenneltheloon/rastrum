@@ -6,7 +6,7 @@ use iced::advanced::image::{Handle, Image, Renderer as _};
 use iced::advanced::widget::{tree, Tree};
 use iced::keyboard::{self, Modifiers};
 use iced::advanced::{layout, renderer, Clipboard, Layout, Renderer as _, Shell, Widget};
-use iced::{mouse, Color, Element, Event, Length, Rectangle, Renderer, Shadow, Size, Theme, Vector};
+use iced::{mouse, Color, Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector};
 use rastrum_cli::session::PageBox;
 
 use crate::theme;
@@ -111,8 +111,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Pages<'_, Message> {
             if !r.intersects(&clip) {
                 continue;
             }
-            let shadow = Shadow { color: Color::BLACK.scale_alpha(if c.dark { 0.5 } else { 0.22 }), offset: Vector::new(0.0, 1.0), blur_radius: 5.0 };
-            renderer.fill_quad(renderer::Quad { bounds: r, shadow, ..Default::default() }, Color::WHITE);
+            let border = iced::Border { color: c.edge, width: 1.0, radius: 0.0.into() };
+            renderer.fill_quad(renderer::Quad { bounds: r.expand(1.0), border, ..Default::default() }, Color::WHITE);
             if let Some(h) = image {
                 renderer.draw_image(Image::new((*h).clone()).snap(true), r, clip);
             }

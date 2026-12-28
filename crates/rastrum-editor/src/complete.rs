@@ -29,8 +29,8 @@ pub fn list(text: &str, at: usize, parts: &[String]) -> Option<List> {
         let typed = text.get(c.replace.start..at)?.trim_start_matches(['#', '@']).to_lowercase();
         let name = c.filter.as_ref().unwrap_or(&c.label).trim_start_matches(['#', '@']).to_lowercase();
         if name == typed {
-            // Nothing left to complete, unless it brings more with it.
-            return (c.snippet || typed.is_empty()).then_some(0);
+            // First, so that Enter does not turn `#ff` into `#fff`.
+            return Some(0);
         }
         if name.starts_with(&typed) {
             Some(1)
@@ -42,6 +42,12 @@ pub fn list(text: &str, at: usize, parts: &[String]) -> Option<List> {
     };
     let mut ranked: Vec<(u8, Completion)> = items.into_iter().filter_map(|c| Some((rank(&c)?, c))).collect();
     ranked.sort_by_key(|(r, _)| *r);
+    // Nothing is left to complete, unless it brings more with it.
+    if let [(0, only)] = &ranked[..] {
+        if !only.snippet && text[only.replace.start..at] == only.insert {
+            return None;
+        }
+    }
     let items: Vec<Completion> = ranked.into_iter().map(|(_, c)| c).take(200).collect();
     (!items.is_empty()).then_some(List { items, chosen: 0 })
 }
@@ -97,6 +103,8 @@ mod tests {
         let text = "#part(flute)[ c4 #stac ]";
         let l = list(text, text.find("#stac").unwrap() + 5, &[]).unwrap();
         assert!(l.items[0].label.contains("stac"), "{:?}", l.items[0]);
+        let l = list("#part(flute)[ c4 #ff ]", 20, &[]).unwrap();
+        assert_eq!(l.items[0].label, "#ff");
         let text = "#cue(@fl";
         let l = list(text, text.len(), &["flute2".into(), "oboe".into()]).unwrap();
         assert!(l.items.iter().any(|i| i.label == "flute2") && !l.items.iter().any(|i| i.label == "oboe"));

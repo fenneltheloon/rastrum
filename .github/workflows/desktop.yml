@@ -1,0 +1,141 @@
+# Tests the desktop editor and makes its installers on Linux, macOS and
+# Windows. A pull request that touches the editor, or what goes in its
+# installers, gets them as artifacts of the run; release.yml calls this for
+# a release, which gets them as files.
+name: Desktop editor
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "crates/**"
+      - "Cargo.lock"
+      - "Cargo.toml"
+      - "typst/rastrum/**"
+      - "editors/**"
+      - "assets/**"
+      - ".github/workflows/desktop.yml"
+  pull_request:
+    paths:
+      - "crates/**"
+      - "Cargo.lock"
+      - "Cargo.toml"
+      - "typst/rastrum/**"
+      - "editors/**"
+      - "assets/**"
+      - ".github/workflows/desktop.yml"
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: "Commit to build"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  REF: ${{ inputs.ref || github.ref }}
+  SHIROA_VERSION: v0.4.0-rc2
+  PACKAGER_VERSION: 0.11.8
+
+jobs:
+  # What is the same on every system: the book and the VS Code extension.
+  shared:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REF }}
+      - name: Build the book
+        run: |
+          curl -sSfL "https://github.com/Myriad-Dreamin/shiroa/releases/download/$SHIROA_VERSION/shiroa-x86_64-unknown-linux-gnu.tar.gz" | tar xz -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/shiroa-x86_64-unknown-linux-gnu/shiroa" build --root . --mode static-html --font-path assets/fonts docs
+      - name: Package the VS Code extension
+        run: |
+          cd editors/vscode
+          npm ci --no-audit --no-fund
+          npm run compile
+          npx --yes @vscode/vsce@3 package --skip-license --out ../rastrum.vsix
+      # `docs/`, for reading offline: install.sh downloads it from a release.
+      - name: Archive the book
+        run: |
+          mkdir -p dist/docs
+          cp -R docs/book/. dist/docs/
+          tar czf rastrum-docs.tar.gz -C dist docs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-shared
+          path: |
+            rastrum-docs.tar.gz
+            editors/rastrum.vsix
+
+  installers:
+    needs: shared
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86_64, target: x86_64-unknown-linux-gnu, os: ubuntu-22.04 }
+          - { name: linux-arm64, target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm }
+          - { name: macos-arm64, target: aarch64-apple-darwin, os: macos-latest }
+          - { name: macos-x86_64, target: x86_64-apple-darwin, os: macos-latest }
+          - { name: windows-x86_64, target: x86_64-pc-windows-msvc, os: windows-latest }
+          - { name: windows-arm64, target: aarch64-pc-windows-msvc, os: windows-11-arm }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REF }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: desktop-${{ matrix.name }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-shared
+      - run: tar xzf rastrum-docs.tar.gz -C docs && mv docs/docs docs/book
+
+      - name: Install cargo-packager
+        run: cargo-packager --version 2> /dev/null | grep -q "$PACKAGER_VERSION" || cargo install cargo-packager --version "$PACKAGER_VERSION" --locked --force
+
+      - name: Test
+        if: matrix.name != 'macos-x86_64'
+        run: cargo test --release --locked -p rastrum-editor -p rastrum-install --target ${{ matrix.target }}
+
+      - name: Make the installers
+        run: crates/rastrum-editor/packaging/package.sh --target ${{ matrix.target }}
+
+      # Install it as a user would, open a score and take a picture.
+      - name: Try the installed editor
+        if: matrix.name != 'macos-x86_64'
+        run: crates/rastrum-editor/packaging/try.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-${{ matrix.name }}
+          path: target/screenshots
+          if-no-files-found: ignore
+
+      # One name per system, without the version's spelling of each format.
+      - name: Collect
+        run: |
+          mkdir -p dist
+          for f in target/installers/*; do
+            case "$f" in
+              *.dmg | *.deb | *.AppImage | *-setup.exe) cp "$f" "dist/rastrum-editor-${{ matrix.target }}$(case "$f" in *-setup.exe) echo -setup.exe ;; *) echo ".${f##*.}" ;; esac)" ;;
+            esac
+          done
+          ls -l dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error

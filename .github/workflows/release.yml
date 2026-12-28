@@ -1,5 +1,6 @@
-# Builds the `rastrum` command for Linux, macOS and Windows and attaches the
-# binaries, and the Typst package, to a GitHub release.
+# Builds the `rastrum` command and the desktop editor's installers for Linux,
+# macOS and Windows and attaches them, the Typst package and the book to a
+# GitHub release.
 #
 # Pushing a tag such as `v0.2.0` builds that tag and creates its release
 # (publish.yml publishes the crates from the same tag, and universe.yml
@@ -92,8 +93,14 @@ jobs:
           name: typst-package
           path: rastrum-typst-package-*.zip
 
+  # The desktop editor's installers, and the book for reading offline.
+  desktop:
+    uses: ./.github/workflows/desktop.yml
+    with:
+      ref: ${{ inputs.ref || inputs.tag || github.ref }}
+
   release:
-    needs: [build, typst-package]
+    needs: [build, typst-package, desktop]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -103,6 +110,10 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+          # Not the pictures of the desktop editor.
+          pattern: "!screenshots-*"
+      # The extension is in the installers.
+      - run: rm -rf dist/editors
       - name: Checksums
         run: cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
       - name: Create or update the release
@@ -114,7 +125,18 @@ jobs:
             gh release upload "$TAG" dist/* --clobber
           else
             cat > notes.md <<NOTES
-          Install the \`rastrum\` command from crates.io:
+          The desktop editor has a file explorer, the source and live previews in one window, with the documentation for reading offline. Download the installer for your system below:
+
+          | System | Installer |
+          | --- | --- |
+          | Windows | \`rastrum-editor-x86_64-pc-windows-msvc-setup.exe\`, or \`aarch64\` for ARM |
+          | macOS | \`rastrum-editor-aarch64-apple-darwin.dmg\` for Apple silicon, \`x86_64\` for Intel |
+          | Debian, Ubuntu | \`rastrum-editor-x86_64-unknown-linux-gnu.deb\`, or \`aarch64\` for ARM |
+          | Other Linux | \`rastrum-editor-x86_64-unknown-linux-gnu.AppImage\`, or \`aarch64\` for ARM |
+
+          The first time it runs, it offers to install the \`rastrum\` command, the Typst package, fonts and the plugins for other editors too.
+
+          Or install the \`rastrum\` command alone from crates.io:
 
           \`\`\`sh
           cargo install rastrum-cli@$version

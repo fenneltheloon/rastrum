@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use iced::widget::{button, checkbox, column, container, markdown, mouse_area, opaque, pane_grid, pick_list, pin, radio, row, rule, scrollable, sensor, space, stack, text, text_input};
-use iced::{alignment, font, padding, Background, Border, Element, Font, Length, Padding, Shadow, Theme, Vector};
+use iced::{alignment, font, padding, Background, Border, Element, Font, Length, Padding, Theme, Vector};
 use rastrum_cli::session::View;
 use rastrum_core::Severity;
 use rastrum_install::exec::Outcome;
@@ -42,8 +42,9 @@ fn raised(t: &Theme) -> container::Style {
     container::Style {
         background: Some(c.raised.into()),
         text_color: Some(c.text),
-        border: Border { color: c.border, width: 1.0, radius: 6.0.into() },
-        shadow: Shadow { color: iced::Color::BLACK.scale_alpha(if c.dark { 0.5 } else { 0.18 }), offset: Vector::new(0.0, 4.0), blur_radius: 16.0 },
+        // No shadow: where iced draws without a graphics card, shadows darken
+        // with each redraw.
+        border: Border { color: c.edge, width: 1.0, radius: 6.0.into() },
         ..Default::default()
     }
 }
@@ -218,9 +219,26 @@ fn explorer(app: &App) -> El<'_> {
         let b = button(label).width(Length::Fill).padding(Padding { top: 2.0, bottom: 2.0, left: 4.0 + 14.0 * r.depth as f32, right: 4.0 }).style(flat(active == Some(&r.path))).on_press(Message::Row(r.path.clone(), r.folder));
         mouse_area(b).on_right_press(Message::RowMenu(Some(r.path.clone()))).into()
     });
-    let list = scrollable(column(rows).width(Length::Fill).padding(padding::right(8))).height(Length::Fill).direction(thin());
+    let list = scrolling(column(rows).width(Length::Fill).padding(padding::right(8))).height(Length::Fill).direction(thin());
     let all = column![container(head).padding(Padding { top: 6.0, bottom: 4.0, left: 10.0, right: 6.0 }), list];
     mouse_area(container(all).width(Length::Fill).height(Length::Fill).clip(true).style(panel)).on_move(Message::Mouse).into()
+}
+
+fn scrolling<'a>(e: impl Into<El<'a>>) -> scrollable::Scrollable<'a, Message> {
+    scrollable(e).style(|t: &Theme, s| {
+        let c = theme::of(t);
+        let default = scrollable::default(t, s);
+        let (mut h, mut v) = (false, false);
+        if let scrollable::Status::Hovered { is_horizontal_scrollbar_hovered: x, is_vertical_scrollbar_hovered: y, .. } | scrollable::Status::Dragged { is_horizontal_scrollbar_dragged: x, is_vertical_scrollbar_dragged: y, .. } = s {
+            (h, v) = (x, y);
+        }
+        let rail = |on: bool| scrollable::Rail {
+            background: None,
+            border: Border::default(),
+            scroller: scrollable::Scroller { background: c.muted.scale_alpha(if on { 0.7 } else { 0.35 }).into(), border: iced::border::rounded(3) },
+        };
+        scrollable::Style { vertical_rail: rail(v), horizontal_rail: rail(h), gap: None, ..default }
+    })
 }
 
 fn thin() -> scrollable::Direction {
@@ -248,7 +266,7 @@ fn code(app: &App) -> El<'_> {
     let Some(doc) = app.doc() else { return welcome(app) };
     let tabs = app.docs.iter().map(|d| tab(d, Some(d.id) == app.active));
     let side = scrollable::Direction::Horizontal(scrollable::Scrollbar::new().width(3).scroller_width(3));
-    let mut all = column![container(scrollable(row(tabs)).direction(side)).width(Length::Fill).style(panel), across()];
+    let mut all = column![container(scrolling(row(tabs)).direction(side)).width(Length::Fill).style(panel), across()];
     if doc.conflict {
         let banner = row![
             text("This file has changed on the disk, and here.").width(Length::Fill),
@@ -270,6 +288,7 @@ fn code(app: &App) -> El<'_> {
         metrics: app.metrics,
         dark: app.dark(),
         list_open: app.list.is_some(),
+        covered: app.dialog.is_some() || app.menu.is_some() || app.row_menu.is_some(),
         on_action: Box::new(Message::Code),
     };
     all = all.push(container(stack![Element::from(editor), popup(app, doc)]).width(Length::Fill).height(Length::Fill).style(filled(|c| c.code)));
@@ -299,7 +318,7 @@ fn finder(app: &App) -> El<'_> {
     };
     let small = |label, m| button(text(label)).padding([3, 9]).style(plain).on_press(m);
     let input = |hint, value, id: Option<&'static str>| {
-        let i = text_input(hint, value).padding([4, 8]).font(app.metrics.font).width(Length::Fill);
+        let i = field(hint, value).padding([4, 8]).font(app.metrics.font).width(Length::Fill);
         if let Some(id) = id { i.id(id) } else { i }
     };
     let find = row![input("Find", &f.needle, Some(FIND)).on_input(Message::Needle).on_submit(Message::FindNext), text(count).size(12).style(muted).width(70), small("Previous", Message::Run(Command::FindPrevious)), small("Next", Message::FindNext), button(sign("×")).padding([3, 7]).style(flat(false)).on_press(Message::CloseFind)];
@@ -323,20 +342,55 @@ fn popup<'a>(app: &'a App, doc: &'a Doc) -> El<'a> {
             let label = row![text(&c.label).font(m.font).wrapping(text::Wrapping::None), text(&c.detail).size(12).style(muted).wrapping(text::Wrapping::None)].spacing(12).align_y(alignment::Vertical::Center);
             button(container(label).clip(true)).width(Length::Fill).height(LIST_ROW).padding([2, 8]).style(flat(i == l.chosen)).on_press(Message::Accept(i)).into()
         });
-        let list = container(scrollable(column(rows).padding(padding::right(8))).id("completions").direction(thin())).width(430).height(height).padding(4).style(raised);
+        let list = container(scrolling(column(rows).padding(padding::right(8))).id("completions").direction(thin())).width(430).height(height).padding(4).style(raised);
         return pin(opaque(list)).x(x).y(y).into();
     }
     if let Some(h) = &app.hover {
-        let settings = markdown::Settings::with_text_size(13, app.theme());
-        let body = markdown::view(h.text.items(), markdown::Settings { h1_size: 16.into(), h2_size: 15.into(), h3_size: 14.into(), code_size: 12.5.into(), ..settings }).map(Message::OpenLink);
+        let body = markdown::view_with(h.text.items(), help_settings(app), &Help);
         let size = app.code_size();
         let below = h.at.y + m.line < size.height * 0.6;
         let x = h.at.x.min(gutter + size.width - 500.0).max(4.0);
         let most = if below { size.height - h.at.y - m.line } else { h.at.y - 6.0 }.clamp(60.0, 320.0);
-        let card = container(scrollable(container(body).padding(padding::right(10))).direction(thin())).max_width(490).max_height(most).padding(10).style(raised);
+        let card = container(scrolling(container(body).padding(padding::right(10))).direction(thin())).max_width(490).max_height(most).padding(10).style(raised);
         return if below { pin(card).x(x).y(h.at.y + m.line).into() } else { container(pin(card).x(x)).align_bottom(h.at.y - 6.0).into() };
     }
     space().into()
+}
+
+/// Shows documentation in the editor's colours.
+struct Help;
+
+impl<'a> markdown::Viewer<'a, Message> for Help {
+    fn on_link_click(url: markdown::Uri) -> Message {
+        Message::OpenLink(url)
+    }
+
+    fn code_block(&self, settings: markdown::Settings, _language: Option<&'a str>, _code: &'a str, lines: &'a [markdown::Text]) -> El<'a> {
+        let lines = lines.iter().map(|l| iced::widget::rich_text(l.spans(settings.style)).font(settings.style.code_block_font).size(settings.code_size).on_link_click(Self::on_link_click).into());
+        container(column(lines)).padding([6, 9]).width(Length::Fill).style(|t: &Theme| container::Style { background: Some(theme::of(t).hover.into()), border: iced::border::rounded(4), ..Default::default() }).into()
+    }
+}
+
+fn help_settings(app: &App) -> markdown::Settings {
+    let c = theme::colors(app.dark());
+    let style = markdown::Style {
+        font: UI,
+        inline_code_highlight: markdown::Highlight { background: c.hover.into(), border: iced::border::rounded(3) },
+        inline_code_padding: padding::left(1).right(1),
+        inline_code_color: c.text,
+        inline_code_font: SIGNS,
+        code_block_font: SIGNS,
+        link_color: c.accent,
+    };
+    markdown::Settings { h1_size: 16.into(), h2_size: 15.into(), h3_size: 14.into(), h4_size: 13.into(), h5_size: 13.into(), h6_size: 13.into(), code_size: 12.5.into(), spacing: 8.into(), ..markdown::Settings::with_text_size(13, style) }
+}
+
+fn field<'a>(hint: &str, value: &str) -> text_input::TextInput<'a, Message> {
+    text_input(hint, value).style(|t: &Theme, s| {
+        let c = theme::of(t);
+        let border = Border { color: if matches!(s, text_input::Status::Focused { .. }) { c.accent } else { c.edge }, width: 1.0, radius: 4.0.into() };
+        text_input::Style { background: if s == text_input::Status::Disabled { c.panel } else { c.code }.into(), border, icon: c.muted, placeholder: c.muted, value: c.text, selection: c.selection }
+    })
 }
 
 fn welcome(app: &App) -> El<'_> {
@@ -354,7 +408,7 @@ fn welcome(app: &App) -> El<'_> {
         });
         all = all.push(text("Recent folders").font(BOLD)).push(column(recent));
     }
-    container(scrollable(container(all).padding(32).width(Length::Fill)).direction(thin())).width(Length::Fill).height(Length::Fill).style(filled(|c| c.code)).into()
+    container(scrolling(container(all).padding(32).width(Length::Fill)).direction(thin())).width(Length::Fill).height(Length::Fill).style(filled(|c| c.code)).into()
 }
 
 fn templates<'a>() -> El<'a> {
@@ -381,7 +435,7 @@ fn preview<'a>(app: &'a App, p: &'a Preview) -> El<'a> {
     let id = p.id;
     let views: Vec<Shown> = [View::Score, View::File].into_iter().chain(app.parts.iter().cloned().map(View::Part)).map(Shown).collect();
     let small = |label, m| button(sign(label).center()).width(24).padding([2, 0]).style(flat(false)).on_press(m);
-    let percent = format!("{:.0}%", p.scale() * 75.0);
+    let percent = if p.pages.is_some() { format!("{:.0}%", p.scale() * 75.0) } else { String::new() };
     let head = row![
         pick_list(views, Some(Shown(p.view.clone())), move |s| Message::Show(id, s.0)).padding([3, 8]).text_size(12.5).style(picker),
         space().width(Length::Fill),
@@ -413,7 +467,7 @@ fn preview<'a>(app: &'a App, p: &'a Preview) -> El<'a> {
     }
     let body: El = if let (Some(_), Some(why)) = (&p.no_music.as_ref().filter(|_| p.error.is_none()), &p.no_music) {
         let guide = column![text(why.as_str()).size(15).font(BOLD), text("Write a part such as #part(flute)[ c4 d e f ], or start from a template:").style(muted), templates()].spacing(12).max_width(620);
-        scrollable(container(guide).padding(24).width(Length::Fill)).direction(thin()).height(Length::Fill).into()
+        scrolling(container(guide).padding(24).width(Length::Fill)).direction(thin()).height(Length::Fill).into()
     } else if p.pages.is_some() {
         let pages = Pages {
             places: p.places(),
@@ -424,7 +478,7 @@ fn preview<'a>(app: &'a App, p: &'a Preview) -> El<'a> {
             on_zoom: Box::new(move |up| Message::ZoomBy(id, if up { 1.12 } else { 1.0 / 1.12 })),
         };
         let bar = scrollable::Scrollbar::new().width(9).scroller_width(9);
-        scrollable(pages).id(p.scroll_id()).direction(scrollable::Direction::Both { vertical: bar, horizontal: bar }).width(Length::Fill).height(Length::Fill).on_scroll(move |v| Message::PreviewScrolled(id, { let o = v.absolute_offset(); Vector::new(o.x, o.y) })).into()
+        scrolling(pages).id(p.scroll_id()).direction(scrollable::Direction::Both { vertical: bar, horizontal: bar }).width(Length::Fill).height(Length::Fill).on_scroll(move |v| Message::PreviewScrolled(id, { let o = v.absolute_offset(); Vector::new(o.x, o.y) })).into()
     } else {
         let what = if app.doc().is_none() { "The score you open shows here." } else if p.error.is_some() { "Once the errors are fixed, the score shows here." } else { "Engraving…" };
         container(text(what).style(muted)).center(Length::Fill).into()
@@ -460,7 +514,7 @@ fn problems(app: &App) -> El<'_> {
         }
         button(line).width(Length::Fill).padding([4, 12]).style(flat(false)).on_press(Message::Jump(p.path.clone(), p.range.clone())).into()
     });
-    let body: El = if app.problems.is_empty() { container(text("No problems.").style(muted)).padding([6, 12]).into() } else { scrollable(column(rows).width(Length::Fill)).direction(thin()).into() };
+    let body: El = if app.problems.is_empty() { container(text("No problems.").style(muted)).padding([6, 12]).into() } else { scrolling(column(rows).width(Length::Fill)).direction(thin()).into() };
     let head = row![text("Problems").font(BOLD), space().width(Length::Fill), button(sign("×")).padding([1, 6]).style(flat(false)).on_press(Message::Run(Command::Problems))].align_y(alignment::Vertical::Center);
     container(column![container(head).padding([4, 12]), body]).width(Length::Fill).height(170).style(panel).into()
 }
@@ -518,7 +572,7 @@ fn dialog<'a>(app: &'a App, d: &'a Dialog) -> El<'a> {
         Dialog::Templates => column![title("New score from a template".into()), templates(), right(row![cancel()])].spacing(14).width(588).into(),
         Dialog::Line(l) => {
             let lines = app.doc().map_or(0, |d| d.buffer.line_count());
-            column![title("Go to line".into()), text_input(&format!("1 to {lines}, or line:column"), l).id(FIELD).on_input(Message::Field).on_submit(Message::Submit).padding(8), right(row![cancel(), ok("Go").on_press(Message::Submit)])].spacing(14).width(320).into()
+            column![title("Go to line".into()), field(&format!("1 to {lines}, or line:column"), l).id(FIELD).on_input(Message::Field).on_submit(Message::Submit).padding(8), right(row![cancel(), ok("Go").on_press(Message::Submit)])].spacing(14).width(320).into()
         }
         Dialog::Name { folder, make_folder, rename, name, error } => {
             let (head, go) = match (rename, make_folder) {
@@ -526,7 +580,7 @@ fn dialog<'a>(app: &'a App, d: &'a Dialog) -> El<'a> {
                 (_, true) => ("New folder", "Create"),
                 _ => ("New file", "Create"),
             };
-            let mut all = column![title(head.into()), text(format!("In {}", folder.display())).size(12).style(muted), text_input("Name", name).id(FIELD).on_input(Message::Field).on_submit(Message::Submit).padding(8)].spacing(12).width(400);
+            let mut all = column![title(head.into()), text(format!("In {}", folder.display())).size(12).style(muted), field("Name", name).id(FIELD).on_input(Message::Field).on_submit(Message::Submit).padding(8)].spacing(12).width(400);
             if let Some(e) = error {
                 all = all.push(text(e).style(coloured(|c| c.error)));
             }
@@ -608,7 +662,7 @@ fn set_up(s: &SetUp) -> El<'_> {
         }
         let last = text(run.log.last().filter(|_| !run.done).cloned().unwrap_or_default()).size(11.5).style(muted).wrapping(text::Wrapping::None);
         let close = button(text("Done")).padding([6, 14]).style(primary).on_press_maybe(run.done.then_some(Message::CloseDialog));
-        return column![title(head), scrollable(all.width(Length::Fill)).direction(thin()).height(Length::Shrink), container(last).clip(true), container(close).align_right(Length::Fill)].spacing(12).width(600).into();
+        return column![title(head), scrolling(all.width(Length::Fill)).direction(thin()).height(Length::Shrink), container(last).clip(true), container(close).align_right(Length::Fill)].spacing(12).width(600).into();
     }
 
     let send = |m: M| Message::SetUp(m);
@@ -622,7 +676,7 @@ fn set_up(s: &SetUp) -> El<'_> {
     }
     let mut command = column![
         checkbox(s.command).label("Install the rastrum command, for the terminal and for other editors").on_toggle(move |b| send(M::Command(b))),
-        row![text("In").width(50), text_input("", &s.folder).on_input_maybe(s.command.then_some(move |f| send(M::Folder(f)))).padding([4, 8]), button(text("Browse…")).padding([4, 10]).style(plain).on_press_maybe(s.command.then(|| send(M::Browse)))].spacing(6).align_y(alignment::Vertical::Center),
+        row![text("In").width(50), field("", &s.folder).on_input_maybe(s.command.then_some(move |f| send(M::Folder(f)))).padding([4, 8]), button(text("Browse…")).padding([4, 10]).style(plain).on_press_maybe(s.command.then(|| send(M::Browse)))].spacing(6).align_y(alignment::Vertical::Center),
         row![text("Typst").width(56), typst].align_y(alignment::Vertical::Center),
     ]
     .spacing(8);
@@ -643,14 +697,14 @@ fn set_up(s: &SetUp) -> El<'_> {
         command,
         head("Typst"),
         checkbox(s.package).label("Install the Typst package, to #import \"@local/rastrum\" in Typst documents").on_toggle(move |b| send(M::Package(b))),
-        head("Fonts for the languages in your scores"),
-        hint("Latin, Greek and Cyrillic need none: Noto Serif is built in.".into()),
-        row(languages).wrap().vertical_spacing(5),
+        head("Other editors to set up for Rastrum"),
+        column(editors).spacing(5),
         head("Music fonts"),
         hint("Bravura, the default, is built in.".into()),
         row(music).wrap().vertical_spacing(5),
-        head("Other editors to set up for Rastrum"),
-        column(editors).spacing(5),
+        head("Fonts for the languages in your scores"),
+        hint("Latin, Greek and Cyrillic need none: Noto Serif is built in.".into()),
+        row(languages).wrap().vertical_spacing(5),
     ]
     .spacing(9)
     .padding(padding::right(14));
@@ -664,7 +718,7 @@ fn set_up(s: &SetUp) -> El<'_> {
     column![
         title("Set up Rastrum".into()),
         text("The editor is ready to use as it is, with its documentation. Choose what else to install; Help → Set Up Rastrum… opens this again.".replace('→', ">")).style(muted),
-        scrollable(all.width(Length::Fill)).direction(thin()).height(Length::Fill),
+        scrolling(all.width(Length::Fill)).direction(thin()).height(Length::Fill),
         below,
     ]
     .spacing(12)

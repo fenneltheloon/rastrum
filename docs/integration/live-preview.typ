@@ -5,7 +5,8 @@
 
 Rastrum recompiles a score fast enough to show it as you type. `rastrum preview` serves a page in your browser that updates whenever you save, and
 `rastrum watch` writes the PDF again on every change. Both keep one process
-running, so each recompilation reuses everything the edit did not affect.
+running, so each recompilation reuses everything the edit did not affect. The
+#cross-link("/integration/desktop-editor.typ")[desktop editor] has these previews in its own window.
 
 = `rastrum preview`
 <rastrum-preview>
@@ -57,7 +58,7 @@ Inside an editor, the language server runs the preview for you and goes
 further: it compiles from the editor's unsaved text, the click moves the
 editor's cursor, the preview highlights what is written at the cursor (a
 note, a dynamic, a clef, …) as you move it, and, if you like, the editor follows the preview as you scroll it. See
-#cross-link("/integration/editors.typ")[Editors].
+#cross-link("/integration/editors.typ")[Other editors].
 
 Any editor works: the preview follows the files on disk, so it updates when
 the editor saves. Editors that save automatically after a short delay (VS

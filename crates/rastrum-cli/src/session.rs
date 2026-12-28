@@ -22,6 +22,7 @@ use rastrum_core::Severity;
 
 /// Set the process up. Call it once, first.
 pub fn init() {
+    crate::QUIET.store(true, std::sync::atomic::Ordering::Relaxed);
     crate::fonts::configure(crate::fonts::FontConfig { paths: crate::fonts::env_paths(), ignore_system: false });
 }
 

@@ -206,10 +206,11 @@ same pages with rustdoc:
 cargo doc --workspace --no-deps --open
 ```
 
-This also documents the `rastrum` command (`rastrum-cli`), which docs.rs leaves
-out because it is a program and not a library. Its pages cover its internal
-modules, for work on the command itself; to use it, see
-#cross-link("/integration/cli.typ")[Command line].
+This also documents `rastrum-cli`. Its library is what the `rastrum` command
+and the #cross-link("/integration/desktop-editor.typ")[desktop editor] share: the
+`session` module checks a project, compiles its views and exports them from
+texts that need not be saved. It is made for those two and changes with them;
+to use the command, see #cross-link("/integration/cli.typ")[Command line].
 
 The #emph[Docs] workflow (`.github/workflows/docs.yml`) builds them on every pull
 request and fails on a rustdoc warning, such as a link to an item that does not

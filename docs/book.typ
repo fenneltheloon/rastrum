@@ -75,7 +75,8 @@
     = Using Rastrum
     - #chapter("integration/cli.typ")[Command line]
     - #chapter("integration/live-preview.typ")[Live preview]
-    - #chapter("integration/editors.typ")[Editors]
+    - #chapter("integration/desktop-editor.typ")[The desktop editor]
+    - #chapter("integration/editors.typ")[Other editors]
     - #chapter("integration/language-server.typ")[Language server]
     - #chapter("integration/musicxml.typ")[MusicXML export]
     - #chapter("integration/typst.typ")[Typst package]

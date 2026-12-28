@@ -116,7 +116,7 @@ its source in your editor.
 <rastrum-lsp>
 The language server, over standard input and output: diagnostics,
 completion, hovers, inlay hints, the live preview with click-to-source, and
-export commands, for any editor. See #cross-link("/integration/editors.typ")[Editors] and
+export commands, for any editor. See #cross-link("/integration/editors.typ")[Other editors] and
 #cross-link("/integration/language-server.typ")[Language server].
 
 = `rastrum profile`

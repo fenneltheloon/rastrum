@@ -68,7 +68,7 @@ mod platform {
     fn accelerator(s: &Shortcut) -> Option<Accelerator> {
         let mut m = Modifiers::empty();
         if s.command {
-            m |= if cfg!(target_os = "macos") { Modifiers::SUPER } else { Modifiers::CONTROL };
+            m |= if s.control() { Modifiers::CONTROL } else { Modifiers::SUPER };
         }
         if s.shift {
             m |= Modifiers::SHIFT;
@@ -214,3 +214,45 @@ mod platform {
 }
 
 pub use platform::*;
+
+/// The files opened from the Finder, which tells the program that runs
+/// rather than starting another with their names.
+#[cfg(target_os = "macos")]
+pub fn opened() -> Option<iced::futures::channel::mpsc::UnboundedReceiver<Vec<std::path::PathBuf>>> {
+    use std::path::PathBuf;
+    use std::sync::OnceLock;
+
+    use iced::futures::channel::mpsc::{unbounded, UnboundedSender};
+    use objc2::runtime::{AnyObject, Imp, Sel};
+    use objc2::{msg_send, sel, MainThreadMarker};
+    use objc2_app_kit::NSApplication;
+    use objc2_foundation::{NSArray, NSURL};
+
+    static TO: OnceLock<UnboundedSender<Vec<PathBuf>>> = OnceLock::new();
+
+    extern "C-unwind" fn open(_this: &AnyObject, _cmd: Sel, _app: &AnyObject, urls: &NSArray<NSURL>) {
+        let paths = urls.iter().filter_map(|u| Some(PathBuf::from(u.path()?.to_string()))).collect();
+        if let Some(to) = TO.get() {
+            let _ = to.unbounded_send(paths);
+        }
+    }
+
+    let (tx, rx) = unbounded();
+    TO.set(tx).ok()?;
+    let app = NSApplication::sharedApplication(MainThreadMarker::new()?);
+    // The window library sets the application's delegate and has no way to
+    // hear of this: add the method to it. The delegate is there already,
+    // and AppKit looks for the method when it has files to open.
+    unsafe {
+        let delegate: *mut AnyObject = msg_send![&app, delegate];
+        let class = delegate.as_ref()?.class();
+        let imp: Imp = std::mem::transmute(open as extern "C-unwind" fn(&AnyObject, Sel, &AnyObject, &NSArray<NSURL>));
+        let added = objc2::ffi::class_addMethod(class as *const _ as *mut _, sel!(application:openURLs:), imp, c"v@:@@".as_ptr());
+        added.as_bool().then_some(rx)
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn opened() -> Option<iced::futures::channel::mpsc::UnboundedReceiver<Vec<std::path::PathBuf>>> {
+    None
+}

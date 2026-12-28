@@ -113,6 +113,8 @@ pub struct CodeEditor<'a, Message> {
     pub dark: bool,
     /// The list of completions is open: it gets the keys that work it.
     pub list_open: bool,
+    /// Something lies over the window and gets the keys.
+    pub covered: bool,
     pub on_action: Box<dyn Fn(Action) -> Message + 'a>,
 }
 
@@ -249,11 +251,11 @@ impl<'a, Message> CodeEditor<'a, Message> {
                 Named::Enter if !m.command() => Some(Action::Newline),
                 Named::Backspace => Some(Action::Backspace { word }),
                 Named::Delete => Some(Action::Delete { word }),
-                Named::Tab if m.command() => None,
+                Named::Tab if m.command() || m.control() => None,
                 Named::Tab if m.shift() => Some(Action::BackTab),
                 Named::Tab => Some(Action::Tab),
                 Named::Escape => Some(Action::Escape),
-                Named::Space if !m.command() => Some(Action::Type(" ".into())),
+                Named::Space if !m.command() && !m.control() => Some(Action::Type(" ".into())),
                 _ => None,
             };
         }
@@ -404,7 +406,7 @@ impl<'a, Message> Widget<Message, Theme, Renderer> for CodeEditor<'a, Message> {
                 }
             }
             Event::Keyboard(keyboard::Event::ModifiersChanged(m)) => state.modifiers = *m,
-            Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, text, .. }) if state.focused => {
+            Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, text, .. }) if state.focused && !self.covered => {
                 if let Some(a) = self.key(key, *modifiers, text.as_deref()) {
                     // Escape also closes what the application has open.
                     state.since = Some(Instant::now());
@@ -413,7 +415,7 @@ impl<'a, Message> Widget<Message, Theme, Renderer> for CodeEditor<'a, Message> {
                     shell.capture_event();
                 }
             }
-            Event::InputMethod(iced::advanced::input_method::Event::Commit(text)) if state.focused => {
+            Event::InputMethod(iced::advanced::input_method::Event::Commit(text)) if state.focused && !self.covered => {
                 shell.publish(on(Action::Type(text.clone())));
                 shell.capture_event();
             }
@@ -543,7 +545,8 @@ impl<'a, Message> Widget<Message, Theme, Renderer> for CodeEditor<'a, Message> {
                 let y = bounds.y + s.line as f32 * m.line - self.scroll.y;
                 let digits = (s.line + 1).to_string();
                 let x = area.x - 12.0 - digits.len() as f32 * m.digit * SMALL;
-                let number = text::Text { size: Pixels(m.size * SMALL), ..text_of(digits, m.font, m.size, m.line) };
+                // Text of no bounded size is cut off after its first letter.
+                let number = text::Text { bounds: Size::new(200.0, m.line), size: Pixels(m.size * SMALL), ..text_of(digits, m.font, m.size, m.line) };
                 r.fill_text(number, Point::new(x, y), if s.line == current { c.text } else { c.muted.scale_alpha(0.75) }, clip);
                 if let Some(clip) = area.intersection(&clip) {
                     r.fill_paragraph(&s.paragraph, Point::new(area.x - self.scroll.x, y), c.text, clip);
@@ -573,6 +576,9 @@ impl<'a, Message> CodeEditor<'a, Message> {
     }
 
     fn caret_shown(&self, state: &State) -> bool {
+        if self.covered {
+            return false;
+        }
         let (Some(now), Some(since)) = (state.now, state.since) else { return state.focused };
         state.focused && !state.window_unfocused && (now.saturating_duration_since(since).as_millis() / BLINK.as_millis()) % 2 == 0
     }

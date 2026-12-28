@@ -52,6 +52,8 @@ pub struct Colors {
     /// Menus and dialogs.
     pub raised: Color,
     pub border: Color,
+    /// Around menus, dialogs and pages, which lie on top.
+    pub edge: Color,
     pub text: Color,
     pub muted: Color,
     pub accent: Color,
@@ -71,6 +73,7 @@ const LIGHT: Colors = Colors {
     desk: color!(0xe4e4e1),
     raised: color!(0xfcfcfb),
     border: color!(0xd6d6d2),
+    edge: color!(0xb9bab6),
     text: color!(0x24252a),
     muted: color!(0x6d6f78),
     accent: color!(0x2563eb),
@@ -90,6 +93,7 @@ const DARK: Colors = Colors {
     desk: color!(0x17181a),
     raised: color!(0x2f3136),
     border: color!(0x3c3e44),
+    edge: color!(0x565962),
     text: color!(0xdcdde1),
     muted: color!(0x969aa5),
     accent: color!(0x6c9ffb),

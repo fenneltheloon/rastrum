@@ -19,8 +19,8 @@ Three crates go to crates.io, all with the workspace's version:
 )
 
 `rastrum-plugin` ships inside the Typst package as `rastrum.wasm`, and
-`rastrum-install` only makes sense in a checkout, so neither is published
-(`publish = false`).
+`rastrum-install` and `rastrum-editor` only make sense in a checkout or as
+an installer, so none of them is published (`publish = false`).
 
 = Files from outside the crates
 <files-from-outside-the-crates>
@@ -47,7 +47,7 @@ compressed, most of it fonts.
 = Making a release
 <making-a-release>
 + Set the new version in `[workspace.package]` in `Cargo.toml`, and the same
-  version in the `rastrum-core` and `rastrum-ide` entries of
+  version in the `rastrum-core`, `rastrum-ide` and `rastrum-cli` entries of
   `[workspace.dependencies]`, and in `typst/rastrum/typst.toml`. Everything
   that shows how to import the package names its version too:
   `git grep "rastrum:0.1.0"` finds those places. The CLI needs no change: it
@@ -61,7 +61,8 @@ compressed, most of it fonts.
 
 + The #emph[Release] workflow (`.github/workflows/release.yml`) builds `rastrum`
   for Linux (x86-64, ARM64), macOS (Intel, Apple silicon) and Windows
-  (x86-64, ARM64), zips the Typst package, and creates the GitHub release for the
+  (x86-64, ARM64), zips the Typst package, makes the desktop editor's
+  #link(<the-desktop-editors-installers>)[installers] for the same systems, and creates the GitHub release for the
   tag with all of them and a `SHA256SUMS.txt`.
 
 + The #emph[Publish to Typst Universe] workflow (`.github/workflows/universe.yml`)
@@ -73,6 +74,37 @@ instead. Running #emph[Release] by hand builds and releases a tag again (replaci
 the release's files), or releases a commit that has no tag yet: give the tag
 and the commit, and the workflow creates both the tag and the release. A tag
 made that way does not start the two #emph[Publish] workflows.
+
+The release has everything or is not made: if one installer fails, the
+workflow stops before creating it.
+
+= The desktop editor's installers
+<the-desktop-editors-installers>
+The #emph[Desktop editor] workflow (`.github/workflows/desktop.yml`) makes
+them for each release, and for each pull request that changes what is in
+them, as artifacts of its run. On each system it tests the editor, makes the
+installer with `crates/rastrum-editor/packaging/package.sh`, installs it, opens
+a score and keeps a picture of the screen (`packaging/try.sh`).
+
+To make one on your own computer, with
+#link("https://crates.io/crates/cargo-packager")[`cargo-packager`], shiroa and
+npm installed:
+
+```sh
+crates/rastrum-editor/packaging/package.sh        # into target/installers/
+```
+
+An installer holds the editor and a folder, `rastrum-files`, with what its
+setup window installs: the `rastrum` command with and without Typst, the Typst
+package, the plugins for other editors with the VS Code extension built, and
+this book. `rastrum-install` plans both installations: from a checkout it
+builds, and from these files it copies. An option added there needs a place in
+the terminal interface (`tui.rs`), and in the editor's `setup.rs` if it can
+be done without a checkout.
+
+The icons come from `packaging/icon.py`. The macOS application is signed
+without a developer's certificate and the Windows installer not at all, so
+both systems warn about them.
 
 = Typst Universe
 <typst-universe>

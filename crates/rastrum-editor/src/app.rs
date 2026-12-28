@@ -117,7 +117,7 @@ impl Preview {
                 let widest = self.pages.iter().flat_map(|p| (0..p.len()).map(|i| p.size(i).0 as f32)).fold(0.0, f32::max);
                 // One long system would be too small to read; a short one
                 // needs no blowing up.
-                ((self.size.width - 2.0 * pages::GAP - 12.0) / widest.max(1.0)).clamp(0.5, 3.0)
+                ((self.size.width - 2.0 * pages::GAP - 12.0) / widest.max(1.0)).clamp(0.2, 3.0)
             }
         }
     }
@@ -225,6 +225,8 @@ pub enum Message {
     SetUp(setup::Message),
     // Files.
     Picked(Option<PathBuf>),
+    /// The system asked for these files or folders.
+    Opened(Vec<PathBuf>),
     Folder(PathBuf),
     PickedFolder(Option<PathBuf>),
     SavedAs(u64, Option<PathBuf>, Option<After>),
@@ -345,6 +347,9 @@ impl App {
         let mut tasks = vec![Task::run(done, Message::Compiled), system::theme().map(Message::Mode)];
         if let Some(rx) = native::events() {
             tasks.push(Task::run(rx, Message::Native));
+        }
+        if let Some(rx) = native::opened() {
+            tasks.push(Task::run(rx, Message::Opened));
         }
         let (tx, changes) = iced::futures::channel::mpsc::unbounded();
         app.watcher = watch(tx);
@@ -1183,8 +1188,7 @@ impl App {
     /// Close or quit, asking first about what is not saved.
     fn go_on(&mut self, after: After) -> Task<Message> {
         if !self.unsaved(&after).is_empty() {
-            self.dialog = Some(Dialog::Unsaved(after));
-            return Task::none();
+            return self.show(Dialog::Unsaved(after));
         }
         self.dialog = None;
         self.discard(after)
@@ -1817,6 +1821,7 @@ impl App {
                 }
                 self.open(&p)
             }),
+            Message::Opened(paths) => Task::batch(paths.into_iter().map(|p| self.receive(if p.is_dir() { Message::Folder(p) } else { Message::Picked(Some(p)) }))),
             Message::PickedFolder(path) => path.map_or_else(Task::none, |p| self.receive(Message::Folder(p))),
             Message::Folder(p) => {
                 self.set_folder(Some(p.clone()));
@@ -1907,6 +1912,9 @@ impl App {
                 return Task::none();
             }
             return self.receive(if self.dialog.is_some() { Message::CloseDialog } else { Message::CloseFind });
+        }
+        if key == keyboard::Key::Named(keyboard::key::Named::Enter) && matches!(self.dialog, Some(Dialog::Unsaved(_))) {
+            return self.receive(Message::SaveThen(true));
         }
         match menu::shortcut(&key, physical_key, modifiers) {
             Some(c) if self.dialog.is_none() || c == Command::Quit => self.run(c),

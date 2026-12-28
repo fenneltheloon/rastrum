@@ -213,6 +213,11 @@ pub fn menus() -> Vec<Menu> {
 }
 
 impl Shortcut {
+    /// Ctrl even on macOS, where the system has ⌘Tab and ⌘Space itself.
+    pub fn control(&self) -> bool {
+        self.command && (!cfg!(target_os = "macos") || matches!(self.key, K::Tab | K::Space))
+    }
+
     pub fn show(&self) -> String {
         let key = match self.key {
             K::Char('=') => "+".into(),
@@ -223,7 +228,7 @@ impl Shortcut {
         };
         if cfg!(target_os = "macos") {
             let on = |b: bool, s: &'static str| if b { s } else { "" };
-            return format!("{}{}{}{key}", on(self.alt, "⌥"), on(self.shift, "⇧"), on(self.command, "⌘"));
+            return format!("{}{}{}{}{key}", if self.control() { "⌃" } else { "" }, on(self.alt, "⌥"), on(self.shift, "⇧"), on(self.command && !self.control(), "⌘"));
         }
         let on = |b: bool, s: &'static str| if b { s } else { "" };
         format!("{}{}{}{key}", on(self.command, "Ctrl+"), on(self.alt, "Alt+"), on(self.shift, "Shift+"))
@@ -232,7 +237,8 @@ impl Shortcut {
     fn is(&self, key: &Key, physical: Physical, m: Modifiers) -> bool {
         // `+` needs Shift on many keyboards.
         let plus = self.key == K::Char('=') && matches!(key.as_ref(), Key::Character("+"));
-        if m.command() != self.command || m.alt() != self.alt || (m.shift() != self.shift && !plus) {
+        let held = if self.control() { m.control() } else { m.command() == self.command };
+        if !held || m.alt() != self.alt || (m.shift() != self.shift && !plus) {
             return false;
         }
         match self.key {
