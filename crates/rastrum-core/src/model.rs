@@ -1139,12 +1139,12 @@ impl Part {
         self.changes.iter().rev().find(|c| c.time <= t).map_or(0, |c| c.slot)
     }
     /// The part's staff `row` (from 0) at `t`, among all of the score's staves.
-    pub fn staff_at(&self, staves: &[Staff], row: usize, t: Frac) -> Option<usize> {
-        if staves[self.staves.clone()].iter().all(|s| s.place.is_none()) {
+    pub fn staff_at<S: std::borrow::Borrow<Staff>>(&self, staves: &[S], row: usize, t: Frac) -> Option<usize> {
+        if staves[self.staves.clone()].iter().all(|s| s.borrow().place.is_none()) {
             return self.staves.clone().nth(row);
         }
         let slot = self.slot_at(t);
-        self.staves.clone().find(|&i| staves[i].ossia.is_none() && staves[i].place.as_ref().is_some_and(|p| p.slot == slot && p.row == row && p.there(t)))
+        self.staves.clone().find(|&i| staves[i].borrow().ossia.is_none() && staves[i].borrow().place.as_ref().is_some_and(|p| p.slot == slot && p.row == row && p.there(t)))
     }
     /// The full and short names at time `t`.
     pub fn names_at(&self, t: Frac) -> (&str, &str) {
@@ -1210,7 +1210,7 @@ pub enum Mark {
 pub struct Score {
     pub header: Vec<(String, String)>,
     pub parts: Vec<Part>,
-    pub staves: Vec<Staff>,
+    pub staves: Vec<std::sync::Arc<Staff>>,
     pub measures: Vec<Measure>,
     pub marks: Vec<(Frac, Mark)>,
     pub concert: bool,

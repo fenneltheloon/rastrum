@@ -639,7 +639,7 @@ mod tests {
     fn primary_label_and_help() {
         let src = "#part(violin)[ c4 #stacato d e f ]";
         let s = files(src);
-        let mut d = Diagnostic::error(&s, Span { start: 18, end: 26 }, "unknown command `#stacato`");
+        let mut d = Diagnostic::error(&s, s.span(0, 18, 26), "unknown command `#stacato`");
         d.code("E0006").label("not a command or variable").help("define variables with `#let name = [ … ]`");
         let out = render(src, &d);
         assert_eq!(
@@ -652,8 +652,8 @@ mod tests {
     fn secondary_labels_hang_below() {
         let src = "#part(violin)[ c4 d e f\n";
         let s = files(src);
-        let mut d = Diagnostic::error(&s, Span { start: 23, end: 24 }, "unclosed part");
-        d.secondary(&s, Span { start: 13, end: 14 }, "the part opens here");
+        let mut d = Diagnostic::error(&s, s.span(0, 23, 24), "unclosed part");
+        d.secondary(&s, s.span(0, 13, 14), "the part opens here");
         let out = render(src, &d);
         assert!(out.contains("1 | #part(violin)[ c4 d e f\n  |              -         ^\n  |              |\n  |              the part opens here\n"), "{out}");
     }
@@ -662,12 +662,12 @@ mod tests {
     fn suggestion_shows_fixed_line() {
         let src = "#part(violin)[ c4\\p d ]";
         let s = files(src);
-        let mut d = Diagnostic::error(&s, Span { start: 17, end: 18 }, "commands are not written with `\\`");
-        d.suggest(&s, Span { start: 17, end: 18 }, "-", "attach the dynamic with `-`");
+        let mut d = Diagnostic::error(&s, s.span(0, 17, 18), "commands are not written with `\\`");
+        d.suggest(&s, s.span(0, 17, 18), "-", "attach the dynamic with `-`");
         let out = render(src, &d);
         assert!(out.ends_with("help: attach the dynamic with `-`\n  |\n1 | #part(violin)[ c4-p d ]\n  |                  ~\n"), "{out}");
-        let mut d = Diagnostic::error(&s, Span { start: 17, end: 17 }, "x");
-        d.suggest(&s, Span { start: 17, end: 17 }, " ", "add a space");
+        let mut d = Diagnostic::error(&s, s.span(0, 17, 17), "x");
+        d.suggest(&s, s.span(0, 17, 17), " ", "add a space");
         assert!(render(src, &d).contains("1 | #part(violin)[ c4 \\p d ]\n  |                  +\n"));
     }
 
@@ -675,8 +675,8 @@ mod tests {
     fn lines_far_apart_are_elided() {
         let src = "a\nb\nc\nd\ne\n";
         let s = files(src);
-        let mut d = Diagnostic::warning(&s, Span { start: 8, end: 9 }, "w");
-        d.secondary(&s, Span { start: 0, end: 1 }, "here");
+        let mut d = Diagnostic::warning(&s, s.span(0, 8, 9), "w");
+        d.secondary(&s, s.span(0, 0, 1), "here");
         let out = render(src, &d);
         assert!(out.contains("1 | a\n  | - here\n...\n5 | e\n  | ^\n"), "{out}");
     }

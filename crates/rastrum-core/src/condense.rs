@@ -36,6 +36,7 @@
 //! twice.
 
 use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
 
 use crate::ast::{DynPlace, Markup};
 use crate::instruments::Instrument;
@@ -113,14 +114,16 @@ pub fn condense(score: &mut Score, style: &Style) {
             let new_index = score.parts.len();
             let first = score.staves.len();
             let (mut part, own, labels) = match shared.get(&set) {
-                Some(m) => (m.part.clone(), vec![m.staff.clone()], m.labels.clone()),
+                Some(m) => (m.part.clone(), vec![Arc::new(m.staff.clone())], m.labels.clone()),
                 None => {
                     let p = &old_parts[players[set[0]]];
                     (p.clone(), old_staves[p.staves.clone()].to_vec(), vec![])
                 }
             };
             for mut st in own {
-                st.part = new_index;
+                if st.part != new_index {
+                    Arc::make_mut(&mut st).part = new_index;
+                }
                 // A key change that no player's own staff has there.
                 for b in st.bars.iter().filter(|b| b.key_change) {
                     let mi = score.measure_at(b.start);
@@ -166,7 +169,7 @@ fn sections(score: &Score, style: &Style, groups: &[Group]) -> Vec<Vec<usize>> {
 }
 
 /// What each of `players` holds in each measure.
-fn holdings(players: &[usize], groups: &[Group], parts: &[Part], staves: &[Staff], score: &Score, style: &Style) -> Vec<Holding> {
+fn holdings(players: &[usize], groups: &[Group], parts: &[Part], staves: &[Arc<Staff>], score: &Score, style: &Style) -> Vec<Holding> {
     // Lowest notes stand for how high an instrument is.
     let register = |i: &Instrument| i.range.map(|r| r.0).filter(|_| style.condense.order != "players");
     let mut out: Vec<Holding> = score
@@ -215,7 +218,7 @@ struct Hands {
 }
 
 impl Hands {
-    fn of(group: &Group, alike: &[&'static str], parts: &[Part], staves: &[Staff], score: &Score) -> Hands {
+    fn of(group: &Group, alike: &[&'static str], parts: &[Part], staves: &[Arc<Staff>], score: &Score) -> Hands {
         let name = |i| counts_as(i, alike);
         let (mut plays, mut may) = (vec![], vec![]);
         for &p in &group.players {
@@ -390,7 +393,7 @@ fn find_groups(score: &Score, style: &Style) -> Vec<Group> {
 }
 
 /// The instruments a player has notes on.
-fn played_instruments(part: &Part, staves: &[Staff]) -> Vec<&'static str> {
+fn played_instruments(part: &Part, staves: &[Arc<Staff>]) -> Vec<&'static str> {
     let mut ids: Vec<&str> = staves[part.staves.clone()].iter().flat_map(|s| &s.voices).filter(|v| !v.cue).flat_map(|v| &v.events).filter(|e| sounds(e)).map(|e| part.instrument_at(e.time).id).collect();
     ids.sort();
     ids.dedup();
@@ -426,7 +429,7 @@ struct Merged {
 /// Merge the parts of `group` into one part with one staff, or `None` if the
 /// music cannot be condensed. `here`: the measures where the players are on
 /// the same instrument; the others are left empty.
-fn merge(parts: &[Part], staves: &[Staff], group: &[usize], alike: &[&'static str], style: &Style, measures: &[Measure], here: &[bool], concert: bool) -> Option<Merged> {
+fn merge(parts: &[Part], staves: &[Arc<Staff>], group: &[usize], alike: &[&'static str], style: &Style, measures: &[Measure], here: &[bool], concert: bool) -> Option<Merged> {
     let nmeasures = measures.len();
     // One notation staff each. A tab staff is one player's hands: two players'
     // fret numbers would land on the same strings, so tab alone is never

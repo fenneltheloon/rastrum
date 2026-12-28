@@ -2745,7 +2745,7 @@ impl<'a> Engraver<'a> {
             c.line(x0, top, x0, bottom, self.st.barlines.thin_thickness);
         }
         let span_mids = |idx: &[usize]| -> (Vec<f64>, Vec<&Staff>) {
-            (idx.iter().map(|&i| mids[i]).collect(), idx.iter().map(|&i| &s.staves[i]).collect())
+            (idx.iter().map(|&i| mids[i]).collect(), idx.iter().map(|&i| &*s.staves[i]).collect())
         };
         for ui in plan.units.clone() {
             let u = &self.units[ui];
@@ -2836,7 +2836,7 @@ impl<'a> Engraver<'a> {
                                     - MID_KEY_BAR_GAP;
                                 let (first, last) = (run[0], *run.last().unwrap());
                                 let ms: Vec<f64> = run.iter().map(|&k| mids[k]).collect();
-                                let sts: Vec<&Staff> = run.iter().map(|&k| &s.staves[k]).collect();
+                                let sts: Vec<&Staff> = run.iter().map(|&k| &*s.staves[k]).collect();
                                 self.barline(c, x, self.staff_top(mids, first), self.staff_bot(mids, last), BarType::Double, &ms, &sts);
                                 i = j;
                             }
@@ -2864,7 +2864,7 @@ impl<'a> Engraver<'a> {
                     let x = self.inner_bar_x(plan, t, mi);
                     let (top, bottom) = self.reach(mids, &idx);
                     let ms: Vec<f64> = idx.iter().map(|&i| mids[i]).collect();
-                    let sts: Vec<&Staff> = idx.iter().map(|&i| &s.staves[i]).collect();
+                    let sts: Vec<&Staff> = idx.iter().map(|&i| &*s.staves[i]).collect();
                     let from = c.boxes.len();
                     self.barline(c, x, top, bottom, kind, &ms, &sts);
                     self.link_barline(c, from, t, idx.iter().copied(), mids);

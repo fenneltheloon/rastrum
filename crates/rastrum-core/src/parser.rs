@@ -2667,6 +2667,10 @@ impl<'l> Parser<'l> {
     fn bare_command(&mut self, items: &mut Vec<Item>, start: usize) -> bool {
         let r = self.rest();
         let len = r.find(|c: char| !is_ident_char(c)).unwrap_or(r.len());
+        // Most words are notes.
+        if commands::lookup(&r[..len]).is_none() {
+            return false;
+        }
         let name = r[..len].to_string();
         if STRUCTURE.contains(&name.as_str()) || HEADER_KEYS.contains(&name.as_str()) || is_pitch_word(&name) || (name == "tab" && r[len..].trim_start().starts_with('{')) {
             return false;

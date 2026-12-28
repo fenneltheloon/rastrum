@@ -5,8 +5,8 @@
 //! Each file gets disjoint ranges of offsets, so spans stay plain integers
 //! while diagnostics can still name the file they come from.
 //!
-//! A file is divided into segments, one per part or movement, and each
-//! segment's range has room to spare. Typing in one part then leaves the
+//! A file is divided into segments, one per part, movement or command at the
+//! margin, and each segment's range has room to spare. Typing in one part then leaves the
 //! offsets of the music in every other part as they were, which lets the
 //! model built from it be reused (see [`incremental`](crate::incremental)).
 //! Where the segments begin only matters for that: any division gives the
@@ -30,6 +30,8 @@ pub struct SourceFile {
     /// Path relative to the main file's folder; empty for the main file.
     pub name: String,
     pub text: String,
+    /// Its place in [`Sources::files`].
+    index: usize,
     /// Where each line starts in `text`.
     lines: Vec<usize>,
     /// Its segments in [`Sources::segments`].
@@ -49,11 +51,14 @@ struct Segment {
 }
 
 /// Where the segments of `text` start: at its start, and at every line that
-/// opens a part, a movement or the `#global` block.
+/// opens with a command at the margin, or with a part or a movement. The first
+/// segment is what comes before any of them, and may be empty, so that a
+/// comment written above the first command moves nothing.
 fn segment_starts(text: &str, lines: &[usize]) -> Vec<usize> {
     let opens = |l: &&usize| {
-        let line = text[**l..].trim_start_matches([' ', '\t']);
-        **l > 0 && ["#part(", "#movement", "#global"].iter().any(|k| line.starts_with(k))
+        let line = &text[**l..];
+        let inner = line.trim_start_matches([' ', '\t']);
+        line.starts_with('#') || inner.starts_with("#part(") || inner.starts_with("#movement")
     };
     std::iter::once(0).chain(lines.iter().filter(opens).copied()).collect()
 }
@@ -104,13 +109,14 @@ impl TypstSource {
     /// not in the source letter for letter.
     ///
     /// [`program`]: TypstSource::program
-    pub fn span_of(&self, range: std::ops::Range<usize>) -> Span {
+    fn span_of(&self, sources: &Sources, range: std::ops::Range<usize>) -> Span {
         let (at, len) = (self.before.len(), self.code.len());
-        if range.start < at || range.start >= at + len || self.span.end - self.span.start != len {
+        let (file, written) = sources.range(self.span);
+        if range.start < at || range.start >= at + len || written.len() != len {
             return self.span;
         }
-        let start = self.span.start + range.start - at;
-        Span { start, end: (self.span.start + range.end.min(at + len) - at).max(start + 1) }
+        let start = written.start + range.start - at;
+        sources.span(file.index, start, (written.start + range.end.min(at + len) - at).max(start + 1))
     }
 
     /// A Typst error at the bytes `range` of [`program`], reported where the
@@ -124,7 +130,7 @@ impl TypstSource {
             TypstKind::Argument => ("in this Typst value", "this is an argument of Typst's `text()`"),
             TypstKind::Rule => ("in this Typst code", "show rules on text are Typst code, which Typst evaluates on the text they select"),
         };
-        let mut d = Diagnostic::error(sources, self.span_of(range), message);
+        let mut d = Diagnostic::error(sources, self.span_of(sources, range), message);
         d.code = crate::codes::E0204;
         d.label = label.into();
         d.help = hints;
@@ -152,7 +158,7 @@ impl Sources {
             let base = self.segments.last().map_or(0, |s| s.base + (s.len + 1).next_power_of_two().max(256));
             self.segments.push(Segment { base, file, start, len });
         }
-        self.files.push(SourceFile { name: name.to_string(), text, lines, segments: first..self.segments.len() });
+        self.files.push(SourceFile { name: name.to_string(), text, index: file, lines, segments: first..self.segments.len() });
         file
     }
 
@@ -267,10 +273,11 @@ mod tests {
     fn locate_across_files() {
         let mut s = Sources::single("ab\ncd");
         let x = s.add("x.ras", "hello\nworld".into());
-        let base = s.span(x, 0, 0).start;
+        let base = s.span(x, 0, 1).start;
         let (name, line, col, _, _) = s.locate(base + 7, base + 8);
         assert_eq!((name.as_str(), line, col), ("x.ras", 2, 2));
-        let (name, line, col, _, _) = s.locate(4, 5);
+        let at = s.span(0, 4, 5);
+        let (name, line, col, _, _) = s.locate(at.start, at.end);
         assert_eq!((name.as_str(), line, col), ("", 2, 2));
     }
 
@@ -287,6 +294,9 @@ mod tests {
         // …and they are found where each text has them.
         assert_eq!(sa.locate(span.start, span.end), (String::new(), 5, 19, la, la + 1));
         assert_eq!(sb.locate(span.start, span.end), (String::new(), 6, 19, lb, lb + 1));
+        // So does a comment above the first command.
+        let c = Sources::single(&format!("// above\n{a}"));
+        assert_eq!(span, c.span(0, la + 9, la + 10));
         // Every range of the text comes back, across segments too.
         for s in 0..a.len() {
             for e in s..=a.len() {

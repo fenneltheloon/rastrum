@@ -17,6 +17,12 @@
 //! - [`engrave`] is memoized on the world and the options. Engraving the same
 //!   project with the same options again (the full score after a part score,
 //!   or a Typst document that shows one score twice) costs nothing.
+//! - The score is built part by part (see [`model::build`](crate::model::build)),
+//!   each part memoized on its own music, the style and what all parts share.
+//!   Unlike the layout it holds source positions, so its key counts them; an
+//!   edit in one part leaves the positions in the others as they are (see
+//!   [`source`](crate::source)). Editing one part builds that part again; a
+//!   comment above the parts builds nothing.
 //! - Layout is memoized per movement on the *content* of its input (the
 //!   score's music, the style, the page and the options), ignoring source
 //!   positions. Editing one movement of a work lays out only that movement
@@ -287,15 +293,57 @@ mod tests {
         let before = LAYOUTS.with(|n| n.get());
         let b = crate::engrave(&two, &Options::default()).unwrap();
         assert_eq!(LAYOUTS.with(|n| n.get()) - before, 1, "only the edited movement is laid out again");
-        BYPASS.with(|x| x.set(true));
-        let fresh = crate::parser::parse_project(&two, &crate::source::no_loader);
-        let fresh = crate::engrave_parsed(&Parsed { doc: fresh.0, diags: fresh.1, sources: fresh.2, failed_loads: vec![] }, &Options::default()).unwrap();
-        BYPASS.with(|x| x.set(false));
+        let fresh = fresh(&two).unwrap();
         // The first movement is unchanged, the second is new; both match a
         // compilation without any cache.
         assert_eq!(a.systems[0].svg, b.systems[0].svg);
         assert_ne!(a.systems[1].svg, b.systems[1].svg);
         assert_eq!(b.systems.iter().map(|s| &s.svg).collect::<Vec<_>>(), fresh.systems.iter().map(|s| &s.svg).collect::<Vec<_>>());
+    }
+
+    /// Engrave without any cache of the model or the layout.
+    fn fresh(src: &str) -> Result<Output, Vec<Diagnostic>> {
+        BYPASS.with(|x| x.set(true));
+        let (doc, diags, sources) = crate::parser::parse_project(src, &crate::source::no_loader);
+        let out = crate::engrave_parsed(&Parsed { doc, diags, sources, failed_loads: vec![] }, &Options::default());
+        BYPASS.with(|x| x.set(false));
+        out
+    }
+
+    #[test]
+    fn edits_reuse_the_other_parts() {
+        // Range warnings, a cue, a rehearsal mark and a transposing part, so
+        // that what the parts bring to the score is there too.
+        let score = |head: &str, flute: &str, horn: &str| {
+            format!("{head}#set cues(in-score: true)\n#key(d)\n#part(flute)[\n  {flute} | #mark f1 | d1 |.\n]\n#part(clarinet)[ c'''''4 d e f | #cue(@horn)[ R ] | c1 |. ]\n#part(horn)[ {horn} | g4 a b c | c1 |. ]\n")
+        };
+        let same = |src: &str| {
+            let (a, b) = (crate::engrave(src, &Options::default()).unwrap(), fresh(src).unwrap());
+            assert_eq!(serde_json::to_string(&a).unwrap(), serde_json::to_string(&b).unwrap(), "{src}");
+            assert!(a.diagnostics.iter().any(|d| d.code == "W0004"));
+        };
+        let read = |src: &str| {
+            let before = PARTS.with(|n| n.get());
+            crate::engrave(src, &Options::default()).unwrap();
+            PARTS.with(|n| n.get()) - before
+        };
+        let first = score("", "c4 d e f", "R");
+        assert_eq!(read(&first), 3, "the score its cue is taken from has the same parts");
+        same(&first);
+        // A comment above the parts moves them all, and changes none.
+        let moved = score("// a comment\n", "c4 d e f", "R");
+        assert_eq!(read(&moved), 0);
+        same(&moved);
+        // An edit in one part, a comment or a note, reads that part again.
+        for (flute, horn) in [("c4 d /* here */ e f", "R"), ("c4 d e g", "R"), ("c4 d e f", "c1")] {
+            let edited = score("", flute, horn);
+            assert_eq!(read(&edited), 1, "{edited}");
+            same(&edited);
+        }
+        // The other parts line up with the first one's meters.
+        let longer = score("", "#time(3/4) c4 d e", "R");
+        assert_eq!(read(&longer), 3);
+        same(&longer);
     }
 
     #[test]

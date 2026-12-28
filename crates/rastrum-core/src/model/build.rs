@@ -16,10 +16,10 @@
 //! one part therefore builds only that part again, unless it moves a barline
 //! that the other parts share or changes the end of the music.
 //!
-//! A step counts the part's staves from 0 and its part as part 0;
-//! [`build`] puts the parts together.
+//! A step counts the part's staves from 0 and its part as part 0; [`build`]
+//! puts the parts together. The score shares its staves with the cache.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use super::*;
 use crate::doubling::Changing;
@@ -33,7 +33,7 @@ pub struct Built(Arc<Whole>);
 struct Whole {
     score: Score,
     diags: Vec<Diagnostic>,
-    content: OnceLock<u128>,
+    content: u128,
 }
 
 impl std::ops::Deref for Built {
@@ -44,10 +44,10 @@ impl std::ops::Deref for Built {
 }
 
 impl Built {
-    /// The hash of the score's content (not of where it is written), which
-    /// the layout is cached by.
+    /// The hash of the score's content (not of where it is written) and of
+    /// the style, which the layout is cached by.
     pub fn content_hash(&self) -> u128 {
-        *self.0.content.get_or_init(|| hash128(&self.0.score))
+        self.0.content
     }
 }
 
@@ -631,6 +631,8 @@ struct FinishInput<'a> {
     sources: &'a Sources,
     style: &'a Style,
     settled: &'a PartSettled,
+    /// The part's number in the score.
+    index: usize,
     concert: bool,
     /// Where the music ends.
     end: Frac,
@@ -646,7 +648,7 @@ struct FinishInput<'a> {
 struct PartFinished {
     /// The part; more than one staff when it has divisi or ossias.
     part: Part,
-    staves: Vec<Staff>,
+    staves: Vec<Arc<Staff>>,
     /// Bars that a capo or an instrument change gives a new key signature.
     key_changes: Vec<Frac>,
     diags: Vec<Diagnostic>,
@@ -654,15 +656,17 @@ struct PartFinished {
     /// Notes out of the instrument's range: where they are written, their
     /// pitch, and the warning.
     ranges: Vec<((usize, usize, i32), Diagnostic)>,
+    /// The hash of the part's music, whatever its place in the source.
+    content: u128,
 }
 
 fn finish_part(input: FinishInput) -> Arc<PartFinished> {
-    let FinishInput { sources: _, style: _, settled, concert, end, splits, measures, cued } = &input;
+    let FinishInput { sources: _, style: _, settled, index, concert, end, splits, measures, cued } = &input;
     if crate::incremental::bypassed() {
         return Arc::new(finish(&input));
     }
     // The part has no use for where the measures' endings are written.
-    let key = hash128(&(settled.key, concert, end, splits, measures, cued.map(|c| c.0)));
+    let key = hash128(&(settled.key, index, concert, end, splits, measures, cued.map(|c| c.0)));
     finish_memoized(Keyed { key, value: input })
 }
 
@@ -672,7 +676,7 @@ fn finish_memoized(input: Keyed<FinishInput<'_>>) -> Arc<PartFinished> {
 }
 
 fn finish(input: &FinishInput) -> PartFinished {
-    let &FinishInput { sources, style, settled, concert, end, splits, measures, cued } = input;
+    let &FinishInput { sources, style, settled, index, concert, end, splits, measures, cued } = input;
     let mut diags = vec![];
     let mut steps = Steps::default();
     let mut cx = Ctx { sources, diags: &mut diags, part_score: false, handles: vec![], legacy_pitch: false, spellings: vec![] };
@@ -945,7 +949,12 @@ fn finish(input: &FinishInput) -> PartFinished {
             }
         }
     }
-    PartFinished { part: parts.remove(0), staves, key_changes, diags, steps, ranges }
+    for st in &mut staves {
+        st.part = index;
+    }
+    let content = hash128(&(&parts, &staves));
+    let staves = staves.into_iter().map(Arc::new).collect();
+    PartFinished { part: parts.remove(0), staves, key_changes, diags, steps, ranges, content }
 }
 
 fn whole(input: &WholeInput) -> Whole {
@@ -1174,9 +1183,10 @@ fn whole(input: &WholeInput) -> Whole {
     });
     let finished: Vec<Arc<PartFinished>> = settled
         .iter()
-        .map(|p| {
+        .enumerate()
+        .map(|(index, p)| {
             let cued = full.as_ref().filter(|_| !p.cues.is_empty());
-            finish_part(FinishInput { sources, style, settled: p, concert, end, splits: &splits, measures: &measures, cued })
+            finish_part(FinishInput { sources, style, settled: p, index, concert, end, splits: &splits, measures: &measures, cued })
         })
         .collect();
     merge_diags(cx.diags, sources, finished.iter().map(|p| (&p.diags[..], &p.steps)));
@@ -1189,10 +1199,10 @@ fn whole(input: &WholeInput) -> Whole {
 
     // ── put together ──
     let mut parts = vec![];
-    let mut staves: Vec<Staff> = vec![];
+    let mut staves: Vec<Arc<Staff>> = vec![];
     for p in &finished {
         let first = staves.len();
-        staves.extend(p.staves.iter().cloned().map(|s| Staff { part: parts.len(), ..s }));
+        staves.extend(p.staves.iter().cloned());
         parts.push(Part { staves: first..staves.len(), ..p.part.clone() });
         for t in &p.key_changes {
             let mi = measure_index(&measures, *t);
@@ -1202,9 +1212,14 @@ fn whole(input: &WholeInput) -> Whole {
         }
     }
     let auto_marks = n_auto - opts.first_mark;
+    let contents: Vec<u128> = finished.iter().map(|p| p.content).collect();
     let mut score = Score { header: doc.header.clone(), parts, staves, measures, marks, concert, auto_marks, chords, mark_spans, chord_spans, chord_scopes, condensed: vec![] };
+    // Condensing only depends on the parts and the style, so it need not be
+    // hashed. Named so that a field added later is placed here too.
+    let Score { header, parts: _, staves: _, measures, marks, concert, auto_marks, chords, mark_spans: _, chord_spans: _, chord_scopes, condensed: _ } = &score;
+    let content = hash128(&(style_key, contents, header, measures, marks, concert, auto_marks, chords, chord_scopes));
     if style.condense.enabled {
         crate::condense::condense(&mut score, style);
     }
-    Whole { score, diags, content: OnceLock::new() }
+    Whole { score, diags, content }
 }
