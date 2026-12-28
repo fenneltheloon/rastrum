@@ -215,7 +215,7 @@ tree-sitter highlighting, run `M-x rastrum-install-grammar` once and use
 #emph[Extensions → Install Dev Extension], and pick `editors/zed`. Settings go
 under `lsp.rastrum` in `settings.json` (see the folder's README). Zed has no
 buttons for extensions: copy `editors/zed/tasks.json` into your project's
-`.zed/tasks.json` for preview, export and profile tasks.
+`.zed/tasks.json` for preview, export (PDF, SVG, PNG, MusicXML) and profile tasks.
 
 = JetBrains IDEs
 <jetbrains-ides>
@@ -223,7 +223,7 @@ For highlighting, add `editors/vscode` as a TextMate bundle (#emph[Settings →
 Editor → TextMate Bundles]). For the language server, install the free
 #link("https://plugins.jetbrains.com/plugin/23257-lsp4ij")[LSP4IJ] plugin and import
 `editors/jetbrains/lsp4ij-template` as a custom template. External tools give
-the preview, export and profile commands a menu entry and a toolbar button
+the preview, export (PDF and MusicXML) and profile commands a menu entry and a toolbar button
 (see `editors/jetbrains/README.md`).
 
 = Helix
