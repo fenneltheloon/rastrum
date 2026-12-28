@@ -59,7 +59,7 @@ name gives a warning and falls back to A4.
 `flipped: true` rotates the paper. `width` and `height` override one
 dimension: `#set page(paper: "a4", height: auto)` gives a page as wide as A4 and
 as tall as the music, for scrolling. Without a `paper`, a dimension you leave
-out fits the music.
+out fits the music: see #cross-link("/layout/pages.typ", reference: <auto-size>)[auto size].
 
 On the command line: `--paper letter`, `--paper "230mm x 305mm"`,
 `--paper auto`, `--landscape`.
@@ -84,12 +84,46 @@ are smaller than paper, so narrower margins help:
 = Auto size
 <auto-size>
 Unless a paper size is set, the page is sized to fit the music, which suits
-reading on a screen and examples for documents, slides and web pages. Systems
-are as wide as their content, up to `auto-width` (170mm by default); longer
-music wraps onto more systems, all on one page. Only a movement that starts a
-new page makes another. The title block is as wide as the music, or wider if
-its text needs it. Use `#set page(auto-width: none)` to keep everything on one
-line.
+reading on a screen and examples for documents, slides and web pages. The music
+is one long system, like the galley view of other programs: the page is as wide
+as the system, and no taller than it needs.
+
+#example(page: false, width: 400mm, ```rastrum
+#time(4/4)
+#part(violin)[ e'4 d c b | a2 g | f4 e d c | b1 | e4 f g a | b2 c | d4 c b a | g1 |. ]
+```)
+
+Only what the score itself asks for starts another system: a `#break`,
+#cross-link("/layout/templates.typ", reference: <bars-per-system>)[`bars-per-system`] (which the lead-sheet template
+sets), and a new movement, under its heading. Systems that a `#break` or
+`bars-per-system` ends are all stretched to the width of the widest, so they
+share a right edge; a short last one is not, as on paper. All
+of them are on one page, unless a movement asks for its own with
+`movements.start: page`.
+
+For one long page to scroll down instead, set a width and leave the height
+`auto`. Systems then break and fill that width as they do on paper, but the
+page never ends:
+
+#example(page: true, ```rastrum
+#set page(width: 120mm, height: auto, margin: 6mm)
+#time(4/4)
+#part(violin)[ e'4 d c b | a2 g | f4 e d c | b1 | e4 f g a | b2 c | d4 c b a | g1 |. ]
+```)
+
+`#set page(paper: "a4", height: auto)` does the same at the width of a named
+paper. `height: auto` alone changes nothing on a page that already fits the
+music: without a width there is nothing to break the systems at.
+
+`auto-width` is in between: the widest the music may be before it breaks.
+With `#set page(auto-width: 120mm)`, a short score keeps its own width, and a
+longer one breaks into systems that fill 120 mm. The default is `none`, no limit.
+
+A long score makes a very wide page. Some PDF readers show no page wider than
+200 inches (5.08 m), about 100 to 200 bars; SVG has no such limit, and nor
+does a page with a width.
+
+The title block is as wide as the music, or wider if its text needs it.
 
 Music to print needs a paper size, in the file (`#set page(paper: "a4")`) or on
 the command line (`--paper a4`). So do the settings that work on sheets of
@@ -106,8 +140,8 @@ The margins are narrow, 4 mm on every side, so that the page brings little
 white space of its own; #cross-link("/layout/pages.typ", reference: <margins>)[set them] for more or less, such as
 `margin: 0mm` for none.
 
-Most examples in this book are engraved this way: the box around one is the
-edge of its page. Examples about the page itself are shown on their paper.
+Most examples in this book are engraved this way, with an `auto-width` that
+suits the book: the box around one is the edge of its page. Examples about the page itself are shown on their paper.
 
 #example(page: false, ```rastrum
 #set info(title: [Motif])
@@ -125,7 +159,7 @@ The default is `auto`, for each side on its own: 4 mm when the page
 is #cross-link("/layout/pages.typ", reference: <auto-size>)[sized to fit the music], and 15 mm on
 paper, with 18 mm at the bottom. A fitted page's top or bottom margin is 10 mm where
 something is printed in it: the `copyright` line, or the page numbers and
-running header when movements start new pages. A paper with
+running header when movements start new pages (`movements.start: page`). A paper with
 `height: auto` keeps the margins of paper.
 
 ```rastrum

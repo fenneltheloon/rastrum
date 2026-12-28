@@ -396,7 +396,7 @@ pub fn engrave(doc: &Document, sources: &Sources, opts: &Options, mut diags: Vec
         } else {
             match st.start.as_str() {
                 "page" | "odd-page" | "system" => st.start.clone(),
-                _ if opts.is_part_score() => "system".into(),
+                _ if opts.is_part_score() || page.height_mm.is_none() => "system".into(),
                 _ => "page".into(),
             }
         };
@@ -470,7 +470,7 @@ mod tests {
 
     #[test]
     fn full_score_of_a_work() {
-        let out = engrave(WORK, &Options::default()).unwrap();
+        let out = engrave(&format!("#set page(paper: \"a4\")\n{WORK}"), &Options::default()).unwrap();
         let heads: Vec<&str> = out.movements.iter().map(|m| m.heading.as_str()).collect();
         assert_eq!(heads, ["I. Allegro", "II. Adagio", "III."]);
         assert_eq!(out.labels, ["violin1", "violin2", "viola", "cello"]);
