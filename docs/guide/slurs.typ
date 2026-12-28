@@ -64,6 +64,16 @@ Name slurs with `@name` to let them overlap in any way:
 #part(violin)[ (@phrase c4 (d e) f | g a b c )@phrase | (@a e4 (@b f g )@a a )@b ]
 ```
 
+= One slur or tie
+<one-slur-or-tie>
+`#slur(…)[ … ]` and `#tie(…)` are the long forms, with options for the side, the
+height, the thickness and the line. An editor's slur or tie is dashed. See
+#cross-link("/guide/adjusting.typ")[Adjusting one object].
+
+```rastrum
+#part(violin)[ #slur(dashed)[ c'4 d e f ] | #slur(placement: below, height: 2)[ g f ] e2 #tie(dashed) | e1 |. ]
+```
+
 = Style settings
 <style-settings>
 The `slurs` group sets slur and tie shape: thickness at the middle and ends,

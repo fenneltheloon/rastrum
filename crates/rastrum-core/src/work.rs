@@ -9,9 +9,10 @@
 
 use crate::ast::{self, Command, Document, Item, PartDef, StaffDef};
 use crate::model;
-use crate::render::{MovementOut, Output};
+use crate::render::{LineFx, MovementOut, Output};
 use crate::source::Sources;
 use crate::style::Style;
+use crate::tweak::Tweak;
 use crate::codes::*;
 use crate::diagnostic::Builder;
 use crate::{instruments, Diagnostic, Options};
@@ -160,11 +161,18 @@ fn movement_doc(work: &Document, mi: usize, roster: &[PartDef], sources: &Source
     d
 }
 
-/// The text of an `#attacca` in the movement's music, if any.
-fn attacca(d: &Document) -> Option<Option<String>> {
-    fn scan(items: &[Item]) -> Option<Option<String>> {
-        items.iter().find_map(|i| match i {
-            Item::Cmd { cmd: Command::Attacca(t), .. } => Some(t.clone()),
+/// The text of an `#attacca` in the movement's music, if any, and how it is
+/// adjusted.
+fn attacca(d: &Document) -> Option<(Option<String>, Tweak)> {
+    fn scan(items: &[Item]) -> Option<(Option<String>, Tweak)> {
+        items.iter().enumerate().find_map(|(n, i)| match i {
+            Item::Cmd { cmd: Command::Attacca(t), .. } => {
+                let tweak = match n.checked_sub(1).map(|n| &items[n]) {
+                    Some(Item::Cmd { cmd: Command::TweakNext(t), .. }) => (**t).clone(),
+                    _ => Tweak::default(),
+                };
+                Some((t.clone(), tweak))
+            }
             Item::Tuplet { items, .. } | Item::Grace { items, .. } | Item::Only { items, .. } | Item::Cue { items, .. } | Item::Cadenza { items, .. } => scan(items),
             _ => None,
         })
@@ -213,7 +221,7 @@ struct Built {
     style: Style,
     /// `None`: the player is tacet in it (part scores).
     score: Option<crate::model::Built>,
-    attacca: Option<String>,
+    attacca: Option<(String, Option<LineFx>)>,
     tacet_list: Option<String>,
     /// The rules its texts start with (see [`crate::base_rules`]).
     rules: Vec<crate::rules::RuleOut>,
@@ -312,7 +320,11 @@ fn build_all(doc: &Document, sources: &Sources, opts: &Options, diags: &mut Vec<
         marks += score.auto_marks;
         let tacet_list = (full && style.movements.tacet_list && !tacet_players.is_empty())
             .then(|| format!("{} {}", tacet_players.iter().map(player_name).collect::<Vec<_>>().join(", "), style.movements.tacet_text));
-        let attacca = attacca_text.map(|t| t.unwrap_or_else(|| style.movements.attacca_text.clone()));
+        let attacca = attacca_text.map(|(t, tweak)| {
+            let t = t.unwrap_or_else(|| style.movements.attacca_text.clone());
+            let fx = LineFx::new(&tweak, &t);
+            (t, fx)
+        });
         let rules = crate::base_rules(&dd);
         out.push(Built { index: mi, opts: oo, style, score: Some(score), attacca, tacet_list, rules, doc: Some(dd) });
     }
@@ -413,7 +425,8 @@ pub fn engrave(doc: &Document, sources: &Sources, opts: &Options, mut diags: Vec
             tacet,
             tacet_text: st.tacet_text.clone(),
             tacet_list: b.tacet_list.clone(),
-            attacca: b.attacca.clone(),
+            attacca: b.attacca.as_ref().map(|a| a.0.clone()),
+            attacca_fx: b.attacca.as_ref().and_then(|a| a.1.clone()),
             heading_size: st.heading_size,
             heading_align: st.heading_align.clone(),
             gap: st.gap,

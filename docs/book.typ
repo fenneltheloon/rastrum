@@ -54,6 +54,7 @@
     - #chapter("guide/text.typ")[Staff and system text]
     - #chapter("guide/marks.typ")[Tempo and rehearsal marks]
     - #chapter("guide/repeats.typ")[Repeats and endings]
+    - #chapter("guide/adjusting.typ")[Adjusting one object]
     - #chapter("guide/variables.typ")[Variables]
     - #chapter("guide/movements.typ")[Movements]
     - #chapter("guide/multi-file.typ")[Multi-file projects]

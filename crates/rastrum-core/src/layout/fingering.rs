@@ -12,6 +12,7 @@ use crate::fingering::{Finger, Part, Side};
 use crate::glyphs::glyph;
 use crate::model::{Dir, Event};
 use crate::render::{markup_plain, text_width, Canvas};
+use crate::tweak;
 
 /// One piece of a fingering row: text or a glyph, and its width.
 enum Piece {
@@ -25,7 +26,7 @@ const CAP: f64 = 0.72;
 impl Engraver<'_> {
     /// Text size of a fingering.
     fn finger_size(&self, f: &Finger) -> f64 {
-        let base = self.st.fingering.size;
+        let base = self.st.fingering.size * tweak::size(&f.tweak);
         match &f.markup {
             Some(m) => self.markup_size(m, base),
             None => base,
@@ -182,6 +183,7 @@ impl Engraver<'_> {
         let rh = Self::row_height(f, size);
         let step = rh + 0.15 * size;
         let mut near = edge;
+        let mark = c.mark();
         // Stacked valves: the first valve nearest the note going down, the
         // last nearest the note going up; rows are listed from the top.
         let order: Vec<&Vec<Piece>> = if up { rows.iter().rev().collect() } else { rows.iter().collect() };
@@ -198,6 +200,7 @@ impl Engraver<'_> {
             self.draw_finger_row(c, f, row, cx, baseline, size, up);
             near += if up { -step } else { step };
         }
+        c.adjust(&mark, tweak::rest(&f.tweak).as_ref(), Some((cx, edge)));
         near - if up { -0.15 * size } else { 0.15 * size }
     }
 
@@ -252,7 +255,7 @@ impl Engraver<'_> {
                     let rows = self.finger_rows(f, size);
                     if let Some(row) = rows.first() {
                         let bl = if f.circled { base - fh / 2.0 + size * 0.33 } else { base };
-                        self.draw_finger_row(c, f, row, fx, bl, size, true);
+                        c.tweaked(tweak::rest(&f.tweak).as_ref(), None, |c| self.draw_finger_row(c, f, row, fx, bl, size, true));
                     }
                 }
             }

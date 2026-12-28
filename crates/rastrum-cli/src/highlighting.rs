@@ -95,6 +95,11 @@ const CASES: &[(&str, &str, &str)] = &[
     ("#lyrics[ a- bed ]", "a", "string.unquoted.lyric"),
     ("#chords[ Bb7(#9)/F s2 ]", "Bb7(#9)/F", "string.unquoted.chord"),
     ("#let changes = [ Cmaj7 c8[ d] F ped ] e", "F ped", "string.unquoted.chord"),
+    ("#lyrics[ a #lyric(color: red)[bed] c ]", "color", "variable.parameter.option"),
+    ("#lyrics[ a #lyric(color: red)[bed] c ]", "bed", "string.unquoted.lyric"),
+    ("#lyrics[ a #lyric(color: red)[bed] c ]", "c ", "string.unquoted.lyric"),
+    ("#chords[ #chord-symbol(dy: -1)[Bb7(#9)] s1 ]", "dy", "variable.parameter.option"),
+    ("#chords[ #chord-symbol(dy: -1)[Bb7(#9)] s1 ]", "Bb7(#9)", "string.unquoted.chord"),
     // Notes and what is attached to them.
     ("f#4", "#", "constant.character.accidental"),
     ("c4_ d", "_", "keyword.operator.articulation"),
@@ -111,8 +116,17 @@ const CASES: &[(&str, &str, &str)] = &[
     ("#part(piano)[ #staff[ c1 ] #dynamics[ 2 mf 2 ] #staff[ e1 ] ]", "mf", "support.function.dynamic"),
     ("#part(piano)[ #staff[ c1 ] #dynamics[ 2 mf 2 ] #staff[ e1 ] ]", "e", "variable.parameter.pitch"),
     ("/* a /* b */ c */ d", "d", "variable.parameter.pitch"),
-    // `#ped` takes no arguments, so this is a slur; `#line` takes some.
-    ("g4 #ped( d e)", "(", "keyword.operator.slur"),
+    // Touching a command, `(` holds its options; a slur has a space.
+    ("g4 #ped(d e)", "(", "punctuation"),
+    ("g4 #ped (d e)", "(", "keyword.operator.slur"),
+    ("g4 ped (d e)", "(", "keyword.operator.slur"),
+    ("g4 #ped(scale: 1.2) d", "scale", "variable.parameter.option"),
+    ("g4 #p (d e)", "(", "keyword.operator.slur"),
+    ("g4 #p(rotate: 0.2rad) d", "0.2rad", "constant.numeric"),
+    ("g4 #fermata(long) d", "long", "support.constant.property-value"),
+    ("<c# #accidental(dx: -1) e>", "dx", "variable.parameter.option"),
+    ("#slur(dashed)[ c4 d ]", "dashed", "support.constant.property-value"),
+    ("#slur(dashed)[ c4 d ]", "c", "variable.parameter.pitch"),
     ("g4 #line(dashed) d", "dashed", "support.constant.property-value"),
     // A command glued to a note is an error (issue #11).
     ("c4#p", "#p", "invalid.illegal"),
@@ -163,10 +177,18 @@ fn highlights_every_command() {
         if c.scope != Scope::Structure && n.starts_with(|c: char| c.is_ascii_alphabetic()) && !["set", "show"].contains(&n) {
             check(format!("c4 {n} d"), n, &command);
         }
-        if c.takes_args() && !["set", "show"].contains(&n) {
+        if c.is_mark() {
+            // Its options are named, mostly. A
+            // syllable and a chord symbol have cases of their own.
+            let src = match n {
+                "lyric" | "chord-symbol" => continue,
+                _ => format!("c4 #{n}(color: deadbeef) d"),
+            };
+            check(src, "deadbeef", &["support.constant.property-value"]);
+        } else if c.takes_args() && !["set", "show"].contains(&n) {
             check(format!("c4 #{n}(deadbeef) d"), "deadbeef", &["support.constant.property-value", "entity.name.type.label"]);
         }
-        if c.body == Body::Text && n != "lyrics" {
+        if c.body == Body::Text && !["lyrics", "lyric", "chord-symbol"].contains(&n) {
             check(format!("c4 #{n}[deadbeef] d"), "deadbeef", &["string.unquoted.content"]);
         }
     }

@@ -746,3 +746,6 @@ out the system-wide line alone.
 A bar with a chord symbol is never part of a multi-bar rest. Cues show the
 cued part's chord symbols, at cue size, when `cues.chord-symbols` is on: see
 #cross-link("/guide/cues.typ", reference: <chord-symbols-in-a-cue>)[Chord symbols in a cue].
+
+To change one symbol, write it as `#chord-symbol(color: red)[C7]`: see
+#cross-link("/guide/adjusting.typ", reference: <lyrics-and-chord-symbols>)[Adjusting one object].

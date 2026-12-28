@@ -112,3 +112,7 @@ those:
   [`tuplets.bracket-thickness`],
   [line thickness],
 )
+
+One tuplet takes `number`, `bracket` and `placement`, and the options of every
+object: `#tuplet(3, bracket: always, number: none)[ … ]`. See
+#cross-link("/guide/adjusting.typ", reference: <slurs-ties-tuplets>)[Adjusting one object].

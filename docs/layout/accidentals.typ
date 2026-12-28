@@ -489,6 +489,16 @@ group:
 #part(clarinet)[ b4 c d e | f g a b ]
 ```
 
+= One accidental
+<one-accidental>
+`#accidental` after a note adjusts its accidental: `parentheses: true` or
+`brackets: true` (an editor's accidental), its size, place and colour. See
+#cross-link("/guide/adjusting.typ", reference: <notes-and-their-parts>)[Adjusting one object].
+
+```rastrum
+#part(violin)[ c#'4 #accidental(brackets: true) d eb #accidental(parentheses: true) f |. ]
+```
+
 = All settings
 <all-settings>
 #style-reference(arg: "accidentals")

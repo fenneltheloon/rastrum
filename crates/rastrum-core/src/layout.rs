@@ -19,6 +19,7 @@ use crate::render::{text_width, Canvas, Drawn, Enclosure, Output, PageOut, Syste
 use crate::rules::FieldValue;
 use crate::salzedo::SignPlace;
 use crate::style::Style;
+use crate::tweak::{self, Obj, Tweak};
 use crate::Options;
 
 mod places;
@@ -131,21 +132,34 @@ fn acc_glyph(alter: i8) -> &'static str {
 /// Gap between the natural and the accidental of an archaic cancellation.
 const NATURAL_GAP: f64 = 0.08;
 
+/// What goes round a head's accidental: parentheses, or the brackets of an
+/// editor's accidental, `#accidental(brackets: true)`, and how far they stand
+/// off it: brackets touch it otherwise.
+fn acc_enclosure(h: &crate::model::Head) -> Option<(&'static str, &'static str, f64)> {
+    if h.acc.as_ref().is_some_and(|t| t.flag("brackets") == Some(true)) {
+        Some(("accidentalBracketLeft", "accidentalBracketRight", 0.1))
+    } else {
+        h.cautionary.then_some(("accidentalParensLeft", "accidentalParensRight", 0.0))
+    }
+}
+
 /// Width of a head's printed accidental: the glyph, an archaic natural in
 /// front of it and parentheses around it.
 fn acc_width(h: &crate::model::Head, asc: f64) -> f64 {
     let Some(alter) = h.accidental else { return 0.0 };
-    acc_lead(h, asc) + glyph(acc_glyph(alter)).width() * asc + if h.cautionary { glyph("accidentalParensRight").width() * asc } else { 0.0 }
+    let size = asc * tweak::size(&h.acc);
+    acc_lead(h, asc) + glyph(acc_glyph(alter)).width() * size + acc_enclosure(h).map_or(0.0, |(_, r, gap)| (glyph(r).width() + gap) * size)
 }
 
 /// Distance from the left edge of a head's accidental to the accidental glyph.
 fn acc_lead(h: &crate::model::Head, asc: f64) -> f64 {
+    let size = asc * tweak::size(&h.acc);
     let mut l = 0.0;
     if h.natural_prefix {
-        l += glyph("accidentalNatural").width() * asc + NATURAL_GAP;
+        l += glyph("accidentalNatural").width() * size + NATURAL_GAP;
     }
-    if h.cautionary {
-        l += glyph("accidentalParensLeft").width() * asc;
+    if let Some((left, _, gap)) = acc_enclosure(h) {
+        l += (glyph(left).width() + gap) * size;
     }
     l
 }
@@ -191,21 +205,30 @@ fn draw_accidental(c: &mut Canvas, h: &crate::model::Head, ax: f64, asc: f64) {
     let Some(alter) = h.accidental else { return };
     let ag = acc_glyph(alter);
     let y = ypos(h.pos);
-    let mut lx = ax;
-    if h.natural_prefix {
-        lx -= glyph("accidentalNatural").width() * asc + NATURAL_GAP;
-        c.glyph_scaled("accidentalNatural", lx, y, asc, asc);
-    }
-    c.glyph_scaled(ag, ax, y, asc, asc);
-    if h.cautionary {
-        c.glyph_scaled("accidentalParensLeft", lx - glyph("accidentalParensLeft").width() * asc, y, asc, asc);
-        c.glyph_scaled("accidentalParensRight", ax + glyph(ag).width() * asc, y, asc, asc);
-    }
+    let anchor = (ax - acc_lead(h, asc) + acc_width(h, asc), y);
+    let asc = asc * tweak::size(&h.acc);
+    c.tweaked(tweak::rest(&h.acc).as_ref(), Some(anchor), |c| {
+        let mut lx = ax;
+        if h.natural_prefix {
+            lx -= glyph("accidentalNatural").width() * asc + NATURAL_GAP;
+            c.glyph_scaled("accidentalNatural", lx, y, asc, asc);
+        }
+        c.glyph_scaled(ag, ax, y, asc, asc);
+        if let Some((left, right, gap)) = acc_enclosure(h) {
+            c.glyph_scaled(left, lx - (glyph(left).width() + gap) * asc, y, asc, asc);
+            c.glyph_scaled(right, ax + (glyph(ag).width() + gap) * asc, y, asc, asc);
+        }
+    });
 }
 
-fn art_glyph(a: Articulation, above: bool) -> Option<&'static str> {
+/// The sign of an articulation or ornament; `t` may choose one of its shapes.
+fn art_glyph(a: Articulation, above: bool, t: Option<&Tweak>) -> Option<&'static str> {
     use Articulation::*;
+    let shape = t.and_then(|t| t.opt(if a == Turn { "style" } else { "shape" }));
     Some(match (a, above) {
+        (Fermata, _) if fermata_shape(shape, above).is_some() => fermata_shape(shape, above)?,
+        (Turn, _) if shape == Some("inverted") => "ornamentTurnInverted",
+        (Turn, _) if shape == Some("slashed") => "ornamentTurnSlash",
         (Staccato, true) => "articStaccatoAbove",
         (Staccato, false) => "articStaccatoBelow",
         (Tenuto, true) => "articTenutoAbove",
@@ -233,6 +256,65 @@ fn art_glyph(a: Articulation, above: bool) -> Option<&'static str> {
     })
 }
 
+fn fermata_shape(shape: Option<&str>, above: bool) -> Option<&'static str> {
+    Some(match (shape?, above) {
+        ("short", true) => "fermataShortAbove",
+        ("short", false) => "fermataShortBelow",
+        ("long", true) => "fermataLongAbove",
+        ("long", false) => "fermataLongBelow",
+        ("very-short", true) => "fermataVeryShortAbove",
+        ("very-short", false) => "fermataVeryShortBelow",
+        ("very-long", true) => "fermataVeryLongAbove",
+        ("very-long", false) => "fermataVeryLongBelow",
+        ("short-henze", true) => "fermataShortHenzeAbove",
+        ("short-henze", false) => "fermataShortHenzeBelow",
+        ("long-henze", true) => "fermataLongHenzeAbove",
+        ("long-henze", false) => "fermataLongHenzeBelow",
+        _ => return None,
+    })
+}
+
+/// The breath marks and caesuras, which go after the note: the sign, and how
+/// far above the staff's top line its origin is.
+fn break_glyph(a: Articulation, t: Option<&Tweak>) -> Option<(&'static str, f64)> {
+    let shape = t.and_then(|t| t.opt("shape"));
+    Some(match a {
+        Articulation::Breath | Articulation::Retake => (
+            match shape {
+                Some("tick") => "breathMarkTick",
+                Some("upbow") => "breathMarkUpbow",
+                Some("salzedo") => "breathMarkSalzedo",
+                _ => "breathMarkComma",
+            },
+            0.6,
+        ),
+        Articulation::Caesura => (
+            match shape {
+                Some("short") => "caesuraShort",
+                Some("thick") => "caesuraThick",
+                Some("curved") => "caesuraCurved",
+                Some("single") => "caesuraSingleStroke",
+                _ => "caesura",
+            },
+            0.0,
+        ),
+        _ => return None,
+    })
+}
+
+/// The accidentals an ornament shows: of its lower and of its upper note.
+fn ornament_accidentals(a: Articulation, e: &Event, t: Option<&Tweak>) -> (Option<i8>, Option<i8>) {
+    let read = |name: &str| match t.and_then(|t| t.opt(name))? {
+        "double-flat" => Some(-2),
+        "flat" => Some(-1),
+        "natural" => Some(0),
+        "sharp" => Some(1),
+        "double-sharp" => Some(2),
+        _ => None,
+    };
+    (read("lower"), if a == Articulation::Trill { e.trill_acc } else { read("upper") })
+}
+
 /// Stacking order of the marks beyond the staff, from the note outwards:
 /// bowings and other string and brass signs, then ornaments, then fermatas.
 fn art_far_rank(a: Articulation) -> u8 {
@@ -242,6 +324,12 @@ fn art_far_rank(a: Articulation) -> u8 {
         Fermata => 2,
         _ => 1,
     }
+}
+
+/// The adjustment of an event's stem but for its size, which its length and
+/// thickness take up.
+fn stem_rest(e: &Event) -> Option<Tweak> {
+    e.tweak(Obj::Stem).map(Tweak::unscaled)
 }
 
 /// Articulations that sit next to the notehead (vs. above the staff).
@@ -309,6 +397,35 @@ struct GraceLayout {
     acc_dx: Vec<Vec<Option<f64>>>,
     /// Room for all of them, with the gap before the main note.
     width: f64,
+}
+
+/// How far the marks of a note go on one side of it.
+struct Side {
+    /// Where the next mark next to the notehead goes.
+    close: f64,
+    /// Where the next mark beyond the staff goes.
+    far: f64,
+    /// Where fingerings may start.
+    edge: f64,
+}
+
+/// How the beam over `events` is adjusted: `#beam(…)` at any of them.
+fn beam_tweak<'v>(v: &'v crate::model::Voice, events: &[usize]) -> Option<&'v Tweak> {
+    events.iter().find_map(|&i| v.events[i].tweak(Obj::Beam))
+}
+
+/// Draw a tie or slur from (`x1`, `y1`) to (`x2`, `y2`), arched by `h`, as `t`
+/// adjusts it. `mid` and `end` are its thickness in the middle and at its ends.
+#[allow(clippy::too_many_arguments)]
+fn draw_curve(c: &mut Canvas, t: Option<&Tweak>, x1: f64, y1: f64, x2: f64, y2: f64, h: f64, mid: f64, end: f64) {
+    let own = |name: &str| t.and_then(|t| t.number(name));
+    let h = own("height").map_or(h, |v| v.abs().copysign(h));
+    let mid = own("thickness").unwrap_or(mid);
+    c.tweaked(t, None, |c| match t.and_then(|t| t.opt("style")) {
+        Some("dashed") => c.curve_dashed(x1, y1, x2, y2, h, mid * 0.7, 0.8, 0.5),
+        Some("dotted") => c.curve_dashed(x1, y1, x2, y2, h, mid * 0.8, mid * 0.8, mid * 2.0),
+        _ => c.curve(x1, y1, x2, y2, h, mid, end),
+    });
 }
 
 #[derive(Clone, Debug)]
@@ -639,7 +756,8 @@ impl<'a> Engraver<'a> {
 
     /// The colour of an event's notes or rest: set in music, or `notes.color`.
     fn note_color(&self, e: &Event) -> Option<String> {
-        Style::color(e.look.color.as_deref().unwrap_or(&self.st.notes.color))
+        let own = e.tweak(Obj::Event).and_then(|t| t.color.clone());
+        own.or_else(|| Style::color(e.look.color.as_deref().unwrap_or(&self.st.notes.color)))
     }
 
     /// A notehead's own colour, if it has one: `#notehead(color: …)`, set in
@@ -674,9 +792,28 @@ impl<'a> Engraver<'a> {
         st.voices[vi].slot.unwrap_or(vi).is_multiple_of(2)
     }
 
-    /// Size of an event relative to normal notes (cue notes are smaller).
+    /// Size of an event relative to normal notes (cue notes are smaller, and
+    /// `#note(scale: …)` changes it).
     fn k(e: &Event) -> f64 {
-        e.cue.unwrap_or(1.0)
+        let own = if Self::carries(e) { e.tweak(Obj::Event).map_or(1.0, Tweak::size) } else { 1.0 };
+        e.cue.unwrap_or(1.0) * own
+    }
+
+    /// Whether a note's adjustment moves and sizes what belongs to it, its
+    /// stem, beam and marks. A rest is adjusted as it was drawn.
+    fn carries(e: &Event) -> bool {
+        matches!(e.kind, EvKind::Note | EvKind::Slash)
+    }
+
+    /// What is left to do to an event drawn at its size ([`Self::k`]) and
+    /// place ([`Self::ex`]).
+    fn event_tweak(e: &Event) -> Option<Tweak> {
+        e.tweak(Obj::Event).map(|t| if Self::carries(e) { Tweak { dx: 0.0, ..t.rest() } } else { t.clone() })
+    }
+
+    /// How far `#note(…)` moves an event's notes.
+    fn moved(e: &Event) -> (f64, f64) {
+        e.tweak(Obj::Event).filter(|_| Self::carries(e)).map_or((0.0, 0.0), |t| (t.dx, t.dy))
     }
 
     // ── voice activity ──────────────────────────────────────────────────
@@ -918,7 +1055,12 @@ impl<'a> Engraver<'a> {
         beam_event_groups(st, vi, &self.st.beams)
             .into_iter()
             .map(|g| {
-                let forced = g.iter().find_map(|&i| v.events[i].stem);
+                let beam = |&i: &usize| match v.events[i].tweak(Obj::Beam)?.opt("direction")? {
+                    "up" => Some(Dir::Up),
+                    "down" => Some(Dir::Down),
+                    _ => None,
+                };
+                let forced = g.iter().find_map(beam).or_else(|| g.iter().find_map(|&i| v.events[i].stem));
                 let m = v.events[g[0]].measure;
                 let shared = g.iter().any(|&i| self.shapes[si][vi][i].shared);
                 let dir = if let Some(d) = forced {
@@ -1117,11 +1259,12 @@ impl<'a> Engraver<'a> {
     /// each string, in columns where their accidentals would touch.
     fn lever_layout(&self, si: usize, e: &Event) -> Option<LeverLayout> {
         let st = &self.s.staves[si];
-        let strings = e.levers.as_ref()?.diamonds(self.st);
+        let levers = e.levers.as_ref()?;
+        let strings = levers.diamonds(self.st);
         if strings.is_empty() || st.percussion || st.tab.is_some() {
             return None;
         }
-        let k = self.st.levers.scale * Self::k(e);
+        let k = self.st.levers.scale * Self::k(e) * tweak::size(&levers.tweak);
         let asc = self.st.notes.accidental_scale * k;
         let middle = st.clef_at(e.time).info().middle;
         let mut columns: Vec<Vec<(i32, i8)>> = vec![];
@@ -1151,13 +1294,15 @@ impl<'a> Engraver<'a> {
     /// lever to move, not a note to play.
     fn draw_levers(&self, c: &mut Canvas, x: f64, e: &Event, at: (usize, usize, usize)) {
         let Some(l) = self.lever_layout(at.0, e) else { return };
-        let k = self.st.levers.scale * Self::k(e);
+        let own = e.levers.as_ref().and_then(|l| l.tweak.as_deref());
+        let k = self.st.levers.scale * Self::k(e) * own.map_or(1.0, Tweak::size);
         let asc = self.st.notes.accidental_scale * k;
         let x = x + self.shapes[at.0][at.1][at.2].levers;
         let st = &self.s.staves[at.0];
         let top_line = staff_half_height(st) as i32 * 2;
         let (ext, t) = (self.st.staves.ledger_line_extension * k, self.st.staves.ledger_line_thickness);
         let from = c.boxes.len();
+        let mark = c.mark();
         for (pos, alter, ax, hx) in l.marks {
             let (hx, w) = (x + hx, glyph(LEVER_DIAMOND).width() * k);
             for p in (top_line + 2..=pos.max(-pos)).step_by(2) {
@@ -1167,6 +1312,7 @@ impl<'a> Engraver<'a> {
             c.glyph_scaled(acc_glyph(alter), x + ax, ypos(pos), asc, asc);
             c.glyph_scaled(LEVER_DIAMOND, hx, ypos(pos), k, k);
         }
+        c.adjust(&mark, own.map(Tweak::rest).as_ref(), None);
         c.link_to(from, at, Drawn::HarpLevers);
     }
 
@@ -1174,9 +1320,10 @@ impl<'a> Engraver<'a> {
     fn grace_layout(&self, e: &Event) -> GraceLayout {
         let ns = &self.st.notes;
         let gs = ns.grace_scale * Self::k(e);
-        let hw = self.head_w(3) * gs;
         let mut l = GraceLayout { head_x: vec![], acc_dx: vec![], width: 0.0 };
         for (i, g) in e.graces.iter().enumerate() {
+            let gs = gs * tweak::size(&g.tweak);
+            let hw = self.head_w(3) * gs;
             let (dx, left) = stack_accidentals(&g.heads, |_| true, -ns.accidental_gap * gs, ns.accidental_scale * gs);
             // Accidentals may use the gap after the grace note before them, up
             // to its ledger lines.
@@ -2500,7 +2647,7 @@ impl<'a> Engraver<'a> {
     /// x of an event's notehead origin (including any voice offset).
     fn ex(&self, plan: &SystemPlan, si: usize, vi: usize, ei: usize) -> f64 {
         let e = &self.s.staves[si].voices[vi].events[ei];
-        self.x_of(plan, e.time, e.measure) + self.shapes[si][vi][ei].x_off
+        self.x_of(plan, e.time, e.measure) + self.shapes[si][vi][ei].x_off + Self::moved(e).0
     }
 
     fn unit_end_x(&self, plan: &SystemPlan, ui: usize) -> f64 {
@@ -2962,9 +3109,9 @@ impl<'a> Engraver<'a> {
                 let (top, bottom) = self.reach(mids, &idx);
                 // The dots of a start repeat are on the staves that go on.
                 let (ms, sts) = span_mids(&self.at_barline(a, b, vis, end, kind != BarType::RepeatStart, kind == BarType::RepeatStart));
-                let from = c.boxes.len();
+                let from = c.mark();
                 self.barline(c, x, top, bottom, kind, &ms, &sts);
-                self.link_barline(c, from, end, idx.iter().copied(), mids);
+                self.link_barline(c, &from, end, idx.iter().copied(), mids);
             }
         }
         // Start-repeat at the beginning of the system.
@@ -2978,9 +3125,9 @@ impl<'a> Engraver<'a> {
                 }
                 let (ms, sts) = span_mids(&idx);
                 let (top, bottom) = self.reach(mids, &idx);
-                let from = c.boxes.len();
+                let from = c.mark();
                 self.barline(c, x0 + rx, top, bottom, BarType::RepeatStart, &ms, &sts);
-                self.link_barline(c, from, start, idx.iter().copied(), mids);
+                self.link_barline(c, &from, start, idx.iter().copied(), mids);
             }
         }
         // Double barlines before key changes inside bars: through each run of
@@ -3059,18 +3206,20 @@ impl<'a> Engraver<'a> {
                     let (top, bottom) = self.reach(mids, &idx);
                     let ms: Vec<f64> = idx.iter().map(|&i| mids[i]).collect();
                     let sts: Vec<&Staff> = idx.iter().map(|&i| &*s.staves[i]).collect();
-                    let from = c.boxes.len();
+                    let from = c.mark();
                     self.barline(c, x, top, bottom, kind, &ms, &sts);
-                    self.link_barline(c, from, t, idx.iter().copied(), mids);
+                    self.link_barline(c, &from, t, idx.iter().copied(), mids);
                 }
             }
         }
     }
 
-    /// Link the barline at time `t` drawn since `from` to where each of the
-    /// `staves` it crosses writes it: one link per staff, over that staff.
-    fn link_barline(&self, c: &mut Canvas, from: usize, t: Frac, staves: impl Iterator<Item = usize>, mids: &[f64]) {
-        let drawn = c.boxes[from.min(c.boxes.len())..].to_vec();
+    /// Adjust the barline at time `t` drawn since `from`, and link it to where
+    /// each of the `staves` it crosses writes it: one link per staff, over
+    /// that staff.
+    fn link_barline(&self, c: &mut Canvas, from: &crate::render::Mark, t: Frac, staves: impl Iterator<Item = usize>, mids: &[f64]) {
+        c.adjust(from, tweak::at(&self.s.tweaks, t, Obj::Barline), None);
+        let drawn = c.boxes[from.boxes()..].to_vec();
         let Some(x0) = drawn.iter().map(|b| b[0]).reduce(f64::min) else { return };
         let x1 = drawn.iter().map(|b| b[2]).fold(f64::NEG_INFINITY, f64::max);
         for si in staves {
@@ -3211,7 +3360,10 @@ impl<'a> Engraver<'a> {
         // A bar that goes on from the system before (Gould, p. 490).
         let label = if self.s.measures[mi].split_start && bn.split_bars != "plain" { format!("({n})") } else { n.to_string() };
         c.linked((si, 0, 0), Drawn::BarNumber(mi), |c| {
-            c.with_fields(&[("number", FieldValue::Int(n as i64))], |c| c.enclosed_text(self.s.measures[mi].number_scope, x, y, label, bn.size, anchor, style, "measure-number", bn.enclosure.as_str(), 0.12, 0.35))
+            c.with_fields(&[("number", FieldValue::Int(n as i64))], |c| {
+                let own = tweak::at(&self.s.tweaks, self.s.measures[mi].start, Obj::BarNumber);
+                c.tweaked(own, Some((x, y)), |c| c.enclosed_text(self.s.measures[mi].number_scope, x, y, label, bn.size, anchor, style, "measure-number", bn.enclosure.as_str(), 0.12, 0.35))
+            })
         });
     }
 
@@ -3220,38 +3372,41 @@ impl<'a> Engraver<'a> {
         let s = self.s;
         let st = &s.staves[si];
         let half = staff_half_height(st);
-        if (is_top || self.st.bar_numbers.staves == "all") && self.st.bar_numbers.show != "none" {
-            let y = -half.max(2.0) - 1.6;
-            let mode = self.st.bar_numbers.show.as_str();
-            let hide_split = |mi: usize| s.measures[mi].split_start && self.st.bar_numbers.split_bars == "none"
-                // A pickup after the start of the music is not counted.
-                || mi > 0 && s.measures[mi].pickup;
-            if !plan.first && mode == "system" && !hide_split(m_first) {
-                self.draw_bar_number(c, si, m_first, x0, y, s.measures[m_first].number, "start");
+        if !is_top && self.st.bar_numbers.staves != "all" {
+            return;
+        }
+        let y = -half.max(2.0) - 1.6;
+        let mode = self.st.bar_numbers.show.as_str();
+        let hide_split = |mi: usize| s.measures[mi].split_start && self.st.bar_numbers.split_bars == "none"
+            // A pickup after the start of the music is not counted.
+            || mi > 0 && s.measures[mi].pickup;
+        let interval = self.st.bar_numbers.interval.max(1) as i32;
+        // Whether the settings ask for a bar's number.
+        let asked = |mi: usize| match mode {
+            "system" => mi == m_first && !plan.first && !hide_split(mi),
+            "interval" | "all" => {
+                let n = s.measures[mi].number;
+                let piece_start = mi == 0 || (mi == 1 && s.measures[0].pickup);
+                !piece_start && n > 0 && (mode == "all" || n % interval == 0) && !hide_split(mi)
+                    // The rest of a divided bar is numbered only at a system start.
+                    && (!s.measures[mi].split_start || mi == m_first)
             }
-            if mode == "interval" || mode == "all" {
-                let iv = self.st.bar_numbers.interval.max(1) as i32;
-                for ui in plan.units.clone() {
-                    for mi in self.units[ui].first..=self.units[ui].last {
-                        let n = s.measures[mi].number;
-                        let piece_start = mi == 0 || (mi == 1 && s.measures[0].pickup);
-                        if piece_start || n <= 0 || (mode == "interval" && n % iv != 0) || hide_split(mi) {
-                            continue;
-                        }
-                        // The rest of a divided bar is numbered only at a system start.
-                        if s.measures[mi].split_start && mi != m_first {
-                            continue;
-                        }
-                        if mi == m_first {
-                            self.draw_bar_number(c, si, mi, x0, y, n, "start");
-                        } else if mi == self.units[ui].first {
-                            self.draw_bar_number(c, si, mi, plan.unit_x[ui - plan.units.start] - self.units[ui].change_width, y, n, "middle");
-                        }
-                    }
-                }
+            _ => false,
+        };
+        for ui in plan.units.clone() {
+            // Bars inside a multi-bar rest have no place of their own.
+            let mi = self.units[ui].first;
+            let own = tweak::at(&s.tweaks, s.measures[mi].start, Obj::BarNumber).and_then(|t| t.flag("show"));
+            if !own.unwrap_or_else(|| asked(mi)) {
+                continue;
+            }
+            let n = s.measures[mi].number;
+            if mi == m_first {
+                self.draw_bar_number(c, si, mi, x0, y, n, "start");
+            } else {
+                self.draw_bar_number(c, si, mi, plan.unit_x[ui - plan.units.start] - self.units[ui].change_width, y, n, "middle");
             }
         }
-
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -3288,7 +3443,7 @@ impl<'a> Engraver<'a> {
                 let mi = s.measure_at(g.0);
                 let clef = st.clef_at(g.0);
                 let kx = self.clef_change_x(plan, si, g.0, mi, clef) + clef.change_width() + 0.3;
-                c.linked((si, 0, 0), Drawn::Key(g.0), |c| self.draw_key(c, kx, key, None, clef));
+                c.linked((si, 0, 0), Drawn::Key(g.0), |c| c.tweaked(tweak::at(&st.tweaks, g.0, Obj::Key), None, |c| self.draw_key(c, kx, key, None, clef)));
             }
         }
         // Prefix: clef, key, time (an ossia staff's only where it is there).
@@ -3297,17 +3452,17 @@ impl<'a> Engraver<'a> {
         let clef = st.clef_at(m0.start);
         let ci = clef.info();
         if at_start {
-            c.linked((si, 0, 0), Drawn::Clef(m0.start), |c| c.glyph(ci.glyph, x0 + pf.clef_x, ypos(ci.glyph_pos)));
+            c.linked((si, 0, 0), Drawn::Clef(m0.start), |c| c.tweaked(tweak::at(&st.tweaks, m0.start, Obj::Clef), Some((x0 + pf.clef_x, ypos(ci.glyph_pos))), |c| c.glyph(ci.glyph, x0 + pf.clef_x, ypos(ci.glyph_pos))));
         }
         let key = st.key_at(m0.start);
         if key.fifths() != 0 && at_start {
-            c.linked((si, 0, 0), Drawn::Key(m0.start), |c| self.draw_key(c, x0 + pf.key_x, key, None, clef));
+            c.linked((si, 0, 0), Drawn::Key(m0.start), |c| c.tweaked(tweak::at(&st.tweaks, m0.start, Obj::Key), None, |c| self.draw_key(c, x0 + pf.key_x, key, None, clef)));
         }
         let b0 = &st.bars[st.bar_at(m0.start)];
         if at_start && (plan.first || (b0.show_time && b0.start == m0.start)) {
             let tw = self.max_time_width(m0.start);
             let w = time_sig_width(&b0.time);
-            c.linked((si, 0, 0), Drawn::Time(b0.start), |c| self.draw_time(c, x0 + pf.time_x + (tw - w) / 2.0, &b0.time));
+            c.linked((si, 0, 0), Drawn::Time(b0.start), |c| c.tweaked(tweak::at(&st.tweaks, b0.start, Obj::Time), None, |c| self.draw_time(c, x0 + pf.time_x + (tw - w) / 2.0, &b0.time)));
         }
 
         // Bar numbers.
@@ -3327,7 +3482,7 @@ impl<'a> Engraver<'a> {
             let b = &st.bars[bi];
             if self.shows_keys(u.first) {
                 if b.start == m.start && b.key_change && !places::starts(st, m.start) {
-                    cx = c.linked((si, 0, 0), Drawn::Key(m.start), |c| self.draw_key(c, cx, st.keys[bi], Some(st.keys[bi.saturating_sub(1)]), st.clef_at(m.start)));
+                    cx = c.linked((si, 0, 0), Drawn::Key(m.start), |c| c.tweaked(tweak::at(&st.tweaks, m.start, Obj::Key), None, |c| self.draw_key(c, cx, st.keys[bi], Some(st.keys[bi.saturating_sub(1)]), st.clef_at(m.start))));
                     cx += 0.6;
                 } else {
                     let maxk = s.staves.iter().map(|o| o.key_at(m.start).fifths().abs()).max().unwrap_or(0);
@@ -3336,7 +3491,7 @@ impl<'a> Engraver<'a> {
             }
             if b.show_time && b.start == m.start {
                 let w = time_sig_width(&b.time);
-                c.linked((si, 0, 0), Drawn::Time(b.start), |c| self.draw_time(c, cx + (self.max_time_width(m.start) - w) / 2.0, &b.time));
+                c.linked((si, 0, 0), Drawn::Time(b.start), |c| c.tweaked(tweak::at(&st.tweaks, b.start, Obj::Time), None, |c| self.draw_time(c, cx + (self.max_time_width(m.start) - w) / 2.0, &b.time)));
             }
         }
         // Time signatures after this staff's own barlines inside polymetric stretches.
@@ -3349,7 +3504,7 @@ impl<'a> Engraver<'a> {
             for b in &st.bars {
                 if b.start > m.start && b.start < m.start + m.len && b.show_time && places::there(st, b.start) {
                     let bx = self.inner_bar_x(plan, b.start, mi);
-                    c.linked((si, 0, 0), Drawn::Time(b.start), |c| self.draw_time(c, bx + 0.7, &b.time));
+                    c.linked((si, 0, 0), Drawn::Time(b.start), |c| c.tweaked(tweak::at(&st.tweaks, b.start, Obj::Time), None, |c| self.draw_time(c, bx + 0.7, &b.time)));
                 }
             }
         }
@@ -3372,7 +3527,7 @@ impl<'a> Engraver<'a> {
             let g = clef.change_glyph();
             let gx = if warning { x_end - self.bar_end_reach(m_last) - clef.change_width() - CLEF_CHANGE_GAP } else { self.clef_change_x(plan, si, *t, mi, *clef) };
             let k = clef.change_scale();
-            c.linked((si, 0, 0), Drawn::Clef(*t), |c| c.glyph_scaled(g, gx, ypos(info.glyph_pos), k, k));
+            c.linked((si, 0, 0), Drawn::Clef(*t), |c| c.tweaked(tweak::at(&st.tweaks, *t, Obj::Clef), Some((gx, ypos(info.glyph_pos))), |c| c.glyph_scaled(g, gx, ypos(info.glyph_pos), k, k)));
         }
         self.draw_start_keys(c, plan, si, m_first, m_last);
         // Key changes inside bars: just before the notes there.
@@ -3382,7 +3537,7 @@ impl<'a> Engraver<'a> {
                 continue;
             }
             let kx = self.mid_key_x(plan, si, *t, mi, *k, *old);
-            c.linked((si, 0, 0), Drawn::Key(*t), |c| self.draw_key(c, kx, *k, Some(*old), st.clef_at(*t)));
+            c.linked((si, 0, 0), Drawn::Key(*t), |c| c.tweaked(tweak::at(&st.tweaks, *t, Obj::Key), None, |c| self.draw_key(c, kx, *k, Some(*old), st.clef_at(*t))));
         }
 
         // Events.
@@ -3522,7 +3677,9 @@ impl<'a> Engraver<'a> {
                     let mid = (start + end) / 2.0;
                     let under = c.top_over(mid - w / 2.0, mid + w / 2.0).min(top);
                     c.linked((si, vi, 0), Drawn::Count(ci), |c| {
-                        c.with_fields(&[("number", FieldValue::Int(n as i64))], |c| c.text_in(bc.scope, mid, under - cs.gap, label, cs.size, "middle", "normal", "count"))
+                        c.with_fields(&[("number", FieldValue::Int(n as i64))], |c| {
+                            c.tweaked(bc.tweak.as_deref(), Some((mid, under - cs.gap)), |c| c.text_in(bc.scope, mid, under - cs.gap, label, cs.size, "middle", "normal", "count"))
+                        })
                     });
                 }
             }
@@ -3616,7 +3773,9 @@ impl<'a> Engraver<'a> {
             self.draw_levers(c, self.ex(plan, si, vi, ei), e, (si, vi, ei));
         }
         let from = c.boxes.len();
-        c.in_color(self.note_color(e), |c| self.draw_event_in(c, plan, si, vi, ei, e, tip));
+        c.tweaked(Self::event_tweak(e).as_ref(), None, |c| {
+            c.in_color(self.note_color(e), |c| self.draw_event_in(c, plan, si, vi, ei, e, tip));
+        });
         c.link(from, (si, vi, ei));
     }
 
@@ -3644,9 +3803,12 @@ impl<'a> Engraver<'a> {
                 }
                 c.glyph(g, x, ypos(pos));
                 let ds = self.st.notes.dot_scale;
-                for d in 0..e.dots {
-                    c.glyph_scaled("augmentationDot", x + glyph(g).width() + 0.35 + d as f64 * 0.5 * ds, ypos(pos | 1), ds, ds);
-                }
+                let dx = x + glyph(g).width() + 0.35;
+                c.tweaked(e.tweak(Obj::Dots), Some((dx, ypos(pos | 1))), |c| {
+                    for d in 0..e.dots {
+                        c.glyph_scaled("augmentationDot", dx + d as f64 * 0.5 * ds, ypos(pos | 1), ds, ds);
+                    }
+                });
                 // Ledger line for whole/half rests outside the staff.
                 if e.log <= 2 && !(-4..=4).contains(&pos) && st.lines >= 5 {
                     let gw = glyph(g).width();
@@ -3776,6 +3938,12 @@ impl<'a> Engraver<'a> {
         let asc = ns.accidental_scale * k;
         let ds = ns.dot_scale * k;
         let mut dot_positions: Vec<i32> = vec![];
+        let draw_dots = |c: &mut Canvas, dp: i32| {
+            for d in 0..e.dots {
+                c.glyph_scaled("augmentationDot", x + sh.dot_x + d as f64 * 0.5 * ds, ypos(dp), ds, ds);
+            }
+        };
+        let dots_own = e.tweak(Obj::Dots);
         let up = sh.stem.map_or(true, |d| d == Dir::Up);
         let lower_dots = !up && sh.shared && st.tab.is_none();
         let acc_color = Style::color(&self.st.accidentals.color);
@@ -3791,7 +3959,24 @@ impl<'a> Engraver<'a> {
                 c.erase(hx + gd.bbox[0] * hs + gw * 0.15, cy - gh * 0.35, gw * 0.7, gh * 0.7);
             }
             let gs = self.head_scale(g) * k;
-            c.in_color(self.head_color(e, h), |c| c.glyph_scaled(g, hx, ypos(h.pos), gs, gs));
+            let own = h.look.tweak.as_deref();
+            // A resized head stays on its stem.
+            let on_stem = match sh.stem {
+                Some(Dir::Up) if e.log >= 2 => 1.0,
+                Some(Dir::Down) if e.log >= 2 => 0.0,
+                _ => 0.5,
+            };
+            c.tweaked(own, Some((hx + glyph(g).width() * gs * on_stem, ypos(h.pos))), |c| {
+                c.in_color(self.head_color(e, h), |c| {
+                    c.glyph_scaled(g, hx, ypos(h.pos), gs, gs);
+                    if own.is_some_and(|t| t.flag("parentheses") == Some(true)) {
+                        let left = glyph("noteheadParenthesisLeft");
+                        c.glyph_scaled(left.name, hx - 0.1 * k - left.bbox[2] * hs, ypos(h.pos), hs, hs);
+                        let right = glyph("noteheadParenthesisRight");
+                        c.glyph_scaled(right.name, hx + glyph(g).width() * gs + 0.1 * k - right.bbox[0] * hs, ypos(h.pos), hs, hs);
+                    }
+                });
+            });
             let before = c.set_color(acc_color.clone().or_else(|| c.color.clone()));
             if let Some(Some(ax)) = sh.acc_dx.get(i) {
                 draw_accidental(c, h, x + ax, asc);
@@ -3807,11 +3992,14 @@ impl<'a> Engraver<'a> {
                 }
                 if !dot_positions.contains(&dp) {
                     dot_positions.push(dp);
-                    for d in 0..e.dots {
-                        c.glyph_scaled("augmentationDot", x + sh.dot_x + d as f64 * 0.5 * ds, ypos(dp), ds, ds);
+                    if dots_own.is_none() {
+                        draw_dots(c, dp);
                     }
                 }
             }
+        }
+        if let (Some(_), Some(first)) = (dots_own, dot_positions.first()) {
+            c.tweaked(dots_own, Some((x + sh.dot_x, ypos(*first))), |c| dot_positions.iter().for_each(|&dp| draw_dots(c, dp)));
         }
         // Branches of a split stem to altered unisons beside the chord.
         if let Some(dir) = sh.stem {
@@ -3851,10 +4039,13 @@ impl<'a> Engraver<'a> {
         if let Some(dir) = sh.stem {
             if sh.beam.is_none() && e.log >= 2 {
                 let (sx, y0, y1) = self.stem_geometry(si, x, e, dir);
-                c.line(sx, y0, sx, y1, ns.stem_thickness);
-                if let Some(fg) = flag_glyph(e.log, dir == Dir::Up) {
-                    c.glyph_scaled(fg, sx - ns.stem_thickness / 2.0, y1, k, k);
-                }
+                c.tweaked(stem_rest(e).as_ref(), Some((sx, y0)), |c| {
+                    c.line(sx, y0, sx, y1, self.stem_width(e));
+                    if let Some(fg) = flag_glyph(e.log, dir == Dir::Up) {
+                        let fx = sx - ns.stem_thickness / 2.0;
+                        c.tweaked(e.tweak(Obj::Flag), Some((fx, y1)), |c| c.glyph_scaled(fg, fx, y1, k, k));
+                    }
+                });
             }
         }
         if !e.graces.is_empty() {
@@ -3864,10 +4055,17 @@ impl<'a> Engraver<'a> {
     }
 
     fn draw_graces(&self, c: &mut Canvas, x: f64, e: &Event, sh: &Shape, top_line: i32) {
+        // One adjustment for the whole group, or one for each of its notes.
+        let first = tweak::rest(&e.graces[0].tweak);
+        let whole = e.graces.iter().all(|g| g.tweak == e.graces[0].tweak);
+        c.tweaked(first.as_ref().filter(|_| whole), None, |c| self.draw_graces_in(c, x, e, sh, top_line, !whole));
+    }
+
+    /// `each`: the notes are adjusted one by one.
+    fn draw_graces_in(&self, c: &mut Canvas, x: f64, e: &Event, sh: &Shape, top_line: i32, each: bool) {
         let ns = &self.st.notes;
-        let gs = ns.grace_scale * Self::k(e);
         let n = e.graces.len();
-        let hw = glyph("noteheadBlack").width() * self.hs * gs;
+        let size_of = |g: &crate::model::GraceNote| ns.grace_scale * Self::k(e) * tweak::size(&g.tweak);
         let gl = self.grace_layout(e);
         // Left edge of the main note with its accidentals and fingerings.
         let mut main_left = sh.head_dx.iter().cloned().fold(0.0, f64::min);
@@ -3883,12 +4081,15 @@ impl<'a> Engraver<'a> {
         let gx0 = x + main_left - gl.width;
         let acc_color = Style::color(&self.st.accidentals.color);
         let beamed = n > 1 && self.st.beams.grace_beams && e.graces.iter().all(|g| g.log >= 4);
-        let stem_len = ns.stem_length * gs + 0.4;
         // Stem x and head extremes per grace.
         let mut stems = vec![];
         for ((gn, hx), acc_dx) in e.graces.iter().zip(&gl.head_x).zip(&gl.acc_dx) {
             let gx = gx0 + hx;
+            let gs = size_of(gn);
+            let hw = glyph("noteheadBlack").width() * self.hs * gs;
+            let stem_len = ns.stem_length * gs + 0.4;
             let hg = head_glyph(3, Notehead::Normal);
+            let mark = c.mark();
             let hi = gn.heads.iter().map(|h| h.pos).max().unwrap_or(0);
             let lo = gn.heads.iter().map(|h| h.pos).min().unwrap_or(0);
             if gn.prebend {
@@ -3925,11 +4126,15 @@ impl<'a> Engraver<'a> {
                 c.line(gx - GRACE_LEDGER, ypos(p), gx + hw + GRACE_LEDGER, ypos(p), self.st.staves.ledger_line_thickness);
                 p -= 2;
             }
+            if each {
+                c.adjust(&mark, tweak::rest(&gn.tweak).as_ref(), None);
+            }
             let sx = gx + hw - ns.stem_thickness * gs / 2.0;
             stems.push((sx, ypos(lo) - 0.1, ypos(hi) - stem_len, gn.log));
         }
         let st_t = ns.stem_thickness * 0.8;
         if beamed {
+            let gs = size_of(&e.graces[0]);
             // One beam over all grace notes, sloped gently with the melody.
             let (xa, xb) = (stems[0].0, stems.last().unwrap().0);
             let dy = (stems.last().unwrap().2 - stems[0].2).clamp(-0.6, 0.6);
@@ -3956,6 +4161,8 @@ impl<'a> Engraver<'a> {
             }
         } else {
             for (s, gn) in stems.iter().zip(&e.graces).filter(|(_, g)| !g.prebend) {
+                let gs = size_of(gn);
+                let mark = c.mark();
                 c.line(s.0, s.1, s.0, s.2, st_t);
                 if let Some(fg) = flag_glyph(gn.log.max(4), true) {
                     c.glyph_scaled(fg, s.0 - ns.stem_thickness * gs / 2.0, s.2, gs, gs);
@@ -3963,8 +4170,16 @@ impl<'a> Engraver<'a> {
                 if gn.slash {
                     c.line(s.0 - 0.7, s.2 + 1.6, s.0 + 0.9, s.2 + 0.4, ns.stem_thickness);
                 }
+                if each {
+                    c.adjust(&mark, tweak::rest(&gn.tweak).as_ref(), None);
+                }
             }
         }
+    }
+
+    /// How thick an event's stem is.
+    fn stem_width(&self, e: &Event) -> f64 {
+        self.st.notes.stem_thickness * e.tweak(Obj::Stem).map_or(1.0, |t| t.scale.0.abs())
     }
 
     /// Returns (stem x, y at notehead end, y at free end) for an unbeamed stem.
@@ -3976,20 +4191,27 @@ impl<'a> Engraver<'a> {
         let hg = glyph(hg_name);
         let hi = e.heads.iter().map(|h| h.pos).max().unwrap_or(0);
         let lo = e.heads.iter().map(|h| h.pos).min().unwrap_or(0);
-        let len = self.st.notes.stem_length * k;
-        let extra = k * match e.log {
-            6 => 0.5,
-            7 => 1.0,
-            l if l >= 8 => 1.5,
-            _ => 0.0,
-        };
+        let own = e.tweak(Obj::Stem);
+        let fixed = own.and_then(|t| t.number("length"));
+        let mut len = fixed.unwrap_or(self.st.notes.stem_length * k);
+        if fixed.is_none() {
+            len += k * match e.log {
+                6 => 0.5,
+                7 => 1.0,
+                l if l >= 8 => 1.5,
+                _ => 0.0,
+            };
+        }
+        len *= own.map_or(1.0, |t| t.scale.1.abs());
+        // Stems far outside the staff reach its middle line.
+        let reach = fixed.is_none() && own.is_none_or(|t| t.scale.1 == 1.0);
         match dir {
             Dir::Up => {
                 let (ax, ay) = hg.anchor("stemUpSE").unwrap_or((hg.width(), -0.168));
                 let sx = x + ax * hs - t / 2.0;
                 let y0 = ypos(lo) + ay * hs;
-                let mut y1 = ypos(hi) - len - extra;
-                if hi <= -7 {
+                let mut y1 = ypos(hi) - len;
+                if hi <= -7 && reach {
                     y1 = y1.min(0.0);
                 }
                 (sx, y0, y1)
@@ -3998,8 +4220,8 @@ impl<'a> Engraver<'a> {
                 let (ax, ay) = hg.anchor("stemDownNW").unwrap_or((0.0, 0.168));
                 let sx = x + ax * hs + t / 2.0;
                 let y0 = ypos(hi) + ay * hs;
-                let mut y1 = ypos(lo) + len + extra;
-                if lo >= 7 {
+                let mut y1 = ypos(lo) + len;
+                if lo >= 7 && reach {
                     y1 = y1.max(0.0);
                 }
                 (sx, y0, y1)
@@ -4030,31 +4252,36 @@ impl<'a> Engraver<'a> {
         // Close articulations go on the notehead side; others above the staff.
         let close_above = if multi_voice { stem_up } else { !stem_up || rest };
         let head_half = 0.5 * self.hs;
-        let mut y_close = if close_above { ypos(hi) - head_half - a_st.gap } else { ypos(lo) + head_half + a_st.gap };
-        // If the stem is on that side (multi-voice), clear the stem end.
-        if !rest && multi_voice {
-            if let Some(dir) = sh.stem {
-                let y1 = stem_end(dir);
-                y_close = if close_above { y_close.min(y1 - a_st.gap) } else { y_close.max(y1 + a_st.gap) };
+        // Where the next close mark's edge goes, above and below the note,
+        // clear of a stem on that side (several voices, `placement`).
+        let mut above = Side { close: ypos(hi) - head_half - a_st.gap, far: 0.0, edge: ypos(hi) - head_half };
+        let mut below = Side { close: ypos(lo) + head_half + a_st.gap, far: 0.0, edge: ypos(lo) + head_half };
+        if !rest {
+            match sh.stem {
+                Some(Dir::Up) => above.close = above.close.min(stem_end(Dir::Up) - a_st.gap),
+                Some(Dir::Down) => below.close = below.close.max(stem_end(Dir::Down) + a_st.gap),
+                None => {}
             }
         }
         let pad = a_st.staff_padding;
-        let above_staff = |y: f64| y.min(-half - pad);
-        let mut y_far_above = above_staff(ypos(hi) - 1.5);
-        if stem_up && !rest {
-            y_far_above = y_far_above.min(stem_end(Dir::Up) - 0.8);
-        }
+        // Marks beyond the staff go above it, or below it for the lower of
+        // several voices.
         let far_below = multi_voice && !stem_up;
-        let mut y_far = if far_below { (ypos(lo) + 1.5).max(half + pad) } else { y_far_above };
+        above.far = (ypos(hi) - 1.5).min(-half - pad);
+        if stem_up && !rest {
+            above.far = above.far.min(stem_end(Dir::Up) - 0.8);
+        }
+        below.far = (ypos(lo) + 1.5).max(half + pad);
+        if !far_below && !rest && sh.stem == Some(Dir::Down) {
+            below.far = below.far.max(stem_end(Dir::Down) + 0.8);
+        }
         let cx = x + w / 2.0;
         // Where fingerings may start: beyond the noteheads, the stem end on
         // the stem side, and the close articulations.
-        let mut edge_above = ypos(hi) - head_half;
-        let mut edge_below = ypos(lo) + head_half;
         if !rest && e.log >= 2 {
             match sh.stem {
-                Some(Dir::Up) => edge_above = edge_above.min(stem_end(Dir::Up)),
-                Some(Dir::Down) => edge_below = edge_below.max(stem_end(Dir::Down)),
+                Some(Dir::Up) => above.edge = above.edge.min(stem_end(Dir::Up)),
+                Some(Dir::Down) => below.edge = below.edge.max(stem_end(Dir::Down)),
                 None => {}
             }
         }
@@ -4071,21 +4298,14 @@ impl<'a> Engraver<'a> {
             SignPlace::Between if grand => !upper_staff,
             _ => !far_below,
         };
-        let mut y_other: Option<f64> = None;
         for pass in 0..2 {
             if pass == 1 && has_fingers {
-                let (top, bottom) = self.draw_fingers(c, x, w, e, sh, multi_voice, edge_above, edge_below);
+                let (top, bottom) = self.draw_fingers(c, x, w, e, sh, multi_voice, above.edge, below.edge);
                 if top.is_finite() {
-                    y_far = if far_below { y_far } else { y_far.min(top - a_st.stack_gap) };
-                }
-                if bottom.is_finite() && far_below {
-                    y_far = y_far.max(bottom + a_st.stack_gap);
+                    above.far = above.far.min(top - a_st.stack_gap);
                 }
                 if bottom.is_finite() {
-                    edge_below = edge_below.max(bottom);
-                }
-                if top.is_finite() {
-                    edge_above = edge_above.min(top);
+                    below.far = below.far.max(bottom + a_st.stack_gap);
                 }
                 self.finger_edges.borrow_mut().insert(self.cur.get(), (top, bottom));
             }
@@ -4094,77 +4314,83 @@ impl<'a> Engraver<'a> {
                 if (pass == 0) != close {
                     continue;
                 }
-                if matches!(a, Articulation::Breath | Articulation::Retake) {
-                    c.glyph_scaled("breathMarkComma", x + w + 0.8, -half - 0.6, sc, sc);
-                    continue;
-                }
-                if matches!(a, Articulation::Caesura) {
-                    c.glyph_scaled("caesura", x + w + 0.8, -half, sc, sc);
+                let own = e.tweak(Obj::Art(*a));
+                let sc = sc * own.map_or(1.0, Tweak::size);
+                let left_over = own.map(Tweak::rest);
+                if let Some((g, up)) = break_glyph(*a, own) {
+                    let (gx, gy) = (x + w + 0.8, -half - up);
+                    c.tweaked(left_over.as_ref(), Some((gx, gy)), |c| c.glyph_scaled(g, gx, gy, sc, sc));
                     continue;
                 }
                 if let Articulation::Harp(sign, SignPlace::Stem) = a {
-                    self.draw_stem_sign(c, x, e, sh, si, sign.glyph, tip, rest);
+                    self.draw_stem_sign(c, x, e, sh, si, sign.glyph, tip, rest, own);
                     continue;
                 }
-                let above = match a {
+                let up = match a {
                     Articulation::Harp(_, place) => harp_above(*place),
-                    _ if close => close_above,
-                    _ => !far_below,
+                    _ if close => own.and_then(Tweak::above).unwrap_or(close_above),
+                    _ => own.and_then(Tweak::above).unwrap_or(!far_below),
                 };
-                let Some(gn) = art_glyph(*a, above) else { continue };
+                let side = if up { &mut above } else { &mut below };
+                let sign = if up { -1.0 } else { 1.0 };
+                let further = |a: f64, b: f64| if up { a.min(b) } else { a.max(b) };
+                let Some(gn) = art_glyph(*a, up, own) else { continue };
                 let g = glyph(gn);
                 let (b0, b1, b2, b3) = (g.bbox[0] * sc, g.bbox[1] * sc, g.bbox[2] * sc, g.bbox[3] * sc);
                 let gx = cx - (b2 - b0) / 2.0 - b0;
                 let hgt = b3 - b1;
                 if close {
-                    // y_close is the edge nearest the note; centre the glyph beyond it.
-                    let mut y = if close_above { y_close - hgt / 2.0 } else { y_close + hgt / 2.0 };
+                    // `close` is the edge nearest the note; centre the glyph beyond it.
+                    let mut y = side.close + sign * hgt / 2.0;
                     // Staccato and tenuto inside the staff sit in spaces.
                     if y.abs() < half && matches!(a, Articulation::Staccato | Articulation::Tenuto | Articulation::Staccatissimo) {
                         let p = (-y * 2.0).round() as i32;
                         if p % 2 == 0 {
-                            y += if close_above { -0.5 } else { 0.5 };
+                            y += sign * 0.5;
                         } else {
                             y = -(p as f64) / 2.0;
                         }
                     }
                     if matches!(a, Articulation::Accent) && y.abs() < half + 0.5 {
-                        y = if close_above { -half - 0.9 } else { half + 0.9 };
+                        y = sign * (half + 0.9);
                     }
                     let gy = y + (b1 + b3) / 2.0;
-                    c.glyph_scaled(gn, gx, gy, sc, sc);
-                    if close_above {
-                        edge_above = edge_above.min(y - hgt / 2.0);
-                        y_close = y - hgt / 2.0 - a_st.stack_gap;
-                        y_far = y_far.min(y_close - 0.2);
-                    } else {
-                        edge_below = edge_below.max(y + hgt / 2.0);
-                        y_close = y + hgt / 2.0 + a_st.stack_gap;
+                    // It grows away from the note.
+                    c.tweaked(left_over.as_ref(), Some((cx, y - sign * hgt / 2.0)), |c| c.glyph_scaled(gn, gx, gy, sc, sc));
+                    let end = y + sign * hgt / 2.0;
+                    side.edge = further(side.edge, end);
+                    side.close = end + sign * a_st.stack_gap;
+                    if up || !far_below {
+                        side.far = further(side.far, side.close + sign * 0.2);
                     }
                 } else {
-                    if above == far_below {
-                        let y = y_other.get_or_insert_with(|| if above { above_staff(edge_above - 0.5) } else { (edge_below + 0.5).max(half + pad) });
-                        let gy = if above { *y + b1 } else { *y + b3 };
-                        c.glyph_scaled(gn, gx, gy, sc, sc);
-                        *y += if above { -(hgt + a_st.stack_gap) } else { hgt + a_st.stack_gap };
-                        continue;
-                    }
-                    // y_far is the baseline: above → glyph bottom sits on it.
-                    let gy = if above { y_far + b1.min(0.0) } else { y_far + b3 };
-                    c.glyph_scaled(gn, gx, gy, sc, sc);
-                    y_far += if above { -(hgt + a_st.stack_gap) } else { hgt + a_st.stack_gap };
-                    // The trill's interval: the upper note's accidental, small, beyond the sign.
-                    if let (Articulation::Trill, Some(alter)) = (a, e.trill_acc) {
+                    let (lower, upper) = ornament_accidentals(*a, e, own);
+                    // From the staff outwards.
+                    let (inner, outer) = if up { (lower, upper) } else { (upper, lower) };
+                    let start = side.far;
+                    let mark = c.mark();
+                    // An accidental of the note above or below, small. It sits
+                    // closer to the sign than another sign would.
+                    let small = |c: &mut Canvas, y: f64, alter: i8| {
                         let ag = acc_glyph(alter);
                         let s = 0.65 * sc;
-                        let g = glyph(ag);
-                        let (a0, a1, a2, a3) = (g.bbox[0] * s, g.bbox[1] * s, g.bbox[2] * s, g.bbox[3] * s);
-                        let ax = cx - (a2 - a0) / 2.0 - a0;
-                        y_far += if above { a_st.stack_gap - 0.1 } else { -(a_st.stack_gap - 0.1) };
-                        let ay = if above { y_far + a1 } else { y_far + a3 };
-                        c.glyph_scaled(ag, ax, ay, s, s);
-                        y_far += if above { -(a3 - a1 + a_st.stack_gap) } else { a3 - a1 + a_st.stack_gap };
+                        let (a0, a1, a2, a3) = { let b = glyph(ag).bbox; (b[0] * s, b[1] * s, b[2] * s, b[3] * s) };
+                        c.glyph_scaled(ag, cx - (a2 - a0) / 2.0 - a0, if up { y + a1 } else { y + a3 }, s, s);
+                        y + sign * (a3 - a1 + a_st.stack_gap)
+                    };
+                    let closer = -sign * (a_st.stack_gap - 0.1);
+                    if let Some(alter) = inner {
+                        side.far = small(c, side.far, alter) + closer;
                     }
+                    // `far` is the baseline: above → glyph bottom sits on it.
+                    let gy = if up { side.far + b1.min(0.0) } else { side.far + b3 };
+                    c.glyph_scaled(gn, gx, gy, sc, sc);
+                    side.far += sign * (hgt + a_st.stack_gap);
+                    // The upper note's accidental goes above the sign.
+                    if let Some(alter) = outer {
+                        side.far = small(c, side.far + closer, alter);
+                    }
+                    c.adjust(&mark, left_over.as_ref(), Some((cx, start)));
                 }
             }
         }
@@ -4173,8 +4399,8 @@ impl<'a> Engraver<'a> {
     /// A sign on a note's stem, halfway along the part outside the noteheads;
     /// where there is no stem, above the note or rest.
     #[allow(clippy::too_many_arguments)]
-    fn draw_stem_sign(&self, c: &mut Canvas, x: f64, e: &Event, sh: &Shape, si: usize, name: &str, tip: Option<f64>, rest: bool) {
-        let k = self.st.articulations.scale * Self::k(e);
+    fn draw_stem_sign(&self, c: &mut Canvas, x: f64, e: &Event, sh: &Shape, si: usize, name: &str, tip: Option<f64>, rest: bool, own: Option<&Tweak>) {
+        let k = self.st.articulations.scale * Self::k(e) * own.map_or(1.0, Tweak::size);
         let hi = e.heads.iter().map(|h| h.pos).max().unwrap_or(sh.rest_pos);
         let lo = e.heads.iter().map(|h| h.pos).min().unwrap_or(sh.rest_pos);
         let (cx, cy) = match sh.stem.filter(|_| !rest && e.log >= 2) {
@@ -4186,7 +4412,9 @@ impl<'a> Engraver<'a> {
             None => (x + sh.head_w / 2.0, ypos(hi) - 2.5 * k),
         };
         let b = glyph(name).bbox;
-        c.glyph_scaled(name, cx - k * (b[0] + b[2]) / 2.0, cy + k * (b[1] + b[3]) / 2.0, k, k);
+        c.tweaked(own.map(Tweak::rest).as_ref(), Some((cx, cy)), |c| {
+            c.glyph_scaled(name, cx - k * (b[0] + b[2]) / 2.0, cy + k * (b[1] + b[3]) / 2.0, k, k);
+        });
     }
 
     // ── beams ───────────────────────────────────────────────────────────
@@ -4211,8 +4439,12 @@ impl<'a> Engraver<'a> {
                 let x = self.ex(plan, si, vi, i);
                 let (sx, y0, _) = self.stem_geometry(si, x, e, g.dir);
                 let far = if up { ypos(e.heads.iter().map(|h| h.pos).max().unwrap_or(0)) } else { ypos(e.heads.iter().map(|h| h.pos).min().unwrap_or(0)) };
-                pts.push((i, sx, y0, far));
+                let y = Self::moved(e).1;
+                pts.push((i, sx, y0 + y, far + y));
             }
+            // Stems given a length of their own place the beam.
+            let length = |i: usize| v.events[i].tweak(Obj::Stem).and_then(|t| Some(t.number("length")? * t.scale.1.abs()));
+            let own = beam_tweak(v, &evs);
             let levels = evs.iter().map(|&i| v.events[i].log.saturating_sub(3)).max().unwrap_or(1);
             let k = Self::k(&v.events[evs[0]]);
             let (xa, xb) = (pts[0].1, pts.last().unwrap().1);
@@ -4223,21 +4455,27 @@ impl<'a> Engraver<'a> {
             if inner_extreme || (fa - fb).abs() < 0.01 {
                 slope_total = 0.0;
             }
-            let slope = if xb > xa { slope_total / (xb - xa) } else { 0.0 };
+            let mut slope = if xb > xa { slope_total / (xb - xa) } else { 0.0 };
+            if let Some(t) = own.filter(|t| t.rotate != 0.0) {
+                slope = (slope.atan() + t.rotate.to_radians()).tan().clamp(-3.0, 3.0);
+            }
             let min_len = k * (bs.min_stem.max(self.st.notes.stem_length - 0.25) + (bs.thickness + bs.spacing) * (levels as f64 - 1.0));
             let mut b = if up { f64::INFINITY } else { f64::NEG_INFINITY };
-            for p in &pts {
-                let need = if up { p.3 - min_len } else { p.3 + min_len };
+            let some_fixed = pts.iter().any(|p| length(p.0).is_some());
+            for p in pts.iter().filter(|p| !some_fixed || length(p.0).is_some()) {
+                let len = length(p.0).unwrap_or(min_len);
+                let need = if up { p.3 - len } else { p.3 + len };
                 let yb = need - slope * (p.1 - xa);
                 b = if up { b.min(yb) } else { b.max(yb) };
             }
             // Beams far outside the staff reach the middle line.
-            if up && b + slope * (xb - xa) / 2.0 > 0.0 && pts.iter().all(|p| p.3 > 3.0) {
+            if !some_fixed && up && b + slope * (xb - xa) / 2.0 > 0.0 && pts.iter().all(|p| p.3 > 3.0) {
                 b = b.min(0.0);
             }
-            if !up && b + slope * (xb - xa) / 2.0 < 0.0 && pts.iter().all(|p| p.3 < -3.0) {
+            if !some_fixed && !up && b + slope * (xb - xa) / 2.0 < 0.0 && pts.iter().all(|p| p.3 < -3.0) {
                 b = b.max(0.0);
             }
+            b += own.map_or(0.0, |t| t.dy);
             out.push(Some((BeamLine { xa, b, slope, up, levels }, pts.iter().map(|p| (p.0, p.1, p.2)).collect())));
         }
         out
@@ -4258,16 +4496,29 @@ impl<'a> Engraver<'a> {
         for line in lines.iter().flatten() {
             let (bl, stems) = line;
             let kz = stems.first().map_or(1.0, |s| Self::k(&v.events[s.0]));
-            let th = bs.thickness * kz;
-            let gap = th + bs.spacing * kz;
+            let own = beam_tweak(v, &stems.iter().map(|s| s.0).collect::<Vec<_>>());
+            let grown = own.map_or(1.0, |t| t.scale.1.abs());
+            let th = own.and_then(|t| t.number("thickness")).unwrap_or(bs.thickness * kz) * grown;
+            let gap = th + bs.spacing * kz * grown;
             let dir_in = if bl.up { 1.0 } else { -1.0 };
             // Stems in their notes' colours; the beam in `beams.color`, or
             // its notes' colour when they share one.
             for &(ei, sx, y0) in stems {
-                c.in_color(self.note_color(&v.events[ei]), |c| c.line(sx, y0, sx, bl.y(sx), stem_t));
+                let e = &v.events[ei];
+                // The stem's own adjustment, in the note's.
+                let note = e.tweak(Obj::Event).map(|t| Tweak { opacity: t.opacity, hide: t.hide, ..Tweak::default() });
+                c.tweaked(note.as_ref(), None, |c| {
+                    c.tweaked(stem_rest(e).as_ref(), Some((sx, y0)), |c| {
+                        c.in_color(self.note_color(e), |c| c.line(sx, y0, sx, bl.y(sx), self.stem_width(e)));
+                    });
+                });
             }
             let colors: Vec<Option<String>> = stems.iter().map(|s| self.note_color(&v.events[s.0])).collect();
             let shared = colors.first().filter(|c0| colors.iter().all(|c| c == *c0)).cloned().flatten();
+            // As with the colour, a beam fades with its notes, or goes with them.
+            let look = |s: &(usize, f64, f64)| v.events[s.0].tweak(Obj::Event).map_or((1.0, false), |t| (t.opacity, t.hide));
+            let faded = stems.first().map(look).filter(|l| stems.iter().all(|s| look(s) == *l)).unwrap_or((1.0, false));
+            let mark = c.mark();
             let before = c.set_color(Style::color(&bs.color).or(shared).or_else(|| c.color.clone()));
             let half_stem = stem_t / 2.0;
             let evs: Vec<usize> = stems.iter().map(|s| s.0).collect();
@@ -4306,6 +4557,10 @@ impl<'a> Engraver<'a> {
                 }
             }
             c.set_color(before);
+            // Its height and slope are those of its line, so the stems reach it.
+            let rest = own.map(|t| Tweak { dy: 0.0, rotate: 0.0, ..t.unscaled() });
+            c.adjust(&mark, rest.as_ref(), None);
+            c.adjust(&mark, Some(&Tweak { opacity: faded.0, hide: faded.1, ..Tweak::default() }), None);
         }
     }
 
@@ -4325,16 +4580,21 @@ impl<'a> Engraver<'a> {
             let n = e.heads.len();
             for (hi, h) in e.heads.iter().enumerate() {
                 // Direction: away from the stem; chords split.
+                let own = if h.tie { e.tweak(Obj::Tie) } else { None };
                 let up = if n > 1 { hi * 2 >= n } else if multi { sh.stem == Some(Dir::Up) } else { sh.stem != Some(Dir::Up) };
+                let up = own.and_then(Tweak::above).unwrap_or(up);
                 let sign = if up { -1.0 } else { 1.0 };
                 // Incoming tie at the start of the system.
                 if e.tie_in && in_sys && e.measure == m_first && e.time == self.s.measures[m_first].start && ei > 0 {
                     let prev = &v.events[ei - 1];
                     if prev.measure < m_first && prev.heads.iter().any(|p| p.written == h.written && p.tie) {
+                        // The end of the tie looks as its start does.
+                        let own = prev.tweak(Obj::Tie);
+                        let sign = own.and_then(Tweak::above).map_or(sign, |up| if up { -1.0 } else { 1.0 });
                         let x = self.ex(plan, si, vi, ei);
                         let xs = (x - 3.0).max(x0 + plan.prefix - 1.0);
-                        let y = ypos(h.pos) + sign * 0.55;
-                        c.linked((si, vi, ei - 1), Drawn::Tie, |c| c.curve(xs, y, x - gap, y, sign * 0.7, ss.tie_midpoint_thickness, ss.tie_endpoint_thickness));
+                        let y = ypos(h.pos) + Self::moved(e).1 + sign * 0.55;
+                        c.linked((si, vi, ei - 1), Drawn::Tie, |c| draw_curve(c, own, xs, y, x - gap, y, sign * 0.7, ss.tie_midpoint_thickness, ss.tie_endpoint_thickness));
                     }
                 }
                 if !h.tie || !in_sys {
@@ -4342,7 +4602,7 @@ impl<'a> Engraver<'a> {
                 }
                 let x = self.ex(plan, si, vi, ei) + sh.head_dx[hi];
                 let next = v.events.get(ei + 1).filter(|n| n.kind == EvKind::Note && n.heads.iter().any(|nh| nh.written.diatonic() == h.written.diatonic()));
-                let y = ypos(h.pos) + sign * 0.55;
+                let y = ypos(h.pos) + Self::moved(e).1 + sign * 0.55;
                 let x1 = x + sh.head_w + gap;
                 let x2 = match next {
                     Some(n) if n.measure <= m_last => self.ex(plan, si, vi, ei + 1) - gap,
@@ -4353,7 +4613,7 @@ impl<'a> Engraver<'a> {
                     continue;
                 }
                 let h_curve = (0.25 * (x2 - x1)).clamp(0.45, 1.2);
-                c.linked((si, vi, ei), Drawn::Tie, |c| c.curve(x1, y, x2, y, sign * h_curve, ss.tie_midpoint_thickness, ss.tie_endpoint_thickness));
+                c.linked((si, vi, ei), Drawn::Tie, |c| draw_curve(c, own, x1, y, x2, y, sign * h_curve, ss.tie_midpoint_thickness, ss.tie_endpoint_thickness));
             }
         }
     }
@@ -4370,11 +4630,14 @@ impl<'a> Engraver<'a> {
             if eb.measure < m_first || ea.measure > m_last {
                 continue;
             }
+            let own = ea.tweak(Obj::Slur(v.slurs[..n].iter().filter(|s| s.0 == a).count()));
             let multi = (a..=b).any(|k| self.shapes[si][vi][k].shared);
             let sa = &self.shapes[si][vi][a];
             let sb = &self.shapes[si][vi][b];
             // Above unless all stems go up (single voice); in voices, on the stem side.
-            let above = if multi {
+            let above = if let Some(up) = own.and_then(Tweak::above) {
+                up
+            } else if multi {
                 sa.stem == Some(Dir::Up)
             } else {
                 !(a..=b).filter(|&k| v.events[k].kind == EvKind::Note).all(|k| self.shapes[si][vi][k].stem == Some(Dir::Up))
@@ -4399,7 +4662,7 @@ impl<'a> Engraver<'a> {
                         y = if above { y.min(ty) } else { y.max(ty) };
                     }
                 }
-                y
+                y + if sh.beam.is_none() { Self::moved(e).1 } else { 0.0 }
             };
             let starts_here = ea.measure >= m_first;
             let ends_here = eb.measure <= m_last;
@@ -4450,7 +4713,7 @@ impl<'a> Engraver<'a> {
             y1 += sign * lift;
             y2 += sign * lift;
             h = (h + depth * 0.5).min(6.0);
-            c.linked((si, vi, 0), Drawn::Slur(n), |c| c.curve(x1, y1, x2, y2, sign * h, ss.midpoint_thickness, ss.endpoint_thickness));
+            c.linked((si, vi, 0), Drawn::Slur(n), |c| draw_curve(c, own, x1, y1, x2, y2, sign * h, ss.midpoint_thickness, ss.endpoint_thickness));
         }
     }
 
@@ -4468,7 +4731,8 @@ impl<'a> Engraver<'a> {
             // Stem direction of the majority decides the side.
             let ups = (t.first..=t.last).filter(|&i| self.shapes[si][vi][i].stem == Some(Dir::Up)).count();
             let notes = (t.first..=t.last).filter(|&i| v.events[i].kind == EvKind::Note).count();
-            let above = ups * 2 >= notes;
+            let own = t.tweak.as_deref();
+            let above = own.and_then(Tweak::above).unwrap_or(ups * 2 >= notes);
             let sign = if above { -1.0 } else { 1.0 };
             // A tuplet exactly covered by one beam needs no bracket.
             let beam = self.shapes[si][vi][t.first].beam;
@@ -4476,7 +4740,9 @@ impl<'a> Engraver<'a> {
                 let g = &self.beams[si][vi][beam.unwrap()];
                 g.events.first() == Some(&t.first) && g.events.last() == Some(&t.last)
             };
-            let bracket = match ts.bracket.as_str() {
+            // The number belongs to the beam only on the beam's side.
+            let beamed = beamed && beam.is_some_and(|b| (self.beams[si][vi][b].dir == Dir::Up) == above);
+            let bracket = match own.and_then(|t| t.opt("bracket")).unwrap_or(&ts.bracket) {
                 "always" => true,
                 "never" => false,
                 _ => !beamed,
@@ -4500,7 +4766,7 @@ impl<'a> Engraver<'a> {
                     }
                 }
             }
-            let label = match ts.number.as_str() {
+            let label = match own.and_then(|t| t.opt("number")).unwrap_or(&ts.number) {
                 "ratio" => format!("{}:{}", t.num, t.den),
                 "none" => String::new(),
                 _ => t.num.to_string(),
@@ -4523,6 +4789,7 @@ impl<'a> Engraver<'a> {
             }
             let yb = ext;
             let from = c.boxes.len();
+            let mark = c.mark();
             if bracket {
                 let th = ts.bracket_thickness;
                 let gap = if label.is_empty() { 0.0 } else { lw / 2.0 + 0.4 };
@@ -4540,6 +4807,7 @@ impl<'a> Engraver<'a> {
                     c.with_fields(&tuplet_fields(t), |c| c.text_in(v.events[t.first].scope, mid, ny, label, ts.size, "middle", "italic", "tuplet"));
                 }
             }
+            c.adjust(&mark, own, None);
             c.link_to(from, (si, vi, 0), Drawn::Tuplet(n));
         }
     }
@@ -4659,6 +4927,14 @@ impl<'a> Engraver<'a> {
         }
     }
 
+    /// How the chord symbol that `link` is for is adjusted.
+    fn chord_tweak(&self, link: &((usize, usize, usize), Drawn, u32)) -> Option<&Tweak> {
+        match *link {
+            (_, Drawn::SystemChord(n), _) => tweak::at(&self.s.tweaks, self.s.chords.get(n)?.0, Obj::ChordSymbol),
+            ((si, vi, ei), _, _) => self.s.staves[si].voices[vi].events[ei].tweak(Obj::ChordSymbol),
+        }
+    }
+
     /// Draw a row of chord symbols (and their capo symbols) above or below
     /// the staff edge `staff_edge`, clear of the music and of the row drawn
     /// before (`edge`, which is moved out past this row). Returns the top
@@ -4699,8 +4975,10 @@ impl<'a> Engraver<'a> {
         let mut capos = vec![];
         for ((x, anchor, x0, d, capo, size, link), y) in pieces.iter().zip(&ys) {
             let size = *size;
-            c.linked(link.0, link.1, |c| c.in_scope(link.2, |c| c.chord_symbol(*x, *y, anchor, d, size)));
-            let (t, b) = (y - d.top * size, y - d.bottom * size);
+            let own = self.chord_tweak(link);
+            c.linked(link.0, link.1, |c| c.in_scope(link.2, |c| c.tweaked(own, Some((*x, *y)), |c| c.chord_symbol(*x, *y, anchor, d, size))));
+            let grown = size * own.map_or(1.0, Tweak::size);
+            let (t, b) = (y - d.top * grown, y - d.bottom * grown);
             outer = if above { outer.min(t) } else { outer.max(b) };
             if let Some(k) = capo {
                 let w = k.width * size;
@@ -4719,7 +4997,7 @@ impl<'a> Engraver<'a> {
             }
             for ((x, anchor, _, k, _, size, link), y) in capos.iter().zip(&kys) {
                 let size = *size;
-                c.linked(link.0, link.1, |c| c.in_scope(link.2, |c| c.chord_symbol(*x, *y, anchor, k, size)));
+                c.linked(link.0, link.1, |c| c.in_scope(link.2, |c| c.tweaked(self.chord_tweak(link), Some((*x, *y)), |c| c.chord_symbol(*x, *y, anchor, k, size))));
                 outer = if above { outer.min(y - k.top * size) } else { outer.max(y - k.bottom * size) };
             }
         }
@@ -4745,32 +5023,57 @@ impl<'a> Engraver<'a> {
         // The dynamics a hairpin meets at `e`: its own, or those of another
         // voice on the same line (condensing prints a shared one once).
         let row = |v: &crate::model::Voice, e: &Event| (v.dyn_line == Some(DynPlace::Between), e.dyn_above.map_or(dyn_line_below(v, staff_below), |above| !above));
-        let dynamics_at = |e: &'_ Event| -> Vec<String> {
+        let dynamics_at = |e: &'_ Event| -> Vec<f64> {
             let others = || self.s.staves[si].voices.iter().flat_map(|o| o.events.iter().map(move |x| (o, x)));
             let own = Some(e).filter(|e| !e.dynamics.is_empty());
-            own.or_else(|| others().find(|(o, x)| x.time == e.time && !x.dynamics.is_empty() && row(o, x) == row(v, e)).map(|(_, x)| x)).map_or(vec![], |x| x.dynamics.clone())
+            own.or_else(|| others().find(|(o, x)| x.time == e.time && !x.dynamics.is_empty() && row(o, x) == row(v, e)).map(|(_, x)| x)).map_or(vec![], |x| x.dynamics.iter().map(|d| dynamic_room(x, d) * dsc).collect())
         };
         let mut any_below = false;
-        // Right edge of the previous dynamic: dense dynamics never touch.
-        let mut dyn_right = f64::NEG_INFINITY;
+        // Right edge of the previous dynamic, above and below: dense dynamics
+        // never touch.
+        let mut dyn_right = [f64::NEG_INFINITY; 2];
         for (ei, e) in v.events.iter().enumerate() {
             if !in_sys(e.measure) || e.dynamics.is_empty() {
                 continue;
             }
-            let dyn_below = below(e);
-            let dyn_y = if dyn_below { below_y } else { above_y };
             let x = self.ex(plan, si, vi, ei);
             let w = self.shapes[si][vi][ei].head_w;
             let dsc = dsc * Self::k(e);
-            let total: f64 = e.dynamics.iter().map(|d| dynamic_width(d) * dsc + 0.4).sum::<f64>() - 0.4;
-            let mut dx = (x + w / 2.0 - total / 2.0).max(dyn_right + 0.5);
-            dyn_right = dx + total;
-            c.in_color(Style::color(&dy.color), |c| {
-                for (n, d) in e.dynamics.iter().enumerate() {
-                    dx = c.linked((si, vi, ei), Drawn::Dynamic(n), |c| draw_dynamic(c, d, dx, dyn_y, dsc)) + 0.4;
+            let own = |d: &str| dynamic_tweak(e, d);
+            for on_side in [true, false] {
+                let here: Vec<(usize, &String)> = e.dynamics.iter().enumerate().filter(|(_, d)| own(d).and_then(Tweak::above).map_or(below(e), |up| !up) == on_side).collect();
+                if here.is_empty() {
+                    continue;
                 }
-            });
-            any_below |= dyn_below;
+                let dyn_y = if on_side { below_y } else { above_y };
+                let total: f64 = here.iter().map(|(_, d)| dynamic_room(e, d) * dsc + 0.4).sum::<f64>() - 0.4;
+                let right = &mut dyn_right[on_side as usize];
+                let mut dx = (x + w / 2.0 - total / 2.0).max(*right + 0.5);
+                *right = dx + total;
+                c.in_color(Style::color(&dy.color), |c| {
+                    for (n, d) in here {
+                        let own = own(d);
+                        let size = dsc * own.map_or(1.0, Tweak::size);
+                        let room = dynamic_room(e, d) * dsc;
+                        // It grows from its middle.
+                        let anchor = (dx + room / 2.0, dyn_y - DYNAMIC_MIDDLE);
+                        let parens = own.is_some_and(|t| t.flag("parentheses") == Some(true));
+                        let inset = if parens { DYNAMIC_PAREN * size } else { 0.0 };
+                        let base = anchor.1 + DYNAMIC_MIDDLE * size / dsc;
+                        c.linked((si, vi, ei), Drawn::Dynamic(n), |c| {
+                            c.tweaked(own.map(Tweak::rest).as_ref(), Some(anchor), |c| {
+                                draw_dynamic(c, d, dx + inset, base, size);
+                                if parens {
+                                    lines::parenthesis(c, dx + 0.3 * size, anchor.1, 2.4 * size, true);
+                                    lines::parenthesis(c, dx + room - 0.3 * size, anchor.1, 2.4 * size, false);
+                                }
+                            })
+                        });
+                        dx += room + 0.4;
+                    }
+                });
+                any_below |= on_side;
+            }
         }
         // Hairpins, each in its lane.
         let lanes = &self.whole[si][vi].hairpin_lanes;
@@ -4782,7 +5085,8 @@ impl<'a> Engraver<'a> {
             if eb.measure < m_first || ea.measure > m_last {
                 continue;
             }
-            let dyn_below = below(ea);
+            let own = h.tweak.as_deref();
+            let dyn_below = own.and_then(Tweak::above).map_or(below(ea), |up| !up);
             let dyn_y = if dyn_below { below_y } else { above_y };
             let (ea_dynamics, eb_dynamics) = (dynamics_at(ea), dynamics_at(eb));
             let starts = in_sys(ea.measure);
@@ -4794,7 +5098,7 @@ impl<'a> Engraver<'a> {
                 let x = self.ex(plan, si, vi, h.start);
                 let w = self.shapes[si][vi][h.start].head_w;
                 if !ea_dynamics.is_empty() {
-                    x + w / 2.0 + ea_dynamics.iter().map(|d| dynamic_width(d) * dsc).sum::<f64>() / 2.0 + gap * 0.6
+                    x + w / 2.0 + ea_dynamics.iter().sum::<f64>() / 2.0 + gap * 0.6
                 } else if meets_start {
                     x + w / 2.0 + gap / 2.0
                 } else {
@@ -4807,7 +5111,7 @@ impl<'a> Engraver<'a> {
                 let x = self.ex(plan, si, vi, h.end);
                 let w = self.shapes[si][vi][h.end].head_w;
                 if !eb_dynamics.is_empty() {
-                    x + w / 2.0 - eb_dynamics.iter().map(|d| dynamic_width(d) * dsc).sum::<f64>() / 2.0 - gap * 0.6
+                    x + w / 2.0 - eb_dynamics.iter().sum::<f64>() / 2.0 - gap * 0.6
                 } else if meets_end {
                     x + w / 2.0 - gap / 2.0
                 } else {
@@ -4825,35 +5129,31 @@ impl<'a> Engraver<'a> {
             if text_form {
                 // *cresc. - - -*: words and a line, which may be short.
                 let span = lines::CrescPlace { si, vi, hi, xa, xb, yc, starts, ends, x_end, m_first, m_last };
-                self.draw_cresc_text(c, plan, h, &span);
+                c.tweaked(own, None, |c| self.draw_cresc_text(c, plan, h, &span));
                 any_below |= dyn_below;
                 continue;
             }
             if xb <= xa + 0.5 {
                 continue;
             }
-            let open = dy.hairpin_opening / 2.0;
+            let open = own.and_then(|t| t.number("opening")).unwrap_or(dy.hairpin_opening) / 2.0;
             let (open_l, open_r) = if h.cresc {
                 (if starts { 0.0 } else { open * 0.5 }, if ends { open } else { open * 0.8 })
             } else {
                 (if starts { open } else { open * 0.8 }, if ends { 0.0 } else { open * 0.5 })
             };
-            match &h.look {
+            let from = c.boxes.len();
+            c.tweaked(own, None, |c| match &h.look {
                 None => {
                     let t = dy.hairpin_thickness;
                     c.in_color(Style::color(&dy.color), |c| {
-                        c.linked((si, vi, 0), Drawn::Hairpin(hi), |c| {
-                            c.line(xa, yc - open_l, xb, yc - open_r, t);
-                            c.line(xa, yc + open_l, xb, yc + open_r, t);
-                        });
+                        c.line(xa, yc - open_l, xb, yc - open_r, t);
+                        c.line(xa, yc + open_l, xb, yc + open_r, t);
                     });
                 }
-                Some(look) => {
-                    let from = c.boxes.len();
-                    self.draw_styled_hairpin(c, look, (xa, xb, yc), (open_l, open_r), (starts, ends));
-                    c.link_to(from, (si, vi, 0), Drawn::Hairpin(hi));
-                }
-            }
+                Some(look) => self.draw_styled_hairpin(c, look, (xa, xb, yc), (open_l, open_r), (starts, ends)),
+            });
+            c.link_to(from, (si, vi, 0), Drawn::Hairpin(hi));
             any_below |= dyn_below;
         }
         any_below
@@ -4874,7 +5174,7 @@ impl<'a> Engraver<'a> {
             let mut start = x;
             if !e.dynamics.is_empty() {
                 let w = self.shapes[si][vi][ei].head_w;
-                let total: f64 = e.dynamics.iter().map(|d| dynamic_width(d) * self.st.dynamics.scale + 0.4).sum::<f64>() - 0.4;
+                let total: f64 = e.dynamics.iter().map(|d| dynamic_room(e, d) * self.st.dynamics.scale + 0.4).sum::<f64>() - 0.4;
                 start = x + w / 2.0 + total / 2.0 + 0.6;
             }
             for (n, m) in e.texts.iter().enumerate().filter(|(_, m)| m.placement == Placement::Auto) {
@@ -4886,7 +5186,7 @@ impl<'a> Engraver<'a> {
                 let (x0, x1) = span_of(start, w, anchor);
                 let blocked = c.bottom_over(x0 - 0.3, x1 + 0.3);
                 let (tx, y) = if blocked.is_finite() { (x, c.bottom_over(x - 0.3, x + w + 0.3).max(0.0) + 0.3 + extent.above) } else { (start, 0.0) };
-                c.linked((si, vi, ei), Drawn::Text(n), |c| c.with_fields(placement_field(m), |c| c.markup_in(m.scope, tx, y, &m.text, m.markup, size, anchor, style, if m.role.is_empty() { "expression" } else { m.role }, &m.args)));
+                c.linked((si, vi, ei), Drawn::Text(n), |c| c.tweaked(tweak::rest(&m.tweak).as_ref(), Some((tx, y)), |c| c.with_fields(placement_field(m), |c| c.markup_in(m.scope, tx, y, &m.text, m.markup, size, anchor, style, if m.role.is_empty() { "expression" } else { m.role }, &m.args))));
                 if !blocked.is_finite() {
                     start = x1 + 0.6;
                 }
@@ -4936,13 +5236,8 @@ impl<'a> Engraver<'a> {
                 }
                 if let Some(down) = e.pedal {
                     let x = self.ex(plan, si, vi, ei);
-                    c.linked((si, vi, ei), Drawn::Pedal, |c| {
-                        if down {
-                            c.glyph("keyboardPedalPed", x - 0.3, ped_y);
-                        } else {
-                            c.glyph("keyboardPedalUp", x, ped_y);
-                        }
-                    });
+                    let (g, x) = if down { ("keyboardPedalPed", x - 0.3) } else { ("keyboardPedalUp", x) };
+                    c.linked((si, vi, ei), Drawn::Pedal, |c| c.tweaked(e.tweak(Obj::Pedal), Some((x, ped_y)), |c| c.glyph(g, x, ped_y)));
                 }
             }
         }
@@ -4963,11 +5258,14 @@ impl<'a> Engraver<'a> {
                     let x = self.ex(plan, si, vi, ei);
                     let w = self.shapes[si][vi][ei].head_w;
                     let left = x + w / 2.0 + lyric_start(l, ls, w, ly.melisma_left);
+                    let base = ls;
+                    let ls = ls * tweak::size(&l.tweak);
                     let right = left + lyric_width(&l.text, ls);
                     // The text, with an undertie for each elision (`~`). A
                     // single word is anchored where its estimated width
                     // matters least: its middle, or its start at a melisma.
                     let outer = (std::mem::replace(&mut c.scope, l.scope), std::mem::replace(&mut c.fields, vec![("verse", FieldValue::Int(verse as i64 + 1))]));
+                    let mark = c.mark();
                     let mut px = left;
                     if !l.text.contains('~') {
                         if ly.melisma_left && l.extend_until.is_some() {
@@ -4987,6 +5285,8 @@ impl<'a> Engraver<'a> {
                         }
                         px += text_width(piece, ls, false);
                     }
+                    c.adjust(&mark, tweak::rest(&l.tweak).as_ref(), Some(((left + right) / 2.0, y)));
+                    let ls = base;
                     if let Some(label) = &l.label {
                         c.text(left - ly.verse_gap, y, label.clone(), ls, "end", "normal", "lyric");
                     }
@@ -5154,7 +5454,7 @@ impl<'a> Engraver<'a> {
                 let y = if st.voices[vi].cue {
                     clear(x0, x1, t, cue_at(c, x0, x1, t, goes_below), !goes_below)
                 } else if goes_below { clear(x0, x1, t, below_at(c, x0, x1, t.above), false) } else { clear(x0, x1, t, above_at(c, x0, x1, t.lower(size)), true) };
-                c.linked((si, vi, ei), Drawn::Text(n), |c| c.with_fields(placement_field(m), |c| c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, if m.role.is_empty() { "expression" } else { m.role }, &m.args)));
+                c.linked((si, vi, ei), Drawn::Text(n), |c| c.tweaked(tweak::rest(&m.tweak).as_ref(), Some((x, y)), |c| c.with_fields(placement_field(m), |c| c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, if m.role.is_empty() { "expression" } else { m.role }, &m.args))));
             }
         }
 
@@ -5235,6 +5535,7 @@ impl<'a> Engraver<'a> {
                 drawn.push((xa, xb, ly - a, ly + b, lane, below));
                 let ty = ly + size * 0.35;
                 let from = c.boxes.len();
+                let mark = c.mark();
                 if let Some(t) = &start_text {
                     c.markup_in(l.spec.scope, xa, ty, &t.text, t.markup, size, "start", "normal", "line", "");
                 }
@@ -5257,6 +5558,7 @@ impl<'a> Engraver<'a> {
                     None if bx1 > bx0 + 0.3 => look.draw(c, (bx0, ly), (bx1, ly), starts, ends, hook),
                     None => {}
                 }
+                c.adjust(&mark, l.tweak.as_deref(), None);
                 c.link_to(from, (si, vi, 0), Drawn::Line(shown[k]));
             }
         }
@@ -5270,8 +5572,10 @@ impl<'a> Engraver<'a> {
                 let lw = t.width;
                 let y = clear(xa, xb.max(xa + lw), t, above_at(c, xa, xb.max(xa + lw), t.lower(size)), true);
                 let from = c.boxes.len();
+                let mark = c.mark();
                 if l.role != "sul" && l.role != "barre" {
                     self.draw_technique_line(c, l, label, xa, xb, y, ends_here);
+                    c.adjust(&mark, l.tweak.as_deref(), None);
                     c.link_to(from, (si, vi, 0), Drawn::TextLine(n));
                     continue;
                 }
@@ -5288,6 +5592,7 @@ impl<'a> Engraver<'a> {
                         c.line(xb, ly, xb, ly + 0.8, OCTAVE_LINE);
                     }
                 }
+                c.adjust(&mark, l.tweak.as_deref(), None);
                 c.link_to(from, (si, vi, 0), Drawn::TextLine(n));
             }
         }
@@ -5321,6 +5626,7 @@ impl<'a> Engraver<'a> {
                     let size = ts.expression_size;
                     let scope = p.scope;
                     let from = c.boxes.len();
+                    let mark = c.mark();
                     if let Some(t) = &p.text {
                         let e = Text { markup: true, ..Text::plain("harp-pedals", scope, t, size) }.extent();
                         let x1 = x + e.width;
@@ -5378,6 +5684,7 @@ impl<'a> Engraver<'a> {
                             }
                         }
                     }
+                    c.adjust(&mark, p.tweak.as_deref(), None);
                     c.link_to(from, (si, vi, ei), Drawn::HarpPedals);
                 }
                 // The levers of a lever harp, as names.
@@ -5389,17 +5696,20 @@ impl<'a> Engraver<'a> {
                             "below" => true,
                             _ => st.place.as_ref().map_or(st.index_in_part, |p| p.row) == 0,
                         };
-                        let size = ts.expression_size;
+                        let size = ts.expression_size * tweak::size(&l.tweak);
                         let from = c.boxes.len();
+                        let mark = c.mark();
                         let e = Text::plain("levers", l.scope, &t, size).extent();
                         let x1 = x + e.width;
                         let y = if below { clear(x, x1, e, below_at(c, x, x1, e.above), false) } else { clear(x, x1, e, above_at(c, x, x1, e.lower(size)), true) };
                         c.text_in(l.scope, x, y, t, size, "start", "normal", "levers");
+                        c.adjust(&mark, tweak::rest(&l.tweak).as_ref(), Some((x, y)));
                         c.link_to(from, (si, vi, ei), Drawn::HarpLevers);
                     }
                 }
                 for (di, d) in e.drawbars.iter().enumerate() {
                     let from = c.boxes.len();
+                    let mark = c.mark();
                     let ds = &sty.drawbars;
                     let show = d.show.as_deref().unwrap_or(ds.show.as_str());
                     let k = ds.scale;
@@ -5458,6 +5768,7 @@ impl<'a> Engraver<'a> {
                             c.text_in(d.scope, x, y, label, size, "start", "normal", "drawbars");
                         }
                     }
+                    c.adjust(&mark, d.tweak.as_deref(), None);
                     c.link_to(from, (si, vi, ei), Drawn::Drawbars(di));
                 }
             }
@@ -5467,7 +5778,7 @@ impl<'a> Engraver<'a> {
         // fit the music, which go for every voice on the staff.
         // Octaves, first and last event, and whether the line comes from the
         // system before and goes on in the next.
-        let mut brackets: Vec<(i8, (usize, usize), (usize, usize), (bool, bool))> = vec![];
+        let mut brackets: Vec<(i8, (usize, usize), (usize, usize), (bool, bool), Option<&Tweak>)> = vec![];
         for (vi, v) in st.voices.iter().enumerate() {
             let written = |e: &crate::model::Event| e.ottava != 0 && e.ottava_by_hand == Some(true);
             let shown = |e: &crate::model::Event| written(e) && in_sys(e.measure);
@@ -5483,17 +5794,20 @@ impl<'a> Engraver<'a> {
                     k += 1;
                 }
                 let on = |i: Option<usize>| i.and_then(|i| v.events.get(i)).is_some_and(|e| written(e) && e.ottava == o);
-                brackets.push((o, (vi, start), (vi, k), (on(start.checked_sub(1)), on(Some(k + 1)))));
+                // It may have started in a system before.
+                let first = (0..start).rev().take_while(|&i| on(Some(i))).last().unwrap_or(start);
+                brackets.push((o, (vi, start), (vi, k), (on(start.checked_sub(1)), on(Some(k + 1))), v.events[first].tweak(Obj::Ottava)));
                 k += 1;
             }
         }
         for (line, reach) in st.octave_lines.iter().zip(&self.octave_reach[si]) {
             let here = || notes_under(st, *line).filter(|n| in_sys(n.3));
             if let (Some(a), Some(b), Some((first, last))) = (here().min(), here().max(), reach) {
-                brackets.push((line.2, (a.1, a.2), (b.1, b.2), (*first < m_first, *last > m_last)));
+                brackets.push((line.2, (a.1, a.2), (b.1, b.2), (*first < m_first, *last > m_last), None));
             }
         }
-        for (o, (va, a), (vb, b), (goes_on, continues)) in brackets {
+        for (o, (va, a), (vb, b), (goes_on, continues), own) in brackets {
+            let grown = own.map_or(1.0, Tweak::size);
             let xa = self.ex(plan, si, va, a);
             // Across a system break the line runs to the last barline, and
             // starts again with its label in brackets (Gould, p. 30).
@@ -5505,9 +5819,10 @@ impl<'a> Engraver<'a> {
                 _ => ("8va", "ottavaAlta"),
             };
             let from = c.boxes.len();
+            let mark = c.mark();
             let (lx, ly) = if sty.clefs.octave_label_font == "text" {
                 let label = &if goes_on { format!("({label})") } else { label.to_string() };
-                let es = ts.expression_size;
+                let es = ts.expression_size * grown;
                 let y = if o > 0 { c.min_y.min(-half) - 0.6 } else { c.max_y.max(half) + 1.8 };
                 let first = &st.voices[va].events[a];
                 let scope = if first.ottava_by_hand == Some(true) { first.ottava_scope } else { first.scope };
@@ -5515,7 +5830,7 @@ impl<'a> Engraver<'a> {
                 (xa + text_width(label, es, false) + 0.3, y - es * 0.35)
             } else {
                 let g = glyph(sign);
-                let k = OCTAVE_SIGN / (g.bbox[3] - g.bbox[1]);
+                let k = OCTAVE_SIGN * grown / (g.bbox[3] - g.bbox[1]);
                 let y = if o > 0 { c.min_y.min(-half) - 0.6 + g.bbox[1] * k } else { c.max_y.max(half) + 0.6 + g.bbox[3] * k };
                 let mut x = xa;
                 let signs = if goes_on { vec!["octaveParensLeft", sign, "octaveParensRight"] } else { vec![sign] };
@@ -5536,6 +5851,7 @@ impl<'a> Engraver<'a> {
                 let hook = if o > 0 { 0.8 } else { -0.8 };
                 c.line(xb, ly, xb, ly + hook, OCTAVE_LINE);
             }
+            c.adjust(&mark, own.map(Tweak::rest).as_ref(), None);
             c.link_to(from, (si, va, a), Drawn::Ottava);
         }
 
@@ -5566,12 +5882,13 @@ impl<'a> Engraver<'a> {
 
     fn markup_size(&self, m: &Markup, default: f64) -> f64 {
         let sp = self.page.staff_space_mm.max(0.1);
-        match m.size {
+        let size = match m.size {
             None => default,
             Some(TextSize::Em(e)) => default * e,
             Some(TextSize::Pt(p)) => p * 25.4 / 72.0 / sp,
             Some(TextSize::Mm(mm)) => mm / sp,
-        }
+        };
+        size * tweak::size(&m.tweak)
     }
 
     /// System text placed below: under the bottom staff of each system.
@@ -5602,7 +5919,7 @@ impl<'a> Engraver<'a> {
             let e = system_text(m, size).extent();
             let (xa, xb) = span_of(x, e.width, anchor);
             let y = rows.place(xa, xb, size, e);
-            c.linked((0, 0, 0), Drawn::Mark(n), |c| c.with_fields(placement_field(m), |c| c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, "system-text", &m.args)));
+            c.linked((0, 0, 0), Drawn::Mark(n), |c| c.tweaked(tweak::rest(&m.tweak).as_ref(), Some((x, y)), |c| c.with_fields(placement_field(m), |c| c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, "system-text", &m.args))));
         }
     }
 
@@ -5625,6 +5942,8 @@ impl<'a> Engraver<'a> {
                 if !in_sys(e.measure) {
                     continue;
                 }
+                let own = e.tweak(Obj::CueLabel);
+                let size = size * own.map_or(1.0, Tweak::size);
                 let x = self.ex(plan, si, vi, ei);
                 let t = Text::plain("cue-label", e.scope, label, size).extent();
                 let w = t.width;
@@ -5677,7 +5996,7 @@ impl<'a> Engraver<'a> {
                 } else {
                     (half + cs.label_staff_gap).max(bot + cs.label_gap) + t.above
                 };
-                c.linked((si, vi, ei), Drawn::CueLabel, |c| c.text_in(e.scope, x, y, label.clone(), size, "start", "normal", "cue-label"));
+                c.linked((si, vi, ei), Drawn::CueLabel, |c| c.tweaked(own.map(Tweak::rest).as_ref(), Some((x, y)), |c| c.text_in(e.scope, x, y, label.clone(), size, "start", "normal", "cue-label")));
             }
         }
     }
@@ -5702,12 +6021,14 @@ impl<'a> Engraver<'a> {
                 let y = top - 1.0;
                 let t = self.ed.repeat_ending_line_thickness;
                 let from = c.boxes.len();
+                let mark = c.mark();
                 c.line(xa, y, xb, y, t);
                 c.line(xa, y, xa, y + 2.0, t);
                 if matches!(s.measures[end].bar_end, BarType::RepeatEnd) {
                     c.line(xb, y, xb, y + 2.0, t);
                 }
                 c.text_in(m.volta_scope, xa + 0.5, y + 1.6, label.clone(), ts.volta_size, "start", "bold", "volta");
+                c.adjust(&mark, tweak::at(&s.tweaks, m.start, Obj::Volta), None);
                 c.link_to(from, (0, 0, 0), Drawn::Volta(mi));
                 mi = end + 1;
                 continue;
@@ -5738,13 +6059,25 @@ impl<'a> Engraver<'a> {
                 }
             }
             let width = self.mark_width(mark);
+            let own = match mark {
+                Mark::Tempo(_) => Some(Obj::Tempo),
+                Mark::Rehearsal(..) => Some(Obj::Rehearsal),
+                Mark::Segno => Some(Obj::Segno),
+                Mark::Coda => Some(Obj::Coda),
+                Mark::Text(_) => None,
+            }
+            .and_then(|obj| tweak::at(&s.tweaks, *t, obj));
             let from = c.boxes.len();
+            let start = c.mark();
+            // The point each is placed by.
+            let at;
             match mark {
                 Mark::Tempo(tp) => {
                     let fields = tempo_fields(tp);
                     let outer = (std::mem::replace(&mut c.scope, tp.scope), std::mem::replace(&mut c.fields, fields.clone()));
                     let size = ts.tempo_size;
                     let y = baseline(c, x, x + width, self.tempo_below(tp));
+                    at = (x, y);
                     let mut tx = x;
                     if let Some(text) = &tp.text {
                         c.text(tx, y, text.clone(), size, "start", "bold", "tempo");
@@ -5791,6 +6124,7 @@ impl<'a> Engraver<'a> {
                         None => (left, right, extent.below),
                     };
                     let y = baseline(c, xa, xb, desc);
+                    at = ((xa + xb) / 2.0, y + desc);
                     // The enclosure is part of the text, drawn by Typst, so
                     // that `#show mark: …` reaches it.
                     c.enclosed_text(*scope, x, y, label.clone(), size, anchor, "bold", "rehearsal", shape, stroke, pad_x);
@@ -5801,6 +6135,7 @@ impl<'a> Engraver<'a> {
                     let g = glyph(name);
                     let y = baseline(c, x + g.bbox[0], x + g.bbox[2], g.bottom().max(0.0));
                     c.glyph(name, x, y);
+                    at = (x + (g.bbox[0] + g.bbox[2]) / 2.0, y + g.bottom().max(0.0));
                     cursor = Some((*t, x + g.width() + 0.8));
                 }
                 Mark::Text(m) => {
@@ -5809,10 +6144,12 @@ impl<'a> Engraver<'a> {
                     let anchor = if m.anchor.is_empty() { "start" } else { m.anchor };
                     let (xa, xb) = span_of(x, width, anchor);
                     let y = baseline(c, xa, xb, system_text(m, size).extent().below);
-                    c.with_fields(placement_field(m), |c| c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, "system-text", &m.args));
+                    at = (x, y);
+                    c.tweaked(tweak::rest(&m.tweak).as_ref(), Some((x, y)), |c| c.with_fields(placement_field(m), |c| c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, "system-text", &m.args)));
                     cursor = Some((*t, x + width + 0.8));
                 }
             }
+            c.adjust(&start, own, Some(at));
             c.link_to(from, (0, 0, 0), Drawn::Mark(n));
         }
     }
@@ -5951,6 +6288,7 @@ fn lyric_width(text: &str, size: f64) -> f64 {
 /// (`head_w` wide): centred on the word without its punctuation, or, when
 /// it starts a melisma and `melisma_left` is set, at the left of the note.
 fn lyric_start(l: &crate::model::Lyric, size: f64, head_w: f64, melisma_left: bool) -> f64 {
+    let size = size * tweak::size(&l.tweak);
     if melisma_left && l.extend_until.is_some() {
         return -head_w / 2.0;
     }
@@ -5968,7 +6306,7 @@ fn lyric_start(l: &crate::model::Lyric, size: f64, head_w: f64, melisma_left: bo
 fn lyric_extent(l: &crate::model::Lyric, size: f64, head_w: f64, st: &crate::style::LyricStyle) -> (f64, f64, f64) {
     let start = lyric_start(l, size, head_w, st.melisma_left);
     let label = l.label.as_ref().map_or(0.0, |t| text_width(t, size, false) + st.verse_gap);
-    let end = start + lyric_width(&l.text, size);
+    let end = start + lyric_width(&l.text, size * tweak::size(&l.tweak));
     if !l.hyphen {
         return (-start + label + LYRIC_PAD, end + LYRIC_PAD, end + LYRIC_PAD);
     }
@@ -6285,6 +6623,21 @@ fn inline_dynamic(d: &str, scale: f64) -> crate::render::InlineGlyphs {
     crate::render::InlineGlyphs { svg, width, left, ink: right - left, ascent, descent }
 }
 
+/// How the dynamic `d` of `e` is adjusted.
+fn dynamic_tweak<'e>(e: &'e Event, d: &str) -> Option<&'e Tweak> {
+    e.tweaks.iter().find(|t| matches!(t.0, Obj::Dynamic(n) if n == d)).map(|t| &t.1)
+}
+
+/// Room for a parenthesis beside a dynamic.
+const DYNAMIC_PAREN: f64 = 0.6;
+
+/// The width of the dynamic `d` of `e` as it is adjusted.
+fn dynamic_room(e: &Event, d: &str) -> f64 {
+    let own = dynamic_tweak(e, d);
+    let parens = if own.is_some_and(|t| t.flag("parentheses") == Some(true)) { 2.0 * DYNAMIC_PAREN } else { 0.0 };
+    (dynamic_width(d) + parens) * own.map_or(1.0, Tweak::size)
+}
+
 fn draw_dynamic(c: &mut Canvas, d: &str, x: f64, y: f64, scale: f64) -> f64 {
     let (glyphs, width) = dynamic_layout(d);
     for (g, gx) in glyphs {
@@ -6418,6 +6771,199 @@ pub(crate) fn beam_event_groups(st: &Staff, vi: usize, bs: &crate::style::BeamSt
 #[cfg(test)]
 mod tests {
     use crate::{engrave, Options};
+
+    /// Music with each object in its long form: `@` is where its options go.
+    const OBJECTS: &[(&str, &str)] = &[
+        ("p", "c4 #p(@) d e f"),
+        ("<", "c4 #<(@) d e f-f"),
+        (">", "c4 #>(@) d e f-p"),
+        ("cresc", "c4 #cresc(@) d e f | g1-f"),
+        ("dim", "c4 #dim(@) d e f | g1-p"),
+        ("staccato", "c4 #staccato(@) d2."),
+        ("tenuto", "c4 #tenuto(@) d2."),
+        ("accent", "c4 #accent(@) d2."),
+        ("marcato", "c4 #marcato(@) d2."),
+        ("staccatissimo", "c4 #staccatissimo(@) d2."),
+        ("fermata", "c4 #fermata(long, @) d2."),
+        ("trill", "c4 #trill(flat, @) d2."),
+        ("turn", "c4 #turn(@) d2."),
+        ("mordent", "c4 #mordent(@) d2."),
+        ("prall", "c4 #prall(@) d2."),
+        ("upbow", "c4 #upbow(@) d2."),
+        ("downbow", "c4 #downbow(@) d2."),
+        ("retake", "c4 #retake(@) d2."),
+        ("harmonic", "c4 #harmonic(@) d2."),
+        ("open", "c4 #open(@) d2."),
+        ("stopped", "c4 #stopped(@) d2."),
+        ("snap", "c4 #snap(@) d2."),
+        ("breath", "c4 #breath(@) d2."),
+        ("caesura", "c4 #caesura(@) d2."),
+        ("slide", "c4 #slide(@) g'2."),
+        ("bend", "c4 #bend(1/2, @) g'2."),
+        ("prebend", "c4 #prebend(1, @) g'2."),
+        ("vibrato", "#vibrato(@)[ c4 d e f ]"),
+        ("palm-mute", "#palm-mute(@)[ c4 d e f ]"),
+        ("let-ring", "c4 #let-ring(@) r2."),
+        ("markup", "c4 #text(@)[dolce] d2."),
+        ("ped", "c4 #ped(@) d2 #pedup e4"),
+        ("pedup", "c4 #ped d2 #pedup(@) e4"),
+        ("line", "#line(@)[ c4 d e f ]"),
+        ("vline", "<c e g>4 #vline(@) d2."),
+        ("key", "#key(D, @) c1"),
+        ("time", "#time(3/4, @) c2."),
+        ("clef", "#clef(bass, @) c1"),
+        ("tempo", "#tempo(4=96, @)[Allegro] c1"),
+        ("barline", "c1 #barline(double, @) c1"),
+        ("bar-number", "c1 | #bar-number(show: true, @) c1"),
+        ("mark", "#mark(@)[A] c1"),
+        ("segno", "#segno(@) c1"),
+        ("coda", "#coda(@) c1"),
+        ("volta", "#volta(1, @) c1 :|"),
+        ("bar-repeat", "c1 | #bar-repeat(@) | c1"),
+        ("cue", "#cue(@oboe, @)[ R ]"),
+        ("count", "#count(1, @)[ c1 | c1 ]"),
+        ("slashes", "#slashes(@) | c1"),
+        ("ottava", "#ottava(1, @) c''1 #ottava(0)"),
+        ("8va", "#8va(@) c''1 #loco"),
+        ("8vb", "#8vb(@) c1 #loco"),
+        ("15ma", "#15ma(@) c''1 #loco"),
+        ("stem", "c4 #stem(@) d2."),
+        ("note", "c4 #note(@) d2."),
+        ("rest", "r4 #rest(@) d2."),
+        ("accidental", "c#4 #accidental(@) d2."),
+        ("dots", "c4. #dots(@) d8 e2"),
+        ("flag", "c8 #flag(@) r r4 r2"),
+        ("tie", "c2 #tie(@) c"),
+        ("slur", "#slur(@)[ c4 d e f ]"),
+        ("beam", "c8 #beam(@) d e f g2"),
+        ("notehead", "c4 #notehead(@) d2."),
+        ("divisi", "#divisi(@)[ e1 ][ c1 ]"),
+        ("grace", "#grace(@)[d16 e] c1"),
+        ("acciaccatura", "#acciaccatura(@)[d8] c1"),
+        ("appoggiatura", "#appoggiatura(@)[d8] c1"),
+        ("tuplet", "#tuplet(3:2, @)[ c4 d e ] f2"),
+        ("tuning", "#tuning(preset: drop-d, @) c1"),
+        ("capo", "#capo(fret: 2, @) c1"),
+        ("position", "#position(5, @) c1"),
+        ("fingering", "c4 #finger(@)[1] d2."),
+        ("rh", "c4 #rh(@) d2."),
+        ("lh", "c4 #lh(@) d2."),
+        ("hand", "c4 #hand(left, @) d2."),
+        ("sul", "#sul(g, @)[ c1 ]"),
+        ("barre", "#barre(5, @)[ c1 ]"),
+        ("pedals", "#pedals(\"d c# bb | eb f g a\", @) d1"),
+        ("levers", "#levers(\"f#5\", @) c1"),
+        ("salzedo", "c4 #salzedo(thunder, @) d2."),
+        ("registration", "#registration(sw: \"Oboe 8'\", @) c1"),
+        ("manual", "#manual(sw, @) c1"),
+        ("stops", "c4 #stops(add: \"Trumpet 8'\", @) d2."),
+        ("drawbars", "#drawbars(\"88 8000 000\", @) c1"),
+        ("instrument-change", "r1 | #instrument-change(piccolo, @) c1"),
+        ("chords", "#chords(@)[ C7 s2. ] c1"),
+        ("chord-symbol", "#chords[ #chord-symbol(@)[C7] s2. ] c1"),
+        ("lyrics", "c1 #lyrics(@)[ la ]"),
+        ("lyric", "c1 #lyrics[ #lyric(@)[la] ]"),
+        ("attacca", "c1 |. #attacca(@)"),
+    ];
+
+    /// `music` with `opts` for its object, engraved on an instrument that has
+    /// it: the notation and its texts as one SVG.
+    fn object_svg(music: &str, opts: &str) -> String {
+        let part = ["bend(", "tuning", "capo", "position", "barre", "palm-mute"].iter().any(|c| music.contains(c));
+        let id = match () {
+            _ if part => "guitar",
+            _ if music.contains("#pedals") || music.contains("#salzedo") => "harp",
+            _ if music.contains("#levers") => "lever-harp",
+            _ if music.contains("#drawbars") => "drawbar-organ",
+            _ if ["registration", "manual", "stops"].iter().any(|c| music.contains(c)) => "organ",
+            _ if music.contains("instrument-change") => "flute",
+            _ if music.contains("lyric") => "soprano",
+            _ => "violin",
+        };
+        let music = if opts.is_empty() {
+            // These do nothing without options, and say so.
+            let idle = ["note", "rest", "accidental", "dots", "flag", "stem", "beam", "notehead"].map(|n| format!(" #{n}(@)"));
+            idle.iter().fold(music.to_string(), |m, i| m.replace(i, "")).replace(", @)", ")").replace("(@)", "()")
+        } else {
+            music.replace("@)", &format!("{opts})"))
+        };
+        let src = match () {
+            _ if music.contains("#attacca") => format!("#movement[ #part(violin)[ {music} ] ] #movement[ #part(violin)[ c1 ] ]"),
+            _ if music.contains("#cue") => format!("#set cues(in-score: true) #part(oboe)[ c1 ] #part(violin)[ {music} ]"),
+            _ => format!("#part({id})[ {music} ]"),
+        };
+        let out = engrave(&src, &Options::default()).unwrap_or_else(|d| panic!("{music}: {d:?}"));
+        assert!(out.diagnostics.is_empty(), "{music}: {:?}", out.diagnostics);
+        out.to_combined_svg(4.0, 10.0)
+    }
+
+    /// Every object takes the options they share, and they show.
+    #[test]
+    fn every_object_can_be_adjusted() {
+        let mut wrong = vec![];
+        for c in crate::commands::COMMANDS.iter().filter(|c| c.object) {
+            let Some((name, music)) = OBJECTS.iter().find(|o| c.names.contains(&o.0)) else {
+                wrong.push(format!("`#{}` takes options but is not in the test's list", c.name()));
+                continue;
+            };
+            let plain = object_svg(music, "");
+            let svg = object_svg(music, "color: rgb(\"#12ab34\"), opacity: 37%");
+            for shown in ["#12ab34", r#"opacity="0.37""#] {
+                if plain.contains(shown) || !svg.contains(shown) {
+                    wrong.push(format!("{name}: {shown}"));
+                }
+            }
+            for opts in ["scale: 1.5", "scale: (x: 0.5)", "dx: 1", "dy: -1", "rotate: 20deg", "skew: 10deg", "origin: left + bottom, rotate: 20deg", "hide: true"] {
+                // A beam always reaches its first and last stem.
+                if object_svg(music, opts) == plain && (*name, opts) != ("beam", "scale: (x: 0.5)") {
+                    wrong.push(format!("{name}: {opts} changes nothing"));
+                }
+            }
+            if object_svg(music, "scale: 1, dx: 0, rotate: 0deg, opacity: 100%, hide: false") != plain {
+                wrong.push(format!("{name}: options that change nothing"));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// The y (up is negative) of the first `glyph` drawn, from the middle line.
+    fn glyph_y(src: &str, glyph: &str) -> f64 {
+        let out = engrave(src, &Options::default()).unwrap_or_else(|d| panic!("{d:?}"));
+        let sys = &out.systems[0];
+        let tag = sys.svg.split("<use").find(|t| t.contains(&format!("#g-{glyph}\""))).unwrap_or_else(|| panic!("{glyph}: {}", sys.svg));
+        let y = match tag.split_once("translate(") {
+            Some((_, at)) => at.split([' ', ')']).nth(1),
+            None => tag.split_once(" y=\"").unwrap().1.split('"').next(),
+        };
+        y.unwrap().parse::<f64>().unwrap() - sys.staves[0]
+    }
+
+    #[test]
+    fn options_of_one_mark() {
+        let bar = |m: &str| format!("#part(violin)[ {m} ]");
+        // The side of the staff.
+        assert!(glyph_y(&bar("c'4 #accent(placement: above) d2."), "articAccentAbove") < -2.0);
+        assert!(glyph_y(&bar("c'4 #prall(placement: below) d2."), "ornamentShortTrill") > 2.0);
+        assert!(glyph_y(&bar("c'4 #p(placement: above) d2."), "dynamicPiano") < -2.0);
+        // Signs and accidentals.
+        glyph_y(&bar("c4 #fermata(long) d2."), "fermataLongAbove");
+        glyph_y(&bar("c4 #mordent(lower: sharp) d2."), "accidentalSharp");
+        glyph_y(&bar("c#4 #accidental(brackets: true) d2."), "accidentalBracketLeft");
+        // A bar number of its own.
+        let numbers = |m: &str| texts(&bar(m), &Options::default()).iter().filter(|t| t.role == "measure-number").map(|t| t.text.clone()).collect::<Vec<_>>();
+        assert_eq!(numbers("c1 | #bar-number(show: true) d1 | e1"), ["2"]);
+        assert!(numbers("c1 | d1 | e1").is_empty());
+        // The long form without options is the short one.
+        for (long, short) in [("c4 #p(@) d2.", "c4-p d2."), ("c4 #<(@) d2.-f", "c4-< d2.-f"), ("c4 #accent(@) d2.", "c4> d2."), ("c2 #tie(@) c", "c2~ c"), ("#slur(@)[ c4 d e2 ]", "c4( d e2)"), ("#beam(@)[ c8 d e f ] g2", "[c8 d e f] g2"), ("c1 #barline(double, @) c1", "c1 || c1"), ("c1 #barline(double, @) | c1", "c1 || c1")] {
+            assert_eq!(object_svg(long, "dx: 0"), object_svg(short, ""), "{long}");
+        }
+        // A plain barline after one with options adds nothing.
+        let red = "color: rgb(\"#12ab34\")";
+        assert_eq!(object_svg("c1 #barline(double, @) | c1", red), object_svg("c1 #barline(double, @) c1", red));
+        // Options with content reach every note in it.
+        let svg = object_svg("#accent(@)[ c4 d e f ]", "color: rgb(\"#12ab34\")");
+        assert_eq!(svg.matches("<g fill=\"#12ab34\"").count(), 4, "{svg}");
+    }
 
     fn attacca_is_markup(t: &[crate::render::TextItem]) -> bool {
         t.iter().any(|i| i.text == "attacca" && i.markup)

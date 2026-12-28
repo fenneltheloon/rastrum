@@ -956,6 +956,9 @@ fn commands_list(args: &Args) -> Result<(), String> {
             };
             println!("    {} ({}{kind}): {}", p.name, p.values, p.doc);
         }
+        if let Some(names) = c.common_names() {
+            println!("    as every object: {}", names.replace('`', ""));
+        }
         if names.len() > 1 {
             println!("    also: {}", names[1..].join(", "));
         }

@@ -416,6 +416,9 @@ fn description_cell(c: &rastrum_core::commands::CommandDoc) -> String {
         };
         cell.push_str(&format!("<br>**`{}`** (`{}`{kind}): {}", p.name, esc_cell(p.values), esc_cell(p.doc)));
     }
+    if c.object {
+        cell.push_str("<br>Also the options that every object takes (**…**).");
+    }
     match c.body {
         Body::Text => cell.push_str(&format!("<br>**`[{}]`**: text in brackets.", c.body_label)),
         Body::Music => cell.push_str(&format!("<br>**`[{}]`**: music in brackets.", c.body_label)),

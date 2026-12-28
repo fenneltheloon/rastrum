@@ -17,6 +17,7 @@ use crate::codes::*;
 use crate::model::{step_letter, Ctx, EvKind, Event, Part, Staff};
 use crate::pitch::{Frac, Key, Pitch, FLAT_ORDER};
 use crate::style::Style;
+use crate::tweak::Tw;
 
 /// The instrument that has levers.
 pub(crate) const LEVER_HARP: &str = "lever-harp";
@@ -41,11 +42,12 @@ pub struct HarpLevers {
     pub placement: Option<String>,
     pub scope: u32,
     pub span: Span,
+    pub tweak: Tw,
 }
 
 impl HarpLevers {
-    pub(crate) fn new(l: LeverSpec, span: Span) -> HarpLevers {
-        let mut out = HarpLevers { auto: l.auto, show: l.show, placement: l.placement, scope: l.scope, span, ..Default::default() };
+    pub(crate) fn new(l: LeverSpec, span: Span, tweak: Tw) -> HarpLevers {
+        let mut out = HarpLevers { auto: l.auto, show: l.show, placement: l.placement, scope: l.scope, span, tweak, ..Default::default() };
         for (step, alter, octave) in l.levers {
             match octave {
                 None => out.letters[step as usize] = Some(alter),
@@ -68,6 +70,7 @@ impl HarpLevers {
             *new = new.or(old);
         }
         self.auto |= old.auto;
+        self.tweak = self.tweak.take().or(old.tweak);
     }
 
     /// Every string is set.

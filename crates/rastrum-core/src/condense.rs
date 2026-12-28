@@ -596,6 +596,7 @@ fn merge(parts: &[Part], staves: &[Arc<Staff>], group: &[usize], alike: &[&'stat
                                 e.arts.push(*a);
                             }
                         }
+                        crate::tweak::merge_marks(&mut e.tweaks, &other.tweaks);
                         map.insert((p, j), (0, out[0].events.len()));
                     }
                 }
@@ -679,21 +680,21 @@ fn merge(parts: &[Part], staves: &[Arc<Staff>], group: &[usize], alike: &[&'stat
         for h in &v.hairpins {
             if let (Some(&(va, ea)), Some(&(vb, eb))) = (map.get(&(p, h.start)), map.get(&(p, h.end))) {
                 if va == vb && ea < eb && !out[va].hairpins.iter().any(|x| x.start == ea && x.end == eb) {
-                    out[va].hairpins.push(Hairpin { start: ea, end: eb, cresc: h.cresc, span: h.span, look: h.look.clone() });
+                    out[va].hairpins.push(Hairpin { start: ea, end: eb, cresc: h.cresc, span: h.span, look: h.look.clone(), tweak: h.tweak.clone() });
                 }
             }
         }
         for l in &v.lines {
             if let (Some(&(va, ea)), Some(&(vb, eb))) = (map.get(&(p, l.start)), map.get(&(p, l.end))) {
                 if va == vb && ea <= eb && !out[va].lines.iter().any(|x| x.start == ea && x.end == eb && x.spec == l.spec) {
-                    out[va].lines.push(Line { start: ea, end: eb, spec: l.spec.clone(), span: l.span });
+                    out[va].lines.push(Line { start: ea, end: eb, spec: l.spec.clone(), span: l.span, tweak: l.tweak.clone() });
                 }
             }
         }
         for l in &v.vlines {
             if let Some(&(va, ea)) = map.get(&(p, l.at)) {
                 if !out[va].vlines.iter().any(|x| x.at == ea) {
-                    out[va].vlines.push(VLine { at: ea, spec: l.spec.clone(), span: l.span });
+                    out[va].vlines.push(VLine { at: ea, spec: l.spec.clone(), span: l.span, tweak: l.tweak.clone() });
                 }
             }
         }
@@ -708,7 +709,7 @@ fn merge(parts: &[Part], staves: &[Arc<Staff>], group: &[usize], alike: &[&'stat
                 continue;
             }
             let nt = out[dv].tuplets.len();
-            out[dv].tuplets.push(Tuplet { num: t.num, den: t.den, first: f, last: l, span: t.span });
+            out[dv].tuplets.push(Tuplet { num: t.num, den: t.den, first: f, last: l, span: t.span, tweak: t.tweak.clone() });
             for e in &mut out[dv].events[f..=l] {
                 if e.tuplet.is_some() {
                     e.tuplet = Some(nt);
@@ -822,7 +823,7 @@ fn shared_part(staff: &Staff, group: &[usize], parts: &[Part], labels: &[String]
             if now.0.id != instrument.id || (&now.1, &now.2) != (&name, &short) {
                 (instrument, name, short) = now;
                 let (scope, span) = parts[group[k]].changes.iter().rfind(|c| c.time <= time).map(|c| (c.scope, c.span)).unwrap_or_default();
-                part.changes.push(InstrumentChange { time, instrument, staff: None, slot: 0, name: name.clone(), short: short.clone(), label: name.clone(), label_short: short.clone(), written: time, scope, span });
+                part.changes.push(InstrumentChange { time, instrument, staff: None, slot: 0, name: name.clone(), short: short.clone(), label: name.clone(), label_short: short.clone(), written: time, scope, span, tweak: None });
             }
         }
     }
