@@ -3,7 +3,8 @@
 
 #show: book-page.with(title: "Releasing")
 
-Each release goes to crates.io and to #link("https://github.com/fenneltheloon/rastrum/releases")[GitHub releases].
+Each release goes to crates.io, to #link("https://github.com/fenneltheloon/rastrum/releases")[GitHub releases],
+and, for the Typst package, to #link("https://typst.app/universe")[Typst Universe].
 Three crates go to crates.io, all with the workspace's version:
 
 #table(
@@ -47,13 +48,15 @@ compressed, most of it fonts.
 <making-a-release>
 + Set the new version in `[workspace.package]` in `Cargo.toml`, and the same
   version in the `rastrum-core` and `rastrum-ide` entries of
-  `[workspace.dependencies]`, and in `typst/rastrum/typst.toml` if the Typst
-  package changed.
+  `[workspace.dependencies]`, and in `typst/rastrum/typst.toml`. Everything
+  that shows how to import the package names its version too:
+  `git grep "rastrum:0.1.0"` finds those places. The CLI needs no change: it
+  takes the version from `typst.toml`.
 
 + Merge that to `main`, then tag it: `git tag v0.2.0 && git push origin v0.2.0`.
 
 + The #emph[Publish to crates.io] workflow (`.github/workflows/publish.yml`)
-  checks that the tag matches the version, stages the files and runs
+  checks that the tag matches both versions, stages the files and runs
   `cargo publish --workspace`, which publishes the crates in dependency order.
 
 + The #emph[Release] workflow (`.github/workflows/release.yml`) builds `rastrum`
@@ -61,11 +64,63 @@ compressed, most of it fonts.
   (x86-64, ARM64), zips the Typst package, and creates the GitHub release for the
   tag with all of them and a `SHA256SUMS.txt`.
 
++ The #emph[Publish to Typst Universe] workflow (`.github/workflows/universe.yml`)
+  checks the Typst package and opens a pull request for it at Typst Universe
+  (see #link(<typst-universe>)[below]).
+
 Running #emph[Publish to crates.io] by hand from the Actions tab does a dry run
 instead. Running #emph[Release] by hand builds and releases a tag again (replacing
 the release's files), or releases a commit that has no tag yet: give the tag
 and the commit, and the workflow creates both the tag and the release. A tag
-made that way does not start #emph[Publish to crates.io].
+made that way does not start the two #emph[Publish] workflows.
+
+= Typst Universe
+<typst-universe>
+Typst Universe takes packages as pull requests to
+#link("https://github.com/typst/packages")[`typst/packages`]. For a tag, the
+workflow:
+
++ stages the package with `scripts/stage-typst-package.sh`: `typst/rastrum`,
+  with the licenses, and with the current version in the imports the package's
+  README shows;
+
++ runs Typst Universe's own linter,
+  #link("https://github.com/typst/package-check")[`typst-package-check`], on it.
+  Warnings fail the run too. Pull requests that change the package get this
+  check as well;
+
++ pushes it to the branch `rastrum-<version>` of a fork of `typst/packages`, and
+  opens the pull request (`scripts/submit-to-universe.sh`).
+
+The package is published once Typst's reviewers merge that pull request, usually
+some days later, so `@preview/rastrum:<version>` appears after the rest of the
+release. A published version cannot be changed or removed: a fix needs a new
+version. To submit a tag again, for example after an expired token, run the
+workflow by hand from the Actions tab and choose the tag. A pull request that is
+still open is updated.
+
+A tag from before this workflow, such as `v0.1.0`, does not have it. To submit
+one, run the workflow on `main` and give the tag. The code is then the tag's; the
+README, the manifest and the licenses come from `main`, without the functions in
+the README's table that the release does not have.
+
+== Setting it up
+<universe-setup>
++ Fork #link("https://github.com/typst/packages/fork")[`typst/packages`], keeping
+  the name `packages`.
+
++ Create a #link("https://github.com/settings/tokens/new?scopes=public_repo&description=rastrum%20Typst%20Universe")[classic personal access token]
+  with the `public_repo` scope, from the account that owns the fork. A
+  fine-grained token can't open pull requests in a repository that isn't yours.
+
++ Add it to this repository as the secret `TYPST_PACKAGES_TOKEN`, under
+  #link("https://github.com/fenneltheloon/rastrum/settings/secrets/actions/new")[Settings → Secrets and variables → Actions].
+
+The pull request for the first version has a checklist for its author, about the
+package's name and how it was tested. So the first time, the workflow pushes the
+branch and puts a link to the pull request form in the run's summary. Fill in the
+checklist and open it. Later versions need nothing by hand. Typst's reviewers
+expect every version to come from the same account.
 
 = Trusted publishing
 <trusted-publishing>
@@ -83,4 +138,4 @@ scripts/stage-crates.sh --clean
 
 Then, for each of the three crates, open its #emph[Settings → Trusted Publishing]
 on crates.io and add the GitHub repository `fenneltheloon/rastrum` with the
-workflow file `publish.yml`. From then on, a tag is all a release takes.
+workflow file `publish.yml`. From then on, a tag is all it takes.

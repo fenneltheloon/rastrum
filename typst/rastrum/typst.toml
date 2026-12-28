@@ -2,9 +2,15 @@
 name = "rastrum"
 version = "0.1.0"
 entrypoint = "lib.typ"
-authors = ["Rastrum contributors"]
-license = "Apache-2.0"
-description = "Music engraving for Typst: a clean music markup language with SMuFL (Bravura) output."
-keywords = ["music", "notation", "score", "engraving", "smufl"]
+authors = ["Rastrum contributors <@fenneltheloon>"]
+license = "Apache-2.0 AND OFL-1.1"
+description = "Engrave sheet music from a concise text markup."
+repository = "https://github.com/fenneltheloon/rastrum"
+keywords = ["music", "notation", "score", "sheet music", "engraving", "smufl"]
 categories = ["visualization"]
-exclude = []
+compiler = "0.15.0"
+exclude = ["/images"]
+
+# Names that start with an underscore are private to lib.typ.
+[tool.package-check.lints]
+"src/kebab-case" = { allow.matches = ["_.*"] }

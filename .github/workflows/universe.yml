@@ -1,0 +1,90 @@
+# Submits the Typst package to Typst Universe.
+#
+# Pushing a tag named after the package's version (`v0.2.0` for version 0.2.0)
+# checks the package with Typst Universe's own linter, pushes it to a fork of
+# typst/packages and opens the pull request there. The package is published
+# when Typst's reviewers merge it. Pull requests that change the package, and
+# runs by hand on a branch, only do the check. Running it by hand on a tag
+# submits that tag again. For a tag from before this workflow (v0.1.0), run it
+# on main and give the tag: the code is the tag's, and the README, manifest and
+# licenses are main's.
+#
+# Needs the secret TYPST_PACKAGES_TOKEN. See docs/design/releasing.typ.
+name: Publish to Typst Universe
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - "typst/rastrum/**"
+      - "scripts/stage-typst-package.sh"
+      - ".github/workflows/universe.yml"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Older tag to submit, such as v0.1.0, when running on a branch"
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Only the tag: the full history, with every rastrum.wasm, is large.
+      - name: Fetch the older tag
+        if: inputs.tag
+        env:
+          OLD_TAG: ${{ inputs.tag }}
+        run: git fetch --depth 1 origin "refs/tags/$OLD_TAG:refs/tags/$OLD_TAG"
+
+      - name: Stage the package
+        env:
+          OLD_TAG: ${{ inputs.tag }}
+        run: scripts/stage-typst-package.sh packages/preview "$OLD_TAG"
+
+      - name: Check the tag matches the package version
+        if: github.ref_type == 'tag' || inputs.tag
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          version=$(ls packages/preview/rastrum)
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::tag $TAG does not match the package's version $version"
+            exit 1
+          fi
+
+      - name: Check the package
+        # Fails on warnings too: Typst's reviewers see the same report.
+        run: |
+          docker run --rm -v "$PWD/packages:/data/packages:ro" ghcr.io/typst/package-check:0.8.0 \
+            check --package-path packages "@preview/rastrum:$(ls packages/preview/rastrum)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: universe-package
+          path: packages/preview
+
+  submit:
+    if: github.ref_type == 'tag' || inputs.tag
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: universe-package
+          path: pkg
+      - name: Submit
+        env:
+          GH_TOKEN: ${{ secrets.TYPST_PACKAGES_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::the secret TYPST_PACKAGES_TOKEN is not set (see docs/design/releasing.typ)"
+            exit 1
+          fi
+          scripts/submit-to-universe.sh pkg

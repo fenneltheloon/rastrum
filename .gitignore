@@ -5,3 +5,5 @@ examples/*.parts/
 _*.typ
 docs/book/
 crates/*/bundled/
+# The picture in the Typst package's README.
+!typst/rastrum/images/*.png

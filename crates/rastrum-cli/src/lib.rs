@@ -490,10 +490,10 @@ pub fn with_measured_texts(opts: &Options, engrave: impl Fn(&Options) -> Result<
 fn measure_texts(texts: &rastrum_core::measure::TextRequests) -> Option<std::collections::BTreeMap<String, rastrum_core::measure::Extent>> {
     let data = serde_json::to_value(texts).ok()?;
     let files = vec![("/__texts__.json".to_string(), serde_json::to_vec(&data).ok()?)];
-    let main = "#import \"@local/rastrum:0.1.0\": measure-texts\n\
-                #context [#metadata(measure-texts(json(\"/__texts__.json\"))) <rastrum-text-extents>]\n";
+    let main = format!("#import \"@local/rastrum:{}\": measure-texts\n", bundle::PKG_VERSION)
+        + "#context [#metadata(measure-texts(json(\"/__texts__.json\"))) <rastrum-text-extents>]\n";
     if external::active() {
-        let mut job = external::Job::generated(main, files).ok()?;
+        let mut job = external::Job::generated(&main, files).ok()?;
         if !external::needs_system_fonts(&data) {
             job = job.without_system_fonts();
         }
@@ -501,7 +501,7 @@ fn measure_texts(texts: &rastrum_core::measure::TextRequests) -> Option<std::col
     }
     #[cfg(feature = "embed-typst")]
     {
-        let mut w = world::RWorld::new(PathBuf::from("."), main.to_string(), true);
+        let mut w = world::RWorld::new(PathBuf::from("."), main, true);
         for (path, data) in files {
             w.add_project_file(&path, data);
         }
@@ -543,11 +543,10 @@ pub fn typeset_with(engraved: &rastrum_core::Output, dir: PathBuf, files: Option
     }
     let json = serde_json::to_vec(&data).map_err(|e| e.to_string())?;
     let system_fonts = !external::active() || external::needs_system_fonts(&data);
-    let main = "#import \"@local/rastrum:0.1.0\": engraved-document\n\
-                #let data = json(\"/__rastrum__.json\")\n\
+    let main = format!("#import \"@local/rastrum:{}\": engraved-document\n", bundle::PKG_VERSION)
+        + "#let data = json(\"/__rastrum__.json\")\n\
                 #let data = data + (systems: data.systems.map(s => s + (svg: read(s.svg, encoding: none))))\n\
-                #engraved-document(data)\n"
-        .to_string();
+                #engraved-document(data)\n";
     let mut generated = vec![("/__rastrum__.json".to_string(), json)];
     generated.extend(svgs);
     if external::active() {

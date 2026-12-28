@@ -733,7 +733,7 @@ impl App {
                 lines
             }
             Row::Package => vec![Line::raw(
-                "Links typst/rastrum into Typst's local packages so documents can #import \"@local/rastrum:0.1.0\". Not needed for `rastrum compile doc.typ`.",
+                concat!("Links typst/rastrum into Typst's local packages so documents can #import \"@local/rastrum:", env!("CARGO_PKG_VERSION"), "\". Not needed for `rastrum compile doc.typ`."),
             )],
             Row::Plugin => vec![Line::raw(
                 "Only after changing the engraver's Rust code: rebuilds typst/rastrum/rastrum.wasm (needs the wasm32-unknown-unknown target).",
