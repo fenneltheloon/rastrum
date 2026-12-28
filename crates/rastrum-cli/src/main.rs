@@ -1205,8 +1205,7 @@ mod tests {
         assert!(near(ys("#show markup: set text(fill: red)", "b1^\"x\"", "expression"), ys("", "b1^\"x\"", "expression")));
     }
 
-    /// `movements.heading-align: center` puts headings in the middle of the
-    /// page, on paper and on pages that fit the music, whether or not the
+    /// Headings are in the middle of the page (`movements.heading-align`), on paper and on pages that fit the music, whether or not the
     /// movement has credits.
     #[cfg(feature = "embed-typst")]
     #[test]
@@ -1226,6 +1225,7 @@ mod tests {
         let head = "#set info(title: [Sonatina with a title wider than its music])\n";
         let short = "#movement(title: \"One\")[ #part(fl)[ c1 |. ] ]\n#movement(title: \"Two\")[ #set info(composer: [A. Composer]) #part(fl)[ c1 | d1 | e1 |. ] ]\n";
         let long = "#movement(title: \"One\")[ #part(fl)[ c1 |. ] ]\n#movement(title: \"Two, whose name is much wider than any of its music\")[ #part(fl)[ c1 |. ] ]\n";
+        assert_eq!(rastrum_core::style::Style::default().movements.heading_align, "center");
         for (src, align, start, paper) in ["", head]
             .iter()
             .flat_map(|h| [short, long].map(|m| format!("{h}{m}")))
