@@ -111,8 +111,8 @@ computation framework Typst is built on:
   [the project's files become a syntax tree],
   [none of the files it read changed],
   [Evaluate],
-  [the syntax tree, options and style become the score: parts, staves, voices, events],
-  [the files and the options are unchanged],
+  [the syntax tree, options and style become the score, one part at a time: staves, voices, events],
+  [that part's music, the style, and the meters and barlines all parts share are unchanged],
   [Layout],
   [spacing, line breaking and drawing, one movement at a time],
   [that movement's music, style, page and measured text sizes are unchanged],
@@ -126,7 +126,13 @@ When a score has text whose width the engraver cannot tell by itself (see
 that text after the first layout, and the movements where it matters are laid
 out once more. The measurements are memoized too.
 
-Two things make the reuse fine-grained:
+Three things make the reuse fine-grained:
+
+- #strong[Parts are built separately.] Editing one part builds only that part
+  again, along with the parts that show cues. An edit that moves the barlines
+  or the end of the whole score builds the other parts again too, as does one to
+  the first part's meters, which the others line up with. A comment above the
+  parts builds nothing.
 
 - #strong[Layout is keyed by content, not position.] The layout of a movement is
   reused when its music is the same, wherever in the files it was written. A

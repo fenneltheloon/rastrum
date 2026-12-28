@@ -13,9 +13,12 @@ pub struct Span {
 /// Spans hash as nothing: the hash of a value is the hash of its content, not
 /// of where in the source it was written, so that layout results stay valid
 /// when an edit moves music without changing it (see
-/// [`incremental`](crate::incremental)). Equal spans still hash equally.
+/// [`incremental`](crate::incremental)). Equal spans still hash equally. Only
+/// [`hash128_with_spans`](crate::incremental::hash128_with_spans) counts them.
 impl std::hash::Hash for Span {
-    fn hash<H: std::hash::Hasher>(&self, _: &mut H) {}
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        crate::incremental::hash_span(self, state);
+    }
 }
 
 #[derive(Clone, Debug, Default, Hash)]
@@ -491,7 +494,9 @@ pub struct Markup {
 pub struct Written(pub Span);
 
 impl std::hash::Hash for Written {
-    fn hash<H: std::hash::Hasher>(&self, _: &mut H) {}
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.0.hash(state);
+    }
 }
 
 impl PartialEq for Written {
