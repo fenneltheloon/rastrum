@@ -57,6 +57,7 @@ pub enum Command {
     Documentation,
     SetUp,
     Website,
+    ReportBug,
     About,
 }
 
@@ -206,6 +207,7 @@ pub fn menus() -> Vec<Menu> {
             entries: vec![
                 Item(C::Documentation, "Documentation", key(false, false, false, K::F(1))),
                 Item(C::Website, "Rastrum on GitHub", None),
+                Item(C::ReportBug, "Report a Bug…", None),
                 Line,
                 Item(C::SetUp, "Set Up Rastrum…", None),
                 Item(C::About, "About Rastrum", None),
