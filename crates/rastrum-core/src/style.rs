@@ -79,6 +79,7 @@ style_group!(LayoutStyle, "layout", "Layout", "What kind of output the file is, 
     blank_systems: String = s("auto"); "With the `blank` template: how many systems of empty staves, or `auto` to fill `blank-pages` pages (on a page of `auto` height, 8 systems)."
     bars_per_system: String = s("auto"); "Bars in each system: `auto` (as many as fit, balanced over the systems) or a number, such as `4`. A forced `#break` still ends a system early, and a bar too wide for its system is divided between systems (`layout.split-long-bars`)."
     split_long_bars: bool = true; "Divide a bar too wide for a system between two or more systems, at beats, as Gould advises for a bar that does not fit on one line, rather than squeezing it. The first part ends without a barline and the bar number of the next is in parentheses. Off: such a bar goes on a system of its own, overfull."
+    first_indent: String = s("auto"); "How far the first system of the piece, and of each movement, starts to the right of the systems after it: a number of staff spaces (`6`), a length (`12mm`), `0` for no indent, or `auto`. Full names that are longer than the short ones indent it already; this is the least it is indented. `auto`: 6 staff spaces, as in Dorico, on paper (a page with a width) where the later systems have no instrument names, as in part scores and solos, since Gould indents every movement; no more than the names need elsewhere, and in lead sheets, empty staves and music placed in a Typst document with `score`. Never more than half the line."
 });
 
 style_group!(PageStyle, "page", "Page", "Paper, margins and the size of the music on the page. Used by the CLI and by `score-document`; the engraver itself only needs the resulting line width." {
@@ -985,6 +986,14 @@ impl Style {
             problems.push(format!("unknown value `{shown}` for `layout.bars-per-system`; using auto (expected `auto` or a number of bars, such as `4`)"));
             *bars = Value::String("auto".into());
         }
+        let indent = &mut merged["layout"]["first-indent"];
+        let shown = indent.as_str().map(str::to_string).unwrap_or_else(|| indent.to_string());
+        if shown.trim() == "auto" || parse_length_mm(&shown).is_some_and(|n| n.is_finite() && n >= 0.0) {
+            *indent = Value::String(shown.trim().into());
+        } else {
+            problems.push(format!("unknown value `{shown}` for `layout.first-indent`; using auto (expected `auto`, a number of staff spaces, such as `6`, or a length, such as `12mm`)"));
+            *indent = Value::String("auto".into());
+        }
         match serde_json::from_value::<Style>(merged) {
             Ok(st) => (st, problems),
             Err(e) => {
@@ -1017,6 +1026,13 @@ impl Style {
     /// `layout.bars-per-system` as a number of bars; `None` for `auto`.
     pub fn bars_per_system(&self) -> Option<usize> {
         self.layout.bars_per_system.trim().parse::<usize>().ok().filter(|n| *n > 0)
+    }
+
+    /// `layout.first-indent` in staff spaces of `staff_space_mm`; `None` for `auto`.
+    pub fn first_indent(&self, staff_space_mm: f64) -> Option<f64> {
+        let v = self.layout.first_indent.trim();
+        // A bare number is in staff spaces, one with a unit is a length.
+        v.parse::<f64>().ok().or_else(|| parse_length_mm(v).map(|mm| mm / staff_space_mm))
     }
 
     /// Whether the page shrinks to fit the music: the width and the height
