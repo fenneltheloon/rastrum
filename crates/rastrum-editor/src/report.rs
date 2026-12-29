@@ -1,18 +1,21 @@
 //! Reporting a bug: the report the user writes, what the editor can add to
 //! it, and the GitHub issue it becomes.
 //!
-//! The editor sends nothing itself. It opens GitHub's form for a new issue,
-//! filled in, and the user files it there with an account of their own. The
-//! issue is public, so the window shows every word of it first.
+//! A relay (`relay`) files it, so the user needs no account. One who has an
+//! account can file it on GitHub instead, in a form the editor fills in: then
+//! GitHub tells them of answers. The issue is public, so the window shows
+//! every word and picture of it first.
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
+use iced::advanced::image::Handle;
 use iced::system::Information;
 use iced::widget::text_editor::{self, Content};
 use serde::{Deserialize, Serialize};
 
 use crate::docs::WEBSITE;
+use crate::relay;
 
 /// How the engraver's error begins when it panicked: the preview then
 /// offers to report it.
@@ -113,6 +116,8 @@ pub struct Facts {
     pub window: String,
     /// The messages that show about the score.
     pub messages: String,
+    /// What the last export was, and why it failed if it did.
+    pub export: Option<(String, Option<String>)>,
     /// The name and the text of the score.
     pub score: Option<(String, String)>,
     /// Folders to leave out of what the messages say.
@@ -122,10 +127,75 @@ pub struct Facts {
 /// What the user can leave out or add.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
+    /// The pages in sight in the previews.
+    Preview,
+    /// What the last export wrote, or why it could not.
+    Export,
     System,
     Crash,
     Messages,
     Score,
+}
+
+/// The most bytes of files in a report.
+pub const FILES: usize = 6 << 20;
+
+/// A file for the report.
+#[derive(Clone)]
+pub struct Attachment {
+    pub part: Part,
+    /// `preview-1.png`: what the relay takes, and never the user's own name
+    /// for it.
+    pub name: String,
+    /// What the report calls it.
+    pub caption: String,
+    pub data: Arc<Vec<u8>>,
+    /// The picture, to show in the window.
+    pub picture: Option<Handle>,
+}
+
+impl std::fmt::Debug for Attachment {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Attachment({}, {} bytes)", self.name, self.data.len())
+    }
+}
+
+/// A page as a PNG file.
+pub fn png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {
+    let mut out = vec![];
+    let mut encoder = png::Encoder::new(&mut out, width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.write_header().and_then(|mut w| w.write_image_data(rgba)).map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
+/// Read what an export wrote: a file, or the first of several.
+pub fn exported(written: &[PathBuf]) -> Vec<Attachment> {
+    let mut files: Vec<PathBuf> = vec![];
+    for p in written {
+        if p.is_dir() {
+            let mut inside: Vec<PathBuf> = std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.path()).collect();
+            inside.sort();
+            files.extend(inside);
+        } else {
+            files.push(p.clone());
+        }
+    }
+    let mut out: Vec<Attachment> = vec![];
+    // Half of the room: the pictures of the previews need some too.
+    let mut room = (FILES / 2) as u64;
+    for f in files {
+        let kind = f.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+        let size = std::fs::metadata(&f).map_or(u64::MAX, |m| m.len());
+        if out.len() == 3 || size > room || !["pdf", "svg", "png", "musicxml", "mxl"].contains(&kind.as_str()) {
+            continue;
+        }
+        let Ok(data) = std::fs::read(&f) else { continue };
+        room -= size;
+        out.push(Attachment { part: Part::Export, name: format!("export-{}.{kind}", out.len() + 1), caption: f.file_name().unwrap_or_default().to_string_lossy().to_string(), data: Arc::new(data), picture: None });
+    }
+    out
 }
 
 #[derive(Clone, Debug)]
@@ -134,12 +204,20 @@ pub enum Message {
     Edit(text_editor::Action),
     Include(Part, bool),
     System(Box<Information>),
+    /// The pictures and files are ready.
+    Captured(Vec<Attachment>),
     /// Look for issues like this one.
     Similar,
-    /// Open GitHub's form with the report in it.
+    /// File it through the relay.
     Send,
+    /// The relay's answer: the address of the issue.
+    Sent(Result<String, String>),
+    /// Look at the issue that was filed.
+    Look,
+    /// Open GitHub's form with the report in it.
+    Form,
     Copy,
-    /// Back from "sent" to the report.
+    /// Back from the form to the report.
     Back,
     /// It was filed: the next report starts empty.
     Finish,
@@ -152,17 +230,34 @@ pub struct Report {
     pub crash: Option<Crash>,
     /// Whether this is about the crash that ended the last run.
     pub crashed: bool,
+    /// The relay, if there is one.
+    pub relay: Option<String>,
+    /// The same as long as it is the same report.
+    id: String,
+    pub files: Vec<Attachment>,
+    /// The files are still being made.
+    pub waiting: bool,
+    pub sending: bool,
     system: Option<Box<Information>>,
     include: Vec<Part>,
     /// The text of the issue, as it will be filed.
     pub body: String,
-    /// The browser has it, whole or not.
-    pub sent: Option<Link>,
+    pub stage: Stage,
     pub copied: bool,
     pub problem: Option<String>,
 }
 
-/// Where to file a report.
+/// How far the report is.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Stage {
+    Writing,
+    /// The browser has the form.
+    Form(Link),
+    /// It is filed, as this issue.
+    Filed(String),
+}
+
+/// GitHub's form, filled in.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Link {
     pub url: String,
@@ -178,11 +273,16 @@ impl Report {
             facts: Facts::default(),
             crash: None,
             crashed: false,
+            relay: relay::address(),
+            id: new_id(),
+            files: vec![],
+            waiting: false,
+            sending: false,
             system: None,
-            // The score is the user's work and the messages may quote it.
-            include: vec![Part::System, Part::Crash],
+            // The score is the user's work: only they add it.
+            include: vec![Part::Preview, Part::Export, Part::Messages, Part::System, Part::Crash],
             body: String::new(),
-            sent: None,
+            stage: Stage::Writing,
             copied: false,
             problem: None,
         }
@@ -200,7 +300,9 @@ impl Report {
         if !self.crashed {
             self.crash = LAST.lock().unwrap_or_else(|e| e.into_inner()).clone();
         }
-        self.sent = None;
+        self.stage = Stage::Writing;
+        self.files.clear();
+        self.waiting = true;
         self.copied = false;
         self.problem = None;
         self.write();
@@ -209,17 +311,19 @@ impl Report {
     /// The parts there are, and whether each goes into the report.
     pub fn parts(&self) -> Vec<(Part, bool)> {
         let there = |p: &Part| match p {
+            Part::Preview => self.files.iter().any(|f| f.part == Part::Preview),
+            Part::Export => self.facts.export.is_some(),
             Part::System => true,
             Part::Crash => self.crash.is_some(),
             Part::Messages => !self.facts.messages.is_empty(),
             Part::Score => self.facts.score.is_some(),
         };
-        [Part::System, Part::Crash, Part::Messages, Part::Score].into_iter().filter(there).map(|p| (p, self.include.contains(&p))).collect()
+        [Part::Preview, Part::Export, Part::Messages, Part::Crash, Part::System, Part::Score].into_iter().filter(there).map(|p| (p, self.include.contains(&p))).collect()
     }
 
     /// Whether there is enough to send.
     pub fn ready(&self) -> bool {
-        !self.title.trim().is_empty() && (self.crashed || !self.what.text().trim().is_empty())
+        !self.waiting && !self.sending && !self.title.trim().is_empty() && (self.crashed || !self.what.text().trim().is_empty())
     }
 
     /// Change the report. Opening links and the clipboard are the caller's.
@@ -241,8 +345,20 @@ impl Report {
                 }
             }
             Message::System(i) => self.system = Some(i),
-            Message::Back => self.sent = None,
-            Message::Similar | Message::Send | Message::Copy | Message::Finish => return,
+            Message::Captured(files) => {
+                self.files = files;
+                self.waiting = false;
+            }
+            Message::Back => self.stage = Stage::Writing,
+            Message::Sent(answer) => {
+                self.sending = false;
+                match answer {
+                    Ok(url) => self.stage = Stage::Filed(url),
+                    Err(e) => self.problem = Some(e),
+                }
+                return;
+            }
+            Message::Similar | Message::Send | Message::Look | Message::Form | Message::Copy | Message::Finish => return,
         }
         self.problem = None;
         self.write();
@@ -258,8 +374,20 @@ impl Report {
             }
             out.push_str(&format!("### {title}\n\n{text}"));
         };
-        if has(Part::System) {
-            section("System", self.about_system());
+        let linked = |part: Part| self.files.iter().filter(move |f| f.part == part).map(|f| format!("{}[{}]({})", if f.name.ends_with(".png") { "!" } else { "" }, f.caption.replace(['[', ']', '\n'], " "), f.name)).collect::<Vec<_>>().join("\n\n");
+        if has(Part::Preview) && self.files.iter().any(|f| f.part == Part::Preview) {
+            section("Preview", linked(Part::Preview));
+        }
+        if let Some((what, failed)) = self.facts.export.as_ref().filter(|_| has(Part::Export)) {
+            let files = linked(Part::Export);
+            section("Export", match failed {
+                Some(why) => format!("{what} failed:\n\n{}", fenced(&clean(why))),
+                None if files.is_empty() => format!("{what}, too large to add"),
+                None => format!("{what}:\n\n{files}"),
+            });
+        }
+        if has(Part::Messages) && !self.facts.messages.is_empty() {
+            section("Messages", fenced(&clean(&self.facts.messages)));
         }
         if let Some(c) = self.crash.as_ref().filter(|_| has(Part::Crash)) {
             let mut text = format!("{}\nat {}", c.message, c.place);
@@ -271,8 +399,8 @@ impl Report {
             }
             section("Crash", fenced(&clean(&text)));
         }
-        if has(Part::Messages) && !self.facts.messages.is_empty() {
-            section("Messages", fenced(&clean(&self.facts.messages)));
+        if has(Part::System) {
+            section("System", self.about_system());
         }
         if let Some((name, text)) = self.facts.score.as_ref().filter(|_| has(Part::Score)) {
             section("Score", format!("`{}`\n\n{}", name.replace('`', "'"), fenced(text.trim_end())));
@@ -294,12 +422,43 @@ impl Report {
         lines.join("\n")
     }
 
+    /// The files that go into the report.
+    pub fn chosen(&self) -> Vec<&Attachment> {
+        self.files.iter().filter(|f| self.include.contains(&f.part)).collect()
+    }
+
+    /// What the relay is sent.
+    pub fn parcel(&self) -> relay::Parcel {
+        let files = self.chosen().into_iter().map(|f| relay::File { name: f.name.clone(), data: f.data.clone() }).collect();
+        relay::Parcel { id: self.id.clone(), title: self.title.trim().chars().take(200).collect(), body: self.body.clone(), files }
+    }
+
+    /// The report without its files, which a form or the clipboard cannot
+    /// hold.
+    pub fn plain(&self) -> String {
+        self.chosen().iter().fold(self.body.clone(), |b, f| b.replace(&format!("]({})", f.name), &format!("] (add {} here)", f.name)).replace(&format!("![{}]", f.caption), &format!("[{}]", f.caption)))
+    }
+
+    /// Put the files in a folder, for the user to add to the form.
+    pub fn put_down(&self) -> std::io::Result<Option<PathBuf>> {
+        let files = self.chosen();
+        if files.is_empty() {
+            return Ok(None);
+        }
+        let folder = std::env::temp_dir().join(format!("rastrum-report-{}", self.id));
+        std::fs::create_dir_all(&folder)?;
+        for f in files {
+            std::fs::write(folder.join(&f.name), &f.data[..])?;
+        }
+        Ok(Some(folder))
+    }
+
     /// GitHub's form for a new issue, filled in.
     pub fn link(&self) -> Link {
         // The template gives the issue its label, which a link can only do
         // for those who may label issues.
         let of = |body: &str| format!("{WEBSITE}/issues/new?template=bug_report.md&title={}&body={}", encode(self.title.trim()), encode(body));
-        let url = of(&self.body);
+        let url = of(&self.plain());
         if url.len() <= LINK {
             return Link { url, paste: false };
         }
@@ -315,6 +474,15 @@ impl Report {
     pub fn finish(&self) {
         *LAST.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
+}
+
+/// A number no other report has.
+fn new_id() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    // Seeded at random by the system.
+    let random = || std::collections::hash_map::RandomState::new().build_hasher().finish();
+    let time = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
+    format!("{:016x}{:016x}", random(), random() ^ time)
 }
 
 /// The version, and the commit if GitHub built it.
@@ -394,29 +562,75 @@ mod tests {
         let mut r = Report::new();
         r.update(Message::Title("Slurs & ties".into()));
         r.update(Message::Edit(text_editor::Action::Edit(text_editor::Edit::Paste(std::sync::Arc::new("They collide.".into())))));
-        r.facts = Facts { window: "Window 10 × 10".into(), messages: "Error in /work/songs/a.ras".into(), score: Some(("a.ras".into(), "#part(flute)[ c4 ]\n".into())), folders: vec!["/work/songs".into()] };
+        r.facts = Facts { window: "Window 10 × 10".into(), messages: "Error in /work/songs/a.ras".into(), score: Some(("a.ras".into(), "#part(flute)[ c4 ]\n".into())), folders: vec!["/work/songs".into()], export: None };
         r.write();
         r
     }
 
+    fn picture() -> Attachment {
+        Attachment { part: Part::Preview, name: "preview-1.png".into(), caption: "Full score, page 1".into(), data: Arc::new(png(1, 1, &[0, 0, 0, 255]).unwrap()), picture: None }
+    }
+
     #[test]
-    fn the_score_and_messages_are_only_sent_when_asked_for() {
+    fn the_score_is_only_sent_when_asked_for() {
         let mut r = report();
-        assert!(r.body.starts_with("They collide.\n\n### System\n\n- Rastrum editor "), "{}", r.body);
-        assert!(!r.body.contains("#part") && !r.body.contains("a.ras"), "{}", r.body);
+        assert!(r.body.starts_with("They collide.\n\n### Messages\n\n```\nError in a.ras\n```\n\n### System\n\n- Rastrum editor "), "{}", r.body);
+        assert!(!r.body.contains("#part"), "{}", r.body);
         r.update(Message::Include(Part::Score, true));
-        r.update(Message::Include(Part::Messages, true));
-        assert!(r.body.contains("```\nError in a.ras\n```"), "{}", r.body);
         assert!(r.body.ends_with("### Score\n\n`a.ras`\n\n```\n#part(flute)[ c4 ]\n```"), "{}", r.body);
         r.update(Message::Include(Part::System, false));
-        assert!(!r.body.contains("System"));
+        r.update(Message::Include(Part::Messages, false));
+        assert!(!r.body.contains("System") && !r.body.contains("Messages"));
+    }
+
+    #[test]
+    fn pictures_go_with_the_text_that_shows_them() {
+        let mut r = report();
+        r.update(Message::Captured(vec![picture()]));
+        assert!(r.body.contains("### Preview\n\n![Full score, page 1](preview-1.png)"), "{}", r.body);
+        assert_eq!(r.parcel().files.len(), 1);
+        assert!(r.plain().contains("[Full score, page 1] (add preview-1.png here)") && !r.plain().contains("]("), "{}", r.plain());
+        r.update(Message::Include(Part::Preview, false));
+        assert!(!r.body.contains("Preview") && r.parcel().files.is_empty());
+    }
+
+    #[test]
+    fn an_export_is_added_or_why_it_failed() {
+        let folder = std::env::temp_dir().join(format!("rastrum-editor-export-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        for (name, size) in [("b.pdf", 10), ("a.pdf", 10), ("huge.pdf", FILES), ("notes.txt", 10)] {
+            std::fs::write(folder.join(name), vec![b'x'; size]).unwrap();
+        }
+        let files = exported(std::slice::from_ref(&folder));
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(files.iter().map(|f| (f.name.as_str(), f.caption.as_str())).collect::<Vec<_>>(), [("export-1.pdf", "a.pdf"), ("export-2.pdf", "b.pdf")]);
+        let mut r = report();
+        r.facts.export = Some(("PDF export".into(), None));
+        r.update(Message::Captured(files));
+        assert!(r.body.contains("### Export\n\nPDF export:\n\n[a.pdf](export-1.pdf)\n\n[b.pdf](export-2.pdf)"), "{}", r.body);
+        r.facts.export = Some(("PDF export".into(), Some("no room in /work/songs/a.pdf".into())));
+        r.update(Message::Captured(vec![]));
+        assert!(r.body.contains("PDF export failed:\n\n```\nno room in a.pdf\n```"), "{}", r.body);
+    }
+
+    #[test]
+    fn a_report_that_was_not_sent_can_be_sent_again() {
+        let mut r = report();
+        let id = r.parcel().id;
+        r.sending = true;
+        assert!(!r.ready());
+        r.update(Message::Sent(Err("Tomorrow.".into())));
+        assert!(r.ready() && r.problem.is_some() && r.parcel().id == id);
+        r.update(Message::Sent(Ok("https://x".into())));
+        assert_eq!(r.stage, Stage::Filed("https://x".into()));
+        assert_ne!(Report::new().id, id);
     }
 
     #[test]
     fn a_link_holds_the_report_or_asks_to_paste_it() {
         let mut r = report();
         let l = r.link();
-        assert!(!l.paste && l.url.starts_with("https://github.com/fenneltheloon/rastrum/issues/new?template=bug_report.md&title=Slurs%20%26%20ties&body=They%20collide.%0A%0A%23%23%23%20System"), "{}", l.url);
+        assert!(!l.paste && l.url.starts_with("https://github.com/fenneltheloon/rastrum/issues/new?template=bug_report.md&title=Slurs%20%26%20ties&body=They%20collide.%0A%0A%23%23%23%20Messages"), "{}", l.url);
         r.facts.score = Some(("a.ras".into(), "é".repeat(BODY)));
         r.update(Message::Include(Part::Score, true));
         let l = r.link();

@@ -20,6 +20,7 @@ mod menu;
 mod native;
 mod pages;
 mod panes;
+mod relay;
 mod report;
 mod settings;
 mod setup;

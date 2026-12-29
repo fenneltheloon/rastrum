@@ -147,6 +147,7 @@ exists.
   [`crates/rastrum-editor`], [The desktop editor, built with #link("https://iced.rs")[iced]. It uses `rastrum-cli` as a library (its `session` module) to compile, and `rastrum-ide` for completion and the rest, in the same process. It keeps its own panics (`report.rs`) for the bug reports it helps to write; `.github/ISSUE_TEMPLATE/bug_report.md` labels them.],
   [`crates/rastrum-install`], [The installer: builds the command, downloads fonts, and sets up the Typst package and editors. Its font catalogue is `fonts.rs`.],
   [`typst/rastrum`], [The Typst package: `lib.typ`, `rastrum.wasm` and the syntax for highlighting.],
+  [`services/bug-reports`], [#cross-link("/design/bug-reports.typ")[The service] that files the desktop editor's bug reports on GitHub.],
   [`editors`], [Editor extensions, the tree-sitter grammar and the TextMate grammar. The package's Sublime syntax is generated from the TextMate one.],
   [`docs`], [This book.],
   [`assets/logo`], [#cross-link("/design/logo.typ")[The logo], as SVG.],

@@ -24,7 +24,7 @@ use crate::menu::{self, Command, Layout};
 use crate::settings::Settings;
 use crate::theme;
 use crate::worker::{self, background, Done};
-use crate::{docs, native, pages, panes, report, setup};
+use crate::{docs, native, pages, panes, relay, report, setup};
 
 pub const EDITOR: &str = "code";
 pub const FIND: &str = "find";
@@ -256,7 +256,8 @@ pub enum Message {
     /// Export this view.
     Export(View, &'static str),
     ExportTo(PathBuf, View, &'static str, Option<PathBuf>),
-    Exported(Result<Vec<PathBuf>, String>),
+    /// What was exported, and the files or what went wrong.
+    Exported(String, Result<Vec<PathBuf>, String>),
     Pasted(Option<String>),
     OpenLink(String),
     // The window and the system.
@@ -299,6 +300,8 @@ pub struct App {
     pub dialog: Option<Dialog>,
     /// A report that was closed before it was sent.
     draft: Option<Box<report::Report>>,
+    /// The last export, as `Message::Exported` told it.
+    exported: Option<(String, Result<Vec<PathBuf>, String>)>,
     pub find: Finder,
     pub list: Option<List>,
     pub hover: Option<Hover>,
@@ -352,6 +355,7 @@ impl App {
             popped: None,
             dialog: None,
             draft: None,
+            exported: None,
             find: Finder::default(),
             list: None,
             hover: None,
@@ -1392,7 +1396,7 @@ impl App {
                 let Some(path) = self.doc().map(|d| d.path.clone()) else { return Task::none() };
                 self.busy += 1;
                 self.status = Some(("Exporting the full score and every part…".into(), false));
-                background(move || session::export_parts(&path).map(|p| vec![p]), |r| Message::Exported(r.and_then(|r| r)))
+                background(move || session::export_parts(&path).map(|p| vec![p]), |r| Message::Exported("The full score and parts".into(), r.and_then(|r| r)))
             }
             C::CloseTab => self.active.map_or_else(Task::none, |id| self.go_on(After::Close(vec![id]))),
             C::Preferences => {
@@ -1549,7 +1553,45 @@ impl App {
     fn report(&mut self, mut report: Box<report::Report>) -> Task<Message> {
         report.refresh(self.facts());
         let system = system::information().map(|i| Message::Report(report::Message::System(Box::new(i))));
-        Task::batch([self.show(Dialog::Report(report)), system])
+        let capture = self.capture();
+        Task::batch([self.show(Dialog::Report(report)), system, capture])
+    }
+
+    /// The pages in sight and what was exported, for a report.
+    fn capture(&self) -> Task<Message> {
+        let mut pages = vec![];
+        for p in &self.previews {
+            let Some(doc) = p.pages.clone().filter(|d| !d.is_empty()) else { continue };
+            // The page in the middle of the pane, or the nearest to it.
+            let middle = p.offset.y + p.size.height / 2.0;
+            let far = |r: &iced::Rectangle| (r.y - middle).max(middle - r.y - r.height).max(0.0);
+            let page = p.places().iter().enumerate().min_by(|a, b| far(a.1).total_cmp(&far(b.1))).map_or(0, |(i, _)| i);
+            let old = if p.error.is_some() { ", before the error" } else { "" };
+            let caption = format!("Preview of {}, page {} of {}{old}", view_name(&p.view), page + 1, doc.len());
+            if pages.len() < 3 && !pages.iter().any(|(_, _, c)| *c == caption) {
+                pages.push((doc, page, caption));
+            }
+        }
+        let written = self.exported.as_ref().and_then(|(_, r)| r.clone().ok()).unwrap_or_default();
+        let make = move || {
+            let mut files = report::exported(&written);
+            let mut room = report::FILES - files.iter().map(|f| f.data.len()).sum::<usize>();
+            for (doc, page, caption) in pages {
+                let (w, h) = doc.size(page);
+                // Twice the size of print on a screen, or as large as a long page may be.
+                let scale = 2.0_f64.min((8e6 / (w * h)).sqrt()).min(8000.0 / w.max(h));
+                let r = doc.render(page, scale);
+                let Ok(data) = report::png(r.width, r.height, &r.rgba) else { continue };
+                if data.len() > room {
+                    continue;
+                }
+                room -= data.len();
+                let n = files.iter().filter(|f| f.part == report::Part::Preview).count() + 1;
+                files.push(report::Attachment { part: report::Part::Preview, name: format!("preview-{n}.png"), caption, data: Arc::new(data), picture: Some(Handle::from_rgba(r.width, r.height, r.rgba)) });
+            }
+            files
+        };
+        background(make, |files| Message::Report(report::Message::Captured(files.unwrap_or_default())))
     }
 
     /// What may help to understand a bug.
@@ -1565,7 +1607,8 @@ impl App {
         }
         let score = self.doc().filter(|d| !d.buffer.text().trim().is_empty()).map(|d| (d.name(), d.buffer.text().to_string()));
         let folders = self.explorer.root.iter().cloned().chain(self.docs.iter().filter_map(|d| d.path.parent().map(Path::to_path_buf))).collect();
-        report::Facts { window, messages: messages.join("\n"), score, folders }
+        let export = self.exported.as_ref().map(|(what, r)| (what.clone(), r.as_ref().err().map(|e| if e.is_empty() { "The score has errors.".into() } else { e.clone() })));
+        report::Facts { window, messages: messages.join("\n"), export, score, folders }
     }
 
     fn reporting(&mut self, m: report::Message) -> Task<Message> {
@@ -1580,21 +1623,42 @@ impl App {
         };
         match m {
             M::Send if r.ready() => {
+                let Some(to) = r.relay.clone() else { return Task::none() };
+                r.sending = true;
+                r.problem = None;
+                let parcel = r.parcel();
+                return background(move || relay::send(&to, &parcel), |a| Message::Report(M::Sent(a.and_then(|a| a))));
+            }
+            M::Look => {
+                if let report::Stage::Filed(url) = &r.stage {
+                    let url = url.clone();
+                    browse(r, &url);
+                }
+            }
+            M::Form if r.ready() => {
                 let link = r.link();
                 if browse(r, &link.url) {
-                    let copy = if link.paste { clipboard::write(r.body.clone()) } else { Task::none() };
-                    r.sent = Some(link);
+                    let copy = if link.paste { clipboard::write(r.plain()) } else { Task::none() };
+                    r.stage = report::Stage::Form(link);
+                    // Beside the browser, to drag them into the form.
+                    match r.put_down() {
+                        Ok(Some(folder)) => {
+                            let _ = open::that_detached(folder);
+                        }
+                        Ok(None) => {}
+                        Err(e) => r.problem = Some(format!("Cannot write the files to add: {e}")),
+                    }
                     return copy;
                 }
             }
-            M::Send => {}
+            M::Send | M::Form => {}
             M::Similar => {
                 let url = r.similar();
                 browse(r, &url);
             }
             M::Copy => {
                 r.copied = true;
-                return clipboard::write(r.body.clone());
+                return clipboard::write(r.plain());
             }
             M::Finish => {
                 r.finish();
@@ -1843,10 +1907,11 @@ impl App {
 
             Message::CloseDialog => {
                 // The setup runs to its end once it has begun.
-                if !matches!(&self.dialog, Some(Dialog::SetUp(s)) if s.is_running()) {
+                // A report on its way is waited for.
+                if !matches!(&self.dialog, Some(Dialog::SetUp(s)) if s.is_running()) && !matches!(&self.dialog, Some(Dialog::Report(r)) if r.sending) {
                     if let Some(Dialog::Report(r)) = self.dialog.take() {
                         // What was written is there when it opens again.
-                        self.draft = Some(r).filter(|r| !r.crashed);
+                        self.draft = Some(r).filter(|r| !r.crashed && !matches!(r.stage, report::Stage::Filed(_)));
                     }
                 }
                 Task::batch([focus(), self.keep_settings()])
@@ -1961,10 +2026,12 @@ impl App {
             Message::ExportTo(path, view, format, Some(out)) => {
                 self.busy += 1;
                 self.status = Some((format!("Exporting {}…", out.file_name().unwrap_or_default().to_string_lossy()), false));
-                background(move || session::export(&path, &view, &out, format), |r| Message::Exported(r.and_then(|r| r)))
+                let what = format!("{} of {}", if matches!(format, "musicxml" | "mxl") { "MusicXML".into() } else { format.to_uppercase() }, view_name(&view));
+                background(move || session::export(&path, &view, &out, format), move |r| Message::Exported(what.clone(), r.and_then(|r| r)))
             }
             Message::ExportTo(..) => Task::none(),
-            Message::Exported(r) => {
+            Message::Exported(what, r) => {
+                self.exported = Some((what, r.clone()));
                 self.busy = self.busy.saturating_sub(1);
                 self.status = Some(match r {
                     Ok(files) if files.len() > 1 => (format!("Wrote {} files, such as {}", files.len(), files[0].display()), false),
@@ -2106,6 +2173,15 @@ fn make(folder: &Path, make_folder: bool, rename: Option<&Path>, name: &str) -> 
         None => std::fs::OpenOptions::new().write(true).create_new(true).open(&path).map(drop),
     };
     done.map_err(|e| e.to_string()).map(|()| path)
+}
+
+/// A view in words.
+fn view_name(v: &View) -> String {
+    match v {
+        View::File => "the file".into(),
+        View::Score => "the full score".into(),
+        View::Part(p) => format!("the part {p}"),
+    }
 }
 
 fn focus() -> Task<Message> {

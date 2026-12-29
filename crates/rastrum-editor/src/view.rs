@@ -710,74 +710,86 @@ fn preferences(app: &App) -> El<'_> {
 }
 
 fn report<'a>(app: &'a App, r: &'a Report) -> El<'a> {
-    use report::{Message as M, Part};
+    use report::{Message as M, Part, Stage};
     let send = Message::Report;
     let title = |t| text(t).size(18).font(BOLD);
     let other = |label, m| button(text(label)).padding([6, 14]).style(plain).on_press(m);
+    let first = |label, m: Option<M>| button(text(label)).padding([6, 14]).style(primary).on_press_maybe(m.map(send));
     let copy = || other(if r.copied { "Copied" } else { "Copy Report" }, send(M::Copy));
-    if let Some(link) = &r.sent {
-        let next = if link.paste {
-            "The report is too long to hand over in a link, so it is on your clipboard. In the form that opened in your browser, paste it in place of the text there, then create the issue."
-        } else {
-            "The report is in the form that opened in your browser. Read it over and create the issue there. Until you do, nothing is sent."
-        };
-        return column![
-            title("Finish on GitHub"),
-            text(next),
-            text("Pictures help: you can paste a screenshot into the form. If GitHub asks you to sign in and the form is then empty, copy the report from here.").style(muted),
-            row![other("Back", send(M::Back)), space::horizontal(), copy(), other("Open Again", send(M::Send)), button(text("Done")).padding([6, 14]).style(primary).on_press(send(M::Finish))].spacing(8),
-        ]
-        .spacing(14)
-        .width(560)
-        .into();
+    let problem = |all: iced::widget::Column<'a, Message>| match &r.problem {
+        Some(p) => all.push(text(p).style(coloured(|c| c.error))),
+        None => all,
+    };
+    match &r.stage {
+        Stage::Filed(url) => {
+            let all = column![
+                title("Thank you for the report"),
+                text("It is on Rastrum's list of issues, where you can see what becomes of it. You need no account to read it."),
+                button(text(url).size(12.5).style(coloured(|c| c.accent))).padding(0).style(button::text).on_press(send(M::Look)),
+            ];
+            return problem(all).push(row![space::horizontal(), other("Open in Browser", send(M::Look)), first("Done", Some(M::Finish))].spacing(8)).spacing(14).width(560).into();
+        }
+        Stage::Form(link) => {
+            let next = if link.paste {
+                "The report is too long to hand over in a link, so it is on your clipboard. In the form that opened in your browser, paste it in place of the text there, then create the issue."
+            } else {
+                "The report is in the form that opened in your browser. Read it over and create the issue there. Until you do, nothing is sent."
+            };
+            let mut all = column![title("Finish on GitHub"), text(next)];
+            if !r.chosen().is_empty() {
+                all = all.push(text("A link cannot hold the pictures and files. They are in the folder that opened: drag them into the form."));
+            }
+            all = all.push(text("If GitHub asks you to sign in and the form is then empty, copy the report from here.").style(muted));
+            return problem(all).push(row![other("Back", send(M::Back)), space::horizontal(), copy(), other("Open Again", send(M::Form)), first("Done", Some(M::Finish))].spacing(8)).spacing(14).width(560).into();
+        }
+        Stage::Writing => {}
     }
-    let what = text_editor(&r.what).placeholder("What did you do, what happened, and what did you expect instead?").on_action(move |a| send(M::Edit(a))).padding(8).height(104).style(|t: &Theme, s| {
+    let what = text_editor(&r.what).placeholder("What did you do, what happened, and what did you expect instead?").on_action(move |a| send(M::Edit(a))).padding(8).height(88).style(|t: &Theme, s| {
         let c = theme::of(t);
         let border = Border { color: if matches!(s, text_editor::Status::Focused { .. }) { c.accent } else { c.edge }, width: 1.0, radius: 4.0.into() };
         text_editor::Style { background: c.code.into(), border, placeholder: c.muted, value: c.text, selection: c.selection }
     });
     let parts = r.parts().into_iter().map(|(p, on)| {
         let label = match p {
-            Part::System => "Version, system and graphics".to_string(),
+            Part::Preview => "What the preview shows, as a picture".to_string(),
+            Part::Export => format!("The last export: {}", r.facts.export.as_ref().map(|(e, _)| e.as_str()).unwrap_or_default()),
+            Part::Messages => "The messages shown now".into(),
             Part::Crash => "Where Rastrum crashed".into(),
-            Part::Messages => "The messages shown now, which may quote the score".into(),
-            Part::Score => format!("The score, {}", r.facts.score.as_ref().map(|(n, _)| n.as_str()).unwrap_or_default()),
+            Part::System => "Version, system and graphics".into(),
+            Part::Score => format!("The source of the score, {}", r.facts.score.as_ref().map(|(n, _)| n.as_str()).unwrap_or_default()),
         };
         checkbox(on).label(label).on_toggle(move |b| Message::Report(M::Include(p, b))).size(15).text_size(12.5).into()
     });
-    let whole = container(scrolling(container(text(&r.body).font(SIGNS).size(11.5)).padding(8).width(Length::Fill)).direction(thin())).height(150).width(Length::Fill).style(filled(|c| c.code));
+    let mut inside = column![text(&r.body).font(SIGNS).size(11.5)].spacing(8);
+    for f in r.chosen() {
+        if let Some(p) = &f.picture {
+            inside = inside.push(iced::widget::image(p.clone()).width(Length::Fill));
+        }
+    }
+    let whole = container(scrolling(container(inside).padding(padding::all(8).right(16)).width(Length::Fill)).direction(thin())).height(170).width(Length::Fill).style(filled(|c| c.code));
     let mut all = column![].spacing(10).padding(padding::right(14));
     if r.crashed {
         all = all.push(text("Rastrum closed unexpectedly the last time. If you report it, it can be fixed. What you were doing helps, if you remember."));
     }
-    all = all
+    let all = all
         .push(field("The bug in a few words", &r.title).id(FIELD).on_input(move |t| send(M::Title(t))).padding(8))
         .push(what)
         .push(text("Add to the report").font(BOLD))
         .push(column(parts).spacing(6))
         .push(text("What will be public").font(BOLD))
         .push(whole);
-    if let Some(p) = &r.problem {
-        all = all.push(text(p).style(coloured(|c| c.error)));
-    }
     // Leaves room for the title and the buttons in a low window.
-    let room = (app.settings.window.1 - 220.0).max(120.0);
-    column![
-        title(if r.crashed { "Report the crash" } else { "Report a bug" }),
-        text("This opens GitHub in your browser with the report filled in. You need a GitHub account, and anyone can read the issue.").size(12.5).style(muted),
-        container(scrolling(all.width(Length::Fill)).direction(thin())).max_height(room),
-        row![
-            other("Similar Issues", send(M::Similar)),
-            copy(),
-            space::horizontal(),
-            other(if r.crashed { "Don't Report" } else { "Cancel" }, Message::CloseDialog),
-            button(text("Continue on GitHub")).padding([6, 14]).style(primary).on_press_maybe(r.ready().then_some(send(M::Send)))
-        ]
-        .spacing(8),
-    ]
-    .spacing(12)
-    .width(620)
-    .into()
+    let room = (app.settings.window.1 - if r.problem.is_some() { 260.0 } else { 210.0 }).max(120.0);
+    let ready = r.ready();
+    let how = if r.relay.is_some() { "This files the report as an issue on GitHub, which anyone can read. You need no account." } else { "This opens GitHub in your browser with the report filled in. You need a GitHub account, and anyone can read the issue." };
+    let mut buttons = row![other("Similar Issues", send(M::Similar)), copy()].spacing(8);
+    if r.relay.is_some() {
+        buttons = buttons.push(button(text("Use My GitHub")).padding([6, 14]).style(plain).on_press_maybe(ready.then_some(send(M::Form))));
+    }
+    buttons = buttons.push(space::horizontal()).push(button(text(if r.crashed { "Don't Report" } else { "Cancel" })).padding([6, 14]).style(plain).on_press_maybe((!r.sending).then_some(Message::CloseDialog)));
+    buttons = buttons.push(if r.relay.is_some() { first(if r.sending { "Sending…" } else { "Send Report" }, ready.then_some(M::Send)) } else { first("Continue on GitHub", ready.then_some(M::Form)) });
+    let main = column![title(if r.crashed { "Report the crash" } else { "Report a bug" }), text(how).size(12.5).style(muted), container(scrolling(all.width(Length::Fill)).direction(thin())).max_height(room)];
+    problem(main).push(buttons).spacing(12).width(640).into()
 }
 
 fn set_up(s: &SetUp) -> El<'_> {

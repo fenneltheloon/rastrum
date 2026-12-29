@@ -120,33 +120,40 @@ your version. An editor built from a checkout uses the copy that
 
 = Reporting a bug
 <reporting-a-bug>
-#emph[Help → Report a Bug…] writes an issue for Rastrum's
-#link("https://github.com/fenneltheloon/rastrum/issues")[issue tracker] on
-GitHub. Give the bug a title and say what happened, then choose what the editor
-adds:
+#emph[Help → Report a Bug…] files a report as an issue in Rastrum's
+#link("https://github.com/fenneltheloon/rastrum/issues")[issue tracker]. You
+need no GitHub account. Give the bug a title and say what happened, then choose
+what the editor adds:
 
-- the version of the editor, your system and its graphics;
+- the page in sight in each preview, as a picture;
+- what you last exported (the files, if they are not too large), or why the
+  export failed;
+- the messages about your score;
 - if Rastrum crashed, where in its code;
-- the messages about your score, which may quote it;
-- the score in the tab that shows.
+- the version of the editor, your system and its graphics;
+- the source of the score in the tab that shows. It is left out unless you
+  tick it.
 
-The last two are left out unless you tick them, because anyone can read an
-issue. #emph[What will be public] shows the whole text of the report as you
-write it. In crashes and messages, the folder of your score is left out and
-your home folder is written `~`.
+Anyone can read an issue, so #emph[What will be public] shows the whole report
+as you write it, pictures included. In crashes and messages, the folder of your
+score is left out and your home folder is written `~`.
 
-#image("/docs/images/desktop-editor-report.png", alt: "The report window: a title, a description, ticks for what to add, and the text that will be public")
+#image("/docs/images/desktop-editor-report.png", alt: "The report window: a title, a description, ticks for what to add, and the text and picture that will be public")
 
-#emph[Similar Issues] looks for reports of the same bug.
-#emph[Continue on GitHub] opens the form for a new issue in your browser, filled
-in. The editor sends nothing itself: the issue is filed when you create it
-there, with your GitHub account. You can add a screenshot to the form first. A
-report too long for a link, such as one with a large score, goes on the
-clipboard for you to paste into the form. #emph[Copy Report] does that at any
-time, to file it from another computer, say.
+#emph[Send Report] files it and gives you the address of the issue, where you
+can see what becomes of it. If it cannot be sent, the report stays as it is, to
+send again.
 
-If you close the window, the report is there when you open it again, until you
-quit.
+If you have a GitHub account, #emph[Use My GitHub] opens the form for a new
+issue in your browser instead, filled in, so that GitHub tells you of answers.
+A link cannot hold files: drag the pictures from the folder that opens into the
+form. A report too long for a link goes on the clipboard, to paste there. An
+editor that does not know Rastrum's
+#cross-link("/design/bug-reports.typ")[report service] has only this way.
+
+#emph[Similar Issues] looks for reports of the same bug, and
+#emph[Copy Report] copies the text. If you close the window, the report is
+there when you open it again, until you quit.
 
 #strong[After a crash], the editor offers to report it the next time it starts.
 If the engraver fails on a score, the editor stays open, and the red line above
