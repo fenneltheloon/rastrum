@@ -79,6 +79,25 @@ their hue. Only the previews change: what you export stays as it is printed.
 - #emph[Edit → Find and Replace…] marks every match.
 - The bar at the bottom shows the part, bar and beat of the cursor.
 
+#strong[Inlay hints] show in the code what Rastrum makes of it. They are not
+part of the text: the cursor passes over them, and they are never copied or
+saved. The View menu turns each kind on or off:
+
+#table(
+  columns: 3,
+  table.header([Hint], [Shown], [At first]),
+  [#emph[Bar Numbers in the Code]], [`m.5` before the first note of each bar], [on],
+  [#emph[Pitches in the Code]], [`F♯4` after each note: its octave, and the accidental the key gives it], [off],
+  [#emph[Carried-Over Durations in the Code]], [`8` after a note written without a duration], [off],
+)
+
+#image("/docs/images/desktop-editor-hints.png", alt: "Four lines of a minuet with small grey bar numbers before the first note of each bar, and the pitch and duration after each note")
+
+#emph[Preferences] can also number only the first bar on each line, and change
+the text before the number. They are the hints of the
+#cross-link("/integration/language-server.typ")[language server], with the same
+names in the settings file (`inlayHints`).
+
 = Exporting
 <exporting>
 The #emph[Export] button of a preview writes what that preview shows as PDF, SVG,
