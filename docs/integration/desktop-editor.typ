@@ -137,6 +137,49 @@ copy that came with the editor, so it works without a connection and matches
 your version. An editor built from a checkout uses the copy that
 `./install.sh --offline-docs` installs, or else opens the book on GitHub.
 
+= Reporting a bug
+<reporting-a-bug>
+#emph[Help → Report a Bug…] files a report as an issue in Rastrum's
+#link("https://github.com/fenneltheloon/rastrum/issues")[issue tracker]. You
+need no GitHub account. Give the bug a title and say what happened, then choose
+what the editor adds:
+
+- the page in sight in each preview, as a picture;
+- what you last exported (the files, if they are not too large), or why the
+  export failed;
+- the messages about your score;
+- if Rastrum crashed, where in its code;
+- the version of the editor, your system and its graphics;
+- the source of the score in the tab that shows. It is left out unless you
+  tick it.
+
+Anyone can read an issue, so #emph[What will be public] shows the whole report
+as you write it, pictures included. In crashes and messages, the folder of your
+score is left out and your home folder is written `~`.
+
+#image("/docs/images/desktop-editor-report.png", alt: "The report window: a title, a description, ticks for what to add, and the text and picture that will be public")
+
+#emph[Send Report] files it and gives you the address of the issue, where you
+can see what becomes of it. If it cannot be sent, the report stays as it is, to
+send again.
+
+If you have a GitHub account, #emph[Use My GitHub] opens the form for a new
+issue in your browser instead, filled in, so that GitHub tells you of answers.
+A link cannot hold files: drag the pictures from the folder that opens into the
+form. A report too long for a link goes on the clipboard, to paste there. An
+editor that does not know Rastrum's
+#cross-link("/design/bug-reports.typ")[report service] has only this way.
+
+#emph[Similar Issues] looks for reports of the same bug, and
+#emph[Copy Report] copies the text. If you close the window, the report is
+there when you open it again, until you quit.
+
+#strong[After a crash], the editor offers to report it the next time it starts.
+If the engraver fails on a score, the editor stays open, and the red line above
+the preview opens the report. The last crash is kept in `crash.json`, beside the
+#cross-link("/integration/desktop-editor.typ", reference: <preferences>)[settings], until the editor has told you
+about it.
+
 = Keys
 <keys>
 On macOS, #kbd[⌘] takes the place of #kbd[Ctrl], except in #kbd[Ctrl+Space] and
