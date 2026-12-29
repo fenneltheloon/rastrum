@@ -1,3 +1,44 @@
+/* The site in the colours of the logo (assets/logo): ink on near-white paper,
+   layout blue for links and the current page, and brass for the rule under the
+   header and search matches. The code themes are the .tmTheme files here. */
+:root, ::backdrop {
+  --sl-color-white: #f5f5f3;
+  --sl-color-gray-1: #e6e6e3;
+  --sl-color-gray-2: #cbccca;
+  --sl-color-gray-3: #94979c;
+  --sl-color-gray-4: #595c62;
+  --sl-color-gray-5: #34363b;
+  --sl-color-gray-6: #212327;
+  --sl-color-black: #17181b;
+  --sl-color-accent-low: #16324a;
+  --sl-color-accent: #2a74ad;
+  --sl-color-accent-high: #7db9e0;
+  --sl-hue-blue: 206;
+  --sl-hue-orange: 44;
+  --sl-hue-red: 6;
+  --rastrum-brass: #d3b15a;
+  --search-mark-bg: #d3b15a;
+  --searchresults-li-bg: #212327;
+}
+:root[data-theme="light"], [data-theme="light"] ::backdrop {
+  --sl-color-white: #17181b;
+  --sl-color-gray-1: #212327;
+  --sl-color-gray-2: #34363b;
+  --sl-color-gray-3: #5b5e63;
+  --sl-color-gray-4: #8a8d92;
+  --sl-color-gray-5: #c7c8c5;
+  --sl-color-gray-6: #e8e8e5;
+  --sl-color-gray-7: #f0f0ee;
+  --sl-color-black: #f8f7f4;
+  --sl-color-accent-low: #d3e5f2;
+  --sl-color-accent: #2a74ad;
+  --sl-color-accent-high: #174a72;
+  --rastrum-brass: #c9a54c;
+  --search-mark-bg: #f3e2ac;
+  --searchresults-li-bg: #d3e5f2;
+}
+.header { border-bottom: 2px solid var(--rastrum-brass); }
+
 /* Engraved examples: the pages `rastrum compile` writes, always black on
    white, even in the dark theme. A snippet (`--paper auto`) is its own small
    page, margins included; a whole-page example is drawn as sheets of paper. */
@@ -67,3 +108,8 @@ kbd {
    source. */
 .sl-markdown-content > :is(p, ul, ol, table, div, pre, blockquote, details, figure) + :is(p, ul, ol, table, div, pre, blockquote, details, figure) { margin-top: 1rem; }
 .sl-markdown-content > :is(.rastrum-output, .rastrum-pages, .rastrum-diagnostics) { margin-top: 0.4rem; }
+/* The logo, in the version for the theme. */
+.rastrum-logo { max-width: 720px; }
+.rastrum-logo img { width: 100% !important; height: auto !important; }
+.rastrum-logo-dark, :root[data-theme="dark"] .rastrum-logo-light { display: none; }
+:root[data-theme="dark"] .rastrum-logo-dark { display: block; }
