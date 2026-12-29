@@ -102,7 +102,7 @@ It opens an interactive installer in the terminal that walks through five
 screens and then shows its progress:
 
 + #strong[What to install.] Building and installing the `rastrum` command (with
-  `cargo install`, into `~/.cargo/bin`); which Typst compiler it uses (see
+  `cargo`, into `~/.cargo/bin`); which Typst compiler it uses (see
   below); installing the #link(<the-typst-package>)[Typst package] as
   `@local/rastrum`; and rebuilding the engraver plugin, which you only need
   after changing the engraver's code. Two more are off until you tick them: the
@@ -328,6 +328,24 @@ name them. Other options change that:
 
 The installer is the `rastrum-install` crate; `cargo run -p rastrum-install -- --help` runs it without the script.
 
+== What gets compiled
+<what-gets-compiled>
+The first build takes a few minutes, most of it for the libraries Rastrum
+uses, such as Typst. The installer builds the `rastrum` command and the
+desktop editor so that both use the same compiled libraries: the editor
+compiles only its window library and itself, whether you install the two
+together or add the editor later. Everything compiled stays in the checkout's
+`target` folder (or the one your cargo settings name), so running the
+installer again after `git pull` compiles only what changed. Deleting that
+folder is safe, and makes the next build start over.
+
+If you chose #emph[my Typst], the command is a different build without Typst in
+it. The editor always has Typst built in, so it compiles that itself.
+
+The installer copies the programs into place itself, so `cargo install --list`
+does not show them. To switch to the `rastrum` from crates.io later, run
+`cargo install rastrum-cli --force`.
+
 = The command-line tool by hand
 <the-command-line-tool-by-hand>
 Without the installer, build the command-line tool from the repository:
@@ -399,6 +417,17 @@ unless you name it, since its window library takes a while to build:
 ```sh
 cargo run --release -p rastrum-editor -- examples/minuet.ras
 ```
+
+To build the command as well without compiling Typst and the engraver twice,
+name both packages in each build. `--bin` still picks the one to make:
+
+```sh
+cargo build --release -p rastrum-cli -p rastrum-editor --bin rastrum
+cargo build --release -p rastrum-cli -p rastrum-editor --bin rastrum-editor
+```
+
+Cargo chooses the features of shared libraries for the packages it is given.
+With `-p rastrum-cli` alone it chooses fewer, and the editor cannot use the result.
 
 On Linux it uses `libxkbcommon` (and `libxkbcommon-x11` under X11), which
 desktops have. #cross-link("/design/releasing.typ", reference: <the-desktop-editors-installers>)[Releasing]

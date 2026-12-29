@@ -4682,6 +4682,7 @@ dependencies = [
  "clap",
  "dirs",
  "ratatui",
+ "serde_json",
  "sha2",
  "sys-locale",
 ]
