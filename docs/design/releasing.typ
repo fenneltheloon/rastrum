@@ -122,11 +122,12 @@ commit in their version: `0.1.0-dev-7fc5109`.
 <the-desktop-editors-installers>
 The #emph[Desktop editor] workflow (`.github/workflows/desktop.yml`) makes
 them for each release, and for each pull request that changes the editor, the
-installer or their packaging, as artifacts of its run. On each system it tests the editor, makes the
+installer or their packaging, as artifacts of its run. A release gets them for
+all six systems, and everything else, `main` included, for Linux (x86-64) only.
+So a mistake that only shows on macOS or Windows is not found before the
+release: its workflow then stops without making the release. On each system it tests the editor, makes the
 installer with `crates/rastrum-editor/packaging/package.sh`, installs it, opens
-a score and keeps a picture of it (`packaging/try.sh`). A pull request
-gets one installer for each of Linux (x86-64), macOS (Apple silicon) and Windows
-(x86-64); `main` and releases get all six. Only a release's are built with
+a score and keeps a picture of it (`packaging/try.sh`). Only a release's are built with
 link-time optimization, which makes them smaller. The others use
 the #cross-link("/design/checks.typ", reference: <compiled-crates>)[crates that `main` compiled]. It still takes a while, so
 a pull request that changes other Rust code only gets the

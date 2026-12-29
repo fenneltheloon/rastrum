@@ -25,7 +25,7 @@ pass one that is stuck, close it; reopened, it has its old place again. Checks
 that are already running are not stopped then.
 
 Pushes to `main`, tags and workflows run by hand never wait. To make
-the desktop editor's installers for a branch before its turn, run
+the desktop editor's Linux installers for a branch before its turn, run
 #emph[Desktop editor] by hand from the Actions tab and choose the branch.
 
 = Compiled crates
@@ -38,8 +38,8 @@ crates and compile only Rastrum's own:
 - Only runs on `main` save them, and every pull request starts from what `main`
   saved. GitHub lets a pull request read `main`'s caches, but not those of
   another pull request, and keeps 10 GB for the whole repository. One set for
-  all the checks is about 5 GB, so pull requests that saved their own would
-  push out the shared one.
+  all the checks is about 2 GB, so a few pull requests that saved their own
+  would push out the shared one.
 - They are only found by a build with the same settings: every `CARGO_`
   variable is part of the key. A setting that differs between `main` and pull
   requests, as link-time optimization once did, makes every pull request
@@ -72,10 +72,8 @@ A new job that compiles Rust needs this after it installs Rust:
 - `.github/workflows/pr-queue.yml` runs `scripts/pr-queue.sh` whenever a pull
   request is opened, pushed to, closed or reopened, on each push to `main`, and
   every hour. The script sets the statuses and starts the held runs of the first
-  in line again. It also runs after each #emph[Desktop editor] run: if GitHub had
-  no machine to spare for a system, which happens with Apple silicon, it asks
-  again, a few times at most. To do that at once, run this workflow by hand from the Actions
-  tab.
+  in line again. To do that at once, run this workflow by hand from the
+  Actions tab.
 
 GitHub gives a pull request from a fork no write access, and starts nothing for
 one that conflicts with `main`. So the status of the first, and the turn after
