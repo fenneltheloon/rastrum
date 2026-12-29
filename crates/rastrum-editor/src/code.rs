@@ -594,12 +594,11 @@ impl<'a, Message> CodeEditor<'a, Message> {
     }
 }
 
-fn spans<'t>(text: &'t str, tokens: &[(Range<usize>, crate::highlight::Token)], dark: bool) -> Vec<text::Span<'t, (), Font>> {
+fn spans<'t>(text: &'t str, tokens: &[(Range<usize>, crate::highlight::Ink)], dark: bool) -> Vec<text::Span<'t, (), Font>> {
     if tokens.is_empty() {
         return vec![text::Span::new(text)];
     }
-    let c = theme::colors(dark);
-    tokens.iter().map(|(r, t)| text::Span::new(&text[r.clone()]).color(c.token(*t))).collect()
+    tokens.iter().map(|(r, ink)| text::Span::new(&text[r.clone()]).color(ink.color(dark))).collect()
 }
 
 impl<'a, Message: 'a> From<CodeEditor<'a, Message>> for Element<'a, Message, Theme, Renderer> {

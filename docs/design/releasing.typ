@@ -139,7 +139,7 @@ builds, and from these files it copies. An option added there needs a place in
 the terminal interface (`tui.rs`), and in the editor's `setup.rs` if it can
 be done without a checkout.
 
-The icons come from `packaging/icon.py`. The macOS application is signed
+The icons come from the logo, through `packaging/icon.py`. The macOS application is signed
 without a developer's certificate and the Windows installer not at all, so
 both systems warn about them.
 

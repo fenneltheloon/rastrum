@@ -4,7 +4,7 @@ use iced::theme::{Mode, Palette};
 use iced::{color, Color, Theme};
 use rastrum_core::Severity;
 
-use crate::highlight::Token;
+use crate::highlight::{rgb, THEMES};
 
 /// Which colours to use.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -108,7 +108,8 @@ impl<'de> serde::Deserialize<'de> for Accent {
 }
 
 /// `c` with only its lightness changed, as little as it takes to read it on
-/// the panels of the theme (a contrast of 4.5, as WCAG asks of text).
+/// the panels of the theme: a contrast of 4.5, as WCAG asks of text, and of 7
+/// in the dark, where the logo's colours are pale too.
 pub fn legible(c: Color, dark: bool) -> Color {
     let panel = colors(dark).panel;
     let light = (c.r.max(c.g).max(c.b) + c.r.min(c.g).min(c.b)) / 2.0;
@@ -119,10 +120,11 @@ pub fn legible(c: Color, dark: bool) -> Color {
         let part = |v: f32| (l + (v - light) * scale).clamp(0.0, 1.0);
         Color::from_rgb(part(c.r), part(c.g), part(c.b))
     };
+    let enough = if dark { 7.0 } else { 4.5 };
     let step = if dark { 0.01 } else { -0.01 };
     let mut l = light;
     let mut out = c;
-    while out.relative_contrast(panel) < 4.5 && (0.0..=1.0).contains(&l) {
+    while out.relative_contrast(panel) < enough && (0.0..=1.0).contains(&l) {
         l += step;
         out = at(l);
     }
@@ -161,49 +163,53 @@ pub struct Colors {
     pub info: Color,
 }
 
+// The neutral colours are the book's (`docs/templates/rastrum.css`): the page
+// for the panels, and the code theme's background for the source.
 const LIGHT: Colors = Colors {
     dark: false,
-    code: color!(0xffffff),
-    panel: color!(0xf4f4f2),
-    desk: color!(0xe4e4e1),
-    raised: color!(0xfcfcfb),
-    border: color!(0xd6d6d2),
-    edge: color!(0xb9bab6),
-    text: color!(0x24252a),
-    muted: color!(0x6d6f78),
+    code: color!(0xf0f0ee),
+    panel: color!(0xf8f7f4),
+    desk: color!(0xe0e0dc),
+    raised: color!(0xfcfcfa),
+    border: color!(0xd6d6d3),
+    edge: color!(0xb6b7b4),
+    text: color!(0x17181b),
+    muted: color!(0x5b5e63),
     accent: color!(0x2a74ad),
-    hover: color!(0xe4e6ec),
-    current_line: color!(0xf5f7fb),
-    selection: color!(0xc9dcfb),
-    found: color!(0xfbe7a6),
-    error: color!(0xc62828),
-    warning: color!(0xb26a00),
-    info: color!(0x2563eb),
+    hover: color!(0xe5e5e2),
+    current_line: color!(0xe7e7e4),
+    selection: color!(0xc9dcea),
+    found: color!(0xf3e2ac),
+    error: color!(0xb0352b),
+    warning: color!(0x9a5b00),
+    info: color!(0x22659a),
 };
 
 const DARK: Colors = Colors {
     dark: true,
-    code: color!(0x1e1f22),
-    panel: color!(0x27282c),
-    desk: color!(0x17181a),
-    raised: color!(0x2f3136),
-    border: color!(0x3c3e44),
-    edge: color!(0x565962),
-    text: color!(0xdcdde1),
-    muted: color!(0x969aa5),
+    code: color!(0x212327),
+    panel: color!(0x17181b),
+    desk: color!(0x0f1012),
+    raised: color!(0x26282d),
+    border: color!(0x34363b),
+    edge: color!(0x595c62),
+    text: color!(0xe6e6e3),
+    muted: color!(0x94979c),
     accent: color!(0x7db9e0),
-    hover: color!(0x3a3d44),
-    current_line: color!(0x26282d),
-    selection: color!(0x2f4a78),
+    hover: color!(0x34363b),
+    current_line: color!(0x2a2c31),
+    selection: color!(0x36506a),
     found: color!(0x5c4d1c),
-    error: color!(0xf47174),
-    warning: color!(0xe5b567),
-    info: color!(0x6c9ffb),
+    error: color!(0xe8796c),
+    warning: color!(0xd3b15a),
+    info: color!(0x7db9e0),
 };
 
 /// The colours with the default accent, for what does not show the accent.
 pub fn colors(dark: bool) -> Colors {
-    if dark { DARK } else { LIGHT }
+    let c = if dark { DARK } else { LIGHT };
+    let s = &THEMES[usize::from(dark)].settings;
+    Colors { code: s.background.map_or(c.code, rgb), current_line: s.line_highlight.map_or(c.current_line, rgb), ..c }
 }
 
 /// The colours of the theme a widget is drawn with.
@@ -228,26 +234,6 @@ pub fn theme(dark: bool, accent: Accent) -> Theme {
 }
 
 impl Colors {
-    pub fn token(&self, t: Token) -> Color {
-        let (light, dark) = match t {
-            Token::Text => (self.text, self.text),
-            Token::Comment => (color!(0x7a7f87), color!(0x7f848e)),
-            Token::Keyword => (color!(0x8b2fb8), color!(0xc792ea)),
-            Token::Command => (color!(0x1f5fbf), color!(0x82aaff)),
-            Token::Pitch => (color!(0x24252a), color!(0xe6e7ea)),
-            Token::Number => (color!(0x1b7a6e), color!(0x80cbc4)),
-            Token::Operator => (color!(0xb0472a), color!(0xf0957a)),
-            Token::Barline => (color!(0x8a8d96), color!(0x8f94a0)),
-            Token::Str => (color!(0x3d7a2a), color!(0xa5d18a)),
-            Token::Name => (color!(0x9a5b00), color!(0xf2c879)),
-            Token::Option => (color!(0x55606e), color!(0xaab4c4)),
-            Token::Dynamic => (color!(0xb3225e), color!(0xf48fb1)),
-            Token::Punctuation => (color!(0x5d616b), color!(0xa3a8b4)),
-            Token::Invalid => (self.error, self.error),
-        };
-        if self.dark { dark } else { light }
-    }
-
     pub fn severity(&self, s: Severity) -> Color {
         match s {
             Severity::Error => self.error,

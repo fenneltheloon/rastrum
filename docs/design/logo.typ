@@ -40,6 +40,12 @@ a web page that inlines the SVG, CSS can set it:
 svg.rastrum-logo { color: #b0352b; }
 ```
 
+The desktop editor puts its
+#cross-link("/integration/desktop-editor.typ", reference: <preferences>)[accent color]
+there, in `crates/rastrum-editor/src/logo.rs`. Its icons are drawn from
+`rastrum-icon.svg` by `crates/rastrum-editor/packaging/icon.py`: run that again
+when the icon changes.
+
 An `<img>` keeps the color written in the file. In the `-mono` files, `color`
 sets the whole logo. Ink, brass and wood stay the same with any accent.
 
@@ -49,4 +55,4 @@ This site takes its colors from the logo: ink on near-white paper, layout blue
 for links and the current page, brass for the rule under the header, and
 rosewood for text in code. They are set in `docs/templates/rastrum.css`, and in
 the code themes next to it, `rastrum-light.tmTheme` and
-`rastrum-dark.tmTheme`.
+`rastrum-dark.tmTheme`. The desktop editor reads the same two files for its code.

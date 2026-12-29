@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use iced::widget::{button, checkbox, column, container, markdown, mouse_area, opaque, pane_grid, pick_list, pin, radio, row, rule, scrollable, sensor, space, stack, text, text_input, tooltip};
+use iced::overlay::menu;
 use iced::{alignment, font, padding, Background, Border, Element, Font, Length, Padding, Point, Theme, Vector};
 use rastrum_cli::session::View;
 use rastrum_core::Severity;
@@ -12,6 +13,7 @@ use rastrum_install::plan::TypstSource;
 
 use crate::app::{After, App, Dialog, Doc, PopUp, Message, Preview, Slot, Zoom, EDITOR, FIELD, FIND};
 use crate::code::CodeEditor;
+use crate::logo::logo;
 use crate::menu::{menus, Command, Entry, Layout};
 use crate::native;
 use crate::pages::Pages;
@@ -408,7 +410,7 @@ fn welcome(app: &App) -> El<'_> {
         button(text("Open File…")).padding([7, 16]).style(plain).on_press(Message::Run(Command::OpenFile)),
         button(text("Open Folder…")).padding([7, 16]).style(plain).on_press(Message::Run(Command::OpenFolder)),
     ];
-    let mut all = column![text("Rastrum").size(30).font(BOLD), buttons.spacing(8).wrap(), text("Start from a template").font(BOLD), templates()].spacing(16).max_width(620);
+    let mut all = column![logo(&app.theme(), 460.0), buttons.spacing(8).wrap(), text("Start from a template").font(BOLD), templates()].spacing(16).max_width(620);
     if !app.settings.recent.is_empty() {
         let recent = app.settings.recent.iter().map(|p| {
             let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
@@ -447,7 +449,7 @@ fn preview<'a>(app: &'a App, p: &'a Preview) -> El<'a> {
     let room = |width: f32| p.size.width == 0.0 || p.size.width >= width;
     let small = |label, m| button(sign(label).center()).width(24).padding([2, 0]).style(flat(false)).on_press(m);
     let percent = if p.pages.is_some() { format!("{:.0}%", p.scale() * 75.0) } else { String::new() };
-    let show = pick_list(views, Some(Shown(p.view.clone())), move |s| Message::Show(id, s.0)).padding([3, 8]).text_size(12.5).style(picker);
+    let show = pick_list(views, Some(Shown(p.view.clone())), move |s| Message::Show(id, s.0)).padding([3, 8]).text_size(12.5).style(picker).menu_style(picker_menu);
     let mut head = row![container(if room(300.0) { show } else { show.width(Length::Fill) }).width(Length::Fill)].spacing(4).align_y(alignment::Vertical::Center);
     if room(430.0) {
         head = head.push(text(if p.error.is_none() && p.millis > 0.0 { format!("{:.0} ms", p.millis) } else { String::new() }).size(11).style(muted));
@@ -525,6 +527,25 @@ fn export_menu<'a>(app: &App, view: &View) -> El<'a> {
         item("Full Score and Parts", Command::ExportParts, Message::Run(Command::ExportParts)),
     ];
     container(items).width(EXPORT).padding(5).style(raised).into()
+}
+
+/// The list a picker opens.
+fn picker_menu(t: &Theme) -> menu::Style {
+    let c = theme::of(t);
+    menu::Style {
+        background: c.raised.into(),
+        border: Border { color: c.edge, width: 1.0, radius: 4.0.into() },
+        text_color: c.text,
+        selected_text_color: if c.dark { c.panel } else { iced::Color::WHITE },
+        selected_background: c.accent.into(),
+        shadow: Default::default(),
+    }
+}
+
+fn choice(t: &Theme, s: radio::Status) -> radio::Style {
+    let c = theme::of(t);
+    let (radio::Status::Active { is_selected } | radio::Status::Hovered { is_selected }) = s;
+    radio::Style { border_color: if is_selected { c.accent } else { c.edge }, dot_color: c.accent, ..radio::default(t, s) }
 }
 
 fn picker(t: &Theme, s: pick_list::Status) -> pick_list::Style {
@@ -629,7 +650,7 @@ fn dialog<'a>(app: &'a App, d: &'a Dialog) -> El<'a> {
         }
         Dialog::About => {
             let all = column![
-                text("Rastrum").size(26).font(BOLD),
+                logo(&app.theme(), 320.0),
                 text(format!("Desktop editor, version {}", env!("CARGO_PKG_VERSION"))),
                 text("Music engraving from text, built on Typst. Apache-2.0. The bundled Bravura and Noto fonts are under the SIL Open Font License.").style(muted),
                 right(row![action("Documentation", Message::Run(Command::Documentation)), action("GitHub", Message::Run(Command::Website)), ok("Close").on_press(Message::CloseDialog)]),
@@ -658,11 +679,11 @@ fn swatch<'a>(name: &'a str, a: Accent, chosen: bool) -> El<'a> {
 fn preferences(app: &App) -> El<'_> {
     let s = &app.settings;
     let label = |t| text(t).width(130);
-    let themes = row(Choice::ALL.map(|c| radio(c.to_string(), c, Some(s.theme), |c| Message::Run(Command::Theme(c))).size(15).spacing(6).into())).spacing(16);
+    let themes = row(Choice::ALL.map(|c| radio(c.to_string(), c, Some(s.theme), |c| Message::Run(Command::Theme(c))).size(15).spacing(6).style(choice).into())).spacing(16);
     let accents = row(Accent::ALL.map(|(name, a)| swatch(name, a, s.accent == a))).spacing(2);
     let own = field("#rrggbb", &app.accent).on_input(Message::AccentText).font(SIGNS).size(13).width(84).padding([4, 7]);
     let size = row![button(sign("−")).padding([3, 9]).style(plain).on_press(Message::CodeSize(s.code_size - 1.0)), text(format!("{:.0}", s.code_size)).width(28).center(), button(sign("+")).padding([3, 9]).style(plain).on_press(Message::CodeSize(s.code_size + 1.0))].spacing(4).align_y(alignment::Vertical::Center);
-    let fonts = pick_list(&app.fonts[..], Some(&s.code_font), Message::CodeFont).width(280).padding([5, 9]).style(picker).menu_height(260);
+    let fonts = pick_list(&app.fonts[..], Some(&s.code_font), Message::CodeFont).width(280).padding([5, 9]).style(picker).menu_style(picker_menu).menu_height(260);
     let sample = container(text("#part(flute)[ c'4 ees8( d) | r2 ]").font(app.metrics.font).size(s.code_size)).padding(10).width(Length::Fill).style(filled(|c| c.code));
     column![
         text("Preferences").size(18).font(BOLD),
@@ -727,11 +748,11 @@ fn set_up(s: &SetUp) -> El<'_> {
     let send = |m: M| Message::SetUp(m);
     let head = |t| text(t).font(BOLD).size(14);
     let hint = |t: String| text(t).size(12).style(muted);
-    let mut typst = row![radio("Built in", TypstSource::Embedded, Some(s.source), move |t| send(M::Typst(t))).size(15).spacing(6)].spacing(18);
+    let mut typst = row![radio("Built in", TypstSource::Embedded, Some(s.source), move |t| send(M::Typst(t))).size(15).spacing(6).style(choice)].spacing(18);
     let why = s.typst.system_problem();
     if why.is_none() {
         let version = s.typst.system.as_ref().map(|(_, v)| format!("The Typst I have ({v})")).unwrap_or_default();
-        typst = typst.push(radio(version, TypstSource::System, Some(s.source), move |t| send(M::Typst(t))).size(15).spacing(6));
+        typst = typst.push(radio(version, TypstSource::System, Some(s.source), move |t| send(M::Typst(t))).size(15).spacing(6).style(choice));
     }
     let mut command = column![
         checkbox(s.command).label("Install the rastrum command, for the terminal and for other editors").on_toggle(move |b| send(M::Command(b))),
