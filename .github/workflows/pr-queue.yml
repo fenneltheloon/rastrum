@@ -1,0 +1,47 @@
+# Keeps the pull requests' checks in line: marks those that wait for their turn
+# with a pending status, and starts the checks of the next one when the one
+# before is merged or closed. pr-turn.yml holds the others back. Also asks again
+# for a machine when GitHub had none to spare for a check.
+#
+# GitHub blocks `pull_request_target` in public repositories, and gives a pull
+# request from a fork no write access. So forks, and closed pull requests that
+# conflict with main, for which GitHub starts nothing, wait for the next push to
+# main or the hourly run.
+name: Pull request queue
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, reopened, synchronize, closed]
+  workflow_run:
+    workflows: [Desktop editor]
+    types: [completed]
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write # start a run again
+  checks: read # why a job stopped
+  contents: read
+  pull-requests: read
+  statuses: write
+
+jobs:
+  queue:
+    # A merge is a push to main too, which does it.
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+      !github.event.pull_request.merged)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - run: scripts/pr-queue.sh
+        env:
+          GH_TOKEN: ${{ github.token }}

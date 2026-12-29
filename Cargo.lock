@@ -4241,15 +4241,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pixglyph"
-version = "0.6.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "47945e80a49d08350e4a007ac4294c6498d23956c18ea5e6ff480dc93d31643c"
-dependencies = [
- "ttf-parser",
-]
-
-[[package]]
 name = "pkg-config"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4585,6 +4576,7 @@ dependencies = [
  "notify",
  "rastrum-core",
  "rastrum-ide",
+ "resvg 0.47.0",
  "serde",
  "serde_json",
  "syntect",
@@ -4594,7 +4586,6 @@ dependencies = [
  "typst-kit",
  "typst-layout",
  "typst-pdf",
- "typst-render",
  "typst-svg",
  "zstd",
 ]
@@ -6374,29 +6365,6 @@ dependencies = [
  "typst-library",
  "typst-macros",
  "typst-syntax",
- "typst-timing",
- "typst-utils",
-]
-
-[[package]]
-name = "typst-render"
-version = "0.15.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "de8a657a5fa5b9b7d3d458f482978674de910b54889d46f3bb55ca89f570f83e"
-dependencies = [
- "bytemuck",
- "comemo",
- "hayro",
- "image",
- "libm",
- "pixglyph",
- "resvg 0.47.0",
- "tiny-skia 0.12.0",
- "ttf-parser",
- "typst-assets",
- "typst-layout",
- "typst-library",
- "typst-macros",
  "typst-timing",
  "typst-utils",
 ]

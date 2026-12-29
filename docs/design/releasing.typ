@@ -116,12 +116,14 @@ them for each release, and for each pull request that changes the editor, the
 installer or their packaging, as artifacts of its run. On each system it tests the editor, makes the
 installer with `crates/rastrum-editor/packaging/package.sh`, installs it, opens
 a score and keeps a picture of it (`packaging/try.sh`). A pull request
-gets one installer for each of Linux, macOS and Windows, built without
+gets one installer for each of Linux (x86-64), macOS (Apple silicon) and Windows
+(x86-64), built without
 link-time optimization; `main` and releases get all six. Typst is compiled
 once and cached for the next push. It still takes a while, so
 a pull request that changes other Rust code only gets the
 #emph[Desktop editor check] (`desktop-check.yml`), which builds and tests the
-editor on Linux.
+editor on Linux. Pull requests are checked
+#cross-link("/design/checks.typ")[one at a time].
 
 To make one on your own computer, with
 #link("https://crates.io/crates/cargo-packager")[`cargo-packager`], shiroa and
