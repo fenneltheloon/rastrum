@@ -11,7 +11,7 @@ use crate::ast::{CrescSpec, LineSpec, LineText, VLineSpec};
 use crate::model::{Event, Hairpin};
 use crate::measure::Text;
 use crate::render::{Canvas, Drawn};
-use crate::style::{LineStyle, Style};
+use crate::style::{CrescStyle, LineStyle, Style};
 
 /// Lanes for spans over events, as `(start, end)`: spans that overlap get
 /// different lanes, the one that starts first (and, of two that start
@@ -288,6 +288,51 @@ impl Piece {
 }
 
 /// Two texts joined with a space, as markup if either is.
+/// Whether a crescendo is written out in words.
+pub(super) fn cresc_in_text(h: &Hairpin, cs: &CrescStyle) -> bool {
+    h.look.as_ref().is_some_and(|l| l.form.as_deref().unwrap_or(&cs.form) == "text")
+}
+
+/// The text of a line said again after a system break.
+pub(super) fn continued(t: &LineText) -> LineText {
+    LineText { text: format!("({})", t.text), markup: t.markup }
+}
+
+/// The texts of a crescendo written out: the word (and *poco a poco*), the
+/// middle, the words spread along it, and the end.
+pub(super) struct CrescTexts {
+    /// The word alone, which a system break repeats.
+    pub word: Option<LineText>,
+    pub start: Option<LineText>,
+    pub middle: Option<LineText>,
+    pub end: Option<LineText>,
+    pub spread: Vec<LineText>,
+}
+
+impl CrescTexts {
+    pub fn of(h: &Hairpin, cs: &CrescStyle) -> Self {
+        let spec = h.look.as_deref().expect("a written-out crescendo has a look");
+        let plain = |t: &str| (!t.is_empty()).then(|| LineText { text: t.to_string(), markup: false });
+        let nonempty = |t: &Option<LineText>| t.clone().filter(|t| !t.text.trim().is_empty());
+        let word = match &spec.text {
+            Some(t) => nonempty(&Some(t.clone())),
+            None if spec.word == "decresc" => plain("decresc."),
+            None => plain(if h.cresc { &cs.cresc_text } else { &cs.dim_text }),
+        };
+        let poco_at = spec.poco.as_ref().unwrap_or(&cs.poco);
+        let poco = plain(&cs.poco_text);
+        let pick = |at: &str| if poco_at == at { poco.clone() } else { None };
+        let start = join(word.clone(), pick("start"));
+        let middle = join(nonempty(&spec.middle), pick("middle"));
+        let end = join(pick("end"), nonempty(&spec.end_text));
+        let mut spread: Vec<LineText> = vec![];
+        for t in [nonempty(&spec.spread), pick("spread")].into_iter().flatten() {
+            spread.extend(t.text.split_whitespace().map(|w| LineText { text: w.to_string(), markup: t.markup }));
+        }
+        CrescTexts { word, start, middle, end, spread }
+    }
+}
+
 fn join(a: Option<LineText>, b: Option<LineText>) -> Option<LineText> {
     match (a, b) {
         (Some(a), Some(b)) => {
@@ -430,25 +475,7 @@ impl Engraver<'_> {
             let d = Text::line("cresc", spec.scope, t, size);
             d.measured().map(|e| e.width).unwrap_or_else(|| d.estimate() * if t.markup { 1.12 } else { 1.0 })
         };
-        let plain = |t: &str| (!t.is_empty()).then(|| LineText { text: t.to_string(), markup: false });
-        let nonempty = |t: &Option<LineText>| t.clone().filter(|t| !t.text.trim().is_empty());
-
-        // The texts: the word (and *poco a poco*), the middle, the spread words, the end.
-        let word = match &spec.text {
-            Some(t) => nonempty(&Some(t.clone())),
-            None if spec.word == "decresc" => plain("decresc."),
-            None => plain(if h.cresc { &cs.cresc_text } else { &cs.dim_text }),
-        };
-        let poco_at = spec.poco.clone().unwrap_or_else(|| cs.poco.clone());
-        let poco = plain(&cs.poco_text);
-        let pick = |at: &str| if poco_at == at { poco.clone() } else { None };
-        let start = join(word.clone(), pick("start"));
-        let middle = join(nonempty(&spec.middle), pick("middle"));
-        let end = join(pick("end"), nonempty(&spec.end_text));
-        let mut spread: Vec<LineText> = vec![];
-        for t in [nonempty(&spec.spread), pick("spread")].into_iter().flatten() {
-            spread.extend(t.text.split_whitespace().map(|w| LineText { text: w.to_string(), markup: t.markup }));
-        }
+        let CrescTexts { word, start, middle, end, spread } = CrescTexts::of(h, cs);
 
         // Where they go. A crescendo in one system spreads its texts evenly
         // along it; one across a break places them by time.
@@ -462,7 +489,7 @@ impl Engraver<'_> {
         let start_shown = if p.starts {
             start.clone()
         } else if cs.continuation_text {
-            word.clone().map(|w| LineText { text: format!("({})", w.text), markup: w.markup }).filter(|t| p.xa + width(t) + gap < p.xb)
+            word.as_ref().map(continued).filter(|t| p.xa + width(t) + gap < p.xb)
         } else {
             None
         };

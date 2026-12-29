@@ -679,6 +679,16 @@
   }))
 }
 
+/// What `_page-fit` reads of an engraving, to use in content that is laid out
+/// again when anything it uses changes: of the systems, only their widths.
+#let _sizes-only(data) = (
+  page: data.page,
+  style: data.style,
+  scopes: data.at("scopes", default: ()),
+  movements: data.at("movements", default: ()),
+  systems: data.systems.map(s => (width: s.width)),
+)
+
 /// The widths of the contents of a page that fits the music, for the page
 /// with the heading of movement `m` (by default the first page): at least
 /// `min`, the widest system's or heading's, and at most `max`, the longest
@@ -764,9 +774,10 @@
     }
     return
   }
+  let sizes = _sizes-only(data)
   let heading(m) = movement-heading(m, style: data.style, font: font, rules: _scope-rules(data, m.at("scope", default: 0)), scope: scope, fit: () => {
-    let data = data + (page: data.page + (staff_space_mm: sp.to-absolute() / 1mm))
-    let page = _page-fit(data, m: m, page-breaks: page-breaks, font: font, scope: scope)
+    let sizes = sizes + (page: sizes.page + (staff_space_mm: sp.to-absolute() / 1mm))
+    let page = _page-fit(sizes, m: m, page-breaks: page-breaks, font: font, scope: scope)
     if page.first and title != none { calc.max(page.min, measure(title).width) } else { page.min }
   })
   for i in range(n + 1) {
@@ -947,6 +958,7 @@
 /// page has a width.
 #let _title-fit(data, font: auto, scope: (:)) = {
   if data.page.width_mm != none { return none }
+  let data = _sizes-only(data)
   () => {
     let all = _page-fit(data, page-breaks: false, headings: false)
     let first = _page-fit(data, font: font, scope: scope)
@@ -1097,7 +1109,12 @@
   let running = rh == "on" or (rh == "auto" and part)
   let border = p.at("part-name-border", default: true)
   let rules = _scope-rules(data, 0)
-  let field(k) = { let v = data.header.at(k, default: none); if v == none or v == "" { none } else { _field(v, scope: scope) } }
+  // Content that Typst calls back (`context`, `layout`) is laid out again
+  // when anything it uses changes. So none here may use `data`, which holds
+  // every system: least of all the header and footer, which go into the
+  // page's styles and so into the layout of every block on every page.
+  let fields = data.header
+  let field(k) = { let v = fields.at(k, default: none); if v == none or v == "" { none } else { _field(v, scope: scope) } }
   let title = data.header.at("title", default: none)
   let hs = st.text.at("header-size", default: 11) * 1pt
   let binding = p.at("binding", default: "none")
@@ -1131,7 +1148,7 @@
       let n = counter(page).get().first()
       let m = _music-pages(id, st)
       if n == m.first {
-        align(center, text(size: 8pt, styled("copyright", _field(data.header.at("copyright", default: ""), scope: scope), rules, scope: scope)))
+        align(center, text(size: 8pt, styled("copyright", _field(fields.at("copyright", default: ""), scope: scope), rules, scope: scope)))
       } else if bottom-numbers and n > m.first and n <= m.last {
         align(center, text(size: 9pt, styled("page-number", str(n), rules, scope: scope)))
       }
@@ -1143,13 +1160,13 @@
   context {
     let m = _music-pages(id, st)
     if m.lead >= 1 {
-      if m.title { title-page(data.header, style: st, font: font, rules: rules, scope: scope, border: border) }
+      if m.title { title-page(fields, style: st, font: font, rules: rules, scope: scope, border: border) }
       pagebreak()
     }
     if m.lead >= 2 { pagebreak(to: "odd") }
   }
   [#metadata((rastrum-music: (id, "start")))]
-  let title-block = if p.at("title-block") { title-block(data.header, style: st, font: font, rules: rules, scope: scope, part-name: part, border: border, fit: _title-fit(data, font: font, scope: scope)) }
+  let title-block = if p.at("title-block") { title-block(fields, style: st, font: font, rules: rules, scope: scope, part-name: part, border: border, fit: _title-fit(data, font: font, scope: scope)) }
   title-block
   // Dividers reach halfway into the margin (Gould, p. 521).
   let side-margins = _page-args(data).margin

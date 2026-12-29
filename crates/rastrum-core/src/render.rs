@@ -205,7 +205,7 @@ pub struct InlineGlyphs {
     pub descent: f64,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Default, Serialize)]
 pub struct SystemOut {
     pub width: f64,
     pub height: f64,
@@ -238,6 +238,26 @@ pub struct SystemOut {
     /// from the engraving; it is not serialized, so Typst never sees it.
     #[serde(skip)]
     pub links: Vec<SourceLink>,
+}
+
+impl Output {
+    /// What an engraving of a score says before it has any systems.
+    pub(crate) fn of(score: &crate::model::Score, style: &crate::style::Style, page: &PageOut) -> Output {
+        Output {
+            width: page.line_width,
+            systems: vec![],
+            header: score.header.iter().map(|(k, v)| (k.clone(), serde_json::Value::String(v.clone()))).collect(),
+            parts: score.parts.iter().map(|p| p.name.clone()).collect(),
+            labels: vec![],
+            part_scores: vec![],
+            page: page.clone(),
+            style: style.clone(),
+            scopes: vec![],
+            movements: vec![],
+            diagnostics: vec![],
+            long_bars: vec![],
+        }
+    }
 }
 
 /// A drawn event and its place in the source. Coordinates are in staff
@@ -1057,7 +1077,14 @@ impl Canvas {
     /// arguments. Without a measured extent, the width of markup is estimated from
     /// its visible characters.
     pub fn markup(&mut self, x: f64, y: f64, text: &str, markup: bool, size: f64, anchor: &'static str, style: &'static str, role: &'static str, args: &str) {
-        let t = Text { role, style, scope: self.scope, text, markup, args, size, framed: false, fields: &self.fields };
+        self.typeset(x, y, text, markup, size, anchor, style, role, args, "none");
+    }
+
+    /// [`Canvas::markup`] that goes in an enclosure of `shape`, if that draws
+    /// one. Returns the text's extent.
+    #[allow(clippy::too_many_arguments)]
+    fn typeset(&mut self, x: f64, y: f64, text: &str, markup: bool, size: f64, anchor: &'static str, style: &'static str, role: &'static str, args: &str, shape: &str) -> Extent {
+        let t = Text { role, style, scope: self.scope, text, markup, args, size, framed: false, fields: &self.fields }.enclosed(shape);
         let (e, probe) = (t.extent(), t.key().map(|k| (k, size)));
         self.grow_text(x, y, e, anchor);
         if markup && !markup_dynamics(text).is_empty() {
@@ -1065,6 +1092,7 @@ impl Canvas {
             self.grow(x, y, x, y + 0.9);
         }
         self.texts.push(TextItem { x, y, text: text.to_string(), size, anchor, style, role, markup, args: args.to_string(), scope: self.scope, enclosure: None, plain: String::new(), probe, fields: self.fields.clone(), laid_out_scope: None, fx: TextFx::default() });
+        e
     }
 
     /// Draw texts with these fields (see [`crate::rules::Field`]).
@@ -1108,14 +1136,7 @@ impl Canvas {
     /// first baseline at `y`.
     #[allow(clippy::too_many_arguments)]
     pub fn block_in(&mut self, scope: u32, x: f64, y: f64, text: &str, size: f64, role: &'static str, shape: &str, stroke: f64, pad_x: f64) {
-        let t = Text { markup: true, ..Text::plain(role, scope, text, size) }.with(&self.fields).enclosed(shape);
-        let (extent, probe) = (t.extent(), t.key().map(|k| (k, size)));
-        let outer = std::mem::replace(&mut self.scope, scope);
-        self.markup(x, y, text, true, size, "start", "normal", role, "");
-        self.scope = outer;
-        if let Some(t) = self.texts.last_mut() {
-            t.probe = probe;
-        }
+        let extent = self.in_scope(scope, |c| c.typeset(x, y, text, true, size, "start", "normal", role, "", shape));
         self.frame_last(x, y, extent, "start", Enclosure::around_block(shape, extent, size, stroke, pad_x));
     }
 
