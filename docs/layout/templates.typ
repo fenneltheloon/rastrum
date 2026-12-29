@@ -47,6 +47,8 @@ name.
   [with `blank`: how many systems instead; `auto` (the default) fills `blank-pages`],
   [`bars-per-system: 4`],
   [four bars in each system; `auto` (the default) fits as many as balance the systems],
+  [`first-indent: 8`],
+  [how far a movement's first system is indented, in staff spaces or as a length (`12mm`); `auto` by default: see #link(<first-system-indent>)[below]],
 )
 
 `--set` and Typst's `style:` argument name them `layout.template` and
@@ -165,3 +167,60 @@ next one counts from there:
 A bar too wide to fit with the others still goes on a system of its own, and
 the last system holds what is left. A multi-bar rest counts as the bars it
 stands for.
+
+= Indent of the first system
+<first-system-indent>
+The first system of a piece, and of every movement, starts farther to the right
+than the ones after it, so that a new movement is easy to find on the page.
+Gould (#emph[Behind Bars], p. 486) asks for this in scores and parts alike,
+with or without instrument names to fill the space:
+
+#example(page: true, part: "violin", ```rastrum
+#set info(title: [Sonatina])
+#set page(paper: "a5", flipped: true)
+#movement(title: "Allegro")[
+  #time(4/4)
+  #part(violin, name: "Violin")[
+    c'4 d e f | g f e d | e d c b | a2 g | c4 d e f | g f e d | e c d b | c1 |.
+  ]
+]
+#movement(title: "Adagio")[
+  #time(3/4)
+  #part(violin)[ g4 a b | c2. | d4 c b | a2. | g4 a b | c d e | d c b | a b c | b2 a4 | g2. |. ]
+]
+```)
+
+`#set layout(first-indent: …)` changes how far, measured from where the later
+systems start:
+
+#table(
+  columns: 2,
+  table.header([`first-indent`], [The first system is indented]),
+  [`auto` (default)],
+  [6 staff spaces, as in Dorico, where the later systems have no instrument names, as in part scores and solos; elsewhere by as much as the full names are longer than the short ones],
+  [`8`],
+  [at least 8 staff spaces],
+  [`12mm`],
+  [at least that length: `mm`, `cm`, `in` or `pt`],
+  [`0`],
+  [only as far as the instrument names need],
+)
+
+Full names that need more room than the indent push the system farther in. An
+indent is never more than half the line.
+
+With `auto`, only music on paper is indented: a
+#cross-link("/layout/pages.typ", reference: <paper>)[page with a width]. A page
+sized to fit the music, a score placed in a Typst document with `score`, a lead
+sheet and empty staves are not, unless the file sets `first-indent` itself:
+
+```rastrum
+#set layout(first-indent: 10, bars-per-system: 4)
+#time(4/4)
+#part(flute)[ g1 | a | b | c | d | c | b | a |. ]
+```
+
+Like the other layout settings, it can differ between the outputs and the
+movements: `#set part(layout: (first-indent: 0))` leaves the part scores
+without an indent, and in a movement, `#set layout(first-indent: 0)` changes
+that movement only.

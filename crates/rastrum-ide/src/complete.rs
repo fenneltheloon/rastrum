@@ -771,7 +771,7 @@ mod tests {
         assert_eq!(labels_at("#show markup.where(placement: |"), ["above", "below", "auto"]);
         assert_eq!(labels_at("#show names.where(short: true): |"), ["set text(…)"]);
         assert!(labels_at("#set clefs(|").contains(&"ledger-lines:".to_string()));
-        for (at, want) in [("#part(cello)[ #clef(|", "tenor"), ("#part(cello)[ #clef(|", "auto"), ("#part(flute)[ #ottava(|", "auto"), ("#set clefs(changes: |", "\"barlines\""), ("#set ottava(|", "label-font:"), ("#set ottava(label-font: |", "\"music\"")] {
+        for (at, want) in [("#set layout(|", "first-indent:"), ("#set layout(first-indent: |", "\"auto\""), ("#set part(layout: (|", "first-indent:"), ("#part(cello)[ #clef(|", "tenor"), ("#part(cello)[ #clef(|", "auto"), ("#part(flute)[ #ottava(|", "auto"), ("#set clefs(changes: |", "\"barlines\""), ("#set ottava(|", "label-font:"), ("#set ottava(label-font: |", "\"music\"")] {
             assert!(labels_at(at).contains(&want.to_string()), "{at} {want}");
         }
         let v = labels_at("#part(guitar)[ c1 ]\n#set chords(system: |");

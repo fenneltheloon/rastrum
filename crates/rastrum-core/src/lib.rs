@@ -1111,6 +1111,56 @@ mod layout_tests {
         assert_eq!(bars(&out), vec![3, 4, 1]);
     }
 
+    /// Where the staves of a system start: its first line is a staff line.
+    fn staff_start(s: &crate::render::SystemOut) -> f64 {
+        let (_, at) = s.svg.split_once("<line x1=\"").expect("a staff line");
+        at.split('"').next().unwrap().parse().unwrap()
+    }
+
+    /// Where the staves of each system start: `layout.first-indent` moves the
+    /// first system of every movement.
+    #[test]
+    fn first_system_indent() {
+        let starts = |src: &str, opts: &Options| -> Vec<f64> {
+            let out = engrave(src, opts).unwrap_or_else(|d| panic!("{d:?}"));
+            assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+            out.systems.iter().map(staff_start).collect()
+        };
+        let near = |a: &[f64], b: &[f64]| assert!(a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.02), "{a:?} is not {b:?}");
+        let part = Options { part: Some("vn".into()), ..Options::default() };
+        let page = "#set page(paper: \"a5\", staff-space: 2mm)\n";
+        let music = "#part(vn, name: \"Violin\", short: \"Vn.\")[ c'1 | d break | e | f |. ]\n#part(vc, name: \"Violoncello\", short: \"Vc.\")[ c1 | d | e | f |. ]\n";
+        let set = |v: &str| format!("{page}#set layout(first-indent: {v})\n{music}");
+        // A part on paper: six spaces, or as many as asked for, or a length.
+        near(&starts(&format!("{page}{music}"), &part), &[6.0, 0.0]);
+        near(&starts(&set("0"), &part), &[0.0, 0.0]);
+        near(&starts(&set("10"), &part), &[10.0, 0.0]);
+        near(&starts(&set("15mm"), &part), &[7.5, 0.0]);
+        near(&starts(&set("\"15mm\""), &part), &[7.5, 0.0]);
+        // Half the line at most: (148 - 30) / 2 mm.
+        near(&starts(&set("900"), &part), &[29.5, 0.0]);
+        // Every movement.
+        let work = format!("{page}#movement[ {music} ]\n#movement[ {music} ]");
+        near(&starts(&work, &part), &[6.0, 0.0, 6.0, 0.0]);
+        // A page that fits the music, a snippet and a lead sheet are not
+        // indented unless the file says so.
+        near(&starts(music, &part), &[0.0, 0.0]);
+        near(&starts(&format!("#set layout(first-indent: 6)\n{music}"), &part), &[6.0, 0.0]);
+        near(&starts(&format!("{page}{music}"), &Options { line_width_mm: Some(118.0), ..part.clone() }), &[0.0, 0.0]);
+        near(&starts(&format!("{page}#set layout(template: \"lead-sheet\")\n#part(vn)[ c'1 | d break | e | f |. ]"), &Options::default()), &[0.0, 0.0]);
+        // In a full score the names indent it; the setting is the least.
+        let auto = starts(&format!("{page}{music}"), &Options::default());
+        near(&starts(&set("0"), &Options::default()), &auto);
+        near(&starts(&set("1"), &Options::default()), &auto);
+        near(&starts(&set("20"), &Options::default()), &[auto[1] + 20.0, auto[1]]);
+        // Not a length.
+        for bad in ["foo", "-3"] {
+            let out = engrave(&set(bad), &part).unwrap();
+            assert!(out.diagnostics.iter().any(|d| d.message.contains("layout.first-indent")), "{bad}: {:?}", out.diagnostics);
+            assert_eq!(out.style.layout.first_indent, "auto");
+        }
+    }
+
     #[test]
     fn break_inside_a_bar_divides_it_between_systems() {
         let src = "#time(4/4)\n#part(flute)[ c1 | d2 break e4 f | g1 |. ]\n";
