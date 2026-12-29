@@ -29,6 +29,7 @@ pub mod instruments;
 pub mod layout;
 pub mod levers;
 pub mod measure;
+pub mod midi;
 pub mod model;
 pub mod musicxml;
 pub mod noteheads;

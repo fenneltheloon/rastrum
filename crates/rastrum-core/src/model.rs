@@ -1462,6 +1462,24 @@ impl Score {
             Err(i) => i.saturating_sub(1),
         }
     }
+    /// Whether a staff of `part` is shown in measure `mi`: divided staves and
+    /// ossias are there for their passages, and a player's staves while they
+    /// are used.
+    pub fn shown(&self, part: &Part, st: &Staff, mi: usize) -> bool {
+        let m = &self.measures[mi];
+        let (from, to) = (m.start, m.start + m.len);
+        if let Some(o) = &st.ossia {
+            return o.overlaps(from, to);
+        }
+        if let Some(p) = &st.place {
+            return p.overlaps(from, to);
+        }
+        let divided = part.divided_staves(from, to);
+        match st.divisi {
+            Some(k) => k < divided,
+            None => divided == 0,
+        }
+    }
 }
 
 // ── builder ──────────────────────────────────────────────────────────────
