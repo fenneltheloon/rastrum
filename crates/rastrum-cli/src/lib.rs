@@ -1282,6 +1282,64 @@ mod tests {
         }
     }
 
+    /// The systems of a full page move apart to reach its bottom margin.
+    #[cfg(feature = "embed-typst")]
+    #[test]
+    fn systems_fill_the_page() {
+        use typst::layout::{Frame, FrameItem};
+        // The top and bottom of every system on a page, in points.
+        fn systems(frame: &Frame, y: f64, out: &mut Vec<(f64, f64)>) {
+            for (pos, item) in frame.items() {
+                let y = y + pos.y.to_pt();
+                match item {
+                    FrameItem::Group(g) => systems(&g.frame, y, out),
+                    FrameItem::Image(_, size, _) if size.x.to_pt() > 150.0 => out.push((y, y + size.y.to_pt())),
+                    _ => {}
+                }
+            }
+        }
+        // For each page: the space left under its systems, and between them.
+        let pages = |src: &str, style: serde_json::Value| {
+            let out = rastrum_core::engrave(src, &Options { style, ..Default::default() }).unwrap();
+            let Doc::Paged(doc) = typeset(&out, std::env::temp_dir()).unwrap() else { unreachable!() };
+            let bottom = out.page.margin_bottom_mm * 72.0 / 25.4;
+            doc.pages()
+                .iter()
+                .map(|p| {
+                    let mut found = vec![];
+                    systems(&p.frame, 0.0, &mut found);
+                    let gaps = found.windows(2).map(|w| w[1].0 - w[0].1).collect::<Vec<_>>();
+                    (p.frame.height().to_pt() - bottom - found.last().unwrap().1, gaps)
+                })
+                .collect::<Vec<_>>()
+        };
+        // Bar 5 has a very high note.
+        let music = |lines: usize| format!("#set info(title: [Study])\n#set page(paper: \"a5\")\n#part(fl)[ c'8 d e f g a b c | c, d e f g a b c | c, d e f g a b c | c, d e f g a b c | c, d e f g'' a,, b c | {} c1 |. ]", "c,8 d e f g a b c | ".repeat(lines));
+        let gap = 4.0 * 1.75 * 72.0 / 25.4;
+        let none = pages(&music(40), serde_json::json!({"page.justify": "none"}));
+        assert!(none[0].0 > 5.0 && none.iter().all(|p| p.1.iter().all(|g| (g - gap).abs() < 0.1)), "{none:?}");
+        let auto = pages(&music(40), serde_json::json!({}));
+        assert_eq!(none.len(), auto.len());
+        for (left, gaps) in &auto[..auto.len() - 1] {
+            assert!(left.abs() < 0.1, "{auto:?}");
+            assert!(gaps.iter().all(|g| *g > gap - 0.1), "{auto:?}");
+        }
+        // Less goes where one high note already keeps the systems apart.
+        let least = auto[0].1.iter().copied().fold(f64::INFINITY, f64::min);
+        assert!(auto[0].1.iter().any(|g| *g > least + 2.0), "{auto:?}");
+        // One system too many for the pages: they close up to take it in.
+        let short = |lines| {
+            let last = |justify: &str| pages(&music(lines), serde_json::json!({"page.justify": justify}));
+            (last("none"), last("auto"))
+        };
+        assert!((10..40).any(|n| { let (none, auto) = short(n); none.last().unwrap().1.is_empty() && auto.len() < none.len() }));
+        // A page with little on it is not stretched, unless asked.
+        let few = pages(&music(0), serde_json::json!({}));
+        assert!(few[0].0 > 50.0, "{few:?}");
+        let all = pages(&music(0), serde_json::json!({"page.justify": "all"}));
+        assert!(all[0].0.abs() < 0.1, "{all:?}");
+    }
+
     /// An edit in one system leaves the other pages as they were, to the hash
     /// the preview names them by, so that it renders and loads only one.
     #[cfg(feature = "embed-typst")]

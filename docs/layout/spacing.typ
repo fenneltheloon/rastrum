@@ -66,6 +66,25 @@ system is not left nearly empty. Between layouts that are about as evenly full,
 one with an even number of bars per system wins, since phrases usually come in
 2, 4 or 8 bars; `spacing.odd-bars-penalty` sets how much that counts (`0`
 ignores bar counts). Evenly full systems always come first.
+
+Full bars, with sixteenth notes or many accidentals, share a system where they
+can, rather than each being stretched over one of its own, which Gould notes is
+harder to read (_Behind Bars_, p. 489). Bars are weighed by the room their
+rhythm takes: the extra widening for accidentals and texts gives way first.
+Where that is not enough, and the systems would otherwise be sparse, the notes
+themselves move up to 10% closer. `spacing.min-stretch` sets how close (0.9 by
+default); `#set spacing(min-stretch: 1)` never goes below the normal spacing.
+
+```rastrum
+#set page(paper: "a5", flipped: true)
+#set info(title: [Study])
+#time(4/4)
+#part(cello)[
+  c16 d# e f g a# b c d c b a g f# e d | c d e f g a b c b a g f e d c b |
+  c e d f e g f a g b a c b a g f | e g f e d f e d c4 r |.
+]
+```
+
 `break` forces a break, and `#set layout(bars-per-system: 4)` puts the same
 number of bars in every system (see #cross-link("/layout/templates.typ", reference: <bars-per-system>)[templates and layout]).
 Written inside a bar, `break` divides the bar between two systems (see
@@ -116,11 +135,64 @@ overfull.
   [`staves.clearance`],
   [minimum clearance between notation of neighbouring staves],
   [`page.system-gap`],
-  [extra space between systems],
+  [least space between systems],
+  [`page.justify`],
+  [whether systems move apart to #cross-link("/layout/spacing.typ", reference: <filling-the-page>)[fill the page]],
 )
 
 Staves move apart when their contents (high and low notes, dynamics, lyrics)
 would otherwise collide.
+
+= Filling the page
+<filling-the-page>
+On paper, the systems of a page move apart until the last one reaches the bottom
+margin, so that pages end level, as Gould (_Behind Bars_, pp. 487–488) and Ross
+(_The Art of Music Engraving and Processing_, p. A-5) show. The spaces are not
+simply equal: they are set so that the white between the systems looks even.
+What counts is the white on average over the width of the page, so one very high
+or low note does not push two systems farther apart than the others. Systems
+never come closer than `page.system-gap`, and a new movement keeps the larger
+space above its heading.
+
+```rastrum
+#set info(title: [Perpetuum])
+#set page(paper: "a6")
+#time(4/4)
+#part(violin)[
+  c8 d e f g a b c | c b a g f e d c | c d e f g a b c | c b a g f e d c |
+  c d e f g a b c | c b a g f e d c | c d e f g a b c | c b a g f e d c |
+  c d e f g a b c | c b a g f e d c | c d e f g a b c | c1 |.
+]
+```
+
+A page less than `page.justify-fill` full, such as a short last page, is not
+spread out: its systems keep the spacing of the page before, and the rest of the
+page stays empty. Neither do two large systems drift to opposite ends of a page:
+the white between them grows to `page.max-system-gap` at most. Only the space
+between systems changes, not the space between the staves of one system.
+
+Where only a system or two would be left for the last page, the pages before it
+close up a little to take them in, if that is enough: `page.system-gap` may
+shrink by up to 30% for it.
+
+#table(
+  columns: 2,
+  table.header([Setting], [Effect]),
+  [`page.justify`],
+  [`auto` (as above), `all` (spread every page with two systems or more, however far) or `none` (always `page.system-gap`)],
+  [`page.justify-fill`],
+  [how full a page must be to be spread out: 0.6, as in Dorico],
+  [`page.max-system-gap`],
+  [the most white between two systems, in staff spaces (16)],
+)
+
+```rastrum
+#set page(justify: none)
+#set page(justify-fill: 0.8, max-system-gap: 12)
+```
+
+A page of `auto` height, which is as tall as its music, always has
+`page.system-gap` between its systems.
 
 = System dividers
 <system-dividers>

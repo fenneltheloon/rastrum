@@ -103,15 +103,21 @@
   })
   let fits(a, b, first) = measure(body(a, b, first)).height <= ch
   let breaks-before(i) = mvs.any(m => m.first_system == i and m.start in ("page", "odd-page"))
-  let pages = ()
+  // Pages whose systems move apart to fill them come from the package.
+  let filled = ch != float.inf * 1pt and p.at("justify") != "none" and st.layout.template != "blank"
+  let pages = if filled {
+    rastrum.render-systems(data, page-breaks: true, split: true, scope: scope, divider-outset: calc.min(ml, mr) / 2, title: tb)
+      .enumerate()
+      .map(((k, music)) => block(width: cw, height: ch, { set align(left); if k == 0 { tb }; music }))
+  } else { () }
   let a = 0
-  while a < n or pages.len() == 0 {
+  while not filled and (a < n or pages.len() == 0) {
     let first = pages.len() == 0
     let b = calc.min(a + 1, n)
     while b < n and not breaks-before(b) and fits(a, b + 1, first) { b += 1 }
     // A system that ends inside a bar stays on the page of the next.
     while b < n and b - 1 > a and data.systems.at(b - 1).at("keep_with_next", default: false) { b -= 1 }
-    pages.push((a, b))
+    pages.push(body(a, b, first))
     a = b
   }
 
@@ -142,7 +148,7 @@
     out.push(sheet(1, if title { rastrum.title-page(data.header, style: st, rules: rules, scope: scope, border: border) }))
   }
   if lead >= 2 { out.push(sheet(2, none)) }
-  for (k, (a, b)) in pages.enumerate() {
+  for (k, music) in pages.enumerate() {
     let num = lead + k + 1
     let s = rastrum._side(num, m)
     let header = if num > m.first {
@@ -158,7 +164,7 @@
     } else if bottom-numbers {
       align(center, text(size: 9pt, rastrum.styled("page-number", str(num), rules, scope: scope)))
     }
-    out.push(sheet(num, body(a, b, k == 0), header: header, footer: footer))
+    out.push(sheet(num, music, header: header, footer: footer))
   }
   if binding == "booklet" {
     for i in range(calc.rem(4 - calc.rem(out.len(), 4), 4)) { out.push(sheet(out.len() + 1, none)) }

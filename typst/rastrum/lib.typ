@@ -721,12 +721,98 @@
     let (a, b) = (last.location().position(), here().position())
     if a.page != b.page or a.x != b.x { return }
   }
+  let above = if type(above) == function { above() } else { above }
   let h = (d.ascent + d.descent) * sp
   let w = d.ink * sp
   let mark(x) = place(top + left, dx: x, dy: -(above + h) / 2, image(bytes(d.svg), format: "svg", width: w, height: h))
   if side != "right" { mark(-outset) }
   if side != "left" { mark(width + outset - w) }
 })
+
+/// Where the systems of an engraving go on pages `avail` high: for each slot
+/// (a system, with its heading if it has one, or a heading alone) whether it
+/// starts a page, the space above it, and how much of that may give way.
+///
+/// Pages are filled from the top with the least space between systems. If the
+/// last one would then hold next to nothing, the systems before it move a
+/// little closer to take it in, where that is enough. A page at least `fill`
+/// full is then spread out to the bottom margin (Gould, p. 488; Ross,
+/// p. A-5). The room goes first where the systems seem closest: what counts
+/// is the white between the music, not between the farthest notes. A page
+/// less full keeps the spacing of the page before it, if that is wider. The
+/// white grows to `most`; what is left then stays at the bottom.
+///
+/// Lengths are in pt. A slot has its height `h`, the least `gap` above it and
+/// the `floor` that may not go below, `more` room it should have than other
+/// slots, the `air` inside its edges, whether it starts a `new-page`, and
+/// whether it stays with the `next`.
+#let _page-plan(slots, avail, fill: 0.6, most: float.inf) = {
+  // Fill the pages of slots `a` to `b`, with the gaps `k` times as large.
+  let pages(a, b, k) = {
+    let least(i) = calc.max(slots.at(i).floor, slots.at(i).gap * k)
+    let out = ()
+    let from = a
+    while from < b {
+      let y = slots.at(from).h
+      let to = from + 1
+      while to < b {
+        let more = least(to) + slots.at(to).h
+        if y + more > avail + 0.01 { break }
+        y += more
+        to += 1
+      }
+      if to < b {
+        let end = to
+        while end > from + 1 and slots.at(end - 1).next { end -= 1 }
+        // (All of them kept together: too much for a page.)
+        if not slots.at(end - 1).next {
+          while to > end { to -= 1; y -= least(to) + slots.at(to).h }
+        }
+      }
+      out.push((from: from, to: to, used: y, gaps: range(from + 1, to).map(least)))
+      from = to
+    }
+    out
+  }
+  let plan = ()
+  let before = none
+  let a = 0
+  while a < slots.len() {
+    let b = a + 1
+    while b < slots.len() and not slots.at(b).new-page { b += 1 }
+    let ps = pages(a, b, 1)
+    if ps.len() > 1 and ps.last().used < avail * 0.25 {
+      for k in (0.9, 0.8, 0.7) {
+        let closer = pages(a, b, k)
+        if closer.len() < ps.len() { ps = closer; break }
+      }
+    }
+    for p in ps {
+      plan.push((new-page: p.from > 0, gap: 0, fills: false))
+      let left = avail - p.used
+      let n = p.gaps.len()
+      if n > 0 {
+        // The white between slots i - 1 and i, beyond the gap itself.
+        let white = range(n).map(i => { let i = p.from + 1 + i; slots.at(i - 1).air.at(1) + slots.at(i).air.at(0) - slots.at(i).more })
+        let at(level) = p.gaps.zip(white).map(((g, w)) => calc.max(g, level - w))
+        let (lo, hi) = (0, calc.max(..p.gaps.zip(white).map(((g, w)) => g + w)) + calc.max(left, 0))
+        let room = p.gaps.sum() + left
+        for _ in range(40) {
+          let mid = (lo + hi) / 2
+          if at(mid).sum() > room { hi = mid } else { lo = mid }
+        }
+        let full = left > 0 and p.used >= avail * fill
+        let fills = full and lo <= most
+        lo = calc.min(lo, most)
+        let gaps = if left <= 0 { p.gaps } else if full { at(lo) } else if before != none { at(calc.min(lo, before)) } else { p.gaps }
+        for g in gaps { plan.push((new-page: false, gap: g, fills: fills)) }
+        if full { before = lo }
+      }
+    }
+    a = b
+  }
+  plan
+}
 
 /// Render the systems of an engraving (as returned by `engrave`).
 /// `staff-space` and `system-gap` default to the engraving's style.
@@ -735,13 +821,19 @@
 /// (`headings: false` leaves them out) and, with `page-breaks: true`, on a new
 /// page where its `movements.start` setting says so.
 ///
+/// `page-breaks: true`, for an engraving that has pages of its own, also moves
+/// the systems of each page apart to fill it (`page.justify`). With `split: true`
+/// too, on a page of fixed height, it returns the music of each page in an
+/// array, for a host that makes the pages itself; call it in `context`. `id`
+/// tells the engravings of one file apart.
+///
 /// Between two systems on a page goes a divider, where the score's
 /// `system-dividers` settings ask for one; `divider-outset` is how far it
 /// reaches out from the systems into the margins.
 ///
 /// On a page with `width: auto`, headings are as wide as the page's music, or
 /// as `title`, the title block above the music, if that is wider.
-#let render-systems(data, staff-space: auto, system-gap: auto, styles: default-styles, font: auto, page-breaks: false, headings: true, scope: (:), divider-outset: 0pt, title: none) = {
+#let render-systems(data, staff-space: auto, system-gap: auto, styles: default-styles, font: auto, page-breaks: false, headings: true, scope: (:), divider-outset: 0pt, title: none, split: false, id: 0) = {
   let scopes = data.at("scopes", default: ())
   let sp = if staff-space == auto { staff-space-of(data) } else { staff-space }
   let gap = if system-gap == auto { data.style.page.at("system-gap") * sp } else { system-gap }
@@ -780,6 +872,139 @@
     let page = _page-fit(sizes, m: m, page-breaks: page-breaks, font: font, scope: scope)
     if page.first and title != none { calc.max(page.min, measure(title).width) } else { page.min }
   })
+  let marked = data.systems.any(s => "divider" in s)
+  let attacca(m) = {
+    let line = styled("tacet", m.attacca, _scope-rules(data, m.at("scope", default: 0)), scope: scope)
+    let fx = m.at("attacca_fx", default: none)
+    block(width: data.systems.at(m.first_system + m.systems - 1).width * sp, above: 0.4em, below: 0pt, align(right, text(size: 10pt, if fx == none { line } else { _adjusted-line(line, fx, sp) })))
+  }
+  let ends(i) = mvs.filter(m => m.systems > 0 and m.first_system + m.systems - 1 == i and m.attacca != none)
+  // Room for the divider's strokes between the systems.
+  let divider-room(d) = if d != none and system-gap == auto { (d.ascent + d.descent + 1) * sp } else { 0pt }
+  let system(i, above, lead, divider, slot: none) = {
+    let sys = data.systems.at(i)
+    // A system that ends inside a bar stays on the page of the next (parts).
+    block(breakable: false, sticky: sys.at("keep_with_next", default: false), above: if type(above) == function { 0pt } else { above }, below: 0pt, {
+      slot
+      if divider != none { _system-divider(divider, sp, above, sys.width * sp, data.style.system-dividers.side, divider-outset) }
+      if marked { place(top + left, [#metadata(none) <rastrum-system>]) }
+      if lead != none and headings { heading(lead) }
+      render-system(sys, staff-space: sp, styles: styles, font: font, style: data.style, scopes: scopes, scope: scope)
+    })
+    for m in ends(i) { attacca(m) }
+  }
+  let justify = data.style.page.at("justify", default: "none")
+  if page-breaks and justify != "none" and data.page.height_mm != none {
+    // What goes on the pages, in order, and the space each takes.
+    let items = ()
+    for i in range(n + 1) {
+      let new = none
+      let space = gap
+      let lead = none
+      for m in mvs.filter(m => m.first_system == i) {
+        if m.start in ("page", "odd-page") { new = m.start } else { space = if m.start == "none" { 0pt } else { m.gap * sp } }
+        if m.systems != 0 { lead = m } else if headings {
+          items.push((system: none, lead: m, new: new, gap: space, divider: none))
+          new = none
+          space = gap
+        }
+      }
+      if i < n {
+        let divider = if i == 0 or lead != none { none } else { data.systems.at(i).at("divider", default: none) }
+        items.push((system: i, lead: lead, new: new, gap: space, divider: divider))
+      }
+    }
+    let p = data.page
+    let width = (p.width_mm - p.margin_left_mm - p.margin_right_mm - p.at("gutter_mm", default: 0)) * 1mm
+    let pt(l) = l.to-absolute() / 1pt
+    // The space item `i` takes, for `_page-plan`, but for what has to be
+    // measured: that is content, in `parts` (and `tails`, set 0.4em apart).
+    let unmeasured(i, it) = {
+      let sys = if it.system == none { none } else { data.systems.at(it.system) }
+      let head = it.lead != none and headings
+      let tail = if sys == none { () } else { ends(it.system) }
+      let high = if sys == none { 0 } else { sys.height }
+      let air = if sys == none { (0, 0) } else { sys.at("air", default: (0, 0)) }
+      (
+        parts: (
+          ..if i == 0 and title != none { (title,) },
+          ..if head { ({ heading(it.lead); if sys != none { box(width: 1pt, height: high * sp) } },) },
+        ),
+        tails: tail.map(attacca),
+        h: if head { 0pt } else { high * sp },
+        gap: it.gap,
+        floor: divider-room(it.divider),
+        more: if it.lead != none { it.gap - gap } else { 0pt },
+        air: (if head { 0pt } else { air.at(0) * sp }, if tail.len() > 0 { 0pt } else { air.at(1) * sp }),
+        new-page: it.new != none,
+        next: sys != none and sys.at("keep_with_next", default: false),
+      )
+    }
+    // Call in `context`.
+    let measured(u) = {
+      let high(it) = pt(measure(it, width: width).height)
+      (
+        h: pt(u.h) + u.parts.map(high).sum(default: 0) + u.tails.map(t => high(t) + pt(0.4em)).sum(default: 0),
+        gap: calc.max(pt(u.gap), pt(u.floor)),
+        floor: pt(u.floor),
+        more: calc.max(0, pt(u.more)),
+        air: u.air.map(pt),
+        new-page: u.new-page,
+        next: u.next,
+      )
+    }
+    let avail = (p.height_mm - p.margin_top_mm - p.margin_bottom_mm) * 1mm / 1pt
+    let fill = if justify == "all" { 0 } else { data.style.page.at("justify-fill") }
+    let most = data.style.page.at("max-system-gap") * sp
+    let plan(slots) = _page-plan(slots, avail, fill: fill, most: if justify == "all" { float.inf } else { pt(most) })
+    let space(place) = if place.fills {
+      // Most of it is a fraction of what is left, so that rounding never
+      // moves a system to the next page.
+      v(place.gap * 0.5pt)
+      v(place.gap * 1fr)
+    } else if place.gap > 0 { v(place.gap * 1pt) }
+    let music(it, above, slot: none) = if it.system == none {
+      block(above: 0pt, below: 0pt, { slot; heading(it.lead) })
+    } else { system(it.system, above, it.lead, it.divider, slot: slot) }
+    if split {
+      let out = ([],)
+      for (i, (it, place)) in items.zip(plan(items.enumerate().map(((i, it)) => measured(unmeasured(i, it))))).enumerate() {
+        if place.new-page { out.push([]) }
+        out.last() += space(place) + music(it, place.gap * 1pt)
+      }
+      return out
+    }
+    // Typst keeps what it calls back (`context`) on the page it is written on.
+    // So that an edit leaves the other pages as they were, none of it may hold
+    // the whole engraving, or even the whole plan: each item leaves its own
+    // measure where it stands, and the space above each is worked out from
+    // what all of them left.
+    for (i, it) in items.enumerate() {
+      let u = unmeasured(i, it)
+      let first = (new-page: u.new-page, gap: u.gap)
+      let new = it.new
+      let here-plan() = {
+        if i == 0 { return (new-page: false, gap: 0, fills: false) }
+        // This engraving's: from the last first item before here to the next.
+        let of(q) = query(q).map(m => m.value).filter(v => v.id == id)
+        let start = of(selector(<rastrum-slot>).before(here())).rev().position(v => v.i == 0)
+        let slots = if start == none { () } else {
+          let all = of(<rastrum-slot>)
+          let from = of(selector(<rastrum-slot>).before(here())).len() - 1 - start
+          let len = all.slice(from + 1).position(v => v.i == 0)
+          all.slice(from, if len == none { none } else { from + 1 + len }).map(v => v.slot)
+        }
+        // (Nothing is known yet the first time Typst lays the document out.)
+        if i < slots.len() { plan(slots).at(i) } else { (new-page: first.new-page, gap: pt(first.gap), fills: false) }
+      }
+      context {
+        let place = here-plan()
+        if place.new-page { if new == "odd-page" { pagebreak(weak: true, to: "odd") } else { pagebreak(weak: true) } } else { space(place) }
+      }
+      music(it, () => here-plan().gap * 1pt, slot: place(top + left, context [#metadata((id: id, i: i, slot: measured(u))) <rastrum-slot>]))
+    }
+    return
+  }
   for i in range(n + 1) {
     let starting = mvs.filter(m => m.first_system == i)
     let lead = none
@@ -794,24 +1019,9 @@
       }
     }
     if i < n {
-      let sys = data.systems.at(i)
-      let divider = if i == 0 or lead != none { none } else { sys.at("divider", default: none) }
-      let above = if i == 0 or lead != none { 0pt } else { gap }
-      // Room for the divider's strokes between the systems.
-      if divider != none and system-gap == auto { above = calc.max(above, (divider.ascent + divider.descent + 1) * sp) }
-      let marked = data.systems.any(s => "divider" in s)
-      // A system that ends inside a bar stays on the page of the next (parts).
-      block(breakable: false, sticky: sys.at("keep_with_next", default: false), above: above, below: 0pt, {
-        if divider != none { _system-divider(divider, sp, above, sys.width * sp, data.style.system-dividers.side, divider-outset) }
-        if marked { place(top + left, [#metadata(none) <rastrum-system>]) }
-        if lead != none and headings { heading(lead) }
-        render-system(sys, staff-space: sp, styles: styles, font: font, style: data.style, scopes: scopes, scope: scope)
-      })
-      for m in mvs.filter(m => m.systems > 0 and m.first_system + m.systems - 1 == i and m.attacca != none) {
-        let line = styled("tacet", m.attacca, _scope-rules(data, m.at("scope", default: 0)), scope: scope)
-        let fx = m.at("attacca_fx", default: none)
-        block(width: sys.width * sp, above: 0.4em, below: 0pt, align(right, text(size: 10pt, if fx == none { line } else { _adjusted-line(line, fx, sp) })))
-      }
+      let divider = if i == 0 or lead != none { none } else { data.systems.at(i).at("divider", default: none) }
+      let above = if i == 0 or lead != none { 0pt } else { calc.max(gap, divider-room(divider)) }
+      system(i, above, lead, divider)
     }
   }
 }
@@ -1171,7 +1381,7 @@
   // Dividers reach halfway into the margin (Gould, p. 521).
   let side-margins = _page-args(data).margin
   let outset = calc.min(side-margins.left, side-margins.right) / 2
-  render-systems(data, system-gap: system-gap, styles: styles, font: font, page-breaks: true, scope: scope, divider-outset: outset, title: title-block)
+  render-systems(data, system-gap: system-gap, styles: styles, font: font, page-breaks: true, scope: scope, divider-outset: outset, title: title-block, id: id)
   [#metadata((rastrum-music: (id, "end")))]
   // A booklet has a multiple of four pages; `rastrum compile` imposes them.
   if binding == "booklet" {

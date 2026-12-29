@@ -75,7 +75,9 @@ text and places the music on pages.
 
 The result is one SVG per system, holding only the music, and a list of
 positioned texts, which Typst sets in the document's fonts. The host then puts
-the systems on pages.
+the systems on pages: the package decides which systems go on each and how far
+apart they are (`_page-plan` in `lib.typ`), from their heights and the white
+inside their edges (`air`), which the engine measures.
 
 The engine has no text fonts, so it estimates how large each text is. Where the
 estimate may be wrong (markup, another font, a show rule), Typst measures the

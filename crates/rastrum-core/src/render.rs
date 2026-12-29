@@ -220,6 +220,10 @@ pub struct SystemOut {
     /// (Gould, p. 490).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub keep_with_next: bool,
+    /// The white space inside the system's top and bottom edges, on average
+    /// over its width: how far off the music seems, where one high or low
+    /// note makes the system taller. Pages are balanced by it (`page.justify`).
+    pub air: (f64, f64),
     /// The divider to draw between this system and the one above it, when
     /// both are on the same page (`system-dividers`). `None` for the first
     /// system of a movement.
@@ -848,6 +852,26 @@ impl Canvas {
         self.min_x = self.min_x.min(x0.min(x1));
         self.max_x = self.max_x.max(x0.max(x1));
         self.boxes.push([x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)]);
+    }
+
+    /// The mean distance of the ink between `x0` and `x1` from `top` and from
+    /// `bottom` (see [`SystemOut::air`]).
+    pub fn air(&self, x0: f64, x1: f64, top: f64, bottom: f64) -> (f64, f64) {
+        const COLUMNS: usize = 64;
+        let step = (x1 - x0) / COLUMNS as f64;
+        if step <= 0.0 {
+            return (0.0, 0.0);
+        }
+        // How far from the edges the ink starts in each column.
+        let mut cols = [(bottom - top, bottom - top); COLUMNS];
+        for b in &self.boxes {
+            let at = |x: f64| ((x - x0) / step).clamp(0.0, COLUMNS as f64);
+            for c in &mut cols[at(b[0]).floor() as usize..at(b[2]).ceil() as usize] {
+                *c = (c.0.min(b[1] - top), c.1.min(bottom - b[3]));
+            }
+        }
+        let mean = |f: fn(&(f64, f64)) -> f64| cols.iter().map(f).sum::<f64>().max(0.0) / COLUMNS as f64;
+        (mean(|c| c.0), mean(|c| c.1))
     }
 
     /// The top of what is drawn between `x0` and `x1` (`+inf` if nothing).
