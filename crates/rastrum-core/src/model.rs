@@ -3778,7 +3778,7 @@ fn same_staff(a: &Instrument, b: &Instrument, staves: usize) -> bool {
 
 /// Whether music after a change between two instruments is read afresh: they
 /// need different kinds of staff, so the first note does not follow the last.
-fn reads_afresh(old: &Instrument, new: &Instrument) -> bool {
+pub(crate) fn reads_afresh(old: &Instrument, new: &Instrument) -> bool {
     old.percussion != new.percussion || old.clefs.len() != new.clefs.len()
 }
 
