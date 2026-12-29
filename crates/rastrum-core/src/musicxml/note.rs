@@ -295,7 +295,7 @@ impl PartWriter<'_> {
         x.number("duration", self.ticks(self.length(e)));
         let (stop, start) = (tied_from(v, ei, h), tied_to(v, ei, h));
         if !cue {
-            if stop {
+            if stop.is_some() {
                 x.empty("tie", &[("type", "stop")]);
             }
             if start {
@@ -331,11 +331,13 @@ impl PartWriter<'_> {
         }
 
         let mut n = Notations::new();
-        let ties = e.tweak(Obj::Tie);
+        // A tie is hidden at both ends, by the note it starts from.
+        if stop.is_some_and(|(b, from)| !hidden(b.tie_tweak(from).as_deref())) {
+            n.own.empty("tied", &[("type", "stop")]);
+        }
+        let ties = e.tie_tweak(h);
+        let ties = ties.as_deref();
         if !hidden(ties) {
-            if stop {
-                n.own.empty("tied", &[("type", "stop")]);
-            }
             let orientation = ties.and_then(Tweak::above).map(|a| ("orientation", if a { "over" } else { "under" }));
             if start {
                 n.own.empty("tied", &[("type", "start")].into_iter().chain(orientation).collect::<Vec<_>>());
@@ -827,10 +829,11 @@ fn display(x: &mut Xml, diatonic: i32) {
     x.number("display-octave", p.octave as i64);
 }
 
-/// The note of the event before that `h` goes on from.
-fn tied_from(v: &Voice, ei: usize, h: &Head) -> bool {
-    let Some(before) = ei.checked_sub(1).map(|i| &v.events[i]) else { return false };
-    before.kind == EvKind::Note && before.end() == v.events[ei].time && before.heads.iter().any(|b| b.tie && same_note(b, h))
+/// The note of the event before that `h` goes on from, with that event.
+fn tied_from<'a>(v: &'a Voice, ei: usize, h: &Head) -> Option<(&'a Event, &'a Head)> {
+    let before = ei.checked_sub(1).map(|i| &v.events[i])?;
+    let goes_on = before.kind == EvKind::Note && before.end() == v.events[ei].time;
+    before.heads.iter().find(|b| goes_on && b.tie && same_note(b, h)).map(|b| (before, b))
 }
 
 /// Whether the tie of `h` has a note to go to. One that has none is open.

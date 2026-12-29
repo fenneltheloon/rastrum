@@ -113,7 +113,8 @@ the stems from there on.
 = Slurs, ties and tuplets
 <slurs-ties-tuplets>
 `#slur(…)[ … ]` is a slur over the music in its brackets; `#slur(…)` after a note
-starts one there, which `)` ends. `#tie(…)` goes where the `~` would. Both can
+starts one there, which `)` ends. `#tie(…)` goes where the `~` would,
+also inside a chord (`<c e #tie(dashed) g>2`), for the tie of one note. Both can
 be `dashed`, as editors mark their own, or `dotted`, and take `placement`,
 `height` and `thickness`. `#tuplet` takes `number`, `bracket` and `placement`:
 

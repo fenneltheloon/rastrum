@@ -247,8 +247,11 @@ pub struct PitchSpec {
     /// `#accidental(…)[…]` written round this pitch inside a chord.
     pub acc: Tw,
     /// `~` written on this pitch inside a chord (`<c e~ g>4`): where, when
-    /// only this note of the chord is tied to the next.
+    /// only this note of the chord is tied to the next. `#tie(…)` does the
+    /// same.
     pub tie: Option<Span>,
+    /// The options of `#tie(…)` on this pitch: `<c e #tie(dashed) g>4`.
+    pub tie_tweak: Tw,
     pub span: Span,
 }
 
