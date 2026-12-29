@@ -28,8 +28,8 @@ To write scores in an application of its own, with your files, the source and a 
 ```sh
 cargo install rastrum-cli                     # the `rastrum` command, from crates.io
                                               # (or download a binary from the GitHub releases page)
-./install.sh                                  # interactive installer: downloads rastrum and fonts, sets up your editors
-                                              # (--compile builds this checkout instead, with Rust)
+./install.sh                                  # interactive installer: rastrum, fonts and your editors
+                                              # (it asks whether to download the release or compile this checkout)
                                               # (.\install.ps1 on Windows; --yes skips the questions)
 cargo build --release -p rastrum-cli          # or build by hand: target/release/rastrum
 # already have Typst 0.15+? leave it out of the binary and use yours:

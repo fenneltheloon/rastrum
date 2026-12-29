@@ -57,7 +57,7 @@ the setup again to update them.
 <from-cratesio>
 The quickest way to get the `rastrum` command is from
 #link("https://crates.io/crates/rastrum-cli")[crates.io], with
-#link("https://rustup.rs")[Rust] (`cargo`):
+#link("https://rustup.rs")[Rust] (`cargo`).
 
 ```sh
 cargo install rastrum-cli          # installs `rastrum` into ~/.cargo/bin
@@ -90,26 +90,33 @@ it under #emph[System Settings → Privacy & Security], or run
 
 = The installer
 <the-installer>
-The installer downloads the finished `rastrum` command and desktop editor from
-the #link("https://github.com/fenneltheloon/rastrum/releases/latest")[latest release],
-and sets up your other editors. Nothing is compiled, and you do not need Rust,
-unless you #link(<compiling-instead>)[ask for that]. From a checkout of the
-repository, run:
+The installer installs the `rastrum` command and the desktop editor, and sets up
+your other editors. From a checkout of the repository, run:
 
 ```sh
 ./install.sh        # Linux and macOS
 .\install.ps1       # Windows (PowerShell)
 ```
 
-The script downloads the installer from the release too, on Linux and macOS
+The script first asks how you want to install Rastrum:
+
++ #strong[Download the latest release.] The programs come finished from the
+  #link("https://github.com/fenneltheloon/rastrum/releases/latest")[latest release].
+  Nothing is compiled, and you do not need Rust.
++ #strong[Compile this checkout.] For what changed since that release, or for
+  your own changes. This needs Rust; see
+  #link(<compiling-instead>)[Compiling instead].
+
+To download, the script gets the installer from the release too, on Linux and macOS
 with `curl` or `wget`. Releases before 0.2.0 do not have it. If there is none for
 your system, the script says so and asks whether to compile instead.
 
-It opens an interactive installer in the terminal that walks through five
+Then it opens an interactive installer in the terminal that walks through five
 screens and then shows its progress:
 
 + #strong[What to install.] The `rastrum` command; whether to download the
-  programs or #link(<compiling-instead>)[compile them]; which Typst compiler
+  programs or #link(<compiling-instead>)[compile them], as you answered (you can
+  still change it); which Typst compiler
   the command uses (see below); installing the #link(<the-typst-package>)[Typst package] as
   `@local/rastrum`; and rebuilding the engraver plugin, which you only need
   after changing the engraver's code. Two more are off until you tick them: the
@@ -365,14 +372,16 @@ The installer is the `rastrum-install` crate; `cargo run -p rastrum-install -- -
 The latest release does not have what changed in the checkout since. To install
 exactly what is in the checkout, for example after changing Rastrum's code or
 to try something new, compile it. This needs
-#link("https://rustup.rs")[Rust] (`cargo`):
+#link("https://rustup.rs")[Rust] (`cargo`).
+
+Choose #emph[Compile this checkout] when the script asks, or give the option,
+which skips the question:
 
 ```sh
 ./install.sh --compile
 ```
 
-The script then compiles the installer too. You can also choose
-#emph[compile this checkout] on the first screen. A system that releases have
+The script then compiles the installer too. A system that releases have
 no programs for, such as Linux on another processor or with musl, has to
 compile as well.
 

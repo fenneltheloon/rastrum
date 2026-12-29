@@ -1,11 +1,11 @@
 # The Rastrum installer for Windows: installs `rastrum`, the Typst package and
 # the fonts you choose, and sets up your editors. It asks before changing
-# anything. It downloads finished programs from the latest release, itself
-# included, so nothing is compiled unless you ask for that.
+# anything, and first of all whether to download the latest release, where
+# everything is finished, this installer included, or to compile this checkout.
 #
 #   .\install.ps1                interactive
 #   .\install.ps1 --yes          no questions: rastrum, Typst package, every editor found
-#   .\install.ps1 --compile      compile this checkout instead (needs Rust)
+#   .\install.ps1 --compile      compile this checkout, without asking (needs Rust)
 #   .\install.ps1 --help         every option
 $ErrorActionPreference = 'Stop'
 # Windows PowerShell draws its progress bar so often that downloads crawl.
@@ -50,6 +50,20 @@ function Get-Installer($work) {
 }
 
 $options = $args
+# Only the interactive installer asks: these options run without it.
+$ask = -not ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected -or
+    ($options -match '^(--compile|-y|--yes|--dry-run|--list-.*|-h|--help|-V|--version)$'))
+if ($ask) {
+    Write-Host 'How do you want to install Rastrum?'
+    Write-Host '  1) Download the latest release (nothing to compile)'
+    if (Get-Command cargo -ErrorAction SilentlyContinue) {
+        Write-Host '  2) Compile this checkout (takes a few minutes the first time)'
+    } else {
+        Write-Host '  2) Compile this checkout (needs Rust, which was not found: https://rustup.rs)'
+    }
+    do { $answer = (Read-Host 'Choose 1 or 2 [1]').Trim() } until ($answer -in '', '1', '2')
+    if ($answer -eq '2') { $options = @('--compile') + $options }
+}
 if ($options -notcontains '--compile') {
     $work = Join-Path ([IO.Path]::GetTempPath()) "rastrum-install-$([Guid]::NewGuid())"
     $null = New-Item -ItemType Directory $work
@@ -65,7 +79,7 @@ if ($options -notcontains '--compile') {
         Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
     }
     Write-Host ''
-    if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected) {
+    if (-not $ask) {
         Write-Host 'To compile Rastrum from this checkout instead, add --compile (needs Rust).'
         exit 1
     }

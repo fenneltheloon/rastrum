@@ -1,12 +1,12 @@
 #!/bin/sh
 # The Rastrum installer: installs `rastrum`, the Typst package and the fonts
-# you choose, and sets up your editors. It asks before changing anything.
-# It downloads finished programs from the latest release, itself included, so
-# nothing is compiled unless you ask for that.
+# you choose, and sets up your editors. It asks before changing anything, and
+# first of all whether to download the latest release, where everything is
+# finished, this installer included, or to compile this checkout.
 #
 #   ./install.sh                 interactive
 #   ./install.sh --yes           no questions: rastrum, Typst package, every editor found
-#   ./install.sh --compile       compile this checkout instead (needs Rust)
+#   ./install.sh --compile       compile this checkout, without asking (needs Rust)
 #   ./install.sh --help          every option
 set -e
 cd "$(dirname "$0")"
@@ -88,9 +88,32 @@ download() {
   fi
 }
 
+# Only the interactive installer asks: these options run without it.
+ask=
+if [ -t 0 ] && [ -t 1 ]; then ask=yes; fi
 for arg in "$@"; do
-  if [ "$arg" = --compile ]; then compile "$@"; fi
+  case "$arg" in
+    --compile) compile "$@" ;;
+    -y | --yes | --dry-run | --list-* | -h | --help | -V | --version) ask= ;;
+  esac
 done
+if [ -n "$ask" ]; then
+  echo "How do you want to install Rastrum?"
+  echo "  1) Download the latest release (nothing to compile)"
+  if command -v cargo >/dev/null 2>&1; then
+    echo "  2) Compile this checkout (takes a few minutes the first time)"
+  else
+    echo "  2) Compile this checkout (needs Rust, which was not found: https://rustup.rs)"
+  fi
+  while :; do
+    printf "Choose 1 or 2 [1]: "
+    read -r answer || exit 1
+    case "$answer" in
+      "" | 1) break ;;
+      2) compile --compile "$@" ;;
+    esac
+  done
+fi
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -102,7 +125,7 @@ if download; then
   exit
 fi
 echo
-if [ -t 0 ] && [ -t 1 ]; then
+if [ -n "$ask" ]; then
   printf "Compile Rastrum from this checkout instead? It needs Rust and takes a few minutes. [y/N] "
   read -r answer || answer=
   case "$answer" in
