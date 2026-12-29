@@ -24,9 +24,10 @@ function Test-Cargo {
 # Puts the latest release's installer in $work and returns its path.
 function Get-Installer($work) {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-    # The names of scripts/system-name.sh. A 32-bit or emulated PowerShell
-    # says the system's own processor in the second variable.
-    $processor = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+    # The names of scripts/system-name.sh. The registry has the computer's own
+    # processor: $env:PROCESSOR_ARCHITECTURE says AMD64 in a PowerShell that
+    # ARM emulates.
+    $processor = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment').PROCESSOR_ARCHITECTURE
     $system = switch ($processor) {
         'AMD64' { 'windows-x64' }
         'ARM64' { 'windows-arm64' }
