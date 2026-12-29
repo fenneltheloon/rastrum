@@ -36,8 +36,7 @@ pub fn send(to: &str, parcel: &Parcel) -> Result<String, String> {
         url: String,
         error: String,
     }
-    let tls = ureq::tls::TlsConfig::builder().unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider())).build();
-    let agent = ureq::Agent::config_builder().tls_config(tls).http_status_as_error(false).timeout_global(Some(Duration::from_secs(90))).build().new_agent();
+    let agent = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(90))).build().new_agent();
     // Not in what is sent, or it would end a field early.
     let boundary = format!("rastrum-{}", parcel.id);
     let unreachable = |e: ureq::Error| format!("The report was not sent: {e}. Is this computer online?");
