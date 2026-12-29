@@ -21,6 +21,12 @@ pub struct TextItem {
     pub x: f64,
     /// Baseline position.
     pub y: f64,
+    /// How far it moves down when the staves are spread (see [`Spread`]).
+    #[serde(skip_serializing_if = "is_still")]
+    pub rise: f64,
+    /// How far it moves up when they are as close as they may be.
+    #[serde(skip_serializing_if = "is_still")]
+    pub close: f64,
     pub text: String,
     /// Font size in staff spaces.
     pub size: f64,
@@ -185,6 +191,10 @@ impl Enclosure {
     }
 }
 
+fn is_still(v: &f64) -> bool {
+    *v == 0.0
+}
+
 fn is_zero(n: &u32) -> bool {
     *n == 0
 }
@@ -224,6 +234,10 @@ pub struct SystemOut {
     /// over its width: how far off the music seems, where one high or low
     /// note makes the system taller. Pages are balanced by it (`page.justify`).
     pub air: (f64, f64),
+    /// How to draw the system with its staves farther apart, where it has
+    /// several and its page may be filled (`page.justify`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spread: Option<Spread>,
     /// The divider to draw between this system and the one above it, when
     /// both are on the same page (`system-dividers`). `None` for the first
     /// system of a movement.
@@ -242,6 +256,101 @@ pub struct SystemOut {
     /// from the engraving; it is not serialized, so Typst never sees it.
     #[serde(skip)]
     pub links: Vec<SourceLink>,
+}
+
+/// How to draw a system with its staves farther apart, or closer, without the engraver:
+/// the host decides how high systems are when it knows their pages. Spread by
+/// `x` staff spaces, the system is `weight * x` higher, each number of the SVG
+/// in `edits` grows by its rate times `x`, and texts move down by theirs
+/// ([`TextItem::rise`]). Closed up by `x`, from 0 to 1 (as close as they may
+/// be), it is `close * x` lower, and its numbers and texts go the other way by
+/// their second rate ([`TextItem::close`]).
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Spread {
+    pub weight: f64,
+    pub close: f64,
+    /// Where the number starts and ends in the SVG (in bytes), its value, and
+    /// how fast it grows, and shrinks when the staves close up.
+    pub edits: Vec<(usize, usize, f64, f64, f64)>,
+}
+
+/// The attribute that names a system's SVG however far it is spread.
+const SYSTEM_ID: &str = " data-system=\"";
+
+impl Spread {
+    /// Compare a system, the drawing `svg` of the canvas `near`, with the same
+    /// one spread `by` times as far as each of the two ways say: by how much
+    /// a system grows, its canvas and its drawing. Names the SVG (see
+    /// [`system_id`]) and says how fast the texts and links of `near` move.
+    pub(crate) fn between(svg: &mut String, near: &mut Canvas, ways: [(f64, Option<(Canvas, String)>); 2], by: f64) -> Option<Spread> {
+        let id = format!("{SYSTEM_ID}{:032x}\"", crate::incremental::hash128(svg.as_str()));
+        svg.insert_str("<svg".len(), &id);
+        let [weight, close] = [ways[0].0, ways[1].0];
+        let mut edits: std::collections::BTreeMap<usize, (usize, f64, [f64; 2])> = Default::default();
+        for (k, (_, far)) in ways.into_iter().enumerate() {
+            let Some((far, mut far_svg)) = far else { continue };
+            far_svg.insert_str("<svg".len(), &id);
+            let changes = number_changes(svg, &far_svg, by);
+            debug_assert!(changes.is_some() && near.texts.len() == far.texts.len() && near.links.len() == far.links.len(), "a spread system is drawn otherwise");
+            for (from, to, v, rate) in changes? {
+                edits.entry(from).or_insert((to, v, [0.0; 2])).2[k] = rate;
+            }
+            for (t, g) in near.texts.iter_mut().zip(&far.texts) {
+                *[&mut t.rise, &mut t.close][k] = (g.y - t.y) / by;
+            }
+            for (l, g) in near.links.iter_mut().zip(&far.links) {
+                *[&mut l.rise, &mut l.close][k] = (g.bbox[1] - l.bbox[1]) / by;
+            }
+        }
+        let edits = edits.into_iter().map(|(from, (to, v, [rise, close]))| (from, to, v, rise, close)).collect();
+        Some(Spread { weight, close, edits })
+    }
+
+    /// The system's `svg` spread by `x`, or closed up by `-x` where that is
+    /// negative.
+    pub fn svg(&self, svg: &str, x: f64) -> String {
+        let mut out = String::with_capacity(svg.len() + 64);
+        let mut at = 0;
+        for &(from, to, v, rise, close) in &self.edits {
+            out.push_str(&svg[at..from]);
+            out.push_str(&f(v + if x < 0.0 { close } else { rise } * x));
+            at = to;
+        }
+        out.push_str(&svg[at..]);
+        out
+    }
+}
+
+/// The name of a system that can be spread, from its SVG: the same however
+/// far it is.
+pub fn system_id(svg: &[u8]) -> Option<u128> {
+    let id = svg.strip_prefix(b"<svg")?.strip_prefix(SYSTEM_ID.as_bytes())?.get(..32)?;
+    u128::from_str_radix(std::str::from_utf8(id).ok()?, 16).ok()
+}
+
+/// The numbers that differ between two drawings that are otherwise the same:
+/// where each is in `a`, its value there, and the difference over `by`.
+fn number_changes(a: &str, b: &str, by: f64) -> Option<Vec<(usize, usize, f64, f64)>> {
+    let number = |s: &[u8], i: usize| {
+        let len = s[i..].iter().take_while(|c| c.is_ascii_digit() || matches!(c, b'.' | b'-')).count();
+        std::str::from_utf8(&s[i..i + len]).ok()?.parse::<f64>().ok().map(|v| (i + len, v))
+    };
+    let (x, y) = (a.as_bytes(), b.as_bytes());
+    let (mut i, mut j) = (0, 0);
+    let mut out = vec![];
+    while i < x.len() && j < y.len() {
+        match (number(x, i), number(y, j)) {
+            (Some((ie, u)), Some((je, v))) => {
+                if u != v {
+                    out.push((i, ie, u, ((v - u) / by * 1e6).round() / 1e6));
+                }
+                (i, j) = (ie, je);
+            }
+            _ if x[i] == y[j] => (i, j) = (i + 1, j + 1),
+            _ => return None,
+        }
+    }
+    (i == x.len() && j == y.len()).then_some(out)
 }
 
 impl Output {
@@ -271,6 +380,10 @@ pub struct SourceLink {
     /// The box around what was drawn (for an event: head, stem, dots,
     /// articulations): left, top, right, bottom.
     pub bbox: [f64; 4],
+    /// How far it moves down when the staves are spread (see [`Spread`]).
+    pub rise: f64,
+    /// How far it moves up when they are as close as they may be.
+    pub close: f64,
     /// Where in the laid-out score it comes from: the staff, voice and
     /// event (those that `what` needs), and what of them was drawn. Layout
     /// is reused across edits that move music in the source without
@@ -701,6 +814,8 @@ pub enum El {
     Color(Option<String>),
     /// What follows, up to its `Close`, is adjusted.
     Open(Box<Fx>),
+    /// What follows, up to its `Close`, moves down by this much.
+    Shift(f64),
     Close,
 }
 
@@ -1094,7 +1209,7 @@ impl Canvas {
         let t = Text::plain(role, self.scope, &text, size).with(&self.fields).styled(style).enclosed(shape);
         let (e, probe) = (t.extent(), t.key().map(|k| (k, size)));
         self.grow_text(x, y, e, anchor);
-        self.texts.push(TextItem { x, y, text, size, anchor, style, role, markup: false, args: String::new(), scope: self.scope, enclosure: None, plain: String::new(), probe, fields: self.fields.clone(), laid_out_scope: None, fx: TextFx::default() });
+        self.texts.push(TextItem { x, y, text, size, anchor, style, role, markup: false, args: String::new(), scope: self.scope, enclosure: None, plain: String::new(), probe, fields: self.fields.clone(), laid_out_scope: None, fx: TextFx::default(), rise: 0.0, close: 0.0 });
     }
 
     /// Staff or system text: plain or Typst markup, with extra `text()`
@@ -1115,7 +1230,7 @@ impl Canvas {
             // Dynamic glyphs (`#p`) hang further below the baseline than letters.
             self.grow(x, y, x, y + 0.9);
         }
-        self.texts.push(TextItem { x, y, text: text.to_string(), size, anchor, style, role, markup, args: args.to_string(), scope: self.scope, enclosure: None, plain: String::new(), probe, fields: self.fields.clone(), laid_out_scope: None, fx: TextFx::default() });
+        self.texts.push(TextItem { x, y, text: text.to_string(), size, anchor, style, role, markup, args: args.to_string(), scope: self.scope, enclosure: None, plain: String::new(), probe, fields: self.fields.clone(), laid_out_scope: None, fx: TextFx::default(), rise: 0.0, close: 0.0 });
         e
     }
 
@@ -1207,7 +1322,7 @@ impl Canvas {
             return;
         }
         self.grow(x0, y - d.top.max(0.6) * size, x0 + w, y - d.bottom.min(0.0) * size);
-        self.texts.push(TextItem { x, y, text: d.markup.clone(), size, anchor, style: "normal", role: d.kind.role(), markup: true, args: String::new(), scope: self.scope, enclosure: None, plain: d.plain.clone(), probe: None, fields: self.fields.clone(), laid_out_scope: None, fx: TextFx::default() });
+        self.texts.push(TextItem { x, y, text: d.markup.clone(), size, anchor, style: "normal", role: d.kind.role(), markup: true, args: String::new(), scope: self.scope, enclosure: None, plain: d.plain.clone(), probe: None, fields: self.fields.clone(), laid_out_scope: None, fx: TextFx::default(), rise: 0.0, close: 0.0 });
     }
 
     fn grow_text(&mut self, x: f64, y: f64, e: Extent, anchor: &str) {
@@ -1246,6 +1361,7 @@ impl Canvas {
                     fx.matrix = tweak::multiply(&[1.0, 0.0, 0.0, 1.0, dx, dy], &m);
                     El::Open(fx)
                 }
+                El::Shift(d) => El::Shift(d),
                 El::Close => El::Close,
             });
         }
@@ -1264,6 +1380,24 @@ impl Canvas {
         for mut l in other.links {
             l.bbox = [l.bbox[0] + dx, l.bbox[1] + dy, l.bbox[2] + dx, l.bbox[3] + dy];
             self.links.push(l);
+        }
+    }
+
+    /// Append a staff's canvas at `y`, moved down from there by `by`, in a
+    /// group: one number says how far (see [`Spread`]).
+    pub(crate) fn append_shifted(&mut self, other: Canvas, y: f64, by: f64) {
+        let (texts, links, boxes) = (self.texts.len(), self.links.len(), self.boxes.len());
+        let bottom = other.max_y + y + by;
+        self.els.push(El::Shift(by));
+        self.append(other, 0.0, y);
+        self.els.push(El::Close);
+        if bottom.is_finite() {
+            self.max_y = self.max_y.max(bottom);
+        }
+        self.texts[texts..].iter_mut().for_each(|t| t.y += by);
+        for b in self.links[links..].iter_mut().map(|l| &mut l.bbox).chain(&mut self.boxes[boxes..]) {
+            b[1] += by;
+            b[3] += by;
         }
     }
 
@@ -1300,6 +1434,7 @@ impl Canvas {
                     fx.matrix[5] *= k;
                     El::Open(fx)
                 }
+                El::Shift(d) => El::Shift(d * k),
                 El::Close => El::Close,
             })
             .collect();
@@ -1364,7 +1499,7 @@ impl Canvas {
                     ink = c.as_ref();
                     continue;
                 }
-                El::Open(_) | El::Close => None,
+                El::Open(_) | El::Shift(_) | El::Close => None,
                 _ if groups.last() == Some(&true) => None,
                 _ => ink,
             };
@@ -1382,6 +1517,10 @@ impl Canvas {
                 El::Open(fx) => {
                     s.push_str(&open_group(fx));
                     groups.push(fx.color.is_some() || groups.last() == Some(&true));
+                }
+                El::Shift(d) => {
+                    write!(s, r#"<g transform="translate(0 {})">"#, f(*d)).unwrap();
+                    groups.push(groups.last() == Some(&true));
                 }
                 El::Close => {
                     s.push_str("</g>");
