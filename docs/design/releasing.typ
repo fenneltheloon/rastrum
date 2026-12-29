@@ -117,9 +117,9 @@ installer or their packaging, as artifacts of its run. On each system it tests t
 installer with `crates/rastrum-editor/packaging/package.sh`, installs it, opens
 a score and keeps a picture of it (`packaging/try.sh`). A pull request
 gets one installer for each of Linux (x86-64), macOS (Apple silicon) and Windows
-(x86-64), built without
-link-time optimization; `main` and releases get all six. Typst is compiled
-once and cached for the next push. It still takes a while, so
+(x86-64); `main` and releases get all six. Only a release's are built with
+link-time optimization, which makes them smaller. The others use
+the #cross-link("/design/checks.typ", reference: <compiled-crates>)[crates that `main` compiled]. It still takes a while, so
 a pull request that changes other Rust code only gets the
 #emph[Desktop editor check] (`desktop-check.yml`), which builds and tests the
 editor on Linux. Pull requests are checked

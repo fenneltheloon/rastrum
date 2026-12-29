@@ -66,10 +66,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.REF }}
+      # Nothing is cached: a later release could not read it, and it would
+      # push out what main saves for pull requests (docs/design/checks.typ).
       - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: ${{ matrix.name }}
 
       - name: Build and package
         shell: bash

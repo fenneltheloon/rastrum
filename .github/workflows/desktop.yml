@@ -15,6 +15,8 @@ on:
       - "services/bug-reports/url.txt"
       - "scripts/stage-typst-package.sh"
       - "scripts/system-name.sh"
+      # The compiled crates that pull requests start from.
+      - "Cargo.lock"
       - ".github/workflows/desktop.yml"
   pull_request:
     paths:
@@ -125,8 +127,10 @@ jobs:
       matrix:
         include: ${{ fromJSON(github.event_name == 'pull_request' && needs.shared.outputs.some || needs.shared.outputs.all) }}
     env:
-      # Slow, and only makes the programs smaller and a little faster.
-      CARGO_PROFILE_RELEASE_LTO: ${{ github.event_name == 'pull_request' && 'off' || 'thin' }}
+      # Slow, and only makes the programs smaller and a little faster, so only
+      # releases have it. It is part of the cache's key: main and pull requests
+      # need the same, or pull requests cannot use what main compiled.
+      CARGO_PROFILE_RELEASE_LTO: ${{ inputs.tag && 'thin' || 'off' }}
     defaults:
       run:
         shell: bash
@@ -140,9 +144,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: desktop-${{ matrix.name }}
-          # Typst takes minutes to compile: keep it for the next push even
-          # when something after it fails.
-          cache-on-failure: true
+          # Only main saves: see docs/design/checks.typ. Not when the build
+          # fails, as a cache with half of the crates is never replaced.
+          save-if: ${{ github.ref == 'refs/heads/main' && !inputs.tag }}
       - uses: actions/download-artifact@v4
         with:
           name: desktop-shared

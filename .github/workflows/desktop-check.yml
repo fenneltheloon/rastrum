@@ -43,6 +43,9 @@ jobs:
           ref: ${{ needs.turn.outputs.ref }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          # See docs/design/checks.typ.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo test --locked -p rastrum-editor
         env:
           CARGO_PROFILE_DEV_DEBUG: 0
