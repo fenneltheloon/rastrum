@@ -1,7 +1,10 @@
 #import "/docs/book.typ": book-page
 #import "/docs/templates/rastrum.typ": *
 
-#show: book-page.with(title: "Editors")
+#show: book-page.with(title: "Other editors")
+
+Rastrum has #cross-link("/integration/desktop-editor.typ")[an editor of its own]. This
+chapter is about using it in the editor you have.
 
 Rastrum comes with what an editor needs to be a good place to write music,
 in the spirit of #link("https://github.com/Myriad-Dreamin/tinymist")[tinymist] for
@@ -31,6 +34,9 @@ Typst:
 Every editor below needs `rastrum` on your `PATH` (see
 #cross-link("/getting-started/installation.typ")[Installation]). The files are in the
 repository's `editors/` folder.
+
+If you have the desktop editor, #emph[Help → Set Up Rastrum…] does most of
+what this chapter describes, without a checkout.
 
 The #cross-link("/getting-started/installation.typ", reference: <the-installer>)[installer]
 (`./install.sh`) does most of what this chapter describes for you: it finds

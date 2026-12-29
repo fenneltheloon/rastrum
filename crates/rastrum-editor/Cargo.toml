@@ -1,0 +1,70 @@
+[package]
+name = "rastrum-editor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+# Built from a checkout; not on crates.io.
+publish = false
+authors = ["The Rastrum authors"]
+description = "The Rastrum desktop editor: a file explorer, the source and a live preview side by side"
+
+[dependencies]
+dirs = "6"
+iced = { version = "0.14", default-features = false, features = ["wgpu", "tiny-skia", "x11", "wayland", "thread-pool", "image-without-codecs", "advanced", "markdown", "crisp", "web-colors", "linux-theme-detection"] }
+fontdb = "0.23"
+notify = "8"
+open = "5"
+rastrum-cli.workspace = true
+rastrum-core.workspace = true
+rastrum-ide.workspace = true
+rastrum-install = { path = "../rastrum-install" }
+rfd = "0.15"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+syntect = { version = "5.3", default-features = false, features = ["parsing", "yaml-load", "regex-fancy"] }
+unicode-segmentation = "1"
+
+# The menu bar of the system. Linux has none for windows like these: there
+# the editor draws its own.
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+muda = { version = "0.17", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString", "NSURL"] }
+
+# The installers, made by cargo-packager. packaging/package.sh builds what
+# goes in them first.
+[package.metadata.packager]
+product-name = "Rastrum"
+identifier = "io.github.fenneltheloon.rastrum"
+description = "The Rastrum desktop editor"
+long-description = "Write music as text and see it engraved as you type: a file explorer, the source and live previews side by side."
+category = "Music"
+copyright = "Apache-2.0"
+icons = ["packaging/icon-32.png", "packaging/icon-128.png", "packaging/icon-256.png", "packaging/icon-512.png", "packaging/icon.icns", "packaging/icon.ico"]
+out-dir = "../../target/installers"
+resources = [{ src = "../../target/rastrum-files", target = "rastrum-files" }]
+file-associations = [{ extensions = ["ras"], name = "Rastrum score", description = "Rastrum score", mime-type = "text/x-rastrum", role = "editor" }]
+
+[package.metadata.packager.macos]
+# Signed without an identity: Apple silicon runs nothing unsigned.
+signing-identity = "-"
+minimum-system-version = "11.0"
+
+[package.metadata.packager.deb]
+depends = ["libc6", "libxkbcommon0", "libxkbcommon-x11-0", "libwayland-client0", "libx11-6", "libxcursor1", "libxi6"]
+section = "editors"
+package-name = "rastrum-editor"
+files = { "packaging/rastrum-editor.xml" = "/usr/share/mime/packages/rastrum-editor.xml" }
+
+[package.metadata.packager.appimage]
+# Loaded while it runs, so not found by looking at what it links to.
+libs = ["libxkbcommon.so.0", "libxkbcommon-x11.so.0"]
+
+[package.metadata.packager.nsis]
+installer-icon = "packaging/icon.ico"
+appdata-paths = ["$APPDATA/rastrum", "$LOCALAPPDATA/rastrum"]

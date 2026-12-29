@@ -18,6 +18,8 @@ Notation is drawn with the SMuFL font [Bravura](https://github.com/steinbergmedi
 
 ## Quick start
 
+To write scores in an application of its own, with your files, the source and a live preview side by side, download the desktop editor for Windows, macOS or Linux from the [releases page](https://github.com/fenneltheloon/rastrum/releases/latest). For the terminal:
+
 ```sh
 cargo install rastrum-cli                     # the `rastrum` command, from crates.io
                                               # (or download a binary from the GitHub releases page)
@@ -56,7 +58,9 @@ In a Typst document (import versions listed on [Typst Universe](https://typst.ap
 
 ## Editors
 
-`rastrum lsp` is a language server with a live preview built in: diagnostics with quick fixes, completion and score templates, hovers, inlay hints (bar numbers, pitches, durations), click-to-source in the preview and a preview that follows the cursor. It uses the project's `rastrum.toml` (main file, output folder, fonts), and can wait for you to save instead of following your typing. `editors/` has support for VS Code, Neovim and Vim, Emacs, Zed, JetBrains IDEs, Helix and Notepad++, including a tree-sitter grammar. `./install.sh` sets up the editors it finds. See the documentation's *Editors* chapter.
+The desktop editor (`rastrum-editor`) has any number of live previews with click-to-source, completion, quick fixes, light and dark themes, and this documentation for reading offline. Its installers can also set up the `rastrum` command, the Typst package, fonts and other editors. See the documentation's *The desktop editor* chapter.
+
+`rastrum lsp` is a language server with a live preview built in: diagnostics with quick fixes, completion and score templates, hovers, inlay hints (bar numbers, pitches, durations), click-to-source in the preview and a preview that follows the cursor. It uses the project's `rastrum.toml` (main file, output folder, fonts), and can wait for you to save instead of following your typing. `editors/` has support for VS Code, Neovim and Vim, Emacs, Zed, JetBrains IDEs, Helix and Notepad++, including a tree-sitter grammar. `./install.sh` sets up the editors it finds. See the documentation's *Other editors* chapter.
 
 ## The language
 
@@ -231,6 +235,7 @@ crates/rastrum-core     parser → semantic model → engraver → SVG + text ov
 crates/rastrum-plugin   Typst WebAssembly plugin (wasm-minimal-protocol, no extra deps)
 crates/rastrum-cli      `rastrum` binary; embeds the Typst compiler for PDF/SVG/PNG
                         (feature `embed-typst`, default; without it, runs `typst`)
+crates/rastrum-editor   the desktop editor, built with iced
 typst/rastrum           the Typst package (lib.typ + rastrum.wasm)
 ```
 

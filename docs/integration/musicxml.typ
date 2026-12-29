@@ -26,7 +26,7 @@ the movement's label or title: `score-1-allegro.musicxml`,
 `score-2-adagio.musicxml`. With `--movement adagio` it is one file, named as
 you say.
 
-The editors export too (#cross-link("/integration/editors.typ")[Editors]), and so do the
+The editors export too (#cross-link("/integration/editors.typ")[Other editors]), and so do the
 Typst package (#cross-link("/integration/typst.typ", reference: <musicxml-function>)[`musicxml`])
 and the Rust library (`rastrum_core::musicxml::export`).
 

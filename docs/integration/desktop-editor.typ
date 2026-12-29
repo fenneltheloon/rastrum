@@ -1,0 +1,134 @@
+#import "/docs/book.typ": book-page
+#import "/docs/templates/rastrum.typ": *
+
+#show: book-page.with(title: "The desktop editor")
+
+The Rastrum editor is an application for Windows, macOS and Linux: your
+files on the left, the source in the middle and the engraved score on the
+right, redrawn as you type. Everything it needs is in it: the engraver, Typst,
+the fonts and this documentation. #cross-link("/getting-started/installation.typ", reference: <the-desktop-editor>)[Installation]
+has the downloads.
+
+#image("/docs/images/desktop-editor-light.png", alt: "The editor in its light theme: files, the source of a minuet, and its preview with the note at the cursor highlighted")
+
+`rastrum-editor score.ras` opens a file from a terminal, and
+`rastrum-editor folder` a folder. Without either, it opens what was open last.
+
+= Files
+<files>
+#emph[File → Open Folder…] shows a folder in the explorer. A click opens a
+file in a tab; a right click offers a new file, a new folder and renaming. A
+new score starts empty, or from a template (#emph[File → New from
+Template…]): one staff, piano, choir, string quartet, lead sheet or a work in
+movements. #kbd[Tab] goes through the title, the composer and the other places
+the template leaves open.
+
+A file that another program changes is read again, unless you have changed it
+too: then the editor asks which to keep. It never closes with unsaved work
+without asking.
+
+If the folder is a #cross-link("/guide/multi-file.typ")[project], its
+`rastrum.toml` applies: a file that the main file includes is checked and
+engraved as the part of the project it is.
+
+= Previews
+<previews>
+A preview compiles what is in the editor, saved or not. While the score has errors, the last good version
+stays, with the first error above it.
+
+- #strong[Click anything] in it to go to the source: a note, a dynamic, a
+  slur, the tempo, the title. If it is in another file of the project, that
+  file opens.
+- #strong[What is written at the cursor] is highlighted in every preview, and
+  scrolled into view (#emph[View → Preview Follows the Cursor]).
+- #emph[View → Code Follows the Preview] scrolls the code to the system you
+  scroll the preview to.
+- The menu at the top of each preview picks what it shows: the full score,
+  one part score, or the file as it is.
+- `−`, `+` and #emph[Fit] zoom one preview, as the wheel does with #kbd[Ctrl] (#kbd[⌘]) held;
+  the shortcuts below zoom all of them.
+
+#strong[Layouts.] The View menu and the buttons at the bottom right choose
+between the code only, the code and one preview, the code and two previews,
+and only the previews. #emph[Add Preview], beside them, adds as many more as you
+like, each with a view of its own: the full score beside the horn
+part, say. Up to three stand side by side, or one above the other
+(#emph[View → Previews One Above the Other]); more make a grid. Drag the lines
+between them to resize them.
+
+#strong[Dark pages.] #emph[View → Dark Pages with the Dark Theme] shows the
+music light on dark while the theme is dark, for working at night. Colours keep
+their hue. Only the previews change: what you export stays as it is printed.
+
+#image("/docs/images/desktop-editor-night.png", alt: "Four previews in a grid with dark pages: the full score, and the flute, oboe and clarinet parts")
+
+#image("/docs/images/desktop-editor-dark.png", alt: "The editor in its dark theme with two previews: the full score of an orchestral chorale and its flute part")
+
+= Writing
+<writing>
+- #strong[Completion] opens as you type `#`, `@` or an argument, and with
+  #kbd[Ctrl+Space]: commands, their arguments, instruments, style settings and
+  the project's parts. #kbd[Enter] or #kbd[Tab] takes the marked one.
+- #strong[Problems] are underlined as you type. Rest the mouse on one for its
+  explanation; #emph[View → Problems] lists them all, with a button for each
+  #emph[quick fix]. #kbd[F8] goes to the next one.
+- #strong[Hover] over a command, a setting or a note for its
+  documentation: what the note sounds, where it falls in the bar.
+- #strong[Go to definition] (#kbd[F12], or a click with #kbd[Ctrl] or #kbd[⌘]
+  held) finds a variable, a part or an included file.
+- #emph[Edit → Find and Replace…] marks every match.
+- The bar at the bottom shows the part, bar and beat of the cursor.
+
+= Exporting
+<exporting>
+The #emph[Export] button of a preview writes what that preview shows as PDF, SVG,
+PNG or #cross-link("/integration/musicxml.typ")[MusicXML], plain or compressed.
+#emph[File → Export] does so for the first preview.
+#emph[Full Score and Parts] writes the full score and every part score to
+the project's output folder, as `rastrum build` does.
+
+= Preferences
+<preferences>
+The theme is light, dark, or automatic: as your system is set, changing with
+it. The code is set in Noto Sans Mono, which is built in; #emph[Preferences]
+lists the other fixed-width fonts on your computer, and sets the size.
+
+The settings are in `rastrum/editor.json` in your configuration folder:
+`~/.config` on Linux, `~/Library/Application Support` on macOS and
+`%APPDATA%` on Windows. The scores and fonts it uses are those of the
+`rastrum` command: `RASTRUM_FONT_PATHS` and a project's font paths apply.
+
+= Reading this book offline
+<offline>
+#emph[Help → Documentation] (#kbd[F1]) opens this book in your browser from the
+copy that came with the editor, so it works without a connection and matches
+your version. An editor built from a checkout uses the copy that
+`./install.sh --offline-docs` installs, or else opens the book on GitHub.
+
+= Keys
+<keys>
+On macOS, #kbd[⌘] takes the place of #kbd[Ctrl], except in #kbd[Ctrl+Space] and
+#kbd[Ctrl+Tab]. The menus list every key.
+On macOS and Windows they are the system's own menu bar.
+
+#table(
+  columns: 2,
+  table.header([Keys], []),
+  [#kbd("Ctrl+N"), #kbd("Ctrl+Shift+N")], [new score, new from a template],
+  [#kbd("Ctrl+O"), #kbd("Ctrl+Shift+O")], [open a file, a folder],
+  [#kbd("Ctrl+S"), #kbd("Ctrl+Shift+S"), #kbd("Ctrl+Alt+S")], [save, save as, save all],
+  [#kbd("Ctrl+E"), #kbd("Ctrl+Shift+E")], [export a PDF, the full score and parts],
+  [#kbd("Ctrl+W"), #kbd("Ctrl+Tab")], [close the tab, go to the next one],
+  [#kbd("Ctrl+F"), #kbd("F3"), #kbd("Shift+F3")], [find and replace, next match, previous match],
+  [#kbd("Ctrl+Space"), #kbd("Ctrl+.")], [complete, fix the problem at the cursor],
+  [#kbd("Ctrl+/")], [comment the lines out or in],
+  [#kbd("Ctrl+G"), #kbd("F12")], [go to a line, to the definition],
+  [#kbd("F8"), #kbd("Shift+F8")], [next problem, previous problem],
+  [#kbd("Ctrl+1"), #kbd("Ctrl+2"), #kbd("Ctrl+3"), #kbd("Ctrl+4")], [code only, one preview, two previews, preview only],
+  [#kbd("Ctrl+Shift+P")], [add a preview],
+  [#kbd("Ctrl++"), #kbd("Ctrl+-"), #kbd("Ctrl+0")], [zoom the previews in, out, to their width],
+  [#kbd("Ctrl+Alt++"), #kbd("Ctrl+Alt+-")], [larger code, smaller code],
+  [#kbd("Ctrl+B"), #kbd("Ctrl+Shift+M")], [show or hide the files, the problems],
+  [#kbd("Ctrl+,")], [preferences],
+  [#kbd("F1")], [documentation],
+)

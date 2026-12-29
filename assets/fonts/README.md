@@ -13,6 +13,9 @@ the binary instead of 8.7 MB) and unpacks them on first use. All are under the S
 | `noto-sans` | Noto Sans | tablature fret numbers (`text.tab-font`) |
 | `noto-music` | Noto Music | fallback for music symbols in text (♩ ♪ ♭ ♮ ♯, U+1D100–1D1FF) |
 
+The desktop editor (`crates/rastrum-editor`) also embeds `noto-sans-mono`, Noto
+Sans Mono, as its font for code; the `rastrum` binary leaves it out.
+
 Noto Music (`ofl/notomusic` in google/fonts) is a static font, regular weight
 only, 124 kB.
 

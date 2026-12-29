@@ -1,6 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["crates/rastrum-core", "crates/rastrum-plugin", "crates/rastrum-cli", "crates/rastrum-ide", "crates/rastrum-install"]
+members = ["crates/rastrum-core", "crates/rastrum-plugin", "crates/rastrum-cli", "crates/rastrum-ide", "crates/rastrum-install", "crates/rastrum-editor"]
+# Not the desktop editor, whose window library takes minutes to build: name
+# it (`-p rastrum-editor`) to build it.
+default-members = ["crates/rastrum-core", "crates/rastrum-plugin", "crates/rastrum-cli", "crates/rastrum-ide", "crates/rastrum-install"]
 
 [workspace.package]
 version = "0.1.0"
@@ -16,6 +19,7 @@ categories = ["multimedia::audio", "parser-implementations", "command-line-utili
 # by path, so `cargo publish` can resolve them. Bump these with the version.
 [workspace.dependencies]
 rastrum-core = { path = "crates/rastrum-core", version = "=0.1.0" }
+rastrum-cli = { path = "crates/rastrum-cli", version = "=0.1.0" }
 rastrum-ide = { path = "crates/rastrum-ide", version = "=0.1.0" }
 
 [profile.release.package.rastrum-plugin]

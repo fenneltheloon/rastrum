@@ -58,6 +58,8 @@ fn run_action(env: &Env, action: &Action, log: &dyn Fn(String)) -> Result<Outcom
             let mut child = Command::new(&exe)
                 .args(args)
                 .current_dir(cwd)
+                // `npm` starts `node`, which has to be found the same way.
+                .envs(env::search_path().map(|p| ("PATH", p)))
                 .env("CARGO_TERM_COLOR", "never")
                 .env("CARGO_TERM_PROGRESS_WHEN", "never")
                 .env("NO_COLOR", "1")
@@ -104,7 +106,21 @@ fn run_action(env: &Env, action: &Action, log: &dyn Fn(String)) -> Result<Outcom
                 Err(format!("{program} exited with {status}{}", if tail.is_empty() { String::new() } else { format!(": {tail}") }))
             }
         }
+        Action::CopyTree { src, dst } => {
+            if !src.is_dir() {
+                return Err(format!("{} is missing", src.display()));
+            }
+            if dst.exists() {
+                std::fs::remove_dir_all(dst).map_err(|e| format!("cannot replace {}: {e}", dst.display()))?;
+            }
+            copy_tree(src, dst).map_err(|e| format!("cannot copy {} to {}: {e}", src.display(), dst.display()))?;
+            log(format!("copied {}", dst.display()));
+            Ok(Outcome::Done)
+        }
         Action::Link { src, dst } => {
+            if !src.exists() {
+                return Err(format!("{} is missing", src.display()));
+            }
             make_parent(dst)?;
             if let Ok(meta) = dst.symlink_metadata() {
                 if meta.file_type().is_symlink() {
@@ -127,7 +143,13 @@ fn run_action(env: &Env, action: &Action, log: &dyn Fn(String)) -> Result<Outcom
                 return Ok(Outcome::Kept(format!("{} already exists", env.show(dst))));
             }
             make_parent(dst)?;
-            std::fs::copy(src, dst).map_err(|e| format!("cannot copy {} to {}: {e}", src.display(), dst.display()))?;
+            // Under another name first: a program that is running cannot be
+            // written to, but it can be replaced.
+            let part = dst.with_extension("rastrum-part");
+            std::fs::copy(src, &part)
+                .and_then(|_| std::fs::rename(&part, dst))
+                .inspect_err(|_| drop(std::fs::remove_file(&part)))
+                .map_err(|e| format!("cannot copy {} to {}: {e}", src.display(), dst.display()))?;
             log(format!("copied {}", dst.display()));
             Ok(Outcome::Done)
         }
@@ -296,7 +318,6 @@ fn link(src: &Path, dst: &Path, log: &dyn Fn(String)) -> Result<(), String> {
     copy_tree(src, dst).map_err(|e| format!("cannot copy {} to {}: {e}", src.display(), dst.display()))
 }
 
-#[cfg(windows)]
 fn copy_tree(src: &Path, dst: &Path) -> std::io::Result<()> {
     if src.is_file() {
         std::fs::copy(src, dst)?;
@@ -331,6 +352,36 @@ mod tests {
         let file = &crate::fonts::MUSIC_FONTS[0].pack.files[0];
         assert!(!file.is_at(&dst), "another file under the same name is replaced");
         assert!(!file.is_at(&dir.join("missing.otf")));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The files that come with the desktop editor install without a
+    /// checkout, cargo or npm.
+    #[test]
+    fn installs_from_a_bundle() {
+        use crate::plan::{self, Options, TypstInfo, TypstSource};
+        let dir = std::env::temp_dir().join(format!("rastrum-install-bundle-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let bundle = dir.join("app/share");
+        let exe = format!("rastrum{}", std::env::consts::EXE_SUFFIX);
+        for (path, text) in [(format!("bin/{exe}"), "program"), ("typst/rastrum/typst.toml".into(), "version = \"9.9.9\""), ("docs/index.html".into(), "book")] {
+            let path = bundle.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        let env = Env { repo: dir.join("share"), home: dir.clone(), bundle: Some(bundle) };
+        let typst = TypstInfo::detect(&env);
+        assert!(!typst.slim_build, "this bundle has no build without Typst");
+        let options = Options { build: true, typst: TypstSource::Embedded, root: Some(dir.join("root")), bin: None, typst_package: false, rebuild_plugin: true, desktop_editor: true, docs: true, languages: vec![], music_fonts: vec![], editors: vec![] };
+        let plan = plan::build(&env, &options, &typst);
+        assert!(!plan.steps.iter().any(|s| matches!(&s.action, Action::Run { program, .. } if program == "cargo")));
+        for _ in 0..2 {
+            for s in plan.steps.iter().filter(|s| !matches!(s.action, Action::Run { .. })) {
+                assert_eq!(run_action(&env, &s.action, &|_| {}), Ok(Outcome::Done), "{}", s.title);
+            }
+        }
+        assert_eq!(std::fs::read_to_string(dir.join("root/bin").join(exe)).unwrap(), "program");
+        assert_eq!(std::fs::read_to_string(dir.join("share/docs/index.html")).unwrap(), "book");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

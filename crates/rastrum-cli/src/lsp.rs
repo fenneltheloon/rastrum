@@ -41,13 +41,13 @@ use crossbeam_channel::{select, Receiver, Sender};
 use lsp_server::{Connection, Message, Notification, Request, RequestId, Response};
 use lsp_types as lsp;
 use lsp_types::Url;
-use rastrum_core::analysis::{Analysis, EventInfo};
+use rastrum_core::analysis::EventInfo;
 use rastrum_ide::HintConfig;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::overlay::{Revision, Side};
 use crate::preview::Preview;
+use crate::project::{canonical, preview_args, project_args, project_files, same_file, Checked};
 use crate::Args;
 
 /// Settings, from `initializationOptions` and `workspace/didChangeConfiguration`
@@ -102,12 +102,7 @@ struct Doc {
 
 /// The analysis of one project (a main file and what it includes).
 struct Project {
-    analysis: Arc<Analysis>,
-    /// The revision of each file that was analyzed (see `overlay`).
-    revisions: HashMap<String, Revision>,
-    /// The main file's folder: event and diagnostic files are relative to it.
-    dir: PathBuf,
-    main: PathBuf,
+    checked: Checked,
     /// Files that got diagnostics, to clear them when they have none.
     published: Vec<Url>,
 }
@@ -463,18 +458,10 @@ impl Server {
 
     /// Check a project and publish its diagnostics.
     fn analyze(&mut self, main: &Path, args: &Args) {
-        crate::fonts::configure_project(args.font_config());
-        let Ok(project) = crate::Project::open(args) else { return };
-        let mut opts = project.with_music_font(&crate::engrave_opts(args));
-        // Every part and movement: the whole project's diagnostics and notes.
-        (opts.part, opts.parts, opts.movements) = (None, None, None);
-        let mut analysis = rastrum_core::analysis::analyze(&project.src, &|p: &str| project.load(p), &opts);
-        if !analysis.diagnostics.iter().any(|d| d.is_error()) {
-            analysis.diagnostics.extend(crate::markup_diagnostics(None, &project));
-        }
-        let dir = project.dir();
+        let Some(checked) = crate::project::check(args) else { return };
+        let dir = checked.dir.clone();
         let mut by_file: HashMap<Url, Vec<Value>> = HashMap::new();
-        for d in &analysis.diagnostics {
+        for d in &checked.analysis.diagnostics {
             let path = if d.file.is_empty() { main.to_path_buf() } else { dir.join(&d.file) };
             let Ok(uri) = Url::from_file_path(std::fs::canonicalize(&path).unwrap_or(path.clone())) else { continue };
             let text = self.text_of(&path);
@@ -489,7 +476,7 @@ impl Server {
             let version = self.docs.get(&uri).map(|d| d.version);
             notify(&self.out, "textDocument/publishDiagnostics", json!({ "uri": uri, "diagnostics": diagnostics, "version": version }));
         }
-        self.projects.insert(main.to_path_buf(), Project { analysis: Arc::new(analysis), revisions: project.revisions.take(), dir, main: main.to_path_buf(), published });
+        self.projects.insert(main.to_path_buf(), Project { checked, published });
     }
 
     /// The text of a file: the open buffer, else the disk.
@@ -510,22 +497,7 @@ impl Server {
             self.analyze(&main, &args);
         }
         let Some(p) = self.projects.get(&main) else { return vec![] };
-        let Some(rel) = relative(path, &p.main, &p.dir) else { return vec![] };
-        let events = p.analysis.events.iter().filter(|e| e.file == rel).cloned();
-        let rev = p.revisions.get(&rel).copied().unwrap_or_default();
-        if !crate::overlay::edited_since(path, rev) {
-            return events.collect();
-        }
-        let text = self.text_of(path);
-        events
-            .filter_map(|mut e| {
-                let (start, kept) = crate::overlay::to_now(path, rev, e.start, Side::Start);
-                let (end, _) = crate::overlay::to_now(path, rev, e.end, Side::End);
-                (e.start, e.end) = (start, end);
-                e.line = position(&text, start).line as usize + 1;
-                (kept && start < end).then_some(e)
-            })
-            .collect()
+        p.checked.events_in(path)
     }
 
     fn doc_text(&self, uri: &Url) -> Result<String, String> {
@@ -555,7 +527,7 @@ impl Server {
                     let args = project_args(&path, &self.settings.compile_args);
                     if let Some(pr) = args.input.and_then(|m| self.projects.get(&m)) {
                         let start = at - text[..at].chars().rev().take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').count();
-                        for e in pr.analysis.events.iter() {
+                        for e in pr.checked.analysis.events.iter() {
                             if !items.iter().any(|i| i.label == e.part) {
                                 items.push(rastrum_ide::Completion { label: e.part.clone(), kind: rastrum_ide::CompletionKind::Label, detail: "part".into(), doc: String::new(), insert: e.part.clone(), snippet: false, replace: start..at, filter: None });
                             }
@@ -611,7 +583,7 @@ impl Server {
             "textDocument/definition" | "textDocument/references" => {
                 let uri = uri_of(&p)?;
                 let path = uri.to_file_path().map_err(|_| "not a file")?;
-                let (paths, texts) = self.project_files(&path);
+                let (paths, texts) = project_files(&path, &self.settings.compile_args);
                 let current = paths.iter().position(|q| same_file(q, &path)).unwrap_or(0);
                 let at = offset(&texts[current], pos_of(&p).unwrap_or_default());
                 let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
@@ -669,30 +641,6 @@ impl Server {
             }
             _ => Err(format!("unsupported request {}", req.method)),
         }
-    }
-
-    /// The main file and every file it includes, with their text.
-    fn project_files(&self, path: &Path) -> (Vec<PathBuf>, Vec<String>) {
-        let args = project_args(path, &self.settings.compile_args);
-        let main = args.input.unwrap_or_else(|| path.to_path_buf());
-        let mut paths = vec![path.to_path_buf()];
-        let mut queue = vec![main.clone()];
-        while let Some(f) = queue.pop() {
-            if !paths.iter().any(|p| same_file(p, &f)) {
-                paths.push(f.clone());
-            }
-            let text = self.text_of(&f);
-            let dir = f.parent().map(Path::to_path_buf).unwrap_or_default();
-            for (_, inc) in rastrum_ide::nav::includes(&text) {
-                let p = dir.join(inc);
-                if !paths.iter().any(|q| same_file(q, &p)) && paths.len() < 500 {
-                    paths.push(p.clone());
-                    queue.push(p);
-                }
-            }
-        }
-        let texts = paths.iter().map(|p| self.text_of(p)).collect();
-        (paths, texts)
     }
 
     fn command(&mut self, cmd: &str, a: &[Value]) -> Result<Value, String> {
@@ -757,30 +705,15 @@ impl Server {
             "rastrum.export" => {
                 let path = path()?;
                 let fmt = a.get(1).and_then(Value::as_str).unwrap_or("pdf").to_string();
-                let mut args = project_args(&path, &self.settings.compile_args);
-                let input = args.input.clone().ok_or("no input")?;
-                let out = args.output.clone().map(|o| o.with_extension(&fmt)).unwrap_or_else(|| input.with_extension(&fmt));
-                args.format = Some(fmt.clone());
-                crate::fonts::configure_project(args.font_config());
-                args.output = Some(out.clone());
+                let files = crate::project::export(project_args(&path, &self.settings.compile_args), None, &fmt)?;
+                // A work with movements gives a MusicXML file for each.
                 if crate::musicxml::is_format(&fmt) {
-                    // A work with movements gives a file for each.
-                    let files = crate::musicxml::compile(&args, &out, &fmt)?;
                     return Ok(json!({ "path": files[0], "paths": files }));
                 }
-                let doc = crate::document(&args).map_err(|e| crate::watch::strip_ansi(e.strip_prefix(crate::RENDERED).unwrap_or(&e)))?;
-                doc.export(&out, &fmt, args.ppi)?;
-                Ok(json!({ "path": out }))
+                Ok(json!({ "path": files[0] }))
             }
             "rastrum.exportParts" => {
-                // The whole project, from any of its files, into its output
-                // folder: as `rastrum build` there.
-                let main = project_args(&path()?, &self.settings.compile_args).input.ok_or("no input")?;
-                let mut args = project_args_for("build", &main, &self.settings.compile_args);
-                args.parts.clear();
-                crate::fonts::configure_project(args.font_config());
-                crate::build(&args).map_err(|e| crate::watch::strip_ansi(e.strip_prefix(crate::RENDERED).unwrap_or(&e)))?;
-                Ok(json!({ "path": args.output.unwrap_or(main).with_extension("parts") }))
+                Ok(json!({ "path": crate::project::export_parts(&path()?, &self.settings.compile_args)? }))
             }
             "rastrum.profile" => {
                 let path = path()?;
@@ -792,82 +725,6 @@ impl Server {
             other => Err(format!("unknown command {other}")),
         }
     }
-}
-
-/// The compile arguments for a file: its project's main file (from
-/// rastrum.toml, or a file nearby that includes it), and for an included
-/// file the part and movement it holds.
-fn project_args(path: &Path, extra: &[String]) -> Args {
-    project_args_for("compile", path, extra)
-}
-
-/// The arguments the preview of a file compiles with.
-fn preview_args(path: &Path, extra: &[String]) -> Args {
-    let mut args = project_args(path, extra);
-    args.cmd = "preview".into();
-    args
-}
-
-fn project_args_for(cmd: &str, path: &Path, extra: &[String]) -> Args {
-    let argv = ["compile".to_string(), path.display().to_string()].into_iter().chain(extra.iter().cloned());
-    let mut a = crate::parse_args(argv).unwrap_or_default();
-    a.cmd = cmd.into();
-    let mut a = crate::in_project(a.clone()).unwrap_or(a);
-    if a.input.as_deref().is_some_and(|i| same_file(i, path)) {
-        if let Some((main, owner)) = includer(path) {
-            a.input = Some(main);
-            if let (Some(p), true) = (owner.part, a.parts.is_empty()) {
-                a.parts.push(p);
-            }
-            if let Some(m) = owner.movement {
-                a.movements = vec![(m + 1).to_string()];
-            }
-        }
-    }
-    a
-}
-
-/// A `.ras` file near `path` (same folder or up to two above) that includes
-/// it, and where in it the file is.
-fn includer(path: &Path) -> Option<(PathBuf, rastrum_core::ast::FileOwner)> {
-    let path = std::fs::canonicalize(path).ok()?;
-    for dir in path.ancestors().skip(1).take(3) {
-        let Ok(entries) = std::fs::read_dir(dir) else { continue };
-        for e in entries.flatten().take(200) {
-            let cand = e.path();
-            if cand.extension().map_or(true, |x| x != "ras") || cand == path {
-                continue;
-            }
-            let Ok(src) = crate::overlay::read(&cand) else { continue };
-            if !src.contains("#include") {
-                continue;
-            }
-            let Ok(rel) = path.strip_prefix(dir) else { continue };
-            let rel = rel.to_string_lossy().replace('\\', "/");
-            let load = |p: &str| crate::overlay::read(&dir.join(p)).map_err(|e| e.to_string());
-            if rastrum_core::project_files(&src, &load).iter().any(|f| *f == rel) {
-                let owner = rastrum_core::file_owner(&src, &load, &rel).unwrap_or(rastrum_core::ast::FileOwner { file: rel, movement: None, part: None });
-                return Some((cand, owner));
-            }
-        }
-    }
-    None
-}
-
-fn canonical(p: &Path) -> PathBuf {
-    std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
-}
-
-fn same_file(a: &Path, b: &Path) -> bool {
-    canonical(a) == canonical(b)
-}
-
-/// `path` as the analysis names files: "" for the main file.
-fn relative(path: &Path, main: &Path, dir: &Path) -> Option<String> {
-    if same_file(path, main) {
-        return Some(String::new());
-    }
-    Some(canonical(path).strip_prefix(canonical(dir)).ok()?.to_string_lossy().replace('\\', "/"))
 }
 
 fn to_lsp_diagnostic(d: &rastrum_core::Diagnostic, text: &str, dir: &Path, main: &Path) -> Value {

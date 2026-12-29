@@ -6,6 +6,11 @@ license.workspace = true
 description = "Interactive installer: builds Rastrum, installs fonts and sets up editors"
 publish = false
 
+# The desktop editor's setup window runs the same plans.
+[lib]
+name = "rastrum_install"
+path = "src/lib.rs"
+
 [[bin]]
 name = "rastrum-install"
 path = "src/main.rs"

@@ -24,8 +24,15 @@ pub struct Options {
     pub typst: TypstSource,
     /// `cargo install --root`; `None` installs to `~/.cargo/bin`.
     pub root: Option<PathBuf>,
+    /// The very folder to put `rastrum` in, for an install from a bundle.
+    pub bin: Option<PathBuf>,
     pub typst_package: bool,
+    /// Only from a checkout: elsewhere the plugin is built already.
     pub rebuild_plugin: bool,
+    /// Build the desktop editor; only from a checkout.
+    pub desktop_editor: bool,
+    /// Keep the documentation for reading offline.
+    pub docs: bool,
     /// Languages to install the Noto fonts for.
     pub languages: Vec<&'static Language>,
     pub music_fonts: Vec<&'static MusicFont>,
@@ -46,9 +53,12 @@ pub const TYPST_MIN: (u32, u32) = (0, 15);
 
 impl TypstInfo {
     pub fn detect(env: &Env) -> TypstInfo {
+        let system = env::which("typst").and_then(|p| env::version_of(&p).map(|v| (p, v)));
+        if let Some(b) = &env.bundle {
+            return TypstInfo { slim_build: b.join("bin").join(exe("rastrum-slim")).is_file(), system };
+        }
         let manifest = std::fs::read_to_string(env.repo.join("crates/rastrum-cli/Cargo.toml")).unwrap_or_default();
         let slim_build = manifest.lines().any(|l| l.trim_start().starts_with("embed-typst"));
-        let system = env::which("typst").and_then(|p| env::version_of(&p).map(|v| (p, v)));
         TypstInfo { slim_build, system }
     }
 
@@ -83,6 +93,8 @@ pub enum Action {
     Run { program: String, args: Vec<String>, cwd: PathBuf },
     /// Make `dst` a link to `src` (a copy where links are not allowed).
     Link { src: PathBuf, dst: PathBuf },
+    /// Copy a folder, replacing the one an earlier run copied.
+    CopyTree { src: PathBuf, dst: PathBuf },
     /// Copy a file; with `keep`, leave an existing `dst` alone.
     Copy { src: PathBuf, dst: PathBuf, keep: bool },
     /// Write a file; with `keep`, leave an existing file alone.
@@ -141,7 +153,26 @@ pub fn build(env: &Env, o: &Options, typst: &TypstInfo) -> Plan {
     let mut plan = Plan::default();
     let repo = &env.repo;
 
-    if o.rebuild_plugin {
+    if let Some(b) = &env.bundle {
+        // The editors and the Typst package link to these copies.
+        let mut parts = Vec::new();
+        if !o.editors.is_empty() {
+            parts.push(("editors", "Copy the editor plugins"));
+        }
+        if o.typst_package {
+            parts.push(("typst", "Copy the Typst package"));
+        }
+        if o.docs {
+            parts.push(("docs", "Copy the documentation for reading offline"));
+        }
+        for (part, title) in parts {
+            plan.step("files", title, Action::CopyTree { src: b.join(part), dst: repo.join(part) });
+        }
+    } else if o.docs {
+        plan_docs(env, &mut plan);
+    }
+
+    if o.rebuild_plugin && env.bundle.is_none() {
         if env::which("rustup").is_some() {
             plan.step("plugin", "Add the WebAssembly target", run("rustup", &["target", "add", "wasm32-unknown-unknown"], repo));
         }
@@ -175,16 +206,23 @@ pub fn build(env: &Env, o: &Options, typst: &TypstInfo) -> Plan {
                 "Build and install rastrum (using your Typst)"
             }
         };
-        plan.step("rastrum", title, run("cargo", &args, repo));
+        let bin = o.bin.clone().or_else(|| Some(o.root.as_ref()?.join("bin"))).unwrap_or_else(|| env.default_bin());
+        match &env.bundle {
+            None => plan.step("rastrum", title, run("cargo", &args, repo)),
+            Some(b) => {
+                let from = if o.typst == TypstSource::System { "rastrum-slim" } else { "rastrum" };
+                let title = title.replace("Build and install", "Install");
+                plan.step("rastrum", title, Action::Copy { src: b.join("bin").join(exe(from)), dst: bin.join(exe("rastrum")), keep: false });
+            }
+        }
 
-        let bin = match &o.root {
-            Some(r) => r.join("bin"),
-            None => std::env::var_os("CARGO_HOME")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| env.home.join(".cargo"))
-                .join("bin"),
-        };
-        if !env::on_path(&bin) {
+        if cfg!(windows) && env.bundle.is_some() && !env::on_path(&bin) {
+            // There is no shell profile to add a line to.
+            let dir = bin.display().to_string().replace("'", "''");
+            let script = format!("$p = [Environment]::GetEnvironmentVariable('Path', 'User'); [Environment]::SetEnvironmentVariable('Path', (@($p -split ';' | Where-Object {{ $_ }}) + '{dir}') -join ';', 'User')");
+            plan.step("rastrum", "Put rastrum on your PATH", run("powershell", &["-NoProfile", "-Command", &script], &env.home));
+            plan.note("PATH", &["Open a new terminal to use the rastrum command."]);
+        } else if !env::on_path(&bin) {
             plan.note_lines(
                 "Put rastrum on your PATH",
                 vec![
@@ -201,8 +239,12 @@ pub fn build(env: &Env, o: &Options, typst: &TypstInfo) -> Plan {
         }
     }
 
+    if o.desktop_editor && env.bundle.is_none() {
+        plan_desktop(env, o, &mut plan);
+    }
+
     if o.typst_package {
-        let version = package_version(repo).unwrap_or_else(|| "0.1.0".into());
+        let version = package_version(env.source()).unwrap_or_else(|| "0.1.0".into());
         let dst = env.typst_data_dir().join("typst/packages/local/rastrum").join(&version);
         plan.step(
             "typst-package",
@@ -219,6 +261,54 @@ pub fn build(env: &Env, o: &Options, typst: &TypstInfo) -> Plan {
     plan
 }
 
+/// The name of a program's file on this system.
+pub fn exe(name: &str) -> String {
+    format!("{name}{}", std::env::consts::EXE_SUFFIX)
+}
+
+/// Build the desktop editor from the checkout, and put it in the menu of a
+/// Linux desktop. (The downloads for macOS and Windows are applications.)
+fn plan_desktop(env: &Env, o: &Options, plan: &mut Plan) {
+    let mut args = vec!["install", "--path", "crates/rastrum-editor", "--locked", "--force"];
+    let root = o.root.as_ref().map(|r| r.to_string_lossy().to_string());
+    if let Some(r) = &root {
+        args.extend(["--root", r]);
+    }
+    plan.step("desktop", "Build and install the desktop editor", run("cargo", &args, &env.repo));
+    let program = o.root.as_ref().map_or_else(|| env.default_bin(), |r| r.join("bin")).join(exe("rastrum-editor"));
+    if cfg!(target_os = "linux") {
+        let packaging = env.repo.join("crates/rastrum-editor/packaging");
+        let icons = env.xdg_data().join("icons/hicolor/256x256/apps");
+        plan.step("desktop", "Install its icon", Action::Copy { src: packaging.join("icon-256.png"), dst: icons.join("rastrum-editor.png"), keep: false });
+        let entry = std::fs::read_to_string(packaging.join("rastrum-editor.desktop")).unwrap_or_default();
+        let entry = entry.replace("Exec=rastrum-editor", &format!("Exec=\"{}\"", program.display()));
+        plan.step("desktop", "Add it to the applications menu", Action::Write { path: env.xdg_data().join("applications/rastrum-editor.desktop"), contents: entry, keep: false });
+    } else {
+        plan.note_lines("Desktop editor", vec![format!("Start it with {}.", env.show(&program))]);
+    }
+}
+
+/// The book as web pages: built here if shiroa is, else the last release's.
+fn plan_docs(env: &Env, plan: &mut Plan) {
+    let dst = env.share_dir().join("docs");
+    if env::which("shiroa").is_some() {
+        plan.step("docs", "Build the documentation", run("shiroa", &["build", "--root", ".", "--mode", "static-html", "--font-path", "assets/fonts", "docs"], &env.repo));
+        plan.step("docs", "Install the documentation", Action::CopyTree { src: env.repo.join("docs/book"), dst: dst.clone() });
+    } else {
+        let archive = env.repo.join("target/rastrum-docs.tar.gz");
+        let unpacked = env.repo.join("target/rastrum-docs");
+        let (a, u) = (archive.to_string_lossy().to_string(), unpacked.to_string_lossy().to_string());
+        plan.step("docs", "Download the documentation", run("curl", &["--fail", "--location", "--silent", "--show-error", "--create-dirs", "--output", &a, DOCS], &env.repo));
+        plan.step("docs", "Make room for it", Action::Write { path: unpacked.join("README"), contents: "The Rastrum documentation, unpacked by the installer.\n".into(), keep: false });
+        plan.step("docs", "Unpack it", run("tar", &["-xzf", &a, "-C", &u], &env.repo));
+        plan.step("docs", "Install the documentation", Action::CopyTree { src: unpacked.join("docs"), dst: dst.clone() });
+    }
+    plan.note_lines("Documentation", vec!["The desktop editor opens it with Help → Documentation. In a browser, open".into(), format!("{}.", env.show(&dst.join("index.html")))]);
+}
+
+/// The book, attached to each release.
+const DOCS: &str = "https://github.com/fenneltheloon/rastrum/releases/latest/download/rastrum-docs.tar.gz";
+
 fn package_version(repo: &Path) -> Option<String> {
     let text = std::fs::read_to_string(repo.join("typst/rastrum/typst.toml")).ok()?;
     let line = text.lines().find(|l| l.trim_start().starts_with("version"))?;
@@ -230,6 +320,7 @@ pub fn describe(env: &Env, a: &Action) -> String {
     match a {
         Action::Run { program, args, .. } => format!("run   {program} {}", args.join(" ")),
         Action::Link { src, dst } => format!("link  {} → {}", env.show(dst), env.show(src)),
+        Action::CopyTree { src, dst } => format!("copy  {} → {}", env.show(src), env.show(dst)),
         Action::Copy { src, dst, keep } => {
             format!("copy  {} → {}{}", env.show(src), env.show(dst), if *keep { " (unless it exists)" } else { "" })
         }

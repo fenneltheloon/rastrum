@@ -7,3 +7,8 @@ docs/book/
 crates/*/bundled/
 # The picture in the Typst package's README.
 !typst/rastrum/images/*.png
+# The desktop editor's icons.
+!crates/rastrum-editor/packaging/*.png
+!docs/images/*.png
+# Built for the installers.
+editors/rastrum.vsix

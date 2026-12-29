@@ -6,9 +6,13 @@ use std::process::Command;
 
 #[derive(Clone)]
 pub struct Env {
-    /// The Rastrum checkout the installer builds from.
+    /// The Rastrum checkout the installer builds from; when `bundle` is set,
+    /// the user's copy of the files in it.
     pub repo: PathBuf,
     pub home: PathBuf,
+    /// The files that come with the desktop editor: `bin/rastrum`, the Typst
+    /// package, the editor plugins and the documentation, all built.
+    pub bundle: Option<PathBuf>,
 }
 
 impl Env {
@@ -26,7 +30,36 @@ impl Env {
             return Err(format!("{} is not a Rastrum checkout", repo.display()));
         }
         let home = dirs::home_dir().ok_or("cannot find your home folder")?;
-        Ok(Env { repo, home })
+        Ok(Env { repo, home, bundle: None })
+    }
+
+    /// Install from the files that come with the desktop editor. They are
+    /// copied to the user's data folder first, since the application may be
+    /// moved, updated, or (an AppImage) only there while it runs.
+    pub fn bundled(bundle: PathBuf) -> Result<Env, String> {
+        let home = dirs::home_dir().ok_or("cannot find your home folder")?;
+        let mut env = Env { repo: PathBuf::new(), home, bundle: Some(strip_verbatim(bundle)) };
+        env.repo = env.share_dir();
+        Ok(env)
+    }
+
+    /// Where the installer keeps Rastrum's own files for this user.
+    pub fn share_dir(&self) -> PathBuf {
+        self.local_data_dir().join("rastrum")
+    }
+
+    /// Where the files to install can be read before anything has run.
+    pub fn source(&self) -> &Path {
+        self.bundle.as_deref().unwrap_or(&self.repo)
+    }
+
+    /// The folder `rastrum` goes to unless the user names one: cargo's, or
+    /// the user's own folder for programs.
+    pub fn default_bin(&self) -> PathBuf {
+        if self.bundle.is_none() {
+            return std::env::var_os("CARGO_HOME").map(PathBuf::from).unwrap_or_else(|| self.home.join(".cargo")).join("bin");
+        }
+        if cfg!(windows) { self.share_dir().join("bin") } else { self.home.join(".local/bin") }
     }
 
     /// `$XDG_CONFIG_HOME`, or `~/.config`: where Neovim, Helix and Zed keep
@@ -97,10 +130,33 @@ fn strip_verbatim(p: PathBuf) -> PathBuf {
     }
 }
 
+/// `PATH`, as the user's terminal has it. A program started from the macOS
+/// Dock or a Linux menu may get a shorter one, without Homebrew or cargo.
+pub fn search_path() -> Option<std::ffi::OsString> {
+    static PATH: std::sync::OnceLock<Option<std::ffi::OsString>> = std::sync::OnceLock::new();
+    PATH.get_or_init(|| {
+        let own = std::env::var_os("PATH");
+        if cfg!(windows) || std::io::IsTerminal::is_terminal(&std::io::stdin()) {
+            return own;
+        }
+        let shell = std::env::var_os("SHELL")?;
+        let out = Command::new(shell).args(["-lc", "printf '\\n%s' \"$PATH\""]).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output().ok();
+        let theirs = out.filter(|o| o.status.success()).and_then(|o| String::from_utf8(o.stdout).ok()).and_then(|t| t.lines().last().map(str::to_string)).unwrap_or_default();
+        let mut dirs: Vec<PathBuf> = std::env::split_paths(&theirs).filter(|p| p.is_absolute()).collect();
+        for p in own.iter().flat_map(std::env::split_paths) {
+            if !dirs.contains(&p) {
+                dirs.push(p);
+            }
+        }
+        std::env::join_paths(dirs).ok().or(own)
+    })
+    .clone()
+}
+
 /// The full path of a program on `PATH` (with `PATHEXT` on Windows, so that
 /// `code` finds `code.cmd`).
 pub fn which(name: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
+    let path = search_path()?;
     let exts: Vec<String> = if cfg!(windows) {
         std::env::var("PATHEXT")
             .unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into())
@@ -145,7 +201,7 @@ pub fn version_of(program: &Path) -> Option<String> {
 
 /// Whether `dir` is one of the folders on `PATH`.
 pub fn on_path(dir: &Path) -> bool {
-    let Some(path) = std::env::var_os("PATH") else { return false };
+    let Some(path) = search_path() else { return false };
     let dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
     std::env::split_paths(&path).any(|p| p.canonicalize().unwrap_or(p) == dir)
 }
