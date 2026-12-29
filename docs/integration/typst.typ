@@ -206,8 +206,8 @@ with the `font`, `styles` and `scope` you render the systems with, if any:
 #table(
   columns: 2,
   table.header([Function], [Purpose]),
-  [`render-system(sys, staff-space:, styles:, font:, style:, scopes:, scope:)`],
-  [one system as a box; `scopes` is `data.scopes` (the rules)],
+  [`render-system(sys, staff-space:, styles:, font:, style:, scopes:, scope:, spread: 0)`],
+  [one system as a box; `scopes` is `data.scopes` (the rules), and `spread` moves its staves apart, in staff spaces between two parts, or closes them up, from 0 to -1 (as close as they may be)],
   [`render-systems(data, staff-space: auto, system-gap: auto, styles:, font:, page-breaks: false, headings: true, scope:, title: none, split: false, id: 0)`],
   [all systems as blocks, with movement headings; `page-breaks: true` puts them on the engraving's own pages and #cross-link("/layout/spacing.typ", reference: <filling-the-page>)[fills each] (with `split: true`, as an array with the music of each page); on a page of `auto` width, headings are at least as wide as `title`, the title block above them],
   [`movement-heading(m, style:, font:, rules:, scope:, fit: none)`],

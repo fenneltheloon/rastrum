@@ -15,7 +15,7 @@ use crate::instruments::{Family, Notehead, StaffGrouping};
 use crate::model::{Bar, Dir, EvKind, Event, Mark, Score, Staff, TimeSig, TimeSymbol, Voice};
 use crate::pitch::{Frac, Key, FLAT_ORDER, SHARP_ORDER};
 use crate::measure::{Extent, Text};
-use crate::render::{markup_dynamics, text_width, Canvas, Drawn, Enclosure, InlineGlyphs, Output, PageOut, SystemOut, TextItem};
+use crate::render::{markup_dynamics, text_width, Canvas, Drawn, Enclosure, InlineGlyphs, Output, PageOut, Spread, SystemOut, TextItem};
 use crate::rules::FieldValue;
 use crate::salzedo::SignPlace;
 use crate::style::Style;
@@ -2876,7 +2876,12 @@ impl<'a> Engraver<'a> {
                 }
             }
         }
-        let mut centred: Vec<(Canvas, f64)> = vec![];
+        // Each with its place, and how far it moves when the system is spread.
+        let mut centred: Vec<(Canvas, f64, [f64; 2])> = vec![];
+        // How far each staff moves down when the staves are spread, for each
+        // staff space that a gap between two parts grows.
+        // And how far it could move up, with all staves as close as they may be.
+        let mut drop = vec![[0.0; 2]; staff_count];
 
         // Vertical stacking.
         let mut mids = vec![f64::NAN; staff_count];
@@ -2912,11 +2917,16 @@ impl<'a> Engraver<'a> {
                     for (lo, hi) in &bounds {
                         dist = dist.max(lo - hi);
                     }
+                    let share = self.spread_share(pi, si);
+                    let least = self.st.staves.least_gap.min(min_gap) + ph + half;
+                    // (Dynamics between two staves need the room they have.)
+                    let close = if share == 0.0 || !lines.is_empty() { 0.0 } else { dist - need.max(least) };
+                    drop[si] = [drop[pi][0] + share, drop[pi][1] + close];
                     for (l, (lo, hi)) in lines.into_iter().zip(bounds) {
                         // Centred between the staves' outer lines. Hairpins
                         // and letters are centred a little above the baseline.
                         let y = ((ph + dist - half) / 2.0 + DYNAMIC_MIDDLE).clamp(lo, (dist + hi).max(lo));
-                        centred.push((l, mids[pi] + y));
+                        centred.push((l, mids[pi] + y, [drop[pi][0] + share / 2.0, drop[pi][1]]));
                     }
                     mids[pi] + dist
                 }
@@ -2926,85 +2936,97 @@ impl<'a> Engraver<'a> {
         }
         for si in 0..staff_count {
             mids[si] = mids[lead[si]];
+            drop[si] = drop[lead[si]];
         }
-        let mut sys = Canvas::new();
-        for (si, c) in canvases.into_iter().enumerate() {
-            if let Some(c) = c {
-                sys.append(c, 0.0, mids[si]);
+        // On a page that is filled, staves may move apart too: what they
+        // carry moves with them, and the rest is drawn between them.
+        let [weight, close] = prev.map_or([0.0; 2], |last| drop[last]);
+        let spreads = weight > 0.0 && self.page.height_mm.is_some() && self.st.page.justify != "none" && (self.st.page.max_staff_spread > 0.0 || self.st.page.justify == "all");
+        // The whole system, with its staves `by` times as far down as the
+        // `k`th number of `drop` says.
+        let assemble = |k: usize, by: f64| {
+            let mids: Vec<f64> = mids.iter().zip(&drop).map(|(m, d)| m + d[k] * by).collect();
+            let mut sys = Canvas::new();
+            let staves = canvases.iter().enumerate().filter_map(|(si, c)| Some((c.as_ref()?, mids[si] - drop[si][k] * by, drop[si])));
+            for (c, y, drop) in staves.chain(centred.iter().map(|(c, y, d)| (c, *y, *d))) {
+                if spreads {
+                    sys.append_shifted(c.clone(), y, drop[k] * by);
+                } else {
+                    sys.append(c.clone(), 0.0, y);
+                }
             }
-        }
-        for (c, y) in centred {
-            sys.append(c, 0.0, y);
-        }
 
-        // Barlines and connections.
-        sys.in_color(Style::color(&self.st.barlines.color), |c| {
-            self.draw_barlines(c, plan, &mids, &main_vis, x0);
-            self.draw_ossia_barlines(c, plan, &mids, &vis, x0);
-        });
-        let t0 = s.measures[first_unit.first].start;
-        let start_vis: Vec<bool> = main_vis.iter().enumerate().map(|(i, v)| *v && places::there(&s.staves[i], t0)).collect();
-        self.draw_brackets(&mut sys, &mids, &start_vis, x0, t0);
-        for p in &s.parts {
-            // A player's staves for several instruments: each named.
-            let slots = self.slots(p, Some(&start_vis));
-            if !slots.is_empty() {
+            // Barlines and connections.
+            sys.in_color(Style::color(&self.st.barlines.color), |c| {
+                self.draw_barlines(c, plan, &mids, &main_vis, x0);
+                self.draw_ossia_barlines(c, plan, &mids, &vis, x0);
+            });
+            let t0 = s.measures[first_unit.first].start;
+            let start_vis: Vec<bool> = main_vis.iter().enumerate().map(|(i, v)| *v && places::there(&s.staves[i], t0)).collect();
+            self.draw_brackets(&mut sys, &mids, &start_vis, x0, t0);
+            for p in &s.parts {
+                // A player's staves for several instruments: each named.
+                let slots = self.slots(p, Some(&start_vis));
+                if !slots.is_empty() {
+                    let size = self.st.text.name_size;
+                    for (slot, name) in self.place_names(p, plan.first, t0, &slots) {
+                        let shown: Vec<usize> = p.staves.clone().filter(|&i| start_vis[i] && s.staves[i].place.as_ref().is_some_and(|x| x.slot == slot)).collect();
+                        let (Some(&a), Some(&b)) = (shown.first(), shown.last()) else { continue };
+                        let lines: Vec<&str> = name.split('\n').collect();
+                        let (a, b) = self.name_reach(&shown).unwrap_or((a, b));
+                        let cy = (mids[a] + mids[b]) / 2.0 + size * 0.33 - (lines.len() as f64 - 1.0) * size * 0.6;
+                        let fields = self.name_fields(p, plan.first, &name);
+                        sys.linked((a, 0, 0), Drawn::Part, |sys| sys.in_scope(self.scope_at(a, t0), |sys| sys.with_fields(&fields, |sys| {
+                            for (li, line) in lines.iter().enumerate() {
+                                sys.text(x0 - self.bracket_space() - 1.0, cy + li as f64 * size * 1.2, *line, size, "end", "normal", "name");
+                            }
+                        })));
+                    }
+                    continue;
+                }
+                // Divided staves: each named on its own.
+                if p.staves.clone().any(|i| main_vis[i] && s.staves[i].divisi.is_some()) {
+                    let size = self.st.text.name_size;
+                    for si in p.staves.clone().filter(|&i| main_vis[i]) {
+                        let Some(name) = self.divided_name(p, plan.first, t0, s.staves[si].divisi.unwrap_or(0)) else { continue };
+                        let lines: Vec<&str> = name.split('\n').collect();
+                        let cy = mids[si] + size * 0.33 - (lines.len() as f64 - 1.0) * size * 0.6;
+                        let fields = self.name_fields(p, plan.first, &name);
+                        sys.linked((si, 0, 0), Drawn::Part, |sys| sys.in_scope(self.scope_at(si, t0), |sys| sys.with_fields(&fields, |sys| {
+                            for (li, line) in lines.iter().enumerate() {
+                                sys.text(x0 - self.bracket_space() - 1.0, cy + li as f64 * size * 1.2, *line, size, "end", "normal", "name");
+                            }
+                        })));
+                    }
+                    continue;
+                }
+                let Some(name) = self.name_of(p, plan.first, s.measures[first_unit.first].start) else { continue };
+                let shown: Vec<usize> = p.staves.clone().filter(|&i| main_vis[i]).collect();
+                if shown.is_empty() {
+                    continue;
+                }
                 let size = self.st.text.name_size;
-                for (slot, name) in self.place_names(p, plan.first, t0, &slots) {
-                    let shown: Vec<usize> = p.staves.clone().filter(|&i| start_vis[i] && s.staves[i].place.as_ref().is_some_and(|x| x.slot == slot)).collect();
-                    let (Some(&a), Some(&b)) = (shown.first(), shown.last()) else { continue };
-                    let lines: Vec<&str> = name.split('\n').collect();
-                    let (a, b) = self.name_reach(&shown).unwrap_or((a, b));
-                    let cy = (mids[a] + mids[b]) / 2.0 + size * 0.33 - (lines.len() as f64 - 1.0) * size * 0.6;
-                    let fields = self.name_fields(p, plan.first, &name);
-                    sys.linked((a, 0, 0), Drawn::Part, |sys| sys.in_scope(self.scope_at(a, t0), |sys| sys.with_fields(&fields, |sys| {
-                        for (li, line) in lines.iter().enumerate() {
-                            sys.text(x0 - self.bracket_space() - 1.0, cy + li as f64 * size * 1.2, *line, size, "end", "normal", "name");
-                        }
-                    })));
+                let top = mids[shown[0]];
+                let bot = mids[*shown.last().unwrap()];
+                let lines: Vec<&str> = name.split('\n').collect();
+                sys.scope = self.scope_at(shown[0], t0);
+                let fields = self.name_fields(p, plan.first, &name);
+                let (a, b) = self.name_reach(&shown).unwrap_or((shown[0], shown[0]));
+                let cy = (mids[a] + mids[b]) / 2.0 + size * 0.33 - (lines.len() as f64 - 1.0) * size * 0.6;
+                sys.linked((shown[0], 0, 0), Drawn::Part, |sys| sys.with_fields(&fields, |sys| {
+                    for (li, line) in lines.iter().enumerate() {
+                        sys.text(x0 - self.bracket_space() - 1.0, cy + li as f64 * size * 1.2, *line, size, "end", "normal", "name");
+                    }
+                }));
+                if p.tacet && plan.first {
+                    let x = x0 + (x_end - x0) / 2.0;
+                    sys.text(x, (top + bot) / 2.0 + 0.7, self.st.movements.tacet_text.clone(), self.st.text.name_size, "middle", "italic", "tacet");
                 }
-                continue;
+                sys.scope = 0;
             }
-            // Divided staves: each named on its own.
-            if p.staves.clone().any(|i| main_vis[i] && s.staves[i].divisi.is_some()) {
-                let size = self.st.text.name_size;
-                for si in p.staves.clone().filter(|&i| main_vis[i]) {
-                    let Some(name) = self.divided_name(p, plan.first, t0, s.staves[si].divisi.unwrap_or(0)) else { continue };
-                    let lines: Vec<&str> = name.split('\n').collect();
-                    let cy = mids[si] + size * 0.33 - (lines.len() as f64 - 1.0) * size * 0.6;
-                    let fields = self.name_fields(p, plan.first, &name);
-                    sys.linked((si, 0, 0), Drawn::Part, |sys| sys.in_scope(self.scope_at(si, t0), |sys| sys.with_fields(&fields, |sys| {
-                        for (li, line) in lines.iter().enumerate() {
-                            sys.text(x0 - self.bracket_space() - 1.0, cy + li as f64 * size * 1.2, *line, size, "end", "normal", "name");
-                        }
-                    })));
-                }
-                continue;
-            }
-            let Some(name) = self.name_of(p, plan.first, s.measures[first_unit.first].start) else { continue };
-            let shown: Vec<usize> = p.staves.clone().filter(|&i| main_vis[i]).collect();
-            if shown.is_empty() {
-                continue;
-            }
-            let size = self.st.text.name_size;
-            let top = mids[shown[0]];
-            let bot = mids[*shown.last().unwrap()];
-            let lines: Vec<&str> = name.split('\n').collect();
-            sys.scope = self.scope_at(shown[0], t0);
-            let fields = self.name_fields(p, plan.first, &name);
-            let (a, b) = self.name_reach(&shown).unwrap_or((shown[0], shown[0]));
-            let cy = (mids[a] + mids[b]) / 2.0 + size * 0.33 - (lines.len() as f64 - 1.0) * size * 0.6;
-            sys.linked((shown[0], 0, 0), Drawn::Part, |sys| sys.with_fields(&fields, |sys| {
-                for (li, line) in lines.iter().enumerate() {
-                    sys.text(x0 - self.bracket_space() - 1.0, cy + li as f64 * size * 1.2, *line, size, "end", "normal", "name");
-                }
-            }));
-            if p.tacet && plan.first {
-                let x = x0 + (x_end - x0) / 2.0;
-                sys.text(x, (top + bot) / 2.0 + 0.7, self.st.movements.tacet_text.clone(), self.st.text.name_size, "middle", "italic", "tacet");
-            }
-            sys.scope = 0;
-        }
+            sys
+        };
+        let sys = assemble(0, 0.0);
 
         let top = sys.min_y.min(0.0) - 0.5;
         let bottom = sys.max_y + 0.5;
@@ -3014,7 +3036,19 @@ impl<'a> Engraver<'a> {
         // Normalize so that the system's top is y = 0.
         let mut norm = Canvas::new();
         norm.append(sys, 0.0, -top);
-        let svg = norm.to_svg(width, 0.0, height, self.o.embed_text, &self.st.text.font);
+        let mut svg = norm.to_svg(width, 0.0, height, self.o.embed_text, &self.st.text.font);
+        let spread = spreads.then(|| {
+            // Everything moves in proportion: a second drawing says how far.
+            const BY: f64 = 100.0;
+            // (How fast they close up too: that is the same the other way.)
+            let far = |k: usize, high: f64| {
+                let mut far = Canvas::new();
+                far.append(assemble(k, BY), 0.0, -top);
+                let svg = far.to_svg(width, 0.0, height + high * BY, self.o.embed_text, &self.st.text.font);
+                (far, svg)
+            };
+            Spread::between(&mut svg, &mut norm, [(weight, Some(far(0, weight))), (close, (close > 0.0).then(|| far(1, close)))], BY)
+        });
         let mut glyphs = BTreeMap::new();
         for t in norm.texts.iter().filter(|t| t.markup && SymbolKind::is_role(t.role)) {
             for g in t.text.split("#cs-glyph(\"").skip(1).filter_map(|r| r.split('"').next()) {
@@ -3040,6 +3074,23 @@ impl<'a> Engraver<'a> {
             }),
             keep_with_next: s.measures[m_last].split_end && self.o.is_part_score(),
             air,
+            spread: spread.flatten(),
+        }
+    }
+
+    /// How much of the room that filling a page puts between two staves goes
+    /// between staves `a` and `b`, one below the other, against the staves
+    /// of two parts: more where the instrument family changes, less inside a
+    /// part, which should stay easy to read as one (Gould, p. 488), and none
+    /// between an ossia and its staff.
+    fn spread_share(&self, a: usize, b: usize) -> f64 {
+        let (x, y) = (&self.s.staves[a], &self.s.staves[b]);
+        if x.part == y.part {
+            if x.ossia.is_some() || y.ossia.is_some() { 0.0 } else { 0.5 }
+        } else if self.s.parts[x.part].family != self.s.parts[y.part].family {
+            1.5
+        } else {
+            1.0
         }
     }
 
