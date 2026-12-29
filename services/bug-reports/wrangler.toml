@@ -3,6 +3,11 @@
 name = "rastrum-bug-reports"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
+# Only here: the issues link to the files under this address, and the editors
+# in use have it built in (url.txt), so it has to stay.
+routes = [{ pattern = "bug-reports.rastrum-engraver.org", custom_domain = true }]
+workers_dev = false
+preview_urls = false
 
 [vars]
 GITHUB_REPO = "fenneltheloon/rastrum"
