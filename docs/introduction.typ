@@ -1,7 +1,12 @@
 #import "/docs/book.typ": book-page
 #import "/docs/templates/rastrum.typ": *
 
-#show: book-page.with(title: "Rastrum")
+#show: book-page.with(
+  title: "Rastrum",
+  description: "A music markup language and an engraver: write music as plain text, and Rastrum lays it out with the care of a hand-engraved score.",
+)
+
+#logo()
 
 Rastrum is a music markup language and an engraver. You write music as plain
 text, and Rastrum lays it out with the care of a hand-engraved score: SMuFL

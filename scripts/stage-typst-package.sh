@@ -36,7 +36,7 @@ if [ -n "$tag" ] && [ -f "$root/scripts/universe/$tag.patch" ]; then
 fi
 if grep -q '"rastrum.sublime-syntax"' "$dst/lib.typ"; then code rastrum.sublime-syntax > "$dst/rastrum.sublime-syntax"; fi
 sed "s/^version *=.*/version = \"$version\"/" "$src/typst.toml" > "$dst/typst.toml"
-cp "$src/images/minuet.png" "$dst/images/"
+cp "$src"/images/* "$dst/images/"
 
 # The README's table, a function to a row that starts "| `name", without the
 # functions lib.typ does not define.

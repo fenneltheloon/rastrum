@@ -1,5 +1,10 @@
 # Rastrum
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/logo/rastrum-logo-plan-dark.svg">
+  <img src="assets/logo/rastrum-logo-plan.svg" alt="The Rastrum logo: rows of code run into a five-nibbed staff pen, the r of the name, and come out as engraved music" width="720">
+</picture>
+
 A music markup language and engraving engine written in Rust and built on Typst.
 Scores can be embedded in any Typst document or typeset as standalone PDF, SVG or PNG, or exported as MusicXML.
 Notation is drawn with the SMuFL font [Bravura](https://github.com/steinbergmedia/bravura), or any other SMuFL font you point it at (`#set music(font: "Leland")`).
