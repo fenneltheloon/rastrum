@@ -122,6 +122,8 @@
     ("#show\\s-+[[:alpha:]-]+\\.\\(where\\)(" 1 font-lock-function-name-face)
     ("@[[:alnum:]_][[:alnum:]_-]*" . font-lock-constant-face)
     ("\\([[:alpha:]_][[:alnum:]_-]*\\)\\s-*:" 1 'font-lock-property-name-face)
+    ;; `#beamgroups(8: 6, 16: 4)': a note value as a name.
+    ("[(,]\\s-*\\(8\\|16\\|32\\|64\\|128\\)\\s-*:\\s-" 1 'font-lock-property-name-face)
     (":|:\\|:|\\||[|.:!]?" . font-lock-builtin-face)
     ("\\_<[rRsS]\\(?:0\\|1\\|2\\|4\\|8\\|16\\|32\\|64\\|128\\)?\\.*\\(?:\\*[0-9]+\\)?\\_>" . font-lock-builtin-face)
     ("\\_<[0-9]+\\(?:\\.[0-9]+\\)?\\(?:pt\\|mm\\|cm\\|in\\|em\\|deg\\|rad\\)\\_>" 0 'font-lock-number-face))

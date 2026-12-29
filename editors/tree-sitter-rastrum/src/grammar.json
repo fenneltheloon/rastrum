@@ -388,8 +388,17 @@
         "type": "PREC",
         "value": 2,
         "content": {
-          "type": "PATTERN",
-          "value": "[A-Za-z_][A-Za-z0-9_-]*\\s*:"
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "PATTERN",
+              "value": "[A-Za-z_][A-Za-z0-9_-]*\\s*:"
+            },
+            {
+              "type": "PATTERN",
+              "value": "(8|16|32|64|128)[ \\t]*:[ \\t]"
+            }
+          ]
         }
       }
     },
