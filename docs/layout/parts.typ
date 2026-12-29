@@ -42,6 +42,10 @@ A part score's pages are laid out as in Dorico's part layouts:
   full score, and the copyright line at the foot.
 - The systems have no instrument names before them: the reader knows which
   part they hold.
+- The first system, and the first of every movement, is indented by 6 staff
+  spaces, as Gould advises. `#set part(layout: (first-indent: 0))` turns that
+  off: see
+  #cross-link("/layout/templates.typ", reference: <first-system-indent>)[Indent of the first system].
 - On every later page, a small running header in the middle of the top margin
   gives the part's name and the title, and the page number is in the outer top
   corner: on the right of a right-hand page and on the left of a left-hand one.
