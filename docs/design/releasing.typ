@@ -61,6 +61,7 @@ compressed, most of it fonts.
 
 + The #emph[Release] workflow (`.github/workflows/release.yml`) checks that
   the tag matches the workspace version, builds `rastrum`
+  with and without Typst, and the installer that `install.sh` downloads,
   for Linux (x86-64, ARM64), macOS (Intel, Apple silicon) and Windows
   (x86-64, ARM64), zips the Typst package, makes the desktop editor's
   #link(<the-desktop-editors-installers>)[installers] for the same systems, and creates the GitHub release for the
@@ -90,6 +91,8 @@ people know:
   table.header([File], [What it is]),
   [`rastrum-editor-0.2.0-macos-apple-silicon.dmg`], [an installer of the desktop editor],
   [`rastrum-cli-0.2.0-windows-x64.zip`], [the `rastrum` command],
+  [`rastrum-cli-slim-0.2.0-windows-x64.zip`], [the command without Typst in it, for those who have their own],
+  [`rastrum-install-0.2.0-windows-x64.zip`], [the installer that `install.sh` and `install.ps1` download],
   [`rastrum-typst-package-0.2.0.zip`], [the Typst package],
   [`rastrum-docs.tar.gz`], [this book. No version: `install.sh` downloads it from the latest release by this name],
 )
@@ -105,6 +108,15 @@ of files without publishing them:
 ```sh
 scripts/github-release.sh v0.2.0 dist --dry-run
 ```
+
+`install.sh` and the installer find the files through the latest release's
+`SHA256SUMS.txt`: it has their names, which hold the version, and the checksums.
+So changing the names, or `scripts/system-name.sh`, needs the same change in
+`install.sh`, `install.ps1` and `crates/rastrum-install/src/release.rs`.
+`scripts/try-install.sh` makes such a release on your own computer out of what
+`package.sh` built, and installs from it with cargo out of reach. The
+#emph[Desktop editor] workflow runs it on each system. The variable `RASTRUM_RELEASES` tells
+the scripts and the installer to use another address than GitHub's.
 
 Installers that are not from a release, such as a pull request's, have the
 commit in their version: `0.1.0-dev-7fc5109`.
@@ -137,7 +149,7 @@ An installer holds the editor and a folder, `rastrum-files`, with what its
 setup window installs: the `rastrum` command with and without Typst, the Typst
 package, the plugins for other editors with the VS Code extension built, and
 this book. `rastrum-install` plans both installations: from a checkout it
-builds (see #cross-link("/getting-started/installation.typ", reference: <what-gets-compiled>)[What gets compiled]), and from these files it copies. An option added there needs a place in
+downloads the programs of the latest release, or builds them if asked to (see #cross-link("/getting-started/installation.typ", reference: <what-gets-compiled>)[What gets compiled]), and from these files it copies. An option added there needs a place in
 the terminal interface (`tui.rs`), and in the editor's `setup.rs` if it can
 be done without a checkout.
 

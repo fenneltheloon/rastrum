@@ -8,6 +8,7 @@ use std::sync::mpsc;
 use crate::env::{self, Env};
 use crate::fonts::{Download, Kind};
 use crate::plan::{Action, Plan};
+use crate::release;
 
 /// How a step ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -75,6 +76,10 @@ fn run_action(env: &Env, action: &Action, log: &dyn Fn(String)) -> Result<Outcom
             let src = built.ok_or_else(|| format!("cargo did not say where it built {bin}"))?;
             replace_file(&src, dst)?;
             log(format!("installed {}", dst.display()));
+            Ok(Outcome::Done)
+        }
+        Action::Release { program, dst } => {
+            release::install(env, &release::releases(), *program, dst, log)?;
             Ok(Outcome::Done)
         }
         Action::CopyTree { src, dst } => {
@@ -227,7 +232,7 @@ fn run_program(program: &str, args: &[String], cwd: &Path, take: &mut dyn FnMut(
 }
 
 /// Copy a program or another file over `dst`.
-fn replace_file(src: &Path, dst: &Path) -> Result<(), String> {
+pub(crate) fn replace_file(src: &Path, dst: &Path) -> Result<(), String> {
     make_parent(dst)?;
     // Under another name first: a program that is running cannot be
     // written to, but it can be replaced.
@@ -238,32 +243,36 @@ fn replace_file(src: &Path, dst: &Path) -> Result<(), String> {
         .map_err(|e| format!("cannot copy {} to {}: {e}", src.display(), dst.display()))
 }
 
-/// Download a file with curl (part of Windows and macOS) or wget. It gets its
-/// name only once it is complete and its checksum is right.
-fn download(d: &Download, log: &dyn Fn(String)) -> Result<(), String> {
-    let url = d.file.url();
-    let name = d.dst.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    let part = d.dst.with_file_name(format!("{name}.part"));
+/// Download `url` to the file `to` with curl (part of Windows and macOS) or wget.
+pub(crate) fn fetch(url: &str, to: &Path, log: &dyn Fn(String)) -> Result<(), String> {
     let (exe, args): (_, &[&str]) = if let Some(curl) = env::which("curl") {
         (curl, &["--fail", "--location", "--silent", "--show-error", "--retry", "3", "--connect-timeout", "30", "--output"])
     } else if let Some(wget) = env::which("wget") {
         (wget, &["-nv", "-t", "3", "-T", "30", "-O"])
     } else {
-        return Err("downloading fonts needs `curl` or `wget`, and neither was found on PATH".into());
+        return Err("downloading needs `curl` or `wget`, and neither was found on PATH".into());
     };
     log(format!("downloading {url}"));
-    let result = (|| {
-        let out = Command::new(&exe).args(args).arg(&part).arg(&url).stdin(Stdio::null()).output().map_err(|e| format!("cannot run {}: {e}", exe.display()))?;
-        if !out.status.success() {
-            let err = String::from_utf8_lossy(&out.stderr);
-            let why = err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("no connection?").trim().to_string();
-            return Err(format!("cannot download {name}: {why}"));
-        }
+    let out = Command::new(&exe).args(args).arg(to).arg(url).stdin(Stdio::null()).output().map_err(|e| format!("cannot run {}: {e}", exe.display()))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let err = String::from_utf8_lossy(&out.stderr);
+    let why = err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("no connection?").trim();
+    Err(format!("cannot download {}: {why}", url.rsplit('/').next().unwrap_or(url)))
+}
+
+/// Download a font file. It gets its name only once it is complete and its
+/// checksum is right.
+fn download(d: &Download, log: &dyn Fn(String)) -> Result<(), String> {
+    let name = d.dst.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let part = d.dst.with_file_name(format!("{name}.part"));
+    let result = fetch(&d.file.url(), &part, log).and_then(|()| {
         if !d.file.is_at(&part) {
             return Err(format!("the download of {name} is damaged (its checksum is wrong): try again"));
         }
         std::fs::rename(&part, &d.dst).map_err(|e| format!("cannot write {}: {e}", d.dst.display()))
-    })();
+    });
     match result {
         Ok(()) => log(format!("installed {}", d.dst.display())),
         Err(_) => drop(std::fs::remove_file(&part)),
@@ -319,7 +328,7 @@ pub fn set_block(text: &str, comment: &str, body: &str, unless: Option<&str>) ->
     Some(out)
 }
 
-fn make_parent(p: &Path) -> Result<(), String> {
+pub(crate) fn make_parent(p: &Path) -> Result<(), String> {
     match p.parent() {
         Some(dir) => std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display())),
         None => Ok(()),
@@ -408,7 +417,7 @@ mod tests {
         let env = Env { repo: dir.join("share"), home: dir.clone(), bundle: Some(bundle) };
         let typst = TypstInfo::detect(&env);
         assert!(!typst.slim_build, "this bundle has no build without Typst");
-        let options = Options { build: true, typst: TypstSource::Embedded, root: Some(dir.join("root")), bin: None, typst_package: false, rebuild_plugin: true, desktop_editor: true, docs: true, languages: vec![], music_fonts: vec![], editors: vec![] };
+        let options = Options { build: true, typst: TypstSource::Embedded, root: Some(dir.join("root")), bin: None, typst_package: false, rebuild_plugin: true, compile: true, desktop_editor: true, docs: true, languages: vec![], music_fonts: vec![], editors: vec![] };
         let plan = plan::build(&env, &options, &typst);
         assert!(!plan.steps.iter().any(|s| matches!(&s.action, Action::Build { .. }) || matches!(&s.action, Action::Run { program, .. } if program == "cargo")));
         for _ in 0..2 {

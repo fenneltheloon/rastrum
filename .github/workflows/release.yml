@@ -1,5 +1,5 @@
-# Builds the `rastrum` command and the desktop editor's installers for Linux,
-# macOS and Windows and attaches them, the Typst package and the book to a
+# Builds the `rastrum` command, the program that install.sh downloads and the
+# desktop editor's installers for Linux, macOS and Windows and attaches them, the Typst package and the book to a
 # GitHub release.
 #
 # Pushing a tag such as `v0.2.0` builds that tag and creates its release
@@ -74,20 +74,18 @@ jobs:
       - name: Build and package
         shell: bash
         run: |
-          mkdir dist
+          exe=${{ runner.os == 'Windows' && '.exe' || '' }}
           for target in ${{ matrix.targets }}; do
             rustup target add "$target"
-            cargo build --release --locked -p rastrum-cli --target "$target"
-            name="rastrum-cli-${TAG#v}-$(scripts/system-name.sh "$target")"
-            mkdir "$name"
-            cp README.md LICENSE "$name/"
-            if [ "${{ runner.os }}" = Windows ]; then
-              cp "target/$target/release/rastrum.exe" "$name/"
-              7z a -tzip "dist/$name.zip" "$name" > /dev/null
-            else
-              cp "target/$target/release/rastrum" "$name/"
-              tar czf "dist/$name.tar.gz" "$name"
-            fi
+            out="target/$target/release"
+            end="${TAG#v}-$(scripts/system-name.sh "$target")"
+            # Without Typst in it, then with it, and the program that
+            # install.sh downloads to install the others.
+            cargo build --release --locked -p rastrum-cli --no-default-features --target "$target"
+            scripts/package-program.sh "rastrum-cli-slim-$end" "$out/rastrum$exe" "rastrum$exe" dist
+            cargo build --release --locked -p rastrum-cli -p rastrum-install --target "$target"
+            scripts/package-program.sh "rastrum-cli-$end" "$out/rastrum$exe" "rastrum$exe" dist
+            scripts/package-program.sh "rastrum-install-$end" "$out/rastrum-install$exe" "rastrum-install$exe" dist
           done
 
       - uses: actions/upload-artifact@v4

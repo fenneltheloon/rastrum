@@ -15,6 +15,10 @@ on:
       - "services/bug-reports/url.txt"
       - "scripts/stage-typst-package.sh"
       - "scripts/system-name.sh"
+      - "scripts/package-program.sh"
+      - "scripts/try-install.sh"
+      - "install.sh"
+      - "install.ps1"
       - ".github/workflows/desktop.yml"
   pull_request:
     paths:
@@ -24,6 +28,10 @@ on:
       - "services/bug-reports/url.txt"
       - "scripts/stage-typst-package.sh"
       - "scripts/system-name.sh"
+      - "scripts/package-program.sh"
+      - "scripts/try-install.sh"
+      - "install.sh"
+      - "install.ps1"
       - ".github/workflows/desktop.yml"
   workflow_dispatch:
   workflow_call:
@@ -154,12 +162,23 @@ jobs:
       - name: Test
         run: cargo test --release --locked -p rastrum-editor -p rastrum-install --target ${{ matrix.target }}
 
+      # The AppImage takes these from this machine.
+      - name: Install the libraries that go in the AppImage
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q libxkbcommon0 libxkbcommon-x11-0 libxcb-xkb1
+
       - name: Make the installers
         run: crates/rastrum-editor/packaging/package.sh --target ${{ matrix.target }}
 
       # Install it as a user would, open a score and take a picture.
       - name: Try the installed editor
         run: crates/rastrum-editor/packaging/try.sh
+
+      # And from a release, as install.sh does, without Rust.
+      - name: Try install.sh
+        run: |
+          cargo build --release --locked -p rastrum-install --target ${{ matrix.target }}
+          scripts/try-install.sh ${{ matrix.target }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -6,7 +6,7 @@ use std::process::Command;
 
 #[derive(Clone)]
 pub struct Env {
-    /// The Rastrum checkout the installer builds from; when `bundle` is set,
+    /// The Rastrum checkout the installer installs from; when `bundle` is set,
     /// the user's copy of the files in it.
     pub repo: PathBuf,
     pub home: PathBuf,
@@ -19,8 +19,12 @@ impl Env {
     pub fn new(repo: Option<PathBuf>) -> Result<Env, String> {
         let repo = match repo {
             Some(r) => r,
-            // The installer is built from the repository it installs.
-            None => Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."),
+            // install.sh names it for the installer it downloads. One that is
+            // compiled is built from the repository it installs.
+            None => match std::env::var_os("RASTRUM_REPO") {
+                Some(r) => PathBuf::from(r),
+                None => Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."),
+            },
         };
         let repo = repo
             .canonicalize()
@@ -53,14 +57,18 @@ impl Env {
         self.bundle.as_deref().unwrap_or(&self.repo)
     }
 
-    /// The folder `rastrum` goes to unless the user names one: cargo's, or
-    /// the user's own folder for programs.
+    /// The folder `rastrum` goes to unless the user names one: cargo's, if
+    /// Rust is installed and there is no bundle, or the user's own folder for
+    /// programs. Without Rust, cargo's would not be on `PATH`.
     pub fn default_bin(&self) -> PathBuf {
         if self.bundle.is_none() {
             if let Some(root) = std::env::var_os("CARGO_INSTALL_ROOT") {
                 return PathBuf::from(root).join("bin");
             }
-            return std::env::var_os("CARGO_HOME").map(PathBuf::from).unwrap_or_else(|| self.home.join(".cargo")).join("bin");
+            let cargo = std::env::var_os("CARGO_HOME").map(PathBuf::from).unwrap_or_else(|| self.home.join(".cargo")).join("bin");
+            if cargo.is_dir() || which("cargo").is_some() {
+                return cargo;
+            }
         }
         if cfg!(windows) { self.share_dir().join("bin") } else { self.home.join(".local/bin") }
     }
