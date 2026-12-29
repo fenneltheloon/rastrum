@@ -45,10 +45,7 @@ case "$(uname -s)" in
     RASTRUM_EDITOR_CONFIG="$config" settings true light
     open -a /Applications/Rastrum.app "$work/minuet.ras"
     sleep 15
-    sample rastrum-editor 2 -file "$shots/opened.txt" > /dev/null || true
     screencapture -x "$shots/opened.png"
-    sleep 20
-    screencapture -x "$shots/later.png"
     pkill rastrum-editor
     sleep 5
     RASTRUM_EDITOR_CONFIG="$config" settings false dark
