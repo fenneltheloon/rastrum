@@ -37,18 +37,23 @@ case "$(uname -s)" in
     codesign --verify --verbose /Applications/Rastrum.app
     test -f /Applications/Rastrum.app/Contents/Resources/rastrum-files/docs/index.html
     /Applications/Rastrum.app/Contents/Resources/rastrum-files/bin/rastrum --version
-    # As the Finder opens a score. `open` keeps the environment out, and
-    # takes a while to know a new application by its name.
+    # As the Finder opens a score: by a message to the application. The path
+    # is for `open`, which takes a while to know a new application by name.
+    unset RASTRUM_EDITOR_CONFIG
     config="$HOME/Library/Application Support/rastrum"
     mkdir -p "$config"
     RASTRUM_EDITOR_CONFIG="$config" settings true light
     open -a /Applications/Rastrum.app "$work/minuet.ras"
-    sleep 20
+    sleep 15
+    sample rastrum-editor 2 -file "$shots/opened.txt" > /dev/null || true
     screencapture -x "$shots/opened.png"
+    sleep 20
+    screencapture -x "$shots/later.png"
     pkill rastrum-editor
+    sleep 5
     RASTRUM_EDITOR_CONFIG="$config" settings false dark
-    open -a /Applications/Rastrum.app
-    sleep 12
+    open -a /Applications/Rastrum.app "$work/minuet.ras"
+    sleep 15
     screencapture -x "$shots/setup.png"
     pkill rastrum-editor
     ;;
