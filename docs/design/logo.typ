@@ -1,7 +1,10 @@
 #import "/docs/book.typ": book-page
 #import "/docs/templates/rastrum.typ": *
 
-#show: book-page.with(title: "The logo")
+#show: book-page.with(
+  title: "The logo",
+  description: "The Rastrum logo, its files and its accent color.",
+)
 
 A rastrum is the five-nibbed pen that rules a staff. In the logo it stands for
 the r of the name: rows of code run into it, and come out as a staff. The word
@@ -39,3 +42,11 @@ svg.rastrum-logo { color: #b0352b; }
 
 An `<img>` keeps the color written in the file. In the `-mono` files, `color`
 sets the whole logo. Ink, brass and wood stay the same with any accent.
+
+= The book's colors
+<the-books-colors>
+This site takes its colors from the logo: ink on near-white paper, layout blue
+for links and the current page, brass for the rule under the header, and
+rosewood for text in code. They are set in `docs/templates/rastrum.css`, and in
+the code themes next to it, `rastrum-light.tmTheme` and
+`rastrum-dark.tmTheme`.
