@@ -76,14 +76,16 @@ each player. What the file does not say is worked out from the notes:
 - #strong[Rhythm.] Each beat is divided as its notes fit best, in halves,
   quarters, or as a triplet, quintuplet and so on. Notes that cross a beat
   that has to be seen are tied. Short gaps between notes, as sequencers leave
-  them, are not written as rests.
+  them, are not written as rests, and notes that all sound for a part of their
+  length are written with the whole of it.
 - #strong[Voices.] Notes that overlap are written in up to four voices on a staff.
 - #strong[Spelling.] Accidentals follow the key: raised notes in rising lines, lowered ones in
   falling lines, and the raised leading note of a minor key. If the file has no
-  key signature, the key that fits the notes best is used.
+  key signature, or only a C major that its notes do not fit, the key that fits
+  them best is used.
 - #strong[Dynamics] are written if the velocities are those a notation
   program gives them. Velocities as played by hand are left out.
-- #strong[Also read]: meters, a pickup bar, tempos that last a bar or more, lyrics, markers (as rehearsal marks), title and copyright.
+- #strong[Also read]: meters, a pickup bar, tempos that last a bar or more, lyrics, markers (as rehearsal marks, unless there is one every bar or so), title and copyright.
 
 The command says what it had to guess and what it left out.
 

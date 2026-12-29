@@ -30,10 +30,24 @@ pub(super) fn name(k: Key) -> String {
     format!("{}{sign} {}", STEP_NAMES[k.tonic.step as usize], if k.mode == Mode::Minor { "minor" } else { "major" })
 }
 
+/// The part of the music that needs accidentals in a key.
+pub(super) fn accidentals(key: Key, notes: impl Iterator<Item = (u8, f64)>) -> f64 {
+    let tonic = (7 * key.fifths() as i32).rem_euclid(12);
+    let (mut out, mut all) = (0.0, 0.0);
+    for (k, len) in notes {
+        let len = len.min(4.0);
+        all += len;
+        if ![0, 2, 4, 5, 7, 9, 11].contains(&(k as i32 - tonic).rem_euclid(12)) {
+            out += len;
+        }
+    }
+    out / f64::max(all, 1e-9)
+}
+
 /// The key whose notes these are most like: keys with how long they sound.
 /// The weights are Krumhansl and Kessler's, of how well each note of the
 /// scale fits its key.
-pub(super) fn likely_key(notes: impl Iterator<Item = (u8, f64)>) -> Option<Key> {
+pub(super) fn likely_key(notes: impl Iterator<Item = (u8, f64)>, (first, last): (u8, u8)) -> Option<Key> {
     const MAJOR: [f64; 12] = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
     const MINOR: [f64; 12] = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
     let mut heard = [0.0; 12];
@@ -58,7 +72,9 @@ pub(super) fn likely_key(notes: impl Iterator<Item = (u8, f64)>) -> Option<Key> 
     let keys = (-5..=6).flat_map(|f: i32| [(f, false), (f, true)]);
     let fit = |(f, minor): (i32, bool)| {
         let tonic = (7 * (f + if minor { 3 } else { 0 })).rem_euclid(12) as usize;
-        alike(if minor { &MINOR } else { &MAJOR }, tonic)
+        // Music often starts, and mostly ends, on the tonic in the bass.
+        let on = |k: u8, much: f64| if k as usize % 12 == tonic { much } else { 0.0 };
+        alike(if minor { &MINOR } else { &MAJOR }, tonic) + on(first, 0.05) + on(last, 0.1)
     };
     keys.max_by(|a, b| fit(*a).total_cmp(&fit(*b))).map(|(f, m)| key(f, m))
 }

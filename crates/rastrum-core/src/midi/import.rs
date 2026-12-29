@@ -25,7 +25,7 @@ use crate::model::TimeSig;
 use crate::musicxml::sounds;
 use crate::pitch::Frac;
 use crate::write::{self, Barline, Imported, Line, Part, Piece, Staff, Tone, Verse};
-use rhythm::Grid;
+use rhythm::{Grid, Timing};
 use voices::Chord;
 
 /// More bars than any piece has: a file that asks for more is broken.
@@ -113,15 +113,36 @@ pub fn import(bytes: &[u8]) -> Result<Imported, String> {
             }
         }
     }
-    if keys.is_empty() {
+    // The lowest of the first notes, and of the last.
+    let sung = || sources.iter().filter(|s| !s.drums()).flat_map(|s| &s.notes);
+    let first = sung().min_by(|a, b| a.start.total_cmp(&b.start).then(a.key.cmp(&b.key))).map_or(0, |n| n.key);
+    let last = sung().max_by(|a, b| a.start.total_cmp(&b.start).then(b.key.cmp(&a.key))).map_or(0, |n| n.key);
+    let outer = (first, last);
+    let mut guess = keys.is_empty();
+    if let [(_, only)] = keys[..] {
+        // Programs that ask for no key write C major. It is not the key where
+        // another has far fewer accidentals.
+        let pitched = || sources.iter().filter(|s| !s.drums()).flat_map(|s| &s.notes).map(|n| (n.key, n.end - n.start));
+        if only == spelling::key(0, false) {
+            if let Some(likely) = spelling::likely_key(pitched(), outer) {
+                let (c, k) = (spelling::accidentals(only, pitched()), spelling::accidentals(likely, pitched()));
+                guess = c > 0.08 && k < 0.5 * c;
+            }
+        }
+        if guess {
+            keys.clear();
+        }
+    }
+    if guess {
         let pitched = sources.iter().filter(|s| !s.drums()).flat_map(|s| &s.notes);
-        if let Some(key) = spelling::likely_key(pitched.map(|n| (n.key, n.end - n.start))) {
-            notes.push(format!("The file has no key signature. {} was worked out from the notes.", spelling::name(key)));
+        if let Some(key) = spelling::likely_key(pitched.map(|n| (n.key, n.end - n.start)), outer) {
+            let why = if keyed.is_some() { "The file says C major, which programs write by themselves, but its notes do not fit" } else { "The file has no key signature" };
+            notes.push(format!("{why}. {} was worked out from the notes.", spelling::name(key)));
             keys.push((Frac::ZERO, key));
         }
     }
 
-    let played = sources.iter().any(|s| rhythm::is_played(&s.notes));
+    let played = sources.iter().any(|s| rhythm::timing(&s.notes) == Timing::Played);
     if played {
         notes.push("The notes were played rather than written, so their rhythms were rounded to the nearest note values.".into());
     }
@@ -129,9 +150,15 @@ pub fn import(bytes: &[u8]) -> Result<Imported, String> {
     let mut marks: Vec<(Frac, String)> = vec![];
     let tempos = global(&|e| matches!(e, Event::Tempo(_))).into_iter().filter_map(|(t, e)| if let Event::Tempo(m) = e { Some((t, 60e6 / m.max(1) as f64)) } else { None }).collect::<Vec<_>>();
     if tempo_marks(&tempos, &bars, &mut marks) {
-        notes.push("Changes of tempo shorter than a bar, such as ritardandos and fermatas, were left out.".into());
+        notes.push("Small or passing changes of tempo, such as ritardandos and fermatas, were left out.".into());
     }
-    for (t, e) in global(&|e| matches!(e, Event::Text { kind: 6, .. })) {
+    // Some files have a marker for every chord or beat.
+    let markers = global(&|e| matches!(e, Event::Text { kind: 6, .. }));
+    let sections = markers.len() <= 2 + bars.len() / 4;
+    if !sections {
+        notes.push("The file has too many markers to be rehearsal marks, so they were left out.".into());
+    }
+    for (t, e) in markers.into_iter().filter(|_| sections) {
         let Event::Text { text, .. } = e else { continue };
         let at = bars.iter().map(|b| b.start).min_by(|a, b| distance(*a, t).cmp(&distance(*b, t))).unwrap_or_default();
         if !text.trim().is_empty() {
@@ -310,9 +337,12 @@ fn players(sources: Vec<Source>) -> Vec<Vec<Source>> {
         let hands = |p: &Vec<Source>| {
             let l = &p[p.len() - 1];
             let same = (l.port, l.channel, l.program) == (s.port, s.channel, s.program) && l.track + 1 == s.track && !s.drums();
+            // Hands on channels of their own have the player's name.
+            let mean = |s: &Source| s.notes.iter().map(|n| n.key as f64).sum::<f64>() / s.notes.len() as f64;
+            let apart = l.channel != s.channel && l.track + 1 == s.track && !s.name.is_empty() && l.name == s.name && l.program == s.program && !s.drums() && mean(l) > mean(&s) + 7.0;
             // An unnamed or like-named track goes on with the one before.
             let named = |n: &str| n.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !matches!(*w, "" | "left" | "right" | "hand" | "lh" | "rh" | "l" | "r" | "upper" | "lower" | "treble" | "bass" | "1" | "2")).collect::<Vec<_>>().join(" ");
-            same && (named(&l.name) == named(&s.name) || s.name.is_empty()) && p.len() < instrument(p).clefs.len()
+            (same || apart) && (named(&l.name) == named(&s.name) || s.name.is_empty()) && p.len() < instrument(p).clefs.len()
         };
         match out.last_mut().filter(|p| hands(p)) {
             Some(p) => p.push(s),
@@ -379,7 +409,11 @@ fn instrument(p: &[Source]) -> &'static Instrument {
     let middle = keys[keys.len() / 2];
     // The families of General MIDI are eight programs each; the strings and
     // ensembles are one here.
-    let family = |p: u8| if (40..56).contains(&p) { 5 } else { p / 8 };
+    let family = |p: u8| match p {
+        40..=51 | 55 => 5,
+        52..=54 => 6,
+        _ => p / 8 + 7,
+    };
     let named = named_instrument(&p[0].name).filter(|i| !i.percussion && i.family != Family::Sketch).filter(|i| match p[0].program {
         // Many files play everything on a piano.
         None | Some(0) => true,
@@ -471,10 +505,17 @@ fn tempo_marks(tempos: &[(Frac, f64)], bars: &[Bar], marks: &mut Vec<(Frac, Stri
     let bar_at = |t: Frac| &bars[bars.partition_point(|b| b.start <= t).saturating_sub(1)];
     let mut written: Option<f64> = None;
     let mut left_out = false;
+    // Where the tempo changes all the time it was shaped by hand, and only
+    // its large changes are marks.
+    let shaped = tempos.len() > 3 + bars.len() / 8;
     for (i, &(t, q)) in tempos.iter().enumerate() {
         let until = tempos.get(i + 1).map_or(bars[bars.len() - 1].start + bars[bars.len() - 1].len, |n| n.0);
         let bar = bar_at(t);
         if written.is_some_and(|w| (w - q).abs() < 0.5) {
+            continue;
+        }
+        if shaped && written.is_some_and(|w| (w / q).max(q / w) < 1.2) {
+            left_out = true;
             continue;
         }
         if t.is_zero() && until.is_zero() || written.is_some() && until - t < bar.len {
@@ -583,9 +624,9 @@ fn player(p: &[Source], inst: &'static Instrument, bars: &[Bar], keys: &[(Frac, 
             }
             there
         }).copied().collect();
-        let by_hand = rhythm::is_played(&kept);
-        played |= by_hand;
-        Grid::new(&kept, bars, by_hand).round(&kept)
+        let timing = rhythm::timing(&kept);
+        played |= timing == Timing::Played;
+        Grid::new(&kept, bars, timing).round(&kept)
     }).collect();
     let all: Vec<Timed> = staves.concat();
     let n = if drums { 1 } else { inst.clefs.len().max(1) };

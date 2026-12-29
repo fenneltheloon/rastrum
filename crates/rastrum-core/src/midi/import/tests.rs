@@ -140,6 +140,45 @@ fn played_music_is_rounded() {
 }
 
 #[test]
+fn phrased_notes_have_their_whole_length() {
+    // Three fifths of an eighth, four fifths of a quarter.
+    let mut n = vec![(0, 384, 67), (720, 144, 62), (960, 384, 67), (1680, 144, 62)];
+    n.extend([67, 62, 67, 71, 74].iter().enumerate().map(|(i, k)| (1920 + i as u64 * 240, if i < 4 { 144 } else { 384 }, *k)));
+    let src = music(&read_file(&file(&[notes(0, &n)])).source);
+    assert!(src.contains("g4 r8 d g4 r8 d | g8 d g b d4 r |."), "{src}");
+}
+
+#[test]
+fn what_programs_write_by_themselves() {
+    // C major over music in D, a marker for every beat, and a tempo that
+    // never rests.
+    let mut t: Vec<(u64, Vec<u8>)> = vec![meta(0, 0x59, &[0, 0])];
+    let line = [62u8, 66, 69, 74, 73, 69, 66, 64];
+    t.extend(notes(0, &(0..64).map(|i| (i * 480, 480, line[i as usize % 8])).collect::<Vec<_>>()));
+    for i in 0..16u32 {
+        t.push(meta(i as u64 * 1920, 6, b"D"));
+        t.push(meta(i as u64 * 1920, 0x51, &(500_000 + i % 3 * 9000).to_be_bytes()[1..]));
+    }
+    let out = read_file(&file(&[t]));
+    assert!(out.source.contains("#key(D)"), "{}", out.source);
+    assert_eq!((out.source.matches("#mark").count(), out.source.matches("#tempo").count()), (0, 1), "{}", out.source);
+    assert_eq!(out.notes.len(), 3, "{:?}", out.notes);
+}
+
+#[test]
+fn hands_on_channels_of_their_own() {
+    let hand = |channel, key| {
+        let mut t = notes(channel, &[(0, 1920, key), (1920, 1920, key + 2)]);
+        t.push(meta(0, 3, b"Piano"));
+        t.push((0, vec![0xc0 | channel, 0]));
+        t
+    };
+    assert_eq!(music(&read_file(&file(&[hand(0, 72), hand(1, 48)])).source).matches("#part").count(), 1);
+    // Two pianists in the same range are two.
+    assert_eq!(music(&read_file(&file(&[hand(0, 72), hand(1, 71)])).source).matches("#part").count(), 2);
+}
+
+#[test]
 fn accidentals_lead_on() {
     let line = |keys: &[u8], sig: &[u8]| {
         let mut t = notes(0, &keys.iter().enumerate().map(|(i, k)| (i as u64 * 480, 480, *k)).collect::<Vec<_>>());

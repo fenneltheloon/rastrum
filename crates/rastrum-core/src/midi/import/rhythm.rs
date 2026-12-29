@@ -16,6 +16,33 @@ pub(super) fn is_played(notes: &[Struck]) -> bool {
     notes.len() >= 8 && notes.iter().filter(off).count() * 100 > notes.len() * 35
 }
 
+/// How the times of notes are to be taken.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Timing {
+    /// Starts and ends are where they are written.
+    Exact,
+    /// They start where they are written, but sound for a part of their
+    /// length only, as sequencers phrase them.
+    Phrased,
+    Played,
+}
+
+/// How a track was made.
+pub(super) fn timing(notes: &[Struck]) -> Timing {
+    if is_played(notes) {
+        return Timing::Played;
+    }
+    let mut starts: Vec<f64> = notes.iter().map(|n| n.start).collect();
+    starts.sort_by(f64::total_cmp);
+    let odd = |n: &&Struck| {
+        let next = starts.get(starts.partition_point(|s| *s < n.end - 0.04));
+        let goes_on = next.is_some_and(|s| s - n.end <= 0.12 * (s - n.start));
+        !goes_on && [8.0, 6.0].iter().all(|d| ((n.end * d).round() / d - n.end).abs() > 0.012)
+    };
+    let n = notes.iter().filter(odd).count();
+    if n >= 4 && n * 100 > notes.len() * 25 { Timing::Phrased } else { Timing::Exact }
+}
+
 /// A beat, or an eighth in meters of eighths, and how many equal parts it is
 /// rounded to.
 #[derive(Clone, Copy, Debug)]
@@ -30,7 +57,7 @@ struct Cell {
 pub(super) struct Grid {
     cells: Vec<Cell>,
     end: Frac,
-    played: bool,
+    timing: Timing,
 }
 
 /// How notes are divided, and how much worse than whole beats that is: a
@@ -40,10 +67,14 @@ const PLAYED: [(i64, f64); 6] = [(1, 0.0), (2, 0.015), (4, 0.03), (3, 0.04), (6,
 
 /// Where notes end, in quarters, without the gap that is left before the
 /// next note, or the bit by which they run into it.
-fn ends(notes: &[Struck], played: bool) -> Vec<f64> {
+fn ends(notes: &[Struck], timing: Timing) -> Vec<f64> {
     let mut starts: Vec<f64> = notes.iter().map(|n| n.start).collect();
     starts.sort_by(f64::total_cmp);
-    let (gap, over) = if played { (0.3, 0.25) } else { (0.2, 0.04) };
+    let (gap, over, part) = match timing {
+        Timing::Exact => (0.2, 0.04, 0.55),
+        Timing::Phrased => (1.0, 0.04, 0.45),
+        Timing::Played => (0.3, 0.25, 0.55),
+    };
     notes
         .iter()
         .map(|n| {
@@ -51,22 +82,23 @@ fn ends(notes: &[Struck], played: bool) -> Vec<f64> {
             let from = starts.partition_point(|s| *s < n.end - over);
             // The onsets near its end, the closest first.
             let near = starts[from..].iter().take_while(|s| **s <= n.end + gap).filter(|s| **s > n.start + 0.05);
-            let fits = near.filter(|s| if **s < n.end { n.end - **s <= 0.3 * len } else { **s - n.end <= 0.55 * (**s - n.start) });
+            let fits = near.filter(|s| if **s < n.end { n.end - **s <= 0.3 * len } else { **s - n.end <= part * (**s - n.start) });
             if let Some(s) = fits.min_by(|a, b| (*a - n.end).abs().total_cmp(&(*b - n.end).abs())) {
                 return *s;
             }
             let beat = (n.end * 2.0).ceil() / 2.0;
-            if beat - n.end < 0.12 { beat } else { n.end }
+            let short = if timing == Timing::Phrased { part * (beat - n.start) } else { 0.12 };
+            if beat - n.end < short { beat } else { n.end }
         })
         .collect()
 }
 
 impl Grid {
-    pub fn new(notes: &[Struck], bars: &[Bar], played: bool) -> Grid {
-        let ends = ends(notes, played);
+    pub fn new(notes: &[Struck], bars: &[Bar], timing: Timing) -> Grid {
+        let ends = ends(notes, timing);
         let mut starts: Vec<f64> = notes.iter().map(|n| n.start).collect();
         starts.sort_by(f64::total_cmp);
-        let mut stops = if played { vec![] } else { ends };
+        let mut stops = if timing == Timing::Exact { ends } else { vec![] };
         stops.sort_by(f64::total_cmp);
         let mut cells = vec![];
         for b in bars {
@@ -82,7 +114,7 @@ impl Grid {
                     v[i..].iter().take_while(|t| **t < from + size - 1e-6).map(|t| t - from).collect()
                 };
                 let (on, off) = (inside(&starts), inside(&stops));
-                let kinds = if played { &PLAYED[..] } else { &WRITTEN[..] };
+                let kinds = if timing == Timing::Played { &PLAYED[..] } else { &WRITTEN[..] };
                 let cost = |&(parts, worse): &(i64, f64)| {
                     let step = size / parts as f64;
                     let miss = |t: &f64| ((t / step).round() * step - t).abs();
@@ -102,7 +134,7 @@ impl Grid {
             }
         }
         let end = bars.last().map_or(Frac::ZERO, |b| b.start + b.len);
-        Grid { cells, end, played }
+        Grid { cells, end, timing }
     }
 
     fn cell(&self, t: f64) -> &Cell {
@@ -121,7 +153,7 @@ impl Grid {
     /// The notes at the nearest places on the grid.
     pub fn round(&self, notes: &[Struck]) -> Vec<Timed> {
         let mut out: Vec<Timed> = vec![];
-        for (n, end) in notes.iter().zip(ends(notes, self.played)) {
+        for (n, end) in notes.iter().zip(ends(notes, self.timing)) {
             let start = self.nearest(n.start);
             let mut end = self.nearest(end);
             if end <= start {
