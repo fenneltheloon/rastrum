@@ -67,9 +67,13 @@ impl Default for Settings {
     }
 }
 
+/// The folder of what the editor keeps.
+pub fn folder() -> Option<PathBuf> {
+    std::env::var_os("RASTRUM_EDITOR_CONFIG").map(PathBuf::from).or_else(|| Some(dirs::config_dir()?.join("rastrum")))
+}
+
 fn file() -> Option<PathBuf> {
-    let dir = std::env::var_os("RASTRUM_EDITOR_CONFIG").map(PathBuf::from).or_else(|| Some(dirs::config_dir()?.join("rastrum")))?;
-    Some(dir.join("editor.json"))
+    Some(folder()?.join("editor.json"))
 }
 
 impl Settings {
