@@ -80,6 +80,24 @@ start() { # NUMBER COMMIT
   return 1
 }
 
+# Asks again for the machines that GitHub had none of. It gives up on a job after
+# 15 minutes in line. Three times at most, not counting the queue's own start.
+retry() { # COMMIT
+  local run job why
+  while read -r run; do
+    [ -n "$run" ] || continue
+    while read -r job; do
+      [ -n "$job" ] || continue
+      why=$(gh api "$repo/check-runs/$job/annotations" --jq '.[].message')
+      [[ "$why" == *"not acquired by Runner"* ]] || continue
+      echo "No machine for job $job of run $run: asking again"
+      gh api -X POST "$repo/actions/jobs/$job/rerun" --silent || true
+    done <<< "$(gh api "$repo/actions/runs/$run/jobs?filter=latest&per_page=100" \
+      --jq '.jobs[] | select(.conclusion == "cancelled" and (.steps | length) == 0) | .id')"
+  done <<< "$(gh api "$repo/actions/runs?head_sha=$1&event=pull_request&per_page=100" \
+    --jq '.workflow_runs[] | select(.status == "completed" and .conclusion != "success" and .run_attempt < 5) | .id')"
+}
+
 # Again from the top when the line moved in the meantime.
 while :; do
   line=$(open_prs)
@@ -92,5 +110,6 @@ while :; do
   start "$first" "$commit"
   [ "$(open_prs)" = "$line" ] || continue
   mark "$commit" success "First in line: its checks may run"
+  retry "$commit"
   break
 done
