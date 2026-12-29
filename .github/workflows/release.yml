@@ -35,7 +35,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.REF }}
       - name: Check the tag matches the workspace version
@@ -63,7 +63,7 @@ jobs:
           - { name: windows-x86_64, targets: x86_64-pc-windows-msvc, os: windows-latest }
           - { name: windows-arm64, targets: aarch64-pc-windows-msvc, os: windows-11-arm }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.REF }}
       # Nothing is cached: a later release could not read it, and it would
@@ -89,7 +89,7 @@ jobs:
             fi
           done
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.name }}
           path: dist/*
@@ -98,14 +98,14 @@ jobs:
     needs: check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.REF }}
       - name: Package
         run: |
           scripts/stage-typst-package.sh pkg
           (cd pkg && zip -qr "../rastrum-typst-package-${TAG#v}.zip" rastrum)
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: typst-package
           path: rastrum-typst-package-*.zip
@@ -122,10 +122,10 @@ jobs:
     needs: [build, typst-package, desktop]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.REF }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
