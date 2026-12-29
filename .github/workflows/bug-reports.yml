@@ -15,13 +15,21 @@ permissions:
   contents: read
 
 jobs:
+  # Of the pull requests, only the first in line is checked.
+  turn:
+    uses: ./.github/workflows/pr-turn.yml
+
   test:
+    needs: turn
+    if: needs.turn.outputs.mine == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: services/bug-reports
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.turn.outputs.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22

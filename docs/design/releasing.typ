@@ -121,7 +121,8 @@ link-time optimization; `main` and releases get all six. Typst is compiled
 once and cached for the next push. It still takes a while, so
 a pull request that changes other Rust code only gets the
 #emph[Desktop editor check] (`desktop-check.yml`), which builds and tests the
-editor on Linux.
+editor on Linux. Pull requests are checked
+#cross-link("/design/checks.typ")[one at a time].
 
 To make one on your own computer, with
 #link("https://crates.io/crates/cargo-packager")[`cargo-packager`], shiroa and
