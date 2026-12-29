@@ -18,6 +18,7 @@ use crate::menu::{menus, Command, Entry, Hints, Layout};
 use crate::native;
 use crate::pages::Pages;
 use crate::report::{self, Report};
+use crate::settings::AutoSave;
 use crate::setup::{self, SetUp, Status};
 use crate::theme::{self, Accent, Choice, Colors};
 
@@ -695,6 +696,11 @@ fn preferences(app: &App) -> El<'_> {
     let own = field("#rrggbb", &app.accent).on_input(Message::AccentText).font(SIGNS).size(13).width(84).padding([4, 7]);
     let size = row![button(sign("−")).padding([3, 9]).style(plain).on_press(Message::CodeSize(s.code_size - 1.0)), text(format!("{:.0}", s.code_size)).width(28).center(), button(sign("+")).padding([3, 9]).style(plain).on_press(Message::CodeSize(s.code_size + 1.0))].spacing(4).align_y(alignment::Vertical::Center);
     let fonts = pick_list(&app.fonts[..], Some(&s.code_font), Message::CodeFont).width(280).padding([5, 9]).style(picker).menu_style(picker_menu).menu_height(260);
+    let mut saving = row![label("Auto save"), pick_list(AutoSave::ALL, Some(s.auto_save), Message::AutoSave).width(200).padding([5, 9]).style(picker).menu_style(picker_menu)].align_y(alignment::Vertical::Center);
+    if s.auto_save == AutoSave::AfterDelay {
+        let step = |sign_: &'static str, by: i64| button(sign(sign_)).padding([3, 9]).style(plain).on_press(Message::AutoSaveDelay(s.auto_save_delay.saturating_add_signed(by)));
+        saving = saving.push(space::horizontal()).push(row![step("−", -500), text(format!("{} s", s.auto_save_delay as f32 / 1000.0)).width(42).center(), step("+", 500)].spacing(4).align_y(alignment::Vertical::Center));
+    }
     let sample = container(text("#part(flute)[ c'4 ef8( d) | r2 ]").font(app.metrics.font).size(s.code_size)).padding(10).width(Length::Fill).style(filled(|c| c.code));
     let hints = &s.inlay_hints;
     let chosen = ["every", "line", "off"].into_iter().find(|b| *b == hints.bar_numbers);
@@ -718,6 +724,7 @@ fn preferences(app: &App) -> El<'_> {
             .spacing(16),
         ]
         .align_y(alignment::Vertical::Center),
+        saving,
         checkbox(s.follow_cursor).label("The previews show what is written at the cursor").on_toggle(|_| Message::Run(Command::FollowCursor)),
         checkbox(s.sync_scroll).label("The code follows the preview as you scroll it").on_toggle(|_| Message::Run(Command::SyncScroll)),
         container(button(text("Done")).padding([6, 14]).style(primary).on_press(Message::CloseDialog)).align_right(Length::Fill),
