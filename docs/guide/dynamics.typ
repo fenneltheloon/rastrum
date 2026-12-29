@@ -47,7 +47,7 @@ dynamic works, and a name can follow (`-p<@a`, `-!f@a`):
 ```
 
 The `-` keeps them apart from the articulation shorthands: `f>` is f with an
-accent and `f#!` a forced f♯, while `f->` puts a diminuendo on f and `f#->`
+accent and `fs!` a forced f♯, while `f->` puts a diminuendo on f and `fs->`
 on f♯.
 
 When one hairpin ends on the note where the next begins, a small gap separates

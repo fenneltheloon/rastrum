@@ -36,7 +36,7 @@ of the whole score, or a mark on one note:
 
 ```rastrum
 #key(d, minor)
-#part(cello)[ d2 #figures[5 3] c# #figures[6 5] | d1 |. ]
+#part(cello)[ d2 #figures[5 3] cs #figures[6 5] | d1 |. ]
 ```
 
 `figured-bass.system` chooses the staves of the score's own line (`bottom`,
@@ -77,7 +77,7 @@ block, and `figured-bass.place` for all.
 #key(g, minor)
 #part(cello)[
   #figured-bass[ <b6>2 <6\ 5/>2 | <4+ 2>2 <6>2 | <7 _ #>2 <(6) [4]>2 | "tasto solo" 1 ]
-  g2 a | bb, c | d d | g,1 |.
+  g2 a | bf, c | d d | g,1 |.
 ]
 ```
 

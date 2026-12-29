@@ -118,7 +118,7 @@ one block, and `numerals.place` for all. A top-level block has no `place`.
 #key(c, major)
 #part(cello, name: "")[
   #numerals[ C: I 4 V4/3 4 I6 4 V7/V 4 | V 2 vi|G: ii 2 | viio6/5 4 bVI 4 Ger+6 4 V7(b9) 4 | V6/4-5/3 2 I 2 ]
-  c4 d e d | g2 a | d,4 ab ab g | g2 c |.
+  c4 d e d | g2 a | d,4 af af g | g2 c |.
 ]
 ```
 

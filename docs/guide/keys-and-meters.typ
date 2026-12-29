@@ -6,7 +6,7 @@
 = Key signatures
 <key-signatures>
 ```rastrum
-#key(Eb)
+#key(Ef)
 #part(flute)[ e4 f g a | #key(E) e, f g a | #key(c) c, d e f | #key(d dorian) d e f g | #key(none) c d e f ]
 ```
 
@@ -21,9 +21,9 @@ and a lowercase one minor. Accidentals are spelt as for notes.
   [D major],
   [`#key(d)`],
   [D minor],
-  [`#key(Bb)`, `#key(F#)`],
+  [`#key(Bf)`, `#key(Fs)`],
   [B♭ major, F♯ major],
-  [`#key(bb)`, `#key(f#)`],
+  [`#key(bf)`, `#key(fs)`],
   [B♭ minor, F♯ minor],
   [`#key(d lydian)`, `#key(d, lydian)`],
   [D Lydian],
@@ -49,7 +49,7 @@ into the following bars. The double barline does not start a new bar, and
 `#set barlines(double-before-mid-bar-key-change: false)` leaves it out:
 
 ```rastrum
-#part(flute)[ c4 d #key(D) e f | g a b a | g f #key(Bb) e d | c1 ]
+#part(flute)[ c4 d #key(D) e f | g a b a | g f #key(Bf) e d | c1 ]
 ```
 
 From the change on, notes need no accidentals for the new key, and accidentals

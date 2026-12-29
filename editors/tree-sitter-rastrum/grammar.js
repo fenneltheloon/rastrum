@@ -99,9 +99,9 @@ module.exports = grammar({
       $.operator,
       $.command,
     ),
-    // A pitch with a sharp as an argument: `#key(f#)`, `#key(F#)`. Other spellings
-    // (`d`, `Bb`) read as words.
-    pitch: _ => token(prec(1, /[a-gA-G][xbn]*#[#xbn]*/)),
+    // A pitch with an accidental as an argument: `#key(fs)`, `#key(Bf)`. A
+    // letter on its own (`d`) reads as a word.
+    pitch: _ => token(prec(1, /[a-gA-G](s+|f+|n|[#x]*#[#x]*)/)),
     call: $ => seq(field('name', $.word), $.arguments),
     tuple: $ => seq('(', repeat($._argument), ')'),
     content: $ => seq('[', repeat($._item), ']'),
@@ -138,13 +138,13 @@ module.exports = grammar({
     string: $ => seq('"', repeat(choice($.escape, token.immediate(prec(1, /[^"\\\n]+/)))), '"'),
     escape: _ => token.immediate(/\\./),
 
-    // c  f#4.  bb,8  e'!2  c4s3
-    note: _ => token(prec(2, /[a-g](#|bb|b|x|n)*[!?]?[',]*(0|1|2|4|8|16|32|64|128)?\.*(s[1-9])?/)),
+    // c  fs4.  bf,8  e!'2  f#  bb  cv3  c4v3
+    note: _ => token(prec(2, /[a-g](s+|f+|n|[#x]+|b+)?[!?]*[',]*(v[1-9][0-9]*)?(0|1|2|4|8|16|32|64|128)?\.*(v[1-9][0-9]*)?/)),
     // `a4 8`: a duration on its own repeats the last note or chord. Higher
     // than `number`, which music never needs for a note value.
     bare_duration: _ => token(prec(1, /(0|1|2|4|8|16|32|64|128)\.*/)),
-    // 2s4, xs5 (a duration follows as a number: `2s4 8`)
-    tab_note: _ => token(prec(2, /([0-9]+|x)s[1-9]/)),
+    // 2v4, xv5 (a duration follows as a number: `2v4 8`)
+    tab_note: _ => token(prec(2, /([0-9]+|x)v[1-9][0-9]*/)),
     chord: $ => seq('<', repeat(choice($.note, $.tab_note, $.tie, $.attachment, $.command, $.word, $.number)), $.chord_end),
     chord_end: _ => token(prec(4, />(0|1|2|4|8|16|32|64|128)?\.*/)),
     // A chord symbol in a `#chords[ … ]` line, written without quotes:

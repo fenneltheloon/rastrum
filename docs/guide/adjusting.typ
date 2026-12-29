@@ -81,7 +81,7 @@ as you like, and each of them is adjusted:
   [`#note(…)[c4]`], [the note or chord, with everything on it], [],
   [`#rest(…)[r4]`], [the rest], [],
   [`#notehead(…)[c4]`], [its noteheads], [a shape, `parentheses` (see #cross-link("/guide/noteheads.typ")[Noteheads])],
-  [`#accidental(…)[f#4]`], [its accidentals], [`parentheses`, `brackets`],
+  [`#accidental(…)[fs4]`], [its accidentals], [`parentheses`, `brackets`],
   [`#stem(…)[c4]`], [its stem], [`up`, `down` or `auto`, and `length` in staff spaces],
   [`#flag(…)[c8]`], [its flag], [],
   [`#dots(…)[c4.]`], [its augmentation dots], [],
@@ -90,7 +90,7 @@ as you like, and each of them is adjusted:
 
 ```rastrum
 #part(oboe)[
-  c4 #note(scale: 0.7)[d] #note(color: red)[e] #accidental(brackets: true)[f#] |
+  c4 #note(scale: 0.7)[d] #note(color: red)[e] #accidental(brackets: true)[fs] |
   #dots(dx: 0.3)[g8.] a16 #rest(dy: -1)[r4] #note(opacity: 40%)[ g8 f e d ] |
   #beam(color: blue, thickness: 0.7)[ c8 d e #notehead(parentheses: true)[f] ] #stem(length: 6)[c4] d |.
 ]
@@ -104,7 +104,7 @@ them: `#note(scale: 0.7)[c4]-p` is `#note(scale: 0.7)[c4-p]`.
 Inside a chord, `#accidental` and `#notehead` go round the notes they adjust:
 
 ```rastrum
-#part(piano)[ <c' #accidental(dx: -0.5)[eb] #notehead(diamond, color: red)[g]>1 |. ]
+#part(piano)[ <c' #accidental(dx: -0.5)[ef] #notehead(diamond, color: red)[g]>1 |. ]
 ```
 
 `#stem(up)`, `#stem(down)` and `#stem(auto)` without brackets set the direction of

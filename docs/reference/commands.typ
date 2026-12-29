@@ -28,7 +28,7 @@ that show the bracket form. `#volta(2)` is an ending number, an option; a
 label such as `1.–3.` is content: `#volta[1.–3.]`.
 
 A bare command is a word of its own, separated from notes and other commands by
-whitespace: `c4 fermata`, `f# fermata`, `#mark[A] c1`. (`c4fermata` and
+whitespace: `c4 fermata`, `fs fermata`, `#mark[A] c1`. (`c4fermata` and
 `#p#<` are errors that show the spaced spelling.) A word that is a note keeps
 meaning the note, and on a percussion staff a drum name such as `open` is the
 drum. Writing `#` on a command without arguments is allowed too (`#fermata`).

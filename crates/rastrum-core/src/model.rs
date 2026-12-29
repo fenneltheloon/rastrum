@@ -217,14 +217,14 @@ pub struct Head {
     pub ask_cautionary: bool,
     pub force: bool,
     /// The note was written with the accidental the key signature already
-    /// gives it (`f#` in D major, `bn` in C major): a reminder is printed even
+    /// gives it (`fs` in D major, `bn` in C major): a reminder is printed even
     /// where none is needed (`cautionary.written`).
     pub written_accidental: bool,
     pub tie: bool,
     /// `#tie(…)` on this note of a chord: the options of its tie.
     pub tie_tweak: Tw,
     pub head: Notehead,
-    /// The string asked for in the score (`c4s5`, or a tab note's string).
+    /// The string asked for in the score (`c4v5`, or a tab note's string).
     pub string: Option<u8>,
     /// Fretted instruments: the string and fret the note is played at,
     /// counted from the capo. `None` when no string can reach it.
@@ -234,7 +234,7 @@ pub struct Head {
     /// Fingerings written on this pitch inside a chord (`<c-1 e-3>`), until
     /// they are read for the instrument into `fingers`.
     pub finger_src: Vec<ast::Fingering>,
-    /// The string was written (`c4s3`, a tab note), so it may be shown.
+    /// The string was written (`c4v3`, a tab note), so it may be shown.
     pub string_written: bool,
     /// The fingerings drawn on this notehead (fingers, plucking fingers,
     /// string numbers), nearest the note first.
@@ -2379,18 +2379,15 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
         while let Some(&c) = b.get(1 + len) {
             let word = |i: usize| b.get(i).is_some_and(|c| c.is_ascii_alphabetic());
             let command = c == b'#' && (word(2 + len) || b.get(2 + len) == Some(&b'<') || matches!(b.get(2 + len), Some(b'>' | b'!')) && b.get(3 + len) == Some(&b'@'));
-            if !matches!(c, b'#' | b'x' | b'b' | b'n') || command {
+            if !matches!(c, b's' | b'f' | b'#' | b'x' | b'b' | b'n') || command {
                 break;
             }
             len += 1;
         }
         let written = &text[1..1 + len];
         let natural_mark = written.contains('n');
-        let spell = |a: i8| match a {
-            0 => "n".to_string(),
-            a if a > 0 => "x".repeat(a as usize / 2) + &"#".repeat(a as usize % 2),
-            a => "b".repeat(a.unsigned_abs() as usize),
-        };
+        // As it was written, if it was.
+        let spell = |a: i8| if a != 0 && a == old { written.to_string() } else { crate::pitch::spell_alter(a) };
         // The old `n` always printed its natural.
         let bang = if natural_mark && !text[1 + len..].starts_with('!') { "!" } else { "" };
         // In this key: nothing where the key gives the alteration. In every
@@ -3832,7 +3829,7 @@ pub(crate) fn fret_staff(cx: &mut Ctx, staff: &mut Staff, fr: &Frets, style: &St
         cx.warn(e.span, format!("{} cuts off a note held in another voice", h.pitch.name()))
             .code(W0008)
             .label(format!("both need string {string}"))
-            .help("shorten the held note, or choose another string for one of them, e.g. `c4s3`");
+            .help("shorten the held note, or choose another string for one of them, e.g. `c4v3`");
     }
     for v in &voices {
         for e in v.events.iter().filter(|e| fr.tuning_at(e.time).is_some()) {
@@ -3993,7 +3990,7 @@ pub(crate) fn closest<'s>(name: &str, options: &'s [String]) -> Option<&'s str> 
 }
 
 /// Warn (`W0014`) where a bar spells one step both bare and with the
-/// key's own accidental (`f` and `f#` in D major): the bare note was
+/// key's own accidental (`f` and `fs` in D major): the bare note was
 /// probably meant as a natural, as before pitches followed the key.
 fn old_style_spellings(cx: &mut Ctx, parts: &[Part], part_bars: &[Vec<Bar>]) {
     let spellings = std::mem::take(&mut cx.spellings);
@@ -4941,7 +4938,7 @@ mod tests {
         let (a, b, _) = voices("[ c4 d e f ][ c1 ]");
         assert_eq!(a[0], b[0]);
         // A written string is kept, and the other voice makes room.
-        let (a, b, _) = voices("[ e2 r ][ 8s1 2 r ]");
+        let (a, b, _) = voices("[ e2 r ][ 8v1 2 r ]");
         assert_eq!(b[0], Some((1, 8)));
         assert_ne!(a[0].unwrap().0, 1);
         // Two notes that need the lowest string: the later cuts off the first.
@@ -4959,14 +4956,14 @@ mod tests {
 
     #[test]
     fn bent_notes_keep_their_fret() {
-        let (f, d) = frets("8s2 4 #bend 10s2 ~ 10s2 #bend 8s2");
+        let (f, d) = frets("8v2 4 #bend 10v2 ~ 10v2 #bend 8v2");
         assert_eq!(d, Vec::<&str>::new());
         assert_eq!(f, [[(2, 8, 0)], [(2, 8, 2)], [(2, 8, 2)], [(2, 8, 0)]]);
         // Written as notation, the second note goes on the string of the first.
         let (f, _) = frets("g'4 #bend a r2");
         assert_eq!((f[0][0].0, f[0][0].1, f[1][0].2), (f[1][0].0, f[1][0].1, 2));
         // A pre-bend sounds its note from a lower fret.
-        assert_eq!(frets("10s2 4 #prebend(1) #bend 8s2 r2").0, [[(2, 8, 2)], [(2, 8, 0)]]);
+        assert_eq!(frets("10v2 4 #prebend(1) #bend 8v2 r2").0, [[(2, 8, 2)], [(2, 8, 0)]]);
     }
 
     #[test]
@@ -4977,7 +4974,7 @@ mod tests {
 
     #[test]
     fn techniques_without_their_note_warn() {
-        for bad in ["c4 #slide r r2", "c2 c4 c #bend", "10s2 4 #bend 8s2 r2", "r4 #vibrato c c2"] {
+        for bad in ["c4 #slide r r2", "c2 c4 c #bend", "10v2 4 #bend 8v2 r2", "r4 #vibrato c c2"] {
             assert_eq!(frets(bad).1, ["W0024"], "{bad}");
         }
         for good in ["c4 #slide d r2", "c4 #slide(out: down) r r2", "c4 #bend(1/2, release: true) r r2", "c4 #let-ring r r2"] {
@@ -4996,7 +4993,7 @@ mod tests {
 
     #[test]
     fn artificial_harmonics_add_the_touched_note() {
-        let (s, _) = build_src("#part(violin)[ a'1 #harmonic(artificial) ]\n#part(guitar)[ 5s3 1 #harmonic(artificial) ]");
+        let (s, _) = build_src("#part(violin)[ a'1 #harmonic(artificial) ]\n#part(guitar)[ 5v3 1 #harmonic(artificial) ]");
         let heads = |st: usize| s.staves[st].voices[0].events[0].heads.iter().map(|h| h.pitch.semitones()).collect::<Vec<_>>();
         assert_eq!(heads(0)[1] - heads(0)[0], 5);
         assert_eq!(heads(1)[1] - heads(1)[0], 12);
@@ -5046,29 +5043,29 @@ mod tests {
     #[test]
     fn note_names_follow_the_key() {
         // A letter on its own takes the key's alteration; a written one replaces it.
-        assert_eq!(sounding("#key(d, major) #part(violin)[ f4 fn fb f# | c cn cx d ]"), ["f#4", "f4", "fb4", "f#4", "c#4", "c4", "cx4", "d4"]);
-        assert_eq!(sounding("#key(bb, major) #part(violin)[ b4 bn e en ]"), ["bb4", "b4", "eb5", "e5"]);
+        assert_eq!(sounding("#key(d, major) #part(violin)[ f4 fn ff fs | c cn css d ]"), ["fs4", "f4", "ff4", "fs4", "cs4", "c4", "css4", "d4"]);
+        assert_eq!(sounding("#key(bf, major) #part(violin)[ b4 bn e en ]"), ["bf4", "b4", "ef5", "e5"]);
         // Each note stands alone: nothing carries through the bar.
-        assert_eq!(sounding("#key(g, major) #part(violin)[ fn4 f fn f ]"), ["f4", "f#4", "f4", "f#4"]);
+        assert_eq!(sounding("#key(g, major) #part(violin)[ fn4 f fn f ]"), ["f4", "fs4", "f4", "fs4"]);
         // Modes, `#key(none)` and C major.
         assert_eq!(sounding("#key(d, dorian) #part(violin)[ b4 f #key(none) b f ]"), ["b4", "f4", "b4", "f4"]);
-        assert_eq!(sounding("#key(e, minor) #part(violin)[ f4 g ]"), ["f#4", "g4"]);
+        assert_eq!(sounding("#key(e, minor) #part(violin)[ f4 g ]"), ["fs4", "g4"]);
     }
 
     #[test]
     fn key_shorthand_takes_the_mode_from_the_letter_case() {
         // Uppercase is major, lowercase minor.
-        assert_eq!(sounding("#key(D) #part(violin)[ f4 g c ]"), ["f#4", "g4", "c#5"]);
-        assert_eq!(sounding("#key(d) #part(violin)[ f4 g b ]"), ["f4", "g4", "bb4"]);
-        assert_eq!(sounding("#key(Bb) #part(violin)[ b4 e a ]"), ["bb4", "eb5", "a5"]);
-        assert_eq!(sounding("#key(bb) #part(violin)[ b4 e g ]"), ["bb4", "eb5", "gb5"]);
-        assert_eq!(sounding("#key(F#) #part(violin)[ f4 e ]"), ["f#4", "e#4"]);
-        assert_eq!(sounding("#key(f#) #part(violin)[ f4 e g ]"), ["f#4", "e4", "g#4"]);
-        assert_eq!(sounding("#key(tonic: A) #part(violin)[ g4 ]"), ["g#4"]);
+        assert_eq!(sounding("#key(D) #part(violin)[ f4 g c ]"), ["fs4", "g4", "cs5"]);
+        assert_eq!(sounding("#key(d) #part(violin)[ f4 g b ]"), ["f4", "g4", "bf4"]);
+        assert_eq!(sounding("#key(Bf) #part(violin)[ b4 e a ]"), ["bf4", "ef5", "a5"]);
+        assert_eq!(sounding("#key(bf) #part(violin)[ b4 e g ]"), ["bf4", "ef5", "gf5"]);
+        assert_eq!(sounding("#key(Fs) #part(violin)[ f4 e ]"), ["fs4", "es4"]);
+        assert_eq!(sounding("#key(fs) #part(violin)[ f4 e g ]"), ["fs4", "e4", "gs4"]);
+        assert_eq!(sounding("#key(tonic: A) #part(violin)[ g4 ]"), ["gs4"]);
         // A written mode wins over the case.
-        assert_eq!(sounding("#key(d lydian) #part(violin)[ g4 ]"), ["g#4"]);
-        assert_eq!(sounding("#key(D, minor) #part(violin)[ b4 ]"), ["bb4"]);
-        assert_eq!(sounding("#key(d, major) #part(violin)[ f4 ]"), ["f#4"]);
+        assert_eq!(sounding("#key(d lydian) #part(violin)[ g4 ]"), ["gs4"]);
+        assert_eq!(sounding("#key(D, minor) #part(violin)[ b4 ]"), ["bf4"]);
+        assert_eq!(sounding("#key(d, major) #part(violin)[ f4 ]"), ["fs4"]);
         // Only A to G: `#key(H)` is an error.
         let (_, d) = build_src("#key(H) #part(violin)[ c4 ]");
         assert!(d.iter().any(|d| d.is_error()));
@@ -5077,16 +5074,16 @@ mod tests {
     #[test]
     fn key_changes_apply_where_written() {
         // In a part, at the top level and from `#global`.
-        assert_eq!(sounding("#part(violin)[ f4 g a b | #key(f, major) b a g f ]"), ["f4", "g4", "a4", "b4", "bb4", "a4", "g4", "f4"]);
-        assert_eq!(sounding("#global[ s1 #key(a, major) ]\n#part(violin)[ c4 d e f | c d e f ]"), ["c5", "d5", "e5", "f5", "c#5", "d5", "e5", "f#5"]);
+        assert_eq!(sounding("#part(violin)[ f4 g a b | #key(f, major) b a g f ]"), ["f4", "g4", "a4", "b4", "bf4", "a4", "g4", "f4"]);
+        assert_eq!(sounding("#global[ s1 #key(a, major) ]\n#part(violin)[ c4 d e f | c d e f ]"), ["c5", "d5", "e5", "f5", "cs5", "d5", "e5", "fs5"]);
         // Variables follow the key where they are inserted.
-        assert_eq!(sounding("#let x = [ f4 c ]\n#part(violin)[ #x r2 | #key(d, major) #x r2 ]"), ["f4", "c4", "f#4", "c#4"]);
+        assert_eq!(sounding("#let x = [ f4 c ]\n#part(violin)[ #x r2 | #key(d, major) #x r2 ]"), ["f4", "c4", "fs4", "cs4"]);
     }
 
     #[test]
     fn key_changes_in_the_middle_of_a_bar() {
         // The key changes where it is written, not at the next barline.
-        assert_eq!(sounding("#part(violin)[ f4 c #key(d, major) f c | f c f c ]"), ["f4", "c4", "f#4", "c#4", "f#4", "c#4", "f#4", "c#4"]);
+        assert_eq!(sounding("#part(violin)[ f4 c #key(d, major) f c | f c f c ]"), ["f4", "c4", "fs4", "cs4", "fs4", "cs4", "fs4", "cs4"]);
         let (s, _) = build_src("#part(violin)[ f4 c #key(d, major) f c | f c f c ]");
         let st = &s.staves[0];
         assert_eq!(s.parts.len(), 1);
@@ -5105,7 +5102,7 @@ mod tests {
         let st = &s.staves[0];
         assert_eq!((st.keys[0].fifths(), st.inner_keys[0].1.fifths()), (2, 4));
         let w: Vec<_> = st.voices[0].events.iter().map(|e| e.heads[0].written.name()).collect();
-        assert_eq!(w, ["d5", "g5", "g#5", "d#5"]);
+        assert_eq!(w, ["d5", "g5", "gs5", "ds5"]);
     }
 
     #[test]
@@ -5116,8 +5113,8 @@ mod tests {
         let src = "#key(d, major) #part(guitar)[ #capo(fret: 2) d4 f #capo(fret: 0) d f | d f d f ]";
         let (s, d) = build_src(src);
         assert!(d.is_empty(), "{d:?}");
-        assert_eq!(sounding(src)[..4], ["d4", "f#4", "d4", "f#4"]);
-        assert_eq!(written(&s), ["c4", "e4", "d4", "f#4", "d4", "f#4", "d4", "f#4"]);
+        assert_eq!(sounding(src)[..4], ["d4", "fs4", "d4", "fs4"]);
+        assert_eq!(written(&s), ["c4", "e4", "d4", "fs4", "d4", "fs4", "d4", "fs4"]);
         let st = &s.staves[0];
         assert_eq!(st.inner_keys.iter().map(|k| (k.0, k.1.fifths(), k.2.fifths())).collect::<Vec<_>>(), [(Frac::new(1, 2), 2, 0)]);
         // The next bar goes on in the new key: no change at its barline.
@@ -5135,11 +5132,11 @@ mod tests {
         let (doc, mut diags, sources) = crate::parser::parse("#key(d, major) #part(guitar)[ d4 f #capo(fret: 2) d f ]");
         let s = build(&sources, &doc, &Options::default(), &style, &mut diags);
         assert!(s.staves[0].inner_keys.is_empty());
-        assert_eq!(written(&s), ["d4", "f#4", "d4", "f#4"]);
+        assert_eq!(written(&s), ["d4", "fs4", "d4", "fs4"]);
         // An octave moves the notes and leaves the key signature alone.
         let (s, _) = build_src("#key(d, major) #part(guitar)[ d4 f #capo(fret: 12) d' f ]");
         assert!(s.staves[0].inner_keys.is_empty());
-        assert_eq!(written(&s), ["d4", "f#4", "d4", "f#4"]);
+        assert_eq!(written(&s), ["d4", "fs4", "d4", "fs4"]);
         // Chord symbols name the sounding chords throughout.
         let (s, _) = build_src("#key(d, major) #part(guitar)[ #chords[ D2 D ] d4 f #capo(fret: 2) d f ]");
         assert!(s.staves[0].chord_transposition.iter().all(|c| c.1.is_unison()));
@@ -5150,25 +5147,25 @@ mod tests {
         // Concert D major: the clarinet's `f` sounds F♯ and is written G♯ in E major.
         let (s, _) = build_src("#key(d, major) #part(clarinet)[ f4 fn ]");
         let h: Vec<_> = s.staves[0].voices[0].events.iter().map(|e| (e.heads[0].pitch.name(), e.heads[0].written.name())).collect();
-        assert_eq!(h, [("f#4".to_string(), "g#4".to_string()), ("f4".to_string(), "g4".to_string())]);
+        assert_eq!(h, [("fs4".to_string(), "gs4".to_string()), ("f4".to_string(), "g4".to_string())]);
         // Command arguments stay absolute.
-        assert_eq!(sounding("#key(f#, minor) #part(violin)[ f4 g c ]"), ["f#4", "g#4", "c#5"]);
+        assert_eq!(sounding("#key(fs, minor) #part(violin)[ f4 g c ]"), ["fs4", "gs4", "cs5"]);
     }
 
     #[test]
     fn bare_note_beside_the_keys_accidental_warns() {
-        let d = engrave_diags("#key(d, major) #part(violin)[ d4 f# e f | d1 ]");
+        let d = engrave_diags("#key(d, major) #part(violin)[ d4 fs e f | d1 ]");
         assert_eq!(codes(&d), [W0014], "{d:?}");
         assert!(d[0].suggestions[0].replacement == "n");
         // In another bar, or with a natural written, it is fine.
-        assert!(engrave_diags("#key(d, major) #part(violin)[ d4 f# e d | f1 ]").is_empty());
-        assert!(engrave_diags("#key(d, major) #part(violin)[ d4 f# e fn | f1 ]").is_empty());
-        assert!(engrave_diags("#part(violin)[ d4 f# e f | d1 ]").is_empty());
+        assert!(engrave_diags("#key(d, major) #part(violin)[ d4 fs e d | f1 ]").is_empty());
+        assert!(engrave_diags("#key(d, major) #part(violin)[ d4 fs e fn | f1 ]").is_empty());
+        assert!(engrave_diags("#part(violin)[ d4 fs e f | d1 ]").is_empty());
     }
 
     #[test]
     fn migrate_suggests_key_relative_spellings() {
-        let src = "#key(d, major) #part(violin)[ d4 f f# fn | c#!4 bb c cn | #key(c, major) bn b f# f ]";
+        let src = "#key(d, major) #part(violin)[ d4 f fs fn | cs!4 bf c cn | #key(c, major) bn b fs f ]";
         let opts = Options { legacy_pitch: true, ..Default::default() };
         let diags = match crate::engrave(src, &opts) {
             Ok(o) => o.diagnostics,
@@ -5180,7 +5177,7 @@ mod tests {
         for s in sugg {
             out.replace_range(s.start..s.end, &s.replacement);
         }
-        assert_eq!(out, "#key(d, major) #part(violin)[ d4 fn f fn! | c!4 bb cn cn! | #key(c, major) b! b f# f ]");
+        assert_eq!(out, "#key(d, major) #part(violin)[ d4 fn f fn! | c!4 bf cn cn! | #key(c, major) b! b fs f ]");
         // The rewritten source sounds as the old one did, read the old way.
         let old = |src: &str| {
             let (doc, mut diags, sources) = crate::parser::parse(src);
@@ -5197,7 +5194,7 @@ mod tests {
     #[test]
     fn harp_opening_worked_out_from_key_and_notes() {
         // E♭ major, with an A♮ in the music: the A pedal is natural.
-        let (s, d) = build_src("#key(eb, major)\n#part(harp)[ #staff[ g4 an b c ] #staff[ e,1 ] ]");
+        let (s, d) = build_src("#key(ef, major)\n#part(harp)[ #staff[ g4 an b c ] #staff[ e,1 ] ]");
         assert!(codes(&d).is_empty(), "{d:?}");
         let p = pedals_at(&s);
         assert_eq!(p.len(), 1);
@@ -5208,24 +5205,24 @@ mod tests {
 
     #[test]
     fn harp_notes_checked_against_pedals() {
-        let (_, d) = build_src("#part(harp)[ #staff[ #pedals(\"d c# b | e f g a\") c4 c c c | #pedals(\"cn\") c1 ] #staff[ c,1 | c1 ] ]");
+        let (_, d) = build_src("#part(harp)[ #staff[ #pedals(\"d cs b | e f g a\") c4 c c c | #pedals(\"cn\") c1 ] #staff[ c,1 | c1 ] ]");
         // One warning for the C♮s while the C pedal is sharp, none after the change.
         assert_eq!(codes(&d), vec![W0011], "{d:?}");
         // Enharmonic spelling: B♯ is played by the B string, sharp.
-        let (_, d) = build_src("#part(harp)[ #staff[ #pedals(\"d c b# | e f g a\") b#4 c ] #staff[ r1 ] ]");
+        let (_, d) = build_src("#part(harp)[ #staff[ #pedals(\"d c bs | e f g a\") bs4 c ] #staff[ r1 ] ]");
         assert!(codes(&d).is_empty(), "{d:?}");
         // Checking off.
-        let d = engrave_diags("#set pedals(check: off)\n#part(harp)[ #staff[ #pedals(\"d c# b | e f g a\") c1 ] #staff[ r1 ] ]");
+        let d = engrave_diags("#set pedals(check: off)\n#part(harp)[ #staff[ #pedals(\"d cs b | e f g a\") c1 ] #staff[ r1 ] ]");
         assert!(codes(&d).is_empty(), "{d:?}");
     }
 
     #[test]
     fn harp_pedal_changes() {
         // Two pedals of the left foot at once.
-        let (_, d) = build_src("#part(harp)[ #staff[ #pedals(\"d c b | e f g a\") c1 | #pedals(\"c# d#\") c#1 ] #staff[ r1 | r1 ] ]");
+        let (_, d) = build_src("#part(harp)[ #staff[ #pedals(\"d c b | e f g a\") c1 | #pedals(\"cs ds\") cs1 ] #staff[ r1 | r1 ] ]");
         assert_eq!(codes(&d), vec![W0012], "{d:?}");
         // Automatic changes go in the last rest before the note.
-        let src = "#set pedals(auto-changes: true)\n#part(harp)[ #staff[ #pedals(\"d c b | e f g a\") c2 r4 r4 | c#1 ] #staff[ r1 | r1 ] ]";
+        let src = "#set pedals(auto-changes: true)\n#part(harp)[ #staff[ #pedals(\"d c b | e f g a\") c2 r4 r4 | cs1 ] #staff[ r1 | r1 ] ]";
         assert!(codes(&engrave_diags(src)).is_empty());
         let (doc, mut d, sources) = crate::parser::parse(src);
         let mut style = Style::default();
@@ -5248,7 +5245,7 @@ mod tests {
 
     #[test]
     fn pedals_and_drawbars_elsewhere() {
-        let (s, d) = build_src("#part(flute)[ #pedals(\"c#\") c1 ]");
+        let (s, d) = build_src("#part(flute)[ #pedals(\"cs\") c1 ]");
         assert_eq!(codes(&d), vec![W0006]);
         assert!(pedals_at(&s).is_empty());
         let (_, d) = build_src("#part(organ)[ #staff[ #drawbars(\"888000000\") c1 ] #staff[ r1 ] #staff[ r1 ] ]");
@@ -5303,7 +5300,7 @@ mod tests {
         assert_eq!((st.keys[0].fifths(), st.keys[2].fifths(), st.keys[4].fifths()), (2, -3, 2));
         assert!(st.bars[1].key_change && st.bars[4].key_change);
         let ev = &st.voices[0].events;
-        assert_eq!(ev.iter().find(|e| e.time == Frac::int(2)).unwrap().heads[0].written.name(), "eb6");
+        assert_eq!(ev.iter().find(|e| e.time == Frac::int(2)).unwrap().heads[0].written.name(), "ef6");
         // The warning in the rest before, the name at the first note.
         let t = texts(&s, 0);
         assert!(t.contains(&(Frac::int(1), "To Clarinet in A".into())), "{t:?}");
@@ -5630,7 +5627,7 @@ mod tests {
 
     #[test]
     fn bare_duration_ties_and_accidentals() {
-        let (s, _) = build_src("#part(violin)[ f#4~ 4 8 8 4 | 4 r2. ]");
+        let (s, _) = build_src("#part(violin)[ fs4~ 4 8 8 4 | 4 r2. ]");
         let ev = &s.staves[0].voices[0].events;
         assert!(ev[0].heads[0].tie && !ev[1].heads[0].tie);
         // The sharp is printed once in the bar, and again in the next.
@@ -5646,7 +5643,7 @@ mod tests {
     fn chord_note_ties() {
         // `~` on one pitch of a chord ties that note alone, after a
         // fingering or notehead too; a repeat takes the pitches, not the ties.
-        let (s, d) = build_src("#part(piano)[ <c b' e# d'~>4 d''16 <c e-3~ #notehead(x)[g]~>4 8 ]");
+        let (s, d) = build_src("#part(piano)[ <c b' es d'~>4 d''16 <c e-3~ #notehead(x)[g]~>4 8 ]");
         assert!(d.iter().all(|d| d.severity != crate::Severity::Error), "{d:?}");
         let ev = &s.staves[0].voices[0].events;
         let ties = |i: usize| ev[i].heads.iter().map(|h| h.tie).collect::<Vec<_>>();
@@ -5692,13 +5689,13 @@ mod tests {
 
     #[test]
     fn transposition_and_accidentals() {
-        let (s, _) = build_src("#key(f, major)\n#part(clarinet)[ f4 b a g# | g ]");
+        let (s, _) = build_src("#key(f, major)\n#part(clarinet)[ f4 b a gs | g ]");
         let st = &s.staves[0];
         assert_eq!(st.keys[0].fifths(), 1); // concert F → written G major
         let ev = &st.voices[0].events;
         assert_eq!(ev[0].heads[0].written.name(), "g4");
         assert_eq!(ev[0].heads[0].accidental, None);
-        assert_eq!(ev[3].heads[0].written.name(), "a#4");
+        assert_eq!(ev[3].heads[0].written.name(), "as4");
         assert_eq!(ev[3].heads[0].accidental, Some(1));
     }
 
@@ -6008,16 +6005,16 @@ mod tests {
     fn accidentals_without_a_meter_last_for_the_note() {
         let shown = |src: &str| -> Vec<Option<i8>> { build_src(src).0.staves[0].voices[0].events.iter().map(|e| e.heads[0].accidental).collect() };
         // Repeated straight away it is not restated; later it is.
-        assert_eq!(shown("#time(none) #part(flute)[ f#4 f# g f# g ]"), [Some(1), None, None, Some(1), None]);
-        assert_eq!(shown("#part(flute)[ #cadenza[ f#4 f g ] ]"), [Some(1), Some(0), None]);
-        assert_eq!(shown("#part(flute)[ f#4 g f# g ]"), [Some(1), None, None, None]);
+        assert_eq!(shown("#time(none) #part(flute)[ fs4 fs g fs g ]"), [Some(1), None, None, Some(1), None]);
+        assert_eq!(shown("#part(flute)[ #cadenza[ fs4 f g ] ]"), [Some(1), Some(0), None]);
+        assert_eq!(shown("#part(flute)[ fs4 g fs g ]"), [Some(1), None, None, None]);
         let mut style = Style::default();
         style.free_meter.accidentals = "bar".into();
-        let (doc, mut diags, sources) = crate::parser::parse("#time(none) #part(flute)[ f#4 g f# ]");
+        let (doc, mut diags, sources) = crate::parser::parse("#time(none) #part(flute)[ fs4 g fs ]");
         let s = build(&sources, &doc, &Options::default(), &style, &mut diags);
         assert_eq!(s.staves[0].voices[0].events[2].heads[0].accidental, None);
         // A repeat barline inside a bar ends an accidental, as a barline does.
-        assert_eq!(shown("#part(flute)[ f#4 g :|: f# g ]"), [Some(1), None, Some(1), None]);
+        assert_eq!(shown("#part(flute)[ fs4 g :|: fs g ]"), [Some(1), None, Some(1), None]);
     }
 
     #[test]

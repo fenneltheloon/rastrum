@@ -219,7 +219,7 @@ pub const ELEMENTS: &[Element] = &[
     text("tuning", &["tuning"], "Tuning and capo labels of fretted parts."),
     text("fingering", &["fingering"], "Fingerings: `c4-3`, `<c e g>4-135`, `c4-#fingering[♭4]`. What they mean depends on the instrument. Its style settings are the `fingering` group.").group("fingering"),
     text("pluck", &["pluck"], "Right-hand fingers of fretted instruments, `e4+i`. Its style settings are the `pluck` group.").group("pluck").defaults("style: \"italic\""),
-    text("string-number", &["string-number"], "String numbers, `c4s3`: circled on fretted instruments, Roman on bowed strings. Its style settings are the `string-number` group.").group("string-number"),
+    text("string-number", &["string-number"], "String numbers, `c4v3`: circled on fretted instruments, Roman on bowed strings. Its style settings are the `string-number` group.").group("string-number"),
     text("position", &["position"], "Position marks, `#position(3)`. Its style settings are the `position` group.").group("position"),
     text("barre", &["barre"], "Barré labels, `#barre(5)[ … ]`, with their line. Its style settings are the `barre` group.").group("barre"),
     text("sul", &["sul"], "String indications over a passage, `#sul(g)[ … ]`, with their line. Its style settings are the `sul` group.").group("sul").defaults("style: \"italic\""),
@@ -484,9 +484,9 @@ mod tests {
         let ottava = "#set ottava(label-font: \"text\")\n#part(flute)[ #ottava(1) c'1 #ottava(0) d #show ottava: upper\n #ottava(1) e #ottava(0) ]";
         assert_eq!(upper(ottava, "ottava"), ["8va"]);
         // Fret numbers, string numbers and tuplets: from the note on.
-        let guitar = "#part(guitar)[ #tab(show: both) c4s2 #show tab: upper\n #show string-number: upper\n d4s2 e4s2 #show tuplets: upper\n #tuplet(3)[ c8 d e ] ]";
+        let guitar = "#part(guitar)[ #tab(show: both) c4v2 #show tab: upper\n #show string-number: upper\n d4v2 e4v2 #show tuplets: upper\n #tuplet(3)[ c8 d e ] ]";
         assert_eq!(upper(guitar, "tab").len(), 5, "{:?}", styled(guitar));
-        assert_eq!(upper("#part(violin)[ c''4s2 #show string-number: upper\n d4s3 ]", "string-number").len(), 1);
+        assert_eq!(upper("#part(violin)[ c''4v2 #show string-number: upper\n d4v3 ]", "string-number").len(), 1);
         // Voltas, and bar numbers in `#global`, to the end of the score.
         assert_eq!(upper("#part(flute)[ c'1 | #volta(1) d :| #show volta: upper\n #volta(2) e ]", "volta"), ["2."]);
         let bars = "#set bar-numbers(show: all)\n#global[ s1 #show bar-numbers: upper\n ]\n#part(flute)[ c'1 | d | e ]";
@@ -539,7 +539,7 @@ mod tests {
             assert_eq!(upper(&format!("#show {sel}: upper\n{marks}"), role), want, "{sel}");
         }
         assert_eq!(upper("#set bar-numbers(show: all)\n#show bar-numbers.where(number: 2): upper\n#part(flute)[ c'1 d e ]", "measure-number"), ["2"]);
-        assert_eq!(upper("#show tab.where(string: 2, fret: 1): upper\n#part(guitar)[ #tab(show: tab) 1s2 1s1 3s2 ]", "tab"), ["1"]);
+        assert_eq!(upper("#show tab.where(string: 2, fret: 1): upper\n#part(guitar)[ #tab(show: tab) 1v2 1v1 3v2 ]", "tab"), ["1"]);
         assert_eq!(upper("#set tuplets(number-font: \"text\")\n#show tuplets.where(actual: 5): upper\n#part(flute)[ #tuplet(3)[ c'8 d e ] #tuplet(5/4)[ c16 d e f g ] r2 ]", "tuplet"), ["5"]);
         // In music, and with a rule for all of them.
         let both = styled("#part(voice)[ #show lyrics: lower\n #show lyrics.where(text: \"b\"): upper\n c2 d #lyrics[ a b ] ]");
