@@ -20,7 +20,7 @@ use crate::code::{self, Action, Mark, Metrics};
 use crate::complete::{self, List};
 use crate::explorer::Explorer;
 use crate::highlight::Highlighter;
-use crate::menu::{self, Command, Layout};
+use crate::menu::{self, Command, Hints, Layout};
 use crate::settings::Settings;
 use crate::theme;
 use crate::worker::{self, background, Done};
@@ -241,6 +241,9 @@ pub enum Message {
     Accent(theme::Accent),
     /// The accent colour as it is typed.
     AccentText(String),
+    /// `every`, `line` or `off`.
+    BarNumbers(&'static str),
+    BarPrefix(String),
     CodeFont(String),
     CodeSize(f32),
     SetUp(setup::Message),
@@ -299,6 +302,7 @@ pub struct App {
     pub list: Option<List>,
     pub hover: Option<Hover>,
     pub marks: Vec<Mark>,
+    pub hints: code::Hints,
     pub problems: Vec<Problem>,
     pub checked: Option<Arc<Checked>>,
     /// The file `checked` was found from.
@@ -314,7 +318,7 @@ pub struct App {
 
 /// Menu items with a check mark.
 pub fn is_check(c: Command) -> bool {
-    matches!(c, Command::Explorer | Command::Problems | Command::Layout(_) | Command::StackPreviews | Command::FollowCursor | Command::SyncScroll | Command::DarkPages | Command::Theme(_))
+    matches!(c, Command::Explorer | Command::Problems | Command::Layout(_) | Command::StackPreviews | Command::FollowCursor | Command::SyncScroll | Command::DarkPages | Command::Hints(_) | Command::Theme(_))
 }
 
 impl App {
@@ -351,6 +355,7 @@ impl App {
             list: None,
             hover: None,
             marks: vec![],
+            hints: code::Hints::default(),
             problems: vec![],
             checked: None,
             checked_from: None,
@@ -691,11 +696,18 @@ impl App {
         }
     }
 
-    /// The problems of the file shown, underlined.
+    /// The problems of the file shown, underlined, and its hints.
     fn mark(&mut self) {
         self.marks = match self.doc() {
             Some(d) => self.problems.iter().filter(|p| canonical(&p.path) == canonical(&d.path)).map(|p| Mark { range: p.range.clone(), severity: p.severity }).collect(),
             None => vec![],
+        };
+        self.hints = match (self.doc(), &self.checked) {
+            (Some(d), Some(c)) => {
+                let text = d.buffer.text();
+                code::Hints::new(rastrum_ide::inlay_hints(text, &c.events_in(&d.path), &self.settings.inlay_hints, 0..text.len()))
+            }
+            _ => code::Hints::default(),
         };
     }
 
@@ -719,6 +731,7 @@ impl App {
     /// Scroll the code so that the cursor is in sight.
     fn reveal_cursor(&mut self) {
         let (m, size) = (self.metrics, self.code);
+        let pushed = self.doc().map_or(0.0, |d| self.hints.push(&d.buffer.line_range(d.buffer.line_of(d.buffer.cursor())), d.buffer.cursor(), &m));
         let Some(d) = self.doc_mut() else { return };
         let (line, column) = d.buffer.line_column(d.buffer.cursor());
         let y = line as f32 * m.line;
@@ -729,7 +742,7 @@ impl App {
         } else if y + m.line + margin > d.scroll.y + size.height {
             d.scroll.y = y + m.line + margin - size.height;
         }
-        let x = column as f32 * m.digit;
+        let x = column as f32 * m.digit + pushed;
         let side = 6.0 * m.digit;
         if x < d.scroll.x + side {
             d.scroll.x = (x - side).max(0.0);
@@ -741,11 +754,14 @@ impl App {
 
     fn scroll_to(&mut self, to: Vector) {
         let (m, size) = (self.metrics, self.code);
+        let hints = std::mem::take(&mut self.hints);
         if let Some(d) = self.doc_mut() {
-            let widest = (0..d.buffer.line_count()).map(|l| d.buffer.line_range(l).len()).max().unwrap_or(0) as f32 * m.digit + 4.0 * m.digit;
+            let width = |r: Range<usize>| r.len() as f32 * m.digit + hints.push(&r, usize::MAX, &m);
+            let widest = (0..d.buffer.line_count()).map(|l| width(d.buffer.line_range(l))).fold(0.0, f32::max) + 4.0 * m.digit;
             let high = code::content_height(d.buffer.line_count(), m.line, size.height);
             d.scroll = Vector::new(to.x.clamp(0.0, (widest - size.width).max(0.0)), to.y.clamp(0.0, (high - size.height).max(0.0)));
         }
+        self.hints = hints;
         self.colour();
         self.hover = None;
     }
@@ -1337,6 +1353,9 @@ impl App {
             C::FollowCursor => self.settings.follow_cursor,
             C::SyncScroll => self.settings.sync_scroll,
             C::DarkPages => self.settings.dark_pages,
+            C::Hints(Hints::BarNumbers) => self.settings.inlay_hints.bar_numbers != "off",
+            C::Hints(Hints::Pitches) => self.settings.inlay_hints.pitches,
+            C::Hints(Hints::Durations) => self.settings.inlay_hints.durations,
             C::Theme(t) => self.settings.theme == t,
             _ => false,
         });
@@ -1497,6 +1516,16 @@ impl App {
             C::DarkPages => {
                 self.settings.dark_pages = !self.settings.dark_pages;
                 Task::batch([self.draw_pages(), self.keep_settings()])
+            }
+            C::Hints(which) => {
+                let h = &mut self.settings.inlay_hints;
+                match which {
+                    Hints::BarNumbers => h.bar_numbers = if h.bar_numbers == "off" { "every" } else { "off" }.into(),
+                    Hints::Pitches => h.pitches = !h.pitches,
+                    Hints::Durations => h.durations = !h.durations,
+                }
+                self.mark();
+                self.keep_settings()
             }
             C::SyncScroll => {
                 self.settings.sync_scroll = !self.settings.sync_scroll;
@@ -1824,6 +1853,16 @@ impl App {
             Message::Accent(a) => {
                 self.accent = a.to_string();
                 self.settings.accent = a;
+                self.keep_settings()
+            }
+            Message::BarNumbers(which) => {
+                self.settings.inlay_hints.bar_numbers = which.into();
+                self.mark();
+                self.keep_settings()
+            }
+            Message::BarPrefix(t) => {
+                self.settings.inlay_hints.bar_prefix = t;
+                self.mark();
                 self.keep_settings()
             }
             Message::AccentText(t) => {
