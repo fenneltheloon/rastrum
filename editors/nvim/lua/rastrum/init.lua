@@ -8,7 +8,7 @@
 --   })
 --
 -- Commands: :RastrumPreview, :RastrumExport [pdf|svg|png|musicxml|mxl|mid|parts],
--- :RastrumProfile, :RastrumFollow (toggle), :RastrumNew [template].
+-- :RastrumImport {file}, :RastrumProfile, :RastrumFollow (toggle), :RastrumNew [template].
 
 local M = {}
 
@@ -71,6 +71,21 @@ function M.export(format)
   execute(cmd, args, function(r)
     vim.notify("rastrum: wrote " .. table.concat(r.paths or { r.path }, ", "))
   end)
+end
+
+--- Read a MusicXML or MIDI file into a new score beside it, and open that.
+--- Works without the language server, which has no buffer yet to run in.
+function M.import(file)
+  file = vim.fn.fnamemodify(vim.fn.expand(file), ":p")
+  vim.system({ M.config.cmd[1], "import", file }, { text = true }, vim.schedule_wrap(function(r)
+    local said = vim.trim((r.stdout or "") .. (r.stderr or ""))
+    if r.code ~= 0 then
+      vim.notify("rastrum: " .. said, vim.log.levels.ERROR)
+      return
+    end
+    vim.cmd.edit(vim.fn.fnameescape(vim.fn.fnamemodify(file, ":r") .. ".ras"))
+    vim.notify("rastrum: " .. said)
+  end))
 end
 
 function M.profile()
@@ -180,6 +195,7 @@ function M.setup(opts)
     complete = function() return { "pdf", "svg", "png", "musicxml", "mxl", "mid", "parts" } end,
     desc = "Export the score (pdf, svg, png, musicxml, mxl, mid, or parts for the full score and every part)",
   })
+  vim.api.nvim_create_user_command("RastrumImport", function(a) M.import(a.args) end, { nargs = 1, complete = "file", desc = "Read a MusicXML or MIDI file into a new score" })
   vim.api.nvim_create_user_command("RastrumProfile", M.profile, { desc = "Time each phase of a compilation" })
   vim.api.nvim_create_user_command("RastrumFollow", function()
     M.config.follow_cursor = not M.config.follow_cursor

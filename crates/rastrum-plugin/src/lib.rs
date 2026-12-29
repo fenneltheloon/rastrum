@@ -30,6 +30,8 @@
 //! - `midi(src, opts, files, font, metadata)`: the score as MIDI files: JSON
 //!   `{files: [{movement, handle, title, bytes}], diagnostics}`, a file for
 //!   each movement, `bytes` as numbers. Takes `render`'s arguments.
+//! - `import_score(data)`: a MusicXML or MIDI file as Rastrum source: JSON
+//!   `{source, notes}`
 //! - `part_scores(src, files)`: JSON list of the labels of parts that get a part score.
 //! - `movement_titles(src, files)`: JSON list of the movements' titles (`null` for none).
 //! - `explain(code)`: the explanation of a diagnostic code as JSON
@@ -146,6 +148,14 @@ pub fn musicxml_impl(src: &[u8], opts: &[u8], files: &[u8], font: &[u8], metadat
 pub fn midi_impl(src: &[u8], opts: &[u8], files: &[u8], font: &[u8], metadata: &[u8]) -> Result<Vec<u8>, String> {
     let export = with_project(src, opts, files, font, metadata, |src, loader, opts, _| rastrum_core::midi::export(src, loader, opts))?;
     serde_json::to_vec(&export).map_err(|e| e.to_string())
+}
+
+/// A file of another program, MusicXML or MIDI, as Rastrum source, as JSON:
+/// `{source, notes}`.
+pub fn import_score_impl(data: &[u8]) -> Result<Vec<u8>, String> {
+    let midi = data.starts_with(b"MThd") || data.starts_with(b"RIFF");
+    let i = if midi { rastrum_core::midi::import(data) } else { rastrum_core::musicxml::import(data) }.map_err(|e| format!("rastrum cannot import the file: {e}"))?;
+    serde_json::to_vec(&serde_json::json!({ "source": i.source, "notes": i.notes })).map_err(|e| e.to_string())
 }
 
 fn engrave(src: &[u8], opts: &[u8], files: &[u8], font: &[u8], metadata: &[u8]) -> Result<rastrum_core::Output, String> {
@@ -352,6 +362,13 @@ pub extern "C" fn midi(src_len: usize, opts_len: usize, files_len: usize, font_l
 
 #[cfg(target_arch = "wasm32")]
 #[no_mangle]
+pub extern "C" fn import_score(data_len: usize) -> i32 {
+    let a = args(&[data_len]);
+    reply(import_score_impl(&a[0]))
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
 pub extern "C" fn texts(src_len: usize, opts_len: usize, files_len: usize, font_len: usize, metadata_len: usize) -> i32 {
     let a = args(&[src_len, opts_len, files_len, font_len, metadata_len]);
     reply(texts_impl(&a[0], &a[1], &a[2], &a[3], &a[4]))
@@ -506,6 +523,19 @@ mod tests {
         assert!(out["files"][1]["xml"].as_str().unwrap().contains("<step>G</step>"));
         let e = musicxml_impl(b"#part(violin)[ c4 #stacato d ]", b"", b"", b"", b"").unwrap_err();
         assert!(e.contains("error[E0006]"), "{e}");
+    }
+
+    #[test]
+    fn files_of_other_programs_are_read() {
+        let of = |data: &[u8]| -> serde_json::Value { serde_json::from_slice(&import_score_impl(data).unwrap()).unwrap() };
+        let src = b"#part(violin)[ c4 d e f ]";
+        let xml: serde_json::Value = serde_json::from_slice(&musicxml_impl(src, b"", b"", b"", b"").unwrap()).unwrap();
+        let midi: serde_json::Value = serde_json::from_slice(&midi_impl(src, b"", b"", b"", b"").unwrap()).unwrap();
+        let bytes: Vec<u8> = serde_json::from_value(midi["files"][0]["bytes"].clone()).unwrap();
+        for data in [xml["files"][0]["xml"].as_str().unwrap().as_bytes(), &bytes] {
+            assert!(of(data)["source"].as_str().unwrap().contains("  c4 d e f |"));
+        }
+        assert!(import_score_impl(b"no music").unwrap_err().starts_with("rastrum cannot import the file: "));
     }
 
     #[test]

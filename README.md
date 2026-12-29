@@ -6,7 +6,7 @@
 </picture>
 
 A music markup language and engraving engine written in Rust and built on Typst.
-Scores can be embedded in any Typst document or typeset as standalone PDF, SVG or PNG, or exported as MusicXML or MIDI.
+Scores can be embedded in any Typst document or typeset as standalone PDF, SVG or PNG, or exported as MusicXML or MIDI. `rastrum import` reads MusicXML and MIDI files.
 Notation is drawn with the SMuFL font [Bravura](https://github.com/steinbergmedia/bravura), or any other SMuFL font you point it at (`#set music(font: "Leland")`).
 
 ```rastrum
@@ -272,7 +272,6 @@ Planned:
 - cross-staff beaming
 - tremolos
 - courtesy key/time signatures at line ends
-- MIDI export
 - a watch mode and an LSP for editors
 - collision avoidance between dynamics and lyrics in dense passages
 

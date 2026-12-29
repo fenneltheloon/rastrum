@@ -182,6 +182,10 @@ URI.
   [uri, `"pdf"` | `"svg"` | `"png"` | `"musicxml"` | `"mxl"` | `"mid"`],
   [`{ "path" }`, next to the main file. For MusicXML and MIDI also `"paths"`, a file for
     each movement],
+  [`rastrum.import`],
+  [uri of a #cross-link("/integration/musicxml.typ", reference: <musicxml-import>)[MusicXML] or
+    #cross-link("/integration/midi.typ", reference: <midi-import>)[MIDI] file],
+  [`{ "path", "notes" }`: the new score beside it, and what of the file it does not have],
   [`rastrum.exportParts`],
   [uri],
   [`{ "path" }`, the folder of part scores: the whole project's full score and

@@ -46,6 +46,7 @@
       { "command": "rastrum.exportMxl", "title": "Export Compressed MusicXML", "category": "Rastrum" },
       { "command": "rastrum.exportMidi", "title": "Export MIDI", "category": "Rastrum" },
       { "command": "rastrum.exportParts", "title": "Export Full Score and Parts", "category": "Rastrum" },
+      { "command": "rastrum.import", "title": "Import MusicXML or MIDI…", "category": "Rastrum" },
       { "command": "rastrum.profile", "title": "Profile Compilation", "category": "Rastrum", "icon": "$(dashboard)" },
       { "command": "rastrum.newScore", "title": "New Score from Template", "category": "Rastrum" },
       { "command": "rastrum.toggleFollowCursor", "title": "Toggle Preview Following the Cursor", "category": "Rastrum" },
@@ -53,6 +54,9 @@
     ],
     "submenus": [{ "id": "rastrum.export", "label": "Export", "icon": "$(export)" }],
     "menus": {
+      "explorer/context": [
+        { "command": "rastrum.import", "when": "resourceExtname =~ /^\\.(musicxml|mxl|midi?)$/i", "group": "navigation@50" }
+      ],
       "editor/title": [
         { "command": "rastrum.preview", "when": "resourceLangId == rastrum", "group": "navigation@1" },
         { "submenu": "rastrum.export", "when": "resourceLangId == rastrum", "group": "navigation@2" },

@@ -15,6 +15,7 @@
 ;;
 ;;   C-c C-p  `rastrum-preview'   open the live preview in the browser
 ;;   C-c C-e  `rastrum-export'    export PDF, SVG, PNG, MusicXML, MIDI, or every part
+;;   C-c C-o  `rastrum-import'    read a MusicXML or MIDI file into a new score
 ;;   C-c C-r  `rastrum-profile'   time each phase of a compilation
 ;;   C-c C-f  `rastrum-follow-mode' the preview follows the cursor
 ;;
@@ -147,6 +148,7 @@
   (let ((m (make-sparse-keymap)))
     (define-key m (kbd "C-c C-p") #'rastrum-preview)
     (define-key m (kbd "C-c C-e") #'rastrum-export)
+    (define-key m (kbd "C-c C-o") #'rastrum-import)
     (define-key m (kbd "C-c C-r") #'rastrum-profile)
     (define-key m (kbd "C-c C-f") #'rastrum-follow-mode)
     m)
@@ -255,6 +257,18 @@
                (rastrum--command "rastrum.exportParts")
              (rastrum--command "rastrum.export" format))))
     (message "Wrote %s" (mapconcat #'identity (or (append (plist-get r :paths) nil) (list (plist-get r :path))) ", "))))
+
+;;;###autoload
+(defun rastrum-import (file)
+  "Read FILE, a MusicXML or MIDI file, into a new score beside it and visit it."
+  (interactive (list (read-file-name "Import: " nil nil t)))
+  (let ((file (expand-file-name file)))
+    (with-temp-buffer
+      (let ((status (call-process (car rastrum-server-command) nil t nil "import" file))
+            (said (string-trim (buffer-string))))
+        (unless (eq status 0) (user-error "%s" said))
+        (find-file (concat (file-name-sans-extension file) ".ras"))
+        (message "%s" said)))))
 
 (defun rastrum-profile ()
   "Time each phase of a compilation."
