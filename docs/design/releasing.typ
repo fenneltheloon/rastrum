@@ -124,7 +124,8 @@ So changing the names, or `scripts/system-name.sh`, needs the same change in
 `install.sh`, `install.ps1` and `crates/rastrum-install/src/release.rs`.
 `scripts/try-install.sh` makes such a release on your own computer out of what
 `package.sh` built, and installs from it with cargo out of reach. The
-#emph[Desktop editor] workflow runs it on each system. The variable `RASTRUM_RELEASES` tells
+#emph[Desktop editor] workflow runs it: on each system for a release, and on
+Linux for a pull request. The variable `RASTRUM_RELEASES` tells
 the scripts and the installer to use another address than GitHub's.
 
 Installers that are not from a release, such as a pull request's, have the
@@ -134,13 +135,14 @@ commit in their version: `0.1.0-dev-7fc5109`.
 <the-desktop-editors-installers>
 The #emph[Desktop editor] workflow (`.github/workflows/desktop.yml`) makes
 them for each release, and for each pull request that changes the editor, the
-installer or their packaging, as artifacts of its run. On each system it tests the editor, makes the
+installer or their packaging, as artifacts of its run. A release gets them for
+all six systems, and everything else, `main` included, for Linux (x86-64) only.
+So a mistake that only shows on macOS or Windows is not found before the
+release: its workflow then stops without making the release. On each system it tests the editor, makes the
 installer with `crates/rastrum-editor/packaging/package.sh`, installs it, opens
-a score and keeps a picture of it (`packaging/try.sh`). A pull request
-gets one installer for each of Linux (x86-64), macOS (Apple silicon) and Windows
-(x86-64), built without
-link-time optimization; `main` and releases get all six. Typst is compiled
-once and cached for the next push. It still takes a while, so
+a score and keeps a picture of it (`packaging/try.sh`). Only a release's are built with
+link-time optimization, which makes them smaller. The others use
+the #cross-link("/design/checks.typ", reference: <compiled-crates>)[crates that `main` compiled]. It still takes a while, so
 a pull request that changes other Rust code only gets the
 #emph[Desktop editor check] (`desktop-check.yml`), which builds and tests the
 editor on Linux. Pull requests are checked
