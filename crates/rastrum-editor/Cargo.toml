@@ -12,7 +12,7 @@ description = "The Rastrum desktop editor: a file explorer, the source and a liv
 
 [dependencies]
 dirs = "6"
-iced = { version = "0.14", default-features = false, features = ["wgpu", "tiny-skia", "x11", "wayland", "thread-pool", "image-without-codecs", "advanced", "markdown", "svg", "crisp", "web-colors", "linux-theme-detection"] }
+iced = { version = "0.14", default-features = false, features = ["wgpu", "tiny-skia", "x11", "wayland", "thread-pool", "image-without-codecs", "advanced", "markdown", "svg", "crisp", "web-colors", "linux-theme-detection", "sysinfo"] }
 fontdb = "0.23"
 notify = "8"
 open = "5"
@@ -25,6 +25,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 syntect = { version = "5.3", default-features = false, features = ["parsing", "plist-load", "yaml-load", "regex-fancy"] }
 unicode-segmentation = "1"
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+png = "0.18"
 
 # The menu bar of the system. Linux has none for windows like these: there
 # the editor draws its own.

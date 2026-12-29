@@ -11,6 +11,8 @@ on:
     paths:
       - "crates/rastrum-editor/**"
       - "crates/rastrum-install/**"
+      # Built into the editor.
+      - "services/bug-reports/url.txt"
       - "scripts/stage-typst-package.sh"
       - "scripts/system-name.sh"
       - ".github/workflows/desktop.yml"
@@ -18,6 +20,8 @@ on:
     paths:
       - "crates/rastrum-editor/**"
       - "crates/rastrum-install/**"
+      # Built into the editor.
+      - "services/bug-reports/url.txt"
       - "scripts/stage-typst-package.sh"
       - "scripts/system-name.sh"
       - ".github/workflows/desktop.yml"

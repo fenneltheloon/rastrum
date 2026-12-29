@@ -1,0 +1,22 @@
+# The relay between the desktop editor and GitHub's issues. See the page
+# "Bug reports" in the book for how to set it up.
+name = "rastrum-bug-reports"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+GITHUB_REPO = "fenneltheloon/rastrum"
+
+# What is attached to the reports, and today's counts. `wrangler deploy`
+# makes it the first time.
+[[kv_namespaces]]
+binding = "FILES"
+
+# A burst from one address.
+[[ratelimits]]
+name = "BURST"
+namespace_id = "1001"
+
+  [ratelimits.simple]
+  limit = 5
+  period = 60

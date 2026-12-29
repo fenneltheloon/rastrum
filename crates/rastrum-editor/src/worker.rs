@@ -66,7 +66,7 @@ pub fn start() -> (std::sync::mpsc::Sender<Request>, mpsc::UnboundedReceiver<Don
 fn guarded<T>(f: impl FnOnce() -> T) -> Result<T, String> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).map_err(|e| {
         let what = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
-        format!("Rastrum ran into a bug while compiling this score: {what}\nPlease report it, with the score, at https://github.com/fenneltheloon/rastrum/issues")
+        format!("{} while working on this score: {what}", crate::report::BUG)
     })
 }
 
