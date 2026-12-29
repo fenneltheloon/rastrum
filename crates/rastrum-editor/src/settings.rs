@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+use rastrum_ide::HintConfig;
 use serde::{Deserialize, Serialize};
 
 use crate::theme::{Accent, Choice};
@@ -17,6 +18,8 @@ pub struct Settings {
     /// The code's font family.
     pub code_font: String,
     pub code_size: f32,
+    /// Named as in the settings of the other editors.
+    pub inlay_hints: HintConfig,
     pub explorer: bool,
     pub problems: bool,
     /// Whether the code is shown, and how many previews.
@@ -48,6 +51,7 @@ impl Default for Settings {
             accent: Accent::default(),
             code_font: CODE_FONT.into(),
             code_size: 14.0,
+            inlay_hints: HintConfig::default(),
             explorer: true,
             problems: false,
             code: true,
@@ -111,6 +115,7 @@ mod tests {
         let s: Settings = serde_json::from_str(r#"{ "theme": "dark", "codeSize": 16, "gone": 1 }"#).unwrap();
         assert_eq!((s.theme, s.code_size, s.code_font.as_str(), s.previews), (Choice::Dark, 16.0, CODE_FONT, 1));
         assert_eq!(s.accent, Accent::default());
+        assert_eq!(s.inlay_hints.bar_numbers, "every");
     }
 
     #[test]
