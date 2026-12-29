@@ -103,7 +103,6 @@ pub fn import(data: &[u8]) -> Result<Imported, String> {
             source = write::source(&second.piece);
             lost = again;
         }
-        if std::env::var_os("RT_DEBUG").is_some() { compare::debug_missing(&first.shown, &shown); }
         let missing = compare::missing(&first.shown, &shown);
         if missing > 0 {
             lost.note(format!("{missing} notes may have come out otherwise than in the file: check the source against it."));

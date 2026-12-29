@@ -99,12 +99,3 @@ fn beams(f: &Shown, o: &Shown, out: &mut Looks) {
         }
     }
 }
-// TEMP
-pub(super) fn debug_missing(a: &[Shown], b: &[Shown]) {
-    for (i, p) in a.iter().enumerate() {
-        let o = &b[i];
-        let mut x: Vec<_> = p.notes.keys().filter(|k| !k.4 && !o.notes.contains_key(k)).collect(); x.sort();
-        let mut y: Vec<_> = o.notes.keys().filter(|k| !k.4 && !p.notes.contains_key(k)).collect(); y.sort();
-        eprintln!("part {i}: file {} ours {} missing {} {:?}\n  extra {} {:?}", p.notes.len(), o.notes.len(), x.len(), &x[..x.len().min(3)], y.len(), &y[..y.len().min(3)]);
-    }
-}
