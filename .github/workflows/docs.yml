@@ -25,7 +25,7 @@ jobs:
   book:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install shiroa
         run: |
@@ -36,7 +36,7 @@ jobs:
       - name: Build the book
         run: shiroa build --root . --mode static-html --font-path assets/fonts docs
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: book
           path: docs/book
@@ -44,7 +44,7 @@ jobs:
   rustdoc:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Build the Rust documentation

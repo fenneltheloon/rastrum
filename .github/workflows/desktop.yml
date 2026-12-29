@@ -55,7 +55,7 @@ jobs:
       all: ${{ steps.systems.outputs.all }}
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.REF }}
       # A build that is not of a release says so, with its commit.
@@ -95,7 +95,7 @@ jobs:
           mkdir -p dist/docs
           cp -R docs/book/. dist/docs/
           tar czf rastrum-docs.tar.gz -C dist docs
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: desktop-shared
           path: |
@@ -120,7 +120,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.REF }}
       - uses: dtolnay/rust-toolchain@stable
@@ -132,7 +132,7 @@ jobs:
           # Typst takes minutes to compile: keep it for the next push even
           # when something after it fails.
           cache-on-failure: true
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: desktop-shared
       - run: tar xzf rastrum-docs.tar.gz -C docs && mv docs/docs docs/book
@@ -149,7 +149,7 @@ jobs:
       # Install it as a user would, open a score and take a picture.
       - name: Try the installed editor
         run: crates/rastrum-editor/packaging/try.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: screenshots-${{ matrix.name }}
@@ -172,7 +172,7 @@ jobs:
             cp "$f" "dist/$name$end"
           done
           ls -l dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: installer-${{ matrix.name }}
           path: dist/*

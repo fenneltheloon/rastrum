@@ -79,6 +79,14 @@ made that way does not start the two #emph[Publish] workflows.
 The release has everything or is not made: if one installer fails, the
 workflow stops before creating it.
 
+== Versions of the actions
+<versions-of-the-actions>
+The workflows name GitHub's own actions by major version: `actions/checkout@v7`,
+`actions/upload-artifact@v7` and `actions/download-artifact@v8`, which run on
+Node.js 24. When GitHub retires a Node.js version, the runs warn about each
+action that still needs it. Move that action to a newer major version in every
+file of `.github/workflows` at once, after reading its release notes.
+
 == Names of the files
 <names-of-the-files>
 Each file is named after what it is, the version, the system and the

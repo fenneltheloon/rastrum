@@ -34,7 +34,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Only the tag: the full history, with every rastrum.wasm, is large.
       - name: Fetch the older tag
@@ -65,7 +65,7 @@ jobs:
           docker run --rm -v "$PWD/packages:/data/packages:ro" ghcr.io/typst/package-check:0.8.0 \
             check --package-path packages "@preview/rastrum:$(ls packages/preview/rastrum)"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: universe-package
           path: packages/preview
@@ -75,8 +75,8 @@ jobs:
     needs: check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: universe-package
           path: pkg
