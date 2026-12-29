@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use crate::editors::{self, EditorId};
 use crate::env::{self, Env};
 use crate::fonts::{self, Download, Language, MusicFont};
+use crate::release::{self, Program};
 
 /// Which Typst compiler the `rastrum` binary uses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
@@ -20,7 +21,11 @@ pub enum TypstSource {
 /// What the user chose.
 #[derive(Clone, Debug)]
 pub struct Options {
+    /// Install the `rastrum` command.
     pub build: bool,
+    /// Compile the programs from the checkout instead of downloading the
+    /// latest release's. A bundle has them already.
+    pub compile: bool,
     pub typst: TypstSource,
     /// Programs go in the `bin` folder here; `None` is cargo's own folder.
     pub root: Option<PathBuf>,
@@ -29,7 +34,7 @@ pub struct Options {
     pub typst_package: bool,
     /// Only from a checkout: elsewhere the plugin is built already.
     pub rebuild_plugin: bool,
-    /// Build the desktop editor; only from a checkout.
+    /// Install the desktop editor; only from a checkout.
     pub desktop_editor: bool,
     /// Keep the documentation for reading offline.
     pub docs: bool,
@@ -93,6 +98,9 @@ pub enum Action {
     Run { program: String, args: Vec<String>, cwd: PathBuf },
     /// Build the program `bin` in the checkout and copy it to `dst`.
     Build { bin: &'static str, args: Vec<String>, repo: PathBuf, dst: PathBuf },
+    /// Download a finished program from the latest release and install it as
+    /// `dst`: a file, or for the desktop editor its folder.
+    Release { program: Program, dst: PathBuf },
     /// Make `dst` a link to `src` (a copy where links are not allowed).
     Link { src: PathBuf, dst: PathBuf },
     /// Copy a folder, replacing the one an earlier run copied.
@@ -190,7 +198,7 @@ pub fn build(env: &Env, o: &Options, typst: &TypstInfo) -> Plan {
             plan.step("files", title, Action::CopyTree { src: b.join(part), dst: repo.join(part) });
         }
     } else if o.docs {
-        plan_docs(env, &mut plan);
+        plan_docs(env, o.compile, &mut plan);
     }
 
     if o.rebuild_plugin && env.bundle.is_none() {
@@ -220,6 +228,10 @@ pub fn build(env: &Env, o: &Options, typst: &TypstInfo) -> Plan {
         };
         let bin = o.bin.clone().or_else(|| Some(o.root.as_ref()?.join("bin"))).unwrap_or_else(|| env.default_bin());
         match &env.bundle {
+            None if !o.compile => {
+                let program = if o.typst == TypstSource::System { Program::SlimCommand } else { Program::Command };
+                plan.step("rastrum", title.replace("Build", "Download"), Action::Release { program, dst: bin.join(exe("rastrum")) });
+            }
             None => plan.step("rastrum", title, build_program("rastrum", o.typst, repo, bin.join(exe("rastrum")))),
             Some(b) => {
                 let from = if o.typst == TypstSource::System { "rastrum-slim" } else { "rastrum" };
@@ -228,7 +240,7 @@ pub fn build(env: &Env, o: &Options, typst: &TypstInfo) -> Plan {
             }
         }
 
-        if cfg!(windows) && env.bundle.is_some() && !env::on_path(&bin) {
+        if cfg!(windows) && !env::on_path(&bin) {
             // There is no shell profile to add a line to.
             let dir = bin.display().to_string().replace("'", "''");
             let script = format!("$p = [Environment]::GetEnvironmentVariable('Path', 'User'); [Environment]::SetEnvironmentVariable('Path', (@($p -split ';' | Where-Object {{ $_ }}) + '{dir}') -join ';', 'User')");
@@ -278,11 +290,25 @@ pub fn exe(name: &str) -> String {
     format!("{name}{}", std::env::consts::EXE_SUFFIX)
 }
 
-/// Build the desktop editor from the checkout, and put it in the menu of a
-/// Linux desktop. (The downloads for macOS and Windows are applications.)
+/// Install the desktop editor, from the latest release or compiled, and put it
+/// in the menu of a Linux desktop. (On macOS and Windows, the release's is an
+/// application.)
 fn plan_desktop(env: &Env, o: &Options, plan: &mut Plan) {
     let program = o.root.as_ref().map_or_else(|| env.default_bin(), |r| r.join("bin")).join(exe("rastrum-editor"));
-    plan.step("desktop", "Build and install the desktop editor", build_program("rastrum-editor", TypstSource::Embedded, &env.repo, program.clone()));
+    if o.compile {
+        plan.step("desktop", "Build and install the desktop editor", build_program("rastrum-editor", TypstSource::Embedded, &env.repo, program.clone()));
+    } else {
+        let dir = release::editor_dir(env);
+        plan.step("desktop", "Download and install the desktop editor", Action::Release { program: Program::DesktopEditor, dst: dir.clone() });
+        if cfg!(windows) {
+            plan.note("Desktop editor", &["Start Rastrum from the Start menu."]);
+            return;
+        } else if cfg!(target_os = "macos") {
+            plan.note_lines("Desktop editor", vec![format!("Open {}.", env.show(&dir))]);
+            return;
+        }
+        plan.step("desktop", "Add the rastrum-editor command", Action::Link { src: dir.join("AppRun"), dst: program.clone() });
+    }
     if cfg!(target_os = "linux") {
         let packaging = env.repo.join("crates/rastrum-editor/packaging");
         let icons = env.xdg_data().join("icons/hicolor/256x256/apps");
@@ -295,10 +321,11 @@ fn plan_desktop(env: &Env, o: &Options, plan: &mut Plan) {
     }
 }
 
-/// The book as web pages: built here if shiroa is, else the last release's.
-fn plan_docs(env: &Env, plan: &mut Plan) {
+/// The book as web pages: the last release's, or built here when compiling
+/// and shiroa is installed.
+fn plan_docs(env: &Env, compile: bool, plan: &mut Plan) {
     let dst = env.share_dir().join("docs");
-    if env::which("shiroa").is_some() {
+    if compile && env::which("shiroa").is_some() {
         plan.step("docs", "Build the documentation", run("shiroa", &["build", "--root", ".", "--mode", "static-html", "--font-path", "assets/fonts", "docs"], &env.repo));
         plan.step("docs", "Install the documentation", Action::CopyTree { src: env.repo.join("docs/book"), dst: dst.clone() });
     } else {
@@ -327,6 +354,7 @@ pub fn describe(env: &Env, a: &Action) -> String {
     match a {
         Action::Run { program, args, .. } => format!("run   {program} {}", args.join(" ")),
         Action::Build { args, dst, .. } => format!("run   cargo {} → {}", args.join(" "), env.show(dst)),
+        Action::Release { program, dst } => format!("download {} → {}", program.file(release::system().unwrap_or("this system")), env.show(dst)),
         Action::Link { src, dst } => format!("link  {} → {}", env.show(dst), env.show(src)),
         Action::CopyTree { src, dst } => format!("copy  {} → {}", env.show(src), env.show(dst)),
         Action::Copy { src, dst, keep } => {
@@ -353,14 +381,32 @@ pub fn describe(env: &Env, a: &Action) -> String {
 mod tests {
     use super::*;
 
+    fn options(env: &Env, typst: TypstSource, compile: bool) -> Options {
+        Options { build: true, compile, typst, root: Some(env.home.join("root")), bin: None, typst_package: false, rebuild_plugin: false, desktop_editor: true, docs: true, languages: vec![], music_fonts: vec![], editors: vec![] }
+    }
+
+    #[test]
+    fn compiles_only_when_asked() {
+        let env = Env::new(None).unwrap();
+        for (typst, command) in [(TypstSource::Embedded, Program::Command), (TypstSource::System, Program::SlimCommand)] {
+            let plan = build(&env, &options(&env, typst, false), &TypstInfo::default());
+            let programs: Vec<_> = plan.steps.iter().filter_map(|s| match &s.action {
+                Action::Release { program, .. } => Some(*program),
+                Action::Build { .. } => panic!("{} compiles", s.title),
+                Action::Run { program, .. } => { assert!(!["cargo", "rustup", "shiroa"].contains(&program.as_str()), "{} runs {program}", s.title); None }
+                _ => None,
+            }).collect();
+            assert_eq!(programs, [command, Program::DesktopEditor]);
+        }
+    }
+
     /// Cargo picks the features of shared libraries for the packages it is
     /// given: with other ones, the second build would compile them again.
     #[test]
     fn the_editor_reuses_what_the_command_compiled() {
         let env = Env::new(None).unwrap();
-        let options = |typst| Options { build: true, typst, root: Some(env.home.join("root")), bin: None, typst_package: false, rebuild_plugin: false, desktop_editor: true, docs: false, languages: vec![], music_fonts: vec![], editors: vec![] };
         let builds = |typst| -> Vec<(&str, String)> {
-            let plan = build(&env, &options(typst), &TypstInfo::default());
+            let plan = build(&env, &options(&env, typst, true), &TypstInfo::default());
             plan.steps.iter().filter_map(|s| match &s.action {
                 Action::Build { bin, args, .. } => Some((*bin, args.join(" "))),
                 _ => None,
