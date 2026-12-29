@@ -1333,6 +1333,15 @@ mod tests {
             (last("none"), last("auto"))
         };
         assert!((10..40).any(|n| { let (none, auto) = short(n); none.last().unwrap().1.is_empty() && auto.len() < none.len() }));
+        // Large systems fill their pages too: their staves move apart.
+        let parts = ["flute", "oboe", "clarinet", "bassoon", "horn", "trumpet", "violin", "cello"];
+        let score = parts.map(|p| format!("#part({p})[ {} c1 |. ]\n", "c4 d e f | ".repeat(60))).concat();
+        let score = format!("#set page(paper: \"a4\")\n#time(4/4)\n{score}");
+        for (left, _) in pages(&score, serde_json::json!({})).iter().rev().skip(1) {
+            assert!(left.abs() < 0.5, "{left}");
+        }
+        let still = pages(&score, serde_json::json!({"page.max-staff-spread": 0}));
+        assert!(still[0].0 > 5.0 || still[0].1.iter().any(|g| *g > 30.0), "{still:?}");
         // A page with little on it is not stretched, unless asked.
         let few = pages(&music(0), serde_json::json!({}));
         assert!(few[0].0 > 50.0, "{few:?}");

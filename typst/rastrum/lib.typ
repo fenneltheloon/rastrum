@@ -554,11 +554,36 @@
   if m == none { put(t.x * sp, t.y * sp) } else { _place-transformed(t.x * sp, t.y * sp, m, put) }
 }
 
+/// The system `sys` with its staves `by` staff spaces farther apart: the
+/// numbers that its `spread` entry lists change in the SVG, and the texts move
+/// with their staves.
+#let _spread-system(sys, by) = {
+  let old = bytes(sys.svg)
+  let pieces = ()
+  let at = 0
+  for (from, to, v, rate) in sys.spread.edits {
+    pieces.push(str(old.slice(at, from)))
+    // (Typst writes a minus sign, SVG reads a hyphen.)
+    pieces.push(str(calc.round(v + rate * by, digits: 3)).replace("\u{2212}", "-"))
+    at = to
+  }
+  pieces.push(str(old.slice(at)))
+  sys + (
+    height: sys.height + sys.spread.weight * by,
+    svg: pieces.join(),
+    texts: sys.texts.map(t => t + (y: t.y + t.at("rise", default: 0) * by)),
+  )
+}
+
 /// Render one engraved system as a block. `style` is the engraving's `style`
 /// entry (used for fonts); `scopes` its `scopes` (the set and show rules);
 /// `scope` holds Typst names the rules may use.
-#let render-system(sys, staff-space: 1.75mm, styles: default-styles, font: auto, style: none, scopes: (), scope: (:)) = {
+///
+/// `spread` moves the staves of a system that has a `spread` entry apart, by
+/// that many staff spaces between two parts.
+#let render-system(sys, staff-space: 1.75mm, styles: default-styles, font: auto, style: none, scopes: (), scope: (:), spread: 0) = {
   let sp = staff-space
+  if spread != 0 and "spread" in sys { sys = _spread-system(sys, spread) }
   let fns = (:)
   box(width: sys.width * sp, height: sys.height * sp, {
     place(top + left, image(bytes(sys.svg), format: "svg", width: sys.width * sp, height: sys.height * sp))
@@ -731,22 +756,26 @@
 
 /// Where the systems of an engraving go on pages `avail` high: for each slot
 /// (a system, with its heading if it has one, or a heading alone) whether it
-/// starts a page, the space above it, and how much of that may give way.
+/// starts a page, the space above it, and how far its staves move apart (`by`,
+/// between two parts).
 ///
 /// Pages are filled from the top with the least space between systems. If the
 /// last one would then hold next to nothing, the systems before it move a
 /// little closer to take it in, where that is enough. A page at least `fill`
 /// full is then spread out to the bottom margin (Gould, p. 488; Ross,
-/// p. A-5). The room goes first where the systems seem closest: what counts
+/// p. A-5), and so is any page before the last. The room goes between the
+/// staves of its systems, up to `spread`, and more of it between the systems,
+/// first where they seem closest: what counts
 /// is the white between the music, not between the farthest notes. A page
 /// less full keeps the spacing of the page before it, if that is wider. The
 /// white grows to `most`; what is left then stays at the bottom.
 ///
 /// Lengths are in pt. A slot has its height `h`, the least `gap` above it and
 /// the `floor` that may not go below, `more` room it should have than other
-/// slots, the `air` inside its edges, whether it starts a `new-page`, and
+/// slots, the `weight` of the gaps between its staves (0 for one staff), the
+/// `air` inside its edges, whether it starts a `new-page`, and
 /// whether it stays with the `next`.
-#let _page-plan(slots, avail, fill: 0.6, most: float.inf) = {
+#let _page-plan(slots, avail, fill: 0.6, most: float.inf, spread: 0) = {
   // Fill the pages of slots `a` to `b`, with the gaps `k` times as large.
   let pages(a, b, k) = {
     let least(i) = calc.max(slots.at(i).floor, slots.at(i).gap * k)
@@ -787,27 +816,38 @@
         if closer.len() < ps.len() { ps = closer; break }
       }
     }
-    for p in ps {
-      plan.push((new-page: p.from > 0, gap: 0, fills: false))
+    for (k, p) in ps.enumerate() {
       let left = avail - p.used
-      let n = p.gaps.len()
-      if n > 0 {
-        // The white between slots i - 1 and i, beyond the gap itself.
-        let white = range(n).map(i => { let i = p.from + 1 + i; slots.at(i - 1).air.at(1) + slots.at(i).air.at(0) - slots.at(i).more })
-        let at(level) = p.gaps.zip(white).map(((g, w)) => calc.max(g, level - w))
-        let (lo, hi) = (0, calc.max(..p.gaps.zip(white).map(((g, w)) => g + w)) + calc.max(left, 0))
-        let room = p.gaps.sum() + left
+      // The white between slots i - 1 and i, beyond the gap itself.
+      let white = range(p.from + 1, p.to).map(i => slots.at(i - 1).air.at(1) + slots.at(i).air.at(0) - slots.at(i).more)
+      let gaps = p.gaps.zip(white)
+      let weight = slots.slice(p.from, p.to).map(s => s.weight).sum()
+      // Staves move apart by `by`, the systems by more: by 2.5 times that,
+      // from where the closest two seem to be.
+      let least = calc.min(..gaps.map(((g, w)) => g + w), float.inf)
+      let level-of(by) = if gaps.len() == 0 { 0 } else { least + 2.5 * by }
+      let at(level) = gaps.map(((g, w)) => calc.max(g, level - w))
+      let taken(by) = at(calc.min(level-of(by), most)).sum(default: 0) + weight * calc.min(by, spread)
+      let room = p.gaps.sum(default: 0) + left - if weight > 0 { 0.05 } else { 0 }
+      let hi = 2 * calc.max(left, 0) + calc.max(0, ..gaps.map(((g, w)) => g + w))
+      // A page that another follows is as full as it gets.
+      let full = left > 0 and (k + 1 < ps.len() or p.used >= avail * fill)
+      let fills = full and taken(hi) > room
+      let lo = 0
+      if left > 0 {
         for _ in range(40) {
           let mid = (lo + hi) / 2
-          if at(mid).sum() > room { hi = mid } else { lo = mid }
+          if taken(mid) > room { hi = mid } else { lo = mid }
         }
-        let full = left > 0 and p.used >= avail * fill
-        let fills = full and lo <= most
-        lo = calc.min(lo, most)
-        let gaps = if left <= 0 { p.gaps } else if full { at(lo) } else if before != none { at(calc.min(lo, before)) } else { p.gaps }
-        for g in gaps { plan.push((new-page: false, gap: g, fills: fills)) }
-        if full { before = lo }
       }
+      // (No more room between the staves where that would not fill the page.)
+      let (level, by) = if left <= 0 { (least, 0) } else if fills { (level-of(lo), lo) } else if full {
+        (most, if before == none { 0 } else { before.at(1) })
+      } else if before == none { (least, 0) } else { before }
+      let (level, by) = (calc.min(level, most, level-of(lo)), calc.min(by, spread, lo))
+      plan.push((new-page: p.from > 0, gap: 0, fills: false, by: by))
+      for g in if gaps.len() == 0 { () } else { at(level) } { plan.push((new-page: false, gap: g, fills: fills, by: by)) }
+      if fills or (full and gaps.len() > 0) { before = (level, by) }
     }
     a = b
   }
@@ -881,7 +921,7 @@
   let ends(i) = mvs.filter(m => m.systems > 0 and m.first_system + m.systems - 1 == i and m.attacca != none)
   // Room for the divider's strokes between the systems.
   let divider-room(d) = if d != none and system-gap == auto { (d.ascent + d.descent + 1) * sp } else { 0pt }
-  let system(i, above, lead, divider, slot: none) = {
+  let system(i, above, lead, divider, slot: none, by: 0) = {
     let sys = data.systems.at(i)
     // A system that ends inside a bar stays on the page of the next (parts).
     block(breakable: false, sticky: sys.at("keep_with_next", default: false), above: if type(above) == function { 0pt } else { above }, below: 0pt, {
@@ -889,7 +929,8 @@
       if divider != none { _system-divider(divider, sp, above, sys.width * sp, data.style.system-dividers.side, divider-outset) }
       if marked { place(top + left, [#metadata(none) <rastrum-system>]) }
       if lead != none and headings { heading(lead) }
-      render-system(sys, staff-space: sp, styles: styles, font: font, style: data.style, scopes: scopes, scope: scope)
+      let draw(by) = render-system(sys, staff-space: sp, styles: styles, font: font, style: data.style, scopes: scopes, scope: scope, spread: by)
+      if type(by) == function { context draw(by()) } else { draw(by) }
     })
     for m in ends(i) { attacca(m) }
   }
@@ -932,6 +973,7 @@
         ),
         tails: tail.map(attacca),
         h: if head { 0pt } else { high * sp },
+        weight: if sys != none and "spread" in sys { sys.spread.weight } else { 0 },
         gap: it.gap,
         floor: divider-room(it.divider),
         more: if it.lead != none { it.gap - gap } else { 0pt },
@@ -945,6 +987,7 @@
       let high(it) = pt(measure(it, width: width).height)
       (
         h: pt(u.h) + u.parts.map(high).sum(default: 0) + u.tails.map(t => high(t) + pt(0.4em)).sum(default: 0),
+        weight: u.weight,
         gap: calc.max(pt(u.gap), pt(u.floor)),
         floor: pt(u.floor),
         more: calc.max(0, pt(u.more)),
@@ -956,21 +999,25 @@
     let avail = (p.height_mm - p.margin_top_mm - p.margin_bottom_mm) * 1mm / 1pt
     let fill = if justify == "all" { 0 } else { data.style.page.at("justify-fill") }
     let most = data.style.page.at("max-system-gap") * sp
-    let plan(slots) = _page-plan(slots, avail, fill: fill, most: if justify == "all" { float.inf } else { pt(most) })
+    let spread = data.style.page.at("max-staff-spread") * sp
+    let plan(slots) = {
+      let (most, spread) = if justify == "all" { (float.inf, float.inf) } else { (pt(most), pt(spread)) }
+      _page-plan(slots, avail, fill: fill, most: most, spread: spread)
+    }
     let space(place) = if place.fills {
       // Most of it is a fraction of what is left, so that rounding never
       // moves a system to the next page.
       v(place.gap * 0.5pt)
       v(place.gap * 1fr)
     } else if place.gap > 0 { v(place.gap * 1pt) }
-    let music(it, above, slot: none) = if it.system == none {
+    let music(it, above, slot: none, by: 0) = if it.system == none {
       block(above: 0pt, below: 0pt, { slot; heading(it.lead) })
-    } else { system(it.system, above, it.lead, it.divider, slot: slot) }
+    } else { system(it.system, above, it.lead, it.divider, slot: slot, by: by) }
     if split {
       let out = ([],)
       for (i, (it, place)) in items.zip(plan(items.enumerate().map(((i, it)) => measured(unmeasured(i, it))))).enumerate() {
         if place.new-page { out.push([]) }
-        out.last() += space(place) + music(it, place.gap * 1pt)
+        out.last() += space(place) + music(it, place.gap * 1pt, by: place.by * 1pt / sp.to-absolute())
       }
       return out
     }
@@ -984,7 +1031,6 @@
       let first = (new-page: u.new-page, gap: u.gap)
       let new = it.new
       let here-plan() = {
-        if i == 0 { return (new-page: false, gap: 0, fills: false) }
         // This engraving's: from the last first item before here to the next.
         let of(q) = query(q).map(m => m.value).filter(v => v.id == id)
         let start = of(selector(<rastrum-slot>).before(here())).rev().position(v => v.i == 0)
@@ -995,13 +1041,14 @@
           all.slice(from, if len == none { none } else { from + 1 + len }).map(v => v.slot)
         }
         // (Nothing is known yet the first time Typst lays the document out.)
-        if i < slots.len() { plan(slots).at(i) } else { (new-page: first.new-page, gap: pt(first.gap), fills: false) }
+        if i < slots.len() { plan(slots).at(i) } else { (new-page: first.new-page, gap: pt(first.gap), fills: false, by: 0) }
       }
-      context {
+      if i > 0 { context {
         let place = here-plan()
         if place.new-page { if new == "odd-page" { pagebreak(weak: true, to: "odd") } else { pagebreak(weak: true) } } else { space(place) }
-      }
-      music(it, () => here-plan().gap * 1pt, slot: place(top + left, context [#metadata((id: id, i: i, slot: measured(u))) <rastrum-slot>]))
+      } }
+      let by = if u.weight > 0 { () => here-plan().by * 1pt / sp.to-absolute() } else { 0 }
+      music(it, () => here-plan().gap * 1pt, by: by, slot: place(top + left, context [#metadata((id: id, i: i, slot: measured(u))) <rastrum-slot>]))
     }
     return
   }

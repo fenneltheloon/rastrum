@@ -18,7 +18,13 @@ use crate::overlay::{self, Revision, Side};
 use typst::layout::{Frame, FrameItem, Point, Transform};
 
 /// The hash a system's SVG is found by among the images on the pages.
+///
+/// A system with several staves names its SVG, since Typst may draw it higher
+/// than it was engraved, with the staves farther apart.
 fn svg_hash(svg: &[u8]) -> u128 {
+    if let Some(id) = rastrum_core::system_id(svg) {
+        return id;
+    }
     #[cfg(feature = "embed-typst")]
     return typst::utils::hash128(svg);
     #[cfg(not(feature = "embed-typst"))]
@@ -38,6 +44,27 @@ pub struct SystemLinks {
     pub width: f64,
     pub height: f64,
     pub links: Vec<SourceLink>,
+    /// How much higher it gets for each staff space its staves are spread by
+    /// (0: it is always this high).
+    pub weight: f64,
+}
+
+impl SystemLinks {
+    /// How far its staves are spread where it is drawn at `pl`, and how high
+    /// it is there, in staff spaces.
+    fn spread_at(&self, pl: &Placement) -> (f64, f64) {
+        if self.weight == 0.0 {
+            return (0.0, self.height);
+        }
+        let height = pl.h * self.width / pl.w;
+        (((height - self.height) / self.weight).max(0.0), height)
+    }
+}
+
+/// Where a link is with the staves spread by `by`.
+fn spread_box(l: &SourceLink, by: f64) -> [f64; 4] {
+    let [x0, y0, x1, y1] = l.bbox;
+    [x0, y0 + l.rise * by, x1, y1 + l.rise * by]
 }
 
 /// What the engraver produced for the last compilation on this thread.
@@ -65,7 +92,7 @@ pub fn record(out: &rastrum_core::Output, main: &Path, dir: &Path, revisions: Ha
     let systems = out
         .systems
         .iter()
-        .map(|s| SystemLinks { svg: svg_hash(s.svg.as_bytes()), width: s.width, height: s.height, links: s.links.clone() })
+        .map(|s| SystemLinks { svg: svg_hash(s.svg.as_bytes()), width: s.width, height: s.height, links: s.links.clone(), weight: s.spread.as_ref().map_or(0.0, |s| s.weight) })
         .collect();
     let no_music = out.diagnostics.iter().find(|d| d.code == rastrum_core::codes::W0023).map(|d| d.help.join("\n"));
     LAST.with(|l| *l.borrow_mut() = Some(Engraving { main: main.to_path_buf(), dir: dir.to_path_buf(), systems, revisions, no_music }));
@@ -201,13 +228,18 @@ impl SourceMap {
         let (px, py) = (x * pw, y * ph);
         let pl = self.placements.iter().filter(|p| p.page == page).find(|p| px >= p.x - 4.0 && px <= p.x + p.w + 4.0 && py >= p.y - 4.0 && py <= p.y + p.h + 4.0)?;
         let sys = &self.engraving.systems[pl.system];
-        let (sx, sy) = ((px - pl.x) / pl.w * sys.width, (py - pl.y) / pl.h * sys.height);
+        let (by, height) = sys.spread_at(pl);
+        let (sx, sy) = ((px - pl.x) / pl.w * sys.width, (py - pl.y) / pl.h * height);
         // The smallest box around the point, else the nearest one close by.
-        let inside = |l: &&SourceLink| sx >= l.bbox[0] - 0.25 && sx <= l.bbox[2] + 0.25 && sy >= l.bbox[1] - 0.25 && sy <= l.bbox[3] + 0.25;
+        let inside = |l: &&SourceLink| {
+            let b = spread_box(l, by);
+            sx >= b[0] - 0.25 && sx <= b[2] + 0.25 && sy >= b[1] - 0.25 && sy <= b[3] + 0.25
+        };
         let area = |l: &SourceLink| (l.bbox[2] - l.bbox[0]) * (l.bbox[3] - l.bbox[1]);
         let dist = |l: &SourceLink| {
-            let dx = (l.bbox[0] - sx).max(sx - l.bbox[2]).max(0.0);
-            let dy = (l.bbox[1] - sy).max(sy - l.bbox[3]).max(0.0);
+            let b = spread_box(l, by);
+            let dx = (b[0] - sx).max(sx - b[2]).max(0.0);
+            let dy = (b[1] - sy).max(sy - b[3]).max(0.0);
             dx * dx + dy * dy
         };
         let link = sys
@@ -273,8 +305,10 @@ impl SourceMap {
         let pl = self.placements.iter().find(|p| p.system == si)?;
         let sys = &self.engraving.systems[si];
         let (pw, ph) = self.pages[pl.page];
-        let (kx, ky) = (pl.w / sys.width, pl.h / sys.height);
-        Some(PageBox { page: pl.page, x: (pl.x + l.bbox[0] * kx) / pw, y: (pl.y + l.bbox[1] * ky) / ph, w: (l.bbox[2] - l.bbox[0]) * kx / pw, h: (l.bbox[3] - l.bbox[1]) * ky / ph })
+        let (by, height) = sys.spread_at(pl);
+        let (kx, ky) = (pl.w / sys.width, pl.h / height);
+        let b = spread_box(l, by);
+        Some(PageBox { page: pl.page, x: (pl.x + b[0] * kx) / pw, y: (pl.y + b[1] * ky) / ph, w: (b[2] - b[0]) * kx / pw, h: (b[3] - b[1]) * ky / ph })
     }
 
     /// `path` as links name it: "" for the main file, else relative to its folder.
@@ -428,6 +462,38 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Where a page is filled by moving the staves apart, clicks follow them.
+    #[test]
+    fn clicks_follow_spread_staves() {
+        let dir = std::env::temp_dir().join(format!("rastrum-spread-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let main = dir.join("score.ras");
+        let src = |justify: &str| {
+            let part = |id: &str, last: &str| format!("#part({id})[ {} | {last} |. ]\n", ["c4 d e f"; 5].join(" | "));
+            format!("#set page(paper: \"a5\", justify: {justify})\n#time(4/4)\n{}{}{}{}", part("violin", "c1"), part("viola", "c1"), part("piano", "c1"), part("cello", "g2 b"))
+        };
+        // The boxes of the last notes of the violin and the cello.
+        let boxes = |justify: &str| {
+            let src = src(justify);
+            std::fs::write(&main, &src).unwrap();
+            let args = crate::parse_args(["compile".to_string(), main.display().to_string()].into_iter()).unwrap();
+            let map = crate::watch::compile_for_preview(&args).1.unwrap();
+            [src.find("c1").unwrap(), src.find("b |.").unwrap()].map(|at| {
+                let b = map.find(&main, at).unwrap();
+                let j = map.at(b.page, b.x + b.w / 2.0, b.y + b.h / 2.0).unwrap();
+                assert_eq!(j.start, at, "{justify}");
+                b
+            })
+        };
+        let (plain, spread) = (boxes("none"), boxes("all"));
+        assert_eq!(plain[0].page, spread[0].page);
+        let apart = |b: [PageBox; 2]| b[1].y - b[0].y;
+        assert!(apart(spread) > apart(plain) + 0.05, "{plain:?} {spread:?}");
+        // The cello is at the foot of the page.
+        assert!(spread[1].y > 0.8 && spread[1].y + spread[1].h < 0.93, "{spread:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn svg_transforms_compose() {
         let t = Affine::parse("translate(10 20)").then(Affine::parse("matrix(1 0 0 -1 0 5)"));
@@ -440,7 +506,7 @@ mod tests {
     #[test]
     fn systems_are_found_in_svg_pages() {
         let sys = "<svg viewBox=\"0 0 10 5\"/>";
-        let engraving = Engraving { systems: vec![SystemLinks { svg: svg_hash(sys.as_bytes()), width: 10.0, height: 5.0, links: vec![] }], ..Default::default() };
+        let engraving = Engraving { systems: vec![SystemLinks { svg: svg_hash(sys.as_bytes()), width: 10.0, height: 5.0, links: vec![], weight: 0.0 }], ..Default::default() };
         let page = format!(
             "<svg viewBox=\"0 0 100 200\" width=\"100pt\"><g transform=\"translate(10 20)\"><g><path d=\"\"/></g><g transform=\"translate(5 0)\"><image transform=\"translate(1)\" xlink:href=\"data:image/svg+xml;base64,{}\" width=\"50\" height=\"25\"/></g></g></svg>",
             "PHN2ZyB2aWV3Qm94PSIwIDAgMTAgNSIvPg=="

@@ -51,7 +51,7 @@ pub mod work;
 
 use serde::Deserialize;
 
-pub use render::{Drawn, MovementOut, Output, PageOut, SourceLink, SystemOut, TextItem};
+pub use render::{system_id, Drawn, MovementOut, Output, PageOut, SourceLink, Spread, SystemOut, TextItem};
 pub use diagnostic::{Diagnostic, Severity};
 pub use glyphs::MusicFont;
 pub use source::{Loader, Sources};
@@ -1123,6 +1123,32 @@ mod layout_tests {
         assert!(!out.systems[0].keep_with_next);
         let part = engrave(src, &Options { part: Some("flute".into()), ..Options::default() }).unwrap();
         assert!(part.systems[0].keep_with_next);
+    }
+
+    /// A system can be drawn with its staves farther apart: barlines still
+    /// reach from the first to the last, and texts go with their staves.
+    #[test]
+    fn systems_can_be_spread() {
+        let src = "#set page(paper: \"a4\")\n#time(4/4)\n#part(flute)[ c'4^\"dolce\" d e f |. ]\n#part(violin)[ c'4 d e f |. ]\n#part(piano)[\n  #staff[ c4 d e f |. ]\n  #staff[ #clef(bass) c1_\"sotto\" |. ]\n]\n";
+        let out = engrave(src, &Options::default()).unwrap();
+        let sys = &out.systems[0];
+        let spread = sys.spread.as_ref().unwrap();
+        // Between families 1.5, inside the piano 0.5.
+        assert_eq!(spread.weight, 3.5);
+        assert_eq!(spread.svg(&sys.svg, 0.0), sys.svg);
+        // The line at the start of the system: the first to go through all.
+        let line = |svg: &str| {
+            let attr = |l: &str, a: &str| l.split(&format!("{a}=\"")).nth(1).and_then(|v| v.split('"').next()).unwrap().parse::<f64>().unwrap();
+            svg.split("<line").skip(1).map(|l| (attr(l, "y1"), attr(l, "y2"))).map(|(a, b)| (a, b - a)).max_by(|a, b| a.1.total_cmp(&b.1)).unwrap()
+        };
+        let (near, far) = (line(&sys.svg), line(&spread.svg(&sys.svg, 2.0)));
+        assert!((far.0 - near.0).abs() < 1e-3 && (far.1 - near.1 - 7.0).abs() < 1e-3, "{near:?} {far:?}");
+        let rise = |t: &str| sys.texts.iter().find(|x| x.text.contains(t)).unwrap().rise;
+        assert_eq!((rise("dolce"), (rise("sotto") * 1e6).round() / 1e6), (0.0, 3.5));
+        assert_eq!(system_id(sys.svg.as_bytes()), system_id(spread.svg(&sys.svg, 5.0).as_bytes()));
+        // One staff has nothing to spread, nor has a page that fits the music.
+        assert!(engrave("#set page(paper: \"a4\")\n#part(flute)[ c1 ]", &Options::default()).unwrap().systems[0].spread.is_none());
+        assert!(engrave(&src.replace("a4", "auto"), &Options::default()).unwrap().systems[0].spread.is_none());
     }
 
     /// The bars each system starts with.

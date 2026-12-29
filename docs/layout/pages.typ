@@ -208,7 +208,7 @@ Set a fixed size with `#set page(staff-space: 2mm)` or `--staff-space 2`.
   [`system-gap: 5`],
   [least space between systems (staff spaces)],
   [`justify: none`],
-  [do not move systems apart to #cross-link("/layout/spacing.typ", reference: <filling-the-page>)[fill the page]],
+  [do not move systems and staves apart to #cross-link("/layout/spacing.typ", reference: <filling-the-page>)[fill the page]],
   [`numbering: none`],
   [no page numbers (they start on page 2)],
   [`number-position: top`],
