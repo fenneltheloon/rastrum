@@ -441,7 +441,7 @@
     }
     if light.tag == "svg" {
       attrs += (xmlns: "http://www.w3.org/2000/svg", "aria-label": alt)
-      style += ("display: block", "width: 100%", "max-width: 720px", "height: auto")
+      style += ("display: block", "width: 100%", "max-width: 720px", "height: auto", "margin: 1rem 0")
     }
     if style.len() > 0 { attrs.insert("style", style.join("; ")) }
     html.elem(light.tag, attrs: attrs, light.children.zip(dark.children, exact: true).map(((l, d)) => draw(l, d)).join())
