@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>
+    <key>name</key>
+    <string>Rastrum Dark</string>
+    <key>settings</key>
+    <array>
+      <dict>
+        <key>settings</key>
+        <dict>
+          <key>caret</key>
+          <string>#E6E6E3</string>
+          <key>selection</key>
+          <string>#36506A</string>
+          <key>lineHighlight</key>
+          <string>#2A2C31</string>
+          <key>foreground</key>
+          <string>#E6E6E3</string>
+          <key>background</key>
+          <string>#212327</string>
+          <key>invisibles</key>
+          <string>#36506A</string>
+        </dict>
+      </dict>
+      <dict>
+        <key>name</key>
+        <string>Comments</string>
+        <key>scope</key>
+        <string>comment, punctuation.definition.comment</string>
+        <key>settings</key>
+        <dict>
+          <key>foreground</key>
+          <string>#94979C</string>
+          <key>fontStyle</key>
+          <string>italic</string>
+        </dict>
+      </dict>
+      <dict>
+        <key>name</key>
+        <string>Keywords</string>
+        <key>scope</key>
+        <string>keyword, storage, storage.type, storage.modifier, entity.name.tag, markup.heading, entity.name.section</string>
+        <key>settings</key>
+        <dict>
+          <key>foreground</key>
+          <string>#7DB9E0</string>
+        </dict>
+      </dict>
+      <dict>
+        <key>name</key>
+        <string>Barlines, ties, articulations and other operators</string>
+        <key>scope</key>
+        <string>keyword.operator</string>
+        <key>settings</key>
+        <dict>
+          <key>foreground</key>
+          <string>#94979C</string>
+        </dict>
+      </dict>
+      <dict>
+        <key>name</key>
+        <string>Commands and functions</string>
+        <key>scope</key>
+        <string>support.function, entity.name.function, variable.function, meta.function-call entity.name</string>
+        <key>settings</key>
+        <dict>
+          <key>foreground</key>
+          <string>#7DB9E0</string>
+        </dict>
+      </dict>
+      <dict>
+        <key>name</key>
+        <string>Types, labels, properties and keys</string>
+        <key>scope</key>
+        <string>entity.name.type, support.type, support.class, entity.other.attribute-name, variable.other.member, entity.name.label, support.constant, variable.parameter</string>
+        <key>settings</key>
+        <dict>
+          <key>foreground</key>
+          <string>#A9C6D6</string>
+        </dict>
+      </dict>
+      <dict>
+        <key>name</key>
+        <string>Numbers and constants</string>
+        <key>scope</key>
+        <string>constant.numeric, constant.language, constant.character, constant.other</string>
+        <key>settings</key>
+        <dict>
+          <key>foreground</key>
+          <string>#D3B15A</string>
+        </dict>
+      </dict>
+      <dict>
+        <key>name</key>
+        <string>Strings, text and lyrics</string>
+        <key>scope</key>
+        <string>string, markup.raw, markup.inline.raw</string>
+        <key>settings</key>
+        <dict>
+          <key>foreground</key>
+          <string>#DDA093</string>
+        </dict>
+      </dict>
+      <dict>
+        <key>name</key>
+        <string>Mistakes</string>
+        <key>scope</key>
+        <string>invalid</string>
+        <key>settings</key>
+        <dict>
+          <key>foreground</key>
+          <string>#E8796C</string>
+        </dict>
+      </dict>
+    </array>
+  </dict>
+</plist>

@@ -1,30 +1,32 @@
+# The colours of the logo (assets/logo): ink, paper and layout blue. The site's
+# own colours are in rastrum.css.
 
 [light]
 color-scheme = "light"
-main-color = "#000"
-dash-color = "#20609f"
-code-theme = ""
+main-color = "#17181b"
+dash-color = "#2a74ad"
+code-theme = "rastrum-light.tmTheme"
 
 [rust]
 color-scheme = "light"
-main-color = "#262625"
-dash-color = "#2b79a2"
-code-theme = ""
+main-color = "#17181b"
+dash-color = "#2a74ad"
+code-theme = "rastrum-light.tmTheme"
 
 [coal]
 color-scheme = "dark"
-main-color = "#98a3ad"
-dash-color = "#2b79a2"
-code-theme = "tokyo-night.tmTheme"
+main-color = "#d5d5d2"
+dash-color = "#7db9e0"
+code-theme = "rastrum-dark.tmTheme"
 
 [navy]
 color-scheme = "dark"
-main-color = "#bcbdd0"
-dash-color = "#2b79a2"
-code-theme = "tokyo-night.tmTheme"
+main-color = "#d5d5d2"
+dash-color = "#7db9e0"
+code-theme = "rastrum-dark.tmTheme"
 
 [ayu]
 color-scheme = "dark"
-main-color = "#c5c5c5"
-dash-color = "#0096cf"
-code-theme = "tokyo-night.tmTheme"
+main-color = "#d5d5d2"
+dash-color = "#7db9e0"
+code-theme = "rastrum-dark.tmTheme"

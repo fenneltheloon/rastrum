@@ -140,6 +140,7 @@ exists.
   [`typst/rastrum`], [The Typst package: `lib.typ`, `rastrum.wasm` and the syntax for highlighting.],
   [`editors`], [Editor extensions, the tree-sitter grammar and the TextMate grammar. The package's Sublime syntax is generated from the TextMate one.],
   [`docs`], [This book.],
+  [`assets/logo`], [#cross-link("/design/logo.typ")[The logo], as SVG.],
 )
 
 #cross-link("/design/editor-toolkit.typ")[The editor toolkit] describes the

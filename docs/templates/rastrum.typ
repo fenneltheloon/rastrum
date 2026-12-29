@@ -415,6 +415,16 @@
 /// A key on the keyboard.
 #let kbd(body) = _elem("kbd", body)
 
+/// The logo, in the version for the reader's theme.
+#let logo() = {
+  let alt = "The Rastrum logo: rows of code run into a five-nibbed staff pen, the r of the name, and come out as engraved music"
+  let file(theme) = image("/assets/logo/rastrum-logo-plan" + theme + ".svg", alt: alt, width: 100%)
+  if is-html {
+    html.elem("div", attrs: (class: "rastrum-logo rastrum-logo-light"), file(""))
+    html.elem("div", attrs: (class: "rastrum-logo rastrum-logo-dark"), file("-dark"))
+  } else { file("") }
+}
+
 /// A section that opens on a click, under its summary.
 #let details(summary: none, body) = if is-html {
   html.elem("details", html.elem("summary", summary) + body)
