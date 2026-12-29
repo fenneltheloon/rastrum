@@ -29,10 +29,18 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Of the pull requests, only the first in line is checked.
+  turn:
+    uses: ./.github/workflows/pr-turn.yml
+
   linux:
+    needs: turn
+    if: needs.turn.outputs.mine == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.turn.outputs.ref }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --locked -p rastrum-editor

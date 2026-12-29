@@ -217,7 +217,7 @@ texts that need not be saved. It is made for those two and changes with them;
 to use the command, see #cross-link("/integration/cli.typ")[Command line].
 
 The #emph[Docs] workflow (`.github/workflows/docs.yml`) builds them on every pull
-request and fails on a rustdoc warning, such as a link to an item that does not
+request, #cross-link("/design/checks.typ")[when it is its turn], and fails on a rustdoc warning, such as a link to an item that does not
 exist or is private. To run the same check:
 
 ```sh
