@@ -33,12 +33,14 @@ the desktop editor's installers for a branch before its turn, run
 - `.github/workflows/pr-turn.yml` looks up the open pull request with the lowest
   number. Each workflow that checks pull requests calls it as its first job.
 - `.github/workflows/pr-queue.yml` runs `scripts/pr-queue.sh` whenever a pull
-  request is opened, pushed to, closed or reopened. The script sets the statuses
-  and starts the held runs of the first in line again. If a run was
-  missed, run this workflow by hand from the Actions tab.
+  request is opened, pushed to, closed or reopened, on each push to `main`, and
+  every hour. The script sets the statuses and starts the held runs of the first
+  in line again. To do that at once, run this workflow by hand from the Actions
+  tab.
 
-The second one can write to the repository, also for pull requests from forks. So
-it always runs the script from `main`, never a pull request's code.
+GitHub gives a pull request from a fork no write access, and starts nothing for
+one that conflicts with `main`. So the status of the first, and the turn after
+closing the second, can take until the next push to `main` or the hourly run.
 
 A new workflow that checks pull requests needs the same start, and
 `needs: turn` with the condition on each job that does not already need one
