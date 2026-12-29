@@ -17,7 +17,7 @@
 Grace notes come #emph[before] the note they lead to:
 
 ```rastrum
-#part(flute)[ #acciaccatura[e8] d4 #grace[e16 f#] g4 #appoggiatura[b8] a2 ]
+#part(flute)[ #acciaccatura[e8] d4 #grace[e16 fs] g4 #appoggiatura[b8] a2 ]
 ```
 
 Consecutive grace eighths and shorter are beamed together. Turn this off with
@@ -34,5 +34,5 @@ sharp of an F♯ after F𝄪. The grace notes move apart to make room:
 
 ```rastrum
 #set accidentals(double-cancellation: archaic)
-#part(sketch)[ #grace[f?16] g4 #grace[f#16 g# a#?] b4 f##4 #grace[f#16] g4 ]
+#part(sketch)[ #grace[f?16] g4 #grace[fs16 gs as?] b4 fss4 #grace[fs16] g4 ]
 ```

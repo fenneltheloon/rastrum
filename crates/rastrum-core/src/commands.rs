@@ -351,7 +351,7 @@ pub const COMMANDS: &[CommandDoc] = &[
     C::new(&["fermata"], "Articulations", Note, "Fermata over the note or rest. A shape says how long it is held: `#fermata(short)`, `#fermata(long)`.", "c2 d #fermata | e #fermata(long) f").params(FERMATA).music("notes").object(),
     // ── Ornaments ──
     C::new(&["trill", "tr"], "Ornaments", Note, "Trill sign. The upper note is the next note of the scale, as the key signature and earlier accidentals make it; give its accidental to change it, which prints that accidental above the sign.", "c2 #trill d #trill(upper: flat) c")
-        .params(&[opt("upper", "flat | sharp | natural | double-sharp | double-flat", "Accidental of the upper note, in concert pitch. Also `b`, `#`, `n`, `x`, `bb`."), PLACEMENT]).object(),
+        .params(&[opt("upper", "flat | sharp | natural | double-sharp | double-flat", "Accidental of the upper note, in concert pitch. Also `f`, `s`, `n`, `ss`, `ff`, or `b`, `#`, `x`, `bb`."), PLACEMENT]).object(),
     C::new(&["turn"], "Ornaments", Note, "Turn.", "c2 #turn d #turn(inverted, upper: flat)").params(TURN).music("notes").object(),
     C::new(&["mordent"], "Ornaments", Note, "Mordent.", "c2 #mordent d #mordent(lower: sharp)").params(MORDENT).music("notes").object(),
     C::new(&["prall"], "Ornaments", Note, "Short trill (pralltriller).", "c2 #prall d #prall(scale: 1.1)").params(PRALL).music("notes").object(),
@@ -466,7 +466,7 @@ pub const COMMANDS: &[CommandDoc] = &[
         "Key signature from this point. Inside a part it affects that part only; at the top level or in `#global[ … ]` it affects every part. Note names written after it follow it: in D major `f` is F♯ and `fn` is F♮. Without a mode, the case of the tonic gives it: `#key(D)` is D major and `#key(d)` D minor.",
         "c4 d e f | #key(D) d e f g | #key(d dorian) d e f g")
         .params(&[
-            req("tonic", "pitch | none", "The tonic, written like a note (`d`, `f#`, `bb`): an uppercase letter (`D`, `F#`, `Bb`) is major and a lowercase one minor when no mode follows. `none` removes the key signature."),
+            req("tonic", "pitch | none", "The tonic, written like a note (`d`, `fs`, `bf`): an uppercase letter (`D`, `Fs`, `Bf`) is major and a lowercase one minor when no mode follows. `none` removes the key signature."),
             opt("mode", "major | minor | dorian | phrygian | lydian | mixolydian | locrian", "Overrides the tonic's case. Default: major for an uppercase tonic, minor for a lowercase one."),
         ]).object(),
     C::new(&["time"], "Structure", Anywhere,
@@ -574,8 +574,8 @@ pub const COMMANDS: &[CommandDoc] = &[
         "Adjust each rest in the brackets, bar rests and bar repeats included: `#rest(dy: -1)[r4]`.",
         "c4 #rest(dy: -1)[r] d #rest(color: gray)[r]").music("rests").object(),
     C::new(&["accidental"], "Notes", Here,
-        "Adjust the accidentals of the notes and chords in the brackets: `#accidental(brackets: true)[f#4]`. Inside a chord it goes round the notes it is for, `<c #accidental(dx: -0.3)[eb] g>`. It changes the accidentals that are printed; write `c#!` to print one that is not needed.",
-        "#accidental(parentheses: true)[c#4] <#accidental(dx: -0.3)[eb] g> f2")
+        "Adjust the accidentals of the notes and chords in the brackets: `#accidental(brackets: true)[fs4]`. Inside a chord it goes round the notes it is for, `<c #accidental(dx: -0.3)[ef] g>`. It changes the accidentals that are printed; write `cs!` to print one that is not needed.",
+        "#accidental(parentheses: true)[cs4] <#accidental(dx: -0.3)[ef] g> f2")
         .params(&[own("parentheses", "bool", "Put it in parentheses."), own("brackets", "bool", "Put it in square brackets, as an editor's accidental.")])
         .music("notes")
         .object(),
@@ -654,8 +654,8 @@ pub const COMMANDS: &[CommandDoc] = &[
         .music("notes").object(),
     // ── Fretted instruments ──
     C::new(&["tab", "tablature"], "Fretted instruments", Here,
-        "Which staves a fretted part shows: notation and tablature linked (`both`), `notation` alone or `tab` alone. Applies to the whole part; the default is the style setting `tab.show`. With brackets and no arguments, `#tab[3s5 8 2s4]` groups tab notes, which are allowed anywhere in music.",
-        "#tab(show: tab) c4 e g 1s2")
+        "Which staves a fretted part shows: notation and tablature linked (`both`), `notation` alone or `tab` alone. Applies to the whole part; the default is the style setting `tab.show`. With brackets and no arguments, `#tab[3v5 8 2v4]` groups tab notes, which are allowed anywhere in music.",
+        "#tab(show: tab) c4 e g 1v2")
         .params(&[
             named("show", "both | notation | tab", "The staves to show. Overrides `tab.show`."),
             named("rhythms", "auto | on | off", "Rhythms on the tab staff. Overrides `tab.rhythms`."),
@@ -711,8 +711,8 @@ pub const COMMANDS: &[CommandDoc] = &[
         .music("notes").object(),
     // ── Harp and organ ──
     C::new(&["pedals"], "Harp and organ", Here,
-        "Harp pedals from here on. All seven pedals make a full setting, printed as a pedal diagram; fewer make a change, printed as note names (C♯ F♮). Pedals are spelled like notes: `d`, `c#`, `bb` (B♭), `en`; a pedal with no accidental is natural and `|` is only for reading. `auto` works out a full setting from the notes that follow. The music is checked against the pedals, and a note they cannot play gives a warning. Text in brackets is printed instead of the pedals.",
-        "#pedals(\"d c# bb | eb f g a\") c4 d e f | #pedals(\"cn\") c1")
+        "Harp pedals from here on. All seven pedals make a full setting, printed as a pedal diagram; fewer make a change, printed as note names (C♯ F♮). Pedals are spelled like notes: `d`, `cs`, `bf` (B♭), `en`; a pedal with no accidental is natural and `|` is only for reading. `auto` works out a full setting from the notes that follow. The music is checked against the pedals, and a note they cannot play gives a warning. Text in brackets is printed instead of the pedals.",
+        "#pedals(\"d cs bf | ef f g a\") c4 d e f | #pedals(\"cn\") c1")
         .params(&[
             opt("pedals", "string | auto", "The pedals, `\"d c b | e f g a\"`, or `auto`."),
             named("show", "diagram | names | none", "How to print it; `none` changes the pedals silently. Default: a diagram for a full setting, names for a change (`pedals.opening`, `pedals.changes`)."),
@@ -721,10 +721,10 @@ pub const COMMANDS: &[CommandDoc] = &[
         ])
         .text("text").object(),
     C::new(&["levers"], "Harp and organ", Here,
-        "A lever harp's levers from here on. Strings are spelled like notes: with an octave (`f#4`, C4 is middle C) one string, without one (`f#`) every string of that letter. All seven letters make a full setting, printed as note names; fewer make a change, printed as a hollow diamond on the staff for a single string and as a name for a whole letter. `auto` works out a full setting from the notes that follow. The music is checked against the levers, and a note they cannot play gives a warning. What the strings sound with the levers down is `levers.tuning`, E♭ major by default.",
-        "#levers(\"c d e f g a b\") c'4 d e f | #levers(\"f#5\") f#1")
+        "A lever harp's levers from here on. Strings are spelled like notes: with an octave (`fs4`, C4 is middle C) one string, without one (`fs`) every string of that letter. All seven letters make a full setting, printed as note names; fewer make a change, printed as a hollow diamond on the staff for a single string and as a name for a whole letter. `auto` works out a full setting from the notes that follow. The music is checked against the levers, and a note they cannot play gives a warning. What the strings sound with the levers down is `levers.tuning`, E♭ major by default.",
+        "#levers(\"c d e f g a b\") c'4 d e f | #levers(\"fs5\") fs1")
         .params(&[
-            req("levers", "string | auto", "The strings, `\"c d eb f g a bb\"`, `\"f#4 c#5\"`, or `auto`."),
+            req("levers", "string | auto", "The strings, `\"c d ef f g a bf\"`, `\"fs4 cs5\"`, or `auto`."),
             named("show", "diamonds | names | none", "How to print it; `none` changes the levers silently. Overrides `levers.opening` and `levers.changes`."),
             named("placement", "between | above | below", "Where the names go: between the harp's staves (default), above the staff it is written in, or below it. Overrides `levers.placement`."),
         ]).object(),

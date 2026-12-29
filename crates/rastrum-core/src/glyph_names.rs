@@ -58,7 +58,8 @@ pub const GLYPH_NAMES: &[&str] = &[
     "gClefChange", "fClefChange", "cClefChange",
     // accidentals
     "accidentalSharp", "accidentalFlat", "accidentalNatural", "accidentalDoubleSharp",
-    "accidentalDoubleFlat", "accidentalParensLeft", "accidentalParensRight",
+    "accidentalDoubleFlat", "accidentalTripleSharp", "accidentalTripleFlat",
+    "accidentalParensLeft", "accidentalParensRight",
     "accidentalQuarterToneSharpStein", "accidentalQuarterToneFlatStein",
     "accidentalThreeQuarterTonesSharpStein", "accidentalNarrowReversedFlat",
     // time signatures

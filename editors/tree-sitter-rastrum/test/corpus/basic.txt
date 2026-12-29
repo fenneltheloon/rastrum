@@ -204,7 +204,7 @@ Bowings attach to notes
 Keys
 ========================================
 
-#key(D) #key(f#) #key(F#, minor) #key(d lydian)
+#key(D) #key(fs) #key(Fs, minor) #key(d lydian)
 
 ----------------------------------------
 
@@ -311,7 +311,7 @@ c4 vibrato #violins
 Ties on single notes of a chord
 ========================================
 
-#part(piano)[ <c b' e# d'~>4 d''16 <c e-3~ g>2~ ]
+#part(piano)[ <c b' es d'~>4 d''16 <c e-3~ g>2~ ]
 
 ----------------------------------------
 
@@ -518,7 +518,7 @@ Part labels in a setting
 Options that adjust an object
 ========================================
 
-c4 #prall(scale: 1.1, rotate: 15deg) <#accidental(dx: -0.3)[c#] e>4 #slur(dashed)[ d8 e ] #note(scale: 0.7)[e4]
+c4 #prall(scale: 1.1, rotate: 15deg) <#accidental(dx: -0.3)[cs] e>4 #slur(dashed)[ d8 e ] #note(scale: 0.7)[e4]
 
 ----------------------------------------
 
@@ -667,3 +667,24 @@ Note values as argument names
       (number))
     (body
       (note))))
+
+==================
+Accidentals and strings
+==================
+
+#key(Bf, major) #key(ds)
+c fs4 bff,8 cn! csss' ff-ff c4v3 cv3 cs4 <cv3 efv2>4
+f#4 bb ebb,8 fx f##' c#v3 2v4
+
+---
+
+(source_file
+  (command (command_name) (arguments (pitch) (word)))
+  (command (command_name) (arguments (pitch)))
+  (note) (note) (note) (note) (note)
+  (note) (attachment (dynamic))
+  (note)
+  (note)
+  (note)
+  (chord (note) (note) (chord_end))
+  (note) (note) (note) (note) (note) (note) (tab_note))

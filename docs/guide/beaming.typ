@@ -79,7 +79,7 @@ sixteenths in fours, one beat:
 #time(3/4)
 #part(flute)[
   #key(D) #beamgroups(8: 6, 16: 4)
-  d8 a' b g e c | d4 d16 c d e f e f g# | a8 g f e d16 e f g
+  d8 a' b g e c | d4 d16 c d e f e f gs | a8 g f e d16 e f g
 ]
 ```
 

@@ -17,7 +17,7 @@ any key.
 #time(4/4)
 #part(voice, name: "")[
   #chords[ F7 s1 | Bb7 s1 | F7 s1 | Gm7 s2 C7 s2 ]
-  c8 a f ab~ ab2 | b8 ab f d f2 | c'8 a f ab~ ab2 | g4 b c b |
+  c8 a f af~ af2 | b8 af f d f2 | c'8 a f af~ af2 | g4 b c b |
 ]
 ```
 
@@ -124,9 +124,9 @@ none, in the full score and in their part scores:
 #key(f, major)
 #time(4/4)
 #chords[ F7 s1 | Bb7 s2 Bdim7 s2 | F7 s1 ]
-#part(trumpet)[ c'4 a f2 | b2 ab | f1 |. ]
-#part(guitar)[ #tab(show: notation) <f a eb'>1 | <f ab d'> | <f a eb'> |. ]
-#part(piano)[ #staff[ <a eb'>1 | <ab d'> | <a eb'> |. ] #staff[ f,1 | b2 b | f1 |. ] ]
+#part(trumpet)[ c'4 a f2 | b2 af | f1 |. ]
+#part(guitar)[ #tab(show: notation) <f a ef'>1 | <f af d'> | <f a ef'> |. ]
+#part(piano)[ #staff[ <a ef'>1 | <af d'> | <a ef'> |. ] #staff[ f,1 | b2 b | f1 |. ] ]
 ```
 
 A part named here that is hidden in a system, because it rests, shows no
@@ -181,7 +181,7 @@ A `#let` variable may hold chord symbols, to be used in a chords block:
 
 ```rastrum
 #let changes = [ F7 s1 | Bb7 s1 | F7 s1*2 | ]
-#part(guitar)[ #chords[ #changes ] f1 | bb | f | f |. ]
+#part(guitar)[ #chords[ #changes ] f1 | bf | f | f |. ]
 ```
 
 = Writing chord symbols

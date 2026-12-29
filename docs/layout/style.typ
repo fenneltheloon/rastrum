@@ -36,7 +36,7 @@ dictionary:
 #set layout(page: (paper: "a5"), bar-numbers: (show: all))
 #set notation(beams: (auto: true), accidentals: (duration: "modernist"))
 #set engraving(beams: (thickness: 0.6), bar-numbers: (enclosure: box), text: (font: "Noto Sans"))
-#part(flute)[ c8 d e f g f e d | c#1 | c8 d e f g f e d |. ]
+#part(flute)[ c8 d e f g f e d | cs1 | c8 d e f g f e d |. ]
 ```
 
 A group can hold settings of more than one kind. How often bar numbers appear

@@ -6,7 +6,7 @@
 //! arguments in parentheses and its bodies in brackets, and nests commands
 //! by their bodies. It skips comments (`//`, `/* */`, `%`) and strings, and
 //! tells a body bracket (`#part(flute)[`) from a beam (`c8[ d]`) and a
-//! command `#` from a sharp (`f#`).
+//! command `#` from a sharp (`fs`).
 
 use std::ops::Range;
 
@@ -330,11 +330,11 @@ mod tests {
 
     #[test]
     fn nests_commands_by_their_bodies() {
-        let src = "#let motif = [ c8[ d] e f# ]\n#part(flute, name: \"Fl\")[ #motif #staff[ c4( d) ] ]";
+        let src = "#let motif = [ c8[ d] e fs ]\n#part(flute, name: \"Fl\")[ #motif #staff[ c4( d) ] ]";
         let o = outline(src);
         assert_eq!(o.iter().map(|n| (n.name.as_str(), n.detail.as_str())).collect::<Vec<_>>(), [("let", "motif"), ("part", "flute")]);
         assert_eq!(o[1].children.iter().map(|n| n.name.as_str()).collect::<Vec<_>>(), ["motif", "staff"]);
-        assert_eq!(&src[o[0].range.clone()], "#let motif = [ c8[ d] e f# ]");
+        assert_eq!(&src[o[0].range.clone()], "#let motif = [ c8[ d] e fs ]");
     }
 
     #[test]

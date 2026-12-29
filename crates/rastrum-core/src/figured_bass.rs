@@ -280,7 +280,7 @@ mod tests {
 
     #[test]
     fn what_is_not_figures() {
-        for s in ["tasto solo", "", "c e g", "0s6 2s5", "123", "6?", "/"] {
+        for s in ["tasto solo", "", "c e g", "0v6 2v5", "123", "6?", "/"] {
             assert_eq!(parse(s), None, "{s}");
         }
         assert!(unlike_notes("6 4") && unlike_notes("#") && unlike_notes("n6 b"));

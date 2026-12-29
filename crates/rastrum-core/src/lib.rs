@@ -1167,7 +1167,7 @@ mod layout_tests {
     /// room: it does not leave each bar alone on a system.
     #[test]
     fn dense_bars_share_a_system() {
-        let bars = ["c16 d# e f g a# b c d c b a g f# e d"; 6].join(" | ");
+        let bars = ["c16 ds e f g as b c d c b a g fs e d"; 6].join(" | ");
         assert_eq!(system_starts("#set page(width: 190mm)", &bars), [1, 3, 5]);
         // A little too narrow for two: the spacing gives way, if it may.
         assert_eq!(system_starts("#set page(width: 150mm)", &bars), [1, 2, 4, 6]);

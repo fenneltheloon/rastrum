@@ -234,10 +234,10 @@ pub struct PitchSpec {
     pub cautionary: bool,
     /// Drum name, for percussion staves.
     pub drum: Option<String>,
-    /// The string to play the note on, counted from the highest (`c4s5`, or
-    /// the `s4` of a tab note).
+    /// The string to play the note on, counted from the highest (`c4v5`, or
+    /// the `v4` of a tab note).
     pub string: Option<u8>,
-    /// A tab note (`2s4`, `xs5`): the fret, or `None` for a dead note. Its
+    /// A tab note (`2v4`, `xv5`): the fret, or `None` for a dead note. Its
     /// pitch comes from the tuning and capo.
     pub tab: Option<Option<u8>>,
     /// Fingerings written on this pitch inside a chord: `<c-1 e-3 g-5>`.
@@ -337,7 +337,7 @@ impl PitchSpec {
         self.tab.is_some()
     }
     /// The alteration as written, ignoring any key (for command arguments
-    /// such as `#key(f#)`, which are absolute).
+    /// such as `#key(fs)`, which are absolute).
     pub fn absolute_alter(&self) -> i8 {
         self.alter.unwrap_or(0)
     }
@@ -687,9 +687,9 @@ pub enum Command {
     /// `#instrument-change(piccolo, name: "…", short: "…")`: the player changes
     /// instrument from here on. `staff:` says what happens to the staff.
     ChangeInstrument { id: String, name: Option<String>, short: Option<String>, staff: Option<StaffChange> },
-    /// `#pedals("d c# bb | eb f g a")`: harp pedals from here on.
+    /// `#pedals("d cs bf | ef f g a")`: harp pedals from here on.
     Pedals(PedalSpec),
-    /// `#levers("f#4")`: a lever harp's levers from here on.
+    /// `#levers("fs4")`: a lever harp's levers from here on.
     Levers(LeverSpec),
     /// `#drawbars("88 8000 000", manual: lower)`: a drawbar organ's setting
     /// from here on.
@@ -802,7 +802,7 @@ pub struct VLineSpec {
     pub color: Option<String>,
 }
 
-/// A harp pedal setting or change: `#pedals("c# f")`, `#pedals(auto)`.
+/// A harp pedal setting or change: `#pedals("cs f")`, `#pedals(auto)`.
 #[derive(Clone, Debug, Default, Hash, PartialEq)]
 pub struct PedalSpec {
     /// Pedals given: diatonic step (0 = C … 6 = B) and alteration (-1, 0, 1).
@@ -823,7 +823,7 @@ pub struct PedalSpec {
     pub span: Span,
 }
 
-/// A lever harp's setting or change: `#levers("c d eb f g a bb")`, `#levers("f#4")`.
+/// A lever harp's setting or change: `#levers("c d ef f g a bf")`, `#levers("fs4")`.
 #[derive(Clone, Debug, Default, Hash, PartialEq)]
 pub struct LeverSpec {
     /// Diatonic step (0 = C … 6 = B), alteration (-1, 0, 1) and octave;

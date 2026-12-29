@@ -20,34 +20,61 @@ of the key's:
 #table(
   columns: 3,
   table.header([Write], [Meaning], [Example]),
-  [`#`],
+  [`s` or `#`],
   [sharp],
-  [`f#`],
-  [`b`],
+  [`fs`, `f#`],
+  [`f` or `b`],
   [flat],
-  [`bb` is B♭, `eb` is E♭],
-  [`x`],
+  [`bf` or `bb` is B♭, `ef` or `eb` is E♭],
+  [`ss`, `x` or `##`],
   [double sharp],
-  [`fx`],
-  [`bb` after a note name],
+  [`fss` or `fx` is F𝄪],
+  [`ff` or `bb`],
   [double flat],
-  [`ebb`],
+  [`eff` or `ebb` is E𝄫],
+  [`sss` or `x#`, `fff` or `bbb`],
+  [triple sharp, triple flat],
+  [`csss`, `bfff`],
   [`n`],
   [natural],
   [`fn` is F♮ in D major],
   [`!`],
   [always print the accidental],
-  [`f!`, `f#!`],
+  [`f!`, `fs!`],
   [`?`],
   [cautionary accidental, in parentheses],
-  [`bb?`],
+  [`bf?`],
 )
 
-The written accidental replaces the key's: in D major `fn` is F♮, `fb` is F♭
-and `f#` is F♯. It is never added to it, so `f#` is not F𝄪 in D major. In C
+```rastrum
+#part(violin)[ c4 cs css csss | bf bff bfff bn |. ]
+```
+
+Both spellings can be mixed freely, so this is the same music. This manual writes
+the letters:
+
+```rastrum
+#part(violin)[ c4 c# cx cx# | bb bbb bbbb bn |. ]
+```
+
+The letters read on from the note's name, so a line of notes can be typed
+without leaving the home position. An `s` or `f` means an accidental only right
+after a note's name; elsewhere it keeps its other meanings, and a `#` before a
+word starts a command (`fs #p`):
+
+- `ff` among notes is F♭. Fortissimo is attached to its note, `g-ff`, or stands in
+  a line of dynamics, `#dynamics[ s2 ff ]` (see #cross-link("/guide/dynamics.typ")[Dynamics]).
+- `cs4` is a C♯ quarter. A string number is written with `v`: `cv4`, `csv4`, `c4v4`
+  (see #cross-link("/guide/tablature.typ")[Tablature]).
+- `c s4`, with a space, is a C and a quarter spacer.
+- Chord symbols, Roman numerals and figured bass keep the usual `#` and `b`: `F#m7b5`,
+  `bVI`, `<#6>`.
+
+The written accidental replaces the key's: in D major `fn` is F♮, `ff` is F♭
+and `fs` is F♯. It is never added to it, so `fs` is not F𝄪 in D major. In C
 major, or with `#key(none)`, a letter on its own is natural.
 
-Writing the accidental the key already gives (`f#` in D major, `bn` in C major)
+Writing the accidental the key already gives (`fs` in D major, `bn` in C major)
 plays the same note as the letter on its own, but prints a cautionary
 accidental on it, the way a composer writes a courtesy sharp
 (`cautionary.written`, see
@@ -83,10 +110,10 @@ cautionary are style settings: see
 - Music in a variable (`#let motif = [ f g a ]`) follows the key where it is
   used, so the same variable can sound different in two keys.
 - Only note names in music follow the key. The arguments of commands are
-  absolute: the tonic in `#key(f#, minor)`, harp pedals in `#pedals(…)`, levers in
+  absolute: the tonic in `#key(fs, minor)`, harp pedals in `#pedals(…)`, levers in
   `#levers(…)`,
   string tunings in `#tuning(…)`, `#trill(upper: …)` and chord symbols such
-  as `"F7"`. Tab notes (`2s4`) are given by fret, and drum notes by name.
+  as `"F7"`. Tab notes (`2v4`) are given by fret, and drum notes by name.
 
 == Converting older scores
 <converting-older-scores>
@@ -100,12 +127,12 @@ only, since the rewritten file is read the new way. See
 #cross-link("/integration/cli.typ", reference: <rastrum-migrate>)[`rastrum migrate`].
 
 A bar that writes one note both on its own and with the key's own accidental
-(`f` and `f#` in D major) is probably from an older score, so Rastrum warns
+(`f` and `fs` in D major) is probably from an older score, so Rastrum warns
 about it (#cross-link("/reference/diagnostics.typ", reference: <w0014>)[W0014]):
 
 ```rastrum
 #key(d, major)
-#part(violin)[ d4 f# e f | d1 ]
+#part(violin)[ d4 fs e f | d1 ]
 ```
 
 = Relative octaves
