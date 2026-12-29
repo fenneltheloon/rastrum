@@ -4,8 +4,8 @@
 //! [`import`] reads a file as Rastrum source.
 //!
 //! [`export`] evaluates the score as [`crate::musicxml`] does, puts its
-//! measures in the order they are played ([`order`]), works out how they
-//! sound ([`performance`]), and writes that as a file ([`file`]). A file
+//! measures in the order they are played (`order`), works out how they
+//! sound ([`performance`]), and writes that as a file ([`mod@file`]). A file
 //! holds one movement, so a work with movements gives one file for each.
 
 pub mod file;
