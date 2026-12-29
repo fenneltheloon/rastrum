@@ -71,6 +71,29 @@ impl Doc {
     }
 }
 
+/// Draw a page with `scale` pixels to a point.
+///
+/// Not with `typst-render`: it draws each picture, and so each system of
+/// music, to a whole number of pixels, then fits it to its place by leaving
+/// rows and columns of pixels out, which cuts the noteheads there. As an SVG,
+/// the page is drawn in one go, everything at its exact place.
+#[cfg(feature = "embed-typst")]
+pub fn draw(page: &typst_layout::Page, scale: f64) -> Result<resvg::tiny_skia::Pixmap, String> {
+    use resvg::{tiny_skia, usvg};
+    let svg = typst_svg::svg(page, &typst_svg::SvgOptions::default());
+    let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).map_err(|e| format!("cannot draw the page: {e}"))?;
+    let size = page.frame.size();
+    let pixels = |pt: f64| (pt * scale).round().max(1.0) as u32;
+    let (w, h) = (pixels(size.x.to_pt()), pixels(size.y.to_pt()));
+    let mut map = tiny_skia::Pixmap::new(w, h).ok_or("the page is too large to draw")?;
+    // The last row and column may be only partly on the page.
+    if page.fill_or_white().is_some() {
+        map.fill(tiny_skia::Color::WHITE);
+    }
+    resvg::render(&tree, tiny_skia::Transform::from_scale(scale as f32, scale as f32), &mut map.as_mut());
+    Ok(map)
+}
+
 #[cfg(feature = "embed-typst")]
 fn export_paged(doc: &typst_layout::PagedDocument, out: &Path, fmt: &str, ppi: f64) -> Result<(), String> {
     let pages = doc.pages();
@@ -88,8 +111,7 @@ fn export_paged(doc: &typst_layout::PagedDocument, out: &Path, fmt: &str, ppi: f
         }
         _ => {
             for (i, page) in pages.iter().enumerate() {
-                let opts = typst_render::RenderOptions { pixel_per_pt: (ppi / 72.0).into(), ..Default::default() };
-                let pixmap = typst_render::render(page, &opts);
+                let pixmap = draw(page, ppi / 72.0)?;
                 let png = pixmap.encode_png().map_err(|e| e.to_string())?;
                 std::fs::write(numbered(out, fmt, i, pages.len()), png).map_err(|e| e.to_string())?;
             }

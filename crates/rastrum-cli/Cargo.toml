@@ -21,7 +21,7 @@ default = ["embed-typst"]
 # Compile Typst in-process (the Typst compiler is linked into the binary).
 # Build with `--no-default-features` to leave it out: rastrum then runs the
 # `typst` command already installed (`--typst`, `RASTRUM_TYPST`, or PATH).
-embed-typst = ["dep:typst", "dep:typst-kit", "dep:typst-layout", "dep:typst-pdf", "dep:typst-render", "dep:typst-svg"]
+embed-typst = ["dep:typst", "dep:typst-kit", "dep:typst-layout", "dep:typst-pdf", "dep:resvg", "dep:typst-svg"]
 # Spelled-out name for the build without embedded Typst; the same as
 # `--no-default-features`.
 system-typst = []
@@ -36,6 +36,8 @@ lsp-types = "0.95"
 notify = "8"
 rastrum-core.workspace = true
 rastrum-ide.workspace = true
+# Draws pages; the version Typst uses.
+resvg = { version = "0.47", default-features = false, features = ["raster-images"], optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.157"
 toml = "0.8"
@@ -43,7 +45,6 @@ typst = { version = "0.15.1", optional = true }
 typst-kit = { version = "0.15.1", default-features = false, features = ["scan-fonts"], optional = true }
 typst-layout = { version = "0.15.1", optional = true }
 typst-pdf = { version = "0.15.1", optional = true }
-typst-render = { version = "0.15.1", optional = true }
 typst-svg = { version = "0.15.1", optional = true }
 # Find fonts by family for the music font in builds without embedded Typst,
 # and tell when an installed Typst can skip the system's fonts.

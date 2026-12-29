@@ -187,8 +187,7 @@ impl Pages {
 
     /// Draw a page with `scale` pixels to a point.
     pub fn render(&self, page: usize, scale: f64) -> Raster {
-        let opts = typst_render::RenderOptions { pixel_per_pt: scale.into(), ..Default::default() };
-        let map = typst_render::render(&self.doc.pages()[page], &opts);
+        let map = crate::doc::draw(&self.doc.pages()[page], scale).unwrap_or_else(|e| panic!("{e}"));
         let (width, height) = (map.width(), map.height());
         let rgba = map.pixels().iter().flat_map(|p| { let c = p.demultiply(); [c.red(), c.green(), c.blue(), c.alpha()] }).collect();
         Raster { width, height, rgba }
@@ -309,6 +308,31 @@ mod tests {
         let p = &checked.problems()[0];
         assert_eq!((p.code, p.line, p.range.clone()), ("E0006", 2, 18..26));
         assert!(!p.fixes.is_empty());
+        set_text(&file, None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Every notehead is whole at every zoom: a page is what it is when drawn
+    /// four times as large and shrunk.
+    #[test]
+    fn zooming_leaves_nothing_out() {
+        let dir = std::env::temp_dir().join(format!("rastrum-zoom-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("bass.ras");
+        std::fs::write(&file, "").unwrap();
+        set_text(&file, Some("#part(cello)[ #clef(bass) d4 d,16 a' b c | d c d e f8 d | e f g a | f4 e ]".into()));
+        let pages = compile(&file, &View::Score).pages.unwrap();
+        for scale in [1.3, 2.0, 2.1, 2.2] {
+            let (small, large) = (pages.render(0, scale), pages.render(0, 4.0 * scale));
+            let at = |r: &Raster, x: u32, y: u32| r.rgba[((y * r.width + x) * 4) as usize] as i32;
+            for y in 0..small.height.min(large.height / 4) {
+                for x in 0..small.width.min(large.width / 4) {
+                    let mean = (0..16).map(|i| at(&large, 4 * x + i % 4, 4 * y + i / 4)).sum::<i32>() / 16;
+                    let drawn = at(&small, x, y);
+                    assert!((drawn - mean).abs() < 100, "{drawn} for {mean} at {x}, {y}, scale {scale}");
+                }
+            }
+        }
         set_text(&file, None);
         let _ = std::fs::remove_dir_all(&dir);
     }
