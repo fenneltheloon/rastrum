@@ -127,7 +127,8 @@ pub fn render_impl(src: &[u8], opts: &[u8], files: &[u8], font: &[u8], metadata:
 /// `"measure-all": true` in the options, every text whose width matters.
 pub fn texts_impl(src: &[u8], opts: &[u8], files: &[u8], font: &[u8], metadata: &[u8]) -> Result<Vec<u8>, String> {
     let all = serde_json::from_slice::<serde_json::Value>(opts).is_ok_and(|o| o["measure-all"] == true);
-    serde_json::to_vec(&rastrum_core::measure::text_requests(&engrave(src, opts, files, font, metadata)?, all)).map_err(|e| e.to_string())
+    let outline = with_project(src, opts, files, font, metadata, |src, loader, opts, host| checked(rastrum_core::outline_project(src, loader, opts)?, src, loader, host))?;
+    serde_json::to_vec(&rastrum_core::measure::text_requests(&outline, all)).map_err(|e| e.to_string())
 }
 
 /// The score as MusicXML, as JSON: `{files: [{movement, handle, title, xml}],
@@ -170,7 +171,11 @@ fn with_project<T>(
 
 /// Engrave a project, and check the Typst code that `host` will evaluate.
 fn engrave_checked(src: &str, loader: rastrum_core::source::Loader, opts: &rastrum_core::Options, host: Option<&markup::Host>) -> Result<rastrum_core::Output, Vec<rastrum_core::Diagnostic>> {
-    let out = rastrum_core::engrave_project(src, loader, opts)?;
+    checked(rastrum_core::engrave_project(src, loader, opts)?, src, loader, host)
+}
+
+/// An engraving, or its outline, of a project, if the Typst code in it is right.
+fn checked(out: rastrum_core::Output, src: &str, loader: rastrum_core::source::Loader, host: Option<&markup::Host>) -> Result<rastrum_core::Output, Vec<rastrum_core::Diagnostic>> {
     let mistakes = host.map(|h| markup::check(&rastrum_core::parse(src, loader).sources, h, Some(&out))).unwrap_or_default();
     if mistakes.is_empty() {
         Ok(out)

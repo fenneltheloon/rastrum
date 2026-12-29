@@ -241,7 +241,7 @@ impl Project {
     /// (see [`with_measured_texts`]).
     fn engrave_measured(&self, opts: &Options) -> Result<rastrum_core::Output, Vec<Diagnostic>> {
         let opts = self.with_music_font(opts);
-        with_measured_texts(&opts, |o| rastrum_core::engrave_project(&self.src, &|p: &str| self.load(p), o))
+        with_measured_texts(&self.src, &|p: &str| self.load(p), &opts)
     }
 
     /// The options with the music font the score asks for, found and loaded
@@ -474,20 +474,17 @@ fn ras_document(project: &Project, opts: &Options) -> Result<Doc, String> {
     typeset_with(&engraved, project.dir(), Some(project))
 }
 
-/// Engrave with `engrave`, have Typst measure the texts whose size the
-/// engraver could only guess (markup, other fonts, show rules), and engrave
-/// again with what it measured, so that texts neither collide nor leave gaps.
-/// If Typst cannot measure them (a mistake in the score's markup), the
-/// estimates stand: typesetting the engraving reports what is wrong.
-pub fn with_measured_texts(opts: &Options, engrave: impl Fn(&Options) -> Result<rastrum_core::Output, Vec<Diagnostic>>) -> Result<rastrum_core::Output, Vec<Diagnostic>> {
-    let out = engrave(opts)?;
-    let texts = rastrum_core::measure::text_requests(&out, false);
-    if texts.texts.is_empty() {
-        return Ok(out);
-    }
-    match measure_texts(&texts) {
-        Some(text_extents) => engrave(&Options { text_extents, ..opts.clone() }),
-        None => Ok(out),
+/// Lay a project out, have Typst measure the texts whose size the engraver
+/// could only guess (markup, other fonts, show rules), and engrave it with what
+/// it measured, so that texts neither collide nor leave gaps. If Typst cannot
+/// measure them (a mistake in the score's markup), the estimates stand:
+/// typesetting the engraving reports what is wrong.
+pub fn with_measured_texts(src: &str, loader: rastrum_core::source::Loader, opts: &Options) -> Result<rastrum_core::Output, Vec<Diagnostic>> {
+    let texts = rastrum_core::measure::text_requests(&rastrum_core::outline_project(src, loader, opts)?, false);
+    let extents = if texts.texts.is_empty() { None } else { measure_texts(&texts) };
+    match extents {
+        Some(text_extents) => rastrum_core::engrave_project(src, loader, &Options { text_extents, ..opts.clone() }),
+        None => rastrum_core::engrave_project(src, loader, opts),
     }
 }
 
@@ -1199,10 +1196,9 @@ mod tests {
             (y[1] < y[0] - 1.0, y[3] < y[2] - 1.0)
         };
         assert_eq!(raised(&engrave(&opts).unwrap()), (false, true));
-        assert_eq!(raised(&with_measured_texts(&opts, engrave).unwrap()), (true, false));
+        assert_eq!(raised(&with_measured_texts(src, &rastrum_core::source::no_loader, &opts).unwrap()), (true, false));
         // Markup Typst cannot evaluate keeps its estimate, for typesetting to report.
-        let bad = |o: &Options| rastrum_core::engrave("#part(violin)[ c4^#markup[#foo] d e f ]", o);
-        assert!(with_measured_texts(&opts, bad).is_ok());
+        assert!(with_measured_texts("#part(violin)[ c4^#markup[#foo] d e f ]", &rastrum_core::source::no_loader, &opts).is_ok());
     }
 
     /// Show rules that make a text larger or put it in a frame make room for it.
@@ -1210,7 +1206,7 @@ mod tests {
     fn show_rules_that_enlarge_a_text_move_it() {
         let ys = |rule: &str, music: &str, role: &str| {
             let src = format!("{rule}\n#part(violin)[ {music} ]");
-            let out = with_measured_texts(&Options { width: Some(60.0), ..Default::default() }, |o: &Options| rastrum_core::engrave(&src, o)).unwrap();
+            let out = with_measured_texts(&src, &rastrum_core::source::no_loader, &Options { width: Some(60.0), ..Default::default() }).unwrap();
             let sys = &out.systems[0];
             sys.texts.iter().find(|t| t.role == role).unwrap().y - sys.staves[0]
         };
@@ -1283,6 +1279,32 @@ mod tests {
                 }
             }
             assert_eq!(seen, 2, "{align}, {start}, {paper}\n{src}");
+        }
+    }
+
+    /// An edit in one system leaves the other pages as they were, to the hash
+    /// the preview names them by, so that it renders and loads only one.
+    #[cfg(feature = "embed-typst")]
+    #[test]
+    fn an_edit_changes_only_its_page() {
+        let line = "c'8 d e f g a b c | ".repeat(6);
+        let part = |note: &str| format!("#part(fl, name: \"Flute\")[ {line} #mark {line} c'8 d e {note} g a b c | {line} c1 |. ]");
+        let head = "#set info(title: [Study], composer: [A. Composer], copyright: [Free])\n#set page(paper: \"a6\")\n";
+        let one = |note: &str| format!("{head}{}", part(note));
+        let two = |note: &str| format!("{head}#movement(title: \"One\")[ {} ]\n#movement(title: \"Two\")[ #set info(composer: [B. Composer]) {} ]", part("f"), part(note));
+        let pages = |src: &str, style: &serde_json::Value| {
+            let out = rastrum_core::engrave(src, &Options { style: style.clone(), ..Default::default() }).unwrap();
+            let Doc::Paged(doc) = typeset(&out, std::env::temp_dir()).unwrap() else { unreachable!() };
+            doc.pages().iter().map(typst::utils::hash128).collect::<Vec<_>>()
+        };
+        let edits: [&dyn Fn(&str) -> String; 2] = [&one, &two];
+        for score in edits {
+            for style in [serde_json::json!({}), serde_json::json!({"layout.template": "parts"}), serde_json::json!({"page.binding": "duplex"}), serde_json::json!({"system-dividers.show": "all"})] {
+                let (a, b) = (pages(&score("f"), &style), pages(&score("a"), &style));
+                let changed: Vec<usize> = (0..a.len()).filter(|&i| a[i] != b[i]).collect();
+                assert!(a.len() == b.len() && a.len() >= 3, "{style}: {} pages", a.len());
+                assert_eq!(changed.len(), 1, "{style}: pages {changed:?} of {} changed", a.len());
+            }
         }
     }
 

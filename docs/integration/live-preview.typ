@@ -116,10 +116,10 @@ computation framework Typst is built on:
   [that part's music, the style, and the meters and barlines all parts share are unchanged],
   [Layout],
   [spacing and line breaking, one movement at a time],
-  [that movement's music, style, page and measured text sizes are unchanged],
+  [that movement's music, style and page are unchanged],
   [Drawing],
   [the notation of one system at a time],
-  [the music that system shows, its spacing, the style and the page are unchanged],
+  [the music that system shows, its spacing, its measured texts, the style and the page are unchanged],
   [Export],
   [Typst places the systems on pages and writes the PDF, SVG or PNG],
   [each system that is unchanged is reused from the last compilation],
@@ -127,8 +127,9 @@ computation framework Typst is built on:
 
 When a score has text whose width the engraver cannot tell by itself (see
 #cross-link("/layout/text.typ", reference: <how-text-is-set>)[How text is set]), Typst measures
-that text after the first layout, and the movements where it matters are laid
-out once more. The measurements are memoized too.
+that text after the score is evaluated and before it is laid out. So the score
+is spaced and drawn once, with the real sizes. The measurements are memoized
+too.
 
 Four things make the reuse fine-grained:
 
@@ -151,7 +152,8 @@ Four things make the reuse fine-grained:
 - #strong[Each system is its own image.] The engraver draws every system as its own
   SVG, and the systems reach Typst as separate files. A system that is the same
   as last time is the same file, so Typst reuses its decoded image and its page
-  layout; only the pages around the edit are laid out and rendered again.
+  layout. Only the pages whose systems changed or moved are laid out and rendered
+  again, and the preview loads only those.
 
 Results that go unused for ten compilations are dropped, so memory stays
 bounded however long the preview runs. The systems of a movement count as used
@@ -160,24 +162,25 @@ its music alone, the next edit to it draws all of its systems once more.
 
 == What it costs
 <what-it-costs>
-On a large score (twelve staves, 400 bars, 81 systems), on one core of a cloud
-machine:
+For the full score of `examples/passacaglia` (16 players, 200 bars, 30 systems on
+10 pages; see #cross-link("/guide/large-project.typ")[A large project]), on a
+cloud machine:
 
 #table(
   columns: 4,
   table.header([], [First compile], [After editing a note], [After adding a comment]),
   [`rastrum compile`, run again each time],
-  [~900 ms],
-  [~900 ms],
-  [~900 ms],
+  [~300 ms],
+  [~300 ms],
+  [~300 ms],
   [`rastrum watch` (writes the PDF)],
-  [~875 ms],
-  [~370 ms],
-  [~165 ms],
+  [~300 ms],
+  [~90 ms],
+  [~65 ms],
   [`rastrum preview`],
-  [~670 ms],
-  [~180 ms],
+  [~240 ms],
   [~60 ms],
+  [~40 ms],
 )
 
 Typical scores are much smaller and recompile in a few tens of milliseconds.

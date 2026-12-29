@@ -32,6 +32,10 @@
 //!   (`system`), on the content of the slice of the score that the system
 //!   shows (see `layout::slice`) and on the measured text extents it asked
 //!   for. An edit to a note draws only the systems whose slice it is in.
+//! - What the first two phases make is kept as a draft. The [`outline`] that
+//!   lists the texts to measure comes from it, before anything is laid out,
+//!   and so does the engraving with their measured extents (see
+//!   [`crate::measure`]). So the two together do each phase once.
 //!
 //! A movement that is reused does not look its systems up, so they age while
 //! only other things change. Once [`evict`] has dropped them, the next edit to
@@ -50,6 +54,7 @@ use comemo::{Track, Tracked};
 
 use crate::ast::Document;
 use crate::diagnostic::Diagnostic;
+use crate::draft::{Draft, Finish};
 use crate::measure::Extents;
 use crate::render::{Output, PageOut, SystemOut};
 use crate::source::{Loader, Sources};
@@ -120,8 +125,27 @@ pub fn engrave(world: &dyn World, opts: &Options) -> Result<Output, Vec<Diagnost
 
 #[comemo::memoize]
 fn engrave_tracked(world: Tracked<dyn World + '_>, opts: &Options) -> Result<Output, Vec<Diagnostic>> {
-    let parsed = parse_tracked(world);
-    crate::engrave_parsed(&parsed, opts)
+    let draft = draft(world, opts)?;
+    Ok(draft.output(Some(Finish { sources: &parse_tracked(world).sources, extents: &opts.text_extents })))
+}
+
+/// The outline of an engraving (see [`crate::outline_project`]): phases 1 and
+/// 2, which [`engrave`] then does not do again.
+pub fn outline(world: &dyn World, opts: &Options) -> Result<Output, Vec<Diagnostic>> {
+    Ok(draft(world.track(), opts)?.output(None))
+}
+
+/// Parse and evaluate a project. The measured extents play no part in it.
+fn draft(world: Tracked<dyn World + '_>, opts: &Options) -> Result<Arc<Draft>, Vec<Diagnostic>> {
+    if opts.text_extents.is_empty() {
+        return draft_tracked(world, opts);
+    }
+    draft_tracked(world, &Options { text_extents: Default::default(), ..opts.clone() })
+}
+
+#[comemo::memoize]
+fn draft_tracked(world: Tracked<dyn World + '_>, opts: &Options) -> Result<Arc<Draft>, Vec<Diagnostic>> {
+    Draft::new(&parse_tracked(world), opts).map(Arc::new)
 }
 
 /// Lay out one score (phase 3), memoized on its content: the music, style,
@@ -342,7 +366,9 @@ mod tests {
     fn fresh(src: &str, opts: &Options, loader: Loader) -> Result<Output, Vec<Diagnostic>> {
         BYPASS.with(|x| x.set(true));
         let (doc, diags, sources) = crate::parser::parse_project(src, loader);
-        let out = crate::engrave_parsed(&Parsed { doc, diags, sources, failed_loads: vec![] }, opts);
+        let parsed = Parsed { doc, diags, sources, failed_loads: vec![] };
+        let estimates = Options { text_extents: Default::default(), ..opts.clone() };
+        let out = Draft::new(&parsed, &estimates).map(|d| d.output(Some(Finish { sources: &parsed.sources, extents: &opts.text_extents })));
         BYPASS.with(|x| x.set(false));
         out
     }
@@ -505,6 +531,62 @@ mod tests {
         assert_eq!(drawn, 1);
         let (b, drawn) = checked(src, &sized(2.0, 31.0));
         assert_eq!((drawn, &a.systems[0].svg), (1, &b.systems[0].svg));
+    }
+
+    #[test]
+    fn measuring_texts_and_engraving_do_each_phase_once() {
+        let music = "#part(violin)[ b4^#markup[*one*] b^\"x\" b b | b1 | #ossia[ b4^#markup[*two*] b b b ] b4 b b b |. ]";
+        let long = "#part(violin)[ b4^#markup[*one*] b^\"x\" b b b b b b b b b b b b b b |. ]";
+        for (src, opts, spaced) in [
+            (format!("#set layout(bars-per-system: 1)\n{music}"), width(80.0), 1),
+            (format!("#movement[ {music} ]\n#movement[ {} ]", music.replacen("b1 |", "b2 b |", 1)), width(80.0), 2),
+            // A bar too wide for a system, which the spacing finds, is spaced
+            // again in parts; only those are drawn.
+            (format!("#time(16/4)\n#set layout(split-long-bars: true)\n{long}"), Options { part: Some("violin".into()), ..width(30.0) }, 2),
+        ] {
+            let (layouts, drawn, parts) = (LAYOUTS.with(|n| n.get()), SYSTEMS.with(|n| n.get()), PARTS.with(|n| n.get()));
+            let outline = crate::outline_project(&src, &crate::source::no_loader, &opts).unwrap();
+            assert_eq!((LAYOUTS.with(|n| n.get()), SYSTEMS.with(|n| n.get())), (layouts, drawn), "only the score is needed to list the texts");
+            let texts = crate::measure::text_requests(&outline, false).texts;
+            assert!(!texts.is_empty(), "{src}");
+            let read = PARTS.with(|n| n.get());
+            assert!(read > parts);
+            let sized = Options { text_extents: texts.iter().map(|t| (t.key.clone(), crate::measure::Extent::line(25.0, 4.0))).collect(), ..opts };
+            let out = crate::engrave(&src, &sized).unwrap();
+            assert!(out.systems.len() > 1, "{src}");
+            assert_eq!((LAYOUTS.with(|n| n.get()) - layouts, SYSTEMS.with(|n| n.get()) - drawn), (spaced, out.systems.len()), "{src}");
+            assert!(out.systems[0].texts.iter().any(|t| t.markup));
+            assert_eq!(PARTS.with(|n| n.get()), read, "{src}");
+            let fresh = fresh(&src, &sized, &crate::source::no_loader).unwrap();
+            assert_eq!(systems(&out), systems(&fresh));
+        }
+    }
+
+    #[test]
+    fn every_text_drawn_is_listed_before_the_layout() {
+        // (That the layout looks up no others is checked wherever a test
+        // engraves: see `measure::checking_lookups`.)
+        let src = r##"#set cresc(form: text)
+#global[ #tempo(4=60, parens: true)[Lento] #mark s1*4 #markup[_poco_] s1_"below" s1*6 ]
+#part(violin)[ #cresc [ c'4^#markup[*arco*] d e f | g a b c | d1 ] | #line(text: "rit.", end-text: "a tempo")[ c4 d e f | g a b c ] | #sul(G)[ c4 d e f | g a b c ] | #ossia[ c4^"x" d e f ] c4 d e f | c1 | c | c |. ]"##;
+        for w in [25.0, 50.0, 200.0] {
+            let keys = |out: &Output| crate::measure::text_requests(out, true).texts.into_iter().map(|t| t.key).collect::<std::collections::BTreeSet<_>>();
+            let listed = keys(&crate::outline_project(&src, &crate::source::no_loader, &width(w)).unwrap());
+            let out = crate::engrave(&src, &width(w)).unwrap_or_else(|d| panic!("{d:?}"));
+            assert!(w > 100.0 || out.systems.iter().flat_map(|s| &s.texts).any(|t| t.text == "(cresc.)"));
+            assert!(keys(&out).is_subset(&listed), "{w}");
+        }
+    }
+
+    #[test]
+    fn the_spacing_makes_room_for_measured_texts() {
+        // The warning of an instrument change fits in its bar.
+        let src = "#show instrument-change: set text(tracking: 1pt)\n#show markup: set text(tracking: 1pt)\n#part(flute)[ c'4 d e f | R*4 | #instrument-change(piccolo) c'4 d e f |. ]";
+        let texts = crate::measure::text_requests(&crate::outline_project(src, &crate::source::no_loader, &width(200.0)).unwrap(), false).texts;
+        let sized = |w: f64| Options { text_extents: texts.iter().map(|t| (t.key.clone(), crate::measure::Extent::line(w, 2.0))).collect(), ..width(200.0) };
+        let (narrow, _) = checked(src, &sized(1.0));
+        let (wide, _) = checked(src, &sized(60.0));
+        assert_ne!(narrow.systems[0].svg, wide.systems[0].svg);
     }
 
     #[test]
