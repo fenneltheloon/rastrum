@@ -298,7 +298,7 @@ pub(crate) fn insert(
                     }
                     h.written = w;
                     h.accidental = None;
-                    (h.acc, h.look.tweak) = (None, None);
+                    (h.acc, h.tie_tweak, h.look.tweak) = (None, None, None);
                 }
                 if on_tab {
                     // The staff cued from may be notation, where techniques

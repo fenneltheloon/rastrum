@@ -21,7 +21,8 @@ Accidentals, ties and articulations work as on single notes:
 ```
 
 To tie only some of a chord's notes, write `~` on them inside the chord,
-`<c e g~>2 g`: see #cross-link("/guide/slurs.typ", reference: <ties>)[Ties].
+`<c e g~>2 g`, or `#tie(…)` for a tie with options, `<c e g #tie(dashed)>2 g`:
+see #cross-link("/guide/slurs.typ", reference: <ties>)[Ties].
 
 Rastrum handles the details of chord engraving:
 

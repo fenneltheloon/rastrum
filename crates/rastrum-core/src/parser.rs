@@ -2709,6 +2709,12 @@ impl<'l> Parser<'l> {
                 self.error_in(ps, ps + 1, "expected `]` before the end of the chord").code(E0001);
                 return;
             }
+            if self.at_chord_tie() {
+                // Those after a pitch are read with it, below.
+                self.chord_tie_command();
+                self.error(ps, "`#tie` has no note before it to tie").code(E0002).help("in a chord it goes after the note it ties, as `~` does: `<c e #tie(dashed) g>2`");
+                continue;
+            }
             if self.peek() == Some('#') && self.next_is_word_char(1) {
                 self.chord_part(last, pitches);
                 last = None;
@@ -2749,7 +2755,7 @@ impl<'l> Parser<'l> {
             Some((entry, _)) if matches!(entry.name(), "notehead" | "accidental") => entry,
             _ => {
                 self.skip_call_syntax();
-                self.error(start, format!("`#{name}` cannot go inside a chord")).code(E0002).help("adjust some of a chord's notes with `<c #notehead(color: red)[e] g>` or `<c #accidental(dx: -0.3)[eb] g>`, and the whole chord with `#note(color: red)[<c e g>4]`");
+                self.error(start, format!("`#{name}` cannot go inside a chord")).code(E0002).help("adjust some of a chord's notes with `<c #notehead(color: red)[e] g>` or `<c #accidental(dx: -0.3)[eb] g>`, tie one with `<c e #tie(dashed) g>`, and adjust the whole chord with `#note(color: red)[<c e g>4]`");
                 return;
             }
         };
@@ -2811,11 +2817,48 @@ impl<'l> Parser<'l> {
         };
     }
 
+    /// `~` or `#tie(…)` on one pitch of a chord: `<c e~ g>4`,
+    /// `<c e #tie(dashed) g>4`, also after its fingering or notehead.
     fn chord_note_tie(&mut self, p: &mut PitchSpec) {
         let start = self.pos;
         if p.tie.is_none() && self.eat('~') {
             p.tie = Some(self.sp(start));
         }
+        loop {
+            let before = self.pos;
+            self.skip_ws();
+            if !self.at_chord_tie() {
+                self.pos = before;
+                return;
+            }
+            let start = self.pos;
+            if start == before {
+                let sp = self.g(start, start);
+                self.error_in(start, start + "#tie".len(), "missing space before `#tie`").code(E0003).suggest(sp, " ", "add a space");
+            }
+            let tweak = self.chord_tie_command();
+            p.tie = p.tie.or(Some(self.sp(start)));
+            p.tie_tweak = crate::tweak::nest(p.tie_tweak.take(), tweak.as_deref());
+        }
+    }
+
+    /// At `#tie`, as a word of its own.
+    fn at_chord_tie(&self) -> bool {
+        self.rest().strip_prefix("#tie").is_some_and(|r| !r.starts_with(is_ident_char))
+    }
+
+    /// Read `#tie` or `#tie(…)` inside a chord: its options.
+    fn chord_tie_command(&mut self) -> Tw {
+        self.bump();
+        let name = self.ident();
+        let (entry, _) = commands::lookup(&name)?;
+        let mut call = Call::default();
+        if self.eat('(') {
+            self.arg_list(&mut call.args);
+        }
+        call.tweak = self.take_tweak(&mut call.args, entry);
+        self.check_args(&name, &call, entry);
+        call.tweak
     }
 
     fn pitch(&mut self) -> Option<PitchSpec> {
@@ -2856,6 +2899,7 @@ impl<'l> Parser<'l> {
                     look: Default::default(),
                     acc: None,
                     tie: None,
+                    tie_tweak: None,
                     span: self.sp(start),
                 });
             }
@@ -2917,7 +2961,7 @@ impl<'l> Parser<'l> {
             }
         }
         let string = self.string_suffix();
-        Some(PitchSpec { step, alter, octave_marks, force_accidental: force, cautionary, drum: None, string, tab: None, fingering: vec![], look: Default::default(), acc: None, tie: None, span: self.sp(start) })
+        Some(PitchSpec { step, alter, octave_marks, force_accidental: force, cautionary, drum: None, string, tab: None, fingering: vec![], look: Default::default(), acc: None, tie: None, tie_tweak: None, span: self.sp(start) })
     }
 
     /// A symbol written without quotes in a `#chords` or `#numerals` line, or
@@ -3125,6 +3169,7 @@ impl<'l> Parser<'l> {
             look: Default::default(),
             acc: None,
             tie: None,
+                    tie_tweak: None,
             span: self.sp(start),
         })
     }
@@ -6128,6 +6173,15 @@ mod tests {
             let e = error_messages(&format!("#part(violin)[ {src} ]"));
             assert!(e.len() == 1 && e[0].contains("cannot go inside a chord"), "{src}: {e:?}");
         }
+        // `#tie` goes where `~` does, spaced as commands are.
+        let items = notes("#part(violin)[ <c #tie e-3 #tie(dashed) #notehead(x)[g #tie(color: red)] b~ #tie(dotted)>4 ]");
+        let [Item::Chord { pitches, .. }] = &items[..] else { panic!("{items:?}") };
+        let got: Vec<_> = pitches.iter().map(|p| (p.tie.is_some(), p.tie_tweak.as_ref().map(|t| (t.opt("style"), t.color.is_some())))).collect();
+        assert_eq!(got, [(true, None), (true, Some((Some("dashed"), false))), (true, Some((None, true))), (true, Some((Some("dotted"), false)))]);
+        for (src, e) in [("<#tie c e>4", "no note before it"), ("<c#tie e>4", "missing space"), ("<c #tie(wavy) e>4", "not a value")] {
+            let got = error_messages(&format!("#part(violin)[ {src} ]"));
+            assert!(got.len() == 1 && got[0].contains(e), "{src}: {got:?}");
+        }
         assert!(error_messages("#part(violin)[ <c #notehead(x)[e>4 ]")[0].contains("expected `]`"));
         // Content with nothing of the kind in it.
         let warned = |src: &str| parse(&format!("#part(violin)[ {src} ]")).1.iter().any(|d| d.message.contains("in the brackets of"));
@@ -6814,7 +6868,7 @@ mod tab_tests {
 /// `<c #accidental(dx: -0.3)[eb] g>`.
 fn starts_chord_part(s: &str) -> bool {
     let name = s.strip_prefix('#').map(|s| &s[..s.find(|c| !is_ident_char(c)).unwrap_or(s.len())]);
-    matches!(name, Some("notehead" | "head" | "accidental" | "note"))
+    matches!(name, Some("notehead" | "head" | "accidental" | "note" | "tie"))
 }
 
 /// The choices in the `values` of a parameter: `up | down | auto`.

@@ -810,7 +810,8 @@ impl<'a> Engraver<'a> {
                     continue;
                 }
                 // Below the number; a single chord tie goes over the top note.
-                let own = e.tweak(Obj::Tie);
+                let own = e.tie_tweak(&e.heads[hi]);
+                let own = own.as_deref();
                 let (y, bulge) = if own.and_then(Tweak::above).unwrap_or(single) { (f.y - size * 0.45, -0.6) } else { (f.y + size * 0.4, 0.6) };
                 if ts.tie_style == "dashed" && own.and_then(|t| t.opt("style")).is_none() {
                     c.linked((si, vi, ei), Drawn::Tie, |c| c.tweaked(own, None, |c| dashed_arc(c, x1, x2, y, bulge, 0.12)));
@@ -841,7 +842,8 @@ impl<'a> Engraver<'a> {
                 let w = Self::tab_slash_width(&v.events[ei]) / 2.0;
                 self.ex(plan, si, vi, ei) + self.shapes[si][vi][ei].head_w / 2.0 + if right { w } else { -w }
             };
-            let own = e.tweak(Obj::Tie);
+            let own = e.heads.iter().find(|h| h.tie).and_then(|h| e.tie_tweak(h));
+            let own = own.as_deref();
             let above = own.and_then(Tweak::above).unwrap_or(self.tab_dir(si, vi, ei) != Dir::Up);
             let sign = if above { -1.0 } else { 1.0 };
             let x1 = side(ei, true) + 0.1;

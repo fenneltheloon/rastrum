@@ -73,6 +73,16 @@ fn a_score_has_its_titles_parts_and_measures() {
 }
 
 #[test]
+fn a_tie_of_a_chord_note_keeps_its_options() {
+    // Hidden, it is gone at both ends, and the other ties stay.
+    let x = xml("#part(piano)[ #staff[ <c' e #tie(hide: true) g #tie(placement: below)>2 <c e g> ] #staff[ R ] ]");
+    assert_eq!(x.matches("<tie type=\"start\"/>").count(), 2);
+    assert_eq!(x.matches("<tied type=\"start\"").count(), 1);
+    assert_eq!(x.matches("<tied type=\"stop\"/>").count(), 1);
+    assert!(x.contains("orientation=\"under\""));
+}
+
+#[test]
 fn harp_pedals_are_the_whole_setting_in_pedal_order() {
     let x = xml("#part(harp)[ #staff[ #pedals(\"d c# b | e f g a\") c#4 d e f | r2 #pedals(\"cn bb\") r2 | c1 ] #staff[ R1*3 ] ]");
     let settings = all(&x, "harp-pedals");
