@@ -55,10 +55,10 @@ jobs:
         id: systems
         run: |
           some='{"name":"linux-x86_64","target":"x86_64-unknown-linux-gnu","os":"ubuntu-22.04"},
-            {"name":"macos-arm64","target":"aarch64-apple-darwin","os":"macos-latest"},
+            {"name":"macos-x86_64","target":"x86_64-apple-darwin","os":"macos-15-intel"},
             {"name":"windows-x86_64","target":"x86_64-pc-windows-msvc","os":"windows-latest"}'
           more='{"name":"linux-arm64","target":"aarch64-unknown-linux-gnu","os":"ubuntu-22.04-arm"},
-            {"name":"macos-x86_64","target":"x86_64-apple-darwin","os":"macos-latest"},
+            {"name":"macos-arm64","target":"aarch64-apple-darwin","os":"macos-latest"},
             {"name":"windows-arm64","target":"aarch64-pc-windows-msvc","os":"windows-11-arm"}'
           echo "some=$(jq -nc "[$some]")" >> "$GITHUB_OUTPUT"
           echo "all=$(jq -nc "[$some, $more]")" >> "$GITHUB_OUTPUT"
@@ -92,7 +92,8 @@ jobs:
     strategy:
       fail-fast: false
       # Pull requests try one of each system. The others, which differ in the
-      # processor only, wait for main and for releases.
+      # processor only, wait for main and for releases. The Mac is an Intel
+      # one: GitHub often has no Apple silicon to spare, and gives up.
       matrix:
         include: ${{ fromJSON(github.event_name == 'pull_request' && needs.shared.outputs.some || needs.shared.outputs.all) }}
     env:
@@ -123,7 +124,6 @@ jobs:
         run: cargo-packager --version 2> /dev/null | grep -q "$PACKAGER_VERSION" || cargo install cargo-packager --version "$PACKAGER_VERSION" --locked --force
 
       - name: Test
-        if: matrix.name != 'macos-x86_64'
         run: cargo test --release --locked -p rastrum-editor -p rastrum-install --target ${{ matrix.target }}
 
       - name: Make the installers
@@ -131,7 +131,6 @@ jobs:
 
       # Install it as a user would, open a score and take a picture.
       - name: Try the installed editor
-        if: matrix.name != 'macos-x86_64'
         run: crates/rastrum-editor/packaging/try.sh
       - uses: actions/upload-artifact@v4
         if: always()
