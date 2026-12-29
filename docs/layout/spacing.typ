@@ -182,6 +182,14 @@ to its staff.
 #part(cello)[ c1 | g | c | g | c | g |. ]
 ```
 
+A page with room for only one large system would have to be spread very far. So
+where a page that another follows would be less than `page.justify-fill` full,
+the systems are shared out anew, to make all pages about as full. Some pages
+then get fewer systems, and on others the staves close up a little to take in one
+more. Staves come no closer than `staves.least-gap`, by default the height of a
+staff, which Gould (p. 488) gives as the least, and their notation keeps its
+`staves.clearance`.
+
 Every page that another follows is filled. The page the music ends on is filled
 only if it is at least `page.justify-fill` full: on a shorter one, the systems
 keep the spacing of the page before, and the rest of the page stays empty. There
@@ -200,11 +208,13 @@ shrink by up to 30% for it.
   [`page.justify`],
   [`auto` (as above), `all` (spread every page with two systems or more, however far) or `none` (always `page.system-gap`)],
   [`page.justify-fill`],
-  [how full the last page must be to be spread out: 0.6, Dorico's threshold for any page],
+  [how full the last page must be to be spread out, and any other page not to have the systems shared out anew: 0.6, Dorico's threshold for any page],
   [`page.max-system-gap`],
   [the most white between two systems, in staff spaces (16)],
   [`page.max-staff-spread`],
   [how much farther apart the staves of two parts may move, in staff spaces (12); `0` moves only whole systems],
+  [`staves.least-gap`],
+  [how close staves may come to fit one more system on a page, in staff spaces (4)],
 )
 
 ```rastrum

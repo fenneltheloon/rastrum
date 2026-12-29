@@ -24,6 +24,9 @@ pub struct TextItem {
     /// How far it moves down when the staves are spread (see [`Spread`]).
     #[serde(skip_serializing_if = "is_still")]
     pub rise: f64,
+    /// How far it moves up when they are as close as they may be.
+    #[serde(skip_serializing_if = "is_still")]
+    pub close: f64,
     pub text: String,
     /// Font size in staff spaces.
     pub size: f64,
@@ -255,49 +258,62 @@ pub struct SystemOut {
     pub links: Vec<SourceLink>,
 }
 
-/// How to draw a system with its staves farther apart, without the engraver:
+/// How to draw a system with its staves farther apart, or closer, without the engraver:
 /// the host decides how high systems are when it knows their pages. Spread by
 /// `x` staff spaces, the system is `weight * x` higher, each number of the SVG
 /// in `edits` grows by its rate times `x`, and texts move down by theirs
-/// ([`TextItem::rise`]).
+/// ([`TextItem::rise`]). Closed up by `x`, from 0 to 1 (as close as they may
+/// be), it is `close * x` lower, and its numbers and texts go the other way by
+/// their second rate ([`TextItem::close`]).
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Spread {
     pub weight: f64,
+    pub close: f64,
     /// Where the number starts and ends in the SVG (in bytes), its value, and
-    /// how fast it grows.
-    pub edits: Vec<(usize, usize, f64, f64)>,
+    /// how fast it grows, and shrinks when the staves close up.
+    pub edits: Vec<(usize, usize, f64, f64, f64)>,
 }
 
 /// The attribute that names a system's SVG however far it is spread.
 const SYSTEM_ID: &str = " data-system=\"";
 
 impl Spread {
-    /// Compare a system with the same one spread by `by`: the drawings `svg`
-    /// and `far_svg`, and the canvases they show. Names the SVG (see
+    /// Compare a system, the drawing `svg` of the canvas `near`, with the same
+    /// one spread `by` times as far as each of the two ways say: by how much
+    /// a system grows, its canvas and its drawing. Names the SVG (see
     /// [`system_id`]) and says how fast the texts and links of `near` move.
-    pub(crate) fn between(svg: &mut String, mut far_svg: String, near: &mut Canvas, far: &Canvas, weight: f64, by: f64) -> Option<Spread> {
+    pub(crate) fn between(svg: &mut String, near: &mut Canvas, ways: [(f64, Option<(Canvas, String)>); 2], by: f64) -> Option<Spread> {
         let id = format!("{SYSTEM_ID}{:032x}\"", crate::incremental::hash128(svg.as_str()));
         svg.insert_str("<svg".len(), &id);
-        far_svg.insert_str("<svg".len(), &id);
-        let edits = number_changes(svg, &far_svg, by);
-        debug_assert!(edits.is_some() && near.texts.len() == far.texts.len() && near.links.len() == far.links.len(), "a spread system is drawn otherwise");
-        let edits = edits?;
-        for (t, g) in near.texts.iter_mut().zip(&far.texts) {
-            t.rise = (g.y - t.y) / by;
+        let [weight, close] = [ways[0].0, ways[1].0];
+        let mut edits: std::collections::BTreeMap<usize, (usize, f64, [f64; 2])> = Default::default();
+        for (k, (_, far)) in ways.into_iter().enumerate() {
+            let Some((far, mut far_svg)) = far else { continue };
+            far_svg.insert_str("<svg".len(), &id);
+            let changes = number_changes(svg, &far_svg, by);
+            debug_assert!(changes.is_some() && near.texts.len() == far.texts.len() && near.links.len() == far.links.len(), "a spread system is drawn otherwise");
+            for (from, to, v, rate) in changes? {
+                edits.entry(from).or_insert((to, v, [0.0; 2])).2[k] = rate;
+            }
+            for (t, g) in near.texts.iter_mut().zip(&far.texts) {
+                *[&mut t.rise, &mut t.close][k] = (g.y - t.y) / by;
+            }
+            for (l, g) in near.links.iter_mut().zip(&far.links) {
+                *[&mut l.rise, &mut l.close][k] = (g.bbox[1] - l.bbox[1]) / by;
+            }
         }
-        for (l, g) in near.links.iter_mut().zip(&far.links) {
-            l.rise = (g.bbox[1] - l.bbox[1]) / by;
-        }
-        Some(Spread { weight, edits })
+        let edits = edits.into_iter().map(|(from, (to, v, [rise, close]))| (from, to, v, rise, close)).collect();
+        Some(Spread { weight, close, edits })
     }
 
-    /// The system's `svg` spread by `x`.
+    /// The system's `svg` spread by `x`, or closed up by `-x` where that is
+    /// negative.
     pub fn svg(&self, svg: &str, x: f64) -> String {
         let mut out = String::with_capacity(svg.len() + 64);
         let mut at = 0;
-        for &(from, to, v, rate) in &self.edits {
+        for &(from, to, v, rise, close) in &self.edits {
             out.push_str(&svg[at..from]);
-            out.push_str(&f(v + rate * x));
+            out.push_str(&f(v + if x < 0.0 { close } else { rise } * x));
             at = to;
         }
         out.push_str(&svg[at..]);
@@ -366,6 +382,8 @@ pub struct SourceLink {
     pub bbox: [f64; 4],
     /// How far it moves down when the staves are spread (see [`Spread`]).
     pub rise: f64,
+    /// How far it moves up when they are as close as they may be.
+    pub close: f64,
     /// Where in the laid-out score it comes from: the staff, voice and
     /// event (those that `what` needs), and what of them was drawn. Layout
     /// is reused across edits that move music in the source without
@@ -1191,7 +1209,7 @@ impl Canvas {
         let t = Text::plain(role, self.scope, &text, size).with(&self.fields).styled(style).enclosed(shape);
         let (e, probe) = (t.extent(), t.key().map(|k| (k, size)));
         self.grow_text(x, y, e, anchor);
-        self.texts.push(TextItem { x, y, text, size, anchor, style, role, markup: false, args: String::new(), scope: self.scope, enclosure: None, plain: String::new(), probe, fields: self.fields.clone(), laid_out_scope: None, fx: TextFx::default(), rise: 0.0 });
+        self.texts.push(TextItem { x, y, text, size, anchor, style, role, markup: false, args: String::new(), scope: self.scope, enclosure: None, plain: String::new(), probe, fields: self.fields.clone(), laid_out_scope: None, fx: TextFx::default(), rise: 0.0, close: 0.0 });
     }
 
     /// Staff or system text: plain or Typst markup, with extra `text()`
@@ -1212,7 +1230,7 @@ impl Canvas {
             // Dynamic glyphs (`#p`) hang further below the baseline than letters.
             self.grow(x, y, x, y + 0.9);
         }
-        self.texts.push(TextItem { x, y, text: text.to_string(), size, anchor, style, role, markup, args: args.to_string(), scope: self.scope, enclosure: None, plain: String::new(), probe, fields: self.fields.clone(), laid_out_scope: None, fx: TextFx::default(), rise: 0.0 });
+        self.texts.push(TextItem { x, y, text: text.to_string(), size, anchor, style, role, markup, args: args.to_string(), scope: self.scope, enclosure: None, plain: String::new(), probe, fields: self.fields.clone(), laid_out_scope: None, fx: TextFx::default(), rise: 0.0, close: 0.0 });
         e
     }
 
@@ -1304,7 +1322,7 @@ impl Canvas {
             return;
         }
         self.grow(x0, y - d.top.max(0.6) * size, x0 + w, y - d.bottom.min(0.0) * size);
-        self.texts.push(TextItem { x, y, text: d.markup.clone(), size, anchor, style: "normal", role: d.kind.role(), markup: true, args: String::new(), scope: self.scope, enclosure: None, plain: d.plain.clone(), probe: None, fields: self.fields.clone(), laid_out_scope: None, fx: TextFx::default(), rise: 0.0 });
+        self.texts.push(TextItem { x, y, text: d.markup.clone(), size, anchor, style: "normal", role: d.kind.role(), markup: true, args: String::new(), scope: self.scope, enclosure: None, plain: d.plain.clone(), probe: None, fields: self.fields.clone(), laid_out_scope: None, fx: TextFx::default(), rise: 0.0, close: 0.0 });
     }
 
     fn grow_text(&mut self, x: f64, y: f64, e: Extent, anchor: &str) {

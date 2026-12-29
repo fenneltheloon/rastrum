@@ -80,8 +80,8 @@ apart they are (`_page-plan` in `lib.typ`), from their heights and the white
 inside their edges (`air`), which the engine measures.
 
 A page is only filled once the systems on it are known, after they are drawn. So
-the engine draws a system with several staves twice, with its staves at two
-distances, and records which numbers of the SVG differ and how fast they grow
+the engine draws a system with several staves again with the staves farther
+apart, and once more to see how they close up, and records which numbers of the SVG differ and how fast they grow
 (`Spread` in `render.rs`). The package can then draw the system at any height
 without engraving it again, and the preview's map from the page to the source
 follows.

@@ -1146,6 +1146,12 @@ mod layout_tests {
         let rise = |t: &str| sys.texts.iter().find(|x| x.text.contains(t)).unwrap().rise;
         assert_eq!((rise("dolce"), (rise("sotto") * 1e6).round() / 1e6), (0.0, 3.5));
         assert_eq!(system_id(sys.svg.as_bytes()), system_id(spread.svg(&sys.svg, 5.0).as_bytes()));
+        // As close as they may be: staves of plain notes come from
+        // `staves.gap` to `staves.least-gap`, the piano's dynamics line aside.
+        let least = engrave(src, &Options { style: serde_json::json!({"staves.gap": 4, "staves.gap-within-part": 4}), ..Default::default() }).unwrap();
+        assert!(spread.close > 1.0 && (sys.height - spread.close - least.systems[0].height).abs() < 1e-6, "{}", spread.close);
+        let (closed, least) = (line(&spread.svg(&sys.svg, -1.0)), line(&least.systems[0].svg));
+        assert!((closed.0 - least.0).abs() < 2e-3 && (closed.1 - least.1).abs() < 2e-3, "{closed:?} {least:?}");
         // One staff has nothing to spread, nor has a page that fits the music.
         assert!(engrave("#set page(paper: \"a4\")\n#part(flute)[ c1 ]", &Options::default()).unwrap().systems[0].spread.is_none());
         assert!(engrave(&src.replace("a4", "auto"), &Options::default()).unwrap().systems[0].spread.is_none());

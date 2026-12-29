@@ -2877,10 +2877,11 @@ impl<'a> Engraver<'a> {
             }
         }
         // Each with its place, and how far it moves when the system is spread.
-        let mut centred: Vec<(Canvas, f64, f64)> = vec![];
+        let mut centred: Vec<(Canvas, f64, [f64; 2])> = vec![];
         // How far each staff moves down when the staves are spread, for each
         // staff space that a gap between two parts grows.
-        let mut drop = vec![0.0; staff_count];
+        // And how far it could move up, with all staves as close as they may be.
+        let mut drop = vec![[0.0; 2]; staff_count];
 
         // Vertical stacking.
         let mut mids = vec![f64::NAN; staff_count];
@@ -2917,12 +2918,15 @@ impl<'a> Engraver<'a> {
                         dist = dist.max(lo - hi);
                     }
                     let share = self.spread_share(pi, si);
-                    drop[si] = drop[pi] + share;
+                    let least = self.st.staves.least_gap.min(min_gap) + ph + half;
+                    // (Dynamics between two staves need the room they have.)
+                    let close = if share == 0.0 || !lines.is_empty() { 0.0 } else { dist - need.max(least) };
+                    drop[si] = [drop[pi][0] + share, drop[pi][1] + close];
                     for (l, (lo, hi)) in lines.into_iter().zip(bounds) {
                         // Centred between the staves' outer lines. Hairpins
                         // and letters are centred a little above the baseline.
                         let y = ((ph + dist - half) / 2.0 + DYNAMIC_MIDDLE).clamp(lo, (dist + hi).max(lo));
-                        centred.push((l, mids[pi] + y, drop[pi] + share / 2.0));
+                        centred.push((l, mids[pi] + y, [drop[pi][0] + share / 2.0, drop[pi][1]]));
                     }
                     mids[pi] + dist
                 }
@@ -2936,16 +2940,17 @@ impl<'a> Engraver<'a> {
         }
         // On a page that is filled, staves may move apart too: what they
         // carry moves with them, and the rest is drawn between them.
-        let weight = prev.map_or(0.0, |last| drop[last]);
+        let [weight, close] = prev.map_or([0.0; 2], |last| drop[last]);
         let spreads = weight > 0.0 && self.page.height_mm.is_some() && self.st.page.justify != "none" && (self.st.page.max_staff_spread > 0.0 || self.st.page.justify == "all");
-        // The whole system, with its staves spread by `by` (see `drop`).
-        let assemble = |by: f64| {
-            let mids: Vec<f64> = mids.iter().zip(&drop).map(|(m, d)| m + d * by).collect();
+        // The whole system, with its staves `by` times as far down as the
+        // `k`th number of `drop` says.
+        let assemble = |k: usize, by: f64| {
+            let mids: Vec<f64> = mids.iter().zip(&drop).map(|(m, d)| m + d[k] * by).collect();
             let mut sys = Canvas::new();
-            let staves = canvases.iter().enumerate().filter_map(|(si, c)| Some((c.as_ref()?, mids[si] - drop[si] * by, drop[si])));
+            let staves = canvases.iter().enumerate().filter_map(|(si, c)| Some((c.as_ref()?, mids[si] - drop[si][k] * by, drop[si])));
             for (c, y, drop) in staves.chain(centred.iter().map(|(c, y, d)| (c, *y, *d))) {
                 if spreads {
-                    sys.append_shifted(c.clone(), y, drop * by);
+                    sys.append_shifted(c.clone(), y, drop[k] * by);
                 } else {
                     sys.append(c.clone(), 0.0, y);
                 }
@@ -3021,7 +3026,7 @@ impl<'a> Engraver<'a> {
             }
             sys
         };
-        let sys = assemble(0.0);
+        let sys = assemble(0, 0.0);
 
         let top = sys.min_y.min(0.0) - 0.5;
         let bottom = sys.max_y + 0.5;
@@ -3035,10 +3040,14 @@ impl<'a> Engraver<'a> {
         let spread = spreads.then(|| {
             // Everything moves in proportion: a second drawing says how far.
             const BY: f64 = 100.0;
-            let mut far = Canvas::new();
-            far.append(assemble(BY), 0.0, -top);
-            let far_svg = far.to_svg(width, 0.0, height + weight * BY, self.o.embed_text, &self.st.text.font);
-            Spread::between(&mut svg, far_svg, &mut norm, &far, weight, BY)
+            // (How fast they close up too: that is the same the other way.)
+            let far = |k: usize, high: f64| {
+                let mut far = Canvas::new();
+                far.append(assemble(k, BY), 0.0, -top);
+                let svg = far.to_svg(width, 0.0, height + high * BY, self.o.embed_text, &self.st.text.font);
+                (far, svg)
+            };
+            Spread::between(&mut svg, &mut norm, [(weight, Some(far(0, weight))), (close, (close > 0.0).then(|| far(1, close)))], BY)
         });
         let mut glyphs = BTreeMap::new();
         for t in norm.texts.iter().filter(|t| t.markup && SymbolKind::is_role(t.role)) {

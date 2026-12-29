@@ -47,24 +47,30 @@ pub struct SystemLinks {
     /// How much higher it gets for each staff space its staves are spread by
     /// (0: it is always this high).
     pub weight: f64,
+    /// How much lower it is with its staves as close as they may be.
+    pub close: f64,
 }
 
 impl SystemLinks {
-    /// How far its staves are spread where it is drawn at `pl`, and how high
+    /// How far its staves are spread where it is drawn at `pl` (closed up, if
+    /// that is negative: see [`rastrum_core::Spread`]), and how high
     /// it is there, in staff spaces.
     fn spread_at(&self, pl: &Placement) -> (f64, f64) {
         if self.weight == 0.0 {
             return (0.0, self.height);
         }
         let height = pl.h * self.width / pl.w;
-        (((height - self.height) / self.weight).max(0.0), height)
+        let more = height - self.height;
+        let by = if more >= 0.0 { more / self.weight } else if self.close > 0.0 { (more / self.close).max(-1.0) } else { 0.0 };
+        (by, height)
     }
 }
 
 /// Where a link is with the staves spread by `by`.
 fn spread_box(l: &SourceLink, by: f64) -> [f64; 4] {
     let [x0, y0, x1, y1] = l.bbox;
-    [x0, y0 + l.rise * by, x1, y1 + l.rise * by]
+    let down = if by < 0.0 { l.close } else { l.rise } * by;
+    [x0, y0 + down, x1, y1 + down]
 }
 
 /// What the engraver produced for the last compilation on this thread.
@@ -92,7 +98,7 @@ pub fn record(out: &rastrum_core::Output, main: &Path, dir: &Path, revisions: Ha
     let systems = out
         .systems
         .iter()
-        .map(|s| SystemLinks { svg: svg_hash(s.svg.as_bytes()), width: s.width, height: s.height, links: s.links.clone(), weight: s.spread.as_ref().map_or(0.0, |s| s.weight) })
+        .map(|s| SystemLinks { svg: svg_hash(s.svg.as_bytes()), width: s.width, height: s.height, links: s.links.clone(), weight: s.spread.as_ref().map_or(0.0, |s| s.weight), close: s.spread.as_ref().map_or(0.0, |s| s.close) })
         .collect();
     let no_music = out.diagnostics.iter().find(|d| d.code == rastrum_core::codes::W0023).map(|d| d.help.join("\n"));
     LAST.with(|l| *l.borrow_mut() = Some(Engraving { main: main.to_path_buf(), dir: dir.to_path_buf(), systems, revisions, no_music }));
@@ -137,6 +143,27 @@ pub struct PageBox {
     pub h: f64,
 }
 
+/// The systems of an engraving by their SVG. Those that look alike (the same
+/// bars again) are on the pages in order, so each is found in its turn.
+struct Systems(HashMap<u128, (Vec<usize>, usize)>);
+
+impl Systems {
+    fn of(engraving: &Engraving) -> Systems {
+        let mut index: HashMap<u128, (Vec<usize>, usize)> = HashMap::new();
+        for (i, s) in engraving.systems.iter().enumerate() {
+            index.entry(s.svg).or_default().0.push(i);
+        }
+        Systems(index)
+    }
+
+    /// The system that the next image showing `svg` is of.
+    fn next(&mut self, svg: &[u8]) -> Option<usize> {
+        let (alike, seen) = self.0.get_mut(&svg_hash(svg))?;
+        *seen += 1;
+        Some(alike[(*seen - 1) % alike.len()])
+    }
+}
+
 /// The source map of one compilation.
 #[derive(Clone, Debug, Default)]
 pub struct SourceMap {
@@ -163,7 +190,7 @@ impl SourceMap {
     /// transforms of the groups around it.
     pub fn build_svg(pages: &[String], engraving: Engraving) -> SourceMap {
         let mut map = SourceMap { pages: vec![], placements: vec![], engraving };
-        let index: std::collections::HashMap<u128, usize> = map.engraving.systems.iter().enumerate().map(|(i, s)| (s.svg, i)).collect();
+        let mut index = Systems::of(&map.engraving);
         for (pi, page) in pages.iter().enumerate() {
             let mut size = (0.0, 0.0);
             let mut stack = vec![Affine::IDENTITY];
@@ -183,7 +210,7 @@ impl SourceMap {
                     }
                     "image" => {
                         let Some(data) = tag.attr("xlink:href").or_else(|| tag.attr("href")).and_then(|h| h.strip_prefix("data:image/svg+xml;base64,")) else { continue };
-                        let Some(&si) = base64(data).and_then(|d| index.get(&svg_hash(&d))) else { continue };
+                        let Some(si) = base64(data).and_then(|d| index.next(&d)) else { continue };
                         let num = |k: &str| tag.attr(k).and_then(|v| v.trim_end_matches("pt").parse::<f64>().ok()).unwrap_or(0.0);
                         let ts = top.then(tag.attr("transform").map(Affine::parse).unwrap_or(Affine::IDENTITY));
                         let (a, b) = (ts.apply(0.0, 0.0), ts.apply(num("width"), num("height")));
@@ -204,13 +231,13 @@ impl SourceMap {
     #[cfg(feature = "embed-typst")]
     fn build_paged(doc: &typst_layout::PagedDocument, engraving: Engraving) -> SourceMap {
         let mut map = SourceMap { pages: vec![], placements: vec![], engraving };
-        let index: std::collections::HashMap<u128, usize> = map.engraving.systems.iter().enumerate().map(|(i, s)| (s.svg, i)).collect();
+        let mut index = Systems::of(&map.engraving);
         for (pi, page) in doc.pages().iter().enumerate() {
             map.pages.push((page.frame.width().to_pt(), page.frame.height().to_pt()));
             walk(&page.frame, Transform::identity(), &mut |ts, item| {
                 let FrameItem::Image(img, size, _) = item else { return };
                 let typst::visualize::ImageKind::Svg(svg) = img.kind() else { return };
-                let Some(&si) = index.get(&svg_hash(&svg.data()[..])) else { return };
+                let Some(si) = index.next(&svg.data()[..]) else { return };
                 let a = Point::zero().transform(ts);
                 let b = Point::new(size.x, size.y).transform(ts);
                 let (x0, x1) = (a.x.to_pt().min(b.x.to_pt()), a.x.to_pt().max(b.x.to_pt()));
@@ -468,13 +495,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("rastrum-spread-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let main = dir.join("score.ras");
-        let src = |justify: &str| {
+        let src = |paper: &str, justify: &str| {
             let part = |id: &str, last: &str| format!("#part({id})[ {} | {last} |. ]\n", ["c4 d e f"; 5].join(" | "));
-            format!("#set page(paper: \"a5\", justify: {justify})\n#time(4/4)\n{}{}{}{}", part("violin", "c1"), part("viola", "c1"), part("piano", "c1"), part("cello", "g2 b"))
+            format!("#set page(paper: \"{paper}\", justify: {justify})\n#time(4/4)\n{}{}{}{}", part("violin", "c1"), part("viola", "c1"), part("piano", "c1"), part("cello", "g2 b"))
         };
         // The boxes of the last notes of the violin and the cello.
-        let boxes = |justify: &str| {
-            let src = src(justify);
+        let boxes = |paper: &str, justify: &str| {
+            let src = src(paper, justify);
             std::fs::write(&main, &src).unwrap();
             let args = crate::parse_args(["compile".to_string(), main.display().to_string()].into_iter()).unwrap();
             let map = crate::watch::compile_for_preview(&args).1.unwrap();
@@ -485,12 +512,27 @@ mod tests {
                 b
             })
         };
-        let (plain, spread) = (boxes("none"), boxes("all"));
+        let (plain, spread) = (boxes("a5", "none"), boxes("a5", "all"));
         assert_eq!(plain[0].page, spread[0].page);
         let apart = |b: [PageBox; 2]| b[1].y - b[0].y;
         assert!(apart(spread) > apart(plain) + 0.05, "{plain:?} {spread:?}");
         // The cello is at the foot of the page.
         assert!(spread[1].y > 0.8 && spread[1].y + spread[1].h < 0.93, "{spread:?}");
+        // And where staves close up to fit two systems on a page.
+        // (With systems that look just the same: each has its own source.)
+        let long = |paper: &str| src(paper, "auto").replace("c4 d e f |", "c4 d e f | c4 d e f | c4 d e f | c4 d e f |");
+        let out = rastrum_core::engrave(&long("a5"), &Default::default()).unwrap();
+        let mm = out.systems.iter().map(|s| s.height).fold(0.0, f64::max) * out.page.staff_space_mm;
+        let src = long(&format!("148mm x {}mm", 2.0 * mm + 33.0 + 2.0));
+        std::fs::write(&main, &src).unwrap();
+        let args = crate::parse_args(["compile".to_string(), main.display().to_string()].into_iter()).unwrap();
+        let map = crate::watch::compile_for_preview(&args).1.unwrap();
+        let closed = map.placements.iter().filter(|p| map.engraving.systems[p.system].spread_at(p).0 < -0.1).count();
+        assert!(closed > 1, "{:?}", map.placements);
+        for (at, _) in src.match_indices("c4 d e f") {
+            let b = map.find(&main, at).unwrap();
+            assert_eq!(map.at(b.page, b.x + b.w / 2.0, b.y + b.h / 2.0).unwrap().start, at);
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -506,7 +548,7 @@ mod tests {
     #[test]
     fn systems_are_found_in_svg_pages() {
         let sys = "<svg viewBox=\"0 0 10 5\"/>";
-        let engraving = Engraving { systems: vec![SystemLinks { svg: svg_hash(sys.as_bytes()), width: 10.0, height: 5.0, links: vec![], weight: 0.0 }], ..Default::default() };
+        let engraving = Engraving { systems: vec![SystemLinks { svg: svg_hash(sys.as_bytes()), width: 10.0, height: 5.0, links: vec![], weight: 0.0, close: 0.0 }], ..Default::default() };
         let page = format!(
             "<svg viewBox=\"0 0 100 200\" width=\"100pt\"><g transform=\"translate(10 20)\"><g><path d=\"\"/></g><g transform=\"translate(5 0)\"><image transform=\"translate(1)\" xlink:href=\"data:image/svg+xml;base64,{}\" width=\"50\" height=\"25\"/></g></g></svg>",
             "PHN2ZyB2aWV3Qm94PSIwIDAgMTAgNSIvPg=="

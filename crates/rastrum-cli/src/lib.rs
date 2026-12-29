@@ -1342,6 +1342,17 @@ mod tests {
         }
         let still = pages(&score, serde_json::json!({"page.max-staff-spread": 0}));
         assert!(still[0].0 > 5.0 || still[0].1.iter().any(|g| *g > 30.0), "{still:?}");
+        // Pages a little too low for two systems: the staves close up, rather
+        // than leave each system a page.
+        let high = rastrum_core::engrave(&score, &Options::default()).unwrap();
+        let mm = high.systems[..4].iter().map(|s| s.height).fold(0.0, f64::max) * high.page.staff_space_mm;
+        let low = score.replace("\"a4\"", &format!("\"210mm x {}mm\"", 2.0 * mm + 33.0 + 2.0));
+        let (apart, close) = (pages(&low, serde_json::json!({"staves.least-gap": 20})), pages(&low, serde_json::json!({})));
+        assert!(apart[0].1.is_empty() && close[0].1.len() == 1 && close.len() < apart.len(), "{apart:?} {close:?}");
+        assert!(close.iter().all(|p| p.0 > -0.01) && close[0].0 < 0.5, "{close:?}");
+        // And systems are shared out: no page gets one where another has three.
+        let count = |p: &[(f64, Vec<f64>)]| p[..p.len() - 1].iter().map(|p| p.1.len() + 1).collect::<Vec<_>>();
+        assert!(count(&close).iter().all(|n| *n == 2), "{close:?}");
         // A page with little on it is not stretched, unless asked.
         let few = pages(&music(0), serde_json::json!({}));
         assert!(few[0].0 > 50.0, "{few:?}");
