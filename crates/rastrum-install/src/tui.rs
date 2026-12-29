@@ -13,10 +13,11 @@ use ratatui::widgets::{Block, BorderType, Gauge, List, ListItem, ListState, Padd
 use ratatui::{DefaultTerminal, Frame};
 
 use rastrum_install::editors::Found;
-use rastrum_install::env::Env;
+use rastrum_install::env::{self, Env};
 use rastrum_install::exec::{self, Event, Outcome};
 use rastrum_install::fonts::{self, BuiltIn, Language, MusicFont};
 use rastrum_install::plan::{self, Options, Plan, TypstInfo, TypstSource};
+use rastrum_install::release;
 
 const ACCENT: Color = Color::Cyan;
 
@@ -35,6 +36,7 @@ enum Screen {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Row {
     Build,
+    Source,
     Typst,
     Package,
     Plugin,
@@ -42,7 +44,7 @@ enum Row {
     Docs,
 }
 
-const ROWS: [Row; 6] = [Row::Build, Row::Typst, Row::Package, Row::Plugin, Row::Desktop, Row::Docs];
+const ROWS: [Row; 7] = [Row::Build, Row::Source, Row::Typst, Row::Package, Row::Plugin, Row::Desktop, Row::Docs];
 
 #[derive(Clone)]
 enum Status {
@@ -55,6 +57,7 @@ struct App {
     env: Env,
     options: Options,
     typst: TypstInfo,
+    has_cargo: bool,
     languages: Vec<(&'static Language, bool)>,
     music_fonts: Vec<(&'static MusicFont, bool)>,
     /// The languages this computer is set to.
@@ -75,6 +78,7 @@ pub fn run(env: Env, mut options: Options, typst: TypstInfo, found: Vec<Found>) 
     if options.typst == TypstSource::System && typst.system_problem().is_some() {
         options.typst = TypstSource::Embedded;
     }
+    options.compile |= release::system().is_none();
     let editors = found.into_iter().map(|f| {
         let on = options.editors.contains(&f.id);
         (f, on)
@@ -87,6 +91,7 @@ pub fn run(env: Env, mut options: Options, typst: TypstInfo, found: Vec<Found>) 
         detected: fonts::detect().iter().map(|l| l.key).collect(),
         options,
         typst,
+        has_cargo: env::which("cargo").is_some(),
         screen: Screen::Options,
         list: ListState::default().with_selected(Some(0)),
         plan: Plan::default(),
@@ -257,13 +262,31 @@ impl App {
         match self.screen {
             Screen::Options => match ROWS[i] {
                 Row::Build => self.options.build = !self.options.build,
+                Row::Source => {
+                    let compile = !self.options.compile;
+                    if compile && !self.has_cargo {
+                        self.message = Some("Compiling needs Rust's cargo, which was not found. Install Rust from https://rustup.rs first.".into());
+                    } else if !compile && release::system().is_none() {
+                        self.message = Some("Releases have no finished programs for this system.".into());
+                    } else {
+                        self.options.compile = compile;
+                        // It would not be in a downloaded rastrum.
+                        self.options.rebuild_plugin &= compile;
+                    }
+                }
                 Row::Typst => match (self.options.typst, self.typst.system_problem()) {
                     (TypstSource::System, _) => self.options.typst = TypstSource::Embedded,
                     (TypstSource::Embedded, None) => self.options.typst = TypstSource::System,
                     (TypstSource::Embedded, Some(why)) => self.message = Some(format!("Your Typst cannot be used: {why}.")),
                 },
                 Row::Package => self.options.typst_package = !self.options.typst_package,
-                Row::Plugin => self.options.rebuild_plugin = !self.options.rebuild_plugin,
+                Row::Plugin if !self.options.rebuild_plugin && !self.has_cargo => {
+                    self.message = Some("This needs Rust's cargo, which was not found. Install Rust from https://rustup.rs first.".into());
+                }
+                Row::Plugin => {
+                    self.options.rebuild_plugin = !self.options.rebuild_plugin;
+                    self.options.compile |= self.options.rebuild_plugin;
+                }
                 Row::Desktop => self.options.desktop_editor = !self.options.desktop_editor,
                 Row::Docs => self.options.docs = !self.options.docs,
             },
@@ -444,42 +467,53 @@ impl App {
         let o = &self.options;
         let install_to = match &o.root {
             Some(r) => format!("{}/bin", self.env.show(r)),
-            None => "~/.cargo/bin".into(),
+            None => self.env.show(&self.env.default_bin()),
         };
-        let typst_line = {
-            let radio = |on: bool, label: &str, enabled: bool| -> Vec<Span<'static>> {
-                let mark = if on { "(•) " } else { "( ) " };
-                let style = if !enabled {
-                    Style::new().dark_gray()
-                } else if on {
-                    Style::new().fg(Color::Green).bold()
-                } else {
-                    Style::new()
-                };
-                vec![Span::styled(mark, style), Span::styled(label.to_string(), style)]
+        let radio = |on: bool, label: &str, enabled: bool| -> Vec<Span<'static>> {
+            let mark = if on { "(•) " } else { "( ) " };
+            let style = if !enabled {
+                Style::new().dark_gray()
+            } else if on {
+                Style::new().fg(Color::Green).bold()
+            } else {
+                Style::new()
             };
-            let system_ok = o.build && self.typst.system_problem().is_none();
-            let system_label = match &self.typst.system {
-                Some((_, v)) => format!("my Typst ({v})"),
-                None => "my Typst".into(),
-            };
-            let mut spans = vec![Span::raw("    Typst:   ")];
-            spans.extend(radio(o.typst == TypstSource::Embedded, "built in", o.build));
+            vec![Span::styled(mark, style), Span::styled(label.to_string(), style)]
+        };
+        let choice = |title: &'static str, first: Vec<Span<'static>>, second: Vec<Span<'static>>| {
+            let mut spans = vec![Span::raw(title)];
+            spans.extend(first);
             spans.push(Span::raw("   "));
-            spans.extend(radio(o.typst == TypstSource::System, &system_label, system_ok));
-            Line::from(spans)
+            spans.extend(second);
+            ListItem::new(Line::from(spans))
         };
+        let programs = o.build || o.desktop_editor;
+        let source = choice(
+            "    Programs: ",
+            radio(!o.compile, "download the latest release", programs && release::system().is_some()),
+            radio(o.compile, "compile this checkout", programs && self.has_cargo),
+        );
+        let system_label = match &self.typst.system {
+            Some((_, v)) => format!("my Typst ({v})"),
+            None => "my Typst".into(),
+        };
+        let typst = choice(
+            "    Typst:    ",
+            radio(o.typst == TypstSource::Embedded, "built in", o.build),
+            radio(o.typst == TypstSource::System, &system_label, o.build && self.typst.system_problem().is_none()),
+        );
         let items = vec![
             ListItem::new(Line::from(vec![
                 Self::checkbox(o.build),
-                Span::raw("Build and install the "),
+                Span::raw("Install the "),
                 Span::styled("rastrum", Style::new().bold()),
                 Span::raw(format!(" command  → {install_to}")),
             ])),
-            ListItem::new(typst_line),
+            source,
+            typst,
             ListItem::new(Line::from(vec![Self::checkbox(o.typst_package), Span::raw("Install the Typst package as @local/rastrum")])),
             ListItem::new(Line::from(vec![Self::checkbox(o.rebuild_plugin), Span::raw("Rebuild the engraver plugin (WebAssembly) first")])),
-            ListItem::new(Line::from(vec![Self::checkbox(o.desktop_editor), Span::raw("Build and install the desktop editor")])),
+            ListItem::new(Line::from(vec![Self::checkbox(o.desktop_editor), Span::raw("Install the desktop editor")])),
             ListItem::new(Line::from(vec![Self::checkbox(o.docs), Span::raw("Install the documentation for reading offline")])),
         ];
         let list = List::new(items).block(Self::panel("What to install")).highlight_style(Self::highlight()).highlight_symbol("› ");
@@ -709,7 +743,7 @@ impl App {
                     Line::raw("existing settings you made by hand are left alone."),
                 ],
                 Screen::Running if self.finished => vec![Line::raw("Press Enter for what is left to do by hand.")],
-                Screen::Running => vec![Line::raw("Installing… builds can take a few minutes the first time.")],
+                Screen::Running => vec![Line::raw("Installing… compiling can take a few minutes the first time.")],
                 Screen::Done => vec![],
             }
         };
@@ -719,7 +753,12 @@ impl App {
     fn option_help(&self) -> Vec<Line<'static>> {
         match ROWS[self.selected()] {
             Row::Build => vec![Line::raw(
-                "Compiles rastrum with cargo (a few minutes the first time) and installs it. The one binary is the compiler, the language server and the live preview.",
+                "Installs rastrum. The one program is the compiler, the language server and the live preview.",
+            )],
+            Row::Source => vec![Line::raw(
+                "Download: the finished rastrum and desktop editor of the latest release, checked against its checksums. Nothing is compiled.",
+            ), Line::raw(
+                "Compile: with cargo, from the code in this checkout, with changes made since the release. Takes a few minutes the first time.",
             )],
             Row::Typst => {
                 let mut lines = vec![Line::raw(
@@ -736,10 +775,10 @@ impl App {
                 concat!("Links typst/rastrum into Typst's local packages so documents can #import \"@local/rastrum:", env!("CARGO_PKG_VERSION"), "\". Not needed for `rastrum compile doc.typ`."),
             )],
             Row::Plugin => vec![Line::raw(
-                "Only after changing the engraver's Rust code: rebuilds typst/rastrum/rastrum.wasm (needs the wasm32-unknown-unknown target).",
+                "Only after changing the engraver's Rust code: rebuilds typst/rastrum/rastrum.wasm (needs the wasm32-unknown-unknown target), and compiles the programs too.",
             )],
             Row::Desktop => vec![Line::raw(
-                "The Rastrum desktop editor: a file explorer, your code and a live preview in one window. Building it takes a few minutes the first time, less after building rastrum: it uses what that compiled.",
+                "The Rastrum desktop editor: a file explorer, your code and a live preview in one window. If you compile it, that takes a few minutes the first time, less after compiling rastrum: it uses what that compiled.",
             )],
             Row::Docs => vec![Line::raw(
                 "This book, as web pages on your computer. The desktop editor opens it with Help → Documentation.",

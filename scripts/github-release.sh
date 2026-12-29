@@ -38,6 +38,22 @@ add "$cli-macos-apple-silicon.tar.gz" "rastrum command $version: macOS, Apple si
 add "$cli-macos-intel.tar.gz" "rastrum command $version: macOS, Intel"
 add "$cli-linux-x64.tar.gz" "rastrum command $version: Linux, Intel or AMD"
 add "$cli-linux-arm64.tar.gz" "rastrum command $version: Linux, ARM"
+slim="rastrum-cli-slim-$version"
+add "$slim-windows-x64.zip" "rastrum command $version, using your Typst: Windows, Intel or AMD"
+add "$slim-windows-arm64.zip" "rastrum command $version, using your Typst: Windows on ARM"
+add "$slim-macos-apple-silicon.tar.gz" "rastrum command $version, using your Typst: macOS, Apple silicon"
+add "$slim-macos-intel.tar.gz" "rastrum command $version, using your Typst: macOS, Intel"
+add "$slim-linux-x64.tar.gz" "rastrum command $version, using your Typst: Linux, Intel or AMD"
+add "$slim-linux-arm64.tar.gz" "rastrum command $version, using your Typst: Linux, ARM"
+# install.sh and install.ps1 find these, and the ones above, by their names in
+# SHA256SUMS.txt.
+install="rastrum-install-$version"
+add "$install-windows-x64.zip" "For install.ps1 $version: Windows, Intel or AMD"
+add "$install-windows-arm64.zip" "For install.ps1 $version: Windows on ARM"
+add "$install-macos-apple-silicon.tar.gz" "For install.sh $version: macOS, Apple silicon"
+add "$install-macos-intel.tar.gz" "For install.sh $version: macOS, Intel"
+add "$install-linux-x64.tar.gz" "For install.sh $version: Linux, Intel or AMD"
+add "$install-linux-arm64.tar.gz" "For install.sh $version: Linux, ARM"
 add "rastrum-typst-package-$version.zip" "Typst package $version"
 # install.sh downloads this one from the latest release, by this name.
 add "rastrum-docs.tar.gz" "Documentation $version, for reading offline"
@@ -87,7 +103,9 @@ The first time it runs, it offers to install the \`rastrum\` command, the Typst 
 | macOS | $(link "Apple silicon" "$cli-macos-apple-silicon.tar.gz") · $(link "Intel" "$cli-macos-intel.tar.gz") |
 | Linux | $(link "Intel or AMD" "$cli-linux-x64.tar.gz") · $(link "ARM" "$cli-linux-arm64.tar.gz") |
 
-Unpack it and put \`rastrum\` (\`rastrum.exe\` on Windows) on your \`PATH\`. The Typst compiler, the Typst package and the fonts are built in. Or install it with Rust: \`cargo install rastrum-cli@$version\`.
+Unpack it and put \`rastrum\` (\`rastrum.exe\` on Windows) on your \`PATH\`. The Typst compiler, the Typst package and the fonts are built in. The \`$slim-…\` files are about a quarter of the size and run the Typst (0.15 or later) you have installed. Or install it with Rust: \`cargo install rastrum-cli@$version\`.
+
+From a checkout of the repository, \`./install.sh\` (\`.\\install.ps1\` on Windows) downloads these for you and sets up your other editors.
 
 ## Typst package
 
