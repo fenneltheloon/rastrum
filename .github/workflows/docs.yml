@@ -22,10 +22,18 @@ env:
   SHIROA_VERSION: v0.4.0-rc2
 
 jobs:
+  # Of the pull requests, only the first in line is checked.
+  turn:
+    uses: ./.github/workflows/pr-turn.yml
+
   book:
+    needs: turn
+    if: needs.turn.outputs.mine == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.turn.outputs.ref }}
 
       - name: Install shiroa
         run: |
@@ -42,9 +50,13 @@ jobs:
           path: docs/book
 
   rustdoc:
+    needs: turn
+    if: needs.turn.outputs.mine == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.turn.outputs.ref }}
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Build the Rust documentation

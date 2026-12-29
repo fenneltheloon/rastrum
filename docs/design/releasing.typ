@@ -82,10 +82,11 @@ workflow stops before creating it.
 == Versions of the actions
 <versions-of-the-actions>
 The workflows name GitHub's own actions by major version: `actions/checkout@v7`,
-`actions/upload-artifact@v7` and `actions/download-artifact@v8`, which run on
-Node.js 24. When GitHub retires a Node.js version, the runs warn about each
-action that still needs it. Move that action to a newer major version in every
-file of `.github/workflows` at once, after reading its release notes.
+`actions/setup-node@v7`, `actions/upload-artifact@v7` and
+`actions/download-artifact@v8`, which run on Node.js 24. When GitHub retires a
+Node.js version, the runs warn about each action that still needs it. Move that
+action to a newer major version in every file of `.github/workflows` at once,
+after reading its release notes.
 
 == Names of the files
 <names-of-the-files>
@@ -129,7 +130,8 @@ link-time optimization; `main` and releases get all six. Typst is compiled
 once and cached for the next push. It still takes a while, so
 a pull request that changes other Rust code only gets the
 #emph[Desktop editor check] (`desktop-check.yml`), which builds and tests the
-editor on Linux.
+editor on Linux. Pull requests are checked
+#cross-link("/design/checks.typ")[one at a time].
 
 To make one on your own computer, with
 #link("https://crates.io/crates/cargo-packager")[`cargo-packager`], shiroa and

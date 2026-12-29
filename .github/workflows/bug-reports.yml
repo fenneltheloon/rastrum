@@ -1,0 +1,38 @@
+# Tests the service that files the desktop editor's bug reports. It is
+# deployed by hand: see docs/design/bug-reports.typ.
+name: Bug report service
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "services/bug-reports/**"
+      - ".github/workflows/bug-reports.yml"
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+jobs:
+  # Of the pull requests, only the first in line is checked.
+  turn:
+    uses: ./.github/workflows/pr-turn.yml
+
+  test:
+    needs: turn
+    if: needs.turn.outputs.mine == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/bug-reports
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.turn.outputs.ref }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm test
+      # Reads the configuration and bundles the code, without an account.
+      - run: npx --yes wrangler@4 deploy --dry-run

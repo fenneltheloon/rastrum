@@ -11,6 +11,8 @@ on:
     paths:
       - "crates/rastrum-editor/**"
       - "crates/rastrum-install/**"
+      # Built into the editor.
+      - "services/bug-reports/url.txt"
       - "scripts/stage-typst-package.sh"
       - "scripts/system-name.sh"
       - ".github/workflows/desktop.yml"
@@ -18,6 +20,8 @@ on:
     paths:
       - "crates/rastrum-editor/**"
       - "crates/rastrum-install/**"
+      # Built into the editor.
+      - "services/bug-reports/url.txt"
       - "scripts/stage-typst-package.sh"
       - "scripts/system-name.sh"
       - ".github/workflows/desktop.yml"
@@ -47,8 +51,14 @@ env:
   PACKAGER_VERSION: 0.11.8
 
 jobs:
+  # Of the pull requests, only the first in line is checked.
+  turn:
+    uses: ./.github/workflows/pr-turn.yml
+
   # What is the same on every system: the book and the VS Code extension.
   shared:
+    needs: turn
+    if: needs.turn.outputs.mine == 'true'
     runs-on: ubuntu-latest
     outputs:
       some: ${{ steps.systems.outputs.some }}
