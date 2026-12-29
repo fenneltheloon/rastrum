@@ -426,8 +426,9 @@ fn arguments(text: &str, node: &Node, offset: usize, word: Range<usize>) -> Vec<
         }
     }
     // Named arguments not given yet.
+    let given = |name: &str| inside.split(',').any(|a| a.split_once(':').is_some_and(|(n, _)| n.trim() == name));
     for p in c.all_params() {
-        if inside.contains(&format!("{}:", p.name)) {
+        if given(p.name) {
             continue;
         }
         // Being written now, or given already without its name.
@@ -730,6 +731,15 @@ mod tests {
         assert!(music.contains(&"#fermata".to_string()));
         assert!(music.contains(&"#ff".to_string()));
         assert!(!music.contains(&"#movement".to_string()));
+    }
+
+    #[test]
+    fn note_values_as_argument_names() {
+        let all = labels_at("#part(flute)[ #beamgroups(|) ]");
+        assert!(["default", "8:", "16:", "32:", "64:", "128:"].iter().all(|l| all.contains(&l.to_string())), "{all:?}");
+        let left = labels_at("#part(flute)[ #beamgroups(128: 16, |) ]");
+        assert!(left.contains(&"8:".to_string()) && !left.contains(&"128:".to_string()), "{left:?}");
+        assert_eq!(labels_at("#part(flute)[ #beamgroups(16: |) ]"), ["default"]);
     }
 
     #[test]

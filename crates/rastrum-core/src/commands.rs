@@ -606,9 +606,16 @@ pub const COMMANDS: &[CommandDoc] = &[
     C::new(&["autobeam"], "Voices and beams", Here, "Switch automatic beaming for this voice. With it off, only `[ ]` beams are drawn.", "#autobeam(off) c8 d [e f g] a b c")
         .params(&[req("on", "bool", "`on`/`true` or `off`/`false`.")]),
     C::new(&["beamgroups", "beaming"], "Voices and beams", Here,
-        "Beat grouping for automatic beams in this voice, in units of the time signature's denominator.",
-        "#time(8/8) #beamgroups(3+3+2) c8 d e f g a b c")
-        .params(&[req("groups", "a+b+… | default", "For example `3+3+2` in 8/8; `default` restores the meter's grouping.")]),
+        "Beat grouping for automatic beams in this voice: for all notes in units of the time signature's denominator, `#beamgroups(3+3+2)`, or for each note value in units of that value, `#beamgroups(8: 6, 16: 4)`. Groups repeat until the bar is full. A new `#beamgroups` replaces the whole of the one before.",
+        "#time(3/4) #beamgroups(8: 6, 16: 4) c8 d e f g a | c16 d e f g a b c d c b a")
+        .params(&[
+            opt("groups", "a+b+… | default", "For example `3+3+2` in 8/8; `default` restores the meter's grouping. It holds for the note values that are not given groups of their own."),
+            named("8", "a+b+… | default", "The groups of eighth notes, counted in eighths: `8: 6` beams six together."),
+            named("16", "a+b+… | default", "The groups of sixteenths, counted in sixteenths, and of shorter notes without groups of their own. A beat with sixteenths is beamed apart from the eighths around it."),
+            named("32", "a+b+… | default", "The groups of 32nd notes, counted in 32nds, and of shorter notes without groups of their own."),
+            named("64", "a+b+… | default", "The groups of 64th notes, counted in 64ths, and of 128ths without groups of their own."),
+            named("128", "a+b+… | default", "The groups of 128th notes, counted in 128ths."),
+        ]),
     C::new(&["voices"], "Voices and beams", Here,
         "Independent lines sharing a staff, one bracketed block each, the blocks touching. It starts where it is written: the first voice carries on the music around it, the others last as long as their blocks. Where both voices have notes the first takes stems up, the second stems down. A block may be a `#dynamics[ … ]` line. Music without `#voices` is one voice.",
         "c4 d e f | #voices[ e4 f g a | b1 ][ c4 d e c | d1 ] | c1")
@@ -1058,7 +1065,6 @@ mod tests {
                     "pitch" => "concert",
                     "direction" => "up",
                     "on" => "off",
-                    "groups" => "2+2",
                     "part" => "@oboe",
                     "element" | "selector" | "transform" => "x",
                     "id" => "piccolo",
@@ -1081,6 +1087,7 @@ mod tests {
                 "only" => src = "#only(in: parts)".into(),
                 "tuning" => src = "#tuning(preset: drop-d)".into(),
                 "capo" => src = "#capo(fret: 2)".into(),
+                "beamgroups" | "beaming" => src = format!("#{n}(2+2)"),
                 "position" => src = "#position(fret: 5)".into(),
                 "registration" => src = "#registration(gt: \"Principal 8'\")".into(),
                 "stop-jamb" => src = "#stop-jamb(gt: \"+Principal 8'\")".into(),
