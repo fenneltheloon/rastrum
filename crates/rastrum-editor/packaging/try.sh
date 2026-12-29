@@ -43,14 +43,15 @@ case "$(uname -s)" in
     config="$HOME/Library/Application Support/rastrum"
     mkdir -p "$config"
     RASTRUM_EDITOR_CONFIG="$config" settings true light
+    # The Intel machines take up to 20 seconds to read the fonts at first.
     open -a /Applications/Rastrum.app "$work/minuet.ras"
-    sleep 15
+    sleep 45
     screencapture -x "$shots/opened.png"
     pkill rastrum-editor
     sleep 5
     RASTRUM_EDITOR_CONFIG="$config" settings false dark
     open -a /Applications/Rastrum.app "$work/minuet.ras"
-    sleep 15
+    sleep 45
     screencapture -x "$shots/setup.png"
     pkill rastrum-editor
     ;;
