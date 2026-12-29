@@ -1,4 +1,5 @@
-//! MusicXML export: a score as notation programs exchange it.
+//! MusicXML: a score as notation programs exchange it. [`import`] reads a
+//! file as Rastrum source, [`export`] writes a score.
 //!
 //! [`export`] writes MusicXML 4.0 (`score-partwise`) from the evaluated
 //! score, the same one the layout engraves, so what a part shows is what the
@@ -21,6 +22,7 @@
 mod analysis;
 mod directions;
 mod harmony;
+mod import;
 mod note;
 mod part;
 mod repeats;
@@ -28,6 +30,8 @@ mod sounds;
 mod spans;
 mod text;
 mod xml;
+
+pub use import::import;
 
 use serde::Serialize;
 

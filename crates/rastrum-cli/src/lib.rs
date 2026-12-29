@@ -16,6 +16,7 @@ mod cli;
 mod doc;
 mod external;
 mod fonts;
+mod import;
 mod lsp;
 mod musicxml;
 mod mdbook;
@@ -48,6 +49,10 @@ use serde_json::{Map, Value};
 struct Args {
     cmd: String,
     input: Option<PathBuf>,
+    /// `import`: the files to read.
+    inputs: Vec<PathBuf>,
+    /// `import --force`: write over a score that exists.
+    force: bool,
     output: Option<PathBuf>,
     format: Option<String>,
     style: Map<String, Value>,
@@ -177,6 +182,7 @@ fn run(args: &Args) -> ExitCode {
             Ok(())
         }
         "new" => new_score(&args),
+        "import" => import::run(&args),
         "mdbook" => mdbook::run(args.query.as_deref()),
         "profile" => profile::run(&args),
         "version" => {

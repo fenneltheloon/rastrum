@@ -265,6 +265,21 @@ pub fn main_file(path: &Path) -> PathBuf {
     project_args(path, &[]).input.map(PathBuf::from).unwrap_or_else(|| path.to_path_buf())
 }
 
+pub use rastrum_core::write::Imported;
+
+/// The files [`import`] reads, by their extensions.
+pub const IMPORTS: &[&str] = crate::import::EXTENSIONS;
+
+/// Whether a file is one that [`import`] reads.
+pub fn is_import(path: &Path) -> bool {
+    path.extension().is_some_and(|e| IMPORTS.iter().any(|i| e.eq_ignore_ascii_case(i)))
+}
+
+/// Read a file of another music program as Rastrum source.
+pub fn import(path: &Path) -> Result<Imported, String> {
+    crate::import::read(path)
+}
+
 /// True for a file with Rastrum source.
 pub fn is_score(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("ras"))

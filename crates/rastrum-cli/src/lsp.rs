@@ -26,6 +26,7 @@
 //! | `rastrum.stopPreview` | | |
 //! | `rastrum.reveal` | uri, position | highlights the note at the position in the preview |
 //! | `rastrum.export` | uri, format (`pdf`, `svg`, `png`, `musicxml`, `mxl`) | `{ path }`; for MusicXML also `paths`, a file for each movement |
+//! | `rastrum.import` | uri of a MusicXML file | `{ path, notes }`: the new score beside it, and what of the file it does not have |
 //! | `rastrum.exportParts` | uri | `{ path }`: the full score and every part score |
 //! | `rastrum.profile` | uri | `{ markdown }` |
 //! | `rastrum.templates` | | the score templates |
@@ -182,7 +183,7 @@ fn serve(conn: Connection) -> bool {
         "referencesProvider": true,
         "documentLinkProvider": { "resolveProvider": false },
         "codeActionProvider": { "codeActionKinds": ["quickfix"] },
-        "executeCommandProvider": { "commands": ["rastrum.preview", "rastrum.stopPreview", "rastrum.reveal", "rastrum.export", "rastrum.exportParts", "rastrum.profile", "rastrum.templates"] },
+        "executeCommandProvider": { "commands": ["rastrum.preview", "rastrum.stopPreview", "rastrum.reveal", "rastrum.export", "rastrum.exportParts", "rastrum.import", "rastrum.profile", "rastrum.templates"] },
     });
     // `Connection::initialize` would wrap its argument in `capabilities`
     // again, so answer the initialize request by hand.
@@ -711,6 +712,10 @@ impl Server {
                     return Ok(json!({ "path": files[0], "paths": files }));
                 }
                 Ok(json!({ "path": files[0] }))
+            }
+            "rastrum.import" => {
+                let (out, imported) = crate::import::beside(&path()?)?;
+                Ok(json!({ "path": out, "notes": imported.notes }))
             }
             "rastrum.exportParts" => {
                 Ok(json!({ "path": crate::project::export_parts(&path()?, &self.settings.compile_args)? }))

@@ -571,7 +571,7 @@ fn fill(from: Frac, to: Frac, marks: &[(Frac, Vec<&str>)], attached: bool) -> St
                 let end = start + unit;
                 let inside: Vec<_> = marks[k..].iter().take_while(|m| m.0 < end).collect();
                 let num = inside.iter().fold(1, |n, m| lcm(n, odd(((m.0 - start) / unit).d)));
-                (start >= at && end <= to && num <= 15).then_some((start, unit, num, inside.len()))
+                (start >= at && end <= to && num > 1 && num <= 15).then_some((start, unit, num, inside.len()))
             });
             let Some((start, unit, num, inside)) = cell else {
                 // Nowhere to put it: with what stands here.
@@ -892,12 +892,12 @@ fn name(t: &Tone, key: Key, prev: &mut Pitch) -> String {
     let away = t.pitch.diatonic() - prev.diatonic();
     // The nearest of its name is at most a fourth away.
     let octaves = (away + 3).div_euclid(7);
-    out.push_str(&if octaves > 0 { "'" } else { "," }.repeat(octaves.unsigned_abs() as usize));
     match t.sign {
         Sign::Auto => {}
         Sign::Forced => out.push('!'),
         Sign::Cautionary => out.push('?'),
     }
+    out.push_str(&if octaves > 0 { "'" } else { "," }.repeat(octaves.unsigned_abs() as usize));
     *prev = t.pitch;
     out
 }
@@ -924,6 +924,26 @@ fn with_marks(mut text: String, mut marks: Vec<String>) -> String {
         Some('[') => 10,
         _ => 11,
     };
+    marks.sort_by_key(|m| class(m));
+    // Text in brackets attaches only as the last of the marks that do; else
+    // it stands apart.
+    let attached = marks.iter().filter(|m| class(m) != 11).count();
+    for m in marks.iter_mut().take(attached.saturating_sub(1)) {
+        for (mark, place) in [("^#", "(placement: above)"), ("_#", "(placement: below)"), ("-#", "")] {
+            if let Some((name, body)) = m.strip_prefix(mark).and_then(|r| r.split_once('[')) {
+                *m = format!("#{name}{place}[{body}");
+                break;
+            }
+        }
+    }
+    // A name goes on over a `-` that touches it, so a named hairpin before
+    // other marks is written as a command.
+    let hairpin = |m: &str| matches!(class(m), 3..=5);
+    for i in 1..marks.len() {
+        if marks[i - 1].contains('@') && marks[i - 1].starts_with('-') && hairpin(&marks[i]) {
+            marks[i - 1].replace_range(..1, "#");
+        }
+    }
     marks.sort_by_key(|m| class(m));
     for m in &marks {
         if class(m) == 11 {
