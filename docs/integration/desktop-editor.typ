@@ -93,6 +93,14 @@ The theme is light, dark, or automatic: as your system is set, changing with
 it. The code is set in Noto Sans Mono, which is built in; #emph[Preferences]
 lists the other fixed-width fonts on your computer, and sets the size.
 
+#image("/docs/images/desktop-editor-preferences.png", width: 60%, alt: "The preferences, with violet chosen as the accent color")
+
+#strong[The accent color] is that of buttons, ticks, links, selected text and the
+box around the note at the cursor. Choose one of the nine, or type your own as
+`#rrggbb` or `#rgb`. The theme makes it darker or lighter where it would be hard
+to read, so one choice does for the light and the dark theme. The default is the
+blue of the layout lines in Rastrum's logo.
+
 The settings are in `rastrum/editor.json` in your configuration folder:
 `~/.config` on Linux, `~/Library/Application Support` on macOS and
 `%APPDATA%` on Windows. The scores and fonts it uses are those of the

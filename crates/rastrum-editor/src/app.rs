@@ -238,6 +238,9 @@ pub enum Message {
     Submit,
     SaveThen(bool),
     Template(&'static str),
+    Accent(theme::Accent),
+    /// The accent colour as it is typed.
+    AccentText(String),
     CodeFont(String),
     CodeSize(f32),
     SetUp(setup::Message),
@@ -276,6 +279,8 @@ pub struct App {
     /// Whether the pages' images are dark ones.
     drawn_night: bool,
     pub metrics: Metrics,
+    /// What is typed for the accent colour in the preferences.
+    pub accent: String,
     pub fonts: Vec<String>,
     window: Option<window::Id>,
     factor: f32,
@@ -328,6 +333,7 @@ impl App {
             system: Mode::None,
             drawn_night: false,
             metrics: Metrics::new(Font::MONOSPACE, settings.code_size),
+            accent: settings.accent.to_string(),
             fonts,
             window: None,
             factor: 1.0,
@@ -425,7 +431,7 @@ impl App {
     }
 
     pub fn theme(&self) -> Theme {
-        theme::theme(self.dark())
+        theme::theme(self.dark(), self.settings.accent)
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
@@ -1382,7 +1388,10 @@ impl App {
                 background(move || session::export_parts(&path).map(|p| vec![p]), |r| Message::Exported(r.and_then(|r| r)))
             }
             C::CloseTab => self.active.map_or_else(Task::none, |id| self.go_on(After::Close(vec![id]))),
-            C::Preferences => self.show(Dialog::Preferences),
+            C::Preferences => {
+                self.accent = self.settings.accent.to_string();
+                self.show(Dialog::Preferences)
+            }
             C::Quit => self.go_on(After::Quit),
             C::Undo | C::Redo => {
                 if let Some(d) = self.doc_mut() {
@@ -1811,6 +1820,21 @@ impl App {
                     return Task::batch([insert, focus()]);
                 }
                 self.new_score(t.snippet)
+            }
+            Message::Accent(a) => {
+                self.accent = a.to_string();
+                self.settings.accent = a;
+                self.keep_settings()
+            }
+            Message::AccentText(t) => {
+                self.accent = t;
+                match theme::Accent::parse(&self.accent) {
+                    Some(a) => {
+                        self.settings.accent = a;
+                        self.keep_settings()
+                    }
+                    None => Task::none(),
+                }
             }
             Message::CodeFont(f) => {
                 self.settings.code_font = f;

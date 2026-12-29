@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use iced::widget::{button, checkbox, column, container, markdown, mouse_area, opaque, pane_grid, pick_list, pin, radio, row, rule, scrollable, sensor, space, stack, text, text_input};
+use iced::widget::{button, checkbox, column, container, markdown, mouse_area, opaque, pane_grid, pick_list, pin, radio, row, rule, scrollable, sensor, space, stack, text, text_input, tooltip};
 use iced::{alignment, font, padding, Background, Border, Element, Font, Length, Padding, Point, Theme, Vector};
 use rastrum_cli::session::View;
 use rastrum_core::Severity;
@@ -16,7 +16,7 @@ use crate::menu::{menus, Command, Entry, Layout};
 use crate::native;
 use crate::pages::Pages;
 use crate::setup::{self, SetUp, Status};
-use crate::theme::{self, Choice, Colors};
+use crate::theme::{self, Accent, Choice, Colors};
 
 /// The interface's font. It comes with the editor.
 pub const UI: Font = Font { family: font::Family::Name("Noto Sans"), ..Font::DEFAULT };
@@ -381,7 +381,7 @@ impl<'a> markdown::Viewer<'a, Message> for Help {
 }
 
 fn help_settings(app: &App) -> markdown::Settings {
-    let c = theme::colors(app.dark());
+    let c = theme::of(&app.theme());
     let style = markdown::Style {
         font: UI,
         inline_code_highlight: markdown::Highlight { background: c.hover.into(), border: iced::border::rounded(3) },
@@ -641,16 +641,33 @@ fn dialog<'a>(app: &'a App, d: &'a Dialog) -> El<'a> {
     }
 }
 
+/// A colour to choose as the accent, with a ring around the chosen one.
+fn swatch<'a>(name: &'a str, a: Accent, chosen: bool) -> El<'a> {
+    let dot = button(space()).width(20).height(20).on_press(Message::Accent(a)).style(move |t: &Theme, _| button::Style {
+        background: Some(a.color(theme::of(t).dark).into()),
+        border: Border { radius: 10.0.into(), ..Default::default() },
+        ..Default::default()
+    });
+    let ring = container(dot).padding(3).style(move |t: &Theme| {
+        let color = if chosen { theme::of(t).text } else { iced::Color::TRANSPARENT };
+        container::Style { border: Border { color, width: 1.5, radius: 13.0.into() }, ..Default::default() }
+    });
+    tooltip(ring, container(text(name).size(12)).padding([3, 7]).style(raised), tooltip::Position::Bottom).into()
+}
+
 fn preferences(app: &App) -> El<'_> {
     let s = &app.settings;
     let label = |t| text(t).width(130);
     let themes = row(Choice::ALL.map(|c| radio(c.to_string(), c, Some(s.theme), |c| Message::Run(Command::Theme(c))).size(15).spacing(6).into())).spacing(16);
+    let accents = row(Accent::ALL.map(|(name, a)| swatch(name, a, s.accent == a))).spacing(2);
+    let own = field("#rrggbb", &app.accent).on_input(Message::AccentText).font(SIGNS).size(13).width(84).padding([4, 7]);
     let size = row![button(sign("−")).padding([3, 9]).style(plain).on_press(Message::CodeSize(s.code_size - 1.0)), text(format!("{:.0}", s.code_size)).width(28).center(), button(sign("+")).padding([3, 9]).style(plain).on_press(Message::CodeSize(s.code_size + 1.0))].spacing(4).align_y(alignment::Vertical::Center);
     let fonts = pick_list(&app.fonts[..], Some(&s.code_font), Message::CodeFont).width(280).padding([5, 9]).style(picker).menu_height(260);
     let sample = container(text("#part(flute)[ c'4 ees8( d) | r2 ]").font(app.metrics.font).size(s.code_size)).padding(10).width(Length::Fill).style(filled(|c| c.code));
     column![
         text("Preferences").size(18).font(BOLD),
         row![label("Theme"), themes].align_y(alignment::Vertical::Center),
+        row![label("Accent color"), accents, space::horizontal(), own].align_y(alignment::Vertical::Center),
         checkbox(s.dark_pages).label("With the dark theme, the previews are light on dark too").on_toggle(|_| Message::Run(Command::DarkPages)),
         row![label("Code font"), fonts].align_y(alignment::Vertical::Center),
         row![label("Code size"), size].align_y(alignment::Vertical::Center),
