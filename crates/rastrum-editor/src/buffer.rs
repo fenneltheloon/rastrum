@@ -536,7 +536,7 @@ mod tests {
 
     #[test]
     fn moves_by_characters_words_and_lines() {
-        let mut b = Buffer::new("  é4 fs, <c e>\nx\nlonger line");
+        let mut b = Buffer::new("  é4 f#, <c e>\nx\nlonger line");
         b.go(Motion::Home, false);
         assert_eq!(b.cursor(), 2);
         b.go(Motion::Right, false);
