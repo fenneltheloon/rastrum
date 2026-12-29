@@ -6,7 +6,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use iced::advanced::image::Handle;
 use iced::advanced::widget::Id;
@@ -21,7 +21,7 @@ use crate::complete::{self, List};
 use crate::explorer::Explorer;
 use crate::highlight::Highlighter;
 use crate::menu::{self, Command, Layout};
-use crate::settings::Settings;
+use crate::settings::{AutoSave, Settings};
 use crate::theme;
 use crate::worker::{self, background, Done};
 use crate::{docs, native, pages, panes, setup};
@@ -43,6 +43,11 @@ pub struct Doc {
     stops: Vec<Range<usize>>,
     /// The file changed on disk while there were changes here.
     pub conflict: bool,
+    /// The text of the file on disk when it was last read or written here.
+    disk: String,
+    /// When the text last changed, and whether a timer to save it runs.
+    edited: Instant,
+    timed: bool,
 }
 
 impl Doc {
@@ -243,7 +248,12 @@ pub enum Message {
     AccentText(String),
     CodeFont(String),
     CodeSize(f32),
+    AutoSave(AutoSave),
+    /// The milliseconds nothing is typed for before a file is saved.
+    AutoSaveDelay(u64),
     SetUp(setup::Message),
+    /// The time to save this file may have come.
+    SaveDue(u64),
     // Files.
     Picked(Option<PathBuf>),
     /// The system asked for these files or folders.
@@ -268,6 +278,7 @@ pub enum WindowEvent {
     Opened(Size),
     Resized(Size),
     Rescaled(f32),
+    Unfocused,
     Close,
     Dropped(PathBuf),
 }
@@ -314,7 +325,7 @@ pub struct App {
 
 /// Menu items with a check mark.
 pub fn is_check(c: Command) -> bool {
-    matches!(c, Command::Explorer | Command::Problems | Command::Layout(_) | Command::StackPreviews | Command::FollowCursor | Command::SyncScroll | Command::DarkPages | Command::Theme(_))
+    matches!(c, Command::AutoSave | Command::Explorer | Command::Problems | Command::Layout(_) | Command::StackPreviews | Command::FollowCursor | Command::SyncScroll | Command::DarkPages | Command::Theme(_))
 }
 
 impl App {
@@ -448,6 +459,7 @@ impl App {
                     window::Event::Opened { size, .. } => WindowEvent::Opened(size),
                     window::Event::Resized(s) => WindowEvent::Resized(s),
                     window::Event::Rescaled(f) => WindowEvent::Rescaled(f),
+                    window::Event::Unfocused => WindowEvent::Unfocused,
                     window::Event::CloseRequested => WindowEvent::Close,
                     window::Event::FileDropped(p) => WindowEvent::Dropped(p),
                     _ => return None,
@@ -483,7 +495,8 @@ impl App {
         let buffer = Buffer::new(text);
         session::set_text(&path, Some(buffer.text().to_string()));
         let highlighter = Highlighter::new(buffer.line_count(), !session::is_score(&path));
-        self.docs.push(Doc { id, path, untitled, buffer, highlighter, scroll: Vector::ZERO, stops: vec![], conflict: false });
+        let disk = buffer.text().to_string();
+        self.docs.push(Doc { id, path, untitled, buffer, highlighter, scroll: Vector::ZERO, stops: vec![], conflict: false, disk, edited: Instant::now(), timed: false });
         id
     }
 
@@ -542,6 +555,7 @@ impl App {
         self.list = None;
         self.hover = None;
         self.menu = None;
+        self.left_code(self.active);
         if let Some(path) = self.doc().map(|d| d.path.clone()) {
             self.explorer.reveal(&path);
         }
@@ -713,7 +727,8 @@ impl App {
         self.search();
         self.compile();
         self.reveal_cursor();
-        self.follow_cursor()
+        let due = self.active.map_or_else(Task::none, |id| self.save_later(id));
+        Task::batch([self.follow_cursor(), due])
     }
 
     /// Scroll the code so that the cursor is in sight.
@@ -784,6 +799,10 @@ impl App {
         if matches!(action, Action::Focused) {
             self.menu = None;
             self.popped = None;
+            return Task::none();
+        }
+        if matches!(action, Action::Blurred) {
+            self.left_code(None);
             return Task::none();
         }
         let typed = match &action {
@@ -869,7 +888,7 @@ impl App {
                 let chosen = self.list.as_ref().map_or(0, |l| l.chosen);
                 return self.accept(chosen);
             }
-            Action::Resized(_) | Action::Focused => return Task::none(),
+            Action::Resized(_) | Action::Focused | Action::Blurred => return Task::none(),
         }
         let grown = d.buffer.text().len() as isize - length as isize;
         for s in d.stops.iter_mut().filter(|s| s.start >= start) {
@@ -1116,7 +1135,83 @@ impl App {
 
     // ── Files ───────────────────────────────────────────────────────────
 
-    fn write(&mut self, id: u64) -> bool {
+    /// Save a file once nothing was typed for a while, if that is wanted.
+    fn save_later(&mut self, id: u64) -> Task<Message> {
+        let (mode, delay) = (self.settings.auto_save, self.delay());
+        let Some(d) = self.docs.iter_mut().find(|d| d.id == id) else { return Task::none() };
+        d.edited = Instant::now();
+        // One timer a file: it looks again if there was typing meanwhile.
+        if mode != AutoSave::AfterDelay || d.timed || d.untitled {
+            return Task::none();
+        }
+        d.timed = true;
+        wait(id, delay)
+    }
+
+    fn delay(&self) -> Duration {
+        Duration::from_millis(self.settings.auto_save_delay.clamp(100, 60_000))
+    }
+
+    fn save_due(&mut self, id: u64) -> Task<Message> {
+        let (mode, delay) = (self.settings.auto_save, self.delay());
+        let Some(d) = self.docs.iter_mut().find(|d| d.id == id) else { return Task::none() };
+        d.timed = false;
+        if mode != AutoSave::AfterDelay {
+            return Task::none();
+        }
+        let left = delay.saturating_sub(d.edited.elapsed());
+        if !left.is_zero() {
+            d.timed = true;
+            return wait(id, left);
+        }
+        self.auto_save(&[id]);
+        Task::none()
+    }
+
+    /// The code lost the focus, or shows this other file now.
+    fn left_code(&mut self, now: Option<u64>) {
+        if self.settings.auto_save == AutoSave::OnFocusChange {
+            let ids: Vec<u64> = self.docs.iter().map(|d| d.id).filter(|id| Some(*id) != now).collect();
+            self.auto_save(&ids);
+        }
+    }
+
+    /// Save those of these files that can be without a question: not a new
+    /// score, nor over what another program has done to a file.
+    fn auto_save(&mut self, ids: &[u64]) {
+        if self.settings.auto_save == AutoSave::Off {
+            return;
+        }
+        let mut again = false;
+        for id in ids {
+            let Some(d) = self.docs.iter_mut().find(|d| d.id == *id && d.buffer.is_dirty() && !d.untitled && !d.conflict) else { continue };
+            match std::fs::read(&d.path) {
+                Ok(b) => {
+                    let now = Buffer::new(&String::from_utf8_lossy(&b));
+                    if now.text() != d.disk && now.text() != d.buffer.text() {
+                        d.conflict = true;
+                        continue;
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    self.status = Some((format!("{} is not on the disk any more: save it to bring it back", d.name()), true));
+                    continue;
+                }
+                // Writing says what is wrong.
+                Err(_) => {}
+            }
+            // The previews have a score's text already, but not a rastrum.toml's.
+            let score = session::is_score(&d.path);
+            again |= self.write(*id, true) && !score;
+        }
+        if again {
+            self.compile();
+        }
+    }
+
+    /// Write a file. One that is saved by itself is only told about if that
+    /// fails.
+    fn write(&mut self, id: u64, by_itself: bool) -> bool {
         let Some(d) = self.docs.iter_mut().find(|d| d.id == id) else { return false };
         // To another name first, so that a full disk does not cost the file.
         let tmp = d.path.with_file_name(format!(".{}.rastrum-save", d.name()));
@@ -1134,8 +1229,13 @@ impl App {
                 d.buffer.mark_saved();
                 d.untitled = false;
                 d.conflict = false;
-                self.status = Some((format!("Saved {}", d.name()), false));
-                self.explorer.refresh();
+                d.disk = d.buffer.text().to_string();
+                if !by_itself {
+                    self.status = Some((format!("Saved {}", d.name()), false));
+                    self.explorer.refresh();
+                } else if self.status.as_ref().is_some_and(|(s, _)| s.starts_with("Cannot save")) {
+                    self.status = None;
+                }
                 true
             }
             Err(e) => {
@@ -1151,7 +1251,7 @@ impl App {
             let dialog = rfd::AsyncFileDialog::new().set_title("Save As").set_file_name(d.name()).set_directory(d.path.parent().unwrap_or(Path::new("."))).add_filter("Rastrum scores", &["ras"]).add_filter("All files", &["*"]);
             return Task::perform(async move { dialog.save_file().await.map(|f| f.path().to_path_buf()) }, move |p| Message::SavedAs(id, p, then.clone()));
         }
-        if self.write(id) {
+        if self.write(id, false) {
             // Files that are not open here may include this one.
             self.compile();
             return then.map_or_else(Task::none, |t| self.go_on(t));
@@ -1172,7 +1272,7 @@ impl App {
             session::set_text(&path, Some(d.buffer.text().to_string()));
             d.highlighter = Highlighter::new(d.buffer.line_count(), !session::is_score(&path));
         }
-        if self.write(id) {
+        if self.write(id, false) {
             // Written now, the file has one name for good.
             if let Some(d) = self.docs.iter_mut().find(|d| d.id == id) {
                 d.path = canonical(&d.path);
@@ -1202,6 +1302,7 @@ impl App {
 
     /// Close or quit, asking first about what is not saved.
     fn go_on(&mut self, after: After) -> Task<Message> {
+        self.auto_save(&self.unsaved(&after));
         if !self.unsaved(&after).is_empty() {
             return self.show(Dialog::Unsaved(after));
         }
@@ -1247,7 +1348,14 @@ impl App {
             // Gone, or being replaced: another change follows.
             let Ok(text) = std::fs::read_to_string(&d.path) else { continue };
             let new = Buffer::new(&text);
+            // Saved here, perhaps with more typed since: no news.
+            if new.text() == d.disk {
+                d.conflict = false;
+                continue;
+            }
             if new.text() == d.buffer.text() {
+                d.disk = new.text().to_string();
+                d.conflict = false;
                 continue;
             }
             if d.buffer.is_dirty() {
@@ -1260,6 +1368,7 @@ impl App {
             d.buffer.replace(all, new.text());
             d.buffer.place(at, false);
             d.buffer.mark_saved();
+            d.disk = new.text().to_string();
             session::set_text(&d.path, Some(d.buffer.text().to_string()));
             again = true;
         }
@@ -1333,6 +1442,7 @@ impl App {
             C::Explorer => self.settings.explorer,
             C::Problems => self.settings.problems,
             C::Layout(l) => self.layout() == Some(l),
+            C::AutoSave => self.settings.auto_save != AutoSave::Off,
             C::StackPreviews => self.settings.stacked,
             C::FollowCursor => self.settings.follow_cursor,
             C::SyncScroll => self.settings.sync_scroll,
@@ -1371,13 +1481,17 @@ impl App {
             C::SaveAll => {
                 let dirty: Vec<u64> = self.docs.iter().filter(|d| d.buffer.is_dirty() && !d.untitled).map(|d| d.id).collect();
                 for id in dirty {
-                    self.write(id);
+                    self.write(id, false);
                 }
                 self.compile();
                 match self.docs.iter().find(|d| d.untitled && d.buffer.is_dirty()).map(|d| d.id) {
                     Some(id) => self.save(id, true, None),
                     None => Task::none(),
                 }
+            }
+            C::AutoSave => {
+                let on = self.settings.auto_save != AutoSave::Off;
+                self.receive(Message::AutoSave(if on { AutoSave::Off } else { AutoSave::AfterDelay }))
             }
             // What the first preview shows, or else the whole score.
             C::Export(f) => self.export(self.previews.first().map_or(View::Score, |p| p.view.clone()), f),
@@ -1530,6 +1644,7 @@ impl App {
     fn show(&mut self, d: Dialog) -> Task<Message> {
         self.dialog = Some(d);
         self.hover = None;
+        self.left_code(None);
         Task::batch([operation::focus(FIELD), operation::select_all(FIELD)])
     }
 
@@ -1629,8 +1744,12 @@ impl App {
             Message::Reload(id, reload) => {
                 let Some(d) = self.docs.iter_mut().find(|d| d.id == id) else { return Task::none() };
                 d.conflict = false;
+                let disk = std::fs::read_to_string(&d.path);
+                if let Ok(text) = &disk {
+                    d.disk = Buffer::new(text).text().to_string();
+                }
                 if reload {
-                    match std::fs::read_to_string(&d.path) {
+                    match disk {
                         Ok(text) => {
                             let all = 0..d.buffer.text().len();
                             d.buffer.replace(all, Buffer::new(&text).text());
@@ -1799,7 +1918,7 @@ impl App {
                         self.active = Some(id);
                         let named: Vec<u64> = self.unsaved(&after).into_iter().filter(|i| self.docs.iter().any(|d| d.id == *i && !d.untitled)).collect();
                         for n in named {
-                            if !self.write(n) {
+                            if !self.write(n, false) {
                                 return Task::none();
                             }
                         }
@@ -1848,6 +1967,18 @@ impl App {
                 self.reveal_cursor();
                 self.keep_settings()
             }
+            Message::AutoSave(mode) => {
+                self.settings.auto_save = mode;
+                // What waited to be saved need not wait any more.
+                let all: Vec<u64> = self.docs.iter().map(|d| d.id).collect();
+                self.auto_save(&all);
+                self.keep_settings()
+            }
+            Message::AutoSaveDelay(ms) => {
+                self.settings.auto_save_delay = ms.clamp(500, 60_000);
+                self.keep_settings()
+            }
+            Message::SaveDue(id) => self.save_due(id),
             Message::SetUp(m) => match &mut self.dialog {
                 Some(Dialog::SetUp(s)) => s.update(m).map(Message::SetUp),
                 _ => Task::none(),
@@ -1931,6 +2062,14 @@ impl App {
                 WindowEvent::Rescaled(f) => {
                     self.factor = f;
                     self.draw_pages()
+                }
+                WindowEvent::Unfocused => {
+                    if self.settings.auto_save == AutoSave::OnWindowChange {
+                        let all: Vec<u64> = self.docs.iter().map(|d| d.id).collect();
+                        self.auto_save(&all);
+                    }
+                    self.left_code(None);
+                    Task::none()
                 }
                 WindowEvent::Close => self.go_on(After::Quit),
                 WindowEvent::Dropped(path) => self.receive(if path.is_dir() { Message::Folder(path) } else { Message::Picked(Some(path)) }),
@@ -2035,6 +2174,11 @@ fn focus() -> Task<Message> {
     operation::focus(EDITOR)
 }
 
+/// Look after this long whether to save a file.
+fn wait(id: u64, time: Duration) -> Task<Message> {
+    background(move || std::thread::sleep(time), move |_| Message::SaveDue(id))
+}
+
 fn canonical(p: &Path) -> PathBuf {
     std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
 }
@@ -2088,4 +2232,132 @@ fn leak(name: &str) -> &'static str {
     static NAMES: std::sync::Mutex<Option<HashMap<String, &'static str>>> = std::sync::Mutex::new(None);
     let mut names = NAMES.lock().unwrap_or_else(|e| e.into_inner());
     names.get_or_insert_with(HashMap::new).entry(name.to_string()).or_insert_with(|| Box::leak(name.to_string().into_boxed_str()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The editor with this file open, in a folder of its own.
+    fn editing(name: &str, mode: AutoSave) -> (App, PathBuf) {
+        let folder = std::env::temp_dir().join(format!("rastrum-auto-save-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        // The same for every test, and never the settings of who runs them.
+        std::env::set_var("RASTRUM_EDITOR_CONFIG", std::env::temp_dir().join(format!("rastrum-auto-save-{}", std::process::id())));
+        let file = canonical(&folder).join("a.ras");
+        std::fs::write(&file, "c4\r\n").unwrap();
+        let (mut app, _) = App::new(std::slice::from_ref(&file));
+        app.dialog = None;
+        app.settings.auto_save = mode;
+        (app, file)
+    }
+
+    fn write(app: &mut App, text: &str) {
+        let _ = app.update(Message::Code(Action::Type(text.into())));
+    }
+
+    fn on_disk(file: &Path) -> String {
+        std::fs::read_to_string(file).unwrap()
+    }
+
+    fn window(app: &mut App, e: WindowEvent) {
+        let _ = app.update(Message::Window(window::Id::unique(), e));
+    }
+
+    #[test]
+    fn off_saves_nothing() {
+        let (mut app, file) = editing("off", AutoSave::Off);
+        write(&mut app, "d");
+        let _ = app.update(Message::Code(Action::Blurred));
+        window(&mut app, WindowEvent::Unfocused);
+        assert_eq!(on_disk(&file), "c4\r\n");
+        window(&mut app, WindowEvent::Close);
+        assert!(matches!(app.dialog, Some(Dialog::Unsaved(After::Quit))));
+    }
+
+    #[test]
+    fn saves_once_typing_stops() {
+        let (mut app, file) = editing("delay", AutoSave::AfterDelay);
+        let id = app.active.unwrap();
+        write(&mut app, "d");
+        // Typed too short a while ago: it waits on.
+        let _ = app.update(Message::SaveDue(id));
+        assert!(app.docs[0].timed && app.docs[0].buffer.is_dirty());
+        app.docs[0].edited = Instant::now().checked_sub(Duration::from_secs(2)).unwrap();
+        let _ = app.update(Message::SaveDue(id));
+        assert!(!app.docs[0].timed && !app.docs[0].buffer.is_dirty());
+        assert_eq!(on_disk(&file), "dc4\r\n");
+        // Word of that comes after more was typed: no conflict.
+        write(&mut app, "e");
+        let _ = app.update(Message::FilesChanged([file].into()));
+        assert!(!app.docs[0].conflict && app.docs[0].buffer.is_dirty());
+    }
+
+    #[test]
+    fn saves_when_the_focus_goes() {
+        let (mut app, file) = editing("focus", AutoSave::OnFocusChange);
+        write(&mut app, "d");
+        assert_eq!(on_disk(&file), "c4\r\n");
+        let _ = app.update(Message::Code(Action::Blurred));
+        assert_eq!(on_disk(&file), "dc4\r\n");
+        write(&mut app, "e");
+        let _ = app.update(Message::Run(Command::New));
+        assert_eq!(on_disk(&file), "dec4\r\n", "another tab");
+
+        let (mut app, file) = editing("window", AutoSave::OnWindowChange);
+        write(&mut app, "d");
+        let _ = app.update(Message::Code(Action::Blurred));
+        assert_eq!(on_disk(&file), "c4\r\n");
+        window(&mut app, WindowEvent::Unfocused);
+        assert_eq!(on_disk(&file), "dc4\r\n");
+    }
+
+    #[test]
+    fn never_over_what_another_program_did() {
+        let (mut app, file) = editing("conflict", AutoSave::OnFocusChange);
+        write(&mut app, "d");
+        std::fs::write(&file, "g2\n").unwrap();
+        let _ = app.update(Message::Code(Action::Blurred));
+        assert_eq!(on_disk(&file), "g2\n");
+        assert!(app.docs[0].conflict);
+        window(&mut app, WindowEvent::Close);
+        assert!(matches!(app.dialog, Some(Dialog::Unsaved(_))), "asks");
+        app.dialog = None;
+        // Keep mine: from now on it is saved again.
+        let _ = app.update(Message::Reload(app.docs[0].id, false));
+        let _ = app.update(Message::Code(Action::Blurred));
+        assert_eq!(on_disk(&file), "dc4\r\n");
+
+        write(&mut app, "e");
+        std::fs::remove_file(&file).unwrap();
+        let _ = app.update(Message::Code(Action::Blurred));
+        assert!(!file.exists() && app.docs[0].buffer.is_dirty());
+    }
+
+    #[test]
+    fn a_new_score_still_asks_where() {
+        let (mut app, file) = editing("new", AutoSave::AfterDelay);
+        write(&mut app, "d");
+        let _ = app.update(Message::Run(Command::CloseTab));
+        assert!(app.docs.is_empty() && app.dialog.is_none());
+        assert_eq!(on_disk(&file), "dc4\r\n", "saved as it closes");
+        let _ = app.update(Message::Run(Command::New));
+        write(&mut app, "c");
+        assert!(!app.docs[0].timed);
+        window(&mut app, WindowEvent::Close);
+        assert!(matches!(app.dialog, Some(Dialog::Unsaved(_))));
+        assert!(!app.docs[0].path.exists());
+    }
+
+    #[test]
+    fn the_menu_turns_it_on_and_off() {
+        let (mut app, file) = editing("menu", AutoSave::Off);
+        write(&mut app, "d");
+        let _ = app.update(Message::Run(Command::AutoSave));
+        assert_eq!(app.state(Command::AutoSave), (true, Some(true)));
+        assert_eq!((app.settings.auto_save, on_disk(&file)), (AutoSave::AfterDelay, "dc4\r\n".into()));
+        let _ = app.update(Message::Run(Command::AutoSave));
+        assert_eq!(app.settings.auto_save, AutoSave::Off);
+    }
 }
