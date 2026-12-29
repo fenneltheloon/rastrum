@@ -31,7 +31,7 @@ jobs:
     if: needs.turn.outputs.mine == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.turn.outputs.ref }}
 
@@ -44,7 +44,7 @@ jobs:
       - name: Build the book
         run: shiroa build --root . --mode static-html --font-path assets/fonts docs
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: book
           path: docs/book
@@ -54,7 +54,7 @@ jobs:
     if: needs.turn.outputs.mine == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.turn.outputs.ref }}
       - uses: dtolnay/rust-toolchain@stable
