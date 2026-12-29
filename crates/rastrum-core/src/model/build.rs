@@ -1188,7 +1188,8 @@ fn whole(input: &WholeInput) -> Whole {
         // repeat inside a bar.
         let pickups = st.bars.iter().filter(|b| b.pickup).map(|b| b.len / b.scale);
         let after = splits.iter().map(|s| full - st.bars[st.bar_at(s.0)].offset(s.0));
-        if !last.free && len < full && !pickups.chain(after).any(|p| p + len == full) {
+        let own = reads[0].tk.lens.iter().any(|l| l.0 == last.start);
+        if !last.free && !own && len < full && !pickups.chain(after).any(|p| p + len == full) {
             let n = last.number;
             cx.warn(span, "bar check failed").code(W0003).label(format!("the music ends inside bar {n}")).help("check the durations of the last bar, or give it its length with `#bar-length`");
         }

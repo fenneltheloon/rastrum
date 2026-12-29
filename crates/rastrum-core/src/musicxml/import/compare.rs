@@ -38,10 +38,10 @@ pub(super) fn looks(file: &[Shown], ours: &[Shown]) -> Looks {
     out
 }
 
-/// Notes of the file that are not in the engraving, and the other way round.
+/// How many notes of the file are not in the engraving. (It may have more:
+/// a length that no value makes up is of several notes tied.)
 pub(super) fn missing(file: &[Shown], ours: &[Shown]) -> usize {
-    let side = |a: &[Shown], b: &[Shown]| -> usize { a.iter().enumerate().filter(|(_, p)| !p.percussion).map(|(i, p)| p.notes.keys().filter(|k| !k.4 && b.get(i).is_none_or(|o| !o.notes.contains_key(k))).count()).sum() };
-    side(file, ours).max(side(ours, file))
+    file.iter().enumerate().filter(|(_, p)| !p.percussion).map(|(i, p)| p.notes.keys().filter(|k| !k.4 && ours.get(i).is_none_or(|o| !o.notes.contains_key(k))).count()).sum()
 }
 
 /// The beamed groups of a part, each by the first notes of its chords, and
@@ -97,5 +97,14 @@ fn beams(f: &Shown, o: &Shown, out: &mut Looks) {
         if free(at.checked_sub(1).and_then(|i| g.get(i))) || free(g.get(at + 1)) {
             out.beams.entry(k).or_default().push("nobeam");
         }
+    }
+}
+// TEMP
+pub(super) fn debug_missing(a: &[Shown], b: &[Shown]) {
+    for (i, p) in a.iter().enumerate() {
+        let o = &b[i];
+        let mut x: Vec<_> = p.notes.keys().filter(|k| !k.4 && !o.notes.contains_key(k)).collect(); x.sort();
+        let mut y: Vec<_> = o.notes.keys().filter(|k| !k.4 && !p.notes.contains_key(k)).collect(); y.sort();
+        eprintln!("part {i}: file {} ours {} missing {} {:?}\n  extra {} {:?}", p.notes.len(), o.notes.len(), x.len(), &x[..x.len().min(3)], y.len(), &y[..y.len().min(3)]);
     }
 }
