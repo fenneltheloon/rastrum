@@ -231,7 +231,7 @@ impl Default for FretPrefs {
 pub struct FretNote {
     /// Sounding semitones.
     pub semitones: i32,
-    /// The string forced by the score (`c4s5`); `None` leaves it to the engine.
+    /// The string forced by the score (`c4v5`); `None` leaves it to the engine.
     pub string: Option<u8>,
     /// Still sounding from the event before, in another voice: its string is
     /// taken, but it is not plucked again.

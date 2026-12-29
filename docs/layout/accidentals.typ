@@ -426,7 +426,7 @@ position is printed on its own by default (`accidentals.double-cancellation: mod
 A trill's upper note is the next note of the scale, as the key signature and
 earlier accidentals make it. To trill to another note, give the upper note's
 accidental with the named argument `upper`: `#trill(upper: flat)`,
-`#trill(upper: sharp)`, `#trill(upper: natural)` (or `f`, `s`, `n`, `ss`, `ff`). The accidental is printed above the trill sign when it differs
+`#trill(upper: sharp)`, `#trill(upper: natural)` (or `f`, `s`, `n`, `ss`, `ff`, also `b`, `#`, `x`, `bb`). The accidental is printed above the trill sign when it differs
 from what the key and the bar would give.
 
 When the key signature alters the upper note, nothing is printed by default.

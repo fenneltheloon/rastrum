@@ -685,7 +685,7 @@ style_group!(PedalStyle, "pedals", "Harp pedals", "How harp pedal settings (`#pe
 });
 
 style_group!(LeverStyle, "levers", "Harp levers", "How a lever harp is tuned, and how its lever settings (`#levers`) are printed and checked." {
-    tuning: String = s("ef"); "The major key the harp is tuned to with every lever down: `c`, `f`, `bf`, `ef`, `af`, `df`, `gf` or `cf`. Each lever raises its string by a semitone."
+    tuning: String = s("ef"); "The major key the harp is tuned to with every lever down: `c`, `f`, `bf`, `ef`, `af`, `df`, `gf` or `cf` (or `bb`, `eb` and so on). Each lever raises its string by a semitone."
     opening: String = s("names"); "A full setting (every string, as at the start): `names` (C♮ D♮ E♭ F♯ G♮ A♮ B♭) or `none`."
     changes: String = s("diamonds"); "A change of single strings: `diamonds` (a hollow diamond with an accidental, on the staff at the string's pitch), `names` (F♯4) or `none`. A change to every string of a letter is always a name (F♯)."
     placement: String = s("between"); "Where the names go: `between` the harp's two staves, `above` or `below` the staff the setting is written in."
@@ -737,7 +737,7 @@ style_group!(PluckStyle, "pluck", "Right-hand fingering", "Right-hand (plucking)
     pinky: String = s("c"); "The letter for the little finger: `c`, `e`, `x` or `ch`."
 });
 
-style_group!(StringNumberStyle, "string-number", "String numbers", "The string a note is played on, written `c4s3`: circled numbers on fretted instruments, Roman numerals on bowed strings. Their text is the `string-number` element." {
+style_group!(StringNumberStyle, "string-number", "String numbers", "The string a note is played on, written `c4v3`: circled numbers on fretted instruments, Roman numerals on bowed strings. Their text is the `string-number` element." {
     show: String = s("auto"); "`auto` (shown unless a tab staff already shows the string), `always` or `never`."
     style: String = s("auto"); "`auto` (circled on fretted instruments, Roman on bowed strings), `circled`, `roman` or `plain`."
     placement: String = s("auto"); "`auto` (below the note on fretted instruments, above on bowed strings), `above` or `below`."

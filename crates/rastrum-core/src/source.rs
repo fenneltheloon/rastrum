@@ -70,9 +70,6 @@ pub struct Sources {
     segments: Vec<Segment>,
     /// The Typst code written in the sources, in the order it was read.
     pub typst: Vec<TypstSource>,
-    /// Notes written `cs4`, a C♯ quarter, where older files meant a C on
-    /// string 4. For `rastrum migrate`: the place between the letter and `s`.
-    pub sharp_or_string: Vec<Span>,
 }
 
 /// Typst code written in a score: markup in brackets (`#markup[…]`,

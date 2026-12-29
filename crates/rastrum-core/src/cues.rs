@@ -298,7 +298,7 @@ pub(crate) fn insert(
                     }
                     h.written = w;
                     h.accidental = None;
-                    (h.acc, h.look.tweak) = (None, None);
+                    (h.acc, h.tie_tweak, h.look.tweak) = (None, None, None);
                 }
                 if on_tab {
                     // The staff cued from may be notation, where techniques
@@ -701,7 +701,7 @@ mod tests {
         assert_eq!(shown(&format!("#part(flute)[ e''4 g r2 ]\n{}", host.replace("XX", "flute"))).0, "Fl. 22ma");
         // Another guitar's own strings, tab or not.
         for tab in ["", "#tab(show: tab)", "#tab(show: notation)"] {
-            let src = format!("#part(electric-guitar)[ {tab} 5s2 4 9s3 r2 ]\n{}", host.replace("XX", "electric-guitar"));
+            let src = format!("#part(electric-guitar)[ {tab} 5v2 4 9v3 r2 ]\n{}", host.replace("XX", "electric-guitar"));
             assert_eq!(shown(&src).1, [Some((2, 5)), Some((3, 9))], "{tab}");
         }
         // Drums have no pitch: a rhythm in slashes.

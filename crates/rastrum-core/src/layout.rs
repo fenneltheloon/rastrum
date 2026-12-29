@@ -4769,16 +4769,18 @@ impl<'a> Engraver<'a> {
             let n = e.heads.len();
             for (hi, h) in e.heads.iter().enumerate() {
                 // Direction: away from the stem; chords split.
-                let own = if h.tie { e.tweak(Obj::Tie) } else { None };
+                let own = if h.tie { e.tie_tweak(h) } else { None };
+                let own = own.as_deref();
                 let up = if n > 1 { hi * 2 >= n } else if multi { sh.stem == Some(Dir::Up) } else { sh.stem != Some(Dir::Up) };
                 let up = own.and_then(Tweak::above).unwrap_or(up);
                 let sign = if up { -1.0 } else { 1.0 };
                 // Incoming tie at the start of the system.
                 if e.tie_in && in_sys && e.measure == m_first && e.time == self.s.measures[m_first].start && ei > 0 {
                     let prev = &v.events[ei - 1];
-                    if prev.measure < m_first && prev.heads.iter().any(|p| p.written == h.written && p.tie) {
+                    if let Some(p) = prev.heads.iter().find(|p| p.written == h.written && p.tie).filter(|_| prev.measure < m_first) {
                         // The end of the tie looks as its start does.
-                        let own = prev.tweak(Obj::Tie);
+                        let own = prev.tie_tweak(p);
+                        let own = own.as_deref();
                         let sign = own.and_then(Tweak::above).map_or(sign, |up| if up { -1.0 } else { 1.0 });
                         let x = self.ex(plan, si, vi, ei);
                         let xs = (x - 3.0).max(x0 + plan.prefix - 1.0);
@@ -7432,6 +7434,11 @@ mod tests {
         // The long form without options is the short one.
         for (long, short) in [("c4 #p(@) d2.", "c4-p d2."), ("c4 #<(@) d2.-f", "c4-< d2.-f"), ("c4 #accent(@) d2.", "c4> d2."), ("c2 #tie(@) c", "c2~ c"), ("#slur(@)[ c4 d e2 ]", "c4( d e2)"), ("#beam(@)[ c8 d e f ] g2", "[c8 d e f] g2"), ("c1 #barline(double, @) c1", "c1 || c1"), ("c1 #barline(double, @) | c1", "c1 || c1")] {
             assert_eq!(object_svg(long, "dx: 0"), object_svg(short, ""), "{long}");
+        }
+        // In a chord too, where its options are for one note's tie.
+        assert_eq!(object_svg("<c e #tie(@) g>2 <c e g>", "dx: 0"), object_svg("<c e~ g>2 <c e g>", ""));
+        for (m, n) in [("<c e #tie(@) g~>2 <c e g>", 1), ("<c e g>2 #tie(@) <c e g>", 3)] {
+            assert_eq!(object_svg(m, "color: rgb(\"#12ab34\")").matches("<g fill=\"#12ab34\"").count(), n, "{m}");
         }
         // A plain barline after one with options adds nothing.
         let red = "color: rgb(\"#12ab34\")";

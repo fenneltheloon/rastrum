@@ -351,7 +351,7 @@ pub const COMMANDS: &[CommandDoc] = &[
     C::new(&["fermata"], "Articulations", Note, "Fermata over the note or rest. A shape says how long it is held: `#fermata(short)`, `#fermata(long)`.", "c2 d #fermata | e #fermata(long) f").params(FERMATA).music("notes").object(),
     // ── Ornaments ──
     C::new(&["trill", "tr"], "Ornaments", Note, "Trill sign. The upper note is the next note of the scale, as the key signature and earlier accidentals make it; give its accidental to change it, which prints that accidental above the sign.", "c2 #trill d #trill(upper: flat) c")
-        .params(&[opt("upper", "flat | sharp | natural | double-sharp | double-flat", "Accidental of the upper note, in concert pitch. Also `f`, `s`, `n`, `ss`, `ff`."), PLACEMENT]).object(),
+        .params(&[opt("upper", "flat | sharp | natural | double-sharp | double-flat", "Accidental of the upper note, in concert pitch. Also `f`, `s`, `n`, `ss`, `ff`, or `b`, `#`, `x`, `bb`."), PLACEMENT]).object(),
     C::new(&["turn"], "Ornaments", Note, "Turn.", "c2 #turn d #turn(inverted, upper: flat)").params(TURN).music("notes").object(),
     C::new(&["mordent"], "Ornaments", Note, "Mordent.", "c2 #mordent d #mordent(lower: sharp)").params(MORDENT).music("notes").object(),
     C::new(&["prall"], "Ornaments", Note, "Short trill (pralltriller).", "c2 #prall d #prall(scale: 1.1)").params(PRALL).music("notes").object(),
@@ -582,8 +582,8 @@ pub const COMMANDS: &[CommandDoc] = &[
     C::new(&["dots"], "Notes", Here, "Adjust the augmentation dots of the notes and rests in the brackets.", "#dots(dx: 0.3)[c4.] d8 e2").music("notes").object(),
     C::new(&["flag"], "Notes", Here, "Adjust the flags of the notes in the brackets.", "#flag(color: red)[c8] r d4 e2").music("notes").object(),
     C::new(&["tie"], "Notes", Note,
-        "Tie the note before it to the next, as `~` does, with options: `c2 #tie(dashed) c`.",
-        "c2 #tie(dashed) c").params(CURVE).object(),
+        "Tie the note before it to the next, as `~` does, with options: `c2 #tie(dashed) c`. Inside a chord it ties the note before it alone: `<c e #tie(dashed) g>2`.",
+        "c2 #tie(dashed) c <c e #tie(dashed) g>2 <d e>").params(CURVE).object(),
     C::new(&["slur"], "Notes", Here,
         "A slur with options over the music in brackets. Without brackets it starts at the note before it and ends at `)`, as `(` does; `#slur(dashed)@a` ends at `)@a`.",
         "#slur(dashed)[ c4 d e f ] | #slur(placement: below, height: 2)[ g a ] b2").params(CURVE).music("notes").object(),
@@ -654,8 +654,8 @@ pub const COMMANDS: &[CommandDoc] = &[
         .music("notes").object(),
     // ── Fretted instruments ──
     C::new(&["tab", "tablature"], "Fretted instruments", Here,
-        "Which staves a fretted part shows: notation and tablature linked (`both`), `notation` alone or `tab` alone. Applies to the whole part; the default is the style setting `tab.show`. With brackets and no arguments, `#tab[3s5 8 2s4]` groups tab notes, which are allowed anywhere in music.",
-        "#tab(show: tab) c4 e g 1s2")
+        "Which staves a fretted part shows: notation and tablature linked (`both`), `notation` alone or `tab` alone. Applies to the whole part; the default is the style setting `tab.show`. With brackets and no arguments, `#tab[3v5 8 2v4]` groups tab notes, which are allowed anywhere in music.",
+        "#tab(show: tab) c4 e g 1v2")
         .params(&[
             named("show", "both | notation | tab", "The staves to show. Overrides `tab.show`."),
             named("rhythms", "auto | on | off", "Rhythms on the tab staff. Overrides `tab.rhythms`."),

@@ -23,7 +23,8 @@ A `~` after a chord ties every note that continues in the next chord:
 
 To tie only some notes of a chord, put `~` on those notes inside the chord.
 The other notes end there, and the tied ones carry on into the next note or
-chord. A note's `~` goes after its pitch, or after its fingering or notehead:
+chord. A note's `~` goes after its pitch, or after its fingering or notehead.
+`#tie` can take its place, with options (see #link(<one-slur-or-tie>)[One slur or tie]):
 
 ```rastrum
 #part(piano)[ <c e g~>2 g'4 a | <c, e~ g~>2 <d e g> | <c e-3~ g>2 <b e g> ]
@@ -72,6 +73,15 @@ height, the thickness and the line. An editor's slur or tie is dashed. See
 
 ```rastrum
 #part(violin)[ #slur(dashed)[ c'4 d e f ] | #slur(placement: below, height: 2)[ g f ] e2 #tie(dashed) | e1 |. ]
+```
+
+Inside a chord, `#tie(…)` goes after the note it ties, as `~` does, and its
+options are for that note's tie alone. After the chord it ties every note, and
+its options apply to all of them, except where a note's own `#tie` sets the same
+option:
+
+```rastrum
+#part(piano)[ <c e #tie(dashed) g~>2 <e g> | <c e #tie(dashed) g>2 #tie(color: red) <c e g> |. ]
 ```
 
 = Style settings

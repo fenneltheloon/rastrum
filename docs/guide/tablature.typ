@@ -41,10 +41,10 @@ that.
 every note: chords are kept playable, open strings are preferred, and the hand
 moves as little as possible from note to note.
 
-#strong[As tablature.] Write the fret, `s` and the string: `2s4` is the second fret
+#strong[As tablature.] Write the fret, `v` and the string: `2v4` is the second fret
 on the fourth string. Strings are numbered from the highest, so on a guitar
 string 1 is the high E. The duration is the next word, a number standing on its
-own, and it carries on to the next notes like any duration: `2s4 8 0s3 2s3` is
+own, and it carries on to the next notes like any duration: `2v4 8 0v3 2v3` is
 three eighths. A chord of
 tab notes takes its duration after the `>`, as usual. `x` instead of a fret is a
 dead note.
@@ -52,28 +52,27 @@ dead note.
 ```rastrum
 #time(4/4)
 #part(guitar)[
-  3s5 8 2s4 0s3 1s2 0s1 1s2 0s3 2s4 | <3s5 2s4 0s3 1s2 0s1>2 xs5 4 xs5 |.
+  3v5 8 2v4 0v3 1v2 0v1 1v2 0v3 2v4 | <3v5 2v4 0v3 1v2 0v1>2 xv5 4 xv5 |.
 ]
 ```
 
 Tab notes take their pitch from the tuning and the capo, so they are drawn in
-the notation too. Whitespace matters: `2s4` is a tab note, while `2 s4` is a
+the notation too. Whitespace matters: `2v4` is a tab note, while `2 s4` is a
 half note followed by a quarter spacer.
 
 #strong[Both at once.] Tab notes can go anywhere a fretted part has notes, so you can
 enter most of the music as notation and fix only a few places. To keep a
-written pitch but choose its string, add `s` and the string right after its
-duration: `c4s3` is a quarter-note C on string 3. Without a duration, attach the
-string with `-`: `c-s3` keeps the current duration, and `<c-s3 e-s2>4` gives the
-strings of a chord. The `-` is needed because an `s` after the letter is a sharp:
-`cs4` is a C♯ quarter. (With a space, `c4 s3` is a note followed by a spacer.)
+written pitch but choose its string, add `v` and the string right after the
+note: `c4v3` is a quarter-note C on string 3, and `cv3` keeps the current
+duration. An accidental comes first (`fsv3`), and each note of a chord can have
+its own string: `<cv3 ev2>4`.
 
 ```rastrum
 #time(4/4)
-#part(guitar)[ e4 g b4s3 e | e4s2 b g e |. ]
+#part(guitar)[ e4 g b4v3 e | e4v2 b g e |. ]
 ```
 
-You can also group tab notes with `#tab[ 3s5 8 2s4 ]`, if that reads better.
+You can also group tab notes with `#tab[ 3v5 8 2v4 ]`, if that reads better.
 
 == Hand position
 <hand-position>
@@ -82,7 +81,7 @@ there on, and `#position(fret: auto)` lets it choose freely again.
 `#position(5)` steers the same way and also prints V over the music, and
 `#barre(5)[ … ]` prints a barré. Left- and right-hand fingerings, string numbers
 and how they work with the fret choice are in #cross-link("/guide/fingering.typ", reference: <fretted-instruments>)[Fingering]. A note with
-a string given (`c4s3`, or a tab note) always keeps it.
+a string given (`c4v3`, or a tab note) always keeps it.
 
 ```rastrum
 #time(4/4)
@@ -121,9 +120,9 @@ and drawn on both staves. A slur on a tab staff is a hammer-on or a pull-off:
 ```rastrum
 #time(4/4)
 #part(guitar)[
-  (5s3 8 7s3) (7s3 5s3) 5s3 4 #slide 9s3 |
-  8s2 4 #bend 10s2 #bend 8s2 #vibrato r |
-  #palm-mute[ 0s6 8 0s6 0s6 0s6 ] #let-ring[ 3s5 2s4 0s3 1s2 ] |.
+  (5v3 8 7v3) (7v3 5v3) 5v3 4 #slide 9v3 |
+  8v2 4 #bend 10v2 #bend 8v2 #vibrato r |
+  #palm-mute[ 0v6 8 0v6 0v6 0v6 ] #let-ring[ 3v5 2v4 0v3 1v2 ] |.
 ]
 ```
 
@@ -176,7 +175,7 @@ can be `on` or `off` to change that.
 ```rastrum
 #time(4/4)
 #part(guitar)[ #tab(show: tab)
-  #tuplet(3)[ 5s3 8 7s3 5s3 ] 7s3 4 #slide(out: down) 12s2 #harmonic 5s3 fermata #vibrato |.
+  #tuplet(3)[ 5v3 8 7v3 5v3 ] 7v3 4 #slide(out: down) 12v2 #harmonic 5v3 fermata #vibrato |.
 ]
 ```
 
@@ -198,8 +197,8 @@ the sounding one; the tab shows the fret held, with an upright arrow.
 ```rastrum
 #time(4/4)
 #part(guitar)[
-  8s2 4 #bend 10s2 ~ 10s2 #bend 8s2 |
-  10s2 4 #prebend(1) #bend 8s2 5s3 #bend(1/4) 7s3 #bend(1/2, release: true) |.
+  8v2 4 #bend 10v2 ~ 10v2 #bend 8v2 |
+  10v2 4 #prebend(1) #bend 8v2 5v3 #bend(1/4) 7v3 #bend(1/2, release: true) |.
 ]
 ```
 
@@ -214,7 +213,7 @@ finger touches the string, 12 unless you say otherwise.
 
 ```rastrum
 #time(4/4)
-#part(guitar)[ 12s2 4 #harmonic 7s3 #harmonic 5s3 #harmonic(artificial) 5s3 #harmonic(artificial, touch: 7) | 5s3 1 #harmonic(pinch) |. ]
+#part(guitar)[ 12v2 4 #harmonic 7v3 #harmonic 5v3 #harmonic(artificial) 5v3 #harmonic(artificial, touch: 7) | 5v3 1 #harmonic(pinch) |. ]
 ```
 
 `tab.natural-harmonics` and `tab.artificial-harmonics` choose how the touched
@@ -460,12 +459,12 @@ two.
 
 ```rastrum
 #set tab(ties: brackets)
-#part(guitar)[ #tab(show: tab) <9s4 5s3>1~ | <9s4 5s3>2 #slide(out: up) r |. ]
+#part(guitar)[ #tab(show: tab) <9v4 5v3>1~ | <9v4 5v3>2 #slide(out: up) r |. ]
 ```
 
 ```rastrum
 #set tab(ties: brackets-grouped)
-#part(guitar)[ #tab(show: tab) <9s4 5s3>1~ | <9s4 5s3>2 #slide(out: up) r |. ]
+#part(guitar)[ #tab(show: tab) <9v4 5v3>1~ | <9v4 5v3>2 #slide(out: up) r |. ]
 ```
 
 The hooks of a bracket end where the number begins, so a longer

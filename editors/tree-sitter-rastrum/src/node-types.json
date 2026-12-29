@@ -81,10 +81,6 @@
         {
           "type": "hairpin",
           "named": true
-        },
-        {
-          "type": "string_number",
-          "named": true
         }
       ]
     }
@@ -1370,10 +1366,6 @@
   },
   {
     "type": "slur",
-    "named": true
-  },
-  {
-    "type": "string_number",
     "named": true
   },
   {

@@ -23,7 +23,8 @@ use crate::tweak::Tw;
 pub(crate) const LEVER_HARP: &str = "lever-harp";
 
 /// The keys a lever harp can be tuned to with every lever down.
-pub(crate) const TUNINGS: &[&str] = &["c", "f", "bf", "ef", "af", "df", "gf", "cf"];
+/// The flat keys come last again as `bb` and so on.
+pub(crate) const TUNINGS: &[&str] = &["c", "f", "bf", "ef", "af", "df", "gf", "cf", "bb", "eb", "ab", "db", "gb", "cb"];
 
 /// A lever setting (all seven letters) or change, at an event.
 #[derive(Clone, Debug, Hash, Default, PartialEq)]
@@ -140,10 +141,8 @@ pub fn parse_levers(text: &str) -> Result<Vec<(u8, i8, Option<i8>)>, String> {
             _ => return Err(format!("`{w}` is not a string; strings are named like notes")),
         };
         let alter = match cs.as_str() {
-            "" | "n" | "♮" => 0,
-            "s" | "♯" => 1,
-            "f" | "♭" => -1,
-            other => return Err(format!("`{w}`: a string is flat, natural or sharp, not `{other}`")),
+            "" => 0,
+            acc => crate::pitch::parse_alter(acc).filter(|a| a.abs() <= 1).ok_or_else(|| format!("`{w}`: a string is flat, natural or sharp, not `{acc}`"))?,
         };
         if out.iter().any(|(s, _, o)| *s == step && *o == octave) {
             return Err(format!("the {}{} string is given twice", step_letter(step), octave.map_or(String::new(), |o| o.to_string())));
@@ -158,7 +157,7 @@ pub fn parse_levers(text: &str) -> Result<Vec<(u8, i8, Option<i8>)>, String> {
 
 /// The alteration of each letter's strings with the levers down.
 fn open_strings(tuning: &str) -> [i8; 7] {
-    let flats = TUNINGS.iter().position(|t| *t == tuning).unwrap_or(3);
+    let flats = TUNINGS.iter().position(|t| *t == tuning).map_or(3, |i| if i < 8 { i } else { i - 6 });
     let mut open = [0; 7];
     for step in &FLAT_ORDER[..flats] {
         open[*step as usize] = -1;
@@ -370,7 +369,7 @@ mod tests {
 
     #[test]
     fn spelling() {
-        assert_eq!(parse_levers("fs4, Bf C"), Ok(vec![(3, 1, Some(4)), (6, -1, None), (0, 0, None)]));
+        assert_eq!(parse_levers("fs4, Bb C"), Ok(vec![(3, 1, Some(4)), (6, -1, None), (0, 0, None)]));
         for bad in ["", "h", "fss", "fsn", "f f", "fs4 fn4", "f44"] {
             assert!(parse_levers(bad).is_err(), "{bad}");
         }

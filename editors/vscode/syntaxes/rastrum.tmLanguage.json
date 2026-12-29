@@ -553,7 +553,7 @@
     },
     "chord": {
       "comment": "`<c e g>4`. `|` and `]` cannot be in a chord, so an unfinished one ends there.",
-      "begin": "(?<![-#<>])<(?=[^\\s@()\\[\\]|#]|#(?:notehead|head|accidental)\\b)",
+      "begin": "(?<![-#<>])<(?=[^\\s@()\\[\\]|#]|#(?:notehead|head|accidental|tie)\\b)",
       "beginCaptures": {"0": {"name": "punctuation.definition.chord.begin.rastrum"}},
       "end": "(>)((?:128|64|32|16|8|4|2|1|0)(?!\\d)\\.*)?((?:[*>]|[\\^_](?![\\\"]|#(?:markup|text|fingering|finger)\\b|(?:\\d+|[tT]\\d*|[hRL])(?![A-Za-z0-9.])))*)|(?=[|\\]])",
       "endCaptures": {
@@ -583,6 +583,17 @@
           ]
         },
         {
+          "comment": "Ties the note before it: `<c e #tie(dashed) g>`.",
+          "match": "(?<=[^\\s<\\[\\])}])#tie(?![A-Za-z0-9_-])",
+          "name": "invalid.illegal.missing-space.rastrum"
+        },
+        {
+          "begin": "(#tie)(?![A-Za-z0-9_-])",
+          "beginCaptures": {"1": {"name": "support.function.command.rastrum"}},
+          "end": "(?<=\\))|(?!\\()",
+          "patterns": [{"include": "#arguments"}]
+        },
+        {
           "name": "constant.numeric.fingering.rastrum",
           "match": "(?<=\\S)[\\^_-](?:\\d+|[tT]\\d*|[hRL])(?:-(?:\\d+|[tT]\\d*|[hRL]))*(?![A-Za-z0-9.])"
         },
@@ -594,12 +605,12 @@
       ]
     },
     "tab-note": {
-      "match": "(?<![A-Za-z0-9_#])(\\d+|x)(s\\d+)(?![A-Za-z0-9])",
+      "match": "(?<![A-Za-z0-9_#])(\\d+|x)(v\\d+)(?![A-Za-z0-9])",
       "captures": {"1": {"name": "variable.parameter.pitch.rastrum"}, "2": {"name": "constant.numeric.string.rastrum"}}
     },
     "pitch": {
-      "comment": "A letter a-g with its accidental (`fs`, `bff`, `cn`) that is not part of a word, and its string: `c4s3`, or `c-s3` with no duration, where `cs4` is a C sharp.",
-      "match": "(?<![A-Za-z0-9_#@])([a-g])(s+|f+|n)?(?![A-Za-z])([!?]*)([',]*)(-s\\d+)?((?:128|64|32|16|8|4|2|1|0)(?!\\d)\\.*)?(-?s\\d+)?",
+      "comment": "A letter a-g with its accidental (`fs` or `f#`, `bff` or `bbb`, `cn`) that is not part of a word, and its string (`cv3`, `c4v3`). A `#` before a letter or `<` begins a command, not a sharp.",
+      "match": "(?<![A-Za-z0-9_#@])([a-g])(s+|f+|n|(?:#(?![A-Za-z_<]|[>!]@)|x)+|b+)?(?![A-Za-uw-z]|v(?!\\d))([!?]*)([',]*)(v\\d+)?((?:128|64|32|16|8|4|2|1|0)(?!\\d)\\.*)?(v\\d+)?",
       "captures": {
         "1": {"name": "variable.parameter.pitch.rastrum"},
         "2": {"name": "constant.character.accidental.rastrum"},

@@ -234,10 +234,10 @@ pub struct PitchSpec {
     pub cautionary: bool,
     /// Drum name, for percussion staves.
     pub drum: Option<String>,
-    /// The string to play the note on, counted from the highest (`c4s5`, or
-    /// the `s4` of a tab note).
+    /// The string to play the note on, counted from the highest (`c4v5`, or
+    /// the `v4` of a tab note).
     pub string: Option<u8>,
-    /// A tab note (`2s4`, `xs5`): the fret, or `None` for a dead note. Its
+    /// A tab note (`2v4`, `xv5`): the fret, or `None` for a dead note. Its
     /// pitch comes from the tuning and capo.
     pub tab: Option<Option<u8>>,
     /// Fingerings written on this pitch inside a chord: `<c-1 e-3 g-5>`.
@@ -247,8 +247,11 @@ pub struct PitchSpec {
     /// `#accidental(…)[…]` written round this pitch inside a chord.
     pub acc: Tw,
     /// `~` written on this pitch inside a chord (`<c e~ g>4`): where, when
-    /// only this note of the chord is tied to the next.
+    /// only this note of the chord is tied to the next. `#tie(…)` does the
+    /// same.
     pub tie: Option<Span>,
+    /// The options of `#tie(…)` on this pitch: `<c e #tie(dashed) g>4`.
+    pub tie_tweak: Tw,
     pub span: Span,
 }
 

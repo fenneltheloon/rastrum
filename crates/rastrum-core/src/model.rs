@@ -221,8 +221,10 @@ pub struct Head {
     /// where none is needed (`cautionary.written`).
     pub written_accidental: bool,
     pub tie: bool,
+    /// `#tie(…)` on this note of a chord: the options of its tie.
+    pub tie_tweak: Tw,
     pub head: Notehead,
-    /// The string asked for in the score (`c4s5`, or a tab note's string).
+    /// The string asked for in the score (`c4v5`, or a tab note's string).
     pub string: Option<u8>,
     /// Fretted instruments: the string and fret the note is played at,
     /// counted from the capo. `None` when no string can reach it.
@@ -232,7 +234,7 @@ pub struct Head {
     /// Fingerings written on this pitch inside a chord (`<c-1 e-3>`), until
     /// they are read for the instrument into `fingers`.
     pub finger_src: Vec<ast::Fingering>,
-    /// The string was written (`c4s3`, a tab note), so it may be shown.
+    /// The string was written (`c4v3`, a tab note), so it may be shown.
     pub string_written: bool,
     /// The fingerings drawn on this notehead (fingers, plucking fingers,
     /// string numbers), nearest the note first.
@@ -587,6 +589,11 @@ impl Event {
     /// How `obj` is adjusted.
     pub fn tweak(&self, obj: Obj) -> Option<&Tweak> {
         self.tweaks.iter().find(|t| t.0 == obj).map(|t| &t.1)
+    }
+    /// How the tie from `h`, one of its heads, is adjusted: `#tie(…)` on that
+    /// note of the chord, inside `#tie(…)` on the whole.
+    pub fn tie_tweak(&self, h: &Head) -> Tw {
+        tweak::nest(h.tie_tweak.clone(), self.tweak(Obj::Tie))
     }
     /// Adjust `obj`, inside any adjustment it has.
     pub(crate) fn adjust(&mut self, obj: Obj, tweak: &Tweak) {
@@ -1649,7 +1656,7 @@ pub(crate) struct Ctx<'a> {
     /// Every part's label, for checking `#cue(@…)`.
     handles: Vec<String>,
     /// Read pitches the old way (an unwritten accidental is natural) and
-    /// suggest the key-relative spelling of each note (`rastrum migrate --absolute`).
+    /// suggest the key-relative spelling of each note (`rastrum migrate`).
     legacy_pitch: bool,
     /// Notes on a step the key alters: part label, time, step, the written
     /// accidental and the key's, where written. For `W0014`.
@@ -2314,7 +2321,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 if let Some(d) = instruments::lookup_drum(name, lines) {
                     let pos = if lines == 2 { d.pos * 2 } else { d.pos };
                     let p = Pitch::from_diatonic(34 + pos, 0);
-                    heads.push(Head { pitch: p, written: p, pos, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, written_accidental: false, tie: spec.tie.is_some(), head: d.head, string: None, fret: None, dead: false, finger_src: vec![], string_written: false, fingers: vec![], look: spec.look.clone(), acc: spec.acc.clone(), bent: 0, drum: Some(d.names[0]) });
+                    heads.push(Head { pitch: p, written: p, pos, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, written_accidental: false, tie: spec.tie.is_some(), tie_tweak: spec.tie_tweak.clone(), head: d.head, string: None, fret: None, dead: false, finger_src: vec![], string_written: false, fingers: vec![], look: spec.look.clone(), acc: spec.acc.clone(), bent: 0, drum: Some(d.names[0]) });
                     continue;
                 }
             }
@@ -2327,7 +2334,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 }
                 let dead = fret.is_none();
                 let head = if dead { Notehead::X } else { Notehead::Normal };
-                heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, written_accidental: false, tie: spec.tie.is_some(), head, string: Some(string), fret: None, dead, finger_src: spec.fingering.clone(), string_written: true, fingers: vec![], look: spec.look.clone(), acc: spec.acc.clone(), bent: 0, drum: None });
+                heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, written_accidental: false, tie: spec.tie.is_some(), tie_tweak: spec.tie_tweak.clone(), head, string: Some(string), fret: None, dead, finger_src: spec.fingering.clone(), string_written: true, fingers: vec![], look: spec.look.clone(), acc: spec.acc.clone(), bent: 0, drum: None });
                 continue;
             }
             // Pitches follow the concert key: in D major `f` is F♯, `fn` F♮.
@@ -2356,21 +2363,31 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     self.cx.warn(spec.span, format!("`s{n}` chooses a string, but {name} has no strings")).code(W0006).label("ignored");
                 }
             }
-            heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: spec.cautionary, force, written_accidental: spec.alter == Some(key_alter) && !self.cx.legacy_pitch, tie: spec.tie.is_some(), head: Notehead::Normal, string: spec.string, fret: None, dead: false, finger_src: spec.fingering.clone(), string_written: spec.string.is_some(), fingers: vec![], look: spec.look.clone(), acc: spec.acc.clone(), bent: 0, drum: None });
+            heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: spec.cautionary, force, written_accidental: spec.alter == Some(key_alter) && !self.cx.legacy_pitch, tie: spec.tie.is_some(), tie_tweak: spec.tie_tweak.clone(), head: Notehead::Normal, string: spec.string, fret: None, dead: false, finger_src: spec.fingering.clone(), string_written: spec.string.is_some(), fingers: vec![], look: spec.look.clone(), acc: spec.acc.clone(), bent: 0, drum: None });
         }
         heads
     }
 
-    /// `rastrum migrate --absolute`: the key-relative spelling of a note written with
+    /// `rastrum migrate`: the key-relative spelling of a note written with
     /// the old absolute accidentals, as a suggestion (`W0015`).
     fn suggest_spelling(&mut self, spec: &ast::PitchSpec, old: i8, key_alter: i8) {
         let (f, local) = self.cx.sources.local(spec.span.start);
         let text = &f.text[local..];
         // The letter, then the accidental as the parser read it.
-        let len = text[1..].find(|c| !matches!(c, 's' | 'f' | 'n')).unwrap_or(text.len() - 1);
+        let b = text.as_bytes();
+        let mut len = 0;
+        while let Some(&c) = b.get(1 + len) {
+            let word = |i: usize| b.get(i).is_some_and(|c| c.is_ascii_alphabetic());
+            let command = c == b'#' && (word(2 + len) || b.get(2 + len) == Some(&b'<') || matches!(b.get(2 + len), Some(b'>' | b'!')) && b.get(3 + len) == Some(&b'@'));
+            if !matches!(c, b's' | b'f' | b'#' | b'x' | b'b' | b'n') || command {
+                break;
+            }
+            len += 1;
+        }
         let written = &text[1..1 + len];
         let natural_mark = written.contains('n');
-        let spell = crate::pitch::spell_alter;
+        // As it was written, if it was.
+        let spell = |a: i8| if a != 0 && a == old { written.to_string() } else { crate::pitch::spell_alter(a) };
         // The old `n` always printed its natural.
         let bang = if natural_mark && !text[1 + len..].starts_with('!') { "!" } else { "" };
         // In this key: nothing where the key gives the alteration. In every
@@ -3035,7 +3052,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     }
                     let heads = self.heads(pitches);
                     // A repeat (`<c e~ g>4 8`) takes the pitches, not the ties.
-                    self.last_heads = heads.iter().map(|h| Head { tie: false, ..h.clone() }).collect();
+                    self.last_heads = heads.iter().map(|h| Head { tie: false, tie_tweak: None, ..h.clone() }).collect();
                     self.repeat_kind = Some(EvKind::Note);
                     let (log, dots, v) = self.duration(*dur);
                     let mut ev = Event::new(self.time, self.hold(v), log, dots, EvKind::Note, *span);
@@ -3812,7 +3829,7 @@ pub(crate) fn fret_staff(cx: &mut Ctx, staff: &mut Staff, fr: &Frets, style: &St
         cx.warn(e.span, format!("{} cuts off a note held in another voice", h.pitch.name()))
             .code(W0008)
             .label(format!("both need string {string}"))
-            .help("shorten the held note, or choose another string for one of them, e.g. `c4s3`");
+            .help("shorten the held note, or choose another string for one of them, e.g. `c4v3`");
     }
     for v in &voices {
         for e in v.events.iter().filter(|e| fr.tuning_at(e.time).is_some()) {
@@ -4006,7 +4023,7 @@ fn old_style_spellings(cx: &mut Ctx, parts: &[Part], part_bars: &[Vec<Bar>]) {
             .secondary(marked.5, "written with the key's own accidental")
             .suggest(Span { start: bare.5.start + 1, end: bare.5.start + 1 }, "n", format!("write `{l}n` for {letter}♮"))
             .note(format!("in {pn}, a note without an accidental takes the key signature's"))
-            .help("a file written when note names were absolute can be converted with `rastrum migrate --absolute`");
+            .help("a file written when note names were absolute can be converted with `rastrum migrate`");
     }
 }
 
@@ -4921,7 +4938,7 @@ mod tests {
         let (a, b, _) = voices("[ c4 d e f ][ c1 ]");
         assert_eq!(a[0], b[0]);
         // A written string is kept, and the other voice makes room.
-        let (a, b, _) = voices("[ e2 r ][ 8s1 2 r ]");
+        let (a, b, _) = voices("[ e2 r ][ 8v1 2 r ]");
         assert_eq!(b[0], Some((1, 8)));
         assert_ne!(a[0].unwrap().0, 1);
         // Two notes that need the lowest string: the later cuts off the first.
@@ -4939,14 +4956,14 @@ mod tests {
 
     #[test]
     fn bent_notes_keep_their_fret() {
-        let (f, d) = frets("8s2 4 #bend 10s2 ~ 10s2 #bend 8s2");
+        let (f, d) = frets("8v2 4 #bend 10v2 ~ 10v2 #bend 8v2");
         assert_eq!(d, Vec::<&str>::new());
         assert_eq!(f, [[(2, 8, 0)], [(2, 8, 2)], [(2, 8, 2)], [(2, 8, 0)]]);
         // Written as notation, the second note goes on the string of the first.
         let (f, _) = frets("g'4 #bend a r2");
         assert_eq!((f[0][0].0, f[0][0].1, f[1][0].2), (f[1][0].0, f[1][0].1, 2));
         // A pre-bend sounds its note from a lower fret.
-        assert_eq!(frets("10s2 4 #prebend(1) #bend 8s2 r2").0, [[(2, 8, 2)], [(2, 8, 0)]]);
+        assert_eq!(frets("10v2 4 #prebend(1) #bend 8v2 r2").0, [[(2, 8, 2)], [(2, 8, 0)]]);
     }
 
     #[test]
@@ -4957,7 +4974,7 @@ mod tests {
 
     #[test]
     fn techniques_without_their_note_warn() {
-        for bad in ["c4 #slide r r2", "c2 c4 c #bend", "10s2 4 #bend 8s2 r2", "r4 #vibrato c c2"] {
+        for bad in ["c4 #slide r r2", "c2 c4 c #bend", "10v2 4 #bend 8v2 r2", "r4 #vibrato c c2"] {
             assert_eq!(frets(bad).1, ["W0024"], "{bad}");
         }
         for good in ["c4 #slide d r2", "c4 #slide(out: down) r r2", "c4 #bend(1/2, release: true) r r2", "c4 #let-ring r r2"] {
@@ -4976,7 +4993,7 @@ mod tests {
 
     #[test]
     fn artificial_harmonics_add_the_touched_note() {
-        let (s, _) = build_src("#part(violin)[ a'1 #harmonic(artificial) ]\n#part(guitar)[ 5s3 1 #harmonic(artificial) ]");
+        let (s, _) = build_src("#part(violin)[ a'1 #harmonic(artificial) ]\n#part(guitar)[ 5v3 1 #harmonic(artificial) ]");
         let heads = |st: usize| s.staves[st].voices[0].events[0].heads.iter().map(|h| h.pitch.semitones()).collect::<Vec<_>>();
         assert_eq!(heads(0)[1] - heads(0)[0], 5);
         assert_eq!(heads(1)[1] - heads(1)[0], 12);
@@ -5634,6 +5651,14 @@ mod tests {
         assert_eq!(ties(2), [false, true, true]);
         assert_eq!(ties(3), [false, false, false]);
         assert_ne!(ev[0].tie_span, Span::default());
+        // `#tie(…)` does the same, and keeps its options to its note.
+        let (s, d) = build_src("#part(piano)[ <c e #tie(dashed) g>4 8 r <c e #tie(dashed) g>4 #tie(dotted, color: red) <c e g> ]");
+        assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
+        let ev = &s.staves[0].voices[0].events;
+        let ties = |i: usize| ev[i].heads.iter().map(|h| (h.tie, ev[i].tie_tweak(h).and_then(|t| t.opt("style").map(str::to_string)))).collect::<Vec<_>>();
+        assert_eq!(ties(0), [(false, None), (true, Some("dashed".into())), (false, None)]);
+        assert_eq!(ties(1), [(false, None), (false, None), (false, None)]);
+        assert_eq!(ties(3), [(true, Some("dotted".into())), (true, Some("dashed".into())), (true, Some("dotted".into()))]);
     }
 
     #[test]

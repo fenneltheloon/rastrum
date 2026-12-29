@@ -43,7 +43,7 @@ rastrum compile score.ras --part horn1        # one part score
 rastrum build examples/passacaglia/score.ras  # a large project: 16 players, 200 bars
 rastrum parts examples/orchestra.ras          # every part score
 rastrum check score.ras                       # errors, warnings & hints with source excerpts
-rastrum migrate old.ras                       # convert a score with the old accidentals (`f#`, `bb`) to `fs`, `bf`
+rastrum migrate old.ras                       # convert a score from before note names followed the key
 rastrum instruments sax                       # browse instrument defaults
 rastrum new quartet.ras --instruments violin,violin,viola,cello
 ```
@@ -75,6 +75,7 @@ The desktop editor (`rastrum-editor`) has any number of live previews with click
 |---|---|
 | `c d e f g a b` | pitch names, which follow the key signature: in D major `f` is F♯ |
 | `s` `f` `ss` `ff` `n` | sharp, flat, double sharp, double flat, natural (`sss`, `fff` triple), replacing the key's: `fs`, `bf` (B♭), `eff`, `css`, `fn` (F♮ in D major) |
+| `#` `b` `x` `bb` | the same accidentals, written the other way: `f#`, `bb` (B♭), `cx`, `ebb` |
 | `!` `?` | always show the accidental / show a cautionary one in parentheses: `fs!`, `bf?` |
 | `'` `,` | octave up / down from the relative choice (see below) |
 | `1 2 4 8 16 32 64 128`, `0` | duration (`0` is a breve); dots follow: `4.` `8..` |

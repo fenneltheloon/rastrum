@@ -12,8 +12,8 @@ Commands:
   parts        Write one part score per part (-o names the folder)
   check        Report errors and warnings
   explain      Explain a diagnostic code, e.g. E0006, or list every code
-  migrate      Rewrite an older score with today's accidentals (`fs`, `bf` for
-               `fs`, `bf`)
+  migrate      Rewrite a score from before note names followed the key (run it
+               once per file)
   engrave      Print the raw engraving as JSON
   svg          Write a standalone SVG of all systems
   style        List every style setting; `layout`, `notation` or `engraving`

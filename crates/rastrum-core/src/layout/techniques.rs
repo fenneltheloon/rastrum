@@ -763,10 +763,10 @@ mod tests {
     fn tab_shows_what_the_finger_holds() {
         let tab = |m: &str| texts(&format!("#part(guitar)[ {m} ]"), &["tab"]);
         // The goal of a bend has no fret of its own; the fret it returns to is in parentheses.
-        assert_eq!(tab("8s2 4 #bend 10s2 #bend 8s2 r"), ["8", "(8)"]);
-        assert_eq!(tab("12s2 4 #harmonic 5s3 #harmonic(artificial) 5s3 #harmonic(pinch) r"), ["<12>", "5(17)", "5"]);
-        assert_eq!(texts("#set tab(natural-harmonics: plain, artificial-harmonics: hide)\n#part(guitar)[ 12s2 4 #harmonic 5s3 #harmonic(artificial) r2 ]", &["tab"]), ["12", "5"]);
-        assert_eq!(texts("#part(guitar)[ 8s2 4 #bend 10s2 #bend(1/4) r2 ]", &["bend"]).iter().filter(|t| *t == "full").count(), 1);
+        assert_eq!(tab("8v2 4 #bend 10v2 #bend 8v2 r"), ["8", "(8)"]);
+        assert_eq!(tab("12v2 4 #harmonic 5v3 #harmonic(artificial) 5v3 #harmonic(pinch) r"), ["<12>", "5(17)", "5"]);
+        assert_eq!(texts("#set tab(natural-harmonics: plain, artificial-harmonics: hide)\n#part(guitar)[ 12v2 4 #harmonic 5v3 #harmonic(artificial) r2 ]", &["tab"]), ["12", "5"]);
+        assert_eq!(texts("#part(guitar)[ 8v2 4 #bend 10v2 #bend(1/4) r2 ]", &["bend"]).iter().filter(|t| *t == "full").count(), 1);
     }
 
     #[test]
@@ -783,15 +783,15 @@ mod tests {
 
     #[test]
     fn tuplet_numbers_and_slur_letters_on_tab() {
-        let letters = "#set tab(slur-letters: true, show: tab)\n#part(guitar)[ (5s3 8 7s3 5s3) r r2 ]";
+        let letters = "#set tab(slur-letters: true, show: tab)\n#part(guitar)[ (5v3 8 7v3 5v3) r r2 ]";
         assert_eq!(texts(letters, &["slur-letter"]), ["H", "P"]);
         assert!(texts(&letters.replace("true", "false"), &["slur-letter"]).is_empty());
         // Between rhythmic slashes, whatever their pitch, a slur is on the middle of the staff.
         let slashes = |m: &str| engraved(&format!("#part(guitar)[ #tab(show: tab) #notehead(slash)[ {m} ] ]")).svg;
         assert_eq!(slashes("(b4 b) #slide b r"), slashes("(g4 g) #slide g r"));
         let svg = |m: &str| engraved(&format!("#part(guitar)[ #tab(show: tab) {m} ]")).svg;
-        let triplet = "#part(guitar)[ #tab(show: tab) #tuplet(3)[ 5s3 8 7s3 5s3 ] r4 r2 ]";
-        assert_ne!(svg("(5s3 4 7s3) r2"), svg("5s3 4 7s3 r2"));
+        let triplet = "#part(guitar)[ #tab(show: tab) #tuplet(3)[ 5v3 8 7v3 5v3 ] r4 r2 ]";
+        assert_ne!(svg("(5v3 4 7v3) r2"), svg("5v3 4 7v3 r2"));
         assert_ne!(engraved(triplet).svg, engraved(&format!("#set tuplets(number: none)\n{triplet}")).svg);
     }
 }

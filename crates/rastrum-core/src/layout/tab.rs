@@ -810,7 +810,8 @@ impl<'a> Engraver<'a> {
                     continue;
                 }
                 // Below the number; a single chord tie goes over the top note.
-                let own = e.tweak(Obj::Tie);
+                let own = e.tie_tweak(&e.heads[hi]);
+                let own = own.as_deref();
                 let (y, bulge) = if own.and_then(Tweak::above).unwrap_or(single) { (f.y - size * 0.45, -0.6) } else { (f.y + size * 0.4, 0.6) };
                 if ts.tie_style == "dashed" && own.and_then(|t| t.opt("style")).is_none() {
                     c.linked((si, vi, ei), Drawn::Tie, |c| c.tweaked(own, None, |c| dashed_arc(c, x1, x2, y, bulge, 0.12)));
@@ -841,7 +842,8 @@ impl<'a> Engraver<'a> {
                 let w = Self::tab_slash_width(&v.events[ei]) / 2.0;
                 self.ex(plan, si, vi, ei) + self.shapes[si][vi][ei].head_w / 2.0 + if right { w } else { -w }
             };
-            let own = e.tweak(Obj::Tie);
+            let own = e.heads.iter().find(|h| h.tie).and_then(|h| e.tie_tweak(h));
+            let own = own.as_deref();
             let above = own.and_then(Tweak::above).unwrap_or(self.tab_dir(si, vi, ei) != Dir::Up);
             let sign = if above { -1.0 } else { 1.0 };
             let x1 = side(ei, true) + 0.1;
@@ -1018,30 +1020,30 @@ mod tests {
 
     #[test]
     fn tied_numbers_show_what_is_attached_to_them() {
-        let slide = "5s3 1~ | 5s3 2 #slide(out: up) r |";
-        let plain = "5s3 1~ | 5s3 2 r |";
+        let slide = "5v3 1~ | 5v3 2 #slide(out: up) r |";
+        let plain = "5v3 1~ | 5v3 2 r |";
         assert_eq!(tied("hide", plain).0, ["5"]);
         assert_eq!(tied("hide", slide).0, ["5", "(5)"]);
         assert_eq!(tied("brackets", plain), (vec!["5".into()], 0));
         // Two brackets of three strokes, round a number without parentheses.
         assert_eq!(tied("brackets", slide), (vec!["5".into(), "5".into()], 6));
         // A slur from the tied note, and a slide in the middle of a bar.
-        assert_eq!(tied("brackets", "5s3 2~ (5s3 4 7s3) |").1, 6);
-        assert_eq!(tied("hide-except-bar-start", "5s3 2~ 5s3 4 #slide 7s3 |").0, ["5", "(5)", "7"]);
+        assert_eq!(tied("brackets", "5v3 2~ (5v3 4 7v3) |").1, 6);
+        assert_eq!(tied("hide-except-bar-start", "5v3 2~ 5v3 4 #slide 7v3 |").0, ["5", "(5)", "7"]);
     }
 
     #[test]
     fn brackets_group_neighbouring_strings() {
-        let near = "<5s3 9s4>1~ | <5s3 9s4>2 #slide(out: up) r |";
+        let near = "<5v3 9v4>1~ | <5v3 9v4>2 #slide(out: up) r |";
         assert_eq!(tied("brackets", near).1, 12);
         assert_eq!(tied("brackets-grouped", near).1, 6);
         // Strings 2, 3 and 5: two groups.
-        assert_eq!(tied("brackets-grouped", "<5s2 5s3 7s5>1~ | <5s2 5s3 7s5>2 #slide(out: up) r |").1, 12);
+        assert_eq!(tied("brackets-grouped", "<5v2 5v3 7v5>1~ | <5v2 5v3 7v5>2 #slide(out: up) r |").1, 12);
     }
 
     #[test]
     fn brackets_follow_their_settings() {
-        let with = |set: &str| svg(&format!("#set tab(ties: brackets{set})\n#part(guitar)[ 5s3 1~ | 5s3 2 #slide(out: up) r | ]"));
+        let with = |set: &str| svg(&format!("#set tab(ties: brackets{set})\n#part(guitar)[ 5v3 1~ | 5v3 2 #slide(out: up) r | ]"));
         assert_eq!(with(""), with(", bracket-thickness: 0.1667, bracket-hook: 0.5"));
         assert_ne!(with(""), with(", bracket-thickness: 0.3"));
         assert_ne!(with(""), with(", bracket-hook: 0.8"));

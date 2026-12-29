@@ -111,7 +111,7 @@ contexts:
           pop: true
         - include: block-comment
   chord:
-    - match: '(?<![-#<>])<(?=[^\s@()\[\]|#]|#(?:notehead|head|accidental)\b)'
+    - match: '(?<![-#<>])<(?=[^\s@()\[\]|#]|#(?:notehead|head|accidental|tie)\b)'
       captures:
         0: punctuation.definition.chord.begin.rastrum
       push:
@@ -140,6 +140,15 @@ contexts:
                 1: punctuation.section.brackets.end.rastrum
               pop: true
             - include: chord-notes
+    - match: '(?<=[^\s<\[\])}])#tie(?![A-Za-z0-9_-])'
+      scope: invalid.illegal.missing-space.rastrum
+    - match: '(#tie)(?![A-Za-z0-9_-])'
+      captures:
+        1: support.function.command.rastrum
+      push:
+        - match: '(?<=\))|(?!\()'
+          pop: true
+        - include: arguments
     - match: '(?<=\S)[\^_-](?:\d+|[tT]\d*|[hRL])(?:-(?:\d+|[tT]\d*|[hRL]))*(?![A-Za-z0-9.])'
       scope: constant.numeric.fingering.rastrum
     - match: '(?<=\S)\+[pimacex1-5]+(?![A-Za-z0-9])'
@@ -497,7 +506,7 @@ contexts:
     - match: '#(?:style|score|parts|voice|tacet)(?=[(\[])|\\(?:[A-Za-z_][A-Za-z0-9_-]*|[<>!])|[{}]'
       scope: invalid.deprecated.rastrum
   pitch:
-    - match: '(?<![A-Za-z0-9_#@])([a-g])(s+|f+|n)?(?![A-Za-z])([!?]*)(['',]*)(-s\d+)?((?:128|64|32|16|8|4|2|1|0)(?!\d)\.*)?(-?s\d+)?'
+    - match: '(?<![A-Za-z0-9_#@])([a-g])(s+|f+|n|(?:#(?![A-Za-z_<]|[>!]@)|x)+|b+)?(?![A-Za-uw-z]|v(?!\d))([!?]*)(['',]*)(v\d+)?((?:128|64|32|16|8|4|2|1|0)(?!\d)\.*)?(v\d+)?'
       captures:
         1: variable.parameter.pitch.rastrum
         2: constant.character.accidental.rastrum
@@ -606,7 +615,7 @@ contexts:
     - match: '#(?:chords|cue|divisi|dynamics|figured-bass|global|include|let|lyrics|movement|numerals|only|ossia|part|set|show|staff|tab|voices)(?![A-Za-z0-9_-])'
       scope: keyword.control.rastrum
   tab-note:
-    - match: '(?<![A-Za-z0-9_#])(\d+|x)(s\d+)(?![A-Za-z0-9])'
+    - match: '(?<![A-Za-z0-9_#])(\d+|x)(v\d+)(?![A-Za-z0-9])'
       captures:
         1: variable.parameter.pitch.rastrum
         2: constant.numeric.string.rastrum

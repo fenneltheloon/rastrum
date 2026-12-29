@@ -29,11 +29,11 @@ syn region  rastrumArgs matchgroup=rastrumParen start="\(#[A-Za-z_][A-Za-z0-9_-]
 " `#beamgroups(8: 6, 16: 4)`: a note value as a name.
 syn match   rastrumArgName "\<\(8\|16\|32\|64\|128\)\ze\s*:\s" contained
 syn match   rastrumNumber "\<\d\+\(\.\d\+\)\=\(pt\|mm\|cm\|in\|em\|sp\)\=\>" contained
-syn match   rastrumNote "\(^\|[^A-Za-z0-9#]\)\zs[a-g]\(s\+\|f\+\|n\)\=[!?]*[',]*\(-s\d\+\)\=\(0\|1\|2\|4\|8\|16\|32\|64\|128\)\=\.*\(-\=s\d\+\)\=\ze\($\|[^A-Za-z]\)"
+syn match   rastrumNote "\(^\|[^A-Za-z0-9#]\)\zs[a-g]\(s\+\|f\+\|n\|[#x]\+\|b\+\)\=[!?]*[',]*\(v\d\+\)\=\(0\|1\|2\|4\|8\|16\|32\|64\|128\)\=\.*\(v\d\+\)\=\ze\($\|[^A-Za-z]\)"
 " `a4 8`: a duration on its own repeats the last note.
 syn match   rastrumNote "\(^\|[[:space:][~|]\)\zs\(0\|1\|2\|4\|8\|16\|32\|64\|128\)\.*\ze\($\|[^A-Za-z0-9:/{.]\)"
 syn match   rastrumRest "\(^\|[^A-Za-z0-9]\)\zs[rRsS]\(0\|1\|2\|4\|8\|16\|32\|64\|128\)\=\.*\(\*\d\+\)\=\ze\($\|[^A-Za-z]\)"
-syn match   rastrumTab "\<\(\d\+\|x\)s[1-9]\>"
+syn match   rastrumTab "\<\(\d\+\|x\)v\d\+\>"
 syn match   rastrumBarline ":|:\|:|\||[|.:!]\=\|||"
 syn match   rastrumFinger "\(\S\)\@<=[-^_]\(\d\+\|[tT]\d*\|[hRL]\)\>"
 syn match   rastrumOperator "[~()<>*]"

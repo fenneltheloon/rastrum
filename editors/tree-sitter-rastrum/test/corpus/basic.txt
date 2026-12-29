@@ -340,6 +340,36 @@ Ties on single notes of a chord
       (tie))))
 
 ========================================
+Ties with options inside a chord
+========================================
+
+#part(piano)[ <c e #tie(dashed) g #tie>2 <d e> ]
+
+----------------------------------------
+
+(source_file
+  (command
+    name: (command_name)
+    arguments: (arguments
+      (word))
+    body: (body
+      (chord
+        (note)
+        (note)
+        (command
+          name: (command_name)
+          arguments: (arguments
+            (word)))
+        (note)
+        (command
+          name: (command_name))
+        (chord_end))
+      (chord
+        (note)
+        (note)
+        (chord_end)))))
+
+========================================
 Free meter, cadenza and barlines inside bars
 ========================================
 
@@ -643,7 +673,8 @@ Accidentals and strings
 ==================
 
 #key(Bf, major) #key(ds)
-c fs4 bff,8 cn! csss' ff-ff c4s3 c-s3 cs4 <c-s3 ef-s2>4
+c fs4 bff,8 cn! csss' ff-ff c4v3 cv3 cs4 <cv3 efv2>4
+f#4 bb ebb,8 fx f##' c#v3 2v4
 
 ---
 
@@ -653,6 +684,7 @@ c fs4 bff,8 cn! csss' ff-ff c4s3 c-s3 cs4 <c-s3 ef-s2>4
   (note) (note) (note) (note) (note)
   (note) (attachment (dynamic))
   (note)
-  (note) (attachment (string_number))
   (note)
-  (chord (note) (attachment (string_number)) (note) (attachment (string_number)) (chord_end)))
+  (note)
+  (chord (note) (note) (chord_end))
+  (note) (note) (note) (note) (note) (note) (tab_note))

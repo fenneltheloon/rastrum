@@ -615,13 +615,13 @@ mod tests {
     #[test]
     fn string_numbers() {
         // Circled when the guitar shows no tab, hidden when it does.
-        let (s, _) = build("#part(guitar)[ #tab(show: notation) e4s2 b s3 ]");
+        let (s, _) = build("#part(guitar)[ #tab(show: notation) e4v2 b s3 ]");
         let e = &s.staves[0].voices[0].events;
         assert!(e[0].heads[0].fingers.iter().any(|f| f.circled && f.role == "string-number"));
-        let (s, _) = build("#part(guitar)[ e4s2 ]");
+        let (s, _) = build("#part(guitar)[ e4v2 ]");
         assert!(s.staves[0].voices[0].events[0].heads[0].fingers.is_empty());
         // Roman on violin, once for repeated notes on the same string.
-        assert_eq!(fingers("#part(violin)[ g4s4 a-s4 b-s4-1 ]"), vec![vec!["IV".to_string()], vec![], vec!["1".into()]]);
+        assert_eq!(fingers("#part(violin)[ g4v4 av4 bv4-1 ]"), vec![vec!["IV".to_string()], vec![], vec!["1".into()]]);
     }
 
     #[test]

@@ -456,30 +456,15 @@ Write the pitch of the first note:
 In a dynamics, chords or global line, where everything is a spacer, a duration
 on its own is a spacer and needs nothing before it: `#dynamics[ 2 2-< | 1-f ]`.
 "##;
-E0120, "old spelling of an accidental or a string", r##"Accidentals are the letters `s` (sharp), `f` (flat) and `n` (natural) after a
-note's name: `fs`, `bf`, `css` (C𝄪), `eff` (E𝄫). Older versions of Rastrum
-wrote `f#`, `bb`, `cx` and `ebb`.
-
-```rastrum,fail
-#part(violin)[ d4 f# bb g ]
-```
-
-```rastrum
-#part(violin)[ d4 fs bf g ]
-```
-
-Since `cs3` starts with a C♯, the number of a string goes after the duration
-(`c4s3`), or after a `-` (`c-s3`). `rastrum migrate` converts a whole score.
-"##;
-E0201, "tablature", r##"Tab notes (`3s5`: fret 3 on string 5) and the commands `#tuning`, `#capo`
+E0201, "tablature", r##"Tab notes (`3v5`: fret 3 on string 5) and the commands `#tuning`, `#capo`
 and `#tab` need a fretted instrument with that string.
 
 ```rastrum,fail
-#part(guitar)[ 3s9 ]
+#part(guitar)[ 3v9 ]
 ```
 
 ```rastrum
-#part(guitar)[ 3s5 ]
+#part(guitar)[ 3v5 ]
 ```
 "##;
 E0202, "zero tuplet ratio", r##"A tuplet's ratio must not be zero.
@@ -667,14 +652,14 @@ voice's notes that start with it. The tab shows `?`.
 
 The same warning marks a note that needs the string another voice is still
 holding, and so cuts the held note off. Shorten the held note, or choose
-another string for one of them (`c4s3`).
+another string for one of them (`c4v3`).
 
 ```rastrum
-#part(guitar)[ 30s1 ]
+#part(guitar)[ 30v1 ]
 ```
 
 ```rastrum
-#part(guitar)[ 12s1 ]
+#part(guitar)[ 12v1 ]
 ```
 "##;
 W0009, "label in only one movement", r##"A part label that appears in only one movement and is close to another
@@ -725,8 +710,7 @@ W0014, "bare note probably meant as a natural", r##"Note names follow the key si
 A bar that writes one note both without an accidental and with the key's own
 accidental (`f` and `fs` in D major) is probably from a file written when note
 names were absolute, where the bare `f` meant F♮. Write `fn` for a natural, or
-leave out the redundant accidental. `rastrum migrate --absolute` converts a
-whole file.
+leave out the redundant accidental. `rastrum migrate` converts a whole file.
 
 ```rastrum
 #key(d, major)
@@ -738,8 +722,8 @@ whole file.
 #part(violin)[ d4 f e fn | d1 ]
 ```
 "##;
-W0015, "pitch written with absolute accidentals", r##"Given only by `rastrum migrate --absolute`, which reads a file the old way (a
-note without an accidental is natural, whatever the key) and rewrites each note so
+W0015, "pitch written with absolute accidentals", r##"Given only by `rastrum migrate`, which reads a file the old way (a note
+without an accidental is natural, whatever the key) and rewrites each note so
 that it means the same now that note names follow the key signature: in D
 major an old `f` becomes `fn`, an old `fs` becomes `f`, and an old `fn`, which
 always printed its natural sign, becomes `fn!` or `f!`.

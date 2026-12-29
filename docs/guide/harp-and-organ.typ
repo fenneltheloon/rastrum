@@ -11,7 +11,7 @@ works D, C and B, and the right foot works E, F, G and A.
 
 `#pedals("…")` sets the pedals from its point in the music on, like `#tuning`
 and `#capo` for fretted parts. Write it in either of the harp's staves. Pedals
-are spelled like notes: `d`, `cs`, `bf` (B♭), `en`. A pedal with no accidental
+are spelled like notes: `d`, `cs` (or `c#`), `bf` (or `bb`, B♭), `en`. A pedal with no accidental
 is natural, and the `|` between the feet is only for reading.
 
 - #strong[All seven pedals] make a full setting, printed as a pedal diagram.

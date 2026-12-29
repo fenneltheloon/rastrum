@@ -20,16 +20,19 @@ of the key's:
 #table(
   columns: 3,
   table.header([Write], [Meaning], [Example]),
-  [`s`],
+  [`s` or `#`],
   [sharp],
-  [`fs`],
-  [`f`],
+  [`fs`, `f#`],
+  [`f` or `b`],
   [flat],
-  [`bf` is B♭, `ef` is E♭],
-  [`ss`, `ff`],
-  [double sharp, double flat],
-  [`fss` is F𝄪, `eff` is E𝄫],
-  [`sss`, `fff`],
+  [`bf` or `bb` is B♭, `ef` or `eb` is E♭],
+  [`ss`, `x` or `##`],
+  [double sharp],
+  [`fss` or `fx` is F𝄪],
+  [`ff` or `bb`],
+  [double flat],
+  [`eff` or `ebb` is E𝄫],
+  [`sss` or `x#`, `fff` or `bbb`],
   [triple sharp, triple flat],
   [`csss`, `bfff`],
   [`n`],
@@ -47,15 +50,22 @@ of the key's:
 #part(violin)[ c4 cs css csss | bf bff bfff bn |. ]
 ```
 
+Both spellings can be mixed freely, so this is the same music. This manual writes
+the letters:
+
+```rastrum
+#part(violin)[ c4 c# cx cx# | bb bbb bbbb bn |. ]
+```
+
 The letters read on from the note's name, so a line of notes can be typed
-without leaving the home position, and `#` always starts a command. An `s` or `f` means
-an accidental only right after a note's name; elsewhere it keeps its other
-meanings:
+without leaving the home position. An `s` or `f` means an accidental only right
+after a note's name; elsewhere it keeps its other meanings, and a `#` before a
+word starts a command (`fs #p`):
 
 - `ff` among notes is F♭. Fortissimo is attached to its note, `g-ff`, or stands in
   a line of dynamics, `#dynamics[ s2 ff ]` (see #cross-link("/guide/dynamics.typ")[Dynamics]).
-- `cs4` is a C♯ quarter. A string number goes after the duration, `c4s4`, or after
-  a `-`, `c-s4` (see #cross-link("/guide/tablature.typ")[Tablature]).
+- `cs4` is a C♯ quarter. A string number is written with `v`: `cv4`, `csv4`, `c4v4`
+  (see #cross-link("/guide/tablature.typ")[Tablature]).
 - `c s4`, with a space, is a C and a quarter spacer.
 - Chord symbols, Roman numerals and figured bass keep the usual `#` and `b`: `F#m7b5`,
   `bVI`, `<#6>`.
@@ -103,21 +113,16 @@ cautionary are style settings: see
   absolute: the tonic in `#key(fs, minor)`, harp pedals in `#pedals(…)`, levers in
   `#levers(…)`,
   string tunings in `#tuning(…)`, `#trill(upper: …)` and chord symbols such
-  as `"F7"`. Tab notes (`2s4`) are given by fret, and drum notes by name.
+  as `"F7"`. Tab notes (`2v4`) are given by fret, and drum notes by name.
 
 == Converting older scores
 <converting-older-scores>
-Accidentals used to be written `f#`, `bb`, `fx` and `ebb`, and strings `cs3`. These
-are errors now (#cross-link("/reference/diagnostics.typ", reference: <e0120>)[E0120]), except `cs3`,
-which reads as a C♯. `rastrum migrate` rewrites a score, with every file it
-includes, to today's spelling, and leaves a converted score alone.
-
-In still older scores, a letter on its own was always natural, whatever the key.
-`rastrum migrate --absolute` also rewrites such a score so that it engraves exactly as before:
+Before this rule, a letter on its own was always natural, whatever the key.
+`rastrum migrate` rewrites such a score so that it engraves exactly as before:
 in D major an old `f` becomes `fn`, an old `f#` becomes `f` (so that it does not
 print a cautionary), and an old `fn`,
 which always printed its natural, becomes `fn!`. It converts the main file and
-every file it includes, in the full score and the part scores. Use `--absolute` once
+every file it includes, in the full score and the part scores. Run it once
 only, since the rewritten file is read the new way. See
 #cross-link("/integration/cli.typ", reference: <rastrum-migrate>)[`rastrum migrate`].
 

@@ -144,34 +144,25 @@ environment variable) turns that off and `--color always` forces it.
 
 = `rastrum migrate`
 <rastrum-migrate>
-Converts an older score, in place, with every file it includes:
+Note names follow the key signature (see
+#cross-link("/guide/pitch.typ")[Pitch, octaves and accidentals]). Before that, a letter on
+its own was always natural. `rastrum migrate` converts a score written the old
+way, in place, so that it engraves exactly as before:
 
 ```sh
-rastrum migrate old.ras --dry-run     # count the changes
+rastrum migrate old.ras --dry-run     # count the notes that would change
 rastrum migrate old.ras               # rewrite old.ras and the files it includes
 rastrum migrate                       # in a project: the main file and its includes
-rastrum migrate old.ras --absolute    # also from before note names followed the key
 ```
 
-Accidentals used to be written with `#`, `b` and `x`; they are `s`, `f` and `ss` now
-(see #cross-link("/guide/pitch.typ")[Pitch, octaves and accidentals]). `f#` becomes `fs`, `bb`
-becomes `bf`, `ebb` becomes `eff`, and so do the names in `#key`, `#pedals`, `#levers`, `#tuning` and
-`#trill(upper: …)`. In a file with such accidentals, `cs3` (a C on string 3) becomes
-`c-s3`. A file without them is taken to be converted already, and there `cs3` stays the C♯ it is
-now. Change the harp tuning in `#set levers(tuning: "eb")` by hand, to `"ef"`.
-
-With `--absolute` the score is also from before note names followed the key
-signature, when a letter on its own was always natural. In D major an old `f`
-becomes `fn`, an old `f#` becomes `f` (the key already
+In D major an old `f` becomes `fn`, an old `f#` becomes `f` (the key already
 gives it), and an old `fn`, which always printed its natural sign, becomes
 `fn!`. Notes in the full score and in the part scores are converted. A note in
 a variable that is played in several keys keeps its accidental written out, so
 that it means the same in each; where that accidental is the key's own, it now
-prints a cautionary (`cautionary.written`). Use `--absolute` #strong[once] per score: a converted file is read the new way, so
-converting it again would change it.
-
-Rastrum markup inside `.typ` documents is not converted; copy it into a `.ras`
-file, migrate that, and paste it back.
+prints a cautionary (`cautionary.written`). Run it #strong[once] per score: a converted file is read the new way, so
+converting it again would change it. Rastrum markup inside `.typ` documents is
+not converted; copy it into a `.ras` file, migrate that, and paste it back.
 
 = `rastrum explain`
 <rastrum-explain>

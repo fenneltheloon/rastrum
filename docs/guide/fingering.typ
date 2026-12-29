@@ -29,7 +29,7 @@ engraving practice (Gould, #emph[Behind Bars]). One syntax covers them all.
   [thumb: thumb position on cello and bass, `T` on brass and guitar],
   [`e4+i` `e4+2`],
   [a right-hand (plucking) finger on a fretted instrument],
-  [`c4s3`],
+  [`c4v3`],
   [play on string 3, printed as a string number],
   [`x8-R` `x-L`],
   [sticking, right and left],
@@ -77,14 +77,14 @@ or `_`: `c4^t d_h`.
 
 = Bowed strings
 <bowed-strings>
-Fingers 0–4 go above the note; 0 is an open string. `s` and a string number
-after a note's duration (`g4s4`), or after a `-` (`g-s4`), prints the string as a Roman numeral, once for a run of
+Fingers 0–4 go above the note; 0 is an open string. `v` and a string number right
+after a note (`g4v4`, or `gv4`) prints the string as a Roman numeral, once for a run of
 notes on the same string. `#sul(g)[ … ]` marks a passage to play on one string,
 and `#position(3)` prints a position.
 
 ```rastrum
 #time(4/4)
-#part(violin)[ a4-0 b-1 c-2 d-3 | #position(3) d4-1 e-2 f-3 g-4 | g,4s4 a-s4-1 b-s4-2 c-3 | #sul(g)[ d2-3 e-4 ] |. ]
+#part(violin)[ a4-0 b-1 c-2 d-3 | #position(3) d4-1 e-2 f-3 g-4 | g,4v4 av4-1 bv4-2 c-3 | #sul(g)[ d2-3 e-4 ] |. ]
 ```
 
 Cello and double bass have thumb position: `-t` prints the thumb-position sign
@@ -102,7 +102,7 @@ passage. Many editions write the thumb as `T` or `+` instead:
 Left-hand fingers (0–4, and `t` for the thumb) stand left of the note, the
 classical guitar convention. Right-hand fingers are written with `+`: the
 letters `p i m a c` (thumb to little finger), or the numbers `+1` to `+5`; they
-print as written, in italic, above the note. A note's string, `c4s3`, prints as
+print as written, in italic, above the note. A note's string, `c4v3`, prints as
 a circled number when the part shows notation without tablature (with a tab
 staff, the tab already tells the string).
 
@@ -110,7 +110,7 @@ staff, the tab already tells the string).
 #time(4/4)
 #part(guitar)[
   #tab(show: notation)
-  e4+p-0 g+i-2 b+m-0 e+a-0 | <e,,-0 b'-2 e-3 gs-1>1 | #barre(5)[ a,4s6 c-4 e-3 a ] | e'4s2 b2s3 r4 |.
+  e4+p-0 g+i-2 b+m-0 e+a-0 | <e,,-0 b'-2 e-3 gs-1>1 | #barre(5)[ a,4v6 c-4 e-3 a ] | e'4v2 b2v3 r4 |.
 ]
 ```
 
