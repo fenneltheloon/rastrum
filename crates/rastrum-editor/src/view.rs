@@ -687,7 +687,7 @@ fn preferences(app: &App) -> El<'_> {
     let own = field("#rrggbb", &app.accent).on_input(Message::AccentText).font(SIGNS).size(13).width(84).padding([4, 7]);
     let size = row![button(sign("−")).padding([3, 9]).style(plain).on_press(Message::CodeSize(s.code_size - 1.0)), text(format!("{:.0}", s.code_size)).width(28).center(), button(sign("+")).padding([3, 9]).style(plain).on_press(Message::CodeSize(s.code_size + 1.0))].spacing(4).align_y(alignment::Vertical::Center);
     let fonts = pick_list(&app.fonts[..], Some(&s.code_font), Message::CodeFont).width(280).padding([5, 9]).style(picker).menu_style(picker_menu).menu_height(260);
-    let sample = container(text("#part(flute)[ c'4 ees8( d) | r2 ]").font(app.metrics.font).size(s.code_size)).padding(10).width(Length::Fill).style(filled(|c| c.code));
+    let sample = container(text("#part(flute)[ c'4 ef8( d) | r2 ]").font(app.metrics.font).size(s.code_size)).padding(10).width(Length::Fill).style(filled(|c| c.code));
     let hints = &s.inlay_hints;
     let chosen = ["every", "line", "off"].into_iter().find(|b| *b == hints.bar_numbers);
     let bars = row([("Every bar", "every"), ("First on a line", "line"), ("None", "off")].map(|(l, b)| radio(l, b, chosen, Message::BarNumbers).size(15).spacing(6).style(choice).into())).spacing(14);
