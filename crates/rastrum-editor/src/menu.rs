@@ -44,6 +44,8 @@ pub enum Command {
     ZoomFit,
     TextLarger,
     TextSmaller,
+    /// Bar numbers, pitches or durations shown in the code.
+    Hints(Hints),
     FollowCursor,
     SyncScroll,
     DarkPages,
@@ -59,6 +61,13 @@ pub enum Command {
     Website,
     ReportBug,
     About,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Hints {
+    BarNumbers,
+    Pitches,
+    Durations,
 }
 
 /// What the window shows beside the explorer.
@@ -182,6 +191,9 @@ pub fn menus() -> Vec<Menu> {
                 Line,
                 Item(C::TextLarger, "Larger Code", cmd_alt('=')),
                 Item(C::TextSmaller, "Smaller Code", cmd_alt('-')),
+                Item(C::Hints(Hints::BarNumbers), "Bar Numbers in the Code", None),
+                Item(C::Hints(Hints::Pitches), "Pitches in the Code", None),
+                Item(C::Hints(Hints::Durations), "Carried-Over Durations in the Code", None),
                 Line,
                 Item(C::Theme(Choice::Auto), "Automatic Theme", None),
                 Item(C::Theme(Choice::Light), "Light Theme", None),
