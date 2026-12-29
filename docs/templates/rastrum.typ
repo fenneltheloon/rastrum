@@ -421,14 +421,32 @@
 /// A key on the keyboard.
 #let kbd(body) = _elem("kbd", body)
 
-/// The logo, in the version for the reader's theme.
+/// The logo, once: the drawing itself is in the page, and each color is a
+/// `light-dark()` pair, so it follows the page's theme. The colors come from
+/// the light and the dark file, which differ in nothing else.
 #let logo() = {
+  let file(theme) = "/assets/logo/rastrum-logo-plan" + theme + ".svg"
   let alt = "The Rastrum logo: rows of code run into a five-nibbed staff pen, the r of the name, and come out as engraved music"
-  let file(theme) = image("/assets/logo/rastrum-logo-plan" + theme + ".svg", alt: alt, width: 100%)
-  if is-html {
-    html.elem("div", attrs: (class: "rastrum-logo rastrum-logo-light"), file(""))
-    html.elem("div", attrs: (class: "rastrum-logo rastrum-logo-dark"), file("-dark"))
-  } else { file("") }
+  if not is-html { return image(file(""), alt: alt, width: 100%) }
+  let draw(light, dark) = {
+    if type(light) == str { return if light.trim() != "" { light } }
+    if light.tag == "title" { return }
+    let attrs = (:)
+    let style = ()
+    for (name, value) in light.attrs {
+      // Names of the drawing's own parts, kept apart from the page's.
+      let value = if name == "id" { "logo-" + value } else { value.replace("url(#", "url(#logo-") }
+      attrs.insert(name, value)
+      if dark.attrs.at(name) != light.attrs.at(name) { style.push(name + ": light-dark(" + value + ", " + dark.attrs.at(name) + ")") }
+    }
+    if light.tag == "svg" {
+      attrs += (xmlns: "http://www.w3.org/2000/svg", "aria-label": alt)
+      style += ("display: block", "width: 100%", "max-width: 720px", "height: auto", "margin: 1rem 0")
+    }
+    if style.len() > 0 { attrs.insert("style", style.join("; ")) }
+    html.elem(light.tag, attrs: attrs, light.children.zip(dark.children, exact: true).map(((l, d)) => draw(l, d)).join())
+  }
+  draw(xml(file("")).first(), xml(file("-dark")).first())
 }
 
 /// A section that opens on a click, under its summary.

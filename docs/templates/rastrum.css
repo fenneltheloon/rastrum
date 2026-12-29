@@ -108,8 +108,3 @@ kbd {
    source. */
 .sl-markdown-content > :is(p, ul, ol, table, div, pre, blockquote, details, figure) + :is(p, ul, ol, table, div, pre, blockquote, details, figure) { margin-top: 1rem; }
 .sl-markdown-content > :is(.rastrum-output, .rastrum-pages, .rastrum-diagnostics) { margin-top: 0.4rem; }
-/* The logo, in the version for the theme. */
-.rastrum-logo { max-width: 720px; }
-.rastrum-logo img { width: 100% !important; height: auto !important; }
-.rastrum-logo-dark, :root[data-theme="dark"] .rastrum-logo-light { display: none; }
-:root[data-theme="dark"] .rastrum-logo-dark { display: block; }
