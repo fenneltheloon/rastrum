@@ -50,10 +50,15 @@ Once, with a free Cloudflare account and Node.js:
   npx wrangler@4 secret put GITHUB_APP_ID
   npx wrangler@4 secret put GITHUB_PRIVATE_KEY < ~/Downloads/NAME.private-key.pem
   ```
-+ `deploy` prints the service's address, `https://rastrum-bug-reports.….workers.dev`.
-  Write it in `services/bug-reports/url.txt` and commit that: every editor built
-  from then on uses it. While the file is empty, the editor opens GitHub's form
-  in the browser instead.
++ `deploy` also makes the DNS record and the certificate of
+  `bug-reports.rastrum-engraver.org`, whose domain has to be in the same
+  Cloudflare account. To run the service somewhere else, change `routes` in
+  `wrangler.toml` and the address in `url.txt`, which is built into the editor.
+  Editors in use and the pictures in older issues need the old address to keep
+  working. While `url.txt` is empty, the editor opens GitHub's form in the
+  browser instead.
+
+After a change to the service, `npx wrangler@4 deploy` puts it online.
 
 = Trying it
 <trying-it>
