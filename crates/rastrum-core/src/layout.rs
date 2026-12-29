@@ -628,6 +628,10 @@ type ChordPiece = (f64, &'static str, f64, ChordDrawn, Option<ChordDrawn>, f64, 
 /// as wide as it needs stays on one system.
 pub const UNBROKEN: f64 = 1.0e5;
 
+/// The automatic indent of a movement's first system, in staff spaces
+/// (Dorico's default).
+const FIRST_INDENT: f64 = 6.0;
+
 /// Width of the mark where a bar divided between systems breaks off.
 const SPLIT_MARK_WIDTH: f64 = 1.0;
 
@@ -2184,6 +2188,31 @@ impl<'a> Engraver<'a> {
         if w > 0.0 { w + 1.2 } else { 0.0 }
     }
 
+    /// How far the staves of a system start from the left margin: room for
+    /// the names and brackets, and on the first system for the indent
+    /// (`layout.first-indent`), measured from where the later systems start.
+    fn system_indent(&self, first: bool) -> f64 {
+        let mut names = self.names_width(first);
+        if first {
+            let later = self.names_width(false);
+            let indent = self.st.first_indent(self.page.staff_space_mm).unwrap_or_else(|| self.auto_first_indent(later));
+            if indent > 0.0 {
+                names = names.max(later + indent.min(self.page.line_width / 2.0));
+            }
+        }
+        names + self.bracket_space()
+    }
+
+    /// The indent of the first system with `layout.first-indent: auto`.
+    /// Gould (p. 486) indents the first system of a piece and of each
+    /// movement, also where no names need the room. Where the later systems
+    /// have names (`later`, their width), the full names see to it. Not where
+    /// the music is a snippet, with no page of its own.
+    fn auto_first_indent(&self, later: f64) -> f64 {
+        let on_paper = self.page.width_mm.is_some() && self.o.line_width_mm.is_none() && self.o.width.is_none();
+        if on_paper && later == 0.0 && !self.o.is_lead_sheet() && self.st.layout.template != "blank" { FIRST_INDENT } else { 0.0 }
+    }
+
     fn bracket_space(&self) -> f64 {
         let mut sp: f64 = 0.0;
         if self.s.staves.len() > 1 {
@@ -2293,7 +2322,7 @@ impl<'a> Engraver<'a> {
             if u.first != u.last || u.multirest.is_some() || !m.aligned || m.pickup || u.cols.is_empty() {
                 continue;
             }
-            let avail = self.page.line_width - self.names_width(ui == 0) - self.bracket_space() - self.prefix(ui, ui == 0).end;
+            let avail = self.page.line_width - self.system_indent(ui == 0) - self.prefix(ui, ui == 0).end;
             // A bar that only has to give up some of the even widening for its
             // accidentals or texts, or be a little tight, still fits.
             let width = u.width_at(1.0);
@@ -2382,7 +2411,7 @@ impl<'a> Engraver<'a> {
         while i < self.units.len() {
             let j = (i..self.units.len()).find(|&j| self.must_end(i, j)).unwrap_or(self.units.len() - 1);
             let first = i == 0;
-            let start = self.names_width(first) + self.bracket_space() + self.prefix(i, first).end;
+            let start = self.system_indent(first) + self.prefix(i, first).end;
             widest = widest.max(start + self.place_units(i..j + 1, f64::INFINITY).2);
             i = j + 1;
             ends.push(i);
@@ -2448,7 +2477,8 @@ impl<'a> Engraver<'a> {
         if n == 0 {
             return vec![];
         }
-        let avail_from = |i: usize| total - self.names_width(i == 0) - self.bracket_space() - self.prefix(i, i == 0).end;
+        let (first_indent, later_indent) = (self.system_indent(true), self.system_indent(false));
+        let avail_from = |i: usize| total - if i == 0 { first_indent } else { later_indent } - self.prefix(i, i == 0).end;
         let per_system = self.st.bars_per_system();
         let keep = self.inside_bar_repeats();
         // A system starting at unit 0 is the first; others are not.
@@ -2526,7 +2556,7 @@ impl<'a> Engraver<'a> {
         let (total, ends) = self.system_ends();
         for j in ends {
             let first = plans.is_empty();
-            let indent = self.names_width(first) + self.bracket_space();
+            let indent = self.system_indent(first);
             let prefix = self.prefix(i, first).end;
             let avail = total - indent - prefix;
             let used: f64 = (i..j).map(|k| self.units[k].width + if k > i { self.units[k].change_width } else { 0.0 }).sum();

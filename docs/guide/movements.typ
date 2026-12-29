@@ -208,6 +208,11 @@ the tacet players, such as #emph[Trombones 1–3, Tuba tacet]. It goes well with
 #movement(title: "Air")[ #part(flute)[ e'1 | d1 |. ] ]
 ```
 
+The first system of each movement is also indented, by its full names or, in
+part scores and solos on paper, by 6 staff spaces.
+`#set layout(first-indent: …)` changes that: see
+#cross-link("/layout/templates.typ", reference: <first-system-indent>)[Indent of the first system].
+
 = Headings and page layout
 <headings-and-page-layout>
 The title block prints once, on the first page, from the work's header fields.

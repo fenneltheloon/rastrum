@@ -600,7 +600,7 @@ impl<'l> Parser<'l> {
                 let ex = if want == Category::Layout { "page: (paper: \"a5\")" } else if want == Category::Notation { "beams: (auto: false)" } else { "beams: (thickness: 0.6)" };
                 let mut e = self.arg_error(a, format!("`{g}` takes its settings as a dictionary")).code(E0116).help(format!("write `#set {cat}({g}: (setting: value))`, e.g. `#set {cat}({ex})`"));
                 if want == Category::Layout {
-                    e = e.note("the layout's own settings are template, bars-per-system, blank-pages and blank-systems");
+                    e = e.note("the layout's own settings are template, bars-per-system, split-long-bars, first-indent, blank-pages and blank-systems");
                 }
                 let _ = e;
                 continue;
