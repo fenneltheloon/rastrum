@@ -11,7 +11,7 @@ works D, C and B, and the right foot works E, F, G and A.
 
 `#pedals("…")` sets the pedals from its point in the music on, like `#tuning`
 and `#capo` for fretted parts. Write it in either of the harp's staves. Pedals
-are spelled like notes: `d`, `c#`, `bb` (B♭), `en`. A pedal with no accidental
+are spelled like notes: `d`, `cs` (or `c#`), `bf` (or `bb`, B♭), `en`. A pedal with no accidental
 is natural, and the `|` between the feet is only for reading.
 
 - #strong[All seven pedals] make a full setting, printed as a pedal diagram.
@@ -21,8 +21,8 @@ is natural, and the `|` between the feet is only for reading.
 ```rastrum
 #time(4/4)
 #part(harp)[
-  #staff[ #pedals("d c# b | e f g a") c#4 d e f | c#2 d | r2 #pedals("cn f#") r2 | c2 f# ]
-  #staff[ c#,1 | c#1 | R1 | c1 ]
+  #staff[ #pedals("d cs b | e f g a") cs4 d e f | cs2 d | r2 #pedals("cn fs") r2 | c2 fs ]
+  #staff[ cs,1 | cs1 | R1 | c1 ]
 ]
 ```
 
@@ -39,7 +39,7 @@ whose letter is not played follows the key signature. Write `#pedals(auto)` to
 ask for the same anywhere in the music, for a new section.
 
 ```rastrum
-#key(eb, major)
+#key(ef, major)
 #time(3/4)
 #part(harp)[
   #staff[ g4 an b | c d e ]
@@ -63,7 +63,7 @@ when a neighbouring string already plays it:
 warning[W0011]: C♮ needs the C pedal natural
  --> harp.ras:2:39
   |
-2 |   #staff[ #pedals("d c# b | e f g a") c4 d e f ]
+2 |   #staff[ #pedals("d cs b | e f g a") c4 d e f ]
   |                                       ^^ the C pedal is C♯ here
   |
   = help: change it before this note: `#pedals("cn")`
@@ -80,7 +80,7 @@ the last rest before the note that needs it.
 #set pedals(auto-changes: true)
 #time(4/4)
 #part(harp)[
-  #staff[ #pedals("d c b | e f g a") c2 e | f r | f#2 e | c#1 ]
+  #staff[ #pedals("d c b | e f g a") c2 e | f r | fs2 e | cs1 ]
   #staff[ c,1 | f2 r | d1 | a1 ]
 ]
 ```
@@ -112,7 +112,7 @@ The `pedals` style group holds the defaults. `#set pedals(…)` changes them, an
 #show pedals: set text(style: "italic")
 #time(4/4)
 #part(harp)[
-  #staff[ #pedals("d c b | e f g a") c2 e | r2 #pedals("c# f#") r | c#2 f# ]
+  #staff[ #pedals("d c b | e f g a") c2 e | r2 #pedals("cs fs") r | cs2 fs ]
   #staff[ c,1 | R1 | a1 ]
 ]
 ```
@@ -164,14 +164,14 @@ E♭ or E♮, and an F string F♮ or F♯. For a harp tuned another way, set
 `#levers("…")` sets the levers from its point in the music on. Strings are
 spelled like notes, as in `#pedals`:
 
-- #strong[with an octave], `f#4`, one string (C4 is middle C);
-- #strong[without one], `f#`, every string of that letter.
+- #strong[with an octave], `fs4`, one string (C4 is middle C);
+- #strong[without one], `fs`, every string of that letter.
 
 ```rastrum
 #key(g, major)
 #time(4/4)
 #part(lever-harp)[
-  #staff[ g'4 a b d | r4 #levers("c#6") b c# d | #levers("cn6") c2 a | g1 ]
+  #staff[ g'4 a b d | r4 #levers("cs6") b cs d | #levers("cn6") c2 a | g1 ]
   #staff[ g,2 d' | g1 | r4 #levers("f3") fn2. | g1 ]
 ]
 ```
@@ -183,7 +183,7 @@ the command, so write it where a hand is free, often in a rest. A change to
 every string of a letter is printed as a name, F♯, between the staves.
 
 All seven letters make a full setting, printed as note names. Single strings can
-differ from the rest: `#levers("c d eb f# g a bb f4")` raises every F but the one
+differ from the rest: `#levers("c d ef fs g a bf f4")` raises every F but the one
 above middle C. As for a pedal harp, a part without a full setting before its
 first note gets one worked out from the music and the key signature, and
 `#levers(auto)` asks for one at a new section.
@@ -195,10 +195,10 @@ to move:
 warning[W0026]: C♯6 needs its lever up
  --> harp.ras:3:43
   |
-3 |   #staff[ g'4 a b d | r4 #levers("c#5") b c# d ]
+3 |   #staff[ g'4 a b d | r4 #levers("cs5") b cs d ]
   |                                           ^^ this string is C♮ here
   |
-  = help: change it before this note: `#levers("c#6")`
+  = help: change it before this note: `#levers("cs6")`
 ```
 
 A note that no lever gives, such as D♭ on a harp tuned to E♭ major, gets a
@@ -213,8 +213,8 @@ styles the names:
   columns: 3,
   table.header([Setting], [Default], [Choices]),
   [`levers.tuning`],
-  [`eb`],
-  [`c`, `f`, `bb`, `eb`, `ab`, `db`, `gb`, `cb`: the major key with every lever down],
+  [`ef`],
+  [`c`, `f`, `bf`, `ef`, `af`, `df`, `gf`, `cf`: the major key with every lever down],
   [`levers.opening`],
   [`names`],
   [`names`, `none`: how a full setting is printed],
@@ -281,7 +281,7 @@ know every sign, so explain each one in words where it first appears:
 The signs are the glyphs of the music font from U+E684 on, and
 `articulations.scale` sets their size. One sign, pedal change or lever change takes the
 options of #cross-link("/guide/adjusting.typ")[every object]:
-`#salzedo(thunder, scale: 1.3)`, `#levers("f#5", color: red)`.
+`#salzedo(thunder, scale: 1.3)`, `#levers("fs5", color: red)`.
 
 = Organ staves
 <organ-staves>

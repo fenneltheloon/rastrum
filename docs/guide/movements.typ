@@ -21,7 +21,7 @@ score per player, and each part score runs through every movement.
 ]
 
 #movement(adagio, title: "Adagio")[
-  #key(ab, major)
+  #key(af, major)
   #time(3/4)
   #part(violin1)[ c'2. | b4( a g) | a2. |. ]
   #part(cello)[ a2. | c2. | a2. |. ]
