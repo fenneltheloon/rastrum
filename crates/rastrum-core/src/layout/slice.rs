@@ -23,10 +23,10 @@
 //! What a drawing links to is numbered within the slice too; [`Origin`] turns
 //! those numbers back into the score's after the cache.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 
-use super::{notes_under, Around, BeamGroup, ChordDrawn, Engraver, Shape, SystemPlan, Unit, WholeVoice, Worked};
+use super::{notes_under, Around, BeamGroup, ChordDrawn, Engraver, Shape, SystemPlan, Unit, WholeVoice};
 use crate::instruments::ClefKind;
 use crate::model::{CondensedGroup, Event, Part, Score, Staff, StaffSources, Voice};
 use crate::pitch::Frac;
@@ -41,24 +41,23 @@ const MEASURES_BEFORE: usize = 2;
 /// the event before, which on tab looks at the one before it.
 const EVENTS_BEFORE: usize = 2;
 
-/// Draw systems, reusing those whose slice was drawn before. With each, the
-/// texts whose measured extents it asked for.
-pub(super) fn draw_systems<'p>(e: &Engraver, plans: impl IntoIterator<Item = &'p SystemPlan>) -> Vec<(SystemOut, BTreeSet<u128>)> {
+/// Draw every system, reusing those whose slice was drawn before.
+pub(super) fn draw_systems(e: &Engraver, plans: &[SystemPlan]) -> Vec<SystemOut> {
     if crate::incremental::bypassed() {
-        return plans.into_iter().map(|p| crate::measure::noting_lookups(|| e.draw_system(p))).collect();
+        return plans.iter().map(|p| e.draw_system(p)).collect();
     }
     // The measured extents reach the drawing as a tracked argument instead
     // (see `incremental::system`), so that a system depends only on its own.
     let opts = Options { text_extents: BTreeMap::new(), ..e.o.clone() };
     let settings = crate::incremental::content_hash(&(e.st, e.page, &opts));
     plans
-        .into_iter()
+        .iter()
         .map(|plan| {
             let (slice, origin) = e.slice(plan);
             let key = crate::incremental::hash128(&(settings, &slice));
-            let (mut out, asked) = crate::incremental::system(key, || slice.with_events().draw(e.st, e.page, &opts));
+            let mut out = crate::incremental::system(key, || slice.with_events().draw(e.st, e.page, &opts));
             out.links.iter_mut().for_each(|l| origin.restore(l));
-            (out, asked)
+            out
         })
         .collect()
 }
@@ -163,10 +162,29 @@ impl Slice<'_> {
 
     fn draw(self, st: &Style, page: &PageOut, o: &Options) -> SystemOut {
         let Slice { score, plan, events: _, shapes, beams, units, unit_of_measure, cue_up, chords, system_chord_bass, system_analysis, whole, octave_reach } = self;
-        // (`active` and `system_chord_widths` are only for the shapes and the
-        // spacing, which are done.)
-        let worked = Worked { shapes, beams, units, unit_of_measure, active: vec![], cue_up, chords, system_chord_widths: vec![], system_chord_bass, system_analysis, whole, octave_reach };
-        let e = Engraver::with(&score, st, page, o, std::sync::Arc::new(worked));
+        let e = Engraver {
+            s: &score,
+            st,
+            page,
+            o,
+            ed: crate::glyphs::defaults(),
+            shapes,
+            beams,
+            units,
+            unit_of_measure,
+            // Only for the shapes and the spacing, which are done.
+            active: vec![],
+            system_chord_widths: vec![],
+            cue_up,
+            hs: st.notes.notehead_scale,
+            cur: Default::default(),
+            finger_edges: Default::default(),
+            chords,
+            system_chord_bass,
+            system_analysis,
+            whole,
+            octave_reach,
+        };
         e.draw_system(&plan)
     }
 }

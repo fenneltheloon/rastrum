@@ -126,11 +126,9 @@ computation framework Typst is built on:
 
 When a score has text whose width the engraver cannot tell by itself (see
 #cross-link("/layout/text.typ", reference: <how-text-is-set>)[How text is set]), Typst measures
-that text once the layout shows which texts there are. The score is not
-evaluated or spaced again for it: only the systems with a text that turned out
-larger or smaller than estimated are drawn again. The one exception is a text
-that must fit in its bar, such as the warning before an instrument change,
-which has its movement spaced again. The measurements are memoized too.
+that text after the score is evaluated and before it is laid out. So the score
+is spaced and drawn once, with the real sizes. The measurements are memoized
+too.
 
 Four things make the reuse fine-grained:
 
@@ -171,16 +169,16 @@ cloud machine:
   columns: 4,
   table.header([], [First compile], [After editing a note], [After adding a comment]),
   [`rastrum compile`, run again each time],
-  [~350 ms],
-  [~350 ms],
-  [~350 ms],
+  [~300 ms],
+  [~300 ms],
+  [~300 ms],
   [`rastrum watch` (writes the PDF)],
-  [~350 ms],
-  [~100 ms],
-  [~75 ms],
+  [~300 ms],
+  [~90 ms],
+  [~65 ms],
   [`rastrum preview`],
-  [~310 ms],
-  [~70 ms],
+  [~240 ms],
+  [~60 ms],
   [~40 ms],
 )
 

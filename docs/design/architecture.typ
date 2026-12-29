@@ -10,7 +10,7 @@ WebAssembly. Both hand the engraving to the same Typst package, which sets the
 text and places the music on pages.
 
 #diagram(
-  alt: "The rastrum command, for editors and .ras files, and the WebAssembly plugin, for Typst documents, both call rastrum-core. It parses, evaluates and lays out a score. The engraving goes to the Typst package, which can send measured text sizes back to draw some systems again, and the Typst compiler writes the pages.",
+  alt: "The rastrum command, for editors and .ras files, and the WebAssembly plugin, for Typst documents, both call rastrum-core. It parses, evaluates and lays out a score. The Typst package measures the texts of the evaluated score and sends their sizes back for the layout. The engraving goes to the package, and the Typst compiler writes the pages.",
   width: 540,
   height: 796,
   groups: (
@@ -78,10 +78,12 @@ positioned texts, which Typst sets in the document's fonts. The host then puts
 the systems on pages.
 
 The engine has no text fonts, so it estimates how large each text is. Where the
-estimate may be wrong (markup, another font, a show rule), the Typst package
-measures the text (`measure-texts`), and the engine draws the systems it is in
-again with those widths and heights. All that comes before drawing is kept from
-the first time (`draft.rs`). See
+estimate may be wrong (markup, another font, a show rule), Typst measures the
+text between the second phase and the third. The engine lists the texts of the
+evaluated score (`layout/texts.rs`), the Typst package measures them
+(`measure-texts`), and the score is then laid out with those widths and heights.
+Each phase runs once (`draft.rs`). A text whose size the layout uses has to be in
+that list: debug builds, and so the tests, stop at one that is not. See
 #cross-link("/layout/text.typ", reference: <how-text-is-set>)[How text is set].
 
 The #cross-link("/integration/musicxml.typ")[MusicXML export] (`musicxml.rs`) starts from

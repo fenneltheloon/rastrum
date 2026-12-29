@@ -7,8 +7,7 @@
 //!
 //! Every tunable distance comes from [`Style`]; see the style reference.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::Arc;
+use std::collections::{BTreeMap, HashMap};
 
 use crate::ast::{Articulation, BarType, DynPlace, Markup, Placement, SymbolKind, TextSize};
 use crate::glyphs::{defaults, glyph, EngravingDefaults};
@@ -16,7 +15,7 @@ use crate::instruments::{Family, Notehead, StaffGrouping};
 use crate::model::{Bar, Dir, EvKind, Event, Mark, Score, Staff, TimeSig, TimeSymbol};
 use crate::pitch::{Frac, Key, FLAT_ORDER, SHARP_ORDER};
 use crate::measure::{Extent, Text};
-use crate::render::{text_width, Canvas, Drawn, Enclosure, Output, PageOut, SystemOut};
+use crate::render::{markup_dynamics, text_width, Canvas, Drawn, Enclosure, InlineGlyphs, Output, PageOut, SystemOut, TextItem};
 use crate::rules::FieldValue;
 use crate::salzedo::SignPlace;
 use crate::style::Style;
@@ -30,6 +29,7 @@ mod jamb;
 mod lines;
 mod slice;
 mod tab;
+mod texts;
 pub(crate) use tab::fret_labels;
 mod techniques;
 
@@ -558,19 +558,6 @@ struct Engraver<'a> {
     page: &'a PageOut,
     o: &'a Options,
     ed: &'static EngravingDefaults,
-    /// Notehead scale.
-    hs: f64,
-    /// The event being drawn (staff, voice, event), and the outer edges of
-    /// each event's fingerings above and below, for slurs to clear.
-    cur: std::cell::Cell<(usize, usize, usize)>,
-    finger_edges: std::cell::RefCell<HashMap<(usize, usize, usize), (f64, f64)>>,
-    w: Arc<Worked>,
-}
-
-/// What is worked out about the music before any system is drawn: how its
-/// notes look and where they go. A [`Laid`] keeps it, to draw systems again.
-#[derive(Clone, Debug, Default)]
-struct Worked {
     shapes: Vec<Vec<Vec<Shape>>>,
     beams: Vec<Vec<Vec<BeamGroup>>>,
     units: Vec<Unit>,
@@ -579,6 +566,12 @@ struct Worked {
     active: Vec<Vec<Vec<bool>>>,
     /// Per staff and measure: the stem direction of a cue there (up = true).
     cue_up: Vec<Vec<Option<bool>>>,
+    /// Notehead scale.
+    hs: f64,
+    /// The event being drawn (staff, voice, event), and the outer edges of
+    /// each event's fingerings above and below, for slurs to clear.
+    cur: std::cell::Cell<(usize, usize, usize)>,
+    finger_edges: std::cell::RefCell<HashMap<(usize, usize, usize), (f64, f64)>>,
     /// Each chord symbol of the staves' chords lines, drawn: (staff,
     /// voice, event) → the symbol, and the capo chord above it.
     chords: BTreeMap<(usize, usize, usize), (ChordDrawn, Option<ChordDrawn>)>,
@@ -595,20 +588,6 @@ struct Worked {
     /// Per staff, the first and last measure with a note under each of its
     /// `octave_lines`.
     octave_reach: Vec<Vec<Option<(usize, usize)>>>,
-}
-
-impl std::ops::Deref for Engraver<'_> {
-    type Target = Worked;
-    fn deref(&self) -> &Worked {
-        &self.w
-    }
-}
-
-impl std::ops::DerefMut for Engraver<'_> {
-    /// Only while the music is worked out: nothing else holds it then.
-    fn deref_mut(&mut self) -> &mut Worked {
-        Arc::make_mut(&mut self.w)
-    }
 }
 
 /// What drawing a system asks about the whole of a voice, worked out once
@@ -646,71 +625,32 @@ const SPLIT_MARK_WIDTH: f64 = 1.0;
 /// The least gap between two numerals, or two columns of figures.
 const ANALYSIS_GAP: f64 = 1.0;
 
-pub fn engrave(score: &Score, style: &Style, page: &PageOut, opts: &Options) -> Laid {
+pub fn engrave(score: &Score, style: &Style, page: &PageOut, opts: &Options) -> Output {
     let mut e = Engraver::new(score, style, page, opts);
-    let (plans, spaced_by) = crate::measure::noting_lookups(|| {
-        e.compute_chords();
-        e.compute_activity();
-        e.compute_shapes();
-        #[cfg(test)]
-        spacing_tests::STEMS.with(|x| *x.borrow_mut() = e.shapes.iter().map(|st| st.iter().map(|v| v.iter().map(|sh| sh.stem).collect()).collect()).collect());
-        e.compute_units();
-        // A score without parts has no staves to draw: no systems.
-        let mut plans = if score.staves.is_empty() { vec![] } else { e.break_systems() };
-        e.compute_whole();
-        e.resolve_systems(&mut plans);
-        plans
-    });
-    let (systems, drawn_by) = slice::draw_systems(&e, &plans).into_iter().unzip();
-    let out = Output {
-        width: page.line_width,
-        systems,
-        header: score.header.iter().map(|(k, v)| (k.clone(), serde_json::Value::String(v.clone()))).collect(),
-        parts: score.parts.iter().map(|p| p.name.clone()).collect(),
-        labels: vec![],
-        part_scores: vec![],
-        page: page.clone(),
-        style: style.clone(),
-        scopes: vec![],
-        movements: vec![],
-        diagnostics: vec![],
-        long_bars: e.long_bars(),
-    };
-    Laid { out, worked: e.w, plans, spaced_by, drawn_by }
+    e.compute_chords();
+    e.compute_activity();
+    e.compute_shapes();
+    #[cfg(test)]
+    spacing_tests::STEMS.with(|x| *x.borrow_mut() = e.shapes.iter().map(|st| st.iter().map(|v| v.iter().map(|sh| sh.stem).collect()).collect()).collect());
+    e.compute_units();
+    // A score without parts has no staves to draw: no systems.
+    let mut systems = if score.staves.is_empty() { vec![] } else { e.break_systems() };
+    e.compute_whole();
+    e.resolve_systems(&mut systems);
+    let long_bars = e.long_bars();
+    // Bars too wide for a system are divided first: nothing to draw yet.
+    let drawn = long_bars.is_empty() || !opts.split_bars.is_empty();
+    let mut out = Output { long_bars, ..Output::of(score, style, page) };
+    if drawn {
+        out.systems = slice::draw_systems(&e, &systems);
+    }
+    out
 }
 
-/// A score laid out, with what it takes to draw some of its systems again.
-pub struct Laid {
-    pub out: Output,
-    worked: Arc<Worked>,
-    plans: Vec<SystemPlan>,
-    /// The texts whose measured extents the spacing asked for, and those that
-    /// drawing each system did (see [`crate::measure`]).
-    spaced_by: BTreeSet<u128>,
-    drawn_by: Vec<BTreeSet<u128>>,
-}
-
-impl Laid {
-    /// Whether the music is spaced by one of the texts of `extents`.
-    pub(crate) fn spaced_by(&self, extents: &crate::measure::Extents) -> bool {
-        self.spaced_by.iter().any(|k| extents.has(*k))
-    }
-
-    /// The engraving with the measured extents in force. The spacing does not
-    /// depend on them ([`Laid::spaced_by`]), so only the systems that asked
-    /// for one are drawn again. `score`, `style`, `page` and `opts` are those
-    /// it was laid out with.
-    pub(crate) fn redrawn(&self, score: &Score, style: &Style, page: &PageOut, opts: &Options) -> Output {
-        let extents = crate::measure::current();
-        let again: Vec<usize> = (0..self.plans.len()).filter(|&i| self.drawn_by[i].iter().any(|k| extents.has(*k))).collect();
-        let e = Engraver::with(score, style, page, opts, self.worked.clone());
-        let plans: Vec<&SystemPlan> = again.iter().map(|&i| &self.plans[i]).collect();
-        let mut out = self.out.clone();
-        for (i, (system, _)) in again.into_iter().zip(slice::draw_systems(&e, plans)) {
-            out.systems[i] = system;
-        }
-        out
-    }
+/// The texts of a score whose measured extents its layout uses, worked out
+/// from the score before anything is spaced (see `texts`).
+pub(crate) fn texts(score: &Score, style: &Style, page: &PageOut, opts: &Options) -> SystemOut {
+    Engraver::new(score, style, page, opts).measured_texts()
 }
 
 /// What the engraving decides about notes and staves before anything has a
@@ -817,12 +757,28 @@ struct Prefix {
 impl<'a> Engraver<'a> {
     /// An engraver that has worked nothing out yet.
     fn new(score: &'a Score, style: &'a Style, page: &'a PageOut, opts: &'a Options) -> Engraver<'a> {
-        Engraver::with(score, style, page, opts, Default::default())
-    }
-
-    /// An engraver that knows what was worked out before.
-    fn with(score: &'a Score, style: &'a Style, page: &'a PageOut, opts: &'a Options, w: Arc<Worked>) -> Engraver<'a> {
-        Engraver { s: score, st: style, page, o: opts, ed: defaults(), hs: style.notes.notehead_scale, cur: Default::default(), finger_edges: Default::default(), w }
+        Engraver {
+            s: score,
+            st: style,
+            page,
+            o: opts,
+            ed: defaults(),
+            shapes: vec![],
+            beams: vec![],
+            units: vec![],
+            unit_of_measure: vec![],
+            active: vec![],
+            cue_up: vec![],
+            hs: style.notes.notehead_scale,
+            cur: Default::default(),
+            finger_edges: Default::default(),
+            chords: BTreeMap::new(),
+            system_chord_widths: vec![],
+            system_chord_bass: vec![],
+            system_analysis: vec![],
+            whole: vec![],
+            octave_reach: vec![],
+        }
     }
 
     fn head_w(&self, log: u8) -> f64 {
@@ -1576,8 +1532,8 @@ impl<'a> Engraver<'a> {
                     continue;
                 }
                 let g = glyph(if e.kind == EvKind::MeasureRest { "restWhole" } else { rest_glyph(e.log) });
-                let half = 0.5 * self.hs;
                 let sh = &mut self.shapes[si][vi][ei];
+                let half = 0.5 * self.hs;
                 if upper {
                     let top = ypos(hi) - half;
                     // need ypos(pos) - bbox[1] <= top - pad
@@ -3027,21 +2983,14 @@ impl<'a> Engraver<'a> {
         let mut norm = Canvas::new();
         norm.append(sys, 0.0, -top);
         let svg = norm.to_svg(width, 0.0, height, self.o.embed_text, &self.st.text.font);
-        let mut dynamics = std::collections::BTreeMap::new();
-        let mut glyphs = std::collections::BTreeMap::new();
-        for t in norm.texts.iter().filter(|t| t.markup) {
-            if SymbolKind::is_role(t.role) {
-                for g in t.text.split("#cs-glyph(\"").skip(1).filter_map(|r| r.split('"').next()) {
-                    glyphs.entry(g.to_string()).or_insert_with(|| inline_glyph(g));
-                }
-                continue;
-            }
-            for d in crate::render::markup_dynamics(&t.text) {
-                dynamics.entry(d.to_string()).or_insert_with(|| inline_dynamic(d, self.st.dynamics.scale));
+        let mut glyphs = BTreeMap::new();
+        for t in norm.texts.iter().filter(|t| t.markup && SymbolKind::is_role(t.role)) {
+            for g in t.text.split("#cs-glyph(\"").skip(1).filter_map(|r| r.split('"').next()) {
+                glyphs.entry(g.to_string()).or_insert_with(|| inline_glyph(g));
             }
         }
         SystemOut {
-            dynamics,
+            dynamics: named_dynamics(&norm.texts, self.st.dynamics.scale),
             glyphs,
             width,
             height,
@@ -5388,7 +5337,7 @@ impl<'a> Engraver<'a> {
             let bar_x = (v.dyn_line == Some(DynPlace::Between) && ends && eb.measure > m_first && self.s.measures[eb.measure].start == eb.time).then(|| self.barline_x_before(plan, eb.measure));
             let xb = bar_x.filter(|x| (xb - x).abs() < 1.2).map_or(xb, |x| x - 0.4);
             let yc = dyn_y - DYNAMIC_MIDDLE + lane * if dyn_below { dy.hairpin_lane_gap } else { -dy.hairpin_lane_gap };
-            let text_form = h.look.as_ref().is_some_and(|l| l.form.as_deref().unwrap_or(&sty.cresc.form) == "text");
+            let text_form = lines::cresc_in_text(h, &sty.cresc);
             if text_form {
                 // *cresc. - - -*: words and a line, which may be short.
                 let span = lines::CrescPlace { si, vi, hi, xa, xb, yc, starts, ends, x_end, m_first, m_last };
@@ -5782,7 +5731,7 @@ impl<'a> Engraver<'a> {
                 let size = ts.expression_size;
                 let start_text = match (&l.spec.text, starts) {
                     (Some(t), true) => Some(t.clone()),
-                    (Some(t), false) if lst.continuation_text => Some(crate::ast::LineText { text: format!("({})", t.text), markup: t.markup }),
+                    (Some(t), false) if lst.continuation_text => Some(lines::continued(t)),
                     _ => None,
                 };
                 let end_text = l.spec.end_text.clone().filter(|_| ends);
@@ -5852,7 +5801,7 @@ impl<'a> Engraver<'a> {
         for (vi, v) in st.voices.iter().enumerate() {
             for (n, l) in v.text_lines.iter().enumerate() {
                 let Some((xa, xb, label, ends_here)) = self.text_line_extent(plan, si, vi, l, techniques::Extent { m_first, m_last, x0, x_end }) else { continue };
-                let size = if l.role == "sul" || l.role == "barre" { ts.expression_size } else { sty.techniques.size };
+                let size = self.text_line_size(l);
                 let t = Text::plain(l.role, l.scope, &label, size).extent();
                 let lw = t.width;
                 let y = clear(xa, xb.max(xa + lw), t, above_at(c, xa, xb.max(xa + lw), t.lower(size)), true);
@@ -5901,13 +5850,7 @@ impl<'a> Engraver<'a> {
                         "below" => true,
                         _ => st.place.as_ref().map_or(st.index_in_part, |p| p.row) == 0,
                     };
-                    let show = match p.show.as_deref() {
-                        Some(sh) => sh,
-                        None if p.full() && !p.generated && ps.opening == "names" => "names",
-                        None if p.full() && (p.generated || ps.opening == "diagram") => "diagram",
-                        None if ps.changes == "diagram" => "diagram",
-                        None => "names",
-                    };
+                    let show = texts::pedals_shown(p, ps);
                     let size = ts.expression_size;
                     let scope = p.scope;
                     let from = c.boxes.len();
@@ -5940,19 +5883,7 @@ impl<'a> Engraver<'a> {
                             gx += k;
                         }
                     } else if show != "none" {
-                        let name = |step: u8| -> Option<String> {
-                            let a = p.pedals[step as usize]?;
-                            Some(format!("{}{}", crate::model::step_letter(step), match a { -1 => "♭", 1 => "♯", _ => "♮" }))
-                        };
-                        let feet = |steps: &[u8]| steps.iter().filter_map(|s| name(*s)).collect::<Vec<_>>().join(" ");
-                        let left = feet(&crate::model::HARP_LEFT_FOOT);
-                        let right = feet(&crate::model::HARP_RIGHT_FOOT);
-                        let lines: Vec<String> = if ps.stack == "feet" {
-                            // Right foot above the left foot, whichever side.
-                            [right, left].into_iter().filter(|t| !t.is_empty()).collect()
-                        } else {
-                            vec![[left, right].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" ")]
-                        };
+                        let lines = texts::pedal_names(p, ps);
                         let enc = p.enclosure.as_deref().unwrap_or(ps.enclosure.as_str());
                         // Lines stack outwards from the staff: the inner one first.
                         let order: Vec<&String> = if below { lines.iter().collect() } else { lines.iter().rev().collect() };
@@ -5999,22 +5930,11 @@ impl<'a> Engraver<'a> {
                     let show = d.show.as_deref().unwrap_or(ds.show.as_str());
                     let k = ds.scale;
                     let size = ts.expression_size;
-                    let groups: Vec<String> = if d.digits.len() == 9 {
-                        vec![d.digits[..2].iter().map(|n| n.to_string()).collect(), d.digits[2..6].iter().map(|n| n.to_string()).collect(), d.digits[6..].iter().map(|n| n.to_string()).collect()]
-                    } else {
-                        vec![d.digits.iter().map(|n| n.to_string()).collect()]
-                    };
-                    let label = match d.manual.as_str() {
-                        "lower" => "Lower",
-                        "pedal" => "Pedal",
-                        _ => "",
-                    };
-                    let numbers = groups.join(" ");
+                    let (text, label) = texts::drawbar_texts(d, show);
                     let (bw, gap, unit) = (0.7 * k, 0.25 * k, 0.45 * k);
                     let dw = d.digits.len() as f64 * (bw + gap) - gap;
                     let dh = 8.0 * unit + 0.15 * k;
                     let draw_diagram = show != "numbers";
-                    let text = if show == "numbers" || !draw_diagram { if label.is_empty() { numbers.clone() } else { format!("{label}: {numbers}") } } else if show == "both" { numbers.clone() } else { String::new() };
                     // From the staff outwards: the numbers, the diagram, its label.
                     if !text.is_empty() {
                         let t = Text::plain("drawbars", d.scope, &text, size).extent();
@@ -6047,7 +5967,7 @@ impl<'a> Engraver<'a> {
                                 }
                             }
                         }
-                        if !label.is_empty() && show != "numbers" {
+                        if !label.is_empty() {
                             let t = Text::plain("drawbars", d.scope, label, size).extent();
                             let y = clear(x, x + t.width, t, above_at(c, x, x + t.width, t.lower(size)).min(top - 0.3 - t.lower(size)), true);
                             c.text_in(d.scope, x, y, label, size, "start", "normal", "drawbars");
@@ -6391,7 +6311,7 @@ impl<'a> Engraver<'a> {
                             c.glyph_scaled("metAugmentationDot", tx, y - 0.1, sc, sc);
                             tx += 0.6 * sc;
                         }
-                        let s = format!(" = {bpm}{}", if paren { ")" } else { "" });
+                        let s = texts::metronome_number(bpm, paren);
                         c.text(tx + 0.1, y, s, size * 0.9, "start", "normal", "metronome");
                     }
                     (c.scope, c.fields) = outer;
@@ -6553,7 +6473,7 @@ impl<'a> Engraver<'a> {
         let fields = tempo_fields(tp);
         let word = tp.text.as_ref().map(|t| Text::plain("tempo", tp.scope, t, size).with(&fields).styled("bold").extent().below);
         let number = tp.beat.as_ref().and(tp.bpm.as_ref()).map(|bpm| {
-            let s = format!(" = {bpm}{}", if tp.paren { ")" } else { "" });
+            let s = texts::metronome_number(bpm, tp.paren);
             Text::plain("metronome", tp.scope, &s, size * 0.9).with(&fields).extent().below
         });
         word.into_iter().chain(number).reduce(f64::max).map_or(size * 0.25, |b| if word.is_none() { b + size * 0.025 } else { b })
@@ -6571,7 +6491,7 @@ impl<'a> Engraver<'a> {
                     let g = glyph(metronome_glyph(beat.log));
                     w += g.advance.max(g.width()) * ms.metronome_scale + 0.6 * beat.dots as f64;
                     let number = |t: &str| Text::plain("metronome", tp.scope, t, ts.tempo_size * 0.9).with(&fields).width();
-                    w += if tp.paren { number("(") + number(&format!(" = {bpm})")) } else { number(&format!(" = {bpm}")) } + 0.3;
+                    w += if tp.paren { number("(") } else { 0.0 } + number(&texts::metronome_number(bpm, tp.paren)) + 0.3;
                 }
                 w
             }
@@ -6625,6 +6545,13 @@ fn dyn_line_below(v: &crate::model::Voice, staff_below: bool) -> bool {
         Some(DynPlace::Below | DynPlace::Between) => true,
         Some(DynPlace::Auto) | None => staff_below,
     }
+}
+
+/// The dynamics that markup texts name (`#p`), by name.
+fn named_dynamics(texts: &[TextItem], scale: f64) -> BTreeMap<String, InlineGlyphs> {
+    let named = texts.iter().filter(|t| t.markup && !SymbolKind::is_role(t.role)).flat_map(|t| markup_dynamics(&t.text));
+    let names: std::collections::BTreeSet<&str> = named.collect();
+    names.into_iter().map(|d| (d.to_string(), inline_dynamic(d, scale))).collect()
 }
 
 fn markup_style(m: &Markup) -> &'static str {

@@ -262,6 +262,15 @@ pub fn engrave_project(src: &str, loader: Loader, opts: &Options) -> Result<Outp
     glyphs::with_font(music_font(opts), || incremental::engrave(&incremental::SourceWorld { main: src, loader }, opts))
 }
 
+/// A project evaluated but not laid out, for a host that measures its texts
+/// before it engraves (see [`measure`]): the engraving without its music. Each
+/// movement that has music has one system, which holds the texts to measure
+/// and nothing else. Glyphs that the music font lacks are not reported.
+/// Engraving the project next evaluates nothing again.
+pub fn outline_project(src: &str, loader: Loader, opts: &Options) -> Result<Output, Vec<Diagnostic>> {
+    glyphs::with_font(music_font(opts), || incremental::outline(&incremental::SourceWorld { main: src, loader }, opts))
+}
+
 /// The music font of these options: the loaded font they name, else Bravura.
 fn music_font(opts: &Options) -> &'static glyphs::MusicFont {
     opts.music_font.as_deref().and_then(glyphs::by_key).unwrap_or_else(glyphs::bravura)
@@ -422,19 +431,6 @@ pub(crate) fn check_long_output(doc: &ast::Document, score: &model::Score, sourc
         let style = resolve_style(&doc, sources, &opts, &mut vec![]);
         check_long_system(&doc, score, &style, sources, &opts, diags);
     }
-}
-
-/// The score built again with its bars too wide for a system divided
-/// between systems, when the first layout found any (`layout.split-long-bars`).
-/// `build` builds it with the options given (its diagnostics were reported
-/// by the first build).
-pub(crate) fn split_long_bars(out: &Output, opts: &Options, build: impl FnOnce(&Options) -> model::Built) -> Option<model::Built> {
-    if out.long_bars.is_empty() {
-        return None;
-    }
-    let mut o = opts.clone();
-    o.split_bars.extend(out.long_bars.iter().copied());
-    Some(build(&o))
 }
 
 /// A part score's `instrument` header field, when the file gives none: the

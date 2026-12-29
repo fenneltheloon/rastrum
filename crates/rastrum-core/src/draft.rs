@@ -1,20 +1,20 @@
-//! A project evaluated and laid out by estimates of its texts' extents.
+//! A project evaluated, ready to be laid out.
 //!
 //! Only Typst can tell how much room some texts take (see
-//! [`measure`](crate::measure)), and it needs a layout to know which texts
-//! there are. A [`Draft`] keeps all that was worked out for that layout, so
-//! that finishing it with the measured extents costs only the systems whose
-//! texts turned out larger or smaller.
+//! [`measure`](crate::measure)), and it has to know which texts there are. A
+//! [`Draft`] is all that is worked out before anything has a place on the
+//! page: it lists those texts, and is laid out and drawn once they are
+//! measured.
 
 use std::collections::BTreeMap;
 
 use crate::ast::Document;
-use crate::incremental::Parsed;
-use crate::measure::{Estimated, Extent, Setting};
-use crate::render::{Output, PageOut};
+use crate::incremental::{self, Parsed};
+use crate::measure::{checking_lookups, extents_of, Extent};
+use crate::render::{Output, PageOut, SystemOut};
 use crate::source::Sources;
 use crate::style::Style;
-use crate::{codes, diagnostic, model, render, rules, work, Diagnostic, Options};
+use crate::{codes, diagnostic, layout, model, render, rules, work, Diagnostic, Options};
 
 pub(crate) struct Draft {
     kind: Kind,
@@ -22,25 +22,72 @@ pub(crate) struct Draft {
     opts: Options,
 }
 
+/// What finishes a draft.
+#[derive(Clone, Copy)]
+pub(crate) struct Finish<'a> {
+    /// The sources of the project the draft was made from.
+    pub sources: &'a Sources,
+    /// The texts' measured extents.
+    pub extents: &'a BTreeMap<String, Extent>,
+}
+
 enum Kind {
     Score(Box<ScoreDraft>),
     Work(Box<work::Draft>),
 }
 
+/// An evaluated score and what it is laid out with.
+pub(crate) struct Evaluated {
+    pub score: model::Built,
+    pub style: Style,
+    pub page: PageOut,
+    pub opts: Options,
+    /// The document it was built from.
+    pub doc: Document,
+    /// The texts to measure.
+    texts: SystemOut,
+}
+
+impl Evaluated {
+    pub fn new(score: model::Built, doc: Document, style: Style, page: PageOut, opts: Options) -> Self {
+        let texts = layout::texts(&score, &style, &page, &opts);
+        Evaluated { score, style, page, opts, doc, texts }
+    }
+
+    /// The engraving, or without `finish` its outline: the texts to measure as
+    /// those of one system. `scope` is where the score's rule scopes start in
+    /// the output's.
+    pub fn output(&self, finish: Option<Finish>, scope: u32) -> Output {
+        let Evaluated { score, style, page, opts, doc, texts } = self;
+        let Some(Finish { sources, extents }) = finish else {
+            return Output { systems: vec![texts.clone()], ..Output::of(score, style, page) };
+        };
+        let mut opts = Options { text_extents: extents_of(&texts.texts, extents, scope), ..opts.clone() };
+        let mut out = checking_lookups(&texts.texts, || incremental::layout(score, style, page, &opts));
+        if out.long_bars.is_empty() {
+            render::resolve_links(&mut out.systems, score, sources);
+            return out;
+        }
+        // Bars too wide for a system (`layout.split-long-bars`): the score is
+        // built again with them divided. (The first build reported its
+        // diagnostics.)
+        opts.split_bars.extend(out.long_bars.iter().copied());
+        let score = model::build(sources, doc, &opts, style, &mut vec![]);
+        out = checking_lookups(&texts.texts, || incremental::layout(&score, style, page, &opts));
+        render::resolve_links(&mut out.systems, &score, sources);
+        out
+    }
+}
+
 /// A score without movements.
 struct ScoreDraft {
-    /// The document, options and style of the output asked for.
-    doc: Document,
-    opts: Options,
-    style: Style,
-    page: PageOut,
-    estimated: Estimated,
+    score: Evaluated,
     part_scores: Vec<String>,
     diags: Vec<Diagnostic>,
 }
 
 impl Draft {
-    /// Evaluate and lay out a parsed project. `opts` has no measured extents.
+    /// Evaluate a parsed project. `opts` has no measured extents.
     pub fn new(parsed: &Parsed, opts: &Options) -> Result<Draft, Vec<Diagnostic>> {
         let (doc, sources) = (&parsed.doc, &parsed.sources);
         let mut diags = parsed.diags.clone();
@@ -59,12 +106,12 @@ impl Draft {
         Ok(Draft { kind, opts })
     }
 
-    /// The engraving, with the texts' measured extents. `sources` are those
-    /// of the project it was made from.
-    pub fn output(&self, sources: &Sources, extents: &BTreeMap<String, Extent>) -> Output {
+    /// The engraving, or without `finish` its outline (see
+    /// [`outline_project`](crate::outline_project)).
+    pub fn output(&self, finish: Option<Finish>) -> Output {
         let mut out = match &self.kind {
-            Kind::Score(d) => d.output(sources, extents),
-            Kind::Work(d) => d.output(sources, extents),
+            Kind::Score(d) => d.output(finish),
+            Kind::Work(d) => d.output(finish),
         };
         crate::part_name_header(&mut out, &self.opts);
         crate::room_for_page_text(&mut out);
@@ -96,21 +143,20 @@ impl ScoreDraft {
             return Err(diags);
         }
         let page = crate::page_for(&style, &opts, score.staves.len());
-        let with = Setting { style: &style, page: &page, opts: &opts };
-        let estimated = Estimated::new(score, with, |o| model::build(sources, &doc, o, &style, &mut vec![]));
-        Ok(ScoreDraft { part_scores: crate::part_scores(whole), doc, opts, style, page, estimated, diags })
+        Ok(ScoreDraft { score: Evaluated::new(score, doc, style, page, opts), part_scores: crate::part_scores(whole), diags })
     }
 
-    fn output(&self, sources: &Sources, extents: &BTreeMap<String, Extent>) -> Output {
-        let ScoreDraft { doc, opts, style, page, .. } = self;
-        let (mut out, score) = self.estimated.output(Setting { style, page, opts }, extents, 0, |o| model::build(sources, doc, o, style, &mut vec![]));
-        render::resolve_links(&mut out.systems, &score, sources);
+    fn output(&self, finish: Option<Finish>) -> Output {
+        let doc = &self.score.doc;
+        let mut out = self.score.output(finish, 0);
         out.scopes = rules::flatten(&crate::base_rules(doc), &doc.scopes);
         rules::resolve_fields(&mut out);
         out.labels = doc.parts.iter().map(|p| p.handle.clone()).collect();
         out.part_scores = self.part_scores.clone();
         out.diagnostics = self.diags.clone();
-        crate::check_missing_glyphs(&mut out, doc, sources, opts);
+        if let Some(Finish { sources, .. }) = finish {
+            crate::check_missing_glyphs(&mut out, doc, sources, &self.score.opts);
+        }
         out
     }
 }

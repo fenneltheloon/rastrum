@@ -667,6 +667,11 @@ impl Engraver<'_> {
         }
     }
 
+    /// The size of a text line's label.
+    pub(super) fn text_line_size(&self, l: &TextLine) -> f64 {
+        if l.role == "sul" || l.role == "barre" { self.st.text.expression_size } else { self.st.techniques.size }
+    }
+
     /// One text line of a technique from `xa` to `xb`, its text's baseline at `y`.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_technique_line(&self, c: &mut Canvas, l: &TextLine, label: String, xa: f64, xb: f64, y: f64, ends: bool) {
@@ -723,9 +728,14 @@ impl Engraver<'_> {
             self.ex(plan, si, vi, l.end) + self.shapes[si][vi][l.end].head_w
         };
         let label = self.text_line_label(l);
-        let label = if starts || label.is_empty() { label } else { format!("({label})") };
+        let label = if starts || label.is_empty() { label } else { continued(&label) };
         Some((xa, xb.max(xa + 0.5), label, ends))
     }
+}
+
+/// A label said again after a system break.
+pub(super) fn continued(label: &str) -> String {
+    format!("({label})")
 }
 
 #[cfg(test)]

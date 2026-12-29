@@ -7,11 +7,9 @@
 //! starts, what its heading says and whether it is tacet. Parts keep their
 //! labels across movements, so a part score runs through every movement.
 
-use std::collections::BTreeMap;
-
 use crate::ast::{self, Command, Document, Item, PartDef, StaffDef};
 use crate::model;
-use crate::measure::{Estimated, Extent, Setting};
+use crate::draft::{Evaluated, Finish};
 use crate::render::{LineFx, MovementOut, Output, PageOut};
 use crate::source::Sources;
 use crate::style::Style;
@@ -230,18 +228,11 @@ struct Built {
     tacet_list: Option<String>,
     /// The rules its texts start with (see [`crate::base_rules`]).
     rules: Vec<crate::rules::RuleOut>,
-    /// The movement's document, to build it again with long bars divided.
+    /// The document its score was built from.
     doc: Option<Document>,
     handle: Option<String>,
     title: Option<String>,
     header: Vec<(String, String)>,
-}
-
-impl Built {
-    /// Build its score again with other options.
-    fn build(&self, sources: &Sources, opts: &Options) -> model::Built {
-        model::build(sources, self.doc.as_ref().expect("a movement with music has its document"), opts, &self.style, &mut vec![])
-    }
 }
 
 /// Build every selected movement's score. Errors go to `diags`.
@@ -363,11 +354,11 @@ pub(crate) fn engravings(doc: &Document, sources: &Sources, opts: &Options, diag
     built.into_iter().filter_map(|b| b.score.map(|s| (b.index + 1, s, b.style, b.opts))).collect()
 }
 
-/// A work with movements, evaluated and laid out by estimates (see
-/// [`crate::draft`]): every selected movement, one after another.
+/// A work with movements, evaluated (see [`crate::draft`]): every selected
+/// movement, one after another.
 pub(crate) struct Draft {
-    /// The movements, each laid out on its page (`None`: tacet).
-    built: Vec<(Built, Option<(PageOut, Estimated)>)>,
+    /// The movements, with the score of each (`None`: tacet).
+    built: Vec<(Built, Option<Evaluated>)>,
     roster: Vec<PartDef>,
     /// The work's own document (without music), options and style.
     doc: Document,
@@ -382,7 +373,7 @@ pub(crate) struct Draft {
 }
 
 impl Draft {
-    /// Evaluate the movements and lay them out by estimates.
+    /// Evaluate the movements.
     pub fn new(doc: &Document, sources: &Sources, opts: &Options, mut diags: Vec<Diagnostic>) -> Result<Draft, Vec<Diagnostic>> {
         let Some((built, roster)) = build_all(doc, sources, opts, &mut diags) else { return Err(diags) };
         if diags.iter().any(|d| d.is_error()) {
@@ -402,20 +393,20 @@ impl Draft {
         let built = built
             .into_iter()
             .map(|mut b| {
-                let estimated = b.score.take().map(|score| {
+                let score = b.score.take().map(|score| {
                     let pg = crate::page_for(&b.style, &b.opts, max_staves);
                     let pg = PageOut { staff_space_mm: page.staff_space_mm, line_width: page.line_width, ..pg };
-                    let estimated = Estimated::new(score, Setting { style: &b.style, page: &pg, opts: &b.opts }, |o| b.build(sources, o));
-                    (pg, estimated)
+                    let doc = b.doc.take().expect("a movement with music has its document");
+                    Evaluated::new(score, doc, b.style.clone(), pg, b.opts.clone())
                 });
-                (b, estimated)
+                (b, score)
             })
             .collect();
         Ok(Draft { built, roster, doc: wd, opts: wo, style: base_style, page, scopes: doc.scopes.clone(), part_scores: crate::part_scores(doc), part_score: opts.is_part_score(), diags })
     }
 
-    /// The engraving, with the texts' measured extents.
-    pub fn output(&self, sources: &Sources, extents: &BTreeMap<String, Extent>) -> Output {
+    /// The engraving, or without `finish` its outline.
+    pub fn output(&self, finish: Option<Finish>) -> Output {
         let Draft { built, roster, doc: wd, opts, page, .. } = self;
         let mut out = Output {
             width: page.line_width,
@@ -432,9 +423,9 @@ impl Draft {
             long_bars: vec![],
         };
         let mut prev_attacca = false;
-        for (b, estimated) in built {
+        for (b, score) in built {
             let st = &b.style.movements;
-            let tacet = estimated.is_none();
+            let tacet = score.is_none();
             if tacet && st.tacet == "omit" {
                 continue;
             }
@@ -442,10 +433,8 @@ impl Draft {
             // This movement's scopes follow those before it.
             let scope = out.scopes.len() as u32;
             out.scopes.extend(crate::rules::flatten(&b.rules, &self.scopes));
-            if let Some((pg, estimated)) = estimated {
-                let with = Setting { style: &b.style, page: pg, opts: &b.opts };
-                let (mut o, score) = estimated.output(with, extents, scope, |oo| b.build(sources, oo));
-                crate::render::resolve_links(&mut o.systems, &score, sources);
+            if let Some(score) = score {
+                let o = score.output(finish, scope);
                 for p in &o.parts {
                     if !out.parts.contains(p) {
                         out.parts.push(p.clone());
@@ -490,7 +479,9 @@ impl Draft {
         }
         crate::rules::resolve_fields(&mut out);
         out.diagnostics = self.diags.clone();
-        crate::check_missing_glyphs(&mut out, wd, sources, opts);
+        if let Some(Finish { sources, .. }) = finish {
+            crate::check_missing_glyphs(&mut out, wd, sources, opts);
+        }
         out
     }
 }

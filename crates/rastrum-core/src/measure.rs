@@ -7,34 +7,28 @@
 //! `#h(1em)`, nested functions), and show rules that change the size, put the
 //! text in a frame or replace it. Only the host, Typst, can tell how much room
 //! those take ([`Extent`]). So a host that
-//! wants texts to clear each other engraves twice:
+//! wants texts to clear each other goes in two steps:
 //!
-//! 1. Engrave, and ask [`text_requests`] which texts to measure: those whose
-//!    estimate cannot be relied on.
-//! 2. Measure them as they will be typeset, and engrave again with the extents
-//!    in [`Options::text_extents`](crate::Options::text_extents).
+//! 1. Have the score evaluated ([`crate::outline_project`]), and ask
+//!    [`text_requests`] which of its texts to measure: those whose estimate
+//!    cannot be relied on. Nothing is spaced or drawn for this.
+//! 2. Measure them as they will be typeset, and engrave with the extents in
+//!    [`Options::text_extents`](crate::Options::text_extents).
 //!
-//! The score is parsed, evaluated, spaced and broken into systems once: the
-//! second engraving starts from the layout of the first (see `Estimated`) and
-//! draws again only the systems with a text whose extent differs from its
-//! estimate. Only a text that the spacing makes room for (an instrument
-//! change, which must fit in its bar) has the score spaced again.
+//! The score is parsed and evaluated for the first step, and spaced, broken
+//! into systems and drawn for the second, each once.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
-use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
 use crate::incremental::hash128;
-use crate::layout::Laid;
-use crate::model::Built;
-use crate::render::{markup_plain, text_width, InlineGlyphs, Output, PageOut, TextItem};
+use crate::render::{markup_plain, text_width, InlineGlyphs, Output, TextItem};
 use crate::rules::{FieldValue, RuleOut};
 use crate::style::Style;
-use crate::Options;
 
 /// Roles whose layout does not use measured extents: the spacing of the music
 /// is worked out from estimates (lyrics, chord symbols, names), or the text
@@ -42,10 +36,6 @@ use crate::Options;
 const ESTIMATED: &[&str] = &[
     "lyric", "chord", "numeral", "figured-bass", "name", "measure-number", "tuplet", "count", "tab", "tuning", "volta", "ottava", "fingering", "pluck", "string-number", "bend", "slide", "slur-letter", "tacet",
 ];
-
-/// Extents closer to the estimate than this (in staff spaces) change nothing
-/// worth laying out again.
-const TOLERANCE: f64 = 0.05;
 
 /// The room a text takes, in staff spaces: its width, and its reach above and
 /// below its baseline (that of its first line). As JSON, `[width, above, below]`.
@@ -98,10 +88,6 @@ impl Extent {
     fn is_finite(&self) -> bool {
         <[f64; 3]>::from(*self).iter().all(|v| v.is_finite())
     }
-
-    fn differs(&self, o: &Extent) -> bool {
-        <[f64; 3]>::from(*self).iter().zip(<[f64; 3]>::from(*o)).any(|(a, b)| (a - b).abs() > TOLERANCE)
-    }
 }
 
 /// A text as it is typeset: everything its extent depends on.
@@ -149,8 +135,9 @@ impl<'a> Text<'a> {
         Text { markup: t.markup, ..Text::plain(role, scope, &t.text, size) }
     }
 
+    /// Its name among the measured texts, if its layout uses its real extent.
     pub(crate) fn key(&self) -> Option<u128> {
-        (!ESTIMATED.contains(&self.role)).then(|| hash128(&(self.role, self.style, self.scope, self.text, self.markup, self.args, self.size.to_bits(), self.framed, self.fields)))
+        (!self.text.is_empty() && !ESTIMATED.contains(&self.role)).then(|| hash128(&(self.role, self.style, self.scope, self.text, self.markup, self.args, self.size.to_bits(), self.framed, self.fields)))
     }
 
     pub fn estimate(&self) -> f64 {
@@ -169,6 +156,8 @@ impl<'a> Text<'a> {
 
     /// The extent the host measured, if it did.
     pub fn measured(&self) -> Option<Extent> {
+        #[cfg(debug_assertions)]
+        self.assert_listed();
         let extents = current();
         let noting = LOOKUPS.with(|l| l.borrow().is_some());
         if extents.0.is_empty() && !noting {
@@ -177,6 +166,17 @@ impl<'a> Text<'a> {
         let key = self.key()?;
         LOOKUPS.with(|l| l.borrow_mut().as_mut().map(|l| l.insert(key)));
         extents.0.get(&key).copied()
+    }
+
+    /// Stop at a text that the host was not asked to measure: it has to be in
+    /// `layout::texts` too.
+    #[cfg(debug_assertions)]
+    fn assert_listed(&self) {
+        LISTED.with(|l| {
+            if let (Some(l), Some(key)) = (&*l.borrow(), self.key()) {
+                assert!(l.contains(&key), "a text to measure that `layout::texts` does not list: {self:?}");
+            }
+        });
     }
 
     /// The measured extent, else the estimate, in staff spaces.
@@ -201,16 +201,12 @@ impl Extents {
     }
 }
 
-impl Extents {
-    /// Whether the text was measured.
-    pub fn has(&self, key: u128) -> bool {
-        self.0.contains_key(&key)
-    }
-}
-
 thread_local! {
     /// The measured extents of the layout running on this thread.
     static EXTENTS: RefCell<Extents> = RefCell::default();
+    /// The texts that were to be measured, while a layout is checked.
+    #[cfg(debug_assertions)]
+    static LISTED: RefCell<Option<BTreeSet<u128>>> = const { RefCell::new(None) };
     /// The texts looked up in them, while that is noted.
     static LOOKUPS: RefCell<Option<BTreeSet<u128>>> = const { RefCell::new(None) };
 }
@@ -227,6 +223,18 @@ pub(crate) fn noting_lookups<R>(f: impl FnOnce() -> R) -> (R, BTreeSet<u128>) {
     let r = f();
     let asked = LOOKUPS.with(|l| l.take());
     (r, asked.unwrap_or_default())
+}
+
+/// Lay out with `f` a score whose texts to measure are `texts`, and with debug
+/// assertions check that it asks for no others.
+pub(crate) fn checking_lookups<R>(texts: &[TextItem], f: impl FnOnce() -> R) -> R {
+    #[cfg(debug_assertions)]
+    LISTED.with(|l| l.replace(Some(texts.iter().filter_map(|t| Some(t.probe?.0)).collect())));
+    let _ = texts;
+    let r = f();
+    #[cfg(debug_assertions)]
+    LISTED.with(|l| l.take());
+    r
 }
 
 fn name(key: u128) -> String {
@@ -254,95 +262,22 @@ fn request_key(t: &TextItem, scope: u32) -> Option<u128> {
     Text { role: t.role, style: t.style, scope: own + scope, text: &t.text, markup: t.markup, args: &t.args, size: t.size, framed: t.enclosure.is_some(), fields: &t.fields }.key()
 }
 
-/// A score laid out by the estimates, to finish once its texts are measured.
-pub(crate) struct Estimated {
-    score: Built,
-    laid: Arc<Laid>,
-    /// The score built again with its long bars divided between systems,
-    /// when the first layout found any (see [`crate::split_long_bars`]).
-    split: Option<(Built, Arc<Laid>)>,
-}
-
-/// What a score is laid out with.
-#[derive(Clone, Copy)]
-pub(crate) struct Setting<'a> {
-    pub style: &'a Style,
-    pub page: &'a PageOut,
-    /// Without measured extents.
-    pub opts: &'a Options,
-}
-
-impl Setting<'_> {
-    fn layout(&self, score: &Built) -> Arc<Laid> {
-        crate::incremental::layout(score, self.style, self.page, self.opts)
-    }
-
-    /// The layout with the measured extents that matter to it, if any do.
-    fn measured(&self, score: &Built, laid: &Laid, own: Option<BTreeMap<String, Extent>>) -> Output {
-        let Some(own) = own else { return laid.out.clone() };
-        with_extents(&own, || {
-            // (Without the caches, the long way, which the tests compare with.)
-            if laid.spaced_by(&current()) || crate::incremental::bypassed() {
-                let opts = Options { text_extents: own.clone(), ..self.opts.clone() };
-                return crate::incremental::layout(score, self.style, self.page, &opts).out.clone();
-            }
-            laid.redrawn(score, self.style, self.page, self.opts)
-        })
-    }
-}
-
-impl Estimated {
-    /// Lay out `score`. `build` builds it again with other options.
-    pub fn new(score: Built, with: Setting, build: impl FnOnce(&Options) -> Built) -> Self {
-        let laid = with.layout(&score);
-        let split = crate::split_long_bars(&laid.out, with.opts, build).map(|s| {
-            let laid = with.layout(&s);
-            (s, laid)
-        });
-        Estimated { score, laid, split }
-    }
-
-    /// The engraving with the host's measured extents where they differ from
-    /// the estimates, and the score it shows. `scope` is where the score's
-    /// rule scopes start in the output's.
-    pub fn output(&self, with: Setting, extents: &BTreeMap<String, Extent>, scope: u32, build: impl FnOnce(&Options) -> Built) -> (Output, Built) {
-        let own = differing(&self.laid.out, extents, scope);
-        // Which bars are too long goes by the spacing, which few texts change.
-        let respaced = own.as_ref().is_some_and(|own| with_extents(own, || self.laid.spaced_by(&current())));
-        if let Some((score, laid)) = self.split.as_ref().filter(|_| !respaced) {
-            return (with.measured(score, laid, differing(&laid.out, extents, scope)), score.clone());
-        }
-        let out = with.measured(&self.score, &self.laid, own);
-        match respaced.then(|| crate::split_long_bars(&out, with.opts, build)).flatten() {
-            Some(score) => {
-                let laid = with.layout(&score);
-                (with.measured(&score, &laid, differing(&laid.out, extents, scope)), score)
-            }
-            None => (out, self.score.clone()),
-        }
-    }
-}
-
-/// The measured extents of the texts of `out`, laid out by the estimates, by
-/// the keys its layout asks for. `None` if none differs from its estimate.
+/// The host's measured extents of a score's `texts`, by the keys its layout
+/// asks for. `scope` is where the score's rule scopes start in the output's.
 ///
 /// Only this score's texts, so that a text changed in another movement leaves
 /// this one's cached layout valid.
-fn differing(out: &Output, extents: &BTreeMap<String, Extent>, scope: u32) -> Option<BTreeMap<String, Extent>> {
+pub(crate) fn extents_of(texts: &[TextItem], extents: &BTreeMap<String, Extent>, scope: u32) -> BTreeMap<String, Extent> {
     if extents.is_empty() {
-        return None;
+        return BTreeMap::new();
     }
-    let mut own = BTreeMap::new();
-    let mut differs = false;
-    for t in out.systems.iter().flat_map(|s| &s.texts) {
-        let (Some((key, size)), Some(asked)) = (t.probe, request_key(t, scope)) else { continue };
-        let Some(e) = extents.get(&name(asked)).filter(|e| e.is_finite()) else { continue };
+    let measured = |t: &TextItem| {
+        let ((key, size), asked) = (t.probe?, request_key(t, scope)?);
+        let e = extents.get(&name(asked)).filter(|e| e.is_finite())?;
         // An ossia staff is laid out at full size and then reduced.
-        let e = e.scaled(size / t.size);
-        differs |= e.differs(&Text { style: t.style, markup: t.markup, ..Text::plain(t.role, 0, &t.text, size) }.guess());
-        own.insert(name(key), e);
-    }
-    differs.then_some(own)
+        Some((name(key), e.scaled(size / t.size)))
+    };
+    texts.iter().filter_map(measured).collect()
 }
 
 /// The texts of an engraving for the host to measure, with what it needs to
@@ -383,7 +318,8 @@ pub struct TextRequest {
     pub framed: bool,
 }
 
-/// The texts of `out` whose extent the engraver could only guess, each once.
+/// The texts of `out`, an outline or an engraving, whose extent the engraver
+/// could only guess, each once.
 /// `all`: every text whose layout uses its extent, for a host that typesets
 /// text in fonts or styles of its own.
 pub fn text_requests(out: &Output, all: bool) -> TextRequests {
@@ -422,6 +358,7 @@ fn estimate_holds(t: &TextItem, rules: &[RuleOut], defaults: &[RuleOut]) -> bool
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Options;
 
     fn opts(text_extents: BTreeMap<String, Extent>) -> Options {
         Options { width: Some(100.0), text_extents, ..Default::default() }
@@ -431,6 +368,10 @@ mod tests {
         crate::engrave(src, &opts(extents)).unwrap()
     }
 
+    fn outline(src: &str) -> Output {
+        crate::outline_project(src, &crate::source::no_loader, &opts(BTreeMap::new())).unwrap()
+    }
+
     /// Engrave as a host does, whose font gives a text the width `f`.
     fn measured(src: &str, f: impl Fn(&TextRequest) -> f64) -> Output {
         sized(src, |t| Extent::line(f(t), t.size))
@@ -438,7 +379,7 @@ mod tests {
 
     /// Engrave as a host does that gives a text the extent `f`.
     fn sized(src: &str, f: impl Fn(&TextRequest) -> Extent) -> Output {
-        let req = text_requests(&engrave(src, BTreeMap::new()), false);
+        let req = text_requests(&outline(src), false);
         engrave(src, req.texts.iter().map(|t| (t.key.clone(), f(t))).collect())
     }
 
@@ -448,12 +389,12 @@ mod tests {
 
     #[test]
     fn only_guesses_are_measured() {
-        let asked = |src: &str| text_requests(&engrave(src, BTreeMap::new()), false).texts.into_iter().map(|t| t.text).collect::<Vec<_>>();
+        let asked = |src: &str| text_requests(&outline(src), false).texts.into_iter().map(|t| t.text).collect::<Vec<_>>();
         assert_eq!(asked("#tempo(4=60)[Lento] #part(violin)[ c4^\"dolce\" d e f ]"), Vec::<String>::new());
         assert_eq!(asked("#part(violin)[ c4^\"dolce\" d^\"più\" e^#markup[*arco*] f^#markup(style: \"italic\")[sul G] ]").len(), 3);
         assert_eq!(asked("#part(violin)[ #show markup: set text(tracking: 1pt)\n c4^\"dolce\" d e f ]"), ["dolce"]);
         assert_eq!(asked("#set text(font: \"EB Garamond\")\n#tempo[Lento] #part(violin)[ c4^\"dolce\" d e f #lyrics[ a b c d ] ]"), ["dolce", "Lento"]);
-        let out = engrave("#part(violin)[ c4^\"dolce\" d e f ]", BTreeMap::new());
+        let out = outline("#part(violin)[ c4^\"dolce\" d e f ]");
         assert_eq!(text_requests(&out, true).texts.len(), 1, "a host with its own fonts measures them all");
     }
 
@@ -556,13 +497,5 @@ mod tests {
         let e: Extent = serde_json::from_str("[3.0, 1.2, 0.4]").unwrap();
         assert_eq!(e, Extent { width: 3.0, above: 1.2, below: 0.4 });
         assert_eq!(serde_json::to_string(&e).unwrap(), "[3.0,1.2,0.4]");
-    }
-
-    #[test]
-    fn widths_near_the_estimate_change_nothing() {
-        let src = "#part(violin)[ c''4^#markup[ab] d e f ]";
-        let est = engrave(src, BTreeMap::new());
-        let out = measured(src, |t| text_width("ab", t.size, false) + 0.01);
-        assert_eq!(est.systems[0].svg, out.systems[0].svg);
     }
 }
