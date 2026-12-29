@@ -8,22 +8,23 @@
 The #cross-link("/integration/desktop-editor.typ")[desktop editor] has your
 files, the source and a live preview in one window. It needs nothing else to be installed, and has
 this documentation for reading offline. Download its installer from the
-#link("https://github.com/fenneltheloon/rastrum/releases/latest")[latest release]:
+#link("https://github.com/fenneltheloon/rastrum/releases/latest")[latest release],
+which lists them by system. The names say the version, the system and the processor:
 
 #table(
   columns: 3,
   table.header([System], [File], [To install]),
   [Windows],
-  [`rastrum-editor-x86_64-pc-windows-msvc-setup.exe` \ (`aarch64` for ARM)],
+  [`rastrum-editor-0.2.0-windows-x64-setup.exe` \ (`windows-arm64` for ARM)],
   [run it; it installs for your user, without administrator rights],
   [macOS 11 or later],
-  [`rastrum-editor-aarch64-apple-darwin.dmg` for Apple silicon \ (`x86_64` for Intel)],
+  [`rastrum-editor-0.2.0-macos-apple-silicon.dmg` for M1 and later \ (`macos-intel` for Intel)],
   [open it and drag Rastrum to Applications],
   [Debian, Ubuntu],
-  [`rastrum-editor-x86_64-unknown-linux-gnu.deb` \ (`aarch64` for ARM)],
+  [`rastrum-editor-0.2.0-linux-x64.deb` \ (`linux-arm64` for ARM)],
   [`sudo apt install ./rastrum-editor-*.deb`],
   [Other Linux],
-  [`rastrum-editor-x86_64-unknown-linux-gnu.AppImage` \ (`aarch64` for ARM)],
+  [`rastrum-editor-0.2.0-linux-x64.AppImage` \ (`linux-arm64` for ARM)],
   [make it executable and run it],
 )
 
@@ -76,8 +77,9 @@ from a checkout of the repository (it can skip building `rastrum` with
 <pre-built-binaries>
 Each #link("https://github.com/fenneltheloon/rastrum/releases")[GitHub release]
 has `rastrum` built for Linux (x86-64 and ARM64), macOS (Intel and Apple
-silicon) and Windows (x86-64 and ARM64). Download the archive for your system, unpack
-it, and put `rastrum` (`rastrum.exe` on Windows) somewhere on your `PATH`. No
+silicon) and Windows (x86-64 and ARM64). Download the archive for your system,
+such as `rastrum-cli-0.2.0-macos-apple-silicon.tar.gz` (`x64` is an Intel or AMD
+processor), unpack it, and put `rastrum` (`rastrum.exe` on Windows) somewhere on your `PATH`. No
 Rust is needed. The binaries have the Typst compiler built in. The release
 also has the Typst package as a zip (see #link(<the-typst-package>)[The Typst package]),
 and `SHA256SUMS.txt` to check the downloads against.
