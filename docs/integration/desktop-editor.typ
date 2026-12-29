@@ -27,6 +27,26 @@ A file that another program changes is read again, unless you have changed it
 too: then the editor asks which to keep. It never closes with unsaved work
 without asking.
 
+#strong[Auto save] works as in VS Code. It is off at first: #emph[File → Auto Save]
+turns it on and off, and #emph[Auto save] in the
+#cross-link("/integration/desktop-editor.typ", reference: <preferences>)[preferences]
+picks when changed files are saved:
+
+#table(
+  columns: 3,
+  table.header([Auto save], [`autoSave`], [Saves]),
+  [Off], [`"off"`], [only when you do],
+  [After a delay], [`"afterDelay"`], [once you have typed nothing for a second, or for the time set beside it (`autoSaveDelay`, in milliseconds)],
+  [When you leave the code], [`"onFocusChange"`], [when you click outside the code, go to another tab, open a dialog or go to another window],
+  [When you leave the window], [`"onWindowChange"`], [when you go to another window],
+)
+
+The menu item turns on saving after a delay. With any of the three, closing a tab or the editor saves too, without
+a question. Three things still wait for you: a new score, until its first
+#emph[Save] gives it a name; a file that another program has changed as well,
+until you have chosen which to keep; and a file that was deleted, which only
+#emph[Save] brings back.
+
 If the folder is a #cross-link("/guide/multi-file.typ")[project], its
 `rastrum.toml` applies: a file that the main file includes is checked and
 engraved as the part of the project it is.
@@ -131,6 +151,9 @@ the logo on the start screen takes the color you choose.
 #image("/docs/images/desktop-editor-start.png", alt: "The start screen in the dark theme: the logo, buttons for a new score, a file or a folder, and the templates")
 
 The code has the colors it has in this documentation, light and dark.
+
+#emph[Auto save] is described under
+#cross-link("/integration/desktop-editor.typ", reference: <files>)[Files].
 
 The settings are in `rastrum/editor.json` in your configuration folder:
 `~/.config` on Linux, `~/Library/Application Support` on macOS and
