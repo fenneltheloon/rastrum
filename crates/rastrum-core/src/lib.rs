@@ -1125,6 +1125,26 @@ mod layout_tests {
         assert!(part.systems[0].keep_with_next);
     }
 
+    /// The bars each system starts with.
+    fn system_starts(set: &str, music: &str) -> Vec<i32> {
+        let out = engrave(&format!("{set}\n#time(4/4)\n#part(cello)[ {music} |. ]\n"), &Options::default()).unwrap();
+        out.systems.iter().map(|s| s.measures.0).collect()
+    }
+
+    /// Accidentals and beams widen the spacing evenly only where there is
+    /// room: it does not leave each bar alone on a system.
+    #[test]
+    fn dense_bars_share_a_system() {
+        let bars = ["c16 d# e f g a# b c d c b a g f# e d"; 6].join(" | ");
+        assert_eq!(system_starts("#set page(width: 190mm)", &bars), [1, 3, 5]);
+        // A little too narrow for two: the spacing gives way, if it may.
+        assert_eq!(system_starts("#set page(width: 150mm)", &bars), [1, 2, 4, 6]);
+        assert_eq!(system_starts("#set page(width: 150mm) #set spacing(min-stretch: 1)", &bars), [1, 2, 3, 4, 5, 6]);
+        // Systems that are not sparse stay at the normal spacing.
+        let bars = ["c8 d e f g a b c"; 12].join(" | ");
+        assert_eq!(system_starts("#set page(width: 195mm)", &bars), system_starts("#set page(width: 195mm) #set spacing(min-stretch: 1)", &bars));
+    }
+
     #[test]
     fn long_bars_are_divided_at_beats() {
         let run = "c32 d e f g a b c b a g f e d c b ".repeat(4);

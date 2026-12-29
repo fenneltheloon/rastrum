@@ -91,7 +91,10 @@ style_group!(PageStyle, "page", "Page", "Paper, margins and the size of the musi
     margin_left: String = s("auto"); "Left margin: a length, or `auto`: 15mm on paper, 4mm when the page size is `auto`."
     margin_right: String = s("auto"); "Right margin: a length, or `auto`: 15mm on paper, 4mm when the page size is `auto`."
     staff_space: String = s("auto"); "Distance between two staff lines (the rastral size). `auto` picks a size from the number of staves: 1.75mm for up to 4 staves, 1.5mm for up to 8, 1.25mm for up to 14, else 1.1mm. A 5-line staff is 4 spaces tall."
-    system_gap: f64 = 4.0; "Extra vertical space between systems."
+    system_gap: f64 = 4.0; "Extra vertical space between systems: the least there is where a page is justified (`page.justify`)."
+    justify: String = s("auto"); "Move the systems of a page apart until the last one reaches the bottom margin, so that the white space between them looks even: `auto` (pages at least `page.justify-fill` full, and no farther than `page.max-system-gap`), `all` (every page with two systems or more, however far) or `none`. A page less full keeps the spacing of the page before it."
+    justify_fill: f64 = 0.6; "With `page.justify: auto`: how full a page must be, from `0` to `1`, for its systems to be moved apart to fill it."
+    max_system_gap: f64 = 16.0; "With `page.justify: auto`: the most white space between two systems, on average over their width, in staff spaces. What is left stays at the bottom of the page, so that two large systems do not drift to its ends."
     page_numbers: bool = true; "Print page numbers (not on the first page of music)."
     number_position: String = s("auto"); "Where page numbers go: `top` (the top outer corner: the right of a right-hand page, the left of a left-hand page), `bottom` (the foot of the page, centred) or `auto` (`top` in part scores, `bottom` otherwise)."
     running_header: String = s("auto"); "On the pages after the first: the part's name and the title, centred and small, at the top. `on`, `off` or `auto` (on in part scores)."
@@ -485,6 +488,7 @@ style_group!(SpacingStyle, "spacing", "Horizontal spacing", "Note spacing, justi
     min_gap: f64 = 0.45; "Minimum gap between the ink of neighbouring notes."
     after_barline: f64 = 0.15; "Room after a barline beyond `barlines.padding`, as a share of the first note's space, so it stays in proportion to the spacing of the measure."
     max_stretch: f64 = 2.0; "When lyrics, chord symbols or wide notes need more room, the duration-based spacing of the whole system is widened evenly, up to this factor, so equal note values stay equally spaced; beyond it the room is added locally. `1` adds it only locally."
+    min_stretch: f64 = 0.9; "How tight the duration-based spacing may get, as a share of the normal spacing, to put more bars on a system. Used only where the systems would else be sparse, such as one bar stretched over each; `1` never goes below the normal spacing."
     justify: String = s("auto"); "`auto` (justify all systems; the last only when it is at least `spacing.last-system-fill` full), `all`, `ragged` (never stretch) or `ragged-last`."
     odd_bars_penalty: f64 = 0.2; "Tie-breaker in line breaking against systems with an odd number of bars (`0` ignores it). Each system costs 1 plus 10 × its unused width squared, so small values only decide between layouts that are about as evenly full."
     last_system_fill: f64 = 0.65; "In `auto` mode, how full the last system must be to be stretched."
@@ -1276,6 +1280,7 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("bar-numbers.split-bars", &["parentheses", "plain", "none"]),
     ("page.number-position", &["auto", "top", "bottom"]),
     ("page.running-header", &["auto", "on", "off"]),
+    ("page.justify", &["auto", "all", "none"]),
     ("page.first-side", &["auto", "right", "left"]),
     ("page.binding", &["none", "duplex", "booklet"]),
     ("page.title-page", &["auto", "on", "off"]),

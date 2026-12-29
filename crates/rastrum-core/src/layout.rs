@@ -487,6 +487,13 @@ struct Unit {
     stretch: f64,
 }
 
+impl Unit {
+    /// The unit's width with its ideal spacing stretched by `s`.
+    fn width_at(&self, s: f64) -> f64 {
+        self.springs.as_ref().map_or(self.width, |sp| sp.place(s).1)
+    }
+}
+
 /// Duration-based spacing of one unit, plus the room its contents need.
 #[derive(Clone, Debug)]
 struct Springs {
@@ -2285,8 +2292,10 @@ impl<'a> Engraver<'a> {
                 continue;
             }
             let avail = self.page.line_width - self.names_width(ui == 0) - self.bracket_space() - self.prefix(ui, ui == 0).end;
-            let width = u.width;
-            if avail <= 0.0 || width <= avail {
+            // A bar that only has to give up some of the even widening for its
+            // accidentals or texts, or be a little tight, still fits.
+            let width = u.width_at(1.0);
+            if avail <= 0.0 || u.width_at(self.min_stretch()) <= avail {
                 continue;
             }
             // Beats that start a column: where the bar may be divided. A bar
@@ -2299,9 +2308,10 @@ impl<'a> Engraver<'a> {
                 let cycles = (0..).map(|k| m.time.len() * Frac::int(k)).take_while(|c| *c < m.len);
                 cycles.flat_map(|c| m.time.beats().into_iter().map(move |b| m.start + c + b)).collect()
             };
+            let cols = u.springs.as_ref().map_or_else(|| u.cols.clone(), |sp| sp.place(1.0).0);
             let beats: Vec<(Frac, f64)> = beats
                 .into_iter()
-                .filter_map(|t| u.cols.iter().find(|c| c.0 == t).map(|c| (t, c.1)))
+                .filter_map(|t| cols.iter().find(|c| c.0 == t).map(|c| (t, c.1)))
                 .collect();
             if beats.is_empty() {
                 continue;
@@ -2399,8 +2409,9 @@ impl<'a> Engraver<'a> {
         let changes: f64 = self.units[units.clone()].iter().skip(1).map(|u| u.change_width).sum();
         let total_at = |w: &[f64]| w.iter().sum::<f64>() + changes;
         let (mut cols, mut widths) = place(max_stretch);
-        if total_at(&widths) > avail && max_stretch > 1.0 {
-            let (mut lo, mut hi) = (1.0, max_stretch);
+        let min_stretch = self.min_stretch();
+        if total_at(&widths) > avail && max_stretch > min_stretch {
+            let (mut lo, mut hi) = (min_stretch, max_stretch);
             for _ in 0..24 {
                 let mid = (lo + hi) / 2.0;
                 if total_at(&place(mid).1) > avail {
@@ -2415,9 +2426,21 @@ impl<'a> Engraver<'a> {
         (cols, widths, total)
     }
 
+    /// The least the ideal spacing may be stretched by (`spacing.min-stretch`).
+    fn min_stretch(&self) -> f64 {
+        self.st.spacing.min_stretch.clamp(0.5, 1.0)
+    }
+
     /// Choose line breaks that balance the systems (minimum total squared
     /// slack, like Knuth–Plass for paragraphs), honouring forced breaks and
     /// avoiding a nearly empty last system.
+    ///
+    /// Measures are weighed by the room their rhythm takes (stretch 1). The
+    /// even widening that makes room for accidentals and texts is wanted, but
+    /// gives way: a system too narrow for all of it costs in proportion to
+    /// what it has to give up, as [`Engraver::place_units`] will. Only where
+    /// the systems would else be sparse, such as one bar in each, is the
+    /// rhythm itself drawn tighter (down to `spacing.min-stretch`).
     fn choose_breaks(&self, total: f64) -> Vec<usize> {
         let n = self.units.len();
         if n == 0 {
@@ -2431,13 +2454,18 @@ impl<'a> Engraver<'a> {
         let mut best = vec![f64::INFINITY; n + 1];
         let mut next = vec![n; n + 1];
         best[n] = 0.0;
+        let normal: Vec<f64> = self.units.iter().map(|u| u.width_at(1.0)).collect();
+        let least: Vec<f64> = self.units.iter().map(|u| u.width_at(self.min_stretch())).collect();
         for i in (0..n).rev() {
             let avail = avail_from(i).max(1.0);
-            let mut used = 0.0;
+            let (mut squeezed, mut used, mut wanted) = (0.0, 0.0, 0.0);
             for j in i..n {
                 let u = &self.units[j];
-                used += u.width + if j > i { u.change_width } else { 0.0 };
-                if used > avail && j > i {
+                let change = if j > i { u.change_width } else { 0.0 };
+                squeezed += least[j] + change;
+                used += normal[j] + change;
+                wanted += u.width + change;
+                if squeezed > avail && j > i {
                     break;
                 }
                 let end = j + 1;
@@ -2451,13 +2479,16 @@ impl<'a> Engraver<'a> {
                     continue;
                 }
                 let slack = ((avail - used) / avail).max(0.0);
+                let tight = ((wanted - avail) / wanted.max(1.0)).max(0.0);
                 let cost = if end == n {
                     // The last system may be ragged, but should not be nearly empty.
-                    let short = (fill - used / avail).max(0.0);
+                    let short = (fill - wanted / avail).max(0.0);
                     short * short * 40.0
                 } else {
                     slack * slack * 10.0 + 1.0
                 };
+                let squeeze = ((used - avail) / avail).max(0.0);
+                let cost = cost + tight * tight * 10.0 + if squeeze > 0.0 { 1.5 + squeeze * squeeze * 100.0 } else { 0.0 };
                 // Between layouts that are about as evenly full, prefer even
                 // numbers of bars per system (phrases are usually 2, 4 or 8 bars).
                 let cost = cost + if bars % 2 == 1 && per_system.is_none() { self.st.spacing.odd_bars_penalty } else { 0.0 };
@@ -2979,6 +3010,7 @@ impl<'a> Engraver<'a> {
         let bottom = sys.max_y + 0.5;
         let height = bottom - top;
         let width = if self.page.fit_width { sys.max_x + 0.5 } else { self.page.line_width.max(sys.max_x + 0.2) };
+        let air = sys.air(x0, x_end, top, bottom);
         // Normalize so that the system's top is y = 0.
         let mut norm = Canvas::new();
         norm.append(sys, 0.0, -top);
@@ -3007,6 +3039,7 @@ impl<'a> Engraver<'a> {
                 })
             }),
             keep_with_next: s.measures[m_last].split_end && self.o.is_part_score(),
+            air,
         }
     }
 
