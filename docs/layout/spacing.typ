@@ -137,7 +137,7 @@ overfull.
   [`page.system-gap`],
   [least space between systems],
   [`page.justify`],
-  [whether systems move apart to #cross-link("/layout/spacing.typ", reference: <filling-the-page>)[fill the page]],
+  [whether systems and staves move apart to #cross-link("/layout/spacing.typ", reference: <filling-the-page>)[fill the page]],
 )
 
 Staves move apart when their contents (high and low notes, dynamics, lyrics)
@@ -165,11 +165,38 @@ space above its heading.
 ]
 ```
 
-A page less than `page.justify-fill` full, such as a short last page, is not
-spread out: its systems keep the spacing of the page before, and the rest of the
-page stays empty. Neither do two large systems drift to opposite ends of a page:
-the white between them grows to `page.max-system-gap` at most. Only the space
-between systems changes, not the space between the staves of one system.
+In scores, the staves inside each system move apart as well, so that a page with
+one or two large systems is filled too. The space between systems grows two and
+a half times as fast, so that each system still reads as one. Among the
+staves, instrument families move apart most, and the staves of one instrument,
+such as a piano, half as much as those of different ones. An ossia stays close
+to its staff.
+
+```rastrum
+#set info(title: [Quartet])
+#set page(paper: "a5")
+#time(4/4)
+#part(flute)[ c'4 d e f | g f e d | c d e f | g f e d | c d e f | g1 |. ]
+#part(clarinet)[ c4 d e f | g f e d | c d e f | g f e d | c d e f | g1 |. ]
+#part(violin)[ e4 f g a | b a g f | e f g a | b a g f | e f g a | b1 |. ]
+#part(cello)[ c1 | g | c | g | c | g |. ]
+```
+
+A page with room for only one large system would have to be spread very far. So
+where a page that another follows would be less than `page.justify-fill` full,
+the systems are shared out anew, to make all pages about as full. Some pages
+then get fewer systems, and on others the staves close up a little to take in one
+more. Staves come no closer than `staves.least-gap`, by default the height of a
+staff, which Gould (p. 488) gives as the least, and their notation keeps its
+`staves.clearance`.
+
+Every page that another follows is filled. The page the music ends on is filled
+only if it is at least `page.justify-fill` full: on a shorter one, the systems
+keep the spacing of the page before, and the rest of the page stays empty. There
+are limits, since staves far apart are harder to read together: the white between
+two systems grows to `page.max-system-gap` at most, and the space between the
+staves of two parts by `page.max-staff-spread`. Where that is not enough to
+reach the bottom of the page, the staves stay as they are.
 
 Where only a system or two would be left for the last page, the pages before it
 close up a little to take them in, if that is enough: `page.system-gap` may
@@ -181,14 +208,19 @@ shrink by up to 30% for it.
   [`page.justify`],
   [`auto` (as above), `all` (spread every page with two systems or more, however far) or `none` (always `page.system-gap`)],
   [`page.justify-fill`],
-  [how full a page must be to be spread out: 0.6, as in Dorico],
+  [how full the last page must be to be spread out, and any other page not to have the systems shared out anew: 0.6, Dorico's threshold for any page],
   [`page.max-system-gap`],
   [the most white between two systems, in staff spaces (16)],
+  [`page.max-staff-spread`],
+  [how much farther apart the staves of two parts may move, in staff spaces (12); `0` moves only whole systems],
+  [`staves.least-gap`],
+  [how close staves may come to fit one more system on a page, in staff spaces (4)],
 )
 
 ```rastrum
 #set page(justify: none)
 #set page(justify-fill: 0.8, max-system-gap: 12)
+#set page(max-staff-spread: 0)
 ```
 
 A page of `auto` height, which is as tall as its music, always has
