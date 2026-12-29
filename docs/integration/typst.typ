@@ -172,6 +172,18 @@ attach the text to the PDF:
 }
 ```
 
+== `midi`
+<midi-function>
+The score as #cross-link("/integration/midi.typ")[MIDI] files, as it sounds: a list like that of
+`musicxml`, with the content of each file as `bytes` in place of `xml`. Takes `engrave`'s
+arguments.
+
+```typst
+#for m in midi(read("quartet.ras")) {
+  pdf.attach("quartet.mid", m.bytes, mime-type: "audio/midi")
+}
+```
+
 == `engrave`
 <engrave>
 Runs the engraver and returns the raw result as a dictionary (see

@@ -6,7 +6,7 @@
 </picture>
 
 A music markup language and engraving engine written in Rust and built on Typst.
-Scores can be embedded in any Typst document or typeset as standalone PDF, SVG or PNG, or exported as MusicXML.
+Scores can be embedded in any Typst document or typeset as standalone PDF, SVG or PNG, or exported as MusicXML or MIDI.
 Notation is drawn with the SMuFL font [Bravura](https://github.com/steinbergmedia/bravura), or any other SMuFL font you point it at (`#set music(font: "Leland")`).
 
 ```rastrum
@@ -34,7 +34,7 @@ cargo build --release -p rastrum-cli          # or build by hand: target/release
 # already have Typst 0.15+? leave it out of the binary and use yours:
 #   cargo build --release -p rastrum-cli --no-default-features
 rastrum compile examples/minuet.ras           # → examples/minuet.pdf, page fitted to the music
-rastrum compile score.ras -o score.png        # pdf | svg | png | musicxml | mxl
+rastrum compile score.ras -o score.png        # pdf | svg | png | musicxml | mxl | mid
 rastrum compile score.ras --paper a4          # on paper, over as many pages as it takes
 rastrum compile score.ras --condensed --set bar-numbers.show=all
 rastrum style beams                           # list style settings

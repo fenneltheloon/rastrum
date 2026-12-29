@@ -63,7 +63,7 @@ fn jumps() {
 #[test]
 fn meters_follow_the_bars_as_played() {
     // The pickup, and the bar that the repeat divides.
-    let p = play(" d e f| d e f | g2 :| a4 | b2. | #time(2/2) c1 ]");
+    let p = play("#time(3/4) #part(flute)[ #partial(4) c4 | d e f | g2 :| a4 | b2. | #time(2/2) c1 ]");
     assert_eq!(p.meters[0], (Frac::ZERO, 1, 4));
     assert_eq!(p.meters[1], (Frac::new(1, 4), 3, 4));
     assert_eq!(p.meters.last().unwrap().1, 2);

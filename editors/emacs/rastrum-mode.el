@@ -14,7 +14,7 @@
 ;; definition.  Commands for the preview, export and profiling:
 ;;
 ;;   C-c C-p  `rastrum-preview'   open the live preview in the browser
-;;   C-c C-e  `rastrum-export'    export PDF, SVG, PNG, MusicXML, or every part
+;;   C-c C-e  `rastrum-export'    export PDF, SVG, PNG, MusicXML, MIDI, or every part
 ;;   C-c C-r  `rastrum-profile'   time each phase of a compilation
 ;;   C-c C-f  `rastrum-follow-mode' the preview follows the cursor
 ;;
@@ -248,8 +248,8 @@
     (browse-url rastrum--preview-url)))
 
 (defun rastrum-export (format)
-  "Export the score as FORMAT: pdf, svg, png, musicxml, mxl, or parts."
-  (interactive (list (completing-read "Export as: " '("pdf" "svg" "png" "musicxml" "mxl" "parts") nil t nil nil "pdf")))
+  "Export the score as FORMAT: pdf, svg, png, musicxml, mxl, mid, or parts."
+  (interactive (list (completing-read "Export as: " '("pdf" "svg" "png" "musicxml" "mxl" "mid" "parts") nil t nil nil "pdf")))
   (save-buffer)
   (let ((r (if (equal format "parts")
                (rastrum--command "rastrum.exportParts")

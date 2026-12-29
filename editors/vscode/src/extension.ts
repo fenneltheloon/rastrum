@@ -172,7 +172,7 @@ async function exportAs(format: string) {
   const editor = activeRastrum();
   if (!editor) return;
   await editor.document.save().then(undefined, () => undefined);
-  const r = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: `Rastrum: exporting ${format.toUpperCase()}` }, () =>
+  const r = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: `Rastrum: exporting ${format === "mid" ? "MIDI" : format.toUpperCase()}` }, () =>
     run<{ path: string; paths?: string[] }>("rastrum.export", editor.document.uri.toString(), format),
   );
   if (!r) return;
@@ -192,6 +192,7 @@ export async function activate(context: vscode.ExtensionContext) {
   sub.push(vscode.commands.registerCommand("rastrum.exportPng", () => exportAs("png")));
   sub.push(vscode.commands.registerCommand("rastrum.exportMusicXml", () => exportAs("musicxml")));
   sub.push(vscode.commands.registerCommand("rastrum.exportMxl", () => exportAs("mxl")));
+  sub.push(vscode.commands.registerCommand("rastrum.exportMidi", () => exportAs("mid")));
   sub.push(
     vscode.commands.registerCommand("rastrum.exportParts", async () => {
       const editor = activeRastrum();

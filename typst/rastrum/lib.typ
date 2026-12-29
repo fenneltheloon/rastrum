@@ -225,6 +225,11 @@
 /// for a part score, `transpose: "concert"`, …
 #let musicxml(source, ..options) = json(_plugin().musicxml(.._engrave-args(source, ..options))).files
 
+/// The score as MIDI files, as it sounds: a list of `(movement, handle,
+/// title, bytes)`, with entries as `musicxml` has them. `bytes` is the
+/// content of the file. Takes `engrave`'s options.
+#let midi(source, ..options) = json(_plugin().midi(.._engrave-args(source, ..options))).files.map(f => f + (bytes: bytes(f.bytes)))
+
 /// Labels of the parts that get a part score, in score order: every part, or
 /// those named by the score's `#set part(@a, @b, …)` rules.
 #let part-labels(source, loader: none, files: (:)) = {

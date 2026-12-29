@@ -413,6 +413,13 @@ const JETBRAINS_TOOLS: &str = r#"<toolSet name="Rastrum">
       <option name="WORKING_DIRECTORY" value="$FileDir$" />
     </exec>
   </tool>
+  <tool name="Export MIDI" description="Export the score as a MIDI file, as it sounds" showInMainMenu="true" showInEditor="true" showInProject="true" showInSearchPopup="true" disabled="false" useConsole="true" showConsoleOnStdOut="false" showConsoleOnStdErr="true" synchronizeAfterRun="true">
+    <exec>
+      <option name="COMMAND" value="rastrum" />
+      <option name="PARAMETERS" value="compile &quot;$FilePath$&quot; -f mid" />
+      <option name="WORKING_DIRECTORY" value="$FileDir$" />
+    </exec>
+  </tool>
   <tool name="Full Score and Parts" description="Build the full score and every part score" showInMainMenu="true" showInEditor="true" showInProject="true" showInSearchPopup="true" disabled="false" useConsole="true" showConsoleOnStdOut="false" showConsoleOnStdErr="true" synchronizeAfterRun="true">
     <exec>
       <option name="COMMAND" value="rastrum" />
@@ -444,15 +451,16 @@ mod tests {
         assert_eq!(EditorId::from_key("sublime"), None);
     }
 
-    /// MusicXML is offered next to PDF wherever the installer sets up exports.
+    /// MusicXML and MIDI are offered next to PDF wherever the installer sets up exports.
     #[test]
-    fn musicxml_is_among_the_exports() {
+    fn musicxml_and_midi_are_among_the_exports() {
         let zed = include_str!("../../../editors/zed/tasks.json");
-        for name in ["Export MusicXML", "Export Compressed MusicXML"] {
+        for name in ["Export MusicXML", "Export Compressed MusicXML", "Export MIDI"] {
             assert!(JETBRAINS_TOOLS.contains(&format!("<tool name=\"{name}\"")), "{name}");
             assert!(zed.contains(&name.replacen("Export", "export", 1).replace("Compressed", "compressed")), "{name}");
         }
         assert!(JETBRAINS_TOOLS.contains("compile &quot;$FilePath$&quot; -f musicxml"));
+        assert!(JETBRAINS_TOOLS.contains("compile &quot;$FilePath$&quot; -f mid"));
         assert_eq!(JETBRAINS_TOOLS.matches("<tool ").count(), JETBRAINS_TOOLS.matches("</tool>").count());
     }
 }

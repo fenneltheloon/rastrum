@@ -1,4 +1,7 @@
-//! MIDI export: a score as it sounds, in a Standard MIDI File.
+//! MIDI: a score as it sounds, in a Standard MIDI File, and MIDI files as
+//! scores.
+//!
+//! [`import`] reads a file as Rastrum source.
 //!
 //! [`export`] evaluates the score as [`crate::musicxml`] does, puts its
 //! measures in the order they are played ([`order`]), works out how they
@@ -6,9 +9,11 @@
 //! holds one movement, so a work with movements gives one file for each.
 
 pub mod file;
+mod import;
 mod order;
 pub mod performance;
 
+pub use import::import;
 use serde::Serialize;
 
 use crate::ast::Document;

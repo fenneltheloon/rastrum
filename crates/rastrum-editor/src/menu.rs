@@ -142,6 +142,7 @@ pub fn menus() -> Vec<Menu> {
                 Item(C::Export("png"), "Export PNG…", None),
                 Item(C::Export("musicxml"), "Export MusicXML…", None),
                 Item(C::Export("mxl"), "Export Compressed MusicXML…", None),
+                Item(C::Export("mid"), "Export MIDI…", None),
                 Item(C::ExportParts, "Export Full Score and Parts", cmd_shift('e')),
                 Line,
                 Item(C::Preferences, if mac { "Settings…" } else { "Preferences…" }, cmd(',')),

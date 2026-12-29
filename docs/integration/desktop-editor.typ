@@ -101,7 +101,7 @@ names in the settings file (`inlayHints`).
 = Exporting
 <exporting>
 The #emph[Export] button of a preview writes what that preview shows as PDF, SVG,
-PNG or #cross-link("/integration/musicxml.typ")[MusicXML], plain or compressed.
+PNG, #cross-link("/integration/musicxml.typ")[MusicXML], plain or compressed, or #cross-link("/integration/midi.typ")[MIDI].
 #emph[File → Export] does so for the first preview.
 #emph[Full Score and Parts] writes the full score and every part score to
 the project's output folder, as `rastrum build` does.
