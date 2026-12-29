@@ -38,7 +38,7 @@ text and places the music on pages.
     (206, 624, 128, 54, "plain", [*TextMate grammar*], [VS Code, JetBrains]),
     (400, 624, 128, 54, "plain", [*Sublime syntax*], [code in Typst and this book]),
     (12, 730, 250, 54, "plain", [*`rastrum-install`*], [builds the command, sets up the Typst package and editors]),
-    (278, 730, 250, 54, "plain", [*GitHub Actions*], [builds this book on each pull request; a tag ships the binaries, package and crates]),
+    (278, 730, 250, 54, "plain", [*GitHub Actions*], [checks pull requests one at a time; a tag ships the binaries, package and crates]),
   ),
   arrows: (
     ((70, 62), (70, 112), "LSP"),
