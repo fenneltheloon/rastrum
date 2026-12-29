@@ -20,34 +20,51 @@ of the key's:
 #table(
   columns: 3,
   table.header([Write], [Meaning], [Example]),
-  [`#`],
+  [`s`],
   [sharp],
-  [`f#`],
-  [`b`],
+  [`fs`],
+  [`f`],
   [flat],
-  [`bb` is B♭, `eb` is E♭],
-  [`x`],
-  [double sharp],
-  [`fx`],
-  [`bb` after a note name],
-  [double flat],
-  [`ebb`],
+  [`bf` is B♭, `ef` is E♭],
+  [`ss`, `ff`],
+  [double sharp, double flat],
+  [`fss` is F𝄪, `eff` is E𝄫],
+  [`sss`, `fff`],
+  [triple sharp, triple flat],
+  [`csss`, `bfff`],
   [`n`],
   [natural],
   [`fn` is F♮ in D major],
   [`!`],
   [always print the accidental],
-  [`f!`, `f#!`],
+  [`f!`, `fs!`],
   [`?`],
   [cautionary accidental, in parentheses],
-  [`bb?`],
+  [`bf?`],
 )
 
-The written accidental replaces the key's: in D major `fn` is F♮, `fb` is F♭
-and `f#` is F♯. It is never added to it, so `f#` is not F𝄪 in D major. In C
+```rastrum
+#part(violin)[ c4 cs css csss | bf bff bfff bn |. ]
+```
+
+The letters read on from the note's name, so a line of notes can be typed
+without leaving the home position, and `#` always starts a command. An `s` or `f` means
+an accidental only right after a note's name; elsewhere it keeps its other
+meanings:
+
+- `ff` among notes is F♭. Fortissimo is attached to its note, `g-ff`, or stands in
+  a line of dynamics, `#dynamics[ s2 ff ]` (see #cross-link("/guide/dynamics.typ")[Dynamics]).
+- `cs4` is a C♯ quarter. A string number goes after the duration, `c4s4`, or after
+  a `-`, `c-s4` (see #cross-link("/guide/tablature.typ")[Tablature]).
+- `c s4`, with a space, is a C and a quarter spacer.
+- Chord symbols, Roman numerals and figured bass keep the usual `#` and `b`: `F#m7b5`,
+  `bVI`, `<#6>`.
+
+The written accidental replaces the key's: in D major `fn` is F♮, `ff` is F♭
+and `fs` is F♯. It is never added to it, so `fs` is not F𝄪 in D major. In C
 major, or with `#key(none)`, a letter on its own is natural.
 
-Writing the accidental the key already gives (`f#` in D major, `bn` in C major)
+Writing the accidental the key already gives (`fs` in D major, `bn` in C major)
 plays the same note as the letter on its own, but prints a cautionary
 accidental on it, the way a composer writes a courtesy sharp
 (`cautionary.written`, see
@@ -83,29 +100,34 @@ cautionary are style settings: see
 - Music in a variable (`#let motif = [ f g a ]`) follows the key where it is
   used, so the same variable can sound different in two keys.
 - Only note names in music follow the key. The arguments of commands are
-  absolute: the tonic in `#key(f#, minor)`, harp pedals in `#pedals(…)`, levers in
+  absolute: the tonic in `#key(fs, minor)`, harp pedals in `#pedals(…)`, levers in
   `#levers(…)`,
   string tunings in `#tuning(…)`, `#trill(upper: …)` and chord symbols such
   as `"F7"`. Tab notes (`2s4`) are given by fret, and drum notes by name.
 
 == Converting older scores
 <converting-older-scores>
-Before this rule, a letter on its own was always natural, whatever the key.
-`rastrum migrate` rewrites such a score so that it engraves exactly as before:
+Accidentals used to be written `f#`, `bb`, `fx` and `ebb`, and strings `cs3`. These
+are errors now (#cross-link("/reference/diagnostics.typ", reference: <e0120>)[E0120]), except `cs3`,
+which reads as a C♯. `rastrum migrate` rewrites a score, with every file it
+includes, to today's spelling, and leaves a converted score alone.
+
+In still older scores, a letter on its own was always natural, whatever the key.
+`rastrum migrate --absolute` also rewrites such a score so that it engraves exactly as before:
 in D major an old `f` becomes `fn`, an old `f#` becomes `f` (so that it does not
 print a cautionary), and an old `fn`,
 which always printed its natural, becomes `fn!`. It converts the main file and
-every file it includes, in the full score and the part scores. Run it once
+every file it includes, in the full score and the part scores. Use `--absolute` once
 only, since the rewritten file is read the new way. See
 #cross-link("/integration/cli.typ", reference: <rastrum-migrate>)[`rastrum migrate`].
 
 A bar that writes one note both on its own and with the key's own accidental
-(`f` and `f#` in D major) is probably from an older score, so Rastrum warns
+(`f` and `fs` in D major) is probably from an older score, so Rastrum warns
 about it (#cross-link("/reference/diagnostics.typ", reference: <w0014>)[W0014]):
 
 ```rastrum
 #key(d, major)
-#part(violin)[ d4 f# e f | d1 ]
+#part(violin)[ d4 fs e f | d1 ]
 ```
 
 = Relative octaves

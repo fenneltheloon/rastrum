@@ -45,7 +45,7 @@ A duration on its own repeats the last note, chord or rest with the new
 length, so repeated pitches need not be written out again:
 
 ```rastrum
-#part(flute)[ a4 8 8 4. 8 | <c e g>2 4 4 | f#8 8 8 8 r8 8 f#4~ | 4 r4 2 ]
+#part(flute)[ a4 8 8 4. 8 | <c e g>2 4 4 | fs8 8 8 8 r8 8 fs4~ | 4 r4 2 ]
 ```
 
 `a4 8` is a quarter A and an eighth A. The duration carries on from there as

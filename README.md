@@ -43,7 +43,7 @@ rastrum compile score.ras --part horn1        # one part score
 rastrum build examples/passacaglia/score.ras  # a large project: 16 players, 200 bars
 rastrum parts examples/orchestra.ras          # every part score
 rastrum check score.ras                       # errors, warnings & hints with source excerpts
-rastrum migrate old.ras                       # convert a score from before note names followed the key
+rastrum migrate old.ras                       # convert a score with the old accidentals (`f#`, `bb`) to `fs`, `bf`
 rastrum instruments sax                       # browse instrument defaults
 rastrum new quartet.ras --instruments violin,violin,viola,cello
 ```
@@ -74,8 +74,8 @@ The desktop editor (`rastrum-editor`) has any number of live previews with click
 | Write | Meaning |
 |---|---|
 | `c d e f g a b` | pitch names, which follow the key signature: in D major `f` is F♯ |
-| `#` `b` `x` `bb` `n` | sharp, flat, double sharp, double flat, natural, replacing the key's: `f#`, `bb` (B♭), `ebb`, `cx`, `fn` (F♮ in D major) |
-| `!` `?` | always show the accidental / show a cautionary one in parentheses: `f#!`, `bb?` |
+| `s` `f` `ss` `ff` `n` | sharp, flat, double sharp, double flat, natural (`sss`, `fff` triple), replacing the key's: `fs`, `bf` (B♭), `eff`, `css`, `fn` (F♮ in D major) |
+| `!` `?` | always show the accidental / show a cautionary one in parentheses: `fs!`, `bf?` |
 | `'` `,` | octave up / down from the relative choice (see below) |
 | `1 2 4 8 16 32 64 128`, `0` | duration (`0` is a breve); dots follow: `4.` `8..` |
 | `*` `_` `^` `>` | staccato, tenuto, marcato, accent: `c4*>` |
@@ -110,7 +110,7 @@ or when another hairpin with the same name starts.
 
 ### Commands (after a note unless noted)
 
-Put whitespace between a note and a command, and between two commands: `c4 fermata`, `f# fermata`. Dynamics and hairpins attach to the note with `-`: `c4-p`, `c4-f-<`, `e2-!`. As in Typst's math mode, a command given no arguments or content is written bare (`fermata`, `mark`); one with arguments or content takes `#` (`#mark[B]`, `#key(d, major)`). Right after a note name, `#` is always a sharp.
+Put whitespace between a note and a command, and between two commands: `c4 fermata`, `fs fermata`. Dynamics and hairpins attach to the note with `-`: `c4-p`, `c4-f-<`, `e2-!`. As in Typst's math mode, a command given no arguments or content is written bare (`fermata`, `mark`); one with arguments or content takes `#` (`#mark[B]`, `#key(d, major)`). Right after a note name, `#` is always a sharp.
 
 * Dynamics, attached to the note with `-`: `c4-p`, `c4-f`, `-ppp … -fff -fp -sf -sfz -sffz -rfz -fz -n`
 * Hairpins, attached with `-`: `-<`, `->`, `-!` (`#<(dashed)`, `#>(dotted, parentheses: true)` for styled ones); *cresc. - - -* and *dim.* in words with `#cresc` and `#dim` (line style, *poco a poco*, texts along the line, or `#cresc(hairpin)`); joined with a dynamic: `-p<` / `-mf>` (start on it), `-!f` (end on it); several in a row: `c4-f-<`
@@ -121,7 +121,7 @@ Put whitespace between a note and a command, and between two commands: `c4 ferma
 * Pedal: `ped`, `pedup`
 * Structure (placed where they occur): `#key(d, major)`, `#time(6/8)`, `#time(3+2+2/8)`, `#time(common)`, `#time(none)` (free meter), `#bar-length(5/4)`, `#cadenza[ … ]`, `#clef(bass)`, `#instrument-change(piccolo)`, `#tempo(4.=120)[Allegro]`, `#partial(4)`, `mark` (auto letters) or `#mark[B]`, `#volta(1)`, `segno`, `coda`, `break`, `#ottava(1)` / `#ottava(0)`
 * Voices: `stemup`, `stemdown`, `stemauto`
-* Grace notes: `#grace[e16 f#]`, `#acciaccatura[e8]`
+* Grace notes: `#grace[e16 fs]`, `#acciaccatura[e8]`
 
 Keys take any mode: `major minor dorian phrygian lydian mixolydian locrian`, or `none`.
 
@@ -137,7 +137,7 @@ Keys take any mode: `major minor dorian phrygian lydian mixolydian locrian`, or 
   opus: […],
   copyright: […],
 )
-#key(bb, major)
+#key(bf, major)
 #time(4/4)
 #tempo(4=72)[Andante]
 #transpose(concert)            // engrave in concert pitch (default: written)

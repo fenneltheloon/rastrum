@@ -81,6 +81,8 @@ struct Args {
     ignore_system_fonts: bool,
     /// `migrate --dry-run`: show the changes without writing them.
     dry_run: bool,
+    /// `migrate --absolute`: note names did not follow the key yet.
+    absolute: bool,
     /// `preview --jump <command>`: run on a click in the preview, with
     /// `{file}`, `{line}` and `{column}` filled in.
     jump: Option<String>,
@@ -818,11 +820,89 @@ fn check(args: &Args) -> Result<(), String> {
     }
 }
 
-/// `rastrum migrate`: read the project the old way, when a note without an
-/// accidental was natural whatever the key, and rewrite every note so that
-/// it means the same now that note names follow the key signature.
+/// `rastrum migrate`: rewrite an older project with today's spelling of
+/// accidentals, and with `--absolute` with note names that follow the key.
 fn migrate(args: &Args) -> Result<(), String> {
-    let project = Project::open(args)?;
+    let mut project = Project::open(args)?;
+    let mut changes = respell(&mut project);
+    if args.absolute {
+        for (file, n) in follow_key(&mut project, args)? {
+            *changes.entry(file).or_default() += n;
+        }
+    }
+    for (file, n) in &changes {
+        let path = if file.is_empty() { project.path.clone() } else { project.dir().join(file) };
+        let things = if *n == 1 { "change" } else { "changes" };
+        if args.dry_run {
+            eprintln!("{}: {n} {things} to make", path.display());
+        } else {
+            let text = rastrum_core::diagnostic::Files::text(&project, file).unwrap_or_default();
+            std::fs::write(&path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+            eprintln!("{}: {n} {things} made", path.display());
+        }
+    }
+    if changes.is_empty() {
+        eprintln!("{}: nothing to change", project.path.display());
+    }
+    Ok(())
+}
+
+/// Replacements in the project's files: (start, end) → the new text.
+type Edits = std::collections::BTreeMap<String, std::collections::BTreeMap<(usize, usize), String>>;
+
+/// Make the edits in the project as it is loaded, not on the disk. Returns how
+/// many there were in each file.
+fn edit(project: &mut Project, edits: Edits) -> std::collections::BTreeMap<String, usize> {
+    let mut made = std::collections::BTreeMap::new();
+    for (file, list) in edits {
+        let Some(mut text) = rastrum_core::diagnostic::Files::text(project, &file) else { continue };
+        for ((s, e), new) in list.iter().rev() {
+            text.replace_range(*s..*e, new);
+        }
+        made.insert(file.clone(), list.len());
+        if file.is_empty() {
+            project.src = text;
+        } else {
+            project.files.borrow_mut().insert(file, text);
+        }
+    }
+    made
+}
+
+/// Rewrite the accidentals `#`, `b` and `x` as `s`, `f` and `ss`, and `cs3`, a
+/// C on string 3, as `c-s3`. A converted file is left as it is.
+fn respell(project: &mut Project) -> std::collections::BTreeMap<String, usize> {
+    let mut changes = std::collections::BTreeMap::new();
+    // An error can hide others after it: again, until there are no more.
+    for round in 0..20 {
+        let parsed = rastrum_core::parse(&project.src, &|p: &str| project.load(p));
+        let mut edits = Edits::new();
+        for s in parsed.diags.iter().filter(|d| d.code == rastrum_core::codes::E0120).flat_map(|d| &d.suggestions) {
+            edits.entry(s.file.clone()).or_default().insert((s.start, s.end), s.replacement.clone());
+        }
+        if round == 0 {
+            // `cs3` is a C♯ now. In a file with old accidentals it is a string.
+            for span in &parsed.sources.sharp_or_string {
+                let (file, at) = parsed.sources.local(span.start);
+                if let Some(list) = edits.get_mut(&file.name) {
+                    list.insert((at, at), "-".into());
+                }
+            }
+        }
+        if edits.is_empty() {
+            break;
+        }
+        for (file, n) in edit(project, edits) {
+            *changes.entry(file).or_default() += n;
+        }
+    }
+    changes
+}
+
+/// Read the project the old way, when a note without an accidental was
+/// natural whatever the key, and rewrite every note so that it means the same
+/// now that note names follow the key signature.
+fn follow_key(project: &mut Project, args: &Args) -> Result<std::collections::BTreeMap<String, usize>, String> {
     // (file, start, end) → the spellings for each key the note is played in,
     // and the spelling that means the same in every key. Both the score and
     // the part-score template, so music only in part scores is converted too.
@@ -846,36 +926,17 @@ fn migrate(args: &Args) -> Result<(), String> {
             }
         }
     }
-    let mut by_file: std::collections::BTreeMap<String, Vec<(usize, usize, String)>> = Default::default();
+    let mut edits = Edits::new();
     for ((f, s, e), (here, anywhere)) in notes {
         // A note played in several keys (in a variable) that would be
         // spelled differently in each keeps its accidental written out.
         let r = if here.len() == 1 { here[0].clone() } else { anywhere };
-        let text = rastrum_core::diagnostic::Files::text(&project, &f).unwrap_or_default();
+        let text = rastrum_core::diagnostic::Files::text(project, &f).unwrap_or_default();
         if text.get(s..e) != Some(r.as_str()) {
-            by_file.entry(f).or_default().push((s, e, r));
+            edits.entry(f).or_default().insert((s, e), r);
         }
     }
-    let mut changed = 0;
-    for (file, mut list) in by_file {
-        let Some(mut text) = rastrum_core::diagnostic::Files::text(&project, &file) else { continue };
-        list.sort_by(|a, b| b.0.cmp(&a.0));
-        for (s, e, r) in &list {
-            text.replace_range(*s..*e, r);
-        }
-        let path = if file.is_empty() { project.path.clone() } else { project.dir().join(&file) };
-        if args.dry_run {
-            eprintln!("{}: {} notes would change", path.display(), list.len());
-        } else {
-            std::fs::write(&path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
-            eprintln!("{}: {} notes converted", path.display(), list.len());
-        }
-        changed += list.len();
-    }
-    if changed == 0 {
-        eprintln!("{}: nothing to change", project.path.display());
-    }
-    Ok(())
+    Ok(edit(project, edits))
 }
 
 fn engrave_json(args: &Args) -> Result<(), String> {
@@ -1145,6 +1206,26 @@ fn new_project(args: &Args) -> Result<(), String> {
 mod tests {
 
     /// With the embedded Typst, or the installed one in a build without it.
+    #[test]
+    fn migrate_respells_a_project_once() {
+        let dir = std::env::temp_dir().join(format!("rastrum-migrate-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap();
+        std::fs::write(dir.join("score.ras"), "#key(D)\n#part(violin)[ f4 f# cs3 bbs4 | #include \"b.ras\" ]").unwrap();
+        // Already converted: `cs4` is a sharp.
+        std::fs::write(dir.join("b.ras"), "cs4 d e f").unwrap();
+        let args = Args { input: Some(dir.join("score.ras")), ..Default::default() };
+        for _ in 0..2 {
+            migrate(&args).unwrap();
+            assert_eq!(read("score.ras"), "#key(D)\n#part(violin)[ f4 fs c-s3 bf-s4 | #include \"b.ras\" ]");
+            assert_eq!(read("b.ras"), "cs4 d e f");
+        }
+        std::fs::write(dir.join("score.ras"), "#key(D)\n#part(violin)[ f4 f# fn bb ]").unwrap();
+        migrate(&Args { absolute: true, ..args }).unwrap();
+        assert_eq!(read("score.ras"), "#key(D)\n#part(violin)[ fn4 f fn! bf ]");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn typst_markup_errors_point_into_the_score() {
         let src = "#part(violin)[ c4 d #markup[*dolce* #foo bar] e f-#markup[ok #p] ]\n";

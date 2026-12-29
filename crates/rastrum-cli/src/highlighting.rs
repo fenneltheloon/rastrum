@@ -113,7 +113,15 @@ const CASES: &[(&str, &str, &str)] = &[
     ("c4 #numeral(color: red)[V7] d", "V7", "string.unquoted.numeral"),
     ("c4 #figures[6 [5]] d", "6 ", "string.unquoted.numeral"),
     // Notes and what is attached to them.
-    ("f#4", "#", "constant.character.accidental"),
+    ("fs4", "s", "constant.character.accidental"),
+    ("bff,4", "ff", "constant.character.accidental"),
+    ("c ff-p d", "f", "variable.parameter.pitch"),
+    ("c ff-ff d", "-ff", "support.function.dynamic"),
+    ("#dynamics[ s2 ff | s1 ]", "ff", "support.function.dynamic"),
+    ("cs4 d", "4", "constant.numeric.duration"),
+    ("c4s3 d", "s3", "constant.numeric.string"),
+    ("c-s3 d", "-s3", "constant.numeric.string"),
+    ("<c-s3 e-s2>4 d", "-s2", "constant.numeric.string"),
     ("c4_ d", "_", "keyword.operator.articulation"),
     ("d_ e", "d", "variable.parameter.pitch"),
     ("c4^3 d", "^3", "constant.numeric.fingering"),
@@ -136,11 +144,11 @@ const CASES: &[(&str, &str, &str)] = &[
     ("g4 #p (d e)", "(", "keyword.operator.slur"),
     ("g4 #p(rotate: 0.2rad) d", "0.2rad", "constant.numeric"),
     ("g4 #fermata(long) d", "long", "support.constant.property-value"),
-    ("<c #accidental(dx: -1)[eb]>", "dx", "variable.parameter.option"),
-    ("<c #accidental(dx: -1)[g-3 g#]~>4 d", "g", "variable.parameter.pitch"),
-    ("<c #accidental(dx: -1)[g-3 g#]~>4 d", "-3", "constant.numeric.fingering"),
-    ("<c #notehead(x)[e #accidental(dx: -1)[g#]]>4 d", "g", "variable.parameter.pitch"),
-    ("<c #accidental(dx: -1)[eb]>4 d", ">", "punctuation.definition.chord.end"),
+    ("<c #accidental(dx: -1)[ef]>", "dx", "variable.parameter.option"),
+    ("<c #accidental(dx: -1)[g-3 gs]~>4 d", "g", "variable.parameter.pitch"),
+    ("<c #accidental(dx: -1)[g-3 gs]~>4 d", "-3", "constant.numeric.fingering"),
+    ("<c #notehead(x)[e #accidental(dx: -1)[gs]]>4 d", "g", "variable.parameter.pitch"),
+    ("<c #accidental(dx: -1)[ef]>4 d", ">", "punctuation.definition.chord.end"),
     ("#note(color: red)[f4] d", "f", "variable.parameter.pitch"),
     ("#slur(dashed)[ c4 d ]", "dashed", "support.constant.property-value"),
     ("#slur(dashed)[ c4 d ]", "c", "variable.parameter.pitch"),
@@ -148,13 +156,13 @@ const CASES: &[(&str, &str, &str)] = &[
     // A command glued to a note is an error (issue #11).
     ("c4#p", "#p", "invalid.illegal"),
     ("f#p", "#p", "invalid.illegal"),
-    ("f##p", "#p", "invalid.illegal"),
+    ("fs#p", "#p", "invalid.illegal"),
     ("c4#<", "#<", "invalid.illegal"),
     ("c4#text[a b]", "#text", "invalid.illegal"),
     ("c4#text[a b]", "a b", "string.unquoted.content"),
     ("c4 #p#<", "#<", "invalid.illegal"),
     ("c4fermata", "fermata", "invalid.illegal"),
-    ("f# #p", "#p", "support.function.dynamic"),
+    ("fs #p", "#p", "support.function.dynamic"),
     ("c4_#markup[a]", "#markup", "support.function.command"),
     ("#key(d, major)#time(3/4)", "#time", "support.function.command"),
 ];
@@ -210,8 +218,8 @@ fn highlights_every_command() {
         }
     }
     for d in rastrum_core::instruments::DRUMS.iter().chain(rastrum_core::instruments::HAND_DRUMS) {
-        // `open` is also a command, and `cb` a C flat.
-        for n in d.names.iter().filter(|n| commands::lookup(n).is_none() && **n != "cb") {
+        // `open` is also a command.
+        for n in d.names.iter().filter(|n| commands::lookup(n).is_none()) {
             check(format!("r4 {n}8 r"), n, &["variable.parameter.pitch"]);
         }
     }

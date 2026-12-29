@@ -80,7 +80,7 @@ default); `#set spacing(min-stretch: 1)` never goes below the normal spacing.
 #set info(title: [Study])
 #time(4/4)
 #part(cello)[
-  c16 d# e f g a# b c d c b a g f# e d | c d e f g a b c b a g f e d c b |
+  c16 ds e f g as b c d c b a g fs e d | c d e f g a b c b a g f e d c b |
   c e d f e g f a g b a c b a g f | e g f e d f e d c4 r |.
 ]
 ```

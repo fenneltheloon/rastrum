@@ -125,10 +125,12 @@ fn flag_glyph(log: u8, up: bool) -> Option<&'static str> {
 
 fn acc_glyph(alter: i8) -> &'static str {
     match alter {
+        ..=-3 => "accidentalTripleFlat",
         -2 => "accidentalDoubleFlat",
         -1 => "accidentalFlat",
         1 => "accidentalSharp",
         2 => "accidentalDoubleSharp",
+        3.. => "accidentalTripleSharp",
         _ => "accidentalNatural",
     }
 }
@@ -7249,7 +7251,7 @@ mod tests {
         ("stem", "#stem(@)[c4] d2."),
         ("note", "#note(@)[c4] d2."),
         ("rest", "#rest(@)[r4] d2."),
-        ("accidental", "#accidental(@)[c#4] d2."),
+        ("accidental", "#accidental(@)[cs4] d2."),
         ("dots", "#dots(@)[c4.] d8 e2"),
         ("flag", "#flag(@)[c8] r r4 r2"),
         ("tie", "c2 #tie(@) c"),
@@ -7270,8 +7272,8 @@ mod tests {
         ("hand", "c4 #hand(left, @) d2."),
         ("sul", "#sul(g, @)[ c1 ]"),
         ("barre", "#barre(5, @)[ c1 ]"),
-        ("pedals", "#pedals(\"d c# bb | eb f g a\", @) d1"),
-        ("levers", "#levers(\"f#5\", @) c1"),
+        ("pedals", "#pedals(\"d cs bf | ef f g a\", @) d1"),
+        ("levers", "#levers(\"fs5\", @) c1"),
         ("salzedo", "c4 #salzedo(thunder, @) d2."),
         ("registration", "#registration(sw: \"Oboe 8'\", @) c1"),
         ("manual", "#manual(sw, @) c1"),
@@ -7422,7 +7424,7 @@ mod tests {
         // Signs and accidentals.
         glyph_y(&bar("c4 #fermata(long) d2."), "fermataLongAbove");
         glyph_y(&bar("c4 #mordent(lower: sharp) d2."), "accidentalSharp");
-        glyph_y(&bar("#accidental(brackets: true)[c#4] d2."), "accidentalBracketLeft");
+        glyph_y(&bar("#accidental(brackets: true)[cs4] d2."), "accidentalBracketLeft");
         // A bar number of its own.
         let numbers = |m: &str| texts(&bar(m), &Options::default()).iter().filter(|t| t.role == "measure-number").map(|t| t.text.clone()).collect::<Vec<_>>();
         assert_eq!(numbers("c1 | #bar-number(show: true) d1 | e1"), ["2"]);
@@ -7621,7 +7623,7 @@ mod tests {
             assert_eq!(beam_sizes(&format!("#time(3/4) #beamgroups({groups}) {music}")), sizes, "{groups}: {music}");
         }
         assert_eq!(beam_sizes("#time(4/4) #beamgroups(8: 8) c8 d e f g a b c | c16 d e f g a b c c2"), [8, 4, 4]);
-        assert_eq!(beam_sizes("#time(3/4) #partial(8) #beamgroups(8: 6, 16: 4) d8 | d a b g e c' | d4 d,16 c' d e f e f g# | a4 a,8 g f d'"), [6, 4, 4, 4]);
+        assert_eq!(beam_sizes("#time(3/4) #partial(8) #beamgroups(8: 6, 16: 4) d8 | d a b g e c' | d4 d,16 c' d e f e f gs | a4 a,8 g f d'"), [6, 4, 4, 4]);
         // Without groups, as before.
         assert_eq!(beam_sizes("#time(4/4) c8 d e f g16 a b c d8 e"), [4, 4, 2]);
         assert_eq!(beam_sizes("#time(8/8) #beamgroups(3+3+2) c8 d e f g a b c | #beamgroups(default) c8 d e f g a b c"), [3, 3, 2, 2, 2, 2, 2]);
@@ -7668,16 +7670,16 @@ mod tests {
         // `?` puts them in parentheses.
         assert_eq!(names("#part(flute)[ #grace[f?16] g4 r r2 ]"), ["accidentalParensLeft", "accidentalNatural", "accidentalParensRight"]);
         // An archaic cancellation has its natural in front.
-        let archaic = "#set accidentals(double-cancellation: archaic)\n#part(flute)[ f##4 #grace[f#16] g4 r2 ]";
+        let archaic = "#set accidentals(double-cancellation: archaic)\n#part(flute)[ fss4 #grace[fs16] g4 r2 ]";
         assert_eq!(names(archaic), ["accidentalNatural", "accidentalSharp"]);
         // `notes.accidental-scale` counts too.
-        assert_eq!(accidentals("#set notes(accidental-scale: 0.5)\n#part(flute)[ #grace[f#16] g4 r r2 ]")[0].2, 0.31);
+        assert_eq!(accidentals("#set notes(accidental-scale: 0.5)\n#part(flute)[ #grace[fs16] g4 r r2 ]")[0].2, 0.31);
     }
 
     #[test]
     fn grace_accidentals_have_room() {
         // Every accidental stays right of the notehead before it.
-        let g = small_glyphs("#part(flute)[ #grace[f#16 g#? a#] b4 r r2 ]");
+        let g = small_glyphs("#part(flute)[ #grace[fs16 gs? as] b4 r r2 ]");
         let names: Vec<&str> = g.iter().map(|g| g.0.as_str()).collect();
         let (sharp, head) = ("accidentalSharp", "noteheadBlack");
         assert_eq!(names, [sharp, head, "accidentalParensLeft", sharp, "accidentalParensRight", head, sharp, head]);
@@ -7694,7 +7696,7 @@ mod tests {
         let (plain, fingered) = ("#part(guitar)[ #tab(show: notation) #grace[c16] e4 r r2 ]", "#part(guitar)[ #tab(show: notation) #grace[c16] e4-2 r r2 ]");
         assert!(main(fingered) - x(fingered) > main(plain) - x(plain) + 0.5);
         // In a chord they stack in columns.
-        let g = small_glyphs("#part(flute)[ #grace[<c# e#>16] g4 r r2 ]");
+        let g = small_glyphs("#part(flute)[ #grace[<cs es>16] g4 r r2 ]");
         let sharps: Vec<f64> = g.iter().filter(|g| g.0 == sharp).map(|g| g.1).collect();
         assert!(sharps[1] - sharps[0] > super::glyph(sharp).width() * 0.62, "{sharps:?}");
     }
@@ -8204,7 +8206,7 @@ mod spacing_tests {
     #[test]
     fn a_later_voices_block_keeps_its_second_voice_below() {
         // Two `#voices` in one bar: each block's second voice stems down.
-        let s = stems("#part(violin)[ #voices[ c'8. b16 ][<c, a' f'>4] a g# a f #voices[ a8. g#16 ][<b#, f'>4] f e# f c ]");
+        let s = stems("#part(violin)[ #voices[ c'8. b16 ][<c, a' f'>4] a gs a f #voices[ a8. gs16 ][<bs, f'>4] f es f c ]");
         assert_eq!(s.len(), 3, "{s:?}");
         assert_eq!(s[1], vec![Dir::Down], "{s:?}");
         assert_eq!(s[2], vec![Dir::Down], "{s:?}");
@@ -8215,7 +8217,7 @@ mod spacing_tests {
     fn music_after_a_voice_stops_is_stemmed_as_one_voice() {
         // The lower voice ends on beat 1: the rest of the bar is one voice,
         // so notes on the top line stem down.
-        let s = stems("#part(violin)[ #voices[f'8. g#16][<c g#'>] f e# f d# e#4. trill f8 ]");
+        let s = stems("#part(violin)[ #voices[f'8. gs16][<c gs'>] f es f ds es4. trill f8 ]");
         assert_eq!(s[0][..2], [Dir::Up, Dir::Up], "{s:?}");
         assert!(s[0][2..].iter().all(|&d| d == Dir::Down), "{s:?}");
         // Where the other voice has a rest, the voices keep their sides.
@@ -8271,11 +8273,11 @@ mod spacing_tests {
         };
         let alt = "#set accidentals(altered-unison-chords: alternate)\n";
         // Stem down: the top unison goes right, the bottom one left (as Dorico).
-        let h = heads(&format!("{alt}#part(violin)[ <bb' b db d>2 ]"));
+        let h = heads(&format!("{alt}#part(violin)[ <bf' b df d>2 ]"));
         assert_eq!(h.len(), 4);
         assert!(h[0].1 > h[3].1, "{h:?}");
         // Stem up: mirrored, the bottom unison goes right.
-        let h = heads(&format!("{alt}#part(violin)[ <e, e# g g#>2 ]"));
+        let h = heads(&format!("{alt}#part(violin)[ <e, es g gs>2 ]"));
         assert!(h[0].1 < h[3].1, "{h:?}");
     }
 

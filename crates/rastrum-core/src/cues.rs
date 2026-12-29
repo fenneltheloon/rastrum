@@ -663,7 +663,7 @@ mod tests {
 
     #[test]
     fn cue_settings_filter() {
-        let src = "#part(oboe)[ c4-p( d#> e f) ]\n#part(flute)[ #cue(@oboe, slurs: false, dynamics: off)[R] ]";
+        let src = "#part(oboe)[ c4-p( ds> e f) ]\n#part(flute)[ #cue(@oboe, slurs: false, dynamics: off)[R] ]";
         let (s, d) = build(src, Some("flute"));
         assert!(errors(&d).is_empty(), "{d:?}");
         let v = s.staves[0].voices.iter().find(|v| v.cue).unwrap();
@@ -749,7 +749,7 @@ mod tests {
     fn accidentals_after_cues() {
         // The part's own notes, after a cue that wrote F♯ in the same bar.
         let own = |style: &str| -> Vec<Option<(i8, bool)>> {
-            let src = format!("{style}#time(4/4)\n#part(oboe)[ f#4 g a b ]\n#part(flute)[ #cue(@oboe)[r2] f#4 f# ]");
+            let src = format!("{style}#time(4/4)\n#part(oboe)[ fs4 g a b ]\n#part(flute)[ #cue(@oboe)[r2] fs4 fs ]");
             let (s, d) = build(&src, Some("flute"));
             assert!(errors(&d).is_empty(), "{d:?}");
             let v = s.staves[0].voices.iter().find(|v| !v.cue).expect("the part's voice");
@@ -760,7 +760,7 @@ mod tests {
         assert_eq!(own("#set cautionary(after-cue: parentheses)\n"), [Some((1, true)), None]);
         assert_eq!(own("#set cautionary(after-cue: none)\n"), [None, None]);
         // Cue notes do not remind each other.
-        let (s, _) = build("#part(oboe)[ f#4 g f# a ]\n#part(flute)[ #cue(@oboe)[R] ]", Some("flute"));
+        let (s, _) = build("#part(oboe)[ fs4 g fs a ]\n#part(flute)[ #cue(@oboe)[R] ]", Some("flute"));
         let acc: Vec<_> = cue_voice(&s).events.iter().filter(|e| e.kind == EvKind::Note).map(|e| e.heads[0].accidental).collect();
         assert_eq!(acc, [Some(1), None, None, None]);
     }

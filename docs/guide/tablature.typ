@@ -14,7 +14,7 @@ two staves share one set of notes, so you only enter the music once:
 
 ```rastrum
 #time(4/4)
-#part(guitar)[ e4 g b e | <e,,, b' e g# b e>1 |. ]
+#part(guitar)[ e4 g b e | <e,,, b' e gs b e>1 |. ]
 ```
 
 `#tab(show: …)` chooses the staves for one part: `both`, `notation` or `tab`.
@@ -62,9 +62,11 @@ half note followed by a quarter spacer.
 
 #strong[Both at once.] Tab notes can go anywhere a fretted part has notes, so you can
 enter most of the music as notation and fix only a few places. To keep a
-written pitch but choose its string, add `s` and the string right after the
-note: `c4s3` is a quarter-note C on string 3, and `cs3` keeps the current
-duration. (With a space, `c4 s3` is a note followed by a spacer.)
+written pitch but choose its string, add `s` and the string right after its
+duration: `c4s3` is a quarter-note C on string 3. Without a duration, attach the
+string with `-`: `c-s3` keeps the current duration, and `<c-s3 e-s2>4` gives the
+strings of a chord. The `-` is needed because an `s` after the letter is a sharp:
+`cs4` is a C♯ quarter. (With a space, `c4 s3` is a note followed by a spacer.)
 
 ```rastrum
 #time(4/4)

@@ -456,6 +456,21 @@ Write the pitch of the first note:
 In a dynamics, chords or global line, where everything is a spacer, a duration
 on its own is a spacer and needs nothing before it: `#dynamics[ 2 2-< | 1-f ]`.
 "##;
+E0120, "old spelling of an accidental or a string", r##"Accidentals are the letters `s` (sharp), `f` (flat) and `n` (natural) after a
+note's name: `fs`, `bf`, `css` (C𝄪), `eff` (E𝄫). Older versions of Rastrum
+wrote `f#`, `bb`, `cx` and `ebb`.
+
+```rastrum,fail
+#part(violin)[ d4 f# bb g ]
+```
+
+```rastrum
+#part(violin)[ d4 fs bf g ]
+```
+
+Since `cs3` starts with a C♯, the number of a string goes after the duration
+(`c4s3`), or after a `-` (`c-s3`). `rastrum migrate` converts a whole score.
+"##;
 E0201, "tablature", r##"Tab notes (`3s5`: fret 3 on string 5) and the commands `#tuning`, `#capo`
 and `#tab` need a fretted instrument with that string.
 
@@ -507,18 +522,18 @@ change. Each pedal can be given once, and a harp pedal is only flat, natural
 or sharp.
 
 ```rastrum,fail
-#part(harp)[ #pedals("d c## b | e f g a") c1 ]
+#part(harp)[ #pedals("d css b | e f g a") c1 ]
 ```
 
 ```rastrum
-#part(harp)[ #pedals("d c# b | e f g a") c1 ]
+#part(harp)[ #pedals("d cs b | e f g a") c1 ]
 ```
 
 `#levers` takes the strings of a lever harp in the same spelling, with an
 octave for a single string:
 
 ```rastrum
-#part(lever-harp)[ #levers("f#4") f#'1 ]
+#part(lever-harp)[ #levers("fs4") fs'1 ]
 ```
 "##;
 E0206, "invalid organ mark", r##"`#manual` and `#stops(division: …)` take a division (`gt`, `sw`, `ch`,
@@ -674,11 +689,11 @@ C pedal natural, and B♯ needs the B pedal sharp. Change the pedal before the
 note with `#pedals`, or spell the note the way the pedals already play it.
 
 ```rastrum
-#part(harp)[ #pedals("d c# b | e f g a") c'4 d e f ]
+#part(harp)[ #pedals("d cs b | e f g a") c'4 d e f ]
 ```
 
 ```rastrum
-#part(harp)[ #pedals("d c# b | e f g a") c#'4 d e f ]
+#part(harp)[ #pedals("d cs b | e f g a") cs'4 d e f ]
 ```
 "##;
 W0012, "awkward pedal change", r##"A harpist changes one pedal per foot at a time. A change that moves two
@@ -687,11 +702,11 @@ the right foot's) is hard to play, and a change with no time before the note
 that needs it (with `pedals.auto-changes`) cannot be made.
 
 ```rastrum
-#part(harp)[ #pedals("d c b | e f g a") c'2 d | #pedals("c# d#") c#2 d# ]
+#part(harp)[ #pedals("d c b | e f g a") c'2 d | #pedals("cs ds") cs2 ds ]
 ```
 
 ```rastrum
-#part(harp)[ #pedals("d c b | e f g a") c'2 d | #pedals("c# f#") c#2 f# ]
+#part(harp)[ #pedals("d c b | e f g a") c'2 d | #pedals("cs fs") cs2 fs ]
 ```
 "##;
 W0013, "unusual fingering", r##"A fingering that the instrument does not use: a finger above 5 on a keyboard,
@@ -708,13 +723,14 @@ an instrument that is not plucked. It is printed as written.
 "##;
 W0014, "bare note probably meant as a natural", r##"Note names follow the key signature: in D major `f` is F♯, and `fn` is F♮.
 A bar that writes one note both without an accidental and with the key's own
-accidental (`f` and `f#` in D major) is probably from a file written when note
+accidental (`f` and `fs` in D major) is probably from a file written when note
 names were absolute, where the bare `f` meant F♮. Write `fn` for a natural, or
-leave out the redundant accidental. `rastrum migrate` converts a whole file.
+leave out the redundant accidental. `rastrum migrate --absolute` converts a
+whole file.
 
 ```rastrum
 #key(d, major)
-#part(violin)[ d4 f# e f | d1 ]
+#part(violin)[ d4 fs e f | d1 ]
 ```
 
 ```rastrum
@@ -722,10 +738,10 @@ leave out the redundant accidental. `rastrum migrate` converts a whole file.
 #part(violin)[ d4 f e fn | d1 ]
 ```
 "##;
-W0015, "pitch written with absolute accidentals", r##"Given only by `rastrum migrate`, which reads a file the old way (a note
-without an accidental is natural, whatever the key) and rewrites each note so
+W0015, "pitch written with absolute accidentals", r##"Given only by `rastrum migrate --absolute`, which reads a file the old way (a
+note without an accidental is natural, whatever the key) and rewrites each note so
 that it means the same now that note names follow the key signature: in D
-major an old `f` becomes `fn`, an old `f#` becomes `f`, and an old `fn`, which
+major an old `f` becomes `fn`, an old `fs` becomes `f`, and an old `fn`, which
 always printed its natural sign, becomes `fn!` or `f!`.
 "##;
 W0016, "music font", r##"The score asks for a music font that the host could not find, or the font
@@ -941,11 +957,11 @@ string plays F♮ with its lever down and F♯ with it up. A written note needs 
 the right position, octave by octave: change it before the note with `#levers`.
 
 ```rastrum
-#part(lever-harp)[ #levers("c d e f g a b") c'4 d e f# ]
+#part(lever-harp)[ #levers("c d e f g a b") c'4 d e fs ]
 ```
 
 ```rastrum
-#part(lever-harp)[ #levers("c d e f# g a b") c'4 d e f# ]
+#part(lever-harp)[ #levers("c d e fs g a b") c'4 d e fs ]
 ```
 
 A note that no lever gives (D♭ on a string tuned to D♮) needs another spelling

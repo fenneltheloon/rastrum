@@ -52,6 +52,7 @@
 (hairpin) @constant.builtin
 (bowing) @operator
 (fingering) @number
+(string_number) @number
 (articulation) @operator
 
 ;; Commands written bare, without `#` (`c4 fermata`). Kept in step with the

@@ -33,10 +33,10 @@ pub struct Fretting {
     pub fret: u8,
 }
 
-/// Parse a pitch in scientific notation: `E2`, `F#3`, `Bb1`, `c#4`.
+/// Parse a pitch in scientific notation: `E2`, `Fs3`, `Bf1`, `cs4`.
 pub fn parse_scientific(s: &str) -> Option<Pitch> {
-    let mut chars = s.trim().chars().peekable();
-    let step = match chars.next()?.to_ascii_lowercase() {
+    let s = s.trim();
+    let step = match s.chars().next()?.to_ascii_lowercase() {
         'c' => 0,
         'd' => 1,
         'e' => 2,
@@ -46,18 +46,10 @@ pub fn parse_scientific(s: &str) -> Option<Pitch> {
         'b' => 6,
         _ => return None,
     };
-    let mut alter: i8 = 0;
-    while let Some(&c) = chars.peek() {
-        match c {
-            '#' | '♯' => alter += 1,
-            'b' | '♭' => alter -= 1,
-            'x' | '𝄪' => alter += 2,
-            _ => break,
-        }
-        chars.next();
-    }
-    let rest: String = chars.collect();
-    let octave: i8 = rest.parse().ok()?;
+    let rest = &s[1..];
+    let at = rest.find(|c: char| c.is_ascii_digit() || c == '-')?;
+    let alter = if at == 0 { 0 } else { crate::pitch::parse_alter(&rest[..at])? };
+    let octave: i8 = rest[at..].parse().ok()?;
     Some(Pitch::new(step, alter, octave))
 }
 
@@ -72,7 +64,7 @@ impl Tuning {
                 Some((n, f)) => (n, f.parse::<u8>().map_err(|_| format!("`{word}`: the number after `/` is the fret the string starts at"))?),
                 None => (word, 0),
             };
-            let open = parse_scientific(name).ok_or_else(|| format!("`{name}` is not a pitch with an octave number, such as E2 or F#3"))?;
+            let open = parse_scientific(name).ok_or_else(|| format!("`{name}` is not a pitch with an octave number, such as E2 or Fs3"))?;
             strings.push(StringDef { open, first_fret: first });
         }
         if strings.is_empty() {
@@ -134,30 +126,30 @@ static PRESETS: &[(&str, &str, &str)] = &[
     ("guitar", "double-drop-d", "D2 A2 D3 G3 B3 D4"),
     ("guitar", "drop-c", "C2 G2 C3 F3 A3 D4"),
     ("guitar", "dadgad", "D2 A2 D3 G3 A3 D4"),
-    ("guitar", "open-d", "D2 A2 D3 F#3 A3 D4"),
-    ("guitar", "open-e", "E2 B2 E3 G#3 B3 E4"),
+    ("guitar", "open-d", "D2 A2 D3 Fs3 A3 D4"),
+    ("guitar", "open-e", "E2 B2 E3 Gs3 B3 E4"),
     ("guitar", "open-g", "D2 G2 D3 G3 B3 D4"),
-    ("guitar", "open-a", "E2 A2 E3 A3 C#4 E4"),
+    ("guitar", "open-a", "E2 A2 E3 A3 Cs4 E4"),
     ("guitar", "open-c", "C2 G2 C3 G3 C4 E4"),
-    ("guitar", "half-step-down", "Eb2 Ab2 Db3 Gb3 Bb3 Eb4"),
+    ("guitar", "half-step-down", "Ef2 Af2 Df3 Gf3 Bf3 Ef4"),
     ("guitar", "whole-step-down", "D2 G2 C3 F3 A3 D4"),
     ("guitar", "seven-string", "B1 E2 A2 D3 G3 B3 E4"),
-    ("guitar", "eight-string", "F#1 B1 E2 A2 D3 G3 B3 E4"),
+    ("guitar", "eight-string", "Fs1 B1 E2 A2 D3 G3 B3 E4"),
     ("bass-guitar", "standard", "E1 A1 D2 G2"),
     ("bass-guitar", "drop-d", "D1 A1 D2 G2"),
-    ("bass-guitar", "half-step-down", "Eb1 Ab1 Db2 Gb2"),
+    ("bass-guitar", "half-step-down", "Ef1 Af1 Df2 Gf2"),
     ("bass-guitar", "five-string", "B0 E1 A1 D2 G2"),
     ("bass-guitar", "five-string-high-c", "E1 A1 D2 G2 C3"),
     ("bass-guitar", "six-string", "B0 E1 A1 D2 G2 C3"),
     ("ukulele", "standard", "G4 C4 E4 A4"),
     ("ukulele", "low-g", "G3 C4 E4 A4"),
-    ("ukulele", "d-tuning", "A4 D4 F#4 B4"),
+    ("ukulele", "d-tuning", "A4 D4 Fs4 B4"),
     ("ukulele", "baritone", "D3 G3 B3 E4"),
     ("mandolin", "standard", "G3 D4 A4 E5"),
     ("banjo", "standard", "G4/5 D3 G3 B3 D4"),
     ("banjo", "open-g", "G4/5 D3 G3 B3 D4"),
     ("banjo", "double-c", "G4/5 C3 G3 C4 D4"),
-    ("banjo", "open-d", "F#4/5 D3 F#3 A3 D4"),
+    ("banjo", "open-d", "Fs4/5 D3 Fs3 A3 D4"),
     ("banjo", "tenor", "C3 G3 D4 A4"),
     ("bouzouki", "standard", "G2 D3 A3 D4"),
     ("bouzouki", "greek", "C3 F3 A3 D4"),
@@ -473,8 +465,8 @@ mod tests {
         assert_eq!(preset("electric-guitar", "drop-d").unwrap().names()[0], "D");
         assert_eq!(standard_tuning("bass-guitar").unwrap().len(), 4);
         assert!(Tuning::parse("E2 A2 X3", 24).is_err());
-        assert_eq!(parse_scientific("F#3"), Some(Pitch::new(3, 1, 3)));
-        assert_eq!(parse_scientific("Bb1"), Some(Pitch::new(6, -1, 1)));
+        assert_eq!(parse_scientific("Fs3"), Some(Pitch::new(3, 1, 3)));
+        assert_eq!(parse_scientific("Bf1"), Some(Pitch::new(6, -1, 1)));
         assert!(standard_tuning("violin").is_none());
     }
 
@@ -485,10 +477,10 @@ mod tests {
         let c = t.candidates(semi("E4"), 0);
         assert_eq!(c.len(), 6);
         assert_eq!(c[0], Fretting { string: 1, fret: 0 });
-        // With a capo at 2, F#4 is "open" string 1, and E4 cannot be played there.
-        assert_eq!(t.candidates(semi("F#4"), 2)[0], Fretting { string: 1, fret: 0 });
+        // With a capo at 2, Fs4 is "open" string 1, and E4 cannot be played there.
+        assert_eq!(t.candidates(semi("Fs4"), 2)[0], Fretting { string: 1, fret: 0 });
         assert!(t.candidates(semi("E4"), 2).iter().all(|f| f.string != 1));
-        assert_eq!(t.semitones(Fretting { string: 1, fret: 0 }, 2), Some(semi("F#4")));
+        assert_eq!(t.semitones(Fretting { string: 1, fret: 0 }, 2), Some(semi("Fs4")));
         assert_eq!(t.semitones(Fretting { string: 6, fret: 3 }, 0), Some(semi("G2")));
     }
 

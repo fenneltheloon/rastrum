@@ -969,7 +969,7 @@ impl<'l> Parser<'l> {
         match chars.next() {
             Some(c) if "abcdefgrR<|(#".contains(c) => {
                 let next = chars.next();
-                c == '<' || c == '|' || c == '(' || c == '#' || next.map_or(true, |n| !n.is_ascii_alphabetic() || matches!(n, 'b' | 'x'))
+                c == '<' || c == '|' || c == '(' || c == '#' || next.map_or(true, |n| !n.is_ascii_alphabetic() || matches!(n, 's' | 'f' | 'n' | 'b' | 'x'))
             }
             _ => false,
         }
@@ -2424,6 +2424,10 @@ impl<'l> Parser<'l> {
         if len == 0 {
             let tok: String = r.chars().take_while(|c| !c.is_whitespace()).collect();
             self.pos += tok.len();
+            if tok.strip_prefix('s').is_some_and(|n| n.starts_with(|c: char| c.is_ascii_digit())) {
+                self.error(start, format!("the string `-{tok}` goes right after the note or its duration")).code(E0003).label("after another mark").help("e.g. `c4-s3-1`, a C on string 3 with the first finger");
+                return;
+            }
             self.error(start, format!("expected a dynamic, a hairpin or a bowing after `-`, found `-{tok}`"))
                 .code(E0010)
                 .label("not a dynamic, hairpin or bowing")
@@ -2473,7 +2477,7 @@ impl<'l> Parser<'l> {
                     return false;
                 }
             }
-            // `<#accidental(dx: -1)[c#] e>`, a chord.
+            // `<#accidental(dx: -1)[cs] e>`, a chord.
             Some('<') if starts_chord_part(&r[1..]) => return false,
             Some(c @ ('<' | '>')) if ends(&r[1..]) => (None, Some(c == '<'), false, 1),
             Some(c) if c.is_ascii_alphabetic() => {
@@ -2484,6 +2488,11 @@ impl<'l> Parser<'l> {
                     return self.bare_command(items, start);
                 }
                 let after = &r[w..];
+                // `ff` among notes is F♭: fortissimo is `c4-ff`, or `ff` on its
+                // own in a line of dynamics.
+                if self.spacer_line.is_none() && self.drum_lines.is_none() && is_pitch_word(d) && !after.starts_with(['<', '>']) {
+                    return false;
+                }
                 if after.starts_with(['<', '>']) && ends(&after[1..]) {
                     (Some(d.to_string()), Some(after.starts_with('<')), false, w + 1)
                 } else if ends(after) && !after.starts_with('@') {
@@ -2538,7 +2547,7 @@ impl<'l> Parser<'l> {
 
     /// A command written without `#`, as symbols are in Typst's math mode:
     /// `fermata`, `mark`, `segno`. Only a command given no arguments and no
-    /// content may drop the `#`; a word that is a note (`f`, `bb`) or, on a
+    /// content may drop the `#`; a word that is a note (`f`, `bf`) or, on a
     /// percussion staff, a drum name stays one.
     fn bare_command(&mut self, items: &mut Vec<Item>, start: usize) -> bool {
         let r = self.rest();
@@ -2693,7 +2702,7 @@ impl<'l> Parser<'l> {
     /// `~` on one pitch of a chord: `<c e~ g>4`, also after its fingering
     /// or notehead (`<c e-3~ g>`).
     /// The pitches of a chord, to its `>`, or those in the brackets of
-    /// `<c #accidental(dx: -0.3)[eb] g>`, to the `]`. `open`: where it opened.
+    /// `<c #accidental(dx: -0.3)[ef] g>`, to the `]`. `open`: where it opened.
     fn chord_pitches(&mut self, open: usize, close: char, pitches: &mut Vec<PitchSpec>) {
         let mut last = None;
         loop {
@@ -2738,7 +2747,7 @@ impl<'l> Parser<'l> {
         }
     }
 
-    /// `#notehead(diamond)[g']` or `#accidental(dx: -0.3)[eb]` inside a chord:
+    /// `#notehead(diamond)[g']` or `#accidental(dx: -0.3)[ef]` inside a chord:
     /// the notes in the brackets with that head or accidental. `before`: where
     /// the pitch before it starts.
     fn chord_part(&mut self, before: Option<usize>, pitches: &mut Vec<PitchSpec>) {
@@ -2749,7 +2758,7 @@ impl<'l> Parser<'l> {
             Some((entry, _)) if matches!(entry.name(), "notehead" | "accidental") => entry,
             _ => {
                 self.skip_call_syntax();
-                self.error(start, format!("`#{name}` cannot go inside a chord")).code(E0002).help("adjust some of a chord's notes with `<c #notehead(color: red)[e] g>` or `<c #accidental(dx: -0.3)[eb] g>`, and the whole chord with `#note(color: red)[<c e g>4]`");
+                self.error(start, format!("`#{name}` cannot go inside a chord")).code(E0002).help("adjust some of a chord's notes with `<c #notehead(color: red)[e] g>` or `<c #accidental(dx: -0.3)[ef] g>`, and the whole chord with `#note(color: red)[<c e g>4]`");
                 return;
             }
         };
@@ -2794,7 +2803,7 @@ impl<'l> Parser<'l> {
     fn needs_content(&mut self, entry: &CommandDoc, written: &str, start: usize, before: Option<usize>) {
         let (eg, what) = match entry.name() {
             "rest" => ("[r4]", "rest"),
-            "accidental" => ("[f#4]", "note"),
+            "accidental" => ("[fs4]", "note"),
             "dots" => ("[c4.]", "note"),
             "flag" => ("[c8]", "note"),
             "beam" => ("[c8 d e f]", "notes"),
@@ -2875,27 +2884,12 @@ impl<'l> Parser<'l> {
         };
         self.bump();
         // No accidental: the key signature decides. `n` writes a natural.
-        let mut alter: Option<i8> = None;
-        let mut force = false;
-        loop {
-            let a = alter.unwrap_or(0);
-            match self.peek() {
-                // `f##p`, `f#<`, `f#!@a`: a `#` followed by a letter, `<`, or `>`/`!` with a
-                // name starts a command, not a sharp (`f#>` and `f#!` stay accidentals).
-                Some('#') if self.next_is_word_char(1) || self.peek_at(1) == Some('<') || matches!(self.peek_at(1), Some('>' | '!')) && self.peek_at(2) == Some('@') => break,
-                Some('#') => alter = Some(a + 1),
-                Some('x') => alter = Some(a + 2),
-                Some('b') => alter = Some(a - 1),
-                Some('n') => alter = Some(a),
-                _ => break,
-            }
-            self.bump();
-        }
-        if self.next_is_word_char(0) && !(self.peek() == Some('s') && self.is_dur_digit(1)) {
+        let Some(alter) = self.accidental() else {
             // e.g. `cat` – not a pitch.
             self.pos = start;
             return None;
-        }
+        };
+        let mut force = false;
         let mut cautionary = false;
         loop {
             if self.eat('!') {
@@ -2916,8 +2910,108 @@ impl<'l> Parser<'l> {
                 break;
             }
         }
-        let string = self.string_suffix();
+        let string = self.pitch_string();
         Some(PitchSpec { step, alter, octave_marks, force_accidental: force, cautionary, drum: None, string, tab: None, fingering: vec![], look: Default::default(), acc: None, tie: None, span: self.sp(start) })
+    }
+
+    /// The accidental after a note's letter: `s` for each sharp, `f` for each
+    /// flat, or `n`. `None` when the letter starts another word (`cat`).
+    fn accidental(&mut self) -> Option<Option<i8>> {
+        let start = self.pos;
+        let r = self.rest();
+        let b = r.as_bytes();
+        // As far as the letters go; a `#` of older files goes with them.
+        let mut end = 0;
+        while let Some(&c) = b.get(end) {
+            // `fs#p`, `fs#<`, `f#!@a`: a `#` followed by a letter, `<`, or `>`/`!` with a
+            // name starts a command.
+            let command = || matches!(b.get(end + 1), Some(c) if c.is_ascii_alphabetic() || *c == b'<') || matches!(b.get(end + 1), Some(b'>' | b'!')) && b.get(end + 2) == Some(&b'@');
+            if !(matches!(c, b's' | b'f' | b'n' | b'b' | b'x') || c == b'#' && !command()) {
+                break;
+            }
+            end += 1;
+        }
+        let digit = |i: usize| b.get(i).is_some_and(u8::is_ascii_digit);
+        let mut old = crate::pitch::respell_alter(&r[..end]);
+        if old.is_some() && r[..end].ends_with('s') && digit(end) {
+            // `f#s4`: string 4, as older files wrote it.
+            end -= 1;
+            old = crate::pitch::respell_alter(&r[..end]);
+        }
+        let next = r[end..].chars().next();
+        if next.is_some_and(|c| c.is_alphabetic()) && !(old.is_some() && next == Some('s')) {
+            return None;
+        }
+        let written = r[..end].to_string();
+        if let Some(new) = old {
+            self.pos += end;
+            let letter = self.src[..start].chars().next_back().unwrap_or('c');
+            let sp = self.g(start, self.pos);
+            self.error_in(start - 1, start + end, format!("`{letter}{written}` is the old spelling of an accidental"))
+                .code(E0120)
+                .label("accidentals are `s`, `f` and `n`")
+                .suggest(sp, new.clone(), format!("write `{letter}{new}`"));
+            return Some(crate::pitch::parse_alter(&new));
+        }
+        if written.is_empty() {
+            return Some(None);
+        }
+        let same = |c: char| written.chars().all(|w| w == c);
+        if !(written == "n" || same('s') || same('f')) {
+            return None;
+        }
+        let number = digit(end);
+        self.pos += end;
+        if written == "s" && number {
+            let sp = self.g(start, start);
+            self.sources.sharp_or_string.push(sp);
+        }
+        let alter = crate::pitch::parse_alter(&written);
+        if alter.is_none() {
+            let what = if same('s') { "sharps" } else { "flats" };
+            self.error_in(start - 1, start + end, format!("a note cannot have {} {what}", written.len())).code(E0002).label("three at most");
+            return Some(Some(if same('s') { 1 } else { -1 } * crate::pitch::MAX_ALTER));
+        }
+        Some(alter)
+    }
+
+    /// The string a note is played on, written on its pitch: `c-s3`. After
+    /// the pitch an `s` is a sharp, so it needs the `-`; after a duration it
+    /// does not (`c4s3`, see [`Parser::string_suffix`]).
+    fn pitch_string(&mut self) -> Option<u8> {
+        if self.peek() == Some('s') && self.is_dur_digit(1) {
+            // `c's3`, or an old `f#s3`.
+            let here = self.pos;
+            let sp = self.g(here, here);
+            let n = self.string_suffix();
+            let written = self.src[here..self.pos].to_string();
+            self.error_in(here, self.pos, "the string is not attached to its note")
+                .code(E0120)
+                .label("a string number")
+                .suggest(sp, "-", format!("attach it with `-`: `-{written}`"));
+            return n;
+        }
+        self.string_suffix()
+    }
+
+    /// An argument that is an accidental (`#trill(upper: s)`), spelled as in
+    /// older files.
+    fn old_sign(&mut self, a: &Arg) -> bool {
+        let Some(new) = crate::pitch::respell_alter(a.text.trim()) else { return false };
+        let sp = self.g(a.start, a.end);
+        self.arg_error(a, format!("`{}` is the old spelling of an accidental", a.text)).code(E0120).label("accidentals are `s`, `f` and `n`").suggest(sp, new.clone(), format!("write `{new}`"));
+        true
+    }
+
+    /// An argument with note names (`#pedals("d cs bf")`) that was not
+    /// understood because it spells them as older files did.
+    fn old_names(&mut self, a: &Arg) -> bool {
+        let Some(new) = crate::pitch::respell_names(&a.text) else { return false };
+        let written = &self.src[a.start..a.end];
+        let Some(at) = written.find(&a.text) else { return false };
+        let sp = self.g(a.start + at, a.start + at + a.text.len());
+        self.arg_error(a, "old spelling of accidentals").code(E0120).label("accidentals are `s`, `f` and `n`").suggest(sp, new.clone(), format!("write `{new}`"));
+        true
     }
 
     /// A symbol written without quotes in a `#chords` or `#numerals` line, or
@@ -3129,11 +3223,13 @@ impl<'l> Parser<'l> {
         })
     }
 
-    /// `s5` right after a pitch or its duration (`c4s5`, `cs5`): play it on
-    /// string 5. With a space, `c4 s5` is a note and a spacer.
+    /// `s5` after a note's duration (`c4s5`), or `-s5` after its pitch or its
+    /// duration (`c-s5`, `c4-s5`): play it on string 5. With a space, `c4 s5`
+    /// is a note and a spacer.
     fn string_suffix(&mut self) -> Option<u8> {
-        if self.peek() == Some('s') && self.is_dur_digit(1) {
-            self.bump();
+        let dash = self.peek() == Some('-') && self.peek_at(1) == Some('s');
+        if (dash || self.peek() == Some('s')) && self.is_dur_digit(1 + dash as usize) {
+            self.pos += 1 + dash as usize;
             let ss = self.pos;
             let n = self.number().unwrap_or(1);
             if n == 0 || n > 12 {
@@ -3242,7 +3338,7 @@ impl<'l> Parser<'l> {
             let msg = if after_cmd { format!("missing space between two commands, `{tok}` and `{cmd}`") } else { format!("missing space between `{tok}` and `{cmd}`") };
             let mut e = self.error(start, msg).code(E0003).suggest(sp, " ", "add a space");
             if sharp {
-                e = e.help(format!("for a sharp, write the `#` right after the note and then a space: `{tok}# {cmd}`"));
+                e = e.help(format!("for a sharp, write `s` after the note and then a space: `{tok}s {cmd}`"));
             }
             let _ = e;
         }
@@ -3270,7 +3366,7 @@ impl<'l> Parser<'l> {
             self.error(start, "expected a command or variable name after `#`")
                 .code(E0002)
                 .help("e.g. `#fermata`, `#mark[A]`, `#motif`")
-                .note("a sharp is written right after its note, with no space: `f#`");
+                .note("a sharp is an `s` right after its note: `fs`");
             return;
         }
         if !top_level && self.dynamic_hairpin(&name, start, items) {
@@ -4274,6 +4370,7 @@ impl<'l> Parser<'l> {
                         t.opts.push((p.name, v));
                     }
                     Ok(None) => {}
+                    Err(_) if p.values.contains("double-sharp") && self.old_sign(&a) => {}
                     Err(expected) => {
                         self.arg_error(&a, format!("`{}` is not a value of `{}`", a.text.trim(), p.name)).help(format!("expected {expected}"));
                     }
@@ -4796,13 +4893,10 @@ impl<'l> Parser<'l> {
         }
         if name == "trill" {
             if let Some(a) = call.get(0, "upper").cloned() {
-                let alter = match a.text.as_str() {
-                    "flat" | "b" | "♭" => -1,
-                    "sharp" | "#" | "♯" => 1,
-                    "natural" | "n" | "♮" => 0,
-                    "double-sharp" | "x" | "𝄪" => 2,
-                    "double-flat" | "bb" | "𝄫" => -2,
-                    _ => {
+                let alter = match accidental_word(&a.text).and_then(crate::pitch::parse_alter) {
+                    Some(alter) => alter,
+                    None if self.old_sign(&a) => return Some(self.cmd(Command::Articulation(Articulation::Trill), start)),
+                    None => {
                         self.arg_error(&a, "expected the upper note's accidental: `flat`, `sharp`, `natural`, `double-sharp` or `double-flat`");
                         return Some(self.cmd(Command::Articulation(Articulation::Trill), start));
                     }
@@ -4897,7 +4991,7 @@ impl<'l> Parser<'l> {
             }
             "key" => {
                 let Some(a) = call.get(0, "tonic").cloned() else {
-                    self.error(start, "expected a key").code(E0008).help("e.g. `#key(D)` (D major), `#key(f#)` (F♯ minor), `#key(d lydian)` or `#key(none)`");
+                    self.error(start, "expected a key").code(E0008).help("e.g. `#key(D)` (D major), `#key(fs)` (F♯ minor), `#key(d lydian)` or `#key(none)`");
                     return None;
                 };
                 if matches!(a.text.as_str(), "none" | "open" | "atonal") {
@@ -4923,7 +5017,7 @@ impl<'l> Parser<'l> {
                         Some((t?, upper.is_some(), if w.is_empty() { None } else { Some((w, ms)) }))
                     });
                     let Some((tonic, upper, inline_mode)) = parsed else {
-                        self.arg_error(&a, format!("`{}` is not a key: write the tonic like a note, e.g. `D` (major), `d` (minor), `F#`, `bb`", a.text));
+                        self.arg_error(&a, format!("`{}` is not a key: write the tonic like a note, e.g. `D` (major), `d` (minor), `Fs`, `bf`", a.text));
                         return None;
                     };
                     let mode_arg = call.get(1, "mode").cloned();
@@ -5166,6 +5260,11 @@ impl<'l> Parser<'l> {
                     self.error(start, "expected `#tuning(preset: drop-d)` or `#tuning(strings: \"D2 A2 D3 G3 B3 E4\")`").code(E0008);
                     return None;
                 }
+                if let Some(a) = call.named("strings").cloned() {
+                    if self.old_names(&a) {
+                        return None;
+                    }
+                }
                 Command::Tuning { preset, strings, span: self.sp(start) }
             }
             "capo" => match call.get(0, "fret").and_then(|a| a.text.parse::<u8>().ok()) {
@@ -5236,8 +5335,9 @@ impl<'l> Parser<'l> {
                     } else {
                         match parse_pedals(&a.text) {
                             Ok(p) => spec.pedals = p,
+                            Err(_) if self.old_names(&a) => return None,
                             Err(e) => {
-                                self.arg_error(&a, e).code(E0205).help("spell pedals like notes, `#pedals(\"d c# bb | eb f g a\")`, or write `#pedals(auto)`");
+                                self.arg_error(&a, e).code(E0205).help("spell pedals like notes, `#pedals(\"d cs bf | ef f g a\")`, or write `#pedals(auto)`");
                                 return None;
                             }
                         }
@@ -5262,14 +5362,14 @@ impl<'l> Parser<'l> {
                     _ => None,
                 };
                 if spec.pedals.is_empty() && !spec.auto && spec.text.is_none() {
-                    self.error(start, "expected the pedals").code(E0205).help("`#pedals(\"d c# bb | eb f g a\")` for a full setting, `#pedals(\"f#\")` for a change, or `#pedals(auto)`");
+                    self.error(start, "expected the pedals").code(E0205).help("`#pedals(\"d cs bf | ef f g a\")` for a full setting, `#pedals(\"fs\")` for a change, or `#pedals(auto)`");
                     return None;
                 }
                 Command::Pedals(spec)
             }
             "levers" => {
                 let mut spec = LeverSpec { scope: self.scope, ..LeverSpec::default() };
-                let help = "spell strings like notes, `#levers(\"c d eb f g a bb\")` for a full setting, `#levers(\"f#4\")` for one string, or write `#levers(auto)`";
+                let help = "spell strings like notes, `#levers(\"c d ef f g a bf\")` for a full setting, `#levers(\"fs4\")` for one string, or write `#levers(auto)`";
                 let Some(a) = call.get(0, "levers").cloned() else {
                     self.error(start, "expected the levers").code(E0205).help(help);
                     return None;
@@ -5279,6 +5379,7 @@ impl<'l> Parser<'l> {
                 } else {
                     match crate::levers::parse_levers(&a.text) {
                         Ok(l) => spec.levers = l,
+                        Err(_) if self.old_names(&a) => return None,
                         Err(e) => {
                             self.arg_error(&a, e).code(E0205).help(help);
                             return None;
@@ -5844,7 +5945,7 @@ pub const ORGAN_DIVISIONS: &[(&str, &str)] = &[("solo", "Solo"), ("echo", "Echo"
 /// What stands between the lines of a registration's markup.
 pub(crate) const LINE_BREAK: &str = "#linebreak()";
 
-/// Harp pedals spelled like notes: `"d c# bb | eb f g a"`, `"f# cn"`.
+/// Harp pedals spelled like notes: `"d cs bf | ef f g a"`, `"fs cn"`.
 /// Returns (step, alteration) pairs, C = 0.
 pub fn parse_pedals(text: &str) -> Result<Vec<(u8, i8)>, String> {
     let mut out: Vec<(u8, i8)> = vec![];
@@ -5856,8 +5957,8 @@ pub fn parse_pedals(text: &str) -> Result<Vec<(u8, i8)>, String> {
         };
         let alter = match cs.as_str() {
             "" | "n" | "♮" => 0,
-            "#" | "s" | "♯" => 1,
-            "b" | "♭" => -1,
+            "s" | "♯" => 1,
+            "f" | "♭" => -1,
             other => return Err(format!("`{w}`: a harp pedal is flat, natural or sharp, not `{other}`")),
         };
         if out.iter().any(|(s, _)| *s == step) {
@@ -5964,7 +6065,7 @@ struct PartBody {
     implicit_after: Vec<usize>,
 }
 
-/// True if `w` is a note name with accidentals only (`f`, `bb`, `cn`), so
+/// True if `w` is a note name with accidentals only (`f`, `bf`, `cn`), so
 /// never a bare command.
 /// Length of a fingering sign at the start of `s`, or 0: digits (`3`,
 /// `135`), `t` or `T` with any digits (`t`, `t1`), or one of the letters `h`,
@@ -5996,7 +6097,10 @@ fn pluck_len(s: &str) -> usize {
 
 fn is_pitch_word(w: &str) -> bool {
     let mut cs = w.chars();
-    matches!(cs.next(), Some('a'..='g')) && cs.all(|c| matches!(c, 'b' | 'x' | 'n'))
+    matches!(cs.next(), Some('a'..='g')) && {
+        let acc = cs.as_str();
+        acc.is_empty() || acc == "n" || acc.chars().all(|c| c == 's') || acc.chars().all(|c| c == 'f')
+    }
 }
 
 fn default_tuplet_den(num: u32) -> u32 {
@@ -6028,6 +6132,43 @@ mod tests {
     fn error_messages(src: &str) -> Vec<String> {
         let (_, diags, _) = parse(src);
         diags.iter().filter(|d| d.is_error()).map(|d| d.full_text()).collect()
+    }
+
+    #[test]
+    fn accidentals_are_letters() {
+        let alters = |src: &str| -> Vec<Option<i8>> {
+            let (doc, d, _) = parse(src);
+            assert!(d.iter().all(|d| !d.is_error()), "{src}: {d:?}");
+            doc.parts[0].staves[0].voices[0].iter().filter_map(|i| if let Item::Note { pitch, .. } = i { Some(pitch.alter) } else { None }).collect()
+        };
+        assert_eq!(alters("#part(violin)[ c cs css csss | f ff fff ffff | bf an fs!8 ff?' | cs4 ff-ff ff4-fff ]"), [None, Some(1), Some(2), Some(3), None, Some(-1), Some(-2), Some(-3), Some(-1), Some(0), Some(1), Some(-1), Some(1), Some(-1), Some(-1)]);
+        // `ff` is a dynamic in a line of dynamics, and a spacer needs a space.
+        let (doc, d, _) = parse("#part(violin)[ #dynamics[ s2 ff | s1-ff ] c s4 ]");
+        assert!(d.is_empty(), "{d:?}");
+        assert!(format!("{doc:?}").matches("Dynamic(\"ff\")").count() == 2);
+        // Four are too many, and sharps do not mix with flats.
+        for bad in ["cssss", "bffff", "csf", "cns", "cat", "fsx"] {
+            assert!(!error_messages(&format!("#part(violin)[ {bad}4 ]")).is_empty(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn old_accidentals_show_the_new_spelling() {
+        // Each suggestion made, the source is today's.
+        let fixed = |src: &str| {
+            let (_, d, _) = parse(src);
+            let mut out = src.to_string();
+            let mut fixes: Vec<_> = d.iter().inspect(|d| assert_eq!(d.code, E0120, "{d:?}")).flat_map(|d| d.suggestions.clone()).collect();
+            fixes.sort_by_key(|s| std::cmp::Reverse((s.start, s.end)));
+            for s in fixes {
+                out.replace_range(s.start..s.end, &s.replacement);
+            }
+            assert!(parse(&out).1.is_empty(), "{out}: {:?}", parse(&out).1);
+            out
+        };
+        assert_eq!(fixed("#key(Bb, major) #part(violin)[ f#4 bb ebb fx' | <c eb!>2 c#-p d#? ]"), "#key(Bf, major) #part(violin)[ fs4 bf eff fss' | <c ef!>2 cs-p ds? ]");
+        assert_eq!(fixed("#part(guitar)[ #tuning(strings: \"Eb2 Ab2 Db3 Gb3 Bb3 Eb4\") ebs4 c's3 ]"), "#part(guitar)[ #tuning(strings: \"Ef2 Af2 Df3 Gf3 Bf3 Ef4\") ef-s4 c'-s3 ]");
+        assert_eq!(fixed("#part(harp)[ #pedals(\"d c# bb | e f g a\") c4 #trill(upper: b) d #mordent(lower: #) ]"), "#part(harp)[ #pedals(\"d cs bf | e f g a\") c4 #trill(upper: f) d #mordent(lower: s) ]");
     }
 
     #[test]
@@ -6103,14 +6244,14 @@ mod tests {
         };
         for (src, new) in [
             ("d4 e #note(scale: 0.7) f", "d4 #note(scale: 0.7)[e] f"),
-            ("d4 f#-p #accidental(brackets: true)", "d4 #accidental(brackets: true)[f#-p]"),
+            ("d4 fs-p #accidental(brackets: true)", "d4 #accidental(brackets: true)[fs-p]"),
             ("g8. #dots(dx: 0.3) a16", "#dots(dx: 0.3)[g8.] a16"),
             ("r4 #rest(dy: -1)", "#rest(dy: -1)[r4]"),
             ("c4 #notehead(x) d", "#notehead(x)[c4] d"),
             ("c4 #stem(up, length: 6) d", "#stem(up, length: 6)[c4] d"),
             ("<c g'>4 #head(diamond)", "#head(diamond)[<c g'>4]"),
             ("<c g' #notehead(diamond)>4", "<c #notehead(diamond)[g']>4"),
-            ("<c eb #accidental(dx: -0.5) g>4", "<c #accidental(dx: -0.5)[eb] g>4"),
+            ("<c ef #accidental(dx: -0.5) g>4", "<c #accidental(dx: -0.5)[ef] g>4"),
         ] {
             assert_eq!(fixed(src), new);
         }
@@ -6120,7 +6261,7 @@ mod tests {
         }
         // In a chord, round one note or more, one in another, with what is on
         // the note inside or after it.
-        let items = notes("#part(violin)[ <c #notehead(x)[e-3 #accidental(dx: -1)[g#]~] #head(color: red)[#head(plus, color: blue)[b]]-4>4 ]");
+        let items = notes("#part(violin)[ <c #notehead(x)[e-3 #accidental(dx: -1)[gs]~] #head(color: red)[#head(plus, color: blue)[b]]-4>4 ]");
         let [Item::Chord { pitches, .. }] = &items[..] else { panic!("{items:?}") };
         let got: Vec<_> = pitches.iter().map(|p| (p.look.shape.as_deref(), p.look.color.as_deref(), p.acc.is_some(), p.tie.is_some(), p.fingering.len())).collect();
         assert_eq!(got, [(None, None, false, false, 0), (Some("x"), None, false, false, 1), (Some("x"), None, true, true, 0), (Some("plus"), Some("blue"), false, false, 1)]);
@@ -6213,7 +6354,7 @@ mod tests {
 
     #[test]
     fn basic_notes() {
-        let items = notes("#part(violin)[ c4 d8. eb16 f#2 bb, a'' ]");
+        let items = notes("#part(violin)[ c4 d8. ef16 fs2 bf, a'' ]");
         assert_eq!(items.len(), 6);
         match &items[2] {
             Item::Note { pitch, dur, .. } => {
@@ -6231,7 +6372,7 @@ mod tests {
 
     #[test]
     fn articulations_and_double_accidentals() {
-        let items = notes("#part(flute)[ cx4*> dbb8_^ ]");
+        let items = notes("#part(flute)[ css4*> dff8_^ ]");
         match &items[0] {
             Item::Note { pitch, arts, .. } => {
                 assert_eq!(pitch.alter, Some(2));
@@ -6254,9 +6395,9 @@ mod tests {
             #set info(title: [Test])
             #key(d, major)
             #time(3/4)
-            #let motif = [ d8 e f# ]
+            #let motif = [ d8 e fs ]
             #part(piano, name: "Piano")[
-              #staff[ #motif <d f# a>4 | ]
+              #staff[ #motif <d fs a>4 | ]
               #staff[ d,2. | ]
             ]
             #part(soprano)[ a4( b) c | #lyrics[ Glo- ri- a ] ]
@@ -6464,7 +6605,7 @@ mod tests {
     fn commands_need_space_from_notes() {
         let (_, diags, _) = parse("#part(flute)[ c4#p d4#< e f#text[x] | #mark[A]g1 ]");
         let errs: Vec<String> = diags.iter().filter(|d| d.is_error()).map(|d| d.full_text()).collect();
-        for want in ["add a space: `c4 #p`", "add a space: `d4 #<`", "add a space: `f #text[x]`", "for a sharp, write the `#` right after the note and then a space: `f# #text[x]`", "add a space: `#mark[A] g1`"] {
+        for want in ["add a space: `c4 #p`", "add a space: `d4 #<`", "add a space: `f #text[x]`", "for a sharp, write `s` after the note and then a space: `fs #text[x]`", "add a space: `#mark[A] g1`"] {
             assert!(errs.iter().any(|m| m.contains(want)), "{want}: {errs:?}");
         }
         assert_eq!(errs.len(), 4, "{errs:?}");
@@ -6479,7 +6620,7 @@ mod tests {
     #[test]
     fn spaced_commands_parse() {
         // Brackets need no space.
-        let items = notes("#part(flute)[ f#4-p-< g f#!>-! [a8-p( b)] #tuplet(3)[mark c8 d e] ]");
+        let items = notes("#part(flute)[ fs4-p-< g fs!>-! [a8-p( b)] #tuplet(3)[mark c8 d e] ]");
         let n = items.iter().filter(|i| matches!(i, Item::Note { .. })).count();
         assert_eq!(n, 5);
         assert!(matches!(items.last(), Some(Item::Tuplet { items, .. }) if items.len() == 4));
@@ -6768,7 +6909,7 @@ mod tests {
         }
         // Commands without arguments or content drop `#`, like symbols in Typst math.
         assert_eq!(cmds("#part(violin)[ c4 fermata d mark e #mark[B] f segno ]").len(), 4);
-        assert_eq!(notes("#part(violin)[ c4 fermata bb ]").iter().filter(|i| matches!(i, Item::Note { .. })).count(), 2);
+        assert_eq!(notes("#part(violin)[ c4 fermata bf ]").iter().filter(|i| matches!(i, Item::Note { .. })).count(), 2);
         let (_, diags, _) = parse("#part(violin)[ c4 mark[B] d ]");
         assert!(diags.iter().any(|d| d.is_error() && d.full_text().contains("needs its `#`; help: write the command with `#`, as in Typst: `#mark[B]`")), "{diags:?}");
         let (doc, diags, _) = parse("#part(triangle)[ open4 x ]");
@@ -6805,16 +6946,30 @@ mod tab_tests {
         assert_eq!(notes("#part(guitar)[ xs5 4. ]"), vec![(Some(None), Some(5), Some(3))]);
         // `c4s3`: a pitched note on string 3; `c4 s4` is a note and a spacer.
         assert_eq!(notes("#part(guitar)[ c4s3 ]"), vec![(None, Some(3), Some(3))]);
+        assert_eq!(notes("#part(guitar)[ c-s3 c4-s2 ]"), vec![(None, Some(3), None), (None, Some(2), Some(3))]);
+        assert_eq!(notes("#part(guitar)[ cs4 ]"), vec![(None, None, Some(3))]);
         assert_eq!(notes("#part(guitar)[ c4 s4 ]"), vec![(None, None, Some(3)), (None, None, Some(103))]);
     }
 }
 
 /// A notehead written on a pitch, over an earlier one on the same pitch.
 /// At a command that goes inside a chord, round some of its notes:
-/// `<c #accidental(dx: -0.3)[eb] g>`.
+/// `<c #accidental(dx: -0.3)[ef] g>`.
 fn starts_chord_part(s: &str) -> bool {
     let name = s.strip_prefix('#').map(|s| &s[..s.find(|c| !is_ident_char(c)).unwrap_or(s.len())]);
     matches!(name, Some("notehead" | "head" | "accidental" | "note"))
+}
+
+/// An accidental in an argument, by name or by its sign: `flat`, `f`, `♭`.
+fn accidental_word(s: &str) -> Option<&str> {
+    Some(match s {
+        "flat" => "f",
+        "sharp" => "s",
+        "natural" => "n",
+        "double-sharp" => "ss",
+        "double-flat" => "ff",
+        s => s,
+    })
 }
 
 /// The choices in the `values` of a parameter: `up | down | auto`.
@@ -6838,11 +6993,11 @@ fn own_value(p: &commands::Param, v: &str) -> Result<Option<String>, String> {
         values => {
             // The signs of the accidentals, as `#trill` takes them.
             let v = match v {
-                "b" | "♭" => "flat",
-                "#" | "♯" => "sharp",
+                "f" | "♭" => "flat",
+                "s" | "♯" => "sharp",
                 "n" | "♮" => "natural",
-                "x" | "𝄪" => "double-sharp",
-                "bb" | "𝄫" => "double-flat",
+                "ss" | "𝄪" => "double-sharp",
+                "ff" | "𝄫" => "double-flat",
                 v => v,
             };
             match v {

@@ -84,7 +84,7 @@
           "match": "(?<![A-Za-z0-9_])-?(?:\\d+(?:[/+=.:~-]\\d*)*|\\.\\d+)(?:(?:pt|mm|cm|in|em|fr|deg|rad|sp)(?![A-Za-z0-9_-])|%)?(?![A-Za-z0-9_])"
         },
         {
-          "comment": "Any other word is a value: `major`, `circle`, `f#`.",
+          "comment": "Any other word is a value: `major`, `circle`, `fs`.",
           "name": "support.constant.property-value.rastrum",
           "match": "(?<![A-Za-z0-9_.-])[A-Za-z_][A-Za-z0-9_-]*[#♯♭]*"
         },
@@ -567,7 +567,7 @@
       "patterns": [
         {"include": "#comments"},
         {
-          "comment": "Round some of the chord's notes: `#accidental(dx: -0.3)[eb]`.",
+          "comment": "Round some of the chord's notes: `#accidental(dx: -0.3)[ef]`.",
           "begin": "(#(?:notehead|head|accidental))(?=[(\\[])",
           "beginCaptures": {"1": {"name": "support.function.command.rastrum"}},
           "end": "(?<=\\])|(?<=\\))(?!\\[)|(?=[|\\]>])",
@@ -598,8 +598,8 @@
       "captures": {"1": {"name": "variable.parameter.pitch.rastrum"}, "2": {"name": "constant.numeric.string.rastrum"}}
     },
     "pitch": {
-      "comment": "A letter a-g that is not part of a word. A `#` before a letter or `<` begins a command, not a sharp.",
-      "match": "(?<![A-Za-z0-9_#@])([a-g])((?:#(?![A-Za-z_<]|[>!]@)|x|b|n)*)(?![A-Za-rt-z]|s(?!\\d))([!?]*)([',]*)(s\\d+)?((?:128|64|32|16|8|4|2|1|0)(?!\\d)\\.*)?(s\\d+)?",
+      "comment": "A letter a-g with its accidental (`fs`, `bff`, `cn`) that is not part of a word, and its string: `c4s3`, or `c-s3` with no duration, where `cs4` is a C sharp.",
+      "match": "(?<![A-Za-z0-9_#@])([a-g])(s+|f+|n)?(?![A-Za-z])([!?]*)([',]*)(-s\\d+)?((?:128|64|32|16|8|4|2|1|0)(?!\\d)\\.*)?(-?s\\d+)?",
       "captures": {
         "1": {"name": "variable.parameter.pitch.rastrum"},
         "2": {"name": "constant.character.accidental.rastrum"},

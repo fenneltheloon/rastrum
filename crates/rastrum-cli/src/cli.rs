@@ -146,13 +146,17 @@ enum Cmd {
         /// The code to explain
         code: Option<String>,
     },
-    /// Rewrite a score from before note names followed the key (run it once per file)
+    /// Rewrite an older score with today's accidentals (`fs`, `bf` for `fs`, `bf`)
     Migrate {
         #[command(flatten)]
         input: Input,
-        /// Count the notes that would change, without writing anything
+        /// Count the changes, without writing anything
         #[arg(long)]
         dry_run: bool,
+        /// The score is from before note names followed the key: rewrite its
+        /// notes to follow it too (only once per file)
+        #[arg(long)]
+        absolute: bool,
         #[command(flatten)]
         score: Score,
     },
@@ -421,10 +425,11 @@ pub fn parse_args(argv: impl IntoIterator<Item = String>) -> Result<Args, clap::
             a.json = json;
         }
         Cmd::Explain { code } => a.query = code,
-        Cmd::Migrate { input, score, dry_run } => {
+        Cmd::Migrate { input, score, dry_run, absolute } => {
             a.input = input.input;
             score.apply(sub, &mut a);
             a.dry_run = dry_run;
+            a.absolute = absolute;
         }
         Cmd::Engrave { input, score } | Cmd::Profile { input, score } => {
             a.input = input.input;

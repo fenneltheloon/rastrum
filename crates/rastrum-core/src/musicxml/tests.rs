@@ -74,7 +74,7 @@ fn a_score_has_its_titles_parts_and_measures() {
 
 #[test]
 fn harp_pedals_are_the_whole_setting_in_pedal_order() {
-    let x = xml("#part(harp)[ #staff[ #pedals(\"d c# b | e f g a\") c#4 d e f | r2 #pedals(\"cn bb\") r2 | c1 ] #staff[ R1*3 ] ]");
+    let x = xml("#part(harp)[ #staff[ #pedals(\"d cs b | e f g a\") cs4 d e f | r2 #pedals(\"cn bf\") r2 | c1 ] #staff[ R1*3 ] ]");
     let settings = all(&x, "harp-pedals");
     assert_eq!(settings.len(), 2);
     for (s, alters) in settings.iter().zip([["0", "1", "0", "0", "0", "0", "0"], ["0", "0", "-1", "0", "0", "0", "0"]]) {
@@ -86,13 +86,13 @@ fn harp_pedals_are_the_whole_setting_in_pedal_order() {
     let change = x.rfind("<harp-pedals>").unwrap();
     assert!(x[..change].matches("<rest/>").count() == 1);
     // Without a setting, the one the engraving works out.
-    let x = xml("#key(eb, major) #time(3/4) #part(harp)[ #staff[ g4 an b ] #staff[ e,2. ] ]");
+    let x = xml("#key(ef, major) #time(3/4) #part(harp)[ #staff[ g4 an b ] #staff[ e,2. ] ]");
     assert_eq!(texts(all(&x, "harp-pedals")[0], "pedal-alter"), ["0", "0", "-1", "-1", "0", "0", "0"]);
 }
 
 #[test]
 fn silent_pedal_changes_are_not_written_but_count() {
-    let x = xml("#part(harp)[ #staff[ #pedals(\"d c b | e f g a\") c1 | #pedals(\"f#\", show: none) f# | #pedals(\"c#\") c# ] #staff[ R1*3 ] ]");
+    let x = xml("#part(harp)[ #staff[ #pedals(\"d c b | e f g a\") c1 | #pedals(\"fs\", show: none) fs | #pedals(\"cs\") cs ] #staff[ R1*3 ] ]");
     let settings = all(&x, "harp-pedals");
     assert_eq!(settings.len(), 2);
     assert_eq!(texts(settings[1], "pedal-alter"), ["0", "1", "0", "0", "1", "0", "0"]);
@@ -186,7 +186,7 @@ fn chord_symbols_stand_before_their_notes() {
 
 #[test]
 fn roman_numerals_are_numerals_in_their_keys() {
-    let x = xml("#key(c, major) #part(cello)[ #numerals[ I 2 V6/5/V 2 | vi|G: ii 2 V7(b9) 2 | bVI 2 \"T\" 2 | a: viio7 1 ] c2 f# | a d, | ab g | g#1 ]");
+    let x = xml("#key(c, major) #part(cello)[ #numerals[ I 2 V6/5/V 2 | vi|G: ii 2 V7(b9) 2 | bVI 2 \"T\" 2 | a: viio7 1 ] c2 fs | a d, | af g | gs1 ]");
     let h = all(&x, "harmony");
     assert_eq!(h.len(), 7);
     assert_eq!(h[0], "<harmony placement=\"below\"><numeral><numeral-root text=\"I\">1</numeral-root></numeral><kind text=\"\">major</kind></harmony>");

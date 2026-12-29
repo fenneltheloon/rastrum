@@ -78,13 +78,13 @@ or `_`: `c4^t d_h`.
 = Bowed strings
 <bowed-strings>
 Fingers 0–4 go above the note; 0 is an open string. `s` and a string number
-after a note (`g4s4`) prints the string as a Roman numeral, once for a run of
+after a note's duration (`g4s4`), or after a `-` (`g-s4`), prints the string as a Roman numeral, once for a run of
 notes on the same string. `#sul(g)[ … ]` marks a passage to play on one string,
 and `#position(3)` prints a position.
 
 ```rastrum
 #time(4/4)
-#part(violin)[ a4-0 b-1 c-2 d-3 | #position(3) d4-1 e-2 f-3 g-4 | g,4s4 as4-1 bs4-2 c-3 | #sul(g)[ d2-3 e-4 ] |. ]
+#part(violin)[ a4-0 b-1 c-2 d-3 | #position(3) d4-1 e-2 f-3 g-4 | g,4s4 a-s4-1 b-s4-2 c-3 | #sul(g)[ d2-3 e-4 ] |. ]
 ```
 
 Cello and double bass have thumb position: `-t` prints the thumb-position sign
@@ -110,7 +110,7 @@ staff, the tab already tells the string).
 #time(4/4)
 #part(guitar)[
   #tab(show: notation)
-  e4+p-0 g+i-2 b+m-0 e+a-0 | <e,,-0 b'-2 e-3 g#-1>1 | #barre(5)[ a,4s6 c-4 e-3 a ] | e'4s2 b2s3 r4 |.
+  e4+p-0 g+i-2 b+m-0 e+a-0 | <e,,-0 b'-2 e-3 gs-1>1 | #barre(5)[ a,4s6 c-4 e-3 a ] | e'4s2 b2s3 r4 |.
 ]
 ```
 
@@ -130,7 +130,7 @@ the numbers are slide positions 1–7; an inflected position is text,
 #time(4/4)
 #part(trumpet)[ c4-0 d-13 e-12 f-1 ]
 #part(horn)[ c4-t1 d-t e-12 f-1 ]
-#part(trombone)[ f,4-1 g-4 a-2 bb-1 | c-#finger[♭6] d-5 e-4 f-1 ]
+#part(trombone)[ f,4-1 g-4 a-2 bf-1 | c-#finger[♭6] d-5 e-4 f-1 ]
 ```
 
 = Woodwinds, harp and percussion

@@ -114,8 +114,15 @@ fn pitch_end(written: &str, kind: &str) -> usize {
     if i < b.len() && b[i].is_ascii_alphabetic() {
         i += 1;
     }
-    while i < b.len() && matches!(b[i], b'#' | b'b' | b'x' | b'n' | b'!' | b'?' | b'\'' | b',') {
+    while i < b.len() && matches!(b[i], b's' | b'f' | b'n' | b'!' | b'?' | b'\'' | b',') {
         i += 1;
+    }
+    // `c-s3`: the string is part of it.
+    if b[i..].starts_with(b"-s") && b.get(i + 2).is_some_and(u8::is_ascii_digit) {
+        i += 2;
+        while b.get(i).is_some_and(u8::is_ascii_digit) {
+            i += 1;
+        }
     }
     i
 }

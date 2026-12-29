@@ -621,7 +621,7 @@ mod tests {
         let (s, _) = build("#part(guitar)[ e4s2 ]");
         assert!(s.staves[0].voices[0].events[0].heads[0].fingers.is_empty());
         // Roman on violin, once for repeated notes on the same string.
-        assert_eq!(fingers("#part(violin)[ g4s4 as4 bs4-1 ]"), vec![vec!["IV".to_string()], vec![], vec!["1".into()]]);
+        assert_eq!(fingers("#part(violin)[ g4s4 a-s4 b-s4-1 ]"), vec![vec!["IV".to_string()], vec![], vec!["1".into()]]);
     }
 
     #[test]

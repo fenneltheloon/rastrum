@@ -94,6 +94,73 @@ impl fmt::Display for Frac {
 pub const STEP_NAMES: [char; 7] = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
 const STEP_SEMIS: [i32; 7] = [0, 2, 4, 5, 7, 9, 11];
 
+/// The most sharps or flats a note can be written with: there are signs for
+/// three (♯𝄪, ♭𝄫) and none for four.
+pub const MAX_ALTER: i8 = 3;
+
+/// An accidental as it is written after a note's letter: `s` for each sharp,
+/// `f` for each flat, `n` for a natural.
+pub fn spell_alter(alter: i8) -> String {
+    match alter {
+        0 => "n".into(),
+        a => if a > 0 { "s" } else { "f" }.repeat(a.unsigned_abs() as usize),
+    }
+}
+
+/// Read a whole accidental: `s`, `ff`, `n`, or the signs themselves (`♯`,
+/// `𝄫`, `♮`).
+pub fn parse_alter(s: &str) -> Option<i8> {
+    if matches!(s, "n" | "♮") {
+        return Some(0);
+    }
+    let first = s.chars().next()?;
+    let sum = |one: char, two: char, sign: i8| s.chars().try_fold(0i8, |a, c| a.checked_add(if c == one { sign } else if c == two { 2 * sign } else { return None }));
+    let alter = match first {
+        's' | 'f' => s.chars().all(|c| c == first).then(|| if first == 's' { 1 } else { -1 } * s.len().min(100) as i8),
+        '♯' | '𝄪' => sum('♯', '𝄪', 1),
+        '♭' | '𝄫' => sum('♭', '𝄫', -1),
+        _ => None,
+    }?;
+    (alter.abs() <= MAX_ALTER).then_some(alter)
+}
+
+/// The accidental of an older file (`#`, `b`, `x`, and `n` among them), as it
+/// is written now; `None` if `s` is not one.
+pub fn respell_alter(s: &str) -> Option<String> {
+    if !s.contains(['#', 'b', 'x']) {
+        return None;
+    }
+    let alter = s.chars().try_fold(0i8, |a, c| {
+        a.checked_add(match c {
+            '#' | 's' => 1,
+            'x' => 2,
+            'b' | 'f' => -1,
+            'n' => 0,
+            _ => return None,
+        })
+    })?;
+    Some(spell_alter(alter))
+}
+
+/// Note names in an argument (`"d c# bb"`, `"Eb2 f#4"`) with the accidentals
+/// of older files respelled; `None` if there are none.
+pub fn respell_names(text: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut changed = false;
+    for word in text.split_inclusive(|c: char| c.is_whitespace() || matches!(c, ',' | '|')) {
+        let letter = word.starts_with(|c: char| matches!(c, 'a'..='g' | 'A'..='G'));
+        let end = word[letter as usize..].find(|c: char| !matches!(c, '#' | 'b' | 'x' | 'n')).map_or(word.len(), |i| i + letter as usize);
+        match respell_alter(&word[letter as usize..end]).filter(|_| letter) {
+            Some(new) => {
+                changed = true;
+                out += &format!("{}{new}{}", &word[..1], &word[end..]);
+            }
+            None => out += word,
+        }
+    }
+    changed.then_some(out)
+}
+
 /// A spelled pitch. Octave numbering is scientific (C4 = middle C).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Pitch {
@@ -142,11 +209,8 @@ impl Pitch {
     }
     pub fn name(self) -> String {
         let acc = match self.alter {
-            -2 => "bb",
-            -1 => "b",
-            1 => "#",
-            2 => "x",
-            _ => "",
+            0 => String::new(),
+            a => spell_alter(a),
         };
         format!("{}{}{}", STEP_NAMES[self.step as usize].to_ascii_lowercase(), acc, self.octave)
     }
@@ -365,10 +429,24 @@ mod tests {
         assert_eq!(e.transpose_spelled(up, true).0.fifths(), 6);
     }
     #[test]
+    fn written_accidentals() {
+        for (s, a) in [("s", 1), ("ss", 2), ("sss", 3), ("f", -1), ("ff", -2), ("fff", -3), ("n", 0), ("♯", 1), ("𝄫", -2), ("♯𝄪", 3)] {
+            assert_eq!(parse_alter(s), Some(a), "{s}");
+        }
+        for s in ["", "ssss", "ffff", "sf", "#", "b", "x", "bb", "sn"] {
+            assert_eq!(parse_alter(s), None, "{s}");
+        }
+        assert_eq!(Pitch::new(3, 2, 4).name(), "fss4");
+        assert_eq!(respell_names("d c# bb | eb f g a"), Some("d cs bf | ef f g a".into()));
+        assert_eq!(respell_names("Eb2, F#3 bbb1 fx"), Some("Ef2, Fs3 bff1 fss".into()));
+        assert_eq!(respell_names("d cs bf | b"), None);
+    }
+    #[test]
     fn simplified() {
         assert_eq!(Pitch::new(3, 2, 4).simplified(), Pitch::new(4, 0, 4));
         assert_eq!(Pitch::new(2, -2, 4).simplified(), Pitch::new(1, 0, 4));
         assert_eq!(Pitch::new(0, -2, 4).simplified(), Pitch::new(6, -1, 3));
+        assert_eq!(Pitch::new(3, 3, 4).simplified(), Pitch::new(4, 1, 4));
         assert_eq!(Pitch::new(6, 1, 4).simplified(), Pitch::new(6, 1, 4));
     }
     #[test]

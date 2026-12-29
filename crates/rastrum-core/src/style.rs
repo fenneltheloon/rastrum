@@ -195,7 +195,7 @@ style_group!(CautionaryStyle, "cautionary", "Cautionary accidentals", "Cautionar
     after_grace: String = s("none"); "A note after a grace note that introduced an accidental, at the grace note's pitch."
     after_trill: String = s("show"); "A note after a trill whose interval introduced an accidental, at the trill's upper note."
     after_cue: String = s("show"); "A note of the part's own after a cue that introduced an accidental."
-    written: String = s("show"); "A note written in the markup with the accidental the key signature already gives it (`f#` in D major, `bn` in C major), where no accidental is needed: writing it asks for a reminder. Applies under every duration rule."
+    written: String = s("show"); "A note written in the markup with the accidental the key signature already gives it (`fs` in D major, `bn` in C major), where no accidental is needed: writing it asks for a reminder. Applies under every duration rule."
     key_change: String = s("none"); "Notes in the bar after a change of key signature whose letter changed alteration (B♭ in E♭ major, then B in D major gets ♮)."
     mid_bar_key_change: String = s("none"); "Notes after a key change in the middle of a bar, to the end of the bar: on letters whose alteration the change altered, and on letters given another alteration by an accidental before the change (a key signature in the bar replaces the accidentals before it). Changes at a barline follow `cautionary.key-change`."
     restate_after_cancellation: bool = false; "When a key change prints cancellation naturals (to C major or an open key), also give the following notes of those letters a cautionary: in the style of `cautionary.key-change`, or in parentheses when that is `none`."
@@ -685,7 +685,7 @@ style_group!(PedalStyle, "pedals", "Harp pedals", "How harp pedal settings (`#pe
 });
 
 style_group!(LeverStyle, "levers", "Harp levers", "How a lever harp is tuned, and how its lever settings (`#levers`) are printed and checked." {
-    tuning: String = s("eb"); "The major key the harp is tuned to with every lever down: `c`, `f`, `bb`, `eb`, `ab`, `db`, `gb` or `cb`. Each lever raises its string by a semitone."
+    tuning: String = s("ef"); "The major key the harp is tuned to with every lever down: `c`, `f`, `bf`, `ef`, `af`, `df`, `gf` or `cf`. Each lever raises its string by a semitone."
     opening: String = s("names"); "A full setting (every string, as at the start): `names` (C♮ D♮ E♭ F♯ G♮ A♮ B♭) or `none`."
     changes: String = s("diamonds"); "A change of single strings: `diamonds` (a hollow diamond with an accidental, on the staff at the string's pitch), `names` (F♯4) or `none`. A change to every string of a letter is always a name (F♯)."
     placement: String = s("between"); "Where the names go: `between` the harp's two staves, `above` or `below` the staff the setting is written in."
