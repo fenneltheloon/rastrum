@@ -1,6 +1,6 @@
 # Builds and tests the desktop editor on Linux when the code it is built on
 # changes, so that a pull request elsewhere cannot break it unnoticed.
-# desktop.yml, which makes the installers on every system, runs only when the
+# desktop.yml, which makes the installers, runs only when the
 # editor or the installer itself changes.
 name: Desktop editor check
 
@@ -43,6 +43,9 @@ jobs:
           ref: ${{ needs.turn.outputs.ref }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          # See docs/design/checks.typ.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo test --locked -p rastrum-editor
         env:
           CARGO_PROFILE_DEV_DEBUG: 0

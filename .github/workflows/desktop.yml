@@ -1,8 +1,8 @@
-# Tests the desktop editor and makes its installers on Linux, macOS and
-# Windows. That takes long, so of the pull requests only those that change the
-# editor or the installer run it, and get the installers as artifacts;
-# desktop-check.yml is the quick check for the others. release.yml calls this
-# for a release, which gets the installers as files.
+# Tests the desktop editor and makes its installers: on Linux, macOS and Windows
+# for a release (release.yml calls this), and on Linux only for anything else.
+# That takes long, so of the pull requests only those that change the editor or
+# the installer run it, and get the installers as artifacts; desktop-check.yml
+# is the quick check for the others.
 name: Desktop editor
 
 on:
@@ -15,6 +15,8 @@ on:
       - "services/bug-reports/url.txt"
       - "scripts/stage-typst-package.sh"
       - "scripts/system-name.sh"
+      # The compiled crates that pull requests start from.
+      - "Cargo.lock"
       - ".github/workflows/desktop.yml"
   pull_request:
     paths:
@@ -61,8 +63,7 @@ jobs:
     if: needs.turn.outputs.mine == 'true'
     runs-on: ubuntu-latest
     outputs:
-      some: ${{ steps.systems.outputs.some }}
-      all: ${{ steps.systems.outputs.all }}
+      systems: ${{ steps.systems.outputs.systems }}
       version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
@@ -80,15 +81,19 @@ jobs:
           echo "version=$version" | tee -a "$GITHUB_OUTPUT"
       - name: List the systems
         id: systems
+        env:
+          TAG: ${{ inputs.tag }}
         run: |
-          some='{"name":"linux-x86_64","target":"x86_64-unknown-linux-gnu","os":"ubuntu-22.04"},
-            {"name":"macos-arm64","target":"aarch64-apple-darwin","os":"macos-latest"},
-            {"name":"windows-x86_64","target":"x86_64-pc-windows-msvc","os":"windows-latest"}'
-          more='{"name":"linux-arm64","target":"aarch64-unknown-linux-gnu","os":"ubuntu-22.04-arm"},
-            {"name":"macos-x86_64","target":"x86_64-apple-darwin","os":"macos-15-intel"},
-            {"name":"windows-arm64","target":"aarch64-pc-windows-msvc","os":"windows-11-arm"}'
-          echo "some=$(jq -nc "[$some]")" >> "$GITHUB_OUTPUT"
-          echo "all=$(jq -nc "[$some, $more]")" >> "$GITHUB_OUTPUT"
+          systems='{"name":"linux-x86_64","target":"x86_64-unknown-linux-gnu","os":"ubuntu-22.04"}'
+          if [ -n "$TAG" ]; then
+            systems="$systems"',
+              {"name":"linux-arm64","target":"aarch64-unknown-linux-gnu","os":"ubuntu-22.04-arm"},
+              {"name":"macos-arm64","target":"aarch64-apple-darwin","os":"macos-latest"},
+              {"name":"macos-x86_64","target":"x86_64-apple-darwin","os":"macos-15-intel"},
+              {"name":"windows-x86_64","target":"x86_64-pc-windows-msvc","os":"windows-latest"},
+              {"name":"windows-arm64","target":"aarch64-pc-windows-msvc","os":"windows-11-arm"}'
+          fi
+          echo "systems=$(jq -nc "[$systems]")" | tee -a "$GITHUB_OUTPUT"
       - name: Build the book
         run: |
           curl -sSfL "https://github.com/Myriad-Dreamin/shiroa/releases/download/$SHIROA_VERSION/shiroa-x86_64-unknown-linux-gnu.tar.gz" | tar xz -C "$RUNNER_TEMP"
@@ -118,15 +123,13 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
-      # Pull requests try one of each system. The others, which differ in the
-      # processor only, wait for main and for releases. When GitHub has no
-      # Apple silicon Mac to spare it gives up after 15 minutes, and
-      # pr-queue.yml asks again.
       matrix:
-        include: ${{ fromJSON(github.event_name == 'pull_request' && needs.shared.outputs.some || needs.shared.outputs.all) }}
+        include: ${{ fromJSON(needs.shared.outputs.systems) }}
     env:
-      # Slow, and only makes the programs smaller and a little faster.
-      CARGO_PROFILE_RELEASE_LTO: ${{ github.event_name == 'pull_request' && 'off' || 'thin' }}
+      # Slow, and only makes the programs smaller and a little faster, so only
+      # releases have it. It is part of the cache's key: main and pull requests
+      # need the same, or pull requests cannot use what main compiled.
+      CARGO_PROFILE_RELEASE_LTO: ${{ inputs.tag && 'thin' || 'off' }}
     defaults:
       run:
         shell: bash
@@ -140,9 +143,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: desktop-${{ matrix.name }}
-          # Typst takes minutes to compile: keep it for the next push even
-          # when something after it fails.
-          cache-on-failure: true
+          # Only main saves: see docs/design/checks.typ. Not when the build
+          # fails, as a cache with half of the crates is never replaced.
+          save-if: ${{ github.ref == 'refs/heads/main' && !inputs.tag }}
       - uses: actions/download-artifact@v8
         with:
           name: desktop-shared
