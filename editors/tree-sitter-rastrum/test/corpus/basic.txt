@@ -340,6 +340,36 @@ Ties on single notes of a chord
       (tie))))
 
 ========================================
+Ties with options inside a chord
+========================================
+
+#part(piano)[ <c e #tie(dashed) g #tie>2 <d e> ]
+
+----------------------------------------
+
+(source_file
+  (command
+    name: (command_name)
+    arguments: (arguments
+      (word))
+    body: (body
+      (chord
+        (note)
+        (note)
+        (command
+          name: (command_name)
+          arguments: (arguments
+            (word)))
+        (note)
+        (command
+          name: (command_name))
+        (chord_end))
+      (chord
+        (note)
+        (note)
+        (chord_end)))))
+
+========================================
 Free meter, cadenza and barlines inside bars
 ========================================
 

@@ -93,7 +93,7 @@ always matches the parser; the #cross-link("/reference/commands.typ")[command re
   [`#tab[ … ]`],
   [a group of tab notes],
   [`~` / `<c e~ g>`],
-  [tie / tie one note of a chord, see #cross-link("/guide/slurs.typ", reference: <ties>)[Ties]],
+  [tie / tie one note of a chord; `#tie(…)` in either place takes options, see #cross-link("/guide/slurs.typ", reference: <ties>)[Ties]],
   [`(` `)` / `(@n` `)@n`],
   [slur / named slur],
   [`[` `]`],

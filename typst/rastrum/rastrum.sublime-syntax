@@ -111,7 +111,7 @@ contexts:
           pop: true
         - include: block-comment
   chord:
-    - match: '(?<![-#<>])<(?=[^\s@()\[\]|#]|#(?:notehead|head|accidental)\b)'
+    - match: '(?<![-#<>])<(?=[^\s@()\[\]|#]|#(?:notehead|head|accidental|tie)\b)'
       captures:
         0: punctuation.definition.chord.begin.rastrum
       push:
@@ -140,6 +140,15 @@ contexts:
                 1: punctuation.section.brackets.end.rastrum
               pop: true
             - include: chord-notes
+    - match: '(?<=[^\s<\[\])}])#tie(?![A-Za-z0-9_-])'
+      scope: invalid.illegal.missing-space.rastrum
+    - match: '(#tie)(?![A-Za-z0-9_-])'
+      captures:
+        1: support.function.command.rastrum
+      push:
+        - match: '(?<=\))|(?!\()'
+          pop: true
+        - include: arguments
     - match: '(?<=\S)[\^_-](?:\d+|[tT]\d*|[hRL])(?:-(?:\d+|[tT]\d*|[hRL]))*(?![A-Za-z0-9.])'
       scope: constant.numeric.fingering.rastrum
     - match: '(?<=\S)\+[pimacex1-5]+(?![A-Za-z0-9])'

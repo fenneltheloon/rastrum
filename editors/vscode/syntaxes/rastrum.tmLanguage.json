@@ -553,7 +553,7 @@
     },
     "chord": {
       "comment": "`<c e g>4`. `|` and `]` cannot be in a chord, so an unfinished one ends there.",
-      "begin": "(?<![-#<>])<(?=[^\\s@()\\[\\]|#]|#(?:notehead|head|accidental)\\b)",
+      "begin": "(?<![-#<>])<(?=[^\\s@()\\[\\]|#]|#(?:notehead|head|accidental|tie)\\b)",
       "beginCaptures": {"0": {"name": "punctuation.definition.chord.begin.rastrum"}},
       "end": "(>)((?:128|64|32|16|8|4|2|1|0)(?!\\d)\\.*)?((?:[*>]|[\\^_](?![\\\"]|#(?:markup|text|fingering|finger)\\b|(?:\\d+|[tT]\\d*|[hRL])(?![A-Za-z0-9.])))*)|(?=[|\\]])",
       "endCaptures": {
@@ -581,6 +581,17 @@
               "patterns": [{"include": "#chord-notes"}]
             }
           ]
+        },
+        {
+          "comment": "Ties the note before it: `<c e #tie(dashed) g>`.",
+          "match": "(?<=[^\\s<\\[\\])}])#tie(?![A-Za-z0-9_-])",
+          "name": "invalid.illegal.missing-space.rastrum"
+        },
+        {
+          "begin": "(#tie)(?![A-Za-z0-9_-])",
+          "beginCaptures": {"1": {"name": "support.function.command.rastrum"}},
+          "end": "(?<=\\))|(?!\\()",
+          "patterns": [{"include": "#arguments"}]
         },
         {
           "name": "constant.numeric.fingering.rastrum",

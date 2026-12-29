@@ -221,6 +221,8 @@ pub struct Head {
     /// where none is needed (`cautionary.written`).
     pub written_accidental: bool,
     pub tie: bool,
+    /// `#tie(…)` on this note of a chord: the options of its tie.
+    pub tie_tweak: Tw,
     pub head: Notehead,
     /// The string asked for in the score (`c4s5`, or a tab note's string).
     pub string: Option<u8>,
@@ -587,6 +589,11 @@ impl Event {
     /// How `obj` is adjusted.
     pub fn tweak(&self, obj: Obj) -> Option<&Tweak> {
         self.tweaks.iter().find(|t| t.0 == obj).map(|t| &t.1)
+    }
+    /// How the tie from `h`, one of its heads, is adjusted: `#tie(…)` on that
+    /// note of the chord, inside `#tie(…)` on the whole.
+    pub fn tie_tweak(&self, h: &Head) -> Tw {
+        tweak::nest(h.tie_tweak.clone(), self.tweak(Obj::Tie))
     }
     /// Adjust `obj`, inside any adjustment it has.
     pub(crate) fn adjust(&mut self, obj: Obj, tweak: &Tweak) {
@@ -2314,7 +2321,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 if let Some(d) = instruments::lookup_drum(name, lines) {
                     let pos = if lines == 2 { d.pos * 2 } else { d.pos };
                     let p = Pitch::from_diatonic(34 + pos, 0);
-                    heads.push(Head { pitch: p, written: p, pos, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, written_accidental: false, tie: spec.tie.is_some(), head: d.head, string: None, fret: None, dead: false, finger_src: vec![], string_written: false, fingers: vec![], look: spec.look.clone(), acc: spec.acc.clone(), bent: 0, drum: Some(d.names[0]) });
+                    heads.push(Head { pitch: p, written: p, pos, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, written_accidental: false, tie: spec.tie.is_some(), tie_tweak: spec.tie_tweak.clone(), head: d.head, string: None, fret: None, dead: false, finger_src: vec![], string_written: false, fingers: vec![], look: spec.look.clone(), acc: spec.acc.clone(), bent: 0, drum: Some(d.names[0]) });
                     continue;
                 }
             }
@@ -2327,7 +2334,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 }
                 let dead = fret.is_none();
                 let head = if dead { Notehead::X } else { Notehead::Normal };
-                heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, written_accidental: false, tie: spec.tie.is_some(), head, string: Some(string), fret: None, dead, finger_src: spec.fingering.clone(), string_written: true, fingers: vec![], look: spec.look.clone(), acc: spec.acc.clone(), bent: 0, drum: None });
+                heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, written_accidental: false, tie: spec.tie.is_some(), tie_tweak: spec.tie_tweak.clone(), head, string: Some(string), fret: None, dead, finger_src: spec.fingering.clone(), string_written: true, fingers: vec![], look: spec.look.clone(), acc: spec.acc.clone(), bent: 0, drum: None });
                 continue;
             }
             // Pitches follow the concert key: in D major `f` is F♯, `fn` F♮.
@@ -2356,7 +2363,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     self.cx.warn(spec.span, format!("`s{n}` chooses a string, but {name} has no strings")).code(W0006).label("ignored");
                 }
             }
-            heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: spec.cautionary, force, written_accidental: spec.alter == Some(key_alter) && !self.cx.legacy_pitch, tie: spec.tie.is_some(), head: Notehead::Normal, string: spec.string, fret: None, dead: false, finger_src: spec.fingering.clone(), string_written: spec.string.is_some(), fingers: vec![], look: spec.look.clone(), acc: spec.acc.clone(), bent: 0, drum: None });
+            heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: spec.cautionary, force, written_accidental: spec.alter == Some(key_alter) && !self.cx.legacy_pitch, tie: spec.tie.is_some(), tie_tweak: spec.tie_tweak.clone(), head: Notehead::Normal, string: spec.string, fret: None, dead: false, finger_src: spec.fingering.clone(), string_written: spec.string.is_some(), fingers: vec![], look: spec.look.clone(), acc: spec.acc.clone(), bent: 0, drum: None });
         }
         heads
     }
@@ -3048,7 +3055,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     }
                     let heads = self.heads(pitches);
                     // A repeat (`<c e~ g>4 8`) takes the pitches, not the ties.
-                    self.last_heads = heads.iter().map(|h| Head { tie: false, ..h.clone() }).collect();
+                    self.last_heads = heads.iter().map(|h| Head { tie: false, tie_tweak: None, ..h.clone() }).collect();
                     self.repeat_kind = Some(EvKind::Note);
                     let (log, dots, v) = self.duration(*dur);
                     let mut ev = Event::new(self.time, self.hold(v), log, dots, EvKind::Note, *span);
@@ -5647,6 +5654,14 @@ mod tests {
         assert_eq!(ties(2), [false, true, true]);
         assert_eq!(ties(3), [false, false, false]);
         assert_ne!(ev[0].tie_span, Span::default());
+        // `#tie(…)` does the same, and keeps its options to its note.
+        let (s, d) = build_src("#part(piano)[ <c e #tie(dashed) g>4 8 r <c e #tie(dashed) g>4 #tie(dotted, color: red) <c e g> ]");
+        assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
+        let ev = &s.staves[0].voices[0].events;
+        let ties = |i: usize| ev[i].heads.iter().map(|h| (h.tie, ev[i].tie_tweak(h).and_then(|t| t.opt("style").map(str::to_string)))).collect::<Vec<_>>();
+        assert_eq!(ties(0), [(false, None), (true, Some("dashed".into())), (false, None)]);
+        assert_eq!(ties(1), [(false, None), (false, None), (false, None)]);
+        assert_eq!(ties(3), [(true, Some("dotted".into())), (true, Some("dashed".into())), (true, Some("dotted".into()))]);
     }
 
     #[test]
