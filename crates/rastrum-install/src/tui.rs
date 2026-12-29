@@ -12,11 +12,11 @@ use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, BorderType, Gauge, List, ListItem, ListState, Padding, Paragraph, Wrap};
 use ratatui::{DefaultTerminal, Frame};
 
-use crate::editors::Found;
-use crate::env::Env;
-use crate::exec::{self, Event, Outcome};
-use crate::fonts::{self, BuiltIn, Language, MusicFont};
-use crate::plan::{self, Options, Plan, TypstInfo, TypstSource};
+use rastrum_install::editors::Found;
+use rastrum_install::env::Env;
+use rastrum_install::exec::{self, Event, Outcome};
+use rastrum_install::fonts::{self, BuiltIn, Language, MusicFont};
+use rastrum_install::plan::{self, Options, Plan, TypstInfo, TypstSource};
 
 const ACCENT: Color = Color::Cyan;
 
@@ -38,9 +38,11 @@ enum Row {
     Typst,
     Package,
     Plugin,
+    Desktop,
+    Docs,
 }
 
-const ROWS: [Row; 4] = [Row::Build, Row::Typst, Row::Package, Row::Plugin];
+const ROWS: [Row; 6] = [Row::Build, Row::Typst, Row::Package, Row::Plugin, Row::Desktop, Row::Docs];
 
 #[derive(Clone)]
 enum Status {
@@ -262,6 +264,8 @@ impl App {
                 },
                 Row::Package => self.options.typst_package = !self.options.typst_package,
                 Row::Plugin => self.options.rebuild_plugin = !self.options.rebuild_plugin,
+                Row::Desktop => self.options.desktop_editor = !self.options.desktop_editor,
+                Row::Docs => self.options.docs = !self.options.docs,
             },
             Screen::Languages => {
                 if let Some((_, on)) = self.languages.get_mut(i) {
@@ -475,6 +479,8 @@ impl App {
             ListItem::new(typst_line),
             ListItem::new(Line::from(vec![Self::checkbox(o.typst_package), Span::raw("Install the Typst package as @local/rastrum")])),
             ListItem::new(Line::from(vec![Self::checkbox(o.rebuild_plugin), Span::raw("Rebuild the engraver plugin (WebAssembly) first")])),
+            ListItem::new(Line::from(vec![Self::checkbox(o.desktop_editor), Span::raw("Build and install the desktop editor")])),
+            ListItem::new(Line::from(vec![Self::checkbox(o.docs), Span::raw("Install the documentation for reading offline")])),
         ];
         let list = List::new(items).block(Self::panel("What to install")).highlight_style(Self::highlight()).highlight_symbol("› ");
         f.render_stateful_widget(list, area, &mut self.list);
@@ -731,6 +737,12 @@ impl App {
             )],
             Row::Plugin => vec![Line::raw(
                 "Only after changing the engraver's Rust code: rebuilds typst/rastrum/rastrum.wasm (needs the wasm32-unknown-unknown target).",
+            )],
+            Row::Desktop => vec![Line::raw(
+                "The Rastrum desktop editor: a file explorer, your code and a live preview in one window. Building it takes a few minutes the first time.",
+            )],
+            Row::Docs => vec![Line::raw(
+                "This book, as web pages on your computer. The desktop editor opens it with Help → Documentation.",
             )],
         }
     }

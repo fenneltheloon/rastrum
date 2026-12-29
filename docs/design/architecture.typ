@@ -10,7 +10,7 @@ WebAssembly. Both hand the engraving to the same Typst package, which sets the
 text and places the music on pages.
 
 #diagram(
-  alt: "The rastrum command, for editors and .ras files, and the WebAssembly plugin, for Typst documents, both call rastrum-core. It parses, evaluates and lays out a score. The engraving goes to the Typst package, which can send measured text sizes back for a second layout, and the Typst compiler writes the pages.",
+  alt: "The rastrum command, for editors and .ras files, and the WebAssembly plugin, for Typst documents, both call rastrum-core. It parses, evaluates and lays out a score. The Typst package measures the texts of the evaluated score and sends their sizes back for the layout. The engraving goes to the package, and the Typst compiler writes the pages.",
   width: 540,
   height: 796,
   groups: (
@@ -22,7 +22,7 @@ text and places the music on pages.
     (12, 0, 116, 62, "plain", [*Editors*], [VS Code, Neovim, Zed, Helix, Emacs, JetBrains]),
     (146, 0, 116, 62, "plain", [*Score*], [`.ras` files, joined with `#include`]),
     (408, 0, 120, 62, "plain", [*Typst documents*], [yours, and this book]),
-    (12, 112, 250, 78, "plain", [*`rastrum-cli`*], [the `rastrum` command: compile, watch, live preview, language server. Typst, the package and the text fonts are built in]),
+    (12, 112, 250, 78, "plain", [*`rastrum-cli`*], [the `rastrum` command, and the library in the desktop editor: compile, live preview, language server. Typst and the text fonts are built in]),
     (298, 112, 88, 78, "plain", [*`rastrum-ide`*], [completion, hovers, hints, outline]),
     (408, 112, 120, 78, "plain", [*`rastrum-plugin`*], [the engine as `rastrum.wasm`]),
     (12, 264, 128, 50, "plain", [*Shared tables*], [commands, style, instruments]),
@@ -53,7 +53,7 @@ text and places the music on pages.
     ((140, 392), (206, 392), "syntax tree"),
     ((334, 392), (400, 392), "score"),
     ((464, 438), (464, 502), none),
-    ((270, 502), (270, 450), "text sizes, for a second layout"),
+    ((270, 502), (270, 450), "measured text sizes"),
     ((400, 539), (334, 539), "as JSON"),
     ((206, 539), (140, 539), "content"),
     ((334, 651), (400, 651), "generates"),
@@ -78,9 +78,12 @@ positioned texts, which Typst sets in the document's fonts. The host then puts
 the systems on pages.
 
 The engine has no text fonts, so it estimates how large each text is. Where the
-estimate may be wrong (markup, another font, a show rule), the Typst package
-measures the text (`measure-texts`), and the engine lays the score out again
-with those widths and heights. See
+estimate may be wrong (markup, another font, a show rule), Typst measures the
+text between the second phase and the third. The engine lists the texts of the
+evaluated score (`layout/texts.rs`), the Typst package measures them
+(`measure-texts`), and the score is then laid out with those widths and heights.
+Each phase runs once (`draft.rs`). A text whose size the layout uses has to be in
+that list: debug builds, and so the tests, stop at one that is not. See
 #cross-link("/layout/text.typ", reference: <how-text-is-set>)[How text is set].
 
 The #cross-link("/integration/musicxml.typ")[MusicXML export] (`musicxml.rs`) starts from
@@ -132,6 +135,7 @@ exists.
   [`crates/rastrum-cli`], [The `rastrum` command: compiling, watching, the live preview and the language server.],
   [`crates/rastrum-ide`], [Completion, hovers, hints and navigation, independent of any editor.],
   [`crates/rastrum-plugin`], [The WebAssembly plugin. It also checks a score's Typst code with Typst's own parser, since a package cannot catch the errors of `eval`. `scripts/build-plugin.sh` builds it into the package.],
+  [`crates/rastrum-editor`], [The desktop editor, built with #link("https://iced.rs")[iced]. It uses `rastrum-cli` as a library (its `session` module) to compile, and `rastrum-ide` for completion and the rest, in the same process.],
   [`crates/rastrum-install`], [The installer: builds the command, downloads fonts, and sets up the Typst package and editors. Its font catalogue is `fonts.rs`.],
   [`typst/rastrum`], [The Typst package: `lib.typ`, `rastrum.wasm` and the syntax for highlighting.],
   [`editors`], [Editor extensions, the tree-sitter grammar and the TextMate grammar. The package's Sublime syntax is generated from the TextMate one.],

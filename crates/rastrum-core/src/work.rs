@@ -9,7 +9,8 @@
 
 use crate::ast::{self, Command, Document, Item, PartDef, StaffDef};
 use crate::model;
-use crate::render::{LineFx, MovementOut, Output};
+use crate::draft::{Evaluated, Finish};
+use crate::render::{LineFx, MovementOut, Output, PageOut};
 use crate::source::Sources;
 use crate::style::Style;
 use crate::tweak::Tweak;
@@ -227,8 +228,11 @@ struct Built {
     tacet_list: Option<String>,
     /// The rules its texts start with (see [`crate::base_rules`]).
     rules: Vec<crate::rules::RuleOut>,
-    /// The movement's document, to build it again with long bars divided.
+    /// The document its score was built from.
     doc: Option<Document>,
+    handle: Option<String>,
+    title: Option<String>,
+    header: Vec<(String, String)>,
 }
 
 /// Build every selected movement's score. Errors go to `diags`.
@@ -250,6 +254,8 @@ fn build_all(doc: &Document, sources: &Sources, opts: &Options, diags: &mut Vec<
     let (mut last_bar, mut marks) = (0i32, 0usize);
     for mi in indices {
         let mut d = movement_doc(doc, mi, &roster, sources, diags);
+        let m = &doc.movements[mi];
+        let (handle, title, header) = (m.handle.as_ref().map(|h| h.0.clone()), m.title.clone(), m.doc.header.clone());
         if full && opts.parts.is_some() && !d.parts.iter().any(|p| selected(&opts.parts, p)) {
             continue;
         }
@@ -277,7 +283,7 @@ fn build_all(doc: &Document, sources: &Sources, opts: &Options, diags: &mut Vec<
             let (dd, oo) = crate::for_output(&dd, sources, opts, diags)?;
             let style = crate::resolve_style(&dd, sources, &oo, &mut vec![]);
             let rules = crate::base_rules(&dd);
-            out.push(Built { index: mi, opts: oo, style, score: None, attacca: None, tacet_list: None, rules, doc: None });
+            out.push(Built { index: mi, opts: oo, style, score: None, attacca: None, tacet_list: None, rules, doc: None, handle, title, header });
             continue;
         }
         let tacet_players: Vec<PartDef> = roster.iter().filter(|r| !d.parts.iter().any(|p| p.handle == r.handle) && selected(&opts.parts, r) && !hidden.contains(&r.handle)).cloned().collect();
@@ -329,7 +335,7 @@ fn build_all(doc: &Document, sources: &Sources, opts: &Options, diags: &mut Vec<
             (t, fx)
         });
         let rules = crate::base_rules(&dd);
-        out.push(Built { index: mi, opts: oo, style, score: Some(score), attacca, tacet_list, rules, doc: Some(dd) });
+        out.push(Built { index: mi, opts: oo, style, score: Some(score), attacca, tacet_list, rules, doc: Some(dd), handle, title, header });
     }
     Some((out, roster))
 }
@@ -348,105 +354,136 @@ pub(crate) fn engravings(doc: &Document, sources: &Sources, opts: &Options, diag
     built.into_iter().filter_map(|b| b.score.map(|s| (b.index + 1, s, b.style, b.opts))).collect()
 }
 
-/// Engrave a work with movements: every selected movement, one after another.
-pub fn engrave(doc: &Document, sources: &Sources, opts: &Options, mut diags: Vec<Diagnostic>) -> Result<Output, Vec<Diagnostic>> {
-    let Some((built, roster)) = build_all(doc, sources, opts, &mut diags) else { return Err(diags) };
-    if diags.iter().any(|d| d.is_error()) {
-        return Err(diags);
+/// A work with movements, evaluated (see [`crate::draft`]): every selected
+/// movement, one after another.
+pub(crate) struct Draft {
+    /// The movements, with the score of each (`None`: tacet).
+    built: Vec<(Built, Option<Evaluated>)>,
+    roster: Vec<PartDef>,
+    /// The work's own document (without music), options and style.
+    doc: Document,
+    opts: Options,
+    style: Style,
+    page: PageOut,
+    /// The rules in music of the whole project.
+    scopes: Vec<ast::ScopeNode>,
+    part_scores: Vec<String>,
+    part_score: bool,
+    diags: Vec<Diagnostic>,
+}
+
+impl Draft {
+    /// Evaluate the movements.
+    pub fn new(doc: &Document, sources: &Sources, opts: &Options, mut diags: Vec<Diagnostic>) -> Result<Draft, Vec<Diagnostic>> {
+        let Some((built, roster)) = build_all(doc, sources, opts, &mut diags) else { return Err(diags) };
+        if diags.iter().any(|d| d.is_error()) {
+            return Err(diags);
+        }
+        // The work's own settings: header and page.
+        let mut wd = doc.clone();
+        wd.movements.clear();
+        wd.parts = roster.iter().map(|p| PartDef { staves: vec![StaffDef::default()], ..p.clone() }).collect();
+        let (wd, wo) = crate::for_output(&wd, sources, opts, &mut diags).ok_or_else(|| diags.clone())?;
+        let base_style = crate::resolve_style(&wd, sources, &wo, &mut vec![]);
+        crate::check_music_font(&wd, &base_style, sources, &wo, &mut diags);
+        crate::check_hidden_in_score(doc, sources, &base_style, &wo, &mut diags);
+        // One staff size for the whole work, from its largest movement.
+        let max_staves = built.iter().filter_map(|b| b.score.as_ref()).map(|s| s.staves.len()).max().unwrap_or(1);
+        let page = crate::page_for(&base_style, &wo, max_staves);
+        let built = built
+            .into_iter()
+            .map(|mut b| {
+                let score = b.score.take().map(|score| {
+                    let pg = crate::page_for(&b.style, &b.opts, max_staves);
+                    let pg = PageOut { staff_space_mm: page.staff_space_mm, line_width: page.line_width, ..pg };
+                    let doc = b.doc.take().expect("a movement with music has its document");
+                    Evaluated::new(score, doc, b.style.clone(), pg, b.opts.clone())
+                });
+                (b, score)
+            })
+            .collect();
+        Ok(Draft { built, roster, doc: wd, opts: wo, style: base_style, page, scopes: doc.scopes.clone(), part_scores: crate::part_scores(doc), part_score: opts.is_part_score(), diags })
     }
-    // The work's own settings: header and page.
-    let mut wd = doc.clone();
-    wd.movements.clear();
-    wd.parts = roster.iter().map(|p| PartDef { staves: vec![StaffDef::default()], ..p.clone() }).collect();
-    let (wd, wo) = crate::for_output(&wd, sources, opts, &mut diags).ok_or_else(|| diags.clone())?;
-    let base_style = crate::resolve_style(&wd, sources, &wo, &mut vec![]);
-    crate::check_music_font(&wd, &base_style, sources, &wo, &mut diags);
-    crate::check_hidden_in_score(doc, sources, &base_style, &wo, &mut diags);
-    // One staff size for the whole work, from its largest movement.
-    let max_staves = built.iter().filter_map(|b| b.score.as_ref()).map(|s| s.staves.len()).max().unwrap_or(1);
-    let page = crate::page_for(&base_style, &wo, max_staves);
-    let mut out = Output {
-        width: page.line_width,
-        systems: vec![],
-        header: wd.header.iter().map(|(k, v)| (k.clone(), serde_json::Value::String(v.clone()))).collect(),
-        parts: vec![],
-        labels: roster.iter().map(|p| p.handle.clone()).collect(),
-        part_scores: crate::part_scores(doc),
-        page: page.clone(),
-        style: base_style,
-        scopes: vec![crate::base_rules(&wd)],
-        movements: vec![],
-        diagnostics: vec![],
-        long_bars: vec![],
-    };
-    let mut prev_attacca = false;
-    for b in &built {
-        let m = &doc.movements[b.index];
-        let st = &b.style.movements;
-        let tacet = b.score.is_none();
-        if tacet && st.tacet == "omit" {
-            continue;
-        }
-        let first_system = out.systems.len();
-        // This movement's scopes follow those before it.
-        let scope = out.scopes.len() as u32;
-        out.scopes.extend(crate::rules::flatten(&b.rules, &doc.scopes));
-        if let Some(score) = &b.score {
-            let pg = crate::page_for(&b.style, &b.opts, max_staves);
-            let pg = crate::render::PageOut { staff_space_mm: page.staff_space_mm, line_width: page.line_width, ..pg };
-            let mut o = crate::measure::layout(score, &b.style, &pg, &b.opts, scope);
-            let split = b.doc.as_ref().and_then(|dd| crate::split_long_bars(&o, &b.opts, |oo| model::build(sources, dd, oo, &b.style, &mut vec![])));
-            if let Some(split) = &split {
-                o = crate::measure::layout(split, &b.style, &pg, &b.opts, scope);
-            }
-            let score = split.as_ref().unwrap_or(score);
-            crate::render::resolve_links(&mut o.systems, score, sources);
-            for p in &o.parts {
-                if !out.parts.contains(p) {
-                    out.parts.push(p.clone());
-                }
-            }
-            out.systems.extend(o.systems.into_iter().map(|mut s| {
-                s.texts.iter_mut().for_each(|t| t.scope += scope);
-                s
-            }));
-        }
-        let start = if out.movements.is_empty() {
-            "none".to_string()
-        } else if prev_attacca {
-            "system".to_string()
-        } else {
-            match st.start.as_str() {
-                "page" | "odd-page" | "system" => st.start.clone(),
-                _ if opts.is_part_score() || page.height_mm.is_none() => "system".into(),
-                _ => "page".into(),
-            }
+
+    /// The engraving, or without `finish` its outline.
+    pub fn output(&self, finish: Option<Finish>) -> Output {
+        let Draft { built, roster, doc: wd, opts, page, .. } = self;
+        let mut out = Output {
+            width: page.line_width,
+            systems: vec![],
+            header: wd.header.iter().map(|(k, v)| (k.clone(), serde_json::Value::String(v.clone()))).collect(),
+            parts: vec![],
+            labels: roster.iter().map(|p| p.handle.clone()).collect(),
+            part_scores: self.part_scores.clone(),
+            page: page.clone(),
+            style: self.style.clone(),
+            scopes: vec![crate::base_rules(wd)],
+            movements: vec![],
+            diagnostics: vec![],
+            long_bars: vec![],
         };
-        prev_attacca = b.attacca.is_some();
-        out.movements.push(MovementOut {
-            number: b.index + 1,
-            handle: m.handle.as_ref().map(|h| h.0.clone()),
-            title: m.title.clone(),
-            heading: heading(b.index + 1, m.title.as_deref(), &st.numbers),
-            header: m.doc.header.iter().map(|(k, v)| (k.clone(), serde_json::Value::String(v.clone()))).collect(),
-            first_system,
-            systems: out.systems.len() - first_system,
-            start,
-            tacet,
-            tacet_text: st.tacet_text.clone(),
-            tacet_list: b.tacet_list.clone(),
-            attacca: b.attacca.as_ref().map(|a| a.0.clone()),
-            attacca_fx: b.attacca.as_ref().and_then(|a| a.1.clone()),
-            heading_size: st.heading_size,
-            heading_align: st.heading_align.clone(),
-            gap: st.gap,
-            scope,
-        });
+        let mut prev_attacca = false;
+        for (b, score) in built {
+            let st = &b.style.movements;
+            let tacet = score.is_none();
+            if tacet && st.tacet == "omit" {
+                continue;
+            }
+            let first_system = out.systems.len();
+            // This movement's scopes follow those before it.
+            let scope = out.scopes.len() as u32;
+            out.scopes.extend(crate::rules::flatten(&b.rules, &self.scopes));
+            if let Some(score) = score {
+                let o = score.output(finish, scope);
+                for p in &o.parts {
+                    if !out.parts.contains(p) {
+                        out.parts.push(p.clone());
+                    }
+                }
+                out.systems.extend(o.systems.into_iter().map(|mut s| {
+                    s.texts.iter_mut().for_each(|t| t.scope += scope);
+                    s
+                }));
+            }
+            let start = if out.movements.is_empty() {
+                "none".to_string()
+            } else if prev_attacca {
+                "system".to_string()
+            } else {
+                match st.start.as_str() {
+                    "page" | "odd-page" | "system" => st.start.clone(),
+                    _ if self.part_score || page.height_mm.is_none() => "system".into(),
+                    _ => "page".into(),
+                }
+            };
+            prev_attacca = b.attacca.is_some();
+            out.movements.push(MovementOut {
+                number: b.index + 1,
+                handle: b.handle.clone(),
+                title: b.title.clone(),
+                heading: heading(b.index + 1, b.title.as_deref(), &st.numbers),
+                header: b.header.iter().map(|(k, v)| (k.clone(), serde_json::Value::String(v.clone()))).collect(),
+                first_system,
+                systems: out.systems.len() - first_system,
+                start,
+                tacet,
+                tacet_text: st.tacet_text.clone(),
+                tacet_list: b.tacet_list.clone(),
+                attacca: b.attacca.as_ref().map(|a| a.0.clone()),
+                attacca_fx: b.attacca.as_ref().and_then(|a| a.1.clone()),
+                heading_size: st.heading_size,
+                heading_align: st.heading_align.clone(),
+                gap: st.gap,
+                scope,
+            });
+        }
+        crate::rules::resolve_fields(&mut out);
+        out.diagnostics = self.diags.clone();
+        if let Some(Finish { sources, .. }) = finish {
+            crate::check_missing_glyphs(&mut out, wd, sources, opts);
+        }
+        out
     }
-    crate::rules::resolve_fields(&mut out);
-    out.diagnostics = diags;
-    crate::check_missing_glyphs(&mut out, &wd, sources, &wo);
-    Ok(out)
 }
 
 /// Check a work with movements without engraving it.

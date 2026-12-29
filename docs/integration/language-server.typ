@@ -6,7 +6,7 @@
 `rastrum lsp` speaks the #link("https://microsoft.github.io/language-server-protocol/")[Language Server
 Protocol] over
 standard input and output. It is part of the `rastrum` command, so there is
-nothing else to install; #cross-link("/integration/editors.typ")[Editors] shows how each editor starts
+nothing else to install; #cross-link("/integration/editors.typ")[Other editors] shows how each one starts
 it.
 
 = What it does

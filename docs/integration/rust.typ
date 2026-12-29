@@ -60,7 +60,7 @@ let svg = out.to_combined_svg(4.0, 8.0); // standalone SVG of all systems
   [`model::build(...)`],
   [the semantic score (pitches, bars, voices, spans)],
   [`layout::engrave(...)`],
-  [spacing, line breaking and drawing],
+  [spacing, line breaking and drawing, as a `Laid` whose `out` is the engraving],
   [`Style::docs()`, `Style::keys()`, `Style::resolve(layers)`],
   [the style system],
   [`commands::COMMANDS`, `instruments::INSTRUMENTS`],
@@ -131,19 +131,21 @@ plugin receives it.
 = Measured text
 <measured-text>
 The engraver has no text fonts, so it estimates the width of a text from the
-advance widths of Noto Serif, and its height from its size. `measure::text_requests(&out, all)` lists the texts
-of an engraving whose estimate may be wrong: those with markup, in another font or
+advance widths of Noto Serif, and its height from its size. To give it the real
+sizes, measure the texts before you engrave. `outline_project` evaluates a
+project without laying it out, and `measure::text_requests(&outline, all)` lists
+the texts whose estimate may be wrong: those with markup, in another font or
 italics, or under a show rule. With `all`, it lists every text whose measured
-size the layout uses. Measure them as you will typeset them, and engrave again:
+size the layout uses. Measure them as you will typeset them, then engrave:
 
 ```rust
-use rastrum_core::{engrave, measure::{self, Extent}, Options};
+use rastrum_core::{engrave_project, outline_project, measure::{self, Extent}, Options};
 
-let out = engrave(src, &Options::default())?;
-let ask = measure::text_requests(&out, false);
+let outline = outline_project(src, loader, &Options::default())?;
+let ask = measure::text_requests(&outline, false);
 // Plain text; give `above` and `below` yourself for frames and several lines.
 let text_extents = ask.texts.iter().map(|t| (t.key.clone(), Extent::line(my_width(t), t.size))).collect();
-let out = engrave(src, &Options { text_extents, ..Default::default() })?;
+let out = engrave_project(src, loader, &Options { text_extents, ..Default::default() })?;
 ```
 
 An `Extent` is a text's `width` and its reach `above` and `below` its first
@@ -153,9 +155,11 @@ baseline, in staff spaces (in JSON, `[width, above, below]`).
 texts line up. For a text whose request has `framed: true`, which goes in an
 enclosure, `below` is 0.25 em plus only what a show rule adds.
 
-The first engraving is memoized, and a movement is laid out again only when one
-of its texts is not as large as estimated. Texts without an extent keep their
-estimate.
+The outline is an `Output` whose systems hold only texts, one system for each
+movement with music. Nothing is spaced or drawn for it, and engraving next with
+the same sources evaluates nothing again. A text that depends on the system
+breaks, such as `(cresc.)` after one, is listed even if it is not drawn in the
+end. Texts without an extent keep their estimate.
 
 = The output
 <the-output>
@@ -206,10 +210,11 @@ same pages with rustdoc:
 cargo doc --workspace --no-deps --open
 ```
 
-This also documents the `rastrum` command (`rastrum-cli`), which docs.rs leaves
-out because it is a program and not a library. Its pages cover its internal
-modules, for work on the command itself; to use it, see
-#cross-link("/integration/cli.typ")[Command line].
+This also documents `rastrum-cli`. Its library is what the `rastrum` command
+and the #cross-link("/integration/desktop-editor.typ")[desktop editor] share: the
+`session` module checks a project, compiles its views and exports them from
+texts that need not be saved. It is made for those two and changes with them;
+to use the command, see #cross-link("/integration/cli.typ")[Command line].
 
 The #emph[Docs] workflow (`.github/workflows/docs.yml`) builds them on every pull
 request and fails on a rustdoc warning, such as a link to an item that does not

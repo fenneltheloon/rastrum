@@ -3,6 +3,55 @@
 
 #show: book-page.with(title: "Installation")
 
+= The desktop editor
+<the-desktop-editor>
+The #cross-link("/integration/desktop-editor.typ")[desktop editor] has your
+files, the source and a live preview in one window. It needs nothing else to be installed, and has
+this documentation for reading offline. Download its installer from the
+#link("https://github.com/fenneltheloon/rastrum/releases/latest")[latest release]:
+
+#table(
+  columns: 3,
+  table.header([System], [File], [To install]),
+  [Windows],
+  [`rastrum-editor-x86_64-pc-windows-msvc-setup.exe` \ (`aarch64` for ARM)],
+  [run it; it installs for your user, without administrator rights],
+  [macOS 11 or later],
+  [`rastrum-editor-aarch64-apple-darwin.dmg` for Apple silicon \ (`x86_64` for Intel)],
+  [open it and drag Rastrum to Applications],
+  [Debian, Ubuntu],
+  [`rastrum-editor-x86_64-unknown-linux-gnu.deb` \ (`aarch64` for ARM)],
+  [`sudo apt install ./rastrum-editor-*.deb`],
+  [Other Linux],
+  [`rastrum-editor-x86_64-unknown-linux-gnu.AppImage` \ (`aarch64` for ARM)],
+  [make it executable and run it],
+)
+
+The installers are not signed with a certificate yet, so your system warns about them the first time. On Windows, choose
+#emph[More info → Run anyway]. On macOS, open Rastrum once, then allow it
+under #emph[System Settings → Privacy & Security].
+
+== Setting up the rest
+<setting-up-the-rest>
+The first time it runs, the editor offers what the
+#link(<the-installer>)[terminal installer] does. #emph[Help → Set Up Rastrum…]
+opens it again:
+
+- #strong[The `rastrum` command], for the terminal and other editors, in the
+  folder you choose, and the Typst it uses: built in, or
+  #link(<built-in-or-your-own-typst>)[your own].
+- #strong[The Typst package], as `@local/rastrum`.
+- #strong[Other editors.] The ones on your computer are ticked; see
+  #link(<what-it-sets-up-in-each-editor>)[what it sets up in each].
+- #strong[Fonts] for #link(<fonts-the-installer-downloads>)[music and
+  languages], which it downloads.
+
+Nothing has to be built, so this needs neither Rust nor Node.js. The files that other
+editors and Typst use are copied to your own data folder
+(`~/.local/share/rastrum` on Linux, `~/Library/Application Support/rastrum` on
+macOS, `%LOCALAPPDATA%\rastrum` on Windows). After updating the editor, run
+the setup again to update them.
+
 = From crates.io
 <from-cratesio>
 The quickest way to get the `rastrum` command is from
@@ -21,7 +70,7 @@ Add `--no-default-features` to leave the Typst compiler out and use the
 
 This installs the command only. For editor support, use the installer below
 from a checkout of the repository (it can skip building `rastrum` with
-`--no-build`), or set up your editor by hand (see #cross-link("/integration/editors.typ")[Editors]).
+`--no-build`), or set up your editor by hand (see #cross-link("/integration/editors.typ")[Other editors]).
 
 = Pre-built binaries
 <pre-built-binaries>
@@ -54,7 +103,9 @@ screens and then shows its progress:
   `cargo install`, into `~/.cargo/bin`); which Typst compiler it uses (see
   below); installing the #link(<the-typst-package>)[Typst package] as
   `@local/rastrum`; and rebuilding the engraver plugin, which you only need
-  after changing the engraver's code.
+  after changing the engraver's code. Two more are off until you tick them: the
+  #cross-link("/integration/desktop-editor.typ")[desktop editor], built from
+  the checkout, and this documentation for reading offline.
 + #strong[Languages.] The languages your scores have words in, for the ones whose
   script the built-in fonts lack. The installer downloads the
   Noto font for each. The language your computer is set to is already ticked. See
@@ -197,7 +248,7 @@ rest of the installation goes on; run the installer again for that font.
   [`:TSInstall rastrum` with nvim-treesitter],
   [Vim],
   [links the syntax and file type plugin as a package (`~/.vim/pack/rastrum`)],
-  [a language server client (see #cross-link("/integration/editors.typ", reference: <vim>)[Editors])],
+  [a language server client (see #cross-link("/integration/editors.typ", reference: <vim>)[Other editors])],
   [Emacs],
   [adds `rastrum-mode` with Eglot to your init file],
   [`M-x rastrum-install-grammar` for tree-sitter],
@@ -265,6 +316,10 @@ name them. Other options change that:
   [do not install the Typst package],
   [`--rebuild-plugin`],
   [rebuild the engraver's WebAssembly plugin first],
+  [`--desktop-editor`],
+  [also build and install the desktop editor, `rastrum-editor`],
+  [`--offline-docs`],
+  [also install this documentation for reading offline: built from the checkout if `shiroa` is installed, else downloaded from the latest release],
   [`--list-editors`],
   [list the editors found, and stop],
 )
@@ -334,10 +389,23 @@ name a font, gets the system's fonts as usual, so the output never changes.
 The full build also accepts `--typst` and `RASTRUM_TYPST`, to try a newer
 Typst without rebuilding.
 
+= The desktop editor by hand
+<the-desktop-editor-by-hand>
+The desktop editor is the `rastrum-editor` crate. `cargo build` leaves it out
+unless you name it, since its window library takes a while to build:
+
+```sh
+cargo run --release -p rastrum-editor -- examples/minuet.ras
+```
+
+On Linux it uses `libxkbcommon` (and `libxkbcommon-x11` under X11), which
+desktops have. #cross-link("/design/releasing.typ", reference: <the-desktop-editors-installers>)[Releasing]
+tells how its installers are made.
+
 = Editor support
 <editor-support>
 The same binary is the language server, `rastrum lsp`, with the live preview
-built in. #cross-link("/integration/editors.typ")[Editors] sets up VS Code, Neovim, Vim,
+built in. #cross-link("/integration/editors.typ")[Other editors] sets up VS Code, Neovim, Vim,
 Emacs, Zed, JetBrains IDEs, Helix and Notepad++.
 
 = The Typst package

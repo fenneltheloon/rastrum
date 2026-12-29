@@ -198,9 +198,22 @@ pub fn plan(id: EditorId, env: &Env, plan: &mut Plan) {
             let ext = editors.join("vscode");
             let vsix = repo.join("target/rastrum-vscode.vsix");
             let vsix_s = vsix.to_string_lossy().to_string();
+            let commands: Vec<&str> = vscode_commands().into_iter().filter(|c| env::which(c).is_some()).collect();
+            if env.source().join("editors/rastrum.vsix").is_file() {
+                // Packaged already, with the desktop editor.
+                let vsix = editors.join("rastrum.vsix").to_string_lossy().to_string();
+                for c in &commands {
+                    plan.step("vscode", format!("VS Code: install into `{c}`"), run(c, &["--install-extension", &vsix, "--force"], &env.home));
+                }
+                if commands.is_empty() {
+                    plan.note_lines("VS Code", vec!["No `code` command was found. In VS Code, run “Extensions: Install from VSIX…” and pick".into(), format!("{}.", env.show(&editors.join("rastrum.vsix")))]);
+                } else {
+                    plan.note("VS Code", &["Reload open windows (Developer: Reload Window) to load the extension."]);
+                }
+                return;
+            }
             plan.step("vscode", "VS Code: install the extension's dependencies", run("npm", &["install", "--no-audit", "--no-fund"], &ext));
             plan.step("vscode", "VS Code: compile the extension", run("npm", &["run", "compile"], &ext));
-            let commands: Vec<&str> = vscode_commands().into_iter().filter(|c| env::which(c).is_some()).collect();
             if commands.is_empty() {
                 // No `code` command: link the folder into ~/.vscode/extensions.
                 plan.step(
@@ -319,7 +332,7 @@ pub fn plan(id: EditorId, env: &Env, plan: &mut Plan) {
         }
         EditorId::Helix => {
             let dir = helix_dir(env);
-            let languages = std::fs::read_to_string(editors.join("helix/languages.toml")).unwrap_or_default();
+            let languages = std::fs::read_to_string(env.source().join("editors/helix/languages.toml")).unwrap_or_default();
             let body = languages.lines().skip_while(|l| l.starts_with('#') || l.trim().is_empty()).collect::<Vec<_>>().join("\n");
             plan.step(
                 "helix",

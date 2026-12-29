@@ -4,7 +4,7 @@
 #show: book-page.with(title: "The editor toolkit")
 
 How the editor support is built, for contributors. What it does is in
-#cross-link("/integration/editors.typ")[Editors] and #cross-link("/integration/language-server.typ")[Language
+#cross-link("/integration/editors.typ")[Other editors] and #cross-link("/integration/language-server.typ")[Language
 server].
 
 = One program
@@ -50,6 +50,11 @@ on text and byte offsets with a forgiving scanner of its own, so it works on
 files with errors, while they are typed. Its data comes from the compiler's
 own tables: the command table, the style settings, the rule elements and the
 instruments, so completion offers exactly what the compiler accepts.
+
+#strong[`rastrum-editor`], the #cross-link("/integration/desktop-editor.typ")[desktop
+editor], calls the same functions directly, without the protocol, and colours
+the source with the Sublime grammar made from the TextMate one. A new command
+or setting therefore reaches it with the other editors.
 
 #strong[`rastrum lsp`] (`crates/rastrum-cli/src/lsp.rs`) turns those into LSP
 messages. Open buffers go into an overlay that the compiler reads before the

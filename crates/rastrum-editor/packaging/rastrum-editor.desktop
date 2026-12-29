@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Rastrum
+GenericName=Music Notation Editor
+Comment=Write music as text and see it engraved as you type
+Exec=rastrum-editor %F
+Icon=rastrum-editor
+Terminal=false
+Categories=AudioVideo;Audio;Music;Publishing;
+MimeType=text/x-rastrum;
+StartupWMClass=rastrum-editor
