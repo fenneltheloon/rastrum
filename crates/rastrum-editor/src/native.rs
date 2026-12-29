@@ -14,7 +14,7 @@ mod platform {
 
     pub fn attach(_window: Option<isize>) {}
 
-    pub fn sync(_state: impl Fn(Command) -> (bool, Option<bool>)) {}
+    pub fn sync(_dark: bool, _state: impl Fn(Command) -> (bool, Option<bool>)) {}
 }
 
 #[cfg(any(target_os = "macos", windows))]
@@ -40,6 +40,9 @@ mod platform {
         help: Submenu,
         items: Vec<(Command, Item)>,
         shown: HashMap<Command, (bool, Option<bool>)>,
+        /// On Windows, the window it is in, and whether it is dark there.
+        window: Option<isize>,
+        dark: Option<bool>,
     }
 
     thread_local! {
@@ -154,7 +157,7 @@ mod platform {
             app.append(&line())?;
             app.append(&of(Command::Quit))?;
         }
-        Ok(Bar { menu, help: help.expect("a Help menu"), items, shown: HashMap::new() })
+        Ok(Bar { menu, help: help.expect("a Help menu"), items, shown: HashMap::new(), window: None, dark: None })
     }
 
     /// Show the menus, in this window on Windows (its handle).
@@ -167,10 +170,10 @@ mod platform {
                     Err(e) => return eprintln!("cannot make the menus: {e}"),
                 }
             }
-            let Some(bar) = b.as_ref() else { return };
+            let Some(bar) = b.as_mut() else { return };
+            bar.window = window;
             #[cfg(target_os = "macos")]
             {
-                let _ = window;
                 bar.menu.init_for_nsapp();
                 bar.help.set_as_help_menu_for_nsapp();
             }
@@ -188,11 +191,22 @@ mod platform {
         });
     }
 
-    /// Bring every item up to date: enabled, and checked or not.
-    pub fn sync(state: impl Fn(Command) -> (bool, Option<bool>)) {
+    /// Bring every item up to date, enabled and checked or not, and the menu
+    /// bar's colours on Windows. macOS has its own.
+    pub fn sync(dark: bool, state: impl Fn(Command) -> (bool, Option<bool>)) {
         BAR.with(|b| {
             let mut b = b.borrow_mut();
             let Some(bar) = b.as_mut() else { return };
+            if cfg!(windows) && bar.window.is_some() && bar.dark != Some(dark) {
+                bar.dark = Some(dark);
+                #[cfg(windows)]
+                if let Some(hwnd) = bar.window {
+                    let theme = if dark { muda::MenuTheme::Dark } else { muda::MenuTheme::Light };
+                    if let Err(e) = unsafe { bar.menu.set_theme_for_hwnd(hwnd as _, theme) } {
+                        eprintln!("cannot colour the menus: {e}");
+                    }
+                }
+            }
             for (c, item) in &bar.items {
                 let now = state(*c);
                 if let Item::Check(i) = item {

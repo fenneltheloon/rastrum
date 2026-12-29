@@ -44,7 +44,6 @@ identifier = "io.github.fenneltheloon.rastrum"
 description = "The Rastrum desktop editor"
 long-description = "Write music as text and see it engraved as you type: a file explorer, the source and live previews side by side."
 category = "Music"
-license-file = "../../LICENSE"
 copyright = "Apache-2.0"
 icons = ["packaging/icon-32.png", "packaging/icon-128.png", "packaging/icon-256.png", "packaging/icon-512.png", "packaging/icon.icns", "packaging/icon.ico"]
 out-dir = "../../target/installers"

@@ -1536,7 +1536,7 @@ impl App {
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
         let task = self.receive(message);
-        native::sync(|c| self.state(c));
+        native::sync(self.dark(), |c| self.state(c));
         task
     }
 
@@ -1890,7 +1890,7 @@ impl App {
                         self.status = Some((format!("Cannot open {url}: {e}"), true));
                     }
                 }
-                self.draw_pages()
+                Task::none()
             }
 
             Message::Window(id, e) => match e {
@@ -1917,7 +1917,7 @@ impl App {
             }
             Message::Mode(m) => {
                 self.system = m;
-                Task::none()
+                self.draw_pages()
             }
         }
     }
