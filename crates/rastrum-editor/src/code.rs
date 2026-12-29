@@ -16,6 +16,7 @@ use iced::keyboard::{self, Key, Modifiers};
 use iced::time::{Duration, Instant};
 use iced::{alignment, mouse, window, Color, Element, Event, Font, Length, Pixels, Point, Rectangle, Renderer, Size, Theme, Vector};
 use rastrum_core::Severity;
+use rastrum_ide::{Hint, HintKind};
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::buffer::{Buffer, Motion};
@@ -62,8 +63,43 @@ pub struct Mark {
     pub severity: Severity,
 }
 
+/// The hints of a text, in order: what is shown in it but not written.
+#[derive(Default)]
+pub struct Hints(Vec<Hint>);
+
+impl Hints {
+    pub fn new(mut hints: Vec<Hint>) -> Hints {
+        // What a note is said to be comes before the next one's bar number.
+        hints.sort_by_key(|h| (h.offset, h.kind == HintKind::BarNumber));
+        Hints(hints)
+    }
+
+    /// Those in a line, up to its end.
+    fn of(&self, line: &Range<usize>) -> &[Hint] {
+        let from = self.0.partition_point(|h| h.offset < line.start);
+        let to = self.0.partition_point(|h| h.offset <= line.end);
+        &self.0[from..to.max(from)]
+    }
+
+    /// How far the hints in a line push what is at `offset` to the right.
+    pub fn push(&self, line: &Range<usize>, offset: usize, m: &Metrics) -> f32 {
+        let chars: usize = self.of(line).iter().filter(|h| goes_before(h, offset)).map(|h| label(h).chars().count()).sum();
+        chars as f32 * m.digit * SMALL
+    }
+}
+
+/// Whether a hint is shown left of the cursor at `offset`: a bar number stands
+/// before its note, and the others belong to the note they follow.
+fn goes_before(h: &Hint, offset: usize) -> bool {
+    h.offset < offset || h.offset == offset && h.kind == HintKind::BarNumber
+}
+
+fn label(h: &Hint) -> String {
+    format!("{}{}{}", if h.pad_left { " " } else { "" }, h.label, if h.pad_right { " " } else { "" })
+}
+
 const BAR: f32 = 12.0;
-/// The size of line numbers beside the text's.
+/// The size of line numbers and hints beside the text's.
 const SMALL: f32 = 0.88;
 const BLINK: Duration = Duration::from_millis(530);
 const REST: Duration = Duration::from_millis(450);
@@ -108,6 +144,9 @@ pub struct CodeEditor<'a, Message> {
     pub buffer: &'a Buffer,
     pub highlighter: &'a Highlighter,
     pub marks: &'a [Mark],
+    pub hints: &'a Hints,
+    /// The colour of the hints.
+    pub quiet: Color,
     pub found: &'a [Range<usize>],
     /// How far the text is scrolled, in pixels.
     pub scroll: Vector,
@@ -124,6 +163,57 @@ struct Shaped {
     line: usize,
     key: u64,
     paragraph: Paragraph,
+    shown: Shown,
+}
+
+/// A line with its hints in it.
+#[derive(Debug, Default, PartialEq)]
+struct Shown {
+    text: String,
+    /// Each hint: its place in the line as written, the stretch of `text` that
+    /// is the hint, and whether the cursor at that place is after it.
+    hints: Vec<(usize, Range<usize>, bool)>,
+}
+
+impl Shown {
+    fn new(line: &str, start: usize, hints: &[Hint]) -> Shown {
+        let mut s = Shown { text: String::with_capacity(line.len()), hints: vec![] };
+        let mut done = 0;
+        for h in hints {
+            let at = h.offset - start;
+            if !line.is_char_boundary(at) {
+                continue;
+            }
+            s.text.push_str(&line[done..at]);
+            let from = s.text.len();
+            s.text.push_str(&label(h));
+            s.hints.push((at, from..s.text.len(), goes_before(h, h.offset)));
+            done = at;
+        }
+        s.text.push_str(&line[done..]);
+        s
+    }
+
+    /// Where a byte of the line is in the text shown.
+    fn at(&self, byte: usize) -> usize {
+        byte + self.hints.iter().filter(|(at, _, after)| *at < byte || *at == byte && *after).map(|(_, r, _)| r.len()).sum::<usize>()
+    }
+
+    /// The byte of the line that a place in the text shown stands for; the
+    /// place of the hint, inside one.
+    fn written(&self, shown: usize) -> usize {
+        let mut pushed = 0;
+        for (at, r, _) in &self.hints {
+            if shown < r.start {
+                break;
+            }
+            if shown < r.end {
+                return *at;
+            }
+            pushed += r.len();
+        }
+        shown - pushed
+    }
 }
 
 #[derive(Default)]
@@ -163,7 +253,11 @@ impl Focusable for State {
 }
 
 /// How far into a line a byte of it is drawn.
-fn x_of(p: &Paragraph, line: &str, byte: usize) -> f32 {
+fn x_of(s: &Shaped, byte: usize) -> f32 {
+    x_shown(s, s.shown.at(byte))
+}
+
+fn x_shown(Shaped { paragraph: p, shown: Shown { text: line, .. }, .. }: &Shaped, byte: usize) -> f32 {
     if byte == 0 {
         return 0.0;
     }
@@ -210,18 +304,56 @@ impl<'a, Message> CodeEditor<'a, Message> {
         let x = (at.x - bounds.x - self.gutter() + self.scroll.x).max(0.0);
         let text = &self.buffer.text()[r.clone()];
         let make;
-        let p = match state.lines.iter().find(|l| l.line == line) {
-            Some(l) => &l.paragraph,
+        let s = match state.lines.iter().find(|l| l.line == line) {
+            Some(l) => l,
             None => {
-                make = Paragraph::with_text(text_of(text, self.metrics.font, self.metrics.size, self.metrics.line));
+                make = self.shape(line, &mut vec![]);
                 &make
             }
         };
-        let mut byte = p.hit_test(Point::new(x, self.metrics.line / 2.0)).map_or(0, |h| h.cursor()).min(text.len());
+        let shown = s.paragraph.hit_test(Point::new(x, self.metrics.line / 2.0)).map_or(0, |h| h.cursor());
+        let mut byte = s.shown.written(shown).min(text.len());
         while !text.is_char_boundary(byte) {
             byte -= 1;
         }
         r.start + byte
+    }
+
+    /// Lay a line out, or take it from the lines laid out before.
+    fn shape(&self, line: usize, old: &mut Vec<Shaped>) -> Shaped {
+        let (text, r) = (self.buffer.line(line), self.buffer.line_range(line));
+        let tokens = self.highlighter.tokens(line);
+        let shown = Shown::new(text, r.start, self.hints.of(&r));
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (text, tokens, &shown.text, self.metrics.size.to_bits(), self.metrics.font, self.dark).hash(&mut h);
+        shown.hints.hash(&mut h);
+        let key = h.finish();
+        let paragraph = match old.iter().position(|s| s.key == key) {
+            Some(i) => old.swap_remove(i).paragraph,
+            None => Paragraph::with_spans::<()>(text_of(&self.spans(text, tokens, &shown)[..], self.metrics.font, self.metrics.size, self.metrics.line)),
+        };
+        Shaped { line, key, paragraph, shown }
+    }
+
+    fn spans<'t>(&self, text: &'t str, tokens: &[(Range<usize>, crate::highlight::Ink)], shown: &'t Shown) -> Vec<text::Span<'t, (), Font>> {
+        let hint = |r: &Range<usize>| text::Span::new(&shown.text[r.clone()]).size(self.metrics.size * SMALL).color(self.quiet);
+        let whole = [(0..text.len(), None)];
+        let tokens: Vec<_> = if tokens.is_empty() { whole.into() } else { tokens.iter().map(|(r, ink)| (r.clone(), Some(ink.color(self.dark)))).collect() };
+        let mut hints = shown.hints.iter().peekable();
+        let mut out = vec![];
+        for (r, color) in tokens {
+            let mut from = r.start;
+            while let Some((at, h, _)) = hints.next_if(|(at, ..)| *at < r.end) {
+                if from < *at {
+                    out.push(text::Span::new(&text[from..*at]).color_maybe(color));
+                    from = *at;
+                }
+                out.push(hint(h));
+            }
+            out.push(text::Span::new(&text[from..r.end]).color_maybe(color));
+        }
+        out.extend(hints.map(|(_, h, _)| hint(h)));
+        out
     }
 
     fn key(&self, key: &Key, m: Modifiers, text: Option<&str>) -> Option<Action> {
@@ -292,16 +424,8 @@ impl<'a, Message> Widget<Message, Theme, Renderer> for CodeEditor<'a, Message> {
         let state = tree.state.downcast_mut::<State>();
         let mut old = std::mem::take(&mut state.lines);
         for line in self.visible(size.height) {
-            let text = self.buffer.line(line);
-            let tokens = self.highlighter.tokens(line);
-            let mut h = std::collections::hash_map::DefaultHasher::new();
-            (text, tokens, self.metrics.size.to_bits(), self.metrics.font, self.dark).hash(&mut h);
-            let key = h.finish();
-            let paragraph = match old.iter().position(|s| s.key == key) {
-                Some(i) => old.swap_remove(i).paragraph,
-                None => Paragraph::with_spans::<()>(text_of(&spans(text, tokens, self.dark)[..], self.metrics.font, self.metrics.size, self.metrics.line)),
-            };
-            state.lines.push(Shaped { line, key, paragraph });
+            let shaped = self.shape(line, &mut old);
+            state.lines.push(shaped);
         }
         layout::Node::new(size)
     }
@@ -485,7 +609,6 @@ impl<'a, Message> Widget<Message, Theme, Renderer> for CodeEditor<'a, Message> {
             for s in &state.lines {
                 let y = bounds.y + s.line as f32 * m.line - self.scroll.y;
                 let line = self.buffer.line_range(s.line);
-                let text = &self.buffer.text()[line.clone()];
                 let left = area.x - self.scroll.x;
                 if s.line == current && sel.is_empty() {
                     quad(r, Rectangle { y, height: m.line, ..bounds }, c.current_line, 0.0);
@@ -494,13 +617,22 @@ impl<'a, Message> Widget<Message, Theme, Renderer> for CodeEditor<'a, Message> {
                     if range.start > line.end || range.end < line.start {
                         return None;
                     }
-                    let x0 = left + x_of(&s.paragraph, text, range.start.max(line.start) - line.start);
-                    let mut x1 = left + x_of(&s.paragraph, text, range.end.min(line.end) - line.start);
+                    let x0 = left + x_of(s, range.start.max(line.start) - line.start);
+                    let mut x1 = left + x_of(s, range.end.min(line.end) - line.start);
                     if range.end > line.end {
                         x1 += past_end;
                     }
                     Rectangle { x: x0, y, width: (x1 - x0).max(0.0), height: m.line }.intersection(&area)
                 };
+                for (_, h, _) in &s.shown.hints {
+                    let label = &s.shown.text[h.clone()];
+                    let (from, to) = (h.end - label.trim_start().len(), h.start + label.trim_end().len());
+                    let (x0, x1) = (x_shown(s, from), x_shown(s, to.max(from)));
+                    let tint = Rectangle { x: left + x0 - 1.0, y: y + 3.0, width: x1 - x0 + 2.0, height: m.line - 6.0 };
+                    if let Some(b) = tint.intersection(&area) {
+                        quad(r, b, self.quiet.scale_alpha(0.13), 3.0);
+                    }
+                }
                 if !sel.is_empty() {
                     if let Some(b) = stretch(&sel, m.digit * 0.6) {
                         quad(r, b, c.selection, 0.0);
@@ -592,21 +724,43 @@ impl<'a, Message> CodeEditor<'a, Message> {
         let line = self.buffer.line_of(cursor);
         let s = state.lines.iter().find(|l| l.line == line)?;
         let r = self.buffer.line_range(line);
-        let x = x_of(&s.paragraph, &self.buffer.text()[r.clone()], cursor - r.start);
+        let x = x_of(s, cursor - r.start);
         let y = bounds.y + line as f32 * self.metrics.line - self.scroll.y;
         Some(Rectangle { x: (bounds.x + self.gutter() + x - self.scroll.x).round(), y: y + 2.0, width: 2.0, height: self.metrics.line - 4.0 })
     }
 }
 
-fn spans<'t>(text: &'t str, tokens: &[(Range<usize>, crate::highlight::Ink)], dark: bool) -> Vec<text::Span<'t, (), Font>> {
-    if tokens.is_empty() {
-        return vec![text::Span::new(text)];
-    }
-    tokens.iter().map(|(r, ink)| text::Span::new(&text[r.clone()]).color(ink.color(dark))).collect()
-}
-
 impl<'a, Message: 'a> From<CodeEditor<'a, Message>> for Element<'a, Message, Theme, Renderer> {
     fn from(e: CodeEditor<'a, Message>) -> Self {
         Element::new(e)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hint(offset: usize, label: &str, kind: HintKind) -> Hint {
+        let pad = kind != HintKind::Duration;
+        Hint { offset, label: label.into(), kind, tooltip: String::new(), pad_left: kind == HintKind::Pitch, pad_right: pad }
+    }
+
+    #[test]
+    fn hints_are_shown_but_not_written() {
+        // The second line of a text; the first is three bytes long.
+        let line = "é4 d e";
+        let hints = Hints::new(vec![hint(4, "m.1", HintKind::BarNumber), hint(9, "D4", HintKind::Pitch), hint(9, "4", HintKind::Duration), hint(11, "E4", HintKind::Pitch), hint(20, "m.9", HintKind::BarNumber)]);
+        let s = Shown::new(line, 4, hints.of(&(4..11)));
+        assert_eq!(s.text, "m.1 é4 d D4 4 e E4 ");
+        // The cursor goes after a bar number, and right after a note.
+        assert_eq!([0, 2, 4, 5, 6, 7].map(|b| s.at(b)), [4, 6, 8, 9, 15, 16]);
+        for b in [0, 2, 3, 4, 5, 6, 7] {
+            assert_eq!(s.written(s.at(b)), b, "{b}");
+        }
+        // A click on a hint goes to its place, and one after the end to the end.
+        assert_eq!([0, 2, 10, 13, 17, s.text.len()].map(|b| s.written(b)), [0, 0, 5, 5, 7, 7]);
+        // Without hints, a line is what it is.
+        let plain = Shown::new(line, 4, &[]);
+        assert_eq!((plain.text.as_str(), plain.at(3), plain.written(3)), (line, 3, 3));
     }
 }

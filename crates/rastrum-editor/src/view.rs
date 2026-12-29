@@ -14,7 +14,7 @@ use rastrum_install::plan::TypstSource;
 use crate::app::{After, App, Dialog, Doc, PopUp, Message, Preview, Slot, Zoom, EDITOR, FIELD, FIND};
 use crate::code::CodeEditor;
 use crate::logo::logo;
-use crate::menu::{menus, Command, Entry, Layout};
+use crate::menu::{menus, Command, Entry, Hints, Layout};
 use crate::native;
 use crate::pages::Pages;
 use crate::report::{self, Report};
@@ -299,6 +299,8 @@ fn code(app: &App) -> El<'_> {
         buffer: &doc.buffer,
         highlighter: &doc.highlighter,
         marks: &app.marks,
+        hints: &app.hints,
+        quiet: theme::of(&app.theme()).muted,
         found: &app.find.found,
         scroll: doc.scroll,
         metrics: app.metrics,
@@ -353,7 +355,8 @@ fn popup<'a>(app: &'a App, doc: &'a Doc) -> El<'a> {
         let y = line as f32 * m.line - doc.scroll.y;
         // Above the line when there is no room below.
         let y = if y + m.line + height > app.code_size().height && y > height { y - height - 2.0 } else { y + m.line + 2.0 };
-        let x = (gutter + col as f32 * m.digit - doc.scroll.x).min(gutter + app.code_size().width - 440.0).max(4.0);
+        let pushed = app.hints.push(&doc.buffer.line_range(line), from, &m);
+        let x = (gutter + col as f32 * m.digit + pushed - doc.scroll.x).min(gutter + app.code_size().width - 440.0).max(4.0);
         let rows = l.items.iter().enumerate().map(|(i, c)| {
             let label = row![text(&c.label).font(m.font).wrapping(text::Wrapping::None), text(&c.detail).size(12).style(muted).wrapping(text::Wrapping::None)].spacing(12).align_y(alignment::Vertical::Center);
             button(container(label).clip(true)).width(Length::Fill).height(LIST_ROW).padding([2, 8]).style(flat(i == l.chosen)).on_press(Message::Accept(i)).into()
@@ -697,7 +700,11 @@ fn preferences(app: &App) -> El<'_> {
         let step = |sign_: &'static str, by: i64| button(sign(sign_)).padding([3, 9]).style(plain).on_press(Message::AutoSaveDelay(s.auto_save_delay.saturating_add_signed(by)));
         saving = saving.push(space::horizontal()).push(row![step("−", -500), text(format!("{} s", s.auto_save_delay as f32 / 1000.0)).width(42).center(), step("+", 500)].spacing(4).align_y(alignment::Vertical::Center));
     }
-    let sample = container(text("#part(flute)[ c'4 ees8( d) | r2 ]").font(app.metrics.font).size(s.code_size)).padding(10).width(Length::Fill).style(filled(|c| c.code));
+    let sample = container(text("#part(flute)[ c'4 ef8( d) | r2 ]").font(app.metrics.font).size(s.code_size)).padding(10).width(Length::Fill).style(filled(|c| c.code));
+    let hints = &s.inlay_hints;
+    let chosen = ["every", "line", "off"].into_iter().find(|b| *b == hints.bar_numbers);
+    let bars = row([("Every bar", "every"), ("First on a line", "line"), ("None", "off")].map(|(l, b)| radio(l, b, chosen, Message::BarNumbers).size(15).spacing(6).style(choice).into())).spacing(14);
+    let prefix = field("m.", &hints.bar_prefix).on_input(Message::BarPrefix).font(app.metrics.font).size(13).width(52).padding([4, 7]);
     column![
         text("Preferences").size(18).font(BOLD),
         row![label("Theme"), themes].align_y(alignment::Vertical::Center),
@@ -706,6 +713,16 @@ fn preferences(app: &App) -> El<'_> {
         row![label("Code font"), fonts].align_y(alignment::Vertical::Center),
         row![label("Code size"), size].align_y(alignment::Vertical::Center),
         sample,
+        row![label("Bar number hints"), bars, space::horizontal(), prefix].align_y(alignment::Vertical::Center),
+        row![
+            label("Other hints"),
+            row![
+                checkbox(hints.pitches).label("Pitches").on_toggle(|_| Message::Run(Command::Hints(Hints::Pitches))),
+                checkbox(hints.durations).label("Carried-over durations").on_toggle(|_| Message::Run(Command::Hints(Hints::Durations))),
+            ]
+            .spacing(16),
+        ]
+        .align_y(alignment::Vertical::Center),
         saving,
         checkbox(s.follow_cursor).label("The previews show what is written at the cursor").on_toggle(|_| Message::Run(Command::FollowCursor)),
         checkbox(s.sync_scroll).label("The code follows the preview as you scroll it").on_toggle(|_| Message::Run(Command::SyncScroll)),
