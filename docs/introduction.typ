@@ -3,6 +3,8 @@
 
 #show: book-page.with(title: "Rastrum")
 
+#logo()
+
 Rastrum is a music markup language and an engraver. You write music as plain
 text, and Rastrum lays it out with the care of a hand-engraved score: SMuFL
 glyphs from the Bravura font, optical spacing, automatic beaming, collision

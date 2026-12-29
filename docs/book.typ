@@ -86,6 +86,7 @@
     - #chapter("design/editor-toolkit.typ")[The editor toolkit]
     - #chapter("design/playback.typ")[Playback (proposal)]
     - #chapter("design/releasing.typ")[Releasing]
+    - #chapter("design/logo.typ")[The logo]
     = Reference
     - #chapter("reference/style.typ")[Style settings]
     - #chapter("reference/elements.typ")[Elements]
