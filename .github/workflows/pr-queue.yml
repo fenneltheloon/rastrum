@@ -1,0 +1,31 @@
+# Keeps the pull requests' checks in line: marks those that wait for their turn
+# with a pending status, and starts the checks of the next one when the one
+# before is merged or closed. pr-turn.yml holds the others back.
+#
+# This runs with write access, also for pull requests from forks, so it must
+# never check out or run a pull request's own code: the checkout below is main.
+name: Pull request queue
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, closed]
+  workflow_dispatch:
+
+permissions:
+  actions: write # start a run again
+  contents: read
+  pull-requests: read
+  statuses: write
+
+jobs:
+  queue:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - run: scripts/pr-queue.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
