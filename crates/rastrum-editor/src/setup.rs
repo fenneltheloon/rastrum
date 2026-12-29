@@ -125,6 +125,7 @@ impl SetUp {
             // Both come with the editor.
             rebuild_plugin: false,
             docs: false,
+            compile: false,
             desktop_editor: false,
             languages: self.chosen_languages(),
             music_fonts: self.music_fonts.iter().filter(|(_, on)| *on).map(|(m, _)| *m).collect(),

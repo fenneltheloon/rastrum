@@ -57,7 +57,7 @@ the setup again to update them.
 <from-cratesio>
 The quickest way to get the `rastrum` command is from
 #link("https://crates.io/crates/rastrum-cli")[crates.io], with
-#link("https://rustup.rs")[Rust] (`cargo`):
+#link("https://rustup.rs")[Rust] (`cargo`).
 
 ```sh
 cargo install rastrum-cli          # installs `rastrum` into ~/.cargo/bin
@@ -90,24 +90,38 @@ it under #emph[System Settings → Privacy & Security], or run
 
 = The installer
 <the-installer>
-Rastrum is written in Rust, so you need #link("https://rustup.rs")[Rust] (`cargo`).
-From a checkout of the repository, run the installer:
+The installer installs the `rastrum` command and the desktop editor, and sets up
+your other editors. From a checkout of the repository, run:
 
 ```sh
 ./install.sh        # Linux and macOS
 .\install.ps1       # Windows (PowerShell)
 ```
 
-It opens an interactive installer in the terminal that walks through five
+The script first asks how you want to install Rastrum:
+
++ #strong[Download the latest release.] The programs come finished from the
+  #link("https://github.com/fenneltheloon/rastrum/releases/latest")[latest release].
+  Nothing is compiled, and you do not need Rust.
++ #strong[Compile this checkout.] For what changed since that release, or for
+  your own changes. This needs Rust; see
+  #link(<compiling-instead>)[Compiling instead].
+
+To download, the script gets the installer from the release too, on Linux and macOS
+with `curl` or `wget`. Releases before 0.2.0 do not have it. If there is none for
+your system, the script says so and asks whether to compile instead.
+
+Then it opens an interactive installer in the terminal that walks through five
 screens and then shows its progress:
 
-+ #strong[What to install.] Building and installing the `rastrum` command (with
-  `cargo`, into `~/.cargo/bin`); which Typst compiler it uses (see
-  below); installing the #link(<the-typst-package>)[Typst package] as
++ #strong[What to install.] The `rastrum` command; whether to download the
+  programs or #link(<compiling-instead>)[compile them], as you answered (you can
+  still change it); which Typst compiler
+  the command uses (see below); installing the #link(<the-typst-package>)[Typst package] as
   `@local/rastrum`; and rebuilding the engraver plugin, which you only need
   after changing the engraver's code. Two more are off until you tick them: the
-  #cross-link("/integration/desktop-editor.typ")[desktop editor], built from
-  the checkout, and this documentation for reading offline.
+  #cross-link("/integration/desktop-editor.typ")[desktop editor], and this
+  documentation for reading offline.
 + #strong[Languages.] The languages your scores have words in, for the ones whose
   script the built-in fonts lack. The installer downloads the
   Noto font for each. The language your computer is set to is already ticked. See
@@ -125,6 +139,28 @@ in the terminal when you leave.
 
 Keys: #kbd[↑] #kbd[↓] move, #kbd[Space] ticks and unticks,
 #kbd[Enter] goes on, #kbd[Esc] goes back, #kbd[q] quits.
+
+== Where the programs go
+<where-the-programs-go>
+The `rastrum` command goes to cargo's folder, `~/.cargo/bin`, if you have Rust,
+since that is on your `PATH`. Without Rust, it goes to `~/.local/bin`, or
+`%LOCALAPPDATA%\rastrum\bin` on Windows. `--root` names another place. If the
+folder is not on your `PATH`, the installer adds it on Windows, and elsewhere
+says what to add.
+
+The desktop editor becomes an application:
+
+#table(
+  columns: 2,
+  table.header([System], [The desktop editor]),
+  [Windows], [the release's installer runs without its windows, and adds Rastrum to the Start menu],
+  [macOS], [`/Applications/Rastrum.app`, or `~/Applications` if you may not write to the first],
+  [Linux], [unpacked in `~/.local/share/rastrum/desktop-editor`, with a `rastrum-editor` command next to `rastrum` and an entry in the applications menu],
+)
+
+Each download is checked against the release's SHA-256 checksums, and what you
+had stays if anything goes wrong. Run the installer again to update to a newer
+release.
 
 == Built-in or your own Typst
 <built-in-or-your-own-typst>
@@ -279,7 +315,7 @@ up in that file by hand, it leaves the file alone.
 
 == Without the interactive screens
 <without-the-interactive-screens>
-`--yes` installs without asking: it builds `rastrum`, installs the Typst
+`--yes` installs without asking: it downloads `rastrum`, installs the Typst
 package and sets up every editor it finds. It downloads no fonts unless you
 name them. Other options change that:
 
@@ -287,6 +323,7 @@ name them. Other options change that:
 ./install.sh --yes --editors nvim,vscode     # only these editors
 ./install.sh --yes --no-build --editors all  # editors only
 ./install.sh --yes --typst system            # use your own Typst
+./install.sh --yes --compile                 # compile this checkout
 ./install.sh --yes --languages ja,ar --music-fonts leland,petaluma
 ./install.sh --list-fonts                    # languages and music fonts, with sizes
 ./install.sh --dry-run                       # print the steps; change nothing
@@ -308,29 +345,53 @@ name them. Other options change that:
   [music fonts to download: `leland`, `petaluma`, `emmentaler`, `finale-maestro`, `finale-broadway`, `musejazz`, `leipzig`, `sebastian`, `gootville`, separated by commas; or `all`, `none` (the default)],
   [`--list-fonts`],
   [list the languages and music fonts, and stop],
+  [`--compile`],
+  [compile the programs from the checkout instead of downloading them],
   [`--no-build`],
-  [do not build and install `rastrum`],
+  [do not install the `rastrum` command],
   [`--typst embedded|system`],
   [the built-in Typst (default) or the `typst` you have installed],
   [`--root DIR`],
-  [install `rastrum` to `DIR/bin` instead of `~/.cargo/bin`],
+  [install `rastrum` to `DIR/bin` instead of #link(<where-the-programs-go>)[the usual place]],
   [`--no-typst-package`],
   [do not install the Typst package],
   [`--rebuild-plugin`],
-  [rebuild the engraver's WebAssembly plugin first],
+  [rebuild the engraver's WebAssembly plugin first; implies `--compile`],
   [`--desktop-editor`],
-  [also build and install the desktop editor, `rastrum-editor`],
+  [also install the desktop editor],
   [`--offline-docs`],
-  [also install this documentation for reading offline: built from the checkout if `shiroa` is installed, else downloaded from the latest release],
+  [also install this documentation for reading offline, from the latest release; with `--compile` and `shiroa` installed, built from the checkout],
   [`--list-editors`],
   [list the editors found, and stop],
 )
 
-The installer is the `rastrum-install` crate; `cargo run -p rastrum-install -- --help` runs it without the script.
+The installer is the `rastrum-install` crate; `cargo run -p rastrum-install -- --help` compiles and runs it without the script.
+
+== Compiling instead
+<compiling-instead>
+The latest release does not have what changed in the checkout since. To install
+exactly what is in the checkout, for example after changing Rastrum's code or
+to try something new, compile it. This needs
+#link("https://rustup.rs")[Rust] (`cargo`).
+
+Choose #emph[Compile this checkout] when the script asks, or give the option,
+which skips the question:
+
+```sh
+./install.sh --compile
+```
+
+The script then compiles the installer too. A system that releases have
+no programs for, such as Linux on another processor or with musl, has to
+compile as well.
+
+Some editors need a tool of their own either way: setting up VS Code from a
+checkout packages the extension with Node.js (`npm`), and Helix builds the
+grammar with a C compiler.
 
 == What gets compiled
 <what-gets-compiled>
-The first build takes a few minutes, most of it for the libraries Rastrum
+Without `--compile`, nothing. With it, the first build takes a few minutes, most of it for the libraries Rastrum
 uses, such as Typst. The installer builds the `rastrum` command and the
 desktop editor so that both use the same compiled libraries: the editor
 compiles only its window library and itself, whether you install the two
