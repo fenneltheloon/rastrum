@@ -4528,6 +4528,8 @@ fn split_at_barlines(v: &mut Voice, bars: &[Bar], cuts: &[Frac], pickup_values: 
             } else {
                 decompose((seg_end - t) / scale).into_iter().map(|(l, d, v)| (l, d, v * scale)).collect()
             };
+            // Shorter than any note value: go on all the same.
+            let pieces = if pieces.is_empty() { vec![(e.log, e.dots, seg_end - t)] } else { pieces };
             for (log, dots, val) in pieces {
                 let mut piece = e.clone();
                 piece.time = t;
