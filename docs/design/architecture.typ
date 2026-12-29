@@ -37,7 +37,7 @@ text and places the music on pages.
     (12, 624, 128, 54, "plain", [*Tree-sitter grammar*], [Neovim, Zed, Helix, Emacs]),
     (206, 624, 128, 54, "plain", [*TextMate grammar*], [VS Code, JetBrains]),
     (400, 624, 128, 54, "plain", [*Sublime syntax*], [code in Typst and this book]),
-    (12, 730, 250, 54, "plain", [*`rastrum-install`*], [builds the command, sets up the Typst package and editors]),
+    (12, 730, 250, 54, "plain", [*`rastrum-install`*], [installs the command, the Typst package and editors]),
     (278, 730, 250, 54, "plain", [*GitHub Actions*], [checks pull requests one at a time; a tag ships the binaries, package and crates]),
   ),
   arrows: (
@@ -145,7 +145,7 @@ exists.
   [`crates/rastrum-ide`], [Completion, hovers, hints and navigation, independent of any editor.],
   [`crates/rastrum-plugin`], [The WebAssembly plugin. It also checks a score's Typst code with Typst's own parser, since a package cannot catch the errors of `eval`. `scripts/build-plugin.sh` builds it into the package.],
   [`crates/rastrum-editor`], [The desktop editor, built with #link("https://iced.rs")[iced]. It uses `rastrum-cli` as a library (its `session` module) to compile and to draw the pages (from their SVG, as PNG files are), and `rastrum-ide` for completion and the rest, in the same process. It keeps its own panics (`report.rs`) for the bug reports it helps to write; `.github/ISSUE_TEMPLATE/bug_report.md` labels them.],
-  [`crates/rastrum-install`], [The installer: builds the command, downloads fonts, and sets up the Typst package and editors. Its font catalogue is `fonts.rs`.],
+  [`crates/rastrum-install`], [The installer: downloads or builds the command and the desktop editor, downloads fonts, and sets up the Typst package and editors. What it takes from a release is in `release.rs`. Its font catalogue is `fonts.rs`.],
   [`typst/rastrum`], [The Typst package: `lib.typ`, `rastrum.wasm` and the syntax for highlighting.],
   [`services/bug-reports`], [#cross-link("/design/bug-reports.typ")[The service] that files the desktop editor's bug reports on GitHub.],
   [`editors`], [Editor extensions, the tree-sitter grammar and the TextMate grammar. The package's Sublime syntax is generated from the TextMate one.],

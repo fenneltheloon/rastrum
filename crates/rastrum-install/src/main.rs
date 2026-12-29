@@ -1,4 +1,4 @@
-//! The Rastrum installer: builds and installs `rastrum`, installs the Typst
+//! The Rastrum installer: downloads (or compiles) and installs `rastrum`, installs the Typst
 //! package and fonts, and sets up editors. Run it from a checkout with `./install.sh`
 //! (or `install.ps1` on Windows), or `cargo run -p rastrum-install`.
 //!
@@ -16,14 +16,14 @@ use clap::Parser;
 use rastrum_install::editors::{self, EditorId};
 use rastrum_install::exec::{self, Event, Outcome};
 use rastrum_install::plan::{self, Options, TypstInfo, TypstSource};
-use rastrum_install::{env, fonts};
+use rastrum_install::{env, fonts, release};
 
 #[derive(Parser)]
 #[command(
     name = "rastrum-install",
     version,
-    about = "Build and install Rastrum, download fonts, and set up your editors",
-    long_about = "Build and install Rastrum, download fonts for your languages and music fonts, and set up your editors.\n\nIn a terminal this opens an interactive installer. With --yes it runs without asking, using the options below."
+    about = "Install Rastrum, download fonts, and set up your editors",
+    long_about = "Install Rastrum from its latest release (or compile it, with --compile), download fonts for your languages and music fonts, and set up your editors.\n\nIn a terminal this opens an interactive installer. With --yes it runs without asking, using the options below."
 )]
 struct Cli {
     /// Run without the interactive interface, using the options given.
@@ -50,7 +50,11 @@ struct Cli {
     /// or `none` (the default).
     #[arg(long, value_delimiter = ',', value_name = "LIST")]
     music_fonts: Option<Vec<String>>,
-    /// Do not build and install the `rastrum` command.
+    /// Compile the programs from this checkout with cargo, instead of
+    /// downloading the finished ones of the latest release.
+    #[arg(long)]
+    compile: bool,
+    /// Do not install the `rastrum` command.
     #[arg(long)]
     no_build: bool,
     /// The Typst compiler `rastrum` uses: built in, or the `typst` you have
@@ -58,17 +62,19 @@ struct Cli {
     /// are slower).
     #[arg(long, value_enum, default_value = "embedded")]
     typst: TypstSource,
-    /// Install `rastrum` to DIR/bin instead of ~/.cargo/bin.
+    /// Install `rastrum` to DIR/bin instead of ~/.cargo/bin (or, without Rust,
+    /// your folder for programs).
     #[arg(long, value_name = "DIR")]
     root: Option<PathBuf>,
     /// Do not install the Typst package as @local/rastrum.
     #[arg(long)]
     no_typst_package: bool,
     /// Rebuild the engraver's WebAssembly plugin first (after changing the
-    /// engraver's code).
+    /// engraver's code). Implies --compile, since the programs have the
+    /// engraver too.
     #[arg(long)]
     rebuild_plugin: bool,
-    /// Also build and install the desktop editor, `rastrum-editor`.
+    /// Also install the desktop editor.
     #[arg(long)]
     desktop_editor: bool,
     /// Also install the documentation for reading offline: the desktop
@@ -81,8 +87,8 @@ struct Cli {
     /// List the languages and music fonts there are fonts for and exit.
     #[arg(long)]
     list_fonts: bool,
-    /// The Rastrum checkout to install from (default: the one this installer
-    /// was built from).
+    /// The Rastrum checkout to install from (default: the one of the script
+    /// that started this installer).
     #[arg(long, value_name = "DIR")]
     repo: Option<PathBuf>,
 }
@@ -139,6 +145,7 @@ fn real_main(cli: Cli) -> Result<ExitCode, String> {
     };
     let options = Options {
         build: !cli.no_build,
+        compile: cli.compile || cli.rebuild_plugin,
         typst: cli.typst,
         root: cli.root.clone(),
         bin: None,
@@ -160,6 +167,9 @@ fn real_main(cli: Cli) -> Result<ExitCode, String> {
         return tui::run(env, options, typst, found);
     }
 
+    if !options.compile && (options.build || options.desktop_editor) && release::system().is_none() {
+        return Err("releases have no finished programs for this system: use --compile".into());
+    }
     if options.build && options.typst == TypstSource::System {
         if let Some(problem) = typst.system_problem() {
             if !typst.slim_build {
