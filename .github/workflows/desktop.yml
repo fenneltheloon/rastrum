@@ -12,18 +12,24 @@ on:
       - "crates/rastrum-editor/**"
       - "crates/rastrum-install/**"
       - "scripts/stage-typst-package.sh"
+      - "scripts/system-name.sh"
       - ".github/workflows/desktop.yml"
   pull_request:
     paths:
       - "crates/rastrum-editor/**"
       - "crates/rastrum-install/**"
       - "scripts/stage-typst-package.sh"
+      - "scripts/system-name.sh"
       - ".github/workflows/desktop.yml"
   workflow_dispatch:
   workflow_call:
     inputs:
       ref:
         description: "Commit to build"
+        type: string
+        required: true
+      tag:
+        description: "The release's tag, which names the files"
         type: string
         required: true
 
@@ -47,10 +53,21 @@ jobs:
     outputs:
       some: ${{ steps.systems.outputs.some }}
       all: ${{ steps.systems.outputs.all }}
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.REF }}
+      # A build that is not of a release says so, with its commit.
+      - name: Name the version
+        id: version
+        env:
+          TAG: ${{ inputs.tag }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          version=$(sed -n '/^\[workspace.package\]/,/^\[[^w]/s/^version *= *"\(.*\)"/\1/p' Cargo.toml)
+          if [ -n "$TAG" ]; then version="${TAG#v}"; else version="$version-dev-${SHA::7}"; fi
+          echo "version=$version" | tee -a "$GITHUB_OUTPUT"
       - name: List the systems
         id: systems
         run: |
@@ -139,17 +156,20 @@ jobs:
           path: target/screenshots
           if-no-files-found: ignore
 
-      # One name per system, without the version's spelling of each format.
+      # The version and the system in each name, spelled the same in all.
       - name: Collect
+        env:
+          VERSION: ${{ needs.shared.outputs.version }}
         run: |
           mkdir -p dist
+          name="rastrum-editor-$VERSION-$(scripts/system-name.sh ${{ matrix.target }})"
           for f in target/installers/*; do
             case "$f" in
               *-setup.exe) end=-setup.exe ;;
               *.dmg | *.deb | *.AppImage) end=".${f##*.}" ;;
               *) continue ;;
             esac
-            cp "$f" "dist/rastrum-editor-${{ matrix.target }}$end"
+            cp "$f" "dist/$name$end"
           done
           ls -l dist
       - uses: actions/upload-artifact@v4
