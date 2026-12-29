@@ -325,6 +325,10 @@ mod tests {
         for scale in [1.3, 2.0, 2.1, 2.2] {
             let (small, large) = (pages.render(0, scale), pages.render(0, 4.0 * scale));
             let at = |r: &Raster, x: u32, y: u32| r.rgba[((y * r.width + x) * 4) as usize] as i32;
+            // The whole page is there: the music stops before the right edge,
+            // and reaches past the middle.
+            let ink = (0..small.width).rev().find(|&x| (0..small.height).any(|y| at(&small, x, y) < 128)).unwrap();
+            assert!(ink > small.width / 2 && ink < small.width - 5, "ink to {ink} of {}, scale {scale}", small.width);
             for y in 0..small.height.min(large.height / 4) {
                 for x in 0..small.width.min(large.width / 4) {
                     let mean = (0..16).map(|i| at(&large, 4 * x + i % 4, 4 * y + i / 4)).sum::<i32>() / 16;

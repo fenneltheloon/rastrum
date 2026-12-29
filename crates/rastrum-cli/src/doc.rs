@@ -90,7 +90,9 @@ pub fn draw(page: &typst_layout::Page, scale: f64) -> Result<resvg::tiny_skia::P
     if page.fill_or_white().is_some() {
         map.fill(tiny_skia::Color::WHITE);
     }
-    resvg::render(&tree, tiny_skia::Transform::from_scale(scale as f32, scale as f32), &mut map.as_mut());
+    // The SVG gives its size in points, which are 96/72 of its pixels.
+    let scale = (size.x.to_pt() * scale) as f32 / tree.size().width();
+    resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut map.as_mut());
     Ok(map)
 }
 
