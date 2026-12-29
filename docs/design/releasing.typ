@@ -59,7 +59,8 @@ compressed, most of it fonts.
   checks that the tag matches both versions, stages the files and runs
   `cargo publish --workspace`, which publishes the crates in dependency order.
 
-+ The #emph[Release] workflow (`.github/workflows/release.yml`) builds `rastrum`
++ The #emph[Release] workflow (`.github/workflows/release.yml`) checks that
+  the tag matches the workspace version, builds `rastrum`
   for Linux (x86-64, ARM64), macOS (Intel, Apple silicon) and Windows
   (x86-64, ARM64), zips the Typst package, makes the desktop editor's
   #link(<the-desktop-editors-installers>)[installers] for the same systems, and creates the GitHub release for the
@@ -77,6 +78,36 @@ made that way does not start the two #emph[Publish] workflows.
 
 The release has everything or is not made: if one installer fails, the
 workflow stops before creating it.
+
+== Names of the files
+<names-of-the-files>
+Each file is named after what it is, the version, the system and the
+processor, with `scripts/system-name.sh` turning Rust's targets into names that
+people know:
+
+#table(
+  columns: 2,
+  table.header([File], [What it is]),
+  [`rastrum-editor-0.2.0-macos-apple-silicon.dmg`], [an installer of the desktop editor],
+  [`rastrum-cli-0.2.0-windows-x64.zip`], [the `rastrum` command],
+  [`rastrum-typst-package-0.2.0.zip`], [the Typst package],
+  [`rastrum-docs.tar.gz`], [this book. No version: `install.sh` downloads it from the latest release by this name],
+)
+
+The systems are `windows-x64`, `windows-arm64`, `macos-apple-silicon`,
+`macos-intel`, `linux-x64` and `linux-arm64`. `scripts/github-release.sh` has the
+list of all the files. It gives each one a label for the release page, such as
+#emph[Desktop editor 0.2.0: macOS, Apple silicon (disk image)], and writes the tables
+of links in the release notes. It fails if a file is missing or not in the
+list, so a new file needs a line there. To see the labels and notes for a folder
+of files without publishing them:
+
+```sh
+scripts/github-release.sh v0.2.0 dist --dry-run
+```
+
+Installers that are not from a release, such as a pull request's, have the
+commit in their version: `0.1.0-dev-7fc5109`.
 
 = The desktop editor's installers
 <the-desktop-editors-installers>

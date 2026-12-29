@@ -30,7 +30,24 @@ env:
   REF: ${{ inputs.ref || inputs.tag || github.ref }}
 
 jobs:
+  # The files are named after the tag, and the programs in them after the
+  # workspace: they must say the same.
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REF }}
+      - name: Check the tag matches the workspace version
+        run: |
+          version=$(sed -n '/^\[workspace.package\]/,/^\[[^w]/s/^version *= *"\(.*\)"/\1/p' Cargo.toml)
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::tag $TAG does not match the workspace version $version"
+            exit 1
+          fi
+
   build:
+    needs: check
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -61,7 +78,7 @@ jobs:
           for target in ${{ matrix.targets }}; do
             rustup target add "$target"
             cargo build --release --locked -p rastrum-cli --target "$target"
-            name="rastrum-${TAG}-${target}"
+            name="rastrum-cli-${TAG#v}-$(scripts/system-name.sh "$target")"
             mkdir "$name"
             cp README.md LICENSE "$name/"
             if [ "${{ runner.os }}" = Windows ]; then
@@ -79,6 +96,7 @@ jobs:
           path: dist/*
 
   typst-package:
+    needs: check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -87,7 +105,7 @@ jobs:
       - name: Package
         run: |
           scripts/stage-typst-package.sh pkg
-          (cd pkg && zip -qr "../rastrum-typst-package-${TAG}.zip" rastrum)
+          (cd pkg && zip -qr "../rastrum-typst-package-${TAG#v}.zip" rastrum)
       - uses: actions/upload-artifact@v4
         with:
           name: typst-package
@@ -95,8 +113,10 @@ jobs:
 
   # The desktop editor's installers, and the book for reading offline.
   desktop:
+    needs: check
     uses: ./.github/workflows/desktop.yml
     with:
+      tag: ${{ inputs.tag || github.ref_name }}
       ref: ${{ inputs.ref || inputs.tag || github.ref }}
 
   release:
@@ -114,36 +134,8 @@ jobs:
           pattern: "!screenshots-*"
       # The extension is in the installers.
       - run: rm -rf dist/editors
-      - name: Checksums
-        run: cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      # Labels each file with what it is and the system it is for.
       - name: Create or update the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          version="${TAG#v}"
-          if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release upload "$TAG" dist/* --clobber
-          else
-            cat > notes.md <<NOTES
-          The desktop editor has a file explorer, the source and live previews in one window, with the documentation for reading offline. Download the installer for your system below:
-
-          | System | Installer |
-          | --- | --- |
-          | Windows | \`rastrum-editor-x86_64-pc-windows-msvc-setup.exe\`, or \`aarch64\` for ARM |
-          | macOS | \`rastrum-editor-aarch64-apple-darwin.dmg\` for Apple silicon, \`x86_64\` for Intel |
-          | Debian, Ubuntu | \`rastrum-editor-x86_64-unknown-linux-gnu.deb\`, or \`aarch64\` for ARM |
-          | Other Linux | \`rastrum-editor-x86_64-unknown-linux-gnu.AppImage\`, or \`aarch64\` for ARM |
-
-          The first time it runs, it offers to install the \`rastrum\` command, the Typst package, fonts and the plugins for other editors too.
-
-          Or install the \`rastrum\` command alone from crates.io:
-
-          \`\`\`sh
-          cargo install rastrum-cli@$version
-          \`\`\`
-
-          or download the binary for your system below and put \`rastrum\` (\`rastrum.exe\` on Windows) on your \`PATH\`. The binaries have the Typst compiler, the Typst package and the fonts built in. \`rastrum-typst-package-$TAG.zip\` holds the Typst package, to unpack into your Typst packages folder as \`local/rastrum/<version>\`.
-          NOTES
-            gh release create "$TAG" dist/* --target "$(git rev-parse HEAD)" \
-              --title "Rastrum $version" --notes-file notes.md --generate-notes
-          fi
+        run: scripts/github-release.sh "$TAG" dist
