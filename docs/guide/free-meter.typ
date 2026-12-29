@@ -33,7 +33,7 @@ instead of checking it:
 
 ```rastrum
 #part(flute)[
-  c4 d e f | #time(none) g4^"senza misura" a b8 a g f# e4 | d4 f# a2 f4 |
+  c4 d e f | #time(none) g4^"senza misura" a b8 a g fs e4 | d4 fs a2 f4 |
   #time(4/4) g1^"a tempo" |.
 ]
 ```
@@ -66,7 +66,7 @@ under a pause, and their next bar comes after it.
 ```rastrum
 #part(violin)[
   g4 a b c | d1-f fermata |
-  #cadenza[ d8^"Cadenza" c b a g4 |! g8 a b c d e f# g |! f4 e d c b2 a trill ] |
+  #cadenza[ d8^"Cadenza" c b a g4 |! g8 a b c d e fs g |! f4 e d c b2 a trill ] |
   g1 |.
 ]
 #part(cello)[ g4 f e d | g,1 fermata | g1 |. ]
@@ -116,5 +116,5 @@ do elsewhere. This is about the `common-practice` rule: the other
 #cross-link("/layout/accidentals.typ", reference: <duration-rule>)[duration rules] are the same with or without a meter.
 
 ```rastrum
-#part(flute)[ #cadenza[ f#4 f# g a f# f ] | f#4 f# g a |. ]
+#part(flute)[ #cadenza[ fs4 fs g a fs f ] | fs4 fs g a |. ]
 ```

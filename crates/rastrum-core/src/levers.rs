@@ -23,7 +23,8 @@ use crate::tweak::Tw;
 pub(crate) const LEVER_HARP: &str = "lever-harp";
 
 /// The keys a lever harp can be tuned to with every lever down.
-pub(crate) const TUNINGS: &[&str] = &["c", "f", "bb", "eb", "ab", "db", "gb", "cb"];
+/// The flat keys come last again as `bb` and so on.
+pub(crate) const TUNINGS: &[&str] = &["c", "f", "bf", "ef", "af", "df", "gf", "cf", "bb", "eb", "ab", "db", "gb", "cb"];
 
 /// A lever setting (all seven letters) or change, at an event.
 #[derive(Clone, Debug, Hash, Default, PartialEq)]
@@ -126,7 +127,7 @@ fn string_name(p: Pitch) -> String {
 }
 
 /// Levers spelled like notes, with an octave for a single string:
-/// `"c d eb f# g a bb"`, `"f#4 c#5"`. Returns (step, alteration, octave).
+/// `"c d ef fs g a bf"`, `"fs4 cs5"`. Returns (step, alteration, octave).
 pub fn parse_levers(text: &str) -> Result<Vec<(u8, i8, Option<i8>)>, String> {
     let mut out: Vec<(u8, i8, Option<i8>)> = vec![];
     for w in text.split(|c: char| c.is_whitespace() || c == '|' || c == ',').filter(|w| !w.is_empty()) {
@@ -140,10 +141,8 @@ pub fn parse_levers(text: &str) -> Result<Vec<(u8, i8, Option<i8>)>, String> {
             _ => return Err(format!("`{w}` is not a string; strings are named like notes")),
         };
         let alter = match cs.as_str() {
-            "" | "n" | "♮" => 0,
-            "#" | "s" | "♯" => 1,
-            "b" | "♭" => -1,
-            other => return Err(format!("`{w}`: a string is flat, natural or sharp, not `{other}`")),
+            "" => 0,
+            acc => crate::pitch::parse_alter(acc).filter(|a| a.abs() <= 1).ok_or_else(|| format!("`{w}`: a string is flat, natural or sharp, not `{acc}`"))?,
         };
         if out.iter().any(|(s, _, o)| *s == step && *o == octave) {
             return Err(format!("the {}{} string is given twice", step_letter(step), octave.map_or(String::new(), |o| o.to_string())));
@@ -158,7 +157,7 @@ pub fn parse_levers(text: &str) -> Result<Vec<(u8, i8, Option<i8>)>, String> {
 
 /// The alteration of each letter's strings with the levers down.
 fn open_strings(tuning: &str) -> [i8; 7] {
-    let flats = TUNINGS.iter().position(|t| *t == tuning).unwrap_or(3);
+    let flats = TUNINGS.iter().position(|t| *t == tuning).map_or(3, |i| if i < 8 { i } else { i - 6 });
     let mut open = [0; 7];
     for step in &FLAT_ORDER[..flats] {
         open[*step as usize] = -1;
@@ -370,31 +369,31 @@ mod tests {
 
     #[test]
     fn spelling() {
-        assert_eq!(parse_levers("f#4, Bb C"), Ok(vec![(3, 1, Some(4)), (6, -1, None), (0, 0, None)]));
-        for bad in ["", "h", "f##", "f#x", "f f", "f#4 fn4", "f44"] {
+        assert_eq!(parse_levers("fs4, Bb C"), Ok(vec![(3, 1, Some(4)), (6, -1, None), (0, 0, None)]));
+        for bad in ["", "h", "fss", "fsn", "f f", "fs4 fn4", "f44"] {
             assert!(parse_levers(bad).is_err(), "{bad}");
         }
         // One string and its whole letter are not the same.
-        assert!(parse_levers("f f#4").is_ok());
+        assert!(parse_levers("f fs4").is_ok());
     }
 
     #[test]
     fn opening_from_the_key_and_the_music() {
         // The harp is tuned to E♭ major: the key asks for F♯, the music for one B♭.
-        let (s, d) = settings("#key(g, major)\n#part(lever-harp)[ #staff[ g'4 bb f a ] #staff[ b,1 ] ]");
+        let (s, d) = settings("#key(g, major)\n#part(lever-harp)[ #staff[ g'4 bf f a ] #staff[ b,1 ] ]");
         assert_eq!(s, ["C♮ D♮ E♮ F♯ G♮ A♮ B♮ B♭5 / "]);
         assert!(d.is_empty(), "{d:?}");
     }
 
     #[test]
     fn a_lever_moves_one_string() {
-        let music = |change: &str| settings(&format!("#part(lever-harp)[ #levers(\"c d e f g a b\") f'4 a c f | #levers(\"{change}\") f#,4 a c f# ]"));
+        let music = |change: &str| settings(&format!("#part(lever-harp)[ #levers(\"c d e f g a b\") f'4 a c f | #levers(\"{change}\") fs,4 a c fs ]"));
         // The other octave's F is still natural.
-        assert_eq!(music("f#5"), (vec!["C♮ D♮ E♮ F♮ G♮ A♮ B♮ / ".into(), " / F♯5".into()], vec![W0026]));
-        assert_eq!(music("f#5 f#6"), (vec!["C♮ D♮ E♮ F♮ G♮ A♮ B♮ / ".into(), " / F♯5 F♯6".into()], vec![]));
+        assert_eq!(music("fs5"), (vec!["C♮ D♮ E♮ F♮ G♮ A♮ B♮ / ".into(), " / F♯5".into()], vec![W0026]));
+        assert_eq!(music("fs5 fs6"), (vec!["C♮ D♮ E♮ F♮ G♮ A♮ B♮ / ".into(), " / F♯5 F♯6".into()], vec![]));
         // Every F: a name.
-        assert_eq!(music("f#").0[1], "F♯ / ");
-        assert!(music("f#").1.is_empty());
+        assert_eq!(music("fs").0[1], "F♯ / ");
+        assert!(music("fs").1.is_empty());
     }
 
     #[test]
@@ -402,16 +401,16 @@ mod tests {
         // Tuned to E♭ major, D is natural or sharp, and E flat or natural.
         // Engraved, so that the `#set` rules are read.
         let codes = |src: &str| crate::engrave(src, &crate::Options::default()).unwrap().diagnostics.iter().map(|d| d.code).collect::<Vec<_>>();
-        assert_eq!(codes("#part(lever-harp)[ db'1 ]"), [W0026]);
-        assert!(codes("#set levers(tuning: \"ab\")\n#part(lever-harp)[ db'1 ]").is_empty());
-        assert_eq!(codes("#part(lever-harp)[ #levers(\"c d e# f g a b\") c'1 ]"), [W0026]);
-        assert!(codes("#set levers(check: off)\n#part(lever-harp)[ db'1 ]").is_empty());
+        assert_eq!(codes("#part(lever-harp)[ df'1 ]"), [W0026]);
+        assert!(codes("#set levers(tuning: \"af\")\n#part(lever-harp)[ df'1 ]").is_empty());
+        assert_eq!(codes("#part(lever-harp)[ #levers(\"c d es f g a b\") c'1 ]"), [W0026]);
+        assert!(codes("#set levers(check: off)\n#part(lever-harp)[ df'1 ]").is_empty());
     }
 
     #[test]
     fn levers_and_pedals_belong_to_their_own_harps() {
-        assert_eq!(settings("#part(harp)[ #levers(\"f#4\") c'1 ]"), (vec![], vec![W0006]));
-        assert_eq!(settings("#part(lever-harp)[ #pedals(\"f#\") c'1 ]").1, [W0006]);
+        assert_eq!(settings("#part(harp)[ #levers(\"fs4\") c'1 ]"), (vec![], vec![W0006]));
+        assert_eq!(settings("#part(lever-harp)[ #pedals(\"fs\") c'1 ]").1, [W0006]);
     }
 
     #[test]
@@ -423,13 +422,13 @@ mod tests {
 
     #[test]
     fn diamonds_sit_on_their_string_before_the_note() {
-        let src = "#part(lever-harp)[ #levers(\"c d e f g a b\") c'4 d r #levers(\"f#4 g#4 a4 b4\") g ]";
+        let src = "#part(lever-harp)[ #levers(\"c d e f g a b\") c'4 d r #levers(\"fs4 gs4 a4 b4\") g ]";
         let (score, _) = read(src);
         let e = score.staves[0].voices[0].events.iter().filter_map(|e| e.levers.as_ref()).nth(1).unwrap();
         assert_eq!(e.strings, [Pitch::new(3, 1, 4), Pitch::new(4, 1, 4), Pitch::new(5, 0, 4), Pitch::new(6, 0, 4)]);
         let width = |src: &str| crate::engrave(src, &crate::Options::default()).unwrap().systems.iter().map(|s| s.width).fold(0.0, f64::max);
         // They take room of their own.
-        assert!(width(src) > width(&src.replace("#levers(\"f#4 g#4 a4 b4\")", "")) + 1.0);
+        assert!(width(src) > width(&src.replace("#levers(\"fs4 gs4 a4 b4\")", "")) + 1.0);
     }
 
     #[test]

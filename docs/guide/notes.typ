@@ -45,7 +45,7 @@ A duration on its own repeats the last note, chord or rest with the new
 length, so repeated pitches need not be written out again:
 
 ```rastrum
-#part(flute)[ a4 8 8 4. 8 | <c e g>2 4 4 | f#8 8 8 8 r8 8 f#4~ | 4 r4 2 ]
+#part(flute)[ a4 8 8 4. 8 | <c e g>2 4 4 | fs8 8 8 8 r8 8 fs4~ | 4 r4 2 ]
 ```
 
 `a4 8` is a quarter A and an eighth A. The duration carries on from there as
@@ -63,8 +63,8 @@ repeated note. A few things to know:
   repeated F♯ shows no sharp in the same bar, and shows it again in the next.
   What was written on the first note alone is not repeated: a forced `!` or
   cautionary `?` accidental, and fingerings.
-- #strong[Tab notes] take their duration from the number after them (`2s4 8`), so
-  `2s4 8 8` is an eighth on fret 2 and another one.
+- #strong[Tab notes] take their duration from the number after them (`2v4 8`), so
+  `2v4 8 8` is an eighth on fret 2 and another one.
 - Grace notes repeat the grace note before them: `#grace[ d16 32 ]`.
 
 Numbers that are not note values, such as `3`, are still errors; a tuplet is

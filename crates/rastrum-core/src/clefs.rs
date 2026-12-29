@@ -729,8 +729,8 @@ mod tests {
     #[test]
     fn accidentals_are_repeated_in_a_new_clef() {
         let acc = |src: &str| score(src).staves[0].voices[0].events.iter().flat_map(|e| e.heads.iter().map(|h| h.accidental.is_some())).collect::<Vec<_>>();
-        assert_eq!(acc("#part(cello)[ c#4 c# #clef(tenor) c# c# ]"), [true, false, true, false]);
+        assert_eq!(acc("#part(cello)[ cs4 cs #clef(tenor) cs cs ]"), [true, false, true, false]);
         // The same place on the staff, an octave higher under the line.
-        assert_eq!(acc("#part(violin)[ c#4 c# #ottava(1) c#' c# ]"), [true, false, true, false]);
+        assert_eq!(acc("#part(violin)[ cs4 cs #ottava(1) cs' cs ]"), [true, false, true, false]);
     }
 }
