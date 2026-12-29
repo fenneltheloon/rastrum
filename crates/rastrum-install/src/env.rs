@@ -57,6 +57,9 @@ impl Env {
     /// the user's own folder for programs.
     pub fn default_bin(&self) -> PathBuf {
         if self.bundle.is_none() {
+            if let Some(root) = std::env::var_os("CARGO_INSTALL_ROOT") {
+                return PathBuf::from(root).join("bin");
+            }
             return std::env::var_os("CARGO_HOME").map(PathBuf::from).unwrap_or_else(|| self.home.join(".cargo")).join("bin");
         }
         if cfg!(windows) { self.share_dir().join("bin") } else { self.home.join(".local/bin") }
