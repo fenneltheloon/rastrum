@@ -58,6 +58,10 @@ jobs:
         with:
           ref: ${{ needs.turn.outputs.ref }}
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # See docs/design/checks.typ.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Build the Rust documentation
         run: cargo doc --workspace --no-deps
