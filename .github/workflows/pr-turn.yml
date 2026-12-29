@@ -1,0 +1,43 @@
+# Says whether a pull request's checks may run: only those of the open pull
+# request with the lowest number do. Every workflow that checks pull requests
+# calls this first, and its other jobs need `mine` to be true. Anything that is
+# not a pull request always has its turn. pr-queue.yml starts the checks of the
+# next pull request. See docs/design/checks.typ.
+name: Pull request turn
+
+on:
+  workflow_call:
+    outputs:
+      mine:
+        description: "'true' when the checks may run"
+        value: ${{ jobs.turn.outputs.mine }}
+      ref:
+        description: "What to check out: the pull request merged with main as it is now, or nothing for the default"
+        value: ${{ jobs.turn.outputs.ref }}
+
+jobs:
+  turn:
+    runs-on: ubuntu-latest
+    outputs:
+      mine: ${{ steps.turn.outputs.mine }}
+      ref: ${{ steps.turn.outputs.ref }}
+    steps:
+      - id: turn
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event_name == 'pull_request' && github.event.number || '' }}
+        run: |
+          if [ -z "$NUMBER" ]; then
+            echo "mine=true" >> "$GITHUB_OUTPUT"
+            exit
+          fi
+          first=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&sort=created&direction=asc&per_page=1" --jq '.[0].number')
+          if [ "$first" = "$NUMBER" ]; then
+            echo "mine=true" >> "$GITHUB_OUTPUT"
+            # A run started again later has the same commit as before: the name
+            # gets the merge with the newest main instead.
+            echo "ref=refs/pull/$NUMBER/merge" >> "$GITHUB_OUTPUT"
+          else
+            echo "mine=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Not checked yet: waiting for #$first, the open pull request with the lowest number."
+          fi
