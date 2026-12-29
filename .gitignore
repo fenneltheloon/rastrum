@@ -12,3 +12,6 @@ crates/*/bundled/
 !docs/images/*.png
 # Built for the installers.
 editors/rastrum.vsix
+# Wrangler's local state, and local secrets for the Workers.
+.wrangler/
+.dev.vars
