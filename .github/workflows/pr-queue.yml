@@ -1,7 +1,6 @@
 # Keeps the pull requests' checks in line: marks those that wait for their turn
 # with a pending status, and starts the checks of the next one when the one
-# before is merged or closed. pr-turn.yml holds the others back. Also asks again
-# for a machine when GitHub had none to spare for a check.
+# before is merged or closed. pr-turn.yml holds the others back.
 #
 # GitHub blocks `pull_request_target` in public repositories, and gives a pull
 # request from a fork no write access. So forks, and closed pull requests that
@@ -14,16 +13,12 @@ on:
     branches: [main]
   pull_request:
     types: [opened, reopened, synchronize, closed]
-  workflow_run:
-    workflows: [Desktop editor]
-    types: [completed]
   schedule:
     - cron: "17 * * * *"
   workflow_dispatch:
 
 permissions:
   actions: write # start a run again
-  checks: read # why a job stopped
   contents: read
   pull-requests: read
   statuses: write
