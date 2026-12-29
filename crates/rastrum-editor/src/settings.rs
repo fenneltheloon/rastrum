@@ -10,6 +10,36 @@ use crate::theme::{Accent, Choice};
 
 pub const CODE_FONT: &str = "Noto Sans Mono";
 
+/// When changed files are saved without being asked to, as in VS Code.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AutoSave {
+    /// Once nothing was typed for `auto_save_delay`.
+    AfterDelay,
+    /// When the code, or the window, loses the focus.
+    OnFocusChange,
+    /// When the window does.
+    OnWindowChange,
+    #[default]
+    #[serde(other)]
+    Off,
+}
+
+impl AutoSave {
+    pub const ALL: [AutoSave; 4] = [AutoSave::Off, AutoSave::AfterDelay, AutoSave::OnFocusChange, AutoSave::OnWindowChange];
+}
+
+impl std::fmt::Display for AutoSave {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            AutoSave::Off => "Off",
+            AutoSave::AfterDelay => "After a delay",
+            AutoSave::OnFocusChange => "When you leave the code",
+            AutoSave::OnWindowChange => "When you leave the window",
+        })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
@@ -34,6 +64,9 @@ pub struct Settings {
     pub sync_scroll: bool,
     /// Dark pages in the previews while the theme is dark.
     pub dark_pages: bool,
+    pub auto_save: AutoSave,
+    /// Milliseconds.
+    pub auto_save_delay: u64,
     /// The last session.
     pub folder: Option<PathBuf>,
     pub open: Vec<PathBuf>,
@@ -61,6 +94,8 @@ impl Default for Settings {
             follow_cursor: true,
             sync_scroll: false,
             dark_pages: false,
+            auto_save: AutoSave::Off,
+            auto_save_delay: 1000,
             folder: None,
             open: vec![],
             active: 0,
@@ -116,6 +151,17 @@ mod tests {
         assert_eq!((s.theme, s.code_size, s.code_font.as_str(), s.previews), (Choice::Dark, 16.0, CODE_FONT, 1));
         assert_eq!(s.accent, Accent::default());
         assert_eq!(s.inlay_hints.bar_numbers, "every");
+    }
+
+    #[test]
+    fn auto_save_is_written_as_in_vs_code() {
+        for (name, mode) in [("off", AutoSave::Off), ("afterDelay", AutoSave::AfterDelay), ("onFocusChange", AutoSave::OnFocusChange), ("onWindowChange", AutoSave::OnWindowChange)] {
+            let s: Settings = serde_json::from_str(&format!(r#"{{ "autoSave": "{name}", "autoSaveDelay": 500 }}"#)).unwrap();
+            assert_eq!((s.auto_save, s.auto_save_delay), (mode, 500));
+            assert_eq!(serde_json::to_value(mode).unwrap(), name);
+        }
+        let s: Settings = serde_json::from_str(r#"{ "theme": "dark", "autoSave": "sometimes" }"#).unwrap();
+        assert_eq!((s.theme, s.auto_save), (Choice::Dark, AutoSave::Off));
     }
 
     #[test]

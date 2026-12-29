@@ -52,6 +52,8 @@ pub enum Action {
     ListDown,
     ListAccept,
     Focused,
+    /// The mouse was pressed elsewhere.
+    Blurred,
 }
 
 /// Something to underline.
@@ -444,7 +446,9 @@ impl<'a, Message> Widget<Message, Theme, Renderer> for CodeEditor<'a, Message> {
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 let Some(at) = cursor.position_over(bounds) else {
-                    state.focused = false;
+                    if std::mem::take(&mut state.focused) {
+                        shell.publish(on(Action::Blurred));
+                    }
                     return;
                 };
                 state.focus();
