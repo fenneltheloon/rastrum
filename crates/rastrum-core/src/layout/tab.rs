@@ -1020,30 +1020,30 @@ mod tests {
 
     #[test]
     fn tied_numbers_show_what_is_attached_to_them() {
-        let slide = "5s3 1~ | 5s3 2 #slide(out: up) r |";
-        let plain = "5s3 1~ | 5s3 2 r |";
+        let slide = "5v3 1~ | 5v3 2 #slide(out: up) r |";
+        let plain = "5v3 1~ | 5v3 2 r |";
         assert_eq!(tied("hide", plain).0, ["5"]);
         assert_eq!(tied("hide", slide).0, ["5", "(5)"]);
         assert_eq!(tied("brackets", plain), (vec!["5".into()], 0));
         // Two brackets of three strokes, round a number without parentheses.
         assert_eq!(tied("brackets", slide), (vec!["5".into(), "5".into()], 6));
         // A slur from the tied note, and a slide in the middle of a bar.
-        assert_eq!(tied("brackets", "5s3 2~ (5s3 4 7s3) |").1, 6);
-        assert_eq!(tied("hide-except-bar-start", "5s3 2~ 5s3 4 #slide 7s3 |").0, ["5", "(5)", "7"]);
+        assert_eq!(tied("brackets", "5v3 2~ (5v3 4 7v3) |").1, 6);
+        assert_eq!(tied("hide-except-bar-start", "5v3 2~ 5v3 4 #slide 7v3 |").0, ["5", "(5)", "7"]);
     }
 
     #[test]
     fn brackets_group_neighbouring_strings() {
-        let near = "<5s3 9s4>1~ | <5s3 9s4>2 #slide(out: up) r |";
+        let near = "<5v3 9v4>1~ | <5v3 9v4>2 #slide(out: up) r |";
         assert_eq!(tied("brackets", near).1, 12);
         assert_eq!(tied("brackets-grouped", near).1, 6);
         // Strings 2, 3 and 5: two groups.
-        assert_eq!(tied("brackets-grouped", "<5s2 5s3 7s5>1~ | <5s2 5s3 7s5>2 #slide(out: up) r |").1, 12);
+        assert_eq!(tied("brackets-grouped", "<5v2 5v3 7v5>1~ | <5v2 5v3 7v5>2 #slide(out: up) r |").1, 12);
     }
 
     #[test]
     fn brackets_follow_their_settings() {
-        let with = |set: &str| svg(&format!("#set tab(ties: brackets{set})\n#part(guitar)[ 5s3 1~ | 5s3 2 #slide(out: up) r | ]"));
+        let with = |set: &str| svg(&format!("#set tab(ties: brackets{set})\n#part(guitar)[ 5v3 1~ | 5v3 2 #slide(out: up) r | ]"));
         assert_eq!(with(""), with(", bracket-thickness: 0.1667, bracket-hook: 0.5"));
         assert_ne!(with(""), with(", bracket-thickness: 0.3"));
         assert_ne!(with(""), with(", bracket-hook: 0.8"));

@@ -143,8 +143,8 @@ voices last a beat each, and the rest of each half bar is one voice:
 
 ```rastrum
 #part(violin)[
-  #voices[ c'8. b16 ][ <c, a' f'>4 ] a16 g# a f
-  #voices[ a8. g#16 ][ <b#, f'>4 ] f16 e# f c |.
+  #voices[ c'8. b16 ][ <c, a' f'>4 ] a16 gs a f
+  #voices[ a8. gs16 ][ <bs, f'>4 ] f16 es f c |.
 ]
 ```
 

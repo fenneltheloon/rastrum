@@ -94,6 +94,45 @@ impl fmt::Display for Frac {
 pub const STEP_NAMES: [char; 7] = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
 const STEP_SEMIS: [i32; 7] = [0, 2, 4, 5, 7, 9, 11];
 
+/// The most sharps or flats a note can be written with: there are signs for
+/// three (♯𝄪, ♭𝄫) and none for four.
+pub const MAX_ALTER: i8 = 3;
+
+/// An accidental as it is written after a note's letter: `s` for each sharp,
+/// `f` for each flat, `n` for a natural.
+pub fn spell_alter(alter: i8) -> String {
+    match alter {
+        0 => "n".into(),
+        a => if a > 0 { "s" } else { "f" }.repeat(a.unsigned_abs() as usize),
+    }
+}
+
+/// How many semitones an accidental adds, however many signs it has: sharps
+/// are `s`, or `#` and `x`; flats are `f` or `b`; `n` is a natural. The signs
+/// themselves (`♯`, `𝄫`, `♮`) are read too. `None` for anything else, such as
+/// sharps with flats.
+fn count_alter(s: &str) -> Option<i32> {
+    let all = |set: &str| !s.is_empty() && s.chars().all(|c| set.contains(c));
+    let count = |two: &str| s.chars().map(|c| 1 + two.contains(c) as i32).sum::<i32>();
+    match s {
+        "n" | "♮" => Some(0),
+        _ if all("s") || all("#x♯𝄪") => Some(count("x𝄪")),
+        _ if all("f") || all("b♭𝄫") => Some(-count("𝄫")),
+        _ => None,
+    }
+}
+
+/// Whether `s` is an accidental, even one with too many signs.
+pub(crate) fn is_accidental(s: &str) -> bool {
+    count_alter(s).is_some()
+}
+
+/// Read a whole accidental: `s`, `ff`, `n`, `#`, `bb`, `x`, `♯`; `None` if it
+/// is not one or has more than [`MAX_ALTER`] sharps or flats.
+pub fn parse_alter(s: &str) -> Option<i8> {
+    count_alter(s).filter(|a| a.abs() <= MAX_ALTER as i32).map(|a| a as i8)
+}
+
 /// A spelled pitch. Octave numbering is scientific (C4 = middle C).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Pitch {
@@ -142,11 +181,8 @@ impl Pitch {
     }
     pub fn name(self) -> String {
         let acc = match self.alter {
-            -2 => "bb",
-            -1 => "b",
-            1 => "#",
-            2 => "x",
-            _ => "",
+            0 => String::new(),
+            a => spell_alter(a),
         };
         format!("{}{}{}", STEP_NAMES[self.step as usize].to_ascii_lowercase(), acc, self.octave)
     }
@@ -365,10 +401,21 @@ mod tests {
         assert_eq!(e.transpose_spelled(up, true).0.fifths(), 6);
     }
     #[test]
+    fn written_accidentals() {
+        for (s, a) in [("s", 1), ("ss", 2), ("sss", 3), ("f", -1), ("ff", -2), ("fff", -3), ("n", 0), ("♯", 1), ("𝄫", -2), ("♯𝄪", 3), ("#", 1), ("x", 2), ("##", 2), ("#x", 3), ("b", -1), ("bb", -2), ("bbb", -3)] {
+            assert_eq!(parse_alter(s), Some(a), "{s}");
+        }
+        for s in ["", "ssss", "ffff", "xx", "sf", "s#", "fb", "#b", "sn", "m"] {
+            assert_eq!(parse_alter(s), None, "{s}");
+        }
+        assert_eq!(Pitch::new(3, 2, 4).name(), "fss4");
+    }
+    #[test]
     fn simplified() {
         assert_eq!(Pitch::new(3, 2, 4).simplified(), Pitch::new(4, 0, 4));
         assert_eq!(Pitch::new(2, -2, 4).simplified(), Pitch::new(1, 0, 4));
         assert_eq!(Pitch::new(0, -2, 4).simplified(), Pitch::new(6, -1, 3));
+        assert_eq!(Pitch::new(3, 3, 4).simplified(), Pitch::new(4, 1, 4));
         assert_eq!(Pitch::new(6, 1, 4).simplified(), Pitch::new(6, 1, 4));
     }
     #[test]

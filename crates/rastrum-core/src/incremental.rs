@@ -408,8 +408,8 @@ mod tests {
 ]
 #part(guitar)[
   #tab(show: both)
-  #palm-mute[ e8 e e e e e e e | e e e e e e e e | e e e e e e e e ] | 8s2 4 #bend 10s2 #bend 8s2 r |
-  (5s3 7s3 5s3 7s3 | 5s3 7s3) 5s3 #slide 9s3 | 9s3 1~ | 9s3 1 |
+  #palm-mute[ e8 e e e e e e e | e e e e e e e e | e e e e e e e e ] | 8v2 4 #bend 10v2 #bend 8v2 r |
+  (5v3 7v3 5v3 7v3 | 5v3 7v3) 5v3 #slide 9v3 | 9v3 1~ | 9v3 1 |
   e4 e e e | e e e e | e e e e | e e e e | e1 |.
 ]
 #part(piano)[
