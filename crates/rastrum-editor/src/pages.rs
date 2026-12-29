@@ -135,7 +135,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Pages<'_, Message> {
                 renderer.draw_image(Image::new((*h).clone()).snap(true), r, clip);
             }
         }
-        let accent = theme::colors(self.night).accent;
+        let accent = if self.night == c.dark { c.accent } else { theme::legible(c.accent, self.night) };
         if let Some(b) = self.highlight.and_then(|b| box_on(&self.places, &b)) {
             // In a layer of its own: images are drawn over boxes.
             renderer.with_layer(clip, |r| {

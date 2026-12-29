@@ -2,9 +2,11 @@
 //! generated from the TextMate grammar (`typst/rastrum/rastrum.sublime-syntax`),
 //! so a new command is highlighted here once it is in that grammar.
 
+use std::io::Cursor;
 use std::ops::Range;
 use std::sync::LazyLock;
 
+use syntect::highlighting::{Color, Theme, ThemeSet};
 use syntect::parsing::{ParseState, ScopeStack, SyntaxDefinition, SyntaxSet, SyntaxSetBuilder};
 
 use crate::buffer::Touched;
@@ -17,56 +19,39 @@ static SYNTAX: LazyLock<SyntaxSet> = LazyLock::new(|| {
     b.build()
 });
 
-/// What a stretch of text is, for its colour.
+/// The code themes of the book (`docs/templates`), light and dark, so that code
+/// looks the same in both.
+pub static THEMES: LazyLock<[Theme; 2]> = LazyLock::new(|| {
+    [include_bytes!("../../../docs/templates/rastrum-light.tmTheme").as_slice(), include_bytes!("../../../docs/templates/rastrum-dark.tmTheme")]
+        .map(|t| ThemeSet::load_from_reader(&mut Cursor::new(t)).expect("the book's code themes load"))
+});
+
+static COLOURS: LazyLock<[syntect::highlighting::Highlighter<'static>; 2]> = LazyLock::new(|| {
+    let [light, dark] = &*THEMES;
+    [light, dark].map(syntect::highlighting::Highlighter::new)
+});
+
+/// The colour of a stretch of text in each theme.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Token {
-    Text,
-    Comment,
-    /// Structure: `#part`, `#set`.
-    Keyword,
-    Command,
-    Pitch,
-    Number,
-    Operator,
-    Barline,
-    Str,
-    Name,
-    Option,
-    Dynamic,
-    Punctuation,
-    Invalid,
+pub struct Ink {
+    light: Color,
+    dark: Color,
 }
 
-/// The first prefix that fits the innermost scope wins.
-const SCOPES: &[(&str, Token)] = &[
-    ("comment", Token::Comment),
-    ("invalid", Token::Invalid),
-    ("keyword.control", Token::Keyword),
-    ("keyword.operator.barline", Token::Barline),
-    ("keyword", Token::Operator),
-    ("support.function.command", Token::Command),
-    ("support.function", Token::Dynamic),
-    ("support.constant", Token::Number),
-    ("variable.parameter.pitch", Token::Pitch),
-    ("variable.parameter.option", Token::Option),
-    ("variable.language", Token::Pitch),
-    ("variable", Token::Name),
-    ("constant.character.accidental", Token::Pitch),
-    ("constant", Token::Number),
-    ("string", Token::Str),
-    ("entity", Token::Name),
-    ("punctuation.definition.string", Token::Str),
-    ("punctuation", Token::Punctuation),
-];
-
-fn token(stack: &ScopeStack) -> Token {
-    for scope in stack.as_slice().iter().rev() {
-        let name = scope.build_string();
-        if let Some((_, t)) = SCOPES.iter().find(|(p, _)| name.starts_with(p)) {
-            return *t;
-        }
+impl Ink {
+    pub fn color(self, dark: bool) -> iced::Color {
+        rgb(if dark { self.dark } else { self.light })
     }
-    Token::Text
+}
+
+/// A colour of a theme file.
+pub fn rgb(c: Color) -> iced::Color {
+    iced::Color::from_rgb8(c.r, c.g, c.b)
+}
+
+fn ink(stack: &ScopeStack) -> Ink {
+    let [light, dark] = COLOURS.each_ref().map(|h| h.style_for_stack(stack.as_slice()).foreground);
+    Ink { light, dark }
 }
 
 #[derive(Clone, PartialEq)]
@@ -79,7 +64,7 @@ struct Line {
     /// The state the line was read from.
     from: State,
     to: State,
-    tokens: Vec<(Range<usize>, Token)>,
+    tokens: Vec<(Range<usize>, Ink)>,
 }
 
 /// The highlighting of one text, kept line by line.
@@ -123,7 +108,7 @@ impl Highlighter {
         }
     }
 
-    pub fn tokens(&self, line: usize) -> &[(Range<usize>, Token)] {
+    pub fn tokens(&self, line: usize) -> &[(Range<usize>, Ink)] {
         self.lines.get(line).and_then(Option::as_ref).map_or(&[], |l| &l.tokens)
     }
 }
@@ -132,9 +117,9 @@ fn parse(from: State, text: &str) -> Line {
     let State { mut parse, mut scopes } = from.clone();
     let whole = format!("{text}\n");
     let ops = parse.parse_line(&whole, &SYNTAX).unwrap_or_default();
-    let mut tokens: Vec<(Range<usize>, Token)> = vec![];
+    let mut tokens: Vec<(Range<usize>, Ink)> = vec![];
     let mut at = 0;
-    let mut push = |r: Range<usize>, t: Token| {
+    let mut push = |r: Range<usize>, t: Ink| {
         if r.is_empty() {
             return;
         }
@@ -145,11 +130,11 @@ fn parse(from: State, text: &str) -> Line {
     };
     for (i, op) in ops {
         let i = i.min(text.len());
-        push(at..i, token(&scopes));
+        push(at..i, ink(&scopes));
         at = at.max(i);
         let _ = scopes.apply(&op);
     }
-    push(at..text.len(), token(&scopes));
+    push(at..text.len(), ink(&scopes));
     Line { from, to: State { parse, scopes }, tokens }
 }
 
@@ -158,18 +143,22 @@ mod tests {
     use super::*;
     use crate::buffer::Buffer;
 
-    fn shown(b: &Buffer, h: &Highlighter, line: usize) -> Vec<(String, Token)> {
+    fn shown(b: &Buffer, h: &Highlighter, line: usize) -> Vec<(String, Ink)> {
         h.tokens(line).iter().map(|(r, t)| (b.line(line)[r.clone()].to_string(), *t)).collect()
     }
 
+    fn light(hex: u32) -> impl Fn(&Ink) -> bool {
+        move |i| i.light == Color { r: (hex >> 16) as u8, g: (hex >> 8) as u8, b: hex as u8, a: 255 }
+    }
+
     #[test]
-    fn colours_music_and_commands() {
+    fn colours_music_and_commands_as_the_book_does() {
         let b = Buffer::new("#part(flute)[ c4 | ] // end");
         let mut h = Highlighter::new(1, false);
         h.read(0, |i| b.line(i));
         let t = shown(&b, &h, 0);
-        for want in [("#part", Token::Keyword), ("c", Token::Pitch), ("4", Token::Number), ("|", Token::Barline), ("// end", Token::Comment)] {
-            assert!(t.iter().any(|(s, k)| s.trim() == want.0 && *k == want.1), "{want:?} in {t:?}");
+        for (want, color) in [("#part", 0x22659A), ("c", 0x3F6478), ("4", 0x7A5C17), ("|", 0x686B70), ("// end", 0x686B70)] {
+            assert!(t.iter().any(|(s, i)| s.trim() == want && light(color)(i)), "{want} in {t:?}");
         }
     }
 
@@ -177,16 +166,18 @@ mod tests {
     fn an_edit_reaches_the_lines_after_it() {
         let mut b = Buffer::new("#part(flute)[\n c4\n d\n]");
         let mut h = Highlighter::new(4, false);
+        let comment = |h: &Highlighter| h.tokens(2).iter().all(|(_, i)| light(0x686B70)(i));
         h.read(3, |i| b.line(i));
-        assert!(shown(&b, &h, 2).iter().any(|(_, t)| *t == Token::Pitch));
+        assert!(!comment(&h));
         // Open a comment above.
         b.replace(0..0, "/*\n");
         b.take_touched().iter().for_each(|t| h.touch(t));
         h.read(9, |i| b.line(i));
-        assert_eq!(shown(&b, &h, 3), [(" d".to_string(), Token::Comment)]);
+        assert_eq!(shown(&b, &h, 3).len(), 1);
+        assert!(comment(&h));
         b.undo();
         b.take_touched().iter().for_each(|t| h.touch(t));
         h.read(9, |i| b.line(i));
-        assert!(shown(&b, &h, 2).iter().any(|(_, t)| *t == Token::Pitch));
+        assert!(!comment(&h));
     }
 }

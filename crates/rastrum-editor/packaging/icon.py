@@ -1,35 +1,41 @@
 #!/usr/bin/env python3
-"""Draws the editor's icon: a treble clef on the five lines a rastrum draws.
+"""Draws the editor's icon from the logo's (assets/logo/rastrum-icon.svg).
 
     python3 crates/rastrum-editor/packaging/icon.py
 
-needs Pillow, and writes the files beside it: PNGs, icon.icns (macOS),
-icon.ico (Windows) and icon-128.rgba (the window's icon).
+needs Pillow and resvg-py, and writes the files beside it: PNGs, icon.icns
+(macOS), icon.ico (Windows) and icon-128.rgba (the window's icon).
 """
+import io
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont
+
+import resvg_py
+from PIL import Image
 
 here = Path(__file__).parent
-S = 1024
-img = Image.new("RGBA", (S * 2, S * 2))
-d = ImageDraw.Draw(img)
-s = 2
-# macOS leaves a margin of about a tenth around its icons.
-edge = 88
-d.rounded_rectangle([edge * s, edge * s, (S - edge) * s, (S - edge) * s], 190 * s, fill=(30, 58, 110, 255))
-space = 108
-middle = 512
-for i in range(-2, 3):
-    y = (middle + i * space) * s
-    d.rectangle([edge * s, y - 6 * s, (S - edge) * s, y + 6 * s], fill=(150, 178, 224, 255))
-# A SMuFL em is four staff spaces; the clef's origin is the G line.
-font = ImageFont.truetype(str(here / "../../../assets/bravura/Bravura.otf"), space * 4 * s)
-glyph = "\ue050"
-left, _, right, _ = d.textbbox((0, 0), glyph, font=font, anchor="ls")
-d.text(((512 * s) - (left + right) / 2, (middle + space) * s), glyph, font=font, anchor="ls", fill=(255, 255, 255, 255))
-full = img.resize((S, S), Image.LANCZOS)
+svg = (here / "../../../assets/logo/rastrum-icon.svg").read_text()
+
+
+def draw(n):
+    png = resvg_py.svg_to_bytes(svg_string=svg, width=n, height=n)
+    return Image.open(io.BytesIO(bytes(png))).convert("RGBA")
+
+
 for n in (32, 128, 256, 512):
-    full.resize((n, n), Image.LANCZOS).save(here / f"icon-{n}.png")
-(here / "icon-128.rgba").write_bytes(full.resize((128, 128), Image.LANCZOS).tobytes())
-full.save(here / "icon.icns")
-full.save(here / "icon.ico", sizes=[(n, n) for n in (16, 24, 32, 48, 64, 128, 256)])
+    draw(n).save(here / f"icon-{n}.png")
+(here / "icon-128.rgba").write_bytes(draw(128).tobytes())
+# Each size is drawn for itself, to be sharp.
+sizes = [256, 128, 64, 48, 32, 24, 16]
+draw(sizes[0]).save(here / "icon.ico", sizes=[(n, n) for n in sizes], append_images=[draw(n) for n in sizes[1:]])
+
+
+def mac(n):
+    """macOS leaves a margin of about a tenth around its icons."""
+    inner = round(n * 824 / 1024 / 2) * 2
+    icon = Image.new("RGBA", (n, n))
+    icon.paste(draw(inner), ((n - inner) // 2,) * 2)
+    return icon
+
+
+sizes = [1024, 512, 256, 128, 64, 32]
+mac(sizes[0]).save(here / "icon.icns", append_images=[mac(n) for n in sizes[1:]])

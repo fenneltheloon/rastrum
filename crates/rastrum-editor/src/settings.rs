@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::theme::Choice;
+use crate::theme::{Accent, Choice};
 
 pub const CODE_FONT: &str = "Noto Sans Mono";
 
@@ -13,6 +13,7 @@ pub const CODE_FONT: &str = "Noto Sans Mono";
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
     pub theme: Choice,
+    pub accent: Accent,
     /// The code's font family.
     pub code_font: String,
     pub code_size: f32,
@@ -44,6 +45,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             theme: Choice::Auto,
+            accent: Accent::default(),
             code_font: CODE_FONT.into(),
             code_size: 14.0,
             explorer: true,
@@ -104,5 +106,14 @@ mod tests {
     fn older_settings_still_load() {
         let s: Settings = serde_json::from_str(r#"{ "theme": "dark", "codeSize": 16, "gone": 1 }"#).unwrap();
         assert_eq!((s.theme, s.code_size, s.code_font.as_str(), s.previews), (Choice::Dark, 16.0, CODE_FONT, 1));
+        assert_eq!(s.accent, Accent::default());
+    }
+
+    #[test]
+    fn a_wrong_accent_keeps_the_other_settings() {
+        for (json, accent) in [(r##"{ "theme": "dark", "accent": "#b0352b" }"##, Accent([0xb0, 0x35, 0x2b])), (r#"{ "theme": "dark", "accent": "mauve" }"#, Accent::default())] {
+            let s: Settings = serde_json::from_str(json).unwrap();
+            assert_eq!((s.theme, s.accent), (Choice::Dark, accent));
+        }
     }
 }

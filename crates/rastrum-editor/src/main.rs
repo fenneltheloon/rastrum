@@ -15,6 +15,7 @@ mod complete;
 mod docs;
 mod explorer;
 mod highlight;
+mod logo;
 mod menu;
 mod native;
 mod pages;

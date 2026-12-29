@@ -11,6 +11,10 @@ on:
       - "crates/**"
       - "!crates/rastrum-editor/**"
       - "!crates/rastrum-install/**"
+      # These are in the editor too.
+      - "assets/logo/**"
+      - "docs/templates/*.tmTheme"
+      - "typst/rastrum/rastrum.sublime-syntax"
       - "Cargo.lock"
       - "Cargo.toml"
       - ".github/workflows/desktop-check.yml"
