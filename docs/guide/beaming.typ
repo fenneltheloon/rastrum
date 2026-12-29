@@ -61,12 +61,39 @@ vocal music). `#autobeam(on)` switches it back on.
 = Custom beat groups
 <custom-beat-groups>
 `#beamgroups` sets the grouping for the rest of the voice, in units of the time
-signature's denominator. `#beamgroups(default)` restores the meter's grouping.
+signature's denominator. The groups repeat until the bar is full.
+`#beamgroups(default)` restores the meter's grouping.
 
 ```rastrum
 #time(8/8)
 #part(flute)[ #beamgroups(3+3+2) c8 d e f g a b c | #beamgroups(default) c d e f g a b c ]
 ```
+
+== Groups for each note value
+<groups-for-each-note-value>
+Name a note value to group only those notes, counted in that value.
+`#beamgroups(8: 6, 16: 4)` beams eighth notes in sixes, a whole bar of 3/4, and
+sixteenths in fours, one beat:
+
+```rastrum
+#time(3/4)
+#part(flute)[
+  #key(D) #beamgroups(8: 6, 16: 4)
+  d8 a' b g e c# | d4 d16 c# d e f e f g# | a8 g f e d16 e f g
+]
+```
+
+- The names are `8`, `16`, `32`, `64` and `128`. Each takes a list, such as
+  `16: 3+3+2`, or `default` for the meter's grouping.
+- The groups of `16`, `32` and `64` also hold for shorter notes that have none
+  of their own. Those of `8` are for eighth notes only.
+- Groups without a name are for the values you do not name:
+  `#beamgroups(3+3+2, 16: 4)`. Values with no groups at all keep the meter's.
+- Where eighths and sixteenths meet, each group with sixteenths has its own beam,
+  and the eighths beside it stay together, as in the last bar above. Ted Ross
+  gives this rule for simple time: a beat of three or more notes is not beamed
+  to the next.
+- A new `#beamgroups` replaces all the groups of the one before.
 
 = Style settings
 <style-settings>
