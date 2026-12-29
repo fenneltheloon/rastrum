@@ -739,7 +739,7 @@ impl App {
                 "Only after changing the engraver's Rust code: rebuilds typst/rastrum/rastrum.wasm (needs the wasm32-unknown-unknown target).",
             )],
             Row::Desktop => vec![Line::raw(
-                "The Rastrum desktop editor: a file explorer, your code and a live preview in one window. Building it takes a few minutes the first time.",
+                "The Rastrum desktop editor: a file explorer, your code and a live preview in one window. Building it takes a few minutes the first time, less after building rastrum: it uses what that compiled.",
             )],
             Row::Docs => vec![Line::raw(
                 "This book, as web pages on your computer. The desktop editor opens it with Help → Documentation.",
