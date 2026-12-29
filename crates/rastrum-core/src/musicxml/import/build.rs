@@ -148,12 +148,12 @@ fn bars(parts: &[RawPart], lost: &mut Lost) -> Vec<Bar> {
         let implicit = parts.iter().any(|p| p.bars[b].implicit);
         let len = match resting {
             // Some files have the rest of a bar last a whole note always.
-            Some(r) if used.is_zero() && implicit && r < full => r,
-            Some(r) if used < full && r >= full => full,
+            Some(r) if used < full && r == Frac::int(1) && !full.is_zero() => full,
+            Some(r) => used.max(r),
             _ if used.is_zero() => full,
             _ => used,
         };
-        let near = (len.f64() - full.f64()).abs() < 1.0 / 64.0 && !sig.is_free();
+        let near = (len.f64() - full.f64()).abs() < 1.0 / 32.0 && !sig.is_free();
         if !near || sig.is_free() {
             if len.d <= 128 && len.d.count_ones() == 1 {
                 bar.len = Some(len);
@@ -233,7 +233,7 @@ fn voicing(p: &RawPart, starts: &[Frac], concert: bool, lost: &mut Lost) -> Voic
         staves: staves.iter().filter(|s| played(**s)).count(),
         sung: notes().any(|n| n.nodes[0].child("lyric").is_some()),
         fretted: !tabs.is_empty(),
-        transposition: (!concert).then(|| sounding.iter().rev().find(|s| s.0 <= t).map(|s| s.2)).flatten(),
+        transposition: (!concert).then(|| sounding.iter().rev().find(|s| s.0 <= t).map(|s| s.2)).flatten().or(p.own_transposition),
         part: p,
     };
     // Who plays, from when: a player's instrument is named on their notes.
@@ -417,6 +417,52 @@ fn labels(all: &[Voicing]) -> Vec<String> {
             if several { format!("{of}{n}") } else { of.into() }
         })
         .collect()
+}
+
+/// Take away the beams that brackets cannot write, which go in or out of a
+/// tuplet, or over a barline where there are `several` voices.
+fn nest_beams(bars: &mut [Vec<Item>], several: bool) {
+    /// Call `f` for each `[` and `]`, numbered, with the block it is in.
+    fn each(items: &mut [Item], block: usize, blocks: &mut usize, f: &mut impl FnMut(usize, bool) -> bool) {
+        for i in items {
+            match i {
+                Item::Event(e) => e.marks.retain(|m| !matches!(m.as_str(), "[" | "]") || f(block, m == "[")),
+                Item::Tuplet { items, .. } => {
+                    *blocks += 1;
+                    each(items, *blocks, blocks, f);
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut walk = |f: &mut dyn FnMut(usize, bool) -> bool| {
+        let mut blocks = 0;
+        for bar in bars.iter_mut() {
+            let block = blocks;
+            each(bar, if several { block } else { 0 }, &mut blocks, &mut |b, open| f(b, open));
+            blocks += usize::from(several);
+        }
+    };
+    let (mut open, mut crossing, mut n) = (None, HashSet::new(), 0);
+    walk(&mut |block, start| {
+        if start {
+            // The one before it never ended.
+            crossing.extend(open.replace((block, n)).map(|o: (usize, usize)| o.1));
+        } else {
+            match open.take() {
+                Some((b, _)) if b == block => {}
+                o => crossing.extend(o.map(|o| o.1).into_iter().chain([n])),
+            }
+        }
+        n += 1;
+        true
+    });
+    crossing.extend(open.map(|o| o.1));
+    n = 0;
+    walk(&mut |_, _| {
+        n += 1;
+        !crossing.contains(&(n - 1))
+    });
 }
 
 /// Marks for every part, each once.
@@ -648,7 +694,9 @@ impl<'a> PartBuilder<'a, '_> {
         self.changes(k, &mut lanes);
         self.beams(k, &mut lanes);
         let lyrics = self.lyrics(&lanes);
-        let voices = lanes.iter().enumerate().map(|(l, lane)| self.bars_of(l, lane)).collect();
+        let mut voices: Vec<Vec<Vec<Item>>> = lanes.iter().enumerate().map(|(l, lane)| self.bars_of(l, lane)).collect();
+        let several = voices.len() > 1;
+        voices.iter_mut().for_each(|v| nest_beams(v, several));
         Staff { voices, lyrics, lines }
     }
 

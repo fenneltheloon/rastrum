@@ -5946,6 +5946,7 @@ mod tests {
         // A short last bar that makes up nothing is probably a mistake.
         assert_eq!(codes(&build_src("#part(flute)[ c4 d e f | c2. |. ]").1), ["W0003"]);
         assert_eq!(codes(&build_src("#part(flute)[ #partial(4) c4 | c4 d e f | c2. |. ]").1), Vec::<&str>::new());
+        assert_eq!(codes(&build_src("#global[ S | #bar-length(3/4) S | ] #part(flute)[ c4 d e f | c2. |. ]").1), Vec::<&str>::new());
     }
 
     #[test]

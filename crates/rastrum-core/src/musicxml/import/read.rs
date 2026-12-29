@@ -57,6 +57,8 @@ pub(super) struct RawPart<'a> {
     pub short: String,
     pub players: Vec<Player>,
     pub staves: usize,
+    /// In a score at concert pitch: how the part of its own is transposed.
+    pub own_transposition: Option<Interval>,
     pub bars: Vec<RawBar<'a>>,
 }
 
@@ -325,8 +327,11 @@ impl<'a> Reader<'a, '_> {
         let mut chord: Option<(usize, Frac)> = None;
         for n in content.children().filter(Node::is_element) {
             let staff = n.number::<usize>("staff").unwrap_or(1).clamp(1, 16) - 1;
-            let offset = n.number::<f64>("offset").map_or(Frac::ZERO, |o| self.long(o.round() as i64));
-            let then = (at + offset).max(Frac::ZERO);
+            // Programs keep where a sign was dragged to: to the nearest 16th,
+            // it stands at a note, or at a time a person would write.
+            let sixteenth = |x: f64| Frac::new((x * 16.0).round().clamp(-1e6, 1e6) as i64, 16);
+            let offset = n.number::<f64>("offset").map_or(0.0, |o| o / (4 * self.divisions) as f64);
+            let then = if sixteenth(offset).is_zero() { at } else { sixteenth(at.f64() + offset).max(Frac::ZERO) };
             match n.tag_name().name() {
                 "attributes" => self.attributes(&mut bar, at, n),
                 "note" => {
@@ -349,7 +354,7 @@ impl<'a> Reader<'a, '_> {
                         ends.insert((staff, voice), (at, note.at + note.dur));
                         if note.kind == Kind::BarRest {
                             bar.resting = bar.resting.max(Some(at));
-                        } else {
+                        } else if !(note.hidden && note.kind == Kind::Note) {
                             bar.used = bar.used.max(note.at + note.dur);
                         }
                     } else {
@@ -416,7 +421,7 @@ impl<'a> Reader<'a, '_> {
                 "transpose" => bar.transposes.push((at, staff(c), transposition(c))),
                 "for-part" => {
                     if let Some(t) = c.child("part-transpose") {
-                        bar.transposes.push((at, staff(c), transposition(t)));
+                        self.part.own_transposition.get_or_insert(transposition(t));
                     }
                 }
                 "staff-details" => bar.details.push((at, staff(c).unwrap_or(0), c)),
@@ -473,12 +478,22 @@ impl<'a> Reader<'a, '_> {
 }
 
 /// How long a note lasts: as long as its value says, unless the file's
-/// duration is another one altogether.
+/// duration is another one altogether. One that no values make up (as
+/// played, or rounded by a program) is the nearest that some do.
 fn settle(n: &RawNote, long: Frac) -> Frac {
-    let Some(v) = n.value.filter(|_| n.kind != Kind::BarRest) else { return long };
+    const FINEST: i64 = 64;
+    let near = || match Frac::new((long.f64() * FINEST as f64).round() as i64, FINEST) {
+        _ if n.ratio != (1, 1) || long.d <= 128 && long.d.count_ones() == 1 => long,
+        r if r.is_zero() => long,
+        r => r,
+    };
+    if n.kind == Kind::BarRest {
+        return long;
+    }
+    let Some(v) = n.value else { return near() };
     let exact = length(v) * Frac::new(n.ratio.1 as i64, n.ratio.0 as i64);
     let away = (exact.f64() - long.f64()).abs();
-    if away <= exact.f64() / 8.0 { exact } else { long }
+    if away <= exact.f64() / 8.0 { exact } else { near() }
 }
 
 #[cfg(test)]

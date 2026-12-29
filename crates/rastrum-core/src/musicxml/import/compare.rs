@@ -38,10 +38,10 @@ pub(super) fn looks(file: &[Shown], ours: &[Shown]) -> Looks {
     out
 }
 
-/// Notes of the file that are not in the engraving, and the other way round.
+/// How many notes of the file are not in the engraving. (It may have more:
+/// a length that no value makes up is of several notes tied.)
 pub(super) fn missing(file: &[Shown], ours: &[Shown]) -> usize {
-    let side = |a: &[Shown], b: &[Shown]| -> usize { a.iter().enumerate().filter(|(_, p)| !p.percussion).map(|(i, p)| p.notes.keys().filter(|k| !k.4 && b.get(i).is_none_or(|o| !o.notes.contains_key(k))).count()).sum() };
-    side(file, ours).max(side(ours, file))
+    file.iter().enumerate().filter(|(_, p)| !p.percussion).map(|(i, p)| p.notes.keys().filter(|k| !k.4 && ours.get(i).is_none_or(|o| !o.notes.contains_key(k))).count()).sum()
 }
 
 /// The beamed groups of a part, each by the first notes of its chords, and
