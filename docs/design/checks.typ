@@ -1,0 +1,60 @@
+#import "/docs/book.typ": book-page
+#import "/docs/templates/rastrum.typ": *
+
+#show: book-page.with(title: "Pull request checks")
+
+GitHub Actions checks one pull request at a time: the open one with the lowest
+number. A merge changes `main`, and every other pull request then has to take
+that change in and be checked again, so checking them all at once is mostly
+wasted work.
+
+= Waiting in line
+<waiting-in-line>
+A pull request that is not the first in line has a pending status,
+#emph[Pull request queue], that names the one it waits for. Its checks are
+listed as skipped, apart from the short `turn` job that held them back. Skipped
+does not mean passed: nothing has been built or tested yet.
+
+When the first pull request is merged or closed, the checks of the next one
+start by themselves, on its merge with the newest `main`, and its status turns
+green. That status only says that it is its turn; the checks beside it say
+whether it is good. A push to the first in line checks it again as usual.
+
+A draft is an open pull request too, and keeps its place. To let the others
+pass one that is stuck, close it; reopened, it has its old place again. Checks
+that are already running are not stopped then.
+
+Pushes to `main`, tags and workflows run by hand never wait. To make
+the desktop editor's installers for a branch before its turn, run
+#emph[Desktop editor] by hand from the Actions tab and choose the branch.
+
+= How it works
+<how-it-works>
+- `.github/workflows/pr-turn.yml` looks up the open pull request with the lowest
+  number. Each workflow that checks pull requests calls it as its first job.
+- `.github/workflows/pr-queue.yml` runs `scripts/pr-queue.sh` whenever a pull
+  request is opened, pushed to, closed or reopened. The script sets the statuses
+  and starts the held runs of the first in line again. If a run was
+  missed, run this workflow by hand from the Actions tab.
+
+The second one can write to the repository, also for pull requests from forks. So
+it always runs the script from `main`, never a pull request's code.
+
+A new workflow that checks pull requests needs the same start, and
+`needs: turn` with the condition on each job that does not already need one
+that has it:
+
+```yaml
+jobs:
+  turn:
+    uses: ./.github/workflows/pr-turn.yml
+
+  test:
+    needs: turn
+    if: needs.turn.outputs.mine == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.turn.outputs.ref }}
+```
