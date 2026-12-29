@@ -54,7 +54,7 @@
       title: title,
       description: description,
       plain-body: plain-body,
-      extra-assets: (raw(extra-css, lang: "css"), raw(extra-js, lang: "js")),
+      extra-assets: (raw(extra-js, lang: "js"),),
       social-links: social-links,
     )
   }
@@ -68,6 +68,9 @@
   set raw(syntaxes: read("/typst/rastrum/rastrum.sublime-syntax", encoding: none))
   set par(justify: true)
 
+  // The book's own styles are in the page itself, not among the theme's
+  // assets, so a page never shows without them.
+  if is-html-target { html.elem("style", extra-css) }
   plain-body
 }
 
