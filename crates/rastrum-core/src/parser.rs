@@ -4177,6 +4177,7 @@ impl<'l> Parser<'l> {
         if self.at_args(entry) {
             self.bump();
             self.arg_list(&mut call.args);
+            self.number_names(&mut call.args, entry);
             call.options = !call.args.is_empty();
             call.tweak = self.take_tweak(&mut call.args, entry);
             // `#line(dashed)@a`: the name may follow the arguments too.
@@ -4330,6 +4331,24 @@ impl<'l> Parser<'l> {
                 _ => {}
             }
             self.bump();
+        }
+    }
+
+    /// `16: 4` where the command has an option named `16`: elsewhere a number
+    /// before a colon is a value (`#tuplet(3:2)`).
+    fn number_names(&self, args: &mut [Arg], entry: &CommandDoc) {
+        if !entry.params.iter().any(|p| p.name.starts_with(|c: char| c.is_ascii_digit())) {
+            return;
+        }
+        for a in args.iter_mut().filter(|a| a.name.is_none() && !a.quoted) {
+            let Some((name, value)) = a.text.split_once(':') else { continue };
+            let name = name.trim_end();
+            if !name.is_empty() && name.bytes().all(|b| b.is_ascii_digit()) {
+                let value = value.trim_start().to_string();
+                a.name = Some(name.to_string());
+                a.start = a.end - value.len();
+                a.text = value;
+            }
         }
     }
 
@@ -4709,6 +4728,27 @@ impl<'l> Parser<'l> {
                 }
             }
         }
+    }
+
+    /// The groups in an argument of `#beamgroups`: `3+3+2`, or `default` (empty).
+    fn beam_group_list(&mut self, a: &Arg, example: &str) -> Option<Vec<u32>> {
+        if matches!(a.text.as_str(), "default" | "auto") {
+            return Some(vec![]);
+        }
+        let list = self.sub(a, |p| {
+            let mut g = vec![];
+            while let Some(n) = p.number() {
+                g.push(n);
+                if !p.eat('+') {
+                    break;
+                }
+            }
+            (!g.is_empty() && !g.contains(&0)).then_some(g)
+        });
+        if list.is_none() {
+            self.arg_error(a, format!("expected beat groups like `{example}`, or `default`"));
+        }
+        list
     }
 
     fn bool_arg(&mut self, a: &Arg) -> Option<bool> {
@@ -5409,28 +5449,21 @@ impl<'l> Parser<'l> {
                 }
             }
             "beamgroups" => {
-                let a = call.get(0, "groups").cloned();
-                let groups = match &a {
-                    Some(a) if matches!(a.text.as_str(), "default" | "auto") => Some(vec![]),
-                    Some(a) => self.sub(a, |p| {
-                        let mut g = vec![];
-                        while let Some(n) = p.number() {
-                            g.push(n);
-                            if !p.eat('+') {
-                                break;
-                            }
-                        }
-                        (!g.is_empty() && !g.contains(&0)).then_some(g)
-                    }),
-                    None => None,
-                };
-                match groups {
-                    Some(g) => Command::BeamGroups(g),
-                    None => {
-                        self.error(start, "expected beat groups like `#beamgroups(3+3+2)` or `#beamgroups(default)`").code(E0008);
-                        return None;
+                let mut groups = BeamGroups::default();
+                if let Some(a) = call.get(0, "groups").cloned() {
+                    groups.base = self.beam_group_list(&a, "3+3+2")?;
+                }
+                for value in BeamGroups::VALUES {
+                    if let Some(a) = call.named(value).cloned() {
+                        let list = self.beam_group_list(&a, "4")?;
+                        groups.by_value.push((value.parse().ok()?, list));
                     }
                 }
+                if call.args.is_empty() {
+                    self.error(start, "expected beat groups like `#beamgroups(3+3+2)`, `#beamgroups(8: 6, 16: 4)` or `#beamgroups(default)`").code(E0008);
+                    return None;
+                }
+                Command::BeamGroups(groups)
             }
             "stem" => {
                 match call.get(0, "direction").map(|a| a.text.as_str()) {
@@ -6403,10 +6436,28 @@ mod tests {
     }
 
     #[test]
+    fn beam_groups_by_note_value() {
+        let groups = |src: &str| notes(&format!("#part(flute)[ {src} c4 ]")).into_iter().find_map(|i| match i {
+            Item::Cmd { cmd: Command::BeamGroups(g), .. } => Some((g.base, g.by_value)),
+            _ => None,
+        });
+        assert_eq!(groups("#beamgroups(16: 4, 8: 6)"), Some((vec![], vec![(8, vec![6]), (16, vec![4])])));
+        assert_eq!(groups("#beamgroups(6, 16 :2+2, 32: default)"), Some((vec![6], vec![(16, vec![2, 2]), (32, vec![])])));
+        let error = |src: &str, m: &str| {
+            let found = error_messages(&format!("#part(flute)[ {src} c4 ]"));
+            assert!(found.iter().any(|e| e.contains(m)), "{src}: {found:?}");
+        };
+        error("#beamgroups(4: 2)", "no option `4`");
+        error("#beamgroups(16: x)", "expected beat groups");
+        error("#beamgroups(16: 0)", "expected beat groups");
+        error("#beamgroups()", "expected beat groups");
+    }
+
+    #[test]
     fn skip_multiplier_and_beam_commands() {
         let items = notes("#part(flute)[ s1*8 c8 d nobeam #autobeam(off) #beamgroups(3+3+2) ]");
         assert!(matches!(items[0], Item::Skip { count: 8, .. }));
-        assert!(items.iter().any(|i| matches!(i, Item::Cmd { cmd: Command::BeamGroups(g), .. } if g == &vec![3, 3, 2])));
+        assert!(items.iter().any(|i| matches!(i, Item::Cmd { cmd: Command::BeamGroups(g), .. } if g.base == [3, 3, 2])));
     }
 
     #[test]

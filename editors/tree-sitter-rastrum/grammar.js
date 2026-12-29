@@ -84,7 +84,9 @@ module.exports = grammar({
       ',',
     ),
     named_argument: $ => prec.right(seq(field('name', $.argument_name), optional($._value))),
-    argument_name: _ => token(prec(2, /[A-Za-z_][A-Za-z0-9_-]*\s*:/)),
+    // A note value names an option in `#beamgroups(8: 6, 16: 4)`. The space
+    // tells it from a ratio, `#tuplet(8:6)`.
+    argument_name: _ => token(prec(2, choice(/[A-Za-z_][A-Za-z0-9_-]*\s*:/, /(8|16|32|64|128)[ \t]*:[ \t]/))),
     _value: $ => choice(
       $.string,
       $.number,

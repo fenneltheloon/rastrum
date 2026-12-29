@@ -67,6 +67,11 @@
           "captures": {"1": {"name": "variable.parameter.option.rastrum"}, "2": {"name": "punctuation.separator.rastrum"}}
         },
         {
+          "comment": "A note value as a name, `#beamgroups(8: 6, 16: 4)`; not a ratio, `#tuplet(8:6)`.",
+          "match": "(?<![A-Za-z0-9_.:/+-])(8|16|32|64|128)\\s*(:)(?=\\s)",
+          "captures": {"1": {"name": "variable.parameter.option.rastrum"}, "2": {"name": "punctuation.separator.rastrum"}}
+        },
+        {
           "name": "support.function.command.rastrum",
           "match": "(?<![A-Za-z0-9_-])[A-Za-z_][A-Za-z0-9_.-]*(?=\\()"
         },

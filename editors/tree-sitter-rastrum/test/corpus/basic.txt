@@ -606,3 +606,34 @@ Show rules for one output
       (word)
       (command
         (command_name)))))
+
+================================================================================
+Note values as argument names
+================================================================================
+
+#beamgroups(8: 6, 16: 3+3+2) #tuplet(8:6)[ c8 ]
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (command
+    (command_name)
+    (arguments
+      (named_argument
+        (argument_name)
+        (number))
+      (named_argument
+        (argument_name)
+        (number))
+      (operator)
+      (number)
+      (operator)
+      (number)))
+  (command
+    (command_name)
+    (arguments
+      (number)
+      (operator)
+      (number))
+    (body
+      (note))))

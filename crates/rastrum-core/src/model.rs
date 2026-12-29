@@ -17,7 +17,7 @@ mod build;
 pub use build::{build, Built};
 
 use crate::fretted::{FretEvent, FretPrefs, Fretting, Tuning};
-use crate::ast::{self, Articulation, BarType, Command, Item, Markup, Span, SymbolKind, Technique, TempoSpec, TimeSpec};
+use crate::ast::{self, Articulation, BarType, BeamGroups, Command, Item, Markup, Span, SymbolKind, Technique, TempoSpec, TimeSpec};
 use crate::instruments::{self, ClefKind, Family, Instrument, Notehead, StaffGrouping};
 use crate::pitch::{Frac, Interval, Key, Mode, Pitch};
 use crate::source::Sources;
@@ -99,7 +99,7 @@ impl TimeSig {
         let (n, d) = (self.num, self.den);
         let unit = Frac::new(1, d as i64);
         if !self.groups.is_empty() || (d >= 8 && n > 4 && n % 3 != 0) {
-            return self.beam_groups(&[]);
+            return self.beam_groups(&[], None);
         }
         let step = if d >= 8 && n % 3 == 0 { unit * Frac::int(3) } else { unit };
         let mut out = vec![];
@@ -112,21 +112,23 @@ impl TimeSig {
     }
 
     /// Beat boundaries used for beaming, as offsets within the measure.
-    /// `custom` (from `\beamgroups`) overrides the meter's own grouping.
-    pub fn beam_groups(&self, custom: &[u32]) -> Vec<Frac> {
-        let unit = Frac::new(1, self.den as i64);
+    /// `custom` (from `#beamgroups`) overrides the meter's own grouping, and
+    /// repeats until the bar is full. It counts in `1/den`, or without one in
+    /// the meter's unit.
+    pub fn beam_groups(&self, custom: &[u32], den: Option<u32>) -> Vec<Frac> {
+        let unit = Frac::new(1, den.unwrap_or(self.den) as i64);
         let mut out = vec![];
         let mut t = Frac::ZERO;
         let explicit = if !custom.is_empty() { custom } else { &self.groups[..] };
         if !explicit.is_empty() {
-            for g in explicit {
+            for g in explicit.iter().cycle() {
                 t = t + unit * Frac::int(*g as i64);
+                if t >= self.len() {
+                    out.push(self.len());
+                    return out;
+                }
                 out.push(t);
             }
-            if t < self.len() {
-                out.push(self.len());
-            }
-            return out;
         }
         let (n, d) = (self.num, self.den);
         let step = if d >= 8 && n % 3 == 0 && n > 3 {
@@ -331,8 +333,8 @@ pub struct Event {
     pub no_beam: bool,
     /// Automatic beaming enabled for this event (`\autobeam`).
     pub auto_beam: bool,
-    /// `\beamgroups` in effect (empty = meter default).
-    pub beat_groups: Vec<u32>,
+    /// The `#beamgroups` in effect.
+    pub beat_groups: BeamGroups,
     pub stem: Option<Dir>,
     pub lyrics: Vec<Option<Lyric>>,
     pub graces: Vec<GraceNote>,
@@ -552,7 +554,7 @@ impl Event {
             beam_end: false,
             no_beam: false,
             auto_beam: true,
-            beat_groups: vec![],
+            beat_groups: BeamGroups::default(),
             stem: None,
             lyrics: vec![],
             graces: vec![],
@@ -811,10 +813,25 @@ impl Bar {
         }
         off / self.scale
     }
+    /// The groups that notes as long as `e` are beamed in, and their unit.
+    pub fn groups_for<'a>(&self, e: &'a Event, by_beat: bool) -> (&'a [u32], Option<u32>) {
+        self.groups_of(&e.beat_groups, e.log, by_beat)
+    }
+    /// The same for notes of the duration `log`. `by_beat`: where
+    /// `#beamgroups` has groups for some note values only, sixteenths and
+    /// shorter without any go by quarters in meters of quarters and longer.
+    pub fn groups_of<'a>(&self, groups: &'a BeamGroups, log: u8, by_beat: bool) -> (&'a [u32], Option<u32>) {
+        let (g, den) = groups.of(1 << log.saturating_sub(1));
+        if by_beat && g.is_empty() && !groups.by_value.is_empty() && log >= 5 && self.time.groups.is_empty() && self.time.den <= 4 {
+            return (&[1], Some(4));
+        }
+        (g, den)
+    }
     /// Which beat of the bar `t` is in, for automatic beams: notes with
     /// different numbers are not beamed together. Without a meter, beats are
-    /// quarters. `custom`: the groups of `#beamgroups`.
-    pub fn beam_group_at(&self, t: Frac, custom: &[u32]) -> i64 {
+    /// quarters. `custom`: the groups of `#beamgroups` and their unit
+    /// ([`TimeSig::beam_groups`]).
+    pub fn beam_group_at(&self, t: Frac, (custom, den): (&[u32], Option<u32>)) -> i64 {
         let off = self.offset(t);
         // Which stretch of the bar between cadenzas, or which cadenza.
         let mut stretch = 0;
@@ -829,7 +846,7 @@ impl Bar {
         let (bounds, len) = if quarters && custom.is_empty() {
             (vec![Frac::new(1, 4)], Frac::new(1, 4))
         } else {
-            (self.time.beam_groups(custom), self.time.len())
+            (self.time.beam_groups(custom, den), self.time.len())
         };
         // Pickup beats line up with the end of a full bar.
         let off = if self.pickup && !quarters { off + len - self.len / self.scale } else { off };
@@ -2169,7 +2186,7 @@ struct VoiceBuilder<'a, 'b> {
     ottava_by_hand: Option<bool>,
     ottava_span: Span,
     auto_beam: bool,
-    beat_groups: Vec<u32>,
+    beat_groups: BeamGroups,
     part_name: String,
     /// The `#global[ … ]` timeline: text written here is system text.
     global: bool,
@@ -3711,7 +3728,7 @@ fn new_builder<'a, 'b>(cx: &'a mut Ctx<'b>, tl: &'a mut Timeline, tk: &'a mut Ti
         ottava_by_hand: None,
         ottava_span: Span::default(),
         auto_beam: true,
-        beat_groups: vec![],
+        beat_groups: BeamGroups::default(),
         part_name,
         global: false,
         handle: String::new(),

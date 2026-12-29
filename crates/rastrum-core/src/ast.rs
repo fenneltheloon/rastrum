@@ -560,6 +560,36 @@ pub enum Adjusted {
     Stem(Option<Option<bool>>),
 }
 
+/// The groups of `#beamgroups`. Groups repeat until the bar is full; an empty
+/// list is the meter's own grouping.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct BeamGroups {
+    /// In units of the time signature's denominator, for the note values
+    /// without groups of their own.
+    pub base: Vec<u32>,
+    /// `16: 4`: groups for one note value, in units of that value (its
+    /// denominator, 8 to 128), from long to short.
+    pub by_value: Vec<(u32, Vec<u32>)>,
+}
+
+impl BeamGroups {
+    /// The note values that can have groups of their own.
+    pub const VALUES: [&'static str; 5] = ["8", "16", "32", "64", "128"];
+
+    /// The groups for notes of the value `1/value`, and their unit if it is not
+    /// the time signature's. Those of sixteenths also hold for shorter notes
+    /// without their own; those of eighths do not, because a beat divided into
+    /// shorter notes is beamed on its own (Ross, p. 92).
+    pub fn of(&self, value: u32) -> (&[u32], Option<u32>) {
+        let own = self.by_value.iter().rev().find(|(v, _)| *v == value || *v >= 16 && *v < value);
+        match own {
+            Some((v, g)) if !g.is_empty() => (g, Some(*v)),
+            Some(_) => (&[], None),
+            None => (&self.base, None),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Hash)]
 pub enum Command {
     Key { tonic: PitchSpec, mode: Mode },
@@ -613,9 +643,9 @@ pub enum Command {
     AutoBeam(bool),
     /// `#attacca`, `#attacca[attacca subito]`: go straight on to the next movement.
     Attacca(Option<String>),
-    /// `#beamgroups(3+3+2)`: beat grouping for automatic beams, in units of the
-    /// time signature's denominator (empty = back to the meter's default).
-    BeamGroups(Vec<u32>),
+    /// `#beamgroups(3+3+2)`, `#beamgroups(8: 6, 16: 4)`: beat grouping for
+    /// automatic beams.
+    BeamGroups(BeamGroups),
     /// `#tab(show: both)`: which staves a fretted part shows, and whether
     /// its tab staff has rhythms.
     Tab { show: Option<String>, rhythms: Option<String> },

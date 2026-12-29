@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, HashMap};
 use crate::ast::{Articulation, BarType, DynPlace, Markup, Placement, SymbolKind, TextSize};
 use crate::glyphs::{defaults, glyph, EngravingDefaults};
 use crate::instruments::{Family, Notehead, StaffGrouping};
-use crate::model::{Bar, Dir, EvKind, Event, Mark, Score, Staff, TimeSig, TimeSymbol};
+use crate::model::{Bar, Dir, EvKind, Event, Mark, Score, Staff, TimeSig, TimeSymbol, Voice};
 use crate::pitch::{Frac, Key, FLAT_ORDER, SHARP_ORDER};
 use crate::measure::{Extent, Text};
 use crate::render::{markup_dynamics, text_width, Canvas, Drawn, Enclosure, InlineGlyphs, Output, PageOut, SystemOut, TextItem};
@@ -6951,6 +6951,44 @@ pub fn chord_text(s: &str) -> String {
     crate::chord_symbols::written(s)
 }
 
+/// When `e` is, for automatic beams: a tuplet's notes go by its start.
+fn beam_time(v: &Voice, e: &Event) -> Frac {
+    e.tuplet.map_or(e.time, |ti| v.events[v.tuplets[ti].first].time)
+}
+
+/// Split a beam under `#beamgroups(8: 6, 16: 4)` where it has notes of the
+/// duration `log` or shorter: each of their groups gets a beam of its own,
+/// and the longer notes between them stay together. So "a beam combines
+/// similar notes on adjacent beats" (Ross, p. 92), and a beat divided into
+/// more is beamed alone.
+fn split_by_value(v: &Voice, bar: &Bar, bs: &crate::style::BeamStyle, g: Vec<usize>, log: u8, out: &mut Vec<Vec<usize>>) {
+    let short = |i: &usize| v.events[*i].log >= log;
+    if !g.iter().any(short) {
+        out.push(trim_rests(v, &g));
+        return;
+    }
+    let groups = &v.events[g[0]].beat_groups;
+    let key = |i: usize| bar.beam_group_at(beam_time(v, &v.events[i]), bar.groups_of(groups, log, bs.sixteenths_by_beat));
+    let mut longer: Vec<usize> = vec![];
+    for cell in g.chunk_by(|&a, &b| key(a) == key(b)) {
+        if cell.iter().any(short) {
+            out.push(trim_rests(v, &std::mem::take(&mut longer)));
+            split_by_value(v, bar, bs, cell.to_vec(), log + 1, out);
+        } else {
+            longer.extend(cell);
+        }
+    }
+    out.push(trim_rests(v, &longer));
+}
+
+/// A beam neither starts nor ends with a rest.
+fn trim_rests(v: &Voice, g: &[usize]) -> Vec<usize> {
+    let note = |i: &usize| v.events[*i].kind == EvKind::Note;
+    let first = g.iter().position(note).unwrap_or(g.len());
+    let end = g.iter().rposition(note).map_or(first, |i| i + 1);
+    g[first..end].to_vec()
+}
+
 /// Events of voice `vi` grouped under automatic and manual beams (each group
 /// holds at least two notes). Shared with the accidental rules, which treat
 /// beamed groups specially.
@@ -6959,7 +6997,6 @@ pub(crate) fn beam_event_groups(st: &Staff, vi: usize, bs: &crate::style::BeamSt
     let mut groups: Vec<Vec<usize>> = vec![];
     let mut cur: Vec<usize> = vec![];
     let mut manual = false;
-    let mut cur_beat: i64 = -1;
     let mut cur_bar = usize::MAX;
     let mut cur_measure = usize::MAX;
     let mut prev_bar = usize::MAX;
@@ -7018,20 +7055,17 @@ pub(crate) fn beam_event_groups(st: &Staff, vi: usize, bs: &crate::style::BeamSt
                 flush(&mut cur, &mut groups);
             }
         }
-        let bar = &st.bars[e.bar];
-        // Tuplet members are grouped by the tuplet's start time.
-        let t = match e.tuplet {
-            Some(ti) => v.events[v.tuplets[ti].first].time,
-            None => e.time,
-        };
-        let beat = bar.beam_group_at(t, &e.beat_groups);
-        if !cur.is_empty() && beat != cur_beat {
-            let same_tuplet = e.tuplet.is_some() && e.tuplet == v.events[*cur.last().unwrap()].tuplet;
-            if !same_tuplet {
+        if let Some(&last) = cur.last() {
+            let p = &v.events[last];
+            let bar = &st.bars[e.bar];
+            // Between notes of different values, the groups of the longer.
+            let log = p.log.min(e.log);
+            let beat = |e: &Event| bar.beam_group_at(beam_time(v, e), bar.groups_of(&e.beat_groups, log, bs.sixteenths_by_beat));
+            let same_tuplet = e.tuplet.is_some() && e.tuplet == p.tuplet;
+            if !same_tuplet && beat(p) != beat(e) {
                 flush(&mut cur, &mut groups);
             }
         }
-        cur_beat = beat;
         cur.push(ei);
     }
     flush(&mut cur, &mut groups);
@@ -7042,7 +7076,9 @@ pub(crate) fn beam_event_groups(st: &Staff, vi: usize, bs: &crate::style::BeamSt
         let bar = &st.bars[e0.bar];
         let has16 = g.iter().any(|&i| v.events[i].log >= 5);
         let is_manual = e0.beam_start;
-        if bs.sixteenths_by_beat && has16 && !is_manual && bar.time.groups.is_empty() && e0.beat_groups.is_empty() && bar.time.den <= 4 && e0.tuplet.is_none() {
+        if !is_manual && !e0.beat_groups.by_value.is_empty() {
+            split_by_value(v, bar, bs, g, 5, &mut out);
+        } else if bs.sixteenths_by_beat && has16 && !is_manual && bar.time.groups.is_empty() && e0.beat_groups.base.is_empty() && bar.time.den <= 4 && e0.tuplet.is_none() {
             let q = Frac::new(1, 4);
             let mut sub: Vec<usize> = vec![];
             let mut last_beat = -1;
@@ -7452,6 +7488,59 @@ mod tests {
         assert!(len(0.8).is_some_and(|l| (l - 0.4).abs() < 1e-9));
         assert_eq!(len(0.6), None);
         assert_eq!(len(-1.0), None);
+    }
+
+    /// The number of notes in each automatic beam of the music.
+    fn beam_sizes(music: &str) -> Vec<usize> {
+        let (doc, mut diags, sources) = crate::parser::parse(&format!("#part(flute)[ {music} ]"));
+        let (opts, style) = (Options::default(), crate::style::Style::default());
+        let s = crate::model::build(&sources, &doc, &opts, &style, &mut diags);
+        assert!(diags.is_empty(), "{music}: {diags:?}");
+        super::beam_event_groups(&s.staves[0], 0, &style.beams).iter().map(Vec::len).collect()
+    }
+
+    #[test]
+    fn beam_groups_for_each_note_value() {
+        let eighths = "c8 d e f g a";
+        let sixteenths = "c16 d e f g a b c d c b a";
+        for (groups, music, sizes) in [
+            // The whole bar of eighths, sixteenths by the beat.
+            ("8: 6, 16: 4", eighths, vec![6]),
+            ("8: 6, 16: 4", sixteenths, vec![4, 4, 4]),
+            ("6, 16: 4", eighths, vec![6]),
+            ("6, 16: 4", sixteenths, vec![4, 4, 4]),
+            // Eighths alone: the others keep the meter's grouping.
+            ("8: 6", sixteenths, vec![4, 4, 4]),
+            ("8: 6", "c32 d e f g a b c c4 c", vec![8]),
+            // Shorter notes go by the groups of sixteenths.
+            ("6, 16: 4", "c32 d e f g a b c c d e f g a b c c4", vec![8, 8]),
+            ("6, 16: 4, 32: 4", "c32 d e f g a b c c2", vec![4, 4]),
+            // A beat with sixteenths stands alone; eighths beside it join.
+            ("8: 6, 16: 4", "c8 d e f g16 a b c", vec![4, 4]),
+            ("8: 6, 16: 4", "c8 d e16 f g a b8 c", vec![2, 4, 2]),
+            ("8: 6, 16: 4", "c8. d16 e8 f g a", vec![2, 4]),
+            ("8: 6, 16: 4", "c16 d e8 f g a b", vec![3, 4]),
+            // Sixteenths may have longer groups than eighths.
+            ("8: 2, 16: 12", eighths, vec![2, 2, 2]),
+            ("8: 2, 16: 12", sixteenths, vec![12]),
+            // Uneven groups, and lists that repeat.
+            ("16: 3+3+2", sixteenths, vec![3, 3, 2, 3]),
+            ("1", eighths, vec![2, 2, 2]),
+            ("default", eighths, vec![2, 2, 2]),
+            ("6, 16: default", sixteenths, vec![4, 4, 4]),
+            // Rests, and beams written by hand.
+            ("8: 6, 16: 4", "c8 d r e f g", vec![2, 3]),
+            ("8: 6, 16: 4", "[c16 d e f g a] b c d c b a", vec![6, 2, 4]),
+            // Each tuplet has its own beam.
+            ("8: 6, 16: 4", "#tuplet(3)[c8 d e f g a] c8 d", vec![3, 3, 2]),
+        ] {
+            assert_eq!(beam_sizes(&format!("#time(3/4) #beamgroups({groups}) {music}")), sizes, "{groups}: {music}");
+        }
+        assert_eq!(beam_sizes("#time(4/4) #beamgroups(8: 8) c8 d e f g a b c | c16 d e f g a b c c2"), [8, 4, 4]);
+        assert_eq!(beam_sizes("#time(3/4) #partial(8) #beamgroups(8: 6, 16: 4) d8 | d a b g e c' | d4 d,16 c' d e f e f g# | a4 a,8 g f d'"), [6, 4, 4, 4]);
+        // Without groups, as before.
+        assert_eq!(beam_sizes("#time(4/4) c8 d e f g16 a b c d8 e"), [4, 4, 2]);
+        assert_eq!(beam_sizes("#time(8/8) #beamgroups(3+3+2) c8 d e f g a b c | #beamgroups(default) c8 d e f g a b c"), [3, 3, 2, 2, 2, 2, 2]);
     }
 
     #[test]
