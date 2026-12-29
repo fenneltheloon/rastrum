@@ -146,7 +146,7 @@ An installer holds the editor and a folder, `rastrum-files`, with what its
 setup window installs: the `rastrum` command with and without Typst, the Typst
 package, the plugins for other editors with the VS Code extension built, and
 this book. `rastrum-install` plans both installations: from a checkout it
-builds, and from these files it copies. An option added there needs a place in
+builds (see #cross-link("/getting-started/installation.typ", reference: <what-gets-compiled>)[What gets compiled]), and from these files it copies. An option added there needs a place in
 the terminal interface (`tui.rs`), and in the editor's `setup.rs` if it can
 be done without a checkout.
 

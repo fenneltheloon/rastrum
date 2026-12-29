@@ -1,7 +1,7 @@
 //! Carrying out the steps of a plan.
 
 use std::io::{BufRead, BufReader, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 
@@ -53,58 +53,29 @@ pub fn run_plan(env: &Env, plan: &Plan, send: &dyn Fn(Event)) {
 fn run_action(env: &Env, action: &Action, log: &dyn Fn(String)) -> Result<Outcome, String> {
     match action {
         Action::Run { program, args, cwd } => {
-            let exe = env::which(program).ok_or_else(|| format!("`{program}` is not installed (not found on PATH)"))?;
-            log(format!("$ {program} {}", args.join(" ")));
-            let mut child = Command::new(&exe)
-                .args(args)
-                .current_dir(cwd)
-                // `npm` starts `node`, which has to be found the same way.
-                .envs(env::search_path().map(|p| ("PATH", p)))
-                .env("CARGO_TERM_COLOR", "never")
-                .env("CARGO_TERM_PROGRESS_WHEN", "never")
-                .env("NO_COLOR", "1")
-                .stdin(Stdio::null())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn()
-                .map_err(|e| format!("cannot run {program}: {e}"))?;
-            let (tx, rx) = mpsc::channel::<String>();
-            let pipes: Vec<Box<dyn Read + Send>> =
-                vec![Box::new(child.stdout.take().unwrap()), Box::new(child.stderr.take().unwrap())];
-            let readers: Vec<_> = pipes
-                .into_iter()
-                .map(|pipe| {
-                    let tx = tx.clone();
-                    std::thread::spawn(move || {
-                        for line in BufReader::new(pipe).lines().map_while(Result::ok) {
-                            // Progress bars redraw with \r: keep the last state.
-                            let line = line.rsplit('\r').next().unwrap_or("").to_string();
-                            if tx.send(line).is_err() {
-                                break;
-                            }
-                        }
-                    })
-                })
-                .collect();
-            drop(tx);
-            let mut last = Vec::new();
-            for line in rx {
-                last.push(line.clone());
-                if last.len() > 6 {
-                    last.remove(0);
+            run_program(program, args, cwd, &mut |_| false, log)?;
+            Ok(Outcome::Done)
+        }
+        Action::Build { bin, args, repo, dst } => {
+            // Cargo says where it put the program: the user's settings can
+            // move the target folder, or build for a named target in it.
+            let mut args = args.clone();
+            args.push("--message-format=json-render-diagnostics".into());
+            let mut built = None;
+            run_program("cargo", &args, repo, &mut |line| {
+                let message = line.starts_with('{').then(|| serde_json::from_str::<serde_json::Value>(line).ok()).flatten();
+                let Some(message) = message.filter(|m| m["reason"].is_string()) else { return false };
+                if message["target"]["name"] == *bin {
+                    if let Some(program) = message["executable"].as_str() {
+                        built = Some(PathBuf::from(program));
+                    }
                 }
-                log(line);
-            }
-            for r in readers {
-                let _ = r.join();
-            }
-            let status = child.wait().map_err(|e| e.to_string())?;
-            if status.success() {
-                Ok(Outcome::Done)
-            } else {
-                let tail = last.iter().rev().find(|l| !l.trim().is_empty()).cloned().unwrap_or_default();
-                Err(format!("{program} exited with {status}{}", if tail.is_empty() { String::new() } else { format!(": {tail}") }))
-            }
+                true
+            }, log)?;
+            let src = built.ok_or_else(|| format!("cargo did not say where it built {bin}"))?;
+            replace_file(&src, dst)?;
+            log(format!("installed {}", dst.display()));
+            Ok(Outcome::Done)
         }
         Action::CopyTree { src, dst } => {
             if !src.is_dir() {
@@ -142,14 +113,7 @@ fn run_action(env: &Env, action: &Action, log: &dyn Fn(String)) -> Result<Outcom
             if *keep && dst.exists() {
                 return Ok(Outcome::Kept(format!("{} already exists", env.show(dst))));
             }
-            make_parent(dst)?;
-            // Under another name first: a program that is running cannot be
-            // written to, but it can be replaced.
-            let part = dst.with_extension("rastrum-part");
-            std::fs::copy(src, &part)
-                .and_then(|_| std::fs::rename(&part, dst))
-                .inspect_err(|_| drop(std::fs::remove_file(&part)))
-                .map_err(|e| format!("cannot copy {} to {}: {e}", src.display(), dst.display()))?;
+            replace_file(src, dst)?;
             log(format!("copied {}", dst.display()));
             Ok(Outcome::Done)
         }
@@ -200,6 +164,78 @@ fn run_action(env: &Env, action: &Action, log: &dyn Fn(String)) -> Result<Outcom
             Ok(Outcome::Done)
         }
     }
+}
+
+/// Run a program and wait for it. Its output goes to `log`, except for the
+/// lines that `take` keeps for itself.
+fn run_program(program: &str, args: &[String], cwd: &Path, take: &mut dyn FnMut(&str) -> bool, log: &dyn Fn(String)) -> Result<(), String> {
+    let exe = env::which(program).ok_or_else(|| format!("`{program}` is not installed (not found on PATH)"))?;
+    log(format!("$ {program} {}", args.join(" ")));
+    let mut child = Command::new(&exe)
+        .args(args)
+        .current_dir(cwd)
+        // `npm` starts `node`, which has to be found the same way.
+        .envs(env::search_path().map(|p| ("PATH", p)))
+        .env("CARGO_TERM_COLOR", "never")
+        .env("CARGO_TERM_PROGRESS_WHEN", "never")
+        .env("NO_COLOR", "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("cannot run {program}: {e}"))?;
+    let (tx, rx) = mpsc::channel::<String>();
+    let pipes: Vec<Box<dyn Read + Send>> =
+        vec![Box::new(child.stdout.take().unwrap()), Box::new(child.stderr.take().unwrap())];
+    let readers: Vec<_> = pipes
+        .into_iter()
+        .map(|pipe| {
+            let tx = tx.clone();
+            std::thread::spawn(move || {
+                for line in BufReader::new(pipe).lines().map_while(Result::ok) {
+                    // Progress bars redraw with \r: keep the last state.
+                    let line = line.rsplit('\r').next().unwrap_or("").to_string();
+                    if tx.send(line).is_err() {
+                        break;
+                    }
+                }
+            })
+        })
+        .collect();
+    drop(tx);
+    let mut last = Vec::new();
+    for line in rx {
+        if take(&line) {
+            continue;
+        }
+        last.push(line.clone());
+        if last.len() > 6 {
+            last.remove(0);
+        }
+        log(line);
+    }
+    for r in readers {
+        let _ = r.join();
+    }
+    let status = child.wait().map_err(|e| e.to_string())?;
+    if status.success() {
+        Ok(())
+    } else {
+        let tail = last.iter().rev().find(|l| !l.trim().is_empty()).cloned().unwrap_or_default();
+        Err(format!("{program} exited with {status}{}", if tail.is_empty() { String::new() } else { format!(": {tail}") }))
+    }
+}
+
+/// Copy a program or another file over `dst`.
+fn replace_file(src: &Path, dst: &Path) -> Result<(), String> {
+    make_parent(dst)?;
+    // Under another name first: a program that is running cannot be
+    // written to, but it can be replaced.
+    let part = dst.with_extension("rastrum-part");
+    std::fs::copy(src, &part)
+        .and_then(|_| std::fs::rename(&part, dst))
+        .inspect_err(|_| drop(std::fs::remove_file(&part)))
+        .map_err(|e| format!("cannot copy {} to {}: {e}", src.display(), dst.display()))
 }
 
 /// Download a file with curl (part of Windows and macOS) or wget. It gets its
@@ -290,7 +326,7 @@ fn make_parent(p: &Path) -> Result<(), String> {
     }
 }
 
-fn backup_path(p: &Path) -> std::path::PathBuf {
+fn backup_path(p: &Path) -> PathBuf {
     let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
     let mut candidate = p.with_file_name(format!("{name}.rastrum-backup"));
     let mut n = 2;
@@ -374,7 +410,7 @@ mod tests {
         assert!(!typst.slim_build, "this bundle has no build without Typst");
         let options = Options { build: true, typst: TypstSource::Embedded, root: Some(dir.join("root")), bin: None, typst_package: false, rebuild_plugin: true, desktop_editor: true, docs: true, languages: vec![], music_fonts: vec![], editors: vec![] };
         let plan = plan::build(&env, &options, &typst);
-        assert!(!plan.steps.iter().any(|s| matches!(&s.action, Action::Run { program, .. } if program == "cargo")));
+        assert!(!plan.steps.iter().any(|s| matches!(&s.action, Action::Build { .. }) || matches!(&s.action, Action::Run { program, .. } if program == "cargo")));
         for _ in 0..2 {
             for s in plan.steps.iter().filter(|s| !matches!(s.action, Action::Run { .. })) {
                 assert_eq!(run_action(&env, &s.action, &|_| {}), Ok(Outcome::Done), "{}", s.title);
@@ -382,6 +418,34 @@ mod tests {
         }
         assert_eq!(std::fs::read_to_string(dir.join("root/bin").join(exe)).unwrap(), "program");
         assert_eq!(std::fs::read_to_string(dir.join("share/docs/index.html")).unwrap(), "book");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn builds_and_installs_a_program() {
+        let dir = std::env::temp_dir().join(format!("rastrum-install-build-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        // The user's cargo settings can put the program anywhere.
+        for (path, text) in [
+            ("Cargo.toml", "[package]\nname = \"tiny\"\nversion = \"0.0.0\"\nedition = \"2021\"\n[workspace]\n"),
+            ("src/main.rs", "fn main() {}\n"),
+            (".cargo/config.toml", "[build]\ntarget-dir = \"elsewhere\"\n"),
+        ] {
+            let path = dir.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        let env = Env { repo: dir.clone(), home: dir.clone(), bundle: None };
+        let dst = dir.join("bin").join(format!("tiny{}", std::env::consts::EXE_SUFFIX));
+        let build = |bin| Action::Build { bin, args: ["build", "--bin", bin].map(String::from).to_vec(), repo: dir.clone(), dst: dst.clone() };
+        // The second time cargo has nothing to compile, and still says where it is.
+        for _ in 0..2 {
+            assert_eq!(run_action(&env, &build("tiny"), &|l| assert!(!l.starts_with('{'), "{l}")), Ok(Outcome::Done));
+            assert!(Command::new(&dst).status().unwrap().success());
+            std::fs::remove_file(&dst).unwrap();
+        }
+        assert!(run_action(&env, &build("other"), &|_| {}).is_err());
+        assert!(!dst.exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

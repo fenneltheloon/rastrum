@@ -22,7 +22,7 @@ pub enum TypstSource {
 pub struct Options {
     pub build: bool,
     pub typst: TypstSource,
-    /// `cargo install --root`; `None` installs to `~/.cargo/bin`.
+    /// Programs go in the `bin` folder here; `None` is cargo's own folder.
     pub root: Option<PathBuf>,
     /// The very folder to put `rastrum` in, for an install from a bundle.
     pub bin: Option<PathBuf>,
@@ -91,6 +91,8 @@ fn parse_version(line: &str) -> Option<(u32, u32)> {
 pub enum Action {
     /// Run a program and wait for it.
     Run { program: String, args: Vec<String>, cwd: PathBuf },
+    /// Build the program `bin` in the checkout and copy it to `dst`.
+    Build { bin: &'static str, args: Vec<String>, repo: PathBuf, dst: PathBuf },
     /// Make `dst` a link to `src` (a copy where links are not allowed).
     Link { src: PathBuf, dst: PathBuf },
     /// Copy a folder, replacing the one an earlier run copied.
@@ -148,6 +150,25 @@ pub fn run(program: &str, args: &[&str], cwd: &Path) -> Action {
     Action::Run { program: program.into(), args: args.iter().map(|a| a.to_string()).collect(), cwd: cwd.to_path_buf() }
 }
 
+/// Build one of the checkout's programs with cargo, and install it as `dst`.
+///
+/// The command and the desktop editor have most libraries in common, but the
+/// editor needs a few of them with more features. Cargo picks features for the
+/// packages it is given, so on its own the command would get other copies, and
+/// Typst and the engraver, which use them, would be compiled again for the
+/// editor. Naming both packages each time, and only one program, compiles no
+/// more than that program needs and lets the other build use all of it.
+/// `cargo install` takes one package only, so it cannot do this.
+fn build_program(bin: &'static str, typst: TypstSource, repo: &Path, dst: PathBuf) -> Action {
+    let packages: &[&str] = match typst {
+        TypstSource::Embedded => &["-p", "rastrum-cli", "-p", "rastrum-editor"],
+        // The editor has Typst built in, and would bring it along.
+        TypstSource::System => &["-p", "rastrum-cli", "--no-default-features"],
+    };
+    let args = ["build", "--release", "--locked"].iter().chain(packages).chain(&["--bin", bin]).map(|a| a.to_string()).collect();
+    Action::Build { bin, args, repo: repo.to_path_buf(), dst }
+}
+
 /// The steps for a set of choices.
 pub fn build(env: &Env, o: &Options, typst: &TypstInfo) -> Plan {
     let mut plan = Plan::default();
@@ -193,22 +214,13 @@ pub fn build(env: &Env, o: &Options, typst: &TypstInfo) -> Plan {
     }
 
     if o.build {
-        let mut args = vec!["install", "--path", "crates/rastrum-cli", "--locked", "--force"];
-        let root;
-        if let Some(r) = &o.root {
-            root = r.to_string_lossy().to_string();
-            args.extend(["--root", &root]);
-        }
         let title = match o.typst {
             TypstSource::Embedded => "Build and install rastrum",
-            TypstSource::System => {
-                args.push("--no-default-features");
-                "Build and install rastrum (using your Typst)"
-            }
+            TypstSource::System => "Build and install rastrum (using your Typst)",
         };
         let bin = o.bin.clone().or_else(|| Some(o.root.as_ref()?.join("bin"))).unwrap_or_else(|| env.default_bin());
         match &env.bundle {
-            None => plan.step("rastrum", title, run("cargo", &args, repo)),
+            None => plan.step("rastrum", title, build_program("rastrum", o.typst, repo, bin.join(exe("rastrum")))),
             Some(b) => {
                 let from = if o.typst == TypstSource::System { "rastrum-slim" } else { "rastrum" };
                 let title = title.replace("Build and install", "Install");
@@ -269,13 +281,8 @@ pub fn exe(name: &str) -> String {
 /// Build the desktop editor from the checkout, and put it in the menu of a
 /// Linux desktop. (The downloads for macOS and Windows are applications.)
 fn plan_desktop(env: &Env, o: &Options, plan: &mut Plan) {
-    let mut args = vec!["install", "--path", "crates/rastrum-editor", "--locked", "--force"];
-    let root = o.root.as_ref().map(|r| r.to_string_lossy().to_string());
-    if let Some(r) = &root {
-        args.extend(["--root", r]);
-    }
-    plan.step("desktop", "Build and install the desktop editor", run("cargo", &args, &env.repo));
     let program = o.root.as_ref().map_or_else(|| env.default_bin(), |r| r.join("bin")).join(exe("rastrum-editor"));
+    plan.step("desktop", "Build and install the desktop editor", build_program("rastrum-editor", TypstSource::Embedded, &env.repo, program.clone()));
     if cfg!(target_os = "linux") {
         let packaging = env.repo.join("crates/rastrum-editor/packaging");
         let icons = env.xdg_data().join("icons/hicolor/256x256/apps");
@@ -319,6 +326,7 @@ fn package_version(repo: &Path) -> Option<String> {
 pub fn describe(env: &Env, a: &Action) -> String {
     match a {
         Action::Run { program, args, .. } => format!("run   {program} {}", args.join(" ")),
+        Action::Build { args, dst, .. } => format!("run   cargo {} → {}", args.join(" "), env.show(dst)),
         Action::Link { src, dst } => format!("link  {} → {}", env.show(dst), env.show(src)),
         Action::CopyTree { src, dst } => format!("copy  {} → {}", env.show(src), env.show(dst)),
         Action::Copy { src, dst, keep } => {
@@ -344,6 +352,26 @@ pub fn describe(env: &Env, a: &Action) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Cargo picks the features of shared libraries for the packages it is
+    /// given: with other ones, the second build would compile them again.
+    #[test]
+    fn the_editor_reuses_what_the_command_compiled() {
+        let env = Env::new(None).unwrap();
+        let options = |typst| Options { build: true, typst, root: Some(env.home.join("root")), bin: None, typst_package: false, rebuild_plugin: false, desktop_editor: true, docs: false, languages: vec![], music_fonts: vec![], editors: vec![] };
+        let builds = |typst| -> Vec<(&str, String)> {
+            let plan = build(&env, &options(typst), &TypstInfo::default());
+            plan.steps.iter().filter_map(|s| match &s.action {
+                Action::Build { bin, args, .. } => Some((*bin, args.join(" "))),
+                _ => None,
+            }).collect()
+        };
+        let shared = "build --release --locked -p rastrum-cli -p rastrum-editor --bin";
+        let editor = ("rastrum-editor", format!("{shared} rastrum-editor"));
+        assert_eq!(builds(TypstSource::Embedded), [("rastrum", format!("{shared} rastrum")), editor.clone()]);
+        // Without Typst in it, `rastrum` must not be built with the editor.
+        assert_eq!(builds(TypstSource::System), [("rastrum", "build --release --locked -p rastrum-cli --no-default-features --bin rastrum".into()), editor]);
+    }
 
     #[test]
     fn versions() {
