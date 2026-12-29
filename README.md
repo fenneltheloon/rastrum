@@ -220,7 +220,7 @@ Highlights:
 * **Multi-file projects**: `#include` parts, lyrics and house styles; `#part(flute)[ #include "parts/flute/2.ras" ]` in a movement for one file per player; an optional `rastrum.toml` so every command works from any folder of the project, compiles one included file in context and rebuilds with `--watch`.
 * **Movements**: `#movement(adagio, title: "Adagio")[ … ]` blocks with headings, tacet lines in part scores, `#attacca`, and bar numbers that restart or run on.
 * **Accidentals**: common-practice, Second Viennese School or modernist duration rules, with cautionary accidentals (plain or in parentheses) for every common case, trill intervals and split-stem altered unisons. See `accidentals`, `cautionary` and related style groups.
-* **Beaming**: automatic by meter, `[ ]` manual beams, `#nobeam`, `#autobeam(off)`, `#beamgroups(3+3+2)`.
+* **Beaming**: automatic by meter, `[ ]` manual beams, `#nobeam`, `#autobeam(off)`, `#beamgroups(3+3+2)`, or for each note value, `#beamgroups(8: 6, 16: 4)`.
 
 ## Architecture
 

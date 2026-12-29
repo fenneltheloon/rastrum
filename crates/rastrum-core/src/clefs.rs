@@ -203,7 +203,7 @@ fn place(staff: &Staff, t: Frac, last_end: Frac) -> f64 {
             // Between beats: best where no beam runs through.
             let beamed = staff.voices.iter().filter(|v| own(v)).any(|v| {
                 let next = v.events.partition_point(|e| e.time < t);
-                let short = |e: &Event| e.kind == EvKind::Note && e.log >= 3 && bar.beam_group_at(e.time, &e.beat_groups) == bar.beam_group_at(t, &e.beat_groups);
+                let short = |e: &Event| e.kind == EvKind::Note && e.log >= 3 && bar.beam_group_at(e.time, bar.groups_for(e, true)) == bar.beam_group_at(t, bar.groups_for(e, true));
                 next > 0 && short(&v.events[next - 1]) && v.events.get(next).is_some_and(|e| short(e))
             });
             if beamed { 3.0 } else { 1.0 }
