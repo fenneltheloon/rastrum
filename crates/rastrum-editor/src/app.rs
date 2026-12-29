@@ -24,7 +24,7 @@ use crate::menu::{self, Command, Layout};
 use crate::settings::Settings;
 use crate::theme;
 use crate::worker::{self, background, Done};
-use crate::{docs, native, pages, panes, setup};
+use crate::{docs, native, pages, panes, report, setup};
 
 pub const EDITOR: &str = "code";
 pub const FIND: &str = "find";
@@ -174,6 +174,7 @@ pub enum Dialog {
     /// A new file or folder, or with a path to rename, another name for it.
     Name { folder: PathBuf, make_folder: bool, rename: Option<PathBuf>, name: String, error: Option<String> },
     SetUp(Box<setup::SetUp>),
+    Report(Box<report::Report>),
 }
 
 #[derive(Default)]
@@ -244,6 +245,7 @@ pub enum Message {
     CodeFont(String),
     CodeSize(f32),
     SetUp(setup::Message),
+    Report(report::Message),
     // Files.
     Picked(Option<PathBuf>),
     /// The system asked for these files or folders.
@@ -295,6 +297,8 @@ pub struct App {
     pub menu: Option<usize>,
     pub popped: Option<(PopUp, Point)>,
     pub dialog: Option<Dialog>,
+    /// A report that was closed before it was sent.
+    draft: Option<Box<report::Report>>,
     pub find: Finder,
     pub list: Option<List>,
     pub hover: Option<Hover>,
@@ -347,6 +351,7 @@ impl App {
             menu: None,
             popped: None,
             dialog: None,
+            draft: None,
             find: Finder::default(),
             list: None,
             hover: None,
@@ -409,6 +414,8 @@ impl App {
         if !app.settings.set_up && setup::available() {
             app.dialog = Some(Dialog::SetUp(Box::new(setup::SetUp::new())));
             app.settings.set_up = true;
+        } else if let Some(crash) = report::last_run() {
+            tasks.push(app.report(Box::new(report::Report::of_crash(crash))));
         }
         tasks.push(app.switched());
         (app, Task::batch(tasks))
@@ -1522,6 +1529,10 @@ impl App {
                 Task::none()
             }
             C::Website => self.update(Message::OpenLink(docs::WEBSITE.into())),
+            C::ReportBug => {
+                let report = self.draft.take().unwrap_or_else(|| Box::new(report::Report::new()));
+                self.report(report)
+            }
             C::SetUp => self.show(Dialog::SetUp(Box::new(setup::SetUp::new()))),
             C::About => self.show(Dialog::About),
         }
@@ -1531,6 +1542,68 @@ impl App {
         self.dialog = Some(d);
         self.hover = None;
         Task::batch([operation::focus(FIELD), operation::select_all(FIELD)])
+    }
+
+    // ── Reporting a bug ─────────────────────────────────────────────────
+
+    fn report(&mut self, mut report: Box<report::Report>) -> Task<Message> {
+        report.refresh(self.facts());
+        let system = system::information().map(|i| Message::Report(report::Message::System(Box::new(i))));
+        Task::batch([self.show(Dialog::Report(report)), system])
+    }
+
+    /// What may help to understand a bug.
+    fn facts(&self) -> report::Facts {
+        let name = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().to_string();
+        let (w, h) = self.settings.window;
+        let window = format!("Window {w:.0} × {h:.0} at {:.0}%, {} theme, previews: {}", self.factor * 100.0, if self.dark() { "dark" } else { "light" }, self.previews.len());
+        let mut messages: Vec<String> = self.problems.iter().take(20).map(|p| format!("{:?} {} ({}:{}:{}): {}", p.severity, p.code, name(&p.path), p.line, p.column, p.message)).collect();
+        for e in self.previews.iter().filter_map(|p| p.error.clone()).chain(self.status.iter().filter(|(_, wrong)| *wrong).map(|(s, _)| s.clone())) {
+            if !messages.contains(&e) {
+                messages.push(e);
+            }
+        }
+        let score = self.doc().filter(|d| !d.buffer.text().trim().is_empty()).map(|d| (d.name(), d.buffer.text().to_string()));
+        let folders = self.explorer.root.iter().cloned().chain(self.docs.iter().filter_map(|d| d.path.parent().map(Path::to_path_buf))).collect();
+        report::Facts { window, messages: messages.join("\n"), score, folders }
+    }
+
+    fn reporting(&mut self, m: report::Message) -> Task<Message> {
+        use report::Message as M;
+        let Some(Dialog::Report(r)) = &mut self.dialog else { return Task::none() };
+        let browse = |r: &mut report::Report, url: &str| match open::that_detached(url) {
+            Ok(()) => true,
+            Err(e) => {
+                r.problem = Some(format!("Cannot open the browser: {e}. Copy the report, and file it at {}/issues.", docs::WEBSITE));
+                false
+            }
+        };
+        match m {
+            M::Send if r.ready() => {
+                let link = r.link();
+                if browse(r, &link.url) {
+                    let copy = if link.paste { clipboard::write(r.body.clone()) } else { Task::none() };
+                    r.sent = Some(link);
+                    return copy;
+                }
+            }
+            M::Send => {}
+            M::Similar => {
+                let url = r.similar();
+                browse(r, &url);
+            }
+            M::Copy => {
+                r.copied = true;
+                return clipboard::write(r.body.clone());
+            }
+            M::Finish => {
+                r.finish();
+                self.dialog = None;
+                return focus();
+            }
+            m => r.update(m),
+        }
+        Task::none()
     }
 
     fn fix(&mut self, path: &Path, range: Range<usize>, with: &str) -> Task<Message> {
@@ -1771,7 +1844,10 @@ impl App {
             Message::CloseDialog => {
                 // The setup runs to its end once it has begun.
                 if !matches!(&self.dialog, Some(Dialog::SetUp(s)) if s.is_running()) {
-                    self.dialog = None;
+                    if let Some(Dialog::Report(r)) = self.dialog.take() {
+                        // What was written is there when it opens again.
+                        self.draft = Some(r).filter(|r| !r.crashed);
+                    }
                 }
                 Task::batch([focus(), self.keep_settings()])
             }
@@ -1848,6 +1924,7 @@ impl App {
                 self.reveal_cursor();
                 self.keep_settings()
             }
+            Message::Report(m) => self.reporting(m),
             Message::SetUp(m) => match &mut self.dialog {
                 Some(Dialog::SetUp(s)) => s.update(m).map(Message::SetUp),
                 _ => Task::none(),

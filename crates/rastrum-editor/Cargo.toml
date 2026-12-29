@@ -12,7 +12,7 @@ description = "The Rastrum desktop editor: a file explorer, the source and a liv
 
 [dependencies]
 dirs = "6"
-iced = { version = "0.14", default-features = false, features = ["wgpu", "tiny-skia", "x11", "wayland", "thread-pool", "image-without-codecs", "advanced", "markdown", "svg", "crisp", "web-colors", "linux-theme-detection"] }
+iced = { version = "0.14", default-features = false, features = ["wgpu", "tiny-skia", "x11", "wayland", "thread-pool", "image-without-codecs", "advanced", "markdown", "svg", "crisp", "web-colors", "linux-theme-detection", "sysinfo"] }
 fontdb = "0.23"
 notify = "8"
 open = "5"

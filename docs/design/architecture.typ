@@ -144,7 +144,7 @@ exists.
   [`crates/rastrum-cli`], [The `rastrum` command: compiling, watching, the live preview and the language server.],
   [`crates/rastrum-ide`], [Completion, hovers, hints and navigation, independent of any editor.],
   [`crates/rastrum-plugin`], [The WebAssembly plugin. It also checks a score's Typst code with Typst's own parser, since a package cannot catch the errors of `eval`. `scripts/build-plugin.sh` builds it into the package.],
-  [`crates/rastrum-editor`], [The desktop editor, built with #link("https://iced.rs")[iced]. It uses `rastrum-cli` as a library (its `session` module) to compile, and `rastrum-ide` for completion and the rest, in the same process.],
+  [`crates/rastrum-editor`], [The desktop editor, built with #link("https://iced.rs")[iced]. It uses `rastrum-cli` as a library (its `session` module) to compile, and `rastrum-ide` for completion and the rest, in the same process. It keeps its own panics (`report.rs`) for the bug reports it helps to write; `.github/ISSUE_TEMPLATE/bug_report.md` labels them.],
   [`crates/rastrum-install`], [The installer: builds the command, downloads fonts, and sets up the Typst package and editors. Its font catalogue is `fonts.rs`.],
   [`typst/rastrum`], [The Typst package: `lib.typ`, `rastrum.wasm` and the syntax for highlighting.],
   [`editors`], [Editor extensions, the tree-sitter grammar and the TextMate grammar. The package's Sublime syntax is generated from the TextMate one.],

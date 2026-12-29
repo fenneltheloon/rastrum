@@ -20,6 +20,7 @@ mod menu;
 mod native;
 mod pages;
 mod panes;
+mod report;
 mod settings;
 mod setup;
 mod theme;
@@ -45,6 +46,7 @@ fn main() -> iced::Result {
         }
         return Ok(());
     }
+    report::catch_crashes();
     let size = settings::Settings::load().window;
     let fonts: Vec<Cow<'static, [u8]>> = rastrum_cli::session::bundled_fonts().map(Cow::Owned).chain([Cow::Borrowed(MONO), Cow::Borrowed(BOLD)]).collect();
     iced::application(move || App::new(&args), App::update, view::view)

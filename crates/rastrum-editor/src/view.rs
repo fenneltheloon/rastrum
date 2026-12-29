@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use iced::widget::{button, checkbox, column, container, markdown, mouse_area, opaque, pane_grid, pick_list, pin, radio, row, rule, scrollable, sensor, space, stack, text, text_input, tooltip};
+use iced::widget::{button, checkbox, column, container, markdown, mouse_area, opaque, pane_grid, pick_list, pin, radio, row, rule, scrollable, sensor, space, stack, text, text_editor, text_input, tooltip};
 use iced::overlay::menu;
 use iced::{alignment, font, padding, Background, Border, Element, Font, Length, Padding, Point, Theme, Vector};
 use rastrum_cli::session::View;
@@ -17,6 +17,7 @@ use crate::logo::logo;
 use crate::menu::{menus, Command, Entry, Layout};
 use crate::native;
 use crate::pages::Pages;
+use crate::report::{self, Report};
 use crate::setup::{self, SetUp, Status};
 use crate::theme::{self, Accent, Choice, Colors};
 
@@ -83,6 +84,9 @@ fn plain(t: &Theme, s: button::Status) -> button::Style {
 fn primary(t: &Theme, s: button::Status) -> button::Style {
     let c = theme::of(t);
     let hover = matches!(s, button::Status::Hovered | button::Status::Pressed);
+    if s == button::Status::Disabled {
+        return button::Style { text_color: c.muted.scale_alpha(0.6), ..plain(t, s) };
+    }
     button::Style {
         background: Some(if hover { c.accent.scale_alpha(0.85) } else { c.accent }.into()),
         text_color: if c.dark { c.code } else { iced::Color::WHITE },
@@ -475,7 +479,9 @@ fn preview<'a>(app: &'a App, p: &'a Preview) -> El<'a> {
         } else {
             e.lines().take(4).collect::<Vec<_>>().join("\n")
         };
-        let place = app.problems.iter().find(|p| p.severity == Severity::Error).map(|p| Message::Jump(p.path.clone(), p.range.clone()));
+        let bug = e.starts_with(report::BUG);
+        let shown = if bug { format!("{}\nClick here to report it.", e.lines().next().unwrap_or_default()) } else { shown };
+        let place = if bug { Some(Message::Run(Command::ReportBug)) } else { app.problems.iter().find(|p| p.severity == Severity::Error).map(|p| Message::Jump(p.path.clone(), p.range.clone())) };
         let style = |t: &Theme, _| {
             let c = theme::of(t);
             button::Style { background: Some(c.error.scale_alpha(0.12).into()), text_color: c.error, ..Default::default() }
@@ -659,6 +665,7 @@ fn dialog<'a>(app: &'a App, d: &'a Dialog) -> El<'a> {
         }
         Dialog::Preferences => preferences(app),
         Dialog::SetUp(s) => set_up(s),
+        Dialog::Report(r) => report(app, r),
     }
 }
 
@@ -699,6 +706,77 @@ fn preferences(app: &App) -> El<'_> {
     ]
     .spacing(14)
     .width(470)
+    .into()
+}
+
+fn report<'a>(app: &'a App, r: &'a Report) -> El<'a> {
+    use report::{Message as M, Part};
+    let send = Message::Report;
+    let title = |t| text(t).size(18).font(BOLD);
+    let other = |label, m| button(text(label)).padding([6, 14]).style(plain).on_press(m);
+    let copy = || other(if r.copied { "Copied" } else { "Copy Report" }, send(M::Copy));
+    if let Some(link) = &r.sent {
+        let next = if link.paste {
+            "The report is too long to hand over in a link, so it is on your clipboard. In the form that opened in your browser, paste it in place of the text there, then create the issue."
+        } else {
+            "The report is in the form that opened in your browser. Read it over and create the issue there. Until you do, nothing is sent."
+        };
+        return column![
+            title("Finish on GitHub"),
+            text(next),
+            text("Pictures help: you can paste a screenshot into the form. If GitHub asks you to sign in and the form is then empty, copy the report from here.").style(muted),
+            row![other("Back", send(M::Back)), space::horizontal(), copy(), other("Open Again", send(M::Send)), button(text("Done")).padding([6, 14]).style(primary).on_press(send(M::Finish))].spacing(8),
+        ]
+        .spacing(14)
+        .width(560)
+        .into();
+    }
+    let what = text_editor(&r.what).placeholder("What did you do, what happened, and what did you expect instead?").on_action(move |a| send(M::Edit(a))).padding(8).height(104).style(|t: &Theme, s| {
+        let c = theme::of(t);
+        let border = Border { color: if matches!(s, text_editor::Status::Focused { .. }) { c.accent } else { c.edge }, width: 1.0, radius: 4.0.into() };
+        text_editor::Style { background: c.code.into(), border, placeholder: c.muted, value: c.text, selection: c.selection }
+    });
+    let parts = r.parts().into_iter().map(|(p, on)| {
+        let label = match p {
+            Part::System => "Version, system and graphics".to_string(),
+            Part::Crash => "Where Rastrum crashed".into(),
+            Part::Messages => "The messages shown now, which may quote the score".into(),
+            Part::Score => format!("The score, {}", r.facts.score.as_ref().map(|(n, _)| n.as_str()).unwrap_or_default()),
+        };
+        checkbox(on).label(label).on_toggle(move |b| Message::Report(M::Include(p, b))).size(15).text_size(12.5).into()
+    });
+    let whole = container(scrolling(container(text(&r.body).font(SIGNS).size(11.5)).padding(8).width(Length::Fill)).direction(thin())).height(150).width(Length::Fill).style(filled(|c| c.code));
+    let mut all = column![].spacing(10).padding(padding::right(14));
+    if r.crashed {
+        all = all.push(text("Rastrum closed unexpectedly the last time. If you report it, it can be fixed. What you were doing helps, if you remember."));
+    }
+    all = all
+        .push(field("The bug in a few words", &r.title).id(FIELD).on_input(move |t| send(M::Title(t))).padding(8))
+        .push(what)
+        .push(text("Add to the report").font(BOLD))
+        .push(column(parts).spacing(6))
+        .push(text("What will be public").font(BOLD))
+        .push(whole);
+    if let Some(p) = &r.problem {
+        all = all.push(text(p).style(coloured(|c| c.error)));
+    }
+    // Leaves room for the title and the buttons in a low window.
+    let room = (app.settings.window.1 - 220.0).max(120.0);
+    column![
+        title(if r.crashed { "Report the crash" } else { "Report a bug" }),
+        text("This opens GitHub in your browser with the report filled in. You need a GitHub account, and anyone can read the issue.").size(12.5).style(muted),
+        container(scrolling(all.width(Length::Fill)).direction(thin())).max_height(room),
+        row![
+            other("Similar Issues", send(M::Similar)),
+            copy(),
+            space::horizontal(),
+            other(if r.crashed { "Don't Report" } else { "Cancel" }, Message::CloseDialog),
+            button(text("Continue on GitHub")).padding([6, 14]).style(primary).on_press_maybe(r.ready().then_some(send(M::Send)))
+        ]
+        .spacing(8),
+    ]
+    .spacing(12)
+    .width(620)
     .into()
 }
 
