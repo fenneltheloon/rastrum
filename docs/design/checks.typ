@@ -35,7 +35,9 @@ the desktop editor's installers for a branch before its turn, run
 - `.github/workflows/pr-queue.yml` runs `scripts/pr-queue.sh` whenever a pull
   request is opened, pushed to, closed or reopened, on each push to `main`, and
   every hour. The script sets the statuses and starts the held runs of the first
-  in line again. To do that at once, run this workflow by hand from the Actions
+  in line again. It also runs after each #emph[Desktop editor] run: if GitHub had
+  no machine to spare for a system, which happens with Apple silicon, it asks
+  again, a few times at most. To do that at once, run this workflow by hand from the Actions
   tab.
 
 GitHub gives a pull request from a fork no write access, and starts nothing for
