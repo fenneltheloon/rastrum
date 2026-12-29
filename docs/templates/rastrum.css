@@ -37,7 +37,7 @@
   --search-mark-bg: #f3e2ac;
   --searchresults-li-bg: #d3e5f2;
 }
-header.header { border-bottom: 2px solid var(--rastrum-brass); }
+.header { border-bottom: 2px solid var(--rastrum-brass); }
 
 /* Engraved examples: the pages `rastrum compile` writes, always black on
    white, even in the dark theme. A snippet (`--paper auto`) is its own small
