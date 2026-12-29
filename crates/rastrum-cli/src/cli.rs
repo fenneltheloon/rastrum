@@ -211,7 +211,7 @@ enum Cmd {
         layout: Option<String>,
     },
     /// Read files of other music programs as Rastrum scores
-    #[command(after_help = "Reads MusicXML, plain (.musicxml, .xml) and compressed (.mxl).\nWhat a file has that Rastrum cannot write is listed.")]
+    #[command(after_help = "Reads MusicXML, plain (.musicxml, .xml) and compressed (.mxl), and MIDI (.mid, .midi).\nWhat a file has that Rastrum cannot write is listed.")]
     Import {
         /// The files to import
         #[arg(value_name = "FILE", required = true)]
@@ -256,18 +256,21 @@ struct Input {
 #[derive(ClapArgs, Debug)]
 #[command(next_help_heading = "Output")]
 struct Output {
-    /// Output file (.pdf, .svg, .png, .musicxml or .mxl); default: the input
-    /// with .pdf. MusicXML holds one movement a file: a work with several
-    /// gives a file for each, `score-1-allegro.musicxml`
+    /// Output file (.pdf, .svg, .png, .musicxml, .mxl or .mid); default: the
+    /// input with .pdf. MusicXML and MIDI hold one movement a file: a work
+    /// with several gives a file for each, `score-1-allegro.musicxml`
     #[arg(short, long, value_name = "PATH")]
     output: Option<PathBuf>,
     /// Output format (default: from the output's extension)
-    #[arg(short, long, value_name = "FORMAT", value_parser = ["pdf", "svg", "png", "musicxml", "mxl"])]
+    #[arg(short, long, value_name = "FORMAT", value_parser = clap::builder::PossibleValuesParser::new(FORMATS.map(|(f, also)| clap::builder::PossibleValue::new(f).aliases(also))))]
     format: Option<String>,
     /// Resolution for PNG output
     #[arg(long, value_name = "N", default_value_t = 144.0)]
     ppi: f64,
 }
+
+/// The formats of `-f`, with their other names.
+const FORMATS: [(&str, Option<&str>); 6] = [("pdf", None), ("svg", None), ("png", None), ("musicxml", None), ("mxl", None), ("mid", Some("midi"))];
 
 /// What to engrave, and how. The style flags are read in order, so a later
 /// one wins over an earlier one for the same setting.

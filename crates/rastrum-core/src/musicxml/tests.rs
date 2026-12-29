@@ -346,3 +346,11 @@ fn measures_of_the_examples_add_up() {
         assert!(parts.iter().all(|p| *p == parts[0]), "{name}: {parts:?}");
     }
 }
+
+#[test]
+fn movements_name_their_files() {
+    assert_eq!(movement_suffix(None, None, None), "");
+    assert_eq!(movement_suffix(Some(2), None, None), "-2");
+    assert_eq!(movement_suffix(Some(2), Some("adagio"), Some("Adagio")), "-2-adagio");
+    assert_eq!(movement_suffix(Some(3), None, Some("Rondo: Allegro, ma non troppo")), "-3-rondo-allegro-ma-non-troppo");
+}

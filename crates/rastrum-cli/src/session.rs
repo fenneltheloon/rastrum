@@ -247,7 +247,8 @@ pub fn export_path(path: &Path, view: &View, format: &str) -> PathBuf {
     }
 }
 
-/// Write a view as `format` (`pdf`, `svg`, `png`, `musicxml` or `mxl`) to
+/// Write a view as `format` (`pdf`, `svg`, `png`, `musicxml`, `mxl` or
+/// `mid`) to
 /// `out`. Returns the files written.
 pub fn export(path: &Path, view: &View, out: &Path, format: &str) -> Result<Vec<PathBuf>, String> {
     crate::project::export(view_args(path, view), Some(out.to_path_buf()), format)

@@ -28,7 +28,7 @@ avoidance and a style system with well over a hundred settings.
 Rastrum is built on #link("https://typst.app")[Typst]. The engraver draws the music,
 and Typst sets the text and the pages. That gives you three ways to use it:
 
-- #strong[Standalone scores.] `rastrum compile score.ras` produces a PDF, SVG or PNG, or #cross-link("/integration/musicxml.typ")[MusicXML] for other notation programs.
+- #strong[Standalone scores.] `rastrum compile score.ras` produces a PDF, SVG or PNG, or #cross-link("/integration/musicxml.typ")[MusicXML] for other notation programs, or #cross-link("/integration/midi.typ")[MIDI] to listen to.
   The page size, margins and fonts come from the score's style.
 - #strong[Scores inside documents.] The Typst package puts music anywhere in a
   Typst document: articles, theory worksheets, books, slides.

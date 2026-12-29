@@ -99,6 +99,12 @@ The #cross-link("/integration/musicxml.typ")[MusicXML export] (`musicxml.rs`) st
 the evaluated score instead. It asks the layout for stems, beams, noteheads and
 the rests it leaves out, so the file says what the page shows.
 
+The #cross-link("/integration/midi.typ")[MIDI export] (`midi.rs`) starts there too. It puts the
+measures in the order they are played (`midi/order.rs`), works out how the notes
+sound (`midi/performance.rs`), and writes that as a file (`midi/file.rs`). Import
+(`midi/import.rs`) divides the notes into parts, voices, rhythms and spellings, and hands
+them to the source writer that importers share (`write.rs`).
+
 Each phase is cached (`incremental.rs`), so an edit redoes only the work it
 affects. In a work with several movements, changing one lays out only that one,
 and within it only the systems whose music or spacing changed are drawn again

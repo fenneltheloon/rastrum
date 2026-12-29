@@ -532,6 +532,7 @@ fn export_menu<'a>(app: &App, view: &View) -> El<'a> {
         format("PNG…", "png"),
         format("MusicXML…", "musicxml"),
         format("Compressed MusicXML…", "mxl"),
+        format("MIDI…", "mid"),
         container(across()).padding([4, 8]),
         item("Full Score and Parts", Command::ExportParts, Message::Run(Command::ExportParts)),
     ];

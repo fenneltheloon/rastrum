@@ -6,7 +6,7 @@ use crate::instruments::Instrument;
 /// What a player's instrument, or one instrument of a percussion staff,
 /// sounds as.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Sound {
+pub(crate) struct Sound {
     /// MusicXML's name for the sound (`wind.flutes.flute`).
     pub id: &'static str,
     /// General MIDI program, from 1. For percussion: the drum kit.
@@ -175,7 +175,7 @@ const DRUMS: &[(&str, &str, &str, u8)] = &[
 const STROKES: &[(&str, &str)] = &[("x", "Open"), ("hi", "High"), ("lo", "Low"), ("mute", "Muted"), ("rim", "Rim")];
 
 /// The sound of an instrument.
-pub(super) fn of(inst: &Instrument) -> Option<Sound> {
+pub(crate) fn of(inst: &Instrument) -> Option<Sound> {
     let pitched = SOUNDS.iter().chain(PERCUSSION).find(|s| s.0 == inst.id)?;
     let unpitched = inst.percussion && PERCUSSION.iter().any(|s| s.0 == inst.id);
     Some(Sound { id: pitched.1, program: if unpitched { 1 } else { pitched.2 }, key: unpitched.then_some(pitched.2) })
@@ -227,7 +227,7 @@ pub(super) fn drum_of_sound(id: &str) -> Option<&'static str> {
 
 /// The name and sound of an instrument of a percussion staff, written as
 /// `drum` in music for `inst`.
-pub(super) fn drum(inst: &Instrument, drum: &str) -> Option<(String, Sound)> {
+pub(crate) fn drum(inst: &Instrument, drum: &str) -> Option<(String, Sound)> {
     if let Some(d) = DRUMS.iter().find(|d| d.0 == drum).filter(|_| inst.staff_lines >= 5) {
         return Some((d.1.to_string(), Sound { id: d.2, program: 1, key: Some(d.3) }));
     }

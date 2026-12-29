@@ -24,11 +24,11 @@ mod directions;
 mod harmony;
 mod import;
 mod note;
-mod part;
-mod repeats;
-mod sounds;
+pub(crate) mod part;
+pub(crate) mod repeats;
+pub(crate) mod sounds;
 mod spans;
-mod text;
+pub(crate) mod text;
 mod xml;
 
 pub use import::import;
@@ -80,18 +80,22 @@ impl MusicXmlFile {
     /// What to add to the name of a work's file for this movement:
     /// `-1-allegro`. Empty in a work without movements.
     pub fn suffix(&self) -> String {
-        let Some(n) = self.movement else { return String::new() };
-        let name = self.handle.as_deref().or(self.title.as_deref()).unwrap_or("");
-        let mut slug = String::new();
-        for c in name.chars() {
-            if c.is_alphanumeric() {
-                slug.extend(c.to_lowercase());
-            } else if !slug.is_empty() && !slug.ends_with('-') {
-                slug.push('-');
-            }
-        }
-        format!("-{n}-{slug}").trim_end_matches('-').to_string()
+        movement_suffix(self.movement, self.handle.as_deref(), self.title.as_deref())
     }
+}
+
+/// What to add to the name of a work's file for a movement: `-1-allegro`.
+pub(crate) fn movement_suffix(movement: Option<usize>, handle: Option<&str>, title: Option<&str>) -> String {
+    let Some(n) = movement else { return String::new() };
+    let mut slug = String::new();
+    for c in handle.or(title).unwrap_or("").chars() {
+        if c.is_alphanumeric() {
+            slug.extend(c.to_lowercase());
+        } else if !slug.is_empty() && !slug.ends_with('-') {
+            slug.push('-');
+        }
+    }
+    format!("-{n}-{slug}").trim_end_matches('-').to_string()
 }
 
 /// What the writers of the parts share.

@@ -18,6 +18,7 @@ mod external;
 mod fonts;
 mod import;
 mod lsp;
+mod exchange;
 mod musicxml;
 mod mdbook;
 #[cfg(test)]
@@ -457,8 +458,8 @@ fn output_format(args: &Args, out: &Path) -> String {
 /// Write a score or part score to `out`, in the format its name or `-f` gives.
 fn typeset_ras(args: &Args, project: &Project, opts: &Options, out: &Path) -> Result<(), String> {
     let format = output_format(args, out);
-    if musicxml::is_format(&format) {
-        return musicxml::write(project, opts, out, &format).map(drop);
+    if exchange::is_format(&format) {
+        return exchange::write(project, opts, out, &format).map(drop);
     }
     let doc = ras_document(project, opts)?;
     doc.export(out, &format, args.ppi)?;
@@ -712,8 +713,8 @@ fn compile(args: &Args) -> Result<(), String> {
     let path = args.input.clone().ok_or("missing input file")?;
     let out = args.output.clone().unwrap_or_else(|| path.with_extension(args.format.as_deref().unwrap_or("pdf")));
     let format = output_format(args, &out);
-    if musicxml::is_format(&format) {
-        return musicxml::compile(args, &out, &format).map(drop);
+    if exchange::is_format(&format) {
+        return exchange::compile(args, &out, &format).map(drop);
     }
     let doc = document(args)?;
     doc.export(&out, &format, args.ppi)?;

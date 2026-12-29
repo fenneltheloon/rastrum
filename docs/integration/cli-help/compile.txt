@@ -20,12 +20,12 @@ Options:
   -V, --version       Print version
 
 Output:
-  -o, --output <PATH>    Output file (.pdf, .svg, .png, .musicxml or .mxl);
-                         default: the input with .pdf. MusicXML holds one
-                         movement a file: a work with several gives a file for
-                         each, `score-1-allegro.musicxml`
+  -o, --output <PATH>    Output file (.pdf, .svg, .png, .musicxml, .mxl or
+                         .mid); default: the input with .pdf. MusicXML and MIDI
+                         hold one movement a file: a work with several gives a
+                         file for each, `score-1-allegro.musicxml`
   -f, --format <FORMAT>  Output format (default: from the output's extension)
-                         [possible values: pdf, svg, png, musicxml, mxl]
+                         [possible values: pdf, svg, png, musicxml, mxl, mid]
       --ppi <N>          Resolution for PNG output [default: 144]
 
 Engraving:

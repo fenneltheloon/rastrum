@@ -69,16 +69,16 @@ impl Checked {
 }
 
 /// Write the score of `args` as `fmt`: to `out`, else where the project puts
-/// it, else beside the main file. Returns the files written: MusicXML gives
-/// one for each movement.
+/// it, else beside the main file. Returns the files written: MusicXML
+/// and MIDI give one for each movement.
 pub fn export(mut args: Args, out: Option<PathBuf>, fmt: &str) -> Result<Vec<PathBuf>, String> {
     let input = args.input.clone().ok_or("no input")?;
     let out = out.or_else(|| args.output.clone().map(|o| o.with_extension(fmt))).unwrap_or_else(|| input.with_extension(fmt));
     args.format = Some(fmt.to_string());
     args.output = Some(out.clone());
     crate::fonts::configure_project(args.font_config());
-    if crate::musicxml::is_format(fmt) {
-        return crate::musicxml::compile(&args, &out, fmt);
+    if crate::exchange::is_format(fmt) {
+        return crate::exchange::compile(&args, &out, fmt);
     }
     let doc = crate::document(&args).map_err(|e| plain(&e))?;
     doc.export(&out, fmt, args.ppi)?;

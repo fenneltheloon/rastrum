@@ -25,8 +25,8 @@
 //! | `rastrum.preview` | uri | `{ url }`: starts (or retargets) the preview |
 //! | `rastrum.stopPreview` | | |
 //! | `rastrum.reveal` | uri, position | highlights the note at the position in the preview |
-//! | `rastrum.export` | uri, format (`pdf`, `svg`, `png`, `musicxml`, `mxl`) | `{ path }`; for MusicXML also `paths`, a file for each movement |
-//! | `rastrum.import` | uri of a MusicXML file | `{ path, notes }`: the new score beside it, and what of the file it does not have |
+//! | `rastrum.export` | uri, format (`pdf`, `svg`, `png`, `musicxml`, `mxl`, `mid`) | `{ path }`; for MusicXML and MIDI also `paths`, a file for each movement |
+//! | `rastrum.import` | uri of a MusicXML or MIDI file | `{ path, notes }`: the new score beside it, and what of the file it does not have |
 //! | `rastrum.exportParts` | uri | `{ path }`: the full score and every part score |
 //! | `rastrum.profile` | uri | `{ markdown }` |
 //! | `rastrum.templates` | | the score templates |
@@ -707,8 +707,8 @@ impl Server {
                 let path = path()?;
                 let fmt = a.get(1).and_then(Value::as_str).unwrap_or("pdf").to_string();
                 let files = crate::project::export(project_args(&path, &self.settings.compile_args), None, &fmt)?;
-                // A work with movements gives a MusicXML file for each.
-                if crate::musicxml::is_format(&fmt) {
+                // A work with movements gives a MusicXML or MIDI file for each.
+                if crate::exchange::is_format(&fmt) {
                     return Ok(json!({ "path": files[0], "paths": files }));
                 }
                 Ok(json!({ "path": files[0] }))

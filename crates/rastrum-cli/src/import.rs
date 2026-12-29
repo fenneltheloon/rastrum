@@ -7,7 +7,7 @@ use rastrum_core::write::Imported;
 use crate::Args;
 
 /// The files that can be imported, by their extensions.
-pub const EXTENSIONS: &[&str] = &["musicxml", "xml", "mxl"];
+pub const EXTENSIONS: &[&str] = &["musicxml", "xml", "mxl", "mid", "midi"];
 
 fn extension(path: &Path) -> String {
     path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
@@ -18,6 +18,7 @@ pub fn read(path: &Path) -> Result<Imported, String> {
     let data = || std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()));
     let imported = match extension(path).as_str() {
         "musicxml" | "xml" | "mxl" => rastrum_core::musicxml::import(&data()?),
+        "mid" | "midi" => rastrum_core::midi::import(&data()?),
         _ => return Err(format!("cannot import {}: the files it reads end in {}", path.display(), EXTENSIONS.iter().map(|e| format!(".{e}")).collect::<Vec<_>>().join(", "))),
     };
     imported.map_err(|e| format!("cannot import {}: {e}", path.display()))
@@ -109,6 +110,9 @@ mod tests {
         assert!(run(&args).unwrap_err().contains("exists already"));
         run(&Args { force: true, ..args.clone() }).unwrap();
         assert_eq!(super::beside(&file).unwrap().0, dir.join("a 2.ras"));
+        let mid = dir.join("b.MID");
+        std::fs::write(&mid, &rastrum_core::midi::export("#key(C) #part(flute)[ c1 ]", &rastrum_core::source::no_loader, &Default::default()).unwrap().files[0].bytes).unwrap();
+        assert!(read(&mid).unwrap().source.contains("#part(flute)[\n  c1 |"));
         assert!(read(&dir.join("a.pdf")).unwrap_err().contains(".musicxml, .xml, .mxl"));
         std::fs::remove_dir_all(&dir).unwrap();
     }

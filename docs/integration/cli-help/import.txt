@@ -29,5 +29,6 @@ Fonts:
                              RASTRUM_FONT_PATHS, separated like PATH)
       --ignore-system-fonts  Use only the bundled fonts and the font paths
 
-Reads MusicXML, plain (.musicxml, .xml) and compressed (.mxl).
+Reads MusicXML, plain (.musicxml, .xml) and compressed (.mxl), and MIDI (.mid,
+.midi).
 What a file has that Rastrum cannot write is listed.

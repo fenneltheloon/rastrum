@@ -2126,7 +2126,7 @@ impl App {
             Message::ExportTo(path, view, format, Some(out)) => {
                 self.busy += 1;
                 self.status = Some((format!("Exporting {}…", out.file_name().unwrap_or_default().to_string_lossy()), false));
-                let what = format!("{} of {}", if matches!(format, "musicxml" | "mxl") { "MusicXML".into() } else { format.to_uppercase() }, view_name(&view));
+                let what = format!("{} of {}", match format { "musicxml" | "mxl" => "MusicXML".into(), "mid" => "MIDI".into(), f => f.to_uppercase() }, view_name(&view));
                 background(move || session::export(&path, &view, &out, format), move |r| Message::Exported(what.clone(), r.and_then(|r| r)))
             }
             Message::ExportTo(..) => Task::none(),
