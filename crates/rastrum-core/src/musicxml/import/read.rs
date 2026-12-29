@@ -54,7 +54,8 @@ pub(super) struct Player {
 #[derive(Debug, Default)]
 pub(super) struct RawPart<'a> {
     pub name: String,
-    pub short: String,
+    /// `None` if the file does not say.
+    pub short: Option<String>,
     pub players: Vec<Player>,
     pub staves: usize,
     /// In a score at concert pitch: how the part of its own is transposed.
@@ -298,7 +299,7 @@ fn describe<'a>(n: Node<'a, 'a>) -> RawPart<'a> {
             }
         })
         .collect();
-    RawPart { name: name(n, "part-name", "part-name-display"), short: name(n, "part-abbreviation", "part-abbreviation-display"), players, ..RawPart::default() }
+    RawPart { name: name(n, "part-name", "part-name-display"), short: n.child("part-abbreviation").map(|_| name(n, "part-abbreviation", "part-abbreviation-display")), players, ..RawPart::default() }
 }
 
 struct Reader<'a, 'l> {
@@ -331,7 +332,7 @@ impl<'a> Reader<'a, '_> {
             // it stands at a note, or at a time a person would write.
             let sixteenth = |x: f64| Frac::new((x * 16.0).round().clamp(-1e6, 1e6) as i64, 16);
             let offset = n.number::<f64>("offset").map_or(0.0, |o| o / (4 * self.divisions) as f64);
-            let then = if sixteenth(offset).is_zero() { at } else { sixteenth(at.f64() + offset).max(Frac::ZERO) };
+            let then = if sixteenth(offset).is_zero() { ends.values().find(|e| e.0 == at).map_or(at, |e| e.1) } else { sixteenth(at.f64() + offset).max(Frac::ZERO) };
             match n.tag_name().name() {
                 "attributes" => self.attributes(&mut bar, at, n),
                 "note" => {

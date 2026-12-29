@@ -873,7 +873,7 @@ impl Writer<'_> {
         let pad = " ".repeat(indent);
         let label = v.label.as_ref().map(|l| format!("(verse: {})", string(l))).unwrap_or_default();
         let _ = writeln!(out, "{pad}#lyrics{label}[");
-        let last = v.bars.iter().rposition(|b| b.iter().any(|w| w != "_")).map_or(0, |i| i + 1);
+        let last = v.bars.iter().rposition(|b| !b.is_empty()).map_or(0, |i| i + 1);
         let bars: Vec<Chunk> = v.bars[..last].iter().map(|b| Chunk { text: b.iter().map(|w| format!("{w} ")).collect::<String>() + "|", bars: 1 }).collect();
         wrap(out, &bars, indent + 2);
         let _ = writeln!(out, "{pad}]");
