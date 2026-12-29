@@ -114,6 +114,10 @@ fn pitch_end(written: &str, kind: &str) -> usize {
     if i < b.len() && b[i].is_ascii_alphabetic() {
         i += 1;
     }
+    // A tab note (`12v4`) starts with its fret.
+    while i < b.len() && b[0].is_ascii_digit() && b[i].is_ascii_digit() {
+        i += 1;
+    }
     while i < b.len() && matches!(b[i], b's' | b'f' | b'n' | b'#' | b'x' | b'b' | b'!' | b'?' | b'\'' | b',') {
         i += 1;
     }
@@ -159,5 +163,23 @@ mod tests {
         let durs: Vec<(&str, usize)> = h.iter().filter(|h| h.kind == HintKind::Duration).map(|h| (h.label.as_str(), h.offset)).collect();
         // Only the `s` that carries over its quarter.
         assert_eq!(durs, [("4", src.find("s s2").unwrap() + 1)]);
+    }
+
+    /// The text with its hints in it, in braces.
+    fn hinted(src: &str) -> String {
+        let a = rastrum_core::analysis::analyze(src, &rastrum_core::source::no_loader, &Default::default());
+        let config = HintConfig { bar_numbers: "off".into(), pitches: true, durations: true, ..Default::default() };
+        let mut out = src.to_string();
+        for h in inlay_hints(src, &a.events, &config, 0..src.len()).iter().rev() {
+            out.insert_str(h.offset, &format!("{{{}}}", h.label));
+        }
+        out
+    }
+
+    #[test]
+    fn hints_go_after_accidentals_and_strings() {
+        assert_eq!(hinted("#part(flute)[ c4 fs gf bff cx, f# bb fs! ]"), "#part(flute)[ c4{C5} fs{4}{F♯5} gf{4}{G♭5} bff{4}{B𝄫5} cx,{4}{C𝄪5} f#{4}{F♯5} bb{4}{B♭5} fs!{4}{F♯5} ]");
+        assert_eq!(hinted("#part(guitar)[ c4v3 d ev2 <cv3 ev2> ]"), "#part(guitar)[ c4v3{C4} d{4}{D4} ev2{4}{E4} <cv3 ev2>{4}{C4 E4} ]");
+        assert_eq!(hinted("#part(guitar)[ 2v4 8 0v3 12v3 xv3 ]"), "#part(guitar)[ 2v4 8{E3} 0v3{8}{G3} 12v3{8}{G4} xv3{8}{G3} ]");
     }
 }
