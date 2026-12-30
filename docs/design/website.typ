@@ -19,7 +19,7 @@ are in `website/shared`. The colors are those of the
 
 = What it knows about visitors
 <website-privacy>
-Nothing. The site sets no cookies, loads nothing from other servers and has no
+Nothing. The site sets no cookies of its own, loads nothing from other servers and has no
 statistics, and its web server keeps no log of requests. The page of downloads
 finds the visitor's system and processor in the browser itself
 (`website/main/download.js`), and picks from the links that are already in the page.
@@ -29,6 +29,13 @@ and the dark one (`website/shared/theme.js`). Pages open with the system's
 theme. A choice lasts for the pages of that address in the same browser tab, is forgotten when the tab is
 closed, and is never sent anywhere. The book does the same with its own two buttons: a second
 click on one returns to the system's theme (`docs/templates/rastrum.js`).
+
+Cloudflare, which passes the site on to visitors, does set cookies, to tell people from bots:
+`__cf_bm`, for 30 minutes, and `cf_clearance` for a visitor it has checked. They are essential
+ones and come with the first page, so a notice at the bottom of each page informs about them
+(`website/shared/cookies.js` and `cookies.css`). Its #emph[OK] lasts as long as a choice of theme. The notice
+shows only at rastrum-engraver.org and its other addresses: a copy of the site elsewhere, and
+the book as built by itself, have none. `scripts/build-website.sh` adds it to the book's pages.
 
 = Building it
 <building-the-website>
@@ -96,8 +103,9 @@ Without one in front, set `RASTRUM_SCHEME` to `https://` and publish ports 80 an
 
 A service in between that passes the traffic on, such as Cloudflare, can add to what
 visitors get. The site asks it to leave the pages as they are, and its content security
-policy blocks scripts from elsewhere. Cookies that such a service sets by
-itself have to be switched off there: with Cloudflare, that is #emph[Bot Fight Mode].
+policy blocks scripts from elsewhere. Cookies that such a service sets by itself belong in the
+notice about cookies: for Cloudflare's #emph[Bot Fight Mode], they are there. Leave its
+#emph[Web Analytics] off.
 
 All four names need DNS records that lead to the server. To take a new version, pull
 the image again and restart the container.

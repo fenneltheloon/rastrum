@@ -1,6 +1,6 @@
 # The three addresses of the website, each a folder of files that
 # scripts/build-website.sh writes. Nothing here runs a program, sets a cookie or
-# keeps a log of visitors.
+# keeps a log of visitors. (Cloudflare in front sets cookies: shared/cookies.js.)
 #
 # RASTRUM_SCHEME is `http://` unless set: another web server in front does the
 # HTTPS. Set it to `https://` and this Caddy gets the certificates itself.

@@ -24,7 +24,11 @@ for site in "${@:-main docs sketch}"; do
       docs)
         shiroa build --root . --mode static-html --font-path assets/fonts docs
         rm -rf "$out/docs"
-        cp -R docs/book "$out/docs" ;;
+        cp -R docs/book "$out/docs"
+        # The notice about cookies, only in the website's copy of the book.
+        cp website/shared/cookies.css website/shared/cookies.js "$out/docs"
+        find "$out/docs" -name '*.html' -exec \
+          perl -0pi -e 's|</head>|<link rel="stylesheet" href="/cookies.css"><script src="/cookies.js"></script></head>|' {} + ;;
       sketch)
         if [ -x scripts/build-sketch.sh ]; then
           scripts/build-sketch.sh
