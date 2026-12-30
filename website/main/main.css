@@ -4,7 +4,8 @@ h1, h2 { font-family: var(--font-serif); line-height: 1.2; text-wrap: balance; }
 h1 { font-size: clamp(2rem, 4.2vw, 3rem); font-weight: 600; margin: 0 0 1rem; }
 h2 { font-size: clamp(1.45rem, 2.6vw, 1.9rem); font-weight: 600; margin: 0 0 1.25rem; }
 main > h1 { margin-top: 3rem; }
-section { margin: clamp(2.5rem, 5vw, 3.75rem) 0; }
+section { margin: clamp(2.25rem, 4vw, 3rem) 0; }
+section + section { border-top: 1px solid var(--line); padding-top: clamp(2.25rem, 4vw, 3rem); }
 h2[id] { scroll-margin-top: 1.5rem; }
 img { max-width: 100%; height: auto; }
 code { font-family: var(--font-mono); font-size: 0.9em; }
@@ -15,6 +16,7 @@ code { font-family: var(--font-mono); font-size: 0.9em; }
 .hero .note { font-size: 0.95rem; min-height: 1.6em; margin: 0; }
 .hero img { display: block; width: 100%; }
 .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; padding-top: 0.5rem; }
+.actions[hidden] { display: none; }
 
 /* The examples: a radio button for each, so they need no script. */
 .tabs { display: flex; flex-wrap: wrap; }
@@ -26,7 +28,7 @@ code { font-family: var(--font-mono); font-size: 0.9em; }
 .example { order: 2; display: none; flex: 0 0 100%; min-width: 0; border-top: 1px solid var(--line); padding: 1.25rem 0 0; }
 .tabs > input:checked + label + .example { display: block; }
 .example > p { margin: 0 0 1rem; max-width: 48rem; }
-.pair { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 1.25rem; }
+.pair { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 1.25rem; align-items: start; }
 .pair pre { margin: 0; padding: 0.9rem 1rem; background: var(--code-paper); overflow-x: auto; font-family: var(--font-mono); font-size: 0.85rem; line-height: 1.45; }
 .pair pre code { font-size: inherit; }
 .sheet { background: #fff; border: 1px solid var(--line); padding: 0.75rem; display: grid; place-items: center; overflow-x: auto; }
@@ -40,8 +42,7 @@ code { font-family: var(--font-mono); font-size: 0.9em; }
 .c-string { color: var(--code-string); }
 
 h3 { font-size: 1.15rem; font-weight: 600; margin: 0 0 0.35rem; }
-.example-wide { border-top: 1px solid var(--line); padding: 1.25rem 0; }
-.example-wide:last-child { padding-bottom: 0; }
+.example-wide { margin-top: 2.25rem; }
 .example-wide > p { margin: 0 0 1rem; max-width: 48rem; }
 
 figure { margin: 0; }
@@ -50,7 +51,6 @@ p { text-wrap: pretty; }
 .text { max-width: 48rem; }
 div.text { margin-bottom: 1.75rem; }
 div.text p { margin: 0 0 0.75rem; }
-.sheets + .example-wide { margin-top: 1.75rem; }
 .sheets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.75rem; }
 .sheets img { display: block; border: 1px solid var(--line); background: #fff; }
 .editor { margin-bottom: 2.25rem; }
@@ -66,9 +66,12 @@ th, td { text-align: left; padding: 0.6rem 1.25rem 0.6rem 0; border-bottom: 1px 
 thead th { color: var(--muted); font-weight: 400; }
 tbody th { font-weight: 600; white-space: nowrap; }
 td a { white-space: nowrap; }
-.times { width: auto; margin-bottom: 1.75rem; }
-.times th { font-weight: 400; padding-right: 3rem; }
-.times td { font-weight: 600; text-align: right; padding-right: 0; font-variant-numeric: tabular-nums; }
+/* The steps from source to page: a row with arrows, or a column on a small screen. */
+.steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1.75rem; list-style: none; margin: 0 0 1.75rem; padding: 0; }
+.steps li { position: relative; display: flex; flex-direction: column; padding: 0.9rem 1rem; background: var(--code-paper); }
+.steps li + li::before { content: "→"; position: absolute; left: -1.75rem; top: 50%; width: 1.75rem; text-align: center; translate: 0 -50%; color: var(--accent); }
+.steps p { margin: 0 0 0.75rem; font-size: 0.95rem; }
+.steps .note { margin: auto 0 0; }
 .reasons { grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); margin-top: 0.75rem; }
 .more { margin: 1.25rem 0 0; }
 tr.yours { background: color-mix(in oklab, var(--accent) 10%, transparent); box-shadow: -0.75rem 0 0 color-mix(in oklab, var(--accent) 10%, transparent); }
@@ -79,6 +82,8 @@ footer p { margin: 0 0 0.5rem; }
 
 @media (max-width: 60rem) {
   .hero, .pair { grid-template-columns: minmax(0, 1fr); }
+  .steps { grid-template-columns: minmax(0, 1fr); }
+  .steps li + li::before { content: "↓"; left: 0; right: 0; top: -0.875rem; width: auto; }
   .hero picture { order: -1; max-width: 34rem; }
 }
 @media (max-width: 40rem) {

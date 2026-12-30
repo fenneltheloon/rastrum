@@ -56,7 +56,7 @@ scripts/readme-images.sh
 ```
 
 Its quick start has a note on what the latest release lacks. Remove or update
-the note with each release. The main page of the website says the same when a release
+the note with each release. The website's page of downloads says the same when a release
 has no desktop editor (`website/build.py`).
 
 = Making a release
@@ -92,7 +92,7 @@ the release's files), or releases a commit that has no tag yet: give the tag
 and the commit, and the workflow creates both the tag and the release. A tag
 made that way does not start the two #emph[Publish] workflows.
 
-+ The #emph[Website] workflow builds the #cross-link("/design/website.typ")[main page] again, with the
++ The #emph[Website] workflow builds the #cross-link("/design/website.typ")[website] again, with the
   new release's downloads.
 
 The release has everything or is not made: if one installer fails, the

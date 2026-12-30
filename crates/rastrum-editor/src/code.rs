@@ -677,13 +677,16 @@ impl<'a, Message> Widget<Message, Theme, Renderer> for CodeEditor<'a, Message> {
                     quad(r, b, c.text, 0.0);
                 }
             }
+            // The software renderer cuts such a text only where its clip reaches
+            // past the layer, which cuts it in any case.
+            let past = clip.expand(1.0);
             for s in &state.lines {
                 let y = bounds.y + s.line as f32 * m.line - self.scroll.y;
                 let digits = (s.line + 1).to_string();
                 let x = area.x - 12.0 - digits.len() as f32 * m.digit * SMALL;
                 // Text of no bounded size is cut off after its first letter.
                 let number = text::Text { bounds: Size::new(200.0, m.line), size: Pixels(m.size * SMALL), ..text_of(digits, m.font, m.size, m.line) };
-                r.fill_text(number, Point::new(x, y), if s.line == current { c.text } else { c.muted.scale_alpha(0.75) }, clip);
+                r.fill_text(number, Point::new(x, y), if s.line == current { c.text } else { c.muted.scale_alpha(0.75) }, past);
                 if let Some(clip) = area.intersection(&clip) {
                     r.fill_paragraph(&s.paragraph, Point::new(area.x - self.scroll.x, y), c.text, clip);
                 }

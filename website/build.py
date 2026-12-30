@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fills in the main page: its examples, and the downloads of the latest release.
+"""Fills in the main site's pages: the examples, and the downloads of the latest release.
 
     python3 website/build.py OUT [--release release.json]
 
@@ -138,8 +138,12 @@ def latest_release(file):
         return json.load(answer)
 
 
-def downloads(release, docs):
-    version = html.escape(release["tag_name"].removeprefix("v"))
+def release_version(release):
+    return html.escape(release["tag_name"].removeprefix("v"))
+
+
+def downloads(release, docs, sketch):
+    version = release_version(release)
     urls = {asset["name"]: asset["browser_download_url"] for asset in release["assets"]}
     notes = html.escape(release["html_url"])
 
@@ -166,7 +170,7 @@ def downloads(release, docs):
     if has_editor:
         intro = f"Version {version}. The desktop editor needs nothing else, and can set up the <code>rastrum</code> command, the Typst package, fonts and your other editors. The installers are not signed yet, so your system warns about them: <a href=\"{docs}/getting-started/installation.html\">how to install</a>."
     else:
-        intro = f"Version {version} has the <code>rastrum</code> command, with everything built in. This page shows what the next release can do: the desktop editor, importing, MusicXML and MIDI export, and the notation in several of the examples are not in this version yet. Until then you can <a href=\"{docs}/getting-started/installation.html\">build them from the source</a>, or use the playground."
+        intro = f"Version {version} has the <code>rastrum</code> command, with everything built in. The desktop editor, importing, MusicXML and MIDI export, and the notation in several of the main page’s examples come with the next release. Until then you can <a href=\"{docs}/getting-started/installation.html\">build them from the source</a>, or use the <a href=\"{sketch}\">playground</a>."
     head = "<th>System</th>" + ("<th>Desktop editor</th>" if has_editor else "") + "<th>Terminal</th>"
     body = "\n".join(
         f'      <tr data-system="{system}"><th scope="row">{title}' + (f' <span class="note">{hint}</span>' if hint else "") + "</th>"
@@ -210,7 +214,9 @@ def main():
     github = f"https://github.com/{REPOSITORY}"
     horn = png_size(out / "images/passacaglia-horn.png")
     editor = png_size(out / "images/desktop-editor-light.png")
+    release = latest_release(options.release)
     values = {
+        "version": release_version(release),
         "docs": options.docs,
         "sketch": options.sketch,
         "github": github,
@@ -224,11 +230,17 @@ def main():
         "cue-example": cue_example(options.docs),
         "control-examples": control_examples(options.docs),
         "typst-examples": typst_examples(options.docs),
-        "downloads": downloads(latest_release(options.release), options.docs),
+        "downloads": downloads(release, options.docs, options.sketch),
     }
-    for page in ("index.html", "404.html"):
-        text = re.sub(r"\{\{([\w-]+)\}\}", lambda m: str(values[m[1]]), (HERE / "main" / page).read_text())
-        (out / page).write_text(text)
+    def fill(text):
+        return re.sub(r"\{\{([\w-]+)\}\}", lambda m: str(values[m[1]]), text)
+
+    # The parts that every page has, and the pages.
+    for part in ("header", "footer"):
+        values[part] = fill((HERE / f"main/{part}.html").read_text().rstrip())
+    for page, file in (("index", "index.html"), ("404", "404.html"), ("download", "download/index.html")):
+        (out / file).parent.mkdir(exist_ok=True)
+        (out / file).write_text(fill((HERE / f"main/{page}.html").read_text()).replace(f'<a href="/{page}/">', f'<a href="/{page}/" aria-current="page">'))
 
 
 if __name__ == "__main__":

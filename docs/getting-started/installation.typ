@@ -7,7 +7,7 @@
 <the-desktop-editor>
 The #cross-link("/integration/desktop-editor.typ")[desktop editor] has your
 files, the source and a live preview in one window. It needs nothing else to be installed, and has
-this documentation for reading offline. Download its installer from the #link("https://rastrum-engraver.org/#download")[website] or the
+this documentation for reading offline. Download its installer from the #link("https://rastrum-engraver.org/download/")[website] or the
 #link("https://github.com/fenneltheloon/rastrum/releases/latest")[latest release],
 which lists them by system. The names say the version, the system and the processor:
 

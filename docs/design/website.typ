@@ -8,7 +8,7 @@ The website has three addresses, and each is a folder of files:
 #table(
   columns: 3,
   table.header([Address], [What it is], [Source]),
-  [#link("https://rastrum-engraver.org")[`rastrum-engraver.org`]], [the main page, with the downloads], [`website/main`],
+  [#link("https://rastrum-engraver.org")[`rastrum-engraver.org`]], [the main page and the downloads], [`website/main`],
   [#link("https://docs.rastrum-engraver.org")[`docs.rastrum-engraver.org`]], [this book], [`docs`],
   [#link("https://sketch.rastrum-engraver.org")[`sketch.rastrum-engraver.org`]], [the playground], [`website/sketch`],
 )
@@ -20,9 +20,9 @@ are in `website/shared`. The colors are those of the
 = What it knows about visitors
 <website-privacy>
 Nothing. The site sets no cookies, loads nothing from other servers and has no
-statistics, and its web server keeps no log of requests. The download button
+statistics, and its web server keeps no log of requests. The page of downloads
 finds the visitor's system and processor in the browser itself
-(`website/main/main.js`), and picks from the links that are already in the page.
+(`website/main/download.js`), and picks from the links that are already in the page.
 Each page is sent with a content security policy that keeps the browser from
 asking any other server. The button in the header switches between the system's theme, the light one
 and the dark one (`website/shared/theme.js`). Pages open with the system's
@@ -38,8 +38,9 @@ scripts/build-website.sh main      # only the main page: needs just Python
 python3 -m http.server -d target/website/main
 ```
 
-`website/build.py` fills in the main page. It asks GitHub for the latest release
-and writes a table of the files that release has. The page's button takes the
+`website/build.py` fills in the pages: `index.html`, `download.html`, which becomes `/download/`, and
+`404.html`, with the `header.html` and `footer.html` they share. It asks GitHub for the latest release
+and writes a table of the files that release has. The button above the table takes the
 desktop editor when there is one for the visitor's system, and the `rastrum`
 command otherwise. The names of the files are those of
 #cross-link("/design/releasing.typ", reference: <names-of-the-files>)[Releasing]: if they change,
@@ -56,9 +57,6 @@ scripts/website-examples.sh
 ```
 
 `scripts/website-fonts.sh` makes the fonts, from `assets/fonts`.
-
-The times in the section on speed are those of
-#cross-link("/integration/live-preview.typ", reference: <what-it-costs>)[What it costs]. When you measure them again, change both.
 
 = Publishing it
 <publishing-the-website>

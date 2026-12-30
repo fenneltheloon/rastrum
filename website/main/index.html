@@ -14,24 +14,9 @@
 <link rel="stylesheet" href="shared/rastrum.css">
 <link rel="stylesheet" href="main.css">
 <script src="shared/theme.js"></script>
-<script src="main.js" type="module"></script>
 </head>
 <body>
-<header class="site-header">
-  <a class="logo" href="/">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="logo/rastrum-logo-compact-dark.svg">
-      <img src="logo/rastrum-logo-compact.svg" alt="Rastrum" height="34">
-    </picture>
-  </a>
-  <nav aria-label="Main">
-    <a href="{{docs}}">Documentation</a>
-    <a href="{{sketch}}">Playground</a>
-    <a href="{{forum}}">Forum</a>
-    <a class="icon icon-discord" href="{{discord}}" title="Discord" aria-label="Discord"></a>
-    <a class="icon icon-github" href="{{github}}" title="GitHub" aria-label="GitHub"></a>
-  </nav>
-</header>
+{{header}}
 
 <main>
 <section class="hero">
@@ -39,10 +24,10 @@
     <h1>Sheet music, engraved from plain text</h1>
     <p>You type the notes. Rastrum spaces, beams and breaks them into a finished score, following the published practice of music engravers. It is free and open source.</p>
     <p class="actions">
-      <a class="button primary" id="download-button" href="#download">Download</a>
+      <a class="button primary" href="/download/">Download</a>
       <a class="button" href="{{sketch}}">Try it in your browser</a>
     </p>
-    <p class="note" id="download-note"></p>
+    <p class="note">Version {{version}}, for Windows, macOS and Linux</p>
   </div>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="logo/rastrum-logo-plan-dark.svg">
@@ -96,20 +81,19 @@
 
 <section aria-labelledby="speed">
   <h2 id="speed">Fast enough to watch as you type</h2>
-  <p class="text">These are the times for a full orchestral score, the one above, with 16 players and 200 bars. We measured them with <code>rastrum preview</code> on a cloud machine with four 2.1 GHz cores.</p>
-  <div class="table"><table class="times">
-    <tbody>
-      <tr><th scope="row">Opening the score</th><td>420 ms</td></tr>
-      <tr><th scope="row">After changing a note</th><td>110 ms</td></tr>
-      <tr><th scope="row">After adding a comment</th><td>40 ms</td></tr>
-    </tbody>
-  </table></div>
-  <h3>What makes it possible</h3>
+  <div class="text">
+    <p>A score goes from source to page in five steps, and Rastrum remembers the result of each. When you change a note, a step runs again only for the pieces that the change reaches.</p>
+  </div>
+  <ol class="steps">
+    <li><h3>Parse</h3><p>The files become a syntax tree.</p><p class="note">Again when a file changes</p></li>
+    <li><h3>Evaluate</h3><p>The tree becomes music: staves, voices and notes.</p><p class="note">One part at a time</p></li>
+    <li><h3>Lay out</h3><p>The notes are spaced and broken into systems.</p><p class="note">One movement at a time</p></li>
+    <li><h3>Draw</h3><p>Every sign gets its place and shape.</p><p class="note">One system at a time</p></li>
+    <li><h3>Typeset</h3><p>Typst sets the systems on pages and writes the file.</p><p class="note">Reuses each unchanged system</p></li>
+  </ol>
   <dl class="ways reasons">
-    <div><dt>Only the changes are done again</dt><dd>Rastrum remembers the result of each step, from reading the source to drawing the page. It uses <a href="https://github.com/typst/comemo">comemo</a>, the library that makes Typst itself fast.</dd></div>
-    <div><dt>Players are read one by one</dt><dd>A new note in the first violins leaves the other 15 players as they were, except where one has a cue from them.</dd></div>
-    <div><dt>Each system is drawn by itself</dt><dd>Spacing the whole movement is quick. Only the systems that come out different are drawn again, and the preview loads only their pages.</dd></div>
-    <div><dt>It is all one program</dt><dd>The engraver is compiled Rust with Typst built in, so nothing has to start up or pass files along. The piano example above is a PDF in about 50 ms.</dd></div>
+    <div><dt>Compared by content</dt><dd>A step looks at the music itself, not at where it stands in the file. A new comment or blank line moves the notes in the source, and nothing is laid out again.</dd></div>
+    <div><dt>The same foundation as Typst</dt><dd>The remembering is done by <a href="https://github.com/typst/comemo">comemo</a>, the library that Typst is built on. The engraver is compiled Rust with Typst built in, so it is one program from source to PDF.</dd></div>
   </dl>
   <p class="more"><a href="{{docs}}/integration/live-preview.html">How the live preview works</a></p>
 </section>
@@ -132,11 +116,6 @@
   </dl>
 </section>
 
-<section aria-labelledby="download">
-  <h2 id="download">Download</h2>
-{{downloads}}
-</section>
-
 <section aria-labelledby="community">
   <h2 id="community">Learn it, and talk about it</h2>
   <dl class="ways">
@@ -148,9 +127,6 @@
 </section>
 </main>
 
-<footer>
-  <p>This site sets no cookies and collects no data. Your browser itself works out which download fits your computer, and tells nobody.</p>
-  <p>Rastrum is licensed under <a href="{{github}}/blob/main/LICENSE">Apache-2.0</a>. Its fonts, Bravura and Noto, are under the SIL Open Font License.</p>
-</footer>
+{{footer}}
 </body>
 </html>
