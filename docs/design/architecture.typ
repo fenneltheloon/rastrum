@@ -169,6 +169,7 @@ exists.
   [`services/bug-reports`], [#cross-link("/design/bug-reports.typ")[The service] that files the desktop editor's bug reports on GitHub.],
   [`editors`], [Editor extensions, the tree-sitter grammar and the TextMate grammar. The package's Sublime syntax is generated from the TextMate one.],
   [`docs`], [This book.],
+  [`website`], [#cross-link("/design/website.typ")[The website]: the main page, the playground, and the web server's configuration.],
   [`assets/logo`], [#cross-link("/design/logo.typ")[The logo], as SVG.],
 )
 

@@ -1,0 +1,11 @@
+<span class="c-keyword">#key</span>(<span class="c-type">d</span>, <span class="c-type">major</span>)
+<span class="c-keyword">#time</span>(<span class="c-number">4/4</span>)
+
+<span class="c-keyword">#part</span>(<span class="c-type">violin</span>, <span class="c-type">name</span>: <span class="c-string">""</span>)[
+  <span class="c-type">d</span><span class="c-number">4</span><span class="c-keyword">-p</span> <span class="c-keyword">#slur</span>(<span class="c-type">dashed</span>, <span class="c-type">height</span>: <span class="c-number">2</span>)[ <span class="c-type">f</span> <span class="c-type">a</span> <span class="c-type">g</span> ] <span class="c-operator">|</span>
+  <span class="c-keyword">#note</span>(<span class="c-type">scale</span>: <span class="c-number">0.7</span>)[ <span class="c-type">f</span><span class="c-number">8</span> <span class="c-type">g</span> ] <span class="c-type">a</span><span class="c-number">4</span> <span class="c-keyword">#accent</span>(<span class="c-type">scale</span>: <span class="c-number">1.5</span>)
+  <span class="c-keyword">#stem</span>(<span class="c-type">up</span>, <span class="c-type">length</span>: <span class="c-number">5</span>)[<span class="c-type">b</span><span class="c-number">4</span>] <span class="c-type">a</span> <span class="c-operator">|</span>
+  <span class="c-keyword">#beam</span>(<span class="c-type">thickness</span>: <span class="c-number">0.7</span>, <span class="c-type">color</span>: <span class="c-type">blue</span>)[ <span class="c-type">g</span><span class="c-number">8</span> <span class="c-type">f</span> <span class="c-type">e</span> <span class="c-type">d</span> ]
+  <span class="c-keyword">#accidental</span>(<span class="c-type">brackets</span>: <span class="c-number">true</span>)[<span class="c-type">c</span><span class="c-number">s2</span>] <span class="c-operator">|</span>
+  <span class="c-type">d</span><span class="c-number">1</span> <span class="c-keyword">#fermata</span>(<span class="c-type">dy</span>: <span class="c-number">-0.5</span>, <span class="c-type">color</span>: <span class="c-type">red</span>) <span class="c-operator">|.</span>
+]

@@ -162,24 +162,24 @@ its music alone, the next edit to it draws all of its systems once more.
 
 == What it costs
 <what-it-costs>
-For the full score of `examples/passacaglia` (16 players, 200 bars, 30 systems on
-10 pages; see #cross-link("/guide/large-project.typ")[A large project]), on a
-cloud machine:
+For the full score of `examples/passacaglia` (16 players, 200 bars, 17 systems on
+8 pages; see #cross-link("/guide/large-project.typ")[A large project]), the median times on a
+cloud machine with four 2.1 GHz cores:
 
 #table(
   columns: 4,
   table.header([], [First compile], [After editing a note], [After adding a comment]),
   [`rastrum compile`, run again each time],
-  [~300 ms],
-  [~300 ms],
-  [~300 ms],
+  [~480 ms],
+  [~480 ms],
+  [~480 ms],
   [`rastrum watch` (writes the PDF)],
-  [~300 ms],
-  [~90 ms],
-  [~65 ms],
+  [~470 ms],
+  [~140 ms],
+  [~70 ms],
   [`rastrum preview`],
-  [~240 ms],
-  [~60 ms],
+  [~420 ms],
+  [~110 ms],
   [~40 ms],
 )
 

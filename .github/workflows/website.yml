@@ -1,0 +1,70 @@
+# Builds the website: the main page, the book and the playground
+# (scripts/build-website.sh), and on main also publishes it as a container
+# image, ghcr.io/fenneltheloon/rastrum-website, which the server runs. release.yml
+# calls this too, so that the main page has the new release's downloads. See
+# docs/design/website.typ.
+name: Website
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - "website/**"
+      - "scripts/build-website.sh"
+      - "scripts/build-sketch.sh"
+      - ".github/workflows/website.yml"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  SHIROA_VERSION: v0.4.0-rc2
+  IMAGE: ghcr.io/fenneltheloon/rastrum-website
+
+jobs:
+  # Of the pull requests, only the first in line is checked.
+  turn:
+    uses: ./.github/workflows/pr-turn.yml
+
+  website:
+    needs: turn
+    if: needs.turn.outputs.mine == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      # The website is always of main, also after a release.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.turn.outputs.ref || 'main' }}
+
+      - name: Install shiroa
+        run: |
+          curl -sSfL "https://github.com/Myriad-Dreamin/shiroa/releases/download/$SHIROA_VERSION/shiroa-x86_64-unknown-linux-gnu.tar.gz" | tar xz -C "$RUNNER_TEMP"
+          sudo install "$RUNNER_TEMP/shiroa-x86_64-unknown-linux-gnu/shiroa" /usr/local/bin/shiroa
+
+      - name: Build
+        run: scripts/build-website.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Build the image
+        run: docker build -f website/Dockerfile -t "$IMAGE:latest" .
+
+      - name: Try it
+        run: |
+          docker run -d --name website -p 8080:80 "$IMAGE:latest"
+          sleep 2
+          for host in rastrum-engraver.org docs.rastrum-engraver.org; do
+            curl -sSf --retry 5 --retry-all-errors -H "Host: $host" http://localhost:8080/ | grep -q '<title>'
+          done
+
+      - name: Publish the image
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref_type == 'tag')
+        run: |
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push "$IMAGE:latest"

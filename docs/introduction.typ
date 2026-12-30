@@ -11,7 +11,7 @@
 Rastrum is a music markup language and an engraver. You write music as plain
 text, and Rastrum lays it out with the care of a hand-engraved score: SMuFL
 glyphs from the Bravura font, optical spacing, automatic beaming, collision
-avoidance and a style system with well over a hundred settings.
+avoidance and a style system with more than 550 settings.
 
 ```rastrum
 #set info(title: [Minuet in G])
@@ -39,6 +39,10 @@ and Typst sets the text and the pages. That gives you four ways to use it:
 
 You need not start from nothing: `rastrum import` turns #cross-link("/integration/musicxml.typ", reference: <musicxml-import>)[MusicXML]
 and #cross-link("/integration/midi.typ", reference: <midi-import>)[MIDI] files into source you can edit.
+
+The #link("https://rastrum-engraver.org")[website] has the downloads, and a
+#link("https://sketch.rastrum-engraver.org")[playground] to try Rastrum in the browser. Ask questions and
+share scores in the #link("https://github.com/fenneltheloon/rastrum/discussions")[forum].
 
 = How this book is organised
 <how-this-book-is-organised>

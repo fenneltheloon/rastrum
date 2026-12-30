@@ -1,0 +1,9 @@
+#key(f, major)
+#time(4/4)
+#tempo(4=132)[Medium swing]
+
+#part(voice, name: "")[
+  #chords[ F7 s1 | Bb7 s1 | Gm7 s2 C7b9 s2 | F6 s1 ]
+  |: c8 a f af~ af2 | b8 af f d f2 |
+  b4 d8 f~ f e d b | #slashes :|
+]
