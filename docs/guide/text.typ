@@ -137,6 +137,10 @@ Any other Typst `text()` argument may be given too, written as a Typst value:
 `region`, `features`, `ligatures` and `number-type`. For example
 `#markup(font: "Noto Sans", tracking: 0.5pt)[espr.]`.
 
+Your own functions work in markup too: define them in a
+#cross-link("/guide/typst-blocks.typ")[block of Typst] in the score. Such a block
+(#raw("c4^```typst _dolce_```")) can also stand in the place of `#markup[…]`.
+
 If the markup itself has an error (an unknown function, an unclosed
 bracket), Typst reports it when the score is typeset.
 

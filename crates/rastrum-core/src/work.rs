@@ -419,6 +419,7 @@ impl Draft {
             style: self.style.clone(),
             scopes: vec![crate::base_rules(wd)],
             movements: vec![],
+            typst: vec![],
             diagnostics: vec![],
             long_bars: vec![],
         };

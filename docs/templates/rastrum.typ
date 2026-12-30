@@ -67,10 +67,14 @@
   let part = st.at("layout", default: (:)).at("template", default: "score") == "parts"
   let border = p.at("part-name-border", default: true)
   let rules = rastrum._scope-rules(data, 0)
-  let tb = if p.at("title-block") { rastrum.title-block(data.header, style: st, rules: rules, scope: scope, part-name: part, border: border, fit: rastrum._title-fit(data, scope: scope)) } else { none }
+  // What the score's blocks of Typst define, and what they show.
+  let own = scope
+  let scope = rastrum.typst-scope(data, scope: own)
+  let texted = data + (texts: rastrum._typst-blocks(data, own, none, paged: false))
+  let tb = if p.at("title-block") { rastrum.title-block(data.header, style: st, rules: rules, scope: scope, part-name: part, border: border, fit: rastrum._title-fit(texted, scope: scope)) } else { none }
   let cw = if args.width == auto {
     let title = if tb != none { measure(text(font: rastrum._fonts(st, "body"), size: 10pt, tb)).width } else { 0pt }
-    calc.max(rastrum._page-fit(data, page-breaks: false, scope: scope).min, title)
+    calc.max(rastrum._page-fit(texted, page-breaks: false, scope: scope).min, title)
   } else { args.width - ml - mr - if binding != "none" { gutter } else { 0pt } }
   let ch = if args.height == auto { float.inf * 1pt } else { args.height - mt - mb }
   let numbers = p.at("page-numbers")
@@ -92,6 +96,8 @@
     data + (
       systems: data.systems.slice(a, b),
       movements: mvs.filter(m => last or m.first_system != b).map(m => m + (first_system: m.first_system - a)),
+      // (Those of a movement go with it.)
+      typst: data.at("typst", default: ()).filter(t => "defs" in t or "movement" in t or (t.at("place", default: none) == "start" and a == 0) or last),
     )
   }
   let body(a, b, first) = block(width: cw, {
@@ -99,14 +105,14 @@
     // (The book's theme centres frames; a short last system starts at the left.)
     set align(left)
     if first and tb != none { tb }
-    rastrum.render-systems(slice(a, b), scope: scope, divider-outset: calc.min(ml, mr) / 2)
+    rastrum.render-systems(slice(a, b), scope: own, divider-outset: calc.min(ml, mr) / 2)
   })
   let fits(a, b, first) = measure(body(a, b, first)).height <= ch
   let breaks-before(i) = mvs.any(m => m.first_system == i and m.start in ("page", "odd-page"))
   // Pages whose systems move apart to fill them come from the package.
   let filled = ch != float.inf * 1pt and p.at("justify") != "none" and st.layout.template != "blank"
   let pages = if filled {
-    rastrum.render-systems(data, page-breaks: true, split: true, scope: scope, divider-outset: calc.min(ml, mr) / 2, title: tb)
+    rastrum.render-systems(data, page-breaks: true, split: true, scope: own, divider-outset: calc.min(ml, mr) / 2, title: tb)
       .enumerate()
       .map(((k, music)) => block(width: cw, height: ch, { set align(left); if k == 0 { tb }; music }))
   } else { () }

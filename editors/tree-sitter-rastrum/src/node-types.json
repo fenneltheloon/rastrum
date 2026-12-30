@@ -186,6 +186,10 @@
           "named": true
         },
         {
+          "type": "typst_block",
+          "named": true
+        },
+        {
           "type": "word",
           "named": true
         }
@@ -293,6 +297,10 @@
           "named": true
         },
         {
+          "type": "typst_block",
+          "named": true
+        },
+        {
           "type": "word",
           "named": true
         }
@@ -397,6 +405,10 @@
         },
         {
           "type": "tie",
+          "named": true
+        },
+        {
+          "type": "typst_block",
           "named": true
         },
         {
@@ -667,6 +679,10 @@
           "named": true
         },
         {
+          "type": "typst_block",
+          "named": true
+        },
+        {
           "type": "word",
           "named": true
         }
@@ -806,6 +822,10 @@
         },
         {
           "type": "tuple",
+          "named": true
+        },
+        {
+          "type": "typst_block",
           "named": true
         },
         {
@@ -1098,6 +1118,10 @@
           "named": true
         },
         {
+          "type": "typst_block",
+          "named": true
+        },
+        {
           "type": "word",
           "named": true
         }
@@ -1169,6 +1193,25 @@
         },
         {
           "type": "word",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "typst_block",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "typst_code",
+          "named": true
+        },
+        {
+          "type": "typst_fence",
           "named": true
         }
       ]
@@ -1378,6 +1421,14 @@
   },
   {
     "type": "transform",
+    "named": true
+  },
+  {
+    "type": "typst_code",
+    "named": true
+  },
+  {
+    "type": "typst_fence",
     "named": true
   },
   {

@@ -6672,6 +6672,11 @@ fn named_dynamics(texts: &[TextItem], scale: f64) -> BTreeMap<String, InlineGlyp
     names.into_iter().map(|d| (d.to_string(), inline_dynamic(d, scale))).collect()
 }
 
+/// The dynamics named in a block of Typst (`#mf`).
+pub(crate) fn dynamics_in(code: &str, scale: f64) -> BTreeMap<String, InlineGlyphs> {
+    markup_dynamics(code).into_iter().map(|d| (d.to_string(), inline_dynamic(d, scale))).collect()
+}
+
 fn markup_style(m: &Markup) -> &'static str {
     match (m.italic.unwrap_or(false), m.bold.unwrap_or(false)) {
         (true, true) => "bold-italic",

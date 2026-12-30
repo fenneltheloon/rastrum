@@ -839,7 +839,7 @@ impl<'l> Parser<'l> {
         let sel_span = self.g(sel_start, sel_end);
         let body_span = self.g(body_at, body_at + body.len());
         // As the package applies it: a text element's rule to a labelled box.
-        let checked = |before: String, after: &'static str| TypstSource { kind: TypstKind::Rule, span: body_span, before, code: body.clone(), after };
+        let checked = |before: String, after: &'static str| TypstSource { kind: TypstKind::Rule, span: body_span, before, code: body.clone(), after, dir: String::new(), sees: usize::MAX };
         if sel.is_empty() || sel.starts_with(['"', '<']) || r::TYPST_SELECTORS.iter().any(|t| sel == *t || sel.starts_with(&format!("{t}.")) || sel.starts_with(&format!("{t}("))) || head == "regex" {
             self.sources.typst.push(checked(if sel.is_empty() { "#show: ".into() } else { format!("#show {sel}: ") }, "\nx"));
             return Some(Rule { kind: RuleKind::Show, element: String::new(), selector: sel, fields: vec![], body, span });

@@ -10,7 +10,7 @@ Everything that structures a file is a command, written as in Typst:
 the content in square brackets is text (header fields) or music and other
 commands (blocks).
 
-```text
+````text
 // comment
 #key(d, major)                                  score-wide key
 #time(3/4)                                      score-wide meter
@@ -40,13 +40,17 @@ commands (blocks).
 #movement(handle, title: "Full name")[          one movement: what the top level holds
   #part(cello)[ #include "parts/cello/2.ras" ]  its players; anyone else is tacet
 ]
+```typst                                        a block of Typst, typeset where it is written;
+#let soft(it) = text(gray, it)                  its definitions can be used in all the
+= Notes                                         score's markup and rules
+```
 #set score(page: (…), info: (…), …)             full-score settings
 #set part(page: (…), info: (…), …)              settings for every part score
 #show score: it => { show …; it }               show rules for the full score
 #show part: it => { show …; it }                show rules for every part score
 #set part(@horn1, …)                            settings for one part score
 #set part(@oboe, @horn1, …)                     only these parts get part scores
-```
+````
 
 = Structural commands
 <structural-commands>
@@ -144,6 +148,8 @@ always matches the parser; the #cross-link("/reference/commands.typ")[command re
   [hand marks, positions, string and barré lines],
   [`c4^"dolce"` `c4_"pizz."` `c4-"text"`],
   [staff text above, below, placed automatically, attached to the note (system text in `#global[ … ]`); Typst markup, see #cross-link("/guide/text.typ")[Staff and system text]],
+  [#raw("c4^```typst _dolce_```")],
+  [the same as `c4^#markup[_dolce_]`, see #cross-link("/guide/typst-blocks.typ")[Typst in a score]],
   [`#markup(options)[text]`],
   [text with options: `placement`, `system`, `align`, `size` and Typst `text()` arguments],
   [`#name`],

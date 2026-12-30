@@ -100,9 +100,9 @@ The transform is any Typst code that a Typst show rule takes: a function
 (`set text(blue)`) or content. A show-set rule ends at its closing
 parenthesis, so music may follow it on the same line; any other transform runs
 to the end of its line, so write the music on the next line. Typst evaluates it on every text it selects, so it may
-use anything in Typst's standard library; in the #cross-link("/integration/typst.typ")[Typst
-package] the `scope:` argument adds your own
-functions.
+use anything in Typst's standard library; and the functions you define in a #cross-link("/guide/typst-blocks.typ")[block of Typst] in
+the score. In the #cross-link("/integration/typst.typ")[Typst
+package], the `scope:` argument adds functions of the document.
 
 Show rules change text only. A rehearsal mark's enclosure, and a bar number's, is part of its text: `#show mark: set text(fill: red)` colours the letter and its circle, and `#show mark: rotate.with(-10deg)` turns both. To draw your own frame instead, set `enclosure: none` and wrap the mark in a show rule, `#show mark: box.with(stroke: 0.6pt, inset: 2pt, radius: 2pt)`. 
 

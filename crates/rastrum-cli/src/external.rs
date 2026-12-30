@@ -98,14 +98,19 @@ fn cache_dir() -> PathBuf {
     if let Some(d) = env("RASTRUM_CACHE_DIR") {
         return d;
     }
-    let base = if cfg!(target_os = "windows") {
+    system_cache_dir().unwrap_or_else(std::env::temp_dir).join("rastrum")
+}
+
+/// The system's cache folder.
+fn system_cache_dir() -> Option<PathBuf> {
+    let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    if cfg!(target_os = "windows") {
         env("LOCALAPPDATA")
     } else if cfg!(target_os = "macos") {
         env("HOME").map(|h| h.join("Library/Caches"))
     } else {
         env("XDG_CACHE_HOME").or_else(|| env("HOME").map(|h| h.join(".cache")))
-    };
-    base.unwrap_or_else(std::env::temp_dir).join("rastrum")
+    }
 }
 
 /// The Rastrum package (as `@local` and `@preview`) and the bundled fonts,
@@ -174,6 +179,15 @@ fn user_package_dir() -> Option<PathBuf> {
     data.map(|d| d.join("typst").join("packages"))
 }
 
+/// The folders Typst finds packages in: the user's own, and those it
+/// downloaded.
+#[cfg_attr(not(feature = "embed-typst"), allow(dead_code))]
+pub fn package_dirs() -> Vec<PathBuf> {
+    let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let downloaded = env("TYPST_PACKAGE_CACHE_PATH").or_else(|| system_cache_dir().map(|d| d.join("typst").join("packages")));
+    user_package_dir().into_iter().chain(downloaded).collect()
+}
+
 #[cfg(unix)]
 fn link(target: &Path, at: &Path) -> std::io::Result<()> {
     std::os::unix::fs::symlink(target, at)
@@ -187,6 +201,16 @@ fn link(target: &Path, at: &Path) -> std::io::Result<()> {
 #[cfg(not(any(unix, windows)))]
 fn link(_: &Path, _: &Path) -> std::io::Result<()> {
     Err(std::io::ErrorKind::Unsupported.into())
+}
+
+#[cfg(not(windows))]
+fn link_file(target: &Path, at: &Path) -> std::io::Result<()> {
+    link(target, at)
+}
+
+#[cfg(windows)]
+fn link_file(target: &Path, at: &Path) -> std::io::Result<()> {
+    std::os::windows::fs::symlink_file(target, at)
 }
 
 /// The `--package-path` to give Typst: the Rastrum package, and beside it
@@ -321,7 +345,7 @@ pub fn needs_system_fonts(data: &serde_json::Value) -> bool {
             _ => false,
         }
     }
-    let risky = ["font", "$", "`", "sym.", "emoji", "raw(", "math.", "#show"];
+    let risky = ["font", "$", "`", "sym.", "emoji", "raw(", "math.", "#show", "import"];
     walk(data, &mut |s: &str| risky.iter().any(|r| s.contains(r)) || s.chars().any(|c| !c.is_whitespace() && !c.is_control() && !chars.contains(&c)))
 }
 
@@ -340,6 +364,8 @@ pub struct Job {
     main: PathBuf,
     /// The scratch folder this job wrote, if any.
     owned: Option<PathBuf>,
+    /// The score's folder, whose files the scratch folder links to.
+    project: Option<PathBuf>,
     /// The pages as SVG, once typeset.
     svgs: OnceLock<Result<Vec<String>, String>>,
     /// Load the system's fonts (see [`needs_system_fonts`]).
@@ -362,10 +388,12 @@ impl Drop for Job {
 impl Job {
     /// A document made by rastrum: `main` and its `files` (paths from the
     /// root, like `/__rastrum__.json`), written to a scratch folder that is
-    /// the document's root.
-    pub fn generated(main: &str, files: Vec<(String, Vec<u8>)>) -> Result<Job, String> {
+    /// the document's root. With Typst code of the score's in `folders` of
+    /// its folder `project`, that has links to the project's files, for what
+    /// the code imports and reads.
+    pub fn generated(main: &str, files: Vec<(String, Vec<u8>)>, folders: &[String], project: &Path) -> Result<Job, String> {
         let root = scratch()?;
-        let job = Job { main: root.join("__main__.typ"), root: root.clone(), owned: Some(root.clone()), svgs: OnceLock::new(), system_fonts: true, on_package_error: None, booklet: false };
+        let job = Job { main: root.join("__main__.typ"), root: root.clone(), owned: Some(root.clone()), project: (!folders.is_empty()).then(|| project.to_path_buf()), svgs: OnceLock::new(), system_fonts: true, on_package_error: None, booklet: false };
         let write = |rel: &str, data: &[u8]| -> Result<(), String> {
             let p = root.join(rel.trim_start_matches('/'));
             if let Some(d) = p.parent() {
@@ -377,12 +405,15 @@ impl Job {
         for (rel, data) in files {
             write(&rel, &data)?;
         }
+        if !folders.is_empty() {
+            link_project(&root, project, folders)?;
+        }
         Ok(job)
     }
 
     /// A Typst document of the user's.
     pub fn document(root: PathBuf, main: PathBuf) -> Job {
-        Job { root, main, owned: None, svgs: OnceLock::new(), system_fonts: true, on_package_error: None, booklet: false }
+        Job { root, main, owned: None, project: None, svgs: OnceLock::new(), system_fonts: true, on_package_error: None, booklet: false }
     }
 
     /// Typeset without the system's fonts, which the document does not need.
@@ -507,7 +538,7 @@ impl Job {
                 eprintln!("{stderr}");
             }
             Ok(())
-        } else if let Some(explained) = self.on_package_error.as_ref().filter(|_| stderr.contains("@local/rastrum:")).and_then(|f| f()) {
+        } else if let Some(explained) = self.on_package_error.as_ref().filter(|_| stderr.contains("@local/rastrum:") || stderr.contains(crate::EVALUATOR)).and_then(|f| f()) {
             Err(explained)
         } else if stderr.is_empty() {
             Err(format!("`{}` failed ({})", typst.display(), output.status))
@@ -524,6 +555,11 @@ impl Job {
         let files = inputs
             .iter()
             .filter_map(|p| p.as_str().map(PathBuf::from))
+            // (Links to the score's files.)
+            .map(|p| match (&self.owned, &self.project) {
+                (Some(o), Some(dir)) => p.strip_prefix(o).ok().map(|rel| dir.join(rel)).filter(|p| p.is_file()).unwrap_or(p),
+                _ => p,
+            })
             .filter(|p| self.owned.as_ref().is_none_or(|o| !p.starts_with(o)))
             .filter(|p| support.is_none_or(|s| !p.starts_with(s)));
         crate::watch::depend_on(files);
@@ -575,44 +611,83 @@ impl Job {
     }
 }
 
+/// Make the files of `project` readable from the document root `root`: links
+/// to what is in it and in its `folders`, which are folders in `root` too, as
+/// rastrum writes files of its own into them.
+fn link_project(root: &Path, project: &Path, folders: &[String]) -> Result<(), String> {
+    let project = std::fs::canonicalize(project).map_err(|e| format!("cannot read {}: {e}", project.display()))?;
+    // Every folder on the way to one with Typst code.
+    let mut dirs = std::collections::BTreeSet::from([PathBuf::new()]);
+    for f in folders.iter().filter(|f| !f.starts_with("..")) {
+        dirs.extend(Path::new(f).ancestors().map(Path::to_path_buf));
+    }
+    for d in &dirs {
+        let at = root.join(d);
+        std::fs::create_dir_all(&at).map_err(|e| format!("cannot create {}: {e}", at.display()))?;
+        for e in std::fs::read_dir(project.join(d)).into_iter().flatten().flatten() {
+            let to = at.join(e.file_name());
+            if dirs.contains(&d.join(e.file_name())) || to.exists() {
+                continue;
+            }
+            let from = e.path();
+            // Without links, files are copied.
+            let _ = if from.is_dir() { link(&from, &to) } else { link_file(&from, &to).or_else(|_| std::fs::copy(&from, &to).map(drop)) };
+        }
+    }
+    Ok(())
+}
+
 /// The Typst errors of each piece of markup (see `markup_errors_all` in
 /// main), checked with the installed Typst: each piece is a file of its own,
 /// all included by one document. Typst stops at the first piece that fails,
 /// so that piece is set aside and the rest checked again, until they pass.
 /// `None` if Typst cannot be run (typesetting reports it).
 #[cfg_attr(feature = "embed-typst", allow(dead_code))]
-pub fn markup_errors(queries: &[(String, Vec<String>)]) -> Option<Vec<Vec<crate::MarkupError>>> {
+pub(crate) fn markup_errors(queries: &[crate::MarkupQuery], project: &Path) -> Option<Vec<Vec<crate::MarkupError>>> {
     let mut out = vec![vec![]; queries.len()];
     if queries.is_empty() {
         return Some(out);
     }
     let Ok(root) = scratch() else { return None };
     let _cleanup = Cleanup(root.clone());
+    let modules: std::collections::BTreeMap<&str, &str> = queries.iter().flat_map(|q| &q.modules).map(|(p, t)| (p.as_str(), t.as_str())).collect();
+    let folders: std::collections::BTreeSet<String> = queries
+        .iter()
+        .filter(|q| q.reads)
+        .map(|q| q.dir.clone())
+        .chain(modules.keys().map(|p| p.trim_start_matches('/').rsplit_once('/').map_or(String::new(), |(d, _)| d.to_string())))
+        .collect();
+    if !folders.is_empty() {
+        link_project(&root, project, &folders.into_iter().collect::<Vec<_>>()).ok()?;
+    }
+    let write = |path: &str, text: String| std::fs::write(root.join(path.trim_start_matches('/')), text).ok();
+    for (path, text) in modules {
+        write(path, text.to_string())?;
+    }
+    let path = |i: usize| crate::in_folder(&queries[i].dir, &format!("__rastrum_s{i}.typ"));
     let mut prefixes = vec![];
-    for (i, (text, names)) in queries.iter().enumerate() {
-        let prefix: String = names.iter().map(|n| format!("#let {n} = []\n")).collect();
-        if std::fs::write(root.join(format!("s{i}.typ")), format!("{prefix}{text}")).is_err() {
-            return None;
-        }
+    for (i, q) in queries.iter().enumerate() {
+        let prefix = q.prefix();
+        write(&path(i), format!("{prefix}{}", q.text))?;
         prefixes.push(prefix);
     }
     let mut pending: Vec<usize> = (0..queries.len()).collect();
     while !pending.is_empty() {
-        let main: String = pending.iter().map(|i| format!("#include \"s{i}.typ\"\n")).collect();
-        let job = Job { root: root.clone(), main: root.join("main.typ"), owned: None, svgs: OnceLock::new(), system_fonts: true, on_package_error: None, booklet: false };
+        let main: String = pending.iter().map(|i| format!("#include {}\n", crate::quoted(&path(*i)))).collect();
+        let job = Job { root: root.clone(), main: root.join("__main__.typ"), owned: None, project: None, svgs: OnceLock::new(), system_fonts: true, on_package_error: None, booklet: false };
         if std::fs::write(&job.main, main).is_err() {
             return None;
         }
         let Err(stderr) = job.run_plain(&root.join("out.pdf")) else { break };
         let mut failed = vec![];
         for e in parse_errors(&stderr) {
-            let Some(i) = e.file.rsplit(['/', '\\']).next().and_then(|f| f.strip_prefix('s')?.strip_suffix(".typ")?.parse::<usize>().ok()) else { continue };
+            let Some(i) = e.file.rsplit(['/', '\\']).next().and_then(|f| f.strip_prefix("__rastrum_s")?.strip_suffix(".typ")?.parse::<usize>().ok()) else { continue };
             let (Some(q), Some(prefix)) = (queries.get(i), prefixes.get(i)) else { continue };
-            let text = format!("{prefix}{}", q.0);
+            let text = format!("{prefix}{}", q.text);
             let prefix = prefix.len();
             let start = offset_of(&text, e.line, e.column);
             let end = text[start..].char_indices().nth(e.width).map_or(text.len(), |(o, _)| start + o);
-            let r = start.saturating_sub(prefix).min(q.0.len())..end.saturating_sub(prefix).min(q.0.len());
+            let r = start.saturating_sub(prefix).min(q.text.len())..end.saturating_sub(prefix).min(q.text.len());
             out[i].push((r, e.message, e.hints));
             failed.push(i);
         }

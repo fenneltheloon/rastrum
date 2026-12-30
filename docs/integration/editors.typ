@@ -17,7 +17,10 @@ Typst:
   (`typst/rastrum/rastrum.sublime-syntax`) highlights Rastrum code in Typst
   documents and in this book. The TextMate grammar also marks a command that
   touches the note before it (`c4#p`, `f#text[x]`) as an error, as the
-  compiler does: write `c4 #p`, and `fs #p` for a sharp.
+  compiler does: write `c4 #p`, and `fs #p` for a sharp. In VS Code and the
+  editors with tree-sitter, a #cross-link("/guide/typst-blocks.typ")[block of Typst] in a score is
+  highlighted as Typst, if the editor has a grammar for it (in VS Code, from tinymist).
+  Vim highlights it with its `typst` syntax.
 - #strong[The language server], `rastrum lsp`, which any editor with an LSP client
   can run: errors and warnings as you type with quick fixes, completion with
   snippets and score templates, hovers, inlay hints (bar numbers, pitches,

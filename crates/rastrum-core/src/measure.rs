@@ -289,6 +289,9 @@ pub struct TextRequests {
     pub dynamics: BTreeMap<String, InlineGlyphs>,
     pub style: TextOnly,
     pub staff_space_mm: f64,
+    /// The blocks whose definitions the texts may use (see [`Output::typst`]).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub typst: Vec<crate::embed::TypstOut>,
 }
 
 /// The part of the effective style that text is typeset with, where
@@ -340,7 +343,7 @@ pub fn text_requests(out: &Output, all: bool) -> TextRequests {
         }
         dynamics.extend(sys.dynamics.iter().map(|(k, v)| (k.clone(), v.clone())));
     }
-    TextRequests { texts, scopes: out.scopes.clone(), dynamics, style: TextOnly { text: out.style.text.clone() }, staff_space_mm: out.page.staff_space_mm }
+    TextRequests { texts, scopes: out.scopes.clone(), dynamics, style: TextOnly { text: out.style.text.clone() }, staff_space_mm: out.page.staff_space_mm, typst: out.typst.clone() }
 }
 
 /// True if a text in the default font is as large as its estimate says: plain

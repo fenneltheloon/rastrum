@@ -248,7 +248,7 @@ impl Project {
     /// (see [`with_measured_texts`]).
     fn engrave_measured(&self, opts: &Options) -> Result<rastrum_core::Output, Vec<Diagnostic>> {
         let opts = self.with_music_font(opts);
-        with_measured_texts(&self.src, &|p: &str| self.load(p), &opts)
+        with_measured_texts(&self.src, &|p: &str| self.load(p), &opts, &self.dir())
     }
 
     /// The options with the music font the score asks for, found and loaded
@@ -486,9 +486,10 @@ fn ras_document(project: &Project, opts: &Options) -> Result<Doc, String> {
 /// it measured, so that texts neither collide nor leave gaps. If Typst cannot
 /// measure them (a mistake in the score's markup), the estimates stand:
 /// typesetting the engraving reports what is wrong.
-pub fn with_measured_texts(src: &str, loader: rastrum_core::source::Loader, opts: &Options) -> Result<rastrum_core::Output, Vec<Diagnostic>> {
+/// `dir` is the score's folder, for files its Typst code imports.
+pub fn with_measured_texts(src: &str, loader: rastrum_core::source::Loader, opts: &Options, dir: &Path) -> Result<rastrum_core::Output, Vec<Diagnostic>> {
     let texts = rastrum_core::measure::text_requests(&rastrum_core::outline_project(src, loader, opts)?, false);
-    let extents = if texts.texts.is_empty() { None } else { measure_texts(&texts) };
+    let extents = if texts.texts.is_empty() { None } else { measure_texts(&texts, dir) };
     match extents {
         Some(text_extents) => rastrum_core::engrave_project(src, loader, &Options { text_extents, ..opts.clone() }),
         None => rastrum_core::engrave_project(src, loader, opts),
@@ -496,13 +497,15 @@ pub fn with_measured_texts(src: &str, loader: rastrum_core::source::Loader, opts
 }
 
 /// The extents of texts, in staff spaces, as the package typesets them.
-fn measure_texts(texts: &rastrum_core::measure::TextRequests) -> Option<std::collections::BTreeMap<String, rastrum_core::measure::Extent>> {
+fn measure_texts(texts: &rastrum_core::measure::TextRequests, dir: &Path) -> Option<std::collections::BTreeMap<String, rastrum_core::measure::Extent>> {
     let data = serde_json::to_value(texts).ok()?;
-    let files = vec![("/__texts__.json".to_string(), serde_json::to_vec(&data).ok()?)];
-    let main = format!("#import \"@local/rastrum:{}\": measure-texts\n", bundle::PKG_VERSION)
-        + "#context [#metadata(measure-texts(json(\"/__texts__.json\"))) <rastrum-text-extents>]\n";
+    let mut files = vec![("/__texts__.json".to_string(), serde_json::to_vec(&data).ok()?)];
+    let (evaluators, evaluate, folders) = evaluators(&texts.typst);
+    files.extend(evaluators);
+    let main = format!("#import \"@local/rastrum:{}\": measure-texts\n{}", bundle::PKG_VERSION, evaluate.0)
+        + &format!("#context [#metadata(measure-texts(json(\"/__texts__.json\"), evaluate: {})) <rastrum-text-extents>]\n", evaluate.1);
     if external::active() {
-        let mut job = external::Job::generated(&main, files).ok()?;
+        let mut job = external::Job::generated(&main, files, &folders, dir).ok()?;
         if !external::needs_system_fonts(&data) {
             job = job.without_system_fonts();
         }
@@ -510,14 +513,52 @@ fn measure_texts(texts: &rastrum_core::measure::TextRequests) -> Option<std::col
     }
     #[cfg(feature = "embed-typst")]
     {
-        let mut w = world::RWorld::new(PathBuf::from("."), main, true);
+        let mut w = world::RWorld::new(dir.to_path_buf(), main, true);
         for (path, data) in files {
             w.add_project_file(&path, data);
         }
-        serde_json::from_value(w.query_value("rastrum-text-extents")?).ok()
+        let found = w.query_value("rastrum-text-extents");
+        watch::depend_on(w.dependencies());
+        serde_json::from_value(found?).ok()
     }
     #[cfg(not(feature = "embed-typst"))]
     unreachable!("without embedded Typst, the installed one is always used")
+}
+
+/// What evaluates the code of a score's ```` ```typst ```` blocks: Typst finds
+/// the files that code names from the file that evaluates it, so each folder
+/// with a block has a file of ours that does. Returns the files, the document's
+/// imports of them with the `evaluate:` argument, and the folders.
+fn evaluators(blocks: &[rastrum_core::embed::TypstOut]) -> (Vec<(String, Vec<u8>)>, (String, String), Vec<String>) {
+    let mut dirs: Vec<&str> = blocks.iter().map(|b| b.dir.as_str()).collect();
+    dirs.sort();
+    dirs.dedup();
+    let (mut files, mut imports, mut entries, mut folders) = (vec![], String::new(), String::new(), vec![]);
+    for (i, d) in dirs.into_iter().enumerate() {
+        let path = in_folder(d, EVALUATOR);
+        files.push((path.clone(), b"#let evaluate(code, ..args) = eval(code, ..args)\n".to_vec()));
+        imports.push_str(&format!("#import {}: evaluate as evaluate-{i}\n", quoted(&path)));
+        entries.push_str(&format!("{}: evaluate-{i}, ", quoted(d)));
+        folders.push(d.to_string());
+    }
+    files.dedup();
+    let arg = if folders.is_empty() { "none".to_string() } else { format!("({entries})") };
+    (files, (imports, arg), folders)
+}
+
+/// The file in each folder that evaluates its Typst code.
+const EVALUATOR: &str = "__rastrum_eval__.typ";
+
+/// The path of `file` in folder `dir` of a project, from its root. (Typst
+/// reads nothing outside the root, so a folder beside it is taken as the
+/// root.)
+fn in_folder(dir: &str, file: &str) -> String {
+    if dir.is_empty() || dir.starts_with("..") { format!("/{file}") } else { format!("/{dir}/{file}") }
+}
+
+/// A Typst string.
+fn quoted(s: &str) -> String {
+    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 /// Marks an error message that is already drawn (diagnostics), so it is
@@ -552,15 +593,17 @@ pub fn typeset_with(engraved: &rastrum_core::Output, dir: PathBuf, files: Option
     }
     let json = serde_json::to_vec(&data).map_err(|e| e.to_string())?;
     let system_fonts = !external::active() || external::needs_system_fonts(&data);
-    let main = format!("#import \"@local/rastrum:{}\": engraved-document\n", bundle::PKG_VERSION)
+    let (evaluators, evaluate, folders) = evaluators(&engraved.typst);
+    let main = format!("#import \"@local/rastrum:{}\": engraved-document\n{}", bundle::PKG_VERSION, evaluate.0)
         + "#let data = json(\"/__rastrum__.json\")\n\
                 #let data = data + (systems: data.systems.map(s => s + (svg: read(s.svg, encoding: none))))\n\
-                #engraved-document(data)\n";
+"
+        + &format!("#engraved-document(data, evaluate: {})\n", evaluate.1);
     let mut generated = vec![("/__rastrum__.json".to_string(), json)];
     generated.extend(svgs);
+    generated.extend(evaluators);
     if external::active() {
-        let _ = dir;
-        let mut job = external::Job::generated(&main, generated)?.booklet(engraved.style.page.binding == "booklet");
+        let mut job = external::Job::generated(&main, generated, &folders, &dir)?.booklet(engraved.style.page.binding == "booklet");
         if !system_fonts {
             job = job.without_system_fonts();
         }
@@ -569,7 +612,7 @@ pub fn typeset_with(engraved: &rastrum_core::Output, dir: PathBuf, files: Option
         // takes to report the score's markup errors then.
         let (engraved, files) = (engraved.clone(), FileSnapshot::of(files));
         let explain = move || {
-            let diags = markup_diagnostics(Some(&engraved), &files);
+            let diags = markup_diagnostics(Some(&engraved), &files, &dir);
             (!diags.is_empty()).then(|| format!("{RENDERED}{}", rastrum_core::diagnostic::render_all(&diags, &files, color())))
         };
         return Ok(Doc::External(job.on_package_error(Box::new(explain))));
@@ -582,19 +625,22 @@ pub fn typeset_with(engraved: &rastrum_core::Output, dir: PathBuf, files: Option
 
 #[cfg(feature = "embed-typst")]
 fn typeset_embedded(engraved: &rastrum_core::Output, dir: PathBuf, files: Option<&dyn rastrum_core::diagnostic::Files>, main: String, generated: Vec<(String, Vec<u8>)>) -> Result<Doc, String> {
-    let mut w = world::RWorld::new(dir, main, true);
+    let mut w = world::RWorld::new(dir.clone(), main, true);
     for (path, data) in generated {
         w.add_project_file(&path, data);
     }
-    let errs = match w.compile_raw() {
+    let compiled = w.compile_raw();
+    // The files the score's Typst code imports and reads.
+    watch::depend_on(w.dependencies());
+    let errs = match compiled {
         // A booklet is written as its sheets, ready to print and fold.
         Ok(doc) if engraved.style.page.binding == "booklet" => return Ok(Doc::Paged(doc::impose_booklet(&doc))),
         Ok(doc) => return Ok(Doc::Paged(doc)),
         Err(errs) => errs,
     };
     if let Some(files) = files {
-        if errs.iter().any(|e| w.in_package(e)) {
-            let diags = markup_diagnostics(Some(engraved), files);
+        if errs.iter().any(|e| w.in_score_code(e)) {
+            let diags = markup_diagnostics(Some(engraved), files, &dir);
             if !diags.is_empty() {
                 return Err(format!("{RENDERED}{}", rastrum_core::diagnostic::render_all(&diags, files, color())));
             }
@@ -642,23 +688,34 @@ impl rastrum_core::diagnostic::Files for FileSnapshot {
 /// text and header fields, `text()` arguments, show rules) and report its
 /// errors where it is written. With the score's engraving, markup that is not
 /// in the sources (from `--style`) is checked too, and reported without a
-/// place if nothing else is wrong.
-fn markup_diagnostics(engraved: Option<&rastrum_core::Output>, files: &dyn rastrum_core::diagnostic::Files) -> Vec<Diagnostic> {
+/// place if nothing else is wrong. `dir` is the score's folder.
+fn markup_diagnostics(engraved: Option<&rastrum_core::Output>, files: &dyn rastrum_core::diagnostic::Files, dir: &Path) -> Vec<Diagnostic> {
     use rastrum_core::source::TypstKind;
     let main = files.text("").unwrap_or_default();
     let parsed = rastrum_core::parse(&main, &|p: &str| files.text(p).ok_or_else(|| format!("cannot read `{p}`")));
     let sources = &parsed.sources;
     let texts: Vec<&str> = engraved.iter().flat_map(|e| &e.systems).flat_map(|s| &s.texts).filter(|t| t.markup && !rastrum_core::ast::SymbolKind::is_role(t.role)).map(|t| t.text.as_str()).collect();
     // A system's texts share the dynamics any of them names.
-    let mut names: Vec<String> = sources.typst.iter().filter(|t| t.kind == TypstKind::Text).map(|t| t.code.as_str()).chain(texts.iter().copied()).flat_map(rastrum_core::render::markup_dynamics).map(str::to_string).collect();
+    let mut names: Vec<String> = sources.typst.iter().filter(|t| matches!(t.kind, TypstKind::Text | TypstKind::Block)).map(|t| t.code.as_str()).chain(texts.iter().copied()).flat_map(rastrum_core::render::markup_dynamics).map(str::to_string).collect();
     names.sort();
     names.dedup();
     let mut seen: std::collections::HashSet<&str> = sources.typst.iter().map(|t| t.code.as_str()).collect();
     let unwritten: Vec<&str> = texts.into_iter().filter(|t| seen.insert(t)).collect();
     // All of it checked at once: with an installed Typst, one run.
-    let mut queries: Vec<(String, Vec<String>)> = sources.typst.iter().map(|t| (t.program(), if t.kind == TypstKind::Text { names.clone() } else { vec![] })).collect();
-    queries.extend(unwritten.iter().map(|t| (t.to_string(), names.clone())));
-    let mut results = markup_errors_all(&queries);
+    let modules = definition_modules(&sources.definitions);
+    let mut queries: Vec<MarkupQuery> = sources
+        .typst
+        .iter()
+        .map(|t| MarkupQuery {
+            text: t.program(),
+            names: if matches!(t.kind, TypstKind::Text | TypstKind::Block) { names.clone() } else { vec![] },
+            dir: t.dir.clone(),
+            modules: modules[..sources.definitions_for(t).len()].to_vec(),
+            reads: t.kind == TypstKind::Block,
+        })
+        .collect();
+    queries.extend(unwritten.iter().map(|t| MarkupQuery { text: t.to_string(), names: names.clone(), modules: modules.clone(), ..Default::default() }));
+    let mut results = markup_errors_all(&queries, dir);
     let unwritten = results.split_off(sources.typst.len());
     let mut out: Vec<Diagnostic> = vec![];
     for (t, errors) in sources.typst.iter().zip(results) {
@@ -685,24 +742,60 @@ fn markup_diagnostics(engraved: Option<&rastrum_core::Output>, files: &dyn rastr
 /// message and the hints.
 pub(crate) type MarkupError = (std::ops::Range<usize>, String, Vec<String>);
 
+/// A piece of a score's Typst code to check.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) struct MarkupQuery {
+    pub text: String,
+    /// The dynamics it may name.
+    pub names: Vec<String>,
+    /// The folder its paths are relative to.
+    pub dir: String,
+    /// The definitions it sees, as Typst files: (path from the root, text).
+    pub modules: Vec<(String, String)>,
+    /// It may read files, which can change.
+    pub reads: bool,
+}
+
+impl MarkupQuery {
+    /// What goes before the text to have all it may use.
+    fn prefix(&self) -> String {
+        let modules = self.modules.iter().map(|(path, _)| format!("#import {}: *\n", quoted(path)));
+        self.names.iter().map(|n| format!("#let {n} = []\n")).chain(modules).collect()
+    }
+}
+
+/// What the ```` ```typst ```` blocks of a score define, as a Typst file for
+/// each, which sees those before it.
+fn definition_modules(definitions: &[rastrum_core::source::Definitions]) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = vec![];
+    for (i, d) in definitions.iter().enumerate() {
+        let seen: String = out.iter().map(|(path, _)| format!("#import {}: *\n", quoted(path))).collect();
+        let own: String = d.statements.iter().map(|s| format!("#{s}\n")).collect();
+        out.push((in_folder(&d.dir, &format!("__rastrum_typst_{i}__.typ")), seen + &own));
+    }
+    out
+}
+
 /// The Typst errors of each piece of markup, evaluated on its own with its
 /// names (dynamics) defined: by the embedded Typst when rastrum has one,
 /// else by the installed one. Results are kept, so that the language server
 /// evaluates only what an edit changed.
-fn markup_errors_all(queries: &[(String, Vec<String>)]) -> Vec<Vec<MarkupError>> {
-    type Known = HashMap<(String, Vec<String>), Vec<MarkupError>>;
+fn markup_errors_all(queries: &[MarkupQuery], dir: &Path) -> Vec<Vec<MarkupError>> {
+    type Known = HashMap<MarkupQuery, Vec<MarkupError>>;
     static KNOWN: std::sync::Mutex<Option<Known>> = std::sync::Mutex::new(None);
     let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
     let known = known.get_or_insert_with(HashMap::new);
     if known.len() > 10_000 {
         known.clear();
     }
+    // What reads files is checked again each time.
+    known.retain(|q, _| !q.reads && !q.modules.iter().any(|(_, text)| text.contains("import")));
     let mut seen = std::collections::HashSet::new();
-    let new: Vec<(String, Vec<String>)> = queries.iter().filter(|q| !known.contains_key(*q) && seen.insert(*q)).cloned().collect();
+    let new: Vec<MarkupQuery> = queries.iter().filter(|q| !known.contains_key(*q) && seen.insert(*q)).cloned().collect();
     #[cfg(feature = "embed-typst")]
-    let results = Some(new.iter().map(|(text, names)| world::RWorld::markup_errors(text, names)).collect::<Vec<_>>());
+    let results = Some(new.iter().map(|q| world::RWorld::markup_errors(q, dir)).collect::<Vec<_>>());
     #[cfg(not(feature = "embed-typst"))]
-    let results = external::markup_errors(&new);
+    let results = external::markup_errors(&new, dir);
     if let Some(results) = results {
         known.extend(new.into_iter().zip(results));
     }
@@ -808,7 +901,7 @@ fn check(args: &Args) -> Result<(), String> {
     // checked by Typst itself.
     if !diags.iter().any(|d| d.is_error()) {
         if let Ok(out) = project.engrave(&engrave_opts(args)) {
-            diags.extend(markup_diagnostics(Some(&out), &project));
+            diags.extend(markup_diagnostics(Some(&out), &project, &project.dir()));
         }
     }
     if args.json {
@@ -1158,13 +1251,38 @@ mod tests {
         let out = rastrum_core::engrave(src, &Options::default()).unwrap();
         let files = std::collections::HashMap::new();
         let shown = rastrum_core::diagnostic::MapFiles { main_name: "m.ras", main: src, files: &files };
-        let diags = markup_diagnostics(Some(&out), &shown);
+        let diags = markup_diagnostics(Some(&out), &shown, &std::env::temp_dir());
         assert_eq!(diags.len(), 1, "{diags:?}");
         let d = &diags[0];
         assert_eq!((d.code, d.line, d.column, &src[d.start..d.end]), ("E0204", 1, 38, "foo"));
         let pdf = std::env::temp_dir().join(format!("rastrum-markup-{}.pdf", std::process::id()));
         let err = typeset_with(&out, std::env::temp_dir(), Some(&shown)).and_then(|d| d.export(&pdf, "pdf", 72.0)).unwrap_err();
         assert!(err.contains("error[E0204]: unknown variable: foo"), "{err}");
+    }
+
+    /// Blocks of Typst find their files from the folder they are written in,
+    /// and what they define is there for the music's texts.
+    #[test]
+    fn typst_blocks_read_files_and_define_names() {
+        let dir = std::env::temp_dir().join(format!("rastrum-blocks-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("mv")).unwrap();
+        let write = |f: &str, t: &str| std::fs::write(dir.join(f), t).unwrap();
+        write("mv/h.typ", "#let soft(it) = text(fill: red, it)");
+        write("mv/a.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1 1\"/>");
+        write("mv/one.ras", "```typst\n#import \"h.typ\": soft\n#image(\"a.svg\", width: 1cm)\n```\n");
+        write("m.ras", "#set page(size: a5)\n#include \"mv/one.ras\"\n#part(violin)[ c4^#markup[#soft[x]] d e f ]\n```typst\n#pagebreak()\n#soft[end]\n```\n");
+        let args = Args { input: Some(dir.join("m.ras")), ..Default::default() };
+        let project = Project::open(&args).unwrap();
+        let out = project.engrave_measured(&engrave_opts(&args)).unwrap();
+        assert_eq!(markup_diagnostics(None, &project, &dir).iter().map(|d| d.full_text()).collect::<Vec<_>>(), Vec::<String>::new());
+        assert_eq!(typeset(&out, dir.clone()).unwrap().svgs().unwrap().len(), 2);
+        // A mistake in one is reported in its file.
+        write("mv/one.ras", "```typst\n#image(\"b.svg\")\n```\n");
+        let project = Project::open(&args).unwrap();
+        project.engrave(&engrave_opts(&args)).unwrap();
+        let found: Vec<_> = markup_diagnostics(None, &project, &dir).into_iter().map(|d| (d.code, d.file, d.line, d.column)).collect();
+        assert_eq!(found, [("E0204", "mv/one.ras".to_string(), 2, 8), ("E0204", String::new(), 3, 28), ("E0204", String::new(), 6, 2)]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Every kind of Typst code in a score is reported where it is written,
@@ -1175,7 +1293,7 @@ mod tests {
         let src = "#set info(title: [A #bar])\n#set text(fill: blu)\n#include \"violin.ras\"\n#part(cello)[ c4 #line(dashed, text: [#baz]) d e f #endline | c1^#markup[#p #emph(p)] ]\n";
         let files = std::collections::HashMap::from([("violin.ras".to_string(), part.to_string())]);
         let shown = rastrum_core::diagnostic::MapFiles { main_name: "m.ras", main: src, files: &files };
-        let mut found: Vec<_> = markup_diagnostics(None, &shown)
+        let mut found: Vec<_> = markup_diagnostics(None, &shown, &std::env::temp_dir())
             .into_iter()
             .map(|d| {
                 assert_eq!(d.code, "E0204");
@@ -1203,9 +1321,9 @@ mod tests {
             (y[1] < y[0] - 1.0, y[3] < y[2] - 1.0)
         };
         assert_eq!(raised(&engrave(&opts).unwrap()), (false, true));
-        assert_eq!(raised(&with_measured_texts(src, &rastrum_core::source::no_loader, &opts).unwrap()), (true, false));
+        assert_eq!(raised(&with_measured_texts(src, &rastrum_core::source::no_loader, &opts, Path::new(".")).unwrap()), (true, false));
         // Markup Typst cannot evaluate keeps its estimate, for typesetting to report.
-        assert!(with_measured_texts("#part(violin)[ c4^#markup[#foo] d e f ]", &rastrum_core::source::no_loader, &opts).is_ok());
+        assert!(with_measured_texts("#part(violin)[ c4^#markup[#foo] d e f ]", &rastrum_core::source::no_loader, &opts, Path::new(".")).is_ok());
     }
 
     /// Show rules that make a text larger or put it in a frame make room for it.
@@ -1213,7 +1331,7 @@ mod tests {
     fn show_rules_that_enlarge_a_text_move_it() {
         let ys = |rule: &str, music: &str, role: &str| {
             let src = format!("{rule}\n#part(violin)[ {music} ]");
-            let out = with_measured_texts(&src, &rastrum_core::source::no_loader, &Options { width: Some(60.0), ..Default::default() }).unwrap();
+            let out = with_measured_texts(&src, &rastrum_core::source::no_loader, &Options { width: Some(60.0), ..Default::default() }, Path::new(".")).unwrap();
             let sys = &out.systems[0];
             sys.texts.iter().find(|t| t.role == role).unwrap().y - sys.staves[0]
         };

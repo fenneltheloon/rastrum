@@ -28,7 +28,7 @@ pub fn check(args: &Args) -> Option<Checked> {
     (opts.part, opts.parts, opts.movements) = (None, None, None);
     let mut analysis = rastrum_core::analysis::analyze(&project.src, &|p: &str| project.load(p), &opts);
     if !analysis.diagnostics.iter().any(|d| d.is_error()) {
-        analysis.diagnostics.extend(crate::markup_diagnostics(None, &project));
+        analysis.diagnostics.extend(crate::markup_diagnostics(None, &project, &project.dir()));
     }
     Some(Checked { analysis, dir: project.dir(), main: project.path.clone(), revisions: project.revisions.take() })
 }
