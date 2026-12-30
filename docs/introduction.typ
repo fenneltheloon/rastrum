@@ -11,7 +11,7 @@
 Rastrum is a music markup language and an engraver. You write music as plain
 text, and Rastrum lays it out with the care of a hand-engraved score: SMuFL
 glyphs from the Bravura font, optical spacing, automatic beaming, collision
-avoidance and a style system with well over a hundred settings.
+avoidance and a style system with more than 550 settings.
 
 ```rastrum
 #set info(title: [Minuet in G])

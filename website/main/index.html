@@ -75,6 +75,15 @@
   </div>
 </section>
 
+<section aria-labelledby="control">
+  <h2 id="control">Control over every detail</h2>
+  <div class="columns text">
+    <p>Rastrum’s defaults follow the engraving handbooks, so most music needs no adjusting. When you want something else, you say so in the source, and it stays that way however often you change the notes.</p>
+    <p>There are more than 550 settings, from the thickness of a beam to the space after a barline. <a href="{{docs}}/reference/style.html">All settings</a></p>
+  </div>
+{{control-examples}}
+</section>
+
 <section aria-labelledby="typst">
   <h2 id="typst">Built on Typst, and at home in it</h2>
   <div class="columns text">
@@ -82,6 +91,26 @@
     <p>So the two mix freely. The text of a score is Typst markup, its look is set with the same <code>#set</code> and <code>#show</code> rules, and either can hold the other.</p>
   </div>
 {{typst-examples}}
+</section>
+
+<section aria-labelledby="speed">
+  <h2 id="speed">Fast enough to watch as you type</h2>
+  <p class="text">These are the times for a full orchestral score, the one above, with 16 players and 200 bars. We measured them with <code>rastrum preview</code> on a cloud machine with four 2.1 GHz cores.</p>
+  <div class="table"><table class="times">
+    <tbody>
+      <tr><th scope="row">Opening the score</th><td>420 ms</td></tr>
+      <tr><th scope="row">After changing a note</th><td>110 ms</td></tr>
+      <tr><th scope="row">After adding a comment</th><td>40 ms</td></tr>
+    </tbody>
+  </table></div>
+  <h3>What makes it possible</h3>
+  <dl class="ways reasons">
+    <div><dt>Only the changes are done again</dt><dd>Rastrum remembers the result of each step, from reading the source to drawing the page. It uses <a href="https://github.com/typst/comemo">comemo</a>, the library that makes Typst itself fast.</dd></div>
+    <div><dt>Players are read one by one</dt><dd>A new note in the first violins leaves the other 15 players as they were, except where one has a cue from them.</dd></div>
+    <div><dt>Each system is drawn by itself</dt><dd>Spacing the whole movement is quick. Only the systems that come out different are drawn again, and the preview loads only their pages.</dd></div>
+    <div><dt>It is all one program</dt><dd>The engraver is compiled Rust with Typst built in, so nothing has to start up or pass files along. The piano example above is a PDF in about 50 ms.</dd></div>
+  </dl>
+  <p class="more"><a href="{{docs}}/integration/live-preview.html">How the live preview works</a></p>
 </section>
 
 <section aria-labelledby="ways">

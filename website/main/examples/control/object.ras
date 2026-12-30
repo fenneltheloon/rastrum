@@ -1,0 +1,11 @@
+#key(d, major)
+#time(4/4)
+
+#part(violin, name: "")[
+  d4-p #slur(dashed, height: 2)[ f a g ] |
+  #note(scale: 0.7)[ f8 g ] a4 #accent(scale: 1.5)
+  #stem(up, length: 5)[b4] a |
+  #beam(thickness: 0.7, color: blue)[ g8 f e d ]
+  #accidental(brackets: true)[cs2] |
+  d1 #fermata(dy: -0.5, color: red) |.
+]

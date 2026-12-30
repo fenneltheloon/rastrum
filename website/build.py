@@ -71,15 +71,29 @@ def pair(path, alt):
 
 def typst_examples(docs):
     return f"""\
-  <div class="example-typst">
+  <div class="example-wide">
     <h3>Music in a Typst document</h3>
     <p>The package engraves the music in an article, a worksheet or a book, right where it is written. It can also read a score from its file, or only one player’s part. <a href="{docs}/integration/typst.html">Typst package</a></p>
 {pair("typst/document", "The document, typeset: a heading, a sentence, the scale engraved, and a remark")}
   </div>
-  <div class="example-typst">
+  <div class="example-wide">
     <h3>Typst in a score</h3>
     <p>A block of Typst adds a preface, performance notes or a table, and functions of your own for the score’s text. Typst’s packages work too. <a href="{docs}/guide/typst-blocks.html">Typst in a score</a></p>
 {pair("typst/score", "The score, typeset: a title, performance notes with a table, and two staves of music")}
+  </div>"""
+
+
+def control_examples(docs):
+    return f"""\
+  <div class="example-wide">
+    <h3>One object</h3>
+    <p>Write any sign as a function to give it options. Every object can be scaled, moved, turned, colored or hidden, and many have more: a stem its length, a slur its height. Moving one leaves the rest in place. <a href="{docs}/guide/adjusting.html">Adjusting one object</a></p>
+{pair("control/object", "Four bars: a dashed slur, small notes, a large accent, a long stem, a thick blue beam, an accidental in brackets and a red fermata")}
+  </div>
+  <div class="example-wide">
+    <h3>Every object of a kind</h3>
+    <p>A set rule changes a setting, and a show rule changes how a text looks: all tempo marks, one word wherever it stands, or only the second verse. The full score and each part can have rules of their own. <a href="{docs}/layout/rules.html">Set and show rules</a></p>
+{pair("control/rules", "Four bars of a song: circled rehearsal marks, an italic tempo, thin staff lines, thick beams, pizz. in small capitals and the second verse in italics")}
   </div>"""
 
 
@@ -138,7 +152,7 @@ def downloads(release, docs):
     if has_editor:
         intro = f"Version {version}. The desktop editor needs nothing else, and can set up the <code>rastrum</code> command, the Typst package, fonts and your other editors. The installers are not signed yet, so your system warns about them: <a href=\"{docs}/getting-started/installation.html\">how to install</a>."
     else:
-        intro = f"Version {version} has the <code>rastrum</code> command, with everything built in. The desktop editor, Typst blocks in scores, importing, and MusicXML and MIDI export come with the next release. Until then you can <a href=\"{docs}/getting-started/installation.html\">build them from the source</a>, or use the playground."
+        intro = f"Version {version} has the <code>rastrum</code> command, with everything built in. This page shows what the next release can do: the desktop editor, importing, MusicXML and MIDI export, and the notation in several of the examples are not in this version yet. Until then you can <a href=\"{docs}/getting-started/installation.html\">build them from the source</a>, or use the playground."
     head = "<th>System</th>" + ("<th>Desktop editor</th>" if has_editor else "") + "<th>Terminal</th>"
     body = "\n".join(
         f'      <tr data-system="{system}"><th scope="row">{title}' + (f' <span class="note">{hint}</span>' if hint else "") + "</th>"
@@ -193,6 +207,7 @@ def main():
         "editor-width": editor[0],
         "editor-height": editor[1],
         "examples": examples(options.sketch),
+        "control-examples": control_examples(options.docs),
         "typst-examples": typst_examples(options.docs),
         "downloads": downloads(latest_release(options.release), options.docs),
     }

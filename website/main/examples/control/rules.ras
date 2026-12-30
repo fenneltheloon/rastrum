@@ -1,0 +1,15 @@
+#set staves(line-thickness: 0.07)
+#set beams(thickness: 0.62)
+#set articulations(scale: 1.6)
+#set mark(enclosure: circle)
+#show tempo: set text(style: "italic", weight: "regular")
+#show "pizz.": smallcaps
+#show lyrics.where(verse: 2): set text(style: "italic")
+
+#time(3/4)
+#tempo[Slowly]
+#part(voice, name: "")[
+  #mark g4 a8( b) c4 | b4. a8 g4> | #mark a4^"pizz." b* g* | g2. |.
+  #lyrics[ One to be- | gin with, two | for the next | verse. ]
+  #lyrics[ Then we may | sing it a- | gain to a | friend. ]
+]

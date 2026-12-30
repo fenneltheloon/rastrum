@@ -45,8 +45,8 @@ command otherwise. The names of the files are those of
 #cross-link("/design/releasing.typ", reference: <names-of-the-files>)[Releasing]: if they change,
 change them there too. The link to the Discord server is `DISCORD` in the same file.
 
-The examples on the main page are `website/main/examples/*.ras`, and the two about
-Typst are in the folder `typst` there. Their engravings
+The examples on the main page are `website/main/examples/*.ras`, with
+those about adjusting the look in the folder `control` there and those about Typst in `typst`. Their engravings
 and their colored code are committed, so that building the page needs neither
 Rust nor Node.js. After changing an example, the grammar or the engraver, make them again:
 
@@ -56,6 +56,9 @@ scripts/website-examples.sh
 ```
 
 `scripts/website-fonts.sh` makes the fonts, from `assets/fonts`.
+
+The times in the section on speed are those of
+#cross-link("/integration/live-preview.typ", reference: <what-it-costs>)[What it costs]. When you measure them again, change both.
 
 = Publishing it
 <publishing-the-website>
