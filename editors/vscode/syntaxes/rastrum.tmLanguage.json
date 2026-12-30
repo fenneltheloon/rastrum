@@ -16,6 +16,18 @@
       "end": "\\*/",
       "patterns": [{"include": "#block-comment"}]
     },
+    "typst-block": {
+      "comment": "```typst … ```: Typst, up to as many backticks as it starts with.",
+      "begin": "(```+)(typst|typ)(?![A-Za-z0-9_-])",
+      "beginCaptures": {
+        "1": {"name": "punctuation.definition.raw.begin.rastrum"},
+        "2": {"name": "entity.name.type.language.rastrum"}
+      },
+      "end": "\\1",
+      "endCaptures": {"0": {"name": "punctuation.definition.raw.end.rastrum"}},
+      "contentName": "meta.embedded.block.typst",
+      "patterns": [{"include": "source.typst"}]
+    },
     "string": {
       "name": "string.quoted.double.rastrum",
       "begin": "\"",
@@ -680,6 +692,7 @@
     "music": {
       "patterns": [
         {"include": "#comments"},
+        {"include": "#typst-block"},
         {"include": "#let"},
         {"include": "#rules"},
         {"include": "#lyrics"},

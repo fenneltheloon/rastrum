@@ -54,6 +54,7 @@
     - #chapter("guide/roman-numerals.typ")[Roman numerals]
     - #chapter("guide/figured-bass.typ")[Figured bass]
     - #chapter("guide/text.typ")[Staff and system text]
+    - #chapter("guide/typst-blocks.typ")[Typst in a score]
     - #chapter("guide/marks.typ")[Tempo and rehearsal marks]
     - #chapter("guide/repeats.typ")[Repeats and endings]
     - #chapter("guide/adjusting.typ")[Adjusting one object]

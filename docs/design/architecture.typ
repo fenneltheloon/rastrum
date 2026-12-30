@@ -95,6 +95,15 @@ Each phase runs once (`draft.rs`). A text whose size the layout uses has to be i
 that list: debug builds, and so the tests, stop at one that is not. See
 #cross-link("/layout/text.typ", reference: <how-text-is-set>)[How text is set].
 
+#cross-link("/guide/typst-blocks.typ")[Blocks of Typst] in a score pass through the engine as code (`embed.rs`). It
+reads their syntax with Typst's own parser to tell what each defines, whether
+it shows anything and whether it breaks pages, and gives it a place among the
+movements. The package evaluates them, in `measure-texts` for the names that
+markup uses and in `render-systems` for the blocks themselves, which take part
+in the page plan like systems. Typst finds the files that evaluated code names from the
+file that calls `eval`, so the command line writes a small file into each folder
+that has a block (`evaluators` in `rastrum-cli`), and a document passes `evaluate:`.
+
 The #cross-link("/integration/musicxml.typ")[MusicXML export] (`musicxml.rs`) starts from
 the evaluated score instead. It asks the layout for stems, beams, noteheads and
 the rests it leaves out, so the file says what the page shows.

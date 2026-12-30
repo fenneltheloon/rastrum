@@ -688,3 +688,31 @@ f#4 bb ebb,8 fx f##' c#v3 2v4
   (note)
   (chord (note) (note) (chord_end))
   (note) (note) (note) (note) (note) (note) (tab_note))
+
+==================
+Blocks of Typst
+==================
+
+```typst
+#let a = [ ` ]
+```
+#part(flute)[ c4^```typst *dolce* #a``` d ]
+````typ
+```ras c4 ```
+````
+```typst```
+
+---
+
+(source_file
+  (typst_block (typst_fence) (typst_code) (typst_fence))
+  (command
+    (command_name)
+    (arguments (word))
+    (body
+      (note)
+      (attachment (articulation))
+      (typst_block (typst_fence) (typst_code) (typst_fence))
+      (note)))
+  (typst_block (typst_fence) (typst_code) (typst_fence))
+  (typst_block (typst_fence) (typst_fence)))

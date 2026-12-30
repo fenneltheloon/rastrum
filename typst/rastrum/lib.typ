@@ -198,20 +198,22 @@
 }
 
 /// Diagnostics (errors and warnings) for a score, without engraving it.
-#let check(source, loader: none, files: (:)) = {
+/// `scope` as `score` takes it, for a score whose Typst code uses names of
+/// yours.
+#let check(source, scope: none, loader: none, files: (:)) = {
   let src = _to-string(source)
   let files = load-includes(src, loader: loader, files: files)
-  json(_plugin().check(bytes(src), bytes(json.encode(files)), bytes(json.encode((typst: _typst-host())))))
+  json(_plugin().check(bytes(src), bytes(json.encode(files)), bytes(json.encode((typst: _typst-host(scope: scope))))))
 }
 
 /// Engrave as `engrave` does, but report instead of failing: `(ok, text)`,
 /// whether the score engraved and its errors or warnings drawn as the
 /// command line draws them (`""` when there are none). Takes `engrave`'s
-/// options.
-#let diagnose(source, style: (:), part: none, template: none, loader: none, files: (:), name: none) = {
+/// options, and `scope` as `check` does.
+#let diagnose(source, scope: none, style: (:), part: none, template: none, loader: none, files: (:), name: none) = {
   let src = _to-string(source)
   let files = load-includes(src, loader: loader, files: files)
-  let opts = (style: style, typst: _typst-host())
+  let opts = (style: style, typst: _typst-host(scope: scope))
   if name != none { opts.insert("name", str(name)) }
   if part != none { opts.insert("part", str(part)) }
   if template != none { opts.insert("template", str(template)) }
@@ -408,6 +410,57 @@
   lines
 }
 
+#let _evaluate(code, ..args) = eval(code, ..args)
+
+/// What evaluates the code of a block of Typst written in folder `dir` of the
+/// score. Paths in code that `eval` runs are relative to the file that calls
+/// `eval`, so a document hands in its own, `(code, ..args) => eval(code, ..args)`;
+/// `rastrum` hands in one for each folder, by name.
+#let _evaluator(evaluate, dir) = {
+  if evaluate == none { _evaluate } else if type(evaluate) == dictionary { evaluate.at(dir, default: _evaluate) } else { evaluate }
+}
+
+/// `scope` with what the score's ```` ```typst ```` blocks define (`#let` and
+/// `#import`), for the score's markup, header fields and rules. `data` is an
+/// engraving.
+#let typst-scope(data, scope: (:), evaluate: none) = {
+  for b in data.at("typst", default: ()) {
+    if "defs" in b { scope += _evaluator(evaluate, b.dir)(b.defs, scope: scope) }
+  }
+  scope
+}
+
+/// Whether content breaks pages, outside `context` and `layout`.
+#let _breaks-pages(it) = {
+  if type(it) != content { return false }
+  if it.func() in (pagebreak, page) { return true }
+  if it.has("children") { it.children.any(_breaks-pages) } else if it.has("child") { _breaks-pages(it.child) } else { false }
+}
+
+/// The content of the score's ```` ```typst ```` blocks, in order: `place`
+/// (`"before"` the heading of `movement`, at its `"start"` or its `"end"`; a
+/// score without movements has `none`), the `body`, and whether it breaks
+/// `pages`. Unless the score is on pages of its own (`paged`), none does.
+#let _typst-blocks(data, scope, evaluate, paged: true) = {
+  let sp = data.page.staff_space_mm * 1mm
+  let out = ()
+  for b in data.at("typst", default: ()) {
+    let run = _evaluator(evaluate, b.dir)
+    if "place" in b {
+      let names = (:)
+      for (name, g) in b.at("dynamics", default: (:)) { names.insert(name, _inline-dynamic(g, sp)) }
+      if not paged {
+        names.insert("page", (..args) => args.pos().at(0, default: none))
+        names.insert("pagebreak", (..args) => parbreak())
+      }
+      let body = run(if paged { b.code } else { b.at("flow", default: b.code) }, mode: "markup", scope: names + scope)
+      out.push((place: b.place, movement: b.at("movement", default: none), pages: paged and (b.pages or _breaks-pages(body)), body: { show: _music-symbols; body }))
+    }
+    if "defs" in b { scope += run(b.defs, scope: scope) }
+  }
+  out
+}
+
 /// A function that shows a text of `role` under `rules` (the score's set and
 /// show rules, see `scopes` in the engraving). The text is a box labelled
 /// `<rastrum-ROLE>`, which the element's show rules select. Typst caches the
@@ -525,7 +578,7 @@
 
 /// A text of an engraving as it is typeset: its font and style, the score's
 /// rules, and its frame. `bottom-edge` is that of `text()`, for measuring.
-#let _text-body(t, sp, styles, font, st, rule-fn, dynamics: (:), glyphs: (:), bottom-edge: "baseline") = {
+#let _text-body(t, sp, styles, font, st, rule-fn, dynamics: (:), glyphs: (:), scope: (:), bottom-edge: "baseline") = {
   let style = if t.style == "italic" or t.style == "bold-italic" { "italic" } else { "normal" }
   let weight = if t.style == "bold" or t.style == "bold-italic" { "bold" } else { "regular" }
   let extra = styles.at(t.role, default: (:))
@@ -536,11 +589,12 @@
   // which win over set rules as explicit arguments do in Typst.
   let markup = t.at("markup", default: false)
   let own = t.at("args", default: "")
-  let own-args = if own != "" { eval("(" + own + ",)") } else { (:) }
-  let scope = (:)
-  for (name, g) in dynamics { scope.insert(name, _inline-dynamic(g, sp)) }
-  if t.role in ("chord", "numeral", "figured-bass") { scope += _chord-scope(glyphs) }
-  let inner = _music-symbols(text(..own-args, if markup { eval(t.text, mode: "markup", scope: scope) } else { t.text }))
+  let own-args = if own != "" { eval("(" + own + ",)", scope: scope) } else { (:) }
+  let names = (:)
+  for (name, g) in dynamics { names.insert(name, _inline-dynamic(g, sp)) }
+  names += scope
+  if t.role in ("chord", "numeral", "figured-bass") { names += _chord-scope(glyphs) }
+  let inner = _music-symbols(text(..own-args, if markup { eval(t.text, mode: "markup", scope: names) } else { t.text }))
   // A frame round the text (rehearsal marks, bar numbers) is part of it, so
   // that the element's show rules reach it.
   let enc = t.at("enclosure", default: none)
@@ -603,21 +657,26 @@
     for t in sys.texts {
       let i = t.at("scope", default: 0)
       let rules = if i < scopes.len() { scopes.at(i) } else { () }
-      _text-item(t, sp, styles, font, style, role => _rule-fn(rules, role, scope: scope), dynamics: sys.at("dynamics", default: (:)), glyphs: sys.at("glyphs", default: (:)))
+      _text-item(t, sp, styles, font, style, role => _rule-fn(rules, role, scope: scope), dynamics: sys.at("dynamics", default: (:)), glyphs: sys.at("glyphs", default: (:)), scope: scope)
     }
   })
 }
+
+/// Whether a block of Typst comes before the title: it is above all the music
+/// and has pages of its own.
+#let _is-front(b) = b.pages and b.place != "end" and (b.movement == none or (b.place == "before" and b.movement == 1))
 
 /// The room that the texts the engraver asks for take, by key: `(width, above,
 /// below)` in staff spaces, the last two from the baseline. `req` is what the
 /// plugin's `texts` returns. They are typeset just as `render-system` does.
 /// Call in `context`.
-#let measure-texts(req, styles: default-styles, font: auto, scope: (:)) = {
+#let measure-texts(req, styles: default-styles, font: auto, scope: (:), evaluate: none) = {
+  let scope = typst-scope(req, scope: scope, evaluate: evaluate)
   let sp = req.staff_space_mm * 1mm
   let extents = (:)
   for t in req.texts {
     let rules = req.scopes.at(t.scope, default: ())
-    let typeset(edge) = _text-body(t, sp, styles, font, req.style, role => _rule-fn(rules, role, scope: scope), dynamics: req.dynamics, bottom-edge: edge)
+    let typeset(edge) = _text-body(t, sp, styles, font, req.style, role => _rule-fn(rules, role, scope: scope), dynamics: req.dynamics, scope: scope, bottom-edge: edge)
     let body = typeset("baseline")
     // The engraver counts 0.75 em above the baseline and 0.25 em below it for
     // a line of text, a little more than Noto Serif's capitals (0.714 em) and
@@ -641,14 +700,14 @@
 /// `engrave`'s options, and the `styles`, `font` and `scope` the engraving
 /// will be rendered with. With `header: false`, mistakes in the header fields
 /// are no errors, for a layout that leaves them out. Call in `context`.
-#let engrave-measured(source, styles: default-styles, font: auto, scope: (:), loader: none, files: (:), header: true, document-fonts: true, ..options) = {
+#let engrave-measured(source, styles: default-styles, font: auto, scope: (:), evaluate: none, loader: none, files: (:), header: true, document-fonts: true, ..options) = {
   let src = _to-string(source)
   let host = _typst-host(scope: scope, header: header)
   let files = load-includes(src, loader: loader, files: files)
   // With fonts or styles of the document's own, no estimate holds.
   let all = font != auto or styles != default-styles
   let req = _mark-fonts(json(_plugin().texts(.._engrave-args(src, files: files, measure-all: all, typst-host: host, document-fonts: document-fonts, ..options))), document-fonts)
-  let extents = measure-texts(req, styles: styles, font: font, scope: scope)
+  let extents = measure-texts(req, styles: styles, font: font, scope: scope, evaluate: evaluate)
   engrave(src, files: files, text-extents: extents, typst-host: host, document-fonts: document-fonts, ..options)
 }
 
@@ -725,6 +784,7 @@
   scopes: data.at("scopes", default: ()),
   movements: data.at("movements", default: ()),
   systems: data.systems.map(s => (width: s.width)),
+  texts: data.at("texts", default: ()),
 )
 
 /// The widths of the contents of a page that fits the music, for the page
@@ -744,11 +804,15 @@
   let first = if from == 0 { 0 } else { mvs.at(from).first_system }
   let last = if to < mvs.len() { mvs.at(to).first_system } else { data.systems.len() }
   let widest = calc.max(0pt, ..data.systems.slice(first, last).map(s => s.width * sp))
+  // The blocks of Typst on it.
+  let numbers = mvs.slice(calc.min(from, mvs.len()), calc.min(to, mvs.len())).map(m => m.number)
+  let texts = data.at("texts", default: ()).filter(b => b.movement == none or b.movement in numbers)
   let own = if headings {
     mvs.slice(from, calc.min(to, mvs.len())).map(m => _heading-width(_heading-parts(m, data.style, font, _scope-rules(data, m.at("scope", default: 0)), scope)))
   } else { () }
   let max = calc.max(widest, calc.min(170mm, data.page.line_width * sp))
-  (min: calc.min(calc.max(widest, ..own), max), max: max, first: from == 0)
+  let texts = texts.map(b => measure(b.body).width + 0.1pt)
+  (min: calc.min(calc.max(widest, ..own, ..texts), max), max: max, first: from == 0)
 }
 
 /// A system divider, midway in the space `above` the system it is placed in.
@@ -931,7 +995,7 @@
 ///
 /// On a page with `width: auto`, headings are as wide as the page's music, or
 /// as `title`, the title block above the music, if that is wider.
-#let render-systems(data, staff-space: auto, system-gap: auto, styles: default-styles, font: auto, page-breaks: false, headings: true, scope: (:), divider-outset: 0pt, title: none, split: false, id: 0) = {
+#let render-systems(data, staff-space: auto, system-gap: auto, styles: default-styles, font: auto, page-breaks: false, headings: true, scope: (:), evaluate: none, divider-outset: 0pt, title: none, split: false, id: 0) = {
   let scopes = data.at("scopes", default: ())
   let sp = if staff-space == auto { staff-space-of(data) } else { staff-space }
   let gap = if system-gap == auto { data.style.page.at("system-gap") * sp } else { system-gap }
@@ -964,7 +1028,32 @@
     }
     return
   }
-  let sizes = _sizes-only(data)
+  // The score's blocks of Typst. Those that break pages can do so only in a
+  // document of the score's own, on pages of a given width.
+  let paged = page-breaks and not split and data.page.width_mm != none
+  let texts = _typst-blocks(data, scope, evaluate, paged: paged).map(b => {
+    // (Those of a function it calls.)
+    if not paged { b.body = { show pagebreak: none; b.body } }
+    b
+  })
+  // (`engraved-document` puts these before the title.)
+  if paged { texts = texts.filter(b => not _is-front(b)) }
+  let scope = typst-scope(data, scope: scope, evaluate: evaluate)
+  let texts-at(place, m) = texts.filter(b => b.place == place and b.movement == if m == none { none } else { m.number })
+  let sizes = _sizes-only(data + (texts: texts))
+  // A block of Typst, as wide as the page or, on one that fits its contents, as
+  // the music and the headings.
+  let text-block(b) = if b.pages { b.body } else if data.page.width_mm != none or not page-breaks {
+    block(width: 100%, above: 0pt, below: 0pt, b.body)
+  } else {
+    let m = mvs.find(m => m.number == b.movement)
+    context {
+      let sizes = sizes + (page: sizes.page + (staff_space_mm: sp.to-absolute() / 1mm))
+      let fit = _page-fit(sizes, m: m, page-breaks: page-breaks, font: font, scope: scope)
+      let width = if fit.first and title != none { calc.max(fit.min, measure(title).width) } else { fit.min }
+      block(width: width, above: 0pt, below: 0pt, b.body)
+    }
+  }
   let heading(m) = movement-heading(m, style: data.style, font: font, rules: _scope-rules(data, m.at("scope", default: 0)), scope: scope, fit: () => {
     let sizes = sizes + (page: sizes.page + (staff_space_mm: sp.to-absolute() / 1mm))
     let page = _page-fit(sizes, m: m, page-breaks: page-breaks, font: font, scope: scope)
@@ -996,22 +1085,60 @@
   if page-breaks and justify != "none" and data.page.height_mm != none {
     // What goes on the pages, in order, and the space each takes.
     let items = ()
+    let texted(b, new, space) = {
+      let last = items.at(-1, default: none)
+      let after-pages = last != none and last.text != none and last.text.pages
+      (system: none, lead: none, text: b, new: if new == none and (b.pages or after-pages) { "page" } else { new }, gap: space, divider: none)
+    }
     for i in range(n + 1) {
       let new = none
       let space = gap
       let lead = none
+      // What ends here.
+      for b in mvs.filter(m => m.systems > 0 and m.first_system + m.systems == i).map(m => texts-at("end", m)).flatten() { items.push(texted(b, none, gap)) }
+      if mvs.len() == 0 and i in (0, n) {
+        for b in texts-at(if i == 0 { "start" } else { "end" }, none) { items.push(texted(b, none, gap)) }
+      }
       for m in mvs.filter(m => m.first_system == i) {
         if m.start in ("page", "odd-page") { new = m.start } else { space = if m.start == "none" { 0pt } else { m.gap * sp } }
-        if m.systems != 0 { lead = m } else if headings {
-          items.push((system: none, lead: m, new: new, gap: space, divider: none))
+        for b in texts-at("before", m) {
+          items.push(texted(b, new, space))
           new = none
-          space = gap
+          space = m.gap * sp
+        }
+        let under = texts-at("start", m)
+        if m.systems != 0 and under.len() == 0 { lead = m } else {
+          if headings {
+            items.push((system: none, lead: m, text: none, new: new, gap: space, divider: none))
+            new = none
+            space = gap
+          }
+          for b in under + if m.systems == 0 { texts-at("end", m) } else { () } {
+            items.push(texted(b, new, space))
+            new = none
+            space = gap
+          }
         }
       }
       if i < n {
-        let divider = if i == 0 or lead != none { none } else { data.systems.at(i).at("divider", default: none) }
-        items.push((system: i, lead: lead, new: new, gap: space, divider: divider))
+        let after-text = items.len() > 0 and items.last().system == none
+        let divider = if i == 0 or lead != none or after-text { none } else { data.systems.at(i).at("divider", default: none) }
+        items.push((system: i, lead: lead, text: none, new: new, gap: space, divider: divider))
       }
+    }
+    // Pages of Typst that follow each other are one item: nothing may stand
+    // between them, not even a mark, or it would get a page.
+    items = items.fold((), (out, it) => {
+      let last = out.at(-1, default: none)
+      if last != none and last.text != none and last.text.pages and it.text != none and it.text.pages {
+        let (a, b) = (last.text.body, it.text.body)
+        out.last().text.body = { a; pagebreak(weak: true); b }
+        out
+      } else { (..out, it) }
+    })
+    // What follows pages of Typst starts a new one.
+    for i in range(1, items.len()) {
+      if items.at(i).new == none and items.at(i - 1).text != none and items.at(i - 1).text.pages { items.at(i).new = "page" }
     }
     let p = data.page
     let width = (p.width_mm - p.margin_left_mm - p.margin_right_mm - p.at("gutter_mm", default: 0)) * 1mm
@@ -1027,6 +1154,7 @@
       (
         parts: (
           ..if i == 0 and title != none { (title,) },
+          ..if it.text != none and not it.text.pages { (text-block(it.text),) },
           ..if head { ({ heading(it.lead); if sys != none { box(width: 1pt, height: high * sp) } },) },
         ),
         tails: tail.map(attacca),
@@ -1038,7 +1166,8 @@
         more: if it.lead != none { it.gap - gap } else { 0pt },
         air: (if head { 0pt } else { air.at(0) * sp }, if tail.len() > 0 { 0pt } else { air.at(1) * sp }),
         new-page: it.new != none,
-        next: sys != none and sys.at("keep_with_next", default: false),
+        next: if sys == none { head and not it.lead.tacet } else { sys.at("keep_with_next", default: false) },
+        text: it.text != none,
       )
     }
     // Call in `context`.
@@ -1054,6 +1183,7 @@
         air: u.air.map(pt),
         new-page: u.new-page,
         next: u.next,
+        text: u.text,
       )
     }
     let avail = (p.height_mm - p.margin_top_mm - p.margin_bottom_mm) * 1mm / 1pt
@@ -1062,6 +1192,15 @@
     let most = data.style.page.at("max-system-gap") * sp
     let spread = data.style.page.at("max-staff-spread") * sp
     let plan(slots) = {
+      // A text longer than a page runs over the pages from a new one on, and
+      // so does what follows it.
+      for i in range(slots.len()) {
+        if slots.at(i).text and slots.at(i).h > avail {
+          slots.at(i).h = avail
+          slots.at(i).new-page = i > 0
+          if i + 1 < slots.len() { slots.at(i + 1).new-page = true }
+        }
+      }
       let (most, spread) = if justify == "all" { (float.inf, float.inf) } else { (pt(most), pt(spread)) }
       _page-plan(slots, avail, fill: fill, sparse: sparse, most: most, spread: spread)
     }
@@ -1073,7 +1212,10 @@
       v(place.gap * 0.5pt)
       v(place.gap * 1fr)
     } else if place.gap > 0 { v(place.gap * 1pt) }
-    let music(it, above, slot: none, by: 0) = if it.system == none {
+    let music(it, above, slot: none, by: 0) = if it.text != none {
+      slot
+      text-block(it.text)
+    } else if it.system == none {
       block(above: 0pt, below: 0pt, { slot; heading(it.lead) })
     } else { system(it.system, above, it.lead, it.divider, slot: slot, by: by) }
     if split {
@@ -1106,31 +1248,52 @@
         // (Nothing is known yet the first time Typst lays the document out.)
         if i < slots.len() { plan(slots).at(i) } else { (new-page: first.new-page, gap: pt(first.gap), fills: false, by: 0) }
       }
+      let slot = place(top + left, context [#metadata((id: id, i: i, slot: measured(u))) <rastrum-slot>])
+      // (On the page before pages of Typst.)
+      let ahead = i > 0 and it.text != none and it.text.pages
+      if ahead { slot }
       if i > 0 { context {
         let place = here-plan()
         if place.new-page { if new == "odd-page" { pagebreak(weak: true, to: "odd") } else { pagebreak(weak: true) } } else { space(place) }
       } }
       let by = if u.weight > 0 { () => staves(here-plan()) } else { 0 }
-      music(it, () => here-plan().gap * 1pt, by: by, slot: place(top + left, context [#metadata((id: id, i: i, slot: measured(u))) <rastrum-slot>]))
+      music(it, () => here-plan().gap * 1pt, by: by, slot: if not ahead { slot })
     }
     return
+  }
+  // Blocks of Typst, with a gap round them.
+  let show-texts(bs, before: gap, after: gap) = for (k, b) in bs.enumerate() {
+    if b.pages { pagebreak(weak: true) } else { v(if k == 0 { before } else { gap }, weak: true) }
+    text-block(b)
+    if b.pages { pagebreak(weak: true) } else { v(if k + 1 == bs.len() { after } else { gap }, weak: true) }
   }
   for i in range(n + 1) {
     let starting = mvs.filter(m => m.first_system == i)
     let lead = none
+    let texted = false
+    for m in mvs.filter(m => m.systems > 0 and m.first_system + m.systems == i) { show-texts(texts-at("end", m)) }
+    if mvs.len() == 0 and i in (0, n) {
+      let bs = texts-at(if i == 0 { "start" } else { "end" }, none)
+      texted = bs.len() > 0
+      show-texts(bs)
+    }
     for m in starting {
       if page-breaks and m.start == "page" { pagebreak(weak: true) }
       else if page-breaks and m.start == "odd-page" { pagebreak(weak: true, to: "odd") }
       else if m.start != "none" { v(m.gap * sp, weak: true) }
-      if m.systems == 0 {
+      show-texts(texts-at("before", m), before: m.gap * sp, after: m.gap * sp)
+      let under = texts-at("start", m)
+      if m.systems == 0 or under.len() > 0 {
         if headings { heading(m) }
+        show-texts(under + if m.systems == 0 { texts-at("end", m) } else { () })
+        texted = under.len() > 0
       } else {
         lead = m
       }
     }
     if i < n {
-      let divider = if i == 0 or lead != none { none } else { data.systems.at(i).at("divider", default: none) }
-      let above = if i == 0 or lead != none { 0pt } else { calc.max(gap, divider-room(divider)) }
+      let divider = if i == 0 or lead != none or texted { none } else { data.systems.at(i).at("divider", default: none) }
+      let above = if i == 0 or lead != none or texted { 0pt } else { calc.max(gap, divider-room(divider)) }
       system(i, above, lead, divider)
     }
   }
@@ -1297,6 +1460,9 @@
 /// - loader: `path => read(path)` for scores that include other files.
 /// - scope: Typst names (your own functions) that the score's show rules
 ///   and markup may use: `scope: (frame: frame)`.
+/// - evaluate: `(code, ..args) => eval(code, ..args)`, for a score whose
+///   ```` ```typst ```` blocks name files (`image("…")`, `#import "…"`): Typst
+///   looks for them from the document this function is written in.
 #let score(
   source,
   staff-space: auto,
@@ -1309,6 +1475,7 @@
   loader: none,
   files: (:),
   scope: (:),
+  evaluate: none,
   ..options,
 ) = {
   let src = _to-string(source)
@@ -1316,11 +1483,13 @@
   let st = style
   if staff-space != auto { st.insert("page.staff-space", _mm(staff-space)) }
   let draw(w) = {
-    let data = engrave-measured(src, line-width: w, style: st, files: files, styles: styles, font: font, scope: scope, header: header, ..options)
+    let data = engrave-measured(src, line-width: w, style: st, files: files, styles: styles, font: font, scope: scope, evaluate: evaluate, header: header, ..options)
+    let own = scope
+    let scope = typst-scope(data, scope: scope, evaluate: evaluate)
     if header { title-block(data.header, style: data.style, font: font, rules: _scope-rules(data, 0), scope: scope) }
     // A single movement shows its heading only with `header: true`.
     let headings = header or data.at("movements", default: ()).len() > 1
-    render-systems(data, system-gap: system-gap, styles: styles, font: font, headings: headings, scope: scope)
+    render-systems(data, system-gap: system-gap, styles: styles, font: font, headings: headings, scope: own, evaluate: evaluate)
   }
   if width != auto {
     context draw(width)
@@ -1416,8 +1585,15 @@
   styles: default-styles,
   system-gap: auto,
   scope: (:),
+  evaluate: none,
   id: 0,
 ) = {
+  // The score's blocks of Typst: what they define, and their pages before the
+  // title.
+  let own = scope
+  let texts = _typst-blocks(data, own, evaluate, paged: data.page.width_mm != none)
+  let front = texts.filter(_is-front)
+  let scope = typst-scope(data, scope: own, evaluate: evaluate)
   let st = data.style
   let p = st.page
   let numbers = p.at("page-numbers")
@@ -1483,15 +1659,27 @@
       if m.title { title-page(fields, style: st, font: font, rules: rules, scope: scope, border: border) }
       pagebreak()
     }
+    if front.len() > 0 { return }
     if m.lead >= 2 { pagebreak(to: "odd") }
   }
+  if front.len() > 0 {
+    for b in front {
+      pagebreak(weak: true)
+      b.body
+    }
+    // Bound music starts on the side it is laid out for.
+    context {
+      let m = _music-pages(id, st)
+      pagebreak(weak: true, to: if m.binding == "none" { none } else if m.side == "left" { "even" } else { "odd" })
+    }
+  }
   [#metadata((rastrum-music: (id, "start")))]
-  let title-block = if p.at("title-block") { title-block(fields, style: st, font: font, rules: rules, scope: scope, part-name: part, border: border, fit: _title-fit(data, font: font, scope: scope)) }
+  let title-block = if p.at("title-block") { title-block(fields, style: st, font: font, rules: rules, scope: scope, part-name: part, border: border, fit: _title-fit(data + (texts: if data.page.width_mm == none { texts } else { () }), font: font, scope: scope)) }
   title-block
   // Dividers reach halfway into the margin (Gould, p. 521).
   let side-margins = _page-args(data).margin
   let outset = calc.min(side-margins.left, side-margins.right) / 2
-  render-systems(data, system-gap: system-gap, styles: styles, font: font, page-breaks: true, scope: scope, divider-outset: outset, title: title-block, id: id)
+  render-systems(data, system-gap: system-gap, styles: styles, font: font, page-breaks: true, scope: own, evaluate: evaluate, divider-outset: outset, title: title-block, id: id)
   [#metadata((rastrum-music: (id, "end")))]
   // A booklet has a multiple of four pages; `rastrum compile` imposes them.
   if binding == "booklet" {
@@ -1519,13 +1707,14 @@
   loader: none,
   files: (:),
   scope: (:),
+  evaluate: none,
   ..options,
 ) = {
   let st = style
   if paper != none { st.insert("page.size", paper) }
   if landscape == true { st.insert("page.orientation", "landscape") }
   let files = load-includes(source, loader: loader, files: files)
-  context engraved-document(engrave-measured(source, style: st, files: files, font: font, scope: scope, ..options), font: font, scope: scope)
+  context engraved-document(engrave-measured(source, style: st, files: files, font: font, scope: scope, evaluate: evaluate, ..options), font: font, scope: scope, evaluate: evaluate)
 }
 
 /// Every part score of a project in one document, each starting on a new page
@@ -1541,6 +1730,7 @@
   loader: none,
   files: (:),
   scope: (:),
+  evaluate: none,
   ..options,
 ) = {
   let src = _to-string(source)
@@ -1550,11 +1740,11 @@
   if paper != none { st.insert("page.size", paper) }
   for (i, label) in labels.enumerate() {
     context {
-      let data = engrave-measured(src, part: label, style: st, files: files, font: font, scope: scope, ..options)
+      let data = engrave-measured(src, part: label, style: st, files: files, font: font, scope: scope, evaluate: evaluate, ..options)
       // Each part of a bound set starts on a right-hand page of its own.
       if i > 0 and data.style.page.at("binding", default: "none") != "none" { pagebreak(weak: true, to: "odd") }
       counter(page).update(1)
-      engraved-document(data, font: font, scope: scope, id: i)
+      engraved-document(data, font: font, scope: scope, evaluate: evaluate, id: i)
     }
   }
 }

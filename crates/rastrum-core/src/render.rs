@@ -367,6 +367,7 @@ impl Output {
             style: style.clone(),
             scopes: vec![],
             movements: vec![],
+            typst: vec![],
             diagnostics: vec![],
             long_bars: vec![],
         }
@@ -580,6 +581,11 @@ pub struct Output {
     /// In a work with movements, one entry per engraved movement, in order.
     /// Empty for a work written without `#movement` blocks.
     pub movements: Vec<MovementOut>,
+    /// The ```` ```typst … ``` ```` blocks of the score, in the order the host
+    /// evaluates them: each sees what those before it define, and the
+    /// score's markup and rules see what all of them do.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub typst: Vec<crate::embed::TypstOut>,
     pub diagnostics: Vec<Diagnostic>,
     /// Bars too wide for a system, and where to divide each between
     /// systems (`layout.split-long-bars`): the host builds the score again

@@ -35,6 +35,9 @@ pub fn word_at(text: &str, offset: usize) -> Range<usize> {
 /// `events` are the analysis events of this file (see
 /// [`rastrum_core::analysis`]), for notes and rests.
 pub fn hover(text: &str, offset: usize, events: &[EventInfo]) -> Option<(String, Range<usize>)> {
+    if let Some(f) = syntax::fence_around(text, offset).filter(|f| offset <= f.open.end) {
+        return Some((crate::complete::TYPST_DOC.to_string(), f.open));
+    }
     if syntax::in_trivia(text, offset) {
         return None;
     }
@@ -218,6 +221,8 @@ mod tests {
     #[test]
     fn hovers() {
         assert!(at("#part(flute)[ c4 #ferm|ata ]").unwrap().contains("#fermata"));
+        assert!(at("```ty|pst x```\n#part(flute)[ c1 ]").unwrap().contains("Performance notes"));
+        assert_eq!(at("```typst #ke|y```\n#part(flute)[ c1 ]"), None);
         assert!(at("#part(flute)[ c4 #prall(sca|le: 1.1) ]").unwrap().contains("Size relative"));
         assert!(at("#part(flute)[ c4 #pra|ll ]").unwrap().contains("As every object: `scale`"));
         assert!(at("#set beams(thick|ness: 0.6)").unwrap().contains("beams.thickness"));

@@ -31,6 +31,7 @@ Engraves a score and places it in the document, filling the available width.
   loader: none,         // function: path => read(path), for includes
   files: (:),           // dictionary: path → text, preloaded includes
   scope: (:),           // dictionary: Typst names the score's show rules and markup may use
+  evaluate: none,       // function: evaluates the score's blocks of Typst, for their files
   transpose: none,      // "written" | "concert"
   parts: none,          // array: a smaller full score of these parts (labels, indices or names)
   part: none,           // str: the part score of the part with this label, with its cues
@@ -74,6 +75,25 @@ The rules of the surrounding document do not reach into the score, so a
 document's `#set text(…)` leaves the score's text alone; the score's own rules
 and `font:` decide it.
 
+=== Typst in the score
+<typst-in-the-score>
+A score may hold #cross-link("/guide/typst-blocks.typ")[blocks of Typst]. They see the names in
+`scope:`, and what they define wins over it. In `score(…)`, they are above and
+below the systems, without page breaks.
+
+Typst looks for files from the file whose code asks for them, which is the
+package here. If a block reads or imports files, hand in a function that
+evaluates code in your document:
+
+```typst
+#score(read("score.ras"), evaluate: (code, ..args) => eval(code, ..args))
+```
+
+Paths in the blocks are then relative to your document. If the score's files are in
+several folders, pass a dictionary of such functions instead, with the folder of
+each from the main file's (`""` for its own) as the key. Write each function in a
+Typst file of that folder.
+
 == `rastrum-blocks`
 <rastrum-blocks>
 A show rule that engraves every #raw("```rastrum") (or #raw("```ras")) raw
@@ -95,7 +115,7 @@ music. Use it as the whole content of a `.typ` file:
 ```
 
 Arguments: `source`, `paper` (sets `page.size`; without it, the score's own, or a page fitted to the music), `landscape` (bool, for a page with a paper size), `style`,
-`font`, `loader`, `files`, plus `transpose`, `parts`, `part` and `movements`.
+`font`, `scope`, `evaluate`, `loader`, `files`, plus `transpose`, `parts`, `part` and `movements`.
 
 In a work with #cross-link("/guide/movements.typ")[movements], each movement starts with
 its heading, on a new page where `movements.start` says so. `score` embedded in
@@ -116,7 +136,7 @@ settings apply, and each part shows its #cross-link("/guide/cues.typ")[cues].
 ```
 
 Arguments: `source`, `parts` (labels; `auto` for every part that gets a part
-score), `paper`, `style`, `font`, `loader`, `files`, plus `transpose`.
+score), `paper`, `style`, `font`, `scope`, `evaluate`, `loader`, `files`, plus `transpose`.
 
 A part score of a set bound with `page.binding: "duplex"` or `"booklet"` starts
 on a right-hand page, so the parts can be printed in one go and separated.
@@ -236,11 +256,11 @@ with the `font`, `styles` and `scope` you render the systems with, if any:
   table.header([Function], [Purpose]),
   [`render-system(sys, staff-space:, styles:, font:, style:, scopes:, scope:, spread: 0)`],
   [one system as a box; `scopes` is `data.scopes` (the rules), and `spread` moves its staves apart, in staff spaces between two parts, or closes them up, from 0 to -1 (as close as they may be)],
-  [`render-systems(data, staff-space: auto, system-gap: auto, styles:, font:, page-breaks: false, headings: true, scope:, title: none, split: false, id: 0)`],
+  [`render-systems(data, staff-space: auto, system-gap: auto, styles:, font:, page-breaks: false, headings: true, scope:, evaluate:, title: none, split: false, id: 0)`],
   [all systems as blocks, with movement headings; `page-breaks: true` puts them on the engraving's own pages and #cross-link("/layout/spacing.typ", reference: <filling-the-page>)[fills each] (with `split: true`, as an array with the music of each page); on a page of `auto` width, headings are at least as wide as `title`, the title block above them],
   [`movement-heading(m, style:, font:, rules:, scope:, fit: none)`],
   [one movement's heading (an entry of `data.movements`), as wide as the space it is in; where that has no width, `fit` is a function that returns one],
-  [`engrave-measured(source, styles:, font:, scope:, header: true, ..)`],
+  [`engrave-measured(source, styles:, font:, scope:, evaluate:, header: true, ..)`],
   [`engrave` with the real sizes of the texts; takes `engrave`'s arguments, in `context`; `header: false` for a layout without the header fields, whose mistakes are then no errors],
   [`staff-space-of(data)`],
   [the staff space an engraving was made for],
@@ -252,13 +272,15 @@ with the `font`, `styles` and `scope` you render the systems with, if any:
   [a title page's content (see #cross-link("/layout/pages.typ", reference: <title-pages>)[title pages])],
   [`styled(role, body, rules, scope:)`],
   [`body` as a text of `role` under the score's rules],
-  [`engraved-document(data, font:, styles:, system-gap:, scope:, id: 0)`],
+  [`engraved-document(data, font:, styles:, system-gap:, scope:, evaluate:, id: 0)`],
   [page setup + title + systems from engraving data, with the part layout, facing pages and title page the style asks for; give each document of one Typst file its own `id`],
+  [`typst-scope(data, scope: (:), evaluate: none)`],
+  [`scope` with what the score's blocks of Typst define: pass it to `render-system`, `title-block` and the others that take a `scope`. The functions that take `evaluate` add these names themselves],
   [`load-includes(source, loader:, files:)`],
   [collect all included files],
   [`music-font-request(source, style:, loader:, files:)`],
   [the music font the score names: `(font: "fonts/Leland.otf", metadata: "")`, empty for Bravura],
-  [`check(source, loader:, files:)`],
+  [`check(source, scope:, loader:, files:)`],
   [diagnostics as an array of dictionaries],
   [`diagnose(source, style:, part:, template:, loader:, files:, name:)`],
   [engrave and report instead of failing: `(ok: bool, text: str)`, the errors or warnings drawn as the command line draws them],
@@ -384,7 +406,7 @@ error[E0204]: unclosed delimiter
 ```
 
 Only code that is typeset counts: a header field's mistake is no error of
-`score(…)` without `header: true`. Names in `scope` are known. What Typst finds
+`score(…)` without `header: true`. Names in `scope` are known (pass it to `check` and `diagnose` too). What Typst finds
 only when it runs the code, such as a wrong type, it reports inside the package,
 at an `eval` in `lib.typ`; run `rastrum check song.ras` to see the place in the
 score. The plugin knows the syntax of Typst 0.15; with another version, Typst

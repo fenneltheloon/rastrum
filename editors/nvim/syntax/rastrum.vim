@@ -50,6 +50,12 @@ syn region  rastrumFiguresLine matchgroup=rastrumStructure start="#figured-bass\
 syn region  rastrumFiguresText start="\[" end="\]" contained contains=rastrumFiguresText
 syn region  rastrumOnNote matchgroup=rastrumCommand start="#\(numeral\|figures\)\(([^)]*)\)\=\ze\[" end="\]\@<=" contains=rastrumFiguresText transparent
 
+" ```` ```typst … ``` ````: Typst, up to as many backticks as it starts with.
+syn include @rastrumTypstSyntax syntax/typst.vim
+unlet! b:current_syntax
+syn region  rastrumTypst matchgroup=rastrumFence start="\z(```\+\)\(typst\|typ\)\>" end="\z1" contains=@rastrumTypstSyntax keepend
+
+hi def link rastrumFence Special
 hi def link rastrumNumeral String
 hi def link rastrumFigures String
 hi def link rastrumFiguresText String

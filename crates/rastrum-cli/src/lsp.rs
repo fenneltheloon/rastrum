@@ -174,7 +174,7 @@ pub fn run() -> ExitCode {
 fn serve(conn: Connection) -> bool {
     let caps = json!({
         "textDocumentSync": { "openClose": true, "change": 1, "willSave": true, "save": { "includeText": false } },
-        "completionProvider": { "triggerCharacters": ["#", "@", "-", "(", ",", " "], "resolveProvider": false },
+        "completionProvider": { "triggerCharacters": ["#", "@", "-", "(", ",", " ", "`"], "resolveProvider": false },
         "hoverProvider": true,
         "inlayHintProvider": true,
         "documentSymbolProvider": true,
@@ -823,9 +823,10 @@ fn symbols(text: &str, nodes: &[rastrum_ide::Node]) -> Vec<Value> {
             "staff" | "voices" | "divisi" => 8, // Field
             "let" => 13,     // Variable
             "include" => 1,  // File
+            rastrum_ide::syntax::TYPST => 15, // String
             _ => 3,          // Namespace
         };
-        let name = if n.detail.is_empty() { format!("#{}", n.name) } else { format!("#{} {}", n.name, n.detail) };
+        let name = if n.detail.is_empty() { format!("#{}", n.name) } else if n.name == rastrum_ide::syntax::TYPST { format!("Typst: {}", n.detail) } else { format!("#{} {}", n.name, n.detail) };
         let sel = if n.detail_range.is_empty() { n.name_range.clone() } else { n.detail_range.clone() };
         out.push(json!({
             "name": name,

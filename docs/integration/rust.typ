@@ -184,6 +184,13 @@ Output
 │   │                       color, opacity (when it is adjusted) }
 │   ├── staves[]          y of each staff's middle line (NaN when hidden)
 │   └── measures          first and last bar number
+├── typst[]               the score's blocks of Typst, in the order to evaluate them:
+│                           { code (markup), dir (what its paths are relative
+│                             to), defs (code that returns a dictionary of
+│                             what it defines for the rest), place (before,
+│                             start, end; none: nothing to show), movement
+│                             (number, or none), pages (breaks pages), flow
+│                             (the code without page setup), dynamics }
 ├── header                title, composer, … (Typst markup)
 ├── parts[]               names of the engraved parts
 ├── labels[]              labels of every part in the project

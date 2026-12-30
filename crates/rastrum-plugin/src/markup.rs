@@ -31,8 +31,8 @@ pub struct Host {
     version: Vec<u32>,
     /// The names Typst's standard library defines.
     names: HashSet<String>,
-    /// The names of the document's own (`scope:`) that rules and header
-    /// fields may use, if they are known.
+    /// The names of the document's own (`scope:`) that the score's Typst code
+    /// may use, if they are known.
     scope: Option<HashSet<String>>,
     /// Whether the header fields are typeset.
     header: Option<bool>,
@@ -51,8 +51,10 @@ impl Host {
             return true;
         }
         match kind {
-            TypstKind::Text => DYNAMICS.contains(&name),
-            TypstKind::Argument => false,
+            TypstKind::Text | TypstKind::Block if DYNAMICS.contains(&name) => true,
+            // (Few scores have markup that uses the document's names, and more
+            // have a name misspelt.)
+            TypstKind::Text | TypstKind::Block | TypstKind::Argument => self.scope.as_ref().is_some_and(|s| s.contains(name)),
             TypstKind::Header | TypstKind::Rule => self.scope.as_ref().is_none_or(|s| s.contains(name)),
         }
     }
@@ -67,7 +69,9 @@ pub fn check(sources: &Sources, host: &Host, engraved: Option<&Output>) -> Vec<D
         if used.as_ref().is_some_and(|u| !u.has(t)) {
             continue;
         }
-        for (range, message, hints) in errors(t, host) {
+        // The definitions of the score's blocks, written before it.
+        let prelude: String = sources.definitions_for(t).iter().flat_map(|d| &d.statements).map(|s| format!("#{s}\n")).collect();
+        for (range, message, hints) in errors(t, host, &prelude) {
             let d = t.error(sources, range, message, hints);
             // A file included twice is read twice.
             if !out.iter().any(|o| (&o.file, o.start, o.end, &o.message) == (&d.file, d.start, d.end, &d.message)) {
@@ -81,6 +85,7 @@ pub fn check(sources: &Sources, host: &Host, engraved: Option<&Output>) -> Vec<D
 /// The Typst code of an engraving.
 struct Used<'a> {
     texts: HashSet<&'a str>,
+    blocks: HashSet<&'a str>,
     header: Vec<&'a str>,
     /// `text()` arguments of texts and of set rules.
     args: HashSet<&'a str>,
@@ -101,6 +106,7 @@ impl<'a> Used<'a> {
         let is_set = |r: &&rastrum_core::rules::RuleOut| r.kind == rastrum_core::ast::RuleKind::Set;
         Used {
             texts: texts().filter(|t| t.markup && !rastrum_core::ast::SymbolKind::is_role(t.role)).map(|t| t.text.trim()).collect(),
+            blocks: out.typst.iter().map(|b| b.code.as_str()).collect(),
             header: fields.iter().filter_map(|(_, (_, v))| v.as_str()).collect(),
             args: texts().map(|t| t.args.as_str()).filter(|a| !a.is_empty()).chain(rules().filter(is_set).map(|r| r.body.as_str())).collect(),
             shows: rules().filter(|r| !is_set(r)).map(|r| r.body.as_str()).collect(),
@@ -110,6 +116,8 @@ impl<'a> Used<'a> {
     fn has(&self, t: &TypstSource) -> bool {
         match t.kind {
             TypstKind::Text => self.texts.contains(t.code.as_str()),
+            // What a block defines is evaluated wherever its content goes.
+            TypstKind::Block => self.blocks.contains(t.code.as_str()),
             TypstKind::Header => self.header.iter().any(|h| h.trim() == t.code),
             TypstKind::Argument => {
                 let arg = format!("{}{}", t.before.trim_start_matches("#text("), t.code);
@@ -124,9 +132,10 @@ impl<'a> Used<'a> {
 type Error = (Range<usize>, String, Vec<String>);
 
 /// The mistakes in one piece of Typst code, with their places in its
-/// [`program`](TypstSource::program).
-fn errors(t: &TypstSource, host: &Host) -> Vec<Error> {
-    let source = Source::detached(t.program());
+/// [`program`](TypstSource::program), which `prelude` goes before.
+fn errors(t: &TypstSource, host: &Host, prelude: &str) -> Vec<Error> {
+    let source = Source::detached(format!("{prelude}{}", t.program()));
+    let shift = |r: Range<usize>| r.start - prelude.len()..r.end - prelude.len();
     let root = LinkedNode::new(source.root());
     let mut out = vec![];
     if source.root().diagnosis().errors {
@@ -134,7 +143,11 @@ fn errors(t: &TypstSource, host: &Host) -> Vec<Error> {
         let messages = source.root().errors_and_warnings().0;
         let mut places = vec![];
         error_places(&root, &mut places);
-        out.extend(places.into_iter().zip(messages).map(|(r, e)| (r, e.message.to_string(), e.hints.iter().map(|h| h.v.to_string()).collect())));
+        // (A mistake in the prelude is the block's that it comes from.)
+        if places.iter().any(|r| r.start < prelude.len()) {
+            return out;
+        }
+        out.extend(places.into_iter().zip(messages).map(|(r, e)| (shift(r), e.message.to_string(), e.hints.iter().map(|h| h.v.to_string()).collect())));
         return out;
     }
     let mut names = Names::default();
@@ -142,7 +155,7 @@ fn errors(t: &TypstSource, host: &Host) -> Vec<Error> {
     if names.imports {
         return out;
     }
-    let code = t.before.len()..t.before.len() + t.code.len();
+    let code = prelude.len() + t.before.len()..prelude.len() + t.before.len() + t.code.len();
     // A show rule's function runs for each text it selects, unless the rule
     // selects by content, which may match nothing.
     let runs = t.kind == TypstKind::Rule && (t.before == "#show: " || t.before.starts_with("#show <"));
@@ -152,7 +165,7 @@ fn errors(t: &TypstSource, host: &Host) -> Vec<Error> {
             if name.contains('-') {
                 hints.push(format!("if you meant to use subtraction, try adding spaces around the minus sign{}: `{}`", if name.matches('-').count() == 1 { "" } else { "s" }, name.replace('-', " - ")));
             }
-            out.push((range, format!("unknown variable: {name}"), hints));
+            out.push((shift(range), format!("unknown variable: {name}"), hints));
         }
     });
     out

@@ -63,6 +63,13 @@ impl Highlighter {
 
 /// `(source, word, scope)`: the token `word` has a scope that starts with this.
 const CASES: &[(&str, &str, &str)] = &[
+    // Blocks of Typst.
+    ("```typst\n#let a = 1\n```\n#part(flute)[ c4 ]", "typst", "entity.name.type.language"),
+    ("```typst\n#let a = 1\n```\n#part(flute)[ c4 ]", "#let a = 1", "meta.embedded.block.typst"),
+    ("```typst\n#let a = 1\n```\n#part(flute)[ c4 ]", "c", "variable.parameter.pitch"),
+    ("````typ ```ras c4``` g ```` a4", "```ras c4``` g", "meta.embedded.block.typst"),
+    ("#part(flute)[ c4^```typst *fine* d``` e4 ]", "*fine* d", "meta.embedded.block.typst"),
+    ("#part(flute)[ c4^```typst fin``` g4 ]", "g", "variable.parameter.pitch"),
     // Words of arguments and text are not notes.
     ("#set info(title: [x], subtitle: [D major for Double Bass], composer: [y])", "D major for Double Bass", "string.unquoted.content"),
     ("#set info(title: [Josefin's Waltz], composer: [y])", "composer", "variable.parameter.option"),

@@ -22,6 +22,7 @@
         "language": "rastrum",
         "scopeName": "source.rastrum",
         "path": "./syntaxes/rastrum.tmLanguage.json",
+        "embeddedLanguages": { "meta.embedded.block.typst": "typst" },
         "unbalancedBracketScopes": [
           "keyword.operator.slur.rastrum",
           "keyword.operator.articulation.rastrum",
