@@ -53,6 +53,14 @@ and #cross-link("/integration/midi.typ", reference: <midi-import>)[MIDI] files i
 - #emph[Reference] contains tables generated from the engraver's source code: all
   style settings, commands and instruments. They cannot fall out of date.
 
+= Where to get help
+<where-to-get-help>
+- #link("https://discord.gg/eanTRx9YuY")[Discord] has a help forum, a place to show your scores, and
+  channels for each way to use Rastrum.
+- #link("https://github.com/fenneltheloon/rastrum/discussions")[GitHub Discussions] takes the same questions and
+  ideas, where a search engine can find them later.
+- #link("https://github.com/fenneltheloon/rastrum/issues")[GitHub issues] track bugs until they are fixed.
+
 = Design principles
 <design-principles>
 - #strong[Readable input.] Pitches are relative, durations carry forward, and common
