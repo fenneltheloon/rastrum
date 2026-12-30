@@ -434,10 +434,11 @@
 #let logo(
   name: "rastrum-logo-plan",
   alt: "The Rastrum logo: rows of code run into a five-nibbed staff pen and come out as engraved music, and together they draw the r of the name",
+  width: 540pt,
 ) = {
   let prefix = name + "-"
   let file(theme) = "/assets/logo/" + name + theme + ".svg"
-  if not is-html { return image(file(""), alt: alt, width: 100%) }
+  if not is-html { return image(file(""), alt: alt, width: if width < 400pt { width } else { 100% }) }
   let draw(light, dark) = {
     if type(light) == str { return if light.trim() != "" { light } }
     if light.tag == "title" { return }
@@ -451,7 +452,7 @@
     }
     if light.tag == "svg" {
       attrs += (xmlns: "http://www.w3.org/2000/svg", "aria-label": alt)
-      style += ("display: block", "width: 100%", "max-width: 720px", "height: auto", "margin: 1rem 0")
+      style += ("display: block", "width: 100%", "max-width: " + str(width / 0.75pt) + "px", "height: auto", "margin: 1rem 0")
     }
     if style.len() > 0 { attrs.insert("style", style.join("; ")) }
     html.elem(light.tag, attrs: attrs, light.children.zip(dark.children, exact: true).map(((l, d)) => draw(l, d)).join())

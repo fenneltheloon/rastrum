@@ -22,9 +22,8 @@ The files are in #link("https://github.com/fenneltheloon/rastrum/tree/main/asset
   [`rastrum-logo-plan`], [The full wordmark, from layout to finished print. At least 420 pixels wide.],
   [`rastrum-logo`], [The same wordmark in solid ink.],
   [`rastrum-logo-short`], [With a short staff of three notes, for medium sizes. `rastrum-logo-short-plan` has the layout.],
-  [`rastrum-long`], [The r alone, with the whole tune. `rastrum-long-plan` has the layout.],
   [`rastrum-logo-compact`], [One line, for headers and small sizes.],
-  [`rastrum-mark`], [The tool alone.],
+  [`rastrum-mark`], [The short r alone, without the word.],
   [`rastrum-icon`], [The app icon.],
 )
 
@@ -41,13 +40,12 @@ tune:
   alt: "The Rastrum logo with a short staff of three notes",
 )
 
-= The r alone
-<the-r-alone>
-The r with the whole tune also stands without the word:
+The same r stands without the word as the mark:
 
 #logo(
-  name: "rastrum-long-plan",
-  alt: "The r alone: rows of code run into a five-nibbed staff pen and come out as a staff with the first line of Simple Gifts",
+  name: "rastrum-mark",
+  alt: "The Rastrum mark: rows of code run into a five-nibbed staff pen and come out as a short staff, and together they draw an r",
+  width: 240pt,
 )
 
 = Accent color

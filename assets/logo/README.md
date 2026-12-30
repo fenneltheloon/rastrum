@@ -9,9 +9,8 @@ is the stem, and the staff is the arm.
 | `rastrum-logo-plan*` | The full wordmark, from layout to finished print. At least 420 px wide. |
 | `rastrum-logo*` | The same wordmark in solid ink. |
 | `rastrum-logo-short*` | With a short staff of three notes, for medium sizes. `rastrum-logo-short-plan*` has the layout. |
-| `rastrum-long*` | The r alone, with the whole tune. `rastrum-long-plan*` has the layout. |
 | `rastrum-logo-compact*` | One line, for headers and small sizes. |
-| `rastrum-mark*` | The tool alone. |
+| `rastrum-mark*` | The short r alone, without the word. |
 | `rastrum-icon.svg` | The app icon. |
 
 `-dark` is for dark backgrounds, `-mono` takes a single color, and `-paper`
