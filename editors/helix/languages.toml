@@ -20,4 +20,4 @@ roots = ["rastrum.toml"]
 
 [[grammar]]
 name = "rastrum"
-source = { git = "https://github.com/fenneltheloon/rastrum", rev = "004c25ecc879c25a439cac4ae6cbe9547f440008", subpath = "editors/tree-sitter-rastrum" }
+source = { git = "https://github.com/fenneltheloon/rastrum", rev = "c7c375bfcdcd41d426893c70c80227a25afdac5b", subpath = "editors/tree-sitter-rastrum" }
