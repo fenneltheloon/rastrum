@@ -10,6 +10,7 @@ crates/*/bundled/
 # The desktop editor's icons.
 !crates/rastrum-editor/packaging/*.png
 !docs/images/*.png
+!docs/images/readme/*.png
 # Built for the installers.
 editors/rastrum.vsix
 # Wrangler's local state, and local secrets for the Workers.
