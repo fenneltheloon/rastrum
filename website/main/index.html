@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rastrum: sheet music engraved from plain text</title>
+<meta name="description" content="Rastrum is a markup language and an engraver for sheet music. Write the notes as plain text and get a finished score as PDF, SVG, MusicXML or MIDI. Free and open source.">
+<meta property="og:title" content="Rastrum">
+<meta property="og:description" content="Sheet music engraved from plain text.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://rastrum-engraver.org/">
+<link rel="canonical" href="https://rastrum-engraver.org/">
+<link rel="icon" href="logo/rastrum-icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="shared/rastrum.css">
+<link rel="stylesheet" href="main.css">
+<script src="main.js" type="module"></script>
+</head>
+<body>
+<header class="site-header">
+  <a class="logo" href="/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="logo/rastrum-logo-compact-dark.svg">
+      <img src="logo/rastrum-logo-compact.svg" alt="Rastrum" height="34">
+    </picture>
+  </a>
+  <nav aria-label="Main">
+    <a href="{{docs}}">Documentation</a>
+    <a href="{{sketch}}">Playground</a>
+    <a href="{{forum}}">Forum</a>
+    {{discord-nav}}
+    <a href="{{github}}">GitHub</a>
+  </nav>
+</header>
+
+<main>
+<section class="hero">
+  <div>
+    <h1>Sheet music, engraved from plain text</h1>
+    <p>You type the notes. Rastrum spaces, beams and breaks them into a finished score, following the published practice of music engravers. It is free and open source.</p>
+    <p class="actions">
+      <a class="button primary" id="download-button" href="#download">Download</a>
+      <a class="button" href="{{sketch}}">Try it in your browser</a>
+    </p>
+    <p class="note" id="download-note"></p>
+  </div>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="logo/rastrum-logo-plan-dark.svg">
+    <img src="logo/rastrum-logo-plan.svg" width="1486" height="570" alt="The Rastrum logo: rows of code run into a five-nibbed staff pen, the r of the name, and come out as engraved music">
+  </picture>
+</section>
+
+<section class="examples" aria-labelledby="examples">
+  <h2 id="examples">What you write, and what you get</h2>
+  <div class="tabs">
+{{examples}}
+  </div>
+</section>
+
+<section aria-labelledby="orchestra">
+  <h2 id="orchestra">One source for the score and every part</h2>
+  <div class="columns text">
+    <p>Give each player a file and enter everything at concert pitch. Rastrum writes the transposing instruments transposed, hides the staves that rest, and can put pairs of players on one staff.</p>
+    <p>The part scores come from the same files, with multi-bar rests, cues and their own layout. Correct a note once and it is right everywhere.</p>
+  </div>
+  <div class="sheets">
+    <figure>
+      <a href="images/passacaglia-score.png"><img src="images/passacaglia-score.png" width="1403" height="1984" loading="lazy" alt="A page of an orchestral score with three systems, rehearsal marks and system dividers"></a>
+      <figcaption>Page 5 of the full score</figcaption>
+    </figure>
+    <figure>
+      <a href="images/passacaglia-horn.png"><img src="images/passacaglia-horn.png" width="{{horn-width}}" height="{{horn-height}}" loading="lazy" alt="The first horn's part: multi-bar rests, rehearsal marks and a solo, written in F"></a>
+      <figcaption>The first horn’s part, from the same files (<a href="{{github}}/tree/main/examples/passacaglia">see them</a>)</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section aria-labelledby="ways">
+  <h2 id="ways">Work where you like to work</h2>
+  <figure class="editor">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="images/desktop-editor-dark.png">
+      <img src="images/desktop-editor-light.png" width="{{editor-width}}" height="{{editor-height}}" loading="lazy" alt="The desktop editor: a list of files, the source of a minuet, and its engraved preview with the note at the cursor highlighted">
+    </picture>
+    <figcaption><strong>The desktop editor</strong> has your files, the source and a live preview in one window. Click a note to go to its source. <a href="{{docs}}/integration/desktop-editor.html">About the editor</a></figcaption>
+  </figure>
+  <dl class="ways">
+    <div><dt>In the browser</dt><dd>The <a href="{{sketch}}">playground</a> engraves as you type and exports the result. Nothing to install, and nothing is saved.</dd></div>
+    <div><dt>In the terminal</dt><dd><code>rastrum preview score.ras --open</code> shows the score and updates it each time you save. <a href="{{docs}}/integration/cli.html">Command line</a></dd></div>
+    <div><dt>In your own editor</dt><dd>Completion, quick fixes and preview for VS Code, Neovim, Emacs, Zed, Helix and JetBrains IDEs. <a href="{{docs}}/integration/editors.html">Other editors</a></dd></div>
+    <div><dt>In a Typst document</dt><dd>Put music in an article, a worksheet or a book, right in its source. <a href="{{docs}}/integration/typst.html">Typst package</a></dd></div>
+    <div><dt>With the scores you have</dt><dd>Bring music from MuseScore, Dorico, Sibelius or Finale as MusicXML or MIDI, and export it the same way. <a href="{{docs}}/integration/musicxml.html">MusicXML</a>, <a href="{{docs}}/integration/midi.html">MIDI</a></dd></div>
+    <div><dt>From a program</dt><dd>The engraver is a Rust library that returns each system as SVG. <a href="{{docs}}/integration/rust.html">Rust library</a></dd></div>
+  </dl>
+</section>
+
+<section aria-labelledby="download">
+  <h2 id="download">Download</h2>
+{{downloads}}
+</section>
+
+<section aria-labelledby="community">
+  <h2 id="community">Learn it, and talk about it</h2>
+  <dl class="ways">
+    <div><dt><a href="{{docs}}">Documentation</a></dt><dd>Start with <a href="{{docs}}/getting-started/first-score.html">your first score</a>, or see the whole <a href="{{docs}}/reference/syntax.html">syntax on one page</a>. Every example is engraved from the source shown.</dd></div>
+    <div><dt><a href="{{forum}}">Forum</a></dt><dd>Ask questions, share scores and suggest features, in GitHub Discussions.</dd></div>
+    <div><dt>{{discord-title}}</dt><dd>{{discord-text}}</dd></div>
+    <div><dt><a href="{{github}}">GitHub</a></dt><dd>Read the source, <a href="{{github}}/issues">report a bug</a> or contribute.</dd></div>
+  </dl>
+</section>
+</main>
+
+<footer>
+  <p>This site sets no cookies and collects no data. Your browser itself works out which download fits your computer, and tells nobody.</p>
+  <p>Rastrum is licensed under <a href="{{github}}/blob/main/LICENSE">Apache-2.0</a>. Its fonts, Bravura and Noto, are under the SIL Open Font License.</p>
+</footer>
+</body>
+</html>

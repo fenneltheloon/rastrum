@@ -1,0 +1,8 @@
+#time(none)
+#tempo[Freely]
+
+#part(violin, name: "")[
+  #notehead(diamond)[ e''1-pp fermata ]
+  #tuplet(5:4)[ c16-< d e f g ] #tuplet(3)[ a8 g f ] e4-f trill
+  d8 #gliss a4 fermata |.
+]

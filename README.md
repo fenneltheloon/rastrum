@@ -160,6 +160,8 @@ More: [Installation](docs/getting-started/installation.typ), [Architecture](docs
 
 ## Documentation
 
+Read the manual at [docs.rastrum-engraver.org](https://docs.rastrum-engraver.org), and ask questions in the [forum](https://github.com/fenneltheloon/rastrum/discussions).
+
 The manual is a book in [`docs/`](docs), and every example in it is engraved from the source shown. The desktop editor includes it for reading offline. To read it from a checkout, install [shiroa](https://github.com/Myriad-Dreamin/shiroa/releases) 0.4 and run:
 
 ```sh

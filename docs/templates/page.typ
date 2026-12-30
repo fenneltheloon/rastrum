@@ -31,8 +31,11 @@
 #let extra-css = read("rastrum.css")
 #let extra-js = read("rastrum.js")
 
-/// Only the GitHub link: the book has no Discord.
+/// The rest of the website, and GitHub. A phone has no room for the first two.
 #let social-links(github: none, discord: none) = {
+  let text-link(label) = html.elem("span", attrs: (class: "site-link", "aria-hidden": "true"), label)
+  ((href: "https://rastrum-engraver.org", label: "Website", icon: text-link("Website")),)
+  ((href: "https://sketch.rastrum-engraver.org", label: "Playground", icon: text-link("Playground")),)
   if github not in (none, "") { ((href: github, label: "GitHub", icon: "github"),) }
 }
 

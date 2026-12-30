@@ -56,7 +56,8 @@ scripts/readme-images.sh
 ```
 
 Its quick start has a note on what the latest release lacks. Remove or update
-the note with each release.
+the note with each release. The main page of the website says the same when a release
+has no desktop editor (`website/build.py`).
 
 = Making a release
 <making-a-release>
@@ -90,6 +91,9 @@ instead. Running #emph[Release] by hand builds and releases a tag again (replaci
 the release's files), or releases a commit that has no tag yet: give the tag
 and the commit, and the workflow creates both the tag and the release. A tag
 made that way does not start the two #emph[Publish] workflows.
+
++ The #emph[Website] workflow builds the #cross-link("/design/website.typ")[main page] again, with the
+  new release's downloads.
 
 The release has everything or is not made: if one installer fails, the
 workflow stops before creating it.
@@ -135,7 +139,8 @@ scripts/github-release.sh v0.2.0 dist --dry-run
 `install.sh` and the installer find the files through the latest release's
 `SHA256SUMS.txt`: it has their names, which hold the version, and the checksums.
 So changing the names, or `scripts/system-name.sh`, needs the same change in
-`install.sh`, `install.ps1` and `crates/rastrum-install/src/release.rs`.
+`install.sh`, `install.ps1`, `crates/rastrum-install/src/release.rs` and
+`website/build.py`.
 `scripts/try-install.sh` makes such a release on your own computer out of what
 `package.sh` built, and installs from it with cargo out of reach. The
 #emph[Desktop editor] workflow runs it: on each system for a release, and on

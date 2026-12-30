@@ -1,0 +1,11 @@
+#time(4/4)
+#tempo(4=120)[Driving]
+
+#part(drums, name: "")[
+  #voices[
+    cr8 hh <hh sn> hh hh hh <hh sn> hh |
+    hh hh <hh sn> hh <sn tomh>16 sn tomh tomm ft ft ft ft |.
+  ][
+    bd4 r8 bd bd4 r | bd4 r8 bd bd2 |.
+  ]
+]

@@ -40,6 +40,10 @@ and Typst sets the text and the pages. That gives you four ways to use it:
 You need not start from nothing: `rastrum import` turns #cross-link("/integration/musicxml.typ", reference: <musicxml-import>)[MusicXML]
 and #cross-link("/integration/midi.typ", reference: <midi-import>)[MIDI] files into source you can edit.
 
+The #link("https://rastrum-engraver.org")[website] has the downloads, and a
+#link("https://sketch.rastrum-engraver.org")[playground] to try Rastrum in the browser. Ask questions and
+share scores in the #link("https://github.com/fenneltheloon/rastrum/discussions")[forum].
+
 = How this book is organised
 <how-this-book-is-organised>
 - #emph[Getting started] installs Rastrum and walks through a first score.

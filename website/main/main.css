@@ -1,0 +1,75 @@
+/* The main page. Colours, fonts and the header are in shared/rastrum.css. */
+main, footer { max-width: 74rem; margin: 0 auto; padding: 0 clamp(1rem, 4vw, 2.5rem); }
+h1, h2 { font-family: var(--font-serif); line-height: 1.2; text-wrap: balance; }
+h1 { font-size: clamp(2rem, 4.2vw, 3rem); font-weight: 600; margin: 0 0 1rem; }
+h2 { font-size: clamp(1.45rem, 2.6vw, 1.9rem); font-weight: 600; margin: 0 0 1.25rem; }
+main > h1 { margin-top: 3rem; }
+section { margin: clamp(3rem, 7vw, 5.5rem) 0; }
+h2[id] { scroll-margin-top: 1.5rem; }
+img { max-width: 100%; height: auto; }
+code { font-family: var(--font-mono); font-size: 0.9em; }
+.note, figcaption { color: var(--muted); font-size: 0.95rem; }
+
+.hero { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 2rem 3.5rem; align-items: center; margin-top: clamp(2rem, 5vw, 4rem); }
+.hero p { max-width: 34rem; margin: 0 0 1rem; font-size: 1.1rem; }
+.hero .note { font-size: 0.95rem; min-height: 1.6em; margin: 0; }
+.hero img { display: block; width: 100%; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.75rem; padding-top: 0.5rem; }
+
+/* The examples: a radio button for each, so they need no script. */
+.tabs { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+.tabs > input { position: absolute; opacity: 0; pointer-events: none; }
+.tabs > label { order: 1; padding: 0.5rem 0.9rem; border-bottom: 3px solid transparent; color: var(--muted); cursor: pointer; }
+.tabs > label:hover { color: var(--ink); }
+.tabs > input:checked + label { color: var(--ink); border-color: var(--accent); }
+.tabs > input:focus-visible + label { outline: 2px solid var(--accent); outline-offset: -2px; }
+.example { order: 2; display: none; flex: 0 0 100%; min-width: 0; border-top: 1px solid var(--line); padding: 1.5rem 0; }
+.tabs > input:checked + label + .example { display: block; }
+.example > p { margin: 0 0 1rem; max-width: 60rem; }
+.pair { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 1.25rem; align-items: center; }
+.example pre { margin: 0; overflow-x: auto; font-family: var(--font-mono); font-size: 0.85rem; line-height: 1.65; }
+.example pre code { font-size: inherit; }
+.sheet { background: #fff; border: 1px solid var(--line); padding: 0.75rem; display: grid; place-items: center; overflow-x: auto; }
+.sheet img { display: block; }
+.example > .open { margin: 1rem 0 0; }
+.c-comment { color: var(--code-comment); font-style: italic; }
+.c-operator { color: var(--code-operator); }
+.c-keyword { color: var(--code-keyword); }
+.c-type { color: var(--code-type); }
+.c-number { color: var(--code-number); }
+.c-string { color: var(--code-string); }
+
+figure { margin: 0; }
+figcaption { margin-top: 0.75rem; }
+.columns { columns: 2; column-gap: 3.5rem; margin-bottom: 1.75rem; }
+.columns p { break-inside: avoid; margin: 0 0 1rem; }
+.sheets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.75rem; }
+.sheets img { display: block; border: 1px solid var(--line); background: #fff; }
+.editor { margin-bottom: 2.25rem; }
+.editor img { display: block; border: 1px solid var(--line); }
+
+.ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 1.5rem 2.5rem; margin: 0; }
+.ways dt { font-weight: 600; }
+.ways dd { margin: 0.2rem 0 0; }
+
+.table { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 0.6rem 1.25rem 0.6rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+thead th { color: var(--muted); font-weight: 400; }
+tbody th { font-weight: 600; white-space: nowrap; }
+td a { white-space: nowrap; }
+tr.yours { background: color-mix(in oklab, var(--accent) 10%, transparent); box-shadow: -0.75rem 0 0 color-mix(in oklab, var(--accent) 10%, transparent); }
+
+footer::before { content: ""; display: block; border-top: 1px solid var(--line); padding-top: 1.5rem; }
+footer { padding-bottom: 2.5rem; color: var(--muted); font-size: 0.95rem; }
+footer p { margin: 0 0 0.5rem; }
+
+@media (max-width: 60rem) {
+  .hero, .pair { grid-template-columns: minmax(0, 1fr); }
+  .hero picture { order: -1; max-width: 34rem; }
+  .columns { columns: 1; }
+}
+@media (max-width: 40rem) {
+  .sheets { grid-template-columns: minmax(0, 1fr); }
+  .tabs > label { padding: 0.45rem 0.6rem; }
+}

@@ -1,0 +1,15 @@
+#key(d, major)
+#time(4/4)
+#tempo(4=84)[Gently]
+
+#part(voice, name: "")[
+  #chords[ D s1 | G s2 A7 s2 | D s1 ]
+  d4-p f a4. g8 | f4( e) e2 | d1 |.
+  #lyrics[ Sing it a- | gain, my | friend. ]
+]
+#part(guitar, name: "")[
+  #tab(show: tab)
+  0v4 8 2v3 3v2 2v1 3v2 2v3 0v4 2v3 |
+  <3v6 0v4 0v3>2 <0v5 2v4 0v3>2 |
+  <0v4 2v3 3v2 2v1>1 |.
+]
