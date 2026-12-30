@@ -12,11 +12,18 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 engrave() { "$rastrum" compile --ignore-system-fonts "$@"; }
 
-for f in website/main/examples/*.ras; do
+# The document's page is not part of what the main page shows.
+typst=website/main/examples/typst
+{ echo '#set page(width: 130mm, height: auto, margin: 6mm)'
+  echo '#set text(font: "Noto Serif", size: 10pt)'
+  cat "$typst/document.typ"; } > "$work/document.typ"
+engrave "$work/document.typ" -o "$typst/document.svg"
+
+for f in website/main/examples/*.ras "$typst"/*.ras; do
   engrave "$f" -o "${f%.ras}.svg"
 done
 npm install --prefix website --no-audit --no-fund --silent
-node website/highlight.js website/main/examples/*.ras
+node website/highlight.js website/main/examples/*.ras website/main/examples/typst/*.{ras,typ}
 
 # A page of the full score, and the first page of a part score.
 engrave examples/passacaglia/score.ras --ppi 120 -o "$work/score.png"

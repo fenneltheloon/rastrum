@@ -75,6 +75,15 @@
   </div>
 </section>
 
+<section aria-labelledby="typst">
+  <h2 id="typst">Built on Typst, and at home in it</h2>
+  <div class="columns text">
+    <p>Rastrum draws the music, and <a href="https://typst.app">Typst</a> sets the words and the pages and writes the PDF. Typst is a modern typesetting system for documents of any kind, and the <code>rastrum</code> command has it built in.</p>
+    <p>So the two mix freely. The text of a score is Typst markup, its look is set with the same <code>#set</code> and <code>#show</code> rules, and either can hold the other.</p>
+  </div>
+{{typst-examples}}
+</section>
+
 <section aria-labelledby="ways">
   <h2 id="ways">Work where you like to work</h2>
   <figure class="editor">
@@ -88,7 +97,6 @@
     <div><dt>In the browser</dt><dd>The <a href="{{sketch}}">playground</a> engraves as you type and exports the result. Nothing to install, and nothing is saved.</dd></div>
     <div><dt>In the terminal</dt><dd><code>rastrum preview score.ras --open</code> shows the score and updates it each time you save. <a href="{{docs}}/integration/cli.html">Command line</a></dd></div>
     <div><dt>In your own editor</dt><dd>Completion, quick fixes and preview for VS Code, Neovim, Emacs, Zed, Helix and JetBrains IDEs. <a href="{{docs}}/integration/editors.html">Other editors</a></dd></div>
-    <div><dt>In a Typst document</dt><dd>Put music in an article, a worksheet or a book, right in its source. <a href="{{docs}}/integration/typst.html">Typst package</a></dd></div>
     <div><dt>With the scores you have</dt><dd>Bring music from MuseScore, Dorico, Sibelius or Finale as MusicXML or MIDI, and export it the same way. <a href="{{docs}}/integration/musicxml.html">MusicXML</a>, <a href="{{docs}}/integration/midi.html">MIDI</a></dd></div>
     <div><dt>From a program</dt><dd>The engraver is a Rust library that returns each system as SVG. <a href="{{docs}}/integration/rust.html">Rust library</a></dd></div>
   </dl>

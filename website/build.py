@@ -58,22 +58,43 @@ def svg_size(path):
     return round(float(width) * 4 / 3), round(float(height) * 4 / 3)
 
 
+def pair(path, alt):
+    """The coloured code of an example, and its engraving beside it."""
+    file = HERE / "main/examples" / path
+    width, height = svg_size(file.with_suffix(".svg"))
+    return f"""\
+      <div class="pair">
+        <pre tabindex="0"><code>{file.with_suffix(".html").read_text().rstrip()}</code></pre>
+        <div class="sheet"><img src="examples/{path}.svg" width="{width}" height="{height}" loading="lazy" alt="{alt}"></div>
+      </div>"""
+
+
+def typst_examples(docs):
+    return f"""\
+  <div class="example-typst">
+    <h3>Music in a Typst document</h3>
+    <p>The package engraves the music in an article, a worksheet or a book, right where it is written. It can also read a score from its file, or only one player’s part. <a href="{docs}/integration/typst.html">Typst package</a></p>
+{pair("typst/document", "The document, typeset: a heading, a sentence, the scale engraved, and a remark")}
+  </div>
+  <div class="example-typst">
+    <h3>Typst in a score</h3>
+    <p>A block of Typst adds a preface, performance notes or a table, and functions of your own for the score’s text. Typst’s packages work too. <a href="{docs}/guide/typst-blocks.html">Typst in a score</a></p>
+{pair("typst/score", "The score, typeset: a title, performance notes with a table, and two staves of music")}
+  </div>"""
+
+
 def examples(sketch):
     out = []
     for i, (name, title, text) in enumerate(EXAMPLES):
         folder = HERE / "main/examples"
         source = (folder / f"{name}.ras").read_bytes()
-        width, height = svg_size(folder / f"{name}.svg")
         code = base64.urlsafe_b64encode(source).decode().rstrip("=")
         out.append(f"""\
     <input type="radio" name="example" id="example-{name}"{" checked" if i == 0 else ""}>
     <label for="example-{name}">{title}</label>
     <div class="example">
       <p>{text}</p>
-      <div class="pair">
-        <pre tabindex="0"><code>{(folder / f"{name}.html").read_text().rstrip()}</code></pre>
-        <div class="sheet"><img src="examples/{name}.svg" width="{width}" height="{height}" alt="The code beside it, engraved"></div>
-      </div>
+{pair(name, "The code beside it, engraved")}
       <p class="open"><a href="{sketch}/#code={code}">Change it in the playground</a></p>
     </div>""")
     return "\n".join(out)
@@ -117,7 +138,7 @@ def downloads(release, docs):
     if has_editor:
         intro = f"Version {version}. The desktop editor needs nothing else, and can set up the <code>rastrum</code> command, the Typst package, fonts and your other editors. The installers are not signed yet, so your system warns about them: <a href=\"{docs}/getting-started/installation.html\">how to install</a>."
     else:
-        intro = f"Version {version} has the <code>rastrum</code> command, with everything built in. The desktop editor, importing, and MusicXML and MIDI export come with the next release. Until then you can <a href=\"{docs}/getting-started/installation.html\">build them from the source</a>, or use the playground."
+        intro = f"Version {version} has the <code>rastrum</code> command, with everything built in. The desktop editor, Typst blocks in scores, importing, and MusicXML and MIDI export come with the next release. Until then you can <a href=\"{docs}/getting-started/installation.html\">build them from the source</a>, or use the playground."
     head = "<th>System</th>" + ("<th>Desktop editor</th>" if has_editor else "") + "<th>Terminal</th>"
     body = "\n".join(
         f'      <tr data-system="{system}"><th scope="row">{title}' + (f' <span class="note">{hint}</span>' if hint else "") + "</th>"
@@ -152,7 +173,7 @@ def main():
     out = options.out
 
     shutil.rmtree(out, ignore_errors=True)
-    shutil.copytree(HERE / "main", out, ignore=shutil.ignore_patterns("*.html", "*.ras"))
+    shutil.copytree(HERE / "main", out, ignore=shutil.ignore_patterns("*.html", "*.ras", "*.typ"))
     shutil.copytree(HERE / "shared", out / "shared")
     shutil.copytree(ROOT / "assets/logo", out / "logo", ignore=shutil.ignore_patterns("*.md"))
     for theme in ("light", "dark"):
@@ -172,6 +193,7 @@ def main():
         "editor-width": editor[0],
         "editor-height": editor[1],
         "examples": examples(options.sketch),
+        "typst-examples": typst_examples(options.docs),
         "downloads": downloads(latest_release(options.release), options.docs),
     }
     for page in ("index.html", "404.html"):

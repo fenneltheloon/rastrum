@@ -44,7 +44,8 @@ command otherwise. The names of the files are those of
 #cross-link("/design/releasing.typ", reference: <names-of-the-files>)[Releasing]: if they change,
 change them there too. The link to the Discord server is `DISCORD` in the same file.
 
-The examples on the main page are `website/main/examples/*.ras`. Their engravings
+The examples on the main page are `website/main/examples/*.ras`, and the two about
+Typst are in the folder `typst` there. Their engravings
 and their colored code are committed, so that building the page needs neither
 Rust nor Node.js. After changing an example, the grammar or the engraver, make them again:
 
