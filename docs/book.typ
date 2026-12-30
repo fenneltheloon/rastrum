@@ -77,6 +77,7 @@
     - #chapter("integration/cli.typ")[Command line]
     - #chapter("integration/live-preview.typ")[Live preview]
     - #chapter("integration/desktop-editor.typ")[The desktop editor]
+    - #chapter("integration/playground.typ")[The web playground]
     - #chapter("integration/editors.typ")[Other editors]
     - #chapter("integration/language-server.typ")[Language server]
     - #chapter("integration/musicxml.typ")[MusicXML import and export]

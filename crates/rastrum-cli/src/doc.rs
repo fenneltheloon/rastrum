@@ -45,7 +45,7 @@ impl Doc {
         }
         match self {
             #[cfg(feature = "embed-typst")]
-            Doc::Paged(doc) => export_paged(doc, out, fmt, ppi),
+            Doc::Paged(doc) => paged_files(doc, out, fmt, ppi, &mut |path, bytes| std::fs::write(path, bytes).map_err(|e| e.to_string())),
             Doc::External(job) => job.export(out, fmt, ppi),
         }
     }
@@ -96,28 +96,22 @@ pub fn draw(page: &typst_layout::Page, scale: f64) -> Result<resvg::tiny_skia::P
     Ok(map)
 }
 
+/// The files that [`Doc::export`] writes for laid-out pages, each given to
+/// `write` as soon as it is made.
 #[cfg(feature = "embed-typst")]
-fn export_paged(doc: &typst_layout::PagedDocument, out: &Path, fmt: &str, ppi: f64) -> Result<(), String> {
+pub fn paged_files(doc: &typst_layout::PagedDocument, out: &Path, fmt: &str, ppi: f64, write: &mut dyn FnMut(PathBuf, Vec<u8>) -> Result<(), String>) -> Result<(), String> {
     let pages = doc.pages();
-    match fmt {
-        "pdf" => {
-            let bytes = typst_pdf::pdf(doc, &typst_pdf::PdfOptions::default())
-                .map_err(|e| e.iter().map(|d| d.message.to_string()).collect::<Vec<_>>().join("\n"))?;
-            std::fs::write(out, bytes).map_err(|e| e.to_string())?;
-        }
-        "svg" => {
-            for (i, page) in pages.iter().enumerate() {
-                let svg = typst_svg::svg(page, &typst_svg::SvgOptions::default());
-                std::fs::write(numbered(out, fmt, i, pages.len()), svg).map_err(|e| e.to_string())?;
-            }
-        }
-        _ => {
-            for (i, page) in pages.iter().enumerate() {
-                let pixmap = draw(page, ppi / 72.0)?;
-                let png = pixmap.encode_png().map_err(|e| e.to_string())?;
-                std::fs::write(numbered(out, fmt, i, pages.len()), png).map_err(|e| e.to_string())?;
-            }
-        }
+    if fmt == "pdf" {
+        let bytes = typst_pdf::pdf(doc, &typst_pdf::PdfOptions::default())
+            .map_err(|e| e.iter().map(|d| d.message.to_string()).collect::<Vec<_>>().join("\n"))?;
+        return write(out.to_path_buf(), bytes);
+    }
+    for (i, page) in pages.iter().enumerate() {
+        let bytes = match fmt {
+            "svg" => typst_svg::svg(page, &typst_svg::SvgOptions::default()).into_bytes(),
+            _ => draw(page, ppi / 72.0)?.encode_png().map_err(|e| e.to_string())?,
+        };
+        write(numbered(out, fmt, i, pages.len()), bytes)?;
     }
     Ok(())
 }

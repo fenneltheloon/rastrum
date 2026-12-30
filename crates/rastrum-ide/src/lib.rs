@@ -11,6 +11,9 @@
 //! - [`mod@complete`]: completions and snippets: commands, their arguments and
 //!   values, style settings, instruments, part labels, dynamics, variables
 //!   and whole-score templates.
+//! - [`list`]: the completions that fit what is typed, best first, and the
+//!   places to fill in of the one chosen, for editors that draw the list
+//!   themselves.
 //! - [`mod@hover`]: documentation of commands, settings, elements and
 //!   instruments, and what a note is (pitch, duration, bar and beat).
 //! - [`hints`]: inlay hints from the compiler's analysis: bar numbers,
@@ -22,6 +25,7 @@
 pub mod complete;
 pub mod hints;
 pub mod hover;
+pub mod list;
 pub mod nav;
 pub mod syntax;
 pub mod templates;

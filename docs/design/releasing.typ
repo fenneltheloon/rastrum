@@ -19,7 +19,7 @@ Three crates go to crates.io, all with the workspace's version:
 )
 
 `rastrum-plugin` ships inside the Typst package as `rastrum.wasm`, and
-`rastrum-install` and `rastrum-editor` only make sense in a checkout or as
+`rastrum-install`, `rastrum-editor` and `rastrum-web` only make sense in a checkout or as
 an installer, so none of them is published (`publish = false`).
 
 = Files from outside the crates

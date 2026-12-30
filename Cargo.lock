@@ -4699,6 +4699,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "rastrum-web"
+version = "0.1.0"
+dependencies = [
+ "rastrum-cli",
+ "rastrum-core",
+ "rastrum-ide",
+ "serde",
+ "serde_json",
+ "syntect",
+]
+
+[[package]]
 name = "ratatui"
 version = "0.30.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

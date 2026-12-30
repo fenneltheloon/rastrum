@@ -11,7 +11,6 @@ mod app;
 mod buffer;
 mod bundle;
 mod code;
-mod complete;
 mod docs;
 mod explorer;
 mod highlight;

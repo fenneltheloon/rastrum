@@ -1,0 +1,82 @@
+#import "/docs/book.typ": book-page
+#import "/docs/templates/rastrum.typ": *
+
+#show: book-page.with(title: "The web playground")
+
+#link("https://sketch.rastrum-engraver.org")[sketch.rastrum-engraver.org] is the
+#cross-link("/integration/desktop-editor.typ")[desktop editor], reduced to one score in a web page:
+the source on the left and the engraved score on the right, redrawn as you type.
+There is nothing to install.
+
+#image("/docs/images/playground.png", alt: "The playground: the source of a minuet on the left, and the engraved score on the right with the note at the cursor highlighted")
+
+= What it does
+<what-it-does>
+- The #strong[whole score] is engraved, by the same engraver as everywhere else,
+  or one of its parts: choose it from the menu above the pages.
+- #strong[Click the music] to go to its source. What the cursor is at is boxed
+  in the score.
+- #strong[Completion] opens as you type `#`, `@` or an argument, and with
+  #kbd[Ctrl+Space]. Rest the mouse on a command or a note for its documentation.
+- #strong[Problems] are underlined, and listed with their fixes by the button at
+  the bottom left. #kbd[F8] goes to the next one, and #kbd[Ctrl+.] fixes the one at the cursor.
+- #emph[New] starts from a template or an example. #kbd[Ctrl+Z] brings the old text back.
+- #emph[Export] downloads what is on show as PDF, SVG, PNG,
+  #cross-link("/integration/musicxml.typ")[MusicXML] or #cross-link("/integration/midi.typ")[MIDI].
+  Several pages of SVG or PNG, or several movements, come in one zip file.
+
+On macOS, use #kbd[⌘] for #kbd[Ctrl], except in #kbd[Ctrl+Space]. #kbd[Tab] indents;
+to leave the text with the keyboard, press #kbd[Esc] and then #kbd[Tab].
+
+= What stays with you
+<what-stays-with-you>
+The engraver runs in your browser. Your score is never sent anywhere, and
+nothing is stored: no cookies, no saved files, no settings. So #strong[a score is
+gone when you close the page]. Export it, or copy its text into a `.ras` file.
+
+= What it leaves out
+<what-it-leaves-out>
+- Files: there is no `#include`, no project, and no images or data read by
+  #cross-link("/guide/typst-blocks.typ")[Typst code].
+- Fonts: it has Bravura, Noto Serif, Noto Sans and Noto Music, not those on your computer.
+- Typst code that engraves another score with the Rastrum package.
+- Importing MusicXML and MIDI, several previews, and preferences. The theme
+  follows your system.
+
+= Links to a score
+<links-to-a-score>
+A page can link to the playground with a score in it. The source goes after
+`#code=`, as base64url of its UTF-8 text:
+
+```js
+const bytes = new TextEncoder().encode('#part(flute)[ c4 d e f ]');
+const code = btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+const link = `https://sketch.rastrum-engraver.org/#code=${code}`;
+```
+
+Browsers do not send that part of an address to the server.
+
+= How it is built
+<how-it-is-built>
+`crates/rastrum-web` is the desktop editor's engine compiled to WebAssembly:
+`rastrum-cli` as a library, with Typst in it, and `rastrum-ide`. The page in
+`website/sketch` is plain HTML, CSS and JavaScript, without a framework or a
+bundler. It runs the engine twice, each in a worker of its own: one engraves, and the
+other colours, completes and checks the text, so that typing never waits. If the
+engine crashes, its worker starts a new one.
+
+```sh
+rustup target add wasm32-unknown-unknown
+scripts/build-sketch.sh                              # into target/website/sketch
+node website/sketch/test/engine.mjs                  # engraves and exports the examples with it
+python3 -m http.server -d target/website/sketch      # http://localhost:8000
+```
+
+The build needs `clang`, and uses Binaryen's `wasm-opt` and `brotli` if they are installed,
+which make the engine smaller to download. Any web server can serve the folder; it has to send
+`rastrum.wasm` as `application/wasm`. The engine is large, so have the server send
+the compressed copies beside it (`rastrum.wasm.br`, `rastrum.wasm.gz`).
+
+A new command or setting reaches the playground with the other editors: its
+colours come from the Sublime syntax in the Typst package, and its completions and documentation
+from the compiler's tables.

@@ -6,7 +6,13 @@
 /// package published to crates.io.
 pub const PKG_LIB: &str = include_str!(concat!(env!("RASTRUM_TYPST_PACKAGE_DIR"), "/lib.typ"));
 pub const PKG_TOML: &str = include_str!(concat!(env!("RASTRUM_TYPST_PACKAGE_DIR"), "/typst.toml"));
-pub const PKG_WASM: &[u8] = include_bytes!(concat!(env!("RASTRUM_TYPST_PACKAGE_DIR"), "/rastrum.wasm"));
+// (Statics: a constant this large would be in the binary once for every use.)
+#[cfg(not(target_family = "wasm"))]
+pub static PKG_WASM: &[u8] = include_bytes!(concat!(env!("RASTRUM_TYPST_PACKAGE_DIR"), "/rastrum.wasm"));
+/// Left out in a browser, where it would double what is downloaded: only a
+/// score that engraves another one in its Typst code needs it.
+#[cfg(target_family = "wasm")]
+pub static PKG_WASM: &[u8] = b"";
 pub const PKG_SYNTAX: &[u8] = include_bytes!(concat!(env!("RASTRUM_TYPST_PACKAGE_DIR"), "/rastrum.sublime-syntax"));
 
 /// The package's version, from its typst.toml, as Typst documents import it
@@ -31,7 +37,7 @@ macro_rules! noto {
 }
 
 /// The bundled fonts: file name and compressed data.
-pub const FONTS: [(&str, &[u8]); 5] = noto![
+pub static FONTS: [(&str, &[u8]); 5] = noto![
     "NotoSerif[wdth,wght]", "NotoSerif-Italic[wdth,wght]",
     "NotoSans[wdth,wght]", "NotoSans-Italic[wdth,wght]",
     "NotoMusic-Regular",

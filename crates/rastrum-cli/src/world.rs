@@ -71,7 +71,7 @@ impl RWorld {
             let file = |p: &str| RootedPath::new(VirtualRoot::Package(spec.clone()), VirtualPath::new(p).unwrap()).intern();
             memory.insert(file("/lib.typ"), Bytes::new(PKG_LIB.as_bytes().to_vec()));
             memory.insert(file("/typst.toml"), Bytes::new(PKG_TOML.as_bytes().to_vec()));
-            memory.insert(file("/rastrum.wasm"), Bytes::new(PKG_WASM.to_vec()));
+            memory.insert(file("/rastrum.wasm"), Bytes::new(PKG_WASM));
             memory.insert(file("/rastrum.sublime-syntax"), Bytes::new(PKG_SYNTAX.to_vec()));
         }
         let main = project_id("/__main__.typ");
@@ -270,7 +270,7 @@ impl World for RWorld {
         self.fonts.font(index)
     }
     fn today(&self, offset: Option<typst::foundations::Duration>) -> Option<Datetime> {
-        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64;
+        let secs = crate::clock::now().as_secs() as i64;
         let hours = offset.map(|d| d.hours() as i64).unwrap_or(0);
         let days = (secs + hours * 3600).div_euclid(86_400);
         // Civil-from-days (Howard Hinnant).
