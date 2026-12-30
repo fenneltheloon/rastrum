@@ -44,7 +44,7 @@ and writes a table of the files that release has. The button above the table tak
 desktop editor when there is one for the visitor's system, and the `rastrum`
 command otherwise. The names of the files are those of
 #cross-link("/design/releasing.typ", reference: <names-of-the-files>)[Releasing]: if they change,
-change them there too. The link to the Discord server is `DISCORD` in the same file.
+change them there too. The link to the Discord server is `DISCORD` in the same file, and in the header of `website/sketch/index.html`.
 
 The examples on the main page are `website/main/examples/*.ras`, with
 more in folders there: `parts` has the cue, `control` those about adjusting the look, and `typst` those about Typst. Their engravings
@@ -57,6 +57,10 @@ scripts/website-examples.sh
 ```
 
 `scripts/website-fonts.sh` makes the fonts, from `assets/fonts`.
+
+The playground is a page and an engine: #cross-link("/integration/playground.typ", reference: <how-it-is-built>)[How it is built]
+says what it needs. The main page's examples open in it through
+#cross-link("/integration/playground.typ", reference: <links-to-a-score>)[links with the score in them].
 
 = Publishing it
 <publishing-the-website>

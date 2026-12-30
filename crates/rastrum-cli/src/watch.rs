@@ -197,14 +197,19 @@ pub fn compile_for_preview(args: &Args) -> (Result<crate::doc::Doc, String>, Opt
             if !e.is_empty() {
                 eprintln!("{}", e.trim_end());
             }
-            let printed = std::mem::take(&mut *REPORTED.lock().unwrap());
-            let shown = match (e.is_empty(), printed.is_empty()) {
-                (false, _) => strip_ansi(&e),
-                (true, false) => printed,
-                (true, true) => "the score has errors: see the terminal".into(),
-            };
-            (Err(shown), None)
+            (Err(shown(&e)), None)
         }
+    }
+}
+
+/// The error of a compilation as a program shows it: `e`, or what was
+/// printed if that is empty.
+pub fn shown(e: &str) -> String {
+    let printed = std::mem::take(&mut *REPORTED.lock().unwrap());
+    match (e.is_empty(), printed.is_empty()) {
+        (false, _) => strip_ansi(e.strip_prefix(crate::RENDERED).unwrap_or(e)),
+        (true, false) => printed,
+        (true, true) => "the score has errors: see the terminal".into(),
     }
 }
 

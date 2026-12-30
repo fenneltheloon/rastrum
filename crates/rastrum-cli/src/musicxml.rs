@@ -13,6 +13,16 @@ pub fn compressed(xml: &str) -> std::io::Result<Vec<u8>> {
     Ok(zip.finish())
 }
 
+/// A zip of files, given by name.
+#[cfg(feature = "embed-typst")]
+pub fn zipped(files: &[(String, Vec<u8>)]) -> std::io::Result<Vec<u8>> {
+    let mut zip = Zip::default();
+    for (name, data) in files {
+        zip.add(name, data, true)?;
+    }
+    Ok(zip.finish())
+}
+
 /// A zip file being written.
 #[derive(Default)]
 struct Zip {
@@ -36,7 +46,7 @@ impl Zip {
         // always the first a zip can hold, so equal scores give equal files.
         let mut shared = vec![];
         shared.extend(20u16.to_le_bytes()); // version needed
-        shared.extend(0u16.to_le_bytes()); // flags
+        shared.extend((if name.is_ascii() { 0u16 } else { 0x800 }).to_le_bytes()); // flags: names in UTF-8
         shared.extend((if deflate { 8u16 } else { 0 }).to_le_bytes());
         shared.extend(0u16.to_le_bytes()); // time
         shared.extend(0x21u16.to_le_bytes()); // date: 1 January 1980

@@ -1,8 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["crates/rastrum-core", "crates/rastrum-plugin", "crates/rastrum-cli", "crates/rastrum-ide", "crates/rastrum-install", "crates/rastrum-editor"]
-# Not the desktop editor, whose window library takes minutes to build: name
-# it (`-p rastrum-editor`) to build it.
+members = ["crates/rastrum-core", "crates/rastrum-plugin", "crates/rastrum-cli", "crates/rastrum-ide", "crates/rastrum-install", "crates/rastrum-editor", "crates/rastrum-web"]
+# Not the desktop editor, whose window library takes minutes to build, nor the
+# web playground's engine, which is for browsers (scripts/build-sketch.sh):
+# name them (`-p rastrum-editor`) to build them.
 default-members = ["crates/rastrum-core", "crates/rastrum-plugin", "crates/rastrum-cli", "crates/rastrum-ide", "crates/rastrum-install"]
 
 [workspace.package]
@@ -27,3 +28,12 @@ opt-level = "s"
 
 [profile.release]
 lto = "thin"
+
+# The web playground's engine, which every visitor downloads
+# (scripts/build-sketch.sh).
+[profile.web]
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = true

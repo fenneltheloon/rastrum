@@ -17,7 +17,7 @@ use rastrum_core::Severity;
 
 use crate::buffer::{find_all, Buffer, Motion};
 use crate::code::{self, Action, Mark, Metrics};
-use crate::complete::{self, List};
+use rastrum_ide::list::{self, List};
 use crate::explorer::Explorer;
 use crate::highlight::Highlighter;
 use crate::menu::{self, Command, Hints, Layout};
@@ -973,17 +973,7 @@ impl App {
         self.list = None;
         let Some(d) = self.doc().filter(|d| session::is_score(&d.path)) else { return };
         let (text, at) = (d.buffer.text(), d.buffer.cursor());
-        let word = text[..at].trim_end_matches(|c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-        // While music is typed the list stays away: `c` is a note.
-        let named = word.ends_with(['#', '@']) && (word.len() < at || matches!(typed, Some("#" | "@")));
-        let wanted = match typed {
-            Some(t) if t.chars().all(|c| c.is_ascii_alphanumeric() || "#@-_(".contains(c)) => named || rastrum_ide::syntax::context(text, at).in_args.is_some(),
-            Some(_) => false,
-            None => was_open && named,
-        };
-        if wanted && !rastrum_ide::syntax::in_trivia(text, at) {
-            self.list = complete::list(text, at, &self.parts);
-        }
+        self.list = list::suggest(text, at, typed, was_open, &self.parts);
     }
 
     fn accept(&mut self, i: usize) -> Task<Message> {
@@ -999,7 +989,7 @@ impl App {
     }
 
     fn insert_snippet(&mut self, snippet: &str, range: Range<usize>) -> Task<Message> {
-        let (text, stops) = complete::expand(snippet);
+        let (text, stops) = list::expand(snippet);
         if let Some(d) = self.doc_mut() {
             let at = range.start;
             d.buffer.replace(range, &text);
@@ -1619,7 +1609,7 @@ impl App {
                 self.edited()
             }
             C::Complete => {
-                self.list = self.doc().and_then(|d| complete::list(d.buffer.text(), d.buffer.cursor(), &self.parts));
+                self.list = self.doc().and_then(|d| list::list(d.buffer.text(), d.buffer.cursor(), &self.parts));
                 Task::none()
             }
             C::QuickFix => {

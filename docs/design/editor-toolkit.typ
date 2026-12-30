@@ -56,6 +56,10 @@ editor], calls the same functions directly, without the protocol, and colours
 the source with the Sublime grammar made from the TextMate one. A new command
 or setting therefore reaches it with the other editors.
 
+#strong[`rastrum-web`], the engine of the #cross-link("/integration/playground.typ")[web
+playground], does the same in the browser, in workers beside the page. The list of completions that
+both draw themselves (what fits, in which order, when it opens) is `rastrum_ide::list`.
+
 #strong[`rastrum lsp`] (`crates/rastrum-cli/src/lsp.rs`) turns those into LSP
 messages. Open buffers go into an overlay that the compiler reads before the
 disk, so everything follows unsaved text. Checking waits for a pause in

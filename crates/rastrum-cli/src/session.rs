@@ -11,7 +11,6 @@
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Instant;
 
 pub use crate::project::Checked;
 pub use crate::srcmap::{Jump, PageBox, SourceMap};
@@ -23,7 +22,14 @@ use rastrum_core::Severity;
 /// Set the process up. Call it once, first.
 pub fn init() {
     crate::QUIET.store(true, std::sync::atomic::Ordering::Relaxed);
-    crate::fonts::configure(crate::fonts::FontConfig { paths: crate::fonts::env_paths(), ignore_system: false });
+    crate::fonts::configure(crate::fonts::FontConfig { paths: crate::fonts::env_paths(), ignore_system: cfg!(target_family = "wasm") });
+}
+
+/// Tell the time where the system cannot: a browser. `now` gives the
+/// milliseconds since 1970.
+#[cfg(target_family = "wasm")]
+pub fn set_clock(now: fn() -> f64) {
+    let _ = crate::clock::HOST.set(now);
 }
 
 /// The bundled text fonts: Noto Serif, Noto Sans and Noto Music.
@@ -185,6 +191,11 @@ impl Pages {
         (f.width().to_pt(), f.height().to_pt())
     }
 
+    /// The page as an SVG.
+    pub fn svg(&self, page: usize) -> String {
+        typst_svg::svg(&self.doc.pages()[page], &typst_svg::SvgOptions::default())
+    }
+
     /// Draw a page with `scale` pixels to a point.
     pub fn render(&self, page: usize, scale: f64) -> Raster {
         let map = crate::doc::draw(&self.doc.pages()[page], scale).unwrap_or_else(|e| panic!("{e}"));
@@ -215,7 +226,7 @@ impl Compiled {
 
 /// Compile what `view` shows of the project `path` is in.
 pub fn compile(path: &Path, view: &View) -> Compiled {
-    let start = Instant::now();
+    let start = crate::clock::now();
     let args = view_args(path, view);
     crate::fonts::configure_project(args.font_config());
     let (result, map) = crate::watch::compile_for_preview(&args);
@@ -226,7 +237,7 @@ pub fn compile(path: &Path, view: &View) -> Compiled {
         }
         crate::doc::Doc::External(_) => Err("the pages are laid out by an installed Typst".into()),
     });
-    Compiled { main: args.input.unwrap_or_else(|| path.to_path_buf()), pages, map: map.map(Arc::new), millis: start.elapsed().as_secs_f64() * 1000.0 }
+    Compiled { main: args.input.unwrap_or_else(|| path.to_path_buf()), pages, map: map.map(Arc::new), millis: crate::clock::now().saturating_sub(start).as_secs_f64() * 1000.0 }
 }
 
 /// Drop cached results that `n` compilations did not use. Call it after
@@ -252,6 +263,21 @@ pub fn export_path(path: &Path, view: &View, format: &str) -> PathBuf {
 /// `out`. Returns the files written.
 pub fn export(path: &Path, view: &View, out: &Path, format: &str) -> Result<Vec<PathBuf>, String> {
     crate::project::export(view_args(path, view), Some(out.to_path_buf()), format)
+}
+
+/// What [`export`] would write, as one file to hand out: its name and what is
+/// in it. Several files (a page each, or a movement each) come as a zip.
+/// `path` is not read from the disk if its text is set.
+pub fn export_file(path: &Path, view: &View, format: &str) -> Result<(String, Vec<u8>), String> {
+    let out = export_path(path, view, format);
+    let name = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let files = crate::project::export_files(view_args(path, view), out.clone(), format).map_err(|e| crate::watch::shown(&e))?;
+    let mut files: Vec<(String, Vec<u8>)> = files.into_iter().map(|(p, bytes)| (name(&p), bytes)).collect();
+    if files.len() == 1 {
+        return Ok(files.remove(0));
+    }
+    let zip = crate::musicxml::zipped(&files).map_err(|e| e.to_string())?;
+    Ok((format!("{}-{format}.zip", name(&out.with_extension(""))), zip))
 }
 
 /// Write the full score and every part score, as `rastrum build`. Returns
@@ -326,6 +352,23 @@ mod tests {
         assert!(!p.fixes.is_empty());
         set_text(&file, None);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn exports_without_a_disk() {
+        let file = Path::new("/nowhere/song.ras");
+        set_text(file, Some("#movement(one)[ #part(flute)[ c1 ] #part(cello)[ c1 ] ]\n#movement(two)[ #part(flute)[ d1 ] #part(cello)[ d1 ] ]".into()));
+        let get = |view: &View, format: &str| export_file(file, view, format).unwrap();
+        let (name, pdf) = get(&View::Score, "pdf");
+        assert_eq!((name.as_str(), &pdf[..5]), ("song.pdf", &b"%PDF-"[..]));
+        assert_eq!(get(&View::Part("cello".into()), "pdf").0, "song-cello.pdf");
+        // A file for each movement.
+        let (name, zip) = get(&View::Score, "mid");
+        assert_eq!((name.as_str(), &zip[..2]), ("song-mid.zip", &b"PK"[..]));
+        set_text(file, Some("#part(flute)[ c4 #stacato d ]".into()));
+        let e = export_file(file, &View::Score, "mid").unwrap_err();
+        assert!(e.contains("stacato"), "{e}");
+        set_text(file, None);
     }
 
     /// Every notehead is whole at every zoom: a page is what it is when drawn

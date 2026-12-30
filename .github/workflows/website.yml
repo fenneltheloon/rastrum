@@ -47,6 +47,16 @@ jobs:
           curl -sSfL "https://github.com/Myriad-Dreamin/shiroa/releases/download/$SHIROA_VERSION/shiroa-x86_64-unknown-linux-gnu.tar.gz" | tar xz -C "$RUNNER_TEMP"
           sudo install "$RUNNER_TEMP/shiroa-x86_64-unknown-linux-gnu/shiroa" /usr/local/bin/shiroa
 
+      # The playground's engine is Rust, compiled for the browser.
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # See docs/design/checks.typ. sketch.yml uses these crates too.
+          shared-key: sketch
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
       - name: Build
         run: scripts/build-website.sh
         env:
@@ -59,7 +69,7 @@ jobs:
         run: |
           docker run -d --name website -p 8080:80 "$IMAGE:latest"
           sleep 2
-          for host in rastrum-engraver.org docs.rastrum-engraver.org; do
+          for host in rastrum-engraver.org docs.rastrum-engraver.org sketch.rastrum-engraver.org; do
             curl -sSf --retry 5 --retry-all-errors -H "Host: $host" http://localhost:8080/ | grep -q '<title>'
           done
 

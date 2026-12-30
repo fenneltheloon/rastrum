@@ -52,6 +52,17 @@ fn name(format: &str) -> &'static str {
 /// movements gives a file for each, unless one is asked for. The files
 /// written.
 pub fn write(project: &Project, opts: &Options, out: &Path, format: &str) -> Result<Vec<PathBuf>, String> {
+    let mut written = vec![];
+    for (path, bytes) in named_files(project, opts, out, format)? {
+        std::fs::write(&path, bytes).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+        eprintln!("wrote {}", path.display());
+        written.push(path);
+    }
+    Ok(written)
+}
+
+/// The files that [`write`] writes: their paths and what is in them.
+pub fn named_files(project: &Project, opts: &Options, out: &Path, format: &str) -> Result<Vec<(PathBuf, Vec<u8>)>, String> {
     let opts = project.with_music_font(opts);
     let (files, diags) = match files(project, &opts, format) {
         Ok(x) => x,
@@ -65,14 +76,7 @@ pub fn write(project: &Project, opts: &Options, out: &Path, format: &str) -> Res
         return Err(format!("there is no music to write as {}", name(format)));
     }
     let one = opts.movements.as_ref().is_some_and(|m| m.len() == 1);
-    let mut written = vec![];
-    for (suffix, bytes) in &files {
-        let path = path_of(out, if one { "" } else { suffix });
-        std::fs::write(&path, bytes).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
-        eprintln!("wrote {}", path.display());
-        written.push(path);
-    }
-    Ok(written)
+    Ok(files.into_iter().map(|(suffix, bytes)| (path_of(out, if one { "" } else { &suffix }), bytes)).collect())
 }
 
 /// The file of a movement: `score-1-allegro.mid` for `score.mid`.

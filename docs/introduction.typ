@@ -37,6 +37,8 @@ and Typst sets the text and the pages. That gives you four ways to use it:
 - #strong[A library.] The Rust crate returns engraved systems as SVG plus positioned
   text, ready for your own layouts or applications.
 
+To try it without installing anything, write a score in the #cross-link("/integration/playground.typ")[web playground].
+
 You need not start from nothing: `rastrum import` turns #cross-link("/integration/musicxml.typ", reference: <musicxml-import>)[MusicXML]
 and #cross-link("/integration/midi.typ", reference: <midi-import>)[MIDI] files into source you can edit.
 
@@ -56,6 +58,14 @@ share scores in the #link("https://github.com/fenneltheloon/rastrum/discussions"
   package, the Rust API and this documentation's own preprocessor.
 - #emph[Reference] contains tables generated from the engraver's source code: all
   style settings, commands and instruments. They cannot fall out of date.
+
+= Where to get help
+<where-to-get-help>
+- #link("https://discord.gg/eanTRx9YuY")[Discord] has a help forum, a place to show your scores, and
+  channels for each way to use Rastrum.
+- #link("https://github.com/fenneltheloon/rastrum/discussions")[GitHub Discussions] takes the same questions and
+  ideas, where a search engine can find them later.
+- #link("https://github.com/fenneltheloon/rastrum/issues")[GitHub issues] track bugs until they are fixed.
 
 = Design principles
 <design-principles>
