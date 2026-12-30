@@ -57,8 +57,8 @@ and #cross-link("/integration/midi.typ", reference: <midi-import>)[MIDI] files i
 <where-to-get-help>
 - #link("https://discord.gg/eanTRx9YuY")[Discord] has a help forum, a place to show your scores, and
   channels for each way to use Rastrum.
-- #link("https://github.com/fenneltheloon/rastrum/discussions")[GitHub Discussions] has the same questions and
-  scores, copied from and to Discord, where a search engine can find them later.
+- #link("https://github.com/fenneltheloon/rastrum/discussions")[GitHub Discussions] takes the same questions and
+  ideas, where a search engine can find them later.
 - #link("https://github.com/fenneltheloon/rastrum/issues")[GitHub issues] track bugs until they are fixed.
 
 = Design principles
