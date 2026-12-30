@@ -72,10 +72,10 @@ node website/sketch/test/engine.mjs                  # engraves and exports the 
 python3 -m http.server -d target/website/sketch      # http://localhost:8000
 ```
 
-The build needs `clang`, and uses Binaryen's `wasm-opt` and `brotli` if they are installed,
-which make the engine smaller to download. Any web server can serve the folder; it has to send
+The build needs `clang`, and compresses the engine with `brotli` if that is installed: from 36 MB to
+12 MB. Any web server can serve the folder; it has to send
 `rastrum.wasm` as `application/wasm`. The engine is large, so have the server send
-the compressed copies beside it (`rastrum.wasm.br`, `rastrum.wasm.gz`).
+the compressed copy beside it, `rastrum.wasm.br`. How it is published is in #cross-link("/design/website.typ")[The website].
 
 A new command or setting reaches the playground with the other editors: its
 colours come from the Sublime syntax in the Typst package, and its completions and documentation

@@ -17,15 +17,10 @@ cp assets/logo/rastrum-logo-compact-dark.svg "$out/logo-dark.svg"
 for score in $(sed -n 's/.*data-example="\([a-z]*\)".*/\1/p' website/sketch/index.html); do
   cp "examples/$score.ras" "$out/examples"
 done
-wasm="${CARGO_TARGET_DIR:-target}"/wasm32-unknown-unknown/web/rastrum_web.wasm
-# A fifth smaller to download, if Binaryen is installed.
-if command -v wasm-opt > /dev/null; then
-  wasm-opt -O2 --all-features -o "$out/rastrum.wasm" "$wasm"
-else
-  cp "$wasm" "$out/rastrum.wasm"
-fi
-# For servers that send files compressed beforehand.
-gzip -9kf "$out/rastrum.wasm"
+# (Binaryen's wasm-opt makes this 1% smaller to download: not worth its time.)
+cp "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/web/rastrum_web.wasm" "$out/rastrum.wasm"
+# For servers that send files compressed beforehand (scripts/build-website.sh
+# adds the .gz).
 if command -v brotli > /dev/null; then
   brotli -f --best "$out/rastrum.wasm"
 fi
