@@ -13,7 +13,7 @@ The website has three addresses, and each is a folder of files:
   [#link("https://sketch.rastrum-engraver.org")[`sketch.rastrum-engraver.org`]], [the playground], [`website/sketch`],
 )
 
-The colors, the fonts and the header that the main page and the playground share
+The colors, the fonts, the icons and the header that the main page and the playground share
 are in `website/shared`. The colors are those of the
 #cross-link("/design/logo.typ")[logo].
 
@@ -24,8 +24,10 @@ statistics, and its web server keeps no log of requests. The download button
 finds the visitor's system and processor in the browser itself
 (`website/main/main.js`), and picks from the links that are already in the page.
 Each page is sent with a content security policy that keeps the browser from
-asking any other server. The book remembers in the browser whether you chose the light or the dark
-theme, and does not send that anywhere.
+asking any other server. The button in the header switches between the system's theme, the light one
+and the dark one (`website/shared/theme.js`). Only a choice of light or dark is kept, in the
+browser's own storage, for each of the three addresses by itself, and it is never sent anywhere.
+The book has its own buttons for this.
 
 = Building it
 <building-the-website>

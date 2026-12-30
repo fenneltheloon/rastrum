@@ -4,8 +4,9 @@
    docs.rastrum-engraver.org has its own copy of the colours, in
    docs/templates/rastrum.css.
 
-   The colours follow the system's light or dark setting. To choose one, put
-   data-theme="light" or "dark" on <html>. */
+   The colours follow the system's light or dark setting, unless <html> has
+   data-theme="light" or "dark": theme.js puts it there, and adds the button for
+   it to the header. */
 
 @font-face { font-family: "Noto Serif"; src: url("fonts/NotoSerif.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
 @font-face { font-family: "Noto Sans"; src: url("fonts/NotoSans.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
@@ -70,6 +71,21 @@ a { color: var(--accent); text-underline-offset: 0.2em; }
 .site-header nav a { color: var(--ink); text-decoration: none; padding: 0.35rem 0; white-space: nowrap; }
 .site-header nav a:hover, .site-header nav a[aria-current] { color: var(--accent); }
 .site-header nav a[aria-current] { box-shadow: inset 0 -2px var(--accent); }
+
+/* An icon in the header: <a class="icon icon-github" title="GitHub"> with an
+   aria-label. The drawing is a mask, so it takes the colour of the text. */
+.site-header nav { align-items: center; }
+.icon { display: inline-grid; place-items: center; width: 2.25rem; height: 2.25rem; border: 0; padding: 0; background: none; color: var(--ink); cursor: pointer; }
+.icon::before { content: ""; width: 1.35rem; height: 1.35rem; background: currentColor; mask: var(--icon) center / contain no-repeat; }
+.icon:hover { color: var(--accent); }
+.site-header nav .icon { margin: 0 -0.45rem; }
+/* All of the menu on one line of a phone. */
+@media (max-width: 30rem) { .site-header nav { gap: 0 0.7rem; font-size: 0.875rem; } }
+.icon-github { --icon: url("icons/github.svg"); }
+.icon-discord { --icon: url("icons/discord.svg"); }
+.icon-auto { --icon: url("icons/auto.svg"); }
+.icon-light { --icon: url("icons/light.svg"); }
+.icon-dark { --icon: url("icons/dark.svg"); }
 
 .button {
   display: inline-block;
