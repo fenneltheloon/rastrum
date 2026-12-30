@@ -44,6 +44,20 @@ scripts/stage-crates.sh --clean                  # remove them again
 crates.io takes at most 10 MB per crate; `rastrum-cli` is about 6.3 MB
 compressed, most of it fonts.
 
+= The README's pictures
+<readme-pictures>
+The README is the front page on GitHub and on crates.io. Its pictures, in
+`docs/images/readme`, are engraved from the code it shows and from `examples/`.
+Make them again after changing that code or the way the engraver draws:
+
+```sh
+cargo build --release -p rastrum-cli
+scripts/readme-images.sh
+```
+
+Its quick start has a note on what the latest release lacks. Remove or update
+the note with each release.
+
 = Making a release
 <making-a-release>
 + Set the new version in `[workspace.package]` in `Cargo.toml`, and the same

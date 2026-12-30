@@ -8,10 +8,8 @@
 
 A rastrum is the five-nibbed pen that rules a staff. In the logo rows of
 code run into it, and come out as a staff. Together they draw the r of the
-name: the pen is the stem, and the five lines from its nibs run together into
-the arm before they part into the staff. The word
-and the tune, the first line of "Simple Gifts", go from a measured layout on
-the left to finished print on the right.
+name: the pen is the stem, and the staff is the arm. The word and the music go
+from a measured layout on the left to finished print on the right.
 
 #logo()
 
@@ -22,6 +20,8 @@ The files are in #link("https://github.com/fenneltheloon/rastrum/tree/main/asset
   table.header([Files], [Use]),
   [`rastrum-logo-plan`], [The full wordmark, from layout to finished print. At least 420 pixels wide.],
   [`rastrum-logo`], [The same wordmark in solid ink, for medium sizes.],
+  [`rastrum-long-plan`], [The r alone, with a longer staff. At least 420 pixels wide.],
+  [`rastrum-long`], [The same r in solid ink, for medium sizes.],
   [`rastrum-logo-compact`], [One line, for headers and small sizes.],
   [`rastrum-mark`], [The tool alone.],
   [`rastrum-icon`], [The app icon.],
@@ -29,6 +29,16 @@ The files are in #link("https://github.com/fenneltheloon/rastrum/tree/main/asset
 
 A name that ends in `-dark` is for dark backgrounds, `-mono` takes a single
 color, and `-paper` brings its own background. The others are transparent.
+
+= The long r
+<the-long-r>
+Without the word, the staff has room for the first line of "Simple Gifts". The
+logo has its first three notes.
+
+#logo(
+  name: "rastrum-long-plan",
+  alt: "The long r: rows of code run into a five-nibbed staff pen and come out as a staff with the first line of Simple Gifts",
+)
 
 = Accent color
 <accent-color>
@@ -57,4 +67,13 @@ This site takes its colors from the logo: ink on near-white paper, layout blue
 for links and the current page, brass for the rule under the header, and
 rosewood for text in code. They are set in `docs/templates/rastrum.css`, and in
 the code themes next to it, `rastrum-light.tmTheme` and
-`rastrum-dark.tmTheme`. The desktop editor reads the same two files for its code.
+`rastrum-dark.tmTheme`. The desktop editor reads the same two files for the
+colors of its code.
+
+= The desktop editor's backgrounds
+<the-editors-backgrounds>
+The desktop editor has one background throughout, and takes it from the logo:
+`#F8F7F4`, the paper of the `-paper` files, in the light theme, and `#1D1E21`,
+the background of `rastrum-icon`, in the dark one. They are set in
+`crates/rastrum-editor/src/theme.rs`. A test there compares them with the SVG
+files, so if the logo's background changes, change them too.

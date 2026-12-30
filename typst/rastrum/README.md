@@ -1,6 +1,6 @@
 # Rastrum
 
-![The Rastrum logo: rows of code run into a five-nibbed staff pen and come out as engraved music, and together they draw the r of the name](images/logo.svg)
+![The Rastrum logo: rows of code run into a five-nibbed staff pen and come out as a short staff, and together they draw the r of the name](images/logo.svg)
 
 Engrave sheet music in your documents. You write the music in a short text
 markup, and Rastrum spaces, beams and breaks it into systems like a printed

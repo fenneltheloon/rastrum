@@ -38,7 +38,7 @@ type El<'a> = Element<'a, Message>;
 
 fn panel(t: &Theme) -> container::Style {
     let c = theme::of(t);
-    container::Style { background: Some(c.panel.into()), text_color: Some(c.text), ..Default::default() }
+    container::Style { background: Some(c.back.into()), text_color: Some(c.text), ..Default::default() }
 }
 
 fn raised(t: &Theme) -> container::Style {
@@ -90,7 +90,7 @@ fn primary(t: &Theme, s: button::Status) -> button::Style {
     }
     button::Style {
         background: Some(if hover { c.accent.scale_alpha(0.85) } else { c.accent }.into()),
-        text_color: if c.dark { c.code } else { iced::Color::WHITE },
+        text_color: if c.dark { c.back } else { iced::Color::WHITE },
         border: Border { radius: 5.0.into(), ..Default::default() },
         ..Default::default()
     }
@@ -309,7 +309,7 @@ fn code(app: &App) -> El<'_> {
         covered: app.dialog.is_some() || app.menu.is_some() || app.popped.is_some(),
         on_action: Box::new(Message::Code),
     };
-    all = all.push(container(stack![Element::from(editor), popup(app, doc)]).width(Length::Fill).height(Length::Fill).style(filled(|c| c.code)));
+    all = all.push(container(stack![Element::from(editor), popup(app, doc)]).width(Length::Fill).height(Length::Fill).style(filled(|c| c.back)));
     container(all).width(Length::Fill).height(Length::Fill).clip(true).style(panel).into()
 }
 
@@ -318,7 +318,7 @@ fn tab(d: &Doc, active: bool) -> El<'_> {
     let label = row![text(d.name()).wrapping(text::Wrapping::None), close].spacing(6).align_y(alignment::Vertical::Center);
     let style = move |t: &Theme, s: button::Status| {
         let c = theme::of(t);
-        let back = if active { c.code } else if s == button::Status::Hovered { c.hover } else { c.panel };
+        let back = if active || s == button::Status::Hovered { c.hover } else { c.back };
         button::Style { background: Some(back.into()), text_color: if active { c.text } else { c.muted }, ..Default::default() }
     };
     let b = button(label).padding(Padding { top: 5.0, bottom: 5.0, left: 12.0, right: 6.0 }).style(style).on_press(Message::Tab(d.id));
@@ -408,7 +408,7 @@ fn field<'a>(hint: &str, value: &str) -> text_input::TextInput<'a, Message> {
     text_input(hint, value).style(|t: &Theme, s| {
         let c = theme::of(t);
         let border = Border { color: if matches!(s, text_input::Status::Focused { .. }) { c.accent } else { c.edge }, width: 1.0, radius: 4.0.into() };
-        text_input::Style { background: if s == text_input::Status::Disabled { c.panel } else { c.code }.into(), border, icon: c.muted, placeholder: c.muted, value: c.text, selection: c.selection }
+        text_input::Style { background: if s == text_input::Status::Disabled { c.hover } else { c.back }.into(), border, icon: c.muted, placeholder: c.muted, value: c.text, selection: c.selection }
     })
 }
 
@@ -427,7 +427,7 @@ fn welcome(app: &App) -> El<'_> {
         });
         all = all.push(text("Recent folders").font(BOLD)).push(column(recent));
     }
-    container(scrolling(container(all).padding(32).width(Length::Fill)).direction(thin())).width(Length::Fill).height(Length::Fill).style(filled(|c| c.code)).into()
+    container(scrolling(container(all).padding(32).width(Length::Fill)).direction(thin())).width(Length::Fill).height(Length::Fill).style(filled(|c| c.back)).into()
 }
 
 fn templates<'a>() -> El<'a> {
@@ -511,7 +511,7 @@ fn preview<'a>(app: &'a App, p: &'a Preview) -> El<'a> {
         let what = if app.doc().is_none() { "The score you open shows here." } else if p.error.is_some() { "Once the errors are fixed, the score shows here." } else { "Engraving…" };
         container(text(what).style(muted)).center(Length::Fill).into()
     };
-    let body = sensor(container(body).width(Length::Fill).height(Length::Fill).style(filled(|c| c.desk))).key(id).on_show(move |s| Message::PreviewSized(id, s)).on_resize(move |s| Message::PreviewSized(id, s));
+    let body = sensor(container(body).width(Length::Fill).height(Length::Fill).style(filled(|c| c.back))).key(id).on_show(move |s| Message::PreviewSized(id, s)).on_resize(move |s| Message::PreviewSized(id, s));
     container(all.push(body)).width(Length::Fill).height(Length::Fill).clip(true).style(panel).into()
 }
 
@@ -547,7 +547,7 @@ fn picker_menu(t: &Theme) -> menu::Style {
         background: c.raised.into(),
         border: Border { color: c.edge, width: 1.0, radius: 4.0.into() },
         text_color: c.text,
-        selected_text_color: if c.dark { c.panel } else { iced::Color::WHITE },
+        selected_text_color: if c.dark { c.back } else { iced::Color::WHITE },
         selected_background: c.accent.into(),
         shadow: Default::default(),
     }
@@ -701,7 +701,7 @@ fn preferences(app: &App) -> El<'_> {
         let step = |sign_: &'static str, by: i64| button(sign(sign_)).padding([3, 9]).style(plain).on_press(Message::AutoSaveDelay(s.auto_save_delay.saturating_add_signed(by)));
         saving = saving.push(space::horizontal()).push(row![step("−", -500), text(format!("{} s", s.auto_save_delay as f32 / 1000.0)).width(42).center(), step("+", 500)].spacing(4).align_y(alignment::Vertical::Center));
     }
-    let sample = container(text("#part(flute)[ c'4 ef8( d) | r2 ]").font(app.metrics.font).size(s.code_size)).padding(10).width(Length::Fill).style(filled(|c| c.code));
+    let sample = container(text("#part(flute)[ c'4 ef8( d) | r2 ]").font(app.metrics.font).size(s.code_size)).padding(10).width(Length::Fill).style(filled(|c| c.back));
     let hints = &s.inlay_hints;
     let chosen = ["every", "line", "off"].into_iter().find(|b| *b == hints.bar_numbers);
     let bars = row([("Every bar", "every"), ("First on a line", "line"), ("None", "off")].map(|(l, b)| radio(l, b, chosen, Message::BarNumbers).size(15).spacing(6).style(choice).into())).spacing(14);
@@ -772,7 +772,7 @@ fn report<'a>(app: &'a App, r: &'a Report) -> El<'a> {
     let what = text_editor(&r.what).placeholder("What did you do, what happened, and what did you expect instead?").on_action(move |a| send(M::Edit(a))).padding(8).height(88).style(|t: &Theme, s| {
         let c = theme::of(t);
         let border = Border { color: if matches!(s, text_editor::Status::Focused { .. }) { c.accent } else { c.edge }, width: 1.0, radius: 4.0.into() };
-        text_editor::Style { background: c.code.into(), border, placeholder: c.muted, value: c.text, selection: c.selection }
+        text_editor::Style { background: c.back.into(), border, placeholder: c.muted, value: c.text, selection: c.selection }
     });
     let parts = r.parts().into_iter().map(|(p, on)| {
         let label = match p {
@@ -791,7 +791,7 @@ fn report<'a>(app: &'a App, r: &'a Report) -> El<'a> {
             inside = inside.push(iced::widget::image(p.clone()).width(Length::Fill));
         }
     }
-    let whole = container(scrolling(container(inside).padding(padding::all(8).right(16)).width(Length::Fill)).direction(thin())).height(170).width(Length::Fill).style(filled(|c| c.code));
+    let whole = container(scrolling(container(inside).padding(padding::all(8).right(16)).width(Length::Fill)).direction(thin())).height(170).width(Length::Fill).style(filled(|c| c.back));
     let mut all = column![].spacing(10).padding(padding::right(14));
     if r.crashed {
         all = all.push(text("Rastrum closed unexpectedly the last time. If you report it, it can be fixed. What you were doing helps, if you remember."));

@@ -45,7 +45,7 @@ impl Ink {
 }
 
 /// A colour of a theme file.
-pub fn rgb(c: Color) -> iced::Color {
+fn rgb(c: Color) -> iced::Color {
     iced::Color::from_rgb8(c.r, c.g, c.b)
 }
 
