@@ -55,4 +55,13 @@ This site takes its colors from the logo: ink on near-white paper, layout blue
 for links and the current page, brass for the rule under the header, and
 rosewood for text in code. They are set in `docs/templates/rastrum.css`, and in
 the code themes next to it, `rastrum-light.tmTheme` and
-`rastrum-dark.tmTheme`. The desktop editor reads the same two files for its code.
+`rastrum-dark.tmTheme`. The desktop editor reads the same two files for the
+colors of its code.
+
+= The desktop editor's backgrounds
+<the-editors-backgrounds>
+The desktop editor has one background throughout, and takes it from the logo:
+`#F8F7F4`, the paper of the `-paper` files, in the light theme, and `#1D1E21`,
+the background of `rastrum-icon`, in the dark one. They are set in
+`crates/rastrum-editor/src/theme.rs`. A test there compares them with the SVG
+files, so if the logo's background changes, change them too.

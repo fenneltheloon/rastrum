@@ -4,8 +4,6 @@ use iced::theme::{Mode, Palette};
 use iced::{color, Color, Theme};
 use rastrum_core::Severity;
 
-use crate::highlight::{rgb, THEMES};
-
 /// Which colours to use.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -108,10 +106,10 @@ impl<'de> serde::Deserialize<'de> for Accent {
 }
 
 /// `c` with only its lightness changed, as little as it takes to read it on
-/// the panels of the theme: a contrast of 4.5, as WCAG asks of text, and of 7
+/// the background of the theme: a contrast of 4.5, as WCAG asks of text, and of 7
 /// in the dark, where the logo's colours are pale too.
 pub fn legible(c: Color, dark: bool) -> Color {
-    let panel = colors(dark).panel;
+    let back = colors(dark).back;
     let light = (c.r.max(c.g).max(c.b) + c.r.min(c.g).min(c.b)) / 2.0;
     let room = |l: f32| 1.0 - (2.0 * l - 1.0).abs();
     let at = |l: f32| {
@@ -124,7 +122,7 @@ pub fn legible(c: Color, dark: bool) -> Color {
     let step = if dark { 0.01 } else { -0.01 };
     let mut l = light;
     let mut out = c;
-    while out.relative_contrast(panel) < enough && (0.0..=1.0).contains(&l) {
+    while out.relative_contrast(back) < enough && (0.0..=1.0).contains(&l) {
         l += step;
         out = at(l);
     }
@@ -140,12 +138,8 @@ fn mix(a: Color, b: Color, share: f32) -> Color {
 #[derive(Clone, Copy, Debug)]
 pub struct Colors {
     pub dark: bool,
-    /// Behind the source.
-    pub code: Color,
-    /// Behind the menu bar, the explorer, tabs and panels.
-    pub panel: Color,
-    /// Behind the pages of a preview.
-    pub desk: Color,
+    /// Behind everything: the source, the panels and the pages of a preview.
+    pub back: Color,
     /// Menus and dialogs.
     pub raised: Color,
     pub border: Color,
@@ -163,21 +157,20 @@ pub struct Colors {
     pub info: Color,
 }
 
-// The neutral colours are the book's (`docs/templates/rastrum.css`): the page
-// for the panels, and the code theme's background for the source.
+// The backgrounds are the logo's: its paper (`rastrum-logo-paper.svg`) and, in
+// the dark, that of its icon (`rastrum-icon.svg`). The other neutral colours
+// are shades of them.
 const LIGHT: Colors = Colors {
     dark: false,
-    code: color!(0xf0f0ee),
-    panel: color!(0xf8f7f4),
-    desk: color!(0xe0e0dc),
+    back: color!(0xf8f7f4),
     raised: color!(0xfcfcfa),
     border: color!(0xd6d6d3),
     edge: color!(0xb6b7b4),
     text: color!(0x17181b),
     muted: color!(0x5b5e63),
     accent: color!(0x2a74ad),
-    hover: color!(0xe5e5e2),
-    current_line: color!(0xe7e7e4),
+    hover: color!(0xe8e7e3),
+    current_line: color!(0xeeedea),
     selection: color!(0xc9dcea),
     found: color!(0xf3e2ac),
     error: color!(0xb0352b),
@@ -187,9 +180,7 @@ const LIGHT: Colors = Colors {
 
 const DARK: Colors = Colors {
     dark: true,
-    code: color!(0x212327),
-    panel: color!(0x17181b),
-    desk: color!(0x0f1012),
+    back: color!(0x1d1e21),
     raised: color!(0x26282d),
     border: color!(0x34363b),
     edge: color!(0x595c62),
@@ -197,7 +188,7 @@ const DARK: Colors = Colors {
     muted: color!(0x94979c),
     accent: color!(0x7db9e0),
     hover: color!(0x34363b),
-    current_line: color!(0x2a2c31),
+    current_line: color!(0x27282c),
     selection: color!(0x36506a),
     found: color!(0x5c4d1c),
     error: color!(0xe8796c),
@@ -207,9 +198,7 @@ const DARK: Colors = Colors {
 
 /// The colours with the default accent, for what does not show the accent.
 pub fn colors(dark: bool) -> Colors {
-    let c = if dark { DARK } else { LIGHT };
-    let s = &THEMES[usize::from(dark)].settings;
-    Colors { code: s.background.map_or(c.code, rgb), current_line: s.line_highlight.map_or(c.current_line, rgb), ..c }
+    if dark { DARK } else { LIGHT }
 }
 
 /// The colours of the theme a widget is drawn with.
@@ -218,10 +207,10 @@ pub fn of(theme: &Theme) -> Colors {
     let accent = theme.palette().primary;
     // Fainter for the palest accents, or the text would not stand out.
     let mut share = if c.dark { 0.38 } else { 0.25 };
-    let mut selection = mix(c.code, accent, share);
+    let mut selection = mix(c.back, accent, share);
     while c.text.relative_contrast(selection) < 4.5 && share > 0.0 {
         share -= 0.02;
-        selection = mix(c.code, accent, share);
+        selection = mix(c.back, accent, share);
     }
     Colors { accent, selection, ..c }
 }
@@ -230,7 +219,7 @@ pub fn of(theme: &Theme) -> Colors {
 pub fn theme(dark: bool, accent: Accent) -> Theme {
     let c = colors(dark);
     let name = if dark { "Rastrum dark" } else { "Rastrum light" };
-    Theme::custom(name, Palette { background: c.panel, text: c.text, primary: accent.color(dark), success: if dark { color!(0x7cc38a) } else { color!(0x2e7d32) }, warning: c.warning, danger: c.error })
+    Theme::custom(name, Palette { background: c.back, text: c.text, primary: accent.color(dark), success: if dark { color!(0x7cc38a) } else { color!(0x2e7d32) }, warning: c.warning, danger: c.error })
 }
 
 impl Colors {
@@ -258,13 +247,24 @@ mod tests {
     }
 
     #[test]
+    fn the_backgrounds_are_the_logos() {
+        let files = [include_str!("../../../assets/logo/rastrum-logo-paper.svg"), include_str!("../../../assets/logo/rastrum-icon.svg")];
+        for (svg, dark) in files.into_iter().zip([false, true]) {
+            let rect = &svg[svg.find("<rect").unwrap()..];
+            let fill = rect.split("fill=\"").nth(1).unwrap().split('"').next().unwrap();
+            let [r, g, b, _] = colors(dark).back.into_rgba8();
+            assert_eq!(Accent::parse(fill), Some(Accent([r, g, b])), "dark: {dark}");
+        }
+    }
+
+    #[test]
     fn any_accent_can_be_read_on_both_themes() {
         let extremes = [[0, 0, 0], [255, 255, 255], [255, 255, 0], [0, 0, 255], [128, 128, 128]].map(Accent);
         for a in Accent::ALL.into_iter().map(|(_, a)| a).chain(extremes) {
             for dark in [false, true] {
                 let c = of(&theme(dark, a));
                 assert_eq!(c.dark, dark);
-                assert!(c.accent.relative_contrast(c.panel) >= 4.5, "{a} dark: {dark}");
+                assert!(c.accent.relative_contrast(c.back) >= 4.5, "{a} dark: {dark}");
                 assert!(c.text.relative_contrast(c.selection) >= 4.5, "text selected in {a} dark: {dark}");
             }
         }

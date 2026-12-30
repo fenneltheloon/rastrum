@@ -150,7 +150,12 @@ the logo on the start screen takes the color you choose.
 
 #image("/docs/images/desktop-editor-start.png", alt: "The start screen in the dark theme: the logo, buttons for a new score, a file or a folder, and the templates")
 
-The code has the colors it has in this documentation, light and dark.
+#strong[The background] is the logo's too, behind the code, the files and the
+previews alike: its paper (`#F8F7F4`) in the light theme, and that of the
+application's icon (`#1D1E21`) in the dark one.
+
+The words and signs in the code have the colors they have in this documentation,
+light and dark.
 
 #emph[Auto save] is described under
 #cross-link("/integration/desktop-editor.typ", reference: <files>)[Files].
