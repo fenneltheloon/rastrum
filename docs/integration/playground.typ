@@ -29,7 +29,8 @@ to leave the text with the keyboard, press #kbd[Esc] and then #kbd[Tab].
 = What stays with you
 <what-stays-with-you>
 The engraver runs in your browser. Your score is never sent anywhere, and
-it is not stored: there are no cookies and no saved files. So #strong[a score is
+it is not stored: there are no saved files, and the only cookies are those
+#cross-link("/design/website.typ", reference: <website-privacy>)[Cloudflare sets to tell people from bots]. So #strong[a score is
 gone when you close the page]. Export it, or copy its text into a `.ras` file.
 
 The last button in the header switches between the system's theme, the light one and the dark

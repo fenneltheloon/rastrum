@@ -1,0 +1,33 @@
+/* The notice of cookies.js. The book has it too, without rastrum.css: so the
+   colours are repeated here. */
+.cookies {
+  --accent: light-dark(#2a74ad, #7db9e0);
+  position: sticky;
+  bottom: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem 1.25rem;
+  margin: 0;
+  padding: 0.6rem clamp(1rem, 4vw, 2.5rem);
+  border-top: 1px solid light-dark(#b6b7b4, #595c62);
+  background: light-dark(#fcfcfa, #26282d);
+  color: light-dark(#17181b, #e6e6e3);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+.cookies p { margin: 0; max-width: 68rem; }
+.cookies a { color: var(--accent); }
+.cookies button {
+  flex: none;
+  padding: 0.35rem 1.1rem;
+  border: 0;
+  border-radius: 4px;
+  background: var(--accent);
+  color: light-dark(#ffffff, #17181b);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+@media print { .cookies { display: none; } }
