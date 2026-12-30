@@ -126,6 +126,10 @@ fn captures(out: &mut String, ind: &str, key: &str, caps: Option<&Value>) {
 /// One TextMate rule as a Sublime context entry, `ind` deep.
 fn rule(out: &mut String, ind: &str, r: &Value) {
     if let Some(inc) = r.get("include").and_then(Value::as_str) {
+        // Another language's grammar, which Typst has no way to give this one.
+        if !inc.starts_with(['#', '$']) {
+            return;
+        }
         let target = if inc == "$self" { "main" } else { inc.trim_start_matches('#') };
         out.push_str(&format!("{ind}- include: {target}\n"));
         return;

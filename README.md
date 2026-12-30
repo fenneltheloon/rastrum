@@ -120,6 +120,7 @@ Put whitespace between a note and a command, and between two commands: `c4 ferma
 * Options for one object, on every object of the notation: `#prall(scale: 1.1)`, `#accent(color: red)[ c4 d ]`, `#slur(dashed)[ … ]`, `#note(opacity: 50%)[c4]`; `scale`, `dx`, `dy`, `rotate`, `skew`, `origin`, `color`, `opacity`, `hide` and its own, such as `placement`
 * Playing techniques, on notation and tab staves: `#slide` `#gliss` `#bend` `#prebend` `#harmonic(artificial)` `#vibrato` `#palm-mute[ … ]` `#let-ring[ … ]`
 * Staff and system text: `c4^"dolce"` (above), `c4_"pizz."` (below), `c4-"cantabile"` (automatic); Typst markup and options with `#markup`, e.g. `c4_#markup(size: 9pt)[_sub._ #p]`; in `#global[ … ]` it is system text
+* Typst: a ```` ```typst … ``` ```` block between the parts and movements is typeset where it is written (a preface, a legend, images, tables), and its `#let` and `#import` names work in all the score's markup, show rules and header fields
 * Pedal: `ped`, `pedup`
 * Structure (placed where they occur): `#key(d, major)`, `#time(6/8)`, `#time(3+2+2/8)`, `#time(common)`, `#time(none)` (free meter), `#bar-length(5/4)`, `#cadenza[ … ]`, `#clef(bass)`, `#instrument-change(piccolo)`, `#tempo(4.=120)[Allegro]`, `#partial(4)`, `mark` (auto letters) or `#mark[B]`, `#volta(1)`, `segno`, `coda`, `break`, `#ottava(1)` / `#ottava(0)`
 * Voices: `stemup`, `stemdown`, `stemauto`

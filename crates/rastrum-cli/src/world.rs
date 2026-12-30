@@ -107,9 +107,17 @@ impl RWorld {
                 self.read_from_disk.lock().unwrap().insert(path.clone());
                 std::fs::read(&path).map(Bytes::new).map_err(|_| FileError::NotFound(path))
             }
-            VirtualRoot::Package(spec) => Err(FileError::Other(Some(
-                format!("package {spec} is not available offline in rastrum; only @local/rastrum is bundled").into(),
-            ))),
+            // The user's own packages, and those Typst has downloaded.
+            VirtualRoot::Package(spec) => {
+                let folder = PathBuf::from(spec.namespace.as_str()).join(spec.name.as_str()).join(spec.version.to_string());
+                let Some(dir) = crate::external::package_dirs().into_iter().map(|d| d.join(&folder)).find(|d| d.is_dir()) else {
+                    return Err(FileError::Other(Some(
+                        format!("package {spec} is not installed: rastrum's own Typst uses the packages in Typst's folders, but downloads none; install it, or typeset with `--typst`").into(),
+                    )));
+                };
+                let path = rooted.vpath().realize(&dir).map_err(FileError::Realize)?;
+                std::fs::read(&path).map(Bytes::new).map_err(|_| FileError::NotFound(path))
+            }
         }
     }
 
@@ -127,28 +135,42 @@ impl RWorld {
         output.map_err(|e| e.to_vec())
     }
 
-    /// True if the diagnostic is in the Rastrum package's own `lib.typ`.
-    pub fn in_package(&self, d: &SourceDiagnostic) -> bool {
-        d.span.id().is_some_and(|id| matches!(id.get().root(), VirtualRoot::Package(_)))
+    /// True if the diagnostic is in code of the score: that is evaluated by
+    /// the Rastrum package, or by the file that evaluates a folder's blocks.
+    pub fn in_score_code(&self, d: &SourceDiagnostic) -> bool {
+        let evaluates = |id: FileId| matches!(id.get().root(), VirtualRoot::Package(_)) || file_name(id).ends_with(crate::EVALUATOR);
+        // (Mistakes in a file it imports are that file's.)
+        d.span.id().is_some_and(evaluates)
     }
 
-    /// Errors of `text` as Typst markup, evaluated with `names` (dynamics)
-    /// defined: (byte range within `text`, message, hints).
-    pub fn markup_errors(text: &str, names: &[String]) -> Vec<(std::ops::Range<usize>, String, Vec<String>)> {
-        let mut prefix = String::new();
-        for n in names {
-            prefix.push_str(&format!("#let {n} = []\n"));
+    /// Errors of a piece of Typst markup in a score in `root`: (byte range
+    /// within its text, message, hints).
+    pub(crate) fn markup_errors(q: &crate::MarkupQuery, root: &Path) -> Vec<(std::ops::Range<usize>, String, Vec<String>)> {
+        let (prefix, text) = (q.prefix(), &q.text);
+        let mut w = RWorld::new(root.to_path_buf(), String::new(), false);
+        let main = crate::in_folder(&q.dir, "__main__.typ");
+        w.main = project_id(&main);
+        w.add_project_file(&main, format!("{prefix}{text}").into_bytes());
+        for (path, module) in &q.modules {
+            w.add_project_file(path, module.clone().into_bytes());
         }
-        let main = format!("{prefix}{text}");
-        let w = RWorld::new(PathBuf::from("."), main, true);
         let Err(errs) = w.compile_raw_quiet() else { return vec![] };
         errs.iter()
             .filter_map(|e| {
-                let id = e.span.id().filter(|id| *id == w.main)?;
-                let range = w.range(e.span).unwrap_or(0..0);
-                let _ = id;
+                // One in a file it imports is reported where it is used.
+                let (range, elsewhere) = if e.span.id() == Some(w.main) {
+                    (w.range(e.span).unwrap_or(0..0), None)
+                } else {
+                    let used = e.trace.iter().find(|t| t.span.id() == Some(w.main))?;
+                    (w.range(used.span).unwrap_or(0..0), w.locate(e.span))
+                };
+                let message = match elsewhere {
+                    Some((file, _, _, line, _)) if range.start >= prefix.len() => format!("{} ({file}:{line})", e.message),
+                    Some(_) => return None,
+                    None => e.message.to_string(),
+                };
                 let r = range.start.saturating_sub(prefix.len()).min(text.len())..range.end.saturating_sub(prefix.len()).min(text.len());
-                Some((r, e.message.to_string(), e.hints.iter().map(|h| h.v.to_string()).collect()))
+                Some((r, message, e.hints.iter().map(|h| h.v.to_string()).collect()))
             })
             .collect()
     }

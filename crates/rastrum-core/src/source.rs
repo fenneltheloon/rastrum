@@ -70,6 +70,18 @@ pub struct Sources {
     segments: Vec<Segment>,
     /// The Typst code written in the sources, in the order it was read.
     pub typst: Vec<TypstSource>,
+    /// What the ```` ```typst … ``` ```` blocks of the whole work define, one
+    /// entry for each block, in order.
+    pub definitions: Vec<Definitions>,
+}
+
+/// The definitions of a block of Typst, for the code that may use them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Definitions {
+    /// The folder its paths are relative to, from the main file's.
+    pub dir: String,
+    /// Its `let` and `import` statements, without `#`.
+    pub statements: Vec<String>,
 }
 
 /// Typst code written in a score: markup in brackets (`#markup[…]`,
@@ -84,12 +96,19 @@ pub struct TypstSource {
     pub before: String,
     pub code: String,
     pub after: &'static str,
+    /// For a block: the folder its paths are relative to, from the main file's.
+    pub dir: String,
+    /// How many of [`Sources::definitions`] it may use (more than there are:
+    /// all of them).
+    pub sees: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TypstKind {
     /// Markup in text in the music, where dynamics are defined (`#p`).
     Text,
+    /// A ```` ```typst … ``` ```` block between the parts and movements.
+    Block,
     /// Markup in a header field.
     Header,
     /// An argument of Typst's `text()`.
@@ -126,6 +145,7 @@ impl TypstSource {
     pub fn error(&self, sources: &Sources, range: std::ops::Range<usize>, message: String, hints: Vec<String>) -> Diagnostic {
         let (label, note) = match self.kind {
             TypstKind::Text => ("in this Typst markup", "staff and system text in brackets is Typst markup"),
+            TypstKind::Block => ("in this Typst code", "a ```typst block is Typst code, which sees what the blocks before it define"),
             TypstKind::Header => ("in this Typst markup", "a header field in brackets is Typst markup"),
             TypstKind::Argument => ("in this Typst value", "this is an argument of Typst's `text()`"),
             TypstKind::Rule => ("in this Typst code", "show rules on text are Typst code, which Typst evaluates on the text they select"),
@@ -164,6 +184,11 @@ impl Sources {
 
     fn segment_of(&self, offset: usize) -> &Segment {
         &self.segments[self.segments.partition_point(|s| s.base <= offset).max(1) - 1]
+    }
+
+    /// The definitions that `t` may use.
+    pub fn definitions_for(&self, t: &TypstSource) -> &[Definitions] {
+        &self.definitions[..t.sees.min(self.definitions.len())]
     }
 
     /// The global span of the bytes `start..end` of file number `file`.

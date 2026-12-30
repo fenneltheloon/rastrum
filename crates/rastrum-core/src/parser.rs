@@ -710,6 +710,17 @@ impl<'l> Parser<'l> {
                 self.structure_top(doc, word, start);
                 continue;
             }
+            if self.rest().starts_with("```") {
+                if let Some((code, span)) = self.typst_block(TypstKind::Block) {
+                    let dir = self.dir();
+                    let contents = crate::embed::contents(&code);
+                    if !self.in_movement {
+                        self.sources.definitions.push(source::Definitions { dir: dir.clone(), statements: contents.definitions.clone() });
+                    }
+                    doc.typst.push(TypstBlock { code, contents, dir, after_parts: !doc.parts.is_empty(), movements_before: doc.movements.len(), movement: None, span });
+                }
+                continue;
+            }
             if self.peek() == Some('#') {
                 // `#key(…)`, `#time(…)`, … at the top level apply to every part.
                 self.bump();
@@ -2094,7 +2105,7 @@ impl<'l> Parser<'l> {
                 }
                 // Top-level implicit music stops at a top-level keyword.
                 let r = self.rest();
-                if self.at_structure().is_some() || self.at_rule().is_some() || ["part ", "title ", "composer ", "let ", "include ", "style ", "global ", "score ", "score{", "parts ", "parts{", "parts("].iter().any(|k| r.starts_with(k)) {
+                if r.starts_with("```") || self.at_structure().is_some() || self.at_rule().is_some() || ["part ", "title ", "composer ", "let ", "include ", "style ", "global ", "score ", "score{", "parts ", "parts{", "parts("].iter().any(|k| r.starts_with(k)) {
                     break;
                 }
             }
@@ -2137,6 +2148,12 @@ impl<'l> Parser<'l> {
         }
         match c {
             '^' | '_' | '-' if self.at_text_prefix() => self.placed_text(items),
+            '`' if self.rest().starts_with("```") => {
+                if let Some((text, _)) = self.typst_block(TypstKind::Text) {
+                    items.push(self.cmd(Command::Markup(Markup { text, markup: true, scope: self.scope, ..Markup::default() }), start));
+                }
+                self.cmd_end = self.pos;
+            }
             '^' | '_' | '-' | '+' if self.at_fingering() => self.attached_fingering(items, start),
             '-' => self.attached_mark(items, start),
             '|' | ':' => {
@@ -4503,7 +4520,7 @@ impl<'l> Parser<'l> {
         }
         let after = &r[1..];
         let is_cmd = |kw: &str| after.strip_prefix('#').and_then(|a| a.strip_prefix(kw)).is_some_and(|a| !a.starts_with(is_ident_char));
-        after.starts_with('"') || is_cmd("markup") || is_cmd("text") || is_cmd("fingering") || is_cmd("finger")
+        after.starts_with('"') || after.starts_with("```") || is_cmd("markup") || is_cmd("text") || is_cmd("fingering") || is_cmd("finger")
     }
 
     /// At a fingering attached to a note: `-3`, `^4-3`, `_t`, `-R`, `+i`.
@@ -4598,7 +4615,7 @@ impl<'l> Parser<'l> {
             _ => Placement::Auto,
         };
         // After a note, or after the note's previous text (`c4^"a"_"b"`).
-        let glued = self.attached_to_previous(start) || self.src[..start].ends_with('"');
+        let glued = self.attached_to_previous(start) || self.src[..start].ends_with(['"', '`']);
         if self.peek() == Some('"') {
             // A quoted string is plain text, as in Typst; markup goes in `#markup[…]`.
             let text = self.string().unwrap_or_default();
@@ -4606,6 +4623,10 @@ impl<'l> Parser<'l> {
                 self.error(start, "empty text").code(E0203).help(format!("write the text in the quotes, e.g. `{prefix}\"dolce\"`"));
             } else {
                 items.push(self.cmd(Command::Markup(Markup { text, placement, scope: self.scope, ..Markup::default() }), start));
+            }
+        } else if self.peek() == Some('`') {
+            if let Some((text, _)) = self.typst_block(TypstKind::Text) {
+                items.push(self.cmd(Command::Markup(Markup { text, markup: true, placement, scope: self.scope, ..Markup::default() }), start));
             }
         } else {
             let n = items.len();
@@ -4659,6 +4680,11 @@ impl<'l> Parser<'l> {
         self.cmd_end = self.pos;
     }
 
+    /// The folder of the file being parsed, from the main file's.
+    fn dir(&self) -> String {
+        self.file.rfind('/').map_or("", |i| &self.file[..i]).to_string()
+    }
+
     /// Record Typst markup written at `start..end` of the file, for its
     /// mistakes to be reported there.
     fn typst_markup(&mut self, kind: TypstKind, start: usize, end: usize) {
@@ -4667,8 +4693,48 @@ impl<'l> Parser<'l> {
         let start = start + raw.len() - raw.trim_start().len();
         let span = self.g(start, start + code.len());
         if !code.is_empty() {
-            self.sources.typst.push(TypstSource { kind, span, before: String::new(), code, after: "" });
+            // A block of the whole work sees what those before it define.
+            let sees = if kind == TypstKind::Block && !self.in_movement { self.sources.definitions.len() } else { usize::MAX };
+            let dir = if kind == TypstKind::Block { self.dir() } else { String::new() };
+            self.sources.typst.push(TypstSource { kind, span, before: String::new(), code, after: "", dir, sees });
         }
+    }
+
+    /// At three backticks: a ```` ```typst … ``` ```` block. Its code, and where
+    /// it is written.
+    fn typst_block(&mut self, kind: TypstKind) -> Option<(String, Span)> {
+        let start = self.pos;
+        let src = self.src.clone();
+        let fence = crate::embed::fence_at(&src, start)?;
+        self.pos = fence.end;
+        if !fence.is_typst(&src) {
+            let lang = &src[fence.lang.clone()];
+            let ticks = fence.lang.start - start;
+            let label = if lang.is_empty() { "no language".to_string() } else { format!("`{lang}`") };
+            let at = self.g(fence.lang.start, fence.lang.end);
+            let e = self.error_in(start, start + ticks + lang.len(), "only Typst can be embedded in a score").code(E0204).label(label);
+            if lang.is_empty() {
+                e.suggest(at, "typst ", "say that the block is Typst");
+            } else {
+                e.help("write Typst code in a ```` ```typst … ``` ```` block");
+            }
+            return None;
+        }
+        if !fence.closed {
+            let ticks = src[start..fence.lang.start].to_string();
+            let opened = self.g(fence.open.start, fence.open.end);
+            let end = src.trim_end().len();
+            let at = self.g(end, end);
+            self.error_at(at, "unclosed Typst block").code(E0001).label(format!("expected `{ticks}` before the end of the file")).secondary(opened, "the block opens here");
+            return None;
+        }
+        let code = src[fence.code.clone()].trim().to_string();
+        if code.is_empty() {
+            self.error(start, "empty Typst block").code(E0203).help("write Typst markup between the backticks");
+            return None;
+        }
+        self.typst_markup(kind, fence.code.start, fence.code.end);
+        Some((code, self.sp(start)))
     }
 
     /// Record an argument's value if it is markup in brackets.
@@ -4681,7 +4747,7 @@ impl<'l> Parser<'l> {
     /// Record an argument passed on to Typst's `text()`, as `key: value`.
     fn typst_text_arg(&mut self, a: &Arg, key: &str, value: &str) {
         let span = self.g(a.start, a.end);
-        self.sources.typst.push(TypstSource { kind: TypstKind::Argument, span, before: format!("#text({key}: "), code: value.to_string(), after: ")[x]" });
+        self.sources.typst.push(TypstSource { kind: TypstKind::Argument, span, before: format!("#text({key}: "), code: value.to_string(), after: ")[x]", dir: String::new(), sees: usize::MAX });
     }
 
     /// Typst markup after `[`, up to the matching `]`. Brackets nest, and

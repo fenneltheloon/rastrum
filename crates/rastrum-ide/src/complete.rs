@@ -78,6 +78,9 @@ fn is_word(c: u8) -> bool {
 /// Completions at `offset` in `text`.
 pub fn complete(text: &str, offset: usize) -> Vec<Completion> {
     let offset = offset.min(text.len());
+    if let Some(f) = syntax::fence_around(text, offset) {
+        return typst_language(text, &f, offset);
+    }
     if syntax::in_trivia(text, offset) {
         return include_paths(text, offset);
     }
@@ -136,9 +139,32 @@ pub fn complete(text: &str, offset: usize) -> Vec<Completion> {
         return dynamics(word);
     }
     if !cx.in_music() && !word.is_empty() {
-        return templates(word);
+        let mut out = templates(word.clone());
+        out.push(typst_block(word));
+        return out;
     }
     vec![]
+}
+
+/// What a block of Typst is for.
+pub(crate) const TYPST_DOC: &str = "A block of [Typst](https://typst.app/docs). Between the parts and movements it is typeset where it is written: a preface, a legend, notes. What it defines with `#let` and `#import` can be used in all the Typst code of the score: markup, show rules and header fields. In music it is text on the note before it, like `#markup`.\n\n````rastrum\n```typst\n#let soft(it) = text(fill: gray, it)\n\n= Performance notes\nPlay the #soft[grey] notes _sotto voce_.\n```\n\n#part(flute)[ c4 d^#markup[#soft[lontano]] e f ]\n````";
+
+/// A block of Typst, at the top level.
+fn typst_block(replace: Range<usize>) -> Completion {
+    let mut c = Completion::new(syntax::TYPST, CompletionKind::Structure, replace).detail("a block of Typst").doc(TYPST_DOC).snippet("```typst\n${0}\n```");
+    c.filter = Some("typst".into());
+    c
+}
+
+/// After three backticks: the language, and the end of the block. Nothing in
+/// the block, whose code is Typst.
+fn typst_language(text: &str, f: &rastrum_core::embed::Fence, offset: usize) -> Vec<Completion> {
+    if offset < f.lang.start || offset > f.lang.end {
+        return vec![];
+    }
+    let c = Completion::new("typst", CompletionKind::Structure, f.lang.clone()).detail("a block of Typst").doc(TYPST_DOC);
+    // (A new block takes in all the text after it.)
+    if f.closed { vec![c] } else { vec![c.snippet(format!("typst\n${{0}}\n{}", &text[f.open.start..f.lang.start]))] }
 }
 
 /// True if a line up to the cursor ends with `#set`, or with `set` where a
@@ -731,6 +757,16 @@ mod tests {
         assert!(music.contains(&"#fermata".to_string()));
         assert!(music.contains(&"#ff".to_string()));
         assert!(!music.contains(&"#movement".to_string()));
+    }
+
+    #[test]
+    fn blocks_of_typst() {
+        assert!(labels_at("typ|").contains(&"```typst".to_string()));
+        assert_eq!(labels_at("```|"), ["typst"]);
+        assert_eq!(labels_at("```ty|\n#part(flute)[ c1 ]"), ["typst"]);
+        // Inside, it is Typst.
+        assert!(labels_at("```typst #ke|```").is_empty());
+        assert!(labels_at("```typst x``` #ke|").contains(&"#key".to_string()));
     }
 
     #[test]

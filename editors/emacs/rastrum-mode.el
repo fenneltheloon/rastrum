@@ -162,6 +162,23 @@
       (when (looking-at "\\s-*[])]") (setq depth (max 0 (1- depth)))))
     (indent-line-to (* 2 depth))))
 
+(defun rastrum--syntax-propertize (start end)
+  "Make blocks of Typst between START and END one string each.
+A block starts with three backticks or more and `typst', and ends with as many
+backticks."
+  (goto-char start)
+  ;; A block that starts before START goes on to its end.
+  (let ((open (nth 8 (syntax-ppss))))
+    (when (and open (eq (char-after open) ?`))
+      (goto-char open)))
+  (while (re-search-forward "\\(```+\\)typ\\(?:st\\)?\\_>" end t)
+    (let ((from (match-beginning 0)) (ticks (match-string 1)))
+      (unless (save-excursion (save-match-data (nth 8 (syntax-ppss from))))
+        (put-text-property from (1+ from) 'syntax-table (string-to-syntax "|"))
+        (if (search-forward ticks nil t)
+            (put-text-property (1- (point)) (point) 'syntax-table (string-to-syntax "|"))
+          (goto-char (point-max)))))))
+
 ;;;###autoload
 (define-derived-mode rastrum-mode prog-mode "Rastrum"
   "Major mode for Rastrum music scores."
@@ -169,6 +186,8 @@
   (setq-local comment-end "")
   (setq-local comment-start-skip "//+\\s-*")
   (setq-local indent-line-function #'rastrum--indent-line)
+  (setq-local syntax-propertize-function #'rastrum--syntax-propertize)
+  (add-hook 'syntax-propertize-extend-region-functions #'syntax-propertize-multiline nil t)
   (setq-local font-lock-defaults '(rastrum-font-lock-keywords)))
 
 ;;;###autoload
@@ -192,7 +211,8 @@
      :language 'rastrum :feature 'comment
      '([(line_comment) (block_comment)] @font-lock-comment-face)
      :language 'rastrum :feature 'string
-     '((string) @font-lock-string-face (content) @font-lock-string-face)
+     '((string) @font-lock-string-face (content) @font-lock-string-face
+       (typst_block) @font-lock-string-face)
      :language 'rastrum :feature 'keyword
      '(["#let" "#include" "#set" "#show"] @font-lock-keyword-face
        (command name: (command_name) @font-lock-function-name-face)

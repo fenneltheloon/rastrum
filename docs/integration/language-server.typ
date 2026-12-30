@@ -15,6 +15,7 @@ it.
 (or #link(<when-it-updates>)[only when you save]), in every file of the project (a file the main file includes gets its own).
 Mistakes in Typst markup in the score's text are among them, found by Typst
 (#cross-link("/reference/diagnostics.typ", reference: <typst-markup-in-text>)[Typst markup in text]).
+So are those in #cross-link("/guide/typst-blocks.typ")[blocks of Typst].
 Each has its code (`E0006`; `rastrum explain E0006` explains it), its notes
 and help, and the places it relates to. Where the compiler suggests a fix
 (`#stacato` → `#staccato`), the editor offers it as a quick fix.
@@ -33,11 +34,13 @@ and tablet size after `paper: `; after `#set` and `#show`, the elements; after
 `set text(…)`; after `@`,
 the project's part labels; after a note's `-`, dynamics and hairpins; after
 `#`, the variables of the file. At the top level, typing `template` offers
-whole #link(<templates>)[score templates].
+whole #link(<templates>)[score templates], and `typst` a
+#cross-link("/guide/typst-blocks.typ")[block of Typst]. Inside such a block, the server offers
+nothing, as the code is Typst.
 
 #strong[Hovers.] On a command, its signature, documentation, arguments and an
 example; on a style setting, its type, default and meaning; on an element or
-style group, what it styles; on an instrument, its name, clefs and
+style group, what it styles; on the start of a block of Typst, what such blocks are for; on an instrument, its name, clefs and
 transposition; on a note, its pitch (with the key's accidental and the octave
 relative entry chose), duration, bar and beat:
 
@@ -62,8 +65,8 @@ bar 3, beat 2 · @flute
   [`inlayHints.durations`],
 )
 
-#strong[Navigation.] The outline lists parts, staves, movements and variables;
-brackets fold; #emph[go to definition] goes from `#motif` to its `#let` and from
+#strong[Navigation.] The outline lists parts, staves, movements, variables and blocks of Typst;
+brackets and blocks fold; #emph[go to definition] goes from `#motif` to its `#let` and from
 `@oboe` to its `#part`, across the project's files; #emph[find references] lists
 their uses; `#include "path"` is a link to the file.
 

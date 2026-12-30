@@ -21,6 +21,7 @@ mod clefs;
 pub mod color;
 pub mod commands;
 pub mod diagnostic;
+pub mod embed;
 pub mod fingering;
 pub mod fretted;
 pub mod glyphs;

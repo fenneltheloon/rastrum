@@ -17,6 +17,9 @@ const NUMERAL = /(I|II|III|IV|V|VI|VII|i|ii|iii|iv|v|vi|vii|Ger|Cad|It|Fr|Ct|N)(
 // One figure of figured bass: `6`, `b7`, `#`, `[5+]`, `6\`, `5/`, `_`, `-`.
 const FIGURE = /[(\[]*([#bnx]*[0-9]+[#bnx+]*[\\\/]?|#|\+|_|-)[)\]]*/;
 
+// Text without `n` backticks together.
+const typstCode = n => repeat1(choice(/[^`]/, new RegExp('`{1,' + (n - 1) + '}[^`]')));
+
 module.exports = grammar({
   name: 'rastrum',
 
@@ -29,6 +32,7 @@ module.exports = grammar({
 
     _item: $ => choice(
       $.command,
+      $.typst_block,
       $.let_binding,
       $.include,
       $.set_rule,
@@ -56,6 +60,14 @@ module.exports = grammar({
 
     line_comment: _ => token(prec(5, choice(seq('//', /[^\n]*/), seq('%', /[^\n]*/)))),
     block_comment: _ => token(prec(5, seq('/*', /[^*]*\*+([^/*][^*]*\*+)*/, '/'))),
+
+    // ```` ```typst … ``` ````: Typst, up to as many backticks as it starts
+    // with (three to five here), so that it can hold blocks of its own.
+    typst_block: $ => choice(...[3, 4, 5].map(n => seq(
+      alias(token(prec(6, seq('`'.repeat(n), /typst|typ/))), $.typst_fence),
+      optional(alias(token.immediate(typstCode(n)), $.typst_code)),
+      alias(token.immediate(prec(1, '`'.repeat(n))), $.typst_fence),
+    ))),
 
     // A Roman numeral in `#numerals[ … ]`, written without quotes. Before
     // the commands, which `#iv` looks like; a key (`G:`) and the parentheses
@@ -175,6 +187,6 @@ module.exports = grammar({
 
     number: _ => token(/[0-9]+(\.[0-9]+)?(pt|mm|cm|in|em|sp|deg|rad|%)?/),
     word: _ => token(/[A-Za-z_À-￿][A-Za-z_À-￿]*('[A-Za-z]+)?(-[A-Za-z_À-￿]+)*/),
-    punctuation: _ => token(prec(-1, /[^\s\[\]()"#@|<>~A-Za-z0-9\/]+|[<>]/)),
+    punctuation: _ => token(prec(-1, /[^\s\[\]()"#@|<>~`A-Za-z0-9\/]+|[<>`]/)),
   },
 });
