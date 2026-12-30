@@ -111,7 +111,8 @@ code { font: 0.92em var(--font-mono); }
 #hover p, #hover pre { margin: 0.4rem 0; }
 #hover pre { font: 12.5px/1.5 var(--font-mono); white-space: pre-wrap; }
 
-@media (max-width: 1000px) { .site-header nav { display: none; } }
+/* The icons stay, with the button for the theme. */
+@media (max-width: 1000px) { .site-header nav a:not(.icon) { display: none; } }
 @media (max-width: 760px) {
   main { grid-template-columns: minmax(0, 1fr); }
   #split, main[data-show=code] .preview, main[data-show=preview] .source { display: none; }
@@ -119,7 +120,9 @@ code { font: 0.92em var(--font-mono); }
   .tabs button { flex: 1; padding: 0.45rem; border: 0; background: none; color: var(--muted); }
   .tabs [aria-pressed=true] { color: var(--accent); box-shadow: inset 0 -2px var(--accent); }
   .site-header { flex-wrap: wrap; }
-  #message:not(:empty) { flex-basis: 100%; }
+  .site-header .logo { margin-right: 0; }
+  #message { order: 1; flex-basis: 100%; }
+  #message:empty { display: none; }
 }
 /* Smaller text makes iOS zoom in on the page. */
 @media (pointer: coarse) {
