@@ -175,6 +175,8 @@ On GitHub, these pages show their source:
 - **Write for ensembles**: [part scores](docs/layout/parts.typ), [condensed scores](docs/layout/condensing.typ), [projects of many files](docs/guide/multi-file.typ)
 - **Look something up**: [instruments](docs/reference/instruments.typ), [commands](docs/reference/commands.typ), [style settings](docs/reference/style.typ)
 
+Want to talk to other people who use Rastrum? Join the [Discord server](https://discord.gg/eanTRx9YuY), with forums for help and for showing your scores.
+
 Found a bug or missing something? See the [open issues](https://github.com/fenneltheloon/rastrum/issues), or open a new one.
 
 ## License
