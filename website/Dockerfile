@@ -3,8 +3,7 @@
 #   scripts/build-website.sh
 #   docker build -f website/Dockerfile -t rastrum-website .
 FROM caddy:2-alpine
-# In place of Caddy's own: GitHub refuses an image that says it comes from a
-# repository that the workflow may not write to.
+# In place of Caddy's own, which say that this image comes from its repository.
 LABEL org.opencontainers.image.source="https://github.com/fenneltheloon/rastrum" \
       org.opencontainers.image.url="https://rastrum-engraver.org" \
       org.opencontainers.image.documentation="https://docs.rastrum-engraver.org/design/website.html" \
