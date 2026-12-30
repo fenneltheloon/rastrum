@@ -23,9 +23,8 @@ HERE = Path(__file__).parent
 ROOT = HERE.parent
 REPOSITORY = "fenneltheloon/rastrum"
 
-# The invitation to the Discord server. While it is None, the page says that
-# the server is not open yet.
-DISCORD = None
+# The invitation to the Discord server. It does not expire.
+DISCORD = "https://discord.gg/eanTRx9YuY"
 
 EXAMPLES = [
     ("piano", "Piano", "Pitches are relative, durations carry on to the next note, and the key signature applies: <code>f</code> is F♯ here."),
@@ -167,9 +166,7 @@ def main():
         "sketch": options.sketch,
         "github": github,
         "forum": f"{github}/discussions",
-        "discord-nav": f'<a href="{DISCORD}">Discord</a>' if DISCORD else "",
-        "discord-title": f'<a href="{DISCORD}">Discord</a>' if DISCORD else "Discord",
-        "discord-text": "Chat with other people who use Rastrum." if DISCORD else "The server opens soon.",
+        "discord": DISCORD,
         "horn-width": horn[0],
         "horn-height": horn[1],
         "editor-width": editor[0],
