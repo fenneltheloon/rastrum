@@ -604,7 +604,7 @@ impl<'a, Message> Widget<Message, Theme, Renderer> for CodeEditor<'a, Message> {
         let sel = self.buffer.selection();
         let current = self.buffer.line_of(self.buffer.cursor());
         renderer.with_layer(clip, |r| {
-            quad(r, bounds, c.code, 0.0);
+            quad(r, bounds, c.back, 0.0);
             // What is behind the text is drawn first, clipped to its area.
             for s in &state.lines {
                 let y = bounds.y + s.line as f32 * m.line - self.scroll.y;
