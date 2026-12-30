@@ -25,9 +25,10 @@ finds the visitor's system and processor in the browser itself
 (`website/main/main.js`), and picks from the links that are already in the page.
 Each page is sent with a content security policy that keeps the browser from
 asking any other server. The button in the header switches between the system's theme, the light one
-and the dark one (`website/shared/theme.js`). Only a choice of light or dark is kept, in the
-browser's own storage, for each of the three addresses by itself, and it is never sent anywhere.
-The book has its own buttons for this.
+and the dark one (`website/shared/theme.js`). The choice is not kept: a page always opens with the
+system's theme. The book has its own two buttons, and a second click on one returns to the
+system's theme. As it has many pages, a choice there lasts until the browser tab is closed
+(`docs/templates/rastrum.js`).
 
 = Building it
 <building-the-website>
