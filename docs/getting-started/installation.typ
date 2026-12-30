@@ -294,7 +294,7 @@ rest of the installation goes on; run the installer again for that font.
   [copies the preview and export tasks to your user `tasks.json`],
   [#emph[Install Dev Extension] from Zed],
   [JetBrains IDEs],
-  [adds #emph[Tools → External Tools → Rastrum] (preview, export to PDF and MusicXML, profile) to each IDE],
+  [adds #emph[Tools → External Tools → Rastrum] (preview, export to PDF, MusicXML and MIDI, profile) to each IDE],
   [the TextMate bundle and the LSP4IJ template],
   [Helix],
   [adds Rastrum to `languages.toml`, links the queries and builds the grammar],

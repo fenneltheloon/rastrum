@@ -4632,6 +4632,8 @@ name = "rastrum-core"
 version = "0.1.0"
 dependencies = [
  "comemo",
+ "miniz_oxide 0.8.9",
+ "roxmltree 0.21.3",
  "serde",
  "serde_json",
  "siphasher",

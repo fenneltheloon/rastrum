@@ -16,7 +16,9 @@ mod cli;
 mod doc;
 mod external;
 mod fonts;
+mod import;
 mod lsp;
+mod exchange;
 mod musicxml;
 mod mdbook;
 #[cfg(test)]
@@ -48,6 +50,10 @@ use serde_json::{Map, Value};
 struct Args {
     cmd: String,
     input: Option<PathBuf>,
+    /// `import`: the files to read.
+    inputs: Vec<PathBuf>,
+    /// `import --force`: write over a score that exists.
+    force: bool,
     output: Option<PathBuf>,
     format: Option<String>,
     style: Map<String, Value>,
@@ -177,6 +183,7 @@ fn run(args: &Args) -> ExitCode {
             Ok(())
         }
         "new" => new_score(&args),
+        "import" => import::run(&args),
         "mdbook" => mdbook::run(args.query.as_deref()),
         "profile" => profile::run(&args),
         "version" => {
@@ -451,8 +458,8 @@ fn output_format(args: &Args, out: &Path) -> String {
 /// Write a score or part score to `out`, in the format its name or `-f` gives.
 fn typeset_ras(args: &Args, project: &Project, opts: &Options, out: &Path) -> Result<(), String> {
     let format = output_format(args, out);
-    if musicxml::is_format(&format) {
-        return musicxml::write(project, opts, out, &format).map(drop);
+    if exchange::is_format(&format) {
+        return exchange::write(project, opts, out, &format).map(drop);
     }
     let doc = ras_document(project, opts)?;
     doc.export(out, &format, args.ppi)?;
@@ -706,8 +713,8 @@ fn compile(args: &Args) -> Result<(), String> {
     let path = args.input.clone().ok_or("missing input file")?;
     let out = args.output.clone().unwrap_or_else(|| path.with_extension(args.format.as_deref().unwrap_or("pdf")));
     let format = output_format(args, &out);
-    if musicxml::is_format(&format) {
-        return musicxml::compile(args, &out, &format).map(drop);
+    if exchange::is_format(&format) {
+        return exchange::compile(args, &out, &format).map(drop);
     }
     let doc = document(args)?;
     doc.export(&out, &format, args.ppi)?;

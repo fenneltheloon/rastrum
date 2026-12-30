@@ -6,7 +6,7 @@ use crate::instruments::Instrument;
 /// What a player's instrument, or one instrument of a percussion staff,
 /// sounds as.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Sound {
+pub(crate) struct Sound {
     /// MusicXML's name for the sound (`wind.flutes.flute`).
     pub id: &'static str,
     /// General MIDI program, from 1. For percussion: the drum kit.
@@ -175,15 +175,59 @@ const DRUMS: &[(&str, &str, &str, u8)] = &[
 const STROKES: &[(&str, &str)] = &[("x", "Open"), ("hi", "High"), ("lo", "Low"), ("mute", "Muted"), ("rim", "Rim")];
 
 /// The sound of an instrument.
-pub(super) fn of(inst: &Instrument) -> Option<Sound> {
+pub(crate) fn of(inst: &Instrument) -> Option<Sound> {
     let pitched = SOUNDS.iter().chain(PERCUSSION).find(|s| s.0 == inst.id)?;
     let unpitched = inst.percussion && PERCUSSION.iter().any(|s| s.0 == inst.id);
     Some(Sound { id: pitched.1, program: if unpitched { 1 } else { pitched.2 }, key: unpitched.then_some(pitched.2) })
 }
 
+/// The instrument that has this MusicXML sound.
+pub(super) fn instrument(id: &str) -> Option<&'static Instrument> {
+    let id = SOUNDS.iter().chain(PERCUSSION).find(|s| s.1 == id)?.0;
+    crate::instruments::lookup(id)
+}
+
+/// The first instrument with this General MIDI program, from 1.
+pub(super) fn instrument_of_program(program: u8) -> Option<&'static Instrument> {
+    // The programs that have no instrument of their own: other pianos and
+    // organs, basses, string sections and choirs.
+    let id = match program {
+        2..=4 => "piano",
+        6 => "electric-piano",
+        18 | 19 => "drawbar-organ",
+        21 => "organ",
+        29..=32 => "electric-guitar",
+        33 | 35..=40 => "bass-guitar",
+        45 | 46 | 49..=52 => "violin",
+        54 | 55 => "voice",
+        62..=64 => "trumpet",
+        _ => SOUNDS.iter().find(|s| s.2 == program)?.0,
+    };
+    crate::instruments::lookup(id)
+}
+
+/// The instrument of a drum set with this key on General MIDI's percussion
+/// channel.
+pub(super) fn drum_of_key(key: u8) -> Option<&'static str> {
+    let key = match key {
+        40 => 38,
+        45 | 48 => 47,
+        57 => 49,
+        59 => 51,
+        77 => 76,
+        k => k,
+    };
+    DRUMS.iter().find(|d| d.3 == key).map(|d| d.0)
+}
+
+/// The first instrument of a drum set with this MusicXML sound.
+pub(super) fn drum_of_sound(id: &str) -> Option<&'static str> {
+    DRUMS.iter().find(|d| d.2 == id).map(|d| d.0)
+}
+
 /// The name and sound of an instrument of a percussion staff, written as
 /// `drum` in music for `inst`.
-pub(super) fn drum(inst: &Instrument, drum: &str) -> Option<(String, Sound)> {
+pub(crate) fn drum(inst: &Instrument, drum: &str) -> Option<(String, Sound)> {
     if let Some(d) = DRUMS.iter().find(|d| d.0 == drum).filter(|_| inst.staff_lines >= 5) {
         return Some((d.1.to_string(), Sound { id: d.2, program: 1, key: Some(d.3) }));
     }

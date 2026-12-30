@@ -210,6 +210,20 @@ enum Cmd {
         #[arg(long, value_name = "LAYOUT", requires = "movements", value_parser = ["by-movement", "by-player"])]
         layout: Option<String>,
     },
+    /// Read files of other music programs as Rastrum scores
+    #[command(after_help = "Reads MusicXML, plain (.musicxml, .xml) and compressed (.mxl), and MIDI (.mid, .midi).\nWhat a file has that Rastrum cannot write is listed.")]
+    Import {
+        /// The files to import
+        #[arg(value_name = "FILE", required = true)]
+        files: Vec<PathBuf>,
+        /// Score to write, a folder for several, or `-` for standard output
+        /// (default: beside the file, with the extension .ras)
+        #[arg(short, long, value_name = "FILE.ras|FOLDER")]
+        output: Option<PathBuf>,
+        /// Write over a score that exists
+        #[arg(long)]
+        force: bool,
+    },
     /// Language server over standard input and output, with the live preview
     Lsp,
     /// Time each phase of a compilation
@@ -242,18 +256,21 @@ struct Input {
 #[derive(ClapArgs, Debug)]
 #[command(next_help_heading = "Output")]
 struct Output {
-    /// Output file (.pdf, .svg, .png, .musicxml or .mxl); default: the input
-    /// with .pdf. MusicXML holds one movement a file: a work with several
-    /// gives a file for each, `score-1-allegro.musicxml`
+    /// Output file (.pdf, .svg, .png, .musicxml, .mxl or .mid); default: the
+    /// input with .pdf. MusicXML and MIDI hold one movement a file: a work
+    /// with several gives a file for each, `score-1-allegro.musicxml`
     #[arg(short, long, value_name = "PATH")]
     output: Option<PathBuf>,
     /// Output format (default: from the output's extension)
-    #[arg(short, long, value_name = "FORMAT", value_parser = ["pdf", "svg", "png", "musicxml", "mxl"])]
+    #[arg(short, long, value_name = "FORMAT", value_parser = clap::builder::PossibleValuesParser::new(FORMATS.map(|(f, also)| clap::builder::PossibleValue::new(f).aliases(also))))]
     format: Option<String>,
     /// Resolution for PNG output
     #[arg(long, value_name = "N", default_value_t = 144.0)]
     ppi: f64,
 }
+
+/// The formats of `-f`, with their other names.
+const FORMATS: [(&str, Option<&str>); 6] = [("pdf", None), ("svg", None), ("png", None), ("musicxml", None), ("mxl", None), ("mid", Some("midi"))];
 
 /// What to engrave, and how. The style flags are read in order, so a later
 /// one wins over an earlier one for the same setting.
@@ -446,6 +463,11 @@ pub fn parse_args(argv: impl IntoIterator<Item = String>) -> Result<Args, clap::
             a.new_movements = movements.map(|m| m.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()).unwrap_or_default();
             a.layout = layout;
         }
+        Cmd::Import { files, output, force } => {
+            a.inputs = files;
+            a.output = output;
+            a.force = force;
+        }
         Cmd::Mdbook { args } => a.query = args.first().cloned(),
         Cmd::Lsp | Cmd::Version => {}
     }
@@ -479,7 +501,7 @@ mod tests {
     #[test]
     fn the_books_help_text_is_current() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/integration/cli-help");
-        for (file, sub) in [("rastrum.txt", None), ("compile.txt", Some("compile"))] {
+        for (file, sub) in [("rastrum.txt", None), ("compile.txt", Some("compile")), ("import.txt", Some("import"))] {
             let text = format!("{}\n", help(sub).unwrap().trim_end());
             let path = dir.join(file);
             if std::env::var_os("RASTRUM_UPDATE_DOCS").is_some() {

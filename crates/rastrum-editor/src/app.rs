@@ -271,6 +271,10 @@ pub enum Message {
     ExportTo(PathBuf, View, &'static str, Option<PathBuf>),
     /// What was exported, and the files or what went wrong.
     Exported(String, Result<Vec<PathBuf>, String>),
+    /// A file of another music program to read as a new score.
+    Import(PathBuf),
+    /// The file that was imported, and its source or what went wrong.
+    Imported(PathBuf, Result<session::Imported, String>),
     Pasted(Option<String>),
     OpenLink(String),
     // The window and the system.
@@ -553,6 +557,36 @@ impl App {
         }
         tasks.push(self.switched());
         tasks.push(focus());
+        Task::batch(tasks)
+    }
+
+    /// Show an imported score in a new tab, unsaved, named after its file.
+    /// What the file has that the score does not goes in comments at its top.
+    fn imported(&mut self, from: &Path, source: &str, notes: &[String]) -> Task<Message> {
+        if self.explorer.root.is_none() {
+            self.set_folder(project_folder(from));
+        }
+        let stem = from.file_stem().unwrap_or_default().to_string_lossy();
+        let path = (1..).map(|n| from.with_file_name(if n == 1 { format!("{stem}.ras") } else { format!("{stem} {n}.ras") })).find(|p| !p.exists() && !self.docs.iter().any(|d| d.path == *p)).expect("a free name");
+        let name = from.file_name().unwrap_or_default().to_string_lossy();
+        let mut text = String::new();
+        if !notes.is_empty() {
+            text.push_str(&format!("// Imported from {name}. Not as in the file:\n"));
+            notes.iter().for_each(|n| text.push_str(&format!("// - {}\n", n.replace('\n', " "))));
+            text.push('\n');
+        }
+        text.push_str(source);
+        let status = format!("Imported {name}");
+        let id = self.open_text(path, true, "");
+        self.active = Some(id);
+        self.dialog = None;
+        // Typed in, so that it counts as unsaved.
+        if let Some(d) = self.docs.iter_mut().find(|d| d.id == id) {
+            d.buffer.replace(0..0, &text);
+            d.buffer.place(0, false);
+        }
+        let tasks = [self.edited(), self.switched(), focus()];
+        self.status = Some((status, false));
         Task::batch(tasks)
     }
 
@@ -1500,6 +1534,13 @@ impl App {
                 }
                 Task::perform(async move { dialog.pick_file().await.map(|f| f.path().to_path_buf()) }, Message::Picked)
             }
+            C::Import => {
+                let mut dialog = rfd::AsyncFileDialog::new().set_title("Import").add_filter("Music files", session::IMPORTS).add_filter("All files", &["*"]);
+                if let Some(dir) = self.doc().and_then(|d| d.path.parent()).or(self.explorer.root.as_deref()) {
+                    dialog = dialog.set_directory(dir);
+                }
+                Task::perform(async move { dialog.pick_file().await.map(|f| f.path().to_path_buf()) }, |p| p.map_or(Message::Picked(None), Message::Import))
+            }
             C::OpenFolder => {
                 let mut dialog = rfd::AsyncFileDialog::new().set_title("Open Folder");
                 if let Some(dir) = &self.explorer.root {
@@ -2165,7 +2206,27 @@ impl App {
                 _ => Task::none(),
             },
 
+            Message::Import(path) => {
+                self.busy += 1;
+                self.status = Some((format!("Importing {}…", path.file_name().unwrap_or_default().to_string_lossy()), false));
+                let from = path.clone();
+                background(move || session::import(&path), move |r| Message::Imported(from.clone(), r.and_then(|r| r)))
+            }
+            Message::Imported(from, result) => {
+                self.busy = self.busy.saturating_sub(1);
+                match result {
+                    Ok(i) => self.imported(&from, &i.source, &i.notes),
+                    Err(e) => {
+                        self.status = Some((e, true));
+                        Task::none()
+                    }
+                }
+            }
             Message::Picked(path) => path.map_or_else(Task::none, |p| {
+                // A file of another program, opened or dropped on the window.
+                if session::is_import(&p) {
+                    return self.receive(Message::Import(p));
+                }
                 if self.explorer.root.is_none() {
                     self.set_folder(project_folder(&p));
                 }
@@ -2196,7 +2257,7 @@ impl App {
             Message::ExportTo(path, view, format, Some(out)) => {
                 self.busy += 1;
                 self.status = Some((format!("Exporting {}…", out.file_name().unwrap_or_default().to_string_lossy()), false));
-                let what = format!("{} of {}", if matches!(format, "musicxml" | "mxl") { "MusicXML".into() } else { format.to_uppercase() }, view_name(&view));
+                let what = format!("{} of {}", match format { "musicxml" | "mxl" => "MusicXML".into(), "mid" => "MIDI".into(), f => f.to_uppercase() }, view_name(&view));
                 background(move || session::export(&path, &view, &out, format), move |r| Message::Exported(what.clone(), r.and_then(|r| r)))
             }
             Message::ExportTo(..) => Task::none(),

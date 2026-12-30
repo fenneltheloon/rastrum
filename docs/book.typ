@@ -79,6 +79,7 @@
     - #chapter("integration/editors.typ")[Other editors]
     - #chapter("integration/language-server.typ")[Language server]
     - #chapter("integration/musicxml.typ")[MusicXML export]
+    - #chapter("integration/midi.typ")[MIDI import and export]
     - #chapter("integration/typst.typ")[Typst package]
     - #chapter("integration/rust.typ")[Rust library]
     - #chapter("integration/mdbook.typ")[Documentation preprocessor]

@@ -27,6 +27,9 @@
 //! - `musicxml(src, opts, files, font, metadata)`: the score as MusicXML:
 //!   JSON `{files: [{movement, handle, title, xml}], diagnostics}`, a file for
 //!   each movement. Takes `render`'s arguments.
+//! - `midi(src, opts, files, font, metadata)`: the score as MIDI files: JSON
+//!   `{files: [{movement, handle, title, bytes}], diagnostics}`, a file for
+//!   each movement, `bytes` as numbers. Takes `render`'s arguments.
 //! - `part_scores(src, files)`: JSON list of the labels of parts that get a part score.
 //! - `movement_titles(src, files)`: JSON list of the movements' titles (`null` for none).
 //! - `explain(code)`: the explanation of a diagnostic code as JSON
@@ -135,6 +138,13 @@ pub fn texts_impl(src: &[u8], opts: &[u8], files: &[u8], font: &[u8], metadata: 
 /// diagnostics}`. Takes the arguments of [`render_impl`].
 pub fn musicxml_impl(src: &[u8], opts: &[u8], files: &[u8], font: &[u8], metadata: &[u8]) -> Result<Vec<u8>, String> {
     let export = with_project(src, opts, files, font, metadata, |src, loader, opts, _| rastrum_core::musicxml::export(src, loader, opts))?;
+    serde_json::to_vec(&export).map_err(|e| e.to_string())
+}
+
+/// The score as MIDI files, as JSON: `{files: [{movement, handle, title,
+/// bytes}], diagnostics}`. Takes the arguments of [`render_impl`].
+pub fn midi_impl(src: &[u8], opts: &[u8], files: &[u8], font: &[u8], metadata: &[u8]) -> Result<Vec<u8>, String> {
+    let export = with_project(src, opts, files, font, metadata, |src, loader, opts, _| rastrum_core::midi::export(src, loader, opts))?;
     serde_json::to_vec(&export).map_err(|e| e.to_string())
 }
 
@@ -335,6 +345,13 @@ pub extern "C" fn musicxml(src_len: usize, opts_len: usize, files_len: usize, fo
 
 #[cfg(target_arch = "wasm32")]
 #[no_mangle]
+pub extern "C" fn midi(src_len: usize, opts_len: usize, files_len: usize, font_len: usize, metadata_len: usize) -> i32 {
+    let a = args(&[src_len, opts_len, files_len, font_len, metadata_len]);
+    reply(midi_impl(&a[0], &a[1], &a[2], &a[3], &a[4]))
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
 pub extern "C" fn texts(src_len: usize, opts_len: usize, files_len: usize, font_len: usize, metadata_len: usize) -> i32 {
     let a = args(&[src_len, opts_len, files_len, font_len, metadata_len]);
     reply(texts_impl(&a[0], &a[1], &a[2], &a[3], &a[4]))
@@ -489,6 +506,13 @@ mod tests {
         assert!(out["files"][1]["xml"].as_str().unwrap().contains("<step>G</step>"));
         let e = musicxml_impl(b"#part(violin)[ c4 #stacato d ]", b"", b"", b"", b"").unwrap_err();
         assert!(e.contains("error[E0006]"), "{e}");
+    }
+
+    #[test]
+    fn scores_are_written_as_midi() {
+        let out: serde_json::Value = serde_json::from_slice(&midi_impl(b"#part(violin)[ c4 d e f ]", b"", b"", b"", b"").unwrap()).unwrap();
+        let bytes: Vec<u8> = serde_json::from_value(out["files"][0]["bytes"].clone()).unwrap();
+        assert!(bytes.starts_with(b"MThd"));
     }
 
     #[test]

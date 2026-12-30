@@ -23,7 +23,7 @@ highlighting; without it, `syntax/rastrum.vim` highlights.
 | Command | |
 |---|---|
 | `:RastrumPreview` | open the live preview in the browser; click a note to jump to it |
-| `:RastrumExport [pdf\|svg\|png\|musicxml\|mxl\|parts]` | export (parts: the full score and every part score) |
+| `:RastrumExport [pdf\|svg\|png\|musicxml\|mxl\|mid\|parts]` | export (parts: the full score and every part score) |
 | `:RastrumProfile` | time each phase of a compilation |
 | `:RastrumFollow` | toggle the preview following the cursor |
 | `:RastrumNew [template]` | a new score from a template |
