@@ -49,7 +49,11 @@ hover, inlay hints, outline, definitions and references, templates. It works
 on text and byte offsets with a forgiving scanner of its own, so it works on
 files with errors, while they are typed. Its data comes from the compiler's
 own tables: the command table, the style settings, the rule elements and the
-instruments, so completion offers exactly what the compiler accepts.
+instruments, so completion offers exactly what the compiler accepts. The order is that of
+`usage.rs` in `rastrum-core`: lists of the commands, elements, settings,
+instruments and papers, those that scores use most first. The book's generated
+references follow the same lists. Rastrum collects no statistics, so the lists
+are a judgement. A new command or element needs a place in them, which a test checks.
 
 #strong[`rastrum-editor`], the #cross-link("/integration/desktop-editor.typ")[desktop
 editor], calls the same functions directly, without the protocol, and colours

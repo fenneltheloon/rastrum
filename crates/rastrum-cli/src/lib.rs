@@ -1030,7 +1030,7 @@ fn explain(code: Option<&str>) -> Result<(), String> {
 }
 
 fn style_list(args: &Args) -> Result<(), String> {
-    let docs = rastrum_core::Style::docs();
+    let docs = rastrum_core::usage::style_docs();
     if args.json {
         println!("{}", serde_json::to_string_pretty(&docs).map_err(|e| e.to_string())?);
         return Ok(());
@@ -1062,9 +1062,9 @@ fn style_list(args: &Args) -> Result<(), String> {
 }
 
 fn commands_list(args: &Args) -> Result<(), String> {
-    let all = rastrum_core::commands::COMMANDS;
+    let all = rastrum_core::usage::commands();
     if args.json {
-        println!("{}", serde_json::to_string_pretty(all).map_err(|e| e.to_string())?);
+        println!("{}", serde_json::to_string_pretty(&all).map_err(|e| e.to_string())?);
         return Ok(());
     }
     let q = args.query.as_deref().map(str::to_ascii_lowercase);
@@ -1099,10 +1099,10 @@ fn commands_list(args: &Args) -> Result<(), String> {
 }
 
 fn instruments(query: Option<&str>) {
-    use rastrum_core::instruments::{ClefKind, INSTRUMENTS};
+    use rastrum_core::instruments::ClefKind;
     let q = query.map(|q| q.to_ascii_lowercase());
     println!("{:<22} {:<24} {:<22} {:<16} {}", "ID", "NAME", "CLEF(S)", "TRANSPOSITION", "TRADITION");
-    for i in INSTRUMENTS {
+    for i in rastrum_core::usage::instruments_by_family() {
         if let Some(q) = &q {
             let hay = format!("{} {} {} {} {:?}", i.id, i.name, i.tradition, i.aliases.join(" "), i.family).to_ascii_lowercase();
             if !hay.contains(q.as_str()) {

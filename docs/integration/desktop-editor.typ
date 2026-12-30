@@ -86,7 +86,7 @@ their hue. Only the previews change: what you export stays as it is printed.
 
 = Writing
 <writing>
-- #strong[Completion] opens as you type `#`, `@` or an argument, and with
+- #strong[Completion], with what scores use most at the top, opens as you type `#`, `@` or an argument, and with
   #kbd[Ctrl+Space]: commands, their arguments, instruments, style settings and
   the project's parts. #kbd[Enter] or #kbd[Tab] takes the marked one.
 - #strong[Problems] are underlined as you type. Rest the mouse on one for its

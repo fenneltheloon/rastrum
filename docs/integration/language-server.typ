@@ -20,7 +20,8 @@ Each has its code (`E0006`; `rastrum explain E0006` explains it), its notes
 and help, and the places it relates to. Where the compiler suggests a fix
 (`#stacato` → `#staccato`), the editor offers it as a quick fix.
 
-#strong[Completion.] After `#`, the commands that fit where you are (top-level
+#strong[Completion.] What scores use most is offered first: `#part`, `#key` and
+`#time` before `#transpose`, `piano` and `violin` before `piccolo`. After `#`, the commands that fit where you are (top-level
 commands at the top level, music commands in music), each as a snippet with
 its required arguments and its brackets: `#tuplet` inserts
 `#tuplet(ratio)[ … ]`. In a command's parentheses, its named arguments and
@@ -33,7 +34,7 @@ and tablet size after `paper: `; after `#set` and `#show`, the elements; after
 `#show names:`, `none` (for an element or part that can be hidden) and
 `set text(…)`; after `@`,
 the project's part labels; after a note's `-`, dynamics and hairpins; after
-`#`, the variables of the file. At the top level, typing `template` offers
+`#`, the variables of the file, before the commands. At the top level, typing `template` offers
 whole #link(<templates>)[score templates], and `typst` a
 #cross-link("/guide/typst-blocks.typ")[block of Typst]. Inside such a block, the server offers
 nothing, as the code is Typst.

@@ -9,6 +9,6 @@ Set them with `#set layout(…)`, `#set notation(…)` or `#set engraving(…)`
 (`#set engraving(beams: (thickness: 0.6))`), the short form
 `#set beams(thickness: 0.6)`, `--set beams.thickness=0.6`, or Typst's
 `style:` argument. Lengths are in staff spaces unless
-stated otherwise.
+stated otherwise. In each kind, the groups that are changed most come first.
 
 #style-reference()

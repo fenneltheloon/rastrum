@@ -281,7 +281,7 @@ pub fn explain_impl(code: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 pub fn instruments_impl() -> Result<Vec<u8>, String> {
-    let list: Vec<serde_json::Value> = rastrum_core::instruments::INSTRUMENTS
+    let list: Vec<serde_json::Value> = rastrum_core::usage::instruments_by_family()
         .iter()
         .map(|i| {
             serde_json::json!({
@@ -304,15 +304,15 @@ pub fn instruments_impl() -> Result<Vec<u8>, String> {
 }
 
 pub fn style_docs_impl() -> Result<Vec<u8>, String> {
-    serde_json::to_vec(&rastrum_core::Style::docs()).map_err(|e| e.to_string())
+    serde_json::to_vec(&rastrum_core::usage::style_docs()).map_err(|e| e.to_string())
 }
 
 pub fn elements_impl() -> Result<Vec<u8>, String> {
-    serde_json::to_vec(rastrum_core::rules::ELEMENTS).map_err(|e| e.to_string())
+    serde_json::to_vec(&rastrum_core::usage::elements()).map_err(|e| e.to_string())
 }
 
 pub fn commands_impl() -> Result<Vec<u8>, String> {
-    serde_json::to_vec(rastrum_core::commands::COMMANDS).map_err(|e| e.to_string())
+    serde_json::to_vec(&rastrum_core::usage::commands()).map_err(|e| e.to_string())
 }
 
 /// The header fields `#set info(…)` takes, as a JSON list of names.
@@ -322,7 +322,7 @@ pub fn info_fields_impl() -> Result<Vec<u8>, String> {
 
 /// Every paper size by name: `[{name, width, height}]`, in mm, portrait.
 pub fn papers_impl() -> Result<Vec<u8>, String> {
-    let list: Vec<serde_json::Value> = rastrum_core::style::PAPERS.iter().map(|(name, w, h)| serde_json::json!({ "name": name, "width": w, "height": h })).collect();
+    let list: Vec<serde_json::Value> = rastrum_core::usage::papers().iter().map(|(name, w, h)| serde_json::json!({ "name": name, "width": w, "height": h })).collect();
     serde_json::to_vec(&list).map_err(|e| e.to_string())
 }
 

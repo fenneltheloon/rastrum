@@ -92,25 +92,77 @@ If no string can play a note (out of range, or because the other notes struck
 with it already use every string that could), the tab shows `?` and Rastrum gives
 a warning.
 
-= Two voices
-<two-voices>
-Voices on one staff (see #cross-link("/guide/notes.typ")[Notes and rests]) share the
-strings of one instrument, so their frets are chosen together. Notes that sound
-at the same time never share a string, whether they start together or one is
-still held, unless both voices have the same note. In tab with rhythms, the
-upper voice's stems go up and the lower one's down:
+= Tunings
+<tunings>
+Every fretted instrument starts in its standard tuning. `#tuning` changes it,
+at the start or anywhere later in the piece:
+
+- `#tuning(preset: drop-d)` picks a named tuning (see the list below).
+- `#tuning(strings: "D2 A2 D3 G3 B3 E4")` gives every string from the lowest
+  up, in scientific pitch (C4 is middle C). The number of strings can differ from
+  the instrument's usual number: a 7-string guitar or a 5-string bass is a
+  tuning. A string written `G4/5` starts at fret 5, like a banjo's fifth string.
+
+A non-standard tuning is printed above the first system, with only the strings
+that differ from standard (`6 = D`). A change later in the piece prints the new
+tuning where it happens. `tab.tuning-label` switches these labels off. A player
+who #cross-link("/guide/doublings.typ", reference: <fretted-instruments>)[changes instrument]
+finds each one tuned as they left it.
 
 ```rastrum
 #time(4/4)
+#part(guitar)[ #tuning(preset: drop-d) d,4 a' d f | <d, a' d f a d>1 |. ]
+```
+
+#tunings-reference()
+
+= Capos
+<capos>
+`#capo(fret: 2)` puts a capo on the second fret, and `#capo(fret: 0)` takes it
+off. Both can go anywhere in the music, also
+#link(<capo-changes-in-the-middle-of-a-bar>)[in the middle of a bar]. The capo
+is printed above the staff (`Capo II`), where it goes on, moves or comes off.
+
+Tab frets always count from the capo: with a capo on 2, the open strings are
+written `0`. The notation follows the setting `capo.notation`:
+
+- `transposed` (the default) writes the notation as if the capo were the nut,
+  as guitarists expect. The shapes read as usual: with a capo on 2, a sounding D
+  major chord is written as C major, and the key signature moves with it.
+- `sounding` keeps the notation at sounding pitch.
+
+Pitches are always entered at sounding pitch, like every other part.
+
+```rastrum
+#time(4/4)
+#key(d, major)
+#part(guitar)[ #capo(fret: 2) d4 f a d | <d,, a' d f>1 |. ]
+```
+
+`capo.label` switches the label off, and `capo.roman` chooses between
+`Capo II` and `Capo 2`.
+
+== Capo changes in the middle of a bar
+<capo-changes-in-the-middle-of-a-bar>
+A capo change applies from the note it is written before. The label is printed
+above that note, and with `capo.notation: transposed` the notation is transposed
+from there on. The new key signature is drawn just before the note, after a
+double barline, like
+#cross-link("/guide/keys-and-meters.typ", reference: <key-changes-in-the-middle-of-a-bar>)[any key change inside a bar].
+Here every bar sounds in D major:
+
+```rastrum
+#time(4/4)
+#key(d, major)
 #part(guitar)[
-  #tab(show: tab)
-  #voices[ e4 g c b | a2 g8 e d4 ][ c,2 e | f4 c b2 ] |.
+  #tab(show: both) #capo(fret: 2) d4 f #capo(fret: 0) a f |
+  d4 f #capo(fret: 5) a8 f d a | <d a' d f>1 |.
 ]
 ```
 
-When a note can only be played on the string another voice is holding, it takes
-the string and Rastrum warns that the held note is cut off
-(#cross-link("/reference/diagnostics.typ", reference: <w0008>)[W0008]).
+`#set barlines(double-before-mid-bar-key-change: false)` leaves the double
+barline out. In a part without key signatures, or with `capo.notation: sounding`,
+the label alone marks the change.
 
 = Playing techniques
 <playing-techniques>
@@ -220,6 +272,26 @@ finger touches the string, 12 unless you say otherwise.
 fret is written. Slides, vibrato, artificial harmonics and open ties work for
 every instrument, see #cross-link("/guide/articulations.typ", reference: <slides-and-vibrato>)[Slides, vibrato and harmonics].
 
+= Two voices
+<two-voices>
+Voices on one staff (see #cross-link("/guide/notes.typ")[Notes and rests]) share the
+strings of one instrument, so their frets are chosen together. Notes that sound
+at the same time never share a string, whether they start together or one is
+still held, unless both voices have the same note. In tab with rhythms, the
+upper voice's stems go up and the lower one's down:
+
+```rastrum
+#time(4/4)
+#part(guitar)[
+  #tab(show: tab)
+  #voices[ e4 g c b | a2 g8 e d4 ][ c,2 e | f4 c b2 ] |.
+]
+```
+
+When a note can only be played on the string another voice is holding, it takes
+the string and Rastrum warns that the held note is cut off
+(#cross-link("/reference/diagnostics.typ", reference: <w0008>)[W0008]).
+
 = Rhythmic slashes
 <rhythmic-slashes>
 To give a strumming rhythm and leave the fingering to the player, write the
@@ -257,85 +329,6 @@ middle of the slash instead:
 
 For slashes with no stems, one a beat, write `/` or `#slashes` (see
 #cross-link("/guide/repeats.typ", reference: <rhythm-slashes>)[Rhythm slashes]).
-
-= Cues and condensed scores
-<cues-and-condensed-scores>
-A tab staff shown on its own has #cross-link("/guide/cues.typ", reference: <cues-on-tablature>)[cues] in
-small fret numbers. With notation, the cue is on the notation staff and the tab
-stays empty. In a condensed score, two guitars can share a notation staff but not
-a tab staff; see #cross-link("/layout/condensing.typ", reference: <fretted-instruments>)[Condensed scores].
-
-= Tunings
-<tunings>
-Every fretted instrument starts in its standard tuning. `#tuning` changes it,
-at the start or anywhere later in the piece:
-
-- `#tuning(preset: drop-d)` picks a named tuning (see the list below).
-- `#tuning(strings: "D2 A2 D3 G3 B3 E4")` gives every string from the lowest
-  up, in scientific pitch (C4 is middle C). The number of strings can differ from
-  the instrument's usual number: a 7-string guitar or a 5-string bass is a
-  tuning. A string written `G4/5` starts at fret 5, like a banjo's fifth string.
-
-A non-standard tuning is printed above the first system, with only the strings
-that differ from standard (`6 = D`). A change later in the piece prints the new
-tuning where it happens. `tab.tuning-label` switches these labels off. A player
-who #cross-link("/guide/doublings.typ", reference: <fretted-instruments>)[changes instrument]
-finds each one tuned as they left it.
-
-```rastrum
-#time(4/4)
-#part(guitar)[ #tuning(preset: drop-d) d,4 a' d f | <d, a' d f a d>1 |. ]
-```
-
-#tunings-reference()
-
-= Capos
-<capos>
-`#capo(fret: 2)` puts a capo on the second fret, and `#capo(fret: 0)` takes it
-off. Both can go anywhere in the music, also
-#link(<capo-changes-in-the-middle-of-a-bar>)[in the middle of a bar]. The capo
-is printed above the staff (`Capo II`), where it goes on, moves or comes off.
-
-Tab frets always count from the capo: with a capo on 2, the open strings are
-written `0`. The notation follows the setting `capo.notation`:
-
-- `transposed` (the default) writes the notation as if the capo were the nut,
-  as guitarists expect. The shapes read as usual: with a capo on 2, a sounding D
-  major chord is written as C major, and the key signature moves with it.
-- `sounding` keeps the notation at sounding pitch.
-
-Pitches are always entered at sounding pitch, like every other part.
-
-```rastrum
-#time(4/4)
-#key(d, major)
-#part(guitar)[ #capo(fret: 2) d4 f a d | <d,, a' d f>1 |. ]
-```
-
-`capo.label` switches the label off, and `capo.roman` chooses between
-`Capo II` and `Capo 2`.
-
-== Capo changes in the middle of a bar
-<capo-changes-in-the-middle-of-a-bar>
-A capo change applies from the note it is written before. The label is printed
-above that note, and with `capo.notation: transposed` the notation is transposed
-from there on. The new key signature is drawn just before the note, after a
-double barline, like
-#cross-link("/guide/keys-and-meters.typ", reference: <key-changes-in-the-middle-of-a-bar>)[any key change inside a bar].
-Here every bar sounds in D major:
-
-```rastrum
-#time(4/4)
-#key(d, major)
-#part(guitar)[
-  #tab(show: both) #capo(fret: 2) d4 f #capo(fret: 0) a f |
-  d4 f #capo(fret: 5) a8 f d a | <d a' d f>1 |.
-]
-```
-
-`#set barlines(double-before-mid-bar-key-change: false)` leaves the double
-barline out. In a part without key signatures, or with `capo.notation: sounding`,
-the label alone marks the change.
 
 = How tablature looks
 <how-tablature-looks>
@@ -469,3 +462,10 @@ two.
 
 The hooks of a bracket end where the number begins, so a longer
 `tab.bracket-hook` makes the brackets wider.
+
+= Cues and condensed scores
+<cues-and-condensed-scores>
+A tab staff shown on its own has #cross-link("/guide/cues.typ", reference: <cues-on-tablature>)[cues] in
+small fret numbers. With notation, the cue is on the notation staff and the tab
+stays empty. In a condensed score, two guitars can share a notation staff but not
+a tab staff; see #cross-link("/layout/condensing.typ", reference: <fretted-instruments>)[Condensed scores].

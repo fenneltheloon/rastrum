@@ -535,7 +535,7 @@ impl Server {
                         }
                     }
                 }
-                Ok(json!({ "isIncomplete": false, "items": items.iter().map(|c| completion_item(c, &text)).collect::<Vec<_>>() }))
+                Ok(json!({ "isIncomplete": false, "items": items.iter().enumerate().map(|(i, c)| completion_item(c, i, &text)).collect::<Vec<_>>() }))
             }
             "textDocument/hover" => {
                 let uri = uri_of(&p)?;
@@ -776,7 +776,8 @@ fn to_lsp_diagnostic(d: &rastrum_core::Diagnostic, text: &str, dir: &Path, main:
     v
 }
 
-fn completion_item(c: &rastrum_ide::Completion, text: &str) -> Value {
+/// `place`: its place in the list, which a client would otherwise sort by name.
+fn completion_item(c: &rastrum_ide::Completion, place: usize, text: &str) -> Value {
     use rastrum_ide::CompletionKind as K;
     // LSP CompletionItemKind numbers.
     let kind = match c.kind {
@@ -796,6 +797,7 @@ fn completion_item(c: &rastrum_ide::Completion, text: &str) -> Value {
         "label": c.label,
         "kind": kind,
         "detail": c.detail,
+        "sortText": format!("{place:04}"),
         "textEdit": { "range": range(text, c.replace.start, c.replace.end), "newText": c.insert },
         "insertTextFormat": if c.snippet { 2 } else { 1 },
     });
@@ -934,6 +936,9 @@ mod tests {
             }
         };
         assert!(items.to_string().contains("#part"), "{items}");
+        // A client sorts by `sortText`: the order they were given in.
+        let sorted: Vec<&str> = items["items"].as_array().unwrap().iter().map(|i| i["sortText"].as_str().unwrap()).collect();
+        assert!(sorted.len() > 1 && sorted.windows(2).all(|w| w[0] < w[1]), "{sorted:?}");
         send(Message::Request(Request { id: 3.into(), method: "shutdown".into(), params: Value::Null }));
         send(Message::Notification(Notification { method: "exit".into(), params: Value::Null }));
         assert!(t.join().unwrap());

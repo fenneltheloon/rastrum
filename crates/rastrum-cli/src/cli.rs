@@ -74,19 +74,6 @@ enum Cmd {
         #[command(flatten)]
         score: Score,
     },
-    /// Compile, then compile again on every change (`compile --watch`)
-    #[command(visible_alias = "w")]
-    Watch {
-        #[command(flatten)]
-        input: Input,
-        /// Project root for .typ files (default: the input's folder)
-        #[arg(long, value_name = "DIR")]
-        root: Option<PathBuf>,
-        #[command(flatten)]
-        output: Output,
-        #[command(flatten)]
-        score: Score,
-    },
     /// Live preview in the browser, updated as you type
     Preview {
         #[command(flatten)]
@@ -104,6 +91,44 @@ enum Cmd {
         /// {column} filled in, e.g. "code -g {file}:{line}:{column}"
         #[arg(long, value_name = "COMMAND")]
         jump: Option<String>,
+        #[command(flatten)]
+        score: Score,
+    },
+    /// Compile, then compile again on every change (`compile --watch`)
+    #[command(visible_alias = "w")]
+    Watch {
+        #[command(flatten)]
+        input: Input,
+        /// Project root for .typ files (default: the input's folder)
+        #[arg(long, value_name = "DIR")]
+        root: Option<PathBuf>,
+        #[command(flatten)]
+        output: Output,
+        #[command(flatten)]
+        score: Score,
+    },
+    /// Start a new score, or with --movements a project of several movements
+    New {
+        /// The score file to create, or with --movements the project folder
+        #[arg(value_name = "FILE.ras|FOLDER")]
+        path: PathBuf,
+        /// Instruments, comma-separated (default: piano)
+        #[arg(long, value_name = "A,B,…", value_delimiter = ',')]
+        instruments: Vec<String>,
+        /// Movement titles, comma-separated: create a project folder
+        #[arg(long, value_name = "A,B,…")]
+        movements: Option<String>,
+        /// One file per movement, or per player and movement
+        #[arg(long, value_name = "LAYOUT", requires = "movements", value_parser = ["by-movement", "by-player"])]
+        layout: Option<String>,
+    },
+    /// Report errors and warnings
+    Check {
+        #[command(flatten)]
+        input: Input,
+        /// Print the diagnostics, with their fixes, as JSON
+        #[arg(long)]
+        json: bool,
         #[command(flatten)]
         score: Score,
     },
@@ -131,85 +156,6 @@ enum Cmd {
         #[command(flatten)]
         score: Score,
     },
-    /// Report errors and warnings
-    Check {
-        #[command(flatten)]
-        input: Input,
-        /// Print the diagnostics, with their fixes, as JSON
-        #[arg(long)]
-        json: bool,
-        #[command(flatten)]
-        score: Score,
-    },
-    /// Explain a diagnostic code, e.g. E0006, or list every code
-    Explain {
-        /// The code to explain
-        code: Option<String>,
-    },
-    /// Rewrite a score from before note names followed the key (run it once per file)
-    Migrate {
-        #[command(flatten)]
-        input: Input,
-        /// Count the notes that would change, without writing anything
-        #[arg(long)]
-        dry_run: bool,
-        #[command(flatten)]
-        score: Score,
-    },
-    /// Print the raw engraving as JSON
-    Engrave {
-        #[command(flatten)]
-        input: Input,
-        #[command(flatten)]
-        score: Score,
-    },
-    /// Write a standalone SVG of all systems
-    Svg {
-        #[command(flatten)]
-        input: Input,
-        /// Output file (default: standard output)
-        #[arg(short, long, value_name = "PATH")]
-        output: Option<PathBuf>,
-        #[command(flatten)]
-        score: Score,
-    },
-    /// List every style setting; `layout`, `notation` or `engraving` lists one kind
-    Style {
-        /// Only the settings matching this
-        search: Option<String>,
-        /// Print them as JSON
-        #[arg(long)]
-        json: bool,
-    },
-    /// List every music command
-    Commands {
-        /// Only the commands matching this
-        search: Option<String>,
-        /// Print them as JSON
-        #[arg(long)]
-        json: bool,
-    },
-    /// List instrument defaults
-    #[command(visible_alias = "inst")]
-    Instruments {
-        /// Only the instruments matching this
-        search: Option<String>,
-    },
-    /// Start a new score, or with --movements a project of several movements
-    New {
-        /// The score file to create, or with --movements the project folder
-        #[arg(value_name = "FILE.ras|FOLDER")]
-        path: PathBuf,
-        /// Instruments, comma-separated (default: piano)
-        #[arg(long, value_name = "A,B,…", value_delimiter = ',')]
-        instruments: Vec<String>,
-        /// Movement titles, comma-separated: create a project folder
-        #[arg(long, value_name = "A,B,…")]
-        movements: Option<String>,
-        /// One file per movement, or per player and movement
-        #[arg(long, value_name = "LAYOUT", requires = "movements", value_parser = ["by-movement", "by-player"])]
-        layout: Option<String>,
-    },
     /// Read files of other music programs as Rastrum scores
     #[command(after_help = "Reads MusicXML, plain (.musicxml, .xml) and compressed (.mxl), and MIDI (.mid, .midi).\nWhat a file has that Rastrum cannot write is listed.")]
     Import {
@@ -224,10 +170,64 @@ enum Cmd {
         #[arg(long)]
         force: bool,
     },
-    /// Language server over standard input and output, with the live preview
-    Lsp,
+    /// List instrument defaults
+    #[command(visible_alias = "inst")]
+    Instruments {
+        /// Only the instruments matching this
+        search: Option<String>,
+    },
+    /// List every music command
+    Commands {
+        /// Only the commands matching this
+        search: Option<String>,
+        /// Print them as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// List every style setting; `layout`, `notation` or `engraving` lists one kind
+    Style {
+        /// Only the settings matching this
+        search: Option<String>,
+        /// Print them as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Explain a diagnostic code, e.g. E0006, or list every code
+    Explain {
+        /// The code to explain
+        code: Option<String>,
+    },
+    /// Write a standalone SVG of all systems
+    Svg {
+        #[command(flatten)]
+        input: Input,
+        /// Output file (default: standard output)
+        #[arg(short, long, value_name = "PATH")]
+        output: Option<PathBuf>,
+        #[command(flatten)]
+        score: Score,
+    },
+    /// Rewrite a score from before note names followed the key (run it once per file)
+    Migrate {
+        #[command(flatten)]
+        input: Input,
+        /// Count the notes that would change, without writing anything
+        #[arg(long)]
+        dry_run: bool,
+        #[command(flatten)]
+        score: Score,
+    },
     /// Time each phase of a compilation
     Profile {
+        #[command(flatten)]
+        input: Input,
+        #[command(flatten)]
+        score: Score,
+    },
+    /// Language server over standard input and output, with the live preview
+    Lsp,
+    /// Print the raw engraving as JSON
+    Engrave {
         #[command(flatten)]
         input: Input,
         #[command(flatten)]
