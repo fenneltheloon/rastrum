@@ -44,6 +44,7 @@
       { "command": "rastrum.exportPng", "title": "Export PNG", "category": "Rastrum" },
       { "command": "rastrum.exportMusicXml", "title": "Export MusicXML", "category": "Rastrum" },
       { "command": "rastrum.exportMxl", "title": "Export Compressed MusicXML", "category": "Rastrum" },
+      { "command": "rastrum.exportMidi", "title": "Export MIDI", "category": "Rastrum" },
       { "command": "rastrum.exportParts", "title": "Export Full Score and Parts", "category": "Rastrum" },
       { "command": "rastrum.profile", "title": "Profile Compilation", "category": "Rastrum", "icon": "$(dashboard)" },
       { "command": "rastrum.newScore", "title": "New Score from Template", "category": "Rastrum" },
@@ -63,6 +64,7 @@
         { "command": "rastrum.exportPng", "group": "1@3" },
         { "command": "rastrum.exportMusicXml", "group": "1@4" },
         { "command": "rastrum.exportMxl", "group": "1@5" },
+        { "command": "rastrum.exportMidi", "group": "1@6" },
         { "command": "rastrum.exportParts", "group": "2@1" }
       ],
       "commandPalette": [
@@ -73,6 +75,7 @@
         { "command": "rastrum.exportPng", "when": "editorLangId == rastrum" },
         { "command": "rastrum.exportMusicXml", "when": "editorLangId == rastrum" },
         { "command": "rastrum.exportMxl", "when": "editorLangId == rastrum" },
+        { "command": "rastrum.exportMidi", "when": "editorLangId == rastrum" },
         { "command": "rastrum.exportParts", "when": "editorLangId == rastrum" },
         { "command": "rastrum.profile", "when": "editorLangId == rastrum" }
       ]

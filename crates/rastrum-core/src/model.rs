@@ -1462,6 +1462,24 @@ impl Score {
             Err(i) => i.saturating_sub(1),
         }
     }
+    /// Whether a staff of `part` is shown in measure `mi`: divided staves and
+    /// ossias are there for their passages, and a player's staves while they
+    /// are used.
+    pub fn shown(&self, part: &Part, st: &Staff, mi: usize) -> bool {
+        let m = &self.measures[mi];
+        let (from, to) = (m.start, m.start + m.len);
+        if let Some(o) = &st.ossia {
+            return o.overlaps(from, to);
+        }
+        if let Some(p) = &st.place {
+            return p.overlaps(from, to);
+        }
+        let divided = part.divided_staves(from, to);
+        match st.divisi {
+            Some(k) => k < divided,
+            None => divided == 0,
+        }
+    }
 }
 
 // ── builder ──────────────────────────────────────────────────────────────
@@ -3778,7 +3796,7 @@ fn same_staff(a: &Instrument, b: &Instrument, staves: usize) -> bool {
 
 /// Whether music after a change between two instruments is read afresh: they
 /// need different kinds of staff, so the first note does not follow the last.
-fn reads_afresh(old: &Instrument, new: &Instrument) -> bool {
+pub(crate) fn reads_afresh(old: &Instrument, new: &Instrument) -> bool {
     old.percussion != new.percussion || old.clefs.len() != new.clefs.len()
 }
 
@@ -4510,6 +4528,8 @@ fn split_at_barlines(v: &mut Voice, bars: &[Bar], cuts: &[Frac], pickup_values: 
             } else {
                 decompose((seg_end - t) / scale).into_iter().map(|(l, d, v)| (l, d, v * scale)).collect()
             };
+            // Shorter than any note value: go on all the same.
+            let pieces = if pieces.is_empty() { vec![(e.log, e.dots, seg_end - t)] } else { pieces };
             for (log, dots, val) in pieces {
                 let mut piece = e.clone();
                 piece.time = t;
@@ -5926,6 +5946,7 @@ mod tests {
         // A short last bar that makes up nothing is probably a mistake.
         assert_eq!(codes(&build_src("#part(flute)[ c4 d e f | c2. |. ]").1), ["W0003"]);
         assert_eq!(codes(&build_src("#part(flute)[ #partial(4) c4 | c4 d e f | c2. |. ]").1), Vec::<&str>::new());
+        assert_eq!(codes(&build_src("#global[ S | #bar-length(3/4) S | ] #part(flute)[ c4 d e f | c2. |. ]").1), Vec::<&str>::new());
     }
 
     #[test]

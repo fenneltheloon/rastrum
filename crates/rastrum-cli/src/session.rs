@@ -247,7 +247,8 @@ pub fn export_path(path: &Path, view: &View, format: &str) -> PathBuf {
     }
 }
 
-/// Write a view as `format` (`pdf`, `svg`, `png`, `musicxml` or `mxl`) to
+/// Write a view as `format` (`pdf`, `svg`, `png`, `musicxml`, `mxl` or
+/// `mid`) to
 /// `out`. Returns the files written.
 pub fn export(path: &Path, view: &View, out: &Path, format: &str) -> Result<Vec<PathBuf>, String> {
     crate::project::export(view_args(path, view), Some(out.to_path_buf()), format)
@@ -263,6 +264,21 @@ pub fn export_parts(path: &Path) -> Result<PathBuf, String> {
 /// project's `rastrum.toml` names another.
 pub fn main_file(path: &Path) -> PathBuf {
     project_args(path, &[]).input.map(PathBuf::from).unwrap_or_else(|| path.to_path_buf())
+}
+
+pub use rastrum_core::write::Imported;
+
+/// The files [`import`] reads, by their extensions.
+pub const IMPORTS: &[&str] = crate::import::EXTENSIONS;
+
+/// Whether a file is one that [`import`] reads.
+pub fn is_import(path: &Path) -> bool {
+    path.extension().is_some_and(|e| IMPORTS.iter().any(|i| e.eq_ignore_ascii_case(i)))
+}
+
+/// Read a file of another music program as Rastrum source.
+pub fn import(path: &Path) -> Result<Imported, String> {
+    crate::import::read(path)
 }
 
 /// True for a file with Rastrum source.

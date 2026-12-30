@@ -286,23 +286,9 @@ impl<'a> PartWriter<'a> {
         if self.per_staff > 0 { sp * self.per_staff + vi + 1 } else { self.first_voice[sp] + vi }
     }
 
-    /// Whether the staff is shown in a measure: divided staves and ossias are
-    /// there for their passages, and a player's staves while they are used.
+    /// Whether the staff is shown in a measure.
     pub(super) fn shown(&self, sp: usize, mi: usize) -> bool {
-        let st = self.staff(sp);
-        let m = &self.score.measures[mi];
-        let (from, to) = (m.start, m.start + m.len);
-        if let Some(o) = &st.ossia {
-            return o.overlaps(from, to);
-        }
-        if let Some(p) = &st.place {
-            return p.overlaps(from, to);
-        }
-        let divided = self.part.divided_staves(from, to);
-        match st.divisi {
-            Some(k) => k < divided,
-            None => divided == 0,
-        }
+        self.score.shown(self.part, self.staff(sp), mi)
     }
 
     /// The staff is a tab staff under a notation staff with the same music,
@@ -1035,6 +1021,11 @@ fn bar_style(kind: BarType) -> Option<&'static str> {
 
 /// The numbers of the endings a label names: `1.–3.` is 1, 2 and 3.
 fn ending_numbers(label: &str) -> String {
+    endings(label).iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", ")
+}
+
+/// The same as numbers.
+pub(crate) fn endings(label: &str) -> Vec<u32> {
     let mut out: Vec<u32> = vec![];
     let mut n: Option<u32> = None;
     let mut range = false;
@@ -1052,7 +1043,7 @@ fn ending_numbers(label: &str) -> String {
         }
         range |= matches!(c, '-' | '–' | '—');
     }
-    out.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", ")
+    out
 }
 
 fn barline(x: &mut Xml, location: &str, style: Option<&str>, ending: Option<(&str, &str)>, repeat: Option<&str>) {

@@ -8,7 +8,7 @@ use crate::pitch::Frac;
 
 /// Bars that bar repeat signs stand for on a staff.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Repeated {
+pub(crate) struct Repeated {
     pub staff: usize,
     pub start: Frac,
     pub end: Frac,
@@ -17,7 +17,7 @@ pub(super) struct Repeated {
 }
 
 /// The score with the music its bar repeats stand for, and where they are.
-pub(super) fn write_out(score: &Score) -> (Score, Vec<Repeated>) {
+pub(crate) fn write_out(score: &Score) -> (Score, Vec<Repeated>) {
     let mut score = score.clone();
     let mut found: Vec<Repeated> = vec![];
     for si in 0..score.staves.len() {

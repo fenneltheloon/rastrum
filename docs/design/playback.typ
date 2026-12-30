@@ -6,7 +6,9 @@
 Playback controls in the editor, sounding through NotePerformer, MuseSounds,
 or VST3 libraries such as those that come with Dorico or Sibelius, were asked
 for with the editor toolkit. This page is the research and the proposed
-design; nothing here is built yet. It is tracked as an issue.
+design. The performance (stage 1) is built as far as the
+#cross-link("/integration/midi.typ")[MIDI export] uses it; the player and the controls are not.
+It is tracked as an issue.
 
 = What can be used, and how
 <what-can-be-used-and-how>
@@ -53,7 +55,9 @@ them) that say how a library plays each technique: a keyswitch for #emph[pizz.],
 a CC for mutes. The performance is plain data, memoized like the other
 phases, and tested on its own.
 
-Output at this stage: `rastrum midi score.ras` (a Standard MIDI File).
+Output at this stage: `rastrum compile score.ras -o score.mid` (a Standard MIDI
+File). Its times are in beats, with the tempos beside them. Still to come:
+_ritardandos_, slides and bends, expression maps, and the source position of each note.
 NotePerformer and MuseSounds users already have a path through Dorico, Sibelius
 or MuseScore with the #cross-link("/integration/musicxml.typ")[MusicXML export].
 

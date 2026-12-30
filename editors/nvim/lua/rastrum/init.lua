@@ -7,7 +7,7 @@
 --     follow_cursor = true,   -- the preview highlights the note at the cursor
 --   })
 --
--- Commands: :RastrumPreview, :RastrumExport [pdf|svg|png|musicxml|mxl|parts],
+-- Commands: :RastrumPreview, :RastrumExport [pdf|svg|png|musicxml|mxl|mid|parts],
 -- :RastrumProfile, :RastrumFollow (toggle), :RastrumNew [template].
 
 local M = {}
@@ -177,8 +177,8 @@ function M.setup(opts)
   vim.api.nvim_create_user_command("RastrumPreview", M.preview, { desc = "Open the Rastrum preview in the browser" })
   vim.api.nvim_create_user_command("RastrumExport", function(a) M.export(a.args) end, {
     nargs = "?",
-    complete = function() return { "pdf", "svg", "png", "musicxml", "mxl", "parts" } end,
-    desc = "Export the score (pdf, svg, png, musicxml, mxl, or parts for the full score and every part)",
+    complete = function() return { "pdf", "svg", "png", "musicxml", "mxl", "mid", "parts" } end,
+    desc = "Export the score (pdf, svg, png, musicxml, mxl, mid, or parts for the full score and every part)",
   })
   vim.api.nvim_create_user_command("RastrumProfile", M.profile, { desc = "Time each phase of a compilation" })
   vim.api.nvim_create_user_command("RastrumFollow", function()

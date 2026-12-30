@@ -29,6 +29,7 @@ pub mod instruments;
 pub mod layout;
 pub mod levers;
 pub mod measure;
+pub mod midi;
 pub mod model;
 pub mod musicxml;
 pub mod noteheads;
@@ -48,6 +49,7 @@ mod draft;
 mod doubling;
 mod ossia;
 pub mod work;
+pub mod write;
 
 use serde::Deserialize;
 

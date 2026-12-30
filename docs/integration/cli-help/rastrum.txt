@@ -22,6 +22,7 @@ Commands:
   instruments  List instrument defaults [alias: inst]
   new          Start a new score, or with --movements a project of several
                movements
+  import       Read files of other music programs as Rastrum scores
   lsp          Language server over standard input and output, with the live
                preview
   profile      Time each phase of a compilation
