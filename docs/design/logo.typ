@@ -7,8 +7,9 @@
 )
 
 A rastrum is the five-nibbed pen that rules a staff. In the logo rows of
-code run into it, and come out as a staff. Its handle is the r of the name,
-carved from the same wood. The word
+code run into it, and come out as a staff. Together they draw the r of the
+name: the pen is the stem, and the five lines from its nibs run together into
+the arm before they part into the staff. The word
 and the tune, the first line of "Simple Gifts", go from a measured layout on
 the left to finished print on the right.
 

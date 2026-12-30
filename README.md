@@ -2,7 +2,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/logo/rastrum-logo-plan-dark.svg">
-  <img src="assets/logo/rastrum-logo-plan.svg" alt="The Rastrum logo: rows of code run into a five-nibbed staff pen, whose handle is the r of the name, and come out as engraved music" width="720">
+  <img src="assets/logo/rastrum-logo-plan.svg" alt="The Rastrum logo: rows of code run into a five-nibbed staff pen and come out as engraved music, and together they draw the r of the name" width="720">
 </picture>
 
 A music markup language and engraving engine written in Rust and built on Typst.
