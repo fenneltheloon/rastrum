@@ -8,8 +8,8 @@ use crate::theme;
 
 /// From layout to finished print, for 420 pixels or more.
 const PLAN: [&str; 2] = [include_str!("../../../assets/logo/rastrum-logo-plan.svg"), include_str!("../../../assets/logo/rastrum-logo-plan-dark.svg")];
-/// In solid ink, for medium sizes.
-const SOLID: [&str; 2] = [include_str!("../../../assets/logo/rastrum-logo.svg"), include_str!("../../../assets/logo/rastrum-logo-dark.svg")];
+/// In solid ink with the short r, for medium sizes.
+const SOLID: [&str; 2] = [include_str!("../../../assets/logo/rastrum-logo-short.svg"), include_str!("../../../assets/logo/rastrum-logo-short-dark.svg")];
 /// The colours of the files, on the root element.
 const DRAWN: [&str; 2] = [r##"color="#2A74AD""##, r##"color="#7DB9E0""##];
 

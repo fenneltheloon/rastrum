@@ -433,7 +433,7 @@
 /// the light and the dark file, which differ in nothing else.
 #let logo(
   name: "rastrum-logo-plan",
-  alt: "The Rastrum logo: rows of code run into a five-nibbed staff pen and come out as a short staff, and together they draw the r of the name",
+  alt: "The Rastrum logo: rows of code run into a five-nibbed staff pen and come out as engraved music, and together they draw the r of the name",
 ) = {
   let prefix = name + "-"
   let file(theme) = "/assets/logo/" + name + theme + ".svg"

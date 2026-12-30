@@ -8,8 +8,9 @@
 
 A rastrum is the five-nibbed pen that rules a staff. In the logo rows of
 code run into it, and come out as a staff. Together they draw the r of the
-name: the pen is the stem, and the staff is the arm. The word and the music go
-from a measured layout on the left to finished print on the right.
+name: the pen is the stem, and the staff is the arm. The word and the tune,
+the first line of "Simple Gifts", go from a measured layout on the left to
+finished print on the right.
 
 #logo()
 
@@ -19,9 +20,9 @@ The files are in #link("https://github.com/fenneltheloon/rastrum/tree/main/asset
   columns: 2,
   table.header([Files], [Use]),
   [`rastrum-logo-plan`], [The full wordmark, from layout to finished print. At least 420 pixels wide.],
-  [`rastrum-logo`], [The same wordmark in solid ink, for medium sizes.],
-  [`rastrum-long-plan`], [The r alone, with a longer staff. At least 420 pixels wide.],
-  [`rastrum-long`], [The same r in solid ink, for medium sizes.],
+  [`rastrum-logo`], [The same wordmark in solid ink.],
+  [`rastrum-logo-short`], [With a short staff of three notes, for medium sizes. `rastrum-logo-short-plan` has the layout.],
+  [`rastrum-long`], [The r alone, with the whole tune. `rastrum-long-plan` has the layout.],
   [`rastrum-logo-compact`], [One line, for headers and small sizes.],
   [`rastrum-mark`], [The tool alone.],
   [`rastrum-icon`], [The app icon.],
@@ -30,14 +31,23 @@ The files are in #link("https://github.com/fenneltheloon/rastrum/tree/main/asset
 A name that ends in `-dark` is for dark backgrounds, `-mono` takes a single
 color, and `-paper` brings its own background. The others are transparent.
 
-= The long r
-<the-long-r>
-Without the word, the staff has room for the first line of "Simple Gifts". The
-logo has its first three notes.
+= The short r
+<the-short-r>
+With a short staff the r is more compact, and has the first three notes of the
+tune:
+
+#logo(
+  name: "rastrum-logo-short-plan",
+  alt: "The Rastrum logo with a short staff of three notes",
+)
+
+= The r alone
+<the-r-alone>
+The r with the whole tune also stands without the word:
 
 #logo(
   name: "rastrum-long-plan",
-  alt: "The long r: rows of code run into a five-nibbed staff pen and come out as a staff with the first line of Simple Gifts",
+  alt: "The r alone: rows of code run into a five-nibbed staff pen and come out as a staff with the first line of Simple Gifts",
 )
 
 = Accent color
