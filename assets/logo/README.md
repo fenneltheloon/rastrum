@@ -1,7 +1,8 @@
 # The Rastrum logo
 
-A rastrum is the five-nibbed pen that rules a staff. Here it stands for the
-r of the name: rows of code run into it, and come out as a staff.
+A rastrum is the five-nibbed pen that rules a staff. Here rows of code run
+into it, and come out as a staff. In the wordmark its handle is the r of the
+name, carved from the same wood.
 
 | Files | Use |
 | --- | --- |

@@ -426,7 +426,7 @@
 /// the light and the dark file, which differ in nothing else.
 #let logo() = {
   let file(theme) = "/assets/logo/rastrum-logo-plan" + theme + ".svg"
-  let alt = "The Rastrum logo: rows of code run into a five-nibbed staff pen, the r of the name, and come out as engraved music"
+  let alt = "The Rastrum logo: rows of code run into a five-nibbed staff pen, whose handle is the r of the name, and come out as engraved music"
   if not is-html { return image(file(""), alt: alt, width: 100%) }
   let draw(light, dark) = {
     if type(light) == str { return if light.trim() != "" { light } }

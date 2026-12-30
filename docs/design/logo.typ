@@ -6,8 +6,9 @@
   description: "The Rastrum logo, its files and its accent color.",
 )
 
-A rastrum is the five-nibbed pen that rules a staff. In the logo it stands for
-the r of the name: rows of code run into it, and come out as a staff. The word
+A rastrum is the five-nibbed pen that rules a staff. In the logo rows of
+code run into it, and come out as a staff. Its handle is the r of the name,
+carved from the same wood. The word
 and the tune, the first line of "Simple Gifts", go from a measured layout on
 the left to finished print on the right.
 
