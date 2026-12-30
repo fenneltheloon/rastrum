@@ -1,0 +1,9 @@
+{
+  "name": "rastrum-website",
+  "private": true,
+  "description": "Only for scripts/website-examples.sh, which colours the main page's code. The website itself needs no packages.",
+  "type": "module",
+  "devDependencies": {
+    "shiki": "4.8.3"
+  }
+}

@@ -1,0 +1,6 @@
+#key(c, major)
+#time(4/4)
+
+#figured-bass[ 1 | <6>2 <7 5>2 | 1 ]
+#part(violin, name: "")[ e'2 d4 c | c4 a b trill g | c1 |. ]
+#part(cello, name: "")[ c2 b4 a | f2 g | c,1 |. ]

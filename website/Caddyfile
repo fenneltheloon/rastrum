@@ -1,0 +1,58 @@
+# The three addresses of the website, each a folder of files that
+# scripts/build-website.sh writes. Nothing here runs a program, sets a cookie or
+# keeps a log of visitors.
+#
+# RASTRUM_SCHEME is `http://` unless set: another web server in front does the
+# HTTPS. Set it to `https://` and this Caddy gets the certificates itself.
+# RASTRUM_ROOT is where the folders are.
+{
+	admin off
+}
+
+(files) {
+	root * {$RASTRUM_ROOT:/srv}/{args[0]}
+	file_server {
+		# .br, .zst and .gz files beside the originals, from the build.
+		precompressed br zstd gzip
+	}
+	encode zstd gzip
+	header {
+		-Server
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Cross-Origin-Opener-Policy same-origin
+		Permissions-Policy "camera=(), geolocation=(), microphone=()"
+		# Ask each time whether a file changed; mostly the answer is a short no.
+		?Cache-Control no-cache
+	}
+	@fonts path *.woff2
+	header @fonts Cache-Control "public, max-age=604800"
+}
+
+{$RASTRUM_SCHEME:http://}rastrum-engraver.org {
+	import files main
+	header Content-Security-Policy "default-src 'none'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+	handle_errors 404 {
+		rewrite * /404.html
+		file_server
+	}
+}
+
+{$RASTRUM_SCHEME:http://}www.rastrum-engraver.org {
+	redir https://rastrum-engraver.org{uri} permanent
+}
+
+{$RASTRUM_SCHEME:http://}docs.rastrum-engraver.org {
+	import files docs
+	# The book's theme puts its styles and scripts in the pages.
+	header Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' data:; script-src 'self' 'unsafe-inline' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+	handle_errors 404 {
+		redir * https://docs.rastrum-engraver.org/ 302
+	}
+}
+
+{$RASTRUM_SCHEME:http://}sketch.rastrum-engraver.org {
+	import files sketch
+	# The engraver is WebAssembly, and runs in a worker.
+	header Content-Security-Policy "default-src 'none'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+}

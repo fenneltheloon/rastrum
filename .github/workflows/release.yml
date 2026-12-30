@@ -136,3 +136,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/github-release.sh "$TAG" dist
+
+  # The main page links to the latest release's files.
+  website:
+    needs: release
+    uses: ./.github/workflows/website.yml
+    permissions:
+      contents: read
+      packages: write

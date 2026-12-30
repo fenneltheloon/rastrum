@@ -19,3 +19,7 @@ editors/rastrum.vsix
 
 # macOS Finder metadata
 .DS_Store
+
+# The website: tools for its examples.
+website/node_modules/
+!website/main/images/*.png
