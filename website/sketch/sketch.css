@@ -1,0 +1,131 @@
+/* The playground's own styles: the colours, fonts and header are in
+   shared/rastrum.css. */
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { display: flex; flex-direction: column; overflow: hidden; line-height: 1.45; }
+button, select { font: inherit; color: inherit; cursor: pointer; }
+button:disabled { cursor: default; }
+
+.site-header { justify-content: flex-start; flex-wrap: nowrap; gap: 0.6rem; padding: 0.45rem 1rem; }
+.site-header .logo { margin-right: 0.8rem; flex: none; }
+.site-header nav { margin-left: auto; flex-wrap: nowrap; }
+.site-header .button { padding: 0.3rem 0.9rem; }
+.button:disabled { opacity: 0.45; }
+#message { margin: 0 0.4rem; color: var(--muted); font-size: 0.88rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#message.bad { color: var(--error); }
+
+.menu { position: relative; }
+[role=menu] {
+  position: absolute; z-index: 5; top: calc(100% + 4px); left: 0;
+  min-width: 13rem; max-height: 75vh; overflow-y: auto; padding: 0.3rem;
+  background: var(--raised); border: 1px solid var(--edge); border-radius: 6px; box-shadow: 0 6px 20px #0003;
+}
+[role=menuitem] { display: block; width: 100%; padding: 0.3rem 0.7rem; border: 0; border-radius: 4px; background: none; text-align: left; }
+[role=menuitem]:hover, [role=menuitem]:focus { background: var(--hover); outline: none; }
+
+main { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--split, 45%) 5px minmax(0, 1fr); }
+section { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+#split { background: var(--line); cursor: col-resize; touch-action: none; }
+#split:hover, #split:focus-visible { background: var(--accent); outline: none; }
+.tabs { display: none; }
+
+.status {
+  flex: none; display: flex; align-items: center; gap: 0.8rem;
+  min-height: 2.2rem; padding: 0.15rem 0.8rem; font-size: 0.85rem; color: var(--muted);
+}
+.source .status { border-top: 1px solid var(--line); }
+.preview .status { border-bottom: 1px solid var(--line); }
+.status button, .status select {
+  padding: 0.1rem 0.55rem; border: 1px solid var(--line); border-radius: 4px; background: var(--raised); color: var(--ink);
+}
+.status button:not(:disabled):hover { background: var(--hover); }
+.status button:disabled { border-color: transparent; background: none; padding-left: 0; color: inherit; }
+#count { flex: none; }
+#count.error { color: var(--error); }
+#count.warning { color: var(--warning); }
+#view { max-width: 12rem; }
+.zoom { margin-left: auto; display: flex; gap: 0.25rem; }
+
+/* The text area lies over its coloured copy, letter upon letter: both need
+   the same font, size and spacing. */
+#code { flex: 1; min-height: 0; overflow: auto; display: flex; align-items: flex-start; --row: 21px; }
+#numbers, #colours, #text { margin: 0; font: 400 14px/var(--row) var(--font-mono); font-variant-ligatures: none; tab-size: 2; white-space: pre; }
+#numbers {
+  position: sticky; left: 0; z-index: 1; flex: none; min-width: 3.4em; min-height: 100%; padding: 8px 1em 40vh 0.6em;
+  background: var(--paper); color: var(--muted); text-align: right; user-select: none; opacity: 0.85;
+}
+#sheet { flex: 1 0 auto; display: grid; min-height: 100%; }
+#colours, #text { grid-area: 1 / 1; padding: 8px 24px 40vh 4px; }
+#colours { pointer-events: none; }
+#colours div { height: var(--row); }
+#text {
+  width: 100%; height: 100%; border: 0; border-radius: 0; outline: none; resize: none; overflow: hidden;
+  background: none; color: transparent; caret-color: var(--ink); -webkit-text-fill-color: transparent;
+}
+#text::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.comment { color: var(--code-comment); font-style: italic; }
+.operator { color: var(--code-operator); }
+.keyword { color: var(--code-keyword); }
+.type { color: var(--code-type); }
+.number { color: var(--code-number); }
+.string { color: var(--code-string); }
+.invalid { color: var(--error); }
+::highlight(error) { text-decoration: underline wavy var(--error); }
+::highlight(warning), ::highlight(info) { text-decoration: underline wavy var(--warning); }
+
+#problems { flex: none; max-height: 35%; overflow-y: auto; margin: 0; padding: 0.3rem 0.8rem; border-top: 1px solid var(--line); list-style: none; font-size: 0.88rem; }
+#problems li { display: flex; flex-wrap: wrap; gap: 0.2rem 0.6rem; align-items: baseline; padding: 0.15rem 0 0.15rem 0.6rem; border-left: 3px solid var(--warning); margin: 0.25rem 0; }
+#problems li.error { border-color: var(--error); }
+#problems button { border: 0; background: none; padding: 0; text-align: left; }
+#problems button:hover { text-decoration: underline; }
+#problems p { margin: 0; }
+#problems .fix { color: var(--accent); }
+
+/* Over the last good pages, which stay where they are. */
+.preview { position: relative; }
+#error {
+  position: absolute; z-index: 2; inset: auto 12px 12px; max-height: 35%; overflow: auto; margin: 0; padding: 0.6rem 0.8rem;
+  background: var(--raised); border: 1px solid var(--error); border-radius: 6px; box-shadow: 0 6px 20px #0003;
+  color: var(--error); font: 12.5px/1.5 var(--font-mono);
+}
+#pages { flex: 1; min-height: 0; overflow: auto; padding: 18px; }
+#pages > p { color: var(--muted); text-align: center; }
+/* A page fills the pane until it is zoomed, but is at most 900 pixels wide, and a small one
+   not much larger than on paper. */
+.page {
+  position: relative; width: calc(var(--zoom, 1) * min(900px, 100%, var(--width))); margin: 0 auto 18px; background: #fff; cursor: pointer;
+  box-shadow: 0 0 0 1px var(--line), 0 2px 8px #0002;
+}
+.page img { display: block; width: 100%; height: 100%; }
+.here { position: absolute; pointer-events: none; border-radius: 3px; outline: 2px solid #2a74adaa; outline-offset: 3px; background: #2a74ad26; box-shadow: 0 0 0 3px #2a74ad26; }
+.guide { max-width: 34rem; margin: 0 auto 18px; padding: 0.4rem 1.1rem; background: var(--raised); border: 1px solid var(--line); border-radius: 6px; }
+code { font: 0.92em var(--font-mono); }
+
+#list, #hover { position: fixed; z-index: 10; background: var(--raised); border: 1px solid var(--edge); border-radius: 6px; box-shadow: 0 6px 20px #0003; font-size: 0.88rem; }
+#list { width: min(30rem, calc(100vw - 16px)); max-height: 15rem; overflow-y: auto; padding: 0.25rem; }
+#list div { display: flex; gap: 0.8rem; padding: 0.12rem 0.5rem; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+#list b { font: 500 13px/1.6 var(--font-mono); }
+#list span { margin-left: auto; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+#list [aria-selected=true] { background: var(--selection); }
+#hover { max-width: min(34rem, calc(100vw - 16px)); max-height: 40vh; overflow: hidden; padding: 0.2rem 0.8rem; pointer-events: none; }
+#hover p, #hover pre { margin: 0.4rem 0; }
+#hover pre { font: 12.5px/1.5 var(--font-mono); white-space: pre-wrap; }
+
+/* The icons stay, with the button for the theme. */
+@media (max-width: 1000px) { .site-header nav a:not(.icon) { display: none; } }
+@media (max-width: 760px) {
+  main { grid-template-columns: minmax(0, 1fr); }
+  #split, main[data-show=code] .preview, main[data-show=preview] .source { display: none; }
+  .tabs { flex: none; display: flex; border-bottom: 1px solid var(--line); }
+  .tabs button { flex: 1; padding: 0.45rem; border: 0; background: none; color: var(--muted); }
+  .tabs [aria-pressed=true] { color: var(--accent); box-shadow: inset 0 -2px var(--accent); }
+  .site-header { flex-wrap: wrap; }
+  .site-header .logo { margin-right: 0; }
+  #message { order: 1; flex-basis: 100%; }
+  #message:empty { display: none; }
+}
+/* Smaller text makes iOS zoom in on the page. */
+@media (pointer: coarse) {
+  #numbers, #colours, #text { font-size: 16px; }
+  #code { --row: 25px; }
+}

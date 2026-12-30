@@ -154,6 +154,9 @@ exists.
   engraves while Typst compiles. See
   #cross-link("/integration/typst.typ")[Typst package].
 
+The #cross-link("/integration/playground.typ")[web playground] takes the first route in the browser: engine, Typst compiler,
+package and fonts are one WebAssembly file.
+
 = Where things live
 <where-things-live>
 #table(
@@ -164,6 +167,8 @@ exists.
   [`crates/rastrum-ide`], [Completion, hovers, hints and navigation, independent of any editor.],
   [`crates/rastrum-plugin`], [The WebAssembly plugin. It also checks a score's Typst code with Typst's own parser, since a package cannot catch the errors of `eval`. `scripts/build-plugin.sh` builds it into the package.],
   [`crates/rastrum-editor`], [The desktop editor, built with #link("https://iced.rs")[iced]. It uses `rastrum-cli` as a library (its `session` module) to compile and to draw the pages (from their SVG, as PNG files are), and `rastrum-ide` for completion and the rest, in the same process. It keeps its own panics (`report.rs`) for the bug reports it helps to write; `.github/ISSUE_TEMPLATE/bug_report.md` labels them.],
+  [`crates/rastrum-web`], [The engine of the #cross-link("/integration/playground.typ")[web playground]: the same libraries as the desktop editor's, as WebAssembly for the browser. `scripts/build-sketch.sh` builds it with the page.],
+  [`website/sketch`], [The page of the web playground.],
   [`crates/rastrum-install`], [The installer: downloads or builds the command and the desktop editor, downloads fonts, and sets up the Typst package and editors. What it takes from a release is in `release.rs`. Its font catalogue is `fonts.rs`.],
   [`typst/rastrum`], [The Typst package: `lib.typ`, `rastrum.wasm` and the syntax for highlighting.],
   [`services/bug-reports`], [#cross-link("/design/bug-reports.typ")[The service] that files the desktop editor's bug reports on GitHub.],

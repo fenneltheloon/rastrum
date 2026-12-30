@@ -85,6 +85,29 @@ pub fn export(mut args: Args, out: Option<PathBuf>, fmt: &str) -> Result<Vec<Pat
     Ok(vec![out])
 }
 
+/// What [`export`] writes, kept in memory: the files' names and what is in
+/// them.
+#[cfg(feature = "embed-typst")]
+pub fn export_files(mut args: Args, out: PathBuf, fmt: &str) -> Result<Vec<(PathBuf, Vec<u8>)>, String> {
+    args.format = Some(fmt.to_string());
+    crate::fonts::configure_project(args.font_config());
+    if crate::exchange::is_format(fmt) {
+        return crate::exchange::named_files(&crate::Project::open(&args)?, &crate::engrave_opts(&args), &out, fmt);
+    }
+    if !matches!(fmt, "pdf" | "svg" | "png") {
+        return Err(format!("unsupported format `{fmt}`"));
+    }
+    let crate::doc::Doc::Paged(doc) = crate::document(&args)? else {
+        return Err("the pages are laid out by an installed Typst".into());
+    };
+    let mut files = vec![];
+    crate::doc::paged_files(&doc, &out, fmt, args.ppi, &mut |path, bytes| {
+        files.push((path, bytes));
+        Ok(())
+    })?;
+    Ok(files)
+}
+
 /// Write the full score and every part score of the project `path` is in, as
 /// `rastrum build` there. Returns the folder of the part scores.
 pub fn export_parts(path: &Path, extra: &[String]) -> Result<PathBuf, String> {

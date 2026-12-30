@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rastrum sketch: write music as text in your browser</title>
+<meta name="description" content="Write a score as text and see it engraved as you type, then export it as PDF or PNG. Runs in your browser: nothing you write is sent anywhere.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="shared/rastrum.css">
+<link rel="stylesheet" href="sketch.css">
+<script src="shared/theme.js"></script>
+<link rel="preload" href="rastrum.wasm" as="fetch" type="application/wasm" crossorigin>
+<script type="module" src="sketch.js"></script>
+</head>
+<body>
+<header class="site-header">
+  <a class="logo" href="https://rastrum-engraver.org/" aria-label="Rastrum, the main page">
+    <picture><source srcset="logo-dark.svg" media="(prefers-color-scheme: dark)"><img src="logo.svg" alt="Rastrum" width="136" height="34"></picture>
+  </a>
+  <div class="menu">
+    <button type="button" id="export" class="button primary" aria-haspopup="menu" aria-expanded="false" disabled>Export</button>
+    <div role="menu" aria-labelledby="export" hidden>
+      <button type="button" role="menuitem" data-format="pdf">PDF</button>
+      <button type="button" role="menuitem" data-format="png">PNG</button>
+    </div>
+  </div>
+  <p id="message" role="status"></p>
+  <nav aria-label="Main">
+    <a href="https://rastrum-engraver.org/download/">Download</a>
+    <a href="https://docs.rastrum-engraver.org/">Docs</a>
+    <a href="./" aria-current="page">Playground</a>
+    <a href="https://github.com/fenneltheloon/rastrum/discussions">Forum</a>
+    <a class="icon icon-discord" href="https://discord.gg/eanTRx9YuY" title="Discord" aria-label="Discord"></a>
+    <a class="icon icon-github" href="https://github.com/fenneltheloon/rastrum" title="GitHub" aria-label="GitHub"></a>
+  </nav>
+</header>
+
+<div class="tabs" role="group" aria-label="Show">
+  <button type="button" data-show="code" aria-pressed="true">Code</button>
+  <button type="button" data-show="preview" aria-pressed="false">Score</button>
+</div>
+
+<main data-show="code">
+  <section class="source" aria-label="Source">
+    <div id="code">
+      <div id="numbers" aria-hidden="true">1</div>
+      <div id="sheet">
+        <pre id="colours" aria-hidden="true"></pre>
+        <textarea id="text" aria-label="The score, as text" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-autocomplete="list" aria-controls="list"></textarea>
+      </div>
+    </div>
+    <ul id="problems" aria-label="Problems" hidden></ul>
+    <div class="status">
+      <button type="button" id="count" aria-expanded="false" aria-controls="problems" disabled>No problems</button>
+      <span>Nothing is saved or sent: export what you want to keep.</span>
+    </div>
+  </section>
+  <div id="split" role="separator" aria-orientation="vertical" aria-label="Width of the source" aria-valuemin="20" aria-valuemax="80" aria-valuenow="45" tabindex="0"></div>
+  <section class="preview" aria-label="Preview">
+    <div class="status">
+      <label>Show <select id="view"><option value="">Full score</option></select></label>
+      <span id="busy" hidden>Engraving…</span>
+      <span class="zoom">
+        <button type="button" id="out" aria-label="Zoom out">−</button>
+        <button type="button" id="fit">Fit</button>
+        <button type="button" id="in" aria-label="Zoom in">+</button>
+      </span>
+    </div>
+    <pre id="error" role="alert" hidden></pre>
+    <div id="pages">
+      <p id="loading">Loading the engraver, about 12 MB. It then runs in your browser…</p>
+      <noscript><p>The playground needs JavaScript: the engraver runs in your browser.</p></noscript>
+    </div>
+  </section>
+</main>
+
+<div id="list" role="listbox" aria-label="Completions" hidden></div>
+<div id="hover" role="tooltip" hidden></div>
+</body>
+</html>

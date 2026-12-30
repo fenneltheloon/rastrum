@@ -13,10 +13,12 @@
 
 mod bundle;
 mod cli;
+mod clock;
 mod doc;
 mod external;
 mod fonts;
 mod import;
+#[cfg(not(target_family = "wasm"))]
 mod lsp;
 mod exchange;
 mod musicxml;
@@ -156,6 +158,7 @@ pub fn main() -> ExitCode {
     if args.cmd == "preview" {
         return watch::preview(&args);
     }
+    #[cfg(not(target_family = "wasm"))]
     if args.cmd == "lsp" {
         return lsp::run();
     }

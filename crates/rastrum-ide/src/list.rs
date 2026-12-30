@@ -1,9 +1,9 @@
-//! The list of completions, and inserting one: the completions themselves
-//! are `rastrum_ide`'s, as in the language server.
+//! The list of completions that an editor without a list of its own shows
+//! (the desktop editor, the web playground), and inserting one.
 
 use std::ops::Range;
 
-use rastrum_ide::{Completion, CompletionKind};
+use crate::{Completion, CompletionKind};
 
 /// The open list.
 #[derive(Clone, Debug)]
@@ -15,7 +15,7 @@ pub struct List {
 /// The completions at `at` that fit what is typed there, best first.
 /// `parts` are the labels of the whole project's parts.
 pub fn list(text: &str, at: usize, parts: &[String]) -> Option<List> {
-    let mut items = rastrum_ide::complete(text, at);
+    let mut items = crate::complete(text, at);
     let word = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
     let start = at - text[..at].chars().rev().take_while(|c| word(*c)).count();
     if text[..start].ends_with('@') {
@@ -50,6 +50,23 @@ pub fn list(text: &str, at: usize, parts: &[String]) -> Option<List> {
     }
     let items: Vec<Completion> = ranked.into_iter().map(|(_, c)| c).take(200).collect();
     (!items.is_empty()).then_some(List { items, chosen: 0 })
+}
+
+/// The list to show after typing `typed` (`None`: after deleting) with the
+/// cursor at `at`, if any. `was_open`: it showed before.
+pub fn suggest(text: &str, at: usize, typed: Option<&str>, was_open: bool, parts: &[String]) -> Option<List> {
+    let word = text[..at].trim_end_matches(|c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    // While music is typed the list stays away: `c` is a note.
+    let named = word.ends_with(['#', '@']) && (word.len() < at || matches!(typed, Some("#" | "@")));
+    let wanted = match typed {
+        Some(t) if t.chars().all(|c| c.is_ascii_alphanumeric() || "#@-_(".contains(c)) => named || crate::syntax::context(text, at).in_args.is_some(),
+        Some(_) => false,
+        None => was_open && named,
+    };
+    if !wanted || crate::syntax::in_trivia(text, at) {
+        return None;
+    }
+    list(text, at, parts)
 }
 
 /// A snippet as plain text, and its placeholders in the order Tab visits
@@ -93,9 +110,19 @@ mod tests {
         let (text, stops) = expand("#part(${1:flute})[ ${0:c4} ] ${2:x}$1");
         assert_eq!(text, "#part(flute)[ c4 ] x");
         assert_eq!(stops.iter().map(|r| &text[r.clone()]).collect::<Vec<_>>(), ["flute", "x", "c4"]);
-        for t in rastrum_ide::templates::TEMPLATES {
-            assert_eq!(expand(t.snippet).0, rastrum_ide::templates::expand(t.snippet));
+        for t in crate::templates::TEMPLATES {
+            assert_eq!(expand(t.snippet).0, crate::templates::expand(t.snippet));
         }
+    }
+
+    #[test]
+    fn stays_away_while_music_is_typed() {
+        let open = |text: &str, typed| suggest(text, text.len(), typed, false, &[]).is_some();
+        assert!(open("#part(flute)[ c4 #st", Some("t")));
+        assert!(open("#part(", Some("(")));
+        assert!(!open("#part(flute)[ c", Some("c")));
+        assert!(!open("#part(flute)[ c4 #st", None));
+        assert!(!open("// #st", Some("t")));
     }
 
     #[test]

@@ -1,0 +1,58 @@
+# Builds the web playground and engraves its examples with it, so that a change
+# to the crates it is built on cannot break it unnoticed. The built page is
+# attached to the run as the `sketch` artifact. website.yml publishes it from
+# main, and desktop-check.yml runs the engine's own tests.
+name: Web playground
+
+on:
+  pull_request:
+    paths:
+      - "crates/**"
+      - "!crates/rastrum-editor/**"
+      - "!crates/rastrum-install/**"
+      - "!crates/rastrum-plugin/**"
+      - "website/sketch/**"
+      - "website/shared/**"
+      - "examples/*.ras"
+      - "assets/**"
+      - "typst/rastrum/**"
+      - "scripts/build-sketch.sh"
+      - "Cargo.lock"
+      - "Cargo.toml"
+      - ".github/workflows/sketch.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sketch-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Of the pull requests, only the first in line is checked.
+  turn:
+    uses: ./.github/workflows/pr-turn.yml
+
+  build:
+    needs: turn
+    if: needs.turn.outputs.mine == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.turn.outputs.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # See docs/design/checks.typ. website.yml saves them, on main.
+          shared-key: sketch
+          save-if: false
+      - run: scripts/build-sketch.sh
+      - run: node website/sketch/test/engine.mjs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sketch
+          path: target/website/sketch
