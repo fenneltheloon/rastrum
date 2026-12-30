@@ -225,6 +225,12 @@ pub(super) fn drum_of_sound(id: &str) -> Option<&'static str> {
     DRUMS.iter().find(|d| d.2 == id).map(|d| d.0)
 }
 
+/// The stroke that [`drum`] names a player's instrument by: `Tabla (High)`.
+pub(super) fn stroke(name: &str) -> Option<&'static str> {
+    let name = name.strip_suffix(')')?.rsplit_once('(')?.1;
+    STROKES.iter().find(|s| s.1 == name).map(|s| s.0)
+}
+
 /// The name and sound of an instrument of a percussion staff, written as
 /// `drum` in music for `inst`.
 pub(crate) fn drum(inst: &Instrument, drum: &str) -> Option<(String, Sound)> {

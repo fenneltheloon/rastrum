@@ -62,6 +62,25 @@ Writes the part scores only, one file per part, into a folder (default
 `<score>.parts/`, or `-o <dir>`). Each file is named after the part's label.
 `--part` (repeatable) picks which parts.
 
+= `rastrum import`
+<rastrum-import>
+Reads files of other programs as Rastrum source:
+#cross-link("/integration/musicxml.typ", reference: <musicxml-import>)[MusicXML] (`.musicxml`, `.xml`, `.mxl`)
+and #cross-link("/integration/midi.typ", reference: <midi-import>)[MIDI] (`.mid`, `.midi`).
+
+```sh
+rastrum import quartet.mxl                # writes quartet.ras beside it
+rastrum import quartet.mxl -o q.ras       # or where you say
+rastrum import old/*.musicxml -o new      # many files, into a folder
+rastrum import song.mid -o -              # to standard output
+```
+
+It lists what a file has that its score does not. A score that exists is written over only with `--force`.
+
+#details(summary: [`rastrum import --help`])[
+{{#rastrum cli-help import}}
+]
+
 = Projects
 <projects>
 In a folder with a `rastrum.toml` (or below one), `compile`, `build`, `parts`,

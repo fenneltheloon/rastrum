@@ -28,6 +28,8 @@ Typst:
 - #strong[Projects.] The main file, output folder and fonts of a
   #cross-link("/guide/multi-file.typ", reference: <the-project-file>)[`rastrum.toml`] apply in the editor as on
   the command line; see #cross-link("/integration/language-server.typ", reference: <the-main-file>)[The project].
+- #strong[Import] of #cross-link("/integration/musicxml.typ", reference: <musicxml-import>)[MusicXML] and
+  #cross-link("/integration/midi.typ", reference: <midi-import>)[MIDI] files into new scores.
 - #strong[Buttons] (or commands, in editors without buttons) for the preview,
   export to PDF, SVG, PNG and #cross-link("/integration/musicxml.typ")[MusicXML] and #cross-link("/integration/midi.typ")[MIDI], the full score with every part, and profiling.
 
@@ -106,6 +108,9 @@ Open a `.ras` file. The editor's title bar has three buttons:
 - #strong[Export]: PDF, SVG, PNG, MusicXML (plain or compressed), MIDI, or the full score and every part score.
 - #strong[Profile]: how long each phase of a compilation takes.
 
+#emph[Rastrum: Import MusicXML or MIDI…], also in the explorer's menu for such a file,
+writes a score beside the file and opens it.
+
 #emph[Rastrum: New Score from Template] starts a score from a template; at the
 top of an empty file, typing `template` offers the same templates.
 
@@ -178,7 +183,7 @@ new `rastrum`, run #emph[Rastrum: Restart Language Server].
 `:TSInstall rastrum` (with nvim-treesitter) builds the tree-sitter grammar;
 without it, `syntax/rastrum.vim` highlights. Commands: `:RastrumPreview`
 (opens the preview in the browser; a click there moves Neovim's cursor),
-`:RastrumExport [pdf|svg|png|musicxml|mxl|mid|parts]`, `:RastrumProfile`, `:RastrumFollow`
+`:RastrumExport [pdf|svg|png|musicxml|mxl|mid|parts]`, `:RastrumImport {file}` (MusicXML or MIDI), `:RastrumProfile`, `:RastrumFollow`
 and `:RastrumNew [template]`. Inlay hints are turned on for Rastrum buffers.
 `updateOn = "save"` in `settings` checks and updates the preview on `:write` only.
 Neovim does not tell the server which writes an auto-save plugin made, so
@@ -211,7 +216,7 @@ For the preview, `rastrum preview % --open --jump "vim --remote-silent +{line} {
 ```
 
 Eglot (built into Emacs 29) runs the language server. `C-c C-p` opens the
-preview in the browser, `C-c C-e` exports, `C-c C-r` profiles, and
+preview in the browser, `C-c C-e` exports, `C-c C-o` imports a MusicXML or MIDI file, `C-c C-r` profiles, and
 `rastrum-follow-mode` (`C-c C-f`) makes the preview follow point. For
 tree-sitter highlighting, run `M-x rastrum-install-grammar` once and use
 `rastrum-ts-mode`.
@@ -221,7 +226,7 @@ tree-sitter highlighting, run `M-x rastrum-install-grammar` once and use
 #emph[Extensions → Install Dev Extension], and pick `editors/zed`. Settings go
 under `lsp.rastrum` in `settings.json` (see the folder's README). Zed has no
 buttons for extensions: copy `editors/zed/tasks.json` into your project's
-`.zed/tasks.json` for preview, export (PDF, SVG, PNG, MusicXML, MIDI) and profile tasks.
+`.zed/tasks.json` for preview, export (PDF, SVG, PNG, MusicXML, MIDI), import and profile tasks.
 
 = JetBrains IDEs
 <jetbrains-ides>
@@ -229,7 +234,7 @@ For highlighting, add `editors/vscode` as a TextMate bundle (#emph[Settings →
 Editor → TextMate Bundles]). For the language server, install the free
 #link("https://plugins.jetbrains.com/plugin/23257-lsp4ij")[LSP4IJ] plugin and import
 `editors/jetbrains/lsp4ij-template` as a custom template. External tools give
-the preview, export (PDF, MusicXML and MIDI) and profile commands a menu entry and a toolbar button
+the preview, export (PDF, MusicXML and MIDI), import and profile commands a menu entry and a toolbar button
 (see `editors/jetbrains/README.md`).
 
 = Helix

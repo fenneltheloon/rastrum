@@ -110,6 +110,9 @@ mod tests {
         assert!(run(&args).unwrap_err().contains("exists already"));
         run(&Args { force: true, ..args.clone() }).unwrap();
         assert_eq!(super::beside(&file).unwrap().0, dir.join("a 2.ras"));
+        let zipped = dir.join("c.mxl");
+        std::fs::write(&zipped, crate::musicxml::compressed(XML).unwrap()).unwrap();
+        assert_eq!(read(&zipped).unwrap().source, source);
         let mid = dir.join("b.MID");
         std::fs::write(&mid, &rastrum_core::midi::export("#key(C) #part(flute)[ c1 ]", &rastrum_core::source::no_loader, &Default::default()).unwrap().files[0].bytes).unwrap();
         assert!(read(&mid).unwrap().source.contains("#part(flute)[\n  c1 |"));

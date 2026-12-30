@@ -35,6 +35,9 @@ and Typst sets the text and the pages. That gives you three ways to use it:
 - #strong[A library.] The Rust crate returns engraved systems as SVG plus positioned
   text, ready for your own layouts or applications.
 
+You need not start from nothing: `rastrum import` turns #cross-link("/integration/musicxml.typ", reference: <musicxml-import>)[MusicXML]
+and #cross-link("/integration/midi.typ", reference: <midi-import>)[MIDI] files into source you can edit.
+
 = How this book is organised
 <how-this-book-is-organised>
 - #emph[Getting started] installs Rastrum and walks through a first score.

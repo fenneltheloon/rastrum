@@ -4780,11 +4780,16 @@ fn assign_lyrics(v: &mut Voice, verse: usize, verses: usize, vdef: &ast::Verse) 
     }
     let mut si = 0;
     let mut label = vdef.label.clone();
+    // The first note after the end of the verse: no melisma of its last word.
+    let mut over = v.events.len();
     for (i, e) in v.events.iter_mut().enumerate() {
         if e.kind != EvKind::Note || e.tie_in || tied[i] || in_melisma[i] {
             continue;
         }
-        let Some(s) = syls.get(si) else { break };
+        let Some(s) = syls.get(si) else {
+            over = i;
+            break;
+        };
         si += 1;
         if s.skip {
             continue;
@@ -4793,14 +4798,13 @@ fn assign_lyrics(v: &mut Voice, verse: usize, verses: usize, vdef: &ast::Verse) 
         e.lyrics[verse] = Some(Lyric { text: s.text.clone(), hyphen: s.hyphen, extend_until: None, label, scope: s.scope, span: s.span, tweak: s.tweak.clone() });
     }
     // Extenders: a syllable without hyphen followed by more notes before the next syllable.
-    let n = v.events.len();
-    for i in 0..n {
+    for i in 0..over {
         let Some(l) = &v.events[i].lyrics.get(verse).cloned().flatten() else { continue };
         if l.hyphen {
             continue;
         }
         let mut last_note = None;
-        for j in (i + 1)..n {
+        for j in (i + 1)..over {
             let ej = &v.events[j];
             if ej.kind != EvKind::Note || ej.lyrics.get(verse).map_or(false, |x| x.is_some()) {
                 break;
@@ -5817,6 +5821,10 @@ mod tests {
         // `held,` is extended over its tied note.
         assert_eq!(ev[0].lyrics[0].as_ref().unwrap().extend_until, Some(1));
         assert!(d.iter().all(|d| d.code != W0018), "{d:?}");
+        // A verse that is over leaves the notes after it alone.
+        let (s, _) = build_src("#part(soprano)[ c4 d e f | g a b c | #lyrics[ Ah, _ yes ] ]");
+        let ends: Vec<Option<usize>> = s.staves[0].voices[0].events.iter().filter_map(|e| e.lyrics.first()?.as_ref()).map(|l| l.extend_until).collect();
+        assert_eq!(ends, [Some(1), None]);
     }
 
     #[test]

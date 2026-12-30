@@ -1,12 +1,85 @@
 #import "/docs/book.typ": book-page
 #import "/docs/templates/rastrum.typ": *
 
-#show: book-page.with(title: "MusicXML export")
+#show: book-page.with(title: "MusicXML import and export")
 
 #link("https://www.w3.org/2021/06/musicxml40/")[MusicXML] is the format notation programs
 exchange scores in. Rastrum writes MusicXML 4.0, for Dorico, MuseScore,
-Sibelius, Finale, practice apps and anything else that reads it.
+Sibelius, Finale, practice apps and anything else that reads it, and turns the
+files of those programs into source you can edit.
 
+```sh
+rastrum import score.musicxml                          # writes score.ras
+rastrum compile score.ras -o score.musicxml            # writes MusicXML
+```
+
+The editors do both too (#cross-link("/integration/editors.typ")[Other editors]), and so do the
+Typst package (#cross-link("/integration/typst.typ", reference: <musicxml-function>)[`musicxml`]
+and #cross-link("/integration/typst.typ", reference: <import-score>)[`import-score`])
+and the Rust library (`rastrum_core::musicxml::export` and `rastrum_core::musicxml::import`).
+
+= Import
+<musicxml-import>
+`rastrum import` reads MusicXML of every version, plain (`.musicxml`, `.xml`) or
+compressed (`.mxl`), and writes the source a person would: relative octaves,
+durations only where they change, tempos and rehearsal marks in one `#global`
+for all parts.
+
+```xml
+<measure number="1">
+  <attributes>
+    <divisions>2</divisions>
+    <key><fifths>1</fifths></key>
+    <time><beats>3</beats><beat-type>4</beat-type></time>
+    <transpose><diatonic>-1</diatonic><chromatic>-2</chromatic></transpose>
+  </attributes>
+  <note><pitch><step>E</step><octave>5</octave></pitch><duration>2</duration><type>quarter</type></note>
+  …
+```
+
+becomes
+
+```rastrum
+#key(F)
+#time(3/4)
+
+#part(clarinet)[
+  d4 f8 e d c |
+]
+```
+
+- #strong[Instruments] are known by the part's name, in English, German, Italian or
+  French (`Violino II`, `Klarinette in A`), by its MusicXML sound or by its MIDI
+  program. The name printed in the file is kept.
+- #strong[Pitches] become concert pitch, as everywhere in Rastrum. A file at
+  concert pitch gives a score with `#transpose(concert)`.
+- #strong[Accidentals, beams, clefs and octave lines] are written only where
+  Rastrum would engrave them otherwise than the file has them.
+- #strong[Rhythms] that programs round are made exact: tuplets by their written
+  values, and lengths that no note has as the nearest that some do.
+- #strong[Everything in the table below] is read as well as written: a score exported and
+  imported again is the same music.
+
+The command says what the file has that the source does not, with the first bar
+and part where it happens:
+
+```text
+$ rastrum import quartet.mxl
+wrote quartet.ras
+not in the source as in quartet.mxl:
+  - 3 tremolos (first in bar 12 of Viola)
+```
+
+#strong[Not imported]:
+
+- the #strong[layout]: page and system breaks, spacing, fonts, and the side and
+  shape of slurs and stems. Rastrum engraves the music afresh, on the paper size of the file;
+- cue-sized and hidden notes, tremolos, quarter tones, and pictures;
+- meters that differ between the parts: the first part's is used;
+- syllables under a second voice, or on a note inside a slur.
+
+= Export
+<musicxml-export>
 ```sh
 rastrum compile score.ras -o score.musicxml
 rastrum compile score.ras -o score.mxl                 # compressed
@@ -26,10 +99,6 @@ the movement's label or title: `score-1-allegro.musicxml`,
 `score-2-adagio.musicxml`. With `--movement adagio` it is one file, named as
 you say.
 
-The editors export too (#cross-link("/integration/editors.typ")[Other editors]), and so do the
-Typst package (#cross-link("/integration/typst.typ", reference: <musicxml-function>)[`musicxml`])
-and the Rust library (`rastrum_core::musicxml::export`).
-
 = What is written
 <what-is-written>
 The file has what the score shows, as it shows it: transposing instruments
@@ -46,7 +115,7 @@ file, except the breaks you write.
   [instruments and doublings],
   [an instrument sound, a MIDI program, and the change of instrument where it is taken up],
   [notes and rests],
-  [pitch, value, tuplets, ties, accidentals (cautionary ones in parentheses too), noteheads and shape notes, colours, grace notes, tremolo strokes],
+  [pitch, value, tuplets, ties, accidentals (cautionary ones in parentheses too), noteheads and shape notes, colours, grace notes],
   [articulations, ornaments, bowings, fingerings],
   [their own elements; signs that MusicXML has no element for by their SMuFL name],
   [slurs, slides, glissandos, vibrato, lines],

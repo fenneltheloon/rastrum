@@ -184,6 +184,22 @@ arguments.
 }
 ```
 
+== `import-score`
+<import-score>
+A #cross-link("/integration/musicxml.typ", reference: <musicxml-import>)[MusicXML] or
+#cross-link("/integration/midi.typ", reference: <midi-import>)[MIDI] file as Rastrum source, to engrave a file of another
+program as it is: `(source, notes)`, where `notes` lists what of the file the source does not
+have. It takes the content of the file as bytes, so read it with
+`encoding: none`:
+
+```typst
+#let song = import-score(read("song.mxl", encoding: none))
+#score(song.source)
+```
+
+To edit the music, turn the file into a `.ras` file with
+#cross-link("/integration/cli.typ", reference: <rastrum-import>)[`rastrum import`].
+
 == `engrave`
 <engrave>
 Runs the engraver and returns the raw result as a dictionary (see

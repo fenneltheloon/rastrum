@@ -118,6 +118,13 @@ the text before the number. They are the hints of the
 #cross-link("/integration/language-server.typ")[language server], with the same
 names in the settings file (`inlayHints`).
 
+= Importing
+<importing>
+#emph[File → Import…] (#kbd[Ctrl+I]) reads a #cross-link("/integration/musicxml.typ", reference: <musicxml-import>)[MusicXML]
+or #cross-link("/integration/midi.typ", reference: <midi-import>)[MIDI] file into a new score. So does opening such a file, or
+dropping it on the window. The score is not saved until you save it; comments at its top list
+what the file has that it does not.
+
 = Exporting
 <exporting>
 The #emph[Export] button of a preview writes what that preview shows as PDF, SVG,

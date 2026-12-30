@@ -182,6 +182,18 @@ async function exportAs(format: string) {
   if (pick === "Reveal") vscode.commands.executeCommand("revealFileInOS", uri);
 }
 
+/** Read a file of another program into a new score beside it, and open that. */
+async function importFile(from?: vscode.Uri) {
+  const files = from ? [from] : await vscode.window.showOpenDialog({ title: "Import", openLabel: "Import", filters: { "MusicXML and MIDI": ["musicxml", "xml", "mxl", "mid", "midi"] } });
+  if (!files?.length) return;
+  const r = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: "Rastrum: importing" }, () =>
+    run<{ path: string; notes: string[] }>("rastrum.import", files[0].toString()),
+  );
+  if (!r) return;
+  await vscode.window.showTextDocument(vscode.Uri.file(r.path));
+  if (r.notes.length) vscode.window.showWarningMessage(`Not in the score as in the file: ${r.notes.join("; ")}`);
+}
+
 export async function activate(context: vscode.ExtensionContext) {
   await startClient(context);
   const sub = context.subscriptions;
@@ -193,6 +205,7 @@ export async function activate(context: vscode.ExtensionContext) {
   sub.push(vscode.commands.registerCommand("rastrum.exportMusicXml", () => exportAs("musicxml")));
   sub.push(vscode.commands.registerCommand("rastrum.exportMxl", () => exportAs("mxl")));
   sub.push(vscode.commands.registerCommand("rastrum.exportMidi", () => exportAs("mid")));
+  sub.push(vscode.commands.registerCommand("rastrum.import", (uri?: vscode.Uri) => importFile(uri)));
   sub.push(
     vscode.commands.registerCommand("rastrum.exportParts", async () => {
       const editor = activeRastrum();

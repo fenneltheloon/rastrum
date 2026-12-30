@@ -117,8 +117,9 @@ are drawn with an undertie between them and count as one syllable:
 #part(soprano)[ c4 d e f | g1 | #lyrics[ Mer- cy~and grace a- | bound ] ]
 ```
 
-A verse that starts later than the music skips the first notes with `_`. A
-verse with more syllables than the notes that can take them warns
+A verse that starts later than the music skips the first notes with `_`. One
+that ends before the music leaves the notes after it alone: a last word that is
+held over more notes has a `_` for each. A verse with more syllables than the notes that can take them warns
 (#cross-link("/reference/diagnostics.typ")[W0018]) and leaves the rest out: look for a
 missing hyphen, a slur that swallows notes, or a tie.
 

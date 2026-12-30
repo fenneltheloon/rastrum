@@ -230,6 +230,11 @@
 /// content of the file. Takes `engrave`'s options.
 #let midi(source, ..options) = json(_plugin().midi(.._engrave-args(source, ..options))).files.map(f => f + (bytes: bytes(f.bytes)))
 
+/// A MusicXML (plain or compressed) or MIDI file as Rastrum source: `(source,
+/// notes)`, `notes` a list of what of the file the source does not have.
+/// `data` is the file's content: `read("song.mxl", encoding: none)`.
+#let import-score(data) = json(_plugin().import_score(bytes(data)))
+
 /// Labels of the parts that get a part score, in score order: every part, or
 /// those named by the score's `#set part(@a, @b, …)` rules.
 #let part-labels(source, loader: none, files: (:)) = {

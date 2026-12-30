@@ -420,6 +420,13 @@ const JETBRAINS_TOOLS: &str = r#"<toolSet name="Rastrum">
       <option name="WORKING_DIRECTORY" value="$FileDir$" />
     </exec>
   </tool>
+  <tool name="Import MusicXML or MIDI" description="Read the file into a new score beside it" showInMainMenu="true" showInEditor="true" showInProject="true" showInSearchPopup="true" disabled="false" useConsole="true" showConsoleOnStdOut="true" showConsoleOnStdErr="true" synchronizeAfterRun="true">
+    <exec>
+      <option name="COMMAND" value="rastrum" />
+      <option name="PARAMETERS" value="import &quot;$FilePath$&quot;" />
+      <option name="WORKING_DIRECTORY" value="$FileDir$" />
+    </exec>
+  </tool>
   <tool name="Full Score and Parts" description="Build the full score and every part score" showInMainMenu="true" showInEditor="true" showInProject="true" showInSearchPopup="true" disabled="false" useConsole="true" showConsoleOnStdOut="false" showConsoleOnStdErr="true" synchronizeAfterRun="true">
     <exec>
       <option name="COMMAND" value="rastrum" />
@@ -461,6 +468,7 @@ mod tests {
         }
         assert!(JETBRAINS_TOOLS.contains("compile &quot;$FilePath$&quot; -f musicxml"));
         assert!(JETBRAINS_TOOLS.contains("compile &quot;$FilePath$&quot; -f mid"));
+        assert!(JETBRAINS_TOOLS.contains("import &quot;$FilePath$&quot;") && zed.contains(r#"["import", "$ZED_FILE"]"#));
         assert_eq!(JETBRAINS_TOOLS.matches("<tool ").count(), JETBRAINS_TOOLS.matches("</tool>").count());
     }
 }

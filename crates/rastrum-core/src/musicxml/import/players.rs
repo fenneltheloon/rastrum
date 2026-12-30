@@ -145,7 +145,7 @@ pub(super) fn choose(player: Option<&Player>, clues: &Clues) -> Option<&'static 
     }
     names.extend(player.map(|p| p.name.as_str()));
     if own {
-        names.push(&part.short);
+        names.extend(part.short.as_deref());
     }
     let named = names.iter().find_map(|n| by_name(n));
     if clues.percussion {
@@ -161,7 +161,7 @@ pub(super) fn choose(player: Option<&Player>, clues: &Clues) -> Option<&'static 
     let mut found = sound.filter(|s| named.is_none_or(|n| n.family != s.family)).or(named.filter(pitched)).or_else(program);
     // `Alto` and `Bass` are instruments too, and `Tenor` may be a saxophone.
     if found.is_some_and(|i| i.family == Family::Voice) && !clues.sung {
-        found = program().filter(|i| i.family != Family::Keyboard).or(found);
+        found = program().filter(|i| !matches!(i.family, Family::Keyboard | Family::Voice)).or(found);
     }
     if clues.staves > 1 && found.is_none_or(|i| i.clefs.len() < 2) && found.is_none_or(|i| i.family == Family::Voice) {
         found = lookup("piano");
@@ -193,6 +193,9 @@ fn transposed(found: &'static Instrument, t: Interval) -> &'static Instrument {
 /// MIDI's percussion channel, or where its notes stand.
 pub(super) fn drum(inst: &Instrument, player: Option<&Player>, pos: i32, head: Option<&str>) -> String {
     if inst.staff_lines < 5 {
+        if let Some(s) = player.and_then(|p| sounds::stroke(&p.name)) {
+            return s.into();
+        }
         return match (head, pos) {
             (Some("x"), _) => "mute",
             (Some("circle-x"), _) => "rim",

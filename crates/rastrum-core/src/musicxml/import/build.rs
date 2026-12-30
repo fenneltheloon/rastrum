@@ -470,6 +470,12 @@ fn nest_beams(bars: &mut [Vec<Item>], several: bool) {
 struct Marks(Vec<(Frac, String)>);
 
 impl Marks {
+    /// Whether a text of a part only repeats the tempo mark over the score,
+    /// which every part has.
+    fn tempo(&self, t: Frac, text: &str) -> bool {
+        let words = text.trim_start_matches(['^', '_']).trim_start_matches("#markup").trim_matches(['[', ']', '"', '*', '_']);
+        self.0.iter().any(|m| m.1.starts_with("#tempo") && m.1.ends_with(&format!("[{words}]")) && (m.0.f64() - t.f64()).abs() <= 1.0)
+    }
     fn put(&mut self, t: Frac, m: String) {
         // Two parts may write the same tempo with and without its number.
         let kind = |m: &str| m.split(['(', '[']).next().unwrap_or("").to_string();
@@ -513,8 +519,8 @@ impl<'a> PartBuilder<'a, '_> {
         if !generic(&self.p.name) {
             // A part without a name prints none.
             part.name = Some(self.p.name.clone()).filter(|n| n != first.name && !(n.is_empty() && first.is_sketch()));
-            part.short = Some(self.p.short.clone()).filter(|n| n != first.short && (part.name.is_some() || !n.is_empty()));
-            if self.p.name.is_empty() && self.p.short.is_empty() {
+            part.short = self.p.short.clone().filter(|n| n != first.short && (part.name.is_some() || !n.is_empty()));
+            if self.p.name.is_empty() && self.p.short.as_ref().is_none_or(String::is_empty) {
                 part.short = None;
             }
         }
@@ -539,7 +545,18 @@ impl<'a> PartBuilder<'a, '_> {
             // Places are named as in the treble clef, whose middle line is B4.
             let pos = at.map_or(0, |(s, o)| Pitch::new(s, 0, o).diatonic() - 34);
             let head = n.value("notehead");
-            let pos = if inst.staff_lines == 1 { pos.signum() } else { pos };
+            let pos = match inst.staff_lines {
+                // Some programs name the one line E4, as the lowest of five,
+                // some B4, as the middle one.
+                1 => match pos {
+                    0 | -4 => 0,
+                    1.. | -3 | -2 => 1,
+                    _ => -1,
+                },
+                // The lowest line is E4.
+                n @ 2..=4 => pos + 5 - n as i32,
+                _ => pos,
+            };
             let mut tone = Tone::drum(&players::drum(inst, played_by(n, &self.p.players), pos, head));
             tone.tie = tied(n);
             return Some(tone);
@@ -759,7 +776,7 @@ impl<'a> PartBuilder<'a, '_> {
                     if !next.contains(&(t.pitch.semitones(), t.drum.clone())) {
                         t.tie = false;
                         self.lost.bar(&bar);
-                        self.lost.add("tie to a note of another voice", "ties to notes of other voices");
+                        self.lost.add("tie that leads to no such note in its voice", "ties that lead to no such note in their voice");
                     }
                 }
             }
@@ -834,10 +851,15 @@ impl<'a> PartBuilder<'a, '_> {
             }
         }
         let mut out: Vec<Verse> = verses.iter().map(|_| Verse { label: None, bars: vec![vec![]; self.p.bars.len()] }).collect();
+        // Where each verse ends: with its last word, or the last note
+        // that word is held over.
+        let mut over = vec![(0, 0); out.len()];
+        let mut held = vec![false; out.len()];
         let mut slurred = 0;
         let mut tied = false;
         for e in &lanes[0] {
             if !e.is_note() {
+                held.fill(false);
                 tied = false;
                 continue;
             }
@@ -853,9 +875,12 @@ impl<'a> PartBuilder<'a, '_> {
                 }
                 continue;
             }
-            for (v, number) in out.iter_mut().zip(&verses) {
+            for ((v, number), (end, held)) in out.iter_mut().zip(&verses).zip(over.iter_mut().zip(&mut held)) {
                 let Some((_, n)) = words(e).find(|w| w.0 == *number) else {
                     v.bars[e.bar].push("_".into());
+                    if *held {
+                        *end = (e.bar, v.bars[e.bar].len());
+                    }
                     continue;
                 };
                 let mut text = String::new();
@@ -876,7 +901,13 @@ impl<'a> PartBuilder<'a, '_> {
                 }
                 let hyphen = matches!(n.value("syllabic"), Some("begin" | "middle"));
                 v.bars[e.bar].push(write::syllable(&text, hyphen));
+                *end = (e.bar, v.bars[e.bar].len());
+                *held = n.child("extend").is_some();
             }
+        }
+        for (v, (bar, words)) in out.iter_mut().zip(over) {
+            v.bars[bar].truncate(words);
+            v.bars[bar + 1..].iter_mut().for_each(Vec::clear);
         }
         out
     }
@@ -1169,6 +1200,9 @@ impl<'a> PartBuilder<'a, '_> {
             }
         }
         for (t, voice, m) in marks {
+            if !first && self.all.tempo(t, &m) {
+                continue;
+            }
             match Self::spot(lanes, voice, t) {
                 Some((l, i)) if !lanes[l][i].marks.contains(&m) => lanes[l][i].marks.push(m),
                 Some(_) => {}
