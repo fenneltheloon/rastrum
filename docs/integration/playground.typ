@@ -29,11 +29,11 @@ to leave the text with the keyboard, press #kbd[Esc] and then #kbd[Tab].
 = What stays with you
 <what-stays-with-you>
 The engraver runs in your browser. Your score is never sent anywhere, and
-nothing is stored: no cookies, no saved files, no settings. So #strong[a score is
+it is not stored: there are no cookies and no saved files. So #strong[a score is
 gone when you close the page]. Export it, or copy its text into a `.ras` file.
 
 The last button in the header switches between the system's theme, the light one and the dark
-one. The page always opens in the system's theme.
+one. A choice of light or dark is the only thing kept, in your own browser, until you close the tab.
 
 = What it leaves out
 <what-it-leaves-out>
