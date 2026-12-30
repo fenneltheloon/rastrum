@@ -41,7 +41,7 @@ spaces:
 #table(
   columns: 2,
   table.header([Mark], [Meaning]),
-  [Dots and arcs], [The steps of the compass from note to note, over the left edges of the noteheads. An eighth note gets 2.62 spaces and a quarter note 3.75: more for a longer note, but not twice as much.],
+  [2.62, 3.75], [The space from note to note, between the left edges of the noteheads. An eighth note gets 2.62 spaces and a quarter note 3.75: more for a longer note, but not twice as much.],
   [Cross in a notehead], [Its center, and the slope of its long axis.],
   [Line below the staff], [One space under the lowest line. The noteheads of the first two notes fill that space.],
   [3.5], [The length of a stem: an octave, from the center of the notehead.],
@@ -59,7 +59,7 @@ Noto Serif's. They are in units of the font, 1000 to the em:
   [Ovals and their centers], [The bowl and the arch of the a, and the two halves of the s, which overlap by the thickness of its spine.],
 )
 
-The order of the engraver's work, the compass and the length of the stem follow
+The order of the engraver's work, the note spacing and the length of the stem follow
 Ted Ross, _The Art of Music Engraving and Processing_, and Elaine Gould,
 _Behind Bars_.
 
