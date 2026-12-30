@@ -9,8 +9,8 @@
 A rastrum is the five-nibbed pen that rules a staff. In the logo rows of
 code run into it, and come out as a staff. Together they draw the r of the
 name: the pen is the stem, and the staff is the arm. The word and the tune,
-the first line of "Simple Gifts", go from a measured layout on the left to
-finished print on the right.
+the first line of "Simple Gifts", go from a pencil sketch with its
+measurements on the left to finished print on the right.
 
 #logo()
 
