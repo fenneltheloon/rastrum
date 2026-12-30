@@ -19,11 +19,13 @@ typst=website/main/examples/typst
   cat "$typst/document.typ"; } > "$work/document.typ"
 engrave "$work/document.typ" -o "$typst/document.svg"
 
-for f in website/main/examples/{,control/,typst/}*.ras; do
+for f in website/main/examples/{,control/,parts/,typst/}*.ras; do
   engrave "$f" -o "${f%.ras}.svg"
 done
+# The horn's part score, which shows the cue.
+engrave website/main/examples/parts/cue.ras --part horn -o website/main/examples/parts/cue-horn.svg
 npm install --prefix website --no-audit --no-fund --silent
-node website/highlight.js website/main/examples/{,control/,typst/}*.ras "$typst"/*.typ
+node website/highlight.js website/main/examples/{,control/,parts/,typst/}*.ras "$typst"/*.typ
 
 # A page of the full score, and the first page of a part score.
 engrave examples/passacaglia/score.ras --ppi 120 -o "$work/score.png"

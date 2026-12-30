@@ -29,6 +29,7 @@
   --error: light-dark(#b0352b, #e8796c);
   --warning: light-dark(#9a5b00, #d3b15a);
 
+  --code-paper: light-dark(#e7edf1, #282c33);
   --code-comment: light-dark(#686b70, #94979c);
   --code-operator: light-dark(#686b70, #94979c);
   --code-keyword: light-dark(#22659a, #7db9e0);

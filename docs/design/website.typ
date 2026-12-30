@@ -46,7 +46,7 @@ command otherwise. The names of the files are those of
 change them there too. The link to the Discord server is `DISCORD` in the same file.
 
 The examples on the main page are `website/main/examples/*.ras`, with
-those about adjusting the look in the folder `control` there and those about Typst in `typst`. Their engravings
+more in folders there: `parts` has the cue, `control` those about adjusting the look, and `typst` those about Typst. Their engravings
 and their colored code are committed, so that building the page needs neither
 Rust nor Node.js. After changing an example, the grammar or the engraver, make them again:
 

@@ -25,9 +25,9 @@ code { font-family: var(--font-mono); font-size: 0.9em; }
 .tabs > input:focus-visible + label { outline: 2px solid var(--accent); outline-offset: -2px; }
 .example { order: 2; display: none; flex: 0 0 100%; min-width: 0; border-top: 1px solid var(--line); padding: 1.25rem 0 0; }
 .tabs > input:checked + label + .example { display: block; }
-.example > p { margin: 0 0 1rem; max-width: 60rem; }
-.pair { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 1.25rem; align-items: center; }
-.pair pre { margin: 0; overflow-x: auto; font-family: var(--font-mono); font-size: 0.85rem; line-height: 1.45; }
+.example > p { margin: 0 0 1rem; max-width: 48rem; }
+.pair { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 1.25rem; }
+.pair pre { margin: 0; padding: 0.9rem 1rem; background: var(--code-paper); overflow-x: auto; font-family: var(--font-mono); font-size: 0.85rem; line-height: 1.45; }
 .pair pre code { font-size: inherit; }
 .sheet { background: #fff; border: 1px solid var(--line); padding: 0.75rem; display: grid; place-items: center; overflow-x: auto; }
 .sheet img { display: block; }
@@ -42,12 +42,15 @@ code { font-family: var(--font-mono); font-size: 0.9em; }
 h3 { font-size: 1.15rem; font-weight: 600; margin: 0 0 0.35rem; }
 .example-wide { border-top: 1px solid var(--line); padding: 1.25rem 0; }
 .example-wide:last-child { padding-bottom: 0; }
-.example-wide > p { margin: 0 0 1rem; max-width: 60rem; }
+.example-wide > p { margin: 0 0 1rem; max-width: 48rem; }
 
 figure { margin: 0; }
 figcaption { margin-top: 0.75rem; }
-.columns { columns: 2; column-gap: 3.5rem; margin-bottom: 1.75rem; }
-.columns p { break-inside: avoid; margin: 0 0 1rem; }
+p { text-wrap: pretty; }
+.text { max-width: 48rem; }
+div.text { margin-bottom: 1.75rem; }
+div.text p { margin: 0 0 0.75rem; }
+.sheets + .example-wide { margin-top: 1.75rem; }
 .sheets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.75rem; }
 .sheets img { display: block; border: 1px solid var(--line); background: #fff; }
 .editor { margin-bottom: 2.25rem; }
@@ -66,8 +69,6 @@ td a { white-space: nowrap; }
 .times { width: auto; margin-bottom: 1.75rem; }
 .times th { font-weight: 400; padding-right: 3rem; }
 .times td { font-weight: 600; text-align: right; padding-right: 0; font-variant-numeric: tabular-nums; }
-.text { max-width: 60rem; }
-.columns.text { max-width: none; }
 .reasons { grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); margin-top: 0.75rem; }
 .more { margin: 1.25rem 0 0; }
 tr.yours { background: color-mix(in oklab, var(--accent) 10%, transparent); box-shadow: -0.75rem 0 0 color-mix(in oklab, var(--accent) 10%, transparent); }
@@ -79,7 +80,6 @@ footer p { margin: 0 0 0.5rem; }
 @media (max-width: 60rem) {
   .hero, .pair { grid-template-columns: minmax(0, 1fr); }
   .hero picture { order: -1; max-width: 34rem; }
-  .columns { columns: 1; }
 }
 @media (max-width: 40rem) {
   .sheets { grid-template-columns: minmax(0, 1fr); }

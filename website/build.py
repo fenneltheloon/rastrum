@@ -58,14 +58,18 @@ def svg_size(path):
     return round(float(width) * 4 / 3), round(float(height) * 4 / 3)
 
 
-def pair(path, alt):
-    """The coloured code of an example, and its engraving beside it."""
+def engraving(path, alt):
+    width, height = svg_size(HERE / f"main/examples/{path}.svg")
+    return f'<img src="examples/{path}.svg" width="{width}" height="{height}" loading="lazy" alt="{alt}">'
+
+
+def pair(path, alt, more=""):
+    """The coloured code of an example, and its engraving beside it, with more below that."""
     file = HERE / "main/examples" / path
-    width, height = svg_size(file.with_suffix(".svg"))
     return f"""\
       <div class="pair">
         <pre tabindex="0"><code>{file.with_suffix(".html").read_text().rstrip()}</code></pre>
-        <div class="sheet"><img src="examples/{path}.svg" width="{width}" height="{height}" loading="lazy" alt="{alt}"></div>
+        <div class="sheet">{engraving(path, alt)}{more}</div>
       </div>"""
 
 
@@ -80,6 +84,16 @@ def typst_examples(docs):
     <h3>Typst in a score</h3>
     <p>A block of Typst adds a preface, performance notes or a table, and functions of your own for the score’s text. Typst’s packages work too. <a href="{docs}/guide/typst-blocks.html">Typst in a score</a></p>
 {pair("typst/score", "The score, typeset: a title, performance notes with a table, and two staves of music")}
+  </div>"""
+
+
+def cue_example(docs):
+    horn = engraving("parts/cue-horn", "The horn’s part score: two bars of rest, then the oboe’s third bar in small notes, written for horn in F")
+    return f"""\
+  <div class="example-wide">
+    <h3>Cues are references</h3>
+    <p>A cue names the part it comes from, and Rastrum reads the notes from there each time. Change the oboe, and the horn’s cue changes with it, in small notes and already transposed. <a href="{docs}/guide/cues.html">Cues</a></p>
+{pair("parts/cue", "The full score: the oboe plays four bars, and the horn enters in the last", horn)}
   </div>"""
 
 
@@ -207,6 +221,7 @@ def main():
         "editor-width": editor[0],
         "editor-height": editor[1],
         "examples": examples(options.sketch),
+        "cue-example": cue_example(options.docs),
         "control-examples": control_examples(options.docs),
         "typst-examples": typst_examples(options.docs),
         "downloads": downloads(latest_release(options.release), options.docs),
