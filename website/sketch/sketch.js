@@ -1,6 +1,5 @@
 // The playground: the desktop editor, reduced to one score that lives only in
-// this page. No cookies, no requests but for its own files, and nothing stored
-// but a chosen theme (shared/theme.js).
+// this page. No cookies, no storage, and no requests but for its own files.
 
 import * as editor from './editor.js';
 import { Engine, engineModule, latest } from './engine.js';
