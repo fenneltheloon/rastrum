@@ -20,7 +20,6 @@ button:disabled { cursor: default; }
   min-width: 13rem; max-height: 75vh; overflow-y: auto; padding: 0.3rem;
   background: var(--raised); border: 1px solid var(--edge); border-radius: 6px; box-shadow: 0 6px 20px #0003;
 }
-[role=menu] h2 { margin: 0.5rem 0.7rem 0.1rem; font-size: 0.78rem; font-weight: 600; color: var(--muted); }
 [role=menuitem] { display: block; width: 100%; padding: 0.3rem 0.7rem; border: 0; border-radius: 4px; background: none; text-align: left; }
 [role=menuitem]:hover, [role=menuitem]:focus { background: var(--hover); outline: none; }
 

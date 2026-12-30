@@ -8,15 +8,13 @@ out=target/website/sketch
 CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="-C link-arg=-zstack-size=8388608" \
   cargo build --locked -p rastrum-web --profile web --target wasm32-unknown-unknown
 rm -rf "$out"
-mkdir -p "$out/examples"
+mkdir -p "$out"
 cp website/sketch/*.html website/sketch/*.css website/sketch/*.js "$out"
 cp -r website/shared "$out/shared"
 cp assets/logo/rastrum-icon.svg "$out/icon.svg"
 cp assets/logo/rastrum-logo-compact.svg "$out/logo.svg"
 cp assets/logo/rastrum-logo-compact-dark.svg "$out/logo-dark.svg"
-for score in $(sed -n 's/.*data-example="\([a-z]*\)".*/\1/p' website/sketch/index.html); do
-  cp "examples/$score.ras" "$out/examples"
-done
+cp examples/minuet.ras "$out/example.ras"
 # (Binaryen's wasm-opt makes this 1% smaller to download: not worth its time.)
 cp "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/web/rastrum_web.wasm" "$out/rastrum.wasm"
 # For servers that send files compressed beforehand (scripts/build-website.sh

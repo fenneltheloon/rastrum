@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Rastrum sketch: write music as text in your browser</title>
-<meta name="description" content="Write a score as text and see it engraved as you type, then export it as PDF, SVG, PNG, MusicXML or MIDI. Runs in your browser: nothing you write is sent anywhere.">
+<meta name="description" content="Write a score as text and see it engraved as you type, then export it as PDF or PNG. Runs in your browser: nothing you write is sent anywhere.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="shared/rastrum.css">
 <link rel="stylesheet" href="sketch.css">
@@ -17,30 +17,10 @@
     <picture><source srcset="logo-dark.svg" media="(prefers-color-scheme: dark)"><img src="logo.svg" alt="Rastrum" width="136" height="34"></picture>
   </a>
   <div class="menu">
-    <button type="button" id="new" class="button" aria-haspopup="menu" aria-expanded="false">New</button>
-    <div role="menu" aria-labelledby="new" hidden>
-      <button type="button" role="menuitem" data-text="">Empty score</button>
-      <div id="templates" role="group" aria-label="Templates"><h2>Templates</h2></div>
-      <div role="group" aria-label="Examples"><h2>Examples</h2>
-        <button type="button" role="menuitem" data-example="minuet">Minuet in G</button>
-        <button type="button" role="menuitem" data-example="chorale">Chorale</button>
-        <button type="button" role="menuitem" data-example="leadsheet">Lead sheet</button>
-        <button type="button" role="menuitem" data-example="band">Band</button>
-        <button type="button" role="menuitem" data-example="orchestra">Orchestra</button>
-        <button type="button" role="menuitem" data-example="polymeter">Polymeter</button>
-        <button type="button" role="menuitem" data-example="features">A bit of everything</button>
-      </div>
-    </div>
-  </div>
-  <div class="menu">
     <button type="button" id="export" class="button primary" aria-haspopup="menu" aria-expanded="false" disabled>Export</button>
     <div role="menu" aria-labelledby="export" hidden>
       <button type="button" role="menuitem" data-format="pdf">PDF</button>
-      <button type="button" role="menuitem" data-format="svg">SVG</button>
       <button type="button" role="menuitem" data-format="png">PNG</button>
-      <button type="button" role="menuitem" data-format="musicxml">MusicXML</button>
-      <button type="button" role="menuitem" data-format="mxl">Compressed MusicXML</button>
-      <button type="button" role="menuitem" data-format="mid">MIDI</button>
     </div>
   </div>
   <p id="message" role="status"></p>

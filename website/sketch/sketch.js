@@ -444,25 +444,17 @@ for (const menu of document.querySelectorAll('.menu')) {
     const item = e.target.closest('[role=menuitem]');
     if (!item) return;
     open(false);
-    if (item.dataset.format) download(item.dataset.format);
-    else if (item.dataset.example) example(item.dataset.example).then(put, e => message(String(e), true));
-    else put(item.dataset.text);
+    download(item.dataset.format);
   });
 }
 
-// A new text in place of all of it. Undo brings the old one back.
+// The score of a link in place of the text. Undo brings the old one back.
 function put(text) {
   view('code');
   insert(0, editor.text().length, text);
   editor.select(0);
   editor.code.scrollTo(0, 0);
   pages.scrollTo(0, 0);
-}
-
-async function example(name) {
-  const response = await fetch(`examples/${name}.ras`);
-  if (!response.ok) throw new Error(`The example cannot be loaded (${response.status}).`);
-  return (await response.text()).replaceAll('\r\n', '\n');
 }
 
 async function download(format) {
@@ -519,7 +511,13 @@ function linked() {
 }
 addEventListener('hashchange', () => { const text = linked(); if (text !== null) put(text); });
 
-const first = linked() ?? await example('minuet').catch(e => { message(String(e), true); return ''; });
+async function example() {
+  const response = await fetch('example.ras');
+  if (!response.ok) throw new Error(`The example cannot be loaded (${response.status}).`);
+  return (await response.text()).replaceAll('\r\n', '\n');
+}
+
+const first = linked() ?? await example().catch(e => { message(String(e), true); return ''; });
 // Unless something was typed already.
 if (!editor.text()) {
   editor.area.value = first;
@@ -533,14 +531,3 @@ engrave();
 engineModule.catch(e => {
   $('loading').textContent = `The engraver could not be loaded (${e.message}). Reload the page to try again; an old browser may be too old for it.`;
 });
-helper.ask({ op: 'templates' }).then(({ answer }) => {
-  $('templates').append(...answer.map(t => {
-    const item = document.createElement('button');
-    item.type = 'button';
-    item.setAttribute('role', 'menuitem');
-    item.dataset.text = t.text;
-    item.title = t.doc;
-    item.textContent = t.title;
-    return item;
-  }));
-}).catch(() => {});

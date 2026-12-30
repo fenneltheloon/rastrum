@@ -20,10 +20,8 @@ There is nothing to install.
   #kbd[Ctrl+Space]. Rest the mouse on a command or a note for its documentation.
 - #strong[Problems] are underlined, and listed with their fixes by the button at
   the bottom left. #kbd[F8] goes to the next one, and #kbd[Ctrl+.] fixes the one at the cursor.
-- #emph[New] starts from a template or an example. #kbd[Ctrl+Z] brings the old text back.
-- #emph[Export] downloads what is on show as PDF, SVG, PNG,
-  #cross-link("/integration/musicxml.typ")[MusicXML] or #cross-link("/integration/midi.typ")[MIDI].
-  Several pages of SVG or PNG, or several movements, come in one zip file.
+- #emph[Export] downloads what is on show as PDF or PNG. Several pages of PNG
+  come in one zip file.
 
 On macOS, use #kbd[⌘] for #kbd[Ctrl], except in #kbd[Ctrl+Space]. #kbd[Tab] indents;
 to leave the text with the keyboard, press #kbd[Esc] and then #kbd[Tab].
@@ -40,7 +38,9 @@ gone when you close the page]. Export it, or copy its text into a `.ras` file.
   #cross-link("/guide/typst-blocks.typ")[Typst code].
 - Fonts: it has Bravura, Noto Serif, Noto Sans and Noto Music, not those on your computer.
 - Typst code that engraves another score with the Rastrum package.
-- Importing MusicXML and MIDI, several previews, and preferences. The theme
+- Templates, importing, and exporting as SVG, MusicXML or MIDI: the desktop editor and the
+  command line have them.
+- Several previews, and preferences. The theme
   follows your system.
 
 = Links to a score

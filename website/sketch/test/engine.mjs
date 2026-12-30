@@ -1,5 +1,5 @@
-// Runs the built engine as the page's worker does, on every example of the
-// playground: node website/sketch/test/engine.mjs [folder of the built site]
+// Runs the built engine as the page's worker does, on the repository's
+// examples: node website/sketch/test/engine.mjs [folder of the built site]
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -19,11 +19,12 @@ function ask(request) {
   return { ...last.answer, data: last.answer, bytes: Buffer.from(last.bytes), ms: Math.round(performance.now() - start) };
 }
 
-const START = { pdf: '%PDF-', svg: '<svg', png: '\x89PNG', musicxml: '<?xml', mxl: 'PK', mid: 'MThd' };
-const examples = fs.readdirSync(`${site}/examples`);
+const START = { pdf: '%PDF-', png: '\x89PNG' };
+const folder = new URL('../../../examples/', import.meta.url).pathname;
+const examples = fs.readdirSync(folder).filter(name => name.endsWith('.ras'));
 assert(examples.length > 3);
 for (const name of examples) {
-  const text = fs.readFileSync(`${site}/examples/${name}`, 'utf8');
+  const text = fs.readFileSync(folder + name, 'utf8');
   const first = ask({ op: 'compile', text, part: null, known: [] });
   assert.equal(first.error, undefined, `${name}: ${first.error}`);
   for (const page of first.pages) assert(first.bytes.subarray(...page.svg).toString().startsWith('<svg'));

@@ -53,8 +53,6 @@ pub enum Request {
     Complete { text: String, at: usize, typed: Option<String>, open: bool, asked: bool },
     /// Documentation of what is at a place.
     Hover { text: String, at: usize },
-    /// The templates for new scores.
-    Templates,
 }
 
 /// An answer: JSON, and the bytes it refers to as `[start, end]`.
@@ -110,10 +108,6 @@ impl State {
             Request::Highlight { text } => self.colours.update(&text),
             Request::Complete { text, at, typed, open, asked } => self.complete(&text, at, typed.as_deref(), open, asked),
             Request::Hover { text, at } => self.hover(&text, at),
-            Request::Templates => rastrum_ide::templates::TEMPLATES
-                .iter()
-                .map(|t| json!({ "title": t.title, "doc": t.doc, "text": rastrum_ide::templates::expand(t.snippet) }))
-                .collect(),
         };
         (value, vec![])
     }
@@ -228,8 +222,8 @@ mod tests {
         assert_eq!(ask(json!({ "op": "check", "text": text })).0, json!({ "problems": [], "parts": ["flute", "cello"] }));
         let (h, _) = ask(json!({ "op": "hover", "text": text, "at": at("e f") }));
         assert!(h["doc"].as_str().unwrap().contains("E5"), "{h}");
-        let (f, midi) = ask(json!({ "op": "export", "text": text, "part": "cello", "format": "mid" }));
-        assert_eq!((&f["name"], &midi[..4]), (&json!("score-cello.mid"), &b"MThd"[..]));
+        let (f, pdf) = ask(json!({ "op": "export", "text": text, "part": "cello", "format": "pdf" }));
+        assert_eq!((&f["name"], &pdf[..5]), (&json!("score-cello.pdf"), &b"%PDF-"[..]));
 
         let wrong = text.replace("d e", "#stacato d e");
         let (v, _) = ask(json!({ "op": "compile", "text": wrong, "known": [] }));
@@ -247,6 +241,5 @@ mod tests {
         assert_eq!(v[0]["replace"], json!([3, 7]), "{v}");
         assert!(!v[0]["stops"].as_array().unwrap().is_empty());
         assert_eq!(ask(json!({ "op": "complete", "text": "", "at": 0, "typed": " ", "open": false, "asked": false })).0, json!([]));
-        assert!(ask(json!({ "op": "templates" })).0.as_array().unwrap().len() > 3);
     }
 }
