@@ -18,6 +18,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "typst_block"
+        },
+        {
+          "type": "SYMBOL",
           "name": "let_binding"
         },
         {
@@ -171,6 +175,245 @@
           ]
         }
       }
+    },
+    "typst_block": {
+      "type": "CHOICE",
+      "members": [
+        {
+          "type": "SEQ",
+          "members": [
+            {
+              "type": "ALIAS",
+              "content": {
+                "type": "TOKEN",
+                "content": {
+                  "type": "PREC",
+                  "value": 6,
+                  "content": {
+                    "type": "SEQ",
+                    "members": [
+                      {
+                        "type": "STRING",
+                        "value": "```"
+                      },
+                      {
+                        "type": "PATTERN",
+                        "value": "typst|typ"
+                      }
+                    ]
+                  }
+                }
+              },
+              "named": true,
+              "value": "typst_fence"
+            },
+            {
+              "type": "CHOICE",
+              "members": [
+                {
+                  "type": "ALIAS",
+                  "content": {
+                    "type": "IMMEDIATE_TOKEN",
+                    "content": {
+                      "type": "REPEAT1",
+                      "content": {
+                        "type": "CHOICE",
+                        "members": [
+                          {
+                            "type": "PATTERN",
+                            "value": "[^`]"
+                          },
+                          {
+                            "type": "PATTERN",
+                            "value": "`{1,2}[^`]"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "named": true,
+                  "value": "typst_code"
+                },
+                {
+                  "type": "BLANK"
+                }
+              ]
+            },
+            {
+              "type": "ALIAS",
+              "content": {
+                "type": "IMMEDIATE_TOKEN",
+                "content": {
+                  "type": "PREC",
+                  "value": 1,
+                  "content": {
+                    "type": "STRING",
+                    "value": "```"
+                  }
+                }
+              },
+              "named": true,
+              "value": "typst_fence"
+            }
+          ]
+        },
+        {
+          "type": "SEQ",
+          "members": [
+            {
+              "type": "ALIAS",
+              "content": {
+                "type": "TOKEN",
+                "content": {
+                  "type": "PREC",
+                  "value": 6,
+                  "content": {
+                    "type": "SEQ",
+                    "members": [
+                      {
+                        "type": "STRING",
+                        "value": "````"
+                      },
+                      {
+                        "type": "PATTERN",
+                        "value": "typst|typ"
+                      }
+                    ]
+                  }
+                }
+              },
+              "named": true,
+              "value": "typst_fence"
+            },
+            {
+              "type": "CHOICE",
+              "members": [
+                {
+                  "type": "ALIAS",
+                  "content": {
+                    "type": "IMMEDIATE_TOKEN",
+                    "content": {
+                      "type": "REPEAT1",
+                      "content": {
+                        "type": "CHOICE",
+                        "members": [
+                          {
+                            "type": "PATTERN",
+                            "value": "[^`]"
+                          },
+                          {
+                            "type": "PATTERN",
+                            "value": "`{1,3}[^`]"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "named": true,
+                  "value": "typst_code"
+                },
+                {
+                  "type": "BLANK"
+                }
+              ]
+            },
+            {
+              "type": "ALIAS",
+              "content": {
+                "type": "IMMEDIATE_TOKEN",
+                "content": {
+                  "type": "PREC",
+                  "value": 1,
+                  "content": {
+                    "type": "STRING",
+                    "value": "````"
+                  }
+                }
+              },
+              "named": true,
+              "value": "typst_fence"
+            }
+          ]
+        },
+        {
+          "type": "SEQ",
+          "members": [
+            {
+              "type": "ALIAS",
+              "content": {
+                "type": "TOKEN",
+                "content": {
+                  "type": "PREC",
+                  "value": 6,
+                  "content": {
+                    "type": "SEQ",
+                    "members": [
+                      {
+                        "type": "STRING",
+                        "value": "`````"
+                      },
+                      {
+                        "type": "PATTERN",
+                        "value": "typst|typ"
+                      }
+                    ]
+                  }
+                }
+              },
+              "named": true,
+              "value": "typst_fence"
+            },
+            {
+              "type": "CHOICE",
+              "members": [
+                {
+                  "type": "ALIAS",
+                  "content": {
+                    "type": "IMMEDIATE_TOKEN",
+                    "content": {
+                      "type": "REPEAT1",
+                      "content": {
+                        "type": "CHOICE",
+                        "members": [
+                          {
+                            "type": "PATTERN",
+                            "value": "[^`]"
+                          },
+                          {
+                            "type": "PATTERN",
+                            "value": "`{1,4}[^`]"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "named": true,
+                  "value": "typst_code"
+                },
+                {
+                  "type": "BLANK"
+                }
+              ]
+            },
+            {
+              "type": "ALIAS",
+              "content": {
+                "type": "IMMEDIATE_TOKEN",
+                "content": {
+                  "type": "PREC",
+                  "value": 1,
+                  "content": {
+                    "type": "STRING",
+                    "value": "`````"
+                  }
+                }
+              },
+              "named": true,
+              "value": "typst_fence"
+            }
+          ]
+        }
+      ]
     },
     "numeral": {
       "type": "CHOICE",
@@ -1327,7 +1570,7 @@
         "value": -1,
         "content": {
           "type": "PATTERN",
-          "value": "[^\\s\\[\\]()\"#@|<>~A-Za-z0-9\\/]+|[<>]"
+          "value": "[^\\s\\[\\]()\"#@|<>~`A-Za-z0-9\\/]+|[<>`]"
         }
       }
     }

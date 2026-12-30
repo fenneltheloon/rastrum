@@ -4,11 +4,14 @@
 //! keep the positions of brackets and arguments; an editor needs both while
 //! the file is half typed. This scanner finds every `#command`, its
 //! arguments in parentheses and its bodies in brackets, and nests commands
-//! by their bodies. It skips comments (`//`, `/* */`, `%`) and strings, and
+//! by their bodies. It skips comments (`//`, `/* */`, `%`), strings
+//! and blocks of Typst (```` ```typst … ``` ````), and
 //! tells a body bracket (`#part(flute)[`) from a beam (`c8[ d]`) and a
 //! command `#` from a sharp (`fs`).
 
 use std::ops::Range;
+
+use rastrum_core::embed::{fence_at, Fence};
 
 /// A command and what it contains.
 #[derive(Clone, Debug, PartialEq)]
@@ -33,6 +36,7 @@ pub struct Node {
 }
 
 struct Scanner<'a> {
+    text: &'a str,
     s: &'a [u8],
     i: usize,
 }
@@ -46,8 +50,18 @@ impl<'a> Scanner<'a> {
         *self.s.get(self.i + k).unwrap_or(&0)
     }
 
-    /// Skip a comment or string at the cursor. Returns true if it did.
+    /// The block of Typst at the cursor, if any.
+    fn fence(&self) -> Option<Fence> {
+        if self.peek(0) == b'`' { fence_at(self.text, self.i) } else { None }
+    }
+
+    /// Skip a comment, a string or a block of Typst at the cursor. Returns
+    /// true if it did.
     fn skip_trivia(&mut self) -> bool {
+        if let Some(f) = self.fence() {
+            self.i = f.end;
+            return true;
+        }
         match (self.peek(0), self.peek(1)) {
             (b'/', b'/') => {
                 while self.i < self.s.len() && self.s[self.i] != b'\n' {
@@ -105,6 +119,11 @@ impl<'a> Scanner<'a> {
         let mut out = vec![];
         let mut beams = 0usize;
         while self.i < self.s.len() {
+            if let Some(f) = self.fence() {
+                out.push(self.typst(&f));
+                self.i = f.end;
+                continue;
+            }
             if self.skip_trivia() {
                 continue;
             }
@@ -122,6 +141,31 @@ impl<'a> Scanner<'a> {
             self.i += 1;
         }
         out
+    }
+
+    /// A block of Typst as a node: its code is the body, and what it is about
+    /// its first line of text.
+    fn typst(&self, f: &Fence) -> Node {
+        let code = &self.text[f.code.clone()];
+        let first = code.split_inclusive('\n').scan(f.code.start, |at, l| {
+            let start = *at;
+            *at += l.len();
+            Some((start, l))
+        });
+        let detail_range = first
+            .map(|(at, l)| (at + (l.len() - l.trim_start().len()), l.trim()))
+            .find(|(_, l)| !l.is_empty())
+            .map_or(f.lang.clone(), |(at, l)| at..at + l.len());
+        Node {
+            name: TYPST.into(),
+            range: f.open.start..f.end,
+            name_range: f.lang.clone(),
+            args: None,
+            bodies: vec![f.code.clone()],
+            detail: self.text[detail_range.clone()].trim_start_matches(['=', ' ']).chars().take(40).collect(),
+            detail_range,
+            children: vec![],
+        }
     }
 
     fn ident(&mut self) -> Range<usize> {
@@ -245,17 +289,37 @@ impl<'a> Scanner<'a> {
     }
 }
 
+/// The name of a [`Node`] that is a block of Typst.
+pub const TYPST: &str = "```typst";
+
+/// The block of Typst (or the start of one) whose code or fences hold
+/// `offset`.
+pub fn fence_around(text: &str, offset: usize) -> Option<Fence> {
+    let mut sc = Scanner { text, s: text.as_bytes(), i: 0 };
+    while sc.i < sc.s.len() && sc.i < offset {
+        if let Some(f) = sc.fence() {
+            if offset < f.end || !f.closed {
+                return Some(f);
+            }
+        }
+        if !sc.skip_trivia() {
+            sc.i += 1;
+        }
+    }
+    None
+}
+
 /// Every command of a file, nested by their bodies.
 pub fn outline(text: &str) -> Vec<Node> {
-    Scanner { s: text.as_bytes(), i: 0 }.seq(None)
+    Scanner { text, s: text.as_bytes(), i: 0 }.seq(None)
 }
 
 /// Commands that give a file its structure: what an outline shows.
-pub const STRUCTURE: &[&str] = &["part", "staff", "voices", "divisi", "movement", "let", "global", "lyrics", "dynamics", "chords", "numerals", "figured-bass", "include", "cue", "only", "tab"];
+pub const STRUCTURE: &[&str] = &["part", "staff", "voices", "divisi", "movement", "let", "global", "lyrics", "dynamics", "chords", "numerals", "figured-bass", "include", "cue", "only", "tab", TYPST];
 
-/// True if `offset` is inside a comment or a string.
+/// True if `offset` is inside a comment, a string or a block of Typst.
 pub fn in_trivia(text: &str, offset: usize) -> bool {
-    let mut sc = Scanner { s: text.as_bytes(), i: 0 };
+    let mut sc = Scanner { text, s: text.as_bytes(), i: 0 };
     while sc.i < sc.s.len() && sc.i < offset {
         let start = sc.i;
         if !sc.skip_trivia() {
@@ -268,6 +332,7 @@ pub fn in_trivia(text: &str, offset: usize) -> bool {
             b'"' => end == start + 1 || sc.s[end - 1] != b'"',
             b'/' => sc.s.get(start + 1) == Some(&b'/'),
             b'%' => true,
+            b'`' => !fence_at(text, start).is_some_and(|f| f.closed),
             _ => false,
         };
         if offset > start && (offset < end || (offset == end && open_end)) {
@@ -344,6 +409,21 @@ mod tests {
         assert_eq!(names, ["tempo", "key"]);
         assert!(in_trivia(src, 5));
         assert!(!in_trivia(src, 14));
+    }
+
+    #[test]
+    fn typst_blocks_are_not_music() {
+        let src = "```typst\n#let a = 1\n= Notes [\n```\n#part(flute)[ c4^```typst #x ]``` d ]\n```typst #key";
+        let o = outline(src);
+        assert_eq!(o.iter().map(|n| (n.name.as_str(), n.detail.as_str())).collect::<Vec<_>>(), [(TYPST, "#let a = 1"), ("part", "flute"), (TYPST, "#key")]);
+        assert_eq!(&src[o[0].bodies[0].clone()], "\n#let a = 1\n= Notes [\n");
+        assert_eq!(o[1].children.len(), 1);
+        for (at, inside) in [("#let", true), ("#part", false), ("#x", true), (" d ]", false), ("#key", true)] {
+            assert_eq!(in_trivia(src, src.find(at).unwrap() + 1), inside, "{at}");
+        }
+        assert!(in_trivia(src, src.len()));
+        assert_eq!(fence_around(src, src.find("#x").unwrap()).map(|f| f.end), src.find("``` d").map(|i| i + 3));
+        assert_eq!(fence_around(src, src.find(" d ]").unwrap() + 1), None);
     }
 
     #[test]

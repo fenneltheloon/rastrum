@@ -4638,6 +4638,7 @@ dependencies = [
  "serde_json",
  "siphasher",
  "ttf-parser",
+ "typst-syntax",
 ]
 
 [[package]]

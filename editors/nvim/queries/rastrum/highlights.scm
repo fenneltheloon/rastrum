@@ -4,6 +4,9 @@
 (line_comment) @comment
 (block_comment) @comment
 
+;; Blocks of Typst, highlighted by its own grammar if there is one
+(typst_fence) @punctuation.special
+
 ;; Structure and rules
 ["#let" "#include" "#set" "#show"] @keyword
 (let_binding name: (word) @variable)

@@ -20,6 +20,9 @@ pub(crate) struct Draft {
     kind: Kind,
     /// The host's options, with the template the file chooses.
     opts: Options,
+    /// The blocks of Typst in the project, and how many movements it has.
+    typst: Vec<crate::ast::TypstBlock>,
+    movements: usize,
 }
 
 /// What finishes a draft.
@@ -103,7 +106,7 @@ impl Draft {
         } else {
             Kind::Work(Box::new(work::Draft::new(doc, sources, &opts, diags)?))
         };
-        Ok(Draft { kind, opts })
+        Ok(Draft { kind, opts, typst: crate::embed::blocks(doc), movements: doc.movements.len() })
     }
 
     /// The engraving, or without `finish` its outline (see
@@ -113,6 +116,7 @@ impl Draft {
             Kind::Score(d) => d.output(finish),
             Kind::Work(d) => d.output(finish),
         };
+        crate::embed::place(&self.typst, self.movements, &mut out);
         crate::part_name_header(&mut out, &self.opts);
         crate::room_for_page_text(&mut out);
         out

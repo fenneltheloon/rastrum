@@ -57,6 +57,26 @@ pub struct Document {
     /// Which movement and part each included file belongs to (for compiling one
     /// file of a project in context).
     pub file_owners: Vec<FileOwner>,
+    /// The ```` ```typst … ``` ```` blocks at this level, in order.
+    pub typst: Vec<TypstBlock>,
+}
+
+/// A ```` ```typst … ``` ```` block between the parts or the movements (see
+/// [`embed`](crate::embed)).
+#[derive(Clone, Debug, Hash)]
+pub struct TypstBlock {
+    /// The code, trimmed.
+    pub code: String,
+    pub contents: crate::embed::Contents,
+    /// The folder of the file it is in, from the main file's.
+    pub dir: String,
+    /// It comes after a part of its movement, or of the score.
+    pub after_parts: bool,
+    /// How many movements come before it (in the work's own blocks).
+    pub movements_before: usize,
+    /// The movement it is in, counted from 0 (set by [`embed::blocks`](crate::embed)).
+    pub movement: Option<usize>,
+    pub span: Span,
 }
 
 /// One movement of a work: what the top level of a file holds, for that

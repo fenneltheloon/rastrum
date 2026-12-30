@@ -489,7 +489,7 @@ below) and a `placement:` option must agree.
 ```
 "##;
 E0204, "error in Typst markup", r##"Text in brackets (staff and system text, header fields) is Typst markup, and
-`text()` arguments and show rules are Typst code, which Typst evaluates when the
+`text()` arguments, show rules and `typst` blocks are Typst code, which Typst evaluates when the
 score is typeset. A mistake in it (an unknown variable such as `#foo`, an
 unclosed `*`) is reported where it is written in the `.ras` file, with Typst's
 message.

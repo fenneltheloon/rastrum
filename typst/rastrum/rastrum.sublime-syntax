@@ -442,6 +442,7 @@ contexts:
       scope: entity.name.tag.span.rastrum
   music:
     - include: comments
+    - include: typst-block
     - include: let
     - include: rules
     - include: lyrics
@@ -619,6 +620,17 @@ contexts:
       captures:
         1: variable.parameter.pitch.rastrum
         2: constant.numeric.string.rastrum
+  typst-block:
+    - match: '(```+)(typst|typ)(?![A-Za-z0-9_-])'
+      captures:
+        1: punctuation.definition.raw.begin.rastrum
+        2: entity.name.type.language.rastrum
+      push:
+        - meta_content_scope: meta.embedded.block.typst
+        - match: '\1'
+          captures:
+            0: punctuation.definition.raw.end.rastrum
+          pop: true
   values:
     - include: comments
     - include: string

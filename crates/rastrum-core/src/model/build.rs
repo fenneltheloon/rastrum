@@ -71,7 +71,7 @@ impl Keys {
     fn new(doc: &ast::Document) -> Keys {
         // Named so that a field added later must be placed here too. Rules
         // for text and output blocks have been applied, or are Typst's.
-        let ast::Document { header, globals, global_music, system_chords, system_numerals, system_figures, style: _, rules, scopes: _, parts, hidden_parts: _, outputs: _, movements: _, file_owners: _ } = doc;
+        let ast::Document { header, globals, global_music, system_chords, system_numerals, system_figures, style: _, rules, scopes: _, parts, hidden_parts: _, outputs: _, movements: _, file_owners: _, typst: _ } = doc;
         let parts: Vec<u128> = parts.iter().map(hash128_with_spans).collect();
         let doc = hash128_with_spans(&(header, globals, global_music, system_chords, system_numerals, system_figures, crate::rules::hidden(rules), &parts));
         Keys { parts, doc }
