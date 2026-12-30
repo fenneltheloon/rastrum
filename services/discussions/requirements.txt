@@ -1,0 +1,2 @@
+discord.py==2.7.1
+PyJWT[crypto]==2.15.1

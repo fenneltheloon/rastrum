@@ -1,41 +1,55 @@
-# Posts new GitHub discussions in the matching Discord forum, and new Discord
-# posts as GitHub discussions. Does nothing without the secret
-# DISCORD_BOT_TOKEN: see docs/design/discussions.typ.
-name: Discussions and Discord
+# Tests the bot that copies between GitHub Discussions and Discord, and on main
+# publishes it as a container image, ghcr.io/fenneltheloon/rastrum-discussions,
+# which the server runs. See docs/design/discussions.typ.
+name: Discussions bot
 
 on:
-  discussion:
-    types: [created]
-  # Discord cannot start a workflow, so this looks. GitHub may be late.
-  schedule:
-    - cron: "4-59/10 * * * *"
+  push:
+    branches: [main]
+    paths: &paths
+      - "services/discussions/**"
+      - ".github/workflows/discussions.yml"
+  pull_request:
+    paths: *paths
   workflow_dispatch:
-    inputs:
-      dry_run:
-        description: Only say what it would do
-        type: boolean
-        default: false
 
 permissions:
   contents: read
-  discussions: write
 
-# Two at once would each copy the same topic.
-concurrency:
-  group: discussions
+env:
+  IMAGE: ghcr.io/fenneltheloon/rastrum-discussions
 
 jobs:
-  sync:
-    if: github.repository == 'fenneltheloon/rastrum'
+  # Of the pull requests, only the first in line is checked.
+  turn:
+    uses: ./.github/workflows/pr-turn.yml
+
+  bot:
+    needs: turn
+    if: needs.turn.outputs.mine == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.repository.default_branch }}
-          persist-credentials: false
-      - run: python3 services/discussions/sync.py
-        env:
-          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
-          GITHUB_TOKEN: ${{ github.token }}
-          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
+          ref: ${{ needs.turn.outputs.ref }}
+
+      - name: Build the image
+        run: docker build -t "$IMAGE:latest" --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" services/discussions
+
+      # With the image's own Python and packages.
+      - name: Test
+        run: docker run --rm -v "$PWD/services/discussions:/src:ro" -w /src -e PYTHONDONTWRITEBYTECODE=1 "$IMAGE:latest" python -m unittest
+
+      - name: Try to start it
+        run: |
+          docker run --rm "$IMAGE:latest" 2>&1 | tee out || true
+          grep -q "Not set: DISCORD_BOT_TOKEN" out
+
+      - name: Publish the image
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push "$IMAGE:latest"
