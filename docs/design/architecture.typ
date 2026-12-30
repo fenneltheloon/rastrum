@@ -167,6 +167,7 @@ exists.
   [`crates/rastrum-install`], [The installer: downloads or builds the command and the desktop editor, downloads fonts, and sets up the Typst package and editors. What it takes from a release is in `release.rs`. Its font catalogue is `fonts.rs`.],
   [`typst/rastrum`], [The Typst package: `lib.typ`, `rastrum.wasm` and the syntax for highlighting.],
   [`services/bug-reports`], [#cross-link("/design/bug-reports.typ")[The service] that files the desktop editor's bug reports on GitHub.],
+  [`services/discussions`], [#cross-link("/design/discussions.typ")[The script] that links GitHub Discussions and the Discord forums.],
   [`editors`], [Editor extensions, the tree-sitter grammar and the TextMate grammar. The package's Sublime syntax is generated from the TextMate one.],
   [`docs`], [This book.],
   [`assets/logo`], [#cross-link("/design/logo.typ")[The logo], as SVG.],

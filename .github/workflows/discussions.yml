@@ -1,0 +1,41 @@
+# Posts new GitHub discussions in the matching Discord forum, and new Discord
+# posts as GitHub discussions. Does nothing without the secret
+# DISCORD_BOT_TOKEN: see docs/design/discussions.typ.
+name: Discussions and Discord
+
+on:
+  discussion:
+    types: [created]
+  # Discord cannot start a workflow, so this looks. GitHub may be late.
+  schedule:
+    - cron: "4-59/10 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only say what it would do
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  discussions: write
+
+# Two at once would each copy the same topic.
+concurrency:
+  group: discussions
+
+jobs:
+  sync:
+    if: github.repository == 'fenneltheloon/rastrum'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - run: python3 services/discussions/sync.py
+        env:
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}

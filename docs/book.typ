@@ -90,6 +90,7 @@
     - #chapter("design/playback.typ")[Playback (proposal)]
     - #chapter("design/checks.typ")[Pull request checks]
     - #chapter("design/releasing.typ")[Releasing]
+    - #chapter("design/discussions.typ")[Discussions and Discord]
     - #chapter("design/bug-reports.typ")[Bug reports]
     - #chapter("design/logo.typ")[The logo]
     = Reference
