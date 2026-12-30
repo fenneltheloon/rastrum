@@ -2,7 +2,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/logo/rastrum-logo-plan-dark.svg">
-  <img src="assets/logo/rastrum-logo-plan.svg" alt="The Rastrum logo: rows of code run into a five-nibbed staff pen, the r of the name, and come out as engraved music" width="720">
+  <img src="assets/logo/rastrum-logo-plan.svg" alt="The Rastrum logo: rows of code run into a five-nibbed staff pen and come out as engraved music, and together they draw the r of the name" width="720">
 </picture>
 
 Rastrum is a markup language and an engraver for sheet music. You write the music as plain text, and Rastrum spaces, beams and breaks it into a finished score, built on [Typst](https://typst.app) and following published engraving practice.

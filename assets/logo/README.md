@@ -1,14 +1,16 @@
 # The Rastrum logo
 
-A rastrum is the five-nibbed pen that rules a staff. Here it stands for the
-r of the name: rows of code run into it, and come out as a staff.
+A rastrum is the five-nibbed pen that rules a staff. Here rows of code run
+into it, and come out as a staff. Together they draw the r of the name: the pen
+is the stem, and the staff is the arm.
 
 | Files | Use |
 | --- | --- |
 | `rastrum-logo-plan*` | The full wordmark, from layout to finished print. At least 420 px wide. |
-| `rastrum-logo*` | The same wordmark in solid ink, for medium sizes. |
+| `rastrum-logo*` | The same wordmark in solid ink. |
+| `rastrum-logo-short*` | With a short staff of three notes, for medium sizes. `rastrum-logo-short-plan*` has the layout. |
 | `rastrum-logo-compact*` | One line, for headers and small sizes. |
-| `rastrum-mark*` | The tool alone. |
+| `rastrum-mark*` | The short r alone, without the word. |
 | `rastrum-icon.svg` | The app icon. |
 
 `-dark` is for dark backgrounds, `-mono` takes a single color, and `-paper`
@@ -28,4 +30,5 @@ svg.rastrum-logo { color: #b0352b; }
 An `<img>` keeps the color written in the file. In the `-mono` files `color`
 sets the whole logo. Ink, brass and wood stay the same with any accent.
 
-The tune is the first line of "Simple Gifts" (Joseph Brackett, 1848).
+The tune is the first line of "Simple Gifts" (Joseph Brackett, 1848). The logo
+with the short staff has its first three notes.

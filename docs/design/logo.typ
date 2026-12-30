@@ -6,10 +6,11 @@
   description: "The Rastrum logo, its files and its accent color.",
 )
 
-A rastrum is the five-nibbed pen that rules a staff. In the logo it stands for
-the r of the name: rows of code run into it, and come out as a staff. The word
-and the tune, the first line of "Simple Gifts", go from a measured layout on
-the left to finished print on the right.
+A rastrum is the five-nibbed pen that rules a staff. In the logo rows of
+code run into it, and come out as a staff. Together they draw the r of the
+name: the pen is the stem, and the staff is the arm. The word and the tune,
+the first line of "Simple Gifts", go from a pencil sketch with its
+measurements on the left to finished print on the right.
 
 #logo()
 
@@ -19,14 +20,72 @@ The files are in #link("https://github.com/fenneltheloon/rastrum/tree/main/asset
   columns: 2,
   table.header([Files], [Use]),
   [`rastrum-logo-plan`], [The full wordmark, from layout to finished print. At least 420 pixels wide.],
-  [`rastrum-logo`], [The same wordmark in solid ink, for medium sizes.],
+  [`rastrum-logo`], [The same wordmark in solid ink.],
+  [`rastrum-logo-short`], [With a short staff of three notes, for medium sizes. `rastrum-logo-short-plan` has the layout.],
   [`rastrum-logo-compact`], [One line, for headers and small sizes.],
-  [`rastrum-mark`], [The tool alone.],
+  [`rastrum-mark`], [The short r alone, without the word.],
   [`rastrum-icon`], [The app icon.],
 )
 
 A name that ends in `-dark` is for dark backgrounds, `-mono` takes a single
 color, and `-paper` brings its own background. The others are transparent.
+
+= The guides
+<the-guides>
+The lines of the sketch are those that you would draw to lay it out by hand,
+and the numbers are measured from the drawing.
+
+An engraver marks the plate before punching it. Those marks are in staff
+spaces:
+
+#table(
+  columns: 2,
+  table.header([Mark], [Meaning]),
+  [2.62, 3.75], [The space from note to note, between the left edges of the noteheads. An eighth note gets 2.62 spaces and a quarter note 3.75: more for a longer note, but not twice as much.],
+  [Cross in a notehead], [Its center, and the slope of its long axis.],
+  [Line below the staff], [One space under the lowest line. The noteheads of the first two notes fill that space.],
+  [3.5], [The length of a stem: an octave, from the center of the notehead.],
+)
+
+A letter designer starts from the lines that the whole typeface shares, here
+Noto Serif's. They are in units of the font, 1000 to the em:
+
+#table(
+  columns: 2,
+  table.header([Mark], [Meaning]),
+  [Horizontal lines], [The baseline, the x-height and the top of the t. The second line just outside the first two is the overshoot: round letters go 10 units further, or they would look too small.],
+  [573, 459, 367], [The width of each letter with the white space on its two sides.],
+  [110], [The thickness of the stem of the a.],
+  [Ovals and their centers], [The bowl and the arch of the a, and the two halves of the s, which overlap by the thickness of its spine.],
+)
+
+The order of the engraver's work, the note spacing and the length of the stem follow
+Ted Ross, _The Art of Music Engraving and Processing_, and Elaine Gould,
+_Behind Bars_.
+
+= The notes on the curve
+<the-notes-on-the-curve>
+The staff bends, but the notes do not. Each notehead keeps its shape and sits
+on its line or space, every stem and beam is straight, and the notes under one
+beam lean together with the staff below them.
+
+= The short r
+<the-short-r>
+With a short staff the r is more compact, and has the first three notes of the
+tune:
+
+#logo(
+  name: "rastrum-logo-short-plan",
+  alt: "The Rastrum logo with a short staff of three notes",
+)
+
+The same r stands without the word as the mark:
+
+#logo(
+  name: "rastrum-mark",
+  alt: "The Rastrum mark: rows of code run into a five-nibbed staff pen and come out as a short staff, and together they draw an r",
+  width: 240pt,
+)
 
 = Accent color
 <accent-color>
