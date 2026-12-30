@@ -30,6 +30,39 @@ The files are in #link("https://github.com/fenneltheloon/rastrum/tree/main/asset
 A name that ends in `-dark` is for dark backgrounds, `-mono` takes a single
 color, and `-paper` brings its own background. The others are transparent.
 
+= The guides
+<the-guides>
+The lines of the sketch are those that you would draw to lay it out by hand,
+and the numbers are measured from the drawing.
+
+An engraver marks the plate before punching it. Those marks are in staff
+spaces:
+
+#table(
+  columns: 2,
+  table.header([Mark], [Meaning]),
+  [Dots and arcs], [The steps of the compass from note to note, over the left edges of the noteheads. An eighth note gets 2.62 spaces and a quarter note 3.75: more for a longer note, but not twice as much.],
+  [Cross in a notehead], [Its center, and the slope of its long axis.],
+  [Line below the staff], [One space under the lowest line. The noteheads of the first two notes fill that space.],
+  [3.5], [The length of a stem: an octave, from the center of the notehead.],
+)
+
+A letter designer starts from the lines that the whole typeface shares, here
+Noto Serif's. They are in units of the font, 1000 to the em:
+
+#table(
+  columns: 2,
+  table.header([Mark], [Meaning]),
+  [Horizontal lines], [The baseline, the x-height and the top of the t. The second line just outside the first two is the overshoot: round letters go 10 units further, or they would look too small.],
+  [573, 459, 367], [The width of each letter with the white space on its two sides.],
+  [110], [The thickness of the stem of the a.],
+  [Ovals and their centers], [The bowl and the arch of the a, and the two halves of the s, which overlap by the thickness of its spine.],
+)
+
+The order of the engraver's work, the compass and the length of the stem follow
+Ted Ross, _The Art of Music Engraving and Processing_, and Elaine Gould,
+_Behind Bars_.
+
 = The short r
 <the-short-r>
 With a short staff the r is more compact, and has the first three notes of the
