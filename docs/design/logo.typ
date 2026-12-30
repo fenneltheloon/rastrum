@@ -63,6 +63,12 @@ The order of the engraver's work, the compass and the length of the stem follow
 Ted Ross, _The Art of Music Engraving and Processing_, and Elaine Gould,
 _Behind Bars_.
 
+= The notes on the curve
+<the-notes-on-the-curve>
+The staff bends, but the notes do not. Each notehead keeps its shape and sits
+on its line or space, every stem and beam is straight, and the notes under one
+beam lean together with the staff below them.
+
 = The short r
 <the-short-r>
 With a short staff the r is more compact, and has the first three notes of the
