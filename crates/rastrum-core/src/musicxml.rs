@@ -50,7 +50,8 @@ use xml::Xml;
 /// The height of a staff in tenths, the unit MusicXML measures in.
 const STAFF_TENTHS: f64 = 40.0;
 
-/// Typst markup as the plain text it prints.
+/// Typst markup as the plain text it prints, for the tests of other modules.
+#[cfg(test)]
 pub(crate) fn plain_text(markup: &str) -> String {
     text::plain(markup, true)
 }
