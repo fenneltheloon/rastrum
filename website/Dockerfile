@@ -3,5 +3,13 @@
 #   scripts/build-website.sh
 #   docker build -f website/Dockerfile -t rastrum-website .
 FROM caddy:2-alpine
+# In place of Caddy's own, which say that this image comes from its repository.
+LABEL org.opencontainers.image.source="https://github.com/fenneltheloon/rastrum" \
+      org.opencontainers.image.url="https://rastrum-engraver.org" \
+      org.opencontainers.image.documentation="https://docs.rastrum-engraver.org/design/website.html" \
+      org.opencontainers.image.title="The Rastrum website" \
+      org.opencontainers.image.description="rastrum-engraver.org, its documentation and its playground, with a web server" \
+      org.opencontainers.image.vendor="Rastrum" \
+      org.opencontainers.image.version="latest"
 COPY website/Caddyfile /etc/caddy/Caddyfile
 COPY target/website/ /srv/

@@ -94,5 +94,10 @@ rastrum-engraver.org, www.rastrum-engraver.org, docs.rastrum-engraver.org, sketc
 Without one in front, set `RASTRUM_SCHEME` to `https://` and publish ports 80 and
 443: the image then gets its own certificates. Keep its `/data` folder in a volume.
 
+A service in between that passes the traffic on, such as Cloudflare, can add to what
+visitors get. The site asks it to leave the pages as they are, and its content security
+policy blocks scripts from elsewhere. Cookies that such a service sets by
+itself have to be switched off there: with Cloudflare, that is #emph[Bot Fight Mode].
+
 All four names need DNS records that lead to the server. To take a new version, pull
 the image again and restart the container.

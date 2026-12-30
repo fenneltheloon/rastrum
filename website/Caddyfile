@@ -23,7 +23,9 @@
 		Cross-Origin-Opener-Policy same-origin
 		Permissions-Policy "camera=(), geolocation=(), microphone=()"
 		# Ask each time whether a file changed; mostly the answer is a short no.
-		?Cache-Control no-cache
+		# no-transform keeps a service in between, such as Cloudflare, from
+		# adding its statistics script to the pages.
+		?Cache-Control "no-cache, no-transform"
 	}
 	@fonts path *.woff2
 	header @fonts Cache-Control "public, max-age=604800"
