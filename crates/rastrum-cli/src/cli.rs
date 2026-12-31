@@ -14,9 +14,18 @@ Projects:
     [project]
     main = \"score.ras\"          the main file
     output = \"build/\"           where build and parts write (optional)
+    rastrum = \"0.1.0\"            the version it is for (optional)
     [fonts]
     paths = [\"fonts/\"]          font folders or files, relative to rastrum.toml
     ignore-system = false
+    [layouts.score]              what build writes: the full score,
+    [layouts.flutes]             a part score that two players share,
+    template = \"parts\"
+    parts = [\"flute1\", \"flute2\"]
+    [layouts.parts]              and one for each of the others
+    template = \"parts\"
+    per-player = true
+  Without [layouts], build writes the full score and every part score.
   With it, commands need no input file. Compiling a file the main file includes
   engraves it in context: that movement, or that part of that movement.";
 
@@ -51,6 +60,9 @@ struct Global {
     /// Typst runs `typst` from PATH by default)
     #[arg(long, global = true, value_name = "PATH")]
     typst: Option<PathBuf>,
+    /// Go on with a project whose rastrum.toml is for another version of Rastrum
+    #[arg(long, global = true)]
+    any_version: bool,
     /// Colour diagnostics (auto: when writing to a terminal and NO_COLOR is unset)
     #[arg(long, visible_alias = "colour", global = true, value_name = "WHEN", value_parser = ["auto", "always", "never"])]
     color: Option<String>,
@@ -132,7 +144,7 @@ enum Cmd {
         #[command(flatten)]
         score: Score,
     },
-    /// Write the full score and every part score
+    /// Write the layouts of rastrum.toml, or else the full score and every part score
     Build {
         #[command(flatten)]
         input: Input,
@@ -144,7 +156,19 @@ enum Cmd {
         #[command(flatten)]
         score: Score,
     },
-    /// Write one part score per part (-o names the folder)
+    /// List what build writes: the layouts of rastrum.toml, their players and files
+    Layouts {
+        #[command(flatten)]
+        input: Input,
+        /// Print them as JSON
+        #[arg(long)]
+        json: bool,
+        #[command(flatten)]
+        output: Output,
+        #[command(flatten)]
+        score: Score,
+    },
+    /// Write the part scores only (-o names the folder)
     Parts {
         #[command(flatten)]
         input: Input,
@@ -311,6 +335,10 @@ struct Score {
     /// A full score of only these parts (repeatable)
     #[arg(long, value_name = "LABEL")]
     only: Vec<String>,
+    /// Engrave this layout of the project's rastrum.toml, or with build and
+    /// parts write only this one
+    #[arg(long, value_name = "NAME", conflicts_with_all = ["part", "only", "template"])]
+    layout: Option<String>,
     /// Engrave with this template, overriding the file's
     /// `#set layout(template: …)`
     #[arg(long, value_name = "TEMPLATE", value_parser = clap::builder::PossibleValuesParser::new(rastrum_core::style::TEMPLATES))]
@@ -374,6 +402,7 @@ impl Score {
         a.transpose = self.transpose;
         a.parts = self.part;
         a.only = self.only;
+        a.named_layout = self.layout;
         a.template = self.template;
         a.width = self.width;
         a.movements = self.movement;
@@ -396,6 +425,7 @@ pub fn parse_args(argv: impl IntoIterator<Item = String>) -> Result<Args, clap::
         ppi: 144.0,
         font_paths: cli.global.font_path,
         ignore_system_fonts: cli.global.ignore_system_fonts,
+        any_version: cli.global.any_version,
         color: cli.global.color,
         typst: cli.global.typst,
         ..Default::default()
@@ -431,6 +461,12 @@ pub fn parse_args(argv: impl IntoIterator<Item = String>) -> Result<Args, clap::
             output.apply(&mut a);
             score.apply(sub, &mut a);
             a.watch = watch;
+        }
+        Cmd::Layouts { input, output, score, json } => {
+            a.input = input.input;
+            output.apply(&mut a);
+            score.apply(sub, &mut a);
+            a.json = json;
         }
         Cmd::Check { input, score, json } => {
             a.input = input.input;

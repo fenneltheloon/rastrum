@@ -212,9 +212,9 @@ fn cue_errors(d: &Document, roster: &[PartDef], number: usize, title: Option<&st
     any
 }
 
-/// True if a `--only` selection names this part.
-fn selected(sel: &Option<Vec<String>>, p: &PartDef) -> bool {
-    sel.as_ref().map_or(true, |sel| sel.iter().any(|s| s == &p.handle || s.eq_ignore_ascii_case(&p.instrument) || p.name.as_deref() == Some(s.as_str())))
+/// True if a `--only` selection, or a layout, names this part.
+fn selected(opts: &Options, p: &PartDef) -> bool {
+    opts.parts.as_ref().map_or(true, |sel| sel.iter().any(|s| s == &p.handle || !opts.parts_by_label && (s.eq_ignore_ascii_case(&p.instrument) || p.name.as_deref() == Some(s.as_str()))))
 }
 
 /// One movement, built.
@@ -246,8 +246,11 @@ fn build_all(doc: &Document, sources: &Sources, opts: &Options, diags: &mut Vec<
             return None;
         }
     }
-    // The player whose part score is being engraved (`None`: every part).
-    let players: Option<Vec<String>> = opts.part.as_ref().map(|h| vec![h.clone()]);
+    if !crate::check_players(&labels, sources, opts, diags) {
+        return None;
+    }
+    // The players whose part score is being engraved (`None`: every part).
+    let players: Option<Vec<String>> = opts.part.as_ref().map(|h| vec![h.clone()]).or_else(|| opts.parts.clone().filter(|_| opts.is_part_score() && opts.parts_by_label));
     let indices = select(doc, opts, diags, sources)?;
     let full = !opts.is_part_score();
     let mut out = vec![];
@@ -256,7 +259,7 @@ fn build_all(doc: &Document, sources: &Sources, opts: &Options, diags: &mut Vec<
         let mut d = movement_doc(doc, mi, &roster, sources, diags);
         let m = &doc.movements[mi];
         let (handle, title, header) = (m.handle.as_ref().map(|h| h.0.clone()), m.title.clone(), m.doc.header.clone());
-        if full && opts.parts.is_some() && !d.parts.iter().any(|p| selected(&opts.parts, p)) {
+        if full && opts.parts.is_some() && !d.parts.iter().any(|p| selected(opts, p)) {
             continue;
         }
         if cue_errors(&d, &roster, mi + 1, doc.movements[mi].title.as_deref(), sources, diags) {
@@ -286,7 +289,7 @@ fn build_all(doc: &Document, sources: &Sources, opts: &Options, diags: &mut Vec<
             out.push(Built { index: mi, opts: oo, style, score: None, attacca: None, tacet_list: None, rules, doc: None, handle, title, header });
             continue;
         }
-        let tacet_players: Vec<PartDef> = roster.iter().filter(|r| !d.parts.iter().any(|p| p.handle == r.handle) && selected(&opts.parts, r) && !hidden.contains(&r.handle)).cloned().collect();
+        let tacet_players: Vec<PartDef> = roster.iter().filter(|r| !d.parts.iter().any(|p| p.handle == r.handle) && selected(opts, r) && !hidden.contains(&r.handle)).cloned().collect();
         let (mut dd, mut oo) = crate::for_output(&d, sources, opts, diags)?;
         let mut style = crate::resolve_style(&dd, sources, &oo, diags);
         if style.bar_numbers.restart == "never" {

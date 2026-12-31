@@ -83,8 +83,7 @@ as in Typst: `#markup(fill: red)[…]` is red whatever
 
 A part, `@label`, takes only `none`: `#show @oboe: none` reads the part, so
 #cross-link("/guide/cues.typ")[cues] can show it, but gives it no staff. Write it at the top
-of a file, in a movement, or for one output in `#show score: …` or `#show part: …`; see #cross-link("/layout/parts.typ", reference: <parts-that-are-only-there-to-be-cued>)[parts that are only there
-to be cued].
+of a file, in a movement, or for one output in `#show score: …` or `#show part: …`; see #cross-link("/layout/parts.typ", reference: <hiding-a-part>)[hiding a part].
 
 `none` hides an element: `#show instrument-change: none` leaves out the
 warning before a doubling, `#show chords: none` leaves out the chord symbols (`numerals` and `figured-bass` work the same way), and `#show names: none` (or

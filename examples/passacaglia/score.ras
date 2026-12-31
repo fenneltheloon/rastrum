@@ -3,7 +3,9 @@
 // variations, each with a rehearsal mark. Variations 12 to 15 are in C major.
 //
 // From this folder:
-//   rastrum build                       the full score and sixteen parts, in build/
+//   rastrum build                       what rastrum.toml lists: the full score,
+//                                       the parts and a string score, in build/
+//   rastrum compile --layout strings    one of those layouts
 //   rastrum compile parts/horn1.ras     one player's music, in context
 //   rastrum preview                     the score in the browser, as you edit
 #set info(title: [Passacaglia], subtitle: [for orchestra], composer: [Rastrum example])

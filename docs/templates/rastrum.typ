@@ -14,7 +14,8 @@
 //   (line width of a snippet, default 150mm), `file: "parts/horn.ras"` (the
 //   block defines a file that later examples on the page can `#include`; it
 //   is shown, not engraved), `part: "horn"` (engrave the part score of the
-//   part labelled `horn`), `template: "parts"`, and `page: true` (show whole
+//   part labelled `horn`), `template: "parts"`, `layout: (…)` (a layout, as a
+//   table of `rastrum.toml`), and `page: true` (show whole
 //   pages on the score's paper, as `rastrum compile` writes them) or
 //   `page: false` (a snippet: the music cropped, as `rastrum compile --paper
 //   auto`). Without `page:`, an example with a `#set page(…)` rule is shown
@@ -194,6 +195,7 @@
   file: none,
   part: none,
   template: none,
+  layout: none,
   page: auto,
   pages: auto,
   files: (:),
@@ -212,12 +214,13 @@
   // A snippet is `rastrum compile --paper auto` that breaks at the width of
   // the book; a page example is plain `rastrum compile`, on the score's own paper.
   let style = if page { (:) } else { ("page.size": "auto", "page.auto-width": rastrum._mm(width)) }
-  let opts = (style: style, part: part, template: template, files: files, document-fonts: false)
+  let opts = (style: style, part: part, template: template, layout: layout, files: files, document-fonts: false)
   // Straight to the plugin: a file the page does not define is an error the
   // example shows, as the command line shows it.
   let o = (style: style, name: "score.ras", typst: rastrum._typst-host())
   if part != none { o.insert("part", part) }
   if template != none { o.insert("template", template) }
+  if layout != none { o.insert("layout", layout) }
   let report = json(rastrum._plugin().diagnose(bytes(src), bytes(json.encode(o)), bytes(json.encode(files))))
   if fail {
     assert(not report.ok, message: "example marked `fail: true` engraved without errors:\n" + src)

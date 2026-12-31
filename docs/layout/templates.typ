@@ -82,19 +82,10 @@ The parts template is the one a single player's part score uses. Its settings
 come after the file's, so a part score is always uncondensed unless the
 file's `#set part(…)` says otherwise.
 
-A file that is a shared part score, such as two flutes on one stand, says so
-itself:
-
-#example(render: false, ```rastrum
-// flutes.ras
-#set layout(template: "parts")
-#set info(title: [Shared stand], instrument: [Flutes 1–2])
-#include "parts/flute1.ras"
-#include "parts/flute2.ras"
-```)
-
-so `rastrum compile flutes.ras` engraves it as a part score with no
-`--template parts`.
+In a project, each further score or part score is a
+#cross-link("/layout/parts.typ", reference: <layouts>)[layout] in `rastrum.toml`, which names its template and
+its players. `#set layout(template: …)` in a file is for a score that is a
+single file, such as a lead sheet.
 
 == Where the template is set
 <where-the-template-is-set>
@@ -119,6 +110,7 @@ What the host asks for wins over the file, from the most to the least
 specific:
 
 + `--part horn1`, or Typst's `part: "horn1"`: that player's part score
++ `--layout flutes`, or Typst's `layout:`: that #cross-link("/layout/parts.typ", reference: <layouts>)[layout]'s template
 + `--template lead-sheet`, or Typst's `template: "lead-sheet"`
 + `--set layout.template=lead-sheet`, or Typst's `style: ("layout.template": "lead-sheet")`
 + `#set layout(template: …)` in the file
