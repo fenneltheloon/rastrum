@@ -5935,8 +5935,18 @@ impl<'a> Engraver<'a> {
                 }
                 let style = markup_style(m);
                 let anchor = if m.anchor.is_empty() { "start" } else { m.anchor };
-                let t = staff_text(m, size).extent();
-                let (x0, x1) = span_of(x, t.width, anchor);
+                // A note in a circle (`#extension`), and the circle's reach
+                // round it.
+                let circle = m.enclosure.as_deref().filter(|_| m.role == crate::extension::ROLE);
+                let mut t = match circle {
+                    Some(shape) => staff_text(m, size).enclosed(shape).extent(),
+                    None => staff_text(m, size).extent(),
+                };
+                let (mut x0, mut x1) = span_of(x, t.width, anchor);
+                if let Some((e, up, down)) = circle.and_then(|shape| crate::render::Enclosure::around(shape, t, size, 0.12, 0.35)) {
+                    (x0, x1) = (x0 - e.pad[0], x1 + e.pad[2]);
+                    t = Extent { width: x1 - x0, above: up, below: down };
+                }
                 let goes_below = match m.placement {
                     Placement::Above => false,
                     Placement::Below => true,
@@ -5945,7 +5955,10 @@ impl<'a> Engraver<'a> {
                 let y = if st.voices[vi].cue {
                     clear(x0, x1, t, cue_at(c, x0, x1, t, goes_below), !goes_below)
                 } else if goes_below { clear(x0, x1, t, below_at(c, x0, x1, t.above), false) } else { clear(x0, x1, t, above_at(c, x0, x1, t.lower(size)), true) };
-                c.linked((si, vi, ei), Drawn::Text(n), |c| c.tweaked(tweak::rest(&m.tweak).as_ref(), Some((x, y)), |c| c.with_fields(placement_field(m), |c| c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, if m.role.is_empty() { "expression" } else { m.role }, &m.args))));
+                c.linked((si, vi, ei), Drawn::Text(n), |c| c.tweaked(tweak::rest(&m.tweak).as_ref(), Some((x, y)), |c| c.with_fields(placement_field(m), |c| match circle {
+                    Some(shape) => c.enclosed_text(m.scope, x, y, m.text.as_str(), size, anchor, style, m.role, shape, 0.12, 0.35),
+                    None => c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, if m.role.is_empty() { "expression" } else { m.role }, &m.args),
+                })));
             }
         }
 
@@ -7474,6 +7487,7 @@ mod tests {
         ("tuning", "#tuning(preset: drop-d, @) c1"),
         ("capo", "#capo(fret: 2, @) c1"),
         ("position", "#position(5, @) c1"),
+        ("extension", "#extension(d, @) c1"),
         ("fingering", "c4 #finger(@)[1] d2."),
         ("fingering-diagram", "c4 #fingering-diagram(\"123 G# | 1\", @) d2."),
         ("rh", "c4 #rh(@) d2."),
@@ -7513,6 +7527,7 @@ mod tests {
             _ if ["registration", "manual", "stop"].iter().any(|c| music.contains(c)) => "organ",
             _ if music.contains("instrument-change") || music.contains("diagram") => "flute",
             _ if music.contains("lyric") => "soprano",
+            _ if music.contains("extension") => "double-bass",
             _ => "violin",
         };
         let music = if opts.is_empty() {

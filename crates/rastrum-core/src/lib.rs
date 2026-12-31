@@ -23,6 +23,7 @@ pub mod commands;
 pub mod diagnostic;
 pub mod embed;
 pub mod diagrams;
+mod extension;
 pub mod fingering;
 pub mod fretted;
 pub mod glyphs;

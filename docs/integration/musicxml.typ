@@ -169,10 +169,11 @@ An #cross-link("/guide/harp-and-organ.typ", reference: <organ-staves>)[organ's] 
 (`<part-symbol>`) covers its manual staves only. That also tells programs to give
 the pedal staff barlines of its own.
 
-MusicXML has nothing for the levers of a lever harp, for organ registration,
+MusicXML has nothing for the levers of a lever harp, for a double bass's extension, for organ registration,
 for drawbars or for a whole woodwind diagram. They are written as text at the same place:
 
 - `#levers` as note names;
+- `#extension` as it is printed, with its circle;
 - `#registration` as one block, a line for each division, with its frame if it
   has one. `placement: system` puts it above the whole system there too;
 - `#manual` and `#stops` as they are printed;

@@ -2694,6 +2694,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     | Command::ChangeInstrument { .. }
                     | Command::Pedals(_)
                     | Command::Levers(_)
+                    | Command::Extension(_)
                     | Command::Drawbars(_)
                     | Command::StopJamb(_)
                     | Command::TextHere(_)
@@ -3611,6 +3612,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 }
                 self.pending_texts.push(Markup { text: label, role: "position", placement: ast::Placement::Above, scope, span: ast::Written(span), tweak, ..Markup::default() });
             }
+            Command::Extension(m) => self.pending_texts.push(Markup { span: ast::Written(span), tweak, ..m }),
             Command::LineStart { role, label, scope } => {
                 let mut before = None;
                 if role == "barre" {

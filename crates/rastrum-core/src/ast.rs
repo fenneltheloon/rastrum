@@ -719,6 +719,9 @@ pub enum Command {
     ChangeInstrument { id: String, name: Option<String>, short: Option<String>, staff: Option<StaffChange> },
     /// `#pedals("d cs bf | ef f g a")`: harp pedals from here on.
     Pedals(PedalSpec),
+    /// `#extension(d)`, `#extension(auto)`: a double bass's extension from here
+    /// on. The text is the note as written, or `auto`.
+    Extension(Markup),
     /// `#levers("fs4")`: a lever harp's levers from here on.
     Levers(LeverSpec),
     /// `#drawbars("88 8000 000", manual: lower)`: a drawbar organ's setting

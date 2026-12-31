@@ -5347,6 +5347,23 @@ impl<'l> Parser<'l> {
                     return None;
                 }
             },
+            "extension" => {
+                let Some(a) = call.get(0, "note").cloned() else {
+                    self.error(start, "expected a note or `auto`").code(E0008).help("`#extension(d)` sets the string to D, and `#extension(auto)` places the changes");
+                    return None;
+                };
+                let text = a.text.to_ascii_lowercase();
+                if text != "auto" && crate::extension::note(&text).is_none() {
+                    self.arg_error(&a, format!("an extension cannot be set to `{}`", a.text)).help("the settings are e, ef, d, df, c and b, or `auto`");
+                    return None;
+                }
+                let placement = match self.one_of(&call, "placement", &["above", "below"]).as_deref() {
+                    Some("above") => Placement::Above,
+                    Some(_) => Placement::Below,
+                    None => Placement::Auto,
+                };
+                Command::Extension(Markup { text, role: crate::extension::ROLE, placement, scope: self.scope, ..Markup::default() })
+            }
             "fingering" => {
                 let text = match &call.body {
                     Some(Content::Text(t)) if !t.trim().is_empty() => t.clone(),

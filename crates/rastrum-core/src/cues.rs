@@ -289,7 +289,7 @@ pub(crate) fn insert(
                     ev.lyrics.clear();
                 }
                 // The cued player's fingering is not the host's.
-                ev.texts.retain(|m| !matches!(m.role, "position" | "hand"));
+                ev.texts.retain(|m| !matches!(m.role, "position" | "hand" | crate::extension::ROLE));
                 for h in ev.heads.iter_mut().chain(ev.graces.iter_mut().flat_map(|g| g.heads.iter_mut())) {
                     h.fingers.clear();
                     let mut w = cue_pitch(h.pitch, &set.transpose, host_trans, src_trans);

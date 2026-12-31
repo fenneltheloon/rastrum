@@ -759,6 +759,11 @@ style_group!(PositionStyle, "position", "Positions", "Position marks, `#position
     style: String = s("roman"); "`roman` (III) or `ordinal` (3rd pos.)."
 });
 
+style_group!(ExtensionStyle, "extension", "Double bass extension", "The marks of a double bass's extension, `#extension(d)` and `#extension(auto)`. Their text is the `extension` element." {
+    style: String = s("circled"); "`circled` (the note the string is set to, in a circle), `x` (xD) or `open-closed` (xO where the extension is open and xC where it is closed at E, for extensions with a single closer or a machine)."
+    rest: f64 = 1.0; "The shortest rest, in quarter notes, that `#extension(auto)` places a change in."
+});
+
 style_group!(BarreStyle, "barre", "Barré", "Barré lines, `#barre(5)[ … ]`. Their text is the `barre` element." {
     label: String = s("C"); "The letter before the fret: `C` (ceja), `B` or `CB`."
     line: String = s("dashed"); "The line over the music: `dashed` or `solid`."
@@ -873,6 +878,7 @@ pub struct Style {
     pub pluck: PluckStyle,
     pub string_number: StringNumberStyle,
     pub position: PositionStyle,
+    pub extension: ExtensionStyle,
     pub barre: BarreStyle,
     pub sul: SulStyle,
     pub hand: HandStyle,
@@ -937,6 +943,7 @@ impl Style {
             PluckStyle::group_doc(),
             StringNumberStyle::group_doc(),
             PositionStyle::group_doc(),
+            ExtensionStyle::group_doc(),
             BarreStyle::group_doc(),
             SulStyle::group_doc(),
             HandStyle::group_doc(),
@@ -1176,6 +1183,7 @@ const CATEGORY_OF_GROUP: &[(&str, Category)] = {
         ("pluck", Notation),
         ("string-number", Notation),
         ("position", Notation),
+        ("extension", Notation),
         ("barre", Notation),
         ("sul", Notation),
         ("hand", Notation),
@@ -1339,6 +1347,7 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("string-number.style", &["auto", "circled", "roman", "plain"]),
     ("string-number.placement", &["auto", "above", "below"]),
     ("position.style", &["roman", "ordinal"]),
+    ("extension.style", &["circled", "x", "open-closed"]),
     ("barre.label", &["C", "B", "CB"]),
     ("barre.line", &["dashed", "solid"]),
     ("sul.style", &["text", "roman"]),

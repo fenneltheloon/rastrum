@@ -205,6 +205,8 @@ Each line is explained in full on the page it links to, or in the guide.
   table.header([Syntax], [Meaning]),
   [`#line(dashed, end: arrow)[ … ]` / `c4 #line@n … e4 #endline@n` / `<c e g> #vline`],
   [a line over the music / a line from note to note, named to overlap / a vertical line beside a chord, see #cross-link("/guide/lines.typ")[Lines]],
+  [`#extension(d)` `#extension(auto)`],
+  [a double bass's extension: set to a note, or its changes placed in the rests, see #cross-link("/guide/fingering.typ", reference: <double-bass-extension>)[Double bass extension]],
   [`rh` `lh` `#position(3)` `#sul(g)[ … ]` `#barre(5)[ … ]`],
   [hand marks, positions, string and barré lines],
 )
