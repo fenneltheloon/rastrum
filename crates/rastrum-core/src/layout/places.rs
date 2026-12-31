@@ -143,6 +143,34 @@ impl Engraver<'_> {
         s.parts[st.part].staves.clone().find(same).unwrap_or(si)
     }
 
+    /// The two staves of its instrument that a mark in staff `si` at `t` goes
+    /// between: its own and the next, or for a staff that is not the first,
+    /// the one before. Each is the one that stands for its row (see
+    /// [`Self::row_lead`]). `None` if the system does not show both, or shows
+    /// another staff between them.
+    pub(super) fn gap_beside(&self, plan: &SystemPlan, si: usize, t: Frac) -> Option<(usize, usize)> {
+        let s = self.s;
+        let st = &s.staves[si];
+        let vis = &plan.around.vis;
+        let (first, last) = (self.units[plan.units.start].first, self.units[plan.units.end - 1].last);
+        let lead = |i: usize| if s.staves[i].ossia.is_some() { i } else { self.row_lead(i, first, last) };
+        let slot = |st: &Staff| st.place.as_ref().map(|x| x.slot);
+        let other = |&i: &usize| {
+            let o = &s.staves[i];
+            vis[i] && o.ossia.is_none() && slot(o) == slot(st) && there(o, t) && lead(i) != lead(si)
+        };
+        if st.ossia.is_some() {
+            return None;
+        }
+        let staves = s.parts[st.part].staves.clone();
+        let (a, b) = if st.place.as_ref().map_or(st.index_in_part, |p| p.row) == 0 {
+            (lead(si), lead((si + 1..staves.end).find(other)?))
+        } else {
+            (lead((staves.start..si).rev().find(other)?), lead(si))
+        };
+        (a < b && !(a + 1..b).any(|i| vis[i] && lead(i) == i)).then_some((a, b))
+    }
+
     /// Whether a staff shows a key signature at the start of measure `mi`: a
     /// change, or that of a staff that starts there.
     pub(super) fn shows_keys(&self, mi: usize) -> bool {

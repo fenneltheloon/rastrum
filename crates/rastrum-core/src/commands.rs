@@ -717,7 +717,7 @@ pub const COMMANDS: &[CommandDoc] = &[
             opt("pedals", "string | auto", "The pedals, `\"d c b | e f g a\"`, or `auto`."),
             named("show", "diagram | names | none", "How to print it; `none` changes the pedals silently. Default: a diagram for a full setting, names for a change (`pedals.opening`, `pedals.changes`)."),
             named("enclosure", "none | box | circle", "A frame round a change. Overrides `pedals.enclosure`."),
-            named("placement", "between | above | below", "Between the harp's staves (default), above the staff it is written in, or below it. Overrides `pedals.placement`."),
+            named("placement", "between | above | below", "Centred between the harp's staves (default), above the staff it is written in, or below it. Overrides `pedals.placement`."),
         ])
         .text("text").object(),
     C::new(&["levers"], "Harp and organ", Here,

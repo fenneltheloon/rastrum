@@ -2888,10 +2888,11 @@ impl<'a> Engraver<'a> {
             canvases.push(Some(c));
         }
 
-        // Dynamics lines between two staves, each on its own canvas: they are
-        // centred once the distance between the staves is known.
+        // Dynamics lines and harp pedals between two staves, each on its own
+        // canvas: they are centred once the distance between the staves is
+        // known.
         let extent = techniques::Extent { m_first, m_last, x0, x_end };
-        let mut between: Vec<Vec<Canvas>> = (0..staff_count).map(|_| vec![]).collect();
+        let mut between: Vec<Vec<Centred>> = (0..staff_count).map(|_| vec![]).collect();
         for si in (0..staff_count).filter(|&si| vis[si]) {
             for (vi, _) in s.staves[si].voices.iter().enumerate().filter(|(_, v)| v.dyn_line == Some(DynPlace::Between)) {
                 let c = self.draw_between(plan, si, vi, extent);
@@ -2899,14 +2900,40 @@ impl<'a> Engraver<'a> {
                     continue;
                 }
                 if (si + 1..staff_count).any(|i| vis[i] && lead[i] == i && s.staves[i].part == s.staves[si].part) {
-                    between[lead[si]].push(c);
+                    between[lead[si]].push(Centred { canvas: c, middle: DYNAMIC_MIDDLE, dy: 0.0, gap: MARK_GAP });
                 } else if let Some(own) = &mut canvases[lead[si]] {
                     // No staff to go between in this system: below its own.
                     let half = staff_half_height(&s.staves[si]) * self.staff_k(si);
-                    let y = between_bounds(&c, own, half, &Canvas::new(), 0.0).0.max(half + self.st.dynamics.staff_distance);
+                    let y = between_bounds(&c, own, half, &Canvas::new(), 0.0, MARK_GAP).0.max(half + self.st.dynamics.staff_distance);
                     own.append(c, 0.0, y);
                 }
             }
+        }
+        // Pedals after the dynamics, from left to right: where two would meet,
+        // the later one goes below.
+        let mut pedals: Vec<(f64, usize, Centred)> = vec![];
+        for si in (0..staff_count).filter(|&si| vis[si]) {
+            for (vi, v) in s.staves[si].voices.iter().enumerate().filter(|(_, v)| !v.cue) {
+                for (ei, e) in v.events.iter().enumerate().filter(|(_, e)| (m_first..=m_last).contains(&e.measure)) {
+                    let Some(p) = &e.harp_pedals else { continue };
+                    let Some((upper, _)) = self.pedal_gap(plan, si, e.time, p) else { continue };
+                    let mut c = Canvas::new();
+                    let x = self.ex(plan, si, vi, ei);
+                    let mut bottom = 0.0;
+                    let middle = self.draw_pedals(&mut c, (si, vi, ei), x, true, |_, r| {
+                        let y = bottom + r.extent.above;
+                        bottom = y + r.extent.below + 0.15;
+                        y
+                    });
+                    if !c.boxes.is_empty() {
+                        pedals.push((x, upper, Centred { canvas: c, middle: -middle, dy: p.tweak.as_ref().map_or(0.0, |t| t.dy), gap: PEDAL_GAP }));
+                    }
+                }
+            }
+        }
+        pedals.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (_, upper, p) in pedals {
+            between[upper].push(p);
         }
         // Each with its place, and how far it moves when the system is spread.
         let mut centred: Vec<(Canvas, f64, [f64; 2])> = vec![];
@@ -2943,22 +2970,17 @@ impl<'a> Engraver<'a> {
                     let ph = half_of(pi);
                     let mut dist = need.max(min_gap + ph + half);
                     let lines = if ps.part == st.part { std::mem::take(&mut between[pi]) } else { vec![] };
-                    // How near the staves a line can go: its middle from the
-                    // middle of the staff above (least) and below (most).
-                    let bounds: Vec<(f64, f64)> = lines.iter().map(|l| between_bounds(l, pc, ph, c, half)).collect();
-                    for (lo, hi) in &bounds {
-                        dist = dist.max(lo - hi);
-                    }
+                    let room = CentredRoom::new(&lines, pc, ph, c, half);
+                    dist = dist.max(room.least);
                     let share = self.spread_share(pi, si);
                     let least = self.st.staves.least_gap.min(min_gap) + ph + half;
-                    // (Dynamics between two staves need the room they have.)
+                    // (What is centred between two staves needs the room it has.)
                     let close = if share == 0.0 || !lines.is_empty() { 0.0 } else { dist - need.max(least) };
                     drop[si] = [drop[pi][0] + share, drop[pi][1] + close];
-                    for (l, (lo, hi)) in lines.into_iter().zip(bounds) {
-                        // Centred between the staves' outer lines. Hairpins
-                        // and letters are centred a little above the baseline.
-                        let y = ((ph + dist - half) / 2.0 + DYNAMIC_MIDDLE).clamp(lo, (dist + hi).max(lo));
-                        centred.push((l, mids[pi] + y, [drop[pi][0] + share / 2.0, drop[pi][1]]));
+                    // Centred between the staves' outer lines.
+                    let places = room.places(&lines, (ph + dist - half) / 2.0, dist);
+                    for (l, y) in lines.into_iter().zip(places) {
+                        centred.push((l.canvas, mids[pi] + y, [drop[pi][0] + share / 2.0, drop[pi][1]]));
                     }
                     mids[pi] + dist
                 }
@@ -5525,6 +5547,88 @@ impl<'a> Engraver<'a> {
         c
     }
 
+    /// Draw the harp pedals at an event: a diagram for a whole setting, note
+    /// names for a change. `at` gives the baseline of each line of it, from
+    /// the staff outwards. Returns the height of its middle: the line of a
+    /// diagram, or the middle of capital letters, so that marks side by side
+    /// line up whatever their accidentals.
+    fn draw_pedals(&self, c: &mut Canvas, (si, vi, ei): (usize, usize, usize), x: f64, below: bool, mut at: impl FnMut(&Canvas, PedalRoom) -> f64) -> f64 {
+        let Some(p) = &self.s.staves[si].voices[vi].events[ei].harp_pedals else { return 0.0 };
+        let ps = &self.st.pedals;
+        let show = texts::pedals_shown(p, ps);
+        let size = self.st.text.expression_size;
+        let scope = p.scope;
+        let from = c.boxes.len();
+        let mark = c.mark();
+        let mut middle = 0.0;
+        if let Some(t) = &p.text {
+            let e = Text { markup: true, ..Text::plain("harp-pedals", scope, t, size) }.extent();
+            let y = at(c, PedalRoom { x: (x, x + e.width), extent: e, above: e.above, lower: e.lower(size), nudge: 0.0 });
+            c.markup_in(scope, x, y, t, true, size, "start", "normal", "harp-pedals", "");
+            middle = y + (e.below - e.above) / 2.0;
+        } else if show == "diagram" && p.full() {
+            let k = 1.2 * ps.scale;
+            let h = 3.0 * k;
+            let w = 8.0 * k;
+            // A line of text of size `h` is between y - 0.75h and y + 0.25h.
+            let e = Extent::line(w, h);
+            let nudge = if below { 0.1 } else { 0.2 } - 0.25 * h;
+            let y = at(c, PedalRoom { x: (x, x + w), extent: e, above: e.above, lower: 0.0, nudge });
+            let base = y + 0.25 * h;
+            let mut gx = x;
+            for (i, step) in [1u8, 0, 6, 2, 3, 4, 5].into_iter().enumerate() {
+                if i == 3 {
+                    c.glyph_scaled("harpPedalDivider", gx, base, k, k);
+                    gx += k;
+                }
+                let g = match p.pedals[step as usize] {
+                    Some(-1) => "harpPedalRaised",
+                    Some(1) => "harpPedalLowered",
+                    _ => "harpPedalCentered",
+                };
+                c.glyph_scaled(g, gx, base, k, k);
+                gx += k;
+            }
+            middle = base - h / 2.0;
+        } else if show != "none" {
+            let lines = texts::pedal_names(p, ps);
+            let enc = p.enclosure.as_deref().unwrap_or(ps.enclosure.as_str());
+            // Lines stack outwards from the staff: the inner one first.
+            let order: Vec<&String> = if below { lines.iter().collect() } else { lines.iter().rev().collect() };
+            let mut ys = vec![];
+            for t in order {
+                let e = Text::plain("harp-pedals", scope, t, size).enclosed(enc).extent();
+                let pad = if enc == "none" { 0.0 } else { 0.5 };
+                let (xa, xb) = (x - pad, x + e.width + pad);
+                let framed = Extent { width: xb - xa, above: e.above + 0.75 * pad, below: e.below + 0.25 * pad };
+                let y = at(c, PedalRoom { x: (xa, xb), extent: framed, above: e.above, lower: e.lower(size), nudge: pad });
+                if enc == "none" {
+                    c.text_in(scope, x, y, t.clone(), size, "start", "normal", "harp-pedals");
+                } else {
+                    c.enclosed_text(scope, x, y, t.clone(), size, "start", "normal", "harp-pedals", enc, 0.12, 0.35);
+                }
+                ys.push(y);
+            }
+            if let (Some(a), Some(b)) = (ys.first(), ys.last()) {
+                middle = (a + b) / 2.0 - size * 0.33;
+            }
+        }
+        c.adjust(&mark, p.tweak.as_deref(), None);
+        c.link_to(from, (si, vi, ei), Drawn::HarpPedals);
+        middle
+    }
+
+    /// `between`, `above` or `below`: where a pedal setting goes.
+    fn pedal_placement<'p>(&'p self, p: &'p crate::model::HarpPedals) -> &'p str {
+        p.placement.as_deref().unwrap_or(&self.st.pedals.placement)
+    }
+
+    /// The two staves that a pedal setting in staff `si` at `t` is centred
+    /// between, if it goes between staves and the system shows both.
+    fn pedal_gap(&self, plan: &SystemPlan, si: usize, t: Frac, p: &crate::model::HarpPedals) -> Option<(usize, usize)> {
+        if matches!(self.pedal_placement(p), "above" | "below") { None } else { self.gap_beside(plan, si, t) }
+    }
+
     // ── annotations ─────────────────────────────────────────────────────
     #[allow(clippy::too_many_arguments)]
     fn draw_annotations(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, m_first: usize, m_last: usize, x0: f64, x_end: f64, is_top: bool, is_bottom: bool, system_symbols: [bool; 3]) {
@@ -5949,8 +6053,8 @@ impl<'a> Engraver<'a> {
             }
         }
 
-        // Harp pedals: a diagram for a whole setting, note names for a change,
-        // between the harp's staves; and drawbar settings above the staff.
+        // Harp pedals above or below the staff (those between two staves are
+        // drawn with the system); and drawbar settings above the staff.
         for (vi, v) in st.voices.iter().enumerate() {
             if v.cue {
                 continue;
@@ -5960,66 +6064,18 @@ impl<'a> Engraver<'a> {
                     continue;
                 }
                 let x = self.ex(plan, si, vi, ei);
-                if let Some(p) = &e.harp_pedals {
-                    let ps = &sty.pedals;
-                    let place = p.placement.as_deref().unwrap_or(ps.placement.as_str());
-                    let below = match place {
+                if let Some(p) = e.harp_pedals.as_ref().filter(|p| self.pedal_gap(plan, si, e.time, p).is_none()) {
+                    let below = match self.pedal_placement(p) {
                         "above" => false,
                         "below" => true,
+                        // Between, with no other staff shown.
                         _ => st.place.as_ref().map_or(st.index_in_part, |p| p.row) == 0,
                     };
-                    let show = texts::pedals_shown(p, ps);
-                    let size = ts.expression_size;
-                    let scope = p.scope;
-                    let from = c.boxes.len();
-                    let mark = c.mark();
-                    if let Some(t) = &p.text {
-                        let e = Text { markup: true, ..Text::plain("harp-pedals", scope, t, size) }.extent();
-                        let x1 = x + e.width;
-                        let y = if below { clear(x, x1, e, below_at(c, x, x1, e.above), false) } else { clear(x, x1, e, above_at(c, x, x1, e.lower(size)), true) };
-                        c.markup_in(scope, x, y, t, true, size, "start", "normal", "harp-pedals", "");
-                    } else if show == "diagram" && p.full() {
-                        let k = 1.2 * ps.scale;
-                        let h = 3.0 * k;
-                        let w = 8.0 * k;
-                        // `clear` places a line of text of size `h` between y - 0.75h and y + 0.25h.
-                        let e = Extent::line(w, h);
-                        let y = if below { clear(x, x + w, e, below_at(c, x, x + w, e.above) - 0.25 * h + 0.1, false) } else { clear(x, x + w, e, above_at(c, x, x + w, 0.0) + 0.25 * h - 0.2, true) };
-                        let base = y + 0.25 * h;
-                        let mut gx = x;
-                        for (i, step) in [1u8, 0, 6, 2, 3, 4, 5].into_iter().enumerate() {
-                            if i == 3 {
-                                c.glyph_scaled("harpPedalDivider", gx, base, k, k);
-                                gx += k;
-                            }
-                            let g = match p.pedals[step as usize] {
-                                Some(-1) => "harpPedalRaised",
-                                Some(1) => "harpPedalLowered",
-                                _ => "harpPedalCentered",
-                            };
-                            c.glyph_scaled(g, gx, base, k, k);
-                            gx += k;
-                        }
-                    } else if show != "none" {
-                        let lines = texts::pedal_names(p, ps);
-                        let enc = p.enclosure.as_deref().unwrap_or(ps.enclosure.as_str());
-                        // Lines stack outwards from the staff: the inner one first.
-                        let order: Vec<&String> = if below { lines.iter().collect() } else { lines.iter().rev().collect() };
-                        for t in order {
-                            let e = Text::plain("harp-pedals", scope, t, size).enclosed(enc).extent();
-                            let pad = if enc == "none" { 0.0 } else { 0.5 };
-                            let (xa, xb) = (x - pad, x + e.width + pad);
-                            let framed = Extent { width: xb - xa, above: e.above + 0.75 * pad, below: e.below + 0.25 * pad };
-                            let y = if below { clear(xa, xb, framed, below_at(c, xa, xb, e.above) + pad, false) } else { clear(xa, xb, framed, above_at(c, xa, xb, e.lower(size)) - pad, true) };
-                            if enc == "none" {
-                                c.text_in(scope, x, y, t.clone(), size, "start", "normal", "harp-pedals");
-                            } else {
-                                c.enclosed_text(scope, x, y, t.clone(), size, "start", "normal", "harp-pedals", enc, 0.12, 0.35);
-                            }
-                        }
-                    }
-                    c.adjust(&mark, p.tweak.as_deref(), None);
-                    c.link_to(from, (si, vi, ei), Drawn::HarpPedals);
+                    self.draw_pedals(c, (si, vi, ei), x, below, |c, r| {
+                        let (xa, xb) = r.x;
+                        let y = if below { below_at(c, xa, xb, r.above) + r.nudge } else { above_at(c, xa, xb, r.lower) - r.nudge };
+                        clear(xa, xb, r.extent, y, !below)
+                    });
                 }
                 // The levers of a lever harp, as names.
                 if let Some(l) = &e.levers {
@@ -6641,18 +6697,98 @@ fn notes_under(st: &Staff, (from, to, o): (Frac, Frac, i8)) -> impl Iterator<Ite
 /// How far the middle of dynamics and hairpins is above their baseline.
 const DYNAMIC_MIDDLE: f64 = 0.55;
 
-/// The least distance of a line of dynamics `l` between two staves from the
+/// The least distance between marks centred between two staves, and of
+/// dynamics there from the staves' music.
+const MARK_GAP: f64 = 0.5;
+
+/// The least distance of harp pedals between two staves from the staves'
+/// music, as for a text beside a staff.
+const PEDAL_GAP: f64 = 0.8;
+
+/// The least distance of marks `l` between two staves from the
 /// middle of the upper one, and the most (negative) from the middle of the
 /// lower one, clear of what each staff draws (`upper`, `lower`) where the
-/// marks are and of its outer line (`upper_half`, `lower_half`).
-fn between_bounds(l: &Canvas, upper: &Canvas, upper_half: f64, lower: &Canvas, lower_half: f64) -> (f64, f64) {
-    const GAP: f64 = 0.5;
+/// marks are and of its outer line (`upper_half`, `lower_half`) by `gap`.
+fn between_bounds(l: &Canvas, upper: &Canvas, upper_half: f64, lower: &Canvas, lower_half: f64, gap: f64) -> (f64, f64) {
     l.boxes.iter().fold((f64::NEG_INFINITY, f64::INFINITY), |(lo, hi), b| {
-        let (x0, x1) = (b[0] - GAP, b[2] + GAP);
+        let (x0, x1) = (b[0] - MARK_GAP, b[2] + MARK_GAP);
         let bottom = upper.bottom_over(x0, x1).max(upper_half);
         let top = lower.top_over(x0, x1).min(-lower_half);
-        (lo.max(bottom + GAP - b[1]), hi.min(top - GAP - b[3]))
+        (lo.max(bottom + gap - b[1]), hi.min(top - gap - b[3]))
     })
+}
+
+/// What is centred between two staves.
+struct Centred {
+    canvas: Canvas,
+    /// How far down from the middle of the gap its own zero goes.
+    middle: f64,
+    /// The least distance from the staves and what they draw.
+    gap: f64,
+    /// How far its adjustment moved it (`dy`): from its place, not into it.
+    dy: f64,
+}
+
+/// The room for what is centred between two staves.
+struct CentredRoom {
+    /// How near the staves each can go: its zero from the middle of the staff
+    /// above (least) and of the staff below (most), with room for the others.
+    bounds: Vec<(f64, f64)>,
+    /// The least distance between the middles of the staves.
+    least: f64,
+}
+
+impl CentredRoom {
+    fn new(marks: &[Centred], upper: &Canvas, upper_half: f64, lower: &Canvas, lower_half: f64) -> CentredRoom {
+        let mut bounds: Vec<(f64, f64)> = marks
+            .iter()
+            .map(|m| between_bounds(&m.canvas, upper, upper_half, lower, lower_half, m.gap))
+            .zip(marks)
+            .map(|((lo, hi), m)| (lo + m.dy, hi + m.dy))
+            .collect();
+        for j in 0..marks.len() {
+            for i in 0..j {
+                bounds[j].0 = bounds[j].0.max(bounds[i].0 + below_mark(&marks[i], &marks[j]));
+            }
+        }
+        for i in (0..marks.len()).rev() {
+            for j in i + 1..marks.len() {
+                bounds[i].1 = bounds[i].1.min(bounds[j].1 - below_mark(&marks[i], &marks[j]));
+            }
+        }
+        let least = bounds.iter().map(|(lo, hi)| lo - hi).fold(f64::NEG_INFINITY, f64::max);
+        CentredRoom { bounds, least }
+    }
+
+    /// Where the zero of each goes, from the middle of the staff above, with
+    /// the middle of the gap at `middle` and the staves `dist` apart.
+    fn places(&self, marks: &[Centred], middle: f64, dist: f64) -> Vec<f64> {
+        let mut ys: Vec<f64> = vec![];
+        for (j, (m, (lo, hi))) in marks.iter().zip(&self.bounds).enumerate() {
+            let lo = (0..j).map(|i| ys[i] + below_mark(&marks[i], m)).fold(*lo, f64::max);
+            ys.push((middle + m.middle).clamp(lo, (dist + hi).max(lo)));
+        }
+        ys
+    }
+}
+
+/// How far the zero of `b` must be below that of `a` to clear it (`-inf` where
+/// they are not over one another).
+fn below_mark(a: &Centred, b: &Centred) -> f64 {
+    between_bounds(&b.canvas, &a.canvas, f64::NEG_INFINITY, &Canvas::new(), 0.0, MARK_GAP).0 + b.dy - a.dy
+}
+
+/// The room a line of harp pedals asks for, to be given a baseline.
+struct PedalRoom {
+    /// Its left and right edge.
+    x: (f64, f64),
+    extent: Extent,
+    /// How far it reaches above its baseline, without a frame.
+    above: f64,
+    /// See [`Extent::lower`].
+    lower: f64,
+    /// How much further from the staff than a text it goes.
+    nudge: f64,
 }
 
 /// Whether the marks of voice `v` go below its staff, where the staff's own
@@ -7988,6 +8124,57 @@ mod tests {
         // Low notes above it push it down, and the staves apart.
         let (low, rest) = gaps("#clef(treble) c,,1", "c1");
         assert!(low > rest + 0.5 && low + rest > above + below, "{low} {rest}");
+    }
+
+    /// The distances of each pedal mark from the harp's outer lines above and
+    /// below it, and its box, by its place in the music.
+    fn pedal_gaps(src: &str) -> Vec<(f64, f64, [f64; 4])> {
+        let out = crate::engrave(src, &crate::Options::default()).unwrap();
+        let sys = &out.systems[0];
+        let mut boxes: Vec<[f64; 4]> = sys.links.iter().filter(|l| l.what == crate::render::Drawn::HarpPedals).map(|l| l.bbox).collect();
+        boxes.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        boxes.into_iter().map(|b| (b[1] - sys.staves[0] - 2.0, sys.staves[1] - 2.0 - b[3], b)).collect()
+    }
+
+    #[test]
+    fn harp_pedals_centred_between_staves() {
+        let harp = |upper: &str, lower: &str| pedal_gaps(&format!("#part(harp)[ #staff[ {upper} ] #staff[ {lower} ] ]"));
+        const SET: &str = "#pedals(\"d c b | e f g a\")";
+        // Written in either staff, the diagram is in the same place.
+        let a = harp(&format!("{SET} c''1"), "c1")[0];
+        let b = harp("c''1", &format!("{SET} c1"))[0];
+        assert!((a.0 - a.1).abs() < 0.05, "{a:?}");
+        assert!((a.0 - b.0).abs() < 1e-6 && (a.1 - b.1).abs() < 1e-6, "{a:?} {b:?}");
+        // Names are centred too, stacked or not.
+        for style in ["", "#set pedals(stack: feet)\n", "#set pedals(enclosure: box)\n"] {
+            let src = format!("{style}#part(harp)[ #staff[ {SET} c''1 | #pedals(\"cs fs\") cs''1 ] #staff[ c1 | e1 ] ]");
+            let g = pedal_gaps(&src)[1];
+            assert!((g.0 - g.1).abs() < 0.7, "{style} {g:?}");
+        }
+        // Low notes above push it down, and the staves apart.
+        let low = harp(&format!("#clef(treble) {SET} c,,1"), "c1")[0];
+        assert!(low.0 > low.1 + 0.5 && low.0 + low.1 > a.0 + a.1, "{low:?}");
+        // Above or below its own staff when asked.
+        assert!(harp(&format!("{} c''1", SET.replace(')', ", placement: above)")), "c1")[0].0 < -4.0);
+        // Moved from there by its own adjustment.
+        let moved = harp(&format!("{} c''1", SET.replace(')', ", dy: 1)")), "c1")[0];
+        assert!((moved.0 - a.0 - 1.0).abs() < 1e-6, "{moved:?}");
+    }
+
+    #[test]
+    fn harp_pedals_clear_one_another_and_the_dynamics() {
+        // A change right after the diagram goes below it.
+        let g = pedal_gaps("#part(harp)[ #staff[ #pedals(\"d c b | e f g a\") c''8 #pedals(\"fs\") d e f g2 ] #staff[ c1 ] ]");
+        assert!(g[1].2[0] < g[0].2[2] && g[1].2[1] > g[0].2[3], "{g:?}");
+        assert!(g[1].1 > 0.4, "{g:?}");
+        // So does a diagram under a dynamics line.
+        let src = "#part(harp)[ #staff[ #pedals(\"d c b | e f g a\") c''1 ] #dynamics[ 2-< 2-! ] #staff[ c1 ] ]";
+        let out = crate::engrave(src, &crate::Options::default()).unwrap();
+        let find = |f: fn(&crate::render::Drawn) -> bool| out.systems[0].links.iter().find(|l| f(&l.what)).unwrap().bbox;
+        let hairpin = find(|w| matches!(w, crate::render::Drawn::Hairpin(_)));
+        let pedals = find(|w| *w == crate::render::Drawn::HarpPedals);
+        assert!(pedals[1] > hairpin[3], "{pedals:?} {hairpin:?}");
+        assert!(pedals[3] < out.systems[0].staves[1] - 2.0);
     }
 
     #[test]
