@@ -176,6 +176,8 @@ Each line is explained in full on the page it links to, or in the guide.
   [fingering, placed by the instrument / above / below; its meaning depends on the instrument, see #cross-link("/guide/fingering.typ")[Fingering]],
   [`c1-4-3` `c1-43`],
   [finger substitution on a held note],
+  [`c4-/1` `<c e>4-/1/2`],
+  [the finger with the line of a shift or guide finger before it, see #cross-link("/guide/fingering.typ", reference: <shifts>)[Shifts and guide fingers]],
   [`<c-1 e-3 g-5>4` `<c e g>4-135`],
   [fingering on each chord note / after the chord, lowest first],
   [`c4-13` `c4-t1`],

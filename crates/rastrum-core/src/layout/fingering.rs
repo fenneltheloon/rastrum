@@ -7,11 +7,11 @@
 //! convention) stand in a column left of the accidentals and widen the note's
 //! space like an accidental.
 
-use super::{markup_style, Engraver, Shape};
+use super::{markup_style, Engraver, Shape, SystemPlan};
 use crate::fingering::{Finger, Part, Side};
 use crate::glyphs::glyph;
 use crate::model::{Dir, Event};
-use crate::render::{markup_plain, text_width, Canvas};
+use crate::render::{markup_plain, text_width, Canvas, Drawn};
 use crate::tweak;
 
 /// One piece of a fingering row: text or a glyph, and its width.
@@ -19,6 +19,13 @@ enum Piece {
     Text(String),
     Glyph(&'static str, f64),
 }
+
+/// Room between a shift line and the fingerings beside it, and half the
+/// height it rises or falls by.
+const SHIFT_GAP: f64 = 0.2;
+const SHIFT_LEAN: f64 = 0.35;
+/// The longest line from one fingering to the next with `shift: auto`.
+const SHIFT_NEAR: f64 = 4.5;
 
 /// Cap height of fingering digits, as a share of the text size.
 const CAP: f64 = 0.72;
@@ -122,7 +129,7 @@ impl Engraver<'_> {
         e.heads
             .iter()
             .flat_map(|h| h.fingers.iter().filter(|f| f.side == Side::Left && f.diagram.is_none()))
-            .map(|f| self.finger_extent(f).0)
+            .map(|f| self.finger_extent(f).0 + if f.shift.is_some() { self.st.fingering.shift_length + SHIFT_GAP } else { 0.0 })
             .fold(0.0, f64::max)
     }
 
@@ -133,6 +140,56 @@ impl Engraver<'_> {
             .flat_map(|h| h.fingers.iter().filter(|f| f.side == Side::Right && f.diagram.is_none()))
             .map(|f| self.finger_extent(f).0)
             .fold(0.0, f64::max)
+    }
+
+    /// How far the lines before the fingerings over and under a note reach to
+    /// the left of its middle (0 if none).
+    pub(super) fn shift_room(&self, e: &Event) -> f64 {
+        let fingers = e.heads.iter().flat_map(|h| &h.fingers).filter(|f| f.shift.is_some() && !matches!(f.side, Side::Left));
+        fingers.map(|f| self.finger_extent(f).0 / 2.0 + SHIFT_GAP + self.st.fingering.shift_length).fold(0.0, f64::max)
+    }
+
+    /// Draw the lines of a staff's shifts and guide fingers: from the
+    /// fingering before, where that is near, and otherwise a short one that
+    /// leans the way the pitch goes.
+    pub(super) fn draw_shifts(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, m_first: usize, m_last: usize) {
+        let st = &self.st.fingering;
+        let at = self.finger_at.borrow();
+        for (vi, v) in self.s.staves[si].voices.iter().enumerate() {
+            let shown = |ei: usize| (m_first..=m_last).contains(&v.events[ei].measure);
+            for (ei, e) in v.events.iter().enumerate().filter(|(ei, _)| shown(*ei)) {
+                for (hi, h) in e.heads.iter().enumerate() {
+                    for (fi, f) in h.fingers.iter().enumerate() {
+                        let (Some(shift), Some(&[x, _, y])) = (f.shift, at.get(&((si, vi, ei), hi, fi))) else { continue };
+                        let end = x - SHIFT_GAP;
+                        let rise = f64::from(shift.rise);
+                        let before = shift.from.filter(|_| st.shift != "short" && ei > 0 && shown(ei - 1)).and_then(|(hj, fj)| {
+                            let &[_, right, y0] = at.get(&((si, vi, ei - 1), hj, fj))?;
+                            let old = v.events[ei - 1].heads.get(hj)?.fingers.get(fj)?;
+                            // A fingering left of its note: from the other
+                            // side of the note.
+                            let x0 = if old.side == Side::Left {
+                                let sh = &self.shapes[si][vi][ei - 1];
+                                let head = sh.head_dx.iter().fold(0.0, |a: f64, b| a.max(*b)) + sh.head_w;
+                                let dots = if v.events[ei - 1].dots > 0 { sh.dot_x + 0.5 * v.events[ei - 1].dots as f64 } else { 0.0 };
+                                self.ex(plan, si, vi, ei - 1) + head.max(dots)
+                            } else {
+                                right
+                            };
+                            let (x0, room) = (x0 + SHIFT_GAP, end - x0 - SHIFT_GAP);
+                            let near = st.shift == "line" || room <= SHIFT_NEAR;
+                            // Level fingerings make it lean; one that would
+                            // go against the pitch says the wrong thing.
+                            let up = y0 - y;
+                            let lean = if up.abs() < 2.0 * SHIFT_LEAN { SHIFT_LEAN * rise } else { 0.0 };
+                            (room >= 0.5 && near && (lean != 0.0 || up * rise >= 0.0)).then(|| if lean == 0.0 { ((x0, y0), (end, y)) } else { ((x0, y + lean), (end, y - lean)) })
+                        });
+                        let (a, b) = before.unwrap_or(((end - st.shift_length, y + SHIFT_LEAN * rise), (end, y - SHIFT_LEAN * rise)));
+                        c.linked((si, vi, ei), Drawn::Event, |c| c.line(a.0, a.1, b.0, b.1, st.shift_thickness));
+                    }
+                }
+            }
+        }
     }
 
     /// Draw one row of a fingering, centred on `cx`, its baseline at `y`.
@@ -228,22 +285,29 @@ impl Engraver<'_> {
             }
         };
         // Above: from the lowest note up, so the highest note's are on top.
-        for h in &e.heads {
-            for f in h.fingers.iter().filter(|f| f.diagram.is_none() && side_of(f) == Side::Above) {
-                top = self.draw_finger_at(c, f, cx, top - stack_gap, true);
+        let note = |hi: usize, fi: usize, f: &Finger, x: f64, y: f64| {
+            let w = self.finger_extent(f).0;
+            self.finger_at.borrow_mut().insert((self.cur.get(), hi, fi), [x - w / 2.0, x + w / 2.0, y]);
+        };
+        for (hi, h) in e.heads.iter().enumerate() {
+            for (fi, f) in h.fingers.iter().enumerate().filter(|(_, f)| f.diagram.is_none() && side_of(f) == Side::Above) {
+                let edge = top - stack_gap;
+                top = self.draw_finger_at(c, f, cx, edge, true);
+                note(hi, fi, f, cx, (edge + top) / 2.0);
             }
         }
-        for h in e.heads.iter().rev() {
-            for f in h.fingers.iter().filter(|f| f.diagram.is_none() && side_of(f) == Side::Below) {
-                bottom = self.draw_finger_at(c, f, cx, bottom + stack_gap, false);
+        for (hi, h) in e.heads.iter().enumerate().rev() {
+            for (fi, f) in h.fingers.iter().enumerate().filter(|(_, f)| f.diagram.is_none() && side_of(f) == Side::Below) {
+                let edge = bottom + stack_gap;
+                bottom = self.draw_finger_at(c, f, cx, edge, false);
+                note(hi, fi, f, cx, (edge + bottom) / 2.0);
             }
         }
         // Beside the note: centred on each notehead, nudged apart in chords.
         for (side, x_edge) in [(Side::Left, x + sh.finger_left), (Side::Right, x + sh.finger_right)] {
             let mut last: Option<f64> = None;
             for (i, h) in e.heads.iter().enumerate() {
-                let _ = i;
-                for f in h.fingers.iter().filter(|f| f.side == side && f.diagram.is_none()) {
+                for (fi, f) in h.fingers.iter().enumerate().filter(|(_, f)| f.side == side && f.diagram.is_none()) {
                     let size = self.finger_size(f);
                     let (fw, fh) = self.finger_extent(f);
                     let mut base = super::ypos(h.pos) + fh / 2.0;
@@ -252,6 +316,7 @@ impl Engraver<'_> {
                     }
                     last = Some(base);
                     let fx = if side == Side::Left { x_edge - fw / 2.0 } else { x_edge + fw / 2.0 };
+                    note(i, fi, f, fx, base - fh / 2.0);
                     let rows = self.finger_rows(f, size);
                     if let Some(row) = rows.first() {
                         let bl = if f.circled { base - fh / 2.0 + size * 0.33 } else { base };

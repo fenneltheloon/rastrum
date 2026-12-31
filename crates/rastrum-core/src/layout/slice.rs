@@ -179,6 +179,7 @@ impl Slice<'_> {
             hs: st.notes.notehead_scale,
             cur: Default::default(),
             finger_edges: Default::default(),
+            finger_at: Default::default(),
             chords,
             system_chord_bass,
             system_analysis,

@@ -537,7 +537,7 @@ division, `#stop-jamb` the stops of one, `#stops` needs stops to add or take off
 E0207, "fingering does not fit", r##"A fingering written after a chord gives one finger per note, lowest note
 first, so it needs as many fingers as the chord has notes. A substitution (a
 change of finger on a held note, `4-3`) inside a chord is written on its own
-pitch. Organ pedal marks (`t` toe, `h` heel) need a side: `^` above the note for
+pitch, and the line of a shift (`-/1`) goes before its first finger only. Organ pedal marks (`t` toe, `h` heel) need a side: `^` above the note for
 the right foot, `_` below it for the left. A woodwind diagram names each hole
 and key once, with one `|` between the hands, and only holes that the
 instrument has. Without a text it is the note's basic fingering, which a note
@@ -707,7 +707,8 @@ that needs it (with `pedals.auto-changes`) cannot be made.
 "##;
 W0013, "unusual fingering", r##"A fingering that the instrument does not use: a finger above 5 on a keyboard,
 above 4 on a bowed string or a harp, a thumb on violin, right-hand fingers on
-an instrument that is not plucked, a key in a fingering diagram that the
+an instrument that is not plucked, a shift line (`c4-/1`) on an instrument
+without strings, a key in a fingering diagram that the
 instrument does not have in that hand. It is printed as written.
 
 ```rastrum

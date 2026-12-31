@@ -19,6 +19,8 @@ engraving practice (Gould, #emph[Behind Bars]). One syntax covers them all.
   [finger 3 above / below the note],
   [`c1-4-3` or `c1-43`],
   [a substitution on a held note, printed 4⁀3],
+  [`c4-/1`],
+  [on strings: finger 1, with a line for the shift to it],
   [`<c-1 e-3 g-5>4`],
   [one finger on each note of a chord],
   [`<c e g>4-135` or `<c e g>4-1-3-5`],
@@ -89,6 +91,9 @@ and `#position(3)` prints a position.
 #part(violin)[ a4-0 b-1 c-2 d-3 | #position(3) d4-1 e-2 f-3 g-4 | g,4v4 av4-1 bv4-2 c-3 | #sul(g)[ d2-3 e-4 ] |. ]
 ```
 
+A `/` before the finger draws the line of a shift, `e'4-/1`: see
+#cross-link("/guide/fingering.typ", reference: <shifts>)[Shifts and guide fingers].
+
 Cello and double bass have thumb position: `-t` prints the thumb-position sign
 on a note (a circle on a stem), and `#position(thumb)` prints #emph[thumb pos.] for a
 passage. Many editions write the thumb as `T` or `+` instead:
@@ -120,6 +125,35 @@ Fingering and tablature work together. `-0` asks for the note on an open string
 when one sounds it, and `#barre(5)[ … ]` prints C V over the music and steers the
 choice of frets to the fifth fret, like `#position(fret: 5)`. `#position(5)`
 prints V and steers the same way; `#position(fret: 5)` steers without printing.
+
+= Shifts and guide fingers
+<shifts>
+On bowed and fretted instruments, `/` before a finger shows that the hand shifts
+to it, or that a guide finger stays on its string: `c4-/1`, `c4^/1`, `c4_/1`.
+After a chord it goes before each finger that has a line, `<c e>4-/1/2` or
+`<c e>4-1/2`.
+
+```rastrum
+#time(4/4)
+#part(violin)[ d8-1 e-/1 f-2 g-3 a4-1 e'-/1 | d4-3 g,-/1 a2-2 |. ]
+#part(guitar)[
+  #tab(show: notation)
+  e8-1 g-/1 a-3 g-1 <e c'>4-12 <g ef'>-/1/2 | a4-1 c-3 g-/1 r |.
+]
+```
+
+The line leans the way the pitch goes. It joins the two fingerings where they
+are near each other, and otherwise is a short line before the second, which is
+also what it is at the start of a system and after a note without a fingering.
+On a fretted instrument the pitch it goes by is that of the last note the same
+finger played, for a guide finger may rest while others play; elsewhere it is
+the note before.
+
+`#set fingering(shift: short)` always gives the short line, and `shift: line`
+joins the fingerings at any distance. `shift-length` and `shift-thickness` set
+its size. For a slide that is heard, write
+#cross-link("/guide/tablature.typ", reference: <playing-techniques>)[a glissando or slide]
+between the notes instead.
 
 = Brass
 <brass>
@@ -276,7 +310,7 @@ and the other pitched percussion take mallet numbers 1–4 and sticking `R` and
 `#fingering[…]` (or `#finger[…]`) prints anything as a fingering. It attaches
 like the shorthand, `c4-#finger[…]`, `c4^#finger[…]`, `c4_#finger[…]`, and
 takes `placement` (`auto`, `above`, `below`, `left`, `right`), `editorial: true`
-for an editor's suggestion in parentheses, and Typst `text()` arguments.
+for an editor's suggestion in parentheses, `shift: true` for a shift line, and Typst `text()` arguments.
 
 = Styling
 <styling>
@@ -288,7 +322,7 @@ rules reach:
   table.header([Element], [Covers], [Settings]),
   [`fingering`],
   [fingers, substitutions, valves, positions, sticking],
-  [`placement`, `size`, `gap`, `stack-gap`, `substitution`, `valves`, `editorial`, `thumb`],
+  [`placement`, `size`, `gap`, `stack-gap`, `substitution`, `valves`, `editorial`, `thumb`, `shift`, `shift-length`, `shift-thickness`],
   [`fingering-diagram`],
   [`#fingering-diagram("…")`],
   [`direction`, `placement`, `scale`, `gap`],
