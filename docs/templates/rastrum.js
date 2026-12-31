@@ -118,3 +118,13 @@ document.addEventListener("DOMContentLoaded", () => {
   watch.observe(header, { childList: true });
   box.addEventListener("focus", load);
 });
+
+// Bring the current page into view in the list of pages, which is long.
+document.addEventListener("DOMContentLoaded", () => {
+  const current = document.querySelector('.sidebar-content a[aria-current="page"]');
+  let pane = current?.parentElement;
+  while (pane && !/auto|scroll/.test(getComputedStyle(pane).overflowY)) pane = pane.parentElement;
+  if (!pane || pane === document.documentElement || pane === document.body) return;
+  const [at, box] = [current.getBoundingClientRect(), pane.getBoundingClientRect()];
+  if (at.bottom > box.bottom || at.top < box.top) pane.scrollTop += at.top - box.top - box.height / 3;
+});

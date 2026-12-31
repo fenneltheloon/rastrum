@@ -172,3 +172,4 @@ kbd {
 .toc .outline a { padding-inline-start: 0.5rem; }
 .toc .outline-item[style*="--depth: 1"] { margin-inline-start: 0.9rem; }
 .toc .outline-item[style*="--depth: 2"] { margin-inline-start: 1.8rem; }
+#searchresults a { color: var(--sl-color-text-accent); }
