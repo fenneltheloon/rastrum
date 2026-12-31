@@ -67,6 +67,8 @@ pub(super) fn fingers(n: Node, fretted: bool, tone: &mut Tone) {
                 Some(f) if f.starts_with('-') && !f.contains('#') => f.push_str(&format!("-{text}")),
                 _ => tone.fingering.push(format!("-{text}")),
             },
+            // An extension, `x2`.
+            "fingering" if !fretted && matches!(text.as_bytes(), [b'x', b'1'..=b'4']) => tone.fingering.push(format!("-{text}")),
             "fingering" if !text.is_empty() => tone.fingering.push(format!("-#finger[{}]", crate::write::markup(text))),
             "thumb-position" => tone.fingering.push("-t".into()),
             "pluck" if !text.is_empty() && text.chars().all(|c| "pimac".contains(c)) => tone.fingering.push(format!("+{text}")),

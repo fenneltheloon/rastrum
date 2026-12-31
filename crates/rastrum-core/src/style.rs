@@ -730,6 +730,7 @@ style_group!(FingeringStyle, "fingering", "Fingering", "Fingerings written with 
     valves: String = s("dash"); "Valve combinations on valved brass (`c4-13`): `dash` (1–3), `inline` (13), `plus` (1+3) or `stacked` (one above the other)."
     editorial: String = s("parens"); "Editorial fingerings (`#fingering(editorial: true)[2]`): in `parens` or `brackets`."
     thumb: String = s("symbol"); "How the thumb of cello and double bass thumb position (`c4-t`) prints: `symbol` (the thumb-position sign, a circle on a stem), `T` or `+`."
+    extension: String = s("x"); "What prints before a finger that the hand extends to (`c4-x2`), for example `x`, `×` or `ext.`."
     shift: String = s("auto"); "The line of a shift or guide finger (`c4-/1`): `auto` (from the fingering of the note before where that is near, and otherwise a short line before the finger), `line` (from the fingering before at any distance) or `short` (always a short line)."
     shift_length: f64 = 1.1; "Length of the short line."
     shift_thickness: f64 = 0.13; "Thickness of shift lines."

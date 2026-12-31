@@ -80,7 +80,7 @@ contexts:
           pop: true
         - include: arguments
         - include: content
-    - match: '(?<=[^\s(\[|])[\^_-]/?(?:\d+|[tT]\d*|[hRL])(?:(?:-/?|/)(?:\d+|[tT]\d*|[hRL]))*(?![A-Za-z0-9.])'
+    - match: '(?<=[^\s(\[|])[\^_-]/?(?:x?\d+|[tT]\d*|[hRL])(?:(?:-/?|/)(?:x?\d+|[tT]\d*|[hRL])|x\d+)*(?![A-Za-z0-9.])'
       scope: constant.numeric.fingering.rastrum
     - match: '(?<=[^\s(\[|])\+[pimacex1-5]+(?![A-Za-z0-9])'
       scope: constant.numeric.fingering.rastrum
@@ -115,7 +115,7 @@ contexts:
       captures:
         0: punctuation.definition.chord.begin.rastrum
       push:
-        - match: '(>)((?:128|64|32|16|8|4|2|1|0)(?!\d)\.*)?((?:[*>]|[\^_](?![\"]|#(?:markup|text|fingering|finger)\b|/?(?:\d+|[tT]\d*|[hRL])(?![A-Za-z0-9.])))*)|(?=[|\]])'
+        - match: '(>)((?:128|64|32|16|8|4|2|1|0)(?!\d)\.*)?((?:[*>]|[\^_](?![\"]|#(?:markup|text|fingering|finger)\b|/?(?:x?\d+|[tT]\d*|[hRL])(?![A-Za-z0-9.])))*)|(?=[|\]])'
           captures:
             1: punctuation.definition.chord.end.rastrum
             2: constant.numeric.duration.rastrum
@@ -149,7 +149,7 @@ contexts:
         - match: '(?<=\))|(?!\()'
           pop: true
         - include: arguments
-    - match: '(?<=\S)[\^_-]/?(?:\d+|[tT]\d*|[hRL])(?:(?:-/?|/)(?:\d+|[tT]\d*|[hRL]))*(?![A-Za-z0-9.])'
+    - match: '(?<=\S)[\^_-]/?(?:x?\d+|[tT]\d*|[hRL])(?:(?:-/?|/)(?:x?\d+|[tT]\d*|[hRL])|x\d+)*(?![A-Za-z0-9.])'
       scope: constant.numeric.fingering.rastrum
     - match: '(?<=\S)\+[pimacex1-5]+(?![A-Za-z0-9])'
       scope: constant.numeric.fingering.rastrum

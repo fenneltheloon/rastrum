@@ -182,7 +182,7 @@ module.exports = grammar({
     hairpin: _ => token.immediate(prec(3, /-[<>!](@[A-Za-z0-9_-]+)?/)),
     // `c4-d`, `c4-u`: down-bow, up-bow.
     bowing: _ => token.immediate(prec(3, /-[du]/)),
-    fingering: _ => token.immediate(prec(3, /([-^_]\/?[0-9tThRL][0-9]*(\/[0-9tThRL][0-9]*)*)+|\+[pimacex1-5]+/)),
+    fingering: _ => token.immediate(prec(3, /([-^_]\/?(x[0-9]|[0-9tThRL])[0-9]*((\/x?|x)[0-9tThRL][0-9]*)*)+|\+[pimacex1-5]+/)),
     articulation: _ => token.immediate(prec(1, /[*_>^.-]/)),
 
     number: _ => token(/[0-9]+(\.[0-9]+)?(pt|mm|cm|in|em|sp|deg|rad|%)?/),

@@ -337,6 +337,9 @@ pub struct Fingering {
     /// The signs written with a `/` before them (`-/1`), by their place in
     /// `signs`: a line shows the shift to that finger.
     pub shifts: Vec<usize>,
+    /// The signs written with an `x` before them (`-x2`), by their place in
+    /// `signs`: the hand extends to that finger.
+    pub extended: Vec<usize>,
     /// Written with `+`: the plucking (right) hand of a fretted instrument.
     pub pluck: bool,
     /// Written after a chord (`<c e g>4-135`): one finger per note.

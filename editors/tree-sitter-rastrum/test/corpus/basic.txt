@@ -741,10 +741,10 @@ Blocks of Typst
   (typst_block (typst_fence) (typst_fence)))
 
 ========================================
-Shift lines before fingers
+Shift lines and extensions before fingers
 ========================================
 
-#part(violin)[ c4-1 d-/1 <c e>4^/1/2 ]
+#part(violin)[ c4-1 d-/1 <c e>4^/1/2 e-x2 ]
 
 ----------------------------------------
 
@@ -764,5 +764,8 @@ Shift lines before fingers
         (note)
         (note)
         (chord_end))
+      (attachment
+        (fingering))
+      (note)
       (attachment
         (fingering)))))

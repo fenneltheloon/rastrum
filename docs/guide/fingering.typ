@@ -19,6 +19,8 @@ engraving practice (Gould, #emph[Behind Bars]). One syntax covers them all.
   [finger 3 above / below the note],
   [`c1-4-3` or `c1-43`],
   [a substitution on a held note, printed 4⁀3],
+  [`c4-x2`],
+  [on bowed strings: finger 2 in an extension, x2],
   [`c4-/1`],
   [on strings: finger 1, with a line for the shift to it],
   [`<c-1 e-3 g-5>4`],
@@ -102,6 +104,18 @@ passage. Many editions write the thumb as `T` or `+` instead:
 ```rastrum
 #time(4/4)
 #part(cello)[ c4-0 d-1 e-3 f-4 | #position(thumb) a'4-t b-1 <a e'>2-t3 |. ]
+```
+
+An `x` before a finger marks an extension, where the hand opens to reach a note
+without shifting: `fs4-x2` prints x2, for a forward extension to the second
+finger, and `-x1` an extension back to the first. In a chord it goes before the
+finger it belongs to, `<c g'>4-1x4`. Editions that write it another way can
+change what is printed before the finger with
+`#set fingering(extension: "ext.")` or `#set fingering(extension: "×")`.
+
+```rastrum
+#time(4/4)
+#part(cello)[ e4-1 fs-x2 gs-x4 a-0 | g-4 ef-x1 d2-0 | <ef, c'>2-x14 <d b'>-13 |. ]
 ```
 
 = Fretted instruments
@@ -322,7 +336,7 @@ rules reach:
   table.header([Element], [Covers], [Settings]),
   [`fingering`],
   [fingers, substitutions, valves, positions, sticking],
-  [`placement`, `size`, `gap`, `stack-gap`, `substitution`, `valves`, `editorial`, `thumb`, `shift`, `shift-length`, `shift-thickness`],
+  [`placement`, `size`, `gap`, `stack-gap`, `substitution`, `valves`, `editorial`, `thumb`, `extension`, `shift`, `shift-length`, `shift-thickness`],
   [`fingering-diagram`],
   [`#fingering-diagram("…")`],
   [`direction`, `placement`, `scale`, `gap`],

@@ -7635,6 +7635,22 @@ mod tests {
         assert!(engrave("#part(flute)[ c'''1-#fingering-diagram ]", &Options::default()).is_err());
     }
 
+    #[test]
+    fn wide_fingerings_clear_the_accidental() {
+        // The heights of the two fingerings `t` of the bar.
+        let y = |src: &str, t: &str| {
+            let e = engrave(src, &Options::default()).unwrap();
+            let ys: Vec<f64> = e.systems[0].texts.iter().filter(|x| x.text == t).map(|x| x.y).collect();
+            assert_eq!(ys.len(), 2);
+            (ys[0], ys[1])
+        };
+        // `x2` goes over the sharp; a narrow digit stays close to the note.
+        let (plain, sharp) = y("#part(cello)[ f4^x2 fs^x2 r2 ]", "x2");
+        assert!(sharp < plain - 0.3, "{plain} {sharp}");
+        let (plain, sharp) = y("#part(cello)[ f4^2 fs^2 r2 ]", "2");
+        assert_eq!(plain, sharp);
+    }
+
     /// The slanted lines of `src` with its digits, as (x1, y1, x2, y2).
     fn shift_lines(src: &str) -> Vec<[f64; 4]> {
         let svg = engrave(src, &Options::default()).unwrap().systems.iter().map(|s| s.svg.clone()).collect::<String>();

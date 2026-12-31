@@ -246,6 +246,9 @@ fn read_signs(f: &Fingering, cx: &Context, problems: &mut Vec<Problem>) -> Vec<R
     if !f.shifts.is_empty() && !matches!(kind, Kind::Bowed { .. } | Kind::Fretted | Kind::Other) {
         warn(problems, format!("shift lines (`/`) are for string instruments, not {}", cx.instrument), "write the finger without `/`, e.g. `c4-1`".into());
     }
+    if !f.extended.is_empty() && !matches!(kind, Kind::Bowed { .. } | Kind::Other) {
+        warn(problems, format!("extensions (`x`) are for bowed string instruments, not {}", cx.instrument), "write the finger without `x`, e.g. `c4-2`".into());
+    }
     for (i, s) in f.signs.iter().enumerate() {
         let first = out.len();
         match s {
@@ -305,6 +308,12 @@ fn read_signs(f: &Fingering, cx: &Context, problems: &mut Vec<Problem>) -> Vec<R
         }
         if let Some(r) = out.get_mut(first).filter(|_| f.shifts.contains(&i)) {
             r.shift = true;
+        }
+        if let Some(Read { part: Part::Text(t), .. }) = out.get_mut(first).filter(|_| f.extended.contains(&i)) {
+            let mark = &cx.style.fingering.extension;
+            // `x2`, but `ext. 2`.
+            let gap = if mark.chars().count() > 1 && !mark.ends_with(' ') { "\u{a0}" } else { "" };
+            t.insert_str(0, &format!("{mark}{gap}"));
         }
     }
     out
@@ -726,6 +735,19 @@ mod tests {
         assert_eq!(rises("#part(guitar)[ a'4-1 c,-3 d-/1 r ]"), vec![None, None, Some(-1)]);
         assert!(codes("#part(violin)[ c4-1-/3 r r2 ]").contains(&"E0207".to_string()));
         assert!(codes("#part(piano)[ c4-1 d-/1 r2 ]").contains(&"W0013".to_string()));
+    }
+
+    #[test]
+    fn extensions_print_a_mark_before_the_finger() {
+        let one = |s: &str| vec![s.to_string()];
+        assert_eq!(fingers("#part(cello)[ c4-1 e-x2 f^x4 d_/x1 ]"), vec![one("1"), one("x2"), one("x4"), one("x1")]);
+        assert_eq!(fingers("#part(cello)[ <c g'>2-1x4 <c g'>-x14 ]"), vec![vec!["1".to_string(), "x4".into()], vec!["x1".into(), "4".into()]]);
+        assert_eq!(fingers("#part(violin)[ <c-1 g'-x4>2 c-3-x4 ]"), vec![vec!["1".to_string(), "x4".into()], one("3/x4")]);
+        assert_eq!(fingers("#set fingering(extension: \"ext.\")\n#part(cello)[ c4-x2 ]"), vec![one("ext.\u{a0}2")]);
+        assert!(codes("#part(double-bass)[ c4-x4 r r2 ]").is_empty());
+        assert!(codes("#part(piano)[ c4-x4 r r2 ]").contains(&"W0013".to_string()));
+        // Not a finger.
+        assert!(build("#part(cello)[ c4-x r r2 ]").1.iter().any(|d| d.is_error()));
     }
 
     #[test]

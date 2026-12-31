@@ -27,6 +27,9 @@ const SHIFT_LEAN: f64 = 0.35;
 /// The longest line from one fingering to the next with `shift: auto`.
 const SHIFT_NEAR: f64 = 4.5;
 
+/// Room between a fingering and an accidental that it stands over.
+const ACC_GAP: f64 = 0.1;
+
 /// Cap height of fingering digits, as a share of the text size.
 const CAP: f64 = 0.72;
 
@@ -284,6 +287,17 @@ impl Engraver<'_> {
                 s => s,
             }
         };
+        // A wide one (`x2`, `4 3`) that would run into an accidental starts
+        // beyond it: the reach of the accidentals under it, above and below.
+        let asc = self.st.notes.accidental_scale * Self::k(e);
+        let clear = |f: &Finger| {
+            let left = cx - self.finger_extent(f).0 / 2.0;
+            let accs = e.heads.iter().zip(&sh.acc_dx).filter_map(|(h, dx)| Some((h, x + (*dx)?, glyph(super::acc_glyph(h.accidental?)))));
+            accs.filter(|(_, ax, g)| ax + g.width() * asc > left - 0.25).fold((f64::INFINITY, f64::NEG_INFINITY), |(t, b), (h, _, g)| {
+                let y = super::ypos(h.pos);
+                (t.min(y - g.bbox[3] * asc - ACC_GAP), b.max(y - g.bbox[1] * asc + ACC_GAP))
+            })
+        };
         // Above: from the lowest note up, so the highest note's are on top.
         let note = |hi: usize, fi: usize, f: &Finger, x: f64, y: f64| {
             let w = self.finger_extent(f).0;
@@ -291,14 +305,14 @@ impl Engraver<'_> {
         };
         for (hi, h) in e.heads.iter().enumerate() {
             for (fi, f) in h.fingers.iter().enumerate().filter(|(_, f)| f.diagram.is_none() && side_of(f) == Side::Above) {
-                let edge = top - stack_gap;
+                let edge = (top - stack_gap).min(clear(f).0);
                 top = self.draw_finger_at(c, f, cx, edge, true);
                 note(hi, fi, f, cx, (edge + top) / 2.0);
             }
         }
         for (hi, h) in e.heads.iter().enumerate().rev() {
             for (fi, f) in h.fingers.iter().enumerate().filter(|(_, f)| f.diagram.is_none() && side_of(f) == Side::Below) {
-                let edge = bottom + stack_gap;
+                let edge = (bottom + stack_gap).max(clear(f).1);
                 bottom = self.draw_finger_at(c, f, cx, edge, false);
                 note(hi, fi, f, cx, (edge + bottom) / 2.0);
             }
