@@ -22,6 +22,7 @@ pub mod color;
 pub mod commands;
 pub mod diagnostic;
 pub mod embed;
+pub mod diagrams;
 pub mod fingering;
 pub mod fretted;
 pub mod glyphs;

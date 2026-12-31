@@ -125,6 +125,12 @@ fn an_organs_pedal_staff_is_outside_the_brace() {
 }
 
 #[test]
+fn a_fingering_diagram_is_a_fingering_in_words() {
+    let x = xml("#part(flute)[ c''2_#fingering-diagram(\"T 12/3 gs | 1 Eb\") d ]");
+    assert!(x.contains("<fingering placement=\"below\">T 12/3 G♯|1 E♭</fingering>"), "{x}");
+}
+
+#[test]
 fn organ_registration_and_drawbars_are_words() {
     let x = xml("#part(organ)[ #staff[ #registration(sw: \"Gedackt 8'\", ped: \"Subbass 16'\") #manual(sw) c1 | #stops(add: \"Trumpet 8'\", off: \"Mixture IV\") d | #stops[Gen. 4] e ] #staff[ R1*3 ] #staff[ R1*3 ] ]");
     let words = texts(&x, "words");

@@ -284,10 +284,10 @@ elements = ["slide", "palm-mute", "let-ring", "bend", "harmonic"]
 [[category.topic]]
 key = "fingering"
 title = "Fingering and hands"
-doc = "Fingers, strings, positions, barrés and which hand plays."
-commands = ["fingering", "position", "sul", "barre", "rh", "lh", "hand"]
-groups = ["fingering", "string-number", "pluck", "position", "barre", "sul", "hand"]
-elements = ["fingering", "string-number", "pluck", "position", "barre", "sul", "hand"]
+doc = "Fingers, woodwind diagrams, strings, positions, barrés and which hand plays."
+commands = ["fingering", "fingering-diagram", "position", "sul", "barre", "rh", "lh", "hand"]
+groups = ["fingering", "fingering-diagram", "string-number", "pluck", "position", "barre", "sul", "hand"]
+elements = ["fingering", "fingering-diagram", "string-number", "pluck", "position", "barre", "sul", "hand"]
 
 [[category.topic]]
 key = "tablature"
@@ -468,6 +468,7 @@ ottava = { part = "piano" }
 """ }
 loco = { part = "piano" }
 fingering = { part = "trombone" }
+fingering-diagram = { part = "oboe" }
 upbow = { part = "violin" }
 downbow = { part = "violin" }
 retake = { part = "violin" }

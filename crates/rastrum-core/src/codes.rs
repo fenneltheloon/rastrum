@@ -538,7 +538,10 @@ E0207, "fingering does not fit", r##"A fingering written after a chord gives one
 first, so it needs as many fingers as the chord has notes. A substitution (a
 change of finger on a held note, `4-3`) inside a chord is written on its own
 pitch. Organ pedal marks (`t` toe, `h` heel) need a side: `^` above the note for
-the right foot, `_` below it for the left.
+the right foot, `_` below it for the left. A woodwind diagram names each hole
+and key once, with one `|` between the hands, and only holes that the
+instrument has. Without a text it is the note's basic fingering, which a note
+out of the instrument's usual range does not have.
 
 ```rastrum,fail
 #part(piano)[ <c e g>4-13 ]
@@ -546,6 +549,14 @@ the right foot, `_` below it for the left.
 
 ```rastrum
 #part(piano)[ <c e g>4-135 <c-4-3 e g>2 ]
+```
+
+```rastrum,fail
+#part(oboe)[ c1-#fingering-diagram("1234") ]
+```
+
+```rastrum
+#part(oboe)[ c1-#fingering-diagram("123 | 1") ]
 ```
 "##;
 E0999, "internal error", r##"Something went wrong inside Rastrum itself. Please report it with the score
@@ -696,7 +707,8 @@ that needs it (with `pedals.auto-changes`) cannot be made.
 "##;
 W0013, "unusual fingering", r##"A fingering that the instrument does not use: a finger above 5 on a keyboard,
 above 4 on a bowed string or a harp, a thumb on violin, right-hand fingers on
-an instrument that is not plucked. It is printed as written.
+an instrument that is not plucked, a key in a fingering diagram that the
+instrument does not have in that hand. It is printed as written.
 
 ```rastrum
 #part(piano)[ c4-6 ]

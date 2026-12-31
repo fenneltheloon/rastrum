@@ -340,6 +340,29 @@ Ties on single notes of a chord
       (tie))))
 
 ========================================
+A fingering diagram attached to a note
+========================================
+
+#part(oboe)[ c4^#fingering-diagram("123 | 1") d ]
+
+----------------------------------------
+
+(source_file
+  (command
+    (command_name)
+    (arguments
+      (word))
+    (body
+      (note)
+      (attachment
+        (articulation))
+      (command
+        (command_name)
+        (arguments
+          (string)))
+      (note))))
+
+========================================
 Ties with options inside a chord
 ========================================
 

@@ -6,6 +6,7 @@
 //! left-hand finger on guitar, a valve combination on trumpet, a slide position
 //! on trombone. See [`Kind`].
 
+use crate::diagrams::Diagram;
 use crate::ast::{FingerSign, Fingering, Markup, Placement, Span};
 use crate::instruments::{Family, Instrument, StaffGrouping};
 use crate::style::Style;
@@ -134,6 +135,8 @@ pub struct Finger {
     pub circled: bool,
     /// `#fingering[…]`: Typst markup and its options, instead of `parts`.
     pub markup: Option<Markup>,
+    /// `#fingering-diagram(…)`: a woodwind's holes and keys, instead of `parts`.
+    pub diagram: Option<Box<Diagram>>,
     /// The rules in music it is under.
     pub scope: u32,
     pub tweak: crate::tweak::Tw,
@@ -157,6 +160,8 @@ pub(crate) struct Context<'a> {
     /// The part shows a tab staff, which already tells the string.
     pub has_tab: bool,
     pub instrument: &'static str,
+    /// The instrument itself, for its holes and keys.
+    pub inst: &'a Instrument,
 }
 
 impl Context<'_> {
@@ -327,7 +332,7 @@ fn valve_text(d: &str, st: &Style) -> String {
 /// Read the fingerings of one event: those written on each pitch (in
 /// `pitch_src`, by head) and those written after the note or chord. Returns
 /// the fingers of each head.
-pub(crate) fn resolve(pitch_src: &[Vec<Fingering>], event_src: &[Fingering], cx: &Context, problems: &mut Vec<Problem>) -> Vec<Vec<Finger>> {
+pub(crate) fn resolve(pitch_src: &[Vec<Fingering>], event_src: &[Fingering], pitch: Option<i32>, cx: &Context, problems: &mut Vec<Problem>) -> Vec<Vec<Finger>> {
     let n = pitch_src.len();
     let mut out: Vec<Vec<Finger>> = vec![vec![]; n];
     if n == 0 {
@@ -336,7 +341,7 @@ pub(crate) fn resolve(pitch_src: &[Vec<Fingering>], event_src: &[Fingering], cx:
     let make = |f: &Fingering, parts: Vec<Part>, cx: &Context| -> Finger {
         let (side, forced) = cx.side(f, f.pluck);
         let stacked = cx.kind == Kind::Valves && cx.style.fingering.valves == "stacked";
-        Finger { parts, stacked, role: if f.pluck { "pluck" } else { "fingering" }, side, forced, editorial: f.editorial, circled: false, markup: None, scope: f.scope, tweak: f.tweak.clone() }
+        Finger { parts, stacked, role: if f.pluck { "pluck" } else { "fingering" }, side, forced, editorial: f.editorial, circled: false, markup: None, diagram: None, scope: f.scope, tweak: f.tweak.clone() }
     };
     let pedal_check = |reads: &[Read], f: &Fingering, problems: &mut Vec<Problem>| {
         if reads.iter().any(|r| r.pedal) && f.placement == Placement::Auto {
@@ -355,6 +360,39 @@ pub(crate) fn resolve(pitch_src: &[Vec<Fingering>], event_src: &[Fingering], cx:
         }
     }
     for f in event_src {
+        if let Some((text, direction)) = &f.diagram {
+            let st = &cx.style.fingering_diagram;
+            if !matches!(cx.kind, Kind::Woodwind | Kind::Other) {
+                problems.push(Problem { span: f.span, error: false, msg: format!("fingering diagrams are for woodwinds, not {}", cx.instrument), help: "it is drawn as three holes for each hand".into() });
+            }
+            let direction = if direction.is_empty() { &st.direction } else { direction };
+            // Without a text, the note's basic fingering.
+            let text = match (text.as_deref(), pitch.and_then(|p| crate::diagrams::basic(cx.inst, p))) {
+                (Some(t), _) => t,
+                (None, Some(t)) => t,
+                (None, None) => {
+                    problems.push(Problem { span: f.span, error: true, msg: format!("no basic fingering is known for this note on {}", cx.instrument), help: "write what is held down, left hand, `|`, right hand: `#fingering-diagram(\"123 | 12\")`".into() });
+                    continue;
+                }
+            };
+            match crate::diagrams::read(text, cx.inst, direction) {
+                Ok((d, unknown)) => {
+                    problems.extend(unknown.into_iter().map(|u| Problem { span: f.span, error: false, msg: u.msg, help: u.help }));
+                    let mut fin = make(f, vec![], cx);
+                    fin.role = "fingering-diagram";
+                    fin.side = match f.placement {
+                        Placement::Above => Side::Above,
+                        Placement::Below => Side::Below,
+                        _ if st.placement == "below" => Side::Below,
+                        _ => Side::Above,
+                    };
+                    fin.diagram = Some(Box::new(d));
+                    out[n - 1].push(fin);
+                }
+                Err((msg, help)) => problems.push(Problem { span: f.span, error: true, msg, help }),
+            }
+            continue;
+        }
         if let Some(m) = &f.text {
             // Text goes on the note at the side it is printed on.
             let mut fin = make(f, vec![], cx);
@@ -421,7 +459,7 @@ pub(crate) fn string_number(string: u8, cx: &Context) -> Option<Finger> {
             }
         }
     };
-    Some(Finger { parts: vec![Part::Text(text)], stacked: false, role: "string-number", side, forced: false, editorial: false, circled: style == "circled", markup: None, scope: 0, tweak: None })
+    Some(Finger { parts: vec![Part::Text(text)], stacked: false, role: "string-number", side, forced: false, editorial: false, circled: style == "circled", markup: None, diagram: None, scope: 0, tweak: None })
 }
 
 /// The open strings of a bowed instrument, from the highest.

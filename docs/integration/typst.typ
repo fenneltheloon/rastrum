@@ -359,7 +359,7 @@ set and show rules name styles one or more roles: `lyric` (`lyrics`), `chord`
 `palm-mute`, `let-ring`, `harmonic`, `bend`, `slide` and `slur-letter` (playing techniques),
 `tuning` (tuning and capo labels), `harp-pedals` (`pedals`, harp pedal
 changes), `levers` (lever harp settings), `registration`, `manual`, `stops` and `stop-jamb` (organ marks), `drawbars`
-(drawbar registration numbers), and the #cross-link("/guide/fingering.typ")[fingering] roles `fingering`, `pluck`,
+(drawbar registration numbers), and the #cross-link("/guide/fingering.typ")[fingering] roles `fingering`, `fingering-diagram`, `pluck`,
 `string-number`, `position`, `barre`, `sul` and `hand`. Each text names its rules by `scope`,
 an index into `data.scopes` (rules with `.where(…)` are
 already resolved: only the texts they select have a scope with them); a text of role `R` is a box labelled

@@ -24,6 +24,7 @@ use crate::Options;
 use places::StaffSet;
 
 mod places;
+mod diagram;
 mod fingering;
 mod jamb;
 mod lines;
@@ -1735,10 +1736,17 @@ impl<'a> Engraver<'a> {
         // Syllables of each lyric line (staff, verse): time and the room
         // they take left and right of the note, and right before a barline.
         let mut lyric_lines: std::collections::BTreeMap<(usize, usize), Vec<(Frac, f64, f64, f64)>> = Default::default();
+        // Fingering diagrams of each staff, above and below it.
+        let mut diagrams: BTreeMap<(usize, bool), Vec<(Frac, f64, f64)>> = BTreeMap::new();
         for (si, st) in s.staves.iter().enumerate() {
             for (vi, v) in st.voices.iter().enumerate() {
                 for ei in events_in(v, u.first) {
                     let e = &v.events[ei];
+                    for (f, d) in diagram::diagrams(e) {
+                        let l = diagram::DiagramLayout::of(d, f.scope, self.st);
+                        let mid = self.shapes[si][vi][ei].head_w / 2.0;
+                        diagrams.entry((si, self.diagram_below(si, vi, ei, f))).or_default().push((e.time, l.left - mid, l.right + mid));
+                    }
                     if e.kind == EvKind::Skip {
                         // A spacer in a chords line takes the room of its symbol.
                         if v.symbols != SymbolKind::Chords {
@@ -1923,6 +1931,25 @@ impl<'a> Engraver<'a> {
                 if let Some(i) = col_of(t) {
                     mins.push((i, n, ly + LYRIC_GAP));
                 }
+            }
+        }
+        // Consecutive fingering diagrams of one staff.
+        for list in diagrams.values_mut() {
+            list.sort_by(|a, b| a.0.cmp(&b.0));
+            if let Some(&(t, l, _)) = list.first() {
+                if t == cols[0].0 {
+                    lead = lead.max(l);
+                }
+            }
+            for w in list.windows(2) {
+                if let (Some(i), Some(j)) = (col_of(w[0].0), col_of(w[1].0)) {
+                    if j > i {
+                        mins.push((i, j, w[0].2 + w[1].1 + diagram::GAP));
+                    }
+                }
+            }
+            if let Some((i, r)) = list.last().and_then(|&(t, _, r)| Some((col_of(t)?, r))) {
+                mins.push((i, n, r));
             }
         }
         // Consecutive numerals and figures of one line.
@@ -5643,6 +5670,7 @@ impl<'a> Engraver<'a> {
         let in_sys = |m: usize| m >= m_first && m <= m_last;
 
         self.draw_cue_labels(c, plan, si, m_first, m_last);
+        self.draw_diagrams(c, plan, si, m_first, m_last);
 
         // Current extents of notation (before annotations).
         let note_top = c.min_y.min(-half);
@@ -7440,6 +7468,7 @@ mod tests {
         ("capo", "#capo(fret: 2, @) c1"),
         ("position", "#position(5, @) c1"),
         ("fingering", "c4 #finger(@)[1] d2."),
+        ("fingering-diagram", "c4 #fingering-diagram(\"123 G# | 1\", @) d2."),
         ("rh", "c4 #rh(@) d2."),
         ("lh", "c4 #lh(@) d2."),
         ("hand", "c4 #hand(left, @) d2."),
@@ -7475,7 +7504,7 @@ mod tests {
             _ if music.contains("#levers") => "lever-harp",
             _ if music.contains("#drawbars") => "drawbar-organ",
             _ if ["registration", "manual", "stop"].iter().any(|c| music.contains(c)) => "organ",
-            _ if music.contains("instrument-change") => "flute",
+            _ if music.contains("instrument-change") || music.contains("diagram") => "flute",
             _ if music.contains("lyric") => "soprano",
             _ => "violin",
         };
@@ -7555,6 +7584,48 @@ mod tests {
         assert_eq!(r.len(), 1);
         let [_, top, _, bottom] = r[0].enclosure.as_ref().unwrap().rect;
         assert!(bottom - top > 2.0 * crate::render::LINE_PITCH * r[0].size, "it holds both lines");
+    }
+
+    #[test]
+    fn fingering_diagrams_stand_clear_of_the_notes() {
+        // `@` has no shape, so its name shows where the diagram is.
+        let keys = |src: &str| -> Vec<(String, f64, f64)> { texts(src, &Options::default()).into_iter().filter(|t| t.role == "fingering-diagram").map(|t| (t.text, t.x, t.y)).collect() };
+        // Above the staff and in one line, whatever the height of the notes.
+        let two = "#part(oboe)[ g'2-#fingering-diagram(\"1 @\") c''-#fingering-diagram(\"1 @\") ]";
+        let k = keys(two);
+        assert_eq!(k.len(), 2);
+        assert!(k[0].2 < -2.0 && k[0].2 == k[1].2, "{k:?}");
+        assert!(keys(&two.replace("-#", "_#"))[0].2 > 2.0);
+        // The lower of two voices has its own below.
+        let k = keys("#part(oboe)[ #voices[ c''1-#fingering-diagram(\"1 @\") ][ g'1-#fingering-diagram(\"1 %\") ] ]");
+        assert!(k.iter().all(|t| (t.0 == "%") == (t.2 > 0.0)), "{k:?}");
+        // Along the staff they need more room, which the notes make.
+        let gap = |direction: &str| {
+            let k = keys(&format!("#set fingering-diagram(direction: {direction}) #part(flute)[ c''8-#fingering-diagram(\"1 | @\") c''-#fingering-diagram(\"1 | @\") r4 r2 ]"));
+            k[1].1 - k[0].1
+        };
+        assert!(gap("horizontal") > gap("vertical") + 3.0);
+        assert!(gap("horizontal") > 9.0);
+        assert!(keys(&format!("#show fingering-diagram: none\n{two}")).is_empty());
+    }
+
+    #[test]
+    fn keys_of_fingering_diagrams_are_drawn() {
+        let ink = |src: &str| {
+            let s = &engrave(src, &Options::default()).unwrap().systems[0].svg;
+            (s.matches("<polygon").count(), s.matches("<ellipse").count())
+        };
+        let none = ink("#part(oboe)[ d'1 ]");
+        // The holes, and the group of the key that is pressed.
+        let d = ink("#part(oboe)[ d'1-#fingering-diagram(\"123 | 123\") ]");
+        assert_eq!((d.0 - none.0, d.1 - none.1), (0, 6));
+        let d = ink("#part(oboe)[ d'1-#fingering-diagram(\"123 | 123 C\") ]");
+        assert_eq!((d.0 - none.0, d.1 - none.1), (3, 6));
+        // Without a text it is the basic fingering of the note as the player
+        // reads it, whatever the score is written at.
+        assert_eq!(ink("#part(clarinet)[ g'1-#fingering-diagram ]"), ink("#part(clarinet)[ g'1-#fingering-diagram(\"RT 12- | ---\") ]"));
+        // A note out of the usual range has none.
+        assert!(engrave("#part(flute)[ c'''1-#fingering-diagram ]", &Options::default()).is_err());
     }
 
     #[test]
