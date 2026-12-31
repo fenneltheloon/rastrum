@@ -459,7 +459,7 @@
           "patterns": [{"include": "#arguments"}]
         },
         {
-          "begin": "(?<=[A-Za-z0-9#',.!?*>~])(#(?:15ma|8va|8vb|accent|acciaccatura|accidental|appoggiatura|bar-number|beam|breath|breathe|caesura|coda|dots|downbow|fermata|flag|let-ring|lh|lv|marcato|mordent|note|open|palm-mute|ped|pedal|pedup|prall|rest|retake|rh|segno|slashed-grace|slur|snap|snappizz|staccatissimo|staccato|stopped|sustainOff|sustainOn|tenuto|tie|turn|unped|upbow|p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf))(?=\\()",
+          "begin": "(?<=[A-Za-z0-9#',.!?*>~])(#(?:15ma|8va|8vb|accent|acciaccatura|accidental|appoggiatura|bar-number|beam|breath|breathe|caesura|coda|dots|bellows-close|bellows-open|downbow|fermata|flag|let-ring|lh|lv|marcato|mordent|note|open|palm-mute|ped|pedal|pedup|prall|rest|retake|rh|segno|slashed-grace|slur|snap|snappizz|staccatissimo|staccato|stopped|sustainOff|sustainOn|tenuto|tie|turn|unped|upbow|p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf))(?=\\()",
           "beginCaptures": {"1": {"name": "invalid.illegal.missing-space.rastrum"}},
           "end": "(?<=\\))",
           "patterns": [{"include": "#arguments"}]
@@ -484,7 +484,7 @@
         },
         {
           "comment": "Marks. A parenthesis that touches one holds its options; a slur after it has a space, `#accent (d e)`.",
-          "begin": "(#(?:15ma|8va|8vb|accent|acciaccatura|accidental|appoggiatura|bar-number|beam|breath|breathe|caesura|coda|dots|downbow|fermata|flag|let-ring|lh|lv|marcato|mordent|note|open|palm-mute|ped|pedal|pedup|prall|rest|retake|rh|segno|slashed-grace|slur|snap|snappizz|staccatissimo|staccato|stopped|sustainOff|sustainOn|tenuto|tie|turn|unped|upbow))(?=\\()",
+          "begin": "(#(?:15ma|8va|8vb|accent|acciaccatura|accidental|appoggiatura|bar-number|beam|breath|breathe|caesura|coda|dots|bellows-close|bellows-open|downbow|fermata|flag|let-ring|lh|lv|marcato|mordent|note|open|palm-mute|ped|pedal|pedup|prall|rest|retake|rh|segno|slashed-grace|slur|snap|snappizz|staccatissimo|staccato|stopped|sustainOff|sustainOn|tenuto|tie|turn|unped|upbow))(?=\\()",
           "beginCaptures": {"1": {"name": "support.function.command.rastrum"}},
           "end": "(?<=\\))",
           "patterns": [{"include": "#arguments"}]
@@ -517,7 +517,7 @@
         },
         {
           "name": "support.function.command.rastrum",
-          "match": "(?<![A-Za-z0-9_#@-])(?:accent|acciaccatura|accidental|anacrusis|appoggiatura|attacca|autobeam|bar-count|bar-length|bar-number|bar-repeat|barline|barre|beam|beamgroups|beaming|bend|break|breath|breathe|cadenza|caesura|capo|clef|coda|count|cresc|cue|decresc|dim|divisi|dots|downbow|drawbars|ending|endline|fermata|figured-bass|figures|finger|fingering-diagram|fingering|flag|flageolet|gliss|glissando|grace|hand|harmonic|head|instrument-change|key|let-ring|levers|lh|line|linebreak|loco|lv|manual|marcato|mark|markup|mordent|nobeam|note|notehead|numeral|numerals|oneVoice|only|open|ossia|ottava|palm-mute|partial|ped|pedal|pedals|pedup|percent|pickup|extension|position|prall|prebend|registration|rehearsal|repeat-bars|rest|retake|rh|salzedo|segno|slashed-grace|slashes|slide|slur|snap|snappizz|staccatissimo|staccato|stem|stemauto|stemdown|stemup|stopped|stop-jamb|stops|sul|sustainOff|sustainOn|tab|tablature|tempo|tenuto|text|tie|time|times|tr|transpose|trill|tuning|tuplet|turn|unped|upbow|vibrato|vline|voiceOne|voices|voiceTwo|volta)(?![A-Za-z0-9_-])"
+          "match": "(?<![A-Za-z0-9_#@-])(?:accent|acciaccatura|accidental|anacrusis|appoggiatura|attacca|autobeam|bar-count|bar-length|bar-number|bar-repeat|barline|barre|beam|beamgroups|beaming|bend|break|breath|breathe|cadenza|caesura|capo|clef|coda|count|cresc|cue|decresc|dim|divisi|dots|bellows-close|bellows-open|downbow|drawbars|ending|endline|fermata|figured-bass|figures|finger|fingering-diagram|fingering|flag|flageolet|gliss|glissando|grace|hand|harmonic|head|instrument-change|key|let-ring|levers|lh|line|linebreak|loco|lv|manual|marcato|mark|markup|mordent|nobeam|note|notehead|numeral|numerals|oneVoice|only|open|ossia|ottava|palm-mute|partial|ped|pedal|pedals|pedup|percent|pickup|extension|position|prall|prebend|registration|rehearsal|repeat-bars|rest|retake|rh|salzedo|segno|slashed-grace|slashes|slide|slur|snap|snappizz|staccatissimo|staccato|stem|stemauto|stemdown|stemup|stopped|stop-jamb|stops|sul|sustainOff|sustainOn|tab|tablature|tempo|tenuto|text|tie|time|times|tr|transpose|trill|tuning|tuplet|turn|unped|upbow|vibrato|vline|voiceOne|voices|voiceTwo|volta)(?![A-Za-z0-9_-])"
         }
       ]
     },
@@ -546,7 +546,7 @@
         },
         {
           "name": "constant.numeric.fingering.rastrum",
-          "match": "(?<=[^\\s(\\[|])[\\^_-]/?(?:x?\\d+|[tT]\\d*|[hRL])(?:(?:-/?|/)(?:x?\\d+|[tT]\\d*|[hRL])|x\\d+)*(?![A-Za-z0-9.])"
+          "match": "(?<=[^\\s(\\[|])[\\^_-]/?(?:x?\\d+|\\d+[bd]'*o?s?|[tT]\\d*|[hRLMm]|dim|c[1-5])(?:(?:-/?|/)(?:x?\\d+|\\d+[bd]'*o?s?|[tT]\\d*|[hRLMm]|dim|c[1-5])|x\\d+)*(?![A-Za-z0-9.])"
         },
         {
           "name": "constant.numeric.fingering.rastrum",
@@ -567,7 +567,7 @@
       "comment": "`<c e g>4`. `|` and `]` cannot be in a chord, so an unfinished one ends there.",
       "begin": "(?<![-#<>])<(?=[^\\s@()\\[\\]|#]|#(?:notehead|head|accidental|tie)\\b)",
       "beginCaptures": {"0": {"name": "punctuation.definition.chord.begin.rastrum"}},
-      "end": "(>)((?:128|64|32|16|8|4|2|1|0)(?!\\d)\\.*)?((?:[*>]|[\\^_](?![\\\"]|#(?:markup|text|fingering|finger)\\b|/?(?:x?\\d+|[tT]\\d*|[hRL])(?![A-Za-z0-9.])))*)|(?=[|\\]])",
+      "end": "(>)((?:128|64|32|16|8|4|2|1|0)(?!\\d)\\.*)?((?:[*>]|[\\^_](?![\\\"]|#(?:markup|text|fingering|finger)\\b|/?(?:x?\\d+|\\d+[bd]'*o?s?|[tT]\\d*|[hRLMm]|dim|c[1-5])(?![A-Za-z0-9.])))*)|(?=[|\\]])",
       "endCaptures": {
         "1": {"name": "punctuation.definition.chord.end.rastrum"},
         "2": {"name": "constant.numeric.duration.rastrum"},
@@ -607,7 +607,7 @@
         },
         {
           "name": "constant.numeric.fingering.rastrum",
-          "match": "(?<=\\S)[\\^_-]/?(?:x?\\d+|[tT]\\d*|[hRL])(?:(?:-/?|/)(?:x?\\d+|[tT]\\d*|[hRL])|x\\d+)*(?![A-Za-z0-9.])"
+          "match": "(?<=\\S)[\\^_-]/?(?:x?\\d+|\\d+[bd]'*o?s?|[tT]\\d*|[hRLMm]|dim|c[1-5])(?:(?:-/?|/)(?:x?\\d+|\\d+[bd]'*o?s?|[tT]\\d*|[hRLMm]|dim|c[1-5])|x\\d+)*(?![A-Za-z0-9.])"
         },
         {"name": "constant.numeric.fingering.rastrum", "match": "(?<=\\S)\\+[pimacex1-5]+(?![A-Za-z0-9])"},
         {"include": "#tab-note"},

@@ -4572,8 +4572,9 @@ impl<'l> Parser<'l> {
                 let first = word.chars().next().unwrap_or('0');
                 f.signs.push(match first {
                     't' | 'T' => FingerSign::Thumb(word[1..].to_string()),
-                    c if c.is_ascii_digit() => FingerSign::Digits(word),
-                    c => FingerSign::Letter(c),
+                    _ if word.bytes().all(|b| b.is_ascii_digit()) => FingerSign::Digits(word),
+                    c @ ('h' | 'R' | 'L') => FingerSign::Letter(c),
+                    _ => FingerSign::Word(word),
                 });
                 // `-4-3`: the chain goes on after `-` when a sign follows, and
                 // at a `/` or `x`, which the next round reads.
@@ -6135,6 +6136,8 @@ fn articulation_named(name: &str) -> Option<Articulation> {
         "prall" => Articulation::Prall,
         "upbow" => Articulation::UpBow,
         "downbow" => Articulation::DownBow,
+        "bellows-open" => Articulation::BellowsOpen,
+        "bellows-close" => Articulation::BellowsClose,
         "harmonic" => Articulation::Harmonic,
         "open" => Articulation::Open,
         "stopped" => Articulation::Stopped,
@@ -6159,11 +6162,29 @@ struct PartBody {
 /// never a bare command.
 /// Length of a fingering sign at the start of `s`, or 0: digits (`3`,
 /// `135`), `t` or `T` with any digits (`t`, `t1`), or one of the letters `h`,
-/// `R`, `L`; it must end the word (`-tr` is not a fingering).
+/// `R`, `L`; a harmonica's hole with its breath (`4b`, `4d''`, `6bo`, `5ds`); an
+/// accordion's chord button (`M`, `m`, `dim`) or a finger on its counter-bass row
+/// (`c3`). It must end the word (`-tr` is not a fingering).
 fn finger_sign_len(s: &str) -> usize {
     let b = s.as_bytes();
     let n = match b.first() {
-        Some(c) if c.is_ascii_digit() => b.iter().take_while(|c| c.is_ascii_digit()).count(),
+        Some(c) if c.is_ascii_digit() => {
+            let n = b.iter().take_while(|c| c.is_ascii_digit()).count();
+            match b.get(n) {
+                Some(b'b' | b'd') => {
+                    let bends = b[n + 1..].iter().take_while(|c| **c == b'\'').count();
+                    let mut n = n + 1 + bends;
+                    for sign in [b'o', b's'] {
+                        n += (b.get(n) == Some(&sign)) as usize;
+                    }
+                    n
+                }
+                _ => n,
+            }
+        }
+        Some(b'm' | b'M') => 1,
+        Some(b'd') if s.starts_with("dim") => 3,
+        Some(b'c') if b.get(1).is_some_and(|c| (b'1'..=b'5').contains(c)) => 2,
         Some(b't' | b'T') => 1 + b[1..].iter().take_while(|c| c.is_ascii_digit()).count(),
         Some(b'h' | b'R' | b'L') => 1,
         _ => return 0,

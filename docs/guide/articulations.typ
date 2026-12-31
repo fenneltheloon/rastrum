@@ -84,6 +84,8 @@ shorthand, attached to the note with `-` like a dynamic: `-d` for a down-bow
   [`downbow`],
   [down-bow],
   [`-u`],
+  [`bellows-open`, `bellows-close`],
+  [open and close an accordion's bellows],
   [`upbow`],
   [up-bow],
   [],

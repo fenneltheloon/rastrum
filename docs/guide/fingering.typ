@@ -334,6 +334,42 @@ their notes apart. `#set fingering-diagram(…)` changes them all, and
 ]
 ```
 
+= Harmonica
+<harmonica>
+The number is the hole, with `b` for blow or `d` for draw after it: `c4-4b`,
+`d4-4d`. Each `'` is a semitone of a bend, `o` an overblow or overdraw, and `s`
+the slide of a chromatic harmonica, which puts the hole in a ring. After a
+chord, give one hole for each note, `<c e g>4-4b-5b-6b`.
+
+```rastrum
+#time(4/4)
+#part(harmonica)[ c4-4b d-4d e-5b f-5d | g-6b bf-6bo fs-6d af-10b'' | <c, e g>2-4b-5b-6b cs4-4bs ds-5ds |. ]
+```
+
+They go below the staff, with an arrow up for blow and down for draw. Books
+differ here: `#set fingering(harmonica: signs)` prints +4 and −4, and
+`harmonica: letters` prints 4B and 4D.
+
+= Accordion
+<accordion>
+The right hand has a keyboard's fingers. On the lower staff, the left hand's
+chord buttons go above the staff as letters, in the notation of the American
+Accordionists' Association: `-M` major, `-m` minor, `-7` seventh and `-dim`
+diminished (printed d). Fingers go below. A `c` before the finger puts it on the
+counter-bass row, which prints a line under it: `e4-c3`. One note can have both,
+`g4-M-2`. Print a letter only where the chord changes, as is usual.
+
+`bellows-open` and `bellows-close` after a note mark the bellows. For a bass solo
+without chords, write the text: `c4^"B.S."`.
+
+```rastrum
+#time(4/4)
+#part(accordion)[
+  #staff[ e4-1 bellows-open g-2 c-5 b-4 | a-3 bellows-close c-5 b2-4 | c1 |. ]
+  #staff[ c4-4 g'-M g-7-3 g-dim | e,-c3 a'-m b,-c2 g'-M | c,1-4 |. ]
+]
+```
+
 = Harp and percussion
 <harp-and-percussion>
 Harp
@@ -363,7 +399,7 @@ rules reach:
   table.header([Element], [Covers], [Settings]),
   [`fingering`],
   [fingers, substitutions, valves, positions, sticking],
-  [`placement`, `size`, `gap`, `stack-gap`, `substitution`, `valves`, `editorial`, `thumb`, `extension`, `shift`, `shift-length`, `shift-thickness`],
+  [`placement`, `size`, `gap`, `stack-gap`, `substitution`, `valves`, `editorial`, `thumb`, `extension`, `harmonica`, `shift`, `shift-length`, `shift-thickness`],
   [`fingering-diagram`],
   [`#fingering-diagram("…")`],
   [`direction`, `placement`, `scale`, `gap`],

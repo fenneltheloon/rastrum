@@ -708,7 +708,8 @@ that needs it (with `pedals.auto-changes`) cannot be made.
 W0013, "unusual fingering", r##"A fingering that the instrument does not use: a finger above 5 on a keyboard,
 above 4 on a bowed string or a harp, a thumb on violin, right-hand fingers on
 an instrument that is not plucked, a shift line (`c4-/1`) on an instrument
-without strings, an extension (`c4-x2`) on one that is not bowed, a key in a fingering diagram that the
+without strings, an extension (`c4-x2`) on one that is not bowed, a harmonica's hole
+(`c4-4b`) or an accordion's chord button (`c4-m`) on another instrument, a key in a fingering diagram that the
 instrument does not have in that hand. It is printed as written.
 
 ```rastrum

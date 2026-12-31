@@ -18,6 +18,10 @@ use crate::tweak;
 enum Piece {
     Text(String),
     Glyph(&'static str, f64),
+    /// Text over a line.
+    Ruled(String),
+    /// Text in a ring.
+    Ringed(String),
 }
 
 /// Room between a shift line and the fingerings beside it, and half the
@@ -29,6 +33,9 @@ const SHIFT_NEAR: f64 = 4.5;
 
 /// Room between a fingering and an accidental that it stands over.
 const ACC_GAP: f64 = 0.1;
+
+/// Room between a finger and the line under it (the counter-bass row).
+const RULE_GAP: f64 = 0.22;
 
 /// Cap height of fingering digits, as a share of the text size.
 const CAP: f64 = 0.72;
@@ -62,6 +69,8 @@ impl Engraver<'_> {
             let digits: String = f.parts.iter().map(|p| if let Part::Text(t) = p { t.clone() } else { String::new() }).collect();
             return digits.chars().filter(|c| c.is_ascii_digit()).map(|c| vec![Piece::Text(c.to_string())]).collect();
         }
+        // A hole and its breath are one sign, so parentheses go round all of it.
+        let whole = f.tight && f.editorial;
         let dash = self.st.fingering.substitution == "dash";
         let mut row = vec![];
         let all_text = f.parts.iter().all(|p| matches!(p, Part::Text(_)));
@@ -69,8 +78,14 @@ impl Engraver<'_> {
             let t = f.parts.iter().map(|p| if let Part::Text(t) = p { t.clone() } else { String::new() }).collect::<Vec<_>>().join("–");
             return vec![vec![Piece::Text(wrap(t))]];
         }
+        if whole {
+            row.push(Piece::Text(open.into()));
+        }
         for (i, p) in f.parts.iter().enumerate() {
             match p {
+                Part::Text(t) if whole => row.push(Piece::Text(t.clone())),
+                Part::Ruled(t) => row.push(Piece::Ruled(t.clone())),
+                Part::Ringed(t) => row.push(Piece::Ringed(t.clone())),
                 Part::Text(t) => {
                     let mut t = t.clone();
                     if f.editorial && i == 0 {
@@ -87,40 +102,54 @@ impl Engraver<'_> {
                 }
             }
         }
+        if whole {
+            row.push(Piece::Text(close.into()));
+        }
         vec![row]
     }
 
     fn piece_width(p: &Piece, size: f64) -> f64 {
         match p {
-            Piece::Text(t) => text_width(t, size, false),
+            Piece::Text(t) | Piece::Ruled(t) => text_width(t, size, false),
+            Piece::Ringed(t) => (text_width(t, size, false) + 0.3).max(size * 1.24) + 0.1,
             Piece::Glyph(g, sc) => glyph(g).width() * sc,
         }
     }
 
-    /// Gap between the pieces of a substitution.
-    fn sub_gap(size: f64) -> f64 {
-        0.45 * size
+    /// Gap between the pieces of a substitution, or of one sign.
+    fn sub_gap(f: &Finger, size: f64) -> f64 {
+        if f.tight { 0.08 * size } else { 0.45 * size }
     }
 
-    fn row_width(row: &[Piece], size: f64) -> f64 {
+    fn row_width(f: &Finger, row: &[Piece], size: f64) -> f64 {
         let w: f64 = row.iter().map(|p| Self::piece_width(p, size)).sum();
-        w + Self::sub_gap(size) * row.len().saturating_sub(1) as f64
+        w + Self::sub_gap(f, size) * row.len().saturating_sub(1) as f64
     }
 
     /// Height of one row (a circled number is taller).
     fn row_height(f: &Finger, size: f64) -> f64 {
-        if f.circled {
+        if Self::ringed(f) {
             size * 1.24 + 0.1
         } else {
-            size * CAP
+            size * CAP + Self::foot(f)
         }
+    }
+
+    /// It has a number in a ring, which reaches round the text.
+    fn ringed(f: &Finger) -> bool {
+        f.circled || f.parts.iter().any(|p| matches!(p, Part::Ringed(_)))
+    }
+
+    /// How far it reaches below its baseline: the line under a finger.
+    fn foot(f: &Finger) -> f64 {
+        if f.parts.iter().any(|p| matches!(p, Part::Ruled(_))) { RULE_GAP + 0.05 } else { 0.0 }
     }
 
     /// Width and height of a fingering.
     pub(super) fn finger_extent(&self, f: &Finger) -> (f64, f64) {
         let size = self.finger_size(f);
         let rows = self.finger_rows(f, size);
-        let w = rows.iter().map(|r| Self::row_width(r, size)).fold(0.0, f64::max);
+        let w = rows.iter().map(|r| Self::row_width(f, r, size)).fold(0.0, f64::max);
         let n = rows.len() as f64;
         let h = Self::row_height(f, size) * n + 0.15 * size * (n - 1.0).max(0.0);
         let w = if f.circled { w.max(size * 1.24) } else { w };
@@ -210,13 +239,18 @@ impl Engraver<'_> {
             }
             return;
         }
-        let w = Self::row_width(row, size);
+        let w = Self::row_width(f, row, size);
         let mut x = cx - w / 2.0;
         let mut centres = vec![];
         for p in row {
             let pw = Self::piece_width(p, size);
             match p {
                 Piece::Text(t) => c.text_in(f.scope, x + pw / 2.0, y, t.clone(), size, "middle", "normal", role),
+                Piece::Ruled(t) => {
+                    c.text_in(f.scope, x + pw / 2.0, y, t.clone(), size, "middle", "normal", role);
+                    c.line(x, y + RULE_GAP, x + pw, y + RULE_GAP, 0.1);
+                }
+                Piece::Ringed(t) => c.enclosed_text(f.scope, x + pw / 2.0, y, t.clone(), size, "middle", "normal", role, "circle", 0.1, 0.1),
                 Piece::Glyph(g, sc) => {
                     let gd = glyph(g);
                     // Bottom of the glyph on the baseline.
@@ -225,10 +259,10 @@ impl Engraver<'_> {
                 }
             }
             centres.push(x + pw / 2.0);
-            x += pw + Self::sub_gap(size);
+            x += pw + Self::sub_gap(f, size);
         }
         // A substitution's fingers joined by a small arc.
-        if row.len() > 1 && f.markup.is_none() {
+        if row.len() > 1 && !f.tight && f.markup.is_none() {
             let (x1, x2) = (centres[0], centres[centres.len() - 1]);
             let (yy, h) = if arc_above { (y - size * CAP - 0.15, -0.45) } else { (y + 0.2, 0.45) };
             c.curve(x1, yy, x2, yy, h, 0.09, 0.03);
@@ -248,14 +282,14 @@ impl Engraver<'_> {
         // last nearest the note going up; rows are listed from the top.
         let order: Vec<&Vec<Piece>> = if up { rows.iter().rev().collect() } else { rows.iter().collect() };
         for row in order {
-            let baseline = if f.circled {
+            let baseline = if Self::ringed(f) {
                 // The circle's centre is `cy` above the baseline, `ry` its radius.
                 let (cy, ry) = (size * 0.33, size * 0.62);
                 if up { near - ry - 0.05 + cy } else { near + ry + 0.05 + cy }
             } else if up {
-                near - 0.02
+                near - 0.02 - Self::foot(f)
             } else {
-                near + rh
+                near + rh - Self::foot(f)
             };
             self.draw_finger_row(c, f, row, cx, baseline, size, up);
             near += if up { -step } else { step };
@@ -333,7 +367,7 @@ impl Engraver<'_> {
                     note(i, fi, f, fx, base - fh / 2.0);
                     let rows = self.finger_rows(f, size);
                     if let Some(row) = rows.first() {
-                        let bl = if f.circled { base - fh / 2.0 + size * 0.33 } else { base };
+                        let bl = if Self::ringed(f) { base - fh / 2.0 + size * 0.33 } else { base - Self::foot(f) };
                         c.tweaked(tweak::rest(&f.tweak).as_ref(), None, |c| self.draw_finger_row(c, f, row, fx, bl, size, true));
                     }
                 }
