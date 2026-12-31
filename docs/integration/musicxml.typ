@@ -169,8 +169,8 @@ An #cross-link("/guide/harp-and-organ.typ", reference: <organ-staves>)[organ's] 
 (`<part-symbol>`) covers its manual staves only. That also tells programs to give
 the pedal staff barlines of its own.
 
-MusicXML has nothing for the levers of a lever harp, for organ registration or
-for drawbars. They are written as text at the same place:
+MusicXML has nothing for the levers of a lever harp, for organ registration,
+for drawbars or for a whole woodwind diagram. They are written as text at the same place:
 
 - `#levers` as note names;
 - `#registration` as one block, a line for each division, with its frame if it
@@ -178,6 +178,7 @@ for drawbars. They are written as text at the same place:
 - `#manual` and `#stops` as they are printed;
 - `#stop-jamb` as a list of its knobs, with a `+` before those that are drawn, as
   in the source;
+- `#fingering-diagram` as a fingering in words, on its note (`T 123 G♯|12 E♭`);
 - `#drawbars` as its digits (`Lower: 00 8080 000`).
 
 = Roman numerals and figured bass

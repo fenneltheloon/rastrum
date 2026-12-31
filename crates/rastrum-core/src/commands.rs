@@ -692,6 +692,14 @@ pub const COMMANDS: &[CommandDoc] = &[
             named("weight", "regular | bold | …", "Typst font weight."),
         ])
         .text("fingering").object(),
+    C::new(&["fingering-diagram"], "Fingering", Note,
+        "A woodwind fingering as a diagram of holes and keys, at the preceding note. Write what is held down: the left hand's holes, `|`, then the right hand's, and any keys by name with the hand that presses them, `\"T 123 G# | 12 Eb\"`. `T` is the left thumb. `/` after a hole half closes it, and `o` leaves the hole in its ring open. The holes and keys are those of the instrument that plays, and a key it does not have gives a warning. It attaches like a fingering: `c4^#fingering-diagram(…)` (above), `c4_#fingering-diagram(…)` (below).",
+        "c4 #fingering-diagram(\"1 | 1\") d e2")
+        .params(&[
+            req("holes", "string", "What is held down, `\"T 123 G# | 12 Eb\"`. A hand that holds nothing is left empty: `\"| 123\"`."),
+            named("direction", "auto | vertical | horizontal", "How the holes run. Overrides `fingering-diagram.direction`."),
+            named("placement", "above | below", "The side of the staff; also set by a `^` or `_` prefix. Overrides `fingering-diagram.placement`."),
+        ]).object(),
     C::new(&["rh"], "Fingering", Note, "Right hand: prints r.h. (or the `hand` element's labels) at the preceding note. Usually written bare, `c4 rh`.", "c4 rh d e #rh f").object(),
     C::new(&["lh"], "Fingering", Note, "Left hand: prints l.h. (or the `hand` element's labels) at the preceding note. Usually written bare, `c4 lh`.", "c4 lh d e #lh f").object(),
     C::new(&["hand"], "Fingering", Note, "A hand mark at the preceding note: `#hand(right)` is the same as `rh`, `#hand(left)` as `lh`.", "c4 #hand(left) d e f")
@@ -1075,6 +1083,7 @@ mod tests {
                     "setting" => "\"888000000\"",
                     "sign" => "thunder",
                     "levers" => "auto",
+                    "holes" => "\"123 | 1\"",
                     other => panic!("no sample value for parameter `{other}`"),
                 };
                 src = format!("#{n}({v})");

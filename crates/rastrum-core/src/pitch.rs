@@ -92,7 +92,7 @@ impl fmt::Display for Frac {
 
 /// Diatonic step: 0 = C … 6 = B.
 pub const STEP_NAMES: [char; 7] = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
-const STEP_SEMIS: [i32; 7] = [0, 2, 4, 5, 7, 9, 11];
+pub(crate) const STEP_SEMIS: [i32; 7] = [0, 2, 4, 5, 7, 9, 11];
 
 /// The most sharps or flats a note can be written with: there are signs for
 /// three (♯𝄪, ♭𝄫) and none for four.

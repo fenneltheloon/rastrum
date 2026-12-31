@@ -4,7 +4,7 @@
 
 #show: book-page.with(title: "Fingering and hands")
 
-Fingers, strings, positions, barrés and which hand plays. The guide has more in
+Fingers, woodwind diagrams, strings, positions, barrés and which hand plays. The guide has more in
 #cross-link("/guide/fingering.typ")[Fingering].
 
 #topic-reference("playing/fingering", samples: (
@@ -12,6 +12,12 @@ Fingers, strings, positions, barrés and which hand plays. The guide has more in
 ```rastrum
 #set fingering(size: 1.6)
 #part(piano)[ c4-1 d-2 e-3 f-1 | g1-2 |. ]
+```
+  ],
+  "fingering-diagram": [
+```rastrum
+#set fingering-diagram(direction: horizontal)
+#part(oboe)[ c2-#fingering-diagram("1 | 1") f-#fingering-diagram("I 123 | 13 Eb") |. ]
 ```
   ],
   "string-number": [

@@ -218,6 +218,7 @@ pub const ELEMENTS: &[Element] = &[
     text("slur-letter", &["slur-letter"], "H and P over slurs on tab staves (`tab.slur-letters`)."),
     text("tuning", &["tuning"], "Tuning and capo labels of fretted parts."),
     text("fingering", &["fingering"], "Fingerings: `c4-3`, `<c e g>4-135`, `c4-#fingering[♭4]`. What they mean depends on the instrument. Its style settings are the `fingering` group.").group("fingering"),
+    text("fingering-diagram", &["fingering-diagram"], "The names of the keys in woodwind fingering diagrams, `#fingering-diagram(…)`. The holes are drawn by the engraver; their style settings are the `fingering-diagram` group.").group("fingering-diagram"),
     text("pluck", &["pluck"], "Right-hand fingers of fretted instruments, `e4+i`. Its style settings are the `pluck` group.").group("pluck").defaults("style: \"italic\""),
     text("string-number", &["string-number"], "String numbers, `c4v3`: circled on fretted instruments, Roman on bowed strings. Its style settings are the `string-number` group.").group("string-number"),
     text("position", &["position"], "Position marks, `#position(3)`. Its style settings are the `position` group.").group("position"),

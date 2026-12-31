@@ -58,7 +58,7 @@ map to the right line automatically:
 #part(triangle)[ x4 x8 x x4 r | x2 x ]
 ```
 
-Sticking (`x8-R x-L`) and mallet numbers attach to notes like fingerings; see #cross-link("/guide/fingering.typ", reference: <woodwinds-harp-and-percussion>)[Fingering].
+Sticking (`x8-R x-L`) and mallet numbers attach to notes like fingerings; see #cross-link("/guide/fingering.typ", reference: <harp-and-percussion>)[Fingering].
 
 = Several instruments
 <several-instruments>

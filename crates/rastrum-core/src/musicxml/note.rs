@@ -767,6 +767,10 @@ impl PartWriter<'_> {
         }
         let name = if f.role == "pluck" { "pluck" } else { "fingering" };
         let print = |t: &str| if f.editorial { format!("({t})") } else { t.to_string() };
+        if let Some(d) = &f.diagram {
+            n.technical.leaf(name, &place, &d.text);
+            return;
+        }
         if let Some(m) = &f.markup {
             n.technical.leaf(name, &place, &print(&super::part::plain(m)));
             return;

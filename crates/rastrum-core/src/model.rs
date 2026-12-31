@@ -1822,7 +1822,7 @@ fn read_fingerings(cx: &mut Ctx, parts: &[Part], staves: &mut [Staff], style: &S
                         Some(row) => (row, inst.clefs.len().max(row + 1)),
                         None => (k, notation.len()),
                     };
-                    let fcx = Context { kind: Kind::of(inst, crate::fretted::is_fretted(inst.id)), style, staff: k, staves: n, has_tab, instrument: inst.name };
+                    let fcx = Context { kind: Kind::of(inst, crate::fretted::is_fretted(inst.id)), style, staff: k, staves: n, has_tab, instrument: inst.name, inst };
                     for m in e.texts.iter_mut() {
                         match m.role {
                             "position" => m.text = fg::position_label(&m.text, style),

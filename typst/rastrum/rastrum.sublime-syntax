@@ -71,7 +71,7 @@ contexts:
           pop: true
         - match: '\\.'
           scope: constant.character.escape.rastrum
-    - match: '([\^_-])(#(?:markup|text|fingering|finger))(?=[(\[])'
+    - match: '([\^_-])(#(?:markup|text|fingering-diagram|fingering|finger))(?=[(\[])'
       captures:
         1: keyword.operator.placement.rastrum
         2: support.function.command.rastrum
@@ -218,7 +218,7 @@ contexts:
           pop: true
         - include: arguments
         - include: content
-    - match: '(?<=[A-Za-z0-9#'',.!?*>~])(#(?:(?:anacrusis|autobeam|bar-count|bar-length|bar-repeat|barline|barre|beamgroups|beaming|bend|cadenza|capo|clef|count|cresc|decresc|dim|drawbars|endline|figures|flageolet|gliss|glissando|grace|hand|harmonic|head|instrument-change|key|levers|line|notehead|numeral|ottava|partial|percent|pickup|position|prebend|registration|repeat-bars|salzedo|slashes|slide|stem|stop-jamb|sul|tablature|time|times|tr|transpose|trill|tuning|tuplet|vibrato|vline)|[<>!]))(@[A-Za-z0-9_-]+)?(?=\()'
+    - match: '(?<=[A-Za-z0-9#'',.!?*>~])(#(?:(?:anacrusis|autobeam|bar-count|bar-length|bar-repeat|barline|barre|beamgroups|beaming|bend|cadenza|capo|clef|count|cresc|decresc|dim|drawbars|endline|figures|fingering-diagram|flageolet|gliss|glissando|grace|hand|harmonic|head|instrument-change|key|levers|line|notehead|numeral|ottava|partial|percent|pickup|position|prebend|registration|repeat-bars|salzedo|slashes|slide|stem|stop-jamb|sul|tablature|time|times|tr|transpose|trill|tuning|tuplet|vibrato|vline)|[<>!]))(@[A-Za-z0-9_-]+)?(?=\()'
       captures:
         1: invalid.illegal.missing-space.rastrum
         2: entity.name.tag.span.rastrum
@@ -243,7 +243,7 @@ contexts:
           pop: true
         - include: arguments
         - include: content
-    - match: '(#(?:anacrusis|autobeam|bar-count|bar-length|bar-repeat|barline|barre|beamgroups|beaming|bend|cadenza|capo|clef|count|cresc|decresc|dim|drawbars|endline|figures|flageolet|gliss|glissando|grace|hand|harmonic|head|instrument-change|key|levers|line|notehead|numeral|ottava|partial|percent|pickup|position|prebend|registration|repeat-bars|salzedo|slashes|slide|stem|stop-jamb|sul|tablature|time|times|tr|transpose|trill|tuning|tuplet|vibrato|vline))(@[A-Za-z0-9_-]+)?(?=\()'
+    - match: '(#(?:anacrusis|autobeam|bar-count|bar-length|bar-repeat|barline|barre|beamgroups|beaming|bend|cadenza|capo|clef|count|cresc|decresc|dim|drawbars|endline|figures|fingering-diagram|flageolet|gliss|glissando|grace|hand|harmonic|head|instrument-change|key|levers|line|notehead|numeral|ottava|partial|percent|pickup|position|prebend|registration|repeat-bars|salzedo|slashes|slide|stem|stop-jamb|sul|tablature|time|times|tr|transpose|trill|tuning|tuplet|vibrato|vline))(@[A-Za-z0-9_-]+)?(?=\()'
       captures:
         1: support.function.command.rastrum
         2: entity.name.tag.span.rastrum
@@ -285,7 +285,7 @@ contexts:
       scope: support.function.command.rastrum
     - match: '(?<=[0-9])[A-Za-z]{2}[A-Za-z0-9_-]*'
       scope: invalid.illegal.missing-space.rastrum
-    - match: '(?<![A-Za-z0-9_#@-])(?:accent|acciaccatura|accidental|anacrusis|appoggiatura|attacca|autobeam|bar-count|bar-length|bar-number|bar-repeat|barline|barre|beam|beamgroups|beaming|bend|break|breath|breathe|cadenza|caesura|capo|clef|coda|count|cresc|cue|decresc|dim|divisi|dots|downbow|drawbars|ending|endline|fermata|figured-bass|figures|finger|fingering|flag|flageolet|gliss|glissando|grace|hand|harmonic|head|instrument-change|key|let-ring|levers|lh|line|linebreak|loco|lv|manual|marcato|mark|markup|mordent|nobeam|note|notehead|numeral|numerals|oneVoice|only|open|ossia|ottava|palm-mute|partial|ped|pedal|pedals|pedup|percent|pickup|position|prall|prebend|registration|rehearsal|repeat-bars|rest|retake|rh|salzedo|segno|slashed-grace|slashes|slide|slur|snap|snappizz|staccatissimo|staccato|stem|stemauto|stemdown|stemup|stopped|stop-jamb|stops|sul|sustainOff|sustainOn|tab|tablature|tempo|tenuto|text|tie|time|times|tr|transpose|trill|tuning|tuplet|turn|unped|upbow|vibrato|vline|voiceOne|voices|voiceTwo|volta)(?![A-Za-z0-9_-])'
+    - match: '(?<![A-Za-z0-9_#@-])(?:accent|acciaccatura|accidental|anacrusis|appoggiatura|attacca|autobeam|bar-count|bar-length|bar-number|bar-repeat|barline|barre|beam|beamgroups|beaming|bend|break|breath|breathe|cadenza|caesura|capo|clef|coda|count|cresc|cue|decresc|dim|divisi|dots|downbow|drawbars|ending|endline|fermata|figured-bass|figures|finger|fingering-diagram|fingering|flag|flageolet|gliss|glissando|grace|hand|harmonic|head|instrument-change|key|let-ring|levers|lh|line|linebreak|loco|lv|manual|marcato|mark|markup|mordent|nobeam|note|notehead|numeral|numerals|oneVoice|only|open|ossia|ottava|palm-mute|partial|ped|pedal|pedals|pedup|percent|pickup|position|prall|prebend|registration|rehearsal|repeat-bars|rest|retake|rh|salzedo|segno|slashed-grace|slashes|slide|slur|snap|snappizz|staccatissimo|staccato|stem|stemauto|stemdown|stemup|stopped|stop-jamb|stops|sul|sustainOff|sustainOn|tab|tablature|tempo|tenuto|text|tie|time|times|tr|transpose|trill|tuning|tuplet|turn|unped|upbow|vibrato|vline|voiceOne|voices|voiceTwo|volta)(?![A-Za-z0-9_-])'
       scope: support.function.command.rastrum
   comments:
     - match: '//.*$'

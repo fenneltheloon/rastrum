@@ -10,7 +10,7 @@
 //! up must be added here too: a build
 //! with debug assertions, as the tests are, stops at one that is not.
 
-use super::{jamb, lines, markup_style, named_dynamics, placement_field, techniques, Engraver};
+use super::{diagram, jamb, lines, markup_style, named_dynamics, placement_field, techniques, Engraver};
 use crate::ast::{DrawbarSpec, LineText, StopJambSpec};
 use crate::model::{EvKind, HarpPedals, Mark, Staff};
 use crate::render::{Canvas, SystemOut};
@@ -71,6 +71,9 @@ impl Engraver<'_> {
                 }
                 if let Some(l) = &e.levers {
                     c.text_in(l.scope, 0.0, 0.0, l.names(self.st), ts.expression_size * tweak::size(&l.tweak), "start", "normal", "levers");
+                }
+                for d in e.heads.iter().flat_map(|h| &h.fingers).filter_map(|f| Some((f, f.diagram.as_ref()?))) {
+                    diagram::DiagramLayout::of(d.1, d.0.scope, self.st).draw(c, 0.0, 0.0);
                 }
                 for d in &e.drawbars {
                     let (numbers, label) = drawbar_texts(d, d.show.as_deref().unwrap_or(&self.st.drawbars.show));

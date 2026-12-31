@@ -121,7 +121,7 @@ impl Engraver<'_> {
     pub(super) fn finger_left_width(&self, e: &Event) -> f64 {
         e.heads
             .iter()
-            .flat_map(|h| h.fingers.iter().filter(|f| f.side == Side::Left))
+            .flat_map(|h| h.fingers.iter().filter(|f| f.side == Side::Left && f.diagram.is_none()))
             .map(|f| self.finger_extent(f).0)
             .fold(0.0, f64::max)
     }
@@ -130,7 +130,7 @@ impl Engraver<'_> {
     pub(super) fn finger_right_width(&self, e: &Event) -> f64 {
         e.heads
             .iter()
-            .flat_map(|h| h.fingers.iter().filter(|f| f.side == Side::Right))
+            .flat_map(|h| h.fingers.iter().filter(|f| f.side == Side::Right && f.diagram.is_none()))
             .map(|f| self.finger_extent(f).0)
             .fold(0.0, f64::max)
     }
@@ -229,12 +229,12 @@ impl Engraver<'_> {
         };
         // Above: from the lowest note up, so the highest note's are on top.
         for h in &e.heads {
-            for f in h.fingers.iter().filter(|f| side_of(f) == Side::Above) {
+            for f in h.fingers.iter().filter(|f| f.diagram.is_none() && side_of(f) == Side::Above) {
                 top = self.draw_finger_at(c, f, cx, top - stack_gap, true);
             }
         }
         for h in e.heads.iter().rev() {
-            for f in h.fingers.iter().filter(|f| side_of(f) == Side::Below) {
+            for f in h.fingers.iter().filter(|f| f.diagram.is_none() && side_of(f) == Side::Below) {
                 bottom = self.draw_finger_at(c, f, cx, bottom + stack_gap, false);
             }
         }
@@ -243,7 +243,7 @@ impl Engraver<'_> {
             let mut last: Option<f64> = None;
             for (i, h) in e.heads.iter().enumerate() {
                 let _ = i;
-                for f in h.fingers.iter().filter(|f| f.side == side) {
+                for f in h.fingers.iter().filter(|f| f.side == side && f.diagram.is_none()) {
                     let size = self.finger_size(f);
                     let (fw, fh) = self.finger_extent(f);
                     let mut base = super::ypos(h.pos) + fh / 2.0;

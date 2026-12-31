@@ -128,6 +128,8 @@ pub const GLYPH_NAMES: &[&str] = &[
     "harpSalzedoDampBelow", "harpSalzedoDampAbove", "harpMetalRod", "harpTuningKey",
     "harpTuningKeyHandle", "harpTuningKeyShank", "harpTuningKeyGlissando", "harpStringNoiseStem",
     "harpPedalRaised", "harpPedalCentered", "harpPedalLowered", "harpPedalDivider",
+    // woodwind fingering diagrams
+    "windOpenHole", "windClosedHole", "windHalfClosedHole2", "windRimOnly",
     "keyboardPedalPed", "keyboardPedalUp", "stringsUpBow", "stringsDownBow",
     "stringsThumbPosition", "keyboardPedalToe1", "keyboardPedalToe2", "keyboardPedalHeel1", "keyboardPedalHeel2",
     "stringsHarmonic", "brassMuteClosed", "brassMuteOpen", "pluckedSnapPizzicatoAbove",

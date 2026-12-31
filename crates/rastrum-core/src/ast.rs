@@ -343,6 +343,9 @@ pub struct Fingering {
     pub side: Option<&'static str>,
     /// `#fingering[…]`: text printed as fingering.
     pub text: Option<Markup>,
+    /// `#fingering-diagram("123 | 12")`: the holes and keys held down, and
+    /// `direction:` (empty: the style's).
+    pub diagram: Option<(String, String)>,
     /// `#fingering(editorial: true)`: in parentheses.
     pub editorial: bool,
     /// The rules in music it is under (see [`ScopeNode`]).

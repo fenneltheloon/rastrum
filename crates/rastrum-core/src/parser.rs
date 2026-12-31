@@ -4520,7 +4520,7 @@ impl<'l> Parser<'l> {
         }
         let after = &r[1..];
         let is_cmd = |kw: &str| after.strip_prefix('#').and_then(|a| a.strip_prefix(kw)).is_some_and(|a| !a.starts_with(is_ident_char));
-        after.starts_with('"') || after.starts_with("```") || is_cmd("markup") || is_cmd("text") || is_cmd("fingering") || is_cmd("finger")
+        after.starts_with('"') || after.starts_with("```") || is_cmd("markup") || is_cmd("text") || is_cmd("fingering") || is_cmd("finger") || is_cmd("fingering-diagram")
     }
 
     /// At a fingering attached to a note: `-3`, `^4-3`, `_t`, `-R`, `+i`.
@@ -5366,6 +5366,19 @@ impl<'l> Parser<'l> {
                 m.role = "fingering";
                 f.text = Some(m);
                 Command::Fingering(f)
+            }
+            "fingering-diagram" => {
+                let Some(a) = call.get(0, "holes").cloned() else {
+                    self.error(start, "expected the holes").code(E0207).help("write what is held down in quotes, left hand, `|`, right hand: `#fingering-diagram(\"123 | 12\")`");
+                    return None;
+                };
+                let direction = self.one_of(&call, "direction", &["auto", "vertical", "horizontal"]).unwrap_or_default();
+                let placement = match self.one_of(&call, "placement", &["above", "below"]).as_deref() {
+                    Some("above") => Placement::Above,
+                    Some(_) => Placement::Below,
+                    None => Placement::Auto,
+                };
+                Command::Fingering(Fingering { diagram: Some((a.text, direction)), placement, span: self.sp(start), scope: self.scope, ..Fingering::default() })
             }
             "rh" => Command::Hand { right: true, scope: self.scope },
             "lh" => Command::Hand { right: false, scope: self.scope },
