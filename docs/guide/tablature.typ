@@ -290,7 +290,7 @@ upper voice's stems go up and the lower one's down:
 
 When a note can only be played on the string another voice is holding, it takes
 the string and Rastrum warns that the held note is cut off
-(#cross-link("/reference/diagnostics.typ", reference: <w0008>)[W0008]).
+(#cross-link("/reference/diagnostics/warnings.typ", reference: <w0008>)[W0008]).
 
 = Rhythmic slashes
 <rhythmic-slashes>
@@ -412,7 +412,7 @@ engraving practice:
 Lengths are in staff spaces. The thickness and padding of enclosures,
 the space between strings (`tab.line-spacing`) and the size of fret
 numbers are settings too, and slides, bends, vibrato, P.M. and #emph[let ring] have
-the #cross-link("/reference/style.typ", reference: <playing-techniques-techniques>)[`techniques` group]; the #cross-link("/reference/style.typ", reference: <tablature-tab>)[style reference]
+the #cross-link("/reference/playing/techniques.typ", reference: <settings-techniques>)[`techniques` group]; the #cross-link("/reference/playing/tablature.typ", reference: <settings-tab>)[reference]
 lists them all. Fret numbers use `text.tab-font` (Noto Sans by default; in a Typst document, the document's font).
 
 ```rastrum

@@ -206,7 +206,7 @@ the player reads it in their own key, and in the cued instrument's clef:
   restored after the cue's brackets, unless the music ends there. Close the
   brackets where the part comes back in: a note of its own inside them is
   drawn in the cue's clef, and Rastrum warns
-  (#cross-link("/reference/diagnostics.typ", reference: <w0020>)[W0020]).
+  (#cross-link("/reference/diagnostics/warnings.typ", reference: <w0020>)[W0020]).
 
 #table(
   columns: 5,

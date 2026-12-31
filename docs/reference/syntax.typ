@@ -54,13 +54,18 @@ commands (blocks).
 
 = Structural commands
 <structural-commands>
-These come from the same command table as every other command, so this list
-always matches the parser; the #cross-link("/reference/commands.typ")[command reference] has them too.
-
-#commands-reference(category: "Blocks and header")
+The blocks have an entry each in the reference: see
+#cross-link("/reference/structure/parts.typ")[Parts, staves and voices],
+#cross-link("/reference/structure/files.typ")[Files, variables and rules] and
+#cross-link("/reference/structure/movements.typ")[Movements], or the list of
+#cross-link("/reference/commands.typ")[all commands].
 
 = Music
 <music>
+Each line is explained in full on the page it links to, or in the guide.
+
+== Pitch and accidentals
+<pitch-and-accidentals>
 #table(
   columns: 2,
   table.header([Syntax], [Meaning]),
@@ -72,6 +77,13 @@ always matches the parser; the #cross-link("/reference/commands.typ")[command re
   [forced accidental, cautionary accidental],
   [`'` `,`],
   [octave up, down (from the closest octave)],
+)
+
+== Durations, rests and spacers
+<durations-rests-and-spacers>
+#table(
+  columns: 2,
+  table.header([Syntax], [Meaning]),
   [`1 2 4 8 16 32 64 128` `0`],
   [durations (`0` \= breve)],
   [`.`],
@@ -84,18 +96,26 @@ always matches the parser; the #cross-link("/reference/commands.typ")[command re
   [multiply a rest or spacer: `R*8`, `s1*4`, `S*4`],
   [`#dynamics[ 2 2-< | *4 ]`],
   [in a dynamics, chords or global line a duration on its own is a spacer (`2` is `s2`) and `*n` alone is `n` bars of spacer; a mark without `-` `^` `_` stands on its own there and goes after the spacer before it (`#global[ s1 "attacca" ]`), see #cross-link("/guide/notes.typ", reference: <spacers>)[Spacers]],
+)
+
+== Chords and noteheads
+<chords-and-noteheads>
+#table(
+  columns: 2,
+  table.header([Syntax], [Meaning]),
   [`<c e g>4`],
   [chord],
   [`#notehead(x)[c4]` `<c #notehead(diamond)[g']>` `#notehead(slash)[ … ]`],
   [a note's notehead shape or colour, one chord pitch's, a passage's, see #cross-link("/guide/noteheads.typ")[Noteheads]],
   [`#set noteheads(shape-notes: four)` `#set notes(color: blue)`],
   [how notes look, also in music to the end of the block: shape, shape notes, names in heads, colour],
-  [`2v4` `2v4 8` `xv5`],
-  [tab note: fret 2 on string 4; as an eighth note; a dead note (fretted instruments, see #cross-link("/guide/tablature.typ")[Tablature])],
-  [`c4v3` `cv3`],
-  [play the note on string 3 (fretted), or print the string (bowed strings)],
-  [`#tab[ … ]`],
-  [a group of tab notes],
+)
+
+== Slurs, ties, beams and tuplets
+<slurs-ties-beams-and-tuplets>
+#table(
+  columns: 2,
+  table.header([Syntax], [Meaning]),
   [`~` / `<c e~ g>`],
   [tie / tie one note of a chord; `#tie(…)` in either place takes options, see #cross-link("/guide/slurs.typ", reference: <ties>)[Ties]],
   [`(` `)` / `(@n` `)@n`],
@@ -106,10 +126,24 @@ always matches the parser; the #cross-link("/reference/commands.typ")[command re
   [tuplets: one for each 3 (or 5) notes of the music],
   [`#tuplet(3, unit: 8)[ … ]`],
   [tuplets that count eighths],
+)
+
+== Articulations and commands
+<articulations-and-commands>
+#table(
+  columns: 2,
+  table.header([Syntax], [Meaning]),
   [`*` `_` `>` `^`],
   [staccato, tenuto, accent, marcato],
   [`name`, `#name(args)`, `#name[content]`, `#name(args)[content]`],
   [commands: bare when given no arguments or content, as symbols in Typst math; separated from notes and other commands by whitespace (`c4 fermata mark`), see #cross-link("/reference/commands.typ")[Commands]],
+)
+
+== Dynamics and bowings
+<dynamics-and-bowings>
+#table(
+  columns: 2,
+  table.header([Syntax], [Meaning]),
   [`c4-p` `c4-f` `c4-sfz`],
   [dynamic, attached to its note with `-`],
   [`c4-<` `c4->` `c4-!` / `c4-<@n` `c4-!@n`],
@@ -118,12 +152,26 @@ always matches the parser; the #cross-link("/reference/commands.typ")[command re
   [a dynamic that starts a hairpin / a hairpin that ends on a dynamic / several marks],
   [`c4-d` `c4-u` / `c4*-d` `c4-u-p`],
   [down-bow, up-bow; after any articulations, before or after a dynamic, see #cross-link("/guide/articulations.typ", reference: <bowings>)[Bowings]],
+)
+
+== Chord symbols, numerals and figures
+<chord-symbols-numerals-and-figures>
+#table(
+  columns: 2,
+  table.header([Syntax], [Meaning]),
   [`#chords[ Cmaj7 s2 F s2 ]`],
   [chord symbols on spacers: beside a staff in music (`place: above` / `below`), or system-wide at the top level, see #cross-link("/guide/chord-symbols.typ")[Chord symbols]],
   [`#numerals[ I 2 V6/5 2 | vi|G: ii 1 ]` / `c4 #numeral[V7]`],
   [Roman numerals on spacers, beside a staff or system-wide / one on the note before it, see #cross-link("/guide/roman-numerals.typ")[Roman numerals]],
   [`#figured-bass[ <6>2 <6 4>2 | <- 3>1 ]` / `c4 #figures[6 4]`],
   [figured bass on spacers, beside a staff or system-wide, `-` holding a figure with a line / figures on the note before them, see #cross-link("/guide/figured-bass.typ")[Figured bass]],
+)
+
+== Fingering and strings
+<fingering-and-strings>
+#table(
+  columns: 2,
+  table.header([Syntax], [Meaning]),
   [`c4-3` `c4^3` `c4_3`],
   [fingering, placed by the instrument / above / below; its meaning depends on the instrument, see #cross-link("/guide/fingering.typ")[Fingering]],
   [`c1-4-3` `c1-43`],
@@ -142,28 +190,69 @@ always matches the parser; the #cross-link("/reference/commands.typ")[command re
   [organ pedal toe (right foot, above) and heel (left foot, below)],
   [`c4-#finger[♭4]`],
   [fingering as text],
+)
+
+== Lines and hands
+<lines-and-hands>
+#table(
+  columns: 2,
+  table.header([Syntax], [Meaning]),
   [`#line(dashed, end: arrow)[ … ]` / `c4 #line@n … e4 #endline@n` / `<c e g> #vline`],
   [a line over the music / a line from note to note, named to overlap / a vertical line beside a chord, see #cross-link("/guide/lines.typ")[Lines]],
   [`rh` `lh` `#position(3)` `#sul(g)[ … ]` `#barre(5)[ … ]`],
   [hand marks, positions, string and barré lines],
+)
+
+== Text
+<text>
+#table(
+  columns: 2,
+  table.header([Syntax], [Meaning]),
   [`c4^"dolce"` `c4_"pizz."` `c4-"text"`],
   [staff text above, below, placed automatically, attached to the note (system text in `#global[ … ]`); Typst markup, see #cross-link("/guide/text.typ")[Staff and system text]],
   [#raw("c4^```typst _dolce_```")],
   [the same as `c4^#markup[_dolce_]`, see #cross-link("/guide/typst-blocks.typ")[Typst in a score]],
   [`#markup(options)[text]`],
   [text with options: `placement`, `system`, `align`, `size` and Typst `text()` arguments],
+)
+
+== Variables, cues and versions
+<variables-cues-and-versions>
+#table(
+  columns: 2,
+  table.header([Syntax], [Meaning]),
   [`#name`],
   [insert a variable],
   [`#cue(@oboe)[R*2]`],
   [cue another part over this part's rests, see #cross-link("/guide/cues.typ")[Cues]],
   [`#only(in: parts)[break]`],
   [commands for part scores (or `in: score`) only],
+)
+
+== Fretted instruments
+<fretted-instruments>
+#table(
+  columns: 2,
+  table.header([Syntax], [Meaning]),
+  [`2v4` `2v4 8` `xv5`],
+  [tab note: fret 2 on string 4; as an eighth note; a dead note (fretted instruments, see #cross-link("/guide/tablature.typ")[Tablature])],
+  [`c4v3` `cv3`],
+  [play the note on string 3 (fretted), or print the string (bowed strings)],
+  [`#tab[ … ]`],
+  [a group of tab notes],
   [`#tab(show: tab)` `#tuning(preset: drop-d)` `#capo(fret: 2)` `#position(fret: 5)`],
   [staves, tuning, capo and hand position of a fretted part],
   [`c4 #slide d` `#slide(out: down)` `#gliss(wavy)` `#vibrato` `#let-ring`],
   [slide to the next note or away from the note, glissando, vibrato, open ties; `#vibrato[ … ]` and `#let-ring[ … ]` go over a passage],
   [`g4 #bend a` `#bend(1/2)` `#prebend(1)` `#palm-mute[ … ]` `#harmonic(artificial)`],
   [string bends, palm muting and harmonics, see #cross-link("/guide/tablature.typ", reference: <playing-techniques>)[Playing techniques]],
+)
+
+== Harp and organ
+<harp-and-organ>
+#table(
+  columns: 2,
+  table.header([Syntax], [Meaning]),
   [`#pedals("d cs b | e f g a")` `#pedals("fs")` `#pedals(auto)`],
   [harp pedals: a full setting (diagram), a change (note names), or worked out from the music, see #cross-link("/guide/harp-and-organ.typ")[Harp and organ]],
   [`#levers("fs4")` `#levers("fs")` `#levers(auto)`],
@@ -176,6 +265,13 @@ always matches the parser; the #cross-link("/reference/commands.typ")[command re
   [a picture of the organ's drawknobs at the next note; `+` marks those drawn],
   [`#drawbars("88 8000 000")`],
   [a drawbar organ setting, as a diagram],
+)
+
+== Bars and repeats
+<bars-and-repeats>
+#table(
+  columns: 2,
+  table.header([Syntax], [Meaning]),
   [`attacca`, `#attacca[attacca subito]`],
   [go straight on to the next #cross-link("/guide/movements.typ", reference: <attacca>)[movement]],
   [`|` `||` `|.` `|:` `:|` `:|:` `|!`],
@@ -189,3 +285,4 @@ always matches the parser; the #cross-link("/reference/commands.typ")[command re
   [`/` `/4` `#slashes` `#slashes(2)`],
   [rhythm slash: to the next beat, a quarter; slashes to the end of the bar, through two bars],
 )
+

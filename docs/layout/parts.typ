@@ -353,7 +353,7 @@ score.
   it. `rastrum check` still checks its music.
 - A full score leaves cues out, so a part hidden
   from every output while a full score is engraved shows nowhere, and Rastrum
-  warns (#cross-link("/reference/diagnostics.typ", reference: <w0019>)[W0019]).
+  warns (#cross-link("/reference/diagnostics/warnings.typ", reference: <w0019>)[W0019]).
 - Like any rule, it applies to the block it is written in: the whole file, a
   #cross-link("/guide/movements.typ")[movement], or one output, `#show score: it => { show @oboe: none; it }`.
 - An output that names the part always shows that player: `--part oboe`,

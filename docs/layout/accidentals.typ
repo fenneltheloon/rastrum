@@ -1,5 +1,6 @@
 #import "/docs/book.typ": book-page
 #import "/docs/templates/rastrum.typ": *
+#import "/docs/templates/reference.typ": *
 
 #show: book-page.with(title: "Accidentals and cautionaries")
 
@@ -501,12 +502,12 @@ The last two only take effect when `bar-repeats` is `always`.
 
 = All settings
 <all-settings>
-#style-reference(arg: "accidentals")
+#settings-links("accidentals")
 
-#style-reference(arg: "cautionary")
+#settings-links("cautionary")
 
-#style-reference(arg: "modernist")
+#settings-links("modernist")
 
-#style-reference(arg: "second-viennese")
+#settings-links("second-viennese")
 
-#style-reference(arg: "transposition")
+#settings-links("transposition")

@@ -1,0 +1,509 @@
+# What each page of the reference holds. The pages, the lists of all commands,
+# settings and elements, and the search read it (docs/templates/reference.typ).
+#
+# Every command, style group and element of the engraver belongs to one topic:
+# building the book, and a test of the CLI, fail when one is missing. A topic is
+# the page docs/reference/<category>/<topic>.typ, and has its line in book.typ.
+
+[[category]]
+key = "structure"
+title = "Score structure"
+doc = "Parts, files and movements, and how players share staves and scores."
+
+[[category.topic]]
+key = "files"
+title = "Files, variables and rules"
+doc = "Splitting a score over files, naming music, and set and show rules."
+commands = ["set", "show", "let", "include"]
+
+[[category.topic]]
+key = "parts"
+title = "Parts, staves and voices"
+doc = "The blocks that hold the music, and changes for the whole score."
+commands = ["part", "staff", "voices", "global", "only"]
+
+[[category.topic]]
+key = "names"
+title = "Instrument names and transposition"
+doc = "Names before the systems, instrument changes and transposing parts."
+commands = ["instrument-change", "transpose"]
+groups = ["names", "instruments", "transposition"]
+elements = ["instrument-name", "instrument-change", "instrument-label"]
+
+[[category.topic]]
+key = "movements"
+title = "Movements"
+doc = "Works in several movements, their headings and what a tacet player sees."
+commands = ["movement", "attacca"]
+groups = ["movements"]
+elements = ["movement-heading", "tacet"]
+
+[[category.topic]]
+key = "cues"
+title = "Cues"
+doc = "Notes of another part, in small print over rests."
+commands = ["cue"]
+groups = ["cues"]
+elements = ["cue-label"]
+
+[[category.topic]]
+key = "divisi"
+title = "Divisi and ossia"
+doc = "A section that splits, and alternative passages."
+commands = ["divisi", "ossia"]
+groups = ["divisi", "ossia"]
+
+[[category.topic]]
+key = "condensing"
+title = "Condensed scores"
+doc = "Players of the same instrument on one staff."
+groups = ["condense"]
+elements = ["player-label"]
+
+[[category]]
+key = "layout"
+title = "Page and layout"
+doc = "Paper, margins, systems, spacing and fonts."
+
+[[category.topic]]
+key = "page"
+title = "Page"
+doc = "Paper, margins, page numbers and the size of the music."
+groups = ["page"]
+elements = ["page-number", "running-header"]
+
+[[category.topic]]
+key = "header"
+title = "Titles and header"
+doc = "The title, the composer and the other texts around the music."
+elements = ["title", "subtitle", "composer", "arranger", "lyricist", "poet", "opus", "dedication", "copyright", "instrument", "part-name"]
+
+[[category.topic]]
+key = "systems"
+title = "Systems and spacing"
+doc = "Templates, line breaks, note spacing and system dividers."
+commands = ["break"]
+groups = ["layout", "spacing", "system-dividers"]
+
+[[category.topic]]
+key = "staves"
+title = "Staves and brackets"
+doc = "Staff lines, the distance between staves, brackets and braces."
+groups = ["staves", "brackets"]
+
+[[category.topic]]
+key = "fonts"
+title = "Text and music fonts"
+doc = "The font and size of every kind of text, and the font of the music."
+groups = ["text", "music"]
+elements = ["text"]
+
+[[category]]
+key = "notes"
+title = "Notes and rhythm"
+doc = "Noteheads, stems, accidentals, rests, beams and tuplets."
+
+[[category.topic]]
+key = "notes"
+title = "Notes, noteheads and stems"
+doc = "The look of one note, or of all: size, shape, colour, stem and dots."
+commands = ["notehead", "note", "stem", "stemup", "stemdown", "stemauto", "dots", "flag"]
+groups = ["notes", "noteheads"]
+
+[[category.topic]]
+key = "accidentals"
+title = "Accidentals"
+doc = "How long an accidental lasts, and which cautionary ones are printed."
+commands = ["accidental"]
+groups = ["accidentals", "cautionary", "modernist", "second-viennese"]
+
+[[category.topic]]
+key = "rests"
+title = "Rests"
+doc = "Rests, full-bar rests and rests of many bars."
+commands = ["rest"]
+groups = ["rests"]
+
+[[category.topic]]
+key = "beams"
+title = "Beams"
+doc = "Automatic beaming, beam groups and the shape of beams."
+commands = ["beam", "nobeam", "beamgroups", "autobeam"]
+groups = ["beams"]
+
+[[category.topic]]
+key = "tuplets"
+title = "Tuplets"
+doc = "Triplets and every other ratio, with their brackets and numbers."
+commands = ["tuplet"]
+groups = ["tuplets"]
+elements = ["tuplets"]
+
+[[category.topic]]
+key = "grace-notes"
+title = "Grace notes"
+doc = "Small notes before a note, slashed or not."
+commands = ["grace", "acciaccatura", "appoggiatura"]
+
+[[category]]
+key = "staff"
+title = "Clefs, meters and bars"
+doc = "What stands on the staff around the notes, and how bars repeat."
+
+[[category.topic]]
+key = "clefs"
+title = "Clefs and octave lines"
+doc = "Clefs, 8va and 15ma, written or chosen for you."
+commands = ["clef", "ottava", "8va", "8vb", "15ma", "loco"]
+groups = ["clefs"]
+elements = ["ottava"]
+
+[[category.topic]]
+key = "meters"
+title = "Keys and meters"
+doc = "Key and time signatures, pickups, polymeter and free meter."
+commands = ["key", "time", "partial", "cadenza", "bar-length"]
+groups = ["polymeter", "free-meter"]
+
+[[category.topic]]
+key = "bars"
+title = "Barlines and bar numbers"
+doc = "Kinds of barlines, how they join staves, and bar numbers."
+commands = ["barline", "bar-number"]
+groups = ["barlines", "bar-numbers"]
+elements = ["bar-numbers"]
+
+[[category.topic]]
+key = "repeats"
+title = "Repeats"
+doc = "Endings, segno and coda, bar repeats, slashes and bar counts."
+commands = ["volta", "segno", "coda", "bar-repeat", "slashes", "count"]
+groups = ["bar-repeats", "count"]
+elements = ["volta", "count"]
+
+[[category]]
+key = "marks"
+title = "Marks and text"
+doc = "Dynamics, slurs, articulations, tempo marks, text and lines."
+
+[[category.topic]]
+key = "dynamics"
+title = "Dynamics and pedal"
+doc = "Dynamics, hairpins, cresc. and dim. in words, and the piano's pedal."
+commands = ["p", "<", ">", "!", "cresc", "dim", "dynamics", "ped", "pedup"]
+groups = ["dynamics", "cresc"]
+elements = ["cresc"]
+
+[[category.topic]]
+key = "slurs"
+title = "Slurs and ties"
+doc = "One slur or tie, and the shape of all of them."
+commands = ["slur", "tie"]
+groups = ["slurs"]
+
+[[category.topic]]
+key = "articulations"
+title = "Articulations and ornaments"
+doc = "Fermatas, staccato, accents, trills, turns, breaths and caesuras."
+commands = ["fermata", "staccato", "accent", "tenuto", "marcato", "staccatissimo", "trill", "mordent", "turn", "prall", "breath", "caesura"]
+groups = ["articulations"]
+
+[[category.topic]]
+key = "tempo"
+title = "Tempo and rehearsal marks"
+doc = "Tempo marks, metronome marks and rehearsal marks."
+commands = ["tempo", "mark"]
+groups = ["marks"]
+elements = ["tempo", "metronome", "mark"]
+
+[[category.topic]]
+key = "text"
+title = "Staff and system text"
+doc = "Words above and below the staff."
+commands = ["markup"]
+elements = ["markup", "system-text"]
+
+[[category.topic]]
+key = "lines"
+title = "Lines"
+doc = "Lines over the music and beside chords."
+commands = ["line", "endline", "vline"]
+groups = ["lines"]
+elements = ["line"]
+
+[[category]]
+key = "harmony"
+title = "Lyrics and harmony"
+doc = "Words under the notes, chord symbols, Roman numerals and figured bass."
+
+[[category.topic]]
+key = "lyrics"
+title = "Lyrics"
+doc = "Verses, syllables and where they stand."
+commands = ["lyrics", "lyric"]
+groups = ["lyrics"]
+elements = ["lyrics"]
+
+[[category.topic]]
+key = "chords"
+title = "Chord symbols"
+doc = "Chord symbols: how they are spelled, drawn and placed."
+commands = ["chords", "chord-symbol"]
+groups = ["chords"]
+elements = ["chords"]
+
+[[category.topic]]
+key = "numerals"
+title = "Roman numerals"
+doc = "Roman numeral analysis under or over a staff."
+commands = ["numerals", "numeral"]
+groups = ["numerals"]
+elements = ["numerals"]
+
+[[category.topic]]
+key = "figured-bass"
+title = "Figured bass"
+doc = "Figures under a bass line."
+commands = ["figured-bass", "figures"]
+groups = ["figured-bass"]
+elements = ["figured-bass"]
+
+[[category]]
+key = "playing"
+title = "Instrument techniques"
+doc = "Fingering, playing techniques, tablature, harp and organ."
+
+[[category.topic]]
+key = "techniques"
+title = "Playing techniques"
+doc = "Slides, bends, harmonics, bowings, palm muting and other techniques."
+commands = ["slide", "upbow", "downbow", "retake", "harmonic", "bend", "prebend", "palm-mute", "let-ring", "vibrato", "stopped", "open", "snap"]
+groups = ["techniques"]
+elements = ["slide", "palm-mute", "let-ring", "bend", "harmonic"]
+
+[[category.topic]]
+key = "fingering"
+title = "Fingering and hands"
+doc = "Fingers, strings, positions, barrés and which hand plays."
+commands = ["fingering", "position", "sul", "barre", "rh", "lh", "hand"]
+groups = ["fingering", "string-number", "pluck", "position", "barre", "sul", "hand"]
+elements = ["fingering", "string-number", "pluck", "position", "barre", "sul", "hand"]
+
+[[category.topic]]
+key = "tablature"
+title = "Tablature, tuning and capo"
+doc = "Fretted instruments: tab staves, tunings and the capo."
+commands = ["tab", "tuning", "capo"]
+groups = ["tab", "capo"]
+elements = ["tab", "tuning", "slur-letter"]
+
+[[category.topic]]
+key = "harp"
+title = "Harp"
+doc = "Pedal settings, lever settings and Salzedo's signs."
+commands = ["pedals", "levers", "salzedo"]
+groups = ["pedals", "levers"]
+elements = ["pedals", "levers"]
+
+[[category.topic]]
+key = "organ"
+title = "Organ"
+doc = "Registration, manuals, stops, drawbars and stop jambs."
+commands = ["registration", "manual", "stops", "drawbars", "stop-jamb"]
+groups = ["registration", "drawbars", "stop-jamb"]
+elements = ["registration", "manual", "stops", "drawbars", "stop-jamb"]
+
+# The settings of a large group, under headings. Every one has its place.
+
+[[sections.chords]]
+title = "Preset and place"
+settings = ["preset", "system", "place", "part-scores", "staff-distance", "capo-chords"]
+
+[[sections.chords]]
+title = "Roots"
+settings = ["root", "root-accidental", "accidentals", "b-names", "solfege-c", "solfege-d", "solfege-g", "solfege-b", "nashville-accidental", "nashville-accidentals", "transposed-roots", "pedal-text", "root-only-text"]
+
+[[sections.chords]]
+title = "Qualities"
+settings = ["major", "minor", "quality-position", "diminished", "diminished-seventh", "diminished-position", "circle-position", "half-diminished", "half-diminished-position", "augmented", "augmented-position", "augmented-order", "open-fifth"]
+
+[[sections.chords]]
+title = "Sevenths and extensions"
+settings = ["major-seventh", "major-seventh-position", "triangle-seven", "major-extended", "minor-major", "minor-major-position", "minor-triangle-seven", "minor-major-extended", "minor-major-parentheses", "six-nine", "six-nine-altered", "interval-position", "interval-number", "interval-number-subscript"]
+
+[[sections.chords]]
+title = "Suspensions, additions and omissions"
+settings = ["sus4", "sus2", "sus-position", "sus-case", "add", "add-case", "omit-text"]
+
+[[sections.chords]]
+title = "Alterations"
+settings = ["alterations", "alterations-position", "alterations-stack", "alterations-align", "alteration-accidental", "alteration-accidentals", "alteration-parentheses", "alteration-separator", "alt", "alt-text", "alt-position", "alt-parentheses"]
+
+[[sections.chords]]
+title = "Bass notes and polychords"
+settings = ["bass-separator", "bass-text", "bass-arrangement", "bass-interval", "repeated-bass", "repeated-bass-within", "repeated-bass-unit", "polychords"]
+
+[[sections.chords]]
+title = "Modes and capo chords"
+settings = ["mode-case", "mode-period", "mode-position", "mode-gap", "capo-style", "capo-scale", "capo-align", "capo-distance"]
+
+[[sections.chords]]
+title = "Parentheses"
+settings = ["paren-gap", "paren-height", "paren-scale-linear", "paren-suppress", "paren-bass-alterations"]
+
+[[sections.chords]]
+title = "Alignment and distances"
+settings = ["align", "offset", "align-system", "stacked-align", "protrusion-distance", "line-gap", "avoid-collisions", "superscript-offset", "subscript-offset", "script-scale", "stack-scale", "stack-gap", "alteration-gap", "alteration-paren-gap", "alteration-before-gap", "separator-gap", "separator-thickness", "separator-padding"]
+
+[[sections.tab]]
+title = "Staves and frets"
+settings = ["show", "rhythms", "line-spacing", "fret-size", "clef", "max-span", "prefer-open-strings", "tuning-label", "erase-background"]
+
+[[sections.tab]]
+title = "Stems and dots"
+settings = ["stem-direction", "stem-end", "stem-length", "stem-staff-gap", "stem-fret-gap", "stem-enclosure-align", "slash-stem-align", "slash-stem-gap", "grace-stems", "grace-scale", "dots"]
+
+[[sections.tab]]
+title = "Enclosures"
+settings = ["enclosures", "single-enclosure", "enclosure-thickness", "ellipse-padding", "rectangle-padding-x", "rectangle-padding-y"]
+
+[[sections.tab]]
+title = "Ties, articulations and harmonics"
+settings = ["ties", "chord-ties", "tie-style", "bracket-thickness", "bracket-hook", "articulations", "natural-harmonics", "artificial-harmonics", "slur-letters"]
+
+# The instruments, by the families of the engraver's table.
+
+[[instruments]]
+key = "woodwind"
+title = "Woodwinds and saxophones"
+families = ["Woodwind", "Saxophone"]
+
+[[instruments]]
+key = "brass"
+title = "Brass"
+families = ["Brass"]
+
+[[instruments]]
+key = "strings"
+title = "Bowed strings"
+families = ["Strings"]
+
+[[instruments]]
+key = "plucked"
+title = "Plucked strings and rhythm section"
+families = ["PluckedStrings", "Rhythm"]
+
+[[instruments]]
+key = "keyboard"
+title = "Keyboards"
+families = ["Keyboard"]
+
+[[instruments]]
+key = "voice"
+title = "Voices"
+families = ["Voice"]
+
+[[instruments]]
+key = "percussion"
+title = "Percussion"
+families = ["Percussion"]
+
+[[instruments]]
+key = "world"
+title = "World instruments"
+families = ["World"]
+
+[[instruments]]
+key = "sketch"
+title = "Sketch staves"
+families = ["Sketch"]
+
+# The diagnostics, by the start of their codes.
+
+[[diagnostics]]
+key = "syntax"
+title = "Syntax errors"
+doc = "What cannot be read: brackets, commands and arguments."
+codes = "E00"
+
+[[diagnostics]]
+key = "structure"
+title = "Structure errors"
+doc = "Files, parts, movements, rules and cues that do not fit together."
+codes = "E01"
+
+[[diagnostics]]
+key = "notation"
+title = "Notation and text errors"
+doc = "Tablature, tuplets, text, harp and organ marks, and errors of Rastrum's own."
+codes = "E0[29]"
+
+[[diagnostics]]
+key = "warnings"
+title = "Warnings and information"
+doc = "The score is engraved, but something looks wrong, or is worth knowing."
+codes = "[WI]"
+
+# What the examples of the commands need around them: the part's instrument
+# (a flute otherwise), or a whole score. `render = false` shows only the code.
+
+[example]
+include = { render = false }
+only = { source = """
+#set part(@flute)
+#part(flute)[ c1 #only(in: parts)[#break] d1 |. ]
+""" }
+cue = { source = """
+#part(oboe)[ g'4 a b c | d c b a | g1 |. ]
+#part(flute)[ R | #cue(@oboe)[R] | c'1 |. ]
+#set cues(in-score: true)
+""" }
+clef = { part = "piano" }
+set = { part = "piano" }
+ottava = { part = "piano" }
+8va = { part = "piano" }
+8vb = { part = "piano" }
+15ma = { source = """
+#part(piano)[ #15ma c''4 d e f #loco g1 ]
+""" }
+loco = { part = "piano" }
+fingering = { part = "trombone" }
+upbow = { part = "violin" }
+downbow = { part = "violin" }
+retake = { part = "violin" }
+snap = { part = "violin" }
+sul = { part = "violin" }
+harmonic = { part = "violin" }
+stopped = { part = "horn" }
+open = { part = "horn" }
+slide = { part = "violin" }
+prebend = { part = "guitar" }
+bend = { part = "guitar" }
+palm-mute = { part = "guitar" }
+let-ring = { part = "guitar" }
+vibrato = { part = "guitar" }
+barre = { part = "guitar" }
+position = { part = "guitar" }
+tab = { part = "guitar" }
+tuning = { part = "guitar" }
+capo = { part = "guitar" }
+ped = { part = "piano" }
+pedup = { part = "piano" }
+rh = { part = "piano" }
+lh = { part = "piano" }
+hand = { part = "piano" }
+pedals = { source = """
+#part(harp)[ #pedals("d cs bf | ef f g a") cs'4 d ef f | #pedals("cn") cn1 |. ]
+""" }
+salzedo = { part = "harp" }
+levers = { source = """
+#part(lever-harp)[ #levers("c d e f g a b") c4 d e f | #levers("fs5") g e fs2 |. ]
+""" }
+instrument-change = { source = """
+#part(flute)[ c'4 d e f | r1 | #instrument-change(piccolo) g'4 a b c |. ]
+""" }
+registration = { part = "organ" }
+manual = { part = "organ" }
+stops = { part = "organ" }
+stop-jamb = { part = "organ" }
+drawbars = { part = "drawbar-organ" }

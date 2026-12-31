@@ -1,5 +1,6 @@
 #import "/docs/book.typ": book-page
 #import "/docs/templates/rastrum.typ": *
+#import "/docs/templates/reference.typ": *
 
 #show: book-page.with(title: "Condensed scores")
 
@@ -180,4 +181,4 @@ condensing: `#set staves(hide-empty: true)`.
 
 = All settings
 <all-settings>
-#style-reference(arg: "condense")
+#settings-links("condense")
