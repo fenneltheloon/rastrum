@@ -84,6 +84,7 @@ Then start a score and watch it change in your browser as you save:
 
 ```sh
 rastrum new quartet.ras --instruments violin,violin,viola,cello
+rastrum new overture.ras --ensemble "2.2.2.2 - 2.2.0.0 - timp - strings"
 rastrum preview quartet.ras --open
 rastrum compile quartet.ras            # quartet.pdf
 ```

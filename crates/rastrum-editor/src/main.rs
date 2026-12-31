@@ -25,6 +25,7 @@ mod settings;
 mod setup;
 mod theme;
 mod view;
+mod wizard;
 mod worker;
 
 use std::borrow::Cow;
