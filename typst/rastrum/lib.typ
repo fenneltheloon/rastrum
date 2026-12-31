@@ -114,6 +114,7 @@
   parts: none,
   part: none,
   template: none,
+  layout: none,
   movements: none,
   loader: none,
   files: (:),
@@ -135,6 +136,7 @@
   if parts != none { opts.insert("parts", parts.map(str)) }
   if part != none { opts.insert("part", str(part)) }
   if template != none { opts.insert("template", str(template)) }
+  if layout != none { opts.insert("layout", layout) }
   if movements != none { opts.insert("movements", movements.map(str)) }
   if text-extents.len() > 0 { opts.insert("text-extents", text-extents) }
   if document-fonts { opts.insert("document-fonts", true) }
@@ -169,6 +171,10 @@
 ///   "lead-sheet" with the lead-sheet template (concert pitch, four bars a
 ///   system, no instrument names); "blank" with empty staves filling the page; "score" with the score template. `none`
 ///   (the default): the score's own `#set layout(template: …)`, else "score".
+/// - layout: a layout of the project's `rastrum.toml`:
+///   `toml("rastrum.toml").layouts.flutes`. It says which parts to engrave and
+///   how, so leave out `parts`, `part` and `template`. Its cues read any part of
+///   the score, shown or not.
 /// - movements: in a work with movements, engrave only these, by handle
 ///   (`"adagio"`) or number from 1: `movements: ("adagio", 3)`.
 /// - loader / files: for scores that `include` other files.
@@ -210,13 +216,14 @@
 /// whether the score engraved and its errors or warnings drawn as the
 /// command line draws them (`""` when there are none). Takes `engrave`'s
 /// options, and `scope` as `check` does.
-#let diagnose(source, scope: none, style: (:), part: none, template: none, loader: none, files: (:), name: none) = {
+#let diagnose(source, scope: none, style: (:), part: none, template: none, layout: none, loader: none, files: (:), name: none) = {
   let src = _to-string(source)
   let files = load-includes(src, loader: loader, files: files)
   let opts = (style: style, typst: _typst-host(scope: scope))
   if name != none { opts.insert("name", str(name)) }
   if part != none { opts.insert("part", str(part)) }
   if template != none { opts.insert("template", str(template)) }
+  if layout != none { opts.insert("layout", layout) }
   json(_plugin().diagnose(bytes(src), bytes(json.encode(opts)), bytes(json.encode(files))))
 }
 

@@ -155,14 +155,41 @@ c2. | e |.
 
 = The project file
 <the-project-file>
-An optional `rastrum.toml` marks the project's folder. It holds configuration;
-notation stays in `.ras` files.
+An optional `rastrum.toml` marks the project's folder. It says what goes in, what
+comes out and which Rastrum makes it; the `.ras` files say what the music is and how
+it looks.
 
 ```toml
 [project]
 main = "score.ras"            # the main file
 output = "build/"             # where build and parts write (optional)
+rastrum = "0.1.0"             # the version of Rastrum it is for (optional)
+
+[layouts.score]               # what build writes: the full score,
+
+[layouts.flutes]              # a part score that two players share,
+template = "parts"
+parts = ["flute1", "flute2"]
+
+[layouts.parts]               # and one for each of the others
+template = "parts"
+per-player = true
 ```
+
+#table(
+  columns: 2,
+  table.header([In `rastrum.toml`], [In the `.ras` files]),
+  [the main file],
+  [the files it includes],
+  [which scores and part scores there are, and who is in each],
+  [the players, their music and their cues],
+  [settings of one layout],
+  [the house style; settings of all full scores or all part scores],
+  [where the files go],
+  [the title, composer and other header fields],
+  [the version of Rastrum],
+  [],
+)
 
 With it:
 
@@ -175,6 +202,10 @@ With it:
   part of movement III. Errors are reported as for the whole project. Without
   a project file, compiling an included file on its own works as before.
 - `build` writes to `output`: `build/score.pdf` and `build/score.parts/`.
+- `build` writes exactly the `[layouts.…]` that are listed: the full score, part scores, a vocal
+  score, a part score for players who share a stand. `rastrum layouts` shows them with their
+  files, and `--layout flutes` picks one. With none listed, there are the full score and a part
+  score for each player. See #cross-link("/layout/parts.typ", reference: <layouts>)[Layouts].
 - Editors use it too: the errors, the preview and the exports of any file of the
   project are the ones the command line gives. See
   #cross-link("/integration/language-server.typ", reference: <the-main-file>)[Language server].
@@ -187,9 +218,33 @@ to one movement's file lays out only that movement again; see
 For a full-size example, see
 #cross-link("/guide/large-project.typ")[A large project].
 
+= Pinning the version
+<pinning-the-version>
+A later Rastrum may space or place something differently, or read a file in another way.
+`rastrum = "0.1.0"` under `[project]` pins the project to the version it was made with. Any
+other version refuses to build it and names the one to install, so that a score never changes
+unnoticed:
+
+```text
+error: rastrum.toml: this project is for Rastrum 0.1.0, and this is Rastrum 0.2.0, which may
+engrave it differently: use that version (`cargo install rastrum-cli --version 0.1.0`), change
+`rastrum` under [project], or add `--any-version` to try
+```
+
+- `"0.1"` accepts every version that starts with 0.1.
+- `--any-version` engraves the project anyway. To move a project to a new version, compare
+  the pages, then change the pin.
+- Editors show the problem in `rastrum.toml`, and still check and preview the score.
+- `rastrum new --movements` pins the project to the version that creates it. A project without
+  a pin compiles with any version.
+- A Typst document pins its version by itself, in
+  `#import "@preview/rastrum:0.1.0"`. It does not read the pin in `rastrum.toml`.
+
+Rastrum does not fetch the pinned version for you.
+
 = Starting a project
 <starting-a-project>
-`rastrum new` with `--movements` creates the folder, `rastrum.toml`, a main
+`rastrum new` with `--movements` creates the folder, a `rastrum.toml` that lists the outputs and pins the version, a main
 file, and the movement or part files. The first movement gives every player's
 names:
 
@@ -219,13 +274,15 @@ files yourself: `files: ("parts/flute.ras": read("parts/flute.ras"))`.
 `rastrum compile score.ras` reads included files from disk relative to
 `score.ras`. `rastrum check` reports problems across all of them. Typst
 documents name the main file themselves, so `rastrum.toml` only affects the
-command line and editors.
+command line and editors. A document can read a layout from it:
+`layout: toml("rastrum.toml").layouts.flutes`.
 
 = Full score and part scores
 <full-score-and-part-scores>
 A project written this way gives the full score and a part score for every
 player: `rastrum build score.ras`. `#set score(…)` and `#set part(…)` set the
 page size, header and style for each, and parts can #cross-link("/guide/cues.typ")[cue] each other
-across files, since cues refer to parts by label rather than by file. A file
-that includes a part only to cue it hides its staff with `#show @label: none`.
+across files, since cues refer to parts by label rather than by file. Vocal scores, shared part
+scores and other selections of the players are
+#cross-link("/layout/parts.typ", reference: <layouts>)[layouts] in `rastrum.toml`.
 See #cross-link("/layout/parts.typ")[Full score and part scores].

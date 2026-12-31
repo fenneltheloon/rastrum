@@ -36,6 +36,7 @@ Engraves a score and places it in the document, filling the available width.
   parts: none,          // array: a smaller full score of these parts (labels, indices or names)
   part: none,           // str: the part score of the part with this label, with its cues
   template: none,       // "score" | "parts" | "lead-sheet" | "blank"; none = the score's #set layout(template: …)
+  layout: none,         // dictionary: a layout of the project, toml("rastrum.toml").layouts.flutes
   movements: none,      // array: in a work with movements, only these (handles or numbers)
   music-font: none,     // bytes: a SMuFL music font file; none = Bravura
   music-font-metadata: none, // str | bytes: the font's SMuFL metadata JSON
@@ -51,6 +52,7 @@ Examples:
 #score(read("song/score.ras"), loader: p => read("song/" + p))
 #score(read("orchestra.ras"), part: "horn1")   // the horn 1 part score
 #score(read("blues.ras"), template: "lead-sheet")
+#score(read("score.ras"), loader: p => read(p), layout: toml("rastrum.toml").layouts.vocal)
 #score(```rastrum
   #key(g, major)
   #part(violin)[ g4 a b c | d1 ]
@@ -164,7 +166,7 @@ Arguments: `pdf` (the PDF's bytes) and `pages` (how many pages it has).
 <part-labels>
 The labels of the parts that get a part score, in score order: every part, or
 those named by the score's `#set part(@…, @…)` rules. A part score that several
-players share is a file of their parts, engraved with `template: "parts"`
+players share is a layout of the project, for `layout:`
 (see #cross-link("/layout/parts.typ", reference: <part-scores-of-several-players>)[Part scores of several players]).
 
 == `movement-titles`
@@ -282,7 +284,7 @@ with the `font`, `styles` and `scope` you render the systems with, if any:
   [the music font the score names: `(font: "fonts/Leland.otf", metadata: "")`, empty for Bravura],
   [`check(source, scope:, loader:, files:)`],
   [diagnostics as an array of dictionaries],
-  [`diagnose(source, style:, part:, template:, loader:, files:, name:)`],
+  [`diagnose(source, style:, part:, template:, layout:, loader:, files:, name:)`],
   [engrave and report instead of failing: `(ok: bool, text: str)`, the errors or warnings drawn as the command line draws them],
   [`style-docs()`],
   [every style setting (key, type, default, description)],

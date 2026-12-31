@@ -60,6 +60,8 @@ Options follow the language name, separated by commas:
   [engrave the part score of the part labelled `horn`, with its cues],
   [`template=parts`],
   [engrave with this #cross-link("/layout/templates.typ")[template] (`score`, `parts`, `lead-sheet` or `blank`), over the example's own `#set layout(template: …)`],
+  [`layout={parts = ["flute1"; "flute2"]}`],
+  [engrave a #cross-link("/layout/parts.typ", reference: <layouts>)[layout], written as in `rastrum.toml` but as an inline table with `;` in place of its commas],
   [`fail`],
   [the example must produce errors; they are shown instead of music, drawn as the command line draws them],
   [`file=path`],

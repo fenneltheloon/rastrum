@@ -261,21 +261,30 @@ backticks."
 
 (defvar rastrum--preview-url nil)
 
-(defun rastrum-preview ()
-  "Open the live preview in the browser.  Click a note to jump to it."
-  (interactive)
+(defun rastrum--read-layout ()
+  "Ask for a layout of the project's rastrum.toml."
+  (let ((layouts (append (rastrum--command "rastrum.layouts") nil)))
+    (unless layouts (user-error "The project's rastrum.toml defines no layouts"))
+    (completing-read "Layout: " (mapcar (lambda (l) (plist-get l :id)) layouts) nil t)))
+
+(defun rastrum-preview (&optional layout)
+  "Open the live preview in the browser.  Click a note to jump to it.
+With a prefix argument, ask for a LAYOUT of the project to show."
+  (interactive (list (and current-prefix-arg (rastrum--read-layout))))
   (save-buffer)
-  (let ((r (rastrum--command "rastrum.preview")))
+  (let ((r (apply #'rastrum--command "rastrum.preview" (and layout (list layout)))))
     (setq rastrum--preview-url (plist-get r :url))
     (browse-url rastrum--preview-url)))
 
-(defun rastrum-export (format)
-  "Export the score as FORMAT: pdf, svg, png, musicxml, mxl, mid, or parts."
-  (interactive (list (completing-read "Export as: " '("pdf" "svg" "png" "musicxml" "mxl" "mid" "parts") nil t nil nil "pdf")))
+(defun rastrum-export (format &optional layout)
+  "Export the score as FORMAT: pdf, svg, png, musicxml, mxl, mid, or parts.
+With a prefix argument, ask for a LAYOUT of the project to export."
+  (interactive (list (completing-read "Export as: " '("pdf" "svg" "png" "musicxml" "mxl" "mid" "parts") nil t nil nil "pdf")
+                     (and current-prefix-arg (rastrum--read-layout))))
   (save-buffer)
   (let ((r (if (equal format "parts")
                (rastrum--command "rastrum.exportParts")
-             (rastrum--command "rastrum.export" format))))
+             (apply #'rastrum--command "rastrum.export" format (and layout (list layout))))))
     (message "Wrote %s" (mapconcat #'identity (or (append (plist-get r :paths) nil) (list (plist-get r :path))) ", "))))
 
 ;;;###autoload

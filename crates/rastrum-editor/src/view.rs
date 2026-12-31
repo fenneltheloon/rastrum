@@ -446,13 +446,14 @@ impl std::fmt::Display for Shown {
             View::File => f.write_str("This file"),
             View::Score => f.write_str("Full score"),
             View::Part(p) => write!(f, "Part: {p}"),
+            View::Layout(l) => write!(f, "Layout: {l}"),
         }
     }
 }
 
 fn preview<'a>(app: &'a App, p: &'a Preview) -> El<'a> {
     let id = p.id;
-    let views: Vec<Shown> = [View::Score, View::File].into_iter().chain(app.parts.iter().cloned().map(View::Part)).map(Shown).collect();
+    let views: Vec<Shown> = [View::Score, View::File].into_iter().chain(app.layouts.iter().cloned().map(View::Layout)).chain(app.parts.iter().cloned().map(View::Part)).map(Shown).collect();
     // What fits: the arrow keys and the menus do the rest in a narrow pane.
     let room = |width: f32| p.size.width == 0.0 || p.size.width >= width;
     let small = |label, m| button(sign(label).center()).width(24).padding([2, 0]).style(flat(false)).on_press(m);

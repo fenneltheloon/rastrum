@@ -1677,7 +1677,7 @@ fn edit_distance(a: &str, b: &str) -> usize {
 }
 
 /// Flatten nested objects into dotted kebab-case keys (one level of groups).
-fn flatten(obj: &Map<String, Value>) -> Vec<(String, Value)> {
+pub(crate) fn flatten(obj: &Map<String, Value>) -> Vec<(String, Value)> {
     let mut out = vec![];
     for (k, v) in obj {
         let k = k.replace('_', "-");

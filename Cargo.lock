@@ -4618,6 +4618,7 @@ dependencies = [
  "serde_json",
  "syntect",
  "toml",
+ "toml_edit 0.22.27",
  "ttf-parser",
  "typst",
  "typst-kit",

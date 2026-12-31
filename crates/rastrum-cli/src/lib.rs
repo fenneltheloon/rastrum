@@ -28,6 +28,7 @@ mod highlighting;
 #[cfg(test)]
 mod sublime_syntax;
 mod overlay;
+mod layouts;
 mod preview;
 mod profile;
 mod project;
@@ -64,6 +65,16 @@ struct Args {
     parts: Vec<String>,
     /// `--only`: parts to include in a smaller full score.
     only: Vec<String>,
+    /// `--layout`: the layout of `layouts` to engrave.
+    named_layout: Option<String>,
+    /// `--any-version`: engrave a project that is pinned to another version.
+    any_version: bool,
+    /// The command line refuses such a project; editors show the problem in
+    /// `rastrum.toml` and go on.
+    strict_version: bool,
+    /// The `rastrum.toml` of the project the input is in, and its layouts.
+    config: Option<PathBuf>,
+    layouts: rastrum_core::named_layout::NamedLayouts,
     /// `--template`: `score`, `parts` or `lead-sheet`.
     template: Option<String>,
     ppi: f64,
@@ -76,6 +87,7 @@ struct Args {
     movements: Vec<String>,
     /// `--movements "A,B"` for `new`.
     new_movements: Vec<String>,
+    /// `new --layout`: how to divide the files.
     layout: Option<String>,
     watch: bool,
     /// `preview --port`.
@@ -137,7 +149,7 @@ fn print_error(msg: &str) {
 /// Run the `rastrum` command with the process's arguments.
 pub fn main() -> ExitCode {
     let args = match parse_args(std::env::args().skip(1)) {
-        Ok(a) => a,
+        Ok(a) => Args { strict_version: true, ..a },
         Err(e) => e.exit(),
     };
     if let Err(e) = set_color(args.color.as_deref()) {
@@ -169,32 +181,8 @@ pub fn main() -> ExitCode {
 }
 
 fn run(args: &Args) -> ExitCode {
-    let args = args.clone();
-    let result = match args.cmd.as_str() {
-        "compile" | "c" => compile(&args),
-        "parts" => parts(&args).map(|_| ()),
-        "build" => build(&args),
-        "check" => check(&args),
-        "migrate" => migrate(&args),
-        "engrave" => engrave_json(&args),
-        "svg" => svg(&args),
-        "style" => style_list(&args),
-        "commands" => commands_list(&args),
-        "explain" => explain(args.query.as_deref()),
-        "instruments" | "inst" => {
-            instruments(args.query.as_deref());
-            Ok(())
-        }
-        "new" => new_score(&args),
-        "import" => import::run(&args),
-        "mdbook" => mdbook::run(args.query.as_deref()),
-        "profile" => profile::run(&args),
-        "version" => {
-            println!("rastrum {}", env!("CARGO_PKG_VERSION"));
-            Ok(())
-        }
-        other => Err(format!("unknown command `{other}`")),
-    };
+    let mut args = args.clone();
+    let result = layouts::reload(&mut args).and_then(|()| layouts::check(&args)).and_then(|()| run_command(&args));
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -205,6 +193,35 @@ fn run(args: &Args) -> ExitCode {
             }
             ExitCode::FAILURE
         }
+    }
+}
+
+fn run_command(args: &Args) -> Result<(), String> {
+    match args.cmd.as_str() {
+        "compile" | "c" => compile(args),
+        "parts" => parts(args),
+        "layouts" => layouts::list(args),
+        "build" => build(args),
+        "check" => check(args),
+        "migrate" => migrate(args),
+        "engrave" => engrave_json(args),
+        "svg" => svg(args),
+        "style" => style_list(args),
+        "commands" => commands_list(args),
+        "explain" => explain(args.query.as_deref()),
+        "instruments" | "inst" => {
+            instruments(args.query.as_deref());
+            Ok(())
+        }
+        "new" => new_score(args),
+        "import" => import::run(args),
+        "mdbook" => mdbook::run(args.query.as_deref()),
+        "profile" => profile::run(args),
+        "version" => {
+            println!("rastrum {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
+        other => Err(format!("unknown command `{other}`")),
     }
 }
 
@@ -303,6 +320,15 @@ impl rastrum_core::diagnostic::Files for Project {
 }
 
 fn engrave_opts(args: &Args) -> Options {
+    let mut opts = plain_opts(args);
+    if let Some((_, layout)) = layouts::chosen(args) {
+        layout.apply(&mut opts);
+    }
+    opts
+}
+
+/// [`engrave_opts`] without the project's layouts.
+fn plain_opts(args: &Args) -> Options {
     Options {
         width: args.width,
         transpose: args.transpose.clone(),
@@ -323,6 +349,9 @@ struct Config {
     project: ProjectConfig,
     #[serde(default)]
     fonts: FontsConfig,
+    /// `[layouts.<name>]`: scores and part scores of some of the players.
+    #[serde(default)]
+    layouts: rastrum_core::named_layout::NamedLayouts,
 }
 
 /// `[fonts]`: where to find fonts, text and music.
@@ -342,6 +371,9 @@ struct FontsConfig {
 struct ProjectConfig {
     main: Option<PathBuf>,
     output: Option<PathBuf>,
+    /// The version of Rastrum the project is for: `0.1.0`, or `0.1` for any
+    /// that starts with it.
+    rastrum: Option<String>,
 }
 
 /// The nearest `rastrum.toml` at or above `dir`.
@@ -365,6 +397,7 @@ fn config_problem(text: &str, root: &Path) -> Option<(String, std::ops::Range<us
     #[derive(serde::Deserialize)]
     struct Main {
         main: Option<toml::Spanned<PathBuf>>,
+        rastrum: Option<toml::Spanned<String>>,
     }
     #[derive(serde::Deserialize)]
     struct Named {
@@ -373,10 +406,16 @@ fn config_problem(text: &str, root: &Path) -> Option<(String, std::ops::Range<us
     if let Err(e) = toml::from_str::<Config>(text) {
         return Some((e.message().to_string(), e.span().unwrap_or(0..0)));
     }
-    let main = toml::from_str::<Named>(text).ok()?.project?.main?;
+    let project = toml::from_str::<Named>(text).ok()?.project?;
+    if let Some(pin) = &project.rastrum {
+        if let Some(problem) = layouts::version_problem(pin.get_ref()) {
+            return Some((problem, pin.span()));
+        }
+    }
+    let main = project.main?;
     let path = root.join(main.get_ref());
     match std::fs::canonicalize(&path) {
-        Ok(_) => None,
+        Ok(main) => layouts::problem(text, &main, None),
         Err(e) => Some((format!("cannot read the main file {}: {e}", path.display()), main.span())),
     }
 }
@@ -385,11 +424,11 @@ fn config_problem(text: &str, root: &Path) -> Option<(String, std::ops::Range<us
 /// given, the output folder, and for a file the main file includes, which
 /// movement and part it is.
 fn in_project(mut a: Args) -> Result<Args, String> {
-    if !matches!(a.cmd.as_str(), "compile" | "c" | "build" | "parts" | "check" | "engrave" | "svg" | "preview" | "migrate" | "profile") {
+    if !matches!(a.cmd.as_str(), "compile" | "c" | "build" | "parts" | "check" | "engrave" | "svg" | "preview" | "migrate" | "profile" | "layouts") {
         return Ok(a);
     }
     if a.input.as_ref().is_some_and(|p| p.extension().is_some_and(|e| e == "typ")) {
-        return Ok(a);
+        return layouts::no_project(a);
     }
     let here = match &a.input {
         Some(p) => p.parent().filter(|d| !d.as_os_str().is_empty()).map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(".")),
@@ -399,8 +438,13 @@ fn in_project(mut a: Args) -> Result<Args, String> {
         if a.input.is_none() {
             return Err("missing input file (or a rastrum.toml naming the main file in this folder or a parent)".into());
         }
-        return Ok(a);
+        return layouts::no_project(a);
     };
+    if let Some(problem) = cfg.project.rastrum.as_deref().filter(|_| !a.any_version).and_then(layouts::version_problem) {
+        if a.strict_version {
+            return Err(format!("{}: {problem}", root.join("rastrum.toml").display()));
+        }
+    }
     // Font paths from the command line come first, then the project's.
     a.font_paths.extend(cfg.fonts.paths.iter().map(|p| root.join(p)));
     a.ignore_system_fonts |= cfg.fonts.ignore_system;
@@ -408,7 +452,7 @@ fn in_project(mut a: Args) -> Result<Args, String> {
         if a.input.is_none() {
             return Err(format!("{} does not name the main file: add `main = \"score.ras\"` under [project]", root.join("rastrum.toml").display()));
         }
-        return Ok(a);
+        return layouts::no_project(a);
     };
     let main = std::fs::canonicalize(&main).map_err(|e| format!("cannot read the main file {}: {e}", main.display()))?;
     let input = match &a.input {
@@ -417,12 +461,13 @@ fn in_project(mut a: Args) -> Result<Args, String> {
     };
     if input == main {
         a.input = Some(main.clone());
+        layouts::set(&mut a, root.join("rastrum.toml"), cfg.layouts)?;
         if a.output.is_none() && a.cmd != "compile" && a.cmd != "c" {
             if let Some(out) = &cfg.project.output {
                 let stem = main.file_stem().and_then(|s| s.to_str()).unwrap_or("score");
                 a.output = Some(match a.cmd.as_str() {
                     "parts" => root.join(out).join(format!("{stem}.parts")),
-                    _ => root.join(out).join(format!("{stem}.pdf")),
+                    _ => root.join(out).join(format!("{stem}.{}", a.format.as_deref().unwrap_or("pdf"))),
                 });
             }
         }
@@ -430,17 +475,24 @@ fn in_project(mut a: Args) -> Result<Args, String> {
     }
     // An included file: engrave it in the context of the whole work.
     let main_dir = main.parent().unwrap_or(Path::new("."));
-    let Ok(rel) = input.strip_prefix(main_dir) else { return Ok(a) };
+    let Ok(rel) = input.strip_prefix(main_dir) else { return layouts::no_project(a) };
     let rel = rel.to_string_lossy().replace('\\', "/");
     let src = overlay::read(&main).map_err(|e| format!("cannot read {}: {e}", main.display()))?;
     let load = |p: &str| overlay::read(&main_dir.join(p)).map_err(|e| e.to_string());
-    let Some(owner) = rastrum_core::file_owner(&src, &load, &rel) else { return Ok(a) };
+    let Some(owner) = rastrum_core::file_owner(&src, &load, &rel) else { return layouts::no_project(a) };
     eprintln!("{} is part of {}: engraving it in context", rel, main.display());
+    if a.named_layout.is_some() {
+        // A layout is of the whole work, whichever file asks for it.
+        a.input = Some(main);
+        layouts::set(&mut a, root.join("rastrum.toml"), cfg.layouts)?;
+        return Ok(a);
+    }
     if a.output.is_none() {
         let fmt = a.format.clone().unwrap_or_else(|| "pdf".into());
         a.output = Some(input.with_extension(fmt));
     }
     a.input = Some(main);
+    layouts::set(&mut a, root.join("rastrum.toml"), cfg.layouts)?;
     if let Some(n) = owner.movement {
         if a.movements.is_empty() {
             a.movements.push((n + 1).to_string());
@@ -807,7 +859,10 @@ fn markup_errors_all(queries: &[MarkupQuery], dir: &Path) -> Vec<Vec<MarkupError
 
 fn compile(args: &Args) -> Result<(), String> {
     let path = args.input.clone().ok_or("missing input file")?;
-    let out = args.output.clone().unwrap_or_else(|| path.with_extension(args.format.as_deref().unwrap_or("pdf")));
+    let out = args.output.clone().unwrap_or_else(|| {
+        let out = path.with_extension(args.format.as_deref().unwrap_or("pdf"));
+        args.named_layout.as_ref().map_or(out.clone(), |name| layouts::beside(&out, name))
+    });
     let format = output_format(args, &out);
     if exchange::is_format(&format) {
         return exchange::compile(args, &out, &format).map(drop);
@@ -854,46 +909,37 @@ fn one_part(args: &Args) -> Result<(), String> {
     Ok(())
 }
 
-/// One part score per part (or per `--part`), into `<input>.parts/` or `-o <dir>`.
-fn parts(args: &Args) -> Result<PathBuf, String> {
-    let project = Project::open(args)?;
-    let mut probe = engrave_opts(args);
-    probe.part = None;
-    let labels = match project.engrave(&probe) {
-        Ok(o) => o.part_scores,
-        Err(diags) => {
-            project.report(&diags);
-            return Err(String::new());
-        }
-    };
-    let labels = if args.parts.is_empty() { labels } else { args.parts.clone() };
-    let dir = match (args.cmd.as_str(), &args.output) {
-        ("parts", Some(o)) => o.clone(),
-        ("build", Some(o)) => o.with_extension("parts"),
-        _ => project.path.with_extension("parts"),
-    };
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let fmt = args.format.clone().unwrap_or_else(|| "pdf".into());
-    for label in &labels {
-        let mut opts = engrave_opts(args);
-        opts.part = Some(label.clone());
-        let out = dir.join(format!("{label}.{fmt}"));
-        typeset_ras(args, &project, &opts, &out)?;
-    }
-    Ok(dir)
-}
-
-/// The full score and every part score.
-fn build(args: &Args) -> Result<(), String> {
+/// Where `build` and `parts` write: the full score, the folder of the part
+/// scores, and the format.
+fn build_paths(args: &Args) -> Result<(PathBuf, PathBuf, String), String> {
     let path = args.input.clone().ok_or("missing input file")?;
     let fmt = args.format.clone().unwrap_or_else(|| "pdf".into());
-    let out = args.output.clone().unwrap_or_else(|| path.with_extension(&fmt));
+    let (out, parts) = match (args.cmd.as_str(), &args.output) {
+        ("parts", Some(dir)) => (path.with_extension(&fmt), dir.clone()),
+        (_, Some(out)) => (out.clone(), out.with_extension("parts")),
+        (_, None) => (path.with_extension(&fmt), path.with_extension("parts")),
+    };
+    Ok((out, parts, fmt))
+}
+
+/// The part scores, into `<input>.parts/` or `-o <dir>`.
+fn parts(args: &Args) -> Result<(), String> {
     let project = Project::open(args)?;
-    let mut opts = engrave_opts(args);
-    opts.part = None;
-    typeset_ras(args, &project, &opts, &out)?;
-    parts(args)?;
-    Ok(())
+    let (_, dir, fmt) = build_paths(args)?;
+    let plan = layouts::plan(args, &project, None, &dir, &fmt)?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    layouts::write(args, &project, &plan)
+}
+
+/// Every layout of the project (see `layouts::plan`).
+fn build(args: &Args) -> Result<(), String> {
+    let project = Project::open(args)?;
+    let (out, dir, fmt) = build_paths(args)?;
+    let plan = layouts::plan(args, &project, Some(&out), &dir, &fmt)?;
+    if plan.iter().any(|p| p.def.is_part_score()) {
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    }
+    layouts::write(args, &project, &plan)
 }
 
 fn check(args: &Args) -> Result<(), String> {
@@ -903,7 +949,7 @@ fn check(args: &Args) -> Result<(), String> {
     // Typst code in the score (markup, `text()` arguments, show rules) is
     // checked by Typst itself.
     if !diags.iter().any(|d| d.is_error()) {
-        if let Ok(out) = project.engrave(&engrave_opts(args)) {
+        if let Ok(out) = project.engrave(&plain_opts(args)) {
             diags.extend(markup_diagnostics(Some(&out), &project, &project.dir()));
         }
     }
@@ -1183,6 +1229,26 @@ fn new_score(args: &Args) -> Result<(), String> {
     Ok(())
 }
 
+/// The `rastrum.toml` of a new project: it pins the version, and lists what
+/// `rastrum build` writes.
+fn new_config() -> String {
+    format!(
+        "[project]
+main = \"score.ras\"
+output = \"build/\"
+rastrum = \"{}\"    # the version of Rastrum it is for
+
+# What `rastrum build` writes: the full score, and a part score for each player.
+[layouts.score]
+
+[layouts.parts]
+template = \"parts\"
+per-player = true
+",
+        env!("CARGO_PKG_VERSION")
+    )
+}
+
 /// `rastrum new <folder> --movements "A,B" [--layout by-movement|by-player]`:
 /// a project folder with `rastrum.toml`, a main file, and
 /// one file per movement or per player and movement.
@@ -1206,7 +1272,7 @@ fn new_project(args: &Args) -> Result<(), String> {
         }
         std::fs::write(&p, text).map_err(|e| format!("cannot write {}: {e}", p.display()))
     };
-    write("rastrum.toml", "[project]\nmain = \"score.ras\"\noutput = \"build/\"\n".into())?;
+    write("rastrum.toml", new_config())?;
     let mut main = format!("#set info(title: [{title}], composer: [])\n\n");
     // Each movement names its players; the first gives their names. A player
     // with no part in a movement is tacet there.
