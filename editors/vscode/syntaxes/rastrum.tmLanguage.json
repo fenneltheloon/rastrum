@@ -466,7 +466,7 @@
         },
         {
           "name": "invalid.illegal.missing-space.rastrum",
-          "match": "(?<=[A-Za-z0-9#',.!?*>~])#(?:(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf)[<>](?:@[A-Za-z0-9_-]+)?|!?[A-Za-z0-9_][A-Za-z0-9_-]*|[<>!](?:@[A-Za-z0-9_-]+)?)"
+          "match": "(?<=[A-Za-z0-9#',.!?*>~])#(?:!?(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf)[<>](?:@[A-Za-z0-9_-]+)?|!?[A-Za-z0-9_][A-Za-z0-9_-]*|[<>!](?:@[A-Za-z0-9_-]+)?)"
         },
         {
           "comment": "Commands whose brackets hold text.",
@@ -502,7 +502,7 @@
           "patterns": [{"include": "#arguments"}]
         },
         {
-          "match": "(#(?:(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf)[<>]|!(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf)(?![A-Za-z0-9_-])|(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf)(?![A-Za-z0-9_-])))(@[A-Za-z0-9_-]+)?",
+          "match": "(#(?:!?(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf)[<>]|!(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf)(?![A-Za-z0-9_-])|(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf)(?![A-Za-z0-9_-])))(@[A-Za-z0-9_-]+)?",
           "captures": {"1": {"name": "support.function.dynamic.rastrum"}, "2": {"name": "entity.name.tag.span.rastrum"}}
         },
         {
@@ -554,7 +554,7 @@
         },
         {"name": "keyword.operator.bowing.rastrum", "match": "(?<=\\S)-[du](?![A-Za-z])"},
         {
-          "match": "(-(?:!(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf)|(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf)[<>]?))(?![A-Za-z])(@[A-Za-z0-9_-]+)?",
+          "match": "(-!?(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf)[<>]?)(?![A-Za-z])(@[A-Za-z0-9_-]+)?",
           "captures": {"1": {"name": "support.function.dynamic.rastrum"}, "2": {"name": "entity.name.tag.span.rastrum"}}
         },
         {
