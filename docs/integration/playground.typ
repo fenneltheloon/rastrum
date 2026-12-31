@@ -14,12 +14,17 @@ There is nothing to install.
 <what-it-does>
 - The #strong[whole score] is engraved, by the same engraver as everywhere else,
   or one of its parts: choose it from the menu above the pages.
+- #strong[Templates] show in place of the score while there is no music: a single staff, piano, choir,
+  lead sheet, band, orchestra and more. Clear the source to see them. Choosing one copies it into the
+  source, and #kbd[Tab] goes through what to fill in, such as the title.
 - #strong[Completion], with what scores use most at the top, opens as you type `#`, `@` or an argument, and with
   #kbd[Ctrl+Space]. Rest the mouse on a command or a note for its documentation.
 - #strong[Problems] are underlined, and listed with their fixes by the button at
   the bottom left. #kbd[F8] goes to the next one, and #kbd[Ctrl+.] fixes the one at the cursor.
 - #emph[Export] downloads what is on show as PDF or PNG. Several pages of PNG
   come in one zip file.
+
+#image("/docs/images/playground-templates.png", alt: "The playground with an empty source: cards for the templates in place of the score")
 
 On macOS, use #kbd[⌘] for #kbd[Ctrl], except in #kbd[Ctrl+Space]. #kbd[Tab] indents;
 to leave the text with the keyboard, press #kbd[Esc] and then #kbd[Tab].
@@ -40,7 +45,7 @@ one. A choice of light or dark is the only thing kept, in your own browser, unti
   #cross-link("/guide/typst-blocks.typ")[Typst code].
 - Fonts: it has Bravura, Noto Serif, Noto Sans and Noto Music, not those on your computer.
 - Typst code that engraves another score with the Rastrum package.
-- Templates, importing, and exporting as SVG, MusicXML or MIDI: the desktop editor and the
+- Importing, and exporting as SVG, MusicXML or MIDI: the desktop editor and the
   command line have them.
 - Going between the score and its source with a click.
 - Several previews, and preferences.

@@ -50,6 +50,36 @@ pub const TEMPLATES: &[Template] = &[
         doc: "A work in several movements, each with its own music.",
         snippet: "#set info(title: [${1:Suite}], composer: [${2:Composer}])\n\n#movement(${3:prelude}, title: \"${4:Prelude}\")[\n  #time(4/4)\n  #part(${5:cello})[ ${0:c4 d e f | g1 |.} ]\n]\n\n#movement(${6:minuet}, title: \"${7:Minuet}\")[\n  #time(3/4)\n  #part(${5:cello})[ g2. | c2. |. ]\n]\n",
     },
+    Template {
+        id: "voice-piano",
+        title: "Voice and piano",
+        doc: "A song: a voice with lyrics, over a piano.",
+        snippet: "#set info(title: [${1:Title}], composer: [${2:Composer}])\n#key(${3:C})\n#time(${5:4/4})\n#tempo(4=${6:80})[${7:Andante}]\n\n#part(voice)[ ${0:e,4 d c d | e1 |.}\n  #lyrics[ Here are words to sing ] ]\n#part(piano)[\n  #staff[ <c e>2 <b d> | <c e>1 |. ]\n  #staff[ c2 g | c1 |. ]\n]\n",
+    },
+    Template {
+        id: "rock-band",
+        title: "Rock or pop band",
+        doc: "Vocals with lyrics and chord symbols, guitar, bass and drums.",
+        snippet: "#set info(title: [${1:Title}], composer: [${2:Composer}])\n#key(${3:C})\n#time(${5:4/4})\n#tempo(4=${6:120})[${7:Driving}]\n\n#chords[ C s1 G s1 ]\n#part(voice, name: \"Vocals\", short: \"Voc.\")[ ${0:e,4 d c d | e1 |.}\n  #lyrics[ Here are words to sing ] ]\n#part(electric-guitar)[ <c g' c>4 r8 <c g' c> r2 | <g d' g>1 |. ]\n#part(bass-guitar)[ c8 c c c c c c c | g1 |. ]\n#part(drums)[\n  #voices[ hh8 hh <hh sn> hh hh hh <hh sn> hh | cr1 |. ][ bd4 r bd r | bd1 |. ]\n]\n",
+    },
+    Template {
+        id: "jazz-combo",
+        title: "Jazz combo",
+        doc: "Trumpet and saxophone over piano, bass and drums, with chord symbols.",
+        snippet: "#set info(title: [${1:Title}], composer: [${2:Composer}])\n#key(${3:C})\n#time(${5:4/4})\n#tempo(4=${6:132})[${7:Medium swing}]\n\n#part(trumpet)[ ${0:d,4 f a g | e1 |.} ]\n#part(tenor-sax)[ r1 | r1 |. ]\n#part(piano)[\n  #staff[ #chords[ Dm7 s2 G7 s2 Cmaj7 s1 ] <f a c>2 <f a b> | <e g b>1 |. ]\n  #staff[ d2 g, | c1 |. ]\n]\n#part(double-bass)[ d4 f g g, | c1 |. ]\n#part(drums)[\n  #voices[ rd4 rd8 rd rd4 rd8 rd | rd1 |. ][ bd4 hhp bd hhp | bd1 |. ]\n]\n",
+    },
+    Template {
+        id: "concert-band",
+        title: "Concert band",
+        doc: "Woodwinds, saxophones, brass and percussion.",
+        snippet: "#set info(title: [${1:Title}], composer: [${2:Composer}])\n#key(${3:C})\n#time(${5:4/4})\n#tempo(4=${6:100})[${7:Allegro}]\n\n#part(flute)[ ${0:c4 d e f | g1 |.} ]\n#part(oboe)[ r1 | r1 |. ]\n#part(clarinet)[ r1 | r1 |. ]\n#part(bass-clarinet)[ r1 | r1 |. ]\n#part(bassoon)[ r1 | r1 |. ]\n#part(alto-sax)[ r1 | r1 |. ]\n#part(tenor-sax)[ r1 | r1 |. ]\n#part(baritone-sax)[ r1 | r1 |. ]\n#part(horn)[ r1 | r1 |. ]\n#part(trumpet)[ r1 | r1 |. ]\n#part(trombone)[ r1 | r1 |. ]\n#part(euphonium)[ r1 | r1 |. ]\n#part(tuba)[ r1 | r1 |. ]\n#part(timpani)[ r1 | r1 |. ]\n#part(drums, name: \"Percussion\", short: \"Perc.\")[ r1 | r1 |. ]\n",
+    },
+    Template {
+        id: "orchestra",
+        title: "Orchestra",
+        doc: "Woodwinds, brass, timpani and strings.",
+        snippet: "#set info(title: [${1:Title}], composer: [${2:Composer}])\n#key(${3:C})\n#time(${5:4/4})\n#tempo(4=${6:100})[${7:Allegro}]\n\n#part(flute)[ ${0:c4 d e f | g1 |.} ]\n#part(oboe)[ r1 | r1 |. ]\n#part(clarinet)[ r1 | r1 |. ]\n#part(bassoon)[ r1 | r1 |. ]\n#part(horn)[ r1 | r1 |. ]\n#part(trumpet)[ r1 | r1 |. ]\n#part(trombone)[ r1 | r1 |. ]\n#part(tuba)[ r1 | r1 |. ]\n#part(timpani)[ r1 | r1 |. ]\n#part(violin1, name: \"Violin I\", short: \"Vln. I\")[ r1 | r1 |. ]\n#part(violin2, name: \"Violin II\", short: \"Vln. II\")[ r1 | r1 |. ]\n#part(viola)[ r1 | r1 |. ]\n#part(cello)[ r1 | r1 |. ]\n#part(double-bass)[ r1 | r1 |. ]\n",
+    },
 ];
 
 /// The template with this id.

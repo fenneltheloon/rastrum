@@ -25,6 +25,7 @@ const BROKEN = 'The engraver stopped on this score, which is a mistake in Rastru
 const pages = $('pages');
 let shown = [];         // { id, url, div, img } for each page
 let engraving = 0;      // when the running one started
+let empty = false;      // it has no music
 let last = null;        // what was engraved last: text and part
 
 const engrave = latest(async () => {
@@ -42,8 +43,8 @@ const engrave = latest(async () => {
   const error = crash ? `${BROKEN}\n\n${crash}` : answer.error && plain(answer.error);
   $('error').hidden = !error;
   $('error').textContent = error ?? '';
-  if (!error) showPages(answer.pages, bytes, answer.guide);
-  $('export').disabled = !!error;
+  if (!error) { empty = answer.empty; offer(); showPages(answer.empty ? [] : answer.pages, bytes); }
+  $('export').disabled = !!error || answer.empty;
 });
 
 // The compiler's message without what only means something on a command line.
@@ -60,15 +61,28 @@ function changed() {
   }, PAUSE);
 }
 
-function showPages(list, bytes, guide) {
-  $('loading')?.remove();
-  pages.querySelector('.guide')?.remove();
-  if (guide) {
-    const p = document.createElement('div');
-    p.className = 'guide';
-    p.append(...prose(`**This score has no music yet.** ${guide[0].toUpperCase()}${guide.slice(1)}`));
-    pages.prepend(p);
+// Templates, in place of the pages of a score that has no music yet.
+async function offer() {
+  const box = $('templates');
+  if (empty && !box.children.length) {
+    const result = await helper.ask({ op: 'templates' });
+    if (!result?.answer) return;
+    box.replaceChildren(...result.answer.map(t => {
+      const card = document.createElement('button'), title = document.createElement('b'), doc = document.createElement('span');
+      card.type = 'button';
+      title.textContent = t.title;
+      doc.textContent = t.doc;
+      card.append(title, doc);
+      card.onclick = () => { put(t.insert); stops = t.stops; nextStop(); };
+      return card;
+    }));
   }
+  $('start').hidden = !empty;
+  $('replaces').hidden = !editor.text().trim();
+}
+
+function showPages(list, bytes) {
+  $('loading')?.remove();
   const old = new Map(shown.map(p => [p.id, p.url]));
   const next = list.map((page, i) => {
     const url = page.svg ? URL.createObjectURL(new Blob([bytes.slice(...page.svg)], { type: 'image/svg+xml' })) : old.get(page.id);
