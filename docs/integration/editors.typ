@@ -111,6 +111,9 @@ Open a `.ras` file. The editor's title bar has three buttons:
 - #strong[Export]: PDF, SVG, PNG, MusicXML (plain or compressed), MIDI, or the full score and every part score.
 - #strong[Profile]: how long each phase of a compilation takes.
 
+#emph[Rastrum: Preview Layout…] and #emph[Rastrum: Export Layout as PDF…] ask for one of the
+#cross-link("/layout/parts.typ", reference: <layouts>)[layouts] in the project's `rastrum.toml`, such as a vocal score.
+
 #emph[Rastrum: Import MusicXML or MIDI…], also in the explorer's menu for such a file,
 writes a score beside the file and opens it.
 
@@ -185,9 +188,10 @@ new `rastrum`, run #emph[Rastrum: Restart Language Server].
 ```
 
 `:TSInstall rastrum` (with nvim-treesitter) builds the tree-sitter grammar;
-without it, `syntax/rastrum.vim` highlights. Commands: `:RastrumPreview`
+without it, `syntax/rastrum.vim` highlights. Commands: `:RastrumPreview [layout]`
 (opens the preview in the browser; a click there moves Neovim's cursor),
-`:RastrumExport [pdf|svg|png|musicxml|mxl|mid|parts]`, `:RastrumImport {file}` (MusicXML or MIDI), `:RastrumProfile`, `:RastrumFollow`
+`:RastrumExport [pdf|svg|png|musicxml|mxl|mid|parts] [layout]` (a
+#cross-link("/layout/parts.typ", reference: <layouts>)[layout] of the project; without one, the file), `:RastrumImport {file}` (MusicXML or MIDI), `:RastrumProfile`, `:RastrumFollow`
 and `:RastrumNew [template or players]`, which also takes an ensemble in
 #cross-link("/guide/ensembles.typ")[shorthand]. Inlay hints are turned on for Rastrum buffers.
 `updateOn = "save"` in `settings` checks and updates the preview on `:write` only.
@@ -221,7 +225,8 @@ For the preview, `rastrum preview % --open --jump "vim --remote-silent +{line} {
 ```
 
 Eglot (built into Emacs 29) runs the language server. `C-c C-p` opens the
-preview in the browser, `C-c C-e` exports, `C-c C-o` imports a MusicXML or MIDI file, `C-c C-r` profiles, and
+preview in the browser, `C-c C-e` exports (with `C-u` before them, both ask for a
+#cross-link("/layout/parts.typ", reference: <layouts>)[layout] of the project), `C-c C-o` imports a MusicXML or MIDI file, `C-c C-r` profiles, and
 `rastrum-follow-mode` (`C-c C-f`) makes the preview follow point. For
 tree-sitter highlighting, run `M-x rastrum-install-grammar` once and use
 `rastrum-ts-mode`.

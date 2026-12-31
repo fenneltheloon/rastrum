@@ -22,8 +22,8 @@ highlighting; without it, `syntax/rastrum.vim` highlights.
 
 | Command | |
 |---|---|
-| `:RastrumPreview` | open the live preview in the browser; click a note to jump to it |
-| `:RastrumExport [pdf\|svg\|png\|musicxml\|mxl\|mid\|parts]` | export (parts: the full score and every part score) |
+| `:RastrumPreview [layout]` | open the live preview in the browser; click a note to jump to it |
+| `:RastrumExport [pdf\|svg\|png\|musicxml\|mxl\|mid\|parts] [layout]` | export (parts: every layout that `rastrum.toml` lists, or the full score and every part score; `layout`: one layout of `rastrum.toml`) |
 | `:RastrumImport {file}` | read a MusicXML or MIDI file into a new score beside it |
 | `:RastrumProfile` | time each phase of a compilation |
 | `:RastrumFollow` | toggle the preview following the cursor |

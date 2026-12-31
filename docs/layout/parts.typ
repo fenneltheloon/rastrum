@@ -7,7 +7,8 @@ One project gives both the full score and a part score for every player. Part
 scores are per player, not per instrument: a player who doubles gets one part
 score with all their instruments (see #cross-link("/guide/doublings.typ")[Players and doublings]),
 and several players can share one (see
-#link(<part-scores-of-several-players>)[Part scores of several players]). You
+#link(<part-scores-of-several-players>)[Part scores of several players]). Other
+scores of the same music, such as a vocal score, are #link(<layouts>)[layouts]. You
 write each part once, and Rastrum builds every output from the same files:
 
 ```sh
@@ -74,8 +75,8 @@ for printing a part as a booklet.
 The part's name is the `instrument` header field, which a part score fills in
 with the part's `name` when the file does not give one. A part score that
 several players share keeps the names before their staves, to tell them apart,
-and puts their names together at the top, unless the file names it:
-`#set info(instrument: [Flutes 1–2])`. So does a player with
+and puts their names together at the top, unless its
+#link(<layouts>)[layout] has a `name`. So does a player with
 #cross-link("/guide/doublings.typ", reference: <percussionists>)[a staff for each instrument].
 
 #table(
@@ -167,6 +168,7 @@ Settings stack from general to specific:
 + the main file (and what it includes)
 + `#set score(…)` and `#show score: …`, or for part scores `#set part(…)` and `#show part: …`
 + `#set part(@label, …)` and `#show part.where(label: …): …`
++ the project's #link(<layouts>)[layout], if the output is one
 + `--set` on the command line, or `style:` in Typst
 
 Which of them applies depends on the output's template: `#set score(…)` for the
@@ -175,7 +177,7 @@ template with `#set layout(template: …)`; see #cross-link("/layout/templates.t
 layout].
 
 `#set part(@oboe, @horn1, @horn2, …)`, with several parts, applies its settings
-to those parts and limits the part scores to them; it may have no settings at
+to those parts and, where no #link(<layouts>)[layouts] are listed, limits the part scores to them; it may have no settings at
 all. With no such rule anywhere, every part gets a part score. Every reference
 must name a part:
 
@@ -184,87 +186,178 @@ must name a part:
 #set part(@oboe, @hron, page: (paper: "a5"))
 ```)
 
-= Part scores of several players
-<part-scores-of-several-players>
-A part score is not a different kind of file. The full score is the file that
-holds every part, engraved with the #emph[score] template. A part score for one
-player is that player's part with the #emph[parts] template. A part score that
-several players read from, such as two flutes on one stand or a book of horn
-parts, is just a file that holds or `#include`s their parts, engraved with the
-parts template:
+= Layouts
+<layouts>
+A project often needs more than the full score and one part score for each
+player: a vocal score, a string score for rehearsals, two flutes on one stand, a
+book for the percussion section. Each of these is a #strong[layout]: some of
+the project's players, and a template. The project's
+#cross-link("/guide/multi-file.typ", reference: <the-project-file>)[`rastrum.toml`] lists them,
+and `rastrum build` writes exactly what it lists. The `.ras` files hold the music and
+how it looks, not what is made of it:
 
-#example(file: "parts/flute1.ras", ```rastrum
-#part(flute1, name: "Flute 1", short: "Fl. 1")[ c'4 d e | f2. | R*2 | g4 f e | d2. |. ]
-```)
+```toml
+[project]
+main = "score.ras"
+output = "build/"
 
-#example(file: "parts/flute2.ras", ```rastrum
-#part(flute2, name: "Flute 2", short: "Fl. 2")[ a4 b c | d2. | R*2 | e4 d c | b2. |. ]
-```)
+[layouts.score]                        # the full score
 
-#example(page: true, ```rastrum
-// flutes.ras
-#set layout(template: "parts")
-#set info(title: [Shared stand], instrument: [Flutes 1–2])
-#time(3/4)
-#include "parts/flute1.ras"
-#include "parts/flute2.ras"
-```)
+[layouts.parts]                        # a part score for each player
+template = "parts"
+per-player = true
 
-```sh
-rastrum compile flutes.ras      # flutes.pdf, a part score
+[layouts.flutes]                       # one that two players share instead
+template = "parts"
+parts = ["flute1", "flute2"]
+name = "Flutes 1–2"
+
+[layouts.vocal]                        # a score of some of the players
+parts = ["soprano", "alto", "piano"]
+info.subtitle = "Vocal score"
+style.page.size = "a4"
 ```
 
-`#set layout(template: "parts")` makes the file a part score wherever it is
-engraved. Without it, `rastrum compile flutes.ras --template parts` (or
-`template: "parts"` in Typst) does the same; see #cross-link("/layout/templates.typ")[templates and
-layout].
+This gives `build/score.pdf`, `build/score-vocal.pdf`, `build/score.parts/flutes.pdf`, and
+in `build/score.parts/` a file for each player but the two flutes. `rastrum layouts` prints
+the list, with the players and the file of each, without engraving anything:
 
-The parts template engraves at written pitch, uncondensed, with multi-bar
-rests and the file's `#set part(…)` settings, the same as a single player's
-part score. Each player gets their own staff. To put them on one staff,
-#cross-link("/layout/condensing.typ")[condensed] as in a full score, turn condensing on with
-`#set part(…)`: `#set part(condense: (enabled: on))`.
-The project keeps no list of shared part scores: the files are the list.
+```text
+score.ras gives, as rastrum.toml lists them:
 
-== Parts that are only there to be cued
-<parts-that-are-only-there-to-be-cued>
-#cross-link("/guide/cues.typ")[Cues] read the parts of the file being engraved, so a shared
-part score includes every part it cues. `#show @label: none` keeps a part's
-music, for cues, and leaves out its staff, as `#show element: none` hides an
-element in Typst:
+LAYOUT  TEMPLATE  PLAYERS               FILE
+score   score     all                   build/score.pdf
+flutes  parts     flute1, flute2        build/score.parts/flutes.pdf
+parts   parts     soprano               build/score.parts/soprano.pdf
+parts   parts     alto                  build/score.parts/alto.pdf
+parts   parts     piano                 build/score.parts/piano.pdf
+vocal   score     soprano, alto, piano  build/score-vocal.pdf
+```
 
-#example(file: "parts/oboe.ras", ```rastrum
-#part(oboe, name: "Oboe", short: "Ob.")[ R*2 | f'4 e d | c2. | R |. ]
-```)
+A project that lists no layouts, and a score that belongs to no project, give the
+first two of these: the full score, and a part score for each player.
+
+#table(
+  columns: 3,
+  table.header([Key], [Default], [Meaning]),
+  [`template`],
+  [`"score"`],
+  [`"score"`, `"parts"`, `"lead-sheet"` or `"blank"`: see #cross-link("/layout/templates.typ", reference: <templates>)[Templates]],
+  [`parts`],
+  [every part],
+  [the #cross-link("/guide/parts.typ", reference: <labels>)[labels] of the players it shows, which appear in score order],
+  [`per-player`],
+  [`false`],
+  [with the `parts` template: a part score of its own for each player in `parts`, or without `parts` for everyone whom no other part score in the list shows],
+  [`name`],
+  [the players' names, in a part score],
+  [what the title block calls it (the `instrument` header field)],
+  [`movements`],
+  [all],
+  [the #cross-link("/guide/movements.typ")[movements] it holds, by handle or number: `["adagio", "3"]`],
+  [`transpose`],
+  [as the score says],
+  [`"concert"` or `"written"`],
+  [`info`],
+  [],
+  [header fields as in `#set info(…)`, in plain text: `info.subtitle = "Study score"`],
+  [`style`],
+  [],
+  [any #cross-link("/reference/style.typ")[style settings], over the score's own: `style.condense.enabled = true`],
+)
+
+- A layout with the `score` template is a full score of its players, and follows
+  `#set score(…)`. One with the `parts` template is a part score, and follows
+  `#set part(…)`. `#set part(@flute1, …)` is for that player's own part score, so
+  a layout of `flute1` alone follows it, and a shared one does not.
+- The layout's own settings win over those in the files, and `--set` on the
+  command line wins over the layout.
+- `[layouts.score]` is the full score that `rastrum compile` and the previews show too,
+  so settings in it change that one. A layout named after a part, such as
+  `[layouts.horn1]` with `template = "parts"` and `parts = ["horn1"]`, is that player's part score.
+- With layouts in the list, the files do not choose outputs: `#set layout(template: …)`
+  in the main file is an error, and a list of parts in `#set part(@oboe, @horn1, …)`
+  says only whom its settings are for.
+- The name is also the file's name. It has letters, digits, `-` and `_`.
+- A label that no part has, an unknown template or setting, and any other mistake
+  in a layout is an error at its line of `rastrum.toml`, on the command line and in editors.
+
+== Part scores of several players
+<part-scores-of-several-players>
+Players who read from the same stand, such as two flutes or a percussion
+section, share a layout with the `parts` template. Each has their own staff,
+with their name before it:
 
 #example(file: "parts/flute1.ras", ```rastrum
 #part(flute1, name: "Flute 1", short: "Fl. 1")[ c'4 d e | f2. | #cue(@oboe)[R*2] | g4 f e |. ]
 ```)
 
-#example(page: true, ```rastrum
-// flutes.ras
-#set layout(template: "parts")
-#set info(title: [Shared stand], instrument: [Flute 1])
+#example(file: "parts/flute2.ras", ```rastrum
+#part(flute2, name: "Flute 2", short: "Fl. 2")[ a4 b c | d2. | R*2 | e4 d c |. ]
+```)
+
+#example(file: "parts/oboe.ras", ```rastrum
+#part(oboe, name: "Oboe", short: "Ob.")[ R*2 | f'4 e d | c2. | R |. ]
+```)
+
+```toml
+[layouts.flutes]
+template = "parts"
+parts = ["flute1", "flute2"]
+name = "Flutes 1–2"
+```
+
+#example(page: true, layout: (template: "parts", parts: ("flute1", "flute2"), name: "Flutes 1–2"), ```rastrum
+// score.ras
+#set info(title: [Shared stand])
+#time(3/4)
+#include "parts/flute1.ras"
+#include "parts/flute2.ras"
+#include "parts/oboe.ras"
+```)
+
+- A layout's #cross-link("/guide/cues.typ")[cues] read the whole project, so the flutes cue the
+  oboe here although the oboe is not in the layout.
+- A `per-player` layout without `parts` skips the players who share a part score. To write
+  one of their own as well, give the player a layout too:
+  `[layouts.flute1]` with `template = "parts"` and `parts = ["flute1"]`.
+- To put the players on one staff, #cross-link("/layout/condensing.typ")[condensed] as in a full
+  score, add `style.condense.enabled = true`.
+- In a work with movements, a movement in which none of the players has a part is
+  #emph[tacet].
+
+A single file that belongs to no project can be engraved with the same template:
+`rastrum compile duet.ras --template parts`; see
+#cross-link("/layout/templates.typ")[Templates and layout].
+
+= Hiding a part
+<hiding-a-part>
+`#show @label: none` leaves a part's staff out of an output and keeps its music
+for cues, as `#show element: none` hides an element in Typst. To choose the
+players of an output, write a #link(<layouts>)[layout] instead; this rule is for a
+part that should not show in the outputs you get by default:
+
+#example(page: true, part: "flute1", ```rastrum
+#set info(title: [Playing to a tape])
 #time(3/4)
 #include "parts/flute1.ras"
 #include "parts/oboe.ras"
-#show @oboe: none
+#show part: it => { show @oboe: none; it }
 ```)
+
+Here the oboe is in the full score and in the flute's cues, and gets no part
+score.
 
 - A hidden part gets no staff and no part score. Only cues read it, so
   nothing else in it is drawn: its own cues, lyrics and texts are left out with
   it. `rastrum check` still checks its music.
-- Hiding is for part scores. A full score leaves cues out, so a part hidden
+- A full score leaves cues out, so a part hidden
   from every output while a full score is engraved shows nowhere, and Rastrum
-  warns (#cross-link("/reference/diagnostics.typ", reference: <w0019>)[W0019]). Set `template: "parts"`
-  as above, engrave the parts with `rastrum parts` or `--part`, or hide the part
-  from one output only with `#set score(…)` or `#set part(…)`.
+  warns (#cross-link("/reference/diagnostics.typ", reference: <w0019>)[W0019]).
 - Like any rule, it applies to the block it is written in: the whole file, a
   #cross-link("/guide/movements.typ")[movement], or one output, `#show score: it => { show @oboe: none; it }`.
-  `#show part: it => { show @oboe: none; it }` hides it from every part score, and from the
-  list of part scores.
-- A part score asked for by name, `--part oboe` or `part: "oboe"`, always shows
-  that player.
+- An output that names the part always shows that player: `--part oboe`,
+  `part: "oboe"`, or a layout with `oboe` among its `parts`.
 - The label must name a part. A rule written in music, a transform other than
   `none`, and a file whose every part is hidden are errors.
 - In a work with movements, a movement where only hidden parts play is tacet in
@@ -293,7 +386,8 @@ rastrum compile score.ras --part horn1      # one part score
 rastrum parts score.ras                     # every part score, into score.parts/
 rastrum parts score.ras --part oboe --part horn1 -o parts/
 rastrum compile score.ras --only oboe --only horn1   # a full score of two parts
-rastrum compile flutes.ras --template parts # a file of parts, as one part score
+rastrum compile --layout flutes             # one layout of the project
+rastrum build --layout flutes               # the same, into the project's output folder
 ```
 
 = In Typst
@@ -309,8 +403,11 @@ and page numbers:
 
 #part-scores(read("score.ras"), loader: path => read(path), paper: "a4")
 #part-labels(read("score.ras"), loader: path => read(path))   // ("oboe", "horn1", …)
-#score(read("flutes.ras"), loader: path => read(path), template: "parts")
+#score(read("score.ras"), loader: path => read(path), layout: toml("rastrum.toml").layouts.flutes)
 ```
+
+`layout:` takes one of the project's #link(<layouts>)[layouts] as Typst reads it from
+`rastrum.toml`, or a dictionary with the same keys.
 
 `parts: ("oboe", "horn1")` is different: it engraves a smaller full score of just
 those parts, without the part settings or cues.

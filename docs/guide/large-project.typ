@@ -23,7 +23,7 @@ variations, with solos, tuttis, a change of key and long rests.
 
 ```text
 passacaglia/
-├── rastrum.toml      names the main file and the output folder
+├── rastrum.toml      names the main file, the output folder and the layouts
 ├── score.ras         the title, the players, and the page sizes
 ├── house.ras         how everything looks
 ├── global.ras        key, meter, tempo and rehearsal marks
@@ -39,6 +39,14 @@ passacaglia/
 each one's file:
 
 #raw(source("score.ras"), lang: "ras", block: true)
+
+= The layouts
+<the-layouts>
+`rastrum.toml` lists the scores and part scores to make, the project's
+#cross-link("/layout/parts.typ", reference: <layouts>)[layouts]. The horns read from one stand, everyone else has a
+part score of their own, and the strings have a score for their rehearsals:
+
+#raw(source("rastrum.toml"), lang: "toml", block: true)
 
 = What the players share
 <what-the-players-share>
@@ -68,6 +76,10 @@ room. The first horn's part, with its rests combined:
 
 #example(source("score.ras"), files: files, part: "horn1", hide-source: true, page: true, pages: (1,))
 
+And the part that both horns share, from its layout:
+
+#example(source("score.ras"), files: files, layout: toml(folder + "rastrum.toml").layouts.horns, hide-source: true, page: true, pages: (1,))
+
 = Working on it
 <working-on-it>
 From the project's folder:
@@ -75,7 +87,11 @@ From the project's folder:
 #table(
   columns: 2,
   table.header([Command], [What it does]),
-  [`rastrum build`], [writes the full score and all sixteen parts to `build/`],
+  [`rastrum build`], [writes the full score, the string score and the parts to `build/`: one for both horns, and one each for the others],
+  [`rastrum layouts`],
+  [lists them with their players and files],
+  [`rastrum preview --layout strings`],
+  [shows the string score in the browser],
   [`rastrum compile parts/horn1.ras`], [engraves one player's file in context, with the project's key, marks and style],
   [`rastrum preview`], [shows the score in the browser and follows your edits in any of the files],
   [`rastrum profile`], [shows how long each phase takes on your machine],

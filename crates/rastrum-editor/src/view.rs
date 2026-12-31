@@ -448,13 +448,14 @@ impl std::fmt::Display for Shown {
             View::File => f.write_str("This file"),
             View::Score => f.write_str("Full score"),
             View::Part(p) => write!(f, "Part: {p}"),
+            View::Layout(l) => write!(f, "Layout: {l}"),
         }
     }
 }
 
 fn preview<'a>(app: &'a App, p: &'a Preview) -> El<'a> {
     let id = p.id;
-    let views: Vec<Shown> = [View::Score, View::File].into_iter().chain(app.parts.iter().cloned().map(View::Part)).map(Shown).collect();
+    let views: Vec<Shown> = [View::Score, View::File].into_iter().chain(app.layouts.iter().cloned().map(View::Layout)).chain(app.parts.iter().cloned().map(View::Part)).map(Shown).collect();
     // What fits: the arrow keys and the menus do the rest in a narrow pane.
     let room = |width: f32| p.size.width == 0.0 || p.size.width >= width;
     let small = |label, m| button(sign(label).center()).width(24).padding([2, 0]).style(flat(false)).on_press(m);
@@ -494,11 +495,11 @@ fn preview<'a>(app: &'a App, p: &'a Preview) -> El<'a> {
         };
         all = all.push(button(text(shown).size(12.5)).width(Length::Fill).padding([5, 10]).style(style).on_press_maybe(place)).push(across());
     }
-    let body: El = if let (Some(_), Some(why)) = (&p.no_music.as_ref().filter(|_| p.error.is_none()), &p.no_music) {
+    let body: El = if p.no_music.is_some() && p.error.is_none() {
         // A file with nothing in it is waiting to be set up; one with
         // something in it has its reason not to show.
         let blank = app.blank().is_some();
-        let (head, more) = if blank { ("This score is empty", "Choose who plays, and the wizard writes the staves for you.") } else { (why.as_str(), "Or start another score:") };
+        let (head, more) = if blank { ("This score is empty", "Choose who plays, and the wizard writes the staves for you.") } else { ("This score has no music yet", "Write a part, such as #part(flute)[ c4 d e f ], or start another score:") };
         let start = button(text(if blank { "Set Up This Score…" } else { "New Score…" })).padding([7, 16]).style(if blank { primary } else { plain }).on_press(Message::Run(Command::New));
         let guide = column![text(head).size(15).font(BOLD), text(more).style(muted), start, space().height(4), text("Start from a template").font(BOLD), templates()].spacing(12).max_width(620);
         scrolling(container(guide).padding(24).width(Length::Fill)).direction(thin()).height(Length::Fill).into()

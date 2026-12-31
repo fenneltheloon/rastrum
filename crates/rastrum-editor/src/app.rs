@@ -334,6 +334,8 @@ pub struct App {
     /// The file `checked` was found from.
     checked_from: Option<PathBuf>,
     pub parts: Vec<String>,
+    /// The layouts that the project's `rastrum.toml` defines.
+    pub layouts: Vec<String>,
     /// The last thing that happened, and whether it went wrong.
     pub status: Option<(String, bool)>,
     pub busy: usize,
@@ -388,6 +390,7 @@ impl App {
             checked: None,
             checked_from: None,
             parts: vec![],
+            layouts: vec![],
             status: None,
             busy: 0,
             compile,
@@ -607,6 +610,9 @@ impl App {
             }
         };
         self.dialog = None;
+        // That the last file was empty says nothing about this one.
+        self.checked = None;
+        self.previews.iter_mut().for_each(|p| p.no_music = None);
         // An empty new score made way for this one.
         if let Some(id) = self.blank().filter(|d| d.untitled).map(|d| d.id) {
             let _ = self.discard(After::Close(vec![id]));
@@ -715,15 +721,16 @@ impl App {
         match done {
             Done::Checked(path, checked) if current(self, &path) => {
                 self.checked = checked;
-                self.checked_from = Some(path);
+                self.checked_from = Some(path.clone());
                 self.list_problems();
                 self.mark();
                 if !self.problems.iter().any(|p| p.severity == Severity::Error) {
                     self.parts = self.checked.as_ref().map(|c| c.parts()).unwrap_or_default();
+                    self.layouts = session::layouts(&path);
                     // Another project does not have the last one's parts.
                     let mut again = false;
                     for p in &mut self.previews {
-                        if matches!(&p.view, View::Part(l) if !self.parts.contains(l)) {
+                        if matches!(&p.view, View::Part(l) if !self.parts.contains(l)) || matches!(&p.view, View::Layout(l) if !self.layouts.contains(l)) {
                             p.view = View::Score;
                             again = true;
                         }
@@ -2508,6 +2515,7 @@ fn view_name(v: &View) -> String {
         View::File => "the file".into(),
         View::Score => "the full score".into(),
         View::Part(p) => format!("the part {p}"),
+        View::Layout(l) => format!("the layout {l}"),
     }
 }
 

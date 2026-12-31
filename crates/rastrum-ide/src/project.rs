@@ -121,6 +121,26 @@ fn bars(inst: &Instrument, music: Music, upbeat: &str) -> String {
     }
 }
 
+/// The `rastrum.toml` of a new project: it pins the version, and lists what
+/// `rastrum build` writes.
+fn config() -> String {
+    format!(
+        "[project]
+main = \"score.ras\"
+output = \"build/\"
+rastrum = \"{}\"    # the version of Rastrum it is for
+
+# What `rastrum build` writes: the full score, and a part score for each player.
+[layouts.score]
+
+[layouts.parts]
+template = \"parts\"
+per-player = true
+",
+        env!("CARGO_PKG_VERSION")
+    )
+}
+
 impl Setup {
     /// What keeps it from being made, if anything.
     pub fn problem(&self) -> Option<String> {
@@ -272,7 +292,7 @@ impl Setup {
         if self.files == Files::One {
             return vec![(format!("{}.ras", file_name(&self.title)), self.single())];
         }
-        let mut out = vec![("rastrum.toml".to_string(), "[project]\nmain = \"score.ras\"\noutput = \"build/\"\n".to_string())];
+        let mut out = vec![("rastrum.toml".to_string(), config())];
         let mut main = format!("{}{}", self.instrumentation(), self.info());
         let look = self.look();
         if !look.is_empty() {

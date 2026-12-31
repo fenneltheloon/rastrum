@@ -37,7 +37,8 @@ rastrum compile article.typ
 ```
 
 `--part horn1` engraves the part score of the part labelled `horn1` instead
-of the full score, and `--only oboe --only horn1` a full score of just those
+of the full score, `--layout flutes` the #cross-link("/layout/parts.typ", reference: <layouts>)[layout]
+that the project's `rastrum.toml` defines under `[layouts.flutes]` (into `score-flutes.pdf`), and `--only oboe --only horn1` a full score of just those
 parts. `--template parts`, `--template lead-sheet` or `--template blank` engraves the input with
 that #cross-link("/layout/templates.typ")[template], and `--template score` as a full
 score, whatever the file's `#set layout(template: …)` says. In a work with #cross-link("/guide/movements.typ")[movements], `--movement adagio`
@@ -116,15 +117,24 @@ environment variable) turns that off and `--color always` forces it.
 
 = `rastrum build`
 <rastrum-build>
-Writes the full score and every part score: `score.pdf`, and
+In a project that lists #cross-link("/layout/parts.typ", reference: <layouts>)[layouts] in `rastrum.toml`, writes
+those: scores as `score-<layout>.pdf`, the one called `score` as `score.pdf`, and part scores in
+`score.parts/`. `--layout flutes` writes only that one.
+
+Otherwise, writes the full score and every part score: `score.pdf`, and
 `score.parts/<label>.pdf` for each part. With `-o out/score.pdf` the part scores
 go to `out/score.parts/`. See #cross-link("/layout/parts.typ")[Full score and part scores].
 `-f musicxml` writes them all as #cross-link("/integration/musicxml.typ")[MusicXML],
 and `-f mid` as #cross-link("/integration/midi.typ")[MIDI].
 
+= `rastrum layouts`
+<rastrum-layouts>
+Lists what `rastrum build` writes, without engraving anything: each layout with its template,
+its players and its file. `--json` prints the list as JSON.
+
 = `rastrum parts`
 <rastrum-parts>
-Writes the part scores only, one file per part, into a folder (default
+Writes the part scores only: those that `build` writes, one file each, into a folder (default
 `<score>.parts/`, or `-o <dir>`). Each file is named after the part's label.
 `--part` (repeatable) picks which parts.
 
@@ -152,7 +162,10 @@ It lists what a file has that its score does not. A score that exists is written
 In a folder with a `rastrum.toml` (or below one), `compile`, `build`, `parts`,
 `check`, `migrate`, `engrave` and `svg` need no input file: they use the main file it
 names. Compiling a file that the main file includes engraves it in context,
-as that movement or that part of that movement. `build` and `parts` write to
+as that movement or that part of that movement. `[layouts.<name>]` tables define
+the scores and part scores that `build` writes and `--layout` picks from. `rastrum = "0.1.0"`
+#cross-link("/guide/multi-file.typ", reference: <pinning-the-version>)[pins the version], and
+`--any-version` goes on with another. `build` and `parts` write to
 the project's `output` folder. See
 #cross-link("/guide/multi-file.typ", reference: <the-project-file>)[Multi-file projects].
 

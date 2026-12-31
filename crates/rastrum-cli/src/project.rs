@@ -24,7 +24,7 @@ pub struct Checked {
 pub fn check(args: &Args) -> Option<Checked> {
     crate::fonts::configure_project(args.font_config());
     let project = crate::Project::open(args).ok()?;
-    let mut opts = project.with_music_font(&crate::engrave_opts(args));
+    let mut opts = project.with_music_font(&crate::plain_opts(args));
     (opts.part, opts.parts, opts.movements) = (None, None, None);
     let mut analysis = rastrum_core::analysis::analyze(&project.src, &|p: &str| project.load(p), &opts);
     if !analysis.diagnostics.iter().any(|d| d.is_error()) {
@@ -114,6 +114,7 @@ pub fn export_parts(path: &Path, extra: &[String]) -> Result<PathBuf, String> {
     let main = project_args(path, extra).input.ok_or("no input")?;
     let mut args = project_args_for("build", &main, extra);
     args.parts.clear();
+    crate::layouts::check(&args)?;
     crate::fonts::configure_project(args.font_config());
     crate::build(&args).map_err(|e| plain(&e))?;
     Ok(args.output.unwrap_or(main).with_extension("parts"))
@@ -173,9 +174,23 @@ pub fn project_args(path: &Path, extra: &[String]) -> Args {
     project_args_for("compile", path, extra)
 }
 
-/// The arguments the preview of a file compiles with.
-pub fn preview_args(path: &Path, extra: &[String]) -> Args {
-    let mut args = project_args(path, extra);
+/// The arguments for a layout of the project a file is in.
+pub fn layout_args(path: &Path, layout: &str, extra: &[String]) -> Result<Args, String> {
+    let argv = ["compile".to_string(), path.display().to_string()].into_iter().chain(extra.iter().cloned());
+    let mut args = crate::parse_args(argv).unwrap_or_default();
+    // The layout says what to engrave.
+    (args.parts, args.only, args.template) = (vec![], vec![], None);
+    args.named_layout = Some(layout.to_string());
+    let args = crate::in_project(args)?;
+    crate::layouts::check(&args)?;
+    Ok(args)
+}
+
+/// The arguments the preview of a file compiles with, or with `layout` of
+/// that layout of its project. A layout that is not there (any more) shows
+/// the file.
+pub fn preview_args(path: &Path, layout: Option<&str>, extra: &[String]) -> Args {
+    let mut args = layout.and_then(|l| layout_args(path, l, extra).ok()).unwrap_or_else(|| project_args(path, extra));
     args.cmd = "preview".into();
     args
 }

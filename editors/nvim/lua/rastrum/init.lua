@@ -7,7 +7,7 @@
 --     follow_cursor = true,   -- the preview highlights the note at the cursor
 --   })
 --
--- Commands: :RastrumPreview, :RastrumExport [pdf|svg|png|musicxml|mxl|mid|parts],
+-- Commands: :RastrumPreview, :RastrumExport [pdf|svg|png|musicxml|mxl|mid|parts] [layout],
 -- :RastrumImport {file}, :RastrumProfile, :RastrumFollow (toggle), :RastrumNew [template or players].
 
 local M = {}
@@ -52,9 +52,11 @@ local function uri()
   return vim.uri_from_bufnr(0)
 end
 
-function M.preview()
+--- Preview the file, or a layout of the project's rastrum.toml.
+function M.preview(layout)
+  layout = layout ~= "" and layout or nil
   vim.cmd("silent! write")
-  execute("rastrum.preview", { uri() }, function(r)
+  execute("rastrum.preview", { uri(), layout }, function(r)
     M.preview_url = r.url
     vim.notify("rastrum: preview at " .. r.url)
     if vim.ui.open then
@@ -63,11 +65,11 @@ function M.preview()
   end)
 end
 
-function M.export(format)
+function M.export(format, layout)
   format = format ~= "" and format or "pdf"
   vim.cmd("silent! write")
   local cmd = format == "parts" and "rastrum.exportParts" or "rastrum.export"
-  local args = format == "parts" and { uri() } or { uri(), format }
+  local args = format == "parts" and { uri() } or { uri(), format, layout }
   execute(cmd, args, function(r)
     vim.notify("rastrum: wrote " .. table.concat(r.paths or { r.path }, ", "))
   end)
@@ -200,11 +202,11 @@ function M.setup(opts)
       if M.config.treesitter then pcall(vim.treesitter.start, ev.buf, "rastrum") end
     end,
   })
-  vim.api.nvim_create_user_command("RastrumPreview", M.preview, { desc = "Open the Rastrum preview in the browser" })
-  vim.api.nvim_create_user_command("RastrumExport", function(a) M.export(a.args) end, {
-    nargs = "?",
+  vim.api.nvim_create_user_command("RastrumPreview", function(a) M.preview(a.args) end, { nargs = "?", desc = "Open the Rastrum preview in the browser, of the file or a layout of the project" })
+  vim.api.nvim_create_user_command("RastrumExport", function(a) M.export(a.fargs[1] or "", a.fargs[2]) end, {
+    nargs = "*",
     complete = function() return { "pdf", "svg", "png", "musicxml", "mxl", "mid", "parts" } end,
-    desc = "Export the score (pdf, svg, png, musicxml, mxl, mid, or parts for the full score and every part)",
+    desc = "Export the score (pdf, svg, png, musicxml, mxl, mid, or parts for the full score and every part), or with a second argument a layout of the project",
   })
   vim.api.nvim_create_user_command("RastrumImport", function(a) M.import(a.args) end, { nargs = 1, complete = "file", desc = "Read a MusicXML or MIDI file into a new score" })
   vim.api.nvim_create_user_command("RastrumProfile", M.profile, { desc = "Time each phase of a compilation" })

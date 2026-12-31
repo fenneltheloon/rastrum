@@ -15,6 +15,9 @@ Options:
           Typeset with this installed Typst (0.15 or later) rather than the one
           built into rastrum (also RASTRUM_TYPST; a rastrum built without Typst
           runs `typst` from PATH by default)
+      --any-version
+          Go on with a project whose rastrum.toml is for another version of
+          Rastrum
       --color <WHEN>
           Colour diagnostics (auto: when writing to a terminal and NO_COLOR is
           unset) [alias: --colour] [possible values: auto, always, never]

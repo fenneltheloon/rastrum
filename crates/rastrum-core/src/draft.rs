@@ -126,6 +126,10 @@ impl Draft {
 impl ScoreDraft {
     fn new(whole: &Document, sources: &Sources, opts: &Options, mut diags: Vec<Diagnostic>) -> Result<ScoreDraft, Vec<Diagnostic>> {
         crate::check_outputs(whole, sources, &mut diags);
+        let handles: Vec<String> = whole.parts.iter().map(|p| p.handle.clone()).collect();
+        if !crate::check_players(&handles, sources, opts, &mut diags) {
+            return Err(diags);
+        }
         let Some((doc, opts)) = crate::for_output(whole, sources, opts, &mut diags) else {
             return Err(diags);
         };

@@ -134,11 +134,11 @@ function activeRastrum(): vscode.TextEditor | undefined {
   return vscode.window.visibleTextEditors.find((e) => e.document.languageId === "rastrum");
 }
 
-async function preview(context: vscode.ExtensionContext, inBrowser: boolean) {
+async function preview(context: vscode.ExtensionContext, inBrowser: boolean, layout?: string) {
   const editor = activeRastrum();
   if (!editor) return;
   await editor.document.save().then(undefined, () => undefined);
-  const r = await run<{ url: string }>("rastrum.preview", editor.document.uri.toString());
+  const r = await run<{ url: string }>("rastrum.preview", editor.document.uri.toString(), ...(layout ? [layout] : []));
   if (!r) return;
   previewUrl = r.url;
   const external = await vscode.env.asExternalUri(vscode.Uri.parse(r.url));
@@ -161,19 +161,33 @@ async function preview(context: vscode.ExtensionContext, inBrowser: boolean) {
     });
   }
   const origin = `${external.scheme}://${external.authority}`;
-  panel.title = `Preview ${editor.document.fileName.split(/[\\/]/).pop()}`;
+  panel.title = `Preview ${layout ?? editor.document.fileName.split(/[\\/]/).pop()}`;
   panel.webview.html = `<!DOCTYPE html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src ${origin}; style-src 'unsafe-inline';">
 <style>html,body,iframe{margin:0;padding:0;border:0;width:100%;height:100%;overflow:hidden}</style></head>
 <body><iframe src="${external.toString(true)}"></iframe></body></html>`;
 }
 
-async function exportAs(format: string) {
+/** Ask for one of the layouts that the project's rastrum.toml defines. */
+async function pickLayout(): Promise<string | undefined> {
+  const editor = activeRastrum();
+  if (!editor) return undefined;
+  const layouts = await run<{ id: string; name: string | null; template: string; parts: string[] | null }[]>("rastrum.layouts", editor.document.uri.toString());
+  if (!layouts) return undefined;
+  if (!layouts.length) {
+    vscode.window.showInformationMessage("The project's rastrum.toml defines no layouts: add a [layouts.name] table to it.");
+    return undefined;
+  }
+  const items = layouts.map((l) => ({ label: l.id, description: l.name ?? undefined, detail: `${l.template}: ${l.parts?.join(", ") ?? "every part"}` }));
+  return (await vscode.window.showQuickPick(items, { placeHolder: "Layout" }))?.label;
+}
+
+async function exportAs(format: string, layout?: string) {
   const editor = activeRastrum();
   if (!editor) return;
   await editor.document.save().then(undefined, () => undefined);
   const r = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: `Rastrum: exporting ${format === "mid" ? "MIDI" : format.toUpperCase()}` }, () =>
-    run<{ path: string; paths?: string[] }>("rastrum.export", editor.document.uri.toString(), format),
+    run<{ path: string; paths?: string[] }>("rastrum.export", editor.document.uri.toString(), format, ...(layout ? [layout] : [])),
   );
   if (!r) return;
   const pick = await vscode.window.showInformationMessage(`Wrote ${(r.paths ?? [r.path]).join(", ")}`, "Open", "Reveal");
@@ -199,6 +213,16 @@ export async function activate(context: vscode.ExtensionContext) {
   const sub = context.subscriptions;
   sub.push(vscode.commands.registerCommand("rastrum.preview", () => preview(context, false)));
   sub.push(vscode.commands.registerCommand("rastrum.previewInBrowser", () => preview(context, true)));
+  sub.push(
+    vscode.commands.registerCommand("rastrum.previewLayout", async () => {
+      const layout = await pickLayout();
+      if (layout) await preview(context, false, layout);
+    }),
+    vscode.commands.registerCommand("rastrum.exportLayout", async () => {
+      const layout = await pickLayout();
+      if (layout) await exportAs("pdf", layout);
+    }),
+  );
   sub.push(vscode.commands.registerCommand("rastrum.exportPdf", () => exportAs("pdf")));
   sub.push(vscode.commands.registerCommand("rastrum.exportSvg", () => exportAs("svg")));
   sub.push(vscode.commands.registerCommand("rastrum.exportPng", () => exportAs("png")));

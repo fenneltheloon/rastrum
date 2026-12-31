@@ -779,8 +779,6 @@ Take the slur off, or give the melisma to a single syllable:
 ```
 "##;
 W0019, "hidden part in a full score", r##"`#show @label: none` keeps a part's music for cues and leaves out its staff.
-It is meant for a part score that carries another player's part only to cue
-it, such as a shared stand.
 A full score leaves cues out, because every part normally has its own staff
 there, so a part hidden from it shows nowhere: the cues of it are not drawn,
 and its players' staves show only their rests.
@@ -794,7 +792,10 @@ every output. Here the file has no template, so it engraves as a full score:
 #show @bass-guitar: none
 ```
 
-Pick what the file is for:
+In a project, a score or part score of some of the players is a layout in
+`rastrum.toml` (`[layouts.drums]` with `parts = ["drums"]`), and needs no rule
+to hide the others: its cues read them all the same. Otherwise, pick what the
+file is for:
 
 - A part score that only cues the bass: `#set layout(template: "parts")`.
   `rastrum parts` and `--part drums` engrave part scores too, whatever the
