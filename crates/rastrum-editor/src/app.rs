@@ -641,6 +641,10 @@ impl App {
     fn compiled(&mut self, done: Done) -> Task<Message> {
         let current = |app: &App, path: &Path| app.doc().is_some_and(|d| d.path == path);
         match done {
+            Done::Fetching(what) => {
+                self.status = (!what.is_empty()).then_some((what, false));
+                Task::none()
+            }
             Done::Checked(path, checked) if current(self, &path) => {
                 self.checked = checked;
                 self.checked_from = Some(path.clone());

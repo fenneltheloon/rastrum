@@ -134,6 +134,16 @@ PNG, #cross-link("/integration/musicxml.typ")[MusicXML], plain or compressed, or
 #emph[Full Score and Parts] writes the full score and every part score, or the layouts that the project lists, to
 the project's output folder, as `rastrum build` does.
 
+= Projects for another version
+<projects-for-another-version>
+A project that is #cross-link("/guide/multi-file.typ", reference: <pinning-the-version>)[pinned] to
+another version of Rastrum is checked, engraved and exported by that version. The editor fetches it
+when you open the first file, and says so in the bar at the bottom. If it cannot be fetched, the
+editor's own version engraves the project, with a warning in the list of problems.
+
+Completion and the documentation shown on hover are always the editor's own, so they may name something that an older
+version does not have.
+
 = Preferences
 <preferences>
 The theme is light, dark, or automatic: as your system is set, changing with

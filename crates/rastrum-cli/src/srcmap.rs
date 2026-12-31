@@ -121,7 +121,7 @@ pub struct Placement {
 }
 
 /// A place in a source file.
-#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Jump {
     pub path: PathBuf,
     /// From 1.
@@ -134,7 +134,7 @@ pub struct Jump {
 }
 
 /// A box on a page, as fractions of the page's width and height.
-#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PageBox {
     pub page: usize,
     pub x: f64,

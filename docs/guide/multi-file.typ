@@ -163,7 +163,7 @@ it looks.
 [project]
 main = "score.ras"            # the main file
 output = "build/"             # where build and parts write (optional)
-rastrum = "0.1.0"             # the version of Rastrum it is for (optional)
+rastrum = "0.2.0"             # the version of Rastrum it is for (optional)
 
 [layouts.score]               # what build writes: the full score,
 
@@ -221,26 +221,80 @@ For a full-size example, see
 = Pinning the version
 <pinning-the-version>
 A later Rastrum may space or place something differently, or read a file in another way.
-`rastrum = "0.1.0"` under `[project]` pins the project to the version it was made with. Any
-other version refuses to build it and names the one to install, so that a score never changes
-unnoticed:
+`rastrum = "0.2.0"` under `[project]` pins the project to the version it was made with, so
+that a score never changes unnoticed. Whichever Rastrum you run, the project is engraved by
+the version it is pinned to:
 
 ```text
-error: rastrum.toml: this project is for Rastrum 0.1.0, and this is Rastrum 0.2.0, which may
-engrave it differently: use that version (`cargo install rastrum-cli --version 0.1.0`), change
-`rastrum` under [project], or add `--any-version` to try
+$ rastrum build
+fetching Rastrum 0.2.0, which /music/quartet/rastrum.toml asks for
+wrote /music/quartet/build/score.pdf
 ```
 
-- `"0.1"` accepts every version that starts with 0.1.
-- `--any-version` engraves the project anyway. To move a project to a new version, compare
-  the pages, then change the pin.
-- Editors show the problem in `rastrum.toml`, and still check and preview the score.
+The first time, that release is downloaded from GitHub, checked and kept. After that it is run
+from where it is, beside any others, and needs no network. The
+#cross-link("/integration/language-server.typ")[language server] and the
+#cross-link("/integration/desktop-editor.typ")[desktop editor] do the same, so the errors, the
+preview and the exports are those of the pinned version too.
+
+A pin promises:
+
+#table(
+  columns: 2,
+  table.header([Pinned], [How]),
+  [the engraving], [it is the pinned version's own],
+  [the fonts that come with Rastrum], [those built into the pinned version: Bravura, Noto Serif, Noto Sans and Noto Music],
+  [Typst], [the one built into the pinned version, even if the `rastrum` you run #cross-link("/getting-started/installation.typ", reference: <using-the-typst-you-already-have>)[uses an installed one]],
+  [Typst packages], [each import names its version, such as `@preview/cetz:0.4.0`],
+)
+
+It does not cover other fonts, which come from your system or the project's `[fonts] paths`:
+keep those in the project to have the same everywhere.
+
+- `"0.2"` takes any version that starts with 0.2: one that is already there, else the newest
+  release.
+- `--any-version` engraves the project with the `rastrum` you run instead. So does
+  `--typst`, if that is the pinned version, with the Typst it names.
+- `rastrum versions` #cross-link("/integration/cli.typ", reference: <rastrum-versions>)[lists, fetches and removes versions].
 - `rastrum new --movements` pins the project to the version that creates it. A project without
-  a pin compiles with any version.
+  a pin is engraved by the version you run.
 - A Typst document pins its version by itself, in
   `#import "@preview/rastrum:0.1.0"`. It does not read the pin in `rastrum.toml`.
+- Rastrum 0.1.0 came out before pins and cannot read a `rastrum.toml` with one, so a project
+  cannot be pinned to it. The versions after it can be fetched.
 
-Rastrum does not fetch the pinned version for you.
+If the version cannot be fetched, the command line stops. Editors go on with their own version
+and say so in `rastrum.toml`.
+
+== Moving to a newer version
+<moving-to-a-newer-version>
+Rastrum does not read old files with their old meaning: a project stays with its version until you
+move it. `rastrum migrate`, run by the newer version, does that:
+
+```text
+$ rastrum migrate
+notes.typ:
+  @preview/rastrum:0.2.0 → 0.3.0
+parts/flute.ras:
+  line 12: `stacato` → `staccato` (a command with a similar name exists)
+rastrum.toml:
+  rastrum 0.2.0 → 0.3.0
+score.ras:
+  @preview/cetz:0.2.2 → 0.5.3
+the project is for Rastrum 0.3.0: compare the pages with the old ones
+```
+
+- The pin becomes this version, as exact as it was (`"0.2"` becomes `"0.3"`).
+- Errors that the new version finds and has one fix for are fixed. Others are listed for you to
+  correct.
+- Imports of the Rastrum package in the project's `.typ` and `.ras` files get the version that
+  comes with this Rastrum.
+- If the full score fails in another Typst package, that package gets its newest version for the
+  new Typst, provided the score then works. Packages that still work keep their version. Typst
+  documents are not compiled: check those yourself.
+
+`--dry-run` shows all this without writing anything. Commit the project first, and keep a PDF
+of the old version to compare with.
 
 = Starting a project
 <starting-a-project>

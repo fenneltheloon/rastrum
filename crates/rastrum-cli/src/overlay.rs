@@ -85,6 +85,18 @@ pub fn set(path: &Path, text: Option<String>) {
     files.last = next;
 }
 
+/// The text of every open file.
+#[cfg(feature = "embed-typst")]
+pub fn open_files() -> Vec<(PathBuf, String)> {
+    FILES.read().unwrap().iter().flat_map(|f| &f.open).map(|(p, b)| (p.clone(), b.text.clone())).collect()
+}
+
+/// The revision an open file is at.
+#[cfg(feature = "embed-typst")]
+pub fn revision(path: &Path) -> Revision {
+    FILES.read().unwrap().as_ref().and_then(|f| f.open.get(&key(path))).map(Buffer::revision).unwrap_or_default()
+}
+
 /// The one stretch in which two texts differ: its start, and its end in each.
 fn difference(old: &str, new: &str) -> (usize, usize, usize) {
     let mut start = old.bytes().zip(new.bytes()).take_while(|(a, b)| a == b).count();

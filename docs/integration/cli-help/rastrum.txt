@@ -23,13 +23,14 @@ Commands:
                lists one kind
   explain      Explain a diagnostic code, e.g. E0006, or list every code
   svg          Write a standalone SVG of all systems
-  migrate      Rewrite a score from before note names followed the key (run it
-               once per file)
+  migrate      Move a project that is pinned to an older version to this one
   profile      Time each phase of a compilation
   lsp          Language server over standard input and output, with the live
                preview
   engrave      Print the raw engraving as JSON
   mdbook       The mdbook preprocessor (see the docs)
+  versions     List the versions of Rastrum fetched for projects that ask for
+               them
   help         Print this message or the help of the given subcommand(s)
 
 Options:
@@ -37,8 +38,8 @@ Options:
                       than the one built into rastrum (also RASTRUM_TYPST; a
                       rastrum built without Typst runs `typst` from PATH by
                       default)
-      --any-version   Go on with a project whose rastrum.toml is for another
-                      version of Rastrum
+      --any-version   Use this rastrum for a project whose rastrum.toml asks for
+                      another version, rather than fetch that version and run it
       --color <WHEN>  Colour diagnostics (auto: when writing to a terminal and
                       NO_COLOR is unset) [alias: --colour] [possible values:
                       auto, always, never]
@@ -56,7 +57,7 @@ Projects:
     [project]
     main = "score.ras"          the main file
     output = "build/"           where build and parts write (optional)
-    rastrum = "0.1.0"            the version it is for (optional)
+    rastrum = "0.2.0"            the version that engraves it (optional)
     [fonts]
     paths = ["fonts/"]          font folders or files, relative to rastrum.toml
     ignore-system = false

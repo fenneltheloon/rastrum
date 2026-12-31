@@ -93,7 +93,7 @@ diagnostics, the preview and the exports:
   [where #emph[Export Full Score and Parts] (`rastrum.exportParts`) writes, as
     `rastrum build` does],
   [`[project] rastrum`],
-  [the #cross-link("/guide/multi-file.typ", reference: <pinning-the-version>)[version] it is for: another one is an error there, and the score is still checked and shown],
+  [the #cross-link("/guide/multi-file.typ", reference: <pinning-the-version>)[version] that serves its files, see below],
   [`[layouts.…]`],
   [the #cross-link("/layout/parts.typ", reference: <layouts>)[layouts] that the preview and the exports can show, and that
     #emph[Export Full Score and Parts] writes],
@@ -107,6 +107,20 @@ a file the project includes, if the editor can watch files for the server
 (otherwise at the next check). A mistake in `rastrum.toml`, such as an unknown
 setting, a main file that does not exist or a layout with a part that no file has, is shown as an error in it. After
 adding a font to a folder that is already in `[fonts] paths`, restart the server.
+
+= Projects for another version
+<projects-for-another-version>
+A project that is #cross-link("/guide/multi-file.typ", reference: <pinning-the-version>)[pinned] to
+another version of Rastrum is served by that version's own language server, which this one
+fetches and runs. The editor still sees one server. Diagnostics, completion, hovers, hints, the
+preview and the exports of the project's files are all the pinned version's, while files of other
+projects get their own. The first time, a message says that the version is being fetched, and the
+answers wait for it.
+
+Changing the pin moves the open files to the other version once `rastrum.toml` is saved. If a version
+cannot be fetched, this server goes on with its own and shows why as an error in `rastrum.toml`;
+saving that file tries again. `--any-version` in the setting `compileArgs` has every project served by the
+version that runs.
 
 = When it updates
 <when-it-updates>

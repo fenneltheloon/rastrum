@@ -15,7 +15,8 @@
 //!
 //! A file is compiled as the command line compiles it: with the main file,
 //! fonts and output folder of the nearest `rastrum.toml`, which the client is
-//! asked to watch.
+//! asked to watch. A project pinned to another version is served by that
+//! version's own language server, which this one runs (see `lsp_versions`).
 //!
 //! Commands (`workspace/executeCommand`), each taking the document's URI
 //! first:
@@ -48,6 +49,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::preview::Preview;
+use crate::lsp_versions::{Event, Versions};
 use crate::project::{canonical, layout_args, preview_args, project_args, project_files, same_file, Checked};
 use crate::Args;
 
@@ -149,6 +151,8 @@ struct Server {
     bad_configs: HashSet<PathBuf>,
     /// Documents the editor is saving by itself.
     auto_saves: HashSet<Url>,
+    /// The servers of the versions that projects are pinned to.
+    versions: Versions,
 }
 
 static NEXT_ID: AtomicI32 = AtomicI32::new(1);
@@ -205,7 +209,8 @@ fn serve(conn: Connection) -> bool {
         settings = serde_json::from_value(o.clone()).unwrap_or_default();
     }
     let hint_refresh = init.pointer("/capabilities/workspace/inlayHint/refreshSupport").and_then(Value::as_bool).unwrap_or(false);
-    let mut server = Server { out: conn.sender.clone(), docs: HashMap::new(), settings, projects: HashMap::new(), dirty: vec![], deadline: None, preview: None, hint_refresh, mains: HashMap::new(), bad_configs: HashSet::new(), auto_saves: HashSet::new() };
+    let mut server = Server { out: conn.sender.clone(), docs: HashMap::new(), settings, projects: HashMap::new(), dirty: vec![], deadline: None, preview: None, hint_refresh, mains: HashMap::new(), bad_configs: HashSet::new(), auto_saves: HashSet::new(), versions: Versions::new(conn.sender.clone(), &init) };
+    server.versions.any_version = server.any_version();
     if init.pointer("/capabilities/workspace/didChangeWatchedFiles/dynamicRegistration").and_then(Value::as_bool).unwrap_or(false) {
         let watchers = json!([{ "globPattern": "**/rastrum.toml" }, { "globPattern": "**/*.ras" }]);
         let registration = json!({ "id": "rastrum-files", "method": "workspace/didChangeWatchedFiles", "registerOptions": { "watchers": watchers } });
@@ -234,6 +239,7 @@ impl Server {
                             if conn.handle_shutdown(&req).unwrap_or(true) {
                                 return true;
                             }
+                            let Some(req) = self.versions.request(req) else { continue };
                             let id = req.id.clone();
                             let resp = match self.handle(&req) {
                                 Ok(v) => Response::new_ok(id, v),
@@ -241,8 +247,16 @@ impl Server {
                             };
                             let _ = self.out.send(Message::Response(resp));
                         }
-                        Message::Notification(n) => self.notification(n),
-                        Message::Response(_) => {}
+                        Message::Notification(n) => {
+                            self.versions.notification(&n);
+                            self.notification(n);
+                        }
+                        Message::Response(r) => self.versions.response(r),
+                    }
+                }
+                recv(self.versions.events) -> event => {
+                    if let Ok(event) = event {
+                        self.version_event(event);
                     }
                 }
                 default(timeout) => {}
@@ -260,6 +274,9 @@ impl Server {
                 let Ok(p) = serde_json::from_value::<lsp::DidOpenTextDocumentParams>(n.params) else { return };
                 if let Ok(path) = p.text_document.uri.to_file_path() {
                     crate::overlay::set(&path, Some(p.text_document.text.clone()));
+                }
+                if let Ok(path) = p.text_document.uri.to_file_path() {
+                    self.versions.place(&p.text_document.uri, &path, p.text_document.version, &p.text_document.text);
                 }
                 self.docs.insert(p.text_document.uri.clone(), Doc { text: p.text_document.text, version: p.text_document.version });
                 self.mark(p.text_document.uri, Duration::ZERO);
@@ -299,6 +316,8 @@ impl Server {
                 if let Ok(p) = serde_json::from_value::<lsp::DidSaveTextDocumentParams>(n.params) {
                     // Auto save never checks: typing already did, or the
                     // user asked to wait until they save.
+                    // (For a client that does not say when rastrum.toml changes.)
+                    self.sort_documents();
                     if self.auto_saves.remove(&p.text_document.uri) {
                         return;
                     }
@@ -311,6 +330,7 @@ impl Server {
                         crate::overlay::set(&path, None);
                     }
                     self.docs.remove(&p.text_document.uri);
+                    self.versions.closed(&p.text_document.uri);
                     self.mains.remove(&p.text_document.uri);
                     self.auto_saves.remove(&p.text_document.uri);
                 }
@@ -329,6 +349,8 @@ impl Server {
                     if let Ok(s) = serde_json::from_value::<Settings>(s) {
                         let recheck = s.compile_args != self.settings.compile_args || s.update_on != self.settings.update_on;
                         self.settings = s;
+                        self.versions.any_version = self.any_version();
+                        self.sort_documents();
                         if recheck {
                             for uri in self.docs.keys().cloned().collect::<Vec<_>>() {
                                 self.mark(uri, Duration::ZERO);
@@ -347,6 +369,46 @@ impl Server {
         }
     }
 
+    /// Something happened to another version's server.
+    fn version_event(&mut self, event: Event) {
+        let Some(pin) = self.versions.event(event) else { return };
+        // It cannot serve its documents: this version does, and says so in
+        // their rastrum.toml.
+        for uri in self.versions.documents(&pin) {
+            self.mark(uri, Duration::ZERO);
+        }
+    }
+
+    /// Whether the user's options say to serve every project with this version.
+    fn any_version(&self) -> bool {
+        self.settings.compile_args.iter().any(|a| a == "--any-version")
+    }
+
+    /// A `rastrum.toml` may ask for another version than before: have the
+    /// open documents served by the right one.
+    fn sort_documents(&mut self) {
+        for uri in self.docs.keys().cloned().collect::<Vec<_>>() {
+            let Ok(path) = uri.to_file_path() else { continue };
+            let doc = &self.docs[&uri];
+            if !self.versions.place(&uri, &path, doc.version, &doc.text) {
+                continue;
+            }
+            // Its last server's diagnostics are not true any more.
+            if let Some(main) = self.mains.remove(&uri) {
+                if !self.mains.values().any(|m| *m == main) {
+                    self.forget(&main);
+                }
+            }
+            if let Some(config) = path.parent().and_then(crate::config_file) {
+                self.bad_configs.remove(&config);
+                if let Ok(uri) = Url::from_file_path(config) {
+                    notify(&self.out, "textDocument/publishDiagnostics", json!({ "uri": uri, "diagnostics": [] }));
+                }
+            }
+            self.mark(uri, Duration::ZERO);
+        }
+    }
+
     fn debounce(&self) -> Duration {
         Duration::from_millis(self.settings.debounce.unwrap_or(200))
     }
@@ -356,6 +418,10 @@ impl Server {
     fn changed_on_disk(&mut self, path: &Path) {
         let path = canonical(path);
         let is_config = path.file_name().is_some_and(|n| n == "rastrum.toml");
+        if is_config {
+            self.versions.try_again();
+            self.sort_documents();
+        }
         let open: Vec<(Url, PathBuf)> = self.docs.keys().filter_map(|u| Some((u.clone(), canonical(&u.to_file_path().ok()?)))).collect();
         // What is open is compiled from the editor, not the disk.
         if !is_config && open.iter().any(|(_, p)| *p == path) {
@@ -379,6 +445,9 @@ impl Server {
 
     /// Check `uri` once `wait` has passed without another change.
     fn mark(&mut self, uri: Url, wait: Duration) {
+        if self.versions.serves(&uri) {
+            return;
+        }
         if !self.dirty.contains(&uri) {
             self.dirty.push(uri);
         }
@@ -439,7 +508,11 @@ impl Server {
     fn check_config(&mut self, config: &Path) {
         // Deleted: nothing is wrong with it.
         let text = std::fs::read_to_string(config).unwrap_or_default();
-        let problem = crate::config_problem(&text, config.parent().unwrap_or(Path::new(".")));
+        let mut problem = crate::config_problem(&text, config.parent().unwrap_or(Path::new(".")));
+        let failed = crate::versions::pin_in(&text).and_then(|pin| Some((self.versions.why_not(&pin)?, pin)));
+        if let (Some((message, _)), Some((why, pin))) = (&mut problem, failed) {
+            *message = crate::versions::cannot_get(&pin, &why);
+        }
         if problem.is_some() {
             self.bad_configs.insert(config.to_path_buf());
         } else if !self.bad_configs.remove(config) {
@@ -672,7 +745,8 @@ impl Server {
                     let sel = range(&text, j.start, if click { j.end } else { j.start });
                     request(&out, "window/showDocument", json!({ "uri": uri, "takeFocus": click, "selection": sel }));
                 });
-                let preview = Preview::start(self.settings.preview.port, &title, Some(on_jump))?;
+                // Another version's server may have the port already.
+                let preview = Preview::start(self.settings.preview.port, &title, Some(on_jump.clone())).or_else(|_| Preview::start(0, &title, Some(on_jump)))?;
                 preview.set_sync_scroll(self.settings.preview.sync_scroll);
                 let (tx, rx) = crossbeam_channel::unbounded::<Args>();
                 let pv = preview.clone();

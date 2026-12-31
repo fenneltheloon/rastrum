@@ -20,9 +20,12 @@ mod fonts;
 mod import;
 #[cfg(not(target_family = "wasm"))]
 mod lsp;
+#[cfg(not(target_family = "wasm"))]
+mod lsp_versions;
 mod exchange;
 mod musicxml;
 mod mdbook;
+mod migrate;
 #[cfg(test)]
 mod highlighting;
 #[cfg(test)]
@@ -34,7 +37,10 @@ mod profile;
 mod project;
 #[cfg(feature = "embed-typst")]
 pub mod session;
+#[cfg(feature = "embed-typst")]
+mod engine;
 mod srcmap;
+mod versions;
 mod watch;
 #[cfg(feature = "embed-typst")]
 mod world;
@@ -104,6 +110,8 @@ struct Args {
     /// `preview --jump <command>`: run on a click in the preview, with
     /// `{file}`, `{line}` and `{column}` filled in.
     jump: Option<String>,
+    /// `versions`: what to do.
+    versions: versions::Action,
     /// `--typst <PATH>`: typeset with this installed Typst.
     typst: Option<PathBuf>,
 }
@@ -148,13 +156,27 @@ fn print_error(msg: &str) {
 
 /// Run the `rastrum` command with the process's arguments.
 pub fn main() -> ExitCode {
-    let args = match parse_args(std::env::args().skip(1)) {
+    versions::handed_over();
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    let args = match parse_args(argv.iter().cloned()) {
         Ok(a) => Args { strict_version: true, ..a },
-        Err(e) => e.exit(),
+        Err(e) => {
+            // Another version may know what this one does not.
+            if e.use_stderr() {
+                if let Some(code) = versions::hand_over(None, &argv) {
+                    return code;
+                }
+            }
+            e.exit()
+        }
     };
     if let Err(e) = set_color(args.color.as_deref()) {
         print_error(&e);
         return ExitCode::FAILURE;
+    }
+    external::configure(args.typst.clone());
+    if let Some(code) = versions::hand_over(Some(&args), &argv) {
+        return code;
     }
     let args = match in_project(args) {
         Ok(a) => a,
@@ -166,13 +188,16 @@ pub fn main() -> ExitCode {
     let mut font_config = args.font_config();
     font_config.paths.extend(fonts::env_paths());
     fonts::configure(font_config);
-    external::configure(args.typst.clone());
     if args.cmd == "preview" {
         return watch::preview(&args);
     }
     #[cfg(not(target_family = "wasm"))]
     if args.cmd == "lsp" {
         return lsp::run();
+    }
+    #[cfg(feature = "embed-typst")]
+    if args.cmd == "session" {
+        return session::serve();
     }
     if args.watch && matches!(args.cmd.as_str(), "compile" | "c" | "build" | "parts") {
         return watch::watch(&args);
@@ -201,6 +226,7 @@ fn run_command(args: &Args) -> Result<(), String> {
         "compile" | "c" => compile(args),
         "parts" => parts(args),
         "layouts" => layouts::list(args),
+        "versions" => versions::command(&args.versions),
         "build" => build(args),
         "check" => check(args),
         "migrate" => migrate(args),
@@ -403,15 +429,16 @@ fn config_problem(text: &str, root: &Path) -> Option<(String, std::ops::Range<us
     struct Named {
         project: Option<Main>,
     }
-    if let Err(e) = toml::from_str::<Config>(text) {
-        return Some((e.message().to_string(), e.span().unwrap_or(0..0)));
-    }
-    let project = toml::from_str::<Named>(text).ok()?.project?;
-    if let Some(pin) = &project.rastrum {
+    // First: another version may know settings that this one does not.
+    if let Some(pin) = toml::from_str::<Named>(text).ok().and_then(|n| n.project?.rastrum) {
         if let Some(problem) = layouts::version_problem(pin.get_ref()) {
             return Some((problem, pin.span()));
         }
     }
+    if let Err(e) = toml::from_str::<Config>(text) {
+        return Some((e.message().to_string(), e.span().unwrap_or(0..0)));
+    }
+    let project = toml::from_str::<Named>(text).ok()?.project?;
     let main = project.main?;
     let path = root.join(main.get_ref());
     match std::fs::canonicalize(&path) {
@@ -440,7 +467,7 @@ fn in_project(mut a: Args) -> Result<Args, String> {
         }
         return layouts::no_project(a);
     };
-    if let Some(problem) = cfg.project.rastrum.as_deref().filter(|_| !a.any_version).and_then(layouts::version_problem) {
+    if let Some(problem) = cfg.project.rastrum.as_deref().filter(|_| !a.any_version && a.cmd != "migrate").and_then(layouts::version_problem) {
         if a.strict_version {
             return Err(format!("{}: {problem}", root.join("rastrum.toml").display()));
         }
@@ -970,7 +997,14 @@ fn check(args: &Args) -> Result<(), String> {
 /// `rastrum migrate`: read the project the old way, when a note without an
 /// accidental was natural whatever the key, and rewrite every note so that
 /// it means the same now that note names follow the key signature.
+///
+/// A project pinned to a version is newer than that: [`migrate::run`] moves it
+/// to this version.
 fn migrate(args: &Args) -> Result<(), String> {
+    let folder = args.input.as_deref().and_then(Path::parent).unwrap_or(Path::new("."));
+    if let Some((config, pin)) = versions::pin_of(folder).filter(|(_, pin)| versions::is_pin(pin)) {
+        return migrate::run(args, &config, &pin);
+    }
     let project = Project::open(args)?;
     // (file, start, end) → the spellings for each key the note is played in,
     // and the spelling that means the same in every key. Both the score and
