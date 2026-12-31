@@ -255,6 +255,7 @@ pub fn build(env: &Env, o: &Options, typst: &TypstInfo) -> Plan {
                 ],
             );
         }
+        note_other_commands(env, &bin.join(exe("rastrum")), &env.commands(), &mut plan);
         if o.typst == TypstSource::System && typst.system.is_none() {
             plan.note(
                 "Point rastrum at Typst",
@@ -283,6 +284,25 @@ pub fn build(env: &Env, o: &Options, typst: &TypstInfo) -> Plan {
         editors::plan(*id, env, &mut plan);
     }
     plan
+}
+
+/// Name the other `rastrum` programs: a terminal or an editor may run one of
+/// them, perhaps an old one, instead of the one installed as `dst`.
+fn note_other_commands(env: &Env, dst: &Path, commands: &[PathBuf], plan: &mut Plan) {
+    let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let others: Vec<&PathBuf> = commands.iter().filter(|p| real(p) != real(dst)).collect();
+    if others.is_empty() {
+        return;
+    }
+    let mut lines = vec![
+        format!("Your terminal or editors may run one of these instead of {}:", env.show(dst)),
+    ];
+    for p in others {
+        let version = env::version_of(p).unwrap_or_else(|| "unknown version".into());
+        lines.push(format!("  {} ({version})", env.show(p)));
+    }
+    lines.push("Delete those you do not need, then reload or restart your editors.".into());
+    plan.note_lines("Other copies of rastrum", lines);
 }
 
 /// The name of a program's file on this system.
@@ -417,6 +437,18 @@ mod tests {
         assert_eq!(builds(TypstSource::Embedded), [("rastrum", format!("{shared} rastrum")), editor.clone()]);
         // Without Typst in it, `rastrum` must not be built with the editor.
         assert_eq!(builds(TypstSource::System), [("rastrum", "build --release --locked -p rastrum-cli --no-default-features --bin rastrum".into()), editor]);
+    }
+
+    #[test]
+    fn names_the_other_copies() {
+        let env = Env::new(None).unwrap();
+        let (new, old) = (env.home.join("no-such/new/rastrum"), env.home.join("no-such/old/rastrum"));
+        let mut plan = Plan::default();
+        note_other_commands(&env, &new, std::slice::from_ref(&new), &mut plan);
+        assert!(plan.notes.is_empty());
+        note_other_commands(&env, &new, &[old.clone(), new.clone()], &mut plan);
+        assert_eq!(plan.notes[0].lines[1], format!("  {} (unknown version)", env.show(&old)));
+        assert_eq!(plan.notes[0].lines.len(), 3);
     }
 
     #[test]
