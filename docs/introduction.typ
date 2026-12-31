@@ -46,6 +46,9 @@ The #link("https://rastrum-engraver.org")[website] has the downloads, and a
 #link("https://sketch.rastrum-engraver.org")[playground] to try Rastrum in the browser. Ask questions and
 share scores in the #link("https://github.com/fenneltheloon/rastrum/discussions")[forum].
 
+#cross-link("/why-rastrum.typ")[Why Rastrum] says what the project owes to LilyPond, what it
+does differently, and why.
+
 = How this book is organised
 <how-this-book-is-organised>
 - #emph[Getting started] installs Rastrum and walks through a first score.
