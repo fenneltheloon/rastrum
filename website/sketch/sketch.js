@@ -80,7 +80,6 @@ function showPages(list, bytes, guide) {
       img.alt = `Page ${i + 1} of the score`;
       img.draggable = false;
       div.append(img);
-      div.addEventListener('click', e => jump([...pages.querySelectorAll('.page')].indexOf(div), e));
       pages.append(div);
     }
     div.style.aspectRatio = `${page.width} / ${page.height}`;
@@ -99,39 +98,7 @@ function showPages(list, bytes, guide) {
   const used = new Set(next.map(p => p.url));
   const unused = [...old.values()].filter(url => !used.has(url));
   setTimeout(() => unused.forEach(url => URL.revokeObjectURL(url)), 5000);
-  reveal();
 }
-
-async function jump(page, e) {
-  const b = shown[page].div.getBoundingClientRect();
-  const text = editor.text();
-  const found = await engraver.ask({ op: 'jump', text, page, x: (e.clientX - b.left) / b.width, y: (e.clientY - b.top) / b.height });
-  if (!found?.answer || text !== editor.text()) return;
-  view('code');
-  editor.select(found.answer[0]);
-}
-
-// Box what the cursor is at, and bring it into view if the cursor moved.
-let revealed = -1;
-const reveal = latest(async () => {
-  if (!shown.length || engraving) return;
-  const at = editor.cursor();
-  const found = await engraver.ask({ op: 'reveal', text: editor.text(), at });
-  pages.querySelector('.here')?.remove();
-  const b = found?.answer;
-  if (!b || !shown[b.page]) return;
-  const here = document.createElement('div');
-  here.className = 'here';
-  Object.assign(here.style, { left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` });
-  shown[b.page].div.append(here);
-  if (at === revealed) return;
-  revealed = at;
-  const r = here.getBoundingClientRect(), v = pages.getBoundingClientRect();
-  const away = (from, to, low, high) => from < low + 12 || to > high - 12;
-  if (v.height && away(r.top, r.bottom, v.top, v.bottom)) pages.scrollBy({ top: (r.top + r.bottom - v.top - v.bottom) / 2, behavior: calm() });
-  if (v.width && away(r.left, r.right, v.left, v.right)) pages.scrollBy({ left: (r.left + r.right - v.left - v.right) / 2, behavior: calm() });
-});
-const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
 
 let zoom = 1;
 function setZoom(to) {
@@ -260,14 +227,6 @@ function insert(...edit) {
   inserting = false;
 }
 
-let at = 0;
-function cursorMoved() {
-  if (editor.cursor() === at) return;
-  at = editor.cursor();
-  reveal();
-}
-document.addEventListener('selectionchange', cursorMoved);
-for (const event of ['selectionchange', 'keyup', 'pointerup']) editor.area.addEventListener(event, cursorMoved);
 editor.area.addEventListener('pointerdown', () => { closeList(); hideHover(); stops = []; });
 editor.area.addEventListener('blur', () => closeList());
 

@@ -8,14 +8,12 @@
 the source on the left and the engraved score on the right, redrawn as you type.
 There is nothing to install.
 
-#image("/docs/images/playground.png", alt: "The playground: the source of a minuet on the left, and the engraved score on the right with the note at the cursor highlighted")
+#image("/docs/images/playground.png", alt: "The playground: the source of a minuet on the left, and the engraved score on the right")
 
 = What it does
 <what-it-does>
 - The #strong[whole score] is engraved, by the same engraver as everywhere else,
   or one of its parts: choose it from the menu above the pages.
-- #strong[Click the music] to go to its source. What the cursor is at is boxed
-  in the score.
 - #strong[Completion], with what scores use most at the top, opens as you type `#`, `@` or an argument, and with
   #kbd[Ctrl+Space]. Rest the mouse on a command or a note for its documentation.
 - #strong[Problems] are underlined, and listed with their fixes by the button at
@@ -44,8 +42,8 @@ one. A choice of light or dark is the only thing kept, in your own browser, unti
 - Typst code that engraves another score with the Rastrum package.
 - Templates, importing, and exporting as SVG, MusicXML or MIDI: the desktop editor and the
   command line have them.
-- Several previews, and preferences. The theme
-  follows your system.
+- Going between the score and its source with a click.
+- Several previews, and preferences.
 
 = Links to a score
 <links-to-a-score>
