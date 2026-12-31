@@ -556,7 +556,7 @@ pub(crate) fn without_lines(staff: &mut Staff) {
     for e in staff.voices.iter_mut().flat_map(|v| &mut v.events) {
         if added(e) {
             let o = std::mem::take(&mut e.ottava) as i32;
-            for h in e.heads.iter_mut().chain(e.graces.iter_mut().flat_map(|g| g.heads.iter_mut())) {
+            for h in e.heads.iter_mut().chain(e.graces.iter_mut().flat_map(|g| g.heads.iter_mut())).chain(&mut e.sounding) {
                 h.written = h.written.transpose(Interval::new(7 * o, 12 * o));
             }
         }
@@ -576,7 +576,7 @@ pub(crate) fn choose_again(staff: &mut Staff, part: &Part, concert: bool, style:
     for e in staff.voices.iter_mut().flat_map(|v| &mut v.events) {
         let o = if added(e) { e.ottava as i32 } else { 0 };
         let middle = clefs.iter().rev().find(|c| c.0 <= e.time).map_or(clefs[0].1, |c| c.1).info().middle;
-        for h in e.heads.iter_mut().chain(e.graces.iter_mut().flat_map(|g| g.heads.iter_mut())) {
+        for h in e.heads.iter_mut().chain(e.graces.iter_mut().flat_map(|g| g.heads.iter_mut())).chain(&mut e.sounding) {
             if o != 0 {
                 h.written = h.written.transpose(Interval::new(-7 * o, -12 * o));
             }

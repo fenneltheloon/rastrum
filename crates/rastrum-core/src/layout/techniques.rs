@@ -662,7 +662,7 @@ impl Engraver<'_> {
             "vibrato" => String::new(),
             "palm-mute" => ts.palm_mute_text.clone(),
             "let-ring" => ts.let_ring_text.clone(),
-            "harmonic" => ts.pinch_text.clone(),
+            "harmonic" => ts.harmonic_text(&l.label),
             _ => l.label.clone(),
         }
     }

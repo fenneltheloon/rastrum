@@ -664,8 +664,25 @@ style_group!(TechniqueStyle, "techniques", "Playing techniques", "Slides, string
     palm_mute_text: String = s("P.M."); "The text of palm muting."
     let_ring_text: String = s("let ring"); "The text of `#let-ring[ … ]`."
     pinch_text: String = s("P.H."); "The text of a pinch harmonic."
+    touch_text: String = s("T.H."); "The text of a touch harmonic on a fretted instrument."
+    harp_text: String = s("H.H."); "The text of a harp harmonic on a fretted instrument."
+    natural_harmonics: String = s("auto"); "How natural harmonics are written: `sounding` (the note that sounds, with a circle), `touched` (a diamond where the string is touched, with the string's number) or `auto`: touched on fretted instruments, sounding on others."
+    sounding_pitches: String = s("auto"); "Print the pitch a harmonic sounds after it, small and in parentheses: `auto` (where the fingering is not a common one: not an octave, nor a fourth on bowed strings), `always` or `never`."
+    check_harmonics: String = s("warn"); "Check that every harmonic can be played on the instrument's strings: `warn` gives a warning for one that cannot; `off` checks nothing."
     size: f64 = 1.4; "Text size of technique texts and bend amounts."
 });
+
+impl TechniqueStyle {
+    /// The text over a harmonic of this kind.
+    pub(crate) fn harmonic_text(&self, kind: &str) -> String {
+        match kind {
+            "touch" => &self.touch_text,
+            "harp" => &self.harp_text,
+            _ => &self.pinch_text,
+        }
+        .clone()
+    }
+}
 
 style_group!(CapoStyle, "capo", "Capo", "How a capo changes the notation of fretted instruments. Tab frets always count from the capo." {
     notation: String = s("transposed"); "`transposed`: notation is written as if the capo were the nut, so shapes read as usual (a capo on 2 writes concert D as C). `sounding`: notation stays at sounding pitch."
@@ -1371,6 +1388,9 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("ossia.barlines", &["dotted", "solid", "none"]),
     ("tab.rhythms", &["auto", "on", "off"]),
     ("tab.articulations", &["auto", "on", "off"]),
+    ("techniques.natural-harmonics", &["auto", "sounding", "touched"]),
+    ("techniques.sounding-pitches", &["auto", "always", "never"]),
+    ("techniques.check-harmonics", &["warn", "off"]),
     ("tab.natural-harmonics", &["angle-brackets", "parentheses", "plain"]),
     ("tab.artificial-harmonics", &["parentheses", "angle-brackets", "hide"]),
     ("techniques.staves", &["tab", "notation", "both"]),

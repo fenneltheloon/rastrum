@@ -533,6 +533,12 @@ fn settle(key: u128, input: &SettleInput) -> PartSettled {
     // player gets another.
     crate::doubling::apply(&mut cx, &mut parts, &mut staves, &mut staff_bars, &mut cue_reqs, vec![read.changing.clone()], style);
     steps.end(cx.diags);
+    // Harmonics: how each is played (fretted parts have theirs already).
+    for st in staves.iter_mut().filter(|st| st.tab.is_none()) {
+        let part = &parts[st.part];
+        let place = st.place.clone();
+        crate::harmonics::resolve(&mut cx, st, &|t| { let i = part.instrument_on(place.as_ref(), t); Some((crate::harmonics::strings_of(i), i.name.to_lowercase())) }, style);
+    }
     // Harp pedals: settings worked out, notes checked.
     harp_pedals(&mut cx, &parts[0], &mut staves, style);
     // The same for the levers of a lever harp.
@@ -886,7 +892,7 @@ fn finish(input: &FinishInput) -> PartFinished {
                 if let Some(u) = e.trill_upper {
                     e.trill_upper = Some(to_written(u, iv));
                 }
-                for h in e.heads.iter_mut().chain(e.graces.iter_mut().flat_map(|g| g.heads.iter_mut())) {
+                for h in e.heads.iter_mut().chain(e.graces.iter_mut().flat_map(|g| g.heads.iter_mut())).chain(&mut e.sounding) {
                     if cue {
                         // Cue notes were given their written pitch when the cue was made.
                         h.pos = h.written.diatonic() - clef.info().middle;
@@ -948,6 +954,17 @@ fn finish(input: &FinishInput) -> PartFinished {
         }
     }
 
+    // The sounding pitches of harmonics are read alone, in their brackets.
+    for st in staves.iter_mut().filter(|st| pitched(st)) {
+        let keys = &st.keys;
+        for e in st.voices.iter_mut().flat_map(|v| &mut v.events) {
+            for h in &mut e.sounding {
+                let key = keys.get(e.bar).map_or(0, |k| k.alter_for(h.written.step));
+                (h.accidental, h.cautionary, h.natural_prefix) = ((h.written.alter != 0 || key != 0).then_some(h.written.alter), false, false);
+            }
+        }
+    }
+
     // Range warnings (sounding pitch). The caller keeps one for each note:
     // music may be on several staves (a divided section's) or in several parts.
     let mut ranges = vec![];
@@ -963,7 +980,8 @@ fn finish(input: &FinishInput) -> PartFinished {
                     let Some((lo, hi)) = part.instrument_at(e.time).range else { continue };
                     let name = part.names_at(e.time).0;
                     let name = if name.is_empty() { part.instrument_at(e.time).name } else { name };
-                    for h in &e.heads {
+                    // Harmonics go beyond it, and are checked on their own.
+                    for h in e.heads.iter().filter(|h| h.harm.is_none()) {
                         let s = h.pitch.semitones();
                         let lo = if extended { lo.min(crate::extension::LOWEST + 2) } else { lo };
                         if s < lo - 2 || s > hi + 2 {

@@ -125,7 +125,7 @@ Where on the string and how the bow plays (#emph[sul pont.], #emph[sul tasto],
 as a #cross-link("/guide/lines.typ")[line] over a passage, `#line(text: "sul tasto")[ … ]`. Which
 string to play on is `#sul(g)[ … ]`, see #cross-link("/guide/fingering.typ")[Fingering].
 
-= Slides, vibrato and harmonics
+= Slides and vibrato
 <slides-and-vibrato>
 `#slide` after a note (or `#gliss`) draws a line to the next notehead. The line can be
 wavy and carry a text, and the settings `techniques.slide-style` and
@@ -141,15 +141,112 @@ from a note with no second pitch.
 `#vibrato` draws a wavy line over a note for as long as it lasts, or over the
 music in its brackets. `#vibrato(wide)` is higher.
 
-`#harmonic` puts a circle over a note. `#harmonic(artificial)` keeps the
-note as the stopped one and adds an open diamond where the string is touched, a
-fourth higher unless `touch:` gives another number of semitones. `#let-ring`
-(or `#lv`) after a note or chord draws open ties: let it ring.
+`#let-ring` (or `#lv`) after a note or chord draws open ties: let it ring.
 
 ```rastrum
 #time(4/4)
-#part(violin)[ a'4 #harmonic a, #harmonic(artificial) a #harmonic(artificial, touch: 7) r | c2 #vibrato #vibrato(wide)[ e4 g ] | <g, d' b'>1 #let-ring |. ]
+#part(violin)[ c2 #vibrato #vibrato(wide)[ e4 g ] | <g, d' b'>1 #let-ring |. ]
 ```
 
-String bends, palm muting and pinch harmonics are for fretted instruments, see
+String bends and palm muting are for fretted instruments, see
 #cross-link("/guide/tablature.typ", reference: <playing-techniques>)[Tablature].
+
+= Harmonics
+<harmonics>
+Put `#harmonic[ … ]` round the notes that should sound as harmonics, or write
+`harmonic` after one note. The notes are the ones that sound, and Rastrum works
+out how the instrument plays each of them:
+
+- On an open string, where the string is touched but not stopped (a natural
+  harmonic): a circle over the note.
+- Otherwise by stopping a lower note and touching the string above it (an
+  artificial harmonic): the stopped note, with an open diamond where the string is
+  touched. A fourth above is the usual place, and sounds two octaves higher.
+
+```rastrum
+#time(4/4)
+#part(violin)[ #harmonic[d'4 b' c' f] | a4 harmonic d harmonic r2 |. ]
+#part(cello)[ #harmonic[a''4 e bf' d,] | R |. ]
+```
+
+Rastrum knows the strings of the violin, viola, cello, double bass, harps and
+fretted instruments, and warns when a harmonic cannot be played: no string has
+it, the string has no node where it is touched, or the hand cannot reach from the
+stopped note to the touched one. `#set techniques(check-harmonics: off)` turns the
+warnings off. On other instruments every note gets a circle. Hover over a note in
+an editor to see where it is stopped and touched.
+
+== Choosing the fingering
+<harmonic-fingerings>
+An option asks for one way to play the note:
+
+#table(
+  columns: 3,
+  table.header([Option], [The written note], [Result]),
+  [`natural`], [sounds], [on an open string only],
+  [`artificial`], [is stopped], [touched a fourth higher, or an octave on frets],
+  [`touch: 7`, `touch: fifth`], [is stopped, or is an open string], [touched that many semitones higher],
+  [`partial: 3`], [as for the kind], [that partial: 2 is the octave, 3 the twelfth, 4 the second octave],
+  [`note: sounding`, `touched`, `stopped`], [is what you say], [the same fingering, written from another note],
+)
+
+```rastrum
+#time(4/4)
+#part(violin)[ #harmonic(artificial)[a4 b] #harmonic(artificial, touch: major-third)[a] #harmonic(touch: fifth)[bf,] | #harmonic(natural, note: touched)[b2] #harmonic(artificial, note: sounding)[e''] |. ]
+```
+
+`touch:` is a number of semitones, or `minor-third`, `major-third`, `fourth`,
+`fifth` or `octave`. These places sound a harmonic, counted from the open string or
+the stopped note:
+
+#table(
+  columns: 4,
+  table.header([Touched at], [Partial], [Sounds above], [Also at]),
+  [12], [2], [an octave], [],
+  [7], [3], [an octave and a fifth], [19],
+  [5], [4], [two octaves], [24],
+  [4], [5], [two octaves and a major third], [9, 16],
+  [3], [6], [two octaves and a fifth], [],
+  [10], [7], [two octaves and a minor seventh, flat], [6],
+  [8], [8], [three octaves], [],
+)
+
+== Double-node harmonics
+<double-node-harmonics>
+A string touched at two nodes at once can only sound a partial that has a node at
+both, which brings out high partials low on the string. Give both places: on the
+open G string, `5+7` touches the nodes of the 4th and 3rd partials, and the 12th
+sounds.
+
+```rastrum
+#part(violin)[ #harmonic(touch: 5+7)[g,2] #harmonic(touch: 4+7)[d'] |. ]
+```
+
+== Notation
+<harmonic-notation>
+Where the fingering is not a common one, the pitch that sounds follows it as a
+small note in parentheses. `sounding: true` or `false` decides it for one
+harmonic, and `techniques.sounding-pitches` for all: `auto`, `always` or `never`.
+
+`#set techniques(natural-harmonics: touched)` writes natural harmonics on the lower
+half of the string where they are touched, as a diamond with the number of the
+string. That is the default on fretted instruments. `sounding` writes the note that
+sounds with a circle, the default on others.
+
+```rastrum
+#set techniques(natural-harmonics: touched, sounding-pitches: always)
+#part(violin)[ #harmonic[d'2 b'] |. ]
+```
+
+== Harp
+<harp-harmonics>
+On a harp the note is the string that is plucked, and it sounds an octave higher.
+`partial: 3` and `partial: 5` are the twelfth and the seventeenth.
+
+```rastrum
+#time(4/4)
+#part(harp)[ #staff[ #harmonic[c4 e] #harmonic(partial: 3)[c2] |. ] #staff[ R |. ] ]
+```
+
+Touch, pinch and harp harmonics on fretted instruments are in
+#cross-link("/guide/tablature.typ", reference: <harmonics>)[Tablature].

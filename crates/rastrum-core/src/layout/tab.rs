@@ -9,7 +9,7 @@
 
 use super::techniques::Extent;
 use super::{beam_tweak, draw_curve, places, flag_glyph, rest_glyph, staff_half_height, stem_rest, time_sig_width, Engraver, SystemPlan};
-use crate::ast::{Articulation, Technique};
+use crate::ast::Technique;
 use crate::instruments::Notehead;
 use crate::model::{Dir, EvKind, Event, Head};
 use crate::render::{text_width, Canvas, Drawn};
@@ -139,7 +139,7 @@ impl<'a> Engraver<'a> {
 
     /// The label of a fret number: the fret, `X` for a dead note, `?` when no
     /// string can play the note. Harmonics add the touched fret: `<12>`, `5(17)`.
-    fn fret_label_in(&self, e: &Event, h: &Head) -> String {
+    fn fret_label_in(&self, h: &Head) -> String {
         let f = Self::fret_label(h);
         let around = |how: &str, f: &str| match how {
             "angle-brackets" => format!("<{f}>"),
@@ -149,16 +149,16 @@ impl<'a> Engraver<'a> {
         if h.dead {
             return f;
         }
-        for (t, _) in &e.techniques {
-            if let (Technique::ArtificialHarmonic { touch }, Some(at)) = (t, h.fret) {
-                return match self.st.tab.artificial_harmonics.as_str() {
-                    "hide" => f,
-                    how => format!("{f}{}", around(how, &(at.fret as u32 + *touch as u32).to_string())),
-                };
-            }
-        }
-        if e.arts.contains(&Articulation::Harmonic) {
-            return around(&self.st.tab.natural_harmonics, &f);
+        if let (Some(m), Some(at)) = (&h.harm, h.fret) {
+            let places = |from: u32| m.touch.iter().map(|&t| (from + t as u32).to_string()).collect::<Vec<_>>().join("+");
+            // The hand is at the first place of a natural harmonic, and at
+            // the stopped note of another.
+            return match (m.natural, self.st.tab.artificial_harmonics.as_str()) {
+                _ if m.touch.is_empty() => f,
+                (true, _) => around(&self.st.tab.natural_harmonics, &places((at.fret as u32).saturating_sub(m.touch[0] as u32))),
+                (false, "hide") => f,
+                (false, how) => format!("{f}{}", around(how, &places(at.fret as u32))),
+            };
         }
         f
     }
@@ -182,7 +182,7 @@ impl<'a> Engraver<'a> {
     /// seen: a slide, a bend, an open tie or a slur.
     fn attached(&self, si: usize, vi: usize, ei: usize) -> bool {
         let v = &self.s.staves[si].voices[vi];
-        v.events[ei].techniques.iter().any(|t| !matches!(t.0, Technique::ArtificialHarmonic { .. })) || v.slurs.iter().any(|s| s.0 == ei)
+        v.events[ei].techniques.iter().any(|t| !matches!(t.0, Technique::Harmonic(_))) || v.slurs.iter().any(|s| s.0 == ei)
     }
 
     fn fret_shown(&self, si: usize, vi: usize, ei: usize, h: &Head) -> Shown {
@@ -232,7 +232,7 @@ impl<'a> Engraver<'a> {
             .iter()
             .map(|h| {
                 let shown = self.fret_shown(si, vi, ei, h);
-                let label = Self::fret_text(&self.fret_label_in(e, h), shown);
+                let label = Self::fret_text(&self.fret_label_in(h), shown);
                 let text_w = text_width(&label, size, false);
                 // The hooks of a bracket end where the number begins.
                 let w = if shown == Shown::Brackets { text_w + 2.0 * self.st.tab.bracket_hook.max(self.st.tab.bracket_thickness) } else { text_w };

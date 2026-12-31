@@ -639,14 +639,14 @@ impl Hash for BeamGroup {
 impl Shape {
     /// Hash it with another number for its beam group.
     fn hash_as<H: Hasher>(&self, beam: Option<usize>, state: &mut H) {
-        let Shape { stem, shared, hidden, head_dx, acc_dx, left, right, dot_x, rest_pos, beam: _, head_w, x_off, split, gap_acc, finger_left, finger_right, levers } = self;
+        let Shape { stem, shared, hidden, head_dx, acc_dx, left, right, dot_x, rest_pos, beam: _, head_w, x_off, split, gap_acc, finger_left, finger_right, sounding, levers } = self;
         (stem, shared, hidden, rest_pos, beam, split, gap_acc).hash(state);
         hash_f64s(head_dx, state);
         acc_dx.len().hash(state);
         for x in acc_dx {
             x.map(f64::to_bits).hash(state);
         }
-        hash_f64s(&[*left, *right, *dot_x, *head_w, *x_off, *finger_left, *finger_right, *levers], state);
+        hash_f64s(&[*left, *right, *dot_x, *head_w, *x_off, *finger_left, *finger_right, *sounding, *levers], state);
     }
 }
 
