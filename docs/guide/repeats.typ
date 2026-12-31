@@ -56,7 +56,7 @@ plays the last two bars three more times (six bars). A system never breaks
 inside the bars of a multi-bar sign.
 
 A bar repeat starts at a barline: one written in the middle of a bar is moved
-to the next barline, with a warning (#cross-link("/reference/diagnostics.typ")[W0017]).
+to the next barline, with a warning (#cross-link("/reference/diagnostics/warnings.typ", reference: <w0017>)[W0017]).
 One with fewer bars of music before it than it repeats is drawn, with the
 same warning.
 

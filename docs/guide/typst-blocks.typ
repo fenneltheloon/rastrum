@@ -184,7 +184,7 @@ Begin every trill on the note above:
 <mistakes>
 Typst checks the blocks with the rest of the score's Typst code, and
 `rastrum check` and the editors show what it finds at its place in the score
-(#cross-link("/reference/diagnostics.typ")[E0204]):
+(#cross-link("/reference/diagnostics/notation.typ", reference: <e0204>)[E0204]):
 
 ````text
 error[E0204]: unknown variable: legnd

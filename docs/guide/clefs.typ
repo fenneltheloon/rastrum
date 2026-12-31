@@ -1,5 +1,6 @@
 #import "/docs/book.typ": book-page
 #import "/docs/templates/rastrum.typ": *
+#import "/docs/templates/reference.typ": *
 
 #show: book-page.with(title: "Clefs and ottavas")
 
@@ -109,4 +110,4 @@ can restyle, choose the text font:
 #set clefs(octave-label-font: "text") // 8va in the text font
 ```
 
-#style-reference(arg: "clefs")
+#settings-links("clefs")

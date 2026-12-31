@@ -67,7 +67,7 @@ mordent. A mark with music in brackets goes on each of its notes:
 
 #cross-link("/guide/adjusting.typ")[Adjusting one object] lists the options.
 
-See the #cross-link("/reference/commands.typ", reference: <articulations>)[command reference] for the full list.
+See the #cross-link("/reference/marks/articulations.typ")[reference] for the full list.
 
 Fingerings attach the same way as these marks; see #cross-link("/guide/fingering.typ")[Fingering].
 

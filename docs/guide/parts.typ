@@ -60,7 +60,7 @@ sketch staff.
 
 Once a file has a `#part` block, all of its music must be inside parts: music
 or a music command at the top level would belong to none of them, and is an
-error (#cross-link("/reference/diagnostics.typ", reference: <e0007>)[E0007]):
+error (#cross-link("/reference/diagnostics/syntax.typ", reference: <e0007>)[E0007]):
 
 #example(fail: true, ```rastrum
 #clef(bass)

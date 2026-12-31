@@ -73,7 +73,7 @@ make up a whole bar:
 
 A barline at the end of the music ends the last bar there, so a piece with a
 pickup can end with the short bar that completes it, as above. If the short bar
-completes nothing, Rastrum warns that beats may be missing (#cross-link("/reference/diagnostics.typ", reference: <w0003>)[W0003]).
+completes nothing, Rastrum warns that beats may be missing (#cross-link("/reference/diagnostics/warnings.typ", reference: <w0003>)[W0003]).
 
 For a whole bar of another length, or bars with no meter, see
 #cross-link("/guide/free-meter.typ")[Irregular bars, free meter and cadenzas].
@@ -108,7 +108,7 @@ describes in #emph[Behind Bars] (p. 489–90) and as Dorico does:
 
 Divide a bar between whole beats, so that the reader can still count it:
 a break that falls inside a beat gets warning
-#cross-link("/reference/diagnostics.typ", reference: <w0022>)[W0022]. A bar cannot be divided inside a
+#cross-link("/reference/diagnostics/warnings.typ", reference: <w0022>)[W0022]. A bar cannot be divided inside a
 tuplet or a bar repeat, and such a break goes to the next barline instead.
 
 In a part, Gould adds two short diagonal strokes on the middle line where the

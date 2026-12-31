@@ -1,5 +1,6 @@
 #import "/docs/book.typ": book-page
 #import "/docs/templates/rastrum.typ": *
+#import "/docs/templates/reference.typ": *
 
 #show: book-page.with(title: "Ossia staves")
 
@@ -51,7 +52,7 @@ pitches above a cello:
 ]
 ```)
 
-#style-reference(arg: "ossia")
+#settings-links("ossia")
 
 An ossia is part of its part, so it appears in the full score and in the part
 score. For an alternative that replaces a missing instrument, use a

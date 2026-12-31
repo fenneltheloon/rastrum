@@ -132,7 +132,7 @@ write functional analysis:
 #part(cello)[ #numerals[ "T" 2 "Sp" 2 | "D7" 2 "T" 2 ] c2 a | g c |. ]
 ```
 
-Text without quotes that is no numeral is an error (#cross-link("/reference/diagnostics.typ")[E0117]).
+Text without quotes that is no numeral is an error (#cross-link("/reference/diagnostics/structure.typ", reference: <e0117>)[E0117]).
 
 A `#let` variable may hold numerals, on spacers written with their `s`:
 
@@ -161,4 +161,4 @@ in capitals, and `align` puts them under the middle of the note:
 Neither Gould nor Ross has rules for numerals, and Dorico has no numerals of
 its own. Rastrum follows the usual practice of harmony textbooks, and sets
 figures as it does #cross-link("/guide/figured-bass.typ")[figured bass]. All settings are in the
-#cross-link("/layout/style.typ")[style reference].
+#cross-link("/reference/harmony/numerals.typ")[reference].

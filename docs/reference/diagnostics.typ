@@ -1,5 +1,6 @@
 #import "/docs/book.typ": book-page
 #import "/docs/templates/rastrum.typ": *
+#import "/docs/templates/reference.typ": *
 
 #show: book-page.with(title: "Diagnostics")
 
@@ -26,11 +27,11 @@ help: a command with a similar name exists
 - #strong[Warnings] (`W…`) are reported but the score is still engraved: failed bar
   checks, notes outside an instrument's range, unknown style settings and
   paper sizes. A score with no music yet
-  (#cross-link("/reference/diagnostics.typ", reference: <w0023>)[W0023]) is a warning too: it
+  (#cross-link("/reference/diagnostics/warnings.typ", reference: <w0023>)[W0023]) is a warning too: it
   gives a page with only the title, if there is one.
 - #strong[Information] (`I…`) is worth knowing, but nothing is wrong: a long score
   with no page size is one very wide system
-  (#cross-link("/reference/diagnostics.typ", reference: <i0001>)[I0001]). It is not counted as a warning.
+  (#cross-link("/reference/diagnostics/warnings.typ", reference: <i0001>)[I0001]). It is not counted as a warning.
 
 A diagnostic is made of:
 
@@ -164,4 +165,4 @@ suggestion as a quick fix: replace `start..end` with `replacement`.
 
 = Every code
 <every-code>
-#error-codes-reference()
+#diagnostics-list()

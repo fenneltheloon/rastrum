@@ -217,7 +217,7 @@ axis the font does not have is an error that lists the font's axes.
 The music font is one per score: set it at the top of the main file, or in
 `#set score(…)` / `#set part(…)` for one kind of output.
 
-Rastrum warns (#cross-link("/reference/diagnostics.typ")[W0016]) and draws in Bravura when:
+Rastrum warns (#cross-link("/reference/diagnostics/warnings.typ", reference: <w0016>)[W0016]) and draws in Bravura when:
 
 - the font is not found;
 - the font has no metadata (the music is drawn, but stems attach at the
