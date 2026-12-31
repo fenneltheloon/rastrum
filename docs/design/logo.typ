@@ -105,6 +105,9 @@ there, in `crates/rastrum-editor/src/logo.rs`. Its icons are drawn from
 `rastrum-icon.svg` by `crates/rastrum-editor/packaging/icon.py`: run that again
 when the icon changes.
 
+The main page, the playground and this book have `rastrum-icon.svg` as their icon in the
+browser's tabs. They take it from `assets/logo` when they are built.
+
 An `<img>` keeps the color written in the file. In the `-mono` files, `color`
 sets the whole logo. Ink, brass and wood stay the same with any accent.
 
