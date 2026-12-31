@@ -62,8 +62,8 @@ struct Cli {
     /// are slower).
     #[arg(long, value_enum, default_value = "embedded")]
     typst: TypstSource,
-    /// Install `rastrum` to DIR/bin instead of ~/.cargo/bin (or, without Rust,
-    /// your folder for programs).
+    /// Install `rastrum` to DIR/bin instead of where you have it already, or
+    /// ~/.cargo/bin (or, without Rust, your folder for programs).
     #[arg(long, value_name = "DIR")]
     root: Option<PathBuf>,
     /// Do not install the Typst package as @local/rastrum.

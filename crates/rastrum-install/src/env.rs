@@ -57,20 +57,47 @@ impl Env {
         self.bundle.as_deref().unwrap_or(&self.repo)
     }
 
-    /// The folder `rastrum` goes to unless the user names one: cargo's, if
-    /// Rust is installed and there is no bundle, or the user's own folder for
-    /// programs. Without Rust, cargo's would not be on `PATH`.
+    /// The folder `rastrum` goes to unless the user names one: the one with
+    /// the user's `rastrum`, so that the new one replaces it. Otherwise
+    /// cargo's, if Rust is installed and there is no bundle, or the user's own
+    /// folder for programs. Without Rust, cargo's would not be on `PATH`.
     pub fn default_bin(&self) -> PathBuf {
         if self.bundle.is_none() {
             if let Some(root) = std::env::var_os("CARGO_INSTALL_ROOT") {
                 return PathBuf::from(root).join("bin");
             }
-            let cargo = std::env::var_os("CARGO_HOME").map(PathBuf::from).unwrap_or_else(|| self.home.join(".cargo")).join("bin");
+        }
+        if let Some(bin) = self.own_command(&self.commands()) {
+            return bin;
+        }
+        if self.bundle.is_none() {
+            let cargo = self.cargo_bin();
             if cargo.is_dir() || which("cargo").is_some() {
                 return cargo;
             }
         }
         if cfg!(windows) { self.share_dir().join("bin") } else { self.home.join(".local/bin") }
+    }
+
+    fn cargo_bin(&self) -> PathBuf {
+        std::env::var_os("CARGO_HOME").map(PathBuf::from).unwrap_or_else(|| self.home.join(".cargo")).join("bin")
+    }
+
+    /// Every `rastrum` on this computer that a terminal or an editor may run,
+    /// in the order they are looked up: on `PATH`, then where the VS Code
+    /// extension looks when `PATH` has none.
+    pub fn commands(&self) -> Vec<PathBuf> {
+        let path = search_path().unwrap_or_default();
+        commands_in(std::env::split_paths(&path).chain([self.cargo_bin(), self.home.join(".local/bin")]))
+    }
+
+    /// The folder of the first of `commands`, if it is the user's to replace:
+    /// a file in the home folder, and not a link to a build elsewhere. A later
+    /// one would not do, since the first is what runs.
+    fn own_command(&self, commands: &[PathBuf]) -> Option<PathBuf> {
+        let first = commands.first()?;
+        let own = first.starts_with(&self.home) && first.symlink_metadata().is_ok_and(|m| m.is_file());
+        own.then(|| first.parent().map(Path::to_path_buf)).flatten()
     }
 
     /// `$XDG_CONFIG_HOME`, or `~/.config`: where Neovim, Helix and Zed keep
@@ -126,6 +153,22 @@ impl Env {
             _ => p.display().to_string(),
         }
     }
+}
+
+/// The `rastrum` programs in `dirs`, each file once.
+fn commands_in(dirs: impl Iterator<Item = PathBuf>) -> Vec<PathBuf> {
+    let name = format!("rastrum{}", std::env::consts::EXE_SUFFIX);
+    let mut seen = Vec::new();
+    dirs.filter(|d| d.is_absolute())
+        .map(|d| d.join(&name))
+        .filter(|p| is_executable(p))
+        .filter(|p| {
+            let real = p.canonicalize().unwrap_or_else(|_| p.clone());
+            let new = !seen.contains(&real);
+            seen.push(real);
+            new
+        })
+        .collect()
 }
 
 fn xdg(var: &str) -> Option<PathBuf> {
@@ -222,4 +265,39 @@ pub fn on_path(dir: &Path) -> bool {
 pub fn quoted(p: &Path) -> String {
     let s = p.to_string_lossy().replace('\\', "/").replace('"', "\\\"");
     format!("\"{s}\"")
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::{symlink, PermissionsExt};
+
+    #[test]
+    fn replaces_the_rastrum_that_runs() {
+        let home = std::env::temp_dir().join(format!("rastrum-commands-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let dir = |name: &str| home.join(name);
+        for name in ["cargo", "local"] {
+            std::fs::create_dir_all(dir(name)).unwrap();
+            let program = dir(name).join("rastrum");
+            std::fs::write(&program, "").unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        std::fs::create_dir_all(dir("link")).unwrap();
+        symlink(dir("cargo").join("rastrum"), dir("link/rastrum")).unwrap();
+        let env = Env { repo: PathBuf::new(), home: home.clone(), bundle: None };
+        let find = |names: &[&str]| commands_in(names.iter().map(|n| dir(n)));
+
+        let both = find(&["none", "cargo", "local", "cargo"]);
+        assert_eq!(both, [dir("cargo/rastrum"), dir("local/rastrum")]);
+        assert_eq!(env.own_command(&both), Some(dir("cargo")));
+        // A link may lead to a checkout's build, which is not ours to replace.
+        let linked = find(&["link", "cargo", "local"]);
+        assert_eq!(linked, [dir("link/rastrum"), dir("local/rastrum")]);
+        assert_eq!(env.own_command(&linked), None);
+        // Nor is one outside the home folder.
+        assert_eq!(Env { home: dir("elsewhere"), ..env.clone() }.own_command(&both), None);
+        assert_eq!(env.own_command(&[]), None);
+        std::fs::remove_dir_all(&home).unwrap();
+    }
 }

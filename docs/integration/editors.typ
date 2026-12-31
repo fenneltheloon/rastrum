@@ -121,6 +121,12 @@ writes a score beside the file and opens it.
 #cross-link("/guide/ensembles.typ")[shorthand]; at the
 top of an empty file, typing `template` offers the same templates.
 
+The extension runs the first `rastrum` on your `PATH`, or else the one in `~/.cargo/bin` or
+`~/.local/bin`. Point at #emph[Rastrum] in the status bar to see which one, and its version. If it is
+older than the extension, a message says so: the preview then shows errors for anything newer
+than that version. Delete the old copy, or set `rastrum.serverPath` to the new one, and run
+#emph[Rastrum: Restart Language Server].
+
 #table(
   columns: 3,
   table.header([Setting], [Default], []),
