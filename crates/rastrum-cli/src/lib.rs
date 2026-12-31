@@ -13,6 +13,7 @@
 
 mod bundle;
 mod cli;
+#[cfg(feature = "embed-typst")]
 mod clock;
 mod doc;
 mod external;
