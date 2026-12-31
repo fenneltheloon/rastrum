@@ -56,7 +56,7 @@ repeated note. A few things to know:
 - #strong[Rests] repeat as rests: `r8 8` is two eighth rests, and `R 4` a full-bar
   rest followed by a quarter rest. Spacers and rhythm slashes repeat the same
   way (`s2 4`, `/2 4`). A duration with nothing before it in the voice is an
-  error (#cross-link("/reference/diagnostics.typ", reference: <e0119>)[E0119]).
+  error (#cross-link("/reference/diagnostics/structure.typ", reference: <e0119>)[E0119]).
 - #strong[Ties, slurs, beams and articulations] attach as they do to any note:
   `a4~ 8`, `a8[ 8 8 8 ]`, `a4 8* 8*`.
 - #strong[Accidentals] come with the pitch and are printed by the usual rules: a

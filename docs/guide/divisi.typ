@@ -1,5 +1,6 @@
 #import "/docs/book.typ": book-page
 #import "/docs/templates/rastrum.typ": *
+#import "/docs/templates/reference.typ": *
 
 #show: book-page.with(title: "Divisi")
 
@@ -22,7 +23,7 @@ The divisi starts where it is written. The first division carries on the
 music around it, so the music after the divisi follows its first division, as
 after `#voices`. Every division should last as long as the first; a shorter
 one is filled with rests, and music past the end of the first is left out
-(both with a warning, #cross-link("/reference/diagnostics.typ", reference: <w0021>)[W0021]).
+(both with a warning, #cross-link("/reference/diagnostics/warnings.typ", reference: <w0021>)[W0021]).
 
 = How a divisi is notated
 <how-a-divisi-is-notated>
@@ -132,7 +133,7 @@ staves are named after them: #emph[Vc. solo], #emph[Vc. gli altri].
 whether divided staves are named and bracketed, are the `divisi` style
 settings:
 
-#style-reference(arg: "divisi")
+#settings-links("divisi")
 
 = What divisi splits
 <what-divisi-splits>

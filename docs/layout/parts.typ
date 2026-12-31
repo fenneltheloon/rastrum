@@ -256,7 +256,7 @@ element in Typst:
   it. `rastrum check` still checks its music.
 - Hiding is for part scores. A full score leaves cues out, so a part hidden
   from every output while a full score is engraved shows nowhere, and Rastrum
-  warns (#cross-link("/reference/diagnostics.typ", reference: <w0019>)[W0019]). Set `template: "parts"`
+  warns (#cross-link("/reference/diagnostics/warnings.typ", reference: <w0019>)[W0019]). Set `template: "parts"`
   as above, engrave the parts with `rastrum parts` or `--part`, or hide the part
   from one output only with `#set score(…)` or `#set part(…)`.
 - Like any rule, it applies to the block it is written in: the whole file, a

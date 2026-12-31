@@ -1,6 +1,6 @@
-// Rastrum's helpers for the book: engraved examples and the references
-// generated from the engraver's own registries, so the book always matches
-// the code.
+// Rastrum's helpers for the book: engraved examples, and text from the
+// engraver's own registries. The reference pages have theirs in
+// `reference.typ`.
 //
 // Examples go through the Typst package in this repository
 // (`typst/rastrum`), the same engraver and title block as `rastrum compile`,
@@ -258,7 +258,7 @@
 }
 
 // ---------------------------------------------------------------------------
-// References generated from the engraver's registries.
+// Text and tables from the engraver's registries.
 
 /// Markdown from the engraver's registries (descriptions, explanations), as
 /// Typst. Links to `.md` pages become links between the book's pages.
@@ -284,6 +284,10 @@
           let opts = lang.split(",").slice(1)
           let part = opts.find(o => o.starts-with("part="))
           example(args.pos().first(), fail: "fail" in opts, part: if part != none { part.slice(5) })
+        } else if is-html and not a.at("block", default: false) {
+          // As plain HTML: the references have thousands of these, and the
+          // theme's own inline code is drawn twice, once for each theme.
+          html.elem("code", args.pos().first())
         } else {
           raw(..args)
         }
@@ -293,13 +297,6 @@
   )
 }
 
-/// A heading's anchor as GitHub and mdbook make it: `Tablature (`tab`)` is
-/// `tablature-tab`.
-#let _slug(text) = lower(text).replace(regex("[^a-z0-9 _-]"), "").replace(" ", "-")
-
-/// A heading with the anchor `_slug` makes of its text.
-#let _heading(level, text, body: none) = [#heading(level: level, if body == none { text } else { body })#label(_slug(text))]
-
 /// A table with a header row.
 #let _table(columns, header, rows) = table(
   columns: columns,
@@ -307,111 +304,10 @@
   ..rows.flatten(),
 )
 
-/// The style settings: every category, one category (`"engraving"`), or one
-/// group (`"beams"`).
-#let style-reference(arg: none) = {
-  let cats = ("layout", "notation", "engraving")
-  let titles = (layout: "Layout options", notation: "Notation options", engraving: "Engraving options")
-  let groups = rastrum.style-docs()
-  let group = if arg != none and arg not in cats { arg }
-  let shown = if arg in cats { (arg,) } else { cats }
-  for cat in shown {
-    if arg == none { _heading(1, titles.at(cat)) }
-    for g in groups {
-      if group != none and g.key != group { continue }
-      let settings = g.settings.filter(s => group != none or s.category == cat)
-      if settings.len() == 0 { continue }
-      if group == none {
-        _heading(2, g.title + " (" + g.key + ")", body: [#g.title (#raw(g.key))])
-        md(g.doc)
-        if g.key == "layout" {
-          [Set with `#set layout(setting: value)`; `--set` and Typst's `style:` take the dotted key.]
-        } else {
-          let short = if g.key == "page" {
-            [`#set page(setting: value)`, which also takes Typst's `paper`, `flipped`, `margin` and `numbering` (see #cross-link("/layout/pages.typ")[Pages])]
-          } else { raw("#set " + g.key + "(setting: value)") }
-          [Set with #raw("#set " + cat + "(" + g.key + ": (setting: value))"), or the short form #short; `--set` and Typst's `style:` take the dotted key.]
-        }
-      } else {
-        md(g.doc)
-      }
-      _table(6, ([Setting], [Key], [Kind], [Type], [Default], [Description]), settings.map(s => {
-        let d = s.default
-        let default = if type(d) == str and d == "" { emph[(empty)] } else if type(d) == str { raw(d) } else { raw(json.encode(d, pretty: false)) }
-        let short = if s.key.starts-with(g.key + ".") { s.key.slice(g.key.len() + 1) } else { s.key }
-        (raw(short), raw(s.key), s.category, raw(s.ty), default, md(s.doc))
-      }))
-    }
-    if group != none { break }
-  }
-}
-
-/// The music commands: every category, or one (`"Blocks and header"`).
-#let commands-reference(category: none) = {
-  let all = rastrum.commands()
-  let cats = ()
-  for c in all { if c.category not in cats { cats.push(c.category) } }
-  for cat in cats {
-    if category != none and lower(category) != lower(cat) { continue }
-    if category == none { _heading(1, cat) }
-    _table(4, ([Command], [Where], [Description], [Example]), all.filter(c => c.category == cat).map(c => {
-      let aliases = c.names.slice(1).map(n => if n == "…" { […] } else { raw("#" + n) })
-      let cmd = [#raw(c.signature)#if aliases.len() > 0 [ \ also #aliases.join([, ])]]
-      let desc = [#md(c.doc)#for p in c.params [
-        \ #strong(raw(p.name)) (#raw(p.values)#if p.kind == "optional" [, optional] else if p.kind == "named" [, named]): #md(p.doc)
-      ]#if c.body == "text" [ \ #strong(raw("[" + c.body_label + "]")): text in brackets.] else if c.body == "music" [ \ #strong(raw("[" + c.body_label + "]")): music in brackets.]]
-      (cmd, c.place, desc, if c.example != "" { raw(c.example) })
-    }))
-  }
-}
-
-/// The built-in instruments, all or one family (`"woodwind"`).
-#let instruments-reference(family: none) = {
-  let list = rastrum.instruments().filter(i => family == none or lower(i.family) == family)
-  _table(8, ([Id], [Name], [Short], [Family], [Clefs], [Octave lines], [Transposition], [Aliases]), list.map(i => (
-    raw(i.id), i.name, i.short, lower(i.family), i.clefs.map(raw).join([ + ]) + if i.other-clefs.len() > 0 [; #i.other-clefs.map(raw).join([, ])], i.octave-lines, i.transposition, i.aliases.map(raw).join([, ]),
-  )))
-}
-
-/// The paper sizes `page.size` names.
-#let papers-reference() = _table(3, ([Name], [Width], [Height]), rastrum.papers().map(p => (
-  raw(p.name), [#_fmt-mm(p.width) mm], [#_fmt-mm(p.height) mm],
-)))
-
 /// The built-in tuning presets, by instrument.
 #let tunings-reference() = _table(3, ([Instruments], [Preset], [Strings, lowest first]), rastrum.tunings().map(t => (
   t.instruments.map(raw).join([, ]), raw(t.name), t.strings,
 )))
-
-/// The elements that set and show rules name.
-#let elements-reference() = {
-  let els = rastrum.elements()
-  [`#set text(…)` takes Typst's `text()` arguments. Every other text element takes the settings listed; its text is styled with a show-set rule, `#show element: set text(…)`, as in Typst. `#show element.where(field: value): …` selects by the fields listed, and by `text`, what the text says.]
-  let text-els = els.filter(e => e.at("roles", default: ()).len() > 0)
-  _table(5, ([Element], [What it is], [Settings], [Fields], [Default rule]), text-els.map(e => {
-    let settings = e.settings.map(((a, k)) => [#raw(a) (#raw(k))])
-    if e.group != none { settings.push([the #cross-link("/reference/style.typ")[#raw(e.group)] settings]) }
-    let fields = e.fields.map(f => [#raw(f.name): #md(f.doc)])
-    (raw(e.name), md(e.doc), settings.join([, ]), fields.join(linebreak()), if e.defaults != "" { raw("#show " + e.name + ": set text(" + e.defaults + ")") })
-  }))
-  let groups = rastrum.style-docs().map(g => g.key)
-  let text-groups = els.map(e => e.group).filter(g => g != none)
-  let others = groups.filter(g => g not in text-groups and g != "page")
-  [Engraved elements take the settings of their #cross-link("/reference/style.typ")[style group]: #others.map(raw).join([, ]).]
-  parbreak()
-  [`page` takes `paper`, `width`, `height`, `flipped`, `margin`, `numbering` and the `page` style settings. `info` takes the header fields: #rastrum.info-fields().map(raw).join([, ]).]
-}
-
-/// Every diagnostic code with its explanation, one section each; the
-/// examples are engraved like any other.
-#let error-codes-reference() = {
-  let codes = rastrum.explain()
-  _table(2, ([Code], [Meaning]), codes.map(c => (link(label(lower(c.code)), raw(c.code)), c.title)))
-  for c in codes {
-    [#heading(level: 2)[#c.code: #c.title]#label(lower(c.code))]
-    md(c.explanation)
-  }
-}
 
 /// The command line's help, as `rastrum --help` prints it (`command`: one
 /// subcommand's). Kept in `docs/integration/cli-help/` by the CLI's

@@ -590,6 +590,37 @@ mod tests {
         }
     }
 
+    /// The book has its reference by topic: `docs/reference/topics.toml` puts
+    /// each command, style group and element on one page.
+    #[test]
+    fn the_reference_has_everything() {
+        let docs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs");
+        let topics: toml::Table = std::fs::read_to_string(docs.join("reference/topics.toml")).unwrap().parse().unwrap();
+        let book = std::fs::read_to_string(docs.join("book.typ")).unwrap();
+        let mut found: [Vec<String>; 3] = Default::default();
+        for category in topics["category"].as_array().unwrap() {
+            for topic in category["topic"].as_array().unwrap() {
+                let page = format!("reference/{}/{}.typ", category["key"].as_str().unwrap(), topic["key"].as_str().unwrap());
+                assert!(docs.join(&page).is_file(), "docs/{page} is missing");
+                assert!(book.contains(&format!("\"{page}\"")), "docs/book.typ does not list {page}");
+                for (names, field) in found.iter_mut().zip(["commands", "groups", "elements"]) {
+                    let listed = topic.get(field).and_then(|l| l.as_array()).into_iter().flatten();
+                    names.extend(listed.map(|n| n.as_str().unwrap().to_string()));
+                }
+            }
+        }
+        let all: [Vec<&str>; 3] = [
+            rastrum_core::usage::commands().iter().map(|c| c.name()).collect(),
+            rastrum_core::usage::style_docs().iter().map(|g| g.key).collect(),
+            rastrum_core::usage::elements().iter().map(|e| e.name).collect(),
+        ];
+        for (mut names, mut all) in found.into_iter().zip(all) {
+            names.sort();
+            all.sort();
+            assert_eq!(names, all, "docs/reference/topics.toml must name each of these once");
+        }
+    }
+
     #[test]
     fn every_page_engraves() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs");

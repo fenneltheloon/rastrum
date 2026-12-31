@@ -145,7 +145,7 @@ its tools in the same repository as the engraver, so a new feature reaches both 
 We want you to find the answer on the first page you open. Each chapter of this book
 covers one concept, and the chapters most scores need come first. The music
 under an example is engraved from the source above it when the book is built, and the
-#cross-link("/reference/commands.typ")[reference] tables are generated from the
+#cross-link("/reference/commands.typ")[reference] is generated from the
 engraver's code. Error messages count as documentation too: they show
 the place, suggest a fix where they can, and have a
 #cross-link("/reference/diagnostics.typ")[code you can look up].

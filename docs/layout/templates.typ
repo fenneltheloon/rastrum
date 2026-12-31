@@ -52,7 +52,7 @@ name.
 )
 
 `--set` and Typst's `style:` argument name them `layout.template` and
-`layout.bars-per-system`; see the #cross-link("/reference/style.typ")[style reference].
+`layout.bars-per-system`; see the #cross-link("/reference/layout/systems.typ")[reference].
 
 = Templates
 <templates>

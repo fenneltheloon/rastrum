@@ -92,7 +92,7 @@ breaks as long as each column repeats it:
 ]
 ```
 
-What is not a figure is an error (#cross-link("/reference/diagnostics.typ")[E0117]).
+What is not a figure is an error (#cross-link("/reference/diagnostics/structure.typ", reference: <e0117>)[E0117]).
 
 A `#let` variable may hold figures on spacers written with their `s`. There,
 `<b>` is still a chord of one note, B:
@@ -135,7 +135,7 @@ Turn it off and each column goes as close to its note as it can.
 Options on `#figured-bass` or `#figures` #cross-link("/guide/adjusting.typ")[adjust] a line or one
 column (`#figures(color: red)[6 4]`), and `#show figured-bass: none` hides them
 all. Text rules reach the words only, since figures are not text. All
-settings are in the #cross-link("/layout/style.typ")[style reference].
+settings are in the #cross-link("/reference/harmony/figured-bass.typ")[reference].
 
 Rastrum prints the figures you write. It does not work them out from the notes,
 and does not realise the bass.

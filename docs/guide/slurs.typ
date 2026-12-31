@@ -89,7 +89,7 @@ option:
 The `slurs` group sets slur and tie shape: thickness at the middle and ends,
 the minimum and maximum arch, the arch's proportion of the slur's length, the
 clearance from notes and beams, and the gap between tie ends and noteheads.
-See the #cross-link("/reference/style.typ")[reference].
+See the #cross-link("/reference/marks/slurs.typ")[reference].
 
 ```rastrum
 #set slurs(midpoint-thickness: 0.3, height-ratio: 0.2)

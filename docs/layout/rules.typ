@@ -262,4 +262,6 @@ written `#mark`, so their rules are `#set mark(…)` and `#show mark: …`. A
 command's other name works in a rule too (`rehearsal`, `ending`,
 `tablature`, `numeral`, `figures`, and `names` for `instrument-name`). Chord symbols are `chords`, after `#chords[ … ]`.
 
-#elements-reference()
+The #cross-link("/reference/elements.typ")[list of text elements] has them all,
+with their settings, the fields that `.where(…)` selects by, and the rule each
+starts with.

@@ -111,3 +111,64 @@ kbd {
    source. */
 .sl-markdown-content > :is(p, ul, ol, table, div, pre, blockquote, details, figure) + :is(p, ul, ol, table, div, pre, blockquote, details, figure) { margin-top: 1rem; }
 .sl-markdown-content > :is(.rastrum-output, .rastrum-pages, .rastrum-diagnostics) { margin-top: 0.4rem; }
+
+/* The reference (reference.typ): an entry for each command, setting and
+   element, with a small coloured type beside its name. */
+.sl-markdown-content .ref-entry { margin-top: 1.75rem; padding-top: 1.25rem; border-top: 1px solid var(--sl-color-hairline-light, var(--sl-color-gray-5)); }
+.ref-entry, .ref-param, .ref-anchor > span, .sl-markdown-content [id^="label-"] { scroll-margin-top: calc(var(--sl-nav-height, 3.5rem) + 1rem); }
+.ref-entry > * + * { margin-top: 0.75rem; }
+.ref-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.6rem; }
+.ref-head > p { display: contents; }
+.sl-markdown-content .ref-head :is(h2, h3, h4) { margin: 0; font-size: 1.2rem; font-family: var(--__sl-font-mono, monospace); }
+/* (The name of an instrument is no code.) */
+.sl-markdown-content .ref-entry[id^="label-instrument-"] :is(h2, h3, h4) { font-family: inherit; }
+/* The entry a link led to. */
+.ref-entry, .ref-param { position: relative; }
+:is(.ref-entry, .ref-param):target::before { content: ""; position: absolute; inset-block: 0.75rem 0; inset-inline-start: -0.75rem; width: 3px; background: var(--rastrum-brass); }
+.ref-param:target::before { inset-block-start: 0; }
+.sl-markdown-content .ref-type { font-size: 0.8em; padding: 0.1em 0.5em; border-radius: 0.3em; background: var(--ref-type, var(--sl-color-gray-6)); color: var(--sl-color-white); white-space: nowrap; }
+.ref-type-bool { --ref-type: light-dark(#fbe3c0, #5a4220); }
+.ref-type-number, .ref-type-integer { --ref-type: light-dark(#d5e6f5, #1d3f5c); }
+.ref-type-string { --ref-type: light-dark(#d9efd6, #25482a); }
+.ref-type-array { --ref-type: light-dark(#ead9f3, #46305a); }
+:root { color-scheme: dark; }
+:root[data-theme="light"] { color-scheme: light; }
+.ref-fact { font-size: 0.85em; color: var(--sl-color-gray-3); }
+.ref-default { font-size: 0.85em; margin-inline-start: auto; }
+.sl-markdown-content .ref-signature { padding: 0.75rem 1rem; line-height: 1.9; background: var(--sl-color-gray-7, var(--sl-color-gray-6)); border: 1px solid var(--sl-color-hairline-light, var(--sl-color-gray-5)); border-radius: 4px; overflow-x: auto; white-space: pre-wrap; font-size: 0.875em; }
+.ref-signature .ref-name { color: var(--sl-color-text-accent); }
+.ref-signature a { text-decoration: none; }
+.ref-signature a:hover { text-decoration: underline; }
+.sl-markdown-content .ref-param { margin: 0.9rem 0 0 0.25rem; padding-inline-start: 1rem; border-inline-start: 2px solid var(--sl-color-gray-5); }
+.ref-param-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.5rem; }
+.sl-markdown-content .ref-param-name { background: none; padding: 0; font-weight: 600; }
+.ref-param > * + * { margin-top: 0.35rem; }
+.sl-markdown-content .ref-facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.2rem 1.25rem; }
+.sl-markdown-content .ref-facts > * { margin: 0; }
+.ref-facts dt { color: var(--sl-color-gray-3); }
+.sl-markdown-content .ref-list { list-style: none; padding: 0; margin-top: 0.75rem; }
+.sl-markdown-content .ref-list > li { padding: 0.35rem 0; }
+.sl-markdown-content .ref-list > li + li { margin: 0; border-top: 1px solid var(--sl-color-hairline-light, var(--sl-color-gray-5)); }
+.ref-doc { margin-inline-start: 0.6rem; }
+.ref-doc p { display: inline; }
+.sl-markdown-content .ref-names { list-style: none; padding: 0; margin-top: 0.5rem; display: flex; flex-wrap: wrap; gap: 0.35rem 0.5rem; }
+.sl-markdown-content .ref-names > li { margin: 0; }
+.ref-contents { line-height: 2; }
+.sl-markdown-content .ref-card { margin-top: 1rem; padding: 0.9rem 1.1rem; border: 1px solid var(--sl-color-hairline-light, var(--sl-color-gray-5)); border-radius: 6px; }
+.ref-card > * + * { margin-top: 0.35rem; }
+
+/* The pages under a category of the reference show only while one of them, or
+   the category itself, is open. */
+.sidebar-content .sidebar-part-chapters li:has(> ol) { display: none; margin-inline-start: 1rem; }
+.sidebar-content .sidebar-part-chapters :is(a[aria-current="page"] + li, li:has([aria-current="page"])) { display: block; }
+
+/* What the search finds in the reference, before the pages. */
+#searchresults .ref-result { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem 0.6rem; }
+#searchresults .ref-result-kind { font-size: 0.75em; color: var(--sl-color-gray-3); min-width: 5.5em; }
+#searchresults .ref-result .teaser { margin: 0; flex: 1 1 16rem; }
+
+/* The contents of the page: each level a little further in. */
+.toc .outline ul, .toc .outline ol { padding: 0; margin: 0; list-style: none; }
+.toc .outline a { padding-inline-start: 0.5rem; }
+.toc .outline-item[style*="--depth: 1"] { margin-inline-start: 0.9rem; }
+.toc .outline-item[style*="--depth: 2"] { margin-inline-start: 1.8rem; }
