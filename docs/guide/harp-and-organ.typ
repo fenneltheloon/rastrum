@@ -28,7 +28,12 @@ is natural, and the `|` between the feet is only for reading.
 
 The diagram follows the standard layout: D C B, a divider, then E F G A, each
 pedal drawn above the line (flat), across it (natural) or below it (sharp).
-Settings and changes go between the harp's two staves.
+Settings and changes are centred between the harp's two staves, whichever staff
+you write them in (Gould, p. 356). Where the music leaves too little room there, a
+setting moves off the centre to clear it, and the staves move apart if they must.
+Marks that would run into each other, such as a change right after a diagram, or a
+diagram under a `#dynamics` line, go one below the other. In a system that shows
+only one of the staves, a setting goes beside that staff.
 
 == The opening setting
 <the-opening-setting>
@@ -98,7 +103,7 @@ the last rest before the note that needs it.
   [a frame round a change],
   [`placement`],
   [`between`, `above`, `below`],
-  [between the staves (default), or above or below the staff it is written in],
+  [centred between the staves (default), or above or below the staff it is written in],
 )
 
 Text in brackets is printed instead of the pedals, and the pedals still change:

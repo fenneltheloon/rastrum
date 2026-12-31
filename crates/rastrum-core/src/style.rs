@@ -676,7 +676,7 @@ style_group!(CapoStyle, "capo", "Capo", "How a capo changes the notation of fret
 style_group!(PedalStyle, "pedals", "Harp pedals", "How harp pedal settings (`#pedals`) are printed and checked." {
     opening: String = s("diagram"); "A full setting (all seven pedals, as at the start): `diagram` (the pedal diagram) or `names` (D C♯ B♭ E♭ F G A)."
     changes: String = s("names"); "A change of some pedals: `names` (C♯ F♮) or `diagram` (the whole setting again as a diagram)."
-    placement: String = s("between"); "`between` the harp's two staves, `above` or `below` the staff the setting is written in."
+    placement: String = s("between"); "`between` the harp's two staves, centred in the gap, `above` or `below` the staff the setting is written in."
     stack: String = s("line"); "Several changes at once: on one `line` in pedal order, or stacked by `feet`, the right foot's (E F G A) above the left foot's (D C B)."
     enclosure: String = s("none"); "A frame round changes: `none`, `box` or `circle`."
     check: String = s("warn"); "Check every harp note against the pedals: `warn` gives a warning for a note they cannot play; `off` checks nothing."
