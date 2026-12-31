@@ -31,7 +31,7 @@ Typst's names, as in a Typst document. Without a paper size, the page is
 )
 
 `--set` and Typst's `style:` argument name the same settings as dotted keys
-(`page.size`, `page.margin-left`); see the #cross-link("/reference/style.typ")[style reference].
+(`page.size`, `page.margin-left`); see the #cross-link("/reference/layout/page.typ")[reference].
 
 = Paper
 <paper>
@@ -121,7 +121,7 @@ longer one breaks into systems that fill 120 mm. The default is `none`, no limit
 
 A long score makes a very wide page, which is seldom wanted. So a score with
 more than 16 bars on one system and no page size of its own gets a message
-(#cross-link("/reference/diagnostics.typ", reference: <i0001>)[I0001]) from the command line and
+(#cross-link("/reference/diagnostics/warnings.typ", reference: <i0001>)[I0001]) from the command line and
 in the editor, with a fix that adds `#set page(paper: "a4")`. Setting `paper: "auto"`,
 or any other size, turns the message off. Some PDF readers show no page wider than
 200 inches (5.08 m), about 100 to 200 bars; SVG has no such limit, and nor

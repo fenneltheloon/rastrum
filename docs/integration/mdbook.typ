@@ -6,7 +6,7 @@
 `rastrum mdbook` is a preprocessor for books written with
 #link("https://rust-lang.github.io/mdBook/")[mdbook]: course material, theory
 texts, project documentation. It engraves the book's examples and fills in
-reference tables from the engraver, as this book does for its own (see
+reference tables from the engraver. This book does the same its own way (see
 #cross-link("/integration/mdbook.typ", reference: <this-book>)[This book] below).
 
 ```toml
@@ -115,12 +115,16 @@ package `rastrum compile` typesets with, so they work as the preprocessor's do:
 
 - A #raw("```rastrum") block on a page is shown with the music engraved under it.
 - `#example(…)` takes the options above as arguments: `#example(fail: true, page: true, part: "horn", width: 120mm, file: "parts/horn.ras", ...)`, then the #raw("```rastrum") block.
-- The generated references are functions: `#style-reference(arg: "beams")`, `#commands-reference(category: "Dynamics")`, `#instruments-reference(family: "brass")`, `#papers-reference()`, `#tunings-reference()`, `#elements-reference()`, `#error-codes-reference()`, `#cli-help(command: "compile")` and `#version()`. They read the engraver's registries from the Typst plugin (`instruments()`, `style-docs()`, `papers()`, …), so they match the code.
+- The #cross-link("/reference/overview.typ")[reference] has a page for each topic, and each command, setting and element an entry on it. `#topic-reference("notes/beams")` writes a page, from the engraver's registries, which it reads from the Typst plugin (`commands()`, `style-docs()`, `elements()`, …), so the entries match the code. Its `samples:` are examples of the settings, by group.
+- `docs/reference/topics.toml` says which page each command, style group and element is on, and which instrument the example of a command needs. A new one has to be put there: the build of the book and `cargo test -p rastrum-cli` say which is missing.
+- `#settings-links("beams")` names the settings of a group in the guide and links each to its entry. `#tunings-reference()`, `#cli-help(command: "compile")` and `#version()` are written out where they are called.
+- The search box looks through the lists of all commands, settings, elements, instruments and diagnostics first, then through the pages. It reads the lines of these lists that are marked `data-ref`.
 
 Example sources are highlighted with the package's grammar
 (`typst/rastrum/rastrum.sublime-syntax`), which the tests generate from the
 editors' TextMate grammar so the book and the editors color code alike.
 
-The helpers are in `docs/templates/rastrum.typ`. See
+The helpers are in `docs/templates/rastrum.typ`, those of the reference in
+`docs/templates/reference.typ`. See
 #cross-link("/getting-started/installation.typ", reference: <building-this-documentation>)[Building this documentation]
 to build the book.

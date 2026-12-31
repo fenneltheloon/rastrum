@@ -175,7 +175,7 @@ On GitHub, these pages show their source:
 - **Learn the language**: [notes](docs/guide/notes.typ), [pitch](docs/guide/pitch.typ), [parts, staves and voices](docs/guide/parts.typ), [lyrics](docs/guide/lyrics.typ), or the whole [syntax on one page](docs/reference/syntax.typ)
 - **Change the look**: [the style system](docs/layout/style.typ), [paper sizes](docs/layout/pages.typ), [fonts](docs/layout/text.typ)
 - **Write for ensembles**: [part scores](docs/layout/parts.typ), [condensed scores](docs/layout/condensing.typ), [projects of many files](docs/guide/multi-file.typ)
-- **Look something up**: [instruments](docs/reference/instruments.typ), [commands](docs/reference/commands.typ), [style settings](docs/reference/style.typ)
+- **Look something up**: the [reference by topic](docs/reference/overview.typ), [instruments](docs/reference/instruments.typ), [commands](docs/reference/commands.typ), [style settings](docs/reference/style.typ)
 
 Want to talk to other people who use Rastrum? Join the [Discord server](https://discord.gg/eanTRx9YuY), with forums for help and for showing your scores.
 

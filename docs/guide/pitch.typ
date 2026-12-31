@@ -128,7 +128,7 @@ only, since the rewritten file is read the new way. See
 
 A bar that writes one note both on its own and with the key's own accidental
 (`f` and `fs` in D major) is probably from an older score, so Rastrum warns
-about it (#cross-link("/reference/diagnostics.typ", reference: <w0014>)[W0014]):
+about it (#cross-link("/reference/diagnostics/warnings.typ", reference: <w0014>)[W0014]):
 
 ```rastrum
 #key(d, major)

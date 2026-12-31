@@ -1,7 +1,8 @@
 #import "/docs/book.typ": book-page
 #import "/docs/templates/rastrum.typ": *
+#import "/docs/templates/reference.typ": *
 
-#show: book-page.with(title: "Commands")
+#show: book-page.with(title: "All commands")
 
 Commands apply to the preceding note, unless the description says they take
 effect where they appear. Their syntax follows Typst's: a command given
@@ -72,12 +73,12 @@ An unknown name, or a misspelt one, is an error with a suggestion. The old
 LilyPond-style `\name` spelling is an error too, and the message names the new
 spelling.
 
-This list is generated from the engraver's command table, the same table the
-parser checks commands against, so it always matches what Rastrum accepts. The
-commands that scores use most come first, in each table and among the tables. In
-the signatures, `name?` is an optional argument and `name: values` a named
-one. Positional arguments can also be given by name (`#key(tonic: D)`). The
-#strong[Where] column says whether a command belongs after a note, anywhere in the
+Each command below links to its entry, with its signature, its arguments and an
+example. The entries are generated from the engraver's command table, the same
+table the parser checks commands against, so they always match what Rastrum
+accepts. In a signature, `name?` is an optional argument. Those marked
+#emph[positional] can also be given by name (`#key(tonic: D)`); all others need
+their name. Beside a command's name stands where it goes: after a note, in the
 music, or also at the top level of a file, where it applies to every part.
 
 The most common marks also have shorthands written directly after the note:
@@ -86,4 +87,4 @@ The most common marks also have shorthands written directly after the note:
 `c4^"dolce"` above, `c4_"pizz."` below, `c4-"cantabile"` placed automatically (see
 #cross-link("/guide/text.typ")[Staff and system text]).
 
-#commands-reference()
+#commands-list()

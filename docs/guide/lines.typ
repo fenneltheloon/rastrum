@@ -226,5 +226,5 @@ whole score, and a line's own options win over them:
   [the colour of the lines (their text is coloured by a show rule)],
 )
 
-See also the #cross-link("/reference/style.typ")[style reference] and the `#line`,
-`#endline` and `#vline` entries of the #cross-link("/reference/commands.typ")[command reference].
+Every option and setting is in the
+#cross-link("/reference/marks/lines.typ")[reference].

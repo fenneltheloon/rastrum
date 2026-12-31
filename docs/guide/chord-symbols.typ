@@ -1,5 +1,6 @@
 #import "/docs/book.typ": book-page
 #import "/docs/templates/rastrum.typ": *
+#import "/docs/templates/reference.typ": *
 
 #show: book-page.with(title: "Chord symbols")
 
@@ -29,7 +30,7 @@ its own is a spacer, and `*n` passes over `n` whole bars, as `S*n` does:
 `#chords[ F7 1 | Bb7 1 | *2 | Gm7 2 C7 2 ]`. See #cross-link("/guide/notes.typ", reference: <spacers>)[Spacers].
 
 A chords block holds spacers, bars and symbols. A note or rest in it is an
-error (#cross-link("/reference/diagnostics.typ")[E0117]). Notes are lowercase and chord
+error (#cross-link("/reference/diagnostics/structure.typ", reference: <e0117>)[E0117]). Notes are lowercase and chord
 symbols start with a capital letter, so a chord symbol in ordinary music (`C7`,
 or a quoted `"C7"`) is an error too, and the error shows how to move it into a
 `#chords` block.
@@ -731,9 +732,9 @@ apart:
 
 = Style
 <style>
-Every setting of the `chords` group is listed with its default here:
+Every setting of chord symbols, each linked to its description and default:
 
-#style-reference(arg: "chords")
+#settings-links("chords")
 
 The font and size of chord symbols are `text.chord-font` and `text.chord-size`.
 In Typst you can restyle them with
