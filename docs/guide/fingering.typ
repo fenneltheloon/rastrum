@@ -19,6 +19,8 @@ engraving practice (Gould, #emph[Behind Bars]). One syntax covers them all.
   [finger 3 above / below the note],
   [`c1-4-3` or `c1-43`],
   [a substitution on a held note, printed 4⁀3],
+  [`c4-x2`],
+  [on bowed strings: finger 2 in an extension, x2],
   [`c4-/1`],
   [on strings: finger 1, with a line for the shift to it],
   [`<c-1 e-3 g-5>4`],
@@ -103,6 +105,45 @@ passage. Many editions write the thumb as `T` or `+` instead:
 #time(4/4)
 #part(cello)[ c4-0 d-1 e-3 f-4 | #position(thumb) a'4-t b-1 <a e'>2-t3 |. ]
 ```
+
+An `x` before a finger marks an extension, where the hand opens to reach a note
+without shifting: `fs4-x2` prints x2, for a forward extension to the second
+finger, and `-x1` an extension back to the first. In a chord it goes before the
+finger it belongs to, `<c g'>4-1x4`. Editions that write it another way can
+change what is printed before the finger with
+`#set fingering(extension: "ext.")` or `#set fingering(extension: "×")`.
+
+```rastrum
+#time(4/4)
+#part(cello)[ e4-1 fs-x2 gs-x4 a-0 | g-4 ef-x1 d2-0 | <ef, c'>2-x14 <d b'>-13 |. ]
+```
+
+== Double bass extension
+<double-bass-extension>
+Many basses have an extension that takes the E string down to C, or to B. The
+player sets it before a low passage: each closer stops the string at one note,
+which then sounds as the open string. `#extension(d)` marks such a change, with
+the note the string is set to in a circle. The notes are `e`, `ef`, `d`, `df`,
+`c` and `b`.
+
+`#extension(auto)` works the changes out from the notes. Each goes in the rest
+before the low notes that need it, and sets the string to the lowest note until
+the next rest that is long enough for a change. An E after that sets it back to
+E, and music that needs neither leaves it alone. The string starts at E.
+
+```rastrum
+#time(4/4)
+#part(double-bass)[ #extension(auto) g,4 a b r | d,2 e | r4 g2 a4 | r2 r4 c,8 d | ef2 r | r4 e2. |. ]
+```
+
+A change needs a quarter rest; `#set extension(rest: 0.5)` lets it go in an
+eighth rest too. `auto` goes on until the next `#extension`, so you can write a
+change yourself and then `#extension(auto)` to go on from there. After a written
+change, a note below its setting gives a warning.
+
+`#set extension(style: x)` prints xD instead of the circle. For an extension that
+has only one closer, or a machine, `style: open-closed` prints xO where it opens
+and xC where it closes at E. `placement: above` or `below` chooses the side.
 
 = Fretted instruments
 <fretted-instruments>
@@ -322,10 +363,13 @@ rules reach:
   table.header([Element], [Covers], [Settings]),
   [`fingering`],
   [fingers, substitutions, valves, positions, sticking],
-  [`placement`, `size`, `gap`, `stack-gap`, `substitution`, `valves`, `editorial`, `thumb`, `shift`, `shift-length`, `shift-thickness`],
+  [`placement`, `size`, `gap`, `stack-gap`, `substitution`, `valves`, `editorial`, `thumb`, `extension`, `shift`, `shift-length`, `shift-thickness`],
   [`fingering-diagram`],
   [`#fingering-diagram("…")`],
   [`direction`, `placement`, `scale`, `gap`],
+  [`extension`],
+  [`#extension(d)`, `#extension(auto)`],
+  [`style`, `rest`],
   [`pluck`],
   [right-hand fingers],
   [`placement`, `style`, `pinky`],

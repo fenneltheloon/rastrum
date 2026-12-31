@@ -52,6 +52,10 @@ impl Engraver<'_> {
                         continue;
                     }
                     let role = if m.role.is_empty() { "expression" } else { m.role };
+                    if let Some(shape) = m.enclosure.as_deref().filter(|_| role == crate::extension::ROLE) {
+                        c.with_fields(placement_field(m), |c| c.enclosed_text(m.scope, 0.0, 0.0, m.text.as_str(), size, "start", markup_style(m), role, shape, 0.12, 0.35));
+                        continue;
+                    }
                     c.with_fields(placement_field(m), |c| c.markup_in(m.scope, 0.0, 0.0, &m.text, m.markup, size, "start", markup_style(m), role, &m.args));
                 }
                 if let Some((label, _)) = e.cue_label.as_ref().filter(|_| v.cue) {

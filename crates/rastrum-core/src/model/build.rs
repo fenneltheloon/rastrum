@@ -537,6 +537,8 @@ fn settle(key: u128, input: &SettleInput) -> PartSettled {
     harp_pedals(&mut cx, &parts[0], &mut staves, style);
     // The same for the levers of a lever harp.
     crate::levers::harp_levers(&mut cx, &parts[0], &mut staves, style);
+    // The settings of a double bass's extension.
+    crate::extension::resolve(&mut cx, &parts[0], &mut staves, style);
     steps.end(cx.diags);
     if !cx.legacy_pitch {
         old_style_spellings(&mut cx, &parts, std::slice::from_ref(&part_bars));
@@ -954,6 +956,8 @@ fn finish(input: &FinishInput) -> PartFinished {
             if st.percussion || st.tab.is_some() {
                 continue;
             }
+            // An extension, where the part marks one, goes down to B.
+            let extended = st.voices.iter().flat_map(|v| &v.events).any(|e| e.texts.iter().any(|m| m.role == crate::extension::ROLE));
             for v in st.voices.iter().filter(|v| !v.cue) {
                 for e in &v.events {
                     let Some((lo, hi)) = part.instrument_at(e.time).range else { continue };
@@ -961,6 +965,7 @@ fn finish(input: &FinishInput) -> PartFinished {
                     let name = if name.is_empty() { part.instrument_at(e.time).name } else { name };
                     for h in &e.heads {
                         let s = h.pitch.semitones();
+                        let lo = if extended { lo.min(crate::extension::LOWEST + 2) } else { lo };
                         if s < lo - 2 || s > hi + 2 {
                             let mut d = Diagnostic::warning(cx.sources, e.span, format!("{} is outside the usual range of {}", h.pitch.name(), name));
                             d.code(W0004);

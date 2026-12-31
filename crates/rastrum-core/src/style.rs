@@ -730,6 +730,7 @@ style_group!(FingeringStyle, "fingering", "Fingering", "Fingerings written with 
     valves: String = s("dash"); "Valve combinations on valved brass (`c4-13`): `dash` (1–3), `inline` (13), `plus` (1+3) or `stacked` (one above the other)."
     editorial: String = s("parens"); "Editorial fingerings (`#fingering(editorial: true)[2]`): in `parens` or `brackets`."
     thumb: String = s("symbol"); "How the thumb of cello and double bass thumb position (`c4-t`) prints: `symbol` (the thumb-position sign, a circle on a stem), `T` or `+`."
+    extension: String = s("x"); "What prints before a finger that the hand extends to (`c4-x2`), for example `x`, `×` or `ext.`."
     shift: String = s("auto"); "The line of a shift or guide finger (`c4-/1`): `auto` (from the fingering of the note before where that is near, and otherwise a short line before the finger), `line` (from the fingering before at any distance) or `short` (always a short line)."
     shift_length: f64 = 1.1; "Length of the short line."
     shift_thickness: f64 = 0.13; "Thickness of shift lines."
@@ -756,6 +757,11 @@ style_group!(StringNumberStyle, "string-number", "String numbers", "The string a
 
 style_group!(PositionStyle, "position", "Positions", "Position marks, `#position(3)`. Their text is the `position` element." {
     style: String = s("roman"); "`roman` (III) or `ordinal` (3rd pos.)."
+});
+
+style_group!(ExtensionStyle, "extension", "Double bass extension", "The marks of a double bass's extension, `#extension(d)` and `#extension(auto)`. Their text is the `extension` element." {
+    style: String = s("circled"); "`circled` (the note the string is set to, in a circle), `x` (xD) or `open-closed` (xO where the extension is open and xC where it is closed at E, for extensions with a single closer or a machine)."
+    rest: f64 = 1.0; "The shortest rest, in quarter notes, that `#extension(auto)` places a change in."
 });
 
 style_group!(BarreStyle, "barre", "Barré", "Barré lines, `#barre(5)[ … ]`. Their text is the `barre` element." {
@@ -872,6 +878,7 @@ pub struct Style {
     pub pluck: PluckStyle,
     pub string_number: StringNumberStyle,
     pub position: PositionStyle,
+    pub extension: ExtensionStyle,
     pub barre: BarreStyle,
     pub sul: SulStyle,
     pub hand: HandStyle,
@@ -936,6 +943,7 @@ impl Style {
             PluckStyle::group_doc(),
             StringNumberStyle::group_doc(),
             PositionStyle::group_doc(),
+            ExtensionStyle::group_doc(),
             BarreStyle::group_doc(),
             SulStyle::group_doc(),
             HandStyle::group_doc(),
@@ -1175,6 +1183,7 @@ const CATEGORY_OF_GROUP: &[(&str, Category)] = {
         ("pluck", Notation),
         ("string-number", Notation),
         ("position", Notation),
+        ("extension", Notation),
         ("barre", Notation),
         ("sul", Notation),
         ("hand", Notation),
@@ -1338,6 +1347,7 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("string-number.style", &["auto", "circled", "roman", "plain"]),
     ("string-number.placement", &["auto", "above", "below"]),
     ("position.style", &["roman", "ordinal"]),
+    ("extension.style", &["circled", "x", "open-closed"]),
     ("barre.label", &["C", "B", "CB"]),
     ("barre.line", &["dashed", "solid"]),
     ("sul.style", &["text", "roman"]),

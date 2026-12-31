@@ -222,6 +222,7 @@ pub const ELEMENTS: &[Element] = &[
     text("pluck", &["pluck"], "Right-hand fingers of fretted instruments, `e4+i`. Its style settings are the `pluck` group.").group("pluck").defaults("style: \"italic\""),
     text("string-number", &["string-number"], "String numbers, `c4v3`: circled on fretted instruments, Roman on bowed strings. Its style settings are the `string-number` group.").group("string-number"),
     text("position", &["position"], "Position marks, `#position(3)`. Its style settings are the `position` group.").group("position"),
+    text("extension", &["extension"], "The marks of a double bass's extension, `#extension(d)`, with their circle. Its style settings are the `extension` group.").group("extension"),
     text("barre", &["barre"], "Barré labels, `#barre(5)[ … ]`, with their line. Its style settings are the `barre` group.").group("barre"),
     text("sul", &["sul"], "String indications over a passage, `#sul(g)[ … ]`, with their line. Its style settings are the `sul` group.").group("sul").defaults("style: \"italic\""),
     text("line", &["line"], "The text of lines, `#line(text: \"rit.\")[ … ]`: at their start, middle and end. The lines themselves are drawn by the engraver; their style settings are the `lines` group.").group("lines").defaults("style: \"italic\""),

@@ -708,7 +708,7 @@ that needs it (with `pedals.auto-changes`) cannot be made.
 W0013, "unusual fingering", r##"A fingering that the instrument does not use: a finger above 5 on a keyboard,
 above 4 on a bowed string or a harp, a thumb on violin, right-hand fingers on
 an instrument that is not plucked, a shift line (`c4-/1`) on an instrument
-without strings, a key in a fingering diagram that the
+without strings, an extension (`c4-x2`) on one that is not bowed, a key in a fingering diagram that the
 instrument does not have in that hand. It is printed as written.
 
 ```rastrum
@@ -964,6 +964,18 @@ the right position, octave by octave: change it before the note with `#levers`.
 
 A note that no lever gives (D♭ on a string tuned to D♮) needs another spelling
 or another tuning.
+"##;
+W0027, "note below the extension's setting", r##"The part sets the double bass's extension with `#extension`, and a note after it
+is lower than the note the string is set to. Set it lower before the passage,
+or let `#extension(auto)` place the changes in the rests.
+
+```rastrum
+#part(double-bass)[ #extension(d) d,2 c ]
+```
+
+```rastrum
+#part(double-bass)[ #extension(auto) d,2 r | c1 ]
+```
 "##;
 I0001, "long score without a page size", r##"Unless a page size is set, the page fits the music, which is one long system.
 That suits a snippet, but a whole score (more than 16 bars with no system break)

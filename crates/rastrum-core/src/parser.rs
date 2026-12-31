@@ -4523,11 +4523,11 @@ impl<'l> Parser<'l> {
         after.starts_with('"') || after.starts_with("```") || is_cmd("markup") || is_cmd("text") || is_cmd("fingering") || is_cmd("finger") || is_cmd("fingering-diagram")
     }
 
-    /// At a fingering attached to a note: `-3`, `^4-3`, `_t`, `-R`, `-/1`, `+i`.
+    /// At a fingering attached to a note: `-3`, `^4-3`, `_t`, `-R`, `-/1`, `-x2`, `+i`.
     pub(crate) fn at_fingering(&self) -> bool {
         let r = self.rest();
         match r.chars().next() {
-            Some('-' | '^' | '_') => finger_sign_len(r[1..].strip_prefix('/').unwrap_or(&r[1..])) > 0,
+            Some('-' | '^' | '_') => finger_ahead(&r[1..]),
             Some('+') => pluck_len(&r[1..]) > 0,
             _ => false,
         }
@@ -4535,8 +4535,8 @@ impl<'l> Parser<'l> {
 
     /// A fingering after its prefix (`-`, `^`, `_` or `+`): one sign or a
     /// chain of them joined by `-` (`-4-3`), each after a `/` if a shift leads
-    /// to it (`-/1`, and in a chord `-1/3`), or a run of plucking letters
-    /// (`+pima`).
+    /// to it (`-/1`, and in a chord `-1/3`) or an `x` if the hand extends to it
+    /// (`-x2`, `-1x4`), or a run of plucking letters (`+pima`).
     fn fingering(&mut self) -> Option<Fingering> {
         let start = self.pos;
         let prefix = self.bump()?;
@@ -4555,9 +4555,13 @@ impl<'l> Parser<'l> {
             }
         } else {
             loop {
-                if self.peek() == Some('/') && finger_sign_len(&self.rest()[1..]) > 0 {
+                if self.peek() == Some('/') && finger_ahead(self.rest()) {
                     self.bump();
                     f.shifts.push(f.signs.len());
+                }
+                if extended_finger(self.rest()) {
+                    self.bump();
+                    f.extended.push(f.signs.len());
                 }
                 let n = finger_sign_len(self.rest());
                 if n == 0 {
@@ -4572,11 +4576,10 @@ impl<'l> Parser<'l> {
                     c => FingerSign::Letter(c),
                 });
                 // `-4-3`: the chain goes on after `-` when a sign follows, and
-                // at a `/`, which the next round reads.
-                let after = |s: &str| finger_sign_len(s.strip_prefix('/').unwrap_or(s)) > 0;
-                if self.peek() == Some('-') && after(&self.rest()[1..]) {
+                // at a `/` or `x`, which the next round reads.
+                if self.peek() == Some('-') && finger_ahead(&self.rest()[1..]) {
                     self.bump();
-                } else if self.peek() == Some('/') && after(self.rest()) {
+                } else if matches!(self.peek(), Some('/' | 'x')) && finger_ahead(self.rest()) {
                     continue;
                 } else {
                     break;
@@ -5344,6 +5347,23 @@ impl<'l> Parser<'l> {
                     return None;
                 }
             },
+            "extension" => {
+                let Some(a) = call.get(0, "note").cloned() else {
+                    self.error(start, "expected a note or `auto`").code(E0008).help("`#extension(d)` sets the string to D, and `#extension(auto)` places the changes");
+                    return None;
+                };
+                let text = a.text.to_ascii_lowercase();
+                if text != "auto" && crate::extension::note(&text).is_none() {
+                    self.arg_error(&a, format!("an extension cannot be set to `{}`", a.text)).help("the settings are e, ef, d, df, c and b, or `auto`");
+                    return None;
+                }
+                let placement = match self.one_of(&call, "placement", &["above", "below"]).as_deref() {
+                    Some("above") => Placement::Above,
+                    Some(_) => Placement::Below,
+                    None => Placement::Auto,
+                };
+                Command::Extension(Markup { text, role: crate::extension::ROLE, placement, scope: self.scope, ..Markup::default() })
+            }
             "fingering" => {
                 let text = match &call.body {
                     Some(Content::Text(t)) if !t.trim().is_empty() => t.clone(),
@@ -6149,9 +6169,23 @@ fn finger_sign_len(s: &str) -> usize {
         _ => return 0,
     };
     match b.get(n) {
+        // `-1x4`: the next finger of a chord.
+        Some(b'x') if extended_finger(&s[n..]) => n,
         Some(c) if c.is_ascii_alphanumeric() || *c == b'.' => 0,
         _ => n,
     }
+}
+
+/// `s` starts with an extended finger, `x2`.
+fn extended_finger(s: &str) -> bool {
+    s.strip_prefix('x').is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit()) && finger_sign_len(r) > 0)
+}
+
+/// `s` starts with a fingering sign, after the `/` of a shift and the `x` of
+/// an extension if it has them.
+fn finger_ahead(s: &str) -> bool {
+    let s = s.strip_prefix('/').unwrap_or(s);
+    extended_finger(s) || finger_sign_len(s) > 0
 }
 
 /// Length of a run of plucking fingers at the start of `s`, or 0: the

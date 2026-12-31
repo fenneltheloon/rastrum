@@ -32,6 +32,12 @@ Fingers, woodwind diagrams, strings, positions, barrés and which hand plays. Th
 #part(violin)[ #position(3) d'4 e f g |. ]
 ```
   ],
+  "extension": [
+```rastrum
+#set extension(style: x)
+#part(double-bass)[ #extension(auto) g,4 a r2 | d,2 e |. ]
+```
+  ],
   "barre": [
 ```rastrum
 #set barre(label: "B", line: solid)

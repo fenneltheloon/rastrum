@@ -176,6 +176,8 @@ Each line is explained in full on the page it links to, or in the guide.
   [fingering, placed by the instrument / above / below; its meaning depends on the instrument, see #cross-link("/guide/fingering.typ")[Fingering]],
   [`c1-4-3` `c1-43`],
   [finger substitution on a held note],
+  [`c4-x2` `<c g'>4-1x4`],
+  [an extension of the hand to the finger (bowed strings), see #cross-link("/guide/fingering.typ", reference: <bowed-strings>)[Bowed strings]],
   [`c4-/1` `<c e>4-/1/2`],
   [the finger with the line of a shift or guide finger before it, see #cross-link("/guide/fingering.typ", reference: <shifts>)[Shifts and guide fingers]],
   [`<c-1 e-3 g-5>4` `<c e g>4-135`],
@@ -203,6 +205,8 @@ Each line is explained in full on the page it links to, or in the guide.
   table.header([Syntax], [Meaning]),
   [`#line(dashed, end: arrow)[ … ]` / `c4 #line@n … e4 #endline@n` / `<c e g> #vline`],
   [a line over the music / a line from note to note, named to overlap / a vertical line beside a chord, see #cross-link("/guide/lines.typ")[Lines]],
+  [`#extension(d)` `#extension(auto)`],
+  [a double bass's extension: set to a note, or its changes placed in the rests, see #cross-link("/guide/fingering.typ", reference: <double-bass-extension>)[Double bass extension]],
   [`rh` `lh` `#position(3)` `#sul(g)[ … ]` `#barre(5)[ … ]`],
   [hand marks, positions, string and barré lines],
 )

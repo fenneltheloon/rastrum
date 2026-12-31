@@ -337,6 +337,9 @@ pub struct Fingering {
     /// The signs written with a `/` before them (`-/1`), by their place in
     /// `signs`: a line shows the shift to that finger.
     pub shifts: Vec<usize>,
+    /// The signs written with an `x` before them (`-x2`), by their place in
+    /// `signs`: the hand extends to that finger.
+    pub extended: Vec<usize>,
     /// Written with `+`: the plucking (right) hand of a fretted instrument.
     pub pluck: bool,
     /// Written after a chord (`<c e g>4-135`): one finger per note.
@@ -716,6 +719,9 @@ pub enum Command {
     ChangeInstrument { id: String, name: Option<String>, short: Option<String>, staff: Option<StaffChange> },
     /// `#pedals("d cs bf | ef f g a")`: harp pedals from here on.
     Pedals(PedalSpec),
+    /// `#extension(d)`, `#extension(auto)`: a double bass's extension from here
+    /// on. The text is the note as written, or `auto`.
+    Extension(Markup),
     /// `#levers("fs4")`: a lever harp's levers from here on.
     Levers(LeverSpec),
     /// `#drawbars("88 8000 000", manual: lower)`: a drawbar organ's setting

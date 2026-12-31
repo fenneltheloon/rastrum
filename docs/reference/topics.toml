@@ -285,9 +285,9 @@ elements = ["slide", "palm-mute", "let-ring", "bend", "harmonic"]
 key = "fingering"
 title = "Fingering and hands"
 doc = "Fingers, woodwind diagrams, strings, positions, barrés and which hand plays."
-commands = ["fingering", "fingering-diagram", "position", "sul", "barre", "rh", "lh", "hand"]
-groups = ["fingering", "fingering-diagram", "string-number", "pluck", "position", "barre", "sul", "hand"]
-elements = ["fingering", "fingering-diagram", "string-number", "pluck", "position", "barre", "sul", "hand"]
+commands = ["fingering", "fingering-diagram", "position", "extension", "sul", "barre", "rh", "lh", "hand"]
+groups = ["fingering", "fingering-diagram", "string-number", "pluck", "position", "extension", "barre", "sul", "hand"]
+elements = ["fingering", "fingering-diagram", "string-number", "pluck", "position", "extension", "barre", "sul", "hand"]
 
 [[category.topic]]
 key = "tablature"
@@ -493,6 +493,7 @@ pedup = { part = "piano" }
 rh = { part = "piano" }
 lh = { part = "piano" }
 hand = { part = "piano" }
+extension = { part = "double-bass" }
 pedals = { source = """
 #part(harp)[ #pedals("d cs bf | ef f g a") cs'4 d ef f | #pedals("cn") cn1 |. ]
 """ }

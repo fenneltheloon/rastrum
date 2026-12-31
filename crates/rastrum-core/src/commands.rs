@@ -679,6 +679,13 @@ pub const COMMANDS: &[CommandDoc] = &[
             opt("position", "number | half | thumb", "The position to print: `3` prints III, `half` ½ pos., `thumb` *thumb pos.* (cello and double bass)."),
             named("fret", "number | auto", "Steer the fret choice of a fretted part to this fret, without printing anything; `auto` lets the engine choose freely again."),
         ]).object(),
+    C::new(&["extension"], "Fingering", Here,
+        "A double bass's extension from here on. With a note, `e`, `ef`, `d`, `df`, `c` or `b`, the lowest string is set to it, and the mark goes over the next note or rest (a circled D; see the `extension` element). `auto` places the changes: each goes in the last rest before the low notes that need it, and sets the string to the lowest of them, or back to E where an E comes. The string starts at E. Low notes that a written setting does not reach give a warning.",
+        "#extension(auto) g,4 a r2 | d,2 e | r4 g2.")
+        .params(&[
+            req("note", "e | ef | d | df | c | b | auto", "The note the string is set to, or `auto` to place the changes until the next `#extension`."),
+            named("placement", "above | below", "The side of the staff. The default is above, and below for the lower of two voices."),
+        ]).object(),
     C::new(&["fingering", "finger"], "Fingering", Note,
         "A fingering written as text, at the preceding note: inflected trombone positions (`♭4`), woodwind alternate fingerings (`T + 1`), anything the shorthand does not cover. It is styled like the fingering shorthand (`c4-3`), with the `fingering` element's rules, and attaches the same way: `c4-#finger[♭4]` (automatic), `c4^#finger[…]` (above), `c4_#finger[…]` (below). Named arguments other than those below are Typst `text()` arguments.",
         "c4-#finger[♭4] d e^#finger(editorial: true)[2] f")
@@ -1084,6 +1091,7 @@ mod tests {
                     "setting" => "\"888000000\"",
                     "sign" => "thunder",
                     "levers" => "auto",
+                    "note" => "d",
                     "holes" => "\"123 | 1\"",
                     other => panic!("no sample value for parameter `{other}`"),
                 };
