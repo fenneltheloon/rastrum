@@ -5368,17 +5368,14 @@ impl<'l> Parser<'l> {
                 Command::Fingering(f)
             }
             "fingering-diagram" => {
-                let Some(a) = call.get(0, "holes").cloned() else {
-                    self.error(start, "expected the holes").code(E0207).help("write what is held down in quotes, left hand, `|`, right hand: `#fingering-diagram(\"123 | 12\")`");
-                    return None;
-                };
+                let holes = call.get(0, "holes").map(|a| a.text.clone());
                 let direction = self.one_of(&call, "direction", &["auto", "vertical", "horizontal"]).unwrap_or_default();
                 let placement = match self.one_of(&call, "placement", &["above", "below"]).as_deref() {
                     Some("above") => Placement::Above,
                     Some(_) => Placement::Below,
                     None => Placement::Auto,
                 };
-                Command::Fingering(Fingering { diagram: Some((a.text, direction)), placement, span: self.sp(start), scope: self.scope, ..Fingering::default() })
+                Command::Fingering(Fingering { diagram: Some((holes, direction)), placement, span: self.sp(start), scope: self.scope, ..Fingering::default() })
             }
             "rh" => Command::Hand { right: true, scope: self.scope },
             "lh" => Command::Hand { right: false, scope: self.scope },

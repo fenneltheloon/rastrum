@@ -332,7 +332,7 @@ fn valve_text(d: &str, st: &Style) -> String {
 /// Read the fingerings of one event: those written on each pitch (in
 /// `pitch_src`, by head) and those written after the note or chord. Returns
 /// the fingers of each head.
-pub(crate) fn resolve(pitch_src: &[Vec<Fingering>], event_src: &[Fingering], cx: &Context, problems: &mut Vec<Problem>) -> Vec<Vec<Finger>> {
+pub(crate) fn resolve(pitch_src: &[Vec<Fingering>], event_src: &[Fingering], pitch: Option<i32>, cx: &Context, problems: &mut Vec<Problem>) -> Vec<Vec<Finger>> {
     let n = pitch_src.len();
     let mut out: Vec<Vec<Finger>> = vec![vec![]; n];
     if n == 0 {
@@ -366,6 +366,15 @@ pub(crate) fn resolve(pitch_src: &[Vec<Fingering>], event_src: &[Fingering], cx:
                 problems.push(Problem { span: f.span, error: false, msg: format!("fingering diagrams are for woodwinds, not {}", cx.instrument), help: "it is drawn as three holes for each hand".into() });
             }
             let direction = if direction.is_empty() { &st.direction } else { direction };
+            // Without a text, the note's basic fingering.
+            let text = match (text.as_deref(), pitch.and_then(|p| crate::diagrams::basic(cx.inst, p))) {
+                (Some(t), _) => t,
+                (None, Some(t)) => t,
+                (None, None) => {
+                    problems.push(Problem { span: f.span, error: true, msg: format!("no basic fingering is known for this note on {}", cx.instrument), help: "write what is held down, left hand, `|`, right hand: `#fingering-diagram(\"123 | 12\")`".into() });
+                    continue;
+                }
+            };
             match crate::diagrams::read(text, cx.inst, direction) {
                 Ok((d, unknown)) => {
                     problems.extend(unknown.into_iter().map(|u| Problem { span: f.span, error: false, msg: u.msg, help: u.help }));

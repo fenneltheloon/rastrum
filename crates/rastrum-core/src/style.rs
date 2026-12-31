@@ -732,10 +732,10 @@ style_group!(FingeringStyle, "fingering", "Fingering", "Fingerings written with 
     thumb: String = s("symbol"); "How the thumb of cello and double bass thumb position (`c4-t`) prints: `symbol` (the thumb-position sign, a circle on a stem), `T` or `+`."
 });
 
-style_group!(FingeringDiagramStyle, "fingering-diagram", "Fingering diagrams", "Woodwind fingering diagrams, `#fingering-diagram(\"123 | 12 Ef\")`: the holes and keys a player holds down. The names of the keys are the `fingering-diagram` element." {
+style_group!(FingeringDiagramStyle, "fingering-diagram", "Fingering diagrams", "Woodwind fingering diagrams, `#fingering-diagram(\"123 | 12 Ef\")`: the holes and keys of the instrument, filled where the player holds them down. The names of keys that have no shape are the `fingering-diagram` element." {
     direction: String = s("auto"); "How the holes run: `auto` (along the staff for flutes, one under the other for the rest), `vertical` or `horizontal`."
     placement: String = s("above"); "Where diagrams go when no `^` or `_` is written: `above` or `below` the staff."
-    scale: f64 = 1.0; "Size of the diagram and the names of its keys."
+    scale: f64 = 1.0; "Size of the diagram."
     gap: f64 = 0.8; "Distance from the staff, or the music beyond it, to the diagram."
 });
 

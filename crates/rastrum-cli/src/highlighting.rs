@@ -184,6 +184,7 @@ const CASES: &[(&str, &str, &str)] = &[
     ("c4^#fingering-diagram(\"T 1 | Eb\") d", "#fingering-diagram", "support.function.command"),
     ("c4^#fingering-diagram(\"T 1 | Eb\") d", "\"T 1 | Eb\"", "string.quoted.double"),
     ("c4-#fingering-diagram(\"1\", direction: vertical) d", "vertical", "support.constant.property-value"),
+    ("c4-#fingering-diagram d e", "#fingering-diagram", "support.function.command"),
     ("#key(d, major)#time(3/4)", "#time", "support.function.command"),
 ];
 

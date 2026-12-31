@@ -178,7 +178,7 @@ for drawbars or for a whole woodwind diagram. They are written as text at the sa
 - `#manual` and `#stops` as they are printed;
 - `#stop-jamb` as a list of its knobs, with a `+` before those that are drawn, as
   in the source;
-- `#fingering-diagram` as a fingering in words, on its note (`T 123 G♯|12 E♭`);
+- `#fingering-diagram` as a fingering in words, on its note (`T 123 G♯|12- E♭`);
 - `#drawbars` as its digits (`Lower: 00 8080 000`).
 
 = Roman numerals and figured bass

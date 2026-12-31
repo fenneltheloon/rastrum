@@ -37,7 +37,7 @@ engraving practice (Gould, #emph[Behind Bars]). One syntax covers them all.
   [organ pedals: toe above (right foot), heel below (left foot)],
   [`c4-#finger[♭4]`],
   [any other fingering, as text],
-  [`c4-#fingering-diagram("123 | 1")`],
+  [`c4-#fingering-diagram`, `c4-#fingering-diagram("123 | 1--")`],
   [a woodwind's holes and keys, as a diagram],
 )
 
@@ -140,87 +140,113 @@ the numbers are slide positions 1–7; an inflected position is text,
 Most woodwind parts have no fingerings: the player knows them. The ones to give
 are those of multiphonics, microtones and special tone colours (Gould, p. 258),
 and those of teaching music. Write a short one as text, `c4^#finger[T + 1]`, and
-any other as a diagram with `#fingering-diagram`, which attaches in the same
-way: `c4-#fingering-diagram("…")`, `c4^#fingering-diagram("…")` above the staff,
-`c4_#fingering-diagram("…")` below it.
+any other as a diagram with `#fingering-diagram`: the holes and keys of the
+instrument, filled where they are pressed. On its own it is the note's basic
+fingering.
+
+```rastrum
+#time(4/4)
+#part(flute)[ f2-#fingering-diagram g-#fingering-diagram | a-#fingering-diagram c-#fingering-diagram |. ]
+#part(clarinet)[ c2-#fingering-diagram d-#fingering-diagram | ef-#fingering-diagram f-#fingering-diagram |. ]
+```
+
+The fingering is that of the note the player reads, so a clarinet's or a
+saxophone's is right in a score at concert pitch too. A note beyond the usual
+range has none, and Rastrum then asks you to write it. A diagram attaches like a fingering: `c4-#fingering-diagram`,
+`c4^#fingering-diagram` above the staff, `c4_#fingering-diagram` below it.
+
+== Other fingerings
+<woodwind-fingerings>
+Write any other fingering in the order of the diagram, from the top of the
+instrument: the keys and holes of the left hand, a `|`, and those of the right.
 
 ```rastrum
 #time(4/4)
 #part(oboe)[
-  c2-#fingering-diagram("1 | 1") c-#fingering-diagram("12 | C")
-  | d1-#fingering-diagram("1/23 | 123 C#") |.
+  c2-#fingering-diagram("1-- | 1--") c-#fingering-diagram("12- | --- C")
+  | d1-#fingering-diagram("023 | 123 C#") |.
+]
+#part(bassoon)[
+  c2-#fingering-diagram("W 123 | ---") fs,-#fingering-diagram("W ¼23 | F# 123 F")
+  | bf1-#fingering-diagram("b 123 | 12 Bb -") |.
 ]
 ```
-
-The text says what the player holds down: the holes of the left hand from the
-top, a `|`, and those of the right hand. A hole that is not named is open.
 
 #table(
   columns: 2,
   table.header([Write], [Means]),
-  [`123 | 12`],
-  [the left hand's three holes and the first two of the right],
-  [`1/23`],
-  [hole 1 is half closed],
-  [`12o3`],
-  [the ring of hole 2 is down, and the hole in it open],
+  [`123 | 12-`],
+  [the left hand's three holes and the first two of the right; `-` is an open hole, and may be left out],
+  [`¼23` `½23` `¾23`],
+  [a quarter, half or three quarters of hole 1 is covered; `1/23` is the same as `½23`],
+  [`-0-`],
+  [the ring of hole 2 is down, and the hole in it open; `2o` is the same],
+  [`023`],
+  [on an oboe or a low clarinet, the first finger is on the half-hole plate],
   [`T`],
-  [the left thumb: its hole on clarinets and recorders (`T/` half closes it, and `0` is the same as `T`), its key on flutes],
+  [the left thumb: its hole on clarinets and recorders (`t` or `T/` half covers it), its key on flutes and saxophones],
   [`G#` `Eb`],
-  [a key, written with the hand that presses it: `123 G# | 12 Eb`],
+  [a key, with the hand that presses it: `123 G# | 12- Eb`],
   [`| 123`],
   [nothing in the left hand],
 )
 
-The instrument decides which holes are drawn, so a recorder has its thumb hole
-and four holes for the right hand, `"0/ 123 | 45"`. It also decides how they
-run: along the staff for flutes, and one under the other for the other
-woodwinds, as Gould recommends. The thumbs' keys stand on the left of the
-holes, the fingers' on the right.
+The notation, the arrangement of the keys and the basic fingerings are those of
+the #link("https://www.wfg.woodwind.org/")[Woodwind Fingering Guide] by Timothy
+Reichard, which has charts of alternate, trill and quarter-tone fingerings to
+copy from.
 
-```rastrum
-#time(4/4)
-#part(flute)[ b2-#fingering-diagram("T 1 | Eb") d-#fingering-diagram("T 23 | 12o3 Eb") |. ]
-#part(clarinet)[ g2-#fingering-diagram("A | ") d'-#fingering-diagram("T R 12 | side1") |. ]
-#part(bassoon)[ c2-#fingering-diagram("W 123 | ") fs,-#fingering-diagram("W 123 | 123 tF#") |. ]
-```
+Keys that lie together, such as those of the left little finger, are drawn
+together when one of them is pressed, and the others are left empty. The
+instrument also decides how the diagram runs: along the staff for flutes, and
+one hole under the other for the other woodwinds, as Gould recommends. What is
+above the holes of the one is on the right in the other.
 
-Keys have the names that players use for them. A key named after a note takes
-any spelling of it (`G#`, `gs` and `Ab` are one key) and prints as you write it:
+== The keys
+<woodwind-keys>
+A key named after a note takes any spelling of it: `G#`, `gs` and `Ab` are one
+key. Write them where they are in the diagram, for two keys of a hand can have
+the same name: on an oboe, `1 B 23` is the trill key and `123 B` the low B. The
+table has them in their order, with other names in parentheses.
 
 #table(
   columns: 3,
   table.header([Instrument], [Left hand], [Right hand]),
   [flute, alto flute, bass flute],
-  [`T`, `Bb` (thumb), `G#`],
-  [`Bb`, `tr1` and `tr2` (trill keys), `Eb`, `C#`, `C`, `B`, `gizmo`],
+  [`Bb` `T` (`B`) 1 2 3 `G#`],
+  [`Bb` `C#` 1 `D` (`tr1`) 2 `D#` (`tr2`) 3 `Eb` `gizmo` `B` `C` `C#`],
   [piccolo],
   [as the flute],
-  [`Bb`, `tr1`, `tr2`, `Eb`],
-  [oboe],
-  [`I`, `II`, `III` (octave keys), `G#`, `Eb`, `F`, `B`, `Bb`, `C#`, `D`],
-  [`G#`, `D`, `F`, `Eb`, `C#`, `C`, `banana`],
-  [oboe d'amore, English horn],
-  [as the oboe, without `Bb`],
-  [as the oboe],
+  [`Bb` `C#` 1 `D` 2 `D#` 3 `Eb`, and `X` for the closed end],
+  [oboe, oboe d'amore, English horn],
+  [`III` `I` `II` 1 `B` `D` 2 `C#` 3 `G#` `Eb` `B` `Bb` `F`],
+  [`A` `G#` 1 `D` 2 `F` `c` (`banana`) 3 `C` `C#` `Eb`],
   [clarinets],
-  [`R` (register key), `A`, `G#`, `Eb`, `C#`, `E`, `F`, `F#`],
-  [`side1` to `side4`, `B`, `E`, `F`, `F#`, `G#`, `Eb`],
-  [bass and lower clarinets],
-  [as the clarinet],
-  [also `D`, `C#`, `C`, and `tD`, `tC#`, `tC` for the thumb],
-  [bassoon, contrabassoon],
-  [thumb: `W` (whisper key), `tC#`, `A`, `C`, `D`, `lowD`, `lowC`, `lowB`, `lowBb`; fingers: `Eb`, `C#`, `highE`, `highEb`],
-  [thumb: `E`, `Bb`, `tF#`, `tG#`; fingers: `C#`, `F`, `F#`, `G#`],
+  [`R` (register key) `T` `A` `G#` 1 2 `Eb` 3 `E` `F` `F#` `C#` `G#`],
+  [`side1` `side2` `side3` `side4` 1 2 `B` 3 `E` `F` `F#` `G#`],
+  [alto, bass and lower clarinets],
+  [also `D` with the little finger],
+  [also `D` `C#` `C` with the thumb, `Eb` `D` with the little finger],
+  [bassoon],
+  [`d` `b` `a` (flick keys) `C#` `W` (whisper key) `Bb` `B` `C` `D` `e` 1 `eb` 2 3 `Eb` `C#`],
+  [`Bb` `E` `F#` `G#` 1 2 `Bb` 3 `F` `F#` `G#`],
+  [contrabassoon],
+  [as the bassoon, with `eb` after 2, and `A` with the little finger],
+  [as the bassoon],
   [saxophones],
-  [`oct`, `D`, `Eb` and `F` (palm keys), `frontF`, `bis`, `G#`, `C#`, `B`, `Bb`; baritone also `lowA`],
-  [`sideE`, `sideC`, `sideBb`, `highF#`, `F#`, `Eb`, `C`],
+  [`T` (`oct`) `Eb` `D` `F` (palm keys) `f` (`frontF`) 1 `Bb` (`bis`) 2 3 `G#` `C#` `B` `Bb`; baritone also `A` with the thumb],
+  [`E` `C` `Bb` (`sideE` `sideC` `sideBb`) 1 `f#` (`highF#`) 2 `F#` 3 `Eb` `C`],
+  [recorders],
+  [`^` (the window) `T` 1 2 3],
+  [4 5 6 7, and `X` for the closed end; `6/` and `7/` cover the lower one of a double hole],
 )
 
-Any other name prints as written, with a warning if the instrument's keys are
-listed here. Other wind instruments have three holes for each hand and take any
-key.
+Any other name is printed as written, with a warning if the instrument's keys are
+listed here. Other wind instruments have three holes for each hand and print
+the names of their keys.
 
+== Direction and size
+<woodwind-diagram-style>
 The diagrams of a staff stand in one line above or below it, and wide ones move
 their notes apart. `#set fingering-diagram(…)` changes them all, and
 `direction` and `placement` in the command change one:
@@ -228,8 +254,8 @@ their notes apart. `#set fingering-diagram(…)` changes them all, and
 ```rastrum
 #set fingering-diagram(direction: horizontal, scale: 1.2)
 #part(alto-sax)[
-  bf1-#fingering-diagram("oct 123 | ")
-  | f-#fingering-diagram("oct 123 | 123", direction: vertical) |.
+  bf1-#fingering-diagram
+  | f-#fingering-diagram("T 123 | 123 Eb", direction: vertical) |.
 ]
 ```
 

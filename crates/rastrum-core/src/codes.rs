@@ -540,7 +540,8 @@ change of finger on a held note, `4-3`) inside a chord is written on its own
 pitch. Organ pedal marks (`t` toe, `h` heel) need a side: `^` above the note for
 the right foot, `_` below it for the left. A woodwind diagram names each hole
 and key once, with one `|` between the hands, and only holes that the
-instrument has.
+instrument has. Without a text it is the note's basic fingering, which a note
+out of the instrument's usual range does not have.
 
 ```rastrum,fail
 #part(piano)[ <c e g>4-13 ]

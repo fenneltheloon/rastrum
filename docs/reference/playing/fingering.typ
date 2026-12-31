@@ -17,7 +17,7 @@ Fingers, woodwind diagrams, strings, positions, barrés and which hand plays. Th
   "fingering-diagram": [
 ```rastrum
 #set fingering-diagram(direction: horizontal)
-#part(oboe)[ c2-#fingering-diagram("1 | 1") f-#fingering-diagram("I 123 | 13 Eb") |. ]
+#part(oboe)[ c2-#fingering-diagram f-#fingering-diagram("I 123 | 1-3 Eb") |. ]
 ```
   ],
   "string-number": [

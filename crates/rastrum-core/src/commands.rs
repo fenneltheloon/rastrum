@@ -693,10 +693,10 @@ pub const COMMANDS: &[CommandDoc] = &[
         ])
         .text("fingering").object(),
     C::new(&["fingering-diagram"], "Fingering", Note,
-        "A woodwind fingering as a diagram of holes and keys, at the preceding note. Write what is held down: the left hand's holes, `|`, then the right hand's, and any keys by name with the hand that presses them, `\"T 123 G# | 12 Eb\"`. `T` is the left thumb. `/` after a hole half closes it, and `o` leaves the hole in its ring open. The holes and keys are those of the instrument that plays, and a key it does not have gives a warning. It attaches like a fingering: `c4^#fingering-diagram(…)` (above), `c4_#fingering-diagram(…)` (below).",
+        "A woodwind fingering as a diagram of the instrument's holes and keys, at the preceding note. Without a text it is the note's basic fingering. Otherwise write what is held down in the order of the diagram: the left hand's keys and holes, `|`, then the right hand's, `\"T 123 G# | 12- Eb\"`. `-` is an open hole, `½` or `/` after a hole half closes it, and `0` puts down a ring and leaves its hole open. The holes and keys are those of the instrument that plays, and a key it does not have gives a warning. It attaches like a fingering: `c4^#fingering-diagram(…)` (above), `c4_#fingering-diagram(…)` (below).",
         "c4 #fingering-diagram(\"1 | 1\") d e2")
         .params(&[
-            req("holes", "string", "What is held down, `\"T 123 G# | 12 Eb\"`. A hand that holds nothing is left empty: `\"| 123\"`."),
+            opt("holes", "string", "What is held down, `\"T 123 G# | 12- Eb\"`. A hand that holds nothing is left empty: `\"| 123\"`. Without it, the basic fingering of the note for its instrument."),
             named("direction", "auto | vertical | horizontal", "How the holes run. Overrides `fingering-diagram.direction`."),
             named("placement", "above | below", "The side of the staff; also set by a `^` or `_` prefix. Overrides `fingering-diagram.placement`."),
         ]).object(),

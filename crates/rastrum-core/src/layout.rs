@@ -7588,27 +7588,44 @@ mod tests {
 
     #[test]
     fn fingering_diagrams_stand_clear_of_the_notes() {
+        // `@` has no shape, so its name shows where the diagram is.
         let keys = |src: &str| -> Vec<(String, f64, f64)> { texts(src, &Options::default()).into_iter().filter(|t| t.role == "fingering-diagram").map(|t| (t.text, t.x, t.y)).collect() };
         // Above the staff and in one line, whatever the height of the notes.
-        let two = "#part(oboe)[ g'2-#fingering-diagram(\"1 G#\") c''-#fingering-diagram(\"1 G#\") ]";
+        let two = "#part(oboe)[ g'2-#fingering-diagram(\"1 @\") c''-#fingering-diagram(\"1 @\") ]";
         let k = keys(two);
         assert_eq!(k.len(), 2);
         assert!(k[0].2 < -2.0 && k[0].2 == k[1].2, "{k:?}");
         assert!(keys(&two.replace("-#", "_#"))[0].2 > 2.0);
         // The lower of two voices has its own below.
-        let k = keys("#part(oboe)[ #voices[ c''1-#fingering-diagram(\"1 G#\") ][ g'1-#fingering-diagram(\"1 F\") ] ]");
-        assert!(k.iter().all(|t| (t.0 == "F") == (t.2 > 0.0)), "{k:?}");
+        let k = keys("#part(oboe)[ #voices[ c''1-#fingering-diagram(\"1 @\") ][ g'1-#fingering-diagram(\"1 %\") ] ]");
+        assert!(k.iter().all(|t| (t.0 == "%") == (t.2 > 0.0)), "{k:?}");
         // Along the staff they need more room, which the notes make.
-        let gap = |part: &str| {
-            let k = keys(&format!("#part({part})[ c''8-#fingering-diagram(\"1 | Eb\") c''-#fingering-diagram(\"1 | Eb\") r4 r2 ]"));
+        let gap = |direction: &str| {
+            let k = keys(&format!("#set fingering-diagram(direction: {direction}) #part(flute)[ c''8-#fingering-diagram(\"1 | @\") c''-#fingering-diagram(\"1 | @\") r4 r2 ]"));
             k[1].1 - k[0].1
         };
-        assert!(gap("flute") > gap("oboe") + 3.0);
-        assert!(gap("flute") > 9.0);
-        let one = "#part(flute)[ c''1-#fingering-diagram(\"T G#\") ]";
-        let (v, h) = (keys(&format!("#set fingering-diagram(direction: vertical) {one}")), keys(one));
-        assert!(h[0].2 == h[1].2 && v[0].2 < v[1].2 - 2.0, "{h:?} {v:?}");
+        assert!(gap("horizontal") > gap("vertical") + 3.0);
+        assert!(gap("horizontal") > 9.0);
         assert!(keys(&format!("#show fingering-diagram: none\n{two}")).is_empty());
+    }
+
+    #[test]
+    fn keys_of_fingering_diagrams_are_drawn() {
+        let ink = |src: &str| {
+            let s = &engrave(src, &Options::default()).unwrap().systems[0].svg;
+            (s.matches("<polygon").count(), s.matches("<ellipse").count())
+        };
+        let none = ink("#part(oboe)[ d'1 ]");
+        // The holes, and the group of the key that is pressed.
+        let d = ink("#part(oboe)[ d'1-#fingering-diagram(\"123 | 123\") ]");
+        assert_eq!((d.0 - none.0, d.1 - none.1), (0, 6));
+        let d = ink("#part(oboe)[ d'1-#fingering-diagram(\"123 | 123 C\") ]");
+        assert_eq!((d.0 - none.0, d.1 - none.1), (3, 6));
+        // Without a text it is the basic fingering of the note as the player
+        // reads it, whatever the score is written at.
+        assert_eq!(ink("#part(clarinet)[ g'1-#fingering-diagram ]"), ink("#part(clarinet)[ g'1-#fingering-diagram(\"RT 12- | ---\") ]"));
+        // A note out of the usual range has none.
+        assert!(engrave("#part(flute)[ c'''1-#fingering-diagram ]", &Options::default()).is_err());
     }
 
     #[test]

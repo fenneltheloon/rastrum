@@ -1836,7 +1836,10 @@ fn read_fingerings(cx: &mut Ctx, parts: &[Part], staves: &mut [Staff], style: &S
                         continue;
                     }
                     let mut problems = vec![];
-                    let fingers = fg::resolve(&pitch_src, &event_src, &fcx, &mut problems);
+                    // The note as its player reads and fingers it, also in a
+                    // score at concert pitch.
+                    let fingered = e.heads.last().map(|h| h.pitch.semitones() - inst.transposition.semis);
+                    let fingers = fg::resolve(&pitch_src, &event_src, fingered, &fcx, &mut problems);
                     for p in problems {
                         let b = if p.error { cx.error(p.span, p.msg).code(E0207) } else { cx.warn(p.span, p.msg).code(W0013) };
                         let _ = b.help(p.help);
