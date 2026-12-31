@@ -9,7 +9,7 @@ score.
 ![The first bars of the Minuet in G for piano, engraved by Rastrum](images/minuet.png)
 
 ````typ
-#import "@preview/rastrum:0.1.0": score
+#import "@preview/rastrum:0.2.0": score
 
 #score(```
 #key(g, major)
@@ -32,7 +32,7 @@ raises it an octave and `,` lowers it. `*` is staccato, `-p` a dynamic, and
 `score` takes the source as a string too, so a score can live in its own file:
 
 ```typ ignore
-#import "@preview/rastrum:0.1.0": score
+#import "@preview/rastrum:0.2.0": score
 
 #score(read("minuet.ras"))
 #score(read("orchestra.ras"), staff-space: 1.2mm, transpose: "concert")
@@ -46,7 +46,7 @@ A score fills the available width and breaks across pages between systems.
 With the `rastrum-blocks` show rule, every `rastrum` raw block becomes a score:
 
 ````typ
-#import "@preview/rastrum:0.1.0": rastrum-blocks
+#import "@preview/rastrum:0.2.0": rastrum-blocks
 #show: rastrum-blocks
 
 ```rastrum
@@ -78,7 +78,7 @@ The music symbols are built in. Titles, lyrics, tempo marks and all other text
 are set in your document's font. To choose another for a score, use `font:`:
 
 ````typ
-#import "@preview/rastrum:0.1.0": score
+#import "@preview/rastrum:0.2.0": score
 
 #score(font: "Libertinus Serif", ```
 #part(violin)[ d4 e f g | a1 ]

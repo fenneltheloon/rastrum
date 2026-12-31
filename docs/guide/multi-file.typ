@@ -259,7 +259,7 @@ keep those in the project to have the same everywhere.
 - `rastrum new --movements` pins the project to the version that creates it. A project without
   a pin is engraved by the version you run.
 - A Typst document pins its version by itself, in
-  `#import "@preview/rastrum:0.1.0"`. It does not read the pin in `rastrum.toml`.
+  `#import "@preview/rastrum:0.2.0"`. It does not read the pin in `rastrum.toml`.
 - Rastrum 0.1.0 came out before pins and cannot read a `rastrum.toml` with one, so a project
   cannot be pinned to it. The versions after it can be fetched.
 

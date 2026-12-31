@@ -41,7 +41,7 @@ scripts/stage-crates.sh --clean                  # remove them again
 
 `rastrum.wasm` goes out as it is committed, so rebuild it
 (`scripts/build-plugin.sh`) before a release if the engraver changed since.
-crates.io takes at most 10 MB per crate; `rastrum-cli` is about 6.3 MB
+crates.io takes at most 10 MB per crate; `rastrum-cli` is about 9 MB
 compressed, most of it fonts.
 
 = The README's pictures
@@ -55,8 +55,8 @@ cargo build --release -p rastrum-cli
 scripts/readme-images.sh
 ```
 
-Its quick start has a note on what the latest release lacks. Remove or update
-the note with each release. The website's page of downloads says the same when a release
+If the README describes something that the latest release lacks, put a note in its
+quick start, and remove it with the next release. The website's page of downloads says the same when a release
 has no desktop editor (`website/build.py`).
 
 = Making a release
@@ -65,8 +65,15 @@ has no desktop editor (`website/build.py`).
   version in the `rastrum-core`, `rastrum-ide` and `rastrum-cli` entries of
   `[workspace.dependencies]`, and in `typst/rastrum/typst.toml`. Everything
   that shows how to import the package names its version too:
-  `git grep "rastrum:0.1.0"` finds those places. The CLI needs no change: it
+  `git grep "rastrum:0.2.0"` finds those places. The CLI needs no change: it
   takes the version from `typst.toml`.
+
++ Rehearse it: run the #emph[Release] workflow by hand from the Actions tab on the
+  branch with the new version. Give the tag, such as `v0.2.0`, the branch as the
+  commit, and turn on `rehearse`. It builds, installs and tests everything on all six
+  systems, which nothing else does before a release, and makes no tag and no
+  release. Run #emph[Publish to crates.io] on the branch too, for a dry run. A
+  crate that is published cannot be replaced, so find mistakes here.
 
 + Merge that to `main`, then tag it: `git tag v0.2.0 && git push origin v0.2.0`.
 
@@ -152,13 +159,14 @@ itself, so what is out has to go on working for both:
   may be added to, but none may change or go away.
 
 `scripts/try-install.sh` makes such a release on your own computer out of what
-`package.sh` built, and installs from it with cargo out of reach. The
+`package.sh` built, and installs from it with cargo out of reach. It also
+fetches a version from it, as for a #cross-link("/guide/multi-file.typ")[project pinned to one]. The
 #emph[Desktop editor] workflow runs it: on each system for a release, and on
 Linux for a pull request. The variable `RASTRUM_RELEASES` tells
 the scripts and the installer to use another address than GitHub's.
 
 Installers that are not from a release, such as a pull request's, have the
-commit in their version: `0.1.0-dev-7fc5109`.
+commit in their version: `0.2.0-dev-7fc5109`.
 
 = The desktop editor's installers
 <the-desktop-editors-installers>
@@ -167,7 +175,7 @@ them for each release, and for each pull request that changes the editor, the
 installer or their packaging, as artifacts of its run. A release gets them for
 all six systems, and everything else, `main` included, for Linux (x86-64) only.
 So a mistake that only shows on macOS or Windows is not found before the
-release: its workflow then stops without making the release. On each system it tests the editor, makes the
+release, unless the release is #link(<making-a-release>)[rehearsed]: its workflow then stops without making the release. On each system it tests the editor, makes the
 installer with `crates/rastrum-editor/packaging/package.sh`, installs it, opens
 a score and keeps a picture of it (`packaging/try.sh`). Only a release's are built with
 link-time optimization, which makes them smaller. The others use

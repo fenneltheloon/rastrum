@@ -2,7 +2,7 @@
 //
 // Quick start:
 //
-//   #import "@preview/rastrum:0.1.0": score
+//   #import "@preview/rastrum:0.2.0": score
 //   #score(```rastrum
 //     #key(G)
 //     #time(3/4)

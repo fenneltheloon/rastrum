@@ -4,7 +4,7 @@
 #show: book-page.with(title: "Typst package")
 
 ```typst
-#import "@local/rastrum:0.1.0": score, rastrum-blocks
+#import "@local/rastrum:0.2.0": score, rastrum-blocks
 ```
 
 `@local` is the package as you #cross-link("/getting-started/installation.typ", reference: <the-typst-package>)[installed it yourself].
@@ -112,7 +112,7 @@ A complete standalone document: page setup from the style, title block and
 music. Use it as the whole content of a `.typ` file:
 
 ```typst
-#import "@local/rastrum:0.1.0": score-document
+#import "@local/rastrum:0.2.0": score-document
 #score-document(read("score.ras"), paper: "us-letter", style: ("condense.enabled": true))
 ```
 
@@ -132,7 +132,7 @@ its own page setup, title block and page numbers. The score's `#set part(…)`
 settings apply, and each part shows its #cross-link("/guide/cues.typ")[cues].
 
 ```typst
-#import "@local/rastrum:0.1.0": part-scores
+#import "@local/rastrum:0.2.0": part-scores
 #part-scores(read("score.ras"), loader: path => read(path), paper: "a4")
 #part-scores(read("score.ras"), loader: path => read(path), parts: ("oboe", "horn1"))
 ```
@@ -156,7 +156,7 @@ built-in Typst or an installed one; use `booklet` for a PDF written another
 way, such as a Typst document of your own.
 
 ```typst
-#import "@local/rastrum:0.1.0": booklet
+#import "@local/rastrum:0.2.0": booklet
 #booklet(read("horn.pdf", encoding: none), pages: 6)
 ```
 

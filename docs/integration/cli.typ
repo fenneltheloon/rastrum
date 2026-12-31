@@ -21,7 +21,7 @@ built-in Typst compiler. The output format follows the extension of `-o`, or
 `-o score.mid` a #cross-link("/integration/midi.typ")[MIDI] file.
 
 `compile` also accepts `.typ` documents. The Rastrum package is available to
-them as `@local/rastrum:0.1.0`. `--root` sets the project root for Typst's file
+them as `@local/rastrum:0.2.0`. `--root` sets the project root for Typst's file
 access.
 
 ```sh

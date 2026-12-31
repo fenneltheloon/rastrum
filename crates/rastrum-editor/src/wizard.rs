@@ -468,21 +468,23 @@ mod tests {
 
     #[test]
     fn the_files_suit_the_score_until_chosen() {
-        let mut w = Wizard::new(Some("/open".into()), "/projects".into(), None);
+        // A full path starts with a drive on Windows.
+        let at = |path: &str| PathBuf::from(if cfg!(windows) { format!("C:{path}") } else { path.into() });
+        let mut w = Wizard::new(Some(at("/open")), at("/projects"), None);
         after(&mut w, [Message::Text("pf".into()), Message::Title("Song: 1".into())]);
-        assert_eq!((w.shape(), w.target()), (Files::One, Ok("/open/Song- 1.ras".into())));
+        assert_eq!((w.shape(), w.target()), (Files::One, Ok(at("/open/Song- 1.ras"))));
         after(&mut w, [Message::AddMovement]);
-        assert_eq!((w.shape(), w.target()), (Files::Movements, Ok("/projects/Song- 1".into())));
+        assert_eq!((w.shape(), w.target()), (Files::Movements, Ok(at("/projects/Song- 1"))));
         after(&mut w, [Message::Text("2222 2200 timp str".into())]);
         assert_eq!(w.shape(), Files::Players);
         after(&mut w, [Message::RemoveMovement(0), Message::Shape(Files::One), Message::FileName("a/b".into())]);
         assert!(w.setup.movements.is_empty() && w.target().is_err());
         after(&mut w, [Message::FileName("b".into()), Message::Place("near".into())]);
         assert!(w.target().is_err());
-        assert_eq!(Wizard::new(None, "/p".into(), Some(Path::new("/x/empty.ras"))).target(), Ok("/x/empty.ras".into()));
-        let mut w = Wizard::new(None, "/p".into(), Some(Path::new("/x/empty.ras")));
+        assert_eq!(Wizard::new(None, at("/p"), Some(&at("/x/empty.ras"))).target(), Ok(at("/x/empty.ras")));
+        let mut w = Wizard::new(None, at("/p"), Some(&at("/x/empty.ras")));
         after(&mut w, [Message::Title("Trio".into()), Message::Shape(Files::Players)]);
-        assert_eq!(w.target(), Ok("/p/Trio".into()));
+        assert_eq!(w.target(), Ok(at("/p/Trio")));
     }
 
     #[test]

@@ -170,7 +170,7 @@ its text. Its fence has four backticks, as it holds one with three:
 
 `````text
 ````typst
-#import "@local/rastrum:0.1.0": *
+#import "@local/rastrum:0.2.0": *
 #show: rastrum-blocks
 
 Begin every trill on the note above:

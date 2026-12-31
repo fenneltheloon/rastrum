@@ -4602,7 +4602,7 @@ checksum = "29c02dfcabcb2d496f41c9cdf9d5a33e115455225c68012e1a98f589e04dbffd"
 
 [[package]]
 name = "rastrum-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "crossbeam-channel",
@@ -4631,7 +4631,7 @@ dependencies = [
 
 [[package]]
 name = "rastrum-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "comemo",
  "miniz_oxide 0.8.9",
@@ -4645,7 +4645,7 @@ dependencies = [
 
 [[package]]
 name = "rastrum-editor"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "dirs",
  "fontdb",
@@ -4671,7 +4671,7 @@ dependencies = [
 
 [[package]]
 name = "rastrum-ide"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rastrum-core",
  "serde",
@@ -4680,7 +4680,7 @@ dependencies = [
 
 [[package]]
 name = "rastrum-install"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "dirs",
@@ -4692,7 +4692,7 @@ dependencies = [
 
 [[package]]
 name = "rastrum-plugin"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rastrum-core",
  "serde",
@@ -4702,7 +4702,7 @@ dependencies = [
 
 [[package]]
 name = "rastrum-web"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rastrum-cli",
  "rastrum-core",

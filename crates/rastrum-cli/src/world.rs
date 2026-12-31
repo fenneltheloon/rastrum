@@ -228,7 +228,7 @@ impl RWorld {
 }
 
 /// How a Typst file is named in diagnostics: its path, with the package for
-/// package files (`@local/rastrum:0.1.0/lib.typ`).
+/// package files (`@local/rastrum:0.2.0/lib.typ`).
 fn file_name(id: FileId) -> String {
     let rooted = id.get();
     let path = rooted.vpath().get_with_slash().trim_start_matches('/').to_string();
