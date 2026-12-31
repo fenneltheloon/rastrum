@@ -249,7 +249,7 @@ pub struct Head {
     /// The percussion instrument it was written as, by the first of its
     /// names in [`instruments::DRUMS`] or [`instruments::HAND_DRUMS`].
     pub drum: Option<&'static str>,
-    /// How its harmonic is played, once worked out (see [`crate::harmonics`]).
+    /// How its harmonic is played, once worked out (see `crate::harmonics`).
     pub harm: Option<Box<crate::harmonics::Harmonic>>,
     /// Written as a fret (`5v3`): its pitch is a place on a string.
     pub from_tab: bool,
