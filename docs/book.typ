@@ -23,6 +23,7 @@
   language: "en",
   summary: [
     #prefix-chapter("introduction.typ")[Introduction]
+    #prefix-chapter("why-rastrum.typ")[Why Rastrum]
     = Getting started
     - #chapter("getting-started/installation.typ")[Installation]
     - #chapter("getting-started/first-score.typ")[Your first score]

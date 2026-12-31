@@ -171,6 +171,7 @@ shiroa serve --root . --mode static-html --font-path assets/fonts docs
 
 On GitHub, these pages show their source:
 
+- **Read the motivation**: [why Rastrum](docs/why-rastrum.typ), and what it owes to LilyPond
 - **Learn the language**: [notes](docs/guide/notes.typ), [pitch](docs/guide/pitch.typ), [parts, staves and voices](docs/guide/parts.typ), [lyrics](docs/guide/lyrics.typ), or the whole [syntax on one page](docs/reference/syntax.typ)
 - **Change the look**: [the style system](docs/layout/style.typ), [paper sizes](docs/layout/pages.typ), [fonts](docs/layout/text.typ)
 - **Write for ensembles**: [part scores](docs/layout/parts.typ), [condensed scores](docs/layout/condensing.typ), [projects of many files](docs/guide/multi-file.typ)

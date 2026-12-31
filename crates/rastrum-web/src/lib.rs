@@ -47,6 +47,8 @@ pub enum Request {
     /// Completions; `typed` and `open` as [`list::suggest`] takes them,
     /// `asked` for a list that was asked for by its shortcut.
     Complete { text: String, at: usize, typed: Option<String>, open: bool, asked: bool },
+    /// The templates offered while the score has no music.
+    Templates,
     /// Documentation of what is at a place.
     Hover { text: String, at: usize },
 }
@@ -93,6 +95,7 @@ impl State {
             Request::Check { text } => self.check(&text),
             Request::Highlight { text } => self.colours.update(&text),
             Request::Complete { text, at, typed, open, asked } => self.complete(&text, at, typed.as_deref(), open, asked),
+            Request::Templates => templates(),
             Request::Hover { text, at } => self.hover(&text, at),
         };
         (value, vec![])
@@ -117,7 +120,7 @@ impl State {
                         json!({ "id": id, "width": width, "height": height, "svg": svg })
                     })
                     .collect();
-                json!({ "pages": list, "guide": compiled.no_music(), "millis": compiled.millis })
+                json!({ "pages": list, "empty": compiled.no_music().is_some(), "millis": compiled.millis })
             }
         };
         (value, bytes)
@@ -131,6 +134,8 @@ impl State {
         let problems: Vec<Value> = checked
             .problems()
             .into_iter()
+            // No music: the page offers templates instead.
+            .filter(|p| p.code != rastrum_core::codes::W0023)
             .map(|p| {
                 let fixes: Vec<Value> = p.fixes.iter().map(|f| json!({ "title": f.title, "range": units.range(f.range.clone()), "text": f.replacement })).collect();
                 let severity = match p.severity {
@@ -155,9 +160,7 @@ impl State {
         let at = units.byte(at);
         let found = if asked { list::list(text, at, &self.parts) } else { list::suggest(text, at, typed, open, &self.parts) };
         let items = found.map(|l| l.items).unwrap_or_default().into_iter().map(|c| {
-            let (insert, stops) = if c.snippet { list::expand(&c.insert) } else { (c.insert, vec![]) };
-            let inner = Units::new(&insert);
-            let stops: Vec<Value> = stops.into_iter().map(|r| inner.range(r)).collect();
+            let (insert, stops) = if c.snippet { snippet(&c.insert) } else { (c.insert, vec![]) };
             json!({ "label": c.label, "kind": c.kind, "detail": c.detail, "doc": c.doc, "insert": insert, "stops": stops, "replace": units.range(c.replace) })
         });
         items.collect()
@@ -173,6 +176,22 @@ impl State {
     }
 }
 
+/// A snippet as plain text, and the places to fill in.
+fn snippet(snippet: &str) -> (String, Vec<Value>) {
+    let (text, stops) = list::expand(snippet);
+    let units = Units::new(&text);
+    let stops = stops.into_iter().map(|r| units.range(r)).collect();
+    (text, stops)
+}
+
+fn templates() -> Value {
+    let all = rastrum_ide::templates::TEMPLATES.iter().map(|t| {
+        let (insert, stops) = snippet(t.snippet);
+        json!({ "title": t.title, "doc": t.doc, "insert": insert, "stops": stops })
+    });
+    all.collect()
+}
+
 /// A range as the page takes it.
 type Span = Range<usize>;
 
@@ -180,12 +199,16 @@ type Span = Range<usize>;
 mod tests {
     use super::*;
 
+    /// The text of the score is the same for all threads.
+    static SCORE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     fn ask(request: Value) -> Answer {
         answer(serde_json::from_value(request).unwrap())
     }
 
     #[test]
     fn compiles_checks_and_exports_a_score() {
+        let _turn = SCORE.lock().unwrap_or_else(|e| e.into_inner());
         let text = "// Grüße 𝄞\n#part(flute)[ c4 d e f ]\n#part(cello)[ c1 ]\n";
         let at = |s: &str| text[..text.find(s).unwrap()].encode_utf16().count();
         let (v, svg) = ask(json!({ "op": "compile", "text": text, "known": [] }));
@@ -208,6 +231,25 @@ mod tests {
         assert_eq!(p["range"], json!([at("d e"), at("d e") + 8]));
         assert_eq!(p["fixes"][0]["text"], "staccato");
         assert_eq!(v["parts"], json!(["flute", "cello"]));
+    }
+
+    #[test]
+    fn a_score_without_music_gets_templates_and_no_warning() {
+        let _turn = SCORE.lock().unwrap_or_else(|e| e.into_inner());
+        for text in ["", "#set info(title: [Duo])\n"] {
+            assert_eq!(ask(json!({ "op": "compile", "text": text, "known": [] })).0["empty"], true);
+            assert_eq!(ask(json!({ "op": "check", "text": text })).0["problems"], json!([]));
+        }
+        let (all, _) = ask(json!({ "op": "templates" }));
+        assert_eq!(all.as_array().unwrap().len(), rastrum_ide::templates::TEMPLATES.len());
+        for t in all.as_array().unwrap() {
+            let text = t["insert"].as_str().unwrap();
+            let (v, _) = ask(json!({ "op": "compile", "text": text, "known": [] }));
+            assert_eq!((&v["empty"], &v["error"]), (&json!(false), &Value::Null), "{text}");
+            // What Tab comes to first is the title.
+            let start = t["stops"][0][0].as_u64().unwrap() as usize;
+            assert!(text[..start].ends_with("title: ["), "{text}");
+        }
     }
 
     #[test]
