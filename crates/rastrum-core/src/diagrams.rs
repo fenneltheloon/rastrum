@@ -4,7 +4,7 @@
 //! the top of the instrument: the keys and holes of the left hand, a `|`, and
 //! those of the right. It is the notation of the Woodwind Fingering Guide
 //! (wfg.woodwind.org), whose arrangement of the keys the diagrams follow too.
-//! Without a text, a note has its basic fingering ([`basic`]).
+//! Without a text, a note has its basic fingering (`basic`).
 //!
 //! The instrument decides which holes there are and which keys, as it does for
 //! the rest of fingering (see [`crate::fingering`]).
