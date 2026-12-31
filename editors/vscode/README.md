@@ -9,7 +9,7 @@ Everything for writing Rastrum scores in VS Code, from the `rastrum` language se
 - inlay hints: bar numbers, and optionally pitches and carried-over durations (`rastrum.inlayHints.*`);
 - the outline, folding, go to definition and references for variables and part labels, links to included files;
 - a live preview beside the editor: click a note to jump to its source; the preview follows the cursor (`rastrum.preview.followCursor`) and, optionally, the editor follows the preview's scrolling (`rastrum.preview.syncScroll`);
-- the project's `rastrum.toml`: its main file, output folder, layouts and fonts are used for errors, the preview and exports, and a change to it applies at once;
+- the project's `rastrum.toml`: its main file, output folder, layouts and fonts are used for errors, the preview and exports, and a change to it applies at once. A project pinned to another version of Rastrum is served by that version, which is fetched the first time;
 - errors, hints and the preview only when you save, if you prefer (`"rastrum.updateOn": "save"`; auto save does not count);
 - buttons in the editor's title bar: **Preview**, **Export** (PDF, SVG, PNG, MusicXML, MIDI, full score and parts) and **Profile**;
 - **Rastrum: Import MusicXML or MIDI…**, also in the menu of such a file in the explorer.

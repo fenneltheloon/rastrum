@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use rastrum_core::named_layout::{self, NamedLayout, NamedLayouts, SCORE};
 
-use crate::{overlay, plain_opts, typeset_ras, watch, Args, Project};
+use crate::{overlay, plain_opts, typeset_ras, versions, watch, Args, Project};
 
 /// The layout the arguments ask for: the one of `--layout`; else of `--part`,
 /// the layout named after that player or the one with a part score for each;
@@ -127,16 +127,10 @@ pub fn template(def: &NamedLayout) -> &str {
 /// An error if the project is pinned (`[project] rastrum`) to a version that
 /// this is not.
 pub fn version_problem(pin: &str) -> Option<String> {
-    let have = env!("CARGO_PKG_VERSION");
-    let numbers: Vec<&str> = pin.split('.').collect();
-    if numbers.len() > 3 || numbers.iter().any(|n| n.is_empty() || !n.chars().all(|c| c.is_ascii_digit())) {
-        return Some(format!("`rastrum` is a version, such as `{have}`, or the start of one, not `{pin}`"));
+    if !versions::is_pin(pin) {
+        return Some(format!("`rastrum` is a version, such as `{}`, or the start of one, not `{pin}`", versions::OWN));
     }
-    if have.split(['.', '-']).zip(&numbers).all(|(h, n)| h == *n) {
-        return None;
-    }
-    let whole = if numbers.len() == 3 { format!(" (`cargo install rastrum-cli --version {pin}`)") } else { String::new() };
-    Some(format!("this project is for Rastrum {pin}, and this is Rastrum {have}, which may engrave it differently: use that version{whole}, change `rastrum` under [project], or add `--any-version` to try"))
+    (!versions::right_for(pin)).then(|| versions::mismatch(pin))
 }
 
 /// Remember the project's layouts. An error if `--layout` names none of them.
@@ -164,6 +158,13 @@ pub fn no_project(args: Args) -> Result<Args, String> {
 pub fn reload(args: &mut Args) -> Result<(), String> {
     let Some(config) = args.config.clone() else { return Ok(()) };
     watch::depend_on([config.clone()]);
+    // Pinned to another version while `watch` or `preview` runs.
+    if args.strict_version && !args.any_version && args.cmd != "migrate" {
+        let pin = crate::versions::pin_of(config.parent().unwrap_or(Path::new("."))).map(|(_, pin)| pin);
+        if let Some(problem) = pin.as_deref().and_then(version_problem) {
+            return Err(format!("{}: {problem}: start this command again", config.display()));
+        }
+    }
     match crate::find_config(config.parent().unwrap_or(Path::new(".")))? {
         Some((_, cfg)) => set(args, config, cfg.layouts),
         None => Ok(()),
@@ -323,7 +324,7 @@ mod tests {
         let have = env!("CARGO_PKG_VERSION");
         assert_eq!(version_problem(have), None);
         assert_eq!(version_problem(have.rsplit_once('.').unwrap().0), None);
-        assert!(version_problem("99.1.2").unwrap().contains("--version 99.1.2"));
+        assert!(version_problem("99.1.2").unwrap().contains("for Rastrum 99.1.2"));
         assert!(version_problem("latest").unwrap().contains("is a version"));
         let toml = "[project]\nmain = \"score.ras\"\nrastrum = \"99.0\"\n";
         let dir = project("pin", toml);

@@ -123,7 +123,8 @@ in D major an old `f` becomes `fn`, an old `f#` becomes `f` (so that it does not
 print a cautionary), and an old `fn`,
 which always printed its natural, becomes `fn!`. It converts the main file and
 every file it includes, in the full score and the part scores. Run it once
-only, since the rewritten file is read the new way. See
+only, since the rewritten file is read the new way. (A project that is pinned to a version is
+newer than this rule: there, `migrate` moves it to the version you run.) See
 #cross-link("/integration/cli.typ", reference: <rastrum-migrate>)[`rastrum migrate`].
 
 A bar that writes one note both on its own and with the key's own accidental

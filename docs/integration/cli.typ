@@ -163,9 +163,9 @@ In a folder with a `rastrum.toml` (or below one), `compile`, `build`, `parts`,
 `check`, `migrate`, `engrave` and `svg` need no input file: they use the main file it
 names. Compiling a file that the main file includes engraves it in context,
 as that movement or that part of that movement. `[layouts.<name>]` tables define
-the scores and part scores that `build` writes and `--layout` picks from. `rastrum = "0.1.0"`
-#cross-link("/guide/multi-file.typ", reference: <pinning-the-version>)[pins the version], and
-`--any-version` goes on with another. `build` and `parts` write to
+the scores and part scores that `build` writes and `--layout` picks from. `rastrum = "0.2.0"`
+#cross-link("/guide/multi-file.typ", reference: <pinning-the-version>)[pins the version]: another
+`rastrum` fetches that one and has it run the command, unless given `--any-version`. `build` and `parts` write to
 the project's `output` folder. See
 #cross-link("/guide/multi-file.typ", reference: <the-project-file>)[Multi-file projects].
 
@@ -219,8 +219,34 @@ code.
 Writes all systems stacked into one standalone SVG with embedded text. No page
 is involved: this is the quickest way to get an image of some music.
 
+= `rastrum versions`
+<rastrum-versions>
+The versions fetched for projects that are #cross-link("/guide/multi-file.typ", reference: <pinning-the-version>)[pinned] to them.
+
+```sh
+rastrum versions                  # list them
+rastrum versions fetch            # the one this folder's project asks for
+rastrum versions fetch 0.2        # the newest 0.2, even if there is one already
+rastrum versions remove 0.2.0
+```
+
+They are fetched when they are needed; `fetch` does it ahead, before working without a network. Each
+is a folder in `~/.local/share/rastrum/versions` on Linux,
+`~/Library/Application Support/rastrum/versions` on macOS and
+`%LOCALAPPDATA%\rastrum\versions` on Windows, or in the folder that `RASTRUM_VERSIONS` names. The
+download needs `curl` or `wget` and is checked against the release's checksums.
+
+`new`, `migrate`, `mdbook` and `versions` always run in the version you call. Every other
+command, `rastrum style` and `rastrum explain` included, runs in the version that the project asks
+for.
+
 = `rastrum migrate`
 <rastrum-migrate>
+In a project that is pinned to an older version, moves it to this one: the pin, and what no longer
+works with it. `--dry-run` shows the changes. See
+#cross-link("/guide/multi-file.typ", reference: <moving-to-a-newer-version>)[Moving to a newer version].
+
+Without a pin, it converts the notes of a very old score.
 Note names follow the key signature (see
 #cross-link("/guide/pitch.typ")[Pitch, octaves and accidentals]). Before that, a letter on
 its own was always natural. `rastrum migrate` converts a score written the old

@@ -4616,6 +4616,7 @@ dependencies = [
  "resvg 0.47.0",
  "serde",
  "serde_json",
+ "sha2",
  "syntect",
  "toml",
  "toml_edit 0.22.27",

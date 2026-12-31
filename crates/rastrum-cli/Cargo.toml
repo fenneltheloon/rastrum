@@ -40,6 +40,8 @@ rastrum-ide.workspace = true
 resvg = { version = "0.47", default-features = false, features = ["raster-images"], optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.157"
+# Checks the releases of other versions that it downloads.
+sha2 = "0.10"
 toml = "0.8"
 # Tells where a mistake in rastrum.toml is written.
 toml_edit = "0.22"

@@ -163,7 +163,7 @@ package and fonts are one WebAssembly file.
   columns: 2,
   table.header([Folder], [What it holds]),
   [`crates/rastrum-core`], [The engine. Its build script extracts Bravura's glyph outlines from `assets/bravura`.],
-  [`crates/rastrum-cli`], [The `rastrum` command: compiling, watching, the live preview and the language server.],
+  [`crates/rastrum-cli`], [The `rastrum` command: compiling, watching, the live preview and the language server. For a project pinned to another version, `versions.rs` fetches that release and runs it in the place of this one, `lsp_versions.rs` passes it the editor's messages, and `engine.rs` has it work for the desktop editor (as `rastrum session`). `migrate.rs` moves a project to this version.],
   [`crates/rastrum-ide`], [Completion, hovers, hints and navigation, independent of any editor.],
   [`crates/rastrum-plugin`], [The WebAssembly plugin. It also checks a score's Typst code with Typst's own parser, since a package cannot catch the errors of `eval`. `scripts/build-plugin.sh` builds it into the package.],
   [`crates/rastrum-editor`], [The desktop editor, built with #link("https://iced.rs")[iced]. It uses `rastrum-cli` as a library (its `session` module) to compile and to draw the pages (from their SVG, as PNG files are), and `rastrum-ide` for completion and the rest, in the same process. It keeps its own panics (`report.rs`) for the bug reports it helps to write; `.github/ISSUE_TEMPLATE/bug_report.md` labels them.],

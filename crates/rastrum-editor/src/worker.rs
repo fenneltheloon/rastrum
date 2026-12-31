@@ -20,12 +20,16 @@ pub struct Request {
 pub enum Done {
     Checked(PathBuf, Option<Arc<Checked>>),
     Compiled(PathBuf, View, Compiled),
+    /// Another version of Rastrum is being fetched for the project; empty
+    /// when that is over.
+    Fetching(String),
 }
 
 impl std::fmt::Debug for Done {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Done::Checked(p, _) => write!(f, "Checked({})", p.display()),
+            Done::Fetching(what) => write!(f, "Fetching({what})"),
             Done::Compiled(p, v, _) => write!(f, "Compiled({}, {v:?})", p.display()),
         }
     }
@@ -46,12 +50,19 @@ pub fn start() -> (std::sync::mpsc::Sender<Request>, mpsc::UnboundedReceiver<Don
             while let Ok(newer) = rx.recv_timeout(PAUSE) {
                 req = newer;
             }
+            let fetching = session::to_fetch(&req.path);
+            if let Some(what) = &fetching {
+                let _ = out.unbounded_send(Done::Fetching(what.clone()));
+            }
             let checked = guarded(|| session::check(&req.path)).ok().flatten().map(Arc::new);
+            if fetching.is_some() {
+                let _ = out.unbounded_send(Done::Fetching(String::new()));
+            }
             if out.unbounded_send(Done::Checked(req.path.clone(), checked)).is_err() {
                 return;
             }
             for view in &req.views {
-                let compiled = guarded(|| session::compile(&req.path, view)).unwrap_or_else(|e| Compiled { main: req.path.clone(), pages: Err(e), map: None, millis: 0.0 });
+                let compiled = guarded(|| session::compile(&req.path, view)).unwrap_or_else(|e| Compiled::failed(req.path.clone(), e));
                 let _ = out.unbounded_send(Done::Compiled(req.path.clone(), view.clone(), compiled));
             }
             session::evict(req.views.len());

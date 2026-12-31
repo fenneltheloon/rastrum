@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use clap::{ArgMatches, Args as ClapArgs, CommandFactory, FromArgMatches, Parser, Subcommand};
 use serde_json::{Map, Value};
 
+use crate::versions::Action;
 use crate::Args;
 
 const PROJECTS: &str = "\
@@ -14,7 +15,7 @@ Projects:
     [project]
     main = \"score.ras\"          the main file
     output = \"build/\"           where build and parts write (optional)
-    rastrum = \"0.1.0\"            the version it is for (optional)
+    rastrum = \"0.2.0\"            the version that engraves it (optional)
     [fonts]
     paths = [\"fonts/\"]          font folders or files, relative to rastrum.toml
     ignore-system = false
@@ -60,7 +61,8 @@ struct Global {
     /// Typst runs `typst` from PATH by default)
     #[arg(long, global = true, value_name = "PATH")]
     typst: Option<PathBuf>,
-    /// Go on with a project whose rastrum.toml is for another version of Rastrum
+    /// Use this rastrum for a project whose rastrum.toml asks for another
+    /// version, rather than fetch that version and run it
     #[arg(long, global = true)]
     any_version: bool,
     /// Colour diagnostics (auto: when writing to a terminal and NO_COLOR is unset)
@@ -234,11 +236,12 @@ enum Cmd {
         #[command(flatten)]
         score: Score,
     },
-    /// Rewrite a score from before note names followed the key (run it once per file)
+    /// Move a project that is pinned to an older version to this one
+    #[command(after_help = "Changes the version in rastrum.toml, fixes what this version reads otherwise, and\ngives Typst packages that no longer work a newer version. Without a version in\nrastrum.toml, converts a score from before note names followed the key: run that\nonce per file.")]
     Migrate {
         #[command(flatten)]
         input: Input,
-        /// Count the notes that would change, without writing anything
+        /// Show what would change, without writing anything
         #[arg(long)]
         dry_run: bool,
         #[command(flatten)]
@@ -253,6 +256,9 @@ enum Cmd {
     },
     /// Language server over standard input and output, with the live preview
     Lsp,
+    /// Work for a desktop editor of another version, over standard input and output
+    #[command(hide = true)]
+    Session,
     /// Print the raw engraving as JSON
     Engrave {
         #[command(flatten)]
@@ -266,9 +272,30 @@ enum Cmd {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true, hide = true)]
         args: Vec<String>,
     },
+    /// List the versions of Rastrum fetched for projects that ask for them
+    Versions {
+        #[command(subcommand)]
+        action: Option<VersionsAction>,
+    },
     /// Print the version
     #[command(hide = true)]
     Version,
+}
+
+#[derive(Subcommand, Debug)]
+enum VersionsAction {
+    /// Download a version now, to work without a network later
+    Fetch {
+        /// The version, such as 0.2.0, or 0.2 for the newest that starts so
+        /// (default: the one this folder's project asks for)
+        #[arg(value_name = "VERSION")]
+        wanted: Option<String>,
+    },
+    /// Delete a version that was fetched
+    Remove {
+        #[arg(value_name = "VERSION")]
+        unwanted: String,
+    },
 }
 
 /// The input file, optional in a project.
@@ -509,7 +536,14 @@ pub fn parse_args(argv: impl IntoIterator<Item = String>) -> Result<Args, clap::
             a.force = force;
         }
         Cmd::Mdbook { args } => a.query = args.first().cloned(),
-        Cmd::Lsp | Cmd::Version => {}
+        Cmd::Versions { action } => {
+            a.versions = match action {
+                None => Action::List,
+                Some(VersionsAction::Fetch { wanted }) => Action::Fetch(wanted),
+                Some(VersionsAction::Remove { unwanted }) => Action::Remove(unwanted),
+            }
+        }
+        Cmd::Lsp | Cmd::Session | Cmd::Version => {}
     }
     Ok(a)
 }

@@ -26,9 +26,19 @@ pub const MIN_VERSION: (u32, u32) = (0, 15);
 
 static CONFIGURED: OnceLock<Option<PathBuf>> = OnceLock::new();
 
+/// Whether it was `--typst` that named it.
+static ASKED_FOR: OnceLock<bool> = OnceLock::new();
+
+/// Whether this command line names the Typst to run: that goes before the one
+/// that a project's pinned version has built in.
+pub fn asked_for() -> bool {
+    ASKED_FOR.get().copied().unwrap_or(false)
+}
+
 /// Set the Typst to run: `--typst`, else `RASTRUM_TYPST`. Call once, before
 /// the first compilation.
 pub fn configure(flag: Option<PathBuf>) {
+    let _ = ASKED_FOR.set(flag.is_some());
     let env = std::env::var_os("RASTRUM_TYPST").filter(|v| !v.is_empty()).map(PathBuf::from);
     let _ = CONFIGURED.set(flag.or(env));
 }

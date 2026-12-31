@@ -139,8 +139,18 @@ scripts/github-release.sh v0.2.0 dist --dry-run
 `install.sh` and the installer find the files through the latest release's
 `SHA256SUMS.txt`: it has their names, which hold the version, and the checksums.
 So changing the names, or `scripts/system-name.sh`, needs the same change in
-`install.sh`, `install.ps1`, `crates/rastrum-install/src/release.rs` and
-`website/build.py`.
+`install.sh`, `install.ps1`, `crates/rastrum-install/src/release.rs`,
+`crates/rastrum-cli/src/versions.rs` and `website/build.py`.
+
+Every Rastrum fetches the release that a project is
+#cross-link("/guide/multi-file.typ", reference: <pinning-the-version>)[pinned to], older or newer than
+itself, so what is out has to go on working for both:
+
+- Never delete a release, or its `SHA256SUMS.txt` and `rastrum-cli-…` files, and never replace them with
+  another program. Changing the names of these files leaves new releases out of reach of all older versions.
+- The messages between the desktop editor and `rastrum session` (`crates/rastrum-cli/src/engine.rs`)
+  may be added to, but none may change or go away.
+
 `scripts/try-install.sh` makes such a release on your own computer out of what
 `package.sh` built, and installs from it with cargo out of reach. The
 #emph[Desktop editor] workflow runs it: on each system for a release, and on

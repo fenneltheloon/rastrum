@@ -6,18 +6,27 @@
 //! reads them from there before the disk, so it all follows unsaved text.
 //! [`check`] finds what is wrong, [`compile`] lays out the pages of a
 //! [`View`] and keeps where everything on them is written, and [`export`]
-//! writes files. All of it uses the project's `rastrum.toml`.
+//! writes files. All of it uses the project's `rastrum.toml`. For a project
+//! that is pinned to another version of Rastrum, that version does all this
+//! in a process of its own (see `engine`), and what it finds has the same
+//! types here.
 
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-pub use crate::project::{create as create_project, Checked};
-pub use crate::srcmap::{Jump, PageBox, SourceMap};
+pub use crate::engine::serve;
+pub use crate::project::create as create_project;
+pub use crate::srcmap::{Jump, PageBox};
+use crate::engine;
+use crate::project::Checked as OwnChecked;
+use crate::srcmap::SourceMap as OwnMap;
 use crate::overlay::{self, Side};
 use crate::project::{project_args, project_args_for};
 use crate::Args;
+use rastrum_core::analysis::EventInfo;
 use rastrum_core::Severity;
+use serde::{Deserialize, Serialize};
 
 /// Set the process up. Call it once, first.
 pub fn init() {
@@ -39,7 +48,15 @@ pub fn bundled_fonts() -> impl Iterator<Item = Vec<u8>> {
 
 /// Set the text of an open file, or with `None` forget it.
 pub fn set_text(path: &Path, text: Option<String>) {
-    overlay::set(path, text);
+    overlay::set(path, text.clone());
+    engine::set_text(path, text);
+}
+
+/// What to tell the user when the project a file is in needs a version of
+/// Rastrum that has to be fetched first: [`check`], [`compile`] and
+/// [`export`] wait for that.
+pub fn to_fetch(path: &Path) -> Option<String> {
+    engine::to_fetch(path).map(|pin| format!("Fetching Rastrum {pin}, which this project asks for…"))
 }
 
 /// The text of a file: as it is open, else from the disk.
@@ -54,20 +71,25 @@ pub fn project_files(path: &Path) -> (Vec<PathBuf>, Vec<String>) {
 }
 
 /// A fix the compiler suggests: put `replacement` at `range`.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Fix {
     pub title: String,
     pub range: Range<usize>,
     pub replacement: String,
 }
 
+/// (By this name, serde does not take it for text to borrow.)
+type Code = &'static str;
+
 /// An error, a warning or a note about a file.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Problem {
     pub path: PathBuf,
+    #[serde(deserialize_with = "engine::severity")]
     pub severity: Severity,
     /// `E0006`; empty for a few.
-    pub code: &'static str,
+    #[serde(deserialize_with = "engine::name")]
+    pub code: Code,
     pub message: String,
     /// The notes and help lines.
     pub notes: Vec<String>,
@@ -78,15 +100,54 @@ pub struct Problem {
     pub fixes: Vec<Fix>,
 }
 
+/// What checking a project found.
+pub struct Checked(Found);
+
+enum Found {
+    /// By this version, and why the one that the project asks for could not.
+    Own(OwnChecked, Option<Problem>),
+    Other(engine::Checked),
+}
+
 /// Check the project `path` is in: `None` if there is nothing to check.
 pub fn check(path: &Path) -> Option<Checked> {
     if !is_score(path) {
         return None;
     }
-    crate::project::check(&project_args(path, &[]))
+    if let Some(e) = engine::get(path) {
+        return e.check(path).map(|c| Checked(Found::Other(c)));
+    }
+    let found = crate::project::check(&project_args(path, &[]))?;
+    Some(Checked(Found::Own(found, engine::problem(path))))
 }
 
 impl Checked {
+    /// What is wrong, in the text as it is now.
+    pub fn problems(&self) -> Vec<Problem> {
+        match &self.0 {
+            Found::Own(c, pin) => pin.iter().cloned().chain(c.problems()).collect(),
+            Found::Other(c) => c.problems(),
+        }
+    }
+
+    /// The events written in `path`, where they are in its text now.
+    pub fn events_in(&self, path: &Path) -> Vec<EventInfo> {
+        match &self.0 {
+            Found::Own(c, _) => c.events_in(path),
+            Found::Other(c) => c.events_in(path),
+        }
+    }
+
+    /// The labels of the project's parts, in score order.
+    pub fn parts(&self) -> Vec<String> {
+        match &self.0 {
+            Found::Own(c, _) => c.parts(),
+            Found::Other(c) => c.parts.clone(),
+        }
+    }
+}
+
+impl OwnChecked {
     /// What is wrong, in the text as it is now.
     pub fn problems(&self) -> Vec<Problem> {
         self.analysis.diagnostics.iter().map(|d| self.problem(d)).collect()
@@ -125,7 +186,8 @@ impl Checked {
 }
 
 /// What a preview shows.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum View {
     /// The file: for one the main file includes, the part and movement it
     /// holds.
@@ -142,6 +204,9 @@ pub enum View {
 /// The layouts of the project a file is in, by name; not the one that
 /// is the full score, nor those with a part score for each player.
 pub fn layouts(path: &Path) -> Vec<String> {
+    if let Some(found) = engine::running(path).and_then(|e| e.layouts(path)) {
+        return found;
+    }
     project_args(path, &[]).layouts.into_iter().filter(|(n, l)| n != rastrum_core::named_layout::SCORE && !l.per_player).map(|(n, _)| n).collect()
 }
 
@@ -163,9 +228,12 @@ fn view_args(path: &Path, view: &View) -> Args {
 
 /// Laid-out pages. Cheap to clone.
 #[derive(Clone)]
-pub struct Pages {
-    doc: Arc<typst_layout::PagedDocument>,
-    ids: Arc<[u128]>,
+pub struct Pages(Laid);
+
+#[derive(Clone)]
+enum Laid {
+    Own { doc: Arc<typst_layout::PagedDocument>, ids: Arc<[u128]> },
+    Other(Arc<engine::Pages>),
 }
 
 impl std::fmt::Debug for Pages {
@@ -184,35 +252,90 @@ pub struct Raster {
 
 impl Pages {
     pub fn len(&self) -> usize {
-        self.ids.len()
+        match &self.0 {
+            Laid::Own { ids, .. } => ids.len(),
+            Laid::Other(p) => p.pages.len(),
+        }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.ids.is_empty()
+        self.len() == 0
     }
 
     /// A hash of the page's content: a page that did not change keeps it.
     pub fn id(&self, page: usize) -> u128 {
-        self.ids[page]
+        match &self.0 {
+            Laid::Own { ids, .. } => ids[page],
+            Laid::Other(p) => p.pages[page].0,
+        }
     }
 
     /// The page's width and height in points.
     pub fn size(&self, page: usize) -> (f64, f64) {
-        let f = &self.doc.pages()[page].frame;
-        (f.width().to_pt(), f.height().to_pt())
+        match &self.0 {
+            Laid::Own { doc, .. } => {
+                let f = &doc.pages()[page].frame;
+                (f.width().to_pt(), f.height().to_pt())
+            }
+            Laid::Other(p) => p.pages[page].1,
+        }
     }
 
     /// The page as an SVG.
     pub fn svg(&self, page: usize) -> String {
-        typst_svg::svg(&self.doc.pages()[page], &typst_svg::SvgOptions::default())
+        match &self.0 {
+            Laid::Own { doc, .. } => typst_svg::svg(&doc.pages()[page], &typst_svg::SvgOptions::default()),
+            Laid::Other(p) => p.svg(page).unwrap_or_else(|e| panic!("{e}")),
+        }
     }
 
     /// Draw a page with `scale` pixels to a point.
     pub fn render(&self, page: usize, scale: f64) -> Raster {
-        let map = crate::doc::draw(&self.doc.pages()[page], scale).unwrap_or_else(|e| panic!("{e}"));
+        let doc = match &self.0 {
+            Laid::Own { doc, .. } => doc,
+            Laid::Other(p) => return p.render(page, scale).unwrap_or_else(|e| panic!("{e}")),
+        };
+        let map = crate::doc::draw(&doc.pages()[page], scale).unwrap_or_else(|e| panic!("{e}"));
         let (width, height) = (map.width(), map.height());
         let rgba = map.pixels().iter().flat_map(|p| { let c = p.demultiply(); [c.red(), c.green(), c.blue(), c.alpha()] }).collect();
         Raster { width, height, rgba }
+    }
+}
+
+/// Where everything on the pages is written: places on a page are fractions
+/// of its width and height.
+#[derive(Debug)]
+pub struct SourceMap(Map);
+
+#[derive(Debug)]
+enum Map {
+    Own(OwnMap),
+    Other(Arc<engine::Pages>),
+}
+
+impl SourceMap {
+    /// What is written at a point of a page.
+    pub fn at(&self, page: usize, x: f64, y: f64) -> Option<Jump> {
+        match &self.0 {
+            Map::Own(m) => m.at(page, x, y),
+            Map::Other(m) => m.at(page, x, y),
+        }
+    }
+
+    /// The start of the system at a height of a page.
+    pub fn system_start(&self, page: usize, y: f64) -> Option<Jump> {
+        match &self.0 {
+            Map::Own(m) => m.system_start(page, y),
+            Map::Other(m) => m.system_start(page, y),
+        }
+    }
+
+    /// Where the note at a place in a file is drawn.
+    pub fn find(&self, path: &Path, offset: usize) -> Option<PageBox> {
+        match &self.0 {
+            Map::Own(m) => m.find(path, offset),
+            Map::Other(m) => m.find(path, offset),
+        }
     }
 }
 
@@ -226,17 +349,35 @@ pub struct Compiled {
     /// Where everything on the pages is written.
     pub map: Option<Arc<SourceMap>>,
     pub millis: f64,
+    no_music: Option<String>,
 }
 
 impl Compiled {
+    /// One that came to nothing.
+    pub fn failed(main: PathBuf, why: String) -> Compiled {
+        Compiled { main, pages: Err(why), map: None, millis: 0.0, no_music: None }
+    }
+
     /// For a score with no music yet: what to write.
     pub fn no_music(&self) -> Option<&str> {
-        self.map.as_ref()?.engraving.no_music.as_deref()
+        self.no_music.as_deref()
     }
 }
 
 /// Compile what `view` shows of the project `path` is in.
 pub fn compile(path: &Path, view: &View) -> Compiled {
+    if let Some(e) = engine::get(path) {
+        return match e.compile(path, view) {
+            Ok(c) => {
+                let (pages, map) = match c.pages {
+                    Ok(p) => (Ok(Pages(Laid::Other(p.clone()))), p.has_map.then(|| Arc::new(SourceMap(Map::Other(p))))),
+                    Err(e) => (Err(e), None),
+                };
+                Compiled { main: c.main, pages, map, millis: c.millis, no_music: c.no_music }
+            }
+            Err(e) => Compiled::failed(path.to_path_buf(), e),
+        };
+    }
     let start = crate::clock::now();
     let args = view_args(path, view);
     crate::fonts::configure_project(args.font_config());
@@ -244,21 +385,27 @@ pub fn compile(path: &Path, view: &View) -> Compiled {
     let pages = result.and_then(|doc| match doc {
         crate::doc::Doc::Paged(doc) => {
             let ids = doc.pages().iter().map(typst::utils::hash128).collect();
-            Ok(Pages { doc: Arc::new(doc), ids })
+            Ok(Pages(Laid::Own { doc: Arc::new(doc), ids }))
         }
         crate::doc::Doc::External(_) => Err("the pages are laid out by an installed Typst".into()),
     });
-    Compiled { main: args.input.unwrap_or_else(|| path.to_path_buf()), pages, map: map.map(Arc::new), millis: crate::clock::now().saturating_sub(start).as_secs_f64() * 1000.0 }
+    let no_music = map.as_ref().and_then(|m| m.engraving.no_music.clone());
+    let map = map.map(|m| Arc::new(SourceMap(Map::Own(m))));
+    Compiled { main: args.input.unwrap_or_else(|| path.to_path_buf()), pages, map, no_music, millis: crate::clock::now().saturating_sub(start).as_secs_f64() * 1000.0 }
 }
 
 /// Drop cached results that `n` compilations did not use. Call it after
 /// each round of them.
 pub fn evict(n: usize) {
     rastrum_core::incremental::evict(crate::watch::MAX_AGE * n.max(1));
+    engine::evict(n);
 }
 
 /// Where `rastrum compile -f format` would write a view of a file.
 pub fn export_path(path: &Path, view: &View, format: &str) -> PathBuf {
+    if let Some(out) = engine::running(path).and_then(|e| e.export_path(path, view, format)) {
+        return out;
+    }
     let args = view_args(path, view);
     let main = args.input.clone().unwrap_or_else(|| path.to_path_buf());
     let out = project_args_for("build", &main, &[]).output.unwrap_or(main).with_extension(format);
@@ -274,6 +421,9 @@ pub fn export_path(path: &Path, view: &View, format: &str) -> PathBuf {
 /// `mid`) to
 /// `out`. Returns the files written.
 pub fn export(path: &Path, view: &View, out: &Path, format: &str) -> Result<Vec<PathBuf>, String> {
+    if let Some(e) = engine::get(path) {
+        return e.export(path, view, out, format);
+    }
     crate::project::export(view_args(path, view), Some(out.to_path_buf()), format)
 }
 
@@ -295,6 +445,9 @@ pub fn export_file(path: &Path, view: &View, format: &str) -> Result<(String, Ve
 /// Write the full score and every part score, as `rastrum build`. Returns
 /// the folder of the part scores.
 pub fn export_parts(path: &Path) -> Result<PathBuf, String> {
+    if let Some(e) = engine::get(path) {
+        return e.export_parts(path);
+    }
     crate::project::export_parts(path, &[])
 }
 
@@ -314,8 +467,12 @@ pub fn is_import(path: &Path) -> bool {
     path.extension().is_some_and(|e| IMPORTS.iter().any(|i| e.eq_ignore_ascii_case(i)))
 }
 
-/// Read a file of another music program as Rastrum source.
+/// Read a file of another music program as Rastrum source: as the version
+/// reads it that the project around the file asks for.
 pub fn import(path: &Path) -> Result<Imported, String> {
+    if let Some(e) = engine::get(path) {
+        return e.import(path);
+    }
     crate::import::read(path)
 }
 
