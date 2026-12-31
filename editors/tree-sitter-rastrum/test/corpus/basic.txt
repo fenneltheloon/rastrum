@@ -739,3 +739,30 @@ Blocks of Typst
       (note)))
   (typst_block (typst_fence) (typst_code) (typst_fence))
   (typst_block (typst_fence) (typst_fence)))
+
+========================================
+Shift lines before fingers
+========================================
+
+#part(violin)[ c4-1 d-/1 <c e>4^/1/2 ]
+
+----------------------------------------
+
+(source_file
+  (command
+    name: (command_name)
+    arguments: (arguments
+      (word))
+    body: (body
+      (note)
+      (attachment
+        (fingering))
+      (note)
+      (attachment
+        (fingering))
+      (chord
+        (note)
+        (note)
+        (chord_end))
+      (attachment
+        (fingering)))))

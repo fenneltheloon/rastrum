@@ -582,6 +582,9 @@ struct Engraver<'a> {
     /// each event's fingerings above and below, for slurs to clear.
     cur: std::cell::Cell<(usize, usize, usize)>,
     finger_edges: std::cell::RefCell<HashMap<(usize, usize, usize), (f64, f64)>>,
+    /// Where each fingering is drawn: by event, notehead and its place there,
+    /// its left and right edge and the height of its middle.
+    finger_at: std::cell::RefCell<HashMap<((usize, usize, usize), usize, usize), [f64; 3]>>,
     /// Each chord symbol of the staves' chords lines, drawn: (staff,
     /// voice, event) → the symbol, and the capo chord above it.
     chords: BTreeMap<(usize, usize, usize), (ChordDrawn, Option<ChordDrawn>)>,
@@ -786,6 +789,7 @@ impl<'a> Engraver<'a> {
             hs: style.notes.notehead_scale,
             cur: Default::default(),
             finger_edges: Default::default(),
+            finger_at: Default::default(),
             chords: BTreeMap::new(),
             system_chord_widths: vec![],
             system_chord_bass: vec![],
@@ -1311,6 +1315,8 @@ impl<'a> Engraver<'a> {
             sh.finger_left = -left - 0.3;
             left += flw + 0.3;
         }
+        // A line before a fingering over or under the note.
+        left = left.max(self.shift_room(e) - w / 2.0);
         // Grace notes sit to the left.
         if !e.graces.is_empty() {
             left += self.grace_layout(e).width;
@@ -5671,6 +5677,7 @@ impl<'a> Engraver<'a> {
 
         self.draw_cue_labels(c, plan, si, m_first, m_last);
         self.draw_diagrams(c, plan, si, m_first, m_last);
+        self.draw_shifts(c, plan, si, m_first, m_last);
 
         // Current extents of notation (before annotations).
         let note_top = c.min_y.min(-half);
@@ -7626,6 +7633,40 @@ mod tests {
         assert_eq!(ink("#part(clarinet)[ g'1-#fingering-diagram ]"), ink("#part(clarinet)[ g'1-#fingering-diagram(\"RT 12- | ---\") ]"));
         // A note out of the usual range has none.
         assert!(engrave("#part(flute)[ c'''1-#fingering-diagram ]", &Options::default()).is_err());
+    }
+
+    /// The slanted lines of `src` with its digits, as (x1, y1, x2, y2).
+    fn shift_lines(src: &str) -> Vec<[f64; 4]> {
+        let svg = engrave(src, &Options::default()).unwrap().systems.iter().map(|s| s.svg.clone()).collect::<String>();
+        let num = |t: &str, k: &str| t.split(&format!(" {k}=\"")).nth(1).and_then(|v| v.split('"').next()?.parse::<f64>().ok());
+        let lines = svg.split("<line").skip(1).filter_map(|t| Some([num(t, "x1")?, num(t, "y1")?, num(t, "x2")?, num(t, "y2")?]));
+        lines.filter(|l| l[0] != l[2] && l[1] != l[3]).collect()
+    }
+
+    #[test]
+    fn shift_lines_lean_the_way_the_pitch_goes() {
+        let len = |l: &[f64; 4]| l[2] - l[0];
+        // Far apart, a short line before the finger; `line` makes it reach.
+        let up = "#part(violin)[ d1-1 g-/1 ]";
+        let l = shift_lines(up);
+        assert_eq!(l.len(), 1);
+        assert!(l[0][1] > l[0][3] && (len(&l[0]) - 1.1).abs() < 0.01, "{l:?}");
+        assert!(len(&shift_lines(&format!("#set fingering(shift: line) {up}"))[0]) > 4.0);
+        let down = shift_lines("#part(violin)[ g'4-1 d-/1 r2 ]");
+        assert!(down[0][1] < down[0][3], "{down:?}");
+        // Near, it joins the two fingerings.
+        let near = "#part(violin)[ d16-1 e-/1 f g r4 r2 ]";
+        let joined = shift_lines(near);
+        assert_eq!(joined.len(), 1);
+        assert!((len(&joined[0]) - 1.1).abs() > 0.01 && len(&joined[0]) <= 4.5, "{joined:?}");
+        assert!((len(&shift_lines(&format!("#set fingering(shift: short) {near}"))[0]) - 1.1).abs() < 0.01);
+        // One for each finger of a chord that has it, and a guide finger of a
+        // guitar goes by the last note that it played.
+        assert_eq!(shift_lines("#part(guitar)[ <e c'>4-12 <g ef'>-/1/2 <a f'>-1/2 r ]").len(), 3);
+        let guide = shift_lines("#part(guitar)[ a'4-1 c,-3 d-/1 r ]");
+        assert!(guide[0][1] < guide[0][3], "{guide:?}");
+        assert!(shift_lines(&format!("#show fingering: none\n{up}")).is_empty());
+        assert!(engrave("#part(violin)[ c4-1/3 r r2 ]", &Options::default()).is_err(), "not inside a substitution");
     }
 
     #[test]

@@ -546,7 +546,7 @@
         },
         {
           "name": "constant.numeric.fingering.rastrum",
-          "match": "(?<=[^\\s(\\[|])[\\^_-](?:\\d+|[tT]\\d*|[hRL])(?:-(?:\\d+|[tT]\\d*|[hRL]))*(?![A-Za-z0-9.])"
+          "match": "(?<=[^\\s(\\[|])[\\^_-]/?(?:\\d+|[tT]\\d*|[hRL])(?:(?:-/?|/)(?:\\d+|[tT]\\d*|[hRL]))*(?![A-Za-z0-9.])"
         },
         {
           "name": "constant.numeric.fingering.rastrum",
@@ -567,7 +567,7 @@
       "comment": "`<c e g>4`. `|` and `]` cannot be in a chord, so an unfinished one ends there.",
       "begin": "(?<![-#<>])<(?=[^\\s@()\\[\\]|#]|#(?:notehead|head|accidental|tie)\\b)",
       "beginCaptures": {"0": {"name": "punctuation.definition.chord.begin.rastrum"}},
-      "end": "(>)((?:128|64|32|16|8|4|2|1|0)(?!\\d)\\.*)?((?:[*>]|[\\^_](?![\\\"]|#(?:markup|text|fingering|finger)\\b|(?:\\d+|[tT]\\d*|[hRL])(?![A-Za-z0-9.])))*)|(?=[|\\]])",
+      "end": "(>)((?:128|64|32|16|8|4|2|1|0)(?!\\d)\\.*)?((?:[*>]|[\\^_](?![\\\"]|#(?:markup|text|fingering|finger)\\b|/?(?:\\d+|[tT]\\d*|[hRL])(?![A-Za-z0-9.])))*)|(?=[|\\]])",
       "endCaptures": {
         "1": {"name": "punctuation.definition.chord.end.rastrum"},
         "2": {"name": "constant.numeric.duration.rastrum"},
@@ -607,7 +607,7 @@
         },
         {
           "name": "constant.numeric.fingering.rastrum",
-          "match": "(?<=\\S)[\\^_-](?:\\d+|[tT]\\d*|[hRL])(?:-(?:\\d+|[tT]\\d*|[hRL]))*(?![A-Za-z0-9.])"
+          "match": "(?<=\\S)[\\^_-]/?(?:\\d+|[tT]\\d*|[hRL])(?:(?:-/?|/)(?:\\d+|[tT]\\d*|[hRL]))*(?![A-Za-z0-9.])"
         },
         {"name": "constant.numeric.fingering.rastrum", "match": "(?<=\\S)\\+[pimacex1-5]+(?![A-Za-z0-9])"},
         {"include": "#tab-note"},

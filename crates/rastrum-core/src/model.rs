@@ -1860,6 +1860,7 @@ fn read_fingerings(cx: &mut Ctx, parts: &[Part], staves: &mut [Staff], style: &S
                         _ => None,
                     };
                 }
+                fg::resolve_shifts(&mut v.events, |e| crate::fretted::is_fretted(part.instrument_at(e.time).id));
                 let lines = std::mem::take(&mut v.text_lines);
                 v.text_lines = lines
                     .into_iter()

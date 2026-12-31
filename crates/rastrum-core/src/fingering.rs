@@ -115,6 +115,16 @@ pub enum Part {
     Glyph(&'static str),
 }
 
+/// The shift to a finger, drawn as a line before it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Shift {
+    /// Which way the pitch goes: 1 up, -1 down, 0 neither.
+    pub rise: i8,
+    /// The notehead and the fingering on the event before that it comes from,
+    /// if that has one.
+    pub from: Option<(usize, usize)>,
+}
+
 /// A fingering as it is drawn on one notehead.
 #[derive(Clone, Debug, PartialEq, Hash)]
 pub struct Finger {
@@ -133,6 +143,8 @@ pub struct Finger {
     pub editorial: bool,
     /// Drawn in a circle (string numbers on fretted instruments).
     pub circled: bool,
+    /// `-/1`: a line shows the shift to it.
+    pub shift: Option<Shift>,
     /// `#fingering[…]`: Typst markup and its options, instead of `parts`.
     pub markup: Option<Markup>,
     /// `#fingering-diagram(…)`: a woodwind's holes and keys, instead of `parts`.
@@ -207,6 +219,8 @@ impl Context<'_> {
 struct Read {
     part: Part,
     pedal: bool,
+    /// A shift leads to it.
+    shift: bool,
 }
 
 /// The signs of a fingering, read for the instrument: one entry per finger
@@ -225,11 +239,15 @@ fn read_signs(f: &Fingering, cx: &Context, problems: &mut Vec<Problem>) -> Vec<R
                 FingerSign::Digits(d) => pluck_digit(d, cx.style),
                 FingerSign::Thumb(_) => "p".to_string(),
             };
-            out.push(Read { part: Part::Text(shown), pedal: false });
+            out.push(Read { part: Part::Text(shown), pedal: false, shift: false });
         }
         return out;
     }
-    for s in &f.signs {
+    if !f.shifts.is_empty() && !matches!(kind, Kind::Bowed { .. } | Kind::Fretted | Kind::Other) {
+        warn(problems, format!("shift lines (`/`) are for string instruments, not {}", cx.instrument), "write the finger without `/`, e.g. `c4-1`".into());
+    }
+    for (i, s) in f.signs.iter().enumerate() {
+        let first = out.len();
         match s {
             FingerSign::Digits(d) => {
                 let digits: Vec<String> = if kind.digit_by_digit() { d.chars().map(|c| c.to_string()).collect() } else { vec![d.clone()] };
@@ -245,11 +263,11 @@ fn read_signs(f: &Fingering, cx: &Context, problems: &mut Vec<Problem>) -> Vec<R
                             warn(problems, format!("{} {what} are {}–{max}, but this one is {n}", kind.name(), kind.min_digit()), "it is printed as written".into());
                         }
                     }
-                    out.push(Read { part: Part::Text(if kind == Kind::Valves { valve_text(&g, cx.style) } else { g }), pedal: false });
+                    out.push(Read { part: Part::Text(if kind == Kind::Valves { valve_text(&g, cx.style) } else { g }), pedal: false, shift: false });
                 }
             }
             FingerSign::Thumb(d) => match kind {
-                Kind::Keyboard => out.push(Read { part: Part::Glyph(if f.placement == Placement::Below { "keyboardPedalToe2" } else { "keyboardPedalToe1" }), pedal: true }),
+                Kind::Keyboard => out.push(Read { part: Part::Glyph(if f.placement == Placement::Below { "keyboardPedalToe2" } else { "keyboardPedalToe1" }), pedal: true, shift: false }),
                 Kind::Bowed { thumb } => {
                     if !thumb {
                         warn(problems, format!("{} has no thumb position", cx.instrument), "thumb position (`t`) is for cello and double bass".into());
@@ -261,28 +279,32 @@ fn read_signs(f: &Fingering, cx: &Context, problems: &mut Vec<Problem>) -> Vec<R
                             _ => Part::Glyph("stringsThumbPosition"),
                         },
                         pedal: false,
+                        shift: false,
                     });
                     for c in d.chars() {
-                        out.push(Read { part: Part::Text(c.to_string()), pedal: false });
+                        out.push(Read { part: Part::Text(c.to_string()), pedal: false, shift: false });
                     }
                 }
-                Kind::Valves => out.push(Read { part: Part::Text(format!("T{}", if d.is_empty() { String::new() } else { valve_text(d, cx.style) })), pedal: false }),
-                _ => out.push(Read { part: Part::Text(format!("T{d}")), pedal: false }),
+                Kind::Valves => out.push(Read { part: Part::Text(format!("T{}", if d.is_empty() { String::new() } else { valve_text(d, cx.style) })), pedal: false, shift: false }),
+                _ => out.push(Read { part: Part::Text(format!("T{d}")), pedal: false, shift: false }),
             },
             FingerSign::Letter('h') => {
                 if kind != Kind::Keyboard {
                     warn(problems, format!("`h` (heel) is an organ pedal mark, not a {} fingering", kind.name()), "it is printed as written".into());
-                    out.push(Read { part: Part::Text("h".into()), pedal: false });
+                    out.push(Read { part: Part::Text("h".into()), pedal: false, shift: false });
                 } else {
-                    out.push(Read { part: Part::Glyph(if f.placement == Placement::Below { "keyboardPedalHeel2" } else { "keyboardPedalHeel1" }), pedal: true });
+                    out.push(Read { part: Part::Glyph(if f.placement == Placement::Below { "keyboardPedalHeel2" } else { "keyboardPedalHeel1" }), pedal: true, shift: false });
                 }
             }
             FingerSign::Letter(c) => {
                 if !matches!(kind, Kind::Mallets | Kind::Sticking | Kind::Other) {
                     warn(problems, format!("sticking (`{c}`) is for percussion, not {}", cx.instrument), "it is printed as written".into());
                 }
-                out.push(Read { part: Part::Text(c.to_string()), pedal: false });
+                out.push(Read { part: Part::Text(c.to_string()), pedal: false, shift: false });
             }
+        }
+        if let Some(r) = out.get_mut(first).filter(|_| f.shifts.contains(&i)) {
+            r.shift = true;
         }
     }
     out
@@ -338,14 +360,22 @@ pub(crate) fn resolve(pitch_src: &[Vec<Fingering>], event_src: &[Fingering], pit
     if n == 0 {
         return out;
     }
-    let make = |f: &Fingering, parts: Vec<Part>, cx: &Context| -> Finger {
+    let make = |f: &Fingering, reads: Vec<Read>, cx: &Context| -> Finger {
+        let shift = (reads.first().is_some_and(|r| r.shift) || (f.text.is_some() && !f.shifts.is_empty())).then(Shift::default);
+        let parts = reads.into_iter().map(|r| r.part).collect();
         let (side, forced) = cx.side(f, f.pluck);
         let stacked = cx.kind == Kind::Valves && cx.style.fingering.valves == "stacked";
-        Finger { parts, stacked, role: if f.pluck { "pluck" } else { "fingering" }, side, forced, editorial: f.editorial, circled: false, markup: None, diagram: None, scope: f.scope, tweak: f.tweak.clone() }
+        Finger { parts, stacked, role: if f.pluck { "pluck" } else { "fingering" }, side, forced, editorial: f.editorial, circled: false, shift, markup: None, diagram: None, scope: f.scope, tweak: f.tweak.clone() }
     };
     let pedal_check = |reads: &[Read], f: &Fingering, problems: &mut Vec<Problem>| {
         if reads.iter().any(|r| r.pedal) && f.placement == Placement::Auto {
             problems.push(Problem { span: f.span, error: true, msg: "an organ pedal mark needs a side".into(), help: "write `^t` above the note for the right foot, `_t` below it for the left".into() });
+        }
+    };
+    // The later fingers of a substitution take over without a shift.
+    let shift_check = |reads: &[Read], f: &Fingering, problems: &mut Vec<Problem>| {
+        if reads.iter().skip(1).any(|r| r.shift) {
+            problems.push(Problem { span: f.span, error: true, msg: "a shift line goes before the first finger of a note".into(), help: "write `-/1`, or `-/4-3` for a shift to a finger that another takes over from".into() });
         }
     };
     // On each pitch: the signs are a substitution on that note.
@@ -354,8 +384,8 @@ pub(crate) fn resolve(pitch_src: &[Vec<Fingering>], event_src: &[Fingering], pit
             let reads = read_signs(f, cx, problems);
             pedal_check(&reads, f, problems);
             if !reads.is_empty() {
-                let parts = reads.into_iter().map(|r| r.part).collect();
-                out[hi].push(make(f, parts, cx));
+                shift_check(&reads, f, problems);
+                out[hi].push(make(f, reads, cx));
             }
         }
     }
@@ -407,12 +437,12 @@ pub(crate) fn resolve(pitch_src: &[Vec<Fingering>], event_src: &[Fingering], pit
             continue;
         }
         if n == 1 && !(f.chord && reads.len() > 1) {
-            let parts = reads.into_iter().map(|r| r.part).collect();
-            out[0].push(make(f, parts, cx));
+            shift_check(&reads, f, problems);
+            out[0].push(make(f, reads, cx));
         } else if reads.len() == n {
             // One per note, lowest first (heads are sorted from the lowest).
             for (hi, r) in reads.into_iter().enumerate() {
-                out[hi].push(make(f, vec![r.part], cx));
+                out[hi].push(make(f, vec![r], cx));
             }
         } else {
             problems.push(Problem {
@@ -424,6 +454,46 @@ pub(crate) fn resolve(pitch_src: &[Vec<Fingering>], event_src: &[Fingering], pit
         }
     }
     out
+}
+
+/// Find where the shifts of a voice come from. On a fretted instrument the
+/// line belongs to a finger that stays on its string, so it is the last note
+/// that finger played, if there was one; otherwise it is the note before.
+pub(crate) fn resolve_shifts(events: &mut [crate::model::Event], fretted: impl Fn(&crate::model::Event) -> bool) {
+    use crate::model::EvKind;
+    for ei in 0..events.len() {
+        let (before, now) = events.split_at_mut(ei);
+        let e = &mut now[0];
+        if !e.heads.iter().any(|h| h.fingers.iter().any(|f| f.shift.is_some())) {
+            continue;
+        }
+        let guide = fretted(e);
+        let n = e.heads.len();
+        for (hi, h) in e.heads.iter_mut().enumerate() {
+            let pitch = h.pitch.semitones();
+            for f in h.fingers.iter_mut().filter(|f| f.shift.is_some()) {
+                let finger = f.parts.first();
+                let played = |e: &crate::model::Event| {
+                    let all = e.heads.iter().enumerate().flat_map(|(hi, h)| h.fingers.iter().enumerate().map(move |(fi, f)| (hi, fi, f)));
+                    all.filter(|(_, _, f)| f.role == "fingering" && f.diagram.is_none()).find(|(_, _, f)| finger.is_some() && f.parts.last() == finger).map(|(hi, fi, _)| (hi, fi))
+                };
+                let notes = || before.iter().enumerate().rev().filter(|(_, e)| e.kind == EvKind::Note && !e.heads.is_empty());
+                let same = notes().take(if guide { usize::MAX } else { 1 }).find_map(|(i, e)| Some((i, played(e)?)));
+                let (i, from_head, from) = match (same, notes().next()) {
+                    (Some((i, at)), _) => (i, at.0, Some(at)),
+                    // Another finger, or none: the note in the same place of
+                    // the chord.
+                    (None, Some((i, p))) => {
+                        let hi = if n == p.heads.len() { hi } else { p.heads.len() - 1 };
+                        (i, hi, p.heads[hi].fingers.iter().position(|f| f.role == "fingering" && f.diagram.is_none()).map(|fi| (hi, fi)))
+                    }
+                    (None, None) => continue,
+                };
+                let rise = (pitch - before[i].heads[from_head].pitch.semitones()).signum() as i8;
+                f.shift = Some(Shift { rise, from: from.filter(|_| i + 1 == ei) });
+            }
+        }
+    }
 }
 
 /// The string number shown for a note played on `string`, if it is shown.
@@ -459,7 +529,7 @@ pub(crate) fn string_number(string: u8, cx: &Context) -> Option<Finger> {
             }
         }
     };
-    Some(Finger { parts: vec![Part::Text(text)], stacked: false, role: "string-number", side, forced: false, editorial: false, circled: style == "circled", markup: None, diagram: None, scope: 0, tweak: None })
+    Some(Finger { parts: vec![Part::Text(text)], stacked: false, role: "string-number", side, forced: false, editorial: false, circled: style == "circled", shift: None, markup: None, diagram: None, scope: 0, tweak: None })
 }
 
 /// The open strings of a bowed instrument, from the highest.
@@ -641,6 +711,21 @@ mod tests {
         assert_eq!(fingers("#part(cello)[ a4-t <a e'>2-t3 ]"), vec![vec!["<stringsThumbPosition>".to_string()], vec!["<stringsThumbPosition>".into(), "3".into()]]);
         assert_eq!(fingers("#part(organ)[ #staff[ c1 ] #staff[ c1 ] #staff[ c4^t d_h e^t-h f ] ]").len(), 1);
         assert!(codes("#part(piano)[ c4-t ]").contains(&"E0207".to_string()));
+    }
+
+    #[test]
+    fn shifts_go_by_the_note_before_or_the_same_finger() {
+        let rises = |src: &str| {
+            let (s, d) = build(src);
+            assert!(d.is_empty(), "{:?}", d.iter().map(|d| d.full_text()).collect::<Vec<_>>());
+            s.staves[0].voices[0].events.iter().flat_map(|e| e.heads.iter()).flat_map(|h| h.fingers.iter()).map(|f| f.shift.map(|s| s.rise)).collect::<Vec<_>>()
+        };
+        assert_eq!(rises("#part(violin)[ c4-1 d-/1 c^/3 e_/2 ]"), vec![None, Some(1), Some(-1), Some(1)]);
+        assert_eq!(rises("#part(violin)[ <c e>4-1/3 <c e>-/1/3 d-#fingering(shift: true)[2] r ]").iter().flatten().count(), 4);
+        // The first finger of the guitar came from the A above.
+        assert_eq!(rises("#part(guitar)[ a'4-1 c,-3 d-/1 r ]"), vec![None, None, Some(-1)]);
+        assert!(codes("#part(violin)[ c4-1-/3 r r2 ]").contains(&"E0207".to_string()));
+        assert!(codes("#part(piano)[ c4-1 d-/1 r2 ]").contains(&"W0013".to_string()));
     }
 
     #[test]

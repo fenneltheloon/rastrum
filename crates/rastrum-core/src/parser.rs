@@ -4523,18 +4523,19 @@ impl<'l> Parser<'l> {
         after.starts_with('"') || after.starts_with("```") || is_cmd("markup") || is_cmd("text") || is_cmd("fingering") || is_cmd("finger") || is_cmd("fingering-diagram")
     }
 
-    /// At a fingering attached to a note: `-3`, `^4-3`, `_t`, `-R`, `+i`.
+    /// At a fingering attached to a note: `-3`, `^4-3`, `_t`, `-R`, `-/1`, `+i`.
     pub(crate) fn at_fingering(&self) -> bool {
         let r = self.rest();
         match r.chars().next() {
-            Some('-' | '^' | '_') => finger_sign_len(&r[1..]) > 0,
+            Some('-' | '^' | '_') => finger_sign_len(r[1..].strip_prefix('/').unwrap_or(&r[1..])) > 0,
             Some('+') => pluck_len(&r[1..]) > 0,
             _ => false,
         }
     }
 
     /// A fingering after its prefix (`-`, `^`, `_` or `+`): one sign or a
-    /// chain of them joined by `-` (`-4-3`), or a run of plucking letters
+    /// chain of them joined by `-` (`-4-3`), each after a `/` if a shift leads
+    /// to it (`-/1`, and in a chord `-1/3`), or a run of plucking letters
     /// (`+pima`).
     fn fingering(&mut self) -> Option<Fingering> {
         let start = self.pos;
@@ -4554,6 +4555,10 @@ impl<'l> Parser<'l> {
             }
         } else {
             loop {
+                if self.peek() == Some('/') && finger_sign_len(&self.rest()[1..]) > 0 {
+                    self.bump();
+                    f.shifts.push(f.signs.len());
+                }
                 let n = finger_sign_len(self.rest());
                 if n == 0 {
                     break;
@@ -4566,9 +4571,13 @@ impl<'l> Parser<'l> {
                     c if c.is_ascii_digit() => FingerSign::Digits(word),
                     c => FingerSign::Letter(c),
                 });
-                // `-4-3`: the chain goes on after `-` when a sign follows.
-                if self.peek() == Some('-') && finger_sign_len(&self.rest()[1..]) > 0 {
+                // `-4-3`: the chain goes on after `-` when a sign follows, and
+                // at a `/`, which the next round reads.
+                let after = |s: &str| finger_sign_len(s.strip_prefix('/').unwrap_or(s)) > 0;
+                if self.peek() == Some('-') && after(&self.rest()[1..]) {
                     self.bump();
+                } else if self.peek() == Some('/') && after(self.rest()) {
+                    continue;
                 } else {
                     break;
                 }
@@ -5358,6 +5367,11 @@ impl<'l> Parser<'l> {
                             }
                         },
                         Some("editorial") => f.editorial = self.bool_arg(&a).unwrap_or(false),
+                        Some("shift") => {
+                            if self.bool_arg(&a).unwrap_or(false) {
+                                f.shifts = vec![0];
+                            }
+                        }
                         _ => rest.args.push(a),
                     }
                 }

@@ -685,6 +685,7 @@ pub const COMMANDS: &[CommandDoc] = &[
         .params(&[
             named("placement", "auto | above | below | left | right", "Where it goes. `auto` (the default) follows the instrument's convention; also set by a `^`, `_` or `-` prefix."),
             named("editorial", "bool", "Print it in parentheses, as an editor's suggestion."),
+            named("shift", "bool", "Draw a line before it for the shift from the note before, as `/` does in `c4-/1`."),
             named("size", "length", "Text size: `8pt`, `3mm`, or relative to the default, `1.2em`."),
             named("fill", "color", "Typst text colour."),
             named("font", "string | array", "Typst font family."),

@@ -730,6 +730,9 @@ style_group!(FingeringStyle, "fingering", "Fingering", "Fingerings written with 
     valves: String = s("dash"); "Valve combinations on valved brass (`c4-13`): `dash` (1–3), `inline` (13), `plus` (1+3) or `stacked` (one above the other)."
     editorial: String = s("parens"); "Editorial fingerings (`#fingering(editorial: true)[2]`): in `parens` or `brackets`."
     thumb: String = s("symbol"); "How the thumb of cello and double bass thumb position (`c4-t`) prints: `symbol` (the thumb-position sign, a circle on a stem), `T` or `+`."
+    shift: String = s("auto"); "The line of a shift or guide finger (`c4-/1`): `auto` (from the fingering of the note before where that is near, and otherwise a short line before the finger), `line` (from the fingering before at any distance) or `short` (always a short line)."
+    shift_length: f64 = 1.1; "Length of the short line."
+    shift_thickness: f64 = 0.13; "Thickness of shift lines."
 });
 
 style_group!(FingeringDiagramStyle, "fingering-diagram", "Fingering diagrams", "Woodwind fingering diagrams, `#fingering-diagram(\"123 | 12 Ef\")`: the holes and keys of the instrument, filled where the player holds them down. The names of keys that have no shape are the `fingering-diagram` element." {
@@ -1325,6 +1328,7 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("fingering.valves", &["dash", "inline", "plus", "stacked"]),
     ("fingering.editorial", &["parens", "brackets"]),
     ("fingering.thumb", &["symbol", "T", "+"]),
+    ("fingering.shift", &["auto", "line", "short"]),
     ("fingering-diagram.direction", &["auto", "vertical", "horizontal"]),
     ("fingering-diagram.placement", &["above", "below"]),
     ("pluck.placement", &["auto", "above", "below"]),
