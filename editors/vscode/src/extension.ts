@@ -14,6 +14,7 @@ import {
 } from "vscode-languageclient/node";
 
 let client: LanguageClient | undefined;
+let status: vscode.StatusBarItem | undefined;
 let panel: vscode.WebviewPanel | undefined;
 let previewUrl: string | undefined;
 
@@ -67,6 +68,26 @@ function serverCommand(): string {
   return setting;
 }
 
+// Whether version `a` comes before `b`, going by the numbers.
+function isOlder(a: string, b: string): boolean {
+  const [x, y] = [a, b].map((v) => v.split(/[.+-]/).slice(0, 3).map(Number));
+  const i = x.findIndex((n, i) => n !== y[i]);
+  return i >= 0 && x[i] < y[i];
+}
+
+// An old `rastrum` found before the new one rejects what the new one can do,
+// and its errors do not say why.
+function checkVersion(context: vscode.ExtensionContext, command: string) {
+  const version = client?.initializeResult?.serverInfo?.version;
+  if (status) status.tooltip = `Open the Rastrum preview\nrastrum ${version ?? "(unknown version)"}: ${command}`;
+  const own: string = context.extension.packageJSON.version;
+  if (!version || !isOlder(version, own)) return;
+  const text = `VS Code runs rastrum ${version} from ${command}, which is older than this extension (${own}). Update or delete that copy, or set rastrum.serverPath to a newer one, then run “Rastrum: Restart Language Server”.`;
+  vscode.window.showWarningMessage(text, "Open settings").then((pick) => {
+    if (pick) vscode.commands.executeCommand("workbench.action.openSettings", "rastrum.serverPath");
+  });
+}
+
 async function startClient(context: vscode.ExtensionContext) {
   const command = serverCommand();
   const serverOptions: ServerOptions = { command, args: ["lsp"] };
@@ -103,6 +124,7 @@ async function startClient(context: vscode.ExtensionContext) {
   exec.initialize = () => undefined;
   try {
     await client.start();
+    checkVersion(context, command);
   } catch (e: any) {
     const reason = /ENOENT/.test(String(e?.message ?? e)) ? "not found" : String(e?.message ?? e);
     const pick = await vscode.window.showErrorMessage(
@@ -209,8 +231,15 @@ async function importFile(from?: vscode.Uri) {
 }
 
 export async function activate(context: vscode.ExtensionContext) {
-  await startClient(context);
   const sub = context.subscriptions;
+  // A status bar button for the preview, like the editor title's. Its tooltip
+  // names the `rastrum` that runs.
+  const item = (status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100));
+  item.text = "$(open-preview) Rastrum";
+  item.tooltip = "Open the Rastrum preview";
+  item.command = "rastrum.preview";
+  sub.push(item);
+  await startClient(context);
   sub.push(vscode.commands.registerCommand("rastrum.preview", () => preview(context, false)));
   sub.push(vscode.commands.registerCommand("rastrum.previewInBrowser", () => preview(context, true)));
   sub.push(
@@ -309,13 +338,8 @@ export async function activate(context: vscode.ExtensionContext) {
       }, 80);
     }),
   );
-  // A status bar button for the preview, like the editor title's.
-  const item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
-  item.text = "$(open-preview) Rastrum";
-  item.tooltip = "Open the Rastrum preview";
-  item.command = "rastrum.preview";
   const update = () => (activeRastrum() ? item.show() : item.hide());
-  sub.push(item, vscode.window.onDidChangeActiveTextEditor(update));
+  sub.push(vscode.window.onDidChangeActiveTextEditor(update));
   update();
 }
 

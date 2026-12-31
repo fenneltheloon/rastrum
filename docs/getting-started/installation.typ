@@ -142,11 +142,19 @@ Keys: #kbd[↑] #kbd[↓] move, #kbd[Space] ticks and unticks,
 
 == Where the programs go
 <where-the-programs-go>
-The `rastrum` command goes to cargo's folder, `~/.cargo/bin`, if you have Rust,
+If you have a `rastrum` in a folder in your home, the installer replaces that one,
+so that your terminal and editors run the new version. Otherwise the command goes to
+cargo's folder, `~/.cargo/bin`, if you have Rust,
 since that is on your `PATH`. Without Rust, it goes to `~/.local/bin`, or
 `%LOCALAPPDATA%\rastrum\bin` on Windows. `--root` names another place. If the
 folder is not on your `PATH`, the installer adds it on Windows, and elsewhere
 says what to add.
+
+A computer can have several copies of `rastrum`, for example one from
+`cargo install` and one from the desktop editor's setup. The first on your `PATH` runs, even if
+it is the oldest. The installer ends with a list of the other copies and
+their versions, so that you can delete them; `which -a rastrum` (`where rastrum` on Windows)
+lists those on your `PATH` at any time.
 
 The desktop editor becomes an application:
 
