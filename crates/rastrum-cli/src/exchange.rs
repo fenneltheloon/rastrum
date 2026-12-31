@@ -53,7 +53,11 @@ fn name(format: &str) -> &'static str {
 /// written.
 pub fn write(project: &Project, opts: &Options, out: &Path, format: &str) -> Result<Vec<PathBuf>, String> {
     let mut written = vec![];
-    for (path, bytes) in named_files(project, opts, out, format)? {
+    let files = named_files(project, opts, out, format)?;
+    if let Some(d) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(d).map_err(|e| format!("cannot write {}: {e}", out.display()))?;
+    }
+    for (path, bytes) in files {
         std::fs::write(&path, bytes).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
         eprintln!("wrote {}", path.display());
         written.push(path);

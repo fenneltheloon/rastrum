@@ -92,6 +92,11 @@ diagnostics, the preview and the exports:
   [`[project] output`],
   [where #emph[Export Full Score and Parts] (`rastrum.exportParts`) writes, as
     `rastrum build` does],
+  [`[project] rastrum`],
+  [the #cross-link("/guide/multi-file.typ", reference: <pinning-the-version>)[version] it is for: another one is an error there, and the score is still checked and shown],
+  [`[layouts.…]`],
+  [the #cross-link("/layout/parts.typ", reference: <layouts>)[layouts] that the preview and the exports can show, and that
+    #emph[Export Full Score and Parts] writes],
   [`[fonts]`],
   [the text and music fonts],
 )
@@ -100,7 +105,7 @@ Two projects open in one editor each use their own. A change to `rastrum.toml`
 applies when the file is saved, and so does a change made outside the editor to
 a file the project includes, if the editor can watch files for the server
 (otherwise at the next check). A mistake in `rastrum.toml`, such as an unknown
-setting or a main file that does not exist, is shown as an error in it. After
+setting, a main file that does not exist or a layout with a part that no file has, is shown as an error in it. After
 adding a font to a folder that is already in `[fonts] paths`, restart the server.
 
 = When it updates
@@ -174,8 +179,9 @@ URI.
   columns: 3,
   table.header([Command], [Arguments], [Result]),
   [`rastrum.preview`],
-  [uri],
-  [`{ "url", "port" }`: starts the preview, or points it at this file's project],
+  [uri, layout (optional)],
+  [`{ "url", "port" }`: starts the preview, or points it at this file's project, or at
+    that layout of it],
   [`rastrum.stopPreview`],
   [],
   [],
@@ -183,16 +189,20 @@ URI.
   [uri, position],
   [`true` if the note there is drawn; highlights it in the preview],
   [`rastrum.export`],
-  [uri, `"pdf"` | `"svg"` | `"png"` | `"musicxml"` | `"mxl"` | `"mid"`],
+  [uri, `"pdf"` | `"svg"` | `"png"` | `"musicxml"` | `"mxl"` | `"mid"`, layout (optional)],
   [`{ "path" }`, next to the main file. For MusicXML and MIDI also `"paths"`, a file for
     each movement],
   [`rastrum.import`],
   [uri of a #cross-link("/integration/musicxml.typ", reference: <musicxml-import>)[MusicXML] or
     #cross-link("/integration/midi.typ", reference: <midi-import>)[MIDI] file],
   [`{ "path", "notes" }`: the new score beside it, and what of the file it does not have],
+  [`rastrum.layouts`],
+  [uri],
+  [the project's #cross-link("/layout/parts.typ", reference: <layouts>)[layouts]: `[{ "id", "name", "template", "parts" }]`, `parts` being
+    `null` for every part. Those with a part score for each player are left out],
   [`rastrum.exportParts`],
   [uri],
-  [`{ "path" }`, the folder of part scores: the whole project's full score and
+  [`{ "path" }`, the folder of part scores: what `rastrum build` writes, by default the whole project's full score and
     every part score in `<score>.parts/`, in the project's `output` folder if it
     names one],
   [`rastrum.profile`],

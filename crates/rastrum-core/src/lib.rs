@@ -33,6 +33,7 @@ pub mod measure;
 pub mod midi;
 pub mod model;
 pub mod musicxml;
+pub mod named_layout;
 pub mod noteheads;
 pub mod parser;
 pub mod pitch;
@@ -78,6 +79,13 @@ pub struct Options {
     /// Render only these parts (by label, index, instrument id or name), as a
     /// smaller full score.
     pub parts: Option<Vec<String>>,
+    /// Set for a project's layout (see [`named_layout`]): `parts` are labels
+    /// only, and with the parts template they are the players of one part score.
+    #[serde(skip)]
+    pub parts_by_label: bool,
+    /// Header fields, over the score's own, in plain text.
+    #[serde(skip)]
+    pub info: std::collections::BTreeMap<String, String>,
     /// Engrave the part score of the part with this label: the score's
     /// `#set part(…)` settings apply, and its cues are drawn.
     pub part: Option<String>,
@@ -234,6 +242,8 @@ impl Default for Options {
             line_width_mm: None,
             transpose: None,
             parts: None,
+            parts_by_label: false,
+            info: Default::default(),
             part: None,
             template: None,
             embed_text: false,
@@ -526,6 +536,15 @@ pub fn part_scores(doc: &ast::Document) -> Vec<String> {
     all.into_iter().filter(|h| only.as_ref().map_or(true, |o| o.contains(h)) && !hidden.contains(&h)).collect()
 }
 
+/// The players a layout names must be there (E0108).
+pub(crate) fn check_players(handles: &[String], sources: &Sources, opts: &Options, diags: &mut Vec<Diagnostic>) -> bool {
+    let missing = opts.parts.iter().flatten().find(|h| opts.parts_by_label && !handles.contains(h));
+    if let Some(h) = missing {
+        diagnostic::Builder::push(diags, sources, Diagnostic::error(sources, ast::Span::default(), format!("no part is labelled `@{h}`"))).code(codes::E0108).note(format!("the parts are: {}", handles.join(", ")));
+    }
+    missing.is_none()
+}
+
 /// Titles of the movements of a work, in order (empty for a work without
 /// `#movement` blocks), without engraving.
 pub fn movement_titles(src: &str, loader: Loader) -> Result<Vec<Option<String>>, Vec<Diagnostic>> {
@@ -647,7 +666,11 @@ pub(crate) fn for_output(doc: &ast::Document, sources: &Sources, opts: &Options,
         // before each system. Parts a few players share keep their staves'
         // names, to tell them apart, and so do one player's several staves.
         let shown = d.parts.iter().filter(|p| !d.hidden_parts.iter().any(|(h, _)| h == &p.handle)).count();
-        if opts.part.is_some() || shown <= 1 {
+        let one = match &opts.parts {
+            Some(players) if opts.parts_by_label => players.len() <= 1,
+            _ => shown <= 1,
+        };
+        if opts.part.is_some() || one {
             d.style.push(ast::StyleEntry { key: "names.show".into(), value: serde_json::Value::String("staves".into()), span: ast::Span::default() });
         }
         // `#set part(…)` applies to every part score; `#set part(@a, @b, …)` and
@@ -669,9 +692,17 @@ pub(crate) fn for_output(doc: &ast::Document, sources: &Sources, opts: &Options,
             o.parts = Some(vec![h.clone()]);
         }
     }
+    for (k, v) in &opts.info {
+        let v = escape_markup(v);
+        match d.header.iter_mut().find(|(hk, _)| hk == k) {
+            Some(slot) => slot.1 = v,
+            None => d.header.push((k.clone(), v)),
+        }
+    }
     // Hidden parts: read for cues, left out of the staves. The player whose
-    // part score this is is always shown.
-    o.hidden = d.hidden_parts.iter().map(|(h, _)| h.clone()).filter(|h| opts.part.as_ref() != Some(h)).collect();
+    // part score this is, and those a layout names, are always shown.
+    let named = |h: &String| opts.part.as_ref() == Some(h) || opts.parts_by_label && opts.parts.as_ref().is_some_and(|p| p.contains(h));
+    o.hidden = d.hidden_parts.iter().map(|(h, _)| h.clone()).filter(|h| !named(h)).collect();
     o.hidden.dedup();
     Some((d, o))
 }

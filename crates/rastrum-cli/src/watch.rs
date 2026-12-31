@@ -185,7 +185,8 @@ pub fn preview(args: &Args) -> ExitCode {
 pub fn compile_for_preview(args: &Args) -> (Result<crate::doc::Doc, String>, Option<crate::srcmap::SourceMap>) {
     REPORTED.lock().unwrap().clear();
     crate::srcmap::take();
-    let result = crate::document(args).and_then(|doc| doc.layout().map(|_| doc));
+    let mut args = args.clone();
+    let result = crate::layouts::reload(&mut args).and_then(|()| crate::layouts::check(&args)).and_then(|()| crate::document(&args)).and_then(|doc| doc.layout().map(|_| doc));
     let engraving = crate::srcmap::take();
     match result {
         Ok(doc) => {

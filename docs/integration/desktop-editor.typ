@@ -64,7 +64,8 @@ stays, with the first error above it.
 - #emph[View → Code Follows the Preview] scrolls the code to the system you
   scroll the preview to.
 - The menu at the top of each preview picks what it shows: the full score,
-  one part score, or the file as it is.
+  one part score, one of the #cross-link("/layout/parts.typ", reference: <layouts>)[layouts] in the project's
+  `rastrum.toml`, or the file as it is.
 - `−`, `+` and #emph[Fit] zoom one preview, as the wheel does with #kbd[Ctrl] (#kbd[⌘]) held;
   the shortcuts below zoom all of them.
 
@@ -130,7 +131,7 @@ what the file has that it does not.
 The #emph[Export] button of a preview writes what that preview shows as PDF, SVG,
 PNG, #cross-link("/integration/musicxml.typ")[MusicXML], plain or compressed, or #cross-link("/integration/midi.typ")[MIDI].
 #emph[File → Export] does so for the first preview.
-#emph[Full Score and Parts] writes the full score and every part score to
+#emph[Full Score and Parts] writes the full score and every part score, or the layouts that the project lists, to
 the project's output folder, as `rastrum build` does.
 
 = Preferences

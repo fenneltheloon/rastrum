@@ -40,6 +40,8 @@
     "commands": [
       { "command": "rastrum.preview", "title": "Preview", "category": "Rastrum", "icon": "$(open-preview)" },
       { "command": "rastrum.previewInBrowser", "title": "Preview in Browser", "category": "Rastrum", "icon": "$(globe)" },
+      { "command": "rastrum.previewLayout", "title": "Preview Layout…", "category": "Rastrum" },
+      { "command": "rastrum.exportLayout", "title": "Export Layout as PDF…", "category": "Rastrum" },
       { "command": "rastrum.exportPdf", "title": "Export PDF", "category": "Rastrum", "icon": "$(file-binary)" },
       { "command": "rastrum.exportSvg", "title": "Export SVG", "category": "Rastrum" },
       { "command": "rastrum.exportPng", "title": "Export PNG", "category": "Rastrum" },
@@ -70,11 +72,14 @@
         { "command": "rastrum.exportMusicXml", "group": "1@4" },
         { "command": "rastrum.exportMxl", "group": "1@5" },
         { "command": "rastrum.exportMidi", "group": "1@6" },
-        { "command": "rastrum.exportParts", "group": "2@1" }
+        { "command": "rastrum.exportParts", "group": "2@1" },
+        { "command": "rastrum.exportLayout", "group": "2@2" }
       ],
       "commandPalette": [
         { "command": "rastrum.preview", "when": "editorLangId == rastrum" },
         { "command": "rastrum.previewInBrowser", "when": "editorLangId == rastrum" },
+        { "command": "rastrum.previewLayout", "when": "editorLangId == rastrum" },
+        { "command": "rastrum.exportLayout", "when": "editorLangId == rastrum" },
         { "command": "rastrum.exportPdf", "when": "editorLangId == rastrum" },
         { "command": "rastrum.exportSvg", "when": "editorLangId == rastrum" },
         { "command": "rastrum.exportPng", "when": "editorLangId == rastrum" },

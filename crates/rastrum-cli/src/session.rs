@@ -135,9 +135,20 @@ pub enum View {
     Score,
     /// One part score of the file's project.
     Part(String),
+    /// A layout that the project's `rastrum.toml` defines.
+    Layout(String),
+}
+
+/// The layouts of the project a file is in, by name; not the one that
+/// is the full score, nor those with a part score for each player.
+pub fn layouts(path: &Path) -> Vec<String> {
+    project_args(path, &[]).layouts.into_iter().filter(|(n, l)| n != rastrum_core::named_layout::SCORE && !l.per_player).map(|(n, _)| n).collect()
 }
 
 fn view_args(path: &Path, view: &View) -> Args {
+    if let View::Layout(l) = view {
+        return crate::project::preview_args(path, Some(l), &[]);
+    }
     let mut args = project_args(path, &[]);
     args.cmd = "preview".into();
     if *view != View::File && is_score(path) {
@@ -252,6 +263,7 @@ pub fn export_path(path: &Path, view: &View, format: &str) -> PathBuf {
     let main = args.input.clone().unwrap_or_else(|| path.to_path_buf());
     let out = project_args_for("build", &main, &[]).output.unwrap_or(main).with_extension(format);
     match view {
+        View::Layout(l) => crate::layouts::beside(&out, l),
         View::File => args.output.map(|o| o.with_extension(format)).unwrap_or(out),
         View::Score => out,
         View::Part(p) => out.with_file_name(format!("{}-{p}.{format}", out.file_stem().unwrap_or_default().to_string_lossy())),

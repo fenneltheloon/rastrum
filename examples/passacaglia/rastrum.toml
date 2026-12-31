@@ -1,3 +1,23 @@
 [project]
 main = "score.ras"
 output = "build/"
+
+# What `rastrum build` writes: the full score,
+[layouts.score]
+
+# a part score for each player,
+[layouts.parts]
+template = "parts"
+per-player = true
+
+# except that both horns read from one stand.
+[layouts.horns]
+template = "parts"
+parts = ["horn1", "horn2"]
+name = "Horns in F 1–2"
+
+# and a score for string rehearsals.
+[layouts.strings]
+parts = ["violin1", "violin2", "viola", "cello", "double-bass"]
+info.subtitle = "Score for the strings"
+style.page.size = "a4"

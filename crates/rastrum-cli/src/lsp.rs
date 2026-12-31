@@ -48,7 +48,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::preview::Preview;
-use crate::project::{canonical, preview_args, project_args, project_files, same_file, Checked};
+use crate::project::{canonical, layout_args, preview_args, project_args, project_files, same_file, Checked};
 use crate::Args;
 
 /// Settings, from `initializationOptions` and `workspace/didChangeConfiguration`
@@ -113,6 +113,8 @@ struct PreviewHandle {
     /// The file it was opened on, and the main file of its project.
     path: PathBuf,
     main: PathBuf,
+    /// The layout of the project that it shows, if not the file.
+    layout: Option<String>,
     compile: Sender<Args>,
 }
 
@@ -183,7 +185,7 @@ fn serve(conn: Connection) -> bool {
         "referencesProvider": true,
         "documentLinkProvider": { "resolveProvider": false },
         "codeActionProvider": { "codeActionKinds": ["quickfix"] },
-        "executeCommandProvider": { "commands": ["rastrum.preview", "rastrum.stopPreview", "rastrum.reveal", "rastrum.export", "rastrum.exportParts", "rastrum.import", "rastrum.profile", "rastrum.templates"] },
+        "executeCommandProvider": { "commands": ["rastrum.preview", "rastrum.stopPreview", "rastrum.reveal", "rastrum.export", "rastrum.exportParts", "rastrum.layouts", "rastrum.import", "rastrum.profile", "rastrum.templates"] },
     });
     // `Connection::initialize` would wrap its argument in `capabilities`
     // again, so answer the initialize request by hand.
@@ -424,7 +426,7 @@ impl Server {
         let compile_args = &self.settings.compile_args;
         if let Some(p) = &mut self.preview {
             // Asked again each time: rastrum.toml may have changed.
-            let args = preview_args(&p.path, compile_args);
+            let args = preview_args(&p.path, p.layout.as_deref(), compile_args);
             let typst = p.path.extension().is_some_and(|e| e == "typ");
             if typst || args.input.as_ref().is_some_and(|m| mains.iter().any(|(main, _)| main == m)) {
                 p.compile(args);
@@ -650,11 +652,16 @@ impl Server {
         match cmd {
             "rastrum.preview" => {
                 let path = path()?;
-                let args = preview_args(&path, &self.settings.compile_args);
+                let layout = a.get(1).and_then(Value::as_str).map(str::to_string);
+                if let Some(l) = &layout {
+                    layout_args(&path, l, &self.settings.compile_args)?;
+                }
+                let args = preview_args(&path, layout.as_deref(), &self.settings.compile_args);
                 let main = args.input.clone().ok_or("no input")?;
                 let title = file_name(&main);
                 if let Some(p) = &mut self.preview {
                     p.path = path;
+                    p.layout = layout;
                     p.compile(args);
                     return Ok(json!({ "url": p.preview.url, "port": p.preview.port }));
                 }
@@ -688,7 +695,7 @@ impl Server {
                 }
                 let url = preview.url.clone();
                 let port = preview.port;
-                self.preview = Some(PreviewHandle { preview, path, main, compile: tx });
+                self.preview = Some(PreviewHandle { preview, path, main, layout, compile: tx });
                 Ok(json!({ "url": url, "port": port }))
             }
             "rastrum.stopPreview" => {
@@ -706,7 +713,16 @@ impl Server {
             "rastrum.export" => {
                 let path = path()?;
                 let fmt = a.get(1).and_then(Value::as_str).unwrap_or("pdf").to_string();
-                let files = crate::project::export(project_args(&path, &self.settings.compile_args), None, &fmt)?;
+                let args = match a.get(2).and_then(Value::as_str) {
+                    Some(layout) => {
+                        let mut args = layout_args(&path, layout, &self.settings.compile_args)?;
+                        let main = args.input.clone().unwrap_or(path);
+                        args.output = Some(crate::layouts::beside(&main.with_extension(&fmt), layout));
+                        args
+                    }
+                    None => project_args(&path, &self.settings.compile_args),
+                };
+                let files = crate::project::export(args, None, &fmt)?;
                 // A work with movements gives a MusicXML or MIDI file for each.
                 if crate::exchange::is_format(&fmt) {
                     return Ok(json!({ "path": files[0], "paths": files }));
@@ -716,6 +732,10 @@ impl Server {
             "rastrum.import" => {
                 let (out, imported) = crate::import::beside(&path()?)?;
                 Ok(json!({ "path": out, "notes": imported.notes }))
+            }
+            "rastrum.layouts" => {
+                let layouts = project_args(&path()?, &self.settings.compile_args).layouts;
+                Ok(layouts.iter().filter(|(_, l)| !l.per_player).map(|(id, l)| json!({ "id": id, "name": l.name, "template": crate::layouts::template(l), "parts": l.parts })).collect())
             }
             "rastrum.exportParts" => {
                 Ok(json!({ "path": crate::project::export_parts(&path()?, &self.settings.compile_args)? }))
@@ -1119,6 +1139,17 @@ mod tests {
         let out = c.request("workspace/executeCommand", json!({ "command": "rastrum.exportParts", "arguments": [c.uri("parts/flute.ras")] }));
         assert_eq!(out["path"], json!(c.dir.join("build/b.parts")));
         assert!(c.dir.join("build/b.pdf").is_file() && c.dir.join("build/b.parts/flute.pdf").is_file());
+        // The layouts of the project, their mistakes and their exports.
+        c.write("rastrum.toml", "[project]\nmain = \"b.ras\"\noutput = \"build/\"\n[layouts.solo]\nparts = [\"flut\"]\n");
+        c.changed_on_disk("rastrum.toml");
+        assert!(c.diagnostics("rastrum.toml")[0].contains("did you mean `flute`?"));
+        c.write("rastrum.toml", "[project]\nmain = \"b.ras\"\noutput = \"build/\"\n[layouts.solo]\nname = \"Solo\"\nparts = [\"flute\"]\n");
+        c.changed_on_disk("rastrum.toml");
+        assert!(c.diagnostics("rastrum.toml").is_empty());
+        let out = c.request("workspace/executeCommand", json!({ "command": "rastrum.layouts", "arguments": [c.uri("parts/flute.ras")] }));
+        assert_eq!(out, json!([{ "id": "solo", "name": "Solo", "template": "score", "parts": ["flute"] }]));
+        let out = c.request("workspace/executeCommand", json!({ "command": "rastrum.export", "arguments": [c.uri("parts/flute.ras"), "mid", "solo"] }));
+        assert_eq!(out["path"], json!(c.dir.join("b-solo.mid")));
         // MusicXML of one file, next to it.
         let out = c.request("workspace/executeCommand", json!({ "command": "rastrum.export", "arguments": [c.uri("b.ras"), "musicxml"] }));
         assert_eq!(out, json!({ "path": c.dir.join("b.musicxml"), "paths": [c.dir.join("b.musicxml")] }));

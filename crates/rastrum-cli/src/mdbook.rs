@@ -9,7 +9,8 @@
 //!   later blocks on the page can `#include`; it is shown, not engraved),
 //!   `part=horn` (engrave the part score of the part labelled `horn`, with
 //!   its cues, instead of the full score), `template=parts` (engrave the
-//!   whole example with the part-score template), `page` (show whole pages on the
+//!   whole example with the part-score template), `layout={…}` (engrave a
+//!   layout of `rastrum.toml`, an inline table with `;` for its commas), `page` (show whole pages on the
 //!   score's paper, as `rastrum compile` writes them) or `snippet` (show the
 //!   music cropped, as `rastrum compile --paper auto`). Without either, an
 //!   example with a `#set page(…)` rule
@@ -200,12 +201,19 @@ fn example(info: &str, body: &str, files: &mut HashMap<String, String>) -> Resul
     let mut file = None;
     let mut part = None;
     let mut template = None;
+    let mut layout = None;
     let mut page = None;
     for opt in info.split(',').skip(1).map(str::trim) {
         match opt.split_once('=') {
             Some(("width", w)) => width = w.to_string(),
             Some(("part", p)) => part = Some(p.to_string()),
             Some(("template", t)) => template = Some(t.to_string()),
+            // A layout of `rastrum.toml`, as an inline table with `;` for `,`.
+            Some(("layout", l)) => {
+                let table: HashMap<String, rastrum_core::named_layout::NamedLayout> =
+                    toml::from_str(&format!("layout = {}", l.replace(';', ","))).map_err(|e| format!("invalid layout `{l}`: {e}"))?;
+                layout = table.into_values().next();
+            }
             Some(("file", f)) => file = Some(f.to_string()),
             None if opt == "hide-source" => hide_source = true,
             None if opt == "no-render" => render = false,
@@ -234,7 +242,10 @@ fn example(info: &str, body: &str, files: &mut HashMap<String, String>) -> Resul
     // A snippet is `rastrum compile --paper auto` that breaks at the width of
     // the book; a page example is plain `rastrum compile`, on the score's own paper.
     let style = if page { serde_json::json!({}) } else { serde_json::json!({ "page.size": "auto", "page.auto-width": width }) };
-    let opts = rastrum_core::Options { style, part, template, ..Default::default() };
+    let mut opts = rastrum_core::Options { style, part, template, ..Default::default() };
+    if let Some(l) = &layout {
+        l.apply(&mut opts);
+    }
     let loader = |p: &str| files.get(p).cloned().ok_or_else(|| format!("`{p}` is not defined on this page (add a block with `file={p}`)"));
     let result = crate::with_measured_texts(body, &loader, &opts, &std::env::temp_dir());
     // Diagnostics drawn as the command line draws them, without colour.
@@ -546,6 +557,24 @@ mod tests {
             if let Some(rest) = t.strip_prefix("#example(") {
                 let (args, _) = rest.split_once("```rastrum").expect("an example's source is a ```rastrum block");
                 let mut info = String::from("```rastrum");
+                // The nested dictionary of `layout: (…)` becomes an inline table.
+                let mut depth = 0;
+                let args: String = args
+                    .chars()
+                    .map(|c| match (c, depth) {
+                        ('(', d) => {
+                            depth += 1;
+                            if d == 0 { '{' } else { '[' }
+                        }
+                        (')', d) => {
+                            depth -= 1;
+                            if d == 1 { '}' } else { ']' }
+                        }
+                        (',', 1..) => ';',
+                        (':', 1..) => '=',
+                        _ => c,
+                    })
+                    .collect();
                 for arg in args.split(',').map(str::trim).filter(|a| !a.is_empty()) {
                     let (k, v) = arg.split_once(':').expect("named argument");
                     let v = v.trim().trim_matches('"');

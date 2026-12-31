@@ -1054,7 +1054,7 @@ fn whole(input: &WholeInput) -> Whole {
         let inst_id = instruments::lookup(&pdef.instrument).map(|i| i.id).unwrap_or("");
         // A part score names its players by label only.
         sel.iter().any(|s| s == &pdef.handle)
-            || opts.part.is_none() && sel.iter().any(|s| s == &pi.to_string() || s.eq_ignore_ascii_case(&pdef.instrument) || s == inst_id || pdef.name.as_deref() == Some(s.as_str()))
+            || !opts.parts_by_label && opts.part.is_none() && sel.iter().any(|s| s == &pi.to_string() || s.eq_ignore_ascii_case(&pdef.instrument) || s == inst_id || pdef.name.as_deref() == Some(s.as_str()))
     };
     // Cadenzas and free meter: where every part's fall, before any is built.
     global_tk.shared = global_tk.times.clone();
@@ -1235,6 +1235,7 @@ fn whole(input: &WholeInput) -> Whole {
         full_opts.parts = None;
         full_opts.hidden.clear();
         full_opts.part = None;
+        full_opts.parts_by_label = false;
         full_opts.template = None;
         let mut full_style = style.clone();
         full_style.condense.enabled = false;

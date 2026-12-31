@@ -45,6 +45,9 @@
 //! compilations: in a live preview (`typst watch`, tinymist), recompiling a
 //! document after an edit reuses the unchanged parts of each score.
 //!
+//! The option `layout` is one of the layouts of a project's `rastrum.toml`, a
+//! `[layouts.…]` table (see `rastrum_core::named_layout`).
+//!
 //! The option `typst` (`{version, names, scope, header}`) describes the Typst
 //! the plugin runs in. With it, mistakes in the score's Typst code are errors
 //! of the score too, reported where they are written (see `markup`).
@@ -112,6 +115,26 @@ fn main_name(opts: &serde_json::Value) -> String {
     opts.get("name").and_then(|n| n.as_str()).unwrap_or("score").to_string()
 }
 
+/// The engraver's options in the host's, with the project's layout that the
+/// option `layout` holds (a `[layouts.…]` table of its `rastrum.toml`).
+fn options(mut raw: serde_json::Value) -> Result<rastrum_core::Options, String> {
+    let layout = raw.as_object_mut().and_then(|o| o.remove("layout"));
+    let mut opts: rastrum_core::Options = if raw.is_null() { Default::default() } else { serde_json::from_value(raw).map_err(|e| format!("rastrum: invalid options: {e}"))? };
+    if let Some(l) = layout.filter(|l| !l.is_null()) {
+        let l: rastrum_core::named_layout::NamedLayout = serde_json::from_value(l).map_err(|e| format!("rastrum: invalid layout: {e}"))?;
+        if let Some((_, problem)) = l.problem("layout") {
+            return Err(format!("rastrum: invalid layout: {problem}"));
+        }
+        let l = match (&opts.part, l.per_player) {
+            (Some(p), true) => l.for_player(p),
+            (None, true) => return Err("rastrum: the layout has a part score for each player: say whose with `part`".into()),
+            _ => l,
+        };
+        l.apply(&mut opts);
+    }
+    Ok(opts)
+}
+
 /// How many calls a cached result may go unused before it is dropped. Typst
 /// keeps one plugin instance across compilations (and memoizes the calls
 /// themselves), so the engraver's own caches (see
@@ -176,7 +199,7 @@ fn with_project<T>(
     let raw: serde_json::Value = if opts.is_empty() { serde_json::Value::Null } else { serde_json::from_slice(opts).map_err(|e| format!("rastrum: invalid options: {e}"))? };
     let name = main_name(&raw);
     let host = markup::Host::of(&raw);
-    let mut opts: rastrum_core::Options = if opts.is_empty() { Default::default() } else { serde_json::from_value(raw).map_err(|e| format!("rastrum: invalid options: {e}"))? };
+    let mut opts = options(raw)?;
     let files = files_of(files)?;
     let loader = |p: &str| files.get(p).cloned().ok_or_else(|| format!("file `{p}` was not provided (pass `loader: path => read(path)` to rastrum)"));
     if !font.is_empty() {
@@ -239,7 +262,7 @@ pub fn diagnose_impl(src: &[u8], opts: &[u8], files: &[u8]) -> Result<Vec<u8>, S
     let raw: serde_json::Value = if opts.is_empty() { serde_json::Value::Null } else { serde_json::from_slice(opts).map_err(|e| format!("rastrum: invalid options: {e}"))? };
     let name = main_name(&raw);
     let host = markup::Host::of(&raw);
-    let opts: rastrum_core::Options = if opts.is_empty() { Default::default() } else { serde_json::from_value(raw).map_err(|e| format!("rastrum: invalid options: {e}"))? };
+    let opts = options(raw)?;
     let files = files_of(files)?;
     let loader = |p: &str| files.get(p).cloned().ok_or_else(|| format!("file `{p}` was not provided"));
     let (ok, diags) = match engrave_checked(src, &loader, &opts, host.as_ref()) {

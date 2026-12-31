@@ -11,8 +11,11 @@ Commands:
   new          Start a new score, or with --movements a project of several
                movements
   check        Report errors and warnings
-  build        Write the full score and every part score
-  parts        Write one part score per part (-o names the folder)
+  build        Write the layouts of rastrum.toml, or else the full score and
+               every part score
+  layouts      List what build writes: the layouts of rastrum.toml, their
+               players and files
+  parts        Write the part scores only (-o names the folder)
   import       Read files of other music programs as Rastrum scores
   instruments  List instrument defaults [alias: inst]
   commands     List every music command
@@ -34,6 +37,8 @@ Options:
                       than the one built into rastrum (also RASTRUM_TYPST; a
                       rastrum built without Typst runs `typst` from PATH by
                       default)
+      --any-version   Go on with a project whose rastrum.toml is for another
+                      version of Rastrum
       --color <WHEN>  Colour diagnostics (auto: when writing to a terminal and
                       NO_COLOR is unset) [alias: --colour] [possible values:
                       auto, always, never]
@@ -51,8 +56,17 @@ Projects:
     [project]
     main = "score.ras"          the main file
     output = "build/"           where build and parts write (optional)
+    rastrum = "0.1.0"            the version it is for (optional)
     [fonts]
     paths = ["fonts/"]          font folders or files, relative to rastrum.toml
     ignore-system = false
+    [layouts.score]              what build writes: the full score,
+    [layouts.flutes]             a part score that two players share,
+    template = "parts"
+    parts = ["flute1", "flute2"]
+    [layouts.parts]              and one for each of the others
+    template = "parts"
+    per-player = true
+  Without [layouts], build writes the full score and every part score.
   With it, commands need no input file. Compiling a file the main file includes
   engraves it in context: that movement, or that part of that movement.

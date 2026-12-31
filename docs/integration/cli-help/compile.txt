@@ -13,6 +13,8 @@ Options:
                       than the one built into rastrum (also RASTRUM_TYPST; a
                       rastrum built without Typst runs `typst` from PATH by
                       default)
+      --any-version   Go on with a project whose rastrum.toml is for another
+                      version of Rastrum
       --color <WHEN>  Colour diagnostics (auto: when writing to a terminal and
                       NO_COLOR is unset) [alias: --colour] [possible values:
                       auto, always, never]
@@ -49,6 +51,9 @@ Engraving:
       --part <LABEL>            The part score of this part (compile), or only
                                 these parts (parts, build); repeatable
       --only <LABEL>            A full score of only these parts (repeatable)
+      --layout <NAME>           Engrave this layout of the project's
+                                rastrum.toml, or with build and parts write only
+                                this one
       --template <TEMPLATE>     Engrave with this template, overriding the
                                 file's `#set layout(template: …)` [possible
                                 values: score, parts, lead-sheet, blank]
