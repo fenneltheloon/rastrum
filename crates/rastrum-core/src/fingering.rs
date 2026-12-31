@@ -201,6 +201,8 @@ pub(crate) struct Context<'a> {
     pub staves: usize,
     /// The part shows a tab staff, which already tells the string.
     pub has_tab: bool,
+    /// The staff is a tab staff without notation.
+    pub on_tab: bool,
     pub instrument: &'static str,
     /// The instrument itself, for its holes and keys.
     pub inst: &'a Instrument,
@@ -209,6 +211,13 @@ pub(crate) struct Context<'a> {
 impl Context<'_> {
     fn default_side(&self, pluck: bool) -> Side {
         let st = self.style;
+        if self.on_tab && !pluck {
+            return match st.fingering.tab.as_str() {
+                "above" => Side::Above,
+                "below" => Side::Below,
+                _ => Side::Left,
+            };
+        }
         let written = if pluck { st.pluck.placement.as_str() } else { st.fingering.placement.as_str() };
         match written {
             "above" => return Side::Above,
