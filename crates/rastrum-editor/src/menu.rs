@@ -10,7 +10,9 @@ use crate::theme::Choice;
 /// Everything a menu item or a shortcut does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Command {
+    /// The wizard.
     New,
+    NewEmpty,
     NewFromTemplate,
     OpenFile,
     OpenFolder,
@@ -129,7 +131,8 @@ pub fn menus() -> Vec<Menu> {
         Menu {
             title: "File",
             entries: vec![
-                Item(C::New, "New Score", cmd('n')),
+                Item(C::New, "New Score…", cmd('n')),
+                Item(C::NewEmpty, "New Empty Score", cmd_alt('n')),
                 Item(C::NewFromTemplate, "New from Template…", cmd_shift('n')),
                 Line,
                 Item(C::OpenFile, "Open File…", cmd('o')),

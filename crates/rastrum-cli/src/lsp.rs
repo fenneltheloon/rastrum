@@ -31,6 +31,7 @@
 //! | `rastrum.exportParts` | uri | `{ path }`: the full score and every part score |
 //! | `rastrum.profile` | uri | `{ markdown }` |
 //! | `rastrum.templates` | | the score templates |
+//! | `rastrum.ensemble` | shorthand such as `2.2.2.2 - 4.2.3.1 - timp - str` | `{ source, notes }`: a score for these players |
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -189,7 +190,7 @@ fn serve(conn: Connection) -> bool {
         "referencesProvider": true,
         "documentLinkProvider": { "resolveProvider": false },
         "codeActionProvider": { "codeActionKinds": ["quickfix"] },
-        "executeCommandProvider": { "commands": ["rastrum.preview", "rastrum.stopPreview", "rastrum.reveal", "rastrum.export", "rastrum.exportParts", "rastrum.layouts", "rastrum.import", "rastrum.profile", "rastrum.templates"] },
+        "executeCommandProvider": { "commands": ["rastrum.preview", "rastrum.stopPreview", "rastrum.reveal", "rastrum.export", "rastrum.exportParts", "rastrum.layouts", "rastrum.import", "rastrum.profile", "rastrum.templates", "rastrum.ensemble"] },
     });
     // `Connection::initialize` would wrap its argument in `capabilities`
     // again, so answer the initialize request by hand.
@@ -819,6 +820,14 @@ impl Server {
                 let args = project_args(&path, &self.settings.compile_args);
                 crate::fonts::configure_project(args.font_config());
                 Ok(json!({ "markdown": crate::profile::report(&args)? }))
+            }
+            "rastrum.ensemble" => {
+                let r = rastrum_ide::ensemble::read(a.first().and_then(Value::as_str).ok_or("the command needs the players")?);
+                let setup = rastrum_ide::project::Setup { players: r.players, ..Default::default() };
+                match r.trouble.map(|t| t.message).or_else(|| setup.problem()) {
+                    Some(e) => Err(e),
+                    None => Ok(json!({ "source": setup.single(), "notes": r.notes })),
+                }
             }
             "rastrum.templates" => Ok(serde_json::to_value(rastrum_ide::templates::TEMPLATES).unwrap_or_default()),
             other => Err(format!("unknown command {other}")),

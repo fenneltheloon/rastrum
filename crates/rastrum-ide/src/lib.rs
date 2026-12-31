@@ -21,12 +21,16 @@
 //! - [`nav`]: go to definition (variables, part labels) and links to
 //!   included files.
 //! - [`templates`]: starting points for new scores.
+//! - [`ensemble`]: the players of a new score, and the shorthand for them.
+//! - [`project`]: the files of a new score.
 
 pub mod complete;
+pub mod ensemble;
 pub mod hints;
 pub mod hover;
 pub mod list;
 pub mod nav;
+pub mod project;
 pub mod syntax;
 pub mod templates;
 

@@ -8,8 +8,8 @@ Commands:
   preview      Live preview in the browser, updated as you type
   watch        Compile, then compile again on every change (`compile --watch`)
                [alias: w]
-  new          Start a new score, or with --movements a project of several
-               movements
+  new          Start a new score, or with --movements or --layout a project
+               folder
   check        Report errors and warnings
   build        Write the layouts of rastrum.toml, or else the full score and
                every part score

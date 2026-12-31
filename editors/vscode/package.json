@@ -51,7 +51,7 @@
       { "command": "rastrum.exportParts", "title": "Export Full Score and Parts", "category": "Rastrum" },
       { "command": "rastrum.import", "title": "Import MusicXML or MIDI…", "category": "Rastrum" },
       { "command": "rastrum.profile", "title": "Profile Compilation", "category": "Rastrum", "icon": "$(dashboard)" },
-      { "command": "rastrum.newScore", "title": "New Score from Template", "category": "Rastrum" },
+      { "command": "rastrum.newScore", "title": "New Score…", "category": "Rastrum" },
       { "command": "rastrum.toggleFollowCursor", "title": "Toggle Preview Following the Cursor", "category": "Rastrum" },
       { "command": "rastrum.restartServer", "title": "Restart Language Server", "category": "Rastrum" }
     ],

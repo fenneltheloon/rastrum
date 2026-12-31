@@ -1,5 +1,7 @@
 //! What the window looks like.
 
+mod wizard;
+
 use std::path::Path;
 
 use iced::widget::{button, checkbox, column, container, markdown, mouse_area, opaque, pane_grid, pick_list, pin, radio, row, rule, scrollable, sensor, space, stack, text, text_editor, text_input, tooltip};
@@ -414,7 +416,7 @@ fn field<'a>(hint: &str, value: &str) -> text_input::TextInput<'a, Message> {
 
 fn welcome(app: &App) -> El<'_> {
     let buttons = row![
-        button(text("New Score")).padding([7, 16]).style(primary).on_press(Message::Run(Command::New)),
+        button(text("New Score…")).padding([7, 16]).style(primary).on_press(Message::Run(Command::New)),
         button(text("Open File…")).padding([7, 16]).style(plain).on_press(Message::Run(Command::OpenFile)),
         button(text("Open Folder…")).padding([7, 16]).style(plain).on_press(Message::Run(Command::OpenFolder)),
     ];
@@ -493,8 +495,13 @@ fn preview<'a>(app: &'a App, p: &'a Preview) -> El<'a> {
         };
         all = all.push(button(text(shown).size(12.5)).width(Length::Fill).padding([5, 10]).style(style).on_press_maybe(place)).push(across());
     }
-    let body: El = if let (Some(_), Some(why)) = (&p.no_music.as_ref().filter(|_| p.error.is_none()), &p.no_music) {
-        let guide = column![text(why.as_str()).size(15).font(BOLD), text("Write a part such as #part(flute)[ c4 d e f ], or start from a template:").style(muted), templates()].spacing(12).max_width(620);
+    let body: El = if p.no_music.is_some() && p.error.is_none() {
+        // A file with nothing in it is waiting to be set up; one with
+        // something in it has its reason not to show.
+        let blank = app.blank().is_some();
+        let (head, more) = if blank { ("This score is empty", "Choose who plays, and the wizard writes the staves for you.") } else { ("This score has no music yet", "Write a part, such as #part(flute)[ c4 d e f ], or start another score:") };
+        let start = button(text(if blank { "Set Up This Score…" } else { "New Score…" })).padding([7, 16]).style(if blank { primary } else { plain }).on_press(Message::Run(Command::New));
+        let guide = column![text(head).size(15).font(BOLD), text(more).style(muted), start, space().height(4), text("Start from a template").font(BOLD), templates()].spacing(12).max_width(620);
         scrolling(container(guide).padding(24).width(Length::Fill)).direction(thin()).height(Length::Fill).into()
     } else if p.pages.is_some() {
         let pages = Pages {
@@ -672,6 +679,7 @@ fn dialog<'a>(app: &'a App, d: &'a Dialog) -> El<'a> {
         Dialog::Preferences => preferences(app),
         Dialog::SetUp(s) => set_up(s),
         Dialog::Report(r) => report(app, r),
+        Dialog::Wizard(w) => wizard::wizard(app, w),
     }
 }
 

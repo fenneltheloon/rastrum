@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub use crate::engine::serve;
+pub use crate::project::create as create_project;
 pub use crate::srcmap::{Jump, PageBox};
 use crate::engine;
 use crate::project::Checked as OwnChecked;

@@ -72,6 +72,8 @@ pub struct Settings {
     pub open: Vec<PathBuf>,
     pub active: usize,
     pub recent: Vec<PathBuf>,
+    /// Where the last new score was put.
+    pub projects: Option<PathBuf>,
     pub window: (f32, f32),
     /// The setup window was shown.
     pub set_up: bool,
@@ -100,6 +102,7 @@ impl Default for Settings {
             open: vec![],
             active: 0,
             recent: vec![],
+            projects: None,
             window: (1360.0, 860.0),
             set_up: false,
         }

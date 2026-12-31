@@ -93,6 +93,8 @@ struct Args {
     movements: Vec<String>,
     /// `--movements "A,B"` for `new`.
     new_movements: Vec<String>,
+    /// Who plays in a new score, in the shorthand.
+    ensemble: Option<String>,
     /// `new --layout`: how to divide the files.
     layout: Option<String>,
     watch: bool,
@@ -1205,142 +1207,51 @@ fn instruments(query: Option<&str>) {
 
 pub use rastrum_core::instruments::transposition_name;
 
-/// Labels for a list of instrument ids: numbered when one appears more than once.
-fn labels_for(insts: &[String]) -> Result<Vec<(String, &'static rastrum_core::instruments::Instrument)>, String> {
-    let mut out = vec![];
-    let mut seen: HashMap<&str, usize> = HashMap::new();
-    for id in insts {
-        let inst = rastrum_core::instruments::lookup(id).ok_or_else(|| format!("unknown instrument `{id}` (see `rastrum instruments`)"))?;
-        let total = insts.iter().filter(|i| rastrum_core::instruments::lookup(i).map(|x| x.id) == Some(inst.id)).count();
-        let n = seen.entry(inst.id).or_default();
-        *n += 1;
-        out.push((if total > 1 { format!("{}{}", inst.id, n) } else { inst.id.to_string() }, inst));
-    }
-    Ok(out)
-}
-
-/// Starting music for a part body, one line per staff, each line indented by `indent`.
-fn starter_music(inst: &rastrum_core::instruments::Instrument, indent: &str) -> String {
-    if inst.clefs.len() > 1 {
-        inst.clefs.iter().map(|_| format!("{indent}#staff[ c4 d e f | g1 |. ]\n")).collect()
-    } else if inst.percussion {
-        format!("{indent}{}\n", if inst.staff_lines >= 5 { "hh8 hh <hh sn> hh hh hh <hh sn> hh | <cr bd>1 |." } else { "x4 x x x | x1 |." })
-    } else {
-        format!("{indent}c4 d e f | g1 |.\n")
-    }
-}
-
-/// A file name or handle from a title: `Allegro con brio` → `allegro-con-brio`.
-fn slug(title: &str) -> String {
-    let mut s = String::new();
-    for c in title.chars() {
-        if c.is_ascii_alphanumeric() {
-            s.push(c.to_ascii_lowercase());
-        } else if !s.ends_with('-') && !s.is_empty() {
-            s.push('-');
-        }
-    }
-    let s = s.trim_end_matches('-').to_string();
-    if s.is_empty() || s.chars().next().is_some_and(|c| c.is_ascii_digit()) { format!("m-{s}") } else { s }
-}
-
+/// `rastrum new`: a score, or a project folder with `rastrum.toml`, a main
+/// file and a file per movement, per player, or per player and movement.
 fn new_score(args: &Args) -> Result<(), String> {
-    if !args.new_movements.is_empty() {
-        return new_project(args);
-    }
-    let path = args.input.clone().ok_or("usage: rastrum new <file.ras> [--instruments violin,cello]")?;
+    use rastrum_ide::ensemble::{self, Player};
+    use rastrum_ide::project::{Files, Music, Setup};
+    let path = args.input.clone().ok_or("usage: rastrum new <file.ras|folder> [--instruments violin,cello | --ensemble 2.2.2.2-4.2.3.1-timp-strings]")?;
     if path.exists() {
         return Err(format!("{} already exists", path.display()));
     }
-    let insts = if args.instruments.is_empty() { vec!["piano".to_string()] } else { args.instruments.clone() };
-    let title = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Untitled").replace(['-', '_'], " ");
-    let mut s = format!("#set info(title: [{title}], composer: [])\n#key(c, major)\n#time(4/4)\n#tempo[Moderato]\n\n");
-    for (label, inst) in labels_for(&insts)? {
-        s.push_str(&format!("#part({label})[\n{}]\n\n", starter_music(inst, "  ")));
-    }
-    std::fs::write(&path, s).map_err(|e| e.to_string())?;
-    eprintln!("created {} — compile with `rastrum compile {}`", path.display(), path.display());
-    Ok(())
-}
-
-/// The `rastrum.toml` of a new project: it pins the version, and lists what
-/// `rastrum build` writes.
-fn new_config() -> String {
-    format!(
-        "[project]
-main = \"score.ras\"
-output = \"build/\"
-rastrum = \"{}\"    # the version of Rastrum it is for
-
-# What `rastrum build` writes: the full score, and a part score for each player.
-[layouts.score]
-
-[layouts.parts]
-template = \"parts\"
-per-player = true
-",
-        env!("CARGO_PKG_VERSION")
-    )
-}
-
-/// `rastrum new <folder> --movements "A,B" [--layout by-movement|by-player]`:
-/// a project folder with `rastrum.toml`, a main file, and
-/// one file per movement or per player and movement.
-fn new_project(args: &Args) -> Result<(), String> {
-    let dir = args.input.clone().ok_or("usage: rastrum new <folder> --movements \"Allegro,Adagio\" [--layout by-movement|by-player]")?;
-    if dir.exists() {
-        return Err(format!("{} already exists", dir.display()));
-    }
-    let by_player = match args.layout.as_deref() {
-        None | Some("by-movement") => false,
-        Some("by-player") => true,
-        Some(other) => return Err(format!("unknown layout `{other}` (by-movement or by-player)")),
-    };
-    let insts = if args.instruments.is_empty() { vec!["piano".to_string()] } else { args.instruments.clone() };
-    let players = labels_for(&insts)?;
-    let title = dir.file_name().and_then(|s| s.to_str()).unwrap_or("Untitled").replace(['-', '_'], " ");
-    let write = |rel: &str, text: String| -> Result<(), String> {
-        let p = dir.join(rel);
-        if let Some(d) = p.parent() {
-            std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+    let players = if let Some(text) = &args.ensemble {
+        let r = ensemble::read(text);
+        if let Some(t) = r.trouble {
+            let before = text[..t.at.start].chars().count();
+            let width = text[t.at.clone()].chars().count().max(1);
+            return Err(format!("{}\n  {text}\n  {}{}", t.message, " ".repeat(before), "^".repeat(width)));
         }
-        std::fs::write(&p, text).map_err(|e| format!("cannot write {}: {e}", p.display()))
+        r.notes.iter().for_each(|n| eprintln!("note: {n}"));
+        r.players
+    } else {
+        let ids = if args.instruments.is_empty() { vec!["piano".to_string()] } else { args.instruments.clone() };
+        let find = |id: &String| rastrum_core::instruments::lookup(id).map(|i| Player::new(i.id)).ok_or_else(|| format!("unknown instrument `{id}` (see `rastrum instruments`)"));
+        ids.iter().map(find).collect::<Result<_, _>>()?
     };
-    write("rastrum.toml", new_config())?;
-    let mut main = format!("#set info(title: [{title}], composer: [])\n\n");
-    // Each movement names its players; the first gives their names. A player
-    // with no part in a movement is tacet there.
-    for (i, name) in args.new_movements.iter().enumerate() {
-        let n = i + 1;
-        let handle = slug(name);
-        let head = format!("#movement({handle}, title: \"{name}\")[\n  #key(c, major)\n  #time(4/4)\n");
-        let part = |label: &str, inst: &rastrum_core::instruments::Instrument| -> String {
-            if n == 1 {
-                format!("#part({label}, name: \"{}\", short: \"{}\")", inst.name, inst.short)
-            } else {
-                format!("#part({label})")
-            }
-        };
-        if by_player {
-            let mut m = head;
-            for (label, inst) in &players {
-                m.push_str(&format!("  {}[ #include \"parts/{label}/{n}.ras\" ]\n", part(label, inst)));
-                write(&format!("parts/{label}/{n}.ras"), starter_music(inst, ""))?;
-            }
-            main.push_str(&format!("{m}]\n\n"));
-        } else {
-            let file = format!("{n}-{handle}.ras");
-            let mut m = head;
-            for (label, inst) in &players {
-                m.push_str(&format!("  {}[\n{}  ]\n", part(label, inst), starter_music(inst, "    ")));
-            }
-            m.push_str("]\n");
-            write(&file, m)?;
-            main.push_str(&format!("#include \"{file}\"\n"));
-        }
+    let files = match (args.layout.as_deref(), args.new_movements.is_empty()) {
+        (Some("by-player"), _) => Files::Players,
+        (Some(_), true) => return Err("`--layout by-movement` needs `--movements`".into()),
+        (_, false) => Files::Movements,
+        _ => Files::One,
+    };
+    let stem = if files == Files::One { path.file_stem() } else { path.file_name() };
+    let title = stem.and_then(|s| s.to_str()).unwrap_or("Untitled").replace(['-', '_'], " ");
+    // An ensemble from the shorthand starts empty; a list of instruments has
+    // two bars to see.
+    let music = if args.ensemble.is_some() { Music::Rests(8) } else { Music::Notes };
+    let setup = Setup { title, players, tempo: if files == Files::One { "Moderato".into() } else { String::new() }, music, movements: args.new_movements.clone(), files, ..Default::default() };
+    if let Some(p) = setup.problem() {
+        return Err(p);
     }
-    write("score.ras", main)?;
-    eprintln!("created {}/ — build it with `cd {} && rastrum build`", dir.display(), dir.display());
+    if files == Files::One {
+        std::fs::write(&path, setup.single()).map_err(|e| e.to_string())?;
+        eprintln!("created {} — compile with `rastrum compile {}`", path.display(), path.display());
+        return Ok(());
+    }
+    project::create(&path, &setup.files())?;
+    eprintln!("created {}/ — build it with `cd {} && rastrum build`", path.display(), path.display());
     Ok(())
 }
 

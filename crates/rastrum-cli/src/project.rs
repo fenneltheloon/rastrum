@@ -125,6 +125,23 @@ fn plain(e: &str) -> String {
     crate::watch::strip_ansi(e.strip_prefix(crate::RENDERED).unwrap_or(e))
 }
 
+/// Write the files of a new project to a folder that is not there yet, or is
+/// empty.
+pub fn create(folder: &Path, files: &[(String, String)]) -> Result<(), String> {
+    let problem = |p: &Path, e: std::io::Error| format!("cannot write {}: {e}", p.display());
+    if folder.exists() && std::fs::read_dir(folder).map_err(|e| problem(folder, e))?.next().is_some() {
+        return Err(format!("{} already exists, and is not empty", folder.display()));
+    }
+    for (rel, text) in files {
+        let p = folder.join(rel);
+        if let Some(d) = p.parent() {
+            std::fs::create_dir_all(d).map_err(|e| problem(d, e))?;
+        }
+        std::fs::write(&p, text).map_err(|e| problem(&p, e))?;
+    }
+    Ok(())
+}
+
 /// `path` first, then the main file of its project and every file that
 /// includes, with their text.
 pub fn project_files(path: &Path, extra: &[String]) -> (Vec<PathBuf>, Vec<String>) {

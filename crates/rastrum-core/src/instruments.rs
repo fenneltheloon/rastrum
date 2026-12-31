@@ -244,6 +244,7 @@ const DOWN_P5: Interval = Interval::new(-4, -7);
 const DOWN_M6: Interval = Interval::new(-5, -9);
 const DOWN_M9: Interval = Interval::new(-8, -14);
 const DOWN_M13: Interval = Interval::new(-12, -21);
+const UP_MIN7: Interval = Interval::new(6, 10);
 const UP_MIN2: Interval = Interval::new(1, 1);
 const DOWN_M16: Interval = Interval::new(-15, -26);
 
@@ -369,10 +370,12 @@ pub static INSTRUMENTS: &[Instrument] = &[
     inst("alto-flute", &[], "Alto Flute", "A. Fl.", Woodwind, "orchestral", &[Treble], DOWN_P4, (55, 91)),
     inst("bass-flute", &[], "Bass Flute", "B. Fl.", Woodwind, "orchestral", &[Treble], DOWN_8, (48, 84)),
     inst("oboe", &["ob"], "Oboe", "Ob.", Woodwind, "orchestral", &[Treble], P1, (58, 91)),
+    inst("oboe-d-amore", &["oboe-damore"], "Oboe d’Amore", "Ob. d’A.", Woodwind, "orchestral", &[Treble], DOWN_MIN3, (56, 85)),
     inst("english-horn", &["cor-anglais", "eh"], "English Horn", "E. H.", Woodwind, "orchestral", &[Treble], DOWN_P5, (52, 84)),
     inst("clarinet", &["clarinet-bb", "cl"], "Clarinet in B♭", "Cl.", Woodwind, "orchestral", &[Treble], DOWN_M2, (50, 94)),
     inst("clarinet-a", &[], "Clarinet in A", "Cl.", Woodwind, "orchestral", &[Treble], DOWN_MIN3, (49, 93)),
     inst("clarinet-eb", &["eb-clarinet"], "Clarinet in E♭", "E♭ Cl.", Woodwind, "orchestral", &[Treble], UP_MIN3, (55, 98)),
+    inst("alto-clarinet", &[], "Alto Clarinet", "Alto Cl.", Woodwind, "band", &[Treble], DOWN_M6, (42, 79)),
     inst("bass-clarinet", &["bcl"], "Bass Clarinet", "B. Cl.", Woodwind, "orchestral", &[Treble], DOWN_M9, (34, 77)),
     reads(inst("bassoon", &["bsn", "fagott"], "Bassoon", "Bsn.", Woodwind, "orchestral", &[Bass], P1, (34, 75)), &[Tenor]),
     reads(inst("contrabassoon", &["cbsn"], "Contrabassoon", "Cbsn.", Woodwind, "orchestral", &[Bass], DOWN_8, (22, 53)), &[Tenor]),
@@ -388,12 +391,23 @@ pub static INSTRUMENTS: &[Instrument] = &[
     no_key(low_ledgers(reads(inst("horn", &["french-horn", "horn-f", "hn"], "Horn in F", "Hn.", Brass, "orchestral", &[Treble], DOWN_P5, (34, 77)), &[Bass]), 4)),
     inst("trumpet", &["trumpet-bb", "tpt"], "Trumpet in B♭", "Tpt.", Brass, "orchestral", &[Treble], DOWN_M2, (52, 82)),
     inst("trumpet-c", &[], "Trumpet in C", "Tpt.", Brass, "orchestral", &[Treble], P1, (54, 84)),
+    inst("piccolo-trumpet", &[], "Piccolo Trumpet in B♭", "Picc. Tpt.", Brass, "orchestral", &[Treble], UP_MIN7, (62, 91)),
+    inst("soprano-cornet", &[], "Soprano Cornet in E♭", "Sop. Cnt.", Brass, "brass band", &[Treble], UP_MIN3, (57, 87)),
     inst("cornet", &[], "Cornet in B♭", "Cnt.", Brass, "band", &[Treble], DOWN_M2, (52, 82)),
     inst("flugelhorn", &["flugel"], "Flugelhorn", "Flgh.", Brass, "jazz", &[Treble], DOWN_M2, (52, 80)),
+    inst("tenor-horn", &["alto-horn"], "Tenor Horn in E♭", "T. Hn.", Brass, "brass band", &[Treble], DOWN_M6, (45, 75)),
     reads(inst("trombone", &["tbn"], "Trombone", "Tbn.", Brass, "orchestral", &[Bass], P1, (40, 72)), &[Tenor]),
     inst("bass-trombone", &["btbn"], "Bass Trombone", "B. Tbn.", Brass, "orchestral", &[Bass], P1, (34, 67)),
     reads(inst("euphonium", &["euph", "baritone-horn"], "Euphonium", "Euph.", Brass, "band", &[Bass], P1, (34, 70)), &[Tenor]),
+    inst("contrabass-trombone", &[], "Contrabass Trombone", "Cb. Tbn.", Brass, "orchestral", &[Bass], P1, (26, 60)),
     inst("tuba", &["tba"], "Tuba", "Tba.", Brass, "orchestral", &[Bass], P1, (28, 58)),
+    // Brass bands write all but the bass trombone in the treble clef,
+    // transposed (Gould, *Behind Bars*: Table 9).
+    inst("baritone-tc", &[], "Baritone in B♭", "Bar.", Brass, "brass band", &[Treble], DOWN_M9, (40, 70)),
+    inst("euphonium-tc", &[], "Euphonium in B♭", "Euph.", Brass, "brass band", &[Treble], DOWN_M9, (34, 70)),
+    inst("trombone-tc", &[], "Trombone in B♭", "Tbn.", Brass, "brass band", &[Treble], DOWN_M9, (40, 72)),
+    inst("tuba-eb", &["eb-bass"], "Bass in E♭", "E♭ Bass", Brass, "brass band", &[Treble], DOWN_M13, (27, 60)),
+    inst("tuba-bb", &["bb-bass"], "Bass in B♭", "B♭ Bass", Brass, "brass band", &[Treble], DOWN_M16, (22, 55)),
     // ── Percussion ──────────────────────────────────────────────────────
     no_key(inst("timpani", &["timp"], "Timpani", "Timp.", Percussion, "orchestral", &[Bass], P1, (40, 57))),
     perc("snare-drum", &["snare", "sd"], "Snare Drum", "S.D.", Percussion, "orchestral", 1),
@@ -498,6 +512,7 @@ pub static INSTRUMENTS: &[Instrument] = &[
     sketch("sketch-bass", &["bass-staff"], "Sketch (bass clef)", &[Bass]),
     sketch("sketch-alto", &["alto-staff"], "Sketch (alto clef)", &[Alto]),
     sketch("sketch-tenor", &["tenor-staff"], "Sketch (tenor clef)", &[Tenor]),
+    inst("contra-alto-clarinet", &["contralto-clarinet"], "Contra-alto Clarinet", "C.-a. Cl.", Woodwind, "band", &[Treble], DOWN_M13, (30, 67)),
     inst("contrabass-clarinet", &[], "Contrabass Clarinet", "Cb. Cl.", Woodwind, "orchestral", &[Treble], Interval::new(-15, -26), (22, 65)),
 ];
 

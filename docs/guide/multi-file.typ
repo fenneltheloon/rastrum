@@ -298,7 +298,9 @@ of the old version to compare with.
 
 = Starting a project
 <starting-a-project>
-`rastrum new` with `--movements` creates the folder, a `rastrum.toml` that lists the outputs and pins the version, a main
+The #cross-link("/integration/desktop-editor.typ", reference: <new-scores>)[new score wizard] of the desktop
+editor creates a project from the players and movements you choose. On the
+command line, `rastrum new` with `--movements` creates the folder, a `rastrum.toml` that lists the outputs and pins the version, a main
 file, and the movement or part files. The first movement gives every player's
 names:
 
@@ -310,6 +312,15 @@ rastrum new quartet --instruments violin,violin,viola,cello \
 Repeated instruments get numbered labels (`violin1`, `violin2`), and each
 movement a handle from its name (`allegro-con-brio`). `--layout by-movement`,
 one file per movement, is the default.
+
+Without movements, `--layout by-player` makes a file for every player, and
+`global.ras` for the key, meter and marks they share. `--ensemble` takes the
+players in the #cross-link("/guide/ensembles.typ")[shorthand of orchestras]:
+
+```sh
+rastrum new symphony --layout by-player \
+  --ensemble "3(III=picc).2.2.2 - 4.2.3.1 - timp.perc(2) - hp - strings"
+```
 
 = In Typst
 <in-typst>
