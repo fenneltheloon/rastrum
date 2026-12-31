@@ -83,6 +83,13 @@ Creates a starting file for the given instruments:
 rastrum new quartet.ras --instruments violin,violin,viola,cello
 ```
 
+or for an ensemble in the #cross-link("/guide/ensembles.typ")[shorthand of orchestras, bands and choirs]:
+
+```sh
+rastrum new overture.ras --ensemble "2.2.2.2 - 2.2.0.0 - timp - strings"
+rastrum new carol.ras --ensemble SATB.pf
+```
+
 With `--movements`, it creates a project folder for a work in several
 movements, with `rastrum.toml`, a main file, and one file
 per movement (`--layout by-movement`, the default) or per player and movement
@@ -91,6 +98,8 @@ per movement (`--layout by-movement`, the default) or per player and movement
 ```sh
 rastrum new quartet --instruments violin,violin,viola,cello --movements "Allegro,Adagio,Presto"
 ```
+
+`--layout by-player` alone creates a folder with a file for every player.
 
 = `rastrum check`
 <rastrum-check>

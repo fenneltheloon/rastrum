@@ -27,6 +27,6 @@ highlighting; without it, `syntax/rastrum.vim` highlights.
 | `:RastrumImport {file}` | read a MusicXML or MIDI file into a new score beside it |
 | `:RastrumProfile` | time each phase of a compilation |
 | `:RastrumFollow` | toggle the preview following the cursor |
-| `:RastrumNew [template]` | a new score from a template |
+| `:RastrumNew [template or players]` | a new score from a template, or for players in the shorthand of orchestras: `:RastrumNew 2.2.2.2 - 2.2.0.0 - timp - str` |
 
 See the documentation's *Editors* chapter.

@@ -201,6 +201,9 @@ URI.
   [`rastrum.templates`],
   [],
   [the score templates: `[{ "id", "title", "doc", "snippet" }]`],
+  [`rastrum.ensemble`],
+  [the players, in #cross-link("/guide/ensembles.typ")[shorthand]],
+  [`{ "source", "notes" }`: a new score for them, and what of the shorthand was assumed],
 )
 
 = Templates

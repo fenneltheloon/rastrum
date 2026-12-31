@@ -107,19 +107,22 @@ enum Cmd {
         #[command(flatten)]
         score: Score,
     },
-    /// Start a new score, or with --movements a project of several movements
+    /// Start a new score, or with --movements or --layout a project folder
     New {
-        /// The score file to create, or with --movements the project folder
+        /// The score file to create, or the project folder
         #[arg(value_name = "FILE.ras|FOLDER")]
         path: PathBuf,
         /// Instruments, comma-separated (default: piano)
         #[arg(long, value_name = "A,B,…", value_delimiter = ',')]
         instruments: Vec<String>,
+        /// Who plays, in the shorthand of publishers: 2.2.2.2-4.2.3.1-timp-strings, SATB, 5.4.4.4
+        #[arg(long, value_name = "SHORTHAND", conflicts_with = "instruments")]
+        ensemble: Option<String>,
         /// Movement titles, comma-separated: create a project folder
         #[arg(long, value_name = "A,B,…")]
         movements: Option<String>,
-        /// One file per movement, or per player and movement
-        #[arg(long, value_name = "LAYOUT", requires = "movements", value_parser = ["by-movement", "by-player"])]
+        /// A project folder with one file per movement, or per player (and movement)
+        #[arg(long, value_name = "LAYOUT", value_parser = ["by-movement", "by-player"])]
         layout: Option<String>,
     },
     /// Report errors and warnings
@@ -457,7 +460,8 @@ pub fn parse_args(argv: impl IntoIterator<Item = String>) -> Result<Args, clap::
             a.json = json;
         }
         Cmd::Instruments { search } => a.query = search,
-        Cmd::New { path, instruments, movements, layout } => {
+        Cmd::New { path, instruments, ensemble, movements, layout } => {
+            a.ensemble = ensemble;
             a.input = Some(path);
             a.instruments = instruments.into_iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
             a.new_movements = movements.map(|m| m.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()).unwrap_or_default();
@@ -543,7 +547,9 @@ mod tests {
         let a = parse(&["new", "q", "--instruments", "violin, viola", "--movements", "Allegro, Adagio", "--layout", "by-player"]);
         assert_eq!(a.instruments, ["violin", "viola"]);
         assert_eq!(a.new_movements, ["Allegro", "Adagio"]);
-        assert!(parse_args(["new".to_string(), "q".into(), "--layout".into(), "by-player".into()]).is_err());
+        let a = parse(&["new", "q", "--ensemble", "2.2.2.2 - 2.2.0.0 - timp - strings", "--layout", "by-player"]);
+        assert_eq!(a.ensemble.as_deref(), Some("2.2.2.2 - 2.2.0.0 - timp - strings"));
+        assert!(parse_args(["new".to_string(), "q".into(), "--ensemble".into(), "SATB".into(), "--instruments".into(), "flute".into()]).is_err());
     }
 
     #[test]

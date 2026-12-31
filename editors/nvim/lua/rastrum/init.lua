@@ -8,7 +8,7 @@
 --   })
 --
 -- Commands: :RastrumPreview, :RastrumExport [pdf|svg|png|musicxml|mxl|mid|parts],
--- :RastrumImport {file}, :RastrumProfile, :RastrumFollow (toggle), :RastrumNew [template].
+-- :RastrumImport {file}, :RastrumProfile, :RastrumFollow (toggle), :RastrumNew [template or players].
 
 local M = {}
 
@@ -99,7 +99,8 @@ function M.profile()
   end)
 end
 
-function M.new(id)
+--- `what` is a template, or the players in the shorthand of orchestras.
+function M.new(what)
   execute("rastrum.templates", {}, function(templates)
     local function insert(t)
       vim.cmd("enew")
@@ -111,9 +112,19 @@ function M.new(id)
       end
     end
     for _, t in ipairs(templates) do
-      if t.id == id then
+      if t.id == what then
         return insert(t)
       end
+    end
+    if what and what ~= "" then
+      return execute("rastrum.ensemble", { what }, function(r)
+        vim.cmd("enew")
+        vim.bo.filetype = "rastrum"
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, vim.split(r.source, "\n"))
+        if #r.notes > 0 then
+          vim.notify("rastrum: " .. table.concat(r.notes, " "))
+        end
+      end)
     end
     vim.ui.select(templates, { prompt = "Rastrum template", format_item = function(t) return t.title .. " — " .. t.doc end }, function(t)
       if t then insert(t) end
@@ -201,7 +212,7 @@ function M.setup(opts)
     M.config.follow_cursor = not M.config.follow_cursor
     vim.notify("rastrum: the preview " .. (M.config.follow_cursor and "follows" or "no longer follows") .. " the cursor")
   end, { desc = "Toggle the preview following the cursor" })
-  vim.api.nvim_create_user_command("RastrumNew", function(a) M.new(a.args) end, { nargs = "?", desc = "New score from a template" })
+  vim.api.nvim_create_user_command("RastrumNew", function(a) M.new(a.args) end, { nargs = "*", desc = "New score from a template, or for players in shorthand" })
 end
 
 return M

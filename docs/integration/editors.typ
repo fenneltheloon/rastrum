@@ -114,7 +114,8 @@ Open a `.ras` file. The editor's title bar has three buttons:
 #emph[Rastrum: Import MusicXML or MIDI…], also in the explorer's menu for such a file,
 writes a score beside the file and opens it.
 
-#emph[Rastrum: New Score from Template] starts a score from a template; at the
+#emph[Rastrum: New Score…] starts a score from a template, or for an ensemble in
+#cross-link("/guide/ensembles.typ")[shorthand]; at the
 top of an empty file, typing `template` offers the same templates.
 
 #table(
@@ -187,7 +188,8 @@ new `rastrum`, run #emph[Rastrum: Restart Language Server].
 without it, `syntax/rastrum.vim` highlights. Commands: `:RastrumPreview`
 (opens the preview in the browser; a click there moves Neovim's cursor),
 `:RastrumExport [pdf|svg|png|musicxml|mxl|mid|parts]`, `:RastrumImport {file}` (MusicXML or MIDI), `:RastrumProfile`, `:RastrumFollow`
-and `:RastrumNew [template]`. Inlay hints are turned on for Rastrum buffers.
+and `:RastrumNew [template or players]`, which also takes an ensemble in
+#cross-link("/guide/ensembles.typ")[shorthand]. Inlay hints are turned on for Rastrum buffers.
 `updateOn = "save"` in `settings` checks and updates the preview on `:write` only.
 Neovim does not tell the server which writes an auto-save plugin made, so
 those count too.

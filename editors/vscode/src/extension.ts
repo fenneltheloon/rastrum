@@ -229,11 +229,26 @@ export async function activate(context: vscode.ExtensionContext) {
   sub.push(
     vscode.commands.registerCommand("rastrum.newScore", async () => {
       const templates = (await run<{ id: string; title: string; doc: string; snippet: string }[]>("rastrum.templates")) ?? [];
-      const pick = await vscode.window.showQuickPick(
-        templates.map((t) => ({ label: t.title, detail: t.doc, t })),
-        { placeHolder: "Start a score from a template" },
-      );
+      type Template = (typeof templates)[number];
+      const own: vscode.QuickPickItem & { t?: Template } = { label: "For an Ensemble…", detail: "Write who plays in the shorthand of orchestras, bands and choirs" };
+      const pick = await vscode.window.showQuickPick([own, ...templates.map((t) => ({ label: t.title, detail: t.doc, t }))], {
+        placeHolder: "Start a score for an ensemble, or from a template",
+      });
       if (!pick) return;
+      if (!pick.t) {
+        const players = await vscode.window.showInputBox({
+          title: "Who plays?",
+          prompt: "Winds - brass - percussion - others - strings, choirs, or instruments by name",
+          placeHolder: "2.2.2.2 - 4.2.3.1 - timp.perc(2) - hp - strings, or SATB.pf, or 2vn.va.vc",
+          ignoreFocusOut: true,
+        });
+        if (!players) return;
+        const made = await run<{ source: string; notes: string[] }>("rastrum.ensemble", players);
+        if (!made) return;
+        await vscode.window.showTextDocument(await vscode.workspace.openTextDocument({ language: "rastrum", content: made.source }));
+        if (made.notes.length) vscode.window.showInformationMessage(made.notes.join(" "));
+        return;
+      }
       const doc = await vscode.workspace.openTextDocument({ language: "rastrum", content: "" });
       const editor = await vscode.window.showTextDocument(doc);
       editor.insertSnippet(new vscode.SnippetString(pick.t.snippet));

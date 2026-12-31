@@ -50,6 +50,7 @@
     = More notation
     - #chapter("guide/variables.typ")[Variables]
     - #chapter("guide/movements.typ")[Movements]
+    - #chapter("guide/ensembles.typ")[Starting a score for an ensemble]
     - #chapter("guide/multi-file.typ")[Multi-file projects]
     - #chapter("guide/lines.typ")[Lines]
     - #chapter("guide/adjusting.typ")[Adjusting one object]

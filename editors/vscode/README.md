@@ -4,7 +4,7 @@ Everything for writing Rastrum scores in VS Code, from the `rastrum` language se
 
 - syntax highlighting for `.ras` files and for ```` ```rastrum ```` blocks in Typst documents;
 - errors and warnings as you type, with the compiler's suggested fixes as quick fixes;
-- completion of commands (with their arguments as snippets), settings, instruments, part labels, dynamics and variables, and score templates (type `template` at the top of a file, or run **Rastrum: New Score from Template**);
+- completion of commands (with their arguments as snippets), settings, instruments, part labels, dynamics and variables, and score templates (type `template` at the top of a file, or run **Rastrum: New Score…**, which also takes an ensemble such as `2.2.2.2 - 2.2.0.0 - timp - str`);
 - hovers that document commands and settings, and tell you a note's pitch, duration, bar and beat;
 - inlay hints: bar numbers, and optionally pitches and carried-over durations (`rastrum.inlayHints.*`);
 - the outline, folding, go to definition and references for variables and part labels, links to included files;

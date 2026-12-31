@@ -12,7 +12,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-pub use crate::project::Checked;
+pub use crate::project::{create as create_project, Checked};
 pub use crate::srcmap::{Jump, PageBox, SourceMap};
 use crate::overlay::{self, Side};
 use crate::project::{project_args, project_args_for};
