@@ -741,9 +741,10 @@ impl PartWriter<'_> {
         if let Some(m) = &h.harm {
             // A diamond shows where it is touched: a circle would say that
             // the note written is the one that sounds.
-            let print: &[(&str, &str)] = if e.arts.contains(&Articulation::Harmonic) { &[] } else { &[("print-object", "no")] };
+            let circle = e.arts.contains(&Articulation::Harmonic);
+            let print: &[(&str, &str)] = if circle { &[] } else { &[("print-object", "no")] };
             n.technical.open("harmonic", print);
-            n.technical.empty(if m.natural { "natural" } else { "artificial" }, &[]);
+            n.technical.empty(if m.natural || circle && !m.extra { "natural" } else { "artificial" }, &[]);
             let pitch = if h.head == Notehead::DiamondOpen || h.head == Notehead::Diamond { "touching-pitch" } else if h.pitch == m.sounding { "sounding-pitch" } else { "base-pitch" };
             n.technical.empty(pitch, &[]);
             n.technical.close();
