@@ -19,7 +19,7 @@ use std::cell::RefCell;
 use std::ops::Range;
 use std::path::Path;
 
-use rastrum_cli::session::{self, Checked, Compiled, View};
+use rastrum_cli::session::{self, Checked, View};
 use rastrum_core::Severity;
 use rastrum_ide::list;
 use serde::Deserialize;
@@ -38,10 +38,6 @@ pub enum Request {
     /// Lay out the pages of `part`, or of the full score. Pages whose ids are
     /// in `known` come without their SVG.
     Compile { text: String, part: Option<String>, known: Vec<String> },
-    /// What is written where the page was clicked. `text`: as it is now.
-    Jump { text: String, page: usize, x: f64, y: f64 },
-    /// Where on the pages is what the cursor is at.
-    Reveal { text: String, at: usize },
     /// The file to download.
     Export { text: String, part: Option<String>, format: String },
     /// Problems, and the parts.
@@ -60,7 +56,6 @@ pub type Answer = (Value, Vec<u8>);
 
 #[derive(Default)]
 struct State {
-    compiled: Option<Compiled>,
     checked: Option<Checked>,
     parts: Vec<String>,
     colours: highlight::Highlighter,
@@ -95,15 +90,6 @@ impl State {
                     Err(e) => (json!({ "error": e }), vec![]),
                 }
             }
-            Request::Jump { text, page, x, y } => {
-                set(&text);
-                let jump = self.compiled.as_ref().and_then(|c| c.map.as_ref()?.at(page, x, y));
-                jump.map_or(Value::Null, |j| Units::new(&text).range(j.start..j.end))
-            }
-            Request::Reveal { text, at } => {
-                let (path, at) = (set(&text), Units::new(&text).byte(at));
-                json!(self.compiled.as_ref().and_then(|c| c.map.as_ref()?.find(path, at)))
-            }
             Request::Check { text } => self.check(&text),
             Request::Highlight { text } => self.colours.update(&text),
             Request::Complete { text, at, typed, open, asked } => self.complete(&text, at, typed.as_deref(), open, asked),
@@ -134,11 +120,6 @@ impl State {
                 json!({ "pages": list, "guide": compiled.no_music(), "millis": compiled.millis })
             }
         };
-        // The last good pages stay on show, and clicks on them still lead to
-        // the source.
-        if compiled.pages.is_ok() {
-            self.compiled = Some(compiled);
-        }
         (value, bytes)
     }
 
@@ -212,12 +193,6 @@ mod tests {
         assert!(svg.starts_with(b"<svg"));
         let (again, none) = ask(json!({ "op": "compile", "text": text, "known": [v["pages"][0]["id"]] }));
         assert_eq!((&again["pages"][0]["svg"], none.len()), (&Value::Null, 0));
-
-        // From the source to the page and back.
-        let (b, _) = ask(json!({ "op": "reveal", "text": text, "at": at("e f") }));
-        let n = |k: &str| b[k].as_f64().unwrap();
-        let (j, _) = ask(json!({ "op": "jump", "text": text, "page": 0, "x": n("x") + n("w") / 2.0, "y": n("y") + n("h") / 2.0 }));
-        assert_eq!(j[0], at("e f"));
 
         assert_eq!(ask(json!({ "op": "check", "text": text })).0, json!({ "problems": [], "parts": ["flute", "cello"] }));
         let (h, _) = ask(json!({ "op": "hover", "text": text, "at": at("e f") }));
