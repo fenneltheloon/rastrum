@@ -32,7 +32,7 @@ pub const COMMANDS: &[&str] = &[
     "retake", "numerals", "figured-bass",
     // One object, one instrument.
     "note", "accidental", "rest", "dots", "flag", "chord-symbol", "lyric", "numeral", "figures", "pedals",
-    "registration", "manual", "stops", "drawbars", "levers", "stop-jamb", "salzedo",
+    "registration", "manual", "stops", "drawbars", "levers", "stop-jamb", "fingering-diagram", "salzedo",
 ];
 
 /// What `#set` and `#show` name: elements, style groups, and `page`, `info`, ….
@@ -51,7 +51,7 @@ pub const RULES: &[&str] = &[
     "harmonic", "slur-letter", "numerals", "figured-bass", "bar-repeats", "count", "polymeter", "free-meter", "tacet",
     // One instrument or style.
     "string-number", "pluck", "position", "barre", "sul", "hand", "pedals", "registration", "manual", "stops",
-    "drawbars", "levers", "stop-jamb", "modernist", "second-viennese",
+    "drawbars", "levers", "stop-jamb", "fingering-diagram", "modernist", "second-viennese",
     // The categories that hold the groups.
     "notation", "engraving",
 ];

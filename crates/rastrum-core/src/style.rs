@@ -732,6 +732,13 @@ style_group!(FingeringStyle, "fingering", "Fingering", "Fingerings written with 
     thumb: String = s("symbol"); "How the thumb of cello and double bass thumb position (`c4-t`) prints: `symbol` (the thumb-position sign, a circle on a stem), `T` or `+`."
 });
 
+style_group!(FingeringDiagramStyle, "fingering-diagram", "Fingering diagrams", "Woodwind fingering diagrams, `#fingering-diagram(\"123 | 12 Ef\")`: the holes and keys of the instrument, filled where the player holds them down. The names of keys that have no shape are the `fingering-diagram` element." {
+    direction: String = s("auto"); "How the holes run: `auto` (along the staff for flutes, one under the other for the rest), `vertical` or `horizontal`."
+    placement: String = s("above"); "Where diagrams go when no `^` or `_` is written: `above` or `below` the staff."
+    scale: f64 = 1.0; "Size of the diagram."
+    gap: f64 = 0.8; "Distance from the staff, or the music beyond it, to the diagram."
+});
+
 style_group!(PluckStyle, "pluck", "Right-hand fingering", "Right-hand (plucking) fingers of fretted instruments, written `e4+i` or `e4+2`. Their text is the `pluck` element, italic by default." {
     placement: String = s("auto"); "Where they go: `auto` (above, or below for a lower voice), `above` or `below`."
     style: String = s("as-written"); "`as-written`, `letters` (p i m a c) or `numbers` (1–5, thumb first)."
@@ -858,6 +865,7 @@ pub struct Style {
     pub instruments: InstrumentStyle,
     pub movements: MovementStyle,
     pub fingering: FingeringStyle,
+    pub fingering_diagram: FingeringDiagramStyle,
     pub pluck: PluckStyle,
     pub string_number: StringNumberStyle,
     pub position: PositionStyle,
@@ -921,6 +929,7 @@ impl Style {
             InstrumentStyle::group_doc(),
             MovementStyle::group_doc(),
             FingeringStyle::group_doc(),
+            FingeringDiagramStyle::group_doc(),
             PluckStyle::group_doc(),
             StringNumberStyle::group_doc(),
             PositionStyle::group_doc(),
@@ -1159,6 +1168,7 @@ const CATEGORY_OF_GROUP: &[(&str, Category)] = {
         ("instruments", Notation),
         ("movements", Layout),
         ("fingering", Notation),
+        ("fingering-diagram", Engraving),
         ("pluck", Notation),
         ("string-number", Notation),
         ("position", Notation),
@@ -1315,6 +1325,8 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("fingering.valves", &["dash", "inline", "plus", "stacked"]),
     ("fingering.editorial", &["parens", "brackets"]),
     ("fingering.thumb", &["symbol", "T", "+"]),
+    ("fingering-diagram.direction", &["auto", "vertical", "horizontal"]),
+    ("fingering-diagram.placement", &["above", "below"]),
     ("pluck.placement", &["auto", "above", "below"]),
     ("pluck.style", &["as-written", "letters", "numbers"]),
     ("pluck.pinky", &["c", "e", "x", "ch"]),
