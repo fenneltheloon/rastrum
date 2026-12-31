@@ -230,6 +230,16 @@ URI.
   [a melody with chord symbols],
   [`work`],
   [a work in movements],
+  [`voice-piano`],
+  [a voice with lyrics, over a piano],
+  [`rock-band`],
+  [vocals with lyrics and chord symbols, guitar, bass and drums],
+  [`jazz-combo`],
+  [trumpet and saxophone over piano, bass and drums, with chord symbols],
+  [`concert-band`],
+  [woodwinds, saxophones, brass and percussion],
+  [`orchestra`],
+  [woodwinds, brass, timpani and strings],
 )
 
 = Protocol notes
