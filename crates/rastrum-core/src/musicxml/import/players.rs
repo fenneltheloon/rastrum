@@ -186,7 +186,9 @@ fn transposed(found: &'static Instrument, t: Interval) -> &'static Instrument {
     let root = |id: &str| ["clarinet", "sax", "trumpet", "flute", "recorder", "horn"].into_iter().find(|r| id.contains(r)).map(str::to_string);
     let own = root(found.id).unwrap_or_else(|| kind(found));
     let same = |i: &&Instrument| i.family == found.family && root(i.id).unwrap_or_else(|| kind(i)) == own;
-    INSTRUMENTS.iter().filter(same).find(|i| i.transposition == t).unwrap_or(found)
+    // A natural horn in E♭ is no tenor horn.
+    let band = |i: &&Instrument| (i.tradition == "brass band") == (found.tradition == "brass band");
+    INSTRUMENTS.iter().filter(same).filter(band).find(|i| i.transposition == t).unwrap_or(found)
 }
 
 /// The name of an instrument of a percussion staff: by its key on General
@@ -234,7 +236,7 @@ mod tests {
     fn names_of_instruments() {
         for (name, id) in [
             ("Violin I", "violin"), ("Violino II.", "violin"), ("1st Violin", "violin"), ("Vl. 2", "violin"), ("Violoncello.", "cello"), ("Bb Clarinet", "clarinet"), ("Clarinet in A", "clarinet"),
-            ("Flöte 1", "flute"), ("Horn 2 in F", "horn"), ("Trumpet 1,2", "trumpet"), ("Oboe d'amore", "oboe"), ("Kontrabaß", "double-bass"), ("Bass Clarinet in Bb", "bass-clarinet"),
+            ("Flöte 1", "flute"), ("Horn 2 in F", "horn"), ("Trumpet 1,2", "trumpet"), ("Oboe d'amore", "oboe-d-amore"), ("Kontrabaß", "double-bass"), ("Bass Clarinet in Bb", "bass-clarinet"),
             ("Bass", "bass"), ("Tenor", "tenor"), ("Contratenor", "countertenor"), ("Cantus II", "soprano"), ("Electric Piano", "electric-piano"), ("Drumset", "drums"), ("MusicXML Part", ""), ("", ""),
             ("English Horn", "english-horn"), ("Alto Sax", "alto-sax"), ("Soprano Oboe 1 Violin1", "violin"),
         ] {
@@ -258,5 +260,6 @@ mod tests {
         assert_eq!(transposed(i("clarinet"), Interval::new(-2, -3)).id, "clarinet-a");
         assert_eq!(transposed(i("trumpet"), Interval::UNISON).id, "trumpet-c");
         assert_eq!(transposed(i("violin"), Interval::new(-1, -2)).id, "violin");
+        assert_eq!(transposed(i("horn"), Interval::new(-5, -9)).id, "horn");
     }
 }

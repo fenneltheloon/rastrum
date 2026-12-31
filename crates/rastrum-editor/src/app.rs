@@ -24,7 +24,7 @@ use crate::menu::{self, Command, Hints, Layout};
 use crate::settings::{AutoSave, Settings};
 use crate::theme;
 use crate::worker::{self, background, Done};
-use crate::{docs, native, pages, panes, relay, report, setup};
+use crate::{docs, native, pages, panes, relay, report, setup, wizard};
 
 pub const EDITOR: &str = "code";
 pub const FIND: &str = "find";
@@ -180,6 +180,7 @@ pub enum Dialog {
     Name { folder: PathBuf, make_folder: bool, rename: Option<PathBuf>, name: String, error: Option<String> },
     SetUp(Box<setup::SetUp>),
     Report(Box<report::Report>),
+    Wizard(Box<wizard::Wizard>),
 }
 
 #[derive(Default)]
@@ -259,6 +260,9 @@ pub enum Message {
     /// The time to save this file may have come.
     SaveDue(u64),
     Report(report::Message),
+    Wizard(wizard::Message),
+    /// Write the files of the new score wizard.
+    CreateScore,
     // Files.
     Picked(Option<PathBuf>),
     /// The system asked for these files or folders.
@@ -563,6 +567,80 @@ impl App {
         Task::batch(tasks)
     }
 
+    /// The score that is open, if nothing is written in it.
+    pub fn blank(&self) -> Option<&Doc> {
+        self.doc().filter(|d| session::is_score(&d.path) && d.buffer.text().trim().is_empty())
+    }
+
+    /// Write what the new score wizard has, and open it.
+    fn create_score(&mut self) -> Task<Message> {
+        let Some(Dialog::Wizard(w)) = &mut self.dialog else { return Task::none() };
+        if let Some(step) = w.unfinished(wizard::Step::Files) {
+            w.step = step;
+            return Task::none();
+        }
+        let files = w.files();
+        let one = w.shape() == rastrum_ide::project::Files::One;
+        let made = w.target().and_then(|target| {
+            if one {
+                // A blank file is there to be written in; no other is replaced.
+                let open = self.docs.iter().find(|d| !d.untitled && d.path == canonical(&target));
+                let taken = match open {
+                    Some(d) => !d.buffer.text().trim().is_empty(),
+                    None => target.exists() && !std::fs::read_to_string(&target).is_ok_and(|t| t.trim().is_empty()),
+                };
+                if taken {
+                    return Err(format!("{} already exists", target.display()));
+                }
+                let folder = target.parent().unwrap_or(Path::new(""));
+                std::fs::create_dir_all(folder).and_then(|()| std::fs::write(&target, &files[0].1)).map_err(|e| format!("Cannot write {}: {e}", target.display()))?;
+                return Ok((target.clone(), folder.to_path_buf()));
+            }
+            session::create_project(&target, &files).map_err(|e| {
+                let mut c = e.chars();
+                c.next().map(|f| f.to_uppercase().chain(c).collect::<String>()).unwrap_or_default()
+            })?;
+            Ok((target.join(&files[0].0), target))
+        });
+        let (main, folder) = match made {
+            Ok(m) => m,
+            Err(e) => {
+                w.problem = Some(e);
+                return Task::none();
+            }
+        };
+        self.dialog = None;
+        // That the last file was empty says nothing about this one.
+        self.checked = None;
+        self.previews.iter_mut().for_each(|p| p.no_music = None);
+        // An empty new score made way for this one.
+        if let Some(id) = self.blank().filter(|d| d.untitled).map(|d| d.id) {
+            let _ = self.discard(After::Close(vec![id]));
+        }
+        if !one || self.explorer.root.is_none() {
+            // Several files are no use unseen.
+            self.settings.explorer |= !one;
+            self.set_folder(if one { project_folder(&main) } else { Some(folder.clone()) });
+            self.arrange();
+        }
+        self.settings.projects = if one { self.settings.projects.take() } else { folder.parent().map(Path::to_path_buf) };
+        self.explorer.refresh();
+        // One that is open already gets the text as an edit.
+        if let Some(d) = self.docs.iter_mut().find(|d| d.path == canonical(&main)) {
+            let all = 0..d.buffer.text().len();
+            d.buffer.replace(all, &files[0].1);
+            d.buffer.place(0, false);
+            d.buffer.mark_saved();
+            d.disk = d.buffer.text().to_string();
+            d.conflict = false;
+            session::set_text(&d.path, Some(d.disk.clone()));
+        }
+        let open = self.open(&main);
+        let made = if one { main.display().to_string() } else { format!("{} with {} files", folder.display(), files.len()) };
+        self.status = Some((format!("Created {made}"), false));
+        Task::batch([open, self.edited()])
+    }
+
     /// Show an imported score in a new tab, unsaved, named after its file.
     /// What the file has that the score does not goes in comments at its top.
     fn imported(&mut self, from: &Path, source: &str, notes: &[String]) -> Task<Message> {
@@ -644,8 +722,7 @@ impl App {
             Done::Checked(path, checked) if current(self, &path) => {
                 self.checked = checked;
                 self.checked_from = Some(path.clone());
-                self.problems = self.checked.as_ref().map(|c| c.problems()).unwrap_or_default();
-                self.problems.sort_by_key(|p| p.severity as u8);
+                self.list_problems();
                 self.mark();
                 if !self.problems.iter().any(|p| p.severity == Severity::Error) {
                     self.parts = self.checked.as_ref().map(|c| c.parts()).unwrap_or_default();
@@ -746,6 +823,17 @@ impl App {
         self.metrics = Metrics::new(font, self.settings.code_size);
     }
 
+    /// What was found wrong, the worst first.
+    fn list_problems(&mut self) {
+        self.problems = self.checked.as_ref().map(|c| c.problems()).unwrap_or_default();
+        if self.blank().is_some() {
+            // The preview offers to set an empty score up; that it is empty
+            // needs no warning.
+            self.problems.retain(|p| p.code != "W0023");
+        }
+        self.problems.sort_by_key(|p| p.severity as u8);
+    }
+
     /// Colour the lines in sight.
     fn colour(&mut self) {
         let (h, line) = (self.code.height, self.metrics.line);
@@ -779,10 +867,7 @@ impl App {
         self.hover = None;
         let Some(d) = self.doc_mut() else { return Task::none() };
         session::set_text(&d.path, Some(d.buffer.text().to_string()));
-        if let Some(c) = &self.checked {
-            self.problems = c.problems();
-            self.problems.sort_by_key(|p| p.severity as u8);
-        }
+        self.list_problems();
         self.colour();
         self.mark();
         self.search();
@@ -1519,7 +1604,15 @@ impl App {
             return Task::none();
         }
         match c {
-            C::New => self.new_score(""),
+            C::New => {
+                let projects = self.settings.projects.clone().filter(|p| p.is_dir()).or_else(dirs::document_dir).or_else(dirs::home_dir).unwrap_or_default();
+                // A new score that was never saved has no name to keep.
+                let blank = self.blank().filter(|d| !d.untitled).map(|d| d.path.clone());
+                let w = wizard::Wizard::new(self.explorer.root.clone(), projects, blank.as_deref());
+                let show = self.show(Dialog::Wizard(Box::new(w)));
+                Task::batch([show, wizard::focus(wizard::TEXT).map(Message::Wizard)])
+            }
+            C::NewEmpty => self.new_score(""),
             C::NewFromTemplate => self.show(Dialog::Templates),
             C::OpenFile => {
                 let mut dialog = rfd::AsyncFileDialog::new().set_title("Open File").add_filter("Scores", &["ras", "typ", "toml"]).add_filter("All files", &["*"]);
@@ -2195,6 +2288,11 @@ impl App {
             }
             Message::SaveDue(id) => self.save_due(id),
             Message::Report(m) => self.reporting(m),
+            Message::CreateScore => self.create_score(),
+            Message::Wizard(m) => match &mut self.dialog {
+                Some(Dialog::Wizard(w)) => w.update(m).map(Message::Wizard),
+                _ => Task::none(),
+            },
             Message::SetUp(m) => match &mut self.dialog {
                 Some(Dialog::SetUp(s)) => s.update(m).map(Message::SetUp),
                 _ => Task::none(),
@@ -2334,6 +2432,9 @@ impl App {
         }
         if key == keyboard::Key::Named(keyboard::key::Named::Enter) && matches!(self.dialog, Some(Dialog::Unsaved(_))) {
             return self.receive(Message::SaveThen(true));
+        }
+        if key == keyboard::Key::Named(keyboard::key::Named::Tab) && self.dialog.is_some() {
+            return if modifiers.shift() { operation::focus_previous() } else { operation::focus_next() };
         }
         match menu::shortcut(&key, physical_key, modifiers) {
             Some(c) if self.dialog.is_none() || c == Command::Quit => self.run(c),
@@ -2550,7 +2651,7 @@ mod tests {
         let _ = app.update(Message::Code(Action::Blurred));
         assert_eq!(on_disk(&file), "dc4\r\n");
         write(&mut app, "e");
-        let _ = app.update(Message::Run(Command::New));
+        let _ = app.update(Message::Run(Command::NewEmpty));
         assert_eq!(on_disk(&file), "dec4\r\n", "another tab");
 
         let (mut app, file) = editing("window", AutoSave::OnWindowChange);
@@ -2590,7 +2691,7 @@ mod tests {
         let _ = app.update(Message::Run(Command::CloseTab));
         assert!(app.docs.is_empty() && app.dialog.is_none());
         assert_eq!(on_disk(&file), "dc4\r\n", "saved as it closes");
-        let _ = app.update(Message::Run(Command::New));
+        let _ = app.update(Message::Run(Command::NewEmpty));
         write(&mut app, "c");
         assert!(!app.docs[0].timed);
         window(&mut app, WindowEvent::Close);
@@ -2607,5 +2708,64 @@ mod tests {
         assert_eq!((app.settings.auto_save, on_disk(&file)), (AutoSave::AfterDelay, "dc4\r\n".into()));
         let _ = app.update(Message::Run(Command::AutoSave));
         assert_eq!(app.settings.auto_save, AutoSave::Off);
+    }
+    fn wizard(app: &mut App, all: impl IntoIterator<Item = wizard::Message>) {
+        for m in all {
+            let _ = app.update(Message::Wizard(m));
+        }
+    }
+
+    #[test]
+    fn the_wizard_fills_an_empty_file() {
+        use wizard::Message as W;
+        let (mut app, file) = editing("wizard-file", AutoSave::Off);
+        // One that has something in it is left alone.
+        let _ = app.update(Message::Run(Command::New));
+        let place = file.parent().unwrap().display().to_string();
+        let name = file.file_stem().unwrap().to_string_lossy().to_string();
+        wizard(&mut app, [W::Text("vn.pf".into()), W::Place(place), W::FileName(name)]);
+        let _ = app.update(Message::CreateScore);
+        assert!(matches!(&app.dialog, Some(Dialog::Wizard(w)) if w.problem.as_ref().is_some_and(|p| p.contains("exists"))));
+        assert_eq!(on_disk(&file), "c4\r\n");
+        let _ = app.update(Message::CloseDialog);
+
+        let _ = app.update(Message::Run(Command::SelectAll));
+        let _ = app.update(Message::Code(Action::Delete { word: false }));
+        assert!(app.blank().is_some());
+        let _ = app.update(Message::Run(Command::New));
+        wizard(&mut app, [W::Text("vn.pf".into()), W::Title("Sonata".into())]);
+        let _ = app.update(Message::CreateScore);
+        assert!(app.dialog.is_none());
+        assert_eq!(app.docs.len(), 1);
+        assert!(app.docs[0].buffer.text().contains("#part(violin)") && !app.docs[0].buffer.is_dirty());
+        assert_eq!(on_disk(&file), app.docs[0].buffer.text());
+        let _ = app.update(Message::Run(Command::Undo));
+        assert!(app.docs[0].buffer.text().trim().is_empty(), "it can be undone");
+    }
+
+    #[test]
+    fn the_wizard_makes_a_project() {
+        use wizard::Message as W;
+        let (mut app, file) = editing("wizard-project", AutoSave::Off);
+        let folder = file.parent().unwrap().join("projects");
+        let _ = std::fs::remove_dir_all(&folder);
+        let _ = app.update(Message::Run(Command::NewEmpty));
+        assert_eq!(app.docs.len(), 2);
+        let _ = app.update(Message::Run(Command::New));
+        let _ = app.update(Message::CreateScore);
+        assert!(matches!(app.dialog, Some(Dialog::Wizard(_))), "no one plays yet");
+        wizard(&mut app, [W::Text("2222 2200 timp str".into()), W::Title("Symphony".into()), W::Place(folder.display().to_string())]);
+        let _ = app.update(Message::CreateScore);
+        let project = canonical(&folder.join("Symphony"));
+        assert_eq!(app.explorer.root.as_ref(), Some(&project));
+        assert_eq!(app.doc().map(|d| d.path.clone()), Some(project.join("score.ras")));
+        assert_eq!(app.docs.len(), 2, "the empty score made way");
+        assert_eq!(app.settings.projects.as_ref(), Some(&folder));
+        assert!(project.join("parts/flute2.ras").is_file() && project.join("rastrum.toml").is_file());
+        // The same again is not written over it.
+        let _ = app.update(Message::Run(Command::New));
+        wizard(&mut app, [W::Text("2222 2200 timp str".into()), W::Title("Symphony".into())]);
+        let _ = app.update(Message::CreateScore);
+        assert!(matches!(&app.dialog, Some(Dialog::Wizard(w)) if w.problem.is_some()));
     }
 }

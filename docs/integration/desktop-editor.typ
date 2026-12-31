@@ -18,8 +18,9 @@ has the downloads.
 <files>
 #emph[File → Open Folder…] shows a folder in the explorer. A click opens a
 file in a tab; a right click offers a new file, a new folder and renaming. A
-new score starts empty, or from a template (#emph[File → New from
-Template…]): one staff, piano, choir, string quartet, lead sheet or a work in
+new score is set up in the
+#cross-link("/integration/desktop-editor.typ", reference: <new-scores>)[wizard], starts empty (#emph[File → New Empty Score]),
+or comes from a template (#emph[File → New from Template…]): one staff, piano, choir, string quartet, lead sheet or a work in
 movements. #kbd[Tab] goes through the title, the composer and the other places
 the template leaves open.
 
@@ -50,6 +51,37 @@ until you have chosen which to keep; and a file that was deleted, which only
 If the folder is a #cross-link("/guide/multi-file.typ")[project], its
 `rastrum.toml` applies: a file that the main file includes is checked and
 engraved as the part of the project it is.
+
+= New scores
+<new-scores>
+#emph[File → New Score…] (#kbd[Ctrl+N]) asks in three steps for what a score
+needs, and writes it: one file for a small score, or a whole
+#cross-link("/guide/multi-file.typ")[project] in a folder for a large one. An empty file offers the
+same in its preview, with #emph[Set Up This Score…].
+
+#image("/docs/images/desktop-editor-wizard.png", alt: "The first step of the wizard: the shorthand of an orchestra, the instruments to add, and the list of players with the second clarinet selected")
+
+#strong[Players.] Click an instrument on the left to add a player, who takes the
+usual place in the score. The search finds instruments by any of their names,
+and #kbd[Enter] adds the first one found. In the list on the right, #emph[+] adds another
+player like that one and #emph[×] takes one out. Click a player to move them up or
+down, to give them a name of their own, to make them a soloist, or to
+#emph[Add…] other instruments that they #cross-link("/guide/doublings.typ")[change to].
+
+You can also choose an ensemble to start from, or write one in the
+#cross-link("/guide/ensembles.typ")[shorthand of orchestras]: `2.2.2.2 - 4.2.3.1 - timp - strings`,
+`SATB.pf`, `2vn.va.vc`. The line and the list always say the same, so you can
+write most of an ensemble and finish it with the mouse.
+
+#strong[Music.] The title, the composer, the key, the meter, an upbeat, the
+tempo, how many empty bars there are, and the movements.
+
+#strong[Layout and files.] More than eight players get a folder with a file for each,
+several movements a folder with a file for each movement, and other scores one
+file. You can choose otherwise. On the right are the files that will be created. Here
+you also set the paper, and for the full score whether players
+#cross-link("/layout/condensing.typ")[share staves] and whether it is at concert pitch.
+Nothing that exists is ever written over, except an empty file.
 
 = Previews
 <previews>
@@ -225,7 +257,7 @@ On macOS and Windows they are the system's own menu bar.
 #table(
   columns: 2,
   table.header([Keys], []),
-  [#kbd("Ctrl+N"), #kbd("Ctrl+Shift+N")], [new score, new from a template],
+  [#kbd("Ctrl+N"), #kbd("Ctrl+Alt+N"), #kbd("Ctrl+Shift+N")], [new score, new empty score, new from a template],
   [#kbd("Ctrl+O"), #kbd("Ctrl+Shift+O")], [open a file, a folder],
   [#kbd("Ctrl+S"), #kbd("Ctrl+Shift+S"), #kbd("Ctrl+Alt+S")], [save, save as, save all],
   [#kbd("Ctrl+E"), #kbd("Ctrl+Shift+E")], [export a PDF, the full score and parts],
