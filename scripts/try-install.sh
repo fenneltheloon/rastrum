@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Checks that install.sh (install.ps1 on Windows) installs finished programs:
 # makes a release on this computer out of what package.sh built, and installs
-# the command, with and without Typst, and the desktop editor from it.
+# the command, with and without Typst, and the desktop editor from it. Then it
+# fetches a version as for a project that is pinned to it.
 #
 #   scripts/try-install.sh TRIPLE [INSTALLER]
 #
@@ -77,6 +78,21 @@ case "$(uname -s)" in
     ;;
   *) test -f "$(cygpath "$LOCALAPPDATA")/Rastrum/rastrum-editor.exe" ;;
 esac
+
+# The version that a project is pinned to is fetched, and engraves its score.
+own=$("$root/bin/rastrum$exe" --version)
+own="${own#rastrum }"
+own="${own%$'\r'}"
+pinned="$work/releases/download/v$own"
+mkdir -p "$pinned"
+scripts/package-program.sh "rastrum-cli-$own-$system" "target/rastrum-files/bin/rastrum$exe" "rastrum$exe" "$pinned"
+(cd "$pinned" && if command -v sha256sum > /dev/null; then sha256sum -- rastrum-cli-*; else shasum -a 256 -- rastrum-cli-*; fi) > "$work/pinned.txt"
+mv "$work/pinned.txt" "$pinned/SHA256SUMS.txt"
+export RASTRUM_VERSIONS="$work/versions"
+if [ -n "$exe" ]; then RASTRUM_VERSIONS=$(cygpath -w "$RASTRUM_VERSIONS"); fi
+"$root/bin/rastrum$exe" versions fetch "$own"
+"$work/versions/$own/rastrum$exe" compile examples/minuet.ras -o "$work/pinned.pdf"
+test -s "$work/pinned.pdf"
 
 # Again, over the first: the smaller command replaces it, and is what it says.
 full=$(wc -c < "$root/bin/rastrum$exe")

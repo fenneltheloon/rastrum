@@ -159,7 +159,8 @@ itself, so what is out has to go on working for both:
   may be added to, but none may change or go away.
 
 `scripts/try-install.sh` makes such a release on your own computer out of what
-`package.sh` built, and installs from it with cargo out of reach. The
+`package.sh` built, and installs from it with cargo out of reach. It also
+fetches a version from it, as for a #cross-link("/guide/multi-file.typ")[project pinned to one]. The
 #emph[Desktop editor] workflow runs it: on each system for a release, and on
 Linux for a pull request. The variable `RASTRUM_RELEASES` tells
 the scripts and the installer to use another address than GitHub's.
