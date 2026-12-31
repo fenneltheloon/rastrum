@@ -41,8 +41,8 @@ Dynamics and hairpins attach to their note with `-` instead: `c4-p`, `c4-f`,
 
 Arguments are separated by commas. Named arguments (`enclosure: circle`)
 override a style setting for that one instance. Every object of the notation
-also takes the options `scale`, `dx`, `dy`, `rotate`, `skew`, `origin`, `color`,
-`opacity` and `hide`, shown as `…` in the signatures: see
+also takes the options `dx`, `dy`, `scale`, `color`, `hide`, `rotate`, `opacity`,
+`origin` and `skew`, shown as `…` in the signatures: see
 #cross-link("/guide/adjusting.typ")[Adjusting one object]. Text arguments may be quoted
 (`#part(violin, name: "Violin I")`). As in Typst, the parentheses and brackets must follow the
 name directly, without a space.
@@ -73,7 +73,8 @@ LilyPond-style `\name` spelling is an error too, and the message names the new
 spelling.
 
 This list is generated from the engraver's command table, the same table the
-parser checks commands against, so it always matches what Rastrum accepts. In
+parser checks commands against, so it always matches what Rastrum accepts. The
+commands that scores use most come first, in each table and among the tables. In
 the signatures, `name?` is an optional argument and `name: values` a named
 one. Positional arguments can also be given by name (`#key(tonic: D)`). The
 #strong[Where] column says whether a command belongs after a note, anywhere in the

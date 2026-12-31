@@ -16,7 +16,7 @@ There is nothing to install.
   or one of its parts: choose it from the menu above the pages.
 - #strong[Click the music] to go to its source. What the cursor is at is boxed
   in the score.
-- #strong[Completion] opens as you type `#`, `@` or an argument, and with
+- #strong[Completion], with what scores use most at the top, opens as you type `#`, `@` or an argument, and with
   #kbd[Ctrl+Space]. Rest the mouse on a command or a note for its documentation.
 - #strong[Problems] are underlined, and listed with their fixes by the button at
   the bottom left. #kbd[F8] goes to the next one, and #kbd[Ctrl+.] fixes the one at the cursor.

@@ -49,15 +49,21 @@ share scores in the #link("https://github.com/fenneltheloon/rastrum/discussions"
 = How this book is organised
 <how-this-book-is-organised>
 - #emph[Getting started] installs Rastrum and walks through a first score.
-- #emph[The language] covers every notation feature, one concept per chapter. Each
-  has worked examples, and the music under each example is engraved from that
-  source when the book is built.
+- #emph[Everyday notation] covers what most scores need, one concept per chapter:
+  notes, keys and meters, parts, dynamics, text, lyrics. Each chapter has worked
+  examples, and the music under each example is engraved from that source when
+  the book is built.
+- #emph[More notation] covers the rest in the same way: larger projects, cues and
+  doublings, and what belongs to one instrument or style.
 - #emph[Layout and engraving] explains the style system, pages, spacing, condensed
   scores and part extraction.
-- #emph[Using Rastrum] documents the command line, every function of the Typst
+- #emph[Using Rastrum] documents the desktop editor, the command line, every function of the Typst
   package, the Rust API and this documentation's own preprocessor.
 - #emph[Reference] contains tables generated from the engraver's source code: all
   style settings, commands and instruments. They cannot fall out of date.
+- #emph[Design notes] are for those who work on Rastrum itself.
+
+In each part, the chapters that most scores need come first.
 
 = Where to get help
 <where-to-get-help>

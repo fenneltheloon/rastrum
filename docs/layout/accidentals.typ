@@ -362,63 +362,33 @@ reminder can still help: set `#set cautionary(suppress-other-voices: false)`.
 ]
 ```
 
-= Modernist options
-<modernist-options>
-With `#set accidentals(duration: modernist)`, the `modernist` group applies instead
-of `cautionary`.
-
-`modernist.persist` is `note` (default: an accidental applies to one note) or
-`bar` (it lasts to the end of the bar, at that position). The next three
-options only take effect with `persist: note`:
-
-- `immediate-repeats`: `always` (default) restates the accidental of a note
-  repeated straight away; `after-change` restates it only after a different pitch.
-- `beamed-repeats`: `always` (default), or `once` to print it only on the first
-  of the repeated notes in a beamed group.
-- `cancel-conflicting`: `true` prints a natural on a note right after a note of
-  the same letter with a different accidental. Default `false`.
+= One accidental
+<one-accidental>
+`#accidental(…)[…]` round a note adjusts its accidental: `parentheses: true` or
+`brackets: true` (an editor's accidental), its size, place and colour. See
+#cross-link("/guide/adjusting.typ", reference: <notes-and-their-parts>)[Adjusting one object].
 
 ```rastrum
-#set accidentals(duration: modernist) #set modernist(immediate-repeats: after-change, beamed-repeats: once, cancel-conflicting: true)
-#part(sketch)[ bf4 bf a bf | bf8 bf a bf cs cs cs ef | cs4 c bf b ]
+#part(violin)[ #accidental(brackets: true)[cs'4] d #accidental(parentheses: true)[ef] f |. ]
 ```
 
-Cautionaries under the modernist rule, all `none` by default:
-`modernist.same-octave`, `modernist.other-octave`, `modernist.next-bar` and
-`modernist.next-bar-other-octave`.
+= Transposing instruments
+<transposing-instruments>
+Written parts for transposing instruments are spelled with the `transposition`
+group:
+
+- `transposition.fewer-key-accidentals` (default `true`): use the enharmonic key
+  signature with fewer accidentals. Concert B major for a clarinet in B♭ is
+  written in D♭ major (five flats) rather than C♯ major (seven sharps), and the
+  notes are respelled to match. With `false`, keys are respelled only beyond
+  seven sharps or flats.
+- `transposition.simpler-accidentals` (default `true`): a written note that
+  comes out with a double sharp or double flat, when the concert pitch had none,
+  is respelled (F𝄪 becomes G).
 
 ```rastrum
-#set accidentals(duration: modernist) #set modernist(same-octave: parentheses, next-bar: show)
-#time(2/4)
-#part(sketch)[ fs4 f | fs g | a f ]
-```
-
-= Second Viennese School options
-<second-viennese-school-options>
-With `#set accidentals(duration: second-viennese)`, every note shows an accidental,
-with these exceptions:
-
-- `second-viennese.bar-repeats`: `always` (default) restates the accidental of
-  a pitch repeated anywhere in the bar; `once` prints it the first time only.
-- `second-viennese.immediate-repeats`: `always` (default) or `after-change`.
-- `second-viennese.beamed-repeats`: `always` (default) or `once`.
-
-The last two only take effect when `bar-repeats` is `always`.
-
-```rastrum
-#set accidentals(duration: second-viennese) #set second-viennese(bar-repeats: once)
-#time(7/8)
-#part(sketch)[ c8 fs g, c gf d' ef, ]
-```
-
-= Double accidentals
-<double-accidentals>
-After a double sharp or double flat, a single sharp or flat at the same
-position is printed on its own by default (`accidentals.double-cancellation: modern`). The `archaic` style puts a natural in front of it:
-
-```rastrum
-#set accidentals(double-cancellation: archaic)
-#part(sketch)[ fss4 fs eff' ef ]
+#key(b, major)
+#part(clarinet)[ b4 c d e | f g a b ]
 ```
 
 = Trills
@@ -470,33 +440,63 @@ near its tip, so it clears the chord's other heads and accidentals:
 #part(sketch)[ <bf b df d>2 <e, es g gs> ]
 ```
 
-= Transposing instruments
-<transposing-instruments>
-Written parts for transposing instruments are spelled with the `transposition`
-group:
-
-- `transposition.fewer-key-accidentals` (default `true`): use the enharmonic key
-  signature with fewer accidentals. Concert B major for a clarinet in B♭ is
-  written in D♭ major (five flats) rather than C♯ major (seven sharps), and the
-  notes are respelled to match. With `false`, keys are respelled only beyond
-  seven sharps or flats.
-- `transposition.simpler-accidentals` (default `true`): a written note that
-  comes out with a double sharp or double flat, when the concert pitch had none,
-  is respelled (F𝄪 becomes G).
+= Double accidentals
+<double-accidentals>
+After a double sharp or double flat, a single sharp or flat at the same
+position is printed on its own by default (`accidentals.double-cancellation: modern`). The `archaic` style puts a natural in front of it:
 
 ```rastrum
-#key(b, major)
-#part(clarinet)[ b4 c d e | f g a b ]
+#set accidentals(double-cancellation: archaic)
+#part(sketch)[ fss4 fs eff' ef ]
 ```
 
-= One accidental
-<one-accidental>
-`#accidental(…)[…]` round a note adjusts its accidental: `parentheses: true` or
-`brackets: true` (an editor's accidental), its size, place and colour. See
-#cross-link("/guide/adjusting.typ", reference: <notes-and-their-parts>)[Adjusting one object].
+= Modernist options
+<modernist-options>
+With `#set accidentals(duration: modernist)`, the `modernist` group applies instead
+of `cautionary`.
+
+`modernist.persist` is `note` (default: an accidental applies to one note) or
+`bar` (it lasts to the end of the bar, at that position). The next three
+options only take effect with `persist: note`:
+
+- `immediate-repeats`: `always` (default) restates the accidental of a note
+  repeated straight away; `after-change` restates it only after a different pitch.
+- `beamed-repeats`: `always` (default), or `once` to print it only on the first
+  of the repeated notes in a beamed group.
+- `cancel-conflicting`: `true` prints a natural on a note right after a note of
+  the same letter with a different accidental. Default `false`.
 
 ```rastrum
-#part(violin)[ #accidental(brackets: true)[cs'4] d #accidental(parentheses: true)[ef] f |. ]
+#set accidentals(duration: modernist) #set modernist(immediate-repeats: after-change, beamed-repeats: once, cancel-conflicting: true)
+#part(sketch)[ bf4 bf a bf | bf8 bf a bf cs cs cs ef | cs4 c bf b ]
+```
+
+Cautionaries under the modernist rule, all `none` by default:
+`modernist.same-octave`, `modernist.other-octave`, `modernist.next-bar` and
+`modernist.next-bar-other-octave`.
+
+```rastrum
+#set accidentals(duration: modernist) #set modernist(same-octave: parentheses, next-bar: show)
+#time(2/4)
+#part(sketch)[ fs4 f | fs g | a f ]
+```
+
+= Second Viennese School options
+<second-viennese-school-options>
+With `#set accidentals(duration: second-viennese)`, every note shows an accidental,
+with these exceptions:
+
+- `second-viennese.bar-repeats`: `always` (default) restates the accidental of
+  a pitch repeated anywhere in the bar; `once` prints it the first time only.
+- `second-viennese.immediate-repeats`: `always` (default) or `after-change`.
+- `second-viennese.beamed-repeats`: `always` (default) or `once`.
+
+The last two only take effect when `bar-repeats` is `always`.
+
+```rastrum
+#set accidentals(duration: second-viennese) #set second-viennese(bar-repeats: once)
+#time(7/8)
+#part(sketch)[ c8 fs g, c gf d' ef, ]
 ```
 
 = All settings

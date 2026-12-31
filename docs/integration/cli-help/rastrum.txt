@@ -5,27 +5,27 @@ Usage: rastrum [OPTIONS] <COMMAND>
 Commands:
   compile      Engrave and typeset a score (.ras) or a Typst document (.typ)
                [alias: c]
+  preview      Live preview in the browser, updated as you type
   watch        Compile, then compile again on every change (`compile --watch`)
                [alias: w]
-  preview      Live preview in the browser, updated as you type
-  build        Write the full score and every part score
-  parts        Write one part score per part (-o names the folder)
-  check        Report errors and warnings
-  explain      Explain a diagnostic code, e.g. E0006, or list every code
-  migrate      Rewrite a score from before note names followed the key (run it
-               once per file)
-  engrave      Print the raw engraving as JSON
-  svg          Write a standalone SVG of all systems
-  style        List every style setting; `layout`, `notation` or `engraving`
-               lists one kind
-  commands     List every music command
-  instruments  List instrument defaults [alias: inst]
   new          Start a new score, or with --movements a project of several
                movements
+  check        Report errors and warnings
+  build        Write the full score and every part score
+  parts        Write one part score per part (-o names the folder)
   import       Read files of other music programs as Rastrum scores
+  instruments  List instrument defaults [alias: inst]
+  commands     List every music command
+  style        List every style setting; `layout`, `notation` or `engraving`
+               lists one kind
+  explain      Explain a diagnostic code, e.g. E0006, or list every code
+  svg          Write a standalone SVG of all systems
+  migrate      Rewrite a score from before note names followed the key (run it
+               once per file)
+  profile      Time each phase of a compilation
   lsp          Language server over standard input and output, with the live
                preview
-  profile      Time each phase of a compilation
+  engrave      Print the raw engraving as JSON
   mdbook       The mdbook preprocessor (see the docs)
   help         Print this message or the help of the given subcommand(s)
 

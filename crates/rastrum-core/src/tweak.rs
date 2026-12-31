@@ -13,15 +13,15 @@ use crate::pitch::Frac;
 
 /// The options every notation object takes, for the command table.
 pub const COMMON: &[Param] = &[
-    named("scale", "number | percent | (x: …, y: …)", "Size relative to the normal size: `1.2`, `120%`, or a dictionary for each direction, `(x: 1.5, y: 1)`. A negative factor mirrors."),
     named("dx", "number", "Move it right by this many staff spaces (left when negative)."),
     named("dy", "number", "Move it down by this many staff spaces (up when negative), as in Typst."),
-    named("rotate", "angle", "Turn it clockwise: `15deg`, `-0.2rad`."),
-    named("skew", "angle | (x: …, y: …)", "Slant it: `10deg` leans it horizontally."),
-    named("origin", "center | left | right | top | bottom", "The point that stays in place when it is scaled, turned or skewed, also combined: `top + left`. Default: the point it is placed by (a mark's edge nearest its note, a text's start), and its centre for `rotate` and `skew`."),
+    named("scale", "number | percent | (x: …, y: …)", "Size relative to the normal size: `1.2`, `120%`, or a dictionary for each direction, `(x: 1.5, y: 1)`. A negative factor mirrors."),
     named("color", "color", "A Typst colour: `red`, `rgb(\"#c00\")`."),
-    named("opacity", "number | percent", "From `0` (invisible) to `1` (the default): `0.4`, `40%`."),
     named("hide", "bool", "Leave it out of the drawing but keep its place."),
+    named("rotate", "angle", "Turn it clockwise: `15deg`, `-0.2rad`."),
+    named("opacity", "number | percent", "From `0` (invisible) to `1` (the default): `0.4`, `40%`."),
+    named("origin", "center | left | right | top | bottom", "The point that stays in place when it is scaled, turned or skewed, also combined: `top + left`. Default: the point it is placed by (a mark's edge nearest its note, a text's start), and its centre for `rotate` and `skew`."),
+    named("skew", "angle | (x: …, y: …)", "Slant it: `10deg` leans it horizontally."),
 ];
 
 const fn named(name: &'static str, values: &'static str, doc: &'static str) -> Param {

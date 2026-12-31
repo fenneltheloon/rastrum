@@ -37,8 +37,8 @@ mod rules;
 pub(crate) use rules::escape_markup;
 
 pub const HEADER_KEYS: &[&str] = &[
-    "title", "subtitle", "composer", "arranger", "lyricist", "poet", "opus", "copyright",
-    "dedication", "piece", "instrument", "date", "source", "tagline",
+    "title", "composer", "subtitle", "arranger", "lyricist", "copyright", "opus", "dedication",
+    "poet", "instrument", "piece", "date", "source", "tagline",
 ];
 
 /// Commands that structure a file rather than act in music: `#part(flute)[…]`,

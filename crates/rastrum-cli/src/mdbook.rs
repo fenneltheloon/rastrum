@@ -319,7 +319,7 @@ pub fn style_reference(arg: Option<&str>) -> String {
             };
             s.push_str(&format!("## {title}\n\n"));
         }
-        for g in rastrum_core::Style::docs() {
+        for g in rastrum_core::usage::style_docs() {
             if group.map_or(false, |k| k != g.key) {
                 continue;
             }
@@ -364,9 +364,9 @@ pub fn style_reference(arg: Option<&str>) -> String {
 }
 
 pub fn commands_reference(category: Option<&str>) -> String {
-    let all = rastrum_core::commands::COMMANDS;
+    let all = rastrum_core::usage::commands();
     let mut cats: Vec<&str> = vec![];
-    for c in all {
+    for c in &all {
         if !cats.contains(&c.category) {
             cats.push(c.category);
         }
@@ -429,7 +429,7 @@ fn description_cell(c: &rastrum_core::commands::CommandDoc) -> String {
 
 pub fn instruments_reference(family: Option<&str>) -> String {
     let mut s = String::from("| Id | Name | Short | Family | Staves | Transposition | Aliases |\n|---|---|---|---|---|---|---|\n");
-    for i in rastrum_core::instruments::INSTRUMENTS {
+    for i in rastrum_core::usage::instruments_by_family() {
         let fam = format!("{:?}", i.family).to_lowercase();
         if family.map_or(false, |f| f != fam) {
             continue;
@@ -467,7 +467,7 @@ pub fn tunings_reference() -> String {
 pub fn elements_reference() -> String {
     use rastrum_core::rules::ELEMENTS;
     let mut s = String::from("`#set text(…)` takes Typst's `text()` arguments. Every other text element takes the settings listed; its text is styled with a show-set rule, `#show element: set text(…)`, as in Typst. `#show element.where(field: value): …` selects by the fields listed, and by `text`, what the text says.\n\n| Element | What it is | Settings | Fields | Default rule |\n|---|---|---|---|---|\n");
-    for e in ELEMENTS.iter().filter(|e| e.is_text()) {
+    for e in rastrum_core::usage::elements().into_iter().filter(|e| e.is_text()) {
         let mut settings: Vec<String> = e.settings.iter().map(|(a, k)| format!("`{a}` (`{k}`)")).collect();
         if let Some(g) = e.group {
             settings.push(format!("the [`{g}`](../reference/style.md) settings"));
@@ -477,7 +477,7 @@ pub fn elements_reference() -> String {
         s.push_str(&format!("| `{}` | {} | {} | {} | {} |\n", e.name, e.doc.replace('|', "\\|"), settings.join(", "), fields.join("<br>"), defaults));
     }
     let text_groups: Vec<&str> = ELEMENTS.iter().filter_map(|e| e.group).collect();
-    let others: Vec<String> = rastrum_core::rules::style_groups().into_iter().filter(|g| !text_groups.contains(g) && *g != "page").map(|g| format!("`{g}`")).collect();
+    let others: Vec<String> = rastrum_core::usage::style_docs().into_iter().map(|g| g.key).filter(|g| !text_groups.contains(g) && *g != "page").map(|g| format!("`{g}`")).collect();
     s.push_str(&format!("\nEngraved elements take the settings of their [style group](../reference/style.md): {}.\n\n", others.join(", ")));
     s.push_str("`page` takes `paper`, `width`, `height`, `flipped`, `margin`, `numbering` and the `page` style settings. `info` takes the header fields: ");
     s.push_str(&rastrum_core::rules::INFO_FIELDS.iter().map(|f| format!("`{f}`")).collect::<Vec<_>>().join(", "));
@@ -487,7 +487,7 @@ pub fn elements_reference() -> String {
 
 pub fn papers_reference() -> String {
     let mut s = String::from("| Name | Width | Height |\n|---|---|---|\n");
-    for (name, w, h) in rastrum_core::style::PAPERS {
+    for (name, w, h) in rastrum_core::usage::papers() {
         s.push_str(&format!("| `{name}` | {w} mm | {h} mm |\n"));
     }
     s

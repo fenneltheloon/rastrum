@@ -2,13 +2,14 @@
 //!
 //! The command table, the style settings, the rule elements and the
 //! instrument list all come from the compiler, so completion always offers
-//! exactly what the compiler accepts.
+//! exactly what the compiler accepts. Where several fit, those that scores use
+//! most come first (`rastrum_core::usage`).
 
 use std::ops::Range;
 
 use rastrum_core::commands::{self, Body, CommandDoc, ParamKind, Scope};
 use rastrum_core::rules::{self, FieldKind};
-use rastrum_core::style::Style;
+use rastrum_core::usage;
 
 use crate::syntax::{self, Node};
 use crate::templates::TEMPLATES;
@@ -176,8 +177,12 @@ fn ends_with_rule(lead: &str, kw: &str) -> bool {
 /// The commands that fit here, and the file's variables.
 fn commands_at(text: &str, cx: &syntax::Context, replace: Range<usize>) -> Vec<Completion> {
     let music = cx.in_music();
-    let mut out = vec![];
-    for c in commands::COMMANDS {
+    // The file's own variables are there to be used.
+    let mut out: Vec<Completion> = variables(text).into_iter().map(|v| Completion::new(format!("#{v}"), CompletionKind::Variable, replace.clone()).detail("variable").insert(format!("#{v}"))).collect();
+    // Dynamics are mostly attached with `-`, and other names of a command
+    // only matter to who types them: both come after the commands.
+    let (mut dynamics, mut aliases) = (vec![], vec![]);
+    for c in usage::commands() {
         let fits = match c.scope {
             Scope::TopLevel => !music,
             Scope::Note | Scope::Here => music,
@@ -189,8 +194,8 @@ fn commands_at(text: &str, cx: &syntax::Context, replace: Range<usize>) -> Vec<C
         }
         // The dynamics entry lists only a sample of names: offer them all.
         if c.names.contains(&"…") {
-            for d in commands::DYNAMICS {
-                out.push(Completion::new(format!("#{d}"), CompletionKind::Dynamic, replace.clone()).detail("dynamic").doc(c.doc).insert(format!("#{d}")));
+            for d in dynamics_by_use() {
+                dynamics.push(Completion::new(format!("#{d}"), CompletionKind::Dynamic, replace.clone()).detail("dynamic").doc(c.doc).insert(format!("#{d}")));
             }
             continue;
         }
@@ -199,14 +204,21 @@ fn commands_at(text: &str, cx: &syntax::Context, replace: Range<usize>) -> Vec<C
             let mut item = Completion::new(format!("#{name}"), kind, replace.clone()).detail(c.signature()).doc(command_doc(c)).snippet(command_snippet(c, name));
             if i > 0 {
                 item.detail = format!("{} (alias of #{})", item.detail, c.name());
+                aliases.push(item);
+            } else {
+                out.push(item);
             }
-            out.push(item);
         }
     }
-    for v in variables(text) {
-        out.push(Completion::new(format!("#{v}"), CompletionKind::Variable, replace.clone()).detail("variable").insert(format!("#{v}")));
-    }
+    out.extend(dynamics);
+    out.extend(aliases);
     out
+}
+
+fn dynamics_by_use() -> Vec<&'static str> {
+    let mut v = commands::DYNAMICS.to_vec();
+    usage::sort(&mut v, usage::DYNAMICS, |d| d);
+    v
 }
 
 fn structure_fits(c: &CommandDoc, music: bool) -> bool {
@@ -332,8 +344,8 @@ fn labels(text: &str, replace: Range<usize>) -> Vec<Completion> {
 
 fn elements(replace: Range<usize>, show: bool) -> Vec<Completion> {
     let mut out = vec![];
-    let groups = Style::docs();
-    for name in rules::all_names() {
+    let groups = usage::style_docs();
+    for name in usage::rules() {
         let mut c = Completion::new(name, CompletionKind::Element, replace.clone());
         if let Some(e) = rules::element(name) {
             c = c.detail(if e.is_text() { "text element" } else { "element" }).doc(e.doc);
@@ -576,7 +588,9 @@ fn values(spec: &str, replace: Range<usize>) -> Vec<Completion> {
     if spec == "clef" {
         let name = |v: &str| Completion::new(v, CompletionKind::Value, replace.clone());
         let clefs = rastrum_core::instruments::ClefKind::NAMES.iter().filter(|c| c.0 != "tab").map(|c| name(c.0));
-        return std::iter::once(name("auto").detail("chosen to fit the music")).chain(clefs).collect();
+        let mut v: Vec<Completion> = std::iter::once(name("auto").detail("chosen to fit the music")).chain(clefs).collect();
+        usage::sort(&mut v, usage::CLEFS, |c| &c.label);
+        return v;
     }
     if spec.contains("instrument") {
         return instrument_ids(replace);
@@ -594,8 +608,7 @@ fn values(spec: &str, replace: Range<usize>) -> Vec<Completion> {
 }
 
 fn instrument_ids(replace: Range<usize>) -> Vec<Completion> {
-    use rastrum_core::instruments::INSTRUMENTS;
-    INSTRUMENTS
+    usage::instruments()
         .iter()
         .map(|i| {
             let mut c = Completion::new(i.id, CompletionKind::Instrument, replace.clone()).detail(i.name);
@@ -623,7 +636,7 @@ fn setting_names(element: &str, replace: Range<usize>) -> Vec<Completion> {
                 out.push(arg(n, "page".into(), d));
             }
             // The `page` style settings, except those the Typst names above set.
-            for g in Style::docs().into_iter().filter(|g| g.key == "page") {
+            for g in usage::style_docs().into_iter().filter(|g| g.key == "page") {
                 for s in g.settings {
                     let name = s.key.trim_start_matches("page.");
                     if !PAGE_TYPST_KEYS.contains(&name) && !name.starts_with("margin-") {
@@ -637,7 +650,7 @@ fn setting_names(element: &str, replace: Range<usize>) -> Vec<Completion> {
     }
     let el = rules::element(element);
     let group = el.and_then(|e| e.group).unwrap_or(element);
-    for g in Style::docs().into_iter().filter(|g| g.key == group) {
+    for g in usage::style_docs().into_iter().filter(|g| g.key == group) {
         for s in g.settings {
             let name = s.key.trim_start_matches(&format!("{}.", g.key)).to_string();
             out.push(arg(&name, format!("{} = {}", s.ty, s.default), s.doc));
@@ -649,7 +662,10 @@ fn setting_names(element: &str, replace: Range<usize>) -> Vec<Completion> {
         }
         if e.is_text() {
             for a in rules::TEXT_ARGS {
-                out.push(arg(a, "text()".into(), "A Typst `text()` argument."));
+                // (`#set text` has a `font` setting of its own.)
+                if !out.iter().any(|c| c.filter.as_deref() == Some(*a)) {
+                    out.push(arg(a, "text()".into(), "A Typst `text()` argument."));
+                }
             }
         }
     }
@@ -672,6 +688,7 @@ fn paper_names(replace: Range<usize>) -> Vec<Completion> {
         }
     }
     out.push(Completion::new("\"auto\"", CompletionKind::Value, replace.clone()).detail("fit the page to the music"));
+    usage::sort(&mut out, usage::PAPERS, |c| c.label.trim_matches('"'));
     out
 }
 
@@ -685,7 +702,7 @@ fn setting_values(text: &str, element: &str, name: &str, replace: Range<usize>) 
         }
     }
     let key = rules::element(element).and_then(|e| e.style_key(name)).unwrap_or_else(|| format!("{element}.{name}"));
-    for g in Style::docs() {
+    for g in usage::style_docs() {
         if let Some(s) = g.settings.iter().find(|s| s.key == key) {
             if s.ty == "bool" {
                 return values("bool", replace);
@@ -717,6 +734,7 @@ fn dynamics(replace: Range<usize>) -> Vec<Completion> {
     for (h, d) in [("<", "crescendo hairpin"), (">", "diminuendo hairpin"), ("!", "end the hairpin"), ("d", "down-bow"), ("u", "up-bow")] {
         out.push(Completion::new(h, CompletionKind::Dynamic, replace.clone()).detail(d));
     }
+    usage::sort(&mut out, usage::DYNAMICS, |c| &c.label);
     out
 }
 
@@ -757,6 +775,32 @@ mod tests {
         assert!(music.contains(&"#fermata".to_string()));
         assert!(music.contains(&"#ff".to_string()));
         assert!(!music.contains(&"#movement".to_string()));
+    }
+
+    /// What scores use most comes first.
+    #[test]
+    fn most_used_first() {
+        let first = |src: &str, want: &[&str]| assert_eq!(labels_at(src)[..want.len()], *want, "{src}");
+        first("#|", &["#part", "#key", "#time", "#tempo", "#set"]);
+        first("#let motif = [ c d ]\n#|", &["#motif", "#part", "#key"]);
+        first("#part(piano)[ #| ]", &["#key", "#time", "#staff", "#tempo"]);
+        first("#set |", &["info", "page", "text"]);
+        first("#set page(|", &["paper:", "margin:"]);
+        first("#set page(paper: |", &["\"a4\"", "\"letter\""]);
+        first("#set bar-numbers(|", &["show:", "interval:"]);
+        first("#set info(|", &["title:", "composer:"]);
+        first("#part(|", &["piano", "violin", "voice", "guitar"]);
+        first("#part(flute)[ c4-| ]", &["p", "f", "mf"]);
+        first("#part(flute)[ #clef(|", &["treble", "bass", "alto"]);
+        // Dynamics and aliases after the commands.
+        let v = labels_at("#part(flute)[ c4 #| ]");
+        let at = |n: &str| v.iter().position(|l| l == n).unwrap();
+        assert!(at("#fermata") < at("#cue") && at("#salzedo") < at("#p") && at("#p") < at("#pppppp") && at("#pppppp") < at("#gliss"));
+        // No name twice.
+        for src in ["#|", "#set |", "#show |", "#set text(|", "#set lyrics(|", "#set page(|"] {
+            let v = labels_at(src);
+            assert!(v.iter().enumerate().all(|(i, l)| !v[..i].contains(l)), "{src} {v:?}");
+        }
     }
 
     #[test]
@@ -822,10 +866,10 @@ mod tests {
     #[test]
     fn object_options() {
         let labels = |src: &str| complete(&src.replace('|', ""), src.find('|').unwrap()).into_iter().map(|c| c.label).collect::<Vec<_>>();
-        let common = ["scale:", "dx:", "dy:", "rotate:", "skew:", "origin:", "color:", "opacity:", "hide:"];
+        let common = ["dx:", "dy:", "scale:", "color:", "hide:", "rotate:", "opacity:", "origin:", "skew:"];
         assert_eq!(labels("#part(p)[ c4 #prall(|) ]"), [&["upper:", "placement:"][..], &common].concat());
         assert_eq!(labels("#part(p)[ #note(|)[c4] ]"), common);
-        assert_eq!(labels("#part(p)[ c4 #p(scale: 1.2, |) ]"), [&["placement:", "parentheses:"][..], &common[1..]].concat());
+        assert_eq!(labels("#part(p)[ c4 #p(dx: 1.2, |) ]"), [&["placement:", "parentheses:"][..], &common[1..]].concat());
         assert!(labels("#part(p)[ c4 #fermata(|) ]").starts_with(&["normal".into(), "short".into()]));
         assert_eq!(labels("#part(p)[ c4 #prall(hide: |) ]"), ["true", "false"]);
         assert_eq!(labels("#part(p)[ c4 #prall(origin: |) ]"), ["center", "left", "right", "top", "bottom"]);
@@ -840,7 +884,7 @@ mod tests {
     fn instrument_changes() {
         let labels = |src: &str| complete(&src.replace('|', ""), src.find('|').unwrap()).into_iter().map(|c| c.label).collect::<Vec<_>>();
         assert!(labels("#part(p)[ #instrument-change(gl|) ]").contains(&"glockenspiel".to_string()));
-        assert_eq!(labels("#part(p)[ #instrument-change(piano, short: \"P\", |) ]")[..3], ["name:", "staff:", "scale:"]);
+        assert_eq!(labels("#part(p)[ #instrument-change(piano, short: \"P\", |) ]")[..3], ["name:", "staff:", "dx:"]);
         assert_eq!(labels("#part(p)[ #instrument-change(piano, staff: |) ]"), ["auto", "change", "new"]);
         assert!(labels("#part(p)[ #instr| ]").contains(&"#instrument-change".to_string()));
         // The header field is an element like the others.

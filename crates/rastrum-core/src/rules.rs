@@ -252,18 +252,18 @@ pub const ELEMENTS: &[Element] = &[
     text("page-number", &["page-number"], "Page numbers (`page.number-position`)."),
 ];
 
-/// Typst's `text()` arguments, which `#set text(…)` and show-set rules take.
+/// Typst's `text()` arguments, most used first, which `#set text(…)` and show-set rules take.
 pub const TEXT_ARGS: &[&str] = &[
-    "font", "fallback", "style", "weight", "stretch", "size", "fill", "stroke", "tracking", "spacing", "cjk-latin-spacing",
-    "baseline", "overhang", "top-edge", "bottom-edge", "lang", "region", "script", "dir", "hyphenate", "costs", "kerning",
+    "font", "size", "weight", "style", "fill", "tracking", "lang", "features", "stroke", "stretch", "spacing", "baseline",
+    "region", "script", "dir", "hyphenate", "kerning", "fallback", "cjk-latin-spacing", "overhang", "top-edge", "bottom-edge", "costs",
     "alternates", "stylistic-set", "ligatures", "discretionary-ligatures", "historical-ligatures", "number-type",
-    "number-width", "slashed-zero", "fractions", "features", "variations",
+    "number-width", "slashed-zero", "fractions", "variations",
 ];
 
 /// Typst's own elements that a show rule may select inside text.
 pub const TYPST_SELECTORS: &[&str] = &[
-    "strong", "emph", "raw", "link", "sub", "super", "underline", "overline", "strike", "highlight", "smartquote",
-    "linebreak", "box", "regex", "math.equation", "smallcaps",
+    "emph", "strong", "smallcaps", "regex", "super", "sub", "underline", "link", "box", "highlight", "raw", "strike", "overline",
+    "linebreak", "smartquote", "math.equation",
 ];
 
 /// Style settings whose value is Typst markup: `[Muta in]`, or a quoted
@@ -304,7 +304,7 @@ pub fn all_names() -> Vec<&'static str> {
             v.push(g);
         }
     }
-    v.extend(["page", "info", "notation", "engraving", "score", "part"]);
+    v.extend(["info", "notation", "engraving", "score", "part"]);
     v
 }
 

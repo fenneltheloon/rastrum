@@ -42,6 +42,7 @@ pub mod source;
 pub mod rules;
 pub mod style;
 pub mod tweak;
+pub mod usage;
 
 mod condense;
 mod cues;
