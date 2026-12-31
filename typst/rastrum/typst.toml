@@ -6,6 +6,7 @@ authors = ["Rastrum contributors <@fenneltheloon>"]
 license = "Apache-2.0 AND OFL-1.1"
 description = "Engrave sheet music from a concise text markup."
 repository = "https://github.com/fenneltheloon/rastrum"
+homepage = "https://rastrum-engraver.org"
 keywords = ["music", "notation", "score", "sheet music", "engraving", "smufl"]
 categories = ["visualization"]
 compiler = "0.15.0"

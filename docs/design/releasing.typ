@@ -41,7 +41,7 @@ scripts/stage-crates.sh --clean                  # remove them again
 
 `rastrum.wasm` goes out as it is committed, so rebuild it
 (`scripts/build-plugin.sh`) before a release if the engraver changed since.
-crates.io takes at most 10 MB per crate; `rastrum-cli` is about 6.3 MB
+crates.io takes at most 10 MB per crate; `rastrum-cli` is about 9 MB
 compressed, most of it fonts.
 
 = The README's pictures
