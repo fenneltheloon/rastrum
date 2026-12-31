@@ -55,16 +55,18 @@ as possible.
 <syntax-that-carries-over>
 We want what you learn here to be useful elsewhere, and what you know from
 elsewhere to be useful here. So Rastrum borrows its conventions from
-#link("https://typst.app")[Typst] instead of inventing them. Everything that is
-not a note is a command with the same shape, `#name(arguments)[content]`, and
-the look of a score is changed with the
+#link("https://typst.app")[Typst] instead of inventing them. Everything in a score
+is a command with the same shape, `#name(arguments)[content]`, and what you
+write most has a shorter form. Notes are commands too: `c4` is all you need for
+most of them, and #cross-link("/guide/adjusting.typ")[`#note(color: blue)[c4]`]
+is there when one needs options. The look of a whole score is changed with the
 #cross-link("/layout/rules.typ")[set and show rules] of a Typst document:
 
 ```rastrum
 #set beams(thickness: 0.6)
 #show tempo: set text(style: "italic")
 #tempo(4=96)[Allegretto]
-#part(violin)[ g8 a b c d4 b | g1 |. ]
+#part(violin)[ g8 a b c #note(color: blue)[d4] b | g1 |. ]
 ```
 
 = Names you choose
