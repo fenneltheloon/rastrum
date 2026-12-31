@@ -31,6 +31,14 @@
 #let extra-css = read("rastrum.css")
 #let extra-js = read("rastrum.js")
 
+/// The icon of the site, as on the website's other pages. It is written into
+/// each page, so the book has it wherever it is put, also without a network.
+#let favicon() = {
+  let svg = read("/assets/logo/rastrum-icon.svg").trim()
+  for (char, code) in (("%", "%25"), ("#", "%23"), ("\"", "%22"), ("<", "%3C"), (">", "%3E"), (" ", "%20")) { svg = svg.replace(char, code) }
+  html.elem("link", attrs: (rel: "icon", type: "image/svg+xml", href: "data:image/svg+xml," + svg))
+}
+
 /// The rest of the website, and GitHub. A phone has no room for the first two.
 #let social-links(github: none, discord: none) = {
   let text-link(label) = html.elem("span", attrs: (class: "site-link", "aria-hidden": "true"), label)
@@ -57,7 +65,7 @@
       title: title,
       description: description,
       plain-body: plain-body,
-      extra-assets: (raw(extra-js, lang: "js"),),
+      extra-assets: (favicon(), raw(extra-js, lang: "js")),
       social-links: social-links,
     )
   }
