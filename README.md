@@ -59,9 +59,6 @@ Pick the way in that suits how you work. They all use the same engraver and the 
 | bring a score from MuseScore, Dorico, Sibelius or Finale | [importing](#from-a-score-you-already-have) |
 | engrave music from your own program | [the Rust library](#from-your-own-program) |
 
-> [!NOTE]
-> The latest release, 0.1.0, does not have the desktop editor, importing or MusicXML and MIDI export yet. Until the next one, [build them from a checkout](#from-source), as `./install.sh` offers to do.
-
 ### In the desktop editor
 
 Your files, the source and a live preview share one window. Click a note to go to its source, start from a template, and read the documentation offline.
@@ -108,7 +105,7 @@ More: [Other editors](docs/integration/editors.typ)
 Write music in a `rastrum` block, or read it from a file with `#score(read("minuet.ras"))`:
 
 ````typst
-#import "@local/rastrum:0.1.0": rastrum-blocks
+#import "@local/rastrum:0.2.0": rastrum-blocks
 #show: rastrum-blocks
 
 = The Dorian mode

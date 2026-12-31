@@ -1,4 +1,4 @@
-#import "@local/rastrum:0.1.0": rastrum-blocks
+#import "@local/rastrum:0.2.0": rastrum-blocks
 #show: rastrum-blocks
 
 = The Dorian mode

@@ -451,7 +451,7 @@ else works the same too: the live preview with click-to-source, and Typst
 errors in a score's markup reported at their place in the `.ras` file
 (E0204), from `compile` and from `check`.
 
-`.typ` documents find the package as `@local/rastrum:0.1.0`, and, unlike with
+`.typ` documents find the package as `@local/rastrum:0.2.0`, and, unlike with
 the built-in compiler, your other packages as well: your own `@local` ones
 (from `TYPST_PACKAGE_PATH`, or Typst's usual package folder) and `@preview`
 ones. Rastrum keeps a folder of links to your packages and its own in its
@@ -513,16 +513,16 @@ local package. It lives in `typst/rastrum` (`lib.typ` and the compiled engraver,
 ```sh
 # macOS
 mkdir -p ~/Library/Application\ Support/typst/packages/local/rastrum
-ln -s "$PWD/typst/rastrum" ~/Library/Application\ Support/typst/packages/local/rastrum/0.1.0
+ln -s "$PWD/typst/rastrum" ~/Library/Application\ Support/typst/packages/local/rastrum/0.2.0
 # Linux
 mkdir -p ~/.local/share/typst/packages/local/rastrum
-ln -s "$PWD/typst/rastrum" ~/.local/share/typst/packages/local/rastrum/0.1.0
+ln -s "$PWD/typst/rastrum" ~/.local/share/typst/packages/local/rastrum/0.2.0
 ```
 
 Then import it in any document:
 
 ```typst
-#import "@local/rastrum:0.1.0": score
+#import "@local/rastrum:0.2.0": score
 ```
 
 The `rastrum` CLI also compiles `.typ` files. It bundles the package, so

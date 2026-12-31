@@ -4,7 +4,7 @@
 //! compiler (or, in a build without the `embed-typst` feature or with
 //! `--typst`, the installed `typst` command; see `external`); `.typ`
 //! documents can also be compiled, with the Rastrum package available as
-//! `@local/rastrum:0.1.0` (and `@preview/rastrum:0.1.0`).
+//! `@local/rastrum:0.2.0` (and `@preview/rastrum:0.2.0`).
 //!
 //! [`main`] is the command. [`session`] is the part of it an editor linked
 //! with this crate works with: unsaved buffers, checking, the pages of the
@@ -399,7 +399,7 @@ struct FontsConfig {
 struct ProjectConfig {
     main: Option<PathBuf>,
     output: Option<PathBuf>,
-    /// The version of Rastrum the project is for: `0.1.0`, or `0.1` for any
+    /// The version of Rastrum the project is for: `0.2.0`, or `0.2` for any
     /// that starts with it.
     rastrum: Option<String>,
 }

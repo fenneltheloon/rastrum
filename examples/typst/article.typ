@@ -1,6 +1,6 @@
 // Embedding Rastrum scores in an ordinary Typst document.
 // Compile with `typst compile --root ../.. article.typ` (package via relative import)
-// or `rastrum compile article.typ` (package bundled as @local/rastrum:0.1.0).
+// or `rastrum compile article.typ` (package bundled as @local/rastrum:0.2.0).
 #import "/typst/rastrum/lib.typ": score, rastrum-blocks, engrave
 
 #set page(paper: "a4", margin: 15mm)

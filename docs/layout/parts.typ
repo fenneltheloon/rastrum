@@ -397,7 +397,7 @@ project in one document, each starting on a new page with its own title block
 and page numbers:
 
 ```typst
-#import "@local/rastrum:0.1.0": score, part-scores, part-labels
+#import "@local/rastrum:0.2.0": score, part-scores, part-labels
 
 #score(read("score.ras"), loader: path => read(path), part: "horn1")
 

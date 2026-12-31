@@ -268,7 +268,7 @@ pub fn build(env: &Env, o: &Options, typst: &TypstInfo) -> Plan {
     }
 
     if o.typst_package {
-        let version = package_version(env.source()).unwrap_or_else(|| "0.1.0".into());
+        let version = package_version(env.source()).unwrap_or_else(|| env!("CARGO_PKG_VERSION").into());
         let dst = env.typst_data_dir().join("typst/packages/local/rastrum").join(&version);
         plan.step(
             "typst-package",

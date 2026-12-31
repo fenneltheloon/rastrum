@@ -8,6 +8,8 @@
 # again, or to release a commit that has no tag yet, run this workflow by
 # hand from the Actions tab: give the tag, and the commit if the tag does
 # not exist yet. A release that already exists gets its files replaced.
+# With `rehearse`, everything is built and tested on every system, and the last
+# step only lists the files and the notes. Do that before pushing a tag.
 name: Release
 
 on:
@@ -21,6 +23,10 @@ on:
       ref:
         description: "Commit to build and tag, when the tag does not exist yet (defaults to the tag)"
         required: false
+      rehearse:
+        description: "Build and test everything, but make no tag or release"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -135,11 +141,13 @@ jobs:
       - name: Create or update the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: scripts/github-release.sh "$TAG" dist
+          DRY_RUN: ${{ inputs.rehearse && '--dry-run' || '' }}
+        run: scripts/github-release.sh "$TAG" dist $DRY_RUN
 
   # The main page links to the latest release's files.
   website:
     needs: release
+    if: ${{ !inputs.rehearse }}
     uses: ./.github/workflows/website.yml
     permissions:
       contents: read
