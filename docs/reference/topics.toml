@@ -277,7 +277,7 @@ doc = "Fingering, playing techniques, tablature, harp and organ."
 key = "techniques"
 title = "Playing techniques"
 doc = "Slides, bends, harmonics, bowings, palm muting and other techniques."
-commands = ["slide", "upbow", "downbow", "retake", "harmonic", "bend", "prebend", "palm-mute", "let-ring", "vibrato", "stopped", "open", "snap"]
+commands = ["slide", "upbow", "downbow", "bellows-open", "bellows-close", "retake", "harmonic", "bend", "prebend", "palm-mute", "let-ring", "vibrato", "stopped", "open", "snap"]
 groups = ["techniques"]
 elements = ["slide", "palm-mute", "let-ring", "bend", "harmonic"]
 

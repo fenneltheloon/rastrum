@@ -593,6 +593,11 @@ impl PartWriter<'_> {
                 }
                 UpBow => n.technical.empty("up-bow", &place),
                 DownBow => n.technical.empty("down-bow", &place),
+                BellowsOpen | BellowsClose => {
+                    let (glyph, words) = if *a == BellowsOpen { ("accdnPull", "open bellows") } else { ("accdnPush", "close bellows") };
+                    let attrs: Vec<_> = place.iter().copied().chain([("smufl", glyph)]).collect();
+                    n.technical.leaf("other-technical", &attrs, words);
+                }
                 Harmonic => {
                     n.technical.open("harmonic", &place);
                     n.technical.empty("natural", &[]);
@@ -775,13 +780,22 @@ impl PartWriter<'_> {
             n.technical.leaf(name, &place, &print(&super::part::plain(m)));
             return;
         }
+        // A harmonica's hole and breath, in words: `4↓'`.
+        if f.tight {
+            let words: String = f.parts.iter().map(|p| match p {
+                FingerPart::Text(t) | FingerPart::Ruled(t) | FingerPart::Ringed(t) => t,
+                FingerPart::Glyph(g) => if g.ends_with("Up") { "↑" } else { "↓" },
+            }).collect();
+            n.technical.leaf(name, &place, &print(&words));
+            return;
+        }
         for (k, p) in f.parts.iter().enumerate() {
             match p {
                 FingerPart::Glyph(g) if g.contains("humb") => n.technical.empty("thumb-position", &place),
                 FingerPart::Glyph(g) if g.contains("Heel") => n.technical.empty("heel", &place),
                 FingerPart::Glyph(g) if g.contains("Toe") => n.technical.empty("toe", &place),
                 FingerPart::Glyph(g) => n.technical.leaf("other-technical", &[("smufl", g)], ""),
-                FingerPart::Text(t) => {
+                FingerPart::Text(t) | FingerPart::Ruled(t) | FingerPart::Ringed(t) => {
                     // The finger that takes over on the same note.
                     let mut attrs = place.clone();
                     if k > 0 && !f.stacked && name == "fingering" {

@@ -35,7 +35,7 @@ syn match   rastrumNote "\(^\|[[:space:][~|]\)\zs\(0\|1\|2\|4\|8\|16\|32\|64\|12
 syn match   rastrumRest "\(^\|[^A-Za-z0-9]\)\zs[rRsS]\(0\|1\|2\|4\|8\|16\|32\|64\|128\)\=\.*\(\*\d\+\)\=\ze\($\|[^A-Za-z]\)"
 syn match   rastrumTab "\<\(\d\+\|x\)v\d\+\>"
 syn match   rastrumBarline ":|:\|:|\||[|.:!]\=\|||"
-syn match   rastrumFinger "\(\S\)\@<=[-^_]/\=\(x\=\d\+\|[tT]\d*\|[hRL]\)\(/\(x\=\d\+\|[tT]\d*\)\|x\d\+\)*\>"
+syn match   rastrumFinger "\(\S\)\@<=[-^_]/\=\(x\=\d\+\|\d\+[bd]'*o\=s\=\|[tT]\d*\|[hRLMm]\|dim\|c[1-5]\)\(/\(x\=\d\+\|[tT]\d*\)\|x\d\+\)*[A-Za-z0-9.]\@!"
 syn match   rastrumOperator "[~()<>*]"
 " A `#chords[ … ]` line: chord symbols need no quotes there (`Cmaj7`,
 " `Bb7(#9)/F`, `D|C`, `(G7)`, `N.C.`, `F ped`).

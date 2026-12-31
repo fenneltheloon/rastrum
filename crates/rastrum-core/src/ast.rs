@@ -325,6 +325,10 @@ pub enum FingerSign {
     /// A letter: `h` (heel), `R` and `L` (sticking), or a plucking finger
     /// `p i m a c` after `+`.
     Letter(char),
+    /// A harmonica hole with its breath (`4b`, `4d''`, `6bo`, `5ds`), a chord
+    /// button of an accordion (`M`, `m`, `dim`), or a finger on its
+    /// counter-bass row (`c3`).
+    Word(String),
 }
 
 /// A fingering attached to a note: `c4-3`, `c4^3`, `c1-4-3`, `e4+i`,
@@ -412,6 +416,9 @@ pub enum Articulation {
     Prall,
     UpBow,
     DownBow,
+    /// An accordion's bellows, drawn apart and pushed together.
+    BellowsOpen,
+    BellowsClose,
     Harmonic,
     Open,
     Stopped,

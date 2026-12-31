@@ -357,6 +357,8 @@ pub const COMMANDS: &[CommandDoc] = &[
     C::new(&["prall"], "Ornaments", Note, "Short trill (pralltriller).", "c2 #prall d #prall(scale: 1.1)").params(PRALL).music("notes").object(),
     // ── Techniques ──
     C::new(&["upbow"], "Techniques", Note, "Up-bow, above the staff (shorthand: `-u` after the note).", "c4 #upbow d-u e-d").params(ARTICULATION).music("notes").object(),
+    C::new(&["bellows-open"], "Techniques", Note, "Open the bellows of an accordion (draw), above the staff.", "c4 #bellows-open d e #bellows-close f").params(ARTICULATION).music("notes").object(),
+    C::new(&["bellows-close"], "Techniques", Note, "Close the bellows of an accordion (push), above the staff.", "c4 #bellows-open d e #bellows-close f").params(ARTICULATION).music("notes").object(),
     C::new(&["downbow"], "Techniques", Note, "Down-bow, above the staff (shorthand: `-d` after the note).", "c4 #downbow d-d e-u").params(ARTICULATION).music("notes").object(),
     C::new(&["retake"], "Techniques", Note, "Bow retake: a comma above the staff after the note, telling the player to lift the bow and start again from the same end.", "c4-d d #retake e-d f").music("notes").object(),
     C::new(&["harmonic", "flageolet"], "Techniques", Note,

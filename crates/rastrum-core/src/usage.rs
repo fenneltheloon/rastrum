@@ -29,7 +29,7 @@ pub const COMMANDS: &[&str] = &[
     "fingering", "divisi", "notehead", "beam", "nobeam", "beamgroups", "autobeam", "capo", "tuning", "bend",
     "palm-mute", "let-ring", "vibrato", "attacca", "cadenza", "stopped", "open", "snap", "position", "sul", "barre",
     "rh", "lh", "hand", "15ma", "loco", "only", "ossia", "count", "bar-number", "bar-length", "vline", "prebend",
-    "retake", "numerals", "figured-bass",
+    "retake", "numerals", "figured-bass", "bellows-open", "bellows-close",
     // One object, one instrument.
     "note", "accidental", "rest", "dots", "flag", "chord-symbol", "lyric", "numeral", "figures", "pedals",
     "registration", "manual", "stops", "drawbars", "levers", "stop-jamb", "fingering-diagram", "extension", "salzedo",

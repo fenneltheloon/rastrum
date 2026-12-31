@@ -16,6 +16,11 @@ use crate::style::Style;
 pub enum Kind {
     /// Fingers 1–5; `t` and `h` are organ pedal toe and heel.
     Keyboard,
+    /// The left hand of an accordion: fingers 1–5, with a `c` on the
+    /// counter-bass row, and the chord buttons `M m 7 dim`.
+    Buttons,
+    /// Holes 1–16, blown (`b`) or drawn (`d`).
+    Harmonica,
     /// Fingers 0–4; `t` is thumb position (cello and double bass only).
     Bowed { thumb: bool },
     /// Left-hand fingers 0–4 and `t`; right-hand `+p i m a c` or `+1`–`+5`.
@@ -43,6 +48,9 @@ impl Kind {
             return Kind::Fretted;
         }
         let id = inst.id;
+        if id == "harmonica" {
+            return Kind::Harmonica;
+        }
         match inst.family {
             Family::Keyboard => Kind::Keyboard,
             Family::Strings => Kind::Bowed { thumb: matches!(id, "cello" | "double-bass") },
@@ -57,15 +65,23 @@ impl Kind {
         }
     }
 
-    /// The fingers this kind reads one digit at a time: every kind but valves.
+    /// The kind on staff `staff` of the instrument's `staves`: an accordion's
+    /// left hand plays buttons.
+    pub(crate) fn on_staff(self, inst: &Instrument, staff: usize, staves: usize) -> Kind {
+        if inst.id == "accordion" && staves > 1 && staff + 1 == staves { Kind::Buttons } else { self }
+    }
+
+    /// The fingers this kind reads one digit at a time: every kind but valves
+    /// and holes.
     fn digit_by_digit(self) -> bool {
-        self != Kind::Valves
+        !matches!(self, Kind::Valves | Kind::Harmonica)
     }
 
     /// The highest finger (or position), if the kind has one.
     fn max_digit(self) -> Option<u32> {
         match self {
-            Kind::Keyboard => Some(5),
+            Kind::Keyboard | Kind::Buttons => Some(5),
+            Kind::Harmonica => Some(16),
             Kind::Bowed { .. } | Kind::Fretted => Some(4),
             Kind::Harp | Kind::Mallets => Some(4),
             Kind::Slide => Some(7),
@@ -76,7 +92,7 @@ impl Kind {
 
     fn min_digit(self) -> u32 {
         match self {
-            Kind::Keyboard | Kind::Harp | Kind::Mallets | Kind::Slide => 1,
+            Kind::Keyboard | Kind::Buttons | Kind::Harmonica | Kind::Harp | Kind::Mallets | Kind::Slide => 1,
             _ => 0,
         }
     }
@@ -84,6 +100,8 @@ impl Kind {
     fn name(self) -> &'static str {
         match self {
             Kind::Keyboard => "keyboard",
+            Kind::Buttons => "accordion bass",
+            Kind::Harmonica => "harmonica",
             Kind::Bowed { .. } => "bowed string",
             Kind::Fretted => "fretted",
             Kind::Harp => "harp",
@@ -113,6 +131,16 @@ pub enum Part {
     Text(String),
     /// A SMuFL glyph: thumb position, organ toe and heel.
     Glyph(&'static str),
+    /// Text with a line under it: a finger on the counter-bass row.
+    Ruled(String),
+    /// Text in a ring: a harmonica's hole with the slide in.
+    Ringed(String),
+}
+
+impl Default for Part {
+    fn default() -> Part {
+        Part::Text(String::new())
+    }
 }
 
 /// The shift to a finger, drawn as a line before it.
@@ -133,6 +161,8 @@ pub struct Finger {
     pub parts: Vec<Part>,
     /// The parts stand one above the other (stacked valves), not in a row.
     pub stacked: bool,
+    /// The parts are one sign, close together: a harmonica's hole and breath.
+    pub tight: bool,
     /// The element: `fingering`, `pluck` or `string-number`.
     pub role: &'static str,
     pub side: Side,
@@ -198,7 +228,7 @@ impl Context<'_> {
                 }
             }
             Kind::Fretted => Side::Left,
-            Kind::Mallets => Side::Below,
+            Kind::Mallets | Kind::Harmonica | Kind::Buttons => Side::Below,
             _ => Side::Above,
         }
     }
@@ -216,8 +246,13 @@ impl Context<'_> {
 
 /// One finger read from the signs: what it prints and whether it is an organ
 /// pedal mark.
+#[derive(Default)]
 struct Read {
     part: Part,
+    /// The rest of the sign: a hole's breath.
+    more: Vec<Part>,
+    /// A chord button of an accordion, which goes above the staff.
+    button: bool,
     pedal: bool,
     /// A shift leads to it.
     shift: bool,
@@ -238,8 +273,9 @@ fn read_signs(f: &Fingering, cx: &Context, problems: &mut Vec<Problem>) -> Vec<R
                 FingerSign::Letter(c) => pluck_letter(*c, cx.style),
                 FingerSign::Digits(d) => pluck_digit(d, cx.style),
                 FingerSign::Thumb(_) => "p".to_string(),
+                FingerSign::Word(w) => w.clone(),
             };
-            out.push(Read { part: Part::Text(shown), pedal: false, shift: false });
+            out.push(Read { part: Part::Text(shown), ..Read::default() });
         }
         return out;
     }
@@ -255,6 +291,10 @@ fn read_signs(f: &Fingering, cx: &Context, problems: &mut Vec<Problem>) -> Vec<R
             FingerSign::Digits(d) => {
                 let digits: Vec<String> = if kind.digit_by_digit() { d.chars().map(|c| c.to_string()).collect() } else { vec![d.clone()] };
                 for g in digits {
+                    if kind == Kind::Buttons && g == "7" {
+                        out.push(Read { part: Part::Text(g), button: true, ..Read::default() });
+                        continue;
+                    }
                     if let (Some(max), Kind::Valves) = (kind.max_digit(), kind) {
                         if g.chars().any(|c| c.to_digit(10).unwrap_or(0) > max) {
                             warn(problems, format!("valve {g} is past the valves of {}", cx.instrument), format!("valves are numbered 1–{max}, and 0 is open"));
@@ -262,15 +302,19 @@ fn read_signs(f: &Fingering, cx: &Context, problems: &mut Vec<Problem>) -> Vec<R
                     } else if let Some(max) = kind.max_digit() {
                         let n = g.parse::<u32>().unwrap_or(0);
                         if n > max || n < kind.min_digit() {
-                            let what = if kind == Kind::Slide { "positions" } else { "fingers" };
+                            let what = match kind {
+                                Kind::Slide => "positions",
+                                Kind::Harmonica => "holes",
+                                _ => "fingers",
+                            };
                             warn(problems, format!("{} {what} are {}–{max}, but this one is {n}", kind.name(), kind.min_digit()), "it is printed as written".into());
                         }
                     }
-                    out.push(Read { part: Part::Text(if kind == Kind::Valves { valve_text(&g, cx.style) } else { g }), pedal: false, shift: false });
+                    out.push(Read { part: Part::Text(if kind == Kind::Valves { valve_text(&g, cx.style) } else { g }), ..Read::default() });
                 }
             }
             FingerSign::Thumb(d) => match kind {
-                Kind::Keyboard => out.push(Read { part: Part::Glyph(if f.placement == Placement::Below { "keyboardPedalToe2" } else { "keyboardPedalToe1" }), pedal: true, shift: false }),
+                Kind::Keyboard => out.push(Read { part: Part::Glyph(if f.placement == Placement::Below { "keyboardPedalToe2" } else { "keyboardPedalToe1" }), pedal: true, ..Read::default() }),
                 Kind::Bowed { thumb } => {
                     if !thumb {
                         warn(problems, format!("{} has no thumb position", cx.instrument), "thumb position (`t`) is for cello and double bass".into());
@@ -281,29 +325,50 @@ fn read_signs(f: &Fingering, cx: &Context, problems: &mut Vec<Problem>) -> Vec<R
                             "+" => Part::Text("+".into()),
                             _ => Part::Glyph("stringsThumbPosition"),
                         },
-                        pedal: false,
-                        shift: false,
+                        ..Read::default()
                     });
                     for c in d.chars() {
-                        out.push(Read { part: Part::Text(c.to_string()), pedal: false, shift: false });
+                        out.push(Read { part: Part::Text(c.to_string()), ..Read::default() });
                     }
                 }
-                Kind::Valves => out.push(Read { part: Part::Text(format!("T{}", if d.is_empty() { String::new() } else { valve_text(d, cx.style) })), pedal: false, shift: false }),
-                _ => out.push(Read { part: Part::Text(format!("T{d}")), pedal: false, shift: false }),
+                Kind::Valves => out.push(Read { part: Part::Text(format!("T{}", if d.is_empty() { String::new() } else { valve_text(d, cx.style) })), ..Read::default() }),
+                _ => out.push(Read { part: Part::Text(format!("T{d}")), ..Read::default() }),
             },
+            FingerSign::Word(w) if w.starts_with(|c: char| c.is_ascii_digit()) => {
+                let hole: String = w.chars().take_while(char::is_ascii_digit).collect();
+                if kind != Kind::Harmonica {
+                    warn(problems, format!("`{w}` is a hole of a harmonica, and this is {}", cx.instrument), "it is printed as written; a finger is a number alone, e.g. `c4-4`".into());
+                } else if !hole.parse::<u32>().is_ok_and(|n| (1..=16).contains(&n)) {
+                    warn(problems, format!("a harmonica has no hole {hole}"), "holes are numbered from 1, at the low end, to 10, 12 or 16".into());
+                }
+                out.push(breath(hole.clone(), &w[hole.len()..], cx.style));
+            }
+            FingerSign::Word(w) => {
+                let button = !w.starts_with('c');
+                let shown = match w.as_str() {
+                    "dim" => "d",
+                    w => w.trim_start_matches('c'),
+                };
+                if kind != Kind::Buttons {
+                    let what = if button { "a chord button" } else { "a finger on the counter-bass row" };
+                    warn(problems, format!("`{w}` is {what} of an accordion's left hand, and this is {}", cx.instrument), "write it on the lower staff of `#part(accordion)`".into());
+                }
+                let shown = shown.to_string();
+                out.push(Read { part: if button { Part::Text(shown) } else { Part::Ruled(shown) }, button, ..Read::default() });
+            }
             FingerSign::Letter('h') => {
                 if kind != Kind::Keyboard {
                     warn(problems, format!("`h` (heel) is an organ pedal mark, not a {} fingering", kind.name()), "it is printed as written".into());
-                    out.push(Read { part: Part::Text("h".into()), pedal: false, shift: false });
+                    out.push(Read { part: Part::Text("h".into()), ..Read::default() });
                 } else {
-                    out.push(Read { part: Part::Glyph(if f.placement == Placement::Below { "keyboardPedalHeel2" } else { "keyboardPedalHeel1" }), pedal: true, shift: false });
+                    out.push(Read { part: Part::Glyph(if f.placement == Placement::Below { "keyboardPedalHeel2" } else { "keyboardPedalHeel1" }), pedal: true, ..Read::default() });
                 }
             }
             FingerSign::Letter(c) => {
                 if !matches!(kind, Kind::Mallets | Kind::Sticking | Kind::Other) {
                     warn(problems, format!("sticking (`{c}`) is for percussion, not {}", cx.instrument), "it is printed as written".into());
                 }
-                out.push(Read { part: Part::Text(c.to_string()), pedal: false, shift: false });
+                out.push(Read { part: Part::Text(c.to_string()), ..Read::default() });
             }
         }
         if let Some(r) = out.get_mut(first).filter(|_| f.shifts.contains(&i)) {
@@ -317,6 +382,28 @@ fn read_signs(f: &Fingering, cx: &Context, problems: &mut Vec<Problem>) -> Vec<R
         }
     }
     out
+}
+
+/// A harmonica's hole with its breath, `4` and `d''`, as printed
+/// (`fingering.harmonica`): the direction, the bends, `o` for an overblow or
+/// overdraw and `s` for the slide, which puts the hole in a ring.
+fn breath(hole: String, signs: &str, st: &Style) -> Read {
+    let blow = signs.starts_with('b');
+    let slide = signs.ends_with('s');
+    let mut after: String = "'".repeat(signs.matches('\'').count());
+    if signs.contains('o') {
+        after.push('°');
+    }
+    let ringed = |t: String| if slide { Part::Ringed(t) } else { Part::Text(t) };
+    let (part, mut more) = match st.fingering.harmonica.as_str() {
+        "signs" => (Part::Text(if blow { "+" } else { "−" }.into()), vec![ringed(hole)]),
+        "letters" => (ringed(hole), vec![Part::Text(if blow { "B" } else { "D" }.into())]),
+        _ => (ringed(hole), vec![Part::Glyph(if blow { "arrowBlackUp" } else { "arrowBlackDown" })]),
+    };
+    if !after.is_empty() {
+        more.push(Part::Text(after));
+    }
+    Read { part, more, ..Read::default() }
 }
 
 /// A plucking finger as printed: as written, or converted by `pluck.style`.
@@ -371,10 +458,16 @@ pub(crate) fn resolve(pitch_src: &[Vec<Fingering>], event_src: &[Fingering], pit
     }
     let make = |f: &Fingering, reads: Vec<Read>, cx: &Context| -> Finger {
         let shift = (reads.first().is_some_and(|r| r.shift) || (f.text.is_some() && !f.shifts.is_empty())).then(Shift::default);
-        let parts = reads.into_iter().map(|r| r.part).collect();
-        let (side, forced) = cx.side(f, f.pluck);
+        // Holes one after another on a note stay one row.
+        let tight = reads.iter().any(|r| !r.more.is_empty());
+        let button = reads.first().is_some_and(|r| r.button);
+        let parts = reads.into_iter().flat_map(|r| std::iter::once(r.part).chain(r.more)).collect();
+        let (side, forced) = match cx.side(f, f.pluck) {
+            (_, false) if button => (Side::Above, true),
+            s => s,
+        };
         let stacked = cx.kind == Kind::Valves && cx.style.fingering.valves == "stacked";
-        Finger { parts, stacked, role: if f.pluck { "pluck" } else { "fingering" }, side, forced, editorial: f.editorial, circled: false, shift, markup: None, diagram: None, scope: f.scope, tweak: f.tweak.clone() }
+        Finger { parts, stacked, tight, role: if f.pluck { "pluck" } else { "fingering" }, side, forced, editorial: f.editorial, circled: false, shift, markup: None, diagram: None, scope: f.scope, tweak: f.tweak.clone() }
     };
     let pedal_check = |reads: &[Read], f: &Fingering, problems: &mut Vec<Problem>| {
         if reads.iter().any(|r| r.pedal) && f.placement == Placement::Auto {
@@ -390,7 +483,8 @@ pub(crate) fn resolve(pitch_src: &[Vec<Fingering>], event_src: &[Fingering], pit
     // On each pitch: the signs are a substitution on that note.
     for (hi, list) in pitch_src.iter().enumerate() {
         for f in list {
-            let reads = read_signs(f, cx, problems);
+            let (buttons, reads): (Vec<_>, Vec<_>) = read_signs(f, cx, problems).into_iter().partition(|r| r.button);
+            out[hi].extend(buttons.into_iter().map(|b| make(f, vec![b], cx)));
             pedal_check(&reads, f, problems);
             if !reads.is_empty() {
                 shift_check(&reads, f, problems);
@@ -440,7 +534,9 @@ pub(crate) fn resolve(pitch_src: &[Vec<Fingering>], event_src: &[Fingering], pit
             out[hi].push(fin);
             continue;
         }
-        let reads = read_signs(f, cx, problems);
+        // The letter of a chord button belongs to the whole event.
+        let (buttons, reads): (Vec<_>, Vec<_>) = read_signs(f, cx, problems).into_iter().partition(|r| r.button);
+        out[n - 1].extend(buttons.into_iter().map(|b| make(f, vec![b], cx)));
         pedal_check(&reads, f, problems);
         if reads.is_empty() {
             continue;
@@ -538,7 +634,7 @@ pub(crate) fn string_number(string: u8, cx: &Context) -> Option<Finger> {
             }
         }
     };
-    Some(Finger { parts: vec![Part::Text(text)], stacked: false, role: "string-number", side, forced: false, editorial: false, circled: style == "circled", shift: None, markup: None, diagram: None, scope: 0, tweak: None })
+    Some(Finger { parts: vec![Part::Text(text)], stacked: false, tight: false, role: "string-number", side, forced: false, editorial: false, circled: style == "circled", shift: None, markup: None, diagram: None, scope: 0, tweak: None })
 }
 
 /// The open strings of a bowed instrument, from the highest.
@@ -656,6 +752,8 @@ mod tests {
                             .map(|p| match p {
                                 Part::Text(t) => t.clone(),
                                 Part::Glyph(g) => format!("<{g}>"),
+                                Part::Ruled(t) => format!("_{t}"),
+                                Part::Ringed(t) => format!("({t})"),
                             })
                             .collect::<Vec<_>>()
                             .join("/")
@@ -735,6 +833,33 @@ mod tests {
         assert_eq!(rises("#part(guitar)[ a'4-1 c,-3 d-/1 r ]"), vec![None, None, Some(-1)]);
         assert!(codes("#part(violin)[ c4-1-/3 r r2 ]").contains(&"E0207".to_string()));
         assert!(codes("#part(piano)[ c4-1 d-/1 r2 ]").contains(&"W0013".to_string()));
+    }
+
+    #[test]
+    fn harmonica_holes_and_breath() {
+        let h = |set: &str, m: &str| fingers(&format!("{set}\n#part(harmonica)[ {m} ]")).concat();
+        assert_eq!(h("", "c4-4b d-4d d-10d'' e-6bo"), ["4/<arrowBlackUp>", "4/<arrowBlackDown>", "10/<arrowBlackDown>/''", "6/<arrowBlackUp>/°"]);
+        assert_eq!(h("#set fingering(harmonica: signs)", "c4-4b d-4ds r2"), ["+/4", "−/(4)"]);
+        assert_eq!(h("#set fingering(harmonica: letters)", "<c e g>2-4b-5b-6b d2-4d'"), ["4/B", "5/B", "6/B", "4/D/'"]);
+        assert_eq!(h("", "c4-12 r r2"), ["12"]);
+        assert!(codes("#part(harmonica)[ c4-17d r r2 ]").contains(&"W0013".to_string()));
+        assert!(codes("#part(violin)[ c4-4b r r2 ]").contains(&"W0013".to_string()));
+    }
+
+    #[test]
+    fn accordion_buttons() {
+        let left = |m: &str| {
+            let (s, d) = build(&format!("#part(accordion)[ #staff[ R1 ] #staff[ {m} ] ]"));
+            assert!(d.is_empty(), "{:?}", d.iter().map(|d| d.full_text()).collect::<Vec<_>>());
+            s.staves[1].voices[0].events.iter().flat_map(|e| &e.heads).flat_map(|h| &h.fingers).map(|f| (f.parts.clone(), f.side)).collect::<Vec<_>>()
+        };
+        let text = |t: &str| vec![Part::Text(t.into())];
+        assert_eq!(left("c4-c3 g-M-2 g-7 g-dim"), [(vec![Part::Ruled("3".into())], Side::Below), (text("M"), Side::Above), (text("2"), Side::Below), (text("7"), Side::Above), (text("d"), Side::Above)]);
+        // One letter for a bass note with its chord, below if written so.
+        assert_eq!(left("<c g'>4-m-43 g_m r2"), [(text("4"), Side::Below), (text("m"), Side::Above), (text("3"), Side::Below), (text("m"), Side::Below)]);
+        // The right hand has a keyboard's fingers.
+        assert!(codes("#part(accordion)[ #staff[ c4-m r r2 ] #staff[ R1 ] ]").contains(&"W0013".to_string()));
+        assert!(!codes("#part(violin)[ c4-mf d-p r2 ]").contains(&"W0013".to_string()));
     }
 
     #[test]

@@ -254,6 +254,8 @@ fn art_glyph(a: Articulation, above: bool, t: Option<&Tweak>) -> Option<&'static
         (Prall, _) => "ornamentShortTrill",
         (UpBow, _) => "stringsUpBow",
         (DownBow, _) => "stringsDownBow",
+        (BellowsOpen, _) => "accdnPull",
+        (BellowsClose, _) => "accdnPush",
         (Harmonic, _) => "stringsHarmonic",
         (Open, _) => "brassMuteOpen",
         (Stopped, _) => "brassMuteClosed",
@@ -327,7 +329,7 @@ pub(crate) fn ornament_accidentals(a: Articulation, e: &Event, t: Option<&Tweak>
 fn art_far_rank(a: Articulation) -> u8 {
     use Articulation::*;
     match a {
-        UpBow | DownBow | Harmonic | Open | Stopped | Snap | Harp(..) => 0,
+        UpBow | DownBow | BellowsOpen | BellowsClose | Harmonic | Open | Stopped | Snap | Harp(..) => 0,
         Fermata => 2,
         _ => 1,
     }
@@ -7433,6 +7435,8 @@ mod tests {
         ("prall", "c4 #prall(@) d2."),
         ("upbow", "c4 #upbow(@) d2."),
         ("downbow", "c4 #downbow(@) d2."),
+        ("bellows-open", "c4 #bellows-open(@) d2."),
+        ("bellows-close", "c4 #bellows-close(@) d2."),
         ("retake", "c4 #retake(@) d2."),
         ("harmonic", "c4 #harmonic(@) d2."),
         ("open", "c4 #open(@) d2."),

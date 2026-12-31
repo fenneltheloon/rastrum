@@ -769,3 +769,39 @@ Shift lines and extensions before fingers
       (note)
       (attachment
         (fingering)))))
+
+========================================
+Harmonica holes and accordion buttons
+========================================
+
+#part(harmonica)[ c4-4b d-4d'' e-6bo f-m g-dim a-c3 b-mf ]
+
+----------------------------------------
+
+(source_file
+  (command
+    name: (command_name)
+    arguments: (arguments
+      (word))
+    body: (body
+      (note)
+      (attachment
+        (fingering))
+      (note)
+      (attachment
+        (fingering))
+      (note)
+      (attachment
+        (fingering))
+      (note)
+      (attachment
+        (fingering))
+      (note)
+      (attachment
+        (fingering))
+      (note)
+      (attachment
+        (fingering))
+      (note)
+      (attachment
+        (dynamic)))))

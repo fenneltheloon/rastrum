@@ -215,6 +215,8 @@ Some of a score has no counterpart in MusicXML, or none that programs read:
 - #strong[Set and show rules.] Fonts, sizes and the exact spacing are not written;
   nor are changes that a #cross-link("/layout/rules.typ")[show rule] makes to a text.
   The staff size, page size and main fonts are.
+- #strong[The line under a finger] on an accordion's counter-bass row (`c4-c3`), and
+  the ring round a harmonica's hole with the slide in. The number is written.
 - #strong[Shift lines] before fingers (`c4-/1`). MusicXML has no element for
   them, so the finger is written without its line.
 - #strong[Typst markup] in texts becomes plain words, bold or italic. Pictures and

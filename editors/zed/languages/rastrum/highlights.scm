@@ -62,7 +62,7 @@
 ((word) @function.builtin
  (#any-of? @function.builtin
   "accent" "acciaccatura" "anacrusis" "appoggiatura" "attacca" "autobeam" "bar-count"
-  "bar-length" "bar-repeat" "barre" "beamgroups" "beaming" "break" "breath" "breathe" "cadenza" "caesura" "capo"
+  "bar-length" "bar-repeat" "barre" "beamgroups" "beaming" "bellows-close" "bellows-open" "break" "breath" "breathe" "cadenza" "caesura" "capo"
   "chords" "clef" "coda" "count" "cresc" "cue" "decresc" "dim" "divisi" "downbow" "drawbars" "dynamics"
   "ending" "extension" "f" "fermata" "ff" "fff" "finger" "fingering" "fingering-diagram" "flageolet" "fp" "fz" "global" "grace"
   "endline" "hand" "harmonic" "head" "instrument-change" "key" "lh" "line" "linebreak" "loco" "lyrics" "manual" "marcato" "mark"

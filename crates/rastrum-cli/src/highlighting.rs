@@ -135,6 +135,8 @@ const CASES: &[(&str, &str, &str)] = &[
     ("c4_ d", "_", "keyword.operator.articulation"),
     ("d_ e", "d", "variable.parameter.pitch"),
     ("c4^3 d", "^3", "constant.numeric.fingering"),
+    ("c4-4d'' d", "-4d''", "constant.numeric.fingering"),
+    ("c4-m d", "-m", "constant.numeric.fingering"),
     ("c4-1 e-x2 f", "-x2", "constant.numeric.fingering"),
     ("<c g>4-1x4 d", "-1x4", "constant.numeric.fingering"),
     ("c4-1 d-/1 e", "-/1", "constant.numeric.fingering"),

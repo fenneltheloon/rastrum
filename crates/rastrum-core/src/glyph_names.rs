@@ -129,6 +129,7 @@ pub const GLYPH_NAMES: &[&str] = &[
     "harpTuningKeyHandle", "harpTuningKeyShank", "harpTuningKeyGlissando", "harpStringNoiseStem",
     "harpPedalRaised", "harpPedalCentered", "harpPedalLowered", "harpPedalDivider",
     "keyboardPedalPed", "keyboardPedalUp", "stringsUpBow", "stringsDownBow",
+    "accdnPull", "accdnPush", "arrowBlackUp", "arrowBlackDown",
     "stringsThumbPosition", "keyboardPedalToe1", "keyboardPedalToe2", "keyboardPedalHeel1", "keyboardPedalHeel2",
     "stringsHarmonic", "brassMuteClosed", "brassMuteOpen", "pluckedSnapPizzicatoAbove",
     "graceNoteSlashStemUp", "graceNoteSlashStemDown",
