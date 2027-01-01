@@ -5460,6 +5460,12 @@ mod tests {
         // The crescendo starts at beat 3 of bar 2 and ends at the forte.
         let h = &line.hairpins[0];
         assert_eq!((line.events[h.start].time, line.events[h.end].time), (Frac::new(3, 2), Frac::int(2)));
+        // `!f>` ends one hairpin on the forte and starts the next there.
+        let (s, d) = build_src("#part(violin)[ #dynamics[ p< 2 !f> 2 | !p 1 ] c1 | c1 ]");
+        assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
+        let line = s.staves[0].voices.iter().find(|v| !v.hairpins.is_empty()).unwrap();
+        let spans: Vec<(Frac, Frac)> = line.hairpins.iter().map(|h| (line.events[h.start].time, line.events[h.end].time)).collect();
+        assert_eq!(spans, vec![(Frac::ZERO, Frac::new(1, 2)), (Frac::new(1, 2), Frac::int(1))]);
     }
 
     #[test]

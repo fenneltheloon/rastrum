@@ -139,6 +139,10 @@ pub fn complete(text: &str, offset: usize) -> Vec<Completion> {
     if before == b'-' && cx.in_music() && ws >= 2 && !b[ws - 2].is_ascii_whitespace() {
         return dynamics(word);
     }
+    // `c4-!` …: the dynamic the hairpin ends on.
+    if before == b'!' && cx.in_music() && ws >= 3 && b[ws - 2] == b'-' && !b[ws - 3].is_ascii_whitespace() {
+        return dynamics(word).into_iter().filter(|c| commands::DYNAMICS.contains(&c.label.as_str())).collect();
+    }
     if !cx.in_music() && !word.is_empty() {
         let mut out = templates(word.clone());
         out.push(typst_block(word));
@@ -962,6 +966,8 @@ mod tests {
         assert!(labels_at("#let motif = [ c d ]\n#part(flute)[ #mo| ]").contains(&"#motif".to_string()));
         assert!(labels_at("#part(oboe)[ c1 ]\n#part(flute)[ #cue(@|) ]").contains(&"oboe".to_string()));
         assert!(labels_at("#part(flute)[ c4-m| ]").contains(&"mf".to_string()));
+        let ends = labels_at("#part(flute)[ c4-< d-!| ]");
+        assert!(ends.contains(&"f".to_string()) && !ends.contains(&"!".to_string()), "{ends:?}");
         assert!(labels_at("#part(piano)[ #staff[ c1 ] #dyn| #staff[ c1 ] ]").contains(&"#dynamics".to_string()));
         assert!(labels_at("pia|").iter().any(|l| l.starts_with("template:")));
         assert!(labels_at("// #ke|").is_empty());
