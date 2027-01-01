@@ -282,6 +282,37 @@ impl<'a> Engraver<'a> {
         }
     }
 
+    /// How far the enclosure of a long note reaches beyond its numbers.
+    pub(super) fn tab_enclosure_room(&self, e: &Event) -> f64 {
+        let ts = &self.st.tab;
+        match ts.enclosures.as_str() {
+            _ if e.log > 2 => 0.0,
+            "none" => 0.0,
+            "ellipse" => {
+                let round = e.heads.len() == 1 && ts.single_enclosure == "circle";
+                0.25 + ts.ellipse_padding + if round { 0.25 * self.fret_size(e) } else { 0.0 }
+            }
+            _ => 0.15 + ts.rectangle_padding_x,
+        }
+    }
+
+    /// Draw the fingers of a voice on a tab staff without notation, outside
+    /// its stems, beams, slurs and techniques.
+    fn draw_tab_fingering(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, vi: usize, x: Extent) {
+        let st = &self.s.staves[si];
+        for (ei, e) in st.voices[vi].events.iter().enumerate() {
+            let sh = &self.shapes[si][vi][ei];
+            if sh.hidden || e.measure < x.m_first || e.measure > x.m_last || e.heads.iter().all(|h| h.fingers.is_empty()) {
+                continue;
+            }
+            let cx = self.ex(plan, si, vi, ei) + sh.head_w / 2.0;
+            let w = self.frets_of(si, vi, ei).iter().filter(|f| f.shown != Shown::Hidden || self.tab_slash(e)).map(|f| f.w).fold(0.0, f64::max);
+            let left = cx - w / 2.0 - self.tab_enclosure_room(e);
+            let lower = sh.shared && self.tab_dir(si, vi, ei) == Dir::Down;
+            c.linked((si, vi, ei), Drawn::Event, |c| c.tweaked(Self::event_tweak(e).as_ref(), None, |c| self.draw_tab_fingers(c, si, e, cx, left, staff_half_height(st), lower)));
+        }
+    }
+
     /// Room for the grace notes before an event.
     pub(super) fn tab_grace_width(&self, e: &Event) -> f64 {
         if e.graces.is_empty() {
@@ -304,6 +335,7 @@ impl<'a> Engraver<'a> {
             }
             let rooms: Vec<(f64, f64)> = st.voices[vi].events.iter().map(|e| self.technique_room(e)).collect();
             let grace_widths: Vec<f64> = st.voices[vi].events.iter().map(|e| self.tab_grace_width(e)).collect();
+            let finger_widths: Vec<f64> = st.voices[vi].events.iter().map(|e| self.tab_finger_width(e)).collect();
             for ei in 0..st.voices[vi].events.len() {
                 let e = &st.voices[vi].events[ei];
                 let frets = if e.kind == EvKind::Note { self.frets_of(si, vi, ei) } else { vec![] };
@@ -317,6 +349,7 @@ impl<'a> Engraver<'a> {
                         let half_head = sh.head_w / 2.0;
                         let mut left = (w / 2.0 - half_head).max(0.0) + 0.1;
                         left += grace_widths[ei];
+                        left += finger_widths[ei];
                         let mut right = half_head + w / 2.0 + 0.1;
                         if e.dots > 0 && tab.rhythms {
                             if ts.dots == "next-to-notes" || slash.is_some() {
@@ -428,7 +461,15 @@ impl<'a> Engraver<'a> {
             if tab.rhythms {
                 self.draw_tab_tuplets(c, si, vi, ext, &stems, plan);
             }
-            self.draw_tab_articulations(c, plan, si, vi, ext);
+            self.draw_tab_articulations(c, plan, si, vi, ext, true);
+        }
+        // Fingers go outside the marks of the note and the stems of every
+        // voice, and inside fermatas and ornaments.
+        for vi in 0..st.voices.len() {
+            if tab.alone {
+                self.draw_tab_fingering(c, plan, si, vi, ext);
+            }
+            self.draw_tab_articulations(c, plan, si, vi, ext, false);
         }
         if !tab.alone {
             self.draw_linked_tab_lines(c, plan, si, ext);
@@ -691,6 +732,7 @@ impl<'a> Engraver<'a> {
         let dir = self.tab_dir(si, vi, ei);
         let k = Self::k(e);
         if !e.graces.is_empty() {
+            let left = left - self.tab_finger_width(e);
             let gs = ts.grace_scale;
             let gsize = size * gs;
             let mut gx = left - 0.3;
@@ -975,6 +1017,50 @@ mod tests {
 
     fn frets(src: &str) -> usize {
         engrave(src).systems.iter().flat_map(|s| &s.texts).filter(|t| t.role == "tab").count()
+    }
+
+    /// The fingers on a tab staff alone: text, x and y.
+    fn fingers(set: &str, music: &str) -> Vec<(String, f64, f64)> {
+        let out = engrave(&format!("#set fingering({set})\n#part(guitar)[ #tab(show: tab) {music} ]"));
+        out.systems[0].texts.iter().filter(|t| t.role == "fingering" || t.role == "pluck").map(|t| (t.text.clone(), t.x, t.y)).collect()
+    }
+
+    #[test]
+    fn fingers_on_tab_alone() {
+        let names = |f: Vec<(String, f64, f64)>| f.into_iter().map(|f| f.0).collect::<Vec<_>>();
+        // The right hand always, above the staff; the left when asked.
+        let music = "e4+p-0 g+i-3 r2";
+        assert_eq!(names(fingers("tab: none", music)), ["p", "i"]);
+        assert_eq!(names(fingers("tab: beside", music)), ["0", "p", "3", "i"]);
+        let y = |set: &str, name: &str| fingers(set, music).iter().find(|f| f.0 == name).unwrap().2;
+        assert!(y("tab: beside", "i") < y("tab: beside", "3"));
+        assert!(y("tab: beside", "3") < y("tab: below", "3"));
+        assert!(y("tab: above", "3") < y("tab: beside", "3"));
+        // The letters are outside the left hand's fingers.
+        assert!(y("tab: above", "i") < y("tab: above", "3"));
+        // Under notation, the notation has them.
+        assert_eq!(names(fingers("tab: beside", music)).len(), 4);
+        let linked = engrave("#set fingering(tab: beside)\n#part(guitar)[ e4+p-0 g+i-3 r2 ]");
+        assert_eq!(linked.systems[0].texts.iter().filter(|t| t.role == "pluck" || t.role == "fingering").count(), 4);
+    }
+
+    #[test]
+    fn fingers_on_tab_make_room() {
+        let gap = |set: &str| {
+            let out = engrave(&format!("#set fingering(tab: {set})\n#part(guitar)[ #tab(show: tab) e16-1 f-2 g-3 a-4 e-1 f-2 g-3 a-4 r2 ]"));
+            let xs: Vec<f64> = out.systems[0].texts.iter().filter(|t| t.role == "tab").map(|t| t.x).collect();
+            xs[1] - xs[0]
+        };
+        assert!(gap("beside") > gap("none"), "{} {}", gap("beside"), gap("none"));
+    }
+
+    #[test]
+    fn thumb_of_a_lower_voice_goes_below_on_tab() {
+        let f = fingers("tab: below", "#voices[ e'4+m-1 g+i b+m e+a ][ e,2+p a+p ]");
+        let y = |name: &str| f.iter().find(|f| f.0 == name).unwrap().2;
+        assert!(y("p") > y("m"));
+        // The left hand's finger is outside the stem too, and nearer.
+        assert!(y("p") > y("1") && y("1") > y("m"));
     }
 
     #[test]
