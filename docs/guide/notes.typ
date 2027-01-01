@@ -164,6 +164,8 @@ still repeats the last note (#link(<repeating-a-note-or-rest>)[Repeating a note 
 rest. In a score the empty bars are shown individually. In a part (see
 #cross-link("/layout/parts.typ")[Part extraction]) or a single-part score they are combined
 into one multi-bar rest, according to the style setting `rests.multi-rests`.
+It is an H-bar, or the traditional symbols with
+#cross-link("/layout/parts.typ", reference: <old-style-rests>)[`rests.multi-rest-style`].
 
 ```rastrum
 #meter(4/4)

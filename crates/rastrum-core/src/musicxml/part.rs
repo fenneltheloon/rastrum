@@ -723,7 +723,9 @@ impl<'a> PartWriter<'a> {
         for (mi, n) in self.multi_rests() {
             let mut s = Xml::at(4);
             s.open("measure-style", &[]);
-            s.number("multiple-rest", n as i64);
+            let symbols = self.staves().any(|st| crate::layout::old_style_rest(&self.style.rests, n as u32, st));
+            let attrs: &[(&str, &str)] = if symbols { &[("use-symbols", "yes")] } else { &[] };
+            s.leaf("multiple-rest", attrs, &n.to_string());
             s.close();
             self.attributes(0, self.score.measures[mi].start, Attributes { styles: s.text, ..Default::default() });
         }

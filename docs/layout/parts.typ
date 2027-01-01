@@ -425,3 +425,38 @@ single-part scores and part scores, and off in full scores. Bars with a cue
 in them and `#partial` pickup bars are never folded into a multi-bar rest. Any bar whose rest fills it counts as an
 empty bar, whether it was written `R` or as a rest of the bar's length such as
 `r1` in 4/4 (see #cross-link("/guide/notes.typ", reference: <rests>)[Rests]).
+
+The number stands `rests.number-gap` above the staff, 0.6 staff spaces by default.
+
+== Old-style rests
+<old-style-rests>
+Older editions write a few bars of rest with the traditional symbols instead of
+the H-bar: a longa rest for four bars, a breve rest for two and a whole rest for
+one, longest first, adding up to the number above the staff.
+`rests.multi-rest-style` chooses them:
+
+```rastrum
+#set rests(multi-rests: on, multi-rest-style: "old-style")
+#meter(4/4)
+#part(trumpet)[
+  c4 d e f | R*2 | g1 | R*3 | g1 | R*4 | g1 | R*5 | g1 | R*6 | g1 |
+  R*7 | g1 | R*8 | g1 | R*9 | g1 | R*10 | c1 |.
+]
+```
+
+As Gould advises (#emph[Behind Bars], p. 564), a rest of more than nine bars is
+still an H-bar. `rests.old-style-limit` moves that limit: with `2`, only two bars of
+rest get a symbol, as in many editions.
+
+```rastrum
+#set rests(multi-rests: on, multi-rest-style: "old-style", old-style-limit: 2)
+#meter(4/4)
+#part(trumpet)[ c4 d e f | R*2 | g1 | R*5 | c1 |. ]
+```
+
+The symbols hang from the lines in the middle of the staff, so staves of one, two
+or four lines, such as percussion on a single line, and tab staves keep the
+H-bar. Gould finds the H-bar simplest to read, and it is the default.
+
+To set the style for the part scores only, use
+`#set part(rests: (multi-rest-style: "old-style"))`.
