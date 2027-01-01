@@ -4147,7 +4147,10 @@ impl<'a> Engraver<'a> {
                         c.line(r, -1.0, r, 1.0, self.st.barlines.thin_thickness * 1.5);
                     }
                     let num = n.to_string();
-                    draw_digits(c, &num, (l + r) / 2.0 - digits_width(&num) / 2.0, -3.0, "timeSig");
+                    // The digits are two spaces tall and centred on their
+                    // origin; the H-bar's ends reach one space from the middle.
+                    let y = -staff_half_height(st).max(1.0) - self.st.rests.number_gap - 1.0;
+                    draw_digits(c, &num, (l + r) / 2.0 - digits_width(&num) / 2.0, y, "timeSig");
                     return;
                 }
                 let b = &st.bars[e.bar];
@@ -7875,6 +7878,23 @@ mod tests {
         // Strict counterpoint.
         assert_eq!(voice_rests_with("#set rests(share: false)", "#voices[ r1 ][ R ]").len(), 2);
         assert_eq!(voice_rests_with("#set rests(share: false)", "#voices[ r4 d'' e f ][ r4 f' g a ]").len(), 2);
+    }
+
+    #[test]
+    fn multi_bar_rest_numbers_stand_clear_of_the_staff() {
+        // Height of the number's middle above the staff's.
+        let number = |part: &str, set: &str| -> f64 {
+            let out = engrave(&format!("{set}\n#part({part})[ c4 d e f | R*7 | c1 ]"), &Options::default()).unwrap_or_else(|d| panic!("{d:?}"));
+            let sys = &out.systems[0];
+            let tag = sys.svg.split("<use").find(|t| t.contains("#g-timeSig7\"")).unwrap();
+            sys.staves[0] - tag.split_once(" y=\"").unwrap().1.split('"').next().unwrap().parse::<f64>().unwrap()
+        };
+        let near = |a: f64, b: f64| assert!((a - b).abs() < 0.01, "{a} {b}");
+        near(number("violin", ""), 3.6);
+        near(number("violin", "#set rests(multi-rest-style: \"old-style\")"), 3.6);
+        near(number("violin", "#set rests(number-gap: 1)"), 4.0);
+        // Above the H-bar, which is taller than a single line.
+        near(number("triangle", ""), 2.6);
     }
 
     #[test]

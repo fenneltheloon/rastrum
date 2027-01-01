@@ -467,6 +467,7 @@ style_group!(RestStyle, "rests", "Rests", "Full-bar and multi-bar rests, and res
     multi_rest_style: String = s("h-bar"); "How a multi-bar rest is drawn: `h-bar` (a thick horizontal beam with a stroke at each end) or `old-style` (the traditional symbols, which add up to the number of bars: a longa rest for four, a breve rest for two and a whole rest for one; *Behind Bars*, p. 564). Tab staves, and staves of one, two or four lines, such as percussion on a single line, keep the H-bar."
     old_style_limit: u32 = 9; "With `rests.multi-rest-style: \"old-style\"`: the most bars drawn with the traditional symbols. Longer rests get the H-bar. `2` uses a breve rest for two bars and the H-bar for the rest, as many editions do."
     multi_rest_width: f64 = 14.0; "Width of a multi-bar rest: the least, where old-style symbols or an instrument-change warning need more."
+    number_gap: f64 = 0.6; "Gap between the staff and the number above a multi-bar rest. On a staff lower than the H-bar, such as a single line, it is measured from the H-bar."
     pickup: String = s("duration"); "A rest that fills a pickup bar (`#partial`), `R` or a single written rest: `duration` (rests of the pickup's own length), `whole` (a centred whole rest, as in any other bar) or `hidden` (nothing)."
     voice_bar_rests: bool = false; "Show a voice's full-bar rest in a bar that other voices on the staff fill. Normally it is left out, and the other voices take the stems of a staff without it; strict counterpoint shows it for every voice (*Behind Bars*, pp. 312–313)."
     share: bool = true; "Draw one rest where voices on the same staff rest together for the same value. `false` gives each voice its own, as in strict counterpoint (*Behind Bars*, pp. 37 and 528)."
@@ -1236,6 +1237,7 @@ const CATEGORY_OF_KEY: &[(&str, Category)] = {
         ("rests.multi-rest-width", Engraving),
         ("rests.multi-rest-style", Engraving),
         ("rests.old-style-limit", Engraving),
+        ("rests.number-gap", Engraving),
         ("rests.voice-bar-rests", Notation),
         ("rests.share", Notation),
         ("rests.pickup", Notation),

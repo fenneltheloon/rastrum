@@ -426,6 +426,8 @@ in them and `#partial` pickup bars are never folded into a multi-bar rest. Any b
 empty bar, whether it was written `R` or as a rest of the bar's length such as
 `r1` in 4/4 (see #cross-link("/guide/notes.typ", reference: <rests>)[Rests]).
 
+The number stands `rests.number-gap` above the staff, 0.6 staff spaces by default.
+
 == Old-style rests
 <old-style-rests>
 Older editions write a few bars of rest with the traditional symbols instead of
