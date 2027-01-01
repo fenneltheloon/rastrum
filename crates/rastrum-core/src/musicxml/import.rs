@@ -92,6 +92,7 @@ pub fn import(data: &[u8]) -> Result<Imported, String> {
         let mut b = build::build(parts, concert(root), looks, &mut lost);
         b.piece.info = info(root);
         b.piece.setup.insert(0, page(root));
+        b.piece.setup.extend(old_style_rests(root));
         Ok((b, lost))
     };
     let (first, mut lost) = built(&build::Looks::default())?;
@@ -135,6 +136,16 @@ fn page(root: roxmltree::Node) -> String {
     let away = |p: &&(&str, f64, f64)| ((p.1 - w.min(h)).abs() + (p.2 - w.max(h)).abs()) as i64;
     let paper = PAPERS.iter().min_by_key(away).map_or("a4", |p| p.0);
     format!("#set page(paper: \"{paper}\"{})", if w > h { ", flipped: true" } else { "" })
+}
+
+/// The set rule for old-style multi-bar rests, if the file has any. Its
+/// longest one sets the limit, where that is above the usual one.
+fn old_style_rests(root: roxmltree::Node) -> Option<String> {
+    let symbols = root.descendants().filter(|n| n.has_tag_name("multiple-rest") && n.attribute("use-symbols") == Some("yes"));
+    let longest = symbols.filter_map(|n| n.text()?.trim().parse::<u32>().ok()).max()?;
+    let usual = crate::style::RestStyle::default().old_style_limit;
+    let limit = if longest > usual { format!(", old-style-limit: {longest}") } else { String::new() };
+    Some(format!("#set rests(multi-rest-style: \"old-style\"{limit})"))
 }
 
 /// Whether the parts are written at sounding pitch.
