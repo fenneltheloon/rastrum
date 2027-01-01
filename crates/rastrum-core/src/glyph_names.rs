@@ -66,7 +66,7 @@ pub const GLYPH_NAMES: &[&str] = &[
     "timeSig0", "timeSig1", "timeSig2", "timeSig3", "timeSig4", "timeSig5", "timeSig6",
     "timeSig7", "timeSig8", "timeSig9", "timeSigCommon", "timeSigCutCommon", "timeSigX", "timeSigPlus",
     // rests
-    "restDoubleWhole", "restWhole", "restHalf", "restQuarter", "rest8th", "rest16th",
+    "restLonga", "restDoubleWhole", "restWhole", "restHalf", "restQuarter", "rest8th", "rest16th",
     "rest32nd", "rest64th", "rest128th",
     // flags
     "flag8thUp", "flag8thDown", "flag16thUp", "flag16thDown", "flag32ndUp", "flag32ndDown",
