@@ -3,7 +3,7 @@
 // Add `transpose concert` to engrave a concert-pitch score instead.
 #set info(title: [Chorale for Orchestra], composer: [Rastrum example])
 #key(c, major)
-#time(4/4)
+#meter(4/4)
 #tempo(4=60)[Maestoso]
 
 #part(flute)[ g'1-p | a | g2 f | e1 fermata |. ]

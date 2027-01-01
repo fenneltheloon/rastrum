@@ -510,19 +510,19 @@ mod tests {
     const WORK: &str = r#"
 #set info(title: [Quartet])
 #movement(allegro, title: "Allegro")[
-  #time(4/4)
+  #meter(4/4)
   #part(violin1, name: "Violin I", short: "Vln. I")[ mark c''1 | c1 ]
   #part(violin2, name: "Violin II")[ c'1 | c1 ]
   #part(viola)[ c1 | c1 ]
   #part(cello)[ c,1 | c1 attacca ]
 ]
 #movement(adagio, title: "Adagio")[
-  #time(3/4)
+  #meter(3/4)
   #part(violin1)[ mark c''2. | c2. | c2. ]
   #part(violin2)[ c'2. | c2. | c2. ]
   #part(cello)[ #cue(@violin1)[R] | c,2. | c2. ]
 ]
-#movement[ #time(2/4) #part(viola)[ c2 ] ]
+#movement[ #meter(2/4) #part(viola)[ c2 ] ]
 "#;
 
     fn errors(r: &Result<crate::Output, Vec<crate::Diagnostic>>) -> Vec<String> {

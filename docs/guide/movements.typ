@@ -13,7 +13,7 @@ score per player, and each part score runs through every movement.
 
 #movement(allegro, title: "Allegro con brio")[
   #key(c, minor)
-  #time(4/4)
+  #meter(4/4)
   #part(violin1, name: "Violin I", short: "Vln. I")[ g'4 g g e | f2 d | c1 |. ]
   #part(violin2, name: "Violin II", short: "Vln. II")[ c1 | bn,2 bn | c1 |. ]
   #part(viola)[ g1 | g2 f | e1 |. ]
@@ -22,7 +22,7 @@ score per player, and each part score runs through every movement.
 
 #movement(adagio, title: "Adagio")[
   #key(af, major)
-  #time(3/4)
+  #meter(3/4)
   #part(violin1)[ c'2. | b4( a g) | a2. |. ]
   #part(cello)[ a2. | c2. | a2. |. ]
 ]
@@ -56,7 +56,7 @@ A movement holds what the top level of a file holds, for that movement only:
   `#set info(…)` with `title` (the same as the movement's `title:`),
   `subtitle`, `composer`, `poet`, `lyricist`, `arranger` or `dedication`. A song cycle can give each song its
   poet, and a collection each piece its composer.
-- #strong[Commands] such as `#key`, `#time`, `#tempo` and `#transpose`, and
+- #strong[Commands] such as `#key`, `#meter`, `#tempo` and `#transpose`, and
   `#global[ … ]`, apply to every part in that movement.
 - #strong[Variables] (`#let`) are visible in that movement only. Giving one the name
   of a variable of the whole work is an error.
@@ -73,14 +73,14 @@ Movements do not nest.
 = What carries over
 <what-carries-over>
 Everything written at the top level of the work applies to every movement, as
-a starting point that each movement can change: `#key`, `#time`, `#tempo`,
+a starting point that each movement can change: `#key`, `#meter`, `#tempo`,
 `#transpose`, set and show rules, and `#let`. Nothing carries from one movement to the next.
 A key change at the end of the first movement does not reach the second, and
 each movement starts with full key and time signatures and full instrument
 names.
 
 ```rastrum
-#time(3/4)
+#meter(3/4)
 #set names(show: full)
 #movement(title: "Menuetto")[ #part(flute)[ c'2 d4 | e2. |. ] ]
 #movement(title: "Trio")[ #key(f, major) #part(flute)[ a'2 b4 | c2. |. ] ]

@@ -11,7 +11,7 @@ sheet or a page of empty staves.
 #set layout(template: "lead-sheet")
 #set info(title: [Rastrum Blues])
 #key(f, major)
-#time(4/4)
+#meter(4/4)
 #part(tenor, instrument: tenor-sax)[
   #chords[
     F7 s1 | Bb7 s1 | F7 s1 | F7 s1 |
@@ -131,7 +131,7 @@ followed by as many more as fill the page, so name the paper:
 #set page(paper: "a4")
 #set info(title: [Sketches])
 #key(d, major)
-#time(3/4)
+#meter(3/4)
 #part(violin)[ d'4 e f ]
 #part(piano)[ #staff[ c4 d e ] #staff[ #clef(bass) c,4 d e ] ]
 ```)
@@ -152,7 +152,7 @@ next one counts from there:
 
 ```rastrum
 #set layout(bars-per-system: 4)
-#time(4/4)
+#meter(4/4)
 #part(flute)[ g1 | a | b break | c | d | c | b | a | g | f | e |. ]
 ```
 
@@ -171,13 +171,13 @@ with or without instrument names to fill the space:
 #set info(title: [Sonatina])
 #set page(paper: "a5", flipped: true)
 #movement(title: "Allegro")[
-  #time(4/4)
+  #meter(4/4)
   #part(violin, name: "Violin")[
     c'4 d e f | g f e d | e d c b | a2 g | c4 d e f | g f e d | e c d b | c1 |.
   ]
 ]
 #movement(title: "Adagio")[
-  #time(3/4)
+  #meter(3/4)
   #part(violin)[ g4 a b | c2. | d4 c b | a2. | g4 a b | c d e | d c b | a b c | b2 a4 | g2. |. ]
 ]
 ```)
@@ -208,7 +208,7 @@ sheet and empty staves are not, unless the file sets `first-indent` itself:
 
 ```rastrum
 #set layout(first-indent: 10, bars-per-system: 4)
-#time(4/4)
+#meter(4/4)
 #part(flute)[ g1 | a | b | c | d | c | b | a |. ]
 ```
 

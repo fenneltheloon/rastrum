@@ -94,7 +94,7 @@ shorthand, attached to the note with `-` like a dynamic: `-d` for a down-bow
 )
 
 ```rastrum
-#time(3/4)
+#meter(3/4)
 #part(violin)[ g8-d( a b c) d4-u | e8*-d d*-u c*-d b*-u a4-d | g2-u #retake g4-d | d'2.-u fermata |. ]
 ```
 
@@ -134,7 +134,7 @@ that the second is not bowed or plucked again. `in:` and `out:` slide into or aw
 from a note with no second pitch.
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(violin)[ d4 #slide b' g, #gliss(wavy, text: "gliss.") g' | (a2 #slide d,) e4 #slide(in: below) e #slide(out: down) r2 |. ]
 ```
 
@@ -144,7 +144,7 @@ music in its brackets. `#vibrato(wide)` is higher.
 `#let-ring` (or `#lv`) after a note or chord draws open ties: let it ring.
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(violin)[ c2 #vibrato #vibrato(wide)[ e4 g ] | <g, d' b'>1 #let-ring |. ]
 ```
 
@@ -164,7 +164,7 @@ out how the instrument plays each of them:
   touched. A fourth above is the usual place, and sounds two octaves higher.
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(violin)[ #harmonic[d'4 b' c' f] | a4 harmonic d harmonic r2 |. ]
 #part(cello)[ #harmonic[a''4 e bf' d,] | R |. ]
 ```
@@ -191,7 +191,7 @@ An option asks for one way to play the note:
 )
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(violin)[ #harmonic(artificial)[a4 b] #harmonic(artificial, touch: major-third)[a] #harmonic(touch: fifth)[bf,] | #harmonic(natural, note: touched)[b2] #harmonic(artificial, note: sounding)[e''] |. ]
 ```
 
@@ -278,7 +278,7 @@ On a harp the note is the string that is plucked, and it sounds an octave higher
 `partial: 3` and `partial: 5` are the twelfth and the seventeenth.
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(harp)[ #staff[ #harmonic[c4 e] #harmonic(partial: 3)[c2] |. ] #staff[ R |. ] ]
 ```
 

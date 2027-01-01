@@ -99,7 +99,7 @@ becomes
 
 ```rastrum
 #key(C)
-#time(4/4)
+#meter(4/4)
 
 #part(piano)[
   #staff[ c4 e g c |. ]

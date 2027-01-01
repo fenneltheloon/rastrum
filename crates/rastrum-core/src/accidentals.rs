@@ -715,26 +715,26 @@ mod tests {
         // Same octave, same bar: no reminder needed after the bar's own accidental.
         assert_eq!(m("#part(violin)[ fs4 g fs f ]"), ["fs4:#", "g4:-", "fs4:-", "f4:n"]);
         // Other octave in the same bar.
-        assert_eq!(m("#time(2/4) #part(violin)[ fs4 f' ]"), ["fs4:#", "f5:n"]);
+        assert_eq!(m("#meter(2/4) #part(violin)[ fs4 f' ]"), ["fs4:#", "f5:n"]);
         // Same and other octave in the next bar.
-        assert_eq!(m("#time(2/4) #part(violin)[ fs4 g | a f ]")[3], "f4:n");
-        assert_eq!(m("#time(2/4) #part(violin)[ fs4 g | a f' ]")[3], "f5:n");
+        assert_eq!(m("#meter(2/4) #part(violin)[ fs4 g | a f ]")[3], "f4:n");
+        assert_eq!(m("#meter(2/4) #part(violin)[ fs4 g | a f' ]")[3], "f5:n");
         // A reminder is given once per position and bar.
-        assert_eq!(m("#time(3/4) #part(violin)[ fs4 g a | f a f ]"), ["fs4:#", "g4:-", "a4:-", "f4:n", "a4:-", "f4:-"]);
+        assert_eq!(m("#meter(3/4) #part(violin)[ fs4 g a | f a f ]"), ["fs4:#", "g4:-", "a4:-", "f4:n", "a4:-", "f4:-"]);
         // Two bars later: no reminder.
-        assert_eq!(m("#time(2/4) #part(violin)[ fs4 g | a2 | f2 ]")[3], "f4:-");
+        assert_eq!(m("#meter(2/4) #part(violin)[ fs4 g | a2 | f2 ]")[3], "f4:-");
     }
 
     #[test]
     fn cautionary_modes() {
-        let src = "#time(2/4) #part(violin)[ fs4 g | a f ]";
+        let src = "#meter(2/4) #part(violin)[ fs4 g | a f ]";
         assert_eq!(marks(src, json!({"cautionary.next-bar": "parentheses"}))[3], "f4:(n)");
         assert_eq!(marks(src, json!({"cautionary.next-bar": "none"}))[3], "f4:-");
         // Restate on later notes in the bar.
-        let src = "#time(3/4) #part(violin)[ fs4 g a | f a f ]";
+        let src = "#meter(3/4) #part(violin)[ fs4 g a | f a f ]";
         assert_eq!(marks(src, json!({"cautionary.restate": true}))[5], "f4:n");
         // First note of the letter only, in any octave.
-        let src = "#time(2/4) #part(violin)[ fs4 g | f f' ]";
+        let src = "#meter(2/4) #part(violin)[ fs4 g | f f' ]";
         assert_eq!(m(src)[2..], ["f4:n", "f5:n"]);
         assert_eq!(marks(src, json!({"cautionary.next-bar-first": "parentheses"}))[2..], ["f4:(n)", "f5:-"]);
     }
@@ -742,11 +742,11 @@ mod tests {
     #[test]
     fn grace_trill_and_voices() {
         // A grace note's accidental lasts the bar; the reminder is optional.
-        let src = "#time(2/4) #part(violin)[ #grace[e16 fs g] a4 fs ]";
+        let src = "#meter(2/4) #part(violin)[ #grace[e16 fs g] a4 fs ]";
         assert_eq!(m(src)[1], "fs5:-");
         assert_eq!(marks(src, json!({"cautionary.after-grace": "show"}))[1], "fs5:#");
         // A trill's interval: ♭ above the sign, then a reminder on D♭.
-        let src = "#key(ef, major) #time(2/4) #part(violin)[ c4 #trill(upper: flat) df ]";
+        let src = "#key(ef, major) #meter(2/4) #part(violin)[ c4 #trill(upper: flat) df ]";
         let s = score(src, json!({}));
         assert_eq!(s.staves[0].voices[0].events[0].trill_acc, Some(-1));
         assert_eq!(m(src)[1], "df5:b");
@@ -786,10 +786,10 @@ mod tests {
         assert_eq!(heads(&s, 0), [Some(1), None]);
         assert_eq!(heads(&s, 1), [Some(1), None]);
         // Other-octave and next-bar reminders look across the staves.
-        let src = "#time(2/4) #part(piano)[ #staff[ fs'4 r | r2 ] #staff[ r4 f | f2 ] ]";
+        let src = "#meter(2/4) #part(piano)[ #staff[ fs'4 r | r2 ] #staff[ r4 f | f2 ] ]";
         assert_eq!(heads(&score(src, json!({})), 1), [None, None]);
         assert_eq!(heads(&score(src, json!({"accidentals.scope": "instrument"})), 1), [Some(0), Some(0)]);
-        let src = "#time(2/4) #part(piano)[ #staff[ fs4 r | r2 ] #staff[ r2 | f2 ] ]";
+        let src = "#meter(2/4) #part(piano)[ #staff[ fs4 r | r2 ] #staff[ r2 | f2 ] ]";
         assert_eq!(heads(&score(src, json!({"accidentals.scope": "instrument"})), 1), [Some(0)]);
         // Different instruments never share.
         let src = "#part(violin)[ fs4 r2. ] #part(flute)[ r4 f r2 ]";
@@ -833,7 +833,7 @@ mod tests {
 
     #[test]
     fn enharmonic_and_intervals() {
-        let src = "#time(3/4) #part(violin)[ f4 ef bf | r as b ]";
+        let src = "#meter(3/4) #part(violin)[ f4 ef bf | r as b ]";
         assert_eq!(m(src)[4], "b3:n");
         assert_eq!(marks(src, json!({"cautionary.after-enharmonic": false}))[4], "b3:-");
         // A♯ and D together: D forms a diminished fourth.
@@ -860,21 +860,21 @@ mod tests {
     fn melodic_intervals_across_bars() {
         let across = |mode: &str| json!({"cautionary.augmented-diminished": mode, "cautionary.augmented-diminished-across-bars": true});
         // A♯, then D in the next bar: only when asked, and only its first note.
-        let src = "#time(2/4) #part(violin)[ b4 as | d d ]";
+        let src = "#meter(2/4) #part(violin)[ b4 as | d d ]";
         assert_eq!(marks(src, json!({"cautionary.augmented-diminished": "parentheses"}))[2..], ["d5:-", "d5:-"]);
         assert_eq!(marks(src, across("parentheses"))[2..], ["d5:(n)", "d5:-"]);
         // Nothing without the reminders themselves.
         assert_eq!(marks(src, across("none"))[2..], ["d5:-", "d5:-"]);
         // Only the last note of the bar before counts, and only that bar.
-        assert_eq!(marks("#time(2/4) #part(violin)[ as4 b | d2 ]", across("show"))[2], "d5:-");
-        assert_eq!(marks("#time(2/4) #part(violin)[ b4 as | r2 | d2 ]", across("show"))[2], "d5:-");
+        assert_eq!(marks("#meter(2/4) #part(violin)[ as4 b | d2 ]", across("show"))[2], "d5:-");
+        assert_eq!(marks("#meter(2/4) #part(violin)[ b4 as | r2 | d2 ]", across("show"))[2], "d5:-");
         // Melodic tritones stay out.
-        assert_eq!(marks("#time(2/4) #part(violin)[ g4 fs | c'2 ]", across("show"))[2], "c5:-");
+        assert_eq!(marks("#meter(2/4) #part(violin)[ g4 fs | c'2 ]", across("show"))[2], "c5:-");
         // The next-bar reminder takes precedence: F♮ is also a diminished
         // third from D♯, but keeps the next-bar style.
-        assert_eq!(marks("#time(2/4) #part(violin)[ fs4 ds | f2 ]", across("parentheses"))[2], "f4:n");
+        assert_eq!(marks("#meter(2/4) #part(violin)[ fs4 ds | f2 ]", across("parentheses"))[2], "f4:n");
         // From another voice, for the first note of the bar in its own voice.
-        let src = "#time(2/4) #part(piano)[ #voices[ b4 as | r2 ][ r2 | d'4 d ] ]";
+        let src = "#meter(2/4) #part(piano)[ #voices[ b4 as | r2 ][ r2 | d'4 d ] ]";
         let lower = score(src, across("show")).staves[0].voices[1].events.iter().flat_map(|e| e.heads.iter().map(|h| h.accidental)).collect::<Vec<_>>();
         assert_eq!(lower, [Some(0), None]);
     }
@@ -897,7 +897,7 @@ mod tests {
         assert_eq!(marks("#part(violin)[ bf4 bf a bf ]", after), ["bf4:b", "bf4:-", "a4:-", "bf4:b"]);
         // Repeats are counted within a bar.
         let after = json!({"accidentals.duration": "modernist", "modernist.immediate-repeats": "after-change"});
-        assert_eq!(marks("#time(2/4) #part(violin)[ a4 bf | bf2 ]", after), ["a4:-", "bf4:b", "bf4:b"]);
+        assert_eq!(marks("#meter(2/4) #part(violin)[ a4 bf | bf2 ]", after), ["a4:-", "bf4:b", "bf4:b"]);
         let beams = json!({"accidentals.duration": "modernist", "modernist.beamed-repeats": "once"});
         assert_eq!(marks("#part(violin)[ bf8 bf a bf cs cs cs ef ]", beams), ["bf4:b", "bf4:-", "a4:-", "bf4:-", "cs5:#", "cs5:-", "cs5:-", "ef5:b"]);
         let cancel = json!({"accidentals.duration": "modernist", "modernist.cancel-conflicting": true});

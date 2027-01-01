@@ -18,7 +18,7 @@ use crate::style::{GroupDoc, Style};
 /// the command reference comes where its first command does.
 pub const COMMANDS: &[&str] = &[
     // Nearly every score.
-    "part", "key", "time", "staff", "tempo", "set", "clef", "markup", "p", "<", ">", "!", "lyrics", "chords",
+    "part", "key", "meter", "staff", "tempo", "set", "clef", "markup", "p", "<", ">", "!", "lyrics", "chords",
     // Many scores.
     "fermata", "tuplet", "mark", "voices", "partial", "volta", "cresc", "dim", "grace", "let", "break", "barline",
     "trill", "staccato", "accent", "tenuto", "marcato", "slur", "tie", "ottava", "ped", "pedup", "include", "global",

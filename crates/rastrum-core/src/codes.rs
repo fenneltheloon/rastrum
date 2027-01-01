@@ -113,6 +113,11 @@ Correct the spelling:
 #part(violin)[ c4 #staccato d e f ]
 ```
 
+A command that was renamed has its new name in the error: the time signature
+was `#time(3/4)` up to Rastrum 0.2 and is `#meter(3/4)` now. The editors can put
+it in, and `rastrum migrate` changes a whole project that is pinned to the older
+version.
+
 Variables must be defined before they are used:
 
 ```rastrum
@@ -603,12 +608,12 @@ one with a pickup, or with the beats around a repeat inside a bar. Where a bar
 is meant to have another length, say so with `#bar-length`.
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(violin)[ c4 d e | f1 ]
 ```
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(violin)[ c4 d e f | g1 ]
 ```
 "##;
@@ -635,7 +640,7 @@ that is never ended runs to the end of its music.
 ```
 "##;
 W0006, "command has no effect here", r##"The command is ignored where it is: a clef at the top level, `#transpose`
-inside a part, `#partial` or `#bar-length` in the middle of a bar, `#time` in a
+inside a part, `#partial` or `#bar-length` in the middle of a bar, `#meter` in a
 cadenza, `#tab` on an instrument without strings, a page setting inside
 a movement, a chord symbol, numeral or figures with no spacer before the next.
 
@@ -900,14 +905,14 @@ on an otherwise empty page.
 
 ```rastrum
 #set info(title: [Study])
-#time(3/4)
+#meter(3/4)
 ```
 
 Write a part:
 
 ```rastrum
 #set info(title: [Study])
-#time(3/4)
+#meter(3/4)
 #part(flute)[ c4 d e | f2. ]
 ```
 "##;

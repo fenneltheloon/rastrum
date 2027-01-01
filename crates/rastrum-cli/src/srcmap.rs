@@ -497,7 +497,7 @@ mod tests {
         let main = dir.join("score.ras");
         let src = |paper: &str, justify: &str| {
             let part = |id: &str, last: &str| format!("#part({id})[ {} | {last} |. ]\n", ["c4 d e f"; 5].join(" | "));
-            format!("#set page(paper: \"{paper}\", justify: {justify})\n#time(4/4)\n{}{}{}{}", part("violin", "c1"), part("viola", "c1"), part("piano", "c1"), part("cello", "g2 b"))
+            format!("#set page(paper: \"{paper}\", justify: {justify})\n#meter(4/4)\n{}{}{}{}", part("violin", "c1"), part("viola", "c1"), part("piano", "c1"), part("cello", "g2 b"))
         };
         // The boxes of the last notes of the violin and the cello.
         let boxes = |paper: &str, justify: &str| {

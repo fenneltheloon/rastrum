@@ -46,7 +46,7 @@ Typst's names, as in a Typst document. Without a paper size, the page is
 ```rastrum
 #set info(title: [Étude])
 #set page(paper: "a5")
-#time(4/4)
+#meter(4/4)
 #part(flute)[ c4 d e f | g1 | a4 g f e | d1 |. ]
 ```
 
@@ -67,7 +67,7 @@ On the command line: `--paper letter`, `--paper "230mm x 305mm"`,
 ```rastrum
 #set info(title: [Landscape])
 #set page(paper: "a5", flipped: true)
-#time(3/4)
+#meter(3/4)
 #part(oboe)[ c'4 d e | f2. | e4 d c | b,2. |. ]
 ```
 
@@ -77,7 +77,7 @@ are smaller than paper, so narrower margins help:
 ```rastrum
 #set info(title: [Air])
 #set page(paper: "ipad-mini", margin: 8mm)
-#time(4/4)
+#meter(4/4)
 #part(violin)[ e'4 d c b | a2 g | f4 e d c | b,1 |. ]
 ```
 
@@ -89,7 +89,7 @@ is one long system, like the galley view of other programs: the page is as wide
 as the system, and no taller than it needs.
 
 #example(page: false, width: 400mm, ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(violin)[ e'4 d c b | a2 g | f4 e d c | b1 | e4 f g a | b2 c | d4 c b a | g1 |. ]
 ```)
 
@@ -107,7 +107,7 @@ page never ends:
 
 #example(page: true, ```rastrum
 #set page(width: 120mm, height: auto, margin: 6mm)
-#time(4/4)
+#meter(4/4)
 #part(violin)[ e'4 d c b | a2 g | f4 e d c | b1 | e4 f g a | b2 c | d4 c b a | g1 |. ]
 ```)
 
@@ -168,7 +168,7 @@ running header when movements start new pages (`movements.start: page`). A paper
 
 ```rastrum
 #set page(paper: "a6", margin: (left: 30mm, top: 40mm))
-#time(4/4)
+#meter(4/4)
 #part(clarinet)[ c4 d e f | g1 |. ]
 ```
 
@@ -226,7 +226,7 @@ at the foot of the first:
 ```rastrum
 #set info(title: [Perpetuum], copyright: [© 2026 A. Composer])
 #set page(paper: "a6") #set bar-numbers(show: all)
-#time(4/4)
+#meter(4/4)
 #part(violin)[
   c8 d e f g a b c | c b a g f e d c | 
   c8 d e f g a b c | c b a g f e d c | 
@@ -301,7 +301,7 @@ right then follows a blank page 2, on page 3.
 #example(page: true, part: "viola", ```rastrum
 #set info(title: [Perpetuum], composer: [A. Composer], copyright: [© 2026 A. Composer])
 #set page(paper: "a6", binding: "duplex")
-#time(4/4)
+#meter(4/4)
 #part(viola, name: "Viola")[
   #clef(alto) c4 d e f | g a b c | d c b a | g f e d | c d e f | g a b c |
   d c b a | g f e d | c d e f | g a b c | d c b a | g f e d | c1 |.

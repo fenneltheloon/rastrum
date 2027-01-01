@@ -10,7 +10,7 @@ again. This is #emph[divisi]. Write the lines in `#divisi[ … ][ … ]`, one br
 block per division, the blocks touching as in #cross-link("/guide/parts.typ", reference: <voices>)[`#voices`]:
 
 #example(width: 170mm, ```rastrum
-#time(4/4)
+#meter(4/4)
 #key(d, major)
 #part(violin1, name: "Violin I", short: "Vln. I")[
   d4-mf e f g | a2 a | #divisi[ f4 g a b | a1 ][ d,4 e f g | f1 ] |
@@ -49,7 +49,7 @@ one of three ways:
 
 #example(width: 170mm, ```rastrum
 #set layout(bars-per-system: 2)
-#time(4/4)
+#meter(4/4)
 #part(viola)[
   c4 d e f |
   #divisi(mode: voices)[ g4 a b c ][ e,4 f g a ] |
@@ -80,7 +80,7 @@ section's own staff.
 
 #example(width: 170mm, ```rastrum
 #set layout(bars-per-system: 4)
-#time(4/4)
+#meter(4/4)
 #key(d, major)
 #part(violin1, name: "Violin I", short: "Vln. I")[
   d4 e f g | a2 a | b1 | a |
@@ -116,7 +116,7 @@ Following Gould, the return to one line is marked:
 - #strong[tutti, unis.] when some were silent and the rest were divided.
 
 #example(width: 170mm, ```rastrum
-#time(3/4)
+#meter(3/4)
 #part(cello1, name: "Cello")[
   c2. | #divisi(solo: 1)[ e4( f g) | c2. ][ c,2. | g' ] | c2. |.
 ]

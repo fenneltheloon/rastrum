@@ -1,5 +1,5 @@
 #key(d, major)
-#time(4/4)
+#meter(4/4)
 
 #part(violin, name: "")[
   d4-p #slur(dashed, height: 2)[ f a g ] |

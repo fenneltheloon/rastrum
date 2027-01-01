@@ -12,14 +12,14 @@ and #cross-link("/guide/free-meter.typ")[Irregular bars, free meter and cadenzas
   "polymeter": [
 ```rastrum
 #set polymeter(align: beats)
-#part(flute)[ #time(3/4) c'4 d e | f2. |. ]
-#part(clarinet)[ #time(9/8) c8 d e f g a b c d | e4. d c |. ]
+#part(flute)[ #meter(3/4) c'4 d e | f2. |. ]
+#part(clarinet)[ #meter(9/8) c8 d e f g a b c d | e4. d c |. ]
 ```
   ],
   "free-meter": [
 ```rastrum
 #set free-meter(signature: always)
-#part(flute)[ #time(none) c4 d e f g a b c2 |. ]
+#part(flute)[ #meter(none) c4 d e f g a b c2 |. ]
 ```
   ],
 ))

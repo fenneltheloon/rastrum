@@ -90,7 +90,7 @@ Numbers that are not note values, such as `3`, are still errors; a tuplet is
 )
 
 ```rastrum
-#time(3/4)
+#meter(3/4)
 #part(oboe)[ c4 r d | R | r8 e f4 r | R*2 | g2. ]
 ```
 
@@ -104,7 +104,7 @@ how long its rest is: see
 #cross-link("/guide/keys-and-meters.typ", reference: <rests-in-a-pickup>)[Rests in a pickup].
 
 ```rastrum
-#time(6/8)
+#meter(6/8)
 #part(clarinet)[ c4. d | r2. | e4. r | r2. | R | f2. ]
 ```
 
@@ -146,7 +146,7 @@ A mark or chord symbol after the last spacer of a line goes where the line
 ends (`#chords[ C 1 | G7 ]`).
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #global[ 1^"Allegro" *2 "rit." ]
 #part(violin)[
   #dynamics[ p 2 < 2 | f *1 p ]
@@ -168,6 +168,6 @@ It is an H-bar, or the traditional symbols with
 #cross-link("/layout/parts.typ", reference: <old-style-rests>)[`rests.multi-rest-style`].
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(trumpet)[ c4 d e f | R*6 | g1 ]
 ```

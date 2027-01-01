@@ -13,7 +13,7 @@ commands (blocks).
 ````text
 // comment
 #key(d, major)                                  score-wide key
-#time(3/4)                                      score-wide meter
+#meter(3/4)                                     score-wide meter
 #tempo(4=120, parens: true)[Allegro]            tempo mark
 #transpose(concert)                             concert-pitch score
 #set info(title: [Sonata], composer: "…")       header fields
@@ -290,7 +290,7 @@ Each line is explained in full on the page it links to, or in the guide.
   [go straight on to the next #cross-link("/guide/movements.typ", reference: <attacca>)[movement]],
   [`|` `||` `|.` `|:` `:|` `:|:` `|!`],
   [barlines; `|` checks the bar, the others can stand inside one, see #cross-link("/guide/bars.typ", reference: <barlines-inside-a-bar>)[Bars]],
-  [`#bar-length(5/4)` `#time(none)` `#cadenza[ … ]`],
+  [`#bar-length(5/4)` `#meter(none)` `#cadenza[ … ]`],
   [a bar of another length, free meter, music out of the meter, see #cross-link("/guide/free-meter.typ")[Free meter]],
   [`bar-repeat` `#bar-repeat(4)` `#bar-repeat(times: 3)`],
   [repeat the last bar, the last 4 bars (any number), the last bar three times, see #cross-link("/guide/repeats.typ", reference: <bar-repeats>)[Repeats]],

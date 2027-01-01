@@ -11,7 +11,7 @@ warning that names the bar and the part. Bar checks are optional, but they catch
 most rhythm mistakes.
 
 ```rastrum
-#time(3/4)
+#meter(3/4)
 #part(flute)[ c4 d e | f2. | g4 a b | c2. ]
 ```
 
@@ -101,7 +101,7 @@ describes in #emph[Behind Bars] (p. 489–90) and as Dorico does:
 - beams stop at the break.
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(violin)[ c8 d e f g f e d | c2~ c4 break d4 | e8 d c b c4 g | c1 |. ]
 #part(cello)[ R | c2. break b4 | R | c1 |. ]
 ```
@@ -117,7 +117,7 @@ keeps both halves of the bar on one page. Rastrum does both in part scores
 (`barlines.split-bar-mark`: `auto`, `always` or `never`):
 
 #example(part: "flute", ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(flute)[ c8 d e f g f e d | c16 d e f g f e d break c8 e g e | c1 |. ]
 ```)
 

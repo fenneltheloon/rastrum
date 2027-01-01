@@ -26,7 +26,7 @@ impl std::hash::Hash for Span {
 pub struct Document {
     /// Header fields (`#set info(title: […])`, `#set info(composer: […])`, …) in order.
     pub header: Vec<(String, String)>,
-    /// Top-level directives applying to every part (`key`, `time`, `tempo`, …).
+    /// Top-level directives applying to every part (`key`, `meter`, `tempo`, …).
     pub globals: Vec<Item>,
     /// The `#global[ … ]` block: a timeline of spacers and structural commands
     /// (time, key, marks, breaks) that applies to every part.
@@ -528,7 +528,7 @@ pub enum TimeSpec {
     Additive(Vec<u32>, u32),
     Common,
     Cut,
-    /// `#time(none)`: free meter, from here to the next time signature.
+    /// `#meter(none)`: free meter, from here to the next time signature.
     None,
 }
 

@@ -59,7 +59,7 @@ fn notes(xml: &str) -> String {
 
 #[test]
 fn a_score_has_its_titles_parts_and_measures() {
-    let x = xml("#set info(title: \"A & B\", composer: \"C. Clavier\") #key(g, major) #time(3/4) #part(flute)[ g'4 f8. r16 e4~ | e2. ] #part(cello)[ g,2. | r4 d'2 |. ]");
+    let x = xml("#set info(title: \"A & B\", composer: \"C. Clavier\") #key(g, major) #meter(3/4) #part(flute)[ g'4 f8. r16 e4~ | e2. ] #part(cello)[ g,2. | r4 d'2 |. ]");
     assert!(x.contains("<work-title>A &amp; B</work-title>"));
     assert!(x.contains("<creator type=\"composer\">C. Clavier</creator>"));
     assert_eq!(texts(&x, "part-name"), ["Flute", "Violoncello"]);
@@ -96,7 +96,7 @@ fn harp_pedals_are_the_whole_setting_in_pedal_order() {
     let change = x.rfind("<harp-pedals>").unwrap();
     assert!(x[..change].matches("<rest/>").count() == 1);
     // Without a setting, the one the engraving works out.
-    let x = xml("#key(ef, major) #time(3/4) #part(harp)[ #staff[ g4 an b ] #staff[ e,2. ] ]");
+    let x = xml("#key(ef, major) #meter(3/4) #part(harp)[ #staff[ g4 an b ] #staff[ e,2. ] ]");
     assert_eq!(texts(all(&x, "harp-pedals")[0], "pedal-alter"), ["0", "0", "-1", "-1", "0", "0", "0"]);
 }
 
@@ -285,7 +285,7 @@ fn repeats_and_endings_are_barlines() {
 #[test]
 fn a_bar_that_lasts_longer_than_the_others_is_as_long_in_all() {
     // Three bars of 4/4 and four of 3/4 meet once.
-    let x = xml("#part(flute)[ #time(3/4) c4 d e | f e d | e f g | c,2. ] #part(cello)[ #time(4/4) c1 | a, | f ]");
+    let x = xml("#part(flute)[ #meter(3/4) c4 d e | f e d | e f g | c,2. ] #part(cello)[ #meter(4/4) c1 | a, | f ]");
     assert_eq!(all(&x, "measure").len(), 2);
     assert_eq!(x.matches("<barline location=\"middle\">").count(), 3 + 2);
 }
