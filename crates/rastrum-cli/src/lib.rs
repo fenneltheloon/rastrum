@@ -41,6 +41,7 @@ pub mod session;
 #[cfg(feature = "embed-typst")]
 mod engine;
 mod srcmap;
+mod typst_doc;
 mod versions;
 mod watch;
 #[cfg(feature = "embed-typst")]
@@ -110,6 +111,8 @@ struct Args {
     ignore_system_fonts: bool,
     /// `migrate --dry-run`: show the changes without writing them.
     dry_run: bool,
+    /// `migrate --old-notes`: the notes do not follow the key yet.
+    old_notes: bool,
     /// `preview --jump <command>`: run on a click in the preview, with
     /// `{file}`, `{line}` and `{column}` filled in.
     jump: Option<String>,
@@ -232,7 +235,7 @@ fn run_command(args: &Args) -> Result<(), String> {
         "versions" => versions::command(&args.versions),
         "build" => build(args),
         "check" => check(args),
-        "migrate" => migrate(args),
+        "migrate" => migrate::command(args),
         "engrave" => engrave_json(args),
         "svg" => svg(args),
         "style" => style_list(args),
@@ -995,73 +998,6 @@ fn check(args: &Args) -> Result<(), String> {
         }
         Ok(())
     }
-}
-
-/// `rastrum migrate`: read the project the old way, when a note without an
-/// accidental was natural whatever the key, and rewrite every note so that
-/// it means the same now that note names follow the key signature.
-///
-/// A project pinned to a version is newer than that: [`migrate::run`] moves it
-/// to this version.
-fn migrate(args: &Args) -> Result<(), String> {
-    let folder = args.input.as_deref().and_then(Path::parent).unwrap_or(Path::new("."));
-    if let Some((config, pin)) = versions::pin_of(folder).filter(|(_, pin)| versions::is_pin(pin)) {
-        return migrate::run(args, &config, &pin);
-    }
-    let project = Project::open(args)?;
-    // (file, start, end) → the spellings for each key the note is played in,
-    // and the spelling that means the same in every key. Both the score and
-    // the part-score template, so music only in part scores is converted too.
-    let mut notes: std::collections::BTreeMap<(String, usize, usize), (Vec<String>, String)> = Default::default();
-    for template in [None, Some("parts".to_string())] {
-        let opts = Options { legacy_pitch: true, template, style: Value::Object(args.style.clone()), ..Default::default() };
-        let diags = match project.engrave(&opts) {
-            Ok(out) => out.diagnostics,
-            Err(d) => d,
-        };
-        let errors: Vec<Diagnostic> = diags.iter().filter(|d| d.is_error()).cloned().collect();
-        if !errors.is_empty() {
-            project.report(&errors);
-            return Err("fix these errors first: nothing was changed".into());
-        }
-        for d in diags.iter().filter(|d| d.code == rastrum_core::codes::W0015) {
-            let [here, anywhere] = &d.suggestions[..] else { continue };
-            let e = notes.entry((here.file.clone(), here.start, here.end)).or_insert_with(|| (vec![], anywhere.replacement.clone()));
-            if !e.0.contains(&here.replacement) {
-                e.0.push(here.replacement.clone());
-            }
-        }
-    }
-    let mut by_file: std::collections::BTreeMap<String, Vec<(usize, usize, String)>> = Default::default();
-    for ((f, s, e), (here, anywhere)) in notes {
-        // A note played in several keys (in a variable) that would be
-        // spelled differently in each keeps its accidental written out.
-        let r = if here.len() == 1 { here[0].clone() } else { anywhere };
-        let text = rastrum_core::diagnostic::Files::text(&project, &f).unwrap_or_default();
-        if text.get(s..e) != Some(r.as_str()) {
-            by_file.entry(f).or_default().push((s, e, r));
-        }
-    }
-    let mut changed = 0;
-    for (file, mut list) in by_file {
-        let Some(mut text) = rastrum_core::diagnostic::Files::text(&project, &file) else { continue };
-        list.sort_by(|a, b| b.0.cmp(&a.0));
-        for (s, e, r) in &list {
-            text.replace_range(*s..*e, r);
-        }
-        let path = if file.is_empty() { project.path.clone() } else { project.dir().join(&file) };
-        if args.dry_run {
-            eprintln!("{}: {} notes would change", path.display(), list.len());
-        } else {
-            std::fs::write(&path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
-            eprintln!("{}: {} notes converted", path.display(), list.len());
-        }
-        changed += list.len();
-    }
-    if changed == 0 {
-        eprintln!("{}: nothing to change", project.path.display());
-    }
-    Ok(())
 }
 
 fn engrave_json(args: &Args) -> Result<(), String> {

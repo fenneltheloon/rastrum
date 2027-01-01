@@ -236,14 +236,17 @@ enum Cmd {
         #[command(flatten)]
         score: Score,
     },
-    /// Move a project that is pinned to an older version to this one
-    #[command(after_help = "Changes the version in rastrum.toml, fixes what this version reads otherwise, and\ngives Typst packages that no longer work a newer version. Without a version in\nrastrum.toml, converts a score from before note names followed the key: run that\nonce per file.")]
+    /// Move a project or a Typst document from an older version to this one
+    #[command(after_help = "Changes the version in rastrum.toml, fixes what this version reads otherwise, and\ngives Typst packages that no longer work a newer version. For a Typst document\n(`rastrum migrate notes.typ`), does the same with the scores in it and with the\nversion of the Rastrum package it imports.\n\nA score without a version in rastrum.toml is converted from before note names\nfollowed the key: run that once per file. `--old-notes` does it for a document.")]
     Migrate {
         #[command(flatten)]
         input: Input,
         /// Show what would change, without writing anything
         #[arg(long)]
         dry_run: bool,
+        /// Convert notes from before they followed the key signature (run this once)
+        #[arg(long)]
+        old_notes: bool,
         #[command(flatten)]
         score: Score,
     },
@@ -504,10 +507,11 @@ pub fn parse_args(argv: impl IntoIterator<Item = String>) -> Result<Args, clap::
             a.json = json;
         }
         Cmd::Explain { code } => a.query = code,
-        Cmd::Migrate { input, score, dry_run } => {
+        Cmd::Migrate { input, score, dry_run, old_notes } => {
             a.input = input.input;
             score.apply(sub, &mut a);
             a.dry_run = dry_run;
+            a.old_notes = old_notes;
         }
         Cmd::Engrave { input, score } | Cmd::Profile { input, score } => {
             a.input = input.input;

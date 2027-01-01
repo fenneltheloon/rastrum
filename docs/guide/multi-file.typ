@@ -288,12 +288,15 @@ the project is for Rastrum 0.3.0: compare the pages with the old ones
 - The pin becomes this version, as exact as it was (`"0.2"` becomes `"0.3"`).
 - Errors that the new version finds and has one fix for are fixed: a command that was renamed,
   such as `#time`, which is `#meter` since 0.3, gets its new name. Others are listed for you to
-  correct.
+  correct. This includes the scores that the project's Typst documents hold and read.
 - Imports of the Rastrum package in the project's `.typ` and `.ras` files get the version that
   comes with this Rastrum.
 - If the full score fails in another Typst package, that package gets its newest version for the
   new Typst, provided the score then works. Packages that still work keep their version. Typst
   documents are not compiled: check those yourself.
+
+To move one Typst document that is in no project, name it: `rastrum migrate notes.typ`. See
+#cross-link("/integration/typst.typ", reference: <moving-a-document>)[Moving a document to a newer version].
 
 `--dry-run` shows all this without writing anything. Commit the project first, and keep a PDF
 of the old version to compare with.

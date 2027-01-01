@@ -417,3 +417,32 @@ reports all of these mistakes itself.
 Warnings are available from `check(…)` and in `engrave(…).diagnostics`, as
 dictionaries with the code, place, label, notes, help and suggested fixes.
 `explain(code: "E0006")` returns the explanation of a code.
+
+= Moving a document to a newer version
+<moving-a-document>
+A document asks for one version of the package, and keeps it until you change the import. The
+#cross-link("/integration/cli.typ", reference: <rastrum-migrate>)[`rastrum` command] changes it, and
+the scores with it:
+
+```text
+$ rastrum migrate notes.typ
+notes.typ:
+  @preview/rastrum:0.2.0 → 0.3.0
+  line 12: `time` → `meter` (the command was renamed)
+songs/minuet.ras:
+  line 1: `time` → `meter` (the command was renamed)
+```
+
+It finds:
+
+- #raw("```rastrum") and #raw("```ras") blocks;
+- a string or raw block given to `score`, `engrave` and the other functions here, also through a
+  variable (`#let tune = "…"`) or under another name (`import …: score as music`);
+- `.ras` files given to them with `read("…")`, and what those include;
+- all of this in the documents it includes or imports by their path.
+
+Only what this version reports as an error and has one fix for is changed. Other errors are shown
+with their place in the document. Text that the document puts together as it runs
+(`"#part(violin)[" + notes + "]"`) is not found. A `.ras` file in a
+#cross-link("/guide/multi-file.typ", reference: <moving-to-a-newer-version>)[project that is pinned] to another
+version stays as it is, since that project moves as a whole.
