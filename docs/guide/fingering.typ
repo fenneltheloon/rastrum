@@ -167,6 +167,24 @@ when one sounds it, and `#barre(5)[ … ]` prints C V over the music and steers 
 choice of frets to the fifth fret, like `#position(fret: 5)`. `#position(5)`
 prints V and steers the same way; `#position(fret: 5)` steers without printing.
 
+When a part has both staves, the notation has the fingering. A tab staff alone
+prints the right hand above the staff, outside stems and beams, or below it for
+a lower voice. The left hand is left out unless you ask for it:
+`#set fingering(tab: beside)` prints small fingers next to the fret numbers, and
+`tab: above` or `tab: below` puts them outside the staff.
+
+```rastrum
+#set fingering(tab: beside)
+#time(4/4)
+#part(guitar)[
+  #tab(show: tab)
+  3v5 8+p-3 2v4+i-2 0v3+m-0 1v2+a-1 0v1 4+a-0 1v2+m-1 | <3v5 2v4 0v3 1v2>1+pima |.
+]
+```
+
+A shift line would look like a slide on a tab staff, so only the finger prints
+there.
+
 = Shifts and guide fingers
 <shifts>
 On bowed and fretted instruments, `/` before a finger shows that the hand shifts
@@ -399,7 +417,7 @@ rules reach:
   table.header([Element], [Covers], [Settings]),
   [`fingering`],
   [fingers, substitutions, valves, positions, sticking],
-  [`placement`, `size`, `gap`, `stack-gap`, `substitution`, `valves`, `editorial`, `thumb`, `extension`, `harmonica`, `shift`, `shift-length`, `shift-thickness`],
+  [`placement`, `size`, `gap`, `stack-gap`, `substitution`, `valves`, `editorial`, `thumb`, `extension`, `harmonica`, `tab`, `shift`, `shift-length`, `shift-thickness`],
   [`fingering-diagram`],
   [`#fingering-diagram("…")`],
   [`direction`, `placement`, `scale`, `gap`],
