@@ -50,6 +50,8 @@ typst-kit = { version = "0.15.1", default-features = false, features = ["scan-fo
 typst-layout = { version = "0.15.1", optional = true }
 typst-pdf = { version = "0.15.1", optional = true }
 typst-svg = { version = "0.15.1", optional = true }
+# Finds the scores in Typst documents.
+typst-syntax = "0.15.1"
 # Find fonts by family for the music font in builds without embedded Typst,
 # and tell when an installed Typst can skip the system's fonts.
 ttf-parser = { version = "0.25", default-features = false, features = ["std", "opentype-layout", "variable-fonts"] }

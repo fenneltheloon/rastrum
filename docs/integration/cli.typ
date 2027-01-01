@@ -246,6 +246,16 @@ In a project that is pinned to an older version, moves it to this one: the pin, 
 works with it. `--dry-run` shows the changes. See
 #cross-link("/guide/multi-file.typ", reference: <moving-to-a-newer-version>)[Moving to a newer version].
 
+Given a Typst document, it does the same with the document and the scores in it:
+
+```sh
+rastrum migrate notes.typ --dry-run   # show what would change
+rastrum migrate notes.typ             # rewrite notes.typ and the files it uses
+```
+
+#cross-link("/integration/typst.typ", reference: <moving-a-document>)[Moving a document to a newer version]
+says what it finds.
+
 Without a pin, it converts the notes of a very old score.
 Note names follow the key signature (see
 #cross-link("/guide/pitch.typ")[Pitch, octaves and accidentals]). Before that, a letter on
@@ -264,8 +274,17 @@ gives it), and an old `fn`, which always printed its natural sign, becomes
 a variable that is played in several keys keeps its accidental written out, so
 that it means the same in each; where that accidental is the key's own, it now
 prints a cautionary (`cautionary.written`). Run it #strong[once] per score: a converted file is read the new way, so
-converting it again would change it. Rastrum markup inside `.typ` documents is
-not converted; copy it into a `.ras` file, migrate that, and paste it back.
+converting it again would change it.
+
+In a Typst document the notes stay as they are unless you ask, because every published version of
+the package already reads them the new way. For a document that is older, add `--old-notes`, once:
+
+```sh
+rastrum migrate notes.typ --old-notes
+```
+
+It converts the scores written in the document and the `.ras` files it reads. If a score has an
+error, no notes are converted in any of them.
 
 = Typst
 <typst>

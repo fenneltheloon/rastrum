@@ -23,7 +23,8 @@ Commands:
                lists one kind
   explain      Explain a diagnostic code, e.g. E0006, or list every code
   svg          Write a standalone SVG of all systems
-  migrate      Move a project that is pinned to an older version to this one
+  migrate      Move a project or a Typst document from an older version to this
+               one
   profile      Time each phase of a compilation
   lsp          Language server over standard input and output, with the live
                preview
