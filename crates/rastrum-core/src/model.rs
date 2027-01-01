@@ -1832,7 +1832,9 @@ fn read_fingerings(cx: &mut Ctx, parts: &[Part], staves: &mut [Staff], style: &S
                         Some(row) => (row, inst.clefs.len().max(row + 1)),
                         None => (k, notation.len()),
                     };
-                    let fcx = Context { kind: Kind::of(inst, crate::fretted::is_fretted(inst.id)).on_staff(inst, k, n), style, staff: k, staves: n, has_tab, on_tab, instrument: inst.name, inst };
+                    let chosen = Kind::chosen(&e.look, style);
+                    let kind = chosen.unwrap_or_else(|| Kind::of(inst, crate::fretted::is_fretted(inst.id)).on_staff(inst, k, n));
+                    let fcx = Context { kind, style, staff: k, staves: n, has_tab, on_tab, instrument: chosen.map_or(inst.name, Kind::chosen_name), inst };
                     for m in e.texts.iter_mut() {
                         match m.role {
                             "position" => m.text = fg::position_label(&m.text, style),
@@ -1871,7 +1873,10 @@ fn read_fingerings(cx: &mut Ctx, parts: &[Part], staves: &mut [Staff], style: &S
                         _ => None,
                     };
                 }
-                fg::resolve_shifts(&mut v.events, |e| crate::fretted::is_fretted(part.instrument_at(e.time).id));
+                fg::resolve_shifts(&mut v.events, |e| match Kind::chosen(&e.look, style) {
+                    Some(kind) => kind == Kind::Fretted,
+                    None => crate::fretted::is_fretted(part.instrument_at(e.time).id),
+                });
                 let lines = std::mem::take(&mut v.text_lines);
                 v.text_lines = lines
                     .into_iter()

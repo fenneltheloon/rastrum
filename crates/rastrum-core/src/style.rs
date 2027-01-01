@@ -740,6 +740,7 @@ style_group!(InstrumentStyle, "instruments", "Instrument changes", "What a part 
 });
 
 style_group!(FingeringStyle, "fingering", "Fingering", "Fingerings written with the shorthand (`c4-3`, `<c e g>4-135`) or `#fingering[…]`. What a fingering means depends on the instrument: fingers on keyboards, strings and harp, valve combinations on valved brass, slide positions on trombones, mallets and sticking on percussion. Their text is the `fingering` element." {
+    kind: String = s("auto"); "How fingerings are read, checked and placed: `auto` (as the instrument's are), or as those of another kind of instrument, for a sketch staff or an instrument Rastrum has no conventions for: `keyboard`, `bowed`, `fretted`, `harp`, `valves`, `slide`, `woodwind`, `mallets`, `sticking`, `harmonica`, `accordion-bass`, or `any` (printed as written, unchecked). Also set in music, from there on to the end of the block it is in: `#set fingering(kind: keyboard)`."
     placement: String = s("auto"); "Where fingerings go when no `^` or `_` is written: `auto` follows the instrument (above, but below on the lower staff of a keyboard or harp, left of the note on fretted instruments, below for mallets), or `above`, `below`, `left`."
     size: f64 = 1.4; "Text size of fingerings."
     gap: f64 = 0.45; "Distance from the notehead (or stem end, or articulation) to the nearest fingering."
@@ -1360,6 +1361,7 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("rests.pickup", &["duration", "whole", "hidden"]),
     ("clefs.changes", &["anywhere", "barlines"]),
     ("clefs.octave-label-font", &["music", "text"]),
+    ("fingering.kind", &["auto", "keyboard", "accordion-bass", "harmonica", "bowed", "fretted", "harp", "valves", "slide", "woodwind", "mallets", "sticking", "any"]),
     ("fingering.placement", &["auto", "above", "below", "left"]),
     ("fingering.substitution", &["arc", "dash"]),
     ("fingering.valves", &["dash", "inline", "plus", "stacked"]),
