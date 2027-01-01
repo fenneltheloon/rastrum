@@ -396,7 +396,7 @@ Ties with options inside a chord
 Free meter, cadenza and barlines inside bars
 ========================================
 
-#time(none) #bar-length(5/4) #cadenza(pause: false)[ c8 |! d :|: ]
+#meter(none) #bar-length(5/4) #cadenza(pause: false)[ c8 |! d :|: ]
 
 ----------------------------------------
 

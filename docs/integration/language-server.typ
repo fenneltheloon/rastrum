@@ -21,7 +21,7 @@ and help, and the places it relates to. Where the compiler suggests a fix
 (`#stacato` → `#staccato`), the editor offers it as a quick fix.
 
 #strong[Completion.] What scores use most is offered first: `#part`, `#key` and
-`#time` before `#transpose`, `piano` and `violin` before `piccolo`. After `#`, the commands that fit where you are (top-level
+`#meter` before `#transpose`, `piano` and `violin` before `piccolo`. After `#`, the commands that fit where you are (top-level
 commands at the top level, music commands in music), each as a snippet with
 its required arguments and its brackets: `#tuplet` inserts
 `#tuplet(ratio)[ … ]`. In a command's parentheses, its named arguments and

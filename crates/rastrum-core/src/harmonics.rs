@@ -774,10 +774,10 @@ mod tests {
 
     #[test]
     fn harmonics_go_on_through_ties_and_passages() {
-        assert_eq!(heads("#time(4/4)\n#part(violin)[ #harmonic[c''2] ~ c ]").0.len(), 2);
-        let n = heads("#time(4/4)\n#part(violin)[ #harmonic(artificial)[b2] ~ b ]").0;
+        assert_eq!(heads("#meter(4/4)\n#part(violin)[ #harmonic[c''2] ~ c ]").0.len(), 2);
+        let n = heads("#meter(4/4)\n#part(violin)[ #harmonic(artificial)[b2] ~ b ]").0;
         assert_eq!(n[0].0, n[1].0);
-        let s = score("#time(4/4)\n#part(guitar)[ #harmonic(pinch)[ 5v3 4 7v3 ] #harmonic(touch)[ 5v3 7v3 ] ]");
+        let s = score("#meter(4/4)\n#part(guitar)[ #harmonic(pinch)[ 5v3 4 7v3 ] #harmonic(touch)[ 5v3 7v3 ] ]");
         let lines: Vec<_> = s.staves[0].voices[0].text_lines.iter().map(|l| (l.start, l.end, l.label.as_str())).collect();
         assert_eq!(lines, [(0, 1, "pinch"), (2, 3, "touch")]);
     }

@@ -1476,7 +1476,7 @@ mod tests {
         // Large systems fill their pages too: their staves move apart.
         let parts = ["flute", "oboe", "clarinet", "bassoon", "horn", "trumpet", "violin", "cello"];
         let score = parts.map(|p| format!("#part({p})[ {} c1 |. ]\n", "c4 d e f | ".repeat(60))).concat();
-        let score = format!("#set page(paper: \"a4\")\n#time(4/4)\n{score}");
+        let score = format!("#set page(paper: \"a4\")\n#meter(4/4)\n{score}");
         for (left, _) in pages(&score, serde_json::json!({})).iter().rev().skip(1) {
             assert!(left.abs() < 0.5, "{left}");
         }
@@ -1531,7 +1531,7 @@ mod tests {
     #[test]
     fn booklets_are_imposed_on_sheets() {
         let bars = "c'8 d e f g a b c | ".repeat(8);
-        let src = format!("#set page(paper: \"a6\")\n#time(4/4)\n#part(fl)[ {bars} c1 |. ]\n");
+        let src = format!("#set page(paper: \"a6\")\n#meter(4/4)\n#part(fl)[ {bars} c1 |. ]\n");
         let pages = |style: serde_json::Value| {
             let out = rastrum_core::engrave(&src, &Options { style, ..Default::default() }).unwrap();
             match typeset(&out, std::env::temp_dir()).unwrap() {

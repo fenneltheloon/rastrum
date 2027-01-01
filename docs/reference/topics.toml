@@ -162,7 +162,7 @@ elements = ["ottava"]
 key = "meters"
 title = "Keys and meters"
 doc = "Key and time signatures, pickups, polymeter and free meter."
-commands = ["key", "time", "partial", "cadenza", "bar-length"]
+commands = ["key", "meter", "partial", "cadenza", "bar-length"]
 groups = ["polymeter", "free-meter"]
 
 [[category.topic]]

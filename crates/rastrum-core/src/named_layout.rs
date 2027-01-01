@@ -192,7 +192,7 @@ mod tests {
     use super::*;
     use crate::{engrave, Output};
 
-    const TRIO: &str = "#set info(title: [Trio])\n#set part(page: (paper: \"a5\"))\n#time(4/4)\n\
+    const TRIO: &str = "#set info(title: [Trio])\n#set part(page: (paper: \"a5\"))\n#meter(4/4)\n\
         #part(flute, name: \"Flute\")[ c'1 | #cue(@oboe)[R] | e |. ]\n\
         #part(flute2, instrument: flute, name: \"Flute 2\")[ a1 | R | c |. ]\n\
         #part(oboe, name: \"Oboe\", short: \"Ob.\")[ R | f4 g a b | c1 |. ]\n";

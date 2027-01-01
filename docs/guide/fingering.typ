@@ -70,7 +70,7 @@ staff, stacked over chords with the highest note's finger on top. `rh` and `lh`
 mark which hand plays a note.
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(piano)[
   #staff[ c'4-1 d-2 e-3 f-1 | <c e g>2-135 c-43 | g4( f-4 e-3 d-2) | c1 rh ]
   #staff[ c,4-5 g'-1 <c, g'>2-51 | c1-1 | <g d' g>2 lh <c e>2-15 | c1 ]
@@ -89,7 +89,7 @@ notes on the same string. `#sul(g)[ … ]` marks a passage to play on one string
 and `#position(3)` prints a position.
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(violin)[ a4-0 b-1 c-2 d-3 | #position(3) d4-1 e-2 f-3 g-4 | g,4v4 av4-1 bv4-2 c-3 | #sul(g)[ d2-3 e-4 ] |. ]
 ```
 
@@ -102,7 +102,7 @@ passage. Many editions write the thumb as `T` or `+` instead:
 `#set fingering(thumb: "T")` or `#set fingering(thumb: "+")`.
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(cello)[ c4-0 d-1 e-3 f-4 | #position(thumb) a'4-t b-1 <a e'>2-t3 |. ]
 ```
 
@@ -114,7 +114,7 @@ change what is printed before the finger with
 `#set fingering(extension: "ext.")` or `#set fingering(extension: "×")`.
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(cello)[ e4-1 fs-x2 gs-x4 a-0 | g-4 ef-x1 d2-0 | <ef, c'>2-x14 <d b'>-13 |. ]
 ```
 
@@ -132,7 +132,7 @@ the next rest that is long enough for a change. An E after that sets it back to
 E, and music that needs neither leaves it alone. The string starts at E.
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(double-bass)[ #extension(auto) g,4 a b r | d,2 e | r4 g2 a4 | r2 r4 c,8 d | ef2 r | r4 e2. |. ]
 ```
 
@@ -155,7 +155,7 @@ a circled number when the part shows notation without tablature (with a tab
 staff, the tab already tells the string).
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(guitar)[
   #tab(show: notation)
   e4+p-0 g+i-2 b+m-0 e+a-0 | <e,,-0 b'-2 e-3 gs-1>1 | #barre(5)[ a,4v6 c-4 e-3 a ] | e'4v2 b2v3 r4 |.
@@ -175,7 +175,7 @@ a lower voice. The left hand is left out unless you ask for it:
 
 ```rastrum
 #set fingering(tab: beside)
-#time(4/4)
+#meter(4/4)
 #part(guitar)[
   #tab(show: tab)
   3v5 8+p-3 2v4+i-2 0v3+m-0 1v2+a-1 0v1 4+a-0 1v2+m-1 | <3v5 2v4 0v3 1v2>1+pima |.
@@ -193,7 +193,7 @@ After a chord it goes before each finger that has a line, `<c e>4-/1/2` or
 `<c e>4-1/2`.
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(violin)[ d8-1 e-/1 f-2 g-3 a4-1 e'-/1 | d4-3 g,-/1 a2-2 |. ]
 #part(guitar)[
   #tab(show: notation)
@@ -222,7 +222,7 @@ the numbers are slide positions 1–7; an inflected position is text,
 `c-#finger[♭6]`.
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(trumpet)[ c4-0 d-13 e-12 f-1 ]
 #part(horn)[ c4-t1 d-t e-12 f-1 ]
 #part(trombone)[ f,4-1 g-4 a-2 bf-1 | c-#finger[♭6] d-5 e-4 f-1 ]
@@ -238,7 +238,7 @@ instrument, filled where they are pressed. On its own it is the note's basic
 fingering.
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(flute)[ f2-#fingering-diagram g-#fingering-diagram | a-#fingering-diagram c-#fingering-diagram |. ]
 #part(clarinet)[ c2-#fingering-diagram d-#fingering-diagram | ef-#fingering-diagram f-#fingering-diagram |. ]
 ```
@@ -254,7 +254,7 @@ Write any other fingering in the order of the diagram, from the top of the
 instrument: the keys and holes of the left hand, a `|`, and those of the right.
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(oboe)[
   c2-#fingering-diagram("1-- | 1--") c-#fingering-diagram("12- | --- C")
   | d1-#fingering-diagram("023 | 123 C#") |.
@@ -360,7 +360,7 @@ the slide of a chromatic harmonica, which puts the hole in a ring. After a
 chord, give one hole for each note, `<c e g>4-4b-5b-6b`.
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(harmonica)[ c4-4b d-4d e-5b f-5d | g-6b bf-6bo fs-6d af-10b'' | <c, e g>2-4b-5b-6b cs4-4bs ds-5ds |. ]
 ```
 
@@ -381,7 +381,7 @@ counter-bass row, which prints a line under it: `e4-c3`. One note can have both,
 without chords, write the text: `c4^"B.S."`.
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(accordion)[
   #staff[ e4-1 bellows-open g-2 c-5 b-4 | a-3 bellows-close c-5 b2-4 | c1 |. ]
   #staff[ c4-4 g'-M g-7-3 g-dim | e,-c3 a'-m b,-c2 g'-M | c,1-4 |. ]
@@ -396,7 +396,7 @@ and the other pitched percussion take mallet numbers 1–4 and sticking `R` and
 `L`; unpitched percussion takes sticking.
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(snare)[ x8-R x-L x-R x-R x4-L x ]
 ```
 
@@ -410,7 +410,7 @@ part it is for the notes after it, to the end of the part, staff or voice it is
 written in:
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(sketch-treble1, name: "Guitar")[ #set fingering(kind: fretted) e4-0 g+i-3 <c e>2-12 |. ]
 #part(sketch-treble2, name: "Trumpet")[ #set fingering(kind: valves) c4-0 d-13 e-12 f-1 |. ]
 ```
@@ -468,7 +468,7 @@ rules reach:
 #set fingering(valves: stacked)
 #set hand(labels: italian)
 #show fingering: set text(fill: blue)
-#time(4/4)
+#meter(4/4)
 #part(trumpet)[ c4-0 d-13 e-12 f-123 ]
 #part(piano)[ c'4-1 rh d-2 e-3 f-1 ]
 ```

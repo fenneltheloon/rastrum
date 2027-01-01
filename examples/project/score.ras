@@ -3,7 +3,7 @@
 // `rastrum build score.ras` writes the full score and a part score per part.
 #set info(title: [Evening Song], composer: [Rastrum example])
 #key(g, major)
-#time(3/4)
+#meter(3/4)
 #tempo(4=80, parens: true)[Gently]
 
 #include "house.ras"

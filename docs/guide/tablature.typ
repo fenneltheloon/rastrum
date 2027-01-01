@@ -13,7 +13,7 @@ By default a fretted part shows notation with a tab staff linked below it. The
 two staves share one set of notes, so you only enter the music once:
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(guitar)[ e4 g b e | <e,,, b' e gs b e>1 |. ]
 ```
 
@@ -23,7 +23,7 @@ any setting it can be different in the #cross-link("/layout/parts.typ")[full sco
 scores].
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(electric-guitar)[
   #tab(show: tab)
   e,8 g a b d4 e | <e, b' e>1 |.
@@ -50,7 +50,7 @@ tab notes takes its duration after the `>`, as usual. `x` instead of a fret is a
 dead note.
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(guitar)[
   3v5 8 2v4 0v3 1v2 0v1 1v2 0v3 2v4 | <3v5 2v4 0v3 1v2 0v1>2 xv5 4 xv5 |.
 ]
@@ -68,7 +68,7 @@ duration. An accidental comes first (`fsv3`), and each note of a chord can have
 its own string: `<cv3 ev2>4`.
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(guitar)[ e4 g b4v3 e | e4v2 b g e |. ]
 ```
 
@@ -84,7 +84,7 @@ and how they work with the fret choice are in #cross-link("/guide/fingering.typ"
 a string given (`c4v3`, or a tab note) always keeps it.
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(guitar)[ #tab(show: tab) a4 b c d | #position(fret: 7) a4 b c d |. ]
 ```
 
@@ -110,7 +110,7 @@ who #cross-link("/guide/doublings.typ", reference: <fretted-instruments>)[change
 finds each one tuned as they left it.
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(guitar)[ #tuning(preset: drop-d) d,4 a' d f | <d, a' d f a d>1 |. ]
 ```
 
@@ -134,7 +134,7 @@ written `0`. The notation follows the setting `capo.notation`:
 Pitches are always entered at sounding pitch, like every other part.
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #key(d, major)
 #part(guitar)[ #capo(fret: 2) d4 f a d | <d,, a' d f>1 |. ]
 ```
@@ -152,7 +152,7 @@ double barline, like
 Here every bar sounds in D major:
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #key(d, major)
 #part(guitar)[
   #tab(show: both) #capo(fret: 2) d4 f #capo(fret: 0) a f |
@@ -170,7 +170,7 @@ Slurs, slides, bends and the other techniques are entered once, like the notes,
 and drawn on both staves. A slur on a tab staff is a hammer-on or a pull-off:
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(guitar)[
   (5v3 8 7v3) (7v3 5v3) 5v3 4 #slide 9v3 |
   8v2 4 #bend 10v2 #bend 8v2 #vibrato r |
@@ -228,7 +228,7 @@ numbers too, because there is no notation to carry them. `tab.articulations`
 can be `on` or `off` to change that.
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(guitar)[ #tab(show: tab)
   #tuplet(3)[ 5v3 8 7v3 5v3 ] 7v3 4 #slide(out: down) 12v2 harmonic 5v3 fermata #vibrato |.
 ]
@@ -250,7 +250,7 @@ is not written out. The amount is in whole tones: `1/2` is a semitone, `1` or
 the sounding one; the tab shows the fret held, with an upright arrow.
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(guitar)[
   8v2 4 #bend 10v2 ~ 10v2 #bend 8v2 |
   10v2 4 #prebend(1) #bend 8v2 5v3 #bend(1/4) 7v3 #bend(1/2, release: true) |.
@@ -266,7 +266,7 @@ A fret inside `#harmonic[ … ]` is the place where the open string is touched. 
 pitch is the note that sounds, and Rastrum finds the string and the fret.
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(guitar)[ #harmonic[12v2 4 7v3 5v1 4v4] | #harmonic[e'4 b' g a] |. ]
 ```
 
@@ -280,7 +280,7 @@ the string is touched, 12 unless you say otherwise.
   `partial:` to print the pitch that sounds.
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(guitar)[ #harmonic(artificial)[5v3 4] #harmonic(artificial, touch: 7)[5v3] #harmonic(touch)[5v3 7v3] | #harmonic(harp)[5v2 4 7v2] #harmonic(pinch, partial: 4)[5v3 2] |. ]
 ```
 
@@ -301,7 +301,7 @@ still held, unless both voices have the same note. In tab with rhythms, the
 upper voice's stems go up and the lower one's down:
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(guitar)[
   #tab(show: tab)
   #voices[ e4 g c b | a2 g8 e d4 ][ c,2 e | f4 c b2 ] |.
@@ -322,7 +322,7 @@ staff then draws slashes on its middle line in place of fret numbers, with
 stems, beams, dots and ties when it shows rhythms:
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(electric-guitar)[
   #tab(show: tab)
   <e,, b' e>4 #notehead(slash)[ b'4 b8 b b4 | b4. b8~ b2 ] |.
@@ -340,7 +340,7 @@ the two. With `tab.slash-stem-align` set to `centered`, stems stand over the
 middle of the slash instead:
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #set tab(slash-stem-align: centered)
 #part(electric-guitar)[
   #tab(show: tab) #notehead(slash)[ b4 b8 b b4 b8 b | b2. b4 ] |.
@@ -436,7 +436,7 @@ the #cross-link("/reference/playing/techniques.typ", reference: <settings-techni
 lists them all. Fret numbers use `text.tab-font` (Noto Sans by default; in a Typst document, the document's font).
 
 ```rastrum
-#time(3/4)
+#meter(3/4)
 #set tab(enclosures: ellipse, ties: parentheses-with-ties, dots: next-to-notes)
 #part(guitar)[ #tab(show: tab) <g, d' g b>2.~ | <g d' g b>4 a8 b c4 | d2. |. ]
 ```

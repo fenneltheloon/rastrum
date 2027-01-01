@@ -863,7 +863,7 @@ pub fn project_files(src: &str, loader: Loader) -> Vec<String> {
 mod layout_tests {
     use super::*;
 
-    const BLUES: &str = "#key(f, major)\n#time(4/4)\n#part(tenor, instrument: tenor-sax)[\n  c4 d e f | g1 | a4 g f e | d1 | c4 d e f | g1 | a4 g f e | d1 | c4 d e f | g1 | a4 g f e | d1 |.\n]\n";
+    const BLUES: &str = "#key(f, major)\n#meter(4/4)\n#part(tenor, instrument: tenor-sax)[\n  c4 d e f | g1 | a4 g f e | d1 | c4 d e f | g1 | a4 g f e | d1 | c4 d e f | g1 | a4 g f e | d1 |.\n]\n";
 
     fn bars(out: &Output) -> Vec<i32> {
         out.systems.iter().map(|s| s.measures.1 - s.measures.0 + 1).collect()
@@ -1110,7 +1110,7 @@ mod layout_tests {
 
     #[test]
     fn parts_template_from_the_file() {
-        let src = "#set layout(template: \"parts\")\n#set part(layout: (bars-per-system: 2))\n#time(4/4)\n#part(fl1)[ c1 | d | e | f |. ]\n#part(fl2)[ c1 | d | e | f |. ]\n";
+        let src = "#set layout(template: \"parts\")\n#set part(layout: (bars-per-system: 2))\n#meter(4/4)\n#part(fl1)[ c1 | d | e | f |. ]\n#part(fl2)[ c1 | d | e | f |. ]\n";
         let out = engrave(src, &Options::default()).unwrap();
         assert_eq!(bars(&out), vec![2, 2]);
         assert_eq!(out.style.rests.multi_rests, "on");
@@ -1120,7 +1120,7 @@ mod layout_tests {
 
     #[test]
     fn blank_template_keeps_the_staves_and_drops_the_music() {
-        let src = "#set layout(template: \"blank\")\n#key(d, major)\n#time(3/4)\n#tempo(4=60)\n#part(violin)[ d4 e f | g2. ]\n#part(piano)[ #staff[ c4 d e ] #staff[ #clef(bass) c,4 d e ] ]\n";
+        let src = "#set layout(template: \"blank\")\n#key(d, major)\n#meter(3/4)\n#tempo(4=60)\n#part(violin)[ d4 e f | g2. ]\n#part(piano)[ #staff[ c4 d e ] #staff[ #clef(bass) c,4 d e ] ]\n";
         let out = engrave(src, &Options::default()).unwrap();
         assert_eq!(out.style.layout.template, "blank");
         assert_eq!(bars(&out), vec![1, 1, 1]);
@@ -1142,7 +1142,7 @@ mod layout_tests {
 
     #[test]
     fn bars_per_system_with_a_forced_break() {
-        let src = "#set layout(bars-per-system: 4)\n#time(4/4)\n#part(flute)[ c1 | d | e break | f | g | a | b | c' |. ]\n";
+        let src = "#set layout(bars-per-system: 4)\n#meter(4/4)\n#part(flute)[ c1 | d | e break | f | g | a | b | c' |. ]\n";
         let out = engrave(src, &Options::default()).unwrap();
         assert_eq!(bars(&out), vec![3, 4, 1]);
     }
@@ -1199,7 +1199,7 @@ mod layout_tests {
 
     #[test]
     fn break_inside_a_bar_divides_it_between_systems() {
-        let src = "#time(4/4)\n#part(flute)[ c1 | d2 break e4 f | g1 |. ]\n";
+        let src = "#meter(4/4)\n#part(flute)[ c1 | d2 break e4 f | g1 |. ]\n";
         let out = engrave(src, &Options::default()).unwrap();
         assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
         // Bar 2 ends the first system and begins the second.
@@ -1217,7 +1217,7 @@ mod layout_tests {
     /// reach from the first to the last, and texts go with their staves.
     #[test]
     fn systems_can_be_spread() {
-        let src = "#set page(paper: \"a4\")\n#time(4/4)\n#part(flute)[ c'4^\"dolce\" d e f |. ]\n#part(violin)[ c'4 d e f |. ]\n#part(piano)[\n  #staff[ c4 d e f |. ]\n  #staff[ #clef(bass) c1_\"sotto\" |. ]\n]\n";
+        let src = "#set page(paper: \"a4\")\n#meter(4/4)\n#part(flute)[ c'4^\"dolce\" d e f |. ]\n#part(violin)[ c'4 d e f |. ]\n#part(piano)[\n  #staff[ c4 d e f |. ]\n  #staff[ #clef(bass) c1_\"sotto\" |. ]\n]\n";
         let out = engrave(src, &Options::default()).unwrap();
         let sys = &out.systems[0];
         let spread = sys.spread.as_ref().unwrap();
@@ -1247,7 +1247,7 @@ mod layout_tests {
 
     /// The bars each system starts with.
     fn system_starts(set: &str, music: &str) -> Vec<i32> {
-        let out = engrave(&format!("{set}\n#time(4/4)\n#part(cello)[ {music} |. ]\n"), &Options::default()).unwrap();
+        let out = engrave(&format!("{set}\n#meter(4/4)\n#part(cello)[ {music} |. ]\n"), &Options::default()).unwrap();
         out.systems.iter().map(|s| s.measures.0).collect()
     }
 
@@ -1268,7 +1268,7 @@ mod layout_tests {
     #[test]
     fn long_bars_are_divided_at_beats() {
         let run = "c32 d e f g a b c b a g f e d c b ".repeat(4);
-        let src = format!("#set page(width: 178mm)\n#time(8/4)\n#part(flute)[ {run} ]\n");
+        let src = format!("#set page(width: 178mm)\n#meter(8/4)\n#part(flute)[ {run} ]\n");
         let out = engrave(&src, &Options::default()).unwrap();
         assert_eq!(out.systems.len(), 2, "one bar, on two systems");
         assert!(out.systems[1].texts.iter().any(|t| t.text == "(1)"));

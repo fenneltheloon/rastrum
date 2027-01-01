@@ -20,21 +20,21 @@ a fraction or a note value (`#bar-length(2.)`):
 #part(flute)[ c4 d e f | #bar-length(5/4) g4 a b a g | #bar-length(2.) f4 e d | c1 |. ]
 ```
 
-Like `#time`, it applies to one part when written in a part, and to every part
+Like `#meter`, it applies to one part when written in a part, and to every part
 in `#global[ … ]`. Write it at the start of the bar. For a pickup in the middle
 of a piece, which is not counted in the bar numbers, use
 #cross-link("/guide/keys-and-meters.typ", reference: <pickups>)[`#partial`].
 
 = Free meter
 <free-meter>
-`#time(none)` turns the meter off, to the next time signature. Each bar then
+`#meter(none)` turns the meter off, to the next time signature. Each bar then
 lasts until the next barline you write, however long that is, so `|` ends a bar
 instead of checking it:
 
 ```rastrum
 #part(flute)[
-  c4 d e f | #time(none) g4^"senza misura" a b8 a g fs e4 | d4 fs a2 f4 |
-  #time(4/4) g1^"a tempo" |.
+  c4 d e f | #meter(none) g4^"senza misura" a b8 a g fs e4 | d4 fs a2 f4 |
+  #meter(4/4) g1^"a tempo" |.
 ]
 ```
 
@@ -51,7 +51,7 @@ barline written in any part ends the bar in all of them. `R` rests for a bar,
 as usual:
 
 ```rastrum
-#time(none)
+#meter(none)
 #part(voice)[ g4 a b c b a g2 | a4 g f e2 || ]
 #part(organ)[ R | <c f a>1 fermata ]
 ```

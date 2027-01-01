@@ -10,7 +10,7 @@ part and every oboe cue changes with it.
 
 #example(part: "horn", ```rastrum
 #key(f, major)
-#time(4/4)
+#meter(4/4)
 #part(oboe)[ f4-p( g a b) | c2.-< b8 a | g1-f | R | f1 |. ]
 #part(horn, name: "Horn in F")[ R | R | #cue(@oboe)[R] | R | c1 |. ]
 ```)
@@ -48,7 +48,7 @@ one cue with a named argument of the same name:
 
 #example(part: "flute", ```rastrum
 #set cues(chord-symbols: off)
-#time(4/4)
+#meter(4/4)
 #part(clarinet)[ c4-mf( d e f) | g4*> g* a8( g f e) | c1 ]
 #part(flute)[ #cue(@clarinet, dynamics: on)[R] | #cue(@clarinet, slurs: false, articulations: false, label: "Cl. solo")[R] | c1 ]
 ```)
@@ -124,7 +124,7 @@ are transposed as the cue is:
 #set chords(system: (@guitar))
 #set cues(chord-symbols: on)
 #key(f, major)
-#time(4/4)
+#meter(4/4)
 #chords[ F7 s1 | Bb7 s2 Bdim7 s2 | F7/C s2. C7 s4 | F s1 ]
 #part(horn)[ c4 d e f | #cue(@tenor)[ R*2 ] | f1 |. ]
 #part(tenor, instrument: tenor-sax)[ c1 | d1 | f2 c | f1 |. ]
@@ -183,7 +183,7 @@ contrabassoon cue #emph[Cbsn. 8vb]. Moving a cue with `octave:` or into the host
 clef counts too, so `#cue(@contrabassoon, octave: 1)` reads #emph[Cbsn. 15mb].
 
 #example(part: "violin", ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(piccolo)[ R | g'4( a b c) | R*3 ]
 #part(cello)[ R*2 | c,4^"pizz." e g c | e1 | R ]
 #part(violin)[ c'1 | #cue(@piccolo)[R] | #cue(@cello, end-label: Play)[R*2] | c1 |. ]
@@ -283,7 +283,7 @@ them. `cues.transpose` and `cues.clef` do not apply. A cue that is out of reach,
 or goes above the twelfth fret, moves by whole octaves, and its label says so.
 
 #example(part: "guitar", ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(flute)[ c'4 e8( d) c4 g | a8 b c d e2 | R ]
 #part(guitar)[ #tab(show: tab) #cue(@flute)[R*2] | <e,, b' e>1 |. ]
 ```)

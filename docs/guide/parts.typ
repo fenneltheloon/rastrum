@@ -38,7 +38,7 @@ concert pitch, with no name and no range warnings. This is handy for
 exercises, snippets and quick ideas:
 
 ```rastrum
-#time(3/4)
+#meter(3/4)
 c4 d e | f2. | g4 f e | d2. |.
 ```
 
@@ -52,7 +52,7 @@ as on #cross-link("/guide/instruments.typ", reference: <sketch-staves>)[`sketch-
 c4 d e f | g1 |.
 ```
 
-Commands that apply to every part, such as `#key` and `#time`, stay where they
+Commands that apply to every part, such as `#key` and `#meter`, stay where they
 are. Top-level music written in several stretches, split by a `#let` or a set
 rule, continues the same staff. In a work with
 #cross-link("/guide/movements.typ")[movements], each movement without `#part` blocks gets its own

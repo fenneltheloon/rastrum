@@ -16,7 +16,7 @@ normally two notes there are three. It holds as many tuplets as the music
 fills, over any number of bars, and each is printed with its own number:
 
 ```rastrum
-#time(3/4)
+#meter(3/4)
 #part(flute)[ #tuplet(3)[ c8 e g c g e d f a | d a f e g b c g e ] | c2. ]
 ```
 
@@ -28,7 +28,7 @@ so three quarters among eighths are one quarter-note triplet. To count another
 value, name it with `unit`:
 
 ```rastrum
-#time(2/4)
+#meter(2/4)
 #part(flute)[
   #tuplet(3)[ c4 d8 e4 f8 ] | #tuplet(3)[ g4 a b ] |
   #tuplet(3)[ c16 b a g a b ] c4 | #tuplet(3, unit: 8)[ c16 b a g a b ] c4

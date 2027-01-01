@@ -42,7 +42,7 @@ one slash for each bar it repeats: two for two bars, five for five. All its
 bars stay on one system:
 
 ```rastrum
-#time(3/4)
+#meter(3/4)
 #part(violin)[
   c4 d e | f g a | #bar-repeat(2) |
   g f e | d2. | e4 f g | #bar-repeat(3) |
@@ -98,8 +98,8 @@ should not end at the next beat (`/2`, `/4.`). Slashes leave the duration of
 the notes around them alone: in `c8 /2 d`, the `d` is still an eighth.
 
 ```rastrum
-#time(6/8)
-#part(guitar)[ #slashes | c4. / | #time(2+2+3/8) #slashes |. ]
+#meter(6/8)
+#part(guitar)[ #slashes | c4. / | #meter(2+2+3/8) #slashes |. ]
 ```
 
 Write the slashes apart: `//` starts a comment, as does `/*`.

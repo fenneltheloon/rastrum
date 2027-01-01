@@ -132,7 +132,7 @@ mod tests {
         assert!(l.items[0].label.contains("stac"), "{:?}", l.items[0]);
         // Of those that start alike, what scores use most.
         let l = list("#part(flute)[ c4 #m ]", 19, &[]).unwrap();
-        assert_eq!(l.items.iter().map(|i| i.label.as_str()).take(3).collect::<Vec<_>>(), ["#markup", "#mark", "#marcato"]);
+        assert_eq!(l.items.iter().map(|i| i.label.as_str()).take(3).collect::<Vec<_>>(), ["#meter", "#markup", "#mark"]);
         let l = list("#part(flute)[ c4 #ff ]", 20, &[]).unwrap();
         assert_eq!(l.items[0].label, "#ff");
         let text = "#cue(@fl";

@@ -785,9 +785,9 @@ mod tests {
     #[test]
     fn most_used_first() {
         let first = |src: &str, want: &[&str]| assert_eq!(labels_at(src)[..want.len()], *want, "{src}");
-        first("#|", &["#part", "#key", "#time", "#tempo", "#set"]);
+        first("#|", &["#part", "#key", "#meter", "#tempo", "#set"]);
         first("#let motif = [ c d ]\n#|", &["#motif", "#part", "#key"]);
-        first("#part(piano)[ #| ]", &["#key", "#time", "#staff", "#tempo"]);
+        first("#part(piano)[ #| ]", &["#key", "#meter", "#staff", "#tempo"]);
         first("#set |", &["info", "page", "text"]);
         first("#set page(|", &["paper:", "margin:"]);
         first("#set page(paper: |", &["\"a4\"", "\"letter\""]);

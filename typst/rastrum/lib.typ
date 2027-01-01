@@ -5,7 +5,7 @@
 //   #import "@preview/rastrum:0.2.0": score
 //   #score(```rastrum
 //     #key(G)
-//     #time(3/4)
+//     #meter(3/4)
 //     #part(violin)[ d4 g,8 a b c | d4 g, g | ]
 //   ```)
 //

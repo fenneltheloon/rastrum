@@ -3,7 +3,7 @@
 //! ```text
 //! #set info(title: [Minuet], composer: [J. S. Bach])
 //! #key(g, major)
-//! #time(3/4)
+//! #meter(3/4)
 //!
 //! #let motif = [ d8 e f# ]
 //!
@@ -722,11 +722,13 @@ impl<'l> Parser<'l> {
                 continue;
             }
             if self.peek() == Some('#') {
-                // `#key(…)`, `#time(…)`, … at the top level apply to every part.
+                // `#key(…)`, `#meter(…)`, … at the top level apply to every part.
                 self.bump();
                 let w = self.ident();
                 self.pos = start;
-                match commands::lookup(&w) {
+                // (An old name goes where the command does, to say only that.)
+                let now = commands::renamed(&w).filter(|_| !self.vars.contains_key(&w));
+                match commands::lookup(now.unwrap_or(&w)) {
                     Some((c, _)) if c.scope.top_level() => {
                         let mut items = Vec::new();
                         self.hash_top_level(&mut items);
@@ -782,7 +784,7 @@ impl<'l> Parser<'l> {
                     self.error_in(start, start + word.len(), format!("`{word}` is a command"))
                         .code(E0004)
                         .label("missing `#`")
-                        .suggest(sp, "#", "write it with `#` and its arguments in parentheses, as in `#key(d, major)` or `#time(3/4)`");
+                        .suggest(sp, "#", "write it with `#` and its arguments in parentheses, as in `#key(d, major)` or `#meter(3/4)`");
                     self.pos = end;
                 }
                 _ => {
@@ -3505,6 +3507,11 @@ impl<'l> Parser<'l> {
         }
         let Some((entry, canonical)) = commands::lookup(&name) else {
             self.skip_call_syntax();
+            if let Some(now) = commands::renamed(&name) {
+                let sp = self.g(start + 1, start + 1 + name.len());
+                self.error_in(start, start + 1 + name.len(), format!("`#{name}` is now `#{now}`")).code(E0006).label("the old name of the command").suggest(sp, now, "the command was renamed");
+                return;
+            }
             let mut known: Vec<String> = self.vars.keys().cloned().collect();
             known.sort();
             let near_var = closest(&name, &known).map(str::to_string);
@@ -5164,9 +5171,9 @@ impl<'l> Parser<'l> {
                     Command::Key { tonic, mode }
                 }
             }
-            "time" => {
+            "meter" => {
                 let Some(a) = call.get(0, "meter").cloned() else {
-                    self.error(start, "expected a time signature").code(E0008).help("e.g. `#time(3/4)`, `#time(2+3/8)`, `#time(common)`");
+                    self.error(start, "expected a time signature").code(E0008).help("e.g. `#meter(3/4)`, `#meter(2+3/8)`, `#meter(common)`");
                     return None;
                 };
                 let ts = match a.text.as_str() {
@@ -6583,7 +6590,7 @@ mod tests {
         let src = r#"
             #set info(title: [Test])
             #key(d, major)
-            #time(3/4)
+            #meter(3/4)
             #let motif = [ d8 e fs ]
             #part(piano, name: "Piano")[
               #staff[ #motif <d fs a>4 | ]

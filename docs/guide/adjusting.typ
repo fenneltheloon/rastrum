@@ -133,7 +133,7 @@ take the options after their own. `#barline` is a barline with options, and
 
 ```rastrum
 #part(viola)[
-  #clef(alto, color: blue) #key(D, color: maroon) #time(3/4, scale: 1.2)
+  #clef(alto, color: blue) #key(D, color: maroon) #meter(3/4, scale: 1.2)
   #tempo(4=96, dx: 1)[Allegro] d4 e f | #bar-number(show: true, scale: 1.4) g a b #barline(double, color: red) |
   c2. |.
 ]

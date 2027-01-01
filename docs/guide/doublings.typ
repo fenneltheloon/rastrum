@@ -38,7 +38,7 @@ the end of the part, or to the next change. Set and show rules
 change how things look; this is a command, because it changes what is played:
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #key(d, major)
 #part(flute2, name: "Flute 2", short: "Fl. 2", instrument: flute)[
   d'4 e f g | a1 | R*2 |
@@ -137,7 +137,7 @@ staff for each kind they need, and for everyone else the staff changes.
 <percussionists>
 ```rastrum
 #set layout(bars-per-system: 3)
-#time(4/4)
+#meter(4/4)
 #key(d, major)
 #part(perc1, name: "Percussion 1", short: "Perc. 1", instrument: triangle)[
   x4 x x x | x2 r |
@@ -162,7 +162,7 @@ For the same music on one staff, choose `change`:
 ```rastrum
 #set layout(bars-per-system: 3)
 #set instrument-change(staff: change)
-#time(4/4)
+#meter(4/4)
 #key(d, major)
 #part(perc1, name: "Percussion 1", short: "Perc. 1", instrument: triangle)[
   x4 x x x | x2 r |
@@ -179,7 +179,7 @@ three bars) in the staves that the instrument in hand does not have. Write the
 change in the first staff:
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #key(d, major)
 #part(reed1, name: "Reed 1", short: "Rd. 1", instrument: flute)[
   #staff[
@@ -205,7 +205,7 @@ label says so.
 
 ```rastrum
 #set layout(bars-per-system: 2)
-#time(4/4)
+#meter(4/4)
 #key(g, major)
 #part(guitar1, name: "Guitar 1", instrument: guitar)[
   #tuning(preset: drop-d) d,,4 a' d f | r1 |
