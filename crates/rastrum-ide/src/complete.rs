@@ -353,7 +353,7 @@ fn elements(replace: Range<usize>, show: bool) -> Vec<Completion> {
         let mut c = Completion::new(name, CompletionKind::Element, replace.clone());
         if let Some(e) = rules::element(name) {
             c = c.detail(if e.is_text() { "text element" } else { "element" }).doc(e.doc);
-        } else if let Some(g) = groups.iter().find(|g| g.key == name) {
+        } else if let Some(g) = groups.iter().find(|g| g.key == rules::group_named(name)) {
             c = c.detail(format!("style group: {}", g.title)).doc(g.doc);
         } else {
             c = c.detail(match name {
@@ -653,7 +653,7 @@ fn setting_names(element: &str, replace: Range<usize>) -> Vec<Completion> {
         _ => {}
     }
     let el = rules::element(element);
-    let group = el.and_then(|e| e.group).unwrap_or(element);
+    let group = el.and_then(|e| e.group).unwrap_or(rules::group_named(element));
     for g in usage::style_docs().into_iter().filter(|g| g.key == group) {
         for s in g.settings {
             let name = s.key.trim_start_matches(&format!("{}.", g.key)).to_string();
@@ -705,7 +705,7 @@ fn setting_values(text: &str, element: &str, name: &str, replace: Range<usize>) 
             _ => {}
         }
     }
-    let key = rules::element(element).and_then(|e| e.style_key(name)).unwrap_or_else(|| format!("{element}.{name}"));
+    let key = rules::element(element).and_then(|e| e.style_key(name)).unwrap_or_else(|| format!("{}.{name}", rules::group_named(element)));
     for g in usage::style_docs() {
         if let Some(s) = g.settings.iter().find(|s| s.key == key) {
             if s.ty == "bool" {
@@ -855,7 +855,7 @@ mod tests {
         assert_eq!(labels_at("#show markup.where(placement: |"), ["above", "below", "auto"]);
         assert_eq!(labels_at("#show names.where(short: true): |"), ["set text(…)"]);
         assert!(labels_at("#set clefs(|").contains(&"ledger-lines:".to_string()));
-        for (at, want) in [("#set layout(|", "first-indent:"), ("#set layout(first-indent: |", "\"auto\""), ("#set part(layout: (|", "first-indent:"), ("#part(cello)[ #clef(|", "tenor"), ("#part(cello)[ #clef(|", "auto"), ("#part(flute)[ #ottava(|", "auto"), ("#set clefs(changes: |", "\"barlines\""), ("#set ottava(|", "label-font:"), ("#set ottava(label-font: |", "\"music\"")] {
+        for (at, want) in [("#set layout(|", "first-indent:"), ("#set layout(first-indent: |", "\"auto\""), ("#set part(layout: (|", "first-indent:"), ("#part(cello)[ #clef(|", "tenor"), ("#part(cello)[ #clef(|", "auto"), ("#part(flute)[ #ottava(|", "auto"), ("#set clefs(changes: |", "\"barlines\""), ("#set |", "note"), ("#set note(|", "stem:"), ("#set note(stem: |", "\"up\""), ("#part(flute)[ #note(|", "stem:"), ("#part(flute)[ #note(stem: |", "down"), ("#set ottava(|", "label-font:"), ("#set ottava(label-font: |", "\"music\"")] {
             assert!(labels_at(at).contains(&want.to_string()), "{at} {want}");
         }
         let v = labels_at("#part(guitar)[ c1 ]\n#set chords(system: |");
@@ -872,7 +872,8 @@ mod tests {
         let labels = |src: &str| complete(&src.replace('|', ""), src.find('|').unwrap()).into_iter().map(|c| c.label).collect::<Vec<_>>();
         let common = ["dx:", "dy:", "scale:", "color:", "hide:", "rotate:", "opacity:", "origin:", "skew:"];
         assert_eq!(labels("#part(p)[ c4 #prall(|) ]"), [&["upper:", "placement:"][..], &common].concat());
-        assert_eq!(labels("#part(p)[ #note(|)[c4] ]"), common);
+        assert_eq!(labels("#part(p)[ #note(|)[c4] ]"), [&["stem:"][..], &common].concat());
+        assert_eq!(labels("#part(p)[ #flag(|)[c8] ]"), common);
         assert_eq!(labels("#part(p)[ c4 #p(dx: 1.2, |) ]"), [&["placement:", "parentheses:"][..], &common[1..]].concat());
         assert!(labels("#part(p)[ c4 #fermata(|) ]").starts_with(&["normal".into(), "short".into()]));
         assert_eq!(labels("#part(p)[ c4 #prall(hide: |) ]"), ["true", "false"]);

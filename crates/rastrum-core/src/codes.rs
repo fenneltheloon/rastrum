@@ -118,6 +118,9 @@ was `#time(3/4)` up to Rastrum 0.2 and is `#meter(3/4)` now. The editors can put
 it in, and `rastrum migrate` changes a whole project that is pinned to the older
 version.
 
+A stem's direction was `#stem(up)` or `#stemup` and is `#note(stem: up)[c4]` now,
+or `#set note(stem: up)` from there on.
+
 Variables must be defined before they are used:
 
 ```rastrum

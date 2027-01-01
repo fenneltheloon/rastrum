@@ -1164,6 +1164,12 @@ impl<'a> Engraver<'a> {
         }
     }
 
+    /// The stem direction that a set rule gives a note no other voice sounds
+    /// with: one in music, or the whole score's. `None`: the usual one.
+    fn set_stem(&self, e: &Event) -> Option<Dir> {
+        Dir::named(e.look.stem.as_deref().unwrap_or(&self.st.notes.stem))
+    }
+
     fn stem_dir_for(&self, si: usize, e: &Event, vi: usize, shared: bool) -> Dir {
         let st = &self.s.staves[si];
         if let Some(d) = e.stem {
@@ -1171,6 +1177,9 @@ impl<'a> Engraver<'a> {
         }
         if shared {
             return if self.upper(si, vi, e.measure) { Dir::Up } else { Dir::Down };
+        }
+        if let Some(d) = self.set_stem(e) {
+            return d;
         }
         if st.percussion && st.lines == 5 {
             return Dir::Up;
@@ -1198,6 +1207,8 @@ impl<'a> Engraver<'a> {
                     d
                 } else if shared {
                     if self.upper(si, vi, m) { Dir::Up } else { Dir::Down }
+                } else if let Some(d) = g.iter().find_map(|&i| self.set_stem(&v.events[i])) {
+                    d
                 } else if st.percussion && st.lines == 5 {
                     Dir::Up
                 } else {
@@ -7694,6 +7705,49 @@ mod tests {
         let out = engrave(&src, &Options::default()).unwrap_or_else(|d| panic!("{music}: {d:?}"));
         assert!(out.diagnostics.is_empty(), "{music}: {:?}", out.diagnostics);
         out.to_combined_svg(4.0, 10.0)
+    }
+
+    /// The stem directions of a score's first staff, voice by voice: `u`, `d`.
+    fn stem_dirs(src: &str) -> String {
+        use crate::{layout::spacing_tests, model::Dir};
+        let out = engrave(src, &Options::default()).unwrap_or_else(|d| panic!("{src}: {d:?}"));
+        assert!(out.diagnostics.is_empty(), "{src}: {:?}", out.diagnostics);
+        let word = |d: &Option<Dir>| match d {
+            Some(Dir::Up) => 'u',
+            Some(Dir::Down) => 'd',
+            None => '-',
+        };
+        spacing_tests::STEMS.with(|x| x.borrow()[0].iter().map(|v| v.iter().map(word).collect::<String>()).collect::<Vec<_>>().join(" "))
+    }
+
+    /// `#note(stem: …)[…]` and `#set note(stem: …)`, in music and for the
+    /// whole score.
+    #[test]
+    fn stem_directions_are_set_on_notes() {
+        for (src, want) in [
+            ("#part(flute)[ c,4 d' #note(stem: down)[ c, ] c ]", "uddu"),
+            ("#part(flute)[ c,4 #set note(stem: down) c c #set note(stem: auto) c ]", "uddu"),
+            // (The group's own name too.)
+            ("#part(flute)[ c,4 #set notes(stem: down) c c c ]", "uddd"),
+            ("#set note(stem: down)\n#part(flute)[ c,4 c #note(stem: auto)[c] #set note(stem: auto) c ]", "dduu"),
+            ("#set engraving(note: (stem: down))\n#part(flute)[ c,4 c c c ]", "dddd"),
+            // The innermost says.
+            ("#part(flute)[ #note(stem: down)[ c,4 #note(stem: up, color: red)[c] #note(color: red)[c] ] c ]", "dudu"),
+            // To the end of the block; a beam goes one way.
+            ("#part(flute)[ #tuplet(3:2)[ #set note(stem: down) c,8 d e ] c8 d c2 ]", "ddduuu"),
+            // Voices go their own way, unless the rule is in one of them.
+            ("#set note(stem: down)\n#part(flute)[ #voices[ e,4 f ][ c4 d ] c2 ]", "uud dd"),
+            ("#part(flute)[ #set note(stem: down) #voices[ e,4 f ][ c4 d ] c2 ]", "uud dd"),
+            ("#part(flute)[ #set note(stem: down) #voices[ #set noteheads(color: red) e,4 f ][ c4 d ] c2 ]", "uud dd"),
+            ("#part(flute)[ #voices[ e,4 f ][ #set note(stem: up) c4 d ] c2 ]", "uuu uu"),
+            // One voice alone follows it.
+            ("#part(flute)[ #set note(stem: down) #voices[ c,4 d ][ s2 ] c2 ]", "ddd"),
+            // Tab staves have their own setting for the score.
+            ("#set note(stem: down)\n#part(guitar)[ #tab(show: tab) c4 #set note(stem: down) c c2 ]", "udd"),
+        ] {
+            let got = stem_dirs(src);
+            assert_eq!(got.split(' ').filter(|v| v.contains(['u', 'd'])).collect::<Vec<_>>().join(" "), want, "{src}");
+        }
     }
 
     /// Every object takes the options they share, and they show.

@@ -23,7 +23,7 @@ pub const COMMANDS: &[&str] = &[
     "fermata", "tuplet", "mark", "voices", "partial", "volta", "cresc", "dim", "grace", "let", "break", "barline",
     "trill", "staccato", "accent", "tenuto", "marcato", "slur", "tie", "ottava", "ped", "pedup", "include", "global",
     "acciaccatura", "appoggiatura", "movement", "show", "segno", "coda", "breath", "slide", "dynamics", "line", "endline",
-    "8va", "8vb", "cue", "bar-repeat", "slashes", "transpose", "stem", "stemup", "stemdown", "stemauto",
+    "8va", "8vb", "cue", "bar-repeat", "slashes", "transpose", 
     "staccatissimo", "mordent", "turn", "prall", "upbow", "downbow", "instrument-change", "harmonic", "caesura", "tab",
     // Some scores.
     "fingering", "divisi", "notehead", "beam", "nobeam", "beamgroups", "autobeam", "capo", "tuning", "bend",
@@ -31,7 +31,7 @@ pub const COMMANDS: &[&str] = &[
     "rh", "lh", "hand", "15ma", "loco", "only", "ossia", "count", "bar-number", "bar-length", "vline", "prebend",
     "retake", "numerals", "figured-bass", "bellows-open", "bellows-close",
     // One object, one instrument.
-    "note", "accidental", "rest", "dots", "flag", "chord-symbol", "lyric", "numeral", "figures", "pedals",
+    "note", "accidental", "rest", "dots", "stem", "flag", "chord-symbol", "lyric", "numeral", "figures", "pedals",
     "registration", "manual", "stops", "drawbars", "levers", "stop-jamb", "fingering-diagram", "extension", "salzedo",
 ];
 
@@ -41,7 +41,7 @@ pub const RULES: &[&str] = &[
     "info", "page", "text", "layout", "staves", "spacing", "score", "part",
     // What nearly every score has.
     "bar-numbers", "names", "instrument-name", "tempo", "lyrics", "chords", "mark", "title", "composer", "markup", "dynamics",
-    "beams", "slurs", "notes", "accidentals", "cautionary", "clefs", "music", "barlines", "brackets", "articulations",
+    "beams", "slurs", "note", "notes", "accidentals", "cautionary", "clefs", "music", "barlines", "brackets", "articulations",
     "tuplets", "rests", "marks", "condense", "cresc", "lines", "line", "tab", "fingering", "cues",
     // Texts and signs of many scores.
     "subtitle", "arranger", "lyricist", "copyright", "page-number", "system-text", "metronome", "volta", "ottava",

@@ -276,7 +276,7 @@ pub struct PitchSpec {
 }
 
 /// How notes look, as set in music: `#set noteheads(shape: diamond)`,
-/// `#set notes(color: red)`, `#set fingering(kind: harp)`. `None`: the style's setting.
+/// `#set note(stem: up)`, `#set fingering(kind: harp)`. `None`: the style's setting.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Look {
     /// `noteheads.shape`.
@@ -291,6 +291,11 @@ pub struct Look {
     pub color: Option<String>,
     /// `fingering.kind`: how the notes' fingerings are read.
     pub fingering: Option<String>,
+    /// `notes.stem`: `up`, `down` or `auto`.
+    pub stem: Option<String>,
+    /// `stem` was set before the `#voices` or `#divisi` the notes are in:
+    /// where two voices sound together, each voice's stems go its own way.
+    pub stem_outside: bool,
 }
 
 /// `#notehead(diamond, color: red)` on one note or one pitch of a chord.
@@ -637,8 +642,7 @@ pub enum Adjusted {
     Accidental,
     Dots,
     Flag,
-    /// With the direction to give it, if any (`Some(None)`: automatic).
-    Stem(Option<Option<bool>>),
+    Stem,
 }
 
 /// The groups of `#beamgroups`. Groups repeat until the bar is full; an empty
@@ -710,9 +714,6 @@ pub enum Command {
     Pedal,
     PedalUp,
     Break,
-    StemUp,
-    StemDown,
-    StemAuto,
     Volta(String),
     Transpose(String),
     Ottava(i8),

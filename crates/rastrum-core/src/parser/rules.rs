@@ -23,7 +23,7 @@ pub(super) struct RuleParts {
 
 /// The settings that may also be set in music, from there to the end of the
 /// block: how notes look.
-pub(crate) const LOOK_SETTINGS: &[&str] = &["noteheads.shape", "noteheads.shape-notes", "noteheads.names", "noteheads.color", "notes.color", "fingering.kind"];
+pub(crate) const LOOK_SETTINGS: &[&str] = &["noteheads.shape", "noteheads.shape-notes", "noteheads.names", "noteheads.color", "notes.color", "notes.stem", "fingering.kind"];
 
 /// Escape plain text so that Typst markup prints it as it is.
 pub(crate) fn escape_markup(s: &str) -> String {
@@ -482,7 +482,7 @@ impl<'l> Parser<'l> {
     fn set_group(&mut self, t: &str, name_span: Span, span: Span, named: &[Arg], in_music: bool, parts: &mut RuleParts) {
         let Some(el) = self.element_named(t, name_span) else { return };
         // An alias (`rehearsal`) names the element by its command's other name.
-        let t = el.map_or(t, |e| e.name);
+        let t = el.map_or(r::group_named(t), |e| e.name);
         let mut typst = vec![];
         // `text()` arguments on another element: as in Typst, they
         // need a show-set rule (`#show title: set text(…)`).
@@ -701,7 +701,7 @@ impl<'l> Parser<'l> {
         if let Some(e) = r::element(t) {
             return Some(Some(e));
         }
-        if r::style_groups().contains(&t) {
+        if r::style_groups().contains(&r::group_named(t)) {
             return Some(None);
         }
         let names: Vec<String> = r::all_names().iter().map(|s| s.to_string()).collect();
@@ -863,7 +863,7 @@ impl<'l> Parser<'l> {
                 self.error_at(sel_span, format!("`{sel}` cannot select part of `{head}`")).code(E0115).help(format!("select every `{head}`, `#show {head}: …`, or those with a field, `#show {head}.where({}: …): …`", e.fields().next().map_or("text", |f| f.name)));
                 None
             }
-            _ if r::style_groups().contains(&head.as_str()) || matches!(head.as_str(), "page" | "info") => {
+            _ if r::style_groups().contains(&r::group_named(&head)) || matches!(head.as_str(), "page" | "info") => {
                 self.error_at(sel_span, format!("`{head}` is not text, so a show rule cannot change it")).code(E0115).help(format!("change its settings with `#set {head}(…)`"));
                 None
             }
@@ -1028,6 +1028,11 @@ impl<'l> Parser<'l> {
                 if k == "fingering.kind" {
                     // `auto` is the instrument's own kind, whatever the score says.
                     look.fingering = Some(v.clone());
+                    continue;
+                }
+                if k == "notes.stem" {
+                    // `auto` too wins over the whole score's.
+                    (look.stem, look.stem_outside) = (Some(v.clone()), false);
                     continue;
                 }
                 let v = (!matches!(v.as_str(), "auto")).then(|| v.clone());

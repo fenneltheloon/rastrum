@@ -743,6 +743,10 @@ impl<'l> Parser<'l> {
                         self.implicit_part(doc, start);
                         continue;
                     }
+                    None if now.is_some() => {
+                        self.implicit_part(doc, start);
+                        continue;
+                    }
                     Some(_) => {
                         self.pos = start + 1 + w.len();
                         self.skip_call_syntax();
@@ -1613,6 +1617,20 @@ impl<'l> Parser<'l> {
         items
     }
 
+    /// One `[ … ]` of `#voices` or `#divisi`, after its `[`. A stem direction
+    /// set before the voices yields to the voices' own.
+    fn voice_block(&mut self) -> Vec<Item> {
+        let look = self.look.clone();
+        if look.stem.is_none() || look.stem_outside {
+            return self.music_seq(End::Char(']'));
+        }
+        self.look.stem_outside = true;
+        let mut items = vec![Item::Cmd { cmd: Command::Look(self.look.clone()), span: Span::default() }];
+        items.extend(self.music_seq(End::Char(']')));
+        self.restore_look(look, &mut items);
+        items
+    }
+
     /// After `#voices`: `[ … ][ … ]`, each block one voice, the blocks
     /// touching as in Typst.
     fn voices(&mut self, start: usize) -> Option<Item> {
@@ -1629,7 +1647,7 @@ impl<'l> Parser<'l> {
         while self.peek() == Some('[') {
             self.bump();
             self.drum_lines = drums;
-            voices.push(self.music_seq(End::Char(']')));
+            voices.push(self.voice_block());
             if voices.len() == 1 {
                 after = self.drum_lines;
             }
@@ -1714,7 +1732,7 @@ impl<'l> Parser<'l> {
         let mut divisions = vec![];
         while self.peek() == Some('[') {
             self.bump();
-            divisions.push(self.music_seq(End::Char(']')));
+            divisions.push(self.voice_block());
         }
         let span = self.sp(start);
         if divisions.len() < 2 {
@@ -2583,6 +2601,13 @@ impl<'l> Parser<'l> {
         let len = r.find(|c: char| !is_ident_char(c)).unwrap_or(r.len());
         // Most words are notes.
         if commands::lookup(&r[..len]).is_none() {
+            if let Some(now) = commands::renamed(&r[..len]).filter(|n| n.starts_with("set ")) {
+                let old = r[..len].to_string();
+                self.pos += len;
+                let sp = self.g(start, self.pos);
+                self.error(start, format!("`{old}` is now `#{now}`")).code(E0006).label("the old name of the command").suggest(sp, format!("#{now}"), "the command was renamed");
+                return true;
+            }
             return false;
         }
         let name = r[..len].to_string();
@@ -3576,21 +3601,12 @@ impl<'l> Parser<'l> {
             "accidental" => Adjusted::Accidental,
             "dots" => Adjusted::Dots,
             "flag" => Adjusted::Flag,
-            "stem" if call.body.is_some() || call.args.is_empty() && call.options || call.tweak.is_some() => {
-                let dir = match call.get(0, "direction").cloned() {
-                    None => None,
-                    Some(a) => match a.text.as_str() {
-                        "up" => Some(Some(true)),
-                        "down" => Some(Some(false)),
-                        "auto" => Some(None),
-                        other => {
-                            let other = other.to_string();
-                            self.arg_error(&a, format!("unknown stem direction `{other}`")).help("expected up, down or auto");
-                            None
-                        }
-                    },
-                };
-                Adjusted::Stem(dir)
+            "stem" => {
+                if let Some(a) = call.get(0, "direction").filter(|a| matches!(a.text.trim(), "up" | "down" | "auto")).cloned() {
+                    self.old_stem_direction(&a, call, start);
+                    return true;
+                }
+                Adjusted::Stem
             }
             "beam" if call.body.is_none() => {
                 self.check_args(written, call, entry);
@@ -3654,6 +3670,34 @@ impl<'l> Parser<'l> {
         let cmd = self.cmd(Command::Adjust { what, tweak }, start);
         items.extend(on_each(music, notes, rests, true, std::slice::from_ref(&cmd)));
         true
+    }
+
+    /// `#stem(up)` and `#stem(up)[ … ]`, as the direction was written up to
+    /// Rastrum 0.2: an error with what to write now.
+    fn old_stem_direction(&mut self, a: &Arg, call: &Call, start: usize) {
+        let dir = a.text.trim();
+        // The call without its direction: `#stem(length: 5)[c4]`.
+        let mut before = self.src[start..a.start].trim_end();
+        if a.name.is_some() {
+            before = before.trim_end_matches(':').trim_end().trim_end_matches("direction").trim_end();
+        }
+        let mut after = self.src[a.end..self.pos].trim_start();
+        match before.strip_suffix(',') {
+            Some(b) => before = b,
+            None => after = after.strip_prefix(',').unwrap_or(after).trim_start(),
+        }
+        let alone = before.ends_with('(') && after.starts_with(')');
+        let (new, what) = match (&call.body, alone) {
+            (None, true) => (format!("#set note(stem: {dir}){}", &after[1..]), "a set rule gives the direction from here on"),
+            (Some(_), true) => (format!("#note(stem: {dir}){}", &after[1..]), "the direction is an option of the note"),
+            (Some(_), false) => (format!("#note(stem: {dir})[{before}{after}]"), "the direction is an option of the note"),
+            (None, false) => {
+                self.error(start, "a stem's direction is an option of the note now").code(E0006).help(format!("write `#note(stem: {dir})[c4]`, or `#set note(stem: {dir})` from here on"));
+                return;
+            }
+        };
+        let whole = self.g(start, self.pos);
+        self.error(start, "a stem's direction is an option of the note now").code(E0006).label("the old way to write it").suggest(whole, new, what);
     }
 
     /// Where the note (or rest) that a command at `start` follows starts, if
@@ -3792,6 +3836,7 @@ impl<'l> Parser<'l> {
             "noteheads.shape" => (crate::noteheads::shape_name(v).is_some(), format!("a notehead shape: {}", crate::noteheads::SHAPES.iter().map(|(n, _)| format!("`{n}`")).collect::<Vec<_>>().join(", "))),
             "noteheads.shape-notes" => (crate::noteheads::system_name(v).is_some(), "`none`, `four`, `aikin`, `funk` or `walker`".into()),
             "noteheads.names" => (crate::noteheads::names_name(v).is_some(), "`none`, `letters`, `german`, `solfege` or `fixed-do`".into()),
+            "notes.stem" => (matches!(v, "up" | "down" | "auto"), "`up`, `down` or `auto`".into()),
             "fingering.kind" => (v == "auto" || crate::fingering::Kind::named(v).is_some(), {
                 let kinds = crate::style::CHOICES.iter().find(|(k, _)| *k == key).map_or(&[][..], |c| c.1);
                 kinds.iter().map(|k| format!("`{k}`")).collect::<Vec<_>>().join(", ")
@@ -4402,7 +4447,8 @@ impl<'l> Parser<'l> {
         if after.starts_with(':') {
             return !after.starts_with(":|");
         }
-        let choice = entry.positional().any(|p| choices(p.values).any(|c| c == &r[..word]));
+        // (`#stem(up)` is read to say what it is now.)
+        let choice = entry.positional().any(|p| choices(p.values).any(|c| c == &r[..word])) || entry.name() == "stem" && matches!(&r[..word], "up" | "down" | "auto");
         after.starts_with([',', ')']) && (choice || word > 3 && r.len() == inside.len())
     }
 
@@ -5735,17 +5781,6 @@ impl<'l> Parser<'l> {
                 }
                 Command::BeamGroups(groups)
             }
-            "stem" => {
-                match call.get(0, "direction").map(|a| a.text.as_str()) {
-                    Some("up") => Command::StemUp,
-                    Some("down") => Command::StemDown,
-                    Some("auto") => Command::StemAuto,
-                    _ => {
-                        self.error(start, "expected `#stem(up)`, `#stem(down)` or `#stem(auto)`").code(E0008).help("or adjust the stem of one note: `#stem(length: 5)[c4]`");
-                        return None;
-                    }
-                }
-            }
             "barline" => {
                 let kind = match call.get(0, "kind").cloned() {
                     None => BarType::Single,
@@ -5915,9 +5950,6 @@ impl<'l> Parser<'l> {
             "ped" => Command::Pedal,
             "pedup" => Command::PedalUp,
             "break" => Command::Break,
-            "stemup" => Command::StemUp,
-            "stemdown" => Command::StemDown,
-            "stemauto" => Command::StemAuto,
             other => {
                 // The command table lists it, but nothing here implements it.
                 self.error(start, format!("internal error: `#{other}` is in the command table but not implemented")).code(E0999);
@@ -6389,7 +6421,7 @@ mod tests {
         assert_eq!(kinds("c4 #accent(scale: 1.2) d"), ["note", "tweak", "mark", "note"]);
         assert_eq!(kinds("c4 #fermata(long) ( d)"), ["note", "tweak", "mark", "(", "note", ")"]);
         assert_eq!(kinds("#accent[ c4 d ] e"), ["note", "mark", "note", "mark", "note"]);
-        assert_eq!(kinds("c4 #note(color: red)[ d #rest(dy: 1)[r] ] #note(dx: 1)[#stem(up)[d] e]"), ["note", "note", "adjust", "mark", "adjust", "note", "adjust", "adjust", "note", "adjust"]);
+        assert_eq!(kinds("c4 #note(color: red)[ d #rest(dy: 1)[r] ] #note(dx: 1)[#stem(length: 5)[d] e]"), ["note", "note", "adjust", "mark", "adjust", "note", "adjust", "adjust", "note", "adjust"]);
     }
 
     #[test]
@@ -6445,7 +6477,7 @@ mod tests {
             ("g8. #dots(dx: 0.3) a16", "#dots(dx: 0.3)[g8.] a16"),
             ("r4 #rest(dy: -1)", "#rest(dy: -1)[r4]"),
             ("c4 #notehead(x) d", "#notehead(x)[c4] d"),
-            ("c4 #stem(up, length: 6) d", "#stem(up, length: 6)[c4] d"),
+            ("c4 #stem(length: 6) d", "#stem(length: 6)[c4] d"),
             ("<c g'>4 #head(diamond)", "#head(diamond)[<c g'>4]"),
             ("<c g' #notehead(diamond)>4", "<c #notehead(diamond)[g']>4"),
             ("<c ef #accidental(dx: -0.5) g>4", "<c #accidental(dx: -0.5)[ef] g>4"),
@@ -6480,6 +6512,33 @@ mod tests {
         let warned = |src: &str| parse(&format!("#part(violin)[ {src} ]")).1.iter().any(|d| d.message.contains("in the brackets of"));
         assert!(warned("#rest(dy: 1)[c4]") && warned("#note(color: red)[]") && warned("#notehead(x)[r4]"));
         assert!(!warned("#rest(dy: 1)[c4 r]") && !warned("#note(color: red)[#grace[d16] r4]"));
+    }
+
+    /// The ways a stem's direction was written, and what is written now.
+    #[test]
+    fn old_stem_directions() {
+        for (old, new) in [
+            ("#stem(up) c4 d", "#set note(stem: up) c4 d"),
+            ("c4 #stem(direction: auto) d", "c4 #set note(stem: auto) d"),
+            ("#stem( down )[ c4 d ] e", "#note(stem: down)[ c4 d ] e"),
+            ("#stem(up, length: 5)[c4] d", "#note(stem: up)[#stem(length: 5)[c4]] d"),
+            ("#stem(length: 5, direction: up)[c4] d", "#note(stem: up)[#stem(length: 5)[c4]] d"),
+            ("c4 #stemup d", "c4 #set note(stem: up) d"),
+            ("c4 stemdown d", "c4 #set note(stem: down) d"),
+            ("c4 #oneVoice d", "c4 #set note(stem: auto) d"),
+        ] {
+            let src = format!("#part(violin)[ {old} ]");
+            let (_, d, _) = parse(&src);
+            assert_eq!(d.len(), 1, "{old}: {d:?}");
+            let s = &d[0].suggestions[0];
+            let fixed = format!("{}{}{}", &src[..s.start], s.replacement, &src[s.end..]);
+            assert_eq!(fixed, format!("#part(violin)[ {new} ]"));
+            assert!(parse(&fixed).1.is_empty(), "{fixed}: {:?}", parse(&fixed).1);
+        }
+        let errors = |m: &str| parse(&format!("#part(violin)[ {m} ]")).1.iter().map(|d| d.full_text()).collect::<Vec<_>>().join("\n");
+        assert!(errors("#set note(stem: sideways) c4").contains("expected `up`, `down` or `auto`"));
+        assert!(errors("#note(stem: sideways)[c4]").contains("is not a value of `stem`"));
+        assert!(errors("c4 #stem(up, length: 5) d").contains("#note(stem: up)[c4]"));
     }
 
     #[test]
@@ -7190,7 +7249,7 @@ fn choices(values: &str) -> impl Iterator<Item = &str> {
 }
 
 /// The value of an option read into an adjustment, checked against its
-/// `values`; `None` for `auto`. The error says what was expected.
+/// `values`; `None` for `auto`, where that is the same as not written. The error says what was expected.
 fn own_value(p: &commands::Param, v: &str) -> Result<Option<String>, String> {
     match p.values {
         "bool" => match v {
@@ -7213,7 +7272,8 @@ fn own_value(p: &commands::Param, v: &str) -> Result<Option<String>, String> {
                 v => v,
             };
             match v {
-                "auto" if choices(values).any(|c| c == "auto") => Ok(None),
+                // (A note's stem can go back to the usual side, under a set rule.)
+                "auto" if p.name != "stem" && choices(values).any(|c| c == "auto") => Ok(None),
                 v if choices(values).any(|c| c == v) => Ok(Some(v.to_string())),
                 _ => Err(choices(values).map(|c| format!("`{c}`")).collect::<Vec<_>>().join(", ")),
             }

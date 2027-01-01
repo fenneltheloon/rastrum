@@ -78,11 +78,11 @@ as you like, and each of them is adjusted:
 #table(
   columns: 3,
   table.header([Write], [What it adjusts], [Its own options]),
-  [`#note(…)[c4]`], [the note or chord, with everything on it], [],
+  [`#note(…)[c4]`], [the note or chord, with everything on it], [`stem`: `up`, `down` or `auto`],
   [`#rest(…)[r4]`], [the rest], [],
   [`#notehead(…)[c4]`], [its noteheads], [a shape, `parentheses` (see #cross-link("/guide/noteheads.typ")[Noteheads])],
   [`#accidental(…)[fs4]`], [its accidentals], [`parentheses`, `brackets`],
-  [`#stem(…)[c4]`], [its stem], [`up`, `down` or `auto`, and `length` in staff spaces],
+  [`#stem(…)[c4]`], [its stem], [`length` in staff spaces],
   [`#flag(…)[c8]`], [its flag], [],
   [`#dots(…)[c4.]`], [its augmentation dots], [],
   [`#beam(…)[ c8 d ]`], [the beam over the notes, as `[c8 d]` is], [`direction`, `thickness`],
@@ -92,7 +92,7 @@ as you like, and each of them is adjusted:
 #part(oboe)[
   c4 #note(scale: 0.7)[d] #note(color: red)[e] #accidental(brackets: true)[fs] |
   #dots(dx: 0.3)[g8.] a16 #rest(dy: -1)[r4] #note(opacity: 40%)[ g8 f e d ] |
-  #beam(color: blue, thickness: 0.7)[ c8 d e #notehead(parentheses: true)[f] ] #stem(length: 6)[c4] d |.
+  #beam(color: blue, thickness: 0.7)[ c8 d e #notehead(parentheses: true)[f] ] #note(stem: up)[ #stem(length: 6)[c4] d ] |.
 ]
 ```
 
@@ -107,8 +107,32 @@ Inside a chord, `#accidental` and `#notehead` go round the notes they adjust:
 #part(piano)[ <c' #accidental(dx: -0.5)[ef] #notehead(diamond, color: red)[g]>1 |. ]
 ```
 
-`#stem(up)`, `#stem(down)` and `#stem(auto)` without brackets set the direction of
-the stems from there on.
+= Stem direction
+<stem-direction>
+The direction of a stem is an option of its note: `#note(stem: up)[c4]`,
+`#note(stem: down)[ c4 d ]`. To change it from a point in the music on, write a
+set rule, `#set note(stem: up)`; it holds to the end of the block it is in, or
+until the next one. At the top of a file the rule is for the whole score.
+`auto` is the usual direction: down from the middle line, up below it.
+
+```rastrum
+#part(oboe)[
+  #note(stem: down)[ g'4 a ] g a |
+  #set note(stem: up)
+  c4 d c8 d e f |
+  #set note(stem: auto)
+  c2 d |.
+]
+```
+
+Where two voices sound together, the upper voice's stems go up and the lower
+one's down, whatever was set before `#voices`. A rule written inside one of the
+voices, or `#note(stem: …)`, wins over that. Every note under a beam has the
+beam's direction, that of its first note with one.
+
+Rastrum 0.2 wrote this `#stem(up)`, `#stemup` or `#voiceOne`. Those are errors
+now, with the new way to write them as the fix; `rastrum migrate` changes a
+whole project.
 
 = Slurs, ties and tuplets
 <slurs-ties-tuplets>
