@@ -23,7 +23,7 @@ pub(super) struct RuleParts {
 
 /// The settings that may also be set in music, from there to the end of the
 /// block: how notes look.
-pub(crate) const LOOK_SETTINGS: &[&str] = &["noteheads.shape", "noteheads.shape-notes", "noteheads.names", "noteheads.color", "notes.color"];
+pub(crate) const LOOK_SETTINGS: &[&str] = &["noteheads.shape", "noteheads.shape-notes", "noteheads.names", "noteheads.color", "notes.color", "fingering.kind"];
 
 /// Escape plain text so that Typst markup prints it as it is.
 pub(crate) fn escape_markup(s: &str) -> String {
@@ -1025,6 +1025,11 @@ impl<'l> Parser<'l> {
         if !parts.look.is_empty() {
             let mut look = self.look.clone();
             for (k, v) in &parts.look {
+                if k == "fingering.kind" {
+                    // `auto` is the instrument's own kind, whatever the score says.
+                    look.fingering = Some(v.clone());
+                    continue;
+                }
                 let v = (!matches!(v.as_str(), "auto")).then(|| v.clone());
                 match k.as_str() {
                     "noteheads.shape" => look.shape = v,
@@ -1056,7 +1061,7 @@ impl<'l> Parser<'l> {
         self.look = look;
         if !items.is_empty() {
             let span = self.sp(start);
-            self.warn(span, "how notes look cannot change in lyrics").code(W0006).help("write the rule in the music");
+            self.warn(span, "how notes look and are fingered cannot change in lyrics").code(W0006).help("write the rule in the music");
         }
     }
 

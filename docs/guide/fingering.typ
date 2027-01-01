@@ -400,6 +400,26 @@ and the other pitched percussion take mallet numbers 1–4 and sticking `R` and
 #part(snare)[ x8-R x-L x-R x-R x4-L x ]
 ```
 
+= Another instrument's fingering
+<fingering-kind>
+A sketch staff, or an instrument that none of the sections above covers, has no
+convention, so its fingerings go above the notes, unchecked.
+`#set fingering(kind: …)` reads them as another kind of instrument's, with its
+checks, places and signs. At the top of the file it is for the whole score. In a
+part it is for the notes after it, to the end of the part, staff or voice it is
+written in:
+
+```rastrum
+#meter(4/4)
+#part(sketch-treble1, name: "Guitar")[ #set fingering(kind: fretted) e4-0 g+i-3 <c e>2-12 |. ]
+#part(sketch-treble2, name: "Trumpet")[ #set fingering(kind: valves) c4-0 d-13 e-12 f-1 |. ]
+```
+
+The kinds are `keyboard`, `bowed`, `fretted`, `harp`, `valves`, `slide`,
+`woodwind`, `mallets`, `sticking`, `harmonica` and `accordion-bass`. `any` prints
+fingerings as written, without checks, on any instrument, and `auto` goes back to
+the instrument's own.
+
 = Text fingerings
 <text-fingerings>
 `#fingering[…]` (or `#finger[…]`) prints anything as a fingering. It attaches
@@ -417,7 +437,7 @@ rules reach:
   table.header([Element], [Covers], [Settings]),
   [`fingering`],
   [fingers, substitutions, valves, positions, sticking],
-  [`placement`, `size`, `gap`, `stack-gap`, `substitution`, `valves`, `editorial`, `thumb`, `extension`, `harmonica`, `tab`, `shift`, `shift-length`, `shift-thickness`],
+  [`kind`, `placement`, `size`, `gap`, `stack-gap`, `substitution`, `valves`, `editorial`, `thumb`, `extension`, `harmonica`, `tab`, `shift`, `shift-length`, `shift-thickness`],
   [`fingering-diagram`],
   [`#fingering-diagram("…")`],
   [`direction`, `placement`, `scale`, `gap`],
