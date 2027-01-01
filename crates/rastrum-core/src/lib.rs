@@ -1250,6 +1250,21 @@ mod layout_tests {
         out.systems.iter().map(|s| s.measures.0).collect()
     }
 
+    /// A tie over a system break is drawn on both systems, written with `~`
+    /// or made from a note that crosses the barline: the note it goes to has
+    /// no accidental, so without its end it would look like another note.
+    #[test]
+    fn ties_over_a_system_break_have_two_halves() {
+        let ties = |music: &str| -> Vec<usize> {
+            let out = engrave(&format!("#time(4/4)\n#part(violin)[ {music} |. ]\n"), &Options::default()).unwrap();
+            out.systems.iter().map(|s| s.links.iter().filter(|l| matches!(l.what, render::Drawn::Tie)).count()).collect()
+        };
+        assert_eq!(ties("g2 fs~ break | fs g"), [1, 1]);
+        assert_eq!(ties("g2. fs2 g4 g2 break | g1"), ties("g2. fs4~ | fs g4 g2 break | g1"));
+        assert_eq!(ties("<d fs~>1 break | <d fs>"), [1, 1]);
+        assert_eq!(ties("g2 fs break | fs g"), [0, 0]);
+    }
+
     /// Accidentals and beams widen the spacing evenly only where there is
     /// room: it does not leave each bar alone on a system.
     #[test]
