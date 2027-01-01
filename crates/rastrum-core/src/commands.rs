@@ -333,7 +333,7 @@ const CRESC_PARAMS: &[Param] = &[
 pub const COMMANDS: &[CommandDoc] = &[
     // ── Dynamics ──
     C::new(&["p", "pp", "ppp", "mp", "mf", "f", "ff", "fff", "fp", "sf", "sfz", "sffz", "sfp", "fz", "rf", "rfz", "n", "…"], "Dynamics", Note,
-        "A dynamic under its note (above it on vocal staves), attached to the note with `-`: `c4-p`, `c4-f`. Any combination from pppppp to ffffff, plus sf, sfz, sffz, sfp, sfpp, fp, fz, rf, rfz, sfzp, n (niente) and pf. A dynamic also ends an unnamed hairpin. Shorthands join a dynamic and a hairpin: `-p<` and `-mf>` start a hairpin on the dynamic, `-!f` ends the open hairpin on it. Several attach in a row: `c4-f-<`. The command form `#p` works too, and takes options: `#p(parentheses: true)`.",
+        "A dynamic under its note (above it on vocal staves), attached to the note with `-`: `c4-p`, `c4-f`. Any combination from pppppp to ffffff, plus sf, sfz, sffz, sfp, sfpp, fp, fz, rf, rfz, sfzp, n (niente) and pf. A dynamic also ends an unnamed hairpin. Shorthands join a dynamic and a hairpin: `-p<` and `-mf>` start a hairpin on the dynamic, `-!f` ends the open hairpin on it, and `-!f>` also starts the next one there. Several attach in a row: `c4-f-<`. The command form `#p` works too, and takes options: `#p(parentheses: true)`.",
         "c4-p d e-mf f-f g-sfz").params(DYNAMIC).object(),
     C::new(&["<"], "Dynamics", Note, "Start a crescendo hairpin at its note, attached with `-`: `c4-<`. A name (`c4-<@a`) lets several hairpins overlap. `#<(dashed)` takes the hairpin options of `#cresc`.", "c4-< d e f-ff").params(HAIRPIN_PARAMS).object(),
     C::new(&[">"], "Dynamics", Note, "Start a diminuendo hairpin at its note, attached with `-`: `c4->`.", "c4-> d e f-p").params(HAIRPIN_PARAMS).object(),

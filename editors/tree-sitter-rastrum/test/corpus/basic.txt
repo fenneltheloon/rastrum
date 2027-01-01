@@ -771,6 +771,30 @@ Shift lines and extensions before fingers
         (fingering)))))
 
 ========================================
+Dynamics joined to hairpins
+========================================
+
+#part(violin)[ c4-p< d-!f> e-!pp ]
+
+----------------------------------------
+
+(source_file
+  (command
+    name: (command_name)
+    arguments: (arguments
+      (word))
+    body: (body
+      (note)
+      (attachment
+        (dynamic))
+      (note)
+      (attachment
+        (dynamic))
+      (note)
+      (attachment
+        (dynamic)))))
+
+========================================
 Harmonica holes and accordion buttons
 ========================================
 

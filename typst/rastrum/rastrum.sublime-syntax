@@ -86,7 +86,7 @@ contexts:
       scope: constant.numeric.fingering.rastrum
     - match: '(?<=\S)-[du](?![A-Za-z])'
       scope: keyword.operator.bowing.rastrum
-    - match: '(-(?:!(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf)|(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf)[<>]?))(?![A-Za-z])(@[A-Za-z0-9_-]+)?'
+    - match: '(-!?(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf)[<>]?)(?![A-Za-z])(@[A-Za-z0-9_-]+)?'
       captures:
         1: support.function.dynamic.rastrum
         2: entity.name.tag.span.rastrum
@@ -233,7 +233,7 @@ contexts:
         - match: '(?<=\))'
           pop: true
         - include: arguments
-    - match: '(?<=[A-Za-z0-9#'',.!?*>~])#(?:(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf)[<>](?:@[A-Za-z0-9_-]+)?|!?[A-Za-z0-9_][A-Za-z0-9_-]*|[<>!](?:@[A-Za-z0-9_-]+)?)'
+    - match: '(?<=[A-Za-z0-9#'',.!?*>~])#(?:!?(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf)[<>](?:@[A-Za-z0-9_-]+)?|!?[A-Za-z0-9_][A-Za-z0-9_-]*|[<>!](?:@[A-Za-z0-9_-]+)?)'
       scope: invalid.illegal.missing-space.rastrum
     - match: '(#(?:attacca|ending|finger|fingering|manual|mark|markup|pedals|rehearsal|stops|tempo|text|volta))(?=[(\[])'
       captures:
@@ -273,7 +273,7 @@ contexts:
         - match: '(?<=\))'
           pop: true
         - include: arguments
-    - match: '(#(?:(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf)[<>]|!(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf)(?![A-Za-z0-9_-])|(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf)(?![A-Za-z0-9_-])))(@[A-Za-z0-9_-]+)?'
+    - match: '(#(?:!?(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf)[<>]|!(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf)(?![A-Za-z0-9_-])|(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf)(?![A-Za-z0-9_-])))(@[A-Za-z0-9_-]+)?'
       captures:
         1: support.function.dynamic.rastrum
         2: entity.name.tag.span.rastrum

@@ -39,11 +39,12 @@ The hairpin ends at the next dynamic, at `-!`, or where the next hairpin starts:
 A dynamic and a hairpin on the same note can be written as one mark.
 `-p<` is `-p-<` and `-mf>` is `-mf->`: the hairpin starts on the dynamic.
 `-!f` is `-!-f`: the open hairpin ends on the dynamic, at the same point.
+`-!f>` does both: a hairpin ends on the dynamic and the next one starts there.
 (`#f!` is an error: it would put the dynamic before the hairpin's end.) Every
-dynamic works, and a name can follow (`-p<@a`, `-!f@a`):
+dynamic works, and a name can follow (`-p<@a`, `-!f@a`; in `-!f>@a` it names both hairpins):
 
 ```rastrum
-#part(violin)[ c4-p< d e f | g2-!f-> e4 d | c d e f | g1-!pp ]
+#part(violin)[ c4-p< d e f | g2-!f> e4 d | c d e f | g1-!pp ]
 ```
 
 The `-` keeps them apart from the articulation shorthands: `f>` is f with an
