@@ -710,7 +710,9 @@ above 4 on a bowed string or a harp, a thumb on violin, right-hand fingers on
 an instrument that is not plucked, a shift line (`c4-/1`) on an instrument
 without strings, an extension (`c4-x2`) on one that is not bowed, a harmonica's hole
 (`c4-4b`) or an accordion's chord button (`c4-m`) on another instrument, a key in a fingering diagram that the
-instrument does not have in that hand. It is printed as written.
+instrument does not have in that hand. It is printed as written. Where the part
+is fingered as another kind of instrument, say so with
+`#set fingering(kind: …)`, for the score or in the part's music.
 
 ```rastrum
 #part(piano)[ c4-6 ]

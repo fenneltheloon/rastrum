@@ -276,7 +276,7 @@ pub struct PitchSpec {
 }
 
 /// How notes look, as set in music: `#set noteheads(shape: diamond)`,
-/// `#set notes(color: red)`, `#notehead(x)[ … ]`. `None`: the style's setting.
+/// `#set notes(color: red)`, `#set fingering(kind: harp)`. `None`: the style's setting.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Look {
     /// `noteheads.shape`.
@@ -289,6 +289,8 @@ pub struct Look {
     pub head_color: Option<String>,
     /// `notes.color`.
     pub color: Option<String>,
+    /// `fingering.kind`: how the notes' fingerings are read.
+    pub fingering: Option<String>,
 }
 
 /// `#notehead(diamond, color: red)` on one note or one pitch of a chord.
@@ -776,7 +778,8 @@ pub enum Command {
     /// `#stop-jamb(sw: "+Oboe 8', Mixture")`: a picture of the drawknobs.
     StopJamb(StopJambSpec),
     /// `#set noteheads(…)`, `#set notes(color: …)` in music, and the start
-    /// and end of `#notehead(…)[ … ]`: how notes look from here on.
+    /// and end of `#notehead(…)[ … ]`: how notes look from here on, and how
+    /// their fingerings are read (`#set fingering(kind: …)`).
     Look(Look),
     /// The rules in music that the notes from here on are under (see
     /// [`ScopeNode`]).
