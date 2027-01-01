@@ -1815,11 +1815,13 @@ fn read_fingerings(cx: &mut Ctx, parts: &[Part], staves: &mut [Staff], style: &S
     use crate::fingering::{self as fg, Context, Kind};
     for part in parts {
         let several = staves[part.staves.clone()].iter().any(|s| s.place.is_some());
-        let notation: Vec<usize> = part.staves.clone().filter(|&i| staves[i].tab.is_none()).collect();
+        // A tab staff under notation leaves the fingering to it.
+        let notation: Vec<usize> = part.staves.clone().filter(|&i| staves[i].tab.as_ref().is_none_or(|t| t.alone)).collect();
         let has_tab = part.staves.clone().any(|i| staves[i].tab.is_some());
         for (k, &si) in notation.iter().enumerate() {
             let staff = &mut staves[si];
             let row = staff.place.as_ref().map(|p| p.row);
+            let on_tab = staff.tab.is_some();
             for v in staff.voices.iter_mut() {
                 // A string number repeated on the next notes is printed once.
                 let mut last_string: Option<u8> = None;
@@ -1830,7 +1832,7 @@ fn read_fingerings(cx: &mut Ctx, parts: &[Part], staves: &mut [Staff], style: &S
                         Some(row) => (row, inst.clefs.len().max(row + 1)),
                         None => (k, notation.len()),
                     };
-                    let fcx = Context { kind: Kind::of(inst, crate::fretted::is_fretted(inst.id)).on_staff(inst, k, n), style, staff: k, staves: n, has_tab, instrument: inst.name, inst };
+                    let fcx = Context { kind: Kind::of(inst, crate::fretted::is_fretted(inst.id)).on_staff(inst, k, n), style, staff: k, staves: n, has_tab, on_tab, instrument: inst.name, inst };
                     for m in e.texts.iter_mut() {
                         match m.role {
                             "position" => m.text = fg::position_label(&m.text, style),
@@ -1855,7 +1857,8 @@ fn read_fingerings(cx: &mut Ctx, parts: &[Part], staves: &mut [Staff], style: &S
                     let single = e.heads.len() == 1;
                     for (h, f) in e.heads.iter_mut().zip(fingers) {
                         // `#show fingering: none` hides them, glyphs and arcs too.
-                        h.fingers = f.into_iter().filter(|f| !hidden.iter().any(|x| x == f.role)).collect();
+                        let left_out = |f: &fg::Finger| on_tab && f.role == "fingering" && style.fingering.tab == "none";
+                        h.fingers = f.into_iter().filter(|f| !left_out(f) && !hidden.iter().any(|x| x == f.role)).collect();
                         if let (Some(s), true, false) = (h.string, h.string_written, e.tie_in) {
                             let repeated = single && last_string == Some(s);
                             if let (Some(sn), false, false) = (fg::string_number(s, &fcx), repeated, hidden.iter().any(|x| x == "string-number")) {

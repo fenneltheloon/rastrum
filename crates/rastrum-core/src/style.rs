@@ -749,6 +749,7 @@ style_group!(FingeringStyle, "fingering", "Fingering", "Fingerings written with 
     thumb: String = s("symbol"); "How the thumb of cello and double bass thumb position (`c4-t`) prints: `symbol` (the thumb-position sign, a circle on a stem), `T` or `+`."
     extension: String = s("x"); "What prints before a finger that the hand extends to (`c4-x2`), for example `x`, `×` or `ext.`."
     harmonica: String = s("arrows"); "How the breath of a harmonica's hole prints (`c4-4b`, `d4-4d`): `arrows` (after the number, up for blow and down for draw), `signs` (+4 and −4) or `letters` (4B and 4D)."
+    tab: String = s("none"); "Left-hand fingers on a tab staff without notation: `none`, `beside` (small, left of the fret number and above its string), `above` or `below` the staff. Right-hand fingers always print there."
     shift: String = s("auto"); "The line of a shift or guide finger (`c4-/1`): `auto` (from the fingering of the note before where that is near, and otherwise a short line before the finger), `line` (from the fingering before at any distance) or `short` (always a short line)."
     shift_length: f64 = 1.1; "Length of the short line."
     shift_thickness: f64 = 0.13; "Thickness of shift lines."
@@ -1355,6 +1356,7 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("fingering.valves", &["dash", "inline", "plus", "stacked"]),
     ("fingering.editorial", &["parens", "brackets"]),
     ("fingering.harmonica", &["arrows", "signs", "letters"]),
+    ("fingering.tab", &["none", "beside", "above", "below"]),
     ("fingering.thumb", &["symbol", "T", "+"]),
     ("fingering.shift", &["auto", "line", "short"]),
     ("fingering-diagram.direction", &["auto", "vertical", "horizontal"]),

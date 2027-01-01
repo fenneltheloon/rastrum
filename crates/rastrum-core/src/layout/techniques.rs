@@ -578,8 +578,8 @@ impl Engraver<'_> {
     }
 
     /// Articulations on a tab staff: those of the notehead on the side away
-    /// from the stems, the others above everything.
-    pub(super) fn draw_tab_articulations(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, vi: usize, x: Extent) {
+    /// from the stems (`near`), the others above everything.
+    pub(super) fn draw_tab_articulations(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, vi: usize, x: Extent, near: bool) {
         let st = &self.s.staves[si];
         let Some(tab) = &st.tab else { return };
         let shown = match self.st.tab.articulations.as_str() {
@@ -602,11 +602,12 @@ impl Engraver<'_> {
             // With another voice, each keeps its own side, outside its stems.
             let own_side = tab.rhythms && self.shapes[si][vi][ei].shared;
             let mut below = half + a_st.gap + 0.2;
-            if own_side && !stems_up {
+            if (own_side && !stems_up) || !near {
                 below = below.max(c.bottom_over(cx - 0.5, cx + 0.5) + a_st.gap);
             }
-            let mut arts = e.arts.clone();
-            arts.sort_by_key(|a| (!super::art_is_close(*a) && *a != Articulation::Marcato, art_far_rank(*a)));
+            let is_near = |a: Articulation| super::art_is_close(a) || a == Articulation::Marcato;
+            let mut arts: Vec<Articulation> = e.arts.iter().copied().filter(|a| is_near(*a) == near).collect();
+            arts.sort_by_key(|a| art_far_rank(*a));
             c.in_color(Style::color(&a_st.color), |c| {
                 for a in arts {
                     if a == Articulation::Harmonic {
@@ -621,8 +622,7 @@ impl Engraver<'_> {
                         c.tweaked(rest.as_ref(), Some((gx, gy)), |c| c.glyph_scaled(g, gx, gy, sc, sc));
                         continue;
                     }
-                    let close = super::art_is_close(a) || a == Articulation::Marcato;
-                    let above = own.and_then(Tweak::above).unwrap_or(!close || stems_up == own_side);
+                    let above = own.and_then(Tweak::above).unwrap_or(!near || stems_up == own_side);
                     let Some(gn) = art_glyph(a, above, own) else { continue };
                     let b = glyph(gn).bbox.map(|v| v * sc);
                     let gx = cx - (b[0] + b[2]) / 2.0;

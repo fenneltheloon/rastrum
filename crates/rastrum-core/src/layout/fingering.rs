@@ -37,8 +37,18 @@ const ACC_GAP: f64 = 0.1;
 /// Room between a finger and the line under it (the counter-bass row).
 const RULE_GAP: f64 = 0.22;
 
+/// The size of a finger beside a fret number, as a share of the usual one, and
+/// its distance from the number.
+const TAB_SCALE: f64 = 0.7;
+const TAB_GAP: f64 = 0.12;
+
 /// Cap height of fingering digits, as a share of the text size.
 const CAP: f64 = 0.72;
+
+/// It stands beside the fret number on a tab staff.
+fn beside(f: &Finger) -> bool {
+    matches!(f.side, Side::Left | Side::Right) && f.diagram.is_none()
+}
 
 impl Engraver<'_> {
     /// Text size of a fingering.
@@ -220,6 +230,49 @@ impl Engraver<'_> {
                         c.linked((si, vi, ei), Drawn::Event, |c| c.line(a.0, a.1, b.0, b.1, st.shift_thickness));
                     }
                 }
+            }
+        }
+    }
+
+    /// Room for the fingers beside an event's fret numbers (0 if none),
+    /// outside the enclosure of a long note.
+    pub(super) fn tab_finger_width(&self, e: &Event) -> f64 {
+        let w = e.heads.iter().flat_map(|h| &h.fingers).filter(|f| beside(f)).map(|f| self.finger_extent(f).0).fold(0.0, f64::max);
+        if w > 0.0 { w * TAB_SCALE + TAB_GAP + self.tab_enclosure_room(e) } else { 0.0 }
+    }
+
+    /// Draw the fingers of a note on a tab staff without notation: those
+    /// beside the fret numbers, whose left edge is `left`, in the space above
+    /// their string, where they do not read as part of the number; the others
+    /// beyond everything drawn there. `lower` is a voice under another.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn draw_tab_fingers(&self, c: &mut Canvas, si: usize, e: &Event, cx: f64, left: f64, half: f64, lower: bool) {
+        for h in &e.heads {
+            let mut x = left - TAB_GAP;
+            for f in h.fingers.iter().filter(|f| beside(f)) {
+                let size = self.finger_size(f) * TAB_SCALE;
+                let y = self.tab_y(si, h) - 0.2 - Self::foot(f);
+                if let Some(row) = self.finger_rows(f, size).first() {
+                    let w = Self::row_width(f, row, size);
+                    c.tweaked(tweak::rest(&f.tweak).as_ref(), Some((x, y)), |c| self.draw_finger_row(c, f, row, x - w / 2.0, y, size, true));
+                    x -= w + TAB_GAP;
+                }
+            }
+        }
+        let side_of = |f: &Finger| if lower && f.role == "pluck" && !f.forced { Side::Below } else { f.side };
+        let (gap, stack_gap) = (self.st.fingering.gap, self.st.fingering.stack_gap);
+        for up in [true, false] {
+            let side = if up { Side::Above } else { Side::Below };
+            let mut fingers: Vec<&Finger> = e.heads.iter().flat_map(|h| &h.fingers).filter(|f| f.diagram.is_none() && side_of(f) == side).collect();
+            // The highest note's on top, and the left hand nearest the staff.
+            if !up {
+                fingers.reverse();
+            }
+            fingers.sort_by_key(|f| f.role == "pluck");
+            let reach = fingers.iter().map(|f| self.finger_extent(f).0 / 2.0).fold(0.0, f64::max);
+            let mut edge = if up { c.top_over(cx - reach, cx + reach).min(-half) - gap } else { c.bottom_over(cx - reach, cx + reach).max(half) + gap };
+            for f in fingers {
+                edge = self.draw_finger_at(c, f, cx, edge, up) + if up { -stack_gap } else { stack_gap };
             }
         }
     }
