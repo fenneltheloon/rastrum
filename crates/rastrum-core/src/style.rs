@@ -197,6 +197,7 @@ style_group!(CautionaryStyle, "cautionary", "Cautionary accidentals", "Cautionar
     after_trill: String = s("show"); "A note after a trill whose interval introduced an accidental, at the trill's upper note."
     after_cue: String = s("show"); "A note of the part's own after a cue that introduced an accidental."
     written: String = s("show"); "A note written in the markup with the accidental the key signature already gives it (`fs` in D major, `bn` in C major), where no accidental is needed: writing it asks for a reminder. Applies under every duration rule."
+    tied: String = s("none"); "An altered note tied over a barline, on its first note in the new bar. The tie carries the accidental, so none is repeated by default. In parentheses it is for the tied note alone: a later note at that pitch in the bar shows its own. Applies under every duration rule."
     key_change: String = s("none"); "Notes in the bar after a change of key signature whose letter changed alteration (B♭ in E♭ major, then B in D major gets ♮)."
     mid_bar_key_change: String = s("none"); "Notes after a key change in the middle of a bar, to the end of the bar: on letters whose alteration the change altered, and on letters given another alteration by an accidental before the change (a key signature in the bar replaces the accidentals before it). Changes at a barline follow `cautionary.key-change`."
     restate_after_cancellation: bool = false; "When a key change prints cancellation naturals (to C major or an open key), also give the following notes of those letters a cautionary: in the style of `cautionary.key-change`, or in parentheses when that is `none`."
@@ -1533,6 +1534,7 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("cautionary.after-trill", CAUTION),
     ("cautionary.after-cue", CAUTION),
     ("cautionary.written", CAUTION),
+    ("cautionary.tied", CAUTION),
     ("cautionary.key-change", CAUTION),
     ("cautionary.mid-bar-key-change", CAUTION),
     ("cautionary.augmented-diminished", CAUTION),

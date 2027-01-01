@@ -5008,9 +5008,8 @@ impl<'a> Engraver<'a> {
                 let up = own.and_then(Tweak::above).unwrap_or(up);
                 let sign = if up { -1.0 } else { 1.0 };
                 // Incoming tie at the start of the system.
-                if e.tie_in && in_sys && e.measure == m_first && e.time == self.s.measures[m_first].start && ei > 0 {
-                    let prev = &v.events[ei - 1];
-                    if let Some(p) = prev.heads.iter().find(|p| p.written == h.written && p.tie).filter(|_| prev.measure < m_first) {
+                if in_sys && e.measure == m_first && e.time == self.s.measures[m_first].start {
+                    if let Some((prev, p)) = v.tied_from(ei, h).filter(|(prev, _)| prev.measure < m_first) {
                         // The end of the tie looks as its start does.
                         let own = prev.tie_tweak(p);
                         let own = own.as_deref();

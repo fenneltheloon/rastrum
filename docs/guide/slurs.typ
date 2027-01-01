@@ -15,6 +15,9 @@ barlines and system breaks are handled for you:
 Rastrum splits notes that cross a barline into tied notes. You can write a
 half note on beat 4, and it will be engraved as two tied quarters.
 
+The note a tie goes to prints no accidental, over a barline too. See
+#cross-link("/layout/accidentals.typ", reference: <tied-notes>)[Tied notes] to repeat it there.
+
 A `~` after a chord ties every note that continues in the next chord:
 
 ```rastrum
