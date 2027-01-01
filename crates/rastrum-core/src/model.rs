@@ -249,6 +249,10 @@ pub struct Head {
     /// The percussion instrument it was written as, by the first of its
     /// names in [`instruments::DRUMS`] or [`instruments::HAND_DRUMS`].
     pub drum: Option<&'static str>,
+    /// How its harmonic is played, once worked out (see `crate::harmonics`).
+    pub harm: Option<Box<crate::harmonics::Harmonic>>,
+    /// Written as a fret (`5v3`): its pitch is a place on a string.
+    pub from_tab: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -340,6 +344,8 @@ pub struct Event {
     pub stem: Option<Dir>,
     pub lyrics: Vec<Option<Lyric>>,
     pub graces: Vec<GraceNote>,
+    /// The sounding pitches of its harmonics, small and in brackets after it.
+    pub sounding: Vec<Head>,
     pub pedal: Option<bool>,
     /// Where the pedal mark is written.
     pub pedal_span: Span,
@@ -436,7 +442,7 @@ impl Event {
     /// in a slice of the score, without making it (see `layout::slice`).
     pub(crate) fn hash_as<H: std::hash::Hasher>(&self, in_measure: usize, in_bar: usize, in_tuplet: Option<usize>, until: impl Fn(usize) -> usize, state: &mut H) {
         use std::hash::Hash;
-        let Event { time, dur, log, dots, kind, heads, arts, techniques, trill_upper, trill_acc, dynamics, dynamic_spans, dyn_above, texts, finger_src, labels, chord_symbol, chord_span, chord_scope, tuplet: _, beam_start, beam_end, no_beam, auto_beam, beat_groups, stem, lyrics, graces, pedal, pedal_span, ottava, ottava_by_hand, ottava_span, ottava_scope, tie_in, tie_span, slur_spans, cue, cue_label, cue_end, measure: _, bar: _, harp_pedals, levers, drawbars, drawbar_spans, stop_jambs, cue_span, look, scope, tweaks, span } = self;
+        let Event { time, dur, log, dots, kind, heads, arts, techniques, trill_upper, trill_acc, dynamics, dynamic_spans, dyn_above, texts, finger_src, labels, chord_symbol, chord_span, chord_scope, tuplet: _, beam_start, beam_end, no_beam, auto_beam, beat_groups, stem, lyrics, graces, sounding, pedal, pedal_span, ottava, ottava_by_hand, ottava_span, ottava_scope, tie_in, tie_span, slur_spans, cue, cue_label, cue_end, measure: _, bar: _, harp_pedals, levers, drawbars, drawbar_spans, stop_jambs, cue_span, look, scope, tweaks, span } = self;
         time.hash(state);
         dur.hash(state);
         log.hash(state);
@@ -445,6 +451,7 @@ impl Event {
         heads.hash(state);
         arts.hash(state);
         techniques.hash(state);
+        sounding.hash(state);
         trill_upper.hash(state);
         trill_acc.hash(state);
         dynamics.hash(state);
@@ -540,6 +547,7 @@ impl Event {
             heads: vec![],
             arts: vec![],
             techniques: vec![],
+            sounding: vec![],
             trill_upper: None,
             trill_acc: None,
             dynamics: vec![],
@@ -1940,7 +1948,7 @@ pub(crate) fn assign_frets(voices: &mut [&mut Voice], fr: &Frets, prefs: FretPre
     let heads_at = |voices: &[&mut Voice], (vi, ei, gi): HeadsAt| -> Vec<(i32, Option<u8>)> {
         let e = &voices[vi].events[ei];
         let heads = gi.map_or(&e.heads, |gi| &e.graces[gi].heads);
-        heads.iter().map(|h| (h.pitch.semitones() - h.bent as i32, h.string)).collect()
+        heads.iter().map(|h| (h.harm.as_ref().map_or(h.pitch, |m| m.finger()).semitones() - h.bent as i32, h.string)).collect()
     };
     // Each moment's notes, and which note every head is: heads of the same
     // pitch in different voices are one note on one string.
@@ -2069,16 +2077,9 @@ fn bend_frets(v: &mut Voice) {
 /// artificial harmonic, and the fretted note before a pre-bend.
 fn add_technique_notes(v: &mut Voice) {
     for e in &mut v.events {
+        crate::harmonics::add_touched(e);
         for (t, _) in e.techniques.clone() {
             match t {
-                Technique::ArtificialHarmonic { touch } => {
-                    let steps = crate::parser::TOUCH_POINTS.iter().find(|p| p.0 == touch).map_or(7, |p| p.1);
-                    let added: Vec<Head> = e.heads.iter().map(|h| {
-                        let p = h.pitch.transpose(Interval::new(steps, touch as i32));
-                        Head { pitch: p, written: p, head: Notehead::DiamondOpen, look: ast::HeadLook { shape: None, color: h.look.color.clone(), tweak: None }, acc: None, fingers: vec![], finger_src: vec![], string: None, string_written: false, force: false, ask_cautionary: false, written_accidental: false, ..h.clone() }
-                    }).collect();
-                    e.heads.extend(added);
-                }
                 Technique::PreBend { quarters, .. } => {
                     let semis = quarters as i32 / 2;
                     let steps = (semis + 1) / 2;
@@ -2346,7 +2347,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 if let Some(d) = instruments::lookup_drum(name, lines) {
                     let pos = if lines == 2 { d.pos * 2 } else { d.pos };
                     let p = Pitch::from_diatonic(34 + pos, 0);
-                    heads.push(Head { pitch: p, written: p, pos, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, written_accidental: false, tie: spec.tie.is_some(), tie_tweak: spec.tie_tweak.clone(), head: d.head, string: None, fret: None, dead: false, finger_src: vec![], string_written: false, fingers: vec![], look: spec.look.clone(), acc: spec.acc.clone(), bent: 0, drum: Some(d.names[0]) });
+                    heads.push(Head { pitch: p, written: p, pos, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, written_accidental: false, tie: spec.tie.is_some(), tie_tweak: spec.tie_tweak.clone(), head: d.head, string: None, fret: None, dead: false, finger_src: vec![], string_written: false, fingers: vec![], look: spec.look.clone(), acc: spec.acc.clone(), bent: 0, drum: Some(d.names[0]), harm: None, from_tab: false });
                     continue;
                 }
             }
@@ -2359,7 +2360,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 }
                 let dead = fret.is_none();
                 let head = if dead { Notehead::X } else { Notehead::Normal };
-                heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, written_accidental: false, tie: spec.tie.is_some(), tie_tweak: spec.tie_tweak.clone(), head, string: Some(string), fret: None, dead, finger_src: spec.fingering.clone(), string_written: true, fingers: vec![], look: spec.look.clone(), acc: spec.acc.clone(), bent: 0, drum: None });
+                heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, written_accidental: false, tie: spec.tie.is_some(), tie_tweak: spec.tie_tweak.clone(), head, string: Some(string), fret: None, dead, finger_src: spec.fingering.clone(), string_written: true, fingers: vec![], look: spec.look.clone(), acc: spec.acc.clone(), bent: 0, drum: None, harm: None, from_tab: true });
                 continue;
             }
             // Pitches follow the concert key: in D major `f` is F♯, `fn` F♮.
@@ -2388,7 +2389,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     self.cx.warn(spec.span, format!("`s{n}` chooses a string, but {name} has no strings")).code(W0006).label("ignored");
                 }
             }
-            heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: spec.cautionary, force, written_accidental: spec.alter == Some(key_alter) && !self.cx.legacy_pitch, tie: spec.tie.is_some(), tie_tweak: spec.tie_tweak.clone(), head: Notehead::Normal, string: spec.string, fret: None, dead: false, finger_src: spec.fingering.clone(), string_written: spec.string.is_some(), fingers: vec![], look: spec.look.clone(), acc: spec.acc.clone(), bent: 0, drum: None });
+            heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: spec.cautionary, force, written_accidental: spec.alter == Some(key_alter) && !self.cx.legacy_pitch, tie: spec.tie.is_some(), tie_tweak: spec.tie_tweak.clone(), head: Notehead::Normal, string: spec.string, fret: None, dead: false, finger_src: spec.fingering.clone(), string_written: spec.string.is_some(), fingers: vec![], look: spec.look.clone(), acc: spec.acc.clone(), bent: 0, drum: None, harm: None, from_tab: false });
         }
         heads
     }
@@ -2830,7 +2831,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
             self.adjust_last(what, &tweak);
             return;
         }
-        let (inst, fretted) = (self.instrument().map(|i| i.id), self.fretted());
+        let inst = self.instrument().map(|i| i.id);
         let ev = &mut self.voice.events[idx];
         // What the adjustment of a mark without a record of its own is for.
         let obj = match &cmd {
@@ -2861,11 +2862,6 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     self.cx.warn(span, "a playing technique needs a note").code(W0024).label("on a rest");
                     return;
                 }
-                // Without `touch:`, where the instrument's players touch it.
-                let t = match t {
-                    Technique::ArtificialHarmonic { touch: 0 } => Technique::ArtificialHarmonic { touch: if fretted { 12 } else { 5 } },
-                    t => t,
-                };
                 ev.techniques.push((t, span));
             }
             Command::NoteLine { role, label, scope } => {
@@ -3847,6 +3843,7 @@ pub(crate) fn without_lyrics(st: &mut Staff) {
 pub(crate) fn fret_staff(cx: &mut Ctx, staff: &mut Staff, fr: &Frets, style: &Style) {
     let prefs = FretPrefs { max_span: style.tab.max_span.min(12) as u8, prefer_open: style.tab.prefer_open_strings };
     let shape = &style.noteheads.shape;
+    crate::harmonics::resolve(cx, staff, &|t| crate::harmonics::fretted_strings(fr, t).map(|s| (s, "instrument".to_string())), style);
     let mut voices: Vec<&mut Voice> = staff.voices.iter_mut().filter(|v| !v.cue).collect();
     let taken = assign_frets(&mut voices, fr, prefs, shape);
     for (vi, ei, hi) in taken {
@@ -4554,6 +4551,7 @@ fn split_at_barlines(v: &mut Voice, bars: &[Bar], cuts: &[Frac], pickup_values: 
                     piece.labels.clear();
                     piece.cue_end = false;
                     piece.graces.clear();
+                    piece.sounding.clear();
                     piece.harp_pedals = None;
                     piece.levers = None;
                     piece.drawbars.clear();

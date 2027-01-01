@@ -212,7 +212,7 @@ pub const ELEMENTS: &[Element] = &[
         ]),
     text("palm-mute", &["palm-mute"], "Palm muting, `#palm-mute[ … ]`: P.M. with its line. The style settings of playing techniques are the `techniques` group.").group("techniques"),
     text("let-ring", &["let-ring"], "*let ring* with its line, `#let-ring[ … ]`.").group("techniques").defaults("style: \"italic\""),
-    text("harmonic", &["harmonic"], "The text of pinch harmonics, P.H.").group("techniques"),
+    text("harmonic", &["harmonic"], "The text of pinch, touch and harp harmonics: P.H., T.H., H.H.").group("techniques"),
     text("bend", &["bend"], "The amounts of string bends (½, full).").group("techniques"),
     text("slide", &["slide"], "Text over slides, `#slide(text: \"gliss.\")`.").group("techniques").defaults("style: \"italic\""),
     text("slur-letter", &["slur-letter"], "H and P over slurs on tab staves (`tab.slur-letters`)."),

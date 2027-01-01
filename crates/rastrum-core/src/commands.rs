@@ -362,13 +362,16 @@ pub const COMMANDS: &[CommandDoc] = &[
     C::new(&["downbow"], "Techniques", Note, "Down-bow, above the staff (shorthand: `-d` after the note).", "c4 #downbow d-d e-u").params(ARTICULATION).music("notes").object(),
     C::new(&["retake"], "Techniques", Note, "Bow retake: a comma above the staff after the note, telling the player to lift the bow and start again from the same end.", "c4-d d #retake e-d f").music("notes").object(),
     C::new(&["harmonic", "flageolet"], "Techniques", Note,
-        "A harmonic. `natural` (the default) puts a circle over the note, and its fret in angle brackets on a tab staff, where the written note is the fret touched. `artificial` keeps the written note as the stopped one and adds an open diamond where the string is touched; on a tab staff the touched fret follows in parentheses. `pinch` prints P.H.",
-        "c4 #harmonic d #harmonic(artificial) e #harmonic(pinch) f")
+        "A harmonic on every note in the brackets, or on the note before it (shorthand: `c4 harmonic`). The written note is the one that sounds, and Rastrum works out how the instrument plays it: on an open string (a circle over the note), or by stopping a lower note and touching the string above it (an open diamond). A warning says when it cannot be played. `artificial`, `touch`, `pinch` and `harp` take the stopped note instead, and so does `touch:`. A fret in tab is the place touched. On a harp the note is the string plucked, which sounds an octave higher.",
+        "#harmonic[d''4 b''] #harmonic(artificial)[a,] #harmonic(touch: 5+7)[g,]")
         .params(&[
-            opt("kind", "natural | artificial | pinch", "The kind of harmonic. Default `natural`."),
-            named("touch", "3 | 4 | 5 | 7 | 9 | 12 | 19 | 24", "Artificial harmonics: how many semitones (frets) above the stopped note the string is touched. Default 12 on fretted instruments, 5 (a fourth) on others."),
+            opt("kind", "auto | natural | artificial | touch | pinch | harp", "`auto` (the default): however it can be played. `natural`: on an open string. `artificial`: above a stopped note. On fretted instruments, `touch` (touched after it is plucked, T.H.), `pinch` (P.H.) and `harp` (touched and plucked by one hand, H.H.)."),
+            named("touch", "semitones | fourth | fifth | … | a+b", "Where the string is touched, in semitones above the written open string or stopped note: `5` or `fourth`, `7` or `fifth`, `4` or `major-third`, `3` or `minor-third`, `12` or `octave`. Two places at once, `5+7`, make a double-node harmonic. Default for a stopped note: 12 on fretted instruments, 5 on others."),
+            named("partial", "2–12", "The partial that sounds: 2 is the octave, 3 the twelfth, 4 the second octave."),
+            named("note", "sounding | touched | stopped", "What the written note is, where it is not what the kind takes."),
+            named("sounding", "bool", "Print the pitch that sounds after the note, small and in parentheses. Default: `techniques.sounding-pitches`."),
             PLACEMENT,
-        ]).object(),
+        ]).music("notes").object(),
     C::new(&["slide", "gliss", "glissando"], "Techniques", Note,
         "A slide (glissando) to the next note: a line between the two, from notehead to notehead and from fret number to fret number. A slur over the two notes says that the second is not plucked. `in:` slides into the note from an unspecified pitch and `out:` away from it, with no second note.",
         "c4 #slide g' f( #gliss(wavy, text: \"gliss.\") d) | e2 #slide(in: below) g #slide(out: down)")

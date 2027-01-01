@@ -978,6 +978,31 @@ or let `#extension(auto)` place the changes in the rests.
 #part(double-bass)[ #extension(auto) d,2 r | c1 ]
 ```
 "##;
+W0028, "harmonic cannot be played", r##"The strings of the instrument in hand have no way to play this harmonic. A
+string sounds a harmonic only when it is touched at a node, a place that
+divides its length into equal parts: 12 semitones above the open string or the
+stopped note for the octave, 7 for the twelfth, 5 for the second octave, 4 or 9
+for the major third above that. Rastrum also checks that the note asked for is
+on an open string (`natural`), that some string can be stopped at the lower
+note, and that the hand can reach from there to the place it touches.
+
+There is no node eleven semitones up:
+
+```rastrum
+#part(violin)[ #harmonic(touch: 11)[a'1] ]
+```
+
+Write the note that sounds, and Rastrum finds how to play it:
+
+```rastrum
+#part(violin)[ #harmonic[a''1] ]
+```
+
+How far a hand reaches differs from player to player. The check goes by what is
+feasible on each instrument; `#set techniques(hand-reach: comfortable)` allows
+only what most hands do with ease, and `hand-reach: 110mm` is the reach of one
+player. `#set techniques(check-harmonics: off)` turns the check off.
+"##;
 I0001, "long score without a page size", r##"Unless a page size is set, the page fits the music, which is one long system.
 That suits a snippet, but a whole score (more than 16 bars with no system break)
 becomes a page too wide to read or print. Nothing is wrong with the
