@@ -575,7 +575,7 @@ impl PartWriter<'_> {
             let label = match l.role {
                 "palm-mute" => ts.palm_mute_text.clone(),
                 "let-ring" => ts.let_ring_text.clone(),
-                "harmonic" => ts.pinch_text.clone(),
+                "harmonic" => ts.harmonic_text(&l.label),
                 _ => l.label.clone(),
             };
             let (a, b) = (&v.events[l.start], &v.events[l.end]);

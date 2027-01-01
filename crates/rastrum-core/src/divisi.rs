@@ -467,6 +467,7 @@ fn split(st: &Staff, measures: &[Measure], style: &Style, warn: &mut dyn FnMut(S
                                         e.heads.push(h.clone());
                                     }
                                 }
+                                e.sounding.extend(other.sounding.iter().cloned());
                                 for t in &other.techniques {
                                     if !e.techniques.iter().any(|x| x.0 == t.0) {
                                         e.techniques.push(t.clone());

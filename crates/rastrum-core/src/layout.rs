@@ -377,6 +377,8 @@ struct Shape {
     /// edge of the column right of it (relative to the note origin).
     finger_left: f64,
     finger_right: f64,
+    /// Left edge of the brackets round the sounding pitches of harmonics.
+    sounding: f64,
     /// Left edge of the diamonds of a lever harp's changes, which go before
     /// everything else at the event (relative to its origin).
     levers: f64,
@@ -397,6 +399,9 @@ const GRACE_GAP: f64 = 0.45;
 
 /// How far ledger lines reach beyond a grace note's head.
 const GRACE_LEDGER: f64 = 0.2;
+
+/// Gap before the sounding pitch of a harmonic.
+const SOUNDING_GAP: f64 = 0.5;
 
 /// The grace notes before a note, from their left edge.
 struct GraceLayout {
@@ -1340,6 +1345,10 @@ impl<'a> Engraver<'a> {
             sh.finger_right = sh.right + 0.3;
             sh.right += frw + 0.3;
         }
+        if !e.sounding.is_empty() {
+            sh.sounding = sh.right + SOUNDING_GAP * k;
+            sh.right = sh.sounding + self.sounding_layout(e).1;
+        }
         let (tl, tr) = self.technique_room(e);
         sh.left += tl;
         sh.right += tr;
@@ -1404,6 +1413,57 @@ impl<'a> Engraver<'a> {
         }
         c.adjust(&mark, own.map(Tweak::rest).as_ref(), None);
         c.link_to(from, at, Drawn::HarpLevers);
+    }
+
+    /// The sounding pitches of an event's harmonics: how far their noteheads
+    /// are from the left edge, and the room for all of it.
+    fn sounding_layout(&self, e: &Event) -> (f64, f64) {
+        let ns = &self.st.notes;
+        let s = ns.grace_scale * Self::k(e);
+        let paren = |g: &str| glyph(g).width() * self.hs * s + 0.1 * s;
+        let acc = e.sounding.iter().filter(|h| h.accidental.is_some()).map(|h| acc_width(h, ns.accidental_scale * s) + ns.accidental_gap * s).fold(0.0, f64::max);
+        let head = paren("noteheadParenthesisLeft") + acc;
+        (head, head + self.head_w(3) * s + paren("noteheadParenthesisRight"))
+    }
+
+    /// Draw them: small and stemless, in brackets after the note (Gould,
+    /// "Indicating sounding pitches"), with an octave sign rather than many
+    /// ledger lines.
+    fn draw_sounding(&self, c: &mut Canvas, x: f64, e: &Event, top_line: i32) {
+        let ns = &self.st.notes;
+        let s = ns.grace_scale * Self::k(e);
+        let (hs, w) = (self.hs * s, self.head_w(3) * s);
+        let (head, _) = self.sounding_layout(e);
+        let hx = x + head;
+        let high = e.sounding.iter().map(|h| h.pos).max().unwrap_or(0);
+        let octaves = (0..2).find(|o| high - 7 * o <= top_line + 7).unwrap_or(2);
+        let acc_color = Style::color(&self.st.accidentals.color);
+        for h in &e.sounding {
+            let h = &crate::model::Head { pos: h.pos - 7 * octaves, ..h.clone() };
+            let y = ypos(h.pos);
+            for p in (top_line + 2..=h.pos.abs()).step_by(2) {
+                let y = ypos(if h.pos > 0 { p } else { -p });
+                c.in_color(self.staff_color(), |c| c.line(hx - GRACE_LEDGER, y, hx + w + GRACE_LEDGER, y, self.st.staves.ledger_line_thickness));
+            }
+            let mut left = hx;
+            if h.accidental.is_some() {
+                let asc = ns.accidental_scale * s;
+                left -= acc_width(h, asc) + ns.accidental_gap * s;
+                c.in_color(acc_color.clone(), |c| draw_accidental(c, h, left + acc_lead(h, asc), asc));
+            }
+            c.in_color(self.head_color(e, h), |c| {
+                c.glyph_scaled(head_glyph(3, Notehead::Normal), hx, y, hs, hs);
+                let pl = glyph("noteheadParenthesisLeft");
+                c.glyph_scaled(pl.name, left - 0.1 * s - pl.bbox[2] * hs, y, hs, hs);
+                let pr = glyph("noteheadParenthesisRight");
+                c.glyph_scaled(pr.name, hx + w + 0.1 * s - pr.bbox[0] * hs, y, hs, hs);
+            });
+        }
+        if let Some(sign) = [None, Some("ottavaAlta"), Some("quindicesimaAlta")][octaves as usize] {
+            let g = glyph(sign);
+            let y = ypos((high - 7 * octaves).max(top_line)) - 1.0;
+            c.glyph_scaled(sign, hx + w / 2.0 - g.width() * s / 2.0, y, s, s);
+        }
     }
 
     /// Where the grace notes before a note go.
@@ -4326,6 +4386,9 @@ impl<'a> Engraver<'a> {
         }
         if !e.graces.is_empty() {
             self.draw_graces(c, x, e, sh, top_line);
+        }
+        if !e.sounding.is_empty() {
+            self.draw_sounding(c, x + sh.sounding, e, top_line);
         }
         self.draw_articulations(c, x, w, e, sh, si, false, tip);
     }
@@ -7437,7 +7500,7 @@ mod tests {
         ("bellows-open", "c4 #bellows-open(@) d2."),
         ("bellows-close", "c4 #bellows-close(@) d2."),
         ("retake", "c4 #retake(@) d2."),
-        ("harmonic", "c4 #harmonic(@) d2."),
+        ("harmonic", "g4 #harmonic(@) d2."),
         ("open", "c4 #open(@) d2."),
         ("stopped", "c4 #stopped(@) d2."),
         ("snap", "c4 #snap(@) d2."),

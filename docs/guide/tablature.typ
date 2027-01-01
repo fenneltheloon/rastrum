@@ -196,13 +196,16 @@ and drawn on both staves. A slur on a tab staff is a hammer-on or a pull-off:
   [`#bend(1/2)` `#prebend(1)`],
   [curve with the amount; small note in parentheses],
   [arrow with the amount],
-  [`#harmonic`],
-  [circle over the note],
+  [`#harmonic[ … ]`],
+  [diamond where the string is touched, and the pitch that sounds],
   [fret in angle brackets, `<12>`],
-  [`#harmonic(artificial)`],
+  [`#harmonic(artificial)[ … ]`],
   [open diamond where the string is touched],
   [stopped fret, then the touched one: `5(17)`],
-  [`#harmonic(pinch)`],
+  [`#harmonic(touch)[ … ]` `#harmonic(harp)[ … ]`],
+  [the same],
+  [the same, with T.H. or H.H.],
+  [`#harmonic(pinch)[ … ]`],
   [],
   [P.H.],
   [`#vibrato` `#vibrato(wide)[ … ]`],
@@ -227,7 +230,7 @@ can be `on` or `off` to change that.
 ```rastrum
 #time(4/4)
 #part(guitar)[ #tab(show: tab)
-  #tuplet(3)[ 5v3 8 7v3 5v3 ] 7v3 4 #slide(out: down) 12v2 #harmonic 5v3 fermata #vibrato |.
+  #tuplet(3)[ 5v3 8 7v3 5v3 ] 7v3 4 #slide(out: down) 12v2 harmonic 5v3 fermata #vibrato |.
 ]
 ```
 
@@ -259,18 +262,35 @@ string is bent already.
 
 == Harmonics
 <harmonics>
-For a natural harmonic, write the note at the fret touched. For an artificial
-one, write the stopped note; `touch:` says how many frets higher the other
-finger touches the string, 12 unless you say otherwise.
+A fret inside `#harmonic[ … ]` is the place where the open string is touched. A
+pitch is the note that sounds, and Rastrum finds the string and the fret.
 
 ```rastrum
 #time(4/4)
-#part(guitar)[ 12v2 4 #harmonic 7v3 #harmonic 5v3 #harmonic(artificial) 5v3 #harmonic(artificial, touch: 7) | 5v3 1 #harmonic(pinch) |. ]
+#part(guitar)[ #harmonic[12v2 4 7v3 5v1 4v4] | #harmonic[e'4 b' g a] |. ]
+```
+
+For the other kinds write the stopped note. `touch:` says how many frets higher
+the string is touched, 12 unless you say otherwise.
+
+- `artificial`: the string is touched while it is plucked.
+- `touch` (T.H.): the note is plucked, then touched.
+- `harp` (H.H.): one hand touches and plucks the string.
+- `pinch` (P.H.): the thumb touches the string as the plectrum leaves it. Give the
+  `partial:` to print the pitch that sounds.
+
+```rastrum
+#time(4/4)
+#part(guitar)[ #harmonic(artificial)[5v3 4] #harmonic(artificial, touch: 7)[5v3] #harmonic(touch)[5v3 7v3] | #harmonic(harp)[5v2 4 7v2] #harmonic(pinch, partial: 4)[5v3 2] |. ]
 ```
 
 `tab.natural-harmonics` and `tab.artificial-harmonics` choose how the touched
-fret is written. Slides, vibrato, artificial harmonics and open ties work for
-every instrument, see #cross-link("/guide/articulations.typ", reference: <slides-and-vibrato>)[Slides, vibrato and harmonics].
+fret is written, and `techniques.touch-text`, `harp-text` and `pinch-text` the
+labels. A fret with no node, such as 11, gets a warning. For how the fingering is
+worked out, two nodes at once and the pitches in parentheses, see
+#cross-link("/guide/articulations.typ", reference: <harmonics>)[Harmonics]. Slides,
+vibrato and open ties work for every instrument, see
+#cross-link("/guide/articulations.typ", reference: <slides-and-vibrato>)[Slides and vibrato].
 
 = Two voices
 <two-voices>

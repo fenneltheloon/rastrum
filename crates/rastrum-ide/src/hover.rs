@@ -132,6 +132,9 @@ pub fn event_doc(e: &EventInfo) -> String {
     if !e.written.is_empty() {
         s.push_str(&format!(" · written {}", e.written.join(" ")));
     }
+    for h in &e.harmonics {
+        s.push_str(&format!("\n\nharmonic: {h}"));
+    }
     s.push_str(&format!("\n\nbar {}, beat {} · `@{}`", e.bar, e.beat, e.part));
     if e.staff > 1 || e.voice > 1 {
         s.push_str(&format!(", staff {}, voice {}", e.staff, e.voice));

@@ -829,3 +829,44 @@ Harmonica holes and accordion buttons
       (note)
       (attachment
         (dynamic)))))
+
+========================================
+Harmonics
+========================================
+
+#part(violin)[ #harmonic[c4 g] #harmonic(touch: 5+7)[g] #harmonic(artificial, note: sounding)[e] a harmonic ]
+
+----------------------------------------
+
+(source_file
+  (command
+    (command_name)
+    (arguments
+      (word))
+    (body
+      (command
+        (command_name)
+        (body
+          (note)
+          (note)))
+      (command
+        (command_name)
+        (arguments
+          (named_argument
+            (argument_name)
+            (number))
+          (operator)
+          (number))
+        (body
+          (note)))
+      (command
+        (command_name)
+        (arguments
+          (word)
+          (named_argument
+            (argument_name)
+            (word)))
+        (body
+          (note)))
+      (note)
+      (word))))

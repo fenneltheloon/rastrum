@@ -4,8 +4,8 @@
 use std::collections::{BTreeMap, HashMap};
 
 use super::order::Stretch;
-use crate::ast::{Articulation, DynPlace, Technique, TempoSpec};
-use crate::instruments::{Family, Notehead};
+use crate::ast::{Articulation, DynPlace, TempoSpec};
+use crate::instruments::Family;
 use crate::model::{dur_value, EvKind, Event, Head, Mark, Part, Score, Staff, TimeSig, Voice};
 use crate::musicxml::sounds;
 use crate::musicxml::text::plain;
@@ -572,18 +572,11 @@ impl<'a> Player<'a> {
             let own = h.drum.and_then(|d| sounds::drum(inst, d)).map(|d| d.1);
             return Some((own.or_else(|| sounds::of(inst))?.key? as i32, true));
         }
-        let touch = e.techniques.iter().find_map(|t| if let Technique::ArtificialHarmonic { touch } = t.0 { Some(touch) } else { None });
-        let harmonic = match touch {
-            Some(_) if h.head == Notehead::DiamondOpen => return None,
-            // The partial that sounds where the string is touched.
-            Some(3) => 31,
-            Some(4 | 9 | 16) => 28,
-            Some(5) => 24,
-            Some(7 | 19) => 19,
-            Some(12) => 12,
-            _ => 0,
-        };
-        Some((h.pitch.semitones() + harmonic, false))
+        match &h.harm {
+            Some(m) if m.extra => None,
+            Some(m) => Some((m.sounding.semitones(), false)),
+            None => Some((h.pitch.semitones(), false)),
+        }
     }
 
     /// The programs of the instruments the player takes up. String players

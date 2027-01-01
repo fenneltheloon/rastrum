@@ -102,7 +102,7 @@ fn ossia_staff(st: &Staff, ids: &[usize], above: bool, style: &Style) -> Staff {
         for v in &mut o.voices {
             for e in &mut v.events {
                 let middle = clef_at(e.time).info().middle;
-                for h in e.heads.iter_mut().chain(e.graces.iter_mut().flat_map(|g| g.heads.iter_mut())) {
+                for h in e.heads.iter_mut().chain(e.graces.iter_mut().flat_map(|g| g.heads.iter_mut())).chain(&mut e.sounding) {
                     h.pos = h.written.diatonic() - middle;
                 }
                 e.heads.sort_by_key(|h| (h.pos, h.written.alter));
