@@ -104,8 +104,8 @@ impl<'a> Engraver<'a> {
             None if sh.shared || beam.iter().any(|&i| self.shapes[si][vi][i].shared) => {
                 if self.upper(si, vi, e.measure) { Dir::Up } else { Dir::Down }
             }
-            None if self.st.tab.stem_direction == "down" => Dir::Down,
-            None => Dir::Up,
+            // (`notes.stem` is for staves with noteheads.)
+            None => e.look.stem.as_deref().and_then(Dir::named).or_else(|| Dir::named(&self.st.tab.stem_direction)).unwrap_or(Dir::Up),
         }
     }
 

@@ -560,21 +560,20 @@ pub const COMMANDS: &[CommandDoc] = &[
     C::new(&["transpose"], "Structure", TopLevel, "Engrave transposing instruments at written pitch (default) or concert pitch.", "#transpose(concert)")
         .params(&[req("pitch", "written | concert", "`written` (default) or `concert`.")]),
     // ── Voices and beams ──
-    C::new(&["stem"], "Voices and beams", Here,
-        "Stem direction from here on: `#stem(up)`. With music in brackets it is about the stems of that music only, and takes the options every object takes: `#stem(down)[ c4 d ]`, `#stem(length: 5)[c4]`.",
-        "#stem(up) c4 d #stem(auto) e #stem(down, length: 5)[f]")
+    C::new(&["stem"], "Notes", Here,
+        "Adjust the stems of the notes in the brackets: `#stem(length: 5)[c4]`. Their direction is an option of the note, `#note(stem: up)[c4]`, or a set rule from there on, `#set note(stem: up)`.",
+        "c4 #stem(length: 5)[d] #stem(color: red)[ e f ]")
         .params(&[
-            opt("direction", "up | down | auto", "`auto` restores the default."),
             own("length", "number", "Its length from the notehead, in staff spaces. An octave (3.5) is the normal length."),
         ])
         .music("notes")
         .object(),
-    C::new(&["stemup", "voiceOne"], "Voices and beams", Here, "Shorthand for `#stem(up)`.", "#stemup c4 d e f"),
-    C::new(&["stemdown", "voiceTwo"], "Voices and beams", Here, "Shorthand for `#stem(down)`.", "#stemdown c4 d e f"),
-    C::new(&["stemauto", "oneVoice"], "Voices and beams", Here, "Shorthand for `#stem(auto)`.", "#stemup c4 d #stemauto e f"),
     C::new(&["note"], "Notes", Here,
-        "Adjust each note and chord in the brackets, with its stem, flag, accidentals, dots and marks: `#note(color: red)[c4]`. A scaled note is drawn as a cue-sized one is, its stem and beams with it.",
-        "c4 #note(color: red)[d] #note(scale: 0.8, opacity: 60%)[ e f ]").music("notes").object(),
+        "Adjust each note and chord in the brackets, with its stem, flag, accidentals, dots and marks: `#note(color: red)[c4]`. A scaled note is drawn as a cue-sized one is, its stem and beams with it. `stem` is the direction of their stems; `#set note(stem: up)` sets it from there on, to the end of the block.",
+        "c4 #note(color: red)[d] #note(scale: 0.8, opacity: 60%)[ e f ] | #note(stem: up)[ c' d ] #set note(stem: down) e, f")
+        .params(&[own("stem", "up | down | auto", "Stem direction; `auto` is the usual one. Overrides `notes.stem`.")])
+        .music("notes")
+        .object(),
     C::new(&["rest"], "Notes", Here,
         "Adjust each rest in the brackets, bar rests and bar repeats included: `#rest(dy: -1)[r4]`.",
         "c4 #rest(dy: -1)[r] d #rest(color: gray)[r]").music("rests").object(),
@@ -1019,7 +1018,15 @@ pub fn all_names() -> impl Iterator<Item = &'static str> {
 /// Commands that had another name in an earlier release: the old one and the
 /// new one. The old name is an error with one fix, which the editors offer and
 /// `rastrum migrate` applies.
-const RENAMED: &[(&str, &str)] = &[("time", "meter")];
+const RENAMED: &[(&str, &str)] = &[
+    ("time", "meter"),
+    ("stemup", "set note(stem: up)"),
+    ("voiceOne", "set note(stem: up)"),
+    ("stemdown", "set note(stem: down)"),
+    ("voiceTwo", "set note(stem: down)"),
+    ("stemauto", "set note(stem: auto)"),
+    ("oneVoice", "set note(stem: auto)"),
+];
 
 /// What the command that was once called `name` is called now.
 pub fn renamed(name: &str) -> Option<&'static str> {
@@ -1084,9 +1091,13 @@ mod tests {
     #[test]
     fn an_old_name_suggests_the_new_one() {
         for (old, now) in RENAMED {
-            assert!(!is_command(old) && is_command(now), "#{old}");
+            assert!(!is_command(old) && is_command(now.split(' ').next().unwrap()), "#{old}");
             // (Even with a variable of a similar name.)
-            let src = format!("#let {old}s-x = [ c4 ]\n#{old}(3/4)\n#part(flute)[ c2. | #{old}(3/4) c ]");
+            let src = if *old == "time" {
+                format!("#let {old}s-x = [ c4 ]\n#{old}(3/4)\n#part(flute)[ c2. | #{old}(3/4) c ]")
+            } else {
+                format!("#let {old}s-x = [ c4 ]\n#part(flute)[ c2 #{old} c | #{old} c1 ]")
+            };
             let (_, diags, _) = crate::parser::parse(&src);
             assert_eq!(diags.len(), 2, "{diags:?}");
             for d in &diags {

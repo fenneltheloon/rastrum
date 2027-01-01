@@ -156,7 +156,7 @@ style_group!(SystemDividerStyle, "system-dividers", "System dividers", "The pair
     length: String = s("normal"); "Length of the strokes: `normal`, `long` or `extra-long`."
 });
 
-style_group!(NoteStyle, "notes", "Notes", "Noteheads, stems, dots, accidentals and voices." {
+style_group!(NoteStyle, "notes", "Notes", "Noteheads, stems, dots, accidentals and voices. A set rule may also name it as the command is, `#set note(stem: up)`." {
     notehead_scale: f64 = 1.08; "Size of noteheads relative to the font's design size (1.0 = exactly one staff space tall). Slash noteheads keep the font's size, so their ends sit on the staff lines."
     stem_thickness: f64 = 0.12; "Stem thickness."
     stem_length: f64 = 3.5; "Normal stem length, measured from the notehead centre."
@@ -168,6 +168,7 @@ style_group!(NoteStyle, "notes", "Notes", "Noteheads, stems, dots, accidentals a
     voice_offset: bool = true; "Offset noteheads of different voices horizontally when they would collide (seconds, crossing voices, unisons of different note values)."
     rest_avoidance: bool = true; "Move rests of one voice vertically out of the way of another voice's notes."
     color: String = s("auto"); "Colour of notes and rests: noteheads, stems, flags, dots and accidentals, unless `noteheads.color` or `accidentals.color` says otherwise. A Typst colour: `red`, `rgb(\"#c00\")`, `luma(40%)`; `auto` is black. Also set in music, from there on: `#set notes(color: blue)`."
+    stem: String = s("auto"); "Stem direction: `up`, `down` or `auto` (away from the middle line: down from it, up below it). Where two voices sound together, the upper one's stems go up and the lower one's down. Also set in music, from there on to the end of the block it is in: `#set note(stem: up)`; written inside a voice, it wins over the voice's own direction. Tab staves have a setting of their own, `tab.stem-direction`."
 });
 style_group!(NoteheadStyle, "noteheads", "Noteheads", "The shape and colour of noteheads, shape notes and note names in noteheads. Each setting can also be set in music, from there on to the end of the block it is in (`#set noteheads(shape: diamond)`), and `#notehead(…)` changes one note or a passage. Percussion staves keep their instruments' noteheads." {
     shape: String = s("normal"); "The shape of every notehead: `normal`, `x` (also `cross`), `circle-x`, `diamond` (also `harmonic`), `triangle`, `triangle-down`, `slash`, `square`, `plus` or `circled`. Wins over `shape-notes` and `names`."
@@ -1419,6 +1420,7 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("tab.artificial-harmonics", &["parentheses", "angle-brackets", "hide"]),
     ("techniques.staves", &["tab", "notation", "both"]),
     ("techniques.slide-style", &["straight", "wavy"]),
+    ("notes.stem", &["auto", "up", "down"]),
     ("tab.stem-direction", &["up", "down"]),
     ("tab.stem-end", &["outside-staff", "outermost-note", "innermost-note"]),
     ("tab.stem-enclosure-align", &["edge", "centered"]),

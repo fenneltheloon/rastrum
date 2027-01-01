@@ -287,6 +287,12 @@ pub fn hidden(rules: &[Rule]) -> Vec<String> {
 /// Other names of elements, as their commands have: `#rehearsal` is `#mark`.
 pub const ALIASES: &[(&str, &str)] = &[("rehearsal", "mark"), ("ending", "volta"), ("tablature", "tab"), ("chord-symbol", "chords"), ("numeral", "numerals"), ("figures", "figured-bass"), ("finger", "fingering"), ("names", "instrument-name")];
 
+/// The style group a rule names: `#set note(…)`, as the command is, is
+/// `#set notes(…)`.
+pub fn group_named(name: &str) -> &str {
+    if name == "note" { "notes" } else { name }
+}
+
 /// The element a rule names, by its name or an alias.
 pub fn element(name: &str) -> Option<&'static Element> {
     let name = ALIASES.iter().find(|(a, _)| *a == name).map_or(name, |(_, n)| n);
@@ -306,7 +312,7 @@ pub fn all_names() -> Vec<&'static str> {
             v.push(g);
         }
     }
-    v.extend(["info", "notation", "engraving", "score", "part"]);
+    v.extend(["note", "info", "notation", "engraving", "score", "part"]);
     v
 }
 

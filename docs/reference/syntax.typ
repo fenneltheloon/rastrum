@@ -109,6 +109,8 @@ Each line is explained in full on the page it links to, or in the guide.
   [a note's notehead shape or colour, one chord pitch's, a passage's, see #cross-link("/guide/noteheads.typ")[Noteheads]],
   [`#set noteheads(shape-notes: four)` `#set notes(color: blue)`],
   [how notes look, also in music to the end of the block: shape, shape notes, names in heads, colour],
+  [`#note(stem: up)[ c4 d ]` `#set note(stem: down)`],
+  [stem direction (`up`, `down` or `auto`) of some notes, or from here on, see #cross-link("/guide/adjusting.typ", reference: <stem-direction>)[stem direction]],
 )
 
 == Slurs, ties, beams and tuplets
