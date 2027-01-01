@@ -346,6 +346,8 @@ pub struct Event {
     pub graces: Vec<GraceNote>,
     /// The sounding pitches of its harmonics, small and in brackets after it.
     pub sounding: Vec<Head>,
+    /// The brackets before it that show which hand takes its notes.
+    pub hands: Vec<HandBracket>,
     pub pedal: Option<bool>,
     /// Where the pedal mark is written.
     pub pedal_span: Span,
@@ -442,7 +444,7 @@ impl Event {
     /// in a slice of the score, without making it (see `layout::slice`).
     pub(crate) fn hash_as<H: std::hash::Hasher>(&self, in_measure: usize, in_bar: usize, in_tuplet: Option<usize>, until: impl Fn(usize) -> usize, state: &mut H) {
         use std::hash::Hash;
-        let Event { time, dur, log, dots, kind, heads, arts, techniques, trill_upper, trill_acc, dynamics, dynamic_spans, dyn_above, texts, finger_src, labels, chord_symbol, chord_span, chord_scope, tuplet: _, beam_start, beam_end, no_beam, auto_beam, beat_groups, stem, lyrics, graces, sounding, pedal, pedal_span, ottava, ottava_by_hand, ottava_span, ottava_scope, tie_in, tie_span, slur_spans, cue, cue_label, cue_end, measure: _, bar: _, harp_pedals, levers, drawbars, drawbar_spans, stop_jambs, cue_span, look, scope, tweaks, span } = self;
+        let Event { time, dur, log, dots, kind, heads, arts, techniques, trill_upper, trill_acc, dynamics, dynamic_spans, dyn_above, texts, finger_src, labels, chord_symbol, chord_span, chord_scope, tuplet: _, beam_start, beam_end, no_beam, auto_beam, beat_groups, stem, lyrics, graces, sounding, hands, pedal, pedal_span, ottava, ottava_by_hand, ottava_span, ottava_scope, tie_in, tie_span, slur_spans, cue, cue_label, cue_end, measure: _, bar: _, harp_pedals, levers, drawbars, drawbar_spans, stop_jambs, cue_span, look, scope, tweaks, span } = self;
         time.hash(state);
         dur.hash(state);
         log.hash(state);
@@ -452,6 +454,7 @@ impl Event {
         arts.hash(state);
         techniques.hash(state);
         sounding.hash(state);
+        hands.hash(state);
         trill_upper.hash(state);
         trill_acc.hash(state);
         dynamics.hash(state);
@@ -548,6 +551,7 @@ impl Event {
             arts: vec![],
             techniques: vec![],
             sounding: vec![],
+            hands: vec![],
             trill_upper: None,
             trill_acc: None,
             dynamics: vec![],
@@ -1808,6 +1812,35 @@ pub(crate) fn capo_interval(fret: u8) -> Interval {
     Interval::new(STEPS[(f % 12) as usize] + 7 * (f / 12), f)
 }
 
+/// A bracket that shows which hand takes the notes of a chord.
+#[derive(Clone, Debug, Hash)]
+pub struct HandBracket {
+    pub right: bool,
+    /// How many of its notes: from the top for the right hand, and from the
+    /// bottom for the left. None: all.
+    notes: Option<usize>,
+    pub tweak: Tw,
+}
+
+impl HandBracket {
+    /// From the mark as written: `right`, `left 2`.
+    fn read(m: Markup) -> HandBracket {
+        HandBracket { right: m.text.starts_with("right"), notes: m.text.split_once(' ').and_then(|n| n.1.parse().ok()), tweak: m.tweak }
+    }
+
+    /// The staff positions of the lowest and highest notes it takes among the
+    /// heads of a chord, and of the nearest one it leaves to the other hand.
+    pub fn reach(&self, heads: &[Head]) -> Option<(i32, i32, Option<i32>)> {
+        let mut all: Vec<i32> = heads.iter().map(|h| h.pos).collect();
+        all.sort();
+        let n = self.notes.unwrap_or(all.len()).min(all.len());
+        let cut = if self.right { all.len() - n } else { n };
+        let (below, above) = all.split_at(cut);
+        let (taken, other) = if self.right { (above, below.last()) } else { (below, above.first()) };
+        Some((*taken.first()?, *taken.last()?, other.copied()))
+    }
+}
+
 /// Read every fingering for the instrument that plays it (see
 /// [`crate::fingering`]), add string numbers, and word position, hand, sul
 /// and barré labels.
@@ -1835,10 +1868,17 @@ fn read_fingerings(cx: &mut Ctx, parts: &[Part], staves: &mut [Staff], style: &S
                     let chosen = Kind::chosen(&e.look, style);
                     let kind = chosen.unwrap_or_else(|| Kind::of(inst, crate::fretted::is_fretted(inst.id)).on_staff(inst, k, n));
                     let fcx = Context { kind, style, staff: k, staves: n, has_tab, on_tab, instrument: chosen.map_or(inst.name, Kind::chosen_name), inst };
+                    if style.hand.labels == "bracket" && !on_tab && e.kind == EvKind::Note {
+                        let (hands, texts) = std::mem::take(&mut e.texts).into_iter().partition(|m| m.role == "hand");
+                        e.texts = texts;
+                        if !hidden.iter().any(|x| x == "hand") {
+                            e.hands = hands.into_iter().map(HandBracket::read).collect();
+                        }
+                    }
                     for m in e.texts.iter_mut() {
                         match m.role {
                             "position" => m.text = fg::position_label(&m.text, style),
-                            "hand" => m.text = fg::hand_label(m.text == "right", style),
+                            "hand" => m.text = fg::hand_label(m.text.starts_with("right"), style),
                             _ => {}
                         }
                     }
@@ -2922,8 +2962,10 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     ev.adjust(Obj::Event, &slash.within(&look.tweak.map(|t| *t).unwrap_or_default()));
                 }
             }
-            Command::Hand { right, scope } => {
-                ev.texts.push(Markup { text: if right { "right" } else { "left" }.into(), role: "hand", scope, span: ast::Written(span), tweak, ..Markup::default() });
+            Command::Hand { right, notes, scope } => {
+                // `read_fingerings` prints it.
+                let text = format!("{}{}", if right { "right" } else { "left" }, notes.map_or(String::new(), |n| format!(" {n}")));
+                ev.texts.push(Markup { text, role: "hand", scope, span: ast::Written(span), tweak, ..Markup::default() });
             }
             Command::Pedal => (ev.pedal, ev.pedal_span) = (Some(true), span),
             Command::PedalUp => (ev.pedal, ev.pedal_span) = (Some(false), span),
@@ -4557,6 +4599,7 @@ fn split_at_barlines(v: &mut Voice, bars: &[Bar], cuts: &[Frac], pickup_values: 
                     piece.cue_end = false;
                     piece.graces.clear();
                     piece.sounding.clear();
+                    piece.hands.clear();
                     piece.harp_pedals = None;
                     piece.levers = None;
                     piece.drawbars.clear();

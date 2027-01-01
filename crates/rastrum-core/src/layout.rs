@@ -377,6 +377,8 @@ struct Shape {
     /// edge of the column right of it (relative to the note origin).
     finger_left: f64,
     finger_right: f64,
+    /// Left edge of the brackets of `rh` and `lh`, where there are any.
+    hands: Option<f64>,
     /// Left edge of the brackets round the sounding pitches of harmonics.
     sounding: f64,
     /// Left edge of the diamonds of a lever harp's changes, which go before
@@ -399,6 +401,12 @@ const GRACE_GAP: f64 = 0.45;
 
 /// How far ledger lines reach beyond a grace note's head.
 const GRACE_LEDGER: f64 = 0.2;
+
+/// Room between the bracket of a hand and the notes, accidentals and
+/// fingerings it stands before.
+const HAND_GAP: f64 = 0.2;
+/// How far its hook is from the middle of the note it starts at.
+const HAND_PAD: f64 = 0.75;
 
 /// Gap before the sounding pitch of a harmonic.
 const SOUNDING_GAP: f64 = 0.5;
@@ -1321,6 +1329,11 @@ impl<'a> Engraver<'a> {
         if flw > 0.0 {
             sh.finger_left = -left - 0.3;
             left += flw + 0.3;
+        }
+        if !e.hands.is_empty() {
+            let hs = &self.st.hand;
+            sh.hands = Some(-left - HAND_GAP - hs.bracket_hook);
+            left += HAND_GAP + hs.bracket_hook + hs.bracket_thickness / 2.0;
         }
         // A line before a fingering over or under the note.
         left = left.max(self.shift_room(e) - w / 2.0);
@@ -4390,7 +4403,31 @@ impl<'a> Engraver<'a> {
         if !e.sounding.is_empty() {
             self.draw_sounding(c, x + sh.sounding, e, top_line);
         }
+        if let Some(hx) = sh.hands {
+            self.draw_hands(c, x + hx, e);
+        }
         self.draw_articulations(c, x, w, e, sh, si, false, tip);
+    }
+
+    /// Draw the brackets of the hands that take a chord's notes, `x` their
+    /// upright: for the right hand from the lowest note up, for the left from
+    /// the highest down (Gould, p. 305).
+    fn draw_hands(&self, c: &mut Canvas, x: f64, e: &Event) {
+        let hs = &self.st.hand;
+        for hand in &e.hands {
+            let Some((low, high, other)) = hand.reach(&e.heads) else { continue };
+            // Off the staff line at the edge of a note in a space, and short
+            // of halfway to the nearest note of the other hand.
+            let pad = other.map_or(HAND_PAD, |o| HAND_PAD.min(f64::from((o - if hand.right { low } else { high }).abs()) / 4.0 - 0.1));
+            let (bottom, top) = (ypos(low) + if hand.right { pad } else { 0.5 }, ypos(high) - if hand.right { 0.5 } else { pad });
+            let length = (bottom - top).max(hs.bracket_length * Self::k(e));
+            let (hook, end) = if hand.right { (bottom, bottom - length) } else { (top, top + length) };
+            c.tweaked(tweak::rest(&hand.tweak).as_ref(), Some((x, hook)), |c| {
+                let t = hs.bracket_thickness;
+                c.line(x, if hand.right { hook + t / 2.0 } else { hook - t / 2.0 }, x, end, t);
+                c.line(x, hook, x + hs.bracket_hook, hook, t);
+            });
+        }
     }
 
     fn draw_graces(&self, c: &mut Canvas, x: f64, e: &Event, sh: &Shape, top_line: i32) {
@@ -4416,6 +4453,9 @@ impl<'a> Engraver<'a> {
         let flw = self.finger_left_width(e);
         if flw > 0.0 {
             main_left = main_left.min(sh.finger_left - flw);
+        }
+        if let Some(hx) = sh.hands {
+            main_left = main_left.min(hx - self.st.hand.bracket_thickness / 2.0);
         }
         let gx0 = x + main_left - gl.width;
         let acc_color = Style::color(&self.st.accidentals.color);

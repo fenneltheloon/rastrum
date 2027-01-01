@@ -533,6 +533,11 @@ impl PartWriter<'_> {
         if self.linked_tab(st) {
             return;
         }
+        for h in e.hands.iter().filter(|h| !hidden(h.tweak.as_deref())) {
+            // MusicXML has no bracket for a hand, but a name for its sign.
+            let (glyph, words) = if h.right { ("keyboardPlayWithRH", "r.h.") } else { ("keyboardPlayWithLH", "l.h.") };
+            n.technical.leaf("other-technical", &[("smufl", glyph)], words);
+        }
         for a in &e.arts {
             let t = e.tweak(Obj::Art(*a));
             if hidden(t) {

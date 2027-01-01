@@ -713,10 +713,15 @@ pub const COMMANDS: &[CommandDoc] = &[
             named("direction", "auto | vertical | horizontal", "How the holes run. Overrides `fingering-diagram.direction`."),
             named("placement", "above | below", "The side of the staff; also set by a `^` or `_` prefix. Overrides `fingering-diagram.placement`."),
         ]).object(),
-    C::new(&["rh"], "Fingering", Note, "Right hand: prints r.h. (or the `hand` element's labels) at the preceding note. Usually written bare, `c4 rh`.", "c4 rh d e #rh f").object(),
-    C::new(&["lh"], "Fingering", Note, "Left hand: prints l.h. (or the `hand` element's labels) at the preceding note. Usually written bare, `c4 lh`.", "c4 lh d e #lh f").object(),
+    C::new(&["rh"], "Fingering", Note, "Right hand: prints r.h. (or the `hand` element's labels) at the preceding note. Usually written bare, `c4 rh`.", "c4 rh d e #rh f")
+        .params(&[named("notes", "number", "With `#set hand(labels: bracket)`: how many notes of the chord the hand takes, from the top. Default: all of them.")]).object(),
+    C::new(&["lh"], "Fingering", Note, "Left hand: prints l.h. (or the `hand` element's labels) at the preceding note. Usually written bare, `c4 lh`.", "c4 lh d e #lh f")
+        .params(&[named("notes", "number", "With `#set hand(labels: bracket)`: how many notes of the chord the hand takes, from the bottom. Default: all of them.")]).object(),
     C::new(&["hand"], "Fingering", Note, "A hand mark at the preceding note: `#hand(right)` is the same as `rh`, `#hand(left)` as `lh`.", "c4 #hand(left) d e f")
-        .params(&[req("hand", "right | left", "Which hand plays the note.")]).object(),
+        .params(&[
+            req("hand", "right | left", "Which hand plays the note."),
+            named("notes", "number", "With `#set hand(labels: bracket)`: how many notes of the chord the hand takes, from the top for the right hand and from the bottom for the left. Default: all of them."),
+        ]).object(),
     C::new(&["sul"], "Fingering", Here,
         "Play the bracketed music on one string: prints *sul G* (or the string's Roman numeral, with `#set sul(style: roman)`) and a dashed line over the music. The string is a letter (`g`, `d`, `a`, `e`, `c`) or a number counted from the highest string (`4`), which always prints as a Roman numeral.",
         "#sul(g)[ d'4 e f g ]")

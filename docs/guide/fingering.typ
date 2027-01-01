@@ -77,6 +77,21 @@ mark which hand plays a note.
 ]
 ```
 
+`#set hand(labels: …)` changes the words to `italian` (m.d., m.s.), `french` or
+`german`. With `labels: bracket`, an open bracket stands beside the notes instead:
+up from the lowest of them for the right hand, and down from the highest for the
+left. Where a hand takes only part of a chord, `#rh(notes: 2)` is its top two
+notes and `#lh(notes: 2)` its bottom two.
+
+```rastrum
+#set hand(labels: bracket)
+#time(4/4)
+#part(piano)[
+  #staff[ c'4 e <b, d g>2 #lh(notes: 1) | <c e>4 lh d c2 |. ]
+  #staff[ <c, g' e' g>2 #rh(notes: 2) <g g'> | c'1 |. ]
+]
+```
+
 Organ pedal marks use `t` (toe) and `h` (heel). By convention a mark above the
 note is for the right foot and one below for the left, so they always take `^`
 or `_`: `c4^t d_h`.
@@ -461,7 +476,7 @@ rules reach:
   [`style`],
   [`hand`],
   [`rh`, `lh`],
-  [`labels`],
+  [`labels`, `bracket-length`, `bracket-hook`, `bracket-thickness`],
 )
 
 ```rastrum

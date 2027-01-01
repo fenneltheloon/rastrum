@@ -834,7 +834,10 @@ style_group!(CrescStyle, "cresc", "Crescendo and diminuendo", "Crescendos and di
 });
 
 style_group!(HandStyle, "hand", "Hand marks", "Hand marks, `rh` and `lh`. Their text is the `hand` element." {
-    labels: String = s("english"); "`english` (r.h., l.h.), `italian` (m.d., m.s.), `french` (m.d., m.g.) or `german` (r.H., l.H.)."
+    labels: String = s("english"); "`english` (r.h., l.h.), `italian` (m.d., m.s.), `french` (m.d., m.g.), `german` (r.H., l.H.) or `bracket` (an open bracket left of the notes the hand takes: from the lowest of them up for the right hand, and from the highest down for the left)."
+    bracket_length: f64 = 2.0; "The shortest a bracket is, round one note or a close chord."
+    bracket_hook: f64 = 0.6; "Length of a bracket's hook."
+    bracket_thickness: f64 = 0.16; "Thickness of a bracket."
 });
 
 /// True if `v` is a valid `cues.transpose` value.
@@ -1391,7 +1394,7 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("cresc.style", crate::parser::CRESC_STYLES),
     ("cresc.hairpin-style", crate::parser::HAIRPIN_STYLES),
     ("cresc.poco", crate::parser::POCO_PLACES),
-    ("hand.labels", &["english", "italian", "french", "german"]),
+    ("hand.labels", &["english", "italian", "french", "german", "bracket"]),
     ("divisi.mode", &["auto", "chords", "voices", "staves"]),
     ("system-dividers.show", &["auto", "all", "none"]),
     ("system-dividers.side", &["left", "right", "both"]),

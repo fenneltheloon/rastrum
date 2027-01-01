@@ -743,7 +743,8 @@ pub enum Command {
     /// steer the fret choice too).
     PositionMark { label: String, fret: Option<u8>, scope: u32 },
     /// `rh`, `lh`, `#hand(right)`: a hand mark on the note before.
-    Hand { right: bool, scope: u32 },
+    /// `notes`: how many notes of the chord the hand takes (all if not said).
+    Hand { right: bool, notes: Option<u8>, scope: u32 },
     /// `#sul(g)[ … ]` and `#barre(5)[ … ]`: a line over the music with a
     /// label at its start (`sul G`, `C V`). `role` is the element.
     LineStart { role: &'static str, label: String, scope: u32 },
