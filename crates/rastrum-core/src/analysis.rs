@@ -58,6 +58,8 @@ pub struct EventInfo {
     pub pitches: Vec<String>,
     /// Written pitches, when the part transposes (empty when the same).
     pub written: Vec<String>,
+    /// How each harmonic is played: `on C5, touched at F5, sounds C7`.
+    pub harmonics: Vec<String>,
     /// The duration: `4` (quarter), `8.` (dotted eighth), `0` (breve).
     pub duration: String,
     /// The duration in words: `dotted eighth`.
@@ -144,10 +146,11 @@ fn collect(score: &Score, sources: &Sources, movement: usize, out: &mut Vec<Even
                 let bar_start = e.measure != last_bar;
                 last_bar = e.measure;
                 let (file, line, column, start, end) = sources.locate(e.span.start, e.span.end);
-                let mut heads: Vec<_> = e.heads.iter().collect();
+                let mut heads: Vec<_> = e.heads.iter().filter(|h| h.harm.as_ref().is_none_or(|m| !m.extra)).collect();
                 heads.sort_by_key(|h| h.pitch.diatonic());
-                let pitches: Vec<String> = heads.iter().map(|h| pitch_name(h.pitch)).collect();
-                let written: Vec<String> = heads.iter().map(|h| pitch_name(h.written)).collect();
+                let pitches: Vec<String> = heads.iter().map(|h| pitch_name(h.harm.as_ref().map_or(h.pitch, |m| m.given))).collect();
+                let harmonics = heads.iter().filter_map(|h| h.harm.as_ref()).map(|m| m.describe()).collect();
+                let written: Vec<String> = heads.iter().map(|h| h.harm.as_ref().map_or(h.written, |m| m.given.transpose(crate::pitch::Interval::between(h.pitch, h.written)))).map(pitch_name).collect();
                 let written = if written == pitches || e.kind != EvKind::Note { vec![] } else { written };
                 let den = m.time.den.max(1) as i64;
                 let beat = beat_name((e.time - m.start) * crate::pitch::Frac::int(den));
@@ -167,6 +170,7 @@ fn collect(score: &Score, sources: &Sources, movement: usize, out: &mut Vec<Even
                     kind,
                     pitches: if e.kind == EvKind::Note { pitches } else { vec![] },
                     written,
+                    harmonics,
                     duration: duration(e.log, e.dots),
                     duration_name: duration_name(e.log, e.dots),
                     split: false,

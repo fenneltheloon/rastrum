@@ -3950,34 +3950,75 @@ impl<'l> Parser<'l> {
                 };
                 Command::Technique(Technique::PreBend { quarters, scope })
             }
-            "harmonic" => {
-                let kind = match call.get(0, "kind").cloned() {
-                    Some(a) => self.word_choice(&a, "a kind of harmonic", &["natural", "artificial", "pinch"])?,
-                    None => "natural".into(),
-                };
-                let touch = call.named("touch").cloned();
-                match (kind.as_str(), touch) {
-                    ("artificial", None) => Command::Technique(Technique::ArtificialHarmonic { touch: 0 }),
-                    ("artificial", Some(a)) => match a.text.trim().parse::<u8>() {
-                        Ok(n) if TOUCH_POINTS.iter().any(|t| t.0 == n) => Command::Technique(Technique::ArtificialHarmonic { touch: n }),
-                        _ => {
-                            self.arg_error(&a, format!("no harmonic sounds {} semitones up", a.text.trim())).help("a string has harmonics 3, 4, 5, 7, 9, 12, 19 and 24 semitones above the stopped note");
-                            return None;
-                        }
-                    },
-                    (_, Some(a)) => {
-                        self.arg_error(&a, "`touch:` is for artificial harmonics").help("e.g. `#harmonic(artificial, touch: 5)`");
-                        return None;
-                    }
-                    ("pinch", None) => Command::NoteLine { role: "harmonic", label: String::new(), scope },
-                    _ => Command::Articulation(Articulation::Harmonic),
-                }
-            }
+            "harmonic" => Command::Technique(Technique::Harmonic(self.harmonic_spec(call)?)),
             "vibrato" => Command::NoteLine { role: "vibrato", label: self.vibrato_width(call)?, scope },
             "palm-mute" => Command::NoteLine { role: "palm-mute", label: String::new(), scope },
             "let-ring" => Command::Technique(Technique::LetRing),
             _ => return None,
         })
+    }
+
+    /// The options of `#harmonic`; `None` after an error.
+    fn harmonic_spec(&mut self, call: &Call) -> Option<HarmonicSpec> {
+        let mut spec = HarmonicSpec::default();
+        if let Some(a) = call.get(0, "kind").cloned() {
+            spec.kind = match self.word_choice(&a, "a kind of harmonic", &["auto", "natural", "artificial", "touch", "pinch", "harp"])?.as_str() {
+                "natural" => HarmonicKind::Natural,
+                "artificial" => HarmonicKind::Artificial,
+                "touch" => HarmonicKind::Touch,
+                "pinch" => HarmonicKind::Pinch,
+                "harp" => HarmonicKind::Harp,
+                _ => HarmonicKind::Auto,
+            };
+        }
+        if let Some(a) = call.named("touch").cloned() {
+            let place = |w: &str| {
+                Some(match w.trim() {
+                    "minor-third" => 3,
+                    "major-third" => 4,
+                    "fourth" => 5,
+                    "fifth" => 7,
+                    "octave" => 12,
+                    n => n.parse::<u8>().ok().filter(|n| (1..=43).contains(n))?,
+                })
+            };
+            let places: Option<Vec<u8>> = a.text.split('+').map(place).collect();
+            match places {
+                Some(mut t) if t.len() <= 2 => {
+                    t.sort();
+                    t.dedup();
+                    spec.touch = t;
+                }
+                _ => {
+                    self.arg_error(&a, format!("`{}` is not a place to touch a string", a.text.trim())).help("a number of semitones above the open string or the stopped note, `touch: 5`; an interval, `touch: fourth`; or two places at once, `touch: 5+7`");
+                    return None;
+                }
+            }
+        }
+        if let Some(a) = call.named("partial").cloned() {
+            match a.text.trim().parse::<u8>() {
+                Ok(n) if (2..=12).contains(&n) => spec.partial = Some(n),
+                _ => {
+                    self.arg_error(&a, format!("expected a partial from 2 to 12, found `{}`", a.text.trim())).help("the 2nd partial is the octave, the 3rd the twelfth, the 4th the second octave");
+                    return None;
+                }
+            }
+            if !spec.touch.is_empty() {
+                self.arg_error(&a, "`touch:` already says which partial sounds").code(E0008).help("give one of `touch:` and `partial:`");
+                return None;
+            }
+        }
+        if let Some(a) = call.named("note").cloned() {
+            spec.note = Some(match self.word_choice(&a, "what a written note can be", &["sounding", "touched", "stopped"])?.as_str() {
+                "sounding" => HarmonicNote::Sounding,
+                "touched" => HarmonicNote::Touched,
+                _ => HarmonicNote::Stopped,
+            });
+        }
+        if let Some(a) = call.named("sounding").cloned() {
+            spec.sounding = Some(self.bool_arg(&a)?);
+        }
+        Some(spec)
     }
 
     /// The look of a line from the arguments of `#line(…)`; `None` after an
@@ -6135,10 +6176,6 @@ fn organ_list(a: &Arg) -> Vec<String> {
 fn typst_string(s: &str) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
 }
-
-/// Where a string can be touched for a harmonic: semitones and diatonic
-/// steps above the open or stopped string.
-pub(crate) const TOUCH_POINTS: &[(u8, i32)] = &[(3, 2), (4, 2), (5, 3), (7, 4), (9, 5), (12, 7), (19, 11), (24, 14)];
 
 fn articulation_named(name: &str) -> Option<Articulation> {
     Some(match name {

@@ -360,3 +360,14 @@ fn movements_name_their_files() {
     assert_eq!(movement_suffix(Some(2), Some("adagio"), Some("Adagio")), "-2-adagio");
     assert_eq!(movement_suffix(Some(3), None, Some("Rondo: Allegro, ma non troppo")), "-3-rondo-allegro-ma-non-troppo");
 }
+
+#[test]
+fn harmonics_say_what_each_notehead_is() {
+    let count = |src: &str| {
+        let out = xml(src);
+        ["sounding-pitch", "base-pitch", "touching-pitch"].map(|p| out.matches(&format!("<{p}/>")).count())
+    };
+    // D7 is on an open string; C7 is a stopped note and a touched one.
+    assert_eq!(count("#part(violin)[ #harmonic[c''2 d] ]"), [1, 1, 1]);
+    assert_eq!(count("#part(harp)[ #staff[ #harmonic[c1] ] #staff[ R ] ]"), [0, 1, 0]);
+}

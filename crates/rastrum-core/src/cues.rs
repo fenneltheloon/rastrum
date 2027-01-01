@@ -8,7 +8,7 @@
 
 use serde_json::Value;
 
-use crate::ast::{Articulation, Placement, Span, SymbolKind, Technique};
+use crate::ast::{Articulation, Placement, Span, SymbolKind};
 use crate::fretted::FretPrefs;
 use crate::instruments::{ClefKind, Notehead};
 use crate::model::{assign_frets, used_transposition, CueReq, Dir, EvKind, Event, Frets, Hairpin, Part, Score, Staff, Tuplet, Voice};
@@ -266,7 +266,15 @@ pub(crate) fn insert(
                 ev.arts.retain(|a| keep_articulation(*a, &set));
                 if !set.techniques {
                     ev.techniques.clear();
+                    // A harmonic is cued as the note it sounds.
+                    ev.heads.retain(|h| h.harm.as_ref().is_none_or(|m| !m.extra));
+                    for h in &mut ev.heads {
+                        if let Some(m) = h.harm.take() {
+                            (h.pitch, h.head) = (m.sounding, Notehead::Normal);
+                        }
+                    }
                 }
+                ev.sounding.clear();
                 if !set.dynamics {
                     ev.dynamics.clear();
                     ev.dynamic_spans.clear();
@@ -303,9 +311,7 @@ pub(crate) fn insert(
                 if on_tab {
                     // The staff cued from may be notation, where techniques
                     // add notes that are not played.
-                    if ev.techniques.iter().any(|t| matches!(t.0, Technique::ArtificialHarmonic { .. })) {
-                        ev.heads.retain(|h| h.head != Notehead::DiamondOpen);
-                    }
+                    ev.heads.retain(|h| h.harm.as_ref().is_none_or(|m| !m.extra));
                     ev.graces.retain(|g| !g.prebend);
                 }
                 map[ei] = picked.len();
@@ -564,6 +570,9 @@ fn fret_cue(picked: &mut [Event], from: &Part, unpitched: bool, host: &Part, oct
                 h.pitch = h.pitch.transpose(Interval::new(7 * (octave + shift), 12 * (octave + shift)));
                 if shift != 0 {
                     h.string = None;
+                }
+                if octave + shift != 0 {
+                    h.harm = None;
                 }
             }
             assign_frets(&mut [&mut voice], &frets, prefs, shape);

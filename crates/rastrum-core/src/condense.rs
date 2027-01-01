@@ -586,6 +586,7 @@ fn merge(parts: &[Part], staves: &[Arc<Staff>], group: &[usize], alike: &[&'stat
                             }
                         }
                         take_dynamics(&mut e, other);
+                        e.sounding.extend(other.sounding.iter().cloned());
                         for t in &other.techniques {
                             if !e.techniques.iter().any(|x| x.0 == t.0) {
                                 e.techniques.push(t.clone());

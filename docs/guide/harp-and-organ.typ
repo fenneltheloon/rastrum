@@ -3,6 +3,8 @@
 
 #show: book-page.with(title: "Harp and organ")
 
+For harmonics, see #cross-link("/guide/articulations.typ", reference: <harp-harmonics>)[Harmonics].
+
 = Harp pedals
 <harp-pedals>
 A concert harp has seven pedals, one for each note name. Each pedal has three

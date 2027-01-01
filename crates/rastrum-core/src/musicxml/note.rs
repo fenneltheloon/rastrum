@@ -598,6 +598,8 @@ impl PartWriter<'_> {
                     let attrs: Vec<_> = place.iter().copied().chain([("smufl", glyph)]).collect();
                     n.technical.leaf("other-technical", &attrs, words);
                 }
+                // Said for each note, once it is known how it is played.
+                Harmonic if e.heads.iter().any(|h| h.harm.is_some()) => {}
                 Harmonic => {
                     n.technical.open("harmonic", &place);
                     n.technical.empty("natural", &[]);
@@ -733,15 +735,19 @@ impl PartWriter<'_> {
                     }
                 }
                 Technique::PreBend { quarters, .. } => bend(n, *quarters as f64 / 2.0, Some("pre-bend")),
-                Technique::ArtificialHarmonic { .. } => {
-                    // Its diamond shows it: a circle would be a natural one.
-                    n.technical.open("harmonic", &[("print-object", "no")]);
-                    n.technical.empty("artificial", &[]);
-                    n.technical.empty(if h.head == Notehead::DiamondOpen { "touching-pitch" } else { "base-pitch" }, &[]);
-                    n.technical.close();
-                }
                 _ => {}
             }
+        }
+        if let Some(m) = &h.harm {
+            // A diamond shows where it is touched: a circle would say that
+            // the note written is the one that sounds.
+            let circle = e.arts.contains(&Articulation::Harmonic);
+            let print: &[(&str, &str)] = if circle { &[] } else { &[("print-object", "no")] };
+            n.technical.open("harmonic", print);
+            n.technical.empty(if m.natural || circle && !m.extra { "natural" } else { "artificial" }, &[]);
+            let pitch = if h.head == Notehead::DiamondOpen || h.head == Notehead::Diamond { "touching-pitch" } else if h.pitch == m.sounding { "sounding-pitch" } else { "base-pitch" };
+            n.technical.empty(pitch, &[]);
+            n.technical.close();
         }
         self.strings(n, st, h);
         for f in h.fingers.iter().filter(|f| !hidden(f.tweak.as_deref())) {
