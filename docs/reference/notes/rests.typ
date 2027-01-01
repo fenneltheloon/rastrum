@@ -13,5 +13,9 @@ Rests, full-bar rests and rests of many bars. The guide has more in
 #set rests(multi-rests: on)
 #part(horn)[ c4 d e f | R*8 | g1 |. ]
 ```
+```rastrum
+#set rests(multi-rests: on, multi-rest-style: "old-style")
+#part(horn)[ c4 d e f | R*7 | g1 |. ]
+```
   ],
 ))

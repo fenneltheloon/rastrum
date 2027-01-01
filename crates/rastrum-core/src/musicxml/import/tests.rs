@@ -45,6 +45,18 @@ fn there_and_back(source: &str) {
 }
 
 #[test]
+fn old_style_multi_bar_rests_come_back() {
+    let score = |set: &str, n: u32| format!("#set rests(multi-rest-style: \"old-style\"{set})\n#part(violin)[ c4 d e f | R*{n} | c1 |. ]");
+    let (short, long) = (score("", 5), score(", old-style-limit: 12", 12));
+    assert!(exported(&short).contains(r#"<multiple-rest use-symbols="yes">5</multiple-rest>"#));
+    // Past the limit it is an H-bar.
+    assert!(exported(&score("", 12)).contains("<multiple-rest>12</multiple-rest>"));
+    there_and_back(&short);
+    there_and_back(&long);
+    assert!(imported(&exported(&long)).source.contains("old-style-limit: 12"));
+}
+
+#[test]
 fn a_score_comes_back_as_it_was() {
     for s in [
         include_str!("../../../../../examples/band.ras"),

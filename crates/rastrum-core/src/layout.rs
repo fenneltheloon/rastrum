@@ -108,6 +108,36 @@ fn rest_glyph(log: u8) -> &'static str {
     }
 }
 
+/// Gap between the symbols of an old-style multi-bar rest, as in *Behind Bars*, p. 564.
+const OLD_STYLE_GAP: f64 = 0.7;
+
+/// The symbols of an old-style rest of `bars` bars, longest first, each with
+/// the height it is drawn at. They fill the two middle spaces of the staff
+/// from the top: a longa rest (four bars) both of them, a breve rest (two
+/// bars) the upper one, and a whole rest hangs from the line above it.
+fn old_style_symbols(bars: u32) -> Vec<(&'static str, f64)> {
+    let mut out = vec![("restLonga", 0.0); (bars / 4) as usize];
+    if bars % 4 >= 2 {
+        out.push(("restDoubleWhole", 0.0));
+    }
+    if bars % 2 == 1 {
+        out.push(("restWhole", -1.0));
+    }
+    out
+}
+
+/// Width of the symbols of an old-style rest, with the gaps between them.
+fn old_style_width(symbols: &[(&'static str, f64)]) -> f64 {
+    symbols.iter().map(|(g, _)| glyph(g).width() + OLD_STYLE_GAP).sum::<f64>() - OLD_STYLE_GAP
+}
+
+/// Whether a rest of `bars` bars on this staff is drawn with the traditional
+/// symbols. They need the staff's middle line and its neighbours to hang from.
+pub(crate) fn old_style_rest(rests: &crate::style::RestStyle, bars: u32, st: &Staff) -> bool {
+    let lines = staff_line_positions(st.lines);
+    rests.multi_rest_style == "old-style" && bars <= rests.old_style_limit && st.tab.is_none() && [-2, 0, 2].iter().all(|p| lines.contains(p))
+}
+
 fn flag_glyph(log: u8, up: bool) -> Option<&'static str> {
     Some(match (log, up) {
         (4, true) => "flag8thUp",
@@ -1706,7 +1736,7 @@ impl<'a> Engraver<'a> {
     fn space_unit(&self, u: &mut Unit) {
         let s = self.s;
         let m = &s.measures[u.first];
-        if u.multirest.is_some() {
+        if let Some(n) = u.multirest {
             u.cols = vec![(m.start, 1.0, 0.0)];
             // An instrument-change warning over a multi-bar rest widens it to fit.
             let fit = s
@@ -1718,8 +1748,9 @@ impl<'a> Engraver<'a> {
                 .flat_map(|e| e.texts.iter().filter(|m| m.fit_bar))
                 .map(|m| staff_text(m, self.markup_size(m, self.st.text.expression_size)).width() + 3.0)
                 .fold(0.0, f64::max);
+            let symbols = if s.staves.iter().any(|st| old_style_rest(&self.st.rests, n, st)) { old_style_width(&old_style_symbols(n)) + 3.0 } else { 0.0 };
             let last = &s.measures[u.last];
-            u.width = self.st.rests.multi_rest_width.max(fit) + self.clef_before_width(last.start + last.len);
+            u.width = self.st.rests.multi_rest_width.max(fit).max(symbols) + self.clef_before_width(last.start + last.len);
             return;
         }
         let lyric_size = self.st.text.lyric_size;
@@ -4103,9 +4134,18 @@ impl<'a> Engraver<'a> {
                     let last = &self.s.measures[u.last];
                     let end = self.unit_end_x(plan, ui) - self.clef_before_width(last.start + last.len);
                     let (l, r) = (start + 1.5, end - 1.5);
-                    c.rect(l, -0.5, r - l, 1.0);
-                    c.line(l, -1.0, l, 1.0, self.st.barlines.thin_thickness * 1.5);
-                    c.line(r, -1.0, r, 1.0, self.st.barlines.thin_thickness * 1.5);
+                    if old_style_rest(&self.st.rests, n, st) {
+                        let symbols = old_style_symbols(n);
+                        let mut x = (l + r - old_style_width(&symbols)) / 2.0;
+                        for (g, y) in symbols {
+                            c.glyph(g, x, y);
+                            x += glyph(g).width() + OLD_STYLE_GAP;
+                        }
+                    } else {
+                        c.rect(l, -0.5, r - l, 1.0);
+                        c.line(l, -1.0, l, 1.0, self.st.barlines.thin_thickness * 1.5);
+                        c.line(r, -1.0, r, 1.0, self.st.barlines.thin_thickness * 1.5);
+                    }
                     let num = n.to_string();
                     draw_digits(c, &num, (l + r) / 2.0 - digits_width(&num) / 2.0, -3.0, "timeSig");
                     return;
@@ -7835,6 +7875,37 @@ mod tests {
         // Strict counterpoint.
         assert_eq!(voice_rests_with("#set rests(share: false)", "#voices[ r1 ][ R ]").len(), 2);
         assert_eq!(voice_rests_with("#set rests(share: false)", "#voices[ r4 d'' e f ][ r4 f' g a ]").len(), 2);
+    }
+
+    #[test]
+    fn old_style_multi_bar_rests_add_up_to_their_bars() {
+        // The symbols and their heights (half-spaces above the middle line).
+        let rest = |n: u32, set: &str, part: &str| -> Vec<(&'static str, i32)> {
+            let src = format!("#set rests(multi-rest-style: \"old-style\"{set})\n#part({part})[ c4 d e f | R*{n} | c1 ]");
+            let out = engrave(&src, &Options::default()).unwrap_or_else(|d| panic!("{d:?}"));
+            let sys = &out.systems[0];
+            let y = |tag: &str| tag.split_once(" y=\"")?.1.split('"').next()?.parse::<f64>().ok();
+            let symbol = |tag: &str| ["restLonga", "restDoubleWhole", "restWhole"].into_iter().find(|n| tag.contains(&format!("#g-{n}\"")));
+            sys.svg.split("<use").skip(1).filter_map(|tag| Some((symbol(tag)?, (-2.0 * (y(tag)? - sys.staves[0])).round() as i32))).collect()
+        };
+        const LONGA: (&str, i32) = ("restLonga", 0);
+        const BREVE: (&str, i32) = ("restDoubleWhole", 0);
+        const WHOLE: (&str, i32) = ("restWhole", 2);
+        let violin = |n: u32| rest(n, "", "violin");
+        assert_eq!(violin(2), [BREVE]);
+        assert_eq!(violin(3), [BREVE, WHOLE]);
+        assert_eq!(violin(4), [LONGA]);
+        assert_eq!(violin(7), [LONGA, BREVE, WHOLE]);
+        assert_eq!(violin(9), [LONGA, LONGA, WHOLE]);
+        // Longer rests are H-bars, from the limit on.
+        assert_eq!(violin(10), []);
+        assert_eq!(rest(3, ", old-style-limit: 2", "violin"), []);
+        assert_eq!(rest(12, ", old-style-limit: 12", "violin"), [LONGA; 3]);
+        // A single line has no spaces for the symbols.
+        assert_eq!(rest(4, "", "triangle"), []);
+        // Off by default.
+        let plain = engrave("#part(violin)[ c4 d e f | R*4 | c1 ]", &Options::default()).unwrap();
+        assert!(!plain.systems[0].svg.contains("restLonga"));
     }
 
     #[test]

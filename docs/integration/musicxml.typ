@@ -128,6 +128,8 @@ file, except the breaks you write.
   [with the jumps that playback follows],
   [bar repeats],
   [written-out music with the repeat sign over it],
+  [#cross-link("/layout/parts.typ", reference: <multi-bar-rests>)[multi-bar rests], in part scores],
+  [`<multiple-rest>`, with `use-symbols` where they are #cross-link("/layout/parts.typ", reference: <old-style-rests>)[old-style]],
   [tempo, rehearsal marks, texts],
   [with tempo for playback; words that are bold or italic stay so],
   [lyrics],
