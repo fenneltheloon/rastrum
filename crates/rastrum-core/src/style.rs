@@ -669,6 +669,7 @@ style_group!(TechniqueStyle, "techniques", "Playing techniques", "Slides, string
     natural_harmonics: String = s("auto"); "How natural harmonics are written: `sounding` (the note that sounds, with a circle), `touched` (a diamond where the string is touched, with the string's number) or `auto`: touched on fretted instruments, sounding on others."
     sounding_pitches: String = s("auto"); "Print the pitch a harmonic sounds after it, small and in parentheses: `auto` (where the fingering is not a common one: not an octave, nor a fourth on bowed strings), `always` or `never`."
     check_harmonics: String = s("warn"); "Check that every harmonic can be played on the instrument's strings: `warn` gives a warning for one that cannot; `off` checks nothing."
+    hand_reach: String = s("auto"); "How far a player's hand reaches on a string of a bowed instrument, from the finger or thumb that stops an artificial harmonic to the one that touches it: `auto` (as far as is feasible: 125mm on violin and viola, 220mm on cello and 180mm on double bass), `comfortable` (what most hands reach with ease: 90mm, 90mm, 165mm and 135mm) or a length, such as `110mm`."
     size: f64 = 1.4; "Text size of technique texts and bend amounts."
 });
 
@@ -1032,6 +1033,14 @@ impl Style {
         } else {
             problems.push(format!("unknown value `{shown}` for `layout.first-indent`; using auto (expected `auto`, a number of staff spaces, such as `6`, or a length, such as `12mm`)"));
             *indent = Value::String("auto".into());
+        }
+        let reach = &mut merged["techniques"]["hand-reach"];
+        let shown = reach.as_str().map(str::to_string).unwrap_or_else(|| reach.to_string());
+        if matches!(shown.trim(), "auto" | "comfortable") || parse_length_mm(&shown).is_some_and(|n| n.is_finite() && n > 0.0) {
+            *reach = Value::String(shown.trim().into());
+        } else {
+            problems.push(format!("unknown value `{shown}` for `techniques.hand-reach`; using auto (expected `auto`, `comfortable` or a length, such as `110mm`)"));
+            *reach = Value::String("auto".into());
         }
         match serde_json::from_value::<Style>(merged) {
             Ok(st) => (st, problems),

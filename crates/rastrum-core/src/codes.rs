@@ -998,7 +998,10 @@ Write the note that sounds, and Rastrum finds how to play it:
 #part(violin)[ #harmonic[a''1] ]
 ```
 
-`#set techniques(check-harmonics: off)` turns the check off.
+How far a hand reaches differs from player to player. The check goes by what is
+feasible on each instrument; `#set techniques(hand-reach: comfortable)` allows
+only what most hands do with ease, and `hand-reach: 110mm` is the reach of one
+player. `#set techniques(check-harmonics: off)` turns the check off.
 "##;
 I0001, "long score without a page size", r##"Unless a page size is set, the page fits the music, which is one long system.
 That suits a snippet, but a whole score (more than 16 bars with no system break)

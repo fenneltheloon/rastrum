@@ -171,8 +171,8 @@ out how the instrument plays each of them:
 
 Rastrum knows the strings of the violin, viola, cello, double bass, harps and
 fretted instruments, and warns when a harmonic cannot be played: no string has
-it, the string has no node where it is touched, or the hand cannot reach from the
-stopped note to the touched one. `#set techniques(check-harmonics: off)` turns the
+it, the string has no node where it is touched, or the hand cannot #cross-link("/guide/articulations.typ", reference: <hand-reach>)[reach]
+from the stopped note to the touched one. `#set techniques(check-harmonics: off)` turns the
 warnings off. On other instruments every note gets a circle. Hover over a note in
 an editor to see where it is stopped and touched.
 
@@ -210,6 +210,40 @@ the stopped note:
   [10], [7], [two octaves and a minor seventh, flat], [6],
   [8], [8], [three octaves], [],
 )
+
+== How far the hand reaches
+<hand-reach>
+An artificial harmonic needs one finger (the thumb on cello and double bass) to
+stop the string and another to touch it, and hands differ. Rastrum goes by what
+players and books call feasible:
+
+#table(
+  columns: 4,
+  table.header([Instrument], [Most hands, with ease], [Feasible], [What that allows]),
+  [violin], [90mm], [125mm], [fourths and fifths anywhere; octaves from a fourth above the open string],
+  [viola], [90mm], [125mm], [fourths and fifths anywhere; octaves from a minor sixth],
+  [cello], [165mm], [220mm], [fourths and fifths anywhere; octaves from a minor sixth],
+  [double bass], [135mm], [180mm], [major thirds from a major third above the open string, fourths from a fifth],
+)
+
+Rastrum picks an easy stretch where there is one, and a wide one only when nothing
+else makes the note; hovering over the note says so. Past what is feasible it
+warns. Set the limit for the player you write for:
+
+```rastrum
+#set techniques(hand-reach: 110mm)
+#part(violin)[ #harmonic(artificial, touch: fifth)[a1] |. ]
+```
+
+`hand-reach: comfortable` allows only what most hands do with ease.
+
+The lengths are estimates, worked out from statements such as these for strings of
+the usual length. Gould says only that the interval can be as wide as "the hand
+stretch possible on each instrument". On violin, Leach finds no restriction on
+fourths and fifths, but sixths not always secure and low octaves beyond some
+hands. Cellists reach fifths with the thumb even in low positions. On double bass
+the Vienna Symphonic Library has fourths only from the first thumb position, and
+Hultgren notes that bassists often take a major third instead.
 
 == Double-node harmonics
 <double-node-harmonics>

@@ -103,6 +103,8 @@ pub struct Harmonic {
     pub main: bool,
     /// Added by Rastrum to show where the string is touched.
     pub extra: bool,
+    /// Farther than most hands reach with ease.
+    pub wide: bool,
 }
 
 impl Harmonic {
@@ -114,7 +116,8 @@ impl Harmonic {
         let at: Vec<String> = (0..self.touch.len()).filter_map(|i| self.touched(i)).map(nice).collect();
         let on = if self.natural { format!("on the open {} string", nice(self.base)) } else { format!("on {}", nice(self.base)) };
         let touched = if at.is_empty() { String::new() } else { format!(", touched at {}", at.join(" and ")) };
-        format!("{on}{touched}, sounds {}", nice(self.sounding))
+        let wide = if self.wide { " (a wide stretch)" } else { "" };
+        format!("{on}{touched}{wide}, sounds {}", nice(self.sounding))
     }
     /// The note whose fret the left hand is at.
     pub(crate) fn finger(&self) -> Pitch {
@@ -136,9 +139,12 @@ pub(crate) enum Strings {
 pub(crate) struct Hand {
     /// One hand stops the string and the other touches it.
     fretted: bool,
-    /// The sounding length of an open string, and the widest stretch between
-    /// the finger (or thumb) that stops it and the one that touches it: mm.
+    /// The sounding length of an open string, in mm.
     length: f64,
+    /// The stretch between the finger (or thumb) that stops a string and the
+    /// one that touches it, in mm: what most players reach with ease, and
+    /// what is feasible.
+    easy: f64,
     reach: f64,
     /// The highest place it can be stopped, in semitones.
     highest: i32,
@@ -148,25 +154,50 @@ impl Hand {
     /// Whether the string can be stopped `at` semitones up and touched `touch`
     /// above that.
     fn reaches(&self, at: i32, touch: &[u8]) -> bool {
-        let far = |t: u8| self.length * 2f64.powf(-at as f64 / 12.0) * (1.0 - 2f64.powf(-(t as f64) / 12.0));
-        self.fretted || touch.iter().all(|&t| far(t) <= self.reach)
+        self.fretted || self.stretch(at, touch) <= self.reach
+    }
+
+    /// How far the fingers are apart then, in mm.
+    fn stretch(&self, at: i32, touch: &[u8]) -> f64 {
+        let t = touch.iter().copied().max().unwrap_or(0) as f64;
+        self.length * 2f64.powf(-at as f64 / 12.0) * (1.0 - 2f64.powf(-t / 12.0))
+    }
+
+    /// The hand that `techniques.hand-reach` asks for.
+    fn with_reach(self, set: &str) -> Hand {
+        match set {
+            "comfortable" => Hand { reach: self.easy, ..self },
+            _ => match crate::style::parse_length_mm(set) {
+                Some(mm) => Hand { easy: self.easy.min(mm), reach: mm, ..self },
+                None => self,
+            },
+        }
     }
 }
 
 /// The strings of an instrument that is not fretted.
 pub(crate) fn strings_of(inst: &Instrument) -> Strings {
-    let (open, length, reach): (&[(u8, i8)], f64, f64) = match inst.id {
+    // What is feasible differs from hand to hand. These follow what books and
+    // players say, turned into lengths on a string of the usual length:
+    // - Violin: a fourth and a fifth have "no restrictions"; a sixth "is not
+    //   always secure", and some hands cannot reach an octave low on the string
+    //   (Leach, "String Harmonics"). Players call the fifth a stretch.
+    // - Viola: the same hands on a longer string; a fourth is usual anywhere.
+    // - Cello, thumb to third finger: a fourth anywhere; fifths work in the low
+    //   register too (Messina; Welbanks), octaves only high up.
+    // - Double bass: a fourth from the first thumb position, near the seventh
+    //   semitone (Vienna Symphonic Library), and often a major third instead
+    //   (Hultgren).
+    let (open, length, easy, reach): (&[(u8, i8)], f64, f64, f64) = match inst.id {
         "harp" | crate::levers::LEVER_HARP => return Strings::Harp,
-        // The reach is first finger to fourth, a fifth in first position.
-        "violin" => (&[(2, 5), (5, 4), (1, 4), (4, 3)], 328.0, 115.0),
-        "viola" => (&[(5, 4), (1, 4), (4, 3), (0, 3)], 375.0, 120.0),
-        // Thumb to third finger.
-        "cello" => (&[(5, 3), (1, 3), (4, 2), (0, 2)], 690.0, 190.0),
-        "double-bass" => (&[(4, 2), (1, 2), (5, 1), (2, 1)], 1050.0, 190.0),
+        "violin" => (&[(2, 5), (5, 4), (1, 4), (4, 3)], 328.0, 90.0, 125.0),
+        "viola" => (&[(5, 4), (1, 4), (4, 3), (0, 3)], 375.0, 90.0, 125.0),
+        "cello" => (&[(5, 3), (1, 3), (4, 2), (0, 2)], 690.0, 165.0, 220.0),
+        "double-bass" => (&[(4, 2), (1, 2), (5, 1), (2, 1)], 1050.0, 135.0, 180.0),
         _ => return Strings::Unknown,
     };
     let open = open.iter().zip(1..).map(|(&(step, octave), n)| (n, Pitch::new(step, 0, octave))).collect();
-    Strings::Known { open, hand: Hand { fretted: false, length, reach, highest: 29 } }
+    Strings::Known { open, hand: Hand { fretted: false, length, easy, reach, highest: 29 } }
 }
 
 /// The strings of a fretted instrument at `t`, open at the capo.
@@ -180,7 +211,7 @@ pub(crate) fn fretted_strings(fr: &Frets, t: Frac) -> Option<Strings> {
             Some((n, open.transpose(crate::model::capo_interval(up.max(0) as u8))))
         })
         .collect();
-    Some(Strings::Known { open, hand: Hand { fretted: true, length: 0.0, reach: 0.0, highest: tuning.frets as i32 - capo as i32 } })
+    Some(Strings::Known { open, hand: Hand { fretted: true, length: 0.0, easy: 0.0, reach: 0.0, highest: tuning.frets as i32 - capo as i32 } })
 }
 
 /// A way to play one note, and how much a player would rather not.
@@ -207,7 +238,14 @@ fn nice(p: Pitch) -> String {
 /// The notes to try for a stopped harmonic, best first: the partial and what
 /// it costs. A fourth is the usual one on bowed strings, the octave on frets.
 fn stopped_partials(hand: Hand) -> &'static [(u8, f64)] {
-    if hand.fretted { &[(2, 4.0), (3, 5.0), (4, 5.5), (5, 7.0)] } else { &[(4, 4.0), (3, 5.0), (5, 7.0), (6, 8.0)] }
+    if hand.fretted {
+        &[(2, 4.0), (3, 5.0), (4, 5.5), (5, 7.0)]
+    } else if hand.length > 1000.0 {
+        // A minor third is not one to ask of a double bass.
+        &[(4, 4.0), (3, 5.0), (5, 7.0)]
+    } else {
+        &[(4, 4.0), (3, 5.0), (5, 7.0), (6, 8.0)]
+    }
 }
 
 /// Whether some string can be stopped at `base` and touched above it.
@@ -228,8 +266,14 @@ fn stoppable(open: &[(u8, Pitch)], hand: Hand, string: Option<u8>, base: Pitch, 
     Err(Problem {
         msg: format!("the hand cannot reach from {} to {} on one string", nice(base), nice(to)),
         label: "too wide a stretch",
-        help: "touch the string nearer the stopped note (`touch: 4` is a major third above it), or stop a higher note on a lower string".into(),
+        help: "touch the string nearer the stopped note (`touch: 4` is a major third above it), or stop a higher note on a lower string; `#set techniques(hand-reach: 150mm)` gives the reach of your own hand".into(),
     })
+}
+
+/// Whether `base` can be stopped and touched only with a wide stretch.
+fn is_wide(open: &[(u8, Pitch)], hand: Hand, string: Option<u8>, base: Pitch, touch: &[u8]) -> bool {
+    let mut at = open.iter().filter(|s| string.is_none_or(|n| n == s.0)).map(|s| base.semitones() - s.1.semitones());
+    !hand.fretted && !at.any(|k| (0..=hand.highest).contains(&k) && hand.stretch(k, touch) <= hand.easy)
 }
 
 /// Every way to make `sounding` sound, the easiest first.
@@ -264,6 +308,8 @@ fn ways(open: &[(u8, Pitch)], hand: Hand, string: Option<u8>, sounding: Pitch, s
             let Some(t) = touch_for(n) else { continue };
             let open_too = open.iter().any(|s| s.1.semitones() == base.semitones());
             if !open_too && stoppable(open, hand, string, base, &[t]).is_ok() {
+                // A wide stretch is the last resort.
+                let cost = cost + if is_wide(open, hand, string, base, &[t]) { 3.5 } else { 0.0 };
                 out.push(Way { base, touch: vec![t], partial: n, string: None, cost });
             }
         }
@@ -438,7 +484,10 @@ pub(crate) fn resolve(cx: &mut Ctx, staff: &mut Staff, strings_at: &dyn Fn(Frac)
                 last = None;
                 continue;
             };
-            let Some((strings, name)) = strings_at(e.time) else { continue };
+            let Some((mut strings, name)) = strings_at(e.time) else { continue };
+            if let Strings::Known { hand, .. } = &mut strings {
+                *hand = hand.with_reach(&style.techniques.hand_reach);
+            }
             event(cx, &mut v.events[ei], i, &spec, &strings, &name, style, &mut last);
             let role = match spec.kind {
                 HarmonicKind::Pinch => "pinch",
@@ -499,7 +548,11 @@ fn event(cx: &mut Ctx, e: &mut Event, i: usize, spec: &HarmonicSpec, strings: &S
         // What sounds keeps the spelling it was written with.
         let sounding = if h.pitch.semitones() == sounding.semitones() { h.pitch } else { sounding };
         let natural = way.string.is_some();
-        let mut harm = Harmonic { base: way.base, touch: way.touch, sounding, given: h.pitch, natural, main: true, extra: false };
+        let wide = match strings {
+            Strings::Known { open, hand } => !natural && spec.kind != HarmonicKind::Pinch && is_wide(open, *hand, h.string, way.base, &way.touch),
+            _ => false,
+        };
+        let mut harm = Harmonic { wide, base: way.base, touch: way.touch, sounding, given: h.pitch, natural, main: true, extra: false };
         // The bracketed pitch, where the fingering does not say it to
         // players at once.
         let mut unusual = match harm.touch.as_slice() {
@@ -680,6 +733,29 @@ mod tests {
             assert_eq!(heads(&format!("#part({bad} ]")).1, ["W0028"], "{bad}");
         }
         assert!(heads("#set techniques(check-harmonics: off)\n#part(violin)[ #harmonic(touch: 11)[a1] ]").1.is_empty());
+    }
+
+    #[test]
+    fn the_hand_reaches_as_far_as_players_say() {
+        let warns = |set: &str, part: &str, music: &str| !heads(&format!("#set techniques({set})\n#part({part})[ {music} ]")).1.is_empty();
+        let auto = "hand-reach: auto";
+        // A fourth and a fifth anywhere on the violin, viola and cello, and an
+        // octave higher up only.
+        for (part, low, high) in [("violin", "gs,1", "d1"), ("viola", "cs,1", "a1"), ("cello", "cs,1", "c'1")] {
+            for (touch, music, bad) in [(5, low, false), (7, low, false), (12, low, true), (12, high, false)] {
+                assert_eq!(warns(auto, part, &format!("#harmonic(artificial, touch: {touch})[{music}]")), bad, "{part} {touch} {music}");
+            }
+        }
+        // A fourth from the thumb positions of the double bass.
+        assert!(warns(auto, "double-bass", "#harmonic(artificial)[a,1]"));
+        assert!(!warns(auto, "double-bass", "#harmonic(artificial)[d1]"));
+        // Another hand.
+        let fifth = "#harmonic(artificial, touch: fifth)[gs,1]";
+        assert!(warns("hand-reach: comfortable", "violin", fifth));
+        assert!(warns("hand-reach: 90mm", "violin", fifth));
+        assert!(!warns("hand-reach: 160mm", "violin", "#harmonic(artificial, touch: octave)[gs,1]"));
+        let out = engrave("#set techniques(hand-reach: big)\n#part(violin)[ c1 ]", &Options::default()).unwrap();
+        assert!(out.diagnostics.iter().any(|d| d.message.contains("techniques.hand-reach")));
     }
 
     #[test]
