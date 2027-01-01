@@ -445,6 +445,7 @@ fn event(v: &Value) -> EventInfo {
         kind: word(v["kind"].as_str().unwrap_or_default()),
         pitches: list("pitches"),
         written: list("written"),
+        harmonics: list("harmonics"),
         duration: text("duration"),
         duration_name: text("duration_name"),
         split: v["split"] == true,

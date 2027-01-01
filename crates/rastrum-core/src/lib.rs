@@ -27,6 +27,7 @@ mod extension;
 pub mod fingering;
 pub mod fretted;
 pub mod glyphs;
+pub(crate) mod harmonics;
 pub mod incremental;
 pub mod instruments;
 pub mod layout;

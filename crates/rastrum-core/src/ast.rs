@@ -449,11 +449,50 @@ pub enum Technique {
     /// `#prebend(1)`: the string is bent before it is plucked, by this many
     /// quarter tones; the written pitch is the sounding one.
     PreBend { quarters: u8, scope: u32 },
-    /// `#harmonic(artificial, touch: 12)`: the note is stopped, and touched
-    /// this many semitones higher.
-    ArtificialHarmonic { touch: u8 },
+    /// `#harmonic`, `#harmonic(artificial, touch: 5)`: see `harmonics`.
+    Harmonic(HarmonicSpec),
     /// `#let-ring` on one note: open (laissez vibrer) ties.
     LetRing,
+}
+
+/// What is known of a harmonic: the options of `#harmonic`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct HarmonicSpec {
+    pub kind: HarmonicKind,
+    /// Where the string is touched, in semitones above the open string or the
+    /// stopped note: one place, or two at once.
+    pub touch: Vec<u8>,
+    pub partial: Option<u8>,
+    /// What the written note is; `None`: what the kind takes.
+    pub note: Option<HarmonicNote>,
+    /// Print the sounding pitch in brackets.
+    pub sounding: Option<bool>,
+    /// The note is tied to one with this harmonic.
+    pub tied: bool,
+    /// It has been worked out for the instrument.
+    pub done: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum HarmonicKind {
+    /// Whatever plays the note.
+    #[default]
+    Auto,
+    Natural,
+    Artificial,
+    /// Plucked, then touched.
+    Touch,
+    /// The plectrum and the thumb.
+    Pinch,
+    /// Touched and plucked by the same hand.
+    Harp,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum HarmonicNote {
+    Sounding,
+    Touched,
+    Stopped,
 }
 
 impl Technique {
@@ -652,9 +691,9 @@ pub enum Command {
     /// hairpin does (by name, at a dynamic or `!`).
     Cresc { cresc: bool, id: Option<String>, spec: Box<CrescSpec> },
     Articulation(Articulation),
-    /// `#slide`, `#bend(1)`, `#harmonic(pinch)`: a technique on the note before.
+    /// `#slide`, `#bend(1)`, `#harmonic`: a technique on the note before.
     Technique(Technique),
-    /// `#palm-mute`, `#vibrato`, `#harmonic(pinch)` on the one note before
+    /// `#palm-mute`, `#vibrato` on the one note before
     /// (see `LineStart` for a passage).
     NoteLine { role: &'static str, label: String, scope: u32 },
     /// `#trill(upper: flat)`: a trill whose upper note has this alteration (concert pitch).
