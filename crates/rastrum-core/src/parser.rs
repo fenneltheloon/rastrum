@@ -2390,7 +2390,8 @@ impl<'l> Parser<'l> {
     }
 
     /// A dynamic or hairpin attached to its note with `-`: `c4-p`, `c4-f`,
-    /// `c4-mf<`, `c4-<`, `c4->`, `c4-!`, `c4-!pp`, named with `@`: `c4-<@a`.
+    /// `c4-mf<`, `c4-<`, `c4->`, `c4-!`, `c4-!pp`, `c4-!f>`, named with `@`:
+    /// `c4-<@a`.
     /// Several may follow each other: `c4-f-<`.
     fn attached_mark(&mut self, items: &mut Vec<Item>, start: usize) {
         fn ends(s: &str) -> bool {
@@ -2425,7 +2426,11 @@ impl<'l> Parser<'l> {
                 if w == 0 {
                     (true, None, None, 1)
                 } else if DYNAMICS.contains(&d) {
-                    (true, Some(d.to_string()), None, 1 + w)
+                    // `-!f>`: the next hairpin starts on the dynamic.
+                    match r[1 + w..].chars().next() {
+                        Some(c @ ('<' | '>')) => (true, Some(d.to_string()), Some(c == '<'), w + 2),
+                        _ => (true, Some(d.to_string()), None, 1 + w),
+                    }
                 } else {
                     (false, None, None, 0)
                 }
@@ -2492,6 +2497,8 @@ impl<'l> Parser<'l> {
                     (None, None, true, 1)
                 } else if DYNAMICS.contains(&d) && ends(&r[1 + w..]) {
                     (Some(d.to_string()), None, true, 1 + w)
+                } else if DYNAMICS.contains(&d) && r[1 + w..].starts_with(['<', '>']) && ends(&r[2 + w..]) {
+                    (Some(d.to_string()), Some(r[1 + w..].starts_with('<')), true, w + 2)
                 } else {
                     return false;
                 }
@@ -4218,8 +4225,8 @@ impl<'l> Parser<'l> {
 
     /// Shorthands that join a dynamic and a hairpin in one command: `#p<` and
     /// `#mf>` (the dynamic, then a hairpin starting at the same note), and `#!f`
-    /// (the open hairpin ends at the note, on that dynamic). A name may follow:
-    /// `#p<@a`, `#!f@a`. Returns false if `name` is not such a shorthand.
+    /// (the open hairpin ends at the note, on that dynamic), or both: `#!f>`. A
+    /// name may follow: `#p<@a`, `#!f@a`. Returns false if `name` is not such a shorthand.
     fn dynamic_hairpin(&mut self, name: &str, start: usize, items: &mut Vec<Item>) -> bool {
         if DYNAMICS.contains(&name) && self.peek() == Some('!') {
             // `#f!` would put the dynamic before the hairpin's end: they coincide, so `#!f`.
@@ -4230,9 +4237,8 @@ impl<'l> Parser<'l> {
             items.push(self.cmd(Command::Dynamic(name.to_string()), start));
             return true;
         }
-        let (dynamic, cresc, starts) = if DYNAMICS.contains(&name) && matches!(self.peek(), Some('<' | '>')) {
-            let c = self.bump() == Some('<');
-            (name.to_string(), c, true)
+        let (dynamic, ends) = if DYNAMICS.contains(&name) && matches!(self.peek(), Some('<' | '>')) {
+            (name.to_string(), false)
         } else if name == "!" && self.next_is_word_char(0) {
             let save = self.pos;
             let d = self.ident();
@@ -4240,19 +4246,24 @@ impl<'l> Parser<'l> {
                 self.pos = save;
                 return false;
             }
-            (d, false, false)
+            (d, true)
         } else {
             return false;
         };
+        let cresc = match self.peek() {
+            Some(c @ ('<' | '>')) => {
+                self.bump();
+                Some(c == '<')
+            }
+            _ => None,
+        };
         let id = self.span_id();
-        let dynamic = self.cmd(Command::Dynamic(dynamic), start);
-        if starts {
-            let hairpin = if cresc { Command::HairpinCresc(id) } else { Command::HairpinDim(id) };
-            items.push(dynamic);
-            items.push(self.cmd(hairpin, start));
-        } else {
-            items.push(self.cmd(Command::HairpinEnd(id), start));
-            items.push(dynamic);
+        if ends {
+            items.push(self.cmd(Command::HairpinEnd(id.clone()), start));
+        }
+        items.push(self.cmd(Command::Dynamic(dynamic), start));
+        if let Some(cresc) = cresc {
+            items.push(self.cmd(if cresc { Command::HairpinCresc(id) } else { Command::HairpinDim(id) }, start));
         }
         true
     }
@@ -7030,6 +7041,12 @@ mod tests {
         };
         assert_eq!(cmds("#part(violin)[ c4-p< d e f-!f ]"), ["Dynamic(\"p\")", "HairpinCresc(None)", "HairpinEnd(None)", "Dynamic(\"f\")"]);
         assert_eq!(cmds("#part(violin)[ c4-mf>@a d-!pp@a ]"), ["Dynamic(\"mf\")", "HairpinDim(Some(\"a\"))", "HairpinEnd(Some(\"a\"))", "Dynamic(\"pp\")"]);
+        // All three at once: `-!f>` is `-!f->`, in every spelling.
+        let turn = ["HairpinCresc(None)", "HairpinEnd(None)", "Dynamic(\"f\")", "HairpinDim(None)"];
+        for src in ["c4-< d-!f-> e", "c4-< d-!f> e", "c4-< d #!f> e"] {
+            assert_eq!(cmds(&format!("#part(violin)[ {src} ]")), turn, "{src}");
+        }
+        assert_eq!(cmds("#part(violin)[ c4-<@a d-!mp<@a ]")[1..], ["HairpinEnd(Some(\"a\"))", "Dynamic(\"mp\")", "HairpinCresc(Some(\"a\"))"]);
         // `#f!` points to `-!f`.
         let (_, diags, _) = parse("#part(violin)[ c4-< d #f! ]");
         assert!(diags.iter().any(|d| d.is_error() && d.full_text().contains("write `-!f`")), "{diags:?}");

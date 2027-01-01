@@ -36,7 +36,7 @@ drum. Writing `#` on a command without arguments is allowed too (`#fermata`).
 A command may touch the bracket that ends a beam or slur, `(a4 b fermata)`.
 
 Dynamics and hairpins attach to their note with `-` instead: `c4-p`, `c4-f`,
-`c4-mf<`, `c4-<`, `e2-!`, `c4-f-<`. The `-` sets them apart from notes, so
+`c4-mf<`, `c4-<`, `e2-!`, `e2-!f>`, `c4-f-<`. The `-` sets them apart from notes, so
 `c4-f` is forte while `c4 f` is two notes. See
 #cross-link("/guide/dynamics.typ")[Dynamics and hairpins].
 

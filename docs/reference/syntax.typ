@@ -148,8 +148,8 @@ Each line is explained in full on the page it links to, or in the guide.
   [dynamic, attached to its note with `-`],
   [`c4-<` `c4->` `c4-!` / `c4-<@n` `c4-!@n`],
   [hairpins / named hairpins],
-  [`c4-p<` `c4-mf>` / `c4-!f` / `c4-f-<`],
-  [a dynamic that starts a hairpin / a hairpin that ends on a dynamic / several marks],
+  [`c4-p<` `c4-mf>` / `c4-!f` / `c4-!f>` / `c4-f-<`],
+  [a dynamic that starts a hairpin / a hairpin that ends on a dynamic / one that ends on a dynamic where the next starts / several marks],
   [`c4-d` `c4-u` / `c4*-d` `c4-u-p`],
   [down-bow, up-bow; after any articulations, before or after a dynamic, see #cross-link("/guide/articulations.typ", reference: <bowings>)[Bowings]],
 )
