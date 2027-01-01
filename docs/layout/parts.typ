@@ -58,7 +58,7 @@ music like any other.
 #example(page: true, part: "violin", ```rastrum
 #set info(title: [Perpetuum], composer: [A. Composer], copyright: [© 2026 A. Composer])
 #set page(paper: "a6")
-#time(4/4)
+#meter(4/4)
 #part(violin, name: "Violin I")[
   c'4 d e f | g a b c | d c b a | g f e d | c d e f | g a b c |
   d c b a | g f e d | c d e f | g a b c | d c b a | g f e d | c1 |.
@@ -310,7 +310,7 @@ name = "Flutes 1–2"
 #example(page: true, layout: (template: "parts", parts: ("flute1", "flute2"), name: "Flutes 1–2"), ```rastrum
 // score.ras
 #set info(title: [Shared stand])
-#time(3/4)
+#meter(3/4)
 #include "parts/flute1.ras"
 #include "parts/flute2.ras"
 #include "parts/oboe.ras"
@@ -339,7 +339,7 @@ part that should not show in the outputs you get by default:
 
 #example(page: true, part: "flute1", ```rastrum
 #set info(title: [Playing to a tape])
-#time(3/4)
+#meter(3/4)
 #include "parts/flute1.ras"
 #include "parts/oboe.ras"
 #show part: it => { show @oboe: none; it }
@@ -370,7 +370,7 @@ full score; `#only(in: score)[…]` does the opposite. Use it for line breaks an
 page-turn notes in parts, or marks that only make sense in the score:
 
 #example(part: "trumpet", page: true, ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(trumpet)[ c4 d e f | g1 #only(in: parts)[break] | e4 d c d | c1 |. ]
 ```)
 
@@ -416,7 +416,7 @@ those parts, without the part settings or cues.
 <multi-bar-rests>
 ```rastrum
 #set rests(multi-rests: on)
-#time(4/4)
+#meter(4/4)
 #part(trumpet)[ c4 d e f | R*12 | g1 ]
 ```
 

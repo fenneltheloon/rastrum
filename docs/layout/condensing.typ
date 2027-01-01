@@ -12,7 +12,7 @@ with `#set condense(enabled: true)`, or `--condensed` on the command line.
 #example(width: 170mm, ```rastrum
 #set condense(enabled: true)
 #key(f, major)
-#time(4/4)
+#meter(4/4)
 #part(flute1, name: "Flute 1")[ c'4-mf d e f | g2 g | a4 g f e | f1 | c4 d e f | g1 ]
 #part(flute2, name: "Flute 2")[ a4-mf b c d | e2 e | f4 e d c | c1 | R*2 ]
 #part(clarinet1, name: "Clarinet 1")[ f2-p g | a1 | b2 a | g1 | c,4 d e f | g1 ]
@@ -57,7 +57,7 @@ separate lines. `condense.unison-labels: always` prints those, #strong[a2] and
 
 #example(width: 170mm, ```rastrum
 #set condense(enabled: true, unison-labels: always)
-#time(4/4)
+#meter(4/4)
 #part(flute1, name: "Flute 1")[ c'4 d e f | g2 g | c,1 |. ]
 #part(flute2, name: "Flute 2")[ c'4 d e f | e2 e | c1 |. ]
 ```)
@@ -74,7 +74,7 @@ the staff and the second's below, each at the stem end of its voice
 
 #example(width: 170mm, ```rastrum
 #set condense(enabled: true)
-#time(4/4)
+#meter(4/4)
 #part(flute1, name: "Flute 1")[ #dynamics[ 2-p 2-< | 1-f | 2-< 2-f | 1-p ] c'1 | d | e | c |. ]
 #part(flute2, name: "Flute 2")[ #dynamics[ 2-p 2-< | 1-f | 2-> 2-p | 1 ] c'1 | d | c | c |. ]
 ```)
@@ -111,7 +111,7 @@ where the instruments differ, and the shared staff comes back afterwards:
 
 #example(width: 170mm, ```rastrum
 #set condense(enabled: true)
-#time(4/4)
+#meter(4/4)
 #part(flute1, name: "Flute 1", short: "Fl. 1")[
   g'4 a b c | d1 | #break
   c4 b a g | a2 b | #break
@@ -167,7 +167,7 @@ numbers would fall on the same strings.
 
 #example(width: 170mm, ```rastrum
 #set condense(enabled: true, groups: [["Guitar 1", "Guitar 2"]])
-#time(4/4)
+#meter(4/4)
 #part(guitar1, name: "Guitar 1")[ e4 g b g | c8 b a g e2 |. ]
 #part(guitar2, name: "Guitar 2")[ c4 e g e | c2 b |. ]
 ```)

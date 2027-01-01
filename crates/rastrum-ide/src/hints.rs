@@ -137,7 +137,7 @@ mod tests {
 
     #[test]
     fn bar_numbers_pitches_and_durations() {
-        let src = "#key(d, major)\n#time(3/4)\n#part(flute)[ f'4 g8 a b4 |\n  b2. | <d f>2 r ]";
+        let src = "#key(d, major)\n#meter(3/4)\n#part(flute)[ f'4 g8 a b4 |\n  b2. | <d f>2 r ]";
         let a = rastrum_core::analysis::analyze(src, &rastrum_core::source::no_loader, &Default::default());
         let config = HintConfig { pitches: true, durations: true, ..Default::default() };
         let h = inlay_hints(src, &a.events, &config, 0..src.len());

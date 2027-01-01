@@ -7,7 +7,7 @@
 
 #movement(prelude, title: "Prelude")[
   #key(g, major)
-  #time(4/4)
+  #meter(4/4)
   #tempo(4=96)[Allegretto]
   #part(flute, name: "Flute", short: "Fl.")[ #include "parts/flute/1.ras" ]
   #part(cello, name: "Violoncello", short: "Vc.")[ #include "parts/cello/1.ras" ]
@@ -16,7 +16,7 @@
 
 #movement(air, title: "Air")[
   #key(d, major)
-  #time(3/4)
+  #meter(3/4)
   #tempo[Andante]
   #part(cello)[ #include "parts/cello/2.ras" ]
   #part(piano)[ #include "parts/piano/2.ras" ]

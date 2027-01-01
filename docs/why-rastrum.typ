@@ -36,7 +36,7 @@ as possible.
 
 ```rastrum
 #key(d, major)
-#time(3/4)
+#meter(3/4)
 #part(clarinet)[ d4-p( f a) | d2.> | c4*-< b* a* | d,2.-f |. ]
 ```
 

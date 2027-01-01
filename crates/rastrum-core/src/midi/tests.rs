@@ -63,7 +63,7 @@ fn jumps() {
 #[test]
 fn meters_follow_the_bars_as_played() {
     // The pickup, and the bar that the repeat divides.
-    let p = play("#time(3/4) #part(flute)[ #partial(4) c4 | d e f | g2 :| a4 | b2. | #time(2/2) c1 ]");
+    let p = play("#meter(3/4) #part(flute)[ #partial(4) c4 | d e f | g2 :| a4 | b2. | #meter(2/2) c1 ]");
     assert_eq!(p.meters[0], (Frac::ZERO, 1, 4));
     assert_eq!(p.meters[1], (Frac::new(1, 4), 3, 4));
     assert_eq!(p.meters.last().unwrap().1, 2);
@@ -108,7 +108,7 @@ fn articulations_and_ornaments() {
 
 #[test]
 fn tempos_and_fermatas() {
-    let p = play("#tempo(4.=60) #time(6/8) #part(flute)[ c4. d fermata | #tempo[Allegro] e2. ]");
+    let p = play("#tempo(4.=60) #meter(6/8) #part(flute)[ c4. d fermata | #tempo[Allegro] e2. ]");
     assert_eq!(p.tempos, [(Frac::ZERO, 90.0), (Frac::new(3, 8), 45.0), (Frac::new(3, 4), 198.0)]);
 }
 

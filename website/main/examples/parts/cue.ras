@@ -1,5 +1,5 @@
 #key(f, major)
-#time(4/4)
+#meter(4/4)
 
 #part(oboe)[
   c2.-mf( b8 a) | g4( a b g) | a2( g4 f) | f1 |.

@@ -10,7 +10,7 @@ Rastrum is a markup language and an engraver for sheet music. You write the musi
 ```rastrum
 #set info(title: [Minuet in G], composer: [Christian Petzold])
 #key(g, major)
-#time(3/4)
+#meter(3/4)
 #tempo(4=112, parens: true)[Allegretto]
 
 #part(piano)[
@@ -113,7 +113,7 @@ Write music in a `rastrum` block, or read it from a file with `#score(read("minu
 A minor scale with a raised sixth. On D, that is B natural:
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(flute, name: "")[ d4 e f g | a b c d | (d c b a) | g f e d |. ]
 ```
 ````

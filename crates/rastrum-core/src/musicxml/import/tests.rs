@@ -62,7 +62,7 @@ fn a_score_comes_back_as_it_was() {
 fn what_is_on_the_notes_comes_back() {
     for s in [
         "#part(violin)[ c4*-p( d->) e2 fermata | #tuplet(3)[c8 d e] #tuplet(5)[c16 d e f g] c4-< d-! | #grace[d8] c1 trill |. ]",
-        "#key(Bf) #time(6/8) #part(clarinet)[ bf4. c | #time(3/4) d8[ e f g] a4~ | a2. |. ]",
+        "#key(Bf) #meter(6/8) #part(clarinet)[ bf4. c | #meter(3/4) d8[ e f g] a4~ | a2. |. ]",
         "#part(piano)[ #staff[ #voices[ g''4 a b c ][ c,2 d ] | c1 ] #staff[ c4 d <e g>2 | #clef(treble) c1 ] ]",
         "#part(violin)[ c4 d e f |: g1 | #volta(1) a1 :| #volta(2) b1 |. ]",
         "#part(guitar)[ c4 e g c | #tab(show: tab) e1 ]",

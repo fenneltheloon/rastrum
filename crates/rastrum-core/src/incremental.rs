@@ -542,7 +542,7 @@ mod tests {
             (format!("#movement[ {music} ]\n#movement[ {} ]", music.replacen("b1 |", "b2 b |", 1)), width(80.0), 2),
             // A bar too wide for a system, which the spacing finds, is spaced
             // again in parts; only those are drawn.
-            (format!("#time(16/4)\n#set layout(split-long-bars: true)\n{long}"), Options { part: Some("violin".into()), ..width(30.0) }, 2),
+            (format!("#meter(16/4)\n#set layout(split-long-bars: true)\n{long}"), Options { part: Some("violin".into()), ..width(30.0) }, 2),
         ] {
             let (layouts, drawn, parts) = (LAYOUTS.with(|n| n.get()), SYSTEMS.with(|n| n.get()), PARTS.with(|n| n.get()));
             let outline = crate::outline_project(&src, &crate::source::no_loader, &opts).unwrap();
@@ -620,7 +620,7 @@ mod tests {
             same(&edited);
         }
         // The other parts line up with the first one's meters.
-        let longer = score("", "#time(3/4) c4 d e", "R");
+        let longer = score("", "#meter(3/4) c4 d e", "R");
         assert_eq!(read(&longer), 3);
         same(&longer);
     }

@@ -621,7 +621,7 @@ mod tests {
         v.events.iter().filter(|e| e.kind == EvKind::Note).flat_map(|e| e.heads.iter().map(|h| h.written.name())).collect()
     }
 
-    const BAND: &str = "#time(4/4)
+    const BAND: &str = "#meter(4/4)
 #part(oboe)[ c4 d e f | g1 ]
 #part(horn)[ R | #cue(@oboe)[R] ]
 #part(cello)[ c1 | d ]
@@ -749,7 +749,7 @@ mod tests {
     fn accidentals_after_cues() {
         // The part's own notes, after a cue that wrote F♯ in the same bar.
         let own = |style: &str| -> Vec<Option<(i8, bool)>> {
-            let src = format!("{style}#time(4/4)\n#part(oboe)[ fs4 g a b ]\n#part(flute)[ #cue(@oboe)[r2] fs4 fs ]");
+            let src = format!("{style}#meter(4/4)\n#part(oboe)[ fs4 g a b ]\n#part(flute)[ #cue(@oboe)[r2] fs4 fs ]");
             let (s, d) = build(&src, Some("flute"));
             assert!(errors(&d).is_empty(), "{d:?}");
             let v = s.staves[0].voices.iter().find(|v| !v.cue).expect("the part's voice");
@@ -885,7 +885,7 @@ mod tests {
 
     #[test]
     fn hidden_parts_are_cued_but_not_shown() {
-        let src = "#time(4/4)
+        let src = "#meter(4/4)
 #part(flute1)[ R | #cue(@oboe)[R] ]
 #part(flute2)[ c1 | d1 ]
 #part(oboe)[ c4 d e f | g1 ]

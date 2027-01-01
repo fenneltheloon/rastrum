@@ -471,9 +471,9 @@ pub const COMMANDS: &[CommandDoc] = &[
             req("tonic", "pitch | none", "The tonic, written like a note (`d`, `fs`, `bf`): an uppercase letter (`D`, `Fs`, `Bf`) is major and a lowercase one minor when no mode follows. `none` removes the key signature."),
             opt("mode", "major | minor | dorian | phrygian | lydian | mixolydian | locrian", "Overrides the tonic's case. Default: major for an uppercase tonic, minor for a lowercase one."),
         ]).object(),
-    C::new(&["time"], "Structure", Anywhere,
+    C::new(&["meter"], "Structure", Anywhere,
         "Time signature from this point. Inside a part it affects that part only (staves may have different meters); at the top level or in `#global[ … ]` it affects every part.",
-        "#time(3/4) c4 d e | #time(6/8) c8 d e f g a")
+        "#meter(3/4) c4 d e | #meter(6/8) c8 d e f g a")
         .params(&[req("meter", "n/d | a+b/d | common | cut | none", "`3/4`, `6/8`, additive `2+2+3/8`, or the symbols `common` (C) and `cut` (¢). `none` is free meter: each bar lasts to the next written barline.")]).object(),
     C::new(&["clef"], "Structure", Here, "Clef change. Until the first one, the clef is chosen to fit the music, among those the instrument's players read; a written clef holds until the next, or `#clef(auto)`.", "c4 d e f | #clef(bass) c,4 b a g")
         .params(&[req("name", "clef", "treble, bass, alto, tenor, soprano, mezzosoprano, baritone, treble_8, treble^8, treble^15, bass_8, bass^8, percussion; or `auto`, to have the clef chosen to fit the music again.")]).object(),
@@ -609,7 +609,7 @@ pub const COMMANDS: &[CommandDoc] = &[
         .params(&[req("on", "bool", "`on`/`true` or `off`/`false`.")]),
     C::new(&["beamgroups", "beaming"], "Voices and beams", Here,
         "Beat grouping for automatic beams in this voice: for all notes in units of the time signature's denominator, `#beamgroups(3+3+2)`, or for each note value in units of that value, `#beamgroups(8: 6, 16: 4)`. Groups repeat until the bar is full. A new `#beamgroups` replaces the whole of the one before.",
-        "#time(3/4) #beamgroups(8: 6, 16: 4) c8 d e f g a | c16 d e f g a b c d c b a")
+        "#meter(3/4) #beamgroups(8: 6, 16: 4) c8 d e f g a | c16 d e f g a b c d c b a")
         .params(&[
             opt("groups", "a+b+… | default", "For example `3+3+2` in 8/8; `default` restores the meter's grouping. It holds for the note values that are not given groups of their own."),
             named("8", "a+b+… | default", "The groups of eighth notes, counted in eighths: `8: 6` beams six together."),
@@ -948,8 +948,8 @@ pub const COMMANDS: &[CommandDoc] = &[
         .text("figures")
         .object(),
     C::new(&["global"], "Blocks and header", Structure,
-        "Changes over time that apply to every part: spacers (`s1*4`) and structural commands such as `#key`, `#time`, `#mark` and `#break`.",
-        "#global[ s1*2 #time(3/4) ]\n#part(flute)[ c1 | d | e2. ]")
+        "Changes over time that apply to every part: spacers (`s1*4`) and structural commands such as `#key`, `#meter`, `#mark` and `#break`.",
+        "#global[ s1*2 #meter(3/4) ]\n#part(flute)[ c1 | d | e2. ]")
         .at("top level, movement")
         .music("spacers and commands"),
     C::new(&["movement"], "Blocks and header", Structure,
@@ -1008,6 +1008,16 @@ pub fn all_names() -> impl Iterator<Item = &'static str> {
     COMMANDS.iter().flat_map(|c| c.names.iter().copied()).filter(|n| *n != "…").chain(DYNAMICS.iter().copied())
 }
 
+/// Commands that had another name in an earlier release: the old one and the
+/// new one. The old name is an error with one fix, which the editors offer and
+/// `rastrum migrate` applies.
+const RENAMED: &[(&str, &str)] = &[("time", "meter")];
+
+/// What the command that was once called `name` is called now.
+pub fn renamed(name: &str) -> Option<&'static str> {
+    RENAMED.iter().find(|r| r.0 == name).map(|r| r.1)
+}
+
 /// Suggest the closest known command for a misspelled one.
 pub fn suggest(name: &str) -> Option<&'static str> {
     let mut best: Option<(&'static str, usize)> = None;
@@ -1059,6 +1069,21 @@ mod tests {
             // Dynamics and hairpins are written bare; `#cresc` and `#dim` with `#`.
             let used = |n: &str| (c.category == "Dynamics" && c.example.contains(&format!("-{n}"))) || c.example.contains(&format!("#{n}"));
             assert!(names.iter().any(|n| used(n)), "example of #{} does not use it", c.name());
+        }
+    }
+
+    /// An old name is an error with the new name as its one fix.
+    #[test]
+    fn an_old_name_suggests_the_new_one() {
+        for (old, now) in RENAMED {
+            assert!(!is_command(old) && is_command(now), "#{old}");
+            // (Even with a variable of a similar name.)
+            let src = format!("#let {old}s-x = [ c4 ]\n#{old}(3/4)\n#part(flute)[ c2. | #{old}(3/4) c ]");
+            let (_, diags, _) = crate::parser::parse(&src);
+            assert_eq!(diags.len(), 2, "{diags:?}");
+            for d in &diags {
+                assert_eq!(d.suggestions.iter().map(|s| (&src[s.start..s.end], s.replacement.as_str())).collect::<Vec<_>>(), [(*old, *now)]);
+            }
         }
     }
 

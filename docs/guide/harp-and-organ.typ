@@ -19,7 +19,7 @@ is natural, and the `|` between the feet is only for reading.
   is printed as note names, C♮ F♯.
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(harp)[
   #staff[ #pedals("d cs b | e f g a") cs4 d e f | cs2 d | r2 #pedals("cn fs") r2 | c2 fs ]
   #staff[ cs,1 | cs1 | R1 | c1 ]
@@ -45,7 +45,7 @@ ask for the same anywhere in the music, for a new section.
 
 ```rastrum
 #key(ef, major)
-#time(3/4)
+#meter(3/4)
 #part(harp)[
   #staff[ g4 an b | c d e ]
   #staff[ e,2. | c ]
@@ -83,7 +83,7 @@ the last rest before the note that needs it.
 
 ```rastrum
 #set pedals(auto-changes: true)
-#time(4/4)
+#meter(4/4)
 #part(harp)[
   #staff[ #pedals("d c b | e f g a") c2 e | f r | fs2 e | cs1 ]
   #staff[ c,1 | f2 r | d1 | a1 ]
@@ -115,7 +115,7 @@ The `pedals` style group holds the defaults. `#set pedals(…)` changes them, an
 ```rastrum
 #set pedals(stack: feet, enclosure: box)
 #show pedals: set text(style: "italic")
-#time(4/4)
+#meter(4/4)
 #part(harp)[
   #staff[ #pedals("d c b | e f g a") c2 e | r2 #pedals("cs fs") r | cs2 fs ]
   #staff[ c,1 | R1 | a1 ]
@@ -174,7 +174,7 @@ spelled like notes, as in `#pedals`:
 
 ```rastrum
 #key(g, major)
-#time(4/4)
+#meter(4/4)
 #part(lever-harp)[
   #staff[ g'4 a b d | r4 #levers("cs6") b cs d | #levers("cn6") c2 a | g1 ]
   #staff[ g,2 d' | g1 | r4 #levers("f3") fn2. | g1 ]
@@ -244,7 +244,7 @@ of their own. `#salzedo(…)` puts one at the note, rest or spacer before it, on
 harp:
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(harp)[
   #staff[ c'2 #salzedo(whistling) e #salzedo(timpanic) | g2 #salzedo(tam-tam) r #salzedo(damp-both) | c,2 #salzedo(string-noise) e' #salzedo(aeolian-up) ]
   #staff[ c,1 #salzedo(thunder) | c2 r | c1 #salzedo(damp-low, placement: below) ]
@@ -297,7 +297,7 @@ once which staff is for the feet (Gould, p. 342; Ross, p. 151). Only the line
 at the start of the system joins all three. The name stands beside the manuals.
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(organ)[
   #staff[ c4 d e f | g1 |. ]
   #staff[ c1 | b,1 |. ]
@@ -328,7 +328,7 @@ staff they are about.
 prints one line per division, then the couplers, as one block.
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(organ)[
   #staff[
     #registration(sw: "Gedackt 8', Principal 4', Oboe 8'", gt: "Principal 8', Octave 4', Mixture IV", ped: "Subbass 16', Octave 8'", couplers: "Sw/Gt, Gt/Ped")
@@ -358,7 +358,7 @@ for all.
 ```rastrum
 #set registration(enclosure: box)
 #tempo(4=66)[Andante]
-#time(4/4)
+#meter(4/4)
 #part(organ)[
   #staff[
     #registration(sw: "Gedackt 8', Oboe 8'", gt: "Principal 8', Octave 4'", ped: "Subbass 16'", couplers: "Sw/Gt")
@@ -388,7 +388,7 @@ are drawn: their knobs are filled, the others are open. It takes the same
 division keys and `couplers` as `#registration`, in strings or arrays.
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(organ)[
   #staff[
     #stop-jamb(
@@ -459,7 +459,7 @@ and anything else.
 )
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(organ)[
   #staff[ #manual(sw) e2 d | #stops(add: "Trumpet 8'", off: "Mixture IV") c1 | #stops[Gen. 4] g1 ]
   #staff[ c1 | e1 | b,1 ]
@@ -491,7 +491,7 @@ long as its setting. As on the instrument, the brown sub-harmonic bars (16′ an
 outlined.
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(drawbar-organ)[
   #staff[ #drawbars("88 8000 000") c2 e | #drawbars("00 8080 000", manual: lower, show: both) g1 | #drawbars("68 8600 004", show: numbers) c1 ]
   #staff[ c1 | e1 | g,1 ]

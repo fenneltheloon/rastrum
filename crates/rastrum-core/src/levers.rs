@@ -415,8 +415,8 @@ mod tests {
 
     #[test]
     fn a_note_over_a_barline_has_its_setting_once() {
-        assert_eq!(settings("#time(2/4)\n#part(lever-harp)[ #levers(auto) c'1 ]").0.len(), 1);
-        let (s, _) = read("#time(2/4)\n#part(harp)[ #pedals(auto) c'1 ]");
+        assert_eq!(settings("#meter(2/4)\n#part(lever-harp)[ #levers(auto) c'1 ]").0.len(), 1);
+        let (s, _) = read("#meter(2/4)\n#part(harp)[ #pedals(auto) c'1 ]");
         assert_eq!(s.staves.iter().flat_map(|s| &s.voices).flat_map(|v| &v.events).filter(|e| e.harp_pedals.is_some()).count(), 1);
     }
 

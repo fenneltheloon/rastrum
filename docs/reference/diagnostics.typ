@@ -94,7 +94,7 @@ An unclosed bracket points at the end of the file and at where it opens:
 Warnings come with the music:
 
 ```rastrum
-#time(3/4)
+#meter(3/4)
 #set accidentals(duration: baroque)
 #part(violin)[ c4 d e f | g2. ]
 ```

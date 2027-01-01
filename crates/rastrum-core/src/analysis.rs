@@ -238,7 +238,7 @@ mod tests {
 
     #[test]
     fn events_know_their_bar_pitch_and_duration() {
-        let src = "#key(d, major)\n#time(3/4)\n#part(flute)[ f4 g8 a b4 | b2. | r4 <d f>2 ]";
+        let src = "#key(d, major)\n#meter(3/4)\n#part(flute)[ f4 g8 a b4 | b2. | r4 <d f>2 ]";
         let a = analyze(src, &crate::source::no_loader, &Options::default());
         assert!(a.diagnostics.iter().all(|d| !d.is_error()), "{:?}", a.diagnostics);
         let notes: Vec<(&str, i32, bool, &str, String)> = a.events.iter().map(|e| (&src[e.start..e.end], e.bar, e.bar_start, e.beat.as_str(), e.pitches.join(" "))).collect();
@@ -305,7 +305,7 @@ mod drawn_link_tests {
 
     #[test]
     fn signs_marks_and_text_link_to_where_they_are_written() {
-        let src = "#tempo[Allegro]\n#part(flute)[ #clef(treble) #key(d, major) #time(3/4) #mark c'4-p( d-< e) | f2.~-f^\"dolce\" | f4 #clef(bass) c, #key(f, major) d | #time(2/4) e2 |. ]";
+        let src = "#tempo[Allegro]\n#part(flute)[ #clef(treble) #key(d, major) #meter(3/4) #mark c'4-p( d-< e) | f2.~-f^\"dolce\" | f4 #clef(bass) c, #key(f, major) d | #meter(2/4) e2 |. ]";
         let got = written(src);
         let has = |k: &str, w: &str| got.iter().any(|(a, b)| a == k && b == w);
         for (k, w) in [
@@ -313,8 +313,8 @@ mod drawn_link_tests {
             ("Clef", "#clef(bass)"),
             ("Key", "#key(d, major)"),
             ("Key", "#key(f, major)"),
-            ("Time", "#time(3/4)"),
-            ("Time", "#time(2/4)"),
+            ("Time", "#meter(3/4)"),
+            ("Time", "#meter(2/4)"),
             ("Mark", "#tempo[Allegro]"),
             ("Mark", "#mark"),
             ("Dynamic", "-p"),

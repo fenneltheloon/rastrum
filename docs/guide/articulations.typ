@@ -94,7 +94,7 @@ shorthand, attached to the note with `-` like a dynamic: `-d` for a down-bow
 )
 
 ```rastrum
-#time(3/4)
+#meter(3/4)
 #part(violin)[ g8-d( a b c) d4-u | e8*-d d*-u c*-d b*-u a4-d | g2-u #retake g4-d | d'2.-u fermata |. ]
 ```
 
@@ -134,7 +134,7 @@ that the second is not bowed or plucked again. `in:` and `out:` slide into or aw
 from a note with no second pitch.
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(violin)[ d4 #slide b' g, #gliss(wavy, text: "gliss.") g' | (a2 #slide d,) e4 #slide(in: below) e #slide(out: down) r2 |. ]
 ```
 
@@ -147,7 +147,7 @@ fourth higher unless `touch:` gives another number of semitones. `#let-ring`
 (or `#lv`) after a note or chord draws open ties: let it ring.
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(violin)[ a'4 #harmonic a, #harmonic(artificial) a #harmonic(artificial, touch: 7) r | c2 #vibrato #vibrato(wide)[ e4 g ] | <g, d' b'>1 #let-ring |. ]
 ```
 

@@ -19,7 +19,7 @@
 //!     parts: vec![Part::new("flute", "flute", vec![Staff::new(vec![vec![bar.to_vec()]])])],
 //!     ..Piece::default()
 //! };
-//! assert_eq!(write::source(&piece), "#time(4/4)\n\n#part(flute)[\n  c4 e g c, |\n]\n");
+//! assert_eq!(write::source(&piece), "#meter(4/4)\n\n#part(flute)[\n  c4 e g c, |\n]\n");
 //! ```
 
 use std::fmt::Write as _;
@@ -347,14 +347,14 @@ pub fn key(k: Key) -> String {
     format!("#key({tonic}{mode})")
 }
 
-/// A time signature as `#time(…)`.
+/// A time signature as `#meter(…)`.
 pub fn time(t: &TimeSpec) -> String {
     match t {
-        TimeSpec::Fraction(n, d) => format!("#time({n}/{d})"),
-        TimeSpec::Additive(g, d) => format!("#time({}/{d})", g.iter().map(u32::to_string).collect::<Vec<_>>().join("+")),
-        TimeSpec::Common => "#time(common)".into(),
-        TimeSpec::Cut => "#time(cut)".into(),
-        TimeSpec::None => "#time(none)".into(),
+        TimeSpec::Fraction(n, d) => format!("#meter({n}/{d})"),
+        TimeSpec::Additive(g, d) => format!("#meter({}/{d})", g.iter().map(u32::to_string).collect::<Vec<_>>().join("+")),
+        TimeSpec::Common => "#meter(common)".into(),
+        TimeSpec::Cut => "#meter(cut)".into(),
+        TimeSpec::None => "#meter(none)".into(),
     }
 }
 
@@ -436,7 +436,7 @@ pub fn source(piece: &Piece) -> String {
     for (i, b) in bars.iter().enumerate() {
         match &b.bar.time {
             Some(t) => put(&mut out, b.start, time(t)),
-            None if i == 0 => put(&mut out, Frac::ZERO, "#time(4/4)".into()),
+            None if i == 0 => put(&mut out, Frac::ZERO, "#meter(4/4)".into()),
             None => {}
         }
         if let Some(l) = own_length(b) {
@@ -461,7 +461,7 @@ pub fn source(piece: &Piece) -> String {
 
 /// Whether a command for the start of the music can only stand in `#global`.
 fn in_global(s: &str) -> bool {
-    !["#key", "#time", "#tempo", "#partial", "#bar-length"].iter().any(|c| s.starts_with(c))
+    !["#key", "#meter", "#tempo", "#partial", "#bar-length"].iter().any(|c| s.starts_with(c))
 }
 
 /// Write a line of spacers as a block of its own.

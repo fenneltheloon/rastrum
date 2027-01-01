@@ -15,7 +15,7 @@ any key.
 
 ```rastrum
 #key(f, major)
-#time(4/4)
+#meter(4/4)
 #part(voice, name: "")[
   #chords[ F7 s1 | Bb7 s1 | F7 s1 | Gm7 s2 C7 s2 ]
   c8 a f af~ af2 | b8 af f d f2 | c'8 a f af~ af2 | g4 b c b |
@@ -74,7 +74,7 @@ in a group:
 
 ```rastrum
 #key(c, major)
-#time(4/4)
+#meter(4/4)
 #chords[ C s1 | Am7 s2 Dm7 s2 | G7 s1 | C s1 ]
 #part(flute)[ e2 g | a f | d1 | c1 |. ]
 #part(oboe)[ c2 e | c a | b1 | c1 |. ]
@@ -102,7 +102,7 @@ The setting `chords.system` chooses the staves:
 ```rastrum
 #set chords(system: top)
 #key(c, major)
-#time(4/4)
+#meter(4/4)
 #chords[ C s1 | G7 s1 | C s1 ]
 #part(trumpet)[ e'1 | d | c |. ]
 #part(trombone)[ c1 | b | c |. ]
@@ -123,7 +123,7 @@ none, in the full score and in their part scores:
 ```rastrum
 #set chords(system: (@guitar, @piano))
 #key(f, major)
-#time(4/4)
+#meter(4/4)
 #chords[ F7 s1 | Bb7 s2 Bdim7 s2 | F7 s1 ]
 #part(trumpet)[ c'4 a f2 | b2 af | f1 |. ]
 #part(guitar)[ #tab(show: notation) <f a ef'>1 | <f af d'> | <f a ef'> |. ]

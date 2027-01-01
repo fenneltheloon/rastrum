@@ -47,7 +47,7 @@ melisma lines up with the left of its note instead of being centred
 (`lyrics.melisma-left`):
 
 ```rastrum
-#time(3/4)
+#meter(3/4)
 #part(soprano)[
   g4 a8( b c4) | b2 a4 | g4( a b) | c2.~ | c2 r4 |
   #lyrics[ Sing, ye | bright stars, | A- | men ]
@@ -63,7 +63,7 @@ Without slurs, `_` gives a note no syllable, so that the syllable before it
 carries on:
 
 ```rastrum
-#time(3/4)
+#meter(3/4)
 #part(soprano)[
   c4 d e | f2 e4 | d2. |
   #lyrics[ Ah, _ _ | the snow | falls ]
@@ -76,7 +76,7 @@ The notes are spaced so that every hyphen fits between its syllables with some
 room on each side, also when the word goes on after a barline:
 
 ```rastrum
-#time(2/4)
+#meter(2/4)
 #part(soprano)[
   g'16 a b a g a b c | b8 a16 g a4 |
   #lyrics[ in- de- scrib- a- ble, ev- er- last- | ing ech- o- ing ]

@@ -13,7 +13,7 @@ The Dorian mode is a minor scale with a raised sixth. Here it is on D,
 engraved inline from a raw block:
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(flute)[ d4 e f g | a b c d | (d c b a) | g f e d |. ]
 ```
 
@@ -22,7 +22,7 @@ style setting) to choose another:
 
 #score(staff-space: 1.5mm, font: "Noto Serif", ```rastrum
 #key(d, dorian)
-#time(3/4)
+#meter(3/4)
 #part(soprano)[
   d4 e f | g2 a4 | b2. |.
   #lyrics[ Ky- ri- e | e- lei- | son. ]
