@@ -7561,7 +7561,7 @@ mod tests {
         ("line", "#line(@)[ c4 d e f ]"),
         ("vline", "<c e g>4 #vline(@) d2."),
         ("key", "#key(D, @) c1"),
-        ("time", "#time(3/4, @) c2."),
+        ("meter", "#meter(3/4, @) c2."),
         ("clef", "#clef(bass, @) c1"),
         ("tempo", "#tempo(4=96, @)[Allegro] c1"),
         ("barline", "c1 #barline(double, @) c1"),
@@ -8029,8 +8029,8 @@ mod tests {
     #[test]
     fn hyphens_have_room_between_close_syllables() {
         let words = "strength- strength- strength- strength- strength- strength- strength- strength";
-        let one_bar = "#time(2/4) g'16 a b a g a b c";
-        let bars = "#time(1/8) g'8 | a | b | a | g | a | b | c";
+        let one_bar = "#meter(2/4) g'16 a b a g a b c";
+        let bars = "#meter(1/8) g'8 | a | b | a | g | a | b | c";
         for music in [one_bar, bars] {
             for (set, width) in [("", 0.6), ("#set lyrics(hyphen-width: 1.5)", 1.5)] {
                 let found = hyphens(music, words, set);
@@ -8098,13 +8098,13 @@ mod tests {
             // Each tuplet has its own beam.
             ("8: 6, 16: 4", "#tuplet(3)[c8 d e f g a] c8 d", vec![3, 3, 2]),
         ] {
-            assert_eq!(beam_sizes(&format!("#time(3/4) #beamgroups({groups}) {music}")), sizes, "{groups}: {music}");
+            assert_eq!(beam_sizes(&format!("#meter(3/4) #beamgroups({groups}) {music}")), sizes, "{groups}: {music}");
         }
-        assert_eq!(beam_sizes("#time(4/4) #beamgroups(8: 8) c8 d e f g a b c | c16 d e f g a b c c2"), [8, 4, 4]);
-        assert_eq!(beam_sizes("#time(3/4) #partial(8) #beamgroups(8: 6, 16: 4) d8 | d a b g e c' | d4 d,16 c' d e f e f gs | a4 a,8 g f d'"), [6, 4, 4, 4]);
+        assert_eq!(beam_sizes("#meter(4/4) #beamgroups(8: 8) c8 d e f g a b c | c16 d e f g a b c c2"), [8, 4, 4]);
+        assert_eq!(beam_sizes("#meter(3/4) #partial(8) #beamgroups(8: 6, 16: 4) d8 | d a b g e c' | d4 d,16 c' d e f e f gs | a4 a,8 g f d'"), [6, 4, 4, 4]);
         // Without groups, as before.
-        assert_eq!(beam_sizes("#time(4/4) c8 d e f g16 a b c d8 e"), [4, 4, 2]);
-        assert_eq!(beam_sizes("#time(8/8) #beamgroups(3+3+2) c8 d e f g a b c | #beamgroups(default) c8 d e f g a b c"), [3, 3, 2, 2, 2, 2, 2]);
+        assert_eq!(beam_sizes("#meter(4/4) c8 d e f g16 a b c d8 e"), [4, 4, 2]);
+        assert_eq!(beam_sizes("#meter(8/8) #beamgroups(3+3+2) c8 d e f g a b c | #beamgroups(default) c8 d e f g a b c"), [3, 3, 2, 2, 2, 2, 2]);
     }
 
     #[test]

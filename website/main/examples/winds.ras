@@ -1,6 +1,6 @@
 #set condense(enabled: true)
 #key(f, major)
-#time(4/4)
+#meter(4/4)
 
 #part(flute1, name: "Flute 1")[ c'4-mf d e f | g2 g | r1 | f1 |. ]
 #part(flute2, name: "Flute 2")[ a4-mf b c d | e2 e | f4( e d c) | c1 |. ]

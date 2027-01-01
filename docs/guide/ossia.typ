@@ -10,7 +10,7 @@ pitches of harmonics. Write it with `#ossia[ … ]` where it starts; the part's
 own music goes on after it as written:
 
 #example(width: 170mm, ```rastrum
-#time(4/4)
+#meter(4/4)
 #key(d, major)
 #part(violin, name: "Violin")[
   d4-mf e f g | a2 a | #ossia[ a4 b c d | e2 d ] b8 c d e f e d c | b2 a |
@@ -46,7 +46,7 @@ ossia). `clef:` gives it a clef of its own, for example treble-clef sounding
 pitches above a cello:
 
 #example(width: 170mm, ```rastrum
-#time(3/4)
+#meter(3/4)
 #part(cello)[
   c4 d e | #ossia(clef: treble, label: "sounding")[ g''2. | e ] c2. | g | c,2. |.
 ]

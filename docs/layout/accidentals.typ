@@ -196,7 +196,7 @@ on the first note at that position in the bar, unless `cautionary.restate` is
 Reminders in the same bar and in the next bar, with the defaults:
 
 ```rastrum
-#time(2/4)
+#meter(2/4)
 #part(sketch)[ fs4 f' | g, f | a f' | b2 ]
 ```
 
@@ -204,7 +204,7 @@ The same music with reminders in parentheses:
 
 ```rastrum
 #set cautionary(other-octave: parentheses, next-bar: parentheses, next-bar-other-octave: parentheses)
-#time(2/4)
+#meter(2/4)
 #part(sketch)[ fs4 f' | g, f | a f' | b2 ]
 ```
 
@@ -218,7 +218,7 @@ in the bar:
 
 ```rastrum
 #key(d, major)
-#time(2/4)
+#meter(2/4)
 #part(sketch)[ f4 fs | c cs  | fn fs ]
 ```
 
@@ -227,7 +227,7 @@ The same with `#set cautionary(written: parentheses)`:
 ```rastrum
 #set cautionary(written: parentheses)
 #key(d, major)
-#time(2/4)
+#meter(2/4)
 #part(sketch)[ f4 fs | c cs  | fn fs ]
 ```
 
@@ -244,7 +244,7 @@ that letter in the bar get none.
 
 ```rastrum
 #set cautionary(next-bar-first: parentheses)
-#time(2/4)
+#meter(2/4)
 #part(sketch)[ fs4 g | f f' ]
 ```
 
@@ -255,7 +255,7 @@ By default a reminder is given once per position and bar. With
 
 ```rastrum
 #set cautionary(restate: true)
-#time(3/4)
+#meter(3/4)
 #part(sketch)[ fs4 g a | f a f ]
 ```
 
@@ -267,7 +267,7 @@ the bar like any other. The next note at that pitch can get a reminder of it:
 ```rastrum
 #set cautionary(after-grace: show)
 #key(ef, major)
-#time(2/4)
+#meter(2/4)
 #part(sketch)[ #grace[en16 fs g] an4 fs | c4 #trill(upper: flat) df ]
 ```
 
@@ -279,7 +279,7 @@ first F♯ show its sharp again (the flute's part score is shown):
 
 #example(part: "flute", ```rastrum
 #set cautionary(after-cue: parentheses)
-#time(4/4)
+#meter(4/4)
 #part(oboe)[ fs4 g a b ]
 #part(flute)[ #cue(@oboe)[r2] fs4 fs ]
 ```)
@@ -328,7 +328,7 @@ B♭) came in between. Set `#set cautionary(after-enharmonic: false)` to leave s
 reminders out.
 
 ```rastrum
-#time(3/4)
+#meter(3/4)
 #part(sketch)[ f4 ef bf | r as b ]
 ```
 
@@ -372,7 +372,7 @@ gets a reminder because of the A♯:
 
 ```rastrum
 #set cautionary(augmented-diminished: parentheses, augmented-diminished-across-bars: true)
-#time(2/4)
+#meter(2/4)
 #part(sketch)[ b4 as | d d | fs ds | f2 ]
 ```
 
@@ -509,7 +509,7 @@ Cautionaries under the modernist rule, all `none` by default:
 
 ```rastrum
 #set accidentals(duration: modernist) #set modernist(same-octave: parentheses, next-bar: show)
-#time(2/4)
+#meter(2/4)
 #part(sketch)[ fs4 f | fs g | a f ]
 ```
 
@@ -527,7 +527,7 @@ The last two only take effect when `bar-repeats` is `always`.
 
 ```rastrum
 #set accidentals(duration: second-viennese) #set second-viennese(bar-repeats: once)
-#time(7/8)
+#meter(7/8)
 #part(sketch)[ c8 fs g, c gf d' ef, ]
 ```
 

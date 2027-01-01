@@ -1,7 +1,7 @@
 //! Semantic model: resolves relative pitches, durations, bars, ties across
 //! barlines, transposition, staff positions, accidentals and lyric alignment.
 //!
-//! Time and key signatures belong to parts. A `time`/`key` at the top level or
+//! Time and key signatures belong to parts. A `meter`/`key` at the top level or
 //! in `#global[ … ]` applies to every part; one written inside a part applies
 //! to that part's staves only. Each staff therefore has its own [`Bar`]s. The
 //! score's [`Measure`]s are the stretches between barlines that *all* staves
@@ -41,7 +41,7 @@ pub struct TimeSig {
 pub enum TimeSymbol {
     Common,
     Cut,
-    /// Free meter (`#time(none)`), with nothing drawn.
+    /// Free meter (`#meter(none)`), with nothing drawn.
     Free,
     /// Free meter, with the X that cancels a time signature (Gould, p. 611).
     X,
@@ -63,7 +63,7 @@ impl TimeSig {
             TimeSpec::None => TimeSig { symbol: Some(TimeSymbol::Free), ..TimeSig::new(4, 4) },
         }
     }
-    /// Free meter (`#time(none)`): its bars last from barline to barline, and
+    /// Free meter (`#meter(none)`): its bars last from barline to barline, and
     /// its notes beam in quarters.
     pub fn is_free(&self) -> bool {
         matches!(self.symbol, Some(TimeSymbol::Free | TimeSymbol::X))
@@ -4852,7 +4852,7 @@ mod tests {
 
     #[test]
     fn break_inside_a_bar_splits_the_measure() {
-        let (s, d) = build_src("#time(4/4)\n#part(violin)[ c1 | d2~ d4 break e4 | f1 ]\n#part(cello)[ R | R | c1 ]\n");
+        let (s, d) = build_src("#meter(4/4)\n#part(violin)[ c1 | d2~ d4 break e4 | f1 ]\n#part(cello)[ R | R | c1 ]\n");
         assert!(d.is_empty(), "{d:?}");
         let m: Vec<(Frac, Frac, bool, bool, BarType, i32)> = s.measures.iter().map(|m| (m.start, m.len, m.split_end, m.split_start, m.bar_end, m.number)).collect();
         assert_eq!(m[1], (Frac::int(1), Frac::new(3, 4), true, false, BarType::Invisible, 2));
@@ -4866,23 +4866,23 @@ mod tests {
 
     #[test]
     fn break_inside_a_bar_ties_notes_over_it() {
-        let (s, _) = build_src("#time(4/4)\n#part(violin)[ c2 break d2 | e2 f4 #break g4 ]\n");
+        let (s, _) = build_src("#meter(4/4)\n#part(violin)[ c2 break d2 | e2 f4 #break g4 ]\n");
         assert!(s.measures.iter().any(|m| m.split_start && m.start == Frac::new(1, 2)));
-        let (s, _) = build_src("#time(4/4)\n#part(violin)[ c4 d2 #break e4 ]\n");
+        let (s, _) = build_src("#meter(4/4)\n#part(violin)[ c4 d2 #break e4 ]\n");
         // Written after the half note, at beat 3: the d2 is not crossed.
         assert_eq!(s.staves[0].voices[0].events.len(), 3);
-        let (s, _) = build_src("#time(4/4)\n#part(violin)[ c4 d2 e4 ]\n#global[ s4. #break s8 s2 ]\n");
+        let (s, _) = build_src("#meter(4/4)\n#part(violin)[ c4 d2 e4 ]\n#global[ s4. #break s8 s2 ]\n");
         let ev: Vec<(Frac, bool)> = s.staves[0].voices[0].events.iter().map(|e| (e.time, e.tie_in)).collect();
         assert_eq!(ev, vec![(Frac::ZERO, false), (Frac::new(1, 4), false), (Frac::new(3, 8), true), (Frac::new(3, 4), false)]);
     }
 
     #[test]
     fn break_inside_a_tuplet_goes_to_the_barline() {
-        let (s, d) = build_src("#time(4/4)\n#part(violin)[ #tuplet(3)[ c4 #break d e ] f2 | g1 ]\n");
+        let (s, d) = build_src("#meter(4/4)\n#part(violin)[ #tuplet(3)[ c4 #break d e ] f2 | g1 ]\n");
         assert!(d.iter().any(|d| d.code == W0022));
         assert!(s.measures.iter().all(|m| !m.split_end));
         assert!(s.measures[0].break_after);
-        let (_, d) = build_src("#time(4/4)\n#part(violin)[ c4 d8 #break e8 f2 ]\n");
+        let (_, d) = build_src("#meter(4/4)\n#part(violin)[ c4 d8 #break e8 f2 ]\n");
         assert!(d.iter().any(|d| d.code == W0022 && d.message.contains("divides a beat")));
     }
 
@@ -4907,19 +4907,19 @@ mod tests {
     fn a_tuplet_command_makes_a_tuplet_per_group() {
         let q = Frac::new(1, 4);
         // Issue 161: three eighth triplets in each bar of 3/4.
-        let got = tuplets("#time(3/4)\n#part(violin)[ #tuplet(3)[c8 8 8 8 8 8 8 8 8 | 8 8 8 8 8 8 8 8 8 ] ]\n");
+        let got = tuplets("#meter(3/4)\n#part(violin)[ #tuplet(3)[c8 8 8 8 8 8 8 8 8 | 8 8 8 8 8 8 8 8 8 ] ]\n");
         assert_eq!(got, run_of(Frac::ZERO, q, 6, 3));
         // Other ratios, and duplets in compound time.
-        assert_eq!(tuplets("#time(2/4)\n#part(violin)[ #tuplet(5:4)[ c16 d e f g a g f e d ] ]\n"), run_of(Frac::ZERO, q, 2, 5));
-        assert_eq!(tuplets("#time(6/8)\n#part(violin)[ #tuplet(2)[ c8 d e f ] ]\n"), run_of(Frac::ZERO, Frac::new(3, 8), 2, 2));
+        assert_eq!(tuplets("#meter(2/4)\n#part(violin)[ #tuplet(5:4)[ c16 d e f g a g f e d ] ]\n"), run_of(Frac::ZERO, q, 2, 5));
+        assert_eq!(tuplets("#meter(6/8)\n#part(violin)[ #tuplet(2)[ c8 d e f ] ]\n"), run_of(Frac::ZERO, Frac::new(3, 8), 2, 2));
         // Rests count as notes do.
-        assert_eq!(tuplets("#time(2/4)\n#part(violin)[ #tuplet(3)[ c8 r e r8 g r ] ]\n"), run_of(Frac::ZERO, q, 2, 3));
+        assert_eq!(tuplets("#meter(2/4)\n#part(violin)[ #tuplet(3)[ c8 r e r8 g r ] ]\n"), run_of(Frac::ZERO, q, 2, 3));
     }
 
     #[test]
     fn mixed_values_in_a_tuplet() {
         let (z, q, h) = (Frac::ZERO, Frac::new(1, 4), Frac::new(1, 2));
-        let one = |src: &str| tuplets(&format!("#time(4/4)\n#part(violin)[ {src} ]\n"));
+        let one = |src: &str| tuplets(&format!("#meter(4/4)\n#part(violin)[ {src} ]\n"));
         assert_eq!(one("#tuplet(3)[ c4 d8 e4 f8 ] g2"), run_of(z, q, 2, 2));
         // Subdivided triplets stay whole.
         assert_eq!(one("#tuplet(3)[ c8 d16 e f8 ] g4 a2"), run_of(z, q, 1, 4));
@@ -4937,10 +4937,10 @@ mod tests {
     #[test]
     fn tuplets_leave_out_whole_bars_and_hold_other_tuplets() {
         let (z, q) = (Frac::ZERO, Frac::new(1, 4));
-        let bars = tuplets("#time(2/4)\n#part(violin)[ #tuplet(3)[ c8 d e f g a | R | b8 a g f e d ] ]\n");
+        let bars = tuplets("#meter(2/4)\n#part(violin)[ #tuplet(3)[ c8 d e f g a | R | b8 a g f e d ] ]\n");
         assert_eq!(bars, [run_of(z, q, 2, 3), run_of(Frac::int(1), q, 2, 3)].concat());
         // Inner tuplets come first; two outer triplets, each with one inside.
-        let nested = tuplets("#time(2/4)\n#part(violin)[ #tuplet(3)[ c8 d #tuplet(3)[ e16 f g ] a8 b #tuplet(3)[ c16 b a ] ] ]\n");
+        let nested = tuplets("#meter(2/4)\n#part(violin)[ #tuplet(3)[ c8 d #tuplet(3)[ e16 f g ] a8 b #tuplet(3)[ c16 b a ] ] ]\n");
         assert_eq!(nested.iter().filter(|t| t.2 == 3).count(), 2);
         assert_eq!(nested.iter().filter(|t| t.2 == 5).copied().collect::<Vec<_>>(), run_of(z, q, 2, 5));
     }
@@ -4949,11 +4949,11 @@ mod tests {
     fn tuplets_with_cadenzas_and_free_meter() {
         let (z, q) = (Frac::ZERO, Frac::new(1, 4));
         // In free meter and in a cadenza, there are no beats to divide.
-        assert_eq!(tuplets("#time(none)\n#part(violin)[ #tuplet(3)[ c8 d e f g a b a g ] c4 | d1 ]\n"), run_of(z, q, 3, 3));
-        assert_eq!(tuplets("#time(2/4)\n#part(violin)[ c2 | #cadenza[ #tuplet(3)[ c8 d e f g a b a g ] ] | c2 ]\n"), run_of(Frac::new(1, 2), q, 3, 3));
+        assert_eq!(tuplets("#meter(none)\n#part(violin)[ #tuplet(3)[ c8 d e f g a b a g ] c4 | d1 ]\n"), run_of(z, q, 3, 3));
+        assert_eq!(tuplets("#meter(2/4)\n#part(violin)[ c2 | #cadenza[ #tuplet(3)[ c8 d e f g a b a g ] ] | c2 ]\n"), run_of(Frac::new(1, 2), q, 3, 3));
         // Another part's cadenza at the barline or in the bar: the tuplets wait
         // for it, and a note held through it is no longer than it is written.
-        let both = |cad: &str| tuplets(&format!("#time(2/4)\n#part(flute)[ #tuplet(3)[ c8 d e f g a | c'4 g8 e4 d8 ] ]\n#part(violin)[ {cad} ]\n"));
+        let both = |cad: &str| tuplets(&format!("#meter(2/4)\n#part(flute)[ #tuplet(3)[ c8 d e f g a | c'4 g8 e4 d8 ] ]\n#part(violin)[ {cad} ]\n"));
         assert_eq!(both("c2 | #cadenza[ c4 d e ] | c2"), [run_of(z, q, 2, 3), run_of(Frac::new(5, 4), q, 2, 2)].concat());
         let held = both("c2 | c8 #cadenza[ c4 d ] c4.");
         assert_eq!(held.iter().map(|t| t.2).collect::<Vec<_>>(), [3, 3, 2, 2]);
@@ -4969,7 +4969,7 @@ mod tests {
     #[test]
     fn voices_share_the_strings() {
         let voices = |music: &str| {
-            let (doc, mut diags, sources) = crate::parser::parse(&format!("#time(4/4)\n#part(guitar)[ #voices{music} ]"));
+            let (doc, mut diags, sources) = crate::parser::parse(&format!("#meter(4/4)\n#part(guitar)[ #voices{music} ]"));
             let opts = crate::Options::default();
             let style = crate::resolve_style(&doc, &sources, &opts, &mut diags);
             let s = build(&sources, &doc, &opts, &style, &mut diags);
@@ -5034,7 +5034,7 @@ mod tests {
 
     #[test]
     fn a_note_over_a_barline_keeps_its_technique_where_it_applies() {
-        let (s, _) = build_src("#time(4/4)\n#part(violin)[ c2. d2 #slide e2. | c2. d2 #slide(in: below) e2. ]");
+        let (s, _) = build_src("#meter(4/4)\n#part(violin)[ c2. d2 #slide e2. | c2. d2 #slide(in: below) e2. ]");
         let v = &s.staves[0].voices[0].events;
         let at: Vec<Frac> = v.iter().filter(|e| !e.techniques.is_empty()).map(|e| e.time).collect();
         // The slide leaves the last piece of the first d, and enters the first of the second.
@@ -5501,10 +5501,10 @@ mod tests {
         use EvKind::{MeasureRest as M, Note as N, Rest as Rr};
         // `r1` in 4/4 and `r2.` in 6/8 or 3/4 read as `R`.
         assert_eq!(kinds("#part(flute)[ c1 | r1 | R ]"), vec![N, M, M]);
-        assert_eq!(kinds("#time(6/8) #part(flute)[ c2. | r2. | r4. r ]"), vec![N, M, Rr, Rr]);
-        assert_eq!(kinds("#time(3/4) #part(flute)[ r2. | r2 r4 ]"), vec![M, Rr, Rr]);
+        assert_eq!(kinds("#meter(6/8) #part(flute)[ c2. | r2. | r4. r ]"), vec![N, M, Rr, Rr]);
+        assert_eq!(kinds("#meter(3/4) #part(flute)[ r2. | r2 r4 ]"), vec![M, Rr, Rr]);
         // A rest across barlines is cut there; each bar it fills is a bar rest.
-        assert_eq!(kinds("#time(2/4) #part(flute)[ r1 | c2 ]"), vec![M, M, N]);
+        assert_eq!(kinds("#meter(2/4) #part(flute)[ r1 | c2 ]"), vec![M, M, N]);
         // A rest that fills a pickup bar keeps its written value.
         assert_eq!(kinds("#partial(4) #part(flute)[ r4 | c1 ]"), vec![Rr, N]);
         // `R` there is the rests the pickup lasts, on the last beats of the bar.
@@ -5512,7 +5512,7 @@ mod tests {
         let f = Frac::new;
         assert_eq!(durs("#partial(4) #part(flute)[ R | c1 ]"), vec![(Rr, f(1, 4)), (N, f(1, 1))]);
         assert_eq!(durs("#partial(4.) #part(flute)[ R | R ]"), vec![(Rr, f(1, 8)), (Rr, f(1, 4)), (M, f(1, 1))]);
-        assert_eq!(durs("#time(6/8) #partial(4.) #part(flute)[ R | R ]"), vec![(Rr, f(3, 8)), (M, f(3, 4))]);
+        assert_eq!(durs("#meter(6/8) #partial(4.) #part(flute)[ R | R ]"), vec![(Rr, f(3, 8)), (M, f(3, 4))]);
         assert_eq!(durs("#part(flute)[ c1 || #partial(2.) R | c1 ]")[1..3], [(Rr, f(1, 4)), (Rr, f(1, 2))]);
         // Or a full-bar rest, whichever way it is written.
         for set in ["whole", "hidden"] {
@@ -5594,7 +5594,7 @@ mod tests {
         assert_eq!(runs, vec![br(1, 0, 1), br(1, 0, 2), br(1, 0, 3), br(1, 0, 4)]);
         assert_eq!(ev[4].1, Frac::int(4));
         // Any number of bars: five bars of a five-bar repeat, in 3/4.
-        let (ev, d) = kinds("#time(3/4) #part(violin)[ c2. | d | e | f | g | #bar-repeat(5) | a ]");
+        let (ev, d) = kinds("#meter(3/4) #part(violin)[ c2. | d | e | f | g | #bar-repeat(5) | a ]");
         assert!(d.is_empty(), "{d:?}");
         assert_eq!(ev[5..10].iter().map(|e| e.0).collect::<Vec<_>>(), (0..5).map(|i| br(5, i, 1)).collect::<Vec<_>>());
         assert_eq!(ev[10].1, Frac::new(30, 4));
@@ -5624,9 +5624,9 @@ mod tests {
         let e = Frac::new(1, 8);
         assert_eq!(slashes("#part(guitar)[ / / / / ]"), vec![q; 4]);
         assert_eq!(slashes("#part(guitar)[ #slashes(2) ]"), vec![q; 8]);
-        assert_eq!(slashes("#time(6/8) #part(guitar)[ #slashes ]"), vec![dq; 2]);
-        assert_eq!(slashes("#time(2+2+3/8) #part(guitar)[ #slashes ]"), vec![q, q, dq]);
-        assert_eq!(slashes("#time(cut) #part(guitar)[ #slashes ]"), vec![Frac::new(1, 2); 2]);
+        assert_eq!(slashes("#meter(6/8) #part(guitar)[ #slashes ]"), vec![dq; 2]);
+        assert_eq!(slashes("#meter(2+2+3/8) #part(guitar)[ #slashes ]"), vec![q, q, dq]);
+        assert_eq!(slashes("#meter(cut) #part(guitar)[ #slashes ]"), vec![Frac::new(1, 2); 2]);
         // From the middle of a beat to its end; an explicit length.
         assert_eq!(slashes("#part(guitar)[ c8 / / /2 ]"), vec![e, q, Frac::new(1, 2)]);
         // Notes keep their own carried duration.
@@ -5719,7 +5719,7 @@ mod tests {
 
     #[test]
     fn full_bar_spacers() {
-        let (s, d) = build_src("#time(3/4) #part(violin)[ a4 4 4 | S*2 | S 2. ]");
+        let (s, d) = build_src("#meter(3/4) #part(violin)[ a4 4 4 | S*2 | S 2. ]");
         assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
         let ev: Vec<_> = s.staves[0].voices[0].events.iter().map(|e| (e.kind, e.time, e.dur)).collect();
         let bar = Frac::new(3, 4);
@@ -5734,7 +5734,7 @@ mod tests {
 
     #[test]
     fn measures_and_ties() {
-        let (s, _) = build_src("#time(3/4) \n #part(flute)[ c2 d2 e2 ]");
+        let (s, _) = build_src("#meter(3/4) \n #part(flute)[ c2 d2 e2 ]");
         assert_eq!(s.measures.len(), 2);
         let ev = &s.staves[0].voices[0].events;
         // d2 crosses the barline: split into quarter + quarter tied.
@@ -5886,7 +5886,7 @@ mod tests {
     #[test]
     fn time_in_part_is_local() {
         // Same bar length, different meters: barlines align.
-        let (s, d) = build_src("#time(3/4)\n#part(flute)[ c4 d e | f g a ]\n#part(violin)[ #time(6/8) c8 d e f g a | b c d e f g ]");
+        let (s, d) = build_src("#meter(3/4)\n#part(flute)[ c4 d e | f g a ]\n#part(violin)[ #meter(6/8) c8 d e f g a | b c d e f g ]");
         assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
         assert_eq!(s.measures.len(), 2);
         assert!(s.measures.iter().all(|m| m.aligned));
@@ -5897,7 +5897,7 @@ mod tests {
     #[test]
     fn polymeter_measures_span_common_barlines() {
         // 3/4 against 4/4: barlines coincide every 3 bars of 4/4 (12 beats).
-        let (s, d) = build_src("#part(flute)[ #time(3/4) c4 d e | f g a | b c d | e f g | ]\n#part(violin)[ c4 d e f | g a b c | d e f g | ]");
+        let (s, d) = build_src("#part(flute)[ #meter(3/4) c4 d e | f g a | b c d | e f g | ]\n#part(violin)[ c4 d e f | g a b c | d e f g | ]");
         assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
         assert_eq!(s.measures.len(), 1);
         assert!(!s.measures[0].aligned);
@@ -5924,7 +5924,7 @@ mod tests {
     #[test]
     fn polymeter_aligns_equal_beats() {
         // 3/4 against 9/8: three beats each, so the bars line up.
-        let src = "#part(flute)[ #time(3/4) c4 d e | f2. | ]\n#part(clarinet)[ #time(9/8) c8 d e f e d c d e | c4. g a | ]";
+        let src = "#part(flute)[ #meter(3/4) c4 d e | f2. | ]\n#part(clarinet)[ #meter(9/8) c8 d e f e d c d e | c4. g a | ]";
         let (s, d) = build_src(src);
         assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
         assert_eq!(s.measures.len(), 2);
@@ -5935,7 +5935,7 @@ mod tests {
         let e = &cl.voices[0].events[9];
         assert_eq!((e.log, e.dots, e.dur, e.time), (3, 1, Frac::new(1, 4), Frac::new(3, 4)));
         // 4/4 against 12/8, with a tie across the barline keeping its written values.
-        let (s, _) = build_src("#part(violin)[ c1 | c1 | ]\n#part(cello)[ #time(12/8) c2. c2. ~ | c2. c2. | ]");
+        let (s, _) = build_src("#part(violin)[ c1 | c1 | ]\n#part(cello)[ #meter(12/8) c2. c2. ~ | c2. c2. | ]");
         assert_eq!(s.measures.len(), 2);
         assert!(s.staves[1].voices[0].events.iter().all(|e| e.log == 2 && e.dots == 1));
         // `none` keeps note values: 9/8 bars are longer than 3/4 bars.
@@ -5946,7 +5946,7 @@ mod tests {
 
     #[test]
     fn polymeter_beats_need_same_count_unless_bars() {
-        let src = "#part(flute)[ #time(3/4) c4 d e | f2. | ]\n#part(cello)[ c4 d e f | g1 | ]";
+        let src = "#part(flute)[ #meter(3/4) c4 d e | f2. | ]\n#part(cello)[ c4 d e f | g1 | ]";
         let (s, _) = build_src(src);
         assert_eq!(s.staves[1].bars[0].len, Frac::int(1));
         let (s, _) = build_styled(src, "bars");
@@ -5958,7 +5958,7 @@ mod tests {
 
     #[test]
     fn global_block_and_skip_multiplier() {
-        let (s, d) = build_src("#global[ s1*2 #time(3/4) mark ]\n#part(flute)[ c1 | d | e2. | ]");
+        let (s, d) = build_src("#global[ s1*2 #meter(3/4) mark ]\n#part(flute)[ c1 | d | e2. | ]");
         assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
         assert_eq!(s.measures[2].time, TimeSig::new(3, 4));
         assert!(matches!(&s.marks[0].1, Mark::Rehearsal(l, _, _) if l == "A"));
@@ -5991,7 +5991,7 @@ mod tests {
 
     #[test]
     fn dashed_barline_inside_a_bar_belongs_to_its_part() {
-        let (s, d) = build_src("#time(5/4) #part(flute)[ c4 d e |! f g ] #part(cello)[ R ]");
+        let (s, d) = build_src("#meter(5/4) #part(flute)[ c4 d e |! f g ] #part(cello)[ R ]");
         assert!(d.is_empty(), "{d:?}");
         assert_eq!(s.measures.len(), 1);
         assert_eq!(s.staves[0].inner_bars, [(Frac::new(3, 4), BarType::Dashed)]);
@@ -6011,7 +6011,7 @@ mod tests {
     #[test]
     fn free_meter_lasts_from_barline_to_barline() {
         // The bars of a shared free meter come from any part's barlines.
-        let (s, d) = build_src("#part(cello)[ R | R | R | R ] #part(flute)[ c1 | c4 d e f g a b | c d e | c1 ] #global[ s1 #time(none) s4*10 #time(4/4) ]");
+        let (s, d) = build_src("#part(cello)[ R | R | R | R ] #part(flute)[ c1 | c4 d e f g a b | c d e | c1 ] #global[ s1 #meter(none) s4*10 #meter(4/4) ]");
         assert!(d.is_empty(), "{d:?}");
         let m: Vec<(i64, i64)> = measures_in_eighths(&s).iter().map(|m| (m.0, m.1)).collect();
         assert_eq!(m, [(0, 8), (8, 14), (22, 6), (28, 8)]);
@@ -6019,7 +6019,7 @@ mod tests {
         assert_eq!(show, [true, true, false, true], "the meter is restated after free meter");
         assert_eq!(s.staves[0].bars[1].time.symbol, Some(TimeSymbol::X));
         // At the start there is no time signature to cancel.
-        let (s, _) = build_src("#time(none) #part(flute)[ c4 d e f g | a b ]");
+        let (s, _) = build_src("#meter(none) #part(flute)[ c4 d e f g | a b ]");
         assert_eq!(s.staves[0].bars[0].time.symbol, Some(TimeSymbol::Free));
         assert_eq!(s.measures.len(), 2);
     }
@@ -6055,7 +6055,7 @@ mod tests {
         let held = &s.staves[2].voices[0].events[0];
         assert_eq!((held.log, held.dur), (1, Frac::new(7, 4)));
         // A cadenza has no meter of its own.
-        assert_eq!(codes(&build_src("#part(violin)[ #cadenza[ #time(3/4) c4 ] ]").1), ["W0006"]);
+        assert_eq!(codes(&build_src("#part(violin)[ #cadenza[ #meter(3/4) c4 ] ]").1), ["W0006"]);
         // Two at once last as long as the longer.
         let (s, d) = build_src("#part(violin)[ #cadenza[ c4 d e ] | c1 ] #part(viola)[ #cadenza[ c2 fermata ] | c1 ]");
         assert!(d.is_empty(), "{d:?}");
@@ -6066,12 +6066,12 @@ mod tests {
     fn accidentals_without_a_meter_last_for_the_note() {
         let shown = |src: &str| -> Vec<Option<i8>> { build_src(src).0.staves[0].voices[0].events.iter().map(|e| e.heads[0].accidental).collect() };
         // Repeated straight away it is not restated; later it is.
-        assert_eq!(shown("#time(none) #part(flute)[ fs4 fs g fs g ]"), [Some(1), None, None, Some(1), None]);
+        assert_eq!(shown("#meter(none) #part(flute)[ fs4 fs g fs g ]"), [Some(1), None, None, Some(1), None]);
         assert_eq!(shown("#part(flute)[ #cadenza[ fs4 f g ] ]"), [Some(1), Some(0), None]);
         assert_eq!(shown("#part(flute)[ fs4 g fs g ]"), [Some(1), None, None, None]);
         let mut style = Style::default();
         style.free_meter.accidentals = "bar".into();
-        let (doc, mut diags, sources) = crate::parser::parse("#time(none) #part(flute)[ fs4 g fs ]");
+        let (doc, mut diags, sources) = crate::parser::parse("#meter(none) #part(flute)[ fs4 g fs ]");
         let s = build(&sources, &doc, &Options::default(), &style, &mut diags);
         assert_eq!(s.staves[0].voices[0].events[2].heads[0].accidental, None);
         // A repeat barline inside a bar ends an accidental, as a barline does.
@@ -6080,7 +6080,7 @@ mod tests {
 
     #[test]
     fn barline_kinds_reach_score_measures() {
-        let (s, d) = build_src("#time(3/4)\n#part(piano)[ #staff[ c4 d e | f2. :| ] #staff[ c2. | c2. | ] ]\n#part(flute)[ c2. | d2. ]");
+        let (s, d) = build_src("#meter(3/4)\n#part(piano)[ #staff[ c4 d e | f2. :| ] #staff[ c2. | c2. | ] ]\n#part(flute)[ c2. | d2. ]");
         assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
         assert_eq!(s.measures[1].bar_end, BarType::RepeatEnd);
         let (s, _) = build_src("#part(flute)[ c1 | d1 ]");

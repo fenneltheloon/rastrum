@@ -75,8 +75,8 @@ fn music(src: &str) -> String {
 
 #[test]
 fn a_score_comes_back_from_its_file() {
-    let src = there_and_back("#set info(title: [Song]) #key(D) #time(3/4) #tempo(4=90) #part(flute)[ d4 e8 f g4 | a4. b8 c4 | d2.~ | d4 r2 |. ]");
-    assert_eq!(src, "#set info(title: [Song])\n#set page(paper: \"a4\")\n#key(D)\n#time(3/4)\n#tempo(4=90)\n\n#part(flute)[\n  d4 e8 f g4 | a4. b8 c4 | d2.~ | d4 r r |.\n]\n");
+    let src = there_and_back("#set info(title: [Song]) #key(D) #meter(3/4) #tempo(4=90) #part(flute)[ d4 e8 f g4 | a4. b8 c4 | d2.~ | d4 r2 |. ]");
+    assert_eq!(src, "#set info(title: [Song])\n#set page(paper: \"a4\")\n#key(D)\n#meter(3/4)\n#tempo(4=90)\n\n#part(flute)[\n  d4 e8 f g4 | a4. b8 c4 | d2.~ | d4 r r |.\n]\n");
 }
 
 #[test]
@@ -87,7 +87,7 @@ fn tuplets_come_back() {
     assert!(tuplets("#tuplet(3)[ c4 d8 ] #tuplet(3)[ r8 e c ] c2").contains("#tuplet(3)[c4 d8] #tuplet(3)[r e c] c2"));
     tuplets("#tuplet(3)[ c2 d e ] | #tuplet(7:4)[ c16 d e f g a b ] c2.");
     // Across the beats of a bar in 6/8.
-    there_and_back("#key(C) #time(6/8) #part(flute)[ c8 d16 e f8 #tuplet(3, unit: 16)[ g16 a b ] c4 | c4.~ c8 d e ]");
+    there_and_back("#key(C) #meter(6/8) #part(flute)[ c8 d16 e f8 #tuplet(3, unit: 16)[ g16 a b ] c4 | c4.~ c8 d e ]");
 }
 
 #[test]
@@ -101,9 +101,9 @@ fn voices_and_hands() {
 
 #[test]
 fn a_pickup_and_other_meters() {
-    let src = there_and_back("#key(G) #time(3/4) #part(oboe)[ #partial(4) d4 | g a b | #time(6/8) c8 b a g4. | g2. ]");
-    assert!(src.contains("#time(3/4)\n#partial(4)\n"), "{src}");
-    assert!(src.contains("#time(6/8)"), "{src}");
+    let src = there_and_back("#key(G) #meter(3/4) #part(oboe)[ #partial(4) d4 | g a b | #meter(6/8) c8 b a g4. | g2. ]");
+    assert!(src.contains("#meter(3/4)\n#partial(4)\n"), "{src}");
+    assert!(src.contains("#meter(6/8)"), "{src}");
 }
 
 #[test]

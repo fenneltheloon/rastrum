@@ -336,8 +336,8 @@ mod tests {
         let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap();
         let toml = "[project]\nmain = \"score.ras\" # the score\nrastrum = \"0.0.9\"  # pinned\n";
         write("rastrum.toml", toml);
-        write("score.ras", "#part(flute)[ #include \"parts/flute.ras\" ]\n");
-        write("parts/flute.ras", "c4 #stacato d e f");
+        write("score.ras", "#time(3/4)\n#part(flute)[ #include \"parts/flute.ras\" ]\n");
+        write("parts/flute.ras", "c4 #stacato d e | #time(4/4) c d e f");
         write("notes.typ", "#import \"@preview/rastrum:0.0.9\": score\n#import \"@preview/other:0.0.9\"\n");
         let run = |more: &[&str]| {
             let argv = ["migrate".to_string(), dir.join("score.ras").display().to_string()].into_iter().chain(more.iter().map(|s| s.to_string()));
@@ -345,10 +345,11 @@ mod tests {
             crate::run_command(&crate::in_project(args)?)
         };
         run(&["--dry-run"]).unwrap();
-        assert_eq!((read("rastrum.toml").as_str(), read("parts/flute.ras").as_str()), (toml, "c4 #stacato d e f"));
+        assert_eq!((read("rastrum.toml").as_str(), read("parts/flute.ras").as_str()), (toml, "c4 #stacato d e | #time(4/4) c d e f"));
         run(&[]).unwrap();
         assert_eq!(read("rastrum.toml"), toml.replace("0.0.9", versions::OWN));
-        assert!(read("parts/flute.ras").contains("#staccato"));
+        assert_eq!(read("parts/flute.ras"), "c4 #staccato d e | #meter(4/4) c d e f");
+        assert!(read("score.ras").starts_with("#meter(3/4)\n"));
         assert_eq!(read("notes.typ"), format!("#import \"@preview/rastrum:{}\": score\n#import \"@preview/other:0.0.9\"\n", bundle::PKG_VERSION));
         // Once is enough: the notes are not converted as if they were old.
         run(&[]).unwrap();

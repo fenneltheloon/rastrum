@@ -62,7 +62,7 @@ Now the day | is o- | ver, night | falls
 ```rastrum
 #set info(title: [Evening Song])
 #key(g, major)
-#time(3/4)
+#meter(3/4)
 #include "house.ras"
 #include "parts/soprano.ras"
 ```
@@ -90,7 +90,7 @@ quartet/
 
 #example(file: "1-allegro.ras", ```rastrum
 #movement(allegro, title: "Allegro")[
-  #time(4/4)
+  #meter(4/4)
   #part(violin, name: "Violin")[ c''2 g | c1 |. ]
   #part(cello, name: "Violoncello")[ c,1 | c |. ]
 ]
@@ -98,7 +98,7 @@ quartet/
 
 #example(file: "2-adagio.ras", ```rastrum
 #movement(adagio, title: "Adagio")[
-  #time(3/4)
+  #meter(3/4)
   #part(violin)[ e''2. | d |. ]
   #part(cello)[ c2. | e |. ]
 ]
@@ -139,7 +139,7 @@ c2. | e |.
 
 ```rastrum
 #movement(adagio, title: "Adagio")[
-  #time(3/4)
+  #meter(3/4)
   #part(violin, name: "Violin")[ #include "parts/violin/2.ras" ]
   #part(cello, name: "Violoncello")[ #include "parts/cello/2.ras" ]
 ]
@@ -281,11 +281,13 @@ rastrum.toml:
   rastrum 0.2.0 → 0.3.0
 score.ras:
   @preview/cetz:0.2.2 → 0.5.3
+  line 3: `time` → `meter` (the command was renamed)
 the project is for Rastrum 0.3.0: compare the pages with the old ones
 ```
 
 - The pin becomes this version, as exact as it was (`"0.2"` becomes `"0.3"`).
-- Errors that the new version finds and has one fix for are fixed. Others are listed for you to
+- Errors that the new version finds and has one fix for are fixed: a command that was renamed,
+  such as `#time`, which is `#meter` since 0.3, gets its new name. Others are listed for you to
   correct.
 - Imports of the Rastrum package in the project's `.typ` and `.ras` files get the version that
   comes with this Rastrum.

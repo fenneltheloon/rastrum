@@ -8,7 +8,7 @@ Create a file called `hello.ras`:
 #example(page: true, ```rastrum
 #set info(title: [Hello], composer: [Me])
 #key(g, major)
-#time(4/4)
+#meter(4/4)
 
 #part(violin)[ g4 a b c | d2 b | c4 b a g | a1 |. ]
 ```)
@@ -28,7 +28,7 @@ The page is sized to fit the music unless you choose a
 The pieces of the file:
 
 - #strong[Header fields] (`#set info(title: […], composer: "…")`) appear in the title block.
-- #strong[`#key` and `#time`] at the top level apply to every part.
+- #strong[`#key` and `#meter`] at the top level apply to every part.
 - #strong[`#part(violin)[ … ]`] creates a part played by a violin. The instrument id
   sets the clef, the name, the range and the transposition.
 - #strong[The music] is a list of notes. `g4` is a G quarter note. Durations carry
@@ -39,7 +39,7 @@ The pieces of the file:
 <adding-a-second-instrument>
 ```rastrum
 #key(g, major)
-#time(4/4)
+#meter(4/4)
 
 #part(violin)[ g4 a b c | d2 b | c4 b a g | a1 |. ]
 #part(cello)[ g2 d | g2 b | c2 a | d1 |. ]
@@ -57,7 +57,7 @@ Every engraving decision can be changed with a #cross-link("/layout/rules.typ")[
 #set bar-numbers(show: all)
 #set notes(notehead-scale: 1.15)
 #key(g, major)
-#time(4/4)
+#meter(4/4)
 #part(violin)[ g4 a b c | d2 b | c4 b a g | a1 |. ]
 ```
 
@@ -72,7 +72,7 @@ rastrum check hello.ras
 ```
 
 #example(fail: true, ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(flute)[ c4 d e f | g a b c | c1 #fermatta ]
 ```)
 

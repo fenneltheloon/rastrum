@@ -41,7 +41,7 @@ becomes
 
 ```rastrum
 #key(F)
-#time(3/4)
+#meter(3/4)
 
 #part(clarinet)[
   d4 f8 e d c |

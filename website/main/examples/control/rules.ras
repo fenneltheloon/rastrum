@@ -6,7 +6,7 @@
 #show "pizz.": smallcaps
 #show lyrics.where(verse: 2): set text(style: "italic")
 
-#time(3/4)
+#meter(3/4)
 #tempo[Slowly]
 #part(voice, name: "")[
   #mark g4 a8( b) c4 | b4. a8 g4> | #mark a4^"pizz." b* g* | g2. |.

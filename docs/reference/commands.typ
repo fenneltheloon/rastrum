@@ -15,7 +15,7 @@ given neither is written bare, like a symbol in Typst's math mode:
   [`name`],
   [`fermata`, `mark`, `segno`, `break`],
   [`#name(arguments)`],
-  [`#key(d, major)`, `#time(3/4)`, `#clef(bass)`],
+  [`#key(d, major)`, `#meter(3/4)`, `#clef(bass)`],
   [`#name[content]`],
   [`#markup[dolce]`, `#mark[B]`, `#grace[d16 e]`],
   [`#name(arguments)[content]`],

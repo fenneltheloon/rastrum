@@ -479,7 +479,7 @@ mod tests {
             assert_eq!(st.error, None, "{text}");
             st.map.as_ref().and_then(|m| m.engraving.no_music.clone())
         };
-        for empty in ["", "// only a comment", "#set info(title: [Study])\n#time(3/4)\n", "#let a = [ c4 ]"] {
+        for empty in ["", "// only a comment", "#set info(title: [Study])\n#meter(3/4)\n", "#let a = [ c4 ]"] {
             assert!(guide(empty).is_some_and(|g| g.contains("#part(flute)")), "{empty}");
         }
         assert!(guide("#movement(one)[ ]").is_some_and(|g| g.contains("inside a movement")));

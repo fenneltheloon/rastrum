@@ -50,7 +50,7 @@ fn notes_are_written_against_the_key_and_the_note_before() {
     ]])])]);
     x.keys = vec![(Frac::ZERO, Key { tonic: p("d4"), mode: Mode::Major })];
     let src = source(&x);
-    assert_eq!(src, "#key(D)\n#time(4/4)\n\n#part(violin)[\n  d,4 f8 fn f''2 | <c,,, e c''>2 d |\n]\n");
+    assert_eq!(src, "#key(D)\n#meter(4/4)\n\n#part(violin)[\n  d,4 f8 fn f''2 | <c,,, e c''>2 d |\n]\n");
     assert_eq!(pitches(&read(&src.replace("violin", "sketch")), 0, 0), ["d4", "fs4", "f4", "fs6", "cs3", "e3", "cs5", "d3"]);
 }
 
@@ -63,7 +63,7 @@ fn empty_bars_are_counted_and_marks_for_all_parts_stand_together() {
     x.bars[4].pickup = true;
     x.marks = vec![(Frac::ZERO, "#tempo(4=60)".into()), (Frac::int(1), "#mark".into()), (Frac::new(5, 4), "#mark".into())];
     let src = source(&x);
-    assert_eq!(src, "#time(4/4)\n#tempo(4=60)\n\n#global[\n  S | #mark 4 #mark 2. | S*2 |\n  #time(3/4) #partial(4) S |\n]\n\n#part(flute1)[\n  c1 | R*2 | d1 |\n  R*4 |.\n]\n");
+    assert_eq!(src, "#meter(4/4)\n#tempo(4=60)\n\n#global[\n  S | #mark 4 #mark 2. | S*2 |\n  #meter(3/4) #partial(4) S |\n]\n\n#part(flute1)[\n  c1 | R*2 | d1 |\n  R*4 |.\n]\n");
     let s = read(&src);
     assert_eq!(s.measures.len(), 8);
     assert_eq!(s.measures[4].len, Frac::new(1, 4));

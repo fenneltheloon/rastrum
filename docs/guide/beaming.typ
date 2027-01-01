@@ -17,21 +17,21 @@ Eighth notes and shorter are beamed automatically by beat:
   [6/8, 9/8, 12/8],
   [by dotted quarter],
   [5/8, 7/8, …],
-  [2s and 3s, or as written: `#time(2+2+3/8)`],
+  [2s and 3s, or as written: `#meter(2+2+3/8)`],
 )
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(flute)[ c8 d e f g a b c | c16 b a g f e d c c8 d e f ]
 ```
 
 ```rastrum
-#time(6/8)
+#meter(6/8)
 #part(flute)[ c8 d e f g a | b4 c8 d4. ]
 ```
 
 ```rastrum
-#time(2+2+3/8)
+#meter(2+2+3/8)
 #part(flute)[ c8 d e f g a b | c b a g f e d ]
 ```
 
@@ -44,7 +44,7 @@ Square brackets beam exactly the notes you choose, overriding the automatic
 groups. `[` goes after the first note and `]` after the last:
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(flute)[ c8[ d e f] g[ a b c] | c8[ d e] f g4 a ]
 ```
 
@@ -65,7 +65,7 @@ signature's denominator. The groups repeat until the bar is full.
 `#beamgroups(default)` restores the meter's grouping.
 
 ```rastrum
-#time(8/8)
+#meter(8/8)
 #part(flute)[ #beamgroups(3+3+2) c8 d e f g a b c | #beamgroups(default) c d e f g a b c ]
 ```
 
@@ -76,7 +76,7 @@ Name a note value to group only those notes, counted in that value.
 sixteenths in fours, one beat:
 
 ```rastrum
-#time(3/4)
+#meter(3/4)
 #part(flute)[
   #key(D) #beamgroups(8: 6, 16: 4)
   d8 a' b g e c | d4 d16 c d e f e f gs | a8 g f e d16 e f g

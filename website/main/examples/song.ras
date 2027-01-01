@@ -1,5 +1,5 @@
 #key(d, major)
-#time(4/4)
+#meter(4/4)
 #tempo(4=84)[Gently]
 
 #part(voice, name: "")[

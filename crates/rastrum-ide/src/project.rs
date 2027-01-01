@@ -44,7 +44,7 @@ pub struct Setup {
     pub players: Vec<Player>,
     /// What `#key` takes: `C`, `bf`, `d dorian`. Empty for none.
     pub key: String,
-    /// What `#time` takes: `4/4`.
+    /// What `#meter` takes: `4/4`.
     pub time: String,
     /// The length of an upbeat, `4` or `8.`, or empty.
     pub upbeat: String,
@@ -165,7 +165,7 @@ impl Setup {
             }
         };
         line("key", &self.key);
-        line("time", &self.time);
+        line("meter", &self.time);
         line("partial", &self.upbeat);
         if !self.tempo.trim().is_empty() {
             s.push_str(&format!("{indent}#tempo[{}]\n", markup(&self.tempo)));

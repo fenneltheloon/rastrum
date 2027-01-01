@@ -526,9 +526,9 @@ style_group!(PolymeterStyle, "polymeter", "Polymeter", "How parts in different m
     align: String = s("beats"); "`beats`: bars with the same number of evenly spaced main beats line up, whatever the subdivision (3/4 with 9/8, 4/4 with 12/8, 2/4 with 6/8); `bars`: every bar lines up with the top part's bar, whatever its meter (3/4 against 4/4 becomes three against four); `none`: note values keep their length in every part, and barlines line up only where the bars really coincide."
 });
 
-style_group!(FreeMeterStyle, "free-meter", "Free meter", "Music without a meter (`#time(none)`) and cadenzas (`#cadenza[ … ]`), as Gould notates them (*Behind Bars*, pp. 87 and 610–12)." {
-    signature: String = s("auto"); "What stands for the time signature of `#time(none)`: `auto` draws an X where it cancels a time signature, `always` also draws it at the start of the music, `never` draws nothing."
-    double_barlines: bool = true; "Draw a double barline between bars with a meter and bars without one (`#time(none)`)."
+style_group!(FreeMeterStyle, "free-meter", "Free meter", "Music without a meter (`#meter(none)`) and cadenzas (`#cadenza[ … ]`), as Gould notates them (*Behind Bars*, pp. 87 and 610–12)." {
+    signature: String = s("auto"); "What stands for the time signature of `#meter(none)`: `auto` draws an X where it cancels a time signature, `always` also draws it at the start of the music, `never` draws nothing."
+    double_barlines: bool = true; "Draw a double barline between bars with a meter and bars without one (`#meter(none)`)."
     accidentals: String = s("each-note"); "How long an accidental lasts in bars without a meter and in cadenzas, which have few barlines to cancel it, under the `common-practice` rule: `each-note` (that note, the same note repeated straight after it, and its beamed group) or `bar` (to the next barline, as in other bars)."
 });
 

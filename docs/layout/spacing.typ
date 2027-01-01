@@ -78,7 +78,7 @@ default); `#set spacing(min-stretch: 1)` never goes below the normal spacing.
 ```rastrum
 #set page(paper: "a5", flipped: true)
 #set info(title: [Study])
-#time(4/4)
+#meter(4/4)
 #part(cello)[
   c16 ds e f g as b c d c b a g fs e d | c d e f g a b c b a g f e d c b |
   c e d f e g f a g b a c b a g f | e g f e d f e d c4 r |.
@@ -99,12 +99,12 @@ parentheses. A bar is not divided inside a tuplet or a bar repeat; with
 overfull.
 
 ```rastrum
-#time(4/4)
+#meter(4/4)
 #part(violin)[
   c4 d e f |
-  #time(8/4) c32 d e f g a b c b a g f e d c b c d e f g a b c b a g f e d c b
+  #meter(8/4) c32 d e f g a b c b a g f e d c b c d e f g a b c b a g f e d c b
   c d e f g a b c b a g f e d c b c d e f g a b c b a g f e d c b |
-  #time(4/4) e1 |.
+  #meter(4/4) e1 |.
 ]
 ```
 
@@ -157,7 +157,7 @@ space above its heading.
 ```rastrum
 #set info(title: [Perpetuum])
 #set page(paper: "a6")
-#time(4/4)
+#meter(4/4)
 #part(violin)[
   c8 d e f g a b c | c b a g f e d c | c d e f g a b c | c b a g f e d c |
   c d e f g a b c | c b a g f e d c | c d e f g a b c | c b a g f e d c |
@@ -175,7 +175,7 @@ to its staff.
 ```rastrum
 #set info(title: [Quartet])
 #set page(paper: "a5")
-#time(4/4)
+#meter(4/4)
 #part(flute)[ c'4 d e f | g f e d | c d e f | g f e d | c d e f | g1 |. ]
 #part(clarinet)[ c4 d e f | g f e d | c d e f | g f e d | c d e f | g1 |. ]
 #part(violin)[ e4 f g a | b a g f | e f g a | b a g f | e f g a | b1 |. ]
@@ -240,7 +240,7 @@ alone do not, and there is none above a movement's first system.
 #set info(title: [Dividers])
 #set page(auto-width: 90mm)
 #set system-dividers(show: all)
-#time(4/4)
+#meter(4/4)
 #part(violin)[ e'4 d c b | a2 g | f4 e d c | b1 | e4 f g a | b2 c | d4 c b a | g1 |. ]
 #part(cello)[ c1 | f | d | g, | c | e | f2 d | g,1 |. ]
 ```)

@@ -13,7 +13,7 @@ score.
 
 #score(```
 #key(g, major)
-#time(3/4)
+#meter(3/4)
 #tempo(4=112, parens: true)[Allegretto]
 
 #part(piano)[
