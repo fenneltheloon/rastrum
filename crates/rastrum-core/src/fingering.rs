@@ -65,6 +65,48 @@ impl Kind {
         }
     }
 
+    /// The kind that `fingering.kind` names; none for `auto`.
+    pub(crate) fn named(name: &str) -> Option<Kind> {
+        Some(match name {
+            "keyboard" => Kind::Keyboard,
+            "accordion-bass" => Kind::Buttons,
+            "harmonica" => Kind::Harmonica,
+            "bowed" => Kind::Bowed { thumb: true },
+            "fretted" => Kind::Fretted,
+            "harp" => Kind::Harp,
+            "valves" => Kind::Valves,
+            "slide" => Kind::Slide,
+            "woodwind" => Kind::Woodwind,
+            "mallets" => Kind::Mallets,
+            "sticking" => Kind::Sticking,
+            "any" => Kind::Other,
+            _ => return None,
+        })
+    }
+
+    /// The kind set for a note, in the music or for the score, if one is.
+    pub(crate) fn chosen(look: &crate::ast::Look, style: &Style) -> Option<Kind> {
+        Kind::named(look.fingering.as_deref().unwrap_or(&style.fingering.kind))
+    }
+
+    /// What a message calls a kind that was chosen.
+    pub(crate) fn chosen_name(self) -> &'static str {
+        match self {
+            Kind::Keyboard => "keyboard fingering",
+            Kind::Buttons => "accordion bass fingering",
+            Kind::Harmonica => "harmonica fingering",
+            Kind::Bowed { .. } => "bowed string fingering",
+            Kind::Fretted => "fretted fingering",
+            Kind::Harp => "harp fingering",
+            Kind::Valves => "valve fingering",
+            Kind::Slide => "slide positions",
+            Kind::Woodwind => "woodwind fingering",
+            Kind::Mallets => "mallet numbers",
+            Kind::Sticking => "sticking",
+            Kind::Other => "this fingering",
+        }
+    }
+
     /// The kind on staff `staff` of the instrument's `staves`: an accordion's
     /// left hand plays buttons.
     pub(crate) fn on_staff(self, inst: &Instrument, staff: usize, staves: usize) -> Kind {
@@ -869,6 +911,35 @@ mod tests {
         // The right hand has a keyboard's fingers.
         assert!(codes("#part(accordion)[ #staff[ c4-m r r2 ] #staff[ R1 ] ]").contains(&"W0013".to_string()));
         assert!(!codes("#part(violin)[ c4-mf d-p r2 ]").contains(&"W0013".to_string()));
+    }
+
+    #[test]
+    fn the_kind_can_be_chosen() {
+        let warnings = |src: &str| build(src).1.iter().filter(|d| d.code == crate::codes::W0013).count();
+        // The voice has no kind of its own, so nothing is checked.
+        assert_eq!(warnings("#part(voice)[ c4-6 ]"), 0);
+        assert_eq!(warnings("#part(voice)[ #set fingering(kind: keyboard) c4-6 ]"), 1);
+        assert_eq!(warnings("#set fingering(kind: keyboard)\n#part(voice)[ c4-6 ]"), 1);
+        // `auto` in music is the instrument's, and `any` checks nothing.
+        assert_eq!(warnings("#set fingering(kind: keyboard)\n#part(voice)[ #set fingering(kind: auto) c4-6 ]"), 0);
+        assert_eq!(warnings("#part(piano)[ #set fingering(kind: any) c4-6 ]"), 0);
+        // It reads digits as that kind does, to the end of its block.
+        let one = |s: &str| vec![s.to_string()];
+        assert_eq!(fingers("#part(voice)[ #set fingering(kind: valves) c4-13 ]"), vec![one("1–3")]);
+        let sides = |src: &str| build(src).0.staves[0].voices[0].events.iter().flat_map(|e| &e.heads).flat_map(|h| &h.fingers).map(|f| f.side).collect::<Vec<_>>();
+        assert_eq!(sides("#part(voice)[ #set fingering(kind: fretted) c4-1 #set fingering(kind: auto) d-2 ]"), [Side::Left, Side::Above]);
+        // Only this part's.
+        let two = "#part(voice)[ #set fingering(kind: fretted) c4-1 ]\n#part(alto)[ c4-1 ]";
+        assert_eq!(build(two).0.staves[1].voices[0].events[0].heads[0].fingers[0].side, Side::Above);
+        // Both staves of a part, written before them.
+        let (s, _) = build("#part(piano)[ #set fingering(kind: fretted) #staff[ c4-1 ] #staff[ c4-1 ] ]");
+        assert!(s.staves.iter().all(|s| s.voices[0].events[0].heads[0].fingers[0].side == Side::Left));
+    }
+
+    #[test]
+    fn a_wrong_kind_is_an_error() {
+        let d = crate::engrave("#part(voice)[ #set fingering(kind: piano) c4-1 ]", &crate::Options::default()).unwrap_err();
+        assert!(d.iter().any(|d| d.message.contains("fingering.kind")), "{d:?}");
     }
 
     #[test]

@@ -198,6 +198,8 @@ Each line is explained in full on the page it links to, or in the guide.
   [organ pedal toe (right foot, above) and heel (left foot, below)],
   [`c4-#finger[♭4]`],
   [fingering as text],
+  [`#set fingering(kind: keyboard)`],
+  [read the fingerings from here on as another kind of instrument's, see #cross-link("/guide/fingering.typ", reference: <fingering-kind>)[Another instrument's fingering]],
   [`c4-#fingering-diagram` `c4-#fingering-diagram("T 123 G# | 12- Eb")`],
   [woodwind fingering diagram: the note's basic fingering, or left hand, `|`, right hand, see #cross-link("/guide/fingering.typ", reference: <woodwinds>)[Woodwinds]],
 )

@@ -227,6 +227,14 @@ mod tests {
         assert!(!s.contains("g-noteFBlack") && !s.contains("g-noteGBlack") && !s.contains("g-noteABlack"));
         let s = svg("#part(flute)[ #notehead(slash)[ c4 d ] e f ]");
         assert_eq!(s.matches("<use xlink:href=\"#g-noteheadSlashVerticalEnds\"").count(), 2);
+        // Set in a part before its staves, they hold in each of them, and add
+        // no staff of their own; set in one, they end with it.
+        let heads = |src: &str| svg(src).matches("<use xlink:href=\"#g-noteheadSlashVerticalEnds\"").count();
+        assert_eq!(heads("#part(piano)[ #set noteheads(shape: slash) #staff[ c4 d ] #staff[ c4 ] ]"), 3);
+        assert_eq!(heads("#part(piano)[ #staff[ #set noteheads(shape: slash) c4 d ] #staff[ c4 ] ]"), 2);
+        assert_eq!(heads("#part(soprano)[ #set noteheads(shape: slash) c4 d #lyrics[ a b c d ] e f ]\n#part(alto)[ c1 ]"), 4);
+        let staves = |src: &str| svg(src).matches("#g-gClef\"").count();
+        assert_eq!(staves("#part(piano)[ #set noteheads(shape: slash) #staff[ c4 d ] #staff[ c4 ] ]"), staves("#part(piano)[ #staff[ c4 d ] #staff[ c4 ] ]"));
     }
 
     #[test]

@@ -112,7 +112,7 @@ pub use crate::commands::DYNAMICS;
 /// Parse a single self-contained source (includes are reported as errors).
 /// Music that is nothing but `#dynamics[ … ]`, `#chords[ … ]` and such lines (and no notes of its own).
 fn only_lines(items: &[Item]) -> bool {
-    !items.is_empty() && items.iter().all(|i| matches!(i, Item::DynamicsLine { .. } | Item::ChordsLine { .. }))
+    !items.is_empty() && items.iter().all(|i| matches!(i, Item::DynamicsLine { .. } | Item::ChordsLine { .. } | Item::Cmd { cmd: Command::Look(_), .. }))
 }
 
 pub fn parse(src: &str) -> (Document, Vec<Diagnostic>, Sources) {
@@ -1245,7 +1245,9 @@ impl<'l> Parser<'l> {
         let mut body = PartBody::default();
         let (scope, outer_scope) = (self.scope, self.part_scope.take());
         let note_scope = std::mem::take(&mut self.note_scope);
+        let look = self.look.clone();
         self.part_body(&mut body, start, end);
+        self.look = look;
         let part_scope = self.part_scope.take().unwrap_or(self.scope);
         self.scope = scope;
         self.note_scope = note_scope;
@@ -1453,9 +1455,11 @@ impl<'l> Parser<'l> {
             let s = self.pos;
             if self.eat_include() {
                 if let Some(saved) = self.enter_include(s) {
-                    let scope = self.scope;
+                    let (scope, look) = (self.scope, self.look.clone());
                     self.part_body(body, 0, End::Eof);
                     self.scope = scope;
+                    self.restore_look(look, &mut body.implicit_voice);
+                    body.implicit_after.resize(body.implicit_voice.len(), body.staves.len());
                     self.leave_include(saved);
                 }
                 continue;
@@ -1534,7 +1538,13 @@ impl<'l> Parser<'l> {
             self.drum_lines = self.part_drums.filter(|_| !self.many_staves);
         }
         self.staves_seen += 1;
+        // What was set in the part before the staff holds in it.
+        let look = self.look.clone();
+        if look != Look::default() {
+            implicit.push(Item::Cmd { cmd: Command::Look(look.clone()), span: Span::default() });
+        }
         self.staff_body(&mut st, &mut implicit, start, End::Char(close));
+        self.look = look;
         (self.scope, self.note_scope) = (scope, note_scope);
         if !implicit.is_empty() {
             st.voices.insert(0, implicit);
@@ -1558,9 +1568,10 @@ impl<'l> Parser<'l> {
             let s = self.pos;
             if self.eat_include() {
                 if let Some(saved) = self.enter_include(s) {
-                    let scope = self.scope;
+                    let (scope, look) = (self.scope, self.look.clone());
                     self.staff_body(st, implicit, 0, End::Eof);
                     self.scope = scope;
+                    self.restore_look(look, implicit);
                     self.leave_include(saved);
                 }
                 continue;
@@ -1999,16 +2010,8 @@ impl<'l> Parser<'l> {
 
     // ── music ──────────────────────────────────────────────────────────
     /// Parse music until `#staff`/`#voice`/`#lyrics`, an `#include` or the
-    /// part's or staff's closing bracket (`end`).
-    fn music_seq_until_block(&mut self, end: End) -> Vec<Item> {
-        // Rules last to the end of the part or staff, past `#lyrics` and
-        // `#staff` blocks and included files.
-        let look = self.look.clone();
-        let mut items = self.music_seq_until_block_in(end);
-        self.restore_look(look, &mut items);
-        items
-    }
-
+    /// part's or staff's closing bracket (`end`). Rules in it last to the end
+    /// of the part or staff, past `#lyrics` and `#staff` blocks.
     /// Tell the notes that follow which rules they are under, if that changed.
     fn tell_scope(&mut self, items: &mut Vec<Item>) {
         if self.note_scope != self.scope {
@@ -2026,7 +2029,7 @@ impl<'l> Parser<'l> {
         }
     }
 
-    fn music_seq_until_block_in(&mut self, end: End) -> Vec<Item> {
+    fn music_seq_until_block(&mut self, end: End) -> Vec<Item> {
         let mut items = Vec::new();
         let close = match end {
             End::Char(c) => Some(c),
@@ -3775,6 +3778,10 @@ impl<'l> Parser<'l> {
             "noteheads.shape" => (crate::noteheads::shape_name(v).is_some(), format!("a notehead shape: {}", crate::noteheads::SHAPES.iter().map(|(n, _)| format!("`{n}`")).collect::<Vec<_>>().join(", "))),
             "noteheads.shape-notes" => (crate::noteheads::system_name(v).is_some(), "`none`, `four`, `aikin`, `funk` or `walker`".into()),
             "noteheads.names" => (crate::noteheads::names_name(v).is_some(), "`none`, `letters`, `german`, `solfege` or `fixed-do`".into()),
+            "fingering.kind" => (v == "auto" || crate::fingering::Kind::named(v).is_some(), {
+                let kinds = crate::style::CHOICES.iter().find(|(k, _)| *k == key).map_or(&[][..], |c| c.1);
+                kinds.iter().map(|k| format!("`{k}`")).collect::<Vec<_>>().join(", ")
+            }),
             _ => (crate::color::is_unset(v) || crate::color::parse(v).is_some(), crate::color::EXPECTED.into()),
         };
         if !ok {
