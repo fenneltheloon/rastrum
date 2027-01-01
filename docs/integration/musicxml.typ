@@ -221,6 +221,8 @@ Some of a score has no counterpart in MusicXML, or none that programs read:
   The staff size, page size and main fonts are.
 - #strong[The line under a finger] on an accordion's counter-bass row (`c4-c3`), and
   the ring round a harmonica's hole with the slide in. The number is written.
+- #strong[The brackets of hand marks] (`#set hand(labels: bracket)`). They are written as r.h.
+  and l.h., with the SMuFL name of the sign, on all of the chord.
 - #strong[Shift lines] before fingers (`c4-/1`). MusicXML has no element for
   them, so the finger is written without its line.
 - #strong[Typst markup] in texts becomes plain words, bold or italic. Pictures and

@@ -125,6 +125,12 @@ fn an_organs_pedal_staff_is_outside_the_brace() {
 }
 
 #[test]
+fn a_hand_bracket_is_named() {
+    let x = xml("#set hand(labels: bracket)\n#part(piano)[ c4 lh d ]");
+    assert!(x.contains("<other-technical smufl=\"keyboardPlayWithLH\">l.h.</other-technical>"), "{x}");
+}
+
+#[test]
 fn a_fingering_diagram_is_a_fingering_in_words() {
     let x = xml("#part(flute)[ c''2_#fingering-diagram(\"T 12/3 gs | 1 Eb\") d ]");
     assert!(x.contains("<fingering placement=\"below\">T 12/3 G♯|1 E♭</fingering>"), "{x}");

@@ -5478,16 +5478,26 @@ impl<'l> Parser<'l> {
                 };
                 Command::Fingering(Fingering { diagram: Some((holes, direction)), placement, span: self.sp(start), scope: self.scope, ..Fingering::default() })
             }
-            "rh" => Command::Hand { right: true, scope: self.scope },
-            "lh" => Command::Hand { right: false, scope: self.scope },
-            "hand" => match call.get(0, "hand").map(|a| a.text.clone()).as_deref() {
-                Some("right" | "r") => Command::Hand { right: true, scope: self.scope },
-                Some("left" | "l") => Command::Hand { right: false, scope: self.scope },
-                _ => {
-                    self.error(start, "expected `right` or `left`").code(E0008).help("`#hand(right)`, or the shorthands `rh` and `lh`");
-                    return None;
+            "rh" | "lh" | "hand" => {
+                let written = if name == "hand" { call.get(0, "hand").map(|a| a.text.clone()) } else { Some(name.to_string()) };
+                let right = match written.as_deref() {
+                    Some("right" | "r" | "rh") => true,
+                    Some("left" | "l" | "lh") => false,
+                    _ => {
+                        self.error(start, "expected `right` or `left`").code(E0008).help("`#hand(right)`, or the shorthands `rh` and `lh`");
+                        return None;
+                    }
+                };
+                let mut notes = None;
+                if let Some(a) = call.named("notes").cloned() {
+                    notes = a.text.trim().parse::<u8>().ok().filter(|n| *n > 0);
+                    if notes.is_none() {
+                        self.arg_error(&a, "expected a number of notes, 1 or more").help("how many notes of the chord the hand takes: `<c e g>2 #rh(notes: 1)`");
+                        return None;
+                    }
                 }
-            },
+                Command::Hand { right, notes, scope: self.scope }
+            }
             "pedals" => {
                 let mut spec = PedalSpec { scope: self.scope, span: self.sp(start), ..PedalSpec::default() };
                 if let Some(a) = call.get(0, "pedals").cloned() {

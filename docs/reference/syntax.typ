@@ -214,7 +214,7 @@ Each line is explained in full on the page it links to, or in the guide.
   [`#extension(d)` `#extension(auto)`],
   [a double bass's extension: set to a note, or its changes placed in the rests, see #cross-link("/guide/fingering.typ", reference: <double-bass-extension>)[Double bass extension]],
   [`rh` `lh` `#position(3)` `#sul(g)[ … ]` `#barre(5)[ … ]`],
-  [hand marks, positions, string and barré lines],
+  [hand marks (`#rh(notes: 2)` for part of a chord), positions, string and barré lines],
 )
 
 == Text

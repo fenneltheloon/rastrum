@@ -937,6 +937,31 @@ mod tests {
     }
 
     #[test]
+    fn hands_as_brackets() {
+        let set = "#set hand(labels: bracket)\n";
+        let music = |marks: &str| format!("{set}#part(piano)[ <c e g c>2 {marks} r ]");
+        let reach = |marks: &str| {
+            let (s, _) = build(&music(marks));
+            let e = &s.staves[0].voices[0].events[0];
+            assert!(e.texts.is_empty());
+            e.hands.iter().map(|h| h.reach(&e.heads).map(|(low, high, _)| high - low).unwrap()).collect::<Vec<_>>()
+        };
+        // All of the chord, or the notes at the hand's end of it.
+        assert_eq!(reach("rh"), [7]);
+        assert_eq!(reach("#rh(notes: 2) #lh(notes: 2)"), [3, 2]);
+        // It makes room, and prints no text, except at a rest.
+        let out = |src: &str| crate::engrave(src, &Options::default()).unwrap();
+        let hands = |src: &str| out(src).systems[0].texts.iter().filter(|t| t.role == "hand").map(|t| t.text.clone()).collect::<Vec<_>>();
+        assert!(hands(&music("rh")).is_empty());
+        assert_eq!(hands(&format!("{set}#part(piano)[ r2 rh c ]")), ["r.h."]);
+        assert_eq!(hands("#part(piano)[ <c e>2 #rh(notes: 1) r ]"), ["r.h."]);
+        // `#show hand: none` hides it.
+        let (s, _) = build(&format!("#show hand: none\n{}", music("rh")));
+        assert!(s.staves[0].voices[0].events[0].hands.is_empty());
+        assert!(crate::engrave("#part(piano)[ <c e>2 #rh(notes: 0) r ]", &Options::default()).is_err());
+    }
+
+    #[test]
     fn a_wrong_kind_is_an_error() {
         let d = crate::engrave("#part(voice)[ #set fingering(kind: piano) c4-1 ]", &crate::Options::default()).unwrap_err();
         assert!(d.iter().any(|d| d.message.contains("fingering.kind")), "{d:?}");
