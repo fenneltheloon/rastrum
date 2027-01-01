@@ -220,7 +220,9 @@ fn technique(t: Node, put: &mut dyn FnMut(String), lost: &mut Lost) {
         "stopped" => "stopped".into(),
         "snap-pizzicato" => "snap".into(),
         // The diamond of an artificial harmonic is a note of the chord.
-        "harmonic" if t.child("artificial").is_none() && !t.is("print-object", "no") => "harmonic".into(),
+        "harmonic" if t.child("artificial").is_none() && t.child("touching-pitch").is_some() => "#harmonic(natural, note: touched)".into(),
+        "harmonic" if t.child("artificial").is_none() && t.child("base-pitch").is_some() => "#harmonic(natural, note: stopped)".into(),
+        "harmonic" if t.child("artificial").is_none() && !t.is("print-object", "no") => "#harmonic(natural)".into(),
         "harmonic" => return,
         "bend" => {
             let quarters = (t.number::<f64>("bend-alter").unwrap_or(2.0).abs() * 2.0).round() as i64;

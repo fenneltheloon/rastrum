@@ -258,7 +258,7 @@ Each line is explained in full on the page it links to, or in the guide.
   [staves, tuning, capo and hand position of a fretted part],
   [`c4 #slide d` `#slide(out: down)` `#gliss(wavy)` `#vibrato` `#let-ring`],
   [slide to the next note or away from the note, glissando, vibrato, open ties; `#vibrato[ … ]` and `#let-ring[ … ]` go over a passage],
-  [`g4 #bend a` `#bend(1/2)` `#prebend(1)` `#palm-mute[ … ]` `#harmonic(artificial)`],
+  [`g4 #bend a` `#bend(1/2)` `#prebend(1)` `#palm-mute[ … ]` `#harmonic[c''4 g]` `#harmonic(artificial)[a]`],
   [string bends, palm muting and harmonics, see #cross-link("/guide/tablature.typ", reference: <playing-techniques>)[Playing techniques]],
 )
 
