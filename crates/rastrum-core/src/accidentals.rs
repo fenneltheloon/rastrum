@@ -12,6 +12,11 @@
 //! left altered against its key. Under common practice `seen` is also the
 //! accidental state that decides which accidentals are required.
 //!
+//! A tied note is the note before it going on, so it prints no accidental, and
+//! over a barline none lasts beyond it (Gould, p. 80): the next note at that
+//! position shows its own, or is reminded of the tied one's as if that had
+//! been in the bar before. `cautionary.tied` prints them after a barline.
+//!
 //! A key change in the middle of a bar starts the accidental state afresh,
 //! like a barline: the new signature replaces what was written before it.
 //! What was altered before it, and the letters the change altered, are
@@ -91,6 +96,8 @@ struct Settings {
     after_cue: Caution,
     /// A note written with an accidental in the markup: `cautionary.written`.
     written: Caution,
+    /// A note tied over a barline: `cautionary.tied`.
+    tied: Caution,
     key_change: Caution,
     mid_bar_key_change: Caution,
     restate_after_cancellation: bool,
@@ -131,6 +138,7 @@ impl Settings {
             after_trill: Caution::parse(&c.after_trill),
             after_cue: Caution::parse(&c.after_cue),
             written: Caution::parse(&c.written),
+            tied: Caution::parse(&c.tied),
             key_change: Caution::parse(&c.key_change),
             mid_bar_key_change: Caution::parse(&c.mid_bar_key_change),
             restate_after_cancellation: c.restate_after_cancellation,
@@ -283,6 +291,8 @@ pub(crate) fn compute(staves: &mut [&mut Staff], style: &Style) {
     let mut cur_start = crate::pitch::Frac::ZERO;
     let mut seen: HashMap<i32, Mark> = HashMap::new();
     let mut prev: HashMap<i32, Mark> = HashMap::new();
+    // Alterations that ties brought over the barline into this bar.
+    let mut held: HashMap<i32, Mark> = HashMap::new();
     // Positions where a note got a reminder (cautionary) this bar.
     let mut stated: HashSet<i32> = HashSet::new();
     // Letters (steps) already played this bar.
@@ -313,13 +323,16 @@ pub(crate) fn compute(staves: &mut [&mut Staff], style: &Style) {
             prev.clear();
             if cur_bar != usize::MAX && (bi == cur_bar + 1 || bi == cur_bar) {
                 let old_key = if bi == cur_bar { staff.key_at(cur_start) } else { staff.end_key(cur_bar) };
-                for (d, m) in &seen {
+                // A note written after a tied one at its position replaces it.
+                held.retain(|d, _| !seen.contains_key(d));
+                for (d, m) in seen.iter().chain(&held) {
                     if m.pitch.alter != old_key.alter_for(m.pitch.step) {
                         prev.insert(*d, *m);
                     }
                 }
             }
             seen.clear();
+            held.clear();
             stated.clear();
             letters.clear();
             bar_pitches.clear();
@@ -387,7 +400,13 @@ pub(crate) fn compute(staves: &mut [&mut Staff], style: &Style) {
         if e.kind != EvKind::Note || e.heads.is_empty() {
             continue;
         }
-        let tie_in = e.tie_in;
+        // The heads that go on from the note before, and whether that is over
+        // a barline.
+        let tied: Vec<bool> = e.heads.iter().map(|h| staff.voices[vi].tied_from(ei, h).is_some()).collect();
+        let over_barline = ei > 0 && staff.voices[vi].events[ei - 1].time < start;
+        // A piece of a note divided at a barline has the marks of the whole,
+        // which are for its start.
+        let piece = e.tie_in;
         // Cue notes set the state like notes; the reminders they call for
         // are for the part's own notes after them, not for later cue notes.
         let is_cue = staff.voices[vi].cue || e.cue.is_some();
@@ -403,9 +422,13 @@ pub(crate) fn compute(staves: &mut [&mut Staff], style: &Style) {
         let n = e.heads.len();
         // (show, parentheses, archaic natural, is a reminder) per head.
         let mut decisions: Vec<(bool, bool, bool, bool)> = Vec::with_capacity(n);
-        for h in &e.heads {
-            if tie_in {
-                decisions.push((false, false, false, false));
+        for (h, &tied) in e.heads.iter().zip(&tied) {
+            if tied {
+                // Only `!` and `?` on the tied note itself, or the setting.
+                let (force, ask) = (h.force && !piece, h.ask_cautionary && !piece);
+                let altered = h.written.alter != key.alter_for(h.written.step);
+                let again = if over_barline && altered { cfg.tied } else { Caution::None };
+                decisions.push((force || ask || again != Caution::None, ask || !force && again == Caution::Paren, false, false));
                 continue;
             }
             let p = h.written;
@@ -525,30 +548,41 @@ pub(crate) fn compute(staves: &mut [&mut Staff], style: &Style) {
             }
         }
         stated.extend(reminded);
-        // The same letter at two alterations in one chord: show both.
+        // The same letter at two alterations in one chord: show both, but for
+        // one that is tied.
         for i in 0..n {
             for j in 0..n {
-                if i != j && e.heads[i].written.diatonic() == e.heads[j].written.diatonic() && e.heads[i].written.alter != e.heads[j].written.alter && e.heads[i].accidental.is_none() {
+                if i != j && !tied[i] && e.heads[i].written.diatonic() == e.heads[j].written.diatonic() && e.heads[i].written.alter != e.heads[j].written.alter && e.heads[i].accidental.is_none() {
                     let a = e.heads[i].written.alter;
                     e.heads[i].accidental = Some(a);
                 }
             }
         }
-        if !tie_in {
-            for h in &e.heads {
-                let p = h.written;
-                seq += 1;
-                seen.insert(p.diatonic(), Mark { pitch: p, voice: gv, staff: si, src, shown: h.accidental.is_some(), seq, read });
-                if h.accidental.is_some() {
-                    bar_pitches.insert((si, p.diatonic(), p.alter));
-                    printed_on.insert((si, p.diatonic()), p.alter);
-                    if let Some(g) = beam {
-                        beam_pitches.entry((gv, g)).or_default().insert((p.diatonic(), p.alter));
+        for (h, &tied) in e.heads.iter().zip(&tied) {
+            let p = h.written;
+            // An accidental in parentheses on a tied note is for that note alone.
+            if tied && (h.accidental.is_none() || h.cautionary) {
+                if over_barline || held.contains_key(&p.diatonic()) {
+                    seq += 1;
+                    let mark = Mark { pitch: p, voice: gv, staff: si, src, shown: false, seq, read };
+                    held.insert(p.diatonic(), mark);
+                    if p.alter != key.alter_for(p.step) {
+                        prev.insert(p.diatonic(), mark);
                     }
                 }
-                sounded.push((seq, pc(p), p.step));
-                letters.insert(p.step);
+                continue;
             }
+            seq += 1;
+            seen.insert(p.diatonic(), Mark { pitch: p, voice: gv, staff: si, src, shown: h.accidental.is_some(), seq, read });
+            if h.accidental.is_some() {
+                bar_pitches.insert((si, p.diatonic(), p.alter));
+                printed_on.insert((si, p.diatonic()), p.alter);
+                if let Some(g) = beam {
+                    beam_pitches.entry((gv, g)).or_default().insert((p.diatonic(), p.alter));
+                }
+            }
+            sounded.push((seq, pc(p), p.step));
+            letters.insert(p.step);
         }
 
         // The trill's upper note.
@@ -574,7 +608,7 @@ pub(crate) fn compute(staves: &mut [&mut Staff], style: &Style) {
                 sounded.push((seq, pc(up), up.step));
             }
         }
-        if !tie_in {
+        if !tied.iter().all(|&t| t) {
             last_note[gv] = Some(ei);
         }
     }
@@ -627,9 +661,6 @@ fn augmented_diminished_pass(staff: &mut Staff, mode: Caution, across_bars: bool
             }
             let reach_back = across_bars && last_bar != Some(e.bar);
             last_bar = Some(e.bar);
-            if e.tie_in {
-                continue;
-            }
             let mut harmonic: Vec<&Head> = e.heads.iter().collect();
             let mut melodic: Vec<&Head> = vec![];
             for (ovi, ov) in staff.voices.iter().enumerate() {
@@ -651,7 +682,7 @@ fn augmented_diminished_pass(staff: &mut Staff, mode: Caution, across_bars: bool
             }
             for (hi, h) in e.heads.iter().enumerate() {
                 let shown = |q: &&Head, tritones: bool| q.accidental.is_some() && augmented_or_diminished(h.written, q.written, tritones);
-                if h.accidental.is_none() && (harmonic.iter().any(|q| shown(q, true)) || melodic.iter().any(|q| shown(q, false))) {
+                if h.accidental.is_none() && v.tied_from(ei, h).is_none() && (harmonic.iter().any(|q| shown(q, true)) || melodic.iter().any(|q| shown(q, false))) {
                     add.push((vi, ei, hi));
                 }
             }
@@ -723,6 +754,51 @@ mod tests {
         assert_eq!(m("#meter(3/4) #part(violin)[ fs4 g a | f a f ]"), ["fs4:#", "g4:-", "a4:-", "f4:n", "a4:-", "f4:-"]);
         // Two bars later: no reminder.
         assert_eq!(m("#meter(2/4) #part(violin)[ fs4 g | a2 | f2 ]")[3], "f4:-");
+    }
+
+    #[test]
+    fn tied_notes() {
+        // No accidental on the note a tie goes to; the next one shows it again.
+        let src = "#part(violin)[ g2 fs~ | fs4 g fs f ]";
+        assert_eq!(m(src)[2..], ["fs4:-", "g4:-", "fs4:#", "f4:n"]);
+        // The same as a note that is divided at the barline.
+        assert_eq!(m("#part(violin)[ g2. fs2 g4 fs f ]")[2..], ["fs4:-", "g4:-", "fs4:#", "f4:n"]);
+        for rule in ["modernist", "second-viennese"] {
+            assert_eq!(marks(src, json!({"accidentals.duration": rule}))[2], "fs4:-", "{rule}");
+            assert_eq!(marks("#part(violin)[ fs4~ fs r2 ]", json!({"accidentals.duration": rule})), ["fs4:#", "fs4:-"]);
+        }
+        // Without a tie, or with one that is not drawn or goes elsewhere, it is needed.
+        assert_eq!(m("#part(violin)[ fs1 | fs ]"), ["fs4:#", "fs4:#"]);
+        assert_eq!(m("#part(violin)[ fs1 #tie(hide: true) | fs ]"), ["fs4:#", "fs4:#"]);
+        assert_eq!(m("#part(violin)[ gs1~ | af ]")[1], "af4:b");
+        // Only the tied notes of a chord go without.
+        assert_eq!(m("#part(violin)[ <fs as~>1 | <fs as> ]")[2..], ["fs4:#", "as4:-"]);
+        assert_eq!(m("#part(violin)[ <f fs>1~ | <f fs> ]")[2..], ["f4:-", "fs4:-"]);
+        // Written with the key's own accidental, and asked for.
+        assert_eq!(m("#key(d, major) #part(violin)[ f1~ | fs ]"), ["fs4:-", "fs4:-"]);
+        assert_eq!(m("#part(violin)[ fs1~ | fs! ]")[1], "fs4:#");
+        assert_eq!(m("#part(violin)[ fs1~ | fs? ]")[1], "fs4:(#)");
+    }
+
+    #[test]
+    fn after_tied_notes() {
+        // However many bars it is held, the natural after it is a reminder.
+        assert_eq!(m("#part(violin)[ fs1~ | fs~ | fs2 f ]")[3], "f4:n");
+        assert_eq!(m("#part(violin)[ fs1~ | fs~ | fs | f ]")[3], "f4:n");
+        assert_eq!(marks("#part(violin)[ fs1~ | fs~ | fs2 f ]", json!({"cautionary.next-bar": "none"}))[3], "f4:-");
+        // The last note at the position counts.
+        assert_eq!(m("#part(violin)[ fs1~ | fs2 f | f1 ]")[2..], ["f4:n", "f4:-"]);
+    }
+
+    #[test]
+    fn tied_setting() {
+        let src = "#part(violin)[ g2 fs~ | fs4~ fs fs f ]";
+        assert_eq!(marks(src, json!({"cautionary.tied": "show"}))[2..], ["fs4:#", "fs4:-", "fs4:-", "f4:n"]);
+        // In parentheses it is for that note only: a repeat shows it (Gould, p. 80).
+        assert_eq!(marks(src, json!({"cautionary.tied": "parentheses"}))[2..], ["fs4:(#)", "fs4:-", "fs4:#", "f4:n"]);
+        assert_eq!(marks("#part(violin)[ g2. fs2 g2. ]", json!({"cautionary.tied": "show"}))[2], "fs4:#");
+        // The key's own accidentals are not repeated.
+        assert_eq!(marks("#key(d, major) #part(violin)[ f1~ | f ]", json!({"cautionary.tied": "show"}))[1], "fs4:-");
     }
 
     #[test]

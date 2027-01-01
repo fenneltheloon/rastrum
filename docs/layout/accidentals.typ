@@ -73,6 +73,34 @@ There, common practice gives way to a rule of their own
 (`free-meter.accidentals`): see
 #cross-link("/guide/free-meter.typ", reference: <free-meter-accidentals>)[Free meter].
 
+== Tied notes
+<tied-notes>
+A tie carries its accidental with it, so a tied note prints none, in the same
+bar or over a barline, under every duration rule. Over a barline the accidental
+lasts only as long as the tied note (Gould, _Behind Bars_, p. 80): the next
+note at that pitch shows its own, and a note with another alteration gets the
+`next-bar` reminder, however many bars the note was held.
+
+```rastrum
+#part(sketch)[ g2 fs~ | fs4 g fs f ]
+```
+
+This is the same whether you write the tie (`fs2~ | fs4`) or Rastrum makes it
+from a note that crosses the barline. In a chord, only the notes that are tied
+go without. `!` and `?` after the tied note still print an accidental on it
+(`fs2~ | fs!4`).
+
+To repeat the accidental on altered notes tied over a barline, set
+`cautionary.tied` to `show` or `parentheses`. Each bar the note is held in then
+shows it once, except where the key signature has it already. In parentheses, it
+is for the tied note alone, and a later note at that pitch in the bar shows its
+own.
+
+```rastrum
+#set cautionary(tied: parentheses)
+#part(sketch)[ g2 fs~ | fs4 g fs f ]
+```
+
 == Staves of one instrument
 <staves-of-one-instrument>
 An accidental belongs to its staff: an F♯ in a piano's right hand does not
@@ -148,6 +176,9 @@ on the first note at that position in the bar, unless `cautionary.restate` is
   [`written`],
   [`show`],
   [written with the accidental the key already gives it (see below)],
+  [`tied`],
+  [`none`],
+  [altered and tied over a barline (see #link(<tied-notes>)[Tied notes])],
   [`key-change`],
   [`none`],
   [the bar after a key change, on letters whose alteration changed],

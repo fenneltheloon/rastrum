@@ -737,6 +737,20 @@ pub struct Voice {
     pub slot: Option<usize>,
 }
 
+impl Voice {
+    /// The note that head `h` of event `ei` goes on from by a tie that is
+    /// drawn, with its event: the same written pitch just before it.
+    pub(crate) fn tied_from(&self, ei: usize, h: &Head) -> Option<(&Event, &Head)> {
+        let e = &self.events[ei];
+        let before = &self.events[ei.checked_sub(1)?];
+        if before.kind != EvKind::Note || before.end() != e.time {
+            return None;
+        }
+        let drawn = |b: &Head| b.tie && !before.tie_tweak(b).is_some_and(|t| t.hide);
+        before.heads.iter().find(|b| b.written == h.written && (e.tie_in || drawn(b))).map(|b| (before, b))
+    }
+}
+
 /// Bars counted over a stretch of music (`#count(4, from: 2)[ … ]`): the
 /// bars that start from `start` up to `end` are numbered from `from`, and
 /// every `every`th number is printed above the staff.
