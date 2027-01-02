@@ -6,7 +6,6 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc;
 
 use crate::env::{self, Env};
-use crate::fonts::{Download, Kind};
 use crate::plan::{Action, Plan};
 use crate::release;
 
@@ -134,16 +133,9 @@ fn run_action(env: &Env, action: &Action, log: &dyn Fn(String)) -> Result<Outcom
         Action::Download { files } => {
             let mut fetched = false;
             for d in files {
-                if d.file.is_at(&d.dst) {
-                    log(format!("already there: {}", d.dst.display()));
-                } else {
-                    make_parent(&d.dst)?;
-                    download(d, log)?;
-                    fetched = true;
-                }
-                if cfg!(windows) && d.file.kind == Kind::Font {
-                    register_font(&d.dst)?;
-                }
+                let new = d.install(&|url, to| fetch(url, to, log))?;
+                log(format!("{}: {}", if new { "installed" } else { "already there" }, d.dst.display()));
+                fetched |= new;
             }
             Ok(if fetched { Outcome::Done } else { Outcome::Kept("already installed".into()) })
         }
@@ -260,42 +252,6 @@ pub(crate) fn fetch(url: &str, to: &Path, log: &dyn Fn(String)) -> Result<(), St
     let err = String::from_utf8_lossy(&out.stderr);
     let why = err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("no connection?").trim();
     Err(format!("cannot download {}: {why}", url.rsplit('/').next().unwrap_or(url)))
-}
-
-/// Download a font file. It gets its name only once it is complete and its
-/// checksum is right.
-fn download(d: &Download, log: &dyn Fn(String)) -> Result<(), String> {
-    let name = d.dst.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    let part = d.dst.with_file_name(format!("{name}.part"));
-    let result = fetch(&d.file.url(), &part, log).and_then(|()| {
-        if !d.file.is_at(&part) {
-            return Err(format!("the download of {name} is damaged (its checksum is wrong): try again"));
-        }
-        std::fs::rename(&part, &d.dst).map_err(|e| format!("cannot write {}: {e}", d.dst.display()))
-    });
-    match result {
-        Ok(()) => log(format!("installed {}", d.dst.display())),
-        Err(_) => drop(std::fs::remove_file(&part)),
-    }
-    result
-}
-
-/// Windows lists a user's fonts in the registry; other programs do not see a
-/// font that is only in the folder.
-fn register_font(path: &Path) -> Result<(), String> {
-    let name = path.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    let out = Command::new("reg")
-        .args(["add", r"HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts", "/v", &format!("{name} (TrueType)"), "/t", "REG_SZ", "/d"])
-        .arg(path)
-        .arg("/f")
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("cannot run reg: {e}"))?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(format!("cannot register {}: {}", path.display(), String::from_utf8_lossy(&out.stderr).trim()))
-    }
 }
 
 pub const BEGIN: &str = ">>> rastrum (managed by the Rastrum installer)";

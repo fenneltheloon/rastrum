@@ -19,7 +19,13 @@ Sans Mono, as its font for code; the `rastrum` binary leaves it out.
 Noto Music (`ofl/notomusic` in google/fonts) is a static font, regular weight
 only, 124 kB.
 
-The installer downloads Noto fonts for other scripts, and music fonts, into the
-user's font folder (`crates/rastrum-install/src/fonts.rs` lists them). Other
+The binary also embeds the fonts Typst sets code and equations in, DejaVu Sans
+Mono (regular and bold) and New Computer Modern Math (the Book weight, which
+equations use), 1.3 MB compressed. They are not in this folder: the build script
+takes them from the `typst-assets` crate. They are under the DejaVu license
+(Bitstream Vera) and the GUST Font License.
+
+`rastrum fonts install` and the installer download Noto fonts for other scripts, and music fonts, into the
+user's font folder (`crates/rastrum-cli/src/font_catalog.rs` lists them). Other
 fonts come from the font paths (`--font-path`, `[fonts]
 paths` in rastrum.toml) and the system's fonts.

@@ -4622,6 +4622,7 @@ dependencies = [
  "toml_edit 0.22.27",
  "ttf-parser",
  "typst",
+ "typst-assets",
  "typst-kit",
  "typst-layout",
  "typst-pdf",

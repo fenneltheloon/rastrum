@@ -308,7 +308,7 @@ pub fn unpack(archive: &Path, to: &Path) -> Result<(), String> {
 }
 
 /// Commands that are not about one project's music, or that change its pin.
-const OWN_COMMANDS: &[&str] = &["new", "migrate", "lsp", "session", "mdbook", "version", "versions", "help"];
+const OWN_COMMANDS: &[&str] = &["new", "migrate", "lsp", "session", "mdbook", "version", "versions", "fonts", "help"];
 
 /// Have the version that a project is pinned to run this command line, if
 /// that is another one. `args` is what this version read of it: nothing, if
