@@ -4125,6 +4125,70 @@ impl<'l> Parser<'l> {
         Some(spec)
     }
 
+    /// The option `p` of an object, where it holds texts beside or along it
+    /// (see [`tweak::MarkTexts`]).
+    fn mark_text(&mut self, p: &commands::Param, a: &Arg, out: &mut tweak::MarkTexts) {
+        let along = p.values == commands::ALONG_VALUES;
+        if a.quoted || a.text.starts_with('[') || a.text.trim() == "none" {
+            self.typst_markup_arg(TypstKind::Text, a);
+            let t = Some(Self::line_text(a)).filter(|t| !t.text.trim().is_empty());
+            match p.name {
+                "before" => out.before = t,
+                "after" => out.after = t,
+                _ => out.along = t.map(|t| ("50".to_string(), t)).into_iter().collect(),
+            }
+        } else if let Some(list) = along.then(|| self.sub(a, |s| s.texts_by_place())).flatten() {
+            out.along = list;
+        } else if along {
+            self.arg_error(a, "expected texts and their places along it").help("each place is a percentage from 0% to 100%: `along: (25%: \"poco\", 75%: [*molto*])`; a text alone goes in the middle: `along: \"molto\"`");
+        } else {
+            self.arg_error(a, format!("`{}` is not a text", a.text.trim())).help(format!("put it in quotes, `{0}: \"{1}\"`, or in brackets as Typst markup, `{0}: [{1}]`", p.name, a.text.trim()));
+        }
+    }
+
+    /// `(25%: "poco", 75%: [*molto*])`.
+    fn texts_by_place(&mut self) -> Option<Vec<(String, LineText)>> {
+        let mut out = vec![];
+        if !self.eat('(') {
+            return None;
+        }
+        loop {
+            self.skip_ws();
+            if self.eat(')') {
+                return Some(out);
+            }
+            let s = self.pos;
+            while self.peek().is_some_and(|c| c.is_ascii_digit() || c == '.') {
+                self.bump();
+            }
+            let at: f64 = self.src[s..self.pos].parse().ok().filter(|p| (0.0..=100.0).contains(p))?;
+            self.eat('%');
+            self.skip_ws();
+            if !self.eat(':') {
+                return None;
+            }
+            self.skip_ws();
+            let start = self.pos;
+            let text = if self.peek() == Some('"') { Some(self.string()?) } else { None };
+            if text.is_none() {
+                self.skip_value();
+            }
+            let quoted = text.is_some();
+            let text = text.unwrap_or_else(|| self.src[start..self.pos].trim_end().to_string());
+            let end = if quoted { self.pos } else { start + text.len() };
+            if !quoted && !(text.starts_with('[') && text.ends_with(']')) {
+                return None;
+            }
+            let a = Arg { name: None, start, end, text, quoted };
+            self.typst_markup_arg(TypstKind::Text, &a);
+            out.push((at.to_string(), Self::line_text(&a)));
+            self.skip_ws();
+            if !self.eat(',') {
+                return self.eat(')').then_some(out);
+            }
+        }
+    }
+
     /// Text on a line: `"rit."` as written, `[_poco_ rit.]` as markup, and
     /// `none` for no text.
     fn line_text(a: &Arg) -> LineText {
@@ -4496,6 +4560,7 @@ impl<'l> Parser<'l> {
                 None => first.take(),
             };
             match (own, a.name.as_deref()) {
+                (Some(p), _) if p.own && matches!(p.values, commands::TEXT_VALUES | commands::ALONG_VALUES) => self.mark_text(p, &a, &mut t.texts),
                 (Some(p), _) if p.own => match own_value(p, a.text.trim()) {
                     Ok(Some(v)) => {
                         t.opts.retain(|o| o.0 != p.name);
@@ -7157,6 +7222,17 @@ mod tests {
         assert_eq!(lines(&format!("#dynamics(place: below)[ 1-p ] {st} {st}")), [(1, DynPlace::Below)]);
         // One staff: nothing to go between.
         assert_eq!(lines(&format!("{dy} {st}")), [(0, DynPlace::Auto)]);
+    }
+
+    #[test]
+    fn texts_beside_marks() {
+        let errors = |o: &str| parse(&format!("#part(violin)[ c4 #<({o}) d e f-! ]")).1.into_iter().map(|d| format!("{d:?}")).collect::<Vec<_>>();
+        for ok in ["along: \"molto\"", "along: [*molto*]", "along: (25%: \"a, b)\", 50: [x (y], 99.5% : \"c\",)", "before: \"a\", after: [b]", "before: none"] {
+            assert!(errors(ok).is_empty(), "{ok}: {:?}", errors(ok));
+        }
+        for bad in ["along: molto", "along: (molto)", "along: (120%: \"a\")", "along: (10%: a)", "before: poco", "along: (10% \"a\")"] {
+            assert_eq!(errors(bad).len(), 1, "{bad}: {:?}", errors(bad));
+        }
     }
 
     #[test]

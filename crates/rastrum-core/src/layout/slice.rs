@@ -32,6 +32,7 @@ use crate::model::{CondensedGroup, Event, Part, Score, Staff, StaffSources, Voic
 use crate::pitch::Frac;
 use crate::render::{Drawn, PageOut, SourceLink, SystemOut};
 use crate::style::Style;
+use crate::tweak::{self, Obj};
 use crate::Options;
 
 /// Measures kept before the first of the system. Two, so that no measure of
@@ -437,9 +438,22 @@ impl<'a> Engraver<'a> {
         let mut lo = first.saturating_sub(EVENTS_BEFORE);
         let mut hi = (after + 1).min(ev.len());
         let spans = v.slurs.iter().copied().chain(v.hairpins.iter().map(|h| (h.start, h.end)));
+        // Texts along a line are placed by the time of all of it.
+        let lines = v.lines.iter().map(|l| (l.start, l.end, &l.tweak)).chain(v.text_lines.iter().map(|l| (l.start, l.end, &l.tweak)));
+        let spans = spans.chain(lines.filter(|l| tweak::texts(l.2.as_deref()).is_some()).map(|l| (l.0, l.1)));
         for (a, b) in spans.filter(|&(a, b)| touches(ev, w, a, b)) {
             lo = lo.min(a);
             hi = hi.max(b + 1);
+        }
+        // So are those of an octave line, whose options are at its start.
+        if ev.iter().any(|e| e.tweak(Obj::Ottava).is_some()) {
+            let goes_on = |i: usize| ev[i].ottava != 0 && ev[i].ottava_by_hand == Some(true) && ev[i].ottava == ev[i - 1].ottava && ev[i - 1].ottava_by_hand == Some(true);
+            while lo > 0 && lo < ev.len() && goes_on(lo) {
+                lo -= 1;
+            }
+            while hi > 0 && hi < ev.len() && goes_on(hi) {
+                hi += 1;
+            }
         }
         let bent = |e: &Event| e.heads.iter().any(|h| h.bent > 0);
         let groups = &self.beams[si][vi];

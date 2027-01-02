@@ -605,7 +605,7 @@ fn values(spec: &str, replace: Range<usize>) -> Vec<Completion> {
     spec.split('|')
         .map(str::trim)
         // Kinds of values rather than values.
-        .filter(|v| !matches!(*v, "number" | "percent" | "angle" | "color" | "text"))
+        .filter(|v| !matches!(*v, "number" | "percent" | "angle" | "color" | "text" | "string" | "markup"))
         .filter(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '"' | '.')))
         .map(|v| Completion::new(v, CompletionKind::Value, replace.clone()))
         .collect()
@@ -874,7 +874,7 @@ mod tests {
         assert_eq!(labels("#part(p)[ c4 #prall(|) ]"), [&["upper:", "placement:"][..], &common].concat());
         assert_eq!(labels("#part(p)[ #note(|)[c4] ]"), [&["stem:"][..], &common].concat());
         assert_eq!(labels("#part(p)[ #flag(|)[c8] ]"), common);
-        assert_eq!(labels("#part(p)[ c4 #p(dx: 1.2, |) ]"), [&["placement:", "parentheses:"][..], &common[1..]].concat());
+        assert_eq!(labels("#part(p)[ c4 #p(dx: 1.2, |) ]"), [&["placement:", "parentheses:", "before:", "after:"][..], &common[1..]].concat());
         assert!(labels("#part(p)[ c4 #fermata(|) ]").starts_with(&["normal".into(), "short".into()]));
         assert_eq!(labels("#part(p)[ c4 #prall(hide: |) ]"), ["true", "false"]);
         assert_eq!(labels("#part(p)[ c4 #prall(origin: |) ]"), ["center", "left", "right", "top", "bottom"]);

@@ -7,20 +7,23 @@
 //! slide joins two fret numbers and a bend is an arrow, curving up out of the
 //! staff to the amount bent or back down to the fret the string returns to.
 
-use super::lines::Look;
+use super::lines::{line_parts, settle, Look, Stretch};
 use super::{art_far_rank, art_glyph, break_glyph, draw_curve, digits_width_tuplet, draw_tuplet_digits, staff_half_height, ypos, Engraver, SystemPlan};
-use crate::ast::{Articulation, Technique};
+use crate::ast::{Articulation, LineText, Technique};
 use crate::glyphs::glyph;
 use crate::model::{Dir, EvKind, Event, TextLine};
 use crate::measure::Text;
 use crate::render::{text_width, Canvas, Drawn};
 use crate::style::Style;
-use crate::tweak::{Obj, Tweak};
+use crate::tweak::{self, MarkTexts, Obj, Tweak};
 
 /// The text lines that are playing techniques.
 const TECHNIQUE_LINES: &[&str] = &["vibrato", "palm-mute", "let-ring", "harmonic"];
 
 const LINE: f64 = 0.16;
+
+/// The gap between a line and the texts beside and along it.
+const TEXT_GAP: f64 = 0.4;
 
 /// The systems' stretch a staff is drawn for.
 #[derive(Clone, Copy)]
@@ -32,7 +35,7 @@ pub(super) struct Extent {
 }
 
 impl Extent {
-    fn has(&self, m: usize) -> bool {
+    pub(super) fn has(&self, m: usize) -> bool {
         m >= self.m_first && m <= self.m_last
     }
 }
@@ -672,25 +675,115 @@ impl Engraver<'_> {
         if l.role == "sul" || l.role == "barre" { self.st.text.expression_size } else { self.st.techniques.size }
     }
 
-    /// One text line of a technique from `xa` to `xb`, its text's baseline at `y`.
+    /// The element of the texts beside a text line: its own, or that of lines
+    /// for a vibrato, which has no text.
+    pub(super) fn text_line_role(l: &TextLine) -> &'static str {
+        if l.role == "vibrato" { "line" } else { l.role }
+    }
+
+    /// Whether a text of the width `w` goes behind the line, which ends at
+    /// `xb` with a hook over the last note, rather than before its end: if it
+    /// has a hook, as long as that fits in the system.
+    fn text_behind(l: &TextLine, xb: f64, w: f64, x_end: f64) -> bool {
+        l.end > l.start && !matches!(l.role, "sul" | "vibrato") && xb + TEXT_GAP + w <= x_end
+    }
+
+    /// The room of a text line with its texts, and where the line ends at the
+    /// earliest to hold them.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn draw_technique_line(&self, c: &mut Canvas, l: &TextLine, label: String, xa: f64, xb: f64, y: f64, ends: bool) {
-        let ts = &self.st.techniques;
-        if l.role == "vibrato" {
-            let mut st = self.st.lines.clone();
-            st.wave_height = ts.vibrato_height * if l.label == "wide" { 2.0 } else { 1.0 };
-            let up = st.wave_height / 2.0;
-            Look::plain("wavy", LINE * 1.25, None, st).draw(c, (xa, y - up), (xb, y - up), false, false, (0.0, 1.0));
+    pub(super) fn text_line_room(&self, l: &TextLine, label: &str, (xa, xb): (f64, f64), starts: bool, ends: bool, x_end: f64) -> (crate::measure::Extent, f64) {
+        let size = self.text_line_size(l);
+        let mut e = Text::plain(l.role, l.scope, label, size).extent();
+        let mut x = xa + e.width;
+        let mut behind = 0.0;
+        if let Some(t) = tweak::texts(l.tweak.as_deref()) {
+            let role = Self::text_line_role(l);
+            for t in t.all() {
+                let own = Text::line(role, l.scope, t, size).extent();
+                (e.above, e.below) = (e.above.max(own.above), e.below.max(own.below));
+            }
+            let room = |t: &Option<LineText>, shown: bool| t.as_ref().filter(|_| shown).map_or(0.0, |t| self.mark_text_width(role, l.scope, t, size) + TEXT_GAP);
+            x += room(&t.before, starts);
+            let after = room(&t.after, ends);
+            if Self::text_behind(l, x.max(xb), after - TEXT_GAP, x_end) {
+                behind = after;
+            } else if after > 0.0 {
+                x += after + if l.end > l.start { 1.5 } else { 0.0 };
+            }
+        }
+        e.width = x.max(xb) + behind - xa;
+        (e, x.max(xb))
+    }
+
+    /// One text line from `xa` to `xb`, its text's baseline at `y`: the label,
+    /// the line after it, and the texts before, along and after them.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn draw_text_line(&self, c: &mut Canvas, plan: &SystemPlan, (si, vi): (usize, usize), l: &TextLine, label: String, (xa, xb, y): (f64, f64, f64), ex: Extent, ends: bool) {
+        let size = self.text_line_size(l);
+        let v = &self.s.staves[si].voices[vi];
+        let vibrato = l.role == "vibrato";
+        let role = Self::text_line_role(l);
+        let width = |t: &LineText| self.mark_text_width(role, l.scope, t, size);
+        let none = MarkTexts::default();
+        let texts = tweak::texts(l.tweak.as_deref()).unwrap_or(&none);
+        let mut wave = self.st.lines.clone();
+        wave.wave_height = self.st.techniques.vibrato_height * if l.label == "wide" { 2.0 } else { 1.0 };
+        let ly = if vibrato { y - wave.wave_height / 2.0 } else { y - size * 0.35 };
+        let ty = if vibrato { ly + size * 0.35 } else { y };
+        let text = |c: &mut Canvas, t: &LineText, x: f64, anchor: &'static str| c.markup_in(l.scope, x, ty, &t.text, t.markup, size, anchor, "normal", role, "");
+        let mut x = xa;
+        if let Some(t) = texts.before.as_ref().filter(|_| ex.has(v.events[l.start].measure)) {
+            text(c, t, x, "start");
+            x += width(t) + TEXT_GAP;
+        }
+        if !vibrato {
+            let lw = Text::plain(l.role, l.scope, &label, size).width();
+            c.text_in(l.scope, x, y, label, size, "start", "normal", l.role);
+            x += lw + 0.4;
+        }
+        let after = texts.after.as_ref().filter(|_| ends);
+        // A technique on one note has no line.
+        let one = l.end == l.start && TECHNIQUE_LINES.contains(&l.role) && !vibrato;
+        let mut end = xb;
+        if let Some(t) = after {
+            if one {
+                text(c, t, x, "start");
+            } else if Self::text_behind(l, xb, width(t), ex.x_end) {
+                text(c, t, xb + TEXT_GAP, "start");
+            } else {
+                text(c, t, xb, "end");
+                end = xb - width(t) - TEXT_GAP;
+            }
+        }
+        let (lx, xb) = (x, end);
+        if one || xb <= lx {
             return;
         }
-        let lw = Text::plain(l.role, l.scope, &label, ts.size).width();
-        c.text_in(l.scope, xa, y, label, ts.size, "start", "normal", l.role);
-        let (lx, ly) = (xa + lw + 0.4, y - ts.size * 0.35);
-        if l.end > l.start && xb > lx {
-            c.dashed(lx, ly, xb, ly, LINE, 0.6, 0.4);
-            if ends {
-                c.line(xb, ly - 0.45, xb, ly + 0.45, LINE);
+        let along: Vec<_> = texts.places().map(|(f, t)| (f, t.clone())).collect();
+        let stretch = Stretch { si, vi, start: l.start, end: l.end, until: v.events[l.end].end(), xa, xb: xb.max(xa), x_end: ex.x_end, m_first: ex.m_first, m_last: ex.m_last };
+        let mut pieces = self.pieces_along(plan, &stretch, &along, &width);
+        settle(&mut pieces, (lx + 0.4, xb - 0.4), 2.0 * TEXT_GAP + 0.5);
+        for p in &pieces {
+            text(c, &p.text, p.x, p.anchor);
+        }
+        let bow = l.role == "sul" || l.role == "barre";
+        let t = if bow { self.ed.octave_line_thickness } else { LINE };
+        for (a, b) in line_parts(&pieces, lx, xb, TEXT_GAP) {
+            if !pieces.is_empty() && b < a + 0.3 {
+                continue;
             }
+            if vibrato {
+                Look::plain("wavy", LINE * 1.25, None, wave.clone()).draw(c, (a, ly), (b, ly), false, false, (0.0, 1.0));
+            } else if l.role == "barre" && self.st.barre.line == "solid" {
+                c.line(a, ly, b, ly, t);
+            } else {
+                c.dashed(a, ly, b, ly, t, 0.6, 0.4);
+            }
+        }
+        if ends && l.role == "barre" {
+            c.line(xb, ly, xb, ly + 0.8, t);
+        } else if ends && !bow && !vibrato {
+            c.line(xb, ly - 0.45, xb, ly + 0.45, t);
         }
     }
 
@@ -701,11 +794,10 @@ impl Engraver<'_> {
         for (vi, v) in st.voices.iter().enumerate().filter(|(_, v)| !v.cue) {
             for (n, l) in v.text_lines.iter().enumerate() {
                 let Some((xa, xb, label, ends)) = self.text_line_extent(plan, si, vi, l, x) else { continue };
-                let top = c.top_over(xa - 0.2, xb + 0.2).min(-half);
-                c.linked((si, vi, 0), Drawn::TextLine(n), |c| {
-                    let lower = Text::plain(l.role, l.scope, &label, self.st.techniques.size).extent().lower(self.st.techniques.size);
-                    c.tweaked(l.tweak.as_deref(), None, |c| self.draw_technique_line(c, l, label, xa, xb, top - 0.7 - lower, ends))
-                });
+                let size = self.st.techniques.size;
+                let (room, xb) = self.text_line_room(l, &label, (xa, xb), x.has(v.events[l.start].measure), ends, x.x_end);
+                let top = c.top_over(xa - 0.2, xa + room.width + 0.2).min(-half);
+                c.linked((si, vi, 0), Drawn::TextLine(n), |c| c.tweaked(l.tweak.as_deref(), None, |c| self.draw_text_line(c, plan, (si, vi), l, label, (xa, xb, top - 0.7 - room.lower(size)), x, ends)));
             }
         }
     }

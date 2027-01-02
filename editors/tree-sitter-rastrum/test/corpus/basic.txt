@@ -702,15 +702,37 @@ f#4 bb ebb,8 fx f##' c#v3 2v4
 ---
 
 (source_file
-  (command (command_name) (arguments (pitch) (word)))
-  (command (command_name) (arguments (pitch)))
-  (note) (note) (note) (note) (note)
-  (note) (attachment (dynamic))
+  (command
+    (command_name)
+    (arguments
+      (pitch)
+      (word)))
+  (command
+    (command_name)
+    (arguments
+      (pitch)))
   (note)
   (note)
   (note)
-  (chord (note) (note) (chord_end))
-  (note) (note) (note) (note) (note) (note) (tab_note))
+  (note)
+  (note)
+  (note)
+  (attachment
+    (dynamic))
+  (note)
+  (note)
+  (note)
+  (chord
+    (note)
+    (note)
+    (chord_end))
+  (note)
+  (note)
+  (note)
+  (note)
+  (note)
+  (note)
+  (tab_note))
 
 ==================
 Blocks of Typst
@@ -728,17 +750,30 @@ Blocks of Typst
 ---
 
 (source_file
-  (typst_block (typst_fence) (typst_code) (typst_fence))
+  (typst_block
+    (typst_fence)
+    (typst_code)
+    (typst_fence))
   (command
     (command_name)
-    (arguments (word))
+    (arguments
+      (word))
     (body
       (note)
-      (attachment (articulation))
-      (typst_block (typst_fence) (typst_code) (typst_fence))
+      (attachment
+        (articulation))
+      (typst_block
+        (typst_fence)
+        (typst_code)
+        (typst_fence))
       (note)))
-  (typst_block (typst_fence) (typst_code) (typst_fence))
-  (typst_block (typst_fence) (typst_fence)))
+  (typst_block
+    (typst_fence)
+    (typst_code)
+    (typst_fence))
+  (typst_block
+    (typst_fence)
+    (typst_fence)))
 
 ========================================
 Shift lines and extensions before fingers
@@ -904,3 +939,41 @@ Texts at barlines
         (command_name)
         (body
           (word))))))
+
+========================================
+Texts beside dynamics and along spanners
+========================================
+
+c4 #p(before: "più", after: [_dolce_]) #<(along: (25%: "poco", 75%: [*molto*]))
+
+----------------------------------------
+
+(source_file
+  (note)
+  (command
+    (command_name)
+    (arguments
+      (named_argument
+        (argument_name)
+        (string))
+      (named_argument
+        (argument_name)
+        (content
+          (word)))))
+  (command
+    (command_name)
+    (arguments
+      (named_argument
+        (argument_name)
+        (tuple
+          (named_argument
+            (argument_name)
+            (string))
+          (named_argument
+            (argument_name)
+            (content
+              (attachment
+                (articulation))
+              (word)
+              (attachment
+                (articulation)))))))))

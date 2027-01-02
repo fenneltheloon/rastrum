@@ -40,6 +40,7 @@ use std::sync::Arc;
 
 use crate::ast::{DynPlace, Markup};
 use crate::instruments::Instrument;
+use crate::tweak::{self, MarkTexts, Obj};
 use crate::model::{used_transposition, CondensedGroup, Dir, EvKind, Event, Hairpin, Holding, InstrumentChange, Line, Measure, Part, Score, SharedStaff, Staff, Tuplet, VLine, Voice};
 use crate::pitch::Frac;
 use crate::style::Style;
@@ -629,7 +630,7 @@ fn merge(parts: &[Part], staves: &[Arc<Staff>], group: &[usize], alike: &[&'stat
                     if disagree[m] {
                         e.dyn_above = Some(false);
                     } else if let Some(a) = out[0].events.iter().rev().find(|x| x.time == e.time) {
-                        let keep: Vec<bool> = e.dynamics.iter().map(|d| !a.dynamics.contains(d)).collect();
+                        let keep: Vec<bool> = dynamics_of(&e).iter().map(|d| !dynamics_of(a).contains(d)).collect();
                         let mut k = keep.iter();
                         e.dynamics.retain(|_| *k.next().unwrap());
                         if e.dynamic_spans.len() == keep.len() {
@@ -905,6 +906,9 @@ fn take_dynamics(e: &mut Event, other: &Event) {
     if e.dynamics.is_empty() {
         e.dynamics = other.dynamics.clone();
         e.dynamic_spans = other.dynamic_spans.clone();
+        for (o, t) in other.tweaks.iter().filter(|t| matches!(t.0, Obj::Dynamic(_)) && !e.tweaks.iter().any(|x| x.0 == t.0)).cloned().collect::<Vec<_>>() {
+            e.tweaks.push((o, t));
+        }
     }
 }
 
@@ -921,18 +925,27 @@ fn music_and_lines(staff: &Staff) -> Option<(&Voice, Vec<&Voice>)> {
     Some((staff.voices.get(main)?, lines))
 }
 
+/// A dynamic and the texts beside it.
+type Dynamic<'a> = (&'a str, Option<&'a MarkTexts>);
+
+/// A hairpin: start, end, crescendo and the texts along it.
+type HairpinMark<'a> = (Frac, Frac, bool, Option<&'a MarkTexts>);
+
+fn dynamics_of(e: &Event) -> Vec<Dynamic<'_>> {
+    e.dynamics.iter().map(|d| (d.as_str(), tweak::texts(e.tweaks.iter().find(|t| matches!(t.0, Obj::Dynamic(n) if n == d)).map(|t| &t.1)))).collect()
+}
+
 /// A player's dynamics and hairpins, on notes and in dynamics lines.
 struct Marks<'a> {
-    dynamics: Vec<(Frac, &'a [String])>,
-    /// Start, end, crescendo.
-    hairpins: Vec<(Frac, Frac, bool)>,
+    dynamics: Vec<(Frac, Vec<Dynamic<'a>>)>,
+    hairpins: Vec<HairpinMark<'a>>,
 }
 
 impl<'a> Marks<'a> {
     fn of(music: &'a Voice, lines: &[&'a Voice]) -> Self {
         let voices = || std::iter::once(music).chain(lines.iter().copied());
         Marks {
-            dynamics: voices().flat_map(|v| &v.events).filter(|e| !e.dynamics.is_empty()).map(|e| (e.time, e.dynamics.as_slice())).collect(),
+            dynamics: voices().flat_map(|v| &v.events).filter(|e| !e.dynamics.is_empty()).map(|e| (e.time, dynamics_of(e))).collect(),
             hairpins: voices().flat_map(|v| v.hairpins.iter().map(|h| hairpin_times(v, h))).collect(),
         }
     }
@@ -949,8 +962,8 @@ impl<'a> Marks<'a> {
     }
 }
 
-fn hairpin_times(v: &Voice, h: &Hairpin) -> (Frac, Frac, bool) {
-    (v.events[h.start].time, v.events[h.end].time, h.cresc)
+fn hairpin_times<'a>(v: &Voice, h: &'a Hairpin) -> HairpinMark<'a> {
+    (v.events[h.start].time, v.events[h.end].time, h.cresc, tweak::texts(h.tweak.as_deref()))
 }
 
 /// Player `p`'s line of spacers for the shared staff: without the bars where
@@ -978,7 +991,7 @@ fn shared_line(line: &Voice, p: usize, modes: &[Mode], disagree: &[bool], out: &
             if line.dyn_line.is_none_or(|place| place == DynPlace::Auto) {
                 e.dyn_above = Some(matches!(modes[e.measure], Mode::Voices(a, _) if a == p));
             }
-        } else if printed.iter().any(|x| x.dynamics == e.dynamics) {
+        } else if printed.iter().any(|x| dynamics_of(x) == dynamics_of(e)) {
             e.dynamics.clear();
             e.dynamic_spans.clear();
         }
@@ -998,9 +1011,9 @@ fn shared_line(line: &Voice, p: usize, modes: &[Mode], disagree: &[bool], out: &
     });
     v.lines.retain(|l| {
         let t = (time(line, l.start), time(line, l.end));
-        starts(l.start) && !out.iter().any(|o| o.lines.iter().any(|x| x.spec == l.spec && (time(o, x.start), time(o, x.end)) == t))
+        starts(l.start) && !out.iter().any(|o| o.lines.iter().any(|x| x.spec == l.spec && tweak::texts(x.tweak.as_deref()) == tweak::texts(l.tweak.as_deref()) && (time(o, x.start), time(o, x.end)) == t))
     });
-    v.text_lines.retain(|l| starts(l.start) && !out.iter().any(|o| o.text_lines.iter().any(|x| x.label == l.label && time(o, x.start) == time(line, l.start))));
+    v.text_lines.retain(|l| starts(l.start) && !out.iter().any(|o| o.text_lines.iter().any(|x| x.label == l.label && tweak::texts(x.tweak.as_deref()) == tweak::texts(l.tweak.as_deref()) && time(o, x.start) == time(line, l.start))));
     v.vlines.retain(|l| starts(l.at));
     v.counts.retain(|n| !out.iter().any(|o| o.counts.iter().any(|x| (x.start, x.end) == (n.start, n.end))));
     let spans = v.hairpins.len() + v.lines.len() + v.text_lines.len() + v.vlines.len() + v.counts.len();

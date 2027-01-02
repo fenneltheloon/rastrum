@@ -11,7 +11,9 @@ use crate::ast::{CrescSpec, LineSpec, LineText, VLineSpec};
 use crate::model::{Event, Hairpin};
 use crate::measure::Text;
 use crate::render::{Canvas, Drawn};
+use crate::pitch::Frac;
 use crate::style::{CrescStyle, LineStyle, Style};
+use crate::tweak::{self, Tweak};
 
 /// Lanes for spans over events, as `(start, end)`: spans that overlap get
 /// different lanes, the one that starts first (and, of two that start
@@ -266,31 +268,46 @@ pub(super) struct CrescPlace {
     pub m_last: usize,
 }
 
-/// A text along a crescendo: where it is anchored, how, and its extent.
-struct Piece {
-    x: f64,
-    anchor: &'static str,
-    text: LineText,
-    w: f64,
+/// A text along a span: where it is anchored, how, and its extent.
+pub(super) struct Piece {
+    pub x: f64,
+    pub anchor: &'static str,
+    pub text: LineText,
+    pub w: f64,
 }
 
 impl Piece {
-    fn left(&self) -> f64 {
+    pub fn left(&self) -> f64 {
         match self.anchor {
             "start" => self.x,
             "end" => self.x - self.w,
             _ => self.x - self.w / 2.0,
         }
     }
-    fn right(&self) -> f64 {
+    pub fn right(&self) -> f64 {
         self.left() + self.w
     }
 }
 
-/// Two texts joined with a space, as markup if either is.
 /// Whether a crescendo is written out in words.
 pub(super) fn cresc_in_text(h: &Hairpin, cs: &CrescStyle) -> bool {
     h.look.as_ref().is_some_and(|l| l.form.as_deref().unwrap_or(&cs.form) == "text")
+}
+
+/// The texts of a `#line` at its start and end, with those of its `before:`
+/// and `after:`, and along it. (`spec.text` alone is said again after a
+/// system break.)
+pub(super) struct LineTexts {
+    pub start: Option<LineText>,
+    pub end: Option<LineText>,
+    pub along: Vec<(f64, LineText)>,
+}
+
+impl LineTexts {
+    pub fn of(l: &crate::model::Line) -> Self {
+        let own = l.tweak.as_ref().map(|t| t.texts.clone()).unwrap_or_default();
+        LineTexts { along: own.places().map(|(f, t)| (f, t.clone())).collect(), start: join(own.before, l.spec.text.clone()), end: join(l.spec.end_text.clone(), own.after) }
+    }
 }
 
 /// The text of a line said again after a system break.
@@ -307,6 +324,8 @@ pub(super) struct CrescTexts {
     pub middle: Option<LineText>,
     pub end: Option<LineText>,
     pub spread: Vec<LineText>,
+    /// The texts at places of their own (`along:`).
+    pub along: Vec<(f64, LineText)>,
 }
 
 impl CrescTexts {
@@ -322,18 +341,116 @@ impl CrescTexts {
         let poco_at = spec.poco.as_ref().unwrap_or(&cs.poco);
         let poco = plain(&cs.poco_text);
         let pick = |at: &str| if poco_at == at { poco.clone() } else { None };
-        let start = join(word.clone(), pick("start"));
+        let own = h.tweak.as_ref().map(|t| t.texts.clone()).unwrap_or_default();
+        let start = join(own.before.clone(), join(word.clone(), pick("start")));
         let middle = join(nonempty(&spec.middle), pick("middle"));
-        let end = join(pick("end"), nonempty(&spec.end_text));
+        let end = join(join(pick("end"), nonempty(&spec.end_text)), own.after.clone());
+        let along = own.places().map(|(f, t)| (f, t.clone())).collect();
         let mut spread: Vec<LineText> = vec![];
         for t in [nonempty(&spec.spread), pick("spread")].into_iter().flatten() {
             spread.extend(t.text.split_whitespace().map(|w| LineText { text: w.to_string(), markup: t.markup }));
         }
-        CrescTexts { word, start, middle, end, spread }
+        CrescTexts { word, start, middle, end, spread, along }
     }
 }
 
-fn join(a: Option<LineText>, b: Option<LineText>) -> Option<LineText> {
+/// The texts of a hairpin: before it, along it and after it.
+#[derive(Default)]
+pub(super) struct HairpinTexts {
+    pub before: Option<LineText>,
+    pub along: Vec<(f64, LineText)>,
+    pub after: Option<LineText>,
+}
+
+impl HairpinTexts {
+    /// Those of its options; and for `#cresc(hairpin)`, those that the words
+    /// of a `#cresc` have, without the word *cresc.* that the hairpin says.
+    pub fn of(h: &Hairpin, cs: &CrescStyle) -> Self {
+        let Some(spec) = h.look.as_deref().filter(|l| !l.word.is_empty()) else {
+            let Some(t) = tweak::texts(h.tweak.as_deref()) else { return Self::default() };
+            return HairpinTexts { before: t.before.clone(), along: t.places().map(|(f, t)| (f, t.clone())).collect(), after: t.after.clone() };
+        };
+        let h = match spec.text {
+            Some(_) => h.clone(),
+            None => Hairpin { look: Some(Box::new(CrescSpec { text: Some(LineText::default()), ..spec.clone() })), ..h.clone() },
+        };
+        let t = CrescTexts::of(&h, cs);
+        let mut along = t.along;
+        let middle_at = spec.middle_at.as_deref().and_then(|v| v.parse::<f64>().ok()).unwrap_or(cs.middle_at) / 100.0;
+        along.extend(t.middle.map(|m| (middle_at, m)));
+        let n = t.spread.len() as f64;
+        along.extend(t.spread.into_iter().enumerate().map(|(k, w)| ((k as f64 + 0.5) / n, w)));
+        HairpinTexts { before: t.start, along, after: t.end }
+    }
+
+    pub fn all(&self) -> impl Iterator<Item = &LineText> {
+        self.before.iter().chain(self.along.iter().map(|a| &a.1)).chain(&self.after)
+    }
+}
+
+/// Texts of a hairpin to go outside it, between `bounds` if there is room,
+/// beyond the height `edge` from the staff.
+pub(super) struct OutsideTexts {
+    pub hi: usize,
+    pub below: bool,
+    pub edge: f64,
+    pub bounds: (f64, f64),
+    /// The right edge of the system, which they never pass.
+    pub x_end: f64,
+    pub pieces: Vec<Piece>,
+}
+
+/// A span from one event to another, in one system: where it goes there, and
+/// the time where all of it ends.
+pub(super) struct Stretch {
+    pub si: usize,
+    pub vi: usize,
+    pub start: usize,
+    pub end: usize,
+    pub until: Frac,
+    pub xa: f64,
+    pub xb: f64,
+    /// The right edge of the system, and its measures.
+    pub x_end: f64,
+    pub m_first: usize,
+    pub m_last: usize,
+}
+
+impl Stretch {
+    fn has(&self, m: usize) -> bool {
+        m >= self.m_first && m <= self.m_last
+    }
+}
+
+/// Keep texts within `bounds` as far as they fit, and `gap` apart.
+pub(super) fn settle(pieces: &mut [Piece], (lo, hi): (f64, f64), gap: f64) {
+    for p in pieces.iter_mut() {
+        p.x += (hi - p.right()).min(0.0);
+        p.x += (lo - p.left()).max(0.0);
+    }
+    pieces.sort_by(|a, b| a.left().total_cmp(&b.left()));
+    for i in 1..pieces.len() {
+        pieces[i].x += (pieces[i - 1].right() + gap - pieces[i].left()).max(0.0);
+    }
+    // Pushed out at the end: back again, as far as the start allows.
+    let mut limit = hi;
+    for p in pieces.iter_mut().rev() {
+        p.x += (limit - p.right()).min(0.0);
+        limit = p.left() - gap;
+    }
+    let out = pieces.first().map_or(0.0, |p| (lo - p.left()).max(0.0));
+    pieces.iter_mut().for_each(|p| p.x += out);
+}
+
+/// The parts of a line from `a` to `b` that its texts leave.
+pub(super) fn line_parts(pieces: &[Piece], a: f64, b: f64, gap: f64) -> Vec<(f64, f64)> {
+    let starts = std::iter::once(a).chain(pieces.iter().map(|p| p.right() + gap));
+    let ends = pieces.iter().map(|p| p.left() - gap).chain(std::iter::once(b));
+    starts.zip(ends).collect()
+}
+
+/// Two texts joined with a space, as markup if either is.
+pub(super) fn join(a: Option<LineText>, b: Option<LineText>) -> Option<LineText> {
     match (a, b) {
         (Some(a), Some(b)) => {
             let markup = a.markup || b.markup;
@@ -405,8 +522,9 @@ impl Engraver<'_> {
 
     /// A hairpin of `#cresc(hairpin)`, `#dim(hairpin)` or `#<(…)`: dashed or
     /// dotted, in parentheses, coloured. `x` is its left end, right end and
-    /// middle height; `open` its half openings at either end.
-    pub(super) fn draw_styled_hairpin(&self, c: &mut Canvas, spec: &CrescSpec, x: (f64, f64, f64), open: (f64, f64), shown: (bool, bool)) {
+    /// middle height; `open` its half openings at either end. It is broken
+    /// round `texts`, at the same angle either side of them (Gould, p. 107).
+    pub(super) fn draw_styled_hairpin(&self, c: &mut Canvas, spec: &CrescSpec, x: (f64, f64, f64), open: (f64, f64), shown: (bool, bool), texts: &[Piece]) {
         let (mut xa, mut xb, yc) = x;
         let (open_l, open_r) = open;
         let ours = !spec.word.is_empty();
@@ -425,12 +543,20 @@ impl Engraver<'_> {
         let color = self.cresc_color(spec);
         let look = Look::plain(&style, t, None, self.cresc_dashes(spec));
         c.in_color(color, |c| {
-            if style == "solid" {
-                c.line(xa, yc - open_l, xb, yc - open_r, t);
-                c.line(xa, yc + open_l, xb, yc + open_r, t);
-            } else {
-                look.body(c, (xa, yc - open_l), (xb, yc - open_r));
-                look.body(c, (xa, yc + open_l), (xb, yc + open_r));
+            for (a, b) in line_parts(texts, xa, xb, self.st.dynamics.text_gap) {
+                // (Without texts, the whole.)
+                if !texts.is_empty() && b < a + 0.3 {
+                    continue;
+                }
+                let at = |x: f64| open_l + (open_r - open_l) * (x - xa) / (xb - xa);
+                let (oa, ob) = (if a == xa { open_l } else { at(a) }, if b == xb { open_r } else { at(b) });
+                if style == "solid" {
+                    c.line(a, yc - oa, b, yc - ob, t);
+                    c.line(a, yc + oa, b, yc + ob, t);
+                } else {
+                    look.body(c, (a, yc - oa), (b, yc - ob));
+                    look.body(c, (a, yc + oa), (b, yc + ob));
+                }
             }
             if parens {
                 let h = 2.0 * open_l.max(open_r) + 0.9;
@@ -444,24 +570,97 @@ impl Engraver<'_> {
         });
     }
 
-    /// x at time `t` within a crescendo, in this system: between the
-    /// events either side of it. `None` if it falls in another system.
-    fn cresc_time_x(&self, plan: &SystemPlan, h: &Hairpin, p: &CrescPlace, t: crate::pitch::Frac, in_sys: &dyn Fn(usize) -> bool) -> Option<f64> {
-        let v = &self.s.staves[p.si].voices[p.vi];
-        let k = (h.start..=h.end).rev().find(|&k| v.events[k].time <= t).unwrap_or(h.start);
+    /// x at time `t` within a span, in this system: between the events either
+    /// side of it. `None` if it falls in another system.
+    fn time_x(&self, plan: &SystemPlan, s: &Stretch, t: Frac) -> Option<f64> {
+        let v = &self.s.staves[s.si].voices[s.vi];
+        let k = (s.start..=s.end).rev().find(|&k| v.events[k].time <= t).unwrap_or(s.start);
         let e = &v.events[k];
-        if !in_sys(e.measure) {
+        if !s.has(e.measure) {
             return None;
         }
-        let x0 = if k == h.start { p.xa } else { self.ex(plan, p.si, p.vi, k) };
-        if k == h.end {
-            return Some(p.xb);
+        let x0 = if k == s.start { s.xa } else { self.ex(plan, s.si, s.vi, k) };
+        let (x1, until) = if k == s.end {
+            (s.xb, s.until)
+        } else {
+            let next = &v.events[k + 1];
+            let x1 = if !s.has(next.measure) { s.x_end - 0.5 } else if k + 1 == s.end && s.until == next.time { s.xb } else { self.ex(plan, s.si, s.vi, k + 1) };
+            (x1, next.time)
+        };
+        let dt = (until - e.time).f64();
+        if dt <= 0.0 {
+            return Some(x1);
         }
-        let next = &v.events[k + 1];
-        let x1 = if k + 1 == h.end && in_sys(next.measure) { p.xb } else if in_sys(next.measure) { self.ex(plan, p.si, p.vi, k + 1) } else { p.x_end - 0.5 };
-        let dt = (next.time - e.time).f64();
-        let r = if dt > 0.0 { ((t - e.time).f64() / dt).clamp(0.0, 1.0) } else { 0.0 };
-        Some(x0 + (x1 - x0) * r)
+        Some(x0 + (x1 - x0) * ((t - e.time).f64() / dt).clamp(0.0, 1.0))
+    }
+
+    /// x at the fraction `f` of a span: of its length where it is all in this
+    /// system, else of its time, so that what is there stays with its music.
+    /// `None` if it falls in another system.
+    pub(super) fn part_x(&self, plan: &SystemPlan, s: &Stretch, f: f64) -> Option<f64> {
+        let v = &self.s.staves[s.si].voices[s.vi];
+        let (ea, eb) = (&v.events[s.start], &v.events[s.end]);
+        if s.has(ea.measure) && s.has(eb.measure) {
+            return Some(s.xa + (s.xb - s.xa) * f);
+        }
+        let n = 10_000i64;
+        self.time_x(plan, s, ea.time + (s.until - ea.time) * Frac::new((f * n as f64).round() as i64, n))
+    }
+
+    /// The texts along a span that fall in this system, centred on their places.
+    pub(super) fn pieces_along(&self, plan: &SystemPlan, s: &Stretch, along: &[(f64, LineText)], width: &dyn Fn(&LineText) -> f64) -> Vec<Piece> {
+        along.iter().filter_map(|(f, t)| Some(Piece { x: self.part_x(plan, s, *f)?, anchor: "middle", w: width(t), text: t.clone() })).collect()
+    }
+
+    /// The width of a text in the element `role`.
+    pub(super) fn mark_text_width(&self, role: &str, scope: u32, t: &LineText, size: f64) -> f64 {
+        let d = Text::line(role, scope, t, size);
+        // (Markup is estimated in the upright style.)
+        d.measured().map_or_else(|| d.estimate() * if t.markup { 1.12 } else { 1.0 }, |e| e.width)
+    }
+
+    /// The texts of hairpins that go outside them, drawn after the hairpins
+    /// of a voice so that they clear them all. Returns how far down they
+    /// reach.
+    pub(super) fn draw_outside_texts(&self, c: &mut Canvas, at: (usize, usize), texts: Vec<OutsideTexts>) -> f64 {
+        let mut reach = f64::NEG_INFINITY;
+        for mut o in texts {
+            let h = &self.s.staves[at.0].voices[at.1].hairpins[o.hi];
+            let size = self.st.text.expression_size;
+            settle(&mut o.pieces, o.bounds, 0.5);
+            let over = o.pieces.last().map_or(0.0, |p| (p.right() - o.x_end).max(0.0));
+            o.pieces.iter_mut().for_each(|p| p.x -= over);
+            let (role, scope) = self.hairpin_role(at, h);
+            let extent = |p: &Piece| Text::line(role, scope, &p.text, size).extent();
+            let each = |f: &dyn Fn(&Piece) -> f64, pick: fn(f64, f64) -> f64, none: f64| o.pieces.iter().map(f).fold(none, pick);
+            let y = if o.below {
+                let over = each(&|p| c.bottom_over(p.left() - 0.2, p.right() + 0.2), f64::max, o.edge);
+                over + 0.25 + each(&|p| extent(p).above, f64::max, 0.0)
+            } else {
+                let over = each(&|p| c.top_over(p.left() - 0.2, p.right() + 0.2), f64::min, o.edge);
+                over - 0.25 - each(&|p| extent(p).below, f64::max, 0.0)
+            };
+            let (from, mark) = (c.boxes.len(), c.mark());
+            for p in &o.pieces {
+                if o.below {
+                    reach = reach.max(y + extent(p).below);
+                }
+                c.markup_in(scope, p.x, y, &p.text.text, p.text.markup, size, p.anchor, "normal", role, "");
+            }
+            // It follows the hairpin, which has been moved already.
+            let own = h.tweak.as_deref().map(|t| Tweak { dx: t.dx, color: t.color.clone(), opacity: t.opacity, hide: t.hide, ..Tweak::default() });
+            c.adjust(&mark, own.as_ref(), None);
+            c.link_to(from, (at.0, at.1, 0), Drawn::Hairpin(o.hi));
+        }
+        reach
+    }
+
+    /// The element of the texts of a hairpin, and the rules they are under.
+    pub(super) fn hairpin_role(&self, (si, vi): (usize, usize), h: &Hairpin) -> (&'static str, u32) {
+        match h.look.as_deref() {
+            Some(l) => (if l.word.is_empty() { "dynamics" } else { "cresc" }, l.scope),
+            None => ("dynamics", self.s.staves[si].voices[vi].events[h.start].scope),
+        }
     }
 
     /// `#cresc` and `#dim` written out: *cresc.*, the texts along it and
@@ -471,20 +670,15 @@ impl Engraver<'_> {
         let cs = &self.st.cresc;
         let size = self.st.text.expression_size;
         let gap = cs.text_gap;
-        let width = |t: &LineText| {
-            let d = Text::line("cresc", spec.scope, t, size);
-            d.measured().map(|e| e.width).unwrap_or_else(|| d.estimate() * if t.markup { 1.12 } else { 1.0 })
-        };
-        let CrescTexts { word, start, middle, end, spread } = CrescTexts::of(h, cs);
+        let width = |t: &LineText| self.mark_text_width("cresc", spec.scope, t, size);
+        let CrescTexts { word, start, middle, end, spread, along } = CrescTexts::of(h, cs);
 
         // Where they go. A crescendo in one system spreads its texts evenly
         // along it; one across a break places them by time.
         let v = &self.s.staves[p.si].voices[p.vi];
-        let (ea, eb) = (&v.events[h.start], &v.events[h.end]);
+        let eb = &v.events[h.end];
         let one_system = p.starts && p.ends;
-        let (ta, tb) = (ea.time, eb.time);
-        let (m_first, m_last) = (p.m_first, p.m_last);
-        let in_sys = move |m: usize| m >= m_first && m <= m_last;
+        let stretch = Stretch { si: p.si, vi: p.vi, start: h.start, end: h.end, until: eb.time, xa: p.xa, xb: p.xb, x_end: p.x_end, m_first: p.m_first, m_last: p.m_last };
         // After a break, the word again in parentheses, if it fits before the end.
         let start_shown = if p.starts {
             start.clone()
@@ -507,9 +701,7 @@ impl Engraver<'_> {
             if one_system {
                 Some(first_free + (last_free - first_free).max(0.0) * f)
             } else {
-                let n = 10_000i64;
-                let t = ta + (tb - ta) * crate::pitch::Frac::new((f * n as f64).round() as i64, n);
-                self.cresc_time_x(plan, h, p, t, &in_sys)
+                self.part_x(plan, &stretch, f)
             }
         };
         if let Some(t) = middle {
@@ -531,6 +723,11 @@ impl Engraver<'_> {
                 let anchor = if !lead && k == 0 { "start" } else { "middle" };
                 pieces.push(Piece { x, anchor, w: width(&t), text: t });
             }
+        }
+        for mut q in self.pieces_along(plan, &stretch, &along, &width) {
+            // Clear of the texts at the ends.
+            q.x = q.x.min(last_free - q.w / 2.0).max(first_free + q.w / 2.0);
+            pieces.push(q);
         }
         pieces.sort_by(|a, b| a.left().total_cmp(&b.left()));
         // Texts never touch: each one starts after the one before it.
@@ -612,10 +809,20 @@ impl Engraver<'_> {
                 look.draw(c, (xa, ya), (xb, yb), starts, ends, toward);
                 // Its texts: above (or below) the line at its start, middle and end.
                 let size = self.st.text.expression_size;
-                let texts = [(&l.spec.text, xa, ya, "start", starts), (&l.spec.middle, (xa + xb) / 2.0, (ya + yb) / 2.0, "middle", true), (&l.spec.end_text, xb, yb, "end", ends)];
+                let LineTexts { start, end, along } = LineTexts::of(l);
+                let mut texts = vec![(start, xa, ya, "start", starts), (l.spec.middle.clone(), (xa + xb) / 2.0, (ya + yb) / 2.0, "middle", true), (end, xb, yb, "end", ends)];
+                let stretch = Stretch { si, vi, start: l.start, end: l.end, until: eb.time, xa, xb, x_end, m_first, m_last };
+                for (f, t) in along {
+                    if let Some(x) = self.part_x(plan, &stretch, f) {
+                        texts.push((Some(t), x, ya + (yb - ya) * (x - xa) / (xb - xa), "middle", true));
+                    }
+                }
                 for (t, x, y, anchor, shown) in texts {
-                    if let (Some(t), true) = (t, shown) {
+                    if let (Some(t), true) = (&t, shown) {
                         let e = Text::line("line", l.spec.scope, t, size).extent();
+                        // (Over the whole of its width where the line is angled.)
+                        let rise = if anchor == "middle" { ((yb - ya) / (xb - xa)).abs() * e.width / 2.0 } else { 0.0 };
+                        let y = if top { y - rise } else { y + rise };
                         let dy = if top { -look.half_width() - ls.text_gap - e.lower(size) } else { look.half_width() + ls.text_gap + e.above };
                         c.markup_in(l.spec.scope, x, y + dy, &t.text, t.markup, size, anchor, "normal", "line", "");
                     }

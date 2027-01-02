@@ -152,6 +152,10 @@ Each line is explained in full on the page it links to, or in the guide.
   [hairpins / named hairpins],
   [`c4-p<` `c4-mf>` / `c4-!f` / `c4-!f>` / `c4-f-<`],
   [a dynamic that starts a hairpin / a hairpin that ends on a dynamic / one that ends on a dynamic where the next starts / several marks],
+  [`c4 #p(before: "più", after: [*dolce*])`],
+  [text beside a dynamic, see #cross-link("/guide/dynamics.typ", reference: <text-beside-a-dynamic>)[Text beside a dynamic]],
+  [`#<(along: (25%: "poco", 75%: "molto"))`],
+  [text along a hairpin, `#cresc`, `#line` or another line, by its place; also `before:` and `after:`, see #cross-link("/guide/dynamics.typ", reference: <text-on-a-hairpin>)[Text on a hairpin]],
   [`c4-d` `c4-u` / `c4*-d` `c4-u-p`],
   [down-bow, up-bow; after any articulations, before or after a dynamic, see #cross-link("/guide/articulations.typ", reference: <bowings>)[Bowings]],
 )

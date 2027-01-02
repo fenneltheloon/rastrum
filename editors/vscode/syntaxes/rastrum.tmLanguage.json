@@ -84,6 +84,11 @@
           "captures": {"1": {"name": "variable.parameter.option.rastrum"}, "2": {"name": "punctuation.separator.rastrum"}}
         },
         {
+          "comment": "A place along a line as a name, `#<(along: (25%: \"poco\"))`.",
+          "match": "(?<![A-Za-z0-9_.])(\\d+(?:\\.\\d+)?%)\\s*(:)",
+          "captures": {"1": {"name": "variable.parameter.option.rastrum"}, "2": {"name": "punctuation.separator.rastrum"}}
+        },
+        {
           "name": "support.function.command.rastrum",
           "match": "(?<![A-Za-z0-9_-])[A-Za-z_][A-Za-z0-9_.-]*(?=\\()"
         },

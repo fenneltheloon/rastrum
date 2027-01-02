@@ -121,7 +121,7 @@ file, except the breaks you write.
   [slurs, slides, glissandos, vibrato, lines],
   [the same, with dashed, dotted and wavy styles],
   [dynamics and hairpins],
-  [`<dynamics>` and `<wedge>`; _cresc._ and _dim._ as words with dashes],
+  [`<dynamics>` and `<wedge>`; _cresc._ and _dim._ as words with dashes; the texts beside and along them as words],
   [keys, meters, free meter],
   [with modes, additive meters, common and cut time, `senza misura`],
   [barlines, repeats, endings, segno, coda, _D.C._ and _D.S._],

@@ -7,7 +7,7 @@
 //! Options that only some objects have (`placement`, `style`) are kept by
 //! name in [`Tweak::opts`].
 
-use crate::ast::Articulation;
+use crate::ast::{Articulation, LineText};
 use crate::commands::{Param, ParamKind};
 use crate::pitch::Frac;
 
@@ -33,6 +33,33 @@ pub fn is_common(name: &str) -> bool {
     COMMON.iter().any(|p| p.name == name)
 }
 
+/// Texts written beside an object or along it: `#f(after: "dolce")`,
+/// `#<(along: (50%: "molto"))`.
+#[derive(Clone, Debug, Default, PartialEq, Hash)]
+pub struct MarkTexts {
+    /// In front of it, and behind it.
+    pub before: Option<LineText>,
+    pub after: Option<LineText>,
+    /// Along it: where, in percent of its length as written, and the text.
+    pub along: Vec<(String, LineText)>,
+}
+
+impl MarkTexts {
+    pub fn is_empty(&self) -> bool {
+        self.before.is_none() && self.after.is_none() && self.along.is_empty()
+    }
+
+    /// The texts along it, each with its place as a fraction of the length.
+    pub fn places(&self) -> impl Iterator<Item = (f64, &LineText)> {
+        self.along.iter().map(|(at, t)| (at.parse::<f64>().unwrap_or(50.0) / 100.0, t))
+    }
+
+    /// Every text, for measuring.
+    pub fn all(&self) -> impl Iterator<Item = &LineText> {
+        self.before.iter().chain(self.along.iter().map(|a| &a.1)).chain(&self.after)
+    }
+}
+
 /// The adjustments of one object. Lengths are in staff spaces, y down;
 /// angles in degrees, clockwise.
 #[derive(Clone, Debug, PartialEq)]
@@ -50,6 +77,8 @@ pub struct Tweak {
     pub hide: bool,
     /// The object's own options, checked, by name.
     pub opts: Vec<(&'static str, String)>,
+    /// The texts beside it and along it.
+    pub texts: MarkTexts,
 }
 
 /// An adjustment, if there is one.
@@ -57,7 +86,7 @@ pub type Tw = Option<Box<Tweak>>;
 
 impl Default for Tweak {
     fn default() -> Self {
-        Tweak { scale: (1.0, 1.0), dx: 0.0, dy: 0.0, rotate: 0.0, skew: (0.0, 0.0), origin: None, color: None, opacity: 1.0, hide: false, opts: vec![] }
+        Tweak { scale: (1.0, 1.0), dx: 0.0, dy: 0.0, rotate: 0.0, skew: (0.0, 0.0), origin: None, color: None, opacity: 1.0, hide: false, opts: vec![], texts: MarkTexts::default() }
     }
 }
 
@@ -65,7 +94,7 @@ impl Eq for Tweak {}
 
 impl std::hash::Hash for Tweak {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        let Tweak { scale, dx, dy, rotate, skew, origin, color, opacity, hide, opts } = self;
+        let Tweak { scale, dx, dy, rotate, skew, origin, color, opacity, hide, opts, texts } = self;
         for v in [scale.0, scale.1, *dx, *dy, *rotate, skew.0, skew.1, *opacity] {
             v.to_bits().hash(state);
         }
@@ -73,6 +102,7 @@ impl std::hash::Hash for Tweak {
         color.hash(state);
         hide.hash(state);
         opts.hash(state);
+        texts.hash(state);
     }
 }
 
@@ -103,7 +133,7 @@ impl Tweak {
 
     /// Whether it changes how the object is drawn (its own options aside).
     pub fn is_plain(&self) -> bool {
-        *self == Tweak { opts: self.opts.clone(), ..Tweak::default() }
+        *self == Tweak { opts: self.opts.clone(), texts: self.texts.clone(), ..Tweak::default() }
     }
 
     /// Both adjustments on one object: this one, and `outer` round it
@@ -118,6 +148,11 @@ impl Tweak {
         self.color = self.color.or_else(|| outer.color.clone());
         self.opacity *= outer.opacity;
         self.hide |= outer.hide;
+        self.texts.before = self.texts.before.or_else(|| outer.texts.before.clone());
+        self.texts.after = self.texts.after.or_else(|| outer.texts.after.clone());
+        if self.texts.along.is_empty() {
+            self.texts.along = outer.texts.along.clone();
+        }
         for (k, v) in &outer.opts {
             if self.opt(k).is_none() {
                 self.opts.push((k, v.clone()));
@@ -238,6 +273,16 @@ pub fn size(t: &Tw) -> f64 {
 /// [`Tweak::rest`] of an adjustment, if there is one.
 pub fn rest(t: &Tw) -> Option<Tweak> {
     t.as_ref().map(|t| t.rest())
+}
+
+/// The texts beside and along an object, if it has any.
+pub fn texts(t: Option<&Tweak>) -> Option<&MarkTexts> {
+    t.map(|t| &t.texts).filter(|t| !t.is_empty())
+}
+
+/// An adjustment with the texts of `t` alone.
+pub fn texts_only(t: Option<&Tweak>) -> Tw {
+    texts(t).map(|x| Box::new(Tweak { texts: x.clone(), ..Tweak::default() }))
 }
 
 fn or(v: f64, default: f64) -> f64 {

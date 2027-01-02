@@ -9,7 +9,7 @@ use super::xml::{Attrs, Xml};
 use crate::ast::{DrawbarSpec, LineText, Placement, StopJambSpec, SymbolKind};
 use crate::model::{dur_value, Event, HarpPedals, Mark, Staff, TextLine, Voice};
 use crate::pitch::{Frac, STEP_NAMES};
-use crate::tweak::Obj;
+use crate::tweak::{self, Obj};
 
 /// The order of the pedals in `<harp-pedals>`, as they stand on the harp.
 const PEDAL_ORDER: [u8; 7] = [1, 0, 6, 2, 3, 4, 5];
@@ -40,6 +40,13 @@ fn text_of(t: &LineText) -> String {
 fn printed(t: &Option<LineText>) -> Option<String> {
     t.as_ref().map(text_of).filter(|t| !t.is_empty())
 }
+
+/// Texts one after the other, as far as there are any.
+fn joined(a: Option<String>, b: Option<String>) -> String {
+    [a, b].into_iter().flatten().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" ")
+}
+
+const ITALIC: Attrs = &[("font-style", "italic")];
 
 /// How a line ends, by its cap: hooks turn toward the staff.
 fn line_end(cap: &str, above: bool) -> &'static str {
@@ -375,6 +382,10 @@ impl PartWriter<'_> {
                 Some(at.1),
                 &[("placement", side(above))],
                 |x| {
+                    let texts = tweak::texts(own);
+                    if let Some(t) = texts.and_then(|t| printed(&t.before)) {
+                        words(x, ITALIC, &t);
+                    }
                     x.open("direction-type", &[]);
                     x.open("dynamics", &[]);
                     match known {
@@ -383,6 +394,9 @@ impl PartWriter<'_> {
                     }
                     x.close();
                     x.close();
+                    if let Some(t) = texts.and_then(|t| printed(&t.after)) {
+                        words(x, ITALIC, &t);
+                    }
                 },
                 |x| {
                     if let Some(n) = loudness(d) {
@@ -443,6 +457,8 @@ impl PartWriter<'_> {
             // It ends where its last event starts; on one event, where that ends.
             let end = if h.start == h.end { b.end() } else { b.time };
             let cs = &self.style.cresc;
+            let own = h.tweak.as_ref().map(|t| t.texts.clone()).unwrap_or_default();
+            self.words_along(at, v, (h.start, h.end), (a.time, b.time), above, ITALIC, &own);
             let written_out = h.look.as_deref().filter(|l| l.form.as_deref().unwrap_or(&cs.form) != "hairpin");
             let Some(l) = written_out else {
                 let mut attrs = vec![("type", if h.cresc { "crescendo" } else { "diminuendo" }), ("number", number.as_str())];
@@ -457,12 +473,22 @@ impl PartWriter<'_> {
                         s => attrs.push(("line-type", line_type(s))),
                     }
                 }
-                self.put(at, a.time, Rank::Direction, Some(above), |x| typed(x, "wedge", &attrs));
+                self.put(at, a.time, Rank::Direction, Some(above), |x| {
+                    if let Some(t) = printed(&own.before) {
+                        words(x, ITALIC, &t);
+                    }
+                    typed(x, "wedge", &attrs)
+                });
                 let mut attrs = vec![("type", "stop"), ("number", number.as_str())];
                 if !h.cresc && niente(b) {
                     attrs.push(("niente", "yes"));
                 }
-                self.put(at, end, Rank::End, Some(above), |x| typed(x, "wedge", &attrs));
+                self.put(at, end, Rank::End, Some(above), |x| {
+                    typed(x, "wedge", &attrs);
+                    if let Some(t) = printed(&own.after) {
+                        words(x, ITALIC, &t);
+                    }
+                });
                 continue;
             };
             // *cresc.* and a line, with *poco a poco* and other words along it.
@@ -472,13 +498,12 @@ impl PartWriter<'_> {
                 None => if h.cresc { cs.cresc_text.clone() } else { cs.dim_text.clone() },
             };
             let poco = |at: &str| (l.poco.as_deref().unwrap_or(&cs.poco) == at).then(|| cs.poco_text.clone());
-            let join = |a: Option<String>, b: Option<String>| [a, b].into_iter().flatten().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" ");
-            let start = join(Some(word), poco("start"));
-            let middle = join(printed(&l.middle), poco("middle"));
-            let last = join(poco("end"), printed(&l.end_text));
-            let spread = join(printed(&l.spread), poco("spread"));
+            let start = joined(printed(&own.before), Some(joined(Some(word), poco("start"))));
+            let middle = joined(printed(&l.middle), poco("middle"));
+            let last = joined(Some(joined(poco("end"), printed(&l.end_text))), printed(&own.after));
+            let spread = joined(printed(&l.spread), poco("spread"));
             let dashes = l.style.as_deref().unwrap_or(&cs.style) != "none";
-            let italic: Attrs = &[("font-style", "italic")];
+            let italic = ITALIC;
             self.put(at, a.time, Rank::Direction, Some(above), |x| {
                 if !start.is_empty() {
                     words(x, italic, &start);
@@ -508,6 +533,17 @@ impl PartWriter<'_> {
         }
     }
 
+    /// The texts along a span from event `a` to `b`, which lasts from `from` to
+    /// `to`: each at the last event before its place.
+    #[allow(clippy::too_many_arguments)]
+    fn words_along(&mut self, at: (usize, usize), v: &Voice, (a, b): (usize, usize), (from, to): (Frac, Frac), above: bool, attrs: Attrs, texts: &tweak::MarkTexts) {
+        for (f, t) in texts.places() {
+            let t0 = from.f64() + (to - from).f64() * f;
+            let time = v.events[a..=b].iter().rev().find(|e| e.time.f64() <= t0 + 1e-9).map_or(from, |e| e.time);
+            self.put_words(at, time, Rank::Direction, above, attrs, &text_of(t));
+        }
+    }
+
     /// `#line`: a bracket with its texts.
     fn lines(&mut self, st: &Staff, at: (usize, usize), v: &Voice) {
         for (n, l) in v.lines.iter().enumerate() {
@@ -526,7 +562,10 @@ impl PartWriter<'_> {
             let kind = line_type(l.spec.style.as_deref().unwrap_or(&ls.style));
             let start = line_end(l.spec.start_cap.as_deref().unwrap_or(&ls.start), above);
             let end = line_end(l.spec.end_cap.as_deref().unwrap_or(&ls.end), above);
-            let texts = (printed(&l.spec.text), printed(&l.spec.middle), printed(&l.spec.end_text));
+            let own = l.tweak.as_ref().map(|t| t.texts.clone()).unwrap_or_default();
+            self.words_along(at, v, (l.start, l.end), (a.time, b.end()), above, &[], &own);
+            let some = |t: String| Some(t).filter(|t| !t.is_empty());
+            let texts = (some(joined(printed(&own.before), printed(&l.spec.text))), printed(&l.spec.middle), some(joined(printed(&l.spec.end_text), printed(&own.after))));
             self.put(at, a.time, Rank::Direction, Some(above), |x| {
                 if let Some(t) = &texts.0 {
                     words(x, &[], t);
@@ -583,7 +622,10 @@ impl PartWriter<'_> {
                 _ => l.label.clone(),
             };
             let (a, b) = (&v.events[l.start], &v.events[l.end]);
+            let own = l.tweak.as_ref().map(|t| t.texts.clone()).unwrap_or_default();
+            let label = joined(printed(&own.before), Some(label));
             if l.start == l.end {
+                let label = joined(Some(label), printed(&own.after));
                 self.put_words(at, a.time, Rank::Direction, true, &[], &label);
                 continue;
             }
@@ -591,7 +633,13 @@ impl PartWriter<'_> {
                 words(x, &[], &label);
                 typed(x, "bracket", &[("type", "start"), ("number", &number), ("line-end", "none"), ("line-type", "dashed")]);
             });
-            self.put(at, b.end(), Rank::End, Some(true), |x| typed(x, "bracket", &[("type", "stop"), ("number", &number), ("line-end", "down"), ("line-type", "dashed")]));
+            self.words_along(at, v, (l.start, l.end), (a.time, b.end()), true, &[], &own);
+            self.put(at, b.end(), Rank::End, Some(true), |x| {
+                typed(x, "bracket", &[("type", "stop"), ("number", &number), ("line-end", "down"), ("line-type", "dashed")]);
+                if let Some(t) = printed(&own.after) {
+                    words(x, &[], &t);
+                }
+            });
         }
     }
 

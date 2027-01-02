@@ -127,6 +127,18 @@ its end text, and it breaks round its middle text:
 ]
 ```
 
+`along:` puts text anywhere on the line, as many as you like, each at a place in
+percent of its length. `before:` goes in front of the start text and `after:`
+behind the end text:
+
+```rastrum
+#part(violin)[
+  #line(dashed, before: "poco", text: "accel.", along: (40%: [*più*], 75%: "molto"), after: "al fine")[
+    c4 d e f | g a b c | d c b a
+  ] | g1 |.
+]
+```
+
 A text in quotes is printed as written. A text in brackets is Typst markup,
 like #cross-link("/guide/text.typ")[staff text]: `text: [*poco* rit.]`. After a system break,
 the start text is repeated in parentheses where the line goes on; turn that

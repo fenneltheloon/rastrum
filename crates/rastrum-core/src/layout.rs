@@ -5635,9 +5635,9 @@ impl<'a> Engraver<'a> {
 
     /// The dynamics and hairpins of voice `vi` of staff `si`, on a line at
     /// `above_y` or `below_y` (from the staff's middle line). Returns whether
-    /// any of them went below.
+    /// any of them went below, and how far down the texts outside hairpins reach.
     #[allow(clippy::too_many_arguments)]
-    fn draw_dynamics(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, vi: usize, ex: techniques::Extent, (above_y, below_y): (f64, f64), staff_below: bool) -> bool {
+    fn draw_dynamics(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, vi: usize, ex: techniques::Extent, (above_y, below_y): (f64, f64), staff_below: bool) -> (bool, f64) {
         let techniques::Extent { m_first, m_last, x0, x_end } = ex;
         let in_sys = |m: usize| m >= m_first && m <= m_last;
         let sty = self.st;
@@ -5649,15 +5649,24 @@ impl<'a> Engraver<'a> {
         // The dynamics a hairpin meets at `e`: its own, or those of another
         // voice on the same line (condensing prints a shared one once).
         let row = |v: &crate::model::Voice, e: &Event| (v.dyn_line == Some(DynPlace::Between), e.dyn_above.map_or(dyn_line_below(v, staff_below), |above| !above));
-        let dynamics_at = |e: &'_ Event| -> Vec<f64> {
+        // How far they reach either side of the middle of the notehead at `x`.
+        let dynamics_at = |e: &'_ Event, x: f64| -> Option<(f64, f64)> {
             let others = || self.s.staves[si].voices.iter().flat_map(|o| o.events.iter().map(move |x| (o, x)));
             let own = Some(e).filter(|e| !e.dynamics.is_empty());
-            own.or_else(|| others().find(|(o, x)| x.time == e.time && !x.dynamics.is_empty() && row(o, x) == row(v, e)).map(|(_, x)| x)).map_or(vec![], |x| x.dynamics.iter().map(|d| dynamic_room(x, d) * dsc).collect())
+            own.or_else(|| others().find(|(o, x)| x.time == e.time && !x.dynamics.is_empty() && row(o, x) == row(v, e)).map(|(_, x)| x)).map(|o| {
+                let all: Vec<&String> = o.dynamics.iter().collect();
+                let r = self.dynamic_row(o, &all, dsc, x, x_end);
+                // (The space between several dynamics is not counted.)
+                let core = (r.rooms.iter().sum::<f64>() - r.before - r.after) / 2.0;
+                (core + r.before + r.shift, core + r.after - r.shift)
+            })
         };
         let mut any_below = false;
         // Right edge of the previous dynamic, above and below: dense dynamics
         // never touch.
         let mut dyn_right = [f64::NEG_INFINITY; 2];
+        // How far that moved the dynamics of an event to the right.
+        let mut pushed = vec![0.0f64; v.events.len()];
         for (ei, e) in v.events.iter().enumerate() {
             if !in_sys(e.measure) || e.dynamics.is_empty() {
                 continue;
@@ -5672,15 +5681,23 @@ impl<'a> Engraver<'a> {
                     continue;
                 }
                 let dyn_y = if on_side { below_y } else { above_y };
-                let total: f64 = here.iter().map(|(_, d)| dynamic_room(e, d) * dsc + 0.4).sum::<f64>() - 0.4;
+                let names: Vec<&String> = here.iter().map(|(_, d)| *d).collect();
+                let placed = self.dynamic_row(e, &names, dsc, x + w / 2.0, x_end);
+                let total: f64 = placed.rooms.iter().sum::<f64>() + 0.4 * (placed.rooms.len() - 1) as f64;
                 let right = &mut dyn_right[on_side as usize];
-                let mut dx = (x + w / 2.0 - total / 2.0).max(*right + 0.5);
+                // The dynamics are centred on the notehead, and the texts either
+                // side go round them (Gould, p. 107).
+                let mut dx = (x + w / 2.0 - (total - placed.before - placed.after) / 2.0 - placed.before - placed.shift).max(*right + 0.5);
+                pushed[ei] = dx - (x + w / 2.0 - (total - placed.before - placed.after) / 2.0 - placed.before - placed.shift);
                 *right = dx + total;
                 c.in_color(Style::color(&dy.color), |c| {
                     for (n, d) in here {
                         let own = own(d);
                         let size = dsc * own.map_or(1.0, Tweak::size);
+                        let (before, after) = self.dynamic_texts_room(e, d, dsc);
                         let room = dynamic_room(e, d) * dsc;
+                        let left = dx;
+                        dx += before;
                         // It grows from its middle.
                         let anchor = (dx + room / 2.0, dyn_y - DYNAMIC_MIDDLE);
                         let parens = own.is_some_and(|t| t.flag("parentheses") == Some(true));
@@ -5693,9 +5710,17 @@ impl<'a> Engraver<'a> {
                                     lines::parenthesis(c, dx + 0.3 * size, anchor.1, 2.4 * size, true);
                                     lines::parenthesis(c, dx + room - 0.3 * size, anchor.1, 2.4 * size, false);
                                 }
+                                if let Some(t) = own.map(|t| &t.texts) {
+                                    let ts = self.dynamic_text_size(own, dsc);
+                                    for (t, x, anchor) in [(&t.before, left, "start"), (&t.after, dx + room + after, "end")] {
+                                        if let Some(t) = t {
+                                            c.markup_in(e.scope, x, base, &t.text, t.markup, ts, anchor, "normal", "dynamics", "");
+                                        }
+                                    }
+                                }
                             })
                         });
-                        dx += room + 0.4;
+                        dx += room + after + 0.4;
                     }
                 });
                 any_below |= on_side;
@@ -5704,6 +5729,7 @@ impl<'a> Engraver<'a> {
         // Hairpins, each in its lane.
         let lanes = &self.whole[si][vi].hairpin_lanes;
         let gap = dy.hairpin_gap;
+        let mut outside: Vec<lines::OutsideTexts> = vec![];
         for (hi, h) in v.hairpins.iter().enumerate() {
             let lane = lanes[hi] as f64;
             let ea = &v.events[h.start];
@@ -5714,7 +5740,7 @@ impl<'a> Engraver<'a> {
             let own = h.tweak.as_deref();
             let dyn_below = own.and_then(Tweak::above).map_or(below(ea), |up| !up);
             let dyn_y = if dyn_below { below_y } else { above_y };
-            let (ea_dynamics, eb_dynamics) = (dynamics_at(ea), dynamics_at(eb));
+            let middle = |ei: usize| self.ex(plan, si, vi, ei) + self.shapes[si][vi][ei].head_w / 2.0;
             let starts = in_sys(ea.measure);
             let ends = in_sys(eb.measure);
             // Does another hairpin in the same lane meet this one at its ends?
@@ -5723,8 +5749,8 @@ impl<'a> Engraver<'a> {
             let xa = if starts {
                 let x = self.ex(plan, si, vi, h.start);
                 let w = self.shapes[si][vi][h.start].head_w;
-                if !ea_dynamics.is_empty() {
-                    x + w / 2.0 + ea_dynamics.iter().sum::<f64>() / 2.0 + gap * 0.6
+                if let Some((_, right)) = dynamics_at(ea, middle(h.start)) {
+                    x + w / 2.0 + right + pushed[h.start] + gap * 0.6
                 } else if meets_start {
                     x + w / 2.0 + gap / 2.0
                 } else {
@@ -5736,8 +5762,8 @@ impl<'a> Engraver<'a> {
             let xb = if ends {
                 let x = self.ex(plan, si, vi, h.end);
                 let w = self.shapes[si][vi][h.end].head_w;
-                if !eb_dynamics.is_empty() {
-                    x + w / 2.0 - eb_dynamics.iter().sum::<f64>() / 2.0 - gap * 0.6
+                if let Some((left, _)) = dynamics_at(eb, middle(h.end)) {
+                    x + w / 2.0 - left - gap * 0.6
                 } else if meets_end {
                     x + w / 2.0 - gap / 2.0
                 } else {
@@ -5759,6 +5785,44 @@ impl<'a> Engraver<'a> {
                 any_below |= dyn_below;
                 continue;
             }
+            // Its texts: before and after it on its line where there is room,
+            // those along it outside it, as "to place text inside a hairpin
+            // obscures the text" (Gould, p. 106), or in gaps in it.
+            let texts = lines::HairpinTexts::of(h, &sty.cresc);
+            let (mut beside, mut cuts, mut out) = (vec![], vec![], vec![]);
+            let (whole_a, whole_b) = (xa, xb.max(xa));
+            let (mut xa, mut xb) = (xa, xb);
+            let (role, scope) = self.hairpin_role((si, vi), h);
+            let size = sty.text.expression_size;
+            if texts.all().next().is_some() {
+                let width = |t: &crate::ast::LineText| self.mark_text_width(role, scope, t, size);
+                let piece = |t: crate::ast::LineText, x: f64, anchor: &'static str| lines::Piece { x, anchor, w: width(&t), text: t };
+                let before = texts.before.filter(|_| starts).map(|t| piece(t, whole_a, "start"));
+                let after = texts.after.filter(|_| ends).map(|t| piece(t, whole_b, "end"));
+                let room = |p: &Option<lines::Piece>| p.as_ref().map_or(0.0, |p| p.w + dy.text_gap);
+                let (a, b) = (xa + room(&before), xb - room(&after));
+                let fits = b - a >= MIN_HAIRPIN;
+                if fits {
+                    (xa, xb) = (a, b);
+                }
+                let stretch = lines::Stretch { si, vi, start: h.start, end: h.end, until: eb.time, xa: whole_a, xb: whole_b, x_end, m_first, m_last };
+                let along = self.pieces_along(plan, &stretch, &texts.along, &width);
+                let in_gaps = own.and_then(|t| t.opt("text-position")).unwrap_or(&dy.hairpin_text) == "inline";
+                // (A gap needs some hairpin either side of it.)
+                let long = xb - xa >= along.iter().map(|p| p.w + 2.0 * dy.text_gap).sum::<f64>() + MIN_HAIRPIN;
+                let ends = before.into_iter().chain(after);
+                if fits { &mut beside } else { &mut out }.extend(ends);
+                if in_gaps && long {
+                    cuts = along;
+                    lines::settle(&mut cuts, (xa + 0.8, xb - 0.8), 2.0 * dy.text_gap + 0.5);
+                } else {
+                    out.extend(along);
+                }
+            }
+            if !out.is_empty() {
+                let edge = yc + if dyn_below { 0.5 } else { -0.5 };
+                outside.push(lines::OutsideTexts { hi, below: dyn_below, edge, bounds: (whole_a, whole_b), x_end, pieces: out });
+            }
             if xb <= xa + 0.5 {
                 continue;
             }
@@ -5769,20 +5833,44 @@ impl<'a> Engraver<'a> {
                 (if starts { open } else { open * 0.8 }, if ends { 0.0 } else { open * 0.5 })
             };
             let from = c.boxes.len();
-            c.tweaked(own, None, |c| match &h.look {
-                None => {
-                    let t = dy.hairpin_thickness;
-                    c.in_color(Style::color(&dy.color), |c| {
-                        c.line(xa, yc - open_l, xb, yc - open_r, t);
-                        c.line(xa, yc + open_l, xb, yc + open_r, t);
-                    });
+            c.tweaked(own, None, |c| {
+                let plain = crate::ast::CrescSpec::default();
+                self.draw_styled_hairpin(c, h.look.as_deref().unwrap_or(&plain), (xa, xb, yc), (open_l, open_r), (starts, ends), &cuts);
+                for p in beside.iter().chain(&cuts) {
+                    c.markup_in(scope, p.x, yc + size * 0.35, &p.text.text, p.text.markup, size, p.anchor, "normal", role, "");
                 }
-                Some(look) => self.draw_styled_hairpin(c, look, (xa, xb, yc), (open_l, open_r), (starts, ends)),
             });
             c.link_to(from, (si, vi, 0), Drawn::Hairpin(hi));
             any_below |= dyn_below;
         }
-        any_below
+        (any_below, self.draw_outside_texts(c, (si, vi), outside))
+    }
+
+    /// The dynamics `names` of `e` side by side, centred on the notehead at `x`,
+    /// at the scale `dsc`.
+    fn dynamic_row(&self, e: &Event, names: &[&String], dsc: f64, x: f64, x_end: f64) -> DynamicRow {
+        let texts: Vec<(f64, f64)> = names.iter().map(|d| self.dynamic_texts_room(e, d, dsc)).collect();
+        let rooms: Vec<f64> = names.iter().zip(&texts).map(|(d, t)| dynamic_room(e, d) * dsc + t.0 + t.1).collect();
+        let (before, after) = (texts.first().map_or(0.0, |t| t.0), texts.last().map_or(0.0, |t| t.1));
+        let core = rooms.iter().sum::<f64>() + 0.4 * rooms.len().saturating_sub(1) as f64 - before - after;
+        // A text that would run past the end of the system moves the dynamic
+        // to the left, "never to the right" (Gould, p. 103).
+        let shift = if after > 0.0 { (x + core / 2.0 + after - x_end).max(0.0) } else { 0.0 };
+        DynamicRow { rooms, before, after, shift }
+    }
+
+    /// The size of the texts beside a dynamic drawn at the scale `dsc`.
+    fn dynamic_text_size(&self, own: Option<&Tweak>, dsc: f64) -> f64 {
+        self.st.text.expression_size * own.map_or(1.0, Tweak::size) * dsc / self.st.dynamics.scale
+    }
+
+    /// The room for the texts before and after the dynamic `d` of `e`.
+    fn dynamic_texts_room(&self, e: &Event, d: &str, dsc: f64) -> (f64, f64) {
+        let own = dynamic_tweak(e, d);
+        let Some(t) = tweak::texts(own) else { return (0.0, 0.0) };
+        let size = self.dynamic_text_size(own, dsc);
+        let room = |t: &Option<crate::ast::LineText>| t.as_ref().map_or(0.0, |t| self.mark_text_width("dynamics", e.scope, t, size) + self.st.dynamics.text_gap);
+        (room(&t.before), room(&t.after))
     }
 
     /// The marks of a dynamics line that goes between two staves, on a line
@@ -5799,9 +5887,10 @@ impl<'a> Engraver<'a> {
             let x = self.ex(plan, si, vi, ei);
             let mut start = x;
             if !e.dynamics.is_empty() {
-                let w = self.shapes[si][vi][ei].head_w;
-                let total: f64 = e.dynamics.iter().map(|d| dynamic_room(e, d) * self.st.dynamics.scale + 0.4).sum::<f64>() - 0.4;
-                start = x + w / 2.0 + total / 2.0 + 0.6;
+                let middle = x + self.shapes[si][vi][ei].head_w / 2.0;
+                let r = self.dynamic_row(e, &e.dynamics.iter().collect::<Vec<_>>(), self.st.dynamics.scale, middle, ex.x_end);
+                let total = r.rooms.iter().sum::<f64>() + 0.4 * (r.rooms.len() - 1) as f64;
+                start = middle + (total - r.before + r.after) / 2.0 - r.shift + 0.6;
             }
             for (n, m) in e.texts.iter().enumerate().filter(|(_, m)| m.placement == Placement::Auto && m.bar.is_none()) {
                 let size = self.markup_size(m, self.st.text.expression_size);
@@ -5930,15 +6019,19 @@ impl<'a> Engraver<'a> {
         let below_y = (half + dy.staff_distance).max(note_bot + dy.note_clearance);
         let above_y = (-half - 2.0).min(note_top - 1.2);
         let mut has_dyn_below = false;
+        let mut dyn_reach = f64::NEG_INFINITY;
         let extent = techniques::Extent { m_first, m_last, x0, x_end };
         for (vi, v) in st.voices.iter().enumerate() {
             if v.dyn_line != Some(DynPlace::Between) {
-                has_dyn_below |= self.draw_dynamics(c, plan, si, vi, extent, (above_y, below_y), staff_below);
+                let (below, reach) = self.draw_dynamics(c, plan, si, vi, extent, (above_y, below_y), staff_below);
+                has_dyn_below |= below;
+                dyn_reach = dyn_reach.max(reach);
             }
         }
 
         // Pedal marks below dynamics.
-        let ped_y = if has_dyn_below { below_y + 2.6 } else { (half + 3.0).max(note_bot + 2.0) };
+        let under_texts = dyn_reach + 0.3 + glyph("keyboardPedalPed").bbox[3];
+        let ped_y = if has_dyn_below { below_y + 2.6 } else { (half + 3.0).max(note_bot + 2.0) }.max(under_texts);
         for (vi, v) in st.voices.iter().enumerate() {
             for (ei, e) in v.events.iter().enumerate() {
                 if !in_sys(e.measure) {
@@ -6242,25 +6335,30 @@ impl<'a> Engraver<'a> {
                 let xb = if ends { self.line_end_x(plan, si, vi, l.end) } else { x_end - 0.5 };
                 // Its texts: the start text (in parentheses after a break), the middle and the end.
                 let size = ts.expression_size;
-                let start_text = match (&l.spec.text, starts) {
-                    (Some(t), true) => Some(t.clone()),
-                    (Some(t), false) if lst.continuation_text => Some(lines::continued(t)),
-                    _ => None,
-                };
-                let end_text = l.spec.end_text.clone().filter(|_| ends);
+                let lines::LineTexts { start, end, along } = lines::LineTexts::of(l);
+                let start_text = if starts { start } else { l.spec.text.as_ref().filter(|_| lst.continuation_text).map(lines::continued) };
+                let end_text = end.filter(|_| ends);
                 let width = |t: &crate::ast::LineText| Text::line("line", l.spec.scope, t, size).width();
                 let gap = lst.text_gap;
                 let bx0 = start_text.as_ref().map_or(xa, |t| xa + width(t) + gap);
                 let bx1 = end_text.as_ref().map_or(xb, |t| xb - width(t) - gap);
                 let xb = xb.max(bx0 + 0.5).max(xa + start_text.as_ref().map_or(0.0, |t| width(t)));
                 let bx1 = bx1.max(bx0);
+                // The texts along it, in gaps in the line.
+                let stretch = lines::Stretch { si, vi, start: l.start, end: l.end, until: eb.end(), xa, xb, x_end, m_first, m_last };
+                let mut pieces = self.pieces_along(plan, &stretch, &along, &width);
+                if let Some(t) = l.spec.middle.as_ref().filter(|_| !pieces.is_empty()) {
+                    pieces.push(lines::Piece { x: (bx0 + bx1) / 2.0, anchor: "middle", w: width(t), text: t.clone() });
+                }
+                let margin = if pieces.iter().map(|p| p.w + 2.0 * gap).sum::<f64>() + 2.0 < bx1 - bx0 { 1.0 + gap } else { 0.0 };
+                lines::settle(&mut pieces, (bx0 + margin, bx1 - margin), 2.0 * gap + 0.5);
                 // How far it reaches above (a) and below (b) the line: the
                 // body, the caps and the texts, whose middle sits on the line.
                 let toward = if below { -1.0 } else { 1.0 };
                 let (cap_up, cap_down) = look.cap_reach(toward, starts, ends);
                 let hw = look.half_width();
                 let (mut a, mut b) = (hw.max(cap_up), hw.max(cap_down));
-                for t in [&start_text, &end_text, &l.spec.middle].into_iter().flatten() {
+                for t in [&start_text, &end_text, &l.spec.middle].into_iter().flatten().chain(along.iter().map(|a| &a.1)) {
                     let e = Text::line("line", l.spec.scope, t, size).extent();
                     a = a.max(e.above - size * 0.35);
                     b = b.max(e.below + size * 0.35);
@@ -6291,6 +6389,16 @@ impl<'a> Engraver<'a> {
                 }
                 let hook = (0.0, toward);
                 match &l.spec.middle {
+                    _ if !pieces.is_empty() => {
+                        for p in &pieces {
+                            c.markup_in(l.spec.scope, p.x, ty, &p.text.text, p.text.markup, size, p.anchor, "normal", "line", "");
+                        }
+                        let parts = lines::line_parts(&pieces, bx0, bx1, gap);
+                        let n = parts.len() - 1;
+                        for (k, (a, b)) in parts.into_iter().enumerate().filter(|(_, (a, b))| b > &(a + 0.3)) {
+                            look.draw(c, (a, ly), (b, ly), starts && k == 0, ends && k == n, hook);
+                        }
+                    }
                     Some(t) if bx1 - bx0 > width(t) + 2.0 * gap + 1.0 => {
                         // The line breaks round its middle text.
                         let mid = (bx0 + bx1) / 2.0;
@@ -6315,30 +6423,13 @@ impl<'a> Engraver<'a> {
             for (n, l) in v.text_lines.iter().enumerate() {
                 let Some((xa, xb, label, ends_here)) = self.text_line_extent(plan, si, vi, l, techniques::Extent { m_first, m_last, x0, x_end }) else { continue };
                 let size = self.text_line_size(l);
-                let t = Text::plain(l.role, l.scope, &label, size).extent();
-                let lw = t.width;
-                let y = clear(xa, xb.max(xa + lw), t, above_at(c, xa, xb.max(xa + lw), t.lower(size)), true);
+                let x = techniques::Extent { m_first, m_last, x0, x_end };
+                let (t, xb) = self.text_line_room(l, &label, (xa, xb), x.has(st.voices[vi].events[l.start].measure), ends_here, x_end);
+                let right = xa + t.width;
+                let y = clear(xa, right, t, above_at(c, xa, right, t.lower(size)), true);
                 let from = c.boxes.len();
                 let mark = c.mark();
-                if l.role != "sul" && l.role != "barre" {
-                    self.draw_technique_line(c, l, label, xa, xb, y, ends_here);
-                    c.adjust(&mark, l.tweak.as_deref(), None);
-                    c.link_to(from, (si, vi, 0), Drawn::TextLine(n));
-                    continue;
-                }
-                c.text_in(l.scope, xa, y, label, size, "start", "normal", l.role);
-                let lx = xa + lw + 0.4;
-                let ly = y - size * 0.35;
-                if xb > lx {
-                    if l.role == "barre" && sty.barre.line == "solid" {
-                        c.line(lx, ly, xb, ly, self.ed.octave_line_thickness);
-                    } else {
-                        c.dashed(lx, ly, xb, ly, self.ed.octave_line_thickness, 0.6, 0.4);
-                    }
-                    if ends_here && l.role == "barre" {
-                        c.line(xb, ly, xb, ly + 0.8, self.ed.octave_line_thickness);
-                    }
-                }
+                self.draw_text_line(c, plan, (si, vi), l, label, (xa, xb, y), x, ends_here);
                 c.adjust(&mark, l.tweak.as_deref(), None);
                 c.link_to(from, (si, vi, 0), Drawn::TextLine(n));
             }
@@ -6455,7 +6546,7 @@ impl<'a> Engraver<'a> {
         // fit the music, which go for every voice on the staff.
         // Octaves, first and last event, and whether the line comes from the
         // system before and goes on in the next.
-        let mut brackets: Vec<(i8, (usize, usize), (usize, usize), (bool, bool), Option<&Tweak>)> = vec![];
+        let mut brackets: Vec<(i8, (usize, usize), (usize, usize), (bool, bool), Option<&Tweak>, (usize, usize))> = vec![];
         for (vi, v) in st.voices.iter().enumerate() {
             let written = |e: &crate::model::Event| e.ottava != 0 && e.ottava_by_hand == Some(true);
             let shown = |e: &crate::model::Event| written(e) && in_sys(e.measure);
@@ -6473,19 +6564,27 @@ impl<'a> Engraver<'a> {
                 let on = |i: Option<usize>| i.and_then(|i| v.events.get(i)).is_some_and(|e| written(e) && e.ottava == o);
                 // It may have started in a system before.
                 let first = (0..start).rev().take_while(|&i| on(Some(i))).last().unwrap_or(start);
-                brackets.push((o, (vi, start), (vi, k), (on(start.checked_sub(1)), on(Some(k + 1))), v.events[first].tweak(Obj::Ottava)));
+                let last = (k..v.events.len()).take_while(|&i| on(Some(i))).last().unwrap_or(k);
+                brackets.push((o, (vi, start), (vi, k), (on(start.checked_sub(1)), on(Some(k + 1))), v.events[first].tweak(Obj::Ottava), (first, last)));
                 k += 1;
             }
         }
         for (line, reach) in st.octave_lines.iter().zip(&self.octave_reach[si]) {
             let here = || notes_under(st, *line).filter(|n| in_sys(n.3));
             if let (Some(a), Some(b), Some((first, last))) = (here().min(), here().max(), reach) {
-                brackets.push((line.2, (a.1, a.2), (b.1, b.2), (*first < m_first, *last > m_last), None));
+                brackets.push((line.2, (a.1, a.2), (b.1, b.2), (*first < m_first, *last > m_last), None, (a.2, a.2)));
             }
         }
-        for (o, (va, a), (vb, b), (goes_on, continues), own) in brackets {
+        for (o, (va, a), (vb, b), (goes_on, continues), own, (first, last)) in brackets {
             let grown = own.map_or(1.0, Tweak::size);
             let xa = self.ex(plan, si, va, a);
+            let mut texts = tweak::texts(own).cloned().unwrap_or_default();
+            texts.before = texts.before.filter(|_| !goes_on);
+            texts.after = texts.after.filter(|_| !continues);
+            let scope = st.voices[va].events[first].ottava_scope;
+            let tsize = ts.expression_size * grown;
+            let twidth = |t: &crate::ast::LineText| self.mark_text_width("ottava", scope, t, tsize);
+            let sign_x = xa + texts.before.as_ref().map_or(0.0, |t| twidth(t) + 0.4);
             // Across a system break the line runs to the last barline, and
             // starts again with its label in brackets (Gould, p. 30).
             let xb = if continues { x_end } else { self.ex(plan, si, vb, b) + self.shapes[si][vb][b].head_w };
@@ -6503,13 +6602,13 @@ impl<'a> Engraver<'a> {
                 let y = if o > 0 { c.min_y.min(-half) - 0.6 } else { c.max_y.max(half) + 1.8 };
                 let first = &st.voices[va].events[a];
                 let scope = if first.ottava_by_hand == Some(true) { first.ottava_scope } else { first.scope };
-                c.with_fields(&[("octaves", FieldValue::Int(o as i64))], |c| c.text_in(scope, xa, y, label.as_str(), es, "start", "italic", "ottava"));
-                (xa + text_width(label, es, false) + 0.3, y - es * 0.35)
+                c.with_fields(&[("octaves", FieldValue::Int(o as i64))], |c| c.text_in(scope, sign_x, y, label.as_str(), es, "start", "italic", "ottava"));
+                (sign_x + text_width(label, es, false) + 0.3, y - es * 0.35)
             } else {
                 let g = glyph(sign);
                 let k = OCTAVE_SIGN * grown / (g.bbox[3] - g.bbox[1]);
                 let y = if o > 0 { c.min_y.min(-half) - 0.6 + g.bbox[1] * k } else { c.max_y.max(half) + 0.6 + g.bbox[3] * k };
-                let mut x = xa;
+                let mut x = sign_x;
                 let signs = if goes_on { vec!["octaveParensLeft", sign, "octaveParensRight"] } else { vec![sign] };
                 for s in signs {
                     c.glyph_scaled(s, x, y, k, k);
@@ -6522,8 +6621,30 @@ impl<'a> Engraver<'a> {
             };
             // One short note still gets a corner, to show that it is alone
             // under the line (Gould, p. 31).
-            let xb = xb.max(lx + 0.6);
-            c.dashed(lx, ly, xb, ly, self.ed.octave_line_thickness, 0.6, 0.4);
+            let after = texts.after.as_ref().map_or(0.0, |t| twidth(t) + 0.4);
+            // The line covers all of its notes, and the text goes behind it,
+            // as long as that fits in the system.
+            let end = if xb.max(lx + 0.6) + after <= x_end { xb } else { xb - after }.max(lx + 0.6);
+            let stretch = lines::Stretch { si, vi: va, start: first, end: last, until: st.voices[va].events[last].end(), xa, xb: end + after, x_end, m_first, m_last };
+            let along: Vec<_> = texts.places().map(|(f, t)| (f, t.clone())).collect();
+            let mut pieces = self.pieces_along(plan, &stretch, &along, &twidth);
+            lines::settle(&mut pieces, (lx + 0.4, end - 0.4), 1.3);
+            let text = |c: &mut Canvas, t: &crate::ast::LineText, x: f64, anchor: &'static str| c.markup_in(scope, x, ly + tsize * 0.35, &t.text, t.markup, tsize, anchor, "italic", "ottava", "");
+            if let Some(t) = &texts.before {
+                text(c, t, xa, "start");
+            }
+            if let Some(t) = &texts.after {
+                text(c, t, end + after, "end");
+            }
+            for p in &pieces {
+                text(c, &p.text, p.x, p.anchor);
+            }
+            let xb = end;
+            for (a, b) in lines::line_parts(&pieces, lx, xb, 0.4) {
+                if pieces.is_empty() || b > a + 0.3 {
+                    c.dashed(a, ly, b, ly, self.ed.octave_line_thickness, 0.6, 0.4);
+                }
+            }
             if !continues {
                 let hook = if o > 0 { 0.8 } else { -0.8 };
                 c.line(xb, ly, xb, ly + hook, self.ed.octave_line_thickness);
@@ -7585,6 +7706,19 @@ fn dynamic_tweak<'e>(e: &'e Event, d: &str) -> Option<&'e Tweak> {
     e.tweaks.iter().find(|t| matches!(t.0, Obj::Dynamic(n) if n == d)).map(|t| &t.1)
 }
 
+/// Dynamics side by side: the room of each with its texts, that of the texts
+/// at either end, and how far to the left they all move.
+struct DynamicRow {
+    rooms: Vec<f64>,
+    before: f64,
+    after: f64,
+    shift: f64,
+}
+
+/// The shortest a hairpin is beside texts on its line; where the texts leave
+/// less, they go outside it.
+const MIN_HAIRPIN: f64 = 2.5;
+
 /// Room for a parenthesis beside a dynamic.
 const DYNAMIC_PAREN: f64 = 0.6;
 
@@ -7911,6 +8045,82 @@ mod tests {
             None => '-',
         };
         spacing_tests::STEMS.with(|x| x.borrow()[0].iter().map(|v| v.iter().map(word).collect::<String>()).collect::<Vec<_>>().join(" "))
+    }
+
+    /// The texts of a role, with their left and right ends and their height,
+    /// by system.
+    fn beside(src: &str, role: &str) -> Vec<Vec<(String, f64, f64, f64)>> {
+        let out = engrave(src, &Options { width: Some(160.0), ..Default::default() }).unwrap_or_else(|d| panic!("{src}: {d:?}"));
+        let ends = |t: &crate::render::TextItem| {
+            let w = crate::render::text_width(&crate::render::markup_plain(&t.text), t.size, false);
+            let x = match t.anchor {
+                "start" => t.x,
+                "end" => t.x - w,
+                _ => t.x - w / 2.0,
+            };
+            (t.text.clone(), x, x + w, t.y)
+        };
+        out.systems.iter().map(|s| s.texts.iter().filter(|t| t.role == role).map(ends).collect()).collect()
+    }
+
+    #[test]
+    fn texts_go_round_a_dynamic() {
+        use crate::render::Drawn;
+        let boxes = |src: &str| -> Vec<[f64; 4]> {
+            let out = engrave(src, &Options::default()).unwrap();
+            out.systems[0].links.iter().filter(|l| matches!(l.what, Drawn::Dynamic(_) | Drawn::Hairpin(_))).map(|l| l.bbox).collect()
+        };
+        let src = "#part(violin)[ c4 d #p(before: \"più\", after: [_dolce_]) e f ]";
+        let t = &beside(src, "dynamics")[0];
+        assert_eq!(t.iter().map(|t| t.0.as_str()).collect::<Vec<_>>(), ["più", "_dolce_"]);
+        assert!(t[0].2 < t[1].1 && t[0].3 == t[1].3, "{t:?}");
+        // The dynamic stays centred on its note, and a hairpin starts after the text.
+        let plain = boxes("#part(violin)[ c4 #p #< d e f-! ]");
+        let after = boxes("#part(violin)[ c4 #p(after: \"dolce\") #< d e f-! ]");
+        assert_eq!(plain[0][0], after[0][0]);
+        assert!(after[1][0] > after[0][2] && after[1][0] > plain[1][0] + 2.0, "{plain:?} {after:?}");
+        // At the end of a system it moves to the left.
+        let out = engrave("#part(violin)[ c4 d e f #pp(after: \"possibile sempre\") ]", &Options::default()).unwrap();
+        let end = out.systems[0].links.iter().find(|l| matches!(l.what, Drawn::Dynamic(_))).unwrap().bbox[2];
+        assert!(end <= out.systems[0].width + 0.1, "{end} {}", out.systems[0].width);
+    }
+
+    #[test]
+    fn texts_along_spanners() {
+        let long = |m: &str| format!("#part(violin)[ {m} d e f | c1 | c | c | c-! ]");
+        // Outside a hairpin, below it below the staff; or in gaps in it.
+        let along = "along: (25%: \"poco\", 75%: [*molto*])";
+        let lines = |o: &str| {
+            let out = engrave(&long(&format!("c4 #<({o})")), &Options::default()).unwrap();
+            out.systems[0].svg.matches("<line").count() + out.systems[0].svg.matches("<path").count()
+        };
+        let out = &beside(&long(&format!("c4 #<({along})")), "dynamics")[0];
+        let gaps = &beside(&long(&format!("c4 #<({along}, text-position: inline)")), "dynamics")[0];
+        assert_eq!(out.len(), 2);
+        assert!(out[0].1 < out[1].1 && out[0].3 > gaps[0].3 + 0.5, "{out:?} {gaps:?}");
+        assert!(lines("text-position: inline, along: \"x\"") > lines("along: \"x\""));
+        // Before and after it on its line, or outside where it is too short.
+        let y = |o: &str| beside(&format!("#part(violin)[ c4 #<({o}) d-! e f ]"), "dynamics")[0][0].3;
+        assert!(y("before: \"poco a poco\"") > beside(&long("c4 #<(before: \"poco\")"), "dynamics")[0][0].3 + 0.5);
+        // The same options everywhere.
+        for (m, role) in [
+            ("#cresc(@)[ c4 d e f | g a b c ]".replace("[ c4", " c4").replace(" ]", ""), "cresc"),
+            ("#line(@)[ c4 d e f | g a b c ]".into(), "line"),
+            ("#line(attach: notes, @)[ c4 d e f | g a b c ]".into(), "line"),
+            ("#sul(g, @)[ c4 d e f | g a b c ]".into(), "sul"),
+            ("#vibrato(@)[ c4 d e f | g a b c ]".into(), "line"),
+            ("#ottava(1, @) c'4 d e f | g a b c #ottava(0)".into(), "ottava"),
+        ] {
+            let m = m.replace("#cresc(@) c4", "c4 #cresc(@)").replace('@', "before: \"b\", after: \"a\", along: (40%: \"m\", 60%: \"n\")");
+            let t = &beside(&format!("#part(violin)[ {m} | c,1-! ]"), role)[0];
+            let x = |s: &str| t.iter().find(|t| t.0 == s || s == "b" && t.0.starts_with("b ")).unwrap_or_else(|| panic!("{m}: {s} {t:?}")).1;
+            assert!(x("b") < x("m") && x("m") < x("n") && x("n") < x("a"), "{m}: {t:?}");
+        }
+        // Across a system break a text stays with its music.
+        let t = beside("#part(violin)[ c4 #<(along: (10%: \"one\", 90%: \"two\"), before: \"b\", after: \"a\") d e f | #break g a b c | c1-! ]", "dynamics");
+        let names = |k: usize| t[k].iter().map(|t| t.0.as_str()).collect::<Vec<_>>();
+        assert!(names(0).contains(&"one") && names(0).contains(&"b") && names(1).contains(&"two") && names(1).contains(&"a"), "{t:?}");
+        assert_eq!(names(0).len() + names(1).len(), 4);
     }
 
     /// `#note(stem: …)[…]` and `#set note(stem: …)`, in music and for the

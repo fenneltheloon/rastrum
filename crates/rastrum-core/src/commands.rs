@@ -276,7 +276,17 @@ const HAIRPIN_ID: &[Param] = &[opt("id", "name", "Name the hairpin so it can ove
 
 const PLACEMENT: Param = own("placement", "above | below | auto", "The side of the staff it goes on. Default `auto`: where its kind of mark goes.");
 
-const DYNAMIC: &[Param] = &[PLACEMENT, own("parentheses", "bool", "Print it in parentheses, as an editor's dynamic.")];
+/// The `values` of an option that holds a text, and of one that holds texts
+/// by their place.
+pub const TEXT_VALUES: &str = "string | markup";
+pub const ALONG_VALUES: &str = "(percent: string | markup, …) | string | markup";
+
+const BEFORE: Param = own("before", TEXT_VALUES, "Text in front of it: `before: \"più\"`, or Typst markup, `before: [*più*]`.");
+const AFTER: Param = own("after", TEXT_VALUES, "Text behind it: `after: \"dolce\"`. That of a hairpin or line goes at its end.");
+const ALONG: Param = own("along", ALONG_VALUES, "Texts anywhere along it, each after its place in percent of the length: `along: (25%: \"poco\", 75%: [*molto*])`. A text alone goes in the middle.");
+const TEXT_POSITION: Param = own("text-position", "outside | inline", "Where the texts along a hairpin go: `outside`, beyond it from the staff, or `inline`, in a gap in the hairpin. Default `dynamics.hairpin-text`.");
+
+const DYNAMIC: &[Param] = &[PLACEMENT, own("parentheses", "bool", "Print it in parentheses, as an editor's dynamic."), BEFORE, AFTER];
 const ARTICULATION: &[Param] = &[PLACEMENT];
 const FERMATA: &[Param] = &[
     own_first("shape", "normal | short | long | very-short | very-long | short-henze | long-henze", "How long it is held: `short` is angular, `long` square, `very-short` and `very-long` doubled; the Henze signs are half circles. Default `normal`."),
@@ -306,6 +316,10 @@ const HAIRPIN_PARAMS: &[Param] = &[
     named("parentheses", "bool", "Draw the hairpin in parentheses."),
     named("thickness", "number", "Line thickness in staff spaces. Default `dynamics.hairpin-thickness`."),
     named("color", "color", "A Typst colour. Default `dynamics.color`."),
+    BEFORE,
+    AFTER,
+    ALONG,
+    TEXT_POSITION,
     OPENING,
     PLACEMENT,
 ];
@@ -326,6 +340,10 @@ const CRESC_PARAMS: &[Param] = &[
     named("parentheses", "bool", "A hairpin in parentheses. Default `cresc.parentheses`."),
     named("color", "color", "A Typst colour for the line or hairpin. Default `cresc.color`. Colour the text with `#show cresc: set text(fill: …)`."),
     named("id", "name", "Name it so it can overlap other hairpins; same as writing `@name` after the command."),
+    BEFORE,
+    AFTER,
+    ALONG,
+    TEXT_POSITION,
     OPENING,
     PLACEMENT,
 ];
@@ -333,9 +351,9 @@ const CRESC_PARAMS: &[Param] = &[
 pub const COMMANDS: &[CommandDoc] = &[
     // ── Dynamics ──
     C::new(&["p", "pp", "ppp", "mp", "mf", "f", "ff", "fff", "fp", "sf", "sfz", "sffz", "sfp", "fz", "rf", "rfz", "n", "…"], "Dynamics", Note,
-        "A dynamic under its note (above it on vocal staves), attached to the note with `-`: `c4-p`, `c4-f`. Any combination from pppppp to ffffff, plus sf, sfz, sffz, sfp, sfpp, fp, fz, rf, rfz, sfzp, n (niente) and pf. A dynamic also ends an unnamed hairpin. Shorthands join a dynamic and a hairpin: `-p<` and `-mf>` start a hairpin on the dynamic, `-!f` ends the open hairpin on it, and `-!f>` also starts the next one there. Several attach in a row: `c4-f-<`. The command form `#p` works too, and takes options: `#p(parentheses: true)`.",
+        "A dynamic under its note (above it on vocal staves), attached to the note with `-`: `c4-p`, `c4-f`. Any combination from pppppp to ffffff, plus sf, sfz, sffz, sfp, sfpp, fp, fz, rf, rfz, sfzp, n (niente) and pf. A dynamic also ends an unnamed hairpin. Shorthands join a dynamic and a hairpin: `-p<` and `-mf>` start a hairpin on the dynamic, `-!f` ends the open hairpin on it, and `-!f>` also starts the next one there. Several attach in a row: `c4-f-<`. The command form `#p` works too, and takes options: `#p(parentheses: true)`, `#p(before: \"più\", after: \"dolce\")`.",
         "c4-p d e-mf f-f g-sfz").params(DYNAMIC).object(),
-    C::new(&["<"], "Dynamics", Note, "Start a crescendo hairpin at its note, attached with `-`: `c4-<`. A name (`c4-<@a`) lets several hairpins overlap. `#<(dashed)` takes the hairpin options of `#cresc`.", "c4-< d e f-ff").params(HAIRPIN_PARAMS).object(),
+    C::new(&["<"], "Dynamics", Note, "Start a crescendo hairpin at its note, attached with `-`: `c4-<`. A name (`c4-<@a`) lets several hairpins overlap. `#<(dashed)` takes the hairpin options of `#cresc`, and texts: `#<(along: \"molto\")`.", "c4-< d e f-ff").params(HAIRPIN_PARAMS).object(),
     C::new(&[">"], "Dynamics", Note, "Start a diminuendo hairpin at its note, attached with `-`: `c4->`.", "c4-> d e f-p").params(HAIRPIN_PARAMS).object(),
     C::new(&["cresc"], "Dynamics", Note,
         "Start a crescendo written out at its note: *cresc.* and a line to where it ends, at the next dynamic, at `!` or where the next hairpin starts, as a hairpin does. `#cresc(hairpin)` draws a hairpin instead. Its look comes from the `cresc` style group unless an option says otherwise; its text is the `cresc` element. Text values are plain text in quotes or Typst markup in brackets.",
@@ -395,14 +413,14 @@ pub const COMMANDS: &[CommandDoc] = &[
     C::new(&["vibrato"], "Techniques", Note,
         "Vibrato: a wavy line over the note before it, for as long as it lasts, or over the music in brackets.",
         "c4 #vibrato d #vibrato(wide)[ e f ]")
-        .params(&[opt("width", "normal | wide", "How wide the vibrato is. Default `normal`.")])
+        .params(&[opt("width", "normal | wide", "How wide the vibrato is. Default `normal`."), BEFORE, AFTER, ALONG])
         .music("notes").object(),
     C::new(&["palm-mute"], "Techniques", Note,
         "Palm muting: P.M. at the note before it, or P.M. and a dashed line over the music in brackets.",
-        "c8 #palm-mute d #palm-mute[ e f g a b c ]").music("notes").object(),
+        "c8 #palm-mute d #palm-mute[ e f g a b c ]").params(&[BEFORE, AFTER, ALONG]).music("notes").object(),
     C::new(&["let-ring", "lv"], "Techniques", Note,
         "Let the strings ring. After a note or chord: open (laissez vibrer) ties. With music in brackets: *let ring* and a dashed line over it.",
-        "c4 #let-ring r #let-ring[ c8 e g c ]").music("notes").object(),
+        "c4 #let-ring r #let-ring[ c8 e g c ]").params(&[BEFORE, AFTER, ALONG]).music("notes").object(),
     C::new(&["open"], "Techniques", Note, "Open (brass).", "c4 #open d #stopped").params(ARTICULATION).music("notes").object(),
     C::new(&["stopped"], "Techniques", Note, "Stopped (+).", "c4 #stopped d").params(ARTICULATION).music("notes").object(),
     C::new(&["snap", "snappizz"], "Techniques", Note, "Snap (Bartók) pizzicato.", "c4 #snap d").params(ARTICULATION).music("notes").object(),
@@ -446,6 +464,9 @@ pub const COMMANDS: &[CommandDoc] = &[
             named("text", "string | markup", "Text at the start; the line follows it. Repeated in parentheses after a system break (`lines.continuation-text`)."),
             named("middle", "string | markup", "Text in the middle of the line, which breaks round it."),
             named("end-text", "string | markup", "Text at the end; the line stops before it."),
+            BEFORE,
+            AFTER,
+            ALONG,
             named("placement", "above | below | auto", "The side of the staff. `auto` (the default): `lines.placement`, below for the lower voice of a staff with several voices."),
             named("attach", "staff | notes", "`staff` (the default): a level line outside the staff. `notes`: from notehead to notehead, angled when the notes are, as a voice-leading line."),
             named("thickness", "number", "Line thickness in staff spaces. Default `lines.thickness`."),
@@ -552,10 +573,10 @@ pub const COMMANDS: &[CommandDoc] = &[
     C::new(&["ottava"], "Structure", Here,
         "Ottava line. Pitches stay as written in the input; the notes are drawn an octave lower under the line. Until the first one, very high and low passages get octave lines by themselves on instruments that use them.",
         "#ottava(1) c''4 d e f #ottava(0) g1")
-        .params(&[req("octaves", "1 | -1 | 2 | -2 | 0 | auto", "`1` 8va, `-1` 8vb, `2` 15ma, `-2` 15mb, `0` ends the line; `auto` has octave lines added where the music needs them again.")]).object(),
-    C::new(&["8va"], "Structure", Here, "Shorthand for `#ottava(1)`.", "#8va c''4 d e f #loco g1").object(),
-    C::new(&["8vb"], "Structure", Here, "Shorthand for `#ottava(-1)`.", "#8vb c4 d e f #loco g1").object(),
-    C::new(&["15ma"], "Structure", Here, "Shorthand for `#ottava(2)`.", "#15ma c'''4 d e f #loco g1").object(),
+        .params(&[req("octaves", "1 | -1 | 2 | -2 | 0 | auto", "`1` 8va, `-1` 8vb, `2` 15ma, `-2` 15mb, `0` ends the line; `auto` has octave lines added where the music needs them again."), BEFORE, AFTER, ALONG]).object(),
+    C::new(&["8va"], "Structure", Here, "Shorthand for `#ottava(1)`.", "#8va c''4 d e f #loco g1").params(&[BEFORE, AFTER, ALONG]).object(),
+    C::new(&["8vb"], "Structure", Here, "Shorthand for `#ottava(-1)`.", "#8vb c4 d e f #loco g1").params(&[BEFORE, AFTER, ALONG]).object(),
+    C::new(&["15ma"], "Structure", Here, "Shorthand for `#ottava(2)`.", "#15ma c'''4 d e f #loco g1").params(&[BEFORE, AFTER, ALONG]).object(),
     C::new(&["loco"], "Structure", Here, "Shorthand for `#ottava(0)`: end the ottava line.", "#8va c''4 d e f #loco g1"),
     C::new(&["transpose"], "Structure", TopLevel, "Engrave transposing instruments at written pitch (default) or concert pitch.", "#transpose(concert)")
         .params(&[req("pitch", "written | concert", "`written` (default) or `concert`.")]),
@@ -724,7 +745,7 @@ pub const COMMANDS: &[CommandDoc] = &[
     C::new(&["sul"], "Fingering", Here,
         "Play the bracketed music on one string: prints *sul G* (or the string's Roman numeral, with `#set sul(style: roman)`) and a dashed line over the music. The string is a letter (`g`, `d`, `a`, `e`, `c`) or a number counted from the highest string (`4`), which always prints as a Roman numeral.",
         "#sul(g)[ d'4 e f g ]")
-        .params(&[req("string", "letter | number", "The string: `g`, `d`, `4`.")])
+        .params(&[req("string", "letter | number", "The string: `g`, `d`, `4`."), BEFORE, AFTER, ALONG])
         .music("notes").object(),
     C::new(&["barre"], "Fingering", Here,
         "A barré over the bracketed music: prints C V (½C V for a partial barré) and a line over the music, and steers the automatic fret choice to that fret.",
@@ -732,6 +753,9 @@ pub const COMMANDS: &[CommandDoc] = &[
         .params(&[
             req("fret", "number", "The fret the finger lies across."),
             named("partial", "bool", "A partial barré (½C)."),
+            BEFORE,
+            AFTER,
+            ALONG,
         ])
         .music("notes").object(),
     // ── Harp and organ ──
@@ -1179,7 +1203,7 @@ mod tests {
         assert_eq!(lookup("mark").unwrap().0.signature(), "#mark(enclosure: box | circle | none, …)[label]");
         assert_eq!(lookup("fermata").unwrap().0.signature(), "#fermata(shape?, placement: above | below | auto, …)[notes]");
         assert_eq!(lookup("decresc").unwrap().1, "dim");
-        assert_eq!(lookup("<").unwrap().0.signature(), "#<(id?, style: solid | dashed | dotted, parentheses: bool, thickness: number, color: color, opening: number, placement: above | below | auto, …)");
+        assert_eq!(lookup("<").unwrap().0.signature(), "#<(id?, style: solid | dashed | dotted, parentheses: bool, thickness: number, color: color, before: string | markup, after: string | markup, along: (percent: string | markup, …) | string | markup, text-position: outside | inline, opening: number, placement: above | below | auto, …)");
         assert_eq!(lookup("sfz").unwrap().1, "sfz");
     }
 }

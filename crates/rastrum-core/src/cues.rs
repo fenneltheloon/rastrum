@@ -250,7 +250,11 @@ pub(crate) fn insert(
                 let mut ev = e.clone();
                 ev.cue = Some(set.size);
                 // One-off adjustments are for the cued part's own page.
-                ev.tweaks.clear();
+                // (The texts of a dynamic are part of it.)
+                ev.tweaks.retain_mut(|(o, t)| {
+                    *t = crate::tweak::texts_only(Some(t)).map(|t| *t).unwrap_or_default();
+                    matches!(o, crate::tweak::Obj::Dynamic(_)) && !t.texts.is_empty()
+                });
                 ev.texts.iter_mut().for_each(|m| m.tweak = None);
                 ev.lyrics.iter_mut().flatten().for_each(|l| l.tweak = None);
                 ev.graces.iter_mut().for_each(|g| g.tweak = None);
@@ -485,7 +489,7 @@ pub(crate) fn insert(
             if set.dynamics {
                 for h in &src_voice.hairpins {
                     if let (Some(a), Some(b)) = (at(h.start), at(h.end)) {
-                        voice.hairpins.push(Hairpin { start: a, end: b, cresc: h.cresc, span: h.span, look: h.look.clone(), tweak: None });
+                        voice.hairpins.push(Hairpin { start: a, end: b, cresc: h.cresc, span: h.span, look: h.look.clone(), tweak: crate::tweak::texts_only(h.tweak.as_deref()) });
                     }
                 }
             }

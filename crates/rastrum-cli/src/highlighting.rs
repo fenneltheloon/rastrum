@@ -122,6 +122,10 @@ const CASES: &[(&str, &str, &str)] = &[
     ("c4 #numeral(color: red)[V7] d", "color", "variable.parameter.option"),
     ("c4 #numeral(color: red)[V7] d", "V7", "string.unquoted.numeral"),
     ("c4 #figures[6 [5]] d", "6 ", "string.unquoted.numeral"),
+    ("c4 #<(along: (25%: \"poco\", 75%: [_molto_])) d", "75%", "variable.parameter.option"),
+    ("c4 #<(along: (25%: \"poco\", 75%: [_molto_])) d", "\"poco\"", "string.quoted.double"),
+    ("c4 #<(along: (25%: \"poco\", 75%: [_molto_])) d", "d", "variable.parameter.pitch"),
+    ("c4 #p(before: \"più\") d", "before", "variable.parameter.option"),
     // Notes and what is attached to them.
     ("fs4", "s", "constant.character.accidental"),
     ("f#4", "#", "constant.character.accidental"),
