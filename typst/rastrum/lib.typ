@@ -893,9 +893,16 @@
 /// the `floor` that may not go below, `more` room it should have than other
 /// slots, the `weight` of the gaps between its staves (0 for one staff), how
 /// much lower it is with them closed up (`close`), the
-/// `air` inside its edges, whether it starts a `new-page`, and
-/// whether it stays with the `next`.
-#let _page-plan(slots, avail, fill: 0.6, sparse: 0.6, most: float.inf, spread: 0) = {
+/// `air` inside its edges, whether it starts a `new-page` (an `odd` one), and
+/// whether it stays with the `next`. One that holds a `system` counts for
+/// `per-page` (`layout.systems-per-page`), and knows how many seconds there
+/// are to `turn` the page after it, where that matters (`none`: it does not).
+///
+/// With `turns: "auto"`, pages end early for a better turn where that takes no
+/// more of them; with `"rests"`, also where it does. `side` is the first
+/// page's (`page.first-side`), and `bound` whether an odd page is always a
+/// right-hand one.
+#let _page-plan(slots, avail, fill: 0.6, sparse: 0.6, most: float.inf, spread: 0, justify: true, per-page: none, turns: none, side: "auto", bound: false) = {
   // Fill the pages of slots `a` to `b`, with the gaps `k` times as large.
   let pages(a, b, k) = {
     let least(i) = calc.max(slots.at(i).floor, slots.at(i).gap * k)
@@ -954,8 +961,79 @@
     }
     best.last().pages
   }
-  let plan = ()
-  let before = none
+  // Seconds of rest that are time enough to turn (`layout/turns.rs`), and what
+  // it costs to have less.
+  let hurry(i) = {
+    let t = slots.at(i).at("turn", default: none)
+    if t == none { 0 } else { calc.max(0, 1 - t / 4) }
+  }
+  // The pages that weigh how full they are against where they are turned,
+  // none with more than `per-page` systems, where the first is on the side
+  // `start`. Music that may start on either side ends on a right-hand page:
+  // that is how `page.first-side: "auto"` chooses.
+  let turned(start) = {
+    let other(s) = if s == "left" { "right" } else { "left" }
+    let least(i) = calc.max(slots.at(i).floor, slots.at(i).gap)
+    // (The gaps may shrink by 30%, as where the last page takes that.)
+    let give(i) = calc.min(slots.at(i).gap * 0.3, least(i) - slots.at(i).floor)
+    let n = slots.len()
+    let more = if turns == "rests" { 0.5 } else { 100 }
+    let weight = if turns == "rests" { 4 } else if turns == none { 0 } else { 2 }
+    // The best way to put the slots from each one on, when they start on a
+    // left-hand or a right-hand page; from the last back.
+    let best = ((left: if side == "auto" { none } else { (cost: 0, pages: ()) }, right: (cost: 0, pages: ())),)
+    // (`best` tells the side of the page *before*, for the end of the music.)
+    for from in range(n).rev() {
+      let found = (left: none, right: none)
+      let y = 0
+      let room = 0
+      let gives = 0
+      let systems = 0
+      for to in range(from + 1, n + 1) {
+        let s = slots.at(to - 1)
+        if to > from + 1 and s.new-page { break }
+        if to > from + 1 {
+          y += least(to - 1)
+          gives += give(to - 1)
+        }
+        y += s.h
+        room += s.close
+        systems += if s.at("system", default: true) { 1 } else { 0 }
+        let over = if y <= avail + 0.01 { 0 } else { y - avail + 0.05 }
+        // The gaps shrink first, then the staves come closer.
+        let k = if over > 0 and gives > 0 { calc.min(1, over / gives) } else { 0 }
+        let over = calc.max(0, over - gives)
+        if to > from + 1 and (over > room or (per-page != none and systems > per-page)) { break }
+        let closer = if over > 0 and over <= room { over / room } else { 0 }
+        // (The last page, and the last before a new movement's, may be short,
+        // but better not next to empty.)
+        let ends = to == n or slots.at(to).new-page
+        let left = if per-page != none { if ends { 0 } else { (per-page - systems) / per-page } } else if ends { calc.max(0, 0.6 - y / avail) } else { calc.max(0, 1 - y / avail) }
+        let cost = more + calc.pow(left, 3) + 0.05 * calc.pow(closer, 2) + 0.05 * calc.pow(k, 2) + if s.next and to < n { 10 } else { 0 }
+        let page = (from: from, to: to, used: y - over - k * gives, closer: closer, gaps: range(from + 1, to).map(i => least(i) - k * give(i)), last: ends)
+        for s in ("left", "right") {
+          let rest = if to == n { best.at(0).at(s) } else {
+            let after = other(s)
+            // (A blank page comes before one that has to be odd.)
+            let blank = slots.at(to).at("odd", default: false) and after != if bound { "right" } else { start }
+            best.at(n - to).at(if blank { s } else { after })
+          }
+          if rest == none { continue }
+          let cost = cost + rest.cost + if s == "right" and to < n { weight * hurry(to - 1) } else { 0 }
+          if found.at(s) == none or cost < found.at(s).cost - 0.000001 { found.at(s) = (cost: cost, pages: (page,) + rest.pages) }
+        }
+      }
+      best.push(found)
+    }
+    best.last().at(start)
+  }
+  // How hurried the page turns are between these pages, in all.
+  let hurried(ps) = {
+    let s = if side != "auto" { side } else if calc.even(ps.len()) { "left" } else { "right" }
+    ps.slice(0, -1).enumerate().filter(((k, p)) => calc.even(k) == (s == "right")).map(((k, p)) => hurry(p.to - 1)).sum(default: 0)
+  }
+  // The pages, each of them filled as far as it goes.
+  let all = ()
   let a = 0
   while a < slots.len() {
     let b = a + 1
@@ -971,7 +1049,20 @@
       let even = shared(a, b)
       if even.len() <= ps.len() { ps = even }
     }
-    for (k, p) in ps.enumerate() {
+    for (k, p) in ps.enumerate() { all.push(p + (last: k + 1 == ps.len())) }
+    a = b
+  }
+  if slots.len() > 0 and (per-page != none or (turns != none and hurried(all) > 0)) {
+    let found = (if side == "auto" { ("left", "right") } else { (side,) }).map(turned).filter(x => x != none)
+    if found.len() > 0 {
+      let pages = found.sorted(key: x => x.cost).first().pages
+      if per-page != none or (hurried(pages) < hurried(all) - 0.01 and (turns == "rests" or pages.len() <= all.len())) { all = pages }
+    }
+  }
+  let plan = ()
+  let before = none
+  {
+    for p in all {
       if p.closer > 0 {
         plan.push((new-page: p.from > 0, gap: 0, fills: false, by: -p.closer))
         for g in p.gaps { plan.push((new-page: false, gap: g, fills: false, by: -p.closer)) }
@@ -991,7 +1082,7 @@
       let room = p.gaps.sum(default: 0) + left - if weight > 0 { 0.05 } else { 0 }
       let hi = 2 * calc.max(left, 0) + calc.max(0, ..gaps.map(((g, w)) => g + w))
       // A page that another follows is as full as it gets.
-      let full = left > 0 and (k + 1 < ps.len() or p.used >= avail * fill)
+      let full = justify and left > 0 and (not p.last or p.used >= avail * fill)
       let fills = full and taken(hi) > room
       let lo = 0
       if left > 0 {
@@ -1009,10 +1100,21 @@
       for g in if gaps.len() == 0 { () } else { at(level) } { plan.push((new-page: false, gap: g, fills: fills, by: by)) }
       if fills or (full and gaps.len() > 0) { before = (level, by) }
     }
-    a = b
   }
   plan
 }
+
+/// `layout.systems-per-page` as a number; `none` for as many as fit.
+#let _systems-per-page(data) = {
+  let n = data.style.at("layout", default: (:)).at("systems-per-page", default: "auto")
+  if n != "auto" { int(n) }
+}
+
+/// Whether the package works out which systems go on which page, rather than
+/// leave them to flow: to fill the pages, or for one of the layout's rules.
+#let _plans-pages(data) = data.page.height_mm != none and (
+  data.style.page.at("justify", default: "none") != "none" or _systems-per-page(data) != none or data.systems.any(s => "turn" in s)
+)
 
 /// Render the systems of an engraving (as returned by `engrave`).
 /// `staff-space` and `system-gap` default to the engraving's style.
@@ -1046,18 +1148,26 @@
     // `blank-pages` pages, or `blank-systems` systems in all.
     let first = data.systems.at(0)
     let next = data.systems.at(1)
-    let show-sys(sys, above) = block(breakable: false, above: above, below: 0pt,
-      render-system(sys, staff-space: sp, styles: styles, font: font, style: data.style, scopes: scopes, scope: scope))
-    show-sys(first, 0pt)
+    let show-sys(sys, above, end: none) = block(breakable: false, above: above, below: 0pt,
+      end + render-system(sys, staff-space: sp, styles: styles, font: font, style: data.style, scopes: scopes, scope: scope))
+    show-sys(first, 0pt, end: place(bottom + left, [#metadata(none) <rastrum-blank>]))
     let fixed = lay.at("blank-systems", default: "auto")
+    let per-page = if page-breaks { _systems-per-page(data) }
     context {
+      // `systems-per-page`: that many, over the whole page.
+      let gap = if per-page in (none, 1) or page.height == auto { gap } else {
+        let inner = page.height - (data.page.margin_top_mm + data.page.margin_bottom_mm) * 1mm
+        calc.max(gap, (inner - per-page * next.height * sp) / (per-page - 1) - 0.1pt)
+      }
       let h = next.height * sp + gap
       let count = if fixed != "auto" { int(fixed) - 1 } else if page.height == auto {
         7
       } else {
         let mt = data.page.margin_top_mm * 1mm
         let mb = data.page.margin_bottom_mm * 1mm
-        let here-y = here().position().y
+        // (Not `here()`: that is below the space above the next system.)
+        let marks = query(selector(<rastrum-blank>).before(here()))
+        let here-y = (if marks.len() == 0 { here() } else { marks.last().location() }).position().y
         let on-this = calc.max(0, calc.floor((page.height - mb - here-y) / h))
         let per-page = calc.max(1, calc.floor((page.height - mt - mb + gap) / h))
         on-this + (calc.max(1, lay.at("blank-pages", default: 1)) - 1) * per-page
@@ -1120,7 +1230,7 @@
     for m in ends(i) { attacca(m) }
   }
   let justify = data.style.page.at("justify", default: "none")
-  if page-breaks and justify != "none" and data.page.height_mm != none {
+  if page-breaks and _plans-pages(data) {
     // What goes on the pages, in order, and the space each takes.
     let items = ()
     let texted(b, new, space) = {
@@ -1204,6 +1314,10 @@
         more: if it.lead != none { it.gap - gap } else { 0pt },
         air: (if head { 0pt } else { air.at(0) * sp }, if tail.len() > 0 { 0pt } else { air.at(1) * sp }),
         new-page: it.new != none,
+        odd: it.new == "odd-page",
+        system: sys != none,
+        // (Between movements there is time, but not into an `attacca`.)
+        turn: if sys == none or (tail.len() == 0 and mvs.any(m => m.systems > 0 and m.first_system + m.systems - 1 == it.system)) { none } else { sys.at("turn", default: none) },
         next: if sys == none { head and not it.lead.tacet } else { sys.at("keep_with_next", default: false) },
         text: it.text != none,
       )
@@ -1220,11 +1334,19 @@
         more: calc.max(0, pt(u.more)),
         air: u.air.map(pt),
         new-page: u.new-page,
+        odd: u.odd,
+        system: u.system,
+        turn: u.turn,
         next: u.next,
         text: u.text,
       )
     }
     let avail = (p.height_mm - p.margin_top_mm - p.margin_bottom_mm) * 1mm / 1pt
+    // (Worked out here: `plan` may not hold the engraving, see below.)
+    let per-page = _systems-per-page(data)
+    let turns = if data.systems.any(s => "turn" in s) { if lay.at("page-turns") == "rests" { "rests" } else { "auto" } }
+    let side = data.style.page.at("first-side", default: "auto")
+    let bound = data.style.page.at("binding", default: "none") != "none"
     let fill = if justify == "all" { 0 } else { data.style.page.at("justify-fill") }
     let sparse = data.style.page.at("justify-fill")
     let most = data.style.page.at("max-system-gap") * sp
@@ -1240,7 +1362,8 @@
         }
       }
       let (most, spread) = if justify == "all" { (float.inf, float.inf) } else { (pt(most), pt(spread)) }
-      _page-plan(slots, avail, fill: fill, sparse: sparse, most: most, spread: spread)
+      _page-plan(slots, avail, fill: fill, sparse: sparse, most: most, spread: spread, justify: justify != "none",
+        per-page: per-page, turns: turns, side: side, bound: bound)
     }
     // How far the staves of a system move, for `render-system`.
     let staves(place) = if place.by < 0 { place.by } else { place.by * 1pt / sp.to-absolute() }

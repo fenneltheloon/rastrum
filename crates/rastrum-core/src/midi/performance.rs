@@ -227,6 +227,9 @@ fn number(s: &str) -> Option<f64> {
     n.parse().ok().filter(|n| *n > 0.0)
 }
 
+/// Quarter notes a minute of music without a tempo.
+pub(crate) const DEFAULT_TEMPO: f64 = 120.0;
+
 /// Beats a minute that tempo words stand for, where no number is given.
 const TEMPO_WORDS: &[(&str, f64)] = &[
     ("larghetto", 63.0), ("largo", 50.0), ("lento", 54.0), ("grave", 42.0), ("adagietto", 74.0), ("adagio", 68.0),
@@ -248,6 +251,11 @@ fn tempo(t: &TempoSpec, meter: &TimeSig, first: Option<f64>) -> Option<f64> {
     let word = TEMPO_WORDS.iter().filter_map(|w| Some((text.find(w.0)?, w.1))).min_by_key(|w| w.0)?;
     let beat = meter.even_beats().map_or(1.0, |b| meter.len().f64() * 4.0 / b as f64);
     Some(word.1 * beat)
+}
+
+/// Quarter notes a minute from each tempo mark on, by score time.
+pub(crate) fn tempo_marks(score: &Score) -> Vec<(Frac, f64)> {
+    Tempos::of(score).marks
 }
 
 /// Tempos, and where fermatas hold the music, by score time.
@@ -289,7 +297,7 @@ impl Tempos {
     }
 
     fn at(&self, t: Frac) -> f64 {
-        let q = self.marks.iter().rev().find(|m| m.0 <= t).map_or(120.0, |m| m.1);
+        let q = self.marks.iter().rev().find(|m| m.0 <= t).map_or(DEFAULT_TEMPO, |m| m.1);
         let held = self.holds.iter().filter(|h| h.0 <= t && t < h.1).map(|h| h.2).fold(1.0, f64::max);
         q / held
     }

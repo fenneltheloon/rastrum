@@ -78,9 +78,12 @@ style_group!(LayoutStyle, "layout", "Layout", "What kind of output the file is, 
     melody: String = s("all"); "With the `lead-sheet` template: the part that carries the melody, which the lead sheet shows alone, by its label: `@voice`, or `(@voice, @flute)` for several. `all` (the default) shows every part. Chord symbols come from the system-wide `#chords[ … ]` line or the melody's own; where there are neither, from the first other part that has some. Set at the top of the main file, or in `#set lead-sheet(…)`. A project's layout that names its `parts` wins."
     blank_pages: u32 = 1; "With the `blank` template: how many pages of empty staves, when `blank-systems` is `auto`."
     blank_systems: String = s("auto"); "With the `blank` template: how many systems of empty staves, or `auto` to fill `blank-pages` pages (on a page of `auto` height, 8 systems)."
-    bars_per_system: String = s("auto"); "Bars in each system: `auto` (as many as fit, balanced over the systems) or a number, such as `4`. A forced `#break` still ends a system early, and a bar too wide for its system is divided between systems (`layout.split-long-bars`)."
+    bars_per_system: String = s("auto"); "Bars in each system: `auto` (as many as fit, balanced over the systems), a number, such as `4`, or a list, `(4, 4, 3, 5)`, for the systems of each movement one by one. The last of a list goes on for the systems after it; end it with `auto` to leave those to Rastrum: `(3, 3, auto)`. A forced `#break` still ends a system early, and a bar too wide for its system is divided between systems (`layout.split-long-bars`)."
+    systems_per_page: String = s("auto"); "The most systems on a page: `auto` (as many as fit) or a number, such as `8`. Pages that more music follows get that many; a page where they do not fit, such as a first page with a title, gets fewer. Staves close up a little (`staves.least-gap`) where that makes room. Needs a paper size."
+    page_turns: String = s("auto"); "Where pages end that the player has to turn, the right-hand ones: `auto` (in part scores: after a system that leaves time to turn, where there is one and it takes no more pages), `rests` (in any output: leave room on a page, or take another page, for the sake of a better turn, and prefer systems that end at a long rest) or `none` (fill every page). Four seconds of rest, by the tempo, are time enough; less is better than nothing. Needs a paper size."
     split_long_bars: bool = true; "Divide a bar too wide for a system between two or more systems, at beats, as Gould advises for a bar that does not fit on one line, rather than squeezing it. The first part ends without a barline and the bar number of the next is in parentheses. Off: such a bar goes on a system of its own, overfull."
     first_indent: String = s("auto"); "How far the first system of the piece, and of each movement, starts to the right of the systems after it: a number of staff spaces (`6`), a length (`12mm`), `0` for no indent, or `auto`. Full names that are longer than the short ones indent it already; this is the least it is indented. `auto`: 6 staff spaces, as in Dorico, on paper (a page with a width) where the later systems have no instrument names, as in part scores and solos, since Gould indents every movement; no more than the names need elsewhere, and in lead sheets, empty staves and music placed in a Typst document with `score`. Never more than half the line."
+    indent: String = s("0"); "How far the systems after the first start from the left margin, where their names do not take more: a number of staff spaces (`4`) or a length (`10mm`). The first system is indented from there (`layout.first-indent`)."
 });
 
 style_group!(PageStyle, "page", "Page", "Paper, margins and the size of the music on the page. Used by the CLI and by `score-document`; the engraver itself only needs the resulting line width." {
@@ -1041,21 +1044,39 @@ impl Style {
         check_choices(&mut merged, &mut problems);
         check_colors(&mut merged, &mut problems);
         let bars = &mut merged["layout"]["bars-per-system"];
-        let shown = bars.as_str().map(str::to_string).unwrap_or_else(|| bars.to_string());
-        let n = shown.trim().parse::<f64>().ok().filter(|n| *n >= 1.0 && n.fract() == 0.0);
-        if let Some(n) = n {
-            *bars = Value::String(format!("{}", n as usize));
-        } else if shown != "auto" {
-            problems.push(format!("unknown value `{shown}` for `layout.bars-per-system`; using auto (expected `auto` or a number of bars, such as `4`)"));
-            *bars = Value::String("auto".into());
-        }
-        let indent = &mut merged["layout"]["first-indent"];
-        let shown = indent.as_str().map(str::to_string).unwrap_or_else(|| indent.to_string());
-        if shown.trim() == "auto" || parse_length_mm(&shown).is_some_and(|n| n.is_finite() && n >= 0.0) {
-            *indent = Value::String(shown.trim().into());
+        let shown = shown_list(bars);
+        let count = |w: &str| w.parse::<f64>().ok().filter(|n| *n >= 1.0 && n.fract() == 0.0).map(|n| format!("{}", n as usize));
+        let words: Vec<&str> = shown.split(',').map(str::trim).filter(|w| !w.is_empty()).collect();
+        let last = words.len().saturating_sub(1);
+        let counts: Option<Vec<String>> = words.iter().enumerate().map(|(i, w)| count(w).or_else(|| (*w == "auto" && i == last).then(|| "auto".into()))).collect();
+        *bars = Value::String(match counts.filter(|c| !c.is_empty()) {
+            Some(c) => c.join(", "),
+            None => {
+                problems.push(format!("unknown value `{shown}` for `layout.bars-per-system`; using auto (expected `auto`, a number of bars, such as `4`, or a list of them, such as `(4, 4, 3)`, which may end in `auto`)"));
+                "auto".into()
+            }
+        });
+        let systems = &mut merged["layout"]["systems-per-page"];
+        let shown = shown_list(systems);
+        *systems = Value::String(if shown == "auto" {
+            shown
         } else {
-            problems.push(format!("unknown value `{shown}` for `layout.first-indent`; using auto (expected `auto`, a number of staff spaces, such as `6`, or a length, such as `12mm`)"));
-            *indent = Value::String("auto".into());
+            count(&shown).unwrap_or_else(|| {
+                problems.push(format!("unknown value `{shown}` for `layout.systems-per-page`; using auto (expected `auto` or a number of systems, such as `8`)"));
+                "auto".into()
+            })
+        });
+        for (key, default) in [("first-indent", "auto"), ("indent", "0")] {
+            let indent = &mut merged["layout"][key];
+            let shown = shown_list(indent);
+            let length = parse_length_mm(&shown).is_some_and(|n| n.is_finite() && n >= 0.0);
+            *indent = Value::String(if length || shown == default {
+                shown
+            } else {
+                let auto = if default == "auto" { "`auto`, " } else { "" };
+                problems.push(format!("unknown value `{shown}` for `layout.{key}`; using {default} (expected {auto}a number of staff spaces, such as `6`, or a length, such as `12mm`)"));
+                default.into()
+            });
         }
         let reach = &mut merged["techniques"]["hand-reach"];
         let shown = reach.as_str().map(str::to_string).unwrap_or_else(|| reach.to_string());
@@ -1094,16 +1115,20 @@ impl Style {
         (w, h)
     }
 
-    /// `layout.bars-per-system` as a number of bars; `None` for `auto`.
-    pub fn bars_per_system(&self) -> Option<usize> {
-        self.layout.bars_per_system.trim().parse::<usize>().ok().filter(|n| *n > 0)
+    /// `layout.bars-per-system` for each system of a movement in turn; the
+    /// last goes on for the rest of them. `None` is `auto`.
+    pub fn bars_per_system(&self) -> Vec<Option<usize>> {
+        self.layout.bars_per_system.split(',').map(|w| w.trim().parse().ok().filter(|n| *n > 0)).collect()
     }
 
     /// `layout.first-indent` in staff spaces of `staff_space_mm`; `None` for `auto`.
     pub fn first_indent(&self, staff_space_mm: f64) -> Option<f64> {
-        let v = self.layout.first_indent.trim();
-        // A bare number is in staff spaces, one with a unit is a length.
-        v.parse::<f64>().ok().or_else(|| parse_length_mm(v).map(|mm| mm / staff_space_mm))
+        spaces(&self.layout.first_indent, staff_space_mm)
+    }
+
+    /// `layout.indent` in staff spaces of `staff_space_mm`.
+    pub fn later_indent(&self, staff_space_mm: f64) -> f64 {
+        spaces(&self.layout.indent, staff_space_mm).unwrap_or(0.0)
     }
 
     /// Whether the page shrinks to fit the music: the width and the height
@@ -1124,6 +1149,12 @@ impl Style {
         let mut warn = |key: &str, what: &str| v.push(format!("`{key}` {what}, but the page is sized to fit the music; name a paper size, such as `#set page(paper: \"a4\")`"));
         if self.page.orientation == "landscape" && w.is_none() && h.is_none() {
             warn("page.orientation", "turns the paper");
+        }
+        if h.is_none() && self.layout.systems_per_page != "auto" {
+            warn("layout.systems-per-page", "divides the music into pages");
+        }
+        if h.is_none() && self.layout.page_turns == "rests" {
+            warn("layout.page-turns", "divides the music into pages");
         }
         if self.page.binding != "none" && (w.is_none() || h.is_none()) {
             warn("page.binding", "binds sheets of one size");
@@ -1380,6 +1411,7 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("page.number-position", &["auto", "top", "bottom"]),
     ("page.running-header", &["auto", "on", "off"]),
     ("page.justify", &["auto", "all", "none"]),
+    ("layout.page-turns", &["auto", "rests", "none"]),
     ("page.first-side", &["auto", "right", "left"]),
     ("page.binding", &["none", "duplex", "booklet"]),
     ("page.title-page", &["auto", "on", "off"]),
@@ -1812,6 +1844,22 @@ fn strip_category(k: String, problems: &mut Vec<String>) -> String {
 
 /// Convert a value written loosely (bare words, numbers as strings, lengths)
 /// to the type of the current default.
+/// A distance in staff spaces of `staff_space_mm`: a bare number is in staff
+/// spaces, one with a unit is a length. `None` for `auto`.
+fn spaces(v: &str, staff_space_mm: f64) -> Option<f64> {
+    let v = v.trim();
+    v.parse::<f64>().ok().or_else(|| parse_length_mm(v).map(|mm| mm / staff_space_mm))
+}
+
+/// A setting's value as written, a list (`(4, 4, 3)`) without its parentheses.
+fn shown_list(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.trim().trim_start_matches('(').trim_end_matches(')').trim().trim_end_matches(',').to_string(),
+        Value::Array(a) => a.iter().map(shown_list).collect::<Vec<_>>().join(", "),
+        v => v.to_string(),
+    }
+}
+
 fn coerce(v: Value, current: &Value) -> Value {
     // A whole number for an integer setting: `#set bar-numbers(interval: 10)`
     // reads `10` as a float.
